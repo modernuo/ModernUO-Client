@@ -1,0 +1,29 @@
+<Project>
+  <!-- MUOC_DEVTOOLS: developer tooling (DevBench, runtime world-renderer switching, the MUOC_*_CHECK checkers). The one
+       definition for src/, tools/, research/ and tests/: on unless -p:MuocDevTools=false.
+       Imported from Directory.Build.props, before the SDK picks its output folders, so the off variant gets its own
+       obj/nodev and bin/nodev: the two variants never share an assembly (a client built with devtools next to a
+       Uo.Render.dll built without them throws MissingMethodException at login). -->
+  <PropertyGroup>
+    <MuocDevTools Condition="'$(MuocDevTools)' == ''">true</MuocDevTools>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(MuocDevTools)' == 'true'">
+    <DefineConstants>$(DefineConstants);MUOC_DEVTOOLS</DefineConstants>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(MuocDevTools)' != 'true'">
+    <BaseIntermediateOutputPath>obj\nodev\</BaseIntermediateOutputPath>
+    <BaseOutputPath>bin\nodev\</BaseOutputPath>
+    <MuocVariantSuffix>-nodev</MuocVariantSuffix>
+    <!-- the dev variant's obj/ and bin/ are not sources of this one -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);obj\**;bin\**</DefaultItemExcludes>
+  </PropertyGroup>
+
+  <!-- The switch used to be called CuoDevTools. MSBuild ignores a property nobody reads, so the old name would silently
+       build the other variant. -->
+  <Target Name="MuocOldDevToolsName" BeforeTargets="Restore;_GenerateRestoreGraph;CollectPackageReferences;PrepareForBuild;BeforeBuild;PrepareForPublish"
+          Condition="'$(CuoDevTools)' != ''">
+    <Error Text="CuoDevTools is now called MuocDevTools: use -p:MuocDevTools=$(CuoDevTools)." />
+  </Target>
+</Project>
