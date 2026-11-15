@@ -1,5 +1,6 @@
 ﻿// SPDX-License-Identifier: BSD-2-Clause
 // Copyright (c) 2025, andreakarasho
+// Copyright (c) 2026, ModernUO Development Team
 
 using MUOC.Configuration;
 using MUOC.Game.GameObjects;
@@ -15,7 +16,7 @@ namespace MUOC.Game.UI.Gumps
         {
             CanCloseWithRightClick = true;
 
-            Mobile mobile = World.Mobiles.Get(inviter);
+            Mobile mobile = World.FindMobile(inviter);
 
             var nameWidthAdjustment = mobile == null || mobile.Name.Length < 10 ? 0 : mobile.Name.Length * 5;
 

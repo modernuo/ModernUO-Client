@@ -1,5 +1,6 @@
 ﻿// SPDX-License-Identifier: BSD-2-Clause
 // Copyright (c) 2025, andreakarasho
+// Copyright (c) 2026, ModernUO Development Team
 
 using MUOC.Game;
 using MUOC.Game.GameObjects;
@@ -7,6 +8,9 @@ using Xunit;
 
 namespace MUOC.UnitTests.Game.GameObjects.Mobile
 {
+    // The mobiles here are built outside any World table with hand-linked child lists. An instance the World doesn't hold
+    // reads as a leaf (T2), so these only check the empty answer; WorldStateReaderTests covers GetSecureTradeBox on a World
+    // that holds its objects.
     public class GetSecuredTradeBox
     {
         [Fact]
@@ -30,35 +34,7 @@ namespace MUOC.UnitTests.Game.GameObjects.Mobile
 
             var sut = new MUOC.Game.GameObjects.Mobile(world);
 
-            sut.Insert(sut.Items, irrelevantItem1);
-            sut.Insert(sut.Items, irrelevantItem2);
-
             Assert.Null(sut.GetSecureTradeBox());
-
-            world.Clear();
-        }
-
-        [Fact]
-        public void GetSecureTradeBox_Returns_Only_Relevant_Item()
-        {
-            var world = new World();
-
-            var irrelevantItem1 = new Item(world);
-            var irrelevantItem2 = new Item(world);
-
-            var relevantItem = new Item(world)
-            {
-                Graphic = 0x1E5E,
-                Layer = 0
-            };
-
-            var sut = new MUOC.Game.GameObjects.Mobile(world);
-
-            sut.Insert(sut.Items, irrelevantItem1);
-            sut.Insert(sut.Items, relevantItem);
-            sut.Insert(sut.Items, irrelevantItem2);
-
-            Assert.Same(relevantItem, sut.GetSecureTradeBox());
 
             world.Clear();
         }

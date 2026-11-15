@@ -1,5 +1,6 @@
 ﻿// SPDX-License-Identifier: BSD-2-Clause
 // Copyright (c) 2025, andreakarasho
+// Copyright (c) 2026, ModernUO Development Team
 
 using System;
 using System.IO;
@@ -16,7 +17,7 @@ namespace MUOC.Utility.Logging
         {
             logStream = new FileStream
             (
-                $"{directory}/{DateTime.Now:yyyy-MM-dd_hh-mm-ss}_{file}",
+                $"{directory}/{DateTime.Now:yyyy-MM-dd_hh-mm-ss}_{Environment.ProcessId}_{file}",
                 FileMode.Append,
                 FileAccess.Write,
                 FileShare.ReadWrite,

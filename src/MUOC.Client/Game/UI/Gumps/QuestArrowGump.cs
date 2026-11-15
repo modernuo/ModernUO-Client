@@ -1,5 +1,6 @@
 ﻿// SPDX-License-Identifier: BSD-2-Clause
 // Copyright (c) 2025, andreakarasho
+// Copyright (c) 2026, ModernUO Development Team
 
 using MUOC.Configuration;
 using MUOC.Game.Data;
@@ -87,8 +88,9 @@ namespace MUOC.Game.UI.Gumps
             int x = (Client.Game.Scene.Camera.Bounds.Width >> 1) - (gox - goy) * 22;
             int y = (Client.Game.Scene.Camera.Bounds.Height >> 1) - (gox + goy) * 22;
 
-            x -= (int) World.Player.Offset.X;
-            y -= (int) (World.Player.Offset.Y - World.Player.Offset.Z);
+            Vector3 playerOffset = World.Player.Offset;
+            x -= (int) playerOffset.X;
+            y -= (int) (playerOffset.Y - playerOffset.Z);
             y += World.Player.Z << 2;
 
 
@@ -173,6 +175,9 @@ namespace MUOC.Game.UI.Gumps
                 _timer = Time.Ticks + 1000;
                 _needHue = !_needHue;
             }
+
+            // visual-due tracking: the next timed change
+            MUOC.Loop.VisualDue.At((long)_timer, MUOC.Loop.VisualSource.Gump);
 
             _arrow.Hue = (ushort) (_needHue ? 0 : 0x21);
         }

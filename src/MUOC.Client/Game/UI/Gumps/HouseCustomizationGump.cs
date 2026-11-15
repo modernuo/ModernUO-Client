@@ -1,5 +1,6 @@
 ﻿// SPDX-License-Identifier: BSD-2-Clause
 // Copyright (c) 2025, andreakarasho
+// Copyright (c) 2026, ModernUO Development Team
 
 using System;
 using System.Collections.Generic;
@@ -592,7 +593,7 @@ namespace MUOC.Game.UI.Gumps
             _customHouseManager.Components = 0;
             _customHouseManager.Fixtures = 0;
 
-            Item foundationItem = World.Items.Get(LocalSerial);
+            Item foundationItem = World.FindItem(LocalSerial);
 
             if (foundationItem != null)
             {

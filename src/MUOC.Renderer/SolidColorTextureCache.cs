@@ -1,5 +1,6 @@
 ﻿// SPDX-License-Identifier: BSD-2-Clause
 // Copyright (c) 2025, andreakarasho
+// Copyright (c) 2026, ModernUO Development Team
 
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
@@ -35,6 +36,7 @@ namespace MUOC.Renderer
             );
 
             texture.SetData(new[] { color });
+            TextureUploads.Changed();
             _textures[color] = texture;
 
             return texture;

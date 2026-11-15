@@ -1,5 +1,6 @@
 ﻿// SPDX-License-Identifier: BSD-2-Clause
 // Copyright (c) 2025, andreakarasho
+// Copyright (c) 2026, ModernUO Development Team
 
 using Microsoft.Xna.Framework;
 using SDL3;
@@ -80,6 +81,9 @@ namespace MUOC.Input
 
         public static Point Position;
 
+        /// <summary>Dev (DevBench's ui scene): the position Update reports instead of the OS cursor's, without moving it.</summary>
+        public static Point? Override;
+
         public static Point LClickPosition;
 
         public static Point RClickPosition;
@@ -114,6 +118,20 @@ namespace MUOC.Input
 
         public static void Update()
         {
+            if (Override.HasValue)
+            {
+                if (Position != Override.Value)
+                {
+                    // visual-due tracking: a scripted move (DevBench, Input.Mouse.Override) has no input wake
+                    MUOC.Loop.VisualDue.Now(MUOC.Loop.VisualSource.Cursor);
+                }
+
+                Position = Override.Value;
+                IsDragging = LButtonPressed || RButtonPressed || MButtonPressed;
+
+                return;
+            }
+
             if (!MouseInWindow)
             {
                 SDL.SDL_GetGlobalMouseState(out float x, out float y);

@@ -1,5 +1,6 @@
 ﻿// SPDX-License-Identifier: BSD-2-Clause
 // Copyright (c) 2025, andreakarasho
+// Copyright (c) 2026, ModernUO Development Team
 
 using MUOC.Game.Scenes;
 using MUOC.Game.UI.Controls;
@@ -66,6 +67,9 @@ Ultima Online(R) 2021 Electronic Arts Inc. All Rights Reserved.
                 _offset.Y -= 1;
                 _lastUpdate = Time.Ticks + 25;
             }
+
+            // visual-due tracking: the next timed change
+            MUOC.Loop.VisualDue.At(_lastUpdate, MUOC.Loop.VisualSource.Gump);
         }
 
         public override bool AddToRenderLists(RenderLists renderLists, int x, int y, ref float layerDepthRef)

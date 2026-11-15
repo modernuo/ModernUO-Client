@@ -1,7 +1,9 @@
 ﻿// SPDX-License-Identifier: BSD-2-Clause
 // Copyright (c) 2025, andreakarasho
+// Copyright (c) 2026, ModernUO Development Team
 
 using MUOC.Utility;
+using MUOC.Utility.Logging;
 using System.Collections.Generic;
 using System.IO;
 using System.Threading.Tasks;
@@ -63,7 +65,7 @@ namespace MUOC.Assets
         {
             bool result = false;
 
-            FileInfo file = new FileInfo(FileManager.GetUOFilePath("Prof.txt"));
+            FileInfo file = new FileInfo(FileManager.GetLooseFilePath("Prof.txt"));
 
             if (file.Exists)
             {
@@ -93,6 +95,8 @@ namespace MUOC.Assets
                     }
                 }
             }
+
+            Log.Trace(file.Exists ? $"Professions: {Professions.Count} from {file.FullName}" : $"Professions: no {file.FullName}");
 
             Professions[new ProfessionInfo(FileManager.Version)
             {

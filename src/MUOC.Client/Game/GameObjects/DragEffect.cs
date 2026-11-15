@@ -1,7 +1,9 @@
 ﻿// SPDX-License-Identifier: BSD-2-Clause
 // Copyright (c) 2025, andreakarasho
+// Copyright (c) 2026, ModernUO Development Team
 
 using MUOC.Configuration;
+using MUOC.Ecs;
 using MUOC.Game.Managers;
 using MUOC.Game.Scenes;
 using MUOC.Assets;
@@ -12,8 +14,6 @@ namespace MUOC.Game.GameObjects
 {
     internal class DragEffect : GameEffect
     {
-        private uint _lastMoveTime;
-
         public DragEffect
         (
             World world,
@@ -55,69 +55,11 @@ namespace MUOC.Game.GameObjects
             {
                 SetTarget(xTarget, yTarget, zTarget);
             }
-
-            Hue = hue;
-            Graphic = graphic;
         }
 
         public override void Update()
         {
-            if (_lastMoveTime > Time.Ticks)
-            {
-                return;
-            }
-
-            Offset.X += 8;
-            Offset.Y += 8;
-
-            _lastMoveTime = Time.Ticks + 20;
-
-            base.Update();
-        }
-
-        public override bool Draw(UltimaBatcher2D batcher, int posX, int posY, float depth)
-        {
-            if (IsDestroyed)
-            {
-                return false;
-            }
-
-            ushort hue;
-            if (ProfileManager.CurrentProfile.NoColorObjectsOutOfRange && Distance > World.ClientViewRange)
-            {
-                hue = Constants.OUT_RANGE_COLOR;
-            }
-            else if (World.Player.IsDead && ProfileManager.CurrentProfile.EnableBlackWhiteEffect)
-            {
-                hue = Constants.DEAD_RANGE_COLOR;
-            }
-            else
-            {
-                hue = Hue;
-            }
-
-            Vector3 hueVec = ShaderHueTranslator.GetHueVector(hue);
-
-            //Engine.DebugInfo.EffectsRendered++;
-
-            DrawStatic
-            (
-                batcher,
-                AnimationGraphic,
-                posX - ((int) Offset.X + 22),
-                posY - ((int) -Offset.Y + 22),
-                hueVec,
-                depth
-            );
-
-            ref var data = ref Client.Game.UO.FileManager.TileData.StaticData[Graphic];
-
-            if (data.IsLight && Source != null)
-            {
-                Client.Game.GetScene<GameScene>().AddLight(Source, Source, posX + 22, posY + 22);
-            }
-
-            return true;
+            EffectSystem.StepDrag(this);
         }
     }
 }

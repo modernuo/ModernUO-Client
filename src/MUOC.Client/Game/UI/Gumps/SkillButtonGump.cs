@@ -1,5 +1,6 @@
 ﻿// SPDX-License-Identifier: BSD-2-Clause
 // Copyright (c) 2025, andreakarasho
+// Copyright (c) 2026, ModernUO Development Team
 
 using System.IO;
 using System.Xml;
@@ -119,9 +120,9 @@ namespace MUOC.Game.UI.Gumps
             base.Restore(xml);
             int index = int.Parse(xml.GetAttribute("id"));
 
-            if (index >= 0 && index < World.Player.Skills.Length)
+            if (index >= 0 && index < World.PlayerState.Skills.Length)
             {
-                _skill = World.Player.Skills[index];
+                _skill = World.PlayerState.Skills[index];
                 BuildGump();
             }
             else

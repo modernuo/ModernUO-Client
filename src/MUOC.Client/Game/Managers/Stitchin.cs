@@ -1,5 +1,6 @@
 ﻿// SPDX-License-Identifier: BSD-2-Clause
 // Copyright (c) 2025, andreakarasho
+// Copyright (c) 2026, ModernUO Development Team
 
 using MUOC.Assets;
 using MUOC.Game.Data;
@@ -17,7 +18,7 @@ namespace MUOC.Game.Managers
 
         public void Read(UOFileManager fileManager)
         {
-            var filePath = fileManager.GetUOFilePath("stitchin.def");
+            var filePath = fileManager.GetLooseFilePath("stitchin.def");
 
             if (!File.Exists(filePath))
             {

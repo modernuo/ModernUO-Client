@@ -1,5 +1,6 @@
-// SPDX-License-Identifier: BSD-2-Clause
+﻿// SPDX-License-Identifier: BSD-2-Clause
 // Copyright (c) 2025, andreakarasho
+// Copyright (c) 2026, ModernUO Development Team
 
 using MUOC.Assets;
 using Microsoft.Xna.Framework;
@@ -17,7 +18,7 @@ namespace MUOC.Renderer.Lights
         {
             _lightsLoader = lightsLoader;
             _atlas = new TextureAtlas(device, 2048, 2048, SurfaceFormat.Color);
-            _spriteInfos = new SpriteInfo[lightsLoader.File.Entries.Length];
+            _spriteInfos = new SpriteInfo[lightsLoader.Count];
         }
 
         public ref readonly SpriteInfo GetLight(uint idx)

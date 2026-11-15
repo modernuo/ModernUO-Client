@@ -1,5 +1,6 @@
 ﻿// SPDX-License-Identifier: BSD-2-Clause
 // Copyright (c) 2025, andreakarasho
+// Copyright (c) 2026, ModernUO Development Team
 
 using System;
 using System.Collections.Generic;
@@ -63,6 +64,24 @@ namespace MUOC.Game.Managers
                 }
             );
 
+
+#if MUOC_DEVTOOLS
+            // -worldrenderer [gpu|legacy] switches the world renderer mid-session (no argument toggles), for
+            // parity shots, picking and A/B FPS. Not saved; players get the startup choice (world_renderer, RendererStartup).
+            Register
+            (
+                "worldrenderer",
+                s =>
+                {
+                    var settings = Configuration.Settings.GlobalSettings;
+                    string target = s.Length > 1 ? s[1] : settings.UseGpuWorldRenderer ? "legacy" : "gpu";
+
+                    GameActions.Print(_world, RendererStartup.TrySwitch(target, out string message)
+                        ? $"World renderer: {settings.WorldRenderer} (developer switch, this session only)"
+                        : $"World renderer not switched: {message}");
+                }
+            );
+#endif
 
             Register
             (

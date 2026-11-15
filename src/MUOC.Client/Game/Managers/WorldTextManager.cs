@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: BSD-2-Clause
 // Copyright (c) 2025, andreakarasho
+// Copyright (c) 2026, ModernUO Development Team
 
 using MUOC.Game.GameObjects;
 using MUOC.Renderer;
@@ -69,6 +70,11 @@ namespace MUOC.Game.Managers
                         continue;
                     }
                 }
+                else if (overheadDamage.Value.ParentReused)
+                {
+                    // item_pool: the parent object was reused for another item; follow the one under the key
+                    overheadDamage.Value.SetParent(mob);
+                }
 
                 overheadDamage.Value.Draw(batcher, layerDepth);
             }
@@ -90,6 +96,12 @@ namespace MUOC.Game.Managers
                 _subst.Clear();
             }
 
+            if (_damages.Count != 0)
+            {
+                // visual-due tracking: damage numbers float up every 25 ms until they expire
+                MUOC.Loop.VisualDue.Now(MUOC.Loop.VisualSource.WorldText);
+            }
+
             foreach (KeyValuePair<uint, OverheadDamage> overheadDamage in _damages)
             {
                 overheadDamage.Value.Update();
@@ -108,6 +120,10 @@ namespace MUOC.Game.Managers
             {
                 dm = new OverheadDamage(World, World.Get(obj));
                 _damages[obj] = dm;
+            }
+            else if (dm.ParentReused)
+            {
+                dm.SetParent(World.Get(obj));
             }
 
             dm.Add(dmg);

@@ -1,5 +1,6 @@
 ﻿// SPDX-License-Identifier: BSD-2-Clause
 // Copyright (c) 2025, andreakarasho
+// Copyright (c) 2026, ModernUO Development Team
 
 using MUOC.Game.Data;
 using MUOC.Game.Scenes;
@@ -34,7 +35,7 @@ namespace MUOC.Game.UI.Gumps
         private void BuildGump()
         {
             Clear();
-            Index = ((byte)World.Player.Abilities[IsPrimary ? 0 : 1] & 0x7F);
+            Index = ((byte)World.PlayerState.Abilities[IsPrimary ? 0 : 1] & 0x7F);
 
             ref readonly AbilityDefinition def = ref AbilityData.Abilities[Index - 1];
 
@@ -87,7 +88,7 @@ namespace MUOC.Game.UI.Gumps
                 return false;
             }
 
-            byte index = (byte) World.Player.Abilities[IsPrimary ? 0 : 1];
+            byte index = (byte) World.PlayerState.Abilities[IsPrimary ? 0 : 1];
 
             if ((index & 0x80) != 0)
             {

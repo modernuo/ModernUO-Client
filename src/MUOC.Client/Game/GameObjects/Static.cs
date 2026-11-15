@@ -1,5 +1,6 @@
 ﻿// SPDX-License-Identifier: BSD-2-Clause
 // Copyright (c) 2025, andreakarasho
+// Copyright (c) 2026, ModernUO Development Team
 
 using MUOC.Game.Data;
 using MUOC.Game.Managers;
@@ -9,7 +10,7 @@ using System.Runtime.CompilerServices;
 
 namespace MUOC.Game.GameObjects
 {
-    internal sealed partial class Static : GameObject
+    internal sealed partial class Static : TileListObject
     {
         //private static readonly QueuedPool<Static> _pool = new QueuedPool<Static>
         //(
@@ -38,12 +39,33 @@ namespace MUOC.Game.GameObjects
         public int Index;
 
 
-        public static Static Create(World world, ushort graphic, ushort hue, int index)
+        /// <summary>Allocated because the recycler had none ([gcs] pool lines).</summary>
+        public static long TotalNew;
+
+        /// <summary>A new Static, or <paramref name="reuse"/> (a retired Static from MapObjectRecycler) put back to a new one's state.</summary>
+        public static Static Create(World world, ushort graphic, ushort hue, int index, Static reuse = null) =>
+            Create(world, graphic, hue, index, GameObject.PlayerIsGargoyle(world), reuse);
+
+        /// <summary><see cref="Create(World, ushort, ushort, int, Static)"/> with the player's race read once by the caller
+        /// (Chunk.Load creates a whole block's statics in one pass).</summary>
+        public static Static Create(World world, ushort graphic, ushort hue, int index, bool playerIsGargoyle, Static reuse = null)
         {
-            Static s = new Static(world); // _pool.GetOne();
+            Static s;
+
+            if (reuse != null && ReferenceEquals(reuse.World, world))
+            {
+                s = reuse;
+                s.ResetForReuse();
+            }
+            else
+            {
+                s = new Static(world);
+                TotalNew++;
+            }
+
             s.Graphic = s.OriginalGraphic = graphic;
             s.Hue = hue;
-            s.UpdateGraphicBySeason();
+            s.UpdateGraphicBySeason(playerIsGargoyle);
             s.Index = index;
 
             if (s.ItemData.Height > 5 || s.ItemData.Height == 0)
@@ -76,10 +98,12 @@ namespace MUOC.Game.GameObjects
             Graphic = OriginalGraphic;
         }
 
-        public override void UpdateGraphicBySeason()
+        public override void UpdateGraphicBySeason() => UpdateGraphicBySeason(PlayerIsGargoyle(World));
+
+        private void UpdateGraphicBySeason(bool playerIsGargoyle)
         {
             SetGraphic(SeasonManager.GetSeasonGraphic(World.Season, OriginalGraphic));
-            AllowedToDraw = CanBeDrawn(World, Graphic);
+            AllowedToDraw = CanBeDrawn(Graphic, playerIsGargoyle);
             IsVegetation = StaticFilters.IsVegetation(Graphic);
         }
 
@@ -91,7 +115,16 @@ namespace MUOC.Game.GameObjects
             }
 
             base.Destroy();
-            //_pool.ReturnOne(this);
+            // reuse: Chunk.Destroy retires evicted map objects into MapObjectRecycler (the QueuedPool above predates World)
+        }
+
+        public override void ResetForReuse()
+        {
+            base.ResetForReuse();
+            OriginalGraphic = 0;
+            IsVegetation = false;
+            Index = 0;
+            _canBeTransparent = 0;
         }
     }
 }

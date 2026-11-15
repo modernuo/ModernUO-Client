@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: BSD-2-Clause
 // Copyright (c) 2025, andreakarasho
+// Copyright (c) 2026, ModernUO Development Team
 
 using System;
 using MUOC.Configuration;
@@ -234,7 +235,7 @@ namespace MUOC.Game.Managers
         {
             get
             {
-                Mobile mobile = _world.Mobiles.Get(Serial);
+                Mobile mobile = _world.FindMobile(Serial);
 
                 if (mobile != null)
                 {

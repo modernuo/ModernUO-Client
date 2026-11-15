@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: BSD-2-Clause
 // Copyright (c) 2025, andreakarasho
+// Copyright (c) 2026, ModernUO Development Team
 
 using MUOC.Assets;
 using System;
 using System.IO;
+using MUOC.Utility;
 
 namespace MUOC.Game.Managers
 {
@@ -45,10 +47,10 @@ namespace MUOC.Game.Managers
 
             if (!File.Exists(_seasonsFile))
             {
-                CreateDefaultSeasonsFile();
+                CreateDefaultSeasonsFile(_seasonsFile);
             }
 
-            using (StreamReader reader = new StreamReader(_seasonsFile))
+            using (StreamReader reader = new StreamReader(AtomicFile.OpenRead(_seasonsFile)))
             {
                 while (!reader.EndOfStream)
                 {
@@ -176,14 +178,17 @@ namespace MUOC.Game.Managers
 
         #region CreateDefaultFile
 
-        private static void CreateDefaultSeasonsFile()
+        internal static void CreateDefaultSeasonsFile(string file)
         {
-            if (File.Exists(_seasonsFile))
+            if (File.Exists(file))
             {
                 return;
             }
 
-            using (StreamWriter writer = new StreamWriter(_seasonsFile))
+            // A fresh install has no Data/Client yet; the writer does not create it.
+            Directory.CreateDirectory(Path.GetDirectoryName(file));
+
+            using (StreamWriter writer = AtomicFile.CreateText(file, out var atomic))
             {
                 writer.WriteLine("spring,static,0x0CA7,0x0C84");
                 writer.WriteLine("spring,static,0x0CAC,0x0C46");
@@ -683,6 +688,8 @@ namespace MUOC.Game.Managers
                 writer.WriteLine("desolation,static,0x0D19,0x1BAE");
                 writer.WriteLine("desolation,static,0x0D2D,0x1BAE");
                 writer.WriteLine("desolation,static,0x0D2F,0x1BAE");
+                writer.Flush();
+                atomic.Commit();
             }
         }
 

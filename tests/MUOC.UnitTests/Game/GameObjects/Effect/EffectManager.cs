@@ -1,5 +1,6 @@
 ﻿// SPDX-License-Identifier: BSD-2-Clause
 // Copyright (c) 2025, andreakarasho
+// Copyright (c) 2026, ModernUO Development Team
 
 using MUOC.Game;
 using Xunit;
@@ -21,8 +22,7 @@ namespace MUOC.UnitTests.Game.GameObjects.Effect
             em.Clear();
             world.Clear();
 
-            Assert.Null(em.Next);
-            Assert.Null(em.Previous);
+            Assert.True(em.IsEmpty);
             Assert.Null(em.Items);
         }
 
@@ -41,8 +41,7 @@ namespace MUOC.UnitTests.Game.GameObjects.Effect
             em.Clear();
             world.Clear();
 
-            Assert.Null(em.Next);
-            Assert.Null(em.Previous);
+            Assert.True(em.IsEmpty);
             Assert.Null(em.Items);
         }
     }

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: BSD-2-Clause
 // Copyright (c) 2025, andreakarasho
+// Copyright (c) 2026, ModernUO Development Team
 
 using System;
 using System.Collections.Generic;
@@ -26,6 +27,7 @@ namespace Microsoft.Xna.Framework.Graphics
         {
             pixel = new Texture2D(spriteBatch.GraphicsDevice, 1, 1, false, SurfaceFormat.Color);
             pixel.SetData(new[] { Color.White });
+            MUOC.Renderer.TextureUploads.Changed();
         }
 
 

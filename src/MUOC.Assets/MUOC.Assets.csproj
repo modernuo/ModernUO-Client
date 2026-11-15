@@ -7,6 +7,12 @@
   <ItemGroup>
     <ProjectReference Include="..\MUOC.IO\MUOC.IO.csproj" />
     <ProjectReference Include="..\MUOC.Utility\MUOC.Utility.csproj" />
+    <ProjectReference Include="..\Uo.Pack\Uo.Pack.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\Uo.Render\PixelExpand.cs" Link="Pack\PixelExpand.cs" />
+    <Using Include="System" />
   </ItemGroup>
 
   <ItemGroup>

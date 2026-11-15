@@ -1,11 +1,13 @@
 ﻿// SPDX-License-Identifier: BSD-2-Clause
 // Copyright (c) 2025, andreakarasho
+// Copyright (c) 2026, ModernUO Development Team
 
 using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using MUOC.Utility;
+using MUOC.Utility.Logging;
 using MUOC.Configuration;
 using MUOC.Game.UI.Controls;
 using static MUOC.Game.UI.Gumps.WorldMapGump;
@@ -291,7 +293,16 @@ namespace MUOC.Game.UI.Gumps
 
             var newLine = $"{newMarker.X},{newMarker.Y},{newMarker.MapId},{newMarker.Name},{newMarker.MarkerIconName},{newMarker.ColorName},4\r";
 
-            File.AppendAllText(_userMarkersFilePath, newLine);
+            try
+            {
+                AtomicFile.AppendAllText(_userMarkersFilePath, newLine);
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+            {
+                Log.Error($"could not save the marker: {e.Message}");
+
+                return;
+            }
 
             _markers.Add(newMarker);
 

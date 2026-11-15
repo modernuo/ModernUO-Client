@@ -1,5 +1,6 @@
 ﻿// SPDX-License-Identifier: BSD-2-Clause
 // Copyright (c) 2025, andreakarasho
+// Copyright (c) 2026, ModernUO Development Team
 
 using MUOC.Assets;
 using MUOC.Configuration;
@@ -185,7 +186,7 @@ namespace MUOC.Game.UI.Gumps
 
             if (isBuyGump)
             {
-                _playerGoldLabel = new Label(World.Player.Gold.ToString(), true, 0x0386, 0, 1)
+                _playerGoldLabel = new Label(World.PlayerState.Gold.ToString(), true, 0x0386, 0, 1)
                 {
                     X = _totalLabel.X + 120,
                     Y = _totalLabel.Y
@@ -451,7 +452,7 @@ namespace MUOC.Game.UI.Gumps
 
             if (_playerGoldLabel != null)
             {
-                _playerGoldLabel.Text = World.Player.Gold.ToString();
+                _playerGoldLabel.Text = World.PlayerState.Gold.ToString();
             }
 
             base.Update();

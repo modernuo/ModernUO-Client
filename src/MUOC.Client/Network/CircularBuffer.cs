@@ -1,5 +1,6 @@
 ﻿// SPDX-License-Identifier: BSD-2-Clause
 // Copyright (c) 2025, andreakarasho
+// Copyright (c) 2026, ModernUO Development Team
 
 using System;
 using System.Runtime.CompilerServices;
@@ -74,7 +75,7 @@ namespace MUOC.Network
         {
             if (Length + size >= _buffer.Length)
             {
-                SetCapacity((Length + size + 2047) & ~2047);
+                SetCapacity(Math.Max((Length + size + 2047) & ~2047, _buffer.Length * 2)); // geometric, not exact-fit
             }
 
             if (_head < _tail)

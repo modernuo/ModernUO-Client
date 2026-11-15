@@ -1,5 +1,6 @@
 ﻿// SPDX-License-Identifier: BSD-2-Clause
 // Copyright (c) 2025, andreakarasho
+// Copyright (c) 2026, ModernUO Development Team
 
 using System;
 using System.Collections.Generic;
@@ -65,7 +66,7 @@ namespace MUOC.Game.GameObjects
 
         public void ClearCustomHouseComponents(CUSTOM_HOUSE_MULTI_OBJECT_FLAGS state)
         {
-            Item item = _world.Items.Get(Serial);
+            Item item = _world.FindItem(Serial);
 
             if (item != null)
             {
@@ -108,7 +109,7 @@ namespace MUOC.Game.GameObjects
 
         public void Generate(bool recalculate = false, bool pushtotile = true, bool removePreview = false)
         {
-            Item item = _world.Items.Get(Serial);
+            Item item = _world.FindItem(Serial);
             //ClearCustomHouseComponents(0);
 
             foreach (Multi s in Components)
@@ -143,7 +144,7 @@ namespace MUOC.Game.GameObjects
 
         public void ClearComponents(bool removeCustomOnly = false)
         {
-            Item item = _world.Items.Get(Serial);
+            Item item = _world.GetItem(Serial);
 
             if (item != null && !item.IsDestroyed)
             {

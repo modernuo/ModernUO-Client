@@ -1,5 +1,6 @@
 ﻿// SPDX-License-Identifier: BSD-2-Clause
 // Copyright (c) 2025, andreakarasho
+// Copyright (c) 2026, ModernUO Development Team
 
 using MUOC.Assets;
 using MUOC.Configuration;
@@ -135,7 +136,7 @@ namespace MUOC.Game.UI.Gumps.Login
 
                 Add
                 (
-                    new Label($"UO Version {Settings.GlobalSettings.ClientVersion}.", false, 0x034E, font: 9)
+                    new Label($"UO Version {Client.Game.UO.VersionText}.", false, 0x034E, font: 9)
                     {
                         X = 286,
                         Y = 453
@@ -236,7 +237,7 @@ namespace MUOC.Game.UI.Gumps.Login
 
                 Add
                 (
-                    new Label($"UO Version {Settings.GlobalSettings.ClientVersion}.", false, 0x0481, font: 9)
+                    new Label($"UO Version {Client.Game.UO.VersionText}.", false, 0x0481, font: 9)
                     {
                         X = 286,
                         Y = 453
@@ -518,6 +519,9 @@ namespace MUOC.Game.UI.Gumps.Login
 
                 _nextArrow0.ButtonGraphicNormal = _nextArrow0.ButtonGraphicNormal == _buttonNormal ? _buttonOver : _buttonNormal;
             }
+
+            // visual-due tracking: the next timed change
+            MUOC.Loop.VisualDue.At((long)_time, MUOC.Loop.VisualSource.Gump);
 
             if (_passwordFake.HasKeyboardFocus)
             {

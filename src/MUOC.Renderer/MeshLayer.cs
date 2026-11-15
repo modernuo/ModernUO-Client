@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: BSD-2-Clause
 // Copyright (c) 2025, andreakarasho
+// Copyright (c) 2026, ModernUO Development Team
 
 using System;
+using BitOperations = System.Numerics.BitOperations;
 using System.Runtime.CompilerServices;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
@@ -34,19 +36,35 @@ namespace MUOC.Renderer
         public DynamicVertexBuffer VertexBuffer;
 
         // Per-frame visibility filtering
-        public bool[] Visible = new bool[INITIAL_CAPACITY];
         private short[] _visibleIndexData = new short[INITIAL_CAPACITY * 6];
         public int VisibleSpriteCount;
         public TextureRun[] VisibleRuns = new TextureRun[16];
         public int VisibleRunCount;
         private bool _visibilityDirty = true;
         private bool _alphaDirty;
-        private bool[] _prevVisible = new bool[INITIAL_CAPACITY];
+
+        // mesh_vis_bits: this frame's visibility as one bit per sprite (ResetVisibility clears (Count + 63) / 64 words;
+        // BuildVisibleIndices compares words and walks set bits)
+        private ulong[] _visBits = new ulong[INITIAL_CAPACITY / 64];
+        private ulong[] _prevVisBits = new ulong[INITIAL_CAPACITY / 64];
 
         // Track which sprite indices had alpha modified (avoids full scan in ResetAlpha)
         private int[] _alphaDirtyIndices = new int[16];
         private int _alphaDirtyCount;
 
+        // mesh_hue_on_change: per sprite, the key (caller's hue epoch and object hue) its vertex hue was last set from; 0 =
+        // unknown (built, or set without a key, like the highlight). The caller skips SetHue while the key matches.
+        private long[] _hueKeys = new long[INITIAL_CAPACITY];
+
+        /// <summary>Managed bytes held by this layer's arrays ([gcs] pools line).</summary>
+        public long HeldBytes =>
+            (long)Vertices.Length * PositionNormalTextureColor4.SIZE_IN_BYTES + (long)Textures.Length * IntPtr.Size
+            + _visibleIndexData.Length * sizeof(short) + _hueKeys.Length * sizeof(long)
+            + (_visBits.Length + _prevVisBits.Length) * sizeof(ulong) + _alphaDirtyIndices.Length * sizeof(int)
+            + VisibleRuns.Length * (IntPtr.Size + 2 * sizeof(int));
+
+        /// <summary>Bytes of this layer's GPU vertex buffer ([gcs] pools line).</summary>
+        public long GpuBytes => VertexBuffer == null || VertexBuffer.IsDisposed ? 0 : (long)VertexBuffer.VertexCount * (PositionNormalTextureColor4.SIZE_IN_BYTES / 4);
 
         /// <summary>
         /// Ensures internal arrays can hold at least <paramref name="minCapacity"/> sprites.
@@ -62,17 +80,82 @@ namespace MUOC.Renderer
 
             Array.Resize(ref Vertices, newSize);
             Array.Resize(ref Textures, newSize);
-            Array.Resize(ref Visible, newSize);
+            Array.Resize(ref _hueKeys, newSize);
+            Array.Resize(ref _visBits, (newSize + 63) >> 6);
         }
 
         /// <summary>
-        /// Resets all visibility flags to false. Called each frame before
-        /// AddTileToRenderList marks visible sprites.
+        /// <see cref="EnsureCapacity(int)"/> for a layer just <see cref="Reset"/> (its sprites are discarded, not copied): the
+        /// arrays and the vertex buffer are exchanged for a <paramref name="pool"/> set of the same size EnsureCapacity would
+        /// grow to, and the old set goes to the pool. Without a pool it grows in place.
+        /// </summary>
+        public void EnsureCapacity(int minCapacity, MeshLayerPool pool)
+        {
+            if (minCapacity <= Vertices.Length)
+                return;
+
+            if (pool == null)
+            {
+                EnsureCapacity(minCapacity);
+
+                return;
+            }
+
+            int newSize = Vertices.Length;
+            while (newSize < minCapacity)
+                newSize *= 2;
+
+            Exchange(pool, newSize);
+        }
+
+        /// <summary>
+        /// <see cref="SoftReset()"/>, then a layer above <paramref name="keepCapacity"/> sprites hands its arrays and vertex buffer
+        /// to <paramref name="pool"/> for a set of <paramref name="keepCapacity"/> (meshlayer-growth: a pooled chunk no longer
+        /// keeps the arrays of the busiest chunk it ever held).
+        /// </summary>
+        public void SoftReset(MeshLayerPool pool, int keepCapacity)
+        {
+            SoftReset();
+
+            if (pool != null && Vertices.Length > keepCapacity)
+            {
+                Exchange(pool, keepCapacity);
+            }
+        }
+
+        // swaps this layer's set (arrays and vertex buffer) with a pooled set of exactly `size` sprites, or a new one
+        private void Exchange(MeshLayerPool pool, int size)
+        {
+            MeshLayerPool.Set set = pool.Take(size) ?? MeshLayerPool.Set.Create(size);
+
+            (Vertices, set.Vertices) = (set.Vertices, Vertices);
+            (Textures, set.Textures) = (set.Textures, Textures);
+            (_hueKeys, set.HueKeys) = (set.HueKeys, _hueKeys);
+            (_visBits, set.VisBits) = (set.VisBits, _visBits);
+            (_prevVisBits, set.PrevVisBits) = (set.PrevVisBits, _prevVisBits);
+            (_visibleIndexData, set.IndexData) = (set.IndexData, _visibleIndexData);
+            (VertexBuffer, set.VertexBuffer) = (set.VertexBuffer, VertexBuffer);
+
+            // the new arrays hold no sprites this layer knows of: the next BuildVisibleIndices rebuilds
+            _visibilityDirty = true;
+            _alphaDirty = false;
+            _alphaDirtyCount = 0;
+
+            pool.Return(set);
+        }
+
+        /// <summary>
+        /// Resets all visibility bits. Called each frame before AddTileToRenderList marks visible sprites.
         /// </summary>
         public void ResetVisibility()
         {
-            if (Count > 0)
-                Array.Clear(Visible, 0, Count);
+            int words = (Count + 63) >> 6;
+            ulong[] bits = _visBits;
+
+            for (int w = 0; w < words; w++)
+            {
+                bits[w] = 0;
+            }
         }
 
         /// <summary>
@@ -82,7 +165,7 @@ namespace MUOC.Renderer
         /// </summary>
         public void SetVisible(int index, byte alphaHue, bool circletrans = false)
         {
-            Visible[index] = true;
+            _visBits[index >> 6] |= 1UL << index;
 
             float alpha;
             if (circletrans)
@@ -139,6 +222,41 @@ namespace MUOC.Renderer
         /// Used per-frame to apply out-of-range color or sync with runtime hue changes.
         /// </summary>
         public void SetHue(int index, float hueX, float hueY)
+        {
+            _hueKeys[index] = 0;
+            WriteHue(index, hueX, hueY);
+        }
+
+        /// <summary>
+        /// <see cref="SetHue(int, float, float)"/> that records the key the hue was computed from (<see cref="HueKey"/>).
+        /// </summary>
+        public void SetHue(int index, float hueX, float hueY, long key)
+        {
+            _hueKeys[index] = key;
+            WriteHue(index, hueX, hueY);
+        }
+
+        /// <summary>The key of the sprite's last keyed <see cref="SetHue(int, float, float, long)"/>; 0 if none since.</summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public long HueKeyAt(int index) => _hueKeys[index];
+
+        /// <summary>A key for <see cref="SetHue(int, float, float, long)"/>: never 0 for an epoch other than 0.</summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static long HueKey(int epoch, ushort graphic, ushort hue) => ((long)(uint)epoch << 32) | ((long)graphic << 16) | hue;
+
+        /// <summary>This frame's visible index data (6 per visible sprite).</summary>
+        public ReadOnlySpan<short> VisibleIndices => _visibleIndexData.AsSpan(0, VisibleSpriteCount * 6);
+
+        /// <summary>The sprite's current vertex hue (X = hue index, Y = shader type).</summary>
+        public void GetHue(int index, out float hueX, out float hueY)
+        {
+            ref var v = ref Vertices[index];
+            hueX = v.Hue0.X;
+            hueY = v.Hue0.Y;
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private void WriteHue(int index, float hueX, float hueY)
         {
             ref var v = ref Vertices[index];
             if (v.Hue0.X == hueX && v.Hue0.Y == hueY)
@@ -207,7 +325,7 @@ namespace MUOC.Renderer
                 VertexBuffer?.Dispose();
                 VertexBuffer = new DynamicVertexBuffer(
                     graphicsDevice,
-                    typeof(PositionNormalTextureColor4),
+                    PositionNormalTextureColor4.VertexDeclaration,
                     requiredVertices,
                     BufferUsage.WriteOnly
                 );
@@ -225,7 +343,7 @@ namespace MUOC.Renderer
         }
 
         /// <summary>
-        /// Builds per-frame index data from the Visible[] flags. Sprites are already
+        /// Builds per-frame index data from the visibility bits. Sprites are already
         /// in texture-sorted order, so the visible subset preserves texture grouping for
         /// optimal draw call batching. Skips rebuild if visibility is unchanged.
         /// </summary>
@@ -238,20 +356,17 @@ namespace MUOC.Renderer
                 return false;
             }
 
-            // Check if visibility changed since last frame
-            if (!_visibilityDirty)
-            {
-                if (Visible.AsSpan(0, Count).SequenceEqual(_prevVisible.AsSpan(0, Count)))
-                    return VisibleSpriteCount > 0;
-            }
+            int words = (Count + 63) >> 6;
+            ulong[] bits = _visBits;
 
-            // Save current visibility for next frame comparison
-            if (_prevVisible.Length < Count)
-                _prevVisible = new bool[Count];
-            Visible.AsSpan(0, Count).CopyTo(_prevVisible.AsSpan(0, Count));
+            if (!_visibilityDirty && bits.AsSpan(0, words).SequenceEqual(_prevVisBits.AsSpan(0, words)))
+                return VisibleSpriteCount > 0;
+
+            if (_prevVisBits.Length < bits.Length)
+                _prevVisBits = new ulong[bits.Length];
+            bits.AsSpan(0, words).CopyTo(_prevVisBits);
             _visibilityDirty = false;
 
-            // Rebuild index data
             VisibleSpriteCount = 0;
             VisibleRunCount = 0;
 
@@ -259,61 +374,61 @@ namespace MUOC.Renderer
             if (_visibleIndexData.Length < maxIndices)
                 _visibleIndexData = new short[maxIndices];
 
+            short[] indexData = _visibleIndexData;
+            Texture2D[] textures = Textures;
             Texture2D curTexture = null;
             int runStart = 0;
             int indexPos = 0;
 
-            // Max 8191 sprites per layer (short index: 8191 * 4 = 32764 < 32767)
-            for (int i = 0; i < Count; i++)
+            for (int w = 0; w < words; w++)
             {
-                if (!Visible[i])
-                    continue;
+                ulong word = bits[w];
 
-                var tex = Textures[i];
-                if (tex != curTexture)
+                while (word != 0)
                 {
-                    if (curTexture != null && VisibleSpriteCount > runStart)
+                    int i = (w << 6) + BitOperations.TrailingZeroCount(word);
+                    word &= word - 1;
+
+                    var tex = textures[i];
+                    if (tex != curTexture)
                     {
-                        if (VisibleRunCount >= VisibleRuns.Length)
-                            Array.Resize(ref VisibleRuns, VisibleRuns.Length * 2);
-
-                        VisibleRuns[VisibleRunCount++] = new TextureRun
-                        {
-                            Texture = curTexture,
-                            Start = runStart,
-                            Count = VisibleSpriteCount - runStart
-                        };
+                        if (curTexture != null && VisibleSpriteCount > runStart)
+                            AddRun(curTexture, runStart);
+                        curTexture = tex;
+                        runStart = VisibleSpriteCount;
                     }
-                    curTexture = tex;
-                    runStart = VisibleSpriteCount;
+
+                    short baseVertex = (short)(i * 4);
+                    indexData[indexPos++] = baseVertex;
+                    indexData[indexPos++] = (short)(baseVertex + 1);
+                    indexData[indexPos++] = (short)(baseVertex + 2);
+                    indexData[indexPos++] = (short)(baseVertex + 1);
+                    indexData[indexPos++] = (short)(baseVertex + 3);
+                    indexData[indexPos++] = (short)(baseVertex + 2);
+
+                    VisibleSpriteCount++;
                 }
-
-                short baseVertex = (short)(i * 4);
-                _visibleIndexData[indexPos++] = baseVertex;
-                _visibleIndexData[indexPos++] = (short)(baseVertex + 1);
-                _visibleIndexData[indexPos++] = (short)(baseVertex + 2);
-                _visibleIndexData[indexPos++] = (short)(baseVertex + 1);
-                _visibleIndexData[indexPos++] = (short)(baseVertex + 3);
-                _visibleIndexData[indexPos++] = (short)(baseVertex + 2);
-
-                VisibleSpriteCount++;
             }
 
             if (curTexture != null && VisibleSpriteCount > runStart)
-            {
-                if (VisibleRunCount >= VisibleRuns.Length)
-                    Array.Resize(ref VisibleRuns, VisibleRuns.Length * 2);
-
-                VisibleRuns[VisibleRunCount++] = new TextureRun
-                {
-                    Texture = curTexture,
-                    Start = runStart,
-                    Count = VisibleSpriteCount - runStart
-                };
-            }
+                AddRun(curTexture, runStart);
 
             return VisibleSpriteCount > 0;
         }
+
+        private void AddRun(Texture2D texture, int runStart)
+        {
+            if (VisibleRunCount >= VisibleRuns.Length)
+                Array.Resize(ref VisibleRuns, VisibleRuns.Length * 2);
+
+            VisibleRuns[VisibleRunCount++] = new TextureRun
+            {
+                Texture = texture,
+                Start = runStart,
+                Count = VisibleSpriteCount - runStart
+            };
+        }
+
 
         /// <summary>
         /// Uploads the per-frame visible index data to a shared DynamicIndexBuffer.
@@ -358,6 +473,7 @@ namespace MUOC.Renderer
 
         public void Reset()
         {
+            Array.Clear(_hueKeys);
             Count = 0;
             VisibleSpriteCount = 0;
             VisibleRunCount = 0;
@@ -371,6 +487,7 @@ namespace MUOC.Renderer
         /// </summary>
         public void SoftReset()
         {
+            Array.Clear(_hueKeys);
             Count = 0;
             VisibleSpriteCount = 0;
             VisibleRunCount = 0;

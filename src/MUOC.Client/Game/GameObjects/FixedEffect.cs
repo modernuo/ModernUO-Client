@@ -1,5 +1,6 @@
 ﻿// SPDX-License-Identifier: BSD-2-Clause
 // Copyright (c) 2025, andreakarasho
+// Copyright (c) 2026, ModernUO Development Team
 
 using MUOC.Game.Managers;
 using MUOC.Utility;
@@ -58,22 +59,7 @@ namespace MUOC.Game.GameObjects
 
         public override void Update()
         {
-            base.Update();
-
-            if (!IsDestroyed)
-            {
-                (var x, var y, var z) = GetSource();
-
-                if (Source != null)
-                {
-                    Offset = Source.Offset;
-                }
-
-                if (X != x || Y != y || Z != z)
-                {
-                    SetInWorldTile(x, y, z);
-                }
-            }
+            EffectSystem.StepFixed(this);
         }
     }
 }

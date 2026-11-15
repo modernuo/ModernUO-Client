@@ -1,5 +1,6 @@
 ﻿// SPDX-License-Identifier: BSD-2-Clause
 // Copyright (c) 2025, andreakarasho
+// Copyright (c) 2026, ModernUO Development Team
 
 using MUOC.Game.Scenes;
 using MUOC.Game.UI.Controls;
@@ -152,10 +153,10 @@ namespace MUOC.Game.UI.Gumps
 
                 _graphic = graphic;
 
-                ref readonly var artInfo = ref Client.Game.UO.Arts.GetArt(_graphic);
-
-                Width = artInfo.UV.Width;
-                Height = artInfo.UV.Height;
+                // perf-6: the size without decoding; the art decodes at first draw
+                Client.Game.UO.Arts.TryGetArtSize(_graphic, out int width, out int height);
+                Width = width;
+                Height = height;
                 _hue = hue;
                 _isPartial = Client.Game.UO.FileManager.TileData.StaticData[graphic].IsPartialHue;
             }

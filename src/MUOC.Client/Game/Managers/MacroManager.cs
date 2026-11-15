@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: BSD-2-Clause
 // Copyright (c) 2025, andreakarasho
+// Copyright (c) 2026, ModernUO Development Team
 
 using System;
 using System.Collections.Generic;
@@ -75,11 +76,13 @@ namespace MUOC.Game.Managers
 
             try
             {
-                doc.Load(path);
+                AtomicFile.LoadXml(doc, path);
             }
             catch (Exception ex)
             {
+                // keep the file: the next Save() backs it up before replacing it
                 Log.Error(ex.ToString());
+                _loadFailed = true;
 
                 return;
             }
@@ -100,13 +103,27 @@ namespace MUOC.Game.Managers
             }
         }
 
+        private bool _loadFailed;
+
         public void Save()
         {
             List<Macro> list = GetAllMacros();
 
             string path = Path.Combine(ProfileManager.ProfilePath, "macros.xml");
 
-            using (XmlTextWriter xml = new XmlTextWriter(path, Encoding.UTF8)
+            if (_loadFailed)
+            {
+                if (!AtomicFile.KeepBackup(path))
+                {
+                    // the unreadable file is the user's only copy: keep it, try the backup again on the next save
+                    return;
+                }
+
+                                _loadFailed = false;
+            }
+
+            using var atomic = AtomicFile.OpenWrite(path);
+            using (XmlTextWriter xml = new XmlTextWriter(atomic, Encoding.UTF8)
             {
                 Formatting = Formatting.Indented,
                 IndentChar = '\t',
@@ -123,6 +140,8 @@ namespace MUOC.Game.Managers
 
                 xml.WriteEndElement();
                 xml.WriteEndDocument();
+                xml.Flush();
+                atomic.Commit();
             }
         }
 
@@ -360,6 +379,12 @@ namespace MUOC.Game.Managers
 
         public void Update()
         {
+            if (_lastMacro != null)
+            {
+                // visual-due tracking: a running macro acts on its own (delays, waits); its next step time is not tracked
+                MUOC.Loop.VisualDue.Now(MUOC.Loop.VisualSource.Other);
+            }
+
             while (_lastMacro != null)
             {
                 switch (Process())
@@ -1766,6 +1791,8 @@ namespace MUOC.Game.Managers
 
                 case MacroType.ToggleDrawRoofs:
                     ProfileManager.CurrentProfile.DrawRoofs = !ProfileManager.CurrentProfile.DrawRoofs;
+                    // as the Options dialog does (DrawRoofs is also part of the decision's validity, MaxDrawZState)
+                    Client.Game.GetScene<GameScene>()?.UpdateMaxDrawZ(true);
 
                     break;
 

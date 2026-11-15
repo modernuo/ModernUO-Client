@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: BSD-2-Clause
 // Copyright (c) 2025, andreakarasho
+// Copyright (c) 2026, ModernUO Development Team
 
 using MUOC.Configuration;
 using MUOC.Assets;
@@ -14,6 +15,11 @@ namespace MUOC.Game.GameObjects
     {
         public override bool Draw(UltimaBatcher2D batcher, int posX, int posY, float depth)
         {
+            if (Map.MapObjectRecycler.Check && InRecycler)
+            {
+                Map.MapObjectRecycler.Touched(this, Map.MapObjectRecycler.Site.LandDraw);
+            }
+
             if (!AllowedToDraw || IsDestroyed)
             {
                 return false;
@@ -139,6 +145,11 @@ namespace MUOC.Game.GameObjects
 
         public override bool CheckMouseSelection()
         {
+            if (Map.MapObjectRecycler.Check && InRecycler)
+            {
+                Map.MapObjectRecycler.Touched(this, Map.MapObjectRecycler.Site.LandPick);
+            }
+
             if (IsStretched)
             {
                 return SelectedObject.IsPointInStretchedLand(

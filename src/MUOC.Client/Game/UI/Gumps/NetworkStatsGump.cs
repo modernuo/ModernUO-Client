@@ -1,5 +1,6 @@
 ﻿// SPDX-License-Identifier: BSD-2-Clause
 // Copyright (c) 2025, andreakarasho
+// Copyright (c) 2026, ModernUO Development Team
 
 using MUOC.Game.Scenes;
 using MUOC.Game.UI.Controls;
@@ -106,6 +107,9 @@ namespace MUOC.Game.UI.Gumps
                 _trans.Height = Height = (int) (size.Y + 20);
                 WantUpdateSize = true;
             }
+
+            // visual-due tracking: the next timed change
+            MUOC.Loop.VisualDue.At(_time_to_update, MUOC.Loop.VisualSource.Gump);
         }
 
         public override bool AddToRenderLists(RenderLists renderLists, int x, int y, ref float layerDepthRef)

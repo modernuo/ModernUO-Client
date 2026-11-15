@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: BSD-2-Clause
 // Copyright (c) 2025, andreakarasho
+// Copyright (c) 2026, ModernUO Development Team
 
 using MUOC.Configuration;
 using MUOC.Network;
@@ -33,6 +34,7 @@ namespace MUOC.Game.Scenes
                 _controller.UO.Load(_controller);
                 Settings.GlobalSettings.Encryption = (byte)NetClient.Socket.Load(_controller.UO.FileManager.Version, (EncryptionType)Settings.GlobalSettings.Encryption);
 
+
                 _controller.SetScene(new LoginScene(_controller.UO.World));
             }
 
@@ -49,13 +51,11 @@ namespace MUOC.Game.Scenes
 
         public override void Load()
         {
-            Console.WriteLine("MainScene loaded");
             base.Load();
         }
 
         public override void Unload()
         {
-            Console.WriteLine("MainScene unloaded");
             base.Unload();
         }
     }

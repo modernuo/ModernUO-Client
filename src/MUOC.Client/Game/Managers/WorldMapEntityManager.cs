@@ -1,5 +1,6 @@
 ﻿// SPDX-License-Identifier: BSD-2-Clause
 // Copyright (c) 2025, andreakarasho
+// Copyright (c) 2026, ModernUO Development Team
 
 using System.Collections.Generic;
 using MUOC.Configuration;
@@ -64,6 +65,10 @@ namespace MUOC.Game.Managers
         }
 
         public readonly Dictionary<uint, WMapEntity> Entities = new Dictionary<uint, WMapEntity>();
+
+        /// <summary>W5: whether <see cref="AddOrUpdate"/> without from_packet does anything now (a party/guild position
+        /// packet within 10 s, and <see cref="Enabled"/>). World.Update asks once per frame instead of per ally.</summary>
+        public bool AcceptsLocalUpdates => _lastPacketRecv >= Time.Ticks && Enabled;
 
         public void SetACKReceived()
         {
@@ -224,7 +229,7 @@ namespace MUOC.Game.Managers
                     {
                         if (e != null && SerialHelper.IsValid(e.Serial))
                         {
-                            Mobile mob = _world.Mobiles.Get(e.Serial);
+                            Mobile mob = _world.FindMobile(e.Serial);
 
                             if (mob == null || mob.Distance > _world.ClientViewRange)
                             {

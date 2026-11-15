@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: BSD-2-Clause
 // Copyright (c) 2025, andreakarasho
+// Copyright (c) 2026, ModernUO Development Team
 
 using MUOC.Assets;
 using MUOC.Game.Scenes;
@@ -60,6 +61,7 @@ namespace MUOC.Game.UI.Controls
             get => _gText.Text;
             set
             {
+                if (_gText.Text != value) InvalidateDraw();
                 _gText.Text = value;
                 Width = _gText.Width;
                 Height = _gText.Height;
@@ -74,6 +76,7 @@ namespace MUOC.Game.UI.Controls
             {
                 if (_gText.Hue != value)
                 {
+                    InvalidateDraw();
                     _gText.Hue = value;
                     _gText.CreateTexture();
                 }

@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The MUL/UOP file readers (UOFile, UOFileMul, UOFileUop, UOFileIndex, the memory-mapped FileReader, BwtDecompress), moved
+       out of src/MUOC.IO and src/MUOC.Utility: only the pack converter and the frozen loaders read these formats.
+       Namespaces are unchanged. Do not reference this from src/. -->
+  <PropertyGroup>
+    <OutputType>Library</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <LangVersion>Preview</LangVersion>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <RootNamespace>MUOC.IO</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\MUOC.IO\MUOC.IO.csproj" />
+    <ProjectReference Include="..\..\src\MUOC.Utility\MUOC.Utility.csproj" />
+  </ItemGroup>
+
+</Project>

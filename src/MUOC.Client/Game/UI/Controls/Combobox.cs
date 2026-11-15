@@ -1,5 +1,6 @@
 ﻿// SPDX-License-Identifier: BSD-2-Clause
 // Copyright (c) 2025, andreakarasho
+// Copyright (c) 2026, ModernUO Development Team
 
 using MUOC.Configuration;
 using MUOC.Game.Managers;
@@ -51,9 +52,7 @@ namespace MUOC.Game.UI.Controls
 
             string initialText = selected > -1 ? items[selected] : emptyString;
 
-            bool isAsianLang = string.Compare(Settings.GlobalSettings.Language, "CHT", StringComparison.InvariantCultureIgnoreCase) == 0 ||
-                string.Compare(Settings.GlobalSettings.Language, "KOR", StringComparison.InvariantCultureIgnoreCase) == 0 ||
-                string.Compare(Settings.GlobalSettings.Language, "JPN", StringComparison.InvariantCultureIgnoreCase) == 0;
+            bool isAsianLang = OsLanguage.NeedsUnicodeFonts(Settings.GlobalSettings.Language);
 
             bool unicode = isAsianLang;
             byte font1 = (byte)(isAsianLang ? 1 : _font);
@@ -192,9 +191,7 @@ namespace MUOC.Game.UI.Controls
 
                 HoveredLabel[] labels = new HoveredLabel[items.Length];
 
-                bool isAsianLang = string.Compare(Settings.GlobalSettings.Language, "CHT", StringComparison.InvariantCultureIgnoreCase) == 0 ||
-                    string.Compare(Settings.GlobalSettings.Language, "KOR", StringComparison.InvariantCultureIgnoreCase) == 0 ||
-                    string.Compare(Settings.GlobalSettings.Language, "JPN", StringComparison.InvariantCultureIgnoreCase) == 0;
+                bool isAsianLang = OsLanguage.NeedsUnicodeFonts(Settings.GlobalSettings.Language);
 
                 bool unicode = isAsianLang;
                 byte font1 = (byte)(isAsianLang ? 1 : font);

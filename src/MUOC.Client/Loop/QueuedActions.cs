@@ -1,0 +1,62 @@
+using System;
+using System.Collections.Generic;
+
+namespace MUOC.Loop
+{
+    /// <summary>
+    /// GameController.EnqueueAction's list: actions that run once the game time is past their due tick.
+    /// </summary>
+    internal sealed class QueuedActions
+    {
+        private readonly List<(uint Time, Action Fn)> _items = new List<(uint, Action)>();
+
+        public int Count => _items.Count;
+
+        public void Add(uint dueTick, Action fn) => _items.Add((dueTick, fn));
+
+        /// <summary>
+        /// Runs every action whose due tick is before <paramref name="now"/>, newest first (the event loop runs one Update per
+        /// frame or wake, not ~1,000 a second, so one action per Update would fall behind). An action queued by a running
+        /// action waits for the next call.
+        /// </summary>
+        public int RunDue(uint now)
+        {
+            int ran = 0;
+
+            for (int i = _items.Count - 1; i >= 0; i--)
+            {
+                if (i >= _items.Count)
+                {
+                    continue;
+                }
+
+                (uint time, Action fn) = _items[i];
+
+                if (now > time)
+                {
+                    fn();
+                    _items.RemoveAt(i); // anything fn queued went after i, so i is still this action
+                    ran++;
+                }
+            }
+
+            return ran;
+        }
+
+        /// <summary>The earliest due tick, if any.</summary>
+        public bool TryEarliest(out uint dueTick)
+        {
+            dueTick = uint.MaxValue;
+
+            for (int i = 0; i < _items.Count; i++)
+            {
+                if (_items[i].Time < dueTick)
+                {
+                    dueTick = _items[i].Time;
+                }
+            }
+
+            return _items.Count > 0;
+        }
+    }
+}

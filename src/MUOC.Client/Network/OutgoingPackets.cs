@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: BSD-2-Clause
 // Copyright (c) 2025, andreakarasho
+// Copyright (c) 2026, ModernUO Development Team
 
 using System;
 using System.Buffers;
@@ -187,7 +188,7 @@ namespace MUOC.Network
                 writer.WriteZero(length - writer.BytesWritten);
             }
 
-            socket.Send(writer.BufferWritten, true);
+            socket.Send(writer.BufferWritten, skipEncryption: true);
 
             writer.Dispose();
         }
@@ -197,7 +198,7 @@ namespace MUOC.Network
             var writer = new StackDataWriter(4);
             writer.WriteUInt32BE(v);
 
-            socket.Send(writer.BufferWritten, true);
+            socket.Send(writer.BufferWritten, skipEncryption: true);
 
             writer.Dispose();
         }
@@ -304,6 +305,8 @@ namespace MUOC.Network
         (
             this NetClient socket,
             PlayerMobile character,
+            string name,
+            PlayerState stats,
             int cityIndex,
             uint clientIP,
             int serverIndex,
@@ -336,7 +339,7 @@ namespace MUOC.Network
             writer.WriteUInt32BE(0xEDEDEDED);
             writer.WriteUInt32BE(0xFFFF_FFFF);
             writer.WriteUInt8(0x00);
-            writer.WriteASCII(character.Name, 30);
+            writer.WriteASCII(name, 30);
             writer.WriteZero(2);
 
             writer.WriteUInt32BE((uint) Client.Game.UO.Protocol);
@@ -364,11 +367,11 @@ namespace MUOC.Network
             }
 
             writer.WriteUInt8(val);
-            writer.WriteUInt8((byte) character.Strength);
-            writer.WriteUInt8((byte) character.Dexterity);
-            writer.WriteUInt8((byte) character.Intelligence);
+            writer.WriteUInt8((byte) stats.Strength);
+            writer.WriteUInt8((byte) stats.Dexterity);
+            writer.WriteUInt8((byte) stats.Intelligence);
 
-            List<Skill> skills = character.Skills.OrderByDescending(o => o.Value).Take(skillcount).ToList();
+            List<Skill> skills = stats.Skills.OrderByDescending(o => o.Value).Take(skillcount).ToList();
 
             foreach (Skill skill in skills)
             {
@@ -2567,6 +2570,7 @@ namespace MUOC.Network
             }
 
             writer.WriteUInt16BE(0x0B);
+            MUOC.Utility.Logging.Log.Info($"language packet: sending '{lang}'");
             writer.WriteASCII(lang, 3);
             writer.WriteUInt8(0x00);
 
@@ -3085,7 +3089,8 @@ namespace MUOC.Network
             writer.Dispose();
         }
 
-        public static void Send_MegaClilocRequest(this NetClient socket, List<uint> serials)
+        // a batch of up to 15 serials (OplRequestQueue, OplRequestList)
+        public static void Send_MegaClilocRequest(this NetClient socket, ReadOnlySpan<uint> serials)
         {
             const byte ID = 0xD6;
 
@@ -3100,14 +3105,12 @@ namespace MUOC.Network
                 writer.WriteZero(2);
             }
 
-            int count = Math.Min(15, serials.Count);
+            int count = Math.Min(15, serials.Length);
 
             for (int i = 0; i < count; ++i)
             {
                 writer.WriteUInt32BE(serials[i]);
             }
-
-            serials.RemoveRange(0, count);
 
             if (length < 0)
             {
@@ -4546,6 +4549,5 @@ namespace MUOC.Network
             socket.Send(writer.BufferWritten);
             writer.Dispose();
         }
-
     }
 }

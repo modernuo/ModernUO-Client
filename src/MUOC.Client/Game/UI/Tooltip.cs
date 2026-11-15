@@ -1,5 +1,6 @@
 ﻿// SPDX-License-Identifier: BSD-2-Clause
 // Copyright (c) 2025, andreakarasho
+// Copyright (c) 2026, ModernUO Development Team
 
 using MUOC.Assets;
 using MUOC.Configuration;
@@ -43,6 +44,9 @@ namespace MUOC.Game.UI
 
             if (_lastHoverTime > Time.Ticks)
             {
+                // visual-due tracking: the tooltip appears after the hover delay with no further input
+                MUOC.Loop.VisualDue.At(_lastHoverTime, MUOC.Loop.VisualSource.Tooltip);
+
                 return false;
             }
 
@@ -234,7 +238,7 @@ namespace MUOC.Game.UI
                             }
                             else
                             {
-                                Mobile mob = _world.Mobiles.Get(serial);
+                                Mobile mob = _world.FindMobile(serial);
 
                                 if (mob != null)
                                 {

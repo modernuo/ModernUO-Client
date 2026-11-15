@@ -1,12 +1,13 @@
 ﻿// SPDX-License-Identifier: BSD-2-Clause
 // Copyright (c) 2025, andreakarasho
+// Copyright (c) 2026, ModernUO Development Team
 
 namespace MUOC.Game
 {
     internal static class Constants
     {
         public const int MIN_FPS = 12;
-        public const int MAX_FPS = 250;
+        public const int MAX_FPS = 1000;
         public const int LOGIN_SCREEN_FPS = 60;
 
         public const int CHARACTER_ANIMATION_DELAY = 80;

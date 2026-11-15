@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: BSD-2-Clause
 // Copyright (c) 2025, andreakarasho
+// Copyright (c) 2026, ModernUO Development Team
 
 using System;
 using MUOC.Configuration;
@@ -45,7 +46,11 @@ namespace MUOC.Game.Managers
             set => ProfileManager.CurrentProfile.NameOverheadToggled = value;
         }
 
-        public bool IsAllowed(Entity entity)
+        /// <summary>The render-list walk calls this per object while name overheads are on, so the player's race (an ECS
+        /// lookup) is read once per frame by the caller: <see cref="GameObject.PlayerIsGargoyle"/>.</summary>
+        public bool IsAllowed(Entity entity, bool playerIsGargoyle) => IsAllowed(entity, TypeAllowed, playerIsGargoyle);
+
+        internal static bool IsAllowed(Entity entity, NameOverheadTypeAllowed allowed, bool playerIsGargoyle)
         {
             if (entity == null)
             {
@@ -57,26 +62,26 @@ namespace MUOC.Game.Managers
                 if (entity is Item item)
                 {
                     if (item.IsCorpse)
-                        return TypeAllowed.HasFlag(NameOverheadTypeAllowed.Corpses);
+                        return allowed.HasFlag(NameOverheadTypeAllowed.Corpses);
 
-                    if (!GameObject.CanBeDrawn(entity.World, item.DisplayedGraphic))
+                    if (!GameObject.CanBeDrawn(item.DisplayedGraphic, playerIsGargoyle))
                         return false;
                 }
 
-                return TypeAllowed.HasFlag(NameOverheadTypeAllowed.Items);
+                return allowed.HasFlag(NameOverheadTypeAllowed.Items);
             }
 
             if (SerialHelper.IsMobile(entity.Serial) && entity is Mobile mobile)
             {
                 return mobile.NotorietyFlag switch
                 {
-                    NotorietyFlag.Innocent => TypeAllowed.HasFlag(NameOverheadTypeAllowed.Innocent),
-                    NotorietyFlag.Ally => TypeAllowed.HasFlag(NameOverheadTypeAllowed.Ally),
-                    NotorietyFlag.Gray => TypeAllowed.HasFlag(NameOverheadTypeAllowed.Gray),
-                    NotorietyFlag.Criminal => TypeAllowed.HasFlag(NameOverheadTypeAllowed.Criminal),
-                    NotorietyFlag.Enemy => TypeAllowed.HasFlag(NameOverheadTypeAllowed.Enemy),
-                    NotorietyFlag.Murderer => TypeAllowed.HasFlag(NameOverheadTypeAllowed.Murderer),
-                    NotorietyFlag.Invulnerable => TypeAllowed.HasFlag(NameOverheadTypeAllowed.Invulnerable),
+                    NotorietyFlag.Innocent => allowed.HasFlag(NameOverheadTypeAllowed.Innocent),
+                    NotorietyFlag.Ally => allowed.HasFlag(NameOverheadTypeAllowed.Ally),
+                    NotorietyFlag.Gray => allowed.HasFlag(NameOverheadTypeAllowed.Gray),
+                    NotorietyFlag.Criminal => allowed.HasFlag(NameOverheadTypeAllowed.Criminal),
+                    NotorietyFlag.Enemy => allowed.HasFlag(NameOverheadTypeAllowed.Enemy),
+                    NotorietyFlag.Murderer => allowed.HasFlag(NameOverheadTypeAllowed.Murderer),
+                    NotorietyFlag.Invulnerable => allowed.HasFlag(NameOverheadTypeAllowed.Invulnerable),
                     _ => true
                 };
             }

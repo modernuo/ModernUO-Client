@@ -1,5 +1,6 @@
 ﻿// SPDX-License-Identifier: BSD-2-Clause
 // Copyright (c) 2025, andreakarasho
+// Copyright (c) 2026, ModernUO Development Team
 
 using System;
 using System.Collections.Generic;
@@ -111,11 +112,13 @@ namespace MUOC.Game.Managers
         public void Remove(uint serial)
         {
             _itemsProperties.Remove(serial);
+            PacketHandlers.OnOplRemoved(serial);
         }
 
         public void Clear()
         {
             _itemsProperties.Clear();
+            PacketHandlers.OnOplCleared();
         }
     }
 

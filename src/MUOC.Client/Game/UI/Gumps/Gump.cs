@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: BSD-2-Clause
 // Copyright (c) 2025, andreakarasho
+// Copyright (c) 2026, ModernUO Development Team
 
 using MUOC.Game.GameObjects;
 using MUOC.Game.Managers;
@@ -22,6 +23,8 @@ namespace MUOC.Game.UI.Gumps
             AcceptMouseInput = false;
             AcceptKeyboardInput = false;
         }
+
+        internal UiGumpRecording Recording;
 
         public World World { get; }
 
@@ -52,7 +55,7 @@ namespace MUOC.Game.UI.Gumps
 
         public override void Dispose()
         {
-            Item it = World.Items.Get(LocalSerial);
+            Item it = World.FindItem(LocalSerial);
 
             if (it != null && it.Opened)
             {

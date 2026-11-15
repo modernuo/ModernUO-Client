@@ -1,5 +1,6 @@
 ﻿// SPDX-License-Identifier: BSD-2-Clause
 // Copyright (c) 2025, andreakarasho
+// Copyright (c) 2026, ModernUO Development Team
 
 using System.Linq;
 using System;
@@ -18,18 +19,18 @@ namespace MUOC.Game.UI.Gumps.CharCreation
     internal class CreateCharTradeGump : Gump
     {
         private readonly HSliderBar[] _attributeSliders;
-        private readonly PlayerMobile _character;
+        private readonly PlayerState _stats;
         private readonly Combobox[] _skillsCombobox;
         private readonly HSliderBar[] _skillSliders;
         private readonly List<SkillEntry> _skillList;
 
 
 
-        public CreateCharTradeGump(World world, PlayerMobile character, ProfessionInfo profession) : base(world, 0, 0)
+        public CreateCharTradeGump(World world, PlayerMobile character, PlayerState stats, ProfessionInfo profession) : base(world, 0, 0)
         {
-            _character = character;
+            _stats = stats;
 
-            foreach (Skill skill in _character.Skills)
+            foreach (Skill skill in _stats.Skills)
             {
                 skill.ValueFixed = 0;
                 skill.BaseFixed = 0;
@@ -51,9 +52,7 @@ namespace MUOC.Game.UI.Gumps.CharCreation
             Add(new GumpPic(214, 58, 0x058B, 0));
             Add(new GumpPic(300, 51, 0x15A9, 0));
 
-            bool isAsianLang = string.Compare(Settings.GlobalSettings.Language, "CHT", StringComparison.InvariantCultureIgnoreCase) == 0 ||
-                string.Compare(Settings.GlobalSettings.Language, "KOR", StringComparison.InvariantCultureIgnoreCase) == 0 ||
-                string.Compare(Settings.GlobalSettings.Language, "JPN", StringComparison.InvariantCultureIgnoreCase) == 0;
+            bool isAsianLang = OsLanguage.NeedsUnicodeFonts(Settings.GlobalSettings.Language);
 
             bool unicode = isAsianLang;
             byte font = (byte)(isAsianLang ? 1 : 2);
@@ -290,7 +289,7 @@ namespace MUOC.Game.UI.Gumps.CharCreation
                         {
                             if (_skillsCombobox[i].SelectedIndex != -1)
                             {
-                                Skill skill = _character.Skills[_skillList[_skillsCombobox[i].SelectedIndex].Index];
+                                Skill skill = _stats.Skills[_skillList[_skillsCombobox[i].SelectedIndex].Index];
                                 skill.ValueFixed = (ushort) _skillSliders[i].Value;
                                 skill.BaseFixed = 0;
                                 skill.CapFixed = 0;
@@ -298,9 +297,9 @@ namespace MUOC.Game.UI.Gumps.CharCreation
                             }
                         }
 
-                        _character.Strength = (ushort) _attributeSliders[0].Value;
-                        _character.Intelligence = (ushort) _attributeSliders[1].Value;
-                        _character.Dexterity = (ushort) _attributeSliders[2].Value;
+                        _stats.Strength = (ushort) _attributeSliders[0].Value;
+                        _stats.Intelligence = (ushort) _attributeSliders[1].Value;
+                        _stats.Dexterity = (ushort) _attributeSliders[2].Value;
 
                         charCreationGump.SetAttributes(true);
                     }

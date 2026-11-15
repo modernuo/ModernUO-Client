@@ -1,5 +1,6 @@
 ﻿// SPDX-License-Identifier: BSD-2-Clause
 // Copyright (c) 2025, andreakarasho
+// Copyright (c) 2026, ModernUO Development Team
 
 using MUOC.Game.Data;
 using MUOC.Game.Managers;
@@ -164,7 +165,7 @@ namespace MUOC.Game.UI.Gumps
 
             PropertyInfo pi = typeof(Skill).GetProperty(_sortField);
             List<Skill> sortSkills = new List<Skill>(
-                World.Player.Skills.OrderBy(x => pi.GetValue(x, null))
+                World.PlayerState.Skills.OrderBy(x => pi.GetValue(x, null))
             );
 
             if (_sortAsc)

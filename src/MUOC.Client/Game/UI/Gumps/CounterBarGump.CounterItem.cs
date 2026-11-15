@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: BSD-2-Clause
 // Copyright (c) 2025, andreakarasho
+// Copyright (c) 2026, ModernUO Development Team
 
 using MUOC.Configuration;
 using MUOC.Game.Data;
@@ -316,6 +317,12 @@ namespace MUOC.Game.UI.Gumps
 
                     _background.Width = Width;
                     _background.Height = Height;
+                }
+
+                if (_lastChangeTime != 0 && Time.Ticks - _lastChangeTime < HIGHLIGHT_AMOUNT_CHANGED_DURATION)
+                {
+                    // visual-due tracking: the change highlight fades at each poll
+                    MUOC.Loop.VisualDue.At(_time, MUOC.Loop.VisualSource.Gump);
                 }
 
                 if (Parent == null || !Parent.IsEnabled || _time >= Time.Ticks)

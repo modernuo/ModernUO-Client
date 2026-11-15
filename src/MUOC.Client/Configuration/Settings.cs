@@ -1,7 +1,9 @@
 ﻿// SPDX-License-Identifier: BSD-2-Clause
 // Copyright (c) 2025, andreakarasho
+// Copyright (c) 2026, ModernUO Development Team
 
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -23,9 +25,27 @@ namespace MUOC.Configuration
             });
     }
 
-    internal sealed class Settings
+    internal sealed class Settings : IJsonOnDeserializing
     {
         public const string SETTINGS_FILENAME = "settings.json";
+        public const int CurrentSettingsVersion = 1;
+
+        [JsonPropertyName("settings_version")] public int SettingsVersion { get; set; } = CurrentSettingsVersion;
+
+        // New objects carry the current version; files without a version predate all migrations.
+        void IJsonOnDeserializing.OnDeserializing() => SettingsVersion = 0;
+
+        internal bool Migrate()
+        {
+            if (SettingsVersion >= CurrentSettingsVersion)
+                return false;
+
+            // Before version 1 this hidden switch was saved as false by default. Apply the owner's new default once.
+            PresentAtDisplayRate = true;
+            SettingsVersion = CurrentSettingsVersion;
+            return true;
+        }
+
         public static Settings GlobalSettings = new Settings();
         public static string CustomSettingsFilepath = null;
 
@@ -55,7 +75,10 @@ namespace MUOC.Configuration
 
         [JsonPropertyName("last_server_name")] public string LastServerName { get; set; } = string.Empty;
 
-        [JsonPropertyName("fps")] public int FPS { get; set; } = 60;
+        // 0 = uncapped
+        [JsonPropertyName("fps")] public int FPS { get; set; } = 0;
+
+        [JsonPropertyName("vsync")] public bool VSync { get; set; }
 
         [JsonPropertyName("screen_scale")] public float ScreenScale { get; set; } = 1f;
 
@@ -83,13 +106,105 @@ namespace MUOC.Configuration
 
         [JsonPropertyName("force_driver")] public byte ForceDriver { get; set; }
 
-        [JsonPropertyName("use_verdata")] public bool UseVerdata { get; set; }
+        // Folder of the converted asset pack; empty = "pack" next to the client, else in the UO directory.
+        [JsonPropertyName("pack")] public string PackDirectory { get; set; }
 
-        [JsonPropertyName("maps_layouts")] public string MapsLayouts { get; set; }
+        // The world renderer setting: "auto" (default: Gpu when the machine supports it, else Legacy), "gpu" (forced: no
+        // Gpu world = error and exit) or "compatibility" ("legacy" also accepted; forced). Saved; the Options menu writes it. -worldrenderer overrides it for one run without saving
+        // (WorldRendererOverride). RendererSelection decides at startup; WorldRenderer below is the result.
+        [JsonPropertyName("world_renderer")] public string WorldRendererSetting { get; set; } = "auto";
+
+        /// <summary>-worldrenderer auto|gpu|legacy: this run only, never saved.</summary>
+        [JsonIgnore] public static string WorldRendererOverride { get; set; }
+
+        // The world renderer this session uses: "gpu" (Uo.Render on FNA3D's SDL_GPU device) or "legacy" (the FNA batcher).
+        // Set once at startup by RendererSelection (never mid-session for players); dev builds (MUOC_DEVTOOLS) can switch it at
+        // runtime (-worldrenderer command, DevBench world:/flip:/pick). Not saved.
+        [JsonIgnore] public string WorldRenderer { get; set; } = "gpu";
+
+        [JsonIgnore] public bool UseGpuWorldRenderer => string.Equals(WorldRenderer, "gpu", StringComparison.OrdinalIgnoreCase);
+
+
+        // B8: the UI pass records its draws and leaves the UI targets untouched when they match the last frame's exactly; the
+        // cursor goes over a kept copy of the UI (GameController.DrawUiCached). Off = the UI drawn every frame.
+        [JsonPropertyName("ui_gump_dirty")] public bool UiGumpDirty { get; set; }
+        [JsonPropertyName("text_quad_cache")] public bool TextQuadCache { get; set; }
+
+        // A minimized window skips world prepare, draw and present (GameController.Update); packets, update and audio keep running.
+        // Not an ECS path, so there is no MUOC_*_CHECK checker: nothing old to compare against, the draw is simply not run.
+        // Default on (owner decision): a minimized window shows nothing, and several clients run at once.
+        [JsonPropertyName("skip_draw_when_minimized")] public bool SkipDrawWhenMinimized { get; set; } = true;
+
+        // An inactive (ReduceFPSWhenInactive) or minimized client sleeps 12 ms instead of 1 ms on frames that skip draw, so its
+        // Update, input poll and packet drain run about 80 times a second instead of up to 1,000. A packet waits at most one
+        // sleep. Not measured yet, so default off.
+        [JsonPropertyName("throttle_update_when_inactive")] public bool ThrottleUpdateWhenInactive { get; set; }
+
+        // M1: uncapped, vsync off, without inactive FPS reduction: skip Draw and Present until the display's next deadline.
+        // Explicit FPS caps and inactive/minimized policies keep precedence. Unknown refresh uses the original path.
+        [JsonPropertyName("present_at_display_rate")] public bool PresentAtDisplayRate { get; set; } = true;
+
+        // The event loop (GameController.EventLoopWait, Windows) waits between frames for the socket, window messages, a wake
+        // or the next deadline. This is its longest wait without an Update, for timers the loop does not track (macros,
+        // audio streaming). 16 ms keeps Update at 60 Hz or more; a larger value saves wake-ups on idle clients.
+        [JsonPropertyName("event_loop_max_wait_ms")] public int EventLoopMaxWaitMs { get; set; } = 16;
+
+        // perf-4: the static art of a container's contents and of the paperdoll's equipment slots decodes on the art workers
+        // before the gump builds its item controls (ContentsArt: a request when an item goes into an open container, a
+        // bounded batch wait in ContainerGump/PaperDollGump.UpdateContents) instead of one main-thread decode per sprite.
+        // Read at every use (MUOC_ART_CONTAINER_PREFETCH=1|0 overrides it in developer builds). Default off.
+        [JsonPropertyName("art_container_prefetch")] public bool ArtContainerPrefetch { get; set; }
+
+        // pa-itemprep: the world fill's item branch reads the graphic and the flags from the item's packed ItemDrawRow (one
+        // record lookup) instead of the Graphic and Flags getters (ItemPrep). MUOC_ITEM_PREP_ROWS=1|0 overrides it in developer
+        // builds, MUOC_ITEM_PREP_CHECK=1 checks it. Default off.
+        [JsonPropertyName("item_prep_rows")] public bool ItemPrepRows { get; set; }
+
+        // pa-itemprep: an art item's pick test rejects a mouse outside every box its pack sprite can be tested in before it
+        // looks up the stored draw offset (ItemPick). MUOC_ITEM_PICK_EARLY_REJECT=1|0 overrides it in developer builds,
+        // MUOC_ITEM_PICK_CHECK=1 checks it. Default off.
+        [JsonPropertyName("item_pick_early_reject")] public bool ItemPickEarlyReject { get; set; }
+
+
+        // anim-count: while the Gpu world renderer draws, the animation advance reads a mobile's frame count from the pack's
+        // animation tables (AnimFrameCount) instead of the Legacy frame cache, which decodes and uploads the direction into the
+        // RGBA8 anim atlas that the Gpu world never samples (Legacy keeps the cache read). Read once at startup
+        // (MUOC_ANIM_FRAME_COUNT_TABLES=1|0 overrides it in developer builds; MUOC_ANIM_FRAME_COUNT_CHECK=1 compares both counts
+        // at every call). Default off.
+        [JsonPropertyName("anim_frame_count_tables")] public bool AnimFrameCountTables { get; set; }
+
+        // cache-lru: the Legacy animation atlas (RGBA8 pages, 64 MiB each) frees its least recently used pages above a byte
+        // budget that grows a page on thrash while memory allows and shrinks after minutes without (sooner when unfocused);
+        // evicted directions load again on use (AnimAtlasLru). Read once at startup (MUOC_ANIM_LRU=1|0 and the
+        // MUOC_ANIM_LRU_* sizes override it in developer builds; MUOC_ANIM_LRU_CHECK=1 checks reloads and freed pages).
+        // Default off: the atlas only grows.
+        [JsonPropertyName("anim_atlas_lru")] public bool AnimAtlasLru { get; set; }
+
+        // opl-spread: property-list requests (0xD6) leave at this many serials per second from a queue ordered hovered/gump
+        // first, then by distance from the player (OplRequestQueue), and requests for removed objects are dropped. 0 = off:
+        // one list, 15 per frame. Read once at startup (MUOC_OPL_REQUEST_BUDGET=<n> overrides it in developer builds;
+        // MUOC_OPL_SPREAD_CHECK=1 checks every send against the requests). Default off.
+        [JsonPropertyName("opl_request_budget")] public int OplRequestBudget { get; set; }
+
+        // clip-1: the world walk skips only an object over its max Z instead of ending the tile's walk there (the tile list is
+        // in PriorityZ order, not PriorityZ + height, so the old rule dropped lower objects after a tall one). Read at every
+        // cut (MUOC_WALK_MAXZ=1|0 overrides it and MUOC_WALK_MAXZ_CHECK=1 compares the drawn set with the old walk's, in
+        // developer builds; WalkMaxZ). Default off.
+        [JsonPropertyName("walk_maxz_continue")] public bool WalkMaxZContinue { get; set; }
+
+        // clip-2: per-pixel geometric depth by shape class instead of one depth key per sprite (feet and large bodies
+        // through walls; Game/Scenes/DepthModel). Both renderers (Legacy since clip-4). MUOC_DEPTH_MODEL=1|0 overrides it in developer
+        // builds. Default off.
+        [JsonPropertyName("depth_model")] public bool DepthModel { get; set; }
+
+        // step_drain: a non-local mobile's step lasts its learned server pace (never longer than the table time; faster
+        // only when the pace is clearly faster), with a bounded drain of a real backlog, instead of the table time and the
+        // "mounted when steps are queued" guess (Game/Ecs/StepDrain). MUOC_STEP_DRAIN=1|0 overrides it and
+        // MUOC_STEP_DRAIN_CHECK=1 compares the old timing with the new, in developer builds. Default off.
+        [JsonPropertyName("step_drain")] public bool StepDrain { get; set; }
 
         [JsonPropertyName("encryption")] public byte Encryption { get; set; }
 
-        
         [JsonPropertyName("files_override")] public string OverrideFile { get; set; }
 
         public static string GetSettingsFilepath()
@@ -108,6 +223,24 @@ namespace MUOC.Configuration
         }
 
 
+        /// <summary>
+        /// The language preference as configured (settings.json or -language; "" when unset), or null before the language
+        /// is chosen. <see cref="Language"/> then holds the effective language of this run (the preference when it is
+        /// available, else the OS's choice); <see cref="Save"/> writes this preference unchanged, so a language chosen
+        /// from the OS is never saved and a preference that is unavailable this run is kept for the next.
+        /// </summary>
+        internal static string ConfiguredLanguage;
+
+        /// <summary>
+        /// Startup: chooses the effective language from <paramref name="configured"/> and the available cliloc languages
+        /// (<paramref name="choose"/> is <see cref="OsLanguage.Select"/>), keeping the preference for <see cref="Save"/>.
+        /// </summary>
+        internal static void ApplyLanguage(Settings settings, IReadOnlyCollection<string> available, Func<string, IReadOnlyCollection<string>, string> choose)
+        {
+            ConfiguredLanguage = settings.Language ?? string.Empty;
+            settings.Language = choose(ConfiguredLanguage, available);
+        }
+
         public void Save()
         {
             // Make a copy of the settings object that we will use in the saving process
@@ -123,6 +256,13 @@ namespace MUOC.Configuration
             }
 
             settingsToSave.ProfilesPath = string.Empty;
+
+            // The configured language, not this run's effective one: a language chosen from the OS stays unset (the next
+            // run follows the OS again), and a preference that is unavailable now is kept
+            if (ConfiguredLanguage != null)
+            {
+                settingsToSave.Language = ConfiguredLanguage;
+            }
 
             // NOTE: We can do any other settings clean-ups here before we save them
 

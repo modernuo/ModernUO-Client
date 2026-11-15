@@ -1,5 +1,6 @@
 ﻿// SPDX-License-Identifier: BSD-2-Clause
 // Copyright (c) 2025, andreakarasho
+// Copyright (c) 2026, ModernUO Development Team
 
 using MUOC.Assets;
 using Microsoft.Xna.Framework.Graphics;
@@ -37,6 +38,7 @@ namespace MUOC.Renderer.MultiMaps
                 fixed (uint* ptr = multiMapInfo.Pixels)
                 {
                     texture.SetDataPointerEXT(0, null, (IntPtr)ptr, sizeof(uint) * multiMapInfo.Width * multiMapInfo.Height);
+                    TextureUploads.Changed();
                 }
             }
 

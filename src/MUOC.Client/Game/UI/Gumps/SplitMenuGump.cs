@@ -1,5 +1,6 @@
 ﻿// SPDX-License-Identifier: BSD-2-Clause
 // Copyright (c) 2025, andreakarasho
+// Copyright (c) 2026, ModernUO Development Team
 
 using MUOC.Game.GameObjects;
 using MUOC.Game.UI.Controls;
@@ -21,7 +22,7 @@ namespace MUOC.Game.UI.Gumps
 
         public SplitMenuGump(World world, uint serial, Point offset) : base(world, serial, 0)
         {
-            Item item = World.Items.Get(serial);
+            Item item = World.GetItem(serial);
 
             if (item == null || item.IsDestroyed)
             {
@@ -164,7 +165,7 @@ namespace MUOC.Game.UI.Gumps
 
         public override void Update()
         {
-            Item item = World.Items.Get(LocalSerial);
+            Item item = World.GetItem(LocalSerial);
 
             if (item == null || item.IsDestroyed)
             {
