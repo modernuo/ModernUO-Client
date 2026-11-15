@@ -1,0 +1,16 @@
+// SPDX-License-Identifier: BSD-2-Clause
+// Copyright (c) 2025, andreakarasho
+
+using System.Runtime.InteropServices;
+
+namespace StbTextEditSharp
+{
+    [StructLayout(LayoutKind.Sequential)]
+    public struct UndoRecord
+    {
+        public int where;
+        public int insert_length;
+        public int delete_length;
+        public int char_storage;
+    }
+}

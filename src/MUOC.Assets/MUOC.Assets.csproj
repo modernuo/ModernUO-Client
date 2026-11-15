@@ -1,0 +1,16 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Library</OutputType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\MUOC.IO\MUOC.IO.csproj" />
+    <ProjectReference Include="..\MUOC.Utility\MUOC.Utility.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="MUOC.UnitTests" />
+  </ItemGroup>
+
+</Project>

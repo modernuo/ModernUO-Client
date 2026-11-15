@@ -1,0 +1,11 @@
+{
+  "profiles": {
+    "ModernUO Client": {
+      "commandName": "Project",
+      "commandLineArgs": "-skiploginscreen "
+    },
+    "ModernUO Client No SkipLoginScreen": {
+      "commandName": "Project"
+    }
+  }
+}
