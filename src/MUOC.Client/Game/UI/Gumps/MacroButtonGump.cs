@@ -1,5 +1,6 @@
 ﻿// SPDX-License-Identifier: BSD-2-Clause
 // Copyright (c) 2025, andreakarasho
+// Copyright (c) 2026, ModernUO Development Team
 
 using MUOC.Assets;
 using MUOC.Configuration;
@@ -123,36 +124,8 @@ namespace MUOC.Game.UI.Gumps
         {
             float layerDepth = layerDepthRef;
             Vector3 hueVector = ShaderHueTranslator.GetHueVector(0);
-            renderLists.AddGumpNoAtlas(
-                batcher =>
-                {
-                    batcher.Draw
-                    (
-                        backgroundTexture,
-                        new Rectangle
-                        (
-                            x,
-                            y,
-                            Width,
-                            Height
-                        ),
-                        hueVector,
-                        layerDepth
-                    );
-
-                    batcher.DrawRectangle
-                    (
-                        SolidColorTextureCache.GetTexture(Color.Gray),
-                        x,
-                        y,
-                        Width,
-                        Height,
-                        hueVector,
-                        layerDepth
-                    );
-                    return true;
-                }
-            );
+            renderLists.AddGumpNoAtlas(GumpCommand.SpriteStretched(backgroundTexture, new Rectangle(x, y, Width, Height), hueVector, layerDepth));
+            renderLists.AddGumpNoAtlas(GumpCommand.Outline(SolidColorTextureCache.GetTexture(Color.Gray), x, y, Width, Height, hueVector, layerDepth));
             base.AddToRenderLists(renderLists, x, y, ref layerDepthRef);
 
             return true;

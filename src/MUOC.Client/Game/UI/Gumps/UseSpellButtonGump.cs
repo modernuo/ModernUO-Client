@@ -1,5 +1,6 @@
 ﻿// SPDX-License-Identifier: BSD-2-Clause
 // Copyright (c) 2025, andreakarasho
+// Copyright (c) 2026, ModernUO Development Team
 
 using MUOC.Configuration;
 using MUOC.Game.Data;
@@ -100,20 +101,7 @@ namespace MUOC.Game.UI.Gumps
 
                     var texture = gumpInfo.Texture;
                     var sourceRectangle = gumpInfo.UV;
-                    renderLists.AddGumpWithAtlas
-                    (
-                        (batcher) =>
-                        {
-                           batcher.Draw(
-                                texture,
-                                new Vector2(x + (Width - sourceRectangle.Width), y),
-                                sourceRectangle,
-                                hueVector,
-                                layerDepth
-                            );
-                            return true;
-                        }
-                    );
+                    renderLists.AddGumpWithAtlas(GumpCommand.SpriteAt(texture, x + (Width - sourceRectangle.Width), y, sourceRectangle, hueVector, layerDepth));
                 }
             }
 

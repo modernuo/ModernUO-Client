@@ -1,5 +1,6 @@
 ﻿// SPDX-License-Identifier: BSD-2-Clause
 // Copyright (c) 2025, andreakarasho
+// Copyright (c) 2026, ModernUO Development Team
 
 using MUOC.Game.Managers;
 using MUOC.Game.Scenes;
@@ -47,25 +48,7 @@ namespace MUOC.Game.UI.Controls
 
             Vector3 hueVector = ShaderHueTranslator.GetHueVector(Hue);
 
-            renderLists.AddGumpNoAtlas(
-                batcher =>
-                {
-                    batcher.Draw
-                    (
-                        SolidColorTextureCache.GetTexture(Color.White),
-                        new Rectangle
-                        (
-                            x + 3,
-                            y + 3,
-                            Width - 6,
-                            Height - 6
-                        ),
-                        hueVector,
-                        layerDepth
-                    );
-                    return true;
-                }
-            );
+            renderLists.AddGumpNoAtlas(GumpCommand.SpriteStretched(SolidColorTextureCache.GetTexture(Color.White), new Rectangle(x + 3, y + 3, Width - 6, Height - 6), hueVector, layerDepth));
 
             return true;
         }

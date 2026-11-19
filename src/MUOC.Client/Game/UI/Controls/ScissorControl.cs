@@ -1,11 +1,12 @@
 ﻿// SPDX-License-Identifier: BSD-2-Clause
 // Copyright (c) 2025, andreakarasho
+// Copyright (c) 2026, ModernUO Development Team
 
 using MUOC.Game.Scenes;
 
 namespace MUOC.Game.UI.Controls
 {
-    internal class ScissorControl : Control
+    internal class ScissorControl : Control, IGumpDeferredDraw
     {
         public ScissorControl(bool enabled, int x, int y, int width, int height) : this(enabled)
         {
@@ -29,21 +30,25 @@ namespace MUOC.Game.UI.Controls
 
         public override bool AddToRenderLists(RenderLists renderLists, int x, int y, ref float layerDepthRef)
         {
-            bool clipIt(Renderer.UltimaBatcher2D batcher)
+            renderLists.AddGumpWithAtlas(GumpCommand.Deferred(this, x, y, layerDepthRef));
+            renderLists.AddGumpNoAtlas(GumpCommand.Deferred(this, x, y, layerDepthRef));
+
+            return true;
+        }
+
+        bool IGumpDeferredDraw.DrawDeferred(Renderer.UltimaBatcher2D batcher, int x, int y, float layerDepth, int arg)
+        {
+            if (DoScissor)
             {
-                if (DoScissor)
-                {
-                    batcher.ClipBegin(x, y, Width, Height);
-                }
-                else
+                ClipPairTracker.Begin(batcher.ClipBegin(x, y, Width, Height));
+            }
+            else
+            {
+                if (ClipPairTracker.End())
                 {
                     batcher.ClipEnd();
                 }
-                return true;
             }
-
-            renderLists.AddGumpWithAtlas(clipIt);
-            renderLists.AddGumpNoAtlas(clipIt);
 
             return true;
         }

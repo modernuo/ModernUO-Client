@@ -1,5 +1,6 @@
 ﻿// SPDX-License-Identifier: BSD-2-Clause
 // Copyright (c) 2025, andreakarasho
+// Copyright (c) 2026, ModernUO Development Team
 
 using MUOC.Assets;
 using MUOC.Game.Managers;
@@ -489,26 +490,7 @@ namespace MUOC.Game.UI.Gumps
 
                 if (MouseIsOver)
                 {
-                    renderLists.AddGumpNoAtlas
-                    (
-                        batcher =>
-                        {
-                            batcher.Draw
-                            (
-                                SolidColorTextureCache.GetTexture(Color.Cyan),
-                                new Rectangle
-                                (
-                                    x,
-                                    y,
-                                    Width,
-                                    Height
-                                ),
-                                hueVector,
-                                layerDepth
-                            );
-                            return true;
-                        }
-                    );
+                    renderLists.AddGumpNoAtlas(GumpCommand.SpriteStretched(SolidColorTextureCache.GetTexture(Color.Cyan), new Rectangle(x, y, Width, Height), hueVector, layerDepth));
                 }
 
                 return base.AddToRenderLists(renderLists, x, y, ref layerDepthRef);
