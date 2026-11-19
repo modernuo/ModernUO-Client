@@ -6,8 +6,8 @@ namespace MUOC.Loop
     internal enum LoopMode
     {
         /// <summary>
-        /// The original loop, the fallback where the event loop cannot run (not Windows, no working waiter, late-wake
-        /// backoff): skip the draw and Thread.Sleep(1) (or 12 ms) until the frame interval has passed.
+        /// The original loop, the fallback where the event loop cannot run (no waiter for this OS or its switch is off, no
+        /// working waiter, late-wake backoff): skip the draw and Thread.Sleep(1) (or 12 ms) until the frame interval has passed.
         /// </summary>
         Legacy,
         /// <summary>event loop: one wait for the socket, window messages, a wake and the next deadline.</summary>
@@ -21,12 +21,12 @@ namespace MUOC.Loop
         public const double DrawSlackMs = 0.5;
 
         /// <summary>
-        /// The loop mode for this iteration. The event loop needs Windows (its wait is MsgWaitForMultipleObjectsEx), a working
-        /// waiter, and no late-wake backoff in force; otherwise the legacy loop runs.
+        /// The loop mode for this iteration. The event loop needs a waiter for this OS (<see cref="LoopWaiterFactory.Choose"/>),
+        /// that waiter working, and no late-wake backoff in force; otherwise the legacy loop runs.
         /// </summary>
-        public static LoopMode Decide(bool isWindows, bool waiterReady, bool lateWakeSuspended)
+        public static LoopMode Decide(bool hasWaiter, bool waiterReady, bool lateWakeSuspended)
         {
-            if (!isWindows || !waiterReady || lateWakeSuspended)
+            if (!hasWaiter || !waiterReady || lateWakeSuspended)
             {
                 return LoopMode.Legacy;
             }
@@ -167,6 +167,27 @@ namespace MUOC.Loop
 
             // a wait shorter than the slack would cost more in wake-up error than it saves
             return wait <= DrawSlackMs ? 0 : wait;
+        }
+
+        /// <summary>
+        /// event_loop_idle_wait: the longest wait. Off, or while something polls every Update (<paramref name="busy"/>), the
+        /// event_loop_max_wait_ms cadence; on and idle, event_loop_idle_max_wait_ms (never shorter than the cadence).
+        /// </summary>
+        public static double MaxWaitMs(bool idleWait, bool busy, int maxWaitMs, int idleMaxWaitMs)
+            => Math.Max(1, idleWait && !busy ? Math.Max(maxWaitMs, idleMaxWaitMs) : maxWaitMs);
+
+        /// <summary>
+        /// event_loop_idle_wait: ms from now until the earliest <see cref="LoopDue"/> deadline (infinity: none). A deadline
+        /// that had already passed at the Update start was not served by that Update (its work waits on something else), so
+        /// it is <paramref name="stale"/>: waking for it would spin, so the caller keeps the event_loop_max_wait_ms cadence
+        /// instead, as before the switch.
+        /// </summary>
+        public static double MsUntilLoopDue(long dueTick, uint ticksAtUpdate, double msSinceUpdate, out bool stale)
+        {
+            bool has = dueTick != long.MaxValue;
+            stale = has && dueTick + 1 <= ticksAtUpdate;
+
+            return MsUntilTick(has && !stale, dueTick, ticksAtUpdate, msSinceUpdate);
         }
 
         /// <summary>

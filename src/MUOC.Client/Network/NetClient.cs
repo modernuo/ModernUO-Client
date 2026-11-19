@@ -186,6 +186,14 @@ namespace MUOC.Network
         /// <summary>event loop (Windows): the current socket signals <paramref name="evt"/> when readable or closed.</summary>
         internal bool TryEventSelect(IntPtr evt) => _socket != null && _socket.TryEventSelect(evt);
 
+        /// <summary>event loop (Linux epoll, macOS kqueue): the connected socket's fd; false when there is none or on Windows.</summary>
+        internal bool TryGetPollFd(out int fd)
+        {
+            fd = -1;
+
+            return _socket != null && _socket.TryGetPollFd(out fd);
+        }
+
         /// <summary>Bumped whenever a connection starts or ends; the packet parser drops its partial data when it changes.</summary>
         public int ConnectionGeneration => Volatile.Read(ref _generation);
 
@@ -640,6 +648,9 @@ namespace MUOC.Network
 
             var id = message[0];
             var dropped = false;
+#if MUOC_DEVTOOLS
+            if (Loop.LoopIdleCheck.On) Loop.LoopIdleCheck.Send(id);
+#endif
 
             // Encrypt and enqueue as one step (see _sendLock): with two senders (the main thread and another thread) the cipher
             // would otherwise advance in one order and the bytes be queued in another, and the server could not decrypt.

@@ -144,10 +144,34 @@ namespace MUOC.Configuration
         // Explicit FPS caps and inactive/minimized policies keep precedence. Unknown refresh uses the original path.
         [JsonPropertyName("present_at_display_rate")] public bool PresentAtDisplayRate { get; set; } = true;
 
-        // The event loop (GameController.EventLoopWait, Windows) waits between frames for the socket, window messages, a wake
+        // vsync-poc: with vsync on (fps 0, window active, event loop) the display-rate schedule and present on change run as
+        // for vsync off: unchanged frames skip Draw and Present and the loop waits for the next change instead of blocking in
+        // Present every vblank. Off: vsync draws every tick. MUOC_VSYNC_PRESENT_CHECK logs the presents it skips.
+        [JsonPropertyName("vsync_present_on_change")] public bool VsyncPresentOnChange { get; set; }
+
+        // The event loop (GameController.EventLoopWait; Windows, and Linux with event_loop_linux) waits between frames for the socket, window messages, a wake
         // or the next deadline. This is its longest wait without an Update, for timers the loop does not track (macros,
         // audio streaming). 16 ms keeps Update at 60 Hz or more; a larger value saves wake-ups on idle clients.
         [JsonPropertyName("event_loop_max_wait_ms")] public int EventLoopMaxWaitMs { get; set; } = 16;
+
+        // loop-idle: the event loop gathers the non-visual work Update polls (LoopDue: use queue, delayed click, music refill,
+        // driver waits, the ping; input held, a macro, pending decodes and OPL requests keep the cadence above) and, when none
+        // of it polls, waits until the next known deadline, at most event_loop_idle_max_wait_ms, instead of at most
+        // event_loop_max_wait_ms. Out of game the cadence above stays. MUOC_LOOP_IDLE_CHECK reports deadlines served late. Off:
+        // unchanged.
+        [JsonPropertyName("event_loop_idle_wait")] public bool EventLoopIdleWait { get; set; }
+
+        [JsonPropertyName("event_loop_idle_max_wait_ms")] public int EventLoopIdleMaxWaitMs { get; set; } = 250;
+
+        // loop-linux: the event loop on Linux, waiting in epoll (LinuxEpollLoopWaiter: socket, wake eventfd, timerfd deadline,
+        // X11/Wayland display fd, SDL event watch) instead of the legacy loop's Sleep(1) and spin. Read once at startup; the
+        // log names the waiter ("main loop: Event (epoll-x11)"). Off: Linux runs the legacy loop. No effect on other OSes.
+        [JsonPropertyName("event_loop_linux")] public bool EventLoopLinux { get; set; }
+
+        // loop-macos: the event loop on macOS (MacLoopWaiter: SDL's Cocoa wait, ended by a kqueue over the socket and the
+        // cross-thread wake through a main run-loop source). Off: macOS runs the legacy loop, as before. MUOC_EVENT_LOOP_MACOS=1|0
+        // overrides it in developer builds. Windows ignores it.
+        [JsonPropertyName("event_loop_macos")] public bool EventLoopMacOS { get; set; }
 
         // perf-4: the static art of a container's contents and of the paperdoll's equipment slots decodes on the art workers
         // before the gump builds its item controls (ContentsArt: a request when an item goes into an open container, a

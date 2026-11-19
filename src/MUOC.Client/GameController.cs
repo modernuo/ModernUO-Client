@@ -101,24 +101,48 @@ namespace MUOC
         // ---- event loop (evloop-1 arm A; baked in after quiet-1115) ----
 #if MUOC_DEVTOOLS
         private static readonly int _fpsEnv = int.TryParse(Environment.GetEnvironmentVariable("MUOC_FPS"), out var fe) && fe > 0 ? fe : 0;
+        // MUOC_LOOP_LEGACY=1: the legacy loop on Windows too, so its paths can be measured (they run off Windows and during a
+        // late-wake backoff)
+        private static readonly bool _forceLegacyLoop = Environment.GetEnvironmentVariable("MUOC_LOOP_LEGACY") == "1";
 #endif
 
         private LoopWaiter _waiter;
+        private LoopWaiterKind _waiterKind;
         private bool _waiterTried;
+
+        private static bool EventLoopMacOS
+        {
+            get
+            {
+#if MUOC_DEVTOOLS
+                string env = Environment.GetEnvironmentVariable("MUOC_EVENT_LOOP_MACOS");
+
+                if (env == "1" || env == "0")
+                {
+                    return env == "1";
+                }
+#endif
+                return Settings.GlobalSettings.EventLoopMacOS;
+            }
+        }
+
         private readonly LateWakeMonitor _lateWake = new LateWakeMonitor();
         private LoopMode _tickMode, _loggedMode = (LoopMode)(-1);
         private double _tickInterval;
         private bool _tickDrawSkipped;
         private long _updateStartTs, _lastDrainTs;
+        private bool _queuedRan;
 
         private LoopMode DecideLoopMode()
         {
-            if (!_waiterTried && OperatingSystem.IsWindows())
+            if (!_waiterTried)
             {
                 _waiterTried = true;
-                _waiter = new Win32LoopWaiter();
+                _waiterKind = LoopWaiterFactory.Choose(OperatingSystem.IsWindows(), OperatingSystem.IsLinux(), OperatingSystem.IsMacOS(),
+                    Settings.GlobalSettings.EventLoopLinux, EventLoopMacOS);
+                _waiter = LoopWaiterFactory.Create(_waiterKind, Window.Handle);
 
-                if (_waiter.Ready)
+                if (_waiter is { Ready: true })
                 {
                     Volatile.Write(ref NetClient.SendQueuedWake, _waiter.Wake);
                 }
@@ -129,12 +153,15 @@ namespace MUOC
                 Log.Warn($"event loop: waits keep returning late; legacy loop for {_lateWake.CurrentBackoffMs} ms (backoff #{_lateWake.TotalBackoffs})");
             }
 
-            var mode = LoopTiming.Decide(OperatingSystem.IsWindows(), _waiter?.Ready ?? false, _lateWake.IsSuspended(Environment.TickCount64));
+            var mode = LoopTiming.Decide(_waiterKind != LoopWaiterKind.None, _waiter?.Ready ?? false, _lateWake.IsSuspended(Environment.TickCount64));
+#if MUOC_DEVTOOLS
+            if (_forceLegacyLoop) mode = LoopMode.Legacy;
+#endif
 
             if (mode != _loggedMode)
             {
                 _loggedMode = mode;
-                Log.Info($"main loop: {mode}{(mode == LoopMode.Event ? $" ({_waiter.Name})" : " (event loop not available)")}");
+                Log.Info($"main loop: {mode}{(mode == LoopMode.Event ? $" ({_waiter.Name})" : _waiterKind == LoopWaiterKind.None ? $" ({LoopWaiterFactory.NoWaiterReason(OperatingSystem.IsLinux(), OperatingSystem.IsMacOS())})" : " (event loop not available)")}");
                 LoopStats.Mode = mode == LoopMode.Event ? "event" : "legacy";
             }
 
@@ -154,10 +181,51 @@ namespace MUOC
 
             if (Scene is GameScene gameScene && UO.World is { InGame: true })
             {
-                ms = Math.Min(ms, LoopTiming.MsUntilPing(_presentOnChange, gameScene.PingDueTick, Time.Ticks, msSinceUpdate));
+                // event_loop_idle_wait: the scene sends the ping from Update when the loop does not, so its deadline is a timer too
+                ms = Math.Min(ms, LoopTiming.MsUntilPing(_presentOnChange || Settings.GlobalSettings.EventLoopIdleWait, gameScene.PingDueTick, Time.Ticks, msSinceUpdate));
             }
 
             return ms;
+        }
+
+        // event_loop_idle_wait: the non-visual work Update polls, gathered right before the wait (LoopDue)
+        private void CollectLoopDue()
+        {
+            LoopDue.Begin();
+
+            if (Scene is GameScene gs && gs.IsLoaded && !gs.IsDestroyed)
+            {
+                gs.NoteLoopDue();
+            }
+            else
+            {
+                LoopDue.Now(LoopDueSource.NotInGame);
+            }
+
+            double music = Audio?.MsUntilMusicUpdate() ?? double.PositiveInfinity;
+
+            if (music <= 0)
+            {
+                LoopDue.Now(LoopDueSource.Music);
+            }
+            else if (!double.IsPositiveInfinity(music))
+            {
+                LoopDue.At(Time.Ticks + (long)music, LoopDueSource.Music);
+            }
+
+            if ((UO.Arts?.PendingDecodes ?? 0) != 0 || (UO.Texmaps?.PendingDecodes ?? 0) != 0 || (UO.Gumps?.PendingDecodes ?? 0) != 0
+                || (UO.Animations?.PendingDirections ?? 0) != 0)
+            {
+                LoopDue.Now(LoopDueSource.Assets);
+            }
+
+            if (DevBench.Enabled)
+            {
+                LoopDue.Now(LoopDueSource.Driver);
+            }
+#if MUOC_DEVTOOLS
+            UO.World?.Ecs?.Driver?.NoteLoopDue();
+#endif
         }
 
         // The wait between frames: at the end of a tick that does not draw (Update) or after the present (EndDraw).
@@ -172,12 +240,33 @@ namespace MUOC
 
             double since = Stopwatch.GetElapsedTime(_updateStartTs).TotalMilliseconds;
             double maxWait = Math.Max(1, Settings.GlobalSettings.EventLoopMaxWaitMs);
+            double timers = MsUntilNextTimer(since);
+            bool idleWait = Settings.GlobalSettings.EventLoopIdleWait, busy = false, byDue = false;
+
+            if (idleWait)
+            {
+                CollectLoopDue();
+                double due = LoopTiming.MsUntilLoopDue(LoopDue.NextTick, Time.Ticks, since, out bool stale);
+                busy = stale || LoopDue.Busy != LoopDueSource.None;
+                maxWait = LoopTiming.MaxWaitMs(true, busy, Settings.GlobalSettings.EventLoopMaxWaitMs, Settings.GlobalSettings.EventLoopIdleMaxWaitMs);
+                byDue = due < timers && due < maxWait;
+                timers = Math.Min(timers, due);
+            }
+
             // the event loop with the display-rate cap always presents on change (Update), so the grid's own deadline is not needed
             double wait = LoopTiming.WaitMs(
                 _presentOnChange ? MsUntilPresentOnChange() : LoopTiming.MsUntilDraw(_tickDrawSkipped, _tickInterval, _totalElapsed, since),
-                MsUntilNextTimer(since),
+                timers,
                 maxWait
             );
+#if MUOC_DEVTOOLS
+            if (LoopIdleCheck.On)
+            {
+                LoopIdleCheck.Wait(Stopwatch.GetTimestamp(), Math.Max(1, Settings.GlobalSettings.EventLoopMaxWaitMs), _queuedRan, wait, busy,
+                    idleWait ? LoopDue.Busy : LoopDueSource.None, byDue && wait >= timers - LoopTiming.DrawSlackMs, wait >= maxWait, LoopDue.NextTick, LoopDue.NextSource);
+                LoopIdleCheck.Woke(false);
+            }
+#endif
 
             if (wait <= 0)
             {
@@ -192,6 +281,12 @@ namespace MUOC
             long start = Stopwatch.GetTimestamp();
             var reason = _waiter.Wait(wait);
             long end = Stopwatch.GetTimestamp();
+#if MUOC_DEVTOOLS
+            if (LoopIdleCheck.On) LoopIdleCheck.Woke(reason == WakeReason.Timer);
+#endif
+#if MUOC_DEVTOOLS
+            if (VsyncPresentCheck.On) VsyncPresentCheck.Wait();
+#endif
             double waited = (end - start) * 1000.0 / Stopwatch.Frequency;
             bool timed = reason == WakeReason.Timer;
             bool late = timed && LateWakeMonitor.IsLate(waited - wait);
@@ -642,6 +737,14 @@ namespace MUOC
                 LoopStats.NoteTick();
                 LoopStats.NoteUpdateStart(SDL_GetTicksNS());
             }
+#if MUOC_DEVTOOLS
+            if (LoopIdleCheck.On)
+            {
+                LoopIdleCheck.UpdateStart(_updateStartTs, (uint)gameTime.TotalGameTime.TotalMilliseconds, Settings.GlobalSettings.EventLoopIdleWait,
+                    Settings.GlobalSettings.EventLoopIdleWait && _tickMode == LoopMode.Event, Math.Max(1, Settings.GlobalSettings.EventLoopMaxWaitMs),
+                    Audio?.MusicStarved ?? false);
+            }
+#endif
 
             if (Profiler.InContext(Profiler.ProfilerContext.OUT_OF_CONTEXT))
             {
@@ -761,7 +864,8 @@ namespace MUOC
             _tickDrawSkipped = minimized;
             bool displayDue = DisplayDrawDue(inactive, minimized);
             // present on change (evloop-2, baked in after quiet-1115) runs wherever the event loop and the display-rate cap both
-            // run; vsync on, an fps cap, an inactive or minimized window, or the legacy loop keep their own cadence below
+            // run; an fps cap, an inactive or minimized window, the legacy loop and vsync on (unless vsync_present_on_change)
+            // keep their own cadence below
             _presentOnChange = _tickMode == LoopMode.Event && _displayCapActive;
 
             if (_presentOnChange)
@@ -797,6 +901,10 @@ namespace MUOC
                 {
                     _suppressedDraw = true;
                     SuppressDraw();
+
+                    // the event loop waits in EventLoopWait. The legacy loop spins here on purpose (owner, 2026-11-19): a 1 ms
+                    // sleep raised its ping RTT p50 from 0.14 to 3.0 ms; the CPU fix is the event loop's
+                    // wait on every OS, not a sleep
                 }
             }
             else if (x <= 0)
@@ -834,6 +942,14 @@ namespace MUOC
 #if MUOC_DEVTOOLS
             // Shadow the original draw decision on the same loop input, including the original cap/minimized policies.
             if (PresentCapCheck.On) PresentCapCheck.OldDecision(!_suppressedDraw || _displayCapActive);
+            if (VsyncPresentCheck.On)
+            {
+                bool vsync = GraphicManager.SynchronizeWithVerticalRetrace;
+                bool engaged = _presentOnChange && vsync;
+                VsyncPresentCheck.Update(Stopwatch.GetTimestamp(), Settings.GlobalSettings.VsyncPresentOnChange, vsync, engaged, _displayHz, _displayPeriod);
+                // engaged, the old vsync path drew every tick (it is engaged only when not minimized)
+                VsyncPresentCheck.Decision(engaged || !_suppressedDraw, !_suppressedDraw, displayDue);
+            }
 #endif
             UO.GameCursor?.Update();
             Audio?.Update();
@@ -845,7 +961,9 @@ namespace MUOC
 
 
             // every due action: one Update per frame or wake, not one per ~1 ms
-            if (_queuedActions.RunDue(Time.Ticks) > 0)
+            _queuedRan = _queuedActions.RunDue(Time.Ticks) > 0;
+
+            if (_queuedRan)
             {
                 _changePending = true;
             }
@@ -1093,6 +1211,9 @@ namespace MUOC
 
         protected override void EndDraw()
         {
+#if MUOC_DEVTOOLS
+            long presentStart = VsyncPresentCheck.On ? Stopwatch.GetTimestamp() : 0;
+#endif
             if (DevBench.FrameStats)
             {
                 FrameStats.BeforeEndDraw();
@@ -1110,6 +1231,7 @@ namespace MUOC
 #if MUOC_DEVTOOLS
             PresentedFrameCount++;
             if (PresentCapCheck.On) PresentCapCheck.Present(Stopwatch.GetTimestamp());
+            if (VsyncPresentCheck.On) VsyncPresentCheck.Present(presentStart, Stopwatch.GetTimestamp());
 #endif
 
             if (LoopStats.On)

@@ -1,5 +1,6 @@
 ﻿// SPDX-License-Identifier: BSD-2-Clause
 // Copyright (c) 2025, andreakarasho
+// Copyright (c) 2026, ModernUO Development Team
 
 using MUOC.Game.GameObjects;
 using MUOC.Utility.Collections;
@@ -18,6 +19,11 @@ namespace MUOC.Game.Managers
             _timer = Time.Ticks + 1000;
             _world = world;
         }
+
+        /// <summary>event_loop_idle_wait: a queued use runs in the first Update with Time.Ticks past <see cref="Timer"/>.</summary>
+        public bool HasQueued => _actions.Count != 0;
+
+        public long Timer => _timer;
 
         public void Update()
         {
