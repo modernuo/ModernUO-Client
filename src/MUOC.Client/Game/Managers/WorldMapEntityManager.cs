@@ -60,7 +60,7 @@ namespace MUOC.Game.Managers
                 return ((_world.ClientFeatures.Flags & CharacterListFlags.CLF_NEW_MOVEMENT_SYSTEM) == 0 || _ackReceived) &&
                         (NetClient.Socket.Encryption == null || NetClient.Socket.Encryption.EncryptionType == 0) &&
                         ProfileManager.CurrentProfile != null && ProfileManager.CurrentProfile.WorldMapShowParty &&
-                        UIManager.GetGump<WorldMapGump>() != null; // horrible, but works
+                        WorldMapGump.IsOpen;
             }
         }
 
@@ -69,6 +69,12 @@ namespace MUOC.Game.Managers
         /// <summary>W5: whether <see cref="AddOrUpdate"/> without from_packet does anything now (a party/guild position
         /// packet within 10 s, and <see cref="Enabled"/>). World.Update asks once per frame instead of per ally.</summary>
         public bool AcceptsLocalUpdates => _lastPacketRecv >= Time.Ticks && Enabled;
+
+        /// <summary>worldmap_idle_loop: the next party/guild query goes out in the first Update with Time.Ticks past this.</summary>
+        public long NextQueryTick => _lastPacketSend;
+
+        /// <summary>worldmap_idle_loop: the next stale-entity prune runs in the first Update with Time.Ticks past this.</summary>
+        public long NextPruneTick => (long)_lastUpdate - 1;
 
         public void SetACKReceived()
         {
