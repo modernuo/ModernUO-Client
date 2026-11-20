@@ -1,5 +1,6 @@
 ﻿// SPDX-License-Identifier: BSD-2-Clause
 // Copyright (c) 2025, andreakarasho
+// Copyright (c) 2026, ModernUO Development Team
 
 using MUOC.Utility;
 using System;
@@ -413,6 +414,28 @@ namespace MUOC.IO
         public string ReadUnicodeLE(int length, bool safe = false)
         {
             return ReadString(Encoding.Unicode, length, 2, safe);
+        }
+
+        // ReadUnicodeLE(length) (fixed length, not safe) decoded into destination (length + 1 chars) instead of a string;
+        // returns the number of chars written.
+        public int ReadUnicodeLE(int length, scoped Span<char> destination)
+        {
+            if (length <= 0 || Position + 2 > Length)
+            {
+                return 0;
+            }
+
+            int size = Math.Min(length * 2, Remaining);
+            ReadOnlySpan<byte> slice = _data.Slice(Position, size);
+
+            int index = MemoryMarshal.Cast<byte, char>(slice).IndexOf('\0') * 2;
+            size = index < 0 ? size : index;
+
+            int written = Encoding.Unicode.GetChars(slice.Slice(0, size), destination);
+
+            Position += Math.Max(size, length * 2);
+
+            return written;
         }
 
         public string ReadUTF8(bool safe = false)
