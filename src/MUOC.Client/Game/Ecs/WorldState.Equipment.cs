@@ -43,6 +43,11 @@ namespace MUOC.Game
         // Item[] per mobile coming into range. At most 32 kept: about 32 * (80 B + 1.5 KB) per client.
         private static readonly System.Collections.Generic.Stack<WornCache> _pool = new System.Collections.Generic.Stack<WornCache>();
 
+        /// <summary>Stats line ([objpools]): caches pooled now, rents that allocated, returns left out (pool full).</summary>
+        public static int PoolCount => _pool.Count;
+        public const int PoolMax = 32;
+        public static long PoolMisses, PoolDropped;
+
         internal static WornCache Rent()
         {
             WornCache c = null;
@@ -55,7 +60,11 @@ namespace MUOC.Game
                 }
             }
 
-            c ??= new WornCache();
+            if (c == null)
+            {
+                c = new WornCache();
+                PoolMisses++;
+            }
 #if MUOC_DEVTOOLS
             c.InPool = false;
 #endif
@@ -84,7 +93,7 @@ namespace MUOC.Game
 
             lock (_pool)
             {
-                if (_pool.Count < 32)
+                if (_pool.Count < PoolMax)
                 {
 #if MUOC_DEVTOOLS
                     c.InPool = true;
@@ -94,6 +103,8 @@ namespace MUOC.Game
                     return true;
                 }
             }
+
+            PoolDropped++;
 
             return false;
         }

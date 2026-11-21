@@ -94,7 +94,12 @@ namespace MUOC
             Animations = new Renderer.Animations.Animations(FileManager.Animations, game.GraphicsDevice);
             MUOC.Game.AnimAtlasLruSetup.Enable(Animations);
             Arts = new Renderer.Arts.Art(FileManager.Arts, FileManager.Hues, game.GraphicsDevice);
-            Gumps = new Renderer.Gumps.Gump(FileManager.Gumps, game.GraphicsDevice);
+#if MUOC_DEVTOOLS
+            Uo.Buffers.PoolAudit.Log = static s => Log.Warn(s);
+#endif
+            Gumps = new Renderer.Gumps.Gump(FileManager.Gumps, game.GraphicsDevice, GumpDecodeBudgetEnabled());
+            var poolCaps = MUOC.Game.LargePoolCaps.Apply(GumpDecodeBudgetEnabled());
+            Log.Trace($"[bufpools] caps: general {poolCaps.GeneralBytes >> 20} MiB ({poolCaps.ScratchThreads} scratch threads), region {poolCaps.RegionCount} buffers / {poolCaps.RegionBytes >> 20} MiB, page {poolCaps.PageCount} chunks / {poolCaps.PageBytes >> 20} MiB");
             Texmaps = new Renderer.Texmaps.Texmap(FileManager.Texmaps, game.GraphicsDevice);
             Lights = new Renderer.Lights.Light(FileManager.Lights, game.GraphicsDevice);
             MultiMaps = new Renderer.MultiMaps.MultiMap(FileManager.MultiMaps, game.GraphicsDevice);
@@ -106,6 +111,19 @@ namespace MUOC
 
             World = new World();
             GameCursor = new GameCursor(World, game.DpiScale);
+        }
+
+        // switch gump_decode_budget, read once at startup (the gump decoder is built with or without the budget)
+        internal static bool GumpDecodeBudgetEnabled()
+        {
+#if MUOC_DEVTOOLS
+            switch (Environment.GetEnvironmentVariable("MUOC_GUMP_DECODE_BUDGET"))
+            {
+                case "1": return true;
+                case "0": return false;
+            }
+#endif
+            return Settings.GlobalSettings.GumpDecodeBudget;
         }
 
         public void Unload()

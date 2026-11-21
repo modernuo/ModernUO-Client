@@ -5,6 +5,7 @@ using MUOC.IO;
 using MUOC.Utility;
 using FluentAssertions;
 using Xunit;
+using Uo.Buffers;
 
 namespace MUOC.UnitTests.Network
 {

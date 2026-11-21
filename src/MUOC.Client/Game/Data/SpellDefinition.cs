@@ -1,5 +1,6 @@
 ﻿// SPDX-License-Identifier: BSD-2-Clause
 // Copyright (c) 2025, andreakarasho
+// Copyright (c) 2026, ModernUO Development Team
 
 using System;
 using System.Collections.Generic;
@@ -7,6 +8,7 @@ using System.Text;
 using MUOC.Game.Managers;
 using MUOC.Resources;
 using MUOC.Utility;
+using Uo.Buffers;
 
 namespace MUOC.Game.Data
 {

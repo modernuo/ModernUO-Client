@@ -1,5 +1,6 @@
 ﻿// SPDX-License-Identifier: BSD-2-Clause
 // Copyright (c) 2025, andreakarasho
+// Copyright (c) 2026, ModernUO Development Team
 
 using System;
 using System.Collections.Generic;
@@ -29,6 +30,12 @@ namespace MUOC.Utility
 
         public int Remains => MaxSize - _pool.Count;
 
+        /// <summary>Objects created because the pool was empty, and returns dropped because it was full (counters).</summary>
+        public int Misses, Dropped;
+
+        /// <summary>Objects the pool holds now (at most <see cref="MaxSize"/>).</summary>
+        public int Count => _pool.Count;
+
         public T GetOne()
         {
             T result;
@@ -40,6 +47,7 @@ namespace MUOC.Utility
             else
             {
                 result = new T();
+                Misses++;
             }
 
             _on_pickup?.Invoke(result);
@@ -49,9 +57,19 @@ namespace MUOC.Utility
 
         public void ReturnOne(T obj)
         {
-            if (obj != null)
+            if (obj == null)
+            {
+                return;
+            }
+
+            // capped at MaxSize: a burst above the prefill no longer keeps its peak alive for the session
+            if (_pool.Count < MaxSize)
             {
                 _pool.Push(obj);
+            }
+            else
+            {
+                Dropped++;
             }
         }
 

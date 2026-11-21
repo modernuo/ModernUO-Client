@@ -11,6 +11,7 @@ using MUOC.Utility;
 using Microsoft.Xna.Framework;
 using System;
 using System.Xml;
+using Uo.Buffers;
 
 namespace MUOC.Game.UI.Gumps
 {

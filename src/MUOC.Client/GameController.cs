@@ -730,6 +730,8 @@ namespace MUOC
 
         private int ParseSlice(ArraySegment<byte> data) => PacketHandlers.Handler.ParsePackets(NetClient.Socket, UO.World, data);
 
+        private uint _poolTrimTick;
+
         protected override void Update(GameTime gameTime)
         {
 #if MUOC_DEVTOOLS
@@ -762,6 +764,15 @@ namespace MUOC
 
             Time.Ticks = (uint)gameTime.TotalGameTime.TotalMilliseconds;
             Time.Delta = (float)gameTime.ElapsedGameTime.TotalSeconds;
+
+            // the large buffer pool keeps free buffers up to its per-use caps (LargePoolCaps); General and Page ones idle for
+            // 180 s go back to the GC, Region ones stay (one teleport's swap set)
+            if (Time.Ticks - _poolTrimTick >= 5000)
+            {
+                _poolTrimTick = Time.Ticks;
+                Uo.Buffers.LargeBufferPool.TrimIdle(Uo.Buffers.LargeBufferPool.DefaultIdleMs);
+            }
+
             VisualDue.BeginUpdate();
             VisualDue.Tracking = LoopTiming.TracksVisualDue(_tickMode, _displayCapActive);
             Time.Frame++;
@@ -1640,6 +1651,7 @@ namespace MUOC
             if (Diagnostics.On) Diagnostics.Stop();
 #endif
             Scene?.Dispose();
+            Log.Info($"[pack] decodes: {Uo.Pack.PackDecodeCounts.Summary()}");
 
             Volatile.Write(ref NetClient.SendQueuedWake, null); // a captured wake after this is a no-op (Wake checks disposal)
             _waiter?.Dispose();
