@@ -106,6 +106,7 @@ namespace MUOC
             Sounds = new Renderer.Sounds.Sound(FileManager.Sounds);
             FontGlyphAtlas = new Renderer.FontGlyphAtlas(FileManager.Fonts, game.GraphicsDevice);
             MUOC.Game.AtlasLruSetup.Enable(this);
+            MUOC.Game.TextStringCache.Enable();
 
             LightColors.LoadLights();
 

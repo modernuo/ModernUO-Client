@@ -283,6 +283,12 @@ namespace MUOC.Configuration
         // MUOC_STEP_DRAIN_CHECK=1 compares the old timing with the new, in developer builds. Default off.
         [JsonPropertyName("step_drain")] public bool StepDrain { get; set; }
 
+        // text_string_cache: server Cp1252 strings are decoded through a bounded cache keyed by their bytes (1024 sets x 2
+        // ways, strings up to 64 bytes), so repeated names and lines allocate nothing (Game/TextStringCache). MUOC_TEXT_STRING_CACHE=1|0
+        // overrides it and MUOC_TEXT_CACHE_CHECK=1 compares every cached string with a fresh decode, in developer builds.
+        // Default on (2026-11-20: 85.6 % hit rate, ~166 KiB per tour not allocated, ~45 KiB held per client, at most ~0.3 MB).
+        [JsonPropertyName("text_string_cache")] public bool TextStringCache { get; set; } = true;
+
         [JsonPropertyName("encryption")] public byte Encryption { get; set; }
 
         [JsonPropertyName("files_override")] public string OverrideFile { get; set; }
