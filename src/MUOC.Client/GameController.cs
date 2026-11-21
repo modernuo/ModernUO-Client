@@ -1223,6 +1223,9 @@ namespace MUOC
 
             _renderTargets.Draw(_uoSpriteBatch);
             FrameStats.End(FramePhase.Composite);
+#if MUOC_DEVTOOLS
+            Game.Scenes.LightFrameLog.AfterComposite(GraphicsDevice, _renderTargets, GraphicManager.PreferredBackBufferWidth, GraphicManager.PreferredBackBufferHeight);
+#endif
 
             if (_worldShotPath != null)
             {
