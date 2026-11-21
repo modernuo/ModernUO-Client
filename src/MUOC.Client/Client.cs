@@ -222,7 +222,9 @@ namespace MUOC
             // loaded yet, and SDL is up (SDL_GetPreferredLocales also works before init).
             // The configured preference is kept apart for saving (Settings.ConfiguredLanguage).
             Settings.ApplyLanguage(Settings.GlobalSettings, FileManager.Clilocs.AvailableLanguages(), OsLanguage.Select);
+            MUOC.Game.SharedClilocSetup.Enable(FileManager);
             FileManager.Load(Settings.GlobalSettings.Language);
+            MUOC.Game.SharedClilocSetup.LogLoaded(FileManager);
             MUOC.Game.Map.Chunk.StaticTileData = FileManager.TileData.StaticData;
 
             StaticFilters.Load(FileManager.TileData);

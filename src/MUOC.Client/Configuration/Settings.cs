@@ -247,6 +247,13 @@ namespace MUOC.Configuration
         // Default on (owner, 2026-12-14): off, the atlases only grow for the whole session.
         [JsonPropertyName("atlas_lru")] public bool AtlasLru { get; set; } = true;
 
+        // shared-tables: cliloc tables are read in place from read-only memory every instance shares (SharedTableCache):
+        // a raw record straight from the pack file, a compressed one from a per-user cache file it is decompressed into
+        // once (keyed by the pack's manifest hash), instead of a heap copy per process. Read once at startup
+        // (MUOC_SHARED_CLILOC=1|0 overrides it in developer builds; MUOC_SHARED_CLILOC_CHECK=1 compares every lookup with the
+        // heap path's). Default off.
+        [JsonPropertyName("shared_cliloc")] public bool SharedCliloc { get; set; }
+
         // opl-spread: property-list requests (0xD6) leave at this many serials per second from a queue ordered hovered/gump
         // first, then by distance from the player (OplRequestQueue), and requests for removed objects are dropped. 0 = off:
         // one list, 15 per frame. Read once at startup (MUOC_OPL_REQUEST_BUDGET=<n> overrides it in developer builds;
