@@ -283,6 +283,13 @@ namespace MUOC.Configuration
         // MUOC_STEP_DRAIN_CHECK=1 compares the old timing with the new, in developer builds. Default off.
         [JsonPropertyName("step_drain")] public bool StepDrain { get; set; }
 
+        // span_reader (net-rework step 2): packets are read with ModernUO's SpanReader and built with its SpanWriter instead of
+        // StackDataReader / StackDataWriter (Network/NetReader, NetWriter, SpanBuffers). A packet a handler reads past its end
+        // then ends the connection, logged with its bytes. Read once at startup (MUOC_SPAN_READER=1|0 overrides it and
+        // MUOC_SPAN_READER_CHECK=1 runs both readers and writers and logs differences, in developer builds). Default on
+        // (2026-11-21: per-packet and pipe tests pass unchanged in both states; the old path stays for a while).
+        [JsonPropertyName("span_reader")] public bool SpanReader { get; set; } = true;
+
         // text_string_cache: server Cp1252 strings are decoded through a bounded cache keyed by their bytes (1024 sets x 2
         // ways, strings up to 64 bytes), so repeated names and lines allocate nothing (Game/TextStringCache). MUOC_TEXT_STRING_CACHE=1|0
         // overrides it and MUOC_TEXT_CACHE_CHECK=1 compares every cached string with a fresh decode, in developer builds.

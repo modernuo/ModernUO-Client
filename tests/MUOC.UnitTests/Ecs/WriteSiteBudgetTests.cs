@@ -109,7 +109,7 @@ namespace MUOC.UnitTests.Ecs
 
             files.Should().Contain(new[]
             {
-                "src/MUOC.Client/Network/PacketHandlers.cs",
+                "src/MUOC.Client/Network/PacketHandlers/PacketHandlers.cs",
                 "src/MUOC.Client/Game/World.cs",
                 "src/MUOC.Client/Game/GameObjects/GameObject.cs",
                 "src/MUOC.Client/Game/GameObjects/Entity.cs",

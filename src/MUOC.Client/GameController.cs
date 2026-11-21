@@ -763,6 +763,10 @@ namespace MUOC
             }
 
             Time.Ticks = (uint)gameTime.TotalGameTime.TotalMilliseconds;
+#if MUOC_DEVTOOLS
+            // net-rework parity harness (MUOC_NET_CAPTURE / MUOC_NET_REPLAY / MUOC_NET_TRACE_OUT); a replay sets the frame clock
+            if (Network.Harness.NetHarness.On) Network.Harness.NetHarness.Frame();
+#endif
             Time.Delta = (float)gameTime.ElapsedGameTime.TotalSeconds;
 
             // the large buffer pool keeps free buffers up to its per-use caps (LargePoolCaps); General and Page ones idle for

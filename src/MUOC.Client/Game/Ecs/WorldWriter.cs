@@ -197,6 +197,10 @@ namespace MUOC.Game
                 {
                     w._world.Ecs.EndFold(_fold);
                 }
+#if MUOC_DEVTOOLS
+                // net-rework parity harness: the subject's state after the operation is part of its packet's effect
+                MUOC.Network.Harness.NetTrace.Dispatching?.OpEnd(w._subject);
+#endif
 
                 w._open = false;
                 w._subject = null;
@@ -283,6 +287,9 @@ namespace MUOC.Game
         {
             if (!_open && !_world.Ecs.IsFolding)
             {
+#if MUOC_DEVTOOLS
+                MUOC.Network.Harness.NetTrace.Dispatching?.Op(operation, serial);
+#endif
                 return true;
             }
 

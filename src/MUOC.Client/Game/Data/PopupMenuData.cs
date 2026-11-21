@@ -1,5 +1,6 @@
 ﻿// SPDX-License-Identifier: BSD-2-Clause
 // Copyright (c) 2025, andreakarasho
+// Copyright (c) 2026, ModernUO Development Team
 
 using MUOC.IO;
 using MUOC.Network;
@@ -20,12 +21,16 @@ namespace MUOC.Game.Data
 
         public PopupMenuItem this[int i] => Items[i];
 
-        public static PopupMenuData Parse(ref StackDataReader p)
+        public static PopupMenuData Parse(ref NetReader p)
         {
-            ushort mode = p.ReadUInt16BE();
+            // the old layout's optional words: this client's rule (0x84, 0x40, 0x20) or only the color word (0x20), whichever
+            // the packet's length fits
+            int layout = PacketLayouts.Resolve(ref p, PacketLayouts.Popup(p.Buffer, p.Position), PacketLayouts.PopupOldClassic);
+            ushort mode = p.ReadUInt16();
             bool isNewCliloc = mode >= 2;
-            uint serial = p.ReadUInt32BE();
-            byte count = p.ReadUInt8();
+            bool classic = layout != PacketLayouts.PopupOldColor;
+            uint serial = p.ReadUInt32();
+            byte count = p.ReadByte();
             PopupMenuItem[] items = new PopupMenuItem[count];
 
             for (int i = 0; i < count; i++)
@@ -36,29 +41,29 @@ namespace MUOC.Game.Data
 
                 if (isNewCliloc)
                 {
-                    cliloc = (int) p.ReadUInt32BE();
-                    index = p.ReadUInt16BE();
-                    flags = p.ReadUInt16BE();
+                    cliloc = (int) p.ReadUInt32();
+                    index = p.ReadUInt16();
+                    flags = p.ReadUInt16();
                 }
                 else
                 {
-                    index = p.ReadUInt16BE();
-                    cliloc = p.ReadUInt16BE() + 3000000;
-                    flags = p.ReadUInt16BE();
+                    index = p.ReadUInt16();
+                    cliloc = p.ReadUInt16() + 3000000;
+                    flags = p.ReadUInt16();
 
-                    if ((flags & 0x84) != 0)
+                    if (classic && (flags & 0x84) != 0)
                     {
                         p.Skip(2);
                     }
 
-                    if ((flags & 0x40) != 0)
+                    if (classic && (flags & 0x40) != 0)
                     {
                         p.Skip(2);
                     }
 
                     if ((flags & 0x20) != 0)
                     {
-                        replaced = (ushort) (p.ReadUInt16BE() );
+                        replaced = (ushort) (p.ReadUInt16() );
                     }
                 }
 

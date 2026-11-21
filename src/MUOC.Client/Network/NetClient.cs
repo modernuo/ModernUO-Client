@@ -63,6 +63,9 @@ namespace MUOC.Network
         public EncryptionType Load(ClientVersion clientVersion, EncryptionType encryption)
         {
             PacketsTable = new PacketsTable(clientVersion);
+#if MUOC_DEVTOOLS
+            if (Harness.NetCapture.On) Harness.NetCapture.Load((uint)clientVersion);
+#endif
 
             if (encryption != 0)
             {
@@ -251,8 +254,22 @@ namespace MUOC.Network
             Terminate(SocketError.ProtocolNotSupported);
         }
 
+        /// <summary>
+        /// Why the client dropped the last connection, for the player (span_reader: a packet a handler could not read), or
+        /// null. Set before the Disconnected handlers run; cleared by the next Connect.
+        /// </summary>
+        public string DisconnectReason { get; private set; }
+
+        /// <summary>A packet could not be read (span_reader): drop the connection with a reason shown to the player.</summary>
+        internal void ProtocolError(string reason)
+        {
+            DisconnectReason = reason;
+            Terminate(SocketError.ProtocolNotSupported);
+        }
+
         public void Connect(string ip, ushort port)
         {
+            DisconnectReason = null;
             ResetProtocolState();
             ResetStatistics();
 
@@ -265,6 +282,18 @@ namespace MUOC.Network
                 throw new UriFormatException($"NetClient::Connect() invalid Uri {addr}");
 
             Log.Trace($"Connecting to {uri}");
+#if MUOC_DEVTOOLS
+            if (Harness.NetCapture.On) Harness.NetCapture.Connect();
+
+            if (Harness.NetReplay.Active)
+            {
+                // net-rework harness: the n-th connection reads the capture's n-th stream
+                AttachSocket(Harness.NetReplay.NextSocket());
+                _socket.Connect(uri);
+
+                return;
+            }
+#endif
 
             AttachSocket(new TcpSocketWrapper());
             _socket.Connect(uri);
@@ -272,11 +301,24 @@ namespace MUOC.Network
 
         public void Disconnect()
         {
+#if MUOC_DEVTOOLS
+            if (Harness.NetCapture.On) Harness.NetCapture.Disconnect();
+#endif
             _connection?.Retire();
             ResetProtocolState();
             ResetStatistics();
             _socket?.Disconnect();
         }
+
+#if MUOC_DEVTOOLS
+        /// <summary>net-rework harness (headless replay): a new connection on <paramref name="socket"/>, as Connect starts one.</summary>
+        internal void AttachReplaySocket(SocketWrapper socket)
+        {
+            ResetProtocolState();
+            ResetStatistics();
+            AttachSocket(socket);
+        }
+#endif
 
         private void ResetStatistics()
         {
@@ -402,6 +444,13 @@ namespace MUOC.Network
             }
 #endif
             PacketLogger.Default?.Log(message, true);
+#if MUOC_DEVTOOLS
+            if (Harness.NetHarness.On)
+            {
+                if (Harness.NetCapture.On) Harness.NetCapture.Outbound(message);
+                if (Harness.NetReplay.Active) Harness.NetReplay.Sent(message[0]);
+            }
+#endif
 
             if (!skipEncryption)
             {
@@ -464,6 +513,16 @@ namespace MUOC.Network
 #if MUOC_DEVTOOLS
             long diagStart = Diagnostics.On ? Stopwatch.GetTimestamp() : 0;
             bool diagTimeCap = false;
+#endif
+#if MUOC_DEVTOOLS
+            if (Harness.NetReplay.Active)
+            {
+                // net-rework harness: a replay frame reads everything released for it, so the packets each frame dispatches
+                // do not depend on how the reads were cut or how long they took
+                maxBytes = int.MaxValue;
+                maxPackets = int.MaxValue;
+                maxMs = 0;
+            }
 #endif
             LastDrainAvailable = 0;
             LastDrainBytes = 0;
@@ -590,6 +649,9 @@ namespace MUOC.Network
                 var span = _compressedBuffer.AsSpan(0, size);
 
                 ProcessEncryption(span);
+#if MUOC_DEVTOOLS
+                if (Harness.NetCapture.On) Harness.NetCapture.Inbound(span, _isCompressionEnabled);
+#endif
 
                 data = DecompressBuffer(segment);
 
