@@ -1146,7 +1146,7 @@ namespace MUOC.Game.Scenes
         {
             Profile currentProfile = ProfileManager.CurrentProfile;
 
-            SelectedObject.TranslatedMousePositionByViewport = Camera.MouseToWorldPosition();
+            SelectedObject.TranslatedMousePositionByViewport = MouseToWorld();
 
             base.Update();
 
@@ -1374,6 +1374,17 @@ namespace MUOC.Game.Scenes
             }
         }
 
+        /// <summary>The mouse in the world's screen pixels (relative to the draw offset): its UI position through the inverse of
+        /// the world composite (RenderGeometry) to a world-target pixel, then the camera's inverse matrix.</summary>
+        internal Point MouseToWorld() => MouseToWorld(Client.Game.Geometry.WithViewport(Camera.Bounds), Camera, Mouse.PositionF);
+
+        internal static Point MouseToWorld(in RenderGeometry geometry, Camera camera, Vector2 mouseUi)
+        {
+            Vector2 t = geometry.UiToWorldTarget(mouseUi.X, mouseUi.Y);
+
+            return camera.ScreenToWorld(new Point((int)MathF.Floor(t.X), (int)MathF.Floor(t.Y)));
+        }
+
         public override bool Draw(UltimaBatcher2D batcher, RenderTargets renderTargets)
         {
             if (!_world.InGame)
@@ -1388,7 +1399,6 @@ namespace MUOC.Game.Scenes
 
             _frameLights.BeginFrame(++_lightsFrame);
             Viewport r_viewport = batcher.GraphicsDevice.Viewport;
-            Viewport camera_viewport = Camera.GetViewport();
             Matrix matrix = Camera.ViewTransformMatrix;
 
             var gpu = Client.Game.GetGpuWorld();
@@ -1419,8 +1429,6 @@ namespace MUOC.Game.Scenes
 
                 FrameStats.WorldHeld = hold;
                 FrameStats.WorldShown |= !hold;
-
-                batcher.GraphicsDevice.Viewport = camera_viewport;
 
                 if (ready)
                 {
@@ -1469,8 +1477,6 @@ namespace MUOC.Game.Scenes
             else
             {
                 // the developer comparison mode (-worldrenderer legacy, DevBench world:legacy), never a fallback
-                batcher.GraphicsDevice.Viewport = camera_viewport;
-
                 DrawWorld(batcher, ref matrix, renderTargets);
                 // after the world draw: the lights its walk collected, at this frame's offset (FrameLights)
                 FrameStats.Begin(FramePhase.Lights);
@@ -1515,6 +1521,8 @@ namespace MUOC.Game.Scenes
             SelectedObject.Object = null;
             Profiler.EnterContext(Profiler.ProfilerContext.RENDER_FRAME_WORLD_PREPARE);
             FillGameObjectList();
+            // the fill moved the draw offset: the matrix snaps the world origin for it (Camera.SetWorldOffset)
+            matrix = Camera.ViewTransformMatrix;
 
             // Restore previous highlight's original hue before applying new one
             if (_prevMeshHighlight != null
@@ -1612,6 +1620,12 @@ namespace MUOC.Game.Scenes
             batcher.SetStencil(null);
             batcher.SetCircleOfTransparencyRadius(0f);
             batcher.End();
+#if MUOC_DEVTOOLS
+            if (GeometryProbe.Active)
+            {
+                GeometryProbe.OnWorldPass(batcher.GraphicsDevice, batcher, renderTargets.WorldRenderTarget, matrix, false, 0, 0, 0, 0, _offset.X, _offset.Y);
+            }
+#endif
 
             batcher.GraphicsDevice.SetRenderTarget(null);
             Profiler.ExitContext(Profiler.ProfilerContext.RENDER_FRAME_WORLD);
@@ -1714,6 +1728,13 @@ namespace MUOC.Game.Scenes
 
             batcher.SetBlendState(null);
             batcher.End();
+#if MUOC_DEVTOOLS
+            if (GeometryProbe.Active)
+            {
+                GeometryProbe.OnLightPass(batcher.GraphicsDevice, batcher, renderTargets.LightRenderTarget, matrix, lightCount,
+                    lightCount > 0 ? _frameLights[0].DrawX : 0, lightCount > 0 ? _frameLights[0].DrawY : 0);
+            }
+#endif
 
             batcher.GraphicsDevice.SetRenderTarget(null);
 
