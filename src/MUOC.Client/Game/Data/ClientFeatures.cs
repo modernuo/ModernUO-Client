@@ -1,5 +1,6 @@
 ﻿// SPDX-License-Identifier: BSD-2-Clause
 // Copyright (c) 2025, andreakarasho
+// Copyright (c) 2026, ModernUO Development Team
 
 using System;
 using MUOC.Utility;
@@ -23,7 +24,6 @@ namespace MUOC.Game.Data
         CLF_UNKNOWN_2 = 0x800,
         CLF_7_CHARACTER_SLOT = 0x1000,
         CLF_UNKNOWN_3 = 0x2000,
-        CLF_NEW_MOVEMENT_SYSTEM = 0x4000,
         CLF_UNLOCK_FELUCCA_AREAS = 0x8000
     }
 
