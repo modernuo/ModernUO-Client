@@ -34,10 +34,12 @@ namespace MUOC.Game
             public ushort Body, Graphic, X, Y;
             public byte ServerGroup, Facing, Frame, Season;
             public sbyte Z;
+            // wet_surface_depth (Scenes.WetSurfaceDepth.KeySubmerged): the strips' depths the recorded draws carry
+            public bool Submerged;
             public Chunk Tile;
 
             public bool Equals(SelectKey o) =>
-                Flags == o.Flags && NextFrameTime == o.NextFrameTime && TileVersion == o.TileVersion && Body == o.Body && Graphic == o.Graphic &&
+                Submerged == o.Submerged && Flags == o.Flags && NextFrameTime == o.NextFrameTime && TileVersion == o.TileVersion && Body == o.Body && Graphic == o.Graphic &&
                 EquipVersion == o.EquipVersion && X == o.X && Y == o.Y && ServerGroup == o.ServerGroup && Facing == o.Facing && Frame == o.Frame &&
                 Season == o.Season && Z == o.Z && ReferenceEquals(Tile, o.Tile);
 
@@ -45,6 +47,16 @@ namespace MUOC.Game
 
             public override int GetHashCode() => (int)(NextFrameTime ^ (uint)Flags ^ ((uint)X << 16 | Y));
         }
+
+        // wet_surface_depth: the last tile scan (Scenes.WetSurfaceDepth.KeySubmerged), by position and tile content, and the
+        // key-mode rule's result for this frame's selection (MobileSpriteExtract's strips)
+        public bool WetValid, WetUnder;
+        public ushort WetX, WetY;
+        public sbyte WetZ;
+        public int WetSurfaceZ;
+        public uint WetVersion;
+        public Chunk WetChunk;
+        public bool Submerged;
 
         // selection
         public bool SelectValid;
@@ -228,12 +240,15 @@ namespace MUOC.Game
             LegacySource = null;
             Key = default;
             Selected = default;
+            WetChunk = null;
+            Submerged = false;
             Array.Clear(LegacyEntries);
         }
 
         public void Invalidate()
         {
             SelectValid = false;
+            WetValid = false;
             EmitValid = false;
             AbsValid = false;
             LegacyValid = false;
