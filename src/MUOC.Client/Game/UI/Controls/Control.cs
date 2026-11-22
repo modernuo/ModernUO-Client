@@ -975,6 +975,7 @@ namespace MUOC.Game.UI.Controls
             }
 
             IsDisposed = true;
+            UIManager.OnControlDisposed(this);
             InvalidateDraw();
         }
     }
