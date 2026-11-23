@@ -1137,6 +1137,21 @@ namespace MUOC.Game
 
                     return false;
 
+                // shadows on|off: the profile's mobile shadows (mobile_wall_order round 2: a capture without them isolates the
+                // shadow's pixels)
+                case "shadows" when args.Length > 0 && ProfileManager.CurrentProfile is { } shadowProfile:
+                    shadowProfile.ShadowsEnabled = args[0] == "on";
+                    Log.Info($"[ECS] driver: shadows {shadowProfile.ShadowsEnabled}");
+
+                    return false;
+
+                // mobilewall on|off: mobile_wall_order (MobileWallOrder; MUOC_MOBILE_WALL_ORDER overrides it)
+                case "mobilewall" when args.Length > 0:
+                    Settings.GlobalSettings.MobileWallOrder = args[0] == "on";
+                    Log.Info($"[ECS] driver: mobile_wall_order {Settings.GlobalSettings.MobileWallOrder} (effective {MobileWallOrder.On})");
+
+                    return false;
+
                 // wetdepth on|off: wet_surface_depth (WetSurfaceDepth; MUOC_WET_SURFACE_DEPTH overrides it)
                 case "wetdepth" when args.Length > 0:
                     Settings.GlobalSettings.WetSurfaceDepth = args[0] == "on";

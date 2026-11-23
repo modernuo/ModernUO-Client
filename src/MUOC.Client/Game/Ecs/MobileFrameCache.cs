@@ -37,9 +37,12 @@ namespace MUOC.Game
             // wet_surface_depth (Scenes.WetSurfaceDepth.KeySubmerged): the strips' depths the recorded draws carry
             public bool Submerged;
             public Chunk Tile;
+            // mobile_wall_order (Scenes.MobileWallOrder.Resolve): the version of the scan whose walls cap the recorded strips'
+            // depths (0: none)
+            public uint WallVersion;
 
             public bool Equals(SelectKey o) =>
-                Submerged == o.Submerged && Flags == o.Flags && NextFrameTime == o.NextFrameTime && TileVersion == o.TileVersion && Body == o.Body && Graphic == o.Graphic &&
+                Submerged == o.Submerged && WallVersion == o.WallVersion && Flags == o.Flags && NextFrameTime == o.NextFrameTime && TileVersion == o.TileVersion && Body == o.Body && Graphic == o.Graphic &&
                 EquipVersion == o.EquipVersion && X == o.X && Y == o.Y && ServerGroup == o.ServerGroup && Facing == o.Facing && Frame == o.Frame &&
                 Season == o.Season && Z == o.Z && ReferenceEquals(Tile, o.Tile);
 
@@ -57,6 +60,11 @@ namespace MUOC.Game
         public uint WetVersion;
         public Chunk WetChunk;
         public bool Submerged;
+
+        // mobile_wall_order: this frame's scan (Scenes.MobileWallOrder.Resolve; its version is part of the select key) and the
+        // inputs it was made from; MobileSpriteExtract caps the strips with it
+        public Scenes.MobileWallOrder.Scan Wall = Scenes.MobileWallOrder.Scan.Empty;
+        public Scenes.MobileWallOrder.ScanCache WallCache;
 
         // selection
         public bool SelectValid;
@@ -253,6 +261,7 @@ namespace MUOC.Game
             Selected = default;
             WetChunk = null;
             Submerged = false;
+            Scenes.MobileWallOrder.Forget(this);
             Array.Clear(LegacyEntries);
         }
 

@@ -115,6 +115,7 @@ namespace MUOC.Game
             _atlas = null;
             _geo = Scenes.DepthModel.On;
             _submerged = false;
+            _wall = Scenes.MobileWallOrder.Scan.Empty;
             _offsetX = offsetX;
             _offsetY = offsetY;
             _count = 0;
@@ -223,6 +224,43 @@ namespace MUOC.Game
             // equipment, so mount, rider and equipment get the same geometric depth (depth_model)
             _geoAnchorX = drawX;
             _geoAnchorY = drawY;
+            // mobile_wall_order: the centre column of the tile the depth key sorts the mobile on
+            _wallRefX = posX + 22 + _wall.Du * 22;
+            _wallRefY = posY + 22 + _wall.Dv * 22;
+            _spanLo = _spanHi = 0;
+
+            if (_wall.Count != 0)
+            {
+                // mobile_wall_order: the composite's columns first (they were the last draw's FrameInfo, a frame late, which
+                // changed the select key on every animation frame)
+                _measure = true;
+
+                try
+                {
+                    EmitLayers(in s, in rs, in eq, bodyHue, drawX, drawY, depth);
+                }
+                finally
+                {
+                    _measure = false;
+                }
+
+                _spanLo = Math.Min(0, _spanLo);
+                _spanHi = Math.Max(0, _spanHi);
+                _geoAnchorX = drawX;
+                _geoAnchorY = drawY;
+            }
+
+            EmitLayers(in s, in rs, in eq, bodyHue, drawX, drawY, depth);
+
+            // MobileView.Draw's final FrameInfo transform
+            _fiX = Math.Abs(_fiX);
+            _fiY = Math.Abs(_fiY);
+            _fiW += _fiX;
+            _fiH += _fiY;
+        }
+
+        private void EmitLayers(in AnimationState s, in MobileRenderState rs, in EquipmentSlots eq, ushort bodyHue, int drawX, int drawY, float depth)
+        {
             float alpha = rs.Alpha / 255f;
             bool mirror = (s.Flags & AnimStateFlags.Mirror) != 0;
             bool shadow = (s.Flags & AnimStateFlags.Shadow) != 0;
@@ -270,12 +308,6 @@ namespace MUOC.Game
                     AddLight(eq.LightItems[i], drawX, drawY);
                 }
             }
-
-            // MobileView.Draw's final FrameInfo transform
-            _fiX = Math.Abs(_fiX);
-            _fiY = Math.Abs(_fiY);
-            _fiW += _fiX;
-            _fiH += _fiY;
         }
 
         private void EmitEquipment(in AnimationState s, in EquipmentSlots eq, int n, int drawX, int drawY, bool mirror, float alpha, float depth, int mountOffset, ushort over, bool charSitting)
@@ -427,7 +459,10 @@ namespace MUOC.Game
 
                 if (frameIndex >= atlasFrames.Length || atlasFrames[frameIndex].Texture == null)
                 {
-                    _atlasMiss = true;
+                    if (!_measure)
+                    {
+                        _atlasMiss = true;
+                    }
 
                     return;
                 }
@@ -437,6 +472,18 @@ namespace MUOC.Game
             x -= mirror ? w - fe.CenterX : fe.CenterX;
             y -= h + fe.CenterY;
 
+            if (_measure)
+            {
+                // the columns the draw below adds to FrameInfo
+                if (!isShadow)
+                {
+                    _spanLo = Math.Min(_spanLo, x - anchorX);
+                    _spanHi = Math.Max(_spanHi, x - anchorX + w);
+                }
+
+                return;
+            }
+
 #if MUOC_DEVTOOLS
             if (Scenes.ClipDump.Active && !isShadow)
             {
@@ -445,7 +492,17 @@ namespace MUOC.Game
 
             if (Scenes.ClipOrderCheck.Armed && !isShadow && _objStill && !_selectOnly)
             {
-                Scenes.ClipOrderCheck.Layer(_objX, _objY, _objZ, id, _geoAnchorX, _geoAnchorY, x, y, w, h, fe.CenterY, mountOffset, depth);
+                // the strips' adds as drawn below (mobile_wall_order caps them), so the check's key order is the drawn one
+                Span<(int Y, int H)> cs = stackalloc (int, int)[Scenes.ClipOrderCheck.MaxStrips];
+                Span<float> adds = stackalloc float[Scenes.ClipOrderCheck.MaxStrips];
+                int cn = Math.Min(AnimationRules.Strips(h, fe.CenterY, mountOffset, cs), cs.Length);
+
+                for (int i = 0; i < cn; i++)
+                {
+                    adds[i] = StripAdd(i, x, w, depth);
+                }
+
+                Scenes.ClipOrderCheck.Layer(_objX, _objY, _objZ, id, _geoAnchorX, _geoAnchorY, x, y, w, h, fe.CenterY, mountOffset, depth, adds.Slice(0, cn));
             }
 #endif
 
@@ -467,6 +524,24 @@ namespace MUOC.Game
 
             if (isShadow)
             {
+                // mobile_wall_order: the shadow (sheared right by up to half its height) loses to the pieces it overlaps
+                if (_wall.Count != 0 && !_submerged &&
+                    Scenes.MobileWallOrder.ShadowAdd(in _wall, x - _wallRefX, x - _wallRefX + w + h / 2, depth, out float shadowAdd, out int shadowWall))
+                {
+#if MUOC_DEVTOOLS
+                    if (Scenes.MobileWallOrder.Check)
+                    {
+                        Scenes.MobileWallOrder.NoteMoved(in _wall, shadowWall, _objX, _objY, _objZ, id, -1, h, x - _wallRefX, x - _wallRefX + w + h / 2, depth, -1f, shadowAdd);
+                    }
+#endif
+                    if (_wall.Active)
+                    {
+                        Write(index, x, y, 0, h, new Vector3(0, ShaderHueTranslator.SHADER_SHADOW, 1f), mirror, depth, 1, shadowAdd);
+
+                        return;
+                    }
+                }
+
                 Write(index, x, y, 0, h, new Vector3(0, ShaderHueTranslator.SHADER_SHADOW, 1f), mirror, depth, 0, 0f);
 
                 return;
@@ -491,13 +566,122 @@ namespace MUOC.Game
             {
                 if (strips[i].H > 0)
                 {
-                    Write(index, x, y + strips[i].Y, strips[i].Y, strips[i].H, hueVec, mirror, depth, 1, _submerged ? 0 : i * 2);
+                    float add = StripAdd(i, x, w, depth);
+#if MUOC_DEVTOOLS
+                    if (Scenes.MobileWallOrder.Check && _wall.Count != 0 && !_submerged)
+                    {
+                        StripColumns(x, w, out int clo, out int chi);
+                        Scenes.MobileWallOrder.CapAdd(i * 2, in _wall, clo, chi, depth, i == 0, out int wall);
+                        float moved = WallRule(i, x, w, depth, i * 2);
+
+                        if (moved != i * 2)
+                        {
+                            Scenes.MobileWallOrder.NoteMoved(in _wall, Math.Max(wall, 0), _objX, _objY, _objZ, id, i, strips[i].H, clo, chi, depth, i * 2, moved);
+                        }
+                    }
+#endif
+                    if (i == 0 && _wall.Count != 0 && !_submerged && OverheadRows(x, w, y + strips[0].Y, strips[0].H, depth, add, id, out int topRows, out float topAdd))
+                    {
+                        // mobile_wall_order: the upper strip's rows under a piece overhead behind it, the rest as before
+                        Write(index, x, y + strips[0].Y, strips[0].Y, topRows, hueVec, mirror, depth, 1, topAdd);
+
+                        if (strips[0].H > topRows)
+                        {
+                            Write(index, x, y + strips[0].Y + topRows, strips[0].Y + topRows, strips[0].H - topRows, hueVec, mirror, depth, 1, add);
+                        }
+
+                        continue;
+                    }
+
+                    Write(index, x, y + strips[i].Y, strips[i].Y, strips[i].H, hueVec, mirror, depth, 1, add);
                 }
+            }
+        }
+
+        // the add of strip i (DepthOf kind 1): + 2i, + 0 under a wet surface (wet_surface_depth), and with mobile_wall_order the
+        // strips below the anchor capped just behind a piece ahead that the composite's columns overlap, the upper strip just
+        // behind a piece overhead (and mid-step behind a piece ahead of the tile it leaves) (MobileWallOrder.CapAdd)
+        private float StripAdd(int i, int x, int w, float depth)
+        {
+            if (_submerged)
+            {
+                return 0;
+            }
+
+            float add = i * 2;
+
+            if (_wall.Active && _wall.Count != 0)
+            {
+                add = WallRule(i, x, w, depth, add);
+            }
+
+            return add;
+        }
+
+        // mobile_wall_order: raised over the stairs under the mobile (round 3), then capped behind the pieces covering it
+        private float WallRule(int i, int x, int w, float depth, float add)
+        {
+            StripColumns(x, w, out int lo, out int hi);
+
+            if (Scenes.MobileWallOrder.FloorAdd(in _wall, lo, hi, depth, out float raise) && raise > add)
+            {
+                add = raise;
+            }
+
+            return Scenes.MobileWallOrder.CapAdd(add, in _wall, lo, hi, depth, i == 0, out _);
+        }
+
+        // mobile_wall_order: the rows of the upper strip (screen rows [top, top + h)) a piece overhead covers, and their add
+        private bool OverheadRows(int x, int w, int top, int h, float depth, float add, ushort id, out int rows, out float topAdd)
+        {
+            rows = 0;
+            StripColumns(x, w, out int lo, out int hi);
+
+            if (!Scenes.MobileWallOrder.OverheadSplit(in _wall, lo, hi, depth, add, out int splitRow, out topAdd, out int wall))
+            {
+                return false;
+            }
+
+            rows = Math.Min(h, _wallRefY + splitRow - top);
+
+            if (rows <= 0)
+            {
+                return false;
+            }
+
+#if MUOC_DEVTOOLS
+            if (Scenes.MobileWallOrder.Check)
+            {
+                Scenes.MobileWallOrder.NoteMoved(in _wall, wall, _objX, _objY, _objZ, id, 0, rows, lo, hi, depth, add, topAdd);
+            }
+#endif
+
+            return _wall.Active;
+        }
+
+        // mobile_wall_order: a strip's columns relative to the depth tile's centre: the composite's (_spanLo, _spanHi, so every
+        // layer gets one cap), else the layer's frame [x, x + w)
+        private void StripColumns(int x, int w, out int lo, out int hi)
+        {
+            if (_spanHi > _spanLo)
+            {
+                lo = _geoAnchorX + _spanLo - _wallRefX;
+                hi = _geoAnchorX + _spanHi - _wallRefX;
+            }
+            else
+            {
+                lo = x - _wallRefX;
+                hi = x - _wallRefX + w;
             }
         }
 
         private void AddLight(uint item, int x, int y)
         {
+            if (_measure)
+            {
+                return;
+            }
+
             if (_lightCount >= _lights.Length)
             {
                 Array.Resize(ref _lights, _lights.Length * 2);
@@ -588,6 +772,16 @@ namespace MUOC.Game
         // wet_surface_depth (key mode): the mobile is under a wet surface (MobileFrameCache.Submerged, part of the select key),
         // so every strip takes the upper strip's + 1 and the water ahead hides the feet with the legs
         private bool _submerged;
+
+        // mobile_wall_order (key mode): the mobile's wall scan (MobileFrameCache.Wall, part of the select key) and the screen
+        // column of its depth tile's centre, which the scan's wall columns are relative to
+        private Scenes.MobileWallOrder.Scan _wall = Scenes.MobileWallOrder.Scan.Empty;
+        private int _wallRefX, _wallRefY;
+        // mobile_wall_order: the composite's columns [_spanLo, _spanHi) relative to its anchor column (every non-shadow
+        // layer of this selection, MobileView's FrameInfo), measured before the strips are written (_measure: Layer only
+        // takes each layer's columns), so all layers get one cap; empty (equal): each layer uses its own frame
+        private int _spanLo, _spanHi;
+        private bool _measure;
 #if MUOC_DEVTOOLS
         // MUOC_CLIP_ORDER_CHECK: the mobile's tile y and whether it stands still (ClipOrderCheck.Layer)
         private int _objY;
@@ -627,6 +821,7 @@ namespace MUOC.Game
         public void Emit(EcsEntity e, in EcsRow data, in AnimationState s, in MobileRenderState rs, int posX, int posY, float depth, MobileFrameCache cache)
         {
             _submerged = cache != null && cache.Submerged;
+            _wall = cache != null ? cache.Wall : Scenes.MobileWallOrder.Scan.Empty;
 
             if (cache == null || (s.Flags & AnimStateFlags.Visible) == 0 || !_hasAnims)
             {
@@ -672,6 +867,7 @@ namespace MUOC.Game
 
             MaterializeView();
             MobileFrameCache.EmitMisses++;
+            FrameStats.Inc(FrameCounter.MobEmitMisses);
             int recStart = _count;
             int recLights = _lightCount;
             _record = cache;
@@ -847,6 +1043,7 @@ namespace MUOC.Game
         {
             BeginSelect(src);
             _submerged = cache != null && cache.Submerged;
+            _wall = cache != null ? cache.Wall : Scenes.MobileWallOrder.Scan.Empty;
 
             if (cache == null || (s.Flags & AnimStateFlags.Visible) == 0 || !_hasAnims)
             {
@@ -914,6 +1111,7 @@ namespace MUOC.Game
             }
 
             MobileFrameCache.LegacyMisses++;
+            FrameStats.Inc(FrameCounter.MobLegacyMisses);
             Select(e, data, posX, posY, depth);
 
             // a seated mobile's equipment reads the body rows the last seated human body left (MobileView's statics): not replayed
