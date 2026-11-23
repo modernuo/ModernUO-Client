@@ -170,6 +170,7 @@ Settings come from `settings.json` next to the executable, or from the file name
 | `autologin`, `saveaccount` | `-autologin true`, `-saveaccount false` | Log in at startup; do not store the account |
 | `fps`, `vsync` | `-fps 0`, `-vsync false` | `0` is uncapped (the frame-limit slider's "Off" step in Options) |
 | `world_renderer` | `-worldrenderer auto\|gpu\|compatibility` | See below |
+| `window_display` | `-display <index\|name>` | The monitor the window opens on; see [Monitor and GPU](#monitor-and-gpu) |
 | `profilespath` | `-profilespath <dir>` | Profile folder (never saved to the file) |
 | | `-skiploginscreen`, `-nomessagebox`, `-packetlog` | Flags |
 
@@ -196,6 +197,18 @@ Several clients can run on one machine against one install and one pack.
 ### World renderer
 
 `world_renderer` (or `-worldrenderer`, which wins for one run and is not saved) is `auto`, `gpu` or `compatibility` (`legacy` is still accepted). Players set it in Options (Video): Automatic (recommended), GPU or Compatibility; it takes effect on the next start. The choice is made once at startup and logged as a `[renderer]` line. `auto` picks the Gpu renderer when SDL_GPU on Vulkan works and the Compatibility (FNA batcher, code name Legacy) renderer otherwise. `gpu` exits with an error if the Gpu world cannot run. The window title shows `[Compatibility renderer]` in dev builds only.
+
+### Monitor and GPU
+
+`window_display` (or `-display`, which also writes the key) picks the monitor the window opens on: an SDL display index (0-based, in SDL's display order) or a display name, matched exactly first (ignoring case), then as part of a name, so `-display 1` and `-display "LG HDR"` both work. The window keeps its saved `window_position` when that lies on the chosen monitor and is centred on it otherwise; a maximized or borderless window then fills that monitor. An index or name that matches nothing opens on the primary. Without `window_display`, `window_position` alone decides, on whatever monitor holds it: positions left of or above the primary are negative and are kept (they were clamped to 0 before); a position on no monitor opens at the primary's top-left. The client saves the window position at exit.
+
+At startup the client logs one `[display]` line: the display index, name, id and usable bounds, what chose it, the graphics adapter in use and its driver (FNA3D D3D11, OpenGL or SDLGPU with its backend), and `FNA3D_PREFER_LOW_POWER`. With FNA3D on D3D11 or OpenGL the adapter name is the one FNA3D reports (`D3D11 Adapter`, `OpenGL Renderer`); with SDL_GPU it is the SDL_GPU device name.
+
+Rendering on an integrated GPU (a laptop or a desktop with a monitor on the integrated GPU's output):
+
+- Set `FNA3D_PREFER_LOW_POWER=1` in the environment before starting the client. FNA3D's D3D11 driver then opens the low-power adapter, and the SDL_GPU (Vulkan) device is created with `preferlowpower` (the same hint is checked by the Gpu renderer probe, `RendererStartup.cs`). Check the adapter in the `[display]` line.
+- If the driver still picks the discrete GPU, use the Windows per-app GPU preference: Settings > System > Display > Graphics, add `muoc.exe`, Options > Power saving. It applies at the next start.
+- A window on a monitor wired to one GPU while another GPU renders works, but every presented frame is copied across adapters; time on the GPU that owns the monitor.
 
 ## Unit tests
 
