@@ -215,6 +215,24 @@ namespace MUOC.Configuration
         // overrides it in developer builds); MUOC_GUMP_BUDGET_CHECK=1 compares held and admitted bytes. Default off.
         [JsonPropertyName("gump_decode_budget")] public bool GumpDecodeBudget { get; set; }
 
+        // gump-system G3: server gumps (0xB0/0xDD) parse their layout in one pass over the string into token ranges (GumpLayout)
+        // and build the controls by entry kind, instead of two tokenizer passes that make a string per token and a list per
+        // entry. Read at every open; MUOC_GUMP_LAYOUT_V2=1|0 overrides it in developer builds, MUOC_GUMP_LAYOUT_CHECK=1 compares
+        // each parse and built tree with the old path. Default off.
+        [JsonPropertyName("gump_layout_v2")] public bool GumpLayoutV2 { get; set; }
+
+        // gump-system G4 (needs gump_layout_v2): the parsed layouts of the last 32 server gumps by (gump id, layout), so a resend
+        // of the same layout skips the parse. Read at every open; MUOC_GUMP_LAYOUT_CACHE=1|0 overrides it in developer builds;
+        // MUOC_GUMP_LAYOUT_CHECK=1 checks every hit against the old tokenizer. Default off.
+        [JsonPropertyName("gump_layout_cache")] public bool GumpLayoutCache { get; set; }
+
+        // gump-system Q1 (b) (needs gump_layout_v2): a server gump resent with the open gump's layout keeps its controls and
+        // only the text lines that changed are patched in; typed text, checkbox/radio states, html scroll and the page survive
+        // the refresh (a text entry whose own line changed takes the server's value). Off: the gump is rebuilt, as before.
+        // Read at every open; MUOC_GUMP_RESEND_PATCH=1|0 overrides it in developer builds, MUOC_GUMP_RESEND_CHECK=1 compares
+        // each patched gump with an old-path rebuild. Default off.
+        [JsonPropertyName("gump_resend_patch")] public bool GumpResendPatch { get; set; }
+
         // pa-itemprep: the world fill's item branch reads the graphic and the flags from the item's packed ItemDrawRow (one
         // record lookup) instead of the Graphic and Flags getters (ItemPrep). MUOC_ITEM_PREP_ROWS=1|0 overrides it in developer
         // builds, MUOC_ITEM_PREP_CHECK=1 checks it. Default off.

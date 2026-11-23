@@ -1,0 +1,146 @@
+using System;
+using System.Collections.Generic;
+using MUOC.Assets;
+using MUOC.Utility.Logging;
+
+namespace MUOC.Game
+{
+#if MUOC_DEVTOOLS
+    /// <summary>
+    /// MUOC_FONT_LAYOUT_CHECK=1 (developer builds): every layout a RenderedText takes is copied into a private, never pooled
+    /// snapshot; at every 16th draw and when the text replaces or drops the layout, the live node chain is compared with the
+    /// snapshot. A node that went back to the font loader's pool (font_layout_pool) while someone still used it is rewritten
+    /// by the next layout, which shows up here as a mismatch (logged with the text and the first differing field). A summary
+    /// with the check count and the pool size is logged every 2000 checks. One per client (UltimaOnline).
+    /// </summary>
+    internal sealed class FontLayoutCheck
+    {
+        public static readonly bool EnvEnabled = Environment.GetEnvironmentVariable("MUOC_FONT_LAYOUT_CHECK") == "1";
+
+        /// <summary>Tests: check without the environment variable.</summary>
+        public bool ForceForTests;
+
+        public bool Active => EnvEnabled || ForceForTests;
+
+        public long Checks { get; private set; }
+
+        public long Mismatches { get; private set; }
+
+        public string LastMismatch { get; private set; }
+
+        public sealed class Snapshot
+        {
+            public readonly List<Node> Nodes = new List<Node>();
+        }
+
+        public struct Node
+        {
+            public TEXT_ALIGN_TYPE Align;
+            public int CharCount, CharStart, IndentionOffset, MaxHeight, Width;
+            public MultilinesFontData[] Data;
+            public List<string> WebLinks;
+        }
+
+        public Snapshot Take(MultilinesFontInfo info)
+        {
+            if (info == null)
+            {
+                return null;
+            }
+
+            var s = new Snapshot();
+
+            for (MultilinesFontInfo p = info; p != null; p = p.Next)
+            {
+                s.Nodes.Add(
+                    new Node
+                    {
+                        Align = p.Align,
+                        CharCount = p.CharCount,
+                        CharStart = p.CharStart,
+                        IndentionOffset = p.IndentionOffset,
+                        MaxHeight = p.MaxHeight,
+                        Width = p.Width,
+                        Data = p.Data.ToArray(),
+                        WebLinks = p.WebLinks
+                    }
+                );
+            }
+
+            return s;
+        }
+
+        public void Compare(string text, MultilinesFontInfo info, Snapshot snapshot, string when)
+        {
+            // no snapshot: the layout was made before the check was on
+            if (snapshot == null)
+            {
+                return;
+            }
+
+            Checks++;
+            string mismatch = Diff(info, snapshot);
+
+            if (mismatch != null)
+            {
+                Mismatches++;
+                LastMismatch = mismatch;
+                Log.Warn($"[font-layout-check] mismatch at {when} text='{text}': {mismatch}");
+            }
+
+            if (Checks % 2000 == 0)
+            {
+                Log.Info(
+                    $"[font-layout-check] checks={Checks} mismatches={Mismatches} "
+                        + $"pooled nodes={Client.Game?.UO?.FileManager?.Fonts?.PooledLayoutNodes}"
+                );
+            }
+        }
+
+        private static string Diff(MultilinesFontInfo info, Snapshot snapshot)
+        {
+            int i = 0;
+            MultilinesFontInfo p = info;
+
+            for (; p != null && i < snapshot.Nodes.Count; p = p.Next, i++)
+            {
+                Node n = snapshot.Nodes[i];
+
+                if (p.Align != n.Align || p.CharCount != n.CharCount || p.CharStart != n.CharStart
+                    || p.IndentionOffset != n.IndentionOffset || p.MaxHeight != n.MaxHeight || p.Width != n.Width)
+                {
+                    return $"node {i}: align/count/start/indent/height/width {p.Align}/{p.CharCount}/{p.CharStart}/{p.IndentionOffset}/"
+                        + $"{p.MaxHeight}/{p.Width}, expected {n.Align}/{n.CharCount}/{n.CharStart}/{n.IndentionOffset}/{n.MaxHeight}/{n.Width}";
+                }
+
+                if (!ReferenceEquals(p.WebLinks, n.WebLinks))
+                {
+                    return $"node {i}: web links list replaced";
+                }
+
+                if (p.Data.Count != n.Data.Length)
+                {
+                    return $"node {i}: {p.Data.Count} glyphs, expected {n.Data.Length}";
+                }
+
+                for (int c = 0; c < n.Data.Length; c++)
+                {
+                    MultilinesFontData a = p.Data[c], b = n.Data[c];
+
+                    if (a.Item != b.Item || a.Color != b.Color || a.Flags != b.Flags || a.Font != b.Font || a.LinkID != b.LinkID)
+                    {
+                        return $"node {i} glyph {c}: '{a.Item}' expected '{b.Item}'";
+                    }
+                }
+            }
+
+            if (p != null || i != snapshot.Nodes.Count)
+            {
+                return $"node count differs (expected {snapshot.Nodes.Count})";
+            }
+
+            return null;
+        }
+    }
+#endif
+}

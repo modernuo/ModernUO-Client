@@ -41,6 +41,10 @@ namespace MUOC
         public ClientFlags Protocol { get; set; }
         public string ClientPath { get; private set; }
         public UOFileManager FileManager { get; private set; }
+#if MUOC_DEVTOOLS
+        public FontLayoutCheck FontLayoutCheck { get; } = new FontLayoutCheck();
+        public Game.UI.Gumps.GumpResendCheck GumpResendCheck { get; } = new Game.UI.Gumps.GumpResendCheck();
+#endif
 
 
         public UltimaOnline()
@@ -60,11 +64,11 @@ namespace MUOC
         /// <summary>
         /// Test seam: the renderer's asset front ends on the real loaders of <see cref="FileManager"/>, without a graphics device.
         /// An asset the loaders have no pixels for is missing (no texture), as in a pack without it; one with pixels would need a device,
-        /// so the test passes the gump front end it built and makes the gumps it needs resident (Renderer.Gumps.Gump.SetResidentForTests).
+        /// so the test passes the gump and art front ends it built and makes the sprites it needs resident (SetResidentForTests on each).
         /// </summary>
-        internal void SetRendererForTests(Renderer.Gumps.Gump gumps)
+        internal void SetRendererForTests(Renderer.Gumps.Gump gumps, Renderer.Arts.Art arts = null)
         {
-            Arts = new Renderer.Arts.Art(FileManager.Arts, FileManager.Hues, null);
+            Arts = arts ?? new Renderer.Arts.Art(FileManager.Arts, FileManager.Hues, null);
             Gumps = gumps;
             MultiMaps = new Renderer.MultiMaps.MultiMap(FileManager.MultiMaps, null);
             Animations = new Renderer.Animations.Animations(FileManager.Animations, null);

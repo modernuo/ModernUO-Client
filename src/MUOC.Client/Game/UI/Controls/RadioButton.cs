@@ -1,5 +1,6 @@
 ﻿// SPDX-License-Identifier: BSD-2-Clause
 // Copyright (c) 2025, andreakarasho
+// Copyright (c) 2026, ModernUO Development Team
 
 using System.Collections.Generic;
 using System.Linq;
@@ -8,7 +9,7 @@ namespace MUOC.Game.UI.Controls
 {
     internal class RadioButton : Checkbox
     {
-        public RadioButton(int group, List<string> parts, string[] lines) : base(parts, lines)
+        public RadioButton(int group, GumpArgs parts, string[] lines) : base(parts, lines)
         {
             GroupIndex = group;
             IsFromServer = true;
