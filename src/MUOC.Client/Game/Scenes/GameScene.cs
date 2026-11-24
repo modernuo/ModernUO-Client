@@ -59,8 +59,19 @@ namespace MUOC.Game.Scenes
 
         private Point _lastSelectedMultiPositionInHouseCustomization;
         private readonly FrameLights _frameLights = new FrameLights(LightsLoader.MAX_LIGHTS_DATA_INDEX_COUNT);
+#if MUOC_DEVTOOLS
+        // LightFrameLog: the light configuration the composite uses and the one the light target was drawn for (0 none,
+        // 1 darkness, 2 alternative)
+        private int _composeMode, _lightTargetMode;
+#endif
         // counts the drawn frames (Draw past the death screen); the light pass draws only its own frame's lights
         private uint _lightsFrame;
+        // chunk_lights: the light view for the radius cull and the priorities of the ranked light list, once per light frame
+        private uint _lightViewFrame;
+        private int _lvLeft, _lvTop, _lvRight, _lvBottom, _lvPx, _lvPy;
+        // light_range (LightRange): this frame's range limit and budget are on; the range in tiles
+        private bool _lightRange;
+        private int _lvRange;
         private Item _multi;
         private Rectangle _rectangleObj = Rectangle.Empty,
             _rectanglePlayer;
@@ -325,6 +336,9 @@ namespace MUOC.Game.Scenes
 
             // T9 S9: the house placement preview's record, when the scene goes while placing
             _world.Ecs.ReleasePreviews(this);
+            // light_occlusion_bake's atlas; light_occlusion_cache's entries (their objects)
+            DisposeLightBake();
+            _loTable.Reset();
 
 
             ProfileManager.CurrentProfile.GameWindowPosition = new Point(
@@ -466,13 +480,56 @@ namespace MUOC.Game.Scenes
 
         public void AddLight(GameObject obj, GameObject lightObject, int x, int y)
         {
+#if MUOC_DEVTOOLS
+            if (LightSlotDiag.Armed)
+            {
+                byte outcome = AddLightCore(obj, lightObject, x, y);
+
+                if (outcome != 1)
+                {
+                    LightSlotDiag.Record(obj, lightObject, x, y, outcome, outcome == LightSlotDiag.Added ? _frameLights[_frameLights.Count - 1].ID : (byte)255);
+                }
+
+                return;
+            }
+#endif
+            AddLightCore(obj, lightObject, x, y);
+        }
+
+        // chunk_lights: the visible world in the light list's coordinates (the walk's rectangle without its tile of slack) and
+        // the player's light position, once per light frame
+        private void SetLightView()
+        {
+            _lightViewFrame = _lightsFrame;
+            Point vMin = Camera.ScreenToWorld(Point.Zero);
+            Point vMax = Camera.ScreenToWorld(new Point(Camera.Bounds.Width, Camera.Bounds.Height));
+            _lvLeft = vMin.X;
+            _lvTop = vMin.Y;
+            _lvRight = vMax.X;
+            _lvBottom = vMax.Y;
+            _lvPx = _world.Player != null ? _world.Player.RealScreenPosition.X + 22 : (vMin.X + vMax.X) >> 1;
+            _lvPy = _world.Player != null ? _world.Player.RealScreenPosition.Y + 22 : (vMin.Y + vMax.Y) >> 1;
+
+            if (_lightMargin < 0)
+            {
+                _lightMargin = ViewMargin.LightMargin(Client.Game.UO.FileManager.Lights.MaxExtent(LightsLoader.MAX_LIGHTS_DATA_INDEX_COUNT));
+            }
+
+            // light_range: the zoom-1 view is the game window's size in screen pixels
+            _lvRange = LightRange.Range(Settings.GlobalSettings?.LightRangeTiles ?? 0,
+                LightRange.AutoRange(Camera.Bounds.Width, Camera.Bounds.Height, _lightMargin));
+        }
+
+        // 0 added, 1 lights off, 3 hidden by an object above, 4 light index out of range, 5 its halo
+        // cannot reach the view (view_margin), 6 past light_range's range (LightSlotDiag)
+        private byte AddLightCore(GameObject obj, GameObject lightObject, int x, int y)
+        {
             if (
-                _frameLights.Full
-                || !UseLights && !UseAltLights
+                !UseLights && !UseAltLights
                 || obj == null
             )
             {
-                return;
+                return 1;
             }
 
             bool canBeAdded = true;
@@ -480,6 +537,9 @@ namespace MUOC.Game.Scenes
             int testX = obj.X + 1;
             int testY = obj.Y + 1;
 
+            // light_occlusion keeps this whole-light rejection for now (review P1 #3, round 5): it hides the lit windows under
+            // a roof eave (Moonglow house by the street lamps), whose glow the cover test alone drew over the roof in front.
+            // It goes when the occluder rule hides glow over intervening faces, not only over the light point
             TileListObject tile = _world.Map.GetTile(testX, testY);
 
             if (tile != null)
@@ -513,14 +573,12 @@ namespace MUOC.Game.Scenes
             if (canBeAdded)
             {
                 ref FrameLights.Entry light = ref _frameLights.Next();
+                light.Share = 1f;
 
                 ushort graphic = lightObject.Graphic;
 
-                if (
-                    graphic >= 0x3E02 && graphic <= 0x3E0B
-                    || graphic >= 0x3914 && graphic <= 0x3929
-                    || graphic == 0x0B1D
-                )
+                // the light index rules live in LightEmitters, so chunk_lights' emitter table follows them
+                if (LightEmitters.ForcedLight2(graphic))
                 {
                     light.ID = 2;
                 }
@@ -585,10 +643,10 @@ namespace MUOC.Game.Scenes
 
                 if (ProfileManager.CurrentProfile.UseColoredLights)
                 {
-                    if (light.ID > 200)
+                    if (LightEmitters.ColoredIndex(light.ID, out byte shape, out ushort tint))
                     {
-                        light.Color = (ushort)(light.ID - 200);
-                        light.ID = 1;
+                        light.Color = tint;
+                        light.ID = shape;
                     }
 
                     if (LightColors.GetHue(graphic, out ushort color, out bool ishue))
@@ -600,7 +658,7 @@ namespace MUOC.Game.Scenes
 
                 if (light.ID >= LightsLoader.MAX_LIGHTS_DATA_INDEX_COUNT)
                 {
-                    return;
+                    return 4;
                 }
 
                 if (light.Color != 0)
@@ -610,8 +668,51 @@ namespace MUOC.Game.Scenes
 
                 light.DrawX = x;
                 light.DrawY = y;
-                _frameLights.Commit();
+                light.Source = obj;
+                light.SrcX = obj.X;
+                light.SrcY = obj.Y;
+                light.SrcZ = obj.Z;
+
+                // chunk_lights: a light whose halo cannot reach the visible world takes no slot
+                if (_lightViewFrame != _lightsFrame)
+                {
+                    SetLightView();
+                }
+
+                Client.Game.UO.FileManager.Lights.Extent(light.ID, out int lw, out int lh);
+
+                if (!ViewMargin.LightReaches(x, y, lw, lh, _lvLeft, _lvTop, _lvRight, _lvBottom))
+                {
+                    return 5;
+                }
+
+                // light_range: no slot past the range, a fade over its last tiles
+                if (_lightRange || LightRange.Check)
+                {
+                    float d = LightRange.TileDistance(x, y, _lvPx, _lvPy);
+
+                    if (!LightRange.InRange(d, _lvRange))
+                    {
+#if MUOC_DEVTOOLS
+                        _lrDropped++;
+#endif
+                        if (_lightRange)
+                        {
+                            return 6;
+                        }
+                    }
+                    else if (_lightRange)
+                    {
+                        light.Share = LightRange.RangeShare(d, _lvRange);
+                    }
+                }
+
+                _frameLights.Commit(FrameLights.Priority(x, y, _lvLeft, _lvTop, _lvRight, _lvBottom, _lvPx, _lvPy));
+
+                return 0;
             }
+
+            return 3;
         }
 
         private void FillGameObjectList()
@@ -762,6 +863,7 @@ namespace MUOC.Game.Scenes
                     // perf-16/perf-18 world_fill_diamond: the tiles this fill walks and the (wider, Gpu) tiles its hidden pass
                     // visits. A chunk with neither can neither draw nor hide anything: no chunk-level work for it.
                     ulong inWalk = FillDiamond.ChunkMasks(gpuFill, chunkX, chunkY, in diamond, out ulong inHidden);
+                    inWalk = WalkChunkMask(chunk, chunkX, chunkY, inWalk);
 
                     if (inHidden == 0)
                         continue;
@@ -959,6 +1061,9 @@ namespace MUOC.Game.Scenes
 
             long textStart = FrameStats.AddSince(FramePhase.PrepFoliageFinish, foliageStart);
             FlushWalkCounters();
+#if MUOC_DEVTOOLS
+            CheckSpriteMargin();
+#endif
             UpdateTextServerEntities();
 
             if (PrepCheck.On)
@@ -1397,7 +1502,11 @@ namespace MUOC.Game.Scenes
                 return true;
             }
 
-            _frameLights.BeginFrame(++_lightsFrame);
+            // chunk_lights: a growing list with a safety bound and priorities instead of the classic 100 (ChunkLights);
+            // light_range: the ranked list keeps at most light_budget lights
+            _lightRange = LightRange.Enabled;
+            _frameLights.BeginFrame(++_lightsFrame,
+                _lightRange ? LightRange.Budget(Settings.GlobalSettings?.LightBudget ?? 0) : FrameLights.SafetyBound, true);
             Viewport r_viewport = batcher.GraphicsDevice.Viewport;
             Matrix matrix = Camera.ViewTransformMatrix;
 
@@ -1460,8 +1569,10 @@ namespace MUOC.Game.Scenes
                 }
                 else
                 {
-                    // the light target keeps the held frame's lights
-                    InitializeRenderTargets(renderTargets);
+                    // the light target keeps the held frame's lights, and the composite keeps the configuration they were
+                    // drawn for: setting it from this frame's light state composited the held target in another mode when the
+                    // state changed during the hold (leaving a dark dungeon into daylight through a teleporter: the held
+                    // darkness map, black with orange torch halos, alpha-blended over the world, light-edges)
 #if MUOC_DEVTOOLS
                     LightFrameLog.OnHeld();
 #endif
@@ -1502,6 +1613,7 @@ namespace MUOC.Game.Scenes
             batcher.GraphicsDevice.Viewport = r_viewport;
 #if MUOC_DEVTOOLS
             LightFrameLog.OnWorldOffset(_offset.X, _offset.Y);
+            LightFrameLog.OnCompose(_composeMode, _lightTargetMode, _world.Light.Overall, _world.Light.Personal, _world.Light.RealOverall, _world.Light.RealPersonal, _world.Player.X, _world.Player.Y, _frameLights.Refused);
 #endif
 
             return base.Draw(batcher, renderTargets);
@@ -1646,32 +1758,68 @@ namespace MUOC.Game.Scenes
                 batcher.GraphicsDevice.Clear(ClearOptions.Target, Color.Transparent, 0f, 0);
                 batcher.GraphicsDevice.SetRenderTarget(null);
 #if MUOC_DEVTOOLS
+                _lightTargetMode = 0;
                 LightFrameLog.OnLightPass(false, UseLights, UseAltLights, _world.Light.IsometricLevel, _frameLights.Count, 0, _offset.X, _offset.Y);
 #endif
 
                 return false;
             }
 
+            // chunk_lights: the static lights from the chunks' emitter lists, and the light sources beside the walked view whose
+            // halo reaches into it (ViewMargin)
+            AddChunkLights();
             int lightCount = _frameLights.CountFor(_lightsFrame);
-            batcher.GraphicsDevice.SetRenderTarget(renderTargets.LightRenderTarget);
-            batcher.GraphicsDevice.Clear(ClearOptions.Target, Color.Black, 0f, 0);
 
-            if (!UseAltLights)
+            // light_range: past the budget the lowest-ranked kept lights fade by rank
+            if (_lightRange && _frameLights.Refused > 0 && lightCount > 0)
             {
-                float lightColor = _world.Light.IsometricLevel;
-
-                if (ProfileManager.CurrentProfile.UseDarkNights)
-                {
-                    lightColor -= 0.04f;
-                }
-
-                batcher.GraphicsDevice.Clear(
-                    ClearOptions.Target,
-                    new Vector4(lightColor, lightColor, lightColor, 1),
-                    0f,
-                    0
-                );
+                _frameLights.FadeLowest(LightRange.FadeRanks);
             }
+#if MUOC_DEVTOOLS
+            LightRangeCheck(lightCount);
+
+            if (LightSlotDiag.Armed)
+            {
+                Point vMin = Camera.ScreenToWorld(Point.Zero);
+                Point vMax = Camera.ScreenToWorld(new Point(Camera.Bounds.Width, Camera.Bounds.Height));
+                LightSlotDiag.EndFrame(vMin.X, vMin.Y, vMax.X, vMax.Y, lightCount);
+            }
+
+            _lightTargetMode = UseAltLights ? 2 : 1;
+#endif
+            // light_occlusion_bake: new or changed masked glows into the atlas before the light target is bound
+            LightBakePrepass(batcher, ref matrix, lightCount, renderTargets.LightRenderTarget);
+            batcher.GraphicsDevice.SetRenderTarget(renderTargets.LightRenderTarget);
+            // light_batch: the batched path runs with light_occlusion (LightBatch)
+            bool batch = LightBatch.Enabled;
+#if MUOC_DEVTOOLS
+            // MUOC_LIGHT_OCC_BAKE_CHECK: the pass without the atlas first, read back, then the baked one over it
+            bool bakeCompare = LightBakeCompareDue();
+
+            if (bakeCompare)
+            {
+                _lkUse = false;
+                ClearLightTarget(batcher.GraphicsDevice);
+                DrawLightPass(batcher, ref matrix, lightCount, batch);
+                batcher.GraphicsDevice.SetRenderTarget(null);
+                LightBakeReadback(renderTargets.LightRenderTarget, true);
+                batcher.GraphicsDevice.SetRenderTarget(renderTargets.LightRenderTarget);
+                _lkUse = true;
+            }
+
+            // MUOC_LIGHT_BATCH_CHECK: the other path first, read back, then the active one over it
+            bool compare = LightBatchCompareDue();
+
+            if (compare)
+            {
+                ClearLightTarget(batcher.GraphicsDevice);
+                DrawLightPass(batcher, ref matrix, lightCount, !batch);
+                batcher.GraphicsDevice.SetRenderTarget(null);
+                LightBatchReadback(renderTargets.LightRenderTarget, true);
+                batcher.GraphicsDevice.SetRenderTarget(renderTargets.LightRenderTarget);
+            }
+#endif
+            ClearLightTarget(batcher.GraphicsDevice);
 
 #if MUOC_DEVTOOLS
             if (LightFrameLog.Active)
@@ -1689,45 +1837,12 @@ namespace MUOC.Game.Scenes
                 LightFrameLog.OnLightPass(true, UseLights, UseAltLights, _world.Light.IsometricLevel, lightCount, h, _offset.X, _offset.Y);
             }
 #endif
-            batcher.Begin(null, matrix);
-            batcher.SetBlendState(BlendState.Additive);
-
-            Vector3 hue = Vector3.Zero;
-
-            hue.Z = 1f;
-
-            for (int i = 0; i < lightCount; i++)
-            {
-                ref FrameLights.Entry l = ref _frameLights[i];
-                ref readonly var lightInfo = ref Client.Game.UO.Lights.GetLight(l.ID);
-
-                if (lightInfo.Texture == null)
-                {
-                    continue;
-                }
-
-                hue.X = l.Color;
-                hue.Y =
-                    hue.X > 1.0f
-                        ? l.IsHue
-                            ? ShaderHueTranslator.SHADER_HUED
-                            : ShaderHueTranslator.SHADER_LIGHTS
-                        : ShaderHueTranslator.SHADER_NONE;
-
-                batcher.Draw(
-                    lightInfo.Texture,
-                    new Vector2(
-                        l.DrawX - lightInfo.UV.Width * 0.5f,
-                        l.DrawY - lightInfo.UV.Height * 0.5f
-                    ),
-                    lightInfo.UV,
-                    hue,
-                    0f
-                );
-            }
-
-            batcher.SetBlendState(null);
-            batcher.End();
+            DrawLightPass(batcher, ref matrix, lightCount, batch);
+#if MUOC_DEVTOOLS
+            LightOcclusionSummary();
+            LightAlphaFadeSummary();
+            LightRangeSummary();
+#endif
 #if MUOC_DEVTOOLS
             if (GeometryProbe.Active)
             {
@@ -1737,12 +1852,30 @@ namespace MUOC.Game.Scenes
 #endif
 
             batcher.GraphicsDevice.SetRenderTarget(null);
+#if MUOC_DEVTOOLS
+            if (compare)
+            {
+                LightBatchReadback(renderTargets.LightRenderTarget, false);
+            }
+
+            if (bakeCompare)
+            {
+                LightBakeReadback(renderTargets.LightRenderTarget, false);
+            }
+
+            LightBakeSummary();
+
+            LightBatchSummary();
+#endif
 
             return true;
         }
 
         private void InitializeRenderTargets(RenderTargets renderTargets)
         {
+#if MUOC_DEVTOOLS
+            _composeMode = UseAltLights ? 2 : UseLights ? 1 : 0;
+#endif
             renderTargets.SetLightsConfiguration(
                 UseAltLights ? _altLightsBlend : (UseLights ? _darknessBlend : _noLightsBlend),
                 UseAltLights ? _altLightsHue : _lightsHue

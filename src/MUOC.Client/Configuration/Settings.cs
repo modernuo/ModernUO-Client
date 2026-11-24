@@ -185,6 +185,75 @@ namespace MUOC.Configuration
 
         [JsonPropertyName("event_loop_idle_max_wait_ms")] public int EventLoopIdleMaxWaitMs { get; set; } = 250;
 
+        // light-edges (owner 2026-11-21: trees, roofs and other tall art beside the view popped in whole): the sprite margin.
+        // The walk reaches the objects whose art reaches the view from beside it (the chunks' recorded overhang,
+        // Chunk.StaticOver*). Its light part is chunk_lights since round 6c. MUOC_VIEW_MARGIN_CHECK=1 logs sprites reaching the
+        // view that the walk did not draw; MUOC_VIEW_MARGIN=1|0 overrides the setting in developer builds. Default off.
+        [JsonPropertyName("view_margin")] public bool ViewMargin { get; set; }
+
+        // light-edges: a surface glow's halo (a lit window's beam: light_alpha_fade's class, lightclass.bin, else the
+        // emitter's tiledata Wall/Window flags) is not drawn where another static, multi piece or ground item in front of its
+        // source covers the source's light point, nor past wall pieces facing away from a lit wall source, so lit windows on a
+        // far wall no longer glow through the near wall. Its own emitter, objects on its own tile, translucent tiles, floors
+        // and mobiles do not hide it. Radial lights (lamps, candles, torches, fire fields, mobiles' lights) are never masked:
+        // the light map multiplies the frame, so they light the objects in front of them (round 7, Luna 1005 513 -30; folded
+        // in 2026-11-22). Per masked light, the occluders' drawn sprites go into the light target's stencil
+        // (GameSceneLightOcclusion, LightOcclusion.Masks). Both renderers. MUOC_LIGHT_OCCLUSION_CHECK=1 compares the occluders
+        // found with a scan of every tile of the drawn chunks and logs any radial light drawn masked; MUOC_LIGHT_OCCLUSION=1|0
+        // overrides the setting in developer builds. Default off.
+        [JsonPropertyName("light_occlusion")] public bool LightOcclusion { get; set; }
+
+        // light_occlusion_cache (with light_occlusion): each surface glow keeps the objects its occluder search found able to
+        // hide it (in front, not above, an occluder by tiledata), relative to its source, and later frames test only those
+        // with the full occluder test, until a chunk the search reached changes (Chunk.OccluderVersion), the light's source or
+        // target changes, or the drawn chunks change (LightOcclusionCache). Same occluders as the full search.
+        // MUOC_LIGHT_OCCLUSION_CACHE_CHECK=1 runs the full search next to every cached one and logs each difference;
+        // MUOC_LIGHT_OCCLUSION_CACHE=1|0 overrides the setting in developer builds. Default off.
+        [JsonPropertyName("light_occlusion_cache")] public bool LightOcclusionCache { get; set; }
+
+        // light_occlusion_bake (with light_occlusion, light_occlusion_cache and light_batch): a masked surface glow is drawn once
+        // with its occluders cut out into a slot of a 1024 x 1024 atlas (8 MB with its stencil) at the light target's scale and
+        // sub-pixel phase, and later frames draw the slot as one plain quad, all baked glows in one batch; re-baked when its
+        // light, scale, phase or occluders change. Not with light_alpha_fade's dithered masks or occluders the circle of
+        // transparency reaches (LightOcclusionBake). MUOC_LIGHT_OCC_BAKE_CHECK=1 compares the light target with a pass without
+        // bakes once a second; MUOC_LIGHT_OCCLUSION_BAKE=1|0 overrides the setting in developer builds. Default off.
+        [JsonPropertyName("light_occlusion_bake")] public bool LightOcclusionBake { get; set; }
+
+        // light_occlusion_bake_world_phase (with light_occlusion_bake): a baked glow's key holds the sub-pixel phase of the light's
+        // world pixel at the current scale instead of the frame matrix's float phase, whose rounding changes with every camera
+        // move at a fractional zoom and re-baked every glow each frame while walking (LightBakeWorldPhase). The camera keeps the
+        // world on whole pixels, so the bake is still drawn at the light's own phase. MUOC_LIGHT_OCC_BAKE_CHECK counts the
+        // re-bakes the frame phase would have made; MUOC_LIGHT_OCC_BAKE_WORLD_PHASE=1|0 overrides the setting in developer
+        // builds. Default off.
+        [JsonPropertyName("light_occlusion_bake_world_phase")] public bool LightOcclusionBakeWorldPhase { get; set; }
+
+        // light-edges round 6b: a surface glow (a lit window's beam: the light shape's class in the pack's lightclass.bin,
+        // else the emitter's tiledata Wall/Window flags) is drawn at its emitter's drawn alpha (circle of transparency, roof
+        // fade), so hidden walls leave no floating glows; radial glows (lamps, torches) keep full light. With light_occlusion
+        // on, occluder masks are dithered to their drawn alpha instead of cut at 128 (LightAlphaFade). Both renderers.
+        // MUOC_LIGHT_ALPHA_FADE_CHECK=1 compares with the unfaded path; MUOC_LIGHT_ALPHA_FADE=1|0 overrides the setting in
+        // developer builds. Default off.
+        [JsonPropertyName("light_alpha_fade")] public bool LightAlphaFade { get; set; }
+
+        // light-edges round 6c (owner 2026-11-22: zoomed out with every light in range drawn, the light pass lagged): a
+        // light farther from the player than light_range_tiles (0 = auto: just past the zoom-1 view plus
+        // the largest halo) is dropped, fading over its last 2 tiles, and at most light_budget lights are kept (the ranked
+        // list's best), the lowest-ranked 16 fading by rank (LightRange). Both renderers. MUOC_LIGHT_RANGE_CHECK=1 checks the
+        // kept, dropped and faded lights against the rule; MUOC_LIGHT_RANGE=1|0 overrides the setting in developer builds.
+        // Default off.
+        [JsonPropertyName("light_range")] public bool LightRange { get; set; }
+
+        [JsonPropertyName("light_range_tiles")] public int LightRangeTiles { get; set; }
+
+        [JsonPropertyName("light_budget")] public int LightBudget { get; set; } = MUOC.Game.Scenes.LightRange.DefaultBudget;
+
+        // light-edges round 6c: with light_occlusion on, the light pass collects every light's occluders first, draws the
+        // lights with none in one batch without the stencil, then the occluded ones with their masks as before (additive
+        // blending: the same light target). Both renderers. MUOC_LIGHT_BATCH_CHECK=1 renders the per-light path beside it once
+        // a second and compares the light targets pixel by pixel; MUOC_LIGHT_BATCH=1|0 overrides the setting in developer
+        // builds. Default off.
+        [JsonPropertyName("light_batch")] public bool LightBatch { get; set; }
+
         // worldmap-audit P-1: with the world map open, the event loop polls at event_loop_max_wait_ms only while a map image
         // loads (task running or image not yet uploaded); otherwise the gump's work is deadlines (the 250 ms party/guild
         // query, the 1 s stale-entity prune) and packets and input wake it as before. Off: an open map keeps the loop at the

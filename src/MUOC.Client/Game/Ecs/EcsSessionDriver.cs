@@ -796,7 +796,7 @@ namespace MUOC.Game
                     return false;
 
                 // roofs on|off: the profile's draw roofs, applied as the macro does (off: roofs over the player are hidden);
-                // cot on|off [radius]: the circle of transparency (clip-5's translucent shots with depth_model)
+                // cot on|off [radius] [gradient|full]: the circle of transparency (clip-5's translucent shots with depth_model)
                 case "roofs" when args.Length > 0 && ProfileManager.CurrentProfile is { } roofProfile:
                     roofProfile.DrawRoofs = args[0] == "on";
                     Client.Game.GetScene<GameScene>()?.UpdateMaxDrawZ(true);
@@ -812,9 +812,33 @@ namespace MUOC.Game
                         cotProfile.CircleOfTransparencyRadius = Convert.ToInt32(args[1]);
                     }
 
-                    Log.Info($"[ECS] driver: circle of transparency {cotProfile.UseCircleOfTransparency} radius {cotProfile.CircleOfTransparencyRadius}");
+                    // light_alpha_fade scenes: "gradient" is the original client's circle (type 1, CPU alpha), "full" the shader's (0)
+                    if (args.Length > 2)
+                    {
+                        cotProfile.CircleOfTransparencyType = args[2] == "gradient" ? 1 : 0;
+                    }
+
+                    Log.Info($"[ECS] driver: circle of transparency {cotProfile.UseCircleOfTransparency} radius {cotProfile.CircleOfTransparencyRadius} " +
+                             $"type {cotProfile.CircleOfTransparencyType}");
 
                     return false;
+
+                // fading on|off: the profile's object fading (statics in front of the player fade)
+                case "fading" when args.Length > 0 && ProfileManager.CurrentProfile is { } fadeProfile:
+                    fadeProfile.UseObjectsFading = args[0] == "on";
+                    Log.Info($"[ECS] driver: object fading {fadeProfile.UseObjectsFading}");
+
+                    return false;
+
+#if MUOC_DEVTOOLS
+                // burst <name> <frames>: raw world + screen dumps of the next <frames> drawn frames (FrameBurst); the script
+                // goes on at once, so the lines after it (a turn) land inside the burst
+                case "burst" when args.Length > 1 && Environment.GetEnvironmentVariable("MUOC_BENCH_SHOTS") is { Length: > 0 } burstDir:
+                    Directory.CreateDirectory(burstDir);
+                    FrameBurst.Request(Path.Combine(burstDir, args[0]), int.Parse(args[1]));
+
+                    return true;
+#endif
 
                 // aura <0-3>: the profile's aura under feet (3 = always; E12 checks that the probe pass doesn't draw them)
                 case "aura" when args.Length > 0 && ProfileManager.CurrentProfile is { } auraProfile:
@@ -1072,6 +1096,47 @@ namespace MUOC.Game
 
                     return false;
 
+                // lightocclusion on|off: light_occlusion (LightOcclusion; MUOC_LIGHT_OCCLUSION overrides it)
+                case "lightocclusion" when args.Length > 0:
+                    Settings.GlobalSettings.LightOcclusion = args[0] == "on";
+                    Log.Info($"[ECS] driver: light_occlusion {Settings.GlobalSettings.LightOcclusion} (effective {LightOcclusion.Enabled})");
+
+                    return false;
+
+                // lightalphafade on|off: light_alpha_fade (LightAlphaFade; MUOC_LIGHT_ALPHA_FADE overrides it)
+                case "lightalphafade" when args.Length > 0:
+                    Settings.GlobalSettings.LightAlphaFade = args[0] == "on";
+                    Log.Info($"[ECS] driver: light_alpha_fade {Settings.GlobalSettings.LightAlphaFade} (effective {LightAlphaFade.Enabled})");
+
+                    return false;
+
+                // lightrange on|off [tiles] [budget]: light_range, light_range_tiles (0 auto), light_budget (LightRange;
+                // MUOC_LIGHT_RANGE overrides the switch)
+                case "lightrange" when args.Length > 0:
+                    Settings.GlobalSettings.LightRange = args[0] == "on";
+
+                    if (args.Length > 1 && int.TryParse(args[1], out int rangeTiles))
+                    {
+                        Settings.GlobalSettings.LightRangeTiles = rangeTiles;
+                    }
+
+                    if (args.Length > 2 && int.TryParse(args[2], out int budget))
+                    {
+                        Settings.GlobalSettings.LightBudget = budget;
+                    }
+
+                    Log.Info($"[ECS] driver: light_range {Settings.GlobalSettings.LightRange} (effective {LightRange.Enabled}), " +
+                             $"tiles {Settings.GlobalSettings.LightRangeTiles}, budget {Settings.GlobalSettings.LightBudget}");
+
+                    return false;
+
+                // lightbatch on|off: light_batch (LightBatch; MUOC_LIGHT_BATCH overrides it)
+                case "lightbatch" when args.Length > 0:
+                    Settings.GlobalSettings.LightBatch = args[0] == "on";
+                    Log.Info($"[ECS] driver: light_batch {Settings.GlobalSettings.LightBatch} (effective {LightBatch.Enabled})");
+
+                    return false;
+
                 // wetdepth on|off: wet_surface_depth (WetSurfaceDepth; MUOC_WET_SURFACE_DEPTH overrides it)
                 case "wetdepth" when args.Length > 0:
                     Settings.GlobalSettings.WetSurfaceDepth = args[0] == "on";
@@ -1089,6 +1154,76 @@ namespace MUOC.Game
                 }
 
 #if MUOC_DEVTOOLS
+                // lightframes N: the light pass probe for the next N drawn frames (LightFrameLog, DevBench's lightframes:)
+                case "lightframes" when args.Length > 0 && int.TryParse(args[0], out int lightFrames):
+                    Scenes.LightFrameLog.Start(lightFrames);
+
+                    return false;
+
+                // lightdiag <frames>: LightSlotDiag (what fills the light list, per frame)
+                case "lightdiag" when args.Length > 0 && int.TryParse(args[0], out int diagFrames):
+                    Scenes.LightSlotDiag.Start(diagFrames);
+
+                    return false;
+
+                // winsize <w>x<h>: the window's client area, with the game viewport filling it (as MUOC_BENCH_SIZE)
+                case "winsize" when args.Length > 0 && args[0].Split('x') is { Length: 2 } wh && int.TryParse(wh[0], out int winW) && int.TryParse(wh[1], out int winH):
+                {
+                    if (Client.Game.IsWindowMaximized())
+                    {
+                        Client.Game.RestoreWindow();
+                    }
+
+                    Client.Game.SetWindowSize(winW, winH);
+
+                    if (ProfileManager.CurrentProfile is { } sizeProfile)
+                    {
+                        sizeProfile.GameWindowFullSize = true;
+                    }
+
+                    if (UIManager.GetGump<WorldViewportGump>() is { } sizeVp)
+                    {
+                        sizeVp.ResizeGameWindow(new Microsoft.Xna.Framework.Point(Client.Game.Window.ClientBounds.Width, Client.Game.Window.ClientBounds.Height));
+                        sizeVp.SetGameWindowPosition(new Microsoft.Xna.Framework.Point(-5, -5));
+                    }
+
+                    Log.Info($"[ECS] driver: winsize {args[0]}, window {Client.Game.Window.ClientBounds.Width}x{Client.Game.Window.ClientBounds.Height}");
+
+                    return true;
+                }
+
+                // altlights on|off, coloredlights on|off: the profile's light options (DevBench's altlights:)
+                case "altlights" when args.Length > 0 && ProfileManager.CurrentProfile is { } altProfile:
+                    altProfile.UseAlternativeLights = args[0] == "on";
+                    Log.Info($"[ECS] driver: alternative lights {args[0]}");
+
+                    return false;
+
+                // fullsize on|off: the profile's "always use fullsize game window", as the options gump applies it
+                case "fullsize" when args.Length > 0 && ProfileManager.CurrentProfile is { } fullProfile:
+                {
+                    bool full = args[0] == "on";
+
+                    if (UIManager.GetGump<WorldViewportGump>() is { } vp)
+                    {
+                        vp.ResizeGameWindow(full ? new Microsoft.Xna.Framework.Point(Client.Game.Window.ClientBounds.Width, Client.Game.Window.ClientBounds.Height)
+                            : new Microsoft.Xna.Framework.Point(600, 480));
+                        vp.SetGameWindowPosition(full ? new Microsoft.Xna.Framework.Point(-5, -5) : new Microsoft.Xna.Framework.Point(20, 20));
+                        fullProfile.GameWindowPosition = vp.Location;
+                    }
+
+                    fullProfile.GameWindowFullSize = full;
+                    Log.Info($"[ECS] driver: fullsize {args[0]}, window {Client.Game.Window.ClientBounds.Width}x{Client.Game.Window.ClientBounds.Height}");
+
+                    return true;
+                }
+
+                case "coloredlights" when args.Length > 0 && ProfileManager.CurrentProfile is { } colProfile:
+                    colProfile.UseColoredLights = args[0] == "on";
+                    Log.Info($"[ECS] driver: colored lights {args[0]}");
+
+                    return false;
+
                 // fx N graphic [blend [radius [z [f|m|l|e]]]]: N client-side effects round the player (BenchEffects; e: on mobiles and items), fx 0 removes them all
                 case "fx" when args.Length > 0:
                     BenchEffects.Spawn(world, "effects:" + string.Join(":", args));

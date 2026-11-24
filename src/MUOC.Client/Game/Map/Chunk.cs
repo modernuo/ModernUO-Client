@@ -86,6 +86,105 @@ namespace MUOC.Game.Map
         /// (MobileFrameCache keys a mobile's seat lookup on it).</summary>
         public uint ContentVersion;
 
+        /// <summary>light_occlusion_cache (GameSceneLightOcclusion): bumped when a static, multi piece or item joins or leaves
+        /// one of the chunk's tile lists, an item changes in place (GpuItemGen.Touch), or the chunk is reused; mobiles and
+        /// effects don't bump it. A light's cached occluder candidates are trusted while every chunk its search reached keeps
+        /// the value it was built at.</summary>
+        public uint OccluderVersion;
+
+        /// <summary>
+        /// view_margin (GameScene.AddChunkLights): the chunk's light-emitting statics and multi components (LightEmitters:
+        /// tiledata Light with a light shape), in no order, kept by AddGameObject and RemoveFromTile. With the switch on the
+        /// light pass takes every static light from these lists (the walk adds none). MUOC_VIEW_MARGIN_CHECK compares them with
+        /// a walk of the tile lists.
+        /// </summary>
+        internal TileListObject[] LightSources = Array.Empty<TileListObject>();
+        internal int LightSourceCount;
+
+        /// <summary>
+        /// view_margin (sprite margin): how far the art of the chunk's statics, multi components and items reaches past its
+        /// anchor's 44 x 44 box, in world pixels: left and right of it, above it. Grows only (map statics at Load, multis and
+        /// items as they join; reset when the chunk is loaded again), so the walk's per-chunk tile mask (GameScene
+        /// FillGameObjectList) covers every sprite of the chunk that can reach the view. A growth after Load sets
+        /// ViewMargin.OverhangGrew: tiles joining the walk get their positions recomputed.
+        /// </summary>
+        internal int StaticOverLeft, StaticOverRight, StaticOverUp;
+
+        /// <summary>light_occlusion (GameScene.CollectOccluders): the lowest and highest Z of the chunk's statics, multi
+        /// components and items, grow-only like the overhang (empty: low above high), so a light's occluder search skips the
+        /// chunks whose sprites cannot reach it whatever their art size or elevation.</summary>
+        internal int OccZLo = int.MaxValue, OccZHi = int.MinValue;
+
+        private bool _loading;
+
+        private void RecordOverhang(ushort graphic, int z)
+        {
+            if (z < OccZLo)
+            {
+                OccZLo = z;
+            }
+
+            if (z > OccZHi)
+            {
+                OccZHi = z;
+            }
+
+            ArtLoader arts = Client.Game?.UO?.FileManager?.Arts;
+
+            if (arts == null || !arts.TrySize(graphic + 0x4000, out int w, out int h))
+            {
+                return;
+            }
+
+            int left = (w >> 1) - 22, right = w - (w >> 1) - 22, up = h - 44;
+
+            if (left > StaticOverLeft || right > StaticOverRight || up > StaticOverUp)
+            {
+                StaticOverLeft = Math.Max(StaticOverLeft, left);
+                StaticOverRight = Math.Max(StaticOverRight, right);
+                StaticOverUp = Math.Max(StaticOverUp, up);
+
+                if (!_loading)
+                {
+                    Scenes.ViewMargin.OverhangGrew = true;
+                }
+            }
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal static bool IsLightSource(GameObject obj) => (obj is Static || obj is Multi) && Scenes.LightEmitters.Static(obj.Graphic);
+
+        private void NoteLightSource(TileListObject node)
+        {
+            if (LightSourceCount == LightSources.Length)
+            {
+                Array.Resize(ref LightSources, Math.Max(4, LightSourceCount * 2));
+            }
+
+            LightSources[LightSourceCount++] = node;
+        }
+
+        /// <summary>RemoveFromTile: <paramref name="node"/> leaves the chunk (a no-op when it is not a light source).</summary>
+        internal void ForgetLightSource(TileListObject node)
+        {
+            for (int i = LightSourceCount - 1; i >= 0; i--)
+            {
+                if (ReferenceEquals(LightSources[i], node))
+                {
+                    LightSources[i] = LightSources[--LightSourceCount];
+                    LightSources[LightSourceCount] = null;
+
+                    return;
+                }
+            }
+        }
+
+        private void ClearLightSources()
+        {
+            Array.Clear(LightSources, 0, LightSourceCount);
+            LightSourceCount = 0;
+        }
+
         /// <summary>The Map that loaded this chunk (Map.LoadChunk): told about content changes, which can invalidate its
         /// max-Z decision (Map.NoteContentChanged). Cleared by Destroy.</summary>
         internal Map OwnerMap;
@@ -100,6 +199,11 @@ namespace MUOC.Game.Map
             {
                 // the max-Z decision skips mobiles; everything else on its tiles can change it
                 OwnerMap?.NoteContentChanged(X, Y);
+
+                if (obj is not GameEffect)
+                {
+                    OccluderVersion++;
+                }
 
                 if (!(GpuEffectsIgnored && obj is GameEffect))
                 {
@@ -191,6 +295,7 @@ namespace MUOC.Game.Map
             c.GpuItemsDirty = true;
             c.GpuSeenFrame = uint.MaxValue - 1;
             c.ContentVersion++;
+            c.OccluderVersion++;
 
             return c;
         }
@@ -246,6 +351,10 @@ namespace MUOC.Game.Map
             }
 
             bool gargoyle = GameObject.PlayerIsGargoyle(_world);
+            StaticOverLeft = StaticOverRight = StaticOverUp = 0;
+            OccZLo = int.MaxValue;
+            OccZHi = int.MinValue;
+            _loading = true;
 
             foreach (ref readonly var sb in block.Statics)
             {
@@ -256,9 +365,10 @@ namespace MUOC.Game.Map
                 staticObject.Y = (ushort)(by + sb.Y);
                 staticObject.Z = sb.Z;
                 staticObject.UpdateScreenPosition();
-
                 AddGameObject(staticObject, sb.X, sb.Y);
             }
+
+            _loading = false;
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -393,7 +503,22 @@ namespace MUOC.Game.Map
             {
                 (Dynamic ??= new DynamicTileIndex()).Add(obj, obj.TileCell);
 
+                if (obj is Item { IsMulti: false } overItem)
+                {
+                    RecordOverhang(overItem.Graphic, overItem.Z);
+                }
+
                 return;
+            }
+
+            if (IsLightSource(node))
+            {
+                NoteLightSource(node);
+            }
+
+            if (node is Static || node is Multi)
+            {
+                RecordOverhang(node.Graphic, node.Z);
             }
 
             int cell = obj.TileCell;
@@ -565,6 +690,7 @@ namespace MUOC.Game.Map
             }
 
             IsDestroyed = true;
+            ClearLightSources();
             Dynamic?.Clear();
             GpuItems?.Reset();
             Array.Clear(GpuMobiles);
@@ -698,6 +824,7 @@ namespace MUOC.Game.Map
             }
 
             Mesh.SoftClear(null); // in-place reload: the chunk stays in use and rebuilds at once, so it keeps its arrays
+            ClearLightSources();
             Dynamic?.Clear();
             GpuItems?.Reset();
             Array.Clear(GpuMobiles);
