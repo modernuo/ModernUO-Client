@@ -376,7 +376,7 @@ namespace MUOC.Game
                                 string ecsOff = me.HasComponent<MUOC.Ecs.AnimationState>() ? me.GetComponent<MUOC.Ecs.AnimationState>().MountOffsetY.ToString() : "-";
                                 rider = $", mount item 0x{mi.Graphic:X4} body {mb} table {AnimationRules.MountOffsetY(mi.Graphic)} shift {seat.Value}{(seat.Absolute ? " absolute" : "")} rider offset {AnimationRules.MountOffsetY(mi.Graphic, seat)} (ecs {ecsOff})";
                             }
-                            Log.Info($"[ECS] mount 0x{mm.Serial:X8} body 0x{mm.Graphic:X4}: mobile {mm.IsMounted}, ecs {me.GetComponent<MUOC.Ecs.EquipmentSlots>().Mounted} (rebuilt lazily), war {mm.InWarMode}, noto {mm.NotorietyFlag}, flags {mm.Flags}{rider}");
+                            Log.Info($"[ECS] mount 0x{mm.Serial:X8} body 0x{mm.Graphic:X4}: mobile {mm.IsMounted}, ecs {me.GetComponent<MUOC.Ecs.EquipmentSlots>().Mounted} (rebuilt lazily), war {mm.InWarMode}, noto {mm.NotorietyFlag}, flags {mm.Flags}{rider}{DrawState(mm)}");
                         }
                     }
 
@@ -1616,6 +1616,17 @@ namespace MUOC.Game
                 _driver.ReleaseMouse();
                 base.Dispose();
             }
+        }
+
+        // mount-fix: the mobile's last draw (the probe runs in Update, so it describes the frame drawn before it): alpha,
+        // and the draw verdict (needs MUOC_LOOK_PREFETCH_CHECK=1): complete, held (previous look),
+        // incomplete (a layer drawn as nothing or partial), or not drawn that frame
+        private static string DrawState(Mobile m)
+        {
+            MobileFrameCache c = m.FrameCache;
+            string verdict = c == null || c.CheckDrawSeq != LookPrefetch.DrawSeq ? "not_drawn" : c.CheckDrawHeld ? "held" : c.CheckDrawComplete ? "complete" : "incomplete";
+
+            return $", alpha {m.AlphaHue} last_draw {verdict} seq {LookPrefetch.DrawSeq}";
         }
 
         private static uint FindWorn(PlayerMobile player)

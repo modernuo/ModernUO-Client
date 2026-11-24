@@ -18,7 +18,7 @@ using Uo.Buffers;
 
 namespace MUOC.Renderer.Animations
 {
-    public sealed class Animations
+    public sealed partial class Animations
     {
         private readonly TextureAtlas _atlas;
         private readonly PixelPicker _picker = new PixelPicker();
@@ -216,9 +216,9 @@ namespace MUOC.Renderer.Animations
             {
                 if (_lru != null && _evictedAt.Count != 0 && _evictedAt.Remove(DirKey(id, action, dir), out long evictedAt))
                 {
-                    // anim_atlas_lru: an evicted direction loads again through the async first-sight path
+                    // anim_atlas_lru: an evicted direction loads again through the async path
                     _lru.OnReload(evictedAt, AtlasPageClock.NowMs);
-                    sprites = LoadDirection(id, action, dir, sync, evicted: true);
+                    sprites = LoadDirection(id, action, dir, sync);
 
                     if (_pendingSprites.Contains(sprites))
                     {
@@ -272,14 +272,13 @@ namespace MUOC.Renderer.Animations
         }
 
         /// <summary>
-        /// The first direction of a body never seen before decodes on a worker thread when its pack chunks are not cached
-        /// (a chunk decompress is about 3 ms, a direction up to about 12 ms). MUOC_ANIM_SYNC=1 restores the synchronous load.
+        /// A direction decodes on a worker thread when its pack chunks are not cached (a chunk decompress is about 3 ms, a
+        /// direction up to about 12 ms). MUOC_ANIM_SYNC=1 restores the synchronous load.
         /// </summary>
         public static bool AsyncFirstSight = Environment.GetEnvironmentVariable("MUOC_ANIM_SYNC") != "1";
 
         private readonly DecodeQueue<DirectionJob> _queue;
         private readonly Action<DirectionJob> _retire;
-        private bool[] _bodyDrawn; // the body has at least one direction uploaded (it may be on screen)
         // main thread: the frames of the directions submitted to a worker and not yet completed, retired or superseded by a
         // sync load
         private readonly HashSet<SpriteInfo[]> _pendingSprites = new HashSet<SpriteInfo[]>(ReferenceEqualityComparer.Instance);
@@ -288,7 +287,28 @@ namespace MUOC.Renderer.Animations
         /// <summary>Directions decoding on worker threads (drawn as nothing until they are ready).</summary>
         public int PendingDirections => Volatile.Read(ref _pendingJobs);
 
-        private SpriteInfo[] LoadDirection(ushort body, byte action, byte dir, bool sync, bool evicted = false)
+        /// <summary>The body whose frames <see cref="GetAnimationFrames"/> reads for <paramref name="id"/> (Body.def applied).</summary>
+        public ushort ResolveBody(ushort id) => id < _animationLoader.BodyCount ? _animationLoader.ResolveBody(id, false, out _) : id;
+
+        /// <summary>Whether (body, action, stored direction) has frames uploaded or no frames at all: drawing it now is
+        /// complete. Starts nothing (asset_prefetch_on_packet's checker).</summary>
+        public bool IsDirectionReady(ushort id, byte action, byte dir)
+        {
+            if (action >= AnimationsLoader.MAX_ACTIONS || dir >= AnimationsLoader.MAX_DIRECTIONS || id >= _animationLoader.BodyCount)
+            {
+                return true;
+            }
+
+            id = _animationLoader.ResolveBody(id, false, out _);
+            var sprites = _cache[id]?[action]?[dir];
+
+            return sprites != null && (sprites.Length == 0 || _pendingSprites.Count == 0 || !_pendingSprites.Contains(sprites));
+        }
+
+        /// <summary>Directions finished on a worker and not uploaded yet (MUOC_ASSET_WAKE_CHECK).</summary>
+        public int ReadyDirections => _queue.ReadyCount;
+
+        private SpriteInfo[] LoadDirection(ushort body, byte action, byte dir, bool sync, bool prefetch = false)
         {
             // stored client direction d is UO direction d + 3, the only records that are not mirrored copies
             if (!_animationLoader.TryGetDirection(body, action, dir + 3, out var entry))
@@ -297,16 +317,17 @@ namespace MUOC.Renderer.Animations
             }
 
             var sprites = new SpriteInfo[entry.FrameCount];
-            _bodyDrawn ??= new bool[_animationLoader.BodyCount];
 
-            // A body with nothing uploaded yet (first sight, or its first directions still on a worker): decode on a worker
-            // unless the chunks are already cached. Until the job lands, the frames exist (count, centre and size, so
-            // animation timing and dimensions are unchanged) but have no texture, and callers draw nothing for them, as for
-            // an empty frame. Once a body has a direction uploaded, later directions and actions stay synchronous, so a
-            // visible mobile never blinks when it turns or changes action; the worker prefetches the chunks of the other
-            // directions of the action and of the first actions (walk, stand, run) so those loads rarely decompress.
-            // anim_atlas_lru: a direction loaded again after its page was evicted takes the same path (not drawn for a while)
-            if (AsyncFirstSight && !sync && (!_bodyDrawn[body] || evicted) && !IsResident(entry))
+            // A direction decodes on a worker unless its chunks are already cached: a first sight, a direction loaded again
+            // after its page was evicted (anim_atlas_lru), and a turn or new action of a body already drawn alike (owner
+            // 2026-11-20: a brief turn delay on one mobile over a whole-frame stall). Until the job lands, the frames exist
+            // (count, centre and size, so animation timing and dimensions are unchanged) but have no texture; callers draw
+            // nothing for them, as for an empty frame, and the draw keeps a mobile's previous look meanwhile
+            // (MobileSpriteExtract's hold, LookPrefetch.HoldMaxMs). The worker prefetches the chunks of the other directions
+            // of the action and of the first actions (walk, stand, run) so those loads rarely decompress.
+            bool resident = IsResident(entry);
+
+            if ((prefetch && AsyncFirstSight) || DecodesOnWorker(sync, resident))
             {
                 long heldBytes = 0;
 
@@ -331,7 +352,6 @@ namespace MUOC.Renderer.Animations
                 return sprites;
             }
 
-            _bodyDrawn[body] = true;
             uint[] buffer = null;
 
             try
@@ -670,6 +690,13 @@ namespace MUOC.Renderer.Animations
         private const double DrainBudgetMs = 2, DrainWindowMs = 8;
         private long _drainWindowStart, _drainSpent;
 
+        /// <summary>Finished directions the upload budget left for the next drain window: the Stopwatch time that window
+        /// starts (0: none left). No completion signal comes for them, so asset_ready_wake schedules the present at that
+        /// time instead of waiting for its fallback.</summary>
+        public long DeferredDrainTimestamp => _queue.HasReady && _drainSpent >= (long)(DrainBudgetMs * Stopwatch.Frequency / 1000)
+            ? _drainWindowStart + (long)(DrainWindowMs * Stopwatch.Frequency / 1000) + 1
+            : 0;
+
         // main thread: atlas uploads and picker masks for the directions the workers finished
         private void DrainReady()
         {
@@ -713,8 +740,6 @@ namespace MUOC.Renderer.Animations
 
                 return;
             }
-
-            _bodyDrawn[job.Body] = true;
 
             try
             {

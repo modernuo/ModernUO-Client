@@ -108,6 +108,8 @@ namespace MUOC.Renderer
             {
                 _published.Set();
             }
+
+            AssetSignal.Published();
         }
 
         /// <summary>

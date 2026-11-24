@@ -246,14 +246,18 @@ namespace MUOC.Game.Scenes
         )
         {
             allowSelection = true;
+            // mobile_fade_in off: a created mobile's first walk puts it at its target alpha at once (MobileFadeIn)
+            bool snap = obj.AlphaSnap;
+            bool step = _alphaChanged || snap;
+            obj.AlphaSnap = false;
 
             if (obj.Z >= _maxZ)
             {
                 bool changed;
 
-                if (_alphaChanged)
+                if (step)
                 {
-                    changed = CalculateAlpha(ref obj.AlphaHue, 0);
+                    changed = CalculateAlpha(ref obj.AlphaHue, 0, snap);
                 }
                 else
                 {
@@ -267,9 +271,9 @@ namespace MUOC.Game.Scenes
             }
             else if (_noDrawRoofs && itemData.IsRoof)
             {
-                if (_alphaChanged)
+                if (step)
                 {
-                    if (!CalculateAlpha(ref obj.AlphaHue, 0))
+                    if (!CalculateAlpha(ref obj.AlphaHue, 0, snap))
                     {
                         return false;
                     }
@@ -279,14 +283,14 @@ namespace MUOC.Game.Scenes
             }
             else if (itemData.IsTranslucent)
             {
-                if (_alphaChanged)
+                if (step)
                 {
-                    CalculateAlpha(ref obj.AlphaHue, 178);
+                    CalculateAlpha(ref obj.AlphaHue, 178, snap);
                 }
             }
-            else if (_alphaChanged && obj.AlphaHue != 0xFF && !itemData.IsFoliage)
+            else if (step && obj.AlphaHue != 0xFF && !itemData.IsFoliage)
             {
-                CalculateAlpha(ref obj.AlphaHue, 0xFF);
+                CalculateAlpha(ref obj.AlphaHue, 0xFF, snap);
             }
 
             return true;
@@ -321,10 +325,11 @@ namespace MUOC.Game.Scenes
             return (int)Math.Min(11, steps);
         }
 
-        private static bool CalculateAlpha(ref byte alphaHue, int maxAlpha)
+        internal static bool CalculateAlpha(ref byte alphaHue, int maxAlpha, bool snap = false)
         {
             if (
-                _snapAlphas
+                snap
+                || _snapAlphas
                 || ProfileManager.CurrentProfile != null
                 && !ProfileManager.CurrentProfile.UseObjectsFading
             )
@@ -1229,6 +1234,12 @@ namespace MUOC.Game.Scenes
                             {
                                 continue;
                             }
+#if MUOC_DEVTOOLS
+                            if (MobileFadeIn.Check)
+                            {
+                                MobileFadeCheck.Drawn(mobile, mobile.Z >= _maxZ ? (byte)0 : (byte)0xFF);
+                            }
+#endif
 
                             if (screenY < _minPixel.Y || screenY > _maxPixel.Y)
                             {
@@ -1379,6 +1390,18 @@ namespace MUOC.Game.Scenes
 
             return false;
         }
+
+#if MUOC_DEVTOOLS
+        /// <summary>MUOC_LOOK_PREFETCH_CHECK: the object's anchor is inside the last prepared frame's culling rectangle (the
+        /// draw walk's own test: the viewport plus a tile).</summary>
+        internal bool IsOnScreen(GameObject obj)
+        {
+            int screenX = ((obj.X - obj.Y) * 22) - _offset.X - 22;
+            int screenY = ((obj.X + obj.Y) * 22 - (obj.Z << 2)) - _offset.Y - 22;
+
+            return screenX >= _minPixel.X && screenX <= _maxPixel.X && screenY >= _minPixel.Y && screenY <= _maxPixel.Y;
+        }
+#endif
 
         private void GetViewPort()
         {

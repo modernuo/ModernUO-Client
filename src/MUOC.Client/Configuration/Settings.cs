@@ -202,6 +202,53 @@ namespace MUOC.Configuration
 
         [JsonPropertyName("event_loop_idle_max_wait_ms")] public int EventLoopIdleMaxWaitMs { get; set; } = 250;
 
+        // gpu-popin-2: a frame presented with a missing sprite or chunk while a load is pending (Gpu: the view was not ready
+        // or held; Legacy: decodes pending) is followed by a present as soon as a worker load completes (AssetWake: art,
+        // texmap, gump and animation decodes, Gpu page loads and chunk bakes wake the event-loop wait and count as a visual
+        // change), with a fallback deadline (AssetWake.FallbackMs). MUOC_ASSET_WAKE_CHECK=1 counts completed loads still
+        // missing and presents later than one display interval after a completion. MUOC_ASSET_READY_WAKE=1|0 overrides it
+        // in developer builds. Default off.
+        [JsonPropertyName("asset_ready_wake")] public bool AssetReadyWake { get; set; }
+
+        // gpu-popin-2: while the player moves, one chunk ring beyond the draw range on the side it moves to is requested
+        // ahead: the client's chunk loads (Map.RequestRing, after the visible chunks, inside the chunk budget) and the Gpu
+        // world's static art pages (WorldRenderer.PrefetchRing, only while no visible page waits, at most 2 pages a frame;
+        // the page LRU keeps its layer budget). Counted by the [popin] chunk_pages/client_queued counters.
+        // MUOC_CHUNK_RING_PREFETCH=1|0 overrides it in developer builds. Default off.
+        [JsonPropertyName("chunk_ring_prefetch")] public bool ChunkRingPrefetch { get; set; }
+
+        // gpu-popin-2: the WorldWriter operations that place a mobile or item, change a body, graphic or hue, or equip,
+        // request the new look's assets on packet arrival (LookPrefetch: the animation direction the draw will use, then
+        // the action's other directions on Gpu; mount and equipment; an item's art), at most 16 objects an Update, objects
+        // beyond the view range skipped. MUOC_LOOK_PREFETCH_CHECK=1 measures packet-to-complete-draw latency per kind in both
+        // states. MUOC_ASSET_PREFETCH_ON_PACKET=1|0 overrides it in developer builds. Default off.
+        [JsonPropertyName("asset_prefetch_on_packet")] public bool AssetPrefetchOnPacket { get; set; }
+
+        // mount-fix (owner 2026-11-23: the horse left by a dismount fades in from invisible, a flash every cycle): on, a mobile
+        // the server creates starts at alpha 0 and fades in (the upstream behaviour); off, it is drawn at its target alpha
+        // from its first frame (full, or 0 above the max Z). Roof, max-Z, translucency and chunk-stream fades are unchanged;
+        // items follow item_fade_in. MUOC_MOBILE_FADE_CHECK=1 counts mobiles first drawn below their target and the time until
+        // they reach it; MUOC_MOBILE_FADE_IN=1|0 overrides the setting in developer builds. Default off (owner 2026-11-23: the
+        // dismount flash); on is kept as an option, its fade timed by fade_time_based.
+        [JsonPropertyName("mobile_fade_in")] public bool MobileFadeIn { get; set; }
+
+        // mount-fix (owner 2026-11-23, low priority): mobile_fade_in for items. On (default, today): an item the server places in
+        // the world starts at alpha 0 and fades in; off, it is drawn at its target alpha from its first frame. Roof, max-Z and
+        // chunk-stream fades are unchanged. MUOC_ITEM_FADE_IN=1|0 overrides the setting in developer builds.
+        [JsonPropertyName("item_fade_in")] public bool ItemFadeIn { get; set; } = true;
+
+        // mount-fix: object fades (roof, max Z, new objects) catch up the 20 ms steps a long frame missed in every pacing
+        // mode, so a fade takes the same ~220 ms at any frame rate; before, only display-paced drawing caught up and an
+        // unpaced 12 fps frame took one step (~917 ms). MUOC_FADE_TIME_BASED=1|0 overrides it in developer builds. Default on
+        // (owner 2026-11-23): mobile_fade_in stays an option, so its timing has to be right.
+        [JsonPropertyName("fade_time_based")] public bool FadeTimeBased { get; set; } = true;
+
+        // mount-fix (owner 2026-11-23: a mobile entering the scene fidgets at once, a crowd in sync): on, a new mobile's
+        // record starts with its idle due (IdleDue 0), so its first client-side idle plays on its first update (the upstream
+        // behaviour); off, its first idle is drawn at the steady-state residual of the idle delay (0-60 s, mean 23.3 s, Mobile.FirstIdleDue). Later idles are
+        // unchanged. MUOC_IDLE_ON_SPAWN=1|0 overrides it in developer builds. Default off (owner 2026-11-23, after quiet timing showed no cost).
+        [JsonPropertyName("idle_on_spawn")] public bool IdleOnSpawn { get; set; }
+
         // light-edges (owner 2026-11-21: trees, roofs and other tall art beside the view popped in whole): the sprite margin.
         // The walk reaches the objects whose art reaches the view from beside it (the chunks' recorded overhang,
         // Chunk.StaticOver*). Its light part is chunk_lights since round 6c. MUOC_VIEW_MARGIN_CHECK=1 logs sprites reaching the
@@ -225,24 +272,26 @@ namespace MUOC.Configuration
         // with the full occluder test, until a chunk the search reached changes (Chunk.OccluderVersion), the light's source or
         // target changes, or the drawn chunks change (LightOcclusionCache). Same occluders as the full search.
         // MUOC_LIGHT_OCCLUSION_CACHE_CHECK=1 runs the full search next to every cached one and logs each difference;
-        // MUOC_LIGHT_OCCLUSION_CACHE=1|0 overrides the setting in developer builds. Default off.
-        [JsonPropertyName("light_occlusion_cache")] public bool LightOcclusionCache { get; set; }
+        // MUOC_LIGHT_OCCLUSION_CACHE=1|0 overrides the setting in developer builds. Default on: it only acts with light_occlusion
+        // and only saves time (batch-1123, owner 2026-11-23).
+        [JsonPropertyName("light_occlusion_cache")] public bool LightOcclusionCache { get; set; } = true;
 
         // light_occlusion_bake (with light_occlusion, light_occlusion_cache and light_batch): a masked surface glow is drawn once
         // with its occluders cut out into a slot of a 1024 x 1024 atlas (8 MB with its stencil) at the light target's scale and
         // sub-pixel phase, and later frames draw the slot as one plain quad, all baked glows in one batch; re-baked when its
         // light, scale, phase or occluders change. Not with light_alpha_fade's dithered masks or occluders the circle of
         // transparency reaches (LightOcclusionBake). MUOC_LIGHT_OCC_BAKE_CHECK=1 compares the light target with a pass without
-        // bakes once a second; MUOC_LIGHT_OCCLUSION_BAKE=1|0 overrides the setting in developer builds. Default off.
-        [JsonPropertyName("light_occlusion_bake")] public bool LightOcclusionBake { get; set; }
+        // bakes once a second; MUOC_LIGHT_OCCLUSION_BAKE=1|0 overrides the setting in developer builds. Default on: it only acts with light_occlusion
+        // and saves 0.01-0.25 ms against the cache alone (batch-1123, owner 2026-11-23).
+        [JsonPropertyName("light_occlusion_bake")] public bool LightOcclusionBake { get; set; } = true;
 
         // light_occlusion_bake_world_phase (with light_occlusion_bake): a baked glow's key holds the sub-pixel phase of the light's
         // world pixel at the current scale instead of the frame matrix's float phase, whose rounding changes with every camera
         // move at a fractional zoom and re-baked every glow each frame while walking (LightBakeWorldPhase). The camera keeps the
         // world on whole pixels, so the bake is still drawn at the light's own phase. MUOC_LIGHT_OCC_BAKE_CHECK counts the
         // re-bakes the frame phase would have made; MUOC_LIGHT_OCC_BAKE_WORLD_PHASE=1|0 overrides the setting in developer
-        // builds. Default off.
-        [JsonPropertyName("light_occlusion_bake_world_phase")] public bool LightOcclusionBakeWorldPhase { get; set; }
+        // builds. Default on with light_occlusion_bake (owner 2026-11-23).
+        [JsonPropertyName("light_occlusion_bake_world_phase")] public bool LightOcclusionBakeWorldPhase { get; set; } = true;
 
         // light-edges round 6b: a surface glow (a lit window's beam: the light shape's class in the pack's lightclass.bin,
         // else the emitter's tiledata Wall/Window flags) is drawn at its emitter's drawn alpha (circle of transparency, roof

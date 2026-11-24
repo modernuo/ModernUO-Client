@@ -59,6 +59,8 @@ namespace MUOC.Game
             MapRecycler = new Map.MapObjectRecycler(this);
             ChunkPool = new Map.ChunkPool(this);
             Writer = new WorldWriter(this);
+            AsyncTurn = new AnimAsyncTurn(this);
+            IdleCadence = new IdleCadenceCache();
         }
 
         public WorldEcs Ecs { get; }
@@ -68,6 +70,12 @@ namespace MUOC.Game
 
         /// <summary>T1: the mutation funnel (ecs-transition-plan.md); converted packet groups write world state through it.</summary>
         public WorldWriter Writer { get; }
+
+        /// <summary>The turn prefetch: the directions to request for mobiles that moved, turned or changed war mode.</summary>
+        internal AnimAsyncTurn AsyncTurn { get; }
+
+        /// <summary>idle_on_spawn off: the idle due times of mobiles that left (IdleCadenceCache).</summary>
+        internal IdleCadenceCache IdleCadence { get; }
 
         public Point RangeSize;
 
@@ -452,6 +460,8 @@ namespace MUOC.Game
         private void StageChunkLoading()
         {
             Map?.UpdateLoading(Player.X, Player.Y);
+            LookPrefetch.Drain(this);
+            AsyncTurn.Drain();
         }
 
         // 2. the item the player picked up and the server confirmed gone
@@ -1086,6 +1096,8 @@ namespace MUOC.Game
                     item = Item.Create(this, serial);
                 }
 
+                // item_fade_in off: the new item is drawn at its target alpha from its first frame (GameScene.ProcessAlpha)
+                item.AlphaSnap = !ItemFadeIn.Enabled;
                 Items.Add(item);
             }
 
