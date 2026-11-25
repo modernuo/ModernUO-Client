@@ -33,6 +33,7 @@ namespace MUOC
     //   outrange:on|off sets NoColorObjectsOutOfRange; range:N sets the client view range locally (as the server's 0xC8)
     //   plan entry ecsdump:<hex serial>|player|nearest logs that serial's ECS entity (components, equipment slots, inputs, animation state) next to the legacy object's values ([ecsdump], E3)
     //   MUOC_BENCH_TOPMOST=1 keep the window on top while benching (occluded windows are throttled)
+    //   plan entries set:<settings.json key>=<value> write a live switch for the session (never saved; EcsSessionDriver.ExecuteSetting)
     //   plan entries size:WxH|max change the MUOC_BENCH_SIZE client area mid-plan (max = maximised window)
     //   plan entry gumps opens the paperdoll, backpack, journal and status bar (the UI allocation/parity scene); shots also save the UI render target
     //   plan mode gumpopen (name:gumpopen) opens large windows one by one, cold, and logs their gump decode cost ([bench-gumpopen]), then
@@ -1795,6 +1796,15 @@ namespace MUOC
                         break;
                     }
 
+                    if (_plan[_planIndex].StartsWith("set:"))
+                    {
+                        MUOC.Game.EcsSessionDriver.ExecuteSetting("setting", _plan[_planIndex].Substring(4).Split('=', 2));
+                        _planIndex++;
+                        _stepAt = now + sec;
+
+                        break;
+                    }
+
                     if (_plan[_planIndex].StartsWith("vsync:"))
                     {
                         game.SetVSync(_plan[_planIndex] == "vsync:on");
@@ -2319,6 +2329,22 @@ namespace MUOC
                     }
 
                     GameActions.Say(mode == "bwalk" ? "[go 1495 1528" : mode == "lswalk" || mode == "lsreinit" || mode == "lsgumpopen" ? "[go 5156 2150" : mode == "travel" || mode == "walk" || mode == "bodies" || mode == "ltravel" || mode == "glide" || mode == "reinit" || mode == "reinitrt" || mode == "ui" || mode == "gumpopen" ? "[go 1495 1629" : $"[go {mode}");
+                    // walk / lswalk: every entry starts with the same leg. The direction used to carry over from the entry
+                    // before, so arms in different plan positions walked the lane in a different phase (vmw-cost round 2:
+                    // the middle arm of an off/on/onw triple saw another part of the large scene in each window)
+                    _walkBack = false;
+                    // the same for the other moving modes: travel/ltravel restart the route, glide its line, bwalk its leg parity
+                    // and server-deny baseline
+                    _travelIndex = 0;
+                    _glideX = 0;
+                    _bwalkLegs = 0;
+                    _bwalkDenies = -1;
+
+                    if (world.Player != null && world.Player.Pathfinder.AutoWalking)
+                    {
+                        world.Player.Pathfinder.StopAutoWalk();
+                    }
+
                     _step = 2;
                     _stepAt = now + sec * 8;
 

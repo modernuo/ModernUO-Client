@@ -367,6 +367,8 @@ namespace MUOC.Game.UI.Controls
 
         public virtual bool AddToRenderLists(RenderLists renderLists, int x, int y, ref float layerDepth)
         {
+            FrameStats.Inc(FrameCounter.UiDrawVisits);
+
             if (IsDisposed)
             {
                 return false;
@@ -391,6 +393,8 @@ namespace MUOC.Game.UI.Controls
 
         public virtual void Update()
         {
+            FrameStats.Inc(FrameCounter.UiUpdateVisits);
+
             if (IsDisposed)
             {
                 return;
@@ -535,6 +539,8 @@ namespace MUOC.Game.UI.Controls
 
         public void HitTest(int x, int y, ref Control res)
         {
+            FrameStats.Inc(FrameCounter.UiHitVisits);
+
             if (!IsVisible || !IsEnabled || IsDisposed)
             {
                 return;
@@ -580,6 +586,8 @@ namespace MUOC.Game.UI.Controls
 
         public Control GetFirstControlAcceptKeyboardInput()
         {
+            FrameStats.Inc(FrameCounter.UiKeyboardVisits);
+
             if (_acceptKeyboardInput)
             {
                 return this;

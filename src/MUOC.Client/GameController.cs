@@ -727,6 +727,7 @@ namespace MUOC
 #if MUOC_DEVTOOLS
             if (Diagnostics.On) Diagnostics.Update();
 #endif
+            RenderInfoCheck();
             FrameStats.Begin(FramePhase.Update);
             FrameStats.Inc(FrameCounter.LoopTicks);
             _updateStartTs = Stopwatch.GetTimestamp();
