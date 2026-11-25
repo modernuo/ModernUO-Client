@@ -77,9 +77,9 @@ public sealed unsafe class Renderer : IDisposable
     IntPtr _offscreen;
     uint _offW, _offH;
 
-    // Key step = 2^-22 in NDC z: >= 4 float ULPs around 0.5, so rasterizer z interpolation can't merge adjacent keys.
-    // Range: |key - camKey| < 2^21 covers a 4K view at zoom 0.5 (about ±136 diagonals × 100 × 128).
-    public const float DepthScale = 1f / (1 << 22);
+    // Key step = 2^-23 in NDC z: two float ULPs above 0.5; every rank step remains representable across the window.
+    // Range: |key - camKey| < 2^22 (about +/-327 diagonals * 100 * 128), avoiding the former front/back clamp ties.
+    public const float DepthScale = 1f / (1 << 23);
 
     static SDL_GPUShaderFormat EmbeddedFormats()
     {

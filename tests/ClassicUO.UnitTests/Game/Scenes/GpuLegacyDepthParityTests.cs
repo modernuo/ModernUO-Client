@@ -241,13 +241,32 @@ public sealed class GpuLegacyDepthParityTests : IDisposable
             AssertOpaque(Item("far", 100, 100), Item("near", 100, 100, 1), "near", camera);
     }
 
-    [Fact(Skip = "divergence: front clamp merges distinct depths at zero so GPU capture order beats Legacy primary depth")]
+    [Fact]
     public void CameraRelativeDepthAtLargeFrontOffsetPreservesPrimaryOrder() =>
         AssertOpaque(Item("near", 100, 100, 2), Item("far", 100, 100, 1), "near", 0);
 
-    [Fact(Skip = "divergence: back clamp maps both fragments to one and GPU LESS rejects both against the clear depth")]
+    [Fact]
     public void CameraRelativeDepthAtLargeBackOffsetStillDraws() =>
         AssertOpaque(Item("far", 100, 100), Item("near", 100, 100, 1), "near", 400);
+
+    [Theory]
+    [InlineData(-32767)]
+    [InlineData(0)]
+    [InlineData(32767)]
+    public void WidenedDepthRangeKeepsEveryRankDistinct(int primaryOffset)
+    {
+        var sprite = Item("rank precision", 500, 500);
+        float previous = 1f;
+        for (int rank = 0; rank < 8; rank++)
+        {
+            var instance = sprite.Gpu;
+            instance.Depth = BakeJob.DepthKeyD(100127 + primaryOffset, 0, rank);
+            float window = GpuWindow(sprite with { Gpu = instance }, 1000);
+            Assert.True(window > 0f && window < previous,
+                $"primary offset {primaryOffset}, rank {rank}: {window:R} after {previous:R}");
+            previous = window;
+        }
+    }
 
     [Fact]
     public void GroundEffectAndItemsOnSameAndAdjacentTilesAgree()
