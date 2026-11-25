@@ -379,7 +379,6 @@ namespace ClassicUO.Game.Scenes
 
                     if (_transparentObjects.Count > 0 || _gumpSprites.Count > 0 || _gumpTexts.Count > 0)
                     {
-                        //batcher.SetStencil(DepthStencilState.DepthRead);
                         result += DrawWorldRenderList(batcher, _transparentObjects, maxGroundZ);
 #if CUO_DEVTOOLS
                         if (GoldenCapture.Recording)
@@ -389,7 +388,6 @@ namespace ClassicUO.Game.Scenes
 #endif
                         result += DrawRenderListWithAtlas(batcher, _gumpSprites);
                         result += DrawRenderListNoAtlas(batcher, _gumpTexts);
-                        //batcher.SetStencil(null);
                     }
                 }
                 finally
@@ -664,12 +662,17 @@ namespace ClassicUO.Game.Scenes
         // the Legacy world's effect list (GameEffects only: Add) through EffectSpriteSink
         private static int DrawEffectRenderList(UltimaBatcher2D batcher, List<GameObject> renderList, sbyte maxGroundZ)
         {
+            if (renderList.Count == 0)
+            {
+                return 0;
+            }
+
             int done = 0;
 
             // Blended effects add without writing world depth; later transparent objects and UI use Default again.
-            batcher.SetStencil(DepthStencilState.DepthRead);
             try
             {
+                batcher.SetStencil(DepthStencilState.DepthRead);
                 foreach (var obj in renderList)
                 {
 #if CUO_DEVTOOLS
@@ -706,26 +709,52 @@ namespace ClassicUO.Game.Scenes
             // the draws don't change the list (the List enumerator this loop used would have thrown)
             ReadOnlySpan<GameObject> list = CollectionsMarshal.AsSpan(renderList);
 
-            for (int i = 0; i < list.Length; i++)
+            bool effectRun = false;
+            try
             {
-                GameObject obj = list[i];
-                LegacySpriteSink.Prefetch(list, i);
+                for (int i = 0; i < list.Length; i++)
+                {
+                    GameObject obj = list[i];
+                    LegacySpriteSink.Prefetch(list, i);
+                    // Fading/translucent effects keep their transparent-list position. Only run boundaries flush.
+                    bool effect = obj is GameEffect;
+                    if (obj.Z <= maxGroundZ && effect != effectRun)
+                    {
+                        if (effect)
+                        {
+                            effectRun = true;
+                            batcher.SetStencil(DepthStencilState.DepthRead);
+                        }
+                        else
+                        {
+                            batcher.SetStencil(DepthStencilState.Default);
+                            effectRun = false;
+                        }
+                    }
 #if CUO_DEVTOOLS
-                if (GoldenCapture.Recording)
-                {
-                    GoldenCapture.MarkLegacy(obj);
-                }
+                    if (GoldenCapture.Recording)
+                    {
+                        GoldenCapture.MarkLegacy(obj);
+                    }
 #endif
-                int queued = UltimaBatcher2D.CollectFrameStats ? batcher.SpritesQueued : 0;
+                    int queued = UltimaBatcher2D.CollectFrameStats ? batcher.SpritesQueued : 0;
 
-                if (obj.Z <= maxGroundZ && LegacySpriteSink.Draw(batcher, obj, obj.CalculateDepthZ()))
-                {
-                    done++;
+                    if (obj.Z <= maxGroundZ && LegacySpriteSink.Draw(batcher, obj, obj.CalculateDepthZ()))
+                    {
+                        done++;
+                    }
+
+                    if (UltimaBatcher2D.CollectFrameStats)
+                    {
+                        CountSprites(batcher, obj, queued);
+                    }
                 }
-
-                if (UltimaBatcher2D.CollectFrameStats)
+            }
+            finally
+            {
+                if (effectRun)
                 {
-                    CountSprites(batcher, obj, queued);
+                    batcher.SetStencil(DepthStencilState.Default);
                 }
             }
 

@@ -15,6 +15,7 @@ using ClassicUO.Renderer;
 using ClassicUO.Game.Scenes;
 using ClassicUO.Game.Map;
 using ClassicUO.UnitTests.Ecs;
+using ClassicUO.UnitTests.Network.Packets;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using Uo.Pack;
@@ -361,7 +362,7 @@ public sealed class GpuLegacyDepthParityTests : IDisposable
         var batcher = (UltimaBatcher2D)RuntimeHelpers.GetUninitializedObject(typeof(UltimaBatcher2D));
         var stencil = typeof(UltimaBatcher2D).GetField("_stencil", BindingFlags.NonPublic | BindingFlags.Instance)!;
         typeof(UltimaBatcher2D).GetField("_geoMark", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(batcher, -1);
-        stencil.SetValue(batcher, DepthStencilState.DepthRead);
+        stencil.SetValue(batcher, DepthStencilState.Default);
         var effects = new List<GameObject>();
         if (throws) effects.Add(null);
         var draw = typeof(RenderLists).GetMethod("DrawEffectRenderList", BindingFlags.NonPublic | BindingFlags.Static)!;
@@ -376,15 +377,22 @@ public sealed class GpuLegacyDepthParityTests : IDisposable
     private void AssertEffectStack(Resolved[] submissions, string[] expected, string[] gpuOrder = null)
     {
         RequireOverlap(submissions[0], submissions[1]);
+        using var seam = EffectSeam();
+        var batcher = TestBatcher();
+        var capture = new DepthCapture(batcher);
+        batcher.Capture = capture;
+        DrawList("DrawEffectRenderList", batcher, submissions.Select(_ => TestEffect()).ToList<GameObject>());
+        Assert.Equal(submissions.Length, capture.States.Count);
         var legacyAccepted = new List<string>();
         float stored = 1f;
-        foreach (var r in submissions)
+        for (int i = 0; i < submissions.Length; i++)
         {
+            var r = submissions[i];
             Trace(r, 200);
             if (LegacyWindow(r) <= stored)
             {
                 legacyAccepted.Add(r.Name);
-                if (DepthStencilState.DepthRead.DepthBufferWriteEnable) stored = LegacyWindow(r);
+                if (capture.States[i].DepthBufferWriteEnable) stored = LegacyWindow(r);
             }
         }
         Assert.Equal(expected, legacyAccepted);
@@ -395,6 +403,154 @@ public sealed class GpuLegacyDepthParityTests : IDisposable
         var gpuAccepted = keys.Select(k => reversed[uint.MaxValue - (uint)k])
             .Where(r => GpuAccepts(GpuWindow(r, 200), 1f, true, true)).Select(r => r.Name).ToArray();
         Assert.Equal(gpuOrder ?? expected, gpuAccepted);
+    }
+
+    private GameSeam EffectSeam()
+    {
+        var seam = new GameSeam(profile: false);
+        seam.Game.UO.FileManager.Arts.SetTablesForTests(_arts.PackSpriteEntries);
+        seam.ResidentArt(0x0E75, 132, 600);
+        seam.Resident(0x4E20, 40, 200);
+        return seam;
+    }
+
+    private static GameEffect TestEffect(bool lightning = false)
+    {
+        var effect = (GameEffect)RuntimeHelpers.GetUninitializedObject(lightning ? typeof(LightningEffect) : typeof(FixedEffect));
+        effect.AllowedToDraw = true;
+        var store = new Friflo.Engine.ECS.EntityStore();
+        effect.EcsEntity = store.CreateEntity();
+        effect.EcsEntity.AddComponent(new EffectState
+        {
+            Kind = lightning ? EffectState.KIND_LIGHTNING : EffectState.KIND_FIXED,
+            Graphic = lightning ? (ushort)0x4E20 : (ushort)0x0E75,
+            AnimGraphic = lightning ? (ushort)0x4E20 : (ushort)0x0E75
+        });
+        return effect;
+    }
+
+    private static readonly FieldInfo StencilField = typeof(UltimaBatcher2D).GetField("_stencil", BindingFlags.NonPublic | BindingFlags.Instance)!;
+    private static readonly FieldInfo QueueField = typeof(UltimaBatcher2D).GetField("_numSprites", BindingFlags.NonPublic | BindingFlags.Instance)!;
+
+    private static UltimaBatcher2D TestBatcher()
+    {
+        var batcher = (UltimaBatcher2D)RuntimeHelpers.GetUninitializedObject(typeof(UltimaBatcher2D));
+        typeof(UltimaBatcher2D).GetField("_started", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(batcher, true);
+        typeof(UltimaBatcher2D).GetField("_geoMark", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(batcher, -1);
+        typeof(UltimaBatcher2D).GetField("_vertexInfo", BindingFlags.NonPublic | BindingFlags.Instance)!
+            .SetValue(batcher, new UltimaBatcher2D.PositionNormalTextureColor4[UltimaBatcher2D.MAX_SPRITES]);
+        typeof(UltimaBatcher2D).GetField("_textureInfo", BindingFlags.NonPublic | BindingFlags.Instance)!
+            .SetValue(batcher, new Texture2D[UltimaBatcher2D.MAX_SPRITES]);
+        StencilField.SetValue(batcher, DepthStencilState.Default);
+        return batcher;
+    }
+
+    private static void DrawList(string method, UltimaBatcher2D batcher, List<GameObject> list) =>
+        typeof(RenderLists).GetMethod(method, BindingFlags.NonPublic | BindingFlags.Static)!
+            .Invoke(null, new object[] { batcher, list, sbyte.MaxValue });
+
+    private sealed class DepthCapture(UltimaBatcher2D batcher) : ISpriteCapture
+    {
+        public readonly List<DepthStencilState> States = new();
+        public bool QueueSprite;
+        private bool Capture()
+        {
+            States.Add((DepthStencilState)StencilField.GetValue(batcher)!);
+            return !QueueSprite;
+        }
+        public bool Draw(Texture2D t, Vector2 p, Rectangle s, Vector3 h, bool f, bool scaled, float d, SpriteCaptureMode m) => Capture();
+        public bool DrawRotated(Texture2D t, Vector2 p, Rectangle s, Vector3 h, float r, float d) => Capture();
+        public bool DrawSitted(Texture2D t, Vector2 p, Rectangle s, Vector3 mod, Vector3 h, bool f, float d) => Capture();
+    }
+
+    private sealed class DepthMarker(DepthCapture capture) : GameObject(null)
+    {
+        public override bool CheckMouseSelection() => false;
+        public override bool Draw(UltimaBatcher2D batcher, int x, int y, float depth) =>
+            capture.Draw(null, default, default, default, false, false, depth, SpriteCaptureMode.Normal);
+    }
+
+    [Fact]
+    public void TransparentEffectsKeepTheirPositionAndDoNotWriteDepth()
+    {
+        using var seam = EffectSeam();
+        var batcher = TestBatcher();
+        var capture = new DepthCapture(batcher);
+        batcher.Capture = capture;
+        DrawList("DrawWorldRenderList", batcher, new List<GameObject>
+        {
+            new DepthMarker(capture), TestEffect(), TestEffect(), new DepthMarker(capture), TestEffect()
+        });
+        Assert.Equal(new[] { true, false, false, true, false }, capture.States.Select(s => s.DepthBufferWriteEnable));
+        Assert.Same(DepthStencilState.Default, StencilField.GetValue(batcher));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void EffectFlushFailureRestoresDepthWithQueuedSprite(bool transparent)
+    {
+        using var seam = EffectSeam();
+        var batcher = TestBatcher();
+        var capture = new DepthCapture(batcher) { QueueSprite = true };
+        batcher.Capture = capture;
+        // Decline capture so the real draw queues a sprite; its flush fails on the absent device.
+        var error = Assert.Throws<TargetInvocationException>(() => DrawList(
+            transparent ? "DrawWorldRenderList" : "DrawEffectRenderList", batcher, new List<GameObject> { TestEffect() }));
+        Assert.IsType<NullReferenceException>(error.InnerException);
+        Assert.Contains("FlushQueue", error.InnerException!.StackTrace);
+        Assert.Single(capture.States);
+        Assert.Same(DepthStencilState.Default, StencilField.GetValue(batcher));
+        Assert.Equal(0, QueueField.GetValue(batcher));
+    }
+
+    [Fact]
+    public void EmptyEffectListDoesNotFlushPendingWorldSprites()
+    {
+        var batcher = TestBatcher();
+        QueueField.SetValue(batcher, 1);
+        DrawList("DrawEffectRenderList", batcher, new List<GameObject>());
+        Assert.Equal(1, QueueField.GetValue(batcher));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void GpuLightningUsesDepthReadAndRestoresDefault(bool flushThrows)
+    {
+        using var seam = EffectSeam();
+        var batcher = TestBatcher();
+        var capture = new DepthCapture(batcher) { QueueSprite = flushThrows };
+        batcher.Capture = capture;
+        var gpu = (GpuWorldRenderer)RuntimeHelpers.GetUninitializedObject(typeof(GpuWorldRenderer));
+        var error = Record.Exception(() => Assert.True(gpu.DrawEffect(batcher, TestEffect(lightning: true), .5f)));
+        if (flushThrows)
+        {
+            Assert.IsType<NullReferenceException>(error);
+            Assert.Contains("FlushQueue", error.StackTrace);
+            Assert.Equal(0, QueueField.GetValue(batcher));
+        }
+        else
+        {
+            Assert.Null(error);
+        }
+        Assert.False(Assert.Single(capture.States).DepthBufferWriteEnable);
+        Assert.Same(DepthStencilState.Default, StencilField.GetValue(batcher));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void EffectEntryFlushFailureRestoresDefault(bool transparent)
+    {
+        var batcher = TestBatcher();
+        QueueField.SetValue(batcher, 1);
+        var error = Assert.Throws<TargetInvocationException>(() => DrawList(
+            transparent ? "DrawWorldRenderList" : "DrawEffectRenderList", batcher, new List<GameObject> { TestEffect() }));
+        Assert.IsType<NullReferenceException>(error.InnerException);
+        Assert.Contains("FlushQueue", error.InnerException!.StackTrace);
+        Assert.Same(DepthStencilState.Default, StencilField.GetValue(batcher));
+        Assert.Equal(0, QueueField.GetValue(batcher));
     }
 
     [Fact]

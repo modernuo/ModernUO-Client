@@ -1775,9 +1775,28 @@ namespace ClassicUO.Renderer
 
         public void SetStencil(DepthStencilState stencil)
         {
-            Flush();
-
-            _stencil = stencil ?? Stencil;
+            try
+            {
+                Flush();
+            }
+            catch
+            {
+                // A failed draw must not be retried with the replacement depth state.
+                Array.Clear(_textureInfo, 0, _numSprites);
+                _numSprites = 0;
+                if (_numInstances > 0)
+                {
+                    Array.Clear(_instanceTextures, 0, _numInstances);
+                    _numInstances = 0;
+                }
+                _geoMark = -1;
+                throw;
+            }
+            finally
+            {
+                // Effect scopes restore depth even when their closing flush fails.
+                _stencil = stencil ?? Stencil;
+            }
         }
 
         public void SetSampler(SamplerState sampler)

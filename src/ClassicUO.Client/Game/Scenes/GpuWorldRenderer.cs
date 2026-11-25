@@ -482,7 +482,15 @@ namespace ClassicUO.Game.Scenes
             {
                 if (!Probe)
                 {
-                    EffectSpriteSink.DrawLightning(batcher, in extract.Lightning);
+                    try
+                    {
+                        batcher.SetStencil(DepthStencilState.DepthRead);
+                        EffectSpriteSink.DrawLightning(batcher, in extract.Lightning);
+                    }
+                    finally
+                    {
+                        batcher.SetStencil(DepthStencilState.Default);
+                    }
                 }
 
                 return drawn;
