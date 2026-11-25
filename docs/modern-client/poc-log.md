@@ -9353,3 +9353,34 @@ absolute ms are p50 per frame at the stated size. Jobs bench-001107/1108/1111/11
 - Perf opportunity: Gradient distance is evaluated for pass clipping and again for its scalar in `sprite.hlsl`
   (`CotAlpha`/`GradientScalar`); inspect compiler CSE/disassembly and timestamps before attempting an ALU reduction.
 - Stage 2 still owns Legacy shader/replay, shared light masks and cross-renderer/P4 rollout validation. Keep switch off.
+
+
+## cot-gradient-shader stage 1 fix round 1 (2026-11-25)
+
+- Branch `bg/cot-gradient-shader`, base `1e6a7bfcf`, review input `a73f09448`, code fix `bc389d821`.
+- Probe disposal catches the fence-wait `GpuFenceException`, clears the already-released fence in `finally`, and
+  continues all probe releases before returning to the rest of `Renderer.Dispose`. No fake native-fence test:
+  the disposal path calls SDL P/Invoke directly and has no injectable native backend; invalid native handles are
+  unsafe to use as fakes. Inspection confirms `WaitAndReleaseFence` releases its fence in `finally` before throwing.
+- Extracted the production Static/Multi option predicate and reused it in the independent checker. Multi foliage
+  under TreeToStumps and Multi vegetation under HideVegetation are excluded only for non-movable components,
+  matching the real walk. Four option combinations test movable/non-movable Statics and Multis in both builds.
+- Added 36 diagnostic fragment controls per probe generation. They run production `CotModeOf`, `CotPassMatches`,
+  `CotAlpha` and `Finish` across both passes for ordinary, preview and custom-house opacity, sampling the centre,
+  quantized-zero band, low-alpha interior, half radius, edge and exterior. Controls validate all RGBA channels and
+  feed `pass_errors`; exact half-byte UNORM rounding allows one byte. Only probe binaries changed after DXIL/SPIR-V
+  regeneration; production shader binaries are byte-identical. Runtime coverage awaits the two replacement jobs.
+- Diagnostics conventions are explicitly deferred to the containment pass: the conventions branch is not merged.
+- Existing jobs 1340-1353 referenced mutable `new/` at execution time. Preserved and SHA-256 verified its 40 files at
+  `new-submitted-a73f09448/`; the common helper routes only
+  jobs 1340-1353 checker-off feature arms there. Thus their original publish is retained, `base/` is unchanged, and only the replacement checker jobs use rebuilt `new/`.
+- Verification: full dev suite 9395 passed / 6 skipped; full no-dev 9002 passed / 6 skipped / 1 failed
+  (`SlowFrameStatsTests.Record_Allocates_Nothing`, expected 0 bytes, actual 744). Same no-dev binaries passed
+  that test in isolation (1/1, no rebuild, same runtime settings). This is an unreproduced suite failure, not a
+  claimed clean full no-dev run; the changed code/tests do not touch SlowFrameStats. Four new option tests pass
+  in each suite. Converter suites: 167 passed / 1 skipped in each variant. No write-site budget regeneration. Logs are `fix1-*.log` in the existing
+  cot-gradient-shader scratch folder. Both client variants built as part of these suites.
+- Accepted costs: no new production allocations or retained memory. The developer checker adds a 32 KiB boolean
+  array plus 36 cached control labels, and 36 fragments per diagnostic generation; buys production fragment coverage.
+  Revisit when removing the checker. Existing stage 1 costs remain unchanged; queued allocation/timing gates pending.
+- Perf opportunities: none new; the previously recorded duplicate fragment distance math remains deferred.
