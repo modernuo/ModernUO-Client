@@ -95,6 +95,7 @@ namespace ClassicUO.Game.Scenes
             {
                 for (int i = TileStart[tile]; i < TileStart[tile + 1]; i++)
                 {
+                    if (Entries[i].Reason != 0) continue;
                     ulong signature = Entries[i].Sig1;
                     if (GpuItemGen.OutOfRange(signature, rangeKey) != ((signature & GpuItemGen.RANGE_BIT) != 0))
                         return TileCheck.Fallback;
@@ -108,6 +109,7 @@ namespace ClassicUO.Game.Scenes
             for (int i = TileStart[tile]; i < TileStart[tile + 1]; i++)
             {
                 ref Entry entry = ref Entries[i];
+                if (entry.Reason != 0) continue;
                 if (!SignatureHolds(in entry, rangeOn, viewRange) || entry.Reason == 0 && entry.Item.AlphaSnap)
                 {
                     Dirty = true;
@@ -126,7 +128,7 @@ namespace ClassicUO.Game.Scenes
                 ref Entry entry = ref Entries[i];
                 if (ReferenceEquals(entry.Item, item))
                 {
-                    if (entry.Reason != reason || !SignatureHolds(in entry, rangeOn, viewRange)) Dirty = true;
+                    if (entry.Reason != reason || reason == 0 && !SignatureHolds(in entry, rangeOn, viewRange)) Dirty = true;
                     NoteWalked(entry.Tile);
                     return;
                 }
@@ -139,8 +141,10 @@ namespace ClassicUO.Game.Scenes
             return a == entry.Sig0 && b == entry.Sig1;
         }
 
-        public void Reset()
+        /// <summary>Start a whole-chunk rebuild, retaining the GPU allocation for the next Discard upload.</summary>
+        public void BeginBuild()
         {
+            BeginBuildStorage();
             Array.Clear(Entries, 0, Count);
             Count = 0;
             Array.Clear(TileStart);
@@ -150,11 +154,24 @@ namespace ClassicUO.Game.Scenes
             _chunk = null;
         }
 
+        /// <summary>Unload/recycle: release the GPU resource and bound retained CPU capacity.</summary>
+        public void Reset()
+        {
+            BeginBuild();
+            ResetStorage();
+            if (Entries.Length > RetainedEntryCapacity)
+            {
+                BufferPool.Return(Entries, clearArray: true);
+                Entries = BufferPool.Rent<Entry>(16);
+            }
+        }
+
         public void Dispose()
         {
             Reset();
-            BufferPool.Return(Entries, clearArray: true);
-            BufferPool.Return(TileStart);
+            ReleaseStorage();
+            if (Entries.Length != 0) BufferPool.Return(Entries, clearArray: true);
+            if (TileStart.Length != 0) BufferPool.Return(TileStart);
             Entries = Array.Empty<Entry>();
             TileStart = Array.Empty<int>();
         }

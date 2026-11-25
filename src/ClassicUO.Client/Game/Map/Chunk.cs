@@ -502,6 +502,7 @@ namespace ClassicUO.Game.Map
             c.Y = y;
             c.GpuMaskDirty = true;
             c.GpuItemsDirty = true;
+            c.LegacyItems?.Reset();
             c.GpuSeenFrame = uint.MaxValue - 1;
             c.ContentVersion++;
             c.OccluderVersion++;
@@ -926,6 +927,8 @@ namespace ClassicUO.Game.Map
             else
             {
                 Mesh.Clear();
+                LegacyItems?.Dispose();
+                LegacyItems = null;
             }
         }
 

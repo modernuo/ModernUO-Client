@@ -22,7 +22,7 @@ namespace ClassicUO.UnitTests.Game.Scenes
             world.Writer.UpsertWorldItem(item.Serial, 1, 0, 1, 1001, 1000, 0, Direction.North, 33, Flags.Hidden, 0, out _, out _);
             Assert.Equal(LegacyItemCache.TileCheck.Fallback, cache.Decide(chunk, 9, 1, false, 0));
             cache.Commit(chunk, 1, 2, 0);
-            chunk.ContentVersion++;
+            chunk.OnTileContentChanged(item);
             chunk.GpuItemsDirty = false; // GPU clearing its flags cannot validate Legacy.
             Assert.Equal(LegacyItemCache.TileCheck.Fallback, cache.Decide(chunk, 9, 1, false, 0));
             cache.Commit(chunk, 1, 3, 0);
