@@ -196,7 +196,7 @@ public sealed class GpuLegacyDepthParityTests : IDisposable
             AssertOpaque(Item("left", x, 200 - x), Item("right", x + 1, 199 - x), "right", 200);
     }
 
-    [Fact(Skip = "divergence: x & 15 reverses Legacy increasing-X ties at each chunk-column wrap")]
+    [Fact(Skip = "fix 1 parked: full-X shared ordering needs wider keys and a depth precision solution; modulo-X reverses cross-tile ties")]
     public void SameRowItemsAcrossEveryColumnWrapPreserveIncreasingXTies()
     {
         var pairs = new[] { 15, 31, 47, 63, 95 }.Select(x =>
@@ -204,6 +204,24 @@ public sealed class GpuLegacyDepthParityTests : IDisposable
         foreach (var p in pairs) { RequireOverlap(p.A, p.B); Trace(p.A, 200); Trace(p.B, 200); }
         Assert.All(pairs, p => Assert.Equal(p.B.Name, OpaqueWinner(p.A, p.B, false, 200)));
         Assert.All(pairs, p => Assert.Equal(p.B.Name, OpaqueWinner(p.A, p.B, true, 200)));
+    }
+
+    [Fact]
+    public void LaterDynamicItemWinsEqualPrimaryBakedStaticTie()
+    {
+        AssertOpaque(BakeSameTileStatics()[0], Item("later item", 100, 100), "later item", 200);
+    }
+
+    [Fact(Skip = "fix 1 parked: full-X shared ordering needs wider keys and a depth precision solution; modulo-X reverses cross-tile ties")]
+    public void LaterXDynamicItemWinsEqualPrimaryBakedRankSevenTie()
+    {
+        AssertOpaque(BakeSameTileStatics()[7], Item("later X item", 101, 99), "later X item", 200);
+    }
+
+    [Fact(Skip = "fix 1 parked: full-X shared ordering needs wider keys and a depth precision solution; modulo-X reverses cross-tile ties")]
+    public void LaterXBakedStaticWinsEqualPrimaryDynamicItemTie()
+    {
+        AssertOpaque(Item("earlier X item", 99, 101), BakeSameTileStatics()[0], "rank0", 200);
     }
 
     [Fact]
@@ -327,7 +345,7 @@ public sealed class GpuLegacyDepthParityTests : IDisposable
         for (int i = 0; i < 7; i++) AssertOpaque(sprites[i], sprites[i + 1], $"rank{i + 1}", 200, true);
     }
 
-    [Fact(Skip = "divergence: baked ranks 7 8 9 saturate to one key and GPU LESS keeps the first instead of Legacy's last")]
+    [Fact]
     public void BakedRanksSevenEightNinePreserveLegacyInsertionOrder()
     {
         var sprites = BakeSameTileStatics();
@@ -336,7 +354,25 @@ public sealed class GpuLegacyDepthParityTests : IDisposable
         AssertOpaque(sprites[8], sprites[9], "rank9", 200, true);
     }
 
-    private Resolved[] BakeSameTileStatics()
+    [Fact]
+    public void BakedSaturatedOpaqueTiesKeepTranslucentAndObjectMappings()
+    {
+        var sprites = BakeSameTileStatics(mixed: true);
+        AssertOpaque(sprites[7], sprites[9], "rank9", 200, true);
+        Assert.True(sprites[8].Gpu.Translucent);
+        Assert.Equal(8, sprites[8].GpuOrdinal);
+    }
+
+    [Fact]
+    public void BakedSaturatedTiesAcrossCellsKeepObjectLookupOrder()
+    {
+        var sprites = BakeSameTileStatics(adjacent: true);
+        var order = sprites.Select((sprite, index) => (sprite, index)).Where(p => p.sprite != null)
+            .OrderBy(p => p.sprite.GpuOrdinal).Select(p => p.index).ToArray();
+        Assert.Equal(new[] { 9, 8, 7, 19, 18, 17 }, order);
+    }
+
+    private Resolved[] BakeSameTileStatics(bool mixed = false, bool adjacent = false)
     {
         // Exercise the actual baker's rank assignment; feeding rank=8 to DepthKeyD would miss the extraction path.
         var previous = BakeJob.Pack;
@@ -349,23 +385,39 @@ public sealed class GpuLegacyDepthParityTests : IDisposable
             Set("Sprites", _tables.Sprites);
             Set("Texmaps", Array.Empty<SpriteEntry>());
             Set("Land", new[] { new LandTileData { PackFlags = TilePackFlags.NoDraw } });
-            Set("Statics", new StaticTileData[0x4000]);
+            var data = new StaticTileData[0x4000];
+            var baseSprite = _tables.Sprites[0x4000 + 0x0E75];
+            for (int i = 0; i < 10; i++)
+            {
+                _tables.Sprites[0x4000 + 0x0E80 + i] = adjacent && i < 7 ? new SpriteEntry { Page = PackConst.NoPage } : baseSprite;
+                if (mixed && i == 8) data[0x0E80 + i].Flags = TileFlags.Translucent;
+            }
+            Set("Statics", data);
+            Set("BakeTranslucentAlpha", mixed);
             Set("HueCount", 3000);
             BakeJob.Pack = pack;
-            var statics = Enumerable.Range(0, 10).Select(i => new StaticCell { Graphic = 0x0E75, X = 4, Y = 4, Hue = (ushort)(i + 1) }).ToArray();
+            var statics = Enumerable.Range(0, adjacent ? 20 : 10).Select(i => new StaticCell
+            {
+                Graphic = (ushort)(0x0E80 + i % 10), X = 4, Y = (byte)(4 + i / 10),
+                Z = (sbyte)(-100 * (i / 10)), Hue = (ushort)(i % 10 + 1)
+            }).ToArray();
             RegionFile.Write(path, new RegionHeader { BlocksW = 1, BlocksH = 1 }, new[] { new BlockData(new LandCell[64], statics) }, false);
             var region = new Region { Rx = 12, Ry = 12, BlocksW = 1, BlocksH = 1, Data = File.ReadAllBytes(path) };
             var job = new BakeJob { Bx = 12, By = 12 };
             job.Regions[4] = region;
             job.Run();
-            Assert.Equal(10, job.Count);
-            var result = new Resolved[10];
+            Assert.Equal(adjacent ? 6 : 10, job.Count);
+            Assert.Equal(mixed ? 1 : 0, job.TranslucentCount);
+            if (mixed) Assert.Equal(8, job.Translucent[0]);
+            var result = new Resolved[adjacent ? 20 : 10];
             for (int i = 0; i < job.Count; i++)
             {
                 int rank = (int)(job.Instances[i].PageHue >> 16);
                 Assert.InRange(rank, 0, 9);
-                Assert.Null(result[rank]);
-                result[rank] = Item($"rank{rank}", 100, 100, hue: (ushort)(rank + 1)) with
+                int cell = (int)(job.Keys[i] >> 25), tile = (cell - 36) / 8;
+                Assert.Null(result[tile * 10 + rank]);
+                Assert.Equal(BakeJob.ObjectKey(cell, true, tile * -100, 0x0E80 + rank), job.Keys[i]);
+                result[tile * 10 + rank] = Item($"rank{rank}", 100, 100 + tile, tile * -100, hue: (ushort)(rank + 1)) with
                 {
                     Gpu = job.Instances[i], GpuOrdinal = i
                 };
