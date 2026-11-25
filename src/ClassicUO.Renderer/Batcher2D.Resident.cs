@@ -22,9 +22,9 @@ namespace ClassicUO.Renderer
             if (first < 0 || count < 0 || first > buffer.VertexCount - count) throw new ArgumentOutOfRangeException(nameof(count));
             if (Math.Abs((long)offsetX) > 1 << 24 || Math.Abs((long)offsetY) > 1 << 24) throw new ArgumentOutOfRangeException(nameof(offsetX));
 
-            Flush();
             try
             {
+                Flush();
                 ApplyDeviceStates();
                 _worldOffsetActive = true;
                 _appliedWorldIdentity = false;
