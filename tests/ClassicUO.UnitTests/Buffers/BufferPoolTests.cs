@@ -188,26 +188,24 @@ namespace ClassicUO.UnitTests.Buffers
             Assert.Equal(2, LargeBufferPool.Misses);
         }
 
-        private struct PoolElement<T> where T : struct
-        {
-            public T Value;
-        }
-
         [Fact]
         public void AdditionalElementTypesRemainPooled()
         {
+            // Exercise reusable production types together, without spending lifetime slots on test-only wrappers.
             Reuses<byte>();
-            Reuses<short>();
-            Reuses<int>();
-            Reuses<long>();
-            Reuses<double>();
+            Reuses<uint>();
+            Reuses<Uo.Render.SpriteInstance>();
+            Reuses<ClassicUO.Game.Scenes.LegacyItemCache.Entry>();
+            Reuses<ClassicUO.Game.Scenes.LegacyItemCache.TextureRun>();
         }
 
         private static void Reuses<T>() where T : struct
         {
-            var first = BufferPool.Rent<PoolElement<T>>(70000);
+            int length = 1;
+            while ((long)length * System.Runtime.CompilerServices.Unsafe.SizeOf<T>() <= BufferPool.SmallMaxBytes) length *= 2;
+            var first = BufferPool.Rent<T>(length);
             BufferPool.Return(first);
-            var second = BufferPool.Rent<PoolElement<T>>(70000);
+            var second = BufferPool.Rent<T>(length);
             Assert.Same(first, second);
             BufferPool.Return(second);
         }

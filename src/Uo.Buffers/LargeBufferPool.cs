@@ -49,7 +49,7 @@ public static class LargeBufferPool
     private const int MaxPerClass = 32;
     // Pixel/codec buffers and renderer-owned entry and texture-run arrays share these lifetime slots.
     // A type registered after the limit rents but drops every return, regardless of the free-byte budget.
-    private const int MaxTypes = 16;
+    private const int MaxTypes = 8;
     public const int UseCount = 3;
 
     private static readonly int MinLog2 = BitOperations.Log2((uint)MinClassBytes);
