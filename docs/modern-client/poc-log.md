@@ -9342,3 +9342,46 @@ absolute ms are p50 per frame at the stated size. Jobs bench-001107/1108/1111/11
   variant, 9,378 passed / 13 skipped / 0 failed (9,391 total; 6 existing skips plus 7 new). Run through agentnice with the
   required GC heap limit. WriteSiteBudgetTests passed without regenerating budgets. Existing compiler warnings only.
 - Perf opportunities: none established. Accepted costs: no production frame-time, allocation or memory changes.
+
+## GPU / Legacy depth parity fixes, round 3 (2026-11-25)
+
+- Branch `bg/gpu-parity`, renderer base `1e6a7bfcf`, starting HEAD `f82aee481`.
+- Fix 1 is PARKED under the coordinator's one-hour implementation budget. Shared key/shader changes are authorized;
+  no decision is pending. Full global X and rank lanes exceed the current uint, and widening alone loses ties in
+  camera-relative D32_FLOAT conversion. The disproven dynamic-only candidate was removed from all producers/models.
+  Original shared packing remains; wrap and two mixed cross-tile probes stay skipped with explicit reasons. Future work
+  must include full coordinate/Z extremes and all mixed paths. Analysis is in the state repo's
+  `measure/gpu-parity-fixes/fix1-expanded-evidence.md`.
+- Fix 2 `04297caac`: reverse opaque saturated equal-key runs within one cell at bake time, carrying object Keys and
+  preserving translucent slots/indices. A sparse-art cross-cell collision was reproduced and fixed to preserve
+  FindObject's ascending-cell invariant. No per-frame baked rewriting; normal chunk construction and existing
+  Chunks.EvictAll rebaking produce the changed order.
+- Fix 3 `f01e37788`, corrected by `86dfb5a59`: effect rank 7 and inclusive depth comparison for effect blend pipelines.
+  Ordinary alpha stays strict LESS. Integration review caught global blended LessEqual drawing earlier baked alpha
+  rank 8 over later opaque rank 9; the new real-baker regression proves the correction. NormalOrdered/Screen retain
+  effect identity through run detection, normalization and dispatch; custom effect blends also accept ties. Opaque
+  capture remains reversed/strict and blended effects keep no depth writes. Screen's shader identity is unchanged.
+- Fix 4 `ec0ed09b3`: DepthScale 2^-23. Front/back probes now agree, and all ranks 0..7 remain distinct at the center and
+  within 128 key counts of both clamp boundaries. Packed layout and shader source are unchanged.
+- Fix 5 `43cf65d64`: the owner's deliberate exception. Legacy effects use DepthRead and restore Default in finally,
+  before transparent objects/UI, including exceptional exits. Near-then-far effects both contribute. Real-method
+  restoration tests need no graphics device or production test hooks; equal-key effect submission order remains tested.
+- Verification: each fix had observed red probes, green focused tests and a full default-dev unit suite. Full pass/skip
+  counts: fix 2 9,382/14; fix 3 9,384/12; fix 4 9,389/10; fix 5 9,392/9; integration correction 9,395/9 (9,404 total).
+  Final focused parity/extraction 224 passed / 3 skipped. All have zero failures. Final skips are six existing plus
+  three parked fix-1 probes. No PackCodec allocation flake occurred. Final Release client builds pass with CuoDevTools
+  true and false; converter suite 167 passed / 1 skipped / 0 failed. All builds/tests use agentnice and the heap limit.
+  Existing compiler warnings. No shader regeneration or write-site budget regeneration.
+- Method limits: shader/clamp acceptance is a software probe, now using actual production comparison policy; restoration
+  tests call the real method/state setter. These are not device-rendering claims. Ordinary-alpha saturated-key ordering
+  beyond the demonstrated regression remains outside the opaque fix's scope.
+- Bench plans: exactly one base/new shots job, including both renderers, two BenchFx spots and mounted horse plus optional
+  warthog body 1526/item 16082 at center and eight neighbors; one pinned NativeAOT four-ABBA timing job for both renderers
+  and ls/Britain/bank, frame/draw/prepare p50/p95, allocations and GC. Default settings, no freeze/checkers in timing.
+  Mounted crops require human inspection to decide whether Legacy also splits the mount. Timings are provisional on
+  the busy machine. Scripts, evidence, final build metadata and job IDs live in the state repo's
+  `measure/gpu-parity-fixes/round3-results.md` and `handoffs/gpu-parity-fixes.md`. Runtime results remain pending.
+- Costs: no added frame buffers or inspected per-frame allocations. A linear bake-only pass, two Legacy effect-list
+  state/flush boundaries, and one extra cached GPU pipeline per format/GEO mode plus effect-run preparation. Native
+  pipeline memory in MB/client and frame cost are unmeasured; no zero-memory or performance claim. Revisit after paired
+  timing/alloc results. Perf opportunities: none newly established.
