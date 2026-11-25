@@ -47,7 +47,7 @@ public static class LargeBufferPool
     /// their cap is one teleport's swap set, which the next teleport needs however long the player stood still.</summary>
     public const long DefaultIdleMs = 180_000;
     private const int MaxPerClass = 32;
-    // Pixel/codec buffers and renderer-owned instance, entry and texture-run arrays share these lifetime slots.
+    // Pixel/codec buffers and renderer-owned entry and texture-run arrays share these lifetime slots.
     // A type registered after the limit rents but drops every return, regardless of the free-byte budget.
     private const int MaxTypes = 16;
     public const int UseCount = 3;

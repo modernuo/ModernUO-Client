@@ -11,6 +11,7 @@ namespace ClassicUO.Game.Scenes
     {
         internal enum TileCheck : byte { Trust, Signatures, Fallback }
 
+        // 80-byte entries at power-of-two capacities fill the pool's 1.25x byte classes exactly.
         internal struct Entry
         {
             public Item Item;
@@ -19,6 +20,7 @@ namespace ClassicUO.Game.Scenes
             public int Sx, Sy, Left, Top, Right, Bottom, LightX, LightY;
             public byte Tile, Reason;
             public bool Light;
+            public long PoolPadding;
         }
 
         public Entry[] Entries = BufferPool.Rent<Entry>(16);

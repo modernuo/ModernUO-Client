@@ -10,9 +10,11 @@ using ClassicUO.UnitTests.Ecs;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using Xunit;
+using Uo.Buffers;
 
 namespace ClassicUO.UnitTests.Game.Scenes
 {
+    [Collection(nameof(ClassicUO.UnitTests.Buffers.LargeBufferPoolCollection))]
     public sealed class LegacyChunkItemBufferTests
     {
         private sealed class Atlas : ILegacySpriteSource
@@ -46,6 +48,25 @@ namespace ClassicUO.UnitTests.Game.Scenes
 
         private static void SetField(object target, string field, object value) =>
             target.GetType().GetField(field, BindingFlags.NonPublic | BindingFlags.Instance).SetValue(target, value);
+
+        [Fact]
+        public void DenseStorageReusesReturnedArrays()
+        {
+            var world = new World();
+            var item = LegacyChunkItemEligibilityTests.Ground(world, new Chunk(world));
+            using var cache = new LegacyItemCache();
+            cache.Reserve(2048, 16);
+            for (int i = 0; i < 2048; i++) cache.Observe(item, 0, 0, false, 18);
+            var entries = cache.Entries;
+            ref var instance = ref cache.Instances[0];
+            cache.Reset();
+            long allocated = LargeBufferPool.AllocatedBytes;
+            cache.Reserve(2048, 16);
+            for (int i = 0; i < 2048; i++) cache.Observe(item, 0, 0, false, 18);
+            Assert.Same(entries, cache.Entries);
+            Assert.True(Unsafe.AreSame(ref instance, ref cache.Instances[0]));
+            Assert.Equal(allocated, LargeBufferPool.AllocatedBytes);
+        }
 
         [Fact]
         public void InPlaceBuildMatchesOldQuad()
@@ -190,7 +211,7 @@ namespace ClassicUO.UnitTests.Game.Scenes
             Assert.True(chunk.InPool);
             world.ChunkPool.Close();
             Assert.Empty(cache.Entries);
-            Assert.Empty(cache.Instances);
+            Assert.True(cache.Instances.IsEmpty);
         }
     }
 }

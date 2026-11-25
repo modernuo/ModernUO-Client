@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: BSD-2-Clause
 using System;
+using System.Runtime.InteropServices;
 using ClassicUO.Game.GameObjects;
 using ClassicUO.Renderer;
 using Microsoft.Xna.Framework;
@@ -20,7 +21,9 @@ namespace ClassicUO.Game.Scenes
             public int First, Count;
         }
 
-        public LegacySpriteInstance[] Instances = BufferPool.Rent<LegacySpriteInstance>(32);
+        // 44-byte records cannot fill a large byte class. Pool bytes and view complete records in place.
+        private byte[] _instanceBytes = BufferPool.Rent<byte>(32 * LegacySpriteInstance.SIZE_IN_BYTES);
+        public Span<LegacySpriteInstance> Instances => MemoryMarshal.Cast<byte, LegacySpriteInstance>(_instanceBytes);
         public TextureRun[] Runs = BufferPool.Rent<TextureRun>(16);
         public int InstanceCount { get; private set; }
         public int RunCount { get; private set; }
@@ -34,7 +37,13 @@ namespace ClassicUO.Game.Scenes
 
         public void Reserve(int instances, int runs)
         {
-            Grow(ref Instances, InstanceCount, instances);
+            if (Instances.Length < instances)
+            {
+                byte[] next = BufferPool.Rent<byte>(checked(Math.Max(instances, Instances.Length * 2) * LegacySpriteInstance.SIZE_IN_BYTES));
+                _instanceBytes.AsSpan(0, InstanceCount * LegacySpriteInstance.SIZE_IN_BYTES).CopyTo(next);
+                BufferPool.Return(_instanceBytes);
+                _instanceBytes = next;
+            }
             Grow(ref Runs, RunCount, runs);
         }
 
@@ -200,7 +209,7 @@ namespace ClassicUO.Game.Scenes
             }
             if (_uploadDirty)
             {
-                Buffer.SetData(Instances, 0, InstanceCount, SetDataOptions.Discard);
+                Buffer.SetData(_instanceBytes, 0, InstanceCount * LegacySpriteInstance.SIZE_IN_BYTES, SetDataOptions.Discard);
                 _uploadDirty = false;
                 if (UltimaBatcher2D.CollectFrameStats)
                 {
@@ -234,8 +243,8 @@ namespace ClassicUO.Game.Scenes
             ReleaseBuffer();
             if (Instances.Length > RetainedInstanceCapacity)
             {
-                BufferPool.Return(Instances);
-                Instances = BufferPool.Rent<LegacySpriteInstance>(32);
+                BufferPool.Return(_instanceBytes);
+                _instanceBytes = BufferPool.Rent<byte>(32 * LegacySpriteInstance.SIZE_IN_BYTES);
             }
             if (Runs.Length > RetainedRunCapacity)
             {
@@ -246,9 +255,9 @@ namespace ClassicUO.Game.Scenes
 
         private void ReleaseStorage()
         {
-            if (Instances.Length != 0) BufferPool.Return(Instances);
+            if (_instanceBytes.Length != 0) BufferPool.Return(_instanceBytes);
             if (Runs.Length != 0) BufferPool.Return(Runs, clearArray: true);
-            Instances = Array.Empty<LegacySpriteInstance>();
+            _instanceBytes = Array.Empty<byte>();
             Runs = Array.Empty<TextureRun>();
         }
     }
