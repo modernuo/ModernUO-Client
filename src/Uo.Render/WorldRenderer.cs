@@ -726,7 +726,7 @@ public sealed unsafe class WorldRenderer : IDisposable
                 // translucent, or opaque with a circle-of-transparency ring to blend (the shader discards the rest)
                 if (!d.Translucent && !(cot && (d.Light & SpriteInstance.LightCot) != 0 && InCotRect(d))) continue;
                 AddTrans(SortKey(d.Depth, _dynFirst + (uint)i));
-                if (d.Blend is not (InstanceBlend.Normal or InstanceBlend.NormalOrdered or InstanceBlend.Screen)) ownBlend++;
+                if (TranslucentRunBlend(d.Blend) != InstanceBlend.Normal) ownBlend++;
             }
             _table[chunkCount].First = _dynFirst;
             _table[chunkCount].Prefix = (uint)instances;
@@ -838,7 +838,7 @@ public sealed unsafe class WorldRenderer : IDisposable
             {
                 uint gi = _trans[i] - _dynFirst;
                 var b = gi < (uint)_dynCount ? _dynamic[gi].Blend : InstanceBlend.Normal;
-                if (b is InstanceBlend.Screen or InstanceBlend.NormalOrdered) b = InstanceBlend.Normal; // same pipeline
+                b = TranslucentRunBlend(b);
                 if (runCount > 0 && _transRuns[runCount - 1].Blend == b) _transRuns[runCount - 1].Count++;
                 else _transRuns[runCount++] = new TransRun { Start = i, Count = 1, Blend = b };
             }
@@ -908,6 +908,10 @@ public sealed unsafe class WorldRenderer : IDisposable
 
     /// <summary>Times the CPU translucent list grew (the frame table follows in <see cref="Renderer.EnsureTranslucentCapacity"/>).</summary>
     public int TranslucentListGrowths;
+
+    // Preserve effect identity even when its colour factors match ordinary alpha: its depth comparison differs.
+    static InstanceBlend TranslucentRunBlend(InstanceBlend blend)
+        => blend == InstanceBlend.Screen ? InstanceBlend.NormalOrdered : blend;
 
     internal static ulong SortKey(uint depth, uint gi) => (ulong)depth << 32 | (uint.MaxValue - gi);
 

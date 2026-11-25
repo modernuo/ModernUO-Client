@@ -151,6 +151,14 @@ public sealed class GpuLegacyDepthParityTests : IDisposable
         return Math.Clamp(.5f - relative * Uo.Render.Renderer.DepthScale, 0f, 1f);
     }
 
+    private static bool GpuAccepts(float depth, float stored, bool translucent, bool effect)
+    {
+        bool inclusive = (bool)typeof(Uo.Render.Renderer)
+            .GetMethod("UsesInclusiveDepth", BindingFlags.NonPublic | BindingFlags.Static)!
+            .Invoke(null, new object[] { translucent, effect })!;
+        return inclusive ? depth <= stored : depth < stored;
+    }
+
     private void Trace(Resolved r, float cameraSum) => _output.WriteLine(
         $"{r.Name}: Legacy={r.Legacy.Depth:R}, window={LegacyWindow(r):R}; GPU key={r.Gpu.Depth}, window={GpuWindow(r, cameraSum):R}");
 
@@ -165,7 +173,7 @@ public sealed class GpuLegacyDepthParityTests : IDisposable
         foreach (var r in draws)
         {
             float z = gpu ? GpuWindow(r, cameraSum) : LegacyWindow(r);
-            if (gpu ? z < stored : z <= stored)
+            if (gpu ? GpuAccepts(z, stored, false, false) : z <= stored)
             {
                 winner = r.Name;
                 stored = z;
@@ -188,7 +196,7 @@ public sealed class GpuLegacyDepthParityTests : IDisposable
         Trace(opaque, cameraSum);
         Trace(effect, cameraSum);
         Assert.Equal(expected, LegacyWindow(effect) <= LegacyWindow(opaque));
-        Assert.Equal(expected, GpuWindow(effect, cameraSum) <= GpuWindow(opaque, cameraSum));
+        Assert.Equal(expected, GpuAccepts(GpuWindow(effect, cameraSum), GpuWindow(opaque, cameraSum), true, true));
     }
 
     [Fact]
@@ -384,7 +392,7 @@ public sealed class GpuLegacyDepthParityTests : IDisposable
         ulong[] keys = reversed.Select((r, i) => (ulong)r.Gpu.Depth << 32 | (uint.MaxValue - (uint)i)).ToArray();
         WorldRenderer.SortTransKeys(keys);
         var gpuAccepted = keys.Select(k => reversed[uint.MaxValue - (uint)k])
-            .Where(r => GpuWindow(r, 200) <= 1f).Select(r => r.Name).ToArray();
+            .Where(r => GpuAccepts(GpuWindow(r, 200), 1f, true, true)).Select(r => r.Name).ToArray();
         Assert.Equal(gpuOrder ?? expected, gpuAccepted);
     }
 
@@ -411,6 +419,32 @@ public sealed class GpuLegacyDepthParityTests : IDisposable
         AssertOpaque(sprites[7], sprites[9], "rank9", 200, true);
         Assert.True(sprites[8].Gpu.Translucent);
         Assert.Equal(8, sprites[8].GpuOrdinal);
+    }
+
+    [Theory]
+    [InlineData(InstanceBlend.NormalOrdered)]
+    [InlineData(InstanceBlend.Screen)]
+    public void PremultipliedEffectsKeepAnInclusiveRunWithoutCustomBlends(InstanceBlend blend)
+    {
+        var runBlend = (InstanceBlend)typeof(WorldRenderer)
+            .GetMethod("TranslucentRunBlend", BindingFlags.NonPublic | BindingFlags.Static)!
+            .Invoke(null, new object[] { blend })!;
+        Assert.Equal(InstanceBlend.NormalOrdered, runBlend);
+        Assert.True(GpuAccepts(.5f, .5f, true, true));
+        Assert.False(GpuAccepts(.5f, .5f, true, false));
+    }
+
+    [Fact]
+    public void EarlierBakedTranslucentRankDoesNotBlendOverLaterOpaqueRank()
+    {
+        var sprites = BakeSameTileStatics(mixed: true);
+        var earlier = sprites[8];
+        var later = sprites[9];
+        RequireOverlap(earlier, later);
+        Assert.Equal(earlier.Legacy.Depth, later.Legacy.Depth);
+        // Legacy draws the translucent object before the fully covering later opaque object.
+        bool gpuContributes = GpuAccepts(GpuWindow(earlier, 200), GpuWindow(later, 200), true, false);
+        Assert.False(gpuContributes);
     }
 
     [Fact]
