@@ -9358,3 +9358,37 @@ absolute ms are p50 per frame at the stated size. Jobs bench-001107/1108/1111/11
   the chunk's entries for each fallback item (LegacyItemCache.cs); Task 3 can pass the known entry index to avoid O(E^2) lookup work in a chunk
   with many exclusions. Design caveat: ContentVersion also changes for mobile/effect membership, so its specified use conservatively invalidates
   an item cache for unrelated membership changes; measure churn before adopting an item-specific membership generation.
+
+## Legacy Phase B, Tasks 1–2 review fixes (2026-11-25)
+
+- Base `cef9066d6`, branch `bg/legacy-phase-b`. Corrects the preceding entry's claim that type-slot expansion alone made
+  dense cache arrays reusable: 44-byte instances and 72-byte entries did not fill exact large-pool byte classes.
+  Instances now use a pooled byte array viewed as complete 44-byte records, including in-place construction and byte uploads.
+  Entries have an additional 8-byte padding field (80 B total); power-of-two capacities fill the 1.25x classes exactly.
+  The large pool's exact-size return rule, byte/count budgets and 44-byte GPU layout are unchanged.
+- `DenseStorageReusesReturnedArrays` rents both dense storage types, resets/returns them, then regrows and proves identity
+  reuse with no increase in large-pool allocated bytes. The regression failed before the fix. Keep `2562aa775`: removing
+  instance-array registrations still leaves more than four lifetime types (byte, uint, GPU entry, SpriteInstance, Legacy
+  entry and texture run), so reverting it would again disable reuse depending on registration order. Its 29,520 B/client
+  metadata cost remains; payload budgets are unchanged.
+- Accepted memory costs: entry payload grows by 8 B/entry capacity; the initial instance byte array holds 2,048 B rather
+  than 1,408 B (+640 B), and 16 initial entries add 128 B. Initial CPU payload becomes 4 KiB/chunk (+768 B); recycled
+  caches retain at most 11.5 KiB by the existing capacity caps (300 caches: at most 3.37 MiB, excluding headers).
+  Byte-class slack is less than one 44-byte record. This buys actual dense-array reuse; no scene performance claim.
+- The initial transient `Flush()` is inside resident drawing's `try/finally`, so pending-transient draw exceptions reach
+  identity/technique/stream cleanup. Original integer anchors and sprite corners (including placeholder offsets) are
+  checked before atlas resolution converts them to floats. The -16,777,217 anchor regression now falls back; tests also
+  cover both axes/signs and a placeholder offset outside the exact domain. The old path writes -1 for the review example.
+- Device coverage remains incomplete. Removed the vacuous `Assert.Null(cache.Buffer)` from the CPU atlas/reuse test.
+  `EnsureBuffer` constructs/uploads through FNA3D's native device; effects and transient draws also call native FNA3D,
+  with no injectable device seam. Uninitialized headless fixtures cannot exercise those operations safely.
+  Task 5 must, on each supported driver: build/commit a nonempty cache, call EnsureBuffer, verify one initial upload,
+  no unchanged upload, then a device-generation change disposes/replaces the old buffer and uploads the same mirror;
+  check unload/reuse disposal; draw a resident slice then an ordinary sprite; inject a pending-transient draw failure
+  during the initial resident flush and verify identity, ordinary technique and vertex/index bindings after catching it.
+  No client/device runs were made, per this task's scope. No write-site budget changes. No new perf opportunities.
+- Verification: focused pool/cache/GPU/Phase A selection 505 passed; both Release client builds passed (default: 20
+  warnings, CuoDevTools=false: 38 warnings, zero errors). Final full unit suite ran once: 9,387 passed, zero failed,
+  6 skipped (9,393 total); no PackCodec retry needed. All builds/tests used agentnice and the required GC heap limit.
+  Code commits: `a8838294e` (pool byte classes), `a7fd9dedf` (initial-flush cleanup), `228ac5128` (integer admission),
+  `6fb9c02a3` (CPU-coverage correction). Detailed report and logs: cuo-poc-state/measure/legacy-phase-b/fix-r1.md.
