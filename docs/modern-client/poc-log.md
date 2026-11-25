@@ -9415,3 +9415,39 @@ absolute ms are p50 per frame at the stated size. Jobs bench-001107/1108/1111/11
   saturation remains outside the opaque fix's claims. Visual and timing/alloc verdicts remain pending.
 - Accepted costs: none added; removes a bake-only pass, with no new buffers, memory or per-frame work.
   No new measurement or performance claim. Perf opportunities: none newly established.
+
+## GPU / Legacy parity r3 fixes 3–5 review correction (2026-11-25)
+
+- Branch `bg/gpu-parity`, follow-up base `278897b8b`, on top of c1's `dcd1d1e2e` fallback.
+- Code commit `4743bb869` addresses the fixes 3–5 review findings together.
+- Legacy translucent/fading effects stay at their existing transparent-list positions. Consecutive effect
+  runs use DepthRead; surrounding non-effect objects use Default. The main effect list returns immediately
+  when empty, avoiding its two state/flush boundaries on frames without effects.
+- GPU lightning still uses the FNA draw path, now scoped to DepthRead with Default restored in finally.
+  Both scopes include entry flushes in their try/finally. SetStencil installs the requested state even if
+  flushing throws; failed queued quads/instances and their texture references are discarded so they cannot
+  later draw under the replacement state. The abandoned geometry mark is cleared too.
+- The near/far model now consumes depth-write state captured from actual production effect submissions.
+  Mutation check: replacing the production effect stage's DepthRead with Default fails the near/far test
+  with only `near` accepted instead of `near, far`. Real queued-quad failures exercise scope entry, exit,
+  transparent effects, and GPU lightning; assertions require the FlushQueue stack and restored Default.
+  Mixed transparent markers assert submission positions and depth-write states; empty-list regression
+  keeps an outstanding world queue untouched. No new production test hooks.
+- Focused Release parity: 31 passed / 6 skipped / 0 failed (37 total). Full Release ClassicUO.UnitTests:
+  9,401 passed / 12 skipped / 0 failed (9,413 total, 5m15s), using freshly compiled parity output with
+  `--no-build`. Twelve skips are six pre-existing and six parked parity probes. Both Release client
+  variants (`CuoDevTools=true/false`) build; existing compiler/analyzer warnings only. Write-site budgets
+  are unchanged. Converter suite: 167 passed / 1 skipped / 0 failed (168 total, 1m43s).
+  Independent read-only review found no further issues. Device rendering and the instanced
+  failure path are not exercised by these unit tests.
+- Logs: existing `gpu-parity-fixes/` scratch folder, `c2-review-red.log`, `c2-queued-red.log`,
+  `c2-production-mutation.log`, `c2-parity-green.log`, `c2-full-unit.log`, `c2-build-*.log`, and `c2-converter-unit.log`.
+  All builds/tests use agentnice and DOTNET_GCHeapHardLimit=0x200000000. No client jobs, publish,
+  shader changes or write-budget regeneration. bench-001356/001357 and their earlier artifact remain untouched.
+- Remaining divergences: parked fix1 coordinate/wrap/cross-tile/shared-key ordering and fix2 saturated
+  baked opaque ties; ordinary-alpha saturation remains outside the fix's claims. Visual and timing/alloc
+  results remain pending and apply to the earlier published artifact, not these changes.
+- Accepted costs: a type check per world-list object, depth/flush boundaries per transparent effect run,
+  and two depth boundaries per GPU lightning draw. Empty effect lists save two boundaries. No new buffers,
+  retained memory or steady per-frame allocations by inspection; frame cost is unmeasured. Revisit with
+  a paired sustained-effects scene if requested; no performance claim. Perf opportunities: none newly established.
