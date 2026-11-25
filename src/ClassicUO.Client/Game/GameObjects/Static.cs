@@ -35,6 +35,9 @@ namespace ClassicUO.Game.GameObjects
 
         public bool IsVegetation;
         public int Index;
+#if CUO_DEVTOOLS
+        internal int MapStaticOrdinal; // original map-block index for the independent Gradient checker
+#endif
 
 
         /// <summary>Allocated because the recycler had none ([gcs] pool lines).</summary>
@@ -122,6 +125,9 @@ namespace ClassicUO.Game.GameObjects
             OriginalGraphic = 0;
             IsVegetation = false;
             Index = 0;
+#if CUO_DEVTOOLS
+            MapStaticOrdinal = 0;
+#endif
             _canBeTransparent = 0;
         }
     }

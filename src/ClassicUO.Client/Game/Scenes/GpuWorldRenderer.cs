@@ -131,6 +131,9 @@ namespace ClassicUO.Game.Scenes
         internal void ResetDynamic()
         {
             _dynamicCount = 0;
+#if CUO_DEVTOOLS
+            if (CotCheck) CotCheckDraws.Clear();
+#endif
             _object = null;
         }
 
@@ -412,9 +415,9 @@ namespace ClassicUO.Game.Scenes
         }
 
         /// <summary>Shader-mode circle of transparency: centre and radius in target pixels, z = player z + 5.</summary>
-        public void SetCircleOfTransparency(float centerX, float centerY, float radius, int z)
+        public void SetCircleOfTransparency(float centerX, float centerY, float radius, int z, bool gradient = false)
         {
-            _world.SetCircleOfTransparency(centerX, centerY, radius, z);
+            _world.SetCircleOfTransparency(centerX, centerY, radius, z, gradient);
         }
 
         /// <summary>
@@ -504,6 +507,11 @@ namespace ClassicUO.Game.Scenes
 
         /// <summary>One render-list object into the dynamic sprites: mobiles, items and effects from the extracts, statics and
         /// multi components from their views' capture (sprites the capture can't map stay with the batcher).</summary>
+#if CUO_DEVTOOLS
+        internal static readonly bool CotCheck = Environment.GetEnvironmentVariable("CUO_COT_GRADIENT_SHADER_CHECK") == "1";
+        internal readonly System.Collections.Generic.Dictionary<GameObject, (int Start, int End)> CotCheckDraws = new();
+#endif
+
         public bool DrawObject(UltimaBatcher2D batcher, GameObject obj, float depth, bool shadowOnly = false)
         {
             if (Probe)
@@ -534,6 +542,9 @@ namespace ClassicUO.Game.Scenes
                 return DrawEffect(batcher, effect, depth);
             }
 
+#if CUO_DEVTOOLS
+            int cotCheckStart = _dynamicCount;
+#endif
             _object = obj;
             _shadowOnly = shadowOnly;
             batcher.Capture = this;
@@ -544,6 +555,9 @@ namespace ClassicUO.Game.Scenes
             }
             finally
             {
+#if CUO_DEVTOOLS
+                if (CotCheck && !shadowOnly) CotCheckDraws[obj] = (cotCheckStart, _dynamicCount);
+#endif
                 batcher.Capture = null;
                 _object = null;
             }
@@ -769,9 +783,22 @@ namespace ClassicUO.Game.Scenes
                 return Fallback(texture, position, source, hue, flip, depth, mode);
             }
 
-            // alpha > 1 asks IsometricWorld.fx for the circle of transparency
+            // Eligibility is independent of the view's alpha encoding: preview multiplication can erase the +1 flag.
             bool cot = hue.Z > 1f;
             float alpha = cot ? hue.Z - 1f : hue.Z;
+            bool gradient = _scene.GpuGradientActive;
+            bool gradientOverride = false;
+            if (gradient)
+            {
+                cot = _scene.GpuGradientEligible(_object);
+                if (cot)
+                {
+                    var multi = _object as Multi;
+                    gradientOverride = multi != null && (multi.State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_TRANSPARENT) != 0;
+                    alpha = Uo.Render.CotGradient.DynamicAlpha(255, true, gradientOverride, false) / 255f;
+                    if (multi != null && multi.IsHousePreview) alpha *= 0.5f;
+                }
+            }
 
             if (alpha <= 0f)
             {
@@ -896,6 +923,8 @@ namespace ClassicUO.Game.Scenes
             if (cot)
             {
                 inst.SetLightBits(SpriteInstance.LightCot);
+                if (gradientOverride) inst.Light |= SpriteInstance.LightCotOverride;
+                if (gradient && _object is Multi { IsHousePreview: true }) inst.Light |= SpriteInstance.LightCotPreview;
             }
 
             if (alpha < 1f)

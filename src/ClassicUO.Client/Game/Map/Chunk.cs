@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: BSD-2-Clause
+﻿// SPDX-License-Identifier: BSD-2-Clause
 
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
@@ -53,6 +53,10 @@ namespace ClassicUO.Game.Map
         // the tile lists when dirty (objects added or removed, mesh rebuilt, text added to a land tile or static).
         public bool GpuMaskDirty = true;
         public int GpuMaskGeneration;
+#if CUO_DEVTOOLS
+        private static uint _cotLoadSequence;
+        internal uint CotLoadGeneration;
+#endif
         public ulong GpuWalkMask, GpuFullMask;
         // extents of the chunk's land and statics, for the targeted picking and screen-edge bands
         public int GpuMinZ, GpuMaxZ, GpuMaxHalfWidth, GpuMaxHeight;
@@ -521,6 +525,9 @@ namespace ClassicUO.Game.Map
 
         public void Load(int index)
         {
+#if CUO_DEVTOOLS
+            CotLoadGeneration = ++_cotLoadSequence;
+#endif
             IsDestroyed = false;
             WalkZLo = int.MaxValue;
             WalkZHi = int.MinValue;
@@ -569,11 +576,17 @@ namespace ClassicUO.Game.Map
             OccZHi = int.MinValue;
             _loading = true;
 
+#if CUO_DEVTOOLS
+            int cotOrdinal = 0;
+#endif
             foreach (ref readonly var sb in block.Statics)
             {
                 int pos = (sb.Y << 3) + sb.X;
 
                 Static staticObject = Static.Create(_world, sb.Graphic, sb.Hue, pos, gargoyle, recycler.TakeStatic(now));
+#if CUO_DEVTOOLS
+                staticObject.MapStaticOrdinal = cotOrdinal++;
+#endif
                 staticObject.X = (ushort)(bx + sb.X);
                 staticObject.Y = (ushort)(by + sb.Y);
                 staticObject.Z = sb.Z;

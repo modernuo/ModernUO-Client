@@ -126,6 +126,9 @@ public struct SpriteInstance
     /// <summary>Light bits of non-lit instances: <see cref="LightCot"/> = the circle of transparency applies (dynamic
     /// sprites; baked statics derive it from their z); <see cref="LightRotated"/> = rotate the quad about its top-left
     /// corner by bits 16-31 (u16 turns); <see cref="LightAdditive"/> = add to the target (ClassicUO's Screen effect blend).</summary>
+    public const uint LightCotPreview = 1u << 30; // dynamic Multi preview: exact half opacity after Gradient
+    public const uint LightCotOverride = 1u << 31; // dynamic Multi custom-house opacity replaces Gradient (not rotated/wobbling)
+
     public const uint LightCot = 0x1000, LightRotated = 0x2000, LightAdditive = 0x4000;
 
     /// <summary>ClassicUO's animated-water copy (View.DrawStatic / LandView with AnimatedWaterEffect): the quad is scaled by
@@ -313,7 +316,7 @@ public struct FrameUniforms
     public uint DepthModel;
     public float GeoOff;
     public float GeoScale;
-    public uint GeoPad;
+    public uint CotGradient; // 1 = full-disk quantized cubic Gradient; 0 = existing circle
 
     /// <summary><see cref="DepthModel"/> bit (switch wet_surface_depth, with the geometric model on): flats marked
     /// <see cref="SpriteInstance.ZGeoWet"/> drop <see cref="GeoDepth.WetDrop"/> instead of <see cref="GeoDepth.FlatDrop"/>.</summary>

@@ -243,6 +243,7 @@ namespace ClassicUO.Game.Scenes
             out bool allowSelection
         )
         {
+            if (_gradientAlphaTransition) CotGradientBeforeAlpha(obj, itemData);
             allowSelection = true;
             // mobile_fade_in off: a created mobile's first walk puts it at its target alpha at once (MobileFadeIn)
             bool snap = obj.AlphaSnap;
@@ -539,7 +540,7 @@ namespace ClassicUO.Game.Scenes
                 // gradient CoT must not overwrite that alpha or they never disappear.
                 bool fadingOut = obj.Z >= _maxZ || (_noDrawRoofs && itemData.IsRoof);
 
-                if (cot && _cotGradientMode && !fadingOut)
+                if (cot && _cotGradientMode && !GpuGradientActive && !fadingOut)
                 {
                     obj.AlphaHue = GetGradientCotAlpha(obj);
                     if (obj.AlphaHue > 0)
@@ -580,7 +581,7 @@ namespace ClassicUO.Game.Scenes
             // Gradient CoT for non-mesh objects (trees, foliage, animated statics).
             // Skip objects fading out via ProcessAlpha (above _maxZ / hidden roofs),
             // otherwise the gradient alpha overwrites the fade and they never disappear.
-            if (_cotGradientMode && ProfileManager.CurrentProfile.UseCircleOfTransparency
+            if (_cotGradientMode && !GpuGradientActive && ProfileManager.CurrentProfile.UseCircleOfTransparency
                 && obj.Z < _maxZ && !(_noDrawRoofs && itemData.IsRoof)
                 && obj.TransparentTest(_world.Player.Z + 5))
             {
@@ -817,7 +818,7 @@ namespace ClassicUO.Game.Scenes
                 return;
             }
 #endif
-            if (obj.AlphaHue == 0)
+            if (obj.AlphaHue == 0 && !GpuGradientEligible(obj))
             {
                 return;
             }
@@ -1026,6 +1027,8 @@ namespace ClassicUO.Game.Scenes
                         ? ref meshStatic.ItemData
                         : ref Unsafe.As<Multi>(obj).ItemData);
 
+                    if (_gradientAlphaTransition) CotGradientBeforeAlpha(obj, meshItemData);
+
                     // Simplified ProcessAlpha for meshed statics: skip IsFoliage branch (never true)
                     bool meshAllowSelection = true;
                     bool meshFadingOut = false;
@@ -1085,7 +1088,7 @@ namespace ClassicUO.Game.Scenes
 
                     // Gradient CoT: set alpha on CPU and route to transparent list
                     // so depth buffer doesn't block mobiles underneath.
-                    if (meshCot && _cotGradientMode)
+                    if (meshCot && _cotGradientMode && !GpuGradientActive)
                     {
                         obj.AlphaHue = GetGradientCotAlpha(obj);
                         if (obj.AlphaHue > 0)

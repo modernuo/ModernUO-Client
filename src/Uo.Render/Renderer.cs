@@ -21,7 +21,7 @@ public sealed class GpuFenceException(string message) : Exception(message);
 
 /// <summary>SDL_GPU device, pipelines and persistent buffers. The world pass is one draw call for opaque sprites plus
 /// one for the (usually few) translucent ones.</summary>
-public sealed unsafe class Renderer : IDisposable
+public sealed unsafe partial class Renderer : IDisposable
 {
     public readonly IntPtr Device, Window;
     /// <summary>When the page staging copies of each frame command buffer have finished (memory round 3): the page
@@ -1166,6 +1166,9 @@ public sealed unsafe class Renderer : IDisposable
         // a failed wait (device lost) must not stop the releases below
         try { DrainInFlight(); } catch (GpuFenceException e) { Console.Error.WriteLine("renderer dispose: " + e.Message); }
         _copies?.Dispose(); // fences a failed drain left
+#if CUO_DEVTOOLS
+        DisposeCotProbe();
+#endif
         static void Tex(IntPtr d, IntPtr t) { if (t != IntPtr.Zero) SDL_ReleaseGPUTexture(d, t); }
         static void Buf(IntPtr d, IntPtr b) { if (b != IntPtr.Zero) SDL_ReleaseGPUBuffer(d, b); }
         static void Xfer(IntPtr d, IntPtr t) { if (t != IntPtr.Zero) SDL_ReleaseGPUTransferBuffer(d, t); }

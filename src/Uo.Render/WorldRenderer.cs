@@ -120,6 +120,7 @@ public sealed unsafe class WorldRenderer : IDisposable
     uint _zFlags;
     int _cotZ;
     float _cotX, _cotY, _cotR;
+    bool _cotGradient;
     ushort _tintHue;
     ushort _rangeHue;
     int _rangeX, _rangeY, _rangeDist;
@@ -549,8 +550,9 @@ public sealed unsafe class WorldRenderer : IDisposable
     /// <summary>Circle of transparency (ClassicUO's shader mode) for this frame: centre and radius in target pixels,
     /// <paramref name="z"/> = the player's z + 5 (Static.TransparentTest). Applies to baked statics that pass the test and
     /// to dynamic sprites with <see cref="SpriteInstance.LightCot"/>.</summary>
-    public void SetCircleOfTransparency(float centerX, float centerY, float radius, int z)
+    public void SetCircleOfTransparency(float centerX, float centerY, float radius, int z, bool gradient = false)
     {
+        _cotGradient = gradient;
         _cotX = centerX;
         _cotY = centerY;
         _cotR = radius;
@@ -605,10 +607,7 @@ public sealed unsafe class WorldRenderer : IDisposable
     {
         if (_cotR <= 0 || (inst.Flags & SpriteInstance.FlagLit) != 0) return false;
         if ((inst.Flags & SpriteInstance.FlagZTest) == 0) return (inst.Light & SpriteInstance.LightCot) != 0;
-        if ((inst.Flags & SpriteInstance.FlagStretch) != 0) return false;
-        int z = (sbyte)inst.Corners, height = (int)(inst.Corners >> 8 & 0xFF);
-        uint zb = inst.Corners >> 16 & 0xFF;
-        return (zb & (SpriteInstance.ZLand | SpriteInstance.ZNoCot)) == 0 && z > _cotZ - height && (z <= _cotZ || (zb & SpriteInstance.ZCotCapable) != 0);
+        return CotGradient.BakedEligible(inst, _cotZ, _maxZ, (_zFlags & 2) != 0, _cotGradient);
     }
 
     void AddOverride(int x, int y, int z, int graphic, bool isStatic, int alpha, bool hidden, ushort highlightHue, bool forceShow)
@@ -652,6 +651,9 @@ public sealed unsafe class WorldRenderer : IDisposable
     public bool Render(IntPtr target, uint width, uint height, SDL_GPUTextureFormat format, bool load)
     {
         var fi = BuildFrame();
+#if CUO_DEVTOOLS
+        CotCheckUniforms = fi.Uniforms;
+#endif
         fi.Target = target; fi.TargetWidth = width; fi.TargetHeight = height; fi.TargetFormat = format;
         fi.LoadTarget = load;
         return Submit(ref fi);
@@ -663,6 +665,9 @@ public sealed unsafe class WorldRenderer : IDisposable
     public bool Stream()
     {
         var fi = BuildFrame();
+#if CUO_DEVTOOLS
+        CotCheckUniforms = fi.Uniforms;
+#endif
         fi.StreamOnly = true;
         return Submit(ref fi);
     }
@@ -671,6 +676,9 @@ public sealed unsafe class WorldRenderer : IDisposable
     public bool Render()
     {
         var fi = BuildFrame();
+#if CUO_DEVTOOLS
+        CotCheckUniforms = fi.Uniforms;
+#endif
         return Submit(ref fi);
     }
 
@@ -679,6 +687,21 @@ public sealed unsafe class WorldRenderer : IDisposable
         get => Renderer.ClearColor;
         set => Renderer.ClearColor = value;
     }
+
+#if CUO_DEVTOOLS
+    public Action<WorldRenderer> CotCheckSubmitted;
+    public FrameUniforms CotCheckUniforms { get; private set; }
+    public ReadOnlySpan<uint> CotCheckTranslucent => _trans.AsSpan(0, _transCount);
+    public uint CotCheckDynamicFirst => _dynFirst;
+    public SpriteInstance CotCheckInstance(uint gi, out bool forceShow)
+    {
+        SpriteInstance inst = Chunks.CpuInstanceAt(gi);
+        uint ov = FindOverride(gi, (uint)(_ovTable.Length - 1), out bool found);
+        forceShow = found && (ov >> 8 & OverrideEntry.ForceShow) != 0;
+        if (found) inst.Alpha = (byte)OverrideAlpha(inst, ov);
+        return inst;
+    }
+#endif
 
     Renderer.FrameInput BuildFrame()
     {
@@ -724,7 +747,7 @@ public sealed unsafe class WorldRenderer : IDisposable
                 }
                 if (d.Alpha == 0) continue;
                 // translucent, or opaque with a circle-of-transparency ring to blend (the shader discards the rest)
-                if (!d.Translucent && !(cot && (d.Light & SpriteInstance.LightCot) != 0 && InCotRect(d))) continue;
+                if (!d.Translucent && !(cot && CotApplies(d) && InCotRect(d))) continue;
                 AddTrans(SortKey(d.Depth, _dynFirst + (uint)i));
                 if (d.Blend is not (InstanceBlend.Normal or InstanceBlend.NormalOrdered or InstanceBlend.Screen)) ownBlend++;
             }
@@ -880,7 +903,7 @@ public sealed unsafe class WorldRenderer : IDisposable
                 GrayTolerance = (GrayToleranceOverride >= 0 ? GrayToleranceOverride : PageFormats.Bc7GrayTolerance) / 255f,
                 DepthScale = Renderer.DepthScale,
                 MaxZ = _maxZ, MaxGroundZ = _maxGroundZ, ZFlags = _zFlags,
-                CotZ = _cotZ, CotCenterX = _cotX, CotCenterY = _cotY, CotRadius = _cotR,
+                CotZ = _cotZ, CotCenterX = _cotX, CotCenterY = _cotY, CotRadius = _cotR, CotGradient = _cotGradient ? 1u : 0u,
                 TintRow = _tintHue != 0 && _tintHue - 1 < Pack.HueCount ? _tintHue : 0u,
                 WaterScaleX = _waterX, WaterScaleY = _waterY,
                 RangeTintRow = _rangeHue != 0 && _rangeHue - 1 < Pack.HueCount ? _rangeHue : 0u,
@@ -954,12 +977,17 @@ public sealed unsafe class WorldRenderer : IDisposable
         fi.Hold = _jumped;
         GrowInstancesIfNeeded(fi.StreamOnly || _jumped);
         bool ok = Renderer.RenderFrame(ref fi);
+#if CUO_DEVTOOLS
+        // The checker must see the submitted overrides and z/CoT inputs, before frame cleanup clears them.
+        if (ok) CotCheckSubmitted?.Invoke(this);
+#endif
         for (int i = 0; i < _ovUsedCount; i++) _ovTable[_ovUsed[i]] = default;
         _ovUsedCount = 0;
         _pending.Clear();
         _dynCount = 0;
         _zFlags = 0;
         _cotR = 0;
+        _cotGradient = false;
         _tintHue = 0;
         _rangeHue = 0;
         ScreenshotPath = null;

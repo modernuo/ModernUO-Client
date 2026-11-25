@@ -82,6 +82,11 @@
 #define WET_DROP      0.1     // GeoDepth.WetDrop: water above a mobile cuts it near the true waterline
 #define GEO_ZBIAS     2e-3    // GeoDepth.ZBias: ties (one plane) go to the higher object
 #define GEO_RANKBIAS  2.5e-4  // GeoDepth.RankBias: baked land / statics, then the key's rank (insertion order at equal tile and z)
+#define COT_GRADIENT 4u
+#define COT_OVERRIDE 8u
+#define COT_PREVIEW 16u
+#define LIGHT_COT_PREVIEW 0x40000000u
+#define LIGHT_COT_OVERRIDE 0x80000000u
 #define COT_NONE      0u
 #define COT_HOLE      1u      // opaque pass: cut the circle out
 #define COT_RING      2u      // translucent pass, opaque instance: only the faded ring
@@ -145,7 +150,7 @@ cbuffer Frame : register(b0, space1)
     uint   DepthModel;     // clip-2: 1 = geometric per-pixel depth (PSMainGeo pipelines), 0 = the depth key
     float  GeoOff;         // CamPx.y / 22 - the tile sum CamDepth was made from
     float  GeoScale;       // tile-sum units -> target depth
-    uint   GeoPad;
+    uint   CotGradient;
 };
 
 [[vk::combinedImageSampler]] Texture2DArray<float4> Atlas    : register(t0, space2);
@@ -203,6 +208,49 @@ VSOut Collapsed()
     o.geoW = 0; o.geoLin = 0; o.geoP = 0; o.geoB = 0;
 #endif
     return o;
+}
+
+bool CotEligible(Instance inst)
+{
+    uint flags = inst.whf >> 24;
+    if (CotRadius <= 0 || (flags & FLAG_LIT) != 0) return false;
+    if ((flags & FLAG_ZTEST) == 0) return (inst.light & LIGHT_COT) != 0;
+    uint zb = (inst.corners >> 16) & 0xFFu;
+    if ((flags & FLAG_STRETCH) != 0 || (zb & Z_LAND) != 0) return false;
+    int z = (int)(inst.corners << 24) >> 24;
+    int height = (int)((inst.corners >> 8) & 0xFFu);
+    // Trees/foliage retain today's CPU Gradient selection; Z_NOCOT belongs to the other circle only.
+    return (CotGradient != 0 ? z < MaxZ && !((ZFlags & 2u) != 0 && (zb & Z_ROOF) != 0) : (zb & Z_NOCOT) == 0)
+        && z > CotZ - height && (z <= CotZ || (zb & Z_COTCAPABLE) != 0);
+}
+
+float GradientScalar(float2 samplePoint, float2 centre, float radius)
+{
+    if (radius <= 0) return 1.0;
+    float2 d = samplePoint - centre;
+    precise float r = sqrt(saturate(dot(d, d) / (radius * radius)));
+    precise float g = r * r * r * 255.0;
+    return floor(g) / 255.0;
+}
+
+bool CotPassMatches(bool translucent, uint cotMode, uint pass)
+{
+    return translucent == (pass != 0) || (cotMode & 3u) == COT_RING;
+}
+
+uint CotModeOf(Instance inst, inout uint alpha, uint mode, uint blendLo, uint pass, out bool translucent)
+{
+    uint flags = inst.whf >> 24;
+    bool zTest = (flags & FLAG_ZTEST) != 0;
+    bool cot = CotEligible(inst);
+    bool preview = CotGradient != 0 && cot && !zTest && (inst.light & LIGHT_COT_PREVIEW) != 0;
+    bool opacityOverride = mode == MODE_SPECTRAL || mode == MODE_SHADOW || (!zTest && (inst.light & LIGHT_COT_OVERRIDE) != 0);
+    if (CotGradient != 0 && cot && alpha != 0u && (zTest || preview && !opacityOverride)) alpha = 255u;
+    translucent = alpha < 255u || mode == MODE_SPECTRAL || mode == MODE_SHADOW || ((flags & FLAG_LIT) == 0 && (inst.light & LIGHT_ADDITIVE) != 0) || blendLo != 0u || preview;
+    if (!cot) return COT_NONE;
+    uint result = translucent ? COT_FULL : (pass != 0 ? COT_RING : COT_HOLE);
+    if (CotGradient != 0) result |= COT_GRADIENT | (opacityOverride ? COT_OVERRIDE : 0u) | (preview ? COT_PREVIEW : 0u);
+    return result;
 }
 
 VSOut VSMain(uint vid : SV_VertexID, uint iid : SV_InstanceID)
@@ -313,23 +361,12 @@ VSOut VSMain(uint vid : SV_VertexID, uint iid : SV_InstanceID)
         if (zLand ? z > MaxGroundZ : z >= MaxZ || ((ZFlags & 2u) != 0 && ((inst.corners >> 16) & Z_ROOF) != 0))
             alpha = 0u;
     }
-    bool translucent = alpha < 255u || mode == MODE_SPECTRAL || mode == MODE_SHADOW || (lbits & LIGHT_ADDITIVE) != 0 || blendLo != 0u;
-    if (CotRadius > 0)
-    {
-        bool cot;
-        if (zTest)
-        {
-            uint zb = (inst.corners >> 16) & 0xFFu;
-            int height = (int)((inst.corners >> 8) & 0xFFu);
-            cot = !zLand && (zb & Z_NOCOT) == 0 && z > CotZ - height && (z <= CotZ || (zb & Z_COTCAPABLE) != 0);
-        }
-        else cot = (lbits & LIGHT_COT) != 0;
-        if (cot) cotMode = translucent ? COT_FULL : (Pass != 0 ? COT_RING : COT_HOLE);
-    }
+    bool translucent;
+    cotMode = CotModeOf(inst, alpha, mode, blendLo, Pass, translucent);
     uint layer = PageTable[inst.pageHue & 0xFFFF];
     // Not resident, hidden, or the other pass's (an opaque instance's circle-of-transparency ring is the translucent
     // pass's too): collapse to a degenerate triangle.
-    if (layer == 0xFFFFFFFFu || alpha == 0u || translucent != (Pass != 0) && cotMode != COT_RING)
+    if (layer == 0xFFFFFFFFu || alpha == 0u || !CotPassMatches(translucent, cotMode, Pass))
         return Collapsed();
 
     VSOut o;
@@ -495,7 +532,8 @@ float3 IndexedTap(uint idx, uint pal, uint hueRow, uint flags, uint mode)
 // IsometricWorld.fx circle of transparency: discard inside 0.85 r, fade alpha by t^3 out to r. Returns the alpha factor.
 float CotAlpha(float4 pos, float4 cot)
 {
-    uint m = (uint)cot.w;
+    uint bits = (uint)cot.w;
+    uint m = bits & 3u;
     if (m == COT_NONE)
         return 1.0;
     float ratio = length(pos.xy - cot.xy) / cot.z;
@@ -503,6 +541,15 @@ float CotAlpha(float4 pos, float4 cot)
     {
         if (ratio < 1.0) discard;
         return 1.0;
+    }
+    if ((bits & COT_GRADIENT) != 0)
+    {
+        if (m == COT_RING && ratio >= 1.0) discard;
+        if ((bits & COT_OVERRIDE) != 0) return 1.0;
+        float g = GradientScalar(pos.xy, cot.xy, cot.z);
+        if (g == 0.0) discard;
+        // Negative marks Gradient so Finish preserves its low end (including texture coverage).
+        return (bits & COT_PREVIEW) != 0 ? -g * 0.5 : -g;
     }
     if (ratio < 0.85 || m == COT_RING && ratio >= 1.0)
         discard;
@@ -518,8 +565,10 @@ float4 Finish(float3 rgb, uint packed, float cotAlpha)
     float a = ((packed >> 16) & 0xFFu) / 255.0;
     if (mode == MODE_SPECTRAL) { a = saturate(1.0 - rgb.r * 1.5); rgb = 0; }
     else if (mode == MODE_SHADOW) { a = 0.4; rgb = 0; }
+    bool gradient = cotAlpha < 0.0;
+    cotAlpha = abs(cotAlpha);
     a *= cotAlpha;
-    if (cotAlpha < 1.0 && a < 0.02)
+    if (gradient ? a == 0.0 : cotAlpha < 1.0 && a < 0.02)
         discard;
     return float4(rgb * a, (packed & FLAG_ADDITIVE) != 0 ? 0.0 : a);
 }
@@ -714,3 +763,42 @@ float4 PSMainGeo(VSOut i, out float depthOut : SV_Depth) : SV_Target
     return PSMain(i);
 }
 #endif
+
+// Unit-coverage probe: uses actual submitted instance bits and the production eligibility and curve.
+// Separate entry points strip all atlas resources; the host reads a delayed 8192x4 RGBA8 target.
+struct CotProbeInput { Instance inst; float2 anchor; float2 pad; };
+StructuredBuffer<CotProbeInput> CotProbes : register(t0, space0);
+struct CotProbeOut
+{
+    float4 pos : SV_Position;
+    nointerpolation float4 cot : TEXCOORD0;
+    nointerpolation float2 anchor : TEXCOORD1;
+    nointerpolation float mask : TEXCOORD2;
+};
+CotProbeOut VSCotProbe(uint vid : SV_VertexID, uint iid : SV_InstanceID)
+{
+    CotProbeInput p = CotProbes[iid];
+    uint c = Corner[vid];
+    CotProbeOut o;
+    o.pos = float4((((iid & 8191u) + (c & 1)) / 8192.0) * 2.0 - 1.0, 1.0 - ((iid >> 13) + (c >> 1)) * 0.5, 0, 1);
+    o.anchor = p.anchor;
+    uint flags = p.inst.whf >> 24;
+    int z = (int)(p.inst.corners << 24) >> 24;
+    uint zb = (p.inst.corners >> 16) & 0xFFu;
+    bool hidden = (flags & FLAG_ZTEST) != 0 && p.pad.x == 0.0 && (ZFlags & 1u) != 0
+        && (((flags & FLAG_STRETCH) != 0 || (zb & Z_LAND) != 0) ? z > MaxGroundZ : (z >= MaxZ || ((ZFlags & 2u) != 0 && (zb & Z_ROOF) != 0)));
+    bool emitted = p.pad.y != 0.0 && ((flags & FLAG_LIT) != 0 || (p.inst.light & 0xFFu) != 255u) && !hidden;
+    uint a0 = (flags & FLAG_LIT) != 0 ? 255u : 255u - (p.inst.light & 0xFFu), a1 = a0;
+    uint mode = (flags & FLAG_LIT) != 0 ? 0u : (p.inst.light >> 8) & 3u;
+    uint blend = (flags & FLAG_LIT) != 0 ? 0u : (p.inst.light >> 10) & 3u;
+    bool t0, t1;
+    uint m0 = CotModeOf(p.inst, a0, mode, blend, 0u, t0);
+    uint m1 = CotModeOf(p.inst, a1, mode, blend, 1u, t1);
+    o.mask = emitted ? ((CotPassMatches(t0, m0, 0u) ? 1u : 0u) | (CotPassMatches(t1, m1, 1u) ? 2u : 0u)) / 255.0 : 0.0;
+    o.cot = float4(CotCenterX, CotCenterY, CotRadius, CotGradient != 0 && emitted && CotEligible(p.inst) ? 1.0 : 0.0);
+    return o;
+}
+float4 PSCotProbe(CotProbeOut i) : SV_Target0
+{
+    return float4(GradientScalar(i.anchor, i.cot.xy, i.cot.z), i.cot.w, i.mask, 1);
+}

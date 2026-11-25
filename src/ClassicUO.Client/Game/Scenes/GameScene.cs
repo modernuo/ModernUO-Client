@@ -775,6 +775,7 @@ namespace ClassicUO.Game.Scenes
             }
 
             GetViewPort();
+            BeginCotGradient();
             GpuPrepareBegin();
             // perf-16 world_fill_diamond: walk only the square's tiles that can reach the screen (FillDiamond)
             FillDiamond.Bands diamond = BeginFillDiamond();
@@ -1069,6 +1070,7 @@ namespace ClassicUO.Game.Scenes
 
             long foliageStart = FrameStats.Stamp();
             GpuPrepareEnd();
+            EndCotGradient();
 
             if (_alphaChanged)
             {
