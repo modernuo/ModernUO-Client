@@ -727,8 +727,8 @@ namespace ClassicUO.Game.Scenes
                         }
                         else
                         {
-                            batcher.SetStencil(DepthStencilState.Default);
                             effectRun = false;
+                            batcher.SetStencil(DepthStencilState.Default);
                         }
                     }
 #if CUO_DEVTOOLS

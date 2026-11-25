@@ -505,6 +505,52 @@ public sealed class GpuLegacyDepthParityTests : IDisposable
     }
 
     [Fact]
+    public void TransparentEffectBoundaryFlushFailureRestoresDepthOnlyOnce()
+    {
+        using var seam = EffectSeam();
+        var batcher = TestBatcher();
+        var capture = new DepthCapture(batcher) { QueueSprite = true };
+        batcher.Capture = capture;
+        var suppress = typeof(UltimaBatcher2D).GetField("_suppress", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        var suppressMark = typeof(UltimaBatcher2D).GetField("_suppressMark", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        int thread = Environment.CurrentManagedThreadId;
+        int failedFlushes = 0;
+        void OnFailure(object? sender, System.Runtime.ExceptionServices.FirstChanceExceptionEventArgs args)
+        {
+            if (Environment.CurrentManagedThreadId != thread || args.Exception is not NullReferenceException ||
+                args.Exception.StackTrace?.Contains("FlushQueue") != true)
+                return;
+            failedFlushes++;
+            // Poison suppression after the real queued draw fails: a redundant empty flush now throws,
+            // making an otherwise invisible second restoration observable without a production hook.
+            suppress.SetValue(batcher, true);
+            suppressMark.SetValue(batcher, -1);
+        }
+        AppDomain.CurrentDomain.FirstChanceException += OnFailure;
+        try
+        {
+            var error = Assert.Throws<TargetInvocationException>(() => DrawList(
+                "DrawWorldRenderList", batcher, new List<GameObject> { TestEffect(), new DepthMarker(capture) }));
+            Assert.IsType<NullReferenceException>(error.InnerException);
+            Assert.Contains("FlushQueue", error.InnerException!.StackTrace);
+        }
+        finally
+        {
+            AppDomain.CurrentDomain.FirstChanceException -= OnFailure;
+            suppress.SetValue(batcher, false);
+            suppressMark.SetValue(batcher, 0);
+        }
+        Assert.Equal(1, failedFlushes);
+        Assert.False(Assert.Single(capture.States).DepthBufferWriteEnable);
+        Assert.Same(DepthStencilState.Default, StencilField.GetValue(batcher));
+        Assert.Equal(0, batcher.PendingSprites);
+        capture.QueueSprite = false;
+        DrawList("DrawWorldRenderList", batcher, new List<GameObject> { new DepthMarker(capture) });
+        Assert.Equal(new[] { false, true }, capture.States.Select(s => s.DepthBufferWriteEnable));
+        Assert.Equal(0, batcher.PendingSprites);
+    }
+
+    [Fact]
     public void EmptyEffectListDoesNotFlushPendingWorldSprites()
     {
         var batcher = TestBatcher();
