@@ -9385,3 +9385,33 @@ absolute ms are p50 per frame at the stated size. Jobs bench-001107/1108/1111/11
   state/flush boundaries, and one extra cached GPU pipeline per format/GEO mode plus effect-run preparation. Native
   pipeline memory in MB/client and frame cost are unmeasured; no zero-memory or performance claim. Revisit after paired
   timing/alloc results. Perf opportunities: none newly established.
+
+## GPU / Legacy parity r3 c1 review correction (2026-11-25)
+
+- Branch `bg/gpu-parity`, follow-up base `2cf8ee7f3`, code commit `dcd1d1e2e`.
+- Removed fix-2's opaque saturated-key reversal using the review's authorized fallback. Legacy `ChunkMesh`
+  groups statics by first-seen runtime atlas texture, preserving tile-list order within each group. Its
+  atlas assignment depends on upload order and eviction/reload; the worker baker's immutable pack pages
+  do not encode those groups. Neither reversing insertion order nor sorting by pack page guarantees parity.
+  Fix 2 is PARKED again; no replacement ordering or new invalidation mechanism is claimed.
+- Active regression uses the real `TextureBucketTracker`: ranks 0..6,8,9 on A and rank7 on B. Legacy's
+  last group selects rank7, as GPU does after removing the reversal. Observed red before removal.
+- Replaced the cross-cell lookup-order test with winner parity and distinct cell names. Cells36/Z=0
+  and44/Z=-100 share key2614695; Legacy accepts cell44 last while GPU retains cell36 first. Observed red,
+  then skipped with a parked fix-1 reason. Two single-texture saturation probes also failed after the
+  authorized fallback and are explicitly parked under fix2. The prior three fix-1 skips remain.
+- Verification through agentnice, `DOTNET_GCHeapHardLimit=0x200000000`: Release parity suite 23 passed /
+  6 skipped / 0 failed (29 total); full `ClassicUO.UnitTests` suite 9,393 passed / 12 skipped / 0 failed
+  (9,405 total, 4m23s). Full suite used the freshly built parity-test output with `--no-build`.
+  Twelve skips = six pre-existing plus six parked parity probes. Existing compiler/analyzer warnings only.
+  Write-site budgets unchanged. Independent read-only review found no issues. `git diff --check` passed.
+- Handoff: state repo `handoffs/gpu-parity-fixes.md`. Logs in the existing `gpu-parity-fixes/` scratch
+  folder: `review-red.log`, `review-fallback-probes.log`, `review-parity-green.log`, `review-full-unit.log`.
+  No client/device/benchmark run, publish, shader change or regeneration in this follow-up. Jobs
+  bench-001356 (shots) and bench-001357 (timing), their manifests and 2cf8ee7f3 artifact remain untouched.
+  Their results apply to that earlier artifact. Concurrent fixes3..5 review remains independent.
+- Remaining divergences: fix1 wrap/cross-tile/mixed shared-key ordering plus the cross-cell collision;
+  fix2 single-texture saturated opaque ties (including the mixed translucent-slot fixture). Ordinary-alpha
+  saturation remains outside the opaque fix's claims. Visual and timing/alloc verdicts remain pending.
+- Accepted costs: none added; removes a bake-only pass, with no new buffers, memory or per-frame work.
+  No new measurement or performance claim. Perf opportunities: none newly established.
