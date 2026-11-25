@@ -188,6 +188,30 @@ namespace ClassicUO.UnitTests.Buffers
             Assert.Equal(2, LargeBufferPool.Misses);
         }
 
+        private struct PoolElement<T> where T : struct
+        {
+            public T Value;
+        }
+
+        [Fact]
+        public void AdditionalElementTypesRemainPooled()
+        {
+            Reuses<byte>();
+            Reuses<short>();
+            Reuses<int>();
+            Reuses<long>();
+            Reuses<double>();
+        }
+
+        private static void Reuses<T>() where T : struct
+        {
+            var first = BufferPool.Rent<PoolElement<T>>(70000);
+            BufferPool.Return(first);
+            var second = BufferPool.Rent<PoolElement<T>>(70000);
+            Assert.Same(first, second);
+            BufferPool.Return(second);
+        }
+
         [Fact]
         public void CapEvictsLeastRecentlyReturned()
         {
