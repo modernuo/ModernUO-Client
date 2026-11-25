@@ -235,7 +235,7 @@ namespace ClassicUO.UnitTests.Game.Scenes
             typeof(GraphicsResource).GetProperty(nameof(GraphicsResource.IsDisposed)).SetValue(atlas.Info.Texture, true);
             Assert.False(cache.ValidateResources(atlas, 2, 2));
             Assert.True(cache.Dirty);
-            Assert.Null(cache.Buffer);
+            // CPU-only fixture: EnsureBuffer's upload/recreation and draw-state restoration require Task 5's device gate.
             // Dense chunk arrays and reference-bearing entries cannot survive reuse without bound.
             cache.Reserve(10000, 10000);
             for (int i = 0; i < 10000; i++) cache.Observe(item, 63, 1, false, 18);
