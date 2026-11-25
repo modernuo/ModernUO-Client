@@ -248,29 +248,8 @@ public sealed class BakeJob : Job
             }
         }
 
-        // Saturated ranks share a key. Opaque LESS must encounter the last Legacy object first.
-        // Keep translucent slots fixed: their bake-local indices and stable submission order are already recorded.
-        for (int start = 0; start < Count;)
-        {
-            int end = start + 1;
-            uint depth = Instances[start].Depth;
-            // Equal keys can span cells when a priority change cancels a tile step; FindObject needs cell order.
-            while (end < Count && Instances[end].Depth == depth && (Keys[end] >> 25) == (Keys[start] >> 25)) end++;
-            if ((depth & 7) == 7)
-            {
-                int left = start, right = end - 1;
-                while (left < right)
-                {
-                    if (Instances[left].Translucent) { left++; continue; }
-                    if (Instances[right].Translucent) { right--; continue; }
-                    (Instances[left], Instances[right]) = (Instances[right], Instances[left]);
-                    (Keys[left], Keys[right]) = (Keys[right], Keys[left]);
-                    left++;
-                    right--;
-                }
-            }
-            start = end;
-        }
+        // Do not reverse saturated ties: Legacy groups statics by first-seen runtime atlas texture,
+        // not insertion order. Pack pages cannot reproduce those upload/eviction-dependent groups here.
 
         // the out-of-range tint reconstructs each instance's tile (SpriteInstance.Tile, mirrored in sprite.hlsl): check it
         for (int i = 0; i < Count; i++)
