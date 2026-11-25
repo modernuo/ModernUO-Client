@@ -173,6 +173,15 @@ namespace ClassicUO.Game.Scenes
             return true;
         }
 
+        private void DrawLegacyResidentSlice(UltimaBatcher2D batcher, LegacyItemCache cache, Texture2D texture,
+            int first, int count, int offsetX, int offsetY, int insertAt)
+        {
+            batcher.DrawResidentInstances(cache.Buffer, texture, first, count, offsetX, offsetY);
+#if CUO_DEVTOOLS
+            _legacyItemCheck?.ObserveSlice(cache, texture, first, count, offsetX, offsetY, insertAt);
+#endif
+        }
+
         internal int EmitLegacyItemRuns(UltimaBatcher2D batcher, int insertAt)
         {
             int done = 0;
@@ -191,30 +200,41 @@ namespace ClassicUO.Game.Scenes
                         ReferenceEquals(cache.Entries[i].Item, SelectedObject.SelectedContainer) || !resourcesLive);
                     if (terminal || fallback)
                     {
-                        if (first >= 0) batcher.DrawResidentInstances(cache.Buffer, texture, first, end - first, _offset.X, _offset.Y);
+                        if (first >= 0) DrawLegacyResidentSlice(batcher, cache, texture, first, end - first, _offset.X, _offset.Y, insertAt);
                         first = -1;
                         if (terminal) break;
                         Item item = cache.Entries[i].Item;
+#if CUO_DEVTOOLS
+                        LegacyItemCheckSubmit(item, insertAt, false);
+#endif
                         LegacySpriteSink.Draw(batcher, item, item.CalculateDepthZ());
                         cache.Invalidate();
                         done++;
                         continue;
                     }
                     ref var entry = ref cache.Entries[i];
+                    SpritePickTable.RecordItem(entry.Item, false, false, entry.HasArtPick, entry.ArtGraphic,
+                        entry.Sx - entry.Left - 5, entry.Sy - entry.Top - 5);
+                    bool light = entry.Light;
+                    int lightX = entry.LightX - _offset.X, lightY = entry.LightY - _offset.Y;
+#if CUO_DEVTOOLS
+                    _legacyItemCheck?.BeginLight(entry.Item);
+#endif
+                    if (light) AddLight(entry.Item, entry.Item, lightX, lightY);
+#if CUO_DEVTOOLS
+                    LegacyItemCheckResident(cache, i, insertAt);
+#endif
                     for (int s = entry.First; s < entry.First + entry.Count; s++)
                     {
                         Texture2D next = cache.TextureAt(s);
                         if (first >= 0 && (!ReferenceEquals(next, texture) || s != end))
                         {
-                            batcher.DrawResidentInstances(cache.Buffer, texture, first, end - first, _offset.X, _offset.Y);
+                            DrawLegacyResidentSlice(batcher, cache, texture, first, end - first, _offset.X, _offset.Y, insertAt);
                             first = -1;
                         }
                         if (first < 0) { first = s; texture = next; }
                         end = s + 1;
                     }
-                    SpritePickTable.RecordItem(entry.Item, false, false, entry.HasArtPick, entry.ArtGraphic,
-                        entry.Sx - entry.Left - 5, entry.Sy - entry.Top - 5);
-                    if (entry.Light) AddLight(entry.Item, entry.Item, entry.LightX - _offset.X, entry.LightY - _offset.Y);
                     if (UltimaBatcher2D.CollectFrameStats)
                     {
                         UltimaBatcher2D.FrameSpriteSplit[2] += entry.Count;

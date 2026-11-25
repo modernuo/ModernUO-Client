@@ -337,6 +337,9 @@ namespace ClassicUO.Game.Scenes
             // light_occlusion_bake's atlas; light_occlusion_cache's entries (their objects)
             DisposeLightBake();
             DisposeLegacyItemRuns();
+#if CUO_DEVTOOLS
+            _legacyItemCheck?.Dispose();
+#endif
             _loTable.Reset();
 
 
@@ -479,6 +482,9 @@ namespace ClassicUO.Game.Scenes
 
         public void AddLight(GameObject obj, GameObject lightObject, int x, int y)
         {
+#if CUO_DEVTOOLS
+            _legacyItemCheck?.NoteLightRequest(obj, lightObject, x, y);
+#endif
 #if CUO_DEVTOOLS
             if (LightSlotDiag.Armed)
             {
@@ -835,6 +841,9 @@ namespace ClassicUO.Game.Scenes
             _handlesPlayerIsGargoyle = use_handles && GameObject.PlayerIsGargoyle(_world);
             _handlesTypeAllowed = use_handles ? _world.NameOverHeadManager.TypeAllowed : NameOverheadTypeAllowed.None;
             GpuItemCacheBegin(use_handles);
+#if CUO_DEVTOOLS
+            LegacyItemCheckBegin(legacyFallback);
+#endif
             LegacyItemCacheBegin(batcher, use_handles);
             if (legacyFallback) _legacyItemsOn = false;
             (var minChunkX, var minChunkY) = (minX >> 3, minY >> 3);
@@ -1777,6 +1786,10 @@ namespace ClassicUO.Game.Scenes
                 _offset.Y,
                 this
             );
+#if CUO_DEVTOOLS
+            _legacyItemCheck?.EndFrame();
+            _legacyItemCheck?.Summary();
+#endif
 
 
             if (

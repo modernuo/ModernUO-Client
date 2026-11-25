@@ -17,7 +17,7 @@ namespace ClassicUO.UnitTests.Game.Scenes
     [Collection(nameof(ClassicUO.UnitTests.Buffers.LargeBufferPoolCollection))]
     public sealed class LegacyChunkItemBufferTests
     {
-        private sealed class Atlas : ILegacySpriteSource
+        internal sealed class Atlas : ILegacySpriteSource
         {
             internal SpriteInfo Info;
             internal Atlas()

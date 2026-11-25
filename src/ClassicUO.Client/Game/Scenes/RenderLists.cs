@@ -373,14 +373,14 @@ namespace ClassicUO.Game.Scenes
 
                 try
                 {
-                    result += DrawWorldRenderList(batcher, _statics, maxGroundZ, cached) +
-                           DrawWorldRenderList(batcher, _animations, maxGroundZ) +
+                    result += DrawWorldRenderList(batcher, _statics, maxGroundZ, cached, true) +
+                           DrawWorldRenderList(batcher, _animations, maxGroundZ, cached) +
                            DrawEffectRenderList(batcher, _effects, maxGroundZ);
 
                     if (_transparentObjects.Count > 0 || _gumpSprites.Count > 0 || _gumpTexts.Count > 0)
                     {
                         //batcher.SetStencil(DepthStencilState.DepthRead);
-                        result += DrawWorldRenderList(batcher, _transparentObjects, maxGroundZ);
+                        result += DrawWorldRenderList(batcher, _transparentObjects, maxGroundZ, cached);
 #if CUO_DEVTOOLS
                         if (GoldenCapture.Recording)
                         {
@@ -691,7 +691,7 @@ namespace ClassicUO.Game.Scenes
         }
 
         // the Legacy world's lists: DrawRenderList with mobiles and items through LegacySpriteSink
-        private static int DrawWorldRenderList(UltimaBatcher2D batcher, List<GameObject> renderList, sbyte maxGroundZ, GameScene cached = null)
+        private static int DrawWorldRenderList(UltimaBatcher2D batcher, List<GameObject> renderList, sbyte maxGroundZ, GameScene cached = null, bool residentRuns = false)
         {
             int done = 0;
             // the draws don't change the list (the List enumerator this loop used would have thrown)
@@ -699,7 +699,7 @@ namespace ClassicUO.Game.Scenes
 
             for (int i = 0; i <= list.Length; i++)
             {
-                if (cached != null) done += cached.EmitLegacyItemRuns(batcher, i);
+                if (residentRuns && cached != null) done += cached.EmitLegacyItemRuns(batcher, i);
                 if (i == list.Length) break;
                 GameObject obj = list[i];
                 LegacySpriteSink.Prefetch(list, i);
@@ -711,6 +711,9 @@ namespace ClassicUO.Game.Scenes
 #endif
                 int queued = UltimaBatcher2D.CollectFrameStats ? batcher.SpritesQueued : 0;
 
+#if CUO_DEVTOOLS
+                if (obj is Item item && obj.Z <= maxGroundZ) cached?.LegacyItemCheckSubmit(item, residentRuns ? i : -1, false);
+#endif
                 if (obj.Z <= maxGroundZ && LegacySpriteSink.Draw(batcher, obj, obj.CalculateDepthZ()))
                 {
                     done++;

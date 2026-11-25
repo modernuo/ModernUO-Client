@@ -1310,6 +1310,9 @@ namespace ClassicUO.Game.Scenes
 
                     case Item item:
                         {
+#if CUO_DEVTOOLS
+                            bool legacyExpected = LegacyItemCheckConsider(item, chunk, maxZ, screenY);
+#endif
                             int legacyEntry = legacyCache?.FindEntry(item, ref legacyCursor, legacyEnd) ?? -1;
                             if (legacyReady && TryServeLegacyItem(item, chunk, legacyEntry, maxZ, screenY)) continue;
                             if (legacyCache != null) legacyCache.NoteWalked(legacyTile);
@@ -1395,6 +1398,9 @@ namespace ClassicUO.Game.Scenes
                                 CheckIfBehindATree(obj, ref itemData);
                             }
 
+#if CUO_DEVTOOLS
+                            LegacyItemCheckFallback(item, legacyExpected);
+#endif
                             if (legacyCache != null)
                                 legacyCache.NotePrepared(legacyEntry, LegacyItemReason(item, chunk, maxZ), _legacyRange, _world.ClientViewRange);
 
