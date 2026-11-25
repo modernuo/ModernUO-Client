@@ -9316,3 +9316,45 @@ absolute ms are p50 per frame at the stated size. Jobs bench-001107/1108/1111/11
   (always on), the look hold (now independent of asset_prefetch_on_packet, which keeps only the first-sight wait).
 - Gates: client Release builds in both CuoDevTools variants; unit tests 8878 passed / 6 skipped (dev) and 8486 / 6 (release).
   WriteSiteBudgetTests unchanged. Accepted costs: none new.
+
+## Legacy Phase B, Tasks 1–2 (2026-11-25)
+
+- Base `1e6a7bfcf`, branch `bg/legacy-phase-b`. Code commits: `6b0f86878` (shared eligibility/signatures and independent Legacy validity),
+  `ef5c5bd2f` (pooled persistent records and resident draw API), `2562aa775` (large-pool type capacity needed by the new arrays). No switch or world-walk interception yet; no production caller constructs
+  a Legacy item cache or submits resident instances. GPU predicates/signature packing retain their original behavior.
+- Legacy validity independently observes chunk content/render generations, scene generation, missed prepare passes, walked tiles and range
+  bits. Exclusions are observed with zero sprites; unchanged exclusions do not trigger rebuilds while their alpha changes. Admission adds
+  ground/chunk ownership, placement-preview, selection and pending AlphaSnap restrictions without adding them to GPU's existing predicate.
+- Storage: pooled CPU mirror, entries, adjacent texture runs and tile starts; final-array-element instance construction through the existing
+  Legacy selector/resolver. Whole-chunk BeginBuild retains its buffer for Discard; unload/reload/reuse disposes the GPU resource and caps
+  retained arrays at 64 entries, 128 instances and 32 texture runs. Terminal chunk-pool release returns all cache arrays. Source identity /
+  generation and atlas freed epochs invalidate UVs; a device identity / generation change recreates and uploads the valid mirror.
+- Resident draw flushes pending transient sprites, uses Phase A's corner/index buffers and instanced technique with the mesh world translation,
+  calls the atlas page-use hook, and restores identity, technique and vertex/index bindings in finally blocks. It uses Phase A's state guards.
+- Exactness decision: keep absolute integer world-pixel destinations. Settled item anchors, art offsets and sizes are integer pixels; the native
+  ushort tile-coordinate domain fits exactly in float. Require world corners, camera offsets and translated corners inside the exact-integer
+  domain (+/-2^24), falling back outside it. Validate corner sums with double arithmetic so float rounding cannot hide a boundary overflow.
+  WorldOffsetMatchesScreenPath compares complete quad bytes against the real old SelectDraw/batcher writes at 10,000 positions (15,000 quads),
+  including maximum tile coordinates, negative offsets and large offsets. No chunk-relative representation or shader change was needed.
+- Memory: verified x64 Entry=72 B (design estimate 80 B), instance=44 B, texture run=16 B. Active array/buffer payload is approximately
+  `88 * instanceCapacity + 72 * entryCapacity + 16 * runCapacity + 512 B` (tile starts rent 128 ints), excluding headers/device overhead.
+  An initial cache retains 3.25 KiB CPU arrays; a recycled cache retains at most 11 KiB CPU arrays, with no GPU resource (at the pool cap of
+  300 chunks, at most 3.22 MiB/client of retained cache arrays, excluding headers). With no caller, the
+  current runtime cost is the additional nullable Chunk reference (about 8 B/chunk on x64), plus 29,520 B/client of additional
+  large-pool type-slot metadata; no new cache arrays/buffers are instantiated.
+  This buys infrastructure only: no frame-time, upload or scene-density benefit is claimed before Task 3 integration. Revisit caps after
+  occupied-chunk and pool-slack measurements; no ls density or per-client resident-memory measurement was made.
+- Verification: named tests and unchanged GPU/Phase A instance tests: 463 passed. Boundary-rounding and terminal-pool-return regressions were
+  reproduced red and fixed. An initial container test fixture lacked its parent; fixed the fixture. Release client builds passed with default
+  CuoDevTools (20 warnings) and CuoDevTools=false (38 warnings), all in existing code, 0 errors. Final full unit suite: 9,381 passed / 0 failed / 6 skipped (9,387 total).
+  The first full run had 9,378 passed / 2 failed / 6 skipped: LargeBufferPoolTests.RentAfterReturnReusesAndCounts and
+  BufferPoolFacadeTests.SharedFamilyCrossesThreads. The pool had only four lifetime element-type slots; dense Legacy entry/instance/run
+  arrays consumed new slots and made later uint buffers unpoolable. AdditionalElementTypesRemainPooled reproduced this independently.
+  Raised the type limit to 16, keeping retained-byte/count budgets unchanged; static metadata grows by 29,520 B/client.
+  The combined buffer-pool/Legacy/GPU/Phase A focused rerun passed all 513 tests.
+  Write-site budgets were not regenerated. No client runs, driver parity, screenshots, timings or FrameStats allocation/GC measurements, as
+  explicitly scoped by the owner. Driver slice addressing, buffer uploads/recreation and resident-to-normal restoration remain hardware gates.
+- Independent code review found no additional Critical/Important issues. Deferred minor / perf opportunity: NotePrepared currently searches
+  the chunk's entries for each fallback item (LegacyItemCache.cs); Task 3 can pass the known entry index to avoid O(E^2) lookup work in a chunk
+  with many exclusions. Design caveat: ContentVersion also changes for mobile/effect membership, so its specified use conservatively invalidates
+  an item cache for unrelated membership changes; measure churn before adopting an item-specific membership generation.
