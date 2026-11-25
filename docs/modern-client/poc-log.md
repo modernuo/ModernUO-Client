@@ -9316,3 +9316,40 @@ absolute ms are p50 per frame at the stated size. Jobs bench-001107/1108/1111/11
   (always on), the look hold (now independent of asset_prefetch_on_packet, which keeps only the first-sight wait).
 - Gates: client Release builds in both CuoDevTools variants; unit tests 8878 passed / 6 skipped (dev) and 8486 / 6 (release).
   WriteSiteBudgetTests unchanged. Accepted costs: none new.
+
+
+## cot-gradient-shader stage 1 (2026-11-25)
+
+- Branch `bg/cot-gradient-shader`, base `1e6a7bfcf`; code commits `be014f6c4`, `f0c1b898f`. GPU-only tasks 1, GPU half
+  of 2, and 3 of the approved design.
+  `cot_gradient_shader=false` remains the default. Legacy explicitly ignores it and retains CPU Gradient.
+- New GPU mode retains baked skipping, replaces ordinary opacity (including 178 and freshly accepted zero-alpha art),
+  and draws an opaque exterior plus a depth-read-only full cubic disk. Trees/foliage stay eligible. Centre/radius use
+  the queued camera matrix and original player snapshot. Hidden roofs/max-Z transitions seed the outgoing fade once;
+  normal Gradient never writes its per-object alpha back. Spectral statics use the existing capture replacement path
+  only while eligible; custom-house opacity and exact preview half-scaling have independent flags.
+- Developer checker owns old fade/alpha history, map-block ordinal/chunk-generation identities and stable component
+  identities. It inspects actual submitted overrides before cleanup and renders production eligibility/curve/pass
+  classification to an asynchronous 8192x4 diagnostic target. Raw and policy differences are identical policy sets
+  because the owner kept trees/foliage; raw differences are never relabeled as zero. A lit-land control checks packed
+  light bytes, and numerical boundary rounding is separate from alpha errors. Overflow fails explicitly.
+- Verification: dev full unit suite 9391 passed / 6 skipped; no-dev full suite 8999 / 6. A fresh-alpha-zero regression
+  failed as expected and then passed with all named Gradient + ShaderBundle checks (22/22 in each variant). Converter
+  tests passed 167 / 1 skipped in each variant. Both CuoDevTools variants compile. Write-site budgets were not regenerated.
+- DXIL/SPIR-V and source hashes regenerated per runbook. Legacy FX source/binary unchanged. Graphic effects have a
+  separate developer capture freeze because anim_freeze does not hold them; timing explicitly disables both.
+- Runtime evidence pending runner jobs: two checker jobs, four image jobs (standing/mounted, still and loop endpoints),
+  two base/new allocation jobs on both renderers, and eight in-process four-round ABBA jobs covering both locations,
+  radii and zooms. Scripts live in `<state>/measure/cot-gradient-shader`; IDs/results and exact follow-up steps are in
+  `<state>/handoffs/cot-gradient-shader.md`. Every arm closes its FrameStats window. Loops require zero blocked legs;
+  still repeats and switch-off/non-gradient controls must be byte-identical. Fixed JIT, TieredCompilation=0, pinned,
+  uncapped, checkers off for timing. The user's explicit timing request overrides the older parked-timing instruction.
+  No performance gain, allocation parity, clean runtime checker, or image parity is claimed before results are read.
+- Accepted costs (estimates, not measurements): whole-disk overdraw is about 126k fragments per covered r200 layer at
+  target scale 1, 3.60x the old annulus. Checker-only fixed buffers are about 2.0 MiB managed + 3.25 MiB GPU/transfer per
+  client, plus bounded visible identity history/strings; this buys compiled-shader verification without a CPU mirror
+  being the sole oracle. Dev-only ordinal/generation fields add 4 B each before alignment (up to 0.76 MiB/client for
+  100k statics); absent in no-dev. No production per-frame arrays/pools; frame uniform and instance sizes unchanged.
+- Perf opportunity: Gradient distance is evaluated for pass clipping and again for its scalar in `sprite.hlsl`
+  (`CotAlpha`/`GradientScalar`); inspect compiler CSE/disassembly and timestamps before attempting an ALU reduction.
+- Stage 2 still owns Legacy shader/replay, shared light masks and cross-renderer/P4 rollout validation. Keep switch off.
