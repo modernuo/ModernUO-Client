@@ -9451,3 +9451,31 @@ absolute ms are p50 per frame at the stated size. Jobs bench-001107/1108/1111/11
   and two depth boundaries per GPU lightning draw. Empty effect lists save two boundaries. No new buffers,
   retained memory or steady per-frame allocations by inspection; frame cost is unmeasured. Revisit with
   a paired sustained-effects scene if requested; no performance claim. Perf opportunities: none newly established.
+
+## GPU / Legacy parity r3 final boundary correction and resubmission (2026-11-25)
+
+- Branch `bg/gpu-parity`, follow-up base `8dcce3e7c`; paired benchmark base remains `1e6a7bfcf`.
+  Code commit `bf6c370ff` clears transparent effect-run ownership before the boundary's Default
+  stencil flush. A throwing boundary now restores depth once without a second empty flush in finally.
+- Regression uses `[effect, ordinary transparent object]` and a real queued-quad FlushQueue failure.
+  A thread-filtered first-chance fault detector poisons the existing suppression mark after that failure,
+  so a redundant empty flush becomes observable without production hooks. Before the fix the redundant
+  flush replaced the original exception; afterward the original failure survives, Default is restored,
+  the queue is empty, and only the subsequent ordinary draw is captured on the next pass.
+- Release parity: 32 passed / 6 skipped / 0 failed (38 total). Full ClassicUO.UnitTests:
+  9,402 passed / 12 skipped / 0 failed (9,414 total, 4m37s), using freshly compiled output with --no-build.
+  Six parity skips remain parked ordering probes. All tests/builds use agentnice and
+  DOTNET_GCHeapHardLimit=0x200000000. No write-budget or shader regeneration.
+- Benchmark scripts add GPU/Legacy `splits` at Britain: eleven tagged translucent web items and ten
+  normal-blend FixedEffects interleave on a tile row, alongside sustained BenchFx rainbow. CURRENT
+  classic-1.6 confirms graphic 0x0EE3 has Translucent flags 0x4008 and no draw restriction. Preflight
+  removes owned items, stops BenchFx/champ, clears client effects and resets cantwalk before setup;
+  the same cleanup follows the scene. Mounted shot fixtures now have tagged-horse preflight cleanup.
+  Timing retains four ABBA rounds, NativeAOT, benchpin, two windows/scene, first discarded, no freeze.
+- Shell/Python checks and generated shot plans pass. Synthetic analyzer accepts all eight scene windows
+  and rejects missing split windows or effect spawns. Job scripts/manifests and submission IDs are
+  maintained in state repo `handoffs/gpu-parity-fixes.md`; visual/timing/allocation verdicts remain pending.
+  Scratch: `C:/Users/kamron/AppData/Local/Temp/claude/gpu-parity-fixes/`, `c3-*` logs/fixtures and aot-new.
+- Accepted costs: no new frame work, retained memory or per-frame allocations from this correction;
+  failed boundaries avoid a redundant state/flush call. Previously reviewed per-effect-run batch splits
+  remain unmeasured until the submitted timing job is reviewed. Perf opportunities: none newly established.
