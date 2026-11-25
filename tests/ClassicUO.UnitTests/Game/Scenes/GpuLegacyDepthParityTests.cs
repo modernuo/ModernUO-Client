@@ -186,7 +186,7 @@ public sealed class GpuLegacyDepthParityTests : IDisposable
         Trace(opaque, cameraSum);
         Trace(effect, cameraSum);
         Assert.Equal(expected, LegacyWindow(effect) <= LegacyWindow(opaque));
-        Assert.Equal(expected, GpuWindow(effect, cameraSum) < GpuWindow(opaque, cameraSum));
+        Assert.Equal(expected, GpuWindow(effect, cameraSum) <= GpuWindow(opaque, cameraSum));
     }
 
     [Fact]
@@ -291,15 +291,18 @@ public sealed class GpuLegacyDepthParityTests : IDisposable
         }
     }
 
-    [Fact(Skip = "divergence: equal-primary effect rank 6 loses to mobile rank 7 while the later Legacy effect passes")]
+    [Fact]
     public void EqualPrimaryGroundEffectAfterMobilePassesLegacyTie()
     {
         // Effect priority +2, mobile +1 then strip +1: priority 51 gives equal extracted depths 202.28.
-        AssertEffectAcceptance(Mobile(100, 100, false)[0], Effect("equal-primary effect", 100, 100, 51), true);
+        var mobile = Mobile(100, 100, false)[0];
+        var effect = Effect("equal-primary effect", 100, 100, 51);
+        Assert.Equal(mobile.Gpu.Depth, effect.Gpu.Depth);
+        AssertEffectAcceptance(mobile, effect, true);
     }
 
-    [Fact(Skip = "divergence: GPU LESS rejects an equal-key effect over an item where Legacy LessEqual accepts it")]
-    public void EqualKeyGroundEffectAfterItemPassesLegacyLessEqual()
+    [Fact]
+    public void EqualPrimaryGroundEffectAfterItemPassesLegacyTie()
     {
         AssertEffectAcceptance(Item("item", 100, 100, 2), Effect("equal-key effect", 100, 100), true);
     }

@@ -312,7 +312,7 @@ namespace ClassicUO.UnitTests.Ecs
             EffectSpriteInput fx = EffectCase("offset-z");
             EffectSprite s = Select(fx);
             Assert.Equal(DynamicSpriteKind.Art, s.Sprite.Kind);
-            Assert.Equal(6, s.Sprite.Rank);
+            Assert.Equal(7, s.Sprite.Rank);
             Assert.Equal(1400, s.Sprite.ObjX);
             Assert.Equal(0x0E75u, s.Sprite.Id);
             Assert.Equal((700, 300 + 5 - 16), (s.Sprite.X, s.Sprite.Y));
@@ -534,7 +534,7 @@ namespace ClassicUO.UnitTests.Ecs
             inst.Whf = SpriteInstance.PackWhf(w, h, flags | (flip ? SpriteInstance.FlagMirror : 0));
             inst.Uv = (uint)(sp.X + (ix0 - sp.TrimX)) | ((uint)(sp.Y + (iy0 - sp.TrimY)) << 16);
             inst.PageHue = (uint)sp.Page | (hueRow << 16);
-            inst.Depth = BakeJob.DepthKeyD((int)MathF.Round(depth * 100f) - 50, objX, 6);
+            inst.Depth = BakeJob.DepthKeyD((int)MathF.Round(depth * 100f) - 50, objX, 7);
             inst.Light = 0;
             inst.Corners = 0;
             inst.Mode = hueMode;

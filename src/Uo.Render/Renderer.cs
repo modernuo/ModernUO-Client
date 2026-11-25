@@ -538,8 +538,8 @@ public sealed unsafe class Renderer : IDisposable
             },
             depth_stencil_state = new SDL_GPUDepthStencilState
             {
-                // geo too: a mobile's layers share one geometric depth and, as with their equal keys, the first emitted wins
-                compare_op = SDL_GPUCompareOp.SDL_GPU_COMPAREOP_LESS,
+                // Opaque capture is reversed; blended effects follow the world and must accept its exact ties.
+                compare_op = translucent ? SDL_GPUCompareOp.SDL_GPU_COMPAREOP_LESS_OR_EQUAL : SDL_GPUCompareOp.SDL_GPU_COMPAREOP_LESS,
                 enable_depth_test = true,
                 enable_depth_write = !translucent,
             },
