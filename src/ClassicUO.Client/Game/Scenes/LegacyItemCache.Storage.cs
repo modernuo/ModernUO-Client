@@ -33,6 +33,8 @@ namespace ClassicUO.Game.Scenes
         private int _sourceGeneration, _deviceGeneration;
         private GraphicsDevice _device;
         private bool _uploadDirty;
+        private bool _texturesLive;
+        private bool _texturesValidated;
         private int _left, _top, _right, _bottom;
 
         public void Reserve(int instances, int runs)
@@ -181,6 +183,7 @@ namespace ClassicUO.Game.Scenes
             _source = source;
             _sourceGeneration = generation;
             AtlasEpoch = atlasEpoch;
+            _texturesValidated = false; // resolving later sprites can retire a page used earlier in the build
         }
 
         public bool ValidateResources(object source, int generation, int atlasEpoch)
@@ -190,19 +193,30 @@ namespace ClassicUO.Game.Scenes
                 Invalidate();
                 return false;
             }
-            if (AtlasEpoch != atlasEpoch)
+            if (!TexturesLive(atlasEpoch)) return false;
+            return Valid && !Dirty;
+        }
+
+        private bool TexturesLive(int atlasEpoch)
+        {
+            // Atlas retirement publishes FreedEpoch on the render thread. Fragmented replay may visit this
+            // chunk many times, but its texture runs need validation only once per resource epoch.
+            if (!_texturesValidated || AtlasEpoch != atlasEpoch)
             {
+                AtlasEpoch = atlasEpoch;
+                _texturesValidated = true;
+                _texturesLive = true;
                 for (int i = 0; i < RunCount; i++)
                 {
                     if (Runs[i].Texture == null || Runs[i].Texture.IsDisposed)
                     {
+                        _texturesLive = false;
                         Invalidate();
-                        return false;
+                        break;
                     }
                 }
-                AtlasEpoch = atlasEpoch;
             }
-            return Valid && !Dirty;
+            return _texturesLive;
         }
 
         public Texture2D TextureAt(int instance)
@@ -222,9 +236,7 @@ namespace ClassicUO.Game.Scenes
         public bool ResourcesLive()
         {
             if (Buffer == null || Buffer.IsDisposed) return false;
-            for (int i = 0; i < RunCount; i++)
-                if (Runs[i].Texture == null || Runs[i].Texture.IsDisposed) return false;
-            return true;
+            return TexturesLive(Renderer.Animations.AtlasPageClock.FreedEpoch);
         }
 
         /// <summary>A device generation change uploads the still-valid CPU mirror once. Asset changes require rebuilding it.</summary>
@@ -273,6 +285,8 @@ namespace ClassicUO.Game.Scenes
             InstanceCount = RunCount = 0;
             _uploadDirty = false;
             _source = null;
+            _texturesLive = false;
+            _texturesValidated = false;
             _left = _top = _right = _bottom = 0;
         }
 

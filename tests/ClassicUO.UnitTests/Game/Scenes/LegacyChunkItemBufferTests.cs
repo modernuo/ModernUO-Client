@@ -213,6 +213,55 @@ namespace ClassicUO.UnitTests.Game.Scenes
         }
 
         [Fact]
+        public void ReplayResourcesReuseValidationUntilAtlasRetirement()
+        {
+            var world = new World();
+            var chunk = new Chunk(world);
+            var item = LegacyChunkItemEligibilityTests.Ground(world, chunk);
+            var (arts, _) = DynamicSpriteTests.ArtFixture();
+            var extract = new ItemSpriteExtract(arts, null);
+            var atlas = new Atlas();
+            var input = DynamicSpriteTests.ItemCase("plain");
+            using var cache = new LegacyItemCache();
+            Assert.True(cache.TryBuildItem(item, in input, extract, atlas, false, 700, 300, 1, false, 18));
+            int epoch = ClassicUO.Renderer.Animations.AtlasPageClock.FreedEpoch;
+            cache.SetSource(atlas, 1, epoch);
+            cache.Commit(chunk, 1, 1, 0);
+            var buffer = (DynamicVertexBuffer)RuntimeHelpers.GetUninitializedObject(typeof(DynamicVertexBuffer));
+            typeof(LegacyItemCache).GetProperty(nameof(LegacyItemCache.Buffer)).SetValue(cache, buffer);
+            try
+            {
+                Assert.True(cache.ResourcesLive());
+                // Retirement publishes its epoch after disposing the page. Only that epoch requires a rescan.
+                typeof(GraphicsResource).GetProperty(nameof(GraphicsResource.IsDisposed)).SetValue(atlas.Info.Texture, true);
+                Assert.True(cache.ResourcesLive());
+                ClassicUO.Renderer.Animations.AtlasPageClock.FreedEpoch++;
+                Assert.False(cache.ResourcesLive());
+                Assert.False(cache.ResourcesLive());
+                Assert.True(cache.Dirty);
+                // A rebuilt mirror must forget the failed validation, even in the same epoch.
+                cache.BeginBuild();
+                atlas = new Atlas();
+                Assert.True(cache.TryBuildItem(item, in input, extract, atlas, false, 700, 300, 1, false, 18));
+                cache.SetSource(atlas, 1);
+                cache.Commit(chunk, 1, 2, 0);
+                Assert.True(cache.ResourcesLive());
+                typeof(GraphicsResource).GetProperty(nameof(GraphicsResource.IsDisposed)).SetValue(buffer, true);
+                Assert.False(cache.ResourcesLive());
+                // A page may retire while resolving a later sprite in a build, before SetSource stamps its epoch.
+                typeof(GraphicsResource).GetProperty(nameof(GraphicsResource.IsDisposed)).SetValue(atlas.Info.Texture, true);
+                cache.SetSource(atlas, 1);
+                Assert.False(cache.ValidateResources(atlas, 1));
+            }
+            finally
+            {
+                ClassicUO.Renderer.Animations.AtlasPageClock.FreedEpoch = epoch;
+                // CPU fixture has no native buffer to dispose.
+                typeof(LegacyItemCache).GetProperty(nameof(LegacyItemCache.Buffer)).SetValue(cache, null);
+            }
+        }
+
+        [Fact]
         public void AtlasRetirementAndChunkReuse()
         {
             Console.WriteLine($"Legacy cache sizes: entry={Unsafe.SizeOf<LegacyItemCache.Entry>()}, instance={Unsafe.SizeOf<LegacySpriteInstance>()}, run={Unsafe.SizeOf<LegacyItemCache.TextureRun>()}");
