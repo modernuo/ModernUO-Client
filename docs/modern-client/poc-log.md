@@ -9449,3 +9449,44 @@ pool tests replace test-only wrapper registrations while preserving dense Legacy
 Deferred evidence: queue/state/culling tests are CPU helper tests, not live scene integration. Task 5 still owns native
 uploads/no-upload, device recreation/disposal, resident-to-transient state restoration on all drivers, scene culling,
 picking/lights/visual parity and base-vs-branch whole-frame allocations. No acceptance timing or upload-saving claim.
+
+
+## 2026-11-25 — Legacy Phase B review minors and Task 5 gate submission
+
+Branch `bg/legacy-phase-b`, starting HEAD `29eec0363`, base `1e6a7bfcfb4872f55f59fdce8da4d22885fece11`.
+Code commits: `06eb202d2` skips empty-list replay calls and computes cache tile metadata only when effective;
+`dc99d5b60` shares texture validation between prepare and fragmented replay until atlas retirement, including cached
+failure and first validation after construction; `2d1452668` adds FrameStats resident item/sprite/run/slice and upload counters.
+Buffer disposal remains checked on every replay. A retirement during build is checked before first use too.
+
+Verification through agentnice: both CuoDevTools Release variants pass (dev 18 warnings, nodev 40 warnings, zero errors).
+Final LegacyChunkItem + RenderLists selection: 63 passed, zero failed/skipped. Regression demonstrates stable-epoch reuse,
+retirement fallback, same-epoch rebuild, buffer disposal, and pages retired before the source stamp. An initial focused
+run while the first-validation change was still being compiled failed that added assertion; the fresh final run passes.
+The full ClassicUO/converter suites and explicit-hash NativeAOT preparation are queued as Task 5 jobs; no suite result
+is claimed here. A preliminary NativeAOT dev publish of code commit `2d1452668` succeeded using the approved helper.
+
+Durable scripts and logs: `C:/Repositories/cuo-poc-state/measure/legacy-phase-b/gates/`.
+Scratch: `C:/Users/kamron/AppData/Local/Temp/claude/legacy-phase-b/` (all AOT outputs and harness fixtures).
+The handoff `C:/Repositories/cuo-poc-state/handoffs/legacy-phase-b.md` lists submitted job ids and exact analysis commands.
+All client jobs use the main bench runner, kbatman2, Legacy, explicit driver selection and core pinning. Phase A remains
+on in both Phase B arms. G1 covers both checkers, zooms, walks/chunk entry, item updates/deletion, resident-to-normal
+submissions, resize shots and golden capture fallback. G2 freezes creatures through the server's screen command and
+anim_freeze, takes 0.2-second off1/on/off2 triples, and resets creatures on exit. G3 covers all five scenes with four
+in-process ABBA rounds on three drivers and eight base/new process-pair rounds on SDLGPU/OpenGL, partitioned into
+short holds. Timing jobs are submitted under the user's explicit Task 5 instruction despite the standing parking default.
+No live correctness, visual, allocation or timing acceptance claim is made before those results are reviewed.
+
+Memory/accepted costs: texture validation adds two bools per allocated cache (expected to fit existing padding; conservative
+upper bound 8 bytes/chunk, not scene-measured). Five FrameStats columns retain 655,360 bytes (0.625 MiB/client) of sample
+arrays only with FrameStats enabled, plus small array metadata/counter slots; they measure resident coverage, fragmentation
+and rebuild upload with checkers disabled. No new steady per-frame allocation is introduced by these changes; whole-frame
+allocation evidence is pending. No measured benefit/cost claim yet.
+
+Perf opportunities: final per-entry signature validation in GameSceneLegacyItemCache.cs remains repeated after tile
+validation; investigate mutation stamps only after parity gates (unmeasured). GPU 72-byte cache entries still cannot fill
+exact pool byte classes; separate GPU follow-up, unchanged here.
+
+Rules note: the initial read used the environment's default PowerShell before loading the no-PowerShell rule; subsequent
+commands use Bash. No denied actions, pushes or changes to ModernUO. Gate scripts were reviewed read-only; identified
+lock, cleanup, screenshot-completeness and partial-result validation issues were addressed before submission.
