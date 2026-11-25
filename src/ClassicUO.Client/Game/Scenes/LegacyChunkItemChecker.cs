@@ -217,9 +217,13 @@ namespace ClassicUO.Game.Scenes
                 if (!ReferenceEquals(draw.Texture, cache.TextureAt(sprite)))
                     Bad(ref StreamBad, entry.Item, $"texture ordinal={ordinal} cache_generation={cache.Generation}");
                 float iw = 1f / draw.Texture.Width, ih = 1f / draw.Texture.Height;
+                float sourceX = draw.Source.X * iw, sourceY = draw.Source.Y * ih;
+                float destinationX = draw.Position.X, destinationY = draw.Position.Y;
                 var expected = default(UltimaBatcher2D.PositionNormalTextureColor4);
-                UltimaBatcher2D.BuildQuad(ref expected, draw.Source.X * iw, draw.Source.Y * ih,
-                    draw.Source.Width * iw, draw.Source.Height * ih, draw.Position.X, draw.Position.Y,
+                UltimaBatcher2D.BuildQuad(
+                    ref expected,
+                    sourceX, sourceY,
+                    draw.Source.Width * iw, draw.Source.Height * ih, destinationX, destinationY,
                     draw.Source.Width, draw.Source.Height, draw.Hue, 0, 0, 0, 1, draw.Depth, 0);
                 var actual = default(UltimaBatcher2D.PositionNormalTextureColor4);
                 LegacySpriteInstance.Expand(in cache.Instances[sprite], ref actual);
