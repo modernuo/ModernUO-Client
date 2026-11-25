@@ -10,6 +10,8 @@ using ClassicUO.Assets;
 using ClassicUO.Ecs;
 using ClassicUO.Game;
 using ClassicUO.Game.Data;
+using ClassicUO.Game.GameObjects;
+using ClassicUO.Renderer;
 using ClassicUO.Game.Scenes;
 using ClassicUO.UnitTests.Ecs;
 using Microsoft.Xna.Framework;
@@ -334,13 +336,35 @@ public sealed class GpuLegacyDepthParityTests : IDisposable
         AssertEffectStack(new[] { a, b }, new[] { "first", "second" });
     }
 
-    [Fact(Skip = "divergence: GPU sorted effects without depth writes accept both where Legacy rejects the later far effect")]
-    public void NearEffectDepthWriteRejectsLaterFarEffect()
+    [Fact]
+    public void NearThenFarBlendedEffectsBothContribute()
     {
-        AssertEffectStack(new[] { Effect("near", 100, 100, 3), Effect("far", 100, 100, 2) }, new[] { "near" });
+        AssertEffectStack(new[] { Effect("near", 100, 100, 3), Effect("far", 100, 100, 2) },
+            new[] { "near", "far" }, new[] { "far", "near" });
     }
 
-    private void AssertEffectStack(Resolved[] submissions, string[] expected)
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void EffectStageRestoresDefaultDepthOnNormalAndExceptionalExit(bool throws)
+    {
+        // Empty queues let the real SetStencil flush without a graphics device.
+        var batcher = (UltimaBatcher2D)RuntimeHelpers.GetUninitializedObject(typeof(UltimaBatcher2D));
+        var stencil = typeof(UltimaBatcher2D).GetField("_stencil", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        typeof(UltimaBatcher2D).GetField("_geoMark", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(batcher, -1);
+        stencil.SetValue(batcher, DepthStencilState.DepthRead);
+        var effects = new List<GameObject>();
+        if (throws) effects.Add(null);
+        var draw = typeof(RenderLists).GetMethod("DrawEffectRenderList", BindingFlags.NonPublic | BindingFlags.Static)!;
+        var exception = Record.Exception(() => draw.Invoke(null, new object[] { batcher, effects, sbyte.MaxValue }));
+        if (throws)
+            Assert.IsType<NullReferenceException>(Assert.IsType<TargetInvocationException>(exception).InnerException);
+        else
+            Assert.Null(exception);
+        Assert.Same(DepthStencilState.Default, stencil.GetValue(batcher));
+    }
+
+    private void AssertEffectStack(Resolved[] submissions, string[] expected, string[] gpuOrder = null)
     {
         RequireOverlap(submissions[0], submissions[1]);
         var legacyAccepted = new List<string>();
@@ -348,7 +372,11 @@ public sealed class GpuLegacyDepthParityTests : IDisposable
         foreach (var r in submissions)
         {
             Trace(r, 200);
-            if (LegacyWindow(r) <= stored) { legacyAccepted.Add(r.Name); stored = LegacyWindow(r); }
+            if (LegacyWindow(r) <= stored)
+            {
+                legacyAccepted.Add(r.Name);
+                if (DepthStencilState.DepthRead.DepthBufferWriteEnable) stored = LegacyWindow(r);
+            }
         }
         Assert.Equal(expected, legacyAccepted);
         // GpuWorldRenderer reverses capture; WorldRenderer sorts ascending depth/reverse instance index.
@@ -356,8 +384,8 @@ public sealed class GpuLegacyDepthParityTests : IDisposable
         ulong[] keys = reversed.Select((r, i) => (ulong)r.Gpu.Depth << 32 | (uint.MaxValue - (uint)i)).ToArray();
         WorldRenderer.SortTransKeys(keys);
         var gpuAccepted = keys.Select(k => reversed[uint.MaxValue - (uint)k])
-            .Where(r => GpuWindow(r, 200) < 1f).Select(r => r.Name).ToArray();
-        Assert.Equal(expected, gpuAccepted);
+            .Where(r => GpuWindow(r, 200) <= 1f).Select(r => r.Name).ToArray();
+        Assert.Equal(gpuOrder ?? expected, gpuAccepted);
     }
 
     [Fact]

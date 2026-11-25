@@ -666,25 +666,34 @@ namespace ClassicUO.Game.Scenes
         {
             int done = 0;
 
-            foreach (var obj in renderList)
+            // Blended effects add without writing world depth; later transparent objects and UI use Default again.
+            batcher.SetStencil(DepthStencilState.DepthRead);
+            try
             {
+                foreach (var obj in renderList)
+                {
 #if CUO_DEVTOOLS
-                if (GoldenCapture.Recording)
-                {
-                    GoldenCapture.MarkLegacy(obj);
-                }
+                    if (GoldenCapture.Recording)
+                    {
+                        GoldenCapture.MarkLegacy(obj);
+                    }
 #endif
-                int queued = UltimaBatcher2D.CollectFrameStats ? batcher.SpritesQueued : 0;
+                    int queued = UltimaBatcher2D.CollectFrameStats ? batcher.SpritesQueued : 0;
 
-                if (obj.Z <= maxGroundZ && EffectSpriteSink.DrawLegacy(batcher, Unsafe.As<GameEffect>(obj), obj.CalculateDepthZ()))
-                {
-                    done++;
-                }
+                    if (obj.Z <= maxGroundZ && EffectSpriteSink.DrawLegacy(batcher, Unsafe.As<GameEffect>(obj), obj.CalculateDepthZ()))
+                    {
+                        done++;
+                    }
 
-                if (UltimaBatcher2D.CollectFrameStats)
-                {
-                    CountSprites(batcher, obj, queued);
+                    if (UltimaBatcher2D.CollectFrameStats)
+                    {
+                        CountSprites(batcher, obj, queued);
+                    }
                 }
+            }
+            finally
+            {
+                batcher.SetStencil(DepthStencilState.Default);
             }
 
             return done;
