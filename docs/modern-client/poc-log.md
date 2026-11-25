@@ -9316,3 +9316,29 @@ absolute ms are p50 per frame at the stated size. Jobs bench-001107/1108/1111/11
   (always on), the look hold (now independent of asset_prefetch_on_packet, which keeps only the first-sight wait).
 - Gates: client Release builds in both CuoDevTools variants; unit tests 8878 passed / 6 skipped (dev) and 8486 / 6 (release).
   WriteSiteBudgetTests unchanged. Accepted costs: none new.
+
+## gpu-parity tests first: P2 / P3 / P6 (2026-11-25)
+
+- Branch `bg/gpu-parity`, base `1e6a7bfcf`. Tests `815e2a9df` replace the pre-formed Legacy key parity case with
+  `GpuLegacyDepthParityTests`: actual item/mobile/effect extraction plus both resolvers; actual region baking for static ranks.
+  Synthetic asset coverage is checked for every pair. Depth model is forced off. No production renderer changes.
+- Red run: 15 tests, 8 pass / 7 fail. Agreements: same-row nonwrap X ties, dynamic rank-7 ties after capture reversal,
+  baked ranks 0..7, unclamped camera range, effect/item and effect/mobile same/adjacent tile order, overlapping mount/rider
+  upper/lower strips (including the expected split), and two equal-key effects' submission order.
+- Divergences, skipped in a separate commit only after observed failures:
+  - X=15/16 (also 31/32, 47/48, 63/64, 95/96): Legacy both 201.77, later X wins; GPU keys 2614782/2614662 reverse it.
+  - Baked ranks 7/8/9: Legacy all 201.77, later wins; GPU all 2614695, first wins.
+  - Front camera clamp: near/far Legacy 201.79/201.78; GPU keys 2614950/2614822 both window 0, later far wins.
+  - Back camera clamp: near/far Legacy 201.78/201.77; GPU keys 2614822/2614694 both window 1, neither passes clear depth.
+  - Equal-primary effect/mobile: both Legacy 202.28, later effect passes; GPU effect/mobile keys 2621222/2621223 reject effect.
+  - Equal-key effect/item: both Legacy 201.79 and GPU key 2614950; Legacy LessEqual accepts, GPU LESS rejects effect.
+  - Near effect then far effect: Legacy 201.80/201.79 accepts near only; GPU keys 2615078/2614950 sorts far first and accepts both.
+- Method limits: shader clamp and GPU pass state are software probes, not graphics-device execution; changing pass/shader
+  behavior requires updating the probe too. Large-offset cases do not prove visible gameplay incidence. Baked Legacy static
+  depth uses equivalent item-art extraction instead of device-bound chunk meshes. No screenshot or timing claims.
+- Proposed fixes and exact failing method names are in the state repo's `measure/gpu-effect-clip/parity-tests-results.md`;
+  backlog updated in `plans/gpu-legacy-parity.md`. Full verification result is recorded there and in the task report.
+- Verification after skipping only the seven observed divergences: full `ClassicUO.UnitTests` Release suite, default dev
+  variant, 9,378 passed / 13 skipped / 0 failed (9,391 total; 6 existing skips plus 7 new). Run through agentnice with the
+  required GC heap limit. WriteSiteBudgetTests passed without regenerating budgets. Existing compiler warnings only.
+- Perf opportunities: none established. Accepted costs: no production frame-time, allocation or memory changes.
