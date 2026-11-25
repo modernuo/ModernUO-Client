@@ -9392,3 +9392,60 @@ absolute ms are p50 per frame at the stated size. Jobs bench-001107/1108/1111/11
   6 skipped (9,393 total); no PackCodec retry needed. All builds/tests used agentnice and the required GC heap limit.
   Code commits: `a8838294e` (pool byte classes), `a7fd9dedf` (initial-flush cleanup), `228ac5128` (integer admission),
   `6fb9c02a3` (CPU-coverage correction). Detailed report and logs: cuo-poc-state/measure/legacy-phase-b/fix-r1.md.
+
+## 2026-11-25 â€” Legacy Phase B Tasks 3â€“4: retained interception, ordered replay and pure checker
+
+Base `897498cd5`, branch `bg/legacy-phase-b`. Code commits: `ef829d902` (8 pool type slots), `a315b5777`
+(walk/replay), `4698bad8d` (checker), `29e30d444` (avoid write-site scanner false positive).
+Full report and logs: `C:/Repositories/cuo-poc-state/measure/legacy-phase-b/tasks-3-4/report.md`.
+No client runs, timing series, pushes, merges or write-site budget regeneration.
+
+`legacy_chunk_items` defaults off; `CUO_LEGACY_CHUNK_ITEMS=1|0` is a dev override. It requires Legacy's chunk world,
+Phase A and resident capability; every CoT mode and object handles suspend serving. Caches build in merged tile order;
+visibility gates and candidate-tile picking remain in the existing traversal. Pass entry indices to NotePrepared through
+a tile cursor; no whole-chunk search per fallback item. Pooled adjacent-entry runs replay at their original static
+insertion points, including terminal runs with no ordinary statics; texture changes and old submissions split draws.
+Light requests go through current AddLight. Art-pick fields fit the entry's existing padding (still 80 B). Device resets
+advance buffer generation. Missing art retries; selection/atlas fallback keeps exact insertion; semantic changes trigger
+normal preparation before drawing.
+
+`CUO_LEGACY_CHUNK_ITEM_CHECK=1`, compiled only with CUO_DEVTOOLS, follows the owner override: no shadow preparation,
+restoration journal or re-preparation by the checker. Every served item uses old selection/resolution/BuildQuad and
+exact expanded quad comparison after offset. Independent walk expectations and actual submissions check item sets,
+chunk/tile/incarnation, order and insertion. Actual resident draw arguments are observed after submission, so a dropped
+terminal draw, wrong slice, texture or offset is detected. AddLight requests are collected at the public request entry,
+before filtering/limits, including owner/count. Switch-off frames check ordinary membership; summaries report zero
+resident comparisons. Summaries every 5 seconds; at most 20 detailed lines. Fault tests cover the above plus stale
+hue/UV, alpha/depth/positions and missing/extra/reordered sprites. Independent review's Important actual-slice proof gap
+was fixed with fault tests; no other definite functional bug found.
+
+Validation: both final Release builds pass (default 15 warnings/0 errors; CuoDevTools=false 38/0; the earlier default
+build reported 20 warnings). Focused selection 93 passed.
+Full unit suite, run once: 9,419 passed, 1 failed, 6 skipped (9,426 total; 4.6238 min). Only failure:
+WriteSiteBudgetTests.Direct_A_Field_Writes_Do_Not_Grow_Beyond_The_Allowlist misread the one-line
+`BuildQuad(ref expected, draw.Source.X, ...)` call as a world X write. The first line-splitting attempt still failed because the regex crosses newlines; scalar UV/position locals remove
+that match without world writes or allowlist changes. Final write-site guard + Legacy chunk-item rerun: 96 passed, zero failed/skipped. Converter suite: 167 passed, zero failed, 1 skipped (168 total, 1 min 47 s). All dotnet commands used agentnice and the
+8 GiB GC cap; external revisions validated before builds. No PackCodec retries. git diff --check passed.
+
+Allocation evidence: warmed queue (100 frames x 100 runs) and full checker core (100 frames x one two-sprite stack,
+including old extraction, exact quads, plans/slices and membership) measured 0 current-thread bytes with
+GC.GetAllocatedBytesForCurrentThread after 1,000 warm cycles. Source audit finds construction/rents only on cache
+invalidation, capacity growth or device transitions. Checker summary/mismatch logging is periodic diagnostic allocation.
+Whole-frame FrameStats alloc/frame and GC counts remain unmeasured under the no-client scope.
+
+Accepted costs (estimates, no performance claims): 8 slots save 19,680 B/client of root metadata versus 16. The frame
+run queue starts at 2 KiB (64 x 32 B), grows geometrically, and clears used references; a build extractor owns about
+1 KiB of existing eight-record buffers plus headers. Cached chunk costs remain as Tasks 1â€“2 (80 B entries, 44 B instances).
+Checker-only pooled initial payload: 4,864 B plus its extractor; for E/H/P capacities, 64E + 4H + 4P bytes, headers excluded.
+Final validation re-signatures every served item, and ResourcesLive scans a chunk's texture runs for each replay run;
+both are unmeasured CPU costs. Evaluate after Task 5 parity/scene measurements.
+
+Perf opportunities: (1) cache per-chunk replay resource validation instead of scanning all texture runs for every
+fragment (GameSceneLegacyItemCache.cs:194); (2) use stronger chunk stamps to reduce final per-served signature checks
+(GameSceneLegacyItemCache.cs:156); (3) existing 72 B GPU cache entries do not fill exact pool byte classes, so large
+returned entry arrays are dropped (GameSceneGpuItemCache.cs:28). Out of this task's GPU scope; reusable production-type
+pool tests replace test-only wrapper registrations while preserving dense Legacy reuse coverage.
+
+Deferred evidence: queue/state/culling tests are CPU helper tests, not live scene integration. Task 5 still owns native
+uploads/no-upload, device recreation/disposal, resident-to-transient state restoration on all drivers, scene culling,
+picking/lights/visual parity and base-vs-branch whole-frame allocations. No acceptance timing or upload-saving claim.
