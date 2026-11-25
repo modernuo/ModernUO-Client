@@ -774,6 +774,8 @@ struct CotProbeOut
     nointerpolation float4 cot : TEXCOORD0;
     nointerpolation float2 anchor : TEXCOORD1;
     nointerpolation float mask : TEXCOORD2;
+    nointerpolation uint packed : TEXCOORD3;
+    nointerpolation uint fragmentControl : TEXCOORD4;
 };
 CotProbeOut VSCotProbe(uint vid : SV_VertexID, uint iid : SV_InstanceID)
 {
@@ -796,9 +798,23 @@ CotProbeOut VSCotProbe(uint vid : SV_VertexID, uint iid : SV_InstanceID)
     uint m1 = CotModeOf(p.inst, a1, mode, blend, 1u, t1);
     o.mask = emitted ? ((CotPassMatches(t0, m0, 0u) ? 1u : 0u) | (CotPassMatches(t1, m1, 1u) ? 2u : 0u)) / 255.0 : 0.0;
     o.cot = float4(CotCenterX, CotCenterY, CotRadius, CotGradient != 0 && emitted && CotEligible(p.inst) ? 1.0 : 0.0);
+    o.fragmentControl = p.pad.y >= 2.0 ? 1u : 0u;
+    o.packed = 0;
+    if (o.fragmentControl != 0)
+    {
+        uint pass = (uint)p.pad.y - 2u;
+        o.cot.w = pass == 0u ? m0 : m1;
+        o.mask = emitted && (pass == 0u ? CotPassMatches(t0, m0, 0u) : CotPassMatches(t1, m1, 1u)) ? 1.0 : 0.0;
+        o.packed = (mode << 12) | ((pass == 0u ? a0 : a1) << 16);
+    }
     return o;
 }
 float4 PSCotProbe(CotProbeOut i) : SV_Target0
 {
+    if (i.fragmentControl != 0)
+    {
+        if (i.mask == 0.0) discard;
+        return Finish(float3(1, 1, 1), i.packed, CotAlpha(float4(i.anchor, 0, 1), i.cot));
+    }
     return float4(GradientScalar(i.anchor, i.cot.xy, i.cot.z), i.cot.w, i.mask, 1);
 }

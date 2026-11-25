@@ -119,3 +119,24 @@ public class CotGradientPassTests
     }
 
 }
+
+public class CotGradientWalkOptionsTests
+{
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void ProductionAndCheckerOptionsCoverStaticsAndMultis(bool stumps, bool hideVegetation)
+    {
+        foreach (bool multi in new[] { false, true })
+        foreach (bool movable in new[] { false, true })
+        {
+            Assert.Equal(!(stumps && (!multi || !movable)),
+                ClassicUO.Game.Scenes.GameScene.StaticLikeOptionsVisible(multi, movable, true, false, stumps, hideVegetation));
+            Assert.Equal(!(hideVegetation && !movable),
+                ClassicUO.Game.Scenes.GameScene.StaticLikeOptionsVisible(multi, movable, false, true, stumps, hideVegetation));
+            Assert.True(ClassicUO.Game.Scenes.GameScene.StaticLikeOptionsVisible(multi, movable, false, false, stumps, hideVegetation));
+        }
+    }
+}

@@ -41,6 +41,7 @@ namespace ClassicUO.Game.Scenes
             private readonly byte[] _expectedAlpha = new byte[Uo.Render.Renderer.CotProbeCapacity];
             private readonly byte[] _expectedMask = new byte[Uo.Render.Renderer.CotProbeCapacity];
             private readonly bool[] _nearBoundary = new bool[Uo.Render.Renderer.CotProbeCapacity];
+            private readonly bool[] _fragmentControl = new bool[Uo.Render.Renderer.CotProbeCapacity];
             private readonly bool[] _expected = new bool[Uo.Render.Renderer.CotProbeCapacity];
             private readonly bool[] _overlap = new bool[Uo.Render.Renderer.CotProbeCapacity];
             private readonly string[] _ids = new string[Uo.Render.Renderer.CotProbeCapacity];
@@ -51,6 +52,39 @@ namespace ClassicUO.Game.Scenes
             private Uo.Render.Renderer _renderer;
             private int _passErrors;
             private int _candidates, _flags, _faded, _flagFaded, _overlaps, _baked, _dynamic;
+
+            private static readonly string[] FragmentControlNames = MakeFragmentControlNames();
+            private static string[] MakeFragmentControlNames()
+            {
+                var names = new string[36];
+                for (int n = 0; n < names.Length; n++) names[n] = $"fragment-control kind={n / 12} pass={n / 6 % 2} point={n % 6}";
+                return names;
+            }
+
+            private void AddFragmentControls(FrameUniforms u)
+            {
+                // Independent known cubic values: centre, quantized zero, low end, half radius, edge, exterior.
+                ReadOnlySpan<float> ratios = [0, 0.125f, 0.25f, 0.5f, 1, 1.125f];
+                ReadOnlySpan<byte> scalars = [0, 0, 3, 31, 255, 255];
+                for (int kind = 0; kind < 3; kind++)
+                for (int pass = 0; pass < 2; pass++)
+                for (int point = 0; point < ratios.Length; point++)
+                {
+                    if (_count == _inputs.Length) { _overflow++; return; }
+                    var instance = new SpriteInstance { Whf = SpriteInstance.PackWhf(44, 80, 0), Light = SpriteInstance.LightCot };
+                    instance.Alpha = kind == 0 ? (byte)255 : kind == 1 ? (byte)128 : (byte)192;
+                    if (kind == 1) instance.Light |= SpriteInstance.LightCotPreview;
+                    if (kind == 2) instance.Light |= SpriteInstance.LightCotOverride;
+                    _inputs[_count] = new CotProbeInput { Instance = instance,
+                        AnchorX = u.CotCenterX + u.CotRadius * ratios[point], AnchorY = u.CotCenterY,
+                        PadX = 1, PadY = 2 + pass };
+                    int alpha = kind == 2 ? 192 : kind == 1 ? (scalars[point] + 1) / 2 : scalars[point];
+                    bool covered = kind == 0 ? (pass == 0 ? ratios[point] >= 1 : ratios[point] < 1) : pass == 1;
+                    _expectedAlpha[_count] = covered ? (byte)alpha : (byte)0;
+                    _fragmentControl[_count] = true;
+                    _ids[_count++] = FragmentControlNames[(kind * 2 + pass) * 6 + point];
+                }
+            }
 
             public void Run(GameScene scene, GpuWorldRenderer gpu, Matrix matrix, WorldCamera cam, bool holding)
             {
@@ -69,6 +103,18 @@ namespace ClassicUO.Game.Scenes
                     if (generation != _generation) throw new InvalidOperationException("CoT checker generation lost");
                     for (int n = 0; n < count; n++)
                     {
+                        if (_fragmentControl[n])
+                        {
+                            // UNORM rounding of exact half bytes can choose either neighbour.
+                            int tolerance = _expectedAlpha[n] == 0 ? 0 : 1;
+                            for (int channel = 0; channel < 4; channel++)
+                                if (Math.Abs(_rgba[n * 4 + channel] - _expectedAlpha[n]) > tolerance)
+                                {
+                                    _passErrors++;
+                                    if (_passErrors <= 20) Log.Warn($"[cot-gradient-check] fragment {_ids[n]} channel={channel} GPU={_rgba[n * 4 + channel]} expected={_expectedAlpha[n]}");
+                                }
+                            continue;
+                        }
                         bool flag = _rgba[n * 4 + 1] == 255;
                         if (flag) { _flags++; if (_rgba[n * 4] < 255) _flagFaded++; if (_overlap[n]) _overlaps++; }
                         if (_rgba[n * 4 + 2] != _expectedMask[n])
@@ -140,8 +186,11 @@ namespace ClassicUO.Game.Scenes
                             && maxZ <= GPU_WALK_MAX_Z && !hidden;
                         if (obj is Static stat && !obj.InChunkMesh)
                             accepted &= IsFoliageVisibleAtSeason(ref data, scene._world.Season)
-                                && !(data.IsFoliage && profile.TreeToStumps)
-                                && !(!data.IsMultiMovable && stat.IsVegetation && profile.HideVegetation);
+                                && StaticLikeOptionsVisible(false, data.IsMultiMovable, data.IsFoliage,
+                                    stat.IsVegetation, profile.TreeToStumps, profile.HideVegetation);
+                        else if (obj is Multi multi)
+                            accepted &= StaticLikeOptionsVisible(true, data.IsMultiMovable, data.IsFoliage,
+                                multi.IsVegetation, profile.TreeToStumps, profile.HideVegetation);
                         if (scene._vmRing && scene._vmWalk && !ViewMargin.InView((int)sx, (int)sy,
                             scene._viewMinPixel.X, scene._viewMinPixel.Y, scene._viewMaxPixel.X, scene._viewMaxPixel.Y))
                         {
@@ -207,6 +256,7 @@ namespace ClassicUO.Game.Scenes
                         if (expected && listed && emitted && !_disk.ContainsKey(gi)) _dropped++;
                         if (_count == _inputs.Length) { _overflow++; continue; }
                         _inputs[_count] = new CotProbeInput { Instance = instance, AnchorX = anchor.X, AnchorY = anchor.Y, PadX = force ? 1 : 0, PadY = emitted ? 1 : 0 };
+                        _fragmentControl[_count] = false;
                         _expected[_count] = expected;
                         _expectedAlpha[_count] = scalar;
                         _expectedMask[_count] = emitted && instance.Alpha != 0 && !world.ZHidden(instance, force) ? (byte)CotGradient.PassMask(instance, expected) : (byte)0;
@@ -226,11 +276,14 @@ namespace ClassicUO.Game.Scenes
                         Instance = new SpriteInstance { Whf = SpriteInstance.PackWhf(44, 44,
                             SpriteInstance.FlagLit | SpriteInstance.FlagZTest | SpriteInstance.FlagStretch), Light = 0xAAAAAAAAu }, PadX = 1, PadY = 1
                     };
+                    _fragmentControl[_count] = false;
                     _expected[_count] = false;
                     _expectedMask[_count] = 1;
                     _expectedAlpha[_count] = 255;
                     _ids[_count++] = "lit-land-control";
                 }
+                if (collect && world.CotCheckUniforms.CotGradient != 0 && world.CotCheckUniforms.CotRadius > 0)
+                    AddFragmentControls(world.CotCheckUniforms);
                 if (collect && _count > 0)
                 {
                     _generation = scene._drawFrame;

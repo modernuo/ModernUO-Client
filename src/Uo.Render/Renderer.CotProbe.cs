@@ -110,7 +110,13 @@ public sealed unsafe partial class Renderer
 
     void DisposeCotProbe()
     {
-        if (_cotProbeFence != IntPtr.Zero) { WaitAndReleaseFence(_cotProbeFence, "CoT probe"); _cotProbeFence = IntPtr.Zero; }
+        if (_cotProbeFence != IntPtr.Zero)
+        {
+            // Device loss must not strand the probe or the rest of Renderer.Dispose.
+            try { WaitAndReleaseFence(_cotProbeFence, "CoT probe"); }
+            catch (GpuFenceException e) { Console.Error.WriteLine("renderer dispose: " + e.Message); }
+            finally { _cotProbeFence = IntPtr.Zero; }
+        }
         if (_cotProbeTexture != IntPtr.Zero) SDL_ReleaseGPUTexture(Device, _cotProbeTexture);
         if (_cotProbeBuffer != IntPtr.Zero) SDL_ReleaseGPUBuffer(Device, _cotProbeBuffer);
         if (_cotProbeUpload != IntPtr.Zero) SDL_ReleaseGPUTransferBuffer(Device, _cotProbeUpload);
