@@ -697,9 +697,10 @@ namespace ClassicUO.Game.Scenes
             // the draws don't change the list (the List enumerator this loop used would have thrown)
             ReadOnlySpan<GameObject> list = CollectionsMarshal.AsSpan(renderList);
 
+            bool emitResidentRuns = residentRuns && cached != null && cached.HasLegacyItemRuns;
             for (int i = 0; i <= list.Length; i++)
             {
-                if (residentRuns && cached != null) done += cached.EmitLegacyItemRuns(batcher, i);
+                if (emitResidentRuns) done += cached.EmitLegacyItemRuns(batcher, i);
                 if (i == list.Length) break;
                 GameObject obj = list[i];
                 LegacySpriteSink.Prefetch(list, i);

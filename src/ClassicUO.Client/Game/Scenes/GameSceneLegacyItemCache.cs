@@ -182,6 +182,8 @@ namespace ClassicUO.Game.Scenes
 #endif
         }
 
+        internal bool HasLegacyItemRuns => _legacyItemRuns.Count != 0;
+
         internal int EmitLegacyItemRuns(UltimaBatcher2D batcher, int insertAt)
         {
             int done = 0;

@@ -887,11 +887,17 @@ namespace ClassicUO.Game.Scenes
             // reads the list from its head. A single-object walk (single: the Gpu prepare's item cache serves a tile's items
             // and walks its mobiles, effects and walked-alone items one by one, GameSceneGpuItemCache) never merges and ends
             // after obj.
-            int legacyTile = (obj.X & 7) * 8 + (obj.Y & 7);
-            LegacyItemCache legacyCache = _legacyItemsOn ? chunk.LegacyItems : null;
-            int legacyCursor = legacyCache?.TileStart[legacyTile] ?? 0;
-            int legacyEnd = legacyCache?.TileStart[legacyTile + 1] ?? 0;
-            bool legacyReady = legacyCache != null && LegacyItemTileReady(chunk, legacyTile);
+            int legacyTile = 0, legacyCursor = 0, legacyEnd = 0;
+            LegacyItemCache legacyCache = null;
+            bool legacyReady = false;
+            if (_legacyItemsOn)
+            {
+                legacyTile = (obj.X & 7) * 8 + (obj.Y & 7);
+                legacyCache = chunk.LegacyItems;
+                legacyCursor = legacyCache?.TileStart[legacyTile] ?? 0;
+                legacyEnd = legacyCache?.TileStart[legacyTile + 1] ?? 0;
+                legacyReady = legacyCache != null && LegacyItemTileReady(chunk, legacyTile);
+            }
             bool merged = mergeTile;
             obj = TileWalk.StartTile(obj, chunk, merged, single, out TileWalk tileWalk, out TileListObject list);
 
