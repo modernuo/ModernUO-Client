@@ -61,6 +61,7 @@ namespace ClassicUO.Game.Scenes
         public bool TryBuildItem(Item item, in ItemSpriteInput input, ItemSpriteExtract extract, ILegacySpriteSource source,
             bool hasAnims, int anchorX, int anchorY, float depth, bool rangeOn, int viewRange)
         {
+            if (!Exact(anchorX) || !Exact(anchorY)) return false;
             if (!extract.Select(in input, hasAnims, anchorX, anchorY, depth) || extract.Selected.IsEmpty) return false;
             ReadOnlySpan<DynamicSprite> sprites = extract.Selected;
             Invalidate();
@@ -74,7 +75,8 @@ namespace ClassicUO.Game.Scenes
             {
                 for (int i = 0; i < sprites.Length; i++)
                 {
-                    if (sprites[i].Kind != DynamicSpriteKind.Art || !LegacySpriteResolve.Resolve(source, in sprites[i], out LegacyDraw draw) ||
+                    if (sprites[i].Kind != DynamicSpriteKind.Art || !ExactCorners(in sprites[i], source) ||
+                        !LegacySpriteResolve.Resolve(source, in sprites[i], out LegacyDraw draw) ||
                         !TryBuild(in draw, out Instances[first + i]))
                     {
                         return false;
@@ -129,6 +131,19 @@ namespace ClassicUO.Game.Scenes
             entry.Light = extract.Light;
             entry.LightX = extract.LightX; entry.LightY = extract.LightY;
             return true;
+        }
+
+        private static bool ExactCorners(in DynamicSprite sprite, ILegacySpriteSource source)
+        {
+            // Resolve converts to Vector2: check integer corners first, including the placeholder's draw offset.
+            Rectangle uv = source.Art(sprite.Id).UV;
+            long x = sprite.X, y = sprite.Y;
+            if ((sprite.Flags & DynamicSpriteFlags.MissingArt) != 0)
+            {
+                x -= (uv.Width >> 1) - 22;
+                y -= uv.Height - 44;
+            }
+            return Exact(x) && Exact(y) && Exact(x + uv.Width) && Exact(y + uv.Height);
         }
 
         private static bool TryBuild(in LegacyDraw draw, out LegacySpriteInstance instance)

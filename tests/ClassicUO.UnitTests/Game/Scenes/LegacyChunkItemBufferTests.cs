@@ -68,6 +68,48 @@ namespace ClassicUO.UnitTests.Game.Scenes
             Assert.Equal(allocated, LargeBufferPool.AllocatedBytes);
         }
 
+        [Theory]
+        [InlineData(-16777217, 300)]
+        [InlineData(700, -16777217)]
+        [InlineData(16777217, 300)]
+        [InlineData(700, 16777217)]
+        public void OriginalIntegerOutsideExactDomainFallsBack(int x, int y)
+        {
+            var world = new World();
+            var item = LegacyChunkItemEligibilityTests.Ground(world, new Chunk(world));
+            var (arts, _) = DynamicSpriteTests.ArtFixture();
+            var extract = new ItemSpriteExtract(arts, null);
+            var atlas = new Atlas();
+            var input = DynamicSpriteTests.ItemCase("plain");
+            using var cache = new LegacyItemCache();
+            Assert.False(cache.TryBuildItem(item, in input, extract, atlas, false, x, y, 456f, false, 18));
+            Assert.Equal(0, cache.InstanceCount);
+            Assert.Equal(0, cache.RunCount);
+            Assert.Equal(0, cache.Count);
+            if (x == -16777217)
+            {
+                var batcher = QuadBatcher(out var vertices);
+                extract.SelectDraw(batcher, atlas, in input, false, x - (-16777216), y, 456f);
+                Assert.Equal(-1f, vertices[0].Position0.X);
+            }
+        }
+
+        [Fact]
+        public void PlaceholderIntegerOffsetOutsideExactDomainFallsBack()
+        {
+            var world = new World();
+            var item = LegacyChunkItemEligibilityTests.Ground(world, new Chunk(world));
+            var (arts, _) = DynamicSpriteTests.ArtFixture();
+            var extract = new ItemSpriteExtract(arts, null);
+            var atlas = new Atlas();
+            atlas.Info.UV.Width = 46; // Placeholder subtracts one from the integer X before converting to float.
+            var input = DynamicSpriteTests.ItemCase("missing");
+            using var cache = new LegacyItemCache();
+            Assert.False(cache.TryBuildItem(item, in input, extract, atlas, false, -16777216, 300, 456f, false, 18));
+            Assert.Equal(0, cache.InstanceCount);
+            Assert.Equal(0, cache.RunCount);
+        }
+
         [Fact]
         public void InPlaceBuildMatchesOldQuad()
         {
