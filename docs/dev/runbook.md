@@ -89,6 +89,8 @@ dotnet build <repo>/src/Uo.Render/Uo.Render.csproj -c Release -p:CompileShaders=
 
 It rewrites the compiled files and `Shaders/compiled/<name>.hlsl.sha256`, the SHA-256 of each source with CR removed. The build fails if either compiler is missing. Commit the compiled files and hash files with the source change. `ShaderBundleTests` fails when a source no longer matches its stored hash, and when `Uo.Render` does not embed both formats.
 
+The Legacy renderer's `src/MUOC.Renderer/shaders/IsometricWorld.fxc` is a separate, FNA effect. Regenerate it only with the repo-local `src/MUOC.Renderer/shaders/fxc.exe` (9.29.952.3111); the Windows Kits `fxc` produces different bytes even for the unchanged shader.
+
 ## Convert a UO install into a pack
 
 The converter is `tools/Uo.Converter`. Full conversion:
@@ -285,6 +287,7 @@ Checkers compare a new path with the old one and log mismatches. Do not measure 
 | `MUOC_ANIM_SYNC=1`, `MUOC_ART_SYNC=1`, `MUOC_CHUNK_SYNC=1` | Decode animations, art or map chunks synchronously |
 | `MUOC_MOBILE_STRIP_CHECK=1` | Dev. Checker of `mobile_strip_order`: every split (with the switch off too) against the old add; MISMATCH when the near rows would draw later than before or, without a wall rule moving them, outside (0.5, 1); summary every 5 s with the switch state |
 | `MUOC_VIEW_MARGIN_WHATIF=1` | Dev. With FrameStats on, `view_margin_cull`, `view_margin_walk` and `view_margin_body` count what they would leave out while switched off (FrameStats `vm_margin_*`, `vm_ring_*`, `vm_body_mobiles_skipped`). Leave it unset in timing runs: the counting runs the switch's decision every frame |
+| `MUOC_LEGACY_INSTANCED_CHECK=1` | Dev. Checker of `legacy_instanced_sprites`: every call routed to the instance path also builds the old quad, expands the instance and compares the bytes (expected identical); logs at most 20 mismatches (texture size, source and destination rectangles, hue, both vertex sets) and a summary every 5 s with the checked and mismatch counts |
 | `MUOC_RENDERER_PROBE_FAIL=device\|world`, `MUOC_RENDERER_LEGACY_DRIVER=OpenGL` | Force the renderer selection fallbacks for testing |
 | `MUOC_SIMULATE_DEVICE_LOST=<s>`, `MUOC_DEVICE_LOST_NOEXIT=1` | Device-loss handler tests |
 | `MUOC_POOL_AUDIT=1`, `MUOC_GUMP_BUDGET_CHECK=1`, `MUOC_GUMP_DECODE_BUDGET=1\|0` | Dev. Buffer pool audit, gump decode budget checker and switch override ([buffer-pools.md](buffer-pools.md)) |

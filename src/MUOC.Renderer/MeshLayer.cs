@@ -351,6 +351,11 @@ namespace MUOC.Renderer
                     SetDataOptions.Discard
                 );
             }
+
+            if (UltimaBatcher2D.CollectFrameStats)
+            {
+                UltimaBatcher2D.FrameMeshBuildBytes += Count * PositionNormalTextureColor4.SIZE_IN_BYTES;
+            }
         }
 
         /// <summary>
@@ -458,6 +463,11 @@ namespace MUOC.Renderer
                     SetDataOptions.Discard
                 );
             }
+
+            if (UltimaBatcher2D.CollectFrameStats)
+            {
+                UltimaBatcher2D.FrameMeshIndexBytes += VisibleSpriteCount * 6 * sizeof(short);
+            }
         }
 
         /// <summary>
@@ -479,6 +489,11 @@ namespace MUOC.Renderer
                     Count * PositionNormalTextureColor4.SIZE_IN_BYTES,
                     SetDataOptions.Discard
                 );
+            }
+
+            if (UltimaBatcher2D.CollectFrameStats)
+            {
+                UltimaBatcher2D.FrameMeshAlphaBytes += Count * PositionNormalTextureColor4.SIZE_IN_BYTES;
             }
         }
 

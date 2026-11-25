@@ -1527,6 +1527,10 @@ namespace MUOC.Game.Scenes
                 return false;
             }
 
+#if MUOC_DEVTOOLS
+            LegacyInstancedSprites.Summary();
+#endif
+
             if (CheckDeathScreen(batcher))
             {
                 return true;

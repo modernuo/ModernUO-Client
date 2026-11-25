@@ -313,6 +313,8 @@ namespace MUOC.Game.Scenes
 
         public int DrawRenderLists(UltimaBatcher2D batcher, sbyte maxGroundZ)
         {
+            // legacy_instanced_sprites: this overload is the UI pass and the UI controls' child lists; it stays on quads. Only the
+            // chunk overload (the world pass) requests instances.
             int result = DrawRenderList(batcher, _tiles, maxGroundZ) +
                    DrawRenderList(batcher, _stretchedTiles, maxGroundZ) +
                    DrawRenderList(batcher, _statics, maxGroundZ) +
@@ -349,51 +351,63 @@ namespace MUOC.Game.Scenes
                 result += DrawMeshLayer(batcher, chunk.Mesh.Land);
             batcher.ResetWorldOffset();
 
-            // Draw excluded land tiles (animated water, etc.)
-            result += DrawRenderList(batcher, _tiles, maxGroundZ);
-            result += DrawRenderList(batcher, _stretchedTiles, maxGroundZ);
-
-            // Draw chunk mesh statics from GPU buffers with per-frame visibility
-            batcher.SetWorldOffset(offsetX, offsetY);
-            foreach (var chunk in visibleChunks)
-                result += DrawMeshLayer(batcher, chunk.Mesh.Statics);
-            batcher.ResetWorldOffset();
-
-            // Draw excluded statics + animations + effects. T7b: mobiles and items through the sink, at the same list position
-            // (LegacySpriteSink); T7b part 3: effects through EffectSpriteSink
-            LegacySpriteSink.BeginFrame();
-            LegacyGeoDepth.BeginFrame(offsetX, offsetY);
-#if MUOC_DEVTOOLS
-            GoldenCapture.BeginLegacy(batcher);
-#endif
+            // legacy_instanced_sprites: the lists from here are the world (the mesh layers draw from GPU buffers); the finally clears it
+            batcher.InstancedSprites = LegacyInstancedSprites.RequestFor(true);
 
             try
             {
-                result += DrawWorldRenderList(batcher, _statics, maxGroundZ) +
-                       DrawWorldRenderList(batcher, _animations, maxGroundZ) +
-                       DrawEffectRenderList(batcher, _effects, maxGroundZ);
+                // Draw excluded land tiles (animated water, etc.)
+                result += DrawRenderList(batcher, _tiles, maxGroundZ);
+                result += DrawRenderList(batcher, _stretchedTiles, maxGroundZ);
 
-                if (_transparentObjects.Count > 0 || _gumpSprites.Count > 0 || _gumpTexts.Count > 0)
-                {
-                    //batcher.SetStencil(DepthStencilState.DepthRead);
-                    result += DrawWorldRenderList(batcher, _transparentObjects, maxGroundZ);
+                // Draw chunk mesh statics from GPU buffers with per-frame visibility
+                batcher.SetWorldOffset(offsetX, offsetY);
+                foreach (var chunk in visibleChunks)
+                    result += DrawMeshLayer(batcher, chunk.Mesh.Statics);
+                batcher.ResetWorldOffset();
+
+                // Draw excluded statics + animations + effects. T7b: mobiles and items through the sink, at the same list position
+                // (LegacySpriteSink); T7b part 3: effects through EffectSpriteSink
+                LegacySpriteSink.BeginFrame();
+                LegacyGeoDepth.BeginFrame(offsetX, offsetY);
 #if MUOC_DEVTOOLS
-                    if (GoldenCapture.Recording)
-                    {
-                        GoldenCapture.MarkLegacy(null);
-                    }
+                GoldenCapture.BeginLegacy(batcher);
 #endif
-                    result += DrawRenderListWithAtlas(batcher, _gumpSprites);
-                    result += DrawRenderListNoAtlas(batcher, _gumpTexts);
-                    //batcher.SetStencil(null);
+
+                try
+                {
+                    result += DrawWorldRenderList(batcher, _statics, maxGroundZ) +
+                           DrawWorldRenderList(batcher, _animations, maxGroundZ) +
+                           DrawEffectRenderList(batcher, _effects, maxGroundZ);
+
+                    if (_transparentObjects.Count > 0 || _gumpSprites.Count > 0 || _gumpTexts.Count > 0)
+                    {
+                        //batcher.SetStencil(DepthStencilState.DepthRead);
+                        result += DrawWorldRenderList(batcher, _transparentObjects, maxGroundZ);
+#if MUOC_DEVTOOLS
+                        if (GoldenCapture.Recording)
+                        {
+                            GoldenCapture.MarkLegacy(null);
+                        }
+#endif
+                        result += DrawRenderListWithAtlas(batcher, _gumpSprites);
+                        result += DrawRenderListNoAtlas(batcher, _gumpTexts);
+                        //batcher.SetStencil(null);
+                    }
+                }
+                finally
+                {
+                    // first, so an exception in the capture or sink cleanup cannot leave instances on for the UI
+                    batcher.InstancedSprites = LegacyInstancedSprites.RequestFor(false);
+#if MUOC_DEVTOOLS
+                    GoldenCapture.EndLegacy(batcher);
+#endif
+                    LegacySpriteSink.EndFrame();
                 }
             }
             finally
             {
-#if MUOC_DEVTOOLS
-                GoldenCapture.EndLegacy(batcher);
-#endif
-                LegacySpriteSink.EndFrame();
+                batcher.InstancedSprites = LegacyInstancedSprites.RequestFor(false);
             }
 
             return result;
@@ -631,8 +645,14 @@ namespace MUOC.Game.Scenes
                     float depth = obj.CalculateDepthZ();
                     // clip-4: the land views' shapes with depth_model on (nothing with it off)
                     LegacyGeoDepth.BeginView(batcher, obj);
+                    int queued = UltimaBatcher2D.CollectFrameStats ? batcher.SpritesQueued : 0;
                     bool drawn = obj.Draw(batcher, obj.RealScreenPosition.X, obj.RealScreenPosition.Y, depth);
                     batcher.EndGeo();
+
+                    if (UltimaBatcher2D.CollectFrameStats)
+                    {
+                        CountSprites(batcher, obj, queued);
+                    }
 
                     if (drawn)
                     {
@@ -657,9 +677,16 @@ namespace MUOC.Game.Scenes
                     GoldenCapture.MarkLegacy(obj);
                 }
 #endif
+                int queued = UltimaBatcher2D.CollectFrameStats ? batcher.SpritesQueued : 0;
+
                 if (obj.Z <= maxGroundZ && EffectSpriteSink.DrawLegacy(batcher, Unsafe.As<GameEffect>(obj), obj.CalculateDepthZ()))
                 {
                     done++;
+                }
+
+                if (UltimaBatcher2D.CollectFrameStats)
+                {
+                    CountSprites(batcher, obj, queued);
                 }
             }
 
@@ -683,13 +710,44 @@ namespace MUOC.Game.Scenes
                     GoldenCapture.MarkLegacy(obj);
                 }
 #endif
+                int queued = UltimaBatcher2D.CollectFrameStats ? batcher.SpritesQueued : 0;
+
                 if (obj.Z <= maxGroundZ && LegacySpriteSink.Draw(batcher, obj, obj.CalculateDepthZ()))
                 {
                     done++;
                 }
+
+                if (UltimaBatcher2D.CollectFrameStats)
+                {
+                    CountSprites(batcher, obj, queued);
+                }
             }
 
             return done;
+        }
+
+        // legacy-sprite-split (FrameStats leg_spr_*): which kinds of world object the batcher's per-frame sprites come from,
+        // to size a Legacy vertex cache (static kinds can be kept between frames, mobiles cannot)
+        internal static int SpriteKind(GameObject obj) => obj switch
+        {
+            Land => 0,
+            Static or Multi => 1,
+            Item item => item.IsCorpse ? 3 : 2,
+            Mobile => 4,
+            GameEffect => 5,
+            _ => 6
+        };
+
+        private static void CountSprites(UltimaBatcher2D batcher, GameObject obj, int queued)
+        {
+            int n = batcher.SpritesQueued - queued;
+
+            if (n > 0)
+            {
+                int kind = SpriteKind(obj);
+                UltimaBatcher2D.FrameSpriteSplit[kind] += n;
+                UltimaBatcher2D.FrameObjectSplit[kind]++;
+            }
         }
 
         private static int DrawRenderListWithAtlas(UltimaBatcher2D batcher, List<GumpCommand> renderList)
