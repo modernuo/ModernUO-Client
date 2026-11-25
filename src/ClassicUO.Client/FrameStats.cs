@@ -295,6 +295,11 @@ namespace ClassicUO
         LegQuadSprites,
         LegPathSwitches,
         LegInstBytes,
+        LegResidentItems,
+        LegResidentSprites,
+        LegResidentRuns,
+        LegResidentSlices,
+        LegResidentUploadBytes,
         Count
     }
 
@@ -372,7 +377,8 @@ namespace ClassicUO
             "leg_spr_land", "leg_spr_static", "leg_spr_item", "leg_spr_corpse", "leg_spr_mobile", "leg_spr_effect", "leg_spr_other",
             "leg_spr_total", "mesh_build_bytes", "mesh_alpha_bytes", "mesh_index_bytes",
             "leg_obj_land", "leg_obj_static", "leg_obj_item", "leg_obj_corpse", "leg_obj_mobile", "leg_obj_effect", "leg_obj_other",
-            "leg_inst_sprites", "leg_quad_sprites", "leg_path_switches", "leg_inst_bytes" };
+            "leg_inst_sprites", "leg_quad_sprites", "leg_path_switches", "leg_inst_bytes",
+            "leg_resident_items", "leg_resident_sprites", "leg_resident_runs", "leg_resident_slices", "leg_resident_upload_bytes" };
 
         private static readonly long[] _start = new long[PHASES];
         private static readonly long[] _acc = new long[PHASES];

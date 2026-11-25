@@ -177,6 +177,7 @@ namespace ClassicUO.Game.Scenes
             int first, int count, int offsetX, int offsetY, int insertAt)
         {
             batcher.DrawResidentInstances(cache.Buffer, texture, first, count, offsetX, offsetY);
+            FrameStats.Inc(FrameCounter.LegResidentSlices);
 #if CUO_DEVTOOLS
             _legacyItemCheck?.ObserveSlice(cache, texture, first, count, offsetX, offsetY, insertAt);
 #endif
@@ -189,6 +190,7 @@ namespace ClassicUO.Game.Scenes
             int done = 0;
             while (_legacyItemRuns.Take(insertAt, out var run))
             {
+                FrameStats.Inc(FrameCounter.LegResidentRuns);
                 var cache = run.Cache;
                 // Split for late selection/atlas fallback at the exact item position, never regroup by texture.
                 int first = -1, end = -1;
@@ -239,6 +241,8 @@ namespace ClassicUO.Game.Scenes
                     }
                     if (UltimaBatcher2D.CollectFrameStats)
                     {
+                        FrameStats.Inc(FrameCounter.LegResidentItems);
+                        FrameStats.Add(FrameCounter.LegResidentSprites, entry.Count);
                         UltimaBatcher2D.FrameSpriteSplit[2] += entry.Count;
                         UltimaBatcher2D.FrameObjectSplit[2]++;
                     }

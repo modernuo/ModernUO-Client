@@ -264,6 +264,7 @@ namespace ClassicUO.Game.Scenes
                 if (UltimaBatcher2D.CollectFrameStats)
                 {
                     int bytes = InstanceCount * LegacySpriteInstance.SIZE_IN_BYTES;
+                    FrameStats.Add(FrameCounter.LegResidentUploadBytes, bytes);
                     UltimaBatcher2D.FrameUploadCalls++;
                     UltimaBatcher2D.FrameUploadBytes += bytes;
                     UltimaBatcher2D.FrameInstanceBytes += bytes;
