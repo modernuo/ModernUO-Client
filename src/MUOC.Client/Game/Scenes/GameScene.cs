@@ -722,6 +722,7 @@ namespace MUOC.Game.Scenes
             FrameStats.Inc(FrameCounter.PrepareRuns);
             _renderLists.Clear();
             _visibleChunks.Clear();
+            _occChunks.Clear();
 
             _foliageCount = 0;
             _drawFrame++;
@@ -850,6 +851,7 @@ namespace MUOC.Game.Scenes
             // Stopwatch.GetTimestamp a P/Invoke with a GC poll after it)
             bool chunkStamps = FrameStats.On && (_gpuWorld != null || FrameStats.Detail);
             int nTiles = 0;
+            int nFillChunks = 0, nWalkBand = 0, nHiddenBand = 0;
             // clip-4: meshes built with the other depth_model setting are rebuilt (their vertices carry the shapes or not)
             bool meshGeo = DepthModel.On;
             // wet_surface_depth changes only the geo meshes' wet flats
@@ -867,17 +869,30 @@ namespace MUOC.Game.Scenes
 
                     // perf-16/perf-18 world_fill_diamond: the tiles this fill walks and the (wider, Gpu) tiles its hidden pass
                     // visits. A chunk with neither can neither draw nor hide anything: no chunk-level work for it.
-                    ulong inWalk = FillDiamond.ChunkMasks(gpuFill, chunkX, chunkY, in diamond, out ulong inHidden);
+                    // the S band comes from the chunk's recorded Z range (GameSceneWalkChunkZ)
+                    ulong inWalk = ZBandChunkMasks(chunk, chunkX, chunkY, gpuFill, in diamond, out ulong inHidden, out bool zForce);
+
                     inWalk = WalkChunkMask(chunk, chunkX, chunkY, inWalk);
+#if MUOC_DEVTOOLS
+                    ulong fullWalk = inWalk;
+#endif
+                    // view_margin_walk: margin tiles only where an object can reach the view (GameSceneMarginWalk)
+                    inWalk = MarginWalkTiles(chunk, chunkX, chunkY, inWalk, out ulong ringWalk);
 
                     if (inHidden == 0)
                         continue;
+
+                    nFillChunks++;
+                    nWalkBand += System.Numerics.BitOperations.PopCount(inWalk);
+                    nHiddenBand += System.Numerics.BitOperations.PopCount(inHidden);
 
                     // Build chunk mesh if dirty
                     if (chunk.Mesh.IsDirty || chunk.Mesh.BuiltGeo != meshGeo || (meshGeo && chunk.Mesh.BuiltWet != meshWet) ||
                         (chunk.Mesh.AtlasEpoch != atlasEpoch && _gpuWorld == null && chunk.Mesh.HoldsFreedPage(atlasEpoch)))
                     {
                         chunk.Mesh.Build(chunk, _world, Client.Game.GraphicsDevice);
+                        // the rebuild drops the range's growth from objects that left or moved
+                        chunk.RecomputeWalkZ();
                         // the Gpu prepare's tile masks depend on InChunkMesh, and the chunk's alphas may still move
                         chunk.GpuMaskDirty = true;
                         chunk.GpuFreshSteps = GPU_FADE_STEPS;
@@ -974,14 +989,21 @@ namespace MUOC.Game.Scenes
                                 use_handles,
                                 GPU_WALK_MAX_Z,
                                 chunk,
-                                !full,
-                                _gpuSkipEnabled,
+                                !full || zForce,
+                                // view_margin_walk: a margin tile walked again after frames it was skipped has stale positions
+                                _gpuSkipEnabled || _vmWalk,
                                 false,
                                 (mergeCells & bit) != 0
                             );
                         }
                     }
 
+#if MUOC_DEVTOOLS
+                    if (ViewMargin.WalkCheck && _vmRing)
+                    {
+                        CheckMarginWalk(chunk, fullWalk, ringWalk);
+                    }
+#endif
                     if (chunkStamps)
                     {
                         FrameStats.Enter(FrameStats.NoBucket);
@@ -1035,6 +1057,9 @@ namespace MUOC.Game.Scenes
                 }
 
                 FrameStats.Add(FrameCounter.Tiles, nTiles);
+                FrameStats.Add(FrameCounter.FillChunks, nFillChunks);
+                FrameStats.Add(FrameCounter.WalkBandTiles, nWalkBand);
+                FrameStats.Add(FrameCounter.HiddenBandTiles, nHiddenBand);
             }
 
             if (FrameStats.Detail)

@@ -1,7 +1,3 @@
-// SPDX-License-Identifier: BSD-2-Clause
-// Copyright (c) 2025, andreakarasho
-// Copyright (c) 2026, ModernUO Development Team
-
 namespace MUOC.Game.Scenes
 {
     // perf-16 world_fill_diamond (FillDiamond): the fill's state for the diamond walk.
@@ -18,7 +14,11 @@ namespace MUOC.Game.Scenes
             bool gpu = _gpuWorld != null;
             FillDiamond.Bands b = FillDiamond.ComputeBands(_offset.X, _offset.Y, _minPixel, _maxPixel, gpu, _gpuView, gpu ? FillDiamond.MaxStaticArtHeight(_gpuArt) : 0);
 
-            if (!b.Equals(_diamondPrev))
+            _zbandOcc = LightOcclusion.Enabled || LightOcclusion.Check;
+            _fillSeq++;
+
+            // the per-chunk S bands move with the raw edges, which can move inside a tile of the full band
+            if (!b.Equals(_diamondPrev) || !b.Walk.RawEquals(in _diamondPrev.Walk) || !b.Hidden.RawEquals(in _diamondPrev.Hidden))
             {
                 UpdateDrawPosition = true;
             }

@@ -245,9 +245,31 @@ namespace MUOC
         MobSelectMisses,
         MobEmitMisses,
         MobLegacyMisses,
-        // bytes the session timeline's own log lines allocated this frame (its slow-frame line runs once per frame over 8 ms);
-        // left out of alloc_bytes and alloc_per_frame
+        // bytes the session timeline's own work allocated this frame (formatting a window's slow-frame dump); left out of alloc_bytes and alloc_per_frame
         StatsSelfAlloc,
+        // drains this frame that stopped at a cap with data still queued on the socket: by the byte cap, the packet cap, the time
+        // cap, and the bytes waiting after it (how often a busy scene chunks packet processing)
+        NetCapBytes,
+        NetCapPackets,
+        NetCapTime,
+        NetCapWaiting,
+        // vm-legacy (view_margin, Legacy walk): chunk-mesh sprites with their anchor in the margin, those of them whose quad
+        // misses the view (left out under view_margin_cull), and render-list entries with their anchor in the margin
+        VmMarginMesh,
+        VmMarginCulled,
+        VmMarginList,
+        // vm-walk (view_margin_walk, both renderers): margin tiles of the walk's mask left out (or that would be, switch off, with MUOC_VIEW_MARGIN_WHATIF=1),
+        // margin objects of walked tiles left out by their box
+        VmRingTilesSkipped,
+        VmRingObjectsSkipped,
+        // vm-body (view_margin_body): mobiles of the walk left out by their body's reach (or that would be, switch off, with MUOC_VIEW_MARGIN_WHATIF=1)
+        VmBodyMobilesSkipped,
+        // zband (per-chunk Z band): chunks given chunk-level work by the fill, tiles in the walk's and the hidden pass's bands,
+        // and walked objects culled by their anchor's y
+        FillChunks,
+        WalkBandTiles,
+        HiddenBandTiles,
+        CullY,
         Count
     }
 
@@ -318,7 +340,10 @@ namespace MUOC
             "lights_masked", "light_occluders", "light_flushes", "light_draw_calls", "light_search_us", "light_mask_us",
             "lo_cache_hits", "lo_cache_misses", "lo_bakes", "lo_bake_draws", "lo_rebakes", "lo_rebakes_s",
             "mwo_scans", "mwo_tiles", "mwo_objects", "mwo_cache_hits", "mwo_empty",
-            "mob_select_hits", "mob_select_misses", "mob_emit_misses", "mob_legacy_misses", "stats_self_alloc" };
+            "mob_select_hits", "mob_select_misses", "mob_emit_misses", "mob_legacy_misses", "stats_self_alloc",
+            "net_cap_bytes", "net_cap_packets", "net_cap_time", "net_cap_waiting",
+            "vm_margin_mesh", "vm_margin_culled", "vm_margin_list", "vm_ring_tiles_skipped", "vm_ring_objects_skipped", "vm_body_mobiles_skipped",
+            "fill_chunks", "walk_band_tiles", "hidden_band_tiles", "cull_y" };
 
         private static readonly long[] _start = new long[PHASES];
         private static readonly long[] _acc = new long[PHASES];
@@ -340,6 +365,7 @@ namespace MUOC
         private static TimeSpan _pauseStart;
         private static bool _recording;
         private static string _tag = "";
+        private static int _tagId;
         private static int _windowIndex;
 
         private static T[][] CreateArrays<T>(int n)
@@ -434,6 +460,17 @@ namespace MUOC
             }
         }
 
+        /// <summary>A network drain's cap result (<see cref="Network.NetClient.LastDrainCap"/>: 0 none, 1 bytes, 2 packets, 3 time) and
+        /// the socket bytes still waiting after it.</summary>
+        public static void NoteDrainCap(int cap, int waiting)
+        {
+            if (On && cap != 0)
+            {
+                _cur[(int)FrameCounter.NetCapBytes + cap - 1]++;
+                _cur[(int)FrameCounter.NetCapWaiting] = waiting;
+            }
+        }
+
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static void Inc(FrameCounter counter)
         {
@@ -499,6 +536,7 @@ namespace MUOC
         public static void StartWindow(string tag)
         {
             _tag = tag ?? "";
+            _tagId = SlowFrameStats.TagId(_tag);
             _recording = true;
             _windowStart = 0;
             // [gc] lines cover collections from here on, not ones from before the window
@@ -716,6 +754,7 @@ namespace MUOC
                 if (_sessionStart != 0)
                 {
                     // logout or disconnect: the next login starts a new timeline, and its first frames are login frames again
+                    FlushSlowFrames("session");
                     Log.Info("[gcs] session ended");
                     _sessionStart = 0;
                     WorldShown = false;
@@ -789,7 +828,7 @@ namespace MUOC
 
             if (frameMs > 8 && afterReport)
             {
-                Log.Info(string.Format(inv, "[gcs] +{0:0.00}s slow frame {1:0.00} ms, after a window report (not counted)", t, frameMs));
+                SlowFrameStats.NoteAfterReport();
             }
             else if (frameMs > 8)
             {
@@ -803,7 +842,9 @@ namespace MUOC
                     _sessionSlowPlayMax = Math.Max(_sessionSlowPlayMax, frameMs);
                 }
 
-                Log.Info(string.Format(inv, "[gcs] +{0:0.00}s slow frame {1:0.00} ms, {2}, tag {3}", t, frameMs, kind, _recording ? _tag : "-"));
+                // in memory, formatted by FlushSlowFrames (window report, summary, session end, exit): a log line here ran a
+                // string.Format and a locked console write on the game thread for every slow frame
+                SlowFrameStats.Record(t, frameMs, !held ? SlowFrameKind.Play : WorldShown ? SlowFrameKind.Held : SlowFrameKind.Login, _recording ? _tagId : 0);
             }
 
             if (t >= _sessionNextSummary && _sessionNextSummary <= 60)
@@ -811,6 +852,7 @@ namespace MUOC
                 Log.Info(string.Format(inv, "[gcs] summary +{0}s: collections {1} (gen1+ {2}, gen2 {3}), pause {4:0.0} ms; in play frames {5} ({6:0.0} ms); frames over 8 ms: play {7} (max {8:0.0} ms), held or login {9}",
                     _sessionNextSummary, _sessionGcs, _sessionGc1, _sessionGc2, _sessionPause, _sessionGcsPlay, _sessionPausePlay, _sessionSlowPlay, _sessionSlowPlayMax, _sessionSlowHeld));
                 _sessionNextSummary += 20;
+                FlushSlowFrames("session");
             }
 
             if (t >= _sessionNextPools)
@@ -968,8 +1010,28 @@ namespace MUOC
             Array.Clear(_cur, (int)FrameCounter.Tiles, COUNTERS - (int)FrameCounter.Tiles);
         }
 
+        // The slow frames since the last flush as text; runs in the window report, a summary, a session end and at process exit
+        private static void FlushSlowFrames(string scope)
+        {
+            var sb = new StringBuilder(1024);
+
+            if (SlowFrameStats.Flush(sb, scope))
+            {
+                Log.Info(sb.ToString());
+            }
+        }
+
+        private static bool _exitHooked;
+
         private static void Report(long now)
         {
+            if (!_exitHooked)
+            {
+                _exitHooked = true;
+                AppDomain.CurrentDomain.ProcessExit += (_, _) => FlushSlowFrames("exit");
+            }
+
+            FlushSlowFrames("window");
             _sessionAfterReport = true;
             double seconds = (now - _windowStart) / (double)Stopwatch.Frequency;
             long allocTotal = GC.GetTotalAllocatedBytes() - _allocTotalStart - _allocSelfWindow;
@@ -1124,6 +1186,7 @@ namespace MUOC
             sb.Append(inv, $"  frame max {frameMax:0.00} ms, hitches >8 ms {hitch8}, >16 ms {hitch16}; without Present: max {cpuMax:0.00} ms, >8 ms {cpuHitch8}, >16 ms {cpuHitch16}; worst frame: {topFrame}\n");
             sb.Append(inv, $"  Update+Draw max {workMax:0.00} ms, >8 ms {workHitch8}, >16 ms {workHitch16}; worst: {topWork}\n");
             json.Append(inv, $",\"frame_max\":{frameMax:0.000},\"hitch8\":{hitch8},\"hitch16\":{hitch16},\"cpu_max\":{cpuMax:0.000},\"cpu_hitch8\":{cpuHitch8},\"cpu_hitch16\":{cpuHitch16},\"worst\":\"{topFrame}\"");
+            json.Append(inv, $",\"anim_freeze\":{(Game.AnimFreeze.On ? "true" : "false")}");
             json.Append(inv, $",\"work_max\":{workMax:0.000},\"work_hitch8\":{workHitch8},\"work_hitch16\":{workHitch16},\"worst_work\":\"{topWork}\"");
 
             json.Append(",\"counts\":{");

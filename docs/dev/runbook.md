@@ -282,6 +282,7 @@ Checkers compare a new path with the old one and log mismatches. Do not measure 
 | `MUOC_UI_CACHE_CHECK=1\|N` | Compare the UI render cache's target with a replay of its recordings every N frames |
 | `MUOC_TILE_ORDER_CHECK=1\|every\|N`, `MUOC_RECYCLE_CHECK=1\|reuse` | Check the tile lists (order, links, no item, mobile or effect in a list), the dynamic tile index (entries valid and sorted, the merged walk in key order, every placed object reachable) and map object reuse |
 | `MUOC_ANIM_SYNC=1`, `MUOC_ART_SYNC=1`, `MUOC_CHUNK_SYNC=1` | Decode animations, art or map chunks synchronously |
+| `MUOC_VIEW_MARGIN_WHATIF=1` | Dev. With FrameStats on, `view_margin_cull`, `view_margin_walk` and `view_margin_body` count what they would leave out while switched off (FrameStats `vm_margin_*`, `vm_ring_*`, `vm_body_mobiles_skipped`). Leave it unset in timing runs: the counting runs the switch's decision every frame |
 | `MUOC_RENDERER_PROBE_FAIL=device\|world`, `MUOC_RENDERER_LEGACY_DRIVER=OpenGL` | Force the renderer selection fallbacks for testing |
 | `MUOC_SIMULATE_DEVICE_LOST=<s>`, `MUOC_DEVICE_LOST_NOEXIT=1` | Device-loss handler tests |
 | `MUOC_POOL_AUDIT=1`, `MUOC_GUMP_BUDGET_CHECK=1`, `MUOC_GUMP_DECODE_BUDGET=1\|0` | Dev. Buffer pool audit, gump decode budget checker and switch override ([buffer-pools.md](buffer-pools.md)) |

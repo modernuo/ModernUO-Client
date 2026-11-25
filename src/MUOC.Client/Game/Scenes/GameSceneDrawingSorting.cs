@@ -527,6 +527,7 @@ namespace MUOC.Game.Scenes
 
             if (screenY < _minPixel.Y || screenY > _maxPixel.Y)
             {
+                _walkCullY++;
                 return 1;
             }
 
@@ -549,12 +550,13 @@ namespace MUOC.Game.Scenes
                 }
 
                 obj.DrawnFrame = _drawFrame;
+                bool culled = false;
 
                 if (_gpuWorld != null)
                 {
                     GpuOnDrawn(obj);
                 }
-                else
+                else if (!(culled = MarginCulled(obj, mesh.Statics)))
                 {
                     FramePhase bucket = FrameStats.Enter(FramePhase.WalkOverride);
                     mesh.Statics.SetVisible(obj.MeshSpriteIndex, obj.AlphaHue, cot);
@@ -562,7 +564,7 @@ namespace MUOC.Game.Scenes
                     FrameStats.Enter(bucket);
                 }
 
-                if (allowSelection && !(cot && IsMouseInsideCotCircle()) && obj.AllowedToDraw && CheckMouseSelectionTimed(obj))
+                if (!culled && allowSelection && !(cot && IsMouseInsideCotCircle()) && obj.AllowedToDraw && CheckMouseSelectionTimed(obj))
                 {
                     if (SelectedObject.Object is GameObject prev)
                     {
@@ -719,6 +721,8 @@ namespace MUOC.Game.Scenes
         // instead of a FrameStats.Inc per object: objects walked (this scene's) and pick tests (static: TrySelectObject is)
         private int _walkObjects;
         private static int _walkPickTests;
+        // walked objects culled by their anchor's y (FrameStats cull_y; zband)
+        private int _walkCullY;
 
         private void FlushWalkCounters()
         {
@@ -726,10 +730,15 @@ namespace MUOC.Game.Scenes
             {
                 FrameStats.Add(FrameCounter.Objects, _walkObjects);
                 FrameStats.Add(FrameCounter.PickTests, _walkPickTests);
+                FrameStats.Add(FrameCounter.CullY, _walkCullY);
             }
 
             _walkObjects = 0;
+            _walkCullY = 0;
             _walkPickTests = 0;
+            FlushMarginCull();
+            FlushMarginWalk();
+            FlushMarginBody();
 #if MUOC_DEVTOOLS
             WalkMaxZ.FrameEnd(_drawFrame);
 #endif
@@ -813,6 +822,11 @@ namespace MUOC.Game.Scenes
             if (obj.AlphaHue == 0)
             {
                 return;
+            }
+
+            if (_vmCount)
+            {
+                CountMarginListed(obj);
             }
 
             if (
@@ -924,6 +938,13 @@ namespace MUOC.Game.Scenes
                     break;
                 }
 
+                // view_margin_walk: a margin object whose box misses the view is left out (whole-tile walks only: the Gpu item
+                // cache's single walks serve what it extracted)
+                if (!single && MarginWalkSkips(obj))
+                {
+                    continue;
+                }
+
                 int screenY = obj.RealScreenPosition.Y;
                 int maxObjectZ = obj.PriorityZ;
 
@@ -938,10 +959,14 @@ namespace MUOC.Game.Scenes
                         {
                             int adjustedY = screenY + (meshLand.Z << 2) - (meshLand.MinZ << 2);
                             if (adjustedY < _minPixel.Y || screenY > _maxPixel.Y)
+                            {
+                                _walkCullY++;
                                 continue;
+                            }
                         }
                         else if (screenY < _minPixel.Y || screenY > _maxPixel.Y)
                         {
+                            _walkCullY++;
                             continue;
                         }
 
@@ -971,6 +996,10 @@ namespace MUOC.Game.Scenes
                             {
                                 GpuOnDrawn(obj);
                             }
+                            else if (MarginCulled(obj, mesh.Land))
+                            {
+                                continue;
+                            }
                             else
                             {
                                 FramePhase bucket = detail ? DetailEnter(FramePhase.WalkOverride) : default;
@@ -989,7 +1018,10 @@ namespace MUOC.Game.Scenes
                     }
 
                     if (screenY < _minPixel.Y || screenY > _maxPixel.Y)
+                    {
+                        _walkCullY++;
                         continue;
+                    }
 
                     // Static or Multi — meshed objects are never foliage/trees/internal/animated
                     ref StaticTiles meshItemData = ref (obj is Static meshStatic
@@ -1064,12 +1096,13 @@ namespace MUOC.Game.Scenes
                     }
 
                     obj.DrawnFrame = _drawFrame;
+                    bool meshCulled = false;
 
                     if (_gpuWorld != null)
                     {
                         GpuOnDrawn(obj);
                     }
-                    else
+                    else if (!(meshCulled = MarginCulled(obj, mesh.Statics)))
                     {
                         FramePhase bucket = detail ? DetailEnter(FramePhase.WalkOverride) : default;
                         mesh.Statics.SetVisible(obj.MeshSpriteIndex, obj.AlphaHue, meshCot);
@@ -1079,6 +1112,11 @@ namespace MUOC.Game.Scenes
                         {
                             DetailEnter(bucket);
                         }
+                    }
+
+                    if (meshCulled)
+                    {
+                        continue;
                     }
 
                     TrySelectObject(obj, meshAllowSelection && !(meshCot && IsMouseInsideCotCircle()));
@@ -1095,6 +1133,7 @@ namespace MUOC.Game.Scenes
 
                         if (screenY > _maxPixel.Y)
                         {
+                            _walkCullY++;
                             continue;
                         }
 
@@ -1106,6 +1145,7 @@ namespace MUOC.Game.Scenes
 
                         if (screenY < _minPixel.Y)
                         {
+                            _walkCullY++;
                             continue;
                         }
 
@@ -1241,8 +1281,17 @@ namespace MUOC.Game.Scenes
                             }
 #endif
 
-                            if (screenY < _minPixel.Y || screenY > _maxPixel.Y)
+                            bool mobileOutside = screenY < _minPixel.Y || screenY > _maxPixel.Y;
+
+                            // view_margin_body: the mobile's own reach decides (or is counted, switch off)
+                            if (_vmBodyTest)
                             {
+                                mobileOutside = MarginBodySkips(mobile, screenX, screenY, mobileOutside);
+                            }
+
+                            if (mobileOutside)
+                            {
+                                _walkCullY++;
                                 continue;
                             }
 
@@ -1330,6 +1379,7 @@ namespace MUOC.Game.Scenes
 
                             if (screenY < _minPixel.Y || screenY > _maxPixel.Y)
                             {
+                                _walkCullY++;
                                 continue;
                             }
 
@@ -1371,6 +1421,7 @@ namespace MUOC.Game.Scenes
 
                         if (screenY < _minPixel.Y || screenY > _maxPixel.Y)
                         {
+                            _walkCullY++;
                             continue;
                         }
 
@@ -1462,6 +1513,14 @@ namespace MUOC.Game.Scenes
             if (_vmSprites)
             {
                 ViewMargin.ArtReach(Client.Game.UO.FileManager.Arts, out artSide, out artUp);
+
+                // view_margin_body: mobiles are kept out to the caps on their reach (the dynamic tiles, ViewMargin.BodyRect)
+                if (ViewMargin.BodyEnabled)
+                {
+                    artSide = Math.Max(artSide, BodyReach.CapSide);
+                    artUp = Math.Max(artUp, BodyReach.CapUp);
+                }
+
                 size += Math.Max(artSide, artUp) / 22 + 2;
 
                 if (ViewMargin.OverhangGrew)
@@ -1522,6 +1581,7 @@ namespace MUOC.Game.Scenes
             _maxPixel.Y = maxPixelsY;
             _viewMinPixel = _minPixel;
             _viewMaxPixel = _maxPixel;
+            BeginMarginCull();
 
             if (_vmSprites)
             {
@@ -1535,6 +1595,8 @@ namespace MUOC.Game.Scenes
             _offset.X = winDrawOffsetX;
             _offset.Y = winDrawOffsetY;
             Camera.SetWorldOffset(_offset.X, _offset.Y);
+            BeginMarginWalk();
+            BeginMarginBody();
 
             _last_scaled_offset.X = winGameScaledOffsetX;
             _last_scaled_offset.Y = winGameScaledOffsetY;
@@ -1554,7 +1616,7 @@ namespace MUOC.Game.Scenes
                 chunk.StaticOverUp, out float minX, out float minY, out float maxX, out float maxY);
             FillDiamond.Bounds b = FillDiamond.Compute(_offset.X, _offset.Y, new Vector2(minX, minY), new Vector2(maxX, maxY), false, default, 0);
 
-            return inWalk & FillDiamond.ChunkMask(chunkX, chunkY, in b);
+            return MarginBodyTiles(chunk, chunkX, chunkY, inWalk, FillDiamond.ChunkMask(chunkX, chunkY, in b));
         }
 
         private struct TreeUnion

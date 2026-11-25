@@ -232,10 +232,11 @@ namespace MUOC.Configuration
         // dismount flash); on is kept as an option, its fade timed by fade_time_based.
         [JsonPropertyName("mobile_fade_in")] public bool MobileFadeIn { get; set; }
 
-        // mount-fix (owner 2026-11-23, low priority): mobile_fade_in for items. On (default, today): an item the server places in
-        // the world starts at alpha 0 and fades in; off, it is drawn at its target alpha from its first frame. Roof, max-Z and
-        // chunk-stream fades are unchanged. MUOC_ITEM_FADE_IN=1|0 overrides the setting in developer builds.
-        [JsonPropertyName("item_fade_in")] public bool ItemFadeIn { get; set; } = true;
+        // mount-fix (owner 2026-11-23, low priority): mobile_fade_in for items. On: an item the server places in the world starts
+        // at alpha 0 and fades in (the upstream behaviour); off, it is drawn at its target alpha from its first frame. Roof, max-Z
+        // and chunk-stream fades are unchanged. MUOC_ITEM_FADE_IN=1|0 overrides the setting in developer builds. Default off in
+        // every tier (owner 2026-11-24: on is kept as an option to try; it costs walking frames up to 0.16 ms at p95).
+        [JsonPropertyName("item_fade_in")] public bool ItemFadeIn { get; set; }
 
         // mount-fix: object fades (roof, max Z, new objects) catch up the 20 ms steps a long frame missed in every pacing
         // mode, so a fade takes the same ~220 ms at any frame rate; before, only display-paced drawing caught up and an
@@ -255,6 +256,26 @@ namespace MUOC.Configuration
         // view that the walk did not draw; MUOC_VIEW_MARGIN=1|0 overrides the setting in developer builds. Default off.
         [JsonPropertyName("view_margin")] public bool ViewMargin { get; set; }
 
+        // vm-legacy: with view_margin on, the Legacy walk leaves out the chunk-mesh sprites (land, statics, multi pieces) of
+        // the margin whose quad misses the view: they would be submitted and drawn off screen (the margin's tiles are walked
+        // for the few tall sprites that reach the view). MUOC_VIEW_MARGIN_CHECK=1 also tests every sprite it leaves out against
+        // the object's own art box; MUOC_VIEW_MARGIN_CULL=1|0 overrides the setting in developer builds. Default off.
+        [JsonPropertyName("view_margin_cull")] public bool ViewMarginCull { get; set; }
+
+        // vm-walk: with view_margin on, the walk visits a margin tile only when an object on it can reach the
+        // view (tall or wide statics and multi pieces, stretched land rising past the walk's slack, any dynamic: Chunk.ReachCells
+        // and the dynamic index), and processes only the margin objects whose box meets the view (mobiles, corpses and effects
+        // always). MUOC_VIEW_MARGIN_WALK_CHECK=1 compares it with the full margin walk; MUOC_VIEW_MARGIN_WALK=1|0 overrides the
+        // setting in developer builds. Default off.
+        [JsonPropertyName("view_margin_walk")] public bool ViewMarginWalk { get; set; }
+
+        // vm-body (with view_margin): each mobile is tested against the view grown by its own body's reach (its frames,
+        // shadow, mount and equipment from the pack's animation index, capped at 320 beside, 300 above and 200 below) instead
+        // of the fixed 160/260 px, so humans keep a small margin, large bodies are drawn from further out, and frames reaching
+        // below their anchor get a top band. MUOC_VIEW_MARGIN_BODY_CHECK=1 flags a mobile it leaves out that the fixed margin or
+        // its current frame would have drawn; MUOC_VIEW_MARGIN_BODY=1|0 overrides the setting in developer builds. Default off.
+        [JsonPropertyName("view_margin_body")] public bool ViewMarginBody { get; set; }
+
         // light-edges: a surface glow's halo (a lit window's beam: light_alpha_fade's class, lightclass.bin, else the
         // emitter's tiledata Wall/Window flags) is not drawn where another static, multi piece or ground item in front of its
         // source covers the source's light point, nor past wall pieces facing away from a lit wall source, so lit windows on a
@@ -264,7 +285,8 @@ namespace MUOC.Configuration
         // in 2026-11-22). Per masked light, the occluders' drawn sprites go into the light target's stencil
         // (GameSceneLightOcclusion, LightOcclusion.Masks). Both renderers. MUOC_LIGHT_OCCLUSION_CHECK=1 compares the occluders
         // found with a scan of every tile of the drawn chunks and logs any radial light drawn masked; MUOC_LIGHT_OCCLUSION=1|0
-        // overrides the setting in developer builds. Default off.
+        // overrides the setting in developer builds. A Medium tier feature (owner 2026-11-24; with its cache and bake it costs
+        // ~0.31 ms at its worst scene, inside Medium's budget): on for a new install through the Medium preset.
         [JsonPropertyName("light_occlusion")] public bool LightOcclusion { get; set; }
 
         // light_occlusion_cache (with light_occlusion): each surface glow keeps the objects its occluder search found able to
@@ -317,7 +339,7 @@ namespace MUOC.Configuration
         // lights with none in one batch without the stencil, then the occluded ones with their masks as before (additive
         // blending: the same light target). Both renderers. MUOC_LIGHT_BATCH_CHECK=1 renders the per-light path beside it once
         // a second and compares the light targets pixel by pixel; MUOC_LIGHT_BATCH=1|0 overrides the setting in developer
-        // builds. Default off.
+        // builds. Medium tier, with light_occlusion.
         [JsonPropertyName("light_batch")] public bool LightBatch { get; set; }
 
         // worldmap-audit P-1: with the world map open, the event loop polls at event_loop_max_wait_ms only while a map image
