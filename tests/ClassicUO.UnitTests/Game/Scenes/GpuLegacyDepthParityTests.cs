@@ -1,0 +1,381 @@
+// SPDX-License-Identifier: BSD-2-Clause
+
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using ClassicUO.Assets;
+using ClassicUO.Ecs;
+using ClassicUO.Game;
+using ClassicUO.Game.Data;
+using ClassicUO.Game.Scenes;
+using ClassicUO.UnitTests.Ecs;
+using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Graphics;
+using Uo.Pack;
+using Uo.Render;
+using Xunit;
+using Xunit.Abstractions;
+
+namespace ClassicUO.UnitTests.Game.Scenes;
+
+// Key-mode contract, P2/P3/P6. Only asset residency is synthetic: Select and both resolvers are production code.
+// The fragment probe below transcribes the key shaders and pass state, without requiring a graphics device.
+[Collection(nameof(DepthModelSwitchCollection))]
+public sealed class GpuLegacyDepthParityTests : IDisposable
+{
+    private readonly ITestOutputHelper _output;
+    private readonly bool? _previous = DepthModel.OverrideForTests;
+    private readonly ArtLoader _arts;
+    private readonly AnimationsLoader _anims;
+    private readonly GpuSpriteTables _tables;
+    private readonly DynamicSpriteTests.FakeAtlas _atlas;
+
+    public GpuLegacyDepthParityTests(ITestOutputHelper output)
+    {
+        _output = output;
+        DepthModel.OverrideForTests = false;
+        (_arts, var art) = DynamicSpriteTests.ArtFixture();
+        (_anims, var anim) = DynamicSpriteTests.AnimFixture(5);
+        // Deliberately broad, untrimmed opaque coverage: adjacent anchors and both mounted strips overlap the effect.
+        art.Sprites[0x4000 + 0x0E75] = new SpriteEntry
+        {
+            Page = 3, W = 132, H = 600, OrigW = 132, OrigH = 600
+        };
+        for (int i = 0; i < anim.AnimFrames.Length; i++)
+        {
+            anim.AnimFrames[i].Sprite = new SpriteEntry { Page = 0, W = 88, H = 352, OrigW = 88, OrigH = 352 };
+            anim.AnimFrames[i].CenterX = 44;
+            anim.AnimFrames[i].CenterY = -176;
+        }
+        _tables = new GpuSpriteTables(art.Sprites, anim.AnimFrames, null, 3000, 40, false);
+        _atlas = new DynamicSpriteTests.FakeAtlas(_anims, art.Sprites);
+        Assert.Equal(CompareFunction.LessEqual, DepthStencilState.Default.DepthBufferFunction);
+        Assert.True(DepthStencilState.Default.DepthBufferWriteEnable);
+    }
+
+    public void Dispose() => DepthModel.OverrideForTests = _previous;
+
+    private sealed record Resolved(string Name, LegacyDraw Legacy, SpriteInstance Gpu, int GpuOrdinal = 0);
+
+    // View.CalculateDepthZ at rest. Inputs are tile/priority, never renderer keys; the extracts add their own offsets.
+    private static float Depth(int x, int y, int priority) => x + y + (127 + priority) * .01f;
+    private static int ScreenX(int x, int y) => (x - y) * 22 - 22;
+    private static int ScreenY(int x, int y) => (x + y) * 22 - 22;
+
+    private Resolved Item(string name, int x, int y, int priority = 0, ushort hue = 0)
+    {
+        ItemSpriteInput input = DynamicSpriteTests.ItemCase("plain");
+        input.X = (ushort)x;
+        input.Y = (ushort)y;
+        input.Z = (sbyte)priority;
+        input.Hue = hue;
+        var extract = new ItemSpriteExtract(_arts, _anims);
+        Assert.True(extract.Select(in input, true, ScreenX(x, y), ScreenY(x, y) - priority * 4, Depth(x, y, priority)));
+        Assert.Single(extract.Selected.ToArray());
+        return Resolve(name, extract.Selected[0]);
+    }
+
+    private Resolved Effect(string name, int x, int y, int priority = 2)
+    {
+        var input = new EffectSpriteInput
+        {
+            Kind = EffectState.KIND_FIXED, Graphic = 0x0E75, AnimGraphic = 0x0E75,
+            X = (ushort)x, Drawable = true, Blend = GraphicEffectBlendMode.ScreenMore
+        };
+        var extract = new EffectSpriteExtract(_arts);
+        Assert.True(extract.Select(in input, ScreenX(x, y), ScreenY(x, y) - (priority - 2) * 4, Depth(x, y, priority)));
+        Assert.True(extract.HasSprite);
+        Assert.True(LegacySpriteResolve.ResolveEffect(_atlas, in extract.Sprite, out var legacy));
+        var buffer = new SpriteInstance[1];
+        int count = 0;
+        GpuEffectResolve.Resolve(in _tables, in extract.Sprite, 0, 0, ref buffer, ref count);
+        Assert.Equal(1, count);
+        Assert.True(buffer[0].Translucent);
+        return new Resolved(name, legacy, buffer[0]);
+    }
+
+    private Resolved Resolve(string name, in DynamicSprite sprite)
+    {
+        Assert.False(sprite.Geo);
+        Assert.True(LegacySpriteResolve.Resolve(_atlas, in sprite, out var legacy));
+        var buffer = new SpriteInstance[1];
+        int count = 0;
+        GpuSpriteResolve.Resolve(in _tables, in sprite, 0, 0, ref buffer, ref count);
+        Assert.Equal(1, count);
+        return new Resolved(name, legacy, buffer[0]);
+    }
+
+    private Resolved[] Mobile(int x, int y, bool mounted)
+    {
+        var mirror = new WorldMirror();
+        var entity = DynamicSpriteTests.MobileCase(mirror, mounted ? "mounted" : "plain");
+        mirror.UpsertMobile(0x100, 400, 0, (ushort)x, (ushort)y, 0, 2, 0, false);
+        var extract = new MobileSpriteExtract(_anims);
+        extract.Begin(in _tables, 0, 0);
+        extract.Select(entity, ScreenX(x, y), ScreenY(x, y), Depth(x, y, 1));
+        return extract.Selected.ToArray().Where(s => (int)s.Hue.Y != ClassicUO.Renderer.ShaderHueTranslator.SHADER_SHADOW)
+            .Select((s, i) => Resolve($"{(mounted ? "mounted" : "mobile")}/{s.Body}/strip{i}", in s)).ToArray();
+    }
+
+    private static Rectangle LegacyRect(Resolved r) => new((int)r.Legacy.Position.X, (int)r.Legacy.Position.Y,
+        r.Legacy.Source.Width, r.Legacy.Source.Height);
+    private static Rectangle GpuRect(Resolved r) => new(r.Gpu.X, r.Gpu.Y, r.Gpu.Width, r.Gpu.Height);
+
+    private static Rectangle SharedCoverage(Resolved a, Resolved b) =>
+        Rectangle.Intersect(Rectangle.Intersect(LegacyRect(a), LegacyRect(b)),
+            Rectangle.Intersect(GpuRect(a), GpuRect(b)));
+
+    private static void RequireOverlap(Resolved a, Resolved b)
+    {
+        Rectangle overlap = SharedCoverage(a, b);
+        Assert.True(overlap.Width > 0 && overlap.Height > 0,
+            $"no shared covered pixel: {a.Name} Legacy {LegacyRect(a)} GPU {GpuRect(a)}, {b.Name} Legacy {LegacyRect(b)} GPU {GpuRect(b)}");
+    }
+
+    private static float LegacyWindow(Resolved r)
+    {
+        // Batcher2D.ApplyStates' actual off-centre projection, short.MinValue .. short.MaxValue.
+        var matrix = Matrix.CreateOrthographicOffCenter(0, 800, 600, 0, short.MinValue, short.MaxValue);
+        return Vector3.Transform(new Vector3(0, 0, r.Legacy.Depth), matrix).Z;
+    }
+
+    private static float GpuWindow(Resolved r, float cameraSum)
+    {
+        // sprite.hlsl VSMain, key mode: signed camera-relative key, then saturate.
+        int relative = unchecked((int)(r.Gpu.Depth - BakeJob.CameraDepthKey(cameraSum)));
+        return Math.Clamp(.5f - relative * Uo.Render.Renderer.DepthScale, 0f, 1f);
+    }
+
+    private void Trace(Resolved r, float cameraSum) => _output.WriteLine(
+        $"{r.Name}: Legacy={r.Legacy.Depth:R}, window={LegacyWindow(r):R}; GPU key={r.Gpu.Depth}, window={GpuWindow(r, cameraSum):R}");
+
+    // Opaque dynamic capture reverses submissions; baked instances stay forward (ChunkStore.StageUploads).
+    private string OpaqueWinner(Resolved a, Resolved b, bool gpu, float cameraSum, bool baked = false)
+    {
+        RequireOverlap(a, b);
+        string winner = "clear";
+        float stored = 1f;
+        IEnumerable<Resolved> draws = gpu && !baked ? new[] { b, a } : new[] { a, b };
+        if (gpu && baked) draws = draws.OrderBy(r => r.GpuOrdinal);
+        foreach (var r in draws)
+        {
+            float z = gpu ? GpuWindow(r, cameraSum) : LegacyWindow(r);
+            if (gpu ? z < stored : z <= stored)
+            {
+                winner = r.Name;
+                stored = z;
+            }
+        }
+        return winner;
+    }
+
+    private void AssertOpaque(Resolved a, Resolved b, string expected, float cameraSum, bool baked = false)
+    {
+        Trace(a, cameraSum);
+        Trace(b, cameraSum);
+        Assert.Equal(expected, OpaqueWinner(a, b, false, cameraSum, baked));
+        Assert.Equal(expected, OpaqueWinner(a, b, true, cameraSum, baked));
+    }
+
+    private void AssertEffectAcceptance(Resolved opaque, Resolved effect, bool expected, float cameraSum = 200)
+    {
+        RequireOverlap(opaque, effect);
+        Trace(opaque, cameraSum);
+        Trace(effect, cameraSum);
+        Assert.Equal(expected, LegacyWindow(effect) <= LegacyWindow(opaque));
+        Assert.Equal(expected, GpuWindow(effect, cameraSum) < GpuWindow(opaque, cameraSum));
+    }
+
+    [Fact]
+    public void SameRowItemsWithinChunkPreserveIncreasingXTies()
+    {
+        foreach (int x in new[] { 0, 1, 7, 14, 16, 30, 100 })
+            AssertOpaque(Item("left", x, 200 - x), Item("right", x + 1, 199 - x), "right", 200);
+    }
+
+    [Fact]
+    public void SameRowItemsAcrossEveryColumnWrapPreserveIncreasingXTies()
+    {
+        var pairs = new[] { 15, 31, 47, 63, 95 }.Select(x =>
+            (A: Item($"x{x}", x, 200 - x), B: Item($"x{x + 1}", x + 1, 199 - x))).ToArray();
+        foreach (var p in pairs) { RequireOverlap(p.A, p.B); Trace(p.A, 200); Trace(p.B, 200); }
+        Assert.All(pairs, p => Assert.Equal(p.B.Name, OpaqueWinner(p.A, p.B, false, 200)));
+        Assert.All(pairs, p => Assert.Equal(p.B.Name, OpaqueWinner(p.A, p.B, true, 200)));
+    }
+
+    [Fact]
+    public void SameTileDynamicMobileRankSevenTiesKeepLastSubmission()
+    {
+        var strips = Mobile(100, 100, false);
+        Assert.Equal(2, strips.Length);
+        // Ten separately extracted mobiles at the same tile all have rank 7; reversal still preserves the last one.
+        for (int i = 1; i < 10; i++)
+            AssertOpaque(strips[0], Mobile(100, 100, false)[0] with { Name = $"later{i}" }, $"later{i}", 200);
+    }
+
+    [Fact]
+    public void CameraRelativeDepthInsideClampPreservesPrimaryOrder()
+    {
+        foreach (float camera in new[] { 100f, 200f, 300f })
+            AssertOpaque(Item("far", 100, 100), Item("near", 100, 100, 1), "near", camera);
+    }
+
+    [Fact]
+    public void CameraRelativeDepthAtLargeFrontOffsetPreservesPrimaryOrder() =>
+        AssertOpaque(Item("near", 100, 100, 2), Item("far", 100, 100, 1), "near", 0);
+
+    [Fact]
+    public void CameraRelativeDepthAtLargeBackOffsetStillDraws() =>
+        AssertOpaque(Item("far", 100, 100), Item("near", 100, 100, 1), "near", 400);
+
+    [Fact]
+    public void GroundEffectAndItemsOnSameAndAdjacentTilesAgree()
+    {
+        foreach (var (dx, dy, accepted) in new[] { (0, 0, true), (-1, 0, true), (1, 0, false), (0, -1, true), (0, 1, false) })
+            AssertEffectAcceptance(Item("item", 100 + dx, 100 + dy), Effect("ground effect", 100, 100), accepted);
+    }
+
+    [Fact]
+    public void GroundEffectAndMobileOnSameAndAdjacentTilesAgree()
+    {
+        foreach (var (dx, dy, accepted) in new[] { (0, 0, false), (-1, 0, true), (1, 0, false), (0, -1, true), (0, 1, false) })
+        {
+            var strips = Mobile(100 + dx, 100 + dy, false);
+            Assert.Equal(2, strips.Length);
+            AssertEffectAcceptance(strips[0], Effect("ground effect", 100, 100), accepted);
+        }
+    }
+
+    [Fact]
+    public void GroundEffectAndMountedStripsOnSameAndAdjacentTilesAgree()
+    {
+        foreach (var (dx, dy) in new[] { (0, 0), (-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1) })
+        {
+            var strips = Mobile(100 + dx, 100 + dy, true);
+            Assert.Equal(4, strips.Length);
+            var effect = Effect("ground effect", 100, 100);
+            int compared = 0;
+            foreach (var strip in strips)
+            {
+                Rectangle overlap = SharedCoverage(strip, effect);
+                if (overlap.Width <= 0 || overlap.Height <= 0) continue;
+                // At (-1,-1), the upper strips are behind the effect and lower strips are in front (Legacy 200.28/202.28).
+                bool upper = strip.Name.EndsWith("strip0") || strip.Name.EndsWith("strip2");
+                bool accepted = dx + dy < 0 && upper;
+                AssertEffectAcceptance(strip, effect, accepted);
+                compared++;
+            }
+            Assert.True(compared >= 2, $"mounted at {dx},{dy}: {compared} overlapping strips");
+            if (dx <= 0 && dy <= 0) Assert.Equal(4, compared);
+        }
+    }
+
+    [Fact]
+    public void EqualPrimaryGroundEffectAfterMobilePassesLegacyTie()
+    {
+        // Effect priority +2, mobile +1 then strip +1: priority 51 gives equal extracted depths 202.28.
+        AssertEffectAcceptance(Mobile(100, 100, false)[0], Effect("equal-primary effect", 100, 100, 51), true);
+    }
+
+    [Fact]
+    public void EqualKeyGroundEffectAfterItemPassesLegacyLessEqual()
+    {
+        AssertEffectAcceptance(Item("item", 100, 100, 2), Effect("equal-key effect", 100, 100), true);
+    }
+
+    [Fact]
+    public void EqualKeyTranslucentEffectsKeepLegacySubmissionOrder()
+    {
+        var a = Effect("first", 100, 100);
+        var b = Effect("second", 100, 100);
+        AssertEffectStack(new[] { a, b }, new[] { "first", "second" });
+    }
+
+    [Fact]
+    public void NearEffectDepthWriteRejectsLaterFarEffect()
+    {
+        AssertEffectStack(new[] { Effect("near", 100, 100, 3), Effect("far", 100, 100, 2) }, new[] { "near" });
+    }
+
+    private void AssertEffectStack(Resolved[] submissions, string[] expected)
+    {
+        RequireOverlap(submissions[0], submissions[1]);
+        var legacyAccepted = new List<string>();
+        float stored = 1f;
+        foreach (var r in submissions)
+        {
+            Trace(r, 200);
+            if (LegacyWindow(r) <= stored) { legacyAccepted.Add(r.Name); stored = LegacyWindow(r); }
+        }
+        Assert.Equal(expected, legacyAccepted);
+        // GpuWorldRenderer reverses capture; WorldRenderer sorts ascending depth/reverse instance index.
+        var reversed = submissions.Reverse().ToArray();
+        ulong[] keys = reversed.Select((r, i) => (ulong)r.Gpu.Depth << 32 | (uint.MaxValue - (uint)i)).ToArray();
+        WorldRenderer.SortTransKeys(keys);
+        var gpuAccepted = keys.Select(k => reversed[uint.MaxValue - (uint)k])
+            .Where(r => GpuWindow(r, 200) < 1f).Select(r => r.Name).ToArray();
+        Assert.Equal(expected, gpuAccepted);
+    }
+
+    [Fact]
+    public void BakedRanksBeforeSaturationPreserveLegacyInsertionOrder()
+    {
+        var sprites = BakeSameTileStatics();
+        for (int i = 0; i < 7; i++) AssertOpaque(sprites[i], sprites[i + 1], $"rank{i + 1}", 200, true);
+    }
+
+    [Fact]
+    public void BakedRanksSevenEightNinePreserveLegacyInsertionOrder()
+    {
+        var sprites = BakeSameTileStatics();
+        foreach (int i in new[] { 7, 8, 9 }) Trace(sprites[i], 200);
+        AssertOpaque(sprites[7], sprites[8], "rank8", 200, true);
+        AssertOpaque(sprites[8], sprites[9], "rank9", 200, true);
+    }
+
+    private Resolved[] BakeSameTileStatics()
+    {
+        // Exercise the actual baker's rank assignment; feeding rank=8 to DepthKeyD would miss the extraction path.
+        var previous = BakeJob.Pack;
+        string path = Path.Combine(Path.GetTempPath(), $"gpu-parity-{Guid.NewGuid():N}.bin");
+        try
+        {
+            var pack = (PackSet)RuntimeHelpers.GetUninitializedObject(typeof(PackSet));
+            void Set(string field, object value) => typeof(PackSet).GetField(field, BindingFlags.Public | BindingFlags.Instance)!.SetValue(pack, value);
+            Set("RegionBlocks", 1);
+            Set("Sprites", _tables.Sprites);
+            Set("Texmaps", Array.Empty<SpriteEntry>());
+            Set("Land", new[] { new LandTileData { PackFlags = TilePackFlags.NoDraw } });
+            Set("Statics", new StaticTileData[0x4000]);
+            Set("HueCount", 3000);
+            BakeJob.Pack = pack;
+            var statics = Enumerable.Range(0, 10).Select(i => new StaticCell { Graphic = 0x0E75, X = 4, Y = 4, Hue = (ushort)(i + 1) }).ToArray();
+            RegionFile.Write(path, new RegionHeader { BlocksW = 1, BlocksH = 1 }, new[] { new BlockData(new LandCell[64], statics) }, false);
+            var region = new Region { Rx = 12, Ry = 12, BlocksW = 1, BlocksH = 1, Data = File.ReadAllBytes(path) };
+            var job = new BakeJob { Bx = 12, By = 12 };
+            job.Regions[4] = region;
+            job.Run();
+            Assert.Equal(10, job.Count);
+            var result = new Resolved[10];
+            for (int i = 0; i < job.Count; i++)
+            {
+                int rank = (int)(job.Instances[i].PageHue >> 16);
+                Assert.InRange(rank, 0, 9);
+                Assert.Null(result[rank]);
+                result[rank] = Item($"rank{rank}", 100, 100, hue: (ushort)(rank + 1)) with
+                {
+                    Gpu = job.Instances[i], GpuOrdinal = i
+                };
+            }
+            return result;
+        }
+        finally
+        {
+            BakeJob.Pack = previous;
+            File.Delete(path);
+        }
+    }
+}

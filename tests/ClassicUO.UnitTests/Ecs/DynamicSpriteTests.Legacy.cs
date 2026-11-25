@@ -30,7 +30,7 @@ namespace ClassicUO.UnitTests.Ecs
             (Texture2D)RuntimeHelpers.GetUninitializedObject(typeof(Texture2D))
         };
 
-        private sealed class FakeAtlas : ILegacySpriteSource
+        internal sealed class FakeAtlas : ILegacySpriteSource
         {
             private readonly AnimationsLoader _anims;
             private readonly SpriteEntry[] _art;
