@@ -128,6 +128,7 @@ namespace ClassicUO.Game.Scenes
             entry.Top = anchorY - extract.ArtPickH - 5;
             entry.Right = anchorX + extract.ArtPickW + 44;
             entry.Bottom = anchorY + 44;
+            entry.ArtGraphic = extract.ArtPickGraphic; entry.HasArtPick = extract.HasArtPick;
             entry.Light = extract.Light;
             entry.LightX = extract.LightX; entry.LightY = extract.LightY;
             return true;
@@ -202,6 +203,28 @@ namespace ClassicUO.Game.Scenes
                 AtlasEpoch = atlasEpoch;
             }
             return Valid && !Dirty;
+        }
+
+        public Texture2D TextureAt(int instance)
+        {
+            int low = 0, high = RunCount - 1;
+            while (low <= high)
+            {
+                int mid = (low + high) >> 1;
+                ref TextureRun run = ref Runs[mid];
+                if (instance < run.First) high = mid - 1;
+                else if (instance >= run.First + run.Count) low = mid + 1;
+                else return run.Texture;
+            }
+            return null;
+        }
+
+        public bool ResourcesLive()
+        {
+            if (Buffer == null || Buffer.IsDisposed) return false;
+            for (int i = 0; i < RunCount; i++)
+                if (Runs[i].Texture == null || Runs[i].Texture.IsDisposed) return false;
+            return true;
         }
 
         /// <summary>A device generation change uploads the still-valid CPU mirror once. Asset changes require rebuilding it.</summary>

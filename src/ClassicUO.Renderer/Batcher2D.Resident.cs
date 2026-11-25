@@ -10,6 +10,10 @@ namespace ClassicUO.Renderer
         /// <summary>The caller must retain the ordinary item path whenever this is false.</summary>
         public bool CanDrawResidentInstances => InstancePathOn && !_worldOffsetActive;
 
+        // Preparation happens before the world lists request instancing; apply the same guards to that request.
+        public bool CanPrepareResidentInstances => !_worldOffsetActive &&
+            ChoosePath(true, SupportsInstancing, _geoOn, _customEffect != null, _recordPass != null, _suppress, Capture != null) == PathKind.Instance;
+
         /// <summary>Draws a slice of a chunk's persistent instances, after all earlier transient sprites.</summary>
         public void DrawResidentInstances(DynamicVertexBuffer buffer, Texture2D texture, int first, int count, int offsetX, int offsetY)
         {

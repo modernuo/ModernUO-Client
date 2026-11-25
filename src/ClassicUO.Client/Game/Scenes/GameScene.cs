@@ -336,6 +336,7 @@ namespace ClassicUO.Game.Scenes
             _world.Ecs.ReleasePreviews(this);
             // light_occlusion_bake's atlas; light_occlusion_cache's entries (their objects)
             DisposeLightBake();
+            DisposeLegacyItemRuns();
             _loTable.Reset();
 
 
@@ -713,7 +714,7 @@ namespace ClassicUO.Game.Scenes
             return 3;
         }
 
-        private void FillGameObjectList()
+        private void FillGameObjectList(UltimaBatcher2D batcher = null, bool legacyFallback = false)
         {
             FrameStats.Inc(FrameCounter.PrepareFullRuns);
             FrameStats.Inc(FrameCounter.FillListFullRuns);
@@ -834,6 +835,8 @@ namespace ClassicUO.Game.Scenes
             _handlesPlayerIsGargoyle = use_handles && GameObject.PlayerIsGargoyle(_world);
             _handlesTypeAllowed = use_handles ? _world.NameOverHeadManager.TypeAllowed : NameOverheadTypeAllowed.None;
             GpuItemCacheBegin(use_handles);
+            LegacyItemCacheBegin(batcher, use_handles);
+            if (legacyFallback) _legacyItemsOn = false;
             (var minChunkX, var minChunkY) = (minX >> 3, minY >> 3);
             (var maxChunkX, var maxChunkY) = (maxX >> 3, maxY >> 3);
             long loopStart = FrameStats.AddSince(FramePhase.PrepSetup, setupStart);
@@ -905,6 +908,7 @@ namespace ClassicUO.Game.Scenes
                         chunk.Mesh.Statics.ResetAlpha();
                     }
 
+                    LegacyItemCachePrepare(chunk);
                     _visibleChunks.Add(chunk);
                     long walkStart = chunkStamps ? FrameStats.Stamp() : 0;
 
@@ -1687,7 +1691,12 @@ namespace ClassicUO.Game.Scenes
 
             SelectedObject.Object = null;
             Profiler.EnterContext(Profiler.ProfilerContext.RENDER_FRAME_WORLD_PREPARE);
-            FillGameObjectList();
+            FillGameObjectList(batcher);
+            if (!LegacyItemRunsValid())
+            {
+                SelectedObject.Object = null;
+                FillGameObjectList(batcher, legacyFallback: true);
+            }
             // the fill moved the draw offset: the matrix snaps the world origin for it (Camera.SetWorldOffset)
             matrix = Camera.ViewTransformMatrix;
 
@@ -1765,7 +1774,8 @@ namespace ClassicUO.Game.Scenes
                 _maxGroundZ,
                 _visibleChunks,
                 _offset.X,
-                _offset.Y
+                _offset.Y,
+                this
             );
 
 

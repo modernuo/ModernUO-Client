@@ -348,6 +348,7 @@ namespace ClassicUO.Configuration
         // expanded in the vertex shader instead of 192-byte quads; the UI pass stays on quads. Pixel-identical by construction. CUO_LEGACY_INSTANCED_CHECK=1 builds
         // the quad beside every instance and compares the bytes; CUO_LEGACY_INSTANCED=1|0 overrides the setting in developer builds.
         [JsonPropertyName("legacy_instanced_sprites")] public bool LegacyInstancedSprites { get; set; }
+        [JsonPropertyName("legacy_chunk_items")] public bool LegacyChunkItems { get; set; }
 
         // worldmap-audit P-1: with the world map open, the event loop polls at event_loop_max_wait_ms only while a map image
         // loads (task running or image not yet uploaded); otherwise the gump's work is deadlines (the 250 ms party/guild

@@ -887,6 +887,11 @@ namespace ClassicUO.Game.Scenes
             // reads the list from its head. A single-object walk (single: the Gpu prepare's item cache serves a tile's items
             // and walks its mobiles, effects and walked-alone items one by one, GameSceneGpuItemCache) never merges and ends
             // after obj.
+            int legacyTile = (obj.X & 7) * 8 + (obj.Y & 7);
+            LegacyItemCache legacyCache = _legacyItemsOn ? chunk.LegacyItems : null;
+            int legacyCursor = legacyCache?.TileStart[legacyTile] ?? 0;
+            int legacyEnd = legacyCache?.TileStart[legacyTile + 1] ?? 0;
+            bool legacyReady = legacyCache != null && LegacyItemTileReady(chunk, legacyTile);
             bool merged = mergeTile;
             obj = TileWalk.StartTile(obj, chunk, merged, single, out TileWalk tileWalk, out TileListObject list);
 
@@ -1305,6 +1310,10 @@ namespace ClassicUO.Game.Scenes
 
                     case Item item:
                         {
+                            int legacyEntry = legacyCache?.FindEntry(item, ref legacyCursor, legacyEnd) ?? -1;
+                            if (legacyReady && TryServeLegacyItem(item, chunk, legacyEntry, maxZ, screenY)) continue;
+                            if (legacyCache != null) legacyCache.NoteWalked(legacyTile);
+
                             // pa-itemprep: the graphic and the locked test read once (item_prep_rows: from the ItemDrawRow),
                             // the tiledata row selected once; CUO_ITEM_PREP_CHECK compares them with the old getters
                             StaticTiles[] staticData = Client.Game.UO.FileManager.TileData.StaticData;
@@ -1385,6 +1394,9 @@ namespace ClassicUO.Game.Scenes
                             {
                                 CheckIfBehindATree(obj, ref itemData);
                             }
+
+                            if (legacyCache != null)
+                                legacyCache.NotePrepared(legacyEntry, LegacyItemReason(item, chunk, maxZ), _legacyRange, _world.ClientViewRange);
 
                             if (isCorpse)
                             {

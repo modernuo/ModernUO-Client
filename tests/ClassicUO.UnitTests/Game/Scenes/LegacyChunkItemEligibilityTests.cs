@@ -94,10 +94,10 @@ namespace ClassicUO.UnitTests.Game.Scenes
             item.AlphaHue = 128;
             cache.Observe(item, 9, 2, false, 18);
             cache.Commit(chunk, 3, 1, 0);
-            cache.NotePrepared(item, 2, false, 18);
+            cache.NotePrepared(0, 2, false, 18);
             Assert.False(cache.Dirty);
             item.AlphaHue = 255;
-            cache.NotePrepared(item, 0, false, 18);
+            cache.NotePrepared(0, 0, false, 18);
             Assert.True(cache.Dirty);
             cache.Reset();
             cache.Observe(item, 9, 1, false, 18);
@@ -105,7 +105,7 @@ namespace ClassicUO.UnitTests.Game.Scenes
             for (int i = 0; i < 100; i++)
             {
                 item.AlphaHue = (byte)i;
-                cache.NotePrepared(item, 1, false, 18);
+                cache.NotePrepared(0, 1, false, 18);
             }
             Assert.False(cache.Dirty);
             item.AlphaHue = 255;

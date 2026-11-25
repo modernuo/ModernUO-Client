@@ -328,7 +328,7 @@ namespace ClassicUO.Game.Scenes
             return result;
         }
 
-        public int DrawRenderLists(UltimaBatcher2D batcher, sbyte maxGroundZ, List<Chunk> visibleChunks, int offsetX, int offsetY)
+        public int DrawRenderLists(UltimaBatcher2D batcher, sbyte maxGroundZ, List<Chunk> visibleChunks, int offsetX, int offsetY, GameScene cached = null)
         {
             int result = 0;
 
@@ -373,7 +373,7 @@ namespace ClassicUO.Game.Scenes
 
                 try
                 {
-                    result += DrawWorldRenderList(batcher, _statics, maxGroundZ) +
+                    result += DrawWorldRenderList(batcher, _statics, maxGroundZ, cached) +
                            DrawWorldRenderList(batcher, _animations, maxGroundZ) +
                            DrawEffectRenderList(batcher, _effects, maxGroundZ);
 
@@ -691,14 +691,16 @@ namespace ClassicUO.Game.Scenes
         }
 
         // the Legacy world's lists: DrawRenderList with mobiles and items through LegacySpriteSink
-        private static int DrawWorldRenderList(UltimaBatcher2D batcher, List<GameObject> renderList, sbyte maxGroundZ)
+        private static int DrawWorldRenderList(UltimaBatcher2D batcher, List<GameObject> renderList, sbyte maxGroundZ, GameScene cached = null)
         {
             int done = 0;
             // the draws don't change the list (the List enumerator this loop used would have thrown)
             ReadOnlySpan<GameObject> list = CollectionsMarshal.AsSpan(renderList);
 
-            for (int i = 0; i < list.Length; i++)
+            for (int i = 0; i <= list.Length; i++)
             {
+                if (cached != null) done += cached.EmitLegacyItemRuns(batcher, i);
+                if (i == list.Length) break;
                 GameObject obj = list[i];
                 LegacySpriteSink.Prefetch(list, i);
 #if CUO_DEVTOOLS

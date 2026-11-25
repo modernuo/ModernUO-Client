@@ -20,7 +20,9 @@ namespace ClassicUO.Game.Scenes
             public int Sx, Sy, Left, Top, Right, Bottom, LightX, LightY;
             public byte Tile, Reason;
             public bool Light;
-            public long PoolPadding;
+            public ushort ArtGraphic;
+            public bool HasArtPick;
+            public int PoolPadding;
         }
 
         public Entry[] Entries = BufferPool.Rent<Entry>(16);
@@ -84,6 +86,9 @@ namespace ClassicUO.Game.Scenes
         public void NoteWalked(int tile) => PollTiles |= 1UL << tile;
         public void Invalidate() => Dirty = true;
 
+        public bool SnapshotHolds(Chunk chunk, int generation) => Valid && ReferenceEquals(chunk, _chunk) &&
+            chunk.ContentVersion == ContentVersion && chunk.GpuItemRenderGen == RenderGen && generation == Generation;
+
         public TileCheck Decide(Chunk chunk, int tile, int generation, bool rangeOn, ulong rangeKey)
         {
             if (!Valid || Dirty || !ReferenceEquals(chunk, _chunk) || chunk.ContentVersion != ContentVersion ||
@@ -111,8 +116,8 @@ namespace ClassicUO.Game.Scenes
             for (int i = TileStart[tile]; i < TileStart[tile + 1]; i++)
             {
                 ref Entry entry = ref Entries[i];
-                if (entry.Reason != 0) continue;
-                if (!SignatureHolds(in entry, rangeOn, viewRange) || entry.Reason == 0 && entry.Item.AlphaSnap)
+                if (entry.Reason == 1) continue;
+                if (entry.Reason == 3 || !SignatureHolds(in entry, rangeOn, viewRange) || entry.Reason == 0 && entry.Item.AlphaSnap)
                 {
                     Dirty = true;
                     return false;
@@ -123,19 +128,38 @@ namespace ClassicUO.Game.Scenes
         }
 
         // Called after the ordinary path prepares an exclusion; an unchanged permanent exclusion never causes churn.
-        public void NotePrepared(Item item, int reason, bool rangeOn, int viewRange)
+        public void NotePrepared(int index, int reason, bool rangeOn, int viewRange)
         {
-            for (int i = 0; i < Count; i++)
-            {
-                ref Entry entry = ref Entries[i];
-                if (ReferenceEquals(entry.Item, item))
-                {
-                    if (entry.Reason != reason || reason == 0 && !SignatureHolds(in entry, rangeOn, viewRange)) Dirty = true;
-                    NoteWalked(entry.Tile);
-                    return;
-                }
-            }
+            if ((uint)index >= (uint)Count) { Dirty = true; return; }
+            ref Entry entry = ref Entries[index];
+            if (entry.Reason != reason || reason == 0 && !SignatureHolds(in entry, rangeOn, viewRange)) Dirty = true;
+            NoteWalked(entry.Tile);
         }
+
+        // A cursor into one tile, advanced once per encountered item: no scan from the start of the chunk.
+        public int FindEntry(Item item, ref int cursor, int end)
+        {
+            while (cursor < end)
+            {
+                int index = cursor++;
+                if (ReferenceEquals(Entries[index].Item, item)) return index;
+            }
+            return -1;
+        }
+
+        public bool TileNeedsPicking(int tile, int worldX, int worldY)
+        {
+            for (int i = TileStart[tile]; i < TileStart[tile + 1]; i++)
+            {
+                ref Entry e = ref Entries[i];
+                if (e.Reason == 0 && worldX >= e.Left && worldX <= e.Right && worldY >= e.Top && worldY <= e.Bottom)
+                    return true;
+            }
+            return false;
+        }
+
+        public bool EntryHolds(int index, bool rangeOn, int viewRange) =>
+            (uint)index < (uint)Count && SignatureHolds(in Entries[index], rangeOn, viewRange);
 
         private static bool SignatureHolds(in Entry entry, bool rangeOn, int viewRange)
         {
