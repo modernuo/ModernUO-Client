@@ -40,7 +40,7 @@ internal sealed class DevicePauseGate
             // A reused directory must not turn an earlier release into an admission.
             if (File.Exists(ready) || File.Exists(Path.Combine(_directory, $"{stage}.{state.Sequence}.release")))
                 throw new InvalidOperationException("Stale device control directory");
-            File.WriteAllText(ready, $"{Environment.ProcessId},{nowMs.ToString(CultureInfo.InvariantCulture)}");
+            File.WriteAllText(ready, $"{Environment.ProcessId},{nowMs.ToString(CultureInfo.InvariantCulture)},{Stopwatch.GetTimestamp()},{Stopwatch.Frequency}");
         }
         string prefix = Path.Combine(_directory, $"{stage}.{state.Sequence}");
         if (nowMs - state.Since >= _timeoutMs)
@@ -51,6 +51,7 @@ internal sealed class DevicePauseGate
         if (!File.Exists(prefix + ".release")) return false;
         _stages[stage] = (state.Sequence, state.Since, false);
         File.WriteAllText(prefix + ".done", nowMs.ToString(CultureInfo.InvariantCulture));
+        File.WriteAllText(prefix + ".done-ticks", Stopwatch.GetTimestamp().ToString(CultureInfo.InvariantCulture));
         return true;
     }
 }

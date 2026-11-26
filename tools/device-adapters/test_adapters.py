@@ -324,6 +324,18 @@ class EvidenceTests(unittest.TestCase):
         self.write_csv(self.root/'transitions.csv',rows)
         with self.assertRaises(ValueError):check(self.root,False)
 
+    def test_retry_rejects_reviewers_union_only_bypass(self):
+        rows=self.make_transitions();rows[1]['loading']=1
+        self.write_csv(self.root/'transitions.csv',rows)
+        events=[dict(monotonic_ticks=1,event=name,count=1,value=999) for name in
+                ('retry-admitted','resize-rejected','lower-tier-rejected','no-previous',
+                 'deadline-loading','allocation-failed','equipment-mutated','equipment-restored')]
+        events.append(dict(events[-3],count=2))
+        self.write_csv(self.root/'events.csv',events)
+        self.api['validate_requirement'].__globals__['check_equipment']=lambda root: {}
+        with self.assertRaises(ValueError):
+            self.api['validate_requirement']('retry-warmup-races',self.root,{})
+
     def test_positive_transition_rows_reject_duplicate_gameplay(self):
         rows=self.make_transitions()
         self.assertEqual(len(self.api['transition_rows'](self.root)),3)
@@ -553,6 +565,8 @@ class EvidenceTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.api['check_parity'](self.root)
 
+
+ReviewRaceTests = runpy.run_path(str(HERE/'review_race_tests.py'))['ReviewRaceTests']
 
 if __name__ == '__main__':
     unittest.main()

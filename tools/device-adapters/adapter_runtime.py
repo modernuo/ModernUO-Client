@@ -361,7 +361,7 @@ class Client:
             client_mask, system = ctypes.c_size_t(), ctypes.c_size_t()
             need(kernel.GetProcessAffinityMask(int(self.process._handle),ctypes.byref(client_mask),ctypes.byref(system)) and
                  client_mask.value == account['affinity'], 'client affinity did not match requested CPU mask')
-            write_json(self.out/'launch.json',dict(pid=self.process.pid,affinity=client_mask.value,
+            write_json(self.out/'launch.json',dict(arm=arm['id'],pid=self.process.pid,affinity=client_mask.value,
                        mode=arm.get('mode','ecs'),renderer=arm.get('renderer','gpu'),
                        capped=not timing,timeout=arm['timeout'],started_monotonic=self.started,
                        variant='nodev' if arm.get('mode')=='nodev' else ('jit' if arm['build']=='jit' else 'aot'),

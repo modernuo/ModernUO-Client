@@ -22,6 +22,8 @@ internal partial class GameScene
     internal void BeginArtCompatibility(RenderTargets targets, ArtFallbackReason reason, bool notice = true)
     {
 #if CUO_DEVTOOLS
+        targets.DiagnosticCandidateEvent = DevTools.DeviceAdapterControl.Event;
+        DevTools.DeviceAdapterControl.Event("compatibility-begin", targets.HasCompleteWorld ? 1 : 0, (int)reason);
         _deviceCompatibilitySince = ArtNowMs;
         if (DevTools.DeviceAdapterControl.NoPrevious)
         {
@@ -39,6 +41,7 @@ internal partial class GameScene
     internal void BeginArtGpuRetry(RenderTargets targets)
     {
 #if CUO_DEVTOOLS
+        targets.DiagnosticCandidateEvent = DevTools.DeviceAdapterControl.Event;
         _deviceRetryAdmissionReleased = false;
         DevTools.TransitionTelemetry.BeginTransition();
         targets.DiagnosticCandidateResize = static (ow, oh, nw, nh) =>
@@ -133,7 +136,7 @@ internal partial class GameScene
         if (_artTargetsVersion != targets.WorldTargetsVersion)
         {
 #if CUO_DEVTOOLS
-            DevTools.DeviceAdapterControl.Event("resize-rejected", _artTargetsVersion, targets.WorldTargetsVersion);
+            DevTools.DeviceAdapterControl.Event("compatibility-resize-rejected", _artTargetsVersion, targets.WorldTargetsVersion);
 #endif
             _artTargetsVersion = targets.WorldTargetsVersion;
             _artCompatibility.Resize();
@@ -142,7 +145,7 @@ internal partial class GameScene
         if (!targets.TryBeginWorldCandidate(batcher.GraphicsDevice))
         {
 #if CUO_DEVTOOLS
-            DevTools.DeviceAdapterControl.Event("allocation-failed", _artCompatibility.AllocationFailures + 1);
+            DevTools.DeviceAdapterControl.Event("allocation-failed", _artCompatibility.AllocationFailures + 1, targets.DiagnosticCandidateGeneration);
 #endif
             Utility.Logging.Log.Warn($"[art-starvation] Compatibility candidate allocation failed: {targets.LastCandidateError}");
             targets.ReleasePreservedWorld();

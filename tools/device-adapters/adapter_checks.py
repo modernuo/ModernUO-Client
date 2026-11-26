@@ -765,15 +765,11 @@ def validate_requirement(name, root, context):
         return dict(frames=len(rows), **evidence,
                     maximum_retiring_bytes=max(integer(r,'retiring_bytes') for r in rows))
     if name == 'retry-warmup-races':
-        event_rows=[r for p in Path(root).rglob('events.csv') for r in read_rows(p)]
-        events = {r['event'] for r in event_rows}
-        need({'retry-admitted','resize-rejected','lower-tier-rejected','no-previous',
-              'deadline-loading','allocation-failed','equipment-mutated','equipment-restored'} <= events,
-             'deterministic retry race matrix incomplete')
-        need({1,2}<={integer(r,'count') for r in event_rows if r['event']=='allocation-failed'},
-             'once/twice candidate allocation failures absent')
-        need(any(r['loading']=='1' for r in rows), 'deadline loading not presented')
-        return dict(frames=len(rows), events=sorted(events),**check_equipment(root))
+        import runpy
+        check=runpy.run_path(str(Path(__file__).with_name('retry_checks.py')))['check_retry_arm']
+        observations=[json.loads(line) for line in nonempty(root,'barrier-observations.jsonl').read_text().splitlines()]
+        results=[check(Path(root),arm,observations,globals()) for arm in RETRY_ARMS]
+        return dict(frames=len(rows), arms=results)
     if name == 'baked33-and-retirement':
         fixtures=[r for p in Path(root).rglob('baked33.csv') for r in read_rows(p)]
         submitted=[r for r in fixtures if integer(r,'pages')>=33 and integer(r,'instances')>=33 and

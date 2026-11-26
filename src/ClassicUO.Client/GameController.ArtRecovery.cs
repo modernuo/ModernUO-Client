@@ -24,8 +24,12 @@ internal unsafe partial class GameController
 
     internal void RequestArtRetry() => _pendingArtRetry = ArtFallbackActive && !ArtRetryActive && Settings.GlobalSettings.GpuArtStarvation;
 
-    internal void CommitArtRetry()
+    internal void CommitArtRetry(RenderTargets targets)
     {
+#if CUO_DEVTOOLS
+        DevTools.DeviceAdapterControl.Event("retry-committed", targets.DiagnosticCandidateGeneration,
+            ((long)targets.Geometry.WorldWidth << 32) | (uint)targets.Geometry.WorldHeight);
+#endif
         ArtRetryActive = ArtFallbackActive = false;
         ArtSurvey = null;
         ArtRetry.Recovered(ArtClockMs);
@@ -59,15 +63,15 @@ internal unsafe partial class GameController
             if (_pendingArtRetry && ArtFallbackActive && !ArtRetryActive)
             {
                 _pendingArtRetry = false;
-#if CUO_DEVTOOLS
-                DevTools.DeviceAdapterControl.Event("retry-admitted", targets.Geometry.WorldWidth, targets.Geometry.WorldHeight);
-#endif
                 var retry = GpuWorldRenderer.TryCreate(_gpuDevice, UO.FileManager, out string error);
                 if (retry != null && retry.TryEnsureFacet(UO.World.MapIndex, out error))
                 {
                     _gpuWorld = retry;
                     ArtRetryActive = true;
                     ArtRetryStartedMs = ArtClockMs;
+#if CUO_DEVTOOLS
+                    DevTools.DeviceAdapterControl.Event("retry-admitted", targets.Geometry.WorldWidth, targets.Geometry.WorldHeight);
+#endif
 #if CUO_DEVTOOLS
                     FrameStats.ArtTransition(true);
 #endif

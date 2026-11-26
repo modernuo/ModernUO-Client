@@ -29,6 +29,7 @@ namespace ClassicUO.Renderer
         public int DiagnosticCandidateWidth { get; private set; }
         public int DiagnosticCandidateHeight { get; private set; }
         public Action<int, int, int, int> DiagnosticCandidateResize { get; set; }
+        public Action<string, long, long> DiagnosticCandidateEvent { get; set; }
 #endif
 
         private RenderGeometry _geometry;
@@ -162,6 +163,10 @@ namespace ClassicUO.Renderer
             }
             catch (Exception ex)
             {
+#if CUO_DEVTOOLS
+                DiagnosticCandidateEvent?.Invoke("candidate-allocation-failed", DiagnosticCandidateGeneration,
+                    ((long)_geometry.WorldWidth << 32) | (uint)_geometry.WorldHeight);
+#endif
                 LastCandidateError = ex.Message;
                 _candidateWorld?.Dispose(); _candidateLight?.Dispose();
                 _candidateWorld = _candidateLight = null;
@@ -177,6 +182,10 @@ namespace ClassicUO.Renderer
             _worldRenderTarget = _candidateWorld; _lightRenderTarget = _candidateLight;
             _candidateWorld = _candidateLight = null;
             _candidateBound = true;
+#if CUO_DEVTOOLS
+            DiagnosticCandidateEvent?.Invoke("candidate-begin", DiagnosticCandidateGeneration,
+                ((long)_worldRenderTarget.Width << 32) | (uint)_worldRenderTarget.Height);
+#endif
             return true;
         }
 
@@ -184,6 +193,10 @@ namespace ClassicUO.Renderer
         {
             if (!_candidateBound) return;
             _candidateBound = false;
+#if CUO_DEVTOOLS
+            DiagnosticCandidateEvent?.Invoke(complete ? "candidate-committed" : "candidate-rejected", DiagnosticCandidateGeneration,
+                ((long)_worldRenderTarget.Width << 32) | (uint)_worldRenderTarget.Height);
+#endif
             if (complete)
             {
                 _savedWorld?.Dispose(); _savedLight?.Dispose();

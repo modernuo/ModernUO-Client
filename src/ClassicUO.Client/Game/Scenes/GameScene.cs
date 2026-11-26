@@ -1,4 +1,4 @@
-ï»¿// SPDX-License-Identifier: BSD-2-Clause
+﻿// SPDX-License-Identifier: BSD-2-Clause
 
 using ClassicUO.Assets;
 using ClassicUO.Configuration;
@@ -1745,7 +1745,7 @@ namespace ClassicUO.Game.Scenes
                     complete &= !DevTools.DeviceAdapterControl.Incomplete;
 #endif
                     renderTargets.EndWorldCandidate(complete);
-                    if (complete) Client.Game.CommitArtRetry();
+                    if (complete) Client.Game.CommitArtRetry(renderTargets);
                     else
                     {
                         renderTargets.WorldLoading = !renderTargets.HasCompleteWorld;
