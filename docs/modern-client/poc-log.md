@@ -10567,3 +10567,47 @@ PowerShell before agent-rules was loaded; subsequent commands used Bash. No Mode
   ModernUO or submodule source change, write-site regeneration, merge or push.
 - Perf opportunities: none newly identified; prior compact land ranges and retained recording
   queues remain outside this repair. Reports stay in coordinator state.
+
+### 2026-11-26 — land clipping fix round 5: inactive frame work and cumulative audit
+
+- Starting HEAD 9fbdf330a, branch bg/land-clip, compatibility base 4def78d34. Code fcbd5d79d.
+  Host land setup/reset is confined to request/transition boundaries; stable disabled/refused
+  resets perform no stores or anchor cleanup. A host flag preserves cleanup when returning from
+  Legacy after the scene is already off. Ordinary host begin/render carry no land-state arguments.
+- Ordinary window continuations skip land preparation and state reads after selection. Active
+  windows prepare draw resources at acquired dimensions; refused windows reconcile the acquired
+  request key separately and then draw ordinary content. Stable refusal, retry invalidation and
+  upload/hold/acquisition/presentation ordering remain intact.
+- Whole inactive-path self-audit of git diff 4def78d34 HEAD found and removed other recurring work:
+  disabled request-key reconciliation and payload copies, per-chunk mode comparisons, stored/per-object
+  mesh mode checks, the resident eligibility state read, ordinary pipeline land-key comparisons, and
+  ordinary diagnostic calls/argument reads. Type specialization reaches mesh construction; effective
+  Legacy transitions dirty every loaded mesh once, including chunks outside the current view.
+- LandWorkSpy instruments isolated executable assemblies, recursively including nested helpers,
+  counting identical-value stores, preparation/update/cleanup calls and field reads after selection.
+  Executed 1,024-frame host/window sequences cover never enabled, after disable, drawable/stream-only,
+  held windows, selected/standalone entries and return from Legacy. Off sequences require all three
+  counters zero. Stable window draw refusal attempts allocation once with no later state stores.
+  The original host reset produced 3,072 stores in 1,024 frames; the new tests reproduced both review
+  findings before correction. Device/streaming/draw boundaries are managed stand-ins.
+- Final Renderer plus LandSurfaceTests focus: 1,180 passed / 0 skipped / 0 failed (17 s), including
+  refusal persistence, held presentation, once-per-frame selection, original shader identity and
+  executable offset/native-contract corruption cases. Both explicit Release client builds pass:
+  CuoDevTools=false 38 warnings/0 errors (36.30 s), true incremental 0 warnings/0 errors (8.20 s).
+  Full-path agentnice and the 8 GiB cap throughout, sequentially. Full ClassicUO.UnitTests runs ONCE
+  after this final documentation commit; tested HEAD and result go in reviews/land-clip-fix5-report.md
+  in coordinator state, without another branch commit.
+- All 12 original GPU artifacts and the three ordinary batchers match the compatibility base; the
+  six original FNA programs remain hash-pinned by tests. Production offset checkers and corruption
+  cases are unchanged. No shader artifacts, pack/converter/ModernUO/settings or submodule source
+  changes, write-site budget regeneration, merge or push. Reports/audit/evidence remain in state
+  under reviews/land-clip-fix5-* and scratch/land-clip-fix5.
+- Accepted costs (estimates): one host bool plus padding and one 8-byte renderer reference. The lazy
+  land pipeline list/backing costs roughly 150 B at first active use, before subtracting growth avoided
+  in the old mixed cache; GPU pipeline/resource counts are unchanged for the same formats. One stored
+  bool per ChunkMesh is removed. Extra generic code size is unmeasured. No new steady per-frame
+  allocation is introduced or accepted, and no gameplay allocation or paired timing claim is made.
+- No client or bench jobs ran or were submitted. Device pixels/native faults, actual resize/recovery
+  and warmed off/on alloc/frame plus GC0/1/2 remain combined integration gates; batch-1126 needs include
+  return-from-Legacy cleanup and out-of-view mesh transitions. Perf opportunities: none newly found
+  outside this repair; existing active compact-range/recording-storage opportunities remain deferred.
