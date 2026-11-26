@@ -111,26 +111,35 @@ internal sealed class EffectMobileFrame
         _extract ??= new MobileSpriteExtract(anims);
         var replay = _extract.SelectOrder(entity, in data, mobile.RealScreenPosition.X, mobile.RealScreenPosition.Y, depth, mobile.FrameCache,
             ClientLegacySpriteSource.Instance);
+        ref readonly var rs = ref data.Get<MobileRenderState>();
+        MobileSpriteExtract.GeoAnchor(in data.Get<AnimationState>(), in rs,
+            mobile.RealScreenPosition.X, mobile.RealScreenPosition.Y, out int ax, out int ay);
+        var screenAnchor = new Point(ax, ay);
         if (!replay.IsEmpty)
         {
-            ref readonly var rs = ref data.Get<MobileRenderState>();
             CollectLegacy(replay, mobile.RealScreenPosition.X + rs.OffsetX, mobile.RealScreenPosition.Y + rs.OffsetY,
-                unchecked((int)mobile.Serial), mobile.X, depth);
+                unchecked((int)mobile.Serial), mobile.X, depth, screenAnchor);
         }
-        else Collect(_extract.Selected, anims.PackFrames, unchecked((int)mobile.Serial), depth + 1f);
+        else
+        {
+            Collect(_extract.Selected, anims.PackFrames, unchecked((int)mobile.Serial), depth + 1f, screenAnchor);
+        }
     }
 
-    internal void CollectLegacy(ReadOnlySpan<MobileFrameCache.LegacyEntry> entries, int x, int y, int owner, int tileX, float depth)
+    internal void CollectLegacy(ReadOnlySpan<MobileFrameCache.LegacyEntry> entries, int x, int y, int owner, int tileX, float depth,
+        Point? screenAnchor = null)
     {
         foreach (ref readonly var entry in entries)
         {
             if (entry.Mode == SpriteCaptureMode.Shadow || entry.Hue.Z <= 0) continue;
             Add(ref _strips, ref _stripCount, new EffectOrderPiece(new Rectangle(x + entry.X, y + entry.Y, entry.Source.Width, entry.Source.Height),
-                MobileSpriteExtract.DepthOf(depth, entry.Kind, entry.Add), tileX, 7, owner, depth + 1));
+                MobileSpriteExtract.DepthOf(depth, entry.Kind, entry.Add), tileX, 7, owner, depth + 1,
+                screenAnchor ?? new Point(x + 22, y + 19)));
         }
     }
 
-    internal void CollectGpu(ReadOnlySpan<SpriteInstance> instances, int offX, int offY, int owner, int tileX, float anchor)
+    internal void CollectGpu(ReadOnlySpan<SpriteInstance> instances, int offX, int offY, int owner, int tileX, float anchor,
+        Point screenAnchor = default)
     {
         foreach (ref readonly var entry in instances)
         {
@@ -139,11 +148,12 @@ internal sealed class EffectMobileFrame
             int shear = (entry.Flags & SpriteInstance.FlagDeform) != 0 ? (sbyte)(entry.Corners >> 16) : 0;
             var bounds = new Rectangle(entry.X - offX + Math.Min(0, shear), entry.Y - offY,
                 entry.Width + Math.Abs(shear), entry.Height);
-            Add(ref _strips, ref _stripCount, new EffectOrderPiece(bounds, depth, tileX, 7, owner, anchor));
+            Add(ref _strips, ref _stripCount, new EffectOrderPiece(bounds, depth, tileX, 7, owner, anchor, screenAnchor));
         }
     }
 
-    internal void Collect(ReadOnlySpan<DynamicSprite> sprites, AnimFrameEntry[] frames, int owner, float anchor)
+    internal void Collect(ReadOnlySpan<DynamicSprite> sprites, AnimFrameEntry[] frames, int owner, float anchor,
+        Point screenAnchor = default)
     {
         foreach (ref readonly var s in sprites)
         {
@@ -159,14 +169,14 @@ internal sealed class EffectMobileFrame
                 bool shifted = s.SitMod.X != 0 || s.SitMod.Y != 0;
                 var seated = new Rectangle(s.X - (shifted && s.Flipped ? 8 : 0), s.Y,
                     sp.OrigW + (shifted ? 8 : 0), (int)MathF.Ceiling(sp.OrigH * bottom));
-                Add(ref _strips, ref _stripCount, new EffectOrderPiece(seated, s.Depth, s.ObjX, s.Rank, owner, anchor));
+                Add(ref _strips, ref _stripCount, new EffectOrderPiece(seated, s.Depth, s.ObjX, s.Rank, owner, anchor, screenAnchor));
                 continue;
             }
             int y0 = Math.Max(s.SrcY, sp.TrimY), y1 = Math.Min(s.SrcY + s.SrcH, sp.TrimY + sp.H);
             int x0 = Math.Max(0, (int)sp.TrimX), x1 = Math.Min(sp.OrigW, sp.TrimX + sp.W);
             if (x1 <= x0 || y1 <= y0) continue;
             var rect = new Rectangle(s.X + (s.Flipped ? sp.OrigW - x1 : x0), s.Y + y0 - s.SrcY, x1 - x0, y1 - y0);
-            Add(ref _strips, ref _stripCount, new EffectOrderPiece(rect, s.Depth, s.ObjX, s.Rank, owner, anchor));
+            Add(ref _strips, ref _stripCount, new EffectOrderPiece(rect, s.Depth, s.ObjX, s.Rank, owner, anchor, screenAnchor));
         }
     }
 
@@ -222,8 +232,8 @@ internal sealed class EffectMobileFrame
         }
     }
 
-    internal EffectOrderResult Apply(Rectangle bounds, float depth, int x) =>
-        EffectMobileOrder.Resolve(bounds, depth, x, Strips, Scenery, EffectMobileOrder.On, Gpu, CameraKey);
+    internal EffectOrderResult Apply(Rectangle bounds, float depth, int x, int anchoredOwner = 0, Point effectAnchor = default) =>
+        EffectMobileOrder.Resolve(bounds, depth, x, Strips, Scenery, EffectMobileOrder.On, Gpu, CameraKey, anchoredOwner, effectAnchor);
 
     private bool Boundary(float depth)
     {

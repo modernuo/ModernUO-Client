@@ -8,6 +8,27 @@ namespace ClassicUO.UnitTests.Game.Scenes;
 
 public class OrderInvariantTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void OverlappingMobileRequiresWholeUnitAndConflictSceneryUsesChosenEnvelope(bool gpu)
+    {
+        var bounds = new Rectangle(0, 0, 20, 20);
+        EffectOrderPiece[] pieces =
+        [
+            new(bounds, 200, 100, 7, 1, 200),
+            new(new Rectangle(0, 40, 20, 20), 202, 100, 7, 1, 200),
+            new(bounds, 204, 100, 7, 2, 204)
+        ];
+        var split = new EffectOrderResult(201, EffectMobileOrder.Key(201, 100, 7), EffectOrderDecision.Unchanged);
+        Assert.Equal(OrderVerdict.Split, OrderInvariantRules.Evaluate(pieces, 1, bounds, split, gpu, 0));
+        var original = new EffectOrderResult(201.5f, EffectMobileOrder.Key(201.5f, 100, 7), EffectOrderDecision.Unchanged);
+        var resolved = new EffectOrderResult(202.01f, EffectMobileOrder.Key(202, 100, 7) + 1,
+            EffectOrderDecision.ConflictResolvedByNearest, 1);
+        EffectOrderPiece[] scenery = [new(bounds, 203, 100, 7, 0, 0)];
+        Assert.Equal(0, OrderInvariantRules.Crossings(pieces, scenery, 2, bounds, original, resolved, gpu, 0));
+    }
+
     // Removing the per-strip comparison must lose the deliberately split control.
     [Theory]
     [InlineData(false)]

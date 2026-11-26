@@ -147,7 +147,7 @@ public class EffectMobileOrderTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void SceneryAtBoundaryBlocksAndConflictingMobilesKeepOriginal(bool gpu)
+    public void SceneryAtBoundaryBlocksAndConflictKeepsEveryMobileWhole(bool gpu)
     {
         EffectOrderPiece[] strips = [Piece(200.28f), Piece(202.28f)];
         EffectOrderPiece[] scenery = [Piece(200.28f, 0)];
@@ -156,8 +156,8 @@ public class EffectMobileOrderTests
         Assert.Equal(201.79f, blocked.Depth);
         EffectOrderPiece[] two = [Piece(200.28f), Piece(202.28f), Piece(201.28f, 2) with { Anchor = 200.28f }, Piece(203.28f, 2) with { Anchor = 200.28f }];
         var conflict = EffectMobileOrder.Resolve(Bounds, 201.79f, 100, two, [], true, gpu, 0);
-        Assert.Equal(EffectOrderDecision.MultiMobileConflict, conflict.Decision);
-        Assert.Equal(201.79f, conflict.Depth);
+        Assert.NotEqual(EffectOrderDecision.MultiMobileConflict, conflict.Decision);
+        Assert.All(two, s => Assert.False(EffectMobileOrder.Passes(conflict, s, gpu, 0)));
     }
 
     [Theory]
