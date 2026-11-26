@@ -375,11 +375,10 @@ namespace ClassicUO.Game.Scenes
                 {
                     result += DrawWorldRenderList(batcher, _statics, maxGroundZ) +
                            DrawWorldRenderList(batcher, _animations, maxGroundZ) +
-                           DrawEffectRenderList(batcher, _effects, maxGroundZ);
+                           DrawWorldEffectsAndTransparency(batcher, _effects, _transparentObjects, maxGroundZ);
 
                     if (_transparentObjects.Count > 0 || _gumpSprites.Count > 0 || _gumpTexts.Count > 0)
                     {
-                        result += DrawWorldRenderList(batcher, _transparentObjects, maxGroundZ);
 #if CUO_DEVTOOLS
                         if (GoldenCapture.Recording)
                         {
@@ -659,6 +658,29 @@ namespace ClassicUO.Game.Scenes
             return done;
         }
 
+        internal static int DrawWorldEffectsAndTransparency(UltimaBatcher2D batcher,
+            List<GameObject> effects, List<GameObject> transparentObjects, sbyte maxGroundZ)
+        {
+            if (!HasWorldEffects(effects, transparentObjects))
+            {
+                return DrawWorldRenderList(batcher, transparentObjects, maxGroundZ);
+            }
+
+            // Option A: stable opaque-body order, then stable no-write/translucent order.
+            // Each pass is linear; no depth-dependent prefix or effect-list searches.
+            return DrawWorldRenderListPass(batcher, transparentObjects, maxGroundZ, true) +
+                   DrawEffectRenderList(batcher, effects, maxGroundZ) +
+                   DrawWorldRenderListPass(batcher, transparentObjects, maxGroundZ, false);
+        }
+
+        private static bool HasWorldEffects(List<GameObject> effects, List<GameObject> transparentObjects)
+        {
+            if (effects.Count > 0) return true;
+            foreach (var obj in transparentObjects)
+                if (obj is GameEffect) return true;
+            return false;
+        }
+
         // the Legacy world's effect list (GameEffects only: Add) through EffectSpriteSink
         private static int DrawEffectRenderList(UltimaBatcher2D batcher, List<GameObject> renderList, sbyte maxGroundZ)
         {
@@ -704,6 +726,10 @@ namespace ClassicUO.Game.Scenes
 
         // the Legacy world's lists: DrawRenderList with mobiles and items through LegacySpriteSink
         private static int DrawWorldRenderList(UltimaBatcher2D batcher, List<GameObject> renderList, sbyte maxGroundZ)
+            => DrawWorldRenderListPass(batcher, renderList, maxGroundZ, null);
+
+        private static int DrawWorldRenderListPass(UltimaBatcher2D batcher, List<GameObject> renderList,
+            sbyte maxGroundZ, bool? opaquePass)
         {
             int done = 0;
             // the draws don't change the list (the List enumerator this loop used would have thrown)
@@ -715,6 +741,13 @@ namespace ClassicUO.Game.Scenes
                 for (int i = 0; i < list.Length; i++)
                 {
                     GameObject obj = list[i];
+                    float depth = obj.CalculateDepthZ();
+                    bool splitStatic = opaquePass.HasValue && obj is Static st && st.HasOpaqueWorldSprite;
+                    bool opaqueMulti = opaquePass.HasValue && obj is Multi multi && multi.HasOpaqueWorldSprite;
+                    if (opaquePass == true && !splitStatic && !opaqueMulti || opaquePass == false && opaqueMulti)
+                    {
+                        continue;
+                    }
                     LegacySpriteSink.Prefetch(list, i);
                     // Fading/translucent effects keep their transparent-list position. Only run boundaries flush.
                     bool effect = obj is GameEffect;
@@ -739,14 +772,30 @@ namespace ClassicUO.Game.Scenes
 #endif
                     int queued = UltimaBatcher2D.CollectFrameStats ? batcher.SpritesQueued : 0;
 
-                    if (obj.Z <= maxGroundZ && LegacySpriteSink.Draw(batcher, obj, obj.CalculateDepthZ()))
+                    bool drawn = false;
+                    if (obj.Z <= maxGroundZ)
+                    {
+                        if (splitStatic)
+                        {
+                            // Shadows keep their key; preparing their unused shape would repeat the tile's Land scan.
+                            if (opaquePass == true) LegacyGeoDepth.BeginView(batcher, obj);
+                            drawn = ((Static)obj).DrawParts(batcher, obj.RealScreenPosition.X, obj.RealScreenPosition.Y,
+                                depth, opaquePass == false, opaquePass == true);
+                            if (opaquePass == true) batcher.EndGeo();
+                        }
+                        else
+                        {
+                            drawn = LegacySpriteSink.Draw(batcher, obj, depth);
+                        }
+                    }
+                    if (drawn && !(splitStatic && opaquePass == true))
                     {
                         done++;
                     }
 
                     if (UltimaBatcher2D.CollectFrameStats)
                     {
-                        CountSprites(batcher, obj, queued);
+                        CountSprites(batcher, obj, queued, !splitStatic || opaquePass == true);
                     }
                 }
             }
@@ -773,7 +822,7 @@ namespace ClassicUO.Game.Scenes
             _ => 6
         };
 
-        private static void CountSprites(UltimaBatcher2D batcher, GameObject obj, int queued)
+        private static void CountSprites(UltimaBatcher2D batcher, GameObject obj, int queued, bool countObject = true)
         {
             int n = batcher.SpritesQueued - queued;
 
@@ -781,7 +830,10 @@ namespace ClassicUO.Game.Scenes
             {
                 int kind = SpriteKind(obj);
                 UltimaBatcher2D.FrameSpriteSplit[kind] += n;
-                UltimaBatcher2D.FrameObjectSplit[kind]++;
+                if (countObject)
+                {
+                    UltimaBatcher2D.FrameObjectSplit[kind]++;
+                }
             }
         }
 

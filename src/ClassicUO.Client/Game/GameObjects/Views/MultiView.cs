@@ -45,35 +45,19 @@ namespace ClassicUO.Game.GameObjects
         /// <summary>The alpha Draw gives the piece: 192 for a custom house component drawn transparent, else AlphaHue.</summary>
         internal byte DrawnAlpha => (State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_TRANSPARENT) != 0 ? (byte)192 : AlphaHue;
 
-        public override bool Draw(UltimaBatcher2D batcher, int posX, int posY, float depth)
+        // Match Draw's custom-house state, tint overrides, CoT and preview alpha.
+        internal bool HasOpaqueWorldSprite
         {
-            if (!AllowedToDraw || IsDestroyed)
+            get
             {
-                return false;
+                Vector3 hue = GetDrawHue();
+                return !IgnoredInRender && hue.Z == 1f && hue.Y != ShaderHueTranslator.SHADER_SPECTRAL;
             }
+        }
 
-            ushort hue = Hue;
-
-            if (State != 0)
-            {
-                if ((State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_IGNORE_IN_RENDER) != 0)
-                {
-                    return false;
-                }
-
-                if ((State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_INCORRECT_PLACE) != 0)
-                {
-                    hue = 0x002B;
-                }
-
-                if ((State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_TRANSPARENT) != 0)
-                {
-                    AlphaHue = 192;
-                    depth -= 0.01f;
-                }
-            }
-
-            ushort graphic = Graphic;
+        private Vector3 GetDrawHue()
+        {
+            ushort hue = (State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_INCORRECT_PLACE) != 0 ? (ushort)0x002B : Hue;
             bool partial = ItemData.IsPartialHue;
 
             Profile currentProfile = ProfileManager.CurrentProfile;
@@ -93,14 +77,38 @@ namespace ClassicUO.Game.GameObjects
                 hue = Constants.DEAD_RANGE_COLOR;
                 partial = false;
             }
-
             bool cot = TransparentTest(World.Player.Z + 5);
-            Vector3 hueVec = ShaderHueTranslator.GetHueVector(hue, partial, AlphaHue / 255f, circletrans: cot);
-
+            Vector3 result = ShaderHueTranslator.GetHueVector(hue, partial, DrawnAlpha / 255f, circletrans: cot);
             if (IsHousePreview)
             {
-                hueVec.Z *= 0.5f;
+                result.Z *= 0.5f;
             }
+            return result;
+        }
+
+        public override bool Draw(UltimaBatcher2D batcher, int posX, int posY, float depth)
+        {
+            if (!AllowedToDraw || IsDestroyed)
+            {
+                return false;
+            }
+
+            if (State != 0)
+            {
+                if ((State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_IGNORE_IN_RENDER) != 0)
+                {
+                    return false;
+                }
+
+                if ((State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_TRANSPARENT) != 0)
+                {
+                    AlphaHue = 192;
+                    depth -= 0.01f;
+                }
+            }
+
+            ushort graphic = Graphic;
+            Vector3 hueVec = GetDrawHue();
 
             DrawPosition(ref posX, ref posY);
 
