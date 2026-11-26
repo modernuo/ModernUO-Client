@@ -1789,7 +1789,18 @@ namespace ClassicUO.Game.Scenes
         private void DrawWorld(UltimaBatcher2D batcher, ref Matrix matrix, RenderTargets renderTargets)
         {
             FrameStats.Begin(FramePhase.WorldPrepare);
-            if (LandSurfaceClip.Requested || _landClipPrepared) PrepareLandClip(renderTargets, batcher.GraphicsDevice);
+            bool requested = LandSurfaceClip.Requested;
+            PrepareLandClip(renderTargets, batcher.GraphicsDevice, requested);
+            if (_landClipActive) DrawWorld<Uo.Render.LandSubmission>(batcher, ref matrix, renderTargets, requested);
+#if CUO_DEVTOOLS
+            else if (LandClipCheck.Enabled) DrawWorld<Uo.Render.CheckedSubmission>(batcher, ref matrix, renderTargets, requested);
+#endif
+            else DrawWorld<Uo.Render.OrdinarySubmission>(batcher, ref matrix, renderTargets, requested);
+        }
+
+        private void DrawWorld<TSubmission>(UltimaBatcher2D batcher, ref Matrix matrix, RenderTargets renderTargets, bool requested)
+            where TSubmission : struct
+        {
             batcher.GraphicsDevice.SetRenderTarget(renderTargets.WorldRenderTarget);
 
             if (renderTargets.WorldRenderTarget.RenderTargetUsage == RenderTargetUsage.PreserveContents)
@@ -1856,7 +1867,7 @@ namespace ClassicUO.Game.Scenes
 
             batcher.Begin(null, matrix);
 #if CUO_DEVTOOLS
-            UltimaBatcher2D.LandQueueCheck.Begin(batcher, _landClipActive, _landSurface, DepthModel.On);
+            UltimaBatcher2D.LandQueueCheck.Begin(batcher, typeof(TSubmission) == typeof(Uo.Render.LandSubmission), _landSurface, DepthModel.On);
 #endif
             batcher.SetBrightlight(ProfileManager.CurrentProfile.TerrainShadowsLevel * 0.1f);
 
@@ -1875,7 +1886,7 @@ namespace ClassicUO.Game.Scenes
             // https://shawnhargreaves.com/blog/depth-sorting-alpha-blended-objects.html
             batcher.SetStencil(DepthStencilState.Default);
 
-            if (_landClipActive) batcher.SetLandClip(_landSurface, _offset.Y / 22f, colorOnly: true);
+            if (typeof(TSubmission) == typeof(Uo.Render.LandSubmission)) batcher.SetLandClip(_landSurface, _offset.Y / 22f, colorOnly: true);
 
             if (DepthModel.On)
             {
@@ -1886,7 +1897,7 @@ namespace ClassicUO.Game.Scenes
             if (EffectMobileFrame.Needed)
                 _renderLists.PrepareEffectMobileOrder(_visibleChunks, _maxGroundZ, _offset.X, _offset.Y, null,
                     EffectOrderCameraKey(batcher.GraphicsDevice.Viewport.Width, batcher.GraphicsDevice.Viewport.Height));
-            RenderedObjectsCount = _renderLists.DrawRenderLists(
+            RenderedObjectsCount = _renderLists.DrawRenderLists<TSubmission>(
                 batcher,
                 _maxGroundZ,
                 _visibleChunks,
@@ -1906,9 +1917,9 @@ namespace ClassicUO.Game.Scenes
                 && _world.TargetManager.TargetingState == CursorTarget.MultiPlacement
             )
             {
-                if (_landClipActive) LegacySpriteSink.DrawPreviewLand(batcher, _multi, _multi.CalculateDepthZ());
+                if (typeof(TSubmission) == typeof(Uo.Render.LandSubmission)) LegacySpriteSink.DrawPreviewLand(batcher, _multi, _multi.CalculateDepthZ());
 #if CUO_DEVTOOLS
-                else if (LandClipCheck.Enabled) LegacySpriteSink.DrawPreviewChecked(batcher, _multi, _multi.CalculateDepthZ());
+                else if (typeof(TSubmission) == typeof(Uo.Render.CheckedSubmission)) LegacySpriteSink.DrawPreviewChecked(batcher, _multi, _multi.CalculateDepthZ());
 #endif
                 else LegacySpriteSink.DrawPreview(batcher, _multi, _multi.CalculateDepthZ());
             }
@@ -1932,11 +1943,11 @@ namespace ClassicUO.Game.Scenes
             else
 #endif
                 DrawTail();
-            if (_landClipActive) batcher.EndLandClip();
+            if (typeof(TSubmission) == typeof(Uo.Render.LandSubmission)) batcher.EndLandClip();
             else batcher.End();
 #if CUO_DEVTOOLS
             UltimaBatcher2D.LandQueueCheck.End();
-            LandClipCheck.Frame(false, _landClipActive);
+            LandClipCheck.Frame(false, typeof(TSubmission) == typeof(Uo.Render.LandSubmission), requested);
             if (GeometryProbe.Active)
             {
                 GeometryProbe.OnWorldPass(batcher.GraphicsDevice, batcher, renderTargets.WorldRenderTarget, matrix, false, 0, 0, 0, 0, _offset.X, _offset.Y);

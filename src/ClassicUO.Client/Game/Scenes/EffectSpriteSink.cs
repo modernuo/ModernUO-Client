@@ -33,12 +33,12 @@ namespace ClassicUO.Game.Scenes
             LandClipCheck.Object(batcher.LandClipOn);
 #endif
             batcher.BeginLandAnchor(LandSurfaceClip.Anchor(e));
-            try { return DrawLegacy<RenderLists.LandSubmission>(batcher, e, depth); }
+            try { return DrawLegacy<Uo.Render.LandSubmission>(batcher, e, depth); }
             finally { batcher.EndLandAnchor(); }
         }
 
         public static bool DrawLegacy(UltimaBatcher2D batcher, GameEffect e, float depth)
-            => DrawLegacy<RenderLists.OrdinarySubmission>(batcher, e, depth);
+            => DrawLegacy<Uo.Render.OrdinarySubmission>(batcher, e, depth);
 
         internal static bool DrawLegacy<TSubmission>(UltimaBatcher2D batcher, GameEffect e, float depth) where TSubmission : struct
         {
@@ -83,7 +83,7 @@ namespace ClassicUO.Game.Scenes
                 if (blend != null)
                 {
 #if CUO_DEVTOOLS
-                    if (typeof(TSubmission) != typeof(RenderLists.OrdinarySubmission)) UltimaBatcher2D.LandQueueCheck.Flush(batcher);
+                    if (typeof(TSubmission) != typeof(Uo.Render.OrdinarySubmission)) UltimaBatcher2D.LandQueueCheck.Flush(batcher);
 #endif
                     batcher.SetBlendState(null);
                 }
@@ -103,7 +103,7 @@ namespace ClassicUO.Game.Scenes
         /// FNA there too). A gump without a texture draws nothing, as in the view.
         /// </summary>
         public static void DrawLightning(UltimaBatcher2D batcher, in LightningSprite s)
-            => DrawLightning<RenderLists.OrdinarySubmission>(batcher, in s);
+            => DrawLightning<Uo.Render.OrdinarySubmission>(batcher, in s);
 
         private static void DrawLightning<TSubmission>(UltimaBatcher2D batcher, in LightningSprite s) where TSubmission : struct
         {
@@ -118,7 +118,7 @@ namespace ClassicUO.Game.Scenes
             }
 
 #if CUO_DEVTOOLS
-            if (typeof(TSubmission) != typeof(RenderLists.OrdinarySubmission)) UltimaBatcher2D.LandQueueCheck.Flush(batcher);
+            if (typeof(TSubmission) != typeof(Uo.Render.OrdinarySubmission)) UltimaBatcher2D.LandQueueCheck.Flush(batcher);
 #endif
             batcher.SetBlendState(null);
         }

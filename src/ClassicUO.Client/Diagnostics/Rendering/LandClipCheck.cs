@@ -55,16 +55,16 @@ internal static class LandClipCheck
     }
 
     [Conditional("CUO_DEVTOOLS")]
-    internal static void Frame(bool gpu, bool active)
+    internal static void Frame(bool gpu, bool active, bool requested)
     {
         if (!Enabled) return;
-        if (!gpu) ClassicUO.Renderer.UltimaBatcher2D.LandBatchCheck.Frame(LandSurfaceClip.Requested, active);
+        if (!gpu) ClassicUO.Renderer.UltimaBatcher2D.LandBatchCheck.Frame(requested, active);
         if (!gpu && active && !_surface)
         {
-            if (++_mismatches <= 20) Log.Warn($"[land-clip-check] path=Legacy ordinal=land/object-boundary requested={LandSurfaceClip.Requested} active={active} surface=missing expected=submitted");
+            if (++_mismatches <= 20) Log.Warn($"[land-clip-check] path=Legacy ordinal=land/object-boundary requested={requested} active={active} surface=missing expected=submitted");
         }
         if (++_frames == 1 || _frames % Period == 0)
-            Log.Info($"[land-clip-check] renderer={(gpu ? "Gpu" : "Legacy")} requested={LandSurfaceClip.Requested} active={active} frames={_frames} objects={_objects} land_predicate_objects={_candidates} mismatches={_mismatches}");
+            Log.Info($"[land-clip-check] renderer={(gpu ? "Gpu" : "Legacy")} requested={requested} active={active} frames={_frames} objects={_objects} land_predicate_objects={_candidates} mismatches={_mismatches}");
     }
 }
 #endif

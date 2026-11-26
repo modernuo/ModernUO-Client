@@ -57,12 +57,12 @@ namespace ClassicUO.Game.Scenes
 #endif
             if (obj is GameEffect effect) return EffectSpriteSink.DrawLegacyLand(batcher, effect, depth);
             batcher.BeginLandAnchor(LandSurfaceClip.Anchor(obj));
-            try { return Draw<RenderLists.LandSubmission>(batcher, obj, depth); }
+            try { return Draw<Uo.Render.LandSubmission>(batcher, obj, depth); }
             finally { batcher.EndLandAnchor(); }
         }
 
         public static bool Draw(UltimaBatcher2D batcher, GameObject obj, float depth)
-            => Draw<RenderLists.OrdinarySubmission>(batcher, obj, depth);
+            => Draw<Uo.Render.OrdinarySubmission>(batcher, obj, depth);
 
         internal static bool Draw<TSubmission>(UltimaBatcher2D batcher, GameObject obj, float depth) where TSubmission : struct
         {

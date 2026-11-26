@@ -713,10 +713,40 @@ public sealed unsafe partial class Renderer : IDisposable
     /// <summary>Records and submits one frame on its own command buffer. Returns false if the swapchain was unavailable
     /// (minimized) or the external target is missing. In external mode call it before the host submits the command
     /// buffer that samples the target: queue order then has the world finished first.</summary>
+    readonly record struct FrameTarget(IntPtr Command, IntPtr Texture, uint Width, uint Height, SDL_GPUTextureFormat Format, bool Drawable);
+
     public bool RenderFrame(ref FrameInput f)
     {
+        if (!AcquireFrameTarget(ref f, out var target)) return false;
+        bool land = PrepareLandFrame(ref f, target.Width, target.Height, target.Format, !f.StreamOnly && target.Drawable);
+        if (land) return RenderPreparedFrame<LandSubmission>(target.Command, target.Texture, target.Width, target.Height, target.Format, target.Drawable, ref f);
+#if CUO_DEVTOOLS
+        if (LandSubmissionCheck.Enabled) return RenderPreparedFrame<CheckedSubmission>(target.Command, target.Texture, target.Width, target.Height, target.Format, target.Drawable, ref f);
+#endif
+        return RenderPreparedFrame<OrdinarySubmission>(target.Command, target.Texture, target.Width, target.Height, target.Format, target.Drawable, ref f);
+    }
+
+    /// <summary>Host mode: keep the frame's capture specialization through native submission.</summary>
+    public bool RenderFrame<TSubmission>(ref FrameInput f) where TSubmission : struct
+    {
+        if (!AcquireFrameTarget(ref f, out var target)) return false;
+        bool available = PrepareLandFrame(ref f, target.Width, target.Height, target.Format, !f.StreamOnly && target.Drawable);
+        if (typeof(TSubmission) == typeof(LandSubmission) && !available)
+        {
+            // Resource refusal is exceptional; the host observes this outcome before overlay replay.
+#if CUO_DEVTOOLS
+            return RenderPreparedFrame<CheckedSubmission>(target.Command, target.Texture, target.Width, target.Height, target.Format, target.Drawable, ref f);
+#else
+            return RenderPreparedFrame<OrdinarySubmission>(target.Command, target.Texture, target.Width, target.Height, target.Format, target.Drawable, ref f);
+#endif
+        }
+        return RenderPreparedFrame<TSubmission>(target.Command, target.Texture, target.Width, target.Height, target.Format, target.Drawable, ref f);
+    }
+
+    bool AcquireFrameTarget(ref FrameInput f, out FrameTarget frameTarget)
+    {
+        frameTarget = default;
         if (Mode == RendererMode.External && !f.StreamOnly && (f.Target == IntPtr.Zero || f.TargetWidth == 0 || f.TargetHeight == 0)) return false;
-        if (f.LandClip || _landClipPrepared) PrepareLandClip(in f);
         var cmd = SDL_AcquireGPUCommandBuffer(Device);
         if (cmd == IntPtr.Zero)
         {
@@ -724,7 +754,36 @@ public sealed unsafe partial class Renderer : IDisposable
             LastSubmitError = SDL_GetError();
             return false;
         }
+        IntPtr target = IntPtr.Zero;
+        uint tw = 0, th = 0;
+        var format = ColorFormat;
+        bool drawable = true;
+        // Upload can finish an art hold, so only the caller's stable stream-only flag skips acquisition.
+        bool streaming = f.StreamOnly;
+        if (!streaming)
+        {
+            if (Mode == RendererMode.Offscreen)
+            {
+                target = _offscreen; tw = _offW; th = _offH;
+            }
+            else if (Mode == RendererMode.External)
+            {
+                target = f.Target; tw = f.TargetWidth; th = f.TargetHeight; format = f.TargetFormat;
+            }
+            else
+            {
+                long w0 = System.Diagnostics.Stopwatch.GetTimestamp();
+                drawable = SDL_WaitAndAcquireGPUSwapchainTexture(cmd, Window, out target, out tw, out th) && target != IntPtr.Zero;
+                AcquireWaitTicks = System.Diagnostics.Stopwatch.GetTimestamp() - w0;
+            }
+        }
+        frameTarget = new FrameTarget(cmd, target, tw, th, format, drawable);
+        return true;
+    }
 
+    bool RenderPreparedFrame<TSubmission>(IntPtr cmd, IntPtr target, uint tw, uint th, SDL_GPUTextureFormat format, bool drawable, ref FrameInput f)
+        where TSubmission : struct
+    {
         long diagUpload = RenderDiagnostics.Stamp();
         // ---- stage instance uploads + frame table into the frame transfer buffer
         uint tableBytes = (uint)(f.ChunkCount * sizeof(ChunkDraw));
@@ -835,7 +894,7 @@ public sealed unsafe partial class Renderer : IDisposable
             f.Pages.TableDirty = false;
         }
         else RenderDiagnostics.Add(DiagMetric.PageTableUploadSkips, 1);
-        if (_landClipFrame) UploadLandAnchors(copy, in f);
+        if (typeof(TSubmission) == typeof(LandSubmission)) UploadLandAnchors(copy, in f);
         SDL_EndGPUCopyPass(copy);
         RenderDiagnostics.Elapsed(DiagMetric.UploadTicks, diagUpload);
 
@@ -849,34 +908,15 @@ public sealed unsafe partial class Renderer : IDisposable
             return false;
         }
 
-        // ---- target
-        IntPtr target;
-        uint tw, th;
-        var format = ColorFormat;
-        if (Mode == RendererMode.Offscreen)
+        if (!drawable)
         {
-            target = _offscreen; tw = _offW; th = _offH;
-        }
-        else if (Mode == RendererMode.External)
-        {
-            target = f.Target; tw = f.TargetWidth; th = f.TargetHeight; format = f.TargetFormat;
-        }
-        else
-        {
-            long w0 = System.Diagnostics.Stopwatch.GetTimestamp();
-            bool ok = SDL_WaitAndAcquireGPUSwapchainTexture(cmd, Window, out target, out tw, out th);
-            AcquireWaitTicks = System.Diagnostics.Stopwatch.GetTimestamp() - w0;
-            if (!ok || target == IntPtr.Zero)
-            {
-                SubmitFrame(cmd); // it carries this frame's uploads
-                return false;
-            }
+            SubmitFrame(cmd); // it carries this frame's uploads even when acquisition failed
+            return false;
         }
         TargetW = tw; TargetH = th;
         EnsureDepth(tw, th);
         bool geo = f.Uniforms.DepthModel != 0;
-        if (_landClipFrame) PrepareLandDraw(ref f, tw, th, format);
-        var (opaque, translucentPipe) = Pipelines(format, geo, _landClipFrame);
+        var (opaque, translucentPipe) = Pipelines(format, geo, typeof(TSubmission) == typeof(LandSubmission));
 
         int vx = 0, vy = 0, vw = (int)tw, vh = (int)th;
         if (f.ViewportWidth > 0 && f.ViewportHeight > 0) { vx = f.ViewportX; vy = f.ViewportY; vw = f.ViewportWidth; vh = f.ViewportHeight; }
@@ -909,15 +949,8 @@ public sealed unsafe partial class Renderer : IDisposable
 #if CUO_DEVTOOLS
         LandSubmissionCheck.Begin(this, in f);
 #endif
-        if (_landClipFrame) DrawLandPasses(cmd, ref f, ref u, ref color, ref depth, vx, vy, vw, vh, tw, th, format);
-        if (_landClipFrame)
-            DrawObjects<LandDraw>(cmd, ref f, ref u, ref color, ref depth, opaque, translucentPipe, format, geo, transCount, vx, vy, vw, vh);
-#if CUO_DEVTOOLS
-        else if (LandSubmissionCheck.Enabled)
-            DrawObjects<CheckedDraw>(cmd, ref f, ref u, ref color, ref depth, opaque, translucentPipe, format, geo, transCount, vx, vy, vw, vh);
-#endif
-        else
-            DrawObjects<OrdinaryDraw>(cmd, ref f, ref u, ref color, ref depth, opaque, translucentPipe, format, geo, transCount, vx, vy, vw, vh);
+        if (typeof(TSubmission) == typeof(LandSubmission)) DrawLandPasses(cmd, ref f, ref u, ref color, ref depth, vx, vy, vw, vh, tw, th, format);
+        DrawObjects<TSubmission>(cmd, ref f, ref u, ref color, ref depth, opaque, translucentPipe, format, geo, transCount, vx, vy, vw, vh);
 
 #if CUO_DEVTOOLS
         LandSubmissionCheck.End(this, in f);
@@ -1031,16 +1064,13 @@ public sealed unsafe partial class Renderer : IDisposable
         cycle = false;
     }
 
-    readonly struct OrdinaryDraw { }
-    readonly struct LandDraw { }
-    readonly struct CheckedDraw { }
 
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
     void BindSelected<TSubmission>(IntPtr pass, IntPtr pipeline, ref FrameInput f, int vx, int vy, int vw, int vh) where TSubmission : struct
     {
-        if (typeof(TSubmission) == typeof(LandDraw)) BindLand(pass, pipeline, ref f, vx, vy, vw, vh);
+        if (typeof(TSubmission) == typeof(LandSubmission)) BindLand(pass, pipeline, ref f, vx, vy, vw, vh);
 #if CUO_DEVTOOLS
-        else if (typeof(TSubmission) == typeof(CheckedDraw)) BindChecked(pass, pipeline, ref f, vx, vy, vw, vh);
+        else if (typeof(TSubmission) == typeof(CheckedSubmission)) BindChecked(pass, pipeline, ref f, vx, vy, vw, vh);
 #endif
         else Bind(pass, pipeline, ref f, vx, vy, vw, vh);
     }
@@ -1061,7 +1091,7 @@ public sealed unsafe partial class Renderer : IDisposable
                 u.Pass = 0;
                 SDL_PushGPUVertexUniformData(cmd, 0, (IntPtr)uniforms, (uint)sizeof(FrameUniforms));
 #if CUO_DEVTOOLS
-                if (typeof(TSubmission) != typeof(OrdinaryDraw)) LandSubmissionCheck.Draw(this, in f, in u, (uint)f.Instances);
+                if (typeof(TSubmission) != typeof(OrdinarySubmission)) LandSubmissionCheck.Draw(this, in f, in u, (uint)f.Instances);
 #endif
                 SDL_DrawGPUPrimitives(pass, 6, (uint)f.Instances, 0, 0);
                 DrawCalls++;
@@ -1072,7 +1102,7 @@ public sealed unsafe partial class Renderer : IDisposable
                 u.Pass = 1;
                 SDL_PushGPUVertexUniformData(cmd, 0, (IntPtr)uniforms, (uint)sizeof(FrameUniforms));
 #if CUO_DEVTOOLS
-                if (typeof(TSubmission) != typeof(OrdinaryDraw)) LandSubmissionCheck.Draw(this, in f, in u, (uint)transCount);
+                if (typeof(TSubmission) != typeof(OrdinarySubmission)) LandSubmissionCheck.Draw(this, in f, in u, (uint)transCount);
 #endif
                 SDL_DrawGPUPrimitives(pass, 6, (uint)transCount, 0, 0);
                 DrawCalls++;
@@ -1088,12 +1118,12 @@ public sealed unsafe partial class Renderer : IDisposable
                     var run = f.TransRuns[r];
                     int count = Math.Min(run.Count, transCount - run.Start);
                     if (count <= 0) continue;
-                    var pipe = run.Blend == InstanceBlend.Normal ? translucentPipe : (typeof(TSubmission) == typeof(LandDraw) ? LandBlendPipeline(format, run.Blend, geo) : BlendPipeline(format, run.Blend, geo));
+                    var pipe = run.Blend == InstanceBlend.Normal ? translucentPipe : (typeof(TSubmission) == typeof(LandSubmission) ? LandBlendPipeline(format, run.Blend, geo) : BlendPipeline(format, run.Blend, geo));
                     if (pipe != bound) { BindSelected<TSubmission>(pass, pipe, ref f, vx, vy, vw, vh); bound = pipe; }
                     u.TransBase = TransBase + (uint)run.Start;
                     SDL_PushGPUVertexUniformData(cmd, 0, (IntPtr)uniforms, (uint)sizeof(FrameUniforms));
 #if CUO_DEVTOOLS
-                    if (typeof(TSubmission) != typeof(OrdinaryDraw)) LandSubmissionCheck.Draw(this, in f, in u, (uint)count);
+                    if (typeof(TSubmission) != typeof(OrdinarySubmission)) LandSubmissionCheck.Draw(this, in f, in u, (uint)count);
 #endif
                     SDL_DrawGPUPrimitives(pass, 6, (uint)count, 0, 0);
                     DrawCalls++;

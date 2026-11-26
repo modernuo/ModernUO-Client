@@ -43,9 +43,10 @@ public class LandClipRefusalTests
         var call = prepare.CreateDelegate<Prepare>(scene);
         try
         {
-            call(null!, null!, false, true, null!);
+            LandSurfaceClip.OverrideForTests = true;
+            call(null!, null!, false, false, true, null!);
             long before = GC.GetAllocatedBytesForCurrentThread();
-            for (int i = 0; i < 1024; i++) call(null!, null!, false, true, null!);
+            for (int i = 0; i < 1024; i++) call(null!, null!, false, false, true, null!);
             Assert.Equal(before, GC.GetAllocatedBytesForCurrentThread());
         }
         finally { LandSurfaceClip.OverrideForTests = null; }
@@ -54,7 +55,7 @@ public class LandClipRefusalTests
         foreach (string field in new[] { "_landClipPrepared", "_landClipActive", "_gpuLandClipActive" })
             Assert.Equal(false, typeof(GameScene).GetField(field, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(scene));
     }
-    private delegate void Prepare(RenderTargets targets, GraphicsDevice device, bool gpu, bool supported, string reason);
+    private delegate void Prepare(RenderTargets targets, GraphicsDevice device, bool requested, bool gpu, bool supported, string reason);
 
     [Fact]
     public void LatchedLegacyRefusalReusesReasonAndAllocatesNothingOnLaterFrames()
@@ -72,13 +73,15 @@ public class LandClipRefusalTests
         try
         {
             LandSurfaceClip.OverrideForTests = true; DepthModel.OverrideForTests = false;
-            prepare(targets, null!, false, true, null!);
+            prepare(targets, null!, true, false, true, null!);
+            // The preference can change after selection; later stages use the captured frame value.
+            LandSurfaceClip.OverrideForTests = false;
             long before = GC.GetAllocatedBytesForCurrentThread();
-            for (int i = 0; i < 1024; i++) prepare(targets, null!, false, true, null!);
+            for (int i = 0; i < 1024; i++) prepare(targets, null!, true, false, true, null!);
             Assert.Equal(before, GC.GetAllocatedBytesForCurrentThread());
             Assert.Same(refusal, typeof(GameScene).GetField("_landClipInactiveReason", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(scene));
             Assert.False(scene.LandClipActive);
-            Assert.True(LandSurfaceClip.Requested);
+            Assert.False(LandSurfaceClip.Requested);
         }
         finally { LandSurfaceClip.OverrideForTests = previous; DepthModel.OverrideForTests = previousDepth; }
     }
@@ -104,7 +107,7 @@ public class LandClipRefusalTests
     {
         var gpu = (GpuWorldRenderer)RuntimeHelpers.GetUninitializedObject(typeof(GpuWorldRenderer));
         void Set(string name, object value) => typeof(GpuWorldRenderer).GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(gpu, value);
-        Set("_dynamic", new Uo.Render.SpriteInstance[16]); Set("_landClip", true);
+        Set("_dynamic", new Uo.Render.SpriteInstance[16]);
         gpu.StampLandAnchors(0, 2, 12);
         var field = typeof(GpuWorldRenderer).GetField("_landAnchors", BindingFlags.NonPublic | BindingFlags.Instance)!;
         var buffer = (float[])field.GetValue(gpu)!;
@@ -144,7 +147,7 @@ public class LandClipRefusalTests
     {
         var gpu = (GpuWorldRenderer)RuntimeHelpers.GetUninitializedObject(typeof(GpuWorldRenderer));
         void Set(string name, object value) => typeof(GpuWorldRenderer).GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(gpu, value);
-        Set("_dynamic", new Uo.Render.SpriteInstance[16]); Set("_landClip", true);
+        Set("_dynamic", new Uo.Render.SpriteInstance[16]);
         var spare = Uo.Buffers.BufferPool.Rent<float>(32);
         spare.AsSpan().Fill(-999);
         Uo.Buffers.BufferPool.Return(spare);

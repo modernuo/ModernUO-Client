@@ -185,9 +185,9 @@ public sealed class GpuLegacyDepthParityTests : IDisposable
         var lists = new RenderLists();
         lists.Add(TestEffect(), late);
         var gpu = (GpuWorldRenderer)RuntimeHelpers.GetUninitializedObject(typeof(GpuWorldRenderer));
-        lists.CaptureRenderLists(TestBatcher(), sbyte.MinValue, gpu);
+        lists.CaptureRenderLists<Uo.Render.OrdinarySubmission>(TestBatcher(), sbyte.MinValue, gpu);
         Assert.True(gpu.LateOpaqueFirst);
-        new RenderLists().CaptureRenderLists(TestBatcher(), sbyte.MinValue, gpu);
+        new RenderLists().CaptureRenderLists<Uo.Render.OrdinarySubmission>(TestBatcher(), sbyte.MinValue, gpu);
         Assert.False(gpu.LateOpaqueFirst);
     }
 
@@ -896,7 +896,7 @@ public sealed class GpuLegacyDepthParityTests : IDisposable
             typeof(UltimaBatcher2D).GetField("_landClip", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(batcher, active);
             var capture = new DepthCapture(batcher) { RecordLand = true };
             batcher.Capture = capture;
-            if (active) RenderLists.DrawWorldEffectsAndTransparency<RenderLists.LandSubmission>(batcher, new() { effect }, new() { tree }, sbyte.MaxValue);
+            if (active) RenderLists.DrawWorldEffectsAndTransparency<Uo.Render.LandSubmission>(batcher, new() { effect }, new() { tree }, sbyte.MaxValue);
             else RenderLists.DrawWorldEffectsAndTransparency(batcher, new() { effect }, new() { tree }, sbyte.MaxValue);
             return capture;
         }

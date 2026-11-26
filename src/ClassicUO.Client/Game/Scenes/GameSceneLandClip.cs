@@ -20,11 +20,11 @@ namespace ClassicUO.Game.Scenes
         private string _landPreparedExternalReason;
         internal bool LandClipActive => _landClipActive;
 
-        private void PrepareLandClip(RenderTargets targets, GraphicsDevice device, bool gpu = false, bool surfaceSupported = true, string externalReason = null)
+        private void PrepareLandClip(RenderTargets targets, GraphicsDevice device, bool requested, bool gpu = false, bool surfaceSupported = true, string externalReason = null)
         {
-            if (!LandSurfaceClip.Requested)
+            if (!requested)
             {
-                if (_landClipPrepared) DeactivateLandClip();
+                if (_landClipPrepared) DeactivateLandClip(gpu);
                 return;
             }
             var world = targets.WorldRenderTarget;
@@ -71,18 +71,17 @@ namespace ClassicUO.Game.Scenes
             _landClipActive = reason == null && !gpu;
             _gpuLandClipActive = reason == null && gpu;
             if (reason != null) DisposeLandSurface();
-            if (!LandSurfaceClip.Requested) _landAllocationFailure = null;
-            if (!gpu) LandSurfaceClip.Report(false, reason);
+            if (!gpu) LandSurfaceClip.Report(false, reason, requested);
         }
 
-        private void DeactivateLandClip()
+        private void DeactivateLandClip(bool gpu)
         {
             DisposeLandSurface();
             _landWorld = null;
             _landClipActive = _gpuLandClipActive = _landClipPrepared = false;
             _landAllocationFailure = null;
             _landClipInactiveReason = "disabled";
-            LandSurfaceClip.Report(false, "disabled");
+            LandSurfaceClip.Report(gpu, "disabled", false);
         }
 
         private void DisposeLandSurface()
@@ -94,7 +93,6 @@ namespace ClassicUO.Game.Scenes
         // Called at the existing land/object boundary, after normal land color and before any object draw.
         internal void RecordLandSurface(UltimaBatcher2D batcher, RenderLists lists)
         {
-            if (!_landClipActive) return;
             var device = batcher.GraphicsDevice;
             batcher.EndLandClip();
             bool completed = false;

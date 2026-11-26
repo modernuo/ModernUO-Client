@@ -179,7 +179,7 @@ namespace ClassicUO.Game.Scenes
             int first, int count, int offsetX, int offsetY, int insertAt) where TSubmission : struct
         {
 #if CUO_DEVTOOLS
-            if (typeof(TSubmission) == typeof(RenderLists.CheckedSubmission))
+            if (typeof(TSubmission) == typeof(Uo.Render.CheckedSubmission))
                 batcher.DrawResidentInstancesChecked(cache.Buffer, texture, first, count, offsetX, offsetY);
             else
 #endif
@@ -193,7 +193,7 @@ namespace ClassicUO.Game.Scenes
         internal bool HasLegacyItemRuns => _legacyItemRuns.Count != 0;
 
         internal int EmitLegacyItemRuns(UltimaBatcher2D batcher, int insertAt)
-            => EmitLegacyItemRuns<RenderLists.OrdinarySubmission>(batcher, insertAt);
+            => EmitLegacyItemRuns<Uo.Render.OrdinarySubmission>(batcher, insertAt);
 
         internal int EmitLegacyItemRuns<TSubmission>(UltimaBatcher2D batcher, int insertAt) where TSubmission : struct
         {
@@ -222,13 +222,13 @@ namespace ClassicUO.Game.Scenes
                         LegacyItemCheckSubmit(item, insertAt, false);
 #endif
 #if CUO_DEVTOOLS
-                        if (typeof(TSubmission) != typeof(RenderLists.OrdinarySubmission)) LandClipCheck.BeginObject(item);
+                        if (typeof(TSubmission) != typeof(Uo.Render.OrdinarySubmission)) LandClipCheck.BeginObject(item);
 #endif
                         try { LegacySpriteSink.Draw<TSubmission>(batcher, item, item.CalculateDepthZ()); }
                         finally
                         {
 #if CUO_DEVTOOLS
-                            if (typeof(TSubmission) != typeof(RenderLists.OrdinarySubmission)) LandClipCheck.EndObject();
+                            if (typeof(TSubmission) != typeof(Uo.Render.OrdinarySubmission)) LandClipCheck.EndObject();
 #endif
                         }
                         cache.Invalidate();

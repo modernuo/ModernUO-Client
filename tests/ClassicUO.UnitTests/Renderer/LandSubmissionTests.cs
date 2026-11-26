@@ -163,11 +163,13 @@ public class LandSubmissionTests
         yield return new object[] { "client", "GameScene", "RecordLandSurface", "DrawLandSurface" };
         yield return new object[] { "client", "GameScene", "RecordLandSurface", "SetLandClip" };
         yield return new object[] { "client", "RenderLists", "DrawLandSurface", "SurfaceSubmitted" };
-        yield return new object[] { "client", "GameScene", "DrawWorldGpu", "SubmitLandRecording" };
+        yield return new object[] { "client", "GameScene", "SubmitLandOverlay", "SubmitLandRecording" };
+        yield return new object[] { "client", "GameScene", "DrawWorldGpu", "SubmitLandOverlay" };
         yield return new object[] { "client", "GpuWorldRenderer", "DrawLandObject", "StampLandAnchors" };
-        yield return new object[] { "gpu", "Renderer", "RenderFrame", "PrepareLandClip" };
-        yield return new object[] { "gpu", "Renderer", "RenderFrame", "DrawLandPasses" };
-        yield return new object[] { "gpu", "Renderer", "RenderFrame", "UploadLandAnchors" };
+        yield return new object[] { "gpu", "Renderer", "PrepareLandFrame", "PrepareLandClip" };
+        yield return new object[] { "gpu", "Renderer", "RenderFrame", "PrepareLandFrame" };
+        yield return new object[] { "gpu", "Renderer", "RenderPreparedFrame", "DrawLandPasses" };
+        yield return new object[] { "gpu", "Renderer", "RenderPreparedFrame", "UploadLandAnchors" };
         yield return new object[] { "gpu", "Renderer", "BindLand", "BindLandResources" };
         yield return new object[] { "gpu", "Renderer", "BindLand", "Bound" };
         yield return new object[] { "gpu", "Renderer", "BindLandResources", "SDL_BindGPUFragmentSamplers" };
@@ -226,6 +228,7 @@ public class LandSubmissionTests
         Assert.NotEmpty(methods);
         int expected = owner == "RecordLandSurface" && hook == "SetLandClip" ? 2 :
             owner == "DrawObjects" && hook == "Draw" ? 3 :
+            owner == "RenderFrame" && hook == "PrepareLandFrame" ? 2 :
             owner == "DrawInstancesChecked" && hook == "Bound" ? 2 : 1;
         int Calls() => methods.Sum(m => m.Body.Instructions.Count(i => i.Operand is MethodReference called && called.Name == hook && (hook != "Begin" || called.DeclaringType.Name == "LandQueueCheck")));
         Assert.Equal(expected, Calls());

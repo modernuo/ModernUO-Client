@@ -723,6 +723,23 @@ public sealed unsafe partial class WorldRenderer : IDisposable
         return Submit(ref fi);
     }
 
+    /// <summary>External host with a submission type already selected for this frame.</summary>
+    public bool Render<TSubmission>(IntPtr target, uint width, uint height, SDL_GPUTextureFormat format, bool load) where TSubmission : struct
+    {
+        var fi = BuildFrame();
+        fi.Target = target; fi.TargetWidth = width; fi.TargetHeight = height; fi.TargetFormat = format;
+        fi.LoadTarget = load;
+        return Submit<TSubmission>(ref fi);
+    }
+
+    /// <summary>Stream a host frame without changing its selected submission type.</summary>
+    public bool Stream<TSubmission>() where TSubmission : struct
+    {
+        var fi = BuildFrame();
+        fi.StreamOnly = true;
+        return Submit<TSubmission>(ref fi);
+    }
+
     public SDL_FColor ClearColor
     {
         get => Renderer.ClearColor;
@@ -944,14 +961,11 @@ public sealed unsafe partial class WorldRenderer : IDisposable
                 RangeX = _rangeX, RangeY = _rangeY, RangeDist = _rangeDist,
             },
         };
-        if (LandClip)
-        {
-            input.LandClip = true;
-            input.LandClipSamples = LandClipSamples;
-            input.LandAnchors = _landAnchors;
-            input.LandSurfaceTarget = LandSurfaceTarget;
-            input.LandClipHostReason = LandClipHostReason;
-        }
+        input.LandClip = LandClip;
+        input.LandClipSamples = LandClipSamples;
+        input.LandAnchors = _landAnchors;
+        input.LandSurfaceTarget = LandSurfaceTarget;
+        input.LandClipHostReason = LandClipHostReason;
         return input;
     }
 
@@ -1033,6 +1047,19 @@ public sealed unsafe partial class WorldRenderer : IDisposable
         fi.Hold = _jumped;
         GrowInstancesIfNeeded(fi.StreamOnly || _jumped);
         bool ok = Renderer.RenderFrame(ref fi);
+        return FinishSubmit(in fi, ok);
+    }
+
+    bool Submit<TSubmission>(ref Renderer.FrameInput fi) where TSubmission : struct
+    {
+        fi.Hold = _jumped;
+        GrowInstancesIfNeeded(fi.StreamOnly || _jumped);
+        bool ok = Renderer.RenderFrame<TSubmission>(ref fi);
+        return FinishSubmit(in fi, ok);
+    }
+
+    bool FinishSubmit(in Renderer.FrameInput fi, bool ok)
+    {
 #if CUO_DEVTOOLS
         CotSubmissionCheck.Observe(this, in fi, ok);
 #endif

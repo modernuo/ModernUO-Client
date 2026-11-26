@@ -387,11 +387,23 @@ namespace ClassicUO.Game.Scenes
         private void DrawWorldGpu(UltimaBatcher2D batcher, ref Matrix matrix, RenderTargets renderTargets, GpuWorldRenderer gpu, ref bool hold)
         {
             FrameStats.Begin(FramePhase.WorldPrepare);
+            bool requested = LandSurfaceClip.Requested;
+            PrepareLandClip(renderTargets, batcher.GraphicsDevice, requested, gpu: true,
+                surfaceSupported: !requested || gpu.World.Renderer.SupportsLandSurface,
+                externalReason: gpu.World.Renderer.LandClipFailureReason);
+            if (_gpuLandClipActive) DrawWorldGpu<Uo.Render.LandSubmission>(batcher, ref matrix, renderTargets, gpu, ref hold, requested);
+#if CUO_DEVTOOLS
+            else if (LandClipCheck.Enabled) DrawWorldGpu<Uo.Render.CheckedSubmission>(batcher, ref matrix, renderTargets, gpu, ref hold, requested);
+#endif
+            else DrawWorldGpu<Uo.Render.OrdinarySubmission>(batcher, ref matrix, renderTargets, gpu, ref hold, requested);
+        }
+
+        private void DrawWorldGpu<TSubmission>(UltimaBatcher2D batcher, ref Matrix matrix, RenderTargets renderTargets, GpuWorldRenderer gpu, ref bool hold, bool requested)
+            where TSubmission : struct
+        {
             long stamp = FrameStats.Stamp();
             var device = batcher.GraphicsDevice;
-            if (LandSurfaceClip.Requested || _landClipPrepared) PrepareLandClip(renderTargets, device, gpu: true, surfaceSupported: !LandSurfaceClip.Requested || gpu.World.Renderer.SupportsLandSurface,
-                externalReason: gpu.World.Renderer.LandClipFailureReason);
-            bool defer = Settings.GlobalSettings.GpuArtStarvation || _gpuLandClipActive;
+            bool defer = Settings.GlobalSettings.GpuArtStarvation || typeof(TSubmission) == typeof(Uo.Render.LandSubmission);
             if (!defer) device.SetRenderTarget(hold ? null : renderTargets.WorldRenderTarget);
             else device.Viewport = new Viewport(0, 0, renderTargets.WorldRenderTarget.Width, renderTargets.WorldRenderTarget.Height);
             // the world target is preserved (the GPU pass already cleared it); FNA's world-space draws get a fresh depth buffer
@@ -414,19 +426,14 @@ namespace ClassicUO.Game.Scenes
             Point viewMin = Camera.ScreenToWorld(Point.Zero);
             Point viewMax = Camera.ScreenToWorld(new Point(Camera.Bounds.Width, Camera.Bounds.Height));
             _gpuView = new Rectangle(viewMin.X, viewMin.Y, viewMax.X - viewMin.X, viewMax.Y - viewMin.Y);
-            if (LandSurfaceClip.Requested || gpu.LandSurfaceTarget != null || gpu.LandClipHostReason != null)
-            {
-                gpu.LandSurfaceTarget = _gpuLandClipActive ? _landSurface : null;
-                gpu.LandClipHostReason = LandSurfaceClip.Requested ? _landClipInactiveReason : null;
-            }
-            gpu.BeginFrame();
+            gpu.BeginFrame<TSubmission>(_landSurface, requested ? _landClipInactiveReason : null);
 #if CUO_DEVTOOLS
             ClipOrderCheck.BeginFrame(_world);
 #endif
             FrameStats.AddSince(FramePhase.PrepSetup, stamp);
 
             // E12: a check frame's probe pass (the frame served from the cache) comes before the frame's own fill
-            if (!_gpuItemCheckSame || GpuItemProbeRun(batcher, gpu) != 2)
+            if (!_gpuItemCheckSame || GpuItemProbeRun<TSubmission>(batcher, gpu) != 2)
             {
                 FillGameObjectList();
             }
@@ -470,10 +477,10 @@ namespace ClassicUO.Game.Scenes
             batcher.SetBrightlight(ProfileManager.CurrentProfile.TerrainShadowsLevel * 0.1f);
             batcher.SetCircleOfTransparencyRadius(0f);
             batcher.SetStencil(DepthStencilState.Default);
-            if (_gpuLandClipActive) batcher.SetLandClip(_landSurface, _offset.Y / 22f, colorOnly: true);
+            if (typeof(TSubmission) == typeof(Uo.Render.LandSubmission)) batcher.SetLandClip(_landSurface, _offset.Y / 22f, colorOnly: true);
             stamp = FrameStats.AddSince(FramePhase.PrepFoliageFinish, stamp);
 
-            int CaptureObjects<TSubmission>() where TSubmission : struct
+            int CaptureObjects()
             {
                 // dynamic sprites, in the legacy draw order: meshed multis, statics drawn by their view, then the lists
                 int count = 0;
@@ -506,10 +513,10 @@ namespace ClassicUO.Game.Scenes
                 if (EffectMobileFrame.Needed)
                     _renderLists.PrepareEffectMobileOrder(_visibleChunks, _maxGroundZ, _offset.X, _offset.Y, gpu,
                         EffectOrderCameraKey(target.Width, target.Height));
-                count += _renderLists.CaptureRenderLists(batcher, _maxGroundZ, gpu, _gpuItemRunCount > 0 ? this : null);
+                count += _renderLists.CaptureRenderLists<TSubmission>(batcher, _maxGroundZ, gpu, _gpuItemRunCount > 0 ? this : null);
                 return count;
             }
-            int captured = _gpuLandClipActive ? CaptureObjects<RenderLists.LandSubmission>() : CaptureObjects<RenderLists.OrdinarySubmission>();
+            int captured = CaptureObjects();
             GpuItemCheckEnd();
             // T7b part 2b: the mobiles and items drawn from the extract are what the next frame's fill picks from
             SpritePickTable.Commit();
@@ -519,7 +526,7 @@ namespace ClassicUO.Game.Scenes
                 _multi != null
                 && _world.TargetManager.IsTargeting
                 && _world.TargetManager.TargetingState == CursorTarget.MultiPlacement
-                && (_gpuLandClipActive ? gpu.DrawLandObject(batcher, _multi, _multi.CalculateDepthZ()) : gpu.DrawObject(batcher, _multi, _multi.CalculateDepthZ()))
+                && gpu.SubmitObject<TSubmission>(batcher, _multi, _multi.CalculateDepthZ())
             )
             {
                 captured++;
@@ -537,7 +544,7 @@ namespace ClassicUO.Game.Scenes
                 _gpuProbeRefEffectsAt = gpu.DynamicInstances.Length;
             }
 
-            int deferred = _renderLists.DrawDeferredRenderLists(batcher, _maxGroundZ, gpu);
+            int deferred = _renderLists.DrawDeferredRenderLists<TSubmission>(batcher, _maxGroundZ, gpu);
             EffectMobileFrame.End();
 
             if (_gpuItemCheckSame)
@@ -556,7 +563,7 @@ namespace ClassicUO.Game.Scenes
 
             batcher.SetSampler(null);
             batcher.SetStencil(null);
-            if (_gpuLandClipActive) batcher.EndLandClip();
+            if (typeof(TSubmission) == typeof(Uo.Render.LandSubmission)) batcher.EndLandClip();
             else batcher.End();
 
             RecordingResult overlay = defer ? batcher.StopRecording() : RecordingResult.Changed;
@@ -566,7 +573,7 @@ namespace ClassicUO.Game.Scenes
             CotGradientCheckHooks.Begin(this, gpu, matrix, gpuCam, hold || overlay == RecordingResult.Aborted);
 #endif
             bool rendered;
-            try { rendered = gpu.Render(target, gpuCam, hold || overlay == RecordingResult.Aborted); }
+            try { rendered = gpu.Render<TSubmission>(target, gpuCam, requested, hold || overlay == RecordingResult.Aborted); }
             finally
             {
 #if CUO_DEVTOOLS
@@ -585,8 +592,8 @@ namespace ClassicUO.Game.Scenes
                 {
                     device.SetRenderTarget(target);
                     device.Clear(ClearOptions.DepthBuffer | ClearOptions.Stencil, Vector4.Zero, 1f, 0);
-                    if (_gpuLandClipActive && gpu.World.Renderer.LandClipActive)
-                        batcher.SubmitLandRecording(_worldOverlay, _landSurface, gpu.World.Renderer.LandSurfaceCameraQ);
+                    if (typeof(TSubmission) == typeof(Uo.Render.LandSubmission))
+                        SubmitLandOverlay(batcher, gpu);
                     else
                         batcher.SubmitRecording(_worldOverlay);
                 }
@@ -617,6 +624,14 @@ namespace ClassicUO.Game.Scenes
                 FrameStats.Set(FrameCounter.GpuOverrides, gpu.World.OverridesApplied);
                 FrameStats.Set(FrameCounter.GpuDrawCalls, gpu.World.Renderer.DrawCalls);
             }
+        }
+
+        private void SubmitLandOverlay(UltimaBatcher2D batcher, GpuWorldRenderer gpu)
+        {
+            // GPU resource preparation can refuse after capture; replay must follow that outcome.
+            if (gpu.World.Renderer.LandClipActive)
+                batcher.SubmitLandRecording(_worldOverlay, _landSurface, gpu.World.Renderer.LandSurfaceCameraQ);
+            else batcher.SubmitRecording(_worldOverlay);
         }
 
         // the camera matrix's centre (Camera.GpuCenter): the Gpu world draws every world pixel where the FNA passes (lights,

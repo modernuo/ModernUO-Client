@@ -44,7 +44,6 @@ namespace ClassicUO.Game.Scenes
         private SpriteInstance[] _dynamic = new SpriteInstance[4096];
         private int _dynamicCount;
         private float[] _landAnchors;
-        private bool _landClip;
         internal Texture2D LandSurfaceTarget;
         internal string LandClipHostReason;
         private GameObject _object;
@@ -328,18 +327,19 @@ namespace ClassicUO.Game.Scenes
             }
         }
 
-        public void BeginFrame()
+        public void BeginFrame<TSubmission>(Texture2D landSurface, string hostReason) where TSubmission : struct
         {
             LateOpaqueFirst = false;
             _droppedAtBegin = DynamicDropped;
             _dynamicCount = 0;
             _object = null;
             _geo = DepthModel.On;
-            if (LandSurfaceClip.Requested || _landClip)
+            if (typeof(TSubmission) == typeof(Uo.Render.LandSubmission))
             {
-                _landClip = LandSurfaceClip.Requested && !_geo && LandSurfaceTarget != null;
-                if (!_landClip && _landAnchors != null) ReleaseLandAnchors();
+                LandSurfaceTarget = landSurface;
+                LandClipHostReason = null;
             }
+            else ResetLandFrame(hostReason);
             CaptureFallbacks = 0;
             UpdateWaterWobble();
 #if CUO_DEVTOOLS
@@ -487,13 +487,13 @@ namespace ClassicUO.Game.Scenes
         [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
         internal bool SubmitObject<TSubmission>(UltimaBatcher2D batcher, GameObject obj, float depth, bool shadowOnly = false)
             where TSubmission : struct
-            => typeof(TSubmission) == typeof(RenderLists.LandSubmission)
+            => typeof(TSubmission) == typeof(Uo.Render.LandSubmission)
                 ? DrawLandObject(batcher, obj, depth, shadowOnly) : DrawObject(batcher, obj, depth, shadowOnly);
 
         [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
         internal bool SubmitEffect<TSubmission>(UltimaBatcher2D batcher, GameEffect effect, float depth)
             where TSubmission : struct
-            => typeof(TSubmission) == typeof(RenderLists.LandSubmission)
+            => typeof(TSubmission) == typeof(Uo.Render.LandSubmission)
                 ? DrawLandEffect(batcher, effect, depth) : DrawEffect(batcher, effect, depth);
 
         internal bool DrawLandEffect(UltimaBatcher2D batcher, GameEffect effect, float depth)
@@ -693,24 +693,20 @@ namespace ClassicUO.Game.Scenes
         /// <summary>Appends ready dynamic instances (the item cache's), in capture order.</summary>
         internal void StampLandAnchors(int start, int count, float q)
         {
-            if (_landClip)
+            if (count == 0) return;
+            if (_landAnchors == null || _landAnchors.Length < _dynamic.Length)
             {
-                if (_landAnchors == null || _landAnchors.Length < _dynamic.Length)
+                var replacement = BufferPool.Rent<float>(_dynamic.Length);
+                if (_landAnchors != null)
                 {
-                    var replacement = BufferPool.Rent<float>(_dynamic.Length);
-                    if (_landAnchors != null)
-                    {
-                        // Capture can grow after earlier objects have already received their anchors.
-                        _landAnchors.AsSpan(0, start).CopyTo(replacement);
-                        BufferPool.Return(_landAnchors);
-                    }
-                    _landAnchors = replacement;
+                    // Capture can grow after earlier objects have already received their anchors.
+                    _landAnchors.AsSpan(0, start).CopyTo(replacement);
+                    BufferPool.Return(_landAnchors);
                 }
-                _landAnchors.AsSpan(start, count).Fill(q);
+                _landAnchors = replacement;
             }
+            _landAnchors.AsSpan(start, count).Fill(q);
         }
-
-        internal bool LandClipRequested => _landClip;
 
         public void AppendDynamic(ReadOnlySpan<SpriteInstance> got)
         {
@@ -1084,7 +1080,7 @@ namespace ClassicUO.Game.Scenes
         /// the frame that samples the target; FNA draws recorded into it this frame execute after the world on the GPU.
         /// <paramref name="streamOnly"/>: stream and upload only, leaving the target (the held frame) untouched.
         /// </summary>
-        public bool Render(RenderTarget2D target, in WorldCamera camera, bool streamOnly = false)
+        public bool Render<TSubmission>(RenderTarget2D target, in WorldCamera camera, bool requested, bool streamOnly = false) where TSubmission : struct
         {
             IntPtr texture = target == null || target.IsDisposed ? IntPtr.Zero : GpuInterop.GetTexture(target);
 
@@ -1120,25 +1116,22 @@ namespace ClassicUO.Game.Scenes
                     dst[i] = _dynamic[_dynamicCount - 1 - i];
                 }
 
-                if (LandSurfaceClip.Requested || _world.LandClip)
+                if (typeof(TSubmission) == typeof(Uo.Render.LandSubmission))
                 {
-                    _world.LandClip = LandSurfaceClip.Requested;
-                    _world.LandClipHostReason = LandClipHostReason;
+                    _world.LandClip = true;
+                    _world.LandClipHostReason = null;
                     _world.LandClipSamples = target?.MultiSampleCount ?? 0;
-                    _world.LandSurfaceTarget = LandSurfaceTarget == null ? IntPtr.Zero : GpuInterop.GetTexture(LandSurfaceTarget);
-                    if (!_world.LandClip) _world.ReleaseLandAnchors();
-                }
-                if (_landClip)
-                {
+                    _world.LandSurfaceTarget = GpuInterop.GetTexture(LandSurfaceTarget);
                     var anchors = _world.DynamicLandAnchors;
                     for (int i = 0; i < n; i++) anchors[i] = _landAnchors[_dynamicCount - 1 - i];
                 }
+                else ResetWorldLandFrame();
                 _world.DynamicCount = n;
                 _world.LateOpaqueFirst = LateOpaqueFirst;
 
                 bool ok = streamOnly
-                    ? _world.Stream()
-                    : _world.Render(texture, (uint)target.Width, (uint)target.Height, GpuTextureFormat.SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, false);
+                    ? _world.Stream<TSubmission>()
+                    : _world.Render<TSubmission>(texture, (uint)target.Width, (uint)target.Height, GpuTextureFormat.SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, false);
 
                 if (_world.Renderer.SubmitFailures > 0)
                 {
@@ -1146,9 +1139,9 @@ namespace ClassicUO.Game.Scenes
                     GpuDeviceLost.Report("GPU world submit", _world.Renderer.LastSubmitError);
                 }
 
-                if (LandSurfaceClip.Requested) LandSurfaceClip.Report(true, _world.Renderer.LandClipInactiveReason);
+                if (requested) LandSurfaceClip.Report(true, typeof(TSubmission) == typeof(Uo.Render.LandSubmission) ? _world.Renderer.LandClipInactiveReason : LandClipHostReason, requested);
 #if CUO_DEVTOOLS
-                LandClipCheck.Frame(true, _world.Renderer.LandClipActive);
+                LandClipCheck.Frame(true, _world.Renderer.LandClipActive, requested);
 #endif
                 LogLoad();
 
@@ -1199,6 +1192,23 @@ namespace ClassicUO.Game.Scenes
                 GpuDeviceLost.Report("GPU world copy retirement", ex.Message);
                 return false;
             }
+        }
+
+        private void ResetLandFrame(string hostReason)
+        {
+            if (LandSurfaceTarget == null && LandClipHostReason == hostReason) return;
+            LandSurfaceTarget = null;
+            LandClipHostReason = hostReason;
+            ReleaseLandAnchors();
+        }
+
+        private void ResetWorldLandFrame()
+        {
+            if (!_world.LandClip) return;
+            _world.LandClip = false;
+            _world.LandSurfaceTarget = IntPtr.Zero;
+            _world.LandClipHostReason = null;
+            _world.ReleaseLandAnchors();
         }
 
         // Scene load time (memory round 3): from the first world frame after a world is built or its facet changes (the

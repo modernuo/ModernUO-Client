@@ -38,10 +38,18 @@ public sealed unsafe partial class Renderer
         public uint DynamicCount;
     }
 
+    bool PrepareLandFrame(ref FrameInput f, uint w, uint h, SDL_GPUTextureFormat format, bool drawable)
+    {
+        PrepareLandClip(in f);
+        if (_landClipFrame && drawable) PrepareLandDraw(ref f, w, h, format);
+        return _landClipFrame;
+    }
+
     void PrepareLandClip(in FrameInput f)
     {
         if (!f.LandClip)
         {
+            if (!_landClipPrepared) return;
             _landClipFrame = _landClipPrepared = _landInactiveCached = false;
             _landFailure = null;
             LandClipInactiveReason = "disabled";
@@ -265,7 +273,6 @@ public sealed unsafe partial class Renderer
 
     void PrepareLandDraw(ref FrameInput f, uint w, uint h, SDL_GPUTextureFormat format)
     {
-        if (!_landClipFrame) return;
         LandSurfaceCameraQ = f.Uniforms.CamPxY / 22f;
         try { EnsureLandDrawResources(ref f, w, h, format); }
         catch (Exception ex)

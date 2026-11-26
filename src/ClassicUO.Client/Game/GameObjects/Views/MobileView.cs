@@ -18,7 +18,7 @@ namespace ClassicUO.Game.GameObjects
     {
         /// <summary>The aura Draw paints under the mobile (the Gpu world's ECS sprite path draws it through the batcher).</summary>
         internal void DrawAura(UltimaBatcher2D batcher, int posX, int posY, float depth)
-            => DrawAura<RenderLists.OrdinarySubmission>(batcher, posX, posY, depth);
+            => DrawAura<Uo.Render.OrdinarySubmission>(batcher, posX, posY, depth);
 
         internal void DrawAura<TSubmission>(UltimaBatcher2D batcher, int posX, int posY, float depth) where TSubmission : struct
         {

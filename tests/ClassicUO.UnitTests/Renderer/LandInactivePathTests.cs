@@ -14,6 +14,62 @@ namespace ClassicUO.UnitTests.Renderer;
 
 public class LandInactivePathTests
 {
+    [Theory]
+    [InlineData("client", "GameScene", "DrawWorld")]
+    [InlineData("client", "GameScene", "DrawWorldGpu")]
+    [InlineData("client", "GameScene", "GpuItemProbeRun")]
+    [InlineData("client", "GpuWorldRenderer", "BeginFrame")]
+    [InlineData("client", "GpuWorldRenderer", "Render")]
+    [InlineData("client", "RenderLists", "DrawRenderLists")]
+    [InlineData("client", "RenderLists", "CaptureRenderLists")]
+    [InlineData("client", "RenderLists", "DrawDeferredRenderLists")]
+    [InlineData("client", "RenderLists", "CaptureEffectsOnly")]
+    [InlineData("gpu", "Renderer", "RenderFrame")]
+    [InlineData("gpu", "Renderer", "RenderPreparedFrame")]
+    public void FrameStagesConsumeTheSelectedSpecializationWithoutReadingModeAgain(string project, string type, string method)
+    {
+        using var module = ModuleDefinition.ReadModule(project == "client" ? typeof(GameScene).Assembly.Location : typeof(Uo.Render.Renderer).Assembly.Location);
+        var definition = module.Types.Single(t => t.Name == type);
+        var specialized = Assert.Single(definition.Methods.Where(m => m.Name == method && m.HasGenericParameters));
+        Assert.DoesNotContain(specialized.Body.Instructions, i =>
+            i.Operand is MethodReference m && (m.Name is "get_Requested" or "get_LandClipRequested") ||
+            i.OpCode.Code == Mono.Cecil.Cil.Code.Ldfld && i.Operand is FieldReference f &&
+                f.Name is "_landClipActive" or "_gpuLandClipActive" or "_landClip" or "_landClipFrame" or "LandClip");
+        foreach (var call in specialized.Body.Instructions.Select(i => i.Operand).OfType<MethodReference>())
+            if (call.Name is "CaptureRenderLists" or "DrawDeferredRenderLists" or "DrawRenderLists" or "SubmitObject" or "DrawObjects")
+            {
+                var generic = Assert.IsType<GenericInstanceMethod>(call);
+                Assert.Equal(specialized.GenericParameters[0].FullName, generic.GenericArguments[0].FullName);
+            }
+    }
+
+    [Theory]
+    [InlineData("DrawWorld", "_landClipActive")]
+    [InlineData("DrawWorldGpu", "_gpuLandClipActive")]
+    public void HostFrameBoundaryReadsPreferenceAndEffectiveModeOnlyOnce(string method, string field)
+    {
+        using var module = ModuleDefinition.ReadModule(typeof(GameScene).Assembly.Location);
+        var body = module.Types.Single(t => t.Name == "GameScene").Methods.Single(m => m.Name == method && !m.HasGenericParameters).Body;
+        Assert.Single(body.Instructions.Where(i => i.Operand is MethodReference m && m.Name == "get_Requested" && m.DeclaringType.Name == "LandSurfaceClip"));
+        Assert.Single(body.Instructions.Where(i => i.Operand is FieldReference f && f.Name == field));
+    }
+
+    [Theory]
+    [InlineData("client", "GpuWorldRenderer", "Render", "WorldRenderer", "Render")]
+    [InlineData("client", "GpuWorldRenderer", "Render", "WorldRenderer", "Stream")]
+    [InlineData("gpu", "WorldRenderer", "Render", "WorldRenderer", "Submit")]
+    [InlineData("gpu", "WorldRenderer", "Stream", "WorldRenderer", "Submit")]
+    [InlineData("gpu", "WorldRenderer", "Submit", "Renderer", "RenderFrame")]
+    public void HostSpecializationReachesDeviceSubmissionWithoutReselection(string project, string type, string owner, string targetType, string targetMethod)
+    {
+        using var module = ModuleDefinition.ReadModule(project == "client" ? typeof(GameScene).Assembly.Location : typeof(Uo.Render.Renderer).Assembly.Location);
+        var method = Assert.Single(module.Types.Single(t => t.Name == type).Methods.Where(m => m.Name == owner && m.HasGenericParameters));
+        var call = Assert.Single(method.Body.Instructions.Select(i => i.Operand).OfType<MethodReference>()
+            .Where(m => m.Name == targetMethod && m.DeclaringType.Name == targetType));
+        var generic = Assert.IsType<GenericInstanceMethod>(call);
+        Assert.Equal(method.GenericParameters[0].FullName, generic.GenericArguments[0].FullName);
+    }
+
 #if CUO_DEVTOOLS
     [Fact]
     public void CheckedObservationPreservesInstanceAndResidentEligibilityWithoutAllocatingPerObject()

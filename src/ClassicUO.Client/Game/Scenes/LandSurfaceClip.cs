@@ -28,14 +28,14 @@ namespace ClassicUO.Game.Scenes
         }
 
         private static string _legacyReason, _gpuReason;
-        public static void Report(bool gpu, string reason)
+        public static void Report(bool gpu, string reason, bool requested)
         {
             ref string previous = ref (gpu ? ref _gpuReason : ref _legacyReason);
             string state = reason ?? "active";
             if (previous == state) return;
             previous = state;
-            if (Requested || state != "disabled")
-                Log.Info($"[land-surface-clip] renderer={(gpu ? "Gpu" : "Legacy")} requested={Requested} effective={reason == null} reason={state}");
+            if (requested || state != "disabled")
+                Log.Info($"[land-surface-clip] renderer={(gpu ? "Gpu" : "Legacy")} requested={requested} effective={reason == null} reason={state}");
         }
 
         internal static string LegacyBackendReason(string backend) =>

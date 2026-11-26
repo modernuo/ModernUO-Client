@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: BSD-2-Clause
+using Uo.Render;
 using ClassicUO.Game;
 using ClassicUO.Game.GameObjects;
 using ClassicUO.Game.Map;
@@ -328,23 +329,9 @@ namespace ClassicUO.Game.Scenes
             return result;
         }
 
-        internal readonly struct OrdinarySubmission { }
-        internal readonly struct LandSubmission { }
-        internal readonly struct CheckedSubmission { }
-
-        public int DrawRenderLists(UltimaBatcher2D batcher, sbyte maxGroundZ, List<Chunk> visibleChunks, int offsetX, int offsetY, GameScene cached = null)
-        {
-            if (cached?.LandClipActive == true)
-                return DrawRenderLists<LandSubmission>(batcher, maxGroundZ, visibleChunks, offsetX, offsetY, cached);
-#if CUO_DEVTOOLS
-            if (LandClipCheck.Enabled)
-                return DrawRenderLists<CheckedSubmission>(batcher, maxGroundZ, visibleChunks, offsetX, offsetY, cached);
-#endif
-            return DrawRenderLists<OrdinarySubmission>(batcher, maxGroundZ, visibleChunks, offsetX, offsetY, cached);
-        }
 
         // Value-type specialization removes the unused path from each loop, without a mode load per object.
-        private int DrawRenderLists<TSubmission>(UltimaBatcher2D batcher, sbyte maxGroundZ, List<Chunk> visibleChunks, int offsetX, int offsetY, GameScene cached)
+        internal int DrawRenderLists<TSubmission>(UltimaBatcher2D batcher, sbyte maxGroundZ, List<Chunk> visibleChunks, int offsetX, int offsetY, GameScene cached)
             where TSubmission : struct
         {
             int result = 0;
@@ -576,12 +563,7 @@ namespace ClassicUO.Game.Scenes
 
         /// <summary>GPU world: items, mobiles and corpses (extracts) and multis (their views) go to the world pass (land and statics are baked).
         /// <paramref name="cached"/>: the scene whose cached ground items join the statics list's capture.</summary>
-        public int CaptureRenderLists(UltimaBatcher2D batcher, sbyte maxGroundZ, GpuWorldRenderer gpu, GameScene cached = null)
-            => gpu.LandClipRequested
-                ? CaptureRenderLists<LandSubmission>(batcher, maxGroundZ, gpu, cached)
-                : CaptureRenderLists<OrdinarySubmission>(batcher, maxGroundZ, gpu, cached);
-
-        private int CaptureRenderLists<TSubmission>(UltimaBatcher2D batcher, sbyte maxGroundZ, GpuWorldRenderer gpu, GameScene cached)
+        internal int CaptureRenderLists<TSubmission>(UltimaBatcher2D batcher, sbyte maxGroundZ, GpuWorldRenderer gpu, GameScene cached = null)
             where TSubmission : struct
         {
             gpu.LateOpaqueFirst = HasWorldEffects(_effects, _transparentObjects);
@@ -593,13 +575,13 @@ namespace ClassicUO.Game.Scenes
         }
 
         /// <summary>CUO_GPU_ITEM_CHECK (E12): <see cref="DrawDeferredRenderLists"/>' effects, captured only.</summary>
-        internal int CaptureEffectsOnly(UltimaBatcher2D batcher, sbyte maxGroundZ, GpuWorldRenderer gpu)
+        internal int CaptureEffectsOnly<TSubmission>(UltimaBatcher2D batcher, sbyte maxGroundZ, GpuWorldRenderer gpu) where TSubmission : struct
         {
             int result = 0;
 
             foreach (var obj in _effects)
             {
-                if (obj.Z <= maxGroundZ && obj is GameEffect effect && gpu.DrawEffect(batcher, effect, obj.CalculateDepthZ()))
+                if (obj.Z <= maxGroundZ && obj is GameEffect effect && gpu.SubmitEffect<TSubmission>(batcher, effect, obj.CalculateDepthZ()))
                 {
                     result++;
                 }
@@ -610,11 +592,7 @@ namespace ClassicUO.Game.Scenes
 
         /// <summary>GPU world: effects (into the world pass; lightning through FNA over it) and what FNA draws over the world
         /// pass (object handles).</summary>
-        public int DrawDeferredRenderLists(UltimaBatcher2D batcher, sbyte maxGroundZ, GpuWorldRenderer gpu)
-            => gpu.LandClipRequested ? DrawDeferredRenderLists<LandSubmission>(batcher, maxGroundZ, gpu)
-                : DrawDeferredRenderLists<OrdinarySubmission>(batcher, maxGroundZ, gpu);
-
-        private int DrawDeferredRenderLists<TSubmission>(UltimaBatcher2D batcher, sbyte maxGroundZ, GpuWorldRenderer gpu)
+        internal int DrawDeferredRenderLists<TSubmission>(UltimaBatcher2D batcher, sbyte maxGroundZ, GpuWorldRenderer gpu)
             where TSubmission : struct
         {
             int result = 0;
