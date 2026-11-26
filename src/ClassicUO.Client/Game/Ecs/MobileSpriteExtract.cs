@@ -169,6 +169,24 @@ namespace ClassicUO.Game
         /// <summary>The last <see cref="Select"/>'s records.</summary>
         public ReadOnlySpan<DynamicSprite> Selected => new ReadOnlySpan<DynamicSprite>(_sel, 0, _selCount);
 
+        internal ReadOnlySpan<MobileFrameCache.LegacyEntry> SelectOrder(EcsEntity e, in EcsRow data, int x, int y, float depth, MobileFrameCache cache, ILegacySpriteSource atlas)
+        {
+            BeginSelect(atlas);
+            _submerged = cache != null && cache.Submerged;
+            _wall = cache?.Wall ?? Scenes.MobileWallOrder.Scan.Empty;
+            ref readonly var rs = ref data.Get<MobileRenderState>();
+            bool previous = cache != null && cache.LegacyValid && cache.LegacyCount != 0
+                && ReferenceEquals(cache.LegacySource, atlas)
+                && cache.LegacyAtlasEpoch == ClassicUO.Renderer.Animations.Animations.AtlasEpoch;
+            if (previous && cache.LegacySelectGen == cache.SelectGen && cache.LegacyAlpha == rs.Alpha
+                && cache.LegacyOverrideHue == rs.OverrideHue && cache.LegacyBodyHue == data.Get<Hue>().Value)
+                return cache.LegacyEntries.AsSpan(0, cache.LegacyCount);
+            Select(e, in data, x, y, depth);
+            // DrawLegacy holds the previous complete look if this selection still awaits atlas frames.
+            if (_atlasMiss && previous && HoldLook(cache)) return cache.LegacyEntries.AsSpan(0, cache.LegacyCount);
+            return default;
+        }
+
         /// <summary>The tables and draw offset of the last Begin (for resolving <see cref="Selected"/>).</summary>
         internal ref readonly GpuSpriteTables Tables => ref _tables;
 

@@ -470,6 +470,7 @@ namespace ClassicUO.Configuration
         // south of it) and still over the land and statics there. Game/Scenes/MobileStripOrder. CUO_MOBILE_STRIP_ORDER=1|0
         // overrides it and CUO_MOBILE_STRIP_CHECK=1 compares every split with the old add, in developer builds. Default off.
         [JsonPropertyName("mobile_strip_order")] public bool MobileStripOrder { get; set; }
+        [JsonPropertyName("effect_mobile_order")] public bool EffectMobileOrder { get; set; }
 
         // step_drain: a non-local mobile's step lasts its learned server pace (never longer than the table time; faster
         // only when the pace is clearly faster), with a bounded drain of a real backlog, instead of the table time and the

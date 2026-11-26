@@ -469,6 +469,7 @@ namespace ClassicUO.Game.Scenes
             }
 
             EffectSpriteExtract extract = EffectSpriteSink.Extract;
+            extract.OrderFrame = EffectMobileFrame.Current;
             bool drawn = extract.Select(in input, effect.RealScreenPosition.X, effect.RealScreenPosition.Y, depth);
 
             if (extract.MissingArt)
@@ -621,6 +622,17 @@ namespace ClassicUO.Game.Scenes
 
             got.CopyTo(new Span<SpriteInstance>(_dynamic, _dynamicCount, got.Length));
             _dynamicCount += got.Length;
+        }
+
+        internal void CollectMobileOrder(Mobile mobile, Friflo.Engine.ECS.Entity entity, in ClassicUO.Ecs.EcsRow data,
+            float depth, EffectMobileFrame frame)
+        {
+            var extract = mobile.World.Ecs.MobileExtract;
+            extract.Begin(_pack, _offsetX, _offsetY);
+            extract.PageResidency = _world != null ? _residency ??= new DynamicResidency(this) : null;
+            extract.Emit(entity, in data, in data.Get<ClassicUO.Ecs.AnimationState>(), in data.Get<ClassicUO.Ecs.MobileRenderState>(),
+                mobile.RealScreenPosition.X, mobile.RealScreenPosition.Y, depth, mobile.FrameCache);
+            frame.CollectGpu(extract.Instances, _offsetX, _offsetY, unchecked((int)mobile.Serial), mobile.X, depth + 1f);
         }
 
         private bool DrawMobileEcs(UltimaBatcher2D batcher, Mobile mobile, float depth)

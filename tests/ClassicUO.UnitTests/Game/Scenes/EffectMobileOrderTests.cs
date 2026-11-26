@@ -1,0 +1,129 @@
+using System;
+using ClassicUO.Game.Scenes;
+using ClassicUO.Game;
+using Microsoft.Xna.Framework;
+using Uo.Render;
+using Xunit;
+
+namespace ClassicUO.UnitTests.Game.Scenes;
+
+[Collection(nameof(DepthModelSwitchCollection))]
+public class EffectMobileOrderTests
+{
+    private static readonly Rectangle Bounds = new(0, 0, 40, 80);
+    private static EffectOrderPiece Piece(float d, int owner = 1, int x = 100) => new(Bounds, d, x, 7, owner, 202.28f);
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void BehindUsesOnlyOneQuantumAndSwitchOffKeepsSplit(bool gpu)
+    {
+        EffectOrderPiece[] strips = [Piece(200.28f), Piece(202.28f)];
+        var off = EffectMobileOrder.Resolve(Bounds, 201.79f, 100, strips, [], false, gpu, 0);
+        Assert.Equal(201.79f, off.Depth);
+        var on = EffectMobileOrder.Resolve(Bounds, 201.79f, 100, strips, [], true, gpu, 0);
+        Assert.Equal(EffectOrderDecision.Adjusted, on.Decision);
+        Assert.False(EffectMobileOrder.Passes(on, strips[0], gpu, 0));
+        Assert.False(EffectMobileOrder.Passes(on, strips[1], gpu, 0));
+        if (!gpu) Assert.Equal(200.27f, on.Depth);
+        else Assert.Equal(EffectMobileOrder.Key(200.28f, 100, 7) - 1, on.Key);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AllNeighbourAnchorsAndEqualityGiveOneMobileVerdict(bool gpu)
+    {
+        for (int dx = -1; dx <= 1; dx++)
+        for (int dy = -1; dy <= 1; dy++)
+        {
+            float anchor = 202.28f + dx + dy;
+            EffectOrderPiece[] strips = [Piece(anchor - 2) with { Anchor = anchor }, Piece(anchor) with { Anchor = anchor }];
+            var r = EffectMobileOrder.Resolve(Bounds, 201.79f, 100, strips, [], true, gpu, 0);
+            bool expected = dx + dy < 0;
+            foreach (var strip in strips) Assert.Equal(expected, EffectMobileOrder.Passes(r, strip, gpu, 0));
+        }
+        EffectOrderPiece[] tie = [Piece(200.28f), Piece(202.28f)];
+        var equal = EffectMobileOrder.Resolve(Bounds, 202.28f, 100, tie, [], true, gpu, 0);
+        Assert.All(tie, s => Assert.False(EffectMobileOrder.Passes(equal, s, gpu, 0)));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SceneryAtBoundaryBlocksAndConflictingMobilesKeepOriginal(bool gpu)
+    {
+        EffectOrderPiece[] strips = [Piece(200.28f), Piece(202.28f)];
+        EffectOrderPiece[] scenery = [Piece(200.28f, 0)];
+        var blocked = EffectMobileOrder.Resolve(Bounds, 201.79f, 100, strips, scenery, true, gpu, 0);
+        Assert.Equal(EffectOrderDecision.ClampBlocked, blocked.Decision);
+        Assert.Equal(201.79f, blocked.Depth);
+        EffectOrderPiece[] two = [Piece(200.28f), Piece(202.28f), Piece(201.28f, 2) with { Anchor = 200.28f }, Piece(203.28f, 2) with { Anchor = 200.28f }];
+        var conflict = EffectMobileOrder.Resolve(Bounds, 201.79f, 100, two, [], true, gpu, 0);
+        Assert.Equal(EffectOrderDecision.MultiMobileConflict, conflict.Decision);
+        Assert.Equal(201.79f, conflict.Depth);
+    }
+
+    [Fact]
+    public void GpuFrontCorrectsTileTieAndSaturatedBehindIsBlocked()
+    {
+        EffectOrderPiece[] strips = [Piece(200.28f, x: 111), Piece(202.28f, x: 111)];
+        var front = EffectMobileOrder.Resolve(Bounds, 203, 96, strips, [], true, true, 0);
+        Assert.Equal(EffectMobileOrder.Key(202.28f, 111, 7) + 1, front.Key);
+        Assert.All(strips, s => Assert.True(EffectMobileOrder.Passes(front, s, true, 0)));
+        var blocked = EffectMobileOrder.Resolve(Bounds, 201.79f, 100, strips, [], true, true, uint.MaxValue / 2);
+        Assert.Equal(EffectOrderDecision.ClampBlocked, blocked.Decision);
+    }
+
+    [Fact]
+    public void FrontQuantumCannotCrossSceneryTie()
+    {
+        EffectOrderPiece[] strips = [Piece(200.28f), Piece(202.28f)];
+        var front = EffectMobileOrder.Resolve(Bounds, 203, 100, strips, [], true, false, 0);
+        Assert.Equal(202.29f, front.Depth);
+        var blocked = EffectMobileOrder.Resolve(Bounds, 203, 100, strips, [Piece(202.29f, 0)], true, false, 0);
+        Assert.Equal(EffectOrderDecision.ClampBlocked, blocked.Decision);
+        Assert.Equal(203, blocked.Depth);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CachedMidStepUsesCurrentBaseAnchorAndKeepsWorldStrips(bool gpu)
+    {
+        var frame = new EffectMobileFrame();
+        frame.Begin(gpu, BakeJob.CameraDepthKey(200));
+        if (gpu)
+        {
+            var cache = new MobileFrameCache { Count = 2 };
+            for (int i = 0; i < 2; i++)
+            {
+                cache.Entries[i].Kind = 1;
+                cache.Entries[i].Add = i * 2;
+                cache.Entries[i].Instance = new SpriteInstance { Whf = SpriteInstance.PackWhf(40, 80, 0) };
+            }
+            var extract = new MobileSpriteExtract(null);
+            extract.Begin(null, 0, 0);
+            extract.Replay(cache, 0, 0, 199.28f, 100, 0, 0, 0); // warm geometry before the step
+            extract.Clear();
+            extract.Replay(cache, 0, 0, 201.28f, 100, 0, 0, 0); // same frame, new draw depth tile
+            frame.CollectGpu(extract.Instances, 0, 0, 1, 100, 202.28f);
+            Assert.Equal(EffectMobileOrder.Key(202.28f, 100, 7), extract.Instances[0].Depth);
+        }
+        else
+        {
+            MobileFrameCache.LegacyEntry[] entries =
+            [
+                new() { Kind = 1, Add = 0, Source = Bounds, Hue = Vector3.One },
+                new() { Kind = 1, Add = 2, Source = Bounds, Hue = Vector3.One }
+            ];
+            frame.CollectLegacy(entries, 0, 0, 1, 100, 201.28f);
+        }
+        Assert.Equal(202.28f, frame.Strips[0].Anchor);
+        Assert.Equal(202.28f, frame.Strips[0].Depth);
+        Assert.Equal(204.28f, frame.Strips[1].Depth);
+        var result = EffectMobileOrder.Resolve(Bounds, 201.79f, 100, frame.Strips, [], true, gpu, frame.CameraKey);
+        foreach (ref readonly var strip in frame.Strips) Assert.False(EffectMobileOrder.Passes(result, strip, gpu, frame.CameraKey));
+        EffectMobileFrame.Current = null;
+    }
+}

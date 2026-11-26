@@ -477,6 +477,8 @@ namespace ClassicUO.Game.Scenes
             FrameStats.Set(FrameCounter.CaptureMultis, _gpuMeshMultis.Count);
             FrameStats.Set(FrameCounter.CaptureStatics, _gpuStatics.Count);
 
+            _renderLists.PrepareEffectMobileOrder(_visibleChunks, _maxGroundZ, _offset.X, _offset.Y, gpu,
+                Uo.Render.BakeJob.CameraDepthKey((float)(GetGpuCamera(target).CenterY / 22.0)));
             captured += _renderLists.CaptureRenderLists(batcher, _maxGroundZ, gpu, _gpuItemRunCount > 0 ? this : null);
             GpuItemCheckEnd();
             // T7b part 2b: the mobiles and items drawn from the extract are what the next frame's fill picks from
@@ -506,6 +508,7 @@ namespace ClassicUO.Game.Scenes
             }
 
             int deferred = _renderLists.DrawDeferredRenderLists(batcher, _maxGroundZ, gpu);
+            EffectMobileFrame.Current = null;
 
             if (_gpuItemCheckSame)
             {
