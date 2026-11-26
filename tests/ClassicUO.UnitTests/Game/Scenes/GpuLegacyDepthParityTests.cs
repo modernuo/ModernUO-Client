@@ -609,11 +609,16 @@ public sealed class GpuLegacyDepthParityTests : IDisposable
         var suppressMark = typeof(UltimaBatcher2D).GetField("_suppressMark", BindingFlags.NonPublic | BindingFlags.Instance)!;
         int thread = Environment.CurrentManagedThreadId;
         int failedFlushes = 0;
+        Exception firstFailure = null;
         void OnFailure(object? sender, System.Runtime.ExceptionServices.FirstChanceExceptionEventArgs args)
         {
             if (Environment.CurrentManagedThreadId != thread || args.Exception is not NullReferenceException ||
                 args.Exception.StackTrace?.Contains("FlushQueue") != true)
                 return;
+            // A rethrow across the reflection boundary can notify FirstChance again for the same
+            // exception. Count failed flushes, while the poisoned redundant flush still fails below.
+            if (ReferenceEquals(firstFailure, args.Exception)) return;
+            firstFailure ??= args.Exception;
             failedFlushes++;
             // Poison suppression after the real queued draw fails: a redundant empty flush now throws,
             // making an otherwise invisible second restoration observable without a production hook.
