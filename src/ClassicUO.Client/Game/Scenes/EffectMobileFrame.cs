@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using ClassicUO.Ecs;
 using ClassicUO.Game.GameObjects;
 using ClassicUO.Game.Map;
+using ClassicUO.Game.Managers;
 using ClassicUO.Renderer;
 using Microsoft.Xna.Framework;
 using Uo.Buffers;
@@ -21,6 +22,7 @@ internal sealed class EffectMobileFrame
     private Mobile[] _mobiles = Array.Empty<Mobile>();
     private int _stripCount, _sceneryCount, _mobileCount;
     private MobileSpriteExtract _extract;
+    private ItemSpriteExtract _items;
     internal bool Gpu;
     internal uint CameraKey;
     internal int Generation;
@@ -128,26 +130,34 @@ internal sealed class EffectMobileFrame
     internal void CollectScenery(List<Chunk> chunks, sbyte maxZ, int offX, int offY)
     {
         var art = Client.Game.UO.FileManager.Arts.PackSpriteEntries;
+        var frames = Client.Game.UO.FileManager.Animations.PackFrames;
+        ItemSpriteInput.BeginFrame();
         foreach (var chunk in chunks)
         for (int cell = 0; cell < 64; cell++)
         for (var obj = TileWalk.Begin(chunk, cell, out var walk); obj != null; obj = walk.Next())
         {
             if (obj is Mobile or GameEffect || obj.IsDestroyed || !obj.AllowedToDraw || obj.Z > maxZ) continue;
-            float sceneryDepth = obj.CalculateDepthZ() + .5f;
-            bool boundary = false;
-            foreach (ref readonly var strip in Strips)
-                if (MathF.Abs(MathF.Round(sceneryDepth * 100) - MathF.Round(strip.Depth * 100)) <= 1) { boundary = true; break; }
-            if (!boundary) continue;
+            float baseDepth = obj.CalculateDepthZ();
             int px = (obj.X - obj.Y) * 22 - offX - 22;
             int py = (obj.X + obj.Y) * 22 - obj.Z * 4 - offY - 22;
-            Rectangle bounds;
-            if (obj is Item)
+            if (obj is Item item)
             {
-                // Corpses use animation geometry and stack art can change the footprint. Unknown
-                // item coverage at a boundary blocks conservatively rather than crossing it.
-                bounds = new Rectangle(-1_000_000, -1_000_000, 2_000_000, 2_000_000);
+                if (!item.IsCorpse && !Boundary(baseDepth + .5f)) continue;
+                _items ??= new ItemSpriteExtract();
+                ItemSpriteInput.Gather(item, out var input);
+                _items.Select(in input, frames != null, px, py, baseDepth);
+                CollectScenerySprites(_items.Selected, art, frames);
+                continue;
             }
-            else if (obj is Land land)
+            float sceneryDepth = baseDepth;
+            if (obj is Multi multi)
+            {
+                if (!MultiDraw(multi, ref px, ref py, ref sceneryDepth)) continue;
+            }
+            else sceneryDepth += .5f;
+            if (!Boundary(sceneryDepth)) continue;
+            Rectangle bounds;
+            if (obj is Land land)
             {
                 // Include the whole stretched quad, conservatively, rather than only its diamond pixels.
                 int min = Math.Min(Math.Min(land.YOffsets.Top, land.YOffsets.Right), Math.Min(land.YOffsets.Left, land.YOffsets.Bottom));
@@ -173,4 +183,51 @@ internal sealed class EffectMobileFrame
 
     internal EffectOrderResult Apply(Rectangle bounds, float depth, int x) =>
         EffectMobileOrder.Resolve(bounds, depth, x, Strips, Scenery, EffectMobileOrder.On, Gpu, CameraKey);
+
+    private bool Boundary(float depth)
+    {
+        foreach (ref readonly var strip in Strips)
+            if (MathF.Abs(MathF.Round(depth * 100) - MathF.Round(strip.Depth * 100)) <= 1) return true;
+        return false;
+    }
+
+    internal void CollectScenerySprites(ReadOnlySpan<DynamicSprite> sprites, SpriteEntry[] art, AnimFrameEntry[] frames)
+    {
+        foreach (ref readonly var s in sprites)
+        {
+            if (s.Hue.Z <= 0 || (int)s.Hue.Y == ShaderHueTranslator.SHADER_SHADOW || !Boundary(s.Depth)) continue;
+            SpriteEntry sp;
+            int x = s.X, y = s.Y, height;
+            if (s.Kind == DynamicSpriteKind.Animation)
+            {
+                if (frames == null || s.Id >= frames.Length || s.SrcH <= 0) continue;
+                sp = frames[s.Id].Sprite;
+                height = s.SrcH;
+            }
+            else
+            {
+                bool missing = (s.Flags & DynamicSpriteFlags.MissingArt) != 0;
+                uint index = missing ? 0 : s.Id + 0x4000;
+                if (index >= art.Length) continue;
+                sp = art[index];
+                height = sp.OrigH;
+                if (missing)
+                {
+                    x -= (sp.OrigW >> 1) - 22;
+                    y -= sp.OrigH - 44;
+                }
+            }
+            if (!sp.Present || sp.OrigW == 0 || height <= 0) continue;
+            Add(ref _scenery, ref _sceneryCount, new EffectOrderPiece(new Rectangle(x, y, sp.OrigW, height), s.Depth, s.ObjX, s.Rank, 0, 0));
+        }
+    }
+
+    internal static bool MultiDraw(Multi multi, ref int x, ref int y, ref float depth)
+    {
+        if (multi.IgnoredInRender) return false;
+        multi.DrawPosition(ref x, ref y);
+        if ((multi.State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_TRANSPARENT) != 0) depth -= .01f;
+        depth += .5f;
+        return true;
+    }
 }
