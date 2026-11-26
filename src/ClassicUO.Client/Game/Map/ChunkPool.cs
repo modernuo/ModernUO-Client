@@ -91,6 +91,8 @@ namespace ClassicUO.Game.Map
                 Chunk c = _pool.Dequeue();
                 c.InPool = false;
                 c.Mesh.Clear();
+                c.LegacyItems?.Dispose();
+                c.LegacyItems = null;
             }
         }
 

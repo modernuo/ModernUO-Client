@@ -9934,3 +9934,258 @@ absolute ms are p50 per frame at the stated size. Jobs bench-001107/1108/1111/11
   per-frame allocations. Timing reuses report scratch; roof metadata allocates only in requested capture bursts.
   Existing shader overdraw remains an unaccepted measurement question. No new production perf opportunity identified;
   the earlier duplicate Gradient distance calculation remains deferred. No write-site budget regeneration.
+
+## Legacy Phase B, Tasks 1–2 (2026-11-25)
+
+- Base `1e6a7bfcf`, branch `bg/legacy-phase-b`. Code commits: `6b0f86878` (shared eligibility/signatures and independent Legacy validity),
+  `ef5c5bd2f` (pooled persistent records and resident draw API), `2562aa775` (large-pool type capacity needed by the new arrays). No switch or world-walk interception yet; no production caller constructs
+  a Legacy item cache or submits resident instances. GPU predicates/signature packing retain their original behavior.
+- Legacy validity independently observes chunk content/render generations, scene generation, missed prepare passes, walked tiles and range
+  bits. Exclusions are observed with zero sprites; unchanged exclusions do not trigger rebuilds while their alpha changes. Admission adds
+  ground/chunk ownership, placement-preview, selection and pending AlphaSnap restrictions without adding them to GPU's existing predicate.
+- Storage: pooled CPU mirror, entries, adjacent texture runs and tile starts; final-array-element instance construction through the existing
+  Legacy selector/resolver. Whole-chunk BeginBuild retains its buffer for Discard; unload/reload/reuse disposes the GPU resource and caps
+  retained arrays at 64 entries, 128 instances and 32 texture runs. Terminal chunk-pool release returns all cache arrays. Source identity /
+  generation and atlas freed epochs invalidate UVs; a device identity / generation change recreates and uploads the valid mirror.
+- Resident draw flushes pending transient sprites, uses Phase A's corner/index buffers and instanced technique with the mesh world translation,
+  calls the atlas page-use hook, and restores identity, technique and vertex/index bindings in finally blocks. It uses Phase A's state guards.
+- Exactness decision: keep absolute integer world-pixel destinations. Settled item anchors, art offsets and sizes are integer pixels; the native
+  ushort tile-coordinate domain fits exactly in float. Require world corners, camera offsets and translated corners inside the exact-integer
+  domain (+/-2^24), falling back outside it. Validate corner sums with double arithmetic so float rounding cannot hide a boundary overflow.
+  WorldOffsetMatchesScreenPath compares complete quad bytes against the real old SelectDraw/batcher writes at 10,000 positions (15,000 quads),
+  including maximum tile coordinates, negative offsets and large offsets. No chunk-relative representation or shader change was needed.
+- Memory: verified x64 Entry=72 B (design estimate 80 B), instance=44 B, texture run=16 B. Active array/buffer payload is approximately
+  `88 * instanceCapacity + 72 * entryCapacity + 16 * runCapacity + 512 B` (tile starts rent 128 ints), excluding headers/device overhead.
+  An initial cache retains 3.25 KiB CPU arrays; a recycled cache retains at most 11 KiB CPU arrays, with no GPU resource (at the pool cap of
+  300 chunks, at most 3.22 MiB/client of retained cache arrays, excluding headers). With no caller, the
+  current runtime cost is the additional nullable Chunk reference (about 8 B/chunk on x64), plus 29,520 B/client of additional
+  large-pool type-slot metadata; no new cache arrays/buffers are instantiated.
+  This buys infrastructure only: no frame-time, upload or scene-density benefit is claimed before Task 3 integration. Revisit caps after
+  occupied-chunk and pool-slack measurements; no ls density or per-client resident-memory measurement was made.
+- Verification: named tests and unchanged GPU/Phase A instance tests: 463 passed. Boundary-rounding and terminal-pool-return regressions were
+  reproduced red and fixed. An initial container test fixture lacked its parent; fixed the fixture. Release client builds passed with default
+  CuoDevTools (20 warnings) and CuoDevTools=false (38 warnings), all in existing code, 0 errors. Final full unit suite: 9,381 passed / 0 failed / 6 skipped (9,387 total).
+  The first full run had 9,378 passed / 2 failed / 6 skipped: LargeBufferPoolTests.RentAfterReturnReusesAndCounts and
+  BufferPoolFacadeTests.SharedFamilyCrossesThreads. The pool had only four lifetime element-type slots; dense Legacy entry/instance/run
+  arrays consumed new slots and made later uint buffers unpoolable. AdditionalElementTypesRemainPooled reproduced this independently.
+  Raised the type limit to 16, keeping retained-byte/count budgets unchanged; static metadata grows by 29,520 B/client.
+  The combined buffer-pool/Legacy/GPU/Phase A focused rerun passed all 513 tests.
+  Write-site budgets were not regenerated. No client runs, driver parity, screenshots, timings or FrameStats allocation/GC measurements, as
+  explicitly scoped by the owner. Driver slice addressing, buffer uploads/recreation and resident-to-normal restoration remain hardware gates.
+- Independent code review found no additional Critical/Important issues. Deferred minor / perf opportunity: NotePrepared currently searches
+  the chunk's entries for each fallback item (LegacyItemCache.cs); Task 3 can pass the known entry index to avoid O(E^2) lookup work in a chunk
+  with many exclusions. Design caveat: ContentVersion also changes for mobile/effect membership, so its specified use conservatively invalidates
+  an item cache for unrelated membership changes; measure churn before adopting an item-specific membership generation.
+
+## Legacy Phase B, Tasks 1–2 review fixes (2026-11-25)
+
+- Base `cef9066d6`, branch `bg/legacy-phase-b`. Corrects the preceding entry's claim that type-slot expansion alone made
+  dense cache arrays reusable: 44-byte instances and 72-byte entries did not fill exact large-pool byte classes.
+  Instances now use a pooled byte array viewed as complete 44-byte records, including in-place construction and byte uploads.
+  Entries have an additional 8-byte padding field (80 B total); power-of-two capacities fill the 1.25x classes exactly.
+  The large pool's exact-size return rule, byte/count budgets and 44-byte GPU layout are unchanged.
+- `DenseStorageReusesReturnedArrays` rents both dense storage types, resets/returns them, then regrows and proves identity
+  reuse with no increase in large-pool allocated bytes. The regression failed before the fix. Keep `2562aa775`: removing
+  instance-array registrations still leaves more than four lifetime types (byte, uint, GPU entry, SpriteInstance, Legacy
+  entry and texture run), so reverting it would again disable reuse depending on registration order. Its 29,520 B/client
+  metadata cost remains; payload budgets are unchanged.
+- Accepted memory costs: entry payload grows by 8 B/entry capacity; the initial instance byte array holds 2,048 B rather
+  than 1,408 B (+640 B), and 16 initial entries add 128 B. Initial CPU payload becomes 4 KiB/chunk (+768 B); recycled
+  caches retain at most 11.5 KiB by the existing capacity caps (300 caches: at most 3.37 MiB, excluding headers).
+  Byte-class slack is less than one 44-byte record. This buys actual dense-array reuse; no scene performance claim.
+- The initial transient `Flush()` is inside resident drawing's `try/finally`, so pending-transient draw exceptions reach
+  identity/technique/stream cleanup. Original integer anchors and sprite corners (including placeholder offsets) are
+  checked before atlas resolution converts them to floats. The -16,777,217 anchor regression now falls back; tests also
+  cover both axes/signs and a placeholder offset outside the exact domain. The old path writes -1 for the review example.
+- Device coverage remains incomplete. Removed the vacuous `Assert.Null(cache.Buffer)` from the CPU atlas/reuse test.
+  `EnsureBuffer` constructs/uploads through FNA3D's native device; effects and transient draws also call native FNA3D,
+  with no injectable device seam. Uninitialized headless fixtures cannot exercise those operations safely.
+  Task 5 must, on each supported driver: build/commit a nonempty cache, call EnsureBuffer, verify one initial upload,
+  no unchanged upload, then a device-generation change disposes/replaces the old buffer and uploads the same mirror;
+  check unload/reuse disposal; draw a resident slice then an ordinary sprite; inject a pending-transient draw failure
+  during the initial resident flush and verify identity, ordinary technique and vertex/index bindings after catching it.
+  No client/device runs were made, per this task's scope. No write-site budget changes. No new perf opportunities.
+- Verification: focused pool/cache/GPU/Phase A selection 505 passed; both Release client builds passed (default: 20
+  warnings, CuoDevTools=false: 38 warnings, zero errors). Final full unit suite ran once: 9,387 passed, zero failed,
+  6 skipped (9,393 total); no PackCodec retry needed. All builds/tests used agentnice and the required GC heap limit.
+  Code commits: `a8838294e` (pool byte classes), `a7fd9dedf` (initial-flush cleanup), `228ac5128` (integer admission),
+  `6fb9c02a3` (CPU-coverage correction). Detailed report and logs: cuo-poc-state/measure/legacy-phase-b/fix-r1.md.
+
+## 2026-11-25 â€” Legacy Phase B Tasks 3â€“4: retained interception, ordered replay and pure checker
+
+Base `897498cd5`, branch `bg/legacy-phase-b`. Code commits: `ef829d902` (8 pool type slots), `a315b5777`
+(walk/replay), `4698bad8d` (checker), `29e30d444` (avoid write-site scanner false positive).
+Full report and logs: `C:/Repositories/cuo-poc-state/measure/legacy-phase-b/tasks-3-4/report.md`.
+No client runs, timing series, pushes, merges or write-site budget regeneration.
+
+`legacy_chunk_items` defaults off; `CUO_LEGACY_CHUNK_ITEMS=1|0` is a dev override. It requires Legacy's chunk world,
+Phase A and resident capability; every CoT mode and object handles suspend serving. Caches build in merged tile order;
+visibility gates and candidate-tile picking remain in the existing traversal. Pass entry indices to NotePrepared through
+a tile cursor; no whole-chunk search per fallback item. Pooled adjacent-entry runs replay at their original static
+insertion points, including terminal runs with no ordinary statics; texture changes and old submissions split draws.
+Light requests go through current AddLight. Art-pick fields fit the entry's existing padding (still 80 B). Device resets
+advance buffer generation. Missing art retries; selection/atlas fallback keeps exact insertion; semantic changes trigger
+normal preparation before drawing.
+
+`CUO_LEGACY_CHUNK_ITEM_CHECK=1`, compiled only with CUO_DEVTOOLS, follows the owner override: no shadow preparation,
+restoration journal or re-preparation by the checker. Every served item uses old selection/resolution/BuildQuad and
+exact expanded quad comparison after offset. Independent walk expectations and actual submissions check item sets,
+chunk/tile/incarnation, order and insertion. Actual resident draw arguments are observed after submission, so a dropped
+terminal draw, wrong slice, texture or offset is detected. AddLight requests are collected at the public request entry,
+before filtering/limits, including owner/count. Switch-off frames check ordinary membership; summaries report zero
+resident comparisons. Summaries every 5 seconds; at most 20 detailed lines. Fault tests cover the above plus stale
+hue/UV, alpha/depth/positions and missing/extra/reordered sprites. Independent review's Important actual-slice proof gap
+was fixed with fault tests; no other definite functional bug found.
+
+Validation: both final Release builds pass (default 15 warnings/0 errors; CuoDevTools=false 38/0; the earlier default
+build reported 20 warnings). Focused selection 93 passed.
+Full unit suite, run once: 9,419 passed, 1 failed, 6 skipped (9,426 total; 4.6238 min). Only failure:
+WriteSiteBudgetTests.Direct_A_Field_Writes_Do_Not_Grow_Beyond_The_Allowlist misread the one-line
+`BuildQuad(ref expected, draw.Source.X, ...)` call as a world X write. The first line-splitting attempt still failed because the regex crosses newlines; scalar UV/position locals remove
+that match without world writes or allowlist changes. Final write-site guard + Legacy chunk-item rerun: 96 passed, zero failed/skipped. Converter suite: 167 passed, zero failed, 1 skipped (168 total, 1 min 47 s). All dotnet commands used agentnice and the
+8 GiB GC cap; external revisions validated before builds. No PackCodec retries. git diff --check passed.
+
+Allocation evidence: warmed queue (100 frames x 100 runs) and full checker core (100 frames x one two-sprite stack,
+including old extraction, exact quads, plans/slices and membership) measured 0 current-thread bytes with
+GC.GetAllocatedBytesForCurrentThread after 1,000 warm cycles. Source audit finds construction/rents only on cache
+invalidation, capacity growth or device transitions. Checker summary/mismatch logging is periodic diagnostic allocation.
+Whole-frame FrameStats alloc/frame and GC counts remain unmeasured under the no-client scope.
+
+Accepted costs (estimates, no performance claims): 8 slots save 19,680 B/client of root metadata versus 16. The frame
+run queue starts at 2 KiB (64 x 32 B), grows geometrically, and clears used references; a build extractor owns about
+1 KiB of existing eight-record buffers plus headers. Cached chunk costs remain as Tasks 1â€“2 (80 B entries, 44 B instances).
+Checker-only pooled initial payload: 4,864 B plus its extractor; for E/H/P capacities, 64E + 4H + 4P bytes, headers excluded.
+Final validation re-signatures every served item, and ResourcesLive scans a chunk's texture runs for each replay run;
+both are unmeasured CPU costs. Evaluate after Task 5 parity/scene measurements.
+
+Perf opportunities: (1) cache per-chunk replay resource validation instead of scanning all texture runs for every
+fragment (GameSceneLegacyItemCache.cs:194); (2) use stronger chunk stamps to reduce final per-served signature checks
+(GameSceneLegacyItemCache.cs:156); (3) existing 72 B GPU cache entries do not fill exact pool byte classes, so large
+returned entry arrays are dropped (GameSceneGpuItemCache.cs:28). Out of this task's GPU scope; reusable production-type
+pool tests replace test-only wrapper registrations while preserving dense Legacy reuse coverage.
+
+Deferred evidence: queue/state/culling tests are CPU helper tests, not live scene integration. Task 5 still owns native
+uploads/no-upload, device recreation/disposal, resident-to-transient state restoration on all drivers, scene culling,
+picking/lights/visual parity and base-vs-branch whole-frame allocations. No acceptance timing or upload-saving claim.
+
+
+## 2026-11-25 — Legacy Phase B review minors and Task 5 gate submission
+
+Branch `bg/legacy-phase-b`, starting HEAD `29eec0363`, base `1e6a7bfcfb4872f55f59fdce8da4d22885fece11`.
+Code commits: `06eb202d2` skips empty-list replay calls and computes cache tile metadata only when effective;
+`dc99d5b60` shares texture validation between prepare and fragmented replay until atlas retirement, including cached
+failure and first validation after construction; `2d1452668` adds FrameStats resident item/sprite/run/slice and upload counters.
+Buffer disposal remains checked on every replay. A retirement during build is checked before first use too.
+
+Verification through agentnice: both CuoDevTools Release variants pass (dev 18 warnings, nodev 40 warnings, zero errors).
+Final LegacyChunkItem + RenderLists selection: 63 passed, zero failed/skipped. Regression demonstrates stable-epoch reuse,
+retirement fallback, same-epoch rebuild, buffer disposal, and pages retired before the source stamp. An initial focused
+run while the first-validation change was still being compiled failed that added assertion; the fresh final run passes.
+The full ClassicUO/converter suites and explicit-hash NativeAOT preparation are queued as Task 5 jobs; no suite result
+is claimed here. A preliminary NativeAOT dev publish of code commit `2d1452668` succeeded using the approved helper.
+
+Durable scripts and logs: `C:/Repositories/cuo-poc-state/measure/legacy-phase-b/gates/`.
+Scratch: `C:/Users/kamron/AppData/Local/Temp/claude/legacy-phase-b/` (all AOT outputs and harness fixtures).
+The handoff `C:/Repositories/cuo-poc-state/handoffs/legacy-phase-b.md` lists submitted job ids and exact analysis commands.
+All client jobs use the main bench runner, kbatman2, Legacy, explicit driver selection and core pinning. Phase A remains
+on in both Phase B arms. G1 covers both checkers, zooms, walks/chunk entry, item updates/deletion, resident-to-normal
+submissions, resize shots and golden capture fallback. G2 freezes creatures through the server's screen command and
+anim_freeze, takes 0.2-second off1/on/off2 triples, and resets creatures on exit. G3 covers all five scenes with four
+in-process ABBA rounds on three drivers and eight base/new process-pair rounds on SDLGPU/OpenGL, partitioned into
+short holds. Timing jobs are submitted under the user's explicit Task 5 instruction despite the standing parking default.
+No live correctness, visual, allocation or timing acceptance claim is made before those results are reviewed.
+
+Memory/accepted costs: texture validation adds two bools per allocated cache (expected to fit existing padding; conservative
+upper bound 8 bytes/chunk, not scene-measured). Five FrameStats columns retain 655,360 bytes (0.625 MiB/client) of sample
+arrays only with FrameStats enabled, plus small array metadata/counter slots; they measure resident coverage, fragmentation
+and rebuild upload with checkers disabled. No new steady per-frame allocation is introduced by these changes; whole-frame
+allocation evidence is pending. No measured benefit/cost claim yet.
+
+Perf opportunities: final per-entry signature validation in GameSceneLegacyItemCache.cs remains repeated after tile
+validation; investigate mutation stamps only after parity gates (unmeasured). GPU 72-byte cache entries still cannot fill
+exact pool byte classes; separate GPU follow-up, unchanged here.
+
+Rules note: the initial read used the environment's default PowerShell before loading the no-PowerShell rule; subsequent
+commands use Bash. No denied actions, pushes or changes to ModernUO. Gate scripts were reviewed read-only; identified
+lock, cleanup, screenshot-completeness and partial-result validation issues were addressed before submission.
+
+
+## 2026-11-25 - Phase B fix round and requeue 4 preparation
+
+Branch bg/legacy-phase-b, starting HEAD 92294c5a0, unchanged base 1e6a7bfcf. Code commits: d3157ab81
+(sparse admission), e5c5b3d3c (new G1 reply plan), c5058c6cb (fresh preflight evidence), and 5cf8b9d58
+(allocation fix). Code is pinned to the last commit; no merge or push.
+
+Prior paired OpenGL counters showed 16-26 additional draws and 4-7 flushes for only 24-101 resident items in
+light scenes. Admission now counts during the retained walk and skips cache bookkeeping below 512 items.
+Dense scenes enter after one ordinary frame. Ordering, invalidation and checker rules remain intact.
+New light-scene timing and preservation of the dense gain require paired G3 review.
+
+The allocating chain was EnsureBuffer -> DynamicVertexBuffer.SetData<byte> -> MarshalHelper.SizeOf<byte> ->
+Marshal.SizeOf<byte>. A pinned NativeAOT probe measured exactly 3,200,000 B for 100,000 warmed size calls;
+GCHandle pinning and fixed pinning each measured zero. Repeated dirty-chunk uploads explain the warm-ls
+allocation. Resident uploads now pin the populated span and use SetDataPointerEXT with identical byte count,
+offset and Discard behavior. The production-linked NativeAOT regression fails with the old preamble at
+3,200,000 B and passes with the fix at zero, preserving 88 bytes and the first/last values.
+
+The new G1 plan retains all 19 shot names, puts mutations in dense ls to exercise resident invalidation,
+and dumps 100 journal lines one second after each hue/delete target while retaining settling time.
+Preflight/EXIT reset facet, self/NPC movement, BenchFx and exact named fixtures. The verifier uses fresh
+journal snapshots and rejects stale successes, nonzero second counts, server rejections and missing resets.
+All 54 original gate-directory files are unchanged; new inputs live in the state folder's
+measure/legacy-phase-b/fix4. Three plan tests and five verifier tests pass, with red/green evidence.
+
+Final verification through agentnice with the 8 GiB cap: both Release variants build; 67 focused tests pass;
+complete client suite 9,425 passed, zero failed, 6 skipped; converter 167 passed, zero failed, 1 skipped.
+The production-linked NativeAOT test passes 100,000 warmed calls at zero bytes. Static review found no
+remaining actionable issues. No write-budget changes. Existing unstaged poc-log edits are preserved.
+
+Requeue 4 preparation contains two immutable-hash NativeAOT builds, G1 on three drivers, four in-process
+ABBA rounds per scene/driver, and eight base/new process pairs per driver on SDLGPU, OpenGL and D3D11.
+Scripts use benchpin and account/scene locks, read CURRENT at runtime, keep Phase A true in every arm,
+and keep G3 checkers and animation freeze off. Actual ids go in the jobmap and handoff. No live checker,
+pixel or timing acceptance is claimed here. The unused trace diagnostic was cancelled after attribution.
+
+Accepted costs: approximately 8 bytes per GameScene (under 0.00001 MiB/client) and one ordinary frame before
+dense admission. No added retained upload storage. Whole-frame allocation and timing acceptance await G3.
+No additional performance opportunities beyond the existing final per-entry signature validation.
+No pack or ModernUO changes.
+
+
+## 2026-11-25 - Phase B P2 verifier and sparse-transition follow-up
+
+Branch bg/legacy-phase-b, starting HEAD 98d9863c6; base 1e6a7bfcf and pinned runtime code 5cf8b9d58 unchanged.
+Code/test commits: e6164d0db, c39e83585 and e615e4751. All requeue-4 inputs are preserved, including every fix4/scripts.sha256 entry and all 54 original gate files.
+Jobs bench-001481..001503 remain authorized and were neither cancelled nor replaced.
+
+A new verify_cleanup_invocations.py fixes the confirmed cleanup false pass: each NPC-reset invocation
+at Britain, bank and ls needs its own fresh System property reply. Several replies from Britain cannot
+satisfy missing bank/ls replies, and repeated resets at the same location also require separate replies.
+The original verifier remains unchanged for queued jobs. The handoff requires re-verifying BOTH preflight
+and exit cleanup for all 21 requeue-4 client jobs with fix5/reverify-requeue4.py after completion, including
+jobs already finished when this follow-up started. Builds have no client cleanup. Missing evidence fails.
+
+New CPU integration tests use production admission, merged tile walking, writer/membership mutation,
+cache validation/extraction, run scheduling and checker assertions with a synthetic atlas IO boundary.
+They cover add/move/hue/delete during 511 bypass followed by 512 re-entry and the reverse transition.
+Counts include encountered exclusions across chunks, from the previous prepare pass. A 200-frame
+511/512 oscillation has zero checker mismatches, zero allocations, no additional cache builds and stable
+entry arrays. Initial test-harness errors (drawing before preparation completed and counting assertion
+allocations) were corrected; they were not runtime defects. No production cache bug found; no hysteresis
+change warranted by these churn checks. This is no timing/crossover claim, and native GameScene wiring
+remains part of the supplemental G1 jobs.
+
+New checker-roundtrip.txt retains 19 shots and adds 4 for ls->Britain->ls. It mutates an ls fixture's hue
+while the client is sparse in Britain, performs local add/hue/move/delete, then returns to dense ls.
+Scoped fresh mutation replies, increasing resident served/compared counters on return, both checkers
+and all 23 shots are required. New scripts/manifests live under cuo-poc-state/measure/legacy-phase-b/fix5.
+Three supplemental correctness jobs, one per driver, use the existing pinned NativeAOT build, runner bench,
+kbatman2/owner-hold and scene locks, preflight/EXIT verification, CURRENT and benchpin. No wait/poll follows
+submission. Jobmap/handoff hold authoritative ids and later verification commands; no live pass claimed.
+
+Verification through agentnice with the 8 GiB cap: both Release variants build (devtools 0 warnings, nodev 38 warnings, zero errors). Full client suite once: 9,430 passed / 0 failed / 6 skipped; converter suite once: 167 passed / 0 failed / 1 skipped. Five focused transition cases and 21 Python harness tests pass. Cleanup red/green reproduced the known false pass; independent review found no P1/P2 issue.
+
+Accepted costs: none added to runtime; no production cache/storage changes. No new perf opportunities
+beyond the existing signature-validation follow-up. Independent read-only review found no P1/P2 issue.
+The pre-existing nine-line poc-log edit is preserved unstaged. Initial reads used environment-default
+PowerShell before agent-rules was loaded; subsequent commands used Bash. No ModernUO/pack changes or push.
