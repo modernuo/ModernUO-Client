@@ -23,6 +23,12 @@ def check_retry_arm(root, arm, observations, api):
         value=integer(e,'value');return value>>32,value&0xffffffff
     def geometry(e):
         w,h=dimensions(e);need(0<w<=16384 and 0<h<=16384,'invalid candidate geometry');return w,h
+    observed_arm=[o for o in observations if o['client']==arm]
+    observed_times=[integer(o,'monotonic_ns') for o in observed_arm]
+    need(all(t>0 for t in observed_times) and all(a<b for a,b in zip(observed_times,observed_times[1:])),
+         'barrier observer chronology not strictly ordered')
+    policy={'retry-resize':'resize','retry-lower-tier':'lower-tier','retry-equipment':'equipment'}.get(arm)
+    need(all(o.get('release_policy')==policy for o in observed_arm),'barrier release policy does not match arm')
     barriers={}
     for ready in (directory/'control').glob('*.ready'):
         prefix=ready.with_suffix('');stage=ready.name.rsplit('.',2)[0]

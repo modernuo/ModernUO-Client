@@ -595,7 +595,8 @@ def run_group(arms, accounts, builds, pack, out, budget, config, memory=False):
                         with (out/'barrier-observations.jsonl').open('a') as stream:
                             stream.write(json.dumps(dict(client=client.arm['id'],stage=stage,
                                 ready=ready.relative_to(out).as_posix(),monotonic_ns=time.monotonic_ns(),
-                                release_policy=policy))+'\n')
+                                release_policy=policy,ready_sha256=digest(ready),
+                                ready_ticks=int(ready.read_text().split(',')[2])))+'\n')
                         if stage=='before-page-fault':
                             arm_file=client.control/'page-fault.arm'
                             if not arm_file.exists():

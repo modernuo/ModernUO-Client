@@ -32,7 +32,9 @@ class ReviewRaceTests(unittest.TestCase):
             Path(str(prefix)+'.release').write_text('release')
             Path(str(prefix)+'.done').write_text(str(b));Path(str(prefix)+'.done-ticks').write_text(str(b))
             barriers.append(dict(client=arm,stage=stage,ready=ready.relative_to(self.root).as_posix(),
-                                 ready_ticks=a,ready_sha256=hashlib.sha256(ready.read_bytes()).hexdigest()))
+                                 ready_ticks=a,monotonic_ns=a*1000000,
+                                 release_policy={'retry-resize':'resize','retry-lower-tier':'lower-tier','retry-equipment':'equipment'}.get(arm),
+                                 ready_sha256=hashlib.sha256(ready.read_bytes()).hexdigest()))
         event(100,'compatibility-begin',1,1)
         if arm!='retry-fail-twice':gate('compatibility-ready',115,118)
         generation=3
@@ -83,6 +85,7 @@ class ReviewRaceTests(unittest.TestCase):
         (directory/'launch.json').write_text(json.dumps(dict(arm=arm,pid=123,native_fault='color:1' if arm=='retry-fail-once' else 'color:2')))
         (directory/'status.json').write_text(json.dumps(dict(pid=123,rc=0xDEAF if arm=='retry-fail-twice' else 0,timed_out=False)))
         (directory/'client.log').write_text('World renderer setup failed: exit code 0xDEAF')
+        barriers.sort(key=lambda o:o['monotonic_ns'])
         return events,rows,barriers
 
     def validate(self,arm,barriers):return self.check(self.root,arm,barriers,self.api)
