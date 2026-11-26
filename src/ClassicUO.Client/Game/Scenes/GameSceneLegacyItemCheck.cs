@@ -12,7 +12,11 @@ namespace ClassicUO.Game.Scenes
 
         private void LegacyItemCheckBegin(bool repeat)
         {
-            if (_gpuWorld != null || !LegacyChunkItemChecker.Enabled) return;
+            if (_gpuWorld != null || !LegacyChunkItemChecker.Enabled)
+            {
+                _legacyItemCheck?.Deactivate();
+                return;
+            }
             _legacyItemCheck ??= new LegacyChunkItemChecker();
             _legacyCheckExtract ??= new ItemSpriteExtract();
             _legacyItemCheck.BeginFrame(LegacyChunkItems.Enabled, repeat);
@@ -22,7 +26,7 @@ namespace ClassicUO.Game.Scenes
         // the remaining items are expected after ordinary preparation, before their render-list insertion.
         private bool LegacyItemCheckConsider(Item item, Chunk chunk, int maxZ, int screenY)
         {
-            if (_legacyItemCheck == null || screenY < _minPixel.Y || screenY > _maxPixel.Y ||
+            if (_legacyItemCheck?.Active != true || screenY < _minPixel.Y || screenY > _maxPixel.Y ||
                 LegacyItemReason(item, chunk, maxZ) != 0) return false;
             _legacyItemCheck.Expect(item, _renderLists.StaticsCount);
             return true;
@@ -30,7 +34,7 @@ namespace ClassicUO.Game.Scenes
 
         private void LegacyItemCheckFallback(Item item, bool expected)
         {
-            if (_legacyItemCheck != null && !expected && item.AlphaHue != 0 && item.Z <= _maxGroundZ)
+            if (_legacyItemCheck?.Active == true && !expected && item.AlphaHue != 0 && item.Z <= _maxGroundZ)
                 _legacyItemCheck.Expect(item, !item.IsCorpse && item.AlphaHue == 255 ? _renderLists.StaticsCount : -1);
         }
 
@@ -39,7 +43,7 @@ namespace ClassicUO.Game.Scenes
 
         private void LegacyItemCheckResident(LegacyItemCache cache, int index, int insertAt)
         {
-            if (_legacyItemCheck == null) return;
+            if (_legacyItemCheck?.Active != true) return;
             var light = _legacyItemCheck.EndLight();
             Item item = cache.Entries[index].Item;
             _legacyItemCheck.PlanResident(cache, index, _offset.X, _offset.Y);

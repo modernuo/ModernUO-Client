@@ -1,5 +1,7 @@
 #if CUO_DEVTOOLS
 using System;
+using System.Reflection;
+using System.Runtime.CompilerServices;
 using ClassicUO.Game;
 using ClassicUO.Game.Map;
 using ClassicUO.Game.Scenes;
@@ -8,8 +10,120 @@ using Xunit;
 
 namespace ClassicUO.UnitTests.Game.Scenes
 {
+    [Collection("AnimationRolls")]
     public sealed class LegacyChunkItemCheckerTests
     {
+        [Fact]
+        public void GpuFillDeactivatesSceneCheckerBeforeOldWalkHooks()
+        {
+            using var seam = new ClassicUO.UnitTests.Network.Packets.GameSeam();
+            const BindingFlags fields = BindingFlags.Instance | BindingFlags.NonPublic;
+            var world = new World();
+            var item = LegacyChunkItemEligibilityTests.Ground(world, new Chunk(world));
+            using var check = new LegacyChunkItemChecker();
+            check.BeginFrame(true);
+            check.Expect(item, 0);
+            var scene = (GameScene)RuntimeHelpers.GetUninitializedObject(typeof(GameScene));
+            typeof(GameScene).GetField("_legacyItemCheck", fields)!.SetValue(scene, check);
+            typeof(GameScene).GetField("_gpuWorld", fields)!.SetValue(scene,
+                RuntimeHelpers.GetUninitializedObject(typeof(GpuWorldRenderer)));
+            typeof(GameScene).GetMethod("LegacyItemCheckBegin", fields)!.Invoke(scene, [false]);
+            Assert.False(check.Active);
+            Assert.False((bool)typeof(GameScene).GetMethod("LegacyItemCheckConsider", fields)!
+                .Invoke(scene, [item, null, 0, 0]));
+            typeof(GameScene).GetMethod("LegacyItemCheckFallback", fields)!.Invoke(scene, [item, false]);
+            scene.LegacyItemCheckSubmit(item, 0, false);
+            Assert.Equal(0, check.Mismatches);
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void RendererInvalidationAndRetryDiscardActiveLegacyGeneration(bool switchOn)
+        {
+            var world = new World();
+            var item = LegacyChunkItemEligibilityTests.Ground(world, new Chunk(world));
+            using var check = new LegacyChunkItemChecker();
+            check.BeginFrame(switchOn);
+            check.Expect(item, 0);
+            long generation = check.Generation;
+            check.Deactivate(); // Legacy -> GPU or an abandoned retry
+            check.Expect(item, 0);
+            check.Submit(item, 0, true);
+            check.EndFrame();
+            Assert.False(check.Active);
+            Assert.Equal(generation, check.Generation);
+            check.BeginFrame(switchOn, repeat: true); // GPU -> Legacy compatibility fill
+            Assert.True(check.Generation > generation);
+            check.Expect(item, 0);
+            check.Submit(item, 0, switchOn);
+            check.EndFrame();
+            Assert.Equal(0, check.Mismatches);
+        }
+
+        [Fact]
+        public void ClosedLegacyFrameIgnoresAllHooksUntilNextFill()
+        {
+            var world = new World();
+            var item = LegacyChunkItemEligibilityTests.Ground(world, new Chunk(world));
+            using var check = new LegacyChunkItemChecker();
+            check.BeginFrame(true);
+            check.Expect(item, 0);
+            check.Submit(item, 0, true);
+            check.EndFrame();
+            // GPU fills can still encounter the old walk hooks after the last Legacy draw.
+            check.Expect(item, 0);
+            check.Submit(item, 0, false);
+            check.BeginLight(item);
+            check.NoteLightRequest(item, item, 1, 2);
+            Assert.Equal(0, check.EndLight().Count);
+            check.PlanResident(null, 0, 0, 0);
+            check.ObserveSlice(null, null, 0, 1, 0, 0, 0);
+            check.Compare(null, 0, default, null, null, false, 0, 0, 0, 0, 0, false, 0, 0);
+            check.EndFrame();
+            Assert.Equal(0, check.Mismatches);
+            Assert.Equal(1, check.ServedItems);
+            check.BeginFrame(false);
+            check.Expect(item, 0);
+            check.Submit(item, 0, false);
+            check.EndFrame();
+            Assert.Equal(0, check.Mismatches);
+        }
+
+        [Fact]
+        public void RepeatedFillDiscardsAbandonedLightAndMembership()
+        {
+            var world = new World();
+            var item = LegacyChunkItemEligibilityTests.Ground(world, new Chunk(world));
+            using var check = new LegacyChunkItemChecker();
+            check.BeginFrame(true);
+            check.Expect(item, 0);
+            check.BeginLight(item);
+            check.NoteLightRequest(item, item, 1, 2);
+            check.BeginFrame(true, repeat: true);
+            Assert.Equal(0, check.EndLight().Count);
+            check.Expect(item, 0);
+            check.Submit(item, 0, true);
+            check.EndFrame();
+            Assert.Equal(1, check.Frames);
+            Assert.Equal(0, check.Mismatches);
+        }
+
+        [Fact]
+        public void TrueDuplicateWithinActiveLegacyFrameStillFails()
+        {
+            var world = new World();
+            var item = LegacyChunkItemEligibilityTests.Ground(world, new Chunk(world));
+            using var check = new LegacyChunkItemChecker();
+            check.BeginFrame(false);
+            check.Expect(item, 0);
+            check.Expect(item, 0);
+            check.Submit(item, 0, false);
+            check.Submit(item, 0, false);
+            check.EndFrame();
+            Assert.Equal(2, check.MembershipBad);
+        }
+
         [Fact]
         public void DetectsMissingExtraAndReorderedSprites()
         {

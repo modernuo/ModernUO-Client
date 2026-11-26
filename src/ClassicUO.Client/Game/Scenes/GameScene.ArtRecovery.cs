@@ -63,6 +63,9 @@ internal partial class GameScene
 
     private void InvalidateRendererState()
     {
+#if CUO_DEVTOOLS
+        _legacyItemCheck?.Deactivate();
+#endif
         _gpuWorld = null;
         _gpuSkipEnabled = _gpuSkipActive = _gpuSkipWasEnabled = false;
         _gpuFullSteps = 0;
