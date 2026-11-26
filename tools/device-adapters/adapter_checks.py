@@ -250,6 +250,54 @@ def transition_rows(root):
     return rows
 
 
+RETRY_ARMS = ('retry-resize', 'retry-lower-tier', 'retry-no-previous', 'retry-deadline',
+              'retry-fail-once', 'retry-fail-twice', 'retry-equipment')
+
+
+def check_transition_captures(root, require_arms=True):
+    files=list(Path(root).rglob('transitions.csv'))
+    if require_arms:
+        need(set(RETRY_ARMS)|{'baked33-retirement'} <= {p.parent.name for p in files},
+             'transition capture arm coverage incomplete')
+    count=0
+    keys=('world_generation','light_generation','loading','world_complete','effective_renderer',
+          'candidate_generation','world_width','world_height','light_width','light_height','screen_width','screen_height')
+    for path in files:
+        rows=read_rows(path); retained={}; covered=0
+        for row in rows:
+            status=row.get('capture_status')
+            need(status in ('off','captured','reused'), 'missing/exhausted transition capture coverage')
+            if status=='off':
+                need(integer(row,'capture_sequence')==0, 'inactive capture has evidence reference')
+                continue
+            sequence=integer(row,'present_sequence'); reference=integer(row,'capture_sequence')
+            if status=='reused':
+                need(row['held']=='1' and reference in retained and reference<sequence,
+                     'held capture reference absent, forward or not held')
+                need(all(row[k]==retained[reference][k] for k in keys), 'held capture reference has stale content/geometry')
+            else:
+                need(reference==sequence and reference not in retained, 'capture not tied to presentation sequence')
+                for kind in ('world','light','screen'):
+                    width,height=integer(row,kind+'_width'),integer(row,kind+'_height')
+                    # A no-previous loading frame has no target to capture. Its full screen still
+                    # has to decode, and the absent source must be explicit in this very row.
+                    if kind!='screen' and width==height==0:
+                        need(row['loading']=='1' and integer(row,kind+'_generation')==0,
+                             'uncaptured composition target is not an absent loading source')
+                        continue
+                    need(width>0 and height>0, 'capture dimensions absent')
+                    image=nonempty(root,str(path.parent/'transition-captures'/f'{sequence:06d}-{kind}.png'))
+                    actual=png_pixels(image)
+                    need(actual[:2]==(width,height), 'capture dimensions differ from presented '+kind)
+                    count+=1
+                retained[reference]=row
+            covered+=1
+        need(covered>=3 and retained, 'insufficient captured presentation coverage in '+path.parent.name)
+        need(any(r['loading']=='0' and r['world_complete']=='1' and r['capture_status']!='off' for r in rows),
+             'full world/light presentation evidence absent in '+path.parent.name)
+    return dict(decoded_captures=count, capture_arms=len(files))
+
+
 def check_native(root):
     coverage = set()
     fatal_coverage=set()
@@ -391,20 +439,26 @@ def check_workers(root):
 def png_pixels(path):
     data=Path(path).read_bytes()
     need(data[:8]==b'\x89PNG\r\n\x1a\n','capture is not PNG')
-    offset=8; payload=[]; width=height=bpp=None
+    offset=8; payload=[]; width=height=bpp=None; ended=False
     while offset<len(data):
+        need(offset+12<=len(data),'truncated PNG chunk header')
         size=struct.unpack_from('>I',data,offset)[0]
         kind=data[offset+4:offset+8]; body=data[offset+8:offset+8+size]
         need(len(body)==size and offset+12+size<=len(data),'truncated PNG chunk')
         crc=struct.unpack_from('>I',data,offset+8+size)[0]
         need(zlib.crc32(kind+body)&0xffffffff==crc,'corrupt PNG capture')
         if kind==b'IHDR':
+            need(offset==8 and size==13 and width is None,'invalid PNG header ordering')
             width,height,depth,color,compression,filter_,interlace=struct.unpack('>IIBBBBB',body)
             need(depth==8 and color in (2,6) and compression==filter_==interlace==0,'unsupported screenshot PNG')
             bpp=3 if color==2 else 4
         if kind==b'IDAT': payload.append(body)
         offset+=12+size
-        if kind==b'IEND': break
+        if kind==b'IEND':
+            need(size==0 and offset==len(data),'invalid PNG end/trailing bytes')
+            ended=True
+            break
+    need(ended,'PNG end chunk absent')
     need(width and height and bpp and width*height<=64*1024*1024,'bad screenshot dimensions')
     raw=zlib.decompress(b''.join(payload))
     stride=width*bpp
@@ -707,12 +761,8 @@ def validate_requirement(name, root, context):
         return check_nodev(root)
     rows = transition_rows(root)
     if name == 'transition-telemetry':
-        captures=list(Path(root).rglob('*-screen.png'))
-        need(captures,'full presentation screen captures absent')
-        for path in captures:
-            need(path.read_bytes()[:8]==b'\x89PNG\r\n\x1a\n','invalid full screen capture')
-        return dict(frames=len(rows), first_monotonic_ticks=number(rows[0],'monotonic_ticks'),
-                    last_monotonic_ticks=number(rows[-1],'monotonic_ticks'),screen_captures=len(captures),
+        evidence=check_transition_captures(root)
+        return dict(frames=len(rows), **evidence,
                     maximum_retiring_bytes=max(integer(r,'retiring_bytes') for r in rows))
     if name == 'retry-warmup-races':
         event_rows=[r for p in Path(root).rglob('events.csv') for r in read_rows(p)]

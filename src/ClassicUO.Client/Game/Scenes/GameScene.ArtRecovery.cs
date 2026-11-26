@@ -157,6 +157,9 @@ internal partial class GameScene
             // A rejected candidate ran the full prepare, so the next one must refresh every required lookup too.
             UpdateDrawPosition = true;
             DrawWorld(batcher, ref matrix, targets);
+#if CUO_DEVTOOLS
+            DevTools.TransitionTelemetry.WorldProduced(targets);
+#endif
             FrameStats.Begin(FramePhase.Lights);
             PrepareLightsRendering(batcher, ref matrix, targets);
             FrameStats.End(FramePhase.Lights);

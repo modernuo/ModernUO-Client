@@ -267,6 +267,63 @@ class EvidenceTests(unittest.TestCase):
             writer=csv.DictWriter(stream,fieldnames=list(values[0]));writer.writeheader();writer.writerows(values)
         return values
 
+    def write_csv(self, path, rows):
+        import csv
+        with path.open('w',newline='') as stream:
+            writer=csv.DictWriter(stream,fieldnames=list(rows[0]));writer.writeheader();writer.writerows(rows)
+
+    def png(self, width=2, height=2):
+        import zlib
+        def chunk(kind,body):
+            return struct.pack('>I',len(body))+kind+body+struct.pack('>I',zlib.crc32(kind+body)&0xffffffff)
+        return (b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('>IIBBBBB',width,height,8,6,0,0,0))+
+                chunk(b'IDAT',zlib.compress((b'\0'+b'\0\x80\xff\xff'*width)*height))+chunk(b'IEND',b''))
+
+    def capture_rows(self):
+        rows=self.make_transitions()
+        for row in rows:
+            row.update(capture_status='captured',capture_sequence=row['present_sequence'],
+                       world_width=2,world_height=2,light_width=2,light_height=2,screen_width=2,screen_height=2)
+        self.write_csv(self.root/'transitions.csv',rows)
+        directory=self.root/'transition-captures';directory.mkdir(exist_ok=True)
+        for row in rows:
+            for kind in ('world','light','screen'):
+                (directory/f'{row["present_sequence"]:06d}-{kind}.png').write_bytes(self.png())
+        return rows
+
+    def test_transition_full_decoding_and_explicit_held_reference(self):
+        rows=self.capture_rows();check=self.api['check_transition_captures']
+        self.assertEqual(check(self.root,False)['decoded_captures'],9)
+        rows[1].update(held=1,present=0,capture_status='reused',capture_sequence=1)
+        self.write_csv(self.root/'transitions.csv',rows)
+        self.assertEqual(check(self.root,False)['decoded_captures'],6)
+        for change in ({'light_generation':9},{'screen_width':9},{'loading':1},
+                       {'capture_sequence':3},{'capture_sequence':0},{'held':0}):
+            with self.subTest(change=change):
+                altered=[dict(r) for r in rows];altered[1].update(change)
+                self.write_csv(self.root/'transitions.csv',altered)
+                with self.assertRaises(ValueError):check(self.root,False)
+
+    def test_transition_rejects_missing_truncated_wrong_size_or_exhausted_coverage(self):
+        check=self.api['check_transition_captures']
+        for kind in ('world','light','screen'):
+            for damage in ('missing','signature','no-end','wrong-size'):
+                with self.subTest(kind=kind,damage=damage):
+                    self.capture_rows();path=self.root/'transition-captures'/f'000002-{kind}.png'
+                    if damage=='missing':path.unlink()
+                    else:path.write_bytes(b'\x89PNG\r\n\x1a\n' if damage=='signature' else
+                                          self.png()[:-12] if damage=='no-end' else self.png(3,2))
+                    with self.assertRaises((ValueError,OSError)):check(self.root,False)
+        for state in ('missing','exhausted'):
+            rows=self.capture_rows();rows[1]['capture_status']=state
+            self.write_csv(self.root/'transitions.csv',rows)
+            with self.assertRaises(ValueError):check(self.root,False)
+        self.capture_rows()
+        with self.assertRaises(ValueError):check(self.root) # all race arms required
+        rows=self.capture_rows();rows[1]['capture_sequence']=1
+        self.write_csv(self.root/'transitions.csv',rows)
+        with self.assertRaises(ValueError):check(self.root,False)
+
     def test_positive_transition_rows_reject_duplicate_gameplay(self):
         rows=self.make_transitions()
         self.assertEqual(len(self.api['transition_rows'](self.root)),3)

@@ -9,6 +9,31 @@ namespace ClassicUO.UnitTests.Diagnostics;
 public sealed class DeviceTransitionTests
 {
     [Fact]
+    public void Target_Generations_Observe_Stale_Light_And_Candidate_Rollback()
+    {
+        var generations = new TargetContentGenerations();
+        object world = new(), light = new(), candidateWorld = new(), candidateLight = new();
+        generations.BeginFrame();
+        generations.Produced(world); generations.Produced(light);
+        long previous = generations.Read(world);
+        Assert.Equal(previous, generations.Read(light));
+        generations.BeginFrame();
+        generations.Produced(world);
+        Assert.NotEqual(generations.Read(world), generations.Read(light));
+        Assert.Equal(previous, generations.Read(light));
+        generations.Produced(light);
+        Assert.Equal(generations.Read(world), generations.Read(light));
+        long committed = generations.Read(world);
+        generations.BeginFrame();
+        generations.Produced(candidateWorld); generations.Produced(candidateLight);
+        Assert.Equal(committed, generations.Read(world));
+        Assert.Equal(committed, generations.Read(light));
+        Assert.NotEqual(committed, generations.Read(candidateWorld));
+        Assert.Equal(0, generations.Read(new object()));
+        Assert.Equal(0, generations.Read(null));
+    }
+
+    [Fact]
     public void Pause_Is_Nonblocking_Sequenced_And_Fails_At_Deadline()
     {
         string directory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));

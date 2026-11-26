@@ -1,4 +1,4 @@
-﻿// SPDX-License-Identifier: BSD-2-Clause
+ï»¿// SPDX-License-Identifier: BSD-2-Clause
 
 using ClassicUO.Assets;
 using ClassicUO.Configuration;
@@ -1661,6 +1661,9 @@ namespace ClassicUO.Game.Scenes
                 if (ready)
                 {
                     DrawWorldGpu(batcher, ref matrix, renderTargets, gpu, ref hold);
+#if CUO_DEVTOOLS
+                    if (!hold) DevTools.TransitionTelemetry.WorldProduced(renderTargets);
+#endif
 
                     // ready = the world pass has everything near its view, and the client has loaded every chunk its walk
                     // visited (a chunk still in the ChunkLoadQueue has no dynamic objects or overrides yet)
@@ -1782,7 +1785,13 @@ namespace ClassicUO.Game.Scenes
                 var previousCapture = batcher.Capture;
                 survey?.Begin();
                 if (survey != null) batcher.Capture = survey;
-                try { DrawWorld(batcher, ref matrix, renderTargets); }
+                try
+                {
+                    DrawWorld(batcher, ref matrix, renderTargets);
+#if CUO_DEVTOOLS
+                    DevTools.TransitionTelemetry.WorldProduced(renderTargets);
+#endif
+                }
                 finally { batcher.Capture = previousCapture; }
                 // after the world draw: the lights its walk collected, at this frame's offset (FrameLights)
                 FrameStats.Begin(FramePhase.Lights);
@@ -1972,6 +1981,7 @@ namespace ClassicUO.Game.Scenes
                 batcher.GraphicsDevice.Clear(ClearOptions.Target, Color.Transparent, 0f, 0);
                 batcher.GraphicsDevice.SetRenderTarget(null);
 #if CUO_DEVTOOLS
+                DevTools.TransitionTelemetry.LightProduced(renderTargets);
                 _lightTargetMode = 0;
                 LightFrameLog.OnLightPass(false, UseLights, UseAltLights, _world.Light.IsometricLevel, _frameLights.Count, 0, _offset.X, _offset.Y);
 #endif
@@ -2084,6 +2094,7 @@ namespace ClassicUO.Game.Scenes
             LightBakeSummary();
 
             LightBatchSummary();
+            DevTools.TransitionTelemetry.LightProduced(renderTargets);
 #endif
 
             return true;
