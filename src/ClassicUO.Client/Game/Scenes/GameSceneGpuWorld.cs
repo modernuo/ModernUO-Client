@@ -398,6 +398,9 @@ namespace ClassicUO.Game.Scenes
             Profiler.EnterContext(Profiler.ProfilerContext.RENDER_FRAME_WORLD_PREPARE);
 
             _gpuWorld = gpu;
+#if CUO_DEVTOOLS
+            _legacyItemCheck?.Deactivate();
+#endif
             _gpuMeshMultis.Clear();
             _gpuStatics.Clear();
             _gpuStaticsShadowOnly.Clear();

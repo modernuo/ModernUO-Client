@@ -33,16 +33,31 @@ namespace ClassicUO.Game.Scenes
         private int _lightCount, _lightX, _lightY;
         private bool _lightIdentity;
         private long _summaryAt;
+        public bool Active { get; private set; }
+        public long Generation { get; private set; }
         public long Frames, ServedItems, ResidentSprites, FallbackTiles, Compared;
         public long StreamBad, OrderBad, StateBad, LightBad, MembershipBad;
         public long Mismatches => StreamBad + OrderBad + StateBad + LightBad + MembershipBad;
 
         public void BeginFrame(bool enabled, bool repeat = false)
         {
-            Array.Clear(_expected, 0, _count);
+            Deactivate();
             Array.Clear(_slots);
-            _count = _planCount = _planNext = _planSprite = 0; _lastStatic = -1; _switch = enabled;
+            Active = true;
+            Generation++;
+            _switch = enabled;
             if (!repeat) Frames++;
+        }
+
+        public void Deactivate()
+        {
+            Active = false;
+            Array.Clear(_expected, 0, _count);
+            _count = _planCount = _planNext = _planSprite = 0;
+            _lastStatic = -1;
+            _lightOwner = null;
+            _lightCount = _lightX = _lightY = 0;
+            _lightIdentity = true;
         }
 
         private int Slot(Item item)
@@ -55,6 +70,7 @@ namespace ClassicUO.Game.Scenes
 
         public void Expect(Item item, int insertAt)
         {
+            if (!Active) return;
             if ((_count + 1) * 2 >= _slots.Length)
             {
                 BufferPool.Return(_slots);
@@ -77,6 +93,7 @@ namespace ClassicUO.Game.Scenes
 
         public void Submit(Item item, int insertAt, bool resident)
         {
+            if (!Active) return;
             uint found = _slots[Slot(item)];
             if (found == 0) { Bad(ref MembershipBad, item, "extra submission"); return; }
             int index = (int)found - 1;
@@ -96,6 +113,7 @@ namespace ClassicUO.Game.Scenes
 
         public void EndFrame()
         {
+            if (!Active) return;
             Chunk previousChunk = null;
             int previousTile = -1;
             bool fallbackCounted = false;
@@ -109,10 +127,12 @@ namespace ClassicUO.Game.Scenes
             }
             if (_planNext != _planCount || _planSprite != 0)
                 Bad(ref StreamBad, null, "resident sprites planned but never submitted");
+            Deactivate();
         }
 
         public void PlanResident(LegacyItemCache cache, int entryIndex, int offsetX, int offsetY)
         {
+            if (!Active) return;
             ref var entry = ref cache.Entries[entryIndex];
             uint found = _slots[Slot(entry.Item)];
             if (found == 0) { Bad(ref MembershipBad, entry.Item, "extra resident plan"); return; }
@@ -132,6 +152,7 @@ namespace ClassicUO.Game.Scenes
         // Called with the exact arguments used by the successful native draw, including slices spanning items.
         public void ObserveSlice(LegacyItemCache cache, Texture2D texture, int first, int count, int offsetX, int offsetY, int insertAt)
         {
+            if (!Active) return;
             ResidentSprites += count;
             for (int sprite = 0; sprite < count; sprite++)
             {
@@ -165,12 +186,13 @@ namespace ClassicUO.Game.Scenes
         {
             counter++;
             if (_detail++ >= 20) return;
-            Log.Warn($"[legacy-chunk-item-check] frame={Frames} item=0x{item?.Serial:X8} tile={item?.X},{item?.Y} " +
+            Log.Warn($"[legacy-chunk-item-check] frame={Frames} generation={Generation} item=0x{item?.Serial:X8} tile={item?.X},{item?.Y} " +
                 $"content={item?.TileChunk?.ContentVersion} render={item?.TileChunk?.GpuItemRenderGen}: {detail}");
         }
 
         public void Dispose()
         {
+            Deactivate();
             BufferPool.Return(_expected, clearArray: true);
             BufferPool.Return(_slots);
             BufferPool.Return(_plans);
@@ -179,11 +201,13 @@ namespace ClassicUO.Game.Scenes
         }
         public void BeginLight(Item item)
         {
+            if (!Active) return;
             _lightOwner = item; _lightCount = _lightX = _lightY = 0; _lightIdentity = true;
         }
 
         public void NoteLightRequest(GameObject obj, GameObject lightObject, int x, int y)
         {
+            if (!Active) return;
             if (_lightOwner == null) return;
             _lightCount++; _lightX = x; _lightY = y;
             _lightIdentity &= ReferenceEquals(obj, _lightOwner) && ReferenceEquals(lightObject, _lightOwner);
@@ -191,6 +215,7 @@ namespace ClassicUO.Game.Scenes
 
         public (int Count, int X, int Y, bool Identity) EndLight()
         {
+            if (!Active) return (0, 0, 0, true);
             _lightOwner = null;
             return (_lightCount, _lightX, _lightY, _lightIdentity);
         }
@@ -199,6 +224,7 @@ namespace ClassicUO.Game.Scenes
             ILegacySpriteSource source, bool hasAnims, int screenX, int screenY, float depth, int offsetX, int offsetY,
             bool light, int lightX, int lightY, int lightCount = -1, bool lightIdentity = true)
         {
+            if (!Active) return;
             ref var entry = ref cache.Entries[index];
             extract.Select(in input, hasAnims, screenX, screenY, depth);
             ReadOnlySpan<DynamicSprite> selected = extract.Selected;

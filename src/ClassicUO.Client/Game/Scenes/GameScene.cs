@@ -745,6 +745,9 @@ namespace ClassicUO.Game.Scenes
 
             _foliageCount = 0;
             _drawFrame++;
+#if CUO_DEVTOOLS
+            _legacyItemCheck?.Deactivate();
+#endif
             _animatedArtInView = false;
 
             if (!_world.InGame)
