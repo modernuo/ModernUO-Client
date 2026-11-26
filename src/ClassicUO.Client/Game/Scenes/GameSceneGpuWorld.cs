@@ -39,10 +39,12 @@ namespace ClassicUO.Game.Scenes
         {
             var w = Client.Game.GetGpuWorld()?.World;
 
-            return (w == null
+            string state = (w == null
                 ? $"gpu off hold {_settle.Holding}"
                 : $"gpu hold {_settle.Holding} ep {_settle.Episode} pagesMiss {w.Pages.MissingVisible} animMiss {w.AnimPages?.MissingVisible ?? 0} animEvict {w.AnimPages?.Evictions ?? 0}")
                 + BurstLights();
+            RoofTransitionCheck.Append(this, ref state);
+            return state;
         }
 
         // the frame's light list: count and the sources that hold more than one entry (one emitter lit twice)
