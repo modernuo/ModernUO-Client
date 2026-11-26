@@ -13,6 +13,11 @@ internal static unsafe partial class FnaResourceAllocation
     static IntPtr _info, _warn, _error;
     [ThreadStatic] static bool _active;
     internal static string Error { get; private set; }
+#if CUO_DEVTOOLS
+    static readonly bool ObserveRestoration = !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("CUO_NATIVE_ATTACHMENT_FAULT"));
+    internal static bool IsActive => _active;
+    internal static long RestorationCount { get; private set; }
+#endif
 
     [LibraryImport("FNA3D", EntryPoint = "FNA3D_HookLogFunctions")]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
@@ -39,7 +44,14 @@ internal static unsafe partial class FnaResourceAllocation
 
     internal readonly struct Scope : IDisposable
     {
-        public void Dispose() { _active = false; Hook(_info, _warn, _error); }
+        public void Dispose()
+        {
+            _active = false;
+            Hook(_info, _warn, _error);
+#if CUO_DEVTOOLS
+            if (ObserveRestoration) RestorationCount++;
+#endif
+        }
     }
 
     internal static bool CanCapture(string message, string sdlError)

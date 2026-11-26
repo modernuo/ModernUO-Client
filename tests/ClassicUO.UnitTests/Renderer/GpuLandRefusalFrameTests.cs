@@ -38,7 +38,7 @@ public class GpuLandRefusalFrameTests
         var worldType = context.Gpu.GetType("Uo.Render.WorldRenderer")!;
         var rendererType = context.Gpu.GetType("Uo.Render.Renderer")!;
         var instance = RuntimeHelpers.GetUninitializedObject(sceneType);
-        var host = RuntimeHelpers.GetUninitializedObject(hostType);
+        var host = Activator.CreateInstance(hostType, BindingFlags.NonPublic | BindingFlags.Instance, null, new object?[] { IntPtr.Zero, null }, null)!;
         var world = RuntimeHelpers.GetUninitializedObject(worldType);
         Set(host, "_world", world);
         Set(world, "Renderer", RuntimeHelpers.GetUninitializedObject(rendererType));
@@ -106,7 +106,7 @@ public class GpuLandRefusalFrameTests
         var hostType = context.Client.GetType(typeof(GpuWorldRenderer).FullName!)!;
         var worldType = context.Gpu.GetType("Uo.Render.WorldRenderer")!;
         var rendererType = context.Gpu.GetType("Uo.Render.Renderer")!;
-        var host = RuntimeHelpers.GetUninitializedObject(hostType);
+        var host = Activator.CreateInstance(hostType, BindingFlags.NonPublic | BindingFlags.Instance, null, new object?[] { IntPtr.Zero, null }, null)!;
         var world = RuntimeHelpers.GetUninitializedObject(worldType);
         Set(host, "_world", world);
         Set(world, "Renderer", RuntimeHelpers.GetUninitializedObject(rendererType));
@@ -165,7 +165,7 @@ public class GpuLandRefusalFrameTests
         var sceneType = context.Client.GetType(typeof(GameScene).FullName!)!;
         var renderer = RuntimeHelpers.GetUninitializedObject(rendererType);
         var world = RuntimeHelpers.GetUninitializedObject(worldType);
-        var host = RuntimeHelpers.GetUninitializedObject(hostType);
+        var host = Activator.CreateInstance(hostType, BindingFlags.NonPublic | BindingFlags.Instance, null, new object?[] { IntPtr.Zero, null }, null)!;
         var scene = RuntimeHelpers.GetUninitializedObject(sceneType);
         Set(renderer, "Mode", Enum.ToObject(rendererType.GetField("Mode")!.FieldType, 2));
         Set(renderer, "ColorFormat", Enum.Parse(rendererType.GetField("ColorFormat")!.FieldType, "SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM"));

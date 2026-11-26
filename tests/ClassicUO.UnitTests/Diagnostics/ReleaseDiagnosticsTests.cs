@@ -53,7 +53,8 @@ public class ReleaseDiagnosticsTests
             var names = fullName.Split('.', '+').Select(part => part.Split('`')[0]);
             if (names.Any(name =>
                 Regex.IsMatch(name, @"(Check$|Checker$|^Diag|Diagnostics|Stats$|Probe$|Audit$)") ||
-                name is "DevBench" or "MemLog" or "GoldenCapture" or "LightFrameLog" or "NetTrace" or
+                name is "DevTools" or "DeviceFixture" or "DeviceFixtureLayout" or "DeviceFixturePair" or "DeviceRoutingCounts" or
+                    "DevBench" or "MemLog" or "GoldenCapture" or "LightFrameLog" or "NetTrace" or
                     "Harness" or "EcsSessionDriver" or "AnimFreeze" or
                     "FramePhase" or "FrameCounter" or "FunnelField" or "SlowFrameKind" or "LatencyHistogram"))
             {

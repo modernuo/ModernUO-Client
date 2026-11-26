@@ -140,7 +140,7 @@ public class CotCheckerSafetyTests
             obj.UpdateRealScreenPosition(offsetX, offsetY);
             // The far-Y tile is outside FillGameObjectList's walk bands, although its chunk is retained.
             if (!(culled && cull == "tile"))
-                typeof(GameScene).GetMethod("AddTileToRenderList", PrivateInstance)!.Invoke(scene,
+                typeof(GameScene).GetMethod("AddTileToRenderListCore", PrivateInstance)!.MakeGenericMethod(typeof(NormalTraversal)).Invoke(scene,
                     [obj, false, 150, chunk, false, false, single, false]);
             int count = (int)typeof(GameScene).GetField("_foliageCount", PrivateInstance)!.GetValue(scene)!;
             var foliage = (GameObject[])typeof(GameScene).GetField("_foliages", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
@@ -223,7 +223,7 @@ public class CotCheckerSafetyTests
             Set("_gpuWorld", null);
             land.UpdateRealScreenPosition(0, 0);
             multi.UpdateRealScreenPosition(0, 0);
-            typeof(GameScene).GetMethod("AddTileToRenderList", PrivateInstance)!.Invoke(scene,
+            typeof(GameScene).GetMethod("AddTileToRenderListCore", PrivateInstance)!.MakeGenericMethod(typeof(NormalTraversal)).Invoke(scene,
                 [land, false, 150, chunk, skipBaked || zForce, false, false, false]);
             Set("_gpuWorld", gpu);
             type.GetMethod("EndFill")!.Invoke(checker, [scene]);
@@ -312,7 +312,7 @@ public class CotCheckerSafetyTests
                 PrivateInstance, null, new object[] { IntPtr.Zero, null }, null);
             var obj = (Static)RuntimeHelpers.GetUninitializedObject(typeof(Static));
             gpu.CotCheckDraws[obj] = (100, 101);
-            gpu.BeginFrame();
+            gpu.BeginFrame<Uo.Render.OrdinarySubmission>();
 
             // This is the checker's range walk on a frame where the object was not emitted again.
             // Before the fix, dynamic[100] indexes this frame's empty span.

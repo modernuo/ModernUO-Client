@@ -99,6 +99,109 @@ public sealed unsafe class ChunkStore
     }
 
 #if CUO_DEVTOOLS
+    int _deviceChunkSlot = -1;
+    bool _deviceChunkVisible;
+    Dictionary<int, (int Slot, int Key)> _deviceMapChunks;
+    Dictionary<int, int> _deviceSlotHandles;
+    HashSet<int> _deviceVisibleSlots;
+    int _deviceHandleSequence;
+
+    int RegisterDeviceHandle(int slot, int key)
+    {
+        int handle = checked(MaxSlots + ++_deviceHandleSequence);
+        (_deviceMapChunks ??= new())[handle] = (slot, key);
+        (_deviceSlotHandles ??= new())[slot] = handle;
+        _deviceVisibleSlots ??= new();
+        return handle;
+    }
+
+    bool ResolveDeviceChunk(int handle, out int slot, out int key)
+    {
+        if (handle >= MaxSlots)
+        {
+            if (_deviceMapChunks != null && _deviceMapChunks.TryGetValue(handle, out var saved)
+                && _deviceSlotHandles.TryGetValue(saved.Slot, out int owner) && owner == handle)
+            {
+                slot = saved.Slot; key = saved.Key;
+                return _state[slot] != State.Free && _key[slot] == key;
+            }
+            slot = key = -1;
+            return false;
+        }
+        slot = handle; key = -1;
+        return slot >= 0 && slot == _deviceChunkSlot && _state[slot] != State.Free && _key[slot] == -1;
+    }
+
+    /// <summary>Replaces one live map block with keyed, pack-derived diagnostic instances. Removing it makes
+    /// normal streaming load the immutable region again. Handles identify the injection, even after a slot is reused.</summary>
+    public int InjectDeviceMapChunk(SpriteInstance[] instances, uint[] keys, int count, int bx, int by)
+    {
+        if (count <= 0 || count > instances.Length || count > keys.Length) throw new ArgumentOutOfRangeException(nameof(count));
+        if ((uint)bx >= _pack.BlocksX || (uint)by >= _pack.BlocksY) throw new ArgumentOutOfRangeException(nameof(bx));
+        for (int i = 1; i < count; i++)
+            if ((keys[i - 1] >> 25) > (keys[i] >> 25)) throw new ArgumentException("Device object keys must be in ascending cell order");
+        if (_map.ContainsKey(-1)) throw new InvalidOperationException("Isolated diagnostic chunk already active");
+        int key = by * _pack.BlocksX + bx;
+        if (_map.TryGetValue(key, out int previous))
+        {
+            if (_state[previous] == State.Ready && _count[previous] != 0) Alloc.Free(_first[previous], _count[previous]);
+            if (_state[previous] == State.Baked) ReturnJob(_job[previous]);
+            _job[previous] = null;
+            FreeSlot(previous);
+        }
+        if (_freeCount == 0) throw new InvalidOperationException("No diagnostic map chunk slot available");
+        int slot = _freeSlots[_freeCount - 1];
+        InjectDebugChunk(instances, count);
+        keys.AsSpan(0, count).CopyTo(_job[slot].Keys);
+        _map.Remove(-1);
+        _map[key] = slot;
+        _key[slot] = key; _bx[slot] = bx; _by[slot] = by;
+        return RegisterDeviceHandle(slot, key);
+    }
+
+    public int InjectDeviceChunk(SpriteInstance[] instances, int count)
+    {
+        if (count <= 0 || count > instances.Length) throw new ArgumentOutOfRangeException(nameof(count));
+        if (_freeCount == 0 || _map.ContainsKey(-1)) throw new InvalidOperationException("No isolated diagnostic chunk slot available");
+        int slot = _freeSlots[_freeCount - 1];
+        InjectDebugChunk(instances, count);
+        _deviceChunkSlot = slot;
+        return RegisterDeviceHandle(slot, -1);
+    }
+
+    public void KeepDeviceChunk(int handle, long frame)
+    {
+        if (!ResolveDeviceChunk(handle, out int slot, out _))
+            throw new InvalidOperationException("Diagnostic baked chunk was replaced or evicted");
+        _lastNeeded[slot] = frame;
+        _lastNeededTicks[slot] = System.Diagnostics.Stopwatch.GetTimestamp();
+    }
+
+    public bool DeviceChunkInfo(int handle, out int pages, out int instances, out uint first)
+    {
+        pages = instances = 0;
+        first = 0;
+        if (!ResolveDeviceChunk(handle, out int slot, out _) || _state[slot] != State.Ready) return false;
+        pages = _pageCount[slot];
+        instances = _count[slot];
+        first = (uint)_first[slot];
+        return true;
+    }
+
+    public bool DeviceChunkWasVisible(int handle) => ResolveDeviceChunk(handle, out int slot, out _)
+        && _state[slot] == State.Ready && (handle >= MaxSlots ? _deviceVisibleSlots.Contains(slot) : _deviceChunkVisible);
+
+    public void RemoveDeviceChunk(int handle)
+    {
+        bool owns = ResolveDeviceChunk(handle, out int slot, out _);
+        _deviceMapChunks?.Remove(handle);
+        if (!owns) return;
+        if (slot == _deviceChunkSlot) { _deviceChunkSlot = -1; _deviceChunkVisible = false; }
+        if (_state[slot] == State.Ready && _count[slot] > 0) Alloc.Free(_first[slot], _count[slot]);
+        if (_state[slot] == State.Baked) { ReturnJob(_job[slot]); _job[slot] = null; }
+        FreeSlot(slot);
+    }
+
     internal void CheckDrawPages(ReadOnlySpan<ChunkDraw> draws, ArtDemand reference)
     {
         foreach (ref readonly var draw in draws)
@@ -255,6 +358,10 @@ public sealed unsafe class ChunkStore
 
     void FreeSlot(int slot)
     {
+#if CUO_DEVTOOLS
+        _deviceSlotHandles?.Remove(slot);
+        _deviceVisibleSlots?.Remove(slot);
+#endif
         ChangeEpoch++;
         _map.Remove(_key[slot]);
         _state[slot] = State.Free;
@@ -567,6 +674,15 @@ public sealed unsafe class ChunkStore
     /// <summary>Visible chunk table for this frame. Touches the pages of every visible chunk in the residency manager.</summary>
     public int BuildDrawList(in RectI view, Span<ChunkDraw> table, PageResidency residency, long frame, out int instances, bool cachePages = true)
     {
+#if CUO_DEVTOOLS
+        if (_deviceChunkSlot >= 0 || _deviceSlotHandles?.Count > 0)
+            return BuildDrawListDiagnostic(view, table, residency, frame, out instances, cachePages);
+#endif
+        return BuildDrawListNormal(view, table, residency, frame, out instances, cachePages);
+    }
+
+    int BuildDrawListNormal(in RectI view, Span<ChunkDraw> table, PageResidency residency, long frame, out int instances, bool cachePages = true)
+    {
         if (cachePages)
         {
             for (int i = 0; i < _visiblePageCount; i++) _pageSeen[_visiblePages[i]] = false;
@@ -612,6 +728,64 @@ public sealed unsafe class ChunkStore
         instances = (int)total;
         return n;
     }
+
+#if CUO_DEVTOOLS
+    int BuildDrawListDiagnostic(in RectI view, Span<ChunkDraw> table, PageResidency residency, long frame, out int instances, bool cachePages = true)
+    {
+#if CUO_DEVTOOLS
+        _deviceChunkVisible = false;
+        _deviceVisibleSlots?.Clear();
+#endif
+        if (cachePages)
+        {
+            for (int i = 0; i < _visiblePageCount; i++) _pageSeen[_visiblePages[i]] = false;
+            _visiblePageCount = 0;
+        }
+        int n = 0;
+        uint total = 0;
+        MissingVisible = 0;
+        MissingNear = 0;
+        _visTransCount = 0;
+        for (int i = 0; i < _activeCount && n < table.Length; i++)
+        {
+            int slot = _active[i];
+            if (_state[slot] != State.Ready)
+            {
+                // Not drawable yet: does its land footprint (no art margins) intersect the view? Then it pops in later.
+                int bx = _bx[slot], by = _by[slot];
+                int x0 = (bx * 8 - (by * 8 + 7)) * 22 - 22, x1 = ((bx * 8 + 7) - by * 8) * 22 + 22;
+                int y0 = (bx * 8 + by * 8) * 22 - 22, y1 = (bx * 8 + by * 8 + 14) * 22 + 22;
+                if (!(x1 < view.X0 || x0 > view.X1 || y1 < view.Y0 || y0 > view.Y1)) MissingVisible++;
+                // art above the tile (TopMargin) reaches up from chunks below the view, negative z (BottomMargin) down
+                if (!(x1 + SideMargin < view.X0 || x0 - SideMargin > view.X1 || y1 + BottomMargin < view.Y0 || y0 - TopMargin > view.Y1)) MissingNear++;
+                continue;
+            }
+            if (_count[slot] == 0) continue;
+            if (_maxX[slot] < view.X0 || _minX[slot] > view.X1 || _maxY[slot] < view.Y0 || _minY[slot] > view.Y1) continue;
+            int pc = _pageCount[slot];
+            var pages = ChunkPages(slot);
+            for (int p = 0; p < pc; p++)
+            {
+                ushort page = pages[p];
+                residency.Touch(page, frame);
+                if (!cachePages || _pageSeen[page]) continue;
+                _pageSeen[page] = true;
+                _visiblePages[_visiblePageCount++] = page;
+            }
+            table[n].First = (uint)_first[slot];
+#if CUO_DEVTOOLS
+            if (slot == _deviceChunkSlot) _deviceChunkVisible = true;
+            if (_deviceSlotHandles?.ContainsKey(slot) == true) _deviceVisibleSlots.Add(slot);
+#endif
+            table[n].Prefix = total;
+            total += (uint)_count[slot];
+            if (_transCount[slot] > 0) _visTrans[_visTransCount++] = slot;
+            n++;
+        }
+        instances = (int)total;
+        return n;
+    }
+#endif
 
     ReadOnlySpan<ushort> ChunkPages(int slot) => _pageCount[slot] > MaxPagesPerChunk
         ? _overflowPages[slot].AsSpan(0, _pageCount[slot]) : _pages.AsSpan(slot * MaxPagesPerChunk, _pageCount[slot]);

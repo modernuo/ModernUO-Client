@@ -45,6 +45,9 @@ public sealed unsafe class PageJob : Job
             if (!ReadAt(fh0, phb, ref pos)) return;
             ph = System.Runtime.InteropServices.MemoryMarshal.Read<PageHeader>(phb);
             if (!Fits(ph)) return;
+#if CUO_DEVTOOLS
+            Diagnostics.DevicePageFault.Enter(this);
+#endif
             int n = (int)ph.DataBytes;
             if (!Expand)
             {
@@ -77,6 +80,9 @@ public sealed unsafe class PageJob : Job
             var lease = pooled ? cr.Rent() : _own ??= new ChunkedPageReader.Lease(1);
             try
             {
+#if CUO_DEVTOOLS
+                Diagnostics.DevicePageFault.Enter(this);
+#endif
                 long t1 = System.Diagnostics.Stopwatch.GetTimestamp();
                 WaitTicks = t1 - tw;
                 if (!Expand)
@@ -248,14 +254,28 @@ public sealed unsafe partial class PageResidency
 
     public PageResidency(IntPtr device, PackSet pack, WorkerPool workers, int layers, int uploadBudget, int stagingSlots, bool forceExpand = false, int maxLayers = 0,
         long artSteadyBytes = 0, long artReserveBytes = 0, bool artSafetyEnabled = true)
-        : this(device, pack.PagePaths, pack.Format, pack.PageSize, pack.PageMips, workers, layers, uploadBudget, stagingSlots, forceExpand, maxLayers, artSteadyBytes, artReserveBytes, artSafetyEnabled) { }
+        : this(device, pack.PagePaths, pack.Format, pack.PageSize, pack.PageMips, workers, layers, uploadBudget, stagingSlots, forceExpand, maxLayers, artSteadyBytes, artReserveBytes, artSafetyEnabled)
+    {
+#if CUO_DEVTOOLS
+        if (pack.AnimDir != null && !pack.AnimIndexed && pack.AnimPageBase < pack.PagePaths.Length)
+            _diagnosticAnimFirst = pack.AnimPageBase;
+#endif
+    }
 
     /// <summary>A residency manager over any set of same-format pages (art+tex, or the Indexed8 anim pages).
     /// <paramref name="maxLayers"/> &gt; <paramref name="layers"/>: the array starts at <paramref name="layers"/> and grows
     /// on demand (<see cref="GrowthPolicy"/>); 0 = fixed.</param></summary>
     public PageResidency(IntPtr device, string[] paths, PixelFormat format, int pageSize, int mips, WorkerPool workers, int layers, int uploadBudget, int stagingSlots, bool forceExpand = false, int maxLayers = 0,
-        long artSteadyBytes = 0, long artReserveBytes = 0, bool artSafetyEnabled = true)
+        long artSteadyBytes = 0, long artReserveBytes = 0, bool artSafetyEnabled = true
+#if CUO_DEVTOOLS
+        , string diagnosticSource = "art"
+#endif
+        )
     {
+#if CUO_DEVTOOLS
+        if (diagnosticSource is not ("art" or "anim")) throw new ArgumentException("Unknown page source", nameof(diagnosticSource));
+        _diagnosticSource = diagnosticSource;
+#endif
         _device = device;
         _paths = paths;
         _workers = workers;
@@ -471,6 +491,9 @@ public sealed unsafe partial class PageResidency
     /// (<paramref name="hold"/> = the host shows its previous frame or the camera jumped, a good moment to grow).</summary>
     public void Upload(IntPtr copyPass, long frame, bool hold = false)
     {
+#if CUO_DEVTOOLS
+        PollMipReadback();
+#endif
         // the whole batch counts: growing only when the array is already full would let this batch's later uploads
         // evict (or wait for) layers that a larger array keeps
         int incoming = BatchUploads();
@@ -481,7 +504,12 @@ public sealed unsafe partial class PageResidency
         {
             Retire?.Poll();
             if (_retiringSerial != 0 && Retire != null && Retire.IsRetired(_retiringSerial))
+            {
+#if CUO_DEVTOOLS
+                ObserveDiagnosticRetirement("fence-retired");
+#endif
                 _retiringBytes = _retiringSerial = 0;
+            }
             plan = Allowance.Plan(Demand.Count, Layers, _retiringBytes);
             if (GrowFailed) plan = plan with { Reason = ArtFallbackReason.GrowthAllocationFailed };
             if (shortage && plan.Reason == ArtFallbackReason.None)
@@ -519,6 +547,9 @@ public sealed unsafe partial class PageResidency
                 Table[old] = 0xFFFFFFFFu;
                 ResidentCount--;
                 Evictions++;
+#if CUO_DEVTOOLS
+                Diagnostics.DevicePageFault.Evicted(this, old, page, layer);
+#endif
             }
             long tu = System.Diagnostics.Stopwatch.GetTimestamp();
             SDL_UnmapGPUTransferBuffer(_device, _staging[s]);
@@ -602,13 +633,26 @@ public sealed unsafe partial class PageResidency
                 SDL_CopyGPUTextureToTexture(copyPass, in src, in dst, dim, dim, 1, false);
             }
         }
+#if CUO_DEVTOOLS
+        try { RecordMipReadback(copyPass, tex, newLayers); }
+        catch { SDL_ReleaseGPUTexture(_device, tex); throw; }
+#endif
         if (Allowance != null)
         {
             _retiringBytes = VramBytes;
             _retiringSerial = Retire?.Serial ?? 0;
             if (Retire != null) Retire.Staged = true;
+#if CUO_DEVTOOLS
+            Retire?.HoldDiagnosticRetirement(_retiringSerial, _retiringBytes);
+#endif
         }
+#if CUO_DEVTOOLS
+        ObserveDiagnosticTextureRelease(Texture);
+#endif
         SDL_ReleaseGPUTexture(_device, Texture);
+#if CUO_DEVTOOLS
+        ObserveDiagnosticTextureReleased();
+#endif
         int from = Layers;
         Texture = tex;
         Layers = newLayers;
@@ -641,7 +685,15 @@ public sealed unsafe partial class PageResidency
 #if CUO_DEVTOOLS
         Diagnostics.ArtStarvationCheck.Flush(this);
 #endif
+#if CUO_DEVTOOLS
+        try { DisposeMipReadback(); }
+        finally
+        {
+#endif
         if (_staging != null) foreach (var t in _staging) if (t != IntPtr.Zero) SDL_ReleaseGPUTransferBuffer(_device, t);
         if (Texture != IntPtr.Zero) SDL_ReleaseGPUTexture(_device, Texture);
+#if CUO_DEVTOOLS
+        }
+#endif
     }
 }
