@@ -137,6 +137,34 @@ namespace ClassicUO.UnitTests.Ecs
 
         // T9 S8a: lightning is the extract's too (LightningEffectView.Draw deleted): one gump record at the render-list position
         [Fact]
+        public void LightningKeepsItsLiveMobileAttachmentForConflictSelection()
+        {
+            World w = Build();
+            var frame = new ClassicUO.Game.Scenes.EffectMobileFrame();
+            var previous = ClassicUO.Game.Scenes.EffectMobileFrame.Current;
+            try
+            {
+                Time.Ticks = T0;
+                AddMobile(w, TARGET, 1010, 1004);
+                Create(w, GraphicEffectType.Lightning, TARGET, 0, 0x4E20, 0, 0, 0, 0, duration: 3000);
+                w.Effects.Update();
+                frame.Begin(false, 0);
+                Assert.True(EffectSpriteInput.Gather(Live(w)[0], out var input));
+                Assert.Null(input.Source);
+                Assert.Equal(unchecked((int)TARGET), input.OrderOwner);
+                w.Mobiles.Get(TARGET).Destroy();
+                Assert.True(EffectSpriteInput.Gather(Live(w)[0], out input));
+                Assert.Equal(0, input.OrderOwner);
+            }
+            finally
+            {
+                ClassicUO.Game.Scenes.EffectMobileFrame.End();
+                ClassicUO.Game.Scenes.EffectMobileFrame.Current = previous;
+                w.Clear();
+            }
+        }
+
+        [Fact]
         public void The_Extract_Selects_Lightning_As_One_Gump_At_The_List_Position()
         {
             World w = Build();

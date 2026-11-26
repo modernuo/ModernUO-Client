@@ -26,7 +26,7 @@ internal static partial class OrderInvariantCheck
     {
         internal int Mount, Body;
         internal bool Gpu, Enabled, Used;
-        internal long Checked, Adjusted, Conflict, Blocked, Split, Crossings, Parity;
+        internal long Checked, Adjusted, Conflict, ConflictNearest, Blocked, Split, Crossings, Parity;
     }
     private static readonly Counts[] _counts = new Counts[2048];
     private static int _generation = -1, _ordinary, _flags;
@@ -35,7 +35,7 @@ internal static partial class OrderInvariantCheck
 
     [Conditional("CUO_DEVTOOLS")]
     internal static void Observe(EffectMobileFrame frame, Rectangle bounds, float originalDepth,
-        EffectOrderResult result, in EffectSpriteInput input, bool lightning = false)
+        EffectOrderResult result, in EffectSpriteInput input, Point effectAnchor = default, bool lightning = false)
     {
         if (!On || frame == null) return;
         long now = Environment.TickCount64;
@@ -49,7 +49,7 @@ internal static partial class OrderInvariantCheck
         bool gpu = frame.Gpu && !lightning;
         bool enabled = EffectMobileOrder.On;
         var opposite = EffectMobileOrder.Resolve(bounds, originalDepth, input.X, frame.Strips,
-            frame.Scenery, enabled, lightning ? false : !gpu, frame.CameraKey);
+            frame.Scenery, enabled, lightning ? false : !gpu, frame.CameraKey, input.OrderOwner, effectAnchor);
         var original = new EffectOrderResult(originalDepth, EffectMobileOrder.Key(originalDepth, input.X, 7), EffectOrderDecision.Unchanged);
         foreach (Mobile mobile in frame.Mobiles)
         {
@@ -64,18 +64,19 @@ internal static partial class OrderInvariantCheck
             int body = Body(mobile, mountId);
             ref Counts count = ref Counter(mountId, body, gpu, enabled);
             count.Checked++;
-            count.Adjusted += result.Decision == EffectOrderDecision.Adjusted ? 1 : 0;
+            count.Adjusted += result.Ordered ? 1 : 0;
             count.Conflict += result.Decision == EffectOrderDecision.MultiMobileConflict ? 1 : 0;
+            count.ConflictNearest += result.Decision == EffectOrderDecision.ConflictResolvedByNearest ? 1 : 0;
             count.Blocked += result.Decision == EffectOrderDecision.ClampBlocked ? 1 : 0;
             count.Split += verdict == OrderVerdict.Split ? 1 : 0;
             count.Crossings += crossings;
             count.Parity += parity ? 1 : 0;
             ObservePose(mountId, body, (byte)mobile.Direction & 7, input.X, input.Y, input.Graphic,
-                gpu, enabled, result.Decision, verdict == OrderVerdict.Split, crossings, parity);
+                gpu, enabled, result.Decision, verdict == OrderVerdict.Split, crossings, parity, owner, result.ChosenMobile);
             bool flagged = verdict == OrderVerdict.Split || crossings != 0 || parity
                 || result.Decision is EffectOrderDecision.ClampBlocked or EffectOrderDecision.MultiMobileConflict;
             if (_sample && _ordinary++ < 64)
-                Log.Info($"[order-check] renderer={(gpu ? "Gpu" : "Legacy")} switch={enabled} mount={mountId} body={body} rider_body={mobile.Graphic} facing={(byte)mobile.Direction & 7} mobile_x={mobile.X} mobile_y={mobile.Y} mobile_z={mobile.Z} effect_x={input.X} effect_y={input.Y} effect_z={input.Z} graphic=0x{input.Graphic:X4} frame=0x{input.AnimGraphic:X4} blend={input.Blend} checked=1 adjusted={(result.Decision == EffectOrderDecision.Adjusted ? 1 : 0)} conflict={(result.Decision == EffectOrderDecision.MultiMobileConflict ? 1 : 0)} clamp_blocked={(result.Decision == EffectOrderDecision.ClampBlocked ? 1 : 0)} split={(verdict == OrderVerdict.Split ? 1 : 0)} crossings={crossings} parity={(parity ? 1 : 0)}");
+                Log.Info($"[order-check] renderer={(gpu ? "Gpu" : "Legacy")} switch={enabled} mobile={mobile.Serial} chosen_mobile={unchecked((uint)result.ChosenMobile)} mount={mountId} body={body} rider_body={mobile.Graphic} facing={(byte)mobile.Direction & 7} mobile_x={mobile.X} mobile_y={mobile.Y} mobile_z={mobile.Z} effect_x={input.X} effect_y={input.Y} effect_z={input.Z} graphic=0x{input.Graphic:X4} frame=0x{input.AnimGraphic:X4} blend={input.Blend} checked=1 adjusted={(result.Ordered ? 1 : 0)} conflict={(result.Decision == EffectOrderDecision.MultiMobileConflict ? 1 : 0)} conflict_nearest={(result.Decision == EffectOrderDecision.ConflictResolvedByNearest ? 1 : 0)} clamp_blocked={(result.Decision == EffectOrderDecision.ClampBlocked ? 1 : 0)} split={(verdict == OrderVerdict.Split ? 1 : 0)} crossings={crossings} parity={(parity ? 1 : 0)}");
             if (flagged && _flags++ < 64)
                 Detail(frame, mobile, bounds, originalDepth, result, input, gpu, enabled, verdict, other, crossings);
         }
@@ -84,7 +85,7 @@ internal static partial class OrderInvariantCheck
             _nextSummary = now + 2000;
             foreach (ref readonly Counts c in _counts.AsSpan())
                 if (c.Used)
-                    Log.Info($"[order-check-summary] renderer={(c.Gpu ? "Gpu" : "Legacy")} switch={c.Enabled} mount={c.Mount} body={c.Body} checked={c.Checked} adjusted={c.Adjusted} conflict={c.Conflict} clamp_blocked={c.Blocked} split={c.Split} crossings={c.Crossings} parity={c.Parity}");
+                    Log.Info($"[order-check-summary] renderer={(c.Gpu ? "Gpu" : "Legacy")} switch={c.Enabled} mount={c.Mount} body={c.Body} checked={c.Checked} adjusted={c.Adjusted} conflict={c.Conflict} conflict_nearest={c.ConflictNearest} clamp_blocked={c.Blocked} split={c.Split} crossings={c.Crossings} parity={c.Parity}");
         }
     }
 
@@ -120,12 +121,12 @@ internal static partial class OrderInvariantCheck
         OrderVerdict verdict, OrderVerdict other, int crossings)
     {
         var text = new StringBuilder(512);
-        text.Append($"renderer={(gpu ? "Gpu" : "Legacy")} switch={enabled} serial={mobile.Serial} mount={mobile.FindItemByLayer(Layer.Mount)?.Graphic ?? 0} body={Body(mobile, mobile.FindItemByLayer(Layer.Mount)?.Graphic ?? 0)} rider_body={mobile.Graphic} facing={(byte)mobile.Direction & 7} mobile=({mobile.X},{mobile.Y},{mobile.Z}) effect=({input.X},{input.Y},{input.Z}) graphic=0x{input.Graphic:X4} frame=0x{input.AnimGraphic:X4} blend={input.Blend} kind={input.Kind} angle={input.Angle} E={depth:R} adjusted_E={result.Depth:R} key={result.Key} decision={result.Decision} verdict={verdict} other_renderer_verdict={other} crossings={crossings} strips=");
+        text.Append($"renderer={(gpu ? "Gpu" : "Legacy")} switch={enabled} serial={mobile.Serial} chosen_mobile={unchecked((uint)result.ChosenMobile)} blocking_mobile={unchecked((uint)result.BlockingMobile)} mount={mobile.FindItemByLayer(Layer.Mount)?.Graphic ?? 0} body={Body(mobile, mobile.FindItemByLayer(Layer.Mount)?.Graphic ?? 0)} rider_body={mobile.Graphic} facing={(byte)mobile.Direction & 7} mobile=({mobile.X},{mobile.Y},{mobile.Z}) effect=({input.X},{input.Y},{input.Z}) graphic=0x{input.Graphic:X4} frame=0x{input.AnimGraphic:X4} blend={input.Blend} kind={input.Kind} angle={input.Angle} E={depth:R} adjusted_E={result.Depth:R} key={result.Key} decision={result.Decision} verdict={verdict} other_renderer_verdict={other} crossings={crossings} strips=");
         int written = 0;
         foreach (ref readonly var strip in frame.Strips)
         {
-            if (strip.Owner != unchecked((int)mobile.Serial) || !bounds.Intersects(strip.Bounds)) continue;
-            text.Append($"[{strip.Depth:R},x={strip.TileX},rank={strip.Rank},M={strip.Anchor:R},pass={EffectMobileOrder.Passes(result, strip, gpu, frame.CameraKey)}]");
+            if (strip.Owner != unchecked((int)mobile.Serial)) continue;
+            text.Append($"[{strip.Depth:R},x={strip.TileX},rank={strip.Rank},M={strip.Anchor:R},overlap={bounds.Intersects(strip.Bounds)},pass={EffectMobileOrder.Passes(result, strip, gpu, frame.CameraKey)}]");
             if (++written == 64) { text.Append("...bounded"); break; }
         }
         Report(OrderCategory.MobileStrips, OrderPartner.Effect, "uniform_effect_order", text.ToString());

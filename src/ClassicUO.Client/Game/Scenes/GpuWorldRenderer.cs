@@ -666,7 +666,10 @@ namespace ClassicUO.Game.Scenes
             extract.PageResidency = _world != null ? _residency ??= new DynamicResidency(this) : null;
             extract.Emit(entity, in data, in data.Get<ClassicUO.Ecs.AnimationState>(), in data.Get<ClassicUO.Ecs.MobileRenderState>(),
                 mobile.RealScreenPosition.X, mobile.RealScreenPosition.Y, depth, mobile.FrameCache);
-            frame.CollectGpu(extract.Instances, _offsetX, _offsetY, unchecked((int)mobile.Serial), mobile.X, depth + 1f);
+            MobileSpriteExtract.GeoAnchor(in data.Get<ClassicUO.Ecs.AnimationState>(), in data.Get<ClassicUO.Ecs.MobileRenderState>(),
+                mobile.RealScreenPosition.X, mobile.RealScreenPosition.Y, out int ax, out int ay);
+            frame.CollectGpu(extract.Instances, _offsetX, _offsetY, unchecked((int)mobile.Serial), mobile.X, depth + 1f,
+                new Point(ax, ay));
         }
 
         private bool DrawMobileEcs(UltimaBatcher2D batcher, Mobile mobile, float depth)
