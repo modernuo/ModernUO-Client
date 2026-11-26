@@ -221,7 +221,7 @@ public sealed class GpuLegacyDepthParityTests : IDisposable
         var pack = (PackSet)RuntimeHelpers.GetUninitializedObject(typeof(PackSet));
         typeof(PackSet).GetField("Sprites")!.SetValue(pack, _tables.Sprites);
         var gpu = (GpuWorldRenderer)RuntimeHelpers.GetUninitializedObject(typeof(GpuWorldRenderer));
-        foreach (var (name, value) in new (string, object)[] { ("_pack", pack), ("_dynamic", new SpriteInstance[4]) })
+        foreach (var (name, value) in new (string, object)[] { ("_pack", pack), ("_scene", new GameScene(world)), ("_dynamic", new SpriteInstance[4]) })
             typeof(GpuWorldRenderer).GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(gpu, value);
         var art = seam.Game.UO.Arts.GetArt(0x0E75);
         PackSpriteMap.Register(art.Texture, art.UV, 0x4000 + 0x0E75);
@@ -309,6 +309,7 @@ public sealed class GpuLegacyDepthParityTests : IDisposable
             Set(renderer, "Chunks", chunks);
             var gpu = (GpuWorldRenderer)RuntimeHelpers.GetUninitializedObject(typeof(GpuWorldRenderer));
             Set(gpu, "_world", renderer); Set(gpu, "_pack", pack); Set(gpu, "_dynamic", new SpriteInstance[4]);
+            Set(gpu, "_scene", new GameScene(world));
             var art = seam.Game.UO.Arts.GetArt(0x0E75);
             PackSpriteMap.Register(art.Texture, art.UV, 0x4000 + 0x0E75);
             try
@@ -1248,7 +1249,7 @@ public sealed class GpuLegacyDepthParityTests : IDisposable
         var pack = (PackSet)RuntimeHelpers.GetUninitializedObject(typeof(PackSet));
         typeof(PackSet).GetField("Sprites")!.SetValue(pack, new[] { new SpriteEntry { Page = 1, W = 44, H = 44, OrigW = 44, OrigH = 44 } });
         var gpu = (GpuWorldRenderer)RuntimeHelpers.GetUninitializedObject(typeof(GpuWorldRenderer));
-        foreach (var (name, value) in new (string, object)[] { ("_pack", pack), ("_object", obj), ("_dynamic", new SpriteInstance[2]) })
+        foreach (var (name, value) in new (string, object)[] { ("_pack", pack), ("_scene", new GameScene(world)), ("_object", obj), ("_dynamic", new SpriteInstance[2]) })
             typeof(GpuWorldRenderer).GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(gpu, value);
         var texture = (Texture2D)RuntimeHelpers.GetUninitializedObject(typeof(Texture2D));
         var rect = new Rectangle(0, 0, 44, 44);
