@@ -361,6 +361,10 @@ namespace ClassicUO.Game
 
                     return true;
 
+                case "ordercheck":
+                    ClassicUO.OrderDiagnostics.OrderInvariantCheck.Pose(args);
+                    return true;
+
                 // mount: logs whether the player and the mobiles within 8 tiles ride, from the Mobile and from the ECS slots
                 case "mount":
                     foreach (Mobile mm in world.Mobiles.Values)

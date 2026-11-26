@@ -397,6 +397,7 @@ namespace ClassicUO.Game.Scenes
                     GoldenCapture.EndLegacy(batcher);
 #endif
                     LegacySpriteSink.EndFrame();
+                    EffectMobileFrame.End();
                 }
             }
             finally
@@ -409,6 +410,27 @@ namespace ClassicUO.Game.Scenes
 
         /// <summary>Statics queued so far: where the Gpu prepare's cached ground items (GameSceneGpuItemCache) go in capture order.</summary>
         public int StaticsCount => _statics.Count;
+
+        internal void PrepareEffectMobileOrder(List<Chunk> chunks, sbyte maxZ, int offX, int offY, GpuWorldRenderer gpu, uint cameraKey)
+        {
+            EffectMobileFrame.End();
+            if (!EffectMobileFrame.Needed) return;
+            bool effects = _effects.Count != 0;
+            foreach (var obj in _transparentObjects) effects |= obj is GameEffect;
+            if (!effects) return;
+            var frame = EffectMobileFrame.Shared;
+            frame.Begin(gpu != null, cameraKey);
+            CollectOrderMobiles(_statics, maxZ, frame, gpu);
+            CollectOrderMobiles(_animations, maxZ, frame, gpu);
+            CollectOrderMobiles(_transparentObjects, maxZ, frame, gpu);
+            frame.CollectScenery(chunks, maxZ, offX, offY);
+        }
+
+        private static void CollectOrderMobiles(List<GameObject> objects, sbyte maxZ, EffectMobileFrame frame, GpuWorldRenderer gpu)
+        {
+            foreach (var obj in objects)
+                if (obj.Z <= maxZ && obj is Mobile mobile) frame.AddMobile(mobile, obj.CalculateDepthZ(), gpu);
+        }
 
         /// <summary>CUO_GPU_ITEM_CHECK: the statics list's entry <paramref name="index"/>.</summary>
         internal GameObject StaticAt(int index) => _statics[index];

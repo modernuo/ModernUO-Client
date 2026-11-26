@@ -452,8 +452,11 @@ VSOut VSMain(uint vid : SV_VertexID, uint iid : SV_InstanceID)
     // Late effects/translucent bodies accept any opaque X/rank lane at equal primary D.
     // This affects testing only: the host still sorts by the original packed key.
     // Shadows and ordinary baked alpha keep their strict key comparison.
+    // Explicit mobile-order clamps retain their endpoint +/- one key, even within a primary lane.
+    bool orderedEffect = !zTest && !lit && !indexed && (inst.light & LIGHT_GEOMOB) != LIGHT_GEOMOB && (flags & (FLAG_DEFORM | FLAG_STRETCH)) == 0
+        && inst.corners == 0x80000000u;
     uint testDepth = inst.depth;
-    if (Pass != 0 && mode != MODE_SHADOW && (blendLo != 0 || (lbits & LIGHT_ADDITIVE) != 0 || (LateOpaqueFirst != 0 && (flags & FLAG_ZTEST) == 0)))
+    if (Pass != 0 && !orderedEffect && mode != MODE_SHADOW && (blendLo != 0 || (lbits & LIGHT_ADDITIVE) != 0 || (LateOpaqueFirst != 0 && (flags & FLAG_ZTEST) == 0)))
         testDepth |= 127u;
     float depth = 0.5 - (float)(int)(testDepth - CamDepth) * DepthScale;
 

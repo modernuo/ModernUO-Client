@@ -1404,6 +1404,9 @@ namespace ClassicUO.Game.Scenes
                     }
                 }
 
+                if (EffectMobileFrame.Needed)
+                    _renderLists.PrepareEffectMobileOrder(_visibleChunks, _maxGroundZ, _offset.X, _offset.Y, gpu,
+                        EffectOrderCameraKey(batcher.GraphicsDevice.Viewport.Width, batcher.GraphicsDevice.Viewport.Height));
                 _renderLists.CaptureRenderLists(batcher, _maxGroundZ, gpu, _gpuItemRunCount > 0 ? this : null);
 
                 if (_multi != null && _world.TargetManager.IsTargeting && _world.TargetManager.TargetingState == CursorTarget.MultiPlacement)
@@ -1444,6 +1447,7 @@ namespace ClassicUO.Game.Scenes
             finally
             {
                 gpu.Probe = false;
+                EffectMobileFrame.End();
                 gpu.RecordFallbacks = false;
                 gpu.ProbeViews = null;
                 AnimationGroupRules.RollMode = 0;

@@ -279,19 +279,11 @@ namespace ClassicUO.Game.Scenes
             WorldEcs ecs = world.Ecs;
             int posX = mobile.RealScreenPosition.X, posY = mobile.RealScreenPosition.Y;
 
-            // one record read for both components (as ItemSpriteInput.ReadRecord); the dirty tag is read from it, and removing
-            // the tag moves the entity, so the row is read again then
-            EcsRow data = EcsRead.Row(e);
-            bool dirty = MobileAnimationSystem.TakeDirty(e, in data);
-
-            if (dirty)
-            {
-                data = EcsRead.Row(e);
-            }
-
+            // The effect prepass already selected this mobile's current animation, including
+            // uncached random actions. Reuse that state when prepared in this active draw.
+            EcsRow data = EffectMobileFrame.ReadAnimation(mobile, e);
             ref AnimationState state = ref data.Get<AnimationState>();
             ref MobileRenderState render = ref data.Get<MobileRenderState>();
-            ecs.Animation.UpdateInPlace(world, mobile, e, data, dirty, ref state, ref render);
 
             mobile.DrawAura(batcher, posX, posY, depth);
             MobileSpriteExtract extract = ecs.MobileExtract;

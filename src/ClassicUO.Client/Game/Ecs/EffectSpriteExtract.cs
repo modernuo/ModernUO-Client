@@ -33,6 +33,7 @@ namespace ClassicUO.Game
         /// <see cref="Blend"/>. False: DragEffect.Draw's View.DrawStatic (a plain position draw, no blend state set; the Gpu
         /// world still gives it the effect blend, as the capture does for every GameEffect).</summary>
         public bool Rotated;
+        internal uint? OrderedKey;
     }
 
     /// <summary>
@@ -63,6 +64,8 @@ namespace ClassicUO.Game
 
         /// <summary>The effect's tile x (the Gpu depth key's tie break).</summary>
         public ushort X;
+        public ushort Y;
+        public sbyte Z;
 
         public float OffsetX, OffsetY, OffsetZ, Angle;
 
@@ -100,6 +103,8 @@ namespace ClassicUO.Game
             i.AnimGraphic = s.AnimGraphic;
             i.Hue = s.Hue;
             i.X = s.X;
+            i.Y = s.Y;
+            i.Z = s.Z;
             i.OffsetX = s.OffsetX;
             i.OffsetY = s.OffsetY;
             i.OffsetZ = s.OffsetZ;
@@ -165,6 +170,7 @@ namespace ClassicUO.Game
         private readonly ArtLoader _artsOverride;
         private EffectSprite _sprite;
         private LightningSprite _lightning;
+        internal EffectMobileFrame OrderFrame;
 
         public EffectSpriteExtract() { }
 
@@ -220,6 +226,18 @@ namespace ClassicUO.Game
                 Vector3 lightningHue = ShaderHueTranslator.GetHueVector(hue, false, 1);
                 lightningHue.Y = lightningHue.X > 1.0f ? ShaderHueTranslator.SHADER_LIGHTS : ShaderHueTranslator.SHADER_NONE;
                 _lightning = new LightningSprite { Gump = i.AnimGraphic, X = posX, Y = posY, Hue = lightningHue, Depth = depth + 0.5f };
+                if (OrderFrame != null)
+                {
+                    Client.Game.UO.FileManager.Gumps.TryGetSize(i.AnimGraphic, out int w, out int h);
+                    var bounds = new Rectangle(posX - (w >> 1), posY - h, w, h);
+                    // Lightning remains a batcher gump on both worlds, with the batcher's inclusive tie.
+                    var result = EffectMobileOrder.Resolve(bounds, _lightning.Depth, i.X, OrderFrame.Strips,
+                        OrderFrame.Scenery, EffectMobileOrder.On, false, OrderFrame.CameraKey);
+                    _lightning.Depth = result.Depth;
+#if CUO_DEVTOOLS
+                    ClassicUO.OrderDiagnostics.OrderInvariantCheck.Observe(OrderFrame, bounds, depth + .5f, result, in i, lightning: true);
+#endif
+                }
                 HasLightning = true;
 
                 return true;
@@ -229,7 +247,7 @@ namespace ClassicUO.Game
             {
                 // DragEffect.Draw: View.DrawStatic at the offset position, plain hue, no source depth
                 Art(i.AnimGraphic, posX - ((int)i.OffsetX + 22), posY - ((int)-i.OffsetY + 22), ShaderHueTranslator.GetHueVector(hue), depth, i.X,
-                    0f, i.Blend, false);
+                    0f, i.Blend, false, in i);
 
                 if (!MissingArt && i.TileLight && i.Source != null)
                 {
@@ -255,7 +273,7 @@ namespace ClassicUO.Game
                 depth = i.SourceDepth;
             }
 
-            Art(i.AnimGraphic, posX, posY, hueVec, depth, i.X, i.Angle, i.Blend, true);
+            Art(i.AnimGraphic, posX, posY, hueVec, depth, i.X, i.Angle, i.Blend, true, in i);
 
             if (!MissingArt && i.TileLight && i.Source != null)
             {
@@ -269,7 +287,7 @@ namespace ClassicUO.Game
 
         // View.DrawStaticRotated / View.DrawStatic: the art graphic (no animated-art offset) at (x, y) less the art entry's
         // draw offset, which the view stores on the entry
-        private void Art(ushort graphic, int x, int y, Vector3 hue, float depth, ushort objX, float rotation, GraphicEffectBlendMode blend, bool rotated)
+        private void Art(ushort graphic, int x, int y, Vector3 hue, float depth, ushort objX, float rotation, GraphicEffectBlendMode blend, bool rotated, in EffectSpriteInput input)
         {
             ArtLoader arts = Arts;
             uint idx = (uint)graphic + 0x4000;
@@ -308,6 +326,27 @@ namespace ClassicUO.Game
             };
 
             HasSprite = true;
+            if (OrderFrame != null)
+            {
+                var bounds = Bounds(_sprite.Sprite.X, _sprite.Sprite.Y, ow, oh, rotation);
+                var result = OrderFrame.Apply(bounds, _sprite.Sprite.Depth, objX);
+                _sprite.Sprite.Depth = result.Depth;
+                if (OrderFrame.Gpu && result.Decision == EffectOrderDecision.Adjusted) _sprite.OrderedKey = result.Key;
+#if CUO_DEVTOOLS
+                ClassicUO.OrderDiagnostics.OrderInvariantCheck.Observe(OrderFrame, bounds, depth + .5f, result, in input);
+#endif
+            }
+        }
+
+        internal static Rectangle Bounds(int x, int y, int w, int h, float rotation)
+        {
+            float sn = MathF.Sin(rotation), cs = MathF.Cos(rotation);
+            float ax = cs * w, ay = sn * w, bx = -sn * h, by = cs * h;
+            int left = (int)MathF.Floor(Math.Min(Math.Min(0, ax), Math.Min(bx, ax + bx)));
+            int top = (int)MathF.Floor(Math.Min(Math.Min(0, ay), Math.Min(by, ay + by)));
+            int right = (int)MathF.Ceiling(Math.Max(Math.Max(0, ax), Math.Max(bx, ax + bx)));
+            int bottom = (int)MathF.Ceiling(Math.Max(Math.Max(0, ay), Math.Max(by, ay + by)));
+            return new Rectangle(x + left, y + top, right - left, bottom - top);
         }
     }
 
@@ -378,9 +417,9 @@ namespace ClassicUO.Game
             inst.Whf = SpriteInstance.PackWhf(ix1 - ix0, iy1 - iy0, flags);
             inst.Uv = (uint)(sp.X + (ix0 - sp.TrimX)) | ((uint)(sp.Y + (iy0 - sp.TrimY)) << 16);
             inst.PageHue = (uint)sp.Page | (hueRow << 16);
-            inst.Depth = BakeJob.DepthKeyD((int)MathF.Round(s.Depth * 100f) - 50, s.ObjX, s.Rank);
+            inst.Depth = e.OrderedKey ?? BakeJob.DepthKeyD((int)MathF.Round(s.Depth * 100f) - 50, s.ObjX, s.Rank);
             inst.Light = 0;
-            inst.Corners = 0;
+            inst.Corners = e.OrderedKey.HasValue ? SpriteInstance.EffectOrderedDepth : 0;
             inst.Mode = hueMode;
 
             if (cot)
