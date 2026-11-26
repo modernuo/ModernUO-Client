@@ -38,6 +38,10 @@ class SweepTests(unittest.TestCase):
             self.assertIn(prepare.TAG+name,text)
         self.assertEqual(text.count('POSE_BEGIN'),48)
         self.assertEqual(text.count('POSE_END'),48)
+        for pose in self.poses:
+            key = pose['id']
+            self.assertLess(self.lines.index('log POSE_BEGIN '+key), self.lines.index('ordercheck begin '+key))
+            self.assertLess(self.lines.index('ordercheck end '+key), self.lines.index('log POSE_END '+key))
 
     def log(self, split=0, checked=1, tile=True):
         lines = []
@@ -45,7 +49,8 @@ class SweepTests(unittest.TestCase):
             lines += [f"[ECS] driver> log POSE_BEGIN {p['id']}",
                       '[ECS] mount item 0x3ED2 body 1526']
             if p['position'] != 'off':
-                lines += [f"[order-check] renderer=Gpu switch=True mount=0x3ED2 body=1526 facing={p['facing']} graphic=0x37CC effect_x={p['effect_x']+(not tile)} effect_y={p['effect_y']} checked={checked} adjusted=1 conflict=0 clamp_blocked=0 split={split} crossings=0 parity=0"]
+                lines += [f"[order-check-pose] pose={p['id']} renderer=Gpu switch=True mount=0x3ED2 body=1526 facing={p['facing']} graphic=0x37CC effect_x={p['effect_x']+(not tile)} effect_y={p['effect_y']} checked={checked} adjusted=1 conflict=0 clamp_blocked=0 split={split} crossings=0 parity=0"]
+            lines += [f"[order-check-pose-end] pose={p['id']} overflow=0 errors=0"]
             lines += [f"[ECS] driver> log POSE_END {p['id']}"]
         lines += ['[ECS] driver> log MOUNT_SWEEP_CLEANUP_DONE']
         return '\n'.join(lines)
@@ -68,7 +73,7 @@ class SweepTests(unittest.TestCase):
 
     def test_neighbor_particle_failure_also_fails_pose(self):
         log = self.log()
-        line = next(s for s in log.splitlines() if '[order-check]' in s)
+        line = next(s for s in log.splitlines() if '[order-check-pose]' in s)
         extra = line.replace('effect_x=1227', 'effect_x=1230').replace('split=0', 'split=1')
         log = log.replace(line, line+chr(10)+extra,1)
         self.assertTrue(analyze.analyze({'poses':self.poses},log)[1])
@@ -86,6 +91,46 @@ class SweepTests(unittest.TestCase):
     def test_incomplete_telemetry_fails(self):
         log = self.log().replace('checked=1','')
         self.assertTrue(analyze.analyze({'poses':self.poses},log)[1])
+
+    def test_sampled_ordinary_logs_cannot_pass(self):
+        log = self.log().replace('[order-check-pose]', '[order-check]')
+        log = '\n'.join(line for line in log.splitlines() if '[order-check-pose-end]' not in line)
+        self.assertTrue(analyze.analyze({'poses':self.poses},log)[1])
+
+    def test_aggregate_all_frame_totals_are_reported(self):
+        rows, errors = analyze.analyze({'poses':self.poses},self.log(checked=100))
+        self.assertFalse(errors)
+        self.assertEqual(sum(r['checked'] for r in rows),4000)
+
+    def test_unsampled_split_in_aggregate_fails_despite_good_sample(self):
+        log = self.log(split=1)
+        log += '\n[order-check] checked=1 split=0 crossings=0 parity=0'
+        self.assertTrue(analyze.analyze({'poses':self.poses},log)[1])
+
+    def test_missing_aggregate_end_overflow_and_checker_errors_fail(self):
+        logs = [self.log().replace('overflow=0','overflow=1'),
+                self.log().replace('errors=0','errors=1'),
+                self.log()+'\n[order-check-pose-error] pose=bad error=1 reason=mismatch',
+                '\n'.join(line for line in self.log().splitlines() if '[order-check-pose-end]' not in line)]
+        for log in logs:
+            with self.subTest(log=log[-100:]):
+                self.assertTrue(analyze.analyze({'poses':self.poses},log)[1])
+
+    def test_unmatched_aggregate_pose_rejected(self):
+        log = self.log().replace('pose='+self.poses[1]['id'], 'pose=unknown')
+        self.assertTrue(analyze.analyze({'poses':self.poses},log)[1])
+
+    def test_off_pose_needs_only_complete_aggregate_end(self):
+        poses = [p for p in self.poses if p['position']=='off']
+        log = self.log()
+        for p in self.poses:
+            if p['position']=='off': continue
+            begin = log.index('[ECS] driver> log POSE_BEGIN '+p['id'])
+            end = log.index('[ECS] driver> log POSE_END '+p['id'],begin)+len('[ECS] driver> log POSE_END '+p['id'])
+            log = log[:begin]+log[end:]
+        rows,errors = analyze.analyze({'poses':poses},log)
+        self.assertFalse(errors)
+        self.assertTrue(all(r['checked']==0 for r in rows))
 
     def test_flagged_investigation_captures_only_selected_pose(self):
         key = self.poses[1]['id']

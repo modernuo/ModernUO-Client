@@ -63,10 +63,10 @@ def scene(rows, renderer, enabled, dwell=1.0, shot_ids=(), only_flagged=False):
                 if position != 'off':
                     # BenchFx's ray points north: its middle ray tile is origin.Y-5.
                     lines += [f'say [BenchFx rainbow {X+ox} {Y+oy+5}', 'wait 0.5']
-                lines += [f'log POSE_BEGIN {key}', 'mount', f'wait {dwell}']
+                lines += [f'log POSE_BEGIN {key}', 'mount', f'ordercheck begin {key}', f'wait {dwell}']
                 if key in shot_ids or (item in SAMPLES and position in ('off', 'own') and facing == 0):
                     lines += [f'shot {key}']
-                lines += [f'log POSE_END {key}']
+                lines += [f'ordercheck end {key}', f'log POSE_END {key}']
     lines += ['setting anim_freeze off'] + cleanup()
     lines += [f'say [go {X} {Y} 0', 'journal 20', 'log MOUNT_SWEEP_CLEANUP_DONE', 'quit']
     return lines, poses

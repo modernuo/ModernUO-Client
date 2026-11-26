@@ -19,15 +19,20 @@ def analyze(manifest, log):
     active = None
     seen = set()
     ended = set()
+    aggregate_ended = set()
     errors = []
     mounted = False
     for rejection in ('That is not a valid command', 'Usage: [BenchFx', 'Unknown command', 'runtime switch to gpu refused'):
         if rejection in log:
             errors.append(f'client/server command rejected: {rejection}')
     for line in log.splitlines():
+        if re.search(r'\[order-check(?:-pose)?-error\]', line):
+            errors.append('checker error: '+line)
         begin = re.search(r'driver> log POSE_BEGIN (\S+)', line)
         end = re.search(r'driver> log POSE_END (\S+)', line)
         if begin:
+            if active is not None:
+                errors.append(f'{active}: nested pose begin')
             active = begin[1]
             if active not in poses or active in seen:
                 errors.append(f'unknown/duplicate pose {active}')
@@ -39,21 +44,47 @@ def analyze(manifest, log):
                 errors.append(f'unmatched end {end[1]}')
             if active and not mounted:
                 errors.append(f'{active}: actual mount not verified')
+            if active and active not in aggregate_ended:
+                errors.append(f'{active}: missing aggregate end')
             ended.add(end[1]); active = None
+        if '[order-check-pose-end]' in line:
+            fields = dict(re.findall(r'([a-z_]+)=([^\s,;]+)', line))
+            try:
+                pose_id = fields['pose']
+                if active != pose_id or pose_id in aggregate_ended:
+                    errors.append(f'unmatched/duplicate aggregate end {pose_id}')
+                if number(fields['overflow']) != 0:
+                    errors.append(f'{pose_id}: aggregate overflow')
+                if number(fields.get('errors', '0')) != 0:
+                    errors.append(f'{pose_id}: aggregate checker errors')
+                aggregate_ended.add(pose_id)
+            except (KeyError, ValueError) as exc:
+                errors.append(f'malformed aggregate end: {exc}')
+            continue
+        is_aggregate = '[order-check-pose]' in line
+        if is_aggregate and active is None:
+            errors.append('aggregate outside active pose: '+line)
         if active is None:
             continue
         pose = poses[active]
         mount = re.search(r'mount item 0x([\da-fA-F]+) body (\d+)', line)
         if mount and (int(mount[1],16), int(mount[2])) == (pose['mount'],pose['body']):
             mounted = True
-        if '[order-check]' not in line or 'mount=' not in line:
+        # Ordinary logs are sampled and cannot prove the absence of frame failures.
+        if not is_aggregate:
             continue
         fields = dict(re.findall(r'([a-z_]+)=([^\s,;]+)', line))
         try:
+            if fields['pose'] != active or active in aggregate_ended:
+                errors.append(f'{active}: unmatched/late aggregate {fields["pose"]}')
+                continue
+            if number(fields.get('error', '0')) != 0:
+                errors.append(f'{active}: checker error')
             facing = FACINGS[fields['facing']] if fields['facing'] in FACINGS else number(fields['facing'])
             if (fields['renderer'].lower(), fields['switch'].lower(), number(fields['mount']),
                 number(fields['body']), facing) != (pose['renderer'], str(pose['switch']).lower(),
                                                     pose['mount'],pose['body'],pose['facing']):
+                errors.append(f'{active}: aggregate identity mismatch')
                 continue
             # Require actual target-tile evidence, not another particle in BenchFx's ray.
             target = (number(fields['effect_x']),number(fields['effect_y'])) == (pose['effect_x'],pose['effect_y'])
@@ -70,10 +101,10 @@ def analyze(manifest, log):
                     raise ValueError('negative counter')
                 results[active][name] += value
         except (KeyError,ValueError) as exc:
-            errors.append(f'{active}: malformed order-check fields: {exc}')
+            errors.append(f'{active}: malformed aggregate fields: {exc}')
     for key,pose in poses.items():
         row = results[key]
-        if key not in seen or key not in ended:
+        if key not in seen or key not in ended or key not in aggregate_ended:
             errors.append(f'{key}: incomplete pose')
         if pose['position'] != 'off' and row['checked'] <= 0:
             errors.append(f'{key}: no target effect/mobile overlap checked')

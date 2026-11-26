@@ -15,7 +15,7 @@ using Microsoft.Xna.Framework;
 
 namespace ClassicUO.OrderDiagnostics;
 
-internal static class OrderInvariantCheck
+internal static partial class OrderInvariantCheck
 {
     internal static readonly bool On = Environment.GetEnvironmentVariable("CUO_ORDER_CHECK") == "1"
         || Environment.GetEnvironmentVariable("CUO_EFFECT_MOBILE_CHECK") == "1"
@@ -70,6 +70,8 @@ internal static class OrderInvariantCheck
             count.Split += verdict == OrderVerdict.Split ? 1 : 0;
             count.Crossings += crossings;
             count.Parity += parity ? 1 : 0;
+            ObservePose(mountId, body, (byte)mobile.Direction & 7, input.X, input.Y, input.Graphic,
+                gpu, enabled, result.Decision, verdict == OrderVerdict.Split, crossings, parity);
             bool flagged = verdict == OrderVerdict.Split || crossings != 0 || parity
                 || result.Decision is EffectOrderDecision.ClampBlocked or EffectOrderDecision.MultiMobileConflict;
             if (_sample && _ordinary++ < 64)
