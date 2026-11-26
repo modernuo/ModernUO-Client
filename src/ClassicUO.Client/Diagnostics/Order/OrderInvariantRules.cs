@@ -86,16 +86,18 @@ internal static class OrderInvariantRules
         if (gpu ? original.Key == actual.Key : original.Depth == actual.Depth) return 0;
         float min = float.PositiveInfinity, max = float.NegativeInfinity;
         uint minKey = uint.MaxValue, maxKey = 0;
+        bool overlaps = false;
         foreach (ref readonly var strip in strips)
         {
-            if (strip.Owner != owner || !bounds.Intersects(strip.Bounds)) continue;
+            if (strip.Owner != owner) continue;
+            overlaps |= bounds.Intersects(strip.Bounds);
             min = Math.Min(min, strip.Depth);
             max = Math.Max(max, strip.Depth);
             uint key = EffectMobileOrder.Key(strip.Depth, strip.TileX, strip.Rank);
             minKey = Math.Min(minKey, key);
             maxKey = Math.Max(maxKey, key);
         }
-        if (float.IsPositiveInfinity(min)) return 0;
+        if (!overlaps) return 0;
         int crossings = 0;
         foreach (ref readonly var piece in scenery)
         {

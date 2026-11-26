@@ -136,5 +136,22 @@ public class OrderInvariantTests
         Assert.Equal(OrderVerdict.Uniform, OrderInvariantRules.Evaluate(pieces, 1, bounds, effect, true, 0));
         Assert.True(OrderInvariantRules.ParityMismatch(pieces, 1, bounds, effect, effect, true, 0));
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SceneryGapUsesWholeUnitEvenWhenOnlyUpperStripOverlaps(bool gpu)
+    {
+        var bounds = new Rectangle(0, 0, 20, 20);
+        EffectOrderPiece[] pieces =
+        [
+            new(bounds, 200, 100, 7, 1, 201),
+            new(new Rectangle(0, 40, 20, 20), 202, 100, 7, 1, 201)
+        ];
+        EffectOrderPiece[] scenery = [new(bounds, 201, 100, 7, 0, 0)];
+        var old = new EffectOrderResult(201.5f, EffectMobileOrder.Key(201.5f, 100, 7), EffectOrderDecision.Unchanged);
+        var front = new EffectOrderResult(202.01f, EffectMobileOrder.Key(202, 100, 7) + 1, EffectOrderDecision.Adjusted);
+        Assert.Equal(0, OrderInvariantRules.Crossings(pieces, scenery, 1, bounds, old, front, gpu, 0));
+    }
 }
 #endif

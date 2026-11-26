@@ -3,6 +3,7 @@ using ClassicUO.Game;
 using ClassicUO.Game.GameObjects;
 using ClassicUO.Game.Managers;
 using ClassicUO.Game.Scenes;
+using ClassicUO.Renderer;
 using Microsoft.Xna.Framework;
 using Uo.Pack;
 using Xunit;
@@ -52,5 +53,14 @@ public class EffectMobileSceneryTests
         Assert.Equal(EffectOrderDecision.ClampBlocked, EffectMobileOrder.Resolve(new Rectangle(100, 16, 40, 80), 201.79f, 100, strips, scenery, true, false, 0).Decision);
         multi.State = CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_IGNORE_IN_RENDER;
         Assert.False(EffectMobileFrame.MultiDraw(multi, ref x, ref y, ref depth));
+    }
+
+    [Theory]
+    [InlineData(0, 100, 124)]
+    [InlineData(-5, 120, 144)]
+    public void StretchedLandBoundsIncludeHigherNeighbourCorners(int z, int py, int height)
+    {
+        var offsets = new UltimaBatcher2D.YOffsets { Top = z * 4, Right = 80, Left = z * 4, Bottom = z * 4 };
+        Assert.Equal(new Rectangle(10, 20, 44, height), EffectMobileFrame.LandBounds(10, py, z, true, in offsets));
     }
 }

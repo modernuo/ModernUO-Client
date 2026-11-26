@@ -159,10 +159,7 @@ internal sealed class EffectMobileFrame
             Rectangle bounds;
             if (obj is Land land)
             {
-                // Include the whole stretched quad, conservatively, rather than only its diamond pixels.
-                int min = Math.Min(Math.Min(land.YOffsets.Top, land.YOffsets.Right), Math.Min(land.YOffsets.Left, land.YOffsets.Bottom));
-                int max = Math.Max(Math.Max(land.YOffsets.Top, land.YOffsets.Right), Math.Max(land.YOffsets.Left, land.YOffsets.Bottom));
-                bounds = new Rectangle(px, py - Math.Abs(min) - 44, 44, 88 + Math.Abs(min) + Math.Abs(max));
+                bounds = LandBounds(px, py, land.Z, land.IsStretched, in land.YOffsets);
             }
             else
             {
@@ -229,5 +226,15 @@ internal sealed class EffectMobileFrame
         if ((multi.State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_TRANSPARENT) != 0) depth -= .01f;
         depth += .5f;
         return true;
+    }
+
+    internal static Rectangle LandBounds(int x, int y, int z, bool stretched, in UltimaBatcher2D.YOffsets offsets)
+    {
+        // Flat water also has a copy scaled by at most 1.2 about the top-left.
+        if (!stretched) return new Rectangle(x, y, 54, 54);
+        int min = Math.Min(Math.Min(offsets.Top, offsets.Right), Math.Min(offsets.Left, offsets.Bottom));
+        int max = Math.Max(Math.Max(offsets.Top, offsets.Right), Math.Max(offsets.Left, offsets.Bottom));
+        // DrawStretchedLand cancels the tile Z in its anchor; corner offsets contain absolute Z.
+        return new Rectangle(x, y + z * 4 - max, 44, 44 + max - min);
     }
 }
