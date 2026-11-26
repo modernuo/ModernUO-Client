@@ -7,6 +7,7 @@ using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using ClassicUO.Assets;
+using ClassicUO.Configuration;
 using ClassicUO.Ecs;
 using ClassicUO.Game;
 using ClassicUO.Game.Data;
@@ -405,18 +406,20 @@ public sealed class GpuLegacyDepthParityTests : IDisposable
         Assert.Equal(gpuOrder ?? expected, gpuAccepted);
     }
 
-    private GameSeam EffectSeam()
+    private GameSeam EffectSeam(bool profile = false)
     {
-        var seam = new GameSeam(profile: false);
+        var seam = new GameSeam(profile: profile);
         seam.Game.UO.FileManager.Arts.SetTablesForTests(_arts.PackSpriteEntries);
         seam.ResidentArt(0x0E75, 132, 600);
         seam.Resident(0x4E20, 40, 200);
         return seam;
     }
 
-    private static GameEffect TestEffect(bool lightning = false)
+    private static GameEffect TestEffect(bool lightning = false, World world = null)
     {
         var effect = (GameEffect)RuntimeHelpers.GetUninitializedObject(lightning ? typeof(LightningEffect) : typeof(FixedEffect));
+        typeof(BaseGameObject).GetField("<World>k__BackingField", BindingFlags.NonPublic | BindingFlags.Instance)!
+            .SetValue(effect, world);
         effect.AllowedToDraw = true;
         var store = new Friflo.Engine.ECS.EntityStore();
         effect.EcsEntity = store.CreateEntity();
@@ -452,15 +455,19 @@ public sealed class GpuLegacyDepthParityTests : IDisposable
     private sealed class DepthCapture(UltimaBatcher2D batcher) : ISpriteCapture
     {
         public readonly List<DepthStencilState> States = new();
+        public readonly List<float> Depths = new();
+        public readonly List<SpriteCaptureMode> Modes = new();
         public bool QueueSprite;
-        private bool Capture()
+        private bool Capture(float depth, SpriteCaptureMode mode = SpriteCaptureMode.Normal)
         {
             States.Add((DepthStencilState)StencilField.GetValue(batcher)!);
+            Depths.Add(depth);
+            Modes.Add(mode);
             return !QueueSprite;
         }
-        public bool Draw(Texture2D t, Vector2 p, Rectangle s, Vector3 h, bool f, bool scaled, float d, SpriteCaptureMode m) => Capture();
-        public bool DrawRotated(Texture2D t, Vector2 p, Rectangle s, Vector3 h, float r, float d) => Capture();
-        public bool DrawSitted(Texture2D t, Vector2 p, Rectangle s, Vector3 mod, Vector3 h, bool f, float d) => Capture();
+        public bool Draw(Texture2D t, Vector2 p, Rectangle s, Vector3 h, bool f, bool scaled, float d, SpriteCaptureMode m) => Capture(d, m);
+        public bool DrawRotated(Texture2D t, Vector2 p, Rectangle s, Vector3 h, float r, float d) => Capture(d);
+        public bool DrawSitted(Texture2D t, Vector2 p, Rectangle s, Vector3 mod, Vector3 h, bool f, float d) => Capture(d);
     }
 
     private sealed class DepthMarker(DepthCapture capture) : GameObject(null)
@@ -468,6 +475,136 @@ public sealed class GpuLegacyDepthParityTests : IDisposable
         public override bool CheckMouseSelection() => false;
         public override bool Draw(UltimaBatcher2D batcher, int x, int y, float depth) =>
             capture.Draw(null, default, default, default, false, false, depth, SpriteCaptureMode.Normal);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void OpaqueLateListSpriteCannotOverwriteNearerNoWriteEffects(bool treeInFront, bool transparentEffects)
+    {
+        using var seam = EffectSeam(profile: true);
+        var batcher = TestBatcher();
+        var capture = new DepthCapture(batcher);
+        batcher.Capture = capture;
+        ProfileManager.CurrentProfile.ShadowsEnabled = true;
+        ProfileManager.CurrentProfile.ShadowsStatics = true;
+        var world = new World();
+        world.CreatePlayer(0x100, Array.Empty<SkillEntry>());
+        // Foliage follows the same opaque-body + late-shadow path as the reported tree.
+        seam.Game.UO.FileManager.TileData.StaticData[0x0E75].Flags = TileFlag.Foliage;
+        GameEffect EffectAt(int y)
+        {
+            var effect = TestEffect(world: world);
+            effect.EcsEntity.GetComponent<EffectState>().Blend = (byte)GraphicEffectBlendMode.ScreenMore;
+            effect.X = 1372;
+            effect.Y = (ushort)y;
+            effect.PriorityZ = 5;
+            effect.AlphaHue = transparentEffects ? (byte)178 : byte.MaxValue;
+            return effect;
+        }
+        var tree = new Static(world) { Graphic = 0x0E75, X = 1372, Y = 1754, PriorityZ = 4, AlphaHue = byte.MaxValue };
+        var near = EffectAt(treeInFront ? 1752 : 1756);
+        var far = EffectAt(treeInFront ? 1751 : 1755);
+        var effects = new List<GameObject> { near, far };
+        var late = new List<GameObject> { tree };
+        if (transparentEffects)
+        {
+            late.InsertRange(0, effects);
+            effects.Clear();
+        }
+        RenderLists.DrawWorldEffectsAndTransparency(batcher, effects, late, sbyte.MaxValue);
+
+        // A covered pixel: the opaque tree replaces colour; additive effects add colour.
+        // Larger Legacy Z is nearer (the orthographic projection reverses it).
+        float stored = float.NegativeInfinity;
+        int effectContributions = 0;
+        for (int i = 0; i < capture.States.Count; i++)
+        {
+            float depth = capture.Depths[i];
+            var state = capture.States[i];
+            // The shadow has separate coverage: this probe is on the opaque body.
+            if (capture.Modes[i] == SpriteCaptureMode.Shadow) continue;
+            if (depth < stored) continue;
+            if (state.DepthBufferWriteEnable)
+            {
+                stored = depth;
+                effectContributions = 0;
+            }
+            else
+            {
+                effectContributions++;
+            }
+        }
+        Assert.Equal(treeInFront ? 0 : 2, effectContributions);
+        Assert.Equal(2, capture.States.Count(s => !s.DepthBufferWriteEnable));
+        Assert.Equal(SpriteCaptureMode.Shadow, capture.Modes.Last());
+        Assert.Same(DepthStencilState.Default, StencilField.GetValue(batcher));
+    }
+
+    [Fact]
+    public void OpaqueStaticShadowKeepsItsLatePositionAndNoEffectOrder()
+    {
+        using var seam = EffectSeam(profile: true);
+        ProfileManager.CurrentProfile.ShadowsEnabled = true;
+        ProfileManager.CurrentProfile.ShadowsStatics = true;
+        var world = new World();
+        world.CreatePlayer(0x100, Array.Empty<SkillEntry>());
+        seam.Game.UO.FileManager.TileData.StaticData[0x0E75].Flags = TileFlag.Foliage;
+        var tree = new Static(world) { Graphic = 0x0E75, PriorityZ = 4, AlphaHue = byte.MaxValue };
+        var batcher = TestBatcher();
+        var capture = new DepthCapture(batcher);
+        batcher.Capture = capture;
+        RenderLists.DrawWorldEffectsAndTransparency(batcher, new(), new() { tree }, sbyte.MaxValue);
+        Assert.Equal(new[] { SpriteCaptureMode.Shadow, SpriteCaptureMode.Normal }, capture.Modes);
+
+        capture.Modes.Clear();
+        capture.Depths.Clear();
+        capture.States.Clear();
+        var effect = TestEffect(world: world);
+        effect.PriorityZ = -31;
+        var before = new DepthMarker(capture) { PriorityZ = -100, AlphaHue = 178 };
+        var after = new DepthMarker(capture) { PriorityZ = 100, AlphaHue = 178 };
+        RenderLists.DrawWorldEffectsAndTransparency(batcher, new() { effect }, new() { before, tree, after }, sbyte.MaxValue);
+        Assert.Equal(new[] { true, false, true, true, true }, capture.States.Select(s => s.DepthBufferWriteEnable));
+        Assert.Equal(SpriteCaptureMode.Shadow, capture.Modes[3]);
+        Assert.Equal(before.CalculateDepthZ(), capture.Depths[2]);
+        Assert.Equal(after.CalculateDepthZ(), capture.Depths[4]);
+        // On shadow-only pixels the body/before/after have no coverage. If the shadow
+        // moves into the opaque prepass, its nearer depth wrongly rejects this effect.
+        Assert.True(capture.Depths[1] < capture.Depths[3]);
+        float stored = float.NegativeInfinity;
+        int acceptedEffects = 0;
+        foreach (int i in new[] { 1, 3 })
+        {
+            if (capture.Depths[i] < stored) continue;
+            if (capture.States[i].DepthBufferWriteEnable) stored = capture.Depths[i];
+            else acceptedEffects++;
+        }
+        Assert.Equal(1, acceptedEffects);
+    }
+
+    [Fact]
+    public void StaticOpacityExcludesFadingSpectralAndShaderCot()
+    {
+        using var seam = EffectSeam(profile: true);
+        var world = new World();
+        world.CreatePlayer(0x100, Array.Empty<SkillEntry>());
+        var tree = new Static(world) { Graphic = 0x0E75, AlphaHue = byte.MaxValue };
+        ref var data = ref seam.Game.UO.FileManager.TileData.StaticData[0x0E75];
+        data.Flags = TileFlag.Foliage;
+        Assert.True(tree.HasOpaqueWorldSprite);
+        tree.AlphaHue = 178;
+        Assert.False(tree.HasOpaqueWorldSprite);
+        tree.AlphaHue = byte.MaxValue;
+        tree.Hue = 0x4001;
+        Assert.False(tree.HasOpaqueWorldSprite);
+        tree.Hue = 0;
+        data.Flags = 0;
+        data.Height = 20;
+        Assert.True(tree.TransparentTest(world.Player.Z + 5));
+        Assert.False(tree.HasOpaqueWorldSprite);
     }
 
     [Fact]
@@ -515,11 +652,15 @@ public sealed class GpuLegacyDepthParityTests : IDisposable
         var suppressMark = typeof(UltimaBatcher2D).GetField("_suppressMark", BindingFlags.NonPublic | BindingFlags.Instance)!;
         int thread = Environment.CurrentManagedThreadId;
         int failedFlushes = 0;
+        Exception? failedException = null;
         void OnFailure(object? sender, System.Runtime.ExceptionServices.FirstChanceExceptionEventArgs args)
         {
             if (Environment.CurrentManagedThreadId != thread || args.Exception is not NullReferenceException ||
                 args.Exception.StackTrace?.Contains("FlushQueue") != true)
                 return;
+            // Reflection may deliver the same exception again across the extracted stage boundary.
+            if (ReferenceEquals(failedException, args.Exception)) return;
+            failedException = args.Exception;
             failedFlushes++;
             // Poison suppression after the real queued draw fails: a redundant empty flush now throws,
             // making an otherwise invisible second restoration observable without a production hook.

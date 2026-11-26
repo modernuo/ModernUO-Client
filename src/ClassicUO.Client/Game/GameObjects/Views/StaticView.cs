@@ -35,7 +35,14 @@ namespace ClassicUO.Game.GameObjects
         internal static ushort DrawnGraphic(ushort graphic, bool isTree) =>
             isTree && ProfileManager.CurrentProfile.TreeToStumps ? Constants.TREE_REPLACE_GRAPHIC : graphic;
 
+        // AlphaHue alone is insufficient: spectral hues and shader CoT still blend at 255.
+        internal bool HasOpaqueWorldSprite => AlphaHue == byte.MaxValue && (Hue & 0x4000) == 0
+            && (StaticFilters.IsTree(Graphic, out _) || ItemData.IsFoliage || !TransparentTest(World.Player.Z + 5));
+
         public override bool Draw(UltimaBatcher2D batcher, int posX, int posY, float depth)
+            => DrawParts(batcher, posX, posY, depth, true, true);
+
+        internal bool DrawParts(UltimaBatcher2D batcher, int posX, int posY, float depth, bool drawShadow, bool drawSprite)
         {
             if (Map.MapObjectRecycler.Check && InRecycler)
             {
@@ -84,11 +91,12 @@ namespace ClassicUO.Game.GameObjects
                 posX,
                 posY,
                 hueVec,
-                ProfileManager.CurrentProfile.ShadowsEnabled
+                drawShadow && ProfileManager.CurrentProfile.ShadowsEnabled
                     && ProfileManager.CurrentProfile.ShadowsStatics
                     && (isTree || ItemData.IsFoliage || StaticFilters.IsRock(graphic)),
                 depth,
-                ProfileManager.CurrentProfile.AnimatedWaterEffect && ItemData.IsWet
+                ProfileManager.CurrentProfile.AnimatedWaterEffect && ItemData.IsWet,
+                drawSprite
             );
 
             return true;
