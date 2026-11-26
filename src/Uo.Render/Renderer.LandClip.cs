@@ -19,6 +19,7 @@ public sealed unsafe partial class Renderer
     IntPtr _landPreparedHostTarget;
     bool _landSurfaceOwned;
     string _landFailure;
+    (bool Requested, uint Width, uint Height, SDL_GPUTextureFormat Format, bool Geo, int Samples)? _landRequest;
     IntPtr _landCommand;
     uint _landPass;
     public string LandClipInactiveReason { get; private set; } = "disabled";
@@ -40,9 +41,21 @@ public sealed unsafe partial class Renderer
 
     bool PrepareLandFrame(ref FrameInput f, uint w, uint h, SDL_GPUTextureFormat format, bool drawable)
     {
+        if (!f.StreamOnly) UpdateLandClipRequest(f.LandClip, w, h, format, f.Uniforms.DepthModel != 0, f.LandClipSamples);
         PrepareLandClip(in f);
         if (_landClipFrame && drawable) PrepareLandDraw(ref f, w, h, format);
         return _landClipFrame;
+    }
+
+    /// <summary>Invalidate a native refusal only when the requested target or settings change. Hosts call this
+    /// before reading the failure reason, including on held frames; a replacement device has a new renderer.</summary>
+    public void UpdateLandClipRequest(bool requested, uint width, uint height, SDL_GPUTextureFormat format, bool geo, int samples)
+    {
+        var request = (requested, width, height, format, geo, samples);
+        if (_landRequest == request) return;
+        _landRequest = request;
+        _landFailure = null;
+        _landInactiveCached = false;
     }
 
     void PrepareLandClip(in FrameInput f)

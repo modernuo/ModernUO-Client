@@ -124,6 +124,31 @@ public class LandClipRefusalTests
 
     private delegate void PrepareGpu(in Uo.Render.Renderer.FrameInput frame);
 
+    [Theory]
+    [InlineData("width")]
+    [InlineData("height")]
+    [InlineData("format")]
+    [InlineData("depth")]
+    [InlineData("samples")]
+    [InlineData("disable")]
+    public void NativeFailureSurvivesStableRequestsAndClearsOnRealInvalidation(string change)
+    {
+        var renderer = (Uo.Render.Renderer)RuntimeHelpers.GetUninitializedObject(typeof(Uo.Render.Renderer));
+        var failure = typeof(Uo.Render.Renderer).GetField("_landFailure", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        var format = renderer.ColorFormat;
+        renderer.UpdateLandClipRequest(true, 800, 600, format, false, 0);
+        const string reason = "persistent allocation refusal";
+        failure.SetValue(renderer, reason);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 1024; i++) renderer.UpdateLandClipRequest(true, 800, 600, format, false, 0);
+        Assert.Equal(before, GC.GetAllocatedBytesForCurrentThread());
+        Assert.Same(reason, renderer.LandClipFailureReason);
+        renderer.UpdateLandClipRequest(change != "disable", change == "width" ? 801u : 800u,
+            change == "height" ? 601u : 600u, change == "format" ? format + 1 : format,
+            change == "depth", change == "samples" ? 2 : 0);
+        Assert.Null(renderer.LandClipFailureReason);
+    }
+
     [Fact]
     public void RefusedGpuPreparationIsCachedAndCanTransitionOffWithoutNativeWork()
     {

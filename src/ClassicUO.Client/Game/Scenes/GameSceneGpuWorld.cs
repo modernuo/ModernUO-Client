@@ -388,6 +388,9 @@ namespace ClassicUO.Game.Scenes
         {
             FrameStats.Begin(FramePhase.WorldPrepare);
             bool requested = LandSurfaceClip.Requested;
+            var target = renderTargets.WorldRenderTarget;
+            gpu.World.Renderer.UpdateLandClipRequest(requested, (uint)target.Width, (uint)target.Height,
+                gpu.World.Renderer.ColorFormat, DepthModel.On, target.MultiSampleCount);
             PrepareLandClip(renderTargets, batcher.GraphicsDevice, requested, gpu: true,
                 surfaceSupported: !requested || gpu.World.Renderer.SupportsLandSurface,
                 externalReason: gpu.World.Renderer.LandClipFailureReason);

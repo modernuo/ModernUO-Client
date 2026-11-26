@@ -1125,7 +1125,7 @@ namespace ClassicUO.Game.Scenes
                     var anchors = _world.DynamicLandAnchors;
                     for (int i = 0; i < n; i++) anchors[i] = _landAnchors[_dynamicCount - 1 - i];
                 }
-                else ResetWorldLandFrame();
+                else ResetWorldLandFrame(requested);
                 _world.DynamicCount = n;
                 _world.LateOpaqueFirst = LateOpaqueFirst;
 
@@ -1202,12 +1202,12 @@ namespace ClassicUO.Game.Scenes
             ReleaseLandAnchors();
         }
 
-        private void ResetWorldLandFrame()
+        private void ResetWorldLandFrame(bool requested)
         {
-            if (!_world.LandClip) return;
-            _world.LandClip = false;
+            // Ordinary submission can be a resource refusal while the user's request stays enabled.
+            _world.LandClip = requested;
             _world.LandSurfaceTarget = IntPtr.Zero;
-            _world.LandClipHostReason = null;
+            _world.LandClipHostReason = requested ? LandClipHostReason : null;
             _world.ReleaseLandAnchors();
         }
 
