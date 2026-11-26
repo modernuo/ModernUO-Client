@@ -71,6 +71,7 @@ internal unsafe partial class GameController
                     ArtRetryStartedMs = ArtClockMs;
 #if CUO_DEVTOOLS
                     DevTools.DeviceAdapterControl.Event("retry-admitted", targets.Geometry.WorldWidth, targets.Geometry.WorldHeight);
+                    DevTools.DeviceAdapterControl.Event("retry-started", ArtRetryStartedMs, ArtAllowance.RecoveryDeadlineMs);
 #endif
 #if CUO_DEVTOOLS
                     FrameStats.ArtTransition(true);

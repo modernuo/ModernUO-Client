@@ -685,7 +685,12 @@ def check_equipment(root):
             need(restored['slot_matches_original']=='1' and all(restored['after_'+field]==before['before_'+field]
                  for field in ('serial','graphic','hue')),'original equipment was not fully restored')
         need(len(changed)==1,'owned equipment fixture must use exactly one initially empty slot')
-        slot=changed[0];equipped=phases['equipped'][slot];mutated=phases['mutated'][slot]
+        slot=changed[0]
+        for other in slots-{slot}:
+            for phase in ('equipped','mutated'):
+                need(all(phases[phase][other]['after_'+field]==phases['before'][other]['before_'+field]
+                         for field in ('serial','graphic','hue')), 'unrelated equipment slot actually changed')
+        equipped=phases['equipped'][slot];mutated=phases['mutated'][slot]
         need(integer(equipped,'before_serial')==0 and integer(equipped,'owned_serial')>0 and
              integer(equipped,'after_serial')==integer(mutated,'after_serial')==integer(mutated,'owned_serial')==integer(equipped,'owned_serial'),
              'owned equipment fixture displaced real gear or lost its own serial')

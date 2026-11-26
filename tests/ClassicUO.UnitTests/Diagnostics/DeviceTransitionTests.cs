@@ -19,6 +19,28 @@ public sealed class DeviceTransitionTests
     }
 
     [Fact]
+    public void Cancelled_Pause_Cannot_Consume_The_Previous_Attempts_Release()
+    {
+        string directory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        try
+        {
+            var gate = new DevicePauseGate(directory, "candidate-ready", 100);
+            Assert.False(gate.Poll("candidate-ready", 100));
+            File.WriteAllText(Path.Combine(directory, "candidate-ready.1.release"), "release");
+            Assert.Equal(1, gate.Cancel("candidate-ready", 110, "resize"));
+            Assert.Equal("resize", File.ReadAllText(Path.Combine(directory, "candidate-ready.1.cancelled")));
+            Assert.True(File.Exists(Path.Combine(directory, "candidate-ready.1.done-ticks")));
+            Assert.Equal(0, gate.Cancel("candidate-ready", 111, "resize"));
+            Assert.False(gate.Poll("candidate-ready", 112));
+            Assert.True(File.Exists(Path.Combine(directory, "candidate-ready.2.ready")));
+            Assert.False(gate.Poll("candidate-ready", 113));
+            File.WriteAllText(Path.Combine(directory, "candidate-ready.2.release"), "release");
+            Assert.True(gate.Poll("candidate-ready", 114));
+        }
+        finally { if (Directory.Exists(directory)) Directory.Delete(directory, true); }
+    }
+
+    [Fact]
     public void Target_Generations_Observe_Stale_Light_And_Candidate_Rollback()
     {
         var generations = new TargetContentGenerations();

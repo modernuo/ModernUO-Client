@@ -27,6 +27,17 @@ internal sealed class DevicePauseGate
         _timeoutMs = timeoutMs;
     }
 
+    internal int Cancel(string stage, long nowMs, string reason)
+    {
+        if (!_stages.TryGetValue(stage, out var state) || !state.Active) return 0;
+        _stages[stage] = (state.Sequence, state.Since, false);
+        string prefix = Path.Combine(_directory, $"{stage}.{state.Sequence}");
+        File.WriteAllText(prefix + ".cancelled", reason);
+        File.WriteAllText(prefix + ".done-ticks", Stopwatch.GetTimestamp().ToString(CultureInfo.InvariantCulture));
+        File.WriteAllText(prefix + ".done", nowMs.ToString(CultureInfo.InvariantCulture));
+        return state.Sequence;
+    }
+
     internal bool Poll(string stage, long nowMs)
     {
         if (!_selected.Contains(stage)) return true;
@@ -40,7 +51,8 @@ internal sealed class DevicePauseGate
             // A reused directory must not turn an earlier release into an admission.
             if (File.Exists(ready) || File.Exists(Path.Combine(_directory, $"{stage}.{state.Sequence}.release")))
                 throw new InvalidOperationException("Stale device control directory");
-            File.WriteAllText(ready, $"{Environment.ProcessId},{nowMs.ToString(CultureInfo.InvariantCulture)},{Stopwatch.GetTimestamp()},{Stopwatch.Frequency}");
+            File.WriteAllText(ready + ".tmp", $"{Environment.ProcessId},{nowMs.ToString(CultureInfo.InvariantCulture)},{Stopwatch.GetTimestamp()},{Stopwatch.Frequency}");
+            File.Move(ready + ".tmp", ready);
         }
         string prefix = Path.Combine(_directory, $"{stage}.{state.Sequence}");
         if (nowMs - state.Since >= _timeoutMs)
@@ -66,6 +78,11 @@ internal static class DeviceAdapterControl
     internal static readonly bool NoPrevious = Environment.GetEnvironmentVariable("CUO_DEVICE_NO_PREVIOUS") == "1";
     internal static readonly bool Incomplete = Environment.GetEnvironmentVariable("CUO_DEVICE_INCOMPLETE") == "1";
     internal static bool Poll(string stage) => Gate?.Poll(stage, (long)(Stopwatch.GetTimestamp() * (1000.0 / Stopwatch.Frequency))) ?? true;
+    internal static void Cancel(string stage, string reason)
+    {
+        int sequence = Gate?.Cancel(stage, (long)(Stopwatch.GetTimestamp() * (1000.0 / Stopwatch.Frequency)), reason) ?? 0;
+        if (sequence != 0) Event(stage + "-cancelled", sequence);
+    }
     private static readonly string EventsPath = Environment.GetEnvironmentVariable("CUO_DEVICE_EVENTS");
     private static StreamWriter _events;
     internal static void Event(string name, long count = 0, long value = 0)

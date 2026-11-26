@@ -15,7 +15,7 @@ internal partial class GameScene
     private int _artTargetsVersion;
 #if CUO_DEVTOOLS
     private long _deviceCompatibilitySince;
-    private bool _deviceRetryAdmissionReleased;
+    private bool _deviceRetryAdmissionReleased, _deviceCompatibilityReleased;
     internal bool DiagnosticArtCompatibilityActive => _artCompatibility.Active;
 #endif
 
@@ -23,8 +23,11 @@ internal partial class GameScene
     {
 #if CUO_DEVTOOLS
         targets.DiagnosticCandidateEvent = DevTools.DeviceAdapterControl.Event;
-        DevTools.DeviceAdapterControl.Event("compatibility-begin", targets.HasCompleteWorld ? 1 : 0, (int)reason);
+        DevTools.DeviceAdapterControl.Cancel("retry-admitted", "fallback");
+        DevTools.DeviceAdapterControl.Cancel("candidate-ready", "fallback");
+        _deviceCompatibilityReleased = false;
         _deviceCompatibilitySince = ArtNowMs;
+        DevTools.DeviceAdapterControl.Event("compatibility-begin", targets.HasCompleteWorld ? 1 : 0, _deviceCompatibilitySince);
         if (DevTools.DeviceAdapterControl.NoPrevious)
         {
             targets.ReleasePreservedWorld();
@@ -45,7 +48,10 @@ internal partial class GameScene
         _deviceRetryAdmissionReleased = false;
         DevTools.TransitionTelemetry.BeginTransition();
         targets.DiagnosticCandidateResize = static (ow, oh, nw, nh) =>
+        {
             DevTools.DeviceAdapterControl.Event("resize-rejected", ((long)ow << 32) | (uint)oh, ((long)nw << 32) | (uint)nh);
+            DevTools.DeviceAdapterControl.Cancel("candidate-ready", "resize");
+        };
         if (DevTools.DeviceAdapterControl.NoPrevious)
         {
             targets.ReleasePreservedWorld();
@@ -168,7 +174,9 @@ internal partial class GameScene
             FrameStats.End(FramePhase.Lights);
             complete = CompleteArtFrame(!WorldFrameReadiness.Incomplete);
 #if CUO_DEVTOOLS
-            if (complete) complete = DevTools.DeviceAdapterControl.Poll("compatibility-ready");
+            if (complete && !_deviceCompatibilityReleased)
+                _deviceCompatibilityReleased = DevTools.DeviceAdapterControl.Poll("compatibility-ready");
+            complete &= _deviceCompatibilityReleased;
             complete &= !DevTools.DeviceAdapterControl.Incomplete;
 #endif
         }

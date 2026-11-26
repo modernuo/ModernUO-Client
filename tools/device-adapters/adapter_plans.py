@@ -190,7 +190,10 @@ def prepare_runs(job,pack,out,config):
                 env['CUO_DEVICE_PAUSE']+=',before-tier'
                 lines+=['devicebarrier before-tier','setting quality low']
                 release_policy='lower-tier'
-            lines+=['wait 18','setting world_renderer']
+            if name=='deadline':
+                # Once expiry has been observed, this arm has no recovery to wait for.
+                lines=['setting quality high','wait 3']+pressure(pages)+['wait 3']
+            else:lines+=['wait 18','setting world_renderer']
             add('retry-'+name,lines,70,renderer='auto',env=env,release_policy=release_policy,
                 expected_exit_codes=[0xDEAF] if name=='fail-twice' else [0])
         equipment_env=dict(common,CUO_DEVICE_EQUIPMENT='1',CUO_DEVICE_EQUIPMENT_OUT='{out}/equipment.csv',
