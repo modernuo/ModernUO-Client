@@ -9515,3 +9515,44 @@ absolute ms are p50 per frame at the stated size. Jobs bench-001107/1108/1111/11
   art/hue/profile resolution. No new retained buffers or inspected per-frame allocations; frame
   cost unmeasured. Revisit with an authorized paired sustained-effects measurement. Perf opportunities:
   none newly established. No pushes or merges.
+
+## GPU / Legacy rainbow/tree fix round 2 (2026-11-25)
+
+- Start `6616dad46`, branch `bg/gpu-parity`; code correction `31a327c44`. Paired shot base
+  stays `1e6a7bfcf`. Resolves both Important findings in the round-two rainbow review.
+- Constrain opaque Static body promotion with exact retained-depth tie checks. Earlier opaque
+  Static bodies at the same depth move together; any earlier retained blocker remains in the
+  prefix for later bodies at that depth. Static shadows remain late at +.25. Nonopaque Static,
+  Multi (including the custom-house -.01 shift), main/late effects and source-attached effects
+  retain their tie order. Item/Mobile/Land predecessors conservatively stop promotion because
+  their extracts/geometry can emit independently offset depths. Effects still never write depth.
+- A global minimum-depth frontier was rejected: an earlier farther tree or no-write effect
+  would block later nearer trees and leave the original exposure. Exact ties preserve near
+  rays in a stack straddling the tree. No routing, GPU key/shader or geometric-depth changes.
+- Static.GetDrawHue is the shared effective hue/partial-hue resolver for DrawParts and opacity.
+  Highlight, out-of-range and death tint correctly replace a stored spectral hue with an opaque
+  hue; precedence, fade and shader-CoT exclusions remain. No duplicate classification rule.
+- Production-submission regression proof on baseline: 9 failed / 1 passed across the 10 review
+  cases. Coverage includes both Multi/Static orders, intervening depths, main/source effect
+  ties, exact retained-shadow ties and all three hue replacements. Existing pixel cases now
+  also cover an earlier farther opaque tree and straddling effects in both lists.
+- Final full Release ClassicUO suite: 9,420 passed / 12 skipped / 0 failed, 9,432 total, 4m36s.
+  Includes all 56 parity cases (6 parked skips). A preliminary superseded-frontier full pass
+  (4m33s) is retained separately and is not final-source proof. Intermediate focused shadow
+  expectation failures are retained; the final full run used freshly compiled final source/tests.
+  Both explicit Release variants CuoDevTools=true/false build with zero errors. Converter full
+  suite: 167 passed / 1 skipped / 0 failed, 168 total, 1m44s. Existing warnings only; agentnice
+  and the 8GB heap cap used throughout. No write-budget regeneration or allocation-test changes.
+- Isolated correctness publish: Release devtools win-x64 JIT, code commit `31a327c44`; all
+  40 files hash-stamped and verified. FNA3D/SDL natives match the unchanged AOT base. No timing
+  comparison. The coordinator cancelled bench-001480; replacement scripts/artifact manifests
+  are isolated under state repo `measure/gpu-parity-fixes/tree-r2-jobs/`. Workload, analyzers,
+  recovery and validation match the cancelled job: 72 shots, 108 comparisons, both locations,
+  both renderers and repeats, plus split/web and dedicated lightning. Offline 36-capture
+  fixture and 8 malformed-fixture rejections pass. Job ID and visual next steps are in the
+  state handoff; submit without waiting. Read-only final review has no Important findings.
+- Accepted costs: candidate prefix/effect scans on both replays can be quadratic in late-list
+  length; CPU cost unmeasured. No new buffers, retained memory (0MB added), or inspected per-frame
+  allocations. No performance claim; revisit a pooled depth index only with an authorized paired
+  sustained-effects measurement. Perf opportunities: none newly established. Quiet timing stays
+  parked. Scratch artifacts/logs use the existing queue folder, `gpu-parity-fixes/tree-r2-*`.
