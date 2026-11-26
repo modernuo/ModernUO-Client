@@ -876,20 +876,6 @@ namespace ClassicUO.Game.Scenes
             _renderLists.Add(obj, isTransparent || obj.AlphaHue != byte.MaxValue);
         }
 
-        private unsafe bool AddTileToRenderList(
-            GameObject obj,
-            bool useObjectHandles,
-            int maxZ,
-            Chunk chunk,
-            bool skipBaked = false,
-            bool forcePosition = false,
-            bool single = false,
-            bool mergeTile = false
-        )
-        {
-            return AddTileToRenderListCore<NormalTraversal>(obj, useObjectHandles, maxZ, chunk, skipBaked, forcePosition, single, mergeTile);
-        }
-
         private unsafe bool AddTileToRenderListCore<TTraversal>(
             GameObject obj,
             bool useObjectHandles,

@@ -9,6 +9,24 @@ namespace ClassicUO.UnitTests.Diagnostics;
 
 public sealed class DeviceTraversalTests
 {
+    [Fact]
+    public void Diagnostic_Mesh_Trace_Requires_An_Actually_Submitted_Layer()
+    {
+        string directory = AppContext.BaseDirectory;
+        const string file = "src/ClassicUO.Client/Game/Scenes/RenderLists.cs";
+        while (!File.Exists(Path.Combine(directory, file)))
+            directory = Directory.GetParent(directory)?.FullName ?? throw new InvalidOperationException("Repository not found");
+        var tree = CSharpSyntaxTree.ParseText(File.ReadAllText(Path.Combine(directory, file)),
+            new CSharpParseOptions(preprocessorSymbols: new[] { "CUO_DEVTOOLS" }));
+        var method = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>()
+            .Single(m => m.Identifier.ValueText == "DrawMeshLayersDiagnostic");
+        var record = Assert.Single(method.DescendantNodes().OfType<InvocationExpressionSyntax>()
+            .Where(i => i.Expression.ToString() == "DeviceFixture.RecordLegacyMesh"));
+        var guard = Assert.IsType<IfStatementSyntax>(record.Parent.Parent);
+        Assert.Equal("submitted > 0", guard.Condition.ToString());
+        Assert.Contains("int submitted = DrawMeshLayer", method.ToFullString());
+    }
+
     [Theory]
     [InlineData("src/ClassicUO.Client/Game/Scenes/RenderLists.cs", "DrawWorldRenderListNormal", "DeviceFixture")]
     [InlineData("src/ClassicUO.Client/Game/Scenes/RenderLists.cs", "HasWorldEffectsNormal", "DeviceFixture")]

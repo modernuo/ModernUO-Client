@@ -350,19 +350,14 @@ namespace ClassicUO.Game.Scenes
                     mesh.Statics.BuildVisibleIndices();
             }
 
-#if CUO_DEVTOOLS
-            if (DeviceFixture.InstrumentLegacyTraversal)
-                foreach (var chunk in visibleChunks)
-                {
-                    DeviceFixture.RecordLegacyMesh(chunk.Mesh.Land);
-                    DeviceFixture.RecordLegacyMesh(chunk.Mesh.Statics);
-                }
-#endif
-
             // Draw chunk mesh land tiles from GPU buffers with per-frame visibility
             batcher.SetWorldOffset(offsetX, offsetY);
-            foreach (var chunk in visibleChunks)
-                result += DrawMeshLayer(batcher, chunk.Mesh.Land);
+#if CUO_DEVTOOLS
+            if (DeviceFixture.InstrumentLegacyTraversal) result += DrawMeshLayersDiagnostic(batcher, visibleChunks, true);
+            else
+#endif
+                foreach (var chunk in visibleChunks)
+                    result += DrawMeshLayer(batcher, chunk.Mesh.Land);
             batcher.ResetWorldOffset();
 
             // legacy_instanced_sprites: the lists from here are the world (the mesh layers draw from GPU buffers); the finally clears it
@@ -376,8 +371,12 @@ namespace ClassicUO.Game.Scenes
 
                 // Draw chunk mesh statics from GPU buffers with per-frame visibility
                 batcher.SetWorldOffset(offsetX, offsetY);
-                foreach (var chunk in visibleChunks)
-                    result += DrawMeshLayer(batcher, chunk.Mesh.Statics);
+#if CUO_DEVTOOLS
+                if (DeviceFixture.InstrumentLegacyTraversal) result += DrawMeshLayersDiagnostic(batcher, visibleChunks, false);
+                else
+#endif
+                    foreach (var chunk in visibleChunks)
+                        result += DrawMeshLayer(batcher, chunk.Mesh.Statics);
                 batcher.ResetWorldOffset();
 
                 // Draw excluded statics + animations + effects. T7b: mobiles and items through the sink, at the same list position
@@ -657,6 +656,21 @@ namespace ClassicUO.Game.Scenes
 
             return done;
         }
+
+#if CUO_DEVTOOLS
+        private static int DrawMeshLayersDiagnostic(UltimaBatcher2D batcher, List<Chunk> chunks, bool land)
+        {
+            int total = 0;
+            foreach (var chunk in chunks)
+            {
+                var layer = land ? chunk.Mesh.Land : chunk.Mesh.Statics;
+                int submitted = DrawMeshLayer(batcher, layer);
+                if (submitted > 0) DeviceFixture.RecordLegacyMesh(layer);
+                total += submitted;
+            }
+            return total;
+        }
+#endif
 
         private static int DrawMeshLayer(UltimaBatcher2D batcher, MeshLayer layer)
         {
