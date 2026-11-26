@@ -38,9 +38,11 @@ internal static class EffectMobileOrder
             else multiple |= firstOwner != strip.Owner;
         }
         if (firstOwner == 0) return original;
-        foreach (ref readonly var strip in strips)
+        int cursor = 0;
+        ReadOnlySpan<EffectOrderPiece> unit;
+        while (!(unit = NextRelevantUnit(strips, ref cursor, firstOwner, multiple, bounds)).IsEmpty)
+        foreach (ref readonly var strip in unit)
         {
-            if (!Relevant(strip.Owner, firstOwner, multiple, bounds, strips)) continue;
             bool front = MathF.Round(depth * 100f) > MathF.Round(strip.Anchor * 100f);
             uint endpoint = Key(strip.Depth, strip.TileX, strip.Rank);
             if (front)
@@ -58,14 +60,13 @@ internal static class EffectMobileOrder
         {
             // Every affected unit contributes its own closed envelope plus one quantum. A common
             // scalar/key must fit all of them, even when their anchors request the same side.
-            foreach (ref readonly var unit in strips)
+            cursor = 0;
+            while (!(unit = NextRelevantUnit(strips, ref cursor, firstOwner, true, bounds)).IsEmpty)
             {
-                if (!Relevant(unit.Owner, firstOwner, true, bounds, strips)) continue;
                 float min = float.PositiveInfinity, max = float.NegativeInfinity;
                 uint minKey = uint.MaxValue, maxKey = 0;
-                foreach (ref readonly var part in strips)
+                foreach (ref readonly var part in unit)
                 {
-                    if (part.Owner != unit.Owner) continue;
                     min = Math.Min(min, part.Depth);
                     max = Math.Max(max, part.Depth);
                     uint partKey = Key(part.Depth, part.TileX, part.Rank);
@@ -86,16 +87,18 @@ internal static class EffectMobileOrder
         float adjusted = gpu ? (MathF.Round(depth * 100f) + unchecked((int)(key >> 7) - (int)(original.Key >> 7))) / 100f : scalar;
         var result = new EffectOrderResult(adjusted, gpu ? key : Key(adjusted, x, 7), EffectOrderDecision.Adjusted);
         // Saturation can make the single key step ineffective. Never search farther outside the endpoint.
-        foreach (ref readonly var strip in strips)
+        cursor = 0;
+        while (!(unit = NextRelevantUnit(strips, ref cursor, firstOwner, multiple, bounds)).IsEmpty)
+        foreach (ref readonly var strip in unit)
         {
-            if (!Relevant(strip.Owner, firstOwner, multiple, bounds, strips)) continue;
             bool front = MathF.Round(depth * 100f) > MathF.Round(strip.Anchor * 100f);
             if (Passes(result, strip, gpu, camera) != front || gpu && front && Window(result.Key, camera) >= Window(Key(strip.Depth, strip.TileX, strip.Rank), camera))
                 return original with { Decision = EffectOrderDecision.ClampBlocked };
         }
-        foreach (ref readonly var strip in strips)
+        cursor = 0;
+        while (!(unit = NextRelevantUnit(strips, ref cursor, firstOwner, multiple, bounds)).IsEmpty)
+        foreach (ref readonly var strip in unit)
         {
-            if (!Relevant(strip.Owner, firstOwner, multiple, bounds, strips)) continue;
             // The coordinator permits exactly one quantum past either endpoint. Any scenery
             // winner changed inside that tiny gap blocks the move; bounds are conservative.
             bool behind = MathF.Round(depth * 100f) <= MathF.Round(strip.Anchor * 100f);
@@ -112,11 +115,26 @@ internal static class EffectMobileOrder
 
     }
 
-    private static bool Relevant(int owner, int firstOwner, bool multiple, Rectangle bounds, ReadOnlySpan<EffectOrderPiece> strips)
+    // EffectMobileFrame appends all pieces of each mobile together, once per draw. Walk those
+    // units instead of searching the full frame for each piece (quadratic per effect in crowds).
+    private static ReadOnlySpan<EffectOrderPiece> NextRelevantUnit(ReadOnlySpan<EffectOrderPiece> strips, scoped ref int cursor,
+        int firstOwner, bool multiple, Rectangle bounds)
     {
-        if (!multiple) return owner == firstOwner;
-        foreach (ref readonly var piece in strips)
-            if (piece.Owner == owner && bounds.Intersects(piece.Bounds)) return true;
-        return false;
+        while (cursor < strips.Length)
+        {
+            var remaining = strips[cursor..];
+            int owner = remaining[0].Owner, count = 1;
+            while (count < remaining.Length && remaining[count].Owner == owner) count++;
+            var unit = remaining[..count];
+            cursor += count;
+            if (!multiple)
+            {
+                if (owner == firstOwner) return unit;
+                continue;
+            }
+            foreach (ref readonly var piece in unit)
+                if (bounds.Intersects(piece.Bounds)) return unit;
+        }
+        return default;
     }
 }

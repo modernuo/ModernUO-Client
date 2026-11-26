@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using ClassicUO.Game.Scenes;
 using ClassicUO.Game;
 using Microsoft.Xna.Framework;
@@ -12,6 +13,78 @@ public class EffectMobileOrderTests
 {
     private static readonly Rectangle Bounds = new(0, 0, 40, 80);
     private static EffectOrderPiece Piece(float d, int owner = 1, int x = 100) => new(Bounds, d, x, 7, owner, 202.28f);
+
+    [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(false, false, true)]
+    [InlineData(false, true, false)]
+    [InlineData(false, true, true)]
+    [InlineData(true, false, false)]
+    [InlineData(true, false, true)]
+    [InlineData(true, true, false)]
+    [InlineData(true, true, true)]
+    public void ThousandEffectsInDenseMobileFrameCompleteWithinBound(bool gpu, bool scattered, bool enabled)
+    {
+        var frame = new EffectMobileFrame();
+        bool? previous = EffectMobileOrder.OverrideForTests;
+        frame.Begin(gpu, BakeJob.CameraDepthKey(200));
+        try
+        {
+            EffectMobileOrder.OverrideForTests = enabled;
+            // Like the stalled dense scene: ~1800 mobiles, each with body/equipment strips.
+            for (int mobile = 0; mobile < 1800; mobile++)
+            {
+                int tx = mobile % 45 - 22, ty = mobile / 45 - 20;
+                int x = (tx - ty) * 22, y = (tx + ty) * 22;
+                float depth = 200.28f + tx + ty;
+                if (gpu)
+                {
+                    var entries = new SpriteInstance[8];
+                    for (int part = 0; part < entries.Length; part++)
+                        entries[part] = new SpriteInstance { X = (short)x, Y = (short)y,
+                            Whf = SpriteInstance.PackWhf(80, 160, 0),
+                            Depth = EffectMobileOrder.Key(depth + part * 2, 100 + tx, 7) };
+                    frame.CollectGpu(entries, 0, 0, mobile + 1, 100 + tx, depth);
+                }
+                else
+                {
+                    var entries = new MobileFrameCache.LegacyEntry[8];
+                    for (int part = 0; part < entries.Length; part++)
+                        entries[part] = new() { Kind = 1, Add = part * 2,
+                            Source = new Rectangle(0, 0, 80, 160), Hue = Vector3.One };
+                    frame.CollectLegacy(entries, x, y, mobile + 1, 100 + tx, depth - 1);
+                }
+            }
+            Assert.Equal(14400, frame.Strips.Length);
+            var timer = Stopwatch.StartNew();
+            // Bound the cold pass too; measure allocations after all paths have warmed.
+            for (int pass = 0; pass < 2; pass++)
+            {
+                timer.Restart();
+                int changed = 0;
+                long before = GC.GetAllocatedBytesForCurrentThread();
+                for (int effect = 0; effect < 1000; effect++)
+                {
+                    int tx = scattered ? effect % 25 - 12 : 0;
+                    int ty = scattered ? effect / 25 % 25 - 12 : 0;
+                    var result = frame.Apply(new Rectangle((tx - ty) * 22, (tx + ty) * 22, 40, 80),
+                        199.79f + tx + ty, 100 + tx);
+                    if (result.Decision != EffectOrderDecision.Unchanged) changed++;
+                    // Check inside the loop so the unfixed regression fails without finishing the slow batch.
+                    if (timer.Elapsed >= TimeSpan.FromSeconds(5))
+                        Assert.Fail($"Only {effect + 1}/1000 effects completed in {timer.Elapsed}");
+                }
+                long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+                Assert.Equal(enabled ? 1000 : 0, changed);
+                if (pass != 0) Assert.Equal(0, allocated);
+            }
+        }
+        finally
+        {
+            EffectMobileFrame.End();
+            EffectMobileOrder.OverrideForTests = previous;
+        }
+    }
 
     [Fact]
     public void OrderedEffectMarkerDoesNotAliasOtherCornerLayouts()
@@ -81,6 +154,24 @@ public class EffectMobileOrderTests
         var conflict = EffectMobileOrder.Resolve(Bounds, 201.79f, 100, two, [], true, gpu, 0);
         Assert.Equal(EffectOrderDecision.MultiMobileConflict, conflict.Decision);
         Assert.Equal(201.79f, conflict.Depth);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RelevantUnitIncludesItsNonIntersectingPartsAndSkipsOtherUnits(bool gpu)
+    {
+        var outside = new Rectangle(1000, 1000, 40, 80);
+        EffectOrderPiece[] strips = [Piece(200.28f), Piece(202.28f) with { Bounds = outside },
+            Piece(200.28f, 2) with { Bounds = outside }, Piece(202.28f, 2),
+            Piece(201.28f, 3) with { Bounds = outside, Anchor = 200.28f }];
+        var result = EffectMobileOrder.Resolve(Bounds, 201.79f, 100, strips, [], true, gpu, 0);
+        Assert.Equal(EffectOrderDecision.Adjusted, result.Decision);
+        Assert.Equal(gpu ? EffectMobileOrder.Key(200.28f, 100, 7) - 1 : EffectMobileOrder.Key(200.27f, 100, 7), result.Key);
+        Assert.False(EffectMobileOrder.Passes(result, strips[0], gpu, 0));
+        Assert.False(EffectMobileOrder.Passes(result, strips[1], gpu, 0));
+        Assert.False(EffectMobileOrder.Passes(result, strips[2], gpu, 0));
+        Assert.False(EffectMobileOrder.Passes(result, strips[3], gpu, 0));
     }
 
     [Fact]
