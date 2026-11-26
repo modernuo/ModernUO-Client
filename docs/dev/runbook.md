@@ -550,21 +550,33 @@ and pipeline overhead need device measurements. Active Legacy sprites use existi
 of instance/resident runs, increasing upload cost while preserving the off instance ABI.
 
 GEO/depth_model, MSAA >1, non-Color world targets, unavailable R32F and refused feature resources
-report an effective-off reason and use the old path. The saved preference is retained. Off binds
-no surface and uses the original shader entry points. No empty-candidate pass shortcut is enabled.
+report an effective-off reason and use the old path. Legacy clipping currently requires FNA3D's
+SDL_GPU backend, where native color/depth attachments can be validated; D3D11/OpenGL are refused
+before attempting the extra target. The saved preference is retained. Allocation failures cache
+the complete reason until the switch is toggled off. Off binds no surface and uses the original
+shader entry points. No empty-candidate pass shortcut is enabled. Preparation and cleanup are
+gated at world boundaries, but shared per-sprite and flush paths still read the land flag; the
+strict requirement of no additional inactive work remains open.
 
 Developer checker `CUO_LAND_CLIP_CHECK=1|every|N` prints `[land-clip-check]` summaries (first frame,
-then every 300 frames, every frame, or N frames respectively). It checks immutable GPU object,
-baked/frame-table/translucent/override/blend inputs around submission, Legacy object list/depth/
-mesh inputs around drawing, and that quad metadata never alters geometry/depth/UV/hue/normal
-bytes. It does not replay extraction, animation or RNG. Counts are cumulative submitted land-cut
-candidates; they are not readback counts of discarded fragments. Checker-off steady allocation,
-framebuffer identity, actual cuts and timing still require the consolidated device batch.
+then every 300 frames, every frame, or N frames respectively). Contained Conditional hooks compare
+live GPU draw ordinals/counts/uniform ranges, shader/depth/blend policy, storage/sampler arguments
+and anchor uploads against the same immutable frame. Exact used table/translucent/run/override
+bytes and non-land instances supplement the command reference. Legacy records emitted vertices
+before q stamping and compares actual upload slices, textures and independent object policies;
+mesh runs are compared with their source ranges. Separate land/surface/object phases require the
+completed surface during object draws. GEO is unsupported and skips the key-mode queue invariant.
+No extract, animation or RNG replay occurs. Hook mutation tests remove each essential compiled
+call site separately, including both recording and object SetLandClip roles. Artifact tests follow
+the SPIR-V surface fetch through epsilon comparison to fragment rejection. Counts describe
+predicate candidates, not readback counts of discarded fragments. Actual pixels, driver execution,
+framebuffer identity and warmed alloc/frame plus GC counts remain consolidated device gates.
 
-Shadow integration interface: projected shadows bypass the body's q predicate and retain their
-original object tests/order/bias. `GameScene` owns `_landSurface` and `_landClipActive` for Legacy;
-GPU receives `WorldRenderer.LandSurfaceTarget`, guarded by `Renderer.LandClipActive`, and exposes
-`Renderer.LandSurfaceCameraQ`. Consume only the completed image from the current world frame,
-never a held/failed candidate or an image still bound for writing. The sibling shadow-order pass
-owns land receiver/footprint ordering against objects. Exact historical land-key shadow rejection
-cannot be recovered from q alone and remains an owner acceptance question.
+Shadow integration interface: with clipping effective, shadows use their caster's physical q,
+the same predicate as the body. A foreground hill cuts the shadow, and it cannot darken land
+in front of its caster. `LandSurfaceClip.ShadowCasterAnchor` exposes this interim receiver for
+shadow-order phase 2b to replace with a footprint receiver. Projection, object tests, submission
+order and bias retain their existing policies. `GameScene` owns `_landSurface` and
+`_landClipActive` for Legacy; GPU receives `WorldRenderer.LandSurfaceTarget`, guarded by
+`Renderer.LandClipActive`, and exposes `Renderer.LandSurfaceCameraQ`. Consume only the completed
+image from the current world frame, never a held/failed candidate or an image bound for writing.
