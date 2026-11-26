@@ -552,8 +552,10 @@ of instance/resident runs, increasing upload cost while preserving the off insta
 GEO/depth_model, MSAA >1, non-Color world targets, unavailable R32F and refused feature resources
 report an effective-off reason and use the old path. Legacy clipping currently requires FNA3D's
 SDL_GPU backend, where native color/depth attachments can be validated; D3D11/OpenGL are refused
-before attempting the extra target. The saved preference is retained. Allocation failures cache
-the complete reason until the switch is toggled off. Off binds no surface and uses the original
+before attempting the extra target. The saved preference is retained. Legacy allocation failures cache
+the complete reason until the switch is toggled off. Native GPU failures remain latched through
+ordinary host frames while the request is unchanged; dimensions, format, depth, samples or preference
+changes invalidate the latch. A replacement device has a new renderer. Off binds no surface and uses the original
 compiled shader programs. Regenerate the FNA effect with the bundled fxc 9.29.952.3111 and `/O3`;
 newer compilers change the original pixel programs. `LegacyShaderIdentityTests` pins the complete
 original vertex/pixel blobs, including CTAB, by technique and pass against the pre-feature hashes.
@@ -561,7 +563,10 @@ No empty-candidate pass shortcut is enabled. The host reads the preference once 
 boundary, resolves refusal and carries a shared value-type submission through capture, effects,
 preview, world payload, upload and native drawing. Standalone renderers select at their own frame
 entry. A later GPU resource refusal uses ordinary submission, and FNA overlay replay follows that
-actual outcome. Inactive sprites and binds call the original methods directly.
+actual outcome. Window swapchain acquisition follows page uploads: a continuing or newly set art hold
+submits uploads without presenting, and a hold released by that upload draws in the same frame.
+Window land draw resources resolve after acquisition supplies the actual target dimensions.
+Inactive sprites and binds call the original methods directly.
 Ordinary batcher quad/instance/resident code, Flush and End contain no land hooks. Active
 EndLandClip performs teardown outside ordinary End. Active blend pipelines have their own cache.
 
