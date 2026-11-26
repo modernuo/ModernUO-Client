@@ -34,6 +34,36 @@ namespace ClassicUO.UnitTests.Renderer
                     "OpDecorate BuiltIn FragDepth would replace vertex-generated object depth");
         }
 
+        [Fact]
+        public void ShadowUsesTheSameSurfacePredicateAsItsCaster()
+        {
+            string root = AppContext.BaseDirectory;
+            while (!File.Exists(Path.Combine(root, "ClassicUO.sln"))) root = Directory.GetParent(root)!.FullName;
+            string gpu = File.ReadAllText(Path.Combine(root, "src/Uo.Render/Shaders/sprite.hlsl"));
+            string legacy = File.ReadAllText(Path.Combine(root, "src/ClassicUO.Renderer/shaders/IsometricWorld.fx"));
+            string gpuCut = gpu.Split("float4 PSMain(VSOut i)")[1].Split("#endif")[0];
+            string legacyCut = legacy.Split("float4 PixelShaderLandClip(")[1].Split("technique HueLandClipTechnique")[0];
+            Assert.Contains("discard", gpuCut);
+            Assert.Contains("discard", legacyCut);
+            Assert.DoesNotContain("MODE_SHADOW", gpuCut);
+            Assert.DoesNotContain("SHADOW", legacyCut);
+        }
+
+        [Fact]
+        public void PromotedObjectTestKeyStaysIndependentOfTheLandVariant()
+        {
+            string root = ClassicUO.UnitTests.Ecs.WriteSiteScanner.FindRepoRoot();
+            string source = File.ReadAllText(Path.Combine(root, "src/Uo.Render/Shaders/sprite.hlsl")).Replace("\r", "");
+            string key = source.Split("uint testDepth = inst.depth;")[1].Split("float depth =")[0];
+            Assert.Equal(@"
+    if (Pass != 0 && !orderedEffect && mode != MODE_SHADOW && (blendLo != 0 || (lbits & LIGHT_ADDITIVE) != 0 || (LateOpaqueFirst != 0 && (flags & FLAG_ZTEST) == 0)))
+        testDepth |= 127u;
+    ".Replace("\r", ""), key);
+            string land = source.Split("float depth = 0.5 - (float)(int)(testDepth - CamDepth) * DepthScale;")[1].Split("o.pos =")[0];
+            Assert.Equal(1, land.Split("depth =").Length - 1);
+            Assert.Contains("#ifdef LAND_SURFACE\n    depth =", land);
+        }
+
         private static IEnumerable<uint[]> Instructions(string resource)
         {
             using var stream = typeof(Uo.Render.Renderer).Assembly.GetManifestResourceStream(resource);

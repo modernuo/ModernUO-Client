@@ -443,9 +443,9 @@ float4 PixelShaderLandSurface(PS_LAND_INPUT i) : COLOR0
 
 float4 PixelShaderLandClip(PS_LAND_INPUT i) : COLOR0
 {
-    // Shadows retain their projected geometry, strict object test and inherited bias.
-    // bg/shadow-order owns their receiver/order policy; they never use a body anchor.
-    if (i.TexCoord.z < 0.0 && int(i.Hue.y) != SHADOW)
+    // Interim shadow rule: q is the caster's physical anchor, shared with its body.
+    // bg/shadow-order phase 2b replaces that anchor with the footprint receiver.
+    if (i.TexCoord.z < 0.0)
     {
         float2 uv = i.PixelPos.xy * float2(0.5, -0.5) + 0.5;
         float q = tex2D(LandSampler, uv).r;

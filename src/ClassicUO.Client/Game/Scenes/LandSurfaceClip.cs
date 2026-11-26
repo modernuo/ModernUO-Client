@@ -40,6 +40,9 @@ namespace ClassicUO.Game.Scenes
 
         // X/Y identify the north corner; sprite bases lie at the tile centre (+1).
         // Elevation cancels out of q. Only the horizontal walk/effect offset contributes.
+        // Phase 2b replaces this receiver; shadows currently use the body's physical anchor.
+        public static float ShadowCasterAnchor(GameObject caster) => Anchor(caster);
+
         public static float Anchor(GameObject obj) => obj.X + obj.Y + 1f + obj.ScreenOffset.Y / 22f;
     }
 }

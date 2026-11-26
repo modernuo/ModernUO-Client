@@ -569,7 +569,7 @@ namespace ClassicUO.Game.Scenes
 #endif
             int start = _dynamicCount;
             try { return DrawObjectCore(batcher, obj, depth, shadowOnly); }
-            finally { if (obj is not GameEffect) StampLandAnchors(start, _dynamicCount - start, LandSurfaceClip.Anchor(obj)); }
+            finally { if (obj is not GameEffect) StampLandAnchors(start, _dynamicCount - start, shadowOnly ? LandSurfaceClip.ShadowCasterAnchor(obj) : LandSurfaceClip.Anchor(obj)); }
         }
 
         private bool DrawObjectCore(UltimaBatcher2D batcher, GameObject obj, float depth, bool shadowOnly)

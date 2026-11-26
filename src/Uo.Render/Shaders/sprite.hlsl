@@ -770,12 +770,10 @@ float GeoDepth(VSOut i)
 float4 PSMain(VSOut i) : SV_Target
 {
 #if defined(LAND_CLIP) && !defined(LAND_SURFACE)
-    // Point fetch in target pixels; shadows sit on land with their inherited object test/bias.
-    if (((i.hueFlags.y >> 12) & 0xFu) != MODE_SHADOW)
-    {
-        float surface = LandSurface.Load(int3((int2)i.pos.xy, 0));
-        if (surface > i.landQ + 1.0 / 256.0) discard;
-    }
+    // Interim shadow receiver is its caster anchor, supplied in LandAnchors like its body.
+    // bg/shadow-order phase 2b swaps that anchor; projection and object test/bias stay above.
+    float surface = LandSurface.Load(int3((int2)i.pos.xy, 0));
+    if (surface > i.landQ + 1.0 / 256.0) discard;
 #endif
     float cotAlpha = CotAlpha(i.pos, i.cot);
     if (i.hueFlags.y & FLAG_INDEXED)

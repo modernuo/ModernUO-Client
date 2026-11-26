@@ -854,7 +854,7 @@ namespace ClassicUO.Game.Scenes
                         {
                             // Shadows keep their key; preparing their unused shape would repeat the tile's Land scan.
                             if (opaquePass == true) LegacyGeoDepth.BeginView(batcher, obj);
-                            if (opaquePass == true && batcher.LandClipOn) batcher.BeginLandAnchor(LandSurfaceClip.Anchor(obj));
+                            if (batcher.LandClipOn) batcher.BeginLandAnchor(opaquePass == false ? LandSurfaceClip.ShadowCasterAnchor(obj) : LandSurfaceClip.Anchor(obj));
                             try
                             {
                                 drawn = ((Static)obj).DrawParts(batcher, obj.RealScreenPosition.X, obj.RealScreenPosition.Y,

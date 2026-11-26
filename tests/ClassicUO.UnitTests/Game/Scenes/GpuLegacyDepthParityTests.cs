@@ -908,7 +908,9 @@ public sealed class GpuLegacyDepthParityTests : IDisposable
         Assert.Equal(new[] { SpriteCaptureMode.Normal, SpriteCaptureMode.Normal, SpriteCaptureMode.Shadow }, on.Modes);
         Assert.Equal(201, on.LandAnchors[0]);
         Assert.Equal(1, on.LandAnchors[1]);
-        Assert.True(float.IsNaN(on.LandAnchors[2]));
+        Assert.Equal(LandSurfaceClip.Anchor(tree), on.LandAnchors[2]);
+        Assert.False(LandSurface.Visible(true, 202, on.LandAnchors[2])); // hill in front
+        Assert.True(LandSurface.Visible(true, 200, on.LandAnchors[2])); // open land
     }
 
     [Theory]
