@@ -346,6 +346,13 @@ class EvidenceTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.api['transition_rows'](self.root)
 
+    def test_stale_light_is_rejected_for_shown_and_held_complete_frames(self):
+        for held in (0,1):
+            rows=self.make_transitions();rows[1].update(light_generation=0,held=held,present=1-held)
+            self.write_csv(self.root/'transitions.csv',rows)
+            with self.assertRaisesRegex(ValueError,'content epochs'):
+                self.api['transition_rows'](self.root)
+
     def test_default_matrices_are_concrete_capped_and_fit_budgets(self):
         planner=runpy.run_path(str(HERE/'adapter_plans.py'))
         runtime=runpy.run_path(str(HERE/'adapter_runtime.py'))

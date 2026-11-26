@@ -238,6 +238,9 @@ def transition_rows(root):
             missing=integer(row,'missing')
             need(missing>=-1 and (missing!=-1 or row['demand_complete']=='0'),'invalid incomplete-demand sentinel')
             need(number(row,'monotonic_frequency')>0,'absolute monotonic frequency absent')
+            if not flags[2] and (flags[0] or row['world_complete']=='1'):
+                need(integer(row,'world_generation')==integer(row,'light_generation')>0,
+                     'presented world/light content epochs differ or were never produced')
             if flags[0] and row['effective_renderer'].lower()=='gpu':
                 need(row['world_complete']=='1','incomplete GPU content physically presented')
             need(row['saved_preference'].lower() in ('gpu','legacy','compatibility','auto','automatic'), 'saved preference missing')

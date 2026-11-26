@@ -20,6 +20,7 @@ internal sealed class TargetContentGenerations
     {
         if (target != null) _content.GetOrCreateValue(target).Generation = _frame;
     }
+    internal (long World, long Light) Observe(object world, object light) => (Read(world), Read(light));
     internal long Read(object target) => target != null && _content.TryGetValue(target, out var content) ? content.Generation : 0;
 }
 
@@ -157,8 +158,9 @@ internal static class TransitionTelemetry
         var outcome = pages?.ArtOutcome ?? default;
         int layers = pages?.Layers ?? 0;
         bool loading = targets.WorldLoading || targets.WorldRenderTarget == null || targets.LightRenderTarget == null;
+        var generations = Generations.Observe(targets.WorldRenderTarget, targets.LightRenderTarget);
         Timeline.Present(Stopwatch.GetTimestamp(), Settings.GlobalSettings.WorldRenderer, Settings.GlobalSettings.WorldRendererSetting,
-            Generations.Read(targets.WorldRenderTarget), Generations.Read(targets.LightRenderTarget),
+            generations.World, generations.Light,
             _shown && !loading, _held || (!_shown && !loading), loading,
             pages != null ? outcome.RequiredPages : game.ArtSurvey?.Demand.Count ?? 0, pages != null ? outcome.MissingPages : game.ArtSurvey?.Complete == false ? -1 : 0,
             _layers, layers, outcome.LiveBytes, pages?.RetiringBytes ?? 0, game.ArtRetry.FittingFrames,

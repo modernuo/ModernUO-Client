@@ -19,7 +19,8 @@ public sealed class DeviceTransitionTests
         Assert.Equal(previous, generations.Read(light));
         generations.BeginFrame();
         generations.Produced(world);
-        Assert.NotEqual(generations.Read(world), generations.Read(light));
+        var presented = generations.Observe(world, light);
+        Assert.NotEqual(presented.World, presented.Light);
         Assert.Equal(previous, generations.Read(light));
         generations.Produced(light);
         Assert.Equal(generations.Read(world), generations.Read(light));
