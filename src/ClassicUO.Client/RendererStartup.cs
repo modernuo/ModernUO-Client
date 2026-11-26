@@ -29,6 +29,14 @@ namespace ClassicUO
 
         /// <summary>The decision line, e.g. "auto: Gpu (SDL_GPU vulkan, NVIDIA GeForce RTX 3090 Ti)".</summary>
         public static string Summary { get; private set; } = "not decided";
+        public static string Status { get; private set; }
+
+        internal static void UseCompatibility(Uo.Render.ArtFallbackReason reason)
+        {
+            Settings.GlobalSettings.WorldRenderer = "legacy";
+            Status = RendererMessages.Status(reason);
+            Summary = $"{Mode.ToString().ToLowerInvariant()}: Compatibility ({reason})";
+        }
 
         public static void BeforeDevice()
         {

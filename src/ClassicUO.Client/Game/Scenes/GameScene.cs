@@ -331,6 +331,9 @@ namespace ClassicUO.Game.Scenes
 
             // a login that never reached its hold (disconnect): the warm-up collection must not wait for a later scene
             Map.MapWarmup.Cancel("game scene unloaded");
+            _artTargets?.EndWorldRecovery();
+            _compatibilityLoadingText?.Destroy();
+            _compatibilityLoadingText = null;
 
             // T9 S9: the house placement preview's record, when the scene goes while placing
             _world.Ecs.ReleasePreviews(this);
@@ -1551,6 +1554,8 @@ namespace ClassicUO.Game.Scenes
                 return false;
             }
 
+            Client.Game.ApplyPendingArtFallback(this, renderTargets);
+
 #if CUO_DEVTOOLS
             LegacyInstancedSprites.Summary();
 #endif
@@ -1599,7 +1604,7 @@ namespace ClassicUO.Game.Scenes
 
                 if (ready)
                 {
-                    DrawWorldGpu(batcher, ref matrix, renderTargets, gpu, hold);
+                    DrawWorldGpu(batcher, ref matrix, renderTargets, gpu, ref hold);
 
                     // ready = the world pass has everything near its view, and the client has loaded every chunk its walk
                     // visited (a chunk still in the ChunkLoadQueue has no dynamic objects or overrides yet)
@@ -1660,11 +1665,28 @@ namespace ClassicUO.Game.Scenes
                 }
 
                 renderTargets.WorldFade = ready ? _settle.Fade : 0f;
+                if (!hold)
+                {
+                    renderTargets.HasCompleteWorld = gpu.VisibleReady;
+                    renderTargets.WorldLoading = false;
+                }
+                else if (gpu.World?.Pages.ArtHeld == true && !renderTargets.HasCompleteWorld)
+                {
+                    _artTargets = renderTargets;
+                    renderTargets.WorldLoading = true;
+                }
+                if (gpu.World?.Pages.ArtHeld == true) VisualDue.Now(VisualSource.Scene);
+                FrameStats.WorldHeld = hold;
+                FrameStats.WorldShown = !hold;
             }
             else if (GpuDeviceLost.WorldSetupFailed)
             {
                 // the client exits at the end of this frame: no world, and never Legacy in its place
                 renderTargets.WorldFade = 0f;
+            }
+            else if (_artCompatibility.Active)
+            {
+                DrawArtCompatibility(batcher, ref matrix, renderTargets);
             }
             else
             {
@@ -1685,6 +1707,7 @@ namespace ClassicUO.Game.Scenes
 
                 _settleTarget = renderTargets.WorldRenderTarget;
                 renderTargets.WorldFade = 1f;
+                renderTargets.HasCompleteWorld = true;
                 FrameStats.Set(FrameCounter.GpuInstances, 0);
                 FrameStats.Set(FrameCounter.GpuDynamic, 0);
                 FrameStats.Set(FrameCounter.GpuOverrides, 0);
@@ -1969,6 +1992,7 @@ namespace ClassicUO.Game.Scenes
 
         public override void DrawUI(UltimaBatcher2D batcher)
         {
+            DrawArtLoading(batcher);
             _healthLinesManager.Draw(batcher, 0f);
 
             if (!UIManager.IsMouseOverWorld)

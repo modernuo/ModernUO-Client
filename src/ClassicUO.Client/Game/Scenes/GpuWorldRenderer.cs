@@ -60,6 +60,12 @@ namespace ClassicUO.Game.Scenes
         }
 
         public WorldRenderer World => _world;
+        internal static long ArtSteadyBytes => GraphicsTiers.Detect(Settings.GlobalSettings) switch
+        {
+            QualityTier.Low => ArtAllowance.LowSteadyBytes,
+            QualityTier.High => ArtAllowance.HighSteadyBytes,
+            _ => ArtAllowance.MediumSteadyBytes
+        };
 
         private DynamicResidency _residency;
 
@@ -279,12 +285,17 @@ namespace ClassicUO.Game.Scenes
                     // their ceiling, 24 layers (256 MiB): every login filled 12 by frame 15 (GrowthPolicy.ArtLayersStart).
                     // CUO_GPU_GROW=0 starts at the ceilings (the old fixed sizes, for A/B).
                     Layers = GrowOnDemand ? GrowthPolicy.ArtLayersStart : GrowthPolicy.ArtLayersMax,
-                    LayersMax = GrowthPolicy.ArtLayersMax,
+                    LayersMax = Settings.GlobalSettings.GpuArtStarvation ? ArtAllowance.ValidatedLayerLimit : GrowthPolicy.ArtLayersMax,
+                    ArtSteadyBytes = Settings.GlobalSettings.GpuArtStarvation ? ArtSteadyBytes : 0,
+                    ArtReserveBytes = ArtAllowance.TransientReserveBytes,
                     AnimLayers = GrowOnDemand ? GrowthPolicy.AnimLayersStart : GrowthPolicy.AnimLayersMax,
                     AnimLayersMax = GrowthPolicy.AnimLayersMax,
                     InstanceCapacity = GrowOnDemand ? GrowthPolicy.InstancesStart : GrowthPolicy.InstancesMax,
                     InstanceCapacityMax = GrowthPolicy.InstancesMax
                 };
+#if CUO_DEVTOOLS
+                Diagnostics.ArtStarvationControls.Configure(options);
+#endif
 
                 _pack.LandRemap = null;
                 _landSeason = (Season)0xFF;

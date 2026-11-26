@@ -1636,6 +1636,12 @@ namespace ClassicUO.Game.UI.Gumps
 
             startY += _worldRenderer.Height + 2;
 
+            if (RendererStartup.Status != null)
+            {
+                Label activeRenderer = AddLabel(rightArea, RendererStartup.Status, startX, startY);
+                startY += activeRenderer.Height + 2;
+            }
+
             Label qualityLabel = AddLabel(rightArea, "Graphics quality (a preset sets the features of its tier)", startX, startY);
             startY += qualityLabel.Height + 2;
 

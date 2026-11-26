@@ -131,6 +131,8 @@ namespace ClassicUO.Configuration
         // (WorldRendererOverride). RendererSelection decides at startup; WorldRenderer below is the result.
         [JsonPropertyName("world_renderer")] public string WorldRendererSetting { get; set; } = "auto";
 
+        [JsonPropertyName("gpu_art_starvation")] public bool GpuArtStarvation { get; set; } = true;
+
         // gpu_force_point: the Gpu world samples with the point sampler at every scale instead of sharp-bilinear (a diagnostic
         // for tile grid lines; logged in [render-info], GameControllerRenderInfo). Default off.
         [JsonPropertyName("gpu_force_point")] public bool GpuForcePoint { get; set; }
