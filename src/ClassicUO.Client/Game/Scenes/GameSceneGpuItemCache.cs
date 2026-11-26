@@ -298,33 +298,7 @@ namespace ClassicUO.Game.Scenes
             }
 
             ref StaticTiles data = ref item.ItemData;
-
-            if (data.IsInternal || data.IsFoliage || data.IsAnimated || data.IsTranslucent)
-            {
-                return 1;
-            }
-
-            if (item.Z >= _maxZ || item.Z > _maxGroundZ || _noDrawRoofs && data.IsRoof)
-            {
-                return 1;
-            }
-
-            int maxObjectZ = item.PriorityZ;
-            CalculateObjectHeight(ref maxObjectZ, ref data);
-
-            if (maxObjectZ > GPU_WALK_MAX_Z)
-            {
-                return 1;
-            }
-
-            // the container a gump drag hovers is extracted with the highlight hue: never bake it, try again later
-            if (item.AlphaHue != 0xFF || ItemOffsets.Read(item) != Vector3.Zero || item.ObjectHandlesStatus != ObjectHandlesStatus.NONE ||
-                item.TextContainer != null && !item.TextContainer.IsEmpty || ReferenceEquals(item, _gpuSelContainer))
-            {
-                return 2;
-            }
-
-            return 0;
+            return ChunkItemRules.Reason(item, ref data, _maxZ, _maxGroundZ, _noDrawRoofs, GPU_WALK_MAX_Z, _gpuSelContainer);
         }
 
         // E7: an uncacheable object the walk can visit alone without changing the rest of its tile: an item (its list,
@@ -349,30 +323,7 @@ namespace ClassicUO.Game.Scenes
         // when the player moves or the server changes the view range (0xC8).
         private void GpuItemSignature(Item item, out ulong a, out ulong b)
         {
-            // T9 S6/S9: Amount, Flags, Graphic and Hue are record-only: one record lookup and row for all four (none: the
-            // getters' record-less values)
-            ulong graphic, hue, amount = 0, flags = 0;
-
-            if (item.TryRecord(out Friflo.Engine.ECS.Entity rec))
-            {
-                ClassicUO.Ecs.EcsRow row = ClassicUO.Ecs.EcsRead.Row(rec);
-                graphic = row.Get<ClassicUO.Ecs.Graphic>().Value;
-                hue = row.Get<ClassicUO.Ecs.Hue>().Value;
-                amount = row.Get<ClassicUO.Ecs.ItemData>().Amount;
-                flags = row.Get<ClassicUO.Ecs.Flags>().Value;
-            }
-            else
-            {
-                graphic = item.Graphic;
-                hue = item.Hue;
-            }
-
-            a = graphic | hue << 16 | amount << 32 | flags << 48 | (ulong)item.AlphaHue << 56;
-
-            ulong state = (item.AllowedToDraw ? 1UL : 0) | (item.IsDestroyed ? 2UL : 0) | (item.TextContainer != null && !item.TextContainer.IsEmpty ? 4UL : 0) |
-                          (item.ObjectHandlesStatus != ObjectHandlesStatus.NONE ? 8UL : 0) | (ItemOffsets.Read(item) != Vector3.Zero ? 16UL : 0) |
-                          (_gpuItemKeyRange && item.Distance > _world.ClientViewRange ? 32UL : 0);
-            b = item.X | (ulong)item.Y << 16 | (ulong)(byte)item.Z << 32 | (ulong)(ushort)item.PriorityZ << 40 | state << 56;
+            ChunkItemRules.Signature(item, _gpuItemKeyRange, _world.ClientViewRange, out a, out b);
         }
 
         private void BuildGpuItemCache(Chunk chunk, GpuItemCache cache)

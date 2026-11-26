@@ -189,6 +189,28 @@ namespace ClassicUO.UnitTests.Buffers
         }
 
         [Fact]
+        public void AdditionalElementTypesRemainPooled()
+        {
+            // Exercise reusable production types together, without spending lifetime slots on test-only wrappers.
+            Reuses<byte>();
+            Reuses<uint>();
+            Reuses<Uo.Render.SpriteInstance>();
+            Reuses<ClassicUO.Game.Scenes.LegacyItemCache.Entry>();
+            Reuses<ClassicUO.Game.Scenes.LegacyItemCache.TextureRun>();
+        }
+
+        private static void Reuses<T>() where T : struct
+        {
+            int length = 1;
+            while ((long)length * System.Runtime.CompilerServices.Unsafe.SizeOf<T>() <= BufferPool.SmallMaxBytes) length *= 2;
+            var first = BufferPool.Rent<T>(length);
+            BufferPool.Return(first);
+            var second = BufferPool.Rent<T>(length);
+            Assert.Same(first, second);
+            BufferPool.Return(second);
+        }
+
+        [Fact]
         public void CapEvictsLeastRecentlyReturned()
         {
             LargeBufferPool.SetCaps(LargeUse.General, 3 << 20, int.MaxValue);

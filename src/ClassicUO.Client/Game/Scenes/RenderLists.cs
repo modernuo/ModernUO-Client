@@ -328,7 +328,7 @@ namespace ClassicUO.Game.Scenes
             return result;
         }
 
-        public int DrawRenderLists(UltimaBatcher2D batcher, sbyte maxGroundZ, List<Chunk> visibleChunks, int offsetX, int offsetY)
+        public int DrawRenderLists(UltimaBatcher2D batcher, sbyte maxGroundZ, List<Chunk> visibleChunks, int offsetX, int offsetY, GameScene cached = null)
         {
             int result = 0;
 
@@ -373,9 +373,9 @@ namespace ClassicUO.Game.Scenes
 
                 try
                 {
-                    result += DrawWorldRenderList(batcher, _statics, maxGroundZ) +
-                           DrawWorldRenderList(batcher, _animations, maxGroundZ) +
-                           DrawWorldEffectsAndTransparency(batcher, _effects, _transparentObjects, maxGroundZ);
+                    result += DrawWorldRenderListPass(batcher, _statics, maxGroundZ, null, cached, true) +
+                           DrawWorldRenderListPass(batcher, _animations, maxGroundZ, null, cached) +
+                           DrawWorldEffectsAndTransparency(batcher, _effects, _transparentObjects, maxGroundZ, cached);
 
                     if (_transparentObjects.Count > 0 || _gumpSprites.Count > 0 || _gumpTexts.Count > 0)
                     {
@@ -682,18 +682,18 @@ namespace ClassicUO.Game.Scenes
         }
 
         internal static int DrawWorldEffectsAndTransparency(UltimaBatcher2D batcher,
-            List<GameObject> effects, List<GameObject> transparentObjects, sbyte maxGroundZ)
+            List<GameObject> effects, List<GameObject> transparentObjects, sbyte maxGroundZ, GameScene cached = null)
         {
             if (!HasWorldEffects(effects, transparentObjects))
             {
-                return DrawWorldRenderList(batcher, transparentObjects, maxGroundZ);
+                return DrawWorldRenderListPass(batcher, transparentObjects, maxGroundZ, null, cached);
             }
 
             // Option A: stable opaque-body order, then stable no-write/translucent order.
             // Each pass is linear; no depth-dependent prefix or effect-list searches.
-            return DrawWorldRenderListPass(batcher, transparentObjects, maxGroundZ, true) +
+            return DrawWorldRenderListPass(batcher, transparentObjects, maxGroundZ, true, cached) +
                    DrawEffectRenderList(batcher, effects, maxGroundZ) +
-                   DrawWorldRenderListPass(batcher, transparentObjects, maxGroundZ, false);
+                   DrawWorldRenderListPass(batcher, transparentObjects, maxGroundZ, false, cached);
         }
 
         private static bool HasWorldEffects(List<GameObject> effects, List<GameObject> transparentObjects)
@@ -752,17 +752,20 @@ namespace ClassicUO.Game.Scenes
             => DrawWorldRenderListPass(batcher, renderList, maxGroundZ, null);
 
         private static int DrawWorldRenderListPass(UltimaBatcher2D batcher, List<GameObject> renderList,
-            sbyte maxGroundZ, bool? opaquePass)
+            sbyte maxGroundZ, bool? opaquePass, GameScene cached = null, bool residentRuns = false)
         {
             int done = 0;
             // the draws don't change the list (the List enumerator this loop used would have thrown)
             ReadOnlySpan<GameObject> list = CollectionsMarshal.AsSpan(renderList);
 
+            bool emitResidentRuns = residentRuns && cached != null && cached.HasLegacyItemRuns;
             bool effectRun = false;
             try
             {
-                for (int i = 0; i < list.Length; i++)
+                for (int i = 0; i <= list.Length; i++)
                 {
+                    if (emitResidentRuns) done += cached.EmitLegacyItemRuns(batcher, i);
+                    if (i == list.Length) break;
                     GameObject obj = list[i];
                     float depth = obj.CalculateDepthZ();
                     bool splitStatic = opaquePass.HasValue && obj is Static st && st.HasOpaqueWorldSprite;
@@ -795,6 +798,9 @@ namespace ClassicUO.Game.Scenes
 #endif
                     int queued = UltimaBatcher2D.CollectFrameStats ? batcher.SpritesQueued : 0;
 
+#if CUO_DEVTOOLS
+                    if (obj is Item item && obj.Z <= maxGroundZ) cached?.LegacyItemCheckSubmit(item, residentRuns ? i : -1, false);
+#endif
                     bool drawn = false;
                     if (obj.Z <= maxGroundZ)
                     {

@@ -327,6 +327,11 @@ namespace ClassicUO
         GpuSettleObjects,
         GpuMaskTiles,
         GpuMaskObjects,
+        LegResidentItems,
+        LegResidentSprites,
+        LegResidentRuns,
+        LegResidentSlices,
+        LegResidentUploadBytes,
         Count
     }
 
@@ -410,7 +415,8 @@ namespace ClassicUO
             "band_chunks", "lo_chunks", "lo_tiles", "lo_objects", "lo_candidates",
             "light_search_passes", "light_candidate_reads", "light_unique_candidates", "light_result_queries", "light_result_hits", "light_measure_overflow",
             "emitter_rebuilds", "emitter_overflows", "emitter_visited_bytes",
-            "chunk_light_chunks", "chunk_light_tiles", "chunk_light_objects", "gpu_settle_chunks", "gpu_settle_tiles", "gpu_settle_objects", "gpu_mask_tiles", "gpu_mask_objects" };
+            "chunk_light_chunks", "chunk_light_tiles", "chunk_light_objects", "gpu_settle_chunks", "gpu_settle_tiles", "gpu_settle_objects", "gpu_mask_tiles", "gpu_mask_objects",
+            "leg_resident_items", "leg_resident_sprites", "leg_resident_runs", "leg_resident_slices", "leg_resident_upload_bytes" };
 
         private static readonly long[] _start = new long[PHASES];
         private static readonly long[] _acc = new long[PHASES];
