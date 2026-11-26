@@ -9594,3 +9594,39 @@ absolute ms are p50 per frame at the stated size. Jobs bench-001107/1108/1111/11
   routing adds linear passes/classification, frame-time cost unmeasured. Perf opportunity: existing
   GEO body setup still searches each Static's linked tile for Land; dense same-tile stacks can repeat
   that work (LegacyGeoDepth.TileLandZ). Shadow-only duplicate removed; further caching is outside scope.
+
+## GPU / Legacy option A: accepted tie contract and GPU follow-through (2026-11-26)
+
+- Supersedes the pending ruling above. The coordinator accepts an exact-depth spectral/translucent
+  body blending over an opaque body when option A is active. `SpectralOpaqueBodyTieContract` keeps
+  all four cases and expects the new winner only with effects; the original no-effect controls remain.
+  The committed shadow bias `d19f5d33a` is retained. Stable, linear opaque Static/Multi routing and
+  the reviewed effective-hue, shadow-only and allocation regressions now ship.
+- GPU effects were already inclusive, but their packed X/rank lanes could reject a Legacy
+  primary-depth tie. Late ordinary translucency was strict. The shader now promotes only the
+  tested low seven bits to the nearest lane for effects and option-A dynamic translucency; original
+  keys still sort the list. Dynamic runs reuse NormalOrdered's inclusive no-write pipeline.
+  Shared effect discovery activates both renderers, including clipped, late-list and lightning
+  effects. An existing padding uniform carries the flag; no instance/layout size change.
+- Shadows keep their one-step bias and strict comparison, including saturation. Earlier meshed
+  baked alpha remains strict. CoT bodies retain the original opaque/hole and faded-ring split;
+  comparison changes at run dispatch, without changing instance translucency. Spectral statics
+  (unsupported by the baker) and unmeshed translucent statics use the existing hide-baked/capture-view
+  replacement path consistently across walk masks and collection. This adds capture work for those
+  statics; effects-off Legacy rendering retains its original one-pass path.
+- Regression coverage includes real Static view capture, spectral/fade mode and alpha, actual baked
+  opaque keys at equal primary depth, same-tile and adjacent-X/wrap ties, front/behind guards, both
+  effect lists, CoT and shadow-own-body rejection. DXIL and SPIR-V variants regenerated together.
+  Independent read-only routing and GPU reviews found no Important or Critical issues.
+- Verification: both Release client variants build (devtools true: 0 warnings/errors; false:
+  36 existing warnings, 0 errors). Final full run includes parity 103 passed / 6 parked skips
+  and shader bundle 2/2 passed. Single final full client suite: 9,477 passed / 12 skipped /
+  0 failed, 9,489 total, 5m18s, with fresh compilation. Code commits: `a87bf6670` (Legacy routing),
+  `fc454a73a` (GPU tie policy and shader bundle).
+  Runs use agentnice and DOTNET_GCHeapHardLimit=0x200000000. No write-budget regeneration.
+- No client/device run, benchmark job, publish, push or merge. State batch-1126 README now includes
+  the GPU tie cases, CoT/static replacement checks and added capture/run cost in dense-effects timing.
+  Effects-off exact Legacy RGBA guard and device visual/timing/alloc/GC verdicts remain pending there.
+  Accepted costs: linear routing/classification, more captured late translucent statics and possible
+  transparent run boundaries; no new persistent buffers or pipeline family. Frame cost unmeasured.
+  Parked full-X and saturated opaque tie work remains parked; no broader parity claim.
