@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics;
+using System.Reflection;
 using ClassicUO.Game.Scenes;
 using ClassicUO.Game;
 using Microsoft.Xna.Framework;
@@ -26,6 +27,9 @@ public class EffectMobileOrderTests
     public void ThousandEffectsInDenseMobileFrameCompleteWithinBound(bool gpu, bool scattered, bool enabled)
     {
         var frame = new EffectMobileFrame();
+        // Pre-size fixture storage without consuming a process-wide LargeBufferPool lifetime type slot.
+        typeof(EffectMobileFrame).GetField("_strips", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(frame, new EffectOrderPiece[14400]);
         bool? previous = EffectMobileOrder.OverrideForTests;
         frame.Begin(gpu, BakeJob.CameraDepthKey(200));
         try
