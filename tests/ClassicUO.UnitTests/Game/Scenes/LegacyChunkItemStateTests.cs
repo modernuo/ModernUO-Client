@@ -29,6 +29,40 @@ namespace ClassicUO.UnitTests.Game.Scenes
         }
 
         [Fact]
+        public void SparseSceneBypassesCacheAndDenseSceneRecovers()
+        {
+            var admission = new LegacyItemAdmission();
+            Assert.False(admission.BeginFrame(true));
+            for (int i = 0; i < 106; i++) admission.ObserveItem();
+            Assert.False(admission.BeginFrame(true));
+            for (int i = 0; i < 16000; i++) admission.ObserveItem();
+            Assert.True(admission.BeginFrame(true));
+            for (int i = 0; i < 38; i++) admission.ObserveItem();
+            Assert.False(admission.BeginFrame(true));
+            for (int i = 0; i < 16000; i++) admission.ObserveItem();
+            Assert.False(admission.BeginFrame(false));
+            Assert.False(admission.BeginFrame(true));
+        }
+
+        [Fact]
+        public void WarmAdmissionDoesNotAllocate()
+        {
+            var admission = new LegacyItemAdmission();
+            for (int f = 0; f < 1000; f++)
+            {
+                admission.BeginFrame(true);
+                for (int i = 0; i < 600; i++) admission.ObserveItem();
+            }
+            long before = System.GC.GetAllocatedBytesForCurrentThread();
+            for (int f = 0; f < 100; f++)
+            {
+                admission.BeginFrame(true);
+                for (int i = 0; i < 600; i++) admission.ObserveItem();
+            }
+            Assert.Equal(0, System.GC.GetAllocatedBytesForCurrentThread() - before);
+        }
+
+        [Fact]
         public void SelectionFadeAndMarginFallback()
         {
             var world = new World();

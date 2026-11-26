@@ -12,6 +12,7 @@ namespace ClassicUO.Game.Scenes
     {
         private readonly LegacyItemRuns _legacyItemRuns = new LegacyItemRuns();
         private readonly ItemSpriteExtract _legacyItemExtract = new ItemSpriteExtract();
+        private LegacyItemAdmission _legacyItemAdmission;
         private bool _legacyItemsOn, _legacyItemsSuspend, _legacyRange;
         private uint _legacyPrepPass;
         private int _legacyGeneration;
@@ -39,6 +40,7 @@ namespace ClassicUO.Game.Scenes
 #if CUO_DEVTOOLS
             _legacyItemsOn &= !GoldenCapture.Recording;
 #endif
+            _legacyItemsOn = _legacyItemAdmission.BeginFrame(_legacyItemsOn);
             if (!_legacyItemsOn) return;
             if (!ReferenceEquals(_legacyDevice, batcher.GraphicsDevice))
             {

@@ -1316,6 +1316,7 @@ namespace ClassicUO.Game.Scenes
 
                     case Item item:
                         {
+                            _legacyItemAdmission.ObserveItem();
 #if CUO_DEVTOOLS
                             bool legacyExpected = LegacyItemCheckConsider(item, chunk, maxZ, screenY);
 #endif
