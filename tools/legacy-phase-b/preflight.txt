@@ -1,0 +1,57 @@
+wait 6
+close Gump
+close PaperDollGump
+winsize 1920x1080
+wait 2
+say [setsaves false
+say [self res
+setting legacy_instanced_sprites true
+journal 100
+say [self set map Felucca
+wait 2
+journal 100
+say [self set cantwalk false
+wait 2
+journal 100
+say [BenchFx stop
+wait 1
+journal 100
+say [BenchFx champ clear
+wait 1
+journal 100
+say [global delete where Static Name = PhaseB-G1-Burst
+wait 2
+gumpok
+wait 2
+journal 100
+say [global count where Static Name = PhaseB-G1-Burst
+wait 2
+journal 100
+say [global delete where Static Name = PhaseB-G2-Mixed
+wait 2
+gumpok
+wait 2
+journal 100
+say [global count where Static Name = PhaseB-G2-Mixed
+wait 2
+journal 100
+say [go 1495 1629
+wait 5
+say [screen set cantwalk false where basecreature
+wait 2
+journal 100
+say [go 4462 1169
+wait 5
+say [screen set cantwalk false where basecreature
+wait 2
+journal 100
+say [go 5156 2150
+wait 5
+say [screen set cantwalk false where basecreature
+wait 2
+journal 100
+fx 0
+setting anim_freeze false
+say [go 1495 1629
+wait 5
+quit
