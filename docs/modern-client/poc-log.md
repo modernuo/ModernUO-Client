@@ -9479,3 +9479,39 @@ absolute ms are p50 per frame at the stated size. Jobs bench-001107/1108/1111/11
 - Accepted costs: no new frame work, retained memory or per-frame allocations from this correction;
   failed boundaries avoid a redundant state/flush call. Previously reviewed per-effect-run batch splits
   remain unmeasured until the submitted timing job is reviewed. Perf opportunities: none newly established.
+
+## GPU / Legacy parity: rainbow/tree regression (2026-11-25)
+
+- Starting HEAD `b60c11d38`, branch `bg/gpu-parity`; paired base remains `1e6a7bfcf`.
+  Code correction: `734b2da1a`. Root cause is `43cf65d64`: effect depth writes stopped,
+  while shadowed statics (including fully opaque tree bodies) remained in the later transparent list.
+  Tree 1372,1754/Z3 has drawn depth 3127.81; the effect two tiles south at Z3 has 3129.82.
+  Previously the nearer effect's stored depth rejected the later tree. Restoring Default after
+  a no-write effect flush cannot restore that missing depth. This changes accepted fragments
+  without changing the two depths, depth comparison, or original list order.
+- Emit opaque late-list Static bodies before no-write effects; retain their blended shadows
+  at the original late position. Fading/spectral/shader-CoT bodies and other object types keep
+  their position. No-effects frames keep the old replay. GEO scopes, instance routing and
+  sprite/object counters are preserved. GPU keys/shaders and parked fixes 1/2 are untouched.
+- Device-free regression consumes real Static/EffectSpriteSink submissions and captured depth
+  states. Restoring the old stage order reproduces both lost-contribution cases. Front/back
+  controls, main/transparent effects, two contributors, shadow-only overlap, no-effects order
+  and opacity exclusions are covered. Independent code and scoped harness reviews found no
+  remaining substantive issues; device confirmation remains pending.
+- Focused parity: 38 passed / 6 parked skips. Final full Release ClassicUO suite: 9,408 passed /
+  12 skipped / 0 failed (9,420 total). Earlier full runs retained: normal-settings SlowFrameStats
+  allocation flake (4,200 B), isolated rerun passed; diagnostic tiering-disabled cache-size
+  assertion expected 80 B but observed 0 B (known unrelated stack-allocation assertion).
+  No allocation-test changes imported. Both Release client variants build with zero errors;
+  converter full suite: 167 passed / 1 skipped / 0 failed. agentnice and heap cap used throughout.
+- Isolated correctness publish at code commit `734b2da1a`: Release, devtools, win-x64, JIT.
+  Existing NativeAOT base/artifacts remain intact. All 40 published files are hash-stamped;
+  FNA3D/SDL native hashes match base. Correctness only: no timing comparison or performance claim.
+  Replacement job, scripts, root-cause detail and handoff live in state repo
+  `measure/gpu-parity-fixes/tree-jobs/`, `tree-root-cause.md`, and `handoffs/gpu-parity-fixes.md`.
+  Plan: 72 shots / 108 comparisons, both requested locations, GPU/Legacy, off/rainbow/champ,
+  two repeats, plus dedicated lightning and the split/web fixture. Visual verdict pending.
+- Accepted costs: extra filtered late-list traversal during effects and separate static body/shadow
+  art/hue/profile resolution. No new retained buffers or inspected per-frame allocations; frame
+  cost unmeasured. Revisit with an authorized paired sustained-effects measurement. Perf opportunities:
+  none newly established. No pushes or merges.
