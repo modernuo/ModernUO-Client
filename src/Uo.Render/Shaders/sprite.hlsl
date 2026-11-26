@@ -722,9 +722,16 @@ float4 PSMain(VSOut i) : SV_Target
 float4 PSMainGeo(VSOut i, out float depthOut : SV_Depth) : SV_Target
 {
     float depth = 0.5 - (GeoDepth(i) + i.geoB.x) * i.geoB.y;
-    // Clamping unequal surfaces to the same endpoint must not create an alpha tie.
-    if ((i.hueFlags.y & FLAG_ALPHA_TIE) != 0 && (depth <= 0.0 || depth >= 1.0)) discard;
     depthOut = saturate(depth);
+    if ((i.hueFlags.y & FLAG_ALPHA_TIE) != 0)
+    {
+        // At the far endpoint a strict comparison cannot win, even against clear depth 1.
+        if (depth >= 1.0) discard;
+        // The inclusive pipeline must reject a saturated tie at 0 but still pass against any farther
+        // surface (including clear). The smallest normal float is below any positive depth produced
+        // by the window-depth arithmetic, and avoids denormal flushing on the GPU. Alpha never writes depth.
+        if (depth <= 0.0) depthOut = asfloat(0x00800000u);
+    }
     return PSMain(i);
 }
 #endif

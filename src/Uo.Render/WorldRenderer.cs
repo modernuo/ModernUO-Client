@@ -919,7 +919,7 @@ public sealed unsafe class WorldRenderer : IDisposable
     {
         if (blend == InstanceBlend.Screen) return InstanceBlend.NormalOrdered;
         if (!opaqueFirst || mode == HueMode.Shadow || blend != InstanceBlend.Normal) return blend;
-        // GEO has a different, per-pixel range. Its shader excludes saturated late-alpha fragments.
+        // GEO has a different, per-pixel range. Its shader preserves strict wins at saturation and rejects endpoint ties.
         if (geo) return InstanceBlend.NormalOrdered;
         // Match the shader's promoted test key before clamping. A clamp must not turn unequal
         // primary depths into an accepted alpha tie; saturated alpha keeps the strict pipeline.
