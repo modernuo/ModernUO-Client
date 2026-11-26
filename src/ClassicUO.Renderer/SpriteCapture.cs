@@ -29,6 +29,9 @@ namespace ClassicUO.Renderer
         bool DrawSitted(Texture2D texture, Vector2 position, Rectangle source, Vector3 mod, Vector3 hue, bool flip, float depth);
     }
 
+    /// <summary>A capture that always returns false and observes draws without changing their batching path.</summary>
+    public interface IReadOnlySpriteCapture : ISpriteCapture { }
+
     /// <summary>
     /// Maps atlas sprites back to the pack sprite they were decoded from: art sprites by their sprite index, animation
     /// frames by their frame index with <see cref="AnimFrame"/> set.
@@ -36,6 +39,7 @@ namespace ClassicUO.Renderer
     public static class PackSpriteMap
     {
         public const uint AnimFrame = 0x8000_0000;
+        public const uint Texmap = 0x4000_0000;
 
         private struct Entry
         {

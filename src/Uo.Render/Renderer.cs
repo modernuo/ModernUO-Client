@@ -153,7 +153,7 @@ public sealed unsafe partial class Renderer : IDisposable
     {
         Device = device;
         OwnsDevice = ownsDevice;
-        _copies = new CopyRetirement(f => SDL_QueryGPUFence(Device, f), f => SDL_ReleaseGPUFence(Device, f));
+        _copies = new CopyRetirement(CopyFinished, f => SDL_ReleaseGPUFence(Device, f));
         Window = window;
         Mode = mode;
         ColorFormat = colorFormat;
@@ -828,7 +828,7 @@ public sealed unsafe partial class Renderer : IDisposable
         SDL_EndGPUCopyPass(copy);
         RenderDiagnostics.Elapsed(DiagMetric.UploadTicks, diagUpload);
 
-        if (f.StreamOnly)
+        if (f.StreamOnly || f.Pages.ArtHeld)
         {
             // uploads only: the host keeps showing its previous frame while the view streams in
             DrawCalls = 0;
@@ -1071,6 +1071,14 @@ public sealed unsafe partial class Renderer : IDisposable
         if (fence == IntPtr.Zero) return false;
         Span<IntPtr> one = stackalloc IntPtr[1] { fence };
         return SDL_WaitForGPUFences(Device, true, one, 1);
+    }
+
+    bool CopyFinished(IntPtr fence)
+    {
+        if (!SDL_QueryGPUFence(Device, fence)) return false;
+        // A query alone does not service SDL's deferred destroys. This already-signalled wait retires command refs too.
+        if (!TryWaitFence(fence)) throw new GpuFenceException("copy retirement: " + SDL_GetError());
+        return true;
     }
 
     /// <summary>Waits for <paramref name="fence"/> and releases it, also when the wait fails; a failed wait (e.g. device

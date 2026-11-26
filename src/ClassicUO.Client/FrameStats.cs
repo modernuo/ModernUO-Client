@@ -332,6 +332,11 @@ namespace ClassicUO
         LegResidentRuns,
         LegResidentSlices,
         LegResidentUploadBytes,
+        ArtRequiredPages,
+        ArtRequiredKiB,
+        ArtLiveKiB,
+        ArtRetiringKiB,
+        ArtAllowanceKiB,
         Count
     }
 
@@ -416,7 +421,30 @@ namespace ClassicUO
             "light_search_passes", "light_candidate_reads", "light_unique_candidates", "light_result_queries", "light_result_hits", "light_measure_overflow",
             "emitter_rebuilds", "emitter_overflows", "emitter_visited_bytes",
             "chunk_light_chunks", "chunk_light_tiles", "chunk_light_objects", "gpu_settle_chunks", "gpu_settle_tiles", "gpu_settle_objects", "gpu_mask_tiles", "gpu_mask_objects",
-            "leg_resident_items", "leg_resident_sprites", "leg_resident_runs", "leg_resident_slices", "leg_resident_upload_bytes" };
+            "leg_resident_items", "leg_resident_sprites", "leg_resident_runs", "leg_resident_slices", "leg_resident_upload_bytes",
+            "art_required_pages", "art_required_kib", "art_live_kib", "art_retiring_kib", "art_allowance_kib" };
+#if CUO_DEVTOOLS
+        private static readonly DevTools.Diagnostics.Rendering.ArtDemandWindow _artWindow = new();
+
+        [Conditional("CUO_DEVTOOLS")]
+        internal static void ArtDemandSample(int pages, long bytes, long liveBytes, long retiringBytes, long allowanceBytes, bool starved)
+        {
+            if (!On || !_recording) return;
+            _artWindow.Record(pages, bytes, liveBytes, retiringBytes, starved);
+            Set(FrameCounter.ArtRequiredPages, pages);
+            Set(FrameCounter.ArtRequiredKiB, (int)Math.Min(int.MaxValue, bytes >> 10));
+            Set(FrameCounter.ArtLiveKiB, (int)Math.Min(int.MaxValue, liveBytes >> 10));
+            Set(FrameCounter.ArtRetiringKiB, (int)Math.Min(int.MaxValue, retiringBytes >> 10));
+            Set(FrameCounter.ArtAllowanceKiB, (int)Math.Min(int.MaxValue, allowanceBytes >> 10));
+        }
+
+        [Conditional("CUO_DEVTOOLS")]
+        internal static void ArtTransition(bool retry)
+        {
+            if (!On || !_recording) return;
+            if (retry) _artWindow.Retries++; else _artWindow.Fallbacks++;
+        }
+#endif
 
         private static readonly long[] _start = new long[PHASES];
         private static readonly long[] _acc = new long[PHASES];
@@ -608,6 +636,9 @@ namespace ClassicUO
         // Starts a measurement window; Window() ends it and logs the summary.
         public static void StartWindow(string tag)
         {
+#if CUO_DEVTOOLS
+            _artWindow.Reset();
+#endif
             _tag = tag ?? "";
             _tagId = SlowFrameStats.TagId(_tag);
             _recording = true;
@@ -1322,6 +1353,11 @@ namespace ClassicUO
                 json.Append("}");
             }
 
+#if CUO_DEVTOOLS
+            sb.Append(inv, $"  art demand peak {_artWindow.PeakRequiredPages} pages / {_artWindow.PeakRequiredBytes} bytes; live peak {_artWindow.PeakLiveBytes}, retiring peak {_artWindow.PeakRetiringBytes}; starved frames {_artWindow.StarvedFrames}, fallbacks {_artWindow.Fallbacks}, retries {_artWindow.Retries}\n");
+            json.Append(inv, $",\"gpu_art_peak_required_pages\":{_artWindow.PeakRequiredPages},\"gpu_art_peak_required_bytes\":{_artWindow.PeakRequiredBytes},\"gpu_art_peak_live_bytes\":{_artWindow.PeakLiveBytes},\"gpu_art_peak_retiring_bytes\":{_artWindow.PeakRetiringBytes},\"gpu_art_starved_frames\":{_artWindow.StarvedFrames},\"gpu_art_fallbacks\":{_artWindow.Fallbacks},\"gpu_art_retries\":{_artWindow.Retries}");
+            _artWindow.Reset();
+#endif
             json.Append(",\"phases_max\":{").Append(maxes).Append("}}");
 
             Log.Info(sb.ToString());

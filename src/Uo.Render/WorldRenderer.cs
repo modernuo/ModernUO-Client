@@ -25,6 +25,8 @@ public sealed class WorldOptions
     public static readonly int DefaultWorkers = Math.Clamp(Environment.ProcessorCount / 2 - 1, 2, 8);
     public int Workers = DefaultWorkers;
     public bool ForceExpand;
+    public long ArtSteadyBytes, ArtReserveBytes;
+    public bool ArtSafetyEnabled = true;
     /// <summary>false: no map streaming (debug scenes injected with <see cref="ChunkStore.InjectDebugChunk"/>).</summary>
     public bool StreamMap = true;
 }
@@ -174,7 +176,18 @@ public sealed unsafe partial class WorldRenderer : IDisposable
     public static WorldRenderer CreateExternal(IntPtr device, SDL_GPUTextureFormat colorFormat, PackSet pack, WorldOptions o)
     {
         var r = Renderer.CreateExternal(device, colorFormat, pack, o.InstanceCapacity, o.MaxVisibleChunks, o.MaxTranslucent, o.OverrideSlots);
-        return new WorldRenderer(r, pack, new WorkerPool(o.Workers), o, true, true);
+        WorkerPool workers = null;
+        try
+        {
+            workers = new WorkerPool(o.Workers);
+            return new WorldRenderer(r, pack, workers, o, true, true);
+        }
+        catch
+        {
+            workers?.Dispose();
+            r.Dispose();
+            throw;
+        }
     }
 
     WorldRenderer(Renderer renderer, PackSet pack, WorkerPool workers, WorldOptions o, bool ownsRenderer, bool ownsWorkers)
@@ -186,23 +199,33 @@ public sealed unsafe partial class WorldRenderer : IDisposable
         _ownsRenderer = ownsRenderer;
         _ownsWorkers = ownsWorkers;
         pack.BakeTranslucentAlpha = true; // BuildFrame lists the chunks' translucent sub-lists
-        Pages = new PageResidency(renderer.Device, pack, workers, o.Layers, o.PageBudget, Math.Max(2, o.PageBudget * 2), o.ForceExpand, o.LayersMax);
-        if (pack.AnimIndexed && o.AnimLayers > 0)
-            AnimPages = new PageResidency(renderer.Device, pack.AnimPagePaths, pack.AnimFormat, pack.AnimPageSize, pack.AnimPageMips, workers, o.AnimLayers,
-                Math.Max(4, o.PageBudget * 4), Math.Max(4, o.PageBudget * 4), false, o.AnimLayersMax);
-        _instanceMax = Math.Max(renderer.InstanceCapacity, o.InstanceCapacityMax);
-        Chunks = new ChunkStore(pack, workers, o.InstanceCapacity);
-        _table = new ChunkDraw[renderer.ChunkTableCapacity];
-        _dynamic = new SpriteInstance[o.MaxDynamic];
-        if (o.MaxDynamic > 0) _dynFirst = (uint)Chunks.Alloc.Alloc(o.MaxDynamic); // reserved before any chunk: never fails
-        _trans = new uint[Math.Max(1, renderer.MaxTranslucent)];
-        _transSort = new ulong[_trans.Length];
-        _transOrder = new TranslucentOrderCache(_trans.Length);
-        _transRuns = new TransRun[_trans.Length];
-        _ovTable = new OverrideEntry[Math.Max(1, renderer.OverrideSlots)];
-        _ovUsed = new int[_ovTable.Length];
-        _pending = new PendingOverrideQueue(renderer.OverrideSlots / 2);
-        _lastTicks = Stopwatch.GetTimestamp();
+        try
+        {
+            Pages = new PageResidency(renderer.Device, pack, workers, o.Layers, o.PageBudget, Math.Max(2, o.PageBudget * 2), o.ForceExpand, o.LayersMax,
+                o.ArtSteadyBytes, o.ArtReserveBytes, o.ArtSafetyEnabled);
+            if (pack.AnimIndexed && o.AnimLayers > 0)
+                AnimPages = new PageResidency(renderer.Device, pack.AnimPagePaths, pack.AnimFormat, pack.AnimPageSize, pack.AnimPageMips, workers, o.AnimLayers,
+                    Math.Max(4, o.PageBudget * 4), Math.Max(4, o.PageBudget * 4), false, o.AnimLayersMax);
+            _instanceMax = Math.Max(renderer.InstanceCapacity, o.InstanceCapacityMax);
+            Chunks = new ChunkStore(pack, workers, o.InstanceCapacity);
+            _table = new ChunkDraw[renderer.ChunkTableCapacity];
+            _dynamic = new SpriteInstance[o.MaxDynamic];
+            if (o.MaxDynamic > 0) _dynFirst = (uint)Chunks.Alloc.Alloc(o.MaxDynamic); // reserved before any chunk: never fails
+            _trans = new uint[Math.Max(1, renderer.MaxTranslucent)];
+            _transSort = new ulong[_trans.Length];
+            _transOrder = new TranslucentOrderCache(_trans.Length);
+            _transRuns = new TransRun[_trans.Length];
+            _ovTable = new OverrideEntry[Math.Max(1, renderer.OverrideSlots)];
+            _ovUsed = new int[_ovTable.Length];
+            _pending = new PendingOverrideQueue(renderer.OverrideSlots / 2);
+            _lastTicks = Stopwatch.GetTimestamp();
+        }
+        catch
+        {
+            // No jobs have been dispatched before Prepare; partially constructed residencies own only idle resources.
+            Teardown.Run("world creation rollback", AnimPages != null ? AnimPages.Dispose : null, Pages != null ? Pages.Dispose : null);
+            throw;
+        }
     }
 
     /// <summary>Streams another facet of the same pack (<paramref name="pack"/> from <see cref="PackSet.WithFacet"/>):
@@ -855,6 +878,9 @@ public sealed unsafe partial class WorldRenderer : IDisposable
 
         Pages.StartLoads(Frame);
         AnimPages?.StartLoads(Frame);
+#if CUO_DEVTOOLS
+        Diagnostics.ArtStarvationCheck.Observe(Pages, Chunks, _table.AsSpan(0, _chunkCount), _dynamic.AsSpan(0, _dynCount), Frame);
+#endif
 
         float scale = _scale;
         int camPxX = (int)Math.Floor(_cx), camPxY = (int)Math.Floor(_cy);
@@ -1071,7 +1097,7 @@ public sealed unsafe partial class WorldRenderer : IDisposable
         var anim = AnimPages;
         Teardown.Once(ref _disposed, "world renderer dispose",
             renderer.DrainInFlight,
-            _ownsWorkers ? Workers.Dispose : null,
+            _ownsWorkers ? Workers.Dispose : Workers.WaitIdle,
             Pages.Dispose,
             anim != null ? anim.Dispose : null,
             _ownsRenderer ? renderer.Dispose : null);

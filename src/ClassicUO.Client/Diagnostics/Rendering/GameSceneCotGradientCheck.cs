@@ -45,7 +45,7 @@ namespace ClassicUO.Game.Scenes
         {
             if (!ReferenceEquals(_gpuWorld?.World, world)) throw new InvalidOperationException("CoT checker world changed during submit");
             _cotShadow ??= new CotShadowCheck();
-            _cotShadow.Run(this, _gpuWorld, _cotCheckMatrix, _cotCheckCamera, _cotCheckHolding);
+            _cotShadow.Run(this, _gpuWorld, _cotCheckMatrix, _cotCheckCamera, _cotCheckHolding || world.Pages.ArtHeld);
         }
 
         // The oracle owns its alpha history. In particular it never reads the new path's AlphaHue as old state.

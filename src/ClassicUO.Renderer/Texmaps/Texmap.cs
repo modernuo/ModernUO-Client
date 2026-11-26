@@ -55,6 +55,7 @@ namespace ClassicUO.Renderer.Texmaps
                         out spriteInfo.UV
                     );
                     _lru?.Uploaded(spriteInfo.Texture, idx, texmapInfo.Width, texmapInfo.Height);
+                    PackSpriteMap.Register(spriteInfo.Texture, spriteInfo.UV, PackSpriteMap.Texmap | idx);
                 }
 
                 Arts.Art.FrameSyncTicks += Stopwatch.GetTimestamp() - t0;
@@ -125,6 +126,7 @@ namespace ClassicUO.Renderer.Texmaps
             var pixels = job.Pixels.AsSpan(0, job.Width * job.Height);
             spriteInfo.Texture = _atlas.AddSprite(pixels, job.Width, job.Height, out spriteInfo.UV);
             _lru?.Uploaded(spriteInfo.Texture, job.Index, job.Width, job.Height);
+            PackSpriteMap.Register(spriteInfo.Texture, spriteInfo.UV, PackSpriteMap.Texmap | job.Index);
             Arts.Art.FrameAsyncUploads++;
         }
 

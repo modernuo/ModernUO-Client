@@ -188,7 +188,7 @@ public sealed class ChunkedPageReader
 /// <summary>Maps logical atlas pages onto a fixed number of physical layers of one Texture2DArray, LRU-evicting pages
 /// not used this frame. Loads run on workers into persistent staging transfer buffers; uploads are budgeted per frame.
 /// The logical→physical page table lives in a GPU storage buffer, so chunk instance buffers never need re-baking.</summary>
-public sealed unsafe class PageResidency
+public sealed unsafe partial class PageResidency
 {
     enum PState : byte { None, Queued, Loading, Resident, Failed }
 
@@ -211,6 +211,14 @@ public sealed unsafe class PageResidency
     public long ChainBytes => _chainBytes;
     /// <summary>VRAM held by the page array: layers × chain bytes.</summary>
     public long VramBytes => (long)Layers * _chainBytes;
+    public ArtDemand Demand { get; private set; }
+    public ArtAllowance Allowance { get; private set; }
+    public ArtAllowance ReferenceAllowance { get; private set; }
+    public ArtCapacityOutcome ArtOutcome { get; private set; }
+    readonly ArtRecovery _artRecovery = new();
+    long _retiringBytes, _retiringSerial;
+    public long RetiringBytes => _retiringBytes;
+    public bool ArtHeld { get; private set; }
     readonly string[] _paths;
     readonly WorkerPool _workers;
 
@@ -238,13 +246,15 @@ public sealed unsafe class PageResidency
     /// (upload budget, every layer visible): drawn as nothing although their load completed (CUO_ASSET_WAKE_CHECK).</summary>
     public int LoadedNotPlaced;
 
-    public PageResidency(IntPtr device, PackSet pack, WorkerPool workers, int layers, int uploadBudget, int stagingSlots, bool forceExpand = false, int maxLayers = 0)
-        : this(device, pack.PagePaths, pack.Format, pack.PageSize, pack.PageMips, workers, layers, uploadBudget, stagingSlots, forceExpand, maxLayers) { }
+    public PageResidency(IntPtr device, PackSet pack, WorkerPool workers, int layers, int uploadBudget, int stagingSlots, bool forceExpand = false, int maxLayers = 0,
+        long artSteadyBytes = 0, long artReserveBytes = 0, bool artSafetyEnabled = true)
+        : this(device, pack.PagePaths, pack.Format, pack.PageSize, pack.PageMips, workers, layers, uploadBudget, stagingSlots, forceExpand, maxLayers, artSteadyBytes, artReserveBytes, artSafetyEnabled) { }
 
     /// <summary>A residency manager over any set of same-format pages (art+tex, or the Indexed8 anim pages).
     /// <paramref name="maxLayers"/> &gt; <paramref name="layers"/>: the array starts at <paramref name="layers"/> and grows
     /// on demand (<see cref="GrowthPolicy"/>); 0 = fixed.</param></summary>
-    public PageResidency(IntPtr device, string[] paths, PixelFormat format, int pageSize, int mips, WorkerPool workers, int layers, int uploadBudget, int stagingSlots, bool forceExpand = false, int maxLayers = 0)
+    public PageResidency(IntPtr device, string[] paths, PixelFormat format, int pageSize, int mips, WorkerPool workers, int layers, int uploadBudget, int stagingSlots, bool forceExpand = false, int maxLayers = 0,
+        long artSteadyBytes = 0, long artReserveBytes = 0, bool artSafetyEnabled = true)
     {
         _device = device;
         _paths = paths;
@@ -260,6 +270,19 @@ public sealed unsafe class PageResidency
         Expanding = Format == PageFormats.B5G5R5A1 && (forceExpand || !NativeSupported);
         UploadFormat = Expanding ? PixelFormat.Rgba8 : Format;
         _chainBytes = PageFormats.ChainBytes(PageSize, MipCount, UploadFormat);
+        Demand = new ArtDemand(LogicalCount);
+        if (artSteadyBytes > 0)
+        {
+            ReferenceAllowance = new ArtAllowance(artSteadyBytes, artReserveBytes, _chainBytes, LogicalCount,
+                maxLayers > 0 ? Math.Min(maxLayers, ArtAllowance.ValidatedLayerLimit) : ArtAllowance.ValidatedLayerLimit);
+        }
+        if (artSafetyEnabled && ReferenceAllowance != null)
+        {
+            Allowance = ReferenceAllowance;
+            MaxLayers = Allowance.MaxLayers;
+            Layers = layers = Math.Min(layers, MaxLayers);
+        }
+        if (layers <= 0) throw new ArgumentOutOfRangeException(nameof(layers));
         var gpuFormat = PageFormats.Gpu(UploadFormat);
         // Integer formats are never "sample"-capable on D3D12 (SHADER_SAMPLE), which is what SDL reports for SAMPLER
         // usage; the Indexed8 path only uses Load, which every backend supports for R8_UINT, so creation decides.
@@ -281,29 +304,35 @@ public sealed unsafe class PageResidency
         Texture = Renderer.CreateNamedTexture(device, ci, $"{_name} x{layers}");
         if (Texture == IntPtr.Zero) throw new Exception($"atlas texture ({PageFormats.Name(Format)}): " + SDL_GetError());
 
-        // per-layer tables at the ceiling (a few hundred bytes), so growing never reallocates them
-        _layerOf = new int[LogicalCount];
-        _logicalOf = new int[MaxLayers];
-        _layerUsed = new long[MaxLayers];
-        _state = new PState[LogicalCount];
-        _requested = new long[LogicalCount];
-        _queue = new int[LogicalCount];
-        Table = new uint[LogicalCount];
-        Array.Fill(_layerOf, -1);
-        Array.Fill(_logicalOf, -1);
-        Array.Fill(_layerUsed, long.MinValue);
-        Array.Fill(Table, 0xFFFFFFFFu);
-
-        _staging = new IntPtr[stagingSlots];
-        _jobs = new PageJob[stagingSlots];
-        _slotState = new byte[stagingSlots];
-        _slots = new StagingSlots(stagingSlots);
-        for (int i = 0; i < stagingSlots; i++)
+        try
         {
-            var tci = new SDL_GPUTransferBufferCreateInfo { usage = SDL_GPUTransferBufferUsage.SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, size = (uint)_chainBytes };
-            _staging[i] = SDL_CreateGPUTransferBuffer(device, in tci);
-            _jobs[i] = new PageJob { Owner = this, Slot = i, Capacity = _chainBytes, Format = Format, Expand = Expanding };
+
+            // per-layer tables at the ceiling (a few hundred bytes), so growing never reallocates them
+            _layerOf = new int[LogicalCount];
+            _logicalOf = new int[MaxLayers];
+            _layerUsed = new long[MaxLayers];
+            _state = new PState[LogicalCount];
+            _requested = new long[LogicalCount];
+            _queue = new int[LogicalCount];
+            Table = new uint[LogicalCount];
+            Array.Fill(_layerOf, -1);
+            Array.Fill(_logicalOf, -1);
+            Array.Fill(_layerUsed, long.MinValue);
+            Array.Fill(Table, 0xFFFFFFFFu);
+
+            _staging = new IntPtr[stagingSlots];
+            _jobs = new PageJob[stagingSlots];
+            _slotState = new byte[stagingSlots];
+            _slots = new StagingSlots(stagingSlots);
+            for (int i = 0; i < stagingSlots; i++)
+            {
+                var tci = new SDL_GPUTransferBufferCreateInfo { usage = SDL_GPUTransferBufferUsage.SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, size = (uint)_chainBytes };
+                _staging[i] = SDL_CreateGPUTransferBuffer(device, in tci);
+                if (_staging[i] == IntPtr.Zero) throw new Exception("art staging allocation: " + SDL_GetError());
+                _jobs[i] = new PageJob { Owner = this, Slot = i, Capacity = _chainBytes, Format = Format, Expand = Expanding };
+            }
         }
+        catch { Dispose(); throw; }
     }
 
     static bool Supports(IntPtr device, PixelFormat f)
@@ -318,6 +347,7 @@ public sealed unsafe class PageResidency
     /// <summary>A visible sprite uses this page this frame.</summary>
     public void Touch(int page, long frame)
     {
+        Demand?.Touch(page);
         RenderDiagnostics.Add(DiagMetric.PageTouches, 1);
         if ((uint)page >= (uint)LogicalCount) return;
         int layer = _layerOf[page];
@@ -353,6 +383,7 @@ public sealed unsafe class PageResidency
 
     public void BeginFrame()
     {
+        Demand?.BeginFrame();
         UploadsThisFrame = 0;
         MissingVisible = 0;
     }
@@ -443,7 +474,25 @@ public sealed unsafe class PageResidency
         // the whole batch counts: growing only when the array is already full would let this batch's later uploads
         // evict (or wait for) layers that a larger array keeps
         int incoming = BatchUploads();
-        if (Layers < MaxLayers && !GrowFailed && _growth.CheckBatch(ResidentCount, Layers, MaxLayers, incoming, hold, frame))
+        bool shortage = Allowance != null && Demand.Count > Layers;
+        bool grew = false;
+        ArtGrowthPlan plan = new(Layers, ArtFallbackReason.None);
+        if (Allowance != null)
+        {
+            Retire?.Poll();
+            if (_retiringSerial != 0 && Retire != null && Retire.IsRetired(_retiringSerial))
+                _retiringBytes = _retiringSerial = 0;
+            plan = Allowance.Plan(Demand.Count, Layers, _retiringBytes);
+            if (GrowFailed) plan = plan with { Reason = ArtFallbackReason.GrowthAllocationFailed };
+            if (shortage && plan.Reason == ArtFallbackReason.None)
+            {
+                // A single outstanding replacement bounds release-accounting even for hosts without copy fences.
+                if (_retiringBytes != 0) plan = plan with { Reason = ArtFallbackReason.PeakAllowanceExceeded };
+                else { Grow(copyPass, plan.TargetLayers); grew = !GrowFailed; }
+                if (GrowFailed) plan = plan with { Reason = ArtFallbackReason.GrowthAllocationFailed };
+            }
+        }
+        else if (Layers < MaxLayers && !GrowFailed && _growth.CheckBatch(ResidentCount, Layers, MaxLayers, incoming, hold, frame))
             Grow(copyPass, GrowthPolicy.NextFor(Layers, MaxLayers, (long)ResidentCount + incoming));
 
         for (int s = 0; s < _staging.Length; s++)
@@ -502,6 +551,16 @@ public sealed unsafe class PageResidency
         LoadedNotPlaced = 0;
         for (int s = 0; s < _slotState.Length; s++)
             if (_slotState[s] == 2 && _jobs[s].Ok && _requested[_jobs[s].Page] >= frame) LoadedNotPlaced++;
+        if (Allowance != null)
+        {
+            int missing = Demand.Missing(Table);
+            ArtHeld = _artRecovery.Observe(true, shortage, missing, plan.Reason,
+                (long)(System.Diagnostics.Stopwatch.GetTimestamp() * (1000.0 / System.Diagnostics.Stopwatch.Frequency)));
+            var reason = _artRecovery.Reason;
+            ArtOutcome = new(reason != ArtFallbackReason.None ? ArtCapacityState.FallbackRequired : grew ? ArtCapacityState.Grew
+                : missing != 0 ? ArtCapacityState.Loading : ArtCapacityState.Ready, reason, Demand.Count, missing, Layers,
+                plan.TargetLayers, checked(Demand.Count * ChainBytes), VramBytes + _retiringBytes, _retiringBytes);
+        }
     }
 
     /// <summary>Loaded pages this upload pass will place: the loaded, successful slots, within what is left of the budget.</summary>
@@ -520,7 +579,11 @@ public sealed unsafe class PageResidency
         long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
         var ci = _ci;
         ci.layer_count_or_depth = (uint)newLayers;
-        var tex = Renderer.CreateNamedTexture(_device, ci, $"{_name} x{newLayers}");
+        bool fail = false;
+#if CUO_DEVTOOLS
+        Diagnostics.ArtGrowthFault.Inject(ref fail, Allowance != null);
+#endif
+        var tex = fail ? IntPtr.Zero : Renderer.CreateNamedTexture(_device, ci, $"{_name} x{newLayers}");
         _growth.Grew();
         if (tex == IntPtr.Zero)
         {
@@ -538,6 +601,12 @@ public sealed unsafe class PageResidency
                 var dst = new SDL_GPUTextureLocation { texture = tex, mip_level = (uint)m, layer = (uint)l };
                 SDL_CopyGPUTextureToTexture(copyPass, in src, in dst, dim, dim, 1, false);
             }
+        }
+        if (Allowance != null)
+        {
+            _retiringBytes = VramBytes;
+            _retiringSerial = Retire?.Serial ?? 0;
+            if (Retire != null) Retire.Staged = true;
         }
         SDL_ReleaseGPUTexture(_device, Texture);
         int from = Layers;
@@ -569,7 +638,7 @@ public sealed unsafe class PageResidency
     {
         if (_disposed) return;
         _disposed = true;
-        foreach (var t in _staging) SDL_ReleaseGPUTransferBuffer(_device, t);
-        SDL_ReleaseGPUTexture(_device, Texture);
+        if (_staging != null) foreach (var t in _staging) if (t != IntPtr.Zero) SDL_ReleaseGPUTransferBuffer(_device, t);
+        if (Texture != IntPtr.Zero) SDL_ReleaseGPUTexture(_device, Texture);
     }
 }

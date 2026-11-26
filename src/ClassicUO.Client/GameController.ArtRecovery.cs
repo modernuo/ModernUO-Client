@@ -1,0 +1,98 @@
+using System;
+using ClassicUO.Configuration;
+using ClassicUO.Game.Scenes;
+using ClassicUO.Renderer;
+using ClassicUO.Utility.Logging;
+using Uo.Render;
+
+namespace ClassicUO;
+
+internal unsafe partial class GameController
+{
+    private ArtCapacityOutcome _pendingArtFallback;
+    internal bool ArtFallbackActive { get; private set; }
+    internal ArtFallbackReason LastArtReason { get; private set; }
+    internal bool ArtRetryActive { get; private set; }
+    internal long ArtRetryStartedMs { get; private set; }
+    internal ArtRetrySurvey ArtSurvey { get; private set; }
+    internal ArtRetryPolicy ArtRetry { get; } = new();
+    private bool _pendingArtRetry;
+    private static long ArtClockMs => (long)(System.Diagnostics.Stopwatch.GetTimestamp() * (1000.0 / System.Diagnostics.Stopwatch.Frequency));
+
+    internal void RequestArtRetry() => _pendingArtRetry = ArtFallbackActive && !ArtRetryActive && Settings.GlobalSettings.GpuArtStarvation;
+
+    internal void CommitArtRetry()
+    {
+        ArtRetryActive = ArtFallbackActive = false;
+        ArtSurvey = null;
+        ArtRetry.Recovered(ArtClockMs);
+        RendererStartup.UseGpuAfterArtRecovery();
+        Log.Info("[art-starvation] GPU retry committed a complete world/light frame");
+    }
+
+    internal void RequestArtFallback(ArtCapacityOutcome outcome)
+    {
+        if (outcome.Reason != ArtFallbackReason.None && _pendingArtFallback.Reason == ArtFallbackReason.None)
+            _pendingArtFallback = outcome;
+    }
+
+    internal void ApplyPendingArtFallback(GameScene scene, RenderTargets targets)
+    {
+        if (_gpuWorld?.World?.Pages.Allowance is { } allowance && allowance.SteadyBytes != GpuWorldRenderer.ArtSteadyBytes)
+            RequestArtFallback(_gpuWorld.World.Pages.ArtOutcome with { Reason = ArtFallbackReason.AllowanceChanged });
+        if (_pendingArtFallback.Reason == ArtFallbackReason.None)
+        {
+            if (_pendingArtRetry && ArtFallbackActive && !ArtRetryActive)
+            {
+                _pendingArtRetry = false;
+                var retry = GpuWorldRenderer.TryCreate(_gpuDevice, UO.FileManager, out string error);
+                if (retry != null && retry.TryEnsureFacet(UO.World.MapIndex, out error))
+                {
+                    _gpuWorld = retry;
+                    ArtRetryActive = true;
+                    ArtRetryStartedMs = ArtClockMs;
+#if CUO_DEVTOOLS
+                    FrameStats.ArtTransition(true);
+#endif
+                    scene.BeginArtGpuRetry(targets);
+                    Log.Info("[art-starvation] warming GPU after sustained fitting demand");
+                }
+                else
+                {
+                    try { retry?.Dispose(); }
+                    catch (Exception ex) { GpuDeviceLost.Report("art retry teardown", ex.Message); }
+                    ArtRetry.FellBack(ArtClockMs);
+                    Log.Warn($"[art-starvation] GPU retry creation failed: {error}; backoff until {ArtRetry.NotBeforeMs}");
+                }
+            }
+            return;
+        }
+        var outcome = _pendingArtFallback;
+        LastArtReason = outcome.Reason;
+        _pendingArtFallback = default;
+        _pendingArtRetry = false;
+        bool wasRetry = ArtRetryActive;
+        ArtRetryActive = false;
+        ArtFallbackActive = true;
+        var gpu = _gpuWorld;
+        string format = gpu?.World?.Pages.FormatDescription ?? "unavailable";
+        long requestedBytes = checked((long)outcome.TargetLayers * (gpu?.World?.Pages.ChainBytes ?? 0));
+        if (!wasRetry && gpu?.World?.Pages.Allowance != null) ArtSurvey = new ArtRetrySurvey(gpu.World.Pack, gpu.World.Pages);
+        _gpuWorld = null;
+        try { gpu?.Dispose(); }
+        catch (Exception ex)
+        {
+            GpuDeviceLost.Report("art fallback drain", ex.Message);
+            return;
+        }
+        ArtRetry.FellBack(ArtClockMs);
+#if CUO_DEVTOOLS
+        FrameStats.ArtTransition(false);
+#endif
+        RendererStartup.UseCompatibility(outcome.Reason);
+        scene.BeginArtCompatibility(targets, outcome.Reason, !wasRetry);
+        Log.Warn($"[art-starvation] Compatibility reason={outcome.Reason} tier={GraphicsTiers.Detect(Settings.GlobalSettings)} " +
+            $"required={outcome.RequiredPages} missing={outcome.MissingPages} layers={outcome.Layers} target={outcome.TargetLayers} " +
+            $"format={format} requiredBytes={outcome.RequiredBytes} requestedBytes={requestedBytes} grantBytes={GpuWorldRenderer.ArtSteadyBytes} liveBytes={outcome.LiveBytes} retiringBytes={outcome.RetiringBytes}");
+    }
+}

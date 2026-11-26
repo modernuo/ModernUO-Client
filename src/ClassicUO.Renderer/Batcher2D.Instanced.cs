@@ -250,8 +250,10 @@ namespace ClassicUO.Renderer
         private bool InstancePathOn
         {
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
-            get => ChoosePath(InstancedSprites, SupportsInstancing, _geoOn, _customEffect != null, _recordPass != null, _suppress, Capture != null) == PathKind.Instance;
+            get => ChoosePath(InstancedSprites, SupportsInstancing, _geoOn, _customEffect != null, _recordPass != null, _suppress, CaptureRequiresQuads(Capture)) == PathKind.Instance;
         }
+
+        internal static bool CaptureRequiresQuads(ISpriteCapture capture) => capture != null && capture is not IReadOnlySpriteCapture;
 
         // a quad is about to be queued: pending instances are drawn first
         [MethodImpl(MethodImplOptions.AggressiveInlining)]

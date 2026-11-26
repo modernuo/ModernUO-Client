@@ -179,6 +179,15 @@ namespace ClassicUO.Renderer
         private int _recSegmentStart;
         private bool _recBegun, _recAborted;
         private Color _recClearColor;
+        private bool _deferWorld, _deferredUnsupported;
+
+        /// <summary>Records world overlays before admission. Unsupported direct draws reject the recording without touching a target.</summary>
+        public void BeginDeferredWorld(RecordedPass pass)
+        {
+            BeginRecording(pass, Color.Black);
+            _deferWorld = true;
+            _deferredUnsupported = false;
+        }
 
         public bool IsRecording => _recordPass != null;
 
@@ -220,6 +229,12 @@ namespace ClassicUO.Renderer
 
             RecordSegment();
             _recordPass = null;
+
+            if (_deferWorld)
+            {
+                _deferWorld = false;
+                return _deferredUnsupported ? RecordingResult.Aborted : RecordingResult.Changed;
+            }
 
             return Matches(pass) ? RecordingResult.Same : RecordingResult.Changed;
         }
@@ -392,6 +407,7 @@ namespace ClassicUO.Renderer
         // open (still queued) sprites queued, and continue without recording, as the original order requires.
         private void AbortRecording()
         {
+            if (_deferWorld) { _deferredUnsupported = true; return; }
             RecordedPass pass = _recordPass;
             _recordPass = null;
             _recAborted = true;
