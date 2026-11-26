@@ -1090,10 +1090,7 @@ public sealed unsafe partial class Renderer : IDisposable
                 BindSelected<TSubmission>(pass, opaque, ref f, vx, vy, vw, vh);
                 u.Pass = 0;
                 SDL_PushGPUVertexUniformData(cmd, 0, (IntPtr)uniforms, (uint)sizeof(FrameUniforms));
-#if CUO_DEVTOOLS
-                if (typeof(TSubmission) != typeof(OrdinarySubmission)) LandSubmissionCheck.Draw(this, in f, in u, (uint)f.Instances);
-#endif
-                SDL_DrawGPUPrimitives(pass, 6, (uint)f.Instances, 0, 0);
+                DrawFramePrimitives<TSubmission>(pass, in f, in u, 6, (uint)f.Instances, 0, 0);
                 DrawCalls++;
             }
             if (transCount > 0 && f.TransRunCount == 0)
@@ -1101,10 +1098,7 @@ public sealed unsafe partial class Renderer : IDisposable
                 BindSelected<TSubmission>(pass, translucentPipe, ref f, vx, vy, vw, vh);
                 u.Pass = 1;
                 SDL_PushGPUVertexUniformData(cmd, 0, (IntPtr)uniforms, (uint)sizeof(FrameUniforms));
-#if CUO_DEVTOOLS
-                if (typeof(TSubmission) != typeof(OrdinarySubmission)) LandSubmissionCheck.Draw(this, in f, in u, (uint)transCount);
-#endif
-                SDL_DrawGPUPrimitives(pass, 6, (uint)transCount, 0, 0);
+                DrawFramePrimitives<TSubmission>(pass, in f, in u, 6, (uint)transCount, 0, 0);
                 DrawCalls++;
             }
             else if (transCount > 0)
@@ -1122,15 +1116,23 @@ public sealed unsafe partial class Renderer : IDisposable
                     if (pipe != bound) { BindSelected<TSubmission>(pass, pipe, ref f, vx, vy, vw, vh); bound = pipe; }
                     u.TransBase = TransBase + (uint)run.Start;
                     SDL_PushGPUVertexUniformData(cmd, 0, (IntPtr)uniforms, (uint)sizeof(FrameUniforms));
-#if CUO_DEVTOOLS
-                    if (typeof(TSubmission) != typeof(OrdinarySubmission)) LandSubmissionCheck.Draw(this, in f, in u, (uint)count);
-#endif
-                    SDL_DrawGPUPrimitives(pass, 6, (uint)count, 0, 0);
+                    DrawFramePrimitives<TSubmission>(pass, in f, in u, 6, (uint)count, 0, 0);
                     DrawCalls++;
                 }
             }
             SDL_EndGPURenderPass(pass);
         }
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    void DrawFramePrimitives<TSubmission>(IntPtr pass, in FrameInput frame, in FrameUniforms uniforms,
+        uint vertexCount, uint instanceCount, uint firstVertex, uint firstInstance) where TSubmission : struct
+    {
+#if CUO_DEVTOOLS
+        if (typeof(TSubmission) != typeof(OrdinarySubmission))
+            LandSubmissionCheck.Draw(this, in frame, in uniforms, vertexCount, instanceCount, firstVertex, firstInstance);
+#endif
+        SDL_DrawGPUPrimitives(pass, vertexCount, instanceCount, firstVertex, firstInstance);
     }
 
     void Bind(IntPtr pass, IntPtr pipeline, ref FrameInput f, int vx, int vy, int vw, int vh)

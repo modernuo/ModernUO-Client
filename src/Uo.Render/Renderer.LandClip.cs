@@ -357,10 +357,7 @@ public sealed unsafe partial class Renderer
                 u.Pass = 1;
                 fixed (FrameUniforms* uniforms = &u)
                     SDL_PushGPUVertexUniformData(cmd, 0, (IntPtr)uniforms, (uint)sizeof(FrameUniforms));
-#if CUO_DEVTOOLS
-                LandSubmissionCheck.Draw(this, in f, in u, (uint)translucent);
-#endif
-                SDL_DrawGPUPrimitives(p, 6, (uint)translucent, 0, 0);
+                DrawFramePrimitives<LandSubmission>(p, in f, in u, 6, (uint)translucent, 0, 0);
                 DrawCalls++;
             }
             SDL_EndGPURenderPass(p);
@@ -376,10 +373,7 @@ public sealed unsafe partial class Renderer
         u.Pass = 0;
         fixed (FrameUniforms* uniforms = &u)
             SDL_PushGPUVertexUniformData(cmd, 0, (IntPtr)uniforms, (uint)sizeof(FrameUniforms));
-#if CUO_DEVTOOLS
-        LandSubmissionCheck.Draw(this, in f, in u, (uint)f.Instances);
-#endif
-        SDL_DrawGPUPrimitives(pass, 6, (uint)f.Instances, 0, 0);
+        DrawFramePrimitives<LandSubmission>(pass, in f, in u, 6, (uint)f.Instances, 0, 0);
         DrawCalls++;
     }
 

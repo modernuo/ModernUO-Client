@@ -136,9 +136,11 @@ public sealed unsafe partial class Renderer
         }
 
         [Conditional("CUO_DEVTOOLS")]
-        internal static void Draw(Renderer renderer, in FrameInput frame, in FrameUniforms uniforms, uint count)
+        internal static void Draw(Renderer renderer, in FrameInput frame, in FrameUniforms uniforms, uint vertexCount, uint count, uint firstVertex, uint firstInstance)
         {
             if (!On) return;
+            string rangeError = LandSubmissionReference.NativeRangeDifference(vertexCount, firstVertex, firstInstance);
+            if (rangeError != null) Mismatch(frame, rangeError);
             int stage = _active ? (int)renderer._landPass : 0;
             int expectedResources = _active ? stage == 0 ? 31 : 23 : 5;
             if (_resources != expectedResources) Mismatch(frame, $"resource bindings actual={_resources} expected={expectedResources}");
@@ -247,6 +249,10 @@ public sealed class LandSubmissionReference
         var expected = _commands[ordinal];
         return actual == expected ? null : $"draw actual={actual} expected={expected}";
     }
+    public static string NativeRangeDifference(uint vertices, uint firstVertex, uint firstInstance)
+        => vertices == 6 && firstVertex == 0 && firstInstance == 0 ? null :
+            $"native draw vertices={vertices}/6 firstVertex={firstVertex}/0 firstInstance={firstInstance}/0";
+
     public string End() => Ordinal == _commands.Count ? null : $"draw count actual={Ordinal} expected={_commands.Count}";
 }
 #endif

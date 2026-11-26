@@ -63,13 +63,60 @@ public class LandSubmissionTests
         var a = (Texture2D)RuntimeHelpers.GetUninitializedObject(typeof(Texture2D));
         var b = (Texture2D)RuntimeHelpers.GetUninitializedObject(typeof(Texture2D));
         var reference = new LandBatchReference();
+        string Draw(Texture texture, int first, int count) => reference.Draw(texture, PrimitiveType.TriangleList, first * 4, 0, count * 4, 0, count * 2);
         reference.Begin(new[] { a, a, b, a }, 0, 4, 3);
-        Assert.Null(reference.Draw(a, 2));
+        Assert.Null(reference.Upload(0, 17, 3));
+        Assert.Null(Draw(a, 17, 2));
         Assert.False(reference.Complete);
-        Assert.NotNull(reference.Draw(a, 1)); // actual b texture run was lost
+        Assert.NotNull(Draw(a, 19, 1)); // actual b texture run was lost
         reference.Begin(new[] { a, a, b, a }, 0, 4, 3);
-        Assert.Null(reference.Draw(a, 2)); Assert.Null(reference.Draw(b, 1)); Assert.Null(reference.Draw(a, 1));
+        Assert.Null(reference.Upload(0, 17, 3));
+        Assert.Null(Draw(a, 17, 2)); Assert.Null(Draw(b, 19, 1));
+        Assert.Null(reference.Upload(3, 0, 1)); // ring-buffer wrap
+        Assert.Null(Draw(a, 0, 1));
         Assert.True(reference.Complete);
+    }
+
+    [Fact]
+    public void QuadDrawRangeMapsNonzeroSourceSlicesAcrossUploadSplitsAndRingWrap()
+    {
+        var a = (Texture2D)RuntimeHelpers.GetUninitializedObject(typeof(Texture2D));
+        var b = (Texture2D)RuntimeHelpers.GetUninitializedObject(typeof(Texture2D));
+        var reference = new LandBatchReference();
+        reference.Begin(new[] { a, b, a, a, b, b }, 1, 5, 3);
+        Assert.Null(reference.Upload(1, 9, 3));
+        Assert.Null(reference.Draw(b, PrimitiveType.TriangleList, 36, 0, 4, 0, 2));
+        Assert.Null(reference.Draw(a, PrimitiveType.TriangleList, 40, 0, 8, 0, 4));
+        Assert.False(reference.Complete);
+        Assert.Null(reference.Upload(4, 0, 2));
+        Assert.Null(reference.Draw(b, PrimitiveType.TriangleList, 0, 0, 8, 0, 4));
+        Assert.True(reference.Complete);
+        reference.Begin(new[] { a }, 0, 1, 3);
+        Assert.NotNull(reference.Upload(1, 0, 1));
+    }
+
+    [Theory]
+    [InlineData(PrimitiveType.TriangleStrip, 36, 0, 4, 0, 2)]
+    [InlineData(PrimitiveType.TriangleList, 32, 0, 4, 0, 2)]
+    [InlineData(PrimitiveType.TriangleList, 36, 1, 4, 0, 2)]
+    [InlineData(PrimitiveType.TriangleList, 36, 0, 8, 0, 2)]
+    [InlineData(PrimitiveType.TriangleList, 36, 0, 4, 6, 2)]
+    [InlineData(PrimitiveType.TriangleList, 36, 0, 4, 0, 1)]
+    public void QuadReferenceRejectsEveryChangedNativeRangeArgument(PrimitiveType primitive, int first, int min, int vertices, int index, int triangles)
+    {
+        var reference = new LandBatchReference(); reference.Begin(new Texture2D[1], 0, 1, 3);
+        Assert.Null(reference.Upload(0, 9, 1));
+        Assert.NotNull(reference.Draw(null!, primitive, first, min, vertices, index, triangles));
+    }
+
+    [Theory]
+    [InlineData(5u, 0u, 0u)]
+    [InlineData(6u, 1u, 0u)]
+    [InlineData(6u, 0u, 1u)]
+    public void GpuReferenceRejectsIncorrectNativeVertexOrInstanceOffsets(uint vertices, uint firstVertex, uint firstInstance)
+    {
+        Assert.NotNull(LandSubmissionReference.NativeRangeDifference(vertices, firstVertex, firstInstance));
+        Assert.Null(LandSubmissionReference.NativeRangeDifference(6, 0, 0));
     }
 
     [Fact]
@@ -176,10 +223,14 @@ public class LandSubmissionTests
         yield return new object[] { "gpu", "Renderer", "BindLandResources", "SDL_BindGPUVertexStorageBuffers" };
         yield return new object[] { "gpu", "Renderer", "BindLandResources", "Storage" };
         yield return new object[] { "gpu", "Renderer", "BindLandResources", "Samplers" };
-        yield return new object[] { "gpu", "Renderer", "DrawObjects", "Draw" };
-        yield return new object[] { "gpu", "Renderer", "DrawLand", "Draw" };
+        yield return new object[] { "gpu", "Renderer", "DrawObjects", "DrawFramePrimitives" };
+        yield return new object[] { "gpu", "Renderer", "DrawLand", "DrawFramePrimitives" };
+        yield return new object[] { "gpu", "Renderer", "DrawLandPasses", "DrawFramePrimitives" };
+        yield return new object[] { "gpu", "Renderer", "DrawFramePrimitives", "Draw" };
         yield return new object[] { "batch", "UltimaBatcher2D", "DrawRangeLand", "BeginRange" };
-        yield return new object[] { "batch", "UltimaBatcher2D", "InternalDrawLand", "Draw" };
+        yield return new object[] { "batch", "UltimaBatcher2D", "DrawRangeLand", "UploadRange" };
+        yield return new object[] { "batch", "UltimaBatcher2D", "InternalDrawLand", "DrawLandQuad" };
+        yield return new object[] { "batch", "UltimaBatcher2D", "DrawLandQuad", "Draw" };
         yield return new object[] { "batch", "UltimaBatcher2D", "DrawDirectIndexedLand", "Bound" };
         yield return new object[] { "batch", "LandQueueCheck", "CapturePending", "Queued" };
         yield return new object[] { "batch", "UltimaBatcher2D", "EndLandAnchor", "CapturePending" };
@@ -227,7 +278,9 @@ public class LandSubmissionTests
             .Where(m => m.HasBody).ToArray();
         Assert.NotEmpty(methods);
         int expected = owner == "RecordLandSurface" && hook == "SetLandClip" ? 2 :
-            owner == "DrawObjects" && hook == "Draw" ? 3 :
+            owner == "DrawObjects" && hook == "DrawFramePrimitives" ? 3 :
+            owner == "InternalDrawLand" && hook == "DrawLandQuad" ? 2 :
+            owner == "InternalDrawLand" && hook == "Bound" ? 2 :
             owner == "RenderFrame" && hook == "PrepareLandFrame" ? 2 :
             owner == "DrawInstancesChecked" && hook == "Bound" ? 2 : 1;
         int Calls() => methods.Sum(m => m.Body.Instructions.Count(i => i.Operand is MethodReference called && called.Name == hook && (hook != "Begin" || called.DeclaringType.Name == "LandQueueCheck")));

@@ -41,22 +41,22 @@ public sealed unsafe partial class UltimaBatcher2D
         }
 
         [Conditional("CUO_DEVTOOLS")]
-        internal static void BeginSingle(Texture texture, int count)
+        internal static void UploadRange(int source, int destination, int count)
         {
             if (!On) return;
-            (Reference ??= new()).BeginSingle(texture, count);
-            _remaining = count;
+            string difference = Reference.Upload(source, destination, count);
+            if (difference != null) Mismatch(difference);
         }
 
         [Conditional("CUO_DEVTOOLS")]
-        internal static void Draw(UltimaBatcher2D batcher, Texture texture, int count)
+        internal static void Draw(Texture texture, PrimitiveType primitiveType, int baseVertex, int minVertexIndex,
+            int numVertices, int startIndex, int primitiveCount)
         {
             if (!On) return;
             _ordinal++;
-            _remaining -= count;
-            string difference = Reference.Draw(texture, count);
+            _remaining -= numVertices / 4;
+            string difference = Reference.Draw(texture, primitiveType, baseVertex, minVertexIndex, numVertices, startIndex, primitiveCount);
             if (difference != null) Mismatch(difference);
-            Bound(batcher, texture, "quad");
         }
 
         [Conditional("CUO_DEVTOOLS")]
@@ -121,13 +121,17 @@ public sealed unsafe partial class UltimaBatcher2D
 
 internal sealed class LandBatchReference
 {
-    readonly List<(Texture Texture, int Count)> _commands = new();
-    int _next;
-    internal bool Complete => _next == _commands.Count;
+    readonly List<(Texture Texture, int Source, int Count)> _commands = new();
+    int _next, _end, _batchLimit, _nextUpload, _uploadSource, _uploadDestination, _uploadCount;
+    internal bool Complete => _next == _commands.Count && _nextUpload == _end;
     internal void Begin(Texture2D[] textures, int start, int count, int batchLimit)
     {
         _commands.Clear();
         _next = 0;
+        _nextUpload = start;
+        _end = start + count;
+        _batchLimit = batchLimit;
+        _uploadCount = 0;
         for (int end = start + count; start < end;)
         {
             int batchEnd = Math.Min(end, start + batchLimit);
@@ -135,23 +139,35 @@ internal sealed class LandBatchReference
             {
                 int first = start++;
                 while (start < batchEnd && ReferenceEquals(textures[start], textures[first])) start++;
-                _commands.Add((textures[first], start - first));
+                _commands.Add((textures[first], first, start - first));
             }
         }
     }
-    internal void BeginSingle(Texture texture, int count)
+    internal string Upload(int source, int destination, int count)
     {
-        _commands.Clear();
-        _next = 0;
-        _commands.Add((texture, count));
+        int expectedCount = Math.Min(_batchLimit, _end - _nextUpload);
+        string difference = source == _nextUpload && count == expectedCount && count > 0 && destination >= 0 ? null :
+            $"upload source={source}/{_nextUpload} count={count}/{expectedCount} destination={destination}";
+        _nextUpload += expectedCount;
+        _uploadSource = source;
+        _uploadDestination = destination;
+        _uploadCount = count;
+        return difference;
     }
-    internal string Draw(Texture texture, int count)
+    internal string Draw(Texture texture, PrimitiveType primitiveType, int baseVertex, int minVertexIndex,
+        int numVertices, int startIndex, int primitiveCount)
     {
         int ordinal = _next++;
         if (ordinal >= _commands.Count) return "extra draw";
         var expected = _commands[ordinal];
-        return ReferenceEquals(texture, expected.Texture) && count == expected.Count ? null :
-            $"texture={texture?.GetHashCode()}/{expected.Texture?.GetHashCode()} count={count}/{expected.Count}";
+        int expectedBase = (_uploadDestination + expected.Source - _uploadSource) * 4;
+        return ReferenceEquals(texture, expected.Texture) && primitiveType == PrimitiveType.TriangleList &&
+            _uploadCount > 0 && expected.Source >= _uploadSource && expected.Source + expected.Count <= _uploadSource + _uploadCount &&
+            baseVertex == expectedBase && minVertexIndex == 0 && numVertices == expected.Count * 4 &&
+            startIndex == 0 && primitiveCount == expected.Count * 2 ? null :
+            $"texture={texture?.GetHashCode()}/{expected.Texture?.GetHashCode()} source={expected.Source} upload={_uploadSource}+{_uploadCount}@{_uploadDestination} " +
+            $"baseVertex={baseVertex}/{expectedBase} minVertex={minVertexIndex}/0 vertices={numVertices}/{expected.Count * 4} " +
+            $"startIndex={startIndex}/0 triangles={primitiveCount}/{expected.Count * 2} primitive={primitiveType}";
     }
 }
 internal sealed class LandMeshReference

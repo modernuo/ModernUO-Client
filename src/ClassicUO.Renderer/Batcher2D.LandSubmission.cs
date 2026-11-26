@@ -38,6 +38,9 @@ namespace ClassicUO.Renderer
                 LandQueueCheck.Upload(this, vertices, textures, arrayOffset, batchSize);
 #endif
                 int baseOff = UpdateVertexBuffer(vertices, arrayOffset, batchSize);
+#if CUO_DEVTOOLS
+                LandBatchCheck.UploadRange(arrayOffset, baseOff, batchSize);
+#endif
                 int offset = 0;
 
                 Texture2D curTexture = textures[arrayOffset];
@@ -80,7 +83,7 @@ namespace ClassicUO.Renderer
             UsePage(texture);
             GraphicsDevice.Textures[0] = texture;
 #if CUO_DEVTOOLS
-            LandBatchCheck.Draw(this, texture, batchSize);
+            LandBatchCheck.Bound(this, texture, "quad");
             LandQueueCheck.Bound(this);
 #endif
 
@@ -89,8 +92,9 @@ namespace ClassicUO.Renderer
                 foreach (EffectPass pass in _customEffect.CurrentTechnique.Passes)
                 {
                     pass.Apply();
-                    GraphicsDevice.DrawIndexedPrimitives
+                    DrawLandQuad
                     (
+                        texture,
                         PrimitiveType.TriangleList,
                         baseSprite << 2,
                         0,
@@ -104,8 +108,9 @@ namespace ClassicUO.Renderer
             }
             else
             {
-                GraphicsDevice.DrawIndexedPrimitives
+                DrawLandQuad
                 (
+                    texture,
                     PrimitiveType.TriangleList,
                     baseSprite << 2,
                     0,
@@ -114,6 +119,16 @@ namespace ClassicUO.Renderer
                     batchSize << 1
                 );
             }
+        }
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+        private void DrawLandQuad(Texture texture, PrimitiveType primitiveType, int baseVertex, int minVertexIndex,
+            int numVertices, int startIndex, int primitiveCount)
+        {
+#if CUO_DEVTOOLS
+            LandBatchCheck.Draw(texture, primitiveType, baseVertex, minVertexIndex, numVertices, startIndex, primitiveCount);
+#endif
+            GraphicsDevice.DrawIndexedPrimitives(primitiveType, baseVertex, minVertexIndex, numVertices, startIndex, primitiveCount);
         }
 
         public void DrawDirectIndexedLand(Texture2D texture, int startIndex, int primitiveCount, int numVertices)
