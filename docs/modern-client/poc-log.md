@@ -9490,3 +9490,45 @@ exact pool byte classes; separate GPU follow-up, unchanged here.
 Rules note: the initial read used the environment's default PowerShell before loading the no-PowerShell rule; subsequent
 commands use Bash. No denied actions, pushes or changes to ModernUO. Gate scripts were reviewed read-only; identified
 lock, cleanup, screenshot-completeness and partial-result validation issues were addressed before submission.
+
+
+## 2026-11-25 - Phase B fix round and requeue 4 preparation
+
+Branch bg/legacy-phase-b, starting HEAD 92294c5a0, unchanged base 1e6a7bfcf. Code commits: d3157ab81
+(sparse admission), e5c5b3d3c (new G1 reply plan), c5058c6cb (fresh preflight evidence), and 5cf8b9d58
+(allocation fix). Code is pinned to the last commit; no merge or push.
+
+Prior paired OpenGL counters showed 16-26 additional draws and 4-7 flushes for only 24-101 resident items in
+light scenes. Admission now counts during the retained walk and skips cache bookkeeping below 512 items.
+Dense scenes enter after one ordinary frame. Ordering, invalidation and checker rules remain intact.
+New light-scene timing and preservation of the dense gain require paired G3 review.
+
+The allocating chain was EnsureBuffer -> DynamicVertexBuffer.SetData<byte> -> MarshalHelper.SizeOf<byte> ->
+Marshal.SizeOf<byte>. A pinned NativeAOT probe measured exactly 3,200,000 B for 100,000 warmed size calls;
+GCHandle pinning and fixed pinning each measured zero. Repeated dirty-chunk uploads explain the warm-ls
+allocation. Resident uploads now pin the populated span and use SetDataPointerEXT with identical byte count,
+offset and Discard behavior. The production-linked NativeAOT regression fails with the old preamble at
+3,200,000 B and passes with the fix at zero, preserving 88 bytes and the first/last values.
+
+The new G1 plan retains all 19 shot names, puts mutations in dense ls to exercise resident invalidation,
+and dumps 100 journal lines one second after each hue/delete target while retaining settling time.
+Preflight/EXIT reset facet, self/NPC movement, BenchFx and exact named fixtures. The verifier uses fresh
+journal snapshots and rejects stale successes, nonzero second counts, server rejections and missing resets.
+All 54 original gate-directory files are unchanged; new inputs live in the state folder's
+measure/legacy-phase-b/fix4. Three plan tests and five verifier tests pass, with red/green evidence.
+
+Final verification through agentnice with the 8 GiB cap: both Release variants build; 67 focused tests pass;
+complete client suite 9,425 passed, zero failed, 6 skipped; converter 167 passed, zero failed, 1 skipped.
+The production-linked NativeAOT test passes 100,000 warmed calls at zero bytes. Static review found no
+remaining actionable issues. No write-budget changes. Existing unstaged poc-log edits are preserved.
+
+Requeue 4 preparation contains two immutable-hash NativeAOT builds, G1 on three drivers, four in-process
+ABBA rounds per scene/driver, and eight base/new process pairs per driver on SDLGPU, OpenGL and D3D11.
+Scripts use benchpin and account/scene locks, read CURRENT at runtime, keep Phase A true in every arm,
+and keep G3 checkers and animation freeze off. Actual ids go in the jobmap and handoff. No live checker,
+pixel or timing acceptance is claimed here. The unused trace diagnostic was cancelled after attribution.
+
+Accepted costs: approximately 8 bytes per GameScene (under 0.00001 MiB/client) and one ordinary frame before
+dense admission. No added retained upload storage. Whole-frame allocation and timing acceptance await G3.
+No additional performance opportunities beyond the existing final per-entry signature validation.
+No pack or ModernUO changes.
