@@ -259,6 +259,70 @@ public sealed class GpuLegacyDepthParityTests : IDisposable
     }
 
     [Theory]
+    [InlineData(false, 0)]
+    [InlineData(true, 0)]
+    [InlineData(false, 1)]
+    [InlineData(false, 6)]
+    [InlineData(false, 7)]
+    [InlineData(false, 9)]
+    public unsafe void ReplacementStaticPreservesBakedRankWithoutEffects(bool spectral, int ordinal)
+    {
+        using var seam = EffectSeam(profile: true);
+        var world = new World();
+        world.CreatePlayer(0x100, Array.Empty<SkillEntry>());
+        seam.Game.UO.FileManager.TileData.StaticData[0x0E75].Flags = TileFlag.Foliage;
+        var st = Static.Create(world, 0x0E75, spectral ? (ushort)0x4001 : (ushort)0, 36);
+        st.AlphaHue = 178; st.X = 100; st.Y = 100;
+        // Identical map statics still have distinct insertion ranks (saturating at seven).
+        TileListObject previous = st;
+        for (int i = 0; i < ordinal; i++)
+        {
+            var prior = Static.Create(world, 0x0E75, 0, 36);
+            prior.X = 100; prior.Y = 100;
+            previous.TPrevious = prior;
+            previous = prior;
+        }
+        var baked = BakeSameTileStatics();
+        var pack = (PackSet)RuntimeHelpers.GetUninitializedObject(typeof(PackSet));
+        void Set(object obj, string field, object value) => obj.GetType().GetField(field,
+            BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!.SetValue(obj, value);
+        Set(pack, "Sprites", _tables.Sprites);
+        Set(pack, "BlocksX", 13); Set(pack, "BlocksY", 13); Set(pack, "RegionBlocks", 8);
+        var savedPack = BakeJob.Pack;
+        try
+        {
+            var chunks = new ChunkStore(pack, null, 32);
+            chunks.InjectDebugChunk(baked.Select(r => r.Gpu).ToArray(), baked.Length);
+            var jobs = (BakeJob[])typeof(ChunkStore).GetField("_job", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(chunks)!;
+            var map = (Dictionary<int, int>)typeof(ChunkStore).GetField("_map", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(chunks)!;
+            int slot = map[-1];
+            Array.Fill(jobs[slot].Keys, BakeJob.ObjectKey(36, true, 0, 0x0E75), 0, baked.Length);
+            byte* upload = stackalloc byte[4096];
+            uint offset = 0;
+            Assert.Equal(1, chunks.StageUploads(upload, ref offset, 4096, 64));
+            map.Remove(-1); map[12 * 13 + 12] = slot;
+            var renderer = (WorldRenderer)RuntimeHelpers.GetUninitializedObject(typeof(WorldRenderer));
+            Set(renderer, "Chunks", chunks);
+            var gpu = (GpuWorldRenderer)RuntimeHelpers.GetUninitializedObject(typeof(GpuWorldRenderer));
+            Set(gpu, "_world", renderer); Set(gpu, "_pack", pack); Set(gpu, "_dynamic", new SpriteInstance[4]);
+            var art = seam.Game.UO.Arts.GetArt(0x0E75);
+            PackSpriteMap.Register(art.Texture, art.UV, 0x4000 + 0x0E75);
+            try
+            {
+                Assert.True(gpu.DrawObject(TestBatcher(), st, st.CalculateDepthZ()));
+                var body = gpu.DynamicInstances.ToArray().Single(s => s.Mode != HueMode.Shadow);
+                // Review case: D=20127, x=100, rank0 alpha must lose to rank1 opaque, effects OFF.
+                var replacement = baked[ordinal] with { Gpu = body };
+                Assert.Equal(GpuAccepts(GpuWindow(baked[ordinal], 200), GpuWindow(baked[1], 200), true, false),
+                    GpuAccepts(GpuWindow(replacement, 200), GpuWindow(baked[1], 200), true, false));
+                Assert.Equal(baked[ordinal].Gpu.Depth, body.Depth);
+            }
+            finally { PackSpriteMap.Unregister(art.Texture); }
+        }
+        finally { BakeJob.Pack = savedPack; }
+    }
+
+    [Theory]
     [InlineData(0)]
     [InlineData(1)]
     [InlineData(7)]
