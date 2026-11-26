@@ -215,7 +215,7 @@ public class LandSubmissionTests
         yield return new object[] { "client", "GpuWorldRenderer", "DrawLandObject", "StampLandAnchors" };
         yield return new object[] { "gpu", "Renderer", "PrepareLandFrame", "PrepareLandClip" };
         yield return new object[] { "gpu", "Renderer", "RenderFrame", "PrepareLandFrame" };
-        yield return new object[] { "gpu", "Renderer", "RenderPreparedFrame", "DrawLandPasses" };
+        yield return new object[] { "gpu", "Renderer", "DrawPreparedFrame", "DrawLandPasses" };
         yield return new object[] { "gpu", "Renderer", "RenderPreparedFrame", "UploadLandAnchors" };
         yield return new object[] { "gpu", "Renderer", "BindLand", "BindLandResources" };
         yield return new object[] { "gpu", "Renderer", "BindLand", "Bound" };

@@ -41,9 +41,17 @@ public sealed unsafe partial class Renderer
 
     bool PrepareLandFrame(ref FrameInput f, uint w, uint h, SDL_GPUTextureFormat format, bool drawable)
     {
-        if (!f.StreamOnly) UpdateLandClipRequest(f.LandClip, w, h, format, f.Uniforms.DepthModel != 0, f.LandClipSamples);
+        if (!f.StreamOnly && Mode != RendererMode.Window)
+            UpdateLandClipRequest(f.LandClip, w, h, format, f.Uniforms.DepthModel != 0, f.LandClipSamples);
         PrepareLandClip(in f);
         if (_landClipFrame && drawable) PrepareLandDraw(ref f, w, h, format);
+        return _landClipFrame;
+    }
+
+    bool PrepareWindowLandFrame(ref FrameInput f, uint w, uint h, SDL_GPUTextureFormat format)
+    {
+        UpdateLandClipRequest(f.LandClip, w, h, format, f.Uniforms.DepthModel != 0, f.LandClipSamples);
+        if (_landClipFrame) PrepareLandDraw(ref f, w, h, format);
         return _landClipFrame;
     }
 
@@ -53,7 +61,10 @@ public sealed unsafe partial class Renderer
     {
         var request = (requested, width, height, format, geo, samples);
         if (_landRequest == request) return;
+        bool changed = _landRequest.HasValue;
         _landRequest = request;
+        // The first window size arrives after uploads and may follow an allocation refusal in this frame.
+        if (!changed) return;
         _landFailure = null;
         _landInactiveCached = false;
     }

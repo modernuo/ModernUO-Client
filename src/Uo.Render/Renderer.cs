@@ -758,7 +758,6 @@ public sealed unsafe partial class Renderer : IDisposable
         uint tw = 0, th = 0;
         var format = ColorFormat;
         bool drawable = true;
-        // Upload can finish an art hold, so only the caller's stable stream-only flag skips acquisition.
         bool streaming = f.StreamOnly;
         if (!streaming)
         {
@@ -772,9 +771,9 @@ public sealed unsafe partial class Renderer : IDisposable
             }
             else
             {
-                long w0 = System.Diagnostics.Stopwatch.GetTimestamp();
-                drawable = SDL_WaitAndAcquireGPUSwapchainTexture(cmd, Window, out target, out tw, out th) && target != IntPtr.Zero;
-                AcquireWaitTicks = System.Diagnostics.Stopwatch.GetTimestamp() - w0;
+                // Uploads can set or release an art hold. Acquiring now would present an undrawn
+                // swapchain texture when that upload leaves the frame held.
+                drawable = false;
             }
         }
         frameTarget = new FrameTarget(cmd, target, tw, th, format, drawable);
@@ -908,11 +907,35 @@ public sealed unsafe partial class Renderer : IDisposable
             return false;
         }
 
+        if (Mode == RendererMode.Window)
+        {
+            long w0 = System.Diagnostics.Stopwatch.GetTimestamp();
+            drawable = SDL_WaitAndAcquireGPUSwapchainTexture(cmd, Window, out target, out tw, out th) && target != IntPtr.Zero;
+            AcquireWaitTicks = System.Diagnostics.Stopwatch.GetTimestamp() - w0;
+            if (drawable)
+            {
+                bool available = PrepareWindowLandFrame(ref f, tw, th, format);
+                if (typeof(TSubmission) == typeof(LandSubmission) && !available)
+                {
+#if CUO_DEVTOOLS
+                    return DrawPreparedFrame<CheckedSubmission>(cmd, target, tw, th, format, ref f, transCount, ovBytes);
+#else
+                    return DrawPreparedFrame<OrdinarySubmission>(cmd, target, tw, th, format, ref f, transCount, ovBytes);
+#endif
+                }
+            }
+        }
         if (!drawable)
         {
             SubmitFrame(cmd); // it carries this frame's uploads even when acquisition failed
             return false;
         }
+        return DrawPreparedFrame<TSubmission>(cmd, target, tw, th, format, ref f, transCount, ovBytes);
+    }
+
+    bool DrawPreparedFrame<TSubmission>(IntPtr cmd, IntPtr target, uint tw, uint th, SDL_GPUTextureFormat format,
+        ref FrameInput f, int transCount, uint ovBytes) where TSubmission : struct
+    {
         TargetW = tw; TargetH = th;
         EnsureDepth(tw, th);
         bool geo = f.Uniforms.DepthModel != 0;

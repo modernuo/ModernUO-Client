@@ -26,6 +26,7 @@ public class LandInactivePathTests
     [InlineData("client", "RenderLists", "CaptureEffectsOnly")]
     [InlineData("gpu", "Renderer", "RenderFrame")]
     [InlineData("gpu", "Renderer", "RenderPreparedFrame")]
+    [InlineData("gpu", "Renderer", "DrawPreparedFrame")]
     public void FrameStagesConsumeTheSelectedSpecializationWithoutReadingModeAgain(string project, string type, string method)
     {
         using var module = ModuleDefinition.ReadModule(project == "client" ? typeof(GameScene).Assembly.Location : typeof(Uo.Render.Renderer).Assembly.Location);

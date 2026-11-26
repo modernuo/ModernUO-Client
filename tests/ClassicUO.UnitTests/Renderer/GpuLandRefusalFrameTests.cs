@@ -55,7 +55,7 @@ public class GpuLandRefusalFrameTests
         Set(scene, "_landWorld", target); Set(scene, "_landClipPrepared", true);
         Set(scene, "_landPreparedGpu", true); Set(scene, "_landPreparedSupported", true);
         Set(scene, "_gpuLandClipActive", true);
-        var prepareNative = rendererType.GetMethod("PrepareLandClip", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        var prepareNative = rendererType.GetMethod("PrepareLandFrame", BindingFlags.NonPublic | BindingFlags.Instance)!;
         var frameType = rendererType.GetNestedType("FrameInput")!;
         var frame = Activator.CreateInstance(frameType)!;
         Set(frame, "TargetFormat", Enum.Parse(frameType.GetField("TargetFormat")!.FieldType, "SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM"));
@@ -70,6 +70,8 @@ public class GpuLandRefusalFrameTests
             string? failure = null;
             for (int i = 0; i < 32; i++)
             {
+                update.Invoke(renderer, new[] { (object)true, 800u, 600u, format!, false, 0 });
+                failure = (string?)rendererType.GetProperty("LandClipFailureReason")!.GetValue(renderer);
                 prepareHost.Invoke(scene, new[] { targets, null, true, true, true, failure });
                 if ((bool)Get(scene, "_gpuLandClipActive")!)
                 {
@@ -82,7 +84,7 @@ public class GpuLandRefusalFrameTests
                 }
                 Set(frame, "LandClip", Get(world, "LandClip"));
                 Set(frame, "LandClipHostReason", Get(world, "LandClipHostReason"));
-                prepareNative.Invoke(renderer, new[] { frame });
+                prepareNative.Invoke(renderer, new[] { frame, 800u, 600u, format, false });
                 failure = (string?)rendererType.GetProperty("LandClipFailureReason")!.GetValue(renderer);
                 Assert.NotNull(failure);
                 Assert.False((bool)rendererType.GetProperty("LandClipActive")!.GetValue(renderer)!);
@@ -93,12 +95,12 @@ public class GpuLandRefusalFrameTests
             // A resize and a real disable/re-enable each permit one fresh attempt.
             update.Invoke(renderer, new[] { (object)true, 801u, 600u, format!, false, 0 });
             Set(frame, "LandClipHostReason", null);
-            prepareNative.Invoke(renderer, new[] { frame });
+            prepareNative.Invoke(renderer, new[] { frame, 801u, 600u, format, false });
             Assert.Equal(2, rendererType.GetField("TestAllocationAttempts")!.GetValue(null));
             Set(frame, "LandClip", false);
-            prepareNative.Invoke(renderer, new[] { frame });
+            prepareNative.Invoke(renderer, new[] { frame, 801u, 600u, format, false });
             Set(frame, "LandClip", true);
-            prepareNative.Invoke(renderer, new[] { frame });
+            prepareNative.Invoke(renderer, new[] { frame, 801u, 600u, format, false });
             Assert.Equal(3, rendererType.GetField("TestAllocationAttempts")!.GetValue(null));
         }
         finally { DepthModel.OverrideForTests = previousDepth; }
