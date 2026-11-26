@@ -48,6 +48,12 @@ namespace ClassicUO.Game.Scenes
             }
 
             [Conditional("CUO_DEVTOOLS")]
+            internal static void WalkTile(GameScene scene, GameObject first, int maxZ, ClassicUO.Game.Map.Chunk chunk, bool skipBaked, bool single, bool mergeTile)
+            {
+                if (GpuWorldRenderer.CotCheck) scene._cotShadow?.WalkTile(scene, first, maxZ, chunk, skipBaked, single, mergeTile);
+            }
+
+            [Conditional("CUO_DEVTOOLS")]
             internal static void Begin(GameScene scene, GpuWorldRenderer gpu, Matrix matrix, WorldCamera cam, bool holding)
             {
                 if (!GpuWorldRenderer.CotCheck || gpu.World == null) return;
@@ -83,8 +89,9 @@ namespace ClassicUO.Game.Scenes
         {
             private struct History
             {
-                public uint Incarnation, Last, Captured, Advanced;
+                public uint Incarnation, Last, Admitted;
                 public bool Snap;
+                public sbyte FoliageStamp;
                 public CotSelectionCheck.OpacityHistory Opacity;
                 public int Id;
             }
@@ -129,6 +136,8 @@ namespace ClassicUO.Game.Scenes
 
             public void BeginFill(GameScene scene)
             {
+                _referenceFoliage.Clear();
+                _referenceSettles.Clear();
                 var profile = ProfileManager.CurrentProfile;
                 bool gradient = profile.UseCircleOfTransparency && profile.CircleOfTransparencyType == 1;
                 bool shader = scene._gpuWorld != null && gradient && Settings.GlobalSettings.CotGradientShader;
@@ -139,56 +148,35 @@ namespace ClassicUO.Game.Scenes
 
             public void EndFill(GameScene scene)
             {
-                CollectReferenceFoliage(scene);
-                var profile = ProfileManager.CurrentProfile;
-                bool gradient = profile.UseCircleOfTransparency && profile.CircleOfTransparencyType == 1;
-                foreach (var chunk in scene._visibleChunks)
-                for (int x = 0; x < 8; x++)
-                for (int y = 0; y < 8; y++)
-                for (var obj = chunk.GetHeadObject(x, y); obj != null; obj = obj.TNext)
+                FinishReferenceOpacity(scene);
+            }
+
+            public void CaptureChunk(GameScene scene, ClassicUO.Game.Map.Chunk chunk)
+            {
+                int fresh = chunk.GpuSeenFrame == scene._drawFrame - 1 ? chunk.GpuFreshSteps : GPU_FADE_STEPS;
+                if (scene._gpuSkipEnabled && scene._alphaChanged &&
+                    (scene._gpuFullSteps == 1 || scene._gpuSkipActive && fresh == 1))
+                    _referenceSettles.Add(chunk);
+                ulong mergeCells = ClassicUO.Game.Map.TileWalk.MergeCells(chunk);
+                for (int cell = 0; cell < 64; cell++)
+                for (GameObject obj = ClassicUO.Game.Map.TileWalk.Open(chunk, cell, mergeCells, out var walk, out bool merged, out var list);
+                     obj != null; obj = merged ? walk.Next() : list = list?.TNext)
                 {
-                    if (obj is not (Static or Multi)) continue;
-                    _old.TryGetValue(obj, out History h);
-                    if (h.Advanced == scene._drawFrame) continue;
-                    ref StaticTiles data = ref (obj is Static st ? ref st.ItemData : ref ((Multi)obj).ItemData);
-                    bool hidden = obj.Z >= scene._maxZ || scene._noDrawRoofs && data.IsRoof;
-                    bool eligible = !hidden && gradient && profile.CircleOfTransparencyRadius > 0
-                        && obj.TransparentTest(scene._world.Player.Z + 5);
-                    float sx = (obj.X - obj.Y) * 22 - scene._offset.X - 22;
-                    float sy = (obj.X + obj.Y) * 22 - obj.Z * 4 - scene._offset.Y - 66;
-                    byte scalar = eligible ? scene.GetGradientCotAlphaAt(sx, sy) : (byte)255;
-                    bool snap = h.Captured == scene._drawFrame && h.Snap;
-                    byte target = hidden ? (byte)0 : data.IsTranslucent ? (byte)178 : (byte)255;
-                    bool alphaStep = (scene._alphaChanged || snap) && (hidden || data.IsTranslucent || !data.IsFoliage);
-                    h.Opacity.Advance(target, alphaStep, snap || _snapAlphas || !profile.UseObjectsFading,
-                        _alphaStepSize, hidden, eligible, _historyShader, scalar, _historyRefresh);
-                    if (data.IsFoliage && !hidden && scene._alphaChanged)
-                        h.Opacity.FadeFoliage(_foliageOverlap.Contains((obj.X, obj.Y, obj.Z, obj.Graphic))
-                            ? (byte)76 : (byte)255, _snapAlphas || !profile.UseObjectsFading, _alphaStepSize, _historyShader && eligible);
-                    h.Advanced = scene._drawFrame;
+                    if (obj is not (Static or Multi or Item or Land or Mobile)) continue;
+                    if (!_old.TryGetValue(obj, out var h) || h.Incarnation != obj.Incarnation)
+                    {
+                        if (h.Id != 0) _names.Remove(h.Id);
+                        h = new History { Incarnation = obj.Incarnation };
+                        if (obj is Land or Item { IsMulti: true }) h.Opacity.OldAlpha = h.Opacity.FadeAlpha = h.Opacity.Opacity = 255;
+                    }
                     h.Last = scene._drawFrame;
                     _old[obj] = h;
                 }
             }
 
-            public void CaptureChunk(GameScene scene, ClassicUO.Game.Map.Chunk chunk)
+            public void WalkTile(GameScene scene, GameObject first, int maxZ, ClassicUO.Game.Map.Chunk chunk, bool skipBaked, bool single, bool mergeTile)
             {
-                for (int x = 0; x < 8; x++)
-                for (int y = 0; y < 8; y++)
-                for (var obj = chunk.GetHeadObject(x, y); obj != null; obj = obj.TNext)
-                {
-                    if (obj is not (Static or Multi)) continue;
-                    _old.TryGetValue(obj, out History h);
-                    if (h.Incarnation != obj.Incarnation)
-                    {
-                        if (h.Id != 0) _names.Remove(h.Id);
-                        h = new History { Incarnation = obj.Incarnation };
-                    }
-                    // Preparation consumes AlphaSnap, including during a repeated fill.
-                    h.Captured = scene._drawFrame;
-                    h.Snap = obj.AlphaSnap;
-                    _old[obj] = h;
-                }
+                WalkReferenceTile(scene, first, maxZ, chunk, skipBaked, single, mergeTile);
             }
 
             public void RecordFault(Exception ex)
@@ -263,14 +251,11 @@ namespace ClassicUO.Game.Scenes
                         bool hidden = obj.Z >= scene._maxZ || scene._noDrawRoofs && data.IsRoof;
                         float sx = (obj.X - obj.Y) * 22 - scene._offset.X - 22;
                         float sy = (obj.X + obj.Y) * 22 - obj.Z * 4 - scene._offset.Y - 22;
-                        int maxZ = obj.PriorityZ;
-                        CalculateObjectHeight(ref maxZ, ref data);
                         bool eligible = !hidden && gradient && profile.CircleOfTransparencyRadius > 0
                             && obj.TransparentTest(scene._world.Player.Z + 5);
                         byte scalar = eligible ? scene.GetGradientCotAlphaAt(sx, sy - 44) : (byte)255;
                         bool referenceBaked = CotReferenceBaked(obj, scene, h.Opacity.FadeAlpha);
-                        bool walkAdmitted = sx >= scene._minPixel.X && sx <= scene._maxPixel.X
-                            && sy >= scene._minPixel.Y && sy <= scene._maxPixel.Y && maxZ <= GPU_WALK_MAX_Z;
+                        bool walkAdmitted = h.Admitted == scene._drawFrame;
                         bool accepted = obj.AllowedToDraw && !obj.IsDestroyed && !data.IsInternal
                             && (walkAdmitted || referenceBaked && !hidden);
                         if (obj is Static stat && !obj.InChunkMesh)

@@ -58,9 +58,9 @@ public static class CotSelectionCheck
         private byte _scalar;
         private bool _shader, _hidden, _eligible;
 
-        public void Advance(byte target, bool step, bool snap, int delta, bool hidden, bool candidate, bool shader, byte scalar, bool refresh = false)
+        public void Advance(byte target, bool step, bool snap, int delta, bool hidden, bool candidate, bool shader, byte scalar, bool refresh = false, bool seedHidden = true)
         {
-            if (_shader && !_hidden && hidden && _eligible) FadeAlpha = _scalar;
+            if (seedHidden && _shader && !_hidden && hidden && _eligible) FadeAlpha = _scalar;
             if (refresh && !hidden) FadeAlpha = target;
             if (step)
             {
