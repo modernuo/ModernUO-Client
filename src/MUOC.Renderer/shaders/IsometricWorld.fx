@@ -387,3 +387,88 @@ technique HueGeoTechnique
 		PixelShader = compile ps_3_0 PixelShader_HueGeo();
 	}
 }
+
+// land_surface_clip: independent visibility, with the original vertex-generated object depth.
+// TexCoord.z = -(absolute physical q + 2); zero remains an unmarked overlay.
+float LandCameraQ;
+sampler LandSampler : register(s3);
+
+struct PS_LAND_INPUT
+{
+    float4 Position : POSITION0;
+    float3 TexCoord : TEXCOORD0;
+    float3 Normal : TEXCOORD1;
+    float3 Hue : TEXCOORD2;
+    float3 PixelPos : TEXCOORD3;
+    float Q : TEXCOORD4;
+};
+
+PS_LAND_INPUT VertexShaderLandClip(VS_INPUT IN)
+{
+    PS_INPUT p = VertexShaderFunction(IN);
+    PS_LAND_INPUT o;
+    o.Position = p.Position;
+    o.TexCoord = p.TexCoord;
+    o.Normal = p.Normal;
+    o.Hue = p.Hue;
+    o.PixelPos = p.PixelPos;
+    o.Q = -IN.TexCoord.z - 2.0 - LandCameraQ;
+    return o;
+}
+
+PS_LAND_INPUT VertexShaderLandSurface(VS_INPUT IN)
+{
+    PS_LAND_INPUT o = VertexShaderLandClip(IN);
+    o.Position.z = saturate(0.5 - o.Q / 2500.0) * o.Position.w;
+    return o;
+}
+
+PS_INPUT LandHueInput(PS_LAND_INPUT i)
+{
+    PS_INPUT p;
+    p.Position = i.Position;
+    p.TexCoord = i.TexCoord;
+    p.Normal = i.Normal;
+    p.Hue = i.Hue;
+    p.PixelPos = i.PixelPos;
+    return p;
+}
+
+float4 PixelShaderLandSurface(PS_LAND_INPUT i) : COLOR0
+{
+    // Match normal land alpha holes and visibility, with geometric nearest-q selection.
+    float4 c = PixelShader_Hue(LandHueInput(i));
+    return float4(i.Q, 0, 0, c.a);
+}
+
+float4 PixelShaderLandClip(PS_LAND_INPUT i) : COLOR0
+{
+    // Interim shadow rule: q is the caster's physical anchor, shared with its body.
+    // bg/shadow-order phase 2b replaces that anchor with the footprint receiver.
+    if (i.TexCoord.z < 0.0)
+    {
+        float2 uv = i.PixelPos.xy * float2(0.5, -0.5) + 0.5;
+        float q = tex2D(LandSampler, uv).r;
+        // LandSurface.Epsilon = 1/256 tile sum; equality and shared edges stay visible.
+        if (q > i.Q + 1.0 / 256.0) discard;
+    }
+    return PixelShader_Hue(LandHueInput(i));
+}
+
+technique HueLandClipTechnique
+{
+    pass p0
+    {
+        VertexShader = compile vs_3_0 VertexShaderLandClip();
+        PixelShader = compile ps_3_0 PixelShaderLandClip();
+    }
+}
+
+technique LandSurfaceTechnique
+{
+    pass p0
+    {
+        VertexShader = compile vs_3_0 VertexShaderLandSurface();
+        PixelShader = compile ps_3_0 PixelShaderLandSurface();
+    }
+}

@@ -830,6 +830,9 @@ namespace MUOC.Game.Scenes
 
         /// <summary>The capture reached statics-list index <paramref name="index"/>: append the cached runs queued before it.</summary>
         internal int EmitGpuItemRuns(GpuWorldRenderer gpu, int index)
+            => EmitGpuItemRuns<Uo.Render.OrdinarySubmission>(gpu, index);
+
+        internal int EmitGpuItemRuns<TSubmission>(GpuWorldRenderer gpu, int index) where TSubmission : struct
         {
             int done = 0;
 
@@ -851,7 +854,14 @@ namespace MUOC.Game.Scenes
                     }
                 }
 #endif
+                int anchorStart = typeof(TSubmission) == typeof(Uo.Render.LandSubmission) ? gpu.DynamicInstances.Length : 0;
                 gpu.AppendDynamic(new ReadOnlySpan<SpriteInstance>(cache.Instances, start, last.InstStart + last.InstCount - start));
+                if (typeof(TSubmission) == typeof(Uo.Render.LandSubmission))
+                    for (int i = run.EntryStart; i < run.EntryEnd; i++)
+                    {
+                        ref var entry = ref cache.Entries[i];
+                        gpu.StampLandAnchors(anchorStart + entry.InstStart - start, entry.InstCount, LandSurfaceClip.Anchor(entry.Item));
+                    }
 
                 if (RenderLists.CaptureOrderOn)
                 {
@@ -1263,7 +1273,7 @@ namespace MUOC.Game.Scenes
         /// Returns 0: no probe, fill as usual; 1: the probe ran, fill (the reference pass); 2: the frame can't be checked and
         /// this fill is its normal one (don't fill again).
         /// </summary>
-        private int GpuItemProbeRun(UltimaBatcher2D batcher, GpuWorldRenderer gpu)
+        private int GpuItemProbeRun<TSubmission>(UltimaBatcher2D batcher, GpuWorldRenderer gpu) where TSubmission : struct
         {
             _gpuItemPass = 0;
             _gpuProbeValid = false;
@@ -1339,7 +1349,7 @@ namespace MUOC.Game.Scenes
                 {
                     if (multi.Z <= _maxGroundZ)
                     {
-                        gpu.DrawObject(batcher, multi, multi.CalculateDepthZ());
+                        gpu.SubmitObject<TSubmission>(batcher, multi, multi.CalculateDepthZ());
                     }
                 }
 
@@ -1349,23 +1359,23 @@ namespace MUOC.Game.Scenes
 
                     if (stat.Z <= _maxGroundZ)
                     {
-                        gpu.DrawObject(batcher, stat, stat.CalculateDepthZ(), _gpuStaticsShadowOnly[i]);
+                        gpu.SubmitObject<TSubmission>(batcher, stat, stat.CalculateDepthZ(), _gpuStaticsShadowOnly[i]);
                     }
                 }
 
                 if (EffectMobileFrame.Needed)
                     _renderLists.PrepareEffectMobileOrder(_visibleChunks, _maxGroundZ, _offset.X, _offset.Y, gpu,
                         EffectOrderCameraKey(batcher.GraphicsDevice.Viewport.Width, batcher.GraphicsDevice.Viewport.Height));
-                _renderLists.CaptureRenderLists(batcher, _maxGroundZ, gpu, _gpuItemRunCount > 0 ? this : null);
+                _renderLists.CaptureRenderLists<TSubmission>(batcher, _maxGroundZ, gpu, _gpuItemRunCount > 0 ? this : null);
 
                 if (_multi != null && _world.TargetManager.IsTargeting && _world.TargetManager.TargetingState == CursorTarget.MultiPlacement)
                 {
-                    gpu.DrawObject(batcher, _multi, _multi.CalculateDepthZ());
+                    gpu.SubmitObject<TSubmission>(batcher, _multi, _multi.CalculateDepthZ());
                 }
 
                 _gpuProbeSelected = SelectedObject.Object;
                 _gpuProbeEffectsAt = gpu.DynamicInstances.Length;
-                _renderLists.CaptureEffectsOnly(batcher, _maxGroundZ, gpu);
+                _renderLists.CaptureEffectsOnly<TSubmission>(batcher, _maxGroundZ, gpu);
 
                 ReadOnlySpan<SpriteInstance> got = gpu.DynamicInstances;
 

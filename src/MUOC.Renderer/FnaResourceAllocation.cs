@@ -42,10 +42,28 @@ internal static unsafe partial class FnaResourceAllocation
         public void Dispose() { _active = false; Hook(_info, _warn, _error); }
     }
 
-    internal static bool CanCapture(string message, string sdlError) =>
-        (message == "Failed to create texture!" || message == "Failed to recreate color buffer texture!" || message == "Failed to create depth stencil buffer!")
-        && !sdlError.Contains("DEVICE_LOST", StringComparison.Ordinal) && !sdlError.Contains("DEVICE_REMOVED", StringComparison.Ordinal)
-        && !sdlError.Contains("DEVICE_HUNG", StringComparison.Ordinal) && !sdlError.Contains("DEVICE_RESET", StringComparison.Ordinal);
+    internal static bool CanCapture(string message, string sdlError)
+    {
+        // DXGI device removed/hung/reset and driver-internal error keep fatal handling.
+        if (DeviceLost(message) || DeviceLost(sdlError)) return false;
+        return message is "Failed to create texture!" or "Failed to recreate color buffer texture!" or "Failed to create depth stencil buffer!" ||
+            message.Contains("8007000E", StringComparison.OrdinalIgnoreCase) && (
+            message.StartsWith("Texture2D creation failed!", StringComparison.Ordinal) ||
+            message.StartsWith("Texture2D shader view creation failed!", StringComparison.Ordinal) ||
+            message.StartsWith("Texture2D render target creation failed!", StringComparison.Ordinal) ||
+            message.StartsWith("Depth-stencil renderbuffer creation failed!", StringComparison.Ordinal) ||
+            message.StartsWith("Depth-stencil renderbuffer RT view creation failed!", StringComparison.Ordinal));
+    }
+
+    private static bool DeviceLost(string value) =>
+        value.Contains("DEVICE_LOST", StringComparison.OrdinalIgnoreCase) ||
+        value.Contains("DEVICE_REMOVED", StringComparison.OrdinalIgnoreCase) ||
+        value.Contains("DEVICE_HUNG", StringComparison.OrdinalIgnoreCase) ||
+        value.Contains("DEVICE_RESET", StringComparison.OrdinalIgnoreCase) ||
+        value.Contains("887A0005", StringComparison.OrdinalIgnoreCase) ||
+        value.Contains("887A0006", StringComparison.OrdinalIgnoreCase) ||
+        value.Contains("887A0007", StringComparison.OrdinalIgnoreCase) ||
+        value.Contains("887A0020", StringComparison.OrdinalIgnoreCase);
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     static void CaptureError(IntPtr raw)

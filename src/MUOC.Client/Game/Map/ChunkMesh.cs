@@ -163,6 +163,9 @@ namespace MUOC.Game.Map
         }
 
         public void Build(Chunk chunk, World world, GraphicsDevice graphicsDevice)
+            => Build<Uo.Render.OrdinarySubmission>(chunk, world, graphicsDevice);
+
+        public void Build<TSubmission>(Chunk chunk, World world, GraphicsDevice graphicsDevice) where TSubmission : struct
         {
             Land.Reset();
             Statics.Reset();
@@ -226,15 +229,15 @@ namespace MUOC.Game.Map
                         switch (obj)
                         {
                             case GameObjects.Land land:
-                                TryAddLand(land);
+                                TryAddLand<TSubmission>(land);
                                 break;
 
                             case Static staticObj:
-                                TryAddStatic(staticObj);
+                                TryAddStatic<TSubmission>(staticObj);
                                 break;
 
                             case Multi multi:
-                                TryAddMulti(multi);
+                                TryAddMulti<TSubmission>(multi);
                                 break;
                         }
                     }
@@ -340,7 +343,7 @@ namespace MUOC.Game.Map
 
         #region Pass 2: Vertex building
 
-        private void TryAddLand(GameObjects.Land land)
+        private void TryAddLand<TSubmission>(GameObjects.Land land) where TSubmission : struct
         {
             if (!land.AllowedToDraw || land.IsDestroyed)
                 return;
@@ -396,6 +399,11 @@ namespace MUOC.Game.Map
                     );
 
                     Scenes.LegacyGeoDepth.ApplyLand(ref Land.Vertices[idx], _geo, land.X, land.Y, land.Z, true);
+                    if (typeof(TSubmission) == typeof(Uo.Render.LandSubmission))
+                    {
+                        float q = land.X + land.Y;
+                        LandClipVertex.Apply(ref Land.Vertices[idx], q, q + 1, q + 1, q + 2);
+                    }
                     land.InChunkMesh = true;
                 }
                 else
@@ -407,7 +415,7 @@ namespace MUOC.Game.Map
                         land.MeshSpriteIndex = idx;
                         Land.WriteQuadAt(idx, artInfo.Texture, artInfo.UV,
                             baseX, baseY + (land.Z << 2), hueVec, depth);
-                        GeoLand(idx, land);
+                        GeoLand<TSubmission>(idx, land);
                         land.InChunkMesh = true;
                     }
                 }
@@ -420,7 +428,7 @@ namespace MUOC.Game.Map
                     int idx = _landBuckets.GetNextIndex(artInfo.Texture);
                     land.MeshSpriteIndex = idx;
                     Land.WriteQuadAt(idx, artInfo.Texture, artInfo.UV, baseX, baseY, hueVec, depth);
-                    GeoLand(idx, land);
+                    GeoLand<TSubmission>(idx, land);
                     land.InChunkMesh = true;
                 }
             }
@@ -449,15 +457,15 @@ namespace MUOC.Game.Map
             return false;
         }
 
-        private void TryAddStatic(Static staticObj)
+        private void TryAddStatic<TSubmission>(Static staticObj) where TSubmission : struct
         {
             if (!staticObj.AllowedToDraw || staticObj.IsDestroyed)
                 return;
 
-            TryAddStaticLike(staticObj, ref staticObj.ItemData, staticObj.Graphic, staticObj.Hue);
+            TryAddStaticLike<TSubmission>(staticObj, ref staticObj.ItemData, staticObj.Graphic, staticObj.Hue);
         }
 
-        private void TryAddMulti(Multi multi)
+        private void TryAddMulti<TSubmission>(Multi multi) where TSubmission : struct
         {
             if (!multi.AllowedToDraw || multi.IsDestroyed)
                 return;
@@ -465,10 +473,10 @@ namespace MUOC.Game.Map
             if (multi.State != 0)
                 return;
 
-            TryAddStaticLike(multi, ref multi.ItemData, multi.Graphic, multi.Hue);
+            TryAddStaticLike<TSubmission>(multi, ref multi.ItemData, multi.Graphic, multi.Hue);
         }
 
-        private void TryAddStaticLike(GameObject obj, ref StaticTiles itemData, ushort graphic, ushort hue)
+        private void TryAddStaticLike<TSubmission>(GameObject obj, ref StaticTiles itemData, ushort graphic, ushort hue) where TSubmission : struct
         {
             if (IsStaticExcludedFromMesh(graphic, ref itemData))
                 return;
@@ -493,6 +501,11 @@ namespace MUOC.Game.Map
             int idx = _staticsBuckets.GetNextIndex(artInfo.Texture);
             obj.MeshSpriteIndex = idx;
             Statics.WriteQuadAt(idx, artInfo.Texture, artInfo.UV, posX, posY, hueVec, depth);
+            if (typeof(TSubmission) == typeof(Uo.Render.LandSubmission))
+            {
+                float q = obj.X + obj.Y + 1;
+                LandClipVertex.Apply(ref Statics.Vertices[idx], q, q, q, q);
+            }
 
             if (_geo)
             {
@@ -508,8 +521,18 @@ namespace MUOC.Game.Map
         }
 
         // clip-4: a land quad as a flat at its z (world pixels)
-        private void GeoLand(int idx, GameObjects.Land land) =>
+        private void GeoLand<TSubmission>(int idx, GameObjects.Land land) where TSubmission : struct
+        {
             Scenes.LegacyGeoDepth.ApplyLand(ref Land.Vertices[idx], _geo, land.X, land.Y, land.Z, false);
+            if (typeof(TSubmission) == typeof(Uo.Render.LandSubmission))
+            {
+                ref var v = ref Land.Vertices[idx];
+                int z = land.IsStretched ? 0 : land.Z;
+                LandClipVertex.Apply(ref v, (v.Position0.Y + 22 + 4 * z) / 22,
+                    (v.Position1.Y + 22 + 4 * z) / 22, (v.Position2.Y + 22 + 4 * z) / 22,
+                    (v.Position3.Y + 22 + 4 * z) / 22);
+            }
+        }
 
         private void WriteStretchedLand(
             int index,

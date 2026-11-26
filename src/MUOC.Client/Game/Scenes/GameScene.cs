@@ -343,6 +343,7 @@ namespace MUOC.Game.Scenes
             // light_occlusion_bake's atlas; light_occlusion_cache's entries (their objects)
             DisposeLightBake();
             DisposeLegacyItemRuns();
+            DisposeLandSurface();
 #if MUOC_DEVTOOLS
             _legacyItemCheck?.Dispose();
 #endif
@@ -737,6 +738,9 @@ namespace MUOC.Game.Scenes
         }
 
         private void FillGameObjectList(UltimaBatcher2D batcher = null, bool legacyFallback = false)
+            => FillGameObjectList<Uo.Render.OrdinarySubmission>(batcher, legacyFallback);
+
+        private void FillGameObjectList<TSubmission>(UltimaBatcher2D batcher = null, bool legacyFallback = false) where TSubmission : struct
         {
             FrameStats.Inc(FrameCounter.PrepareFullRuns);
             FrameStats.Inc(FrameCounter.FillListFullRuns);
@@ -864,7 +868,7 @@ namespace MUOC.Game.Scenes
 #if MUOC_DEVTOOLS
             LegacyItemCheckBegin(legacyFallback);
 #endif
-            LegacyItemCacheBegin(batcher, use_handles);
+            LegacyItemCacheBegin<TSubmission>(batcher, use_handles);
             if (legacyFallback) _legacyItemsOn = false;
             (var minChunkX, var minChunkY) = (minX >> 3, minY >> 3);
             (var maxChunkX, var maxChunkY) = (maxX >> 3, maxY >> 3);
@@ -929,7 +933,7 @@ namespace MUOC.Game.Scenes
                     if (chunk.Mesh.IsDirty || chunk.Mesh.BuiltGeo != meshGeo || (meshGeo && chunk.Mesh.BuiltWet != meshWet) ||
                         (chunk.Mesh.AtlasEpoch != atlasEpoch && _gpuWorld == null && chunk.Mesh.HoldsFreedPage(atlasEpoch)))
                     {
-                        chunk.Mesh.Build(chunk, _world, Client.Game.GraphicsDevice);
+                        chunk.Mesh.Build<TSubmission>(chunk, _world, Client.Game.GraphicsDevice);
                         // the rebuild drops the range's growth from objects that left or moved
                         chunk.RecomputeWalkZ();
                         // the Gpu prepare's tile masks depend on InChunkMesh, and the chunk's alphas may still move
@@ -1793,6 +1797,18 @@ namespace MUOC.Game.Scenes
         private void DrawWorld(UltimaBatcher2D batcher, ref Matrix matrix, RenderTargets renderTargets)
         {
             FrameStats.Begin(FramePhase.WorldPrepare);
+            bool requested = LandSurfaceClip.Requested;
+            if (requested || _landClipPrepared) PrepareLandClip(renderTargets, batcher.GraphicsDevice, requested);
+            if (_landClipActive) DrawWorld<Uo.Render.LandSubmission>(batcher, ref matrix, renderTargets, requested);
+#if MUOC_DEVTOOLS
+            else if (LandClipCheck.Enabled) DrawWorld<Uo.Render.CheckedSubmission>(batcher, ref matrix, renderTargets, requested);
+#endif
+            else DrawWorld<Uo.Render.OrdinarySubmission>(batcher, ref matrix, renderTargets, requested);
+        }
+
+        private void DrawWorld<TSubmission>(UltimaBatcher2D batcher, ref Matrix matrix, RenderTargets renderTargets, bool requested)
+            where TSubmission : struct
+        {
             batcher.GraphicsDevice.SetRenderTarget(renderTargets.WorldRenderTarget);
 
             if (renderTargets.WorldRenderTarget.RenderTargetUsage == RenderTargetUsage.PreserveContents)
@@ -1803,11 +1819,11 @@ namespace MUOC.Game.Scenes
 
             SelectedObject.Object = null;
             Profiler.EnterContext(Profiler.ProfilerContext.RENDER_FRAME_WORLD_PREPARE);
-            FillGameObjectList(batcher);
+            FillGameObjectList<TSubmission>(batcher);
             if (!LegacyItemRunsValid())
             {
                 SelectedObject.Object = null;
-                FillGameObjectList(batcher, legacyFallback: true);
+                FillGameObjectList<TSubmission>(batcher, legacyFallback: true);
             }
             // the fill moved the draw offset: the matrix snaps the world origin for it (Camera.SetWorldOffset)
             matrix = Camera.ViewTransformMatrix;
@@ -1858,6 +1874,10 @@ namespace MUOC.Game.Scenes
             batcher.SetSampler(SamplerState.PointClamp);
 
             batcher.Begin(null, matrix);
+#if MUOC_DEVTOOLS
+            if (typeof(TSubmission) != typeof(Uo.Render.OrdinarySubmission))
+                UltimaBatcher2D.LandQueueCheck.Begin(batcher, typeof(TSubmission) == typeof(Uo.Render.LandSubmission), _landSurface, DepthModel.On);
+#endif
             batcher.SetBrightlight(ProfileManager.CurrentProfile.TerrainShadowsLevel * 0.1f);
 
             if (ProfileManager.CurrentProfile.UseCircleOfTransparency
@@ -1875,6 +1895,8 @@ namespace MUOC.Game.Scenes
             // https://shawnhargreaves.com/blog/depth-sorting-alpha-blended-objects.html
             batcher.SetStencil(DepthStencilState.Default);
 
+            if (typeof(TSubmission) == typeof(Uo.Render.LandSubmission)) batcher.SetLandClip(_landSurface, _offset.Y / 22f, colorOnly: true);
+
             if (DepthModel.On)
             {
                 // clip-4: the geometric depth (HueGeoTechnique) for the rest of the world pass, relative to the view's centre
@@ -1884,7 +1906,7 @@ namespace MUOC.Game.Scenes
             if (EffectMobileFrame.Needed)
                 _renderLists.PrepareEffectMobileOrder(_visibleChunks, _maxGroundZ, _offset.X, _offset.Y, null,
                     EffectOrderCameraKey(batcher.GraphicsDevice.Viewport.Width, batcher.GraphicsDevice.Viewport.Height));
-            RenderedObjectsCount = _renderLists.DrawRenderLists(
+            RenderedObjectsCount = _renderLists.DrawRenderLists<TSubmission>(
                 batcher,
                 _maxGroundZ,
                 _visibleChunks,
@@ -1904,19 +1926,40 @@ namespace MUOC.Game.Scenes
                 && _world.TargetManager.TargetingState == CursorTarget.MultiPlacement
             )
             {
-                LegacySpriteSink.DrawPreview(batcher, _multi, _multi.CalculateDepthZ());
+                if (typeof(TSubmission) == typeof(Uo.Render.LandSubmission)) LegacySpriteSink.DrawPreviewLand(batcher, _multi, _multi.CalculateDepthZ());
+#if MUOC_DEVTOOLS
+                else if (typeof(TSubmission) == typeof(Uo.Render.CheckedSubmission)) LegacySpriteSink.DrawPreviewChecked(batcher, _multi, _multi.CalculateDepthZ());
+#endif
+                else LegacySpriteSink.DrawPreview(batcher, _multi, _multi.CalculateDepthZ());
             }
 
-            // draw weather
-            _world.Weather.Draw(batcher, 0, 0, MAX_LAYER_DEPTH - 1);
-
-            DrawSelection(batcher, MAX_LAYER_DEPTH);
-
-            batcher.SetSampler(null);
-            batcher.SetStencil(null);
-            batcher.SetCircleOfTransparencyRadius(0f);
-            batcher.End();
+            void DrawTail()
+            {
+                _world.Weather.Draw(batcher, 0, 0, MAX_LAYER_DEPTH - 1);
+                DrawSelection(batcher, MAX_LAYER_DEPTH);
+                batcher.SetSampler(null);
+                batcher.SetStencil(null);
+                batcher.SetCircleOfTransparencyRadius(0f);
+            }
 #if MUOC_DEVTOOLS
+            if (typeof(TSubmission) != typeof(Uo.Render.OrdinarySubmission) && LandClipCheck.Enabled)
+            {
+                bool owned = batcher.BeginLandBatch();
+                bool completed = false;
+                try { DrawTail(); completed = true; }
+                finally { batcher.EndLandBatch(owned, completed); }
+            }
+            else
+#endif
+                DrawTail();
+            if (typeof(TSubmission) == typeof(Uo.Render.LandSubmission)) batcher.EndLandClip();
+            else batcher.End();
+#if MUOC_DEVTOOLS
+            if (typeof(TSubmission) != typeof(Uo.Render.OrdinarySubmission))
+            {
+                UltimaBatcher2D.LandQueueCheck.End();
+                LandClipCheck.Frame(false, typeof(TSubmission) == typeof(Uo.Render.LandSubmission), requested);
+            }
             if (GeometryProbe.Active)
             {
                 GeometryProbe.OnWorldPass(batcher.GraphicsDevice, batcher, renderTargets.WorldRenderTarget, matrix, false, 0, 0, 0, 0, _offset.X, _offset.Y);

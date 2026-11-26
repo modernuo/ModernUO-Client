@@ -48,7 +48,21 @@ namespace MUOC.Game.Scenes
         }
 
         /// <summary>The render list's draw of one object: the sinks for mobiles, items and effects, the view for the rest.</summary>
+        internal static bool DrawLand(UltimaBatcher2D batcher, GameObject obj, float depth)
+        {
+#if MUOC_DEVTOOLS
+            LandClipCheck.Object(batcher.LandClipOn, obj is not GameEffect);
+#endif
+            if (obj is GameEffect effect) return EffectSpriteSink.DrawLegacyLand(batcher, effect, depth);
+            batcher.BeginLandAnchor(LandSurfaceClip.Anchor(obj));
+            try { return Draw<Uo.Render.LandSubmission>(batcher, obj, depth); }
+            finally { batcher.EndLandAnchor(); }
+        }
+
         public static bool Draw(UltimaBatcher2D batcher, GameObject obj, float depth)
+            => Draw<Uo.Render.OrdinarySubmission>(batcher, obj, depth);
+
+        internal static bool Draw<TSubmission>(UltimaBatcher2D batcher, GameObject obj, float depth) where TSubmission : struct
         {
             // items first: most of the list, and Item is sealed (one type compare)
             if (obj is Item)
@@ -58,13 +72,13 @@ namespace MUOC.Game.Scenes
 
             if (obj is Mobile)
             {
-                return DrawMobileOrSkip(batcher, Unsafe.As<Mobile>(obj), depth);
+                return DrawMobileOrSkip<TSubmission>(batcher, Unsafe.As<Mobile>(obj), depth);
             }
 
             // a translucent effect fades into the transparent list (GameScene's ProcessAlpha)
             if (obj is GameEffect)
             {
-                return EffectSpriteSink.DrawLegacy(batcher, Unsafe.As<GameEffect>(obj), depth);
+                return EffectSpriteSink.DrawLegacy<TSubmission>(batcher, Unsafe.As<GameEffect>(obj), depth);
             }
 
             if (!batcher.GeoDepthOn)
@@ -187,7 +201,7 @@ namespace MUOC.Game.Scenes
             public byte Data;
         }
 
-        private static bool DrawMobileOrSkip(UltimaBatcher2D batcher, Mobile mobile, float depth)
+        private static bool DrawMobileOrSkip<TSubmission>(UltimaBatcher2D batcher, Mobile mobile, float depth) where TSubmission : struct
         {
             if (!TryMobileEntity(mobile, out Friflo.Engine.ECS.Entity e))
             {
@@ -199,7 +213,7 @@ namespace MUOC.Game.Scenes
                 return false;
             }
 
-            return DrawMobile(batcher, mobile, e, depth);
+            return DrawMobile<TSubmission>(batcher, mobile, e, depth);
         }
 
 #if MUOC_DEVTOOLS
@@ -244,6 +258,28 @@ namespace MUOC.Game.Scenes
 
         /// <summary>GameScene's house placement preview (a record-less multi item, not in a render list): the item extract, with
         /// its light, as ItemView.Draw drew it (T9 S8a). Not recorded for picking (the preview was never picked).</summary>
+        internal static bool DrawPreviewLand(UltimaBatcher2D batcher, Item item, float depth)
+        {
+            bool owned = batcher.BeginLandBatch();
+            bool completed = false;
+            try
+            {
+                batcher.BeginLandAnchor(LandSurfaceClip.Anchor(item));
+                try { bool drawn = DrawPreview(batcher, item, depth); completed = true; return drawn; }
+                finally { batcher.EndLandAnchor(); }
+            }
+            finally { batcher.EndLandBatch(owned, completed); }
+        }
+
+#if MUOC_DEVTOOLS
+        internal static bool DrawPreviewChecked(UltimaBatcher2D batcher, Item item, float depth)
+        {
+            LandClipCheck.BeginObject(item);
+            try { return DrawPreview(batcher, item, depth); }
+            finally { LandClipCheck.EndObject(); }
+        }
+#endif
+
         public static bool DrawPreview(UltimaBatcher2D batcher, Item item, float depth)
         {
             ItemSpriteInput.Gather(item, out ItemSpriteInput input);
@@ -271,7 +307,7 @@ namespace MUOC.Game.Scenes
             return MobileEntityLookup.TryGet(mobile, out e);
         }
 
-        private static bool DrawMobile(UltimaBatcher2D batcher, Mobile mobile, Friflo.Engine.ECS.Entity e, float depth)
+        private static bool DrawMobile<TSubmission>(UltimaBatcher2D batcher, Mobile mobile, Friflo.Engine.ECS.Entity e, float depth) where TSubmission : struct
         {
             World world = mobile.World;
             WorldEcs ecs = world.Ecs;
@@ -283,7 +319,7 @@ namespace MUOC.Game.Scenes
             ref AnimationState state = ref data.Get<AnimationState>();
             ref MobileRenderState render = ref data.Get<MobileRenderState>();
 
-            mobile.DrawAura(batcher, posX, posY, depth);
+            mobile.DrawAura<TSubmission>(batcher, posX, posY, depth);
             MobileSpriteExtract extract = ecs.MobileExtract;
 
             if (batcher.GeoDepthOn && (state.Flags & AnimStateFlags.CharSitting) == 0)
