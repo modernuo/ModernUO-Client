@@ -9489,3 +9489,37 @@ absolute ms are p50 per frame at the stated size. Jobs bench-001107/1108/1111/11
 - Detector harness covers all 74 mount-table entries, 8 facings, 5 effect positions, GPU/Legacy and switch off/on: 11,840 effect poses plus 2,368 effect-off baselines. Existing BenchFx emits a ray; requested target coverage and failures across its particles are required. Tagged preflight cleanup, explicit cantwalk, actual mount item/body dumps, CURRENT pack, pinning, bounded clients/jobs, sample shots and flagged-pose investigation are included. Allocation ABBA jobs are separate; timing remains PARKED. Runtime verdicts and job IDs belong in the external queue handoff.
 - Final verification: normal ClassicUO.UnitTests command passed 9,446 / 12 pre-existing skips / 0 failed (9,458 total, 4m31s); NativeAOT correctness publication passed from source fc1743c03; FNA3D/SDL3 hashes match the exact-base artifact. Build/hash manifests are in the external mount-effect-split queue directory. Focused ordering/parity/scenery/pose/preparation and prefetch run: 82 passed / 6 pre-existing parked skips / 0 failed; harness 20 passed and all shell syntax checks pass. Converter full suite: 167 passed / 1 pre-existing skip / 0 failed. Both Release variants have built with existing warnings. A normal parallel client suite exposed the existing LookPrefetch global-state race (the failed case passed in isolation); its existing collection is now exclusive, and the normal-command full rerun passes. The earlier failed run is recorded in the handoff, not discarded. No shader changes or write-budget regeneration.
 - Accepted costs: additional mobile preparation and relevant-depth scenery scans on active frames; runtime cost unmeasured. Snapshots retain about 36 bytes per piece capacity and 8 bytes per mobile capacity plus selection buffers. Fixed developer diagnostic tables total about 0.49 MiB/client; enabled logging allocates. This buys whole-mobile comparisons and complete invariant evidence; no performance or default-on claim. Allocation jobs provide the next evidence; timing needs a quiet machine. Revisit broad-phase rejection and owner-group indexing after measurement.
+
+
+## Effect/mobile split review fix round 1 (2026-11-25)
+
+- Starting HEAD `bc1abc7dd`, branch `bg/mount-effect-split`, paired base remains `b60c11d38`.
+  Four focused code commits fix all five Important findings: `0e5ee0d7c` gives Legacy the real
+  snapped camera key and gates all three scene entry points before camera/viewport evaluation;
+  `415a1c58f` mirrors DrawLegacy first-sight suppression during preparation, including equipment-only
+  misses; `847ca4b0d` includes signed GPU section shear and Legacy seated displacement in mobile
+  bounds; `2f67382a6` includes the maximum animated-water static copy in scenery gap bounds.
+- Regressions were run before the fixes: ten expected failures across all five findings, with the
+  prefetch-off control passing. Partial equipment, both shear signs, both seated facings, both
+  renderer gap rules and the absent-camera disabled path are covered. Focused ordering/parity:
+  83 passed / six existing parked skips / zero failed. Independent read-only review found no further
+  Critical, Important or Minor findings. Initial compile attempts hit an overlapping-build timestamp
+  and a missing import during helper extraction; those attempts are not counted as RED evidence.
+- Both Release client variants build with zero errors. Full normal client suite ran once after the
+  fixes: 9,457 passed / 12 existing skips / zero failed (9,469 total, 4m21s). Full converter suite:
+  167 passed / one existing skip / zero failed (1m41s). Harness: 20 passed; 88 tracked/durable shell
+  scripts pass syntax checks. Builds/tests use agentnice and the 8 GiB cap, one batch at a time.
+  No shader changes, world-state writes or write-budget regeneration.
+- Fresh NativeAOT publication succeeded from clean source `2f67382a6`, with existing trim/AOT
+  warnings only. Executable SHA256 `1be8388e55f07123bcb738490824f8a4e88328d479b90c648d0fed928bd1d168`;
+  FNA3D/SDL3 hashes match the exact paired-base artifact. Scratch remains the existing
+  mount-effect-split folder; final source/build-info/hash and replacement job mapping live in the
+  durable external measure directory and handoff. Cancelled bench-001384..001422 are stale.
+  Resubmit the same 37 sweep and two allocation jobs after this verification, then stop without
+  polling; runtime acceptance is pending. CPU timing remains PARKED.
+- Accepted costs: a few bounds/integer operations per collected sprite on enabled/checker frames,
+  plus potentially more conservative overlaps and clamp blocks; runtime cost unmeasured. Wet
+  statics use their maximum 1.2 x 1.15 copy bounds to avoid per-object trigonometry. No new buffers,
+  retained memory or managed allocations by inspection; allocation evidence awaits the new jobs.
+  Existing snapshot/preparation/diagnostic-table costs remain. No new performance opportunities;
+  prior owner grouping and spatial/depth broad-phase ideas remain deferred.
