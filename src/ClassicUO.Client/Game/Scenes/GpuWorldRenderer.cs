@@ -32,7 +32,7 @@ namespace ClassicUO.Game.Scenes
     /// tables draws no mobile and no corpse (not supported for play), lightning goes to the batcher, and an effect without a
     /// state or with art the pack lacks draws nothing.
     /// </summary>
-    internal sealed class GpuWorldRenderer : ISpriteCapture, IDisposable
+    internal sealed partial class GpuWorldRenderer : ISpriteCapture, IDisposable
     {
         private const int RANK_ITEM = 6;
 
@@ -359,6 +359,7 @@ namespace ClassicUO.Game.Scenes
             UpdateWaterWobble();
 #if CUO_DEVTOOLS
             GoldenCapture.BeginGpu();
+            DeviceFixture.BeginTrace("gpu", (_world?.Frame ?? 0) + 1);
 #endif
             ItemSpriteInput.BeginFrame();
             SpritePickTable.BeginDraw();
@@ -599,6 +600,27 @@ namespace ClassicUO.Game.Scenes
                 StampLandAnchors(start, _dynamicCount - start, anchor);
             }
         }
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+        internal bool DrawObjectForTraversal<TSubmission, TTraversal>(UltimaBatcher2D batcher, GameObject obj, float depth, bool shadowOnly = false) where TSubmission : struct where TTraversal : struct
+        {
+#if CUO_DEVTOOLS
+            if (typeof(TTraversal) == typeof(DiagnosticTraversal)) return DrawObjectDiagnostic<TSubmission>(batcher, obj, depth, shadowOnly);
+#endif
+            return SubmitObject<TSubmission>(batcher, obj, depth, shadowOnly);
+        }
+
+#if CUO_DEVTOOLS
+        private bool DrawObjectDiagnostic<TSubmission>(UltimaBatcher2D batcher, GameObject obj, float depth, bool shadowOnly) where TSubmission : struct
+        {
+            int start = _dynamicCount;
+            try { return SubmitObject<TSubmission>(batcher, obj, depth, shadowOnly); }
+            finally
+            {
+                if (!Probe) DeviceFixture.RecordGpuObject(obj, _dynamic.AsSpan(start, _dynamicCount - start), start);
+            }
+        }
+#endif
 
         public bool DrawObject(UltimaBatcher2D batcher, GameObject obj, float depth, bool shadowOnly = false)
         {
@@ -1109,6 +1131,9 @@ namespace ClassicUO.Game.Scenes
 
             try
             {
+#if CUO_DEVTOOLS
+                KeepBakedPageFixture();
+#endif
                 _world.RingPrefetch = Map.Map.RingPrefetch;
                 _world.Prepare(in camera);
     #if CUO_DEVTOOLS
@@ -1144,11 +1169,17 @@ namespace ClassicUO.Game.Scenes
                     for (int i = 0; i < n; i++) anchors[i] = _landAnchors[_dynamicCount - 1 - i];
                 }
                 _world.DynamicCount = n;
+#if CUO_DEVTOOLS
+                DeviceFixture.GpuTraceLimits(_dynamicCount, n);
+#endif
                 _world.LateOpaqueFirst = LateOpaqueFirst;
 
                 bool ok = streamOnly
                     ? _world.Stream<TSubmission>()
                     : _world.Render<TSubmission>(texture, (uint)target.Width, (uint)target.Height, GpuTextureFormat.SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, false);
+#if CUO_DEVTOOLS
+                RecordBakedPageFixture(ok && !streamOnly);
+#endif
 
                 if (_world.Renderer.SubmitFailures > 0)
                 {
@@ -1311,6 +1342,10 @@ namespace ClassicUO.Game.Scenes
         /// caller's catch must not reach the same world again. WorldRenderer.Dispose is one-shot as well.</summary>
         private void DisposeWorld()
         {
+#if CUO_DEVTOOLS
+            ClearBakedPageFixture();
+            ClearParityMapFixture();
+#endif
             var world = _world;
             _world = null;
             world?.Dispose();

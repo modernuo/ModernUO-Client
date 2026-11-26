@@ -740,6 +740,18 @@ namespace ClassicUO.Game.Scenes
 
         private void FillGameObjectList<TSubmission>(UltimaBatcher2D batcher = null, bool legacyFallback = false) where TSubmission : struct
         {
+#if CUO_DEVTOOLS
+            if (DeviceFixture.Active)
+            {
+                FillGameObjectListCore<TSubmission, DiagnosticTraversal>(batcher, legacyFallback);
+                return;
+            }
+#endif
+            FillGameObjectListCore<TSubmission, NormalTraversal>(batcher, legacyFallback);
+        }
+
+        private void FillGameObjectListCore<TSubmission, TTraversal>(UltimaBatcher2D batcher = null, bool legacyFallback = false) where TSubmission : struct where TTraversal : struct
+        {
             FrameStats.Inc(FrameCounter.PrepareFullRuns);
             FrameStats.Inc(FrameCounter.FillListFullRuns);
             FrameStats.Inc(FrameCounter.PrepareRuns);
@@ -1014,7 +1026,7 @@ namespace ClassicUO.Game.Scenes
                                     if (!mobile.IsDestroyed)
                                     {
                                         nTiles++;
-                                        AddTileToRenderList(mobile, use_handles, GPU_WALK_MAX_Z, chunk, true, _gpuSkipEnabled, true);
+                                        AddTileToRenderListCore<TTraversal>(mobile, use_handles, GPU_WALK_MAX_Z, chunk, true, _gpuSkipEnabled, true);
                                     }
                                 }
 
@@ -1032,7 +1044,7 @@ namespace ClassicUO.Game.Scenes
                                 continue;
 
                             nTiles++;
-                            AddTileToRenderList(
+                            AddTileToRenderListCore<TTraversal>(
                                 firstObj,
                                 use_handles,
                                 GPU_WALK_MAX_Z,
@@ -1159,6 +1171,9 @@ namespace ClassicUO.Game.Scenes
             }
             FrameStats.AddSince(FramePhase.PrepText, textStart);
 
+#if CUO_DEVTOOLS
+            if (typeof(TTraversal) == typeof(DiagnosticTraversal)) _renderLists.RouteDeviceEffects();
+#endif
             UpdateDrawPosition = false;
         }
 
@@ -1378,6 +1393,9 @@ namespace ClassicUO.Game.Scenes
             // shows (FirstSightArt.RequestCurrentFrame), which must be the frame this frame's draw uses
             _animatedStaticsManager.Process();
             _world.Update();
+#if CUO_DEVTOOLS
+            DevTools.TransitionTelemetry.GameplayUpdate();
+#endif
             _world.BoatMovingManager.Update();
             _world.Player.Pathfinder.ProcessAutoWalk();
             _world.DelayedObjectClickManager.Update();
@@ -1616,6 +1634,20 @@ namespace ClassicUO.Game.Scenes
 
             var gpu = Client.Game.GetGpuWorld();
             bool retryCandidate = gpu != null && Client.Game.ArtRetryActive;
+#if CUO_DEVTOOLS
+            if (retryCandidate && !_deviceRetryAdmissionReleased)
+            {
+                _deviceRetryAdmissionReleased = DevTools.DeviceAdapterControl.Poll("retry-admitted");
+                if (!_deviceRetryAdmissionReleased)
+                {
+                    FrameStats.WorldHeld = true;
+                    FrameStats.WorldShown = false;
+                    DevTools.TransitionTelemetry.WorldLight(renderTargets, false, true);
+                    VisualDue.Now(VisualSource.Scene);
+                    return base.Draw(batcher, renderTargets);
+                }
+            }
+#endif
             if (retryCandidate && !renderTargets.TryBeginWorldCandidate(batcher.GraphicsDevice))
             {
                 Client.Game.RequestArtFallback(gpu.World.Pages.ArtOutcome with { Reason = Uo.Render.ArtFallbackReason.GrowthAllocationFailed });
@@ -1660,6 +1692,9 @@ namespace ClassicUO.Game.Scenes
                 if (ready)
                 {
                     DrawWorldGpu(batcher, ref matrix, renderTargets, gpu, ref hold);
+#if CUO_DEVTOOLS
+                    if (!hold) DevTools.TransitionTelemetry.WorldProduced(renderTargets);
+#endif
 
                     // ready = the world pass has everything near its view, and the client has loaded every chunk its walk
                     // visited (a chunk still in the ChunkLoadQueue has no dynamic objects or overrides yet)
@@ -1736,8 +1771,12 @@ namespace ClassicUO.Game.Scenes
                 if (retryCandidate)
                 {
                     bool complete = !hold && CompleteArtFrame(gpu.VisibleReady, gpu.FrameDropped);
+#if CUO_DEVTOOLS
+                    if (complete) complete = DevTools.DeviceAdapterControl.Poll("candidate-ready");
+                    complete &= !DevTools.DeviceAdapterControl.Incomplete;
+#endif
                     renderTargets.EndWorldCandidate(complete);
-                    if (complete) Client.Game.CommitArtRetry();
+                    if (complete) Client.Game.CommitArtRetry(renderTargets);
                     else
                     {
                         renderTargets.WorldLoading = !renderTargets.HasCompleteWorld;
@@ -1746,9 +1785,20 @@ namespace ClassicUO.Game.Scenes
                         FrameStats.WorldShown = false;
                         VisualDue.Now(VisualSource.Scene);
                         if (ArtNowMs - Client.Game.ArtRetryStartedMs >= Uo.Render.ArtAllowance.RecoveryDeadlineMs)
+                        {
+#if CUO_DEVTOOLS
+                            DevTools.DeviceAdapterControl.Event("deadline-loading", ArtNowMs - Client.Game.ArtRetryStartedMs, Uo.Render.ArtAllowance.RecoveryDeadlineMs);
+#endif
                             Client.Game.RequestArtFallback((gpu.World?.Pages.ArtOutcome ?? default) with { Reason = Uo.Render.ArtFallbackReason.GrowthRecoveryTimeout });
+                        }
                     }
+#if CUO_DEVTOOLS
+                    DevTools.TransitionTelemetry.WorldLight(renderTargets, complete, !complete);
+#endif
                 }
+#if CUO_DEVTOOLS
+                else DevTools.TransitionTelemetry.WorldLight(renderTargets, !hold && renderTargets.HasCompleteWorld, hold);
+#endif
             }
             else if (GpuDeviceLost.WorldSetupFailed)
             {
@@ -1766,7 +1816,13 @@ namespace ClassicUO.Game.Scenes
                 var previousCapture = batcher.Capture;
                 survey?.Begin();
                 if (survey != null) batcher.Capture = survey;
-                try { DrawWorld(batcher, ref matrix, renderTargets); }
+                try
+                {
+                    DrawWorld(batcher, ref matrix, renderTargets);
+#if CUO_DEVTOOLS
+                    DevTools.TransitionTelemetry.WorldProduced(renderTargets);
+#endif
+                }
                 finally { batcher.Capture = previousCapture; }
                 // after the world draw: the lights its walk collected, at this frame's offset (FrameLights)
                 FrameStats.Begin(FramePhase.Lights);
@@ -1784,6 +1840,9 @@ namespace ClassicUO.Game.Scenes
                 _settleTarget = renderTargets.WorldRenderTarget;
                 renderTargets.WorldFade = 1f;
                 renderTargets.HasCompleteWorld = CompleteArtFrame(true);
+#if CUO_DEVTOOLS
+                DevTools.TransitionTelemetry.WorldLight(renderTargets, renderTargets.HasCompleteWorld, false);
+#endif
                 if (renderTargets.HasCompleteWorld) renderTargets.WorldLoading = false;
                 SurveyArtRetry(batcher, renderTargets);
                 FrameStats.Set(FrameCounter.GpuInstances, 0);
@@ -1992,6 +2051,7 @@ namespace ClassicUO.Game.Scenes
                 batcher.GraphicsDevice.Clear(ClearOptions.Target, Color.Transparent, 0f, 0);
                 batcher.GraphicsDevice.SetRenderTarget(null);
 #if CUO_DEVTOOLS
+                DevTools.TransitionTelemetry.LightProduced(renderTargets);
                 _lightTargetMode = 0;
                 LightFrameLog.OnLightPass(false, UseLights, UseAltLights, _world.Light.IsometricLevel, _frameLights.Count, 0, _offset.X, _offset.Y);
 #endif
@@ -2104,6 +2164,7 @@ namespace ClassicUO.Game.Scenes
             LightBakeSummary();
 
             LightBatchSummary();
+            DevTools.TransitionTelemetry.LightProduced(renderTargets);
 #endif
 
             return true;

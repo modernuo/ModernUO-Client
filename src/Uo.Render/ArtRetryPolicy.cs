@@ -8,6 +8,9 @@ public sealed class ArtRetryPolicy
     public const int InitialBackoffMs = 5000, MaximumBackoffMs = 60000, StableRecoveryMs = 30000;
     public long NotBeforeMs { get; private set; }
     public int FittingFrames { get; private set; }
+#if CUO_DEVTOOLS
+    public int FailureCount => _failures;
+#endif
     int _failures, _scene, _capacity;
     long _recoveredAt = -1;
 

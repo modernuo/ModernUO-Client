@@ -13,9 +13,27 @@ internal partial class GameScene
     private RenderedText _compatibilityLoadingText;
     private RenderTargets _artTargets;
     private int _artTargetsVersion;
+#if CUO_DEVTOOLS
+    private long _deviceCompatibilitySince;
+    private bool _deviceRetryAdmissionReleased, _deviceCompatibilityReleased;
+    internal bool DiagnosticArtCompatibilityActive => _artCompatibility.Active;
+#endif
 
     internal void BeginArtCompatibility(RenderTargets targets, ArtFallbackReason reason, bool notice = true)
     {
+#if CUO_DEVTOOLS
+        targets.DiagnosticCandidateEvent = DevTools.DeviceAdapterControl.Event;
+        DevTools.DeviceAdapterControl.Cancel("retry-admitted", "fallback");
+        DevTools.DeviceAdapterControl.Cancel("candidate-ready", "fallback");
+        _deviceCompatibilityReleased = false;
+        _deviceCompatibilitySince = ArtNowMs;
+        DevTools.DeviceAdapterControl.Event("compatibility-begin", targets.HasCompleteWorld ? 1 : 0, _deviceCompatibilitySince);
+        if (DevTools.DeviceAdapterControl.NoPrevious)
+        {
+            targets.ReleasePreservedWorld();
+            DevTools.DeviceAdapterControl.Event("no-previous", targets.HasCompleteWorld ? 1 : 0);
+        }
+#endif
         InvalidateRendererState();
         _artTargets = targets;
         _artTargetsVersion = targets.WorldTargetsVersion;
@@ -25,6 +43,21 @@ internal partial class GameScene
 
     internal void BeginArtGpuRetry(RenderTargets targets)
     {
+#if CUO_DEVTOOLS
+        targets.DiagnosticCandidateEvent = DevTools.DeviceAdapterControl.Event;
+        _deviceRetryAdmissionReleased = false;
+        DevTools.TransitionTelemetry.BeginTransition();
+        targets.DiagnosticCandidateResize = static (ow, oh, nw, nh) =>
+        {
+            DevTools.DeviceAdapterControl.Event("resize-rejected", ((long)ow << 32) | (uint)oh, ((long)nw << 32) | (uint)nh);
+            DevTools.DeviceAdapterControl.Cancel("candidate-ready", "resize");
+        };
+        if (DevTools.DeviceAdapterControl.NoPrevious)
+        {
+            targets.ReleasePreservedWorld();
+            DevTools.DeviceAdapterControl.Event("no-previous", targets.HasCompleteWorld ? 1 : 0);
+        }
+#endif
         InvalidateRendererState();
         _artTargets = targets;
         targets.CancelWorldCandidate();
@@ -111,12 +144,18 @@ internal partial class GameScene
         Loop.VisualDue.Now(Loop.VisualSource.Scene);
         if (_artTargetsVersion != targets.WorldTargetsVersion)
         {
+#if CUO_DEVTOOLS
+            DevTools.DeviceAdapterControl.Event("compatibility-resize-rejected", _artTargetsVersion, targets.WorldTargetsVersion);
+#endif
             _artTargetsVersion = targets.WorldTargetsVersion;
             _artCompatibility.Resize();
             targets.CancelWorldCandidate();
         }
         if (!targets.TryBeginWorldCandidate(batcher.GraphicsDevice))
         {
+#if CUO_DEVTOOLS
+            DevTools.DeviceAdapterControl.Event("allocation-failed", _artCompatibility.AllocationFailures + 1, targets.DiagnosticCandidateGeneration);
+#endif
             Utility.Logging.Log.Warn($"[art-starvation] Compatibility candidate allocation failed: {targets.LastCandidateError}");
             targets.ReleasePreservedWorld();
             if (!_artCompatibility.AllocationFailed())
@@ -130,10 +169,19 @@ internal partial class GameScene
             // A rejected candidate ran the full prepare, so the next one must refresh every required lookup too.
             UpdateDrawPosition = true;
             DrawWorld(batcher, ref matrix, targets);
+#if CUO_DEVTOOLS
+            DevTools.TransitionTelemetry.WorldProduced(targets);
+#endif
             FrameStats.Begin(FramePhase.Lights);
             PrepareLightsRendering(batcher, ref matrix, targets);
             FrameStats.End(FramePhase.Lights);
             complete = CompleteArtFrame(!WorldFrameReadiness.Incomplete);
+#if CUO_DEVTOOLS
+            if (complete && !_deviceCompatibilityReleased)
+                _deviceCompatibilityReleased = DevTools.DeviceAdapterControl.Poll("compatibility-ready");
+            complete &= _deviceCompatibilityReleased;
+            complete &= !DevTools.DeviceAdapterControl.Incomplete;
+#endif
         }
         finally
         {
@@ -141,11 +189,18 @@ internal partial class GameScene
             targets.EndWorldCandidate(complete);
         }
         bool committed = _artCompatibility.EndAttempt(complete, ArtNowMs);
+#if CUO_DEVTOOLS
+        if (!complete && _artCompatibility.Loading && ArtNowMs - _deviceCompatibilitySince >= _artCompatibility.DeadlineMs)
+            DevTools.DeviceAdapterControl.Event("deadline-loading", ArtNowMs - _deviceCompatibilitySince, _artCompatibility.DeadlineMs);
+#endif
         targets.WorldLoading = _artCompatibility.Loading;
         targets.WorldFade = 1f;
         FrameStats.WorldHeld = !committed;
         FrameStats.WorldShown = committed;
         if (committed) _settleTarget = targets.WorldRenderTarget;
+#if CUO_DEVTOOLS
+        DevTools.TransitionTelemetry.WorldLight(targets, committed, !committed);
+#endif
     }
 
     private void DrawArtLoading(UltimaBatcher2D batcher)

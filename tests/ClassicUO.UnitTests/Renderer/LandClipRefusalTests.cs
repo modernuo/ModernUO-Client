@@ -131,7 +131,7 @@ public class LandClipRefusalTests
     [Fact]
     public void ActiveAnchorStorageIsPooledAndReusedWithoutFrameAllocations()
     {
-        var gpu = (GpuWorldRenderer)RuntimeHelpers.GetUninitializedObject(typeof(GpuWorldRenderer));
+        var gpu = (GpuWorldRenderer)Activator.CreateInstance(typeof(GpuWorldRenderer), BindingFlags.NonPublic | BindingFlags.Instance, null, new object[] { IntPtr.Zero, null }, null)!;
         void Set(string name, object value) => typeof(GpuWorldRenderer).GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(gpu, value);
         Set("_dynamic", new Uo.Render.SpriteInstance[16]);
         gpu.StampLandAnchors(0, 2, 12);
@@ -196,7 +196,7 @@ public class LandClipRefusalTests
     [Fact]
     public void AnchorGrowthPreservesEarlierObjectsFromTheSameCapture()
     {
-        var gpu = (GpuWorldRenderer)RuntimeHelpers.GetUninitializedObject(typeof(GpuWorldRenderer));
+        var gpu = (GpuWorldRenderer)Activator.CreateInstance(typeof(GpuWorldRenderer), BindingFlags.NonPublic | BindingFlags.Instance, null, new object[] { IntPtr.Zero, null }, null)!;
         void Set(string name, object value) => typeof(GpuWorldRenderer).GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(gpu, value);
         Set("_dynamic", new Uo.Render.SpriteInstance[16]);
         var spare = Uo.Buffers.BufferPool.Rent<float>(32);
