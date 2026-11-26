@@ -1,4 +1,4 @@
-# Runbook: build, convert, run, test
+﻿# Runbook: build, convert, run, test
 
 This runbook covers building the ModernUO client, converting a UO install into an asset pack, running the client against a pack and a local ModernUO server, running the tests, and the switches and checkers used to verify changes. Paths use `<repo>` (the checkout), `<uo-install>` (a UO client folder) and `<pack>` (a converted pack folder).
 
@@ -198,7 +198,15 @@ Several clients can run on one machine against one install and one pack.
 
 ### World renderer
 
-`world_renderer` (or `-worldrenderer`, which wins for one run and is not saved) is `auto`, `gpu` or `compatibility` (`legacy` is still accepted). Players set it in Options (Video): Automatic (recommended), GPU or Compatibility; it takes effect on the next start. The choice is made once at startup and logged as a `[renderer]` line. `auto` picks the Gpu renderer when SDL_GPU on Vulkan works and the Compatibility (FNA batcher, code name Legacy) renderer otherwise. `gpu` exits with an error if the Gpu world cannot run. The window title shows `[Compatibility renderer]` in dev builds only.
+`world_renderer` (or `-worldrenderer`, which wins for one run and is not saved) is `auto`, `gpu` or `compatibility` (`legacy` is still accepted). Players set it in Options (Video): Automatic (recommended), GPU or Compatibility; it takes effect on the next start. The initial choice is logged as a `[renderer]` line; runtime art-capacity safety can temporarily select Compatibility while preserving that preference. `auto` picks the Gpu renderer when SDL_GPU on Vulkan works and the Compatibility (FNA batcher, code name Legacy) renderer otherwise. `gpu` exits with an error if the Gpu world cannot start. The window title shows `[Compatibility renderer]` in dev builds only.
+
+`gpu_art_starvation` defaults to true in both build variants. GPU art grows immediately for distinct submitted-page demand within a per-client byte allowance, calculated from the actual upload format and mip chain. `ArtAllowance` holds the provisional Low/Medium/High steady ceilings (256/320/512 MiB) and the 256 MiB replacement reserve in one place. Art, texmaps and non-indexed animations share that allowance; Indexed8 animations, staging, targets and Legacy atlases are separate. A known starved frame cannot overwrite the displayed world/light targets, including after the ordinary settle timeout. An unfit or failed growth requests Compatibility at a frame boundary; loading after growth has a 1500 ms deadline.
+
+Compatibility warms into a temporary world/light pair, committing only a complete current frame. Required asynchronous animation misses and retained looks block commit; speculative decodes do not. After 1500 ms, or with no complete preserved frame, localized loading text replaces the stale world while UI/input/network continue. Two candidate allocation failures terminate with a renderer resource error. Resize invalidates preserved dimensions. Device loss remains fatal.
+
+After a complete Compatibility frame, a conservative CPU survey counts fresh-GPU-view scenery (including shader-hidden art), whole Legacy meshes and current dynamic references. GPU retry requires 120 consecutive fitting frames with 20% headroom and a 5..60 second exponential backoff; a stable 30-second GPU recovery resets strikes on later fallback. GPU resources are created only after admission, and a temporary candidate must be complete before the effective renderer changes. Options shows the active renderer/reason; failed retry candidates do not repeat the localized fallback notice. A live tier grant change uses this same teardown and retry path to apply the new allowance. No in-world art-array shrinking is implemented. Four-client memory measurements must revisit these provisional ceilings.
+
+With FrameStats enabled, `art_required_pages`, `art_required_kib`, `art_live_kib`, `art_retiring_kib` and `art_allowance_kib` report per-frame demand/headroom. Exact window peaks, including held frames, are `gpu_art_peak_required_pages`, `gpu_art_peak_required_bytes`, `gpu_art_peak_live_bytes` and `gpu_art_peak_retiring_bytes`; `gpu_art_starved_frames`, `gpu_art_fallbacks` and `gpu_art_retries` record recovery activity. Compatibility retry demand is a conservative upper bound, rather than pixel-exact visibility. Counter data, allocation deltas and real growth/fallback/retry captures remain required before claiming practical frequency or performance benefits.
 
 ### Monitor and GPU
 
@@ -416,7 +424,12 @@ Checkers compare a new path with the old one and log mismatches. Do not measure 
 | `CUO_CHUNK_BUDGET_MS=<ms>` | Time per frame the client's chunk loads may use (default 2) |
 | `CUO_DECODE_CAP_MB=<mb>` | The cap on bytes in flight in the shared art, texmap and animation decode budget (default 16; 0 means unlimited, the budget only counts) |
 | `CUO_DECODE_WAIT_BOOST=0` | Block the main thread on a decode at its own priority instead of above normal. Above normal, the wake is not delayed behind other runnable threads when several clients run |
-| `CUO_GPU_GROW=0` | Start the Gpu world's art layers, animation layers and instance buffers at their ceilings instead of growing on demand (the old fixed sizes, for comparison) |
+| `CUO_GPU_GROW=0` | Start arrays/buffers at their admitted ceilings; does not disable art safety or bypass a fixed stress ceiling |
+| `CUO_GPU_ART_STARVATION_CHECK=1` | Dev only. Independently walk submitted baked instances and dynamic sprites; compare distinct demand, mappings and pure allowance admission under either switch state. Temporary checker, retired with `gpu_art_starvation` |
+| `CUO_GPU_ART_START_LAYERS=<n>` | Dev only. Art starting layers, separately clamped to the allowance |
+| `CUO_GPU_ART_MAX_LAYERS=<n>` | Dev only. Fixed art layer ceiling for fallback/retry stress; never disables safety |
+| `CUO_GPU_ART_EXPAND=1` | Dev only. Exercise expanded RGBA8 art byte admission |
+| `CUO_GPU_ART_FAIL_GROW=1` | Dev only. Fail an art replacement allocation; old mappings remain usable and fallback is requested once |
 | `CUO_WARMUP=0`, `CUO_WARMUP_GC=0\|2`, `CUO_WARMUP_CHUNKS=<n>` | The login prefill of the map pools and the deliberate collection after it. `CUO_WARMUP=0`: no prefill, no collection. `CUO_WARMUP_GC=0`: prefill without the collection; `2`: a full compacting gen2 instead of two gen1s. `CUO_WARMUP_CHUNKS`: chunks to prefill (default and maximum 300) |
 | `CUO_RECYCLE=0`, `CUO_RECYCLE_QUARANTINE_MS=<ms>` | Turn map object reuse off; the time a recycled object waits before reuse (default 1000) |
 | `CUO_WORLD_HOLD=0`, `CUO_WORLD_HOLD_TIMEOUT=<ms>`, `CUO_WORLD_SETTLE_LOG=1` | Gpu world settle gate. `CUO_WORLD_HOLD=0`: observe only, no frame is held across a discontinuity. The timeout of a hold defaults to 1500 ms. The log names what was missing in every presented frame whose view was not ready |
