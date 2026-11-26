@@ -10,8 +10,11 @@ namespace MUOC.Game
     internal static class AnimFreeze
     {
 #if MUOC_DEVTOOLS
+        // effects_freeze is separate: anim_freeze intentionally holds only mobile/static animation frames.
+        public static bool Effects;
         public static bool On = System.Environment.GetEnvironmentVariable("MUOC_ANIM_FREEZE") == "1";
 #else
+        public const bool Effects = false;
         public const bool On = false;
 #endif
     }

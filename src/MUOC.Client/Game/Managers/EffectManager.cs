@@ -49,6 +49,9 @@ namespace MUOC.Game.Managers
 
         public void Update()
         {
+#if MUOC_DEVTOOLS
+            if (AnimFreeze.Effects) return;
+#endif
             _playerResolved = false;
             bool track = Loop.VisualDue.Tracking;
 

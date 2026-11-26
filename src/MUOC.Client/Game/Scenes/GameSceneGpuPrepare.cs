@@ -140,7 +140,7 @@ namespace MUOC.Game.Scenes
 
             // the gradient circle of transparency is per-object CPU work on baked statics (the out-of-range tint is a uniform)
             _gpuSkipEnabled = _gpuWorld != null && profile != null &&
-                              !(profile.UseCircleOfTransparency && profile.CircleOfTransparencyType == 1);
+                              !(profile.UseCircleOfTransparency && profile.CircleOfTransparencyType == 1 && !GpuGradientActive);
 
             if (!_gpuSkipEnabled)
             {
@@ -308,6 +308,10 @@ namespace MUOC.Game.Scenes
 
         private static int GpuWalkReason(GameObject obj)
         {
+            // The bake does not encode spectral hues; Gradient previously drew these through StaticView.
+            if (Settings.GlobalSettings.CotGradientShader && ProfileManager.CurrentProfile is { UseCircleOfTransparency: true, CircleOfTransparencyType: 1 }
+                && obj is Static && (obj.Hue & 0x4000) != 0) return 5;
+
             if (!obj.AllowedToDraw)
             {
                 return 1;

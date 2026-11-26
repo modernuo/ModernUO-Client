@@ -37,6 +37,9 @@ namespace MUOC.Game.GameObjects
 
         public bool IsVegetation;
         public int Index;
+#if MUOC_DEVTOOLS
+        internal int MapStaticOrdinal; // original map-block index for the independent Gradient checker
+#endif
 
 
         /// <summary>Allocated because the recycler had none ([gcs] pool lines).</summary>
@@ -124,6 +127,9 @@ namespace MUOC.Game.GameObjects
             OriginalGraphic = 0;
             IsVegetation = false;
             Index = 0;
+#if MUOC_DEVTOOLS
+            MapStaticOrdinal = 0;
+#endif
             _canBeTransparent = 0;
         }
     }
