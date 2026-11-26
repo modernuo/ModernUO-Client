@@ -10531,3 +10531,39 @@ PowerShell before agent-rules was loaded; subsequent commands used Bash. No Mode
   recording queues/replay at src/ClassicUO.Renderer/Batcher2D.LandClip.cs:17 after parity. No
   unrelated optimization, converter/pack/ModernUO/settings/submodule source change, write-site
   regeneration, merge or push. Reports and evidence remain in coordinator state.
+
+### 2026-11-26 — land clipping fix round 4: refusal persistence and held window frames
+
+- Starting HEAD 3c7f2cc3f, branch bg/land-clip. Code commits: f8b823868 (native refusal latch),
+  692bef09b (held window presentation). Developer guidance: 8cfc18e5b.
+- Preserve the captured enabled request and host refusal reason through ordinary GPU submission.
+  A target/settings request key invalidates native failure only on dimensions, format, depth,
+  samples or preference changes; device replacement creates a new renderer. A counted shader
+  allocation failure stays at one attempt across 32 host/native frames with per-frame request
+  reconciliation. Resize and disable/re-enable each permit one new attempt. Six invalidation
+  cases also verify zero managed allocation across 1,024 unchanged request updates.
+- Window swapchain acquisition follows uploads and the final ArtHeld/StreamOnly decision.
+  Continuing/new holds submit uploads without acquiring or presenting an undrawn texture;
+  a hold released by that upload draws immediately. Land draw resources resolve at the acquired
+  size and exceptional refusal draws ordinary content. Initial window dimensions preserve a
+  failure caught earlier in that frame. Twelve executed window cases cover clipping off/on,
+  standalone/selected entries, holds/releases and post-acquisition refusal. The initial RED run
+  caught both unwanted held-frame acquisitions; the release/ordinary/StreamOnly controls passed.
+- Final renderer/LandSurfaceTests focus: 1,136 passed, zero skipped/failed, including original
+  shader bytecode identity, normal frame selection and all six executed offset/native contract
+  regressions. Independent source review found no definite new P1/P2 issue; both suggested test
+  coverage additions were included. Explicit Release builds pass: CuoDevTools=false 40 warnings,
+  true 20 warnings, both zero errors. Full-path agentnice and the 8 GiB cap throughout, sequentially.
+  Full ClassicUO.UnitTests runs ONCE after this final docs commit; exact tested HEAD and result go
+  in cuo-poc-state/reviews/land-clip-fix4-report.md without another branch commit.
+- Accepted costs: approximately 32 B (0.00003 MiB) of scalar request-key state per renderer and
+  one untimed generic drawing helper boundary. No new retained GPU targets, sprite queues,
+  capacity or pass count. This prevents recurring refusal attempts and preserves completed
+  presentation during art holds. No gameplay alloc/frame or paired timing acceptance is claimed.
+- No client/bench jobs ran or were submitted. Device pixels, persistent native fault injection,
+  resize/device recovery and warmed alloc/frame plus GC0/1/2 remain coordinator integration gates;
+  needs are appended to measure/batch-1126/README.md. Evidence is scratch/land-clip-fix4 in state.
+  No shader artifact, ordinary batcher, offset checker implementation, pack/converter/settings,
+  ModernUO or submodule source change, write-site regeneration, merge or push.
+- Perf opportunities: none newly identified; prior compact land ranges and retained recording
+  queues remain outside this repair. Reports stay in coordinator state.
