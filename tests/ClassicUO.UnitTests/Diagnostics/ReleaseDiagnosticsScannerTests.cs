@@ -79,6 +79,23 @@ public class ReleaseDiagnosticsScannerTests
         finally { File.Delete(path); }
     }
 
+    [Fact]
+    public void Production_Legacy_Cache_Decision_Does_Not_Exempt_Nearby_Diagnostics()
+    {
+        var findings = ReleaseDiagnosticsTests.Scan(Compile("LegacyCacheFixture", """
+            namespace ClassicUO.Game.Scenes {
+                public class LegacyItemCache {
+                    public enum TileCheck { Trust, Signatures, Fallback }
+                    public class ActualCheck {}
+                }
+                public class OtherCache { public enum TileCheck { Unknown } }
+            }
+            """));
+        Assert.DoesNotContain("type|ClassicUO.Game.Scenes.LegacyItemCache+TileCheck", findings);
+        Assert.Contains("type|ClassicUO.Game.Scenes.LegacyItemCache+ActualCheck", findings);
+        Assert.Contains("type|ClassicUO.Game.Scenes.OtherCache+TileCheck", findings);
+    }
+
     private static byte[] Compile(string name, string source, bool devtools = false, string reference = null)
     {
         var references = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES"))
