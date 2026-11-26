@@ -373,6 +373,7 @@ namespace MUOC.Game
             if (HoldsEntity(item) && Mirror.SetLightId(item.Serial, lightId))
             {
                 ExtrasWrites++;
+                MUOC.Game.Scenes.GpuItemGen.Touch(item);
             }
         }
 

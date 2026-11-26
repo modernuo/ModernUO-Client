@@ -349,6 +349,8 @@ namespace MUOC.Game.Scenes
             ulong walk = 0, full = 0, mobiles = 0, mobileStops = 0, effects = 0;
             int minZ = int.MaxValue, maxZ = int.MinValue, halfW = 22, height = 44;
             int mobileCount = 0;
+            bool stats = FrameStats.On;
+            int objects = 0;
             // T6b: GpuMobiles is in the walk's order, so a tile with dynamics reads the merged order
             ulong mergeCells = TileWalk.MergeCells(chunk);
 
@@ -363,6 +365,7 @@ namespace MUOC.Game.Scenes
                          obj != null;
                          obj = mergedWalk ? tileWalk.Next() : list = list.TNext)
                     {
+                        if (stats) objects++;
                         if (!IsGpuBaked(obj))
                         {
                             walk |= bit;
@@ -421,6 +424,12 @@ namespace MUOC.Game.Scenes
                         }
                     }
                 }
+            }
+
+            if (stats)
+            {
+                FrameStats.Add(FrameCounter.GpuMaskTiles, 64);
+                FrameStats.Add(FrameCounter.GpuMaskObjects, objects);
             }
 
             chunk.GpuWalkMask = walk;
@@ -573,18 +582,28 @@ namespace MUOC.Game.Scenes
                 return;
             }
 
+            bool stats = FrameStats.On;
+            int objects = 0;
             for (int x = 0; x < 8; x++)
             {
                 for (int y = 0; y < 8; y++)
                 {
                     for (TileListObject obj = chunk.GetHeadObject(x, y); obj != null; obj = obj.TNext)
                     {
+                        if (stats) objects++;
                         if (IsGpuBaked(obj))
                         {
                             obj.AlphaHue = GpuSettledAlpha(obj);
                         }
                     }
                 }
+            }
+
+            if (stats)
+            {
+                FrameStats.Inc(FrameCounter.GpuSettleChunks);
+                FrameStats.Add(FrameCounter.GpuSettleTiles, 64);
+                FrameStats.Add(FrameCounter.GpuSettleObjects, objects);
             }
         }
 

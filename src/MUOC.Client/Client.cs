@@ -252,6 +252,7 @@ namespace MUOC
             Settings.ApplyLanguage(Settings.GlobalSettings, FileManager.Clilocs.AvailableLanguages(), OsLanguage.Select);
             MUOC.Game.SharedClilocSetup.Enable(FileManager);
             FileManager.Load(Settings.GlobalSettings.Language);
+            MUOC.Game.Scenes.LightEmitters.Reset();
             MUOC.Game.SharedClilocSetup.LogLoaded(FileManager);
             MUOC.Game.Map.Chunk.StaticTileData = FileManager.TileData.StaticData;
 
