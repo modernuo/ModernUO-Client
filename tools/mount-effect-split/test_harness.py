@@ -47,9 +47,9 @@ class SweepTests(unittest.TestCase):
         lines = []
         for p in self.poses:
             lines += [f"[ECS] driver> log POSE_BEGIN {p['id']}",
-                      '[ECS] mount item 0x3ED2 body 1526']
+                      '[ECS] mount 0x0000000A body 0x0190: mount item 0x3ED2 body 1526 player_serial=10']
             if p['position'] != 'off':
-                lines += [f"[order-check-pose] pose={p['id']} renderer=Gpu switch=True mount=0x3ED2 body=1526 facing={p['facing']} graphic=0x37CC effect_x={p['effect_x']+(not tile)} effect_y={p['effect_y']} checked={checked} adjusted=1 conflict=0 clamp_blocked=0 split={split} crossings=0 parity=0"]
+                lines += [f"[order-check-pose] pose={p['id']} renderer=Gpu switch=True mobile=10 mount=0x3ED2 body=1526 facing={p['facing']} graphic=0x37CC effect_x={p['effect_x']+(not tile)} effect_y={p['effect_y']} checked={checked} adjusted=1 conflict=0 conflict_nearest=0 chosen_mobile=10 clamp_blocked=0 split={split} crossings=0 parity=0"]
             lines += [f"[order-check-pose-end] pose={p['id']} overflow=0 errors=0"]
             lines += [f"[ECS] driver> log POSE_END {p['id']}"]
         lines += ['[ECS] driver> log MOUNT_SWEEP_CLEANUP_DONE']
@@ -62,6 +62,33 @@ class SweepTests(unittest.TestCase):
 
     def test_switch_on_split_fails(self):
         self.assertTrue(analyze.analyze({'poses':self.poses},self.log(split=1))[1])
+
+    def test_ambient_mobile_is_not_target_coverage_but_still_requires_zero_split(self):
+        log = self.log()
+        line = next(s for s in log.splitlines() if '[order-check-pose]' in s)
+        ambient = line.replace('mount=0x3ED2 body=1526', 'mount=0 body=401').replace('mobile=10 mount=', 'mobile=20 mount=')
+        rows, errors = analyze.analyze({'poses':self.poses},log.replace(line,line+'\n'+ambient,1))
+        self.assertFalse(errors)
+        self.assertEqual(sum(r['checked'] for r in rows),40)
+        self.assertTrue(analyze.analyze({'poses':self.poses},log.replace(line,line+'\n'+ambient.replace('split=0','split=1'),1))[1])
+        ambient_only = log.replace('mount=0x3ED2 body=1526','mount=0 body=401')
+        self.assertTrue(analyze.analyze({'poses':self.poses},ambient_only)[1])
+
+    def test_resolved_conflicts_are_separate_and_require_chosen_identity(self):
+        log = self.log().replace('conflict_nearest=0','conflict_nearest=1')
+        rows, errors = analyze.analyze({'poses':self.poses},log)
+        self.assertFalse(errors)
+        self.assertEqual(sum(r['conflict_nearest'] for r in rows),40)
+        self.assertTrue(analyze.analyze({'poses':self.poses},log.replace('chosen_mobile=10','chosen_mobile=0'))[1])
+        self.assertTrue(analyze.analyze({'poses':self.poses},log.replace('conflict_nearest=1',''))[1])
+
+    def test_unresolved_conflict_fails_even_if_no_split_is_observed(self):
+        log = self.log().replace('conflict=0','conflict=1')
+        self.assertTrue(analyze.analyze({'poses':self.poses},log)[1])
+
+    def test_identical_neighbor_cannot_satisfy_target_overlap(self):
+        log = self.log().replace('mobile=10 mount=', 'mobile=20 mount=')
+        self.assertTrue(analyze.analyze({'poses':self.poses},log)[1])
 
     def test_zero_checks_and_wrong_tile_fail(self):
         for log in (self.log(checked=0),self.log(tile=False),''):

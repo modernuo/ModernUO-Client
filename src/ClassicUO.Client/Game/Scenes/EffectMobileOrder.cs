@@ -6,9 +6,14 @@ using Uo.Render;
 
 namespace ClassicUO.Game.Scenes;
 
-internal readonly record struct EffectOrderPiece(Rectangle Bounds, float Depth, int TileX, int Rank, int Owner, float Anchor);
-internal enum EffectOrderDecision : byte { Unchanged, Adjusted, MultiMobileConflict, ClampBlocked }
-internal readonly record struct EffectOrderResult(float Depth, uint Key, EffectOrderDecision Decision);
+internal readonly record struct EffectOrderPiece(Rectangle Bounds, float Depth, int TileX, int Rank, int Owner, float Anchor,
+    Point ScreenAnchor = default);
+internal enum EffectOrderDecision : byte { Unchanged, Adjusted, MultiMobileConflict, ClampBlocked, ConflictResolvedByNearest }
+internal readonly record struct EffectOrderResult(float Depth, uint Key, EffectOrderDecision Decision,
+    int ChosenMobile = 0, int BlockingMobile = 0)
+{
+    internal bool Ordered => Decision is EffectOrderDecision.Adjusted or EffectOrderDecision.ConflictResolvedByNearest;
+}
 
 /// <summary>One mobile anchor for effect comparisons; world strips retain their ordinary depths.</summary>
 internal static class EffectMobileOrder
@@ -19,11 +24,12 @@ internal static class EffectMobileOrder
 
     internal static float Window(uint key, uint camera) => Math.Clamp(.5f - unchecked((int)(key - camera)) * Uo.Render.Renderer.DepthScale, 0f, 1f);
     internal static bool Passes(EffectOrderResult effect, in EffectOrderPiece piece, bool gpu, uint camera) => gpu
-        ? Window(effect.Decision == EffectOrderDecision.Adjusted ? effect.Key : effect.Key | 127u, camera) <= Window(Key(piece.Depth, piece.TileX, piece.Rank), camera)
+        ? Window(effect.Ordered ? effect.Key : effect.Key | 127u, camera) <= Window(Key(piece.Depth, piece.TileX, piece.Rank), camera)
         : effect.Depth >= piece.Depth;
 
     internal static EffectOrderResult Resolve(Rectangle bounds, float depth, int x,
-        ReadOnlySpan<EffectOrderPiece> strips, ReadOnlySpan<EffectOrderPiece> scenery, bool enabled, bool gpu, uint camera)
+        ReadOnlySpan<EffectOrderPiece> strips, ReadOnlySpan<EffectOrderPiece> scenery, bool enabled, bool gpu, uint camera,
+        int anchoredOwner = 0, Point effectAnchor = default)
     {
         var original = new EffectOrderResult(depth, Key(depth, x, 7), EffectOrderDecision.Unchanged);
         if (!enabled) return original;
@@ -80,7 +86,8 @@ internal static class EffectMobileOrder
             }
         }
         if (gpu ? keyLo > keyHi : lo > hi)
-            return original with { Decision = multiple ? EffectOrderDecision.MultiMobileConflict : EffectOrderDecision.ClampBlocked };
+            return multiple ? ResolveNearest(bounds, original, x, strips, scenery, gpu, camera, anchoredOwner, effectAnchor)
+                : original with { Decision = EffectOrderDecision.ClampBlocked };
 
         uint key = keyHi == uint.MaxValue ? keyLo : keyLo == 0 ? keyHi : Math.Clamp(original.Key, keyLo, keyHi);
         float scalar = float.IsPositiveInfinity(hi) ? lo : float.IsNegativeInfinity(lo) ? hi : Math.Clamp(depth, lo, hi);
@@ -113,6 +120,49 @@ internal static class EffectMobileOrder
         }
         return result.Depth == original.Depth && result.Key == original.Key && (!gpu || (original.Key & 127u) == 127u) ? original : result;
 
+    }
+
+    private static EffectOrderResult ResolveNearest(Rectangle bounds, EffectOrderResult original, int x,
+        ReadOnlySpan<EffectOrderPiece> strips, ReadOnlySpan<EffectOrderPiece> scenery, bool gpu, uint camera,
+        int anchoredOwner, Point effectAnchor)
+    {
+        int cursor = 0;
+        ReadOnlySpan<EffectOrderPiece> chosen = default, unit;
+        double nearest = double.PositiveInfinity;
+        while (!(unit = NextRelevantUnit(strips, ref cursor, 0, true, bounds)).IsEmpty)
+        {
+            ref readonly var mobile = ref unit[0];
+            // Draw-space anchor distance, independent of sprite size, trim, enumeration and camera
+            // translation. Unsigned serial resolves exact ties. A live attachment wins over distance.
+            double dx = (double)mobile.ScreenAnchor.X - effectAnchor.X;
+            double dy = (double)mobile.ScreenAnchor.Y - effectAnchor.Y;
+            double distance = dx * dx + dy * dy;
+            if (chosen.IsEmpty || mobile.Owner == anchoredOwner || distance < nearest
+                || distance == nearest && (uint)mobile.Owner < (uint)chosen[0].Owner)
+            {
+                chosen = unit;
+                nearest = distance;
+            }
+            if (mobile.Owner == anchoredOwner) break;
+        }
+
+        int owner = chosen[0].Owner;
+        var unresolved = original with { Decision = EffectOrderDecision.MultiMobileConflict, ChosenMobile = owner };
+        // The ordinary single-unit resolver moves to the requested endpoint (one quantum outside
+        // the whole unit), retaining option A ties and its scenery/window guards. Do not flip the
+        // chosen mobile's anchor-side decision to hide an impossible placement.
+        var result = Resolve(bounds, original.Depth, x, chosen, scenery, true, gpu, camera);
+        if (result.Decision == EffectOrderDecision.ClampBlocked) return unresolved with { BlockingMobile = owner };
+        result = result with { Decision = EffectOrderDecision.ConflictResolvedByNearest, ChosenMobile = owner };
+        cursor = 0;
+        while (!(unit = NextRelevantUnit(strips, ref cursor, 0, true, bounds)).IsEmpty)
+        {
+            bool front = Passes(result, unit[0], gpu, camera);
+            foreach (ref readonly var strip in unit)
+                if (Passes(result, strip, gpu, camera) != front)
+                    return unresolved with { BlockingMobile = unit[0].Owner };
+        }
+        return result;
     }
 
     // EffectMobileFrame appends all pieces of each mobile together, once per draw. Walk those

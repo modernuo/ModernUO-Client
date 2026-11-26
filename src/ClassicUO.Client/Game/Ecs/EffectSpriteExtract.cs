@@ -85,6 +85,11 @@ namespace ClassicUO.Game
 
         public float SourceDepth;
 
+        private int _lightningOwner;
+        internal int OrderOwner => Kind == EffectState.KIND_LIGHTNING ? _lightningOwner
+            : Kind != EffectState.KIND_DRAG && Source is Mobile { IsDestroyed: false } mobile
+                ? unchecked((int)mobile.Serial) : 0;
+
         /// <summary>The effect's state and the scene into <paramref name="i"/>. False: the effect has no state (not yet
         /// registered, or destroyed): not drawn (T9 S8a; the views it went to drew nothing for such an effect either).</summary>
         public static bool Gather(GameEffect e, out EffectSpriteInput i)
@@ -146,6 +151,12 @@ namespace ClassicUO.Game
                     i.SourceDepth = i.Source.CalculateDepthZ() + 1f;
                 }
             }
+
+            // Lightning's gump keeps its ordinary depth/light inputs, but an active order frame
+            // still needs its live attachment identity. Avoid another endpoint read while inactive.
+            if (s.Kind == EffectState.KIND_LIGHTNING && EffectMobileFrame.Current != null
+                && e.SourceObject is Mobile { IsDestroyed: false } mobile)
+                i._lightningOwner = unchecked((int)mobile.Serial);
 
             return true;
         }
@@ -232,10 +243,10 @@ namespace ClassicUO.Game
                     var bounds = new Rectangle(posX - (w >> 1), posY - h, w, h);
                     // Lightning remains a batcher gump on both worlds, with the batcher's inclusive tie.
                     var result = EffectMobileOrder.Resolve(bounds, _lightning.Depth, i.X, OrderFrame.Strips,
-                        OrderFrame.Scenery, EffectMobileOrder.On, false, OrderFrame.CameraKey);
+                        OrderFrame.Scenery, EffectMobileOrder.On, false, OrderFrame.CameraKey, i.OrderOwner, new Point(posX, posY));
                     _lightning.Depth = result.Depth;
 #if CUO_DEVTOOLS
-                    ClassicUO.OrderDiagnostics.OrderInvariantCheck.Observe(OrderFrame, bounds, depth + .5f, result, in i, lightning: true);
+                    ClassicUO.OrderDiagnostics.OrderInvariantCheck.Observe(OrderFrame, bounds, depth + .5f, result, in i, new Point(posX, posY), lightning: true);
 #endif
                 }
                 HasLightning = true;
@@ -329,11 +340,12 @@ namespace ClassicUO.Game
             if (OrderFrame != null)
             {
                 var bounds = Bounds(_sprite.Sprite.X, _sprite.Sprite.Y, ow, oh, rotation);
-                var result = OrderFrame.Apply(bounds, _sprite.Sprite.Depth, objX);
+                var anchor = new Point(x + 22, y + 22);
+                var result = OrderFrame.Apply(bounds, _sprite.Sprite.Depth, objX, input.OrderOwner, anchor);
                 _sprite.Sprite.Depth = result.Depth;
-                if (OrderFrame.Gpu && result.Decision == EffectOrderDecision.Adjusted) _sprite.OrderedKey = result.Key;
+                if (OrderFrame.Gpu && result.Ordered) _sprite.OrderedKey = result.Key;
 #if CUO_DEVTOOLS
-                ClassicUO.OrderDiagnostics.OrderInvariantCheck.Observe(OrderFrame, bounds, depth + .5f, result, in input);
+                ClassicUO.OrderDiagnostics.OrderInvariantCheck.Observe(OrderFrame, bounds, depth + .5f, result, in input, anchor);
 #endif
             }
         }

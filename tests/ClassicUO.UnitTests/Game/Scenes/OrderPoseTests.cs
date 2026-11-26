@@ -10,6 +10,19 @@ public class OrderPoseTests
     private static OrderPoseKey Key(int x = 100) => new(16016, 200, 3, x, 101, 0x37CC, true, true);
 
     [Fact]
+    public void NearestResolutionCountsAsAdjustedWithoutUnresolvedConflict()
+    {
+        var pose = new OrderPoseAccumulator(2);
+        pose.Begin("nearest");
+        pose.Record(Key(), EffectOrderDecision.ConflictResolvedByNearest, false, 0, false);
+        pose.End("nearest");
+        Assert.Equal(1, pose.Entries[0].Adjusted);
+        Assert.Equal(0, pose.Entries[0].Conflict);
+        Assert.Equal(1, pose.Entries[0].ConflictNearest);
+        Assert.Equal(0, pose.Entries[0].Split);
+    }
+
+    [Fact]
     public void EveryObservationContributesIncludingUnsampledFailures()
     {
         var pose = new OrderPoseAccumulator(4);

@@ -9,12 +9,12 @@ using ClassicUO.Utility.Logging;
 namespace ClassicUO.OrderDiagnostics;
 
 internal readonly record struct OrderPoseKey(int Mount, int Body, int Facing, int EffectX,
-    int EffectY, int Graphic, bool Gpu, bool Enabled);
+    int EffectY, int Graphic, bool Gpu, bool Enabled, int Mobile = 0, int ChosenMobile = 0);
 
 internal struct OrderPoseEntry
 {
     internal OrderPoseKey Key;
-    internal long Checked, Adjusted, Conflict, Blocked, Split, Crossings, Parity;
+    internal long Checked, Adjusted, Conflict, ConflictNearest, Blocked, Split, Crossings, Parity;
 }
 
 // Fixed storage, reset by count rather than reallocating. Entries remain readable after End.
@@ -64,8 +64,9 @@ internal sealed class OrderPoseAccumulator
         }
         ref var c = ref _entries[slot];
         c.Checked++;
-        c.Adjusted += decision == EffectOrderDecision.Adjusted ? 1 : 0;
+        c.Adjusted += decision is EffectOrderDecision.Adjusted or EffectOrderDecision.ConflictResolvedByNearest ? 1 : 0;
         c.Conflict += decision == EffectOrderDecision.MultiMobileConflict ? 1 : 0;
+        c.ConflictNearest += decision == EffectOrderDecision.ConflictResolvedByNearest ? 1 : 0;
         c.Blocked += decision == EffectOrderDecision.ClampBlocked ? 1 : 0;
         c.Split += split ? 1 : 0;
         c.Crossings += crossings;
@@ -98,7 +99,7 @@ internal static partial class OrderInvariantCheck
         foreach (ref readonly var c in _pose.Entries)
         {
             ref readonly var k = ref c.Key;
-            Log.Info($"[order-check-pose] pose={id} renderer={(k.Gpu ? "Gpu" : "Legacy")} switch={k.Enabled} mount={k.Mount} body={k.Body} facing={k.Facing} effect_x={k.EffectX} effect_y={k.EffectY} graphic=0x{k.Graphic:X4} checked={c.Checked} adjusted={c.Adjusted} conflict={c.Conflict} clamp_blocked={c.Blocked} split={c.Split} crossings={c.Crossings} parity={c.Parity}");
+            Log.Info($"[order-check-pose] pose={id} renderer={(k.Gpu ? "Gpu" : "Legacy")} switch={k.Enabled} mobile={unchecked((uint)k.Mobile)} chosen_mobile={unchecked((uint)k.ChosenMobile)} mount={k.Mount} body={k.Body} facing={k.Facing} effect_x={k.EffectX} effect_y={k.EffectY} graphic=0x{k.Graphic:X4} checked={c.Checked} adjusted={c.Adjusted} conflict={c.Conflict} conflict_nearest={c.ConflictNearest} clamp_blocked={c.Blocked} split={c.Split} crossings={c.Crossings} parity={c.Parity}");
         }
         Log.Info($"[order-check-pose-end] pose={id} overflow={_pose.Overflow} errors={_pose.Errors}");
     }
@@ -114,9 +115,9 @@ internal static partial class OrderInvariantCheck
         Log.Info($"[order-check-pose-error] pose={_pose.Id ?? "unknown"} error=1 reason={reason}");
 
     private static void ObservePose(int mount, int body, int facing, int x, int y, int graphic,
-        bool gpu, bool enabled, EffectOrderDecision decision, bool split, int crossings, bool parity)
+        bool gpu, bool enabled, EffectOrderDecision decision, bool split, int crossings, bool parity, int mobile, int chosenMobile)
     {
-        if (!_pose.Record(new OrderPoseKey(mount, body, facing, x, y, graphic, gpu, enabled), decision, split, crossings, parity)
+        if (!_pose.Record(new OrderPoseKey(mount, body, facing, x, y, graphic, gpu, enabled, mobile, chosenMobile), decision, split, crossings, parity)
             && _pose.Overflow == 1)
             PoseError("overflow");
     }

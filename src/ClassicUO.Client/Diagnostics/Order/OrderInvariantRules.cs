@@ -58,16 +58,17 @@ internal static class OrderInvariantRules
     internal static OrderVerdict Evaluate(ReadOnlySpan<EffectOrderPiece> strips, int owner,
         Rectangle bounds, EffectOrderResult effect, bool gpu, uint camera)
     {
-        bool seen = false, previous = false;
+        bool seen = false, previous = false, overlaps = false, split = false;
         foreach (ref readonly var strip in strips)
         {
-            if (strip.Owner != owner || !bounds.Intersects(strip.Bounds)) continue;
+            if (strip.Owner != owner) continue;
+            overlaps |= bounds.Intersects(strip.Bounds);
             bool current = EffectMobileOrder.Passes(effect, strip, gpu, camera);
-            if (seen && current != previous) return OrderVerdict.Split;
+            split |= seen && current != previous;
             previous = current;
             seen = true;
         }
-        return seen ? OrderVerdict.Uniform : OrderVerdict.Disjoint;
+        return !overlaps ? OrderVerdict.Disjoint : split ? OrderVerdict.Split : OrderVerdict.Uniform;
     }
 
     internal static bool ParityMismatch(ReadOnlySpan<EffectOrderPiece> strips, int owner, Rectangle bounds,
@@ -84,6 +85,9 @@ internal static class OrderInvariantRules
         int owner, Rectangle bounds, EffectOrderResult original, EffectOrderResult actual, bool gpu, uint camera)
     {
         if (gpu ? original.Key == actual.Key : original.Depth == actual.Depth) return 0;
+        // A conflict deliberately discards other units' scenery envelopes. Its allowed move is
+        // bounded by the chosen unit; zero-split still applies independently to every owner.
+        if (actual.ChosenMobile != 0) owner = actual.ChosenMobile;
         float min = float.PositiveInfinity, max = float.NegativeInfinity;
         uint minKey = uint.MaxValue, maxKey = 0;
         bool overlaps = false;
