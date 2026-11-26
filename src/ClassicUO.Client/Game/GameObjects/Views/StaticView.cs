@@ -36,15 +36,8 @@ namespace ClassicUO.Game.GameObjects
             isTree && ProfileManager.CurrentProfile.TreeToStumps ? Constants.TREE_REPLACE_GRAPHIC : graphic;
 
         // AlphaHue alone is insufficient: spectral hues and shader CoT still blend at 255.
-        internal bool HasOpaqueWorldSprite
-        {
-            get
-            {
-                GetDrawHue(out ushort hue, out _);
-                return AlphaHue == byte.MaxValue && (hue & 0x4000) == 0
-                    && (StaticFilters.IsTree(Graphic, out _) || ItemData.IsFoliage || !TransparentTest(World.Player.Z + 5));
-            }
-        }
+        internal bool HasOpaqueWorldSprite => AlphaHue == byte.MaxValue && (Hue & 0x4000) == 0
+            && (StaticFilters.IsTree(Graphic, out _) || ItemData.IsFoliage || !TransparentTest(World.Player.Z + 5));
 
         public override bool Draw(UltimaBatcher2D batcher, int posX, int posY, float depth)
             => DrawParts(batcher, posX, posY, depth, true, true);
@@ -62,7 +55,27 @@ namespace ClassicUO.Game.GameObjects
             }
 
             ushort graphic = Graphic;
-            GetDrawHue(out ushort hue, out bool partial);
+            ushort hue = Hue;
+            bool partial = ItemData.IsPartialHue;
+
+            if (ProfileManager.CurrentProfile.HighlightGameObjects && SelectedObject.Object == this)
+            {
+                hue = Constants.HIGHLIGHT_CURRENT_OBJECT_HUE;
+                partial = false;
+            }
+            else if (
+                ProfileManager.CurrentProfile.NoColorObjectsOutOfRange
+                && Distance > World.ClientViewRange
+            )
+            {
+                hue = Constants.OUT_RANGE_COLOR;
+                partial = false;
+            }
+            else if (World.Player.IsDead && ProfileManager.CurrentProfile.EnableBlackWhiteEffect)
+            {
+                hue = Constants.DEAD_RANGE_COLOR;
+                partial = false;
+            }
 
             bool isTree = StaticFilters.IsTree(graphic, out _);
 
@@ -87,31 +100,6 @@ namespace ClassicUO.Game.GameObjects
             );
 
             return true;
-        }
-
-        private void GetDrawHue(out ushort hue, out bool partial)
-        {
-            hue = Hue;
-            partial = ItemData.IsPartialHue;
-
-            if (ProfileManager.CurrentProfile.HighlightGameObjects && SelectedObject.Object == this)
-            {
-                hue = Constants.HIGHLIGHT_CURRENT_OBJECT_HUE;
-                partial = false;
-            }
-            else if (
-                ProfileManager.CurrentProfile.NoColorObjectsOutOfRange
-                && Distance > World.ClientViewRange
-            )
-            {
-                hue = Constants.OUT_RANGE_COLOR;
-                partial = false;
-            }
-            else if (World.Player.IsDead && ProfileManager.CurrentProfile.EnableBlackWhiteEffect)
-            {
-                hue = Constants.DEAD_RANGE_COLOR;
-                partial = false;
-            }
         }
 
         public override bool CheckMouseSelection()

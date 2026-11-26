@@ -679,10 +679,11 @@ namespace ClassicUO.Game.Scenes
                 return DrawWorldRenderList(batcher, transparentObjects, maxGroundZ);
             }
 
-            ReadOnlySpan<GameObject> earlierEffects = CollectionsMarshal.AsSpan(effects);
-            return DrawWorldRenderListPass(batcher, transparentObjects, maxGroundZ, true, earlierEffects) +
+            // Shadowed statics can be in the late list even at full opacity. Draw the opaque
+            // body before no-write effects, retaining the blended shadow's original position.
+            return DrawWorldRenderListPass(batcher, transparentObjects, maxGroundZ, true) +
                    DrawEffectRenderList(batcher, effects, maxGroundZ) +
-                   DrawWorldRenderListPass(batcher, transparentObjects, maxGroundZ, false, earlierEffects);
+                   DrawWorldRenderListPass(batcher, transparentObjects, maxGroundZ, false);
         }
 
         // the Legacy world's effect list (GameEffects only: Add) through EffectSpriteSink
@@ -733,7 +734,7 @@ namespace ClassicUO.Game.Scenes
             => DrawWorldRenderListPass(batcher, renderList, maxGroundZ, null);
 
         private static int DrawWorldRenderListPass(UltimaBatcher2D batcher, List<GameObject> renderList,
-            sbyte maxGroundZ, bool? opaquePass, ReadOnlySpan<GameObject> earlierEffects = default)
+            sbyte maxGroundZ, bool? opaquePass)
         {
             int done = 0;
             // the draws don't change the list (the List enumerator this loop used would have thrown)
@@ -745,12 +746,7 @@ namespace ClassicUO.Game.Scenes
                 for (int i = 0; i < list.Length; i++)
                 {
                     GameObject obj = list[i];
-                    float depth = obj.CalculateDepthZ();
-                    // Opaque bodies sharing a depth move together. Every retained submission at
-                    // that depth blocks the whole later group, preserving LESS_EQUAL tie order.
-                    bool splitStatic = opaquePass.HasValue && obj is Static st && st.HasOpaqueWorldSprite
-                        && !HasRetainedAtDepth(earlierEffects, depth + 0.5f)
-                        && !HasRetainedAtDepth(list[..i], depth + 0.5f);
+                    bool splitStatic = opaquePass.HasValue && obj is Static st && st.HasOpaqueWorldSprite;
                     if (opaquePass == true && !splitStatic)
                     {
                         continue;
@@ -786,12 +782,12 @@ namespace ClassicUO.Game.Scenes
                         {
                             LegacyGeoDepth.BeginView(batcher, obj);
                             drawn = ((Static)obj).DrawParts(batcher, obj.RealScreenPosition.X, obj.RealScreenPosition.Y,
-                                depth, opaquePass == false, opaquePass == true);
+                                obj.CalculateDepthZ(), opaquePass == false, opaquePass == true);
                             batcher.EndGeo();
                         }
                         else
                         {
-                            drawn = LegacySpriteSink.Draw(batcher, obj, depth);
+                            drawn = LegacySpriteSink.Draw(batcher, obj, obj.CalculateDepthZ());
                         }
                     }
                     if (drawn && opaquePass != true)
@@ -814,44 +810,6 @@ namespace ClassicUO.Game.Scenes
             }
 
             return done;
-        }
-
-        private static bool HasRetainedAtDepth(ReadOnlySpan<GameObject> objects, float depth)
-        {
-            foreach (GameObject obj in objects)
-            {
-                float earlierDepth = obj.CalculateDepthZ();
-                switch (obj)
-                {
-                    case Static st:
-                        // Shadows stay late. An opaque body's own blocker remains in this prefix,
-                        // so every later opaque body at the same depth makes the same decision.
-                        if (earlierDepth + 0.25f == depth ||
-                            earlierDepth + 0.5f == depth && !st.HasOpaqueWorldSprite)
-                            return true;
-                        break;
-                    case Multi:
-                        // Custom-house transparency can lower the body's depth by .01.
-                        if (earlierDepth + 0.5f == depth || earlierDepth - 0.01f + 0.5f == depth)
-                            return true;
-                        break;
-                    case GameEffect effect:
-                        if (earlierDepth + 0.5f == depth ||
-                            effect.SourceObject is GameObject source && source.CalculateDepthZ() + 1f + 0.5f == depth)
-                            return true;
-                        break;
-                    case Item:
-                    case Mobile:
-                    case Land:
-                        // Their extracts/geometry can emit multiple independently offset depths.
-                        return true;
-                    default:
-                        if (earlierDepth == depth)
-                            return true;
-                        break;
-                }
-            }
-            return false;
         }
 
         // legacy-sprite-split (FrameStats leg_spr_*): which kinds of world object the batcher's per-frame sprites come from,
