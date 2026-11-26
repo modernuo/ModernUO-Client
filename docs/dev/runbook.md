@@ -74,6 +74,8 @@ Notes:
 
 ### Shader toolchain
 
+`FrameUniforms` and the HLSL frame buffer share a 160-byte layout. The final `WorldModes` word stores option A in bit 0 and CoT Gradient in bit 1; their masked properties preserve the other mode. Regenerate both shader formats after changing that encoding.
+
 The Gpu world renderer's shaders are compiled ahead of time and committed: `src/Uo.Render/Shaders/compiled/` holds DXIL (D3D12) and SPIR-V (Vulkan) for each shader variant, and `Uo.Render` embeds them. A normal build or NativeAOT publish needs no shader compiler and no Windows SDK. The client's Gpu path always runs on Vulkan, so it needs the SPIR-V files. A build without them runs `auto` on the Compatibility renderer and logs why; `gpu` exits with an error.
 
 You need DXC only when you change a shader source (`src/Uo.Render/Shaders/*.hlsl`) or the variant list (`ShaderVariant` items in `Uo.Render.csproj`). Two compilers are used:
