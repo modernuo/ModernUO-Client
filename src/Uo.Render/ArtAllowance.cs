@@ -2,7 +2,7 @@ namespace Uo.Render;
 
 public enum ArtFallbackReason
 {
-    None, AllowanceExceeded, PeakAllowanceExceeded, LayerLimit, GrowthAllocationFailed, GrowthRecoveryTimeout, WorldRecordingUnsupported
+    None, AllowanceExceeded, PeakAllowanceExceeded, LayerLimit, GrowthAllocationFailed, GrowthRecoveryTimeout, WorldRecordingUnsupported, AllowanceChanged
 }
 
 public enum ArtCapacityState { Ready, Loading, Grew, FallbackRequired }
@@ -20,7 +20,7 @@ public sealed class ArtAllowance
     public const long HighSteadyBytes = 512L << 20;
     public const long TransientReserveBytes = 256L << 20;
     // Vulkan's guaranteed minimum; no backend-specific larger array is assumed.
-    public const int ValidatedLayerLimit = 2048;
+    public const int ValidatedLayerLimit = 256;
     public const int RecoveryDeadlineMs = 1500;
 
     public long SteadyBytes { get; }
@@ -28,6 +28,7 @@ public sealed class ArtAllowance
     public long PageBytes { get; }
     public int MaxLayers { get; }
     readonly int _logicalLimit;
+    public int LayerLimit => _logicalLimit;
 
     public ArtAllowance(long steadyBytes, long reserveBytes, long pageBytes, int logicalCount, int layerLimit = ValidatedLayerLimit)
     {

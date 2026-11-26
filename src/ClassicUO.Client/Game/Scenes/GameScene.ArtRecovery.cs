@@ -14,13 +14,49 @@ internal partial class GameScene
     private RenderTargets _artTargets;
     private int _artTargetsVersion;
 
-    internal void BeginArtCompatibility(RenderTargets targets, ArtFallbackReason reason)
+    internal void BeginArtCompatibility(RenderTargets targets, ArtFallbackReason reason, bool notice = true)
     {
         InvalidateRendererState();
         _artTargets = targets;
         _artTargetsVersion = targets.WorldTargetsVersion;
         _artCompatibility.Begin(ArtNowMs, targets.HasCompleteWorld);
-        GameActions.Print(_world, RendererMessages.Notice(reason));
+        if (notice) GameActions.Print(_world, RendererMessages.Notice(reason));
+    }
+
+    internal void BeginArtGpuRetry(RenderTargets targets)
+    {
+        InvalidateRendererState();
+        _artTargets = targets;
+        targets.CancelWorldCandidate();
+    }
+
+    private void SurveyArtRetry(UltimaBatcher2D batcher, RenderTargets targets)
+    {
+        var game = Client.Game;
+        var survey = game.ArtSurvey;
+        if (!game.ArtFallbackActive || survey == null || _artCompatibility.Active) return;
+        var camera = GetGpuCamera(targets.WorldRenderTarget);
+        var blocks = survey.FreshViewBlocks(camera, _world.MapIndex);
+        for (int x = blocks.X0; x <= blocks.X1; x++)
+            for (int y = blocks.Y0; y <= blocks.Y1; y++)
+                survey.Scenery(_world.Map.GetChunkForDraw(x, y), _world.Season);
+        foreach (var chunk in _visibleChunks)
+        {
+            survey.Mesh(chunk.Mesh?.Land);
+            survey.Mesh(chunk.Mesh?.Statics);
+        }
+        bool complete = CompleteArtFrame(survey.Complete);
+#if CUO_DEVTOOLS
+        FrameStats.ArtDemandSample(survey.Demand.Count, survey.Demand.Count * survey.PageBytes, 0, 0, GpuWorldRenderer.ArtSteadyBytes, false);
+#endif
+        int scene = System.HashCode.Combine(_world.MapIndex, _world.Season, targets.WorldTargetsVersion);
+        if (game.ArtRetry.Observe(survey.Demand.Count, survey.Capacity(GpuWorldRenderer.ArtSteadyBytes), complete, ArtNowMs, scene))
+            game.RequestArtRetry();
+        if (game.ArtRetry.FittingFrames != 0)
+        {
+            if (game.ArtRetry.FittingFrames < ArtRetryPolicy.SustainedFrames) Loop.VisualDue.Now(Loop.VisualSource.Scene);
+            else Loop.VisualDue.At(Time.Ticks + System.Math.Max(1, game.ArtRetry.NotBeforeMs - ArtNowMs), Loop.VisualSource.Scene);
+        }
     }
 
     private static long ArtNowMs => (long)(System.Diagnostics.Stopwatch.GetTimestamp() * (1000.0 / System.Diagnostics.Stopwatch.Frequency));
@@ -40,11 +76,12 @@ internal partial class GameScene
         _gpuStaticRemap = null;
         _gpuMeshMultis.Clear(); _gpuStatics.Clear(); _gpuStaticsShadowOnly.Clear(); _gpuFoliage.Clear();
         _renderLists.Clear();
-        _settle.OnOtherRenderer();
+        _settle.OnOtherRenderer(true);
         _settleTarget = null;
         _frameLights.BeginFrame(++_lightsFrame, FrameLights.SafetyBound, true);
         SpritePickTable.Reset();
         AnimFrameCount.GpuWorld = false;
+        _world.Ecs.MobileExtract.PageResidency = null;
         DisposeLightBake();
         _loTable.Reset();
         UpdateDrawPosition = true;
@@ -72,6 +109,7 @@ internal partial class GameScene
         }
         if (!targets.TryBeginWorldCandidate(batcher.GraphicsDevice))
         {
+            Utility.Logging.Log.Warn($"[art-starvation] Compatibility candidate allocation failed: {targets.LastCandidateError}");
             targets.ReleasePreservedWorld();
             if (!_artCompatibility.AllocationFailed())
                 GpuDeviceLost.FailWorldSetup("Compatibility world/light target allocation failed twice");
@@ -87,8 +125,7 @@ internal partial class GameScene
             FrameStats.Begin(FramePhase.Lights);
             PrepareLightsRendering(batcher, ref matrix, targets);
             FrameStats.End(FramePhase.Lights);
-            complete = !WorldFrameReadiness.Incomplete && _world.Map.DrawPending == 0
-                && LookPrefetch.FrameHeld == 0 && LookPrefetch.FramePartial == 0 && LookPrefetch.FrameFirstSightWait == 0;
+            complete = CompleteArtFrame(!WorldFrameReadiness.Incomplete);
         }
         finally
         {
@@ -106,9 +143,14 @@ internal partial class GameScene
     private void DrawArtLoading(UltimaBatcher2D batcher)
     {
         if (_artTargets?.WorldLoading != true) return;
-        _compatibilityLoadingText ??= RenderedText.Create(RendererMessages.LoadingCompatibility, 0xFFFF, 3, false,
+        string message = Client.Game.ArtFallbackActive ? RendererMessages.LoadingCompatibility : RendererMessages.LoadingGpu;
+        _compatibilityLoadingText ??= RenderedText.Create(message, 0xFFFF, 3, false,
             FontStyle.BlackBorder, TEXT_ALIGN_TYPE.TS_LEFT);
+        if (_compatibilityLoadingText.Text != message) _compatibilityLoadingText.Text = message;
         _compatibilityLoadingText.Draw(batcher, Camera.Bounds.X + (Camera.Bounds.Width - _compatibilityLoadingText.Width) / 2,
             Camera.Bounds.Y + Camera.Bounds.Height / 2, 0f);
     }
+
+    private bool CompleteArtFrame(bool requiredReady, bool dropped = false) => WorldFrameReadiness.CompleteCurrentFrame(requiredReady,
+        _world.Map.DrawPending, LookPrefetch.FrameHeld, LookPrefetch.FramePartial, LookPrefetch.FrameFirstSightWait, LookPrefetch.FrameFirstSight, dropped ? 1 : 0);
 }

@@ -524,6 +524,7 @@ namespace ClassicUO
         /// a session never falls back to Legacy after startup.</summary>
         internal GpuWorldRenderer GetGpuWorld()
         {
+            if (ArtRetryActive) return _gpuWorld;
             if (ArtFallbackActive || !Settings.GlobalSettings.UseGpuWorldRenderer || _gpuWorldFailed)
             {
                 return null;

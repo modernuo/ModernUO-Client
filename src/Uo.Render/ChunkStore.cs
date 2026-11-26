@@ -29,7 +29,8 @@ public sealed unsafe class ChunkStore
     readonly int[] _first = new int[MaxSlots], _count = new int[MaxSlots];
     readonly int[] _minX = new int[MaxSlots], _minY = new int[MaxSlots], _maxX = new int[MaxSlots], _maxY = new int[MaxSlots];
     readonly ushort[] _pages = new ushort[MaxSlots * MaxPagesPerChunk];
-    readonly byte[] _pageCount = new byte[MaxSlots];
+    readonly int[] _pageCount = new int[MaxSlots];
+    readonly ushort[][] _overflowPages = new ushort[MaxSlots][];
     readonly long[] _lastNeeded = new long[MaxSlots];
     readonly BakeJob[] _job = new BakeJob[MaxSlots];
     // CPU mirror of the instance buffer at the same offsets, with each instance's object key: override lookup,
@@ -105,7 +106,7 @@ public sealed unsafe class ChunkStore
             {
                 int slot = _active[i];
                 if (_state[slot] != State.Ready || _first[slot] != draw.First) continue;
-                for (int p = 0; p < _pageCount[slot]; p++) reference.Touch(_pages[slot * MaxPagesPerChunk + p]);
+                for (int p = 0; p < _count[slot]; p++) reference.Touch(_cpuInst[_first[slot] + p].Page);
                 break;
             }
     }
@@ -215,11 +216,8 @@ public sealed unsafe class ChunkStore
     void MarkRange(long frame, in RectI need)
     {
         // world px -> tile: X-Y = sx/22, X+Y = sy/22. Expand by margins so tall art and z offsets are covered.
-        float l = need.X0 - SideMargin, r = need.X1 + SideMargin, t = need.Y0 - BottomMargin, b = need.Y1 + TopMargin;
-        int txMin = (int)MathF.Floor((l + t) / 44f) - 1, txMax = (int)MathF.Ceiling((r + b) / 44f) + 1;
-        int tyMin = (int)MathF.Floor((t - r) / 44f) - 1, tyMax = (int)MathF.Ceiling((b - l) / 44f) + 1;
-        int bx0 = Math.Max(0, txMin >> 3), bx1 = Math.Min(_pack.BlocksX - 1, txMax >> 3);
-        int by0 = Math.Max(0, tyMin >> 3), by1 = Math.Min(_pack.BlocksY - 1, tyMax >> 3);
+        var blocks = DemandBlockRange(need, _pack.BlocksX, _pack.BlocksY);
+        int bx0 = blocks.X0, bx1 = blocks.X1, by0 = blocks.Y0, by1 = blocks.Y1;
 
         for (int by = by0; by <= by1; by++)
             for (int bx = bx0; bx <= bx1; bx++)
@@ -244,6 +242,15 @@ public sealed unsafe class ChunkStore
                 _lastNeededTicks[slot] = _nowTicks;
                 if (_state[slot] == State.WaitRegions && BakesInFlight < MaxBakesInFlight) TryDispatch(slot, frame);
             }
+    }
+
+    /// <summary>Conservative block rectangle containing every block a fresh GPU view can request.</summary>
+    public static RectI DemandBlockRange(in RectI need, int blocksX, int blocksY)
+    {
+        float l = need.X0 - SideMargin, r = need.X1 + SideMargin, t = need.Y0 - BottomMargin, b = need.Y1 + TopMargin;
+        int txMin = (int)MathF.Floor((l + t) / 44f) - 1, txMax = (int)MathF.Ceiling((r + b) / 44f) + 1;
+        int tyMin = (int)MathF.Floor((t - r) / 44f) - 1, tyMax = (int)MathF.Ceiling((b - l) / 44f) + 1;
+        return new RectI(Math.Max(0, txMin >> 3), Math.Max(0, tyMin >> 3), Math.Min(blocksX - 1, txMax >> 3), Math.Min(blocksY - 1, tyMax >> 3));
     }
 
     void FreeSlot(int slot)
@@ -361,6 +368,7 @@ public sealed unsafe class ChunkStore
         job.Count = count;
         job.MinX = job.MinY = int.MaxValue; job.MaxX = job.MaxY = int.MinValue;
         job.PageCount = 0;
+        job.PagesOverflow = false;
         job.TranslucentCount = 0;
         for (int i = 0; i < count; i++)
         {
@@ -373,9 +381,7 @@ public sealed unsafe class ChunkStore
             job.MinX = Math.Min(job.MinX, e.X); job.MinY = Math.Min(job.MinY, e.Y);
             job.MaxX = Math.Max(job.MaxX, e.X + (int)(e.Whf & 0xFFF)); job.MaxY = Math.Max(job.MaxY, e.Y + (int)((e.Whf >> 12) & 0xFFF));
             ushort pg = (ushort)(e.PageHue & 0xFFFF);
-            bool have = false;
-            for (int k = 0; k < job.PageCount; k++) have |= job.Pages[k] == pg;
-            if (!have && job.PageCount < job.Pages.Length) job.Pages[job.PageCount++] = pg;
+            job.AddPage(pg);
         }
         job.Slot = slot;
         _job[slot] = job;
@@ -436,8 +442,13 @@ public sealed unsafe class ChunkStore
             _count[slot] = n;
             _minX[slot] = job.MinX; _minY[slot] = job.MinY; _maxX[slot] = job.MaxX; _maxY[slot] = job.MaxY;
             int pc = job.PageCount;
-            _pageCount[slot] = (byte)pc;
-            job.Pages.AsSpan(0, pc).CopyTo(_pages.AsSpan(slot * MaxPagesPerChunk, pc));
+            _pageCount[slot] = pc;
+            if (pc > MaxPagesPerChunk)
+            {
+                if (_overflowPages[slot] == null || _overflowPages[slot].Length < pc) _overflowPages[slot] = new ushort[pc];
+                job.Pages.AsSpan(0, pc).CopyTo(_overflowPages[slot]);
+            }
+            else job.Pages.AsSpan(0, pc).CopyTo(_pages.AsSpan(slot * MaxPagesPerChunk, pc));
             _state[slot] = State.Ready;
             ChangeEpoch++;
             _job[slot] = null;
@@ -546,9 +557,9 @@ public sealed unsafe class ChunkStore
             if (_state[slot] != State.Ready || _count[slot] == 0) continue;
             if (_maxX[slot] < lead.X0 || _minX[slot] > lead.X1 || _maxY[slot] < lead.Y0 || _minY[slot] > lead.Y1) continue;
             int pc = _pageCount[slot];
-            int pb = slot * MaxPagesPerChunk;
+            var pages = ChunkPages(slot);
             for (int p = 0; p < pc && queued < max; p++)
-                if (residency.Prefetch(_pages[pb + p], frame)) queued++;
+                if (residency.Prefetch(pages[p], frame)) queued++;
         }
         return queued;
     }
@@ -583,10 +594,10 @@ public sealed unsafe class ChunkStore
             if (_count[slot] == 0) continue;
             if (_maxX[slot] < view.X0 || _minX[slot] > view.X1 || _maxY[slot] < view.Y0 || _minY[slot] > view.Y1) continue;
             int pc = _pageCount[slot];
-            int pb = slot * MaxPagesPerChunk;
+            var pages = ChunkPages(slot);
             for (int p = 0; p < pc; p++)
             {
-                ushort page = _pages[pb + p];
+                ushort page = pages[p];
                 residency.Touch(page, frame);
                 if (!cachePages || _pageSeen[page]) continue;
                 _pageSeen[page] = true;
@@ -601,6 +612,9 @@ public sealed unsafe class ChunkStore
         instances = (int)total;
         return n;
     }
+
+    ReadOnlySpan<ushort> ChunkPages(int slot) => _pageCount[slot] > MaxPagesPerChunk
+        ? _overflowPages[slot].AsSpan(0, _pageCount[slot]) : _pages.AsSpan(slot * MaxPagesPerChunk, _pageCount[slot]);
 }
 
 public struct RectI

@@ -60,6 +60,19 @@ namespace ClassicUO.Renderer
         [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "texture")]
         private static extern ref IntPtr NativeTexture(Texture texture);
 
+        [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "glDepthStencilBuffer")]
+        private static extern ref IntPtr NativeDepth(RenderTarget2D target);
+
+        [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "glColorBuffer")]
+        private static extern ref IntPtr NativeMultisample(RenderTarget2D target);
+
+        internal static bool RenderTargetAllocationValid(IntPtr color, IntPtr depth, IntPtr multisample, DepthFormat format, int samples)
+            => color != IntPtr.Zero && (format == DepthFormat.None || depth != IntPtr.Zero) && (samples == 0 || multisample != IntPtr.Zero);
+
+        internal static bool RenderTargetAllocationValid(RenderTarget2D target) => target != null && !target.IsDisposed
+            && NativeTexture(target) != IntPtr.Zero
+            && RenderTargetAllocationValid(GetTexture(target), NativeDepth(target), NativeMultisample(target), target.DepthStencilFormat, target.MultiSampleCount);
+
         /// <summary>The SDL_GPUDevice* FNA3D renders with, or zero when FNA3D is not on the SDL_GPU driver.</summary>
         public static IntPtr GetDevice(GraphicsDevice device)
         {

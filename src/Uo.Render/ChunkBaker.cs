@@ -22,7 +22,7 @@ public sealed class BakeJob : Job
     public uint[] Keys = new uint[256];
     public int Count;
     public int MinX, MinY, MaxX, MaxY;
-    public readonly ushort[] Pages = new ushort[ChunkStore.MaxPagesPerChunk];
+    public ushort[] Pages = new ushort[ChunkStore.MaxPagesPerChunk];
     public int PageCount;
     public bool PagesOverflow;
     /// <summary>Chunk-local indices of the baked translucent instances (alpha &lt; 255), ascending.</summary>
@@ -47,6 +47,7 @@ public sealed class BakeJob : Job
             TrimmedJobs++;
         }
         if (Translucent.Length > TrimAboveInstances) Translucent = new int[16];
+        if (Pages.Length > TrimAboveInstances) Pages = new ushort[ChunkStore.MaxPagesPerChunk];
     }
 
     /// <summary>Jobs whose grown arrays <see cref="TrimGrown"/> dropped (counter).</summary>
@@ -306,12 +307,16 @@ public sealed class BakeJob : Job
         Translucent[TranslucentCount++] = local;
     }
 
-    void AddPage(ushort page)
+    internal void AddPage(ushort page)
     {
         for (int i = 0; i < PageCount; i++)
             if (Pages[i] == page) return;
-        if (PageCount < Pages.Length) Pages[PageCount++] = page;
-        else PagesOverflow = true;
+        if (PageCount == Pages.Length)
+        {
+            Array.Resize(ref Pages, Pages.Length * 2);
+            PagesOverflow = true;
+        }
+        Pages[PageCount++] = page;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

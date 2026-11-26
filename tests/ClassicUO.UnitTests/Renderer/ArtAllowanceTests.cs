@@ -56,8 +56,10 @@ public class ArtAllowanceTests
         Assert.Throws<ArgumentOutOfRangeException>(() => new ArtAllowance(0, 0, 10, 100));
         Assert.Throws<ArgumentOutOfRangeException>(() => new ArtAllowance(9, 0, 10, 100));
         Assert.Throws<OverflowException>(() => new ArtAllowance(long.MaxValue, 1, 10, 100));
+        Assert.Throws<OverflowException>(() => PageFormats.ChainBytes(32768, 6, PixelFormat.Rgba8));
         var allowance = new ArtAllowance(1000, 1000, 10, 1000, 6);
         Assert.Equal(ArtFallbackReason.LayerLimit, allowance.Plan(7, 6, 0).Reason);
+        Assert.Equal(256, new ArtAllowance(1000, 1000, 1, 1000).MaxLayers);
     }
 
     [Fact]

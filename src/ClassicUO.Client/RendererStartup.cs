@@ -30,12 +30,21 @@ namespace ClassicUO
         /// <summary>The decision line, e.g. "auto: Gpu (SDL_GPU vulkan, NVIDIA GeForce RTX 3090 Ti)".</summary>
         public static string Summary { get; private set; } = "not decided";
         public static string Status { get; private set; }
+        public static string ActiveStatus => Status ?? Resources.ResGeneral.ResourceManager.GetString(
+            Settings.GlobalSettings.UseGpuWorldRenderer ? "ArtStatusGpu" : "ArtStatusCompatibility");
 
         internal static void UseCompatibility(Uo.Render.ArtFallbackReason reason)
         {
             Settings.GlobalSettings.WorldRenderer = "legacy";
             Status = RendererMessages.Status(reason);
             Summary = $"{Mode.ToString().ToLowerInvariant()}: Compatibility ({reason})";
+        }
+
+        internal static void UseGpuAfterArtRecovery()
+        {
+            Settings.GlobalSettings.WorldRenderer = "gpu";
+            Status = Resources.ResGeneral.ResourceManager.GetString("ArtStatusRecovered");
+            Summary = $"{Mode.ToString().ToLowerInvariant()}: Gpu (art demand recovered)";
         }
 
         public static void BeforeDevice()
@@ -148,7 +157,16 @@ namespace ClassicUO
                 return false;
             }
 
+            if (Client.Game?.ArtFallbackActive == true && renderer == "gpu")
+            {
+                Client.Game.RequestArtRetry();
+                message = Settings.GlobalSettings.GpuArtStarvation ? "GPU recovery queued" : "restart with gpu_art_starvation enabled to retry";
+                return Settings.GlobalSettings.GpuArtStarvation;
+            }
+            if (Client.Game?.ArtRetryActive == true && renderer == "legacy")
+                Client.Game.RequestArtFallback(new Uo.Render.ArtCapacityOutcome { Reason = Uo.Render.ArtFallbackReason.GrowthRecoveryTimeout });
             Settings.GlobalSettings.WorldRenderer = renderer;
+            if (Client.Game?.ArtFallbackActive != true) Status = null;
             message = renderer;
 
             return true;

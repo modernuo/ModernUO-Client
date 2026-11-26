@@ -566,6 +566,9 @@ namespace ClassicUO.Game.Scenes
 
             if (gpu.World != null)
             {
+#if CUO_DEVTOOLS
+                FrameStats.ArtDemandSample(gpu.World.Pages.Demand.Count, gpu.World.Pages.Demand.Count * gpu.World.Pages.ChainBytes, gpu.World.Pages.VramBytes + gpu.World.Pages.RetiringBytes, gpu.World.Pages.RetiringBytes, gpu.World.Pages.Allowance?.SteadyBytes ?? gpu.World.Pages.VramBytes, gpu.World.Pages.ArtHeld);
+#endif
                 FrameStats.Set(FrameCounter.GpuInstances, gpu.World.Instances + gpu.World.DynamicDrawn);
                 FrameStats.Set(FrameCounter.GpuDynamic, gpu.World.DynamicDrawn);
                 FrameStats.Set(FrameCounter.GpuOverrides, gpu.World.OverridesApplied);

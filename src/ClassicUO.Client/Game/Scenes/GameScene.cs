@@ -332,6 +332,7 @@ namespace ClassicUO.Game.Scenes
             // a login that never reached its hold (disconnect): the warm-up collection must not wait for a later scene
             Map.MapWarmup.Cancel("game scene unloaded");
             _artTargets?.EndWorldRecovery();
+            if (Client.Game.ArtRetryActive) Client.Game.RequestArtFallback(new Uo.Render.ArtCapacityOutcome { Reason = Uo.Render.ArtFallbackReason.GrowthRecoveryTimeout });
             _compatibilityLoadingText?.Destroy();
             _compatibilityLoadingText = null;
 
@@ -1555,6 +1556,11 @@ namespace ClassicUO.Game.Scenes
             }
 
             Client.Game.ApplyPendingArtFallback(this, renderTargets);
+            if (Client.Game.ArtFallbackActive && !Client.Game.ArtRetryActive && _artTargets == null)
+            {
+                renderTargets.HasCompleteWorld = false;
+                BeginArtCompatibility(renderTargets, Client.Game.LastArtReason, false);
+            }
 
 #if CUO_DEVTOOLS
             LegacyInstancedSprites.Summary();
@@ -1573,18 +1579,38 @@ namespace ClassicUO.Game.Scenes
             Viewport r_viewport = batcher.GraphicsDevice.Viewport;
             Matrix matrix = Camera.ViewTransformMatrix;
 
+            if (renderTargets.Geometry.WorldWidth <= 0 || renderTargets.Geometry.WorldHeight <= 0)
+            {
+                if (Client.Game.ArtFallbackActive) { _artTargets = renderTargets; renderTargets.WorldLoading = true; }
+                return base.Draw(batcher, renderTargets);
+            }
+
             var gpu = Client.Game.GetGpuWorld();
+            bool retryCandidate = gpu != null && Client.Game.ArtRetryActive;
+            if (retryCandidate && !renderTargets.TryBeginWorldCandidate(batcher.GraphicsDevice))
+            {
+                Client.Game.RequestArtFallback(gpu.World.Pages.ArtOutcome with { Reason = Uo.Render.ArtFallbackReason.GrowthAllocationFailed });
+                renderTargets.WorldLoading = !renderTargets.HasCompleteWorld;
+                renderTargets.WorldFade = renderTargets.HasCompleteWorld ? 1f : 0f;
+                _artTargets = renderTargets;
+                VisualDue.Now(VisualSource.Scene);
+                return base.Draw(batcher, renderTargets);
+            }
             // anim_frame_count_tables: the advance reads the frame counts from the tables only while the Gpu world draws
             AnimFrameCount.GpuWorld = gpu != null;
 
             if (gpu != null)
             {
-                // No Legacy fallback: after a world entry, teleport, facet change or world-pass recreation the last presented
-                // world frame (and its lights) stays in the world and light targets while the GPU world streams, until its
-                // view is ready or the timeout passes (WorldSettleGate)
+                // Ordinary streaming uses WorldSettleGate; art-capacity holds and retry candidates cannot expire into a partial presentation.
                 var target = renderTargets.WorldRenderTarget;
                 bool targetOk = target != null && !target.IsDisposed && target.RenderTargetUsage == RenderTargetUsage.PreserveContents;
-                bool ready = targetOk && gpu.EnsureFacet(_world.MapIndex);
+                bool ready = targetOk;
+                if (ready && retryCandidate)
+                {
+                    ready = gpu.TryEnsureFacet(_world.MapIndex, out _);
+                    if (!ready) Client.Game.RequestArtFallback(new Uo.Render.ArtCapacityOutcome { Reason = Uo.Render.ArtFallbackReason.GrowthAllocationFailed });
+                }
+                else if (ready) ready = gpu.EnsureFacet(_world.MapIndex);
                 bool hold = true;
 
                 if (ready)
@@ -1667,7 +1693,7 @@ namespace ClassicUO.Game.Scenes
                 renderTargets.WorldFade = ready ? _settle.Fade : 0f;
                 if (!hold)
                 {
-                    renderTargets.HasCompleteWorld = gpu.VisibleReady;
+                    renderTargets.HasCompleteWorld = CompleteArtFrame(gpu.VisibleReady, gpu.FrameDropped);
                     renderTargets.WorldLoading = false;
                 }
                 else if (gpu.World?.Pages.ArtHeld == true && !renderTargets.HasCompleteWorld)
@@ -1678,6 +1704,22 @@ namespace ClassicUO.Game.Scenes
                 if (gpu.World?.Pages.ArtHeld == true) VisualDue.Now(VisualSource.Scene);
                 FrameStats.WorldHeld = hold;
                 FrameStats.WorldShown = !hold;
+                if (retryCandidate)
+                {
+                    bool complete = !hold && CompleteArtFrame(gpu.VisibleReady, gpu.FrameDropped);
+                    renderTargets.EndWorldCandidate(complete);
+                    if (complete) Client.Game.CommitArtRetry();
+                    else
+                    {
+                        renderTargets.WorldLoading = !renderTargets.HasCompleteWorld;
+                        renderTargets.WorldFade = renderTargets.HasCompleteWorld ? 1f : 0f;
+                        FrameStats.WorldHeld = true;
+                        FrameStats.WorldShown = false;
+                        VisualDue.Now(VisualSource.Scene);
+                        if (ArtNowMs - Client.Game.ArtRetryStartedMs >= Uo.Render.ArtAllowance.RecoveryDeadlineMs)
+                            Client.Game.RequestArtFallback((gpu.World?.Pages.ArtOutcome ?? default) with { Reason = Uo.Render.ArtFallbackReason.GrowthRecoveryTimeout });
+                    }
+                }
             }
             else if (GpuDeviceLost.WorldSetupFailed)
             {
@@ -1691,7 +1733,12 @@ namespace ClassicUO.Game.Scenes
             else
             {
                 // the developer comparison mode (-worldrenderer legacy, DevBench world:legacy), never a fallback
-                DrawWorld(batcher, ref matrix, renderTargets);
+                var survey = Client.Game.ArtFallbackActive ? Client.Game.ArtSurvey : null;
+                var previousCapture = batcher.Capture;
+                survey?.Begin();
+                if (survey != null) batcher.Capture = survey;
+                try { DrawWorld(batcher, ref matrix, renderTargets); }
+                finally { batcher.Capture = previousCapture; }
                 // after the world draw: the lights its walk collected, at this frame's offset (FrameLights)
                 FrameStats.Begin(FramePhase.Lights);
                 PrepareLightsRendering(batcher, ref matrix, renderTargets);
@@ -1707,7 +1754,9 @@ namespace ClassicUO.Game.Scenes
 
                 _settleTarget = renderTargets.WorldRenderTarget;
                 renderTargets.WorldFade = 1f;
-                renderTargets.HasCompleteWorld = true;
+                renderTargets.HasCompleteWorld = CompleteArtFrame(true);
+                if (renderTargets.HasCompleteWorld) renderTargets.WorldLoading = false;
+                SurveyArtRetry(batcher, renderTargets);
                 FrameStats.Set(FrameCounter.GpuInstances, 0);
                 FrameStats.Set(FrameCounter.GpuDynamic, 0);
                 FrameStats.Set(FrameCounter.GpuOverrides, 0);

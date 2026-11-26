@@ -23,6 +23,7 @@ namespace Uo.Render.Diagnostics
             foreach (ref readonly var sprite in dynamic)
                 if ((sprite.Flags & SpriteInstance.FlagIndexed) == 0) _reference.Touch(sprite.Page);
             int mismatch = _reference.Count != pages.Demand.Count ? 1 : 0;
+            if (!pages.CheckAllMappings()) mismatch++;
             foreach (int page in _reference.Pages)
             {
                 if (!pages.Demand.Pages.Contains(page) || !pages.CheckMapping(page, frame))
@@ -32,7 +33,7 @@ namespace Uo.Render.Diagnostics
                         Console.Error.WriteLine($"[art-starvation-check] frame={frame} page={page} layer={pages.Table[page]} required={pages.Demand.Count} reference={_reference.Count}");
                 }
             }
-            var a = pages.Allowance;
+            var a = pages.ReferenceAllowance ?? pages.Allowance;
             if (a != null)
             {
                 var plan = a.Plan(_reference.Count, pages.Layers, pages.RetiringBytes);
@@ -40,11 +41,11 @@ namespace Uo.Render.Diagnostics
                 bool fits = _reference.Count <= a.MaxLayers;
                 bool peakFits = pages.VramBytes + pages.RetiringBytes + bytes <= a.PeakBytes;
                 if (_reference.Count > pages.Layers && (plan.Reason == ArtFallbackReason.None) != (fits && peakFits)) mismatch++;
-                if (plan.Reason == ArtFallbackReason.None && (long)plan.TargetLayers * pages.ChainBytes > a.SteadyBytes) mismatch++;
+                if (plan.Reason == ArtFallbackReason.None && plan.TargetLayers > pages.Layers && (long)plan.TargetLayers * pages.ChainBytes > a.SteadyBytes) mismatch++;
             }
             _mismatches += mismatch;
             if (++_frames % 300 == 0 || mismatch != 0 && _mismatches < 30)
-                Console.Error.WriteLine($"[art-starvation-check] on={a != null} frames={_frames} mismatches={_mismatches} frame={frame} required={pages.Demand.Count}/{_reference.Count} bytes={pages.Demand.Count * pages.ChainBytes}");
+                Console.Error.WriteLine($"[art-starvation-check] on={pages.Allowance != null} frames={_frames} mismatches={_mismatches} frame={frame} required={pages.Demand.Count}/{_reference.Count} bytes={pages.Demand.Count * pages.ChainBytes}");
         }
     }
 }
@@ -53,6 +54,19 @@ namespace Uo.Render
 {
     public sealed unsafe partial class PageResidency
     {
+        internal bool CheckAllMappings()
+        {
+            int resident = 0;
+            for (int layer = 0; layer < Layers; layer++)
+            {
+                int page = _logicalOf[layer];
+                if (page < 0) continue;
+                resident++;
+                if (page >= LogicalCount || _layerOf[page] != layer || Table[page] != (uint)layer) return false;
+            }
+            return resident == ResidentCount;
+        }
+
         internal bool CheckMapping(int page, long frame)
         {
             int layer = _layerOf[page];
