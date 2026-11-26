@@ -38,6 +38,8 @@ public sealed class GpuLegacyDepthParityTests : IDisposable
     private readonly AnimationsLoader _anims;
     private readonly GpuSpriteTables _tables;
     private readonly DynamicSpriteTests.FakeAtlas _atlas;
+    private EffectMobileFrame _effectOrder;
+    private float _effectOffsetY;
 
     public GpuLegacyDepthParityTests(ITestOutputHelper output)
     {
@@ -91,7 +93,9 @@ public sealed class GpuLegacyDepthParityTests : IDisposable
             Kind = EffectState.KIND_FIXED, Graphic = 0x0E75, AnimGraphic = 0x0E75,
             X = (ushort)x, Drawable = true, Blend = GraphicEffectBlendMode.ScreenMore
         };
+        input.OffsetY = _effectOffsetY;
         var extract = new EffectSpriteExtract(_arts);
+        extract.OrderFrame = _effectOrder;
         Assert.True(extract.Select(in input, ScreenX(x, y), ScreenY(x, y) - (priority - 2) * 4, Depth(x, y, priority)));
         Assert.True(extract.HasSprite);
         Assert.True(LegacySpriteResolve.ResolveEffect(_atlas, in extract.Sprite, out var legacy));
@@ -155,7 +159,7 @@ public sealed class GpuLegacyDepthParityTests : IDisposable
         uint key = instance.Depth;
         if ((instance.Translucent || (instance.Light & SpriteInstance.LightCot) != 0) && instance.Mode != HueMode.Shadow
             && (instance.Blend != InstanceBlend.Normal || (opaqueFirst && (instance.Flags & SpriteInstance.FlagZTest) == 0)))
-            key |= 127u;
+            if (!r.Gpu.HasEffectOrderedDepth) key |= 127u;
         int relative = unchecked((int)(key - BakeJob.CameraDepthKey(cameraSum)));
         return Math.Clamp(.5f - relative * Uo.Render.Renderer.DepthScale, 0f, 1f);
     }
@@ -601,6 +605,97 @@ public sealed class GpuLegacyDepthParityTests : IDisposable
             }
             Assert.True(compared >= 2, $"mounted at {dx},{dy}: {compared} overlapping strips");
             if (dx <= 0 && dy <= 0) Assert.Equal(4, compared);
+        }
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void EffectOrderUsesCurrentMountedGeometryThroughProductionResolvers(bool gpu, bool enabled)
+    {
+        bool? previous = EffectMobileOrder.OverrideForTests;
+        try
+        {
+            EffectMobileOrder.OverrideForTests = enabled;
+            _effectOffsetY = 200; // Require real coverage of upper AND lower strips for all eight neighbors.
+            for (int dx = -1; dx <= 1; dx++)
+            for (int dy = -1; dy <= 1; dy++)
+            {
+                var mirror = new WorldMirror();
+                var entity = DynamicSpriteTests.MobileCase(mirror, "mounted");
+                int x = 100 + dx, y = 100 + dy;
+                mirror.UpsertMobile(0x100, 400, 0, (ushort)x, (ushort)y, 0, 2, 0, false);
+                var extract = new MobileSpriteExtract(_anims);
+                extract.Begin(in _tables, 0, 0);
+                extract.Select(entity, ScreenX(x, y), ScreenY(x, y), Depth(x, y, 1));
+                _effectOrder = new EffectMobileFrame();
+                _effectOrder.Begin(gpu, BakeJob.CameraDepthKey(200));
+                _effectOrder.Collect(extract.Selected, _anims.PackFrames, 1, Depth(x, y, 1) + 1);
+                var effect = Effect("rainbow", 100, 100);
+                Assert.Equal(gpu && enabled, effect.Gpu.HasEffectOrderedDepth);
+                foreach (ref readonly var s in extract.Selected)
+                {
+                    if ((int)s.Hue.Y == ShaderHueTranslator.SHADER_SHADOW) continue;
+                    var strip = Resolve("mobile", in s);
+                    RequireOverlap(strip, effect);
+                    bool expected = enabled ? dx + dy < 0 : 201.79f >= s.Depth;
+                    bool passes = gpu ? GpuWindow(effect, 200) <= GpuWindow(strip, 200) : LegacyWindow(effect) <= LegacyWindow(strip);
+                    Assert.Equal(expected, passes);
+                }
+                Assert.Equal(InstanceBlend.Screen, effect.Gpu.Blend);
+            }
+        }
+        finally
+        {
+            EffectMobileOrder.OverrideForTests = previous;
+            EffectMobileFrame.Current = null;
+            _effectOrder = null;
+            _effectOffsetY = 0;
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void EffectOrderUsesSelectedAttachmentDetachAndElevationDepths(bool gpu)
+    {
+        bool? previous = EffectMobileOrder.OverrideForTests;
+        try
+        {
+            EffectMobileOrder.OverrideForTests = true;
+            var mirror = new WorldMirror();
+            var entity = DynamicSpriteTests.MobileCase(mirror, "mounted");
+            mirror.UpsertMobile(0x100, 400, 0, 100, 100, 0, 2, 0, false);
+            var mobile = new MobileSpriteExtract(_anims);
+            mobile.Begin(in _tables, 0, 0);
+            mobile.Select(entity, ScreenX(100, 100), ScreenY(100, 100), Depth(100, 100, 1));
+            var frame = new EffectMobileFrame();
+            frame.Begin(gpu, BakeJob.CameraDepthKey(200));
+            frame.Collect(mobile.Selected, _anims.PackFrames, 1, 202.28f);
+            var input = new EffectSpriteInput { Kind = EffectState.KIND_MOVING, Drawable = true,
+                Graphic = 0x0E75, AnimGraphic = 0x0E75, X = 100, SourceDepth = 202.28f,
+                Source = (GameObject)RuntimeHelpers.GetUninitializedObject(typeof(Mobile)) };
+            var effect = new EffectSpriteExtract(_arts) { OrderFrame = frame };
+            Assert.True(effect.Select(in input, ScreenX(100, 100), ScreenY(100, 100), 201.29f));
+            Assert.True(effect.Sprite.Sprite.Depth > 204.28f || gpu && effect.Sprite.OrderedKey > EffectMobileOrder.Key(204.28f, 100, 7));
+            input.Source = null; // Motion clears the live source when a projectile detaches.
+            effect.Select(in input, ScreenX(100, 100), ScreenY(100, 100), 201.29f);
+            var detached = effect.Sprite;
+            foreach (ref readonly var piece in frame.Strips)
+                Assert.False(EffectMobileOrder.Passes(new(detached.Sprite.Depth, detached.OrderedKey ?? EffectMobileOrder.Key(detached.Sprite.Depth, 100, 7), EffectOrderDecision.Adjusted), piece, gpu, frame.CameraKey));
+            input.Kind = EffectState.KIND_FIXED;
+            effect.Select(in input, ScreenX(100, 100), ScreenY(100, 100) - 4, 201.30f); // floor Z+1
+            Assert.Equal(detached.Sprite.Depth, effect.Sprite.Sprite.Depth);
+            effect.OrderFrame = null;
+            effect.Select(in input, ScreenX(100, 100), ScreenY(100, 100) - 4, 201.30f);
+            Assert.Equal(201.80f, effect.Sprite.Sprite.Depth, 2);
+        }
+        finally
+        {
+            EffectMobileOrder.OverrideForTests = previous;
+            EffectMobileFrame.Current = null;
         }
     }
 

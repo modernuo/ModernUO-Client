@@ -44,6 +44,39 @@ namespace ClassicUO.UnitTests.Ecs
             }
         }
 
+        [Theory]
+        [InlineData(true, HUMAN)]
+        [InlineData(true, ROBE)]
+        [InlineData(false, ROBE)]
+        public void OrderPreparationOmitsFirstSightPartialLookUntilDrawEmitsIt(bool on, ushort pending)
+        {
+            WithHold(on, () =>
+            {
+                (AnimationsLoader anims, _) = AnimFixture(5);
+                var atlas = new FakeAtlas(anims, Array.Empty<SpriteEntry>()) { PendingBody = pending };
+                var e = MobileCase(new WorldMirror(), "equipped");
+                var extract = new MobileSpriteExtract(anims);
+                var cache = new MobileFrameCache { SelectValid = true, SelectGen = 1 };
+                var row = EcsRead.Row(e);
+                Assert.True(extract.SelectOrder(e, in row, 600, 400, 812.25f, cache, atlas).IsEmpty);
+                if (on) Assert.Empty(extract.Selected.ToArray());
+                else Assert.NotEmpty(extract.Selected.ToArray());
+                var draw = DrawLegacyCalls(extract, atlas, e, 600, 400, 812.25f, cache);
+                if (on) Assert.Empty(draw);
+                else Assert.NotEmpty(draw);
+
+                LookPrefetch.TicksForTests = 1000 + LookPrefetch.FirstSightMaxMs + 1;
+                extract.SelectOrder(e, in row, 600, 400, 812.25f, cache, atlas);
+                Assert.NotEmpty(extract.Selected.ToArray());
+                Assert.NotEmpty(DrawLegacyCalls(extract, atlas, e, 600, 400, 812.25f, cache));
+
+                atlas.PendingBody = 0xFFFF;
+                cache.SelectGen++;
+                extract.SelectOrder(e, in row, 600, 400, 812.25f, cache, atlas);
+                Assert.Contains(extract.Selected.ToArray(), s => s.Body == pending);
+            });
+        }
+
         // the new look: the mobile turned to a direction it never drew (its selection changed)
         private static void Turn(EcsEntity e, MobileFrameCache cache)
         {
