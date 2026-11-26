@@ -9384,3 +9384,40 @@ absolute ms are p50 per frame at the stated size. Jobs bench-001107/1108/1111/11
   array plus 36 cached control labels, and 36 fragments per diagnostic generation; buys production fragment coverage.
   Revisit when removing the checker. Existing stage 1 costs remain unchanged; queued allocation/timing gates pending.
 - Perf opportunities: none new; the previously recorded duplicate fragment distance math remains deferred.
+
+## cot-gradient-shader stage 1 fix round 2 (2026-11-25)
+
+- Starting head `f5a2322bc`, base `1e6a7bfcf`; code commits `7c79f00de`, `6d81aa289`, `b8529565d`.
+  The feature remains default off. No merge or push.
+- Corrected the checker domain: actual submitted chunk ranges and capped translucent-list membership, effective
+  alpha/force-show overrides, page residency and viewport clipping are captured per asynchronous probe generation.
+  Intrinsic eligibility is retained separately from visible selection. The independent reference resolves pack-art
+  geometry, shadow alpha and draw gates; hidden roofs continue ordinary fade passes. Expected passes no longer depend
+  on actual emission, alpha or clipping. Classic-circle pass policy is separate from Gradient normalization.
+- Missing, extra, fragment and pass errors have separate counters and log quotas. Regression inputs cover off-screen
+  resident art, missing ordinary submissions, hidden roof fades, unexpected visible flags, missing translucent passes,
+  range boundaries, opacity controls and independent quotas. Changed implementation lives in whole-file CUO_DEVTOOLS
+  files under Diagnostics/Rendering, reached by guarded one-line static Conditional hooks.
+- The local SDL GPU API has no timestamp/duration query; FNA3D's SDL query methods are unsupported stubs. Existing
+  offscreen submit/fence latency cannot measure this external world pass. Dev FrameStats now explicitly labels that
+  limitation and reports per-sample Frame-Present and Update+Draw work quantiles. Existing CPU world phases remain.
+  No isolated GPU-duration or GPU-bound claim is made. Paired uncapped ABBA jobs also collect shared-device NVIDIA
+  utilization, clocks and power; those samples cannot establish client attribution on their own.
+- Roof bursts append actual roofHidden/maxZ/alphaChanged state. Prepared old/new hide/show jobs each capture90
+  consecutive world/screen frames, with a gate requiring a real state transition inside each sequence. Smoothness,
+  stepped objects and flashes must be judged from returned frames, not inferred from this instrumentation.
+- Verification: full dev unit suite once (before the final reference-policy refinements):9403 passed,6 skipped,
+  1 failed `TransKeySortTests.Does_Not_Allocate(cachedComparison:false)` (expected0B, actual1536B). Final targeted
+  run after all code changes:47 passed, including both allocation cases, Gradient/shader checks and new diagnostics.
+  This is not a claimed clean full-suite pass; no second full run. No-dev client build and targeted Gradient/shader
+  tests:26 passed. Converter:167 passed,1 skipped. New-script harness:3 passed; shell syntax/Python compilation passed.
+  No-dev binary string inspection found no new diagnostic names/control (a string scan, not an IL guard).
+- NativeAOT dev publish succeeded; native PE checked for absence of a CLR directory. Its immutable artifact and hashes
+  are separate from previous submitted builds. Six standing ABBA cases cover Britain r100/r200 z1/z2 and street r200
+  z1/z2, with four paired rounds and animation unfrozen. Two replacement checkers plus one roof-transition job use
+  the main bench runner's assigned account/locks, benchpin, runtime CURRENT pack and idempotent preflight cleanup.
+  Job IDs and result-review commands are recorded in the durable handoff. Submission is followed by no polling.
+- Accepted costs:64KiB of additional developer-only per-generation masks plus O(1) state, no production buffers or
+  per-frame allocations. Timing reuses report scratch; roof metadata allocates only in requested capture bursts.
+  Existing shader overdraw remains an unaccepted measurement question. No new production perf opportunity identified;
+  the earlier duplicate Gradient distance calculation remains deferred. No write-site budget regeneration.
