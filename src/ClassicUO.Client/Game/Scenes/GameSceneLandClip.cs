@@ -68,7 +68,7 @@ namespace ClassicUO.Game.Scenes
             }
             if (reason == null && _landAllocationFailure != null) reason = _landAllocationFailure;
             _landClipInactiveReason = reason;
-            _landClipActive = reason == null && !gpu;
+            SetLegacyLandClipActive(reason == null && !gpu);
             _gpuLandClipActive = reason == null && gpu;
             if (reason != null) DisposeLandSurface();
             if (!gpu) LandSurfaceClip.Report(false, reason, requested);
@@ -78,7 +78,8 @@ namespace ClassicUO.Game.Scenes
         {
             DisposeLandSurface();
             _landWorld = null;
-            _landClipActive = _gpuLandClipActive = _landClipPrepared = false;
+            SetLegacyLandClipActive(false);
+            _gpuLandClipActive = _landClipPrepared = false;
             _landAllocationFailure = null;
             _landClipInactiveReason = "disabled";
             LandSurfaceClip.Report(gpu, "disabled", false);
@@ -88,6 +89,16 @@ namespace ClassicUO.Game.Scenes
         {
             _landSurface?.Dispose();
             _landSurface = null;
+        }
+
+        private void SetLegacyLandClipActive(bool active)
+        {
+            if (_landClipActive == active) return;
+            // Invalidate all loaded meshes at a mode transition, including those outside this view.
+            // The ordinary chunk walk then needs no land-mode comparison.
+            if (_world?.Map != null)
+                foreach (var chunk in _world.Map.GetUsedChunks()) chunk.Mesh.IsDirty = true;
+            _landClipActive = active;
         }
 
         // Called at the existing land/object boundary, after normal land color and before any object draw.

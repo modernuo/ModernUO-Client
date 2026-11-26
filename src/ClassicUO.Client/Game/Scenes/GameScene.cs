@@ -736,6 +736,9 @@ namespace ClassicUO.Game.Scenes
         }
 
         private void FillGameObjectList(UltimaBatcher2D batcher = null, bool legacyFallback = false)
+            => FillGameObjectList<Uo.Render.OrdinarySubmission>(batcher, legacyFallback);
+
+        private void FillGameObjectList<TSubmission>(UltimaBatcher2D batcher = null, bool legacyFallback = false) where TSubmission : struct
         {
             FrameStats.Inc(FrameCounter.PrepareFullRuns);
             FrameStats.Inc(FrameCounter.FillListFullRuns);
@@ -860,7 +863,7 @@ namespace ClassicUO.Game.Scenes
 #if CUO_DEVTOOLS
             LegacyItemCheckBegin(legacyFallback);
 #endif
-            LegacyItemCacheBegin(batcher, use_handles);
+            LegacyItemCacheBegin<TSubmission>(batcher, use_handles);
             if (legacyFallback) _legacyItemsOn = false;
             (var minChunkX, var minChunkY) = (minX >> 3, minY >> 3);
             (var maxChunkX, var maxChunkY) = (maxX >> 3, maxY >> 3);
@@ -922,10 +925,10 @@ namespace ClassicUO.Game.Scenes
                     nHiddenBand += System.Numerics.BitOperations.PopCount(inHidden);
 
                     // Build chunk mesh if dirty
-                    if (chunk.Mesh.IsDirty || chunk.Mesh.BuiltGeo != meshGeo || chunk.Mesh.BuiltLandClip != _landClipActive || (meshGeo && chunk.Mesh.BuiltWet != meshWet) ||
+                    if (chunk.Mesh.IsDirty || chunk.Mesh.BuiltGeo != meshGeo || (meshGeo && chunk.Mesh.BuiltWet != meshWet) ||
                         (chunk.Mesh.AtlasEpoch != atlasEpoch && _gpuWorld == null && chunk.Mesh.HoldsFreedPage(atlasEpoch)))
                     {
-                        chunk.Mesh.Build(chunk, _world, Client.Game.GraphicsDevice, _landClipActive);
+                        chunk.Mesh.Build<TSubmission>(chunk, _world, Client.Game.GraphicsDevice);
                         // the rebuild drops the range's growth from objects that left or moved
                         chunk.RecomputeWalkZ();
                         // the Gpu prepare's tile masks depend on InChunkMesh, and the chunk's alphas may still move
@@ -1790,7 +1793,7 @@ namespace ClassicUO.Game.Scenes
         {
             FrameStats.Begin(FramePhase.WorldPrepare);
             bool requested = LandSurfaceClip.Requested;
-            PrepareLandClip(renderTargets, batcher.GraphicsDevice, requested);
+            if (requested || _landClipPrepared) PrepareLandClip(renderTargets, batcher.GraphicsDevice, requested);
             if (_landClipActive) DrawWorld<Uo.Render.LandSubmission>(batcher, ref matrix, renderTargets, requested);
 #if CUO_DEVTOOLS
             else if (LandClipCheck.Enabled) DrawWorld<Uo.Render.CheckedSubmission>(batcher, ref matrix, renderTargets, requested);
@@ -1811,11 +1814,11 @@ namespace ClassicUO.Game.Scenes
 
             SelectedObject.Object = null;
             Profiler.EnterContext(Profiler.ProfilerContext.RENDER_FRAME_WORLD_PREPARE);
-            FillGameObjectList(batcher);
+            FillGameObjectList<TSubmission>(batcher);
             if (!LegacyItemRunsValid())
             {
                 SelectedObject.Object = null;
-                FillGameObjectList(batcher, legacyFallback: true);
+                FillGameObjectList<TSubmission>(batcher, legacyFallback: true);
             }
             // the fill moved the draw offset: the matrix snaps the world origin for it (Camera.SetWorldOffset)
             matrix = Camera.ViewTransformMatrix;
@@ -1867,7 +1870,8 @@ namespace ClassicUO.Game.Scenes
 
             batcher.Begin(null, matrix);
 #if CUO_DEVTOOLS
-            UltimaBatcher2D.LandQueueCheck.Begin(batcher, typeof(TSubmission) == typeof(Uo.Render.LandSubmission), _landSurface, DepthModel.On);
+            if (typeof(TSubmission) != typeof(Uo.Render.OrdinarySubmission))
+                UltimaBatcher2D.LandQueueCheck.Begin(batcher, typeof(TSubmission) == typeof(Uo.Render.LandSubmission), _landSurface, DepthModel.On);
 #endif
             batcher.SetBrightlight(ProfileManager.CurrentProfile.TerrainShadowsLevel * 0.1f);
 
@@ -1933,7 +1937,7 @@ namespace ClassicUO.Game.Scenes
                 batcher.SetCircleOfTransparencyRadius(0f);
             }
 #if CUO_DEVTOOLS
-            if (LandClipCheck.Enabled)
+            if (typeof(TSubmission) != typeof(Uo.Render.OrdinarySubmission) && LandClipCheck.Enabled)
             {
                 bool owned = batcher.BeginLandBatch();
                 bool completed = false;
@@ -1946,8 +1950,11 @@ namespace ClassicUO.Game.Scenes
             if (typeof(TSubmission) == typeof(Uo.Render.LandSubmission)) batcher.EndLandClip();
             else batcher.End();
 #if CUO_DEVTOOLS
-            UltimaBatcher2D.LandQueueCheck.End();
-            LandClipCheck.Frame(false, typeof(TSubmission) == typeof(Uo.Render.LandSubmission), requested);
+            if (typeof(TSubmission) != typeof(Uo.Render.OrdinarySubmission))
+            {
+                UltimaBatcher2D.LandQueueCheck.End();
+                LandClipCheck.Frame(false, typeof(TSubmission) == typeof(Uo.Render.LandSubmission), requested);
+            }
             if (GeometryProbe.Active)
             {
                 GeometryProbe.OnWorldPass(batcher.GraphicsDevice, batcher, renderTargets.WorldRenderTarget, matrix, false, 0, 0, 0, 0, _offset.X, _offset.Y);

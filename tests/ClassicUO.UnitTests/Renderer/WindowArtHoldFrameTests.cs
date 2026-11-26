@@ -14,6 +14,16 @@ namespace ClassicUO.UnitTests.Renderer;
 public class WindowArtHoldFrameTests
 {
     [Theory]
+    [InlineData(false, false, false, 1, false, false, false, true)]
+    [InlineData(false, false, false, 1, false, true, false, true)]
+    [InlineData(true, true, false, 0, false, false, false, true)]
+    [InlineData(true, true, false, 0, false, true, false, true)]
+    [InlineData(false, false, false, 1, false, false, false, true, true)]
+    [InlineData(false, false, false, 1, false, true, false, true, true)]
+    [InlineData(true, true, false, 0, false, false, false, true, true)]
+    [InlineData(true, true, false, 0, false, true, false, true, true)]
+    [InlineData(false, false, false, 1, true, false, true, true)]
+    [InlineData(false, false, false, 1, true, true, true, true)]
     [InlineData(true, true, false, 0, false, false, false)]
     [InlineData(false, true, false, 0, false, false, false)]
     [InlineData(true, false, false, 1, false, false, false)]
@@ -27,7 +37,7 @@ public class WindowArtHoldFrameTests
     [InlineData(true, false, false, 1, true, true, true)]
     [InlineData(true, false, false, 1, true, false, true)]
     public void UploadHoldDecisionPrecedesWindowAcquisitionAndPresentation(bool heldBefore, bool heldAfter, bool streamOnly,
-        int completedFrames, bool land, bool selectedEntry, bool refuseDraw)
+        int completedFrames, bool land, bool selectedEntry, bool refuseDraw, bool repeat = false, bool disableAfterFirst = false)
     {
         // Exercise the production frame orchestration. Device/streaming boundaries use managed
         // stand-ins; acquisition + submit models SDL's automatic swapchain presentation contract.
@@ -64,7 +74,7 @@ public class WindowArtHoldFrameTests
             }
             il.Emit(OpCodes.Ret);
         }
-        foreach (var method in renderer.Methods.Where(m => m.Name is "CopyGrownInstances" or "EnsureDepth" or "PrepareUpload" or "Pipelines" or "EnsureLandShaders")) DefaultReturn(method);
+        foreach (var method in renderer.Methods.Where(m => m.Name is "CopyGrownInstances" or "EnsureDepth" or "PrepareUpload" or "Pipelines" or "LandPipelines" or "EnsureLandShaders")) DefaultReturn(method);
         var landDraw = renderer.Methods.Single(m => m.Name == "DrawLandPasses");
         var landIl = Reset(landDraw); Increment(landIl, landPasses); landIl.Emit(OpCodes.Ret);
         var resources = renderer.Methods.Single(m => m.Name == "EnsureLandDrawResources");
@@ -115,6 +125,7 @@ public class WindowArtHoldFrameTests
                     }
                     instruction.OpCode = OpCodes.Call; instruction.Operand = stub;
                 }
+        LandWorkSpy.Instrument(module, renderer);
         using var bytes = new MemoryStream();
         using var symbols = new MemoryStream();
         module.Write(bytes, new WriterParameters { WriteSymbols = true, SymbolStream = symbols, SymbolWriterProvider = new PortablePdbWriterProvider() }); bytes.Position = 0; symbols.Position = 0;
@@ -143,16 +154,42 @@ public class WindowArtHoldFrameTests
             Set(frame, "LandClip", land);
             type.GetField("TestHeldAfterUpload")!.SetValue(null, heldAfter);
             var render = type.GetMethods().Single(m => m.Name == "RenderFrame" && m.IsGenericMethod == selectedEntry);
-            if (selectedEntry) render = render.MakeGenericMethod(assembly.GetType("Uo.Render.LandSubmission")!);
-            Assert.Equal(true, render.Invoke(instance, new[] { frame }));
-            Assert.Equal(1, type.GetField("TestUploads")!.GetValue(null));
-            Assert.Equal(completedFrames, type.GetField("TestAcquisitions")!.GetValue(null));
-            Assert.Equal(completedFrames, type.GetField("TestDraws")!.GetValue(null));
-            Assert.Equal(completedFrames, type.GetField("TestPresentations")!.GetValue(null));
-            Assert.Equal(land ? completedFrames : 0, type.GetField("TestLandDrawPreparations")!.GetValue(null));
-            Assert.Equal(land && !refuseDraw ? completedFrames : 0, type.GetField("TestLandPasses")!.GetValue(null));
+            if (disableAfterFirst)
+            {
+                Set(frame, "LandClip", true);
+                var enabled = selectedEntry ? render.MakeGenericMethod(assembly.GetType("Uo.Render.LandSubmission")!) : render;
+                Assert.Equal(true, enabled.Invoke(instance, new[] { frame }));
+                Set(frame, "LandClip", false);
+                var disabled = selectedEntry ? render.MakeGenericMethod(assembly.GetType("Uo.Render.OrdinarySubmission")!) : render;
+                Assert.Equal(true, disabled.Invoke(instance, new[] { frame }));
+                foreach (var counter in type.GetFields(BindingFlags.Public | BindingFlags.Static).Where(f => f.Name.StartsWith("Test") && f.FieldType == typeof(int)))
+                    counter.SetValue(null, 0);
+            }
+            if (selectedEntry) render = render.MakeGenericMethod(assembly.GetType(land ? "Uo.Render.LandSubmission" : "Uo.Render.OrdinarySubmission")!);
+            int frames = repeat ? 1024 : 1;
+            int firstWrites = 0;
+            for (int i = 0; i < frames; i++)
+            {
+                Assert.Equal(true, render.Invoke(instance, new[] { frame }));
+                if (i == 0) firstWrites = (int)type.GetField("TestLandWrites")!.GetValue(null)!;
+            }
+            Assert.Equal(frames, type.GetField("TestUploads")!.GetValue(null));
+            Assert.Equal(completedFrames * frames, type.GetField("TestAcquisitions")!.GetValue(null));
+            Assert.Equal(completedFrames * frames, type.GetField("TestDraws")!.GetValue(null));
+            Assert.Equal(completedFrames * frames, type.GetField("TestPresentations")!.GetValue(null));
+            Assert.Equal(land ? completedFrames * (refuseDraw ? 1 : frames) : 0, type.GetField("TestLandDrawPreparations")!.GetValue(null));
+            Assert.Equal(land && !refuseDraw ? completedFrames * frames : 0, type.GetField("TestLandPasses")!.GetValue(null));
+            if (!land)
+            {
+                Assert.Equal(0, type.GetField("TestLandWrites")!.GetValue(null));
+                Assert.Equal(0, type.GetField("TestLandPreparations")!.GetValue(null));
+                Assert.Equal(0, type.GetField("TestLandReadsAfterSelection")!.GetValue(null));
+            }
             if (land && completedFrames != 0)
+            {
                 Assert.Equal(refuseDraw, type.GetProperty("LandClipFailureReason")!.GetValue(instance) != null);
+                if (refuseDraw) Assert.Equal(firstWrites, type.GetField("TestLandWrites")!.GetValue(null));
+            }
         }
         finally { context.Unload(); }
     }

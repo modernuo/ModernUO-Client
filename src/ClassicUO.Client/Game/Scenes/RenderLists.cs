@@ -336,7 +336,7 @@ namespace ClassicUO.Game.Scenes
         {
             int result = 0;
 #if CUO_DEVTOOLS
-            LandClipCheck.BeginLegacy();
+            if (typeof(TSubmission) != typeof(OrdinarySubmission)) LandClipCheck.BeginLegacy();
 #endif
 
             // Build visible indices for all chunks (skip rebuild if visibility unchanged)

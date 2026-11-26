@@ -388,13 +388,20 @@ namespace ClassicUO.Game.Scenes
         {
             FrameStats.Begin(FramePhase.WorldPrepare);
             bool requested = LandSurfaceClip.Requested;
-            var target = renderTargets.WorldRenderTarget;
-            gpu.World.Renderer.UpdateLandClipRequest(requested, (uint)target.Width, (uint)target.Height,
-                gpu.World.Renderer.ColorFormat, DepthModel.On, target.MultiSampleCount);
-            PrepareLandClip(renderTargets, batcher.GraphicsDevice, requested, gpu: true,
-                surfaceSupported: !requested || gpu.World.Renderer.SupportsLandSurface,
-                externalReason: gpu.World.Renderer.LandClipFailureReason);
-            if (_gpuLandClipActive) DrawWorldGpu<Uo.Render.LandSubmission>(batcher, ref matrix, renderTargets, gpu, ref hold, requested);
+            bool landActive = false;
+            if (requested || _landClipPrepared || gpu.LandFrameConfigured)
+            {
+                var target = renderTargets.WorldRenderTarget;
+                gpu.World.Renderer.UpdateLandClipRequest(requested, (uint)target.Width, (uint)target.Height,
+                    gpu.World.Renderer.ColorFormat, DepthModel.On, target.MultiSampleCount);
+                PrepareLandClip(renderTargets, batcher.GraphicsDevice, requested, gpu: true,
+                    surfaceSupported: !requested || gpu.World.Renderer.SupportsLandSurface,
+                    externalReason: gpu.World.Renderer.LandClipFailureReason);
+                landActive = _gpuLandClipActive;
+                gpu.SetLandFrame(requested, landActive ? _landSurface : null, _landClipInactiveReason);
+                if (requested && !landActive) LandSurfaceClip.Report(true, _landClipInactiveReason, requested);
+            }
+            if (landActive) DrawWorldGpu<Uo.Render.LandSubmission>(batcher, ref matrix, renderTargets, gpu, ref hold, requested);
 #if CUO_DEVTOOLS
             else if (LandClipCheck.Enabled) DrawWorldGpu<Uo.Render.CheckedSubmission>(batcher, ref matrix, renderTargets, gpu, ref hold, requested);
 #endif
@@ -429,7 +436,7 @@ namespace ClassicUO.Game.Scenes
             Point viewMin = Camera.ScreenToWorld(Point.Zero);
             Point viewMax = Camera.ScreenToWorld(new Point(Camera.Bounds.Width, Camera.Bounds.Height));
             _gpuView = new Rectangle(viewMin.X, viewMin.Y, viewMax.X - viewMin.X, viewMax.Y - viewMin.Y);
-            gpu.BeginFrame<TSubmission>(_landSurface, requested ? _landClipInactiveReason : null);
+            gpu.BeginFrame<TSubmission>();
 #if CUO_DEVTOOLS
             ClipOrderCheck.BeginFrame(_world);
 #endif

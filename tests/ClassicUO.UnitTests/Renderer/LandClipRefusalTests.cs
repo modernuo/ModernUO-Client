@@ -13,6 +13,32 @@ namespace ClassicUO.UnitTests.Renderer;
 [Collection(nameof(DepthModelSwitchCollection))]
 public class LandClipRefusalTests
 {
+    [Fact]
+    public void LegacyModeTransitionsInvalidateEvenNonvisibleLoadedMeshesOnlyOnce()
+    {
+        using var seam = new GameSeam();
+        var world = new ClassicUO.Game.World();
+        var map = new ClassicUO.Game.Map.Map(world, 0, 4, 4);
+        typeof(ClassicUO.Game.World).GetProperty("Map")!.SetValue(world, map);
+        var first = map.LoadEmptyChunkForTest(0, 0);
+        var outsideView = map.LoadEmptyChunkForTest(3, 3);
+        var scene = (GameScene)RuntimeHelpers.GetUninitializedObject(typeof(GameScene));
+        typeof(GameScene).GetField("_world", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(scene, world);
+        var select = typeof(GameScene).GetMethod("SetLegacyLandClipActive", BindingFlags.NonPublic | BindingFlags.Instance);
+        Assert.NotNull(select);
+        foreach (bool active in new[] { true, false })
+        {
+            first.Mesh.IsDirty = outsideView.Mesh.IsDirty = false;
+            select.Invoke(scene, new object[] { active });
+            Assert.True(first.Mesh.IsDirty);
+            Assert.True(outsideView.Mesh.IsDirty);
+            first.Mesh.IsDirty = outsideView.Mesh.IsDirty = false;
+            for (int i = 0; i < 32; i++) select.Invoke(scene, new object[] { active });
+            Assert.False(first.Mesh.IsDirty);
+            Assert.False(outsideView.Mesh.IsDirty);
+        }
+    }
+
     [Theory]
     [InlineData("Depth-stencil renderbuffer creation failed! Error Code: 8007000E", true)]
     [InlineData("Depth-stencil renderbuffer RT view creation failed! Error Code: 8007000E", true)]

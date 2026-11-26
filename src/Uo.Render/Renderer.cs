@@ -35,7 +35,7 @@ public sealed unsafe partial class Renderer : IDisposable
     /// formats are built on first use).</summary>
     public readonly SDL_GPUTextureFormat ColorFormat;
     IntPtr _vs, _ps, _vsGeo, _psGeo;
-    readonly List<(SDL_GPUTextureFormat Format, bool Geo, bool LandClip, IntPtr Opaque, IntPtr Translucent)> _pipelines = new(2);
+    readonly List<(SDL_GPUTextureFormat Format, bool Geo, IntPtr Opaque, IntPtr Translucent)> _pipelines = new(2);
     // Translucent effect pipelines accept world-depth ties; ordinary alpha stays on the strict pipeline.
     readonly List<(SDL_GPUTextureFormat Format, bool Geo, InstanceBlend Blend, IntPtr Pipeline)> _blendPipelines = new();
     IntPtr _depth;
@@ -449,15 +449,15 @@ public sealed unsafe partial class Renderer : IDisposable
     }
 
     /// <summary>Opaque and translucent pipelines for a colour target format, built on first use.</summary>
-    (IntPtr Opaque, IntPtr Translucent) Pipelines(SDL_GPUTextureFormat format, bool geo = false, bool landClip = false)
+    (IntPtr Opaque, IntPtr Translucent) Pipelines(SDL_GPUTextureFormat format, bool geo = false)
     {
         foreach (var p in _pipelines)
-            if (p.Format == format && p.Geo == geo && p.LandClip == landClip) return (p.Opaque, p.Translucent);
-        var opaque = CreatePipeline(format, false, null, geo, landClip: landClip);
+            if (p.Format == format && p.Geo == geo) return (p.Opaque, p.Translucent);
+        var opaque = CreatePipeline(format, false, null, geo);
         IntPtr translucent;
-        try { translucent = CreatePipeline(format, true, null, geo, landClip: landClip); }
+        try { translucent = CreatePipeline(format, true, null, geo); }
         catch { SDL_ReleaseGPUGraphicsPipeline(Device, opaque); throw; }
-        _pipelines.Add((format, geo, landClip, opaque, translucent));
+        _pipelines.Add((format, geo, opaque, translucent));
         return (opaque, translucent);
     }
 
@@ -718,8 +718,9 @@ public sealed unsafe partial class Renderer : IDisposable
     public bool RenderFrame(ref FrameInput f)
     {
         if (!AcquireFrameTarget(ref f, out var target)) return false;
-        bool land = PrepareLandFrame(ref f, target.Width, target.Height, target.Format, !f.StreamOnly && target.Drawable);
-        if (land) return RenderPreparedFrame<LandSubmission>(target.Command, target.Texture, target.Width, target.Height, target.Format, target.Drawable, ref f);
+        var land = SelectLandFrame(ref f, target.Width, target.Height, target.Format, !f.StreamOnly && target.Drawable);
+        if (land == LandFrameState.Active) return RenderPreparedFrame<LandSubmission>(target.Command, target.Texture, target.Width, target.Height, target.Format, target.Drawable, ref f);
+        if (land == LandFrameState.Refused) return RenderPreparedFrame<RefusedLandSubmission>(target.Command, target.Texture, target.Width, target.Height, target.Format, target.Drawable, ref f);
 #if CUO_DEVTOOLS
         if (LandSubmissionCheck.Enabled) return RenderPreparedFrame<CheckedSubmission>(target.Command, target.Texture, target.Width, target.Height, target.Format, target.Drawable, ref f);
 #endif
@@ -730,8 +731,9 @@ public sealed unsafe partial class Renderer : IDisposable
     public bool RenderFrame<TSubmission>(ref FrameInput f) where TSubmission : struct
     {
         if (!AcquireFrameTarget(ref f, out var target)) return false;
-        bool available = PrepareLandFrame(ref f, target.Width, target.Height, target.Format, !f.StreamOnly && target.Drawable);
-        if (typeof(TSubmission) == typeof(LandSubmission) && !available)
+        var land = SelectLandFrame(ref f, target.Width, target.Height, target.Format, !f.StreamOnly && target.Drawable);
+        if (land == LandFrameState.Refused) return RenderPreparedFrame<RefusedLandSubmission>(target.Command, target.Texture, target.Width, target.Height, target.Format, target.Drawable, ref f);
+        if (typeof(TSubmission) == typeof(LandSubmission) && land != LandFrameState.Active)
         {
             // Resource refusal is exceptional; the host observes this outcome before overlay replay.
 #if CUO_DEVTOOLS
@@ -912,10 +914,10 @@ public sealed unsafe partial class Renderer : IDisposable
             long w0 = System.Diagnostics.Stopwatch.GetTimestamp();
             drawable = SDL_WaitAndAcquireGPUSwapchainTexture(cmd, Window, out target, out tw, out th) && target != IntPtr.Zero;
             AcquireWaitTicks = System.Diagnostics.Stopwatch.GetTimestamp() - w0;
-            if (drawable)
+            if (drawable && typeof(TSubmission) == typeof(LandSubmission))
             {
                 bool available = PrepareWindowLandFrame(ref f, tw, th, format);
-                if (typeof(TSubmission) == typeof(LandSubmission) && !available)
+                if (!available)
                 {
 #if CUO_DEVTOOLS
                     return DrawPreparedFrame<CheckedSubmission>(cmd, target, tw, th, format, ref f, transCount, ovBytes);
@@ -924,11 +926,20 @@ public sealed unsafe partial class Renderer : IDisposable
 #endif
                 }
             }
+            else if (drawable && typeof(TSubmission) == typeof(RefusedLandSubmission))
+                UpdateLandClipRequest(true, tw, th, format, f.Uniforms.DepthModel != 0, f.LandClipSamples);
         }
         if (!drawable)
         {
             SubmitFrame(cmd); // it carries this frame's uploads even when acquisition failed
             return false;
+        }
+        if (typeof(TSubmission) == typeof(RefusedLandSubmission))
+        {
+#if CUO_DEVTOOLS
+            if (LandSubmissionCheck.Enabled) return DrawPreparedFrame<CheckedSubmission>(cmd, target, tw, th, format, ref f, transCount, ovBytes);
+#endif
+            return DrawPreparedFrame<OrdinarySubmission>(cmd, target, tw, th, format, ref f, transCount, ovBytes);
         }
         return DrawPreparedFrame<TSubmission>(cmd, target, tw, th, format, ref f, transCount, ovBytes);
     }
@@ -939,7 +950,7 @@ public sealed unsafe partial class Renderer : IDisposable
         TargetW = tw; TargetH = th;
         EnsureDepth(tw, th);
         bool geo = f.Uniforms.DepthModel != 0;
-        var (opaque, translucentPipe) = Pipelines(format, geo, typeof(TSubmission) == typeof(LandSubmission));
+        var (opaque, translucentPipe) = typeof(TSubmission) == typeof(LandSubmission) ? LandPipelines(format) : Pipelines(format, geo);
 
         int vx = 0, vy = 0, vw = (int)tw, vh = (int)th;
         if (f.ViewportWidth > 0 && f.ViewportHeight > 0) { vx = f.ViewportX; vy = f.ViewportY; vw = f.ViewportWidth; vh = f.ViewportHeight; }
@@ -970,13 +981,13 @@ public sealed unsafe partial class Renderer : IDisposable
         u.OverrideBase = OverrideBase;
         u.TransBase = TransBase;
 #if CUO_DEVTOOLS
-        LandSubmissionCheck.Begin(this, in f);
+        if (typeof(TSubmission) != typeof(OrdinarySubmission)) LandSubmissionCheck.Begin(this, in f);
 #endif
         if (typeof(TSubmission) == typeof(LandSubmission)) DrawLandPasses(cmd, ref f, ref u, ref color, ref depth, vx, vy, vw, vh, tw, th, format);
         DrawObjects<TSubmission>(cmd, ref f, ref u, ref color, ref depth, opaque, translucentPipe, format, geo, transCount, vx, vy, vw, vh);
 
 #if CUO_DEVTOOLS
-        LandSubmissionCheck.End(this, in f);
+        if (typeof(TSubmission) != typeof(OrdinarySubmission)) LandSubmissionCheck.End(this, in f);
 #endif
 
         if (f.ScreenshotPath != null && Offscreen)

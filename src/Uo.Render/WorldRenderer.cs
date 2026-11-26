@@ -961,11 +961,14 @@ public sealed unsafe partial class WorldRenderer : IDisposable
                 RangeX = _rangeX, RangeY = _rangeY, RangeDist = _rangeDist,
             },
         };
-        input.LandClip = LandClip;
-        input.LandClipSamples = LandClipSamples;
-        input.LandAnchors = _landAnchors;
-        input.LandSurfaceTarget = LandSurfaceTarget;
-        input.LandClipHostReason = LandClipHostReason;
+        if (LandClip)
+        {
+            input.LandClip = true;
+            input.LandClipSamples = LandClipSamples;
+            input.LandAnchors = _landAnchors;
+            input.LandSurfaceTarget = LandSurfaceTarget;
+            input.LandClipHostReason = LandClipHostReason;
+        }
         return input;
     }
 

@@ -214,7 +214,8 @@ public class LandSubmissionTests
         yield return new object[] { "client", "GameScene", "DrawWorldGpu", "SubmitLandOverlay" };
         yield return new object[] { "client", "GpuWorldRenderer", "DrawLandObject", "StampLandAnchors" };
         yield return new object[] { "gpu", "Renderer", "PrepareLandFrame", "PrepareLandClip" };
-        yield return new object[] { "gpu", "Renderer", "RenderFrame", "PrepareLandFrame" };
+        yield return new object[] { "gpu", "Renderer", "RenderFrame", "SelectLandFrame" };
+        yield return new object[] { "gpu", "Renderer", "SelectLandFrame", "PrepareLandFrame" };
         yield return new object[] { "gpu", "Renderer", "DrawPreparedFrame", "DrawLandPasses" };
         yield return new object[] { "gpu", "Renderer", "RenderPreparedFrame", "UploadLandAnchors" };
         yield return new object[] { "gpu", "Renderer", "BindLand", "BindLandResources" };
@@ -281,7 +282,7 @@ public class LandSubmissionTests
             owner == "DrawObjects" && hook == "DrawFramePrimitives" ? 3 :
             owner == "InternalDrawLand" && hook == "DrawLandQuad" ? 2 :
             owner == "InternalDrawLand" && hook == "Bound" ? 2 :
-            owner == "RenderFrame" && hook == "PrepareLandFrame" ? 2 :
+            owner == "RenderFrame" && hook == "SelectLandFrame" ? 2 :
             owner == "DrawInstancesChecked" && hook == "Bound" ? 2 : 1;
         int Calls() => methods.Sum(m => m.Body.Instructions.Count(i => i.Operand is MethodReference called && called.Name == hook && (hook != "Begin" || called.DeclaringType.Name == "LandQueueCheck")));
         Assert.Equal(expected, Calls());

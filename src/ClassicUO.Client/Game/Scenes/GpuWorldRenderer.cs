@@ -327,19 +327,30 @@ namespace ClassicUO.Game.Scenes
             }
         }
 
-        public void BeginFrame<TSubmission>(Texture2D landSurface, string hostReason) where TSubmission : struct
+        internal bool LandFrameConfigured { get; private set; }
+
+        internal void SetLandFrame(bool requested, Texture2D landSurface, string hostReason)
+        {
+            if (LandFrameConfigured != requested) LandFrameConfigured = requested;
+            if (landSurface != null)
+            {
+                LandSurfaceTarget = landSurface;
+                LandClipHostReason = null;
+            }
+            else
+            {
+                ResetLandFrame(requested ? hostReason : null);
+                ResetWorldLandFrame(requested);
+            }
+        }
+
+        public void BeginFrame<TSubmission>() where TSubmission : struct
         {
             LateOpaqueFirst = false;
             _droppedAtBegin = DynamicDropped;
             _dynamicCount = 0;
             _object = null;
             _geo = DepthModel.On;
-            if (typeof(TSubmission) == typeof(Uo.Render.LandSubmission))
-            {
-                LandSurfaceTarget = landSurface;
-                LandClipHostReason = null;
-            }
-            else ResetLandFrame(hostReason);
             CaptureFallbacks = 0;
             UpdateWaterWobble();
 #if CUO_DEVTOOLS
@@ -1125,7 +1136,6 @@ namespace ClassicUO.Game.Scenes
                     var anchors = _world.DynamicLandAnchors;
                     for (int i = 0; i < n; i++) anchors[i] = _landAnchors[_dynamicCount - 1 - i];
                 }
-                else ResetWorldLandFrame(requested);
                 _world.DynamicCount = n;
                 _world.LateOpaqueFirst = LateOpaqueFirst;
 
@@ -1139,9 +1149,9 @@ namespace ClassicUO.Game.Scenes
                     GpuDeviceLost.Report("GPU world submit", _world.Renderer.LastSubmitError);
                 }
 
-                if (requested) LandSurfaceClip.Report(true, typeof(TSubmission) == typeof(Uo.Render.LandSubmission) ? _world.Renderer.LandClipInactiveReason : LandClipHostReason, requested);
+                if (typeof(TSubmission) == typeof(Uo.Render.LandSubmission)) LandSurfaceClip.Report(true, _world.Renderer.LandClipInactiveReason, requested);
 #if CUO_DEVTOOLS
-                LandClipCheck.Frame(true, _world.Renderer.LandClipActive, requested);
+                if (typeof(TSubmission) != typeof(Uo.Render.OrdinarySubmission)) LandClipCheck.Frame(true, _world.Renderer.LandClipActive, requested);
 #endif
                 LogLoad();
 
@@ -1204,10 +1214,13 @@ namespace ClassicUO.Game.Scenes
 
         private void ResetWorldLandFrame(bool requested)
         {
+            if (!requested && !_world.LandClip) return;
+            string reason = requested ? LandClipHostReason : null;
+            if (_world.LandClip == requested && _world.LandSurfaceTarget == IntPtr.Zero && _world.LandClipHostReason == reason) return;
             // Ordinary submission can be a resource refusal while the user's request stays enabled.
             _world.LandClip = requested;
             _world.LandSurfaceTarget = IntPtr.Zero;
-            _world.LandClipHostReason = requested ? LandClipHostReason : null;
+            _world.LandClipHostReason = reason;
             _world.ReleaseLandAnchors();
         }
 

@@ -16,6 +16,132 @@ namespace ClassicUO.UnitTests.Renderer;
 [Collection(nameof(ClassicUO.UnitTests.Game.Scenes.DepthModelSwitchCollection))]
 public class GpuLandRefusalFrameTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DisabledSceneBoundariesSkipPreparationIncludingAfterReturningFromLegacy(bool priorGpuFrame)
+    {
+        using var gpu = ModuleDefinition.ReadModule(typeof(Uo.Render.Renderer).Assembly.Location);
+        LandWorkSpy.Instrument(gpu, gpu.Types.Single(t => t.Name == "WorldRenderer"));
+        using var context = new FrameTestContext(gpu, client =>
+        {
+            var scene = client.Types.Single(t => t.Name == "GameScene");
+            foreach (var method in scene.Methods.Where(m => m.HasGenericParameters && m.Name is "DrawWorld" or "DrawWorldGpu"))
+            {
+                method.Body = new Mono.Cecil.Cil.MethodBody(method);
+                method.Body.GetILProcessor().Emit(OpCodes.Ret);
+            }
+            LandWorkSpy.Instrument(client, scene);
+        });
+        var sceneType = context.Client.GetType(typeof(GameScene).FullName!)!;
+        var hostType = context.Client.GetType(typeof(GpuWorldRenderer).FullName!)!;
+        var worldType = context.Gpu.GetType("Uo.Render.WorldRenderer")!;
+        var rendererType = context.Gpu.GetType("Uo.Render.Renderer")!;
+        var instance = RuntimeHelpers.GetUninitializedObject(sceneType);
+        var host = RuntimeHelpers.GetUninitializedObject(hostType);
+        var world = RuntimeHelpers.GetUninitializedObject(worldType);
+        Set(host, "_world", world);
+        Set(world, "Renderer", RuntimeHelpers.GetUninitializedObject(rendererType));
+        Set(world, "LandClip", priorGpuFrame);
+        Set(host, "<LandFrameConfigured>k__BackingField", priorGpuFrame);
+        context.Client.GetType("ClassicUO.Game.Scenes.LandSurfaceClip")!.GetField("OverrideForTests", BindingFlags.Static | BindingFlags.NonPublic)!.SetValue(null, false);
+        var flags = BindingFlags.NonPublic | BindingFlags.Instance;
+        var legacy = sceneType.GetMethods(flags).Single(m => m.Name == "DrawWorld" && !m.IsGenericMethod);
+        var native = sceneType.GetMethods(flags).Single(m => m.Name == "DrawWorldGpu" && !m.IsGenericMethod);
+        var batcher = RuntimeHelpers.GetUninitializedObject(typeof(UltimaBatcher2D));
+        var targets = Activator.CreateInstance(native.GetParameters()[2].ParameterType)!;
+        Set(targets, "_worldRenderTarget", RuntimeHelpers.GetUninitializedObject(typeof(Microsoft.Xna.Framework.Graphics.RenderTarget2D)));
+        var args = new[] { batcher, Microsoft.Xna.Framework.Matrix.Identity, targets, host, false };
+        native.Invoke(instance, args); // A returning GPU world may need one transition even if the scene is already off.
+        Assert.Equal(false, Get(world, "LandClip"));
+        Assert.Equal(false, Get(host, "<LandFrameConfigured>k__BackingField"));
+        foreach (var type in new[] { sceneType, worldType })
+        foreach (string counter in new[] { "TestLandWrites", "TestLandPreparations" }) type.GetField(counter)!.SetValue(null, 0);
+        var legacyArgs = args.Take(3).ToArray();
+        for (int i = 0; i < 1024; i++)
+        {
+            native.Invoke(instance, args);
+            legacy.Invoke(instance, legacyArgs);
+        }
+        foreach (var type in new[] { sceneType, worldType })
+        {
+            Assert.Equal(0, type.GetField("TestLandWrites")!.GetValue(null));
+            Assert.Equal(0, type.GetField("TestLandPreparations")!.GetValue(null));
+            Assert.Equal(0, type.GetField("TestLandReadsAfterSelection")!.GetValue(null));
+        }
+    }
+
+    [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(false, false, true)]
+    [InlineData(true, false, false)]
+    [InlineData(true, false, true)]
+    [InlineData(false, true, false)]
+    [InlineData(false, true, true)]
+    public void OrdinaryHostFramesDoNoLandWorkAfterTransition(bool previouslyActive, bool refused, bool streaming)
+    {
+        using var gpu = ModuleDefinition.ReadModule(typeof(Uo.Render.Renderer).Assembly.Location);
+        var worldDefinition = gpu.Types.Single(t => t.Name == "WorldRenderer");
+        foreach (var method in worldDefinition.Methods.Where(m => m.Name is "Prepare" or "get_GrowthEvents" ||
+                     m.HasGenericParameters && m.Name is "Render" or "Stream"))
+        {
+            method.Body = new Mono.Cecil.Cil.MethodBody(method);
+            var il = method.Body.GetILProcessor();
+            if (method.ReturnType.FullName != "System.Void") il.Emit(OpCodes.Ldc_I4_0);
+            il.Emit(OpCodes.Ret);
+        }
+        LandWorkSpy.Instrument(gpu, worldDefinition);
+        using var context = new FrameTestContext(gpu, client =>
+        {
+            var hostDefinition = client.Types.Single(t => t.Name == "GpuWorldRenderer");
+            var interop = new MethodDefinition("TestTexture", Mono.Cecil.MethodAttributes.Private | Mono.Cecil.MethodAttributes.Static, client.TypeSystem.IntPtr);
+            interop.Parameters.Add(new ParameterDefinition(client.ImportReference(typeof(Microsoft.Xna.Framework.Graphics.Texture))));
+            hostDefinition.Methods.Add(interop);
+            var il = interop.Body.GetILProcessor();
+            il.Emit(OpCodes.Ldc_I4_1); il.Emit(OpCodes.Conv_I); il.Emit(OpCodes.Ret);
+            foreach (var instruction in hostDefinition.Methods.Single(m => m.Name == "Render").Body.Instructions)
+                if (instruction.Operand is MethodReference method && method.Name == "GetTexture") instruction.Operand = interop;
+            LandWorkSpy.Instrument(client, hostDefinition);
+        });
+        var hostType = context.Client.GetType(typeof(GpuWorldRenderer).FullName!)!;
+        var worldType = context.Gpu.GetType("Uo.Render.WorldRenderer")!;
+        var rendererType = context.Gpu.GetType("Uo.Render.Renderer")!;
+        var host = RuntimeHelpers.GetUninitializedObject(hostType);
+        var world = RuntimeHelpers.GetUninitializedObject(worldType);
+        Set(host, "_world", world);
+        Set(world, "Renderer", RuntimeHelpers.GetUninitializedObject(rendererType));
+        Set(world, "_dynamic", Array.CreateInstance(context.Gpu.GetType("Uo.Render.SpriteInstance")!, 0));
+        if (previouslyActive)
+        {
+            Set(world, "LandClip", true);
+            Set(world, "LandSurfaceTarget", (IntPtr)42);
+        }
+        if (refused) Set(host, "LandClipHostReason", "persistent refusal");
+        var render = hostType.GetMethod("Render")!.MakeGenericMethod(context.Gpu.GetType("Uo.Render.OrdinarySubmission")!);
+        var target = (Microsoft.Xna.Framework.Graphics.RenderTarget2D)RuntimeHelpers.GetUninitializedObject(typeof(Microsoft.Xna.Framework.Graphics.RenderTarget2D));
+        var arguments = new[] { (object)target, Activator.CreateInstance(context.Gpu.GetType("Uo.Render.WorldCamera")!)!, refused, streaming };
+        var boundary = hostType.GetMethod("SetLandFrame", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        if (previouslyActive || refused) boundary.Invoke(host, new object?[] { refused, null, refused ? "persistent refusal" : null });
+        render.Invoke(host, arguments); // One disable/refusal transition may clean up and change the payload.
+        Assert.Equal(refused, Get(world, "LandClip"));
+        Assert.Equal(IntPtr.Zero, Get(world, "LandSurfaceTarget"));
+        Assert.Equal(refused ? "persistent refusal" : null, Get(world, "LandClipHostReason"));
+        foreach (var type in new[] { hostType, worldType })
+        foreach (string counter in new[] { "TestLandWrites", "TestLandPreparations" })
+            type.GetField(counter)!.SetValue(null, 0);
+        for (int i = 0; i < 1024; i++)
+        {
+            if (refused) boundary.Invoke(host, new object?[] { true, null, "persistent refusal" });
+            render.Invoke(host, arguments);
+        }
+        foreach (var type in new[] { hostType, worldType })
+        {
+            Assert.Equal(0, type.GetField("TestLandWrites")!.GetValue(null));
+            Assert.Equal(0, type.GetField("TestLandPreparations")!.GetValue(null));
+            Assert.Equal(0, type.GetField("TestLandReadsAfterSelection")!.GetValue(null));
+        }
+    }
+
     [Fact]
     public void EnabledHostRefusalDoesNotRetryNativeAllocationAcrossFrames()
     {
@@ -113,7 +239,7 @@ public class GpuLandRefusalFrameTests
     {
         public Assembly Gpu { get; }
         public Assembly Client { get; }
-        public FrameTestContext(ModuleDefinition gpu) : base(isCollectible: true)
+        public FrameTestContext(ModuleDefinition gpu, Action<ModuleDefinition>? configureClient = null) : base(isCollectible: true)
         {
             using var stream = new MemoryStream(); gpu.Write(stream); stream.Position = 0;
             Gpu = LoadFromStream(stream);
@@ -121,6 +247,7 @@ public class GpuLandRefusalFrameTests
             var init = client.Types.Single(t => t.Name == "GameScene").Methods.Single(m => m.IsConstructor && m.IsStatic);
             init.Body = new Mono.Cecil.Cil.MethodBody(init);
             init.Body.GetILProcessor().Emit(OpCodes.Ret);
+            configureClient?.Invoke(client);
             using var clientStream = new MemoryStream(); client.Write(clientStream); clientStream.Position = 0;
             Client = LoadFromStream(clientStream);
         }

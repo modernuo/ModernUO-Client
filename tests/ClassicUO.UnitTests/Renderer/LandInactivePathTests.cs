@@ -14,6 +14,15 @@ namespace ClassicUO.UnitTests.Renderer;
 
 public class LandInactivePathTests
 {
+    [Fact]
+    public void ChunkWalkDoesNotRecheckLandModePerChunk()
+    {
+        using var module = ModuleDefinition.ReadModule(typeof(GameScene).Assembly.Location);
+        foreach (var method in module.Types.Where(t => t.Name is "GameScene" or "ChunkMesh").SelectMany(t => t.Methods).Where(m => m.HasBody))
+            Assert.DoesNotContain(method.Body.Instructions, i => i.Operand is FieldReference field &&
+                (field.Name == "BuiltLandClip" || field.Name == "_landClipActive" && method.Name == "FillGameObjectList"));
+    }
+
     [Theory]
     [InlineData("client", "GameScene", "DrawWorld")]
     [InlineData("client", "GameScene", "DrawWorldGpu")]

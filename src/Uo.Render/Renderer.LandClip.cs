@@ -39,6 +39,16 @@ public sealed unsafe partial class Renderer
         public uint DynamicCount;
     }
 
+    enum LandFrameState { Disabled, Refused, Active }
+    readonly struct RefusedLandSubmission { }
+
+    LandFrameState SelectLandFrame(ref FrameInput f, uint w, uint h, SDL_GPUTextureFormat format, bool drawable)
+    {
+        if (!f.LandClip && !_landClipPrepared) return LandFrameState.Disabled;
+        if (PrepareLandFrame(ref f, w, h, format, drawable)) return LandFrameState.Active;
+        return f.LandClip ? LandFrameState.Refused : LandFrameState.Disabled;
+    }
+
     bool PrepareLandFrame(ref FrameInput f, uint w, uint h, SDL_GPUTextureFormat format, bool drawable)
     {
         if (!f.StreamOnly && Mode != RendererMode.Window)
@@ -176,6 +186,20 @@ public sealed unsafe partial class Renderer
     }
 
     readonly System.Collections.Generic.List<(SDL_GPUTextureFormat Format, bool Geo, InstanceBlend Blend, IntPtr Pipeline)> _landBlendPipelines = new();
+    System.Collections.Generic.List<(SDL_GPUTextureFormat Format, IntPtr Opaque, IntPtr Translucent)> _landPipelines;
+
+    (IntPtr Opaque, IntPtr Translucent) LandPipelines(SDL_GPUTextureFormat format)
+    {
+        _landPipelines ??= new();
+        foreach (var p in _landPipelines)
+            if (p.Format == format) return (p.Opaque, p.Translucent);
+        var opaque = CreatePipeline(format, false, landClip: true);
+        IntPtr translucent;
+        try { translucent = CreatePipeline(format, true, landClip: true); }
+        catch { SDL_ReleaseGPUGraphicsPipeline(Device, opaque); throw; }
+        _landPipelines.Add((format, opaque, translucent));
+        return (opaque, translucent);
+    }
 
     IntPtr LandBlendPipeline(SDL_GPUTextureFormat format, InstanceBlend blend, bool geo = false)
     {
@@ -348,7 +372,7 @@ public sealed unsafe partial class Renderer
         }
         if (_landTranslucentPipeline == IntPtr.Zero)
             _landTranslucentPipeline = CreatePipeline(format, true, landClip: true, landPass: 1);
-        Pipelines(format, false, true);
+        LandPipelines(format);
         for (int i = 0; i < f.TransRunCount; i++)
             if (f.TransRuns[i].Blend != InstanceBlend.Normal) LandBlendPipeline(format, f.TransRuns[i].Blend);
     }
@@ -414,6 +438,12 @@ public sealed unsafe partial class Renderer
     void DisposeLandClip()
     {
         ReleaseLandImages();
+        if (_landPipelines != null)
+            foreach (var p in _landPipelines)
+            {
+                SDL_ReleaseGPUGraphicsPipeline(Device, p.Opaque);
+                SDL_ReleaseGPUGraphicsPipeline(Device, p.Translucent);
+            }
         foreach (var p in _landBlendPipelines)
             SDL_ReleaseGPUGraphicsPipeline(Device, p.Pipeline);
         foreach (var p in new[] { _landColorPipeline, _landTranslucentPipeline, _landSurfacePipeline })

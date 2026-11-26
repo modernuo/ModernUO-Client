@@ -30,13 +30,13 @@ namespace ClassicUO.Game.Scenes
             _legacyItemRuns.Dispose();
         }
 
-        private void LegacyItemCacheBegin(UltimaBatcher2D batcher, bool handles)
+        private void LegacyItemCacheBegin<TSubmission>(UltimaBatcher2D batcher, bool handles) where TSubmission : struct
         {
             _legacyItemRuns.Clear();
             _legacyPrepPass++;
             var profile = ProfileManager.CurrentProfile;
             _legacyItemsOn = LegacyChunkItems.RequestFor(_gpuWorld == null,
-                batcher != null && batcher.CanPrepareResidentInstances && !DepthModel.On && !_landClipActive, profile.UseCircleOfTransparency, handles);
+                batcher != null && batcher.CanPrepareResidentInstances && !DepthModel.On && typeof(TSubmission) != typeof(Uo.Render.LandSubmission), profile.UseCircleOfTransparency, handles);
 #if CUO_DEVTOOLS
             _legacyItemsOn &= !GoldenCapture.Recording;
 #endif
