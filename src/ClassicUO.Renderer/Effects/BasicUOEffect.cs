@@ -17,6 +17,8 @@ namespace ClassicUO.Renderer.Effects
             _hueTechnique = Techniques["HueTechnique"];
             _geoTechnique = Techniques["HueGeoTechnique"];
             _instancedTechnique = Techniques["HueInstancedTechnique"];
+            _landTechnique = Techniques["HueLandClipTechnique"];
+            _surfaceTechnique = Techniques["LandSurfaceTechnique"];
             _huePass = _hueTechnique.Passes[0];
             _geoPass = _geoTechnique.Passes[0];
             _instancedPass = _instancedTechnique.Passes[0];
@@ -25,9 +27,16 @@ namespace ClassicUO.Renderer.Effects
             Pass = _huePass;
         }
 
-        private readonly EffectTechnique _hueTechnique, _geoTechnique, _instancedTechnique;
+        private readonly EffectTechnique _hueTechnique, _geoTechnique, _instancedTechnique, _landTechnique, _surfaceTechnique;
         private readonly EffectPass _huePass, _geoPass, _instancedPass;
         private EffectTechnique _technique;
+
+        public void SetLandClip(bool on, bool recording, bool colorOnly)
+        {
+            _technique = on && !colorOnly ? (recording ? _surfaceTechnique : _landTechnique) : _hueTechnique;
+            CurrentTechnique = _technique;
+            Pass = _technique.Passes[0];
+        }
 
         /// <summary>clip-4 (depth_model): HueGeoTechnique, which writes the geometric depth (LegacyGeo), or HueTechnique.</summary>
         public void SetGeo(bool on)

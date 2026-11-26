@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: BSD-2-Clause
+using Uo.Render;
 using ClassicUO.Game;
 using ClassicUO.Game.GameObjects;
 using ClassicUO.Game.Map;
@@ -328,9 +329,15 @@ namespace ClassicUO.Game.Scenes
             return result;
         }
 
-        public int DrawRenderLists(UltimaBatcher2D batcher, sbyte maxGroundZ, List<Chunk> visibleChunks, int offsetX, int offsetY, GameScene cached = null)
+
+        // Value-type specialization removes the unused path from each loop, without a mode load per object.
+        internal int DrawRenderLists<TSubmission>(UltimaBatcher2D batcher, sbyte maxGroundZ, List<Chunk> visibleChunks, int offsetX, int offsetY, GameScene cached)
+            where TSubmission : struct
         {
             int result = 0;
+#if CUO_DEVTOOLS
+            if (typeof(TSubmission) != typeof(OrdinarySubmission)) LandClipCheck.BeginLegacy();
+#endif
 
             // Build visible indices for all chunks (skip rebuild if visibility unchanged)
             foreach (var chunk in visibleChunks)
@@ -345,7 +352,7 @@ namespace ClassicUO.Game.Scenes
             // Draw chunk mesh land tiles from GPU buffers with per-frame visibility
             batcher.SetWorldOffset(offsetX, offsetY);
             foreach (var chunk in visibleChunks)
-                result += DrawMeshLayer(batcher, chunk.Mesh.Land);
+                result += DrawMeshLayer<TSubmission>(batcher, chunk.Mesh.Land);
             batcher.ResetWorldOffset();
 
             // legacy_instanced_sprites: the lists from here are the world (the mesh layers draw from GPU buffers); the finally clears it
@@ -354,14 +361,26 @@ namespace ClassicUO.Game.Scenes
             try
             {
                 // Draw excluded land tiles (animated water, etc.)
-                result += DrawRenderList(batcher, _tiles, maxGroundZ);
-                result += DrawRenderList(batcher, _stretchedTiles, maxGroundZ);
+                bool landBatch = typeof(TSubmission) == typeof(LandSubmission) && batcher.BeginLandBatch();
+                bool landComplete = false;
+                try
+                {
+                    result += DrawRenderList<TSubmission>(batcher, _tiles, maxGroundZ);
+                    result += DrawRenderList<TSubmission>(batcher, _stretchedTiles, maxGroundZ);
+                    landComplete = true;
+                }
+                finally { if (typeof(TSubmission) == typeof(LandSubmission)) batcher.EndLandBatch(landBatch, landComplete); }
+
+                if (typeof(TSubmission) == typeof(LandSubmission)) cached.RecordLandSurface(batcher, this);
 
                 // Draw chunk mesh statics from GPU buffers with per-frame visibility
                 batcher.SetWorldOffset(offsetX, offsetY);
                 foreach (var chunk in visibleChunks)
-                    result += DrawMeshLayer(batcher, chunk.Mesh.Statics);
+                    result += DrawMeshLayer<TSubmission>(batcher, chunk.Mesh.Statics);
                 batcher.ResetWorldOffset();
+
+                bool objectBatch = false;
+                bool objectsComplete = false;
 
                 // Draw excluded statics + animations + effects. T7b: mobiles and items through the sink, at the same list position
                 // (LegacySpriteSink); T7b part 3: effects through EffectSpriteSink
@@ -373,9 +392,10 @@ namespace ClassicUO.Game.Scenes
 
                 try
                 {
-                    result += DrawWorldRenderListPass(batcher, _statics, maxGroundZ, null, cached, true) +
-                           DrawWorldRenderListPass(batcher, _animations, maxGroundZ, null, cached) +
-                           DrawWorldEffectsAndTransparency(batcher, _effects, _transparentObjects, maxGroundZ, cached);
+                    if (typeof(TSubmission) == typeof(LandSubmission)) objectBatch = batcher.BeginLandBatch();
+                    result += DrawWorldRenderListPass<TSubmission>(batcher, _statics, maxGroundZ, null, cached, true) +
+                           DrawWorldRenderListPass<TSubmission>(batcher, _animations, maxGroundZ, null, cached) +
+                           DrawWorldEffectsAndTransparency<TSubmission>(batcher, _effects, _transparentObjects, maxGroundZ, cached);
 
                     if (_transparentObjects.Count > 0 || _gumpSprites.Count > 0 || _gumpTexts.Count > 0)
                     {
@@ -385,28 +405,71 @@ namespace ClassicUO.Game.Scenes
                             GoldenCapture.MarkLegacy(null);
                         }
 #endif
-                        result += DrawRenderListWithAtlas(batcher, _gumpSprites);
-                        result += DrawRenderListNoAtlas(batcher, _gumpTexts);
+                        bool gumpBatch = typeof(TSubmission) == typeof(CheckedSubmission) && batcher.BeginLandBatch();
+                        bool gumpsComplete = false;
+                        try
+                        {
+                            result += DrawRenderListWithAtlas(batcher, _gumpSprites);
+                            result += DrawRenderListNoAtlas(batcher, _gumpTexts);
+                            gumpsComplete = true;
+                        }
+                        finally
+                        {
+                            if (typeof(TSubmission) == typeof(CheckedSubmission)) batcher.EndLandBatch(gumpBatch, gumpsComplete);
+                        }
                     }
+                    objectsComplete = true;
                 }
                 finally
                 {
-                    // first, so an exception in the capture or sink cleanup cannot leave instances on for the UI
-                    batcher.InstancedSprites = LegacyInstancedSprites.RequestFor(false);
+                    try
+                    {
+                        if (typeof(TSubmission) == typeof(LandSubmission)) batcher.EndLandBatch(objectBatch, objectsComplete);
+                    }
+                    finally
+                    {
+                        // An exception in replay must still restore the UI's submission state.
+                        batcher.InstancedSprites = LegacyInstancedSprites.RequestFor(false);
 #if CUO_DEVTOOLS
-                    GoldenCapture.EndLegacy(batcher);
+                        if (typeof(TSubmission) != typeof(OrdinarySubmission)) UltimaBatcher2D.LandQueueCheck.AbortObject();
+                        GoldenCapture.EndLegacy(batcher);
 #endif
-                    LegacySpriteSink.EndFrame();
-                    EffectMobileFrame.End();
+                        LegacySpriteSink.EndFrame();
+                        EffectMobileFrame.End();
+                    }
                 }
             }
             finally
             {
+#if CUO_DEVTOOLS
+                if (typeof(TSubmission) != typeof(OrdinarySubmission)) UltimaBatcher2D.LandQueueCheck.AbortObject();
+#endif
                 batcher.InstancedSprites = LegacyInstancedSprites.RequestFor(false);
             }
 
             return result;
         }
+
+        internal void DrawLandSurface(UltimaBatcher2D batcher, sbyte maxZ, List<Chunk> chunks, int offsetX, int offsetY)
+        {
+            batcher.SetWorldOffset(offsetX, offsetY);
+            foreach (var chunk in chunks) DrawMeshLayer<LandSubmission>(batcher, chunk.Mesh.Land);
+            batcher.ResetWorldOffset();
+            bool owned = batcher.BeginLandBatch();
+            bool completed = false;
+            try
+            {
+                DrawRenderList<LandSubmission>(batcher, _tiles, maxZ);
+                DrawRenderList<LandSubmission>(batcher, _stretchedTiles, maxZ);
+                completed = true;
+            }
+            finally { batcher.EndLandBatch(owned, completed); }
+#if CUO_DEVTOOLS
+            LandClipCheck.SurfaceSubmitted();
+#endif
+        }
+
+
 
         /// <summary>Statics queued so far: where the Gpu prepare's cached ground items (GameSceneGpuItemCache) go in capture order.</summary>
         public int StaticsCount => _statics.Count;
@@ -500,24 +563,25 @@ namespace ClassicUO.Game.Scenes
 
         /// <summary>GPU world: items, mobiles and corpses (extracts) and multis (their views) go to the world pass (land and statics are baked).
         /// <paramref name="cached"/>: the scene whose cached ground items join the statics list's capture.</summary>
-        public int CaptureRenderLists(UltimaBatcher2D batcher, sbyte maxGroundZ, GpuWorldRenderer gpu, GameScene cached = null)
+        internal int CaptureRenderLists<TSubmission>(UltimaBatcher2D batcher, sbyte maxGroundZ, GpuWorldRenderer gpu, GameScene cached = null)
+            where TSubmission : struct
         {
             gpu.LateOpaqueFirst = HasWorldEffects(_effects, _transparentObjects);
-            int done = CaptureRenderList(batcher, _statics, maxGroundZ, gpu, cached, true);
+            int done = CaptureRenderList<TSubmission>(batcher, _statics, maxGroundZ, gpu, cached, true);
             CaptureStaticsIndex = -1;
 
-            return done + CaptureRenderList(batcher, _animations, maxGroundZ, gpu, null, false) +
-                   CaptureRenderList(batcher, _transparentObjects, maxGroundZ, gpu, null, false);
+            return done + CaptureRenderList<TSubmission>(batcher, _animations, maxGroundZ, gpu, null, false) +
+                   CaptureRenderList<TSubmission>(batcher, _transparentObjects, maxGroundZ, gpu, null, false);
         }
 
         /// <summary>CUO_GPU_ITEM_CHECK (E12): <see cref="DrawDeferredRenderLists"/>' effects, captured only.</summary>
-        internal int CaptureEffectsOnly(UltimaBatcher2D batcher, sbyte maxGroundZ, GpuWorldRenderer gpu)
+        internal int CaptureEffectsOnly<TSubmission>(UltimaBatcher2D batcher, sbyte maxGroundZ, GpuWorldRenderer gpu) where TSubmission : struct
         {
             int result = 0;
 
             foreach (var obj in _effects)
             {
-                if (obj.Z <= maxGroundZ && obj is GameEffect effect && gpu.DrawEffect(batcher, effect, obj.CalculateDepthZ()))
+                if (obj.Z <= maxGroundZ && obj is GameEffect effect && gpu.SubmitEffect<TSubmission>(batcher, effect, obj.CalculateDepthZ()))
                 {
                     result++;
                 }
@@ -528,7 +592,8 @@ namespace ClassicUO.Game.Scenes
 
         /// <summary>GPU world: effects (into the world pass; lightning through FNA over it) and what FNA draws over the world
         /// pass (object handles).</summary>
-        public int DrawDeferredRenderLists(UltimaBatcher2D batcher, sbyte maxGroundZ, GpuWorldRenderer gpu)
+        internal int DrawDeferredRenderLists<TSubmission>(UltimaBatcher2D batcher, sbyte maxGroundZ, GpuWorldRenderer gpu)
+            where TSubmission : struct
         {
             int result = 0;
             long fxStamp = FrameStats.Stamp();
@@ -543,7 +608,7 @@ namespace ClassicUO.Game.Scenes
                 }
 
                 // the list holds GameEffects only (Add)
-                if (gpu.DrawEffect(batcher, Unsafe.As<GameEffect>(obj), obj.CalculateDepthZ()))
+                if (gpu.SubmitEffect<TSubmission>(batcher, Unsafe.As<GameEffect>(obj), obj.CalculateDepthZ()))
                 {
                     result++;
                 }
@@ -560,7 +625,8 @@ namespace ClassicUO.Game.Scenes
             return result;
         }
 
-        private static int CaptureRenderList(UltimaBatcher2D batcher, List<GameObject> renderList, sbyte maxGroundZ, GpuWorldRenderer gpu, GameScene cached, bool statics)
+        private static int CaptureRenderList<TSubmission>(UltimaBatcher2D batcher, List<GameObject> renderList, sbyte maxGroundZ, GpuWorldRenderer gpu, GameScene cached, bool statics)
+            where TSubmission : struct
         {
             int done = 0;
             // FrameStats: time runs of one object kind (a clock read per object cost about 0.5 ms per frame with 20,000
@@ -577,7 +643,7 @@ namespace ClassicUO.Game.Scenes
                 if (i >= nextCached)
                 {
                     stamp = FrameStats.AddSince(runPhase, stamp);
-                    done += cached.EmitGpuItemRuns(gpu, i);
+                    done += cached.EmitGpuItemRuns<TSubmission>(gpu, i);
                     stamp = FrameStats.AddSince(FramePhase.PrepCaptureCached, stamp);
                     nextCached = cached.GpuItemNextInsert;
                 }
@@ -618,7 +684,7 @@ namespace ClassicUO.Game.Scenes
                     FrameStats.Inc(mobile ? FrameCounter.CaptureMobiles : item ? FrameCounter.CaptureItems : FrameCounter.CaptureOther);
                 }
 
-                if (gpu.DrawObject(batcher, obj, obj.CalculateDepthZ()))
+                if (gpu.SubmitObject<TSubmission>(batcher, obj, obj.CalculateDepthZ()))
                 {
                     done++;
                 }
@@ -630,6 +696,9 @@ namespace ClassicUO.Game.Scenes
         }
 
         private static int DrawMeshLayer(UltimaBatcher2D batcher, MeshLayer layer)
+            => DrawMeshLayer<OrdinarySubmission>(batcher, layer);
+
+        private static int DrawMeshLayer<TSubmission>(UltimaBatcher2D batcher, MeshLayer layer) where TSubmission : struct
         {
             if (layer.VisibleSpriteCount == 0 || layer.VertexBuffer == null || layer.VertexBuffer.IsDisposed)
                 return 0;
@@ -642,16 +711,27 @@ namespace ClassicUO.Game.Scenes
             batcher.GraphicsDevice.SetVertexBuffer(layer.VertexBuffer);
             batcher.GraphicsDevice.Indices = indexBuffer;
 
+#if CUO_DEVTOOLS
+            if (typeof(TSubmission) != typeof(OrdinarySubmission)) UltimaBatcher2D.LandBatchCheck.BeginMesh(layer);
+#endif
             for (int i = 0; i < layer.VisibleRunCount; i++)
             {
                 ref var run = ref layer.VisibleRuns[i];
-                batcher.DrawDirectIndexed(run.Texture, run.Start * 6, run.Count * 2, layer.Count * 4);
+                if (typeof(TSubmission) != typeof(OrdinarySubmission)) batcher.DrawDirectIndexedLand(run.Texture, run.Start * 6, run.Count * 2, layer.Count * 4);
+                else batcher.DrawDirectIndexed(run.Texture, run.Start * 6, run.Count * 2, layer.Count * 4);
             }
 
+#if CUO_DEVTOOLS
+            if (typeof(TSubmission) != typeof(OrdinarySubmission)) UltimaBatcher2D.LandBatchCheck.EndMesh();
+#endif
             return layer.VisibleSpriteCount;
         }
 
         private static int DrawRenderList(UltimaBatcher2D batcher, List<GameObject> renderList, sbyte maxGroundZ)
+            => DrawRenderList<OrdinarySubmission>(batcher, renderList, maxGroundZ);
+
+        private static int DrawRenderList<TSubmission>(UltimaBatcher2D batcher, List<GameObject> renderList, sbyte maxGroundZ)
+            where TSubmission : struct
         {
             int done = 0;
 
@@ -662,9 +742,22 @@ namespace ClassicUO.Game.Scenes
                     float depth = obj.CalculateDepthZ();
                     // clip-4: the land views' shapes with depth_model on (nothing with it off)
                     LegacyGeoDepth.BeginView(batcher, obj);
+                    if (typeof(TSubmission) == typeof(LandSubmission) && obj is Land land)
+                    {
+                        bool corners = land.IsStretched && Client.Game.UO.Texmaps.GetTexmap(Client.Game.UO.FileManager.TileData.LandData[land.Graphic].TexID).Texture != null;
+                        batcher.BeginLandTile(land.X + land.Y, land.IsStretched && !corners ? 0 : land.Z,
+                            (land.X + land.Y) * 22 - 4 * land.Z - 22 - land.RealScreenPosition.Y, corners);
+                    }
                     int queued = UltimaBatcher2D.CollectFrameStats ? batcher.SpritesQueued : 0;
+#if CUO_DEVTOOLS
+                    if (typeof(TSubmission) != typeof(OrdinarySubmission)) LandClipCheck.BeginObject(obj);
+#endif
                     bool drawn = obj.Draw(batcher, obj.RealScreenPosition.X, obj.RealScreenPosition.Y, depth);
                     batcher.EndGeo();
+                    if (typeof(TSubmission) == typeof(LandSubmission)) batcher.EndLandAnchor();
+#if CUO_DEVTOOLS
+                    if (typeof(TSubmission) != typeof(OrdinarySubmission)) LandClipCheck.EndObject();
+#endif
 
                     if (UltimaBatcher2D.CollectFrameStats)
                     {
@@ -683,17 +776,22 @@ namespace ClassicUO.Game.Scenes
 
         internal static int DrawWorldEffectsAndTransparency(UltimaBatcher2D batcher,
             List<GameObject> effects, List<GameObject> transparentObjects, sbyte maxGroundZ, GameScene cached = null)
+            => DrawWorldEffectsAndTransparency<OrdinarySubmission>(batcher, effects, transparentObjects, maxGroundZ, cached);
+
+        internal static int DrawWorldEffectsAndTransparency<TSubmission>(UltimaBatcher2D batcher,
+            List<GameObject> effects, List<GameObject> transparentObjects, sbyte maxGroundZ, GameScene cached = null)
+            where TSubmission : struct
         {
             if (!HasWorldEffects(effects, transparentObjects))
             {
-                return DrawWorldRenderListPass(batcher, transparentObjects, maxGroundZ, null, cached);
+                return DrawWorldRenderListPass<TSubmission>(batcher, transparentObjects, maxGroundZ, null, cached);
             }
 
             // Option A: stable opaque-body order, then stable no-write/translucent order.
             // Each pass is linear; no depth-dependent prefix or effect-list searches.
-            return DrawWorldRenderListPass(batcher, transparentObjects, maxGroundZ, true, cached) +
-                   DrawEffectRenderList(batcher, effects, maxGroundZ) +
-                   DrawWorldRenderListPass(batcher, transparentObjects, maxGroundZ, false, cached);
+            return DrawWorldRenderListPass<TSubmission>(batcher, transparentObjects, maxGroundZ, true, cached) +
+                   DrawEffectRenderList<TSubmission>(batcher, effects, maxGroundZ) +
+                   DrawWorldRenderListPass<TSubmission>(batcher, transparentObjects, maxGroundZ, false, cached);
         }
 
         private static bool HasWorldEffects(List<GameObject> effects, List<GameObject> transparentObjects)
@@ -706,6 +804,10 @@ namespace ClassicUO.Game.Scenes
 
         // the Legacy world's effect list (GameEffects only: Add) through EffectSpriteSink
         private static int DrawEffectRenderList(UltimaBatcher2D batcher, List<GameObject> renderList, sbyte maxGroundZ)
+            => DrawEffectRenderList<OrdinarySubmission>(batcher, renderList, maxGroundZ);
+
+        private static int DrawEffectRenderList<TSubmission>(UltimaBatcher2D batcher, List<GameObject> renderList, sbyte maxGroundZ)
+            where TSubmission : struct
         {
             if (renderList.Count == 0)
             {
@@ -728,11 +830,19 @@ namespace ClassicUO.Game.Scenes
 #endif
                     int queued = UltimaBatcher2D.CollectFrameStats ? batcher.SpritesQueued : 0;
 
-                    if (obj.Z <= maxGroundZ && EffectSpriteSink.DrawLegacy(batcher, Unsafe.As<GameEffect>(obj), obj.CalculateDepthZ()))
+#if CUO_DEVTOOLS
+                    if (typeof(TSubmission) != typeof(OrdinarySubmission)) LandClipCheck.BeginObject(obj);
+#endif
+                    if (obj.Z <= maxGroundZ && (typeof(TSubmission) == typeof(LandSubmission)
+                        ? EffectSpriteSink.DrawLegacyLand(batcher, Unsafe.As<GameEffect>(obj), obj.CalculateDepthZ())
+                        : EffectSpriteSink.DrawLegacy<TSubmission>(batcher, Unsafe.As<GameEffect>(obj), obj.CalculateDepthZ())))
                     {
                         done++;
                     }
 
+#if CUO_DEVTOOLS
+                    if (typeof(TSubmission) != typeof(OrdinarySubmission)) LandClipCheck.EndObject();
+#endif
                     if (UltimaBatcher2D.CollectFrameStats)
                     {
                         CountSprites(batcher, obj, queued);
@@ -753,6 +863,11 @@ namespace ClassicUO.Game.Scenes
 
         private static int DrawWorldRenderListPass(UltimaBatcher2D batcher, List<GameObject> renderList,
             sbyte maxGroundZ, bool? opaquePass, GameScene cached = null, bool residentRuns = false)
+            => DrawWorldRenderListPass<OrdinarySubmission>(batcher, renderList, maxGroundZ, opaquePass, cached, residentRuns);
+
+        private static int DrawWorldRenderListPass<TSubmission>(UltimaBatcher2D batcher, List<GameObject> renderList,
+            sbyte maxGroundZ, bool? opaquePass, GameScene cached = null, bool residentRuns = false)
+            where TSubmission : struct
         {
             int done = 0;
             // the draws don't change the list (the List enumerator this loop used would have thrown)
@@ -764,7 +879,7 @@ namespace ClassicUO.Game.Scenes
             {
                 for (int i = 0; i <= list.Length; i++)
                 {
-                    if (emitResidentRuns) done += cached.EmitLegacyItemRuns(batcher, i);
+                    if (emitResidentRuns) done += cached.EmitLegacyItemRuns<TSubmission>(batcher, i);
                     if (i == list.Length) break;
                     GameObject obj = list[i];
                     float depth = obj.CalculateDepthZ();
@@ -801,6 +916,9 @@ namespace ClassicUO.Game.Scenes
 #if CUO_DEVTOOLS
                     if (obj is Item item && obj.Z <= maxGroundZ) cached?.LegacyItemCheckSubmit(item, residentRuns ? i : -1, false);
 #endif
+#if CUO_DEVTOOLS
+                    if (typeof(TSubmission) != typeof(OrdinarySubmission)) LandClipCheck.BeginObject(obj);
+#endif
                     bool drawn = false;
                     if (obj.Z <= maxGroundZ)
                     {
@@ -808,15 +926,28 @@ namespace ClassicUO.Game.Scenes
                         {
                             // Shadows keep their key; preparing their unused shape would repeat the tile's Land scan.
                             if (opaquePass == true) LegacyGeoDepth.BeginView(batcher, obj);
-                            drawn = ((Static)obj).DrawParts(batcher, obj.RealScreenPosition.X, obj.RealScreenPosition.Y,
-                                depth, opaquePass == false, opaquePass == true);
-                            if (opaquePass == true) batcher.EndGeo();
+                            if (typeof(TSubmission) == typeof(LandSubmission)) batcher.BeginLandAnchor(opaquePass == false ? LandSurfaceClip.ShadowCasterAnchor(obj) : LandSurfaceClip.Anchor(obj));
+                            try
+                            {
+                                drawn = ((Static)obj).DrawParts(batcher, obj.RealScreenPosition.X, obj.RealScreenPosition.Y,
+                                    depth, opaquePass == false, opaquePass == true);
+                            }
+                            finally
+                            {
+                                if (opaquePass == true) batcher.EndGeo();
+                                if (typeof(TSubmission) == typeof(LandSubmission)) batcher.EndLandAnchor();
+                            }
                         }
                         else
                         {
-                            drawn = LegacySpriteSink.Draw(batcher, obj, depth);
+                            drawn = typeof(TSubmission) == typeof(LandSubmission)
+                                ? LegacySpriteSink.DrawLand(batcher, obj, depth)
+                                : LegacySpriteSink.Draw<TSubmission>(batcher, obj, depth);
                         }
                     }
+#if CUO_DEVTOOLS
+                    if (typeof(TSubmission) != typeof(OrdinarySubmission)) LandClipCheck.EndObject();
+#endif
                     if (drawn && !(splitStatic && opaquePass == true))
                     {
                         done++;
