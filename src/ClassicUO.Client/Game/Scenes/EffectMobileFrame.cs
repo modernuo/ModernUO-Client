@@ -135,7 +135,10 @@ internal sealed class EffectMobileFrame
         {
             if (entry.Mode == HueMode.Shadow) continue;
             float depth = (MathF.Round(anchor * 100) + unchecked((int)(entry.Depth >> 7) - (int)(EffectMobileOrder.Key(anchor, tileX, 7) >> 7))) / 100f;
-            Add(ref _strips, ref _stripCount, new EffectOrderPiece(new Rectangle(entry.X - offX, entry.Y - offY, entry.Width, entry.Height), depth, tileX, 7, owner, anchor));
+            int shear = (entry.Flags & SpriteInstance.FlagDeform) != 0 ? (sbyte)(entry.Corners >> 16) : 0;
+            var bounds = new Rectangle(entry.X - offX + Math.Min(0, shear), entry.Y - offY,
+                entry.Width + Math.Abs(shear), entry.Height);
+            Add(ref _strips, ref _stripCount, new EffectOrderPiece(bounds, depth, tileX, 7, owner, anchor));
         }
     }
 
@@ -146,6 +149,18 @@ internal sealed class EffectMobileFrame
             if ((int)s.Hue.Y == ShaderHueTranslator.SHADER_SHADOW || s.Hue.Z <= 0 || s.Id >= frames.Length) continue;
             ref readonly var sp = ref frames[s.Id].Sprite;
             if (!sp.Present) continue;
+            if ((s.Flags & DynamicSpriteFlags.Sitted) != 0)
+            {
+                // Legacy draws untrimmed atlas sections: the upper edge shifts eight pixels,
+                // the middle shears back and the legs stay at the original x.
+                float bottom = Math.Max(s.SitMod.X, Math.Max(s.SitMod.Y, s.SitMod.Z));
+                if (bottom <= 0) continue;
+                bool shifted = s.SitMod.X != 0 || s.SitMod.Y != 0;
+                var seated = new Rectangle(s.X - (shifted && s.Flipped ? 8 : 0), s.Y,
+                    sp.OrigW + (shifted ? 8 : 0), (int)MathF.Ceiling(sp.OrigH * bottom));
+                Add(ref _strips, ref _stripCount, new EffectOrderPiece(seated, s.Depth, s.ObjX, s.Rank, owner, anchor));
+                continue;
+            }
             int y0 = Math.Max(s.SrcY, sp.TrimY), y1 = Math.Min(s.SrcY + s.SrcH, sp.TrimY + sp.H);
             int x0 = Math.Max(0, (int)sp.TrimX), x1 = Math.Min(sp.OrigW, sp.TrimX + sp.W);
             if (x1 <= x0 || y1 <= y0) continue;
