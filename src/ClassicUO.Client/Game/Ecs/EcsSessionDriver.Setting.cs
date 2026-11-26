@@ -23,6 +23,13 @@ namespace ClassicUO.Game
                 return false;
             }
 
+            if (args[0] == "effects_freeze")
+            {
+                if (args.Length > 1) AnimFreeze.Effects = args[1] is "1" or "on" or "true";
+                Log.Info($"[ECS] driver: setting effects_freeze = {(AnimFreeze.Effects ? "on" : "off")}");
+                return true;
+            }
+
             if (args[0] == "anim_freeze")
             {
                 // not a settings.json key: the developer-only animation freeze (AnimFreeze)

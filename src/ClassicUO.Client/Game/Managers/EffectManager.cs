@@ -47,6 +47,9 @@ namespace ClassicUO.Game.Managers
 
         public void Update()
         {
+#if CUO_DEVTOOLS
+            if (AnimFreeze.Effects) return;
+#endif
             _playerResolved = false;
             bool track = Loop.VisualDue.Tracking;
 

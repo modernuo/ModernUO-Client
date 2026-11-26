@@ -1168,6 +1168,7 @@ namespace ClassicUO
 
             json.Append("}");
 #if CUO_DEVTOOLS
+            ClassicUO.Rendering.Diagnostics.FrameWorkTiming.Append(sb, json, _phase[(int)FramePhase.Frame], _phase[(int)FramePhase.Present], _phase[(int)FramePhase.Update], _phase[(int)FramePhase.Draw], n, _sortScratch, On);
             if (AllocPhases)
             {
                 json.Append(",\"alloc_phases\":{");
@@ -1270,7 +1271,7 @@ namespace ClassicUO
             sb.Append(inv, $"  frame max {frameMax:0.00} ms, hitches >8 ms {hitch8}, >16 ms {hitch16}; without Present: max {cpuMax:0.00} ms, >8 ms {cpuHitch8}, >16 ms {cpuHitch16}; worst frame: {topFrame}\n");
             sb.Append(inv, $"  Update+Draw max {workMax:0.00} ms, >8 ms {workHitch8}, >16 ms {workHitch16}; worst: {topWork}\n");
             json.Append(inv, $",\"frame_max\":{frameMax:0.000},\"hitch8\":{hitch8},\"hitch16\":{hitch16},\"cpu_max\":{cpuMax:0.000},\"cpu_hitch8\":{cpuHitch8},\"cpu_hitch16\":{cpuHitch16},\"worst\":\"{topFrame}\"");
-            json.Append(inv, $",\"anim_freeze\":{(Game.AnimFreeze.On ? "true" : "false")}");
+            json.Append(inv, $",\"effects_freeze\":{(Game.AnimFreeze.Effects ? "true" : "false")},\"anim_freeze\":{(Game.AnimFreeze.On ? "true" : "false")}");
             json.Append(inv, $",\"work_max\":{workMax:0.000},\"work_hitch8\":{workHitch8},\"work_hitch16\":{workHitch16},\"worst_work\":\"{topWork}\"");
 
             json.Append(",\"counts\":{");

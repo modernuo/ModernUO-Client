@@ -69,7 +69,7 @@ public struct SpriteDebugInfo
 ///   world.Render(target, w, h, format, load);    // records + submits its own command buffer
 /// </code>
 /// Overrides, dynamic sprites, z hiding and the circle of transparency are cleared after each Render.</summary>
-public sealed unsafe class WorldRenderer : IDisposable
+public sealed unsafe partial class WorldRenderer : IDisposable
 {
     /// <summary>The pack and facet being streamed; replaced by <see cref="ChangeFacet"/>.</summary>
     public PackSet Pack { get; private set; }
@@ -120,6 +120,7 @@ public sealed unsafe class WorldRenderer : IDisposable
     uint _zFlags;
     int _cotZ;
     float _cotX, _cotY, _cotR;
+    bool _cotGradient;
     ushort _tintHue;
     ushort _rangeHue;
     int _rangeX, _rangeY, _rangeDist;
@@ -551,8 +552,9 @@ public sealed unsafe class WorldRenderer : IDisposable
     /// <summary>Circle of transparency (ClassicUO's shader mode) for this frame: centre and radius in target pixels,
     /// <paramref name="z"/> = the player's z + 5 (Static.TransparentTest). Applies to baked statics that pass the test and
     /// to dynamic sprites with <see cref="SpriteInstance.LightCot"/>.</summary>
-    public void SetCircleOfTransparency(float centerX, float centerY, float radius, int z)
+    public void SetCircleOfTransparency(float centerX, float centerY, float radius, int z, bool gradient = false)
     {
+        _cotGradient = gradient;
         _cotX = centerX;
         _cotY = centerY;
         _cotR = radius;
@@ -607,10 +609,7 @@ public sealed unsafe class WorldRenderer : IDisposable
     {
         if (_cotR <= 0 || (inst.Flags & SpriteInstance.FlagLit) != 0) return false;
         if ((inst.Flags & SpriteInstance.FlagZTest) == 0) return (inst.Light & SpriteInstance.LightCot) != 0;
-        if ((inst.Flags & SpriteInstance.FlagStretch) != 0) return false;
-        int z = (sbyte)inst.Corners, height = (int)(inst.Corners >> 8 & 0xFF);
-        uint zb = inst.Corners >> 16 & 0xFF;
-        return (zb & (SpriteInstance.ZLand | SpriteInstance.ZNoCot)) == 0 && z > _cotZ - height && (z <= _cotZ || (zb & SpriteInstance.ZCotCapable) != 0);
+        return CotGradient.BakedEligible(inst, _cotZ, _maxZ, (_zFlags & 2) != 0, _cotGradient);
     }
 
     void AddOverride(int x, int y, int z, int graphic, bool isStatic, int alpha, bool hidden, ushort highlightHue, bool forceShow)
@@ -682,6 +681,8 @@ public sealed unsafe class WorldRenderer : IDisposable
         set => Renderer.ClearColor = value;
     }
 
+
+
     Renderer.FrameInput BuildFrame()
     {
         if (!_prepared) throw new InvalidOperationException("Prepare before Render");
@@ -728,7 +729,7 @@ public sealed unsafe class WorldRenderer : IDisposable
                 }
                 if (d.Alpha == 0) continue;
                 // translucent, or opaque with a circle-of-transparency ring to blend (the shader discards the rest)
-                if (!d.Translucent && !(cot && (d.Light & SpriteInstance.LightCot) != 0 && InCotRect(d))) continue;
+                if (!d.Translucent && !(cot && CotApplies(d) && InCotRect(d))) continue;
                 AddTrans(SortKey(d.Depth, _dynFirst + (uint)i));
                 if (TranslucentRunBlend(d.Blend, d.Mode, LateOpaqueFirst, d.Depth, cameraDepth, geo) != InstanceBlend.Normal) ownBlend++;
             }
@@ -885,7 +886,7 @@ public sealed unsafe class WorldRenderer : IDisposable
                 DepthScale = Renderer.DepthScale,
                 LateOpaqueFirst = LateOpaqueFirst ? 1u : 0u,
                 MaxZ = _maxZ, MaxGroundZ = _maxGroundZ, ZFlags = _zFlags,
-                CotZ = _cotZ, CotCenterX = _cotX, CotCenterY = _cotY, CotRadius = _cotR,
+                CotZ = _cotZ, CotCenterX = _cotX, CotCenterY = _cotY, CotRadius = _cotR, CotGradient = _cotGradient ? 1u : 0u,
                 TintRow = _tintHue != 0 && _tintHue - 1 < Pack.HueCount ? _tintHue : 0u,
                 WaterScaleX = _waterX, WaterScaleY = _waterY,
                 RangeTintRow = _rangeHue != 0 && _rangeHue - 1 < Pack.HueCount ? _rangeHue : 0u,
@@ -972,12 +973,16 @@ public sealed unsafe class WorldRenderer : IDisposable
         fi.Hold = _jumped;
         GrowInstancesIfNeeded(fi.StreamOnly || _jumped);
         bool ok = Renderer.RenderFrame(ref fi);
+#if CUO_DEVTOOLS
+        CotSubmissionCheck.Observe(this, in fi, ok);
+#endif
         for (int i = 0; i < _ovUsedCount; i++) _ovTable[_ovUsed[i]] = default;
         _ovUsedCount = 0;
         _pending.Clear();
         _dynCount = 0;
         _zFlags = 0;
         _cotR = 0;
+        _cotGradient = false;
         _tintHue = 0;
         _rangeHue = 0;
         ScreenshotPath = null;

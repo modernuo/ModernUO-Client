@@ -17,6 +17,23 @@ namespace ClassicUO.UnitTests.Renderer
     {
         private const string Regenerate = "dotnet build src/Uo.Render -p:CompileShaders=true (docs/dev/runbook.md, Shader toolchain)";
 
+        [Theory]
+        [InlineData(0u, 0u, 0u)]
+        [InlineData(1u, 0u, 1u)]
+        [InlineData(0u, 1u, 2u)]
+        [InlineData(1u, 1u, 3u)]
+        public void FrameModesShareTheFinalUniformWord(uint opaqueFirst, uint gradient, uint encoded)
+        {
+            var uniforms = new global::Uo.Render.FrameUniforms { LateOpaqueFirst = opaqueFirst, CotGradient = gradient };
+            Assert.Equal(160, System.Runtime.InteropServices.Marshal.SizeOf<global::Uo.Render.FrameUniforms>());
+            Assert.Equal(156, System.Runtime.InteropServices.Marshal.OffsetOf<global::Uo.Render.FrameUniforms>("WorldModes").ToInt32());
+            Assert.Equal(encoded, uniforms.WorldModes);
+            uniforms.LateOpaqueFirst = 1u - opaqueFirst;
+            Assert.Equal(gradient, uniforms.CotGradient);
+            uniforms.CotGradient = 1u - gradient;
+            Assert.Equal(1u - opaqueFirst, uniforms.LateOpaqueFirst);
+        }
+
         [Fact]
         public void CompiledShaders_MatchTheirSource()
         {
