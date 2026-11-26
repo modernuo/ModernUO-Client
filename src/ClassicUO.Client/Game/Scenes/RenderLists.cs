@@ -480,6 +480,7 @@ namespace ClassicUO.Game.Scenes
         /// <paramref name="cached"/>: the scene whose cached ground items join the statics list's capture.</summary>
         public int CaptureRenderLists(UltimaBatcher2D batcher, sbyte maxGroundZ, GpuWorldRenderer gpu, GameScene cached = null)
         {
+            gpu.LateOpaqueFirst = HasWorldEffects(_effects, _transparentObjects);
             int done = CaptureRenderList(batcher, _statics, maxGroundZ, gpu, cached, true);
             CaptureStaticsIndex = -1;
 

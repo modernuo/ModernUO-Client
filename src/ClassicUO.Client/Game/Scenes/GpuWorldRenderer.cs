@@ -46,6 +46,7 @@ namespace ClassicUO.Game.Scenes
         // clip-2: depth_model at BeginFrame; captured multis and statics carry the shape bits only then
         private bool _geo;
         private bool _shadowOnly;
+        internal bool LateOpaqueFirst { get; set; }
         private bool _wobble;
         private int _offsetX, _offsetY;
         private int _failedFacet = -1;
@@ -308,6 +309,7 @@ namespace ClassicUO.Game.Scenes
 
         public void BeginFrame()
         {
+            LateOpaqueFirst = false;
             _dynamicCount = 0;
             _object = null;
             _geo = DepthModel.On;
@@ -978,6 +980,7 @@ namespace ClassicUO.Game.Scenes
             }
 
             _world.DynamicCount = n;
+            _world.LateOpaqueFirst = LateOpaqueFirst;
 
             bool ok = streamOnly
                 ? _world.Stream()

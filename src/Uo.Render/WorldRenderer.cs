@@ -507,6 +507,8 @@ public sealed unsafe class WorldRenderer : IDisposable
     /// drop <see cref="GeoDepth.WetDrop"/> instead of <see cref="GeoDepth.FlatDrop"/> (<see cref="FrameUniforms.DepthModelWet"/>).
     /// The bit is baked with the shape bits either way, so a flip needs no rebake.</summary>
     public bool WetSurfaceDepth;
+    /// <summary>Legacy option A is active this frame. Late dynamic translucency accepts opaque primary-depth ties.</summary>
+    public bool LateOpaqueFirst;
 
     /// <summary>Times <see cref="GeometricDepth"/> flipped and rebaked the chunks.</summary>
     public int GeoRebakes;
@@ -726,7 +728,7 @@ public sealed unsafe class WorldRenderer : IDisposable
                 // translucent, or opaque with a circle-of-transparency ring to blend (the shader discards the rest)
                 if (!d.Translucent && !(cot && (d.Light & SpriteInstance.LightCot) != 0 && InCotRect(d))) continue;
                 AddTrans(SortKey(d.Depth, _dynFirst + (uint)i));
-                if (TranslucentRunBlend(d.Blend) != InstanceBlend.Normal) ownBlend++;
+                if (TranslucentRunBlend(d.Blend, d.Mode, LateOpaqueFirst) != InstanceBlend.Normal) ownBlend++;
             }
             _table[chunkCount].First = _dynFirst;
             _table[chunkCount].Prefix = (uint)instances;
@@ -837,8 +839,9 @@ public sealed unsafe class WorldRenderer : IDisposable
             for (int i = 0; i < _transCount; i++)
             {
                 uint gi = _trans[i] - _dynFirst;
-                var b = gi < (uint)_dynCount ? _dynamic[gi].Blend : InstanceBlend.Normal;
-                b = TranslucentRunBlend(b);
+                var b = gi < (uint)_dynCount
+                    ? TranslucentRunBlend(_dynamic[gi].Blend, _dynamic[gi].Mode, LateOpaqueFirst)
+                    : InstanceBlend.Normal;
                 if (runCount > 0 && _transRuns[runCount - 1].Blend == b) _transRuns[runCount - 1].Count++;
                 else _transRuns[runCount++] = new TransRun { Start = i, Count = 1, Blend = b };
             }
@@ -879,6 +882,7 @@ public sealed unsafe class WorldRenderer : IDisposable
                 FormatFlags = FormatFlagsOverride >= 0 ? (uint)FormatFlagsOverride : PageFormats.ShaderFlags(Pack.Format),
                 GrayTolerance = (GrayToleranceOverride >= 0 ? GrayToleranceOverride : PageFormats.Bc7GrayTolerance) / 255f,
                 DepthScale = Renderer.DepthScale,
+                LateOpaqueFirst = LateOpaqueFirst ? 1u : 0u,
                 MaxZ = _maxZ, MaxGroundZ = _maxGroundZ, ZFlags = _zFlags,
                 CotZ = _cotZ, CotCenterX = _cotX, CotCenterY = _cotY, CotRadius = _cotR,
                 TintRow = _tintHue != 0 && _tintHue - 1 < Pack.HueCount ? _tintHue : 0u,
@@ -910,8 +914,9 @@ public sealed unsafe class WorldRenderer : IDisposable
     public int TranslucentListGrowths;
 
     // Preserve effect identity even when its colour factors match ordinary alpha: its depth comparison differs.
-    static InstanceBlend TranslucentRunBlend(InstanceBlend blend)
-        => blend == InstanceBlend.Screen ? InstanceBlend.NormalOrdered : blend;
+    static InstanceBlend TranslucentRunBlend(InstanceBlend blend, HueMode mode, bool opaqueFirst)
+        => blend == InstanceBlend.Screen || (opaqueFirst && mode != HueMode.Shadow && blend == InstanceBlend.Normal)
+            ? InstanceBlend.NormalOrdered : blend;
 
     internal static ulong SortKey(uint depth, uint gi) => (ulong)depth << 32 | (uint.MaxValue - gi);
 

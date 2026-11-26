@@ -148,10 +148,15 @@ public sealed class GpuLegacyDepthParityTests : IDisposable
         return Vector3.Transform(new Vector3(0, 0, r.Legacy.Depth), matrix).Z;
     }
 
-    private static float GpuWindow(Resolved r, float cameraSum)
+    private static float GpuWindow(Resolved r, float cameraSum, bool opaqueFirst = false)
     {
         // sprite.hlsl VSMain, key mode: signed camera-relative key, then saturate.
-        int relative = unchecked((int)(r.Gpu.Depth - BakeJob.CameraDepthKey(cameraSum)));
+        var instance = r.Gpu;
+        uint key = instance.Depth;
+        if ((instance.Translucent || (instance.Light & SpriteInstance.LightCot) != 0) && instance.Mode != HueMode.Shadow
+            && (instance.Blend != InstanceBlend.Normal || (opaqueFirst && (instance.Flags & SpriteInstance.FlagZTest) == 0)))
+            key |= 127u;
+        int relative = unchecked((int)(key - BakeJob.CameraDepthKey(cameraSum)));
         return Math.Clamp(.5f - relative * Uo.Render.Renderer.DepthScale, 0f, 1f);
     }
 
@@ -161,6 +166,170 @@ public sealed class GpuLegacyDepthParityTests : IDisposable
             .GetMethod("UsesInclusiveDepth", BindingFlags.NonPublic | BindingFlags.Static)!
             .Invoke(null, new object[] { translucent, effect })!;
         return inclusive ? depth <= stored : depth < stored;
+    }
+
+    private static InstanceBlend RunBlend(SpriteInstance sprite, bool opaqueFirst) =>
+        (InstanceBlend)typeof(WorldRenderer).GetMethod("TranslucentRunBlend", BindingFlags.NonPublic | BindingFlags.Static)!
+            .Invoke(null, new object[] { sprite.Blend, sprite.Mode, opaqueFirst })!;
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void GpuOptionADiscoveryUsesBothListsEvenWhenEffectsAreClipped(bool late)
+    {
+        using var seam = EffectSeam();
+        var lists = new RenderLists();
+        lists.Add(TestEffect(), late);
+        var gpu = (GpuWorldRenderer)RuntimeHelpers.GetUninitializedObject(typeof(GpuWorldRenderer));
+        lists.CaptureRenderLists(TestBatcher(), sbyte.MinValue, gpu);
+        Assert.True(gpu.LateOpaqueFirst);
+        new RenderLists().CaptureRenderLists(TestBatcher(), sbyte.MinValue, gpu);
+        Assert.False(gpu.LateOpaqueFirst);
+    }
+
+    [Fact]
+    public void OptionACircleRingKeepsItsOpaqueInstanceAndAcceptsOpaqueTies()
+    {
+        var body = Item("cot body", 100, 100);
+        var instance = body.Gpu;
+        instance.SetLightBits(SpriteInstance.LightCot);
+        Assert.False(instance.Translucent);
+        Assert.Equal(InstanceBlend.NormalOrdered, RunBlend(instance, true));
+        Assert.Equal(InstanceBlend.Normal, RunBlend(instance, false));
+        Assert.False(instance.Translucent); // choosing a run must preserve the opaque/hole and translucent/ring split
+        var opaque = Item("opaque", 101, 99);
+        Assert.True(GpuAccepts(GpuWindow(body with { Gpu = instance }, 200, true), GpuWindow(opaque, 200), true, true));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RealGpuStaticViewCapturesTheLateTranslucentBodyAndStrictShadow(bool spectral)
+    {
+        using var seam = EffectSeam(profile: true);
+        ProfileManager.CurrentProfile.ShadowsEnabled = true;
+        ProfileManager.CurrentProfile.ShadowsStatics = true;
+        var world = new World();
+        world.CreatePlayer(0x100, Array.Empty<SkillEntry>());
+        seam.Game.UO.FileManager.TileData.StaticData[0x0E75].Flags = TileFlag.Foliage;
+        var st = new Static(world) { Graphic = 0x0E75, Hue = spectral ? (ushort)0x4001 : (ushort)0,
+            AlphaHue = spectral ? (byte)255 : (byte)178, X = 100, Y = 100 };
+        var pack = (PackSet)RuntimeHelpers.GetUninitializedObject(typeof(PackSet));
+        typeof(PackSet).GetField("Sprites")!.SetValue(pack, _tables.Sprites);
+        var gpu = (GpuWorldRenderer)RuntimeHelpers.GetUninitializedObject(typeof(GpuWorldRenderer));
+        foreach (var (name, value) in new (string, object)[] { ("_pack", pack), ("_dynamic", new SpriteInstance[4]) })
+            typeof(GpuWorldRenderer).GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(gpu, value);
+        var art = seam.Game.UO.Arts.GetArt(0x0E75);
+        PackSpriteMap.Register(art.Texture, art.UV, 0x4000 + 0x0E75);
+        try
+        {
+            Assert.True(gpu.DrawObject(TestBatcher(), st, st.CalculateDepthZ()));
+            var instances = gpu.DynamicInstances.ToArray();
+            Assert.Equal(2, instances.Length);
+            var shadow = instances.Single(s => s.Mode == HueMode.Shadow);
+            var body = instances.Single(s => s.Mode != HueMode.Shadow);
+            Assert.True(body.Translucent);
+            Assert.Equal(spectral ? HueMode.Spectral : HueMode.Normal, body.Mode);
+            if (!spectral) Assert.Equal((byte)178, body.Alpha);
+            Assert.Equal(InstanceBlend.NormalOrdered, RunBlend(body, true));
+            Assert.Equal(InstanceBlend.Normal, RunBlend(shadow, true));
+            var opaque = BakeSameTileStatics()[7];
+            Assert.Equal(opaque.Gpu.Depth >> 7, body.Depth >> 7);
+            var lateBody = opaque with { Gpu = body };
+            Assert.True(GpuAccepts(GpuWindow(lateBody, 200, true), GpuWindow(opaque, 200), true, true));
+            Assert.False(GpuAccepts(GpuWindow(opaque with { Gpu = shadow }, 200, true), GpuWindow(opaque, 200), true, false));
+        }
+        finally { PackSpriteMap.Unregister(art.Texture); }
+    }
+
+    [Theory]
+    [InlineData(0x4001, 255, false, true)]
+    [InlineData(0x4001, 255, true, true)]
+    [InlineData(0, 178, false, true)]
+    [InlineData(0, 178, true, false)]
+    [InlineData(0, 255, false, false)]
+    public void GpuBakedStaticFallsBackWhenItsLateBodyNeedsViewTranslucency(ushort hue, byte alpha, bool meshed, bool expected)
+    {
+        using var seam = EffectSeam(profile: true);
+        var world = new World();
+        world.CreatePlayer(0x100, Array.Empty<SkillEntry>());
+        var st = new Static(world) { Graphic = 0x0E75, Hue = hue, AlphaHue = alpha, InChunkMesh = meshed };
+        Assert.Equal(expected, (bool)typeof(GameScene).GetMethod("GpuNeedsStaticView", BindingFlags.NonPublic | BindingFlags.Static)!
+            .Invoke(null, new object[] { st })!);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(7)]
+    [InlineData(11)]
+    [InlineData(15)]
+    [InlineData(16)]
+    public void EqualPrimaryEffectBlendsOverOpaqueRegardlessOfPackedXTie(int dx)
+    {
+        int x = 100 + dx;
+        int ox = dx == 0 ? x : x + 1;
+        var opaque = Item("opaque", ox, 200 - ox, 2);
+        var effect = Effect("effect", x, 200 - x);
+        Assert.Equal(opaque.Legacy.Depth, effect.Legacy.Depth);
+        AssertEffectAcceptance(opaque, effect, true);
+        // One primary quantum behind must still fail; promotion cannot cross a D bucket.
+        AssertEffectAcceptance(opaque, Effect("behind", x, 200 - x, 1), false);
+        AssertEffectAcceptance(opaque, Effect("in front", x, 200 - x, 3), true);
+    }
+
+    [Theory]
+    [InlineData(false, 0)]
+    [InlineData(true, 0)]
+    [InlineData(false, 7)]
+    [InlineData(true, 7)]
+    [InlineData(false, 11)]
+    [InlineData(true, 11)]
+    [InlineData(false, 15)]
+    [InlineData(true, 15)]
+    public void OptionATranslucentBodyBlendsOverEqualPrimaryOpaque(bool spectral, int dx)
+    {
+        int x = 100 + dx;
+        int ox = dx == 0 ? x : x + 1;
+        var opaque = Item("opaque", ox, 200 - ox);
+        var body = Item("translucent", x, 200 - x, hue: spectral ? (ushort)0x4001 : (ushort)0);
+        if (!spectral) { var instance = body.Gpu; instance.Alpha = 178; body = body with { Gpu = instance }; }
+        Assert.True(body.Gpu.Translucent);
+        RequireOverlap(opaque, body);
+        Assert.Equal(opaque.Legacy.Depth, body.Legacy.Depth);
+        Assert.True(LegacyWindow(body) <= LegacyWindow(opaque));
+        var blend = RunBlend(body.Gpu, true);
+        Assert.Equal(InstanceBlend.NormalOrdered, blend);
+        Assert.True(GpuAccepts(GpuWindow(body, 200, true), GpuWindow(opaque, 200), true, blend != InstanceBlend.Normal));
+        Assert.Equal(InstanceBlend.Normal, RunBlend(body.Gpu, false));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ShadowLosesToOwnBodyWithAndWithoutOptionA(bool opaqueFirst)
+    {
+        using var seam = EffectSeam(profile: true);
+        ProfileManager.CurrentProfile.ShadowsEnabled = true;
+        ProfileManager.CurrentProfile.ShadowsStatics = true;
+        var world = new World();
+        world.CreatePlayer(0x100, Array.Empty<SkillEntry>());
+        seam.Game.UO.FileManager.TileData.StaticData[0x0E75].Flags = TileFlag.Foliage;
+        var tree = new Static(world) { Graphic = 0x0E75, X = 100, Y = 100, AlphaHue = 255 };
+        var batcher = TestBatcher();
+        var capture = new DepthCapture(batcher);
+        batcher.Capture = capture;
+        tree.Draw(batcher, 0, 0, tree.CalculateDepthZ());
+        Assert.True(capture.Depths[capture.Modes.IndexOf(SpriteCaptureMode.Shadow)] < capture.Depths[capture.Modes.IndexOf(SpriteCaptureMode.Normal)]);
+        var body = Item("body", 100, 100);
+        var shadowSprite = new DynamicSprite { Kind = DynamicSpriteKind.Art, Id = 0x0E75, ObjX = 100, Rank = 6,
+            Depth = body.Legacy.Depth, Hue = new Vector3(0, ShaderHueTranslator.SHADER_SHADOW, 1) };
+        var shadow = Resolve("shadow", shadowSprite);
+        Assert.True(shadow.Gpu.Depth < body.Gpu.Depth);
+        var blend = RunBlend(shadow.Gpu, opaqueFirst);
+        Assert.Equal(InstanceBlend.Normal, blend);
+        Assert.False(GpuAccepts(GpuWindow(shadow, 200, opaqueFirst), GpuWindow(body, 200), true, blend != InstanceBlend.Normal));
+        Assert.False(GpuAccepts(0, 0, true, blend != InstanceBlend.Normal));
     }
 
     private void Trace(Resolved r, float cameraSum) => _output.WriteLine(
@@ -1149,7 +1318,7 @@ public sealed class GpuLegacyDepthParityTests : IDisposable
     {
         var runBlend = (InstanceBlend)typeof(WorldRenderer)
             .GetMethod("TranslucentRunBlend", BindingFlags.NonPublic | BindingFlags.Static)!
-            .Invoke(null, new object[] { blend })!;
+            .Invoke(null, new object[] { blend, HueMode.Normal, false })!;
         Assert.Equal(InstanceBlend.NormalOrdered, runBlend);
         Assert.True(GpuAccepts(.5f, .5f, true, true));
         Assert.False(GpuAccepts(.5f, .5f, true, false));
