@@ -75,6 +75,11 @@ public sealed class BakeJob : Job
     public static uint DepthKeyD(int d, int x, int rank)
         => (uint)((((d + DepthBias) * 16) + (x & 15)) * 8 + Math.Clamp(rank, 0, 7));
 
+    /// <summary>One packed-key step behind a nominal shadow depth. Saturate instead of wrapping the farthest key;
+    /// the translucent shadow pass uses a strict depth comparison even when keys or window depth saturate.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static uint ShadowDepthKey(uint key) => key == 0 ? 0 : key - 1;
+
     /// <summary>cell (y·8 + x in the block) &lt;&lt; 25 | static &lt;&lt; 24 | (u8)z &lt;&lt; 16 | graphic (land: tile id).</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static uint ObjectKey(int cell, bool isStatic, int z, int graphic)
@@ -247,6 +252,9 @@ public sealed class BakeJob : Job
                 Bounds(x, y, x + sp.W, y + sp.H);
             }
         }
+
+        // Do not reverse saturated ties: Legacy groups statics by first-seen runtime atlas texture,
+        // not insertion order. Pack pages cannot reproduce those upload/eviction-dependent groups here.
 
         // the out-of-range tint reconstructs each instance's tile (SpriteInstance.Tile, mirrored in sprite.hlsl): check it
         for (int i = 0; i < Count; i++)

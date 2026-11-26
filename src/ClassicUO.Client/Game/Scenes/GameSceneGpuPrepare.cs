@@ -117,6 +117,11 @@ namespace ClassicUO.Game.Scenes
             return BakeOmits(Client.Game.UO.FileManager.TileData.StaticData, GpuBakedGraphic(st));
         }
 
+        // The baker cannot encode spectral hue. Unmeshed translucent bodies belong to
+        // Legacy's late list; capture their actual view so option A can accept opaque ties.
+        private static bool GpuNeedsStaticView(Static st) =>
+            (st.Hue & 0x4000) != 0 || (!st.InChunkMesh && !st.HasOpaqueWorldSprite) || GpuBakeOmits(st);
+
         /// <summary>Whether ChunkBaker leaves the baked graphic <paramref name="g"/> out (its predicate: the pack's draw flags
         /// for a non-gargoyle player).</summary>
         internal static bool BakeOmits(ClassicUO.Assets.StaticTiles[] staticData, int g)
@@ -323,7 +328,7 @@ namespace ClassicUO.Game.Scenes
             var st = (Static)obj;
             ref var data = ref st.ItemData;
 
-            if (st.Graphic != GpuBakedGraphic(st) || GpuBakeOmits(st))
+            if (st.Graphic != GpuBakedGraphic(st) || GpuNeedsStaticView(st))
             {
                 return 4;
             }

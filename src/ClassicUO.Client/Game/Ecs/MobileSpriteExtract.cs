@@ -1278,6 +1278,10 @@ namespace ClassicUO.Game
                 inst.X += dx;
                 inst.Y += dy;
                 inst.Depth = BakeJob.DepthKeyD((int)MathF.Round(DepthOf(depth, entry.Kind, entry.Add) * 100f) - 50, objX, RANK_MOBILE);
+                if (inst.Mode == HueMode.Shadow)
+                {
+                    inst.Depth = BakeJob.ShadowDepthKey(inst.Depth);
+                }
 
                 // clip-2: the recorded layers carry the z of their record; a z change also changes the depth, so it lands here
                 if (geo && inst.TryGeoMobile(out int adx, out int ady, out int rz) && rz != z)

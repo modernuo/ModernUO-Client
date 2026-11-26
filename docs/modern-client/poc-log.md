@@ -9317,159 +9317,316 @@ absolute ms are p50 per frame at the stated size. Jobs bench-001107/1108/1111/11
 - Gates: client Release builds in both CuoDevTools variants; unit tests 8878 passed / 6 skipped (dev) and 8486 / 6 (release).
   WriteSiteBudgetTests unchanged. Accepted costs: none new.
 
-## diag-conventions (2026-11-25)
+## gpu-parity tests first: P2 / P3 / P6 (2026-11-25)
 
-- Branch `bg/diag-conventions`, base `1e6a7bfcfb4872f55f59fdce8da4d22885fece11`. Added the contained, whole-file `CUO_DEVTOOLS` Diag logging helper and a strict metadata release guard. No existing checker was moved or rewritten. Developer conventions and the CLAUDE.md link are in a separate `devdocs:` commit.
-- The normal client unit-test build also restores/builds Release with `CuoDevTools=false` and stages cuo plus its eight first-party managed dependencies. PEReader scans type definitions (including nested/generic checker names and telemetry support types) and all user-string literals, without running the client/native libraries. Missing inputs fail; no diagnostic allowlist or skip hides existing leaks. Exact exclusions cover production status/validation types, not diagnostic debt.
-- Inventory and the copy-first private `uo-platform-tests` extraction plan are outside this repo, in `cuo-poc-state/plans/diagnostics-inventory.md`: 61 distinct CHECK controls, 197 literal CUO controls in 107 files, 219 files including diagnostic declarations/hooks/reference candidates. Highest-priority files: GameSceneDrawingSorting, GameSceneGpuItemCache, MobileWallOrder, MobileAnimationSystem, FrameStats. The requested plans/criteria source directory does not exist; the plan requires an explicit criteria manifest. No repo was created and no test assets moved.
-- Verification: both Release variants build. Full client unit suite: 9378 passed, 6 skipped, 1 failed (the new strict guard reports existing release leakage); all 48 WriteSiteBudgetTests pass and the budget is unchanged. Converter: 167 passed, 1 skipped, 0 failed. Final targeted scanner/hook tests after review: 15 passed, 1 failed (same real-assembly guard), reporting 32 diagnostic/support type definitions and 8 CHECK controls. The branch is not green until the pre-existing release diagnostics are contained; no baseline exception was added.
-- Review caught generic checker suffixes and nested diagnostic payloads; the scanner and synthetic fixtures cover these. Clip-order is classified TEMPORARY because it compares old GPU ordering with GeoDepth.
-- Accepted costs: no new runtime state, allocations or per-frame calls; the new helper has no callers yet and is absent from nodev. Normal unit-test builds now also prepare the nodev client (incremental build/test setup cost). No timing/per-frame allocation claim or client run was needed for this scaffolding-only change.
-- Perf opportunities: contain the release-visible FrameStats field initializers (`src/ClassicUO.Client/FrameStats.cs:320`) and FunnelCheck release Sites dictionary (`src/ClassicUO.Client/Game/Ecs/FunnelCheck.cs:332`); disabled diagnostic flags do not remove these types/state. Source evidence only; no measured saving claimed.
+- Branch `bg/gpu-parity`, base `1e6a7bfcf`. Tests `815e2a9df` replace the pre-formed Legacy key parity case with
+  `GpuLegacyDepthParityTests`: actual item/mobile/effect extraction plus both resolvers; actual region baking for static ranks.
+  Synthetic asset coverage is checked for every pair. Depth model is forced off. No production renderer changes.
+- Red run: 15 tests, 8 pass / 7 fail. Agreements: same-row nonwrap X ties, dynamic rank-7 ties after capture reversal,
+  baked ranks 0..7, unclamped camera range, effect/item and effect/mobile same/adjacent tile order, overlapping mount/rider
+  upper/lower strips (including the expected split), and two equal-key effects' submission order.
+- Divergences, skipped in a separate commit only after observed failures:
+  - X=15/16 (also 31/32, 47/48, 63/64, 95/96): Legacy both 201.77, later X wins; GPU keys 2614782/2614662 reverse it.
+  - Baked ranks 7/8/9: Legacy all 201.77, later wins; GPU all 2614695, first wins.
+  - Front camera clamp: near/far Legacy 201.79/201.78; GPU keys 2614950/2614822 both window 0, later far wins.
+  - Back camera clamp: near/far Legacy 201.78/201.77; GPU keys 2614822/2614694 both window 1, neither passes clear depth.
+  - Equal-primary effect/mobile: both Legacy 202.28, later effect passes; GPU effect/mobile keys 2621222/2621223 reject effect.
+  - Equal-key effect/item: both Legacy 201.79 and GPU key 2614950; Legacy LessEqual accepts, GPU LESS rejects effect.
+  - Near effect then far effect: Legacy 201.80/201.79 accepts near only; GPU keys 2615078/2614950 sorts far first and accepts both.
+- Method limits: shader clamp and GPU pass state are software probes, not graphics-device execution; changing pass/shader
+  behavior requires updating the probe too. Large-offset cases do not prove visible gameplay incidence. Baked Legacy static
+  depth uses equivalent item-art extraction instead of device-bound chunk meshes. No screenshot or timing claims.
+- Proposed fixes and exact failing method names are in the state repo's `measure/gpu-effect-clip/parity-tests-results.md`;
+  backlog updated in `plans/gpu-legacy-parity.md`. Full verification result is recorded there and in the task report.
+- Verification after skipping only the seven observed divergences: full `ClassicUO.UnitTests` Release suite, default dev
+  variant, 9,378 passed / 13 skipped / 0 failed (9,391 total; 6 existing skips plus 7 new). Run through agentnice with the
+  required GC heap limit. WriteSiteBudgetTests passed without regenerating budgets. Existing compiler warnings only.
+- Perf opportunities: none established. Accepted costs: no production frame-time, allocation or memory changes.
 
-## diag-conventions fix round 1 (2026-11-25)
+## GPU / Legacy depth parity fixes, round 3 (2026-11-25)
 
-- Branch `bg/diag-conventions`, fix base `cd579c5b4` (original feature base `1e6a7bfcf`). Replaced the red zero-debt assertion with the coordinator-approved exact ratchet: 32 type keys and 8 literal-control keys in ReleaseDiagnosticsAllowlist.txt. New/stale keys and malformed/duplicate/unsorted rows fail; CUO_RELEASE_DIAGNOSTICS_REGEN=1 updates the tracked source list. Permanent production exclusions remain separate. No existing checker moved.
-- Added independent Mono.Cecil IL call inspection, including cross-assembly/generic targets and attribute resolution. No retained CUO_DEVTOOLS Conditional calls were found; no call exemptions were needed. Array pseudo-methods have no attribute-bearing metadata definition and are handled explicitly. Synthetic tests cover both retained/omitted calls, array methods, exact ratchet behavior, helper-passed literals, used constants, help-string false positives and runtime composition limits. Observed the array fixture fail before fixing it; observed the ratchet fail against an empty list before regeneration.
-- Nested restore/build now use separate dotnet processes with Release explicitly selected, discarding outer MSBuild solution configuration mappings and evaluating generated restore imports freshly. A guard-only props wrapper imports project defaults then isolates all intermediate/output paths, including FNA, SDL3-CS and FileEmbed. Staging clears its destination and copies TargetPath plus resolved ReferenceCopyLocalPaths, never a bin wildcard. A planted obsolete first-party DLL in the client output and staging directory was not staged after rebuilding.
-- Stats classification: FrameStats/SlowFrameStats/LoopStats, SettleStats, pool summaries/counters, GrowthStats and JobStats are telemetry state, so remain explicit debt; gameplay UI status enums remain permanent production exclusions.
-- Verification: full Release developer suite 9,405 passed / 6 skipped / 0 failed; full Release CuoDevTools=false suite 9,012 passed / 6 skipped / 0 failed. Plain `dotnet build ClassicUO.sln` (Debug) passed with 0 errors; its nested graph produced all 12 outputs in Release paths. Before the nodev run, deleted 23 guard staging and obj/nodev / obj/release-guard directories, including shared external dependencies; the fresh restore/build and full suite passed. All commands used agentnice and DOTNET_GCHeapHardLimit=0x200000000. No new local poc/modern-client commits required merging. Converter Release suite: 167 passed / 1 skipped / 0 failed. Code commit `18eaf96fa`; developer docs `66d4dba91`.
-- Warm test-project build wall time (Release; one warm sample each, agentnice + 8 GB GC cap, shared busy machine): nested target temporarily disabled 15.388 s; final guard enabled 47.839 s; observed added cost +32.451 s (+211%). Original pre-fix guard warm build was 20.840 s; final versus original +26.999 s. The target was restored exactly after the baseline; project timestamp was preserved to avoid making the temporary target-only edit force recompilation. This measures the whole build command, including restore; noisy single samples are setup-cost observations, not steady-state performance claims.
-- Accepted costs: no production behavior, runtime memory or per-frame allocations added. The test project adds Mono.Cecil and an isolated nodev build graph; warm setup cost is reported above. No client runs or frame-time measurements are required for this test/build scaffolding change.
-- Perf opportunities: none new beyond the existing FrameStats/FunnelCheck containment debt noted in the original entry. Write-site allowlist unchanged.
-- Cleanup: the execution guard denied deletion of non-secret temporary helpers/logs; skipped per the agent rules. Final verification logs were copied to the `diag-conventions-fix1` queue scratch folder.
+- Branch `bg/gpu-parity`, renderer base `1e6a7bfcf`, starting HEAD `f82aee481`.
+- Fix 1 is PARKED under the coordinator's one-hour implementation budget. Shared key/shader changes are authorized;
+  no decision is pending. Full global X and rank lanes exceed the current uint, and widening alone loses ties in
+  camera-relative D32_FLOAT conversion. The disproven dynamic-only candidate was removed from all producers/models.
+  Original shared packing remains; wrap and two mixed cross-tile probes stay skipped with explicit reasons. Future work
+  must include full coordinate/Z extremes and all mixed paths. Analysis is in the state repo's
+  `measure/gpu-parity-fixes/fix1-expanded-evidence.md`.
+- Fix 2 `04297caac`: reverse opaque saturated equal-key runs within one cell at bake time, carrying object Keys and
+  preserving translucent slots/indices. A sparse-art cross-cell collision was reproduced and fixed to preserve
+  FindObject's ascending-cell invariant. No per-frame baked rewriting; normal chunk construction and existing
+  Chunks.EvictAll rebaking produce the changed order.
+- Fix 3 `f01e37788`, corrected by `86dfb5a59`: effect rank 7 and inclusive depth comparison for effect blend pipelines.
+  Ordinary alpha stays strict LESS. Integration review caught global blended LessEqual drawing earlier baked alpha
+  rank 8 over later opaque rank 9; the new real-baker regression proves the correction. NormalOrdered/Screen retain
+  effect identity through run detection, normalization and dispatch; custom effect blends also accept ties. Opaque
+  capture remains reversed/strict and blended effects keep no depth writes. Screen's shader identity is unchanged.
+- Fix 4 `ec0ed09b3`: DepthScale 2^-23. Front/back probes now agree, and all ranks 0..7 remain distinct at the center and
+  within 128 key counts of both clamp boundaries. Packed layout and shader source are unchanged.
+- Fix 5 `43cf65d64`: the owner's deliberate exception. Legacy effects use DepthRead and restore Default in finally,
+  before transparent objects/UI, including exceptional exits. Near-then-far effects both contribute. Real-method
+  restoration tests need no graphics device or production test hooks; equal-key effect submission order remains tested.
+- Verification: each fix had observed red probes, green focused tests and a full default-dev unit suite. Full pass/skip
+  counts: fix 2 9,382/14; fix 3 9,384/12; fix 4 9,389/10; fix 5 9,392/9; integration correction 9,395/9 (9,404 total).
+  Final focused parity/extraction 224 passed / 3 skipped. All have zero failures. Final skips are six existing plus
+  three parked fix-1 probes. No PackCodec allocation flake occurred. Final Release client builds pass with CuoDevTools
+  true and false; converter suite 167 passed / 1 skipped / 0 failed. All builds/tests use agentnice and the heap limit.
+  Existing compiler warnings. No shader regeneration or write-site budget regeneration.
+- Method limits: shader/clamp acceptance is a software probe, now using actual production comparison policy; restoration
+  tests call the real method/state setter. These are not device-rendering claims. Ordinary-alpha saturated-key ordering
+  beyond the demonstrated regression remains outside the opaque fix's scope.
+- Bench plans: exactly one base/new shots job, including both renderers, two BenchFx spots and mounted horse plus optional
+  warthog body 1526/item 16082 at center and eight neighbors; one pinned NativeAOT four-ABBA timing job for both renderers
+  and ls/Britain/bank, frame/draw/prepare p50/p95, allocations and GC. Default settings, no freeze/checkers in timing.
+  Mounted crops require human inspection to decide whether Legacy also splits the mount. Timings are provisional on
+  the busy machine. Scripts, evidence, final build metadata and job IDs live in the state repo's
+  `measure/gpu-parity-fixes/round3-results.md` and `handoffs/gpu-parity-fixes.md`. Runtime results remain pending.
+- Costs: no added frame buffers or inspected per-frame allocations. A linear bake-only pass, two Legacy effect-list
+  state/flush boundaries, and one extra cached GPU pipeline per format/GEO mode plus effect-run preparation. Native
+  pipeline memory in MB/client and frame cost are unmeasured; no zero-memory or performance claim. Revisit after paired
+  timing/alloc results. Perf opportunities: none newly established.
 
-## diag-conventions fix 2: incremental release guard (2026-11-25)
+## GPU / Legacy parity r3 c1 review correction (2026-11-25)
 
-- Base b904a4f52 on bg/diag-conventions; code 8fbe1499e, developer docs 0883040e8. The guard remains enabled on normal test builds; no opt-out property was added.
-- Added MSBuild Inputs/Outputs around the separate nested restore/build processes. Source/resource/project/build inputs include the client graph's src, FNA and FileEmbed trees. A membership manifest catches additions/removals; a successful completion stamp and explicit staged-DLL manifest let no-change builds skip both processes and make missing staged files force repair. Existing Release/nodev settings, fresh evaluation after restore, explicit staging and shared-dependency isolation remain intact.
-- Root cause: unconditional nested process/graph/restore work, rather than compilation or copying. Original quiet warm profile: 26.80 s total, two Exec tasks 13.728 s. Separate warm nested build: 8.61 s with no Csc task; staging 36 ms. New warm profile: input collection 181 ms, up-to-date target 98 ms, no Exec.
-- Owner-authorized quiet measurements, all through agentnice with the 8 GB GC cap. Three interleaved disabled/enabled no-change pairs, then three Main.cs touches. Baseline temporarily removes the guard import with project timestamp preserved; restored after each baseline, no disabled tests run. Whole-command wall medians: disabled 18.287 s (18.153/18.287/19.954), enabled warm 20.485 s (20.485/20.836/14.661), touched source 39.766 s (40.280/39.766/36.085). Difference of medians +2.198 s, within the <=3 s target; median paired delta +2.332 s. Run-to-run variation is visible; no extra timing series added.
-- Incrementality verification: unchanged stamp retained; client source addition/removal changes the staged client metadata; missing staged Uo.Buffers.dll repaired; following unchanged target skipped. FNA, FileEmbed and Uo.Buffers binaries and timestamps unchanged across client-only edits. A missing-output --no-build guard test failed explicitly as expected, then a normal build repaired staging.
-- Final verification: Debug solution build 0 errors; Release dev unit suite 9,405 passed / 6 skipped; Release nodev 9,011 passed / 6 skipped / 1 failed. Failure: unchanged PackCodecTests.Record_Store_Round_Trips_Zstd_Raw_And_The_Raw_Fallback, allocation assertion at line 222 observed 1,464 bytes vs zero. Isolated rerun passed without changes; full-run failure remains recorded, cause not established. Converter both variants: 167 passed / 1 skipped each. No runtime code, allocation assertions, diagnostic debt or write-site budget changed.
-- Accepted costs: measured warm build overhead above; about 0.14 MB input manifest plus a small output list/stamp per test configuration/variant. No runtime memory, per-frame allocations or behavior changes. No client/frame-time gates required for build/test scaffolding.
-- Perf opportunities: none identified beyond the build work addressed here. Static review found no correctness issues; generated-directory exclusions were tightened. Raw logs, helpers and report are in the state repository under measure/diag-conventions-fix2/ and measure/diag-conventions-fix2.md. Open item: the nodev full-run allocation-test failure described above.
+- Branch `bg/gpu-parity`, follow-up base `2cf8ee7f3`, code commit `dcd1d1e2e`.
+- Removed fix-2's opaque saturated-key reversal using the review's authorized fallback. Legacy `ChunkMesh`
+  groups statics by first-seen runtime atlas texture, preserving tile-list order within each group. Its
+  atlas assignment depends on upload order and eviction/reload; the worker baker's immutable pack pages
+  do not encode those groups. Neither reversing insertion order nor sorting by pack page guarantees parity.
+  Fix 2 is PARKED again; no replacement ordering or new invalidation mechanism is claimed.
+- Active regression uses the real `TextureBucketTracker`: ranks 0..6,8,9 on A and rank7 on B. Legacy's
+  last group selects rank7, as GPU does after removing the reversal. Observed red before removal.
+- Replaced the cross-cell lookup-order test with winner parity and distinct cell names. Cells36/Z=0
+  and44/Z=-100 share key2614695; Legacy accepts cell44 last while GPU retains cell36 first. Observed red,
+  then skipped with a parked fix-1 reason. Two single-texture saturation probes also failed after the
+  authorized fallback and are explicitly parked under fix2. The prior three fix-1 skips remain.
+- Verification through agentnice, `DOTNET_GCHeapHardLimit=0x200000000`: Release parity suite 23 passed /
+  6 skipped / 0 failed (29 total); full `ClassicUO.UnitTests` suite 9,393 passed / 12 skipped / 0 failed
+  (9,405 total, 4m23s). Full suite used the freshly built parity-test output with `--no-build`.
+  Twelve skips = six pre-existing plus six parked parity probes. Existing compiler/analyzer warnings only.
+  Write-site budgets unchanged. Independent read-only review found no issues. `git diff --check` passed.
+- Handoff: state repo `handoffs/gpu-parity-fixes.md`. Logs in the existing `gpu-parity-fixes/` scratch
+  folder: `review-red.log`, `review-fallback-probes.log`, `review-parity-green.log`, `review-full-unit.log`.
+  No client/device/benchmark run, publish, shader change or regeneration in this follow-up. Jobs
+  bench-001356 (shots) and bench-001357 (timing), their manifests and 2cf8ee7f3 artifact remain untouched.
+  Their results apply to that earlier artifact. Concurrent fixes3..5 review remains independent.
+- Remaining divergences: fix1 wrap/cross-tile/mixed shared-key ordering plus the cross-cell collision;
+  fix2 single-texture saturated opaque ties (including the mixed translucent-slot fixture). Ordinary-alpha
+  saturation remains outside the opaque fix's claims. Visual and timing/alloc verdicts remain pending.
+- Accepted costs: none added; removes a bake-only pass, with no new buffers, memory or per-frame work.
+  No new measurement or performance claim. Perf opportunities: none newly established.
 
+## GPU / Legacy parity r3 fixes 3–5 review correction (2026-11-25)
 
-## 2026-11-25 — Diagnostics conventions fix round 3: cache inputs and SDK identity
+- Branch `bg/gpu-parity`, follow-up base `278897b8b`, on top of c1's `dcd1d1e2e` fallback.
+- Code commit `4743bb869` addresses the fixes 3–5 review findings together.
+- Legacy translucent/fading effects stay at their existing transparent-list positions. Consecutive effect
+  runs use DepthRead; surrounding non-effect objects use Default. The main effect list returns immediately
+  when empty, avoiding its two state/flush boundaries on frames without effects.
+- GPU lightning still uses the FNA draw path, now scoped to DepthRead with Default restored in finally.
+  Both scopes include entry flushes in their try/finally. SetStencil installs the requested state even if
+  flushing throws; failed queued quads/instances and their texture references are discarded so they cannot
+  later draw under the replacement state. The abandoned geometry mark is cleared too.
+- The near/far model now consumes depth-write state captured from actual production effect submissions.
+  Mutation check: replacing the production effect stage's DepthRead with Default fails the near/far test
+  with only `near` accepted instead of `near, far`. Real queued-quad failures exercise scope entry, exit,
+  transparent effects, and GPU lightning; assertions require the FlushQueue stack and restored Default.
+  Mixed transparent markers assert submission positions and depth-write states; empty-list regression
+  keeps an outstanding world queue untouched. No new production test hooks.
+- Focused Release parity: 31 passed / 6 skipped / 0 failed (37 total). Full Release ClassicUO.UnitTests:
+  9,401 passed / 12 skipped / 0 failed (9,413 total, 5m15s), using freshly compiled parity output with
+  `--no-build`. Twelve skips are six pre-existing and six parked parity probes. Both Release client
+  variants (`CuoDevTools=true/false`) build; existing compiler/analyzer warnings only. Write-site budgets
+  are unchanged. Converter suite: 167 passed / 1 skipped / 0 failed (168 total, 1m43s).
+  Independent read-only review found no further issues. Device rendering and the instanced
+  failure path are not exercised by these unit tests.
+- Logs: existing `gpu-parity-fixes/` scratch folder, `c2-review-red.log`, `c2-queued-red.log`,
+  `c2-production-mutation.log`, `c2-parity-green.log`, `c2-full-unit.log`, `c2-build-*.log`, and `c2-converter-unit.log`.
+  All builds/tests use agentnice and DOTNET_GCHeapHardLimit=0x200000000. No client jobs, publish,
+  shader changes or write-budget regeneration. bench-001356/001357 and their earlier artifact remain untouched.
+- Remaining divergences: parked fix1 coordinate/wrap/cross-tile/shared-key ordering and fix2 saturated
+  baked opaque ties; ordinary-alpha saturation remains outside the fix's claims. Visual and timing/alloc
+  results remain pending and apply to the earlier published artifact, not these changes.
+- Accepted costs: a type check per world-list object, depth/flush boundaries per transparent effect run,
+  and two depth boundaries per GPU lightning draw. Empty effect lists save two boundaries. No new buffers,
+  retained memory or steady per-frame allocations by inspection; frame cost is unmeasured. Revisit with
+  a paired sustained-effects scene if requested; no performance claim. Perf opportunities: none newly established.
 
-- Base `f059f94f0`, branch `bg/diag-conventions`. Code `73658b519`; developer docs `8a24ad17d` (separate docs-only commit).
-- Replaced hand-picked external roots with conservative all-file globbing across src/, build/ and external/, retaining bin/obj/bin_core/obj_core and Git exclusions, root configuration files, and the membership manifest. The measured input set contains 3,866 files (about 337 KiB per configuration/variant), covering shared external imports, SDL3-CS and embedded resources.
-- Added a separate SDK manifest containing resolved SDK version and base path (plus host version) from an English dotnet info query in the repo root, also used by nested restore/build. A changed identity invalidates preparation; telemetry session/environment fields are excluded because they change per process. The selected SDK was 11.0.100 at the standard dotnet SDK base path.
-- Red/green checks: before the fix, external/Directory.Build.props addition did not advance the stamp and no SDK manifest existed. After the fix, props addition, touch and removal each rebuilt preparation; a fake SDK identity with a backdated manifest rebuilt preparation and restored the real identity. Following unchanged runs skipped preparation. All probes removed. Focused review found no Important/Critical issues.
-- Full Release suites, each variant once: ClassicUO.UnitTests dev 9,405 passed / 6 skipped; nodev 9,012 passed / 6 skipped. Uo.Converter.Tests dev and nodev each 167 passed / 1 skipped. Zero failures. The previous round's PackCodec allocation failure did not recur. Builds emitted existing warnings.
-- Timing remains pending: job bench-001358 contains one warmup and exactly three interleaved guard-disabled/enabled no-change pairs, preserving project timestamps, with agentnice/benchpin P-core pinning, tiered compilation off and the 8 GiB GC cap. No median or <=3 s claim yet. Contrary to the quiet-machine assumption, the shared bench queue had an active benchmark and 19 jobs ahead when submitted. Per queue rules, leave it queued and collect its measurements.json after completion. State scripts/logs: cuo-poc-state/measure/diag-conventions-fix3/; handoff: cuo-poc-state/handoffs/diag-conventions-fix3.md.
-- Accepted costs: an SDK query on each normal guard build and about 337 KiB input manifest plus a tiny SDK manifest per configuration/variant; warm wall overhead is pending measurement. No runtime memory, frame-time or allocation changes. Perf opportunities: none identified in this build-scaffolding scope. No client gates required or run.
-||||||| 1e6a7bfcf
+## GPU / Legacy parity r3 final boundary correction and resubmission (2026-11-25)
 
+- Branch `bg/gpu-parity`, follow-up base `8dcce3e7c`; paired benchmark base remains `1e6a7bfcf`.
+  Code commit `bf6c370ff` clears transparent effect-run ownership before the boundary's Default
+  stencil flush. A throwing boundary now restores depth once without a second empty flush in finally.
+- Regression uses `[effect, ordinary transparent object]` and a real queued-quad FlushQueue failure.
+  A thread-filtered first-chance fault detector poisons the existing suppression mark after that failure,
+  so a redundant empty flush becomes observable without production hooks. Before the fix the redundant
+  flush replaced the original exception; afterward the original failure survives, Default is restored,
+  the queue is empty, and only the subsequent ordinary draw is captured on the next pass.
+- Release parity: 32 passed / 6 skipped / 0 failed (38 total). Full ClassicUO.UnitTests:
+  9,402 passed / 12 skipped / 0 failed (9,414 total, 4m37s), using freshly compiled output with --no-build.
+  Six parity skips remain parked ordering probes. All tests/builds use agentnice and
+  DOTNET_GCHeapHardLimit=0x200000000. No write-budget or shader regeneration.
+- Benchmark scripts add GPU/Legacy `splits` at Britain: eleven tagged translucent web items and ten
+  normal-blend FixedEffects interleave on a tile row, alongside sustained BenchFx rainbow. CURRENT
+  classic-1.6 confirms graphic 0x0EE3 has Translucent flags 0x4008 and no draw restriction. Preflight
+  removes owned items, stops BenchFx/champ, clears client effects and resets cantwalk before setup;
+  the same cleanup follows the scene. Mounted shot fixtures now have tagged-horse preflight cleanup.
+  Timing retains four ABBA rounds, NativeAOT, benchpin, two windows/scene, first discarded, no freeze.
+- Shell/Python checks and generated shot plans pass. Synthetic analyzer accepts all eight scene windows
+  and rejects missing split windows or effect spawns. Job scripts/manifests and submission IDs are
+  maintained in state repo `handoffs/gpu-parity-fixes.md`; visual/timing/allocation verdicts remain pending.
+  Scratch: `C:/Users/kamron/AppData/Local/Temp/claude/gpu-parity-fixes/`, `c3-*` logs/fixtures and aot-new.
+- Accepted costs: no new frame work, retained memory or per-frame allocations from this correction;
+  failed boundaries avoid a redundant state/flush call. Previously reviewed per-effect-run batch splits
+  remain unmeasured until the submitted timing job is reviewed. Perf opportunities: none newly established.
 
-## 2026-11-25 walk-consol step 1: measure world-walk consumers (bg/walk-consolidation, base 1e6a7bfcf)
+## GPU / Legacy parity: rainbow/tree regression (2026-11-25)
 
-- Code 754e0c35b: FrameStats-only phases for inclusive fill loop, Z-band masks, view-margin masks, chunk lights,
-  GPU settle, light search (reusing its timestamps), wall resolve and its full scan subset. Existing prep_walk,
-  prep_gpu_masks, prep_hidden and prep_item_cache retained. Visit counters distinguish occlusion tile walks from
-  cached candidates and count chunk-light dynamic/emitter visits, GPU mask rebuilds and settle walks. No consolidation.
-- Measurement scripts/recon/aggregation: cuo-poc-state/measure/walk-consol. Three interleaved base/new process pairs
-  per renderer, four scenes (Moonglow bank, Britain, ls, lswalk), High plus mobile_wall_order=true (not enabled by High),
-  NativeAOT, benchpin, serial bench resource, 1080p zoom 1 light 05, NPC cantwalk=false, checkers off, no anim_freeze.
-  First of three windows dropped. Each round is a separate job for shared-bench fairness. Jobs recorded in jobs.txt;
-  final analysis job writes PROFILE.md only after all six jobs succeed. Results/allocations/GC remain pending at submission.
-- Coverage: fill loop includes mask/mesh/cache/walk/hidden work; margin masks are already in that loop, not a second
-  world traversal. Light search and chunk lights run under Lights; Legacy wall scans can run under draw. Their ratios
-  to world_prepare are scale comparisons, not additive shares. GPU settle traverses static tile lists when queued.
-- Verification: both Release client variants and targeted FrameStats tests; final counts/logs in the durable handoff.
-  NativeAOT dev publishes of base and instrumented commits succeeded (trim/AOT warnings). No new Class A writes.
-- Accepted costs: no new traversal or per-frame allocation; FrameStats-only eight phase buffers and thirteen counter
-  buffers add ~2.63 MiB/client when recording, plus headers/metadata. Timestamps and visit counters perturb measured
-  phases; especially borderline 0.05 ms candidates need sampling confirmation. No gameplay cache or retained object data.
-- Perf opportunities: conditional GPU mask/item-cache rebuild walks and hidden edge walks revisit objects; quantify
-  their phases before choosing a fused stream. Main fill skips baked/cached objects; light halos, occluder chunks and
-  wall neighbourhoods extend beyond its coverage, so a stream of only walked objects cannot replace them directly.
-- Follow-up: inspect final PROFILE.md and round spread/allocations, rank only consumers over 0.05 ms and preserve their
-  caches plus outside-fill coverage. See consumers.md for per-object data requirements and proposed sequence.
+- Starting HEAD `b60c11d38`, branch `bg/gpu-parity`; paired base remains `1e6a7bfcf`.
+  Code correction: `734b2da1a`. Root cause is `43cf65d64`: effect depth writes stopped,
+  while shadowed statics (including fully opaque tree bodies) remained in the later transparent list.
+  Tree 1372,1754/Z3 has drawn depth 3127.81; the effect two tiles south at Z3 has 3129.82.
+  Previously the nearer effect's stored depth rejected the later tree. Restoring Default after
+  a no-write effect flush cannot restore that missing depth. This changes accepted fragments
+  without changing the two depths, depth comparison, or original list order.
+- Emit opaque late-list Static bodies before no-write effects; retain their blended shadows
+  at the original late position. Fading/spectral/shader-CoT bodies and other object types keep
+  their position. No-effects frames keep the old replay. GEO scopes, instance routing and
+  sprite/object counters are preserved. GPU keys/shaders and parked fixes 1/2 are untouched.
+- Device-free regression consumes real Static/EffectSpriteSink submissions and captured depth
+  states. Restoring the old stage order reproduces both lost-contribution cases. Front/back
+  controls, main/transparent effects, two contributors, shadow-only overlap, no-effects order
+  and opacity exclusions are covered. Independent code and scoped harness reviews found no
+  remaining substantive issues; device confirmation remains pending.
+- Focused parity: 38 passed / 6 parked skips. Final full Release ClassicUO suite: 9,408 passed /
+  12 skipped / 0 failed (9,420 total). Earlier full runs retained: normal-settings SlowFrameStats
+  allocation flake (4,200 B), isolated rerun passed; diagnostic tiering-disabled cache-size
+  assertion expected 80 B but observed 0 B (known unrelated stack-allocation assertion).
+  No allocation-test changes imported. Both Release client variants build with zero errors;
+  converter full suite: 167 passed / 1 skipped / 0 failed. agentnice and heap cap used throughout.
+- Isolated correctness publish at code commit `734b2da1a`: Release, devtools, win-x64, JIT.
+  Existing NativeAOT base/artifacts remain intact. All 40 published files are hash-stamped;
+  FNA3D/SDL native hashes match base. Correctness only: no timing comparison or performance claim.
+  Replacement job, scripts, root-cause detail and handoff live in state repo
+  `measure/gpu-parity-fixes/tree-jobs/`, `tree-root-cause.md`, and `handoffs/gpu-parity-fixes.md`.
+  Plan: 72 shots / 108 comparisons, both requested locations, GPU/Legacy, off/rainbow/champ,
+  two repeats, plus dedicated lightning and the split/web fixture. Visual verdict pending.
+- Accepted costs: extra filtered late-list traversal during effects and separate static body/shadow
+  art/hue/profile resolution. No new retained buffers or inspected per-frame allocations; frame
+  cost unmeasured. Revisit with an authorized paired sustained-effects measurement. Perf opportunities:
+  none newly established. No pushes or merges.
 
-## 2026-11-25 walk-consol fix round 1 (bg/walk-consolidation, base 1e6a7bfcf)
+## GPU / Legacy rainbow/tree fix round 2 (2026-11-25)
 
-- Code fcda6ac1a fixes review of 754e0c35b: cache FrameStats.On before GPU mask/settle,
-  occlusion and chunk-light loops, accumulate visits locally only when enabled, publish after loops.
-  Explicit key assertions cover all thirteen added counters. Residual regression reproduced 700 ticks
-  instead of 300 before the fix and passes after it.
-- PrepRest subtracts GpuSettle; the audit also found Z-band and margin masks in the residual on Gpu.
-  Both are now exclusive phases; Legacy PrepWalk excludes these mask ticks before residual accounting.
-  FillLoop stays inclusive; light phases remain under Lights and wall phases under existing parents.
-- Verification: developer Release build 11 warnings / 0 errors; CuoDevTools=false Release build
-  38 warnings / 0 errors; FrameStats tests 18 passed; full unit suite 9373 passed / 6 skipped / 0 failed.
-  NativeAOT dev publish from full fcda6ac1a hash succeeded (trim/AOT analysis warnings) and replaces
-  the profile jobs' aot-new artifact. Base AOT remains pinned to 1e6a7bfcf. No Class A write changes.
-- Coordinator cancelled bench-001240..001246. Replacement six profile jobs use the same plan and
-  finalizer, with explicit full-commit provenance checks; IDs in cuo-poc-state/measure/walk-consol/jobs.txt
-  and report-job.txt. Submit-and-stop; measured timings and allocation/GC results remain pending.
-- Accepted costs: no new per-frame allocations or retained memory in this fix; original recording
-  buffers remain ~2.63 MiB/client. Instrumentation overhead awaits the profile; no measured claim.
-  Perf opportunities: none new beyond the original walk-consumer reconnaissance.
+- Start `6616dad46`, branch `bg/gpu-parity`; code correction `31a327c44`. Paired shot base
+  stays `1e6a7bfcf`. Resolves both Important findings in the round-two rainbow review.
+- Constrain opaque Static body promotion with exact retained-depth tie checks. Earlier opaque
+  Static bodies at the same depth move together; any earlier retained blocker remains in the
+  prefix for later bodies at that depth. Static shadows remain late at +.25. Nonopaque Static,
+  Multi (including the custom-house -.01 shift), main/late effects and source-attached effects
+  retain their tie order. Item/Mobile/Land predecessors conservatively stop promotion because
+  their extracts/geometry can emit independently offset depths. Effects still never write depth.
+- A global minimum-depth frontier was rejected: an earlier farther tree or no-write effect
+  would block later nearer trees and leave the original exposure. Exact ties preserve near
+  rays in a stack straddling the tree. No routing, GPU key/shader or geometric-depth changes.
+- Static.GetDrawHue is the shared effective hue/partial-hue resolver for DrawParts and opacity.
+  Highlight, out-of-range and death tint correctly replace a stored spectral hue with an opaque
+  hue; precedence, fade and shader-CoT exclusions remain. No duplicate classification rule.
+- Production-submission regression proof on baseline: 9 failed / 1 passed across the 10 review
+  cases. Coverage includes both Multi/Static orders, intervening depths, main/source effect
+  ties, exact retained-shadow ties and all three hue replacements. Existing pixel cases now
+  also cover an earlier farther opaque tree and straddling effects in both lists.
+- Final full Release ClassicUO suite: 9,420 passed / 12 skipped / 0 failed, 9,432 total, 4m36s.
+  Includes all 56 parity cases (6 parked skips). A preliminary superseded-frontier full pass
+  (4m33s) is retained separately and is not final-source proof. Intermediate focused shadow
+  expectation failures are retained; the final full run used freshly compiled final source/tests.
+  Both explicit Release variants CuoDevTools=true/false build with zero errors. Converter full
+  suite: 167 passed / 1 skipped / 0 failed, 168 total, 1m44s. Existing warnings only; agentnice
+  and the 8GB heap cap used throughout. No write-budget regeneration or allocation-test changes.
+- Isolated correctness publish: Release devtools win-x64 JIT, code commit `31a327c44`; all
+  40 files hash-stamped and verified. FNA3D/SDL natives match the unchanged AOT base. No timing
+  comparison. The coordinator cancelled bench-001480; replacement scripts/artifact manifests
+  are isolated under state repo `measure/gpu-parity-fixes/tree-r2-jobs/`. Workload, analyzers,
+  recovery and validation match the cancelled job: 72 shots, 108 comparisons, both locations,
+  both renderers and repeats, plus split/web and dedicated lightning. Offline 36-capture
+  fixture and 8 malformed-fixture rejections pass. Job ID and visual next steps are in the
+  state handoff; submit without waiting. Read-only final review has no Important findings.
+- Accepted costs: candidate prefix/effect scans on both replays can be quadratic in late-list
+  length; CPU cost unmeasured. No new buffers, retained memory (0MB added), or inspected per-frame
+  allocations. No performance claim; revisit a pooled depth index only with an authorized paired
+  sustained-effects measurement. Perf opportunities: none newly established. Quiet timing stays
+  parked. Scratch artifacts/logs use the existing queue folder, `gpu-parity-fixes/tree-r2-*`.
 
-## 2026-11-25 walk-consol step 2 Part 1: persistent chunk emitters and search counters
+## GPU / Legacy option A + shadow bias: prepared, additional tie ruling pending (2026-11-26)
 
-- Branch bg/walk-consolidation, base d58a32083828e6145bcf6c9e352321e2e6588e4b. Code a87827872 + df9525841.
-  Default-off chunk_light_cache retains pooled emitter SoA and cold handles in authoritative static/multi order, then
-  ascending occupied-cell/raw ground-item order. Mobiles/equipment/effects stay live. Drawn state/anchors and final admission,
-  ranking, range and budget fading remain live. Dirty rebuilding uses OccluderVersion/item generation, static graphic
-  membership updates and explicit season/pack epochs; CommitLightId now touches item generation. Arrays retain high-water
-  capacity while loaded, release on teardown/reload; above 16384 rows the original collection runs without recurring allocation.
-- Dev-only CUO_CHUNK_LIGHT_CACHE_CHECK forks the same pre-chunk ranked prefix every active light frame, runs both collections
-  and budget fading, compares ordered source/lifetime, ID, XY/XYZ, color/hue, shape dimensions (therefore radii), priority/share,
-  counts and refusal metadata. Each mismatch and periodic totals are logged. Local DevBench lightgear:on/off exercises real
-  lit-torch equipment funnel transitions without shard inventory changes.
-- FrameStats-only counters record actual candidate reads, unique union U per logical frame light pass (bake + draw), distinct
-  search queries and structural would-be hits against the immediately preceding frame's exact target/scene and all ordered
-  OccluderChunks identities/versions, including rejected chunks. Empty/bake-hit searches participate. Part 2 remains held:
-  no snapshots/results are reused, and hits are an upper bound without resolved animation/fade/art revisions. Explicit capacity
-  overflow, emitter rebuild/fallback counts and active consulted-halo array bytes are also reported.
-- Verification: both Release client variants compiled (dev 11 warnings, release 36, no errors); NativeAOT dev publish passed
-  with existing trim/AOT warnings, pinned to df952584193508a997876e4232d4d67fe67137e7. Targeted lighting/counter tests 60 passed.
-  Final full ClassicUO suite 9393 passed / 6 skipped / 0 failed (4m25s); converter 167 / 1 / 0 (1m43s). No PackCodec allocation
-  flake or Class A write-budget change. Independent review found no remaining material issue.
-- Durable scripts/analysis: cuo-poc-state/measure/walk-consol-lights; IDs in jobs.txt and handoffs/walk-consol-lights.md. Two
-  renderer checker jobs cover bank/Britain/ls/lswalk, both switches/range tiers, torch equip/unequip and winter/summer. Eight
-  AOT timing jobs: four rounds/renderer, each scene off/on/on/off in one process; High + mobile_wall_order, kbatman2, benchpin,
-  1080p zoom 1 light 05, checkers off, live animation; three windows/arm, first dropped. User explicitly authorized submission
-  over standing parked policy. Submit and stop: checker results, phases/frame p50/p95, allocations/GC and sharing/hits remain
-  pending; no performance claim yet.
-- Accepted costs (estimates): +8 B/chunk pointer; cache object ~152 B; pooled arrays 37*C + 312 B at capacity C (16-row minimum,
-  about 0.001 MiB including object). Arrays return on eviction; dormant caches remain after toggling off. FrameStats-only
-  fixed search state ~2.30 MiB with pool rounding plus nine counter buffers 1.125 MiB/client (~3.42 MiB recording-only).
-  Dev light metadata up to ~32 KiB at 4096 lights; armed checker scratch up to ~0.25 MiB. Halo bytes exclude objects,
-  unvisited and dormant caches. Warm measurement and overflow-fallback tests allocate zero; measured scene costs/benefit
-  await jobs. Revisit retained capacities and counter overhead after measurements.
-- Perf opportunities: shared candidate resolution/result reuse, GameSceneLightOcclusion.cs:623 and GameSceneLightBake.cs:81;
-  repeated extraction/search precedes bake validity. New U/read and structural-hit counts gate the existing Part 2 plan;
-  no new saving estimate or implementation in this half.
+- Start `dacd47211`, branch `bg/gpu-parity`. Explicit reverts: `d339780a9` reverts `31a327c44`;
+  `e42a55d31` reverts `734b2da1a`. Independent owner-approved shadow correction `d19f5d33a`
+  subtracts .01 from nominal Legacy shadow geometry in both quad/instance paths and one packed-key
+  step from GPU captured/resolved/replayed shadows, saturating at zero. Existing view offsets stay.
+  Strict GPU shadow depth comparison still rejects equal keys/window saturation. No shader change.
+- Option A routing remains UNCOMMITTED: stable opaque Static/Multi bodies before effects, then
+  original retained order, no-effects single replay; effective hue shared with draw. Independent
+  review exposed and fixed preview+CoT opacity (final encoded alpha can equal1) and redundant GEO
+  tile scanning for shadow-only replay. Routing top-level visits <=3L+E (L late entries, E main
+  effects); prefetch has three constant lookaheads. Mixed 10k Static/Multi plus1k effects emits
+  bodies once and allocates0 warmed bytes. Device timing and per-frame allocation/GC remain unmeasured.
+- Do not merge yet: the brief only permits exact effect/body tie changes. Two same-depth shadow-routed
+  foliage Statics, earlier spectral then later opaque, plus an unrelated effect, now submit opaque
+  then spectral under A. LESS_EQUAL lets spectral blend over opaque. Biasing shadows cannot resolve
+  that body/body tie. New production-submission probe `SpectralOpaqueBodyTieContract` fails only
+  `(spectralFirst:true,hasEffect:true)`; opposite order and both no-effect controls pass. Owner asked
+  whether these cross-group translucency/opaque ties may follow A too; no answer assumed.
+- Verification is of the working tree including routing draft: focused718 passed/6 parked skips
+  after the two review fixes; subsequent focused822 passed/1 contract failure/6 skips after adding
+  the tie probe and updating wall/water shadow-key expectations. Final independent shadow scope
+  passes753/753. Full client suite ran once:9439 passed/8 failed/12 skipped; all8 were wall/water
+  assertions identifying shadows by old nominal keys and now pass in the affected run. No green
+  full-suite claim; it was not repeated while the known contract failure remains. Converter suite
+  passes167/1 skipped. Explicit Release devtools=true build0 warnings/errors; false36 warnings/0
+  errors. All dotnet runs sequential through agentnice with8GiB heap cap; externals helper matched.
+- Owner wave rule honored: no client/bench jobs, no publish, push or merge. Added full needs under
+  `gpu-parity option A` in state `measure/batch-1126/README.md`:72-shot set, effects-OFF exact decoded
+  RGBA base/new Legacy guard across gpu-parity and Phase B G2 scenes, paired dense-effects timing
+  with allocation/GC stats. Correctness arms capped; only timing arms may run uncapped.
+- Logs, review, plan, starting tests, implementation patch and ledger: state
+  `measure/gpu-parity-fixes/optionA-shadow/`; updated state handoff/report hold next steps.
+  Accepted costs: no new persistent buffers/caches; shadow arithmetic is constant per emission,
+  routing adds linear passes/classification, frame-time cost unmeasured. Perf opportunity: existing
+  GEO body setup still searches each Static's linked tile for Land; dense same-tile stacks can repeat
+  that work (LegacyGeoDepth.TileLandZ). Shadow-only duplicate removed; further caching is outside scope.
 
+## GPU / Legacy option A: accepted tie contract and GPU follow-through (2026-11-26)
 
-## 2026-11-25 — walk-consol-lights fix round 1
-
-- Base for this fix: 5cda4714efce6f2109680032f541a80d0fc51137, branch bg/walk-consolidation.
-  Code: 80234d718e365e3bb0c725ff675e2b2bbca9e3d5. Review Important and Minor fixed.
-- Graphic changes and season/pack epoch refresh no longer add/remove/reorder authoritative Chunk.LightSources.
-  The graphic hook advances OccluderVersion; cache rows rebuild from the existing ordered reference list. Rows for
-  temporarily nonemitting statics remain represented, preserving live drawn-state behavior and old offer order.
-- Red regression failed with both switch states before the fix (three authoritative entries became two).
-  Production SceneChunkLightSink/AddLight tests retain [A,B,C] and B's old equal-priority win after A changes graphic,
-  with a real prefix and one budget slot remaining, both switch/range states, exact range/budget shares.
-  Replaced synthetic OfferSink cases with scene shape/color, overhead, band, roof/maxZ, drawn-anchor, ground LightID
-  and forced-field coverage. Equipment uses production equipment rebuilding and MobileSpriteExtract.Select,
-  checks move/turn anchors and equip/unequip/re-equip requests before the checker prefix fork.
-- Independent read-only fix review found no concrete issue. Verification and replacement job IDs are recorded below
-  after the final builds/suites; cancelled bench-001300..001309 measured the superseded build and must not be used.
-- Accepted costs: no new buffers or fixed memory/per-frame allocations in this fix. Historical static rows persist until
-  tile removal, as the reference collection requires; the existing pooled-row bound/fallback remains. No measured
-  performance or allocation benefit claimed: replacement jobs are pending coordinator analysis.
-- Perf opportunities: no new opportunity beyond the held Part 2 repeated light-candidate extraction/search already listed.
-- Fix verification: Release dev build passed (18 warnings / 0 errors), Release nodev build passed (38 / 0),
-  NativeAOT dev publish passed with existing trim/AOT warnings. Targeted cache/admission tests 27 passed.
-  Final full ClassicUO suite once: 9403 passed / 6 skipped / 0 failed, 4m22s; converter once: 167 / 1 / 0, 1m51s.
-  No PackCodec allocation flake, no rerun or Class A write-budget regeneration. Corrected NativeAOT SHA256:
-  3079b923267c37f45269a83ee066ca3fab12709828b60beb8e257e3695ae0e75. Both findings are FIXED.
-- Replacement jobs submitted with the unchanged scripts: checker GPU bench-001324, Legacy bench-001325;
-  ABBA GPU rounds 1-4 bench-001326..001329, Legacy rounds 1-4 bench-001330..001333. Updated artifact pin,
-  verification.json, jobs.txt and handoffs/walk-consol-lights.md in cuo-poc-state. Submit and stop; results pending.
+- Supersedes the pending ruling above. The coordinator accepts an exact-depth spectral/translucent
+  body blending over an opaque body when option A is active. `SpectralOpaqueBodyTieContract` keeps
+  all four cases and expects the new winner only with effects; the original no-effect controls remain.
+  The committed shadow bias `d19f5d33a` is retained. Stable, linear opaque Static/Multi routing and
+  the reviewed effective-hue, shadow-only and allocation regressions now ship.
+- GPU effects were already inclusive, but their packed X/rank lanes could reject a Legacy
+  primary-depth tie. Late ordinary translucency was strict. The shader now promotes only the
+  tested low seven bits to the nearest lane for effects and option-A dynamic translucency; original
+  keys still sort the list. Dynamic runs reuse NormalOrdered's inclusive no-write pipeline.
+  Shared effect discovery activates both renderers, including clipped, late-list and lightning
+  effects. An existing padding uniform carries the flag; no instance/layout size change.
+- Shadows keep their one-step bias and strict comparison, including saturation. Earlier meshed
+  baked alpha remains strict. CoT bodies retain the original opaque/hole and faded-ring split;
+  comparison changes at run dispatch, without changing instance translucency. Spectral statics
+  (unsupported by the baker) and unmeshed translucent statics use the existing hide-baked/capture-view
+  replacement path consistently across walk masks and collection. This adds capture work for those
+  statics; effects-off Legacy rendering retains its original one-pass path.
+- Regression coverage includes real Static view capture, spectral/fade mode and alpha, actual baked
+  opaque keys at equal primary depth, same-tile and adjacent-X/wrap ties, front/behind guards, both
+  effect lists, CoT and shadow-own-body rejection. DXIL and SPIR-V variants regenerated together.
+  Independent read-only routing and GPU reviews found no Important or Critical issues.
+- Verification: both Release client variants build (devtools true: 0 warnings/errors; false:
+  36 existing warnings, 0 errors). Final full run includes parity 103 passed / 6 parked skips
+  and shader bundle 2/2 passed. Single final full client suite: 9,477 passed / 12 skipped /
+  0 failed, 9,489 total, 5m18s, with fresh compilation. Code commits: `a87bf6670` (Legacy routing),
+  `fc454a73a` (GPU tie policy and shader bundle).
+  Runs use agentnice and DOTNET_GCHeapHardLimit=0x200000000. No write-budget regeneration.
+- No client/device run, benchmark job, publish, push or merge. State batch-1126 README now includes
+  the GPU tie cases, CoT/static replacement checks and added capture/run cost in dense-effects timing.
+  Effects-off exact Legacy RGBA guard and device visual/timing/alloc/GC verdicts remain pending there.
+  Accepted costs: linear routing/classification, more captured late translucent statics and possible
+  transparent run boundaries; no new persistent buffers or pipeline family. Frame cost unmeasured.
+  Parked full-X and saturated opaque tie work remains parked; no broader parity claim.

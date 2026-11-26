@@ -70,6 +70,20 @@ namespace ClassicUO.UnitTests.Ecs
         }
 
         [Fact]
+        public void ShadowBiasSurvivesReplayRebuildShiftAndReuse()
+        {
+            var cache = MakeCache();
+            cache.Entries[0].Instance.Mode = HueMode.Shadow;
+            // The second entry is an opaque body at exactly the same nominal depth.
+            cache.Entries[1].Kind = 0;
+            foreach (var (dx, depth, x) in new[] { (100, 201.77f, 3), (110, 201.77f, 3), (110, 202.77f, 4), (110, 202.77f, 4) })
+            {
+                var instances = Run(cache, dx, 50, depth, x);
+                Assert.Equal(instances[1].Depth - 1, instances[0].Depth);
+            }
+        }
+
+        [Fact]
         public void Replaying_The_Same_Cache_Twice_In_One_Begin_Keeps_The_First_Emission()
         {
             var c = MakeCache();

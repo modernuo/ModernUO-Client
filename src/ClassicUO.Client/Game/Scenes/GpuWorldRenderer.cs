@@ -46,6 +46,7 @@ namespace ClassicUO.Game.Scenes
         // clip-2: depth_model at BeginFrame; captured multis and statics carry the shape bits only then
         private bool _geo;
         private bool _shadowOnly;
+        internal bool LateOpaqueFirst { get; set; }
         private bool _wobble;
         private int _offsetX, _offsetY;
         private int _failedFacet = -1;
@@ -308,6 +309,7 @@ namespace ClassicUO.Game.Scenes
 
         public void BeginFrame()
         {
+            LateOpaqueFirst = false;
             _dynamicCount = 0;
             _object = null;
             _geo = DepthModel.On;
@@ -482,7 +484,15 @@ namespace ClassicUO.Game.Scenes
             {
                 if (!Probe)
                 {
-                    EffectSpriteSink.DrawLightning(batcher, in extract.Lightning);
+                    try
+                    {
+                        batcher.SetStencil(DepthStencilState.DepthRead);
+                        EffectSpriteSink.DrawLightning(batcher, in extract.Lightning);
+                    }
+                    finally
+                    {
+                        batcher.SetStencil(DepthStencilState.Default);
+                    }
                 }
 
                 return drawn;
@@ -888,7 +898,11 @@ namespace ClassicUO.Game.Scenes
             inst.Whf = SpriteInstance.PackWhf(w, h, flags | (flip ? SpriteInstance.FlagMirror : 0));
             inst.Uv = (uint)(sp.X + (ix0 - sp.TrimX)) | ((uint)(sp.Y + (iy0 - sp.TrimY)) << 16);
             inst.PageHue = (uint)page | (hueRow << 16);
-            inst.Depth = BakeJob.DepthKeyD((int)MathF.Round(depth * 100f) - 50, _object.X, RANK_ITEM);
+            inst.Depth = BakeJob.DepthKeyD((int)MathF.Round(depth * 100f) - 50, _object.X, CaptureRank());
+            if (hueMode == HueMode.Shadow)
+            {
+                inst.Depth = BakeJob.ShadowDepthKey(inst.Depth);
+            }
             inst.Light = 0;
             inst.Corners = palette;
             inst.Mode = hueMode;
@@ -918,6 +932,30 @@ namespace ClassicUO.Game.Scenes
             }
 
             return true;
+        }
+
+        private int CaptureRank()
+        {
+            if (_object is not Static st || _world == null)
+            {
+                return RANK_ITEM;
+            }
+
+            // Replacing a baked static must keep its lane, including with effects OFF.
+            // Identical statics match in tile-list order; after eight matches every rank is seven.
+            int match = 0;
+            for (var prior = st.TPrevious; prior != null && match < 7; prior = prior.TPrevious)
+            {
+                if (prior is Static s && s.OriginalGraphic == st.OriginalGraphic && s.Z == st.Z)
+                {
+                    match++;
+                }
+            }
+
+            Span<int> locals = stackalloc int[8];
+            var chunks = _world.Chunks;
+            int count = chunks.FindObject(st.X, st.Y, true, st.Z, st.OriginalGraphic, out int slot, locals);
+            return count > 0 ? (int)(chunks.CpuInstances(slot)[locals[Math.Min(match, count - 1)]].Depth & 7) : RANK_ITEM;
         }
 
         private static void GeoTile(ref SpriteInstance inst, GameObject obj, ref StaticTiles td) =>
@@ -966,6 +1004,7 @@ namespace ClassicUO.Game.Scenes
             }
 
             _world.DynamicCount = n;
+            _world.LateOpaqueFirst = LateOpaqueFirst;
 
             bool ok = streamOnly
                 ? _world.Stream()

@@ -36,7 +36,7 @@ public sealed unsafe class Renderer : IDisposable
     public readonly SDL_GPUTextureFormat ColorFormat;
     IntPtr _vs, _ps, _vsGeo, _psGeo;
     readonly List<(SDL_GPUTextureFormat Format, bool Geo, IntPtr Opaque, IntPtr Translucent)> _pipelines = new(2);
-    // translucent-pass pipelines for the effect blends other than Normal/Screen, built on first use
+    // Translucent effect pipelines accept world-depth ties; ordinary alpha stays on the strict pipeline.
     readonly List<(SDL_GPUTextureFormat Format, bool Geo, InstanceBlend Blend, IntPtr Pipeline)> _blendPipelines = new();
     IntPtr _depth;
     uint _depthW, _depthH;
@@ -77,9 +77,9 @@ public sealed unsafe class Renderer : IDisposable
     IntPtr _offscreen;
     uint _offW, _offH;
 
-    // Key step = 2^-22 in NDC z: >= 4 float ULPs around 0.5, so rasterizer z interpolation can't merge adjacent keys.
-    // Range: |key - camKey| < 2^21 covers a 4K view at zoom 0.5 (about ±136 diagonals × 100 × 128).
-    public const float DepthScale = 1f / (1 << 22);
+    // Key step = 2^-23 in NDC z: two float ULPs above 0.5; every rank step remains representable across the window.
+    // Range: |key - camKey| < 2^22 (about +/-327 diagonals * 100 * 128), avoiding the former front/back clamp ties.
+    public const float DepthScale = 1f / (1 << 23);
 
     static SDL_GPUShaderFormat EmbeddedFormats()
     {
@@ -136,7 +136,7 @@ public sealed unsafe class Renderer : IDisposable
         {
             r.Pipelines(colorFormat);
             // the effect-blend pipelines too, so the first such effect doesn't build one mid-frame
-            foreach (var b in new[] { InstanceBlend.Multiply, InstanceBlend.ScreenLess, InstanceBlend.NormalHalf, InstanceBlend.ShadowBlue })
+            foreach (var b in new[] { InstanceBlend.NormalOrdered, InstanceBlend.Multiply, InstanceBlend.ScreenLess, InstanceBlend.NormalHalf, InstanceBlend.ShadowBlue })
                 r.BlendPipeline(colorFormat, b);
         }
         catch
@@ -462,12 +462,17 @@ public sealed unsafe class Renderer : IDisposable
     }
 
     /// <summary>The translucent pipeline for an effect blend (ClassicUO GameEffect's FNA BlendState: the colour factors as
-    /// there, alpha One/Zero as FNA's defaults). Normal and Screen use the premultiplied pipeline.</summary>
+    /// there, alpha One/Zero as FNA's defaults). NormalOrdered and Screen share an inclusive premultiplied pipeline.</summary>
     IntPtr BlendPipeline(SDL_GPUTextureFormat format, InstanceBlend blend, bool geo = false)
     {
         foreach (var p in _blendPipelines)
             if (p.Format == format && p.Geo == geo && p.Blend == blend) return p.Pipeline;
-        if (blend == InstanceBlend.NormalOrdered) return Pipelines(format, geo).Translucent;
+        if (blend is InstanceBlend.NormalOrdered or InstanceBlend.Screen)
+        {
+            var ordered = CreatePipeline(format, true, null, geo, effect: true);
+            _blendPipelines.Add((format, geo, blend, ordered));
+            return ordered;
+        }
         (SDL_GPUBlendFactor src, SDL_GPUBlendFactor dst, SDL_GPUBlendOp op) = blend switch
         {
             InstanceBlend.Multiply => (SDL_GPUBlendFactor.SDL_GPU_BLENDFACTOR_ZERO, SDL_GPUBlendFactor.SDL_GPU_BLENDFACTOR_SRC_COLOR, SDL_GPUBlendOp.SDL_GPU_BLENDOP_ADD),
@@ -486,7 +491,7 @@ public sealed unsafe class Renderer : IDisposable
             dst_alpha_blendfactor = SDL_GPUBlendFactor.SDL_GPU_BLENDFACTOR_ZERO,
             alpha_blend_op = SDL_GPUBlendOp.SDL_GPU_BLENDOP_ADD,
         };
-        var pipeline = CreatePipeline(format, true, state, geo);
+        var pipeline = CreatePipeline(format, true, state, geo, effect: true);
         _blendPipelines.Add((format, geo, blend, pipeline));
         return pipeline;
     }
@@ -502,7 +507,9 @@ public sealed unsafe class Renderer : IDisposable
     /// <summary>The GEO shaders exist (<see cref="EnsureGeoShaders"/>).</summary>
     public bool GeoShadersLoaded => _vsGeo != IntPtr.Zero && _psGeo != IntPtr.Zero;
 
-    IntPtr CreatePipeline(SDL_GPUTextureFormat format, bool translucent, SDL_GPUColorTargetBlendState? blend = null, bool geo = false)
+    static bool UsesInclusiveDepth(bool translucent, bool effect) => translucent && effect;
+
+    IntPtr CreatePipeline(SDL_GPUTextureFormat format, bool translucent, SDL_GPUColorTargetBlendState? blend = null, bool geo = false, bool effect = false)
     {
         var color = new SDL_GPUColorTargetDescription { format = format };
         if (blend.HasValue)
@@ -538,8 +545,8 @@ public sealed unsafe class Renderer : IDisposable
             },
             depth_stencil_state = new SDL_GPUDepthStencilState
             {
-                // geo too: a mobile's layers share one geometric depth and, as with their equal keys, the first emitted wins
-                compare_op = SDL_GPUCompareOp.SDL_GPU_COMPAREOP_LESS,
+                // Effects follow the world and accept its ties; ordinary alpha must not blend earlier baked ranks over later opaque ranks.
+                compare_op = UsesInclusiveDepth(translucent, effect) ? SDL_GPUCompareOp.SDL_GPU_COMPAREOP_LESS_OR_EQUAL : SDL_GPUCompareOp.SDL_GPU_COMPAREOP_LESS,
                 enable_depth_test = true,
                 enable_depth_write = !translucent,
             },
@@ -915,7 +922,7 @@ public sealed unsafe class Renderer : IDisposable
                 var run = f.TransRuns[r];
                 int count = Math.Min(run.Count, transCount - run.Start);
                 if (count <= 0) continue;
-                var pipe = run.Blend is InstanceBlend.Normal or InstanceBlend.NormalOrdered or InstanceBlend.Screen ? translucentPipe : BlendPipeline(format, run.Blend, geo);
+                var pipe = run.Blend == InstanceBlend.Normal ? translucentPipe : BlendPipeline(format, run.Blend, geo);
                 if (pipe != bound) { Bind(pass, pipe, ref f, vx, vy, vw, vh); bound = pipe; }
                 u.TransBase = TransBase + (uint)run.Start;
                 SDL_PushGPUVertexUniformData(cmd, 0, (IntPtr)(&u), (uint)sizeof(FrameUniforms));

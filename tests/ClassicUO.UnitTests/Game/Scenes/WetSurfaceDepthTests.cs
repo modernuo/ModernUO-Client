@@ -262,7 +262,7 @@ namespace ClassicUO.UnitTests.Game.Scenes
         }
 
         // the fixture's random frames have a second (feet) strip only when their centre lies above the frame's bottom (and the
-        // trimmed art reaches it); shadows keep the base depth
+        // trimmed art reaches it); shadows stay one packed-key step behind their nominal base depth
         [Theory]
         [InlineData("plain")]
         [InlineData("mounted")]
@@ -271,7 +271,7 @@ namespace ClassicUO.UnitTests.Game.Scenes
         {
             // MobileSpriteExtract.DepthOf and the key of the fixture mobile (tile x 1000, RANK_MOBILE 7)
             uint Key(float d) => BakeJob.DepthKeyD((int)MathF.Round(d * 100f) - 50, 1000, 7);
-            uint baseKey = Key(812.25f), plusOne = Key(812.25f + 1f);
+            uint baseKey = Key(812.25f) - 1, plusOne = Key(812.25f + 1f);
             int changed = 0;
 
             for (int seed = 1; seed <= 40; seed++)
