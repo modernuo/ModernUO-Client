@@ -69,7 +69,7 @@ public struct SpriteDebugInfo
 ///   world.Render(target, w, h, format, load);    // records + submits its own command buffer
 /// </code>
 /// Overrides, dynamic sprites, z hiding and the circle of transparency are cleared after each Render.</summary>
-public sealed unsafe class WorldRenderer : IDisposable
+public sealed unsafe partial class WorldRenderer : IDisposable
 {
     /// <summary>The pack and facet being streamed; replaced by <see cref="ChangeFacet"/>.</summary>
     public PackSet Pack { get; private set; }
@@ -651,9 +651,6 @@ public sealed unsafe class WorldRenderer : IDisposable
     public bool Render(IntPtr target, uint width, uint height, SDL_GPUTextureFormat format, bool load)
     {
         var fi = BuildFrame();
-#if CUO_DEVTOOLS
-        CotCheckUniforms = fi.Uniforms;
-#endif
         fi.Target = target; fi.TargetWidth = width; fi.TargetHeight = height; fi.TargetFormat = format;
         fi.LoadTarget = load;
         return Submit(ref fi);
@@ -665,9 +662,6 @@ public sealed unsafe class WorldRenderer : IDisposable
     public bool Stream()
     {
         var fi = BuildFrame();
-#if CUO_DEVTOOLS
-        CotCheckUniforms = fi.Uniforms;
-#endif
         fi.StreamOnly = true;
         return Submit(ref fi);
     }
@@ -676,9 +670,6 @@ public sealed unsafe class WorldRenderer : IDisposable
     public bool Render()
     {
         var fi = BuildFrame();
-#if CUO_DEVTOOLS
-        CotCheckUniforms = fi.Uniforms;
-#endif
         return Submit(ref fi);
     }
 
@@ -688,20 +679,7 @@ public sealed unsafe class WorldRenderer : IDisposable
         set => Renderer.ClearColor = value;
     }
 
-#if CUO_DEVTOOLS
-    public Action<WorldRenderer> CotCheckSubmitted;
-    public FrameUniforms CotCheckUniforms { get; private set; }
-    public ReadOnlySpan<uint> CotCheckTranslucent => _trans.AsSpan(0, _transCount);
-    public uint CotCheckDynamicFirst => _dynFirst;
-    public SpriteInstance CotCheckInstance(uint gi, out bool forceShow)
-    {
-        SpriteInstance inst = Chunks.CpuInstanceAt(gi);
-        uint ov = FindOverride(gi, (uint)(_ovTable.Length - 1), out bool found);
-        forceShow = found && (ov >> 8 & OverrideEntry.ForceShow) != 0;
-        if (found) inst.Alpha = (byte)OverrideAlpha(inst, ov);
-        return inst;
-    }
-#endif
+
 
     Renderer.FrameInput BuildFrame()
     {
@@ -978,8 +956,7 @@ public sealed unsafe class WorldRenderer : IDisposable
         GrowInstancesIfNeeded(fi.StreamOnly || _jumped);
         bool ok = Renderer.RenderFrame(ref fi);
 #if CUO_DEVTOOLS
-        // The checker must see the submitted overrides and z/CoT inputs, before frame cleanup clears them.
-        if (ok) CotCheckSubmitted?.Invoke(this);
+        CotSubmissionCheck.Observe(this, in fi, ok);
 #endif
         for (int i = 0; i < _ovUsedCount; i++) _ovTable[_ovUsed[i]] = default;
         _ovUsedCount = 0;

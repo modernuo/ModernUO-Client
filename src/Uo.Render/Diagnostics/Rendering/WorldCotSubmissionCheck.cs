@@ -1,0 +1,51 @@
+#if CUO_DEVTOOLS
+// Observes real submitted ranges/overrides before cleanup; CUO_COT_GRADIENT_SHADER_CHECK.
+// TEMPORARY: delete with the Gradient switch checker.
+using System;
+using System.Diagnostics;
+namespace Uo.Render;
+public sealed unsafe partial class WorldRenderer
+{
+    public Action<WorldRenderer> CotCheckSubmitted;
+    public FrameUniforms CotCheckUniforms { get; private set; }
+    public ReadOnlySpan<uint> CotCheckTranslucent => _trans.AsSpan(0, Math.Min(_transCount, Renderer.MaxTranslucent));
+    public uint CotCheckDynamicFirst => _dynFirst;
+    public SpriteInstance CotCheckInstance(uint gi, out bool forceShow)
+    {
+        SpriteInstance inst = Chunks.CpuInstanceAt(gi);
+        uint ov = FindOverride(gi, (uint)(_ovTable.Length - 1), out bool found);
+        forceShow = found && (ov >> 8 & OverrideEntry.ForceShow) != 0;
+        if (found) inst.Alpha = (byte)OverrideAlpha(inst, ov);
+        return inst;
+    }
+
+    private int _cotSubmittedChunks, _cotSubmittedInstances;
+    private bool _cotSubmittedDraw;
+    public byte CotCheckSubmissionMask(uint gi)
+    {
+        if (!_cotSubmittedDraw) return 0;
+        ref readonly var instance = ref (gi >= _dynFirst && gi - _dynFirst < _dynCount
+            ? ref _dynamic[gi - _dynFirst] : ref Chunks.CpuInstanceAt(gi));
+        bool resident = (instance.Flags & SpriteInstance.FlagIndexed) != 0
+            ? AnimPages != null && AnimPages.IsResident(instance.Page - Pack.AnimPageBase)
+            : Pages.IsResident(instance.Page);
+        if (!resident) return 0;
+        bool opaque = CotSelectionCheck.Submitted(gi, _table.AsSpan(0, _cotSubmittedChunks), _cotSubmittedInstances);
+        bool trans = CotCheckTranslucent.Contains(gi);
+        return (byte)((opaque ? 1 : 0) | (trans ? 2 : 0));
+    }
+    private static class CotSubmissionCheck
+    {
+        [Conditional("CUO_DEVTOOLS")]
+        internal static void Observe(WorldRenderer world, in Renderer.FrameInput frame, bool ok)
+        {
+            if (!ok || world.CotCheckSubmitted == null) return;
+            world.CotCheckUniforms = frame.Uniforms;
+            world._cotSubmittedChunks = frame.ChunkCount;
+            world._cotSubmittedInstances = frame.Instances;
+            world._cotSubmittedDraw = !frame.StreamOnly && !frame.Hold;
+            world.CotCheckSubmitted(world);
+        }
+    }
+}
+#endif

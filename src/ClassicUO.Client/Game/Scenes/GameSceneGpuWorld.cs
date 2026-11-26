@@ -544,20 +544,14 @@ namespace ClassicUO.Game.Scenes
             }
 #endif
 #if CUO_DEVTOOLS
-            var checkWorld = GpuWorldRenderer.CotCheck ? gpu.World : null;
-            if (checkWorld != null)
-            {
-                _cotCheckMatrix = matrix;
-                _cotCheckCamera = gpuCam;
-                _cotCheckHolding = hold;
-                checkWorld.CotCheckSubmitted = _cotCheckSubmitted ??= OnCotGradientSubmitted;
-                try { gpu.Render(target, gpuCam, hold); }
-                finally { checkWorld.CotCheckSubmitted = null; }
-            }
-            else
+            CotGradientCheckHooks.Begin(this, gpu, matrix, gpuCam, hold);
 #endif
+            try { gpu.Render(target, gpuCam, hold); }
+            finally
             {
-                gpu.Render(target, gpuCam, hold);
+#if CUO_DEVTOOLS
+                CotGradientCheckHooks.End(gpu);
+#endif
             }
 
             device.SetRenderTarget(null);
