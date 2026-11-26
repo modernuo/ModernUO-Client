@@ -374,22 +374,43 @@ class EvidenceTests(unittest.TestCase):
             if job=='R03': total+=max(r['timeout'] for r in runs if r.get('memory_group'))
             self.assertLess(total+295,cap)
 
-    def test_positive_baked_chunk_and_two_real_fence_retirements(self):
-        self.make_transitions()
+    def make_ordinary_retirements(self):
+        rows=self.make_transitions()
+        for row,ticks in zip(rows,(3,8,11)):row['monotonic_ticks']=ticks
+        self.write_csv(self.root/'transitions.csv',rows)
         (self.root/'baked33.csv').write_text('frame,monotonic_ticks,pages,instances,chunk_first,in_draw_table,all_resident,submitted\n1,1,33,33,0,1,1,1\n')
         observations=[]
         for index in (1,2):
-            held=self.root/f'retire-1-{index}.held';held.write_text(f'timestamp_ticks={1 if index==1 else 3}\nserial={index}\nbytes={index*32}\nactual_signal=true\n')
+            held=self.root/f'retire-1-{index}.held';held.write_text(f'timestamp_ticks={3 if index==1 else 8}\nserial={index}\nbytes={index*32}\nowner=1\nactual_signal=true\n')
             held.with_suffix('.release').write_text('release')
-            held.with_suffix('.retired').write_text(f'timestamp_ticks={2 if index==1 else 4}\nserial={index}\nbytes={index*32}\nactual_signal=true\n')
-            observations.append(dict(held=held.name))
+            held.with_suffix('.retired').write_text(f'timestamp_ticks={4 if index==1 else 9}\nserial={index}\nbytes={index*32}\nowner=1\nactual_signal=true\n')
+            observations.append(dict(held=held.name,held_sha256=hashlib.sha256(held.read_bytes()).hexdigest()))
         (self.root/'fence-observations.jsonl').write_text('\n'.join(map(json.dumps,observations)))
-        (self.root/'resource-retirement.csv').write_text('timestamp_ticks,serial,texture,bytes,status\n1,1,1,32,retained\n2,1,1,32,fence-retired\n3,2,2,64,retained\n4,2,2,64,fence-retired\n')
+        (self.root/'resource-retirement.csv').write_text('timestamp_ticks,owner,serial,texture,bytes,status\n1,1,1,1,32,release-requested\n2,1,1,1,32,ordinary-released\n5,1,1,1,32,fence-retired\n6,1,2,2,64,release-requested\n7,1,2,2,64,ordinary-released\n10,1,2,2,64,fence-retired\n')
+
+    def test_positive_baked_chunk_and_two_real_fence_retirements(self):
+        self.make_ordinary_retirements()
         result=self.api['validate_requirement']('baked33-and-retirement',self.root,{})
-        self.assertEqual(result['controlled_retirements'],2)
+        self.assertEqual(result['ordinary_retirements'],2)
         (self.root/'retire-1-2.retired').unlink()
         with self.assertRaises(ValueError):
             self.api['validate_requirement']('baked33-and-retirement',self.root,{})
+
+    def test_retention_only_cannot_prove_ordinary_texture_release(self):
+        self.make_ordinary_retirements()
+        path=self.root/'resource-retirement.csv'
+        path.write_text(path.read_text().replace('ordinary-released','retained'))
+        with self.assertRaisesRegex(ValueError,'ordinary SDL release'):
+            self.api['validate_requirement']('baked33-and-retirement',self.root,{})
+
+    def test_retirement_rejects_wrong_texture_owner_bytes_or_release_order(self):
+        for field,value in (('texture',99),('owner',2),('bytes',1),('timestamp_ticks',4)):
+            with self.subTest(field=field):
+                self.make_ordinary_retirements();path=self.root/'resource-retirement.csv'
+                records=self.api['read_rows'](path);records[1][field]=value
+                self.write_csv(path,records)
+                with self.assertRaises(ValueError):
+                    self.api['validate_requirement']('baked33-and-retirement',self.root,{})
 
     def test_nodev_raw_replies_and_window_captures_reject_boolean_placeholder(self):
         import zlib

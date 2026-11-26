@@ -10,6 +10,25 @@ namespace ClassicUO.UnitTests.Diagnostics;
 
 public sealed class DeviceDisposalTests
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Growth_Uses_Unconditional_Ordinary_Texture_Release(bool devTools)
+    {
+        string directory = AppContext.BaseDirectory;
+        while (!File.Exists(Path.Combine(directory, "src/Uo.Render/PageResidency.cs")))
+            directory = Directory.GetParent(directory)?.FullName ?? throw new InvalidOperationException("Repository not found");
+        var tree = CSharpSyntaxTree.ParseText(File.ReadAllText(Path.Combine(directory, "src/Uo.Render/PageResidency.cs")),
+            new CSharpParseOptions(preprocessorSymbols: devTools ? new[] { "CUO_DEVTOOLS" } : Array.Empty<string>()));
+        var grow = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single(m => m.Identifier.ValueText == "Grow");
+        var release = Assert.Single(grow.DescendantNodes().OfType<InvocationExpressionSyntax>()
+            .Where(i => i.Expression.ToString() == "SDL_ReleaseGPUTexture" && i.ArgumentList.Arguments.Last().ToString() == "Texture"));
+        Assert.Same(grow.Body, release.Parent.Parent);
+        Assert.DoesNotContain("RetainDiagnosticTexture", grow.ToFullString());
+        string observer = File.ReadAllText(Path.Combine(directory, "src/Uo.Render/Diagnostics/PageResidency.Retirement.cs"));
+        Assert.DoesNotContain("SDL_ReleaseGPUTexture", observer);
+    }
+
     [Fact]
     public void Actual_Residency_Disposal_Body_Releases_Owned_Handles_When_Readback_Throws()
     {

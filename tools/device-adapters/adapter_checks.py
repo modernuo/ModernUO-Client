@@ -777,26 +777,38 @@ def validate_requirement(name, root, context):
         need(submitted,'single actual >=33-page submitted/resident baked chunk absent')
         observations=[json.loads(line) for line in nonempty(root,'fence-observations.jsonl').read_text().splitlines()]
         need(len(observations)>=2,'sequential actual-fence-controlled growth not observed')
-        retirements=[r for p in Path(root).rglob('resource-retirement.csv') for r in read_rows(p)]
-        need(sum(r['status']=='retained' for r in retirements)>=2 and
-             sum(r['status']=='fence-retired' for r in retirements)>=2,'real retained textures were not retired after fences')
+        seen=set();last_fence=0
         for item in observations:
             held=nonempty(root,item['held'])
+            need(item.get('held_sha256')==hashlib.sha256(held.read_bytes()).hexdigest(), 'fence observation content changed')
             need('actual_signal=true' in held.read_text() and held.with_suffix('.release').is_file() and
                  held.with_suffix('.retired').is_file(),'missing actual signalled-fence hold/release/retire')
             before=dict(line.split('=',1) for line in held.read_text().splitlines())
             after=dict(line.split('=',1) for line in held.with_suffix('.retired').read_text().splitlines())
-            serial=integer(before,'serial');size=integer(before,'bytes')
-            need(serial>0 and size>0 and integer(after,'serial')==serial and integer(after,'bytes')==size and
-                 after['actual_signal']=='true' and number(after,'timestamp_ticks')>=number(before,'timestamp_ticks'),
-                 'actual fence serial/bytes/chronology differ across held and retired states')
-            allocated=[r for r in retirements if r['status']=='retained' and integer(r,'serial')==serial and integer(r,'bytes')==size]
-            released=[r for r in retirements if r['status']=='fence-retired' and integer(r,'serial')==serial and integer(r,'bytes')==size]
-            need(allocated and released and any(integer(old,'texture')>0 and old['texture']==new['texture'] and
-                 number(old,'timestamp_ticks')<=number(before,'timestamp_ticks')<=number(after,'timestamp_ticks')<=number(new,'timestamp_ticks')
-                 for old in allocated for new in released), 'actual GPU texture release is not linked to its signalled fence')
+            serial=integer(before,'serial');size=integer(before,'bytes');owner=integer(before,'owner')
+            identity=(held.parent,owner,serial)
+            need(identity not in seen,'duplicate ordinary retirement evidence');seen.add(identity)
+            need(serial>0 and size>0 and owner>0 and integer(after,'owner')==owner and
+                 integer(after,'serial')==serial and integer(after,'bytes')==size and after['actual_signal']=='true',
+                 'actual fence owner/serial/bytes differ across held and retired states')
+            retirements=read_rows(nonempty(root,str(held.parent/'resource-retirement.csv')))
+            records=[r for r in retirements if integer(r,'owner')==owner and integer(r,'serial')==serial]
+            need([r['status'] for r in records]==['release-requested','ordinary-released','fence-retired'],
+                 'ordinary SDL release was not observed before fence retirement (retention-only proof is invalid)')
+            requested,released,retired=records
+            need(integer(requested,'texture')!=0 and all(r['texture']==requested['texture'] and integer(r,'bytes')==size for r in records) and
+                 number(requested,'timestamp_ticks')<number(released,'timestamp_ticks')<number(before,'timestamp_ticks')<=
+                 number(after,'timestamp_ticks')<=number(retired,'timestamp_ticks'), 'ordinary GPU texture release/fence chronology or identity differs')
+            last_fence=max(last_fence,number(retired,'timestamp_ticks'))
+            timeline_path=held.parent.parent/'transitions.csv'
+            if not timeline_path.is_file():timeline_path=held.parent/'transitions.csv'
+            local=read_rows(nonempty(root,str(timeline_path)))
+            need(any(number(requested,'timestamp_ticks')<=number(r,'monotonic_ticks')<=number(retired,'timestamp_ticks') and
+                     integer(r,'retiring_bytes')>=size for r in local),'retiring bytes not observed for the ordinarily released texture')
+            need(number(local[-1],'monotonic_ticks')>=number(retired,'timestamp_ticks') and integer(local[-1],'retiring_bytes')==0,
+                 'ordinary retirement did not drain before final presentation')
         need(any(integer(r,'retiring_bytes')>0 for r in rows) and
              integer(rows[-1],'retiring_bytes')==0, 'retiring resources not drained')
-        return dict(baked_pages=max(integer(r,'pages') for r in submitted),controlled_retirements=len(observations),
+        return dict(baked_pages=max(integer(r,'pages') for r in submitted),ordinary_retirements=len(observations),
                     peak_retiring_bytes=max(integer(r,'retiring_bytes') for r in rows))
     raise ValueError('no validator for '+name)

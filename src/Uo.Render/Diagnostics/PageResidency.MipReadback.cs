@@ -136,7 +136,7 @@ public sealed unsafe partial class PageResidency
         {
             foreach (var item in _mipDownloads) SDL_ReleaseGPUTransferBuffer(_device, item.Buffer);
             _mipDownloads.Clear();
-            ReleaseDiagnosticRetainedTexture("dispose");
+            ObserveDiagnosticRetirement("dispose-before-fence");
         }
     }
 }

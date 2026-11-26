@@ -11,6 +11,7 @@ public sealed class CopyRetirement : IDisposable
 {
 #if CUO_DEVTOOLS
     Diagnostics.RetirementFenceGate _diagnosticGate;
+    public int DiagnosticRetirementId => _diagnosticGate?.Id ?? 0;
     public void HoldDiagnosticRetirement(long serial, long bytes)
     {
         string directory = Environment.GetEnvironmentVariable("CUO_GPU_RETIRE_GATE");

@@ -10,6 +10,7 @@ public sealed class RetirementFenceGate
     readonly string _directory;
     readonly int _id = Interlocked.Increment(ref _nextId);
     long _serial, _bytes, _started;
+    public int Id => _id;
 
     public RetirementFenceGate(string directory)
     {
@@ -35,11 +36,11 @@ public sealed class RetirementFenceGate
         if (_started == 0)
         {
             _started = Stopwatch.GetTimestamp();
-            File.WriteAllText(stem + ".held", $"timestamp_ticks={_started}\nserial={_serial}\nbytes={_bytes}\nactual_signal=true\n");
+            File.WriteAllText(stem + ".held", $"timestamp_ticks={_started}\nserial={_serial}\nbytes={_bytes}\nowner={_id}\nactual_signal=true\n");
         }
         if (File.Exists(stem + ".release"))
         {
-            File.WriteAllText(stem + ".retired", $"timestamp_ticks={Stopwatch.GetTimestamp()}\nserial={_serial}\nbytes={_bytes}\nactual_signal=true\n");
+            File.WriteAllText(stem + ".retired", $"timestamp_ticks={Stopwatch.GetTimestamp()}\nserial={_serial}\nbytes={_bytes}\nowner={_id}\nactual_signal=true\n");
             _serial = 0;
             return false;
         }

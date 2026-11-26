@@ -506,7 +506,7 @@ public sealed unsafe partial class PageResidency
             if (_retiringSerial != 0 && Retire != null && Retire.IsRetired(_retiringSerial))
             {
 #if CUO_DEVTOOLS
-                ReleaseDiagnosticRetainedTexture("fence-retired");
+                ObserveDiagnosticRetirement("fence-retired");
 #endif
                 _retiringBytes = _retiringSerial = 0;
             }
@@ -647,9 +647,12 @@ public sealed unsafe partial class PageResidency
 #endif
         }
 #if CUO_DEVTOOLS
-        if (!RetainDiagnosticTexture(Texture))
+        ObserveDiagnosticTextureRelease(Texture);
 #endif
-            SDL_ReleaseGPUTexture(_device, Texture);
+        SDL_ReleaseGPUTexture(_device, Texture);
+#if CUO_DEVTOOLS
+        ObserveDiagnosticTextureReleased();
+#endif
         int from = Layers;
         Texture = tex;
         Layers = newLayers;
