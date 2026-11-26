@@ -800,6 +800,9 @@ namespace ClassicUO.Game.Scenes
 
             GetViewPort();
             BeginCotGradient();
+#if CUO_DEVTOOLS
+            CotGradientCheckHooks.BeginFill(this);
+#endif
             GpuPrepareBegin();
             // perf-16 world_fill_diamond: walk only the square's tiles that can reach the screen (FillDiamond)
             FillDiamond.Bands diamond = BeginFillDiamond();
@@ -944,6 +947,9 @@ namespace ClassicUO.Game.Scenes
                         chunk.Mesh.Statics.ResetAlpha();
                     }
 
+#if CUO_DEVTOOLS
+                    CotGradientCheckHooks.CaptureChunk(this, chunk);
+#endif
                     LegacyItemCachePrepare(chunk);
                     _visibleChunks.Add(chunk);
                     long walkStart = chunkStamps ? FrameStats.Stamp() : 0;
@@ -1133,6 +1139,9 @@ namespace ClassicUO.Game.Scenes
                 }
             }
 
+#if CUO_DEVTOOLS
+            CotGradientCheckHooks.EndFill(this);
+#endif
             long textStart = FrameStats.AddSince(FramePhase.PrepFoliageFinish, foliageStart);
             FlushWalkCounters();
 #if CUO_DEVTOOLS

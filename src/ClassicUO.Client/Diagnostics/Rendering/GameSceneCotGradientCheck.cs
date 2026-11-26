@@ -26,6 +26,28 @@ namespace ClassicUO.Game.Scenes
         private static class CotGradientCheckHooks
         {
             [Conditional("CUO_DEVTOOLS")]
+            internal static void BeginFill(GameScene scene)
+            {
+                if (!GpuWorldRenderer.CotCheck) return;
+                scene._cotShadow ??= new CotShadowCheck();
+                scene._cotShadow.BeginFill(scene);
+            }
+
+            [Conditional("CUO_DEVTOOLS")]
+            internal static void EndFill(GameScene scene)
+            {
+                if (GpuWorldRenderer.CotCheck) scene._cotShadow?.EndFill(scene);
+            }
+
+            [Conditional("CUO_DEVTOOLS")]
+            internal static void CaptureChunk(GameScene scene, ClassicUO.Game.Map.Chunk chunk)
+            {
+                if (!GpuWorldRenderer.CotCheck) return;
+                scene._cotShadow ??= new CotShadowCheck();
+                scene._cotShadow.CaptureChunk(scene, chunk);
+            }
+
+            [Conditional("CUO_DEVTOOLS")]
             internal static void Begin(GameScene scene, GpuWorldRenderer gpu, Matrix matrix, WorldCamera cam, bool holding)
             {
                 if (!GpuWorldRenderer.CotCheck || gpu.World == null) return;
@@ -59,7 +81,21 @@ namespace ClassicUO.Game.Scenes
         // The oracle owns its alpha history. In particular it never reads the new path's AlphaHue as old state.
         private sealed partial class CotShadowCheck
         {
-            private struct History { public uint Incarnation, Last; public byte Alpha; public int Id; }
+            private struct History
+            {
+                public uint Incarnation, Last, Captured, Advanced;
+                public bool Snap;
+                public CotSelectionCheck.OpacityHistory Opacity;
+                public int Id;
+            }
+            private struct Context
+            {
+                public CotSelectionCheck.ReferenceBounds Bounds;
+                public int OriginalGraphic, MappedGraphic;
+                public byte Opacity, FadeAlpha, ObjectAlpha;
+                public bool Admitted, Hidden, Force, Emitted, ReferenceBaked;
+                public uint Instance;
+            }
             private readonly Dictionary<GameObject, History> _old = new();
             private readonly Dictionary<uint, int> _disk = new();
             private readonly Dictionary<uint, int> _occurrences = new();
@@ -70,19 +106,90 @@ namespace ClassicUO.Game.Scenes
             private readonly byte[] _expectedMask = new byte[Uo.Render.Renderer.CotProbeCapacity];
             private readonly bool[] _nearBoundary = new bool[Uo.Render.Renderer.CotProbeCapacity];
             private readonly bool[] _fragmentControl = new bool[Uo.Render.Renderer.CotProbeCapacity];
+            private readonly Context[] _contexts = new Context[Uo.Render.Renderer.CotProbeCapacity];
+            private readonly bool[] _compareAlpha = new bool[Uo.Render.Renderer.CotProbeCapacity];
+            private bool _probeSwitch, _probeActive;
+            private long _emittedGeneration;
+            private uint _fillGeneration;
+            private FrameUniforms _probeUniforms;
+            private WorldCamera _probeCamera;
             private readonly bool[] _expected = new bool[Uo.Render.Renderer.CotProbeCapacity];
             private readonly bool[] _overlap = new bool[Uo.Render.Renderer.CotProbeCapacity];
             private readonly string[] _ids = new string[Uo.Render.Renderer.CotProbeCapacity];
             private readonly Dictionary<int, string> _names = new();
             private int _nextId, _count, _frames, _alphaErrors, _rounding, _overflow, _duplicates, _dropped;
             private long _generation, _reportAt;
-            private bool _pending;
+            private bool _pending, _historyShader, _historyCpu, _historyRefresh;
             private Uo.Render.Renderer _renderer;
             private readonly CotSelectionCheck.Counts _failures = new();
             private readonly byte[] _submittedPassMask = new byte[Uo.Render.Renderer.CotProbeCapacity];
             private int _intrinsicFlags;
             private readonly bool[] _actualVisible = new bool[Uo.Render.Renderer.CotProbeCapacity];
             private int _candidates, _flags, _faded, _flagFaded, _overlaps, _baked, _dynamic;
+
+            public void BeginFill(GameScene scene)
+            {
+                var profile = ProfileManager.CurrentProfile;
+                bool gradient = profile.UseCircleOfTransparency && profile.CircleOfTransparencyType == 1;
+                bool shader = scene._gpuWorld != null && gradient && Settings.GlobalSettings.CotGradientShader;
+                _historyRefresh = shader != _historyShader || _historyCpu && shader;
+                _historyShader = shader;
+                _historyCpu = gradient && !shader;
+            }
+
+            public void EndFill(GameScene scene)
+            {
+                CollectReferenceFoliage(scene);
+                var profile = ProfileManager.CurrentProfile;
+                bool gradient = profile.UseCircleOfTransparency && profile.CircleOfTransparencyType == 1;
+                foreach (var chunk in scene._visibleChunks)
+                for (int x = 0; x < 8; x++)
+                for (int y = 0; y < 8; y++)
+                for (var obj = chunk.GetHeadObject(x, y); obj != null; obj = obj.TNext)
+                {
+                    if (obj is not (Static or Multi)) continue;
+                    _old.TryGetValue(obj, out History h);
+                    if (h.Advanced == scene._drawFrame) continue;
+                    ref StaticTiles data = ref (obj is Static st ? ref st.ItemData : ref ((Multi)obj).ItemData);
+                    bool hidden = obj.Z >= scene._maxZ || scene._noDrawRoofs && data.IsRoof;
+                    bool eligible = !hidden && gradient && profile.CircleOfTransparencyRadius > 0
+                        && obj.TransparentTest(scene._world.Player.Z + 5);
+                    float sx = (obj.X - obj.Y) * 22 - scene._offset.X - 22;
+                    float sy = (obj.X + obj.Y) * 22 - obj.Z * 4 - scene._offset.Y - 66;
+                    byte scalar = eligible ? scene.GetGradientCotAlphaAt(sx, sy) : (byte)255;
+                    bool snap = h.Captured == scene._drawFrame && h.Snap;
+                    byte target = hidden ? (byte)0 : data.IsTranslucent ? (byte)178 : (byte)255;
+                    bool alphaStep = (scene._alphaChanged || snap) && (hidden || data.IsTranslucent || !data.IsFoliage);
+                    h.Opacity.Advance(target, alphaStep, snap || _snapAlphas || !profile.UseObjectsFading,
+                        _alphaStepSize, hidden, eligible, _historyShader, scalar, _historyRefresh);
+                    if (data.IsFoliage && !hidden && scene._alphaChanged)
+                        h.Opacity.FadeFoliage(_foliageOverlap.Contains((obj.X, obj.Y, obj.Z, obj.Graphic))
+                            ? (byte)76 : (byte)255, _snapAlphas || !profile.UseObjectsFading, _alphaStepSize, _historyShader && eligible);
+                    h.Advanced = scene._drawFrame;
+                    h.Last = scene._drawFrame;
+                    _old[obj] = h;
+                }
+            }
+
+            public void CaptureChunk(GameScene scene, ClassicUO.Game.Map.Chunk chunk)
+            {
+                for (int x = 0; x < 8; x++)
+                for (int y = 0; y < 8; y++)
+                for (var obj = chunk.GetHeadObject(x, y); obj != null; obj = obj.TNext)
+                {
+                    if (obj is not (Static or Multi)) continue;
+                    _old.TryGetValue(obj, out History h);
+                    if (h.Incarnation != obj.Incarnation)
+                    {
+                        if (h.Id != 0) _names.Remove(h.Id);
+                        h = new History { Incarnation = obj.Incarnation };
+                    }
+                    // Preparation consumes AlphaSnap, including during a repeated fill.
+                    h.Captured = scene._drawFrame;
+                    h.Snap = obj.AlphaSnap;
+                    _old[obj] = h;
+                }
+            }
 
             public void RecordFault(Exception ex)
             {
@@ -102,8 +209,6 @@ namespace ClassicUO.Game.Scenes
                 {
                     _renderer = world.Renderer;
                     _pending = false;
-                    _old.Clear();
-                    _names.Clear();
                 }
                 bool collect = !_pending && !holding;
                 if (_pending && world.Renderer.TryReadCotProbe(_rgba, out long generation, out int count))
@@ -114,7 +219,16 @@ namespace ClassicUO.Game.Scenes
                     ReadProbe(count, generation);
                     collect = !holding;
                 }
-                if (collect) _count = 0;
+                if (collect)
+                {
+                    _count = 0;
+                    _probeSwitch = Settings.GlobalSettings.CotGradientShader;
+                    _probeActive = scene.GpuGradientActive;
+                    _probeCamera = cam;
+                    _probeUniforms = world.CotCheckUniforms;
+                    _emittedGeneration = world.Frame;
+                    _fillGeneration = scene._drawFrame;
+                }
                 _disk.Clear();
                 foreach (uint gi in world.CotCheckTranslucent)
                 {
@@ -124,6 +238,7 @@ namespace ClassicUO.Game.Scenes
 
                 var profile = ProfileManager.CurrentProfile;
                 bool gradient = profile.UseCircleOfTransparency && profile.CircleOfTransparencyType == 1;
+                bool shader = gradient && Settings.GlobalSettings.CotGradientShader;
                 Span<int> locals = stackalloc int[64];
                 foreach (var chunk in scene._visibleChunks)
                 {
@@ -138,27 +253,26 @@ namespace ClassicUO.Game.Scenes
                         if (h.Id == 0 || h.Incarnation != obj.Incarnation)
                         {
                             if (h.Id != 0) _names.Remove(h.Id);
-                            h = new History { Id = ++_nextId, Incarnation = obj.Incarnation };
+                            h.Id = ++_nextId;
+                            h.Incarnation = obj.Incarnation;
                             // Reference + incarnation distinguishes coincident statics and reused chunks; Id persists across frames.
                             string stable = obj is Static identity ? $"chunkgen={chunk.CotLoadGeneration}/original={identity.MapStaticOrdinal}" : $"component={h.Id}/inc={h.Incarnation}";
                             _names[h.Id] = $"{stable} {obj.GetType().Name}#{h.Id}/inc{h.Incarnation} chunk={chunk.X},{chunk.Y} at={obj.X},{obj.Y},{obj.Z} g={obj.Graphic:X4}";
                         }
                         h.Last = scene._drawFrame;
                         bool hidden = obj.Z >= scene._maxZ || scene._noDrawRoofs && data.IsRoof;
-                        if (scene._alphaChanged || obj.AlphaSnap)
-                        {
-                            byte target = hidden ? (byte)0 : data.IsTranslucent ? (byte)178 : (byte)255;
-                            if (_snapAlphas || !profile.UseObjectsFading || obj.AlphaSnap) h.Alpha = target;
-                            else if (h.Alpha < target) h.Alpha = (byte)Math.Min(target, h.Alpha + _alphaStepSize);
-                            else if (h.Alpha > target) h.Alpha = (byte)Math.Max(target, h.Alpha - _alphaStepSize);
-                        }
                         float sx = (obj.X - obj.Y) * 22 - scene._offset.X - 22;
                         float sy = (obj.X + obj.Y) * 22 - obj.Z * 4 - scene._offset.Y - 22;
                         int maxZ = obj.PriorityZ;
                         CalculateObjectHeight(ref maxZ, ref data);
+                        bool eligible = !hidden && gradient && profile.CircleOfTransparencyRadius > 0
+                            && obj.TransparentTest(scene._world.Player.Z + 5);
+                        byte scalar = eligible ? scene.GetGradientCotAlphaAt(sx, sy - 44) : (byte)255;
+                        bool referenceBaked = CotReferenceBaked(obj, scene, h.Opacity.FadeAlpha);
+                        bool walkAdmitted = sx >= scene._minPixel.X && sx <= scene._maxPixel.X
+                            && sy >= scene._minPixel.Y && sy <= scene._maxPixel.Y && maxZ <= GPU_WALK_MAX_Z;
                         bool accepted = obj.AllowedToDraw && !obj.IsDestroyed && !data.IsInternal
-                            && sx >= scene._minPixel.X && sx <= scene._maxPixel.X && sy >= scene._minPixel.Y && sy <= scene._maxPixel.Y
-                            && maxZ <= GPU_WALK_MAX_Z;
+                            && (walkAdmitted || referenceBaked && !hidden);
                         if (obj is Static stat && !obj.InChunkMesh)
                             accepted &= IsFoliageVisibleAtSeason(ref data, scene._world.Season)
                                 && StaticLikeOptionsVisible(false, data.IsMultiMovable, data.IsFoliage,
@@ -172,14 +286,12 @@ namespace ClassicUO.Game.Scenes
                             // RingSkipsAt needs a current anchor, while skipped baked objects keep old positions.
                             accepted &= !scene.RingSkipsAt(obj, (int)sx, (int)sy);
                         }
-                        if ((obj.InChunkMesh || hidden) && h.Alpha == 0) accepted = false;
-                        bool oldCandidate = accepted && !hidden && gradient && obj.TransparentTest(scene._world.Player.Z + 5);
-                        byte scalar = oldCandidate ? scene.GetGradientCotAlphaAt(sx, sy - 44) : (byte)255;
-                        if (oldCandidate) h.Alpha = scalar;
+                        bool oldCandidate = accepted && eligible;
                         _old[obj] = h;
                         if (!collect) continue;
-                        bool referenceVisible = CotReferenceVisible(obj, sx, sy, matrix, cam, world.CotCheckUniforms, out bool referenceDisk);
-                        bool expected = oldCandidate && referenceVisible && scene.GpuGradientActive && profile.CircleOfTransparencyRadius > 0;
+                        bool referenceVisible = CotReferenceVisible(obj, sx, sy, scene._offset, cam, world.CotCheckUniforms,
+                            out var bounds, out int mappedGraphic);
+                        bool expected = oldCandidate && referenceVisible && shader;
                         if (oldCandidate) { _candidates++; if (scalar < 255) _faded++; }
 
                         SpriteInstance instance = default;
@@ -226,19 +338,9 @@ namespace ClassicUO.Game.Scenes
                         bool actualVisible = CotSelectionCheck.Visible(instance, submissionMask != 0,
                             cam.CenterX, cam.CenterY, cam.Zoom, cam.ViewportWidth, cam.ViewportHeight);
                         Vector2 anchor = Vector2.Transform(new Vector2(sx, sy - 44), matrix);
-                        var u = world.CotCheckUniforms;
-                        // Rectangle overlap is intentionally wider than the old centre-faded set.
-                        float cx = u.CotCenterX, cy = u.CotCenterY, r = u.CotRadius;
-                        float left = (float)((instance.X - cam.CenterX) * cam.Zoom + cam.ViewportWidth * 0.5);
-                        float top = (float)((instance.Y - cam.CenterY) * cam.Zoom + cam.ViewportHeight * 0.5);
-                        bool overlap = emitted && left <= cx + r && left + instance.Width * cam.Zoom >= cx - r
-                            && top <= cy + r && top + instance.Height * cam.Zoom >= cy - r;
-                        bool listed = emitted && left <= cx + r && left + instance.Width * cam.Zoom >= cx - r
-                            && top <= cy + r && top + instance.Height * cam.Zoom >= cy - r;
-                        double nearestX = Math.Clamp(cx, left, left + instance.Width * cam.Zoom);
-                        double nearestY = Math.Clamp(cy, top, top + instance.Height * cam.Zoom);
-                        overlap = emitted && (nearestX - cx) * (nearestX - cx) + (nearestY - cy) * (nearestY - cy) < r * r;
-                        if (expected && listed && emitted && !_disk.ContainsKey(gi)) _dropped++;
+                        // Expected membership uses pack geometry, independently of the emitted instance.
+                        bool overlap = bounds.SubmissionRectangle;
+                        if (expected && overlap && emitted && !_disk.ContainsKey(gi)) _dropped++;
                         if (_count == _inputs.Length) { _overflow++; continue; }
                         _inputs[_count] = new CotProbeInput { Instance = instance, AnchorX = anchor.X, AnchorY = anchor.Y, PadX = force ? 1 : 0, PadY = emitted ? 1 : 0 };
                         _fragmentControl[_count] = false;
@@ -249,12 +351,19 @@ namespace ClassicUO.Game.Scenes
                         bool customOpacity = obj is Multi custom && (custom.State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_TRANSPARENT) != 0;
                         bool preview = obj is Multi piece && piece.IsHousePreview;
                         bool opacityOverride = customOpacity || preview;
-                        byte referenceAlpha = customOpacity ? (byte)192 : h.Alpha;
+                        byte referenceAlpha = customOpacity ? (byte)192 : h.Opacity.Opacity;
+                        if (preview) referenceAlpha = (byte)((referenceAlpha + 1) / 2);
+                        _compareAlpha[_count] = oldCandidate && referenceVisible && shader && !opacityOverride && !CotReferenceSpectral(obj, scene);
+                        _contexts[_count] = new Context { Bounds = bounds,
+                            OriginalGraphic = obj is Static original ? original.OriginalGraphic : obj.Graphic,
+                            MappedGraphic = mappedGraphic, Opacity = referenceAlpha, FadeAlpha = h.Opacity.FadeAlpha, ObjectAlpha = obj.AlphaHue,
+                            Admitted = accepted, Hidden = hidden, Force = force, Emitted = emitted,
+                            ReferenceBaked = referenceBaked, Instance = gi };
                         bool classicCircle = profile.UseCircleOfTransparency && profile.CircleOfTransparencyType != 1
                             && profile.CircleOfTransparencyRadius > 0 && obj.TransparentTest(scene._world.Player.Z + 5)
                             && (obj is not Static || !data.IsFoliage && !ClassicUO.Game.Data.StaticFilters.IsTree(obj.Graphic, out _));
                         _expectedMask[_count] = CotSelectionCheck.ReferencePassMask(accepted && referenceVisible,
-                            expected, referenceDisk, referenceAlpha, opacityOverride, CotReferenceSpectral(obj, scene), classicCircle);
+                            expected, bounds.SubmissionRectangle, referenceAlpha, opacityOverride, CotReferenceSpectral(obj, scene), classicCircle);
                         float dx = sx - scene._cotPlayerScreenPos.X, dy = sy - 44 - scene._cotPlayerScreenPos.Y;
                         float ratio = scene._cotRadiusSq > 0 ? (float)Math.Sqrt((dx * dx + dy * dy) / scene._cotRadiusSq) : 1;
                         float value = ratio * ratio * ratio * 255f;
@@ -272,6 +381,8 @@ namespace ClassicUO.Game.Scenes
                             SpriteInstance.FlagLit | SpriteInstance.FlagZTest | SpriteInstance.FlagStretch), Light = 0xAAAAAAAAu }, PadX = 1, PadY = 1
                     };
                     _fragmentControl[_count] = false;
+                    _compareAlpha[_count] = false;
+                    _contexts[_count] = default;
                     _expected[_count] = false;
                     _actualVisible[_count] = true;
                     _submittedPassMask[_count] = 1;
@@ -283,7 +394,7 @@ namespace ClassicUO.Game.Scenes
                     AddFragmentControls(world.CotCheckUniforms);
                 if (collect && _count > 0)
                 {
-                    _generation = scene._drawFrame;
+                    _generation++;
                     _pending = world.Renderer.SubmitCotProbe(_inputs.AsSpan(0, _count), world.CotCheckUniforms, _generation);
                 }
                 _frames++;
@@ -292,7 +403,7 @@ namespace ClassicUO.Game.Scenes
                 if (now - _reportAt < 5000) return;
                 Log.Info($"[cot-gradient-check] renderer=Gpu switch={Settings.GlobalSettings.CotGradientShader} active={scene.GpuGradientActive} cot={profile.UseCircleOfTransparency} type={profile.CircleOfTransparencyType} radius={profile.CircleOfTransparencyRadius} " +
                     $"frames={_frames} candidates={_candidates} flags={_flags} intrinsic_flags={_intrinsicFlags} old_faded={_faded} flag_faded={_flagFaded} overlap={_overlaps} baked={_baked} dynamic={_dynamic} " +
-                    $"raw_missing={_failures.Missing} raw_extra={_failures.Extra} policy_missing={_failures.Missing} policy_extra={_failures.Extra} alpha_errors={_alphaErrors} boundary_rounding={_rounding} " +
+                    $"raw_missing={_failures.Missing} raw_extra={_failures.Extra} policy_missing={_failures.Missing} policy_extra={_failures.Extra} policy_alias=RAW observations=probe_samples alpha_errors={_alphaErrors} boundary_rounding={_rounding} " +
                     $"pass_errors={_failures.Pass} fragment_errors={_failures.Fragment} duplicates={_duplicates} dropped={_dropped} overflow={_overflow} pending_generation={_generation}");
                 _frames = _candidates = _flags = _faded = _flagFaded = _overlaps = _baked = _dynamic = 0;
                 _failures.Reset();

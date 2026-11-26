@@ -5,6 +5,155 @@ namespace ClassicUO.UnitTests.Renderer;
 public class CotSelectionCheckTests
 {
     [Fact]
+    public void LosingEligibilityResumesRawFadeInsteadOfNormalizedInstanceOpacity()
+    {
+        var history = new CotSelectionCheck.OpacityHistory();
+        history.Advance(255, true, false, 25, false, true, true, 31);
+        Assert.Equal(255, history.Opacity);
+        // Player Z changes eligibility while the object remains visible and the shader stays on.
+        history.Advance(255, true, false, 25, false, false, true, 255);
+        Assert.Equal(50, history.Opacity);
+        Assert.Equal(2, CotSelectionCheck.ReferencePassMask(true, false, false, history.Opacity, false, false));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void IndependentFoliageOverlapFadesAndRecoversWithoutChangingScalarContract(bool shader)
+    {
+        var history = new CotSelectionCheck.OpacityHistory { OldAlpha = 255, FadeAlpha = 255, Opacity = 255 };
+        for (int i = 0; i < 8; i++)
+        {
+            history.Advance(255, false, false, 25, false, false, shader, 255);
+            history.FadeFoliage(76, false, 25, false);
+        }
+        Assert.Equal(76, history.Opacity);
+        Assert.Equal(2, CotSelectionCheck.ReferencePassMask(true, false, true, history.Opacity, false, false));
+        for (int i = 0; i < 8; i++) history.FadeFoliage(255, false, 25, false);
+        Assert.Equal(255, history.Opacity);
+        Assert.Equal(1, CotSelectionCheck.ReferencePassMask(true, false, false, history.Opacity, false, false));
+        history.Advance(255, false, false, 25, false, true, true, 0);
+        history.FadeFoliage(76, true, 25, true);
+        Assert.Equal(255, history.Opacity); // active Gradient normalizes the instance opacity
+    }
+
+    [Fact]
+    public void OnlyExplicitGlobalRefreshRestoresOrdinaryOpacity()
+    {
+        var history = new CotSelectionCheck.OpacityHistory { FadeAlpha = 100, Opacity = 100 };
+        history.Advance(255, false, false, 25, false, false, true, 255, refresh: true);
+        Assert.Equal(255, history.Opacity);
+    }
+
+    [Theory]
+    [InlineData(255, false, true, false, true, true)]
+    [InlineData(255, false, false, true, true, true)]
+    [InlineData(255, false, false, false, false, true)]
+    [InlineData(255, false, false, false, true, false)]
+    [InlineData(0, false, true, false, true, false)]
+    [InlineData(100, false, false, true, true, false)]
+    [InlineData(255, true, true, false, true, false)]
+    public void BakedCapabilityUsesReferenceOpacityAndTint(byte opacity, bool spectral, bool tree, bool foliage, bool transparent, bool expected)
+        => Assert.Equal(expected, CotSelectionCheck.ReferenceOpaqueSprite(opacity, spectral, tree, foliage, transparent));
+
+    [Fact]
+    public void NewlyObservedOrdinaryObjectDoesNotInventGlobalShaderRefresh()
+    {
+        var history = new CotSelectionCheck.OpacityHistory();
+        history.Advance(255, true, false, 25, false, false, true, 255);
+        Assert.Equal(25, history.Opacity);
+        Assert.Equal(2, CotSelectionCheck.ReferencePassMask(true, false, false, history.Opacity, false, false));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ZeroCentreAlphaDoesNotBecomeShaderGeometryAdmission(bool shader)
+    {
+        var history = new CotSelectionCheck.OpacityHistory();
+        for (int frame = 0; frame < 3; frame++)
+        {
+            history.Advance(255, true, true, 25, false, true, shader, 0);
+            Assert.Equal(0, history.OldAlpha);
+            Assert.Equal(shader ? 255 : 0, history.Opacity);
+            Assert.Equal(shader ? 3 : 0, CotSelectionCheck.ReferencePassMask(true, shader, true,
+                history.Opacity, false, false));
+        }
+        // Admission is an independent input even if the previous sample was at the centre.
+        Assert.Equal(0, CotSelectionCheck.ReferencePassMask(false, shader, true, history.Opacity, false, false));
+    }
+
+    [Fact]
+    public void HiddenFadeSeedsPreviousScalarWhileVisibleOpacityStaysNormalized()
+    {
+        var history = new CotSelectionCheck.OpacityHistory();
+        history.Advance(255, true, true, 25, false, true, true, 125);
+        Assert.Equal(255, history.Opacity);
+        Assert.Equal(125, history.OldAlpha);
+        history.Advance(0, true, false, 25, true, false, true, 255);
+        Assert.Equal(100, history.Opacity);
+        Assert.Equal(100, history.OldAlpha);
+        Assert.Equal(2, CotSelectionCheck.ReferencePassMask(true, false, true, history.Opacity, false, false));
+        history.Advance(0, true, true, 25, true, false, true, 255);
+        Assert.Equal(0, history.Opacity);
+        Assert.Equal(0, CotSelectionCheck.ReferencePassMask(true, false, true, history.Opacity, false, false));
+    }
+
+    [Fact]
+    public void ShaderOffReturnsToIndependentCpuScalarAndRetainsOrdinaryFailures()
+    {
+        var history = new CotSelectionCheck.OpacityHistory();
+        history.Advance(178, true, true, 25, false, true, true, 0);
+        history.Advance(178, false, false, 25, false, true, false, 100);
+        Assert.Equal(100, history.Opacity);
+        byte expected = CotSelectionCheck.ReferencePassMask(true, false, false, history.Opacity, false, false);
+        Assert.Equal(2, expected);
+        var failures = new CotSelectionCheck.Counts();
+        failures.Observe(false, false, expected, 0, false);
+        Assert.Equal(1, failures.Pass);
+    }
+
+    [Theory]
+    [InlineData(1f, 111, true)]
+    [InlineData(1f, 112, false)]
+    [InlineData(0.5f, 111, true)]
+    [InlineData(2.5f, 111, true)]
+    public void SubmissionRectangleUsesExpandedWorldBoundsEvenOutsidePhysicalDisk(float zoom, int x, bool included)
+    {
+        var camera = new WorldCamera { Zoom = zoom, ViewportWidth = 800, ViewportHeight = 600 };
+        var uniforms = new FrameUniforms { CotCenterX = 500, CotCenterY = 300, CotRadius = 10 };
+        // Keep the circle at world (100,0), radius 10, at every zoom.
+        uniforms.CotCenterX = 400 + 100 * zoom;
+        uniforms.CotRadius = 10 * zoom;
+        var b = new CotSelectionCheck.ReferenceBounds(x, 0, 1, 1, camera, uniforms);
+        Assert.True(b.Visible);
+        Assert.Equal(89, b.CircleLeft);
+        Assert.Equal(111, b.CircleRight);
+        Assert.Equal(included, b.SubmissionRectangle);
+        Assert.Equal(included ? 3 : 1, CotSelectionCheck.ReferencePassMask(true, true, b.SubmissionRectangle, 255, false, false));
+    }
+
+    [Fact]
+    public void RectangleOverlapAtCircleCornerStillRequiresTranslucentSubmission()
+    {
+        var camera = new WorldCamera { Zoom = 1, ViewportWidth = 800, ViewportHeight = 600 };
+        var uniforms = new FrameUniforms { CotCenterX = 400, CotCenterY = 300, CotRadius = 10 };
+        var b = new CotSelectionCheck.ReferenceBounds(10, 10, 1, 1, camera, uniforms);
+        Assert.True(b.SubmissionRectangle); // outside the physical disk, inside conservative submission
+        var failures = new CotSelectionCheck.Counts();
+        failures.Observe(true, true, 3, 1, false);
+        Assert.Equal(1, failures.Pass);
+    }
+
+    [Fact]
+    public void VisibilityUsesSnappedCameraAtOddViewportEdge()
+    {
+        // The renderer puts the right edge exactly at pixel zero; the raw centre leaves 0.01 pixels visible.
+        var sprite = new SpriteInstance { X = -401, Whf = SpriteInstance.PackWhf(1, 10, 0) };
+        Assert.False(CotSelectionCheck.Visible(sprite, true, 0.49, 0, 1, 801, 601));
+    }
+
+    [Fact]
     public void OffscreenResidentIsNotExtra()
     {
         var i = new SpriteInstance { X = -902, Y = 100, Whf = SpriteInstance.PackWhf(44, 80, 0) };
