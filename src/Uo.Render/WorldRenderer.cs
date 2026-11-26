@@ -489,6 +489,19 @@ public sealed unsafe partial class WorldRenderer : IDisposable
 
     /// <summary>Bulk path: write instances into <see cref="DynamicBuffer"/>, then set <see cref="DynamicCount"/>.</summary>
     public Span<SpriteInstance> DynamicBuffer => _dynamic;
+    float[] _landAnchors;
+    public bool LandClip;
+    public int LandClipSamples;
+    public IntPtr LandSurfaceTarget;
+    public string LandClipHostReason;
+    public Span<float> DynamicLandAnchors
+    {
+        get
+        {
+            if (_landAnchors == null || _landAnchors.Length < _dynamic.Length) _landAnchors = new float[_dynamic.Length];
+            return _landAnchors;
+        }
+    }
 
     public int DynamicCount
     {
@@ -882,6 +895,7 @@ public sealed unsafe partial class WorldRenderer : IDisposable
         Diagnostics.ArtStarvationCheck.Observe(Pages, Chunks, _table.AsSpan(0, _chunkCount), _dynamic.AsSpan(0, _dynCount), Frame);
 #endif
 
+        if (!LandClip || LandClipHostReason != null || GeometricDepth) _landAnchors = null;
         float scale = _scale;
         int camPxX = (int)Math.Floor(_cx), camPxY = (int)Math.Floor(_cy);
         return new Renderer.FrameInput
@@ -890,6 +904,7 @@ public sealed unsafe partial class WorldRenderer : IDisposable
             Table = _table, ChunkCount = chunkCount, Instances = instances,
             Frame = Frame, LinearFilter = scale < 0.999f, ChunkUploadBudget = _o.ChunkBudget,
             Dynamic = _dynamic, DynamicCount = _dynCount, DynamicFirst = _dynFirst,
+            LandClip = LandClip, LandClipSamples = LandClipSamples, LandAnchors = _landAnchors, LandSurfaceTarget = LandSurfaceTarget, LandClipHostReason = LandClipHostReason,
             Translucent = _trans, TranslucentCount = _transCount,
             TransRuns = _transRuns, TransRunCount = runCount,
             Overrides = _ovUsedCount > 0 ? _ovTable : null,

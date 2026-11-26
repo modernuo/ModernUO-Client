@@ -389,7 +389,9 @@ namespace ClassicUO.Game.Scenes
             FrameStats.Begin(FramePhase.WorldPrepare);
             long stamp = FrameStats.Stamp();
             var device = batcher.GraphicsDevice;
-            bool defer = Settings.GlobalSettings.GpuArtStarvation;
+            PrepareLandClip(renderTargets, device, gpu: true, surfaceSupported: !LandSurfaceClip.Requested || gpu.World.Renderer.SupportsLandSurface,
+                externalReason: gpu.World.Renderer.LandClipFailureReason);
+            bool defer = Settings.GlobalSettings.GpuArtStarvation || _gpuLandClipActive;
             if (!defer) device.SetRenderTarget(hold ? null : renderTargets.WorldRenderTarget);
             else device.Viewport = new Viewport(0, 0, renderTargets.WorldRenderTarget.Width, renderTargets.WorldRenderTarget.Height);
             // the world target is preserved (the GPU pass already cleared it); FNA's world-space draws get a fresh depth buffer
@@ -412,6 +414,8 @@ namespace ClassicUO.Game.Scenes
             Point viewMin = Camera.ScreenToWorld(Point.Zero);
             Point viewMax = Camera.ScreenToWorld(new Point(Camera.Bounds.Width, Camera.Bounds.Height));
             _gpuView = new Rectangle(viewMin.X, viewMin.Y, viewMax.X - viewMin.X, viewMax.Y - viewMin.Y);
+            gpu.LandSurfaceTarget = _gpuLandClipActive ? _landSurface : null;
+            gpu.LandClipHostReason = _landClipInactiveReason;
             gpu.BeginFrame();
 #if CUO_DEVTOOLS
             ClipOrderCheck.BeginFrame(_world);
@@ -463,6 +467,7 @@ namespace ClassicUO.Game.Scenes
             batcher.SetBrightlight(ProfileManager.CurrentProfile.TerrainShadowsLevel * 0.1f);
             batcher.SetCircleOfTransparencyRadius(0f);
             batcher.SetStencil(DepthStencilState.Default);
+            if (_gpuLandClipActive) batcher.SetLandClip(_landSurface, _offset.Y / 22f, colorOnly: true);
             stamp = FrameStats.AddSince(FramePhase.PrepFoliageFinish, stamp);
 
             // dynamic sprites, in the legacy draw order: meshed multis, statics drawn by their view, then the lists
@@ -571,7 +576,10 @@ namespace ClassicUO.Game.Scenes
                 {
                     device.SetRenderTarget(target);
                     device.Clear(ClearOptions.DepthBuffer | ClearOptions.Stencil, Vector4.Zero, 1f, 0);
-                    batcher.SubmitRecording(_worldOverlay);
+                    if (_gpuLandClipActive && gpu.World.Renderer.LandClipActive)
+                        batcher.SubmitLandRecording(_worldOverlay, _landSurface, gpu.World.Renderer.LandSurfaceCameraQ);
+                    else
+                        batcher.SubmitRecording(_worldOverlay);
                 }
             }
 

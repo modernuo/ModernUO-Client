@@ -1,0 +1,243 @@
+using System.Runtime.InteropServices;
+using static SDL3.SDL;
+
+namespace Uo.Render;
+
+public sealed unsafe partial class Renderer
+{
+    IntPtr _landSurface, _landAnchorBuffer, _landAnchorTransfer;
+    IntPtr _vsLandClip, _psLandClip, _vsLandSurface, _psLandSurface;
+    IntPtr _landColorPipeline, _landTranslucentPipeline, _landSurfacePipeline;
+    SDL_GPUTextureFormat _landColorFormat;
+    uint _landW, _landH, _landAnchorCapacity;
+    bool _landClipFrame;
+    bool _landSurfaceOwned;
+    string _landFailure;
+    IntPtr _landCommand;
+    uint _landPass;
+    public string LandClipInactiveReason { get; private set; } = "disabled";
+    public bool LandClipActive => _landClipFrame;
+    public float LandSurfaceCameraQ { get; private set; }
+    public string LandClipFailureReason => _landFailure;
+    public long LandSurfaceBytes => (long)_landW * _landH * 4;
+    public long LandAnchorBytes => _landAnchorCapacity * 8L;
+    public bool SupportsLandSurface => SDL_GPUTextureSupportsFormat(Device, SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_R32_FLOAT,
+        SDL_GPUTextureType.SDL_GPU_TEXTURETYPE_2D, SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_SAMPLER);
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct LandUniforms
+    {
+        public uint DynamicFirst, Pass;
+        public float CameraQ;
+        public uint DynamicCount;
+    }
+
+    void PrepareLandClip(in FrameInput f)
+    {
+        var format = Mode == RendererMode.External ? f.TargetFormat : ColorFormat;
+        bool supported = format is SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM or SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM;
+        if (f.LandClip && supported && _landFailure == null)
+            supported = SupportsLandSurface;
+        LandClipInactiveReason = LandSurface.InactiveReason(f.LandClip, f.Uniforms.DepthModel != 0, f.LandClipSamples, supported);
+        if (LandClipInactiveReason == null && f.LandClipHostReason != null) LandClipInactiveReason = f.LandClipHostReason;
+        if (LandClipInactiveReason == null && _landFailure != null) LandClipInactiveReason = _landFailure;
+        _landClipFrame = LandClipInactiveReason == null;
+        if (!_landClipFrame)
+        {
+            ReleaseLandImages();
+            if (!f.LandClip) _landFailure = null;
+            return;
+        }
+        try
+        {
+            EnsureLandShaders();
+            uint count = (uint)Math.Max(1, f.DynamicCount);
+            if (count > _landAnchorCapacity)
+            {
+                uint capacity = Math.Max(count, _landAnchorCapacity * 2);
+                IntPtr buffer = IntPtr.Zero, transfer = IntPtr.Zero;
+                try
+                {
+                    buffer = CreateBuffer(capacity * 4, "land physical anchors");
+                    transfer = CreateTransfer(capacity * 4, true);
+                }
+                catch
+                {
+                    if (buffer != IntPtr.Zero) SDL_ReleaseGPUBuffer(Device, buffer);
+                    if (transfer != IntPtr.Zero) SDL_ReleaseGPUTransferBuffer(Device, transfer);
+                    throw;
+                }
+                if (_landAnchorBuffer != IntPtr.Zero) SDL_ReleaseGPUBuffer(Device, _landAnchorBuffer);
+                if (_landAnchorTransfer != IntPtr.Zero) SDL_ReleaseGPUTransferBuffer(Device, _landAnchorTransfer);
+                _landAnchorBuffer = buffer; _landAnchorTransfer = transfer; _landAnchorCapacity = capacity;
+            }
+            if (f.DynamicCount > 0)
+            {
+                if (f.LandAnchors == null || f.LandAnchors.Length < f.DynamicCount) throw new InvalidOperationException("missing physical anchors");
+                var mapped = (float*)SDL_MapGPUTransferBuffer(Device, _landAnchorTransfer, true);
+                if (mapped == null) throw new InvalidOperationException("land anchor transfer: " + SDL_GetError());
+                try
+                {
+                    for (int i = 0; i < f.DynamicCount; i++) mapped[i] = f.LandAnchors[i];
+                }
+                finally { SDL_UnmapGPUTransferBuffer(Device, _landAnchorTransfer); }
+            }
+        }
+        catch (Exception ex)
+        {
+            _landFailure = "target format/allocation: " + ex.Message;
+            LandClipInactiveReason = _landFailure;
+            _landClipFrame = false;
+            ReleaseLandImages();
+        }
+    }
+
+    void EnsureLandShaders()
+    {
+        if (_vsLandClip == IntPtr.Zero) _vsLandClip = CreateShader("sprite_vslandclip", "VSMain", SDL_GPUShaderStage.SDL_GPU_SHADERSTAGE_VERTEX, 0, 4, 2);
+        if (_psLandClip == IntPtr.Zero) _psLandClip = CreateShader("sprite_pslandclip", "PSMain", SDL_GPUShaderStage.SDL_GPU_SHADERSTAGE_FRAGMENT, 4, 1, 0);
+        if (_vsLandSurface == IntPtr.Zero) _vsLandSurface = CreateShader("sprite_vslandsurface", "VSMain", SDL_GPUShaderStage.SDL_GPU_SHADERSTAGE_VERTEX, 0, 4, 2);
+        if (_psLandSurface == IntPtr.Zero) _psLandSurface = CreateShader("sprite_pslandsurface", "PSLandSurface", SDL_GPUShaderStage.SDL_GPU_SHADERSTAGE_FRAGMENT, 3, 1, 0);
+    }
+
+    void UploadLandAnchors(IntPtr copy, in FrameInput f)
+    {
+        if (!_landClipFrame || f.DynamicCount == 0) return;
+        var src = new SDL_GPUTransferBufferLocation { transfer_buffer = _landAnchorTransfer };
+        var dst = new SDL_GPUBufferRegion { buffer = _landAnchorBuffer, size = (uint)f.DynamicCount * 4 };
+        SDL_UploadToGPUBuffer(copy, in src, in dst, true);
+        RenderDiagnostics.Add(DiagMetric.BufferUploadBytes, dst.size);
+        RenderDiagnostics.Add(DiagMetric.BufferUploadCalls, 1);
+    }
+
+    void PushLandUniforms(ref FrameInput f, IntPtr pass)
+    {
+        var u = new LandUniforms { DynamicFirst = f.DynamicFirst, Pass = _landPass, CameraQ = f.Uniforms.CamPxY / 22f, DynamicCount = (uint)f.DynamicCount };
+        SDL_PushGPUVertexUniformData(_landCommand, 1, (IntPtr)(&u), (uint)sizeof(LandUniforms));
+    }
+
+    void PrepareLandDraw(ref FrameInput f, uint w, uint h, SDL_GPUTextureFormat format)
+    {
+        if (!_landClipFrame) return;
+        LandSurfaceCameraQ = f.Uniforms.CamPxY / 22f;
+        try { EnsureLandDrawResources(ref f, w, h, format); }
+        catch (Exception ex)
+        {
+            _landFailure = "target format/allocation: " + ex.Message;
+            LandClipInactiveReason = _landFailure;
+            _landClipFrame = false;
+            ReleaseLandImages();
+        }
+    }
+
+    void EnsureLandDrawResources(ref FrameInput f, uint w, uint h, SDL_GPUTextureFormat format)
+    {
+        if (f.LandSurfaceTarget != IntPtr.Zero)
+        {
+            if (_landSurfaceOwned && _landSurface != IntPtr.Zero) SDL_ReleaseGPUTexture(Device, _landSurface);
+            _landSurface = f.LandSurfaceTarget;
+            _landSurfaceOwned = false;
+            _landW = w; _landH = h;
+        }
+        else if (_landSurface == IntPtr.Zero || _landW != w || _landH != h)
+        {
+            var ci = new SDL_GPUTextureCreateInfo
+            {
+                type = SDL_GPUTextureType.SDL_GPU_TEXTURETYPE_2D, format = SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_R32_FLOAT,
+                usage = SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_SAMPLER,
+                width = w, height = h, layer_count_or_depth = 1, num_levels = 1
+            };
+            var replacement = CreateNamedTexture(Device, ci, $"land q surface {w}x{h}");
+            if (replacement == IntPtr.Zero) throw new InvalidOperationException("land q target: " + SDL_GetError());
+            if (_landSurfaceOwned && _landSurface != IntPtr.Zero) SDL_ReleaseGPUTexture(Device, _landSurface);
+            _landSurface = replacement; _landSurfaceOwned = true; _landW = w; _landH = h;
+        }
+        if (_landSurfacePipeline == IntPtr.Zero)
+            _landSurfacePipeline = CreatePipeline(SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_R32_FLOAT, false, landClip: true, landPass: 2);
+        if ((_landColorPipeline != IntPtr.Zero || _landTranslucentPipeline != IntPtr.Zero) && _landColorFormat != format)
+        {
+            if (_landColorPipeline != IntPtr.Zero) SDL_ReleaseGPUGraphicsPipeline(Device, _landColorPipeline);
+            if (_landTranslucentPipeline != IntPtr.Zero) SDL_ReleaseGPUGraphicsPipeline(Device, _landTranslucentPipeline);
+            _landColorPipeline = _landTranslucentPipeline = IntPtr.Zero;
+        }
+        _landColorFormat = format;
+        if (_landColorPipeline == IntPtr.Zero)
+        {
+            var replacement = CreatePipeline(format, false, landClip: true, landPass: 1);
+            if (_landColorPipeline != IntPtr.Zero) SDL_ReleaseGPUGraphicsPipeline(Device, _landColorPipeline);
+            _landColorPipeline = replacement; _landColorFormat = format;
+        }
+        if (_landTranslucentPipeline == IntPtr.Zero)
+            _landTranslucentPipeline = CreatePipeline(format, true, landClip: true, landPass: 1);
+        Pipelines(format, false, true);
+        for (int i = 0; i < f.TransRunCount; i++)
+            if (f.TransRuns[i].Blend != InstanceBlend.Normal) BlendPipeline(format, f.TransRuns[i].Blend, false, true);
+    }
+
+    void DrawLandPasses(IntPtr cmd, ref FrameInput f, ref FrameUniforms u, ref SDL_GPUColorTargetInfo color,
+        ref SDL_GPUDepthStencilTargetInfo depth, int vx, int vy, int vw, int vh, uint w, uint h, SDL_GPUTextureFormat format)
+    {
+        _landCommand = cmd;
+        // Reuse the ordinary depth attachment sequentially: surface, land color, then object-only depth.
+        var surface = new SDL_GPUColorTargetInfo
+        {
+            texture = _landSurface, clear_color = new SDL_FColor { r = LandSurface.Empty },
+            load_op = SDL_GPULoadOp.SDL_GPU_LOADOP_CLEAR, store_op = SDL_GPUStoreOp.SDL_GPU_STOREOP_STORE
+        };
+        _landPass = 2;
+        fixed (SDL_GPUDepthStencilTargetInfo* d = &depth)
+        {
+            var p = Native.SDL_BeginGPURenderPass(cmd, &surface, 1, d);
+            DrawLand(p, _landSurfacePipeline, cmd, ref f, ref u, vx, vy, vw, vh);
+            SDL_EndGPURenderPass(p);
+            depth.cycle = false; // Same attachment for the following clears, rather than fresh in-flight D32 images.
+            _landPass = 1;
+            fixed (SDL_GPUColorTargetInfo* c = &color)
+                p = Native.SDL_BeginGPURenderPass(cmd, c, 1, d);
+            DrawLand(p, _landColorPipeline, cmd, ref f, ref u, vx, vy, vw, vh);
+            int translucent = Math.Min(f.TranslucentCount, MaxTranslucent);
+            if (translucent > 0)
+            {
+                Bind(p, _landTranslucentPipeline, ref f, vx, vy, vw, vh, sampleSurface: false);
+                u.Pass = 1;
+                fixed (FrameUniforms* uniforms = &u)
+                    SDL_PushGPUVertexUniformData(cmd, 0, (IntPtr)uniforms, (uint)sizeof(FrameUniforms));
+                SDL_DrawGPUPrimitives(p, 6, (uint)translucent, 0, 0);
+                DrawCalls++;
+            }
+            SDL_EndGPURenderPass(p);
+        }
+        color.load_op = SDL_GPULoadOp.SDL_GPU_LOADOP_LOAD;
+        _landPass = 0;
+    }
+
+    void DrawLand(IntPtr pass, IntPtr pipe, IntPtr cmd, ref FrameInput f, ref FrameUniforms u, int vx, int vy, int vw, int vh)
+    {
+        if (f.ChunkCount == 0 || f.Instances == 0) return;
+        Bind(pass, pipe, ref f, vx, vy, vw, vh, sampleSurface: false);
+        u.Pass = 0;
+        fixed (FrameUniforms* uniforms = &u)
+            SDL_PushGPUVertexUniformData(cmd, 0, (IntPtr)uniforms, (uint)sizeof(FrameUniforms));
+        SDL_DrawGPUPrimitives(pass, 6, (uint)f.Instances, 0, 0);
+        DrawCalls++;
+    }
+
+    void ReleaseLandImages()
+    {
+        if (_landSurfaceOwned && _landSurface != IntPtr.Zero) SDL_ReleaseGPUTexture(Device, _landSurface);
+        if (_landAnchorBuffer != IntPtr.Zero) SDL_ReleaseGPUBuffer(Device, _landAnchorBuffer);
+        if (_landAnchorTransfer != IntPtr.Zero) SDL_ReleaseGPUTransferBuffer(Device, _landAnchorTransfer);
+        _landSurface = _landAnchorBuffer = _landAnchorTransfer = IntPtr.Zero;
+        _landSurfaceOwned = false;
+        _landW = _landH = _landAnchorCapacity = 0;
+    }
+
+    void DisposeLandClip()
+    {
+        ReleaseLandImages();
+        foreach (var p in new[] { _landColorPipeline, _landTranslucentPipeline, _landSurfacePipeline })
+            if (p != IntPtr.Zero) SDL_ReleaseGPUGraphicsPipeline(Device, p);
+        foreach (var s in new[] { _vsLandClip, _psLandClip, _vsLandSurface, _psLandSurface })
+            if (s != IntPtr.Zero) SDL_ReleaseGPUShader(Device, s);
+    }
+}

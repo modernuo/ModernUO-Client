@@ -462,6 +462,9 @@ namespace ClassicUO.Configuration
         // builds. Default off.
         [JsonPropertyName("depth_model")] public bool DepthModel { get; set; }
 
+        // Independent land q-surface; all world sprites keep their existing object depth keys.
+        [JsonPropertyName("land_surface_clip")] public bool LandSurfaceClip { get; set; }
+
         // A mobile under a water surface (a wet static above its z on its tile) is drawn submerged: with depth_model, wet flats
         // drop 0.1 tile sums instead of FlatDrop's 1.5 (the waterline at the true height); without it, the mobile's strips all
         // take + 1 (no floating feet under the V-cut). Game/Scenes/WetSurfaceDepth. CUO_WET_SURFACE_DEPTH=1|0 overrides it and

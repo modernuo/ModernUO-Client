@@ -250,7 +250,7 @@ namespace ClassicUO.Renderer
         private bool InstancePathOn
         {
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
-            get => ChoosePath(InstancedSprites, SupportsInstancing, _geoOn, _customEffect != null, _recordPass != null, _suppress, CaptureRequiresQuads(Capture)) == PathKind.Instance;
+            get => !_landClip && ChoosePath(InstancedSprites, SupportsInstancing, _geoOn, _customEffect != null, _recordPass != null, _suppress, CaptureRequiresQuads(Capture)) == PathKind.Instance;
         }
 
         internal static bool CaptureRequiresQuads(ISpriteCapture capture) => capture != null && capture is not IReadOnlySpriteCapture;

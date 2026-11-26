@@ -331,6 +331,9 @@ namespace ClassicUO.Game.Scenes
         public int DrawRenderLists(UltimaBatcher2D batcher, sbyte maxGroundZ, List<Chunk> visibleChunks, int offsetX, int offsetY, GameScene cached = null)
         {
             int result = 0;
+#if CUO_DEVTOOLS
+            ulong orderBefore = LandClipCheck.Enabled ? LandObjectOrderHash(visibleChunks) : 0;
+#endif
 
             // Build visible indices for all chunks (skip rebuild if visibility unchanged)
             foreach (var chunk in visibleChunks)
@@ -356,6 +359,8 @@ namespace ClassicUO.Game.Scenes
                 // Draw excluded land tiles (animated water, etc.)
                 result += DrawRenderList(batcher, _tiles, maxGroundZ);
                 result += DrawRenderList(batcher, _stretchedTiles, maxGroundZ);
+
+                cached?.RecordLandSurface(batcher, this);
 
                 // Draw chunk mesh statics from GPU buffers with per-frame visibility
                 batcher.SetWorldOffset(offsetX, offsetY);
@@ -405,8 +410,42 @@ namespace ClassicUO.Game.Scenes
                 batcher.InstancedSprites = LegacyInstancedSprites.RequestFor(false);
             }
 
+#if CUO_DEVTOOLS
+            if (LandClipCheck.Enabled) LandClipCheck.LegacyFrame(orderBefore, LandObjectOrderHash(visibleChunks));
+#endif
             return result;
         }
+
+        internal void DrawLandSurface(UltimaBatcher2D batcher, sbyte maxZ, List<Chunk> chunks, int offsetX, int offsetY)
+        {
+            batcher.SetWorldOffset(offsetX, offsetY);
+            foreach (var chunk in chunks) DrawMeshLayer(batcher, chunk.Mesh.Land);
+            batcher.ResetWorldOffset();
+            DrawRenderList(batcher, _tiles, maxZ);
+            DrawRenderList(batcher, _stretchedTiles, maxZ);
+        }
+
+#if CUO_DEVTOOLS
+        internal ulong LandObjectOrderHash(List<Chunk> chunks)
+        {
+            ulong h = 14695981039346656037UL;
+            void Mix(List<GameObject> objects)
+            {
+                h = (h ^ (uint)objects.Count) * 1099511628211UL;
+                foreach (var obj in objects)
+                {
+                    h = (h ^ (uint)System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(obj)) * 1099511628211UL;
+                    h = (h ^ (uint)BitConverter.SingleToInt32Bits(obj.CalculateDepthZ())) * 1099511628211UL;
+                    h = (h ^ obj.AlphaHue) * 1099511628211UL;
+                }
+            }
+            Mix(_statics); Mix(_animations); Mix(_effects); Mix(_transparentObjects);
+            foreach (var chunk in chunks)
+                foreach (byte b in MemoryMarshal.AsBytes(chunk.Mesh.Statics.Vertices.AsSpan(0, chunk.Mesh.Statics.Count)))
+                    h = (h ^ b) * 1099511628211UL;
+            return h;
+        }
+#endif
 
         /// <summary>Statics queued so far: where the Gpu prepare's cached ground items (GameSceneGpuItemCache) go in capture order.</summary>
         public int StaticsCount => _statics.Count;
@@ -662,9 +701,16 @@ namespace ClassicUO.Game.Scenes
                     float depth = obj.CalculateDepthZ();
                     // clip-4: the land views' shapes with depth_model on (nothing with it off)
                     LegacyGeoDepth.BeginView(batcher, obj);
+                    if (batcher.LandClipOn && obj is Land land)
+                    {
+                        bool corners = land.IsStretched && Client.Game.UO.Texmaps.GetTexmap(Client.Game.UO.FileManager.TileData.LandData[land.Graphic].TexID).Texture != null;
+                        batcher.BeginLandTile(land.X + land.Y, land.IsStretched && !corners ? 0 : land.Z,
+                            (land.X + land.Y) * 22 - 4 * land.Z - 22 - land.RealScreenPosition.Y, corners);
+                    }
                     int queued = UltimaBatcher2D.CollectFrameStats ? batcher.SpritesQueued : 0;
                     bool drawn = obj.Draw(batcher, obj.RealScreenPosition.X, obj.RealScreenPosition.Y, depth);
                     batcher.EndGeo();
+                    batcher.EndLandAnchor();
 
                     if (UltimaBatcher2D.CollectFrameStats)
                     {
@@ -808,9 +854,17 @@ namespace ClassicUO.Game.Scenes
                         {
                             // Shadows keep their key; preparing their unused shape would repeat the tile's Land scan.
                             if (opaquePass == true) LegacyGeoDepth.BeginView(batcher, obj);
-                            drawn = ((Static)obj).DrawParts(batcher, obj.RealScreenPosition.X, obj.RealScreenPosition.Y,
-                                depth, opaquePass == false, opaquePass == true);
-                            if (opaquePass == true) batcher.EndGeo();
+                            if (opaquePass == true && batcher.LandClipOn) batcher.BeginLandAnchor(LandSurfaceClip.Anchor(obj));
+                            try
+                            {
+                                drawn = ((Static)obj).DrawParts(batcher, obj.RealScreenPosition.X, obj.RealScreenPosition.Y,
+                                    depth, opaquePass == false, opaquePass == true);
+                            }
+                            finally
+                            {
+                                if (opaquePass == true) batcher.EndGeo();
+                                batcher.EndLandAnchor();
+                            }
                         }
                         else
                         {

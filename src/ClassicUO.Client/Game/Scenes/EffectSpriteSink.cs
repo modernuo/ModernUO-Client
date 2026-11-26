@@ -29,6 +29,17 @@ namespace ClassicUO.Game.Scenes
         /// <summary>The Legacy world's draw of one effect (effect list, or the transparent list for a translucent one).</summary>
         public static bool DrawLegacy(UltimaBatcher2D batcher, GameEffect e, float depth)
         {
+#if CUO_DEVTOOLS
+            LandClipCheck.Object(batcher.LandClipOn);
+#endif
+            if (!batcher.LandClipOn) return DrawLegacyCore(batcher, e, depth);
+            batcher.BeginLandAnchor(LandSurfaceClip.Anchor(e));
+            try { return DrawLegacyCore(batcher, e, depth); }
+            finally { batcher.EndLandAnchor(); }
+        }
+
+        private static bool DrawLegacyCore(UltimaBatcher2D batcher, GameEffect e, float depth)
+        {
             if (!EffectSpriteInput.Gather(e, out EffectSpriteInput input))
             {
                 return false;

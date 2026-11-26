@@ -341,6 +341,7 @@ namespace ClassicUO.Game.Scenes
             // light_occlusion_bake's atlas; light_occlusion_cache's entries (their objects)
             DisposeLightBake();
             DisposeLegacyItemRuns();
+            DisposeLandSurface();
 #if CUO_DEVTOOLS
             _legacyItemCheck?.Dispose();
 #endif
@@ -921,10 +922,10 @@ namespace ClassicUO.Game.Scenes
                     nHiddenBand += System.Numerics.BitOperations.PopCount(inHidden);
 
                     // Build chunk mesh if dirty
-                    if (chunk.Mesh.IsDirty || chunk.Mesh.BuiltGeo != meshGeo || (meshGeo && chunk.Mesh.BuiltWet != meshWet) ||
+                    if (chunk.Mesh.IsDirty || chunk.Mesh.BuiltGeo != meshGeo || chunk.Mesh.BuiltLandClip != _landClipActive || (meshGeo && chunk.Mesh.BuiltWet != meshWet) ||
                         (chunk.Mesh.AtlasEpoch != atlasEpoch && _gpuWorld == null && chunk.Mesh.HoldsFreedPage(atlasEpoch)))
                     {
-                        chunk.Mesh.Build(chunk, _world, Client.Game.GraphicsDevice);
+                        chunk.Mesh.Build(chunk, _world, Client.Game.GraphicsDevice, _landClipActive);
                         // the rebuild drops the range's growth from objects that left or moved
                         chunk.RecomputeWalkZ();
                         // the Gpu prepare's tile masks depend on InChunkMesh, and the chunk's alphas may still move
@@ -1788,6 +1789,7 @@ namespace ClassicUO.Game.Scenes
         private void DrawWorld(UltimaBatcher2D batcher, ref Matrix matrix, RenderTargets renderTargets)
         {
             FrameStats.Begin(FramePhase.WorldPrepare);
+            PrepareLandClip(renderTargets, batcher.GraphicsDevice);
             batcher.GraphicsDevice.SetRenderTarget(renderTargets.WorldRenderTarget);
 
             if (renderTargets.WorldRenderTarget.RenderTargetUsage == RenderTargetUsage.PreserveContents)
@@ -1870,6 +1872,8 @@ namespace ClassicUO.Game.Scenes
             // https://shawnhargreaves.com/blog/depth-sorting-alpha-blended-objects.html
             batcher.SetStencil(DepthStencilState.Default);
 
+            if (_landClipActive) batcher.SetLandClip(_landSurface, _offset.Y / 22f, colorOnly: true);
+
             if (DepthModel.On)
             {
                 // clip-4: the geometric depth (HueGeoTechnique) for the rest of the world pass, relative to the view's centre
@@ -1912,6 +1916,7 @@ namespace ClassicUO.Game.Scenes
             batcher.SetCircleOfTransparencyRadius(0f);
             batcher.End();
 #if CUO_DEVTOOLS
+            LandClipCheck.Frame(false, _landClipActive);
             if (GeometryProbe.Active)
             {
                 GeometryProbe.OnWorldPass(batcher.GraphicsDevice, batcher, renderTargets.WorldRenderTarget, matrix, false, 0, 0, 0, 0, _offset.X, _offset.Y);

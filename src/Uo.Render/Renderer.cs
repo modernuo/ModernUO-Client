@@ -23,6 +23,9 @@ public sealed class GpuFenceException(string message) : Exception(message);
 /// one for the (usually few) translucent ones.</summary>
 public sealed unsafe partial class Renderer : IDisposable
 {
+#if CUO_DEVTOOLS
+    public static Action<FrameInput, bool> LandFrameObserver;
+#endif
     public readonly IntPtr Device, Window;
     /// <summary>When the page staging copies of each frame command buffer have finished (memory round 3): the page
     /// residencies reuse a staging slot only after its last copy retired, so they never cycle it.</summary>
@@ -35,9 +38,9 @@ public sealed unsafe partial class Renderer : IDisposable
     /// formats are built on first use).</summary>
     public readonly SDL_GPUTextureFormat ColorFormat;
     IntPtr _vs, _ps, _vsGeo, _psGeo;
-    readonly List<(SDL_GPUTextureFormat Format, bool Geo, IntPtr Opaque, IntPtr Translucent)> _pipelines = new(2);
+    readonly List<(SDL_GPUTextureFormat Format, bool Geo, bool LandClip, IntPtr Opaque, IntPtr Translucent)> _pipelines = new(2);
     // Translucent effect pipelines accept world-depth ties; ordinary alpha stays on the strict pipeline.
-    readonly List<(SDL_GPUTextureFormat Format, bool Geo, InstanceBlend Blend, IntPtr Pipeline)> _blendPipelines = new();
+    readonly List<(SDL_GPUTextureFormat Format, bool Geo, bool LandClip, InstanceBlend Blend, IntPtr Pipeline)> _blendPipelines = new();
     IntPtr _depth;
     uint _depthW, _depthH;
     readonly IntPtr _samplerPoint, _samplerLinear, _samplerHue;
@@ -449,28 +452,28 @@ public sealed unsafe partial class Renderer : IDisposable
     }
 
     /// <summary>Opaque and translucent pipelines for a colour target format, built on first use.</summary>
-    (IntPtr Opaque, IntPtr Translucent) Pipelines(SDL_GPUTextureFormat format, bool geo = false)
+    (IntPtr Opaque, IntPtr Translucent) Pipelines(SDL_GPUTextureFormat format, bool geo = false, bool landClip = false)
     {
         foreach (var p in _pipelines)
-            if (p.Format == format && p.Geo == geo) return (p.Opaque, p.Translucent);
-        var opaque = CreatePipeline(format, false, null, geo);
+            if (p.Format == format && p.Geo == geo && p.LandClip == landClip) return (p.Opaque, p.Translucent);
+        var opaque = CreatePipeline(format, false, null, geo, landClip: landClip);
         IntPtr translucent;
-        try { translucent = CreatePipeline(format, true, null, geo); }
+        try { translucent = CreatePipeline(format, true, null, geo, landClip: landClip); }
         catch { SDL_ReleaseGPUGraphicsPipeline(Device, opaque); throw; }
-        _pipelines.Add((format, geo, opaque, translucent));
+        _pipelines.Add((format, geo, landClip, opaque, translucent));
         return (opaque, translucent);
     }
 
     /// <summary>The translucent pipeline for an effect blend (ClassicUO GameEffect's FNA BlendState: the colour factors as
     /// there, alpha One/Zero as FNA's defaults). NormalOrdered and Screen share an inclusive premultiplied pipeline.</summary>
-    IntPtr BlendPipeline(SDL_GPUTextureFormat format, InstanceBlend blend, bool geo = false)
+    IntPtr BlendPipeline(SDL_GPUTextureFormat format, InstanceBlend blend, bool geo = false, bool landClip = false)
     {
         foreach (var p in _blendPipelines)
-            if (p.Format == format && p.Geo == geo && p.Blend == blend) return p.Pipeline;
+            if (p.Format == format && p.Geo == geo && p.LandClip == landClip && p.Blend == blend) return p.Pipeline;
         if (blend is InstanceBlend.NormalOrdered or InstanceBlend.Screen)
         {
-            var ordered = CreatePipeline(format, true, null, geo, effect: true);
-            _blendPipelines.Add((format, geo, blend, ordered));
+            var ordered = CreatePipeline(format, true, null, geo, effect: true, landClip: landClip);
+            _blendPipelines.Add((format, geo, landClip, blend, ordered));
             return ordered;
         }
         (SDL_GPUBlendFactor src, SDL_GPUBlendFactor dst, SDL_GPUBlendOp op) = blend switch
@@ -491,8 +494,8 @@ public sealed unsafe partial class Renderer : IDisposable
             dst_alpha_blendfactor = SDL_GPUBlendFactor.SDL_GPU_BLENDFACTOR_ZERO,
             alpha_blend_op = SDL_GPUBlendOp.SDL_GPU_BLENDOP_ADD,
         };
-        var pipeline = CreatePipeline(format, true, state, geo, effect: true);
-        _blendPipelines.Add((format, geo, blend, pipeline));
+        var pipeline = CreatePipeline(format, true, state, geo, effect: true, landClip: landClip);
+        _blendPipelines.Add((format, geo, landClip, blend, pipeline));
         return pipeline;
     }
 
@@ -509,7 +512,7 @@ public sealed unsafe partial class Renderer : IDisposable
 
     static bool UsesInclusiveDepth(bool translucent, bool effect) => translucent && effect;
 
-    IntPtr CreatePipeline(SDL_GPUTextureFormat format, bool translucent, SDL_GPUColorTargetBlendState? blend = null, bool geo = false, bool effect = false)
+    IntPtr CreatePipeline(SDL_GPUTextureFormat format, bool translucent, SDL_GPUColorTargetBlendState? blend = null, bool geo = false, bool effect = false, bool landClip = false, int landPass = 0)
     {
         var color = new SDL_GPUColorTargetDescription { format = format };
         if (blend.HasValue)
@@ -531,10 +534,11 @@ public sealed unsafe partial class Renderer : IDisposable
             };
         }
         if (geo) EnsureGeoShaders();
+        if (landClip) EnsureLandShaders();
         var ci = new SDL_GPUGraphicsPipelineCreateInfo
         {
-            vertex_shader = geo ? _vsGeo : _vs,
-            fragment_shader = geo ? _psGeo : _ps,
+            vertex_shader = landClip ? (landPass == 2 ? _vsLandSurface : _vsLandClip) : geo ? _vsGeo : _vs,
+            fragment_shader = landClip ? (landPass == 2 ? _psLandSurface : landPass == 1 ? _ps : _psLandClip) : geo ? _psGeo : _ps,
             primitive_type = SDL_GPUPrimitiveType.SDL_GPU_PRIMITIVETYPE_TRIANGLELIST,
             // Depth clip, not clamp: SDL maps enable_depth_clip=false to Vulkan depthClampEnable, which needs the depthClamp
             // feature, and FNA3D creates its device without it (VUID-VkPipelineRasterizationStateCreateInfo-depthClampEnable-00782).
@@ -667,6 +671,11 @@ public sealed unsafe partial class Renderer : IDisposable
         // Dynamic instances (mobiles, items): uploaded every frame to a reserved range of the instance buffer starting at
         // DynamicFirst. The caller appends a chunk-table entry for the range, so they draw in the same depth-tested call.
         public SpriteInstance[] Dynamic;
+        public float[] LandAnchors;
+        public bool LandClip;
+        public int LandClipSamples;
+        public IntPtr LandSurfaceTarget;
+        public string LandClipHostReason;
         public int DynamicCount;
         public uint DynamicFirst;
         /// <summary>Translucent pass: instance indices, back to front (ascending depth key); at most MaxTranslucent.</summary>
@@ -707,6 +716,7 @@ public sealed unsafe partial class Renderer : IDisposable
     public bool RenderFrame(ref FrameInput f)
     {
         if (Mode == RendererMode.External && !f.StreamOnly && (f.Target == IntPtr.Zero || f.TargetWidth == 0 || f.TargetHeight == 0)) return false;
+        PrepareLandClip(in f);
         var cmd = SDL_AcquireGPUCommandBuffer(Device);
         if (cmd == IntPtr.Zero)
         {
@@ -825,6 +835,7 @@ public sealed unsafe partial class Renderer : IDisposable
             f.Pages.TableDirty = false;
         }
         else RenderDiagnostics.Add(DiagMetric.PageTableUploadSkips, 1);
+        UploadLandAnchors(copy, in f);
         SDL_EndGPUCopyPass(copy);
         RenderDiagnostics.Elapsed(DiagMetric.UploadTicks, diagUpload);
 
@@ -864,7 +875,8 @@ public sealed unsafe partial class Renderer : IDisposable
         TargetW = tw; TargetH = th;
         EnsureDepth(tw, th);
         bool geo = f.Uniforms.DepthModel != 0;
-        var (opaque, translucentPipe) = Pipelines(format, geo);
+        PrepareLandDraw(ref f, tw, th, format);
+        var (opaque, translucentPipe) = Pipelines(format, geo, _landClipFrame);
 
         int vx = 0, vy = 0, vw = (int)tw, vh = (int)th;
         if (f.ViewportWidth > 0 && f.ViewportHeight > 0) { vx = f.ViewportX; vy = f.ViewportY; vw = f.ViewportWidth; vh = f.ViewportHeight; }
@@ -884,7 +896,6 @@ public sealed unsafe partial class Renderer : IDisposable
             stencil_load_op = SDL_GPULoadOp.SDL_GPU_LOADOP_DONT_CARE, stencil_store_op = SDL_GPUStoreOp.SDL_GPU_STOREOP_DONT_CARE,
             cycle = true,
         };
-        var pass = Native.SDL_BeginGPURenderPass(cmd, &color, 1, &depth);
         DrawCalls = 0;
         var u = f.Uniforms;
         u.InvViewportX = 1f / vw;
@@ -895,6 +906,11 @@ public sealed unsafe partial class Renderer : IDisposable
         u.OverrideMask = ovBytes > 0 ? (uint)(OverrideSlots - 1) : 0;
         u.OverrideBase = OverrideBase;
         u.TransBase = TransBase;
+#if CUO_DEVTOOLS
+        LandFrameObserver?.Invoke(f, true);
+#endif
+        if (_landClipFrame) DrawLandPasses(cmd, ref f, ref u, ref color, ref depth, vx, vy, vw, vh, tw, th, format);
+        var pass = Native.SDL_BeginGPURenderPass(cmd, &color, 1, &depth);
         if (f.ChunkCount > 0 && f.Instances > 0)
         {
             Bind(pass, opaque, ref f, vx, vy, vw, vh);
@@ -922,7 +938,7 @@ public sealed unsafe partial class Renderer : IDisposable
                 var run = f.TransRuns[r];
                 int count = Math.Min(run.Count, transCount - run.Start);
                 if (count <= 0) continue;
-                var pipe = run.Blend == InstanceBlend.Normal ? translucentPipe : BlendPipeline(format, run.Blend, geo);
+                var pipe = run.Blend == InstanceBlend.Normal ? translucentPipe : BlendPipeline(format, run.Blend, geo, _landClipFrame);
                 if (pipe != bound) { Bind(pass, pipe, ref f, vx, vy, vw, vh); bound = pipe; }
                 u.TransBase = TransBase + (uint)run.Start;
                 SDL_PushGPUVertexUniformData(cmd, 0, (IntPtr)(&u), (uint)sizeof(FrameUniforms));
@@ -931,6 +947,10 @@ public sealed unsafe partial class Renderer : IDisposable
             }
         }
         SDL_EndGPURenderPass(pass);
+
+#if CUO_DEVTOOLS
+        LandFrameObserver?.Invoke(f, false);
+#endif
 
         if (f.ScreenshotPath != null && Offscreen)
         {
@@ -1040,20 +1060,22 @@ public sealed unsafe partial class Renderer : IDisposable
         cycle = false;
     }
 
-    void Bind(IntPtr pass, IntPtr pipeline, ref FrameInput f, int vx, int vy, int vw, int vh)
+    void Bind(IntPtr pass, IntPtr pipeline, ref FrameInput f, int vx, int vy, int vw, int vh, bool sampleSurface = true)
     {
         SDL_BindGPUGraphicsPipeline(pass, pipeline);
         var vp = new SDL_GPUViewport { x = vx, y = vy, w = vw, h = vh, min_depth = 0, max_depth = 1 };
         SDL_SetGPUViewport(pass, in vp);
         var sc = new SDL_Rect { x = vx, y = vy, w = vw, h = vh };
         SDL_SetGPUScissor(pass, in sc);
-        Span<IntPtr> bufs = stackalloc IntPtr[3] { InstanceBuffer, _frameTableBuf, _pageTableBuf };
-        SDL_BindGPUVertexStorageBuffers(pass, 0, bufs, 3);
-        Span<SDL_GPUTextureSamplerBinding> samp = stackalloc SDL_GPUTextureSamplerBinding[3];
+        Span<IntPtr> bufs = stackalloc IntPtr[4] { InstanceBuffer, _frameTableBuf, _pageTableBuf, _landAnchorBuffer };
+        SDL_BindGPUVertexStorageBuffers(pass, 0, bufs, _landClipFrame ? 4u : 3u);
+        if (_landClipFrame) PushLandUniforms(ref f, pass);
+        Span<SDL_GPUTextureSamplerBinding> samp = stackalloc SDL_GPUTextureSamplerBinding[4];
         samp[0] = new SDL_GPUTextureSamplerBinding { texture = f.Pages.Texture, sampler = ForcePoint && !f.LinearFilter ? _samplerPoint : _samplerLinear }; // sharp-bilinear in the shader when scale >= 1
         samp[1] = new SDL_GPUTextureSamplerBinding { texture = _hueTex, sampler = _samplerHue };
         samp[2] = new SDL_GPUTextureSamplerBinding { texture = f.AnimPages?.Texture ?? _dummyAnimTex, sampler = _samplerHue }; // Load only
-        SDL_BindGPUFragmentSamplers(pass, 0, samp, 3);
+        if (_landClipFrame && sampleSurface) samp[3] = new SDL_GPUTextureSamplerBinding { texture = _landSurface, sampler = _samplerPoint };
+        SDL_BindGPUFragmentSamplers(pass, 0, samp, _landClipFrame && sampleSurface ? 4u : 3u);
         Span<IntPtr> fbufs = stackalloc IntPtr[1] { _paletteBuf };
         SDL_BindGPUFragmentStorageBuffers(pass, 0, fbufs, 1);
     }
@@ -1190,6 +1212,7 @@ public sealed unsafe partial class Renderer : IDisposable
         static void Smp(IntPtr d, IntPtr t) { if (t != IntPtr.Zero) SDL_ReleaseGPUSampler(d, t); }
         static void Pipe(IntPtr d, IntPtr p) { if (p != IntPtr.Zero) SDL_ReleaseGPUGraphicsPipeline(d, p); }
         static void Shd(IntPtr d, IntPtr p) { if (p != IntPtr.Zero) SDL_ReleaseGPUShader(d, p); }
+        DisposeLandClip();
         Tex(Device, _depth);
         Tex(Device, _offscreen);
         Tex(Device, _hueTex);

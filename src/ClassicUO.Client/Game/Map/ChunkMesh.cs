@@ -122,6 +122,7 @@ namespace ClassicUO.Game.Map
 
         /// <summary>clip-4: built with depth_model on (the vertices carry the geometric shapes, LegacyGeo); a flip rebuilds.</summary>
         public bool BuiltGeo;
+        public bool BuiltLandClip;
 
         /// <summary>Built with wet_surface_depth on (wet flats' shapes drop GeoDepth.WetDrop); a flip rebuilds geo meshes.</summary>
         public bool BuiltWet;
@@ -160,12 +161,13 @@ namespace ClassicUO.Game.Map
                 IsDirty = true;
         }
 
-        public void Build(Chunk chunk, World world, GraphicsDevice graphicsDevice)
+        public void Build(Chunk chunk, World world, GraphicsDevice graphicsDevice, bool landClip = false)
         {
             Land.Reset();
             Statics.Reset();
             IsDirty = false;
             BuiltGeo = _geo = Scenes.DepthModel.On;
+            BuiltLandClip = landClip;
             BuiltWet = _wet = Scenes.WetSurfaceDepth.On;
             AtlasEpoch = ClassicUO.Renderer.Animations.AtlasPageClock.FreedEpoch;
 
@@ -394,6 +396,11 @@ namespace ClassicUO.Game.Map
                     );
 
                     Scenes.LegacyGeoDepth.ApplyLand(ref Land.Vertices[idx], _geo, land.X, land.Y, land.Z, true);
+                    if (BuiltLandClip)
+                    {
+                        float q = land.X + land.Y;
+                        LandClipVertex.Apply(ref Land.Vertices[idx], q, q + 1, q + 1, q + 2);
+                    }
                     land.InChunkMesh = true;
                 }
                 else
@@ -491,6 +498,11 @@ namespace ClassicUO.Game.Map
             int idx = _staticsBuckets.GetNextIndex(artInfo.Texture);
             obj.MeshSpriteIndex = idx;
             Statics.WriteQuadAt(idx, artInfo.Texture, artInfo.UV, posX, posY, hueVec, depth);
+            if (BuiltLandClip)
+            {
+                float q = obj.X + obj.Y + 1;
+                LandClipVertex.Apply(ref Statics.Vertices[idx], q, q, q, q);
+            }
 
             if (_geo)
             {
@@ -506,8 +518,18 @@ namespace ClassicUO.Game.Map
         }
 
         // clip-4: a land quad as a flat at its z (world pixels)
-        private void GeoLand(int idx, GameObjects.Land land) =>
+        private void GeoLand(int idx, GameObjects.Land land)
+        {
             Scenes.LegacyGeoDepth.ApplyLand(ref Land.Vertices[idx], _geo, land.X, land.Y, land.Z, false);
+            if (BuiltLandClip)
+            {
+                ref var v = ref Land.Vertices[idx];
+                int z = land.IsStretched ? 0 : land.Z;
+                LandClipVertex.Apply(ref v, (v.Position0.Y + 22 + 4 * z) / 22,
+                    (v.Position1.Y + 22 + 4 * z) / 22, (v.Position2.Y + 22 + 4 * z) / 22,
+                    (v.Position3.Y + 22 + 4 * z) / 22);
+            }
+        }
 
         private void WriteStretchedLand(
             int index,

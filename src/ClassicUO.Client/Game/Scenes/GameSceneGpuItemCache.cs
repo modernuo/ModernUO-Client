@@ -853,7 +853,14 @@ namespace ClassicUO.Game.Scenes
                     }
                 }
 #endif
+                int anchorStart = gpu.DynamicInstances.Length;
                 gpu.AppendDynamic(new ReadOnlySpan<SpriteInstance>(cache.Instances, start, last.InstStart + last.InstCount - start));
+                if (gpu.LandClipRequested)
+                    for (int i = run.EntryStart; i < run.EntryEnd; i++)
+                    {
+                        ref var entry = ref cache.Entries[i];
+                        gpu.StampLandAnchors(anchorStart + entry.InstStart - start, entry.InstCount, LandSurfaceClip.Anchor(entry.Item));
+                    }
 
                 if (RenderLists.CaptureOrderOn)
                 {

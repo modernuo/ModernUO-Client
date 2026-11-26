@@ -36,7 +36,7 @@ namespace ClassicUO.Game.Scenes
             _legacyPrepPass++;
             var profile = ProfileManager.CurrentProfile;
             _legacyItemsOn = LegacyChunkItems.RequestFor(_gpuWorld == null,
-                batcher != null && batcher.CanPrepareResidentInstances && !DepthModel.On, profile.UseCircleOfTransparency, handles);
+                batcher != null && batcher.CanPrepareResidentInstances && !DepthModel.On && !_landClipActive, profile.UseCircleOfTransparency, handles);
 #if CUO_DEVTOOLS
             _legacyItemsOn &= !GoldenCapture.Recording;
 #endif

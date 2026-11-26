@@ -52,6 +52,17 @@ namespace ClassicUO.Game.Scenes
         /// <summary>The render list's draw of one object: the sinks for mobiles, items and effects, the view for the rest.</summary>
         public static bool Draw(UltimaBatcher2D batcher, GameObject obj, float depth)
         {
+#if CUO_DEVTOOLS
+            if (obj is not GameEffect) LandClipCheck.Object(batcher.LandClipOn);
+#endif
+            if (!batcher.LandClipOn || obj is GameEffect) return DrawCore(batcher, obj, depth);
+            batcher.BeginLandAnchor(LandSurfaceClip.Anchor(obj));
+            try { return DrawCore(batcher, obj, depth); }
+            finally { batcher.EndLandAnchor(); }
+        }
+
+        private static bool DrawCore(UltimaBatcher2D batcher, GameObject obj, float depth)
+        {
             // items first: most of the list, and Item is sealed (one type compare)
             if (obj is Item)
             {
@@ -247,6 +258,14 @@ namespace ClassicUO.Game.Scenes
         /// <summary>GameScene's house placement preview (a record-less multi item, not in a render list): the item extract, with
         /// its light, as ItemView.Draw drew it (T9 S8a). Not recorded for picking (the preview was never picked).</summary>
         public static bool DrawPreview(UltimaBatcher2D batcher, Item item, float depth)
+        {
+            if (!batcher.LandClipOn) return DrawPreviewCore(batcher, item, depth);
+            batcher.BeginLandAnchor(LandSurfaceClip.Anchor(item));
+            try { return DrawPreviewCore(batcher, item, depth); }
+            finally { batcher.EndLandAnchor(); }
+        }
+
+        private static bool DrawPreviewCore(UltimaBatcher2D batcher, Item item, float depth)
         {
             ItemSpriteInput.Gather(item, out ItemSpriteInput input);
             bool drawn = _items.SelectDraw(batcher, ClientLegacySpriteSource.Instance, in input, _hasAnims, item.RealScreenPosition.X,

@@ -1087,6 +1087,8 @@ namespace ClassicUO.Renderer
                 SetGeoDepth(false, 0);
             }
 
+            if (_landClip) SetLandClip(null, 0);
+
             _started = false;
             _customEffect = null;
         }
@@ -1558,6 +1560,14 @@ namespace ClassicUO.Renderer
 
         private void Flush()
         {
+            if (_landClip && _landMark >= 0)
+            {
+                if (_landMark > _numSprites) _landMark = _numSprites;
+                PatchLandAnchor();
+                FlushQueue();
+                _landMark = _numSprites;
+                return;
+            }
             if (_geoMark >= 0)
             {
                 // clip-4: the open shape's sprites get their class before they are drawn; the shape goes on with the next

@@ -114,6 +114,17 @@ StructuredBuffer<Instance> Instances  : register(t0, space0);
 StructuredBuffer<uint2>    FrameTable : register(t1, space0);
 StructuredBuffer<uint>     PageTable  : register(t2, space0); // logical page -> physical layer (0xFFFFFFFF = not resident)
 
+#ifdef LAND_CLIP
+StructuredBuffer<float> LandAnchors : register(t3, space0);
+cbuffer LandFrame : register(b1, space1)
+{
+    uint LandDynamicFirst;
+    uint LandPass; // 0 objects, 1 original land color, 2 geometric surface
+    float LandCameraQ;
+    uint LandDynamicCount;
+};
+#endif
+
 cbuffer Frame : register(b0, space1)
 {
     int2   CamPx;
@@ -165,7 +176,13 @@ cbuffer Frame : register(b0, space1)
 // (u16 B5G5R5A1 entries, palette p entry i at byte (p*256 + i)*2). Storage buffers follow the sampled textures.
 [[vk::combinedImageSampler]] Texture2DArray<uint>   AnimIdx  : register(t2, space2);
 [[vk::combinedImageSampler]] SamplerState           AnimSmp  : register(s2, space2);
-ByteAddressBuffer                                    Palettes : register(t3, space2);
+#if defined(LAND_CLIP) && !defined(LAND_SURFACE)
+[[vk::combinedImageSampler]] Texture2D<float> LandSurface : register(t3, space2);
+[[vk::combinedImageSampler]] SamplerState LandSampler : register(s3, space2);
+ByteAddressBuffer Palettes : register(t4, space2);
+#else
+ByteAddressBuffer Palettes : register(t3, space2);
+#endif
 
 struct VSOut
 {
@@ -185,6 +202,9 @@ struct VSOut
     float  geoLin : TEXCOORD8;
     nointerpolation float4 geoP : TEXCOORD9;
     nointerpolation float2 geoB : TEXCOORD10; // x = bias, y = GeoScale
+#endif
+#ifdef LAND_CLIP
+    float landQ : TEXCOORD11;
 #endif
 };
 
@@ -207,6 +227,9 @@ VSOut Collapsed()
 {
     VSOut o;
     o.pos = float4(-2, -2, 0, 1);
+#ifdef LAND_CLIP
+    o.landQ = -32768;
+#endif
     o.uvw = 0; o.hueFlags = 0; o.light = 0; o.atlasSize = 1; o.grayTol = 0; o.cot = 0; o.rect = 0;
 #ifdef GEO
     o.geoW = 0; o.geoLin = 0; o.geoP = 0; o.geoB = 0;
@@ -324,6 +347,10 @@ VSOut VSMain(uint vid : SV_VertexID, uint iid : SV_InstanceID)
     bool zTest = (flags & FLAG_ZTEST) != 0;
     bool zLand = (flags & FLAG_STRETCH) != 0 || ((inst.corners >> 16) & Z_LAND) != 0;
     int z = (int)(inst.corners << 24) >> 24;
+#ifdef LAND_CLIP
+    bool land = zTest && zLand;
+    if ((LandPass != 0) != land) return Collapsed();
+#endif
     // ApplyMeshHue: out of range (NoColorObjectsOutOfRange), else the death screen's gray; a highlight wins over both
     uint tint = TintRow;
     if (zTest && RangeTintRow != 0 && !highlighted)
@@ -370,7 +397,11 @@ VSOut VSMain(uint vid : SV_VertexID, uint iid : SV_InstanceID)
     uint layer = PageTable[inst.pageHue & 0xFFFF];
     // Not resident, hidden, or the other pass's (an opaque instance's circle-of-transparency ring is the translucent
     // pass's too): collapse to a degenerate triangle.
+#ifdef LAND_SURFACE
+    if (layer == 0xFFFFFFFFu || alpha == 0u)
+#else
     if (layer == 0xFFFFFFFFu || alpha == 0u || !CotPassMatches(translucent, cotMode, Pass))
+#endif
         return Collapsed();
 
     VSOut o;
@@ -500,6 +531,34 @@ VSOut VSMain(uint vid : SV_VertexID, uint iid : SV_InstanceID)
         testDepth |= 127u;
     float depth = 0.5 - (float)(int)(testDepth - CamDepth) * DepthScale;
 
+#ifdef LAND_CLIP
+    if (land)
+    {
+        if ((flags & FLAG_STRETCH) != 0)
+        {
+            static const float CornerQ[4] = { 0, 1, 1, 2 };
+            o.landQ = (float)(inst.y - CamPx.y + 22) / 22.0 + CornerQ[c];
+        }
+        else
+            o.landQ = ((float)(inst.y - CamPx.y) + local.y + 22.0 + 4.0 * z) / 22.0;
+    }
+    else if (gi - LandDynamicFirst < LandDynamicCount)
+        o.landQ = LandAnchors[gi - LandDynamicFirst] - LandCameraQ;
+    else
+    {
+        // Physical tile, independently of PriorityZ, rank and test-key promotion.
+        int a = inst.x + (int)((inst.whf & 0xFFFu) >> 1) + 11;
+        int b = inst.y + (int)((inst.whf >> 12) & 0xFFFu) + z * 4 - 11;
+        int d = (a >= 0 ? a : a - 21) / 22, ss = (b >= 0 ? b : b - 21) / 22;
+        int tx = (ss + d) >> 1, ty = (ss - d) >> 1;
+        tx += (int)((((inst.light >> 16) - (uint)tx + 128u) & 0xFFu)) - 128;
+        ty += (int)((((inst.light >> 24) - (uint)ty + 128u) & 0xFFu)) - 128;
+        o.landQ = (float)(tx + ty + 1) - LandCameraQ;
+    }
+#ifdef LAND_SURFACE
+    depth = 0.5 - o.landQ / 2500.0;
+#endif
+#endif
     o.pos = float4(ndc.x, -ndc.y, saturate(depth), 1);
     float2 tc = cxy;
     if (flags & FLAG_MIRROR) tc.x = 1.0 - tc.x;
@@ -710,6 +769,14 @@ float GeoDepth(VSOut i)
 
 float4 PSMain(VSOut i) : SV_Target
 {
+#if defined(LAND_CLIP) && !defined(LAND_SURFACE)
+    // Point fetch in target pixels; shadows sit on land with their inherited object test/bias.
+    if (((i.hueFlags.y >> 12) & 0xFu) != MODE_SHADOW)
+    {
+        float surface = LandSurface.Load(int3((int2)i.pos.xy, 0));
+        if (surface > i.landQ + 1.0 / 256.0) discard;
+    }
+#endif
     float cotAlpha = CotAlpha(i.pos, i.cot);
     if (i.hueFlags.y & FLAG_INDEXED)
         return PSIndexed(i, i.hueFlags.y, cotAlpha);
@@ -770,6 +837,14 @@ float4 PSMain(VSOut i) : SV_Target
     c.rgb *= i.light;
     return Finish(c.rgb, flags, cotAlpha);
 }
+
+#ifdef LAND_SURFACE
+float4 PSLandSurface(VSOut i) : SV_Target
+{
+    float4 coverage = PSMain(i);
+    return float4(i.landQ, 0, 0, coverage.a);
+}
+#endif
 
 #ifdef GEO
 // clip-2 depth model (switch depth_model): the same fragment with the geometric depth, compiled with GEO (sprite_vsgeo /
