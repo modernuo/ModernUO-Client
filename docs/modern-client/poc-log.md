@@ -9532,3 +9532,42 @@ Accepted costs: approximately 8 bytes per GameScene (under 0.00001 MiB/client) a
 dense admission. No added retained upload storage. Whole-frame allocation and timing acceptance await G3.
 No additional performance opportunities beyond the existing final per-entry signature validation.
 No pack or ModernUO changes.
+
+
+## 2026-11-25 - Phase B P2 verifier and sparse-transition follow-up
+
+Branch bg/legacy-phase-b, starting HEAD 98d9863c6; base 1e6a7bfcf and pinned runtime code 5cf8b9d58 unchanged.
+Code/test commits: e6164d0db, c39e83585 and e615e4751. All requeue-4 inputs are preserved, including every fix4/scripts.sha256 entry and all 54 original gate files.
+Jobs bench-001481..001503 remain authorized and were neither cancelled nor replaced.
+
+A new verify_cleanup_invocations.py fixes the confirmed cleanup false pass: each NPC-reset invocation
+at Britain, bank and ls needs its own fresh System property reply. Several replies from Britain cannot
+satisfy missing bank/ls replies, and repeated resets at the same location also require separate replies.
+The original verifier remains unchanged for queued jobs. The handoff requires re-verifying BOTH preflight
+and exit cleanup for all 21 requeue-4 client jobs with fix5/reverify-requeue4.py after completion, including
+jobs already finished when this follow-up started. Builds have no client cleanup. Missing evidence fails.
+
+New CPU integration tests use production admission, merged tile walking, writer/membership mutation,
+cache validation/extraction, run scheduling and checker assertions with a synthetic atlas IO boundary.
+They cover add/move/hue/delete during 511 bypass followed by 512 re-entry and the reverse transition.
+Counts include encountered exclusions across chunks, from the previous prepare pass. A 200-frame
+511/512 oscillation has zero checker mismatches, zero allocations, no additional cache builds and stable
+entry arrays. Initial test-harness errors (drawing before preparation completed and counting assertion
+allocations) were corrected; they were not runtime defects. No production cache bug found; no hysteresis
+change warranted by these churn checks. This is no timing/crossover claim, and native GameScene wiring
+remains part of the supplemental G1 jobs.
+
+New checker-roundtrip.txt retains 19 shots and adds 4 for ls->Britain->ls. It mutates an ls fixture's hue
+while the client is sparse in Britain, performs local add/hue/move/delete, then returns to dense ls.
+Scoped fresh mutation replies, increasing resident served/compared counters on return, both checkers
+and all 23 shots are required. New scripts/manifests live under cuo-poc-state/measure/legacy-phase-b/fix5.
+Three supplemental correctness jobs, one per driver, use the existing pinned NativeAOT build, runner bench,
+kbatman2/owner-hold and scene locks, preflight/EXIT verification, CURRENT and benchpin. No wait/poll follows
+submission. Jobmap/handoff hold authoritative ids and later verification commands; no live pass claimed.
+
+Verification through agentnice with the 8 GiB cap: both Release variants build (devtools 0 warnings, nodev 38 warnings, zero errors). Full client suite once: 9,430 passed / 0 failed / 6 skipped; converter suite once: 167 passed / 0 failed / 1 skipped. Five focused transition cases and 21 Python harness tests pass. Cleanup red/green reproduced the known false pass; independent review found no P1/P2 issue.
+
+Accepted costs: none added to runtime; no production cache/storage changes. No new perf opportunities
+beyond the existing signature-validation follow-up. Independent read-only review found no P1/P2 issue.
+The pre-existing nine-line poc-log edit is preserved unstaged. Initial reads used environment-default
+PowerShell before agent-rules was loaded; subsequent commands used Bash. No ModernUO/pack changes or push.
