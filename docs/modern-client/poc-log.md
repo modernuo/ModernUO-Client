@@ -9556,3 +9556,41 @@ absolute ms are p50 per frame at the stated size. Jobs bench-001107/1108/1111/11
   allocations. No performance claim; revisit a pooled depth index only with an authorized paired
   sustained-effects measurement. Perf opportunities: none newly established. Quiet timing stays
   parked. Scratch artifacts/logs use the existing queue folder, `gpu-parity-fixes/tree-r2-*`.
+
+## GPU / Legacy option A + shadow bias: prepared, additional tie ruling pending (2026-11-26)
+
+- Start `dacd47211`, branch `bg/gpu-parity`. Explicit reverts: `d339780a9` reverts `31a327c44`;
+  `e42a55d31` reverts `734b2da1a`. Independent owner-approved shadow correction `d19f5d33a`
+  subtracts .01 from nominal Legacy shadow geometry in both quad/instance paths and one packed-key
+  step from GPU captured/resolved/replayed shadows, saturating at zero. Existing view offsets stay.
+  Strict GPU shadow depth comparison still rejects equal keys/window saturation. No shader change.
+- Option A routing remains UNCOMMITTED: stable opaque Static/Multi bodies before effects, then
+  original retained order, no-effects single replay; effective hue shared with draw. Independent
+  review exposed and fixed preview+CoT opacity (final encoded alpha can equal1) and redundant GEO
+  tile scanning for shadow-only replay. Routing top-level visits <=3L+E (L late entries, E main
+  effects); prefetch has three constant lookaheads. Mixed 10k Static/Multi plus1k effects emits
+  bodies once and allocates0 warmed bytes. Device timing and per-frame allocation/GC remain unmeasured.
+- Do not merge yet: the brief only permits exact effect/body tie changes. Two same-depth shadow-routed
+  foliage Statics, earlier spectral then later opaque, plus an unrelated effect, now submit opaque
+  then spectral under A. LESS_EQUAL lets spectral blend over opaque. Biasing shadows cannot resolve
+  that body/body tie. New production-submission probe `SpectralOpaqueBodyTieContract` fails only
+  `(spectralFirst:true,hasEffect:true)`; opposite order and both no-effect controls pass. Owner asked
+  whether these cross-group translucency/opaque ties may follow A too; no answer assumed.
+- Verification is of the working tree including routing draft: focused718 passed/6 parked skips
+  after the two review fixes; subsequent focused822 passed/1 contract failure/6 skips after adding
+  the tie probe and updating wall/water shadow-key expectations. Final independent shadow scope
+  passes753/753. Full client suite ran once:9439 passed/8 failed/12 skipped; all8 were wall/water
+  assertions identifying shadows by old nominal keys and now pass in the affected run. No green
+  full-suite claim; it was not repeated while the known contract failure remains. Converter suite
+  passes167/1 skipped. Explicit Release devtools=true build0 warnings/errors; false36 warnings/0
+  errors. All dotnet runs sequential through agentnice with8GiB heap cap; externals helper matched.
+- Owner wave rule honored: no client/bench jobs, no publish, push or merge. Added full needs under
+  `gpu-parity option A` in state `measure/batch-1126/README.md`:72-shot set, effects-OFF exact decoded
+  RGBA base/new Legacy guard across gpu-parity and Phase B G2 scenes, paired dense-effects timing
+  with allocation/GC stats. Correctness arms capped; only timing arms may run uncapped.
+- Logs, review, plan, starting tests, implementation patch and ledger: state
+  `measure/gpu-parity-fixes/optionA-shadow/`; updated state handoff/report hold next steps.
+  Accepted costs: no new persistent buffers/caches; shadow arithmetic is constant per emission,
+  routing adds linear passes/classification, frame-time cost unmeasured. Perf opportunity: existing
+  GEO body setup still searches each Static's linked tile for Land; dense same-tile stacks can repeat
+  that work (LegacyGeoDepth.TileLandZ). Shadow-only duplicate removed; further caching is outside scope.
