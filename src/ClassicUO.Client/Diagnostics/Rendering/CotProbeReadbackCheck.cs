@@ -123,11 +123,12 @@ namespace ClassicUO.Game.Scenes
             {
                 if (obj is not Static st || st.Graphic != st.OriginalGraphic || (st.Hue & 0x4000) != 0) return false;
                 var profile = ProfileManager.CurrentProfile;
+                int playerZ5 = scene._world.Player.Z + 5;
                 int graphic = SeasonManager.GetSeasonGraphic(scene._world.Season, st.OriginalGraphic);
                 var tileData = Client.Game.UO.FileManager.TileData.StaticData;
                 if ((uint)graphic >= (uint)tileData.Length || !Uo.Pack.TileDraw.Static(tileData[graphic].PackFlags, false)) return false;
                 if (!st.InChunkMesh && !CotSelectionCheck.ReferenceOpaqueSprite(opacity, CotReferenceSpectral(obj, scene),
-                    StaticFilters.IsTree(st.Graphic, out _), st.ItemData.IsFoliage, st.TransparentTest(scene._world.Player.Z + 5))) return false;
+                    StaticFilters.IsTree(st.Graphic, out _), st.ItemData.IsFoliage, st.TransparentTest(playerZ5))) return false;
                 if (profile.TreeToStumps && StaticFilters.IsTree(st.Graphic, out _)) return false;
                 if (st.ItemData.IsAnimated && (profile.AnimatedWaterEffect && st.ItemData.IsWet
                     || Client.Game.UO.FileManager.Arts.GetEntry(st.Graphic + 0x4000).AnimOffset != 0)) return false;
