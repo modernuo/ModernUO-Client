@@ -10483,3 +10483,51 @@ PowerShell before agent-rules was loaded; subsequent commands used Bash. No Mode
   src/Uo.Render/Renderer.LandClip.cs:325 to avoid mixed-domain vertex work; a dedicated q stream
   to recover active Legacy instance/resident upload savings; reduce retained recording queues
   and segment replay at src/ClassicUO.Renderer/Batcher2D.LandClip.cs:17 after parity validation.
+
+
+### 2026-11-26 — land clipping fix round 3: bytecode, one frame choice, draw ranges
+
+- Starting HEAD 74b0598d1, branch bg/land-clip. Code commits: a4baeb71d (re-review A),
+  ad0993c45 (B), a20daf87e (C). Original shader compatibility base remains 4def78d34.
+- A: regenerate with bundled fxc 9.29.952.3111, /T fx_2_0 /O3, and pin the script to that
+  executable. All six complete original FNA vertex/pixel blobs, including CTAB/comments, are
+  byte-identical to the base. Artifact tests bind hashes to the actual technique/pass. Original
+  technique assertions failed on the prior artifact (3 failures); shader focus then passed 13.
+  Both new techniques retain compiled stages. Original GPU artifacts and ordinary batcher files
+  remain unchanged. Device framebuffer identity is still a coordinator gate.
+- B: snapshot preference once at the host world boundary and carry the shared value-type
+  selection through the entire Legacy/GPU frame, including probes, nested capture, effects,
+  previews, WorldRenderer payload/submission and Renderer native submission. Standalone apps
+  select at their own frame entry. GPU resources resolve before drawing; exceptional refusal
+  retains ordinary fallback and the FNA overlay follows the real outcome. Guards reject frame
+  flag re-reads and loss of type propagation. Frame guards demonstrated 7 failures, and a further
+  5 propagation guards caught host/device reselection. Final B focus: 259 passed / 6 existing
+  skips / 0 failed. Captured-preference refusal tests retain warmed zero-allocation coverage.
+- C: the live quad reference maps source slices and ring-buffer uploads to all native draw
+  arguments. GPU observations include vertex count and first-vertex/first-instance. Draw wrappers
+  share the observed arguments with the native call; guards require native issuance as well as
+  observations. Executable mutations drop a texture-run offset and shift an inner draw base;
+  controls and corruptions require an enabled checker and two observed commands. Confirmed RED
+  against the pre-C implementation: both bad offsets escaped; fixed GREEN is included below.
+  The harness's initial readonly-flag patch could be bypassed by an IL branch; corrected it and
+  replayed the old implementation before accepting evidence. Native deletion with intact
+  observations fails an independent executed draw-count gate. Upload splits/wrap, all quad range
+  fields, GPU offsets and production backend-refusal ordering have focused regressions.
+- Final combined focused tests: 1,300 passed / 6 existing skips / 0 failed. Includes the six
+  executable-corruption/native-argument/backend-refusal cases and release diagnostics guards.
+  Both final Release CuoDevTools builds are recorded in the coordinator state report. All builds
+  and tests use full-path agentnice and the 8 GiB cap, sequentially. Full ClassicUO.UnitTests runs
+  ONCE after the final docs commit; exact tested HEAD and result go in the coordinator state's
+  plans/land-clip-fix3-report.md without another branch commit.
+- Accepted costs: no new retained render targets, anchor arrays, recording capacity or pass count.
+  Existing target/anchor/recording costs remain. Generic frame specializations add unmeasured
+  code size. Checker reference adds about 24 bytes of scalar upload state; its source index fits
+  the existing estimated 16-byte command tuple. Standalone swapchain acquisition now precedes
+  uploads so resource refusal resolves before specialization. No gameplay allocation or paired
+  timing acceptance is claimed; no client/bench jobs ran. Device/pixel, NativeAOT refusal/recovery,
+  resize and warmed base/off/on alloc/frame plus GC0/1/2 remain combined batch gates.
+- Perf opportunities (inspection only): compact land-only GPU ranges at
+  src/Uo.Render/Renderer.LandClip.cs:332 to avoid mixed-domain vertex work; reduce retained
+  recording queues/replay at src/ClassicUO.Renderer/Batcher2D.LandClip.cs:17 after parity. No
+  unrelated optimization, converter/pack/ModernUO/settings/submodule source change, write-site
+  regeneration, merge or push. Reports and evidence remain in coordinator state.
