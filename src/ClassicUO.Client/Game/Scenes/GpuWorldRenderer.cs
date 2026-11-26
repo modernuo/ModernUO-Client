@@ -897,6 +897,10 @@ namespace ClassicUO.Game.Scenes
             inst.Uv = (uint)(sp.X + (ix0 - sp.TrimX)) | ((uint)(sp.Y + (iy0 - sp.TrimY)) << 16);
             inst.PageHue = (uint)page | (hueRow << 16);
             inst.Depth = BakeJob.DepthKeyD((int)MathF.Round(depth * 100f) - 50, _object.X, RANK_ITEM);
+            if (hueMode == HueMode.Shadow)
+            {
+                inst.Depth = BakeJob.ShadowDepthKey(inst.Depth);
+            }
             inst.Light = 0;
             inst.Corners = palette;
             inst.Mode = hueMode;

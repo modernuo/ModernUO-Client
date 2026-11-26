@@ -1,4 +1,4 @@
-﻿// SPDX-License-Identifier: BSD-2-Clause
+// SPDX-License-Identifier: BSD-2-Clause
 
 using ClassicUO.Renderer.Effects;
 using Microsoft.Xna.Framework;
@@ -1104,6 +1104,8 @@ namespace ClassicUO.Renderer
         internal static void BuildShadowQuad(ref PositionNormalTextureColor4 vertex, Vector2 position, Rectangle sourceRect, int textureWidth, int textureHeight, bool flip, float depth)
         {
             ShadowGeometry(position, sourceRect, out float width, out float height, out float translatedY, out float topLeftX, out float topRightX);
+            // One Legacy 100x-scale quantum behind the nominal shadow depth; captures use their own key scale.
+            depth -= 0.01f;
 
             vertex.Position0.X = topLeftX;
             vertex.Position0.Y = translatedY;

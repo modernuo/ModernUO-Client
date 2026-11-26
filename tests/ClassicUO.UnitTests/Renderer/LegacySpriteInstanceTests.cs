@@ -105,6 +105,25 @@ namespace ClassicUO.UnitTests.Renderer
         }
 
         [Theory]
+        [InlineData(0f)]
+        [InlineData(3127.56f)]
+        [InlineData(32700f)]
+        public void ShadowLosesNominalBodyTieInQuadAndInstance(float bodyDepth)
+        {
+            var quad = new UltimaBatcher2D.PositionNormalTextureColor4();
+            var position = new Vector2(10, 20);
+            var rect = new Rectangle(0, 0, 44, 44);
+            UltimaBatcher2D.BuildShadowQuad(ref quad, position, rect, 64, 64, false, bodyDepth);
+            Assert.True(LegacySpriteInstance.TryFromShadow(position, rect, 64, 64, false, bodyDepth, out var instance));
+            Assert.Equal(bodyDepth - .01f, quad.Position0.Z);
+            Assert.Equal(bodyDepth - .01f, instance.Depth);
+            Assert.True(quad.Position0.Z < bodyDepth);
+            var projection = Matrix.CreateOrthographicOffCenter(0, 800, 600, 0, short.MinValue, short.MaxValue);
+            Assert.True(Vector3.Transform(quad.Position0, projection).Z >
+                Vector3.Transform(new Vector3(0, 0, bodyDepth), projection).Z);
+        }
+
+        [Theory]
         [InlineData(0, 4)]
         [InlineData(4, 70000)]
         [InlineData(4, -1)]
