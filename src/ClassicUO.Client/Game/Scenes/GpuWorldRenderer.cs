@@ -679,8 +679,14 @@ namespace ClassicUO.Game.Scenes
             {
                 if (_landAnchors == null || _landAnchors.Length < _dynamic.Length)
                 {
-                    ReleaseLandAnchors();
-                    _landAnchors = BufferPool.Rent<float>(_dynamic.Length);
+                    var replacement = BufferPool.Rent<float>(_dynamic.Length);
+                    if (_landAnchors != null)
+                    {
+                        // Capture can grow after earlier objects have already received their anchors.
+                        _landAnchors.AsSpan(0, start).CopyTo(replacement);
+                        BufferPool.Return(_landAnchors);
+                    }
+                    _landAnchors = replacement;
                 }
                 _landAnchors.AsSpan(start, count).Fill(q);
             }

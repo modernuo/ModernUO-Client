@@ -139,4 +139,26 @@ public class LandClipRefusalTests
         Assert.False(renderer.LandClipActive);
     }
 
+    [Fact]
+    public void AnchorGrowthPreservesEarlierObjectsFromTheSameCapture()
+    {
+        var gpu = (GpuWorldRenderer)RuntimeHelpers.GetUninitializedObject(typeof(GpuWorldRenderer));
+        void Set(string name, object value) => typeof(GpuWorldRenderer).GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(gpu, value);
+        Set("_dynamic", new Uo.Render.SpriteInstance[16]); Set("_landClip", true);
+        var spare = Uo.Buffers.BufferPool.Rent<float>(32);
+        spare.AsSpan().Fill(-999);
+        Uo.Buffers.BufferPool.Return(spare);
+        try
+        {
+            gpu.StampLandAnchors(0, 2, 91.25f);
+            Set("_dynamic", new Uo.Render.SpriteInstance[32]);
+            gpu.StampLandAnchors(2, 1, 17);
+            var anchors = (float[])typeof(GpuWorldRenderer).GetField("_landAnchors", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(gpu)!;
+            Assert.Equal(91.25f, anchors[0]);
+            Assert.Equal(91.25f, anchors[1]);
+            Assert.Equal(17, anchors[2]);
+        }
+        finally { gpu.Dispose(); }
+    }
+
 }
