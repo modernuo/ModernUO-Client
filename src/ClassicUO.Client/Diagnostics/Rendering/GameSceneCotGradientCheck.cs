@@ -1,0 +1,295 @@
+#if CUO_DEVTOOLS
+// Compares independent old draw selection with submitted visible Gradient instances.
+// CUO_COT_GRADIENT_SHADER_CHECK; TEMPORARY: remove with CPU Gradient and its switch.
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using ClassicUO.Assets;
+using ClassicUO.Configuration;
+using ClassicUO.Game.GameObjects;
+using ClassicUO.Game.Managers;
+using ClassicUO.Utility.Logging;
+using Microsoft.Xna.Framework;
+using Uo.Render;
+
+namespace ClassicUO.Game.Scenes
+{
+    internal partial class GameScene
+    {
+        private CotShadowCheck _cotShadow;
+
+        private Action<WorldRenderer> _cotCheckSubmitted;
+        private Matrix _cotCheckMatrix;
+        private WorldCamera _cotCheckCamera;
+        private bool _cotCheckHolding;
+
+        private static class CotGradientCheckHooks
+        {
+            [Conditional("CUO_DEVTOOLS")]
+            internal static void Begin(GameScene scene, GpuWorldRenderer gpu, Matrix matrix, WorldCamera cam, bool holding)
+            {
+                if (!GpuWorldRenderer.CotCheck || gpu.World == null) return;
+                scene._cotCheckMatrix = matrix;
+                scene._cotCheckCamera = cam;
+                scene._cotCheckHolding = holding;
+                gpu.World.CotCheckSubmitted = scene._cotCheckSubmitted ??= scene.OnCotGradientSubmitted;
+            }
+            [Conditional("CUO_DEVTOOLS")]
+            internal static void End(GpuWorldRenderer gpu)
+            {
+                if (gpu.World != null) gpu.World.CotCheckSubmitted = null;
+            }
+        }
+
+        private void OnCotGradientSubmitted(WorldRenderer world)
+        {
+            if (!ReferenceEquals(_gpuWorld?.World, world)) throw new InvalidOperationException("CoT checker world changed during submit");
+            _cotShadow ??= new CotShadowCheck();
+            _cotShadow.Run(this, _gpuWorld, _cotCheckMatrix, _cotCheckCamera, _cotCheckHolding);
+        }
+
+        // The oracle owns its alpha history. In particular it never reads the new path's AlphaHue as old state.
+        private sealed partial class CotShadowCheck
+        {
+            private struct History { public uint Incarnation, Last; public byte Alpha; public int Id; }
+            private readonly Dictionary<GameObject, History> _old = new();
+            private readonly Dictionary<uint, int> _disk = new();
+            private readonly Dictionary<uint, int> _occurrences = new();
+            private readonly List<GameObject> _retired = new();
+            private readonly CotProbeInput[] _inputs = new CotProbeInput[Uo.Render.Renderer.CotProbeCapacity];
+            private readonly byte[] _rgba = new byte[Uo.Render.Renderer.CotProbeCapacity * 4];
+            private readonly byte[] _expectedAlpha = new byte[Uo.Render.Renderer.CotProbeCapacity];
+            private readonly byte[] _expectedMask = new byte[Uo.Render.Renderer.CotProbeCapacity];
+            private readonly bool[] _nearBoundary = new bool[Uo.Render.Renderer.CotProbeCapacity];
+            private readonly bool[] _fragmentControl = new bool[Uo.Render.Renderer.CotProbeCapacity];
+            private readonly bool[] _expected = new bool[Uo.Render.Renderer.CotProbeCapacity];
+            private readonly bool[] _overlap = new bool[Uo.Render.Renderer.CotProbeCapacity];
+            private readonly string[] _ids = new string[Uo.Render.Renderer.CotProbeCapacity];
+            private readonly Dictionary<int, string> _names = new();
+            private int _nextId, _count, _frames, _alphaErrors, _rounding, _overflow, _duplicates, _dropped;
+            private long _generation, _reportAt;
+            private bool _pending;
+            private Uo.Render.Renderer _renderer;
+            private readonly CotSelectionCheck.Counts _failures = new();
+            private readonly byte[] _submittedPassMask = new byte[Uo.Render.Renderer.CotProbeCapacity];
+            private int _intrinsicFlags;
+            private readonly bool[] _actualVisible = new bool[Uo.Render.Renderer.CotProbeCapacity];
+            private int _candidates, _flags, _faded, _flagFaded, _overlaps, _baked, _dynamic;
+
+            public void Run(GameScene scene, GpuWorldRenderer gpu, Matrix matrix, WorldCamera cam, bool holding)
+            {
+                var world = gpu.World;
+                if (world == null) return;
+                if (_renderer != world.Renderer)
+                {
+                    _renderer = world.Renderer;
+                    _pending = false;
+                    _old.Clear();
+                    _names.Clear();
+                }
+                bool collect = !_pending && !holding;
+                if (_pending && world.Renderer.TryReadCotProbe(_rgba, out long generation, out int count))
+                {
+                    if (generation != _generation) throw new InvalidOperationException("CoT checker generation lost");
+                    ReadProbe(count, generation);
+                    collect = !holding;
+                    _pending = false;
+                }
+                if (collect) _count = 0;
+                _disk.Clear();
+                foreach (uint gi in world.CotCheckTranslucent)
+                {
+                    if (_disk.TryGetValue(gi, out int copies)) { _disk[gi] = copies + 1; _duplicates++; }
+                    else _disk.Add(gi, 1);
+                }
+
+                var profile = ProfileManager.CurrentProfile;
+                bool gradient = profile.UseCircleOfTransparency && profile.CircleOfTransparencyType == 1;
+                Span<int> locals = stackalloc int[64];
+                foreach (var chunk in scene._visibleChunks)
+                {
+                    _occurrences.Clear();
+                    for (int x = 0; x < 8; x++)
+                    for (int y = 0; y < 8; y++)
+                    for (var obj = chunk.GetHeadObject(x, y); obj != null; obj = obj.TNext)
+                    {
+                        if (obj is not (Static or Multi)) continue;
+                        ref StaticTiles data = ref (obj is Static st ? ref st.ItemData : ref ((Multi)obj).ItemData);
+                        _old.TryGetValue(obj, out History h);
+                        if (h.Id == 0 || h.Incarnation != obj.Incarnation)
+                        {
+                            if (h.Id != 0) _names.Remove(h.Id);
+                            h = new History { Id = ++_nextId, Incarnation = obj.Incarnation };
+                            // Reference + incarnation distinguishes coincident statics and reused chunks; Id persists across frames.
+                            string stable = obj is Static identity ? $"chunkgen={chunk.CotLoadGeneration}/original={identity.MapStaticOrdinal}" : $"component={h.Id}/inc={h.Incarnation}";
+                            _names[h.Id] = $"{stable} {obj.GetType().Name}#{h.Id}/inc{h.Incarnation} chunk={chunk.X},{chunk.Y} at={obj.X},{obj.Y},{obj.Z} g={obj.Graphic:X4}";
+                        }
+                        h.Last = scene._drawFrame;
+                        bool hidden = obj.Z >= scene._maxZ || scene._noDrawRoofs && data.IsRoof;
+                        if (scene._alphaChanged || obj.AlphaSnap)
+                        {
+                            byte target = hidden ? (byte)0 : data.IsTranslucent ? (byte)178 : (byte)255;
+                            if (_snapAlphas || !profile.UseObjectsFading || obj.AlphaSnap) h.Alpha = target;
+                            else if (h.Alpha < target) h.Alpha = (byte)Math.Min(target, h.Alpha + _alphaStepSize);
+                            else if (h.Alpha > target) h.Alpha = (byte)Math.Max(target, h.Alpha - _alphaStepSize);
+                        }
+                        float sx = (obj.X - obj.Y) * 22 - scene._offset.X - 22;
+                        float sy = (obj.X + obj.Y) * 22 - obj.Z * 4 - scene._offset.Y - 22;
+                        int maxZ = obj.PriorityZ;
+                        CalculateObjectHeight(ref maxZ, ref data);
+                        bool accepted = obj.AllowedToDraw && !obj.IsDestroyed && !data.IsInternal
+                            && sx >= scene._minPixel.X && sx <= scene._maxPixel.X && sy >= scene._minPixel.Y && sy <= scene._maxPixel.Y
+                            && maxZ <= GPU_WALK_MAX_Z;
+                        if (obj is Static stat && !obj.InChunkMesh)
+                            accepted &= IsFoliageVisibleAtSeason(ref data, scene._world.Season)
+                                && StaticLikeOptionsVisible(false, data.IsMultiMovable, data.IsFoliage,
+                                    stat.IsVegetation, profile.TreeToStumps, profile.HideVegetation);
+                        else if (obj is Multi multi)
+                            accepted &= StaticLikeOptionsVisible(true, data.IsMultiMovable, data.IsFoliage,
+                                multi.IsVegetation, profile.TreeToStumps, profile.HideVegetation);
+                        if (scene._vmRing && scene._vmWalk && !ViewMargin.InView((int)sx, (int)sy,
+                            scene._viewMinPixel.X, scene._viewMinPixel.Y, scene._viewMaxPixel.X, scene._viewMaxPixel.Y))
+                        {
+                            // RingSkipsAt needs a current anchor, while skipped baked objects keep old positions.
+                            accepted &= !scene.RingSkipsAt(obj, (int)sx, (int)sy);
+                        }
+                        if ((obj.InChunkMesh || hidden) && h.Alpha == 0) accepted = false;
+                        bool oldCandidate = accepted && !hidden && gradient && obj.TransparentTest(scene._world.Player.Z + 5);
+                        byte scalar = oldCandidate ? scene.GetGradientCotAlphaAt(sx, sy - 44) : (byte)255;
+                        if (oldCandidate) h.Alpha = scalar;
+                        _old[obj] = h;
+                        if (!collect) continue;
+                        bool referenceVisible = CotReferenceVisible(obj, sx, sy, matrix, cam, world.CotCheckUniforms, out bool referenceDisk);
+                        bool expected = oldCandidate && referenceVisible && scene.GpuGradientActive && profile.CircleOfTransparencyRadius > 0;
+                        if (oldCandidate) { _candidates++; if (scalar < 255) _faded++; }
+
+                        SpriteInstance instance = default;
+                        bool emitted = false, force = false;
+                        uint gi = uint.MaxValue;
+                        if (gpu.CotCheckDraws.TryGetValue(obj, out var range))
+                        {
+                            var dynamic = gpu.DynamicInstances;
+                            for (int n = range.Start; n < range.End; n++)
+                            {
+                                if (dynamic[n].Mode == HueMode.Shadow) continue;
+                                instance = dynamic[n];
+                                gi = world.CotCheckDynamicFirst + (uint)(dynamic.Length - 1 - n);
+                                emitted = true;
+                                _dynamic++;
+                                break;
+                            }
+                        }
+                        else if (obj is Static baked && !GpuBakeOmits(baked))
+                        {
+                            // GPU bakes trees/foliage too. Legacy's InChunkMesh does not identify the GPU draw path.
+                            int matches = world.Chunks.FindObject(obj.X, obj.Y, true, obj.Z, baked.OriginalGraphic, out int slot, locals);
+                            if (matches > 0)
+                            {
+                                uint key = BakeJob.ObjectKey((obj.Y & 7) * 8 + (obj.X & 7), true, obj.Z, baked.OriginalGraphic);
+                                _occurrences.TryGetValue(key, out int occurrence);
+                                _occurrences[key] = occurrence + 1;
+                                if (occurrence < matches)
+                                {
+                                    gi = (uint)(world.Chunks.FirstInstance(slot) + locals[occurrence]);
+                                    instance = world.CotCheckInstance(gi, out force);
+                                    emitted = true;
+                                    _baked++;
+                                }
+                            }
+                        }
+                        // Membership is from this generation's submitted table/list, not chunk residency.
+                        byte submissionMask = emitted ? world.CotCheckSubmissionMask(gi) : (byte)0;
+                        bool actualVisible = CotSelectionCheck.Visible(instance, submissionMask != 0,
+                            cam.CenterX, cam.CenterY, cam.Zoom, cam.ViewportWidth, cam.ViewportHeight);
+                        Vector2 anchor = Vector2.Transform(new Vector2(sx, sy - 44), matrix);
+                        var u = world.CotCheckUniforms;
+                        // Rectangle overlap is intentionally wider than the old centre-faded set.
+                        float cx = u.CotCenterX, cy = u.CotCenterY, r = u.CotRadius;
+                        float left = (float)((instance.X - cam.CenterX) * cam.Zoom + cam.ViewportWidth * 0.5);
+                        float top = (float)((instance.Y - cam.CenterY) * cam.Zoom + cam.ViewportHeight * 0.5);
+                        bool overlap = emitted && left <= cx + r && left + instance.Width * cam.Zoom >= cx - r
+                            && top <= cy + r && top + instance.Height * cam.Zoom >= cy - r;
+                        bool listed = emitted && left <= cx + r && left + instance.Width * cam.Zoom >= cx - r
+                            && top <= cy + r && top + instance.Height * cam.Zoom >= cy - r;
+                        double nearestX = Math.Clamp(cx, left, left + instance.Width * cam.Zoom);
+                        double nearestY = Math.Clamp(cy, top, top + instance.Height * cam.Zoom);
+                        overlap = emitted && (nearestX - cx) * (nearestX - cx) + (nearestY - cy) * (nearestY - cy) < r * r;
+                        if (expected && listed && emitted && !_disk.ContainsKey(gi)) _dropped++;
+                        if (_count == _inputs.Length) { _overflow++; continue; }
+                        _inputs[_count] = new CotProbeInput { Instance = instance, AnchorX = anchor.X, AnchorY = anchor.Y, PadX = force ? 1 : 0, PadY = emitted ? 1 : 0 };
+                        _fragmentControl[_count] = false;
+                        _actualVisible[_count] = actualVisible;
+                        _submittedPassMask[_count] = submissionMask;
+                        _expected[_count] = expected;
+                        _expectedAlpha[_count] = scalar;
+                        bool customOpacity = obj is Multi custom && (custom.State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_TRANSPARENT) != 0;
+                        bool preview = obj is Multi piece && piece.IsHousePreview;
+                        bool opacityOverride = customOpacity || preview;
+                        byte referenceAlpha = customOpacity ? (byte)192 : h.Alpha;
+                        bool classicCircle = profile.UseCircleOfTransparency && profile.CircleOfTransparencyType != 1
+                            && profile.CircleOfTransparencyRadius > 0 && obj.TransparentTest(scene._world.Player.Z + 5)
+                            && (obj is not Static || !data.IsFoliage && !ClassicUO.Game.Data.StaticFilters.IsTree(obj.Graphic, out _));
+                        _expectedMask[_count] = CotSelectionCheck.ReferencePassMask(accepted && referenceVisible,
+                            expected, referenceDisk, referenceAlpha, opacityOverride, CotReferenceSpectral(obj, scene), classicCircle);
+                        float dx = sx - scene._cotPlayerScreenPos.X, dy = sy - 44 - scene._cotPlayerScreenPos.Y;
+                        float ratio = scene._cotRadiusSq > 0 ? (float)Math.Sqrt((dx * dx + dy * dy) / scene._cotRadiusSq) : 1;
+                        float value = ratio * ratio * ratio * 255f;
+                        _nearBoundary[_count] = Math.Abs(value - MathF.Round(value)) < 0.002f;
+                        _ids[_count] = _names[h.Id];
+                        _overlap[_count++] = overlap;
+                    }
+                }
+                if (collect && _count < _inputs.Length)
+                {
+                    // A lit-land control catches light bytes being decoded as opacity/blend flags (also with the switch off).
+                    _inputs[_count] = new CotProbeInput
+                    {
+                        Instance = new SpriteInstance { Whf = SpriteInstance.PackWhf(44, 44,
+                            SpriteInstance.FlagLit | SpriteInstance.FlagZTest | SpriteInstance.FlagStretch), Light = 0xAAAAAAAAu }, PadX = 1, PadY = 1
+                    };
+                    _fragmentControl[_count] = false;
+                    _expected[_count] = false;
+                    _actualVisible[_count] = true;
+                    _submittedPassMask[_count] = 1;
+                    _expectedMask[_count] = 1;
+                    _expectedAlpha[_count] = 255;
+                    _ids[_count++] = "lit-land-control";
+                }
+                if (collect && world.CotCheckUniforms.CotGradient != 0 && world.CotCheckUniforms.CotRadius > 0)
+                    AddFragmentControls(world.CotCheckUniforms);
+                if (collect && _count > 0)
+                {
+                    _generation = scene._drawFrame;
+                    _pending = world.Renderer.SubmitCotProbe(_inputs.AsSpan(0, _count), world.CotCheckUniforms, _generation);
+                }
+                _frames++;
+                long now = Time.Ticks;
+                if (_reportAt == 0) _reportAt = now;
+                if (now - _reportAt < 5000) return;
+                Log.Info($"[cot-gradient-check] renderer=Gpu switch={Settings.GlobalSettings.CotGradientShader} active={scene.GpuGradientActive} cot={profile.UseCircleOfTransparency} type={profile.CircleOfTransparencyType} radius={profile.CircleOfTransparencyRadius} " +
+                    $"frames={_frames} candidates={_candidates} flags={_flags} intrinsic_flags={_intrinsicFlags} old_faded={_faded} flag_faded={_flagFaded} overlap={_overlaps} baked={_baked} dynamic={_dynamic} " +
+                    $"raw_missing={_failures.Missing} raw_extra={_failures.Extra} policy_missing={_failures.Missing} policy_extra={_failures.Extra} alpha_errors={_alphaErrors} boundary_rounding={_rounding} " +
+                    $"pass_errors={_failures.Pass} fragment_errors={_failures.Fragment} duplicates={_duplicates} dropped={_dropped} overflow={_overflow} pending_generation={_generation}");
+                _frames = _candidates = _flags = _faded = _flagFaded = _overlaps = _baked = _dynamic = 0;
+                _failures.Reset();
+                _intrinsicFlags = 0;
+                _alphaErrors = _rounding = _duplicates = _dropped = _overflow = 0;
+                _reportAt = now;
+                // Bound history to recently visible identities; strings allocate only when a new incarnation enters.
+                _retired.Clear();
+                foreach (var pair in _old) if (scene._drawFrame - pair.Value.Last > 600) _retired.Add(pair.Key);
+                foreach (var obj in _retired) { _names.Remove(_old[obj].Id); _old.Remove(obj); }
+            }
+        }
+
+        private byte GetGradientCotAlphaAt(float x, float y)
+        {
+            float dx = x - _cotPlayerScreenPos.X, dy = y - _cotPlayerScreenPos.Y;
+            float distSq = dx * dx + dy * dy;
+            if (_cotRadiusSq <= 0 || distSq >= _cotRadiusSq) return 255;
+            float ratio = (float)Math.Sqrt(distSq / _cotRadiusSq);
+            return (byte)(ratio * ratio * ratio * 255f);
+        }
+    }
+}
+#endif

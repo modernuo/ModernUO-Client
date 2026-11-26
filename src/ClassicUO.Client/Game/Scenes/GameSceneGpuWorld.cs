@@ -39,10 +39,12 @@ namespace ClassicUO.Game.Scenes
         {
             var w = Client.Game.GetGpuWorld()?.World;
 
-            return (w == null
+            string state = (w == null
                 ? $"gpu off hold {_settle.Holding}"
                 : $"gpu hold {_settle.Holding} ep {_settle.Episode} pagesMiss {w.Pages.MissingVisible} animMiss {w.AnimPages?.MissingVisible ?? 0} animEvict {w.AnimPages?.Evictions ?? 0}")
                 + BurstLights();
+            RoofTransitionCheck.Append(this, ref state);
+            return state;
         }
 
         // the frame's light list: count and the sources that hold more than one entry (one emitter lit twice)
@@ -237,6 +239,7 @@ namespace ClassicUO.Game.Scenes
             // The baked sprite is the pack's original graphic: seasons, animated statics and stumps draw another one.
             if (
                 graphic != st.OriginalGraphic
+                || (st.Hue & 0x4000) != 0 && GpuGradientEligible(st)
                 // drawn but not baked (gargoyle-only statics such as 0x5683): every frame, including offset 0
                 || GpuNeedsStaticView(st)
                 || st.ItemData.IsAnimated && Client.Game.UO.FileManager.Arts.GetEntry(graphic + 0x4000).AnimOffset != 0
@@ -274,9 +277,12 @@ namespace ClassicUO.Game.Scenes
 
             // the bake holds the settled alpha (tiledata Translucent: 178), so only a fade needs an override; its alpha
             // replaces the baked one
-            if (st.AlphaHue != GpuBakedAlpha(st) || force)
+            bool gradient = GpuGradientEligible(st);
+            byte alpha = (byte)Uo.Render.CotGradient.BaseAlpha(st.AlphaHue, gradient);
+            byte bakedAlpha = (byte)Uo.Render.CotGradient.BaseAlpha(GpuBakedAlpha(st), gradient);
+            if (alpha != bakedAlpha || force)
             {
-                _gpuWorld.StaticOverride(st.X, st.Y, st.Z, st.OriginalGraphic, st.AlphaHue, false, 0, force);
+                _gpuWorld.StaticOverride(st.X, st.Y, st.Z, st.OriginalGraphic, alpha, false, 0, force);
             }
         }
 
@@ -318,7 +324,7 @@ namespace ClassicUO.Game.Scenes
         {
             for (int i = 0; i < _gpuFoliage.Count; i++)
             {
-                if (_gpuFoliage[i].AlphaHue == 0)
+                if (_gpuFoliage[i].AlphaHue == 0 && !GpuGradientEligible(_gpuFoliage[i]))
                 {
                     _gpuWorld.StaticOverride(_gpuFoliage[i].X, _gpuFoliage[i].Y, _gpuFoliage[i].Z, _gpuFoliage[i].OriginalGraphic, 255, true, 0);
                 }
@@ -336,7 +342,7 @@ namespace ClassicUO.Game.Scenes
                 }
                 else if (sel is Static st && (_gpuStatics.IndexOf(st) is int i && (i < 0 || _gpuStaticsShadowOnly[i])))
                 {
-                    _gpuWorld.StaticOverride(st.X, st.Y, st.Z, st.OriginalGraphic, st.AlphaHue, false, Constants.HIGHLIGHT_CURRENT_OBJECT_HUE, GpuStaticZHidden(st));
+                    _gpuWorld.StaticOverride(st.X, st.Y, st.Z, st.OriginalGraphic, (byte)Uo.Render.CotGradient.BaseAlpha(st.AlphaHue, GpuGradientEligible(st)), false, Constants.HIGHLIGHT_CURRENT_OBJECT_HUE, GpuStaticZHidden(st));
                 }
             }
         }
@@ -436,7 +442,13 @@ namespace ClassicUO.Game.Scenes
 
             var target = renderTargets.WorldRenderTarget;
 
-            if (profile.UseCircleOfTransparency && profile.CircleOfTransparencyType != 1)
+            if (GpuGradientActive)
+            {
+                Vector2 centre = Vector2.Transform(_cotPlayerScreenPos, matrix);
+                float scale = (float)Math.Sqrt(matrix.M11 * matrix.M11 + matrix.M12 * matrix.M12);
+                gpu.SetCircleOfTransparency(centre.X, centre.Y, profile.CircleOfTransparencyRadius * scale, _world.Player.Z + 5, true);
+            }
+            else if (profile.UseCircleOfTransparency && profile.CircleOfTransparencyType != 1)
             {
                 // IsometricWorld.fx: distance from the target's centre in target pixels, radius / zoom (gradient mode is CPU alpha)
                 gpu.SetCircleOfTransparency(target.Width * 0.5f, target.Height * 0.5f, profile.CircleOfTransparencyRadius / Camera.Zoom, _world.Player.Z + 5);
@@ -537,7 +549,16 @@ namespace ClassicUO.Game.Scenes
                     gpuCam.ViewportWidth, gpuCam.ViewportHeight, _offset.X, _offset.Y);
             }
 #endif
-            gpu.Render(target, gpuCam, hold);
+#if CUO_DEVTOOLS
+            CotGradientCheckHooks.Begin(this, gpu, matrix, gpuCam, hold);
+#endif
+            try { gpu.Render(target, gpuCam, hold); }
+            finally
+            {
+#if CUO_DEVTOOLS
+                CotGradientCheckHooks.End(gpu);
+#endif
+            }
 
             device.SetRenderTarget(null);
             _gpuWorld = null;

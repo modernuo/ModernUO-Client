@@ -9829,3 +9829,108 @@ absolute ms are p50 per frame at the stated size. Jobs bench-001107/1108/1111/11
   retained memory or managed allocations by inspection; allocation evidence awaits the new jobs.
   Existing snapshot/preparation/diagnostic-table costs remain. No new performance opportunities;
   prior owner grouping and spatial/depth broad-phase ideas remain deferred.
+
+
+## cot-gradient-shader stage 1 (2026-11-25)
+
+- Branch `bg/cot-gradient-shader`, base `1e6a7bfcf`; code commits `be014f6c4`, `f0c1b898f`. GPU-only tasks 1, GPU half
+  of 2, and 3 of the approved design.
+  `cot_gradient_shader=false` remains the default. Legacy explicitly ignores it and retains CPU Gradient.
+- New GPU mode retains baked skipping, replaces ordinary opacity (including 178 and freshly accepted zero-alpha art),
+  and draws an opaque exterior plus a depth-read-only full cubic disk. Trees/foliage stay eligible. Centre/radius use
+  the queued camera matrix and original player snapshot. Hidden roofs/max-Z transitions seed the outgoing fade once;
+  normal Gradient never writes its per-object alpha back. Spectral statics use the existing capture replacement path
+  only while eligible; custom-house opacity and exact preview half-scaling have independent flags.
+- Developer checker owns old fade/alpha history, map-block ordinal/chunk-generation identities and stable component
+  identities. It inspects actual submitted overrides before cleanup and renders production eligibility/curve/pass
+  classification to an asynchronous 8192x4 diagnostic target. Raw and policy differences are identical policy sets
+  because the owner kept trees/foliage; raw differences are never relabeled as zero. A lit-land control checks packed
+  light bytes, and numerical boundary rounding is separate from alpha errors. Overflow fails explicitly.
+- Verification: dev full unit suite 9391 passed / 6 skipped; no-dev full suite 8999 / 6. A fresh-alpha-zero regression
+  failed as expected and then passed with all named Gradient + ShaderBundle checks (22/22 in each variant). Converter
+  tests passed 167 / 1 skipped in each variant. Both CuoDevTools variants compile. Write-site budgets were not regenerated.
+- DXIL/SPIR-V and source hashes regenerated per runbook. Legacy FX source/binary unchanged. Graphic effects have a
+  separate developer capture freeze because anim_freeze does not hold them; timing explicitly disables both.
+- Runtime evidence pending runner jobs: two checker jobs, four image jobs (standing/mounted, still and loop endpoints),
+  two base/new allocation jobs on both renderers, and eight in-process four-round ABBA jobs covering both locations,
+  radii and zooms. Scripts live in `<state>/measure/cot-gradient-shader`; IDs/results and exact follow-up steps are in
+  `<state>/handoffs/cot-gradient-shader.md`. Every arm closes its FrameStats window. Loops require zero blocked legs;
+  still repeats and switch-off/non-gradient controls must be byte-identical. Fixed JIT, TieredCompilation=0, pinned,
+  uncapped, checkers off for timing. The user's explicit timing request overrides the older parked-timing instruction.
+  No performance gain, allocation parity, clean runtime checker, or image parity is claimed before results are read.
+- Accepted costs (estimates, not measurements): whole-disk overdraw is about 126k fragments per covered r200 layer at
+  target scale 1, 3.60x the old annulus. Checker-only fixed buffers are about 2.0 MiB managed + 3.25 MiB GPU/transfer per
+  client, plus bounded visible identity history/strings; this buys compiled-shader verification without a CPU mirror
+  being the sole oracle. Dev-only ordinal/generation fields add 4 B each before alignment (up to 0.76 MiB/client for
+  100k statics); absent in no-dev. No production per-frame arrays/pools; frame uniform and instance sizes unchanged.
+- Perf opportunity: Gradient distance is evaluated for pass clipping and again for its scalar in `sprite.hlsl`
+  (`CotAlpha`/`GradientScalar`); inspect compiler CSE/disassembly and timestamps before attempting an ALU reduction.
+- Stage 2 still owns Legacy shader/replay, shared light masks and cross-renderer/P4 rollout validation. Keep switch off.
+
+
+## cot-gradient-shader stage 1 fix round 1 (2026-11-25)
+
+- Branch `bg/cot-gradient-shader`, base `1e6a7bfcf`, review input `a73f09448`, code fix `bc389d821`.
+- Probe disposal catches the fence-wait `GpuFenceException`, clears the already-released fence in `finally`, and
+  continues all probe releases before returning to the rest of `Renderer.Dispose`. No fake native-fence test:
+  the disposal path calls SDL P/Invoke directly and has no injectable native backend; invalid native handles are
+  unsafe to use as fakes. Inspection confirms `WaitAndReleaseFence` releases its fence in `finally` before throwing.
+- Extracted the production Static/Multi option predicate and reused it in the independent checker. Multi foliage
+  under TreeToStumps and Multi vegetation under HideVegetation are excluded only for non-movable components,
+  matching the real walk. Four option combinations test movable/non-movable Statics and Multis in both builds.
+- Added 36 diagnostic fragment controls per probe generation. They run production `CotModeOf`, `CotPassMatches`,
+  `CotAlpha` and `Finish` across both passes for ordinary, preview and custom-house opacity, sampling the centre,
+  quantized-zero band, low-alpha interior, half radius, edge and exterior. Controls validate all RGBA channels and
+  feed `pass_errors`; exact half-byte UNORM rounding allows one byte. Only probe binaries changed after DXIL/SPIR-V
+  regeneration; production shader binaries are byte-identical. Runtime coverage awaits the two replacement jobs.
+- Diagnostics conventions are explicitly deferred to the containment pass: the conventions branch is not merged.
+- Existing jobs 1340-1353 referenced mutable `new/` at execution time. Preserved and SHA-256 verified its 40 files at
+  `new-submitted-a73f09448/`; the common helper routes only
+  jobs 1340-1353 checker-off feature arms there. Thus their original publish is retained, `base/` is unchanged, and only the replacement checker jobs use rebuilt `new/`.
+- Verification: full dev suite 9395 passed / 6 skipped; full no-dev 9002 passed / 6 skipped / 1 failed
+  (`SlowFrameStatsTests.Record_Allocates_Nothing`, expected 0 bytes, actual 744). Same no-dev binaries passed
+  that test in isolation (1/1, no rebuild, same runtime settings). This is an unreproduced suite failure, not a
+  claimed clean full no-dev run; the changed code/tests do not touch SlowFrameStats. Four new option tests pass
+  in each suite. Converter suites: 167 passed / 1 skipped in each variant. No write-site budget regeneration. Logs are `fix1-*.log` in the existing
+  cot-gradient-shader scratch folder. Both client variants built as part of these suites.
+- Accepted costs: no new production allocations or retained memory. The developer checker adds a 32 KiB boolean
+  array plus 36 cached control labels, and 36 fragments per diagnostic generation; buys production fragment coverage.
+  Revisit when removing the checker. Existing stage 1 costs remain unchanged; queued allocation/timing gates pending.
+- Perf opportunities: none new; the previously recorded duplicate fragment distance math remains deferred.
+
+## cot-gradient-shader stage 1 fix round 2 (2026-11-25)
+
+- Starting head `f5a2322bc`, base `1e6a7bfcf`; code commits `7c79f00de`, `6d81aa289`, `b8529565d`.
+  The feature remains default off. No merge or push.
+- Corrected the checker domain: actual submitted chunk ranges and capped translucent-list membership, effective
+  alpha/force-show overrides, page residency and viewport clipping are captured per asynchronous probe generation.
+  Intrinsic eligibility is retained separately from visible selection. The independent reference resolves pack-art
+  geometry, shadow alpha and draw gates; hidden roofs continue ordinary fade passes. Expected passes no longer depend
+  on actual emission, alpha or clipping. Classic-circle pass policy is separate from Gradient normalization.
+- Missing, extra, fragment and pass errors have separate counters and log quotas. Regression inputs cover off-screen
+  resident art, missing ordinary submissions, hidden roof fades, unexpected visible flags, missing translucent passes,
+  range boundaries, opacity controls and independent quotas. Changed implementation lives in whole-file CUO_DEVTOOLS
+  files under Diagnostics/Rendering, reached by guarded one-line static Conditional hooks.
+- The local SDL GPU API has no timestamp/duration query; FNA3D's SDL query methods are unsupported stubs. Existing
+  offscreen submit/fence latency cannot measure this external world pass. Dev FrameStats now explicitly labels that
+  limitation and reports per-sample Frame-Present and Update+Draw work quantiles. Existing CPU world phases remain.
+  No isolated GPU-duration or GPU-bound claim is made. Paired uncapped ABBA jobs also collect shared-device NVIDIA
+  utilization, clocks and power; those samples cannot establish client attribution on their own.
+- Roof bursts append actual roofHidden/maxZ/alphaChanged state. Prepared old/new hide/show jobs each capture90
+  consecutive world/screen frames, with a gate requiring a real state transition inside each sequence. Smoothness,
+  stepped objects and flashes must be judged from returned frames, not inferred from this instrumentation.
+- Verification: full dev unit suite once (before the final reference-policy refinements):9403 passed,6 skipped,
+  1 failed `TransKeySortTests.Does_Not_Allocate(cachedComparison:false)` (expected0B, actual1536B). Final targeted
+  run after all code changes:47 passed, including both allocation cases, Gradient/shader checks and new diagnostics.
+  This is not a claimed clean full-suite pass; no second full run. No-dev client build and targeted Gradient/shader
+  tests:26 passed. Converter:167 passed,1 skipped. New-script harness:3 passed; shell syntax/Python compilation passed.
+  No-dev binary string inspection found no new diagnostic names/control (a string scan, not an IL guard).
+- NativeAOT dev publish succeeded; native PE checked for absence of a CLR directory. Its immutable artifact and hashes
+  are separate from previous submitted builds. Six standing ABBA cases cover Britain r100/r200 z1/z2 and street r200
+  z1/z2, with four paired rounds and animation unfrozen. Two replacement checkers plus one roof-transition job use
+  the main bench runner's assigned account/locks, benchpin, runtime CURRENT pack and idempotent preflight cleanup.
+  Job IDs and result-review commands are recorded in the durable handoff. Submission is followed by no polling.
+- Accepted costs:64KiB of additional developer-only per-generation masks plus O(1) state, no production buffers or
+  per-frame allocations. Timing reuses report scratch; roof metadata allocates only in requested capture bursts.
+  Existing shader overdraw remains an unaccepted measurement question. No new production perf opportunity identified;
+  the earlier duplicate Gradient distance calculation remains deferred. No write-site budget regeneration.

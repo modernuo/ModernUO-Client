@@ -383,6 +383,26 @@ Checkers compare a new path with the old one and log mismatches. Do not measure 
 | `CUO_SPAN_READER_CHECK=1`, `CUO_NET_RING_CHECK=1` | Dev. Run both readers and writers on every packet and log differences; frame every received slice with the old path too and compare, and shadow the sends |
 | `CUO_MOTION_RATE_CHECK=1` | Dev. Run the display-rate present decision beside the one in force and log the draws only `motion_above_display_rate` made, draws closer than half the display period, and extra draws with the switch off |
 
+### GPU Gradient circle of transparency (stage 1)
+
+`cot_gradient_shader` is a settings.json boolean, default `false`. With the Gpu renderer, CoT enabled and type 1
+(Gradient), it replaces the per-object CPU Gradient with a per-pixel, byte-quantized cubic disk and retains baked
+world skipping. Legacy ignores this switch and keeps CPU Gradient in stage 1. Trees and foliage retain the existing
+Gradient eligibility. Ordinary object alpha is replaced before spectral, custom-house and preview opacity modifiers;
+hidden roofs/max-Z fades bypass Gradient. The switch is not a rollout approval: Legacy replay, light masks and P4
+cross-renderer overlap validation belong to stage 2.
+
+Developer builds: `CUO_COT_GRADIENT_SHADER_CHECK=1` runs an independent old shadow walk with its own alpha history,
+then reads a delayed diagnostic render of the production eligibility, curve and pass classifier. Summaries named
+`[cot-gradient-check]` include raw/policy missing/extra identities, centre-faded sets, disk overlap, byte errors,
+boundary rounding, pass errors, duplicates, drops and overflow. Any unexplained difference fails correctness.
+The checker is absent with `CuoDevTools=false`; its probe shader variants are embedded only in developer builds.
+Regenerate its DXIL/SPIR-V with the same `CompileShaders=true` command as the sprite variants.
+
+For still comparisons, the driver accepts `setting effects_freeze on|off`, separately from `setting anim_freeze`.
+It pauses graphic-effect updates for captures; it is not a gameplay setting. Neither freeze belongs in timing runs.
+FrameStats records both flags so measurement scripts can reject frozen timing windows.
+
 ### Settings overrides
 
 | Variable | Meaning |
