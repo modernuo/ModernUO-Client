@@ -1,4 +1,4 @@
-# PoC Log
+﻿# PoC Log
 
 Running checkpoint log for the modern-client proof of concept. **When resuming after a compaction or handoff, read this file first.**
 Branch: `poc/modern-client` (based on `research/modern-client-evaluation`).
@@ -9473,3 +9473,88 @@ absolute ms are p50 per frame at the stated size. Jobs bench-001107/1108/1111/11
 - Replacement jobs submitted with the unchanged scripts: checker GPU bench-001324, Legacy bench-001325;
   ABBA GPU rounds 1-4 bench-001326..001329, Legacy rounds 1-4 bench-001330..001333. Updated artifact pin,
   verification.json, jobs.txt and handoffs/walk-consol-lights.md in cuo-poc-state. Submit and stop; results pending.
+
+## 2026-11-26 — art starvation design for coordinator review
+
+- Branch `bg/art-starvation`, inspected base/head `82c2854f74a6e238beebecbd84687a6bf3ac42cf`.
+  Added `plans/art-starvation-design.md`; design only, stopped before implementation as requested.
+- Reuses existing PageResidency array replacement/copy; proposes distinct frame-demand detection, byte/overlap
+  admission, complete-frame holding and a release-safe, session-latched Legacy fallback. Explicitly covers cold
+  Legacy caches, renderer-derived ECS state, saved preferences, device lifetime, both build variants and checker rollout.
+- Proposed allowances for review: Low/Medium/High steady art 256/320/512 MiB per client, with up to 256 MiB temporary
+  replacement reserve. Four clients: steady art approximately 1/1.25/2 GiB, maximum overlap 2/2.25/3 GiB,
+  excluding staging, other GPU/Legacy/CPU consumers and driver overhead. Tier ledger reconciliation is pending.
+- Accepted costs: no runtime change from this document. Future recorder estimate 12 bytes/logical page (~0.75 MiB
+  at 65,536); growth copies resident mips and may stall, fallback warms Legacy caches. Temporary candidate world/light
+  targets proposed for safe Legacy warmup: ~31.6 MiB 1080p / ~126.6 MiB 4K at RGBA8 + 32-bit depth, sample count one.
+  No timing benefit claimed. Internal read-only builder review gaps (early target writes, cold Legacy readiness) addressed.
+- Evidence read from state repository analysis-1337/followup/handoff. One bench-001430 result lookup returned queued;
+  no polling, client run or new job submission. Builds/tests skipped for this documentation-only step.
+- Perf opportunities: conservative whole-chunk touching in `src/Uo.Render/ChunkStore.cs:95` may inflate demand;
+  stress estimate about ten protected pages vs nine on-screen. Tighter culling is a separate measured follow-up.
+- Process note: initial discovery used the environment's default PowerShell before locating the external agent-rules;
+  subsequent commands used Bash. No denied tool calls. No merge or push.
+
+## 2026-11-26 — GPU art growth, Compatibility fallback and sustained-demand retry
+
+- Branch `bg/art-starvation`, base `82c2854f74a6e238beebecbd84687a6bf3ac42cf`. Owner approved the prior design with
+  provisional per-client Low/Medium/High 256/320/512 MiB steady art plus 256 MiB transient reserve, forced-Gpu fallback,
+  1500 ms recovery and temporary candidate targets; automatic retry supersedes the original session-only latch.
+- Phase 1 commits: `0458c5211` (distinct submitted demand, byte/overlap admission, copy-boundary suppression, checker,
+  recovery fixtures) and `4ae32660f` (deferred FNA overlay, release-safe fallback, cold Compatibility transaction,
+  localized notice/loading/status, required lookup readiness). Phase 2 code commit: `f7d1682aa` (retry, peaks and review safety fixes).
+- Retry shares the phase-1 admission/transaction refactor. A CPU-only conservative bound unions a fresh GPU request region,
+  including initial prefetch, all Land/Static art before shader culling, original/season and flat/stretched choices,
+  whole Legacy meshes/multis and actual dynamic references. Require 120 complete fitting frames with 20% headroom;
+  repeated failures back off 5/10/20/40/60 seconds; 30 seconds stable GPU use resets strikes on a later fallback.
+  No GPU allocation probes before admission; incomplete/failed/expired candidates stay effectively Compatibility.
+- Both build variants default `gpu_art_starvation` on. `CUO_GPU_ART_STARVATION_CHECK` independently reads submitted baked
+  instances and dynamics, checks mappings and pure byte admission in both switch states. Dev start/max/expand/growth-fault
+  controls are contained. FrameStats adds exact 64-bit per-window demand pages/bytes and live/retiring peaks, including held
+  frames, plus recovery activity and per-frame allowance/headroom counters. No per-frame allocation is intended.
+- Review fixes: join page workers before staging release; roll back partial construction; validate native color/depth/MSAA
+  attachments; scope native allocation errors so NativeAOT never unwinds through FNA's callback; restore callbacks after
+  the attempt; preserve device-loss policy. Rejected candidates restore targets/composite state across resize. Current-look
+  completeness includes first-sight/retained/partial waits and capacity drops. Chunk page membership no longer truncates
+  at 32; the checker reads actual instances. Service SDL retirement before reclaiming old-array charges. Open Options
+  status refreshes after fallback/recovery. Saved preference and gameplay clocks remain authoritative.
+- Accepted costs (estimates, per client): native16 art retained headroom over old 24 layers up to about 64 MiB Medium /
+  256 MiB High; bounded old-array overlap up to 256 MiB. Demand bookkeeping 12 bytes/logical page per residency (~0.75 MiB
+  at 65,536), plus one art recorder while surveying Compatibility. Recorded overlays initially ~0.39 MiB managed and
+  chunk overflow bookkeeping ~0.17 MiB, with extra membership arrays only for diverse chunks. Five enabled FrameStats
+  sampling columns add ~0.625 MiB. Temporary candidate world/light targets add ~31.6 MiB at 1080p / ~126.6 MiB at 4K
+  (RGBA8 + 32-bit depth, one sample); MSAA/format-aware conservative bytes are exposed separately. Driver alignment and
+  Legacy atlases are additional. Cold decoding, overlay recording/replay, whole-region CPU survey, GPU copies/drains,
+  native creation and proven worker joins cost time; blocking I/O/allocation/drain cannot be bounded by the 1500 ms timer.
+  No in-world shrink, total-process memory cap, performance benefit or practical starvation-frequency claim. Revisit with
+  four-client and normal-scene peak data; tighten the conservative survey only as a separately measured change.
+- Verification: focused phase 1 42 passed; focused review run 269 passed, including a native callback round trip,
+  blocked worker, 33-page chunks, namespaces, byte floors, retry/backoff, readiness and metrics. Final full-suite results
+  are recorded below. The single full ClassicUO run exposed a settle-episode classification regression: clearing a normal
+  developer Legacy pass changed Resume to Recreated. Renderer-reference release is now explicit only for safety teardown;
+  the original resume test and a safety-recreation regression are rerun in the focused follow-up.
+- No bench/client jobs submitted, no client processes started, no merge/push or write-site budget regeneration. Consolidated
+  6/12/24-layer growth/fallback/retry arms, four clients, normal-scene counters, native faults/JIT+AOT, cold caches,
+  resize/minimize/facets/picking and real GPU mip readback/completeness/alloc gates were appended under art starvation in the
+  sibling state repository's `measure/batch-1126/README.md`. GPU pixels, actual memory peaks, latency and alloc/frame remain
+  unmeasured until that batch runs.
+- Perf opportunities: conservative whole-chunk/fresh-region demand in `ArtRetrySurvey`/`ChunkStore.BuildDrawList` can delay
+  retry or inflate headroom; use real peak data before considering per-sprite GPU-view culling. No extra optimization folded in.
+
+- Full ClassicUO suite once: **9478 passed / 1 failed / 6 skipped**, 5m02s. The sole failure was the settle classification
+  regression above. Focused follow-up after correction: **318 passed / 0 failed / 0 skipped**, 32s, including
+  WorldSettleGate, art/resource regressions and release diagnostics. No repeat full suite.
+- Converter full suite once: **167 passed / 0 failed / 1 skipped**, 2m02s. Final explicit Release builds and targeted
+  portable-limit verification are recorded after the final code commit. No performance/client jobs were submitted.
+- Final policy/settle/native-allocation/release-diagnostics subset: **78 passed / 0 failed / 0 skipped**, 5s, including
+  the portable 256-layer limit. Live quality changes now use the same safe teardown/retry transaction to retire the old
+  grant before admitting the new one; this can add a cold transition on an increase too. Live tier changes were added to
+  the external batch needs. Grant comparison adds a small per-draw tier-row lookup; no timing benefit is claimed.
+- Phase 2 committed as `f7d1682aa`; latest explicit dev Release build: **12 warnings / 0 errors**. Final nodev build result
+  follows. CPU/build evidence covers the implementation; GPU/AOT resource-fault and visual gates remain queued as needs.
+- Additional perf opportunity: `WorkerPool.Loop` signals idle waiters with PulseAll on job completion; a waiter-count guard
+  could avoid waking idle streaming workers while no shared-owner teardown waits. Evidence is code inspection only;
+  completion signalling adds unmeasured load-time scheduling work and is retained for safe teardown in this change.
+- Final nodev Release build: **38 warnings / 0 errors**. Both final explicit client variants build; latest policy/release
+  diagnostics subset passed. Durable build/test logs: sibling state repository `measure/batch-1126/art-starvation/`.
+  Implementation and test evidence are committed; hardware gates remain the coordinator's consolidated batch work.
