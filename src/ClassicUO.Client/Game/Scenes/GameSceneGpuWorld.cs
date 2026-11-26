@@ -473,38 +473,43 @@ namespace ClassicUO.Game.Scenes
             if (_gpuLandClipActive) batcher.SetLandClip(_landSurface, _offset.Y / 22f, colorOnly: true);
             stamp = FrameStats.AddSince(FramePhase.PrepFoliageFinish, stamp);
 
-            // dynamic sprites, in the legacy draw order: meshed multis, statics drawn by their view, then the lists
-            int captured = 0;
-
-            foreach (var multi in _gpuMeshMultis)
+            int CaptureObjects<TSubmission>() where TSubmission : struct
             {
-                if (multi.Z <= _maxGroundZ && gpu.DrawObject(batcher, multi, multi.CalculateDepthZ()))
+                // dynamic sprites, in the legacy draw order: meshed multis, statics drawn by their view, then the lists
+                int count = 0;
+
+                foreach (var multi in _gpuMeshMultis)
                 {
-                    captured++;
+                    if (multi.Z <= _maxGroundZ && gpu.SubmitObject<TSubmission>(batcher, multi, multi.CalculateDepthZ()))
+                    {
+                        count++;
+                    }
                 }
-            }
 
-            stamp = FrameStats.AddSince(FramePhase.PrepCaptureMulti, stamp);
+                stamp = FrameStats.AddSince(FramePhase.PrepCaptureMulti, stamp);
 
-            for (int i = 0; i < _gpuStatics.Count; i++)
-            {
-                var st = _gpuStatics[i];
-
-                if (st.Z <= _maxGroundZ && gpu.DrawObject(batcher, st, st.CalculateDepthZ(), _gpuStaticsShadowOnly[i]))
+                for (int i = 0; i < _gpuStatics.Count; i++)
                 {
-                    captured++;
+                    var st = _gpuStatics[i];
+
+                    if (st.Z <= _maxGroundZ && gpu.SubmitObject<TSubmission>(batcher, st, st.CalculateDepthZ(), _gpuStaticsShadowOnly[i]))
+                    {
+                        count++;
+                    }
                 }
+
+                FrameStats.AddSince(FramePhase.PrepCaptureStatic, stamp);
+
+                FrameStats.Set(FrameCounter.CaptureMultis, _gpuMeshMultis.Count);
+                FrameStats.Set(FrameCounter.CaptureStatics, _gpuStatics.Count);
+
+                if (EffectMobileFrame.Needed)
+                    _renderLists.PrepareEffectMobileOrder(_visibleChunks, _maxGroundZ, _offset.X, _offset.Y, gpu,
+                        EffectOrderCameraKey(target.Width, target.Height));
+                count += _renderLists.CaptureRenderLists(batcher, _maxGroundZ, gpu, _gpuItemRunCount > 0 ? this : null);
+                return count;
             }
-
-            FrameStats.AddSince(FramePhase.PrepCaptureStatic, stamp);
-
-            FrameStats.Set(FrameCounter.CaptureMultis, _gpuMeshMultis.Count);
-            FrameStats.Set(FrameCounter.CaptureStatics, _gpuStatics.Count);
-
-            if (EffectMobileFrame.Needed)
-                _renderLists.PrepareEffectMobileOrder(_visibleChunks, _maxGroundZ, _offset.X, _offset.Y, gpu,
-                    EffectOrderCameraKey(target.Width, target.Height));
-            captured += _renderLists.CaptureRenderLists(batcher, _maxGroundZ, gpu, _gpuItemRunCount > 0 ? this : null);
+            int captured = _gpuLandClipActive ? CaptureObjects<RenderLists.LandSubmission>() : CaptureObjects<RenderLists.OrdinarySubmission>();
             GpuItemCheckEnd();
             // T7b part 2b: the mobiles and items drawn from the extract are what the next frame's fill picks from
             SpritePickTable.Commit();
@@ -514,7 +519,7 @@ namespace ClassicUO.Game.Scenes
                 _multi != null
                 && _world.TargetManager.IsTargeting
                 && _world.TargetManager.TargetingState == CursorTarget.MultiPlacement
-                && gpu.DrawObject(batcher, _multi, _multi.CalculateDepthZ())
+                && (_gpuLandClipActive ? gpu.DrawLandObject(batcher, _multi, _multi.CalculateDepthZ()) : gpu.DrawObject(batcher, _multi, _multi.CalculateDepthZ()))
             )
             {
                 captured++;
@@ -551,7 +556,8 @@ namespace ClassicUO.Game.Scenes
 
             batcher.SetSampler(null);
             batcher.SetStencil(null);
-            batcher.End();
+            if (_gpuLandClipActive) batcher.EndLandClip();
+            else batcher.End();
 
             RecordingResult overlay = defer ? batcher.StopRecording() : RecordingResult.Changed;
 

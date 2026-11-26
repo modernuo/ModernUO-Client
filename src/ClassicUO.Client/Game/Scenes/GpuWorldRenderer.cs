@@ -484,15 +484,31 @@ namespace ClassicUO.Game.Scenes
         /// drawn by the batcher (<see cref="EffectSpriteSink.DrawLightning"/>; not in the probe pass, whose batcher is
         /// suppressed); an effect without a state or with art the pack lacks draws nothing (T9 S8a).
         /// </summary>
-        public bool DrawEffect(UltimaBatcher2D batcher, GameEffect effect, float depth)
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+        internal bool SubmitObject<TSubmission>(UltimaBatcher2D batcher, GameObject obj, float depth, bool shadowOnly = false)
+            where TSubmission : struct
+            => typeof(TSubmission) == typeof(RenderLists.LandSubmission)
+                ? DrawLandObject(batcher, obj, depth, shadowOnly) : DrawObject(batcher, obj, depth, shadowOnly);
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+        internal bool SubmitEffect<TSubmission>(UltimaBatcher2D batcher, GameEffect effect, float depth)
+            where TSubmission : struct
+            => typeof(TSubmission) == typeof(RenderLists.LandSubmission)
+                ? DrawLandEffect(batcher, effect, depth) : DrawEffect(batcher, effect, depth);
+
+        internal bool DrawLandEffect(UltimaBatcher2D batcher, GameEffect effect, float depth)
         {
-            if (!_landClip) return DrawEffectCore(batcher, effect, depth);
             int start = _dynamicCount;
-            try { return DrawEffectCore(batcher, effect, depth); }
-            finally { StampLandAnchors(start, _dynamicCount - start, LandSurfaceClip.Anchor(effect)); }
+            batcher.BeginLandAnchor(LandSurfaceClip.Anchor(effect));
+            try { return DrawEffect(batcher, effect, depth); }
+            finally
+            {
+                batcher.EndLandAnchor();
+                StampLandAnchors(start, _dynamicCount - start, LandSurfaceClip.Anchor(effect));
+            }
         }
 
-        private bool DrawEffectCore(UltimaBatcher2D batcher, GameEffect effect, float depth)
+        public bool DrawEffect(UltimaBatcher2D batcher, GameEffect effect, float depth)
         {
 #if CUO_DEVTOOLS
             if (GoldenCapture.Recording && !Probe)
@@ -523,12 +539,10 @@ namespace ClassicUO.Game.Scenes
                     try
                     {
                         batcher.SetStencil(DepthStencilState.DepthRead);
-                        if (batcher.LandClipOn) batcher.BeginLandAnchor(LandSurfaceClip.Anchor(effect));
                         EffectSpriteSink.DrawLightning(batcher, in extract.Lightning);
                     }
                     finally
                     {
-                        if (batcher.LandClipOn) batcher.EndLandAnchor();
                         batcher.SetStencil(DepthStencilState.Default);
                     }
                 }
@@ -557,15 +571,21 @@ namespace ClassicUO.Game.Scenes
         internal readonly System.Collections.Generic.Dictionary<GameObject, (int Start, int End)> CotCheckDraws = new();
 #endif
 
-        public bool DrawObject(UltimaBatcher2D batcher, GameObject obj, float depth, bool shadowOnly = false)
+        internal bool DrawLandObject(UltimaBatcher2D batcher, GameObject obj, float depth, bool shadowOnly = false)
         {
-            if (!_landClip) return DrawObjectCore(batcher, obj, depth, shadowOnly);
+            if (obj is GameEffect effect) return DrawLandEffect(batcher, effect, depth);
             int start = _dynamicCount;
-            try { return DrawObjectCore(batcher, obj, depth, shadowOnly); }
-            finally { if (obj is not GameEffect) StampLandAnchors(start, _dynamicCount - start, shadowOnly ? LandSurfaceClip.ShadowCasterAnchor(obj) : LandSurfaceClip.Anchor(obj)); }
+            float anchor = shadowOnly ? LandSurfaceClip.ShadowCasterAnchor(obj) : LandSurfaceClip.Anchor(obj);
+            batcher.BeginLandAnchor(anchor);
+            try { return DrawObject(batcher, obj, depth, shadowOnly); }
+            finally
+            {
+                batcher.EndLandAnchor();
+                StampLandAnchors(start, _dynamicCount - start, anchor);
+            }
         }
 
-        private bool DrawObjectCore(UltimaBatcher2D batcher, GameObject obj, float depth, bool shadowOnly)
+        public bool DrawObject(UltimaBatcher2D batcher, GameObject obj, float depth, bool shadowOnly = false)
         {
             if (Probe)
             {
@@ -601,7 +621,6 @@ namespace ClassicUO.Game.Scenes
             _object = obj;
             _shadowOnly = shadowOnly;
             batcher.Capture = this;
-            if (batcher.LandClipOn) batcher.BeginLandAnchor(LandSurfaceClip.Anchor(obj));
 
             try
             {
@@ -613,7 +632,6 @@ namespace ClassicUO.Game.Scenes
                 if (CotCheck && !shadowOnly) CotCheckDraws[obj] = (cotCheckStart, _dynamicCount);
 #endif
                 batcher.Capture = null;
-                if (batcher.LandClipOn) batcher.EndLandAnchor();
                 _object = null;
             }
         }
@@ -743,9 +761,7 @@ namespace ClassicUO.Game.Scenes
             ref ClassicUO.Ecs.AnimationState state = ref data.Get<ClassicUO.Ecs.AnimationState>();
             ref ClassicUO.Ecs.MobileRenderState render = ref data.Get<ClassicUO.Ecs.MobileRenderState>();
 
-            if (batcher.LandClipOn) batcher.BeginLandAnchor(LandSurfaceClip.Anchor(mobile));
-            try { mobile.DrawAura(batcher, posX, posY, depth); }
-            finally { if (batcher.LandClipOn) batcher.EndLandAnchor(); }
+            mobile.DrawAura(batcher, posX, posY, depth);
             extract.Begin(_pack, _offsetX, _offsetY);
             extract.PageResidency = _world != null ? _residency ??= new DynamicResidency(this) : null;
             extract.Emit(e, data, in state, in render, posX, posY, depth, mobile.FrameCache);

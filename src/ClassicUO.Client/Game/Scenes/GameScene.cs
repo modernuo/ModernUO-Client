@@ -1906,18 +1906,34 @@ namespace ClassicUO.Game.Scenes
                 && _world.TargetManager.TargetingState == CursorTarget.MultiPlacement
             )
             {
-                LegacySpriteSink.DrawPreview(batcher, _multi, _multi.CalculateDepthZ());
+                if (_landClipActive) LegacySpriteSink.DrawPreviewLand(batcher, _multi, _multi.CalculateDepthZ());
+#if CUO_DEVTOOLS
+                else if (LandClipCheck.Enabled) LegacySpriteSink.DrawPreviewChecked(batcher, _multi, _multi.CalculateDepthZ());
+#endif
+                else LegacySpriteSink.DrawPreview(batcher, _multi, _multi.CalculateDepthZ());
             }
 
-            // draw weather
-            _world.Weather.Draw(batcher, 0, 0, MAX_LAYER_DEPTH - 1);
-
-            DrawSelection(batcher, MAX_LAYER_DEPTH);
-
-            batcher.SetSampler(null);
-            batcher.SetStencil(null);
-            batcher.SetCircleOfTransparencyRadius(0f);
-            batcher.End();
+            void DrawTail()
+            {
+                _world.Weather.Draw(batcher, 0, 0, MAX_LAYER_DEPTH - 1);
+                DrawSelection(batcher, MAX_LAYER_DEPTH);
+                batcher.SetSampler(null);
+                batcher.SetStencil(null);
+                batcher.SetCircleOfTransparencyRadius(0f);
+            }
+#if CUO_DEVTOOLS
+            if (LandClipCheck.Enabled)
+            {
+                bool owned = batcher.BeginLandBatch();
+                bool completed = false;
+                try { DrawTail(); completed = true; }
+                finally { batcher.EndLandBatch(owned, completed); }
+            }
+            else
+#endif
+                DrawTail();
+            if (_landClipActive) batcher.EndLandClip();
+            else batcher.End();
 #if CUO_DEVTOOLS
             UltimaBatcher2D.LandQueueCheck.End();
             LandClipCheck.Frame(false, _landClipActive);

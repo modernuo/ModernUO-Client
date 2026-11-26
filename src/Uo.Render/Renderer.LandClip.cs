@@ -143,6 +143,96 @@ public sealed unsafe partial class Renderer
         RenderDiagnostics.Add(DiagMetric.BufferUploadCalls, 1);
     }
 
+    readonly System.Collections.Generic.List<(SDL_GPUTextureFormat Format, bool Geo, InstanceBlend Blend, IntPtr Pipeline)> _landBlendPipelines = new();
+
+    IntPtr LandBlendPipeline(SDL_GPUTextureFormat format, InstanceBlend blend, bool geo = false)
+    {
+        foreach (var p in _landBlendPipelines)
+            if (p.Format == format && p.Geo == geo && p.Blend == blend) return p.Pipeline;
+        if (blend is InstanceBlend.NormalOrdered or InstanceBlend.Screen)
+        {
+            var ordered = CreatePipeline(format, true, null, geo, effect: true, landClip: true);
+            _landBlendPipelines.Add((format, geo, blend, ordered));
+            return ordered;
+        }
+        (SDL_GPUBlendFactor src, SDL_GPUBlendFactor dst, SDL_GPUBlendOp op) = blend switch
+        {
+            InstanceBlend.Multiply => (SDL_GPUBlendFactor.SDL_GPU_BLENDFACTOR_ZERO, SDL_GPUBlendFactor.SDL_GPU_BLENDFACTOR_SRC_COLOR, SDL_GPUBlendOp.SDL_GPU_BLENDOP_ADD),
+            InstanceBlend.ScreenLess => (SDL_GPUBlendFactor.SDL_GPU_BLENDFACTOR_DST_COLOR, SDL_GPUBlendFactor.SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA, SDL_GPUBlendOp.SDL_GPU_BLENDOP_ADD),
+            InstanceBlend.NormalHalf => (SDL_GPUBlendFactor.SDL_GPU_BLENDFACTOR_DST_COLOR, SDL_GPUBlendFactor.SDL_GPU_BLENDFACTOR_SRC_COLOR, SDL_GPUBlendOp.SDL_GPU_BLENDOP_ADD),
+            InstanceBlend.ShadowBlue => (SDL_GPUBlendFactor.SDL_GPU_BLENDFACTOR_SRC_COLOR, SDL_GPUBlendFactor.SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_COLOR, SDL_GPUBlendOp.SDL_GPU_BLENDOP_REVERSE_SUBTRACT),
+            _ => throw new ArgumentOutOfRangeException(nameof(blend)),
+        };
+        var state = new SDL_GPUColorTargetBlendState
+        {
+            enable_blend = true,
+            src_color_blendfactor = src,
+            dst_color_blendfactor = dst,
+            color_blend_op = op,
+            src_alpha_blendfactor = SDL_GPUBlendFactor.SDL_GPU_BLENDFACTOR_ONE,
+            dst_alpha_blendfactor = SDL_GPUBlendFactor.SDL_GPU_BLENDFACTOR_ZERO,
+            alpha_blend_op = SDL_GPUBlendOp.SDL_GPU_BLENDOP_ADD,
+        };
+        var pipeline = CreatePipeline(format, true, state, geo, effect: true, landClip: true);
+        _landBlendPipelines.Add((format, geo, blend, pipeline));
+        return pipeline;
+    }
+
+    void BindChecked(IntPtr pass, IntPtr pipeline, ref FrameInput f, int vx, int vy, int vw, int vh, bool sampleSurface = true)
+    {
+        SDL_BindGPUGraphicsPipeline(pass, pipeline);
+#if CUO_DEVTOOLS
+        LandSubmissionCheck.Bound(this, pipeline, in f, sampleSurface);
+#endif
+        var vp = new SDL_GPUViewport { x = vx, y = vy, w = vw, h = vh, min_depth = 0, max_depth = 1 };
+        SDL_SetGPUViewport(pass, in vp);
+        var sc = new SDL_Rect { x = vx, y = vy, w = vw, h = vh };
+        SDL_SetGPUScissor(pass, in sc);
+        Span<IntPtr> bufs = stackalloc IntPtr[3] { InstanceBuffer, _frameTableBuf, _pageTableBuf };
+        SDL_BindGPUVertexStorageBuffers(pass, 0, bufs, 3);
+#if CUO_DEVTOOLS
+        LandSubmissionCheck.Storage(this, in f, 0, bufs);
+#endif
+        Span<SDL_GPUTextureSamplerBinding> samp = stackalloc SDL_GPUTextureSamplerBinding[3];
+        samp[0] = new SDL_GPUTextureSamplerBinding { texture = f.Pages.Texture, sampler = ForcePoint && !f.LinearFilter ? _samplerPoint : _samplerLinear }; // sharp-bilinear in the shader when scale >= 1
+        samp[1] = new SDL_GPUTextureSamplerBinding { texture = _hueTex, sampler = _samplerHue };
+        samp[2] = new SDL_GPUTextureSamplerBinding { texture = f.AnimPages?.Texture ?? _dummyAnimTex, sampler = _samplerHue }; // Load only
+        SDL_BindGPUFragmentSamplers(pass, 0, samp, 3);
+#if CUO_DEVTOOLS
+        LandSubmissionCheck.Samplers(this, in f, 0, samp);
+#endif
+        Span<IntPtr> fbufs = stackalloc IntPtr[1] { _paletteBuf };
+        SDL_BindGPUFragmentStorageBuffers(pass, 0, fbufs, 1);
+    }
+
+    void BindLand(IntPtr pass, IntPtr pipeline, ref FrameInput f, int vx, int vy, int vw, int vh, bool sampleSurface = true)
+    {
+        SDL_BindGPUGraphicsPipeline(pass, pipeline);
+#if CUO_DEVTOOLS
+        LandSubmissionCheck.Bound(this, pipeline, in f, sampleSurface);
+#endif
+        var vp = new SDL_GPUViewport { x = vx, y = vy, w = vw, h = vh, min_depth = 0, max_depth = 1 };
+        SDL_SetGPUViewport(pass, in vp);
+        var sc = new SDL_Rect { x = vx, y = vy, w = vw, h = vh };
+        SDL_SetGPUScissor(pass, in sc);
+        Span<IntPtr> bufs = stackalloc IntPtr[3] { InstanceBuffer, _frameTableBuf, _pageTableBuf };
+        SDL_BindGPUVertexStorageBuffers(pass, 0, bufs, 3);
+#if CUO_DEVTOOLS
+        LandSubmissionCheck.Storage(this, in f, 0, bufs);
+#endif
+        BindLandResources(ref f, pass, sampleSurface);
+        Span<SDL_GPUTextureSamplerBinding> samp = stackalloc SDL_GPUTextureSamplerBinding[3];
+        samp[0] = new SDL_GPUTextureSamplerBinding { texture = f.Pages.Texture, sampler = ForcePoint && !f.LinearFilter ? _samplerPoint : _samplerLinear }; // sharp-bilinear in the shader when scale >= 1
+        samp[1] = new SDL_GPUTextureSamplerBinding { texture = _hueTex, sampler = _samplerHue };
+        samp[2] = new SDL_GPUTextureSamplerBinding { texture = f.AnimPages?.Texture ?? _dummyAnimTex, sampler = _samplerHue }; // Load only
+        SDL_BindGPUFragmentSamplers(pass, 0, samp, 3);
+#if CUO_DEVTOOLS
+        LandSubmissionCheck.Samplers(this, in f, 0, samp);
+#endif
+        Span<IntPtr> fbufs = stackalloc IntPtr[1] { _paletteBuf };
+        SDL_BindGPUFragmentStorageBuffers(pass, 0, fbufs, 1);
+    }
+
     void BindLandResources(ref FrameInput f, IntPtr pass, bool sampleSurface)
     {
         Span<IntPtr> anchors = stackalloc IntPtr[1] { _landAnchorBuffer };
@@ -229,7 +319,7 @@ public sealed unsafe partial class Renderer
             _landTranslucentPipeline = CreatePipeline(format, true, landClip: true, landPass: 1);
         Pipelines(format, false, true);
         for (int i = 0; i < f.TransRunCount; i++)
-            if (f.TransRuns[i].Blend != InstanceBlend.Normal) BlendPipeline(format, f.TransRuns[i].Blend, false, true);
+            if (f.TransRuns[i].Blend != InstanceBlend.Normal) LandBlendPipeline(format, f.TransRuns[i].Blend);
     }
 
     void DrawLandPasses(IntPtr cmd, ref FrameInput f, ref FrameUniforms u, ref SDL_GPUColorTargetInfo color,
@@ -256,7 +346,7 @@ public sealed unsafe partial class Renderer
             int translucent = Math.Min(f.TranslucentCount, MaxTranslucent);
             if (translucent > 0)
             {
-                Bind(p, _landTranslucentPipeline, ref f, vx, vy, vw, vh, sampleSurface: false);
+                BindLand(p, _landTranslucentPipeline, ref f, vx, vy, vw, vh, sampleSurface: false);
                 u.Pass = 1;
                 fixed (FrameUniforms* uniforms = &u)
                     SDL_PushGPUVertexUniformData(cmd, 0, (IntPtr)uniforms, (uint)sizeof(FrameUniforms));
@@ -275,7 +365,7 @@ public sealed unsafe partial class Renderer
     void DrawLand(IntPtr pass, IntPtr pipe, IntPtr cmd, ref FrameInput f, ref FrameUniforms u, int vx, int vy, int vw, int vh)
     {
         if (f.ChunkCount == 0 || f.Instances == 0) return;
-        Bind(pass, pipe, ref f, vx, vy, vw, vh, sampleSurface: false);
+        BindLand(pass, pipe, ref f, vx, vy, vw, vh, sampleSurface: false);
         u.Pass = 0;
         fixed (FrameUniforms* uniforms = &u)
             SDL_PushGPUVertexUniformData(cmd, 0, (IntPtr)uniforms, (uint)sizeof(FrameUniforms));
@@ -299,6 +389,8 @@ public sealed unsafe partial class Renderer
     void DisposeLandClip()
     {
         ReleaseLandImages();
+        foreach (var p in _landBlendPipelines)
+            SDL_ReleaseGPUGraphicsPipeline(Device, p.Pipeline);
         foreach (var p in new[] { _landColorPipeline, _landTranslucentPipeline, _landSurfacePipeline })
             if (p != IntPtr.Zero) SDL_ReleaseGPUGraphicsPipeline(Device, p);
         foreach (var s in new[] { _vsLandClip, _psLandClip, _vsLandSurface, _psLandSurface })

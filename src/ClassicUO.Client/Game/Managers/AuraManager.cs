@@ -31,6 +31,9 @@ namespace ClassicUO.Game.Managers
         }
 
         public void Draw(UltimaBatcher2D batcher, int x, int y, ushort hue, float depth)
+            => Draw<ClassicUO.Game.Scenes.RenderLists.OrdinarySubmission>(batcher, x, y, hue, depth);
+
+        internal void Draw<TSubmission>(UltimaBatcher2D batcher, int x, int y, ushort hue, float depth) where TSubmission : struct
         {
             int yBump = -5;
 
@@ -52,15 +55,15 @@ namespace ClassicUO.Game.Managers
             Vector3 hueVec = ShaderHueTranslator.GetHueVector(hue, false, 1);
 
 #if CUO_DEVTOOLS
-            UltimaBatcher2D.LandQueueCheck.AuraBlend(_blend.Value);
+            if (typeof(TSubmission) != typeof(ClassicUO.Game.Scenes.RenderLists.OrdinarySubmission)) UltimaBatcher2D.LandQueueCheck.AuraBlend(_blend.Value);
 #endif
             batcher.SetBlendState(_blend.Value);
             batcher.Draw(_texture, new Rectangle(x, y + yBump, _radius * 2, _radius - yBump), new Rectangle(0, 0, _radius * 2, _radius - yBump), hueVec, depth + 1f);
             batcher.Draw(_texture, new Rectangle(x, y + _radius, _radius * 2, _radius + yBump), new Rectangle(0, _radius - yBump, _radius * 2, _radius + yBump), hueVec, depth + 1.49f);
-            batcher.SetBlendState(BlendState.AlphaBlend);
 #if CUO_DEVTOOLS
-            UltimaBatcher2D.LandQueueCheck.AuraBlend(BlendState.AlphaBlend);
+            if (typeof(TSubmission) != typeof(ClassicUO.Game.Scenes.RenderLists.OrdinarySubmission)) UltimaBatcher2D.LandQueueCheck.AuraBlend(BlendState.AlphaBlend);
 #endif
+            batcher.SetBlendState(BlendState.AlphaBlend);
         }
 
         private Color[] GenerateBlendedCircleColors(int radius)
@@ -149,8 +152,11 @@ namespace ClassicUO.Game.Managers
         }
 
         public void Draw(UltimaBatcher2D batcher, int x, int y, ushort hue, float depth)
+            => Draw<ClassicUO.Game.Scenes.RenderLists.OrdinarySubmission>(batcher, x, y, hue, depth);
+
+        internal void Draw<TSubmission>(UltimaBatcher2D batcher, int x, int y, ushort hue, float depth) where TSubmission : struct
         {
-            _aura.Draw(batcher, x, y, hue, depth);
+            _aura.Draw<TSubmission>(batcher, x, y, hue, depth);
         }
     }
 }

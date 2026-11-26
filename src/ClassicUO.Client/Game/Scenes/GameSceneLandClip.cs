@@ -96,7 +96,7 @@ namespace ClassicUO.Game.Scenes
         {
             if (!_landClipActive) return;
             var device = batcher.GraphicsDevice;
-            batcher.End();
+            batcher.EndLandClip();
             bool completed = false;
             try
             {
@@ -110,7 +110,7 @@ namespace ClassicUO.Game.Scenes
                 batcher.SetBlendState(BlendState.Opaque);
                 batcher.SetLandClip(null, _offset.Y / 22f, recording: true);
                 lists.DrawLandSurface(batcher, _maxGroundZ, _visibleChunks, _offset.X, _offset.Y);
-                batcher.End();
+                batcher.EndLandClip();
                 completed = true;
             }
             finally

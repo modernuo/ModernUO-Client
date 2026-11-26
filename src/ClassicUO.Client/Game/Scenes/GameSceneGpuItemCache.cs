@@ -832,6 +832,9 @@ namespace ClassicUO.Game.Scenes
 
         /// <summary>The capture reached statics-list index <paramref name="index"/>: append the cached runs queued before it.</summary>
         internal int EmitGpuItemRuns(GpuWorldRenderer gpu, int index)
+            => EmitGpuItemRuns<RenderLists.OrdinarySubmission>(gpu, index);
+
+        internal int EmitGpuItemRuns<TSubmission>(GpuWorldRenderer gpu, int index) where TSubmission : struct
         {
             int done = 0;
 
@@ -853,9 +856,9 @@ namespace ClassicUO.Game.Scenes
                     }
                 }
 #endif
-                int anchorStart = gpu.DynamicInstances.Length;
+                int anchorStart = typeof(TSubmission) == typeof(RenderLists.LandSubmission) ? gpu.DynamicInstances.Length : 0;
                 gpu.AppendDynamic(new ReadOnlySpan<SpriteInstance>(cache.Instances, start, last.InstStart + last.InstCount - start));
-                if (gpu.LandClipRequested)
+                if (typeof(TSubmission) == typeof(RenderLists.LandSubmission))
                     for (int i = run.EntryStart; i < run.EntryEnd; i++)
                     {
                         ref var entry = ref cache.Entries[i];

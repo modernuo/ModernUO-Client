@@ -4,6 +4,61 @@ namespace ClassicUO.Renderer
 {
     public sealed unsafe partial class UltimaBatcher2D
     {
+        private RecordedPass _landRecording;
+
+        public void EndLandClip()
+        {
+            End();
+            SetLandClip(null, 0);
+        }
+
+        // Active groups reuse the existing recorder so ordinary Flush retains their vertices.
+        // GPU overlays already have a recorder; callers finish only recordings they own.
+        public bool BeginLandBatch()
+        {
+            if (_recordPass != null) return false;
+            BeginRecording(_landRecording ??= new RecordedPass(), Microsoft.Xna.Framework.Color.Black);
+#if CUO_DEVTOOLS
+            LandQueueCheck.BeginBatch(this);
+#endif
+            return true;
+        }
+
+        public void EndLandBatch(bool owned, bool completed)
+        {
+            if (!owned) return;
+            if (!completed)
+            {
+                DropLandBatch();
+                return;
+            }
+            try
+            {
+#if CUO_DEVTOOLS
+                LandQueueCheck.CapturePending(this);
+#endif
+                RecordSegment();
+                _recordPass = null;
+                SubmitLandBatchRecording(_landRecording);
+            }
+            catch
+            {
+                DropLandBatch();
+                throw;
+            }
+        }
+
+        private void DropLandBatch(RecordedPass failedPass = null)
+        {
+            _recordPass = null;
+            _recSegments.Clear();
+            System.Array.Clear(_textureInfo, 0, _numSprites);
+            _numSprites = 0;
+            _landMark = -1;
+            (failedPass ?? _landRecording)?.Invalidate();
+            _effectDirty = true;
+        }
+
         private bool _landClip;
         private int _landMark = -1;
         private float _landQ, _landZ, _landOffsetY;
@@ -76,7 +131,7 @@ namespace ClassicUO.Renderer
                 GraphicsDevice.Textures[3] = surface;
                 GraphicsDevice.SamplerStates[3] = SamplerState.PointClamp;
                 _effectDirty = true;
-                SubmitRecording(pass);
+                SubmitLandBatchRecording(pass);
             }
             finally
             {
@@ -112,6 +167,9 @@ namespace ClassicUO.Renderer
         public void EndLandAnchor()
         {
             if (!_landClip || _landMark < 0) return;
+#if CUO_DEVTOOLS
+            LandQueueCheck.CapturePending(this);
+#endif
             PatchLandAnchor();
             _landMark = -1;
         }

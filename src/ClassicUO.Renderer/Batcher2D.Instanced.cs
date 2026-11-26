@@ -301,7 +301,6 @@ namespace ClassicUO.Renderer
             _instanceTextures[_numInstances] = texture;
             ++_numInstances;
 #if CUO_DEVTOOLS
-            LandQueueCheck.InstanceQueued(this, in instance, texture);
             GeneratedSprites++;
 #endif
         }
@@ -338,9 +337,6 @@ namespace ClassicUO.Renderer
                 }
 
                 int batchSize = Math.Min(remaining, MAX_SPRITES);
-#if CUO_DEVTOOLS
-                LandQueueCheck.InstanceUpload(this, arrayOffset, batchSize);
-#endif
                 int baseOff = UpdateInstanceBuffer(arrayOffset, batchSize);
                 ReadOnlySpan<Texture2D> textures = _instanceTextures.AsSpan(arrayOffset, batchSize);
 
@@ -388,10 +384,6 @@ namespace ClassicUO.Renderer
 
             _instanceBindings[1] = new VertexBufferBinding(_instanceBuffer, firstInstance, 1);
             GraphicsDevice.SetVertexBuffers(_instanceBindings);
-#if CUO_DEVTOOLS
-            LandBatchCheck.Bound(this, texture, "instance");
-            LandQueueCheck.Bound(this);
-#endif
             GraphicsDevice.DrawInstancedPrimitives(PrimitiveType.TriangleList, 0, 0, 4, 0, 2, count);
         }
 

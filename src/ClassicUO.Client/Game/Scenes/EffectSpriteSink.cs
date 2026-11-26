@@ -27,18 +27,20 @@ namespace ClassicUO.Game.Scenes
         internal static EffectSpriteExtract Extract => _extract;
 
         /// <summary>The Legacy world's draw of one effect (effect list, or the transparent list for a translucent one).</summary>
-        public static bool DrawLegacy(UltimaBatcher2D batcher, GameEffect e, float depth)
+        internal static bool DrawLegacyLand(UltimaBatcher2D batcher, GameEffect e, float depth)
         {
 #if CUO_DEVTOOLS
             LandClipCheck.Object(batcher.LandClipOn);
 #endif
-            if (!batcher.LandClipOn) return DrawLegacyCore(batcher, e, depth);
             batcher.BeginLandAnchor(LandSurfaceClip.Anchor(e));
-            try { return DrawLegacyCore(batcher, e, depth); }
+            try { return DrawLegacy<RenderLists.LandSubmission>(batcher, e, depth); }
             finally { batcher.EndLandAnchor(); }
         }
 
-        private static bool DrawLegacyCore(UltimaBatcher2D batcher, GameEffect e, float depth)
+        public static bool DrawLegacy(UltimaBatcher2D batcher, GameEffect e, float depth)
+            => DrawLegacy<RenderLists.OrdinarySubmission>(batcher, e, depth);
+
+        internal static bool DrawLegacy<TSubmission>(UltimaBatcher2D batcher, GameEffect e, float depth) where TSubmission : struct
         {
             if (!EffectSpriteInput.Gather(e, out EffectSpriteInput input))
             {
@@ -57,7 +59,7 @@ namespace ClassicUO.Game.Scenes
 
             if (_extract.HasLightning)
             {
-                DrawLightning(batcher, in _extract.Lightning);
+                DrawLightning<TSubmission>(batcher, in _extract.Lightning);
 
                 return drawn;
             }
@@ -80,6 +82,9 @@ namespace ClassicUO.Game.Scenes
 
                 if (blend != null)
                 {
+#if CUO_DEVTOOLS
+                    if (typeof(TSubmission) != typeof(RenderLists.OrdinarySubmission)) UltimaBatcher2D.LandQueueCheck.Flush(batcher);
+#endif
                     batcher.SetBlendState(null);
                 }
             }
@@ -98,6 +103,9 @@ namespace ClassicUO.Game.Scenes
         /// FNA there too). A gump without a texture draws nothing, as in the view.
         /// </summary>
         public static void DrawLightning(UltimaBatcher2D batcher, in LightningSprite s)
+            => DrawLightning<RenderLists.OrdinarySubmission>(batcher, in s);
+
+        private static void DrawLightning<TSubmission>(UltimaBatcher2D batcher, in LightningSprite s) where TSubmission : struct
         {
             Client.Game.UO.FileManager.Gumps.TryGetSize(s.Gump, out int width, out int height);
             batcher.SetBlendState(BlendState.Additive);
@@ -109,6 +117,9 @@ namespace ClassicUO.Game.Scenes
                     s.Depth);
             }
 
+#if CUO_DEVTOOLS
+            if (typeof(TSubmission) != typeof(RenderLists.OrdinarySubmission)) UltimaBatcher2D.LandQueueCheck.Flush(batcher);
+#endif
             batcher.SetBlendState(null);
         }
 

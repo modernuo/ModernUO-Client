@@ -41,9 +41,6 @@ namespace ClassicUO.Renderer
                 _instanceBindings[0] = new VertexBufferBinding(_cornerBuffer, 0, 0);
                 _instanceBindings[1] = new VertexBufferBinding(buffer, first, 1);
                 GraphicsDevice.SetVertexBuffers(_instanceBindings);
-#if CUO_DEVTOOLS
-                LandBatchCheck.Bound(this, texture, "instance");
-#endif
                 GraphicsDevice.DrawInstancedPrimitives(PrimitiveType.TriangleList, 0, 0, 4, 0, 2, count);
                 if (CollectFrameStats) FrameDrawCalls++;
             }

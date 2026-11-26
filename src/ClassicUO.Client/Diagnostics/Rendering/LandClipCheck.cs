@@ -10,7 +10,7 @@ namespace ClassicUO.Game.Scenes;
 internal static class LandClipCheck
 {
     private static readonly string Env = Environment.GetEnvironmentVariable("CUO_LAND_CLIP_CHECK");
-    private static readonly bool Enabled = Env == "every" || int.TryParse(Env, out int n) && n > 0;
+    internal static readonly bool Enabled = Env == "every" || int.TryParse(Env, out int n) && n > 0;
     private static readonly int Period = Env == "every" ? 1 : int.TryParse(Env, out int n) && n > 1 ? n : 300;
     private static long _frames, _objects, _candidates, _mismatches;
     private static bool _surface;

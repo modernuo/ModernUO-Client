@@ -37,7 +37,7 @@ public sealed unsafe partial class Renderer : IDisposable
     IntPtr _vs, _ps, _vsGeo, _psGeo;
     readonly List<(SDL_GPUTextureFormat Format, bool Geo, bool LandClip, IntPtr Opaque, IntPtr Translucent)> _pipelines = new(2);
     // Translucent effect pipelines accept world-depth ties; ordinary alpha stays on the strict pipeline.
-    readonly List<(SDL_GPUTextureFormat Format, bool Geo, bool LandClip, InstanceBlend Blend, IntPtr Pipeline)> _blendPipelines = new();
+    readonly List<(SDL_GPUTextureFormat Format, bool Geo, InstanceBlend Blend, IntPtr Pipeline)> _blendPipelines = new();
     IntPtr _depth;
     uint _depthW, _depthH;
     readonly IntPtr _samplerPoint, _samplerLinear, _samplerHue;
@@ -463,14 +463,14 @@ public sealed unsafe partial class Renderer : IDisposable
 
     /// <summary>The translucent pipeline for an effect blend (ClassicUO GameEffect's FNA BlendState: the colour factors as
     /// there, alpha One/Zero as FNA's defaults). NormalOrdered and Screen share an inclusive premultiplied pipeline.</summary>
-    IntPtr BlendPipeline(SDL_GPUTextureFormat format, InstanceBlend blend, bool geo = false, bool landClip = false)
+    IntPtr BlendPipeline(SDL_GPUTextureFormat format, InstanceBlend blend, bool geo = false)
     {
         foreach (var p in _blendPipelines)
-            if (p.Format == format && p.Geo == geo && p.LandClip == landClip && p.Blend == blend) return p.Pipeline;
+            if (p.Format == format && p.Geo == geo && p.Blend == blend) return p.Pipeline;
         if (blend is InstanceBlend.NormalOrdered or InstanceBlend.Screen)
         {
-            var ordered = CreatePipeline(format, true, null, geo, effect: true, landClip: landClip);
-            _blendPipelines.Add((format, geo, landClip, blend, ordered));
+            var ordered = CreatePipeline(format, true, null, geo, effect: true);
+            _blendPipelines.Add((format, geo, blend, ordered));
             return ordered;
         }
         (SDL_GPUBlendFactor src, SDL_GPUBlendFactor dst, SDL_GPUBlendOp op) = blend switch
@@ -491,8 +491,8 @@ public sealed unsafe partial class Renderer : IDisposable
             dst_alpha_blendfactor = SDL_GPUBlendFactor.SDL_GPU_BLENDFACTOR_ZERO,
             alpha_blend_op = SDL_GPUBlendOp.SDL_GPU_BLENDOP_ADD,
         };
-        var pipeline = CreatePipeline(format, true, state, geo, effect: true, landClip: landClip);
-        _blendPipelines.Add((format, geo, landClip, blend, pipeline));
+        var pipeline = CreatePipeline(format, true, state, geo, effect: true);
+        _blendPipelines.Add((format, geo, blend, pipeline));
         return pipeline;
     }
 
@@ -910,52 +910,14 @@ public sealed unsafe partial class Renderer : IDisposable
         LandSubmissionCheck.Begin(this, in f);
 #endif
         if (_landClipFrame) DrawLandPasses(cmd, ref f, ref u, ref color, ref depth, vx, vy, vw, vh, tw, th, format);
-        var pass = Native.SDL_BeginGPURenderPass(cmd, &color, 1, &depth);
-        if (f.ChunkCount > 0 && f.Instances > 0)
-        {
-            Bind(pass, opaque, ref f, vx, vy, vw, vh);
-            u.Pass = 0;
-            SDL_PushGPUVertexUniformData(cmd, 0, (IntPtr)(&u), (uint)sizeof(FrameUniforms));
+        if (_landClipFrame)
+            DrawObjects<LandDraw>(cmd, ref f, ref u, ref color, ref depth, opaque, translucentPipe, format, geo, transCount, vx, vy, vw, vh);
 #if CUO_DEVTOOLS
-            LandSubmissionCheck.Draw(this, in f, in u, (uint)f.Instances);
+        else if (LandSubmissionCheck.Enabled)
+            DrawObjects<CheckedDraw>(cmd, ref f, ref u, ref color, ref depth, opaque, translucentPipe, format, geo, transCount, vx, vy, vw, vh);
 #endif
-            SDL_DrawGPUPrimitives(pass, 6, (uint)f.Instances, 0, 0);
-            DrawCalls++;
-        }
-        if (transCount > 0 && f.TransRunCount == 0)
-        {
-            Bind(pass, translucentPipe, ref f, vx, vy, vw, vh);
-            u.Pass = 1;
-            SDL_PushGPUVertexUniformData(cmd, 0, (IntPtr)(&u), (uint)sizeof(FrameUniforms));
-#if CUO_DEVTOOLS
-            LandSubmissionCheck.Draw(this, in f, in u, (uint)transCount);
-#endif
-            SDL_DrawGPUPrimitives(pass, 6, (uint)transCount, 0, 0);
-            DrawCalls++;
-        }
-        else if (transCount > 0)
-        {
-            // effect blends: one draw per run, its first list entry passed as TransBase (SV_InstanceID restarts at 0;
-            // first_instance isn't portable with it)
-            u.Pass = 1;
-            IntPtr bound = IntPtr.Zero;
-            for (int r = 0; r < f.TransRunCount; r++)
-            {
-                var run = f.TransRuns[r];
-                int count = Math.Min(run.Count, transCount - run.Start);
-                if (count <= 0) continue;
-                var pipe = run.Blend == InstanceBlend.Normal ? translucentPipe : BlendPipeline(format, run.Blend, geo, _landClipFrame);
-                if (pipe != bound) { Bind(pass, pipe, ref f, vx, vy, vw, vh); bound = pipe; }
-                u.TransBase = TransBase + (uint)run.Start;
-                SDL_PushGPUVertexUniformData(cmd, 0, (IntPtr)(&u), (uint)sizeof(FrameUniforms));
-#if CUO_DEVTOOLS
-                LandSubmissionCheck.Draw(this, in f, in u, (uint)count);
-#endif
-                SDL_DrawGPUPrimitives(pass, 6, (uint)count, 0, 0);
-                DrawCalls++;
-            }
-        }
-        SDL_EndGPURenderPass(pass);
+        else
+            DrawObjects<OrdinaryDraw>(cmd, ref f, ref u, ref color, ref depth, opaque, translucentPipe, format, geo, transCount, vx, vy, vw, vh);
 
 #if CUO_DEVTOOLS
         LandSubmissionCheck.End(this, in f);
@@ -1069,30 +1031,92 @@ public sealed unsafe partial class Renderer : IDisposable
         cycle = false;
     }
 
-    void Bind(IntPtr pass, IntPtr pipeline, ref FrameInput f, int vx, int vy, int vw, int vh, bool sampleSurface = true)
+    readonly struct OrdinaryDraw { }
+    readonly struct LandDraw { }
+    readonly struct CheckedDraw { }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    void BindSelected<TSubmission>(IntPtr pass, IntPtr pipeline, ref FrameInput f, int vx, int vy, int vw, int vh) where TSubmission : struct
+    {
+        if (typeof(TSubmission) == typeof(LandDraw)) BindLand(pass, pipeline, ref f, vx, vy, vw, vh);
+#if CUO_DEVTOOLS
+        else if (typeof(TSubmission) == typeof(CheckedDraw)) BindChecked(pass, pipeline, ref f, vx, vy, vw, vh);
+#endif
+        else Bind(pass, pipeline, ref f, vx, vy, vw, vh);
+    }
+
+    void DrawObjects<TSubmission>(IntPtr cmd, ref FrameInput f, ref FrameUniforms u,
+        ref SDL_GPUColorTargetInfo color, ref SDL_GPUDepthStencilTargetInfo depth,
+        IntPtr opaque, IntPtr translucentPipe, SDL_GPUTextureFormat format, bool geo, int transCount,
+        int vx, int vy, int vw, int vh) where TSubmission : struct
+    {
+        fixed (SDL_GPUColorTargetInfo* colorPtr = &color)
+        fixed (SDL_GPUDepthStencilTargetInfo* depthPtr = &depth)
+        fixed (FrameUniforms* uniforms = &u)
+        {
+            var pass = Native.SDL_BeginGPURenderPass(cmd, colorPtr, 1, depthPtr);
+            if (f.ChunkCount > 0 && f.Instances > 0)
+            {
+                BindSelected<TSubmission>(pass, opaque, ref f, vx, vy, vw, vh);
+                u.Pass = 0;
+                SDL_PushGPUVertexUniformData(cmd, 0, (IntPtr)uniforms, (uint)sizeof(FrameUniforms));
+#if CUO_DEVTOOLS
+                if (typeof(TSubmission) != typeof(OrdinaryDraw)) LandSubmissionCheck.Draw(this, in f, in u, (uint)f.Instances);
+#endif
+                SDL_DrawGPUPrimitives(pass, 6, (uint)f.Instances, 0, 0);
+                DrawCalls++;
+            }
+            if (transCount > 0 && f.TransRunCount == 0)
+            {
+                BindSelected<TSubmission>(pass, translucentPipe, ref f, vx, vy, vw, vh);
+                u.Pass = 1;
+                SDL_PushGPUVertexUniformData(cmd, 0, (IntPtr)uniforms, (uint)sizeof(FrameUniforms));
+#if CUO_DEVTOOLS
+                if (typeof(TSubmission) != typeof(OrdinaryDraw)) LandSubmissionCheck.Draw(this, in f, in u, (uint)transCount);
+#endif
+                SDL_DrawGPUPrimitives(pass, 6, (uint)transCount, 0, 0);
+                DrawCalls++;
+            }
+            else if (transCount > 0)
+            {
+                // effect blends: one draw per run, its first list entry passed as TransBase (SV_InstanceID restarts at 0;
+                // first_instance isn't portable with it)
+                u.Pass = 1;
+                IntPtr bound = IntPtr.Zero;
+                for (int r = 0; r < f.TransRunCount; r++)
+                {
+                    var run = f.TransRuns[r];
+                    int count = Math.Min(run.Count, transCount - run.Start);
+                    if (count <= 0) continue;
+                    var pipe = run.Blend == InstanceBlend.Normal ? translucentPipe : (typeof(TSubmission) == typeof(LandDraw) ? LandBlendPipeline(format, run.Blend, geo) : BlendPipeline(format, run.Blend, geo));
+                    if (pipe != bound) { BindSelected<TSubmission>(pass, pipe, ref f, vx, vy, vw, vh); bound = pipe; }
+                    u.TransBase = TransBase + (uint)run.Start;
+                    SDL_PushGPUVertexUniformData(cmd, 0, (IntPtr)uniforms, (uint)sizeof(FrameUniforms));
+#if CUO_DEVTOOLS
+                    if (typeof(TSubmission) != typeof(OrdinaryDraw)) LandSubmissionCheck.Draw(this, in f, in u, (uint)count);
+#endif
+                    SDL_DrawGPUPrimitives(pass, 6, (uint)count, 0, 0);
+                    DrawCalls++;
+                }
+            }
+            SDL_EndGPURenderPass(pass);
+        }
+    }
+
+    void Bind(IntPtr pass, IntPtr pipeline, ref FrameInput f, int vx, int vy, int vw, int vh)
     {
         SDL_BindGPUGraphicsPipeline(pass, pipeline);
-#if CUO_DEVTOOLS
-        LandSubmissionCheck.Bound(this, pipeline, in f, sampleSurface);
-#endif
         var vp = new SDL_GPUViewport { x = vx, y = vy, w = vw, h = vh, min_depth = 0, max_depth = 1 };
         SDL_SetGPUViewport(pass, in vp);
         var sc = new SDL_Rect { x = vx, y = vy, w = vw, h = vh };
         SDL_SetGPUScissor(pass, in sc);
         Span<IntPtr> bufs = stackalloc IntPtr[3] { InstanceBuffer, _frameTableBuf, _pageTableBuf };
         SDL_BindGPUVertexStorageBuffers(pass, 0, bufs, 3);
-#if CUO_DEVTOOLS
-        LandSubmissionCheck.Storage(this, in f, 0, bufs);
-#endif
-        if (_landClipFrame) BindLandResources(ref f, pass, sampleSurface);
         Span<SDL_GPUTextureSamplerBinding> samp = stackalloc SDL_GPUTextureSamplerBinding[3];
         samp[0] = new SDL_GPUTextureSamplerBinding { texture = f.Pages.Texture, sampler = ForcePoint && !f.LinearFilter ? _samplerPoint : _samplerLinear }; // sharp-bilinear in the shader when scale >= 1
         samp[1] = new SDL_GPUTextureSamplerBinding { texture = _hueTex, sampler = _samplerHue };
         samp[2] = new SDL_GPUTextureSamplerBinding { texture = f.AnimPages?.Texture ?? _dummyAnimTex, sampler = _samplerHue }; // Load only
         SDL_BindGPUFragmentSamplers(pass, 0, samp, 3);
-#if CUO_DEVTOOLS
-        LandSubmissionCheck.Samplers(this, in f, 0, samp);
-#endif
         Span<IntPtr> fbufs = stackalloc IntPtr[1] { _paletteBuf };
         SDL_BindGPUFragmentStorageBuffers(pass, 0, fbufs, 1);
     }

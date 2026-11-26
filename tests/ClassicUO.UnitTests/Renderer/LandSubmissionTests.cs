@@ -164,34 +164,51 @@ public class LandSubmissionTests
         yield return new object[] { "client", "GameScene", "RecordLandSurface", "SetLandClip" };
         yield return new object[] { "client", "RenderLists", "DrawLandSurface", "SurfaceSubmitted" };
         yield return new object[] { "client", "GameScene", "DrawWorldGpu", "SubmitLandRecording" };
-        yield return new object[] { "client", "GpuWorldRenderer", "DrawObject", "StampLandAnchors" };
+        yield return new object[] { "client", "GpuWorldRenderer", "DrawLandObject", "StampLandAnchors" };
         yield return new object[] { "gpu", "Renderer", "RenderFrame", "PrepareLandClip" };
         yield return new object[] { "gpu", "Renderer", "RenderFrame", "DrawLandPasses" };
         yield return new object[] { "gpu", "Renderer", "RenderFrame", "UploadLandAnchors" };
-        yield return new object[] { "gpu", "Renderer", "Bind", "BindLandResources" };
-        yield return new object[] { "gpu", "Renderer", "Bind", "Bound" };
+        yield return new object[] { "gpu", "Renderer", "BindLand", "BindLandResources" };
+        yield return new object[] { "gpu", "Renderer", "BindLand", "Bound" };
         yield return new object[] { "gpu", "Renderer", "BindLandResources", "SDL_BindGPUFragmentSamplers" };
         yield return new object[] { "gpu", "Renderer", "BindLandResources", "SDL_BindGPUVertexStorageBuffers" };
         yield return new object[] { "gpu", "Renderer", "BindLandResources", "Storage" };
         yield return new object[] { "gpu", "Renderer", "BindLandResources", "Samplers" };
-        yield return new object[] { "gpu", "Renderer", "RenderFrame", "Draw" };
+        yield return new object[] { "gpu", "Renderer", "DrawObjects", "Draw" };
         yield return new object[] { "gpu", "Renderer", "DrawLand", "Draw" };
-        yield return new object[] { "batch", "UltimaBatcher2D", "DrawRange", "BeginRange" };
-        yield return new object[] { "batch", "UltimaBatcher2D", "InternalDraw", "Draw" };
-        yield return new object[] { "batch", "UltimaBatcher2D", "DrawDirectIndexed", "Bound" };
-        yield return new object[] { "batch", "UltimaBatcher2D", "PushSprite", "Queued" };
-        yield return new object[] { "batch", "UltimaBatcher2D", "AddSprite", "Queued" };
+        yield return new object[] { "batch", "UltimaBatcher2D", "DrawRangeLand", "BeginRange" };
+        yield return new object[] { "batch", "UltimaBatcher2D", "InternalDrawLand", "Draw" };
+        yield return new object[] { "batch", "UltimaBatcher2D", "DrawDirectIndexedLand", "Bound" };
+        yield return new object[] { "batch", "LandQueueCheck", "CapturePending", "Queued" };
+        yield return new object[] { "batch", "UltimaBatcher2D", "EndLandAnchor", "CapturePending" };
         yield return new object[] { "gpu", "Renderer", "BindLandResources", "PushLandUniforms" };
         yield return new object[] { "gpu", "Renderer", "PushLandUniforms", "SDL_PushGPUVertexUniformData" };
         yield return new object[] { "gpu", "Renderer", "PushLandUniforms", "Uniforms" };
         yield return new object[] { "gpu", "Renderer", "UploadLandAnchors", "SDL_UploadToGPUBuffer" };
         yield return new object[] { "gpu", "Renderer", "UploadLandAnchors", "AnchorUpload" };
-        yield return new object[] { "batch", "UltimaBatcher2D", "CopyBatchSprite", "Queued" };
-        yield return new object[] { "batch", "UltimaBatcher2D", "DrawRange", "Upload" };
+        yield return new object[] { "batch", "LandQueueCheck", "EndObject", "CapturePending" };
+        yield return new object[] { "batch", "UltimaBatcher2D", "DrawRangeLand", "Upload" };
         yield return new object[] { "client", "GameScene", "RecordLandSurface", "Objects" };
         yield return new object[] { "client", "GameScene", "DrawWorld", "Begin" };
-        yield return new object[] { "batch", "UltimaBatcher2D", "InternalDraw", "Bound" };
+        yield return new object[] { "batch", "UltimaBatcher2D", "InternalDrawLand", "Bound" };
         yield return new object[] { "batch", "LandQueueCheck", "Bound", "MatchesPhase" };
+        yield return new object[] { "client", "GameScene", "EmitLegacyItemRuns", "BeginObject" };
+        yield return new object[] { "client", "GameScene", "EmitLegacyItemRuns", "EndObject" };
+        yield return new object[] { "batch", "UltimaBatcher2D", "EndLandBatch", "SubmitLandBatchRecording" };
+        yield return new object[] { "batch", "UltimaBatcher2D", "SubmitLandBatchRecording", "ReplayLand" };
+        yield return new object[] { "batch", "UltimaBatcher2D", "FlushInstancesChecked", "InstanceUpload" };
+        yield return new object[] { "batch", "UltimaBatcher2D", "DrawInstancesChecked", "Bound" };
+        yield return new object[] { "batch", "UltimaBatcher2D", "DrawResidentInstancesChecked", "Bound" };
+        yield return new object[] { "batch", "LandQueueCheck", "Object", "BeginObservation" };
+        yield return new object[] { "batch", "LandQueueCheck", "EndObject", "EndObservation" };
+        yield return new object[] { "batch", "LandQueueCheck", "Flush", "InstanceQueued" };
+        yield return new object[] { "batch", "LandQueueCheck", "Flush", "FlushInstancesChecked" };
+        yield return new object[] { "batch", "LandQueueCheck", "Queued", "RecordedState" };
+        yield return new object[] { "client", "EffectSpriteSink", "DrawLegacy", "Flush" };
+        yield return new object[] { "client", "EffectSpriteSink", "DrawLightning", "Flush" };
+        yield return new object[] { "client", "GameScene", "DrawLegacyResidentSlice", "DrawResidentInstancesChecked" };
+        yield return new object[] { "client", "GameScene", "DrawWorld", "BeginLandBatch" };
+        yield return new object[] { "client", "GameScene", "DrawWorld", "EndLandBatch" };
     }
 
     [Theory]
@@ -208,7 +225,8 @@ public class LandSubmissionTests
             .Where(m => m.HasBody).ToArray();
         Assert.NotEmpty(methods);
         int expected = owner == "RecordLandSurface" && hook == "SetLandClip" ? 2 :
-            owner == "RenderFrame" && hook == "Draw" ? 3 : 1;
+            owner == "DrawObjects" && hook == "Draw" ? 3 :
+            owner == "DrawInstancesChecked" && hook == "Bound" ? 2 : 1;
         int Calls() => methods.Sum(m => m.Body.Instructions.Count(i => i.Operand is MethodReference called && called.Name == hook && (hook != "Begin" || called.DeclaringType.Name == "LandQueueCheck")));
         Assert.Equal(expected, Calls());
         // Remove each call site separately, including either of the two SetLandClip roles.

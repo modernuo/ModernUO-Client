@@ -12,6 +12,7 @@ public sealed unsafe partial class Renderer
     internal static class LandSubmissionCheck
     {
         static readonly string Control = Environment.GetEnvironmentVariable("CUO_LAND_CLIP_CHECK");
+        internal static bool Enabled => On;
         static readonly bool On = Control == "every" || int.TryParse(Control, out int n) && n > 0;
         static readonly int Period = Control == "every" ? 1 : int.TryParse(Control, out int n) && n > 1 ? n : 300;
         static Dictionary<IntPtr, Policy> Policies;
