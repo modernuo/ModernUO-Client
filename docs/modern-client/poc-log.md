@@ -10284,3 +10284,47 @@ PowerShell before agent-rules was loaded; subsequent commands used Bash. No Mode
 - Both Release variants build: dev 20 warnings/0 errors, nodev 38 warnings/0 errors. Full ClassicUO suite ran once: 9766 passed, 10 failed, 12 skipped (9788 total, 4m44s). Nine parity fixtures lacked CoT's scene context; fixed in test-only `95beaedd0`. One guard classified LegacyItemCache.TileCheck as diagnostic; exact production classification plus a nearby-type rejection regression in test-only `da24b96e8`. Final affected scope: 217 passed/6 parked skips/0 failed, including every failed case and the release guard. Separate guard scope: 33/33. No green full-suite rerun claimed. Converter suite once: 167 passed/1 skipped/0 failed. All 48 write-site budget cases passed; neither allowlist regenerated. Sequential agentnice and 8 GiB heap cap throughout.
 - NativeAOT dev/nodev and JIT dev integration artifacts, clean source stamps and hashes are recorded in the external integration report. Nodev safety and JIT/native allocation faults are required by the consolidated batch. No client run, bench job or push. Device pixels, effects-off Legacy guard, allocation/GC and timing acceptance remain pending coordinator work; existing parked full-X/saturated opaque probes remain parked.
 - Accepted costs: no integration instance/uniform growth or added persistent buffers. Exact-key shader classification adds unmeasured per-vertex work; inherited feature buffers, provisional art ceilings/replacement reserve/candidate targets and conservative retry costs remain as documented. No performance claim. Perf opportunities: none newly established beyond the branch handoffs.
+
+## 2026-11-26 — land-surface clipping phase 1; Legacy cost decision required
+
+- Branch `bg/land-clip`, base and inspected code HEAD `4def78d34c5e646b5b3e31d23c21c320be64e9e1`
+  (`wave/w1126`). Wrote the requested external `cuo-poc-state/plans/land-clip-design.md` and
+  `cuo-poc-state/measure/batch-next/needs.md`. No code/shader/settings change. Phase 2 stopped under
+  the user's explicit condition: Legacy needs a product trade-off for extra passes/target memory.
+- Recommendation: independent sampled land surface, keeping original object hardware depth and
+  option A/shadow/mount order unchanged; no new fragment depth output. Varying shared hardware
+  sprite depth is unsafe for object/object order. A shader discard added to the existing shared
+  land depth cannot reveal pixels the old land test already rejected. Preserve baseline land
+  rejection separately for above-land/unaffected draws, then use object-only main hardware depth.
+- Read-only builder review caught GPU mixed land/object opaque ties: unlike Legacy, GPU is not
+  globally land-first. The design now retains original winning-land invocation ordinals and tests
+  equal quantized depths against original object ordinals. Scalar land depth alone is insufficient.
+  Legacy D24 quantization and all device comparisons remain feasibility gates, not parity claims.
+- Conditional cost model: two extra land raster passes, clears/transitions/color preservation and
+  one visibility fetch per object fragment; loss of land early rejection can add fill work. Legacy
+  conservative retained targets 16 bytes/world pixel: 16.0 MiB 1366x768, 31.6 MiB 1080p, 126.6 MiB
+  4K/client. GPU baseline ordinal adds four bytes/pixel: 20.0/39.6/158.2 MiB. Driver alignment,
+  candidate overlap and MSAA are additional. None of these costs is accepted or measured yet;
+  runtime cost of this docs-only delivery is zero.
+- Shadow boundary: `bg/shadow-order` owns routing, ground-footprint shadow depth and object tests;
+  this design owns land-only targets. Shadows retain baseline land rejection until coordinated
+  integration, never become height producers, and keep the own-body bias. Combined four-state
+  switch needs, capped correctness/alloc arms and parked paired timings are recorded for the
+  coordinator. No builder job submissions or client launch.
+- Proposed eligibility protects above/at-land draws; below-anchor mesh height selects geometric
+  cutting. Equality/EA reference interpretation remains an owner question, especially the farmland
+  rainbow at Felucca 1227,1729 viewed from 1227,1724. Record actual mesh/particle heights, plus
+  lowered item/mobile and above-ground controls, before judging the repro.
+- Verification: source/path and document checks only; no builds or tests because phase 2 did not
+  start. No device, allocation, timing or EA parity result claimed. No merge/push, pack/ModernUO
+  change, write-site budget regeneration, scratch binaries or background client process. Initial
+  rules read used default PowerShell before the Bash-only rule was known; subsequent shell work
+  used Bash. No denied tool calls.
+- Accepted costs: none. Open decision: accept the Legacy target/pass cost (proposed opt-in High
+  rollout) or explicitly reduce scope to GPU first; confirm equality and future GEO/MSAA support.
+- Perf opportunities (inspection estimates only): **compact land-only GPU draw ranges**,
+  `src/Uo.Render/Shaders/sprite.hlsl:269`, avoid searching/filtering mixed static instances in added
+  land passes; **share sequential depth scratch / fold baseline MRT**, `src/Uo.Render/Renderer.cs:606`
+  and `src/ClassicUO.Renderer/RenderTargets.cs:98`, potentially save one depth allocation and/or
+  land replay after backend/precision proof. These are conditional implementation opportunities,
+  not unrelated optimizations or measured benefits.
