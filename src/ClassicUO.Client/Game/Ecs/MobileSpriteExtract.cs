@@ -184,6 +184,8 @@ namespace ClassicUO.Game
             Select(e, in data, x, y, depth);
             // DrawLegacy holds the previous complete look if this selection still awaits atlas frames.
             if (_atlasMiss && previous && HoldLook(cache)) return cache.LegacyEntries.AsSpan(0, cache.LegacyCount);
+            if (_atlasMiss && !previous && cache != null && LookPrefetch.Enabled && FirstSightWait(cache))
+                _selCount = 0;
             return default;
         }
 
