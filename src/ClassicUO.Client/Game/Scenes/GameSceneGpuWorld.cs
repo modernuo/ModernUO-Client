@@ -508,7 +508,7 @@ namespace ClassicUO.Game.Scenes
             }
 
             int deferred = _renderLists.DrawDeferredRenderLists(batcher, _maxGroundZ, gpu);
-            EffectMobileFrame.Current = null;
+            EffectMobileFrame.End();
 
             if (_gpuItemCheckSame)
             {

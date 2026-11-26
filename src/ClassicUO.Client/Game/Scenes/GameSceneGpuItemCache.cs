@@ -1446,7 +1446,7 @@ namespace ClassicUO.Game.Scenes
             finally
             {
                 gpu.Probe = false;
-                EffectMobileFrame.Current = null;
+                EffectMobileFrame.End();
                 gpu.RecordFallbacks = false;
                 gpu.ProbeViews = null;
                 AnimationGroupRules.RollMode = 0;

@@ -52,6 +52,16 @@ internal sealed class EffectMobileFrame
         Current = this;
     }
 
+    internal static void End()
+    {
+        var frame = Current;
+        Current = null;
+        if (frame == null) return;
+        // Snapshots retain capacity, not mobiles (and their world), after the draw completes.
+        Array.Clear(frame._mobiles, 0, frame._mobileCount);
+        frame._mobileCount = 0;
+    }
+
     private static void Add<T>(ref T[] buffer, ref int count, T value)
     {
         if (count == buffer.Length)
@@ -64,15 +74,32 @@ internal sealed class EffectMobileFrame
         buffer[count++] = value;
     }
 
-    internal void AddMobile(Mobile mobile, float depth, GpuWorldRenderer gpuRenderer)
+    // Identity belongs to this active draw only; another mobile with the same serial is not prepared.
+    internal bool IsPrepared(Mobile mobile)
     {
-        foreach (var seen in Mobiles) if (ReferenceEquals(seen, mobile)) return;
-        if (mobile.IsDestroyed || !mobile.AllowedToDraw || !MobileEntityLookup.TryGet(mobile, out var entity)) return;
+        if (!ReferenceEquals(Current, this)) return false;
+        foreach (var seen in Mobiles) if (ReferenceEquals(seen, mobile)) return true;
+        return false;
+    }
+
+    // Preparation and both draw sinks share one update boundary. Read the row afresh because
+    // another mobile's dirty-tag removal may have moved component storage since preparation.
+    internal static EcsRow ReadAnimation(Mobile mobile, Friflo.Engine.ECS.Entity entity)
+    {
         var data = EcsRead.Row(entity);
+        if (Current?.IsPrepared(mobile) == true) return data;
         bool dirty = MobileAnimationSystem.TakeDirty(entity, in data);
         if (dirty) data = EcsRead.Row(entity);
         mobile.World.Ecs.Animation.UpdateInPlace(mobile.World, mobile, entity, in data, dirty,
             ref data.Get<AnimationState>(), ref data.Get<MobileRenderState>());
+        return data;
+    }
+
+    internal void AddMobile(Mobile mobile, float depth, GpuWorldRenderer gpuRenderer)
+    {
+        foreach (var seen in Mobiles) if (ReferenceEquals(seen, mobile)) return;
+        if (mobile.IsDestroyed || !mobile.AllowedToDraw || !MobileEntityLookup.TryGet(mobile, out var entity)) return;
+        var data = ReadAnimation(mobile, entity);
         var anims = Client.Game.UO.FileManager.Animations;
         Add(ref _mobiles, ref _mobileCount, mobile);
         if (gpuRenderer != null)

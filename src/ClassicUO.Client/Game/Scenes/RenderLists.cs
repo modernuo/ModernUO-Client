@@ -398,7 +398,7 @@ namespace ClassicUO.Game.Scenes
                     GoldenCapture.EndLegacy(batcher);
 #endif
                     LegacySpriteSink.EndFrame();
-                    EffectMobileFrame.Current = null;
+                    EffectMobileFrame.End();
                 }
             }
             finally
@@ -414,7 +414,7 @@ namespace ClassicUO.Game.Scenes
 
         internal void PrepareEffectMobileOrder(List<Chunk> chunks, sbyte maxZ, int offX, int offY, GpuWorldRenderer gpu, uint cameraKey)
         {
-            EffectMobileFrame.Current = null;
+            EffectMobileFrame.End();
             if (!EffectMobileFrame.Needed) return;
             bool effects = _effects.Count != 0;
             foreach (var obj in _transparentObjects) effects |= obj is GameEffect;

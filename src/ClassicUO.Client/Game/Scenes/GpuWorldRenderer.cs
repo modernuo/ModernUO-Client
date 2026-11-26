@@ -656,21 +656,11 @@ namespace ClassicUO.Game.Scenes
             MobileSpriteExtract extract = ecs.MobileExtract;
             int posX = mobile.RealScreenPosition.X, posY = mobile.RealScreenPosition.Y;
 
-            // e was looked up above (mirrored, with AnimationState) and the mobile is not destroyed: Update(world, mobile)'s checks.
-            // E5: the update works on the entity's own state, which the extract then reads without more lookups.
-            // One record read serves the tag and both components (as ItemSpriteInput.ReadRecord); taking the tag moves the
-            // entity, which invalidates the row and every ref taken from it, so it is read again after a take.
-            ClassicUO.Ecs.EcsRow data = ClassicUO.Ecs.EcsRead.Row(e);
-            bool dirty = MobileAnimationSystem.TakeDirty(e, in data);
-
-            if (dirty)
-            {
-                data = ClassicUO.Ecs.EcsRead.Row(e);
-            }
-
+            // Reuse the effect prepass's sampled animation for this exact mobile in the active
+            // draw; uncached random actions must not be selected again after collecting strips.
+            ClassicUO.Ecs.EcsRow data = EffectMobileFrame.ReadAnimation(mobile, e);
             ref ClassicUO.Ecs.AnimationState state = ref data.Get<ClassicUO.Ecs.AnimationState>();
             ref ClassicUO.Ecs.MobileRenderState render = ref data.Get<ClassicUO.Ecs.MobileRenderState>();
-            ecs.Animation.UpdateInPlace(world, mobile, e, data, dirty, ref state, ref render);
 
             mobile.DrawAura(batcher, posX, posY, depth);
             extract.Begin(_pack, _offsetX, _offsetY);
