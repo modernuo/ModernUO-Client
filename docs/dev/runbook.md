@@ -555,8 +555,20 @@ SDL_GPU backend, where native color/depth attachments can be validated; D3D11/Op
 before attempting the extra target. The saved preference is retained. Allocation failures cache
 the complete reason until the switch is toggled off. Off binds no surface and uses the original
 shader entry points. No empty-candidate pass shortcut is enabled. Preparation and cleanup are
-gated at world boundaries, but shared per-sprite and flush paths still read the land flag; the
-strict requirement of no additional inactive work remains open.
+gated at world boundaries. Value-type submission specializations select ordinary, land and
+explicitly checked loops there; inactive sprites and binds call the original methods directly.
+Ordinary batcher quad/instance/resident code, Flush and End contain no land hooks. Active
+EndLandClip performs teardown outside ordinary End. Active blend pipelines have their own cache.
+
+Active Legacy transient groups record after mesh submission, stamp physical anchors across all
+recorded state segments, then use a separate replay entry before the land technique is disabled.
+GPU overlays reuse their existing deferred recorder. Failed owned recordings are dropped and
+replay restores saved state in finally. Recording retains two vertex/texture queues and two segment
+lists: about 400 bytes per peak recorded sprite across both queues, or 9.54 MiB at 25,000 sprites
+before capacity rounding. The incremental cost depends on the ordinary batcher's peak capacity;
+the queues stay cached on the batcher after disabling the switch. State capture/replay also adds
+active CPU work. Gameplay allocation and paired timing acceptance
+remain device gates.
 
 Developer checker `CUO_LAND_CLIP_CHECK=1|every|N` prints `[land-clip-check]` summaries (first frame,
 then every 300 frames, every frame, or N frames respectively). Contained Conditional hooks compare
@@ -566,6 +578,12 @@ bytes and non-land instances supplement the command reference. Legacy records em
 before q stamping and compares actual upload slices, textures and independent object policies;
 mesh runs are compared with their source ranges. Separate land/surface/object phases require the
 completed surface during object draws. GEO is unsupported and skips the key-mode queue invariant.
+Explicitly checked inactive Legacy frames keep real instance and resident submissions. A retained
+observer uses the existing capture hook to flush checked object boundaries; separate checked upload
+and binding entries inspect their actual arguments. A capture that requires quads keeps that policy.
+Gumps, weather and selection use checked recordings, with reference state from each emission segment.
+Checking may split batches and must remain off during performance acceptance. Checker hooks and
+mode tests are absent from ordinary entries; native driver and pixel parity remain device gates.
 No extract, animation or RNG replay occurs. Hook mutation tests remove each essential compiled
 call site separately, including both recording and object SetLandClip roles. Artifact tests follow
 the SPIR-V surface fetch through epsilon comparison to fragment rejection. Counts describe
