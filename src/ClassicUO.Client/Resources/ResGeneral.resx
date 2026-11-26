@@ -521,4 +521,19 @@ Ultima Online?</value>
   <data name="DefaultProfileSet" xml:space="preserve">
     <value>Current profile has been set as the default for new characters.</value>
   </data>
+  <data name="LoadingCompatibility" xml:space="preserve"><value>Loading Compatibility rendering…</value></data>
+  <data name="LoadingGpuArt" xml:space="preserve"><value>Loading GPU rendering…</value></data>
+  <data name="ArtFallbackAllowance" xml:space="preserve"><value>Switched to Compatibility rendering because this view exceeded the GPU art cache allowance.</value></data>
+  <data name="ArtFallbackAllocation" xml:space="preserve"><value>Switched to Compatibility rendering because the GPU art cache could not allocate more memory.</value></data>
+  <data name="ArtFallbackTimeout" xml:space="preserve"><value>Switched to Compatibility rendering because GPU art recovery took too long.</value></data>
+  <data name="ArtFallbackUnsupported" xml:space="preserve"><value>Switched to Compatibility rendering because this view requires an unsupported world draw.</value></data>
+  <data name="ArtStatusAllowance" xml:space="preserve"><value>Compatibility: GPU art allowance exceeded</value></data>
+  <data name="ArtStatusAllocation" xml:space="preserve"><value>Compatibility: GPU art allocation failed</value></data>
+  <data name="ArtStatusTimeout" xml:space="preserve"><value>Compatibility: GPU art recovery timed out</value></data>
+  <data name="ArtStatusUnsupported" xml:space="preserve"><value>Compatibility: world draw unsupported</value></data>
+  <data name="ArtStatusRecovered" xml:space="preserve"><value>GPU: art demand recovered</value></data>
+  <data name="ArtStatusGpu" xml:space="preserve"><value>Active renderer: GPU</value></data>
+  <data name="ArtStatusCompatibility" xml:space="preserve"><value>Active renderer: Compatibility</value></data>
+  <data name="ArtFallbackChanged" xml:space="preserve"><value>Switched to Compatibility rendering while applying the new GPU art cache allowance.</value></data>
+  <data name="ArtStatusChanged" xml:space="preserve"><value>Compatibility: applying GPU art allowance</value></data>
 </root>

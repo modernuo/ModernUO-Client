@@ -61,6 +61,12 @@ namespace ClassicUO.Game.Scenes
         }
 
         public WorldRenderer World => _world;
+        internal static long ArtSteadyBytes => GraphicsTiers.Detect(Settings.GlobalSettings) switch
+        {
+            QualityTier.Low => ArtAllowance.LowSteadyBytes,
+            QualityTier.High => ArtAllowance.HighSteadyBytes,
+            _ => ArtAllowance.MediumSteadyBytes
+        };
 
         private DynamicResidency _residency;
 
@@ -140,6 +146,8 @@ namespace ClassicUO.Game.Scenes
 
         /// <summary>Dynamic instances not drawn because a frame had more than WorldOptions.MaxDynamic (cumulative).</summary>
         public long DynamicDropped { get; private set; }
+        private long _droppedAtBegin;
+        public bool FrameDropped => DynamicDropped != _droppedAtBegin || (_world?.OverridesDropped ?? 0) != 0 || (_world?.Chunks.OutOfGpuSpace ?? false);
 
         /// <summary>Null when FNA3D is not on the SDL_GPU driver or the pack can't be opened (<paramref name="error"/> says
         /// why). There is no Legacy fallback: the caller reports the error and exits (GpuDeviceLost.FailWorldSetup).</summary>
@@ -279,16 +287,21 @@ namespace ClassicUO.Game.Scenes
                     // Grow on demand (memory per client, several clients at once): the anim pages and instance buffer
                     // start at 32 layers (32 MiB) and 256k instances (8 MiB) and double at 75% occupancy up to 256 anim
                     // layers (256 MiB; 128 until gpu-popin round 6, which a crowd after the all-bodies tour overran) and 2M
-                    // instances (64 MiB), which the large scene still reaches. The art pages start at
-                    // their ceiling, 24 layers (256 MiB): every login filled 12 by frame 15 (GrowthPolicy.ArtLayersStart).
-                    // CUO_GPU_GROW=0 starts at the ceilings (the old fixed sizes, for A/B).
-                    Layers = GrowOnDemand ? GrowthPolicy.ArtLayersStart : GrowthPolicy.ArtLayersMax,
-                    LayersMax = GrowthPolicy.ArtLayersMax,
+                    // instances (64 MiB), which the large scene still reaches. Art starts at 24 or the admitted byte floor;
+                    // gpu_art_starvation uses per-client tier allowances. CUO_GPU_GROW=0 starts at admitted ceilings.
+                    Layers = Settings.GlobalSettings.GpuArtStarvation && !GrowOnDemand ? ArtAllowance.ValidatedLayerLimit : GrowthPolicy.ArtLayersStart,
+                    LayersMax = Settings.GlobalSettings.GpuArtStarvation ? ArtAllowance.ValidatedLayerLimit : GrowthPolicy.ArtLayersMax,
+                    ArtSteadyBytes = ArtSteadyBytes,
+                    ArtSafetyEnabled = Settings.GlobalSettings.GpuArtStarvation,
+                    ArtReserveBytes = ArtAllowance.TransientReserveBytes,
                     AnimLayers = GrowOnDemand ? GrowthPolicy.AnimLayersStart : GrowthPolicy.AnimLayersMax,
                     AnimLayersMax = GrowthPolicy.AnimLayersMax,
                     InstanceCapacity = GrowOnDemand ? GrowthPolicy.InstancesStart : GrowthPolicy.InstancesMax,
                     InstanceCapacityMax = GrowthPolicy.InstancesMax
                 };
+#if CUO_DEVTOOLS
+                Diagnostics.ArtStarvationControls.Configure(options);
+#endif
 
                 _pack.LandRemap = null;
                 _landSeason = (Season)0xFF;
@@ -313,6 +326,7 @@ namespace ClassicUO.Game.Scenes
         public void BeginFrame()
         {
             LateOpaqueFirst = false;
+            _droppedAtBegin = DynamicDropped;
             _dynamicCount = 0;
             _object = null;
             _geo = DepthModel.On;
@@ -876,8 +890,9 @@ namespace ClassicUO.Game.Scenes
             }
             else
             {
-                sp = _pack.Sprites[packRef];
-                page = sp.Page;
+                bool texmap = (packRef & PackSpriteMap.Texmap) != 0;
+                sp = texmap ? _pack.Texmaps[packRef & ~PackSpriteMap.Texmap] : _pack.Sprites[packRef];
+                page = (texmap ? _pack.TexPageBase : 0) + sp.Page;
             }
 
             if (!sp.Present)
@@ -1009,87 +1024,95 @@ namespace ClassicUO.Game.Scenes
                 return false;
             }
 
-            _world.RingPrefetch = Map.Map.RingPrefetch;
-            _world.Prepare(in camera);
-#if CUO_DEVTOOLS
-            GoldenCapture.EndGpu(DynamicInstances);
-#endif
-
-            // Ties at equal depth go to the first instance drawn; ClassicUO's painter order gives them to the last one.
-            int n = Math.Min(_dynamicCount, _world.DynamicBuffer.Length);
-            var dst = _world.DynamicBuffer;
-
-            if (n < _dynamicCount)
+            try
             {
-                if (DynamicDropped == 0)
+                _world.RingPrefetch = Map.Map.RingPrefetch;
+                _world.Prepare(in camera);
+    #if CUO_DEVTOOLS
+                GoldenCapture.EndGpu(DynamicInstances);
+    #endif
+
+                // Ties at equal depth go to the first instance drawn; ClassicUO's painter order gives them to the last one.
+                int n = Math.Min(_dynamicCount, _world.DynamicBuffer.Length);
+                var dst = _world.DynamicBuffer;
+
+                if (n < _dynamicCount)
                 {
-                    Log.Warn($"GPU world: {_dynamicCount} dynamic instances, capacity {n}; the rest are not drawn");
+                    if (DynamicDropped == 0)
+                    {
+                        Log.Warn($"GPU world: {_dynamicCount} dynamic instances, capacity {n}; the rest are not drawn");
+                    }
+
+                    DynamicDropped += _dynamicCount - n;
                 }
 
-                DynamicDropped += _dynamicCount - n;
-            }
+                for (int i = 0; i < n; i++)
+                {
+                    dst[i] = _dynamic[_dynamicCount - 1 - i];
+                }
 
-            for (int i = 0; i < n; i++)
+                _world.DynamicCount = n;
+                _world.LateOpaqueFirst = LateOpaqueFirst;
+
+                bool ok = streamOnly
+                    ? _world.Stream()
+                    : _world.Render(texture, (uint)target.Width, (uint)target.Height, GpuTextureFormat.SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, false);
+
+                if (_world.Renderer.SubmitFailures > 0)
+                {
+                    // e.g. VK_ERROR_DEVICE_LOST; GameController exits at the end of the frame
+                    GpuDeviceLost.Report("GPU world submit", _world.Renderer.LastSubmitError);
+                }
+
+                LogLoad();
+
+                if (_world.Renderer.TranslucentGrowths != _loggedGrowths)
+                {
+                    _loggedGrowths = _world.Renderer.TranslucentGrowths;
+                    Log.Info($"GPU world: translucent list grown to {_world.Renderer.MaxTranslucent} entries");
+                }
+
+                if (_world.GrowthEvents != _loggedArrayGrowths)
+                {
+                    // grow on demand (CUO_GPU_GROW): one line per step, with the step's main-thread time
+                    _loggedArrayGrowths = _world.GrowthEvents;
+                    Log.Info($"GPU world: grown at frame {_world.Frame}: {_world.GrowthSummary()}");
+                }
+
+                if (BakeJob.TileMismatches != _loggedTileMismatches)
+                {
+                    // the out-of-range tint's tile reconstruction disagreed with the bake (never expected)
+                    _loggedTileMismatches = BakeJob.TileMismatches;
+                    Log.Warn($"GPU world: {_loggedTileMismatches} baked instances with a wrong reconstructed tile");
+                }
+
+                if (_world.OverridesDropped > 0 && Time.Ticks >= _nextDropLog)
+                {
+                    // the override hash or pending list, or the translucent list at its limit, was full: sprites may be missing
+                    _nextDropLog = Time.Ticks + 10000;
+                    Log.Warn($"GPU world: {_world.OverridesDropped} overrides or translucent entries dropped this frame");
+                }
+
+                if (DevBench.Enabled && Time.Ticks >= _nextStatsLog)
+                {
+                    _nextStatsLog = Time.Ticks + 5000;
+                    var w = _world;
+                    Log.Trace(
+                        $"GPU world: {w.ChunkCount} chunks, {w.Instances} baked + {w.DynamicDrawn} dynamic instances, {w.Renderer.DrawCalls} draws; overrides {w.OverridesApplied} applied, " +
+                        $"{w.OverridesMissed} missed, {w.OverridesDropped} dropped; dynamic dropped {DynamicDropped}; translucent {w.TranslucentCount} (baked {w.BakedTranslucentCount}, cot ring {w.CotRingCount}); capture fallbacks {CaptureFallbacks}; " +
+                        $"pages {w.Pages.ResidentCount}/{w.Pages.Layers} resident, {w.Pages.MissingVisible} missing, {w.Pages.TotalUploads} uploads, {w.Pages.Evictions} evictions" +
+                        (w.AnimPages != null ? $"; anim pages {w.AnimPages.ResidentCount}/{w.AnimPages.Layers}, {w.AnimPages.MissingVisible} missing, {w.AnimPages.TotalUploads} uploads, {w.AnimPages.Evictions} evictions" : "") +
+                        $"; chunks ready {w.Chunks.ReadyChunks} pending {w.Chunks.PendingChunks} missing near view {w.Chunks.MissingNear}; settled {w.Settled}, visible ready {w.VisibleReady}" +
+                        $"; instances used {w.Chunks.Alloc.Used}/{w.Chunks.Alloc.Capacity}" + StagingDetail(w));
+                }
+
+                return ok;
+            }
+            catch (GpuFenceException ex)
             {
-                dst[i] = _dynamic[_dynamicCount - 1 - i];
+                GpuDeviceLost.Report("GPU world copy retirement", ex.Message);
+                return false;
             }
-
-            _world.DynamicCount = n;
-            _world.LateOpaqueFirst = LateOpaqueFirst;
-
-            bool ok = streamOnly
-                ? _world.Stream()
-                : _world.Render(texture, (uint)target.Width, (uint)target.Height, GpuTextureFormat.SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, false);
-
-            if (_world.Renderer.SubmitFailures > 0)
-            {
-                // e.g. VK_ERROR_DEVICE_LOST; GameController exits at the end of the frame
-                GpuDeviceLost.Report("GPU world submit", _world.Renderer.LastSubmitError);
-            }
-
-            LogLoad();
-
-            if (_world.Renderer.TranslucentGrowths != _loggedGrowths)
-            {
-                _loggedGrowths = _world.Renderer.TranslucentGrowths;
-                Log.Info($"GPU world: translucent list grown to {_world.Renderer.MaxTranslucent} entries");
-            }
-
-            if (_world.GrowthEvents != _loggedArrayGrowths)
-            {
-                // grow on demand (CUO_GPU_GROW): one line per step, with the step's main-thread time
-                _loggedArrayGrowths = _world.GrowthEvents;
-                Log.Info($"GPU world: grown at frame {_world.Frame}: {_world.GrowthSummary()}");
-            }
-
-            if (BakeJob.TileMismatches != _loggedTileMismatches)
-            {
-                // the out-of-range tint's tile reconstruction disagreed with the bake (never expected)
-                _loggedTileMismatches = BakeJob.TileMismatches;
-                Log.Warn($"GPU world: {_loggedTileMismatches} baked instances with a wrong reconstructed tile");
-            }
-
-            if (_world.OverridesDropped > 0 && Time.Ticks >= _nextDropLog)
-            {
-                // the override hash or pending list, or the translucent list at its limit, was full: sprites may be missing
-                _nextDropLog = Time.Ticks + 10000;
-                Log.Warn($"GPU world: {_world.OverridesDropped} overrides or translucent entries dropped this frame");
-            }
-
-            if (DevBench.Enabled && Time.Ticks >= _nextStatsLog)
-            {
-                _nextStatsLog = Time.Ticks + 5000;
-                var w = _world;
-                Log.Trace(
-                    $"GPU world: {w.ChunkCount} chunks, {w.Instances} baked + {w.DynamicDrawn} dynamic instances, {w.Renderer.DrawCalls} draws; overrides {w.OverridesApplied} applied, " +
-                    $"{w.OverridesMissed} missed, {w.OverridesDropped} dropped; dynamic dropped {DynamicDropped}; translucent {w.TranslucentCount} (baked {w.BakedTranslucentCount}, cot ring {w.CotRingCount}); capture fallbacks {CaptureFallbacks}; " +
-                    $"pages {w.Pages.ResidentCount}/{w.Pages.Layers} resident, {w.Pages.MissingVisible} missing, {w.Pages.TotalUploads} uploads, {w.Pages.Evictions} evictions" +
-                    (w.AnimPages != null ? $"; anim pages {w.AnimPages.ResidentCount}/{w.AnimPages.Layers}, {w.AnimPages.MissingVisible} missing, {w.AnimPages.TotalUploads} uploads, {w.AnimPages.Evictions} evictions" : "") +
-                    $"; chunks ready {w.Chunks.ReadyChunks} pending {w.Chunks.PendingChunks} missing near view {w.Chunks.MissingNear}; settled {w.Settled}, visible ready {w.VisibleReady}" +
-                    $"; instances used {w.Chunks.Alloc.Used}/{w.Chunks.Alloc.Capacity}" + StagingDetail(w));
-            }
-
-            return ok;
         }
 
         // Scene load time (memory round 3): from the first world frame after a world is built or its facet changes (the

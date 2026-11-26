@@ -11,6 +11,18 @@ namespace ClassicUO.Renderer
         private RenderTarget2D _lightRenderTarget;
         private RenderTarget2D _worldRenderTarget;
         private RenderTarget2D _uiCacheRenderTarget;
+        private RenderTarget2D _candidateWorld, _candidateLight, _savedWorld, _savedLight;
+        private Func<Vector3> _savedLightsHue;
+        private Func<BlendState> _savedLightsBlend;
+        private bool _candidateBound, _candidateOnly;
+        private bool _savedComplete;
+        private bool _savedLoading;
+        private float _savedFade;
+        public bool HasCompleteWorld { get; set; }
+        public bool WorldLoading { get; set; }
+        public int WorldTargetsVersion { get; private set; }
+        public string LastCandidateError { get; private set; }
+        public long WorldCandidateBytes { get; private set; }
 
         private RenderGeometry _geometry;
 
@@ -64,9 +76,20 @@ namespace ClassicUO.Renderer
                 UiTargetsVersion++;
             }
 
-            EnsureSize(graphicsDevice, ref _lightRenderTarget, geometry.WorldWidth, geometry.WorldHeight);
-            EnsureSize(graphicsDevice, ref _worldRenderTarget, geometry.WorldWidth, geometry.WorldHeight,
-                PreserveWorldContents ? RenderTargetUsage.PreserveContents : (RenderTargetUsage?)null);
+            if (!_candidateOnly)
+            {
+                var world = _worldRenderTarget;
+                EnsureSize(graphicsDevice, ref _lightRenderTarget, geometry.WorldWidth, geometry.WorldHeight);
+                EnsureSize(graphicsDevice, ref _worldRenderTarget, geometry.WorldWidth, geometry.WorldHeight,
+                    PreserveWorldContents ? RenderTargetUsage.PreserveContents : (RenderTargetUsage?)null);
+                if (world != _worldRenderTarget) { HasCompleteWorld = false; WorldTargetsVersion++; }
+            }
+            if (_candidateWorld != null && (_candidateWorld.Width != geometry.WorldWidth || _candidateWorld.Height != geometry.WorldHeight))
+            {
+                CancelWorldCandidate();
+                HasCompleteWorld = false;
+                WorldLoading = true;
+            }
 
             // point sampling keeps an integer scale sharp; a fractional one is filtered
             _defaultSamplerState = geometry.IntegerScale ? SamplerState.PointClamp : SamplerState.LinearClamp;
@@ -96,6 +119,91 @@ namespace ClassicUO.Renderer
                     targetUsage
                     );
             }
+        }
+
+        /// <summary>Temporary candidate pair; failure leaves displayed pixels untouched. The host bounds allocation retries.</summary>
+        public bool TryBeginWorldCandidate(GraphicsDevice device)
+        {
+            if (_candidateBound) throw new InvalidOperationException("world candidate already bound");
+            try
+            {
+                using var allocation = FnaResourceAllocation.Begin();
+                EnsureSize(device, ref _candidateWorld, _geometry.WorldWidth, _geometry.WorldHeight, RenderTargetUsage.PreserveContents);
+                EnsureSize(device, ref _candidateLight, _geometry.WorldWidth, _geometry.WorldHeight);
+                if (FnaResourceAllocation.Error != null || !GpuInterop.RenderTargetAllocationValid(_candidateWorld) || !GpuInterop.RenderTargetAllocationValid(_candidateLight))
+                    throw new OutOfMemoryException(FnaResourceAllocation.Error ?? "Incomplete world/light native allocation");
+            }
+            catch (Exception ex)
+            {
+                LastCandidateError = ex.Message;
+                _candidateWorld?.Dispose(); _candidateLight?.Dispose();
+                _candidateWorld = _candidateLight = null;
+                WorldCandidateBytes = 0;
+                return false;
+            }
+            LastCandidateError = null;
+            WorldCandidateBytes = TargetBytes(_candidateWorld) + TargetBytes(_candidateLight);
+            _savedWorld = _worldRenderTarget; _savedLight = _lightRenderTarget;
+            _savedComplete = HasCompleteWorld;
+            _savedLoading = WorldLoading; _savedFade = WorldFade;
+            _savedLightsHue = _lightsHue; _savedLightsBlend = _lightsBlendState;
+            _worldRenderTarget = _candidateWorld; _lightRenderTarget = _candidateLight;
+            _candidateWorld = _candidateLight = null;
+            _candidateBound = true;
+            return true;
+        }
+
+        public void EndWorldCandidate(bool complete)
+        {
+            if (!_candidateBound) return;
+            _candidateBound = false;
+            if (complete)
+            {
+                _savedWorld?.Dispose(); _savedLight?.Dispose();
+                HasCompleteWorld = true;
+                WorldLoading = _candidateOnly = false;
+                WorldCandidateBytes = 0;
+            }
+            else
+            {
+                _candidateWorld = _worldRenderTarget; _candidateLight = _lightRenderTarget;
+                _worldRenderTarget = _savedWorld; _lightRenderTarget = _savedLight;
+                _lightsHue = _savedLightsHue; _lightsBlendState = _savedLightsBlend;
+                HasCompleteWorld = _savedComplete;
+                WorldLoading = _savedLoading; WorldFade = _savedFade;
+            }
+            _savedWorld = _savedLight = null;
+            _savedLightsHue = null; _savedLightsBlend = null;
+        }
+
+        public void ReleasePreservedWorld()
+        {
+            _worldRenderTarget?.Dispose(); _lightRenderTarget?.Dispose();
+            _worldRenderTarget = _lightRenderTarget = null;
+            _candidateOnly = WorldLoading = true;
+            HasCompleteWorld = false;
+        }
+
+        public void CancelWorldCandidate()
+        {
+            if (_candidateBound) EndWorldCandidate(false);
+            _candidateWorld?.Dispose(); _candidateLight?.Dispose();
+            _candidateWorld = _candidateLight = null;
+            WorldCandidateBytes = 0;
+        }
+
+        private static long TargetBytes(RenderTarget2D target)
+        {
+            int samples = Math.Max(1, target.MultiSampleCount);
+            int depth = target.DepthStencilFormat == DepthFormat.None ? 0 : 4; // conservative for promoted depth formats
+            int color = Texture.GetFormatSizeEXT(target.Format);
+            return checked((long)target.Width * target.Height * (color * (samples > 1 ? samples + 1 : 1) + depth * samples));
+        }
+
+        public void EndWorldRecovery()
+        {
+            CancelWorldCandidate();
+            _candidateOnly = WorldLoading = false;
         }
 
         public void InitializeBackground(Texture2D background)
@@ -194,6 +302,12 @@ namespace ClassicUO.Renderer
         private void DrawWorldLayers(UltimaBatcher2D batcher)
         {
             Rectangle world = _geometry.WorldOnScreen;
+
+            if (WorldLoading || _worldRenderTarget == null || _lightRenderTarget == null)
+            {
+                batcher.Draw(SolidColorTextureCache.GetTexture(Color.Black), world, Vector3.UnitZ, 0f);
+                return;
+            }
 
             batcher.Draw(
                 WorldRenderTarget,

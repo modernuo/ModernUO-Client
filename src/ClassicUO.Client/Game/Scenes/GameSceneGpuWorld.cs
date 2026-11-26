@@ -18,6 +18,7 @@ namespace ClassicUO.Game.Scenes
     internal partial class GameScene
     {
         private GpuWorldRenderer _gpuWorld;
+        private readonly RecordedPass _worldOverlay = new();
         private uint _drawFrame;
         private readonly List<GameObject> _gpuMeshMultis = new List<GameObject>();
         private readonly List<Static> _gpuStatics = new List<Static>();
@@ -383,14 +384,16 @@ namespace ClassicUO.Game.Scenes
         /// <summary><paramref name="hold"/>: the frame is prepared and streamed as usual, but nothing is drawn into the world
         /// target, which keeps the last presented frame (FNA's world-space draws go to the backbuffer, cleared before the
         /// composite).</summary>
-        private void DrawWorldGpu(UltimaBatcher2D batcher, ref Matrix matrix, RenderTargets renderTargets, GpuWorldRenderer gpu, bool hold)
+        private void DrawWorldGpu(UltimaBatcher2D batcher, ref Matrix matrix, RenderTargets renderTargets, GpuWorldRenderer gpu, ref bool hold)
         {
             FrameStats.Begin(FramePhase.WorldPrepare);
             long stamp = FrameStats.Stamp();
             var device = batcher.GraphicsDevice;
-            device.SetRenderTarget(hold ? null : renderTargets.WorldRenderTarget);
+            bool defer = Settings.GlobalSettings.GpuArtStarvation;
+            if (!defer) device.SetRenderTarget(hold ? null : renderTargets.WorldRenderTarget);
+            else device.Viewport = new Viewport(0, 0, renderTargets.WorldRenderTarget.Width, renderTargets.WorldRenderTarget.Height);
             // the world target is preserved (the GPU pass already cleared it); FNA's world-space draws get a fresh depth buffer
-            device.Clear(ClearOptions.DepthBuffer | ClearOptions.Stencil, Vector4.Zero, 1f, 0);
+            if (!defer) device.Clear(ClearOptions.DepthBuffer | ClearOptions.Stencil, Vector4.Zero, 1f, 0);
             SelectedObject.Object = null;
             Profiler.EnterContext(Profiler.ProfilerContext.RENDER_FRAME_WORLD_PREPARE);
 
@@ -455,6 +458,7 @@ namespace ClassicUO.Game.Scenes
             }
 
             batcher.SetSampler(SamplerState.PointClamp);
+            if (defer) batcher.BeginDeferredWorld(_worldOverlay);
             batcher.Begin(null, matrix);
             batcher.SetBrightlight(ProfileManager.CurrentProfile.TerrainShadowsLevel * 0.1f);
             batcher.SetCircleOfTransparencyRadius(0f);
@@ -541,25 +545,43 @@ namespace ClassicUO.Game.Scenes
             batcher.SetStencil(null);
             batcher.End();
 
+            RecordingResult overlay = defer ? batcher.StopRecording() : RecordingResult.Changed;
+
             var gpuCam = GetGpuCamera(target);
 #if CUO_DEVTOOLS
-            if (GeometryProbe.Active)
-            {
-                GeometryProbe.OnWorldPass(device, batcher, target, matrix, true, gpuCam.CenterX - _offset.X, gpuCam.CenterY - _offset.Y,
-                    gpuCam.ViewportWidth, gpuCam.ViewportHeight, _offset.X, _offset.Y);
-            }
+            CotGradientCheckHooks.Begin(this, gpu, matrix, gpuCam, hold || overlay == RecordingResult.Aborted);
 #endif
-#if CUO_DEVTOOLS
-            CotGradientCheckHooks.Begin(this, gpu, matrix, gpuCam, hold);
-#endif
-            try { gpu.Render(target, gpuCam, hold); }
+            bool rendered;
+            try { rendered = gpu.Render(target, gpuCam, hold || overlay == RecordingResult.Aborted); }
             finally
             {
 #if CUO_DEVTOOLS
                 CotGradientCheckHooks.End(gpu);
 #endif
             }
+            if (defer)
+            {
+                hold |= !rendered || gpu.World.Pages.ArtHeld || overlay == RecordingResult.Aborted;
+                if (overlay == RecordingResult.Aborted)
+                    Client.Game.RequestArtFallback(gpu.World.Pages.ArtOutcome with { Reason = ArtFallbackReason.WorldRecordingUnsupported });
+                else if (gpu.World.Pages.ArtOutcome.State == ArtCapacityState.FallbackRequired)
+                    Client.Game.RequestArtFallback(gpu.World.Pages.ArtOutcome);
+                if (hold) batcher.DropRecording(_worldOverlay);
+                else
+                {
+                    device.SetRenderTarget(target);
+                    device.Clear(ClearOptions.DepthBuffer | ClearOptions.Stencil, Vector4.Zero, 1f, 0);
+                    batcher.SubmitRecording(_worldOverlay);
+                }
+            }
 
+#if CUO_DEVTOOLS
+            if (!hold && GeometryProbe.Active)
+            {
+                GeometryProbe.OnWorldPass(device, batcher, target, matrix, true, gpuCam.CenterX - _offset.X, gpuCam.CenterY - _offset.Y,
+                    gpuCam.ViewportWidth, gpuCam.ViewportHeight, _offset.X, _offset.Y);
+            }
+#endif
             device.SetRenderTarget(null);
             _gpuWorld = null;
 
@@ -570,6 +592,9 @@ namespace ClassicUO.Game.Scenes
 
             if (gpu.World != null)
             {
+#if CUO_DEVTOOLS
+                FrameStats.ArtDemandSample(gpu.World.Pages.Demand.Count, gpu.World.Pages.Demand.Count * gpu.World.Pages.ChainBytes, gpu.World.Pages.VramBytes + gpu.World.Pages.RetiringBytes, gpu.World.Pages.RetiringBytes, gpu.World.Pages.Allowance?.SteadyBytes ?? gpu.World.Pages.VramBytes, gpu.World.Pages.ArtHeld);
+#endif
                 FrameStats.Set(FrameCounter.GpuInstances, gpu.World.Instances + gpu.World.DynamicDrawn);
                 FrameStats.Set(FrameCounter.GpuDynamic, gpu.World.DynamicDrawn);
                 FrameStats.Set(FrameCounter.GpuOverrides, gpu.World.OverridesApplied);

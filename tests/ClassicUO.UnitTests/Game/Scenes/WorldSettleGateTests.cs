@@ -214,6 +214,16 @@ namespace ClassicUO.UnitTests.Game.Scenes
         }
 
         [Fact]
+        public void SafetyTeardownForgetsDisposedPassAndHoldsLegacyFrameForRecreation()
+        {
+            var g = Settled();
+            g.OnOtherRenderer(true);
+            Frame(g, 100, 0, 0, false, PassB).Should().BeTrue();
+            g.Episode.Should().Be(WorldDiscontinuity.Recreated);
+            g.Fade.Should().Be(1f);
+        }
+
+        [Fact]
         public void ObserveOnly_NeverHolds_AndCountsEpisodeFrames()
         {
             var g = new WorldSettleGate { HoldEnabled = false };
