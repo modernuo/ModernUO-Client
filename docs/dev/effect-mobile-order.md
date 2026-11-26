@@ -8,6 +8,8 @@ For an overlapping unit, the effect moves just beyond the requested endpoint of 
 
 An overlapping scenery candidate that changes its inclusive depth-test outcome in the one-quantum outside gap blocks the adjustment. Scenery inside the unit's strip envelope retains the cheap scalar compromise. Candidate bounds are conservative: animated static art is resolved, stretched land includes its whole quad, item and corpse extraction supplies actual sprite depths/ranks and bounds, Multi supplies boat offsets and custom-house depth adjustments, and baked scenery considers all eight possible tie ranks. These choices may increase clamp-blocked counts. A blocked result can still split and remains a detector failure. Neither a scalar adjustment nor a bounds detector proves visible-pixel ownership or translucent color parity.
 
+With option A composition, ordinary GPU effects promote their tested low key lane so equal-primary opaque ties blend over the body. An explicit mobile-order adjustment instead carries an effect-only `Corners` marker through GPU resolution, preserving the selected endpoint plus or minus one packed key. Unadjusted, blocked and conflicting effects keep option A's ordinary tie rule. The marker excludes other instance layouts and adds no instance bytes. The checker applies the same distinction. This mobile-specific anchor rule can therefore give the mobile equality while the switch-off option A control keeps effect/opaque equality.
+
 Effects retain existing submission order, blending and depth-read-only behavior. Lightning still uses the batcher's inclusive comparison in both worlds. The geometric `depth_model` path has its own ordering and does not activate this rule.
 
 ## Developer checker

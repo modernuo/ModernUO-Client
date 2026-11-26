@@ -134,6 +134,10 @@ namespace MUOC.Configuration
         // (WorldRendererOverride). RendererSelection decides at startup; WorldRenderer below is the result.
         [JsonPropertyName("world_renderer")] public string WorldRendererSetting { get; set; } = "auto";
 
+        // gpu_art_starvation: grow the Gpu art array within the tier allowance, else fall back to Legacy, retry Gpu later.
+        // Default off until its GPU proving gates pass (checker MUOC_GPU_ART_STARVATION_CHECK).
+        [JsonPropertyName("gpu_art_starvation")] public bool GpuArtStarvation { get; set; }
+
         // gpu_force_point: the Gpu world samples with the point sampler at every scale instead of sharp-bilinear (a diagnostic
         // for tile grid lines; logged in [render-info], GameControllerRenderInfo). Default off.
         [JsonPropertyName("gpu_force_point")] public bool GpuForcePoint { get; set; }

@@ -526,7 +526,8 @@ namespace MUOC
         /// a session never falls back to Legacy after startup.</summary>
         internal GpuWorldRenderer GetGpuWorld()
         {
-            if (!Settings.GlobalSettings.UseGpuWorldRenderer || _gpuWorldFailed)
+            if (ArtRetryActive) return _gpuWorld;
+            if (ArtFallbackActive || !Settings.GlobalSettings.UseGpuWorldRenderer || _gpuWorldFailed)
             {
                 return null;
             }

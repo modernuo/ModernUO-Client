@@ -43,7 +43,7 @@ public sealed unsafe partial class WorldRenderer
             world.CotCheckUniforms = frame.Uniforms;
             world._cotSubmittedChunks = frame.ChunkCount;
             world._cotSubmittedInstances = frame.Instances;
-            world._cotSubmittedDraw = !frame.StreamOnly && !frame.Hold;
+            world._cotSubmittedDraw = !frame.StreamOnly && !frame.Hold && !frame.Pages.ArtHeld;
             world.CotCheckSubmitted(world);
         }
     }

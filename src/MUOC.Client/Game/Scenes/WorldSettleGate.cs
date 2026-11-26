@@ -301,8 +301,9 @@ namespace MUOC.Game.Scenes
         }
 
         /// <summary>A world frame not drawn by the GPU world pass (developer Legacy mode): the next GPU frame resumes.</summary>
-        public void OnOtherRenderer()
+        public void OnOtherRenderer(bool forgetPass = false)
         {
+            if (forgetPass) _pass = null;
             _resume = true;
             _holding = false;
             _haveFrame = true; // Legacy drew into the world target: that is the frame to hold

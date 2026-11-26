@@ -258,6 +258,7 @@ namespace MUOC.Renderer.Animations
                 }
             }
 
+            if (WorldFrameReadiness.Active && _pendingSprites.Contains(sprites)) WorldFrameReadiness.Miss();
             return sprites;
         }
 

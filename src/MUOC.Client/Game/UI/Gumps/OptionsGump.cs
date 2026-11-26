@@ -137,6 +137,7 @@ namespace MUOC.Game.UI.Gumps
 
         // general
         private HSliderBar _sliderFPS, _circleOfTranspRadius;
+        private Label _activeRendererStatus;
         private HSliderBar _sliderSpeechDelay;
         private HSliderBar _sliderScreenZoom;
         private HSliderBar _sliderZoom;
@@ -1637,6 +1638,9 @@ namespace MUOC.Game.UI.Gumps
             );
 
             startY += _worldRenderer.Height + 2;
+
+            _activeRendererStatus = AddLabel(rightArea, RendererStartup.ActiveStatus, startX, startY);
+            startY += _activeRendererStatus.Height + 2;
 
             Label qualityLabel = AddLabel(rightArea, "Graphics quality (a preset sets the features of its tier)", startX, startY);
             startY += qualityLabel.Height + 2;
@@ -4503,6 +4507,8 @@ namespace MUOC.Game.UI.Gumps
 
         public override bool AddToRenderLists(RenderLists renderLists, int x, int y, ref float layerDepthRef)
         {
+            if (_activeRendererStatus != null && _activeRendererStatus.Text != RendererStartup.ActiveStatus)
+                _activeRendererStatus.Text = RendererStartup.ActiveStatus;
             float layerDepth = layerDepthRef;
             Vector3 hueVector = ShaderHueTranslator.GetHueVector(0);
 

@@ -15,15 +15,20 @@ public sealed class WorkerPool : IDisposable
     readonly Thread[] _threads;
     volatile bool _stop;
     int _inFlight;
+    int _running;
 
     public WorkerPool(int count)
     {
         _threads = new Thread[count];
-        for (int i = 0; i < count; i++)
+        try
         {
-            _threads[i] = new Thread(Loop) { IsBackground = true, Name = $"uo-worker-{i}" }; // normal priority: streaming latency is visible (pop-in) when starved
-            _threads[i].Start();
+            for (int i = 0; i < count; i++)
+            {
+                _threads[i] = new Thread(Loop) { IsBackground = true, Name = $"uo-worker-{i}" }; // normal priority: streaming latency is visible (pop-in) when starved
+                _threads[i].Start();
+            }
         }
+        catch { Dispose(); throw; }
     }
 
     /// <summary>asset_ready_wake: called on the worker after each job is on the completion queue (the host wakes its
@@ -59,13 +64,14 @@ public sealed class WorkerPool : IDisposable
                 while (_high.Count == 0 && _normal.Count == 0 && !_stop) Monitor.Wait(_lock);
                 if (_stop) return;
                 job = _high.Count > 0 ? _high.Dequeue() : _normal.Dequeue();
+                _running++;
             }
             long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
             try { job.Run(); }
             catch (Exception e) { Console.Error.WriteLine($"worker: {job.GetType().Name} failed: {e.Message}"); }
             job.RunTicks = System.Diagnostics.Stopwatch.GetTimestamp() - t0;
             lock (_done) _done.Enqueue(job);
-            lock (_lock) _inFlight--;
+            lock (_lock) { _inFlight--; _running--; Monitor.PulseAll(_lock); }
             Volatile.Read(ref JobCompleted)?.Invoke();
         }
     }
@@ -73,6 +79,12 @@ public sealed class WorkerPool : IDisposable
     public void Dispose()
     {
         lock (_lock) { _stop = true; Monitor.PulseAll(_lock); }
-        foreach (var t in _threads) t.Join(1000);
+        // Page jobs write mapped staging memory. A timed-out join cannot authorize releasing that memory.
+        foreach (var t in _threads) if (t != null && (t.ThreadState & ThreadState.Unstarted) == 0) t.Join();
+    }
+
+    public void WaitIdle()
+    {
+        lock (_lock) while (_stop ? _running != 0 : _inFlight != 0) Monitor.Wait(_lock);
     }
 }

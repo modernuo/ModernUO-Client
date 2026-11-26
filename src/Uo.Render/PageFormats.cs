@@ -34,10 +34,10 @@ public static class PageFormats
         int s = Math.Max(1, size >> mip);
         return f switch
         {
-            PixelFormat.Rgba8 => s * s * 4,
-            PixelFormat.Bc7 => ((s + 3) / 4) * ((s + 3) / 4) * 16,
-            B5G5R5A1 => s * s * 2,
-            PixelFormat.Indexed8 => s * s,
+            PixelFormat.Rgba8 => checked(s * s * 4),
+            PixelFormat.Bc7 => checked(((s + 3) / 4) * ((s + 3) / 4) * 16),
+            B5G5R5A1 => checked(s * s * 2),
+            PixelFormat.Indexed8 => checked(s * s),
             _ => throw new NotSupportedException($"page format {(int)f}"),
         };
     }
@@ -45,7 +45,7 @@ public static class PageFormats
     public static int ChainBytes(int size, int mips, PixelFormat f)
     {
         int total = 0;
-        for (int m = 0; m < mips; m++) total += MipBytes(size, m, f);
+        for (int m = 0; m < mips; m++) total = checked(total + MipBytes(size, m, f));
         return total;
     }
 

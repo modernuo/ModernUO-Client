@@ -1405,6 +1405,7 @@ namespace MUOC.Renderer
         public void DirectDraw(Texture2D texture, int spriteStart, int spriteCount)
         {
             AbortRecordingIfActive();
+            if (_deferWorld) return;
             InternalDraw(texture, spriteStart, spriteCount);
         }
 
@@ -1426,6 +1427,7 @@ namespace MUOC.Renderer
         public void DrawDirectIndexed(Texture2D texture, int startIndex, int primitiveCount, int numVertices)
         {
             AbortRecordingIfActive();
+            if (_deferWorld) return;
 
             long t0 = CollectFrameStats ? Stopwatch.GetTimestamp() : 0;
 
@@ -1472,6 +1474,7 @@ namespace MUOC.Renderer
         public void SetWorldOffset(int offsetX, int offsetY)
         {
             AbortRecordingIfActive();
+            if (_deferWorld) return;
             Flush();
             ApplyStates();
             _worldOffsetActive = true;
@@ -1484,6 +1487,7 @@ namespace MUOC.Renderer
         public void ResetWorldOffset()
         {
             AbortRecordingIfActive();
+            if (_deferWorld) return;
             Flush();
             _worldOffsetActive = false;
 
