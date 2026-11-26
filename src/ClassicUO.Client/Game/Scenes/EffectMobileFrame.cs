@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BSD-2-Clause
 using System;
 using System.Collections.Generic;
+using ClassicUO.Configuration;
 using ClassicUO.Ecs;
 using ClassicUO.Game.GameObjects;
 using ClassicUO.Game.Map;
@@ -211,7 +212,8 @@ internal sealed class EffectMobileFrame
                 if (graphic >= art.Length) continue;
                 ref readonly var sp = ref art[graphic];
                 if (!sp.Present || sp.OrigW == 0) continue;
-                bounds = new Rectangle(px - ((sp.OrigW >> 1) - 22), py - (sp.OrigH - 44), sp.OrigW, sp.OrigH);
+                bounds = StaticBounds(px, py, sp.OrigW, sp.OrigH,
+                    obj is Static stat && stat.ItemData.IsWet && ProfileManager.CurrentProfile?.AnimatedWaterEffect == true);
             }
             // Baked equal-priority ranks depend on tile insertion. Keep all eight possibilities: a
             // conservative blocked move is preferable to crossing unseen scenery at a packed tie.
@@ -279,4 +281,9 @@ internal sealed class EffectMobileFrame
         // DrawStretchedLand cancels the tile Z in its anchor; corner offsets contain absolute Z.
         return new Rectangle(x, y + z * 4 - max, 44, 44 + max - min);
     }
+
+    internal static Rectangle StaticBounds(int x, int y, int width, int height, bool wet) =>
+        // Animated water adds a copy scaled about this same untrimmed top-left.
+        new Rectangle(x - ((width >> 1) - 22), y - (height - 44),
+            wet ? (int)Math.Ceiling(width * 1.2) : width, wet ? (int)Math.Ceiling(height * 1.15) : height);
 }

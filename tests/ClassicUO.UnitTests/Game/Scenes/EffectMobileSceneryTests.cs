@@ -14,6 +14,33 @@ namespace ClassicUO.UnitTests.Game.Scenes;
 public class EffectMobileSceneryTests
 {
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void WetStaticExtensionBlocksTheOutsideEndpointGap(bool gpu)
+    {
+        var frame = new EffectMobileFrame();
+        frame.Begin(gpu, 0);
+        try
+        {
+            var frames = new[] { new AnimFrameEntry { Sprite = new SpriteEntry {
+                Page = 0, OrigW = 100, OrigH = 100, W = 100, H = 100 } } };
+            var sprite = new DynamicSprite { Id = 0, SrcH = 100, Rank = 7, ObjX = 100,
+                Depth = 200.28f, Hue = Vector3.One };
+            frame.Collect([sprite, sprite with { Depth = 202.28f }], frames, 1, 202.28f);
+            // Unscaled static ends at x=42; the animated copy reaches x=50, y=50.
+            var wet = EffectMobileFrame.StaticBounds(0, 0, 40, 40, true);
+            var dry = EffectMobileFrame.StaticBounds(0, 0, 40, 40, false);
+            Assert.Equal(new Rectangle(2, 4, 40, 40), dry);
+            var edge = new Rectangle(44, 44, 3, 2);
+            Assert.False(dry.Intersects(edge));
+            EffectOrderPiece[] scenery = [new(wet, 200.28f, 100, 7, 0, 0)];
+            Assert.Equal(EffectOrderDecision.ClampBlocked, EffectMobileOrder.Resolve(edge, 201.79f, 100,
+                frame.Strips, scenery, true, gpu, 0).Decision);
+        }
+        finally { EffectMobileFrame.End(); }
+    }
+
+    [Theory]
     [InlineData(false, true)]
     [InlineData(true, false)]
     public void AnimationSceneryUsesSubmittedStripDepthAndRank(bool gpu, bool blocked)
