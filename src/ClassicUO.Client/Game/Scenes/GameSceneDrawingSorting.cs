@@ -878,6 +878,9 @@ namespace ClassicUO.Game.Scenes
             bool mergeTile = false
         )
         {
+#if CUO_DEVTOOLS
+            CotGradientCheckHooks.WalkTile(this, obj, maxZ, chunk, skipBaked, single, mergeTile);
+#endif
             var profile = ProfileManager.CurrentProfile;
             var mesh = chunk.Mesh;
 
