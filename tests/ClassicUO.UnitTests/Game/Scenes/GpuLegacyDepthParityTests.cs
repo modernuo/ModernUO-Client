@@ -168,9 +168,9 @@ public sealed class GpuLegacyDepthParityTests : IDisposable
         return inclusive ? depth <= stored : depth < stored;
     }
 
-    private static InstanceBlend RunBlend(SpriteInstance sprite, bool opaqueFirst) =>
+    private static InstanceBlend RunBlend(SpriteInstance sprite, bool opaqueFirst, float cameraSum = 200, bool geo = false) =>
         (InstanceBlend)typeof(WorldRenderer).GetMethod("TranslucentRunBlend", BindingFlags.NonPublic | BindingFlags.Static)!
-            .Invoke(null, new object[] { sprite.Blend, sprite.Mode, opaqueFirst })!;
+            .Invoke(null, new object[] { sprite.Blend, sprite.Mode, opaqueFirst, sprite.Depth, BakeJob.CameraDepthKey(cameraSum), geo })!;
 
     [Theory]
     [InlineData(false)]
@@ -320,6 +320,53 @@ public sealed class GpuLegacyDepthParityTests : IDisposable
             finally { PackSpriteMap.Unregister(art.Texture); }
         }
         finally { BakeJob.Pack = savedPack; }
+    }
+
+    [Theory]
+    [InlineData(false, 140127, 140227, 1000)]
+    [InlineData(true, 140127, 140227, 1000)]
+    [InlineData(false, 140127, 140127, 1000)]
+    [InlineData(false, 20127, 20227, 1000)]
+    public void OptionAAlphaSaturationDoesNotCreateAnInclusiveTie(bool spectral, int bodyD, int opaqueD, int cameraSum)
+    {
+        var body = Item("alpha", 500, 900, hue: spectral ? (ushort)0x4001 : (ushort)0);
+        var instance = body.Gpu;
+        instance.Depth = BakeJob.DepthKeyD(bodyD, 500, 6);
+        instance.Alpha = 178;
+        body = body with { Gpu = instance };
+        var opaque = instance;
+        opaque.Depth = BakeJob.DepthKeyD(opaqueD, 500, 6);
+        opaque.Alpha = 255; opaque.Mode = HueMode.Normal;
+        float stored = GpuWindow(body with { Gpu = opaque }, cameraSum);
+        float tested = GpuWindow(body, cameraSum, true);
+        Assert.Equal(stored, tested);
+        Assert.True(tested == 0f || tested == 1f);
+        var blend = RunBlend(instance, true, cameraSum);
+        Assert.False(GpuAccepts(tested, stored, true, blend != InstanceBlend.Normal));
+    }
+
+    [Theory]
+    [InlineData(132894, true)]
+    [InlineData(132895, false)]
+    [InlineData(67359, true)]
+    [InlineData(67358, false)]
+    public void OptionAAlphaUsesInclusiveDepthOnlyInsideTheClampRange(int bodyD, bool inclusive)
+    {
+        var body = Item("alpha", 500, 900).Gpu;
+        body.Depth = BakeJob.DepthKeyD(bodyD, 500, 6);
+        body.Alpha = 178;
+        Assert.Equal(inclusive ? InstanceBlend.NormalOrdered : InstanceBlend.Normal, RunBlend(body, true, 1000));
+    }
+
+    [Fact]
+    public void OptionAGeometricAlphaKeepsInteriorTiesBeyondTheKeyClampRange()
+    {
+        var body = Item("alpha", 500, 900).Gpu;
+        body.Depth = BakeJob.DepthKeyD(140127, 500, 6);
+        body.Alpha = 178;
+        // A relative tile sum of 400 is inside GEO's +/-1250 range but outside the key range.
+        Assert.Equal(InstanceBlend.Normal, RunBlend(body, true, 1000));
+        Assert.Equal(InstanceBlend.NormalOrdered, RunBlend(body, true, 1000, geo: true));
     }
 
     [Theory]
@@ -1382,7 +1429,7 @@ public sealed class GpuLegacyDepthParityTests : IDisposable
     {
         var runBlend = (InstanceBlend)typeof(WorldRenderer)
             .GetMethod("TranslucentRunBlend", BindingFlags.NonPublic | BindingFlags.Static)!
-            .Invoke(null, new object[] { blend, HueMode.Normal, false })!;
+            .Invoke(null, new object[] { blend, HueMode.Normal, false, 0u, 0u, false })!;
         Assert.Equal(InstanceBlend.NormalOrdered, runBlend);
         Assert.True(GpuAccepts(.5f, .5f, true, true));
         Assert.False(GpuAccepts(.5f, .5f, true, false));

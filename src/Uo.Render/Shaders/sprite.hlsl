@@ -45,6 +45,7 @@
 #define FLAG_GRAYTOL  0x400u  // FormatFlags bit 1 << 9
 #define FLAG_TILE     0x800u  // zoomed out, baked 44x44 tile (land or floor/water static diamond, or FLAG_STRETCH texmap): SampleTile
 #define FLAG_ADDITIVE 0x1000000u // hueFlags.y: additive output (alpha 0 under the premultiplied blend)
+#define FLAG_ALPHA_TIE 0x2000000u // GEO late alpha: exclude saturated depths from the inclusive tie exception
 // hueFlags.y bits 12-15: mode, 16-23: alpha
 #define MODE_NORMAL   0u
 #define MODE_SPECTRAL 1u
@@ -471,6 +472,10 @@ VSOut VSMain(uint vid : SV_VertexID, uint iid : SV_InstanceID)
     o.hueFlags = uint2(hueRow | (pal << 16),
         flags | (tile ? FLAG_TILE : 0u) | (Sharp != 0 ? FLAG_SHARP : 0u) | ((FormatFlags & 3u) << 9) | (mode << 12) | (alpha << 16)
         | ((lbits & LIGHT_ADDITIVE) != 0 && blendLo == 0u ? FLAG_ADDITIVE : 0u));
+#ifdef GEO
+    if (Pass != 0 && LateOpaqueFirst != 0 && !zTest && mode != MODE_SHADOW && blendLo == 0u && (lbits & LIGHT_ADDITIVE) == 0)
+        o.hueFlags.y |= FLAG_ALPHA_TIE;
+#endif
     o.light = light;
     o.atlasSize = indexed ? AnimAtlasSize : AtlasSize;
     o.grayTol = GrayTolerance;
@@ -716,7 +721,10 @@ float4 PSMain(VSOut i) : SV_Target
 // sprite_psgeo) and drawn by its own pipelines, so the default path keeps early depth testing and its interpolants.
 float4 PSMainGeo(VSOut i, out float depthOut : SV_Depth) : SV_Target
 {
-    depthOut = saturate(0.5 - (GeoDepth(i) + i.geoB.x) * i.geoB.y);
+    float depth = 0.5 - (GeoDepth(i) + i.geoB.x) * i.geoB.y;
+    // Clamping unequal surfaces to the same endpoint must not create an alpha tie.
+    if ((i.hueFlags.y & FLAG_ALPHA_TIE) != 0 && (depth <= 0.0 || depth >= 1.0)) discard;
+    depthOut = saturate(depth);
     return PSMain(i);
 }
 #endif

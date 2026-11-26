@@ -702,6 +702,8 @@ public sealed unsafe class WorldRenderer : IDisposable
         // dynamic: page residency, translucent list, one more chunk-table entry for the reserved range
         DynamicDrawn = _dynCount;
         DynamicMissingArt = DynamicMissingAnim = DynamicMissingPixels = 0;
+        uint cameraDepth = BakeJob.CameraDepthKey((float)(_cy / 22.0));
+        bool geo = Pack.BakeGeo;
         int ownBlend = 0;
         if (_dynCount > 0)
         {
@@ -728,7 +730,7 @@ public sealed unsafe class WorldRenderer : IDisposable
                 // translucent, or opaque with a circle-of-transparency ring to blend (the shader discards the rest)
                 if (!d.Translucent && !(cot && (d.Light & SpriteInstance.LightCot) != 0 && InCotRect(d))) continue;
                 AddTrans(SortKey(d.Depth, _dynFirst + (uint)i));
-                if (TranslucentRunBlend(d.Blend, d.Mode, LateOpaqueFirst) != InstanceBlend.Normal) ownBlend++;
+                if (TranslucentRunBlend(d.Blend, d.Mode, LateOpaqueFirst, d.Depth, cameraDepth, geo) != InstanceBlend.Normal) ownBlend++;
             }
             _table[chunkCount].First = _dynFirst;
             _table[chunkCount].Prefix = (uint)instances;
@@ -840,7 +842,7 @@ public sealed unsafe class WorldRenderer : IDisposable
             {
                 uint gi = _trans[i] - _dynFirst;
                 var b = gi < (uint)_dynCount
-                    ? TranslucentRunBlend(_dynamic[gi].Blend, _dynamic[gi].Mode, LateOpaqueFirst)
+                    ? TranslucentRunBlend(_dynamic[gi].Blend, _dynamic[gi].Mode, LateOpaqueFirst, _dynamic[gi].Depth, cameraDepth, geo)
                     : InstanceBlend.Normal;
                 if (runCount > 0 && _transRuns[runCount - 1].Blend == b) _transRuns[runCount - 1].Count++;
                 else _transRuns[runCount++] = new TransRun { Start = i, Count = 1, Blend = b };
@@ -855,7 +857,6 @@ public sealed unsafe class WorldRenderer : IDisposable
 
         float scale = _scale;
         int camPxX = (int)Math.Floor(_cx), camPxY = (int)Math.Floor(_cy);
-        bool geo = Pack.BakeGeo;
         return new Renderer.FrameInput
         {
             Chunks = Chunks, Pages = Pages, AnimPages = AnimPages, AnimTableBase = Pack.AnimPageBase,
@@ -872,7 +873,7 @@ public sealed unsafe class WorldRenderer : IDisposable
                 CamPxX = camPxX, CamPxY = camPxY,
                 CamFracX = (float)(_cx - camPxX), CamFracY = (float)(_cy - camPxY),
                 ScaleX = scale, ScaleY = scale,
-                CamDepth = BakeJob.CameraDepthKey((float)(_cy / 22.0)),
+                CamDepth = cameraDepth,
                 DepthModel = geo ? 1u | (WetSurfaceDepth ? FrameUniforms.DepthModelWet : 0u) : 0u,
                 // the tile sum CameraDepthKey truncates to, so a key-fallback instance and a geometric one share the origin
                 GeoOff = geo ? (float)(camPxY / 22.0 - (int)((float)(_cy / 22.0) * 100) / 100.0) : 0f,
@@ -914,9 +915,17 @@ public sealed unsafe class WorldRenderer : IDisposable
     public int TranslucentListGrowths;
 
     // Preserve effect identity even when its colour factors match ordinary alpha: its depth comparison differs.
-    static InstanceBlend TranslucentRunBlend(InstanceBlend blend, HueMode mode, bool opaqueFirst)
-        => blend == InstanceBlend.Screen || (opaqueFirst && mode != HueMode.Shadow && blend == InstanceBlend.Normal)
-            ? InstanceBlend.NormalOrdered : blend;
+    static InstanceBlend TranslucentRunBlend(InstanceBlend blend, HueMode mode, bool opaqueFirst, uint depth, uint cameraDepth, bool geo)
+    {
+        if (blend == InstanceBlend.Screen) return InstanceBlend.NormalOrdered;
+        if (!opaqueFirst || mode == HueMode.Shadow || blend != InstanceBlend.Normal) return blend;
+        // GEO has a different, per-pixel range. Its shader excludes saturated late-alpha fragments.
+        if (geo) return InstanceBlend.NormalOrdered;
+        // Match the shader's promoted test key before clamping. A clamp must not turn unequal
+        // primary depths into an accepted alpha tie; saturated alpha keeps the strict pipeline.
+        float testDepth = .5f - unchecked((int)((depth | 127u) - cameraDepth)) * Renderer.DepthScale;
+        return testDepth > 0f && testDepth < 1f ? InstanceBlend.NormalOrdered : InstanceBlend.Normal;
+    }
 
     internal static ulong SortKey(uint depth, uint gi) => (ulong)depth << 32 | (uint.MaxValue - gi);
 
