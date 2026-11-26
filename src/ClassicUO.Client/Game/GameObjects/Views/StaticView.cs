@@ -35,7 +35,21 @@ namespace ClassicUO.Game.GameObjects
         internal static ushort DrawnGraphic(ushort graphic, bool isTree) =>
             isTree && ProfileManager.CurrentProfile.TreeToStumps ? Constants.TREE_REPLACE_GRAPHIC : graphic;
 
+        // AlphaHue alone is insufficient: spectral hues and shader CoT still blend at 255.
+        internal bool HasOpaqueWorldSprite
+        {
+            get
+            {
+                GetDrawHue(out ushort hue, out _);
+                return AlphaHue == byte.MaxValue && (hue & 0x4000) == 0
+                    && (StaticFilters.IsTree(Graphic, out _) || ItemData.IsFoliage || !TransparentTest(World.Player.Z + 5));
+            }
+        }
+
         public override bool Draw(UltimaBatcher2D batcher, int posX, int posY, float depth)
+            => DrawParts(batcher, posX, posY, depth, true, true);
+
+        internal bool DrawParts(UltimaBatcher2D batcher, int posX, int posY, float depth, bool drawShadow, bool drawSprite)
         {
             if (Map.MapObjectRecycler.Check && InRecycler)
             {
@@ -48,8 +62,37 @@ namespace ClassicUO.Game.GameObjects
             }
 
             ushort graphic = Graphic;
-            ushort hue = Hue;
-            bool partial = ItemData.IsPartialHue;
+            GetDrawHue(out ushort hue, out bool partial);
+
+            bool isTree = StaticFilters.IsTree(graphic, out _);
+
+            // Trees and foliage stay visible inside CoT circle
+            bool cot = !isTree && !ItemData.IsFoliage && TransparentTest(World.Player.Z + 5);
+            Vector3 hueVec = ShaderHueTranslator.GetHueVector(hue, partial, AlphaHue / 255f, circletrans: cot);
+
+            graphic = DrawnGraphic(graphic, isTree);
+
+            DrawStaticAnimated(
+                batcher,
+                graphic,
+                posX,
+                posY,
+                hueVec,
+                drawShadow && ProfileManager.CurrentProfile.ShadowsEnabled
+                    && ProfileManager.CurrentProfile.ShadowsStatics
+                    && (isTree || ItemData.IsFoliage || StaticFilters.IsRock(graphic)),
+                depth,
+                ProfileManager.CurrentProfile.AnimatedWaterEffect && ItemData.IsWet,
+                drawSprite
+            );
+
+            return true;
+        }
+
+        private void GetDrawHue(out ushort hue, out bool partial)
+        {
+            hue = Hue;
+            partial = ItemData.IsPartialHue;
 
             if (ProfileManager.CurrentProfile.HighlightGameObjects && SelectedObject.Object == this)
             {
@@ -69,29 +112,6 @@ namespace ClassicUO.Game.GameObjects
                 hue = Constants.DEAD_RANGE_COLOR;
                 partial = false;
             }
-
-            bool isTree = StaticFilters.IsTree(graphic, out _);
-
-            // Trees and foliage stay visible inside CoT circle
-            bool cot = !isTree && !ItemData.IsFoliage && TransparentTest(World.Player.Z + 5);
-            Vector3 hueVec = ShaderHueTranslator.GetHueVector(hue, partial, AlphaHue / 255f, circletrans: cot);
-
-            graphic = DrawnGraphic(graphic, isTree);
-
-            DrawStaticAnimated(
-                batcher,
-                graphic,
-                posX,
-                posY,
-                hueVec,
-                ProfileManager.CurrentProfile.ShadowsEnabled
-                    && ProfileManager.CurrentProfile.ShadowsStatics
-                    && (isTree || ItemData.IsFoliage || StaticFilters.IsRock(graphic)),
-                depth,
-                ProfileManager.CurrentProfile.AnimatedWaterEffect && ItemData.IsWet
-            );
-
-            return true;
         }
 
         public override bool CheckMouseSelection()

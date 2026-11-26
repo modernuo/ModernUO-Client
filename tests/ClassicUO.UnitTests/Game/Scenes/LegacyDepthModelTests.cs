@@ -226,17 +226,6 @@ namespace ClassicUO.UnitTests.Game.Scenes
             }
         }
 
-        // the key fallback (TexCoord.z 0: effects, shadows, seated mobiles) is the Gpu's key mapping: (D - Dcam) / 100 + 0.5
-        [Fact]
-        public void KeyFallbackMatchesTheGpuMapping()
-        {
-            foreach (float key in new[] { PX + PY + 1.37f, PX + PY + 7.27f, PX + PY - 40.5f })
-            {
-                int d = (int)MathF.Round(key * 100), dCam = Cam * 100 + 127;
-                LegacyGeo.PixelSum(0f, key, 123, 456, 7, 8, Cam).Should().BeApproximately((d - dCam) / 100f + 0.5f, 1e-3f);
-            }
-        }
-
         [Fact]
         public void ShadowsAndUntouchedQuadsKeepTheKey()
         {

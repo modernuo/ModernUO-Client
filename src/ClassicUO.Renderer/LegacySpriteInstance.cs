@@ -157,7 +157,7 @@ namespace ClassicUO.Renderer
             instance.DestinationY = translatedY;
             instance.DestinationW = width;
             instance.DestinationH = topLeftX;
-            instance.Depth = depth;
+            instance.Depth = depth - 0.01f;
             instance.HueAlpha = topRightX;
             instance.HueIndexLow = (byte)(sourceRect.Height & 0xFF);
             instance.HueIndexHigh = (byte)(sourceRect.Height >> 8);

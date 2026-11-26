@@ -159,7 +159,8 @@ namespace ClassicUO.Game
     /// </summary>
     internal sealed class EffectSpriteExtract
     {
-        private const int RANK_ITEM = 6;
+        // Effects follow world objects in Legacy and must accept equal-primary mobile ties.
+        private const int RANK_EFFECT = 7;
 
         private readonly ArtLoader _artsOverride;
         private EffectSprite _sprite;
@@ -292,7 +293,7 @@ namespace ClassicUO.Game
                 Sprite = new DynamicSprite
                 {
                     Kind = DynamicSpriteKind.Art,
-                    Rank = RANK_ITEM,
+                    Rank = RANK_EFFECT,
                     Id = graphic,
                     X = x - index.Width,
                     Y = y - index.Height,

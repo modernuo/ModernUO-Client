@@ -753,6 +753,7 @@ namespace ClassicUO.UnitTests.Ecs
             inst.Uv = (uint)(sp.X + (ix0 - sp.TrimX)) | ((uint)(sp.Y + (iy0 - sp.TrimY)) << 16);
             inst.PageHue = (uint)page | (hueRow << 16);
             inst.Depth = BakeJob.DepthKeyD((int)MathF.Round(depth * 100f) - 50, objX, rank);
+            if (hueMode == HueMode.Shadow && inst.Depth > 0) inst.Depth--;
             inst.Light = 0;
             inst.Corners = palette;
             inst.Mode = hueMode;
@@ -829,6 +830,7 @@ namespace ClassicUO.UnitTests.Ecs
             inst.Uv = (uint)sp.X | ((uint)sp.Y << 16);
             inst.PageHue = (uint)sp.Page | (hueRow << 16);
             inst.Depth = BakeJob.DepthKeyD((int)MathF.Round((depth + 0.5f) * 100f) - 50, objX, 6);
+            if (hueMode == HueMode.Shadow && inst.Depth > 0) inst.Depth--;
             inst.Light = 0;
             inst.Corners = 0;
             inst.Mode = hueMode;
