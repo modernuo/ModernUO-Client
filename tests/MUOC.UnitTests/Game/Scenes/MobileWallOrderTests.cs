@@ -1049,7 +1049,7 @@ namespace MUOC.UnitTests.Game.Scenes
         [InlineData("equipped")]
         public void SwitchOnCapsOnlyTheStripsBelowTheAnchor(string name)
         {
-            uint shadow = KeyOf(812.25f), upper = KeyOf(812.25f + 1f);
+            uint shadow = KeyOf(812.25f) - 1, upper = KeyOf(812.25f + 1f);
             uint capped = BakeJob.DepthKeyD(81374, 1000, 7);
             int changed = 0;
 
@@ -1087,7 +1087,7 @@ namespace MUOC.UnitTests.Game.Scenes
             MobileWallOrder.Scan far = Everywhere(true);
             far.Walls[0].Lo = 5000;
             far.Walls[0].Hi = 5100;
-            uint shadow = KeyOf(812.25f), upper = KeyOf(812.25f + 1f), capped = BakeJob.DepthKeyD(81374, 1000, 7);
+            uint shadow = KeyOf(812.25f) - 1, upper = KeyOf(812.25f + 1f), capped = BakeJob.DepthKeyD(81374, 1000, 7);
             int moved = 0;
 
             for (int seed = 1; seed <= 5; seed++)

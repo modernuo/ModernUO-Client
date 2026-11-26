@@ -198,7 +198,8 @@ namespace MUOC.Game.GameObjects
             Vector3 hue,
             bool shadow,
             float depth,
-            bool isWet = false
+            bool isWet = false,
+            bool drawSprite = true
         )
         {
             ushort drawn = StaticArt(graphic, x, y, out SpriteInfo artInfo, out x, out y);
@@ -214,6 +215,11 @@ namespace MUOC.Game.GameObjects
                 if (shadow)
                 {
                     batcher.DrawShadow(artInfo.Texture, pos, artInfo.UV, false, depth + 0.25f);
+                }
+
+                if (!drawSprite)
+                {
+                    return;
                 }
 
                 var scale = Vector2.One;

@@ -45,6 +45,7 @@
 #define FLAG_GRAYTOL  0x400u  // FormatFlags bit 1 << 9
 #define FLAG_TILE     0x800u  // zoomed out, baked 44x44 tile (land or floor/water static diamond, or FLAG_STRETCH texmap): SampleTile
 #define FLAG_ADDITIVE 0x1000000u // hueFlags.y: additive output (alpha 0 under the premultiplied blend)
+#define FLAG_ALPHA_TIE 0x2000000u // GEO late alpha: exclude saturated depths from the inclusive tie exception
 // hueFlags.y bits 12-15: mode, 16-23: alpha
 #define MODE_NORMAL   0u
 #define MODE_SPECTRAL 1u
@@ -145,7 +146,7 @@ cbuffer Frame : register(b0, space1)
     uint   DepthModel;     // clip-2: 1 = geometric per-pixel depth (PSMainGeo pipelines), 0 = the depth key
     float  GeoOff;         // CamPx.y / 22 - the tile sum CamDepth was made from
     float  GeoScale;       // tile-sum units -> target depth
-    uint   GeoPad;
+    uint   LateOpaqueFirst; // option A; dynamic translucent bodies accept opaque primary-depth ties
 };
 
 [[vk::combinedImageSampler]] Texture2DArray<float4> Atlas    : register(t0, space2);
@@ -448,7 +449,13 @@ VSOut VSMain(uint vid : SV_VertexID, uint iid : SV_InstanceID)
     }
 #endif
     float2 ndc = world * Scale * 2.0 * InvViewport;
-    float depth = 0.5 - (float)(int)(inst.depth - CamDepth) * DepthScale;
+    // Late effects/translucent bodies accept any opaque X/rank lane at equal primary D.
+    // This affects testing only: the host still sorts by the original packed key.
+    // Shadows and ordinary baked alpha keep their strict key comparison.
+    uint testDepth = inst.depth;
+    if (Pass != 0 && mode != MODE_SHADOW && (blendLo != 0 || (lbits & LIGHT_ADDITIVE) != 0 || (LateOpaqueFirst != 0 && (flags & FLAG_ZTEST) == 0)))
+        testDepth |= 127u;
+    float depth = 0.5 - (float)(int)(testDepth - CamDepth) * DepthScale;
 
     o.pos = float4(ndc.x, -ndc.y, saturate(depth), 1);
     float2 tc = cxy;
@@ -465,6 +472,10 @@ VSOut VSMain(uint vid : SV_VertexID, uint iid : SV_InstanceID)
     o.hueFlags = uint2(hueRow | (pal << 16),
         flags | (tile ? FLAG_TILE : 0u) | (Sharp != 0 ? FLAG_SHARP : 0u) | ((FormatFlags & 3u) << 9) | (mode << 12) | (alpha << 16)
         | ((lbits & LIGHT_ADDITIVE) != 0 && blendLo == 0u ? FLAG_ADDITIVE : 0u));
+#ifdef GEO
+    if (Pass != 0 && LateOpaqueFirst != 0 && !zTest && mode != MODE_SHADOW && blendLo == 0u && (lbits & LIGHT_ADDITIVE) == 0)
+        o.hueFlags.y |= FLAG_ALPHA_TIE;
+#endif
     o.light = light;
     o.atlasSize = indexed ? AnimAtlasSize : AtlasSize;
     o.grayTol = GrayTolerance;
@@ -710,7 +721,17 @@ float4 PSMain(VSOut i) : SV_Target
 // sprite_psgeo) and drawn by its own pipelines, so the default path keeps early depth testing and its interpolants.
 float4 PSMainGeo(VSOut i, out float depthOut : SV_Depth) : SV_Target
 {
-    depthOut = saturate(0.5 - (GeoDepth(i) + i.geoB.x) * i.geoB.y);
+    float depth = 0.5 - (GeoDepth(i) + i.geoB.x) * i.geoB.y;
+    depthOut = saturate(depth);
+    if ((i.hueFlags.y & FLAG_ALPHA_TIE) != 0)
+    {
+        // At the far endpoint a strict comparison cannot win, even against clear depth 1.
+        if (depth >= 1.0) discard;
+        // The inclusive pipeline must reject a saturated tie at 0 but still pass against any farther
+        // surface (including clear). The smallest normal float is below any positive depth produced
+        // by the window-depth arithmetic, and avoids denormal flushing on the GPU. Alpha never writes depth.
+        if (depth <= 0.0) depthOut = asfloat(0x00800000u);
+    }
     return PSMain(i);
 }
 #endif

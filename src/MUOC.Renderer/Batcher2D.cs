@@ -1,4 +1,4 @@
-﻿// SPDX-License-Identifier: BSD-2-Clause
+// SPDX-License-Identifier: BSD-2-Clause
 // Copyright (c) 2025, andreakarasho
 // Copyright (c) 2026, ModernUO Development Team
 
@@ -1106,6 +1106,8 @@ namespace MUOC.Renderer
         internal static void BuildShadowQuad(ref PositionNormalTextureColor4 vertex, Vector2 position, Rectangle sourceRect, int textureWidth, int textureHeight, bool flip, float depth)
         {
             ShadowGeometry(position, sourceRect, out float width, out float height, out float translatedY, out float topLeftX, out float topRightX);
+            // One Legacy 100x-scale quantum behind the nominal shadow depth; captures use their own key scale.
+            depth -= 0.01f;
 
             vertex.Position0.X = topLeftX;
             vertex.Position0.Y = translatedY;
@@ -1777,9 +1779,28 @@ namespace MUOC.Renderer
 
         public void SetStencil(DepthStencilState stencil)
         {
-            Flush();
-
-            _stencil = stencil ?? Stencil;
+            try
+            {
+                Flush();
+            }
+            catch
+            {
+                // A failed draw must not be retried with the replacement depth state.
+                Array.Clear(_textureInfo, 0, _numSprites);
+                _numSprites = 0;
+                if (_numInstances > 0)
+                {
+                    Array.Clear(_instanceTextures, 0, _numInstances);
+                    _numInstances = 0;
+                }
+                _geoMark = -1;
+                throw;
+            }
+            finally
+            {
+                // Effect scopes restore depth even when their closing flush fails.
+                _stencil = stencil ?? Stencil;
+            }
         }
 
         public void SetSampler(SamplerState sampler)

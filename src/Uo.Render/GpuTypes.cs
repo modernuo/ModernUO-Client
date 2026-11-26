@@ -313,7 +313,7 @@ public struct FrameUniforms
     public uint DepthModel;
     public float GeoOff;
     public float GeoScale;
-    public uint GeoPad;
+    public uint LateOpaqueFirst; // option A: dynamic translucent bodies accept primary-depth opaque ties
 
     /// <summary><see cref="DepthModel"/> bit (switch wet_surface_depth, with the geometric model on): flats marked
     /// <see cref="SpriteInstance.ZGeoWet"/> drop <see cref="GeoDepth.WetDrop"/> instead of <see cref="GeoDepth.FlatDrop"/>.</summary>
