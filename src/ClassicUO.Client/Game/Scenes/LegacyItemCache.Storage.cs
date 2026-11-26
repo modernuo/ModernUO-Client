@@ -259,7 +259,8 @@ namespace ClassicUO.Game.Scenes
             }
             if (_uploadDirty)
             {
-                Buffer.SetData(_instanceBytes, 0, InstanceCount * LegacySpriteInstance.SIZE_IN_BYTES, SetDataOptions.Discard);
+                var upload = new BufferUpload(Buffer);
+                LegacyItemUpload.Write(_instanceBytes, InstanceCount * LegacySpriteInstance.SIZE_IN_BYTES, ref upload);
                 _uploadDirty = false;
                 if (UltimaBatcher2D.CollectFrameStats)
                 {
@@ -271,6 +272,13 @@ namespace ClassicUO.Game.Scenes
                 }
             }
             return true;
+        }
+
+        private readonly struct BufferUpload : LegacyItemUpload.ITarget
+        {
+            private readonly DynamicVertexBuffer _buffer;
+            public BufferUpload(DynamicVertexBuffer buffer) => _buffer = buffer;
+            public void Write(IntPtr data, int bytes) => _buffer.SetDataPointerEXT(0, data, bytes, SetDataOptions.Discard);
         }
 
         private void ReleaseBuffer()
