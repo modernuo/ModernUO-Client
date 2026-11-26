@@ -5,6 +5,10 @@ using Xunit;
 
 namespace ClassicUO.UnitTests.Game
 {
+    // Other collections also change the process-wide prefetch override and queues.
+    [CollectionDefinition("LookPrefetch", DisableParallelization = true)]
+    public sealed class LookPrefetchCollection { }
+
     // LookPrefetch is static: one collection, never beside each other
     [Collection("LookPrefetch")]
     public class LookPrefetchTests : IDisposable
