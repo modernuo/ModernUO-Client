@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Uo.Buffers;
 using System.Runtime.CompilerServices;
 using static SDL3.SDL;
 
@@ -489,6 +490,30 @@ public sealed unsafe partial class WorldRenderer : IDisposable
 
     /// <summary>Bulk path: write instances into <see cref="DynamicBuffer"/>, then set <see cref="DynamicCount"/>.</summary>
     public Span<SpriteInstance> DynamicBuffer => _dynamic;
+    float[] _landAnchors;
+    public bool LandClip;
+    public int LandClipSamples;
+    public IntPtr LandSurfaceTarget;
+    public string LandClipHostReason;
+    public Span<float> DynamicLandAnchors
+    {
+        get
+        {
+            if (_landAnchors == null || _landAnchors.Length < _dynamic.Length)
+            {
+                ReleaseLandAnchors();
+                _landAnchors = BufferPool.Rent<float>(_dynamic.Length);
+            }
+            return _landAnchors;
+        }
+    }
+
+    public void ReleaseLandAnchors()
+    {
+        if (_landAnchors == null) return;
+        BufferPool.Return(_landAnchors);
+        _landAnchors = null;
+    }
 
     public int DynamicCount
     {
@@ -698,6 +723,23 @@ public sealed unsafe partial class WorldRenderer : IDisposable
         return Submit(ref fi);
     }
 
+    /// <summary>External host with a submission type already selected for this frame.</summary>
+    public bool Render<TSubmission>(IntPtr target, uint width, uint height, SDL_GPUTextureFormat format, bool load) where TSubmission : struct
+    {
+        var fi = BuildFrame();
+        fi.Target = target; fi.TargetWidth = width; fi.TargetHeight = height; fi.TargetFormat = format;
+        fi.LoadTarget = load;
+        return Submit<TSubmission>(ref fi);
+    }
+
+    /// <summary>Stream a host frame without changing its selected submission type.</summary>
+    public bool Stream<TSubmission>() where TSubmission : struct
+    {
+        var fi = BuildFrame();
+        fi.StreamOnly = true;
+        return Submit<TSubmission>(ref fi);
+    }
+
     public SDL_FColor ClearColor
     {
         get => Renderer.ClearColor;
@@ -884,7 +926,7 @@ public sealed unsafe partial class WorldRenderer : IDisposable
 
         float scale = _scale;
         int camPxX = (int)Math.Floor(_cx), camPxY = (int)Math.Floor(_cy);
-        return new Renderer.FrameInput
+        var input = new Renderer.FrameInput
         {
             Chunks = Chunks, Pages = Pages, AnimPages = AnimPages, AnimTableBase = Pack.AnimPageBase,
             Table = _table, ChunkCount = chunkCount, Instances = instances,
@@ -919,6 +961,15 @@ public sealed unsafe partial class WorldRenderer : IDisposable
                 RangeX = _rangeX, RangeY = _rangeY, RangeDist = _rangeDist,
             },
         };
+        if (LandClip)
+        {
+            input.LandClip = true;
+            input.LandClipSamples = LandClipSamples;
+            input.LandAnchors = _landAnchors;
+            input.LandSurfaceTarget = LandSurfaceTarget;
+            input.LandClipHostReason = LandClipHostReason;
+        }
+        return input;
     }
 
     /// <summary>Appends a translucent-list entry, growing the list (up to <see cref="Renderer.TranslucentLimit"/>; beyond it
@@ -999,6 +1050,19 @@ public sealed unsafe partial class WorldRenderer : IDisposable
         fi.Hold = _jumped;
         GrowInstancesIfNeeded(fi.StreamOnly || _jumped);
         bool ok = Renderer.RenderFrame(ref fi);
+        return FinishSubmit(in fi, ok);
+    }
+
+    bool Submit<TSubmission>(ref Renderer.FrameInput fi) where TSubmission : struct
+    {
+        fi.Hold = _jumped;
+        GrowInstancesIfNeeded(fi.StreamOnly || _jumped);
+        bool ok = Renderer.RenderFrame<TSubmission>(ref fi);
+        return FinishSubmit(in fi, ok);
+    }
+
+    bool FinishSubmit(in Renderer.FrameInput fi, bool ok)
+    {
 #if CUO_DEVTOOLS
         CotSubmissionCheck.Observe(this, in fi, ok);
 #endif
@@ -1093,6 +1157,7 @@ public sealed unsafe partial class WorldRenderer : IDisposable
     /// afterwards (<see cref="Teardown"/>). One-shot: a second call, even after the first one threw, does nothing.</summary>
     public void Dispose()
     {
+        ReleaseLandAnchors();
         var renderer = Renderer;
         var anim = AnimPages;
         Teardown.Once(ref _disposed, "world renderer dispose",

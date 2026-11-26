@@ -10376,7 +10376,6 @@ PowerShell before agent-rules was loaded; subsequent commands used Bash. No Mode
 - Both explicit Release client builds passed: `CuoDevTools=true` 0 warnings/0 errors; `CuoDevTools=false` 38 existing warnings/0 errors. Externals helper matched all gitlinks. Sequential agentnice, 8 GiB heap caps and tiering disabled for every build/test. The full ClassicUO unit suite runs once after this final docs commit; its result and final HEAD are recorded in sibling state report `reports/w1126-cot-round2.md` and `measure/w1126-cot-round2/full.trx`/`full.log`.
 - Accepted costs: dev-only hook/branch per incoming tile or single walk and additional reference work, CPU unmeasured. Two reusable reference lists (~8 bytes per capacity slot on x64); more land/item/mobile histories (rough estimate ~0.8 MiB per 16,384 extra identities before dictionary capacity slack; actual per-client memory unmeasured). This buys exact admission without observations; the old foliage union hash set is replaced by owned stamps/list. Checker-off creates no checker buffers; CuoDevTools=false excludes the code. No performance, frame-allocation/GC or GPU parity claim; client/bench jobs were prohibited. Source-inspection perf opportunity: cache per-chunk reference geometric masks currently recomputed per incoming tile walk; no optimization made.
 - Reports and logs remain under `C:/Repositories/cuo-poc-state/`. No client/bench jobs, converter run, queue mutations, merge, push, credentials or write-site budget regeneration. The pre-existing nine-line cleanup-verifier log edit remains unstaged. Initial rule discovery used the default shell before the external Bash-only rule loaded; subsequent commands used Git Bash. No approval denials.
-||||||| 8d0f24770
 
 
 ## 2026-11-26 - Nearest-mobile effect conflict policy
@@ -10390,3 +10389,330 @@ PowerShell before agent-rules was loaded; subsequent commands used Bash. No Mode
 - Accepted costs: snapshot records retain **8 bytes more per piece capacity**, in both strip/scenery buffers (about 0.125 MiB extra for a 16384-piece strip capacity, excluding scenery). Dev fixed diagnostic tables add approximately **80 KiB/client**. Conflict resolution adds a fixed number of linear selection/validation passes; CPU/frame cost is unmeasured. No new resolver allocations, caches or buffer types. This buys deterministic ownership plus whole-unit validation. Revisit per-mobile anchor storage if retained snapshot memory matters. No runtime performance benefit is claimed.
 - Next-batch needs appended to external `measure/batch-next/needs.md`: repeat the **63-geometry mount matrix**, all conflict fixtures, strict zero-split for every mobile, positive target overlap for all three gaps, both-renderer OFF decoded-pixel parity, owner review of whole-mobile misordering, and warmed allocation/GC checks. CPU geometry and byte tests do not prove device/pixel/alloc acceptance. No client launch, bench/job submission, NativeAOT publish, merge or push. Full converter suite is outside this renderer-only change.
 - Logs/TRX live in the mount-conflict scratch folder; durable plan/review/final verification live in external `measure/mount-conflict/`. Initial read-only rule/status discovery used the default shell before loading the external Bash-only rule; subsequent commands used Git Bash. No denied actions or credential files. Perf opportunities: storing screen anchors once per mobile instead of each piece (EffectMobileOrder.cs:9 / EffectMobileFrame.cs:22) could recover the added 8 bytes per retained strip; estimate only, left for a measured follow-up. No other new hotspot was established.
+
+## 2026-11-26 — land-surface clipping phase 1; Legacy cost decision required
+
+- Branch `bg/land-clip`, base and inspected code HEAD `4def78d34c5e646b5b3e31d23c21c320be64e9e1`
+  (`wave/w1126`). Wrote the requested external `cuo-poc-state/plans/land-clip-design.md` and
+  `cuo-poc-state/measure/batch-next/needs.md`. No code/shader/settings change. Phase 2 stopped under
+  the user's explicit condition: Legacy needs a product trade-off for extra passes/target memory.
+- Recommendation: independent sampled land surface, keeping original object hardware depth and
+  option A/shadow/mount order unchanged; no new fragment depth output. Varying shared hardware
+  sprite depth is unsafe for object/object order. A shader discard added to the existing shared
+  land depth cannot reveal pixels the old land test already rejected. Preserve baseline land
+  rejection separately for above-land/unaffected draws, then use object-only main hardware depth.
+- Read-only builder review caught GPU mixed land/object opaque ties: unlike Legacy, GPU is not
+  globally land-first. The design now retains original winning-land invocation ordinals and tests
+  equal quantized depths against original object ordinals. Scalar land depth alone is insufficient.
+  Legacy D24 quantization and all device comparisons remain feasibility gates, not parity claims.
+- Conditional cost model: two extra land raster passes, clears/transitions/color preservation and
+  one visibility fetch per object fragment; loss of land early rejection can add fill work. Legacy
+  conservative retained targets 16 bytes/world pixel: 16.0 MiB 1366x768, 31.6 MiB 1080p, 126.6 MiB
+  4K/client. GPU baseline ordinal adds four bytes/pixel: 20.0/39.6/158.2 MiB. Driver alignment,
+  candidate overlap and MSAA are additional. None of these costs is accepted or measured yet;
+  runtime cost of this docs-only delivery is zero.
+- Shadow boundary: `bg/shadow-order` owns routing, ground-footprint shadow depth and object tests;
+  this design owns land-only targets. Shadows retain baseline land rejection until coordinated
+  integration, never become height producers, and keep the own-body bias. Combined four-state
+  switch needs, capped correctness/alloc arms and parked paired timings are recorded for the
+  coordinator. No builder job submissions or client launch.
+- Proposed eligibility protects above/at-land draws; below-anchor mesh height selects geometric
+  cutting. Equality/EA reference interpretation remains an owner question, especially the farmland
+  rainbow at Felucca 1227,1729 viewed from 1227,1724. Record actual mesh/particle heights, plus
+  lowered item/mobile and above-ground controls, before judging the repro.
+- Verification: source/path and document checks only; no builds or tests because phase 2 did not
+  start. No device, allocation, timing or EA parity result claimed. No merge/push, pack/ModernUO
+  change, write-site budget regeneration, scratch binaries or background client process. Initial
+  rules read used default PowerShell before the Bash-only rule was known; subsequent shell work
+  used Bash. No denied tool calls.
+- Accepted costs: none. Open decision: accept the Legacy target/pass cost (proposed opt-in High
+  rollout) or explicitly reduce scope to GPU first; confirm equality and future GEO/MSAA support.
+- Perf opportunities (inspection estimates only): **compact land-only GPU draw ranges**,
+  `src/Uo.Render/Shaders/sprite.hlsl:269`, avoid searching/filtering mixed static instances in added
+  land passes; **share sequential depth scratch / fold baseline MRT**, `src/Uo.Render/Renderer.cs:606`
+  and `src/ClassicUO.Renderer/RenderTargets.cs:98`, potentially save one depth allocation and/or
+  land replay after backend/precision proof. These are conditional implementation opportunities,
+  not unrelated optimizations or measured benefits.
+
+
+## 2026-11-26 - land-surface clipping phase 2: geometric cut for all
+
+- Branch bg/land-clip, code base 4def78d34 (wave/w1126), starting phase-1 docs commit 90098365b.
+  Implementation commit: 449588a33. Owner scope replaces buried-only/exact-above behavior.
+  land_surface_clip defaults off on both renderers; developer CUO_LAND_SURFACE_CLIP=0|1 and
+  CUO_LAND_CLIP_CHECK=1|every|N. GEO, MSAA >1 and unsupported/refused targets report effective
+  inactive without rewriting the saved preference. No baseline-depth target, ordinal or classifier.
+- Legacy records R32F q over actual land triangles at its land/object boundary, preserves land
+  color and clears old land depth before objects. GPU shares one R32F image with FNA overlays,
+  reuses existing D32 sequentially and uses bounded dynamic anchors plus baked physical tiles.
+  Object keys, vertex depth, comparisons/write policy, order/blend runs, option A and shadow bias
+  retain their policies. No new fragment depth. Equality epsilon 1/256 q (0.021484375 Z).
+  Bodies/equipment/mounts share physical tile-centre+horizontal-motion q before artistic offsets.
+- Covered split statics, previews, moving multis and GPU lightning/fallback/aura. Projected shadows
+  bypass body cuts and retain projection/object tests/order/bias. Exact OLD land-key rejection of
+  shadows cannot be recovered from q alone; owner clarification remains an explicit open gate.
+  The sibling shadow-order interface, completed-image/current-frame guards and snapped-camera q
+  origin are documented. Current design/report/High ledger/batch needs are in sibling state.
+- One independent read-only review caught dynamic-range, Vulkan stage linkage, uncovered routes,
+  feature resource refusal, depth cycling and checker gaps. Corrected in one fix pass. The checker
+  now compares immutable actual frame/object/baked/trans/blend/override inputs around submission
+  and Legacy object-list/depth/mesh inputs around drawing, without extraction/RNG replay. Counts
+  are submitted cut candidates, not GPU discarded-fragment readback.
+- Repo-local FNA fxc /T fx_2_0 /O3 and DXIL/SPIR-V regenerated. All six original SM3 program blobs
+  and all original GPU binaries are byte-identical; new variants and source hash committed. This
+  proves original shader identity, not device framebuffer identity. Off creates no added targets.
+- Final sequential agentnice Release builds: dev 14 warnings/0 errors; nodev 38 warnings/0 errors.
+  Focused: 221 passed/6 pre-existing parked skips/0 failed. Full ClassicUO suite ONCE: 9817 passed,
+  12 skipped, 0 failed, 4m52s. Converter suite: 167 passed / 1 skipped / 0 failed, 1m52s (once). Every dotnet child uses
+  the 8 GiB heap cap. No write-site budget regeneration. No client launch, bench/client submission,
+  merge, push, pack or ModernUO change. Evidence: sibling measure/land-clip/.
+- Accepted provisional cost, per client: one extra land raster/clear, split color/object passes,
+  q fetch and lost land early rejection; timing unmeasured. Retained targets Legacy 8 B/world px
+  (15.82 MiB 1080p / 63.28 MiB 4K), GPU 4 B/px (7.91 / 31.64 MiB, existing depth reused). GPU
+  anchors add about 2 MiB if host/world/GPU capacities are each 131072; actual capacities differ.
+  Native alignment/pipelines/in-flight/four-client peaks unmeasured. Active Legacy expands old
+  instance/resident routes to 192-byte quads, +148 B/transient sprite versus 44-byte instances and
+  repeat resident uploads; GPU uploads 4N anchor bytes/frame. No allocation/timing benefit claimed.
+- Perf opportunities (inspection only): compact stable land ranges at Uo.Render/Renderer.LandClip.cs:177
+  to avoid mixed-domain vertex lookups; a q instance/resident stream at Batcher2D.Instanced.cs:253
+  to recover active upload savings; prove no baked/dynamic/FNA candidates before skipping the
+  surface pass at GameSceneLandClip.cs:67; reuse unchanged 4N-byte anchors at Renderer.LandClip.cs:103.
+  No optimization outside this brief folded in.
+- Batch-next needs include farm rainbow, lowered-Z item/mobile slopes, equality/seams, physical
+  composites, OLD/NEW above-land hill captures for owner review, Legacy/GPU parity, lifecycle and
+  native refusal, all shadow-switch combinations, base/off/on alloc/frame+GC and paired quiet
+  timings (parked). Device pixels, EA reference, allocation/GC, timing and actual memory remain
+  unmeasured. High ledger names the opt-in; presets do not automatically enable it.
+
+
+## 2026-11-26 - land clipping fix round 1 (strict inactive requirement remains open)
+
+- Fix base da5abf8b0, branch bg/land-clip. Code: b9abf21d2 (caster shadow cut),
+  95b175351 (cached preparation/refusal and pooled anchors), 9c57642f9 (live contained checks),
+  bcaac6903 (preserve already-stamped anchors during mid-frame growth). Findings 2-6
+  have code fixes. Finding 1 is partial: preparation/payload assignments and cleanup are gated
+  at world boundaries, unsupported/refused configurations are cached, and inactive bindings use
+  the original three slots. Shared sprite/flush/bind paths still read land flags, so the literal
+  no-new-inactive-work requirement is NOT satisfied. A separate active route is still required.
+- Effective clipping cuts shadows by their caster's physical q, matching its body. Both shaders
+  apply the predicate; split-static shadows now receive the anchor. ShadowCasterAnchor exposes
+  the interim receiver for shadow-order phase 2b. Projection, object tests/order/bias are retained.
+  FNA, DXIL and SPIR-V artifacts were regenerated; re-generation through agentnice is byte-identical.
+- Legacy SDL_GPU validates native color/depth attachments. D3D11/OpenGL/unidentified Legacy
+  backends refuse before allocating the extra target; saved settings remain unchanged. Only
+  explicit resource E_OUTOFMEMORY code messages are newly recoverable in the shared callback;
+  known device-loss/removal/hung/reset/driver failures keep fatal handling. The full refusal
+  reason is cached once. Actual NativeAOT fault injection remains a coordinator device gate.
+- Host/world anchor arrays now use BufferPool, including growth, off transitions and disposal.
+  Final inspection caught lost earlier q values when pooled host storage grew mid-capture.
+  A regression reproduced expected 91.25 versus stale pool value -999; the fix copies the used
+  prefix before returning the old array. Disabled, refused and active-anchor unit loops each
+  exercise 1,024 warmed calls with zero managed allocation. Gameplay alloc/frame is unmeasured.
+- Input hashes and delegates were replaced with contained Conditional hooks in Diagnostics.
+  GPU checks actual command ordinals/ranges, shaders/depth/blends, storage/sampler arguments,
+  land uniforms and anchor-upload arguments against immutable frame data. Exact table/trans/run/
+  override bytes supplement object snapshots. Legacy compares pre-q emissions with real upload
+  slices, independent object policies and source mesh runs. Independent phases require the
+  completed surface for objects. Key-mode queue checking skips unsupported GEO. No extraction,
+  animation or RNG replay. Mutation tests reject removal of individual essential call sites:
+  35 roles / 38 sites, including both recorder/object SetLandClip roles. Production stretched
+  geometry/indices are rasterized in tests; a SPIR-V dependency check follows the surface fetch
+  through epsilon comparison to fragment rejection.
+- Verification: initial final focus 281 passed / 6 existing skips / 0 failed. Full client unit
+  suite ONCE: 9,882 passed / 12 existing skips / 0 failed, 5m07s, before the final growth correction.
+  After the correction's failing regression, final focus passed 282 tests / 6 existing skips /
+  0 failed. The full suite was not repeated, honoring the once limit. Both Release CuoDevTools
+  variants built after that correction: dev 20 warnings / 0 errors, nodev 38 warnings / 0 errors.
+  All builds/tests use agentnice and an 8 GiB cap.
+  No converter suite rerun (no pack/converter changes), write-site budget regeneration, client
+  launch, bench/client jobs, merge/push, saved-setting/password/pack/ModernUO/submodule source
+  change. Initial rules read used default PowerShell before the Bash-only rule was known; all
+  subsequent shell work used Bash. No guard denials. Evidence is in scratch land-clip-fix.
+- Accepted costs: no new performance acceptance. Existing target estimates per client are
+  Legacy 8 B/world pixel (15.82 MiB at 1080p, 63.28 MiB at 4K), GPU 4 B/pixel (7.91/31.64 MiB).
+  Host/world CPU anchors cost 4 B/pooled slot each and GPU buffer/transfer 8 B/slot; all capacities
+  at 131,072 total about 2 MiB before differing high-water sizes/alignment/in-flight resources.
+  Returned CPU arrays can remain in the existing bounded pool. Active Legacy still expands
+  instance/resident sprites to quads. Diagnostic references/snapshots cost memory/work only
+  with the checker enabled; keep them out of allocation/timing acceptance.
+- Perf opportunities (inspection only): compact land-only GPU ranges in Renderer.LandClip.cs to
+  avoid mixed-domain vertex work; a q instance/resident stream in Batcher2D.Instanced.cs to recover
+  active upload savings. No unrelated optimization included. Batch notes retain hill/open-land
+  shadows, fallback/lightning/aura, seams/zoom, resize/recovery, native faults, exact inactive
+  pixels/commands and base/off/on allocation/GC gates. Correctness remains capped with idle wait;
+  paired quiet timing remains parked. No framebuffer, driver execution or timing claim is made.
+
+
+### 2026-11-26 — land clipping fix round 2: isolate inactive submissions
+
+- Base 0f11f8430, branch bg/land-clip; code commit 44a870bfc. Finding 1's shared
+  sprite/flush/bind land checks are removed. Value-type loop specializations select ordinary,
+  land and explicitly checked submissions at world/frame boundaries, with no delegate dispatch
+  in the ordinary hot paths. Batcher2D.cs, Batcher2D.Instanced.cs and Batcher2D.Resident.cs are
+  byte-identical to pre-feature 4def78d34. Ordinary GPU DrawObject, DrawEffect, Bind and
+  BlendPipeline match their original method text after whitespace normalization.
+- Active Legacy transient groups record after mesh submission, stamp anchors across all state
+  flushes, then use separate replay entries before EndLandClip disables the technique. GPU
+  overlays borrow their existing recorder. Managed failure regressions exposed state left in
+  Additive blend and a borrowed recording's stale sprite; replay now restores in finally and
+  drops/invalidates either failed recording. Round 1 caster-shadow anchors, refusal caching,
+  pooled growth, shaders and checker containment remain.
+- Kept real checked instance/resident submissions: a retained observer uses the existing capture
+  hook, preserves prior capture policy and restores it at object boundaries. Separate checked
+  upload/binding entries observe actual arguments; aura/effect/lightning flush before blend
+  restoration. Cached fallbacks carry their own identities; unanchored gumps/weather/selection
+  use emission-segment state. The initial quads-only checker baseline was rejected during review.
+- Verification before commits: final focused run 1,003 passed / 6 pre-existing skips / 0 failed;
+  includes inactive IL guards, zero-allocation loops, both replay failures, observer eligibility,
+  source-segment state, 52 essential-hook mutation roles, dynamic/instance/resident regressions,
+  native-refusal helpers, release diagnostics and shader checks. Release CuoDevTools=true build:
+  0 warnings / 0 errors; false: 31 warnings / 0 errors. All commands use agentnice and the 8 GiB cap.
+  Optimized .NET 11 x64 JIT inspection (2 passing tests) confirms inactive capture calls original
+  DrawObject directly, without land state tests or delegate calls. No timing was measured.
+  Full ClassicUO.UnitTests runs ONCE after the final docs commit; exact tested HEAD and result are
+  recorded afterward in the coordinator state's plans/land-clip-fix2-report.md, without changing
+  the tested branch. Evidence folder is scratch/land-clip-fix2.
+- Accepted costs: active Legacy retains two vertex/texture queues and two segment lists. Estimated
+  total queue storage is 400 B per peak recorded sprite across both queues: 9.54 MiB at 25,000,
+  50 MiB at 131,072, before rounding/headers. Incremental cost depends on the original queue's
+  peak; queues remain cached after disabling the switch. State capture/replay adds active CPU
+  work. No gameplay allocation or paired timing acceptance is claimed. This buys unchanged
+  inactive flush/instance/resident code; revisit direct active metadata submission after parity.
+  Existing target/anchor estimates remain unchanged. Checker observers are retained and allocate
+  nothing across the tested 1,024 observe/restore pairs; checking may split batches and stays off
+  for performance acceptance.
+- Remaining: consolidated device/pixel/NativeAOT refusal/recovery and warmed base/off/on allocation
+  plus GC0/1/2 gates on both renderers. Quiet paired timing stays parked. No client, bench job,
+  converter/pack/shader/settings/ModernUO change, write-site regeneration, merge or push.
+- Perf opportunities (inspection only): compact land-only GPU ranges at
+  src/Uo.Render/Renderer.LandClip.cs:325 to avoid mixed-domain vertex work; a dedicated q stream
+  to recover active Legacy instance/resident upload savings; reduce retained recording queues
+  and segment replay at src/ClassicUO.Renderer/Batcher2D.LandClip.cs:17 after parity validation.
+
+
+### 2026-11-26 — land clipping fix round 3: bytecode, one frame choice, draw ranges
+
+- Starting HEAD 74b0598d1, branch bg/land-clip. Code commits: a4baeb71d (re-review A),
+  ad0993c45 (B), a20daf87e (C). Original shader compatibility base remains 4def78d34.
+- A: regenerate with bundled fxc 9.29.952.3111, /T fx_2_0 /O3, and pin the script to that
+  executable. All six complete original FNA vertex/pixel blobs, including CTAB/comments, are
+  byte-identical to the base. Artifact tests bind hashes to the actual technique/pass. Original
+  technique assertions failed on the prior artifact (3 failures); shader focus then passed 13.
+  Both new techniques retain compiled stages. Original GPU artifacts and ordinary batcher files
+  remain unchanged. Device framebuffer identity is still a coordinator gate.
+- B: snapshot preference once at the host world boundary and carry the shared value-type
+  selection through the entire Legacy/GPU frame, including probes, nested capture, effects,
+  previews, WorldRenderer payload/submission and Renderer native submission. Standalone apps
+  select at their own frame entry. GPU resources resolve before drawing; exceptional refusal
+  retains ordinary fallback and the FNA overlay follows the real outcome. Guards reject frame
+  flag re-reads and loss of type propagation. Frame guards demonstrated 7 failures, and a further
+  5 propagation guards caught host/device reselection. Final B focus: 259 passed / 6 existing
+  skips / 0 failed. Captured-preference refusal tests retain warmed zero-allocation coverage.
+- C: the live quad reference maps source slices and ring-buffer uploads to all native draw
+  arguments. GPU observations include vertex count and first-vertex/first-instance. Draw wrappers
+  share the observed arguments with the native call; guards require native issuance as well as
+  observations. Executable mutations drop a texture-run offset and shift an inner draw base;
+  controls and corruptions require an enabled checker and two observed commands. Confirmed RED
+  against the pre-C implementation: both bad offsets escaped; fixed GREEN is included below.
+  The harness's initial readonly-flag patch could be bypassed by an IL branch; corrected it and
+  replayed the old implementation before accepting evidence. Native deletion with intact
+  observations fails an independent executed draw-count gate. Upload splits/wrap, all quad range
+  fields, GPU offsets and production backend-refusal ordering have focused regressions.
+- Final combined focused tests: 1,300 passed / 6 existing skips / 0 failed. Includes the six
+  executable-corruption/native-argument/backend-refusal cases and release diagnostics guards.
+  Both final Release CuoDevTools builds are recorded in the coordinator state report. All builds
+  and tests use full-path agentnice and the 8 GiB cap, sequentially. Full ClassicUO.UnitTests runs
+  ONCE after the final docs commit; exact tested HEAD and result go in the coordinator state's
+  plans/land-clip-fix3-report.md without another branch commit.
+- Accepted costs: no new retained render targets, anchor arrays, recording capacity or pass count.
+  Existing target/anchor/recording costs remain. Generic frame specializations add unmeasured
+  code size. Checker reference adds about 24 bytes of scalar upload state; its source index fits
+  the existing estimated 16-byte command tuple. Standalone swapchain acquisition now precedes
+  uploads so resource refusal resolves before specialization. No gameplay allocation or paired
+  timing acceptance is claimed; no client/bench jobs ran. Device/pixel, NativeAOT refusal/recovery,
+  resize and warmed base/off/on alloc/frame plus GC0/1/2 remain combined batch gates.
+- Perf opportunities (inspection only): compact land-only GPU ranges at
+  src/Uo.Render/Renderer.LandClip.cs:332 to avoid mixed-domain vertex work; reduce retained
+  recording queues/replay at src/ClassicUO.Renderer/Batcher2D.LandClip.cs:17 after parity. No
+  unrelated optimization, converter/pack/ModernUO/settings/submodule source change, write-site
+  regeneration, merge or push. Reports and evidence remain in coordinator state.
+
+### 2026-11-26 — land clipping fix round 4: refusal persistence and held window frames
+
+- Starting HEAD 3c7f2cc3f, branch bg/land-clip. Code commits: f8b823868 (native refusal latch),
+  692bef09b (held window presentation). Developer guidance: 8cfc18e5b.
+- Preserve the captured enabled request and host refusal reason through ordinary GPU submission.
+  A target/settings request key invalidates native failure only on dimensions, format, depth,
+  samples or preference changes; device replacement creates a new renderer. A counted shader
+  allocation failure stays at one attempt across 32 host/native frames with per-frame request
+  reconciliation. Resize and disable/re-enable each permit one new attempt. Six invalidation
+  cases also verify zero managed allocation across 1,024 unchanged request updates.
+- Window swapchain acquisition follows uploads and the final ArtHeld/StreamOnly decision.
+  Continuing/new holds submit uploads without acquiring or presenting an undrawn texture;
+  a hold released by that upload draws immediately. Land draw resources resolve at the acquired
+  size and exceptional refusal draws ordinary content. Initial window dimensions preserve a
+  failure caught earlier in that frame. Twelve executed window cases cover clipping off/on,
+  standalone/selected entries, holds/releases and post-acquisition refusal. The initial RED run
+  caught both unwanted held-frame acquisitions; the release/ordinary/StreamOnly controls passed.
+- Final renderer/LandSurfaceTests focus: 1,136 passed, zero skipped/failed, including original
+  shader bytecode identity, normal frame selection and all six executed offset/native contract
+  regressions. Independent source review found no definite new P1/P2 issue; both suggested test
+  coverage additions were included. Explicit Release builds pass: CuoDevTools=false 40 warnings,
+  true 20 warnings, both zero errors. Full-path agentnice and the 8 GiB cap throughout, sequentially.
+  Full ClassicUO.UnitTests runs ONCE after this final docs commit; exact tested HEAD and result go
+  in cuo-poc-state/reviews/land-clip-fix4-report.md without another branch commit.
+- Accepted costs: approximately 32 B (0.00003 MiB) of scalar request-key state per renderer and
+  one untimed generic drawing helper boundary. No new retained GPU targets, sprite queues,
+  capacity or pass count. This prevents recurring refusal attempts and preserves completed
+  presentation during art holds. No gameplay alloc/frame or paired timing acceptance is claimed.
+- No client/bench jobs ran or were submitted. Device pixels, persistent native fault injection,
+  resize/device recovery and warmed alloc/frame plus GC0/1/2 remain coordinator integration gates;
+  needs are appended to measure/batch-1126/README.md. Evidence is scratch/land-clip-fix4 in state.
+  No shader artifact, ordinary batcher, offset checker implementation, pack/converter/settings,
+  ModernUO or submodule source change, write-site regeneration, merge or push.
+- Perf opportunities: none newly identified; prior compact land ranges and retained recording
+  queues remain outside this repair. Reports stay in coordinator state.
+
+### 2026-11-26 — land clipping fix round 5: inactive frame work and cumulative audit
+
+- Starting HEAD 9fbdf330a, branch bg/land-clip, compatibility base 4def78d34. Code fcbd5d79d.
+  Host land setup/reset is confined to request/transition boundaries; stable disabled/refused
+  resets perform no stores or anchor cleanup. A host flag preserves cleanup when returning from
+  Legacy after the scene is already off. Ordinary host begin/render carry no land-state arguments.
+- Ordinary window continuations skip land preparation and state reads after selection. Active
+  windows prepare draw resources at acquired dimensions; refused windows reconcile the acquired
+  request key separately and then draw ordinary content. Stable refusal, retry invalidation and
+  upload/hold/acquisition/presentation ordering remain intact.
+- Whole inactive-path self-audit of git diff 4def78d34 HEAD found and removed other recurring work:
+  disabled request-key reconciliation and payload copies, per-chunk mode comparisons, stored/per-object
+  mesh mode checks, the resident eligibility state read, ordinary pipeline land-key comparisons, and
+  ordinary diagnostic calls/argument reads. Type specialization reaches mesh construction; effective
+  Legacy transitions dirty every loaded mesh once, including chunks outside the current view.
+- LandWorkSpy instruments isolated executable assemblies, recursively including nested helpers,
+  counting identical-value stores, preparation/update/cleanup calls and field reads after selection.
+  Executed 1,024-frame host/window sequences cover never enabled, after disable, drawable/stream-only,
+  held windows, selected/standalone entries and return from Legacy. Off sequences require all three
+  counters zero. Stable window draw refusal attempts allocation once with no later state stores.
+  The original host reset produced 3,072 stores in 1,024 frames; the new tests reproduced both review
+  findings before correction. Device/streaming/draw boundaries are managed stand-ins.
+- Final Renderer plus LandSurfaceTests focus: 1,180 passed / 0 skipped / 0 failed (17 s), including
+  refusal persistence, held presentation, once-per-frame selection, original shader identity and
+  executable offset/native-contract corruption cases. Both explicit Release client builds pass:
+  CuoDevTools=false 38 warnings/0 errors (36.30 s), true incremental 0 warnings/0 errors (8.20 s).
+  Full-path agentnice and the 8 GiB cap throughout, sequentially. Full ClassicUO.UnitTests runs ONCE
+  after this final documentation commit; tested HEAD and result go in reviews/land-clip-fix5-report.md
+  in coordinator state, without another branch commit.
+- All 12 original GPU artifacts and the three ordinary batchers match the compatibility base; the
+  six original FNA programs remain hash-pinned by tests. Production offset checkers and corruption
+  cases are unchanged. No shader artifacts, pack/converter/ModernUO/settings or submodule source
+  changes, write-site budget regeneration, merge or push. Reports/audit/evidence remain in state
+  under reviews/land-clip-fix5-* and scratch/land-clip-fix5.
+- Accepted costs (estimates): one host bool plus padding and one 8-byte renderer reference. The lazy
+  land pipeline list/backing costs roughly 150 B at first active use, before subtracting growth avoided
+  in the old mixed cache; GPU pipeline/resource counts are unchanged for the same formats. One stored
+  bool per ChunkMesh is removed. Extra generic code size is unmeasured. No new steady per-frame
+  allocation is introduced or accepted, and no gameplay allocation or paired timing claim is made.
+- No client or bench jobs ran or were submitted. Device pixels/native faults, actual resize/recovery
+  and warmed off/on alloc/frame plus GC0/1/2 remain combined integration gates; batch-1126 needs include
+  return-from-Legacy cleanup and out-of-view mesh transitions. Perf opportunities: none newly found
+  outside this repair; existing active compact-range/recording-storage opportunities remain deferred.

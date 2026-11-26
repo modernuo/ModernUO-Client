@@ -91,7 +91,7 @@ dotnet build <repo>/src/Uo.Render/Uo.Render.csproj -c Release -p:CompileShaders=
 
 It rewrites the compiled files and `Shaders/compiled/<name>.hlsl.sha256`, the SHA-256 of each source with CR removed. The build fails if either compiler is missing. Commit the compiled files and hash files with the source change. `ShaderBundleTests` fails when a source no longer matches its stored hash, and when `Uo.Render` does not embed both formats.
 
-The Legacy renderer's `src/ClassicUO.Renderer/shaders/IsometricWorld.fxc` is a separate, FNA effect. Regenerate it only with the repo-local `src/ClassicUO.Renderer/shaders/fxc.exe` (9.29.952.3111); the Windows Kits `fxc` produces different bytes even for the unchanged shader.
+The Legacy renderer's `src/ClassicUO.Renderer/shaders/IsometricWorld.fxc` is a separate, FNA effect. Regenerate it only with the repo-local `src/ClassicUO.Renderer/shaders/fxc.exe` (9.29.952.3111), using `/T fx_2_0 /O3 /Fo` as in `compile_shaders.bat`; the Windows Kits `fxc` and the default optimization produce different bytes even for the unchanged shader.
 
 ## Convert a UO install into a pack
 
@@ -281,6 +281,7 @@ Switches that became permanent are removed with their off path, override and che
 | `world_renderer` | `auto` | World renderer: `auto`, `gpu`, `compatibility` (or `legacy`) |
 | `gpu_force_point` | `false` | The Gpu world samples with the point sampler at every scale instead of sharp-bilinear. A diagnostic for tile grid lines; logged in `[render-info]` |
 | `depth_model` | `false` | Per-pixel geometric depth by shape class instead of one depth key per sprite, so feet and large bodies stop going through walls. Both renderers. Env `CUO_DEPTH_MODEL=1\|0`; checker `CUO_CLIP_ORDER_CHECK=1` |
+| `land_surface_clip` | `false` | Both renderers: cut all world sprites against triangulated land at the physical render anchor while retaining object keys and vertex depth. Foreground hills intentionally change above-land visibility. GEO, MSAA >1 and unsupported target formats report inactive without rewriting the preference. Env `CUO_LAND_SURFACE_CLIP=1\|0`; checker `CUO_LAND_CLIP_CHECK=1\|every\|N`. See the land surface section below. |
 | `wet_surface_depth` | `false` | A mobile under a water surface (a wet static above its Z on its tile) is drawn submerged. With `depth_model`, wet flats drop 0.1 tile sums instead of 1.5, so the waterline is at the true height; without it, the mobile's strips all take +1, so no feet float under the cut. Env `CUO_WET_SURFACE_DEPTH=1\|0`; checker `CUO_WET_DEPTH_CHECK=1` |
 | `mobile_wall_order` | `false` | Depth key mode only (`depth_model` off). A mobile's strips below its anchor row (feet, robe hem, hooves, a large body's legs) are capped one key below an object in front of it (one or two diagonals ahead, and while stepping, ahead of the tile it leaves): any static, multi piece or ground item over the strip's columns, unless it is flat (height 0), its top is at or under the mobile's Z, or the mobile could step onto it (the pathfinder's climb limit: first stair steps, altar blocks). Walls and doors count with the half of their art in front of the mobile and continue along their line as one segment. The upper strip's rows under a piece overhead on the mobile's own diagonal (bottom at or over Z + 16) drop behind it; shadows lose to every piece with height they overlap, behind the mobile too, but stay over the floors they lie on; a mobile standing on a staircase is drawn over the stair pieces it overlaps; the part of a sprite hanging over a side tile is covered by the pieces in front of that tile; all layers of a mobile share one cap. A mobile's scan is kept while its tile, step and the chunks' per-tile cap summaries are unchanged, and skipped when those summaries show nothing around it. Env `CUO_MOBILE_WALL_ORDER=1\|0`; checkers `CUO_MOBILE_WALL_ORDER_CHECK=1`, `CUO_MOBILE_WALL_ORDER_CACHE_CHECK=1` |
 | `mobile_strip_order` | `false` | Depth key mode. A mobile's strip below its anchor row is split at the standing tile's bottom vertex (25 px under the anchor): the rows above it take + 0.75 instead of + 2, so they draw under a mobile one diagonal ahead (a horse's hooves no longer show through a player standing south or east of it) and still over the land and statics there; the rows further down keep + 2 (the land two diagonals ahead). `mobile_wall_order` caps and raises the near rows as the strip. No scan; an extra instance only for a layer whose lower strip crosses the split. Env `CUO_MOBILE_STRIP_ORDER=1\|0`; checker `CUO_MOBILE_STRIP_CHECK=1` |
@@ -521,3 +522,103 @@ Go-to and teleport entries need an account with staff access on the shard.
 - Compare CPU phases (`update`, `world_prepare`, `world_draw`, `draw`) and call counts, not only FPS. Report allocations per frame.
 - Turn every checker off when measuring.
 - For a switch change, run both settings states (off and on). When guarded code changed, run both `CuoDevTools` variants.
+
+
+## Land surface clipping
+
+`land_surface_clip` is an opt-in geometric land predicate for both world renderers. It changes
+land acceptance for effects, items, mobiles and scenery, including objects above their own land
+but behind a foreground hill. Object hardware depth, packed keys, comparisons, write policy,
+submission order, blend runs, option A ties and shadow bias retain their existing policies.
+The new fragment shaders output color only; object depth is still generated by vertices.
+
+The image stores camera-relative q (tile sum along the camera ray) over the rendered land
+triangles. A sprite uses its physical tile centre plus horizontal motion, before artistic screen
+alignment, chair/mount deformation or strip priority. A mobile's body, equipment and mount share
+one anchor. Equality is visible with epsilon 1/256 tile sum (0.021484375 Z units); empty land uses
+-32768. Flat/fallback art and animated land use their actual raster coverage. Water items/statics,
+roofs, walls and shadows never generate the land image.
+
+One R32F image is allocated only while effective. Legacy attaches conservative four-byte depth
+scratch, preserves world color and clears the old land depth at the land/object boundary. GPU
+reuses its existing D32 attachment sequentially and shares the R32F image with deferred FNA
+lightning, capture fallbacks and auras. The GPU overlay uses the surface's snapped-camera q origin.
+Retained target estimates per client: Legacy 15.82 MiB at 1080p / 63.28 MiB at 4K; GPU 7.91 / 31.64
+MiB plus lazy anchors (4 bytes per host slot, 4 per world dynamic slot, 8 per GPU anchor slot for
+buffer and transfer). All capacities at 131072 add about 2 MiB. Native alignment, in-flight peaks
+and pipeline overhead need device measurements. Active Legacy sprites use existing quads instead
+of instance/resident runs, increasing upload cost while preserving the off instance ABI.
+
+GEO/depth_model, MSAA >1, non-Color world targets, unavailable R32F and refused feature resources
+report an effective-off reason and use the old path. Legacy clipping currently requires FNA3D's
+SDL_GPU backend, where native color/depth attachments can be validated; D3D11/OpenGL are refused
+before attempting the extra target. The saved preference is retained. Legacy allocation failures cache
+the complete reason until the switch is toggled off. Native GPU failures remain latched through
+ordinary host frames while the request is unchanged; dimensions, format, depth, samples or preference
+changes invalidate the latch. A replacement device has a new renderer. Off binds no surface and uses the original
+compiled shader programs. Regenerate the FNA effect with the bundled fxc 9.29.952.3111 and `/O3`;
+newer compilers change the original pixel programs. `LegacyShaderIdentityTests` pins the complete
+original vertex/pixel blobs, including CTAB, by technique and pass against the pre-feature hashes.
+No empty-candidate pass shortcut is enabled. The host reads the preference once at its world
+boundary, resolves refusal and carries a shared value-type submission through capture, effects,
+preview, world payload, upload and native drawing. Standalone renderers select at their own frame
+entry. A later GPU resource refusal uses ordinary submission, and FNA overlay replay follows that
+actual outcome. Window swapchain acquisition follows page uploads: a continuing or newly set art hold
+submits uploads without presenting, and a hold released by that upload draws in the same frame.
+Window land draw resources resolve after acquisition supplies the actual target dimensions.
+Disabled frame boundaries skip land preparation and request reconciliation after transition cleanup.
+Ordinary host begin/render and window continuations perform no land-state reads or writes, including
+through helpers. Enabled refused windows carry a separate frame specialization for acquired-size
+request invalidation, then draw through ordinary submission. Legacy mode transitions invalidate all
+loaded meshes once; chunk walking, mesh construction and resident eligibility carry the selected type.
+`LandWorkSpy` instruments executed test assemblies to count stores, preparation/cleanup calls and
+land-field reads after selection across 1,024 ordinary host/window frames, including held frames,
+consecutive disabled frames and returns from Legacy. Device boundaries are managed stand-ins.
+Inactive sprites and binds call the original methods directly.
+Ordinary batcher quad/instance/resident code, Flush and End contain no land hooks. Active
+EndLandClip performs teardown outside ordinary End. Active blend pipelines have their own cache.
+
+Active Legacy transient groups record after mesh submission, stamp physical anchors across all
+recorded state segments, then use a separate replay entry before the land technique is disabled.
+GPU overlays reuse their existing deferred recorder. Failed owned recordings are dropped and
+replay restores saved state in finally. Recording retains two vertex/texture queues and two segment
+lists: about 400 bytes per peak recorded sprite across both queues, or 9.54 MiB at 25,000 sprites
+before capacity rounding. The incremental cost depends on the ordinary batcher's peak capacity;
+the queues stay cached on the batcher after disabling the switch. State capture/replay also adds
+active CPU work. Gameplay allocation and paired timing acceptance
+remain device gates.
+
+Developer checker `CUO_LAND_CLIP_CHECK=1|every|N` prints `[land-clip-check]` summaries (first frame,
+then every 300 frames, every frame, or N frames respectively). Contained Conditional hooks compare
+live GPU draw ordinals/counts/uniform ranges, native vertex count and first-vertex/first-instance,
+shader/depth/blend policy, storage/sampler arguments
+and anchor uploads against the same immutable frame. Exact used table/translucent/run/override
+bytes and non-land instances supplement the command reference. Legacy records emitted vertices
+before q stamping and compares actual upload slices, textures and independent object policies.
+Quad commands must draw the expected source sprites at the upload's ring-buffer destination,
+including base vertex, minimum vertex, vertex count, first index, primitive count and type. Native
+draws and observations share argument values; guards reject removing a native call or changing
+only its arguments. Executable corruption tests drop a texture-run offset, shift an inner draw
+base and delete a native draw in isolated assembly copies with managed device substitutes.
+Mesh runs are compared with their source ranges. Separate land/surface/object phases require the
+completed surface during object draws. GEO is unsupported and skips the key-mode queue invariant.
+Explicitly checked inactive Legacy frames keep real instance and resident submissions. A retained
+observer uses the existing capture hook to flush checked object boundaries; separate checked upload
+and binding entries inspect their actual arguments. A capture that requires quads keeps that policy.
+Gumps, weather and selection use checked recordings, with reference state from each emission segment.
+Checking may split batches and must remain off during performance acceptance. Checker hooks and
+mode tests are absent from ordinary entries; native driver and pixel parity remain device gates.
+No extract, animation or RNG replay occurs. Hook mutation tests remove each essential compiled
+call site separately, including both recording and object SetLandClip roles. Artifact tests follow
+the SPIR-V surface fetch through epsilon comparison to fragment rejection. Counts describe
+predicate candidates, not readback counts of discarded fragments. Actual pixels, driver execution,
+framebuffer identity and warmed alloc/frame plus GC counts remain consolidated device gates.
+
+Shadow integration interface: with clipping effective, shadows use their caster's physical q,
+the same predicate as the body. A foreground hill cuts the shadow, and it cannot darken land
+in front of its caster. `LandSurfaceClip.ShadowCasterAnchor` exposes this interim receiver for
+shadow-order phase 2b to replace with a footprint receiver. Projection, object tests, submission
+order and bias retain their existing policies. `GameScene` owns `_landSurface` and
+`_landClipActive` for Legacy; GPU receives `WorldRenderer.LandSurfaceTarget`, guarded by
+`Renderer.LandClipActive`, and exposes `Renderer.LandSurfaceCameraQ`. Consume only the completed
+image from the current world frame, never a held/failed candidate or an image bound for writing.

@@ -185,9 +185,9 @@ public sealed class GpuLegacyDepthParityTests : IDisposable
         var lists = new RenderLists();
         lists.Add(TestEffect(), late);
         var gpu = (GpuWorldRenderer)RuntimeHelpers.GetUninitializedObject(typeof(GpuWorldRenderer));
-        lists.CaptureRenderLists(TestBatcher(), sbyte.MinValue, gpu);
+        lists.CaptureRenderLists<Uo.Render.OrdinarySubmission>(TestBatcher(), sbyte.MinValue, gpu);
         Assert.True(gpu.LateOpaqueFirst);
-        new RenderLists().CaptureRenderLists(TestBatcher(), sbyte.MinValue, gpu);
+        new RenderLists().CaptureRenderLists<Uo.Render.OrdinarySubmission>(TestBatcher(), sbyte.MinValue, gpu);
         Assert.False(gpu.LateOpaqueFirst);
     }
 
@@ -740,10 +740,11 @@ public sealed class GpuLegacyDepthParityTests : IDisposable
         var batcher = (UltimaBatcher2D)RuntimeHelpers.GetUninitializedObject(typeof(UltimaBatcher2D));
         var stencil = typeof(UltimaBatcher2D).GetField("_stencil", BindingFlags.NonPublic | BindingFlags.Instance)!;
         typeof(UltimaBatcher2D).GetField("_geoMark", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(batcher, -1);
+        typeof(UltimaBatcher2D).GetField("_landMark", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(batcher, -1);
         stencil.SetValue(batcher, DepthStencilState.Default);
         var effects = new List<GameObject>();
         if (throws) effects.Add(null);
-        var draw = typeof(RenderLists).GetMethod("DrawEffectRenderList", BindingFlags.NonPublic | BindingFlags.Static)!;
+        var draw = typeof(RenderLists).GetMethods(BindingFlags.NonPublic | BindingFlags.Static).Single(m => m.Name == "DrawEffectRenderList" && !m.IsGenericMethod)!;
         var exception = Record.Exception(() => draw.Invoke(null, new object[] { batcher, effects, sbyte.MaxValue }));
         if (throws)
             Assert.IsType<NullReferenceException>(Assert.IsType<TargetInvocationException>(exception).InnerException);
@@ -820,6 +821,7 @@ public sealed class GpuLegacyDepthParityTests : IDisposable
         var batcher = (UltimaBatcher2D)RuntimeHelpers.GetUninitializedObject(typeof(UltimaBatcher2D));
         typeof(UltimaBatcher2D).GetField("_started", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(batcher, true);
         typeof(UltimaBatcher2D).GetField("_geoMark", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(batcher, -1);
+        typeof(UltimaBatcher2D).GetField("_landMark", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(batcher, -1);
         typeof(UltimaBatcher2D).GetField("_vertexInfo", BindingFlags.NonPublic | BindingFlags.Instance)!
             .SetValue(batcher, new UltimaBatcher2D.PositionNormalTextureColor4[UltimaBatcher2D.MAX_SPRITES]);
         typeof(UltimaBatcher2D).GetField("_textureInfo", BindingFlags.NonPublic | BindingFlags.Instance)!
@@ -829,7 +831,7 @@ public sealed class GpuLegacyDepthParityTests : IDisposable
     }
 
     private static void DrawList(string method, UltimaBatcher2D batcher, List<GameObject> list) =>
-        typeof(RenderLists).GetMethod(method, BindingFlags.NonPublic | BindingFlags.Static)!
+        typeof(RenderLists).GetMethods(BindingFlags.NonPublic | BindingFlags.Static).Single(m => m.Name == method && !m.IsGenericMethod)!
             .Invoke(null, new object[] { batcher, list, sbyte.MaxValue });
 
     private sealed class DepthCapture(UltimaBatcher2D batcher) : ISpriteCapture
@@ -841,6 +843,8 @@ public sealed class GpuLegacyDepthParityTests : IDisposable
         public readonly List<Vector2> Positions = new();
         public readonly List<int> GeoMarks = new();
         public bool QueueSprite;
+        public bool RecordLand;
+        public readonly List<float> LandAnchors = new();
         private bool Capture(float depth, SpriteCaptureMode mode, Vector3 hue, Vector2 position)
         {
             if (mode == SpriteCaptureMode.Shadow)
@@ -856,6 +860,11 @@ public sealed class GpuLegacyDepthParityTests : IDisposable
             Hues.Add(hue);
             Positions.Add(position);
             GeoMarks.Add(GeoMark(batcher));
+            if (RecordLand)
+            {
+                int mark = (int)typeof(UltimaBatcher2D).GetField("_landMark", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(batcher)!;
+                LandAnchors.Add(mark >= 0 ? (float)typeof(UltimaBatcher2D).GetField("_landQ", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(batcher)! : float.NaN);
+            }
             return !QueueSprite;
         }
         public bool Draw(Texture2D t, Vector2 p, Rectangle s, Vector3 h, bool f, bool scaled, float d, SpriteCaptureMode m)
@@ -869,6 +878,77 @@ public sealed class GpuLegacyDepthParityTests : IDisposable
         public override bool CheckMouseSelection() => false;
         public override bool Draw(UltimaBatcher2D batcher, int x, int y, float depth) =>
             capture.Draw(null, default, default, default, false, false, depth, SpriteCaptureMode.Normal);
+    }
+
+    [Fact]
+    public void LandClipCoversOptionASplitStaticAndEffectWithoutChangingSubmittedObjectOrderOrDepth()
+    {
+        using var seam = EffectSeam(profile: true);
+        ProfileManager.CurrentProfile.ShadowsEnabled = ProfileManager.CurrentProfile.ShadowsStatics = true;
+        var world = new World();
+        world.CreatePlayer(0x100, Array.Empty<SkillEntry>());
+        seam.Game.UO.FileManager.TileData.StaticData[0x0E75].Flags = TileFlag.Foliage;
+        var tree = new Static(world) { Graphic = 0x0E75, X = 100, Y = 100, PriorityZ = 4, AlphaHue = 255 };
+        var effect = TestEffect(world: world);
+        DepthCapture Draw(bool active)
+        {
+            var batcher = TestBatcher();
+            typeof(UltimaBatcher2D).GetField("_landClip", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(batcher, active);
+            var capture = new DepthCapture(batcher) { RecordLand = true };
+            batcher.Capture = capture;
+            if (active) RenderLists.DrawWorldEffectsAndTransparency<Uo.Render.LandSubmission>(batcher, new() { effect }, new() { tree }, sbyte.MaxValue);
+            else RenderLists.DrawWorldEffectsAndTransparency(batcher, new() { effect }, new() { tree }, sbyte.MaxValue);
+            return capture;
+        }
+        var off = Draw(false);
+        var on = Draw(true);
+        Assert.Equal(off.Depths, on.Depths);
+        Assert.Equal(off.Modes, on.Modes);
+        Assert.Equal(off.Hues, on.Hues);
+        Assert.Equal(off.States.Select(s => s.DepthBufferWriteEnable), on.States.Select(s => s.DepthBufferWriteEnable));
+        Assert.Equal(new[] { SpriteCaptureMode.Normal, SpriteCaptureMode.Normal, SpriteCaptureMode.Shadow }, on.Modes);
+        Assert.Equal(201, on.LandAnchors[0]);
+        Assert.Equal(1, on.LandAnchors[1]);
+        Assert.Equal(LandSurfaceClip.Anchor(tree), on.LandAnchors[2]);
+        Assert.False(LandSurface.Visible(true, 202, on.LandAnchors[2])); // hill in front
+        Assert.True(LandSurface.Visible(true, 200, on.LandAnchors[2])); // open land
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void GpuUnmappedStaticFallbackGetsLandPredicateOnItsActualFnaQuad(bool active)
+    {
+        using var seam = EffectSeam(profile: true);
+        ProfileManager.CurrentProfile.ShadowsEnabled = false;
+        var world = new World();
+        world.CreatePlayer(0x100, Array.Empty<SkillEntry>());
+        var st = new Static(world) { Graphic = 0x0E75, X = 100, Y = 100, PriorityZ = 4, AlphaHue = 255 };
+        var gpu = (GpuWorldRenderer)RuntimeHelpers.GetUninitializedObject(typeof(GpuWorldRenderer));
+        typeof(GpuWorldRenderer).GetField("_dynamic", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(gpu, new SpriteInstance[4]);
+        var batcher = TestBatcher();
+        typeof(UltimaBatcher2D).GetField("_landClip", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(batcher, active);
+        Assert.True((active ? gpu.DrawLandObject(batcher, st, st.CalculateDepthZ()) : gpu.DrawObject(batcher, st, st.CalculateDepthZ())));
+        Assert.Equal(1, QueueField.GetValue(batcher));
+        var vertices = (UltimaBatcher2D.PositionNormalTextureColor4[])typeof(UltimaBatcher2D)
+            .GetField("_vertexInfo", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(batcher)!;
+        Assert.Equal(active ? -203 : 0, vertices[0].TextureCoordinate0.Z);
+        Assert.Equal(st.CalculateDepthZ() + .5f, vertices[0].Position0.Z);
+    }
+
+    [Fact]
+    public void GpuLightningOverlayKeepsItsPhysicalAnchorAndNoWritePolicy()
+    {
+        using var seam = EffectSeam();
+        var batcher = TestBatcher();
+        typeof(UltimaBatcher2D).GetField("_landClip", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(batcher, true);
+        var capture = new DepthCapture(batcher) { RecordLand = true };
+        batcher.Capture = capture;
+        var gpu = (GpuWorldRenderer)RuntimeHelpers.GetUninitializedObject(typeof(GpuWorldRenderer));
+        Assert.True(gpu.DrawLandEffect(batcher, TestEffect(lightning: true), .5f));
+        Assert.Equal(1, Assert.Single(capture.LandAnchors));
+        Assert.False(Assert.Single(capture.States).DepthBufferWriteEnable);
+        Assert.Same(DepthStencilState.Default, StencilField.GetValue(batcher));
     }
 
     [Theory]

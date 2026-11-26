@@ -30,6 +30,10 @@
     <ShaderVariant Condition="'$(CuoDevTools)' == 'true'" Include="cot_probe_vs" Source="Shaders/sprite.hlsl" Profile="vs_6_0" Entry="VSCotProbe" File="cot-probe.vs" Defines="" />
     <ShaderVariant Condition="'$(CuoDevTools)' == 'true'" Include="cot_probe_ps" Source="Shaders/sprite.hlsl" Profile="ps_6_0" Entry="PSCotProbe" File="cot-probe.ps" Defines="" />
     <ShaderVariant Include="sprite_vs" Source="Shaders/sprite.hlsl" Profile="vs_6_0" Entry="VSMain" File="sprite.vs" Defines="" />
+    <ShaderVariant Include="sprite_vslandclip" Source="Shaders/sprite.hlsl" Profile="vs_6_0" Entry="VSMain" File="sprite.vslandclip" Defines="-D LAND_CLIP=1" />
+    <ShaderVariant Include="sprite_pslandclip" Source="Shaders/sprite.hlsl" Profile="ps_6_0" Entry="PSMain" File="sprite.pslandclip" Defines="-D LAND_CLIP=1" />
+    <ShaderVariant Include="sprite_vslandsurface" Source="Shaders/sprite.hlsl" Profile="vs_6_0" Entry="VSMain" File="sprite.vslandsurface" Defines="-D LAND_CLIP=1 -D LAND_SURFACE=1" />
+    <ShaderVariant Include="sprite_pslandsurface" Source="Shaders/sprite.hlsl" Profile="ps_6_0" Entry="PSLandSurface" File="sprite.pslandsurface" Defines="-D LAND_CLIP=1 -D LAND_SURFACE=1" />
     <ShaderVariant Include="sprite_ps" Source="Shaders/sprite.hlsl" Profile="ps_6_0" Entry="PSMain" File="sprite.ps" Defines="" />
     <ShaderVariant Include="sprite_vsgeo" Source="Shaders/sprite.hlsl" Profile="vs_6_0" Entry="VSMain" File="sprite.vsgeo" Defines="-D GEO=1" />
     <ShaderVariant Include="sprite_psgeo" Source="Shaders/sprite.hlsl" Profile="ps_6_0" Entry="PSMainGeo" File="sprite.psgeo" Defines="-D GEO=1" />

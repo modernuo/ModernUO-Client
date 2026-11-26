@@ -30,13 +30,13 @@ namespace ClassicUO.Game.Scenes
             _legacyItemRuns.Dispose();
         }
 
-        private void LegacyItemCacheBegin(UltimaBatcher2D batcher, bool handles)
+        private void LegacyItemCacheBegin<TSubmission>(UltimaBatcher2D batcher, bool handles) where TSubmission : struct
         {
             _legacyItemRuns.Clear();
             _legacyPrepPass++;
             var profile = ProfileManager.CurrentProfile;
             _legacyItemsOn = LegacyChunkItems.RequestFor(_gpuWorld == null,
-                batcher != null && batcher.CanPrepareResidentInstances && !DepthModel.On, profile.UseCircleOfTransparency, handles);
+                batcher != null && batcher.CanPrepareResidentInstances && !DepthModel.On && typeof(TSubmission) != typeof(Uo.Render.LandSubmission), profile.UseCircleOfTransparency, handles);
 #if CUO_DEVTOOLS
             _legacyItemsOn &= !GoldenCapture.Recording;
 #endif
@@ -175,10 +175,15 @@ namespace ClassicUO.Game.Scenes
             return true;
         }
 
-        private void DrawLegacyResidentSlice(UltimaBatcher2D batcher, LegacyItemCache cache, Texture2D texture,
-            int first, int count, int offsetX, int offsetY, int insertAt)
+        private void DrawLegacyResidentSlice<TSubmission>(UltimaBatcher2D batcher, LegacyItemCache cache, Texture2D texture,
+            int first, int count, int offsetX, int offsetY, int insertAt) where TSubmission : struct
         {
-            batcher.DrawResidentInstances(cache.Buffer, texture, first, count, offsetX, offsetY);
+#if CUO_DEVTOOLS
+            if (typeof(TSubmission) == typeof(Uo.Render.CheckedSubmission))
+                batcher.DrawResidentInstancesChecked(cache.Buffer, texture, first, count, offsetX, offsetY);
+            else
+#endif
+                batcher.DrawResidentInstances(cache.Buffer, texture, first, count, offsetX, offsetY);
             FrameStats.Inc(FrameCounter.LegResidentSlices);
 #if CUO_DEVTOOLS
             _legacyItemCheck?.ObserveSlice(cache, texture, first, count, offsetX, offsetY, insertAt);
@@ -188,6 +193,9 @@ namespace ClassicUO.Game.Scenes
         internal bool HasLegacyItemRuns => _legacyItemRuns.Count != 0;
 
         internal int EmitLegacyItemRuns(UltimaBatcher2D batcher, int insertAt)
+            => EmitLegacyItemRuns<Uo.Render.OrdinarySubmission>(batcher, insertAt);
+
+        internal int EmitLegacyItemRuns<TSubmission>(UltimaBatcher2D batcher, int insertAt) where TSubmission : struct
         {
             int done = 0;
             while (_legacyItemRuns.Take(insertAt, out var run))
@@ -206,14 +214,23 @@ namespace ClassicUO.Game.Scenes
                         ReferenceEquals(cache.Entries[i].Item, SelectedObject.SelectedContainer) || !resourcesLive);
                     if (terminal || fallback)
                     {
-                        if (first >= 0) DrawLegacyResidentSlice(batcher, cache, texture, first, end - first, _offset.X, _offset.Y, insertAt);
+                        if (first >= 0) DrawLegacyResidentSlice<TSubmission>(batcher, cache, texture, first, end - first, _offset.X, _offset.Y, insertAt);
                         first = -1;
                         if (terminal) break;
                         Item item = cache.Entries[i].Item;
 #if CUO_DEVTOOLS
                         LegacyItemCheckSubmit(item, insertAt, false);
 #endif
-                        LegacySpriteSink.Draw(batcher, item, item.CalculateDepthZ());
+#if CUO_DEVTOOLS
+                        if (typeof(TSubmission) != typeof(Uo.Render.OrdinarySubmission)) LandClipCheck.BeginObject(item);
+#endif
+                        try { LegacySpriteSink.Draw<TSubmission>(batcher, item, item.CalculateDepthZ()); }
+                        finally
+                        {
+#if CUO_DEVTOOLS
+                            if (typeof(TSubmission) != typeof(Uo.Render.OrdinarySubmission)) LandClipCheck.EndObject();
+#endif
+                        }
                         cache.Invalidate();
                         done++;
                         continue;
@@ -235,7 +252,7 @@ namespace ClassicUO.Game.Scenes
                         Texture2D next = cache.TextureAt(s);
                         if (first >= 0 && (!ReferenceEquals(next, texture) || s != end))
                         {
-                            DrawLegacyResidentSlice(batcher, cache, texture, first, end - first, _offset.X, _offset.Y, insertAt);
+                            DrawLegacyResidentSlice<TSubmission>(batcher, cache, texture, first, end - first, _offset.X, _offset.Y, insertAt);
                             first = -1;
                         }
                         if (first < 0) { first = s; texture = next; }
