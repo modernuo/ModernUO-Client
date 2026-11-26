@@ -9,6 +9,16 @@ namespace ClassicUO.UnitTests.Diagnostics;
 public sealed class DeviceTransitionTests
 {
     [Fact]
+    public void Held_Screen_Identity_Uses_Actual_Rgba_Pixels()
+    {
+        var pixels = new[] { new Microsoft.Xna.Framework.Color(1, 2, 3, 4) };
+        string expected = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(new byte[] { 1, 2, 3, 4 }));
+        Assert.Equal(expected, TransitionTelemetry.ScreenContentHash(pixels));
+        pixels[0] = new Microsoft.Xna.Framework.Color(1, 2, 9, 4);
+        Assert.NotEqual(expected, TransitionTelemetry.ScreenContentHash(pixels));
+    }
+
+    [Fact]
     public void Target_Generations_Observe_Stale_Light_And_Candidate_Rollback()
     {
         var generations = new TargetContentGenerations();

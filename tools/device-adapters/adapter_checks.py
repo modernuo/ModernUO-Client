@@ -264,7 +264,7 @@ def check_transition_captures(root, require_arms=True):
              'transition capture arm coverage incomplete')
     count=0
     keys=('world_generation','light_generation','loading','world_complete','effective_renderer',
-          'candidate_generation','world_width','world_height','light_width','light_height','screen_width','screen_height')
+          'candidate_generation','screen_sha256','world_width','world_height','light_width','light_height','screen_width','screen_height')
     for path in files:
         rows=read_rows(path); retained={}; covered=0
         for row in rows:
@@ -274,6 +274,9 @@ def check_transition_captures(root, require_arms=True):
                 need(integer(row,'capture_sequence')==0, 'inactive capture has evidence reference')
                 continue
             sequence=integer(row,'present_sequence'); reference=integer(row,'capture_sequence')
+            if row['world_complete']=='1' and row['loading']=='0':
+                need((integer(row,'world_width'),integer(row,'world_height'))==
+                     (integer(row,'light_width'),integer(row,'light_height')), 'complete world/light target dimensions differ')
             if status=='reused':
                 need(row['held']=='1' and reference in retained and reference<sequence,
                      'held capture reference absent, forward or not held')
@@ -292,6 +295,10 @@ def check_transition_captures(root, require_arms=True):
                     image=nonempty(root,str(path.parent/'transition-captures'/f'{sequence:06d}-{kind}.png'))
                     actual=png_pixels(image)
                     need(actual[:2]==(width,height), 'capture dimensions differ from presented '+kind)
+                    if kind=='screen':
+                        pixels=actual[3]
+                        if actual[2]==3:pixels=b''.join(pixels[i:i+3]+bytes([255]) for i in range(0,len(pixels),3))
+                        need(hashlib.sha256(pixels).hexdigest()==row['screen_sha256'], 'screen pixels differ from this presentation readback')
                     count+=1
                 retained[reference]=row
             covered+=1
@@ -774,21 +781,32 @@ def validate_requirement(name, root, context):
         results=[check(Path(root),arm,observations,globals()) for arm in RETRY_ARMS]
         return dict(frames=len(rows), arms=results)
     if name == 'baked33-and-retirement':
-        fixtures=[r for p in Path(root).rglob('baked33.csv') for r in read_rows(p)]
+        fixtures=read_rows(nonempty(root,str(Path(root)/'baked33-retirement'/'baked33.csv')))
         submitted=[r for r in fixtures if integer(r,'pages')>=33 and integer(r,'instances')>=33 and
                    all(r[key]=='1' for key in ('in_draw_table','all_resident','submitted'))]
         need(submitted,'single actual >=33-page submitted/resident baked chunk absent')
+        baked_timeline=read_rows(nonempty(root,str(Path(root)/'baked33-retirement'/'transitions.csv')))
+        proof=submitted[0];presented=[r for r in baked_timeline if number(r,'monotonic_ticks')>=number(proof,'monotonic_ticks')]
+        need(presented and presented[0].get('capture_status') in ('captured','reused') and
+             number(presented[0],'monotonic_ticks')-number(proof,'monotonic_ticks')<=number(presented[0],'monotonic_frequency'),
+             'submitted baked chunk has no corresponding captured presentation')
         observations=[json.loads(line) for line in nonempty(root,'fence-observations.jsonl').read_text().splitlines()]
         need(len(observations)>=2,'sequential actual-fence-controlled growth not observed')
-        seen=set();last_fence=0
+        seen=set();chains={};last_observed=0
         for item in observations:
             held=nonempty(root,item['held'])
+            need(item['client']=='baked33-retirement' and held.parent==Path(root)/'baked33-retirement'/'retirement',
+                 'ordinary retirement evidence is from another arm')
+            observed=integer(item,'monotonic_ns')
+            need(observed>last_observed,'retirement observer chronology not ordered');last_observed=observed
             need(item.get('held_sha256')==hashlib.sha256(held.read_bytes()).hexdigest(), 'fence observation content changed')
             need('actual_signal=true' in held.read_text() and held.with_suffix('.release').is_file() and
                  held.with_suffix('.retired').is_file(),'missing actual signalled-fence hold/release/retire')
             before=dict(line.split('=',1) for line in held.read_text().splitlines())
             after=dict(line.split('=',1) for line in held.with_suffix('.retired').read_text().splitlines())
             serial=integer(before,'serial');size=integer(before,'bytes');owner=integer(before,'owner')
+            last_serial,last_fence,growths=chains.get(owner,(0,0,0))
+            need(serial>last_serial,'sequential growth copy serial did not increase')
             identity=(held.parent,owner,serial)
             need(identity not in seen,'duplicate ordinary retirement evidence');seen.add(identity)
             need(serial>0 and size>0 and owner>0 and integer(after,'owner')==owner and
@@ -802,14 +820,16 @@ def validate_requirement(name, root, context):
             need(integer(requested,'texture')!=0 and all(r['texture']==requested['texture'] and integer(r,'bytes')==size for r in records) and
                  number(requested,'timestamp_ticks')<number(released,'timestamp_ticks')<number(before,'timestamp_ticks')<=
                  number(after,'timestamp_ticks')<=number(retired,'timestamp_ticks'), 'ordinary GPU texture release/fence chronology or identity differs')
-            last_fence=max(last_fence,number(retired,'timestamp_ticks'))
+            need(number(requested,'timestamp_ticks')>last_fence,'second growth overlapped prior texture retirement')
+            chains[owner]=(serial,number(retired,'timestamp_ticks'),growths+1)
             timeline_path=held.parent.parent/'transitions.csv'
             if not timeline_path.is_file():timeline_path=held.parent/'transitions.csv'
             local=read_rows(nonempty(root,str(timeline_path)))
             need(any(number(requested,'timestamp_ticks')<=number(r,'monotonic_ticks')<=number(retired,'timestamp_ticks') and
-                     integer(r,'retiring_bytes')>=size for r in local),'retiring bytes not observed for the ordinarily released texture')
+                     integer(r,'retiring_bytes')>=size and r.get('capture_status') in ('captured','reused') for r in local),'retiring bytes not observed for the ordinarily released texture')
             need(number(local[-1],'monotonic_ticks')>=number(retired,'timestamp_ticks') and integer(local[-1],'retiring_bytes')==0,
                  'ordinary retirement did not drain before final presentation')
+        need(any(count>=2 for serial,ticks,count in chains.values()),'two sequential growths from one renderer owner were not observed')
         need(any(integer(r,'retiring_bytes')>0 for r in rows) and
              integer(rows[-1],'retiring_bytes')==0, 'retiring resources not drained')
         return dict(baked_pages=max(integer(r,'pages') for r in submitted),ordinary_retirements=len(observations),

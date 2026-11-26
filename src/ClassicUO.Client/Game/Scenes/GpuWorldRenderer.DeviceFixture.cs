@@ -19,6 +19,7 @@ internal sealed partial class GpuWorldRenderer
     private ChunkStore _deviceChunkStore;
     private StreamWriter _deviceChunkRows;
     private long _deviceChunkDeadline;
+    private bool _deviceChunkCaptured;
     private readonly List<int> _parityChunks = new();
     private ChunkStore _parityStore;
     internal int DeviceOwnedChunkCount => _parityChunks.Count + (_deviceChunk >= 0 ? 1 : 0);
@@ -165,6 +166,7 @@ internal sealed partial class GpuWorldRenderer
         _deviceChunk = _deviceChunkStore.InjectDeviceChunk(instances, instances.Length);
         _deviceChunkInstances = instances;
         _deviceChunkDeadline = Environment.TickCount64 + 180000;
+        _deviceChunkCaptured = false;
         string path = Environment.GetEnvironmentVariable("CUO_DEVICE_BAKED33");
         if (!string.IsNullOrWhiteSpace(path))
         {
@@ -199,6 +201,11 @@ internal sealed partial class GpuWorldRenderer
         bool resident = ready;
         foreach (ref readonly var sprite in _deviceChunkInstances.AsSpan()) resident &= _world.Pages.IsResident(sprite.Page);
         bool submitted = rendered && visible && resident;
+        if (submitted && !_deviceChunkCaptured)
+        {
+            DevTools.TransitionTelemetry.BeginTransition();
+            _deviceChunkCaptured = true;
+        }
         string row = string.Create(CultureInfo.InvariantCulture,
             $"{_world.Frame},{Stopwatch.GetTimestamp()},{pages},{instances},{first},{(visible ? 1 : 0)},{(resident ? 1 : 0)},{(submitted ? 1 : 0)}");
         _deviceChunkRows?.WriteLine(row);

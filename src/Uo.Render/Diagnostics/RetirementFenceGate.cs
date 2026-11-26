@@ -36,7 +36,8 @@ public sealed class RetirementFenceGate
         if (_started == 0)
         {
             _started = Stopwatch.GetTimestamp();
-            File.WriteAllText(stem + ".held", $"timestamp_ticks={_started}\nserial={_serial}\nbytes={_bytes}\nowner={_id}\nactual_signal=true\n");
+            File.WriteAllText(stem + ".held.tmp", $"timestamp_ticks={_started}\nserial={_serial}\nbytes={_bytes}\nowner={_id}\nactual_signal=true\n");
+            File.Move(stem + ".held.tmp", stem + ".held");
         }
         if (File.Exists(stem + ".release"))
         {

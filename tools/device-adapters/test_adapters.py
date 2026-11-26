@@ -283,7 +283,8 @@ class EvidenceTests(unittest.TestCase):
         rows=self.make_transitions()
         for row in rows:
             row.update(capture_status='captured',capture_sequence=row['present_sequence'],
-                       world_width=2,world_height=2,light_width=2,light_height=2,screen_width=2,screen_height=2)
+                       world_width=2,world_height=2,light_width=2,light_height=2,screen_width=2,screen_height=2,
+                       screen_sha256=hashlib.sha256(bytes([0,128,255,255])*4).hexdigest())
         self.write_csv(self.root/'transitions.csv',rows)
         directory=self.root/'transition-captures';directory.mkdir(exist_ok=True)
         for row in rows:
@@ -298,7 +299,7 @@ class EvidenceTests(unittest.TestCase):
         self.write_csv(self.root/'transitions.csv',rows)
         self.assertEqual(check(self.root,False)['decoded_captures'],6)
         for change in ({'light_generation':9},{'screen_width':9},{'loading':1},
-                       {'capture_sequence':3},{'capture_sequence':0},{'held':0}):
+                       {'capture_sequence':3},{'capture_sequence':0},{'held':0},{'screen_sha256':'0'*64}):
             with self.subTest(change=change):
                 altered=[dict(r) for r in rows];altered[1].update(change)
                 self.write_csv(self.root/'transitions.csv',altered)
@@ -382,30 +383,33 @@ class EvidenceTests(unittest.TestCase):
             self.assertLess(total+295,cap)
 
     def make_ordinary_retirements(self):
+        arm=self.root/'baked33-retirement';arm.mkdir(exist_ok=True)
+        retirement=arm/'retirement';retirement.mkdir(exist_ok=True)
         rows=self.make_transitions()
         for row,ticks in zip(rows,(3,8,11)):row['monotonic_ticks']=ticks
-        self.write_csv(self.root/'transitions.csv',rows)
-        (self.root/'baked33.csv').write_text('frame,monotonic_ticks,pages,instances,chunk_first,in_draw_table,all_resident,submitted\n1,1,33,33,0,1,1,1\n')
+        for row in rows:row['capture_status']='captured'
+        self.write_csv(arm/'transitions.csv',rows)
+        (arm/'baked33.csv').write_text('frame,monotonic_ticks,pages,instances,chunk_first,in_draw_table,all_resident,submitted\n1,1,33,33,0,1,1,1\n')
         observations=[]
         for index in (1,2):
-            held=self.root/f'retire-1-{index}.held';held.write_text(f'timestamp_ticks={3 if index==1 else 8}\nserial={index}\nbytes={index*32}\nowner=1\nactual_signal=true\n')
+            held=retirement/f'retire-1-{index}.held';held.write_text(f'timestamp_ticks={3 if index==1 else 8}\nserial={index}\nbytes={index*32}\nowner=1\nactual_signal=true\n')
             held.with_suffix('.release').write_text('release')
             held.with_suffix('.retired').write_text(f'timestamp_ticks={4 if index==1 else 9}\nserial={index}\nbytes={index*32}\nowner=1\nactual_signal=true\n')
-            observations.append(dict(held=held.name,held_sha256=hashlib.sha256(held.read_bytes()).hexdigest()))
+            observations.append(dict(held=held.relative_to(self.root).as_posix(),client='baked33-retirement',monotonic_ns=index,held_sha256=hashlib.sha256(held.read_bytes()).hexdigest()))
         (self.root/'fence-observations.jsonl').write_text('\n'.join(map(json.dumps,observations)))
-        (self.root/'resource-retirement.csv').write_text('timestamp_ticks,owner,serial,texture,bytes,status\n1,1,1,1,32,release-requested\n2,1,1,1,32,ordinary-released\n5,1,1,1,32,fence-retired\n6,1,2,2,64,release-requested\n7,1,2,2,64,ordinary-released\n10,1,2,2,64,fence-retired\n')
+        (retirement/'resource-retirement.csv').write_text('timestamp_ticks,owner,serial,texture,bytes,status\n1,1,1,1,32,release-requested\n2,1,1,1,32,ordinary-released\n5,1,1,1,32,fence-retired\n6,1,2,2,64,release-requested\n7,1,2,2,64,ordinary-released\n10,1,2,2,64,fence-retired\n')
 
     def test_positive_baked_chunk_and_two_real_fence_retirements(self):
         self.make_ordinary_retirements()
         result=self.api['validate_requirement']('baked33-and-retirement',self.root,{})
         self.assertEqual(result['ordinary_retirements'],2)
-        (self.root/'retire-1-2.retired').unlink()
+        (self.root/'baked33-retirement/retirement/retire-1-2.retired').unlink()
         with self.assertRaises(ValueError):
             self.api['validate_requirement']('baked33-and-retirement',self.root,{})
 
     def test_retention_only_cannot_prove_ordinary_texture_release(self):
         self.make_ordinary_retirements()
-        path=self.root/'resource-retirement.csv'
+        path=self.root/'baked33-retirement/retirement/resource-retirement.csv'
         path.write_text(path.read_text().replace('ordinary-released','retained'))
         with self.assertRaisesRegex(ValueError,'ordinary SDL release'):
             self.api['validate_requirement']('baked33-and-retirement',self.root,{})
@@ -413,9 +417,33 @@ class EvidenceTests(unittest.TestCase):
     def test_retirement_rejects_wrong_texture_owner_bytes_or_release_order(self):
         for field,value in (('texture',99),('owner',2),('bytes',1),('timestamp_ticks',4)):
             with self.subTest(field=field):
-                self.make_ordinary_retirements();path=self.root/'resource-retirement.csv'
+                self.make_ordinary_retirements();path=self.root/'baked33-retirement/retirement/resource-retirement.csv'
                 records=self.api['read_rows'](path);records[1][field]=value
                 self.write_csv(path,records)
+                with self.assertRaises(ValueError):
+                    self.api['validate_requirement']('baked33-and-retirement',self.root,{})
+
+    def test_retirement_requires_sequential_same_owner_growth_and_observed_capture_interval(self):
+        for damage in ('owner','overlap','wrong-arm','uncaptured'):
+            with self.subTest(damage=damage):
+                self.make_ordinary_retirements()
+                arm=self.root/'baked33-retirement';directory=arm/'retirement'
+                path=directory/'resource-retirement.csv';records=self.api['read_rows'](path)
+                observations=[json.loads(line) for line in (self.root/'fence-observations.jsonl').read_text().splitlines()]
+                if damage=='owner':
+                    for row in records:
+                        if row['serial']=='2':row['owner']=2
+                    for suffix in ('.held','.retired'):
+                        record=directory/('retire-1-2'+suffix)
+                        record.write_text(record.read_text().replace('owner=1','owner=2'))
+                    observations[1]['held_sha256']=hashlib.sha256((directory/'retire-1-2.held').read_bytes()).hexdigest()
+                elif damage=='overlap':records[3]['timestamp_ticks']=4
+                elif damage=='wrong-arm':observations[1]['client']='retry-resize'
+                else:
+                    rows=self.api['read_rows'](arm/'transitions.csv');rows[1]['capture_status']='off'
+                    self.write_csv(arm/'transitions.csv',rows)
+                self.write_csv(path,records)
+                (self.root/'fence-observations.jsonl').write_text(chr(10).join(map(json.dumps,observations)))
                 with self.assertRaises(ValueError):
                     self.api['validate_requirement']('baked33-and-retirement',self.root,{})
 
