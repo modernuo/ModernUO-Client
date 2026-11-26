@@ -2,6 +2,7 @@
 // GPU fragment/readback half of the temporary CUO_COT_GRADIENT_SHADER_CHECK; delete with its switch.
 using System;
 using ClassicUO.Configuration;
+using ClassicUO.Game.Managers;
 using ClassicUO.Game.Data;
 using ClassicUO.Game.GameObjects;
 using ClassicUO.Assets;
@@ -49,6 +50,7 @@ namespace ClassicUO.Game.Scenes
 
             private void ReadProbe(int count, long generation)
             {
+                    if (count != _count) throw new InvalidOperationException("CoT checker sample snapshot lost");
                     for (int n = 0; n < count; n++)
                     {
                         if (_fragmentControl[n])
@@ -59,7 +61,7 @@ namespace ClassicUO.Game.Scenes
                                 if (Math.Abs(_rgba[n * 4 + channel] - _expectedAlpha[n]) > tolerance)
                                 {
                                     _failures.Observe(false, false, 0, 0, true);
-                                    if (_failures.TakeFragmentLog()) Log.Warn($"[cot-gradient-check] switch={Settings.GlobalSettings.CotGradientShader} fragment {_ids[n]} channel={channel} GPU={_rgba[n * 4 + channel]} expected={_expectedAlpha[n]}");
+                                    if (_failures.TakeFragmentLog()) Log.Warn($"[cot-gradient-check] switch={_probeSwitch} fragment {_ids[n]} channel={channel} GPU={_rgba[n * 4 + channel]} expected={_expectedAlpha[n]}");
                                 }
                             continue;
                         }
@@ -70,19 +72,19 @@ namespace ClassicUO.Game.Scenes
                         if (flag) { _flags++; if (_rgba[n * 4] < 255) _flagFaded++; if (_overlap[n]) _overlaps++; }
                         if (actualMask != _expectedMask[n])
                         {
-                            if (_failures.TakePassLog()) Log.Warn($"[cot-gradient-check] switch={Settings.GlobalSettings.CotGradientShader} passes {_ids[n]} generation={generation} GPU={actualMask} intrinsic={_rgba[n * 4 + 2]} submitted={_submittedPassMask[n]} expected={_expectedMask[n]}");
+                            if (_failures.TakePassLog()) Log.Warn($"[cot-gradient-check] switch={_probeSwitch} passes {Detail(n, generation)} GPU={actualMask} intrinsic={_rgba[n * 4 + 2]} submitted={_submittedPassMask[n]} expected={_expectedMask[n]}");
                         }
                         if (flag != _expected[n])
                         {
                             if (flag ? _failures.TakeExtraLog() : _failures.TakeMissingLog())
-                                Log.Warn($"[cot-gradient-check] switch={Settings.GlobalSettings.CotGradientShader} RAW {(flag ? "extra" : "missing")} {_ids[n]} generation={generation}");
+                                Log.Warn($"[cot-gradient-check] switch={_probeSwitch} RAW {(flag ? "extra" : "missing")} {Detail(n, generation)} GPU={actualMask} intrinsic={_rgba[n * 4 + 2]} submitted={_submittedPassMask[n]} expected={_expectedMask[n]}");
                         }
-                        if (_expected[n] && _rgba[n * 4] != _expectedAlpha[n])
+                        if (_compareAlpha[n] && _rgba[n * 4] != _expectedAlpha[n])
                         {
                             int delta = _rgba[n * 4] - _expectedAlpha[n];
                             if (Math.Abs(delta) == 1 && _nearBoundary[n]) _rounding++; else _alphaErrors++;
                             if (_rounding + _alphaErrors <= 20)
-                                Log.Warn($"[cot-gradient-check] switch={Settings.GlobalSettings.CotGradientShader} anchor {_ids[n]} generation={generation} GPU={_rgba[n * 4]} old={_expectedAlpha[n]} delta={delta}");
+                                Log.Warn($"[cot-gradient-check] switch={_probeSwitch} anchor {Detail(n, generation)} GPU={_rgba[n * 4]} old={_expectedAlpha[n]} delta={delta}");
                         }
                     }
             }
@@ -96,29 +98,63 @@ namespace ClassicUO.Game.Scenes
                 bool deathTint = player.IsDead && profile.EnableBlackWhiteEffect;
                 return !highlighted && !rangeTint && !deathTint && (obj.Hue & 0x4000) != 0;
             }
-            private static bool CotReferenceVisible(GameObject obj, float sx, float sy, Matrix matrix, WorldCamera cam, FrameUniforms uniforms, out bool disk)
+            private string Detail(int n, long generation)
             {
-                disk = false;
-                // Derive the old draw geometry from pack art, never from the submitted instance.
+                ref readonly var c = ref _contexts[n];
+                ref readonly var i = ref _inputs[n].Instance;
+                var b = c.Bounds;
+                var u = _probeUniforms;
+                return $"{_ids[n]} generation={generation} emitted_generation={_emittedGeneration} fill_generation={_fillGeneration} " +
+                    $"original_graphic={c.OriginalGraphic:X4} mapped_graphic={c.MappedGraphic:X4} scalar_alpha={_expectedAlpha[n]} opacity={c.Opacity} fade_alpha={c.FadeAlpha} " +
+                    $"object_alpha={c.ObjectAlpha} instance_alpha={i.Alpha} centre_alpha={_rgba[n * 4]} admitted={c.Admitted} hidden={c.Hidden} " +
+                    $"expected_force={c.Hidden && c.Opacity != 0} force={c.Force} emitted={c.Emitted} instance={c.Instance} baked={c.ReferenceBaked} " +
+                    $"bounds={b.Left:R},{b.Top:R},{b.Right:R},{b.Bottom:R} snapped_center={b.CenterX:R},{b.CenterY:R} " +
+                    $"submission_rect={b.CircleLeft},{b.CircleTop},{b.CircleRight},{b.CircleBottom} rectangle={b.SubmissionRectangle} " +
+                    $"active={_probeActive} camera={_probeCamera.CenterX:R},{_probeCamera.CenterY:R},{_probeCamera.Zoom:R} " +
+                    $"viewport={_probeCamera.ViewportX},{_probeCamera.ViewportY},{_probeCamera.ViewportWidth},{_probeCamera.ViewportHeight} " +
+                    $"uniforms=camera:{u.CamPxX},{u.CamPxY},{u.CamFracX:R},{u.CamFracY:R}/scale:{u.ScaleX:R},{u.ScaleY:R}/" +
+                    $"cot:{u.CotCenterX:R},{u.CotCenterY:R},{u.CotRadius:R},{u.CotZ},{u.CotGradient}/z:{u.MaxZ},{u.MaxGroundZ},{u.ZFlags}/" +
+                    $"tint:{u.TintRow},{u.RangeTintRow}/water:{u.WaterScaleX:R},{u.WaterScaleY:R} " +
+                    $"instance_bounds={i.X},{i.Y},{i.Width},{i.Height} flags={i.Flags} page={i.Page} light={i.Light:X8} corners={i.Corners:X8} " +
+                    $"masks={_rgba[n * 4 + 2]}/{_submittedPassMask[n]}/{_expectedMask[n]}";
+            }
+
+            private static bool CotReferenceBaked(GameObject obj, GameScene scene, byte opacity)
+            {
+                if (obj is not Static st || st.Graphic != st.OriginalGraphic || (st.Hue & 0x4000) != 0) return false;
+                var profile = ProfileManager.CurrentProfile;
+                int graphic = SeasonManager.GetSeasonGraphic(scene._world.Season, st.OriginalGraphic);
+                var tileData = Client.Game.UO.FileManager.TileData.StaticData;
+                if ((uint)graphic >= (uint)tileData.Length || !Uo.Pack.TileDraw.Static(tileData[graphic].PackFlags, false)) return false;
+                if (!st.InChunkMesh && !CotSelectionCheck.ReferenceOpaqueSprite(opacity, CotReferenceSpectral(obj, scene),
+                    StaticFilters.IsTree(st.Graphic, out _), st.ItemData.IsFoliage, st.TransparentTest(scene._world.Player.Z + 5))) return false;
+                if (profile.TreeToStumps && StaticFilters.IsTree(st.Graphic, out _)) return false;
+                if (st.ItemData.IsAnimated && (profile.AnimatedWaterEffect && st.ItemData.IsWet
+                    || Client.Game.UO.FileManager.Arts.GetEntry(st.Graphic + 0x4000).AnimOffset != 0)) return false;
+                return true;
+            }
+
+            private static bool CotReferenceVisible(GameObject obj, float sx, float sy, Point offset,
+                WorldCamera cam, FrameUniforms uniforms, out CotSelectionCheck.ReferenceBounds bounds, out int mappedGraphic)
+            {
+                bounds = default;
+                mappedGraphic = obj.Graphic;
                 if (obj is Multi ignored && ignored.IgnoredInRender) return false;
                 var arts = Client.Game.UO.FileManager.Arts;
                 ushort graphic = obj.Graphic;
                 if (obj is Static) graphic = Static.DrawnGraphic(graphic, StaticFilters.IsTree(graphic, out _));
                 ref var entry = ref arts.GetEntry(graphic + 0x4000);
-                int index = graphic + entry.AnimOffset + 0x4000;
+                mappedGraphic = graphic + entry.AnimOffset;
+                int index = mappedGraphic + 0x4000;
                 if (!arts.Exists(index)) return false;
                 ref readonly var art = ref arts.PackSpriteEntries[index];
                 var trim = PackSprites.Trim(in art);
                 int x = (int)sx, y = (int)sy;
                 if (obj is Multi multi) multi.DrawPosition(ref x, ref y);
-                Vector2 tl = Vector2.Transform(new Vector2(x - ((art.OrigW >> 1) - 22) + trim.X,
-                    y - (art.OrigH - 44) + trim.Y), matrix);
-                Vector2 br = Vector2.Transform(new Vector2(x - ((art.OrigW >> 1) - 22) + trim.X + trim.W,
-                    y - (art.OrigH - 44) + trim.Y + trim.H), matrix);
-                disk = tl.X <= uniforms.CotCenterX + uniforms.CotRadius && br.X >= uniforms.CotCenterX - uniforms.CotRadius
-                    && tl.Y <= uniforms.CotCenterY + uniforms.CotRadius && br.Y >= uniforms.CotCenterY - uniforms.CotRadius;
-                return trim.W > 0 && trim.H > 0 && tl.X < cam.ViewportX + cam.ViewportWidth
-                    && tl.Y < cam.ViewportY + cam.ViewportHeight && br.X > cam.ViewportX && br.Y > cam.ViewportY;
+                // Pack geometry in world pixels; the reference applies centre snapping itself.
+                bounds = new CotSelectionCheck.ReferenceBounds(x + offset.X - ((art.OrigW >> 1) - 22) + trim.X,
+                    y + offset.Y - (art.OrigH - 44) + trim.Y, trim.W, trim.H, cam, uniforms);
+                return bounds.Visible;
             }
         }
     }

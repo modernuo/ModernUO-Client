@@ -15,6 +15,65 @@ public class CotCheckerSafetyTests
     private const BindingFlags PrivateInstance = BindingFlags.Instance | BindingFlags.NonPublic;
 
     [Fact]
+    public void OracleRefreshTracksLegacyIntervalsBetweenGpuFills()
+    {
+        using var seam = new ClassicUO.UnitTests.Network.Packets.GameSeam();
+        var profile = ClassicUO.Configuration.ProfileManager.CurrentProfile;
+        profile.UseCircleOfTransparency = true;
+        profile.CircleOfTransparencyType = 1;
+        var settings = ClassicUO.Configuration.Settings.GlobalSettings;
+        bool priorSwitch = settings.CotGradientShader;
+        var type = typeof(GameScene).GetNestedType("CotShadowCheck", BindingFlags.NonPublic)!;
+        var checker = Activator.CreateInstance(type, true)!;
+        var scene = (GameScene)RuntimeHelpers.GetUninitializedObject(typeof(GameScene));
+        var gpu = RuntimeHelpers.GetUninitializedObject(typeof(GpuWorldRenderer));
+        try
+        {
+            settings.CotGradientShader = true;
+            Fill(gpu, true);
+            Fill(gpu, false);
+            Fill(null, true);
+            Fill(gpu, true);
+            Fill(gpu, false);
+        }
+        finally { settings.CotGradientShader = priorSwitch; }
+
+        void Fill(object renderer, bool refresh)
+        {
+            typeof(GameScene).GetField("_gpuWorld", PrivateInstance)!.SetValue(scene, renderer);
+            type.GetMethod("BeginFill")!.Invoke(checker, [scene]);
+            Assert.Equal(refresh, type.GetField("_historyRefresh", PrivateInstance)!.GetValue(checker));
+        }
+    }
+
+    [Fact]
+    public void ProbeDetailsKeepGenerationCameraAndUniformSnapshotAfterSettingsChange()
+    {
+        var type = typeof(GameScene).GetNestedType("CotShadowCheck", BindingFlags.NonPublic)!;
+        var checker = Activator.CreateInstance(type, true)!;
+        type.GetField("_probeActive", PrivateInstance)!.SetValue(checker, true);
+        type.GetField("_emittedGeneration", PrivateInstance)!.SetValue(checker, 71L);
+        type.GetField("_fillGeneration", PrivateInstance)!.SetValue(checker, 68u);
+        type.GetField("_probeUniforms", PrivateInstance)!.SetValue(checker,
+            new FrameUniforms { CotCenterX = 111, CotCenterY = 222, CotRadius = 37, CotZ = 5, MaxZ = 80 });
+        type.GetField("_probeCamera", PrivateInstance)!.SetValue(checker,
+            new WorldCamera { CenterX = 10.5, CenterY = 20.5, Zoom = 2, ViewportWidth = 801, ViewportHeight = 601 });
+        var details = type.GetMethod("Detail", PrivateInstance)!;
+        string before = (string)details.Invoke(checker, [0, 99L])!;
+        var settings = ClassicUO.Configuration.Settings.GlobalSettings;
+        bool previous = settings.CotGradientShader;
+        try
+        {
+            settings.CotGradientShader = !previous;
+            Assert.Equal(before, details.Invoke(checker, [0, 99L]));
+            Assert.Contains("emitted_generation=71 fill_generation=68", before);
+            Assert.Contains("cot:111,222,37,5,0", before);
+            Assert.Contains("viewport=0,0,801,601", before);
+        }
+        finally { settings.CotGradientShader = previous; }
+    }
+
+    [Fact]
     public void NewFrameCannotReuseAnOldDynamicRangeAfterTeleport()
     {
         var previousGame = Client.Game;
