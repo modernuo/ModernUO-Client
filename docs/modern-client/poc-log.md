@@ -10378,3 +10378,61 @@ PowerShell before agent-rules was loaded; subsequent commands used Bash. No Mode
   native refusal, all shadow-switch combinations, base/off/on alloc/frame+GC and paired quiet
   timings (parked). Device pixels, EA reference, allocation/GC, timing and actual memory remain
   unmeasured. High ledger names the opt-in; presets do not automatically enable it.
+
+
+## 2026-11-26 - land clipping fix round 1 (strict inactive requirement remains open)
+
+- Fix base da5abf8b0, branch bg/land-clip. Code: b9abf21d2 (caster shadow cut),
+  95b175351 (cached preparation/refusal and pooled anchors), 9c57642f9 (live contained checks),
+  bcaac6903 (preserve already-stamped anchors during mid-frame growth). Findings 2-6
+  have code fixes. Finding 1 is partial: preparation/payload assignments and cleanup are gated
+  at world boundaries, unsupported/refused configurations are cached, and inactive bindings use
+  the original three slots. Shared sprite/flush/bind paths still read land flags, so the literal
+  no-new-inactive-work requirement is NOT satisfied. A separate active route is still required.
+- Effective clipping cuts shadows by their caster's physical q, matching its body. Both shaders
+  apply the predicate; split-static shadows now receive the anchor. ShadowCasterAnchor exposes
+  the interim receiver for shadow-order phase 2b. Projection, object tests/order/bias are retained.
+  FNA, DXIL and SPIR-V artifacts were regenerated; re-generation through agentnice is byte-identical.
+- Legacy SDL_GPU validates native color/depth attachments. D3D11/OpenGL/unidentified Legacy
+  backends refuse before allocating the extra target; saved settings remain unchanged. Only
+  explicit resource E_OUTOFMEMORY code messages are newly recoverable in the shared callback;
+  known device-loss/removal/hung/reset/driver failures keep fatal handling. The full refusal
+  reason is cached once. Actual NativeAOT fault injection remains a coordinator device gate.
+- Host/world anchor arrays now use BufferPool, including growth, off transitions and disposal.
+  Final inspection caught lost earlier q values when pooled host storage grew mid-capture.
+  A regression reproduced expected 91.25 versus stale pool value -999; the fix copies the used
+  prefix before returning the old array. Disabled, refused and active-anchor unit loops each
+  exercise 1,024 warmed calls with zero managed allocation. Gameplay alloc/frame is unmeasured.
+- Input hashes and delegates were replaced with contained Conditional hooks in Diagnostics.
+  GPU checks actual command ordinals/ranges, shaders/depth/blends, storage/sampler arguments,
+  land uniforms and anchor-upload arguments against immutable frame data. Exact table/trans/run/
+  override bytes supplement object snapshots. Legacy compares pre-q emissions with real upload
+  slices, independent object policies and source mesh runs. Independent phases require the
+  completed surface for objects. Key-mode queue checking skips unsupported GEO. No extraction,
+  animation or RNG replay. Mutation tests reject removal of individual essential call sites:
+  35 roles / 38 sites, including both recorder/object SetLandClip roles. Production stretched
+  geometry/indices are rasterized in tests; a SPIR-V dependency check follows the surface fetch
+  through epsilon comparison to fragment rejection.
+- Verification: initial final focus 281 passed / 6 existing skips / 0 failed. Full client unit
+  suite ONCE: 9,882 passed / 12 existing skips / 0 failed, 5m07s, before the final growth correction.
+  After the correction's failing regression, final focus passed 282 tests / 6 existing skips /
+  0 failed. The full suite was not repeated, honoring the once limit. Both Release CuoDevTools
+  variants built after that correction: dev 20 warnings / 0 errors, nodev 38 warnings / 0 errors.
+  All builds/tests use agentnice and an 8 GiB cap.
+  No converter suite rerun (no pack/converter changes), write-site budget regeneration, client
+  launch, bench/client jobs, merge/push, saved-setting/password/pack/ModernUO/submodule source
+  change. Initial rules read used default PowerShell before the Bash-only rule was known; all
+  subsequent shell work used Bash. No guard denials. Evidence is in scratch land-clip-fix.
+- Accepted costs: no new performance acceptance. Existing target estimates per client are
+  Legacy 8 B/world pixel (15.82 MiB at 1080p, 63.28 MiB at 4K), GPU 4 B/pixel (7.91/31.64 MiB).
+  Host/world CPU anchors cost 4 B/pooled slot each and GPU buffer/transfer 8 B/slot; all capacities
+  at 131,072 total about 2 MiB before differing high-water sizes/alignment/in-flight resources.
+  Returned CPU arrays can remain in the existing bounded pool. Active Legacy still expands
+  instance/resident sprites to quads. Diagnostic references/snapshots cost memory/work only
+  with the checker enabled; keep them out of allocation/timing acceptance.
+- Perf opportunities (inspection only): compact land-only GPU ranges in Renderer.LandClip.cs to
+  avoid mixed-domain vertex work; a q instance/resident stream in Batcher2D.Instanced.cs to recover
+  active upload savings. No unrelated optimization included. Batch notes retain hill/open-land
+  shadows, fallback/lightning/aura, seams/zoom, resize/recovery, native faults, exact inactive
+  pixels/commands and base/off/on allocation/GC gates. Correctness remains capped with idle wait;
+  paired quiet timing remains parked. No framebuffer, driver execution or timing claim is made.
