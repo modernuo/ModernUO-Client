@@ -1,0 +1,226 @@
+#if CUO_DEVTOOLS
+using System;
+using System.IO;
+using System.Linq;
+using System.Collections.Generic;
+using System.Runtime.CompilerServices;
+using ClassicUO.Game.Scenes;
+using ClassicUO.Renderer;
+using ClassicUO.Renderer.Diagnostics.Rendering;
+using Microsoft.Xna.Framework.Graphics;
+using Mono.Cecil;
+using Mono.Cecil.Cil;
+using Uo.Render;
+using Xunit;
+
+namespace ClassicUO.UnitTests.Renderer;
+
+public class LandSubmissionTests
+{
+    static Uo.Render.Renderer.FrameInput Frame() => new()
+    {
+        ChunkCount = 1, Instances = 4, TranslucentCount = 3,
+        TransRuns = new[] { new TransRun { Start = 0, Count = 2, Blend = InstanceBlend.Normal },
+            new TransRun { Start = 2, Count = 1, Blend = InstanceBlend.Multiply } }, TransRunCount = 2
+    };
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void LiveCommandReferenceAcceptsBothStatesFromSameSnapshot(bool active)
+    {
+        var frame = Frame(); frame.LandClip = active;
+        var reference = new LandSubmissionReference();
+        reference.Begin(frame, 10, 20);
+        Assert.Null(reference.Draw(4, 0, 20, false, false));
+        Assert.Null(reference.Draw(2, 1, 20, true, false));
+        Assert.Null(reference.Draw(1, 1, 22, true, true));
+        Assert.Null(reference.End());
+    }
+
+    [Theory]
+    [InlineData(3u, 0u, 20u, false, false)]
+    [InlineData(4u, 1u, 20u, false, false)]
+    [InlineData(4u, 0u, 21u, false, false)]
+    [InlineData(4u, 0u, 20u, true, false)]
+    [InlineData(4u, 0u, 20u, false, true)]
+    public void LiveCommandReferenceRejectsChangedCountOrderUniformsOrPolicy(uint count, uint pass, uint start, bool translucent, bool effect)
+    {
+        var reference = new LandSubmissionReference(); reference.Begin(Frame(), 10, 20);
+        Assert.NotNull(reference.Draw(count, pass, start, translucent, effect));
+    }
+
+    [Fact]
+    public void MissingAllDrawsFailsInsteadOfReportingZeroMismatches()
+    {
+        var reference = new LandSubmissionReference(); reference.Begin(Frame(), 10, 20);
+        Assert.NotNull(reference.End());
+    }
+
+    [Fact]
+    public void LegacyReferenceRejectsReorderedTexturesAndMissingDraws()
+    {
+        var a = (Texture2D)RuntimeHelpers.GetUninitializedObject(typeof(Texture2D));
+        var b = (Texture2D)RuntimeHelpers.GetUninitializedObject(typeof(Texture2D));
+        var reference = new LandBatchReference();
+        reference.Begin(new[] { a, a, b, a }, 0, 4, 3);
+        Assert.Null(reference.Draw(a, 2));
+        Assert.False(reference.Complete);
+        Assert.NotNull(reference.Draw(a, 1)); // actual b texture run was lost
+        reference.Begin(new[] { a, a, b, a }, 0, 4, 3);
+        Assert.Null(reference.Draw(a, 2)); Assert.Null(reference.Draw(b, 1)); Assert.Null(reference.Draw(a, 1));
+        Assert.True(reference.Complete);
+    }
+
+    [Fact]
+    public void VertexCheckerReportsTheFirstChangedByteBeyondVisibilityPayload()
+    {
+        var original = new UltimaBatcher2D.PositionNormalTextureColor4();
+        var actual = original; LandClipVertex.Apply(ref actual, 1, 2, 3, 4);
+        Assert.Equal(-1, LandVertexCheck.FirstDifference(original, actual));
+        actual.Position0.Z = 100;
+        Assert.True(LandVertexCheck.FirstDifference(original, actual) >= 0);
+    }
+
+    [Fact]
+    public void ImmutableQueueReferenceDetectsLateGeometryOrderTextureAndPolicyChanges()
+    {
+        var reference = new LandQuadReference();
+        var a = new UltimaBatcher2D.PositionNormalTextureColor4(); a.Position0.Z = 123;
+        var b = a; b.Hue0.X = 4;
+        void Reset()
+        {
+            reference.Reset();
+            reference.Add(a, null!, DepthStencilState.Default, BlendState.AlphaBlend, "caster:42");
+            reference.Add(b, null!, DepthStencilState.DepthRead, BlendState.Additive, "effect:43");
+        }
+        try
+        {
+            Reset();
+            var clipped = a; LandClipVertex.Apply(ref clipped, 2, 2, 2, 2);
+            Assert.Null(reference.Submit(clipped, null!, DepthStencilState.Default, BlendState.AlphaBlend));
+            Assert.Null(reference.Submit(b, null!, DepthStencilState.DepthRead, BlendState.Additive));
+            Assert.True(reference.Complete);
+            Reset(); Assert.Contains("caster:42", reference.Submit(b, null!, DepthStencilState.Default, BlendState.AlphaBlend));
+            Reset(); Assert.NotNull(reference.Submit(a, null!, DepthStencilState.DepthRead, BlendState.AlphaBlend));
+            Reset(); Assert.NotNull(reference.Submit(a, null!, DepthStencilState.Default, BlendState.Opaque));
+            Reset(); Assert.False(reference.Complete);
+        }
+        finally { reference.Reset(); }
+    }
+
+    [Fact]
+    public void MeshReferenceRejectsChangedActualIndicesAndMissingRuns()
+    {
+        var reference = new LandMeshReference();
+        var runs = new[] { new TextureRun { Start = 2, Count = 3 } };
+        reference.Begin(runs, 24);
+        runs[0].Start = 100;
+        Assert.Null(reference.Draw(null!, 12, 6, 24));
+        Assert.True(reference.Complete);
+        reference.Begin(runs, 24);
+        Assert.NotNull(reference.Draw(null!, 12, 6, 24));
+        reference.Begin(runs, 24);
+        Assert.False(reference.Complete);
+    }
+
+    [Fact]
+    public void FrameSnapshotReportsChangedUsedTableAndBlendBytes()
+    {
+        var frame = Frame();
+        frame.Table = new[] { new ChunkDraw { First = 42 } };
+        frame.Translucent = new uint[] { 42, 43, 44 };
+        var snapshot = new Uo.Render.Diagnostics.Rendering.LandFrameSnapshot();
+        try
+        {
+            snapshot.Capture(in frame, 10);
+            Assert.Null(snapshot.Difference(in frame));
+            frame.Table[0].First++;
+            Assert.Contains("frame-table", snapshot.Difference(in frame));
+            frame.Table[0].First--;
+            frame.TransRuns[0].Blend = InstanceBlend.NormalOrdered;
+            Assert.Contains("blend-runs", snapshot.Difference(in frame));
+        }
+        finally { snapshot.Release(); }
+    }
+
+    [Fact]
+    public void ActiveObjectPhaseRequiresClipTechniqueAndTheCompletedSurface()
+    {
+        var surface = (Texture2D)RuntimeHelpers.GetUninitializedObject(typeof(Texture2D));
+        Assert.True(UltimaBatcher2D.LandQueueCheck.MatchesPhase(0, "HueInstancedTechnique", null!, null!));
+        Assert.False(UltimaBatcher2D.LandQueueCheck.MatchesPhase(2, "HueInstancedTechnique", surface, surface));
+        Assert.True(UltimaBatcher2D.LandQueueCheck.MatchesPhase(2, "HueLandClipTechnique", surface, surface));
+        Assert.False(UltimaBatcher2D.LandQueueCheck.MatchesPhase(2, "HueTechnique", surface, surface));
+        Assert.False(UltimaBatcher2D.LandQueueCheck.MatchesPhase(2, "HueLandClipTechnique", null!, surface));
+    }
+
+    public static IEnumerable<object[]> EssentialHooks()
+    {
+        yield return new object[] { "client", "GameScene", "DrawWorld", "PrepareLandClip" };
+        yield return new object[] { "client", "GameScene", "DrawWorldGpu", "PrepareLandClip" };
+        yield return new object[] { "client", "RenderLists", "DrawRenderLists", "RecordLandSurface" };
+        yield return new object[] { "client", "GameScene", "RecordLandSurface", "DrawLandSurface" };
+        yield return new object[] { "client", "GameScene", "RecordLandSurface", "SetLandClip" };
+        yield return new object[] { "client", "RenderLists", "DrawLandSurface", "SurfaceSubmitted" };
+        yield return new object[] { "client", "GameScene", "DrawWorldGpu", "SubmitLandRecording" };
+        yield return new object[] { "client", "GpuWorldRenderer", "DrawObject", "StampLandAnchors" };
+        yield return new object[] { "gpu", "Renderer", "RenderFrame", "PrepareLandClip" };
+        yield return new object[] { "gpu", "Renderer", "RenderFrame", "DrawLandPasses" };
+        yield return new object[] { "gpu", "Renderer", "RenderFrame", "UploadLandAnchors" };
+        yield return new object[] { "gpu", "Renderer", "Bind", "BindLandResources" };
+        yield return new object[] { "gpu", "Renderer", "Bind", "Bound" };
+        yield return new object[] { "gpu", "Renderer", "BindLandResources", "SDL_BindGPUFragmentSamplers" };
+        yield return new object[] { "gpu", "Renderer", "BindLandResources", "SDL_BindGPUVertexStorageBuffers" };
+        yield return new object[] { "gpu", "Renderer", "BindLandResources", "Storage" };
+        yield return new object[] { "gpu", "Renderer", "BindLandResources", "Samplers" };
+        yield return new object[] { "gpu", "Renderer", "RenderFrame", "Draw" };
+        yield return new object[] { "gpu", "Renderer", "DrawLand", "Draw" };
+        yield return new object[] { "batch", "UltimaBatcher2D", "DrawRange", "BeginRange" };
+        yield return new object[] { "batch", "UltimaBatcher2D", "InternalDraw", "Draw" };
+        yield return new object[] { "batch", "UltimaBatcher2D", "DrawDirectIndexed", "Bound" };
+        yield return new object[] { "batch", "UltimaBatcher2D", "PushSprite", "Queued" };
+        yield return new object[] { "batch", "UltimaBatcher2D", "AddSprite", "Queued" };
+        yield return new object[] { "gpu", "Renderer", "BindLandResources", "PushLandUniforms" };
+        yield return new object[] { "gpu", "Renderer", "PushLandUniforms", "SDL_PushGPUVertexUniformData" };
+        yield return new object[] { "gpu", "Renderer", "PushLandUniforms", "Uniforms" };
+        yield return new object[] { "gpu", "Renderer", "UploadLandAnchors", "SDL_UploadToGPUBuffer" };
+        yield return new object[] { "gpu", "Renderer", "UploadLandAnchors", "AnchorUpload" };
+        yield return new object[] { "batch", "UltimaBatcher2D", "CopyBatchSprite", "Queued" };
+        yield return new object[] { "batch", "UltimaBatcher2D", "DrawRange", "Upload" };
+        yield return new object[] { "client", "GameScene", "RecordLandSurface", "Objects" };
+        yield return new object[] { "client", "GameScene", "DrawWorld", "Begin" };
+        yield return new object[] { "batch", "UltimaBatcher2D", "InternalDraw", "Bound" };
+        yield return new object[] { "batch", "LandQueueCheck", "Bound", "MatchesPhase" };
+    }
+
+    [Theory]
+    [MemberData(nameof(EssentialHooks))]
+    public void ProductionHookIsRequiredAndRemovingItFailsGuard(string project, string type, string owner, string hook)
+    {
+        string location = project switch { "client" => typeof(GameScene).Assembly.Location,
+            "gpu" => typeof(Uo.Render.Renderer).Assembly.Location, _ => typeof(UltimaBatcher2D).Assembly.Location };
+        using var module = ModuleDefinition.ReadModule(location);
+        IEnumerable<TypeDefinition> Types(IEnumerable<TypeDefinition> types) => types.SelectMany(t => new[] { t }.Concat(Types(t.NestedTypes)));
+        var definition = Types(module.Types).Single(t => t.Name == type);
+        var methods = definition.Methods.Where(m => m.Name == owner || m.Name.StartsWith("<" + owner + ">"))
+            .Concat(definition.NestedTypes.SelectMany(t => t.Methods).Where(m => m.Name.StartsWith("<" + owner + ">")))
+            .Where(m => m.HasBody).ToArray();
+        Assert.NotEmpty(methods);
+        int expected = owner == "RecordLandSurface" && hook == "SetLandClip" ? 2 :
+            owner == "RenderFrame" && hook == "Draw" ? 3 : 1;
+        int Calls() => methods.Sum(m => m.Body.Instructions.Count(i => i.Operand is MethodReference called && called.Name == hook && (hook != "Begin" || called.DeclaringType.Name == "LandQueueCheck")));
+        Assert.Equal(expected, Calls());
+        // Remove each call site separately, including either of the two SetLandClip roles.
+        foreach (var instruction in methods.SelectMany(m => m.Body.Instructions).ToArray())
+            if (instruction.Operand is MethodReference called && called.Name == hook && (hook != "Begin" || called.DeclaringType.Name == "LandQueueCheck"))
+            {
+                var opcode = instruction.OpCode;
+                var operand = instruction.Operand;
+                instruction.OpCode = OpCodes.Nop; instruction.Operand = null;
+                Assert.NotEqual(expected, Calls());
+                instruction.OpCode = opcode; instruction.Operand = operand;
+            }
+    }
+}
+#endif

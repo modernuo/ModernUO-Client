@@ -136,6 +136,9 @@ public sealed unsafe partial class Renderer
         var src = new SDL_GPUTransferBufferLocation { transfer_buffer = _landAnchorTransfer };
         var dst = new SDL_GPUBufferRegion { buffer = _landAnchorBuffer, size = (uint)f.DynamicCount * 4 };
         SDL_UploadToGPUBuffer(copy, in src, in dst, true);
+#if CUO_DEVTOOLS
+        LandSubmissionCheck.AnchorUpload(this, in f, dst.buffer, dst.size);
+#endif
         RenderDiagnostics.Add(DiagMetric.BufferUploadBytes, dst.size);
         RenderDiagnostics.Add(DiagMetric.BufferUploadCalls, 1);
     }
@@ -144,6 +147,9 @@ public sealed unsafe partial class Renderer
     {
         Span<IntPtr> anchors = stackalloc IntPtr[1] { _landAnchorBuffer };
         SDL_BindGPUVertexStorageBuffers(pass, 3, anchors, 1);
+#if CUO_DEVTOOLS
+        LandSubmissionCheck.Storage(this, in f, 3, anchors);
+#endif
         PushLandUniforms(ref f, pass);
         if (sampleSurface)
         {
@@ -152,6 +158,9 @@ public sealed unsafe partial class Renderer
                 new() { texture = _landSurface, sampler = _samplerPoint }
             };
             SDL_BindGPUFragmentSamplers(pass, 3, surface, 1);
+#if CUO_DEVTOOLS
+            LandSubmissionCheck.Samplers(this, in f, 3, surface);
+#endif
         }
     }
 
@@ -159,6 +168,9 @@ public sealed unsafe partial class Renderer
     {
         var u = new LandUniforms { DynamicFirst = f.DynamicFirst, Pass = _landPass, CameraQ = f.Uniforms.CamPxY / 22f, DynamicCount = (uint)f.DynamicCount };
         SDL_PushGPUVertexUniformData(_landCommand, 1, (IntPtr)(&u), (uint)sizeof(LandUniforms));
+#if CUO_DEVTOOLS
+        LandSubmissionCheck.Uniforms(this, in f, u.DynamicFirst, u.Pass, u.CameraQ, u.DynamicCount);
+#endif
     }
 
     void PrepareLandDraw(ref FrameInput f, uint w, uint h, SDL_GPUTextureFormat format)
@@ -248,6 +260,9 @@ public sealed unsafe partial class Renderer
                 u.Pass = 1;
                 fixed (FrameUniforms* uniforms = &u)
                     SDL_PushGPUVertexUniformData(cmd, 0, (IntPtr)uniforms, (uint)sizeof(FrameUniforms));
+#if CUO_DEVTOOLS
+                LandSubmissionCheck.Draw(this, in f, in u, (uint)translucent);
+#endif
                 SDL_DrawGPUPrimitives(p, 6, (uint)translucent, 0, 0);
                 DrawCalls++;
             }
@@ -264,6 +279,9 @@ public sealed unsafe partial class Renderer
         u.Pass = 0;
         fixed (FrameUniforms* uniforms = &u)
             SDL_PushGPUVertexUniformData(cmd, 0, (IntPtr)uniforms, (uint)sizeof(FrameUniforms));
+#if CUO_DEVTOOLS
+        LandSubmissionCheck.Draw(this, in f, in u, (uint)f.Instances);
+#endif
         SDL_DrawGPUPrimitives(pass, 6, (uint)f.Instances, 0, 0);
         DrawCalls++;
     }

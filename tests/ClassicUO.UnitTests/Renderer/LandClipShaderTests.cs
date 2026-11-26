@@ -64,6 +64,27 @@ namespace ClassicUO.UnitTests.Renderer
             Assert.Contains("#ifdef LAND_SURFACE\n    depth =", land);
         }
 
+        [Fact]
+        public void CompiledLandPredicateFetchesTheSurfaceAndKillsRejectedFragments()
+        {
+            // Follow the committed SPIR-V data/control dependencies, rather than just looking
+            // for a kill that could belong to an unrelated alpha test.
+            var ops = Instructions("sprite_pslandclip.spv").ToArray();
+            uint surface = ops.Single(o => o[0] == 71 && o[2] == 33 && o[3] == 3)[1];
+            uint loaded = ops.Single(o => o[0] == 61 && o[3] == surface)[2];
+            uint image = ops.Single(o => o[0] == 100 && o[3] == loaded)[2];
+            uint fetch = ops.Single(o => o[0] == 95 && o[3] == image)[2];
+            uint red = ops.Single(o => o[0] == 81 && o[3] == fetch && o[4] == 0)[2];
+            var compare = ops.Single(o => o[0] == 186 && o[3] == red);
+            var epsilonAdd = ops.Single(o => o[0] == 129 && o[2] == compare[4]);
+            uint epsilon = ops.Single(o => o[0] == 43 && o.Length == 4 && o[3] == (uint)BitConverter.SingleToInt32Bits(LandSurface.Epsilon))[2];
+            Assert.Contains(epsilon, epsilonAdd.Skip(3));
+            var branch = ops.Single(o => o[0] == 250 && o[1] == compare[2]);
+            int rejected = Array.FindIndex(ops, o => o[0] == 248 && o[1] == branch[2]);
+            Assert.True(rejected >= 0);
+            Assert.Equal(252u, ops[rejected + 1][0]);
+        }
+
         private static IEnumerable<uint[]> Instructions(string resource)
         {
             using var stream = typeof(Uo.Render.Renderer).Assembly.GetManifestResourceStream(resource);

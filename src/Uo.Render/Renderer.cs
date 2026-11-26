@@ -23,9 +23,6 @@ public sealed class GpuFenceException(string message) : Exception(message);
 /// one for the (usually few) translucent ones.</summary>
 public sealed unsafe partial class Renderer : IDisposable
 {
-#if CUO_DEVTOOLS
-    public static Action<FrameInput, bool> LandFrameObserver;
-#endif
     public readonly IntPtr Device, Window;
     /// <summary>When the page staging copies of each frame command buffer have finished (memory round 3): the page
     /// residencies reuse a staging slot only after its last copy retired, so they never cycle it.</summary>
@@ -563,6 +560,9 @@ public sealed unsafe partial class Renderer : IDisposable
             },
         };
         var p = SDL_CreateGPUGraphicsPipeline(Device, in ci);
+#if CUO_DEVTOOLS
+        LandSubmissionCheck.Pipeline(p, in ci, in color, translucent, effect, landPass);
+#endif
         if (p == IntPtr.Zero) throw new Exception($"pipeline ({format}): " + SDL_GetError());
         return p;
     }
@@ -907,7 +907,7 @@ public sealed unsafe partial class Renderer : IDisposable
         u.OverrideBase = OverrideBase;
         u.TransBase = TransBase;
 #if CUO_DEVTOOLS
-        LandFrameObserver?.Invoke(f, true);
+        LandSubmissionCheck.Begin(this, in f);
 #endif
         if (_landClipFrame) DrawLandPasses(cmd, ref f, ref u, ref color, ref depth, vx, vy, vw, vh, tw, th, format);
         var pass = Native.SDL_BeginGPURenderPass(cmd, &color, 1, &depth);
@@ -916,6 +916,9 @@ public sealed unsafe partial class Renderer : IDisposable
             Bind(pass, opaque, ref f, vx, vy, vw, vh);
             u.Pass = 0;
             SDL_PushGPUVertexUniformData(cmd, 0, (IntPtr)(&u), (uint)sizeof(FrameUniforms));
+#if CUO_DEVTOOLS
+            LandSubmissionCheck.Draw(this, in f, in u, (uint)f.Instances);
+#endif
             SDL_DrawGPUPrimitives(pass, 6, (uint)f.Instances, 0, 0);
             DrawCalls++;
         }
@@ -924,6 +927,9 @@ public sealed unsafe partial class Renderer : IDisposable
             Bind(pass, translucentPipe, ref f, vx, vy, vw, vh);
             u.Pass = 1;
             SDL_PushGPUVertexUniformData(cmd, 0, (IntPtr)(&u), (uint)sizeof(FrameUniforms));
+#if CUO_DEVTOOLS
+            LandSubmissionCheck.Draw(this, in f, in u, (uint)transCount);
+#endif
             SDL_DrawGPUPrimitives(pass, 6, (uint)transCount, 0, 0);
             DrawCalls++;
         }
@@ -942,6 +948,9 @@ public sealed unsafe partial class Renderer : IDisposable
                 if (pipe != bound) { Bind(pass, pipe, ref f, vx, vy, vw, vh); bound = pipe; }
                 u.TransBase = TransBase + (uint)run.Start;
                 SDL_PushGPUVertexUniformData(cmd, 0, (IntPtr)(&u), (uint)sizeof(FrameUniforms));
+#if CUO_DEVTOOLS
+                LandSubmissionCheck.Draw(this, in f, in u, (uint)count);
+#endif
                 SDL_DrawGPUPrimitives(pass, 6, (uint)count, 0, 0);
                 DrawCalls++;
             }
@@ -949,7 +958,7 @@ public sealed unsafe partial class Renderer : IDisposable
         SDL_EndGPURenderPass(pass);
 
 #if CUO_DEVTOOLS
-        LandFrameObserver?.Invoke(f, false);
+        LandSubmissionCheck.End(this, in f);
 #endif
 
         if (f.ScreenshotPath != null && Offscreen)
@@ -1063,18 +1072,27 @@ public sealed unsafe partial class Renderer : IDisposable
     void Bind(IntPtr pass, IntPtr pipeline, ref FrameInput f, int vx, int vy, int vw, int vh, bool sampleSurface = true)
     {
         SDL_BindGPUGraphicsPipeline(pass, pipeline);
+#if CUO_DEVTOOLS
+        LandSubmissionCheck.Bound(this, pipeline, in f, sampleSurface);
+#endif
         var vp = new SDL_GPUViewport { x = vx, y = vy, w = vw, h = vh, min_depth = 0, max_depth = 1 };
         SDL_SetGPUViewport(pass, in vp);
         var sc = new SDL_Rect { x = vx, y = vy, w = vw, h = vh };
         SDL_SetGPUScissor(pass, in sc);
         Span<IntPtr> bufs = stackalloc IntPtr[3] { InstanceBuffer, _frameTableBuf, _pageTableBuf };
         SDL_BindGPUVertexStorageBuffers(pass, 0, bufs, 3);
+#if CUO_DEVTOOLS
+        LandSubmissionCheck.Storage(this, in f, 0, bufs);
+#endif
         if (_landClipFrame) BindLandResources(ref f, pass, sampleSurface);
         Span<SDL_GPUTextureSamplerBinding> samp = stackalloc SDL_GPUTextureSamplerBinding[3];
         samp[0] = new SDL_GPUTextureSamplerBinding { texture = f.Pages.Texture, sampler = ForcePoint && !f.LinearFilter ? _samplerPoint : _samplerLinear }; // sharp-bilinear in the shader when scale >= 1
         samp[1] = new SDL_GPUTextureSamplerBinding { texture = _hueTex, sampler = _samplerHue };
         samp[2] = new SDL_GPUTextureSamplerBinding { texture = f.AnimPages?.Texture ?? _dummyAnimTex, sampler = _samplerHue }; // Load only
         SDL_BindGPUFragmentSamplers(pass, 0, samp, 3);
+#if CUO_DEVTOOLS
+        LandSubmissionCheck.Samplers(this, in f, 0, samp);
+#endif
         Span<IntPtr> fbufs = stackalloc IntPtr[1] { _paletteBuf };
         SDL_BindGPUFragmentStorageBuffers(pass, 0, fbufs, 1);
     }

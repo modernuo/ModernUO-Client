@@ -22,6 +22,9 @@ namespace ClassicUO.Renderer
             _worldOffsetActive = false;
             _appliedWorldIdentity = false;
             _landClip = false;
+#if CUO_DEVTOOLS
+            LandBatchCheck.Clip(null, false, false);
+#endif
             _basicUOEffect.SetLandClip(false, false, false);
             GraphicsDevice.Textures[3] = _landSavedTexture;
             GraphicsDevice.SamplerStates[3] = _landSavedSampler;
@@ -37,6 +40,9 @@ namespace ClassicUO.Renderer
             EndLandAnchor();
             bool wasOn = _landClip;
             _landClip = surface != null || recording;
+#if CUO_DEVTOOLS
+            LandBatchCheck.Clip(surface, recording, colorOnly);
+#endif
             if (_landClip && !wasOn)
             {
                 InstancedSprites = false;
@@ -62,6 +68,9 @@ namespace ClassicUO.Renderer
             var sampler = GraphicsDevice.SamplerStates[3];
             try
             {
+#if CUO_DEVTOOLS
+                LandBatchCheck.Clip(surface, false, false);
+#endif
                 _basicUOEffect.SetLandClip(true, false, false);
                 _basicUOEffect.Parameters["LandCameraQ"].SetValue(cameraQ);
                 GraphicsDevice.Textures[3] = surface;
@@ -71,6 +80,9 @@ namespace ClassicUO.Renderer
             }
             finally
             {
+#if CUO_DEVTOOLS
+                LandBatchCheck.Clip(null, false, false);
+#endif
                 _basicUOEffect.SetLandClip(false, false, false);
                 GraphicsDevice.Textures[3] = texture;
                 GraphicsDevice.SamplerStates[3] = sampler;

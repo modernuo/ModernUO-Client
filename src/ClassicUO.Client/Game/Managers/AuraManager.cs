@@ -51,10 +51,16 @@ namespace ClassicUO.Game.Managers
 
             Vector3 hueVec = ShaderHueTranslator.GetHueVector(hue, false, 1);
 
+#if CUO_DEVTOOLS
+            UltimaBatcher2D.LandQueueCheck.AuraBlend(_blend.Value);
+#endif
             batcher.SetBlendState(_blend.Value);
             batcher.Draw(_texture, new Rectangle(x, y + yBump, _radius * 2, _radius - yBump), new Rectangle(0, 0, _radius * 2, _radius - yBump), hueVec, depth + 1f);
             batcher.Draw(_texture, new Rectangle(x, y + _radius, _radius * 2, _radius + yBump), new Rectangle(0, _radius - yBump, _radius * 2, _radius + yBump), hueVec, depth + 1.49f);
             batcher.SetBlendState(BlendState.AlphaBlend);
+#if CUO_DEVTOOLS
+            UltimaBatcher2D.LandQueueCheck.AuraBlend(BlendState.AlphaBlend);
+#endif
         }
 
         private Color[] GenerateBlendedCircleColors(int radius)

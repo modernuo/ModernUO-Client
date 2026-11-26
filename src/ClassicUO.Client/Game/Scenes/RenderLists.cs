@@ -332,7 +332,7 @@ namespace ClassicUO.Game.Scenes
         {
             int result = 0;
 #if CUO_DEVTOOLS
-            ulong orderBefore = LandClipCheck.Enabled ? LandObjectOrderHash(visibleChunks) : 0;
+            LandClipCheck.BeginLegacy();
 #endif
 
             // Build visible indices for all chunks (skip rebuild if visibility unchanged)
@@ -360,7 +360,7 @@ namespace ClassicUO.Game.Scenes
                 result += DrawRenderList(batcher, _tiles, maxGroundZ);
                 result += DrawRenderList(batcher, _stretchedTiles, maxGroundZ);
 
-                cached?.RecordLandSurface(batcher, this);
+                if (cached?.LandClipActive == true) cached.RecordLandSurface(batcher, this);
 
                 // Draw chunk mesh statics from GPU buffers with per-frame visibility
                 batcher.SetWorldOffset(offsetX, offsetY);
@@ -410,9 +410,6 @@ namespace ClassicUO.Game.Scenes
                 batcher.InstancedSprites = LegacyInstancedSprites.RequestFor(false);
             }
 
-#if CUO_DEVTOOLS
-            if (LandClipCheck.Enabled) LandClipCheck.LegacyFrame(orderBefore, LandObjectOrderHash(visibleChunks));
-#endif
             return result;
         }
 
@@ -423,29 +420,12 @@ namespace ClassicUO.Game.Scenes
             batcher.ResetWorldOffset();
             DrawRenderList(batcher, _tiles, maxZ);
             DrawRenderList(batcher, _stretchedTiles, maxZ);
+#if CUO_DEVTOOLS
+            LandClipCheck.SurfaceSubmitted();
+#endif
         }
 
-#if CUO_DEVTOOLS
-        internal ulong LandObjectOrderHash(List<Chunk> chunks)
-        {
-            ulong h = 14695981039346656037UL;
-            void Mix(List<GameObject> objects)
-            {
-                h = (h ^ (uint)objects.Count) * 1099511628211UL;
-                foreach (var obj in objects)
-                {
-                    h = (h ^ (uint)System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(obj)) * 1099511628211UL;
-                    h = (h ^ (uint)BitConverter.SingleToInt32Bits(obj.CalculateDepthZ())) * 1099511628211UL;
-                    h = (h ^ obj.AlphaHue) * 1099511628211UL;
-                }
-            }
-            Mix(_statics); Mix(_animations); Mix(_effects); Mix(_transparentObjects);
-            foreach (var chunk in chunks)
-                foreach (byte b in MemoryMarshal.AsBytes(chunk.Mesh.Statics.Vertices.AsSpan(0, chunk.Mesh.Statics.Count)))
-                    h = (h ^ b) * 1099511628211UL;
-            return h;
-        }
-#endif
+
 
         /// <summary>Statics queued so far: where the Gpu prepare's cached ground items (GameSceneGpuItemCache) go in capture order.</summary>
         public int StaticsCount => _statics.Count;
@@ -681,12 +661,18 @@ namespace ClassicUO.Game.Scenes
             batcher.GraphicsDevice.SetVertexBuffer(layer.VertexBuffer);
             batcher.GraphicsDevice.Indices = indexBuffer;
 
+#if CUO_DEVTOOLS
+            UltimaBatcher2D.LandBatchCheck.BeginMesh(layer);
+#endif
             for (int i = 0; i < layer.VisibleRunCount; i++)
             {
                 ref var run = ref layer.VisibleRuns[i];
                 batcher.DrawDirectIndexed(run.Texture, run.Start * 6, run.Count * 2, layer.Count * 4);
             }
 
+#if CUO_DEVTOOLS
+            UltimaBatcher2D.LandBatchCheck.EndMesh();
+#endif
             return layer.VisibleSpriteCount;
         }
 
@@ -708,9 +694,15 @@ namespace ClassicUO.Game.Scenes
                             (land.X + land.Y) * 22 - 4 * land.Z - 22 - land.RealScreenPosition.Y, corners);
                     }
                     int queued = UltimaBatcher2D.CollectFrameStats ? batcher.SpritesQueued : 0;
+#if CUO_DEVTOOLS
+                    LandClipCheck.BeginObject(obj);
+#endif
                     bool drawn = obj.Draw(batcher, obj.RealScreenPosition.X, obj.RealScreenPosition.Y, depth);
                     batcher.EndGeo();
-                    batcher.EndLandAnchor();
+                    if (batcher.LandClipOn) batcher.EndLandAnchor();
+#if CUO_DEVTOOLS
+                    LandClipCheck.EndObject();
+#endif
 
                     if (UltimaBatcher2D.CollectFrameStats)
                     {
@@ -774,11 +766,17 @@ namespace ClassicUO.Game.Scenes
 #endif
                     int queued = UltimaBatcher2D.CollectFrameStats ? batcher.SpritesQueued : 0;
 
+#if CUO_DEVTOOLS
+                    LandClipCheck.BeginObject(obj);
+#endif
                     if (obj.Z <= maxGroundZ && EffectSpriteSink.DrawLegacy(batcher, Unsafe.As<GameEffect>(obj), obj.CalculateDepthZ()))
                     {
                         done++;
                     }
 
+#if CUO_DEVTOOLS
+                    LandClipCheck.EndObject();
+#endif
                     if (UltimaBatcher2D.CollectFrameStats)
                     {
                         CountSprites(batcher, obj, queued);
@@ -847,6 +845,9 @@ namespace ClassicUO.Game.Scenes
 #if CUO_DEVTOOLS
                     if (obj is Item item && obj.Z <= maxGroundZ) cached?.LegacyItemCheckSubmit(item, residentRuns ? i : -1, false);
 #endif
+#if CUO_DEVTOOLS
+                    LandClipCheck.BeginObject(obj);
+#endif
                     bool drawn = false;
                     if (obj.Z <= maxGroundZ)
                     {
@@ -863,7 +864,7 @@ namespace ClassicUO.Game.Scenes
                             finally
                             {
                                 if (opaquePass == true) batcher.EndGeo();
-                                batcher.EndLandAnchor();
+                                if (batcher.LandClipOn) batcher.EndLandAnchor();
                             }
                         }
                         else
@@ -871,6 +872,9 @@ namespace ClassicUO.Game.Scenes
                             drawn = LegacySpriteSink.Draw(batcher, obj, depth);
                         }
                     }
+#if CUO_DEVTOOLS
+                    LandClipCheck.EndObject();
+#endif
                     if (drawn && !(splitStatic && opaquePass == true))
                     {
                         done++;

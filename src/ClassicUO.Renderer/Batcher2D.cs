@@ -1036,6 +1036,7 @@ namespace ClassicUO.Renderer
             _textureInfo[_numSprites] = texture;
             ++_numSprites;
 #if CUO_DEVTOOLS
+            LandQueueCheck.Queued(this, _numSprites - 1);
             GeneratedSprites++;
 #endif
         }
@@ -1322,6 +1323,7 @@ namespace ClassicUO.Renderer
             EnsureSize();
             _textureInfo[_numSprites++] = texture;
 #if CUO_DEVTOOLS
+            LandQueueCheck.Queued(this, _numSprites - 1);
             GeneratedSprites++;
 #endif
 
@@ -1398,6 +1400,7 @@ namespace ClassicUO.Renderer
             _textureInfo[_numSprites] = tex;
             _numSprites++;
 #if CUO_DEVTOOLS
+            LandQueueCheck.Queued(this, _numSprites - 1);
             GeneratedSprites++;
 #endif
         }
@@ -1406,7 +1409,13 @@ namespace ClassicUO.Renderer
         {
             AbortRecordingIfActive();
             if (_deferWorld) return;
+#if CUO_DEVTOOLS
+            LandBatchCheck.BeginSingle(texture, spriteCount);
+#endif
             InternalDraw(texture, spriteStart, spriteCount);
+#if CUO_DEVTOOLS
+            LandBatchCheck.EndRange();
+#endif
         }
 
         public DynamicIndexBuffer GetDynamicIndexBuffer(int requiredIndices)
@@ -1434,6 +1443,11 @@ namespace ClassicUO.Renderer
             UsePage(texture);
             GraphicsDevice.Textures[0] = texture;
             ApplyEffect();
+#if CUO_DEVTOOLS
+            LandBatchCheck.Mesh(texture, startIndex, primitiveCount, numVertices);
+            LandBatchCheck.Bound(this, texture, "mesh");
+            LandQueueCheck.MeshBound(this);
+#endif
 
             if (_customEffect != null)
             {
@@ -1625,6 +1639,9 @@ namespace ClassicUO.Renderer
             long t0 = CollectFrameStats ? Stopwatch.GetTimestamp() : 0;
 
             ApplyStates();
+#if CUO_DEVTOOLS
+            LandBatchCheck.BeginRange(textures, start, count);
+#endif
 
             int arrayOffset = start;
             int remaining = count;
@@ -1640,6 +1657,9 @@ namespace ClassicUO.Renderer
 
                 int batchSize = Math.Min(remaining, MAX_SPRITES);
 
+#if CUO_DEVTOOLS
+                LandQueueCheck.Upload(this, vertices, textures, arrayOffset, batchSize);
+#endif
                 int baseOff = UpdateVertexBuffer(vertices, arrayOffset, batchSize);
                 int offset = 0;
 
@@ -1664,6 +1684,9 @@ namespace ClassicUO.Renderer
                 arrayOffset += batchSize;
             }
 
+#if CUO_DEVTOOLS
+            LandBatchCheck.EndRange();
+#endif
             if (CollectFrameStats)
             {
                 FrameGpuTicks += Stopwatch.GetTimestamp() - t0;
@@ -1694,6 +1717,10 @@ namespace ClassicUO.Renderer
 
             UsePage(texture);
             GraphicsDevice.Textures[0] = texture;
+#if CUO_DEVTOOLS
+            LandBatchCheck.Draw(this, texture, batchSize);
+            LandQueueCheck.Bound(this);
+#endif
 
             if (_customEffect != null)
             {

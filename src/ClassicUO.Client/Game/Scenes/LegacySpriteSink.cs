@@ -53,7 +53,7 @@ namespace ClassicUO.Game.Scenes
         public static bool Draw(UltimaBatcher2D batcher, GameObject obj, float depth)
         {
 #if CUO_DEVTOOLS
-            if (obj is not GameEffect) LandClipCheck.Object(batcher.LandClipOn);
+            LandClipCheck.Object(batcher.LandClipOn, obj is not GameEffect);
 #endif
             if (!batcher.LandClipOn || obj is GameEffect) return DrawCore(batcher, obj, depth);
             batcher.BeginLandAnchor(LandSurfaceClip.Anchor(obj));

@@ -93,24 +93,46 @@ namespace ClassicUO.UnitTests.Game.Scenes
         }
 
         [Fact]
-        public void SlopedTrianglesAndNeighbourAgreeAtTheirSharedEdges()
+        public void ProductionStretchedTrianglesRasterizeTheirPhysicalSurface()
         {
-            // (100,100): north z0, east z2, west z-2, south z0.
-            Assert.Equal(200, LandSurface.AnchorQ(4378, 0));
-            Assert.Equal(201, LandSurface.AnchorQ(4392, 2));
-            Assert.Equal(201, LandSurface.AnchorQ(4408, -2));
-            Assert.Equal(202, LandSurface.AnchorQ(4422, 0));
-            var tile = new UltimaBatcher2D.PositionNormalTextureColor4();
-            var east = tile;
-            LandClipVertex.Apply(ref tile, 200, 201, 201, 202);
-            LandClipVertex.Apply(ref east, 201, 202, 202, 203);
-            float diagonal = -(tile.TextureCoordinate1.Z + tile.TextureCoordinate2.Z) * .5f - 2;
-            float sharedEdge = -(east.TextureCoordinate0.Z + east.TextureCoordinate2.Z) * .5f - 2;
-            Assert.Equal(201, diagonal);
-            Assert.Equal(201.5f, sharedEdge);
-            Assert.True(LandSurface.Visible(true, diagonal, 201));
-            Assert.True(LandSurface.Visible(true, sharedEdge, 201.5f));
-            Assert.False(LandSurface.Visible(true, sharedEdge, 201));
+            var batcher = (UltimaBatcher2D)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(UltimaBatcher2D));
+            var vertices = new UltimaBatcher2D.PositionNormalTextureColor4[UltimaBatcher2D.MAX_SPRITES];
+            void Set(string name, object value) => typeof(UltimaBatcher2D).GetField(name,
+                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.SetValue(batcher, value);
+            Set("_vertexInfo", vertices);
+            Set("_textureInfo", new Microsoft.Xna.Framework.Graphics.Texture2D[vertices.Length]);
+            Set("_landClip", true); Set("_landMark", -1); Set("_geoMark", -1);
+            var texture = (Microsoft.Xna.Framework.Graphics.Texture2D)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(Microsoft.Xna.Framework.Graphics.Texture2D));
+            typeof(Microsoft.Xna.Framework.Graphics.Texture2D).GetProperty("Width")!.SetValue(texture, 64);
+            typeof(Microsoft.Xna.Framework.Graphics.Texture2D).GetProperty("Height")!.SetValue(texture, 64);
+            var heights = new UltimaBatcher2D.YOffsets { Top = 0, Right = 8, Left = -8, Bottom = 0 };
+            var normal = Microsoft.Xna.Framework.Vector3.UnitZ;
+            batcher.BeginLandTile(200, 0, 0, true);
+            batcher.DrawStretchedLand(texture, new Microsoft.Xna.Framework.Vector2(-22, 4378),
+                new Microsoft.Xna.Framework.Rectangle(0, 0, 44, 44), ref heights, ref normal, ref normal, ref normal, ref normal,
+                Microsoft.Xna.Framework.Vector3.Zero, 99);
+            batcher.EndLandAnchor();
+            var v = vertices[0];
+            var positions = new[] { v.Position0, v.Position1, v.Position2, v.Position3 };
+            var anchors = new[] { -v.TextureCoordinate0.Z - 2, -v.TextureCoordinate1.Z - 2, -v.TextureCoordinate2.Z - 2, -v.TextureCoordinate3.Z - 2 };
+            short[] indices = (short[])typeof(UltimaBatcher2D).GetMethod("GenerateIndexArray",
+                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.Invoke(null, null)!;
+            // Rasterize interior samples of the actual two production triangles. q and height must
+            // interpolate on the same diagonal, including the shared edge and signed corner Z.
+            var z = new[] { 0f, 2f, -2f, 0f };
+            for (int t = 0; t < 6; t += 3)
+                for (int aWeight = 0; aWeight <= 4; aWeight++)
+                    for (int bWeight = 0; bWeight <= 4 - aWeight; bWeight++)
+                    {
+                        float a = aWeight / 4f, b = bWeight / 4f, c = 1 - a - b;
+                        int i = indices[t], j = indices[t + 1], k = indices[t + 2];
+                        float y = a * positions[i].Y + b * positions[j].Y + c * positions[k].Y;
+                        float height = a * z[i] + b * z[j] + c * z[k];
+                        float q = a * anchors[i] + b * anchors[j] + c * anchors[k];
+                        Assert.Equal(LandSurface.AnchorQ(y, height), q, 5);
+                        Assert.True(LandSurface.Visible(true, q, q));
+                        Assert.False(LandSurface.Visible(true, q, q - .01f));
+                    }
         }
 
         [Fact]
@@ -137,31 +159,6 @@ namespace ClassicUO.UnitTests.Game.Scenes
         public void BakedAllocationsAfterDynamicRangeNeverReadDynamicAnchorStorage(uint index, uint first, int count, bool dynamic)
             => Assert.Equal(dynamic, LandSurface.IsDynamic(index, first, count));
 
-#if CUO_DEVTOOLS
-        [Fact]
-        public void FrameInvariantDetectsObjectKeysOrderAndBlendRunChangesAcrossSwitchStates()
-        {
-            var frame = new Uo.Render.Renderer.FrameInput
-            {
-                Table = new[] { new ChunkDraw { First = 32, Prefix = 0 } }, ChunkCount = 1, Instances = 2,
-                Dynamic = new[] { new SpriteInstance { Depth = 101 }, new SpriteInstance { Depth = 102 } },
-                DynamicFirst = 32, DynamicCount = 2,
-                Translucent = new uint[] { 32, 33 }, TranslucentCount = 2,
-                TransRuns = new[] { new TransRun { Start = 0, Count = 2, Blend = InstanceBlend.Normal } }, TransRunCount = 1
-            };
-            ulong baseline = LandClipCheck.HashFrame(frame);
-            frame.LandClip = true;
-            frame.LandAnchors = new[] { 1f, 2f };
-            Assert.Equal(baseline, LandClipCheck.HashFrame(frame));
-            frame.Dynamic[0].Depth++;
-            Assert.NotEqual(baseline, LandClipCheck.HashFrame(frame));
-            frame.Dynamic[0].Depth--;
-            (frame.Translucent[0], frame.Translucent[1]) = (frame.Translucent[1], frame.Translucent[0]);
-            Assert.NotEqual(baseline, LandClipCheck.HashFrame(frame));
-            (frame.Translucent[0], frame.Translucent[1]) = (frame.Translucent[1], frame.Translucent[0]);
-            frame.TransRuns[0].Blend = InstanceBlend.Multiply;
-            Assert.NotEqual(baseline, LandClipCheck.HashFrame(frame));
-        }
-#endif
+
     }
 }

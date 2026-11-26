@@ -102,6 +102,9 @@ namespace ClassicUO.Game.Scenes
             {
                 device.SetRenderTarget(_landSurface);
                 device.Clear(ClearOptions.Target | ClearOptions.DepthBuffer, new Vector4(LandSurface.Empty, 0, 0, 0), 1, 0);
+#if CUO_DEVTOOLS
+                UltimaBatcher2D.LandQueueCheck.Surface();
+#endif
                 batcher.Begin(null, Camera.ViewTransformMatrix);
                 batcher.SetStencil(DepthStencilState.Default);
                 batcher.SetBlendState(BlendState.Opaque);
@@ -120,6 +123,9 @@ namespace ClassicUO.Game.Scenes
                 batcher.SetStencil(completed ? DepthStencilState.Default : null);
                 if (completed)
                 {
+#if CUO_DEVTOOLS
+                    UltimaBatcher2D.LandQueueCheck.Objects();
+#endif
                     batcher.Begin(null, Camera.ViewTransformMatrix);
                     batcher.SetLandClip(_landSurface, _offset.Y / 22f);
                 }

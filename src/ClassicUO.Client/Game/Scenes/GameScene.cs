@@ -1855,6 +1855,9 @@ namespace ClassicUO.Game.Scenes
             batcher.SetSampler(SamplerState.PointClamp);
 
             batcher.Begin(null, matrix);
+#if CUO_DEVTOOLS
+            UltimaBatcher2D.LandQueueCheck.Begin(batcher, _landClipActive, _landSurface, DepthModel.On);
+#endif
             batcher.SetBrightlight(ProfileManager.CurrentProfile.TerrainShadowsLevel * 0.1f);
 
             if (ProfileManager.CurrentProfile.UseCircleOfTransparency
@@ -1916,6 +1919,7 @@ namespace ClassicUO.Game.Scenes
             batcher.SetCircleOfTransparencyRadius(0f);
             batcher.End();
 #if CUO_DEVTOOLS
+            UltimaBatcher2D.LandQueueCheck.End();
             LandClipCheck.Frame(false, _landClipActive);
             if (GeometryProbe.Active)
             {
