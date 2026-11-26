@@ -25,6 +25,7 @@ public sealed class WorldOptions
     public static readonly int DefaultWorkers = Math.Clamp(Environment.ProcessorCount / 2 - 1, 2, 8);
     public int Workers = DefaultWorkers;
     public bool ForceExpand;
+    public long ArtSteadyBytes, ArtReserveBytes;
     /// <summary>false: no map streaming (debug scenes injected with <see cref="ChunkStore.InjectDebugChunk"/>).</summary>
     public bool StreamMap = true;
 }
@@ -185,7 +186,8 @@ public sealed unsafe class WorldRenderer : IDisposable
         _ownsRenderer = ownsRenderer;
         _ownsWorkers = ownsWorkers;
         pack.BakeTranslucentAlpha = true; // BuildFrame lists the chunks' translucent sub-lists
-        Pages = new PageResidency(renderer.Device, pack, workers, o.Layers, o.PageBudget, Math.Max(2, o.PageBudget * 2), o.ForceExpand, o.LayersMax);
+        Pages = new PageResidency(renderer.Device, pack, workers, o.Layers, o.PageBudget, Math.Max(2, o.PageBudget * 2), o.ForceExpand, o.LayersMax,
+            o.ArtSteadyBytes, o.ArtReserveBytes);
         if (pack.AnimIndexed && o.AnimLayers > 0)
             AnimPages = new PageResidency(renderer.Device, pack.AnimPagePaths, pack.AnimFormat, pack.AnimPageSize, pack.AnimPageMips, workers, o.AnimLayers,
                 Math.Max(4, o.PageBudget * 4), Math.Max(4, o.PageBudget * 4), false, o.AnimLayersMax);
@@ -849,6 +851,9 @@ public sealed unsafe class WorldRenderer : IDisposable
 
         Pages.StartLoads(Frame);
         AnimPages?.StartLoads(Frame);
+#if CUO_DEVTOOLS
+        Diagnostics.ArtStarvationCheck.Observe(Pages, Chunks, _table.AsSpan(0, _chunkCount), _dynamic.AsSpan(0, _dynCount), Frame);
+#endif
 
         float scale = _scale;
         int camPxX = (int)Math.Floor(_cx), camPxY = (int)Math.Floor(_cy);

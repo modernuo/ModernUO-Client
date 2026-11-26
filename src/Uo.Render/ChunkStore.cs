@@ -97,6 +97,20 @@ public sealed unsafe class ChunkStore
         for (int i = 0; i < _visiblePageCount; i++) residency.Touch(_visiblePages[i], frame);
     }
 
+#if CUO_DEVTOOLS
+    internal void CheckDrawPages(ReadOnlySpan<ChunkDraw> draws, ArtDemand reference)
+    {
+        foreach (ref readonly var draw in draws)
+            for (int i = 0; i < _activeCount; i++)
+            {
+                int slot = _active[i];
+                if (_state[slot] != State.Ready || _first[slot] != draw.First) continue;
+                for (int p = 0; p < _pageCount[slot]; p++) reference.Touch(_pages[slot * MaxPagesPerChunk + p]);
+                break;
+            }
+    }
+#endif
+
     public ChunkStore(PackSet pack, WorkerPool workers, int instanceCapacity)
     {
         _pack = pack;

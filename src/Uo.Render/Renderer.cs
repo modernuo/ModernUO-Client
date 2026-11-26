@@ -821,7 +821,7 @@ public sealed unsafe class Renderer : IDisposable
         SDL_EndGPUCopyPass(copy);
         RenderDiagnostics.Elapsed(DiagMetric.UploadTicks, diagUpload);
 
-        if (f.StreamOnly)
+        if (f.StreamOnly || f.Pages.ArtHeld)
         {
             // uploads only: the host keeps showing its previous frame while the view streams in
             DrawCalls = 0;
