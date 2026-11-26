@@ -128,6 +128,9 @@ namespace ClassicUO.Game
 
         private void Update(World world)
         {
+            ClassicUO.DevTools.DeviceAnimationFixture.CheckLifetime(world);
+            ClassicUO.DevTools.DeviceEquipmentFixture.CheckLifetime(world);
+            Scenes.DeviceFixture.CheckLifetime(world);
             PlayerMobile player = world.Player;
 
             if (_logoutAt != 0)
@@ -274,6 +277,18 @@ namespace ClassicUO.Game
             string cmd = sp < 0 ? line : line.Substring(0, sp);
             string arg = sp < 0 ? string.Empty : line.Substring(sp + 1).Trim();
             string[] args = arg.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if (cmd.StartsWith("devicebarrier:", StringComparison.Ordinal) || cmd == "devicebarrier")
+            {
+                string stage = cmd == "devicebarrier" ? arg : cmd.Substring("devicebarrier:".Length);
+                if (!ClassicUO.DevTools.DeviceAdapterControl.Poll(stage))
+                {
+                    _pc--;
+                    _retryLine = true;
+                    _waitUntil = Time.Ticks + TargetCursorPollMs;
+                    return true;
+                }
+                return false;
+            }
             if (ExecuteUiDirty(world, cmd, args)) return true;
             if (ExecuteGeometry(cmd, args)) return true;
             if (ExecuteSetting(cmd, args)) return true;
@@ -363,6 +378,26 @@ namespace ClassicUO.Game
 
                 case "ordercheck":
                     ClassicUO.OrderDiagnostics.OrderInvariantCheck.Pose(args);
+                    return true;
+
+                case "devicefixture":
+                    Scenes.DeviceFixture.Install(world, args);
+                    return true;
+
+                case "deviceequipment":
+                    ExecuteDeviceEquipment(world, args);
+                    return true;
+
+                case "deviceanim":
+                    if (args.Length != 1) throw new ArgumentException("deviceanim auto | next | first | restore");
+                    switch (args[0])
+                    {
+                        case "auto": ClassicUO.DevTools.DeviceAnimationFixture.Install(world); break;
+                        case "next": ClassicUO.DevTools.DeviceAnimationFixture.Next(false); break;
+                        case "first": ClassicUO.DevTools.DeviceAnimationFixture.Next(true); break;
+                        case "restore": ClassicUO.DevTools.DeviceAnimationFixture.Restore(true); break;
+                        default: throw new ArgumentException("Unknown animation fixture command");
+                    }
                     return true;
 
                 // mount: logs whether the player and the mobiles within 8 tiles ride, from the Mobile and from the ECS slots
@@ -1627,12 +1662,14 @@ namespace ClassicUO.Game
                 }
                 else
                 {
+                    Scenes.DeviceFixture.Clear();
                     _driver.ReleaseMouse(); // disconnected: the driver no longer advances, so its cursor must not stay
                 }
             }
 
             public override void Dispose()
             {
+                Scenes.DeviceFixture.Clear();
                 _driver.ReleaseMouse();
                 base.Dispose();
             }

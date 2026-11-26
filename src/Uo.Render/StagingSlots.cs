@@ -9,6 +9,15 @@ namespace Uo.Render;
 /// logic is tested without a device.</summary>
 public sealed class CopyRetirement : IDisposable
 {
+#if CUO_DEVTOOLS
+    Diagnostics.RetirementFenceGate _diagnosticGate;
+    public void HoldDiagnosticRetirement(long serial, long bytes)
+    {
+        string directory = Environment.GetEnvironmentVariable("CUO_GPU_RETIRE_GATE");
+        if (string.IsNullOrEmpty(directory)) return;
+        (_diagnosticGate ??= new Diagnostics.RetirementFenceGate(directory)).Arm(serial, bytes);
+    }
+#endif
     readonly Func<IntPtr, bool> _signalled;
     readonly Action<IntPtr> _release;
     readonly Queue<(long Serial, IntPtr Fence)> _pending = new(8);
@@ -78,6 +87,9 @@ public sealed class CopyRetirement : IDisposable
     /// for a failed submit or a failed wait.</summary>
     public void MarkRetired(long serial)
     {
+#if CUO_DEVTOOLS
+        if (_diagnosticGate != null && _diagnosticGate.ShouldHold(serial)) return;
+#endif
         if (serial > Retired) Retired = serial;
     }
 
@@ -89,6 +101,9 @@ public sealed class CopyRetirement : IDisposable
         {
             var (serial, fence) = _pending.Peek();
             if (serial > Retired && !_signalled(fence)) break;
+#if CUO_DEVTOOLS
+            if (serial > Retired && _diagnosticGate != null && _diagnosticGate.ShouldHold(serial)) break;
+#endif
             _pending.Dequeue();
             _release(fence);
             MarkRetired(serial);

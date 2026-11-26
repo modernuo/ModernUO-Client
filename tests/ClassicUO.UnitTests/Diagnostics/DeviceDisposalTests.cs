@@ -1,0 +1,52 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Xunit;
+
+namespace ClassicUO.UnitTests.Diagnostics;
+
+public sealed class DeviceDisposalTests
+{
+    [Fact]
+    public void Actual_Residency_Disposal_Body_Releases_Owned_Handles_When_Readback_Throws()
+    {
+        string directory = AppContext.BaseDirectory;
+        string path;
+        while (!File.Exists(path = Path.Combine(directory, "src", "Uo.Render", "PageResidency.cs")))
+            directory = Directory.GetParent(directory)?.FullName ?? throw new InvalidOperationException("Repository not found");
+        var tree = CSharpSyntaxTree.ParseText(File.ReadAllText(path), new CSharpParseOptions(preprocessorSymbols: new[] { "CUO_DEVTOOLS" }));
+        string body = tree.GetRoot().DescendantNodes().OfType<ClassDeclarationSyntax>()
+            .Single(c => c.Identifier.ValueText == "PageResidency").Members.OfType<MethodDeclarationSyntax>()
+            .Single(m => m.Identifier.ValueText == "Dispose").Body.ToFullString();
+        // Compile the production control flow with recording native calls. This exercises its exceptional path
+        // without manufacturing GPU handles or calling SDL against a missing device.
+        string source = """
+            using System;
+            public class Fixture
+            {
+                public static string Events = "";
+                bool _disposed;
+                IntPtr _device;
+                IntPtr[] _staging = { (IntPtr)1 };
+                IntPtr Texture = (IntPtr)2;
+                void DisposeMipReadback() { Events += "readback;"; throw new InvalidOperationException("map failed"); }
+                static void SDL_ReleaseGPUTransferBuffer(IntPtr device, IntPtr buffer) => Events += "staging;";
+                static void SDL_ReleaseGPUTexture(IntPtr device, IntPtr texture) => Events += "texture;";
+                public void Dispose()
+            """ + body + """
+                public static string Run()
+                {
+                    var fixture = new Fixture();
+                    try { fixture.Dispose(); } catch (InvalidOperationException) { Events += "reported;"; }
+                    fixture.Dispose();
+                    return Events;
+                }
+            }
+            """;
+        var assembly = Assembly.Load(ReleaseDiagnosticsTests.Compile(source, "CUO_DEVTOOLS"));
+        Assert.Equal("readback;staging;texture;reported;", assembly.GetType("Fixture").GetMethod("Run").Invoke(null, null));
+    }
+}

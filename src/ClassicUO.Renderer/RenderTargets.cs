@@ -23,6 +23,13 @@ namespace ClassicUO.Renderer
         public int WorldTargetsVersion { get; private set; }
         public string LastCandidateError { get; private set; }
         public long WorldCandidateBytes { get; private set; }
+#if CUO_DEVTOOLS
+        private static readonly bool CandidateTelemetry = !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("CUO_TRANSITION_TELEMETRY"));
+        public long DiagnosticCandidateGeneration { get; private set; }
+        public int DiagnosticCandidateWidth { get; private set; }
+        public int DiagnosticCandidateHeight { get; private set; }
+        public Action<int, int, int, int> DiagnosticCandidateResize { get; set; }
+#endif
 
         private RenderGeometry _geometry;
 
@@ -86,6 +93,9 @@ namespace ClassicUO.Renderer
             }
             if (_candidateWorld != null && (_candidateWorld.Width != geometry.WorldWidth || _candidateWorld.Height != geometry.WorldHeight))
             {
+#if CUO_DEVTOOLS
+                DiagnosticCandidateResize?.Invoke(_candidateWorld.Width, _candidateWorld.Height, geometry.WorldWidth, geometry.WorldHeight);
+#endif
                 CancelWorldCandidate();
                 HasCompleteWorld = false;
                 WorldLoading = true;
@@ -108,14 +118,20 @@ namespace ClassicUO.Renderer
             {
                 renderTarget?.Dispose();
 
+                DepthFormat depth = pp.DepthStencilFormat;
+                int samples = pp.MultiSampleCount;
+#if CUO_DEVTOOLS
+                Diagnostics.NativeAttachmentFault.Parameters(ref depth, ref samples);
+#endif
+
                 renderTarget = new RenderTarget2D(
                     graphicsDevice,
                     width,
                     height,
                     false,
                     pp.BackBufferFormat,
-                    pp.DepthStencilFormat,
-                    pp.MultiSampleCount,
+                    depth,
+                    samples,
                     targetUsage
                     );
             }
@@ -125,6 +141,17 @@ namespace ClassicUO.Renderer
         public bool TryBeginWorldCandidate(GraphicsDevice device)
         {
             if (_candidateBound) throw new InvalidOperationException("world candidate already bound");
+#if CUO_DEVTOOLS
+            if (CandidateTelemetry)
+            {
+                if (_candidateWorld == null || _candidateLight == null) DiagnosticCandidateGeneration++;
+                DiagnosticCandidateWidth = _geometry.WorldWidth;
+                DiagnosticCandidateHeight = _geometry.WorldHeight;
+            }
+#endif
+#if CUO_DEVTOOLS
+            using var nativeFault = Diagnostics.NativeAttachmentFault.BeginAttempt();
+#endif
             try
             {
                 using var allocation = FnaResourceAllocation.Begin();

@@ -1,0 +1,59 @@
+#if CUO_DEVTOOLS
+using System;
+using System.IO;
+using ClassicUO.DevTools;
+using Xunit;
+
+namespace ClassicUO.UnitTests.Diagnostics;
+
+public sealed class DeviceTransitionTests
+{
+    [Fact]
+    public void Pause_Is_Nonblocking_Sequenced_And_Fails_At_Deadline()
+    {
+        string directory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        try
+        {
+            var gate = new DevicePauseGate(directory, "retry-admitted", 100);
+            Assert.False(gate.Poll("retry-admitted", 500));
+            Assert.True(File.Exists(Path.Combine(directory, "retry-admitted.1.ready")));
+            Assert.True(gate.Poll("unselected", 600));
+            Assert.False(gate.Poll("retry-admitted", 599));
+            File.WriteAllText(Path.Combine(directory, "retry-admitted.1.release"), "release");
+            Assert.True(gate.Poll("retry-admitted", 599));
+            Assert.False(gate.Poll("retry-admitted", 601));
+            Assert.Throws<TimeoutException>(() => gate.Poll("retry-admitted", 701));
+            Assert.True(File.Exists(Path.Combine(directory, "retry-admitted.2.timeout")));
+        }
+        finally { if (Directory.Exists(directory)) Directory.Delete(directory, true); }
+    }
+
+    [Fact]
+    public void Pause_Rejects_Unbounded_Or_Unsafe_Configuration()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => new DevicePauseGate("unused", "retry", 30001));
+        Assert.Throws<ArgumentException>(() => new DevicePauseGate("unused", "../retry", 100));
+        var gate = new DevicePauseGate(null, null, 100);
+        Assert.True(gate.Poll("retry-admitted", 0));
+    }
+
+    [Fact]
+    public void Timeline_Preserves_Absolute_Timestamps_And_Detects_Duplicate_Gameplay_Update()
+    {
+        using var output = new StringWriter();
+        var timeline = new TransitionTimeline(output);
+        timeline.Update(); timeline.GameplayUpdate(); timeline.GameplayUpdate();
+        timeline.Present(1000, "gpu", "gpu", 7, 7, true, false, false, 3, 0, 6, 12, 400, 200, 120, 5000, 2, 640, 480, 9);
+        timeline.Update(); timeline.GameplayUpdate();
+        timeline.Present(1010, "compatibility", "gpu", 7, 7, false, true, true, 4, 1, 12, 12, 400, 0, 0, 5010, 3, 800, 600, 10);
+        string[] lines = output.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        Assert.Equal(3, lines.Length);
+        Assert.Contains("monotonic_ticks", lines[0]);
+        Assert.StartsWith("1,1000,", lines[1]);
+        Assert.StartsWith("2,1010,", lines[2]);
+        Assert.Contains(",1,2,1,", lines[1]); // update sequence, actual world updates, duplicates
+        Assert.Contains(",2,3,1,", lines[2]);
+        Assert.Throws<InvalidOperationException>(() => timeline.Present(1009, "gpu", "gpu", 1, 1, true, false, false, 1, 0, 1, 1, 1, 0, 0, 0, 0, 1, 1, 1));
+    }
+}
+#endif

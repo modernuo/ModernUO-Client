@@ -15,6 +15,10 @@ internal static class ArtStarvationControls
             options.Layers = start;
         if (int.TryParse(Environment.GetEnvironmentVariable("CUO_GPU_ART_MAX_LAYERS"), out int max) && max > 0)
             options.LayersMax = max;
+        if (int.TryParse(Environment.GetEnvironmentVariable("CUO_GPU_ANIM_START_LAYERS"), out int animStart) && animStart > 0)
+            options.AnimLayers = animStart;
+        if (int.TryParse(Environment.GetEnvironmentVariable("CUO_GPU_ANIM_MAX_LAYERS"), out int animMax) && animMax > 0)
+            options.AnimLayersMax = animMax;
         options.ForceExpand = Environment.GetEnvironmentVariable("CUO_GPU_ART_EXPAND") == "1";
     }
 }

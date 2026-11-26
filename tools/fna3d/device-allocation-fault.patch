@@ -1,0 +1,52 @@
+--- a/src/FNA3D_Driver_SDL.c
++++ b/src/FNA3D_Driver_SDL.c
+@@ -2680,6 +2680,38 @@
+ 	}
+ }
+ 
++/* Local CUO device-test instrumentation. Not an upstream contribution. */
++#if CUO_DEVTOOLS
++static int cuoDevtoolsAllocationKind;
++static uint32_t cuoDevtoolsAllocationInjections;
++
++/* Arm exactly one matching native allocation. Negative kinds model fatal loss.
++ * 0 disarms and returns the cumulative count; no normal build exports this. */
++FNA3DAPI uint32_t FNA3D_CuoDevtoolsAllocationFaultEXT(int kind)
++{
++	cuoDevtoolsAllocationKind = kind;
++	return cuoDevtoolsAllocationInjections;
++}
++
++static bool CUO_DevtoolsFailAllocation(SDL_GPUTextureUsageFlags usage)
++{
++	int kind = cuoDevtoolsAllocationKind;
++	int absoluteKind = kind < 0 ? -kind : kind;
++	bool color = (usage & SDL_GPU_TEXTUREUSAGE_COLOR_TARGET) != 0;
++	bool sampler = (usage & SDL_GPU_TEXTUREUSAGE_SAMPLER) != 0;
++	bool depth = (usage & SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET) != 0;
++	bool match = (absoluteKind == 1 && color && sampler) ||
++		(absoluteKind == 2 && depth) || (absoluteKind == 3 && color && !sampler);
++	if (!match) return false;
++	cuoDevtoolsAllocationKind = 0;
++	cuoDevtoolsAllocationInjections += 1;
++	SDL_SetError(kind < 0 ? "CUO_DEVTOOLS VK_ERROR_DEVICE_LOST" :
++		"CUO_DEVTOOLS injected native attachment allocation failure");
++	if (kind < 0) FNA3D_LogError("CUO_DEVTOOLS VK_ERROR_DEVICE_LOST attachment=%d injection=%u", absoluteKind, cuoDevtoolsAllocationInjections);
++	return true;
++}
++#endif
++
+ static SDLGPU_TextureHandle* SDLGPU_INTERNAL_CreateTextureWithHandle(
+ 	SDLGPU_Renderer *renderer,
+ 	uint32_t width,
+@@ -2720,6 +2752,10 @@
+ 
+ 	/* The GPU backend may need to issue commands for the default layout */
+ 	SDL_LockMutex(renderer->commandLock);
++#if CUO_DEVTOOLS
++	if (CUO_DevtoolsFailAllocation(usageFlags)) texture = NULL;
++	else
++#endif
+ 	texture = SDL_CreateGPUTexture(
+ 		renderer->device,
+ 		&textureCreateInfo

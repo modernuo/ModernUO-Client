@@ -9,6 +9,9 @@ namespace ClassicUO;
 
 internal unsafe partial class GameController
 {
+#if CUO_DEVTOOLS
+    internal GpuWorldRenderer DiagnosticGpuWorld => _gpuWorld;
+#endif
     private ArtCapacityOutcome _pendingArtFallback;
     internal bool ArtFallbackActive { get; private set; }
     internal ArtFallbackReason LastArtReason { get; private set; }
@@ -33,18 +36,32 @@ internal unsafe partial class GameController
     internal void RequestArtFallback(ArtCapacityOutcome outcome)
     {
         if (outcome.Reason != ArtFallbackReason.None && _pendingArtFallback.Reason == ArtFallbackReason.None)
+        {
+#if CUO_DEVTOOLS
+            DevTools.TransitionTelemetry.BeginTransition();
+#endif
             _pendingArtFallback = outcome;
+        }
     }
 
     internal void ApplyPendingArtFallback(GameScene scene, RenderTargets targets)
     {
         if (_gpuWorld?.World?.Pages.Allowance is { } allowance && allowance.SteadyBytes != GpuWorldRenderer.ArtSteadyBytes)
+        {
+#if CUO_DEVTOOLS
+            if (ArtRetryActive && GpuWorldRenderer.ArtSteadyBytes < allowance.SteadyBytes)
+                DevTools.DeviceAdapterControl.Event("lower-tier-rejected", allowance.SteadyBytes, GpuWorldRenderer.ArtSteadyBytes);
+#endif
             RequestArtFallback(_gpuWorld.World.Pages.ArtOutcome with { Reason = ArtFallbackReason.AllowanceChanged });
+        }
         if (_pendingArtFallback.Reason == ArtFallbackReason.None)
         {
             if (_pendingArtRetry && ArtFallbackActive && !ArtRetryActive)
             {
                 _pendingArtRetry = false;
+#if CUO_DEVTOOLS
+                DevTools.DeviceAdapterControl.Event("retry-admitted", targets.Geometry.WorldWidth, targets.Geometry.WorldHeight);
+#endif
                 var retry = GpuWorldRenderer.TryCreate(_gpuDevice, UO.FileManager, out string error);
                 if (retry != null && retry.TryEnsureFacet(UO.World.MapIndex, out error))
                 {

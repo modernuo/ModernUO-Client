@@ -173,7 +173,19 @@ public sealed unsafe partial class WorldRenderer : IDisposable
 
     /// <summary>External device mode: renders with the host's SDL_GPUDevice (FNA3D's), into a target passed to each
     /// <see cref="Render(IntPtr, uint, uint, SDL_GPUTextureFormat, bool)"/>. Owns its renderer resources and workers.</summary>
+#if CUO_DEVTOOLS
     public static WorldRenderer CreateExternal(IntPtr device, SDL_GPUTextureFormat colorFormat, PackSet pack, WorldOptions o)
+    {
+        if (Diagnostics.DevicePageFault.Construction?.Remaining > 0)
+            return Diagnostics.DevicePageFault.Construction.Exercise(() => CreateExternalCore(device, colorFormat, pack, o),
+                Diagnostics.DevicePageFault.ConstructionBoundary);
+        return CreateExternalCore(device, colorFormat, pack, o);
+    }
+
+    static WorldRenderer CreateExternalCore(IntPtr device, SDL_GPUTextureFormat colorFormat, PackSet pack, WorldOptions o)
+#else
+    public static WorldRenderer CreateExternal(IntPtr device, SDL_GPUTextureFormat colorFormat, PackSet pack, WorldOptions o)
+#endif
     {
         var r = Renderer.CreateExternal(device, colorFormat, pack, o.InstanceCapacity, o.MaxVisibleChunks, o.MaxTranslucent, o.OverrideSlots);
         WorkerPool workers = null;
@@ -186,6 +198,9 @@ public sealed unsafe partial class WorldRenderer : IDisposable
         {
             workers?.Dispose();
             r.Dispose();
+#if CUO_DEVTOOLS
+            Diagnostics.DevicePageFault.Workers("renderer-rollback-complete", 0);
+#endif
             throw;
         }
     }
@@ -205,7 +220,14 @@ public sealed unsafe partial class WorldRenderer : IDisposable
                 o.ArtSteadyBytes, o.ArtReserveBytes, o.ArtSafetyEnabled);
             if (pack.AnimIndexed && o.AnimLayers > 0)
                 AnimPages = new PageResidency(renderer.Device, pack.AnimPagePaths, pack.AnimFormat, pack.AnimPageSize, pack.AnimPageMips, workers, o.AnimLayers,
-                    Math.Max(4, o.PageBudget * 4), Math.Max(4, o.PageBudget * 4), false, o.AnimLayersMax);
+                    Math.Max(4, o.PageBudget * 4), Math.Max(4, o.PageBudget * 4), false, o.AnimLayersMax
+#if CUO_DEVTOOLS
+                    , diagnosticSource: "anim"
+#endif
+                    );
+#if CUO_DEVTOOLS
+            Diagnostics.DevicePageFault.ConstructionCheckpoint();
+#endif
             _instanceMax = Math.Max(renderer.InstanceCapacity, o.InstanceCapacityMax);
             Chunks = new ChunkStore(pack, workers, o.InstanceCapacity);
             _table = new ChunkDraw[renderer.ChunkTableCapacity];
@@ -224,6 +246,9 @@ public sealed unsafe partial class WorldRenderer : IDisposable
         {
             // No jobs have been dispatched before Prepare; partially constructed residencies own only idle resources.
             Teardown.Run("world creation rollback", AnimPages != null ? AnimPages.Dispose : null, Pages != null ? Pages.Dispose : null);
+#if CUO_DEVTOOLS
+            Diagnostics.DevicePageFault.Workers("renderer-construction-failed", workers?.InFlight ?? 0);
+#endif
             throw;
         }
     }
@@ -977,6 +1002,24 @@ public sealed unsafe partial class WorldRenderer : IDisposable
         return 0;
     }
 
+#if CUO_DEVTOOLS
+    public uint DeviceOverride(uint instance, out bool found) => FindOverride(instance, (uint)(_ovTable.Length - 1), out found);
+    public uint DeviceCameraKey => BakeJob.CameraDepthKey((float)(_cy / 22.0));
+    public bool DeviceIntersectsView(in SpriteInstance instance) => instance.Width > 0 && instance.Height > 0
+        && instance.X < _view.X1 && instance.X + instance.Width > _view.X0
+        && instance.Y < _view.Y1 && instance.Y + instance.Height > _view.Y0;
+    public bool DeviceBakedInstanceVisible(uint instance)
+    {
+        for (int i = 0; i < _chunkCount; i++)
+        {
+            uint count = (i + 1 < _chunkCount ? _table[i + 1].Prefix : (uint)_instances) - _table[i].Prefix;
+            if (instance >= _table[i].First && instance - _table[i].First < count) return true;
+        }
+        return false;
+    }
+    public Action<WorldRenderer, bool> DeviceSubmission { get; set; }
+#endif
+
     bool InsertOverride(uint gi, uint value, uint mask)
     {
         uint h = OverrideEntry.Hash(gi);
@@ -1001,6 +1044,7 @@ public sealed unsafe partial class WorldRenderer : IDisposable
         bool ok = Renderer.RenderFrame(ref fi);
 #if CUO_DEVTOOLS
         CotSubmissionCheck.Observe(this, in fi, ok);
+        DeviceSubmission?.Invoke(this, ok && !fi.StreamOnly && !fi.Hold && !Pages.ArtHeld);
 #endif
         for (int i = 0; i < _ovUsedCount; i++) _ovTable[_ovUsed[i]] = default;
         _ovUsedCount = 0;

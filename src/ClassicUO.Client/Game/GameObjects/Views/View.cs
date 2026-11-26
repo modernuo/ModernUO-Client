@@ -97,7 +97,11 @@ namespace ClassicUO.Game.GameObjects
                 // Northwest
             }
 
-            return (x + y) + (127 + z) * 0.01f;
+            float result = (x + y) + (127 + z) * 0.01f;
+#if CUO_DEVTOOLS
+            if (ClassicUO.Game.Scenes.DeviceFixture.Active) result = ClassicUO.Game.Scenes.DeviceFixture.Depth(this, result);
+#endif
+            return result;
         }
 
         public Rectangle GetOnScreenRectangle()

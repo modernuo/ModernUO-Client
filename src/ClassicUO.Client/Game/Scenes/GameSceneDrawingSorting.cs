@@ -535,6 +535,15 @@ namespace ClassicUO.Game.Scenes
                 _walkCullY++;
                 return 1;
             }
+#if CUO_DEVTOOLS
+            if (DeviceFixture.ForcedFade(obj))
+            {
+                obj.AlphaHue = 178;
+                obj.InChunkMesh = false;
+                PushToRenderQueue(obj, true, allowSelection);
+                return 0;
+            }
+#endif
 
             // If in chunk mesh, mark visible instead of adding to render list
             if (obj.InChunkMesh && obj.MeshSpriteIndex >= 0)
@@ -1094,6 +1103,14 @@ namespace ClassicUO.Game.Scenes
                     // Fading statics must not be drawn from the mesh GPU buffer because
                     // they write to the depth buffer and block objects underneath (mobiles, items).
                     // Instead, draw them via the CPU transparent list (rendered after mobiles).
+#if CUO_DEVTOOLS
+                    if (DeviceFixture.ForcedFade(obj))
+                    {
+                        obj.AlphaHue = 178;
+                        obj.InChunkMesh = false;
+                        meshFadingOut = true;
+                    }
+#endif
                     if (meshFadingOut)
                     {
                         PushToRenderQueue(obj, true, false);

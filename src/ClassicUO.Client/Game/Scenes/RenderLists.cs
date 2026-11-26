@@ -195,6 +195,9 @@ namespace ClassicUO.Game.Scenes
 
         public void Add(GameObject toRender, bool isTransparent = false)
         {
+#if CUO_DEVTOOLS
+            DeviceFixture.RouteEffect(toRender, ref isTransparent);
+#endif
             if (isTransparent)
             {
                 _transparentObjects.Add(toRender);
@@ -330,6 +333,10 @@ namespace ClassicUO.Game.Scenes
 
         public int DrawRenderLists(UltimaBatcher2D batcher, sbyte maxGroundZ, List<Chunk> visibleChunks, int offsetX, int offsetY, GameScene cached = null)
         {
+#if CUO_DEVTOOLS
+            DeviceFixture.BeginLegacy();
+            DeviceFixture.BeginLegacyTrace(Time.Ticks, offsetX, offsetY);
+#endif
             int result = 0;
 
             // Build visible indices for all chunks (skip rebuild if visibility unchanged)
@@ -403,6 +410,10 @@ namespace ClassicUO.Game.Scenes
             finally
             {
                 batcher.InstancedSprites = LegacyInstancedSprites.RequestFor(false);
+#if CUO_DEVTOOLS
+                DeviceFixture.EndLegacy();
+                DeviceFixture.EndLegacyTrace();
+#endif
             }
 
             return result;
@@ -647,6 +658,9 @@ namespace ClassicUO.Game.Scenes
                 ref var run = ref layer.VisibleRuns[i];
                 batcher.DrawDirectIndexed(run.Texture, run.Start * 6, run.Count * 2, layer.Count * 4);
             }
+#if CUO_DEVTOOLS
+            DeviceFixture.RecordLegacyMesh(layer);
+#endif
 
             return layer.VisibleSpriteCount;
         }
@@ -684,6 +698,9 @@ namespace ClassicUO.Game.Scenes
         internal static int DrawWorldEffectsAndTransparency(UltimaBatcher2D batcher,
             List<GameObject> effects, List<GameObject> transparentObjects, sbyte maxGroundZ, GameScene cached = null)
         {
+#if CUO_DEVTOOLS
+            DeviceFixture.ApplyRouting(ref effects, ref transparentObjects);
+#endif
             if (!HasWorldEffects(effects, transparentObjects))
             {
                 return DrawWorldRenderListPass(batcher, transparentObjects, maxGroundZ, null, cached);
@@ -698,10 +715,24 @@ namespace ClassicUO.Game.Scenes
 
         private static bool HasWorldEffects(List<GameObject> effects, List<GameObject> transparentObjects)
         {
+#if CUO_DEVTOOLS
+            long routeStart = DeviceFixture.RouteStart();
+            try
+            {
+#endif
             if (effects.Count > 0) return true;
             foreach (var obj in transparentObjects)
+            {
+#if CUO_DEVTOOLS
+                if (DeviceFixture.Counting) DeviceFixture.Counts.ScanVisit();
+#endif
                 if (obj is GameEffect) return true;
+            }
             return false;
+#if CUO_DEVTOOLS
+            }
+            finally { DeviceFixture.RouteEnd(routeStart); }
+#endif
         }
 
         // the Legacy world's effect list (GameEffects only: Add) through EffectSpriteSink
@@ -720,6 +751,11 @@ namespace ClassicUO.Game.Scenes
                 batcher.SetStencil(DepthStencilState.DepthRead);
                 foreach (var obj in renderList)
                 {
+#if CUO_DEVTOOLS
+                    long routeStart = DeviceFixture.RouteStart();
+                    if (DeviceFixture.Counting) DeviceFixture.Counts.EffectVisit();
+                    DeviceFixture.RouteEnd(routeStart);
+#endif
 #if CUO_DEVTOOLS
                     if (GoldenCapture.Recording)
                     {
@@ -767,13 +803,27 @@ namespace ClassicUO.Game.Scenes
                     if (emitResidentRuns) done += cached.EmitLegacyItemRuns(batcher, i);
                     if (i == list.Length) break;
                     GameObject obj = list[i];
+#if CUO_DEVTOOLS
+                    long routeStart = DeviceFixture.RouteStart();
+                    if (DeviceFixture.Counting)
+                    {
+                        if (DeviceFixture.LatePass) DeviceFixture.Counts.BodyVisit();
+                        else DeviceFixture.Counts.StaticVisits++;
+                    }
+#endif
                     float depth = obj.CalculateDepthZ();
                     bool splitStatic = opaquePass.HasValue && obj is Static st && st.HasOpaqueWorldSprite;
                     bool opaqueMulti = opaquePass.HasValue && obj is Multi multi && multi.HasOpaqueWorldSprite;
                     if (opaquePass == true && !splitStatic && !opaqueMulti || opaquePass == false && opaqueMulti)
                     {
+#if CUO_DEVTOOLS
+                        DeviceFixture.RouteEnd(routeStart);
+#endif
                         continue;
                     }
+#if CUO_DEVTOOLS
+                    DeviceFixture.RouteEnd(routeStart);
+#endif
                     LegacySpriteSink.Prefetch(list, i);
                     // Fading/translucent effects keep their transparent-list position. Only run boundaries flush.
                     bool effect = obj is GameEffect;
@@ -802,6 +852,11 @@ namespace ClassicUO.Game.Scenes
                     if (obj is Item item && obj.Z <= maxGroundZ) cached?.LegacyItemCheckSubmit(item, residentRuns ? i : -1, false);
 #endif
                     bool drawn = false;
+#if CUO_DEVTOOLS
+                    DeviceFixture.BeginLegacyObject(batcher, obj);
+                    try
+                    {
+#endif
                     if (obj.Z <= maxGroundZ)
                     {
                         if (splitStatic)
@@ -817,6 +872,10 @@ namespace ClassicUO.Game.Scenes
                             drawn = LegacySpriteSink.Draw(batcher, obj, depth);
                         }
                     }
+#if CUO_DEVTOOLS
+                    }
+                    finally { DeviceFixture.EndLegacyObject(batcher); }
+#endif
                     if (drawn && !(splitStatic && opaquePass == true))
                     {
                         done++;

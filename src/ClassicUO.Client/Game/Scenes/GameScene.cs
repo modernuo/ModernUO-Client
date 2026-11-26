@@ -1362,6 +1362,9 @@ namespace ClassicUO.Game.Scenes
             // shows (FirstSightArt.RequestCurrentFrame), which must be the frame this frame's draw uses
             _animatedStaticsManager.Process();
             _world.Update();
+#if CUO_DEVTOOLS
+            DevTools.TransitionTelemetry.GameplayUpdate();
+#endif
             _world.BoatMovingManager.Update();
             _world.Player.Pathfinder.ProcessAutoWalk();
             _world.DelayedObjectClickManager.Update();
@@ -1600,6 +1603,20 @@ namespace ClassicUO.Game.Scenes
 
             var gpu = Client.Game.GetGpuWorld();
             bool retryCandidate = gpu != null && Client.Game.ArtRetryActive;
+#if CUO_DEVTOOLS
+            if (retryCandidate && !_deviceRetryAdmissionReleased)
+            {
+                _deviceRetryAdmissionReleased = DevTools.DeviceAdapterControl.Poll("retry-admitted");
+                if (!_deviceRetryAdmissionReleased)
+                {
+                    FrameStats.WorldHeld = true;
+                    FrameStats.WorldShown = false;
+                    DevTools.TransitionTelemetry.WorldLight(renderTargets, false, true);
+                    VisualDue.Now(VisualSource.Scene);
+                    return base.Draw(batcher, renderTargets);
+                }
+            }
+#endif
             if (retryCandidate && !renderTargets.TryBeginWorldCandidate(batcher.GraphicsDevice))
             {
                 Client.Game.RequestArtFallback(gpu.World.Pages.ArtOutcome with { Reason = Uo.Render.ArtFallbackReason.GrowthAllocationFailed });
@@ -1720,6 +1737,10 @@ namespace ClassicUO.Game.Scenes
                 if (retryCandidate)
                 {
                     bool complete = !hold && CompleteArtFrame(gpu.VisibleReady, gpu.FrameDropped);
+#if CUO_DEVTOOLS
+                    if (complete) complete = DevTools.DeviceAdapterControl.Poll("candidate-ready");
+                    complete &= !DevTools.DeviceAdapterControl.Incomplete;
+#endif
                     renderTargets.EndWorldCandidate(complete);
                     if (complete) Client.Game.CommitArtRetry();
                     else
@@ -1730,9 +1751,20 @@ namespace ClassicUO.Game.Scenes
                         FrameStats.WorldShown = false;
                         VisualDue.Now(VisualSource.Scene);
                         if (ArtNowMs - Client.Game.ArtRetryStartedMs >= Uo.Render.ArtAllowance.RecoveryDeadlineMs)
+                        {
+#if CUO_DEVTOOLS
+                            DevTools.DeviceAdapterControl.Event("deadline-loading", ArtNowMs - Client.Game.ArtRetryStartedMs, Uo.Render.ArtAllowance.RecoveryDeadlineMs);
+#endif
                             Client.Game.RequestArtFallback((gpu.World?.Pages.ArtOutcome ?? default) with { Reason = Uo.Render.ArtFallbackReason.GrowthRecoveryTimeout });
+                        }
                     }
+#if CUO_DEVTOOLS
+                    DevTools.TransitionTelemetry.WorldLight(renderTargets, complete, !complete);
+#endif
                 }
+#if CUO_DEVTOOLS
+                else DevTools.TransitionTelemetry.WorldLight(renderTargets, !hold && renderTargets.HasCompleteWorld, hold);
+#endif
             }
             else if (GpuDeviceLost.WorldSetupFailed)
             {
@@ -1768,6 +1800,9 @@ namespace ClassicUO.Game.Scenes
                 _settleTarget = renderTargets.WorldRenderTarget;
                 renderTargets.WorldFade = 1f;
                 renderTargets.HasCompleteWorld = CompleteArtFrame(true);
+#if CUO_DEVTOOLS
+                DevTools.TransitionTelemetry.WorldLight(renderTargets, renderTargets.HasCompleteWorld, false);
+#endif
                 if (renderTargets.HasCompleteWorld) renderTargets.WorldLoading = false;
                 SurveyArtRetry(batcher, renderTargets);
                 FrameStats.Set(FrameCounter.GpuInstances, 0);

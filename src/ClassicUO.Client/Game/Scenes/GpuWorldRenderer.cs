@@ -31,7 +31,7 @@ namespace ClassicUO.Game.Scenes
     /// tables draws no mobile and no corpse (not supported for play), lightning goes to the batcher, and an effect without a
     /// state or with art the pack lacks draws nothing.
     /// </summary>
-    internal sealed class GpuWorldRenderer : ISpriteCapture, IDisposable
+    internal sealed partial class GpuWorldRenderer : ISpriteCapture, IDisposable
     {
         private const int RANK_ITEM = 6;
 
@@ -334,6 +334,7 @@ namespace ClassicUO.Game.Scenes
             UpdateWaterWobble();
 #if CUO_DEVTOOLS
             GoldenCapture.BeginGpu();
+            DeviceFixture.BeginTrace("gpu", (_world?.Frame ?? 0) + 1);
 #endif
             ItemSpriteInput.BeginFrame();
             SpritePickTable.BeginDraw();
@@ -582,6 +583,7 @@ namespace ClassicUO.Game.Scenes
             {
 #if CUO_DEVTOOLS
                 if (CotCheck && !shadowOnly) CotCheckDraws[obj] = (cotCheckStart, _dynamicCount);
+                if (!Probe) DeviceFixture.RecordGpuObject(obj, _dynamic.AsSpan(cotCheckStart, _dynamicCount - cotCheckStart), cotCheckStart);
 #endif
                 batcher.Capture = null;
                 _object = null;
@@ -1026,6 +1028,9 @@ namespace ClassicUO.Game.Scenes
 
             try
             {
+#if CUO_DEVTOOLS
+                KeepBakedPageFixture();
+#endif
                 _world.RingPrefetch = Map.Map.RingPrefetch;
                 _world.Prepare(in camera);
     #if CUO_DEVTOOLS
@@ -1052,11 +1057,17 @@ namespace ClassicUO.Game.Scenes
                 }
 
                 _world.DynamicCount = n;
+#if CUO_DEVTOOLS
+                DeviceFixture.GpuTraceLimits(_dynamicCount, n);
+#endif
                 _world.LateOpaqueFirst = LateOpaqueFirst;
 
                 bool ok = streamOnly
                     ? _world.Stream()
                     : _world.Render(texture, (uint)target.Width, (uint)target.Height, GpuTextureFormat.SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, false);
+#if CUO_DEVTOOLS
+                RecordBakedPageFixture(ok && !streamOnly);
+#endif
 
                 if (_world.Renderer.SubmitFailures > 0)
                 {
@@ -1187,6 +1198,10 @@ namespace ClassicUO.Game.Scenes
         /// caller's catch must not reach the same world again. WorldRenderer.Dispose is one-shot as well.</summary>
         private void DisposeWorld()
         {
+#if CUO_DEVTOOLS
+            ClearBakedPageFixture();
+            ClearParityMapFixture();
+#endif
             var world = _world;
             _world = null;
             world?.Dispose();

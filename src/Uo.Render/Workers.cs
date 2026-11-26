@@ -27,6 +27,9 @@ public sealed class WorkerPool : IDisposable
                 _threads[i] = new Thread(Loop) { IsBackground = true, Name = $"uo-worker-{i}" }; // normal priority: streaming latency is visible (pop-in) when starved
                 _threads[i].Start();
             }
+#if CUO_DEVTOOLS
+            Diagnostics.DevicePageFault.Workers("workers-created", _threads.Length);
+#endif
         }
         catch { Dispose(); throw; }
     }
@@ -69,6 +72,9 @@ public sealed class WorkerPool : IDisposable
             long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
             try { job.Run(); }
             catch (Exception e) { Console.Error.WriteLine($"worker: {job.GetType().Name} failed: {e.Message}"); }
+#if CUO_DEVTOOLS
+            if (job is PageJob page) Diagnostics.DevicePageFault.Completed(page);
+#endif
             job.RunTicks = System.Diagnostics.Stopwatch.GetTimestamp() - t0;
             lock (_done) _done.Enqueue(job);
             lock (_lock) { _inFlight--; _running--; Monitor.PulseAll(_lock); }
@@ -78,9 +84,15 @@ public sealed class WorkerPool : IDisposable
 
     public void Dispose()
     {
+#if CUO_DEVTOOLS
+        Diagnostics.DevicePageFault.Workers("workers-dispose-enter", _threads.Count(t => t != null && t.IsAlive));
+#endif
         lock (_lock) { _stop = true; Monitor.PulseAll(_lock); }
         // Page jobs write mapped staging memory. A timed-out join cannot authorize releasing that memory.
         foreach (var t in _threads) if (t != null && (t.ThreadState & ThreadState.Unstarted) == 0) t.Join();
+#if CUO_DEVTOOLS
+        Diagnostics.DevicePageFault.Workers("workers-dispose-complete", _threads.Count(t => t != null && t.IsAlive));
+#endif
     }
 
     public void WaitIdle()
