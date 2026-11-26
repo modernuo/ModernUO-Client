@@ -36,6 +36,7 @@ public class ReleaseDiagnosticsTests
         "ClassicUO.Game.WorldWriter+AttachCheck",
         "ClassicUO.Game.Map.Map+ArtCheck",
         "ClassicUO.Game.Scenes.GpuItemGen+TileCheck",
+        "ClassicUO.Game.Scenes.LegacyItemCache+TileCheck",
         "ClassicUO.Game.UI.Gumps.StatusGumpOld+MobileStats",
         "ClassicUO.Game.UI.Gumps.StatusGumpModern+MobileStats"
     };
