@@ -566,6 +566,14 @@ entry. A later GPU resource refusal uses ordinary submission, and FNA overlay re
 actual outcome. Window swapchain acquisition follows page uploads: a continuing or newly set art hold
 submits uploads without presenting, and a hold released by that upload draws in the same frame.
 Window land draw resources resolve after acquisition supplies the actual target dimensions.
+Disabled frame boundaries skip land preparation and request reconciliation after transition cleanup.
+Ordinary host begin/render and window continuations perform no land-state reads or writes, including
+through helpers. Enabled refused windows carry a separate frame specialization for acquired-size
+request invalidation, then draw through ordinary submission. Legacy mode transitions invalidate all
+loaded meshes once; chunk walking, mesh construction and resident eligibility carry the selected type.
+`LandWorkSpy` instruments executed test assemblies to count stores, preparation/cleanup calls and
+land-field reads after selection across 1,024 ordinary host/window frames, including held frames,
+consecutive disabled frames and returns from Legacy. Device boundaries are managed stand-ins.
 Inactive sprites and binds call the original methods directly.
 Ordinary batcher quad/instance/resident code, Flush and End contain no land hooks. Active
 EndLandClip performs teardown outside ordinary End. Active blend pipelines have their own cache.
