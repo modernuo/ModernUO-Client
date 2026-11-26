@@ -10328,3 +10328,53 @@ PowerShell before agent-rules was loaded; subsequent commands used Bash. No Mode
   and `src/ClassicUO.Renderer/RenderTargets.cs:98`, potentially save one depth allocation and/or
   land replay after backend/precision proof. These are conditional implementation opportunities,
   not unrelated optimizations or measured benefits.
+
+
+## 2026-11-26 - land-surface clipping phase 2: geometric cut for all
+
+- Branch bg/land-clip, code base 4def78d34 (wave/w1126), starting phase-1 docs commit 90098365b.
+  Implementation commit: 449588a33. Owner scope replaces buried-only/exact-above behavior.
+  land_surface_clip defaults off on both renderers; developer CUO_LAND_SURFACE_CLIP=0|1 and
+  CUO_LAND_CLIP_CHECK=1|every|N. GEO, MSAA >1 and unsupported/refused targets report effective
+  inactive without rewriting the saved preference. No baseline-depth target, ordinal or classifier.
+- Legacy records R32F q over actual land triangles at its land/object boundary, preserves land
+  color and clears old land depth before objects. GPU shares one R32F image with FNA overlays,
+  reuses existing D32 sequentially and uses bounded dynamic anchors plus baked physical tiles.
+  Object keys, vertex depth, comparisons/write policy, order/blend runs, option A and shadow bias
+  retain their policies. No new fragment depth. Equality epsilon 1/256 q (0.021484375 Z).
+  Bodies/equipment/mounts share physical tile-centre+horizontal-motion q before artistic offsets.
+- Covered split statics, previews, moving multis and GPU lightning/fallback/aura. Projected shadows
+  bypass body cuts and retain projection/object tests/order/bias. Exact OLD land-key rejection of
+  shadows cannot be recovered from q alone; owner clarification remains an explicit open gate.
+  The sibling shadow-order interface, completed-image/current-frame guards and snapped-camera q
+  origin are documented. Current design/report/High ledger/batch needs are in sibling state.
+- One independent read-only review caught dynamic-range, Vulkan stage linkage, uncovered routes,
+  feature resource refusal, depth cycling and checker gaps. Corrected in one fix pass. The checker
+  now compares immutable actual frame/object/baked/trans/blend/override inputs around submission
+  and Legacy object-list/depth/mesh inputs around drawing, without extraction/RNG replay. Counts
+  are submitted cut candidates, not GPU discarded-fragment readback.
+- Repo-local FNA fxc /T fx_2_0 /O3 and DXIL/SPIR-V regenerated. All six original SM3 program blobs
+  and all original GPU binaries are byte-identical; new variants and source hash committed. This
+  proves original shader identity, not device framebuffer identity. Off creates no added targets.
+- Final sequential agentnice Release builds: dev 14 warnings/0 errors; nodev 38 warnings/0 errors.
+  Focused: 221 passed/6 pre-existing parked skips/0 failed. Full ClassicUO suite ONCE: 9817 passed,
+  12 skipped, 0 failed, 4m52s. Converter suite: 167 passed / 1 skipped / 0 failed, 1m52s (once). Every dotnet child uses
+  the 8 GiB heap cap. No write-site budget regeneration. No client launch, bench/client submission,
+  merge, push, pack or ModernUO change. Evidence: sibling measure/land-clip/.
+- Accepted provisional cost, per client: one extra land raster/clear, split color/object passes,
+  q fetch and lost land early rejection; timing unmeasured. Retained targets Legacy 8 B/world px
+  (15.82 MiB 1080p / 63.28 MiB 4K), GPU 4 B/px (7.91 / 31.64 MiB, existing depth reused). GPU
+  anchors add about 2 MiB if host/world/GPU capacities are each 131072; actual capacities differ.
+  Native alignment/pipelines/in-flight/four-client peaks unmeasured. Active Legacy expands old
+  instance/resident routes to 192-byte quads, +148 B/transient sprite versus 44-byte instances and
+  repeat resident uploads; GPU uploads 4N anchor bytes/frame. No allocation/timing benefit claimed.
+- Perf opportunities (inspection only): compact stable land ranges at Uo.Render/Renderer.LandClip.cs:177
+  to avoid mixed-domain vertex lookups; a q instance/resident stream at Batcher2D.Instanced.cs:253
+  to recover active upload savings; prove no baked/dynamic/FNA candidates before skipping the
+  surface pass at GameSceneLandClip.cs:67; reuse unchanged 4N-byte anchors at Renderer.LandClip.cs:103.
+  No optimization outside this brief folded in.
+- Batch-next needs include farm rainbow, lowered-Z item/mobile slopes, equality/seams, physical
+  composites, OLD/NEW above-land hill captures for owner review, Legacy/GPU parity, lifecycle and
+  native refusal, all shadow-switch combinations, base/off/on alloc/frame+GC and paired quiet
+  timings (parked). Device pixels, EA reference, allocation/GC, timing and actual memory remain
+  unmeasured. High ledger names the opt-in; presets do not automatically enable it.
