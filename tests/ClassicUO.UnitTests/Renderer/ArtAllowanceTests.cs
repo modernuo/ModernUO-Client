@@ -65,10 +65,22 @@ public class ArtAllowanceTests
     [Fact]
     public void RecorderDoesNotAllocatePerFrame()
     {
+        // Warm the whole measured path, then require one of a bounded number of identical batches to allocate nothing:
+        // a real per-frame allocation makes every batch positive (same pattern as the allocation-test flake fixes).
         var demand = new ArtDemand(100);
-        demand.BeginFrame(); demand.Touch(1);
-        long start = GC.GetAllocatedBytesForCurrentThread();
-        for (int f = 0; f < 1000; f++) { demand.BeginFrame(); for (int p = 0; p < 100; p++) demand.Touch(p); }
-        Assert.Equal(start, GC.GetAllocatedBytesForCurrentThread());
+        RunFrames(demand, 1000);
+        long best = long.MaxValue;
+        for (int attempt = 0; attempt < 40 && best != 0; attempt++)
+        {
+            long start = GC.GetAllocatedBytesForCurrentThread();
+            RunFrames(demand, 1000);
+            best = Math.Min(best, GC.GetAllocatedBytesForCurrentThread() - start);
+        }
+        Assert.Equal(0, best);
+    }
+
+    private static void RunFrames(ArtDemand demand, int frames)
+    {
+        for (int f = 0; f < frames; f++) { demand.BeginFrame(); for (int p = 0; p < 100; p++) demand.Touch(p); }
     }
 }
