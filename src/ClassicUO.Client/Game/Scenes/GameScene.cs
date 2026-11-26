@@ -736,6 +736,18 @@ namespace ClassicUO.Game.Scenes
 
         private void FillGameObjectList(UltimaBatcher2D batcher = null, bool legacyFallback = false)
         {
+#if CUO_DEVTOOLS
+            if (DeviceFixture.Active)
+            {
+                FillGameObjectListCore<DiagnosticTraversal>(batcher, legacyFallback);
+                return;
+            }
+#endif
+            FillGameObjectListCore<NormalTraversal>(batcher, legacyFallback);
+        }
+
+        private void FillGameObjectListCore<TTraversal>(UltimaBatcher2D batcher = null, bool legacyFallback = false) where TTraversal : struct
+        {
             FrameStats.Inc(FrameCounter.PrepareFullRuns);
             FrameStats.Inc(FrameCounter.FillListFullRuns);
             FrameStats.Inc(FrameCounter.PrepareRuns);
@@ -1001,7 +1013,7 @@ namespace ClassicUO.Game.Scenes
                                     if (!mobile.IsDestroyed)
                                     {
                                         nTiles++;
-                                        AddTileToRenderList(mobile, use_handles, GPU_WALK_MAX_Z, chunk, true, _gpuSkipEnabled, true);
+                                        AddTileToRenderListCore<TTraversal>(mobile, use_handles, GPU_WALK_MAX_Z, chunk, true, _gpuSkipEnabled, true);
                                     }
                                 }
 
@@ -1019,7 +1031,7 @@ namespace ClassicUO.Game.Scenes
                                 continue;
 
                             nTiles++;
-                            AddTileToRenderList(
+                            AddTileToRenderListCore<TTraversal>(
                                 firstObj,
                                 use_handles,
                                 GPU_WALK_MAX_Z,
@@ -1143,6 +1155,9 @@ namespace ClassicUO.Game.Scenes
             }
             FrameStats.AddSince(FramePhase.PrepText, textStart);
 
+#if CUO_DEVTOOLS
+            if (typeof(TTraversal) == typeof(DiagnosticTraversal)) _renderLists.RouteDeviceEffects();
+#endif
             UpdateDrawPosition = false;
         }
 

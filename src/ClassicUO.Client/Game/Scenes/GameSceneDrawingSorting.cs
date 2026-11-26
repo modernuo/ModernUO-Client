@@ -504,7 +504,7 @@ namespace ClassicUO.Game.Scenes
         }
 
         // Returns: 0 = break (handled), 1 = continue (skip), 2 = return retValue from AddTileToRenderList
-        private int ProcessStaticLikeTail(
+        private int ProcessStaticLikeTail<TTraversal>(
             GameObject obj,
             ref StaticTiles itemData,
             bool allowSelection,
@@ -513,7 +513,7 @@ namespace ClassicUO.Game.Scenes
             int maxZ,
             out bool retValue,
             ChunkMesh mesh
-        )
+        ) where TTraversal : struct
         {
             retValue = false;
 
@@ -536,7 +536,7 @@ namespace ClassicUO.Game.Scenes
                 return 1;
             }
 #if CUO_DEVTOOLS
-            if (DeviceFixture.ForcedFade(obj))
+            if (typeof(TTraversal) == typeof(DiagnosticTraversal) && DeviceFixture.ForcedFade(obj))
             {
                 obj.AlphaHue = 178;
                 obj.InChunkMesh = false;
@@ -887,6 +887,20 @@ namespace ClassicUO.Game.Scenes
             bool mergeTile = false
         )
         {
+            return AddTileToRenderListCore<NormalTraversal>(obj, useObjectHandles, maxZ, chunk, skipBaked, forcePosition, single, mergeTile);
+        }
+
+        private unsafe bool AddTileToRenderListCore<TTraversal>(
+            GameObject obj,
+            bool useObjectHandles,
+            int maxZ,
+            Chunk chunk,
+            bool skipBaked = false,
+            bool forcePosition = false,
+            bool single = false,
+            bool mergeTile = false
+        ) where TTraversal : struct
+        {
             var profile = ProfileManager.CurrentProfile;
             var mesh = chunk.Mesh;
 
@@ -1104,7 +1118,7 @@ namespace ClassicUO.Game.Scenes
                     // they write to the depth buffer and block objects underneath (mobiles, items).
                     // Instead, draw them via the CPU transparent list (rendered after mobiles).
 #if CUO_DEVTOOLS
-                    if (DeviceFixture.ForcedFade(obj))
+                    if (typeof(TTraversal) == typeof(DiagnosticTraversal) && DeviceFixture.ForcedFade(obj))
                     {
                         obj.AlphaHue = 178;
                         obj.InChunkMesh = false;
@@ -1224,7 +1238,7 @@ namespace ClassicUO.Game.Scenes
                                 continue;
                             }
 
-                            int cf = ProcessStaticLikeTail(obj, ref itemData, allowSelection, screenY, ref maxObjectZ, maxZ, out bool retVal, mesh);
+                            int cf = ProcessStaticLikeTail<TTraversal>(obj, ref itemData, allowSelection, screenY, ref maxObjectZ, maxZ, out bool retVal, mesh);
                             if (cf == 1) continue;
                             if (cf == 2)
                             {
@@ -1260,7 +1274,7 @@ namespace ClassicUO.Game.Scenes
                                 continue;
                             }
 
-                            int cf = ProcessStaticLikeTail(obj, ref itemData, allowSelection, screenY, ref maxObjectZ, maxZ, out bool retVal, mesh);
+                            int cf = ProcessStaticLikeTail<TTraversal>(obj, ref itemData, allowSelection, screenY, ref maxObjectZ, maxZ, out bool retVal, mesh);
                             if (cf == 1) continue;
                             if (cf == 2)
                             {

@@ -181,6 +181,10 @@ namespace ClassicUO.Game.Scenes
         private readonly List<GumpCommand> _gumpSprites = [];
         private readonly List<GumpCommand> _gumpTexts = [];
 
+#if CUO_DEVTOOLS
+        internal void RouteDeviceEffects() => DeviceFixture.RouteEffects(_effects, _transparentObjects);
+#endif
+
         public void Clear()
         {
             _tiles.Clear();
@@ -195,9 +199,6 @@ namespace ClassicUO.Game.Scenes
 
         public void Add(GameObject toRender, bool isTransparent = false)
         {
-#if CUO_DEVTOOLS
-            DeviceFixture.RouteEffect(toRender, ref isTransparent);
-#endif
             if (isTransparent)
             {
                 _transparentObjects.Add(toRender);
@@ -348,6 +349,15 @@ namespace ClassicUO.Game.Scenes
                 if (mesh.Statics.Count > 0)
                     mesh.Statics.BuildVisibleIndices();
             }
+
+#if CUO_DEVTOOLS
+            if (DeviceFixture.InstrumentLegacyTraversal)
+                foreach (var chunk in visibleChunks)
+                {
+                    DeviceFixture.RecordLegacyMesh(chunk.Mesh.Land);
+                    DeviceFixture.RecordLegacyMesh(chunk.Mesh.Statics);
+                }
+#endif
 
             // Draw chunk mesh land tiles from GPU buffers with per-frame visibility
             batcher.SetWorldOffset(offsetX, offsetY);
@@ -573,6 +583,14 @@ namespace ClassicUO.Game.Scenes
 
         private static int CaptureRenderList(UltimaBatcher2D batcher, List<GameObject> renderList, sbyte maxGroundZ, GpuWorldRenderer gpu, GameScene cached, bool statics)
         {
+#if CUO_DEVTOOLS
+            if (DeviceFixture.Active) return CaptureRenderListCore<DiagnosticTraversal>(batcher, renderList, maxGroundZ, gpu, cached, statics);
+#endif
+            return CaptureRenderListCore<NormalTraversal>(batcher, renderList, maxGroundZ, gpu, cached, statics);
+        }
+
+        private static int CaptureRenderListCore<TTraversal>(UltimaBatcher2D batcher, List<GameObject> renderList, sbyte maxGroundZ, GpuWorldRenderer gpu, GameScene cached, bool statics) where TTraversal : struct
+        {
             int done = 0;
             // FrameStats: time runs of one object kind (a clock read per object cost about 0.5 ms per frame with 20,000
             // objects in view, inflating the capture it measured)
@@ -629,7 +647,7 @@ namespace ClassicUO.Game.Scenes
                     FrameStats.Inc(mobile ? FrameCounter.CaptureMobiles : item ? FrameCounter.CaptureItems : FrameCounter.CaptureOther);
                 }
 
-                if (gpu.DrawObject(batcher, obj, obj.CalculateDepthZ()))
+                if (gpu.DrawObjectForTraversal<TTraversal>(batcher, obj, obj.CalculateDepthZ()))
                 {
                     done++;
                 }
@@ -658,9 +676,6 @@ namespace ClassicUO.Game.Scenes
                 ref var run = ref layer.VisibleRuns[i];
                 batcher.DrawDirectIndexed(run.Texture, run.Start * 6, run.Count * 2, layer.Count * 4);
             }
-#if CUO_DEVTOOLS
-            DeviceFixture.RecordLegacyMesh(layer);
-#endif
 
             return layer.VisibleSpriteCount;
         }
@@ -716,6 +731,25 @@ namespace ClassicUO.Game.Scenes
         private static bool HasWorldEffects(List<GameObject> effects, List<GameObject> transparentObjects)
         {
 #if CUO_DEVTOOLS
+            if (DeviceFixture.InstrumentLegacyTraversal) return HasWorldEffectsDiagnostic(effects, transparentObjects);
+#endif
+            return HasWorldEffectsNormal(effects, transparentObjects);
+        }
+
+        private static bool HasWorldEffectsNormal(List<GameObject> effects, List<GameObject> transparentObjects)
+        {
+            if (effects.Count > 0) return true;
+            foreach (var obj in transparentObjects)
+            {
+                if (obj is GameEffect) return true;
+            }
+            return false;
+        }
+
+#if CUO_DEVTOOLS
+        private static bool HasWorldEffectsDiagnostic(List<GameObject> effects, List<GameObject> transparentObjects)
+        {
+#if CUO_DEVTOOLS
             long routeStart = DeviceFixture.RouteStart();
             try
             {
@@ -734,9 +768,61 @@ namespace ClassicUO.Game.Scenes
             finally { DeviceFixture.RouteEnd(routeStart); }
 #endif
         }
+#endif
 
         // the Legacy world's effect list (GameEffects only: Add) through EffectSpriteSink
         private static int DrawEffectRenderList(UltimaBatcher2D batcher, List<GameObject> renderList, sbyte maxGroundZ)
+        {
+#if CUO_DEVTOOLS
+            if (DeviceFixture.InstrumentLegacyTraversal) return DrawEffectRenderListDiagnostic(batcher, renderList, maxGroundZ);
+#endif
+            return DrawEffectRenderListNormal(batcher, renderList, maxGroundZ);
+        }
+
+        private static int DrawEffectRenderListNormal(UltimaBatcher2D batcher, List<GameObject> renderList, sbyte maxGroundZ)
+        {
+            if (renderList.Count == 0)
+            {
+                return 0;
+            }
+
+            int done = 0;
+
+            // Blended effects add without writing world depth; later transparent objects and UI use Default again.
+            try
+            {
+                batcher.SetStencil(DepthStencilState.DepthRead);
+                foreach (var obj in renderList)
+                {
+#if CUO_DEVTOOLS
+                    if (GoldenCapture.Recording)
+                    {
+                        GoldenCapture.MarkLegacy(obj);
+                    }
+#endif
+                    int queued = UltimaBatcher2D.CollectFrameStats ? batcher.SpritesQueued : 0;
+
+                    if (obj.Z <= maxGroundZ && EffectSpriteSink.DrawLegacy(batcher, Unsafe.As<GameEffect>(obj), obj.CalculateDepthZ()))
+                    {
+                        done++;
+                    }
+
+                    if (UltimaBatcher2D.CollectFrameStats)
+                    {
+                        CountSprites(batcher, obj, queued);
+                    }
+                }
+            }
+            finally
+            {
+                batcher.SetStencil(DepthStencilState.Default);
+            }
+
+            return done;
+        }
+
+#if CUO_DEVTOOLS
+        private static int DrawEffectRenderListDiagnostic(UltimaBatcher2D batcher, List<GameObject> renderList, sbyte maxGroundZ)
         {
             if (renderList.Count == 0)
             {
@@ -782,12 +868,112 @@ namespace ClassicUO.Game.Scenes
 
             return done;
         }
+#endif
 
         // the Legacy world's lists: DrawRenderList with mobiles and items through LegacySpriteSink
         private static int DrawWorldRenderList(UltimaBatcher2D batcher, List<GameObject> renderList, sbyte maxGroundZ)
             => DrawWorldRenderListPass(batcher, renderList, maxGroundZ, null);
 
         private static int DrawWorldRenderListPass(UltimaBatcher2D batcher, List<GameObject> renderList,
+            sbyte maxGroundZ, bool? opaquePass, GameScene cached = null, bool residentRuns = false)
+        {
+#if CUO_DEVTOOLS
+            if (DeviceFixture.InstrumentLegacyTraversal)
+                return DrawWorldRenderListDiagnostic(batcher, renderList, maxGroundZ, opaquePass, cached, residentRuns);
+#endif
+            return DrawWorldRenderListNormal(batcher, renderList, maxGroundZ, opaquePass, cached, residentRuns);
+        }
+
+        private static int DrawWorldRenderListNormal(UltimaBatcher2D batcher, List<GameObject> renderList,
+            sbyte maxGroundZ, bool? opaquePass, GameScene cached = null, bool residentRuns = false)
+        {
+            int done = 0;
+            // the draws don't change the list (the List enumerator this loop used would have thrown)
+            ReadOnlySpan<GameObject> list = CollectionsMarshal.AsSpan(renderList);
+
+            bool emitResidentRuns = residentRuns && cached != null && cached.HasLegacyItemRuns;
+            bool effectRun = false;
+            try
+            {
+                for (int i = 0; i <= list.Length; i++)
+                {
+                    if (emitResidentRuns) done += cached.EmitLegacyItemRuns(batcher, i);
+                    if (i == list.Length) break;
+                    GameObject obj = list[i];
+                    float depth = obj.CalculateDepthZ();
+                    bool splitStatic = opaquePass.HasValue && obj is Static st && st.HasOpaqueWorldSprite;
+                    bool opaqueMulti = opaquePass.HasValue && obj is Multi multi && multi.HasOpaqueWorldSprite;
+                    if (opaquePass == true && !splitStatic && !opaqueMulti || opaquePass == false && opaqueMulti)
+                    {
+                        continue;
+                    }
+                    LegacySpriteSink.Prefetch(list, i);
+                    // Fading/translucent effects keep their transparent-list position. Only run boundaries flush.
+                    bool effect = obj is GameEffect;
+                    if (obj.Z <= maxGroundZ && effect != effectRun)
+                    {
+                        if (effect)
+                        {
+                            effectRun = true;
+                            batcher.SetStencil(DepthStencilState.DepthRead);
+                        }
+                        else
+                        {
+                            effectRun = false;
+                            batcher.SetStencil(DepthStencilState.Default);
+                        }
+                    }
+#if CUO_DEVTOOLS
+                    if (GoldenCapture.Recording)
+                    {
+                        GoldenCapture.MarkLegacy(obj);
+                    }
+#endif
+                    int queued = UltimaBatcher2D.CollectFrameStats ? batcher.SpritesQueued : 0;
+
+#if CUO_DEVTOOLS
+                    if (obj is Item item && obj.Z <= maxGroundZ) cached?.LegacyItemCheckSubmit(item, residentRuns ? i : -1, false);
+#endif
+                    bool drawn = false;
+                    if (obj.Z <= maxGroundZ)
+                    {
+                        if (splitStatic)
+                        {
+                            // Shadows keep their key; preparing their unused shape would repeat the tile's Land scan.
+                            if (opaquePass == true) LegacyGeoDepth.BeginView(batcher, obj);
+                            drawn = ((Static)obj).DrawParts(batcher, obj.RealScreenPosition.X, obj.RealScreenPosition.Y,
+                                depth, opaquePass == false, opaquePass == true);
+                            if (opaquePass == true) batcher.EndGeo();
+                        }
+                        else
+                        {
+                            drawn = LegacySpriteSink.Draw(batcher, obj, depth);
+                        }
+                    }
+                    if (drawn && !(splitStatic && opaquePass == true))
+                    {
+                        done++;
+                    }
+
+                    if (UltimaBatcher2D.CollectFrameStats)
+                    {
+                        CountSprites(batcher, obj, queued, !splitStatic || opaquePass == true);
+                    }
+                }
+            }
+            finally
+            {
+                if (effectRun)
+                {
+                    batcher.SetStencil(DepthStencilState.Default);
+                }
+            }
+
+            return done;
+        }
+
+#if CUO_DEVTOOLS
+        private static int DrawWorldRenderListDiagnostic(UltimaBatcher2D batcher, List<GameObject> renderList,
             sbyte maxGroundZ, bool? opaquePass, GameScene cached = null, bool residentRuns = false)
         {
             int done = 0;
@@ -897,6 +1083,7 @@ namespace ClassicUO.Game.Scenes
 
             return done;
         }
+#endif
 
         // legacy-sprite-split (FrameStats leg_spr_*): which kinds of world object the batcher's per-frame sprites come from,
         // to size a Legacy vertex cache (static kinds can be kept between frames, mobiles cannot)

@@ -538,6 +538,27 @@ namespace ClassicUO.Game.Scenes
         internal readonly System.Collections.Generic.Dictionary<GameObject, (int Start, int End)> CotCheckDraws = new();
 #endif
 
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+        internal bool DrawObjectForTraversal<TTraversal>(UltimaBatcher2D batcher, GameObject obj, float depth, bool shadowOnly = false) where TTraversal : struct
+        {
+#if CUO_DEVTOOLS
+            if (typeof(TTraversal) == typeof(DiagnosticTraversal)) return DrawObjectDiagnostic(batcher, obj, depth, shadowOnly);
+#endif
+            return DrawObject(batcher, obj, depth, shadowOnly);
+        }
+
+#if CUO_DEVTOOLS
+        private bool DrawObjectDiagnostic(UltimaBatcher2D batcher, GameObject obj, float depth, bool shadowOnly)
+        {
+            int start = _dynamicCount;
+            try { return DrawObject(batcher, obj, depth, shadowOnly); }
+            finally
+            {
+                if (!Probe) DeviceFixture.RecordGpuObject(obj, _dynamic.AsSpan(start, _dynamicCount - start), start);
+            }
+        }
+#endif
+
         public bool DrawObject(UltimaBatcher2D batcher, GameObject obj, float depth, bool shadowOnly = false)
         {
             if (Probe)
@@ -583,7 +604,6 @@ namespace ClassicUO.Game.Scenes
             {
 #if CUO_DEVTOOLS
                 if (CotCheck && !shadowOnly) CotCheckDraws[obj] = (cotCheckStart, _dynamicCount);
-                if (!Probe) DeviceFixture.RecordGpuObject(obj, _dynamic.AsSpan(cotCheckStart, _dynamicCount - cotCheckStart), cotCheckStart);
 #endif
                 batcher.Capture = null;
                 _object = null;

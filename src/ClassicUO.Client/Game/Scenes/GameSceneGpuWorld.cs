@@ -386,6 +386,18 @@ namespace ClassicUO.Game.Scenes
         /// composite).</summary>
         private void DrawWorldGpu(UltimaBatcher2D batcher, ref Matrix matrix, RenderTargets renderTargets, GpuWorldRenderer gpu, ref bool hold)
         {
+#if CUO_DEVTOOLS
+            if (DeviceFixture.Active)
+            {
+                DrawWorldGpuCore<DiagnosticTraversal>(batcher, ref matrix, renderTargets, gpu, ref hold);
+                return;
+            }
+#endif
+            DrawWorldGpuCore<NormalTraversal>(batcher, ref matrix, renderTargets, gpu, ref hold);
+        }
+
+        private void DrawWorldGpuCore<TTraversal>(UltimaBatcher2D batcher, ref Matrix matrix, RenderTargets renderTargets, GpuWorldRenderer gpu, ref bool hold) where TTraversal : struct
+        {
             FrameStats.Begin(FramePhase.WorldPrepare);
             long stamp = FrameStats.Stamp();
             var device = batcher.GraphicsDevice;
@@ -470,7 +482,7 @@ namespace ClassicUO.Game.Scenes
 
             foreach (var multi in _gpuMeshMultis)
             {
-                if (multi.Z <= _maxGroundZ && gpu.DrawObject(batcher, multi, multi.CalculateDepthZ()))
+                if (multi.Z <= _maxGroundZ && gpu.DrawObjectForTraversal<TTraversal>(batcher, multi, multi.CalculateDepthZ()))
                 {
                     captured++;
                 }
@@ -482,7 +494,7 @@ namespace ClassicUO.Game.Scenes
             {
                 var st = _gpuStatics[i];
 
-                if (st.Z <= _maxGroundZ && gpu.DrawObject(batcher, st, st.CalculateDepthZ(), _gpuStaticsShadowOnly[i]))
+                if (st.Z <= _maxGroundZ && gpu.DrawObjectForTraversal<TTraversal>(batcher, st, st.CalculateDepthZ(), _gpuStaticsShadowOnly[i]))
                 {
                     captured++;
                 }
@@ -506,7 +518,7 @@ namespace ClassicUO.Game.Scenes
                 _multi != null
                 && _world.TargetManager.IsTargeting
                 && _world.TargetManager.TargetingState == CursorTarget.MultiPlacement
-                && gpu.DrawObject(batcher, _multi, _multi.CalculateDepthZ())
+                && gpu.DrawObjectForTraversal<TTraversal>(batcher, _multi, _multi.CalculateDepthZ())
             )
             {
                 captured++;

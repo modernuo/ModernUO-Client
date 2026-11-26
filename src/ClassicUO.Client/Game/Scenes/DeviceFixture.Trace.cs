@@ -2,6 +2,7 @@
 #if CUO_DEVTOOLS
 using System;
 using System.Diagnostics;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using ClassicUO.Game.GameObjects;
@@ -26,9 +27,17 @@ internal static partial class DeviceFixture
     private static string _traceRenderer;
     private static readonly LegacyTraceCapture TraceCapture = new();
 
-    internal static void RouteEffect(GameObject obj, ref bool transparent)
+    internal static bool InstrumentLegacyTraversal => Counting || _traceRenderer == "legacy";
+
+    internal static void RouteEffects(List<GameObject> effects, List<GameObject> transparent)
     {
-        if (Active && !_routing && Effects.Contains(obj)) transparent = _transparentEffect;
+        if (!Active || _routing) return;
+        foreach (var effect in Effects)
+        {
+            var source = _transparentEffect ? effects : transparent;
+            var target = _transparentEffect ? transparent : effects;
+            if (source.Remove(effect)) target.Add(effect);
+        }
     }
 
     internal static void BeginTrace(string renderer, long frame)

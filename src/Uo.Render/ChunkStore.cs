@@ -675,6 +675,64 @@ public sealed unsafe class ChunkStore
     public int BuildDrawList(in RectI view, Span<ChunkDraw> table, PageResidency residency, long frame, out int instances, bool cachePages = true)
     {
 #if CUO_DEVTOOLS
+        if (_deviceChunkSlot >= 0 || _deviceSlotHandles?.Count > 0)
+            return BuildDrawListDiagnostic(view, table, residency, frame, out instances, cachePages);
+#endif
+        return BuildDrawListNormal(view, table, residency, frame, out instances, cachePages);
+    }
+
+    int BuildDrawListNormal(in RectI view, Span<ChunkDraw> table, PageResidency residency, long frame, out int instances, bool cachePages = true)
+    {
+        if (cachePages)
+        {
+            for (int i = 0; i < _visiblePageCount; i++) _pageSeen[_visiblePages[i]] = false;
+            _visiblePageCount = 0;
+        }
+        int n = 0;
+        uint total = 0;
+        MissingVisible = 0;
+        MissingNear = 0;
+        _visTransCount = 0;
+        for (int i = 0; i < _activeCount && n < table.Length; i++)
+        {
+            int slot = _active[i];
+            if (_state[slot] != State.Ready)
+            {
+                // Not drawable yet: does its land footprint (no art margins) intersect the view? Then it pops in later.
+                int bx = _bx[slot], by = _by[slot];
+                int x0 = (bx * 8 - (by * 8 + 7)) * 22 - 22, x1 = ((bx * 8 + 7) - by * 8) * 22 + 22;
+                int y0 = (bx * 8 + by * 8) * 22 - 22, y1 = (bx * 8 + by * 8 + 14) * 22 + 22;
+                if (!(x1 < view.X0 || x0 > view.X1 || y1 < view.Y0 || y0 > view.Y1)) MissingVisible++;
+                // art above the tile (TopMargin) reaches up from chunks below the view, negative z (BottomMargin) down
+                if (!(x1 + SideMargin < view.X0 || x0 - SideMargin > view.X1 || y1 + BottomMargin < view.Y0 || y0 - TopMargin > view.Y1)) MissingNear++;
+                continue;
+            }
+            if (_count[slot] == 0) continue;
+            if (_maxX[slot] < view.X0 || _minX[slot] > view.X1 || _maxY[slot] < view.Y0 || _minY[slot] > view.Y1) continue;
+            int pc = _pageCount[slot];
+            var pages = ChunkPages(slot);
+            for (int p = 0; p < pc; p++)
+            {
+                ushort page = pages[p];
+                residency.Touch(page, frame);
+                if (!cachePages || _pageSeen[page]) continue;
+                _pageSeen[page] = true;
+                _visiblePages[_visiblePageCount++] = page;
+            }
+            table[n].First = (uint)_first[slot];
+            table[n].Prefix = total;
+            total += (uint)_count[slot];
+            if (_transCount[slot] > 0) _visTrans[_visTransCount++] = slot;
+            n++;
+        }
+        instances = (int)total;
+        return n;
+    }
+
+#if CUO_DEVTOOLS
+    int BuildDrawListDiagnostic(in RectI view, Span<ChunkDraw> table, PageResidency residency, long frame, out int instances, bool cachePages = true)
+    {
+#if CUO_DEVTOOLS
         _deviceChunkVisible = false;
         _deviceVisibleSlots?.Clear();
 #endif
@@ -727,6 +785,7 @@ public sealed unsafe class ChunkStore
         instances = (int)total;
         return n;
     }
+#endif
 
     ReadOnlySpan<ushort> ChunkPages(int slot) => _pageCount[slot] > MaxPagesPerChunk
         ? _overflowPages[slot].AsSpan(0, _pageCount[slot]) : _pages.AsSpan(slot * MaxPagesPerChunk, _pageCount[slot]);
