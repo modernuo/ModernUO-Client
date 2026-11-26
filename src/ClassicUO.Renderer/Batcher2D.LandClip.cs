@@ -39,6 +39,7 @@ namespace ClassicUO.Renderer
             _landClip = surface != null || recording;
             if (_landClip && !wasOn)
             {
+                InstancedSprites = false;
                 _landSavedTexture = GraphicsDevice.Textures[3];
                 _landSavedSampler = GraphicsDevice.SamplerStates[3];
             }
@@ -46,7 +47,11 @@ namespace ClassicUO.Renderer
             _basicUOEffect.Parameters["LandCameraQ"].SetValue(cameraQ);
             GraphicsDevice.Textures[3] = _landClip ? surface : _landSavedTexture;
             GraphicsDevice.SamplerStates[3] = _landClip ? SamplerState.PointClamp : _landSavedSampler;
-            if (!_landClip) { _landSavedTexture = null; _landSavedSampler = null; }
+            if (!_landClip)
+            {
+                _landSavedTexture = null;
+                _landSavedSampler = null;
+            }
             _effectDirty = true;
         }
 

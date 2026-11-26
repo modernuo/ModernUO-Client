@@ -389,7 +389,7 @@ namespace ClassicUO.Game.Scenes
             FrameStats.Begin(FramePhase.WorldPrepare);
             long stamp = FrameStats.Stamp();
             var device = batcher.GraphicsDevice;
-            PrepareLandClip(renderTargets, device, gpu: true, surfaceSupported: !LandSurfaceClip.Requested || gpu.World.Renderer.SupportsLandSurface,
+            if (LandSurfaceClip.Requested || _landClipPrepared) PrepareLandClip(renderTargets, device, gpu: true, surfaceSupported: !LandSurfaceClip.Requested || gpu.World.Renderer.SupportsLandSurface,
                 externalReason: gpu.World.Renderer.LandClipFailureReason);
             bool defer = Settings.GlobalSettings.GpuArtStarvation || _gpuLandClipActive;
             if (!defer) device.SetRenderTarget(hold ? null : renderTargets.WorldRenderTarget);
@@ -414,8 +414,11 @@ namespace ClassicUO.Game.Scenes
             Point viewMin = Camera.ScreenToWorld(Point.Zero);
             Point viewMax = Camera.ScreenToWorld(new Point(Camera.Bounds.Width, Camera.Bounds.Height));
             _gpuView = new Rectangle(viewMin.X, viewMin.Y, viewMax.X - viewMin.X, viewMax.Y - viewMin.Y);
-            gpu.LandSurfaceTarget = _gpuLandClipActive ? _landSurface : null;
-            gpu.LandClipHostReason = _landClipInactiveReason;
+            if (LandSurfaceClip.Requested || gpu.LandSurfaceTarget != null || gpu.LandClipHostReason != null)
+            {
+                gpu.LandSurfaceTarget = _gpuLandClipActive ? _landSurface : null;
+                gpu.LandClipHostReason = LandSurfaceClip.Requested ? _landClipInactiveReason : null;
+            }
             gpu.BeginFrame();
 #if CUO_DEVTOOLS
             ClipOrderCheck.BeginFrame(_world);

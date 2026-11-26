@@ -1789,7 +1789,7 @@ namespace ClassicUO.Game.Scenes
         private void DrawWorld(UltimaBatcher2D batcher, ref Matrix matrix, RenderTargets renderTargets)
         {
             FrameStats.Begin(FramePhase.WorldPrepare);
-            PrepareLandClip(renderTargets, batcher.GraphicsDevice);
+            if (LandSurfaceClip.Requested || _landClipPrepared) PrepareLandClip(renderTargets, batcher.GraphicsDevice);
             batcher.GraphicsDevice.SetRenderTarget(renderTargets.WorldRenderTarget);
 
             if (renderTargets.WorldRenderTarget.RenderTargetUsage == RenderTargetUsage.PreserveContents)

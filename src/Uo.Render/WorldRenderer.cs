@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Uo.Buffers;
 using System.Runtime.CompilerServices;
 using static SDL3.SDL;
 
@@ -498,9 +499,20 @@ public sealed unsafe partial class WorldRenderer : IDisposable
     {
         get
         {
-            if (_landAnchors == null || _landAnchors.Length < _dynamic.Length) _landAnchors = new float[_dynamic.Length];
+            if (_landAnchors == null || _landAnchors.Length < _dynamic.Length)
+            {
+                ReleaseLandAnchors();
+                _landAnchors = BufferPool.Rent<float>(_dynamic.Length);
+            }
             return _landAnchors;
         }
+    }
+
+    public void ReleaseLandAnchors()
+    {
+        if (_landAnchors == null) return;
+        BufferPool.Return(_landAnchors);
+        _landAnchors = null;
     }
 
     public int DynamicCount
@@ -895,16 +907,14 @@ public sealed unsafe partial class WorldRenderer : IDisposable
         Diagnostics.ArtStarvationCheck.Observe(Pages, Chunks, _table.AsSpan(0, _chunkCount), _dynamic.AsSpan(0, _dynCount), Frame);
 #endif
 
-        if (!LandClip || LandClipHostReason != null || GeometricDepth) _landAnchors = null;
         float scale = _scale;
         int camPxX = (int)Math.Floor(_cx), camPxY = (int)Math.Floor(_cy);
-        return new Renderer.FrameInput
+        var input = new Renderer.FrameInput
         {
             Chunks = Chunks, Pages = Pages, AnimPages = AnimPages, AnimTableBase = Pack.AnimPageBase,
             Table = _table, ChunkCount = chunkCount, Instances = instances,
             Frame = Frame, LinearFilter = scale < 0.999f, ChunkUploadBudget = _o.ChunkBudget,
             Dynamic = _dynamic, DynamicCount = _dynCount, DynamicFirst = _dynFirst,
-            LandClip = LandClip, LandClipSamples = LandClipSamples, LandAnchors = _landAnchors, LandSurfaceTarget = LandSurfaceTarget, LandClipHostReason = LandClipHostReason,
             Translucent = _trans, TranslucentCount = _transCount,
             TransRuns = _transRuns, TransRunCount = runCount,
             Overrides = _ovUsedCount > 0 ? _ovTable : null,
@@ -934,6 +944,15 @@ public sealed unsafe partial class WorldRenderer : IDisposable
                 RangeX = _rangeX, RangeY = _rangeY, RangeDist = _rangeDist,
             },
         };
+        if (LandClip)
+        {
+            input.LandClip = true;
+            input.LandClipSamples = LandClipSamples;
+            input.LandAnchors = _landAnchors;
+            input.LandSurfaceTarget = LandSurfaceTarget;
+            input.LandClipHostReason = LandClipHostReason;
+        }
+        return input;
     }
 
     /// <summary>Appends a translucent-list entry, growing the list (up to <see cref="Renderer.TranslucentLimit"/>; beyond it
@@ -1108,6 +1127,7 @@ public sealed unsafe partial class WorldRenderer : IDisposable
     /// afterwards (<see cref="Teardown"/>). One-shot: a second call, even after the first one threw, does nothing.</summary>
     public void Dispose()
     {
+        ReleaseLandAnchors();
         var renderer = Renderer;
         var anim = AnimPages;
         Teardown.Once(ref _disposed, "world renderer dispose",

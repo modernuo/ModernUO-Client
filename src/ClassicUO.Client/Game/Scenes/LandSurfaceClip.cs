@@ -38,6 +38,9 @@ namespace ClassicUO.Game.Scenes
                 Log.Info($"[land-surface-clip] renderer={(gpu ? "Gpu" : "Legacy")} requested={Requested} effective={reason == null} reason={state}");
         }
 
+        internal static string LegacyBackendReason(string backend) =>
+            backend == "SDLGPU" ? null : "target format: unvalidated Legacy backend";
+
         // X/Y identify the north corner; sprite bases lie at the tile centre (+1).
         // Elevation cancels out of q. Only the horizontal walk/effect offset contributes.
         // Phase 2b replaces this receiver; shadows currently use the body's physical anchor.

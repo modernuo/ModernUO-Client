@@ -14,6 +14,7 @@ using ClassicUO.Utility.Logging;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using Uo.Pack;
+using Uo.Buffers;
 using Uo.Render;
 using GpuTextureFormat = sdl3core::SDL3.SDL.SDL_GPUTextureFormat;
 
@@ -329,16 +330,16 @@ namespace ClassicUO.Game.Scenes
 
         public void BeginFrame()
         {
-#if CUO_DEVTOOLS
-            LandClipCheck.Configure();
-#endif
             LateOpaqueFirst = false;
             _droppedAtBegin = DynamicDropped;
             _dynamicCount = 0;
             _object = null;
             _geo = DepthModel.On;
-            _landClip = LandSurfaceClip.Requested && !_geo && LandSurfaceTarget != null;
-            if (!_landClip) _landAnchors = null;
+            if (LandSurfaceClip.Requested || _landClip)
+            {
+                _landClip = LandSurfaceClip.Requested && !_geo && LandSurfaceTarget != null;
+                if (!_landClip && _landAnchors != null) ReleaseLandAnchors();
+            }
             CaptureFallbacks = 0;
             UpdateWaterWobble();
 #if CUO_DEVTOOLS
@@ -485,11 +486,7 @@ namespace ClassicUO.Game.Scenes
         /// </summary>
         public bool DrawEffect(UltimaBatcher2D batcher, GameEffect effect, float depth)
         {
-#if CUO_DEVTOOLS
-            if (!_landClip && !LandClipCheck.Enabled) return DrawEffectCore(batcher, effect, depth);
-#else
             if (!_landClip) return DrawEffectCore(batcher, effect, depth);
-#endif
             int start = _dynamicCount;
             try { return DrawEffectCore(batcher, effect, depth); }
             finally { StampLandAnchors(start, _dynamicCount - start, LandSurfaceClip.Anchor(effect)); }
@@ -531,7 +528,7 @@ namespace ClassicUO.Game.Scenes
                     }
                     finally
                     {
-                        batcher.EndLandAnchor();
+                        if (batcher.LandClipOn) batcher.EndLandAnchor();
                         batcher.SetStencil(DepthStencilState.Default);
                     }
                 }
@@ -562,11 +559,7 @@ namespace ClassicUO.Game.Scenes
 
         public bool DrawObject(UltimaBatcher2D batcher, GameObject obj, float depth, bool shadowOnly = false)
         {
-#if CUO_DEVTOOLS
-            if (!_landClip && !LandClipCheck.Enabled) return DrawObjectCore(batcher, obj, depth, shadowOnly);
-#else
             if (!_landClip) return DrawObjectCore(batcher, obj, depth, shadowOnly);
-#endif
             int start = _dynamicCount;
             try { return DrawObjectCore(batcher, obj, depth, shadowOnly); }
             finally { if (obj is not GameEffect) StampLandAnchors(start, _dynamicCount - start, shadowOnly ? LandSurfaceClip.ShadowCasterAnchor(obj) : LandSurfaceClip.Anchor(obj)); }
@@ -620,7 +613,7 @@ namespace ClassicUO.Game.Scenes
                 if (CotCheck && !shadowOnly) CotCheckDraws[obj] = (cotCheckStart, _dynamicCount);
 #endif
                 batcher.Capture = null;
-                batcher.EndLandAnchor();
+                if (batcher.LandClipOn) batcher.EndLandAnchor();
                 _object = null;
             }
         }
@@ -682,17 +675,15 @@ namespace ClassicUO.Game.Scenes
         /// <summary>Appends ready dynamic instances (the item cache's), in capture order.</summary>
         internal void StampLandAnchors(int start, int count, float q)
         {
-#if CUO_DEVTOOLS
-            ulong before = LandClipCheck.Enabled ? LandClipCheck.Hash(_dynamic.AsSpan(start, count)) : 0;
-#endif
             if (_landClip)
             {
-                if (_landAnchors == null || _landAnchors.Length < _dynamic.Length) Array.Resize(ref _landAnchors, _dynamic.Length);
+                if (_landAnchors == null || _landAnchors.Length < _dynamic.Length)
+                {
+                    ReleaseLandAnchors();
+                    _landAnchors = BufferPool.Rent<float>(_dynamic.Length);
+                }
                 _landAnchors.AsSpan(start, count).Fill(q);
             }
-#if CUO_DEVTOOLS
-            LandClipCheck.Gpu(before, _dynamic.AsSpan(start, count), _landClip);
-#endif
         }
 
         internal bool LandClipRequested => _landClip;
@@ -748,7 +739,7 @@ namespace ClassicUO.Game.Scenes
 
             if (batcher.LandClipOn) batcher.BeginLandAnchor(LandSurfaceClip.Anchor(mobile));
             try { mobile.DrawAura(batcher, posX, posY, depth); }
-            finally { batcher.EndLandAnchor(); }
+            finally { if (batcher.LandClipOn) batcher.EndLandAnchor(); }
             extract.Begin(_pack, _offsetX, _offsetY);
             extract.PageResidency = _world != null ? _residency ??= new DynamicResidency(this) : null;
             extract.Emit(e, data, in state, in render, posX, posY, depth, mobile.FrameCache);
@@ -1107,10 +1098,14 @@ namespace ClassicUO.Game.Scenes
                     dst[i] = _dynamic[_dynamicCount - 1 - i];
                 }
 
-                _world.LandClip = LandSurfaceClip.Requested;
-                _world.LandClipHostReason = LandClipHostReason;
-                _world.LandClipSamples = target?.MultiSampleCount ?? 0;
-                _world.LandSurfaceTarget = LandSurfaceTarget == null ? IntPtr.Zero : GpuInterop.GetTexture(LandSurfaceTarget);
+                if (LandSurfaceClip.Requested || _world.LandClip)
+                {
+                    _world.LandClip = LandSurfaceClip.Requested;
+                    _world.LandClipHostReason = LandClipHostReason;
+                    _world.LandClipSamples = target?.MultiSampleCount ?? 0;
+                    _world.LandSurfaceTarget = LandSurfaceTarget == null ? IntPtr.Zero : GpuInterop.GetTexture(LandSurfaceTarget);
+                    if (!_world.LandClip) _world.ReleaseLandAnchors();
+                }
                 if (_landClip)
                 {
                     var anchors = _world.DynamicLandAnchors;
@@ -1129,7 +1124,7 @@ namespace ClassicUO.Game.Scenes
                     GpuDeviceLost.Report("GPU world submit", _world.Renderer.LastSubmitError);
                 }
 
-                LandSurfaceClip.Report(true, _world.Renderer.LandClipInactiveReason);
+                if (LandSurfaceClip.Requested) LandSurfaceClip.Report(true, _world.Renderer.LandClipInactiveReason);
 #if CUO_DEVTOOLS
                 LandClipCheck.Frame(true, _world.Renderer.LandClipActive);
 #endif
@@ -1247,8 +1242,16 @@ namespace ClassicUO.Game.Scenes
         private uint _nextStatsLog, _nextDropLog;
         private int _loggedGrowths, _loggedTileMismatches, _loggedArrayGrowths;
 
+        private void ReleaseLandAnchors()
+        {
+            if (_landAnchors == null) return;
+            BufferPool.Return(_landAnchors);
+            _landAnchors = null;
+        }
+
         public void Dispose()
         {
+            ReleaseLandAnchors();
             DisposeWorld();
         }
 

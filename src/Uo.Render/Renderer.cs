@@ -716,7 +716,7 @@ public sealed unsafe partial class Renderer : IDisposable
     public bool RenderFrame(ref FrameInput f)
     {
         if (Mode == RendererMode.External && !f.StreamOnly && (f.Target == IntPtr.Zero || f.TargetWidth == 0 || f.TargetHeight == 0)) return false;
-        PrepareLandClip(in f);
+        if (f.LandClip || _landClipPrepared) PrepareLandClip(in f);
         var cmd = SDL_AcquireGPUCommandBuffer(Device);
         if (cmd == IntPtr.Zero)
         {
@@ -835,7 +835,7 @@ public sealed unsafe partial class Renderer : IDisposable
             f.Pages.TableDirty = false;
         }
         else RenderDiagnostics.Add(DiagMetric.PageTableUploadSkips, 1);
-        UploadLandAnchors(copy, in f);
+        if (_landClipFrame) UploadLandAnchors(copy, in f);
         SDL_EndGPUCopyPass(copy);
         RenderDiagnostics.Elapsed(DiagMetric.UploadTicks, diagUpload);
 
@@ -875,7 +875,7 @@ public sealed unsafe partial class Renderer : IDisposable
         TargetW = tw; TargetH = th;
         EnsureDepth(tw, th);
         bool geo = f.Uniforms.DepthModel != 0;
-        PrepareLandDraw(ref f, tw, th, format);
+        if (_landClipFrame) PrepareLandDraw(ref f, tw, th, format);
         var (opaque, translucentPipe) = Pipelines(format, geo, _landClipFrame);
 
         int vx = 0, vy = 0, vw = (int)tw, vh = (int)th;
@@ -1067,15 +1067,14 @@ public sealed unsafe partial class Renderer : IDisposable
         SDL_SetGPUViewport(pass, in vp);
         var sc = new SDL_Rect { x = vx, y = vy, w = vw, h = vh };
         SDL_SetGPUScissor(pass, in sc);
-        Span<IntPtr> bufs = stackalloc IntPtr[4] { InstanceBuffer, _frameTableBuf, _pageTableBuf, _landAnchorBuffer };
-        SDL_BindGPUVertexStorageBuffers(pass, 0, bufs, _landClipFrame ? 4u : 3u);
-        if (_landClipFrame) PushLandUniforms(ref f, pass);
-        Span<SDL_GPUTextureSamplerBinding> samp = stackalloc SDL_GPUTextureSamplerBinding[4];
+        Span<IntPtr> bufs = stackalloc IntPtr[3] { InstanceBuffer, _frameTableBuf, _pageTableBuf };
+        SDL_BindGPUVertexStorageBuffers(pass, 0, bufs, 3);
+        if (_landClipFrame) BindLandResources(ref f, pass, sampleSurface);
+        Span<SDL_GPUTextureSamplerBinding> samp = stackalloc SDL_GPUTextureSamplerBinding[3];
         samp[0] = new SDL_GPUTextureSamplerBinding { texture = f.Pages.Texture, sampler = ForcePoint && !f.LinearFilter ? _samplerPoint : _samplerLinear }; // sharp-bilinear in the shader when scale >= 1
         samp[1] = new SDL_GPUTextureSamplerBinding { texture = _hueTex, sampler = _samplerHue };
         samp[2] = new SDL_GPUTextureSamplerBinding { texture = f.AnimPages?.Texture ?? _dummyAnimTex, sampler = _samplerHue }; // Load only
-        if (_landClipFrame && sampleSurface) samp[3] = new SDL_GPUTextureSamplerBinding { texture = _landSurface, sampler = _samplerPoint };
-        SDL_BindGPUFragmentSamplers(pass, 0, samp, _landClipFrame && sampleSurface ? 4u : 3u);
+        SDL_BindGPUFragmentSamplers(pass, 0, samp, 3);
         Span<IntPtr> fbufs = stackalloc IntPtr[1] { _paletteBuf };
         SDL_BindGPUFragmentStorageBuffers(pass, 0, fbufs, 1);
     }

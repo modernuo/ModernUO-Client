@@ -10,7 +10,13 @@ public sealed unsafe partial class Renderer
     IntPtr _landColorPipeline, _landTranslucentPipeline, _landSurfacePipeline;
     SDL_GPUTextureFormat _landColorFormat;
     uint _landW, _landH, _landAnchorCapacity;
-    bool _landClipFrame;
+    bool _landClipFrame, _landClipPrepared, _landInactiveCached;
+    bool? _supportsLandSurface;
+    uint _landPreparedDepth;
+    int _landPreparedSamples;
+    SDL_GPUTextureFormat _landPreparedFormat;
+    string _landPreparedHostReason;
+    IntPtr _landPreparedHostTarget;
     bool _landSurfaceOwned;
     string _landFailure;
     IntPtr _landCommand;
@@ -21,7 +27,7 @@ public sealed unsafe partial class Renderer
     public string LandClipFailureReason => _landFailure;
     public long LandSurfaceBytes => (long)_landW * _landH * 4;
     public long LandAnchorBytes => _landAnchorCapacity * 8L;
-    public bool SupportsLandSurface => SDL_GPUTextureSupportsFormat(Device, SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_R32_FLOAT,
+    public bool SupportsLandSurface => _supportsLandSurface ??= SDL_GPUTextureSupportsFormat(Device, SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_R32_FLOAT,
         SDL_GPUTextureType.SDL_GPU_TEXTURETYPE_2D, SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_SAMPLER);
 
     [StructLayout(LayoutKind.Sequential)]
@@ -34,9 +40,22 @@ public sealed unsafe partial class Renderer
 
     void PrepareLandClip(in FrameInput f)
     {
+        if (!f.LandClip)
+        {
+            _landClipFrame = _landClipPrepared = _landInactiveCached = false;
+            _landFailure = null;
+            LandClipInactiveReason = "disabled";
+            ReleaseLandImages();
+            return;
+        }
         var format = Mode == RendererMode.External ? f.TargetFormat : ColorFormat;
+        if (_landInactiveCached && _landPreparedFormat == format && _landPreparedDepth == f.Uniforms.DepthModel &&
+            _landPreparedSamples == f.LandClipSamples && _landPreparedHostReason == f.LandClipHostReason &&
+            _landPreparedHostTarget == f.LandSurfaceTarget) return;
+        _landInactiveCached = false;
+        _landClipPrepared = true;
         bool supported = format is SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM or SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM;
-        if (f.LandClip && supported && _landFailure == null)
+        if (supported && _landFailure == null && f.Uniforms.DepthModel == 0 && f.LandClipSamples <= 1 && f.LandClipHostReason == null)
             supported = SupportsLandSurface;
         LandClipInactiveReason = LandSurface.InactiveReason(f.LandClip, f.Uniforms.DepthModel != 0, f.LandClipSamples, supported);
         if (LandClipInactiveReason == null && f.LandClipHostReason != null) LandClipInactiveReason = f.LandClipHostReason;
@@ -44,8 +63,8 @@ public sealed unsafe partial class Renderer
         _landClipFrame = LandClipInactiveReason == null;
         if (!_landClipFrame)
         {
-            ReleaseLandImages();
-            if (!f.LandClip) _landFailure = null;
+            if (_landSurface != IntPtr.Zero || _landAnchorBuffer != IntPtr.Zero) ReleaseLandImages();
+            CacheLandInactive(in f, format);
             return;
         }
         try
@@ -89,7 +108,18 @@ public sealed unsafe partial class Renderer
             LandClipInactiveReason = _landFailure;
             _landClipFrame = false;
             ReleaseLandImages();
+            CacheLandInactive(in f, format);
         }
+    }
+
+    void CacheLandInactive(in FrameInput f, SDL_GPUTextureFormat format)
+    {
+        _landInactiveCached = true;
+        _landPreparedFormat = format;
+        _landPreparedDepth = f.Uniforms.DepthModel;
+        _landPreparedSamples = f.LandClipSamples;
+        _landPreparedHostReason = f.LandClipHostReason;
+        _landPreparedHostTarget = f.LandSurfaceTarget;
     }
 
     void EnsureLandShaders()
@@ -110,6 +140,21 @@ public sealed unsafe partial class Renderer
         RenderDiagnostics.Add(DiagMetric.BufferUploadCalls, 1);
     }
 
+    void BindLandResources(ref FrameInput f, IntPtr pass, bool sampleSurface)
+    {
+        Span<IntPtr> anchors = stackalloc IntPtr[1] { _landAnchorBuffer };
+        SDL_BindGPUVertexStorageBuffers(pass, 3, anchors, 1);
+        PushLandUniforms(ref f, pass);
+        if (sampleSurface)
+        {
+            Span<SDL_GPUTextureSamplerBinding> surface = stackalloc SDL_GPUTextureSamplerBinding[1]
+            {
+                new() { texture = _landSurface, sampler = _samplerPoint }
+            };
+            SDL_BindGPUFragmentSamplers(pass, 3, surface, 1);
+        }
+    }
+
     void PushLandUniforms(ref FrameInput f, IntPtr pass)
     {
         var u = new LandUniforms { DynamicFirst = f.DynamicFirst, Pass = _landPass, CameraQ = f.Uniforms.CamPxY / 22f, DynamicCount = (uint)f.DynamicCount };
@@ -127,6 +172,7 @@ public sealed unsafe partial class Renderer
             LandClipInactiveReason = _landFailure;
             _landClipFrame = false;
             ReleaseLandImages();
+            CacheLandInactive(in f, format);
         }
     }
 

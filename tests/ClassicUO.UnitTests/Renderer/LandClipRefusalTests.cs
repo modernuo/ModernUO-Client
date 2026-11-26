@@ -1,0 +1,142 @@
+using System;
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using ClassicUO.Game.Scenes;
+using ClassicUO.Renderer;
+using ClassicUO.UnitTests.Network.Packets;
+using ClassicUO.UnitTests.Game.Scenes;
+using Xunit;
+using Microsoft.Xna.Framework.Graphics;
+
+namespace ClassicUO.UnitTests.Renderer;
+
+[Collection(nameof(DepthModelSwitchCollection))]
+public class LandClipRefusalTests
+{
+    [Theory]
+    [InlineData("Depth-stencil renderbuffer creation failed! Error Code: 8007000E", true)]
+    [InlineData("Depth-stencil renderbuffer RT view creation failed! Error Code: 8007000E", true)]
+    [InlineData("Texture2D render target creation failed! Error Code: 8007000E", true)]
+    [InlineData("Texture2D creation failed! Error Code: 887A0005", false)]
+    [InlineData("Depth-stencil renderbuffer creation failed! Error Code: 887A0006", false)]
+    public void LegacyAllocationErrorsAreRecoverableExceptDeviceLoss(string message, bool capture)
+        => Assert.Equal(capture, FnaResourceAllocation.CanCapture(message, ""));
+
+    [Theory]
+    [InlineData("D3D11")]
+    [InlineData("OpenGL")]
+    [InlineData(null)]
+    public void UnvalidatedLegacyBackendIsRefusedBeforeNativeAllocation(string backend)
+    {
+        Assert.NotNull(LandSurfaceClip.LegacyBackendReason(backend));
+        Assert.Null(LandSurfaceClip.LegacyBackendReason("SDLGPU"));
+    }
+
+    [Fact]
+    public void NeverEnabledPreparationHasNoStateWritesOrAllocations()
+    {
+        using var seam = new GameSeam();
+        var scene = (GameScene)RuntimeHelpers.GetUninitializedObject(typeof(GameScene));
+        var prepare = typeof(GameScene).GetMethod("PrepareLandClip", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        // A disabled boundary must not dereference a target or device.
+        LandSurfaceClip.OverrideForTests = false;
+        var call = prepare.CreateDelegate<Prepare>(scene);
+        try
+        {
+            call(null!, null!, false, true, null!);
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 1024; i++) call(null!, null!, false, true, null!);
+            Assert.Equal(before, GC.GetAllocatedBytesForCurrentThread());
+        }
+        finally { LandSurfaceClip.OverrideForTests = null; }
+        foreach (string field in new[] { "_landWorld", "_landSurface", "_landClipInactiveReason", "_landAllocationFailure" })
+            Assert.Null(typeof(GameScene).GetField(field, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(scene));
+        foreach (string field in new[] { "_landClipPrepared", "_landClipActive", "_gpuLandClipActive" })
+            Assert.Equal(false, typeof(GameScene).GetField(field, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(scene));
+    }
+    private delegate void Prepare(RenderTargets targets, GraphicsDevice device, bool gpu, bool supported, string reason);
+
+    [Fact]
+    public void LatchedLegacyRefusalReusesReasonAndAllocatesNothingOnLaterFrames()
+    {
+        using var seam = new GameSeam();
+        var scene = (GameScene)RuntimeHelpers.GetUninitializedObject(typeof(GameScene));
+        var targets = new RenderTargets();
+        var world = (RenderTarget2D)RuntimeHelpers.GetUninitializedObject(typeof(RenderTarget2D));
+        typeof(RenderTargets).GetField("_worldRenderTarget", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(targets, world);
+        const string refusal = "target format/allocation: refused";
+        typeof(GameScene).GetField("_landAllocationFailure", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(scene, refusal);
+        var prepare = typeof(GameScene).GetMethod("PrepareLandClip", BindingFlags.NonPublic | BindingFlags.Instance)!.CreateDelegate<Prepare>(scene);
+        var previous = LandSurfaceClip.OverrideForTests;
+        var previousDepth = DepthModel.OverrideForTests;
+        try
+        {
+            LandSurfaceClip.OverrideForTests = true; DepthModel.OverrideForTests = false;
+            prepare(targets, null!, false, true, null!);
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 1024; i++) prepare(targets, null!, false, true, null!);
+            Assert.Equal(before, GC.GetAllocatedBytesForCurrentThread());
+            Assert.Same(refusal, typeof(GameScene).GetField("_landClipInactiveReason", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(scene));
+            Assert.False(scene.LandClipActive);
+            Assert.True(LandSurfaceClip.Requested);
+        }
+        finally { LandSurfaceClip.OverrideForTests = previous; DepthModel.OverrideForTests = previousDepth; }
+    }
+
+    [Theory]
+    [InlineData("Depth-stencil renderbuffer creation failed! Error Code: 0x8007000E")]
+    [InlineData("Depth-stencil renderbuffer RT view creation failed! Error Code: 0x8007000E")]
+    public unsafe void LegacyOutOfMemoryCallbackReturnsWithoutUnmanagedUnwind(string text)
+    {
+        Assembly.Load("SDL3.Core").GetType("SDL3.SDL")!.GetMethod("SDL_ClearError")!.Invoke(null, null);
+        var callback = (delegate* unmanaged[Cdecl]<IntPtr, void>)typeof(FnaResourceAllocation)
+            .GetMethod("CaptureError", BindingFlags.NonPublic | BindingFlags.Static)!.MethodHandle.GetFunctionPointer();
+        byte[] bytes = System.Text.Encoding.UTF8.GetBytes(text + "\0");
+        using (FnaResourceAllocation.Begin())
+        {
+            fixed (byte* message = bytes) callback((IntPtr)message);
+            Assert.Equal(text, FnaResourceAllocation.Error);
+        }
+    }
+
+    [Fact]
+    public void ActiveAnchorStorageIsPooledAndReusedWithoutFrameAllocations()
+    {
+        var gpu = (GpuWorldRenderer)RuntimeHelpers.GetUninitializedObject(typeof(GpuWorldRenderer));
+        void Set(string name, object value) => typeof(GpuWorldRenderer).GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(gpu, value);
+        Set("_dynamic", new Uo.Render.SpriteInstance[16]); Set("_landClip", true);
+        gpu.StampLandAnchors(0, 2, 12);
+        var field = typeof(GpuWorldRenderer).GetField("_landAnchors", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        var buffer = (float[])field.GetValue(gpu)!;
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 1024; i++) gpu.StampLandAnchors(0, 2, 12);
+        Assert.Equal(before, GC.GetAllocatedBytesForCurrentThread());
+        Assert.Equal(12, buffer[0]); Assert.Equal(12, buffer[1]);
+        gpu.Dispose();
+        Assert.Null(field.GetValue(gpu));
+        var returned = Uo.Buffers.BufferPool.Rent<float>(16);
+        try { Assert.Same(buffer, returned); }
+        finally { Uo.Buffers.BufferPool.Return(returned); }
+    }
+
+    private delegate void PrepareGpu(in Uo.Render.Renderer.FrameInput frame);
+
+    [Fact]
+    public void RefusedGpuPreparationIsCachedAndCanTransitionOffWithoutNativeWork()
+    {
+        var renderer = (Uo.Render.Renderer)RuntimeHelpers.GetUninitializedObject(typeof(Uo.Render.Renderer));
+        var prepare = typeof(Uo.Render.Renderer).GetMethod("PrepareLandClip", BindingFlags.NonPublic | BindingFlags.Instance)!.CreateDelegate<PrepareGpu>(renderer);
+        var frame = new Uo.Render.Renderer.FrameInput { LandClip = true, Uniforms = new Uo.Render.FrameUniforms { DepthModel = 1 } };
+        prepare(in frame);
+        Assert.Equal("depth_model", renderer.LandClipInactiveReason);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 1024; i++) prepare(in frame);
+        Assert.Equal(before, GC.GetAllocatedBytesForCurrentThread());
+        Assert.False(renderer.LandClipActive);
+        frame.LandClip = false;
+        prepare(in frame);
+        Assert.Equal("disabled", renderer.LandClipInactiveReason);
+        Assert.False(renderer.LandClipActive);
+    }
+
+}

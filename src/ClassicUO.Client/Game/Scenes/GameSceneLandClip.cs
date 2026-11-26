@@ -15,16 +15,34 @@ namespace ClassicUO.Game.Scenes
         private bool _gpuLandClipActive;
         private string _landAllocationFailure;
         private string _landClipInactiveReason;
+        private bool _landClipPrepared;
+        private bool _landPreparedGpu, _landPreparedGeo, _landPreparedSupported;
+        private string _landPreparedExternalReason;
+        internal bool LandClipActive => _landClipActive;
 
         private void PrepareLandClip(RenderTargets targets, GraphicsDevice device, bool gpu = false, bool surfaceSupported = true, string externalReason = null)
         {
-#if CUO_DEVTOOLS
-            LandClipCheck.Configure();
-#endif
+            if (!LandSurfaceClip.Requested)
+            {
+                if (_landClipPrepared) DeactivateLandClip();
+                return;
+            }
             var world = targets.WorldRenderTarget;
+            bool geo = DepthModel.On;
+            if (_landClipPrepared && ReferenceEquals(world, _landWorld) && _landPreparedGpu == gpu &&
+                _landPreparedGeo == geo && _landPreparedSupported == surfaceSupported && _landPreparedExternalReason == externalReason &&
+                (_landSurface == null || !_landSurface.IsDisposed)) return;
+            _landClipPrepared = true;
+            _landPreparedGpu = gpu;
+            _landPreparedGeo = geo;
+            _landPreparedSupported = surfaceSupported;
+            _landPreparedExternalReason = externalReason;
             _landWorld = world;
-            string reason = LandSurface.InactiveReason(LandSurfaceClip.Requested, DepthModel.On,
+            string reason = LandSurface.InactiveReason(true, geo,
                 world.MultiSampleCount, world.Format == SurfaceFormat.Color && surfaceSupported);
+            if (reason == null && _landAllocationFailure != null) reason = _landAllocationFailure;
+            // Refuse before native allocation on Legacy backends without validated attachments.
+            if (reason == null && !gpu) reason = LandSurfaceClip.LegacyBackendReason(GpuInterop.GetFna3dDriverName(device));
             if (reason == null && externalReason != null) reason = externalReason;
             if (reason == null && _landAllocationFailure == null)
             {
@@ -37,7 +55,7 @@ namespace ClassicUO.Game.Scenes
                         using var allocation = FnaResourceAllocation.Begin();
                         _landSurface = new RenderTarget2D(device, world.Width, world.Height, false, SurfaceFormat.Single,
                             gpu ? DepthFormat.None : DepthFormat.Depth24, 0, RenderTargetUsage.PreserveContents);
-                        if (FnaResourceAllocation.Error != null || ((gpu || GpuInterop.GetFna3dDriverName(device) == "SDLGPU") && !GpuInterop.RenderTargetAllocationValid(_landSurface)) ||
+                        if (FnaResourceAllocation.Error != null || !GpuInterop.RenderTargetAllocationValid(_landSurface) ||
                             _landSurface.Format != SurfaceFormat.Single)
                             throw new InvalidOperationException(FnaResourceAllocation.Error ?? "unsupported R32F land target");
                     }
@@ -45,16 +63,26 @@ namespace ClassicUO.Game.Scenes
                 catch (Exception ex)
                 {
                     DisposeLandSurface();
-                    _landAllocationFailure = ex.Message;
+                    _landAllocationFailure = "target format/allocation: " + ex.Message;
                 }
             }
-            if (reason == null && _landAllocationFailure != null) reason = "target format/allocation: " + _landAllocationFailure;
+            if (reason == null && _landAllocationFailure != null) reason = _landAllocationFailure;
             _landClipInactiveReason = reason;
             _landClipActive = reason == null && !gpu;
             _gpuLandClipActive = reason == null && gpu;
             if (reason != null) DisposeLandSurface();
             if (!LandSurfaceClip.Requested) _landAllocationFailure = null;
             if (!gpu) LandSurfaceClip.Report(false, reason);
+        }
+
+        private void DeactivateLandClip()
+        {
+            DisposeLandSurface();
+            _landWorld = null;
+            _landClipActive = _gpuLandClipActive = _landClipPrepared = false;
+            _landAllocationFailure = null;
+            _landClipInactiveReason = "disabled";
+            LandSurfaceClip.Report(false, "disabled");
         }
 
         private void DisposeLandSurface()
