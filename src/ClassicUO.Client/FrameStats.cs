@@ -1128,6 +1128,7 @@ namespace ClassicUO
 
             json.Append("}");
 #if CUO_DEVTOOLS
+            ClassicUO.Rendering.Diagnostics.FrameWorkTiming.Append(sb, json, _phase[(int)FramePhase.Frame], _phase[(int)FramePhase.Present], _phase[(int)FramePhase.Update], _phase[(int)FramePhase.Draw], n, _sortScratch, On);
             if (AllocPhases)
             {
                 json.Append(",\"alloc_phases\":{");
