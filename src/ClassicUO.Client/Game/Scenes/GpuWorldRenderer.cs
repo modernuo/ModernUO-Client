@@ -329,6 +329,10 @@ namespace ClassicUO.Game.Scenes
             _droppedAtBegin = DynamicDropped;
             _dynamicCount = 0;
             _object = null;
+#if CUO_DEVTOOLS
+            // CoT ranges index this frame's dynamic span, including after teleports and art retries.
+            CotCheckDraws.Clear();
+#endif
             _geo = DepthModel.On;
             CaptureFallbacks = 0;
             UpdateWaterWobble();

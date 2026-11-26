@@ -22,6 +22,8 @@ public sealed unsafe partial class Renderer
     long _cotProbeGeneration;
     int _cotProbeCount;
 
+    public bool CotProbePending => _cotProbeFence != IntPtr.Zero;
+
     void EnsureCotProbe()
     {
         if (_cotProbePipe != IntPtr.Zero) return;

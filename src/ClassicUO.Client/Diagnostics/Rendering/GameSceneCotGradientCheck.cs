@@ -43,9 +43,17 @@ namespace ClassicUO.Game.Scenes
 
         private void OnCotGradientSubmitted(WorldRenderer world)
         {
-            if (!ReferenceEquals(_gpuWorld?.World, world)) throw new InvalidOperationException("CoT checker world changed during submit");
             _cotShadow ??= new CotShadowCheck();
-            _cotShadow.Run(this, _gpuWorld, _cotCheckMatrix, _cotCheckCamera, _cotCheckHolding || world.Pages.ArtHeld);
+            try
+            {
+                if (!ReferenceEquals(_gpuWorld?.World, world)) throw new InvalidOperationException("CoT checker world changed during submit");
+                _cotShadow.Run(this, _gpuWorld, _cotCheckMatrix, _cotCheckCamera, _cotCheckHolding || world.Pages.ArtHeld);
+            }
+            catch (Exception ex)
+            {
+                // A diagnostic failure must reject the check, never take down the client.
+                _cotShadow.RecordFault(ex);
+            }
         }
 
         // The oracle owns its alpha history. In particular it never reads the new path's AlphaHue as old state.
@@ -76,6 +84,16 @@ namespace ClassicUO.Game.Scenes
             private readonly bool[] _actualVisible = new bool[Uo.Render.Renderer.CotProbeCapacity];
             private int _candidates, _flags, _faded, _flagFaded, _overlaps, _baked, _dynamic;
 
+            public void RecordFault(Exception ex)
+            {
+                // A failed readback map can retire the fence before TryReadCotProbe returns.
+                // Keep expected samples only while their renderer still owns a pending probe.
+                if (_renderer != null) _pending = _renderer.CotProbePending;
+                _overflow++;
+                if (_overflow <= 20)
+                    Log.Warn($"[cot-gradient-check] switch={Settings.GlobalSettings.CotGradientShader} RAW checker-fault overflow={_overflow} {ex}");
+            }
+
             public void Run(GameScene scene, GpuWorldRenderer gpu, Matrix matrix, WorldCamera cam, bool holding)
             {
                 var world = gpu.World;
@@ -90,10 +108,11 @@ namespace ClassicUO.Game.Scenes
                 bool collect = !_pending && !holding;
                 if (_pending && world.Renderer.TryReadCotProbe(_rgba, out long generation, out int count))
                 {
+                    // TryReadCotProbe retired the fence even if validation below faults.
+                    _pending = false;
                     if (generation != _generation) throw new InvalidOperationException("CoT checker generation lost");
                     ReadProbe(count, generation);
                     collect = !holding;
-                    _pending = false;
                 }
                 if (collect) _count = 0;
                 _disk.Clear();
@@ -169,6 +188,11 @@ namespace ClassicUO.Game.Scenes
                         if (gpu.CotCheckDraws.TryGetValue(obj, out var range))
                         {
                             var dynamic = gpu.DynamicInstances;
+                            if (range.Start < 0 || range.End < range.Start || range.End > dynamic.Length)
+                            {
+                                _overflow++;
+                                continue;
+                            }
                             for (int n = range.Start; n < range.End; n++)
                             {
                                 if (dynamic[n].Mode == HueMode.Shadow) continue;
