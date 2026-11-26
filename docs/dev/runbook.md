@@ -554,9 +554,14 @@ report an effective-off reason and use the old path. Legacy clipping currently r
 SDL_GPU backend, where native color/depth attachments can be validated; D3D11/OpenGL are refused
 before attempting the extra target. The saved preference is retained. Allocation failures cache
 the complete reason until the switch is toggled off. Off binds no surface and uses the original
-shader entry points. No empty-candidate pass shortcut is enabled. Preparation and cleanup are
-gated at world boundaries. Value-type submission specializations select ordinary, land and
-explicitly checked loops there; inactive sprites and binds call the original methods directly.
+compiled shader programs. Regenerate the FNA effect with the bundled fxc 9.29.952.3111 and `/O3`;
+newer compilers change the original pixel programs. `LegacyShaderIdentityTests` pins the complete
+original vertex/pixel blobs, including CTAB, by technique and pass against the pre-feature hashes.
+No empty-candidate pass shortcut is enabled. The host reads the preference once at its world
+boundary, resolves refusal and carries a shared value-type submission through capture, effects,
+preview, world payload, upload and native drawing. Standalone renderers select at their own frame
+entry. A later GPU resource refusal uses ordinary submission, and FNA overlay replay follows that
+actual outcome. Inactive sprites and binds call the original methods directly.
 Ordinary batcher quad/instance/resident code, Flush and End contain no land hooks. Active
 EndLandClip performs teardown outside ordinary End. Active blend pipelines have their own cache.
 
@@ -572,11 +577,17 @@ remain device gates.
 
 Developer checker `CUO_LAND_CLIP_CHECK=1|every|N` prints `[land-clip-check]` summaries (first frame,
 then every 300 frames, every frame, or N frames respectively). Contained Conditional hooks compare
-live GPU draw ordinals/counts/uniform ranges, shader/depth/blend policy, storage/sampler arguments
+live GPU draw ordinals/counts/uniform ranges, native vertex count and first-vertex/first-instance,
+shader/depth/blend policy, storage/sampler arguments
 and anchor uploads against the same immutable frame. Exact used table/translucent/run/override
 bytes and non-land instances supplement the command reference. Legacy records emitted vertices
-before q stamping and compares actual upload slices, textures and independent object policies;
-mesh runs are compared with their source ranges. Separate land/surface/object phases require the
+before q stamping and compares actual upload slices, textures and independent object policies.
+Quad commands must draw the expected source sprites at the upload's ring-buffer destination,
+including base vertex, minimum vertex, vertex count, first index, primitive count and type. Native
+draws and observations share argument values; guards reject removing a native call or changing
+only its arguments. Executable corruption tests drop a texture-run offset, shift an inner draw
+base and delete a native draw in isolated assembly copies with managed device substitutes.
+Mesh runs are compared with their source ranges. Separate land/surface/object phases require the
 completed surface during object draws. GEO is unsupported and skips the key-mode queue invariant.
 Explicitly checked inactive Legacy frames keep real instance and resident submissions. A retained
 observer uses the existing capture hook to flush checked object boundaries; separate checked upload
