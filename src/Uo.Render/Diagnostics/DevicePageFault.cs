@@ -107,8 +107,8 @@ internal static class DevicePageFault
     internal static void Enter(PageJob job) => Plan?.Enter(job.Page, job.Path, job.Owner?.DiagnosticPageSource(job.Page));
     internal static void Workers(string status, int live) => Plan?.Workers(status, live);
     internal static void Completed(PageJob job) => Plan?.Completed(job.Page, job.Ok, job.Path, job.Owner?.DiagnosticPageSource(job.Page));
-    internal static void Evicted(PageResidency pages, int page, int replacement, int layer, string sourceFile)
-        => Plan?.Evicted(page, replacement, layer, sourceFile, pages.DiagnosticPageSource(page));
+    internal static void Evicted(PageResidency pages, int page, int replacement, int layer)
+        => Plan?.Evicted(page, replacement, layer, pages.DiagnosticPagePath(page), pages.DiagnosticPageSource(page));
     internal static void ConstructionCheckpoint()
     {
         if (Construction?.Remaining > 0)

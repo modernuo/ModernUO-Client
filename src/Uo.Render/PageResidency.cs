@@ -548,7 +548,7 @@ public sealed unsafe partial class PageResidency
                 ResidentCount--;
                 Evictions++;
 #if CUO_DEVTOOLS
-                Diagnostics.DevicePageFault.Evicted(this, old, page, layer, _paths[old]);
+                Diagnostics.DevicePageFault.Evicted(this, old, page, layer);
 #endif
             }
             long tu = System.Diagnostics.Stopwatch.GetTimestamp();
