@@ -10,14 +10,41 @@ namespace Uo.Render.Diagnostics
         static readonly bool On = Environment.GetEnvironmentVariable("CUO_GPU_ART_STARVATION_CHECK") == "1";
         static PageResidency _owner;
         static ArtDemand _reference;
-        static long _frames, _mismatches;
+        static long _frames, _mismatches, _ownerId, _lastFrame, _lastBytes;
+        static int _lastRequired, _lastReference;
+        static bool _lastOn;
+
+        static void BeginOwner(PageResidency pages)
+        {
+            if (ReferenceEquals(_owner, pages)) return;
+            Flush(_owner, "owner-change");
+            _owner = pages;
+            _reference = new ArtDemand(pages.LogicalCount);
+            _ownerId++;
+            _frames = _mismatches = 0;
+        }
+
+        [Conditional("CUO_DEVTOOLS")]
+        internal static void Flush(PageResidency pages, string reason = "dispose")
+        {
+            if (pages == null || !ReferenceEquals(_owner, pages)) return;
+            // An owner without observations has no coverage; never manufacture a zero-error pass.
+            if (_frames > 0) Summary(true, reason);
+            _owner = null;
+            _reference = null;
+            _frames = _mismatches = 0;
+        }
+
+        static void Summary(bool final, string reason)
+            => Console.Error.WriteLine($"[art-starvation-check] on={_lastOn} frames={_frames} mismatches={_mismatches} frame={_lastFrame} " +
+                $"required={_lastRequired}/{_lastReference} bytes={_lastBytes} owner={_ownerId} observations={_frames} final={final} reason={reason}");
 
         [Conditional("CUO_DEVTOOLS")]
         internal static void Observe(PageResidency pages, ChunkStore chunks, ReadOnlySpan<ChunkDraw> draws,
             ReadOnlySpan<SpriteInstance> dynamic, long frame)
         {
             if (!On) return;
-            if (!ReferenceEquals(_owner, pages)) { _owner = pages; _reference = new ArtDemand(pages.LogicalCount); }
+            BeginOwner(pages);
             _reference.BeginFrame();
             chunks.CheckDrawPages(draws, _reference);
             foreach (ref readonly var sprite in dynamic)
@@ -43,9 +70,14 @@ namespace Uo.Render.Diagnostics
                 if (_reference.Count > pages.Layers && (plan.Reason == ArtFallbackReason.None) != (fits && peakFits)) mismatch++;
                 if (plan.Reason == ArtFallbackReason.None && plan.TargetLayers > pages.Layers && (long)plan.TargetLayers * pages.ChainBytes > a.SteadyBytes) mismatch++;
             }
+            _lastOn = pages.Allowance != null;
+            _lastFrame = frame;
+            _lastRequired = pages.Demand.Count;
+            _lastReference = _reference.Count;
+            _lastBytes = pages.Demand.Count * pages.ChainBytes;
             _mismatches += mismatch;
             if (++_frames % 300 == 0 || mismatch != 0 && _mismatches < 30)
-                Console.Error.WriteLine($"[art-starvation-check] on={pages.Allowance != null} frames={_frames} mismatches={_mismatches} frame={frame} required={pages.Demand.Count}/{_reference.Count} bytes={pages.Demand.Count * pages.ChainBytes}");
+                Summary(false, "periodic");
         }
     }
 }

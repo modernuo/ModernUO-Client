@@ -638,6 +638,9 @@ public sealed unsafe partial class PageResidency
     {
         if (_disposed) return;
         _disposed = true;
+#if CUO_DEVTOOLS
+        Diagnostics.ArtStarvationCheck.Flush(this);
+#endif
         if (_staging != null) foreach (var t in _staging) if (t != IntPtr.Zero) SDL_ReleaseGPUTransferBuffer(_device, t);
         if (Texture != IntPtr.Zero) SDL_ReleaseGPUTexture(_device, Texture);
     }
