@@ -10436,3 +10436,50 @@ PowerShell before agent-rules was loaded; subsequent commands used Bash. No Mode
   shadows, fallback/lightning/aura, seams/zoom, resize/recovery, native faults, exact inactive
   pixels/commands and base/off/on allocation/GC gates. Correctness remains capped with idle wait;
   paired quiet timing remains parked. No framebuffer, driver execution or timing claim is made.
+
+
+### 2026-11-26 — land clipping fix round 2: isolate inactive submissions
+
+- Base 0f11f8430, branch bg/land-clip; code commit 44a870bfc. Finding 1's shared
+  sprite/flush/bind land checks are removed. Value-type loop specializations select ordinary,
+  land and explicitly checked submissions at world/frame boundaries, with no delegate dispatch
+  in the ordinary hot paths. Batcher2D.cs, Batcher2D.Instanced.cs and Batcher2D.Resident.cs are
+  byte-identical to pre-feature 4def78d34. Ordinary GPU DrawObject, DrawEffect, Bind and
+  BlendPipeline match their original method text after whitespace normalization.
+- Active Legacy transient groups record after mesh submission, stamp anchors across all state
+  flushes, then use separate replay entries before EndLandClip disables the technique. GPU
+  overlays borrow their existing recorder. Managed failure regressions exposed state left in
+  Additive blend and a borrowed recording's stale sprite; replay now restores in finally and
+  drops/invalidates either failed recording. Round 1 caster-shadow anchors, refusal caching,
+  pooled growth, shaders and checker containment remain.
+- Kept real checked instance/resident submissions: a retained observer uses the existing capture
+  hook, preserves prior capture policy and restores it at object boundaries. Separate checked
+  upload/binding entries observe actual arguments; aura/effect/lightning flush before blend
+  restoration. Cached fallbacks carry their own identities; unanchored gumps/weather/selection
+  use emission-segment state. The initial quads-only checker baseline was rejected during review.
+- Verification before commits: final focused run 1,003 passed / 6 pre-existing skips / 0 failed;
+  includes inactive IL guards, zero-allocation loops, both replay failures, observer eligibility,
+  source-segment state, 52 essential-hook mutation roles, dynamic/instance/resident regressions,
+  native-refusal helpers, release diagnostics and shader checks. Release CuoDevTools=true build:
+  0 warnings / 0 errors; false: 31 warnings / 0 errors. All commands use agentnice and the 8 GiB cap.
+  Optimized .NET 11 x64 JIT inspection (2 passing tests) confirms inactive capture calls original
+  DrawObject directly, without land state tests or delegate calls. No timing was measured.
+  Full ClassicUO.UnitTests runs ONCE after the final docs commit; exact tested HEAD and result are
+  recorded afterward in the coordinator state's plans/land-clip-fix2-report.md, without changing
+  the tested branch. Evidence folder is scratch/land-clip-fix2.
+- Accepted costs: active Legacy retains two vertex/texture queues and two segment lists. Estimated
+  total queue storage is 400 B per peak recorded sprite across both queues: 9.54 MiB at 25,000,
+  50 MiB at 131,072, before rounding/headers. Incremental cost depends on the original queue's
+  peak; queues remain cached after disabling the switch. State capture/replay adds active CPU
+  work. No gameplay allocation or paired timing acceptance is claimed. This buys unchanged
+  inactive flush/instance/resident code; revisit direct active metadata submission after parity.
+  Existing target/anchor estimates remain unchanged. Checker observers are retained and allocate
+  nothing across the tested 1,024 observe/restore pairs; checking may split batches and stays off
+  for performance acceptance.
+- Remaining: consolidated device/pixel/NativeAOT refusal/recovery and warmed base/off/on allocation
+  plus GC0/1/2 gates on both renderers. Quiet paired timing stays parked. No client, bench job,
+  converter/pack/shader/settings/ModernUO change, write-site regeneration, merge or push.
+- Perf opportunities (inspection only): compact land-only GPU ranges at
+  src/Uo.Render/Renderer.LandClip.cs:325 to avoid mixed-domain vertex work; a dedicated q stream
+  to recover active Legacy instance/resident upload savings; reduce retained recording queues
+  and segment replay at src/ClassicUO.Renderer/Batcher2D.LandClip.cs:17 after parity validation.
