@@ -231,8 +231,12 @@ namespace ClassicUO.Game
                     Client.Game.UO.FileManager.Gumps.TryGetSize(i.AnimGraphic, out int w, out int h);
                     var bounds = new Rectangle(posX - (w >> 1), posY - h, w, h);
                     // Lightning remains a batcher gump on both worlds, with the batcher's inclusive tie.
-                    _lightning.Depth = EffectMobileOrder.Resolve(bounds, _lightning.Depth, i.X, OrderFrame.Strips,
-                        OrderFrame.Scenery, EffectMobileOrder.On, false, OrderFrame.CameraKey).Depth;
+                    var result = EffectMobileOrder.Resolve(bounds, _lightning.Depth, i.X, OrderFrame.Strips,
+                        OrderFrame.Scenery, EffectMobileOrder.On, false, OrderFrame.CameraKey);
+                    _lightning.Depth = result.Depth;
+#if CUO_DEVTOOLS
+                    ClassicUO.OrderDiagnostics.OrderInvariantCheck.Observe(OrderFrame, bounds, depth + .5f, result, in i, lightning: true);
+#endif
                 }
                 HasLightning = true;
 
@@ -243,7 +247,7 @@ namespace ClassicUO.Game
             {
                 // DragEffect.Draw: View.DrawStatic at the offset position, plain hue, no source depth
                 Art(i.AnimGraphic, posX - ((int)i.OffsetX + 22), posY - ((int)-i.OffsetY + 22), ShaderHueTranslator.GetHueVector(hue), depth, i.X,
-                    0f, i.Blend, false);
+                    0f, i.Blend, false, in i);
 
                 if (!MissingArt && i.TileLight && i.Source != null)
                 {
@@ -269,7 +273,7 @@ namespace ClassicUO.Game
                 depth = i.SourceDepth;
             }
 
-            Art(i.AnimGraphic, posX, posY, hueVec, depth, i.X, i.Angle, i.Blend, true);
+            Art(i.AnimGraphic, posX, posY, hueVec, depth, i.X, i.Angle, i.Blend, true, in i);
 
             if (!MissingArt && i.TileLight && i.Source != null)
             {
@@ -283,7 +287,7 @@ namespace ClassicUO.Game
 
         // View.DrawStaticRotated / View.DrawStatic: the art graphic (no animated-art offset) at (x, y) less the art entry's
         // draw offset, which the view stores on the entry
-        private void Art(ushort graphic, int x, int y, Vector3 hue, float depth, ushort objX, float rotation, GraphicEffectBlendMode blend, bool rotated)
+        private void Art(ushort graphic, int x, int y, Vector3 hue, float depth, ushort objX, float rotation, GraphicEffectBlendMode blend, bool rotated, in EffectSpriteInput input)
         {
             ArtLoader arts = Arts;
             uint idx = (uint)graphic + 0x4000;
@@ -328,6 +332,9 @@ namespace ClassicUO.Game
                 var result = OrderFrame.Apply(bounds, _sprite.Sprite.Depth, objX);
                 _sprite.Sprite.Depth = result.Depth;
                 if (OrderFrame.Gpu) _sprite.OrderedKey = result.Key;
+#if CUO_DEVTOOLS
+                ClassicUO.OrderDiagnostics.OrderInvariantCheck.Observe(OrderFrame, bounds, depth + .5f, result, in input);
+#endif
             }
         }
 

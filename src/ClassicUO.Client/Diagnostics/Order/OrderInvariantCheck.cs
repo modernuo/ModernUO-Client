@@ -1,0 +1,136 @@
+#if CUO_DEVTOOLS
+// Checks mobile-strip/effect splits, outside-endpoint scenery crossings and renderer verdict parity.
+// Controls (read once): CUO_ORDER_CHECK / CUO_EFFECT_MOBILE_CHECK / CUO_EFFECT_SPLIT_DETECT=1.
+// Lifetime: LONG-LIVED; retained submitted-geometry invariants. Other categories await real pieces.
+using System;
+using System.Diagnostics;
+using System.Text;
+using ClassicUO.Game;
+using ClassicUO.Ecs;
+using ClassicUO.Game.Data;
+using ClassicUO.Game.GameObjects;
+using ClassicUO.Game.Scenes;
+using ClassicUO.Utility.Logging;
+using Microsoft.Xna.Framework;
+
+namespace ClassicUO.OrderDiagnostics;
+
+internal static class OrderInvariantCheck
+{
+    internal static readonly bool On = Environment.GetEnvironmentVariable("CUO_ORDER_CHECK") == "1"
+        || Environment.GetEnvironmentVariable("CUO_EFFECT_MOBILE_CHECK") == "1"
+        || Environment.GetEnvironmentVariable("CUO_EFFECT_SPLIT_DETECT") == "1";
+
+    // Fixed storage bounds retained memory and logging; no dictionaries/strings on unsampled pairs.
+    private struct Counts
+    {
+        internal int Mount, Body;
+        internal bool Gpu, Enabled, Used;
+        internal long Checked, Adjusted, Conflict, Blocked, Split, Crossings, Parity;
+    }
+    private static readonly Counts[] _counts = new Counts[2048];
+    private static int _generation = -1, _ordinary, _flags;
+    private static long _nextSample, _nextSummary;
+    private static bool _sample;
+
+    [Conditional("CUO_DEVTOOLS")]
+    internal static void Observe(EffectMobileFrame frame, Rectangle bounds, float originalDepth,
+        EffectOrderResult result, in EffectSpriteInput input, bool lightning = false)
+    {
+        if (!On || frame == null) return;
+        long now = Environment.TickCount64;
+        if (_generation != frame.Generation)
+        {
+            _generation = frame.Generation;
+            _ordinary = 0;
+            _sample = now >= _nextSample;
+            if (_sample) _nextSample = now + 200;
+        }
+        bool gpu = frame.Gpu && !lightning;
+        bool enabled = EffectMobileOrder.On;
+        var opposite = EffectMobileOrder.Resolve(bounds, originalDepth, input.X, frame.Strips,
+            frame.Scenery, enabled, lightning ? false : !gpu, frame.CameraKey);
+        var original = new EffectOrderResult(originalDepth, EffectMobileOrder.Key(originalDepth, input.X, 7), EffectOrderDecision.Unchanged);
+        foreach (Mobile mobile in frame.Mobiles)
+        {
+            int owner = unchecked((int)mobile.Serial);
+            OrderVerdict verdict = OrderInvariantRules.Evaluate(frame.Strips, owner, bounds, result, gpu, frame.CameraKey);
+            if (verdict == OrderVerdict.Disjoint) continue;
+            OrderVerdict other = OrderInvariantRules.Evaluate(frame.Strips, owner, bounds, opposite, lightning ? false : !gpu, frame.CameraKey);
+            int crossings = OrderInvariantRules.Crossings(frame.Strips, frame.Scenery, owner, bounds, original, result, gpu, frame.CameraKey);
+            bool parity = !lightning && OrderInvariantRules.ParityMismatch(frame.Strips, owner, bounds, result, opposite, gpu, frame.CameraKey);
+            Item mount = mobile.FindItemByLayer(Layer.Mount);
+            int mountId = mount?.Graphic ?? 0;
+            int body = Body(mobile, mountId);
+            ref Counts count = ref Counter(mountId, body, gpu, enabled);
+            count.Checked++;
+            count.Adjusted += result.Decision == EffectOrderDecision.Adjusted ? 1 : 0;
+            count.Conflict += result.Decision == EffectOrderDecision.MultiMobileConflict ? 1 : 0;
+            count.Blocked += result.Decision == EffectOrderDecision.ClampBlocked ? 1 : 0;
+            count.Split += verdict == OrderVerdict.Split ? 1 : 0;
+            count.Crossings += crossings;
+            count.Parity += parity ? 1 : 0;
+            bool flagged = verdict == OrderVerdict.Split || crossings != 0 || parity
+                || result.Decision is EffectOrderDecision.ClampBlocked or EffectOrderDecision.MultiMobileConflict;
+            if (_sample && _ordinary++ < 64)
+                Log.Info($"[order-check] renderer={(gpu ? "Gpu" : "Legacy")} switch={enabled} mount={mountId} body={body} rider_body={mobile.Graphic} facing={(byte)mobile.Direction & 7} mobile_x={mobile.X} mobile_y={mobile.Y} mobile_z={mobile.Z} effect_x={input.X} effect_y={input.Y} effect_z={input.Z} graphic=0x{input.Graphic:X4} frame=0x{input.AnimGraphic:X4} blend={input.Blend} checked=1 adjusted={(result.Decision == EffectOrderDecision.Adjusted ? 1 : 0)} conflict={(result.Decision == EffectOrderDecision.MultiMobileConflict ? 1 : 0)} clamp_blocked={(result.Decision == EffectOrderDecision.ClampBlocked ? 1 : 0)} split={(verdict == OrderVerdict.Split ? 1 : 0)} crossings={crossings} parity={(parity ? 1 : 0)}");
+            if (flagged && _flags++ < 64)
+                Detail(frame, mobile, bounds, originalDepth, result, input, gpu, enabled, verdict, other, crossings);
+        }
+        if (now >= _nextSummary)
+        {
+            _nextSummary = now + 2000;
+            foreach (ref readonly Counts c in _counts.AsSpan())
+                if (c.Used)
+                    Log.Info($"[order-check-summary] renderer={(c.Gpu ? "Gpu" : "Legacy")} switch={c.Enabled} mount={c.Mount} body={c.Body} checked={c.Checked} adjusted={c.Adjusted} conflict={c.Conflict} clamp_blocked={c.Blocked} split={c.Split} crossings={c.Crossings} parity={c.Parity}");
+        }
+    }
+
+    private static int Body(Mobile mobile, int mount)
+    {
+        if (mount != 0 && MobileEntityLookup.TryGet(mobile, out var entity))
+            return EcsRead.Get<AnimationState>(entity).MountBody;
+        return mobile.Graphic;
+    }
+
+    private static ref Counts Counter(int mount, int body, bool gpu, bool enabled)
+    {
+        int slot = (int)((uint)HashCode.Combine(mount, body, gpu, enabled) % (uint)(_counts.Length - 1));
+        for (int n = 0; n < _counts.Length - 1; n++)
+        {
+            ref Counts c = ref _counts[slot];
+            if (!c.Used)
+            {
+                c = new Counts { Used = true, Mount = mount, Body = body, Gpu = gpu, Enabled = enabled };
+                return ref c;
+            }
+            if (c.Mount == mount && c.Body == body && c.Gpu == gpu && c.Enabled == enabled) return ref c;
+            slot = (slot + 1) % (_counts.Length - 1);
+        }
+        // Explicit overflow bucket, never attribute an exhausted table to an unrelated mount.
+        _counts[^1].Used = true;
+        _counts[^1].Mount = -1;
+        return ref _counts[^1];
+    }
+
+    private static void Detail(EffectMobileFrame frame, Mobile mobile, Rectangle bounds, float depth,
+        EffectOrderResult result, in EffectSpriteInput input, bool gpu, bool enabled,
+        OrderVerdict verdict, OrderVerdict other, int crossings)
+    {
+        var text = new StringBuilder(512);
+        text.Append($"renderer={(gpu ? "Gpu" : "Legacy")} switch={enabled} serial={mobile.Serial} mount={mobile.FindItemByLayer(Layer.Mount)?.Graphic ?? 0} body={Body(mobile, mobile.FindItemByLayer(Layer.Mount)?.Graphic ?? 0)} rider_body={mobile.Graphic} facing={(byte)mobile.Direction & 7} mobile=({mobile.X},{mobile.Y},{mobile.Z}) effect=({input.X},{input.Y},{input.Z}) graphic=0x{input.Graphic:X4} frame=0x{input.AnimGraphic:X4} blend={input.Blend} kind={input.Kind} angle={input.Angle} E={depth:R} adjusted_E={result.Depth:R} key={result.Key} decision={result.Decision} verdict={verdict} other_renderer_verdict={other} crossings={crossings} strips=");
+        int written = 0;
+        foreach (ref readonly var strip in frame.Strips)
+        {
+            if (strip.Owner != unchecked((int)mobile.Serial) || !bounds.Intersects(strip.Bounds)) continue;
+            text.Append($"[{strip.Depth:R},x={strip.TileX},rank={strip.Rank},M={strip.Anchor:R},pass={EffectMobileOrder.Passes(result, strip, gpu, frame.CameraKey)}]");
+            if (++written == 64) { text.Append("...bounded"); break; }
+        }
+        Report(OrderCategory.MobileStrips, OrderPartner.Effect, "uniform_effect_order", text.ToString());
+    }
+
+    // Future categories must name the specific intended split; an allow-list never suppresses counts.
+    internal static void Report(OrderCategory category, OrderPartner partner, string rule, string detail) =>
+        Log.Info($"[order-check-flag] category={category} partner={partner} rule={rule} allowed={OrderInvariantRules.IsAllowed(category, partner, rule)} {detail}");
+}
+#endif

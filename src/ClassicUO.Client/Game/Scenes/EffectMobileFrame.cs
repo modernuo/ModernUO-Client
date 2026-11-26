@@ -33,6 +33,9 @@ internal sealed class EffectMobileFrame
         get
         {
             bool needed = EffectMobileOrder.On;
+#if CUO_DEVTOOLS
+            needed |= ClassicUO.OrderDiagnostics.OrderInvariantCheck.On;
+#endif
             return needed && !DepthModel.On;
         }
     }
