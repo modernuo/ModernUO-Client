@@ -126,7 +126,16 @@ public class CotOracleRound3Tests
         obj.InChunkMesh = true;
         var method = Checker.GetMethod("CotReferenceBakedAdmission", Private);
         Assert.NotNull(method);
-        Assert.Equal(admitted, method.Invoke(Activator.CreateInstance(Checker, true), [obj, Scene(world), x, y]));
+        world.CreatePlayer(1);
+        var scene = Scene(world);
+        var checker = Activator.CreateInstance(Checker, true)!;
+        var ht = Checker.GetNestedType("History", BindingFlags.NonPublic)!;
+        var h = Activator.CreateInstance(ht)!;
+        ht.GetField("Delegated")!.SetValue(h, true);
+        ht.GetField("Scheduled")!.SetValue(h, true);
+        ht.GetField("ScheduleFrame")!.SetValue(h, 0u);
+        ((IDictionary)Field("_old").GetValue(checker)!)[obj] = h;
+        Assert.Equal(admitted, method.Invoke(checker, [obj, scene, x, y]));
     }
 
     [Theory]
@@ -153,8 +162,12 @@ public class CotOracleRound3Tests
         }
         finally { Chunk.StaticTileData = previousTiles; }
         obj.InChunkMesh = true;
+        chunk.GpuSeenFrame = 0;
+        chunk.GpuFreshSteps = 0;
         var scene = Scene(world);
         typeof(GameScene).GetField("_drawFrame", Private)!.SetValue(scene, 1u);
+        typeof(GameScene).GetField("_gpuSkipEnabled", Private)!.SetValue(scene, delegated);
+        typeof(GameScene).GetField("_gpuMouse", Private)!.SetValue(scene, new Point(10000, 10000));
         typeof(GameScene).GetField("_gpuWorld", Private)!.SetValue(scene,
             RuntimeHelpers.GetUninitializedObject(typeof(GpuWorldRenderer)));
         var checker = Activator.CreateInstance(Checker, true)!;
@@ -167,9 +180,9 @@ public class CotOracleRound3Tests
         Assert.Equal(alpha, opacity);
         byte expected = CotSelectionCheck.ReferencePassMask(admitted, gradient, false, opacity, false, false, false, translucent);
         Assert.Equal(mask, expected);
-        Assert.Equal(0, Observe(checker, admitted && gradient, expected, gradient ? (byte)255 : (byte)0, mask, mask).Pass);
+        Assert.Equal(0, SyntheticReadback(checker, admitted && gradient, expected, gradient ? (byte)255 : (byte)0, mask, mask).Pass);
         if (admitted)
-            Assert.Equal(1, Observe(checker, gradient, expected, gradient ? (byte)255 : (byte)0, mask, 0).Pass);
+            Assert.Equal(1, SyntheticReadback(checker, gradient, expected, gradient ? (byte)255 : (byte)0, mask, 0).Pass);
     }
 
     [Fact]
@@ -180,19 +193,20 @@ public class CotOracleRound3Tests
     }
 
     [Theory]
-    [InlineData(1, 3)] // flipped CotPassMatches result: wrong intrinsic mask
-    [InlineData(3, 1)] // ring submission dropped
-    [InlineData(3, 0)] // entire submission dropped
-    public void ReadbackStillRejectsWrongPassOrDroppedSubmission(byte intrinsic, byte submitted)
+    [InlineData(1, 3)] // synthetic wrong intrinsic mask
+    [InlineData(3, 1)] // synthetic missing ring bit
+    [InlineData(3, 0)] // synthetic missing whole submission
+    public void SyntheticReadbackRejectsWrongPassOrDroppedSubmission(byte intrinsic, byte submitted)
     {
         using var seam = new Network.Packets.GameSeam();
         var checker = Activator.CreateInstance(Checker, true)!;
-        var counts = Observe(checker, true, 3, 255, intrinsic, submitted);
+        var counts = SyntheticReadback(checker, true, 3, 255, intrinsic, submitted);
         Assert.Equal(1, counts.Pass);
         Assert.Equal(submitted == 0 ? 1 : 0, counts.Missing);
     }
 
-    private static CotSelectionCheck.Counts Observe(object checker, bool gradient, byte expected, byte eligibility, byte intrinsic, byte submitted)
+    // Consumer-only tests deliberately fabricate both snapshot and raw readback arrays.
+    private static CotSelectionCheck.Counts SyntheticReadback(object checker, bool gradient, byte expected, byte eligibility, byte intrinsic, byte submitted)
     {
         var counts = (CotSelectionCheck.Counts)Field("_failures").GetValue(checker)!;
         counts.Reset();
@@ -209,6 +223,51 @@ public class CotOracleRound3Tests
     }
 
     private static FieldInfo Field(string name) => Checker.GetField(name, Private)!;
+
+    [Theory]
+    [InlineData(false, 25, 0)]
+    [InlineData(false, 0, 0)]
+    [InlineData(true, 25, 0)]
+    [InlineData(true, 0, 0)]
+    [InlineData(false, 25, 1)]
+    [InlineData(false, 0, 1)]
+    [InlineData(true, 25, 1)]
+    [InlineData(true, 0, 1)]
+    [InlineData(false, 25, 2)]
+    [InlineData(false, 0, 2)]
+    [InlineData(true, 25, 2)]
+    [InlineData(true, 0, 2)]
+    public void MissingRequiredFullOrFreshWalkCannotGrantSettledBake(bool gradient, byte alpha, int phase)
+    {
+        using var seam = new Network.Packets.GameSeam();
+        var world = new World();
+        world.CreatePlayer(1);
+        var obj = Static.Create(world, 1, 0, 0);
+        obj.InChunkMesh = true;
+        var scene = Scene(world);
+        typeof(GameScene).GetField("_drawFrame", Private)!.SetValue(scene, 10u);
+        typeof(GameScene).GetField("_gpuSkipEnabled", Private)!.SetValue(scene, phase != 0);
+        typeof(GameScene).GetField("_gpuFullSteps", Private)!.SetValue(scene, phase == 1 ? 12 : 0);
+        var chunk = Chunk.Create(world, 0, 0);
+        var tiles = Chunk.StaticTileData;
+        try { Chunk.StaticTileData = seam.Game.UO.FileManager.TileData.StaticData; chunk.AddGameObject(obj, 0, 0); }
+        finally { Chunk.StaticTileData = tiles; }
+        chunk.GpuSeenFrame = 9;
+        chunk.GpuFreshSteps = phase == 2 ? 12 : 0;
+        var checker = Activator.CreateInstance(Checker, true)!;
+        var histories = (IDictionary)Field("_old").GetValue(checker)!;
+        var ht = Checker.GetNestedType("History", BindingFlags.NonPublic)!;
+        object h = Activator.CreateInstance(ht)!;
+        ht.GetField("Incarnation")!.SetValue(h, obj.Incarnation);
+        ht.GetField("Last")!.SetValue(h, 10u);
+        ht.GetField("Opacity")!.SetValue(h, new CotSelectionCheck.OpacityHistory { FadeAlpha = alpha, Opacity = alpha });
+        histories[obj] = h;
+        Field("_historyShader").SetValue(checker, gradient);
+        Checker.GetMethod("CaptureChunk")!.Invoke(checker, [scene, chunk]);
+        // Defect: no production WalkTile invocation. Neither observation nor alpha is supplied to the oracle.
+        Assert.False((bool)Checker.GetMethod("CotReferenceBakedAdmission", Private)!.Invoke(checker, [obj, scene, -22f, -22f])!);
+        Assert.Equal(alpha, Checker.GetMethod("CotReferenceOpacity", Private)!.Invoke(checker, [obj, scene, true, false]));
+    }
 
     private static GameScene Scene(World world)
     {

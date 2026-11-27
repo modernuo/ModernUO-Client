@@ -90,6 +90,8 @@ namespace ClassicUO.Game.Scenes
             private struct History
             {
                 public uint Incarnation, Last, Admitted, Walked;
+                public uint ScheduleFrame, ScheduleChecked;
+                public bool Scheduled, Delegated, WalkRequired;
                 public bool Snap;
                 public sbyte FoliageStamp;
                 public CotSelectionCheck.OpacityHistory Opacity;
@@ -158,7 +160,7 @@ namespace ClassicUO.Game.Scenes
             {
                 int fresh = chunk.GpuSeenFrame == scene._drawFrame - 1 ? chunk.GpuFreshSteps : GPU_FADE_STEPS;
                 if (scene._gpuSkipEnabled && scene._alphaChanged &&
-                    (scene._gpuFullSteps == 1 || scene._gpuSkipActive && fresh == 1))
+                    (scene._gpuFullSteps == 1 || scene._gpuFullSteps == 0 && fresh == 1))
                     _referenceSettles.Add(chunk);
                 ulong mergeCells = ClassicUO.Game.Map.TileWalk.MergeCells(chunk);
                 for (int cell = 0; cell < 64; cell++)
@@ -175,11 +177,26 @@ namespace ClassicUO.Game.Scenes
                     h.Last = scene._drawFrame;
                     _old[obj] = h;
                 }
+                CaptureReferenceSchedule(scene, chunk, fresh);
             }
 
             public void WalkTile(GameScene scene, GameObject first, int maxZ, ClassicUO.Game.Map.Chunk chunk, bool skipBaked, bool single, bool mergeTile)
             {
-                WalkReferenceTile(scene, first, maxZ, chunk, skipBaked, single, mergeTile);
+                // Observation only: never use this invocation/skip decision to select a static's expectation.
+                bool referencePrepared = false;
+                for (var obj = ClassicUO.Game.Map.TileWalk.StartTile(first, chunk, mergeTile, single, out var walk, out var list);
+                     obj != null; obj = mergeTile ? walk.Next() : list = list?.TNext)
+                {
+                    if (_old.TryGetValue(obj, out var h))
+                    {
+                        referencePrepared |= h.Scheduled && h.ScheduleFrame == scene._drawFrame;
+                        if (skipBaked && obj.InChunkMesh && obj is Land or Static) continue;
+                        h.Walked = scene._drawFrame;
+                        _old[obj] = h;
+                    }
+                }
+                if (!referencePrepared)
+                    WalkReferenceTile(scene, first, maxZ, chunk, skipBaked, single, mergeTile);
             }
 
             public void RecordFault(Exception ex)
@@ -251,6 +268,12 @@ namespace ClassicUO.Game.Scenes
                             _names[h.Id] = $"{stable} {obj.GetType().Name}#{h.Id}/inc{h.Incarnation} chunk={chunk.X},{chunk.Y} at={obj.X},{obj.Y},{obj.Z} g={obj.Graphic:X4}";
                         }
                         h.Last = scene._drawFrame;
+                        if (obj is Static && obj.InChunkMesh && h.Scheduled && h.ScheduleFrame == scene._drawFrame && h.ScheduleChecked != scene._drawFrame)
+                        {
+                            h.ScheduleChecked = scene._drawFrame;
+                            if (h.WalkRequired != (h.Walked == scene._drawFrame))
+                                RecordFault(new InvalidOperationException($"CoT static walk participation: required={h.WalkRequired} walked={h.Walked == scene._drawFrame} delegated={h.Delegated} at={obj.X},{obj.Y},{obj.Z}"));
+                        }
                         bool hidden = obj.Z >= scene._maxZ || scene._noDrawRoofs && data.IsRoof;
                         float sx = (obj.X - obj.Y) * 22 - scene._offset.X - 22;
                         float sy = (obj.X + obj.Y) * 22 - obj.Z * 4 - scene._offset.Y - 22;

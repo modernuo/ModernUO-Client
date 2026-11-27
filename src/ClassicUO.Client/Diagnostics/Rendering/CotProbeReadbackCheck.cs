@@ -124,7 +124,7 @@ namespace ClassicUO.Game.Scenes
                 var history = _old[obj];
                 // A delegated bake did not consume the walk's raw fade history this fill.
                 // Its declared settled opacity comes from tiledata, then Gradient normalizes it.
-                if (baked && obj.InChunkMesh && history.Walked != scene._drawFrame)
+                if (baked && obj.InChunkMesh && history.Scheduled && history.ScheduleFrame == scene._drawFrame && history.Delegated)
                     return _historyShader && eligible ? (byte)255 : ((Static)obj).ItemData.IsTranslucent ? (byte)178 : (byte)255;
                 return history.Opacity.Opacity;
             }
@@ -135,8 +135,8 @@ namespace ClassicUO.Game.Scenes
                 // still gets hidden when its anchor misses the walk (including settled edge tiles).
                 if (obj is not Static st || !obj.InChunkMesh || sx < scene._minPixel.X || sx > scene._maxPixel.X
                     || sy < scene._minPixel.Y || sy > scene._maxPixel.Y) return false;
-                // A scheduled full walk owns admission, including an explicit zero-alpha rejection.
-                if (_old.TryGetValue(obj, out var history) && history.Walked == scene._drawFrame) return false;
+                // Only the independently replayed schedule grants delegation, even when the real walk is absent.
+                if (!_old.TryGetValue(obj, out var history) || !history.Scheduled || history.ScheduleFrame != scene._drawFrame || !history.Delegated) return false;
                 int top = obj.PriorityZ;
                 ref var data = ref st.ItemData;
                 if (obj.AllowedToDraw && data.Height != 255)
