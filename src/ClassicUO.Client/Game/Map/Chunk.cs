@@ -548,6 +548,8 @@ namespace ClassicUO.Game.Map
                 return;
             }
 
+            map.LoadRenderGroupBlock(X, Y, block.Land, block.Statics);
+
             int bx = X << 3;
             int by = Y << 3;
             MapObjectRecycler recycler = _world.MapRecycler;
@@ -587,6 +589,7 @@ namespace ClassicUO.Game.Map
 #if CUO_DEVTOOLS
             int cotOrdinal = 0;
 #endif
+            int renderOrdinal = 0;
             foreach (ref readonly var sb in block.Statics)
             {
                 int pos = (sb.Y << 3) + sb.X;
@@ -598,6 +601,7 @@ namespace ClassicUO.Game.Map
                 staticObject.X = (ushort)(bx + sb.X);
                 staticObject.Y = (ushort)(by + sb.Y);
                 staticObject.Z = sb.Z;
+                map.BindRenderGroupSource(staticObject, renderOrdinal++, X, Y);
                 staticObject.UpdateScreenPosition();
                 AddGameObject(staticObject, sb.X, sb.Y);
             }
@@ -917,6 +921,7 @@ namespace ClassicUO.Game.Map
             }
 
             // an evicted chunk the max-Z decision read: recompute (it requests the chunk again and recomputes on its load)
+            OwnerMap?.UnloadRenderGroupBlock(X, Y);
             OwnerMap?.NoteContentChanged(X, Y);
             OwnerMap = null;
 
@@ -1036,6 +1041,7 @@ namespace ClassicUO.Game.Map
         /// </summary>
         public void ClearForReload()
         {
+            OwnerMap?.UnloadRenderGroupBlock(X, Y);
             if (Dynamic != null && Dynamic.Count > 0)
             {
                 // T6b part 3: the list does not reach the dynamics (no recycling here, as below)
