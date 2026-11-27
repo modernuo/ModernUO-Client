@@ -89,8 +89,9 @@ internal static class EffectMobileOrder
             return multiple ? ResolveNearest(bounds, original, x, strips, scenery, gpu, camera, anchoredOwner, effectAnchor)
                 : original with { Decision = EffectOrderDecision.ClampBlocked };
 
-        uint key = keyHi == uint.MaxValue ? keyLo : keyLo == 0 ? keyHi : Math.Clamp(original.Key, keyLo, keyHi);
-        float scalar = float.IsPositiveInfinity(hi) ? lo : float.IsNegativeInfinity(lo) ? hi : Math.Clamp(depth, lo, hi);
+        // Only clamp the range validated for the active renderer; the unused range may be inverted.
+        uint key = !gpu ? original.Key : keyHi == uint.MaxValue ? keyLo : keyLo == 0 ? keyHi : Math.Clamp(original.Key, keyLo, keyHi);
+        float scalar = gpu ? depth : float.IsPositiveInfinity(hi) ? lo : float.IsNegativeInfinity(lo) ? hi : Math.Clamp(depth, lo, hi);
         float adjusted = gpu ? (MathF.Round(depth * 100f) + unchecked((int)(key >> 7) - (int)(original.Key >> 7))) / 100f : scalar;
         var result = new EffectOrderResult(adjusted, gpu ? key : Key(adjusted, x, 7), EffectOrderDecision.Adjusted);
         // Saturation can make the single key step ineffective. Never search farther outside the endpoint.

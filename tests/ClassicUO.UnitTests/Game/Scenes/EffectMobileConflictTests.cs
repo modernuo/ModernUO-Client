@@ -29,6 +29,50 @@ public class EffectMobileConflictTests
     ];
 
     [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void InvertedInactiveRangePreservesActiveClampIncludingNearestRecursion(bool gpu, bool nearest)
+    {
+        // Different anchors intentionally exercise both bounds within one owner through Resolve.
+        // Legacy: scalar [-2.99, 199.99] is feasible, but keys [4294960936, 2592038] wrap.
+        // GPU: the sole feasible key is 2592036, but scalar [200.01, 199.99] is inverted.
+        var pieces = new List<EffectOrderPiece>
+        {
+            new(Bounds, gpu ? 200 : -3, 100, gpu ? 3 : 7, 10, 199),
+            new(Bounds, 200, 100, gpu ? 5 : 7, 10, 202)
+        };
+        if (nearest)
+            // Its separate envelope makes the common active range infeasible, forcing ResolveNearest
+            // to recurse into owner 10 (nearest to the effect). That unit retains the inactive inversion.
+            pieces.Add(new(Bounds, 300, 100, 7, 20, 300, new Point(100, 0)));
+        uint camera = BakeJob.CameraDepthKey(200);
+        var result = EffectMobileOrder.Resolve(Bounds, 201, 100, pieces.ToArray(), [], true, gpu, camera);
+
+        if (nearest)
+        {
+            // The active clamp succeeds, then the existing whole-unit guard rejects its split
+            // verdict for this synthetic unit. Preserve that conflict and the original effect.
+            Assert.Equal(EffectOrderDecision.MultiMobileConflict, result.Decision);
+            Assert.Equal(201f, result.Depth);
+            Assert.Equal(2604839u, result.Key);
+            Assert.Equal(10, result.ChosenMobile);
+            Assert.Equal(10, result.BlockingMobile);
+        }
+        else
+        {
+            Assert.Equal(EffectOrderDecision.Adjusted, result.Decision);
+            Assert.Equal(gpu ? 200f : 199.99f, result.Depth);
+            Assert.Equal(gpu ? 2592036u : 2591911u, result.Key);
+            Assert.Equal(0, result.ChosenMobile);
+            Assert.Equal(0, result.BlockingMobile);
+            Assert.True(EffectMobileOrder.Passes(result, pieces[0], gpu, camera));
+            Assert.False(EffectMobileOrder.Passes(result, pieces[1], gpu, camera));
+        }
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void ExistingChosenEndpointIsStillAResolvedConflict(bool gpu)
