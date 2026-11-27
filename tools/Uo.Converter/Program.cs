@@ -66,7 +66,7 @@ for (int i = 0; i < args.Length; i++)
         case "--light-classes": lightClassesArg = args[++i]; break;
         case "--render-metadata": renderMetadataArg = args[++i]; break;
         case "--export-render-metadata":
-            try { RenderMetadataConvert.ExportDefaults(args[++i]); return 0; }
+            try { RenderSemanticConvert.ExportDefaults(args[++i]); return 0; }
             catch (Exception e) when (e is IOException or InvalidOperationException or UnauthorizedAccessException)
             { Console.Error.WriteLine(e.Message); return 1; }
         case "--export-light-classes": return ExportLightClasses(args[++i]);
@@ -113,7 +113,7 @@ for (int i = 0; i < args.Length; i++)
         case "--regions": ConvertOptions.MaxRegions = int.Parse(args[++i]); break;
         case "--bench-bc7": Bench.Bc7(args[++i]); return 0;
         default:
-            Console.WriteLine("usage: Uo.Converter [--uo <client dir>] --out <pack dir> [--client-version x.y.z.w | --cuo-settings <settings.json>] [--debug <png dir>] [--packs-root <published packs root>] [--format b5g5r5a1|rgba8|bc7] [--bc7-quality fast|balanced|bestquality] [--bc7-refine-db 28] [--raw-regions] [--raw-pages|--compress-pages] [--zstd-level 19] [--zstd-checksum] [--chunk-bytes n] [--page-size 2048] [--anim-page-size 1024] [--anim-format indexed8|page] [--indexed-mips none|b16] [--threads n] [--pages a-b] [--facets 0,1] [--regions n] [--no-maps] [--no-map-diffs] [--no-anims] [--no-gumps] [--no-fonts] [--no-cliloc] [--no-speech] [--no-sounds] [--no-music] [--raw-gumps] [--raw-text] [--text-small n] [--cliloc-compress] [--cliloc-skip ext,ext] [--no-cliloc-overrides] [--cliloc-overrides <Clilocs.txt>] [--gump-small n] [--gump-def <file>] [--gump-report] [--audio-report <pack>] [--only art,tex,hues,tiledata,data,gumps,fonts,cliloc,speech,sounds,music,skills,multimap,stringdict,loose,lightclass,maps,anims,render-items] [--render-metadata <directory>] [--export-render-metadata <directory>] [--anims-only] [--body-choices bodies.json] [--layer-rules rules.json] [--export-layer-rules rules.json] [--light-classes classes.json] [--export-light-classes classes.json] [--bodies 400,0xC8] [--verify-only]");
+            Console.WriteLine("usage: Uo.Converter [--uo <client dir>] --out <pack dir> [--client-version x.y.z.w | --cuo-settings <settings.json>] [--debug <png dir>] [--packs-root <published packs root>] [--format b5g5r5a1|rgba8|bc7] [--bc7-quality fast|balanced|bestquality] [--bc7-refine-db 28] [--raw-regions] [--raw-pages|--compress-pages] [--zstd-level 19] [--zstd-checksum] [--chunk-bytes n] [--page-size 2048] [--anim-page-size 1024] [--anim-format indexed8|page] [--indexed-mips none|b16] [--threads n] [--pages a-b] [--facets 0,1] [--regions n] [--no-maps] [--no-map-diffs] [--no-anims] [--no-gumps] [--no-fonts] [--no-cliloc] [--no-speech] [--no-sounds] [--no-music] [--raw-gumps] [--raw-text] [--text-small n] [--cliloc-compress] [--cliloc-skip ext,ext] [--no-cliloc-overrides] [--cliloc-overrides <Clilocs.txt>] [--gump-small n] [--gump-def <file>] [--gump-report] [--audio-report <pack>] [--only art,tex,hues,tiledata,data,gumps,fonts,cliloc,speech,sounds,music,skills,multimap,stringdict,loose,lightclass,maps,anims,render-items,render-statics,render-seasons] [--render-metadata <directory>] [--export-render-metadata <directory>] [--anims-only] [--body-choices bodies.json] [--layer-rules rules.json] [--export-layer-rules rules.json] [--light-classes classes.json] [--export-light-classes classes.json] [--bodies 400,0xC8] [--verify-only]");
             return 1;
     }
 }
@@ -132,19 +132,27 @@ if (outDir.Length == 0)
 }
 
 // Metadata-only commands neither load an install nor create/clear debug output. Preflight the whole input first.
-if (!readOnlyReport && only is { Count: 1 } && only.Contains("render-items"))
+if (!readOnlyReport && only is { Count: > 0 } && only.All(s => s is "render-items" or "render-statics" or "render-seasons"))
 {
     try
     {
-        var items = convert || renderMetadataArg != null ? RenderMetadataConvert.PrepareItems(renderMetadataArg) : null;
-        if (convert) RenderMetadataConvert.BuildItems(outDir, items!);
-        RenderMetadataConvert.VerifyItems(outDir, items);
-        Console.WriteLine("render-items: verified");
+        var tables = convert || renderMetadataArg != null
+            ? only.Order(StringComparer.Ordinal).Select(stage => RenderSemanticConvert.Prepare(stage, renderMetadataArg)).ToArray()
+            : Array.Empty<RenderMetadataTable>();
+        foreach (var table in tables) RenderSemanticConvert.Validate(table);
+        if (convert) RenderSemanticConvert.Build(outDir, tables);
+        foreach (var stage in only)
+        {
+            var family = stage switch { "render-items" => RenderMetadataFamily.Items, "render-statics" => RenderMetadataFamily.Statics, _ => RenderMetadataFamily.Seasons };
+            RenderSemanticConvert.Verify(outDir, family, tables.FirstOrDefault(t => t.Family == family));
+            Console.WriteLine($"{stage}: verified");
+        }
         return 0;
     }
     catch (Exception e) when (e is IOException or InvalidDataException or InvalidOperationException or UnauthorizedAccessException)
     { Console.Error.WriteLine(e.Message); return 1; }
 }
+
 debugDir ??= Path.Combine(Path.GetTempPath(), "uo-converter-debug", Path.GetFileName(Path.TrimEndingDirectorySeparator(Path.GetFullPath(outDir))));
 try
 {
@@ -181,6 +189,21 @@ if (!readOnlyReport && Want("render-items") && (convert || renderMetadataArg != 
     catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException)
     { Console.Error.WriteLine(e.Message); return 1; }
 }
+
+var renderSemantics = new List<RenderMetadataTable>();
+try
+{
+    if (!readOnlyReport)
+        foreach (string stage in new[] { "render-statics", "render-seasons" })
+            if (Want(stage) && (convert || renderMetadataArg != null))
+            {
+                var table = RenderSemanticConvert.Prepare(stage, renderMetadataArg);
+                RenderSemanticConvert.Validate(table);
+                renderSemantics.Add(table);
+            }
+}
+catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException)
+{ Console.Error.WriteLine(e.Message); return 1; }
 
 // T3b: the layering rules from JSON (docs/modern-client/layer-rules.md), read and checked before anything is cleared or
 // written, so a typo leaves the previous pack as it was. Also read for --verify-only (verify compares the pack's
@@ -326,6 +349,13 @@ if (convert)
         return $"{renderItems!.Rows.Length / 8} semantic rows";
     });
 
+    foreach (var table in renderSemantics)
+        Stage(RenderSemanticConvert.PathOf(table.Family), () =>
+        {
+            RenderSemanticConvert.Write(outDir, table);
+            return $"{table.Rows.Length / table.Stride} semantic rows";
+        });
+
     if (Want("art")) stats["art"] = Stage("art", () => ArtConvert.Art(fm, outDir));
     if (Want("tex")) stats["tex"] = Stage("tex", () => ArtConvert.Tex(fm, outDir));
     if (bodyPlan != null) stats["anims"] = Stage("anims", () => AnimConvert.Run(fm, outDir, bodyPlan));
@@ -418,6 +448,7 @@ if (convert)
             m.RenderMetadata.Add(RenderMetadataConvert.Describe(renderItems, RenderMetadataFile.Encode(renderItems)));
             m.RenderMetadata.Sort((a, b) => StringComparer.Ordinal.Compare(a.Path, b.Path));
         }
+        RenderSemanticConvert.AddDescriptors(m, renderSemantics);
         ManifestFileIo.Write(Path.Combine(outDir, "manifest.json"), m);
         return $"{entries.Length} files, {entries.Sum(e => e.Size) / 1048576.0:F1} MiB";
     });
@@ -430,6 +461,7 @@ Verify.LayerRulesSource = layerRulesArg;
 Verify.LightClasses = lightClasses;
 Verify.LightClassesSource = lightClassesArg;
 Verify.RenderItems = renderItems;
+Verify.RenderSemantics = renderSemantics;
 if (only == null && !sounds) Verify.Off.Add("sounds");
 if (only == null && !music) Verify.Off.Add("music");
 bool ok = Stage("verify (round-trip)", () => Verify.Run(fm, outDir, stats));
