@@ -308,7 +308,39 @@ Uo.Converter --uo <uo-install> --out <pack-out> --verify-only
 
 Tests are in `tests/Uo.Converter.Tests/`. `LegacyImportTests.cs` covers client version detection, both tile data layouts, 12- and 16-byte multi components, map patches for each family alone, signed static index entries, Trammel below 6.0, the x files being ignored, and map verification. `BodyChoicesTests.cs` covers `bodies.json` parsing, presets, remodels, extras, mount seats, corpse targets and manifest records. No Ultima Online data is committed; the tests use synthetic files, and tests that need real data read the install path from the `CUO_CLASSIC_UO` or `CUO_LEGACY_UO` environment variables.
 
-## 9. Planned, not implemented
+## 9. Rendering metadata authoring
+
+The converter accepts reviewed item facts as `<directory>/items.json`. No UO install is needed to export defaults or run the isolated metadata stage:
+
+```
+Uo.Converter --export-render-metadata <directory>
+Uo.Converter --out <new-test-pack> --only render-items --render-metadata <directory>
+Uo.Converter --out <new-test-pack> --only render-items --verify-only --render-metadata <directory>
+```
+
+Without `--render-metadata`, conversion uses the built-in mount defaults. Verify-only without JSON checks the existing table and descriptor rather than comparing custom content with the seed. With JSON it compares the actual merged input with the binary. Full conversion also writes the item table; `--only` stages preserve unrelated files and metadata descriptors. An invalid input, malformed preserved descriptor, unsupported preserved body record or unresolved dependency fails before output writes. The isolated verify command checks ordinary manifest file hashes/sizes as well as the metadata capability. Published pack roots retain the existing write protection; never convert into a published pack.
+
+```json
+{
+  "renderMetadata": 1,
+  "kind": "items",
+  "dependencies": [],
+  "records": [
+    { "graphic": "0x3EB4", "riderOffsetY": 0 },
+    { "graphic": "0x1234", "mount": { "mode": "explicit", "body": "0x00C8" } },
+    { "graphic": "0x1235", "mount": { "mode": "none" } },
+    { "graphic": "0x3E9B", "clear": ["mount", "riderOffsetY"] }
+  ]
+}
+```
+
+IDs accept decimal numbers or `0x` strings. Comments and trailing commas are accepted. All objects reject unknown/duplicate keys; row graphics must be unique within the authoring layer. Body/graphic IDs are u16, rider offsets are i8. `explicit` and `tileAnimId` require a body; `none` forbids one. Missing fields preserve built-in values, present fields replace them, and `clear` removes a built-in override so canonical/legacy fallback is visible. A field cannot be both cleared and set. Null and boolean values cannot stand in for numbers. Empty/no-op merged rows are omitted. Only the merged authoritative rows are shipped.
+
+Dependencies have the shape `{ "kind": "bodyContent", "id": 200, "sha256": "<64 hex digits>" }`; other reserved kinds are `artContent`, `profiles`, `mapRegion`. The reusable converter API accepts canonical digest providers; the CLI currently refuses these dependencies because later family owners have not yet supplied content binders. The default item mappings need none. A malformed digest, unknown kind, duplicate key or unresolved dependency fails preflight. Canonical merged JSON determines the source-set hash: UTF-8, two-space indentation, LF newlines and a final LF, with normalized hashes and sorted rows/dependencies. Authoring order, formatting, host line endings and local paths do not change binary identity.
+
+Tests: `RenderItemJsonTests`, `RenderMetadataBuildTests`, and client-side `RenderMetadataFileTests` use synthetic inputs, an independent frozen legacy mount fixture, corrupt binaries, partial pack snapshots and warmed lookup allocation checks. Client consumer integration is separate work. See [pack-format.md](pack-format.md#optional-rendering-metadata-v1) for binary layout and admission rules.
+
+## 10. Planned, not implemented
 
 - A source tree (images and tables as editable files) and a separate import step that writes it.
 - An incremental build that turns a source tree into a pack and keeps packing stable between builds.
