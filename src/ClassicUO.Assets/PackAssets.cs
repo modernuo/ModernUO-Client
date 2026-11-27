@@ -26,6 +26,9 @@ namespace ClassicUO.Assets
             Art = new PackPages(Path.Combine(root, "art"), 48 << 20);
             Tex = new PackPages(Path.Combine(root, "tex"), 8 << 20);
             Anim = new PackPages(Path.Combine(root, "anim"), 32 << 20);
+            RenderMetadata = RenderMetadataAdmission.LoadItems(root, manifest, out string reason);
+            RenderMetadataReason = reason;
+            if (reason != null) Log.Warn($"Render metadata: items disabled ({reason}); using legacy defaults");
         }
 
         public string Root { get; }
@@ -33,6 +36,8 @@ namespace ClassicUO.Assets
         public PackPages Art { get; }
         public PackPages Tex { get; }
         public PackPages Anim { get; }
+        public RenderMetadata RenderMetadata { get; }
+        public string RenderMetadataReason { get; }
 
         public string PathOf(string relative) => Path.Combine(Root, relative);
 
@@ -135,7 +140,8 @@ namespace ClassicUO.Assets
         }
 
         /// <summary>Tests: a pack folder without the files <see cref="Open"/> requires.</summary>
-        internal static PackAssets OpenForTests(string root) => new PackAssets(root, new Manifest());
+        internal static PackAssets OpenForTests(string root) => new PackAssets(root,
+            File.Exists(Path.Combine(root, "manifest.json")) ? ManifestFileIo.Read(Path.Combine(root, "manifest.json")) : new Manifest());
 
         public void Dispose()
         {
