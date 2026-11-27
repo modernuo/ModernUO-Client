@@ -350,3 +350,37 @@ Tests: `RenderItemJsonTests`, `RenderMetadataBuildTests`, and client-side `Rende
 - A shared source-tree reader library for the server and for editing tools.
 - Pack sections for skills, professions, world map images and the `Data/Client/*.txt` tables.
 - Moving more hard-coded client rules (mounts, chairs, equipment rules, field and foliage lists) into pack data.
+## Static and season render authoring (T03)
+
+`--export-render-metadata <directory>` exports `items.json`, `statics.json` and `seasons.json` without an install. `--render-metadata <directory>` supplies reviewed family inputs. `--only render-statics`, `--only render-seasons`, or a comma-separated selection of render-items/render-statics/render-seasons builds and verifies only those families without loading an install. All selected inputs/dependencies and the preserved manifest are validated before replacement. Other files and metadata descriptors are preserved. `--verify-only` checks inventory, schema, descriptors, dependencies, and supplied merged JSON against actual output. A custom input directory must contain each selected family's JSON. Full conversion writes both new families; verification admits their actual binary contents when no custom input is supplied.
+
+Both new files use `{ "renderMetadata": 1, "kind": "statics" | "seasons", "records": [...] }` with optional `dependencies` in the existing metadata dependency format. Comments, trailing commas, decimal integers and `0x` IDs are supported. Unknown/duplicate properties and keys, nulls, invalid enums, oversized files/arrays, invalid ranges and conflicting clear/explicit values fail. Record order does not affect output. Shard input overrides only present fields over converter compatibility seeds. No JSON is shipped in the binary pack or read by drawing code.
+
+Static records have `graphic`, optional `context` (`world` by default, or independent `effect`), and sparse fields:
+
+| Field | JSON value / meaning |
+|---|---|
+| classification | `none`, `cave`, `vegetation`, `rock`, `passableVegetation`, or comma-separated flags |
+| tree | `none`, `hatched`, `plain`, `impassableHatched`, `impassablePlain` |
+| field | `none`, `fire`, `paralyze`, `energy`, `poison`, `stone` (visual class only) |
+| fieldReplacement | `{ "graphic": 0, "hue": 0 }`; optional user visual replacement |
+| chair | `[direction1, direction2, direction3, direction4, y, mirrorY, drawBack]`; directions -1..7, offsets i8 |
+| lightEnabled | boolean, including explicit disable |
+| lightShape | 0..255; uses existing canonical light shapes |
+| lightColor | `{ "value": 0, "isHue": false }`; hue index or existing shader-color ID |
+| lightClass | `unlisted`, `radial`, `surface`; per-emitter exception, with shape classes still in lightclass.bin |
+| lightPoint | `[x,y]`, signed i16 pixels in untrimmed art, top-left origin, +X right/+Y down |
+| lightExtent | `[minZ,maxZ]`, signed i16 relative UO Z units, inclusive extent, min <= max |
+| facing | `none`, `x`, `y`, `both`; visual facing only |
+| cot | `default`, `eligible`, `exempt`; explicit authored override only |
+| clear | array of field names; reset to canonical drawn-art fallback |
+
+The compatibility vegetation seed uses `passableVegetation` (classification bit 8), preserving the legacy generator's condition without baking tiledata into metadata. T04 combines this policy with canonical drawn tiledata: it contributes vegetation only when IsImpassable is false. Explicit `vegetation` (bit 2) remains unconditional, including for impassable shard art; it must not be globally filtered by IsImpassable. If both bits are present, unconditional vegetation wins.
+
+The compatibility tree seed also preserves the legacy Impassable test: impassable entries select their hatched/plain stump; passable entries add vegetation. Explicit hatched/plain policies classify trees regardless of that flag. Vegetation from classification and tree policies combines by union. For overlapping candidate 0x12B6, passable art is vegetation and impassable art selects the plain tree stump without vegetation. Candidate 0x0C83 contributes vegetation only when passable, with no tree policy. CoT eligibility remains derived unless explicitly authored. Classifications and trees describe presentation, with no gameplay/collision changes.
+
+`StaticVisualFacts.Overlay` applies fields and clears atomically per field. `ResolveStatic` overlays original facts then drawn facts, skipping the second overlay for equal IDs. T09 later owns placement patches; the frozen default placement key selects none. T04 combines these authored facts with canonical drawn-art fallback and player options once for both renderers. Season replacement precedes player stump/field replacement; classification uses the final drawn identity with the documented overlay precedence.
+
+Season records have `kind` (`land`/`static`), `graphic` (original identity), `season` (spring=0/summer=1/fall=2/winter=3/desolation=4), optional `replacement`, optional `visible`, and optional `clear` containing `replacement`/`visible`. Zero is a valid explicit replacement; false is valid explicit visibility. Clear removes that field from the merged season row. Lookup never chains replacements. Legacy foliage hiding still depends on canonical foliage/movability and is not duplicated into a dense visibility seed. Future seasonal multipart membership uses group templates rather than adjacency; T03 emits no guessed groups.
+
+Compatibility defaults live in converter `RenderStaticSeed` and `RenderSeasonSeed`; independent pre-migration fixtures test all IDs in both namespaces through five seasons, chair rows and emitter mappings. No art-dependent point, extent, facing, CoT or light-class correction is seeded. Shader-color curve definitions and canonical shape classes retain their existing owners. Authored dependency declarations require canonical providers; the CLI currently refuses unresolved declarations rather than guessing signatures.
