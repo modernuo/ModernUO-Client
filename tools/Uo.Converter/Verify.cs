@@ -10,6 +10,7 @@ namespace Uo.Converter;
 public static class Verify
 {
     public static RenderMetadataTable? RenderItems;
+    public static IReadOnlyList<RenderMetadataTable> RenderSemantics = [];
     private static int _errors;
     /// <summary>--only: check just these stages (plus the manifest); null = everything.</summary>
     public static HashSet<string>? Only;
@@ -97,6 +98,12 @@ public static class Verify
         catch (Exception e) when (e is IOException or InvalidDataException) { Fail(e.Message); }
         try { RenderPlacementConvert.Verify(outDir); }
         catch (Exception e) when (e is IOException or InvalidDataException) { Fail(e.Message); }
+
+        foreach (var family in new[] { RenderMetadataFamily.Statics, RenderMetadataFamily.Seasons })
+        {
+            try { RenderSemanticConvert.Verify(outDir, family, RenderSemantics.FirstOrDefault(t => t.Family == family), verifyManifestFiles: false); }
+            catch (Exception e) when (e is IOException or InvalidDataException) { Fail(e.Message); }
+        }
 
         if (Want("anims") && File.Exists(Path.Combine(outDir, "anim", AnimTableFile.FileName)))
         {
