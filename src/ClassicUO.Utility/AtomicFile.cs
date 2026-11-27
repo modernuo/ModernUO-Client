@@ -13,7 +13,8 @@ namespace ClassicUO.Utility
     /// File access that is safe when several client instances share a file (profiles, settings, caches).
     /// Writers go to a temp file next to the target and replace the target in one rename, so a reader never sees a
     /// half-written file and a crash never leaves a truncated one. Readers open with FileShare.ReadWrite | Delete and
-    /// the writer retries its rename for a short budget (200 ms by default) while a reader (Windows) still has the old file open. Two instances saving the same file is last-writer-wins: no locking.
+    /// the writer retries its rename for a short budget (200 ms by default) while a Windows handle denies delete sharing.
+    /// Two instances saving the same file is last-writer-wins: no locking.
     /// </summary>
     public static class AtomicFile
     {
@@ -35,19 +36,59 @@ namespace ClassicUO.Utility
             where TSleeper : struct, IRetrySleeper
             where TOpen : struct, IFileOpen
         {
+            bool knownToExist = OperatingSystem.IsWindows() && open.Exists();
+            bool retrying = false;
             while (true)
             {
+                // A retry already starting beyond the deadline consumes the final attempt, including an overslept wait.
+                bool finalAttempt = retrying && clock.ElapsedMilliseconds >= budgetMs;
                 try
                 {
                     return open.Open();
                 }
-                catch (Exception e) when (IsTransient(e, path, clock.ElapsedMilliseconds, budgetMs, true) && clock.ElapsedMilliseconds < budgetMs)
+                catch (Exception e) when (!finalAttempt && IsReadTransient(e, path, clock.ElapsedMilliseconds, budgetMs, ref knownToExist, open))
                 {
-                    // another instance has the file open without sharing for a moment; a missing file, a denied one or
-                    // any other error is permanent and goes to the caller at once
-                    sleeper.Sleep((int)Math.Min(10, budgetMs - clock.ElapsedMilliseconds));
+                    long remaining = budgetMs - clock.ElapsedMilliseconds;
+                    if (remaining <= 0)
+                    {
+                        // A preempted name open can outlast the budget while its replacement is already published.
+                        // One witnessed reopen gets no sleep and no retry loop of its own; zero-budget calls stay single-shot.
+                        if (budgetMs > 0 && knownToExist && (e is FileNotFoundException || e is UnauthorizedAccessException))
+                        {
+                            return open.Open();
+                        }
+                        throw;
+                    }
+                    sleeper.Sleep((int)Math.Min(10, remaining));
+                    retrying = true;
                 }
             }
+        }
+
+        private static bool IsReadTransient<TOpen>(Exception e, string path, long elapsedMs, int budgetMs, ref bool knownToExist, TOpen open)
+            where TOpen : struct, IFileOpen
+        {
+            if (!OperatingSystem.IsWindows() || e is DirectoryNotFoundException)
+            {
+                return false;
+            }
+
+            // An overlapping name open can resolve the replaced identity (FILE_DELETED), even with POSIX rename.
+            // Keep existence evidence for this call across failed name probes; a genuinely absent file has no witness.
+            if (e is FileNotFoundException || e is UnauthorizedAccessException)
+            {
+                knownToExist = knownToExist || open.Exists() || open.HasDirectoryEntry();
+                return knownToExist && (e is FileNotFoundException ||
+                    elapsedMs < (budgetMs > DefaultReplaceBudgetMs ? budgetMs : AccessDeniedWindowMs) ||
+                    (budgetMs > 0 && elapsedMs >= budgetMs));
+            }
+
+            if (IsTransient(e, path, elapsedMs, budgetMs, true))
+            {
+                knownToExist = true; // a sharing violation also witnesses a file resolved by this open
+                return true;
+            }
+            return false;
         }
 
         /// <summary>
@@ -202,11 +243,14 @@ namespace ClassicUO.Utility
                 }
                 catch (Exception e) when (IsTransient(e, target, clock.ElapsedMilliseconds, waitMs, false) && clock.ElapsedMilliseconds < waitMs)
                 {
-                    // Windows refuses a rename over a file another instance has open, whatever its share flags; readers hold it
-                    // only while they read a small file, so it lets go in a moment (ReplaceFile would get through, but it
-                    // leaves ~RF*.TMP litter under contention)
-                    // Bound the requested sleep; scheduling and the rename itself may exceed the budget.
-                    sleeper.Sleep((int)Math.Min(Math.Min(ReplaceDelayMs * attempt, 100), waitMs - clock.ElapsedMilliseconds));
+                    // Handles denying delete sharing still block a POSIX rename. Classification can itself do I/O,
+                    // so check the remaining budget again before sleeping (a negative Sleep can wait forever).
+                    long remaining = waitMs - clock.ElapsedMilliseconds;
+                    if (remaining <= 0)
+                    {
+                        throw;
+                    }
+                    sleeper.Sleep((int)Math.Min(Math.Min(ReplaceDelayMs * attempt, 100), remaining));
                 }
             }
         }
@@ -229,6 +273,8 @@ namespace ClassicUO.Utility
         internal interface IFileOpen
         {
             FileStream Open();
+            bool Exists();
+            bool HasDirectoryEntry();
         }
 
         internal readonly struct RetryClock : IRetryClock
@@ -247,12 +293,24 @@ namespace ClassicUO.Utility
 
         private readonly struct FileMove(string temp, string target) : IFileMove
         {
-            public void Move() => File.Move(temp, target, true);
+            public void Move()
+            {
+                if (OperatingSystem.IsWindows())
+                {
+                    WindowsAtomicRename.Move(temp, target);
+                }
+                else
+                {
+                    File.Move(temp, target, true);
+                }
+            }
         }
 
         private readonly struct FileOpen(string path) : IFileOpen
         {
             public FileStream Open() => new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            public bool Exists() => File.Exists(path);
+            public bool HasDirectoryEntry() => OperatingSystem.IsWindows() && WindowsAtomicRename.HasDirectoryEntry(path);
         }
 
         // the temp is created with the default mode (umask), so a user who tightened the file (0600) would lose that on replace
