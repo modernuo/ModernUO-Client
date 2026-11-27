@@ -122,6 +122,7 @@ public class EffectMobileOrderPerformanceTests(ITestOutputHelper output)
                 void Checker()
                 {
                     // Include a sampled frame, summaries and the initial flag burst on every pass.
+                    frame.Generation++; // Include per-frame checker joins; also conservatively rebuilds the shared query.
                     ResetChecker();
                     for (int i = 0; i < results.Length; i++)
                     {
