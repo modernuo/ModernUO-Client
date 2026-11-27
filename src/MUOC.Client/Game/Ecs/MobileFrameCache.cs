@@ -82,6 +82,7 @@ namespace MUOC.Game
         public bool Geo;
         // mobile_strip_order: recorded with the near rows split (MobileStripOrder)
         public bool Strip;
+        public bool ShadowSourceParity;
         public Entry[] Entries = new Entry[8];
         public int Count;
 
