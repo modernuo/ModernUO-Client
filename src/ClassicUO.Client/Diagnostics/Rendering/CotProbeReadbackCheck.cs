@@ -107,7 +107,7 @@ namespace ClassicUO.Game.Scenes
                 return $"{_ids[n]} generation={generation} emitted_generation={_emittedGeneration} fill_generation={_fillGeneration} " +
                     $"original_graphic={c.OriginalGraphic:X4} mapped_graphic={c.MappedGraphic:X4} scalar_alpha={_expectedAlpha[n]} opacity={c.Opacity} fade_alpha={c.FadeAlpha} " +
                     $"object_alpha={c.ObjectAlpha} instance_alpha={i.Alpha} centre_alpha={_rgba[n * 4]} admitted={c.Admitted} hidden={c.Hidden} " +
-                    $"expected_force={c.Hidden && c.Opacity != 0} force={c.Force} emitted={c.Emitted} instance={c.Instance} baked={c.ReferenceBaked} " +
+                    $"expected_force={c.Hidden && c.Opacity != 0} force={c.Force} emitted={c.Emitted} instance={c.Instance} baked={c.ReferenceBaked} available={c.Available} " +
                     $"bounds={b.Left:R},{b.Top:R},{b.Right:R},{b.Bottom:R} snapped_center={b.CenterX:R},{b.CenterY:R} " +
                     $"submission_rect={b.CircleLeft},{b.CircleTop},{b.CircleRight},{b.CircleBottom} rectangle={b.SubmissionRectangle} " +
                     $"active={_probeActive} camera={_probeCamera.CenterX:R},{_probeCamera.CenterY:R},{_probeCamera.Zoom:R} " +

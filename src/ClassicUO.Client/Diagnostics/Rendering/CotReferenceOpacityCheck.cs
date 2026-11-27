@@ -24,16 +24,7 @@ namespace ClassicUO.Game.Scenes
             // histories decide each update, never DrawnFrame, submitted masks, AlphaHue or the foliage list.
             private void WalkReferenceTile(GameScene scene, GameObject first, int maxZ, Chunk chunk, bool skipBaked, bool single, bool mergeTile)
             {
-                bool gpu = scene._gpuWorld != null;
-                var bands = FillDiamond.ComputeBands(scene._offset.X, scene._offset.Y, scene._minPixel, scene._maxPixel,
-                    gpu, scene._gpuView, gpu ? FillDiamond.MaxStaticArtHeight(scene._gpuArt) : 0);
-                ulong tiles = FillDiamond.ChunkMasks(gpu, chunk.X, chunk.Y, bands, chunk.WalkZLo, chunk.WalkZHi, out _);
-                tiles = scene.WalkChunkMask(chunk, chunk.X, chunk.Y, tiles);
-                if (scene._vmRing && scene._vmWalk)
-                {
-                    ulong view = FillDiamond.ChunkMask(chunk.X, chunk.Y, scene._vmViewBounds);
-                    tiles = ViewMargin.RingTiles(tiles, view, chunk.ReachCells, chunk.Dynamic?.Cells ?? 0);
-                }
+                ulong tiles = ReferenceWalkTiles(scene, chunk);
 
                 bool active = (tiles & (1UL << first.TileCell)) != 0;
                 GameObject obj = TileWalk.StartTile(first, chunk, mergeTile, single, out var walk, out var list);

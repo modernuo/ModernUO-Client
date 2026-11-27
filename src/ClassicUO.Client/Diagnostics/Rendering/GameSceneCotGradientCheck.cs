@@ -102,7 +102,7 @@ namespace ClassicUO.Game.Scenes
                 public CotSelectionCheck.ReferenceBounds Bounds;
                 public int OriginalGraphic, MappedGraphic;
                 public byte Opacity, FadeAlpha, ObjectAlpha;
-                public bool Admitted, Hidden, Force, Emitted, ReferenceBaked;
+                public bool Admitted, Hidden, Force, Emitted, ReferenceBaked, Available;
                 public uint Instance;
             }
             // Entity hashes its mutable Serial. Pool reuse must not change a history key's hash;
@@ -302,7 +302,9 @@ namespace ClassicUO.Game.Scenes
                         if (!collect) continue;
                         bool referenceVisible = CotReferenceVisible(obj, sx, sy, scene._offset, cam, world.CotCheckUniforms,
                             out var bounds, out int mappedGraphic);
-                        bool expected = oldCandidate && referenceVisible && shader;
+                        bool available = referenceVisible && (!referenceBaked || world.CotCheckChunkReady(chunk.X, chunk.Y))
+                            && world.Pages.IsResident(Client.Game.UO.FileManager.Arts.PackSpriteEntries[mappedGraphic + 0x4000].Page);
+                        bool expected = oldCandidate && referenceVisible && available && shader;
                         if (oldCandidate) { _candidates++; if (scalar < 255) _faded++; }
 
                         SpriteInstance instance = default;
@@ -364,16 +366,16 @@ namespace ClassicUO.Game.Scenes
                         bool opacityOverride = customOpacity || preview;
                         byte referenceAlpha = customOpacity ? (byte)192 : CotReferenceOpacity(obj, scene, referenceBaked, eligible);
                         if (preview) referenceAlpha = (byte)((referenceAlpha + 1) / 2);
-                        _compareAlpha[_count] = oldCandidate && referenceVisible && shader && !opacityOverride && !CotReferenceSpectral(obj, scene);
+                        _compareAlpha[_count] = oldCandidate && referenceVisible && available && shader && !opacityOverride && !CotReferenceSpectral(obj, scene);
                         _contexts[_count] = new Context { Bounds = bounds,
                             OriginalGraphic = obj is Static original ? original.OriginalGraphic : obj.Graphic,
                             MappedGraphic = mappedGraphic, Opacity = referenceAlpha, FadeAlpha = h.Opacity.FadeAlpha, ObjectAlpha = obj.AlphaHue,
                             Admitted = accepted, Hidden = hidden, Force = force, Emitted = emitted,
-                            ReferenceBaked = referenceBaked, Instance = gi };
+                            ReferenceBaked = referenceBaked, Available = available, Instance = gi };
                         bool classicCircle = profile.UseCircleOfTransparency && profile.CircleOfTransparencyType != 1
                             && profile.CircleOfTransparencyRadius > 0 && obj.TransparentTest(scene._world.Player.Z + 5)
                             && (obj is not Static || !data.IsFoliage && !ClassicUO.Game.Data.StaticFilters.IsTree(obj.Graphic, out _));
-                        _expectedMask[_count] = CotSelectionCheck.ReferencePassMask(accepted && referenceVisible,
+                        _expectedMask[_count] = CotSelectionCheck.ReferencePassMask(accepted && referenceVisible && available,
                             expected, bounds.SubmissionRectangle, referenceAlpha, opacityOverride, CotReferenceSpectral(obj, scene), classicCircle,
                             referenceBaked && data.IsTranslucent);
                         float dx = sx - scene._cotPlayerScreenPos.X, dy = sy - 44 - scene._cotPlayerScreenPos.Y;
@@ -422,7 +424,7 @@ namespace ClassicUO.Game.Scenes
                 _intrinsicFlags = 0;
                 _alphaErrors = _rounding = _duplicates = _dropped = _overflow = 0;
                 _reportAt = now;
-                // Bound history to recently visible identities; strings allocate only when a new incarnation enters.
+                // Histories follow object lifetimes, not visibility: an off-screen static keeps its production alpha.
                 RetireHistory(scene._drawFrame);
             }
 
@@ -430,7 +432,7 @@ namespace ClassicUO.Game.Scenes
             {
                 _retired.Clear();
                 foreach (var pair in _old)
-                    if (pair.Key.IsDestroyed || pair.Key.Incarnation != pair.Value.Incarnation || frame - pair.Value.Last > 600)
+                    if (pair.Key.IsDestroyed || pair.Key.Incarnation != pair.Value.Incarnation)
                         _retired.Add(pair.Key);
                 foreach (var obj in _retired)
                 {
