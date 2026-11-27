@@ -77,22 +77,7 @@ internal sealed class ReplayValidation(ReplayHeader header, ReplayLimits limits)
                 ReplayFormat.Require(a.Kind == ReplayActionKind.AutomaticCallback
                     ? a.Origin == ReplayActionOrigin.Automatic && a.Callback != ReplayCallbackId.None && a.CauseSequence > 0
                     : a.Callback == ReplayCallbackId.None && a.Origin != ReplayActionOrigin.Automatic, "automatic callback registry");
-                if (a.Kind == ReplayActionKind.Renderer) ReplayFormat.Require(a.A is 0 or 1, "renderer");
-                if (a.Kind == ReplayActionKind.Tier) ReplayFormat.Require(a.A is >= 0 and <= 2, "tier");
-                if (a.Kind is ReplayActionKind.Setting or ReplayActionKind.Profile)
-                {
-                    ReplayFormat.Require(a.Subject < (a.Kind == ReplayActionKind.Setting ? header.Settings.Length : header.Profile.Length), "setting index");
-                    var setting = a.Kind == ReplayActionKind.Setting ? header.Settings[a.Subject] : header.Profile[a.Subject];
-                    ReplayFormat.Require(setting.Type is ReplayValueType.Text or ReplayValueType.Sha256 ? p.Length > 56 : p.Length == 56, "setting payload type");
-                    if (setting.Type == ReplayValueType.Text) ValidateUtf8(p[56..]);
-                    if (setting.Type == ReplayValueType.Sha256) ReplayFormat.Require(p.Length == 88, "setting hash size");
-                    if (setting.Type == ReplayValueType.Boolean) ReplayFormat.Require(a.A is 0 or 1, "boolean setting");
-                    if (setting.Type == ReplayValueType.FloatBits) ReplayFormat.Require(a.A is >= 0 and <= uint.MaxValue, "float bit width");
-                    if (setting.Type is ReplayValueType.Text or ReplayValueType.Sha256) ReplayFormat.Require(a.A == 0, "setting reserved value");
-                }
-                else ReplayFormat.Require(p.Length == 56 || a.Kind is ReplayActionKind.Window or ReplayActionKind.AutomaticCallback or ReplayActionKind.LocalEffect,
-                    "unexpected action data");
-                ReplayActionSchema.Validate(a, p[56..]); _causes.Add(e.Sequence); break;
+                ReplayActionSchema.Validate(a, p[56..], header); _causes.Add(e.Sequence); break;
             case ReplayEventKind.Update:
             case ReplayEventKind.DrawBoundary:
                 Size(p, 48); Phase(e, e.Kind == ReplayEventKind.Update ? ReplayPhase.BeforeUpdate : ReplayPhase.Draw);
@@ -185,20 +170,6 @@ internal sealed class ReplayValidation(ReplayHeader header, ReplayLimits limits)
             BinaryPrimitives.ReadUInt16BigEndian(bytes[1..]) == bytes.Length : bytes.Length == definition.Length, "packet framing");
     }
     internal void Complete() => ReplayFormat.Require(Events > 0 && Frames > 0 && _ended && !_active && _closed && _checkpoint == null && _nextSequence == 0, "unfinished world/frame/checkpoint");
-    private static void ValidateUtf8(ReadOnlySpan<byte> bytes)
-    {
-        ReplayFormat.Require(bytes.Length <= 4096, "action text limit");
-        try
-        {
-            int offset = 0;
-            while (offset < bytes.Length)
-            {
-                var status = Rune.DecodeFromUtf8(bytes[offset..], out var rune, out int consumed);
-                ReplayFormat.Require(status == System.Buffers.OperationStatus.Done && !Rune.IsControl(rune), "action UTF-8"); offset += consumed;
-            }
-        }
-        catch (ArgumentException ex) { throw new InvalidDataException("INVALID_INPUT: action text", ex); }
-    }
     private static void Size(ReadOnlySpan<byte> p, int length) => ReplayFormat.Require(p.Length == length, "typed payload size");
     private static void Phase(in ReplayEvent e, ReplayPhase phase) => ReplayFormat.Require(e.Phase == phase, "event phase");
     public void Dispose() => _checkpointHash.Dispose();

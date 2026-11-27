@@ -315,6 +315,118 @@ public class ReplayFormatTests
     }
 
     [Fact]
+    public void TargetWithRequiredGraphicExtensionRoundTrips()
+    {
+        var action = new ReplayAction(ReplayActionKind.Target, ReplayActionOrigin.User, ReplayCallbackId.None,
+            0, 0x1234, 1, 0x5678, 100, 200, -5);
+        AssertActionRoundTrip(action, new byte[] { 0xEF, 0xBE, 0, 0 });
+    }
+
+    public static IEnumerable<object[]> ActionExtensions()
+    {
+        yield return Case(ReplayActionKind.PredictMove, subject: 1);
+        yield return Case(ReplayActionKind.ResetMoveSequence, subject: 1);
+        yield return Case(ReplayActionKind.Turn, subject: 1);
+        yield return Case(ReplayActionKind.Camera);
+        yield return Case(ReplayActionKind.Zoom, a: 0x3f800000);
+        yield return Case(ReplayActionKind.Window, subject: 0x3f800000, a: 1, b: 1, c: 1, d: 1,
+            data: new byte[] { 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0 });
+        yield return Case(ReplayActionKind.Renderer);
+        yield return Case(ReplayActionKind.Tier);
+        yield return Case(ReplayActionKind.Target, data: new byte[4]);
+        yield return Case(ReplayActionKind.Selection);
+        yield return Case(ReplayActionKind.LocalEffect, data: new byte[24]);
+        foreach (var kind in new[] { ReplayActionKind.Profile, ReplayActionKind.Setting })
+        {
+            yield return Case(kind, type: ReplayValueType.Boolean);
+            yield return Case(kind, type: ReplayValueType.Int64);
+            yield return Case(kind, type: ReplayValueType.UInt64);
+            yield return Case(kind, type: ReplayValueType.FloatBits);
+            yield return Case(kind, data: new byte[] { (byte)'x' }, type: ReplayValueType.Text);
+            yield return Case(kind, data: new byte[32], type: ReplayValueType.Sha256);
+        }
+        yield return Case(ReplayActionKind.Feature);
+        yield return Case(ReplayActionKind.AutomaticCallback, subject: 1, callback: ReplayCallbackId.LoginDoubleClick);
+        yield return Case(ReplayActionKind.AutomaticCallback, subject: 1, callback: ReplayCallbackId.AutoOpen);
+        yield return Case(ReplayActionKind.AutomaticCallback, data: new byte[4], callback: ReplayCallbackId.TargetResponse);
+        yield return Case(ReplayActionKind.AutomaticCallback, data: new byte[4], callback: ReplayCallbackId.GumpResponse);
+    }
+
+    private static object[] Case(ReplayActionKind kind, uint subject = 0, long a = 0, long b = 0, long c = 0, long d = 0,
+        byte[] data = null, ReplayCallbackId callback = ReplayCallbackId.None, ReplayValueType type = ReplayValueType.Boolean)
+        => new object[] { new ReplayAction(kind, callback == ReplayCallbackId.None ? ReplayActionOrigin.Fixture : ReplayActionOrigin.Automatic,
+            callback, callback == ReplayCallbackId.None ? 0UL : 2UL, subject, 0, a, b, c, d), data ?? Array.Empty<byte>(), type };
+
+    [Fact]
+    public void ActionExtensionCasesCoverClosedRegistry()
+        => Assert.Equal(Enum.GetValues<ReplayActionKind>(), ActionExtensions().Select(x => ((ReplayAction)x[0]).Kind).Distinct().OrderBy(x => x));
+
+    [Theory]
+    [MemberData(nameof(ActionExtensions))]
+    public void EveryActionRoundTripsWithMinimalExtension(ReplayAction action, byte[] data, ReplayValueType type)
+        => AssertActionRoundTrip(action, data, type);
+
+    [Theory]
+    [MemberData(nameof(ActionExtensions))]
+    public void EveryActionRejectsWrongExtensionLength(ReplayAction action, byte[] data, ReplayValueType type)
+    {
+        // Text is variable length, so use its forbidden empty extension. Other schemas reject one extra byte.
+        byte[] wrong = type == ReplayValueType.Text ? Array.Empty<byte>() : data.Concat(new byte[] { 0 }).ToArray();
+        Assert.Throws<InvalidDataException>(() => ActionRecording(action, wrong, type));
+        byte[] valid = ActionRecording(action, data, type);
+        RewriteEvents(valid, events =>
+        {
+            int index = events.FindIndex(x => U16(x) == (ushort)ReplayEventKind.ClientAction);
+            byte[] e = events[index][..96].Concat(wrong).ToArray();
+            Put(e, 32, (uint)(56 + wrong.Length)); events[index] = e;
+            return events;
+        }, out var forged);
+        using var stream = new MemoryStream(forged);
+        var exception = Assert.Throws<InvalidDataException>(() => ReplayReader.Open(stream, new ReplayLimits()));
+        Assert.Contains("client action slot/extension schema", exception.Message);
+    }
+
+    private static void AssertActionRoundTrip(ReplayAction action, byte[] data, ReplayValueType type = ReplayValueType.Boolean)
+    {
+        using var stream = new MemoryStream(ActionRecording(action, data, type));
+        using var reader = ReplayReader.Open(stream, new ReplayLimits());
+        int actions = 0;
+        while (reader.ReadNext(out var e))
+        {
+            if (e.Kind != ReplayEventKind.ClientAction) continue;
+            Assert.Equal(action, e.ClientAction);
+            Assert.Equal(data, e.ClientActionData.ToArray());
+            Assert.Equal(56 + data.Length, e.Payload.Length);
+            actions++;
+        }
+        Assert.Equal(1, actions);
+        reader.ValidateComplete();
+    }
+
+    private static byte[] ActionRecording(ReplayAction action, byte[] data, ReplayValueType type)
+    {
+        var setting = new ReplaySetting("value", type, type switch
+        {
+            ReplayValueType.Boolean => "false", ReplayValueType.Text => "x", ReplayValueType.FloatBits => "00000000",
+            ReplayValueType.Sha256 => new string('0', 64), _ => "0"
+        });
+        using var stream = new MemoryStream();
+        using var writer = new ReplayWriter(stream, Header() with { Settings = new[] { setting }, Profile = new[] { setting } }, new ReplayLimits());
+        byte[] b = new byte[8192];
+        int n = ReplayPayloads.World(b, 1, 0, 0);
+        writer.Append(new(ReplayEventKind.BeginWorld, 1, 0, 1, ReplayPhase.BeforeUpdate, b.AsSpan(0, n)));
+        n = ReplayPayloads.ServerPacket(b, 1, 0, new byte[] { 0x55 });
+        writer.Append(new(ReplayEventKind.ServerPacket, 2, 0, 1, ReplayPhase.Packet, b.AsSpan(0, n)));
+        n = ReplayPayloads.ClientAction(b, action, data);
+        writer.Append(new(ReplayEventKind.ClientAction, 3, 0, 1, ReplayPhase.LocalInput, b.AsSpan(0, n)));
+        writer.Append(new(ReplayEventKind.FrameEnd, 4, 0, 1, ReplayPhase.FrameEnd, ReadOnlySpan<byte>.Empty));
+        n = ReplayPayloads.World(b, 1, 0, 0);
+        writer.Append(new(ReplayEventKind.EndWorld, 5, 0, 1, ReplayPhase.FrameEnd, b.AsSpan(0, n)));
+        writer.Complete();
+        return stream.ToArray();
+    }
+
+    [Fact]
     public void MalformedActionSlotsAreRejected()
     {
         var bytes = SyntheticRecording();
