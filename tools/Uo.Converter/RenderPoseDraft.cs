@@ -62,7 +62,7 @@ public static class RenderPoseDraft
             }
             w.WriteEndArray(); w.WriteEndObject();
         });
-        File.WriteAllText(Path.Combine(directory, "poses.draft.json"), json, new UTF8Encoding(false));
-        File.WriteAllText(Path.Combine(directory, "index.html"), html.ToString(), new UTF8Encoding(false));
+        ReplacingFile.WriteAllText(Path.Combine(directory, "poses.draft.json"), json);
+        ReplacingFile.WriteAllText(Path.Combine(directory, "index.html"), html.ToString());
     }
 }
