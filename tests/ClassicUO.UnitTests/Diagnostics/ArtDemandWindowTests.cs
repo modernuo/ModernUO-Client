@@ -1,3 +1,4 @@
+#if CUO_DEVTOOLS
 using ClassicUO.DevTools.Diagnostics.Rendering;
 using Xunit;
 
@@ -22,3 +23,4 @@ public class ArtDemandWindowTests
         Assert.Equal(0, window.StarvedFrames);
     }
 }
+#endif

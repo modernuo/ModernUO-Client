@@ -376,6 +376,46 @@ namespace ClassicUO.Game
             return keysChanged;
         }
 
+#if CUO_DEVTOOLS
+        /// <summary>Populates the frozen draw state after the advance system has rebuilt dirty slots. Leaves timers,
+        /// rendering caches and randomness for the normal draw, which can observe later target/profile changes.</summary>
+        internal static void PrepareFrozen(Mobile m, in EcsRow data)
+        {
+            ref readonly MobileInputs inp = ref data.Get<MobileInputs>();
+            ref readonly AnimationTimer t = ref data.Get<AnimationTimer>();
+            ref EquipmentSlots eq = ref data.Get<EquipmentSlots>();
+            ref AnimationState s = ref data.Get<AnimationState>();
+            AnimStateFlags f = inp.Flags;
+
+            if (m.ViewFlipped) f |= AnimStateFlags.Mirror;
+            if (t.FromServer) f |= AnimStateFlags.FromServer;
+            if (!m.IsDestroyed && m.AllowedToDraw) f |= AnimStateFlags.Visible;
+            if (MobileInputRules.IsWalking(in inp, Time.Ticks)) f |= AnimStateFlags.Walking;
+            if (eq.Mounted) f |= AnimStateFlags.Mounted;
+            if ((f & (AnimStateFlags.Dead | AnimStateFlags.Hidden)) == 0 && ProfileManager.CurrentProfile.ShadowsEnabled)
+            {
+                f |= AnimStateFlags.Shadow;
+            }
+
+            s.Flags = f;
+            s.Body = inp.Body;
+            s.ServerGroup = t.Group;
+            s.Frame = t.Frame;
+            s.NextFrameTime = (uint)t.AnimDue;
+            s.Facing = inp.Facing;
+
+            RandomHelper.State random = RandomHelper.Save();
+            try
+            {
+                Select(m, ref s, ref eq);
+            }
+            finally
+            {
+                RandomHelper.Restore(in random);
+            }
+        }
+#endif
+
         // perf-10: the frame's half of the override-hue input (the profile's flags and hues, the death screen, the player,
         // the attack target, targeting), taken at the frame's first mobile: nothing draws them while mobiles are updated
         // (profile, packets and input change them in Update). Keyed on the frame, the clock, the world and the profile.

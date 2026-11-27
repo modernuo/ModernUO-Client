@@ -420,11 +420,15 @@ namespace ClassicUO.Game
                 return true;
             }
 
+#if CUO_DEVTOOLS
             if (AnimFreeze.On)
             {
-                // anim_freeze: the idle or action frame holds (stepping above still runs)
+                // Hold the timer, but populate the draw state for new or changed mobiles too.
+                // This samples the held frame and selects the body, facing and mount without advancing.
+                MobileAnimationSystem.PrepareFrozen(mob, in row);
                 return true;
             }
+#endif
 
             AnimationTimer t = row.Get<AnimationTimer>();
             MobileInputs inp = row.Get<MobileInputs>();
