@@ -11,7 +11,7 @@ public class RenderSeasonJsonTests
     [Fact]
     public void Duplicate_keys_and_length_caps_are_rejected()
     {
-        Assert.Throws<InvalidDataException>(()=>RenderSeasonJson.Parse(new string(' ',RenderMetadataFile.MaxBytes+1)));
+        Assert.Throws<InvalidDataException>(()=>RenderSeasonJson.Parse("""{"renderMetadata":1,"kind":"seasons","records":[]}"""+new string(' ',RenderMetadataFile.MaxBytes)));
         Assert.Throws<InvalidDataException>(()=>RenderSeasonJson.Parse("""{"renderMetadata":1,"kind":"seasons","records":[{"kind":"land","graphic":0,"season":0},{"kind":"land","graphic":0,"season":0}]}"""));
     }
 

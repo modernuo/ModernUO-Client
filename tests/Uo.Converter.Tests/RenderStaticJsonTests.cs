@@ -11,7 +11,7 @@ public class RenderStaticJsonTests
     [Fact]
     public void Json_length_and_duplicate_record_caps_are_enforced()
     {
-        Assert.Throws<InvalidDataException>(() => RenderStaticJson.Parse(new string(' ', RenderMetadataFile.MaxBytes + 1)));
+        Assert.Throws<InvalidDataException>(() => RenderStaticJson.Parse("""{"renderMetadata":1,"kind":"statics","records":[]}""" + new string(' ', RenderMetadataFile.MaxBytes)));
         Assert.Throws<InvalidDataException>(() => RenderStaticJson.Parse("""{"renderMetadata":1,"kind":"statics","records":[{"graphic":0},{"graphic":0}]}"""));
         Assert.Throws<InvalidDataException>(() => RenderStaticJson.Parse("""{"renderMetadata":1,"kind":"statics","records":[],"records":[]}"""));
     }
