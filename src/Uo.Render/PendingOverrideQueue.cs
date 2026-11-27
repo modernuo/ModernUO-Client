@@ -12,10 +12,12 @@ public struct PendingOverrideQueue
     {
         public int X, Y, Z, Graphic;
         public bool IsStatic;
+        // Zero addresses all matches; positive values select one matching static (ordinal + 1).
+        public int MatchOrdinal1;
         public uint Value;
 
         /// <summary>Every field equal.</summary>
-        public readonly bool Same(in Entry o) => X == o.X && Y == o.Y && Z == o.Z && Graphic == o.Graphic && IsStatic == o.IsStatic && Value == o.Value;
+        public readonly bool Same(in Entry o) => X == o.X && Y == o.Y && Z == o.Z && Graphic == o.Graphic && IsStatic == o.IsStatic && MatchOrdinal1 == o.MatchOrdinal1 && Value == o.Value;
     }
 
     public readonly struct Mark

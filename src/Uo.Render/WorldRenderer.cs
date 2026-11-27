@@ -554,9 +554,10 @@ public sealed unsafe partial class WorldRenderer : IDisposable
     public void SetLandOverride(int x, int y, int alpha = -1, bool hidden = false, ushort highlightHue = 0, bool forceShow = false)
         => AddOverride(x, y, 0, 0, false, alpha, hidden, highlightHue, forceShow);
 
-    /// <summary>Overrides the statics at (x, y) with this graphic and z (z = int.MinValue: any z) this frame.</summary>
-    public void SetStaticOverride(int x, int y, int z, ushort graphic, int alpha = -1, bool hidden = false, ushort highlightHue = 0, bool forceShow = false)
-        => AddOverride(x, y, z, graphic, true, alpha, hidden, highlightHue, forceShow);
+    /// <summary>Overrides the statics at (x, y) with this graphic and z (z = int.MinValue: any z) this frame.
+    /// A nonnegative matchOrdinal selects one duplicate in baked order; -1 selects all matches.</summary>
+    public void SetStaticOverride(int x, int y, int z, ushort graphic, int alpha = -1, bool hidden = false, ushort highlightHue = 0, bool forceShow = false, int matchOrdinal = -1)
+        => AddOverride(x, y, z, graphic, true, alpha, hidden, highlightHue, forceShow, matchOrdinal);
 
     /// <summary>ClassicUO's roof and max-Z hiding for this frame, tested per baked instance in the shader: land with
     /// z &gt; <paramref name="maxGroundZ"/>, statics with z &gt;= <paramref name="maxZ"/>, and roofs when
@@ -685,7 +686,7 @@ public sealed unsafe partial class WorldRenderer : IDisposable
         return CotGradient.BakedEligible(inst, _cotZ, _maxZ, (_zFlags & 2) != 0, _cotGradient);
     }
 
-    void AddOverride(int x, int y, int z, int graphic, bool isStatic, int alpha, bool hidden, ushort highlightHue, bool forceShow)
+    void AddOverride(int x, int y, int z, int graphic, bool isStatic, int alpha, bool hidden, ushort highlightHue, bool forceShow, int matchOrdinal = -1)
     {
         bool keep = alpha < 0;
         if (keep && !hidden && highlightHue == 0 && !forceShow) return;
@@ -693,7 +694,7 @@ public sealed unsafe partial class WorldRenderer : IDisposable
         uint flags = (hidden || a == 0 ? OverrideEntry.Hidden : 0) | (highlightHue != 0 ? OverrideEntry.Highlight : 0)
             | (forceShow ? OverrideEntry.ForceShow : 0) | (keep ? OverrideEntry.KeepAlpha : 0);
         uint hueRow = highlightHue != 0 ? (uint)(highlightHue - 1) : 0;
-        _pending.Add(new PendingOverrideQueue.Entry { X = x, Y = y, Z = z, Graphic = graphic, IsStatic = isStatic, Value = a | flags << 8 | hueRow << 16 });
+        _pending.Add(new PendingOverrideQueue.Entry { X = x, Y = y, Z = z, Graphic = graphic, IsStatic = isStatic, MatchOrdinal1 = matchOrdinal + 1, Value = a | flags << 8 | hueRow << 16 });
     }
 
     /// <summary>A baked instance's alpha under an override value (sprite.hlsl: the override's alpha replaces the baked one
@@ -837,7 +838,7 @@ public sealed unsafe partial class WorldRenderer : IDisposable
         for (int p = 0; p < _pending.Count; p++)
         {
             ref readonly var po = ref _pending[p];
-            int n = Chunks.FindObject(po.X, po.Y, po.IsStatic, po.Z, po.Graphic, out int slot, locals);
+            int n = Chunks.FindObject(po.X, po.Y, po.IsStatic, po.Z, po.Graphic, out int slot, locals, po.MatchOrdinal1 - 1);
             if (n == 0) { OverridesMissed++; continue; }
             var cpu = Chunks.CpuInstances(slot);
             int first = Chunks.FirstInstance(slot);

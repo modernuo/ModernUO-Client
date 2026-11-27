@@ -24,6 +24,40 @@ public class ChunkMaintenanceReuseTests
         return pack;
     }
 
+    [Fact]
+    public unsafe void DuplicateSelectionSkipsOtherKeysAndDoesNotClampToOutputCapacity()
+    {
+        var previous = BakeJob.Pack;
+        try
+        {
+            var store = new ChunkStore(Pack(), null, 32);
+            var sprites = new SpriteInstance[13];
+            Array.Fill(sprites, new SpriteInstance { Whf = SpriteInstance.PackWhf(1, 1, 0) });
+            store.InjectDebugChunk(sprites, sprites.Length);
+            var map = Get<Dictionary<int, int>>(store, "_map");
+            int slot = map[-1]; map.Remove(-1); map[0] = slot;
+            Get<int[]>(store, "_key")[slot] = 0;
+            uint[] keys = Get<BakeJob[]>(store, "_job")[slot].Keys;
+            Array.Fill(keys, BakeJob.ObjectKey(36, true, 0, 0x0E75), 0, 13);
+            keys[0] = BakeJob.ObjectKey(36, false, 0, 0);
+            keys[1] = BakeJob.ObjectKey(36, true, 0, 0x0E76);
+            keys[2] = BakeJob.ObjectKey(36, true, 1, 0x0E75);
+            Span<int> locals = stackalloc int[3];
+            Assert.Equal(0, store.FindObject(4, 4, true, 0, 0x0E75, out _, locals, 9));
+            byte* mapped = stackalloc byte[1024];
+            uint offset = 0;
+            Assert.Equal(1, store.StageUploads(mapped, ref offset, 1024, 64));
+            Assert.Equal(3, store.FindObject(4, 4, true, 0, 0x0E75, out _, locals));
+            Assert.Equal(new[] { 3, 4, 5 }, locals.ToArray());
+            Assert.Equal(1, store.FindObject(4, 4, true, 0, 0x0E75, out _, locals, 0));
+            Assert.Equal(3, locals[0]);
+            Assert.Equal(1, store.FindObject(4, 4, true, 0, 0x0E75, out _, locals, 9));
+            Assert.Equal(12, locals[0]);
+            Assert.Equal(0, store.FindObject(4, 4, true, 0, 0x0E75, out _, locals, 10));
+        }
+        finally { BakeJob.Pack = previous; }
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

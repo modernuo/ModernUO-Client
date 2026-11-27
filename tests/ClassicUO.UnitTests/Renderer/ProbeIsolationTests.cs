@@ -157,6 +157,7 @@ namespace ClassicUO.UnitTests.Renderer
             c = b; c.Z++; changed.Add(c);
             c = b; c.Graphic++; changed.Add(c);
             c = b; c.IsStatic = !c.IsStatic; changed.Add(c);
+            c = b; c.MatchOrdinal1++; changed.Add(c);
             c = b; c.Value++; changed.Add(c);
 
             foreach (var e in changed)

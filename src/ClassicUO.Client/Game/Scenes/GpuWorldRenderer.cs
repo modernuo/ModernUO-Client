@@ -378,9 +378,9 @@ namespace ClassicUO.Game.Scenes
             _world.SetLandOverride(x, y, alpha, hidden, highlightHue, forceShow);
         }
 
-        public void StaticOverride(int x, int y, int z, ushort graphic, byte alpha, bool hidden, ushort highlightHue, bool forceShow = false)
+        public void StaticOverride(Static st, byte alpha, bool hidden, ushort highlightHue, bool forceShow = false)
         {
-            _world.SetStaticOverride(x, y, z, graphic, alpha, hidden, highlightHue, forceShow);
+            _world.SetStaticOverride(st.X, st.Y, st.Z, st.OriginalGraphic, alpha, hidden, highlightHue, forceShow, StaticMatchOrdinal(st));
         }
 
         /// <summary>Season land graphics (SeasonManager): the baked land uses the season's tiles. Rebakes on change.</summary>
@@ -1093,9 +1093,18 @@ namespace ClassicUO.Game.Scenes
             }
 
             // Replacing a baked static must keep its lane, including with effects OFF.
-            // Identical statics match in tile-list order; after eight matches every rank is seven.
+            Span<int> locals = stackalloc int[1];
+            var chunks = _world.Chunks;
+            int count = chunks.FindObject(st.X, st.Y, true, st.Z, st.OriginalGraphic, out int slot, locals, StaticMatchOrdinal(st));
+            return count > 0 ? (int)(chunks.CpuInstances(slot)[locals[0]].Depth & 7) : RANK_ITEM;
+        }
+
+        internal static int StaticMatchOrdinal(Static st)
+        {
+            // Duplicate statics retain tile-list order in the bake. A per-object override must use
+            // the same identity as its replacement's rank, rather than hiding its siblings too.
             int match = 0;
-            for (var prior = st.TPrevious; prior != null && match < 7; prior = prior.TPrevious)
+            for (var prior = st.TPrevious; prior != null; prior = prior.TPrevious)
             {
                 if (prior is Static s && s.OriginalGraphic == st.OriginalGraphic && s.Z == st.Z)
                 {
@@ -1103,10 +1112,7 @@ namespace ClassicUO.Game.Scenes
                 }
             }
 
-            Span<int> locals = stackalloc int[8];
-            var chunks = _world.Chunks;
-            int count = chunks.FindObject(st.X, st.Y, true, st.Z, st.OriginalGraphic, out int slot, locals);
-            return count > 0 ? (int)(chunks.CpuInstances(slot)[locals[Math.Min(match, count - 1)]].Depth & 7) : RANK_ITEM;
+            return match;
         }
 
         private static void GeoTile(ref SpriteInstance inst, GameObject obj, ref StaticTiles td) =>

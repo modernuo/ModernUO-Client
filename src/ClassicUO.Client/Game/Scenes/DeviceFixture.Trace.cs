@@ -150,29 +150,23 @@ internal static partial class DeviceFixture
     internal static void RecordGpuSubmission(WorldRenderer world, bool submitted)
     {
         if (_traceRenderer != "gpu") return;
-        Span<int> locals = stackalloc int[8];
+        Span<int> locals = stackalloc int[1];
         for (int i = 0; i < Bodies.Count; i++)
         {
             var body = (Static)Bodies[i];
-            int count = world.Chunks.FindObject(body.X, body.Y, true, body.Z, body.OriginalGraphic, out int slot, locals);
+            int count = world.Chunks.FindObject(body.X, body.Y, true, body.Z, body.OriginalGraphic, out int slot, locals, GpuWorldRenderer.StaticMatchOrdinal(body));
             int matches = 0, hidden = 0;
             if (count > 0)
             {
-                int ordinal = 0;
-                for (var previous = body.TPrevious; previous != null; previous = previous.TPrevious)
-                    if (previous is Static st && st.OriginalGraphic == body.OriginalGraphic && st.Z == body.Z) ordinal++;
-                if (ordinal < count)
-                {
-                    uint gi = (uint)(world.Chunks.FirstInstance(slot) + locals[ordinal]);
-                    // Upload staging can make a chunk searchable after this frame's draw table was built.
-                    // Count only the baked copy that the submitted table actually addresses.
-                    _traceInTable[i] = world.DeviceBakedInstanceVisible(gi);
-                    matches = _traceInTable[i] ? 1 : 0;
-                    uint value = world.DeviceOverride(gi, out bool found);
-                    hidden = matches != 0 && found && (value >> 8 & OverrideEntry.Hidden) != 0 ? 1 : 0;
-                    if (_traceBodies[i] == 0) _traceBodyKey[i] = world.Chunks.CpuInstanceAt(gi).Depth;
-                    _traceIntersects[i] = world.DeviceIntersectsView(world.Chunks.CpuInstanceAt(gi));
-                }
+                uint gi = (uint)(world.Chunks.FirstInstance(slot) + locals[0]);
+                // Upload staging can make a chunk searchable after this frame's draw table was built.
+                // Count only the baked copy that the submitted table actually addresses.
+                _traceInTable[i] = world.DeviceBakedInstanceVisible(gi);
+                matches = _traceInTable[i] ? 1 : 0;
+                uint value = world.DeviceOverride(gi, out bool found);
+                hidden = matches != 0 && found && (value >> 8 & OverrideEntry.Hidden) != 0 ? 1 : 0;
+                if (_traceBodies[i] == 0) _traceBodyKey[i] = world.Chunks.CpuInstanceAt(gi).Depth;
+                _traceIntersects[i] = world.DeviceIntersectsView(world.Chunks.CpuInstanceAt(gi));
             }
             if (_traceBodies[i] != 0)
             {
