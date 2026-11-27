@@ -358,7 +358,7 @@ Static records have `graphic`, optional `context` (`world` by default, or indepe
 
 | Field | JSON value / meaning |
 |---|---|
-| classification | `none`, `cave`, `vegetation`, `rock`, or comma-separated flags |
+| classification | `none`, `cave`, `vegetation`, `rock`, `passableVegetation`, or comma-separated flags |
 | tree | `none`, `hatched`, `plain`, `impassableHatched`, `impassablePlain` |
 | field | `none`, `fire`, `paralyze`, `energy`, `poison`, `stone` (visual class only) |
 | fieldReplacement | `{ "graphic": 0, "hue": 0 }`; optional user visual replacement |
@@ -373,7 +373,9 @@ Static records have `graphic`, optional `context` (`world` by default, or indepe
 | cot | `default`, `eligible`, `exempt`; explicit authored override only |
 | clear | array of field names; reset to canonical drawn-art fallback |
 
-The compatibility tree seed preserves the legacy Impassable test without baking tiledata into metadata: impassable entries select their hatched/plain stump; passable entries add vegetation. Explicit hatched/plain policies classify trees regardless of that flag. Existing vegetation flags combine with this result. CoT eligibility remains derived unless explicitly authored. Classifications and trees describe presentation, with no gameplay/collision changes.
+The compatibility vegetation seed uses `passableVegetation` (classification bit 8), preserving the legacy generator's condition without baking tiledata into metadata. T04 combines this policy with canonical drawn tiledata: it contributes vegetation only when IsImpassable is false. Explicit `vegetation` (bit 2) remains unconditional, including for impassable shard art; it must not be globally filtered by IsImpassable. If both bits are present, unconditional vegetation wins.
+
+The compatibility tree seed also preserves the legacy Impassable test: impassable entries select their hatched/plain stump; passable entries add vegetation. Explicit hatched/plain policies classify trees regardless of that flag. Vegetation from classification and tree policies combines by union. For overlapping candidate 0x12B6, passable art is vegetation and impassable art selects the plain tree stump without vegetation. Candidate 0x0C83 contributes vegetation only when passable, with no tree policy. CoT eligibility remains derived unless explicitly authored. Classifications and trees describe presentation, with no gameplay/collision changes.
 
 `StaticVisualFacts.Overlay` applies fields and clears atomically per field. `ResolveStatic` overlays original facts then drawn facts, skipping the second overlay for equal IDs. T09 later owns placement patches; the frozen default placement key selects none. T04 combines these authored facts with canonical drawn-art fallback and player options once for both renderers. Season replacement precedes player stump/field replacement; classification uses the final drawn identity with the documented overlay precedence.
 
