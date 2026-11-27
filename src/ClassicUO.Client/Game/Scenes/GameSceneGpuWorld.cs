@@ -448,9 +448,6 @@ namespace ClassicUO.Game.Scenes
             _gpuStaticShadows = profile.ShadowsEnabled && profile.ShadowsStatics;
             _gpuStumps = profile.TreeToStumps;
             _gpuWaterWobble = profile.AnimatedWaterEffect;
-            Point viewMin = Camera.ScreenToWorld(Point.Zero);
-            Point viewMax = Camera.ScreenToWorld(new Point(Camera.Bounds.Width, Camera.Bounds.Height));
-            _gpuView = new Rectangle(viewMin.X, viewMin.Y, viewMax.X - viewMin.X, viewMax.Y - viewMin.Y);
             gpu.BeginFrame<TSubmission>();
 #if CUO_DEVTOOLS
             ClipOrderCheck.BeginFrame(_world);
