@@ -11,7 +11,7 @@ public enum StaticVisualFields : uint
 }
 
 [Flags]
-public enum StaticClassification : byte { None = 0, Cave = 1, Vegetation = 2, Rock = 4 }
+public enum StaticClassification : byte { None = 0, Cave = 1, Vegetation = 2, Rock = 4, PassableVegetation = 8 }
 public enum TreePresentation : byte { None, Hatched, Plain, ImpassableHatched, ImpassablePlain }
 public enum FieldVisualClass : byte { None, Fire, Paralyze, Energy, Poison, Stone }
 public enum StaticFacing : byte { None, X, Y, Both }
@@ -69,7 +69,7 @@ public readonly record struct StaticVisualFacts
     internal void Validate()
     {
         if (((Fields | ClearFields) & ~StaticVisualFields.All) != 0 || (Fields & ClearFields) != 0 ||
-            (Classification & ~(StaticClassification.Cave | StaticClassification.Vegetation | StaticClassification.Rock)) != 0 ||
+            (Classification & ~(StaticClassification.Cave | StaticClassification.Vegetation | StaticClassification.Rock | StaticClassification.PassableVegetation)) != 0 ||
             !Enum.IsDefined(Tree) || !Enum.IsDefined(Field) || !Enum.IsDefined(LightClass) || !Enum.IsDefined(Facing) || !Enum.IsDefined(Cot) ||
             LightExtent.MinZ > LightExtent.MaxZ ||
             Chair.Direction1 is < -1 or > 7 || Chair.Direction2 is < -1 or > 7 ||

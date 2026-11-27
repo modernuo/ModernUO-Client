@@ -8,6 +8,20 @@ namespace ClassicUO.UnitTests.Assets;
 
 public class RenderStaticFactsTests
 {
+    [Theory]
+    [InlineData(8)]
+    [InlineData(15)]
+    public void Conditional_vegetation_flags_survive_binary_overlay_and_clear(int classification)
+    {
+        var facts = new StaticVisualFacts { Fields = StaticVisualFields.Classification, Classification = (StaticClassification)classification };
+        var table = RenderStaticFile.Read(RenderStaticFile.Table(new([new(42, RenderContext.World, facts)]), new string('a',64)));
+        Assert.Equal(facts, table.Find(42, RenderContext.World));
+        Assert.Equal(facts, new StaticVisualFacts().Overlay(facts));
+        var clear = new StaticVisualFacts { ClearFields = StaticVisualFields.Classification };
+        Assert.Equal(clear, facts.Overlay(clear));
+        Assert.Throws<InvalidDataException>(() => new RenderStaticTable([new(42, RenderContext.World, facts with { Classification = (StaticClassification)16 })]));
+    }
+
     [Fact]
     public void Every_static_field_honors_explicit_zero_and_clear_without_retaining_original_payload()
     {

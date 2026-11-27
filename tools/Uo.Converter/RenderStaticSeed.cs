@@ -195,7 +195,7 @@ public static class RenderStaticSeed
             var f = new StaticVisualFacts();
             StaticClassification classification = 0;
             if (g >= 0x53B && g <= 0x553 && g != 0x550) classification |= StaticClassification.Cave;
-            if (Vegetation.Contains((ushort)g)) classification |= StaticClassification.Vegetation;
+            if (Vegetation.Contains((ushort)g)) classification |= StaticClassification.PassableVegetation;
             if (g is 4945 or 4948 or 4950 or 4953 or 4955 or 4958 or 4959 or 4960 or 4962 || g >= 6001 && g <= 6012) classification |= StaticClassification.Rock;
             if (classification != 0) f = f with { Fields = f.Fields | StaticVisualFields.Classification, Classification = classification };
             if (Trees.Contains((ushort)g)) f = f with {Fields = f.Fields | StaticVisualFields.Tree, Tree = Plain.Contains((ushort)g) ? TreePresentation.ImpassablePlain : TreePresentation.ImpassableHatched};
