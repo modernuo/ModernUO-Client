@@ -662,5 +662,83 @@ public sealed class ReplayOfflineHostTests : IDisposable
         Assert.True(File.Exists(data));
     }
 
+    private sealed class ReviewHealthBar : ClassicUO.Game.UI.Gumps.BaseHealthBarGump
+    {
+        public ReviewHealthBar(World world) : base(world, 123u, 0u) { }
+        protected override void BuildGump() { }
+    }
+    [Fact]
+    public void Review_EndMustPreservePreviousUiModels()
+    {
+        var bar = new ReviewHealthBar(new World());
+        ClassicUO.Game.Managers.UIManager.Gumps.AddLast(bar);
+        var profile = ProfileManager.CurrentProfile;
+        _host = new ReplayOfflineHost(_world);
+        Assert.Throws<InvalidOperationException>(() => _host.Begin(Header(0x1B)));
+        Assert.Null(ReplayOfflineHost.Active);
+        Assert.Null(_seam.Game.Scene);
+        Assert.Same(profile, ProfileManager.CurrentProfile);
+        _host.End();
+        Assert.Same(bar, ClassicUO.Game.Managers.UIManager.GetGump<ReviewHealthBar>());
+        Assert.False(bar.IsDisposed);
+    }
+    [Fact]
+    public void Review_ClearFailureMustDetachOfflineScene()
+    {
+        Start(0x1B);
+        var field = typeof(World).GetField("_effectManager", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+        var previous = field.GetValue(_world);
+        var scene = _seam.Game.Scene;
+        var profile = ProfileManager.CurrentProfile;
+        field.SetValue(_world, null); // fault injection: World.Clear fails after its initial removals
+        bool leftInstalled;
+        try
+        {
+            Assert.Throws<NullReferenceException>(() => _host.End());
+            Assert.Null(ReplayOfflineHost.Active);
+            Assert.NotSame(profile, ProfileManager.CurrentProfile);
+            leftInstalled = ReferenceEquals(scene, _seam.Game.Scene) && !scene.IsDestroyed;
+        }
+        finally
+        {
+            field.SetValue(_world, previous);
+            _seam.Game.SetSceneForTests(null); // avoid executing live Unload against restored globals
+        }
+        Assert.False(leftInstalled, "End removed the offline guard but left its loaded scene installed; subsequent Dispose would run live Unload");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TeardownFailureStillResetsDispatcherAndReturnsOwnedBuffers(bool failScene)
+    {
+        var previousProfile = ProfileManager.CurrentProfile;
+        Start(0x1B);
+        Enter();
+        var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+        var owner = failScene ? (object)_seam.Game.Scene : _world;
+        var field = owner.GetType().GetField(failScene ? "_useItemQueue" : "_effectManager", flags);
+        var previous = field.GetValue(owner);
+        var buffer = (System.Collections.Generic.List<uint>)typeof(PacketHandlers).GetField("_customHouseRequests", flags).GetValue(PacketHandlers.Handler);
+        // Seed dispatcher state independently of the world and fail either Clear or scene Unload.
+        buffer.Add(1);
+        field.SetValue(owner, null);
+        try
+        {
+            Assert.Throws<NullReferenceException>(() => _host.Dispose());
+            Assert.Null(_seam.Game.Scene);
+            Assert.Null(ReplayOfflineHost.Active);
+            Assert.Same(previousProfile, ProfileManager.CurrentProfile);
+            Assert.Empty(buffer);
+            Assert.Null(typeof(ReplayOfflineHost).GetField("_callbacks", flags).GetValue(_host));
+            _host.Dispose();
+        }
+        finally
+        {
+            field.SetValue(owner, previous);
+            _seam.Game.SetSceneForTests(null);
+        }
+    }
+
 }
 #endif

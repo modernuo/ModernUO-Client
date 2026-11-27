@@ -2,8 +2,11 @@
 #if CUO_DEVTOOLS
 using System;
 using System.IO;
+using System.Collections.Generic;
+using System.Runtime.ExceptionServices;
 using ClassicUO.Configuration;
 using ClassicUO.Game;
+using ClassicUO.Game.Managers;
 using ClassicUO.Game.Scenes;
 using ClassicUO.Network;
 using ClassicUO.Utility;
@@ -56,6 +59,10 @@ internal sealed class ReplayOfflineHost : IDisposable
     public void Begin(ReplayHeader header)
     {
         RequireThread();
+        if (UIManager.Gumps.Count != 0 || UIManager.SystemChat != null || UIManager.PopupMenu != null ||
+            UIManager.ContextMenu != null || UIManager.KeyboardFocusControl != null ||
+            UIManager.MouseOverControl != null || UIManager.DraggingControl != null)
+            throw new InvalidOperationException("Replay requires an empty UI model context");
         if (Active != null || _policy != null || _ended || Client.Game == null || Client.Game.Scene != null ||
             _world?.Player != null || _world?.Items.Count > 0 || _world?.Mobiles.Count > 0 ||
             Client.Game.UO.World?.Player != null || Client.Game.UO.World?.Items.Count > 0 || Client.Game.UO.World?.Mobiles.Count > 0 ||
@@ -254,33 +261,50 @@ internal sealed class ReplayOfflineHost : IDisposable
     {
         RequireThread();
         if (_ended) return;
+        List<Exception> failures = null;
+        void Attempt(Action step)
+        {
+            try { step(); }
+            catch (Exception ex) { (failures ??= new()).Add(ex); }
+        }
         if (Active == this)
         {
             try
             {
                 IsEnding = true;
-                _world?.Clear();
-                Client.Game.SetScene(null);
-                PacketHandlers.Handler.ResetReplayState();
+                Attempt(() => _world?.Clear());
+                Attempt(() => Client.Game.SetScene(null));
+                Attempt(() => PacketHandlers.Handler.ResetReplayState());
+                // Detach and reset while the offline interception still owns all globals.
+                Attempt(() => ProfileManager.InstallReplayProfile(_previousProfile, _previousGlobal, _previousPath));
+                Attempt(() => NetClient.Socket.SetReplayPacketTable(_previousPackets));
+                if (_worldInstalled) Attempt(() => Client.Game.UO.SwapReplayContext(_previousWorld, _previousCursor));
+                Attempt(() => UIManager.ContainerScale = _previousContainerScale);
             }
             finally
             {
-                ProfileManager.InstallReplayProfile(_previousProfile, _previousGlobal, _previousPath);
-                NetClient.Socket.SetReplayPacketTable(_previousPackets);
-                if (_worldInstalled) Client.Game.UO.SwapReplayContext(_previousWorld, _previousCursor);
-                Game.Managers.UIManager.ContainerScale = _previousContainerScale;
                 Active = null;
+                _ended = true;
             }
         }
         _ended = true;
+        if (failures?.Count == 1) ExceptionDispatchInfo.Capture(failures[0]).Throw();
+        if (failures != null) throw new AggregateException("Replay teardown failed", failures);
     }
 
     public void Dispose()
     {
-        End();
-        Effects?.Dispose();
-        BufferPool.Return(_callbacks, true);
-        _callbacks = null;
+        RequireThread();
+        try { End(); }
+        finally
+        {
+            try { Effects?.Dispose(); }
+            finally
+            {
+                BufferPool.Return(_callbacks, true);
+                _callbacks = null;
+            }
+        }
     }
 }
 #endif
