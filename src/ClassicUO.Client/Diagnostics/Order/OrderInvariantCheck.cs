@@ -55,6 +55,10 @@ internal static partial class OrderInvariantCheck
         var opposite = strips.IsEmpty ? result : frame.Resolve(bounds, originalDepth, input.X,
             enabled, lightning ? false : !gpu, input.OrderOwner, effectAnchor);
         var original = new EffectOrderResult(originalDepth, EffectMobileOrder.Key(originalDepth, input.X, 7), EffectOrderDecision.Unchanged);
+        // A nearest result's scenery envelope belongs to the chosen owner for EVERY observed
+        // mobile. Reuse that identical crossing count instead of rescanning scenery U times.
+        int chosenCrossings = result.ChosenMobile == 0 ? -1 : OrderInvariantRules.Crossings(
+            strips, scenery, result.ChosenMobile, bounds, original, result, gpu, frame.CameraKey);
         foreach (int mobileIndex in _mobiles.Select(frame, strips))
         {
             Mobile mobile = frame.Mobiles[mobileIndex];
@@ -62,7 +66,8 @@ internal static partial class OrderInvariantCheck
             OrderVerdict verdict = OrderInvariantRules.Evaluate(strips, owner, bounds, result, gpu, frame.CameraKey);
             if (verdict == OrderVerdict.Disjoint) continue;
             OrderVerdict other = OrderInvariantRules.Evaluate(strips, owner, bounds, opposite, lightning ? false : !gpu, frame.CameraKey);
-            int crossings = OrderInvariantRules.Crossings(strips, scenery, owner, bounds, original, result, gpu, frame.CameraKey);
+            int crossings = chosenCrossings >= 0 ? chosenCrossings
+                : OrderInvariantRules.Crossings(strips, scenery, owner, bounds, original, result, gpu, frame.CameraKey);
             bool parity = !lightning && OrderInvariantRules.ParityMismatch(strips, owner, bounds, result, opposite, gpu, frame.CameraKey);
             Item mount = mobile.FindItemByLayer(Layer.Mount);
             int mountId = mount?.Graphic ?? 0;
@@ -80,9 +85,9 @@ internal static partial class OrderInvariantCheck
                 gpu, enabled, result.Decision, verdict == OrderVerdict.Split, crossings, parity, owner, result.ChosenMobile);
             bool flagged = verdict == OrderVerdict.Split || crossings != 0 || parity
                 || result.Decision is EffectOrderDecision.ClampBlocked or EffectOrderDecision.MultiMobileConflict;
-            if (_sample && _ordinary++ < 64)
+            if (_sample && _ordinary++ < 8)
                 Log.Info($"[order-check] renderer={(gpu ? "Gpu" : "Legacy")} switch={enabled} mobile={mobile.Serial} chosen_mobile={unchecked((uint)result.ChosenMobile)} mount={mountId} body={body} rider_body={mobile.Graphic} facing={(byte)mobile.Direction & 7} mobile_x={mobile.X} mobile_y={mobile.Y} mobile_z={mobile.Z} effect_x={input.X} effect_y={input.Y} effect_z={input.Z} graphic=0x{input.Graphic:X4} frame=0x{input.AnimGraphic:X4} blend={input.Blend} checked=1 adjusted={(result.Ordered ? 1 : 0)} conflict={(result.Decision == EffectOrderDecision.MultiMobileConflict ? 1 : 0)} conflict_nearest={(result.Decision == EffectOrderDecision.ConflictResolvedByNearest ? 1 : 0)} clamp_blocked={(result.Decision == EffectOrderDecision.ClampBlocked ? 1 : 0)} split={(verdict == OrderVerdict.Split ? 1 : 0)} crossings={crossings} parity={(parity ? 1 : 0)}");
-            if (flagged && _flags < 64 && _details < 4)
+            if (flagged && _flags < 64 && _details < 1)
             {
                 _flags++;
                 _details++;
@@ -92,10 +97,10 @@ internal static partial class OrderInvariantCheck
         if (now >= _nextSummary)
         {
             _nextSummary = now + 2000;
-            // Rotate through at most 16 used buckets per interval. Counts/pose evidence are never
+            // Rotate through at most 8 used buckets per interval. Counts/pose evidence are never
             // sampled away; only formatting/output is bounded, even after a long-running session.
             int written = 0;
-            for (int visited = 0; visited < _counts.Length && written < 16; visited++)
+            for (int visited = 0; visited < _counts.Length && written < 8; visited++)
             {
                 ref readonly Counts c = ref _counts[_summaryCursor];
                 _summaryCursor = (_summaryCursor + 1) % _counts.Length;

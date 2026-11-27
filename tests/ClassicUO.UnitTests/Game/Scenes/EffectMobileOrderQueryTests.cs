@@ -72,6 +72,9 @@ public class EffectMobileOrderQueryTests
                             if (!unit.Any(p => bounds.Intersects(p.Bounds))) continue;
                             Assert.Equal(OrderInvariantRules.Crossings(strips, scenery, owner, bounds, original, actual, gpu, camera),
                                 OrderInvariantRules.Crossings(selected, obstacles, owner, bounds, original, actual, gpu, camera));
+                            if (actual.ChosenMobile != 0)
+                                Assert.Equal(OrderInvariantRules.Crossings(selected, obstacles, owner, bounds, original, actual, gpu, camera),
+                                    OrderInvariantRules.Crossings(selected, obstacles, actual.ChosenMobile, bounds, original, actual, gpu, camera));
                             Assert.Equal(OrderInvariantRules.ParityMismatch(strips, owner, bounds, actual, opposite, gpu, camera),
                                 OrderInvariantRules.ParityMismatch(selected, owner, bounds, actual, opposite, gpu, camera));
                         }
