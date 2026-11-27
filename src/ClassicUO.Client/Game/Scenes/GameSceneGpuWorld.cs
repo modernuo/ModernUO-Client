@@ -162,7 +162,7 @@ namespace ClassicUO.Game.Scenes
                 case Static st:
                     if (!st.AllowedToDraw)
                     {
-                        _gpuWorld.StaticOverride(st.X, st.Y, st.Z, st.OriginalGraphic, 255, true, 0);
+                        _gpuWorld.StaticOverride(st, 255, true, 0);
                     }
                     else if (st.InChunkMesh)
                     {
@@ -226,7 +226,7 @@ namespace ClassicUO.Game.Scenes
                 }
                 else if (obj is Static st && !GpuStaticZHidden(st) && GpuStaticVisible(st))
                 {
-                    _gpuWorld.StaticOverride(st.X, st.Y, st.Z, st.OriginalGraphic, 255, true, 0);
+                    _gpuWorld.StaticOverride(st, 255, true, 0);
                 }
             }
         }
@@ -266,7 +266,7 @@ namespace ClassicUO.Game.Scenes
 
         private void GpuReplaceStatic(Static st)
         {
-            _gpuWorld.StaticOverride(st.X, st.Y, st.Z, st.OriginalGraphic, 255, true, 0);
+            _gpuWorld.StaticOverride(st, 255, true, 0);
             _gpuStatics.Add(st);
             _gpuStaticsShadowOnly.Add(false);
         }
@@ -283,7 +283,7 @@ namespace ClassicUO.Game.Scenes
             byte bakedAlpha = (byte)Uo.Render.CotGradient.BaseAlpha(GpuBakedAlpha(st), gradient);
             if (alpha != bakedAlpha || force)
             {
-                _gpuWorld.StaticOverride(st.X, st.Y, st.Z, st.OriginalGraphic, alpha, false, 0, force);
+                _gpuWorld.StaticOverride(st, alpha, false, 0, force);
             }
         }
 
@@ -327,7 +327,7 @@ namespace ClassicUO.Game.Scenes
             {
                 if (_gpuFoliage[i].AlphaHue == 0 && !GpuGradientEligible(_gpuFoliage[i]))
                 {
-                    _gpuWorld.StaticOverride(_gpuFoliage[i].X, _gpuFoliage[i].Y, _gpuFoliage[i].Z, _gpuFoliage[i].OriginalGraphic, 255, true, 0);
+                    _gpuWorld.StaticOverride(_gpuFoliage[i], 255, true, 0);
                 }
                 else
                 {
@@ -343,7 +343,7 @@ namespace ClassicUO.Game.Scenes
                 }
                 else if (sel is Static st && (_gpuStatics.IndexOf(st) is int i && (i < 0 || _gpuStaticsShadowOnly[i])))
                 {
-                    _gpuWorld.StaticOverride(st.X, st.Y, st.Z, st.OriginalGraphic, (byte)Uo.Render.CotGradient.BaseAlpha(st.AlphaHue, GpuGradientEligible(st)), false, Constants.HIGHLIGHT_CURRENT_OBJECT_HUE, GpuStaticZHidden(st));
+                    _gpuWorld.StaticOverride(st, (byte)Uo.Render.CotGradient.BaseAlpha(st.AlphaHue, GpuGradientEligible(st)), false, Constants.HIGHLIGHT_CURRENT_OBJECT_HUE, GpuStaticZHidden(st));
                 }
             }
         }

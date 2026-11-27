@@ -562,7 +562,7 @@ namespace ClassicUO.Game.Scenes
 
                     if ((tileCulled || sy < _minPixel.Y || sy > _maxPixel.Y) && !GpuStaticZHidden(st) && GpuStaticVisible(st))
                     {
-                        _gpuWorld.StaticOverride(st.X, st.Y, st.Z, st.OriginalGraphic, 255, true, 0);
+                        _gpuWorld.StaticOverride(st, 255, true, 0);
                     }
                 }
             }

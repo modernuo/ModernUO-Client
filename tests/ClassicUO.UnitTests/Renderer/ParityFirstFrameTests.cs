@@ -23,11 +23,16 @@ public sealed class ParityFirstFrameTests
     // Catches counting a newly uploaded CPU match that the submitted draw table cannot address,
     // or losing the replacement hide on the first frame that actually submits the baked instance.
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(false, true)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
-    public unsafe void BakedTraceCountsOnlySubmittedInstancesAndHidesFirstDrawableFrame(bool alreadyReady, bool diagnostic)
+    [InlineData(false, false, 1)]
+    [InlineData(false, true, 1)]
+    [InlineData(true, false, 1)]
+    [InlineData(true, true, 1)]
+    [InlineData(false, false, 2)]
+    [InlineData(true, true, 2)]
+    [InlineData(false, true, 7)]
+    [InlineData(true, false, 7)]
+    [InlineData(false, true, 10)]
+    public unsafe void BakedTraceCountsOnlySubmittedInstancesAndHidesFirstDrawableFrame(bool alreadyReady, bool diagnostic, int bodyCount)
     {
         var previousPack = BakeJob.Pack;
         var traceFields = typeof(DeviceFixture).GetFields(Fields);
@@ -46,17 +51,20 @@ public sealed class ParityFirstFrameTests
             var chunks = new ChunkStore(pack, null, 32);
             var sprite = new SpriteInstance { X = 0, Y = 4400, Whf = SpriteInstance.PackWhf(44, 44, 0), Depth = 2614817 };
             uint key = BakeJob.ObjectKey(36, true, 0, 0x0E75);
-            if (diagnostic) chunks.InjectDeviceMapChunk([sprite], [key], 1, 12, 12);
+            var sprites = new SpriteInstance[bodyCount];
+            var keys = new uint[bodyCount];
+            Array.Fill(sprites, sprite); Array.Fill(keys, key);
+            if (diagnostic) chunks.InjectDeviceMapChunk(sprites, keys, bodyCount, 12, 12);
             else
             {
                 // InjectDebugChunk uses OnBaked and the ordinary upload queue. Give its pending job
                 // the map coordinates/keys a worker bake supplies; no diagnostic visibility path.
-                chunks.InjectDebugChunk([sprite], 1);
+                chunks.InjectDebugChunk(sprites, bodyCount);
                 var map = Get<Dictionary<int, int>>(chunks, "_map");
                 int slot = map[-1]; map.Remove(-1); map[204] = slot;
                 Get<int[]>(chunks, "_key")[slot] = 204;
                 Get<int[]>(chunks, "_bx")[slot] = Get<int[]>(chunks, "_by")[slot] = 12;
-                Get<BakeJob[]>(chunks, "_job")[slot].Keys[0] = key;
+                Array.Copy(keys, Get<BakeJob[]>(chunks, "_job")[slot].Keys, bodyCount);
             }
             byte* mapped = stackalloc byte[4096];
             uint offset = 0;
@@ -80,15 +88,25 @@ public sealed class ParityFirstFrameTests
             var view = new RectI(-100, 4300, 100, 4500);
             Set(world, "_view", view);
 
-            var body = new Static(new World()) { X = 100, Y = 100, Z = 0, Hue = 0x4001, AlphaHue = 255, InChunkMesh = true };
-            Set(body, "<OriginalGraphic>k__BackingField", (ushort)0x0E75);
-            bodies.Clear(); bodies.Add(body);
+            bodies.Clear();
+            var fixtureWorld = new World();
+            for (int i = 0; i < bodyCount; i++)
+            {
+                var sibling = new Static(fixtureWorld) { X = 100, Y = 100, Z = 0, Hue = 2, AlphaHue = 255, InChunkMesh = true };
+                Set(sibling, "<OriginalGraphic>k__BackingField", (ushort)0x0E75);
+                if (i > 0) { sibling.TPrevious = (Static)bodies[i - 1]; sibling.TPrevious.TNext = sibling; }
+                bodies.Add(sibling);
+            }
+            var body = (Static)bodies[^1];
+            body.Hue = 0x4001;
+            var gpu = (GpuWorldRenderer)RuntimeHelpers.GetUninitializedObject(typeof(GpuWorldRenderer));
+            Set(gpu, "_world", world);
             void TraceSet(string name, object value) => typeof(DeviceFixture).GetField(name, Fields)!.SetValue(null, value);
             TraceSet("_trace", writer); TraceSet("_world", body.World); TraceSet("_name", "same-tile");
-            foreach (string name in new[] { "_traceBodies", "_traceShadows", "_traceMesh", "_traceBodySource" }) TraceSet(name, new int[1]);
-            foreach (string name in new[] { "_traceBodyKey", "_traceShadowKey" }) TraceSet(name, new uint[1]);
-            foreach (string name in new[] { "_traceInTable", "_traceIntersects" }) TraceSet(name, new bool[1]);
-            TraceSet("_traceBodyInstance", new SpriteInstance[1]);
+            foreach (string name in new[] { "_traceBodies", "_traceShadows", "_traceMesh", "_traceBodySource" }) TraceSet(name, new int[bodyCount]);
+            foreach (string name in new[] { "_traceBodyKey", "_traceShadowKey" }) TraceSet(name, new uint[bodyCount]);
+            foreach (string name in new[] { "_traceInTable", "_traceIntersects" }) TraceSet(name, new bool[bodyCount]);
+            TraceSet("_traceBodyInstance", new SpriteInstance[bodyCount]);
             world.DeviceSubmission = DeviceFixture.RecordGpuSubmission;
 
             for (int frame = 0; frame < 3; frame++)
@@ -96,7 +114,7 @@ public sealed class ParityFirstFrameTests
                 int count = chunks.BuildDrawList(view, Get<ChunkDraw[]>(world, "_table"), pages, frame, out int instances);
                 Set(world, "_chunkCount", count); Set(world, "_instances", instances); Set(world, "_prepared", true);
                 // The same queue entry GpuReplaceStatic issues before dynamic submission.
-                world.SetStaticOverride(100, 100, 0, 0x0E75, 255, hidden: true);
+                gpu.StaticOverride(body, 255, true, 0);
                 world.DynamicBuffer[0] = sprite; world.DynamicCount = 1;
                 TraceSet("_traceRenderer", "gpu"); TraceSet("_traceFrame", (long)frame);
                 DeviceFixture.RecordGpuObject(body, world.DynamicBuffer.Slice(0, 1), 0);
@@ -114,6 +132,13 @@ public sealed class ParityFirstFrameTests
                 writer.Flush();
                 string[] lines = System.Text.Encoding.UTF8.GetString(stream.ToArray()).Trim().Split((char)10);
                 string[] row = lines[^1].TrimEnd((char)13).Split(',');
+                for (int i = 0; i < bodyCount - 1; i++)
+                {
+                    string[] sibling = lines[lines.Length - bodyCount + i].TrimEnd((char)13).Split(',');
+                    Assert.Equal("0", sibling[14]);
+                    Assert.Equal(alreadyReady || frame > 0 ? "1" : "0", sibling[17]);
+                    Assert.Equal("0", sibling[18]); // replacement must leave every sibling visible
+                }
                 Assert.Equal("1", row[14]); // dynamic_bodies
                 Assert.Equal(alreadyReady || frame > 0 ? "1" : "0", row[17]); // baked_matches in submitted table
                 Assert.Equal(alreadyReady || frame > 0 ? "1" : "0", row[18]); // baked_hidden
