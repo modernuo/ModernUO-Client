@@ -3,11 +3,12 @@ using System.Globalization;
 
 namespace Uo.Render.Diagnostics;
 
-/// <summary>Exercises each injected constructor failure before permitting the normal construction.</summary>
+/// <summary>Warms construction/disposal, then exercises each injected failure before returning the normal construction.</summary>
 public sealed class ConstructionFaultPlan
 {
     readonly int _count;
     int _consumed;
+    internal bool WarmingUp { get; private set; }
 
     ConstructionFaultPlan(int count) => _count = count;
     public int Remaining => _count - Volatile.Read(ref _consumed);
@@ -33,12 +34,23 @@ public sealed class ConstructionFaultPlan
 
     public void Checkpoint()
     {
+        if (WarmingUp) return;
         if (TryConsume(out int attempt)) throw new InjectedFailure(this, attempt);
     }
 
     public T Exercise<T>(Func<T> create, Action<int, bool> observe) where T : IDisposable
     {
         int remaining = Remaining;
+        if (remaining > 0)
+        {
+            // The borrowed device and runtime can retain first-use handles after all world resources are released.
+            // Warm the same construction and teardown before measuring any of the configured failed attempts.
+            observe(0, true);
+            WarmingUp = true;
+            try { using T warm = create(); }
+            finally { WarmingUp = false; }
+            observe(0, false);
+        }
         for (int i = 0; i < remaining; i++)
         {
             int expected = _count - Remaining + 1;

@@ -111,7 +111,7 @@ internal static class DevicePageFault
         => Plan?.Evicted(page, replacement, layer, pages.DiagnosticPagePath(page), pages.DiagnosticPageSource(page));
     internal static void ConstructionCheckpoint()
     {
-        if (Construction?.Remaining > 0)
+        if (Construction?.Remaining > 0 && !Construction.WarmingUp)
         {
             Plan?.Workers("construction-injected", 0);
             Construction.Checkpoint();
@@ -121,10 +121,11 @@ internal static class DevicePageFault
     internal static void ConstructionBoundary(int attempt, bool before)
     {
         ConstructionAttempt = attempt;
-        if (before) _constructionBefore = Plan?.Construction("construction-before", attempt) ?? PageProcessObservation.Capture();
+        string prefix = attempt == 0 ? "construction-warmup" : "construction";
+        if (before) _constructionBefore = Plan?.Construction(prefix + "-before", attempt) ?? PageProcessObservation.Capture();
         else
         {
-            Plan?.Construction("construction-after-immediate", attempt);
+            Plan?.Construction(prefix + "-after-immediate", attempt);
             GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: false, compacting: false);
             long since = Stopwatch.GetTimestamp();
             PageProcessObservation sample;
@@ -136,9 +137,9 @@ internal static class DevicePageFault
                 if (sleep <= 0) break;
                 Thread.Sleep(sleep);
             } while (Stopwatch.GetElapsedTime(since).TotalMilliseconds < 2000);
-            sample = Plan?.Construction("construction-after", attempt) ?? PageProcessObservation.Capture();
+            sample = Plan?.Construction(prefix + "-after", attempt) ?? PageProcessObservation.Capture();
             ConstructionAttempt = 0;
-            if (sample.Handles > _constructionBefore.Handles || sample.Threads > _constructionBefore.Threads)
+            if (attempt != 0 && (sample.Handles > _constructionBefore.Handles || sample.Threads > _constructionBefore.Threads))
                 throw new InvalidOperationException($"Constructor rollback leaked handles or threads: {_constructionBefore.Handles}/{_constructionBefore.Threads} -> {sample.Handles}/{sample.Threads}");
         }
     }
