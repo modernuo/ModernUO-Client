@@ -43,6 +43,21 @@ namespace ClassicUO.UnitTests.Utility
         private const int WaitOutBudgetMs = 5000;
 
         [Fact]
+        public void Replace_retry_machinery_allocates_nothing()
+        {
+            for (int i = 0; i < 100; i++) NoOpReplace();
+            long start = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 1000; i++) NoOpReplace();
+            long allocated = GC.GetAllocatedBytesForCurrentThread() - start;
+            allocated.Should().Be(0);
+        }
+
+        private static void NoOpReplace()
+        {
+            AtomicFile.Replace("unused", 200, new AtomicFile.RetryClock(), new AtomicFile.RetrySleeper(), new NoOpMove());
+        }
+
+        [Fact]
         public void WriteAllText_creates_the_directory_and_leaves_no_temp_file()
         {
             string path = P("a/b/profile.json");
@@ -234,7 +249,7 @@ namespace ClassicUO.UnitTests.Utility
             }
             var time = new RetryTime();
             var sharingViolation = new IOException("sharing violation", unchecked((int)0x80070020));
-            Action act = () => AtomicFile.Replace(P("profile.json"), budgetMs, () => time.Elapsed, time.Sleep, () =>
+            Action act = () => Replace(P("profile.json"), budgetMs, () => time.Elapsed, time.Sleep, () =>
             {
                 time.Attempts.Add(time.Elapsed);
                 throw sharingViolation;
@@ -256,7 +271,7 @@ namespace ClassicUO.UnitTests.Utility
             }
             var time = new RetryTime { Oversleep = 250 };
             var sharingViolation = new IOException("sharing violation", unchecked((int)0x80070020));
-            Action act = () => AtomicFile.Replace(P("profile.json"), 75, () => time.Elapsed, time.Sleep, () =>
+            Action act = () => Replace(P("profile.json"), 75, () => time.Elapsed, time.Sleep, () =>
             {
                 time.Attempts.Add(time.Elapsed);
                 throw sharingViolation;
@@ -277,7 +292,7 @@ namespace ClassicUO.UnitTests.Utility
             }
             var time = new RetryTime();
             var sharingViolation = new IOException("sharing violation", unchecked((int)0x80070020));
-            Action act = () => AtomicFile.Replace(P("profile.json"), 75, () => time.Elapsed, time.Sleep, () =>
+            Action act = () => Replace(P("profile.json"), 75, () => time.Elapsed, time.Sleep, () =>
             {
                 time.Attempts.Add(time.Elapsed);
                 time.Elapsed += 17;
@@ -288,6 +303,38 @@ namespace ClassicUO.UnitTests.Utility
             time.Sleeps.Should().Equal(20, 21);
             time.Attempts.Should().Equal(0L, 37L, 75L);
         }
+
+        private readonly struct NoOpMove : AtomicFile.IFileMove
+        {
+            public void Move() { }
+        }
+
+        // Delegate adapters belong to the fixtures; the production entry points use only value types.
+        private readonly struct TestClock(Func<long> elapsed) : AtomicFile.IRetryClock
+        {
+            public long ElapsedMilliseconds => elapsed();
+        }
+
+        private readonly struct TestSleeper(Action<int> sleep) : AtomicFile.IRetrySleeper
+        {
+            public void Sleep(int milliseconds) => sleep(milliseconds);
+        }
+
+        private readonly struct TestMove(Action move) : AtomicFile.IFileMove
+        {
+            public void Move() => move();
+        }
+
+        private readonly struct TestOpen(Func<FileStream> open) : AtomicFile.IFileOpen
+        {
+            public FileStream Open() => open();
+        }
+
+        private static void Replace(string target, int budgetMs, Func<long> elapsed, Action<int> sleep, Action move)
+            => AtomicFile.Replace(target, budgetMs, new TestClock(elapsed), new TestSleeper(sleep), new TestMove(move));
+
+        private static FileStream OpenRead(string path, int budgetMs, Func<long> elapsed, Action<int> sleep, Func<FileStream> open)
+            => AtomicFile.OpenRead(path, budgetMs, new TestClock(elapsed), new TestSleeper(sleep), new TestOpen(open));
 
         private sealed class RetryTime
         {
@@ -303,14 +350,14 @@ namespace ClassicUO.UnitTests.Utility
             }
 
             public void Replace(string temp, string target, int budgetMs)
-                => AtomicFile.Replace(target, budgetMs, () => Elapsed, Sleep, () =>
+                => AtomicFileTests.Replace(target, budgetMs, () => Elapsed, Sleep, () =>
                 {
                     Attempts.Add(Elapsed);
                     File.Move(temp, target, true);
                 });
 
             public FileStream OpenRead(string path, int budgetMs = 70)
-                => AtomicFile.OpenRead(path, budgetMs, () => Elapsed, Sleep, () =>
+                => AtomicFileTests.OpenRead(path, budgetMs, () => Elapsed, Sleep, () =>
                 {
                     Attempts.Add(Elapsed);
                     return new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);

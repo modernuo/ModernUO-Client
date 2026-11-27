@@ -27,24 +27,25 @@ namespace ClassicUO.Utility
         /// <summary>Reads without blocking (or being blocked by) another instance replacing the file.</summary>
         public static FileStream OpenRead(string path, int budgetMs = OpenReadBudgetMs)
         {
-            var clock = System.Diagnostics.Stopwatch.StartNew();
-            return OpenRead(path, budgetMs, () => clock.ElapsedMilliseconds, Thread.Sleep,
-                () => new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
+            return OpenRead(path, budgetMs, new RetryClock(), new RetrySleeper(), new FileOpen(path));
         }
 
-        internal static FileStream OpenRead(string path, int budgetMs, Func<long> elapsedMs, Action<int> sleep, Func<FileStream> open)
+        internal static FileStream OpenRead<TClock, TSleeper, TOpen>(string path, int budgetMs, TClock clock, TSleeper sleeper, TOpen open)
+            where TClock : struct, IRetryClock
+            where TSleeper : struct, IRetrySleeper
+            where TOpen : struct, IFileOpen
         {
             while (true)
             {
                 try
                 {
-                    return open();
+                    return open.Open();
                 }
-                catch (Exception e) when (IsTransient(e, path, elapsedMs(), budgetMs, true) && elapsedMs() < budgetMs)
+                catch (Exception e) when (IsTransient(e, path, clock.ElapsedMilliseconds, budgetMs, true) && clock.ElapsedMilliseconds < budgetMs)
                 {
                     // another instance has the file open without sharing for a moment; a missing file, a denied one or
                     // any other error is permanent and goes to the caller at once
-                    sleep((int)Math.Min(10, budgetMs - elapsedMs()));
+                    sleeper.Sleep((int)Math.Min(10, budgetMs - clock.ElapsedMilliseconds));
                 }
             }
         }
@@ -183,29 +184,75 @@ namespace ClassicUO.Utility
         {
             CopyUnixMode(temp, target);
 
-            var clock = System.Diagnostics.Stopwatch.StartNew();
-            Replace(target, waitMs, () => clock.ElapsedMilliseconds, Thread.Sleep, () => File.Move(temp, target, true));
+            Replace(target, waitMs, new RetryClock(), new RetrySleeper(), new FileMove(temp, target));
         }
 
-        internal static void Replace(string target, int waitMs, Func<long> elapsedMs, Action<int> sleep, Action move)
+        internal static void Replace<TClock, TSleeper, TMove>(string target, int waitMs, TClock clock, TSleeper sleeper, TMove move)
+            where TClock : struct, IRetryClock
+            where TSleeper : struct, IRetrySleeper
+            where TMove : struct, IFileMove
         {
             for (int attempt = 1; ; attempt++)
             {
                 try
                 {
-                    move();
+                    move.Move();
 
                     return;
                 }
-                catch (Exception e) when (IsTransient(e, target, elapsedMs(), waitMs, false) && elapsedMs() < waitMs)
+                catch (Exception e) when (IsTransient(e, target, clock.ElapsedMilliseconds, waitMs, false) && clock.ElapsedMilliseconds < waitMs)
                 {
                     // Windows refuses a rename over a file another instance has open, whatever its share flags; readers hold it
                     // only while they read a small file, so it lets go in a moment (ReplaceFile would get through, but it
                     // leaves ~RF*.TMP litter under contention)
                     // Bound the requested sleep; scheduling and the rename itself may exceed the budget.
-                    sleep((int)Math.Min(Math.Min(ReplaceDelayMs * attempt, 100), waitMs - elapsedMs()));
+                    sleeper.Sleep((int)Math.Min(Math.Min(ReplaceDelayMs * attempt, 100), waitMs - clock.ElapsedMilliseconds));
                 }
             }
+        }
+
+        internal interface IRetryClock
+        {
+            long ElapsedMilliseconds { get; }
+        }
+
+        internal interface IRetrySleeper
+        {
+            void Sleep(int milliseconds);
+        }
+
+        internal interface IFileMove
+        {
+            void Move();
+        }
+
+        internal interface IFileOpen
+        {
+            FileStream Open();
+        }
+
+        internal readonly struct RetryClock : IRetryClock
+        {
+            private readonly long _start;
+
+            public RetryClock() => _start = System.Diagnostics.Stopwatch.GetTimestamp();
+
+            public long ElapsedMilliseconds => System.Diagnostics.Stopwatch.GetElapsedTime(_start).Ticks / TimeSpan.TicksPerMillisecond;
+        }
+
+        internal readonly struct RetrySleeper : IRetrySleeper
+        {
+            public void Sleep(int milliseconds) => Thread.Sleep(milliseconds);
+        }
+
+        private readonly struct FileMove(string temp, string target) : IFileMove
+        {
+            public void Move() => File.Move(temp, target, true);
+        }
+
+        private readonly struct FileOpen(string path) : IFileOpen
+        {
+            public FileStream Open() => new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
         }
 
         // the temp is created with the default mode (umask), so a user who tightened the file (0600) would lose that on replace
