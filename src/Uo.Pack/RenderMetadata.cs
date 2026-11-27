@@ -9,7 +9,6 @@ public readonly record struct PoseKey(ushort Body, ushort Action, byte Direction
 // Reserved until T09 defines the placement identity schema. Default never selects a placement patch.
 public readonly record struct PlacementKey;
 // Family owners add typed presence/fields before introducing consumers.
-public readonly record struct PoseVisualFacts;
 public readonly record struct StaticVisualFacts;
 public readonly record struct SeasonVisualFacts;
 
@@ -19,6 +18,9 @@ public sealed class RenderMetadata
     public static RenderMetadata Empty { get; } = new([]);
     private readonly RenderItemRecord[] _items;
     public ReadOnlySpan<RenderItemRecord> Items => _items;
+    public RenderPoses Poses { get; private init; } = RenderPoses.Empty;
+
+    public RenderMetadata(IEnumerable<RenderItemRecord> items, RenderPoses poses) : this(items) => Poses = poses;
 
     public RenderMetadata(IEnumerable<RenderItemRecord> items)
     {
@@ -49,7 +51,7 @@ public sealed class RenderMetadata
         return default;
     }
 
-    public PoseVisualFacts ResolvePose(in PoseKey key) => default;
+    public PoseVisualFacts ResolvePose(in PoseKey key) => Poses.Resolve(key);
     public StaticVisualFacts ResolveStatic(ushort originalGraphic, ushort drawnGraphic, in PlacementKey placement, RenderContext context = RenderContext.World) => default;
     public SeasonVisualFacts ResolveSeason(GraphicKind kind, ushort originalGraphic, byte season) => default;
 }
