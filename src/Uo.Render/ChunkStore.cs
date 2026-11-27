@@ -592,8 +592,9 @@ public sealed unsafe class ChunkStore
 
     /// <summary>Finds the baked instances of a map object in a ready chunk: the land tile at (x, y)
     /// (<paramref name="isStatic"/> false; z and graphic ignored), or the statics there with this graphic and z
-    /// (<c>int.MinValue</c> = any z). Writes chunk-local instance indices; global index = <see cref="FirstInstance"/> + local.</summary>
-    public int FindObject(int x, int y, bool isStatic, int z, int graphic, out int slot, Span<int> locals)
+    /// (<c>int.MinValue</c> = any z). Writes chunk-local instance indices; global index = <see cref="FirstInstance"/> + local.
+    /// A nonnegative matchOrdinal returns only that match, without limiting its ordinal to the output span's length.</summary>
+    public int FindObject(int x, int y, bool isStatic, int z, int graphic, out int slot, Span<int> locals, int matchOrdinal = -1)
     {
         slot = -1;
         if (x < 0 || y < 0 || (x >> 3) >= _pack.BlocksX || (y >> 3) >= _pack.BlocksY) return 0;
@@ -607,13 +608,15 @@ public sealed unsafe class ChunkStore
             int mid = (lo + hi) >> 1;
             if (keys[mid] >> 25 < cell) lo = mid + 1; else hi = mid;
         }
-        int found = 0;
+        int found = 0, ordinal = 0;
         for (int i = lo; i < n && keys[i] >> 25 == cell && found < locals.Length; i++)
         {
             uint k = keys[i];
             if (((k >> 24 & 1) != 0) != isStatic) continue;
             if (isStatic && ((k & 0xFFFF) != (uint)graphic || z != int.MinValue && (sbyte)(k >> 16) != z)) continue;
+            if (matchOrdinal >= 0 && ordinal++ != matchOrdinal) continue;
             locals[found++] = i;
+            if (matchOrdinal >= 0) break;
         }
         return found;
     }
