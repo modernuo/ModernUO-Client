@@ -22,6 +22,7 @@ bool maps = true, convert = true, anims = true, gumps = true, fonts = true, clil
 string? gumpDef = null;
 string? audioReport = null;
 string? clientVersionArg = null, cuoSettingsArg = null, bodyChoicesArg = null, layerRulesArg = null, lightClassesArg = null;
+string? renderMetadataArg = null;
 HashSet<string>? only = null; // --only: convert just these stages into an existing pack, keeping everything else
 for (int i = 0; i < args.Length; i++)
 {
@@ -63,6 +64,11 @@ for (int i = 0; i < args.Length; i++)
         case "--export-layer-rules": return ExportLayerRules(args[++i]);
         // light_alpha_fade: the light shape classes as JSON (a shard's own shapes); --export-light-classes writes the seed
         case "--light-classes": lightClassesArg = args[++i]; break;
+        case "--render-metadata": renderMetadataArg = args[++i]; break;
+        case "--export-render-metadata":
+            try { RenderMetadataConvert.ExportDefaults(args[++i]); return 0; }
+            catch (Exception e) when (e is IOException or InvalidOperationException or UnauthorizedAccessException)
+            { Console.Error.WriteLine(e.Message); return 1; }
         case "--export-light-classes": return ExportLightClasses(args[++i]);
         case "--bodies":
             // BodyChoices.ParseId trims ("0x190, 0x191" has a space before the second id) and checks the range
@@ -107,7 +113,7 @@ for (int i = 0; i < args.Length; i++)
         case "--regions": ConvertOptions.MaxRegions = int.Parse(args[++i]); break;
         case "--bench-bc7": Bench.Bc7(args[++i]); return 0;
         default:
-            Console.WriteLine("usage: Uo.Converter [--uo <client dir>] --out <pack dir> [--client-version x.y.z.w | --cuo-settings <settings.json>] [--debug <png dir>] [--packs-root <published packs root>] [--format b5g5r5a1|rgba8|bc7] [--bc7-quality fast|balanced|bestquality] [--bc7-refine-db 28] [--raw-regions] [--raw-pages|--compress-pages] [--zstd-level 19] [--zstd-checksum] [--chunk-bytes n] [--page-size 2048] [--anim-page-size 1024] [--anim-format indexed8|page] [--indexed-mips none|b16] [--threads n] [--pages a-b] [--facets 0,1] [--regions n] [--no-maps] [--no-map-diffs] [--no-anims] [--no-gumps] [--no-fonts] [--no-cliloc] [--no-speech] [--no-sounds] [--no-music] [--raw-gumps] [--raw-text] [--text-small n] [--cliloc-compress] [--cliloc-skip ext,ext] [--no-cliloc-overrides] [--cliloc-overrides <Clilocs.txt>] [--gump-small n] [--gump-def <file>] [--gump-report] [--audio-report <pack>] [--only art,tex,hues,tiledata,data,gumps,fonts,cliloc,speech,sounds,music,skills,multimap,stringdict,loose,lightclass,maps,anims] [--anims-only] [--body-choices bodies.json] [--layer-rules rules.json] [--export-layer-rules rules.json] [--light-classes classes.json] [--export-light-classes classes.json] [--bodies 400,0xC8] [--verify-only]");
+            Console.WriteLine("usage: Uo.Converter [--uo <client dir>] --out <pack dir> [--client-version x.y.z.w | --cuo-settings <settings.json>] [--debug <png dir>] [--packs-root <published packs root>] [--format b5g5r5a1|rgba8|bc7] [--bc7-quality fast|balanced|bestquality] [--bc7-refine-db 28] [--raw-regions] [--raw-pages|--compress-pages] [--zstd-level 19] [--zstd-checksum] [--chunk-bytes n] [--page-size 2048] [--anim-page-size 1024] [--anim-format indexed8|page] [--indexed-mips none|b16] [--threads n] [--pages a-b] [--facets 0,1] [--regions n] [--no-maps] [--no-map-diffs] [--no-anims] [--no-gumps] [--no-fonts] [--no-cliloc] [--no-speech] [--no-sounds] [--no-music] [--raw-gumps] [--raw-text] [--text-small n] [--cliloc-compress] [--cliloc-skip ext,ext] [--no-cliloc-overrides] [--cliloc-overrides <Clilocs.txt>] [--gump-small n] [--gump-def <file>] [--gump-report] [--audio-report <pack>] [--only art,tex,hues,tiledata,data,gumps,fonts,cliloc,speech,sounds,music,skills,multimap,stringdict,loose,lightclass,maps,anims,render-items] [--render-metadata <directory>] [--export-render-metadata <directory>] [--anims-only] [--body-choices bodies.json] [--layer-rules rules.json] [--export-layer-rules rules.json] [--light-classes classes.json] [--export-light-classes classes.json] [--bodies 400,0xC8] [--verify-only]");
             return 1;
     }
 }
@@ -123,6 +129,21 @@ if (outDir.Length == 0)
 {
     Console.Error.WriteLine("--out <pack dir> is required");
     return 1;
+}
+
+// Metadata-only commands neither load an install nor create/clear debug output. Preflight the whole input first.
+if (!readOnlyReport && only is { Count: 1 } && only.Contains("render-items"))
+{
+    try
+    {
+        var items = convert || renderMetadataArg != null ? RenderMetadataConvert.PrepareItems(renderMetadataArg) : null;
+        if (convert) RenderMetadataConvert.BuildItems(outDir, items!);
+        RenderMetadataConvert.VerifyItems(outDir, items);
+        Console.WriteLine("render-items: verified");
+        return 0;
+    }
+    catch (Exception e) when (e is IOException or InvalidDataException or InvalidOperationException or UnauthorizedAccessException)
+    { Console.Error.WriteLine(e.Message); return 1; }
 }
 debugDir ??= Path.Combine(Path.GetTempPath(), "uo-converter-debug", Path.GetFileName(Path.TrimEndingDirectorySeparator(Path.GetFullPath(outDir))));
 try
@@ -149,6 +170,18 @@ if (convert && bodyChoicesArg != null && (only == null ? anims : only.Contains("
 
 bool Want(string stage) => only != null ? only.Contains(stage) : stage switch { "maps" => maps, "anims" => anims, "gumps" => gumps, "fonts" => fonts, "cliloc" => cliloc, "speech" => speech, "sounds" => sounds, "music" => music, _ => true };
 
+RenderMetadataTable? renderItems = null;
+if (!readOnlyReport && Want("render-items") && (convert || renderMetadataArg != null))
+{
+    try
+    {
+        renderItems = RenderMetadataConvert.PrepareItems(renderMetadataArg);
+        RenderMetadataFile.ReadItems(renderItems);
+    }
+    catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException)
+    { Console.Error.WriteLine(e.Message); return 1; }
+}
+
 // T3b: the layering rules from JSON (docs/modern-client/layer-rules.md), read and checked before anything is cleared or
 // written, so a typo leaves the previous pack as it was. Also read for --verify-only (verify compares the pack's
 // layerrules.bin with it instead of the built-in rules).
@@ -170,14 +203,20 @@ if (lightClassesArg != null && Want("lightclass"))
 // The bodies record a pack keeps: a run that does not rebuild the anims carries the previous manifest's record forward
 // (--only without anims, --no-anims) and --verify-only checks the pack against it. Validate it before anything is
 // written (output, manifest or debug files); only a run that rebuilds the anims may replace an unsupported record.
-if (!readOnlyReport && !(convert && Want("anims")) && File.Exists(Path.Combine(outDir, "manifest.json")))
+if (!readOnlyReport && File.Exists(Path.Combine(outDir, "manifest.json")))
 {
-    try { BodyChoices.FromRecord(ManifestFileIo.Read(Path.Combine(outDir, "manifest.json")).Bodies); }
+    try
+    {
+        var existingManifest = ManifestFileIo.Read(Path.Combine(outDir, "manifest.json"));
+        if (!(convert && Want("anims"))) BodyChoices.FromRecord(existingManifest.Bodies);
+        RenderMetadataConvert.ValidateManifest(existingManifest, validateBodies: false);
+    }
     catch (BodyChoicesException e)
     {
         Console.Error.WriteLine($"body choices: {e.Message}. Nothing was written; a run that rebuilds the anims (--only anims, with or without --body-choices) replaces the record.");
         return 1;
     }
+    catch (InvalidDataException e) { Console.Error.WriteLine(e.Message); return 1; }
 }
 if (only != null && !formatGiven && File.Exists(PackConst.PagePath(Path.Combine(outDir, "art"), 0)))
 {
@@ -278,7 +317,14 @@ if (convert)
 {
     var oldManifest = Path.Combine(outDir, "manifest.json");
     var facets = only != null && !Want("maps") && File.Exists(oldManifest) ? ManifestFileIo.Read(oldManifest).Facets : new List<FacetInfo>();
+    var previousMetadata = only != null && File.Exists(oldManifest) ? ManifestFileIo.Read(oldManifest).RenderMetadata : null;
     Directory.CreateDirectory(outDir);
+
+    if (Want("render-items")) Stage("render-items", () =>
+    {
+        RenderMetadataConvert.WriteItems(outDir, renderItems!);
+        return $"{renderItems!.Rows.Length / 8} semantic rows";
+    });
 
     if (Want("art")) stats["art"] = Stage("art", () => ArtConvert.Art(fm, outDir));
     if (Want("tex")) stats["tex"] = Stage("tex", () => ArtConvert.Tex(fm, outDir));
@@ -363,7 +409,15 @@ if (convert)
             SourcePath = uoPath, SourceClientVersion = versionText, Created = DateTime.UtcNow, Facets = facets, Files = entries.ToList(),
             // anim/ keeps the choices it was built with when this run did not rebuild it
             Bodies = bodyChoices?.ToRecord() ?? (File.Exists(oldManifest) ? ManifestFileIo.Read(oldManifest).Bodies : null),
+            RenderMetadata = previousMetadata,
         };
+        if (renderItems != null)
+        {
+            m.RenderMetadata ??= [];
+            m.RenderMetadata.RemoveAll(d => d.Path == RenderMetadataFile.ItemsFileName);
+            m.RenderMetadata.Add(RenderMetadataConvert.Describe(renderItems, RenderMetadataFile.Encode(renderItems)));
+            m.RenderMetadata.Sort((a, b) => StringComparer.Ordinal.Compare(a.Path, b.Path));
+        }
         ManifestFileIo.Write(Path.Combine(outDir, "manifest.json"), m);
         return $"{entries.Length} files, {entries.Sum(e => e.Size) / 1048576.0:F1} MiB";
     });
@@ -375,6 +429,7 @@ Verify.LayerRules = layerRules;
 Verify.LayerRulesSource = layerRulesArg;
 Verify.LightClasses = lightClasses;
 Verify.LightClassesSource = lightClassesArg;
+Verify.RenderItems = renderItems;
 if (only == null && !sounds) Verify.Off.Add("sounds");
 if (only == null && !music) Verify.Off.Add("music");
 bool ok = Stage("verify (round-trip)", () => Verify.Run(fm, outDir, stats));

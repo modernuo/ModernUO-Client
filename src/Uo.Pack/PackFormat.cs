@@ -355,6 +355,18 @@ public sealed class Manifest
     public List<ManifestFile> Files { get; set; } = new();
     /// <summary>The body import choices anim/ was built with (bodies.json, resolved); null in packs from before them (= the legacy rules, policy 0).</summary>
     public BodyChoicesRecord? Bodies { get; set; }
+    /// <summary>Optional metadata capabilities and canonical content dependencies; no local authoring paths.</summary>
+    public List<RenderMetadataDescriptor>? RenderMetadata { get; set; }
+}
+
+public sealed class RenderMetadataDescriptor
+{
+    public string Path { get; set; } = "";
+    public ushort Schema { get; set; }
+    public uint Policy { get; set; }
+    public string SourceSetSha256 { get; set; } = "";
+    public string Sha256 { get; set; } = "";
+    public List<RenderMetadataDependency> Dependencies { get; set; } = new();
 }
 
 /// <summary>Manifest record of the body import choices (docs/modern-client/bodies.md), for diagnostics and --verify-only.</summary>

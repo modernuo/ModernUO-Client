@@ -9,6 +9,7 @@ namespace Uo.Converter;
 /// <summary>Reads the pack back with the Uo.Pack readers and checks it against itself and the source client.</summary>
 public static class Verify
 {
+    public static RenderMetadataTable? RenderItems;
     private static int _errors;
     /// <summary>--only: check just these stages (plus the manifest); null = everything.</summary>
     public static HashSet<string>? Only;
@@ -92,6 +93,8 @@ public static class Verify
             if (Convert.ToHexStringLower(SHA256.HashData(fs)) != f.Sha256) Fail($"sha256 {f.Path}");
         });
         Console.WriteLine($"  manifest: {manifest.Files.Count} files, {manifest.Facets.Count} facets, hashes checked");
+        try { RenderMetadataConvert.VerifyItems(outDir, RenderItems, verifyManifestFiles: false); }
+        catch (Exception e) when (e is IOException or InvalidDataException) { Fail(e.Message); }
 
         if (Want("anims") && File.Exists(Path.Combine(outDir, "anim", AnimTableFile.FileName)))
         {
