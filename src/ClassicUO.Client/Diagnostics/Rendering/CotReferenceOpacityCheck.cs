@@ -1,4 +1,5 @@
 #if CUO_DEVTOOLS
+// Owned opacity/queue replay for CUO_COT_GRADIENT_SHADER_CHECK; delete with cot_gradient_shader.
 using System.Collections.Generic;
 using ClassicUO.Assets;
 using ClassicUO.Configuration;
@@ -120,11 +121,16 @@ namespace ClassicUO.Game.Scenes
                         continue;
                     }
                     if (outsideY) continue;
-                    h.Admitted = scene._drawFrame;
                     if (!mesh && obj.Z < scene._maxZ && data.IsFoliage && obj is not Item { IsCorpse: true })
                         _referenceFoliage.Add(obj);
                     byte scalar = eligible ? scene.GetGradientCotAlphaAt(sx, sy - 44) : (byte)255;
                     h.Opacity.Advance(target, false, false, _alphaStepSize, hidden, eligible, _historyShader, scalar, seedHidden: false);
+                    // PushToRenderQueue sees CPU Gradient's scalar, or the shader path's raw fade.
+                    // Foliage is collected even when that queue gate rejects it; EndFill advances it later.
+                    h.PrequeueFrame = scene._drawFrame;
+                    h.PrequeueAlpha = h.Opacity.FadeAlpha;
+                    h.PrequeueEligible = _historyShader && eligible;
+                    if (h.PrequeueAlpha != 0 || h.PrequeueEligible) h.Admitted = scene._drawFrame;
                     _old[obj] = h;
                 }
             }

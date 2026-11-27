@@ -91,6 +91,9 @@ namespace ClassicUO.Game.Scenes
             {
                 public uint Incarnation, Last, Admitted, Walked;
                 public uint ScheduleFrame, ScheduleChecked;
+                public uint PrequeueFrame;
+                public byte PrequeueAlpha;
+                public bool PrequeueEligible;
                 public bool Scheduled, Delegated, WalkRequired;
                 public bool Snap;
                 public sbyte FoliageStamp;
@@ -102,6 +105,8 @@ namespace ClassicUO.Game.Scenes
                 public CotSelectionCheck.ReferenceBounds Bounds;
                 public int OriginalGraphic, MappedGraphic;
                 public byte Opacity, FadeAlpha, ObjectAlpha;
+                public byte PrequeueAlpha;
+                public bool PrequeueReached, PrequeueEligible;
                 public bool Admitted, Hidden, Force, Emitted, ReferenceBaked, Available;
                 public uint Instance;
             }
@@ -370,6 +375,8 @@ namespace ClassicUO.Game.Scenes
                         _contexts[_count] = new Context { Bounds = bounds,
                             OriginalGraphic = obj is Static original ? original.OriginalGraphic : obj.Graphic,
                             MappedGraphic = mappedGraphic, Opacity = referenceAlpha, FadeAlpha = h.Opacity.FadeAlpha, ObjectAlpha = obj.AlphaHue,
+                            PrequeueAlpha = h.PrequeueAlpha, PrequeueReached = h.PrequeueFrame == scene._drawFrame,
+                            PrequeueEligible = h.PrequeueEligible,
                             Admitted = accepted, Hidden = hidden, Force = force, Emitted = emitted,
                             ReferenceBaked = referenceBaked, Available = available, Instance = gi };
                         bool classicCircle = profile.UseCircleOfTransparency && profile.CircleOfTransparencyType != 1
