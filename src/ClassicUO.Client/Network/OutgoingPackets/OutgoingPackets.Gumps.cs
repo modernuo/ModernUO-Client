@@ -28,7 +28,10 @@ namespace ClassicUO.Network
             uint[] switches,
             Tuple<ushort, string>[] entries
         )
-            => Send_GumpResponse(socket, local, server, button, switches.AsSpan(), entries.AsSpan());
+        {
+            if (switches == null || entries == null) throw new NullReferenceException();
+            Send_GumpResponse(socket, local, server, button, switches.AsSpan(), entries.AsSpan());
+        }
 
         public static void Send_GumpResponse
         (
