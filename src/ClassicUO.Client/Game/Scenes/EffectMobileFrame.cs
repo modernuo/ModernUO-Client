@@ -22,6 +22,10 @@ internal sealed class EffectMobileFrame
     private EffectOrderPiece[] _strips = Array.Empty<EffectOrderPiece>(), _scenery = Array.Empty<EffectOrderPiece>();
     private Mobile[] _mobiles = Array.Empty<Mobile>();
     private int _stripCount, _sceneryCount, _mobileCount;
+    private readonly EffectOrderQuery _orderQuery = new();
+    private int _queryGeneration = -1, _queryStripCount = -1, _querySceneryCount = -1;
+    private float[] _boundaryDepths = Array.Empty<float>();
+    private int _boundaryGeneration = -1, _boundaryCount = -1;
     private MobileSpriteExtract _extract;
     private ItemSpriteExtract _items;
     internal bool Gpu;
@@ -233,13 +237,50 @@ internal sealed class EffectMobileFrame
     }
 
     internal EffectOrderResult Apply(Rectangle bounds, float depth, int x, int anchoredOwner = 0, Point effectAnchor = default) =>
-        EffectMobileOrder.Resolve(bounds, depth, x, Strips, Scenery, EffectMobileOrder.On, Gpu, CameraKey, anchoredOwner, effectAnchor);
+        Resolve(bounds, depth, x, EffectMobileOrder.On, Gpu, anchoredOwner, effectAnchor);
+
+    internal EffectOrderResult Resolve(Rectangle bounds, float depth, int x, bool enabled, bool gpu,
+        int anchoredOwner = 0, Point effectAnchor = default)
+    {
+        if (!enabled) return EffectMobileOrder.Resolve(bounds, depth, x, default, default, false, gpu, CameraKey);
+        Query(bounds, out var strips, out var scenery);
+        return EffectMobileOrder.Resolve(bounds, depth, x, strips, scenery, true, gpu, CameraKey, anchoredOwner, effectAnchor, _orderQuery.ConflictIndex);
+    }
+
+    internal void Query(Rectangle bounds, out ReadOnlySpan<EffectOrderPiece> strips, out ReadOnlySpan<EffectOrderPiece> scenery)
+    {
+        if (_queryGeneration != Generation || _queryStripCount != _stripCount || _querySceneryCount != _sceneryCount)
+        {
+            _orderQuery.Build(Strips, Scenery);
+            _queryGeneration = Generation;
+            _queryStripCount = _stripCount;
+            _querySceneryCount = _sceneryCount;
+        }
+        _orderQuery.Select(bounds, Strips, Scenery);
+        strips = _orderQuery.Strips;
+        scenery = _orderQuery.Scenery;
+    }
+
+    internal ReadOnlySpan<EffectOrderPiece> OwnerPieces(int owner) => _orderQuery.OwnerPieces(owner, Strips);
 
     private bool Boundary(float depth)
     {
-        foreach (ref readonly var strip in Strips)
-            if (MathF.Abs(MathF.Round(depth * 100) - MathF.Round(strip.Depth * 100)) <= 1) return true;
-        return false;
+        if (_boundaryGeneration != Generation || _boundaryCount != _stripCount)
+        {
+            if (_boundaryDepths.Length < _stripCount)
+                Array.Resize(ref _boundaryDepths, Math.Max(_stripCount, Math.Max(64, _boundaryDepths.Length * 2)));
+            for (int i = 0; i < _stripCount; i++) _boundaryDepths[i] = MathF.Round(_strips[i].Depth * 100);
+            Array.Sort(_boundaryDepths, 0, _stripCount);
+            _boundaryGeneration = Generation;
+            _boundaryCount = _stripCount;
+        }
+        float rounded = MathF.Round(depth * 100);
+        if (!float.IsFinite(rounded)) return false;
+        int index = Array.BinarySearch(_boundaryDepths, 0, _stripCount, rounded);
+        if (index >= 0) return true;
+        index = ~index;
+        return index < _stripCount && MathF.Abs(rounded - _boundaryDepths[index]) <= 1
+            || index > 0 && MathF.Abs(rounded - _boundaryDepths[index - 1]) <= 1;
     }
 
     internal void CollectScenerySprites(ReadOnlySpan<DynamicSprite> sprites, SpriteEntry[] art, AnimFrameEntry[] frames)

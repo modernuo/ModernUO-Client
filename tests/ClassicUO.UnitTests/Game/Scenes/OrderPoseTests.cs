@@ -9,6 +9,38 @@ public class OrderPoseTests
 {
     private static OrderPoseKey Key(int x = 100) => new(16016, 200, 3, x, 101, 0x37CC, true, true);
 
+    [Theory]
+    [InlineData((int)EffectOrderDecision.ConflictResolvedByNearest)]
+    [InlineData((int)EffectOrderDecision.ConflictResolvedIntact)]
+    public void ResolvedConflictSplitRemainsVisibleAndFailsPose(int decision)
+    {
+        var pose = new OrderPoseAccumulator(1);
+        pose.Begin("invalid");
+        pose.Record(Key(), (EffectOrderDecision)decision, true, 0, false);
+        pose.End("invalid");
+        Assert.Equal(1, pose.Entries[0].Split);
+        Assert.Equal(1, pose.Entries[0].ResolvedSplit);
+        Assert.Equal(1, pose.Errors);
+        Assert.Equal(0, pose.Entries[0].Impossible);
+    }
+
+    [Fact]
+    public void ImpossibleConflictAndIntactFallbackHaveSeparateCountersWithoutHidingSplits()
+    {
+        var pose = new OrderPoseAccumulator(2);
+        pose.Begin("fallback");
+        pose.Record(Key(), EffectOrderDecision.ConflictImpossible, true, 0, false);
+        pose.Record(Key(101), EffectOrderDecision.ConflictResolvedIntact, false, 0, false);
+        pose.End("fallback");
+        Assert.Equal(1, pose.Entries[0].Split);
+        Assert.Equal(0, pose.Entries[0].Adjusted);
+        Assert.Equal(1, pose.Entries[1].Adjusted);
+        Assert.Equal(0, pose.Entries[1].Split);
+        Assert.Equal(0, pose.Entries[1].ConflictNearest);
+        Assert.Equal(1, pose.Entries[0].Impossible);
+        Assert.Equal(1, pose.Entries[1].ConflictIntact);
+    }
+
     [Fact]
     public void NearestResolutionCountsAsAdjustedWithoutUnresolvedConflict()
     {

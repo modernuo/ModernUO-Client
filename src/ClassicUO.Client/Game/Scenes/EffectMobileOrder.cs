@@ -8,16 +8,22 @@ namespace ClassicUO.Game.Scenes;
 
 internal readonly record struct EffectOrderPiece(Rectangle Bounds, float Depth, int TileX, int Rank, int Owner, float Anchor,
     Point ScreenAnchor = default);
-internal enum EffectOrderDecision : byte { Unchanged, Adjusted, MultiMobileConflict, ClampBlocked, ConflictResolvedByNearest }
+internal enum EffectOrderDecision : byte
+{
+    Unchanged, Adjusted, MultiMobileConflict, ClampBlocked, ConflictResolvedByNearest,
+    ConflictResolvedIntact, ConflictImpossible
+}
 internal readonly record struct EffectOrderResult(float Depth, uint Key, EffectOrderDecision Decision,
     int ChosenMobile = 0, int BlockingMobile = 0)
 {
-    internal bool Ordered => Decision is EffectOrderDecision.Adjusted or EffectOrderDecision.ConflictResolvedByNearest;
+    internal bool Ordered => Decision is EffectOrderDecision.Adjusted or EffectOrderDecision.ConflictResolvedByNearest
+        or EffectOrderDecision.ConflictResolvedIntact;
 }
 
 /// <summary>One mobile anchor for effect comparisons; world strips retain their ordinary depths.</summary>
 internal static class EffectMobileOrder
 {
+    [ThreadStatic] private static EffectConflictIndex _rawConflictIndex;
     internal static bool? OverrideForTests;
     internal static bool On => OverrideForTests ?? (Settings.GlobalSettings?.EffectMobileOrder == true);
     internal static uint Key(float depth, int x, int rank) => BakeJob.DepthKeyD((int)MathF.Round(depth * 100f) - 50, x, rank);
@@ -29,7 +35,7 @@ internal static class EffectMobileOrder
 
     internal static EffectOrderResult Resolve(Rectangle bounds, float depth, int x,
         ReadOnlySpan<EffectOrderPiece> strips, ReadOnlySpan<EffectOrderPiece> scenery, bool enabled, bool gpu, uint camera,
-        int anchoredOwner = 0, Point effectAnchor = default)
+        int anchoredOwner = 0, Point effectAnchor = default, EffectConflictIndex conflictIndex = null)
     {
         var original = new EffectOrderResult(depth, Key(depth, x, 7), EffectOrderDecision.Unchanged);
         if (!enabled) return original;
@@ -86,11 +92,12 @@ internal static class EffectMobileOrder
             }
         }
         if (gpu ? keyLo > keyHi : lo > hi)
-            return multiple ? ResolveNearest(bounds, original, x, strips, scenery, gpu, camera, anchoredOwner, effectAnchor)
+            return multiple ? ResolveNearest(bounds, original, x, strips, scenery, gpu, camera, anchoredOwner, effectAnchor, conflictIndex)
                 : original with { Decision = EffectOrderDecision.ClampBlocked };
 
-        uint key = keyHi == uint.MaxValue ? keyLo : keyLo == 0 ? keyHi : Math.Clamp(original.Key, keyLo, keyHi);
-        float scalar = float.IsPositiveInfinity(hi) ? lo : float.IsNegativeInfinity(lo) ? hi : Math.Clamp(depth, lo, hi);
+        // Only clamp the range validated for the active renderer; the unused range may be inverted.
+        uint key = !gpu ? original.Key : keyHi == uint.MaxValue ? keyLo : keyLo == 0 ? keyHi : Math.Clamp(original.Key, keyLo, keyHi);
+        float scalar = gpu ? depth : float.IsPositiveInfinity(hi) ? lo : float.IsNegativeInfinity(lo) ? hi : Math.Clamp(depth, lo, hi);
         float adjusted = gpu ? (MathF.Round(depth * 100f) + unchecked((int)(key >> 7) - (int)(original.Key >> 7))) / 100f : scalar;
         var result = new EffectOrderResult(adjusted, gpu ? key : Key(adjusted, x, 7), EffectOrderDecision.Adjusted);
         // Saturation can make the single key step ineffective. Never search farther outside the endpoint.
@@ -124,45 +131,70 @@ internal static class EffectMobileOrder
 
     private static EffectOrderResult ResolveNearest(Rectangle bounds, EffectOrderResult original, int x,
         ReadOnlySpan<EffectOrderPiece> strips, ReadOnlySpan<EffectOrderPiece> scenery, bool gpu, uint camera,
-        int anchoredOwner, Point effectAnchor)
+        int anchoredOwner, Point effectAnchor, EffectConflictIndex index)
     {
-        int cursor = 0;
-        ReadOnlySpan<EffectOrderPiece> chosen = default, unit;
-        double nearest = double.PositiveInfinity;
-        while (!(unit = NextRelevantUnit(strips, ref cursor, 0, true, bounds)).IsEmpty)
+        if (index == null)
         {
-            ref readonly var mobile = ref unit[0];
-            // Draw-space anchor distance, independent of sprite size, trim, enumeration and camera
-            // translation. Unsigned serial resolves exact ties. A live attachment wins over distance.
-            double dx = (double)mobile.ScreenAnchor.X - effectAnchor.X;
-            double dy = (double)mobile.ScreenAnchor.Y - effectAnchor.Y;
-            double distance = dx * dx + dy * dy;
-            if (chosen.IsEmpty || mobile.Owner == anchoredOwner || distance < nearest
-                || distance == nearest && (uint)mobile.Owner < (uint)chosen[0].Owner)
-            {
-                chosen = unit;
-                nearest = distance;
-            }
-            if (mobile.Owner == anchoredOwner) break;
+            index = _rawConflictIndex ??= new EffectConflictIndex();
+            index.Invalidate();
         }
+        index.Ensure(strips, bounds, camera);
+        int count = index.SortCandidates(strips, anchoredOwner, effectAnchor);
+        int preferred = strips[index.CandidateAt(0).Start].Owner, blocker = 0;
+        for (int i = 0; i < count; i++)
+        {
+            var range = index.CandidateAt(i);
+            // Validate the requested endpoint with signed camera-relative extrema before
+            // advancing to another candidate. The frozen single-owner path stays untouched.
+            float request = MathF.Round(original.Depth * 100f);
+            // Synthetic callers can supply mixed anchors within an owner. Do not discard a
+            // piece's requested side: such a candidate cannot be both whole and requested.
+            if (request > range.AnchorMin && request <= range.AnchorMax) continue;
+            bool front = request > range.AnchorMax;
+            if (TryIntactEndpoint(bounds, x, range, scenery, index, front, gpu, camera,
+                EffectOrderDecision.ConflictResolvedByNearest, out var result, out blocker)) return result;
+        }
+        // Preserve the submitted GPU tie promotion when the original placement is intact.
+        var legacy = original with { Decision = EffectOrderDecision.ConflictResolvedIntact, ChosenMobile = preferred };
+        var packed = legacy with { Key = original.Key | 127u };
+        if (index.WholeAndSameSides(legacy, packed, camera, out blocker)) return gpu ? packed : legacy;
+        for (int i = 0; i < count; i++)
+        for (int side = 0; side < 2; side++)
+            if (TryIntactEndpoint(bounds, x, index.CandidateAt(i), scenery, index, side != 0, gpu, camera,
+                EffectOrderDecision.ConflictResolvedIntact, out var result, out blocker)) return result;
+        return original with { Decision = EffectOrderDecision.ConflictImpossible, ChosenMobile = preferred, BlockingMobile = blocker };
+    }
 
-        int owner = chosen[0].Owner;
-        var unresolved = original with { Decision = EffectOrderDecision.MultiMobileConflict, ChosenMobile = owner };
-        // The ordinary single-unit resolver moves to the requested endpoint (one quantum outside
-        // the whole unit), retaining option A ties and its scenery/window guards. Do not flip the
-        // chosen mobile's anchor-side decision to hide an impossible placement.
-        var result = Resolve(bounds, original.Depth, x, chosen, scenery, true, gpu, camera);
-        if (result.Decision == EffectOrderDecision.ClampBlocked) return unresolved with { BlockingMobile = owner };
-        result = result with { Decision = EffectOrderDecision.ConflictResolvedByNearest, ChosenMobile = owner };
-        cursor = 0;
-        while (!(unit = NextRelevantUnit(strips, ref cursor, 0, true, bounds)).IsEmpty)
-        {
-            bool front = Passes(result, unit[0], gpu, camera);
-            foreach (ref readonly var strip in unit)
-                if (Passes(result, strip, gpu, camera) != front)
-                    return unresolved with { BlockingMobile = unit[0].Owner };
-        }
-        return result;
+    private static bool TryIntactEndpoint(Rectangle bounds, int x, EffectConflictIndex.Range range,
+        ReadOnlySpan<EffectOrderPiece> scenery, EffectConflictIndex index,
+        bool front, bool gpu, uint camera, EffectOrderDecision decision, out EffectOrderResult result, out int blocker)
+    {
+        var scalarEnd = front ? range.Max : range.Min;
+        var packedEnd = front ? range.KeyMax : range.KeyMin;
+        uint endKey = Key(packedEnd.Depth, packedEnd.TileX, packedEnd.Rank);
+        float scalar = (MathF.Round(scalarEnd.Depth * 100f) + (front ? 1 : -1)) / 100f;
+        uint packedKey = front ? unchecked(endKey + 1) : unchecked(endKey - 1);
+        int primaryStep = front ? (endKey & 127u) == 127u ? 1 : 0 : (endKey & 127u) == 0 ? -1 : 0;
+        var legacy = new EffectOrderResult(scalar, Key(scalar, x, 7), decision, range.Min.Owner);
+        var packed = new EffectOrderResult((MathF.Round(packedEnd.Depth * 100f) + primaryStep) / 100f,
+            packedKey, decision, range.Min.Owner);
+        result = default;
+        blocker = range.Min.Owner;
+        float window = Window(packedKey, camera);
+        if (front ? scalar < range.Max.Depth || window >= Window(endKey, camera)
+            : scalar >= range.Min.Depth || window <= range.WindowMax) return false;
+        if (!index.WholeAndSameSides(legacy, packed, camera, out blocker)) return false;
+        blocker = range.Min.Owner;
+        // Preserve the single-unit guard: compare only the one-quantum outside gap to
+        // its endpoint. Interior scenery changes remain the intended mobile correction.
+        var scalarEndpoint = new EffectOrderResult(scalarEnd.Depth, 0, EffectOrderDecision.Adjusted);
+        var packedEndpoint = new EffectOrderResult(packedEnd.Depth, endKey, EffectOrderDecision.Adjusted);
+        foreach (ref readonly var obstacle in scenery)
+            if (bounds.Intersects(obstacle.Bounds)
+                && (Passes(scalarEndpoint, obstacle, false, camera) != Passes(legacy, obstacle, false, camera)
+                    || Passes(packedEndpoint, obstacle, true, camera) != Passes(packed, obstacle, true, camera))) return false;
+        result = gpu ? packed : legacy;
+        return true;
     }
 
     // EffectMobileFrame appends all pieces of each mobile together, once per draw. Walk those

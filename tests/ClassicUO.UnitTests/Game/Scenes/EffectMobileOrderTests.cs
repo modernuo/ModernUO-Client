@@ -15,6 +15,83 @@ public class EffectMobileOrderTests
     private static readonly Rectangle Bounds = new(0, 0, 40, 80);
     private static EffectOrderPiece Piece(float d, int owner = 1, int x = 100) => new(Bounds, d, x, 7, owner, 202.28f);
 
+    [Fact]
+    public void LegacyCommonScalarEndpointIgnoresInvertedTileKeyRange()
+    {
+        EffectOrderPiece[] strips =
+        [
+            Piece(200, owner: 10, x: 100) with { Anchor = 199 },
+            Piece(200, owner: 20, x: 101) with { Anchor = 199 }
+        ];
+        // Both scalar envelopes meet at 200.01. Tile keys instead require
+        // key >= 2592048 and key <= 2592040 (the inactive range is inverted).
+        var result = EffectMobileOrder.Resolve(Bounds, 201, 100, strips, [], true, false, 0);
+
+        Assert.Equal(EffectOrderDecision.Adjusted, result.Decision);
+        Assert.Equal(200.01f, result.Depth);
+        Assert.Equal(2592167u, result.Key);
+        Assert.Equal(0, result.ChosenMobile);
+        Assert.All(strips, strip => Assert.True(EffectMobileOrder.Passes(result, strip, false, 0)));
+    }
+
+    [Fact]
+    public void GpuCommonKeyEndpointIgnoresInvertedScalarRange()
+    {
+        EffectOrderPiece[] strips =
+        [
+            Piece(200, owner: 10) with { Anchor = 199, Rank = 3 },
+            Piece(200, owner: 20) with { Anchor = 202, Rank = 5 }
+        ];
+        // The key envelopes meet at 2592036, while the inactive scalar range
+        // requires depth >= 200.01 and depth <= 199.99.
+        uint camera = BakeJob.CameraDepthKey(200);
+        var result = EffectMobileOrder.Resolve(Bounds, 201, 100, strips, [], true, true, camera);
+
+        Assert.Equal(EffectOrderDecision.Adjusted, result.Decision);
+        Assert.Equal(200f, result.Depth);
+        Assert.Equal(2592036u, result.Key);
+        Assert.Equal(0, result.ChosenMobile);
+        Assert.True(EffectMobileOrder.Passes(result, strips[0], true, camera));
+        Assert.False(EffectMobileOrder.Passes(result, strips[1], true, camera));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RandomStripsAndSceneryNeverThrow(bool gpu)
+    {
+        const int seed = 0x37CC;
+        var random = new Random(seed);
+        for (int layout = 0; layout < 10000; layout++)
+        {
+            var strips = new System.Collections.Generic.List<EffectOrderPiece>();
+            int owners = random.Next(5);
+            float depth = random.Next(-600, 600) / 100f;
+            for (int owner = 1; owner <= owners; owner++)
+            {
+                float anchor = random.Next(-600, 600) / 100f;
+                int parts = random.Next(1, 6);
+                for (int part = 0; part < parts; part++)
+                    strips.Add(new(random.Next(4) == 0 ? new Rectangle(100, 100, 20, 20) : Bounds,
+                        random.Next(-600, 600) / 100f, random.Next(-32, 32), random.Next(-1, 9), owner,
+                        // Also stress independently supplied per-piece anchors through the public entry.
+                        layout % 2 == 0 ? anchor : random.Next(-600, 600) / 100f,
+                        new Point(owner * 10, -owner * 10)));
+            }
+            var scenery = new EffectOrderPiece[random.Next(8)];
+            for (int i = 0; i < scenery.Length; i++)
+                scenery[i] = new(random.Next(4) == 0 ? new Rectangle(100, 100, 20, 20) : Bounds,
+                    random.Next(-600, 600) / 100f, random.Next(-32, 32), random.Next(-1, 9), 0, 0);
+            var pieces = strips.ToArray();
+            int tile = random.Next(-32, 32);
+            uint camera = (uint)random.NextInt64(1L << 32);
+            int attached = random.Next(owners + 2);
+            var exception = Record.Exception(() => EffectMobileOrder.Resolve(Bounds, depth, tile,
+                pieces, scenery, true, gpu, camera, attached));
+            Assert.True(exception is null, $"seed={seed}, layout={layout}, gpu={gpu}: {exception}");
+        }
+    }
+
     [Theory]
     [InlineData(false, false, false)]
     [InlineData(false, false, true)]
