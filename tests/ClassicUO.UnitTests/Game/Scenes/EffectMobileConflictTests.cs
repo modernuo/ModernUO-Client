@@ -29,6 +29,50 @@ public class EffectMobileConflictTests
     ];
 
     [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void InvertedInactiveRangePreservesActiveClampIncludingNearestRecursion(bool gpu, bool nearest)
+    {
+        // Different anchors intentionally exercise both bounds within one owner through Resolve.
+        // Legacy: scalar [-2.99, 199.99] is feasible, but keys [4294960936, 2592038] wrap.
+        // GPU: the sole feasible key is 2592036, but scalar [200.01, 199.99] is inverted.
+        var pieces = new List<EffectOrderPiece>
+        {
+            new(Bounds, gpu ? 200 : -3, 100, gpu ? 3 : 7, 10, 199),
+            new(Bounds, 200, 100, gpu ? 5 : 7, 10, 202)
+        };
+        if (nearest)
+            // Its separate envelope makes the common active range infeasible, forcing ResolveNearest
+            // to recurse into owner 10 (nearest to the effect). That unit retains the inactive inversion.
+            pieces.Add(new(Bounds, 300, 100, 7, 20, 300, new Point(100, 0)));
+        uint camera = BakeJob.CameraDepthKey(200);
+        var result = EffectMobileOrder.Resolve(Bounds, 201, 100, pieces.ToArray(), [], true, gpu, camera);
+
+        if (nearest)
+        {
+            // Owner 10's mixed sides split it. Owner 20's behind endpoint keeps both whole.
+            Assert.Equal(EffectOrderDecision.ConflictResolvedByNearest, result.Decision);
+            Assert.Equal(gpu ? 300f : 299.99f, result.Depth);
+            Assert.Equal(gpu ? 3872038u : 3871911u, result.Key);
+            Assert.Equal(20, result.ChosenMobile);
+            Assert.Equal(0, result.BlockingMobile);
+            Whole(pieces.ToArray(), result, gpu, camera);
+        }
+        else
+        {
+            Assert.Equal(EffectOrderDecision.Adjusted, result.Decision);
+            Assert.Equal(gpu ? 200f : 199.99f, result.Depth);
+            Assert.Equal(gpu ? 2592036u : 2591911u, result.Key);
+            Assert.Equal(0, result.ChosenMobile);
+            Assert.Equal(0, result.BlockingMobile);
+            Assert.True(EffectMobileOrder.Passes(result, pieces[0], gpu, camera));
+            Assert.False(EffectMobileOrder.Passes(result, pieces[1], gpu, camera));
+        }
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void ExistingChosenEndpointIsStillAResolvedConflict(bool gpu)
@@ -164,23 +208,24 @@ public class EffectMobileConflictTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void UnresolvableOtherUnitAndSceneryRemainReportedWithChosenMobile(bool gpu)
+    public void OtherUnitAndSceneryBlockersFallBackToNextMobile(bool gpu)
     {
         var pieces = Conflict();
         // Chosen mobile must remain behind at equality. Its lower endpoint splits owner 20.
         pieces[2] = pieces[2] with { Depth = 199.28f };
         var r = EffectMobileOrder.Resolve(Bounds, 202.28f, 100, pieces, [], true, gpu, 0, 10);
-        Assert.Equal(EffectOrderDecision.MultiMobileConflict, r.Decision);
-        Assert.Equal(10, r.ChosenMobile);
-        Assert.Equal(20, r.BlockingMobile);
-        Assert.Equal(202.28f, r.Depth);
+        Assert.Equal(EffectOrderDecision.ConflictResolvedByNearest, r.Decision);
+        Assert.Equal(20, r.ChosenMobile);
+        Assert.Equal(0, r.BlockingMobile);
+        Whole(pieces, r, gpu);
 
         pieces = Conflict();
         EffectOrderPiece[] scenery = [new(Bounds, 200.28f, 100, 7, 0, 0)];
         r = EffectMobileOrder.Resolve(Bounds, 201.79f, 100, pieces, scenery, true, gpu, 0, 10);
-        Assert.Equal(EffectOrderDecision.MultiMobileConflict, r.Decision);
-        Assert.Equal(10, r.ChosenMobile);
-        Assert.Equal(10, r.BlockingMobile);
+        Assert.Equal(EffectOrderDecision.ConflictResolvedByNearest, r.Decision);
+        Assert.Equal(20, r.ChosenMobile);
+        Assert.Equal(0, r.BlockingMobile);
+        Whole(pieces, r, gpu);
     }
 
     [Theory]
@@ -191,8 +236,10 @@ public class EffectMobileConflictTests
         var pieces = Conflict();
         pieces[2] = pieces[2] with { Depth = 199.28f, Bounds = new Rectangle(1000, 1000, 20, 20) };
         var r = EffectMobileOrder.Resolve(Bounds, 201.79f, 100, pieces, [], true, gpu, 0, 10);
-        Assert.Equal(EffectOrderDecision.MultiMobileConflict, r.Decision);
-        Assert.Equal(20, r.BlockingMobile);
+        Assert.Equal(EffectOrderDecision.ConflictResolvedByNearest, r.Decision);
+        Assert.Equal(20, r.ChosenMobile);
+        Assert.Equal(0, r.BlockingMobile);
+        Whole(pieces, r, gpu);
         if (gpu)
         {
             r = EffectMobileOrder.Resolve(Bounds, 201.79f, 100, Conflict(), [], true, true, uint.MaxValue / 2, 10);

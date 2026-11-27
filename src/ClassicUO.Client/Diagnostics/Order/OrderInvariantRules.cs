@@ -84,12 +84,16 @@ internal static class OrderInvariantRules
     internal static int Crossings(ReadOnlySpan<EffectOrderPiece> strips, ReadOnlySpan<EffectOrderPiece> scenery,
         int owner, Rectangle bounds, EffectOrderResult original, EffectOrderResult actual, bool gpu, uint camera)
     {
-        if (gpu ? original.Key == actual.Key : original.Depth == actual.Depth) return 0;
+        // Compare the submitted key, including ordinary effect tie promotion. An intact
+        // fallback may mark that same key explicitly without moving the rendered effect.
+        if (gpu ? (original.Ordered ? original.Key : original.Key | 127u) == (actual.Ordered ? actual.Key : actual.Key | 127u)
+            : original.Depth == actual.Depth) return 0;
         // A conflict deliberately discards other units' scenery envelopes. Its allowed move is
         // bounded by the chosen unit; zero-split still applies independently to every owner.
         if (actual.ChosenMobile != 0) owner = actual.ChosenMobile;
         float min = float.PositiveInfinity, max = float.NegativeInfinity;
         uint minKey = uint.MaxValue, maxKey = 0;
+        int minOffset = int.MaxValue, maxOffset = int.MinValue;
         bool overlaps = false;
         foreach (ref readonly var strip in strips)
         {
@@ -98,8 +102,9 @@ internal static class OrderInvariantRules
             min = Math.Min(min, strip.Depth);
             max = Math.Max(max, strip.Depth);
             uint key = EffectMobileOrder.Key(strip.Depth, strip.TileX, strip.Rank);
-            minKey = Math.Min(minKey, key);
-            maxKey = Math.Max(maxKey, key);
+            int offset = unchecked((int)(key - camera));
+            if (offset <= minOffset) { minOffset = offset; minKey = key; }
+            if (offset >= maxOffset) { maxOffset = offset; maxKey = key; }
         }
         if (!overlaps) return 0;
         int crossings = 0;
@@ -108,10 +113,12 @@ internal static class OrderInvariantRules
             if (!bounds.Intersects(piece.Bounds)) continue;
             // Compare only the outside gap to its nearest endpoint. Interior scenery changes
             // are the intended mobile correction, including when the original lies outside.
+            // Match the submitted camera-relative key order, including a one-step uint wrap.
+            int actualOffset = unchecked((int)((actual.Ordered ? actual.Key : actual.Key | 127u) - camera));
             var endpoint = gpu
-                ? new EffectOrderResult(0, actual.Key < minKey ? minKey : maxKey, EffectOrderDecision.Adjusted)
+                ? new EffectOrderResult(0, actualOffset < minOffset ? minKey : maxKey, EffectOrderDecision.Adjusted)
                 : new EffectOrderResult(actual.Depth < min ? min : max, 0, EffectOrderDecision.Unchanged);
-            bool outside = gpu ? actual.Key < minKey || actual.Key > maxKey : actual.Depth < min || actual.Depth > max;
+            bool outside = gpu ? actualOffset < minOffset || actualOffset > maxOffset : actual.Depth < min || actual.Depth > max;
             if (outside && EffectMobileOrder.Passes(endpoint, piece, gpu, camera) != EffectMobileOrder.Passes(actual, piece, gpu, camera))
                 crossings++;
         }

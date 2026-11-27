@@ -14,7 +14,7 @@ internal readonly record struct OrderPoseKey(int Mount, int Body, int Facing, in
 internal struct OrderPoseEntry
 {
     internal OrderPoseKey Key;
-    internal long Checked, Adjusted, Conflict, ConflictNearest, Blocked, Split, Crossings, Parity;
+    internal long Checked, Adjusted, Conflict, ConflictNearest, ConflictIntact, Impossible, ResolvedSplit, Blocked, Split, Crossings, Parity;
 }
 
 // Fixed storage, reset by count rather than reallocating. Entries remain readable after End.
@@ -64,9 +64,14 @@ internal sealed class OrderPoseAccumulator
         }
         ref var c = ref _entries[slot];
         c.Checked++;
-        c.Adjusted += decision is EffectOrderDecision.Adjusted or EffectOrderDecision.ConflictResolvedByNearest ? 1 : 0;
+        c.Adjusted += decision is EffectOrderDecision.Adjusted or EffectOrderDecision.ConflictResolvedByNearest or EffectOrderDecision.ConflictResolvedIntact ? 1 : 0;
         c.Conflict += decision == EffectOrderDecision.MultiMobileConflict ? 1 : 0;
         c.ConflictNearest += decision == EffectOrderDecision.ConflictResolvedByNearest ? 1 : 0;
+        c.ConflictIntact += decision == EffectOrderDecision.ConflictResolvedIntact ? 1 : 0;
+        c.Impossible += decision == EffectOrderDecision.ConflictImpossible ? 1 : 0;
+        bool resolvedSplit = split && decision is EffectOrderDecision.ConflictResolvedByNearest or EffectOrderDecision.ConflictResolvedIntact;
+        c.ResolvedSplit += resolvedSplit ? 1 : 0;
+        if (resolvedSplit) Errors++;
         c.Blocked += decision == EffectOrderDecision.ClampBlocked ? 1 : 0;
         c.Split += split ? 1 : 0;
         c.Crossings += crossings;
@@ -99,7 +104,7 @@ internal static partial class OrderInvariantCheck
         foreach (ref readonly var c in _pose.Entries)
         {
             ref readonly var k = ref c.Key;
-            Log.Info($"[order-check-pose] pose={id} renderer={(k.Gpu ? "Gpu" : "Legacy")} switch={k.Enabled} mobile={unchecked((uint)k.Mobile)} chosen_mobile={unchecked((uint)k.ChosenMobile)} mount={k.Mount} body={k.Body} facing={k.Facing} effect_x={k.EffectX} effect_y={k.EffectY} graphic=0x{k.Graphic:X4} checked={c.Checked} adjusted={c.Adjusted} conflict={c.Conflict} conflict_nearest={c.ConflictNearest} clamp_blocked={c.Blocked} split={c.Split} crossings={c.Crossings} parity={c.Parity}");
+            Log.Info($"[order-check-pose] pose={id} renderer={(k.Gpu ? "Gpu" : "Legacy")} switch={k.Enabled} mobile={unchecked((uint)k.Mobile)} chosen_mobile={unchecked((uint)k.ChosenMobile)} mount={k.Mount} body={k.Body} facing={k.Facing} effect_x={k.EffectX} effect_y={k.EffectY} graphic=0x{k.Graphic:X4} checked={c.Checked} adjusted={c.Adjusted} conflict={c.Conflict} conflict_nearest={c.ConflictNearest} conflict_intact={c.ConflictIntact} conflict_impossible={c.Impossible} resolved_split={c.ResolvedSplit} clamp_blocked={c.Blocked} split={c.Split} crossings={c.Crossings} parity={c.Parity}");
         }
         Log.Info($"[order-check-pose-end] pose={id} overflow={_pose.Overflow} errors={_pose.Errors}");
     }
