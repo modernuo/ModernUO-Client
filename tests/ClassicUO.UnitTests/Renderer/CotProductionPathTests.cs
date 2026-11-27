@@ -10,6 +10,7 @@ using ClassicUO.Game;
 using ClassicUO.Game.GameObjects;
 using ClassicUO.Game.Map;
 using ClassicUO.Game.Scenes;
+using ClassicUO.Renderer;
 using Microsoft.Xna.Framework;
 using Uo.Pack;
 using Uo.Render;
@@ -26,13 +27,179 @@ public class CotProductionPathTests
     private static T Get<T>(object obj, string field) => (T)obj.GetType().GetField(field, Fields)!.GetValue(obj)!;
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void UnreadyBakeDoesNotReportMissing(bool gradient)
+    {
+        using var f = new Fixture(gradient, 255, true);
+        f.Baked(false);
+        f.Collect();
+        Assert.Equal(0, Get<byte[]>(f.Checker, "_expectedMask")[0]);
+        f.Read();
+        Assert.Equal(0, f.Counts.Pass);
+        Assert.Equal(0, f.Counts.Missing);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void UploadAfterFramePreparationCannotChangeExpectedSubmission(bool gradient)
+    {
+        using var f = new Fixture(gradient, 255, true);
+        f.Baked(false);
+        f.PrepareAvailability();
+        f.Upload(); // Renderer.StageUploads runs after BuildFrame, before the submitted callback.
+        f.Collect(false);
+        Assert.Equal(0, Get<byte[]>(f.Checker, "_expectedMask")[0]);
+        f.Read();
+        Assert.Equal(0, f.Counts.Pass);
+        Assert.Equal(0, f.Counts.Missing);
+        // Next frame the same ready object is required. Removing its actual submission must fail.
+        f.Collect();
+        Assert.Equal(gradient ? 3 : 1, Get<byte[]>(f.Checker, "_expectedMask")[0]);
+        f.Read();
+        Assert.Equal(1, f.Counts.Pass);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ReadyBakeMissingExpectedObjectStillReportsMismatch(bool gradient)
+    {
+        using var f = new Fixture(gradient, 255, true);
+        f.Baked(true, false);
+        f.Collect();
+        Assert.Equal(gradient ? 3 : 1, Get<byte[]>(f.Checker, "_expectedMask")[0]);
+        f.Read();
+        Assert.Equal(1, f.Counts.Pass);
+        Assert.Equal(gradient ? 1 : 0, f.Counts.Missing);
+    }
+
+    [Fact]
+    public void DelayedProbeKeepsBothSidesOfGeneration538WhileFillAdvancesFrom585()
+    {
+        using var f = new Fixture(true, 255, true);
+        Set(f.Checker, "_generation", 537L);
+        Set(f.RenderWorld, "Frame", 585L);
+        // Advance the fill and capture independent history before collection.
+        Set(f.Scene, "_drawFrame", 585u);
+        f.Capture();
+        f.Collect();
+        f.Transport.Ready = false;
+        Set(f.RenderWorld, "Frame", 600L);
+        Set(f.Scene, "_drawFrame", 600u);
+        Set(f.Scene, "_offset", new Point(10000, 10000));
+        f.ActualAlpha(0);
+        f.Collect();
+        Assert.Equal(585L, Get<long>(f.Checker, "_emittedGeneration"));
+        Assert.Equal(585u, Get<uint>(f.Checker, "_fillGeneration"));
+        f.Transport.Ready = true;
+        f.Read();
+        Assert.Equal(0, f.Counts.Pass);
+        Assert.Equal(0, f.Counts.Missing);
+        Assert.Equal(0, f.Counts.Extra);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void LiveStaticKeepsFadeHistoryAfterMoreThan600CulledFills(bool gradient)
+    {
+        using var f = new Fixture(gradient, 255, false, 1);
+        f.Walk(false);
+        Set(f.Scene, "_drawFrame", 611u);
+        CheckType.GetMethod("BeginFill")!.Invoke(f.Checker, [f.Scene]);
+        f.Capture();
+        f.Walk(false);
+        f.Collect();
+        Assert.Equal(gradient ? 3 : 1, Get<byte[]>(f.Checker, "_expectedMask")[0]);
+        f.Read();
+        Assert.Equal(0, f.Counts.Pass);
+        Assert.Equal(0, Get<int>(f.Checker, "_overflow"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void MeshRebuildCannotChangeTheAlreadyChosenWalkBands(bool gradient)
+    {
+        using var f = new Fixture(gradient, 255, false, 1);
+        f.RebuildShrinkingBands();
+        f.Walk(false); // old conservative band includes this tile; object Y culling rejects it
+        f.ActualAlpha(0); // the hidden pass hides the undrawn baked static
+        f.Collect();
+        Assert.Equal(0, Get<int>(f.Checker, "_overflow"));
+        Assert.Equal(0, Get<byte[]>(f.Checker, "_expectedMask")[0]);
+        f.Read();
+        Assert.Equal(0, f.Counts.Pass);
+    }
+
+    [Theory]
+    [InlineData(false, false)] [InlineData(true, false)]
+    [InlineData(false, true)] [InlineData(true, true)]
+    public void CulledOrMarginTileDoesNotRequireStaticWalk(bool gradient, bool margin)
+    {
+        using var f = new Fixture(gradient, 255, false, 1);
+        f.Cull(margin);
+        f.ActualAlpha(0);
+        f.Collect();
+        Assert.Equal(0, Get<int>(f.Checker, "_overflow"));
+        Assert.Equal(0, Get<byte[]>(f.Checker, "_expectedMask")[0]);
+        f.Read();
+        Assert.Equal(0, f.Counts.Pass);
+    }
+
+    [Theory]
+    [InlineData(false)] [InlineData(true)]
+    public void NonresidentReferenceArtIsNotAnExpectedSubmission(bool gradient)
+    {
+        using var f = new Fixture(gradient, 255, true);
+        Get<int[]>(f.RenderWorld.Pages, "_layerOf")[0] = -1;
+        f.Collect();
+        Assert.Equal(0, Get<byte[]>(f.Checker, "_expectedMask")[0]);
+        f.Read();
+        Assert.Equal(0, f.Counts.Pass);
+        Assert.Equal(0, f.Counts.Missing);
+    }
+
+    [Fact]
+    public void StableReferenceCaptureAndReadbackDoNotAllocate()
+    {
+        using var f = new Fixture(true, 255, true);
+        var run = CheckType.GetMethod("Run")!.CreateDelegate<Action<GameScene, GpuWorldRenderer, Matrix, WorldCamera, bool>>(f.Checker);
+        var begin = CheckType.GetMethod("BeginFill")!.CreateDelegate<Action<GameScene>>(f.Checker);
+        var capture = CheckType.GetMethod("CaptureChunk")!.CreateDelegate<Action<GameScene, Chunk>>(f.Checker);
+        var end = CheckType.GetMethod("EndFill")!.CreateDelegate<Action<GameScene>>(f.Checker);
+        var chunk = Get<Chunk>(f, "_chunk");
+        var camera = Get<WorldCamera>(f, "_camera");
+        var matrix = Matrix.CreateTranslation(100, 100, 0);
+        void Frame()
+        {
+            begin(f.Scene); capture(f.Scene, chunk); end(f.Scene);
+            f.RenderWorld.CotCheckCaptureAvailability();
+            run(f.Scene, f.Gpu, matrix, camera, false);
+        }
+        for (int n = 0; n < 32; n++) Frame();
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int n = 0; n < 1000; n++) Frame();
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        Assert.Equal(0, f.Counts.Pass);
+        Assert.Equal(0, Get<int>(f.Checker, "_overflow"));
+    }
+
+    [Theory]
     [InlineData("none", 3, 3, 0)]
     [InlineData("intrinsic", 1, 3, 1)]
     [InlineData("ring", 3, 1, 1)]
     [InlineData("whole", 3, 0, 1)]
+    [InlineData("snap-none", 3, 3, 0)]
+    [InlineData("snap-ring", 3, 1, 1)]
+    [InlineData("snap-whole", 3, 0, 1)]
     public void ProductionObservationAndRunRejectMutationsBeforeSnapshot(string mutation, byte intrinsic, byte submitted, int failures)
     {
-        using var f = new Fixture(true, 255, true);
+        bool rasterBoundary = mutation.StartsWith("snap-");
+        if (rasterBoundary) mutation = mutation.Substring(5);
+        using var f = new Fixture(true, 255, true, rasterBoundary: rasterBoundary);
         f.Walk(true);
         // Defects are injected upstream of CotCheckSubmissionMask and production host pass selection.
         if (mutation == "intrinsic") f.Transport.PassEligibility = false;
@@ -43,6 +210,13 @@ public class CotProductionPathTests
             Set(f.RenderWorld, "_transCount", 0);
         }
         f.Collect();
+        if (rasterBoundary)
+        {
+            var context = Get<Array>(f.Checker, "_contexts").GetValue(0)!;
+            var bounds = Get<CotSelectionCheck.ReferenceBounds>(context, "Bounds");
+            Assert.InRange(bounds.Left, 1279.50006, 1279.50007);
+            Assert.InRange(bounds.Top, 201.33197, 201.33198);
+        }
         Assert.Equal(3, Get<byte[]>(f.Checker, "_expectedMask")[0]);
         Assert.True(Get<bool[]>(f.Checker, "_expected")[0]);
         Assert.Equal(submitted, Get<byte[]>(f.Checker, "_submittedPassMask")[0]);
@@ -126,12 +300,14 @@ public class CotProductionPathTests
     private sealed class ProbeTransport : ICotProbeTransport
     {
         public bool PassEligibility = true;
+        public bool Ready = true;
         public bool Pending { get; private set; }
         public byte[] Bytes = [];
         private long _generation;
         public bool Submit(ReadOnlySpan<CotProbeInput> inputs, FrameUniforms u, long generation)
         {
-            Bytes = new byte[inputs.Length * 4];
+            if (Bytes.Length != inputs.Length * 4) Bytes = new byte[inputs.Length * 4];
+            else Array.Clear(Bytes);
             _generation = generation;
             for (int n = 0; n < inputs.Length; n++)
             {
@@ -160,7 +336,7 @@ public class CotProductionPathTests
         {
             generation = _generation;
             count = Bytes.Length / 4;
-            if (!Pending) return false;
+            if (!Pending || !Ready) return false;
             Bytes.CopyTo(rgba);
             Pending = false;
             return true;
@@ -169,6 +345,7 @@ public class CotProductionPathTests
 
     private sealed class Fixture : IDisposable
     {
+        private readonly PackSet _previousPack = BakeJob.Pack;
         private readonly Network.Packets.GameSeam _seam = new();
         private readonly bool _previousShader = Settings.GlobalSettings.CotGradientShader;
         public readonly GameScene Scene;
@@ -180,8 +357,9 @@ public class CotProductionPathTests
         private readonly Chunk _chunk;
         public CotSelectionCheck.Counts Counts => Get<CotSelectionCheck.Counts>(Checker, "_failures");
         private readonly WorldCamera _camera = new() { Zoom = 1, ViewportWidth = 200, ViewportHeight = 200 };
+        private readonly Matrix _matrix = Matrix.CreateTranslation(100, 100, 0);
 
-        public Fixture(bool gradient, byte alpha, bool settled, int phase = 0)
+        public Fixture(bool gradient, byte alpha, bool settled, int phase = 0, bool rasterBoundary = false)
         {
             Settings.GlobalSettings.CotGradientShader = gradient;
             var profile = ProfileManager.CurrentProfile;
@@ -192,12 +370,25 @@ public class CotProductionPathTests
             var world = new World(); world.CreatePlayer(1);
             _seam.Game.UO.FileManager.TileData.StaticData[1] = new StaticTiles { Height = 10 };
             var sprites = new SpriteEntry[0x4002];
-            sprites[0x4001] = new SpriteEntry { OrigW = 44, OrigH = 80, W = 44, H = 80 };
+            sprites[0x4001] = rasterBoundary
+                ? new SpriteEntry { OrigW = 198, OrigH = 144, W = 198, H = 133 }
+                : new SpriteEntry { OrigW = 44, OrigH = 80, W = 44, H = 80 };
             _seam.Game.UO.FileManager.Arts.SetTablesForTests(sprites);
             _obj = Static.Create(world, 1, 0, 0);
-            _chunk = Chunk.Create(world, 0, 0);
+            if (rasterBoundary)
+            {
+                // These tile/pack inputs independently produce the review rectangle (-3333,68500,198,133).
+                _obj.X = 1486; _obj.Y = 1633; _obj.Z = -1;
+                var camera = new Camera(.5f, 2.5f) { Bounds = new Rectangle(0, 0, 1280, 720), Zoom = 1.2f };
+                camera.SetWorldOffset(-4740, 68330);
+                var center = camera.GpuCenter(1280, 720);
+                _camera = new WorldCamera { CenterX = center.X, CenterY = center.Y, Zoom = center.Scale, ViewportWidth = 1280, ViewportHeight = 720 };
+                _matrix = Matrix.CreateScale(center.Scale) * Matrix.CreateTranslation(
+                    (float)(640 + (-4740 - center.X) * center.Scale), (float)(360 + (68330 - center.Y) * center.Scale), 0);
+            }
+            _chunk = Chunk.Create(world, _obj.X >> 3, _obj.Y >> 3);
             var tiles = Chunk.StaticTileData;
-            try { Chunk.StaticTileData = _seam.Game.UO.FileManager.TileData.StaticData; _chunk.AddGameObject(_obj, 0, 0); }
+            try { Chunk.StaticTileData = _seam.Game.UO.FileManager.TileData.StaticData; _chunk.AddGameObject(_obj, _obj.X & 7, _obj.Y & 7); }
             finally { Chunk.StaticTileData = tiles; }
             _obj.InChunkMesh = true;
             _chunk.GpuSeenFrame = phase == 3 ? 6u : 9u;
@@ -214,6 +405,14 @@ public class CotProductionPathTests
             Set(Scene, "_gpuMouse", new Point(10000, 10000));
             Set(Scene, "_cotRadiusSq", 6400f);
             var instance = new SpriteInstance { X = -22, Y = -58, Whf = SpriteInstance.PackWhf(44, 80, 0), Light = gradient ? SpriteInstance.LightCot : 0 };
+            if (rasterBoundary)
+            {
+                Set(Scene, "_offset", new Point(-4740, 68330));
+                Set(Scene, "_minPixel", new Vector2(-10000, -10000)); Set(Scene, "_maxPixel", new Vector2(10000, 10000));
+                Set(Scene, "_cotPlayerScreenPos", Vector2.Transform(new Vector2(1270, 300), Matrix.Invert(_matrix)));
+                Set(Scene, "_cotRadiusSq", (80 / _camera.Zoom) * (80 / _camera.Zoom));
+                instance.X = -3333; instance.Y = 68500; instance.Whf = SpriteInstance.PackWhf(198, 133, 0);
+            }
             Set(Gpu, "_dynamic", new[] { instance }); Set(Gpu, "_dynamicCount", 1);
             Gpu.CotCheckDraws[_obj] = (0, 1);
             Set(RenderWorld, "_dynamic", new[] { instance }); Set(RenderWorld, "_dynCount", 1);
@@ -225,7 +424,8 @@ public class CotProductionPathTests
             var renderer = (Uo.Render.Renderer)RuntimeHelpers.GetUninitializedObject(typeof(Uo.Render.Renderer));
             Set(renderer, "<MaxTranslucent>k__BackingField", 1);
             renderer.CotProbeTransport = Transport; Set(RenderWorld, "Renderer", renderer);
-            Set(RenderWorld, "<CotCheckUniforms>k__BackingField", new FrameUniforms { CotGradient = gradient ? 1u : 0u, CotCenterX = 100, CotCenterY = 100, CotRadius = 80 });
+            Set(RenderWorld, "<CotCheckUniforms>k__BackingField", new FrameUniforms { CotGradient = gradient ? 1u : 0u,
+                CotCenterX = rasterBoundary ? 1270 : 100, CotCenterY = rasterBoundary ? 300 : 100, CotRadius = 80 });
             CheckType.GetMethod("BeginFill")!.Invoke(Checker, [Scene]);
             Set(Checker, "_historyRefresh", false);
             var ht = CheckType.GetNestedType("History", BindingFlags.NonPublic)!;
@@ -234,18 +434,67 @@ public class CotProductionPathTests
             ht.GetField("Opacity")!.SetValue(h, new CotSelectionCheck.OpacityHistory { FadeAlpha = alpha, Opacity = alpha });
             Get<IDictionary>(Checker, "_old")[_obj] = h;
             CheckType.GetMethod("CaptureChunk")!.Invoke(Checker, [Scene, _chunk]);
+            RenderWorld.CotCheckSubmitted = _ => { };
+            Baked(true, true, true);
         }
         public void Walk(bool skip) => CheckType.GetMethod("WalkTile")!.Invoke(Checker, [Scene, _obj, 150, _chunk, skip, false, false]);
+        public void Capture() => CheckType.GetMethod("CaptureChunk")!.Invoke(Checker, [Scene, _chunk]);
+        public void RebuildShrinkingBands()
+        {
+            Set(Scene, "_drawFrame", 11u);
+            Set(Scene, "_minPixel", new Vector2(-100, 500)); Set(Scene, "_maxPixel", new Vector2(600, 600));
+            _chunk.WalkZLo = -128; _chunk.WalkZHi = 127;
+            Set(Scene, "_fillSeq", 11u);
+            var bands = FillDiamond.ComputeBands(0, 0, new Vector2(-100, 500), new Vector2(600, 600), true, default, 80);
+            typeof(GameScene).GetMethod("ZBandChunkMasks", Fields)!.Invoke(Scene, [_chunk, 0, 0, true, bands, 0UL, false]);
+            _chunk.RecomputeWalkZ();
+            Capture();
+        }
+        public void Cull(bool margin)
+        {
+            Set(Scene, "_drawFrame", 11u);
+            if (margin)
+            {
+                _chunk.ReachCells = 0;
+                Set(Scene, "_vmRing", true); Set(Scene, "_vmWalk", true);
+                Set(Scene, "_vmViewBounds", new FillDiamond.Bounds { DLo = 100, DHi = 200, SLo = 100, SHi = 200 });
+            }
+            else Set(Scene, "_minPixel", new Vector2(2000, 2000));
+            Capture();
+        }
+        public void Baked(bool ready, bool match = true, bool dynamic = false)
+        {
+            var pack = (PackSet)RuntimeHelpers.GetUninitializedObject(typeof(PackSet));
+            Set(pack, "BlocksX", _chunk.X + 1); Set(pack, "BlocksY", _chunk.Y + 1);
+            var chunks = new ChunkStore(pack, null, 32);
+            Set(RenderWorld, "Chunks", chunks);
+            Set(RenderWorld, "_ovTable", new OverrideEntry[1]);
+            var instance = Get<SpriteInstance[]>(Gpu, "_dynamic")[0];
+            chunks.InjectDeviceMapChunk([instance], [BakeJob.ObjectKey((_obj.Y & 7) * 8 + (_obj.X & 7), true, _obj.Z, match ? 1 : 2)], 1, _chunk.X, _chunk.Y);
+            if (ready) Upload();
+            if (!dynamic)
+            {
+                Gpu.CotCheckDraws.Clear();
+                Set(Gpu, "_dynamicCount", 0); Set(RenderWorld, "_dynCount", 0);
+            }
+            if (!ready) { Set(RenderWorld, "_cotSubmittedInstances", 0); Set(RenderWorld, "_transCount", 0); }
+        }
+        public unsafe void Upload()
+        {
+            byte* mapped = stackalloc byte[4096]; uint offset = 0;
+            Assert.Equal(1, RenderWorld.Chunks.StageUploads(mapped, ref offset, 4096, 64));
+        }
+        public void PrepareAvailability() => RenderWorld.CotCheckCaptureAvailability();
         public void ActualAlpha(byte alpha)
         {
             var instances = Get<SpriteInstance[]>(Gpu, "_dynamic");
             instances[0].Alpha = alpha;
             Get<SpriteInstance[]>(RenderWorld, "_dynamic")[0] = instances[0];
         }
-        public void Collect() => Run(false);
+        public void Collect(bool prepare = true) { if (prepare) PrepareAvailability(); Run(false); }
         public void Read() => Run(true);
-        private void Run(bool holding) => CheckType.GetMethod("Run")!.Invoke(Checker, [Scene, Gpu, Matrix.CreateTranslation(100, 100, 0), _camera, holding]);
-        public void Dispose() { Settings.GlobalSettings.CotGradientShader = _previousShader; _seam.Dispose(); }
+        private void Run(bool holding) => CheckType.GetMethod("Run")!.Invoke(Checker, [Scene, Gpu, _matrix, _camera, holding]);
+        public void Dispose() { BakeJob.Pack = _previousPack; Settings.GlobalSettings.CotGradientShader = _previousShader; _seam.Dispose(); }
     }
 }
 #endif

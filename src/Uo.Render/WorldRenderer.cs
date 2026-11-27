@@ -777,6 +777,9 @@ public sealed unsafe partial class WorldRenderer : IDisposable
     Renderer.FrameInput BuildFrame()
     {
         if (!_prepared) throw new InvalidOperationException("Prepare before Render");
+#if CUO_DEVTOOLS
+        CotSubmissionCheck.CaptureAvailability(this);
+#endif
         long diagBuild = RenderDiagnostics.Stamp();
         int chunkCount = _chunkCount, instances = _instances;
         _transCount = 0;

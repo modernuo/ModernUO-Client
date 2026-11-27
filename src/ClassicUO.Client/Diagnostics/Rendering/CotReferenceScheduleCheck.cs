@@ -11,6 +11,22 @@ namespace ClassicUO.Game.Scenes
     {
         private sealed partial class CotShadowCheck
         {
+            private static ulong ReferenceWalkTiles(GameScene scene, Chunk chunk)
+            {
+                bool gpu = scene._gpuWorld != null;
+                var bands = FillDiamond.ComputeBands(scene._offset.X, scene._offset.Y, scene._minPixel, scene._maxPixel,
+                    gpu, scene._gpuView, gpu ? FillDiamond.MaxStaticArtHeight(scene._gpuArt) : 0);
+                // The fill bands precede mesh rebuild, which can shrink WalkZ. FillZ is the saved
+                // input range for this fill, not a production participation/admission result.
+                bool captured = chunk.FillSeq == scene._fillSeq;
+                ulong tiles = FillDiamond.ChunkMasks(gpu, chunk.X, chunk.Y, bands,
+                    captured ? chunk.FillZLo : chunk.WalkZLo, captured ? chunk.FillZHi : chunk.WalkZHi, out _);
+                tiles = scene.WalkChunkMask(chunk, chunk.X, chunk.Y, tiles);
+                if (scene._vmRing && scene._vmWalk)
+                    tiles = ViewMargin.RingTiles(tiles, FillDiamond.ChunkMask(chunk.X, chunk.Y, scene._vmViewBounds), chunk.ReachCells, chunk.Dynamic?.Cells ?? 0);
+                return tiles;
+            }
+
             // Rebuild the delegation decision from inputs, never GpuFullMask/GpuWalkMask, skipBaked,
             // observed alpha, emitted instances or submission results. Capture precedes GpuPrepareChunk.
             private void CaptureReferenceSchedule(GameScene scene, Chunk chunk, int fresh)
@@ -51,13 +67,7 @@ namespace ClassicUO.Game.Scenes
                     }
                     if (needsWalk) full |= 1UL << cell;
                 }
-                bool gpu = scene._gpuWorld != null;
-                var bands = FillDiamond.ComputeBands(scene._offset.X, scene._offset.Y, scene._minPixel, scene._maxPixel,
-                    gpu, scene._gpuView, gpu ? FillDiamond.MaxStaticArtHeight(scene._gpuArt) : 0);
-                ulong tiles = FillDiamond.ChunkMasks(gpu, chunk.X, chunk.Y, bands, chunk.WalkZLo, chunk.WalkZHi, out _);
-                tiles = scene.WalkChunkMask(chunk, chunk.X, chunk.Y, tiles);
-                if (scene._vmRing && scene._vmWalk)
-                    tiles = ViewMargin.RingTiles(tiles, FillDiamond.ChunkMask(chunk.X, chunk.Y, scene._vmViewBounds), chunk.ReachCells, chunk.Dynamic?.Cells ?? 0);
+                ulong tiles = ReferenceWalkTiles(scene, chunk);
 
                 for (int cell = 0; cell < 64; cell++)
                 {
