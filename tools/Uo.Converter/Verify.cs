@@ -95,6 +95,8 @@ public static class Verify
         Console.WriteLine($"  manifest: {manifest.Files.Count} files, {manifest.Facets.Count} facets, hashes checked");
         try { RenderMetadataConvert.VerifyItems(outDir, RenderItems, verifyManifestFiles: false); }
         catch (Exception e) when (e is IOException or InvalidDataException) { Fail(e.Message); }
+        try { RenderPoseConvert.Verify(outDir, verifyManifestFiles: false); }
+        catch (Exception e) when (e is IOException or InvalidDataException) { Fail(e.Message); }
 
         if (Want("anims") && File.Exists(Path.Combine(outDir, "anim", AnimTableFile.FileName)))
         {
