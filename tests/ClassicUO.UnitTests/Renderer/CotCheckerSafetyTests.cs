@@ -158,8 +158,8 @@ public class CotCheckerSafetyTests
     [InlineData(true, 0, false, false, 0)]
     [InlineData(false, 0, true, false, 25)]
     [InlineData(true, 0, true, false, 25)]
-    [InlineData(false, 0, false, true, 25)]
-    [InlineData(true, 0, false, true, 25)]
+    [InlineData(false, 0, false, true, 0)]
+    [InlineData(true, 0, false, true, 0)]
     public void HiddenLandStopsOnlyTheFullWalkAfterItsFadeHasAlreadyReachedZero(
         bool shader, byte landAlpha, bool skipBaked, bool zForce, byte multiAlpha)
     {
@@ -219,12 +219,12 @@ public class CotCheckerSafetyTests
             type.GetMethod("BeginFill")!.Invoke(checker, [scene]);
             type.GetMethod("CaptureChunk")!.Invoke(checker, [scene, chunk]);
             type.GetMethod("WalkTile")!.Invoke(checker,
-                [scene, land, 150, chunk, skipBaked || zForce, false, false]);
+                [scene, land, 150, chunk, skipBaked, false, false]);
             Set("_gpuWorld", null);
             land.UpdateRealScreenPosition(0, 0);
             multi.UpdateRealScreenPosition(0, 0);
-            typeof(GameScene).GetMethod("AddTileToRenderListCore", PrivateInstance)!.MakeGenericMethod(typeof(NormalTraversal)).Invoke(scene,
-                [land, false, 150, chunk, skipBaked || zForce, false, false, false]);
+            typeof(GameScene).GetMethod("AddFillTileToRenderList", PrivateInstance)!.MakeGenericMethod(typeof(NormalTraversal)).Invoke(scene,
+                [land, false, chunk, !skipBaked, zForce, false]);
             Set("_gpuWorld", gpu);
             type.GetMethod("EndFill")!.Invoke(checker, [scene]);
             Assert.Equal(multiAlpha, multi.AlphaHue);

@@ -1044,17 +1044,7 @@ namespace ClassicUO.Game.Scenes
                                 continue;
 
                             nTiles++;
-                            AddTileToRenderListCore<TTraversal>(
-                                firstObj,
-                                use_handles,
-                                GPU_WALK_MAX_Z,
-                                chunk,
-                                !full || zForce,
-                                // view_margin_walk: a margin tile walked again after frames it was skipped has stale positions
-                                _gpuSkipEnabled || _vmWalk,
-                                false,
-                                (mergeCells & bit) != 0
-                            );
+                            AddFillTileToRenderList<TTraversal>(firstObj, use_handles, chunk, full, zForce, (mergeCells & bit) != 0);
                         }
                     }
 
