@@ -50,6 +50,16 @@ namespace ClassicUO
 
         }
 
+#if CUO_DEVTOOLS
+        internal (World World, GameCursor Cursor) SwapReplayContext(World world, GameCursor cursor)
+        {
+            var previous = (World, GameCursor);
+            World = world;
+            GameCursor = cursor;
+            return previous;
+        }
+#endif
+
         /// <summary>Test seam (see Client.UseForTests): the fields Load sets that packet handlers read, without loading anything.</summary>
         internal void SetForTests(ClientVersion version, string versionText, UOFileManager fileManager, GameCursor cursor)
         {

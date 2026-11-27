@@ -77,6 +77,7 @@
     <ProjectReference Include="..\ClassicUO.Renderer\ClassicUO.Renderer.csproj" />
     <ProjectReference Include="..\ClassicUO.Utility\ClassicUO.Utility.csproj" />
     <ProjectReference Include="..\Uo.Render\Uo.Render.csproj" />
+    <ProjectReference Include="..\Uo.Replay\Uo.Replay.csproj" Condition="'$(CuoDevTools)' != 'false'" />
   </ItemGroup>
 
   <!-- The packet code (Network/, StackDataReader) names ValueStringBuilder without importing Uo.Buffers; it moves to the network rework, so it is aliased here instead of edited. -->
