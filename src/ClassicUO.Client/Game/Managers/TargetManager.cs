@@ -283,6 +283,9 @@ namespace ClassicUO.Game.Managers
 
                                 if (showCriminalQuery && UIManager.GetGump<QuestionGump>() == null)
                                 {
+#if CUO_DEVTOOLS
+                                    Replay.ReplayOfflineHost.Active?.BlockExternal("0x6C target confirmation UI");
+#endif
                                     // gump-handles: the question can stay open for a while, so the closure keeps the serial
                                     // and the mobile's values now, and sends the live mobile's values if World still has it
                                     // (it held the Mobile itself, which kept its last values once destroyed)

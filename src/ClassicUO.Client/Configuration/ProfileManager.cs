@@ -14,6 +14,14 @@ namespace ClassicUO.Configuration
         public static string ProfilePath { get; private set; }
 
         private static string _rootPath;
+#if CUO_DEVTOOLS
+        internal static void InstallReplayProfile(Profile profile, GlobalProfile global, string path)
+        {
+            CurrentProfile = profile;
+            GlobalProfile = global;
+            ProfilePath = path;
+        }
+#endif
         private static string RootPath
         {
             get
@@ -36,6 +44,9 @@ namespace ClassicUO.Configuration
 
         public static void Load(string servername, string username, string charactername)
         {
+#if CUO_DEVTOOLS
+            Replay.ReplayOfflineHost.Active?.BlockExternal("profile/credential lookup");
+#endif
             GlobalProfile = ConfigurationResolver.Load<GlobalProfile>(Path.Combine(RootPath, "globalprofile.json"), ProfileJsonContext.DefaultToUse.GlobalProfile) ?? new GlobalProfile();
 
             string path = FileSystemHelper.CreateFolderIfNotExists(RootPath, username, servername, charactername);

@@ -219,6 +219,13 @@ namespace ClassicUO.Game.Managers
 
         public void BuildContainerFile(bool force)
         {
+#if CUO_DEVTOOLS
+            if (Replay.ReplayOfflineHost.Active != null)
+            {
+                MakeDefault();
+                return;
+            }
+#endif
             string path = Path.Combine(CUOEnviroment.ExecutablePath, "Data", "Client");
 
             if (!Directory.Exists(path))

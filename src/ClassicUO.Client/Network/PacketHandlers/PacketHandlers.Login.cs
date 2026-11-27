@@ -40,7 +40,11 @@ namespace ClassicUO.Network
 
             if (world.Map == null)
             {
+#if CUO_DEVTOOLS
+                world.MapIndex = Replay.ReplayOfflineHost.Active?.InitialFacet ?? 0;
+#else
                 world.MapIndex = 0;
+#endif
             }
 
             world.Map?.Prefetch(x, y);
@@ -99,6 +103,13 @@ namespace ClassicUO.Network
 
         private static void LoginComplete(World world, ref NetReader p)
         {
+#if CUO_DEVTOOLS
+            if (Replay.ReplayOfflineHost.Active is { } offline)
+            {
+                offline.CompleteLogin(world);
+                return;
+            }
+#endif
             if (world.Player != null && Client.Game.Scene is LoginScene)
             {
                 var scene = new GameScene(world);

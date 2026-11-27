@@ -440,12 +440,9 @@ namespace ClassicUO.Network
                     SpanBuffers.Packet(data);
                 }
 #endif
-                var buffer = new NetReader(data, mode);
-                buffer.Seek(offset, SeekOrigin.Begin);
-
                 if (mode is SpanBufferMode.Old or SpanBufferMode.CheckOld)
                 {
-                    bufferReader(world, ref buffer);
+                    DispatchBody(world, data, offset, mode);
 
                     return true;
                 }
@@ -454,7 +451,7 @@ namespace ClassicUO.Network
                 // NetState.HandleReceive, the dispatch catches it once: the packet is logged and the connection dropped.
                 try
                 {
-                    bufferReader(world, ref buffer);
+                    DispatchBody(world, data, offset, mode);
                 }
                 catch (Exception e)
                 {
@@ -467,6 +464,39 @@ namespace ClassicUO.Network
 
             return true;
         }
+
+        private void DispatchBody(World world, ReadOnlySpan<byte> data, int offset, SpanBufferMode mode)
+        {
+            var reader = new NetReader(data, mode);
+            reader.Seek(offset, SeekOrigin.Begin);
+            _handlers[data[0]](world, ref reader);
+        }
+
+#if CUO_DEVTOOLS
+        // Only ReplayOfflineHost admits complete original packets. Both live framing routes use this same body.
+        internal void DispatchDecoded(World world, ReadOnlySpan<byte> data, int offset)
+        {
+            if (this != Handler || _handlers[data[0]] == null)
+                throw new InvalidDataException($"UNSUPPORTED_INPUT: unregistered production handler 0x{data[0]:X2}");
+            var trace = Trace;
+            trace?.BeginPacket(data);
+            try { DispatchBody(world, data, offset, SpanBufferMode.New); }
+            finally { trace?.EndPacket(world); }
+        }
+
+        internal void ResetReplayState()
+        {
+            lock (_queueLock) { _buffer.Clear(); }
+            _lastRing = null;
+            PartialPacketWaits = 0;
+            _oplList.Clear();
+            _oplQueue = null;
+            _customHouseRequests.Clear();
+            _requestedGridLoot = 0;
+            _megaClilocLines.Clear();
+            s_oplFramePackets = s_oplFrameSerials = 0;
+        }
+#endif
 
         private static string HexDump(ReadOnlySpan<byte> data)
         {

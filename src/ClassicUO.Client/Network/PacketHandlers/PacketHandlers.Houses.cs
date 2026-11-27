@@ -48,12 +48,16 @@ namespace ClassicUO.Network
             Span<byte> span =
                 dlen <= 1024
                     ? stackalloc byte[dlen]
-                    : (buffer = System.Buffers.ArrayPool<byte>.Shared.Rent(dlen));
+                    : (buffer = Uo.Buffers.BufferPool.Rent<byte>(dlen));
 
             try
             {
                 if (!ZlibInflater.TryDecompress(source.Slice(sourcePosition, clen), span.Slice(0, dlen), out int inflated) || inflated != dlen)
                 {
+#if CUO_DEVTOOLS
+                    if (Replay.ReplayOfflineHost.Active != null)
+                        throw new InvalidDataException("INVALID_INPUT: 0xD8 compressed house plane");
+#endif
                     // A misconfigured server can send a wrong dlen or a damaged stream; drop this plane.
                     Log.Warn($"Custom house 0x{item.Serial:X8}: bad compressed plane (clen {clen}, dlen {dlen})");
 
@@ -193,7 +197,7 @@ namespace ClassicUO.Network
             {
                 if (buffer != null)
                 {
-                    System.Buffers.ArrayPool<byte>.Shared.Return(buffer);
+                    Uo.Buffers.BufferPool.Return(buffer);
                 }
             }
         }

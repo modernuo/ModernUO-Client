@@ -56,14 +56,25 @@ namespace ClassicUO.Game.UI.Gumps
 
         public override void Dispose()
         {
-            Item it = World.FindItem(LocalSerial);
+            CloseItemView(World, LocalSerial);
+            base.Dispose();
+        }
+
+        internal static void CloseItemView(World world, uint serial)
+        {
+            Item it = world.FindItem(serial);
 
             if (it != null && it.Opened)
             {
                 it.Opened = false;
             }
 
-            base.Dispose();
+        }
+
+        internal static void RememberResponsePosition(uint server, Point position, bool canMove)
+        {
+            if (canMove) UIManager.SavePosition(server, position);
+            else UIManager.RemovePosition(server);
         }
 
 
@@ -171,14 +182,7 @@ namespace ClassicUO.Game.UI.Gumps
                     entries.ToArray()
                 );
 
-                if (CanMove)
-                {
-                    UIManager.SavePosition(ServerSerial, Location);
-                }
-                else
-                {
-                    UIManager.RemovePosition(ServerSerial);
-                }
+                RememberResponsePosition(ServerSerial, Location, CanMove);
 
                 Dispose();
             }

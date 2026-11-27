@@ -28,6 +28,17 @@ namespace ClassicUO.Network
             uint[] switches,
             Tuple<ushort, string>[] entries
         )
+            => Send_GumpResponse(socket, local, server, button, switches.AsSpan(), entries.AsSpan());
+
+        public static void Send_GumpResponse
+        (
+            this NetClient socket,
+            uint local,
+            uint server,
+            int button,
+            ReadOnlySpan<uint> switches,
+            ReadOnlySpan<Tuple<ushort, string>> entries
+        )
         {
             const byte ID = 0xB1;
 

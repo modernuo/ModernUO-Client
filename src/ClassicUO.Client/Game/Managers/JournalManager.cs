@@ -52,6 +52,13 @@ namespace ClassicUO.Game.Managers
             Entries.AddToBack(entry);
             EntryAdded.Raise(entry);
 
+#if CUO_DEVTOOLS
+            if (Replay.ReplayOfflineHost.Active is { } offline)
+            {
+                offline.Effects.Persist();
+                return;
+            }
+#endif
             if (_fileWriter == null && !_writerHasException)
             {
                 CreateWriter();

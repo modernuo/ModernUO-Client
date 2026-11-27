@@ -363,6 +363,13 @@ namespace ClassicUO.Configuration
 
         public void Save(World world, string path)
         {
+#if CUO_DEVTOOLS
+            if (Replay.ReplayOfflineHost.Active is { } offline)
+            {
+                offline.Effects.Persist();
+                return;
+            }
+#endif
             Log.Trace($"Saving path:\t\t{path}");
 
             ProfileManager.Save(this, path);
@@ -515,6 +522,9 @@ namespace ClassicUO.Configuration
 
         public List<Gump> ReadGumps(World world, string path)
         {
+#if CUO_DEVTOOLS
+            if (Replay.ReplayOfflineHost.Active != null) return new List<Gump>();
+#endif
             List<Gump> gumps = new List<Gump>();
 
             // load skillsgroup
