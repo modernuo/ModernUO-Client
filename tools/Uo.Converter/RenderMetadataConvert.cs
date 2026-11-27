@@ -24,7 +24,11 @@ public static class RenderMetadataConvert
         return File.ReadAllText(path);
     }
 
-    public static void ExportDefaults(string directory) => ReplacingFile.WriteAllText(Path.Combine(directory, "items.json"), RenderMetadataJson.Export(DefaultItems()));
+    public static void ExportDefaults(string directory)
+    {
+        ReplacingFile.WriteAllText(Path.Combine(directory, "items.json"), RenderMetadataJson.Export(DefaultItems()));
+        RenderPoseConvert.ExportTemplates(directory);
+    }
 
     public static RenderMetadataDescriptor Describe(RenderMetadataTable table, ReadOnlySpan<byte> bytes) => new()
     {
