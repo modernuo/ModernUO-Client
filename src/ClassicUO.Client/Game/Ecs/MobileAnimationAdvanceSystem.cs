@@ -425,7 +425,7 @@ namespace ClassicUO.Game
             {
                 // Hold the timer, but populate the draw state for new or changed mobiles too.
                 // This samples the held frame and selects the body, facing and mount without advancing.
-                MobileAnimationSystem.PrepareFrozen(mob, in row);
+                world.Ecs.Animation.PrepareFrozen(mob, e, in row);
                 return true;
             }
 #endif

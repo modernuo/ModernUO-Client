@@ -379,7 +379,7 @@ namespace ClassicUO.Game
 #if CUO_DEVTOOLS
         /// <summary>Populates the frozen draw state after the advance system has rebuilt dirty slots. Leaves timers,
         /// rendering caches and randomness for the normal draw, which can observe later target/profile changes.</summary>
-        internal static void PrepareFrozen(Mobile m, in EcsRow data)
+        internal void PrepareFrozen(Mobile m, EcsEntity e, in EcsRow data)
         {
             ref readonly MobileInputs inp = ref data.Get<MobileInputs>();
             ref readonly AnimationTimer t = ref data.Get<AnimationTimer>();
@@ -391,12 +391,20 @@ namespace ClassicUO.Game
             if (t.FromServer) f |= AnimStateFlags.FromServer;
             if (!m.IsDestroyed && m.AllowedToDraw) f |= AnimStateFlags.Visible;
             if (MobileInputRules.IsWalking(in inp, Time.Ticks)) f |= AnimStateFlags.Walking;
-            if (eq.Mounted) f |= AnimStateFlags.Mounted;
             if ((f & (AnimStateFlags.Dead | AnimStateFlags.Hidden)) == 0 && ProfileManager.CurrentProfile.ShadowsEnabled)
             {
                 f |= AnimStateFlags.Shadow;
             }
 
+            // Status-only changes need not mark equipment dirty. Rebuild before publishing the new
+            // flags, or normal draw preparation would lose its previous-state key comparison too.
+            if (((s.Flags ^ f) & EQUIP_KEYS) != 0)
+            {
+                AnimationState equipmentState = new AnimationState { Flags = f };
+                Rebuild(e, in equipmentState, m);
+            }
+
+            if (eq.Mounted) f |= AnimStateFlags.Mounted;
             s.Flags = f;
             s.Body = inp.Body;
             s.ServerGroup = t.Group;

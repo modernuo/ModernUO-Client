@@ -104,6 +104,82 @@ namespace ClassicUO.UnitTests.Ecs
             finally { AnimFreeze.On = saved; }
         }
 
+        private static EquipSlot[] FreezeEquipment(EcsEntity e)
+        {
+            ref EquipmentSlots eq = ref e.GetComponent<EquipmentSlots>();
+            var slots = new EquipSlot[eq.Count];
+            for (int i = 0; i < slots.Length; i++) slots[i] = eq.Slots[i];
+            return slots;
+        }
+
+        [Theory]
+        [InlineData(false, new byte[] { 13, 5, 11 })]
+        [InlineData(true, new byte[] { 5, 13 })]
+        public void AnimFreeze_Rebuilds_Status_Only_Equipment_Keys_And_Preserves_Them_After_Thaw(bool dead, byte[] layers)
+        {
+            using var seam = FreezeAssets();
+            var tiles = seam.Game.UO.FileManager.TileData.StaticData;
+            tiles[256].AnimID = 0x200;
+            tiles[257].AnimID = 0x399;
+            tiles[258].AnimID = 0x203;
+            bool saved = AnimFreeze.On;
+            AnimationState expectedState = default;
+            EquipSlot[] expectedSlots = Array.Empty<EquipSlot>();
+            try
+            {
+                foreach (bool frozen in new[] { false, true })
+                {
+                    AnimFreeze.On = false;
+                    World world = BuildPlayer(out _);
+                    Mobile m = world.GetOrCreateMobile(0x3ABFD);
+                    world.Writer.SetMobileBody(m, 0x190, 0, Flags.None, true, true, Direction.North);
+                    world.Writer.Equip(0x40001100, 256, Layer.Shirt, m.Serial, 0, out _, out _).Should().NotBeNull();
+                    world.Writer.Equip(0x40001101, 257, Layer.Torso, m.Serial, 0, out _, out _).Should().NotBeNull();
+                    world.Writer.Equip(0x40001102, 258, Layer.Hair, m.Serial, 0, out _, out _).Should().NotBeNull();
+                    world.Ecs.Mirror.TryGetEntity(m.Serial, out EcsEntity e).Should().BeTrue();
+                    world.Ecs.Animation.Update(world, m, e);
+                    Array.ConvertAll(FreezeEquipment(e), slot => slot.Layer).Should().Equal(5, 13, 11);
+                    int rebuilds = world.Ecs.Animation.Rebuilds;
+                    uint version = e.GetComponent<EquipmentSlots>().Version;
+
+                    if (dead) world.Writer.SetDead(m, true);
+                    else world.Writer.SetMobileStatus(m, false, true, true);
+                    e.Tags.Has<EquipmentDirty>().Should().BeFalse("these status changes must exercise the previous-state key comparison");
+                    AnimationTimer timer = e.GetComponent<AnimationTimer>();
+                    MobileClock clock = e.GetComponent<MobileClock>();
+
+                    AnimFreeze.On = frozen;
+                    if (frozen) new MobileAnimationAdvanceSystem().TryRun(world, m).Should().BeTrue();
+                    else world.Ecs.Animation.Update(world, m, e);
+
+                    // Check before drawing: frozen preparation itself must repair the slots.
+                    Array.ConvertAll(FreezeEquipment(e), slot => slot.Layer).Should().Equal(layers);
+                    world.Ecs.Animation.Rebuilds.Should().Be(rebuilds + 1);
+                    e.GetComponent<EquipmentSlots>().Version.Should().NotBe(version);
+                    e.GetComponent<AnimationTimer>().Should().BeEquivalentTo(timer);
+                    e.GetComponent<MobileClock>().Should().BeEquivalentTo(clock);
+                    if (!frozen)
+                    {
+                        expectedState = e.GetComponent<AnimationState>();
+                        expectedSlots = FreezeEquipment(e);
+                    }
+                    e.GetComponent<AnimationState>().Should().BeEquivalentTo(expectedState);
+                    FreezeEquipment(e).Should().BeEquivalentTo(expectedSlots, options => options.WithStrictOrdering());
+
+                    foreach (bool drawingFrozen in new[] { frozen, false })
+                    {
+                        AnimFreeze.On = drawingFrozen;
+                        world.Ecs.Animation.Update(world, m, e);
+                        Array.ConvertAll(FreezeEquipment(e), slot => slot.Layer).Should().Equal(layers);
+                        FreezeEquipment(e).Should().BeEquivalentTo(expectedSlots, options => options.WithStrictOrdering());
+                        e.GetComponent<AnimationState>().Should().BeEquivalentTo(expectedState);
+                        world.Ecs.Animation.Rebuilds.Should().Be(rebuilds + 1);
+                    }
+                }
+            }
+            finally { AnimFreeze.On = saved; }
+        }
+
         [Fact]
         public void AnimFreeze_Initialization_Preserves_The_First_Draws_Random_Selection()
         {
