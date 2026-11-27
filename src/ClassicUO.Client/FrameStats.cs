@@ -651,6 +651,10 @@ namespace ClassicUO
 
         public static int WindowsReported => _windowIndex;
 
+#if CUO_DEVTOOLS
+        internal static event Action<string, double> WindowReported;
+#endif
+
         public static void StopWindow()
         {
             if (_recording && _count > 0)
@@ -1363,6 +1367,9 @@ namespace ClassicUO
             Log.Info(sb.ToString());
             Log.Info(json.ToString());
             _count = 0;
+#if CUO_DEVTOOLS
+            WindowReported?.Invoke(_tag, seconds);
+#endif
         }
 
         private static int CountControls(Control c)
