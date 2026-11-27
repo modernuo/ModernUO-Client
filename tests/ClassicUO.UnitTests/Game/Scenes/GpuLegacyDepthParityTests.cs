@@ -206,9 +206,11 @@ public sealed class GpuLegacyDepthParityTests : IDisposable
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void RealGpuStaticViewCapturesTheLateTranslucentBodyAndStrictShadow(bool spectral)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void RealGpuStaticViewCapturesTheLateTranslucentBodyAndStrictShadow(bool spectral, bool shadowSourceParity)
     {
         using var seam = EffectSeam(profile: true);
         ProfileManager.CurrentProfile.ShadowsEnabled = true;
@@ -225,12 +227,15 @@ public sealed class GpuLegacyDepthParityTests : IDisposable
             typeof(GpuWorldRenderer).GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(gpu, value);
         var art = seam.Game.UO.Arts.GetArt(0x0E75);
         PackSpriteMap.Register(art.Texture, art.UV, 0x4000 + 0x0E75);
+        var previousSettings = Settings.GlobalSettings;
+        Settings.GlobalSettings = new Settings { GpuShadowSourceParity = shadowSourceParity };
         try
         {
             Assert.True(gpu.DrawObject(TestBatcher(), st, st.CalculateDepthZ()));
             var instances = gpu.DynamicInstances.ToArray();
             Assert.Equal(2, instances.Length);
             var shadow = instances.Single(s => s.Mode == HueMode.Shadow);
+            Assert.Equal(shadowSourceParity, shadow.PageHue >> 16 != 0);
             var body = instances.Single(s => s.Mode != HueMode.Shadow);
             Assert.True(body.Translucent);
             Assert.Equal(spectral ? HueMode.Spectral : HueMode.Normal, body.Mode);
@@ -243,7 +248,7 @@ public sealed class GpuLegacyDepthParityTests : IDisposable
             Assert.True(GpuAccepts(GpuWindow(lateBody, 200, true), GpuWindow(opaque, 200), true, true));
             Assert.False(GpuAccepts(GpuWindow(opaque with { Gpu = shadow }, 200, true), GpuWindow(opaque, 200), true, false));
         }
-        finally { PackSpriteMap.Unregister(art.Texture); }
+        finally { Settings.GlobalSettings = previousSettings; PackSpriteMap.Unregister(art.Texture); }
     }
 
     [Theory]

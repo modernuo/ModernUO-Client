@@ -46,6 +46,7 @@
 #define FLAG_TILE     0x800u  // zoomed out, baked 44x44 tile (land or floor/water static diamond, or FLAG_STRETCH texmap): SampleTile
 #define FLAG_ADDITIVE 0x1000000u // hueFlags.y: additive output (alpha 0 under the premultiplied blend)
 #define FLAG_ALPHA_TIE 0x2000000u // GEO late alpha: exclude saturated depths from the inclusive tie exception
+#define FLAG_SHADOW_SOURCE 0x4000000u // gpu_shadow_source_parity: inset point samples inside the packed atlas crop
 // hueFlags.y bits 12-15: mode, 16-23: alpha
 #define MODE_NORMAL   0u
 #define MODE_SPECTRAL 1u
@@ -483,7 +484,7 @@ VSOut VSMain(uint vid : SV_VertexID, uint iid : SV_InstanceID)
             float ny = (float)((tx + ty) * 22 - 22 - 4 * z - CamPx.y);
             o.geoP = float4(GEO_LAND, (float)((tx - ty) * 22 - CamPx.x), ny, (ny + 22.0 + 4.0 * z) / 22.0 + GeoOff);
         }
-        else if (zTest || (!lit && !indexed && (flags & FLAG_DEFORM) == 0 && !geoMob && ((inst.corners >> 16) & Z_GEOTILE) != 0))
+        else if (zTest || (mode != MODE_SHADOW && !lit && !indexed && (flags & FLAG_DEFORM) == 0 && !geoMob && ((inst.corners >> 16) & Z_GEOTILE) != 0))
         {
             // baked statics, and dynamic art the host gave the same layout (Z_GEOTILE; it never sets FLAG_ZTEST, so the
             // max-Z, roof and circle-of-transparency tests above stay off for it)
@@ -571,6 +572,19 @@ VSOut VSMain(uint vid : SV_VertexID, uint iid : SV_InstanceID)
     bool tile = zTest && !indexed && ((flags & FLAG_STRETCH) != 0 || (w == 44.0 && h == 44.0));
     float2 uv0 = float2(inst.uv & 0xFFFF, inst.uv >> 16);
     o.rect = tile ? float4(uv0, uv0 + float2(w, h)) : 0;
+    if (mode == MODE_SHADOW && (inst.pageHue >> 16) != 0u)
+    {
+        uint cropW = (inst.pageHue >> 16) & 0xFFFu;
+        uint cropH = (inst.pageHue >> 28) | (((inst.corners >> 16) & 0xFFu) << 4);
+        uint cropX = (inst.corners >> 24) | (((inst.light >> 16) & 0xFu) << 8);
+        uint cropY = inst.light >> 20;
+        // Legacy BuildShadowQuad maps the complete source from first to last texel centre.
+        // Keep its geometry and reject the transparent border before touching neighboring atlas sprites.
+        uv = uv0 + 0.5 + tc * (float2(w, h) - 1.0) - float2(cropX, cropY);
+        o.uvw = float3(uv * (indexed ? InvAnimAtlas : InvAtlas), layer);
+        o.rect = float4(uv0, uv0 + float2(cropW, cropH));
+        flags |= FLAG_SHADOW_SOURCE;
+    }
     o.hueFlags = uint2(hueRow | (pal << 16),
         flags | (tile ? FLAG_TILE : 0u) | (Sharp != 0 ? FLAG_SHARP : 0u) | ((FormatFlags & 3u) << 9) | (mode << 12) | (alpha << 16)
         | ((lbits & LIGHT_ADDITIVE) != 0 && blendLo == 0u ? FLAG_ADDITIVE : 0u));
@@ -776,6 +790,17 @@ float4 PSMain(VSOut i) : SV_Target
     if (surface > i.landQ + 1.0 / 256.0) discard;
 #endif
     float cotAlpha = CotAlpha(i.pos, i.cot);
+    if (i.hueFlags.y & FLAG_SHADOW_SOURCE)
+    {
+        int2 texel = (int2)floor(i.uvw.xy * i.atlasSize);
+        if (any(texel < (int2)i.rect.xy) || any(texel >= (int2)i.rect.zw)) discard;
+        if (i.hueFlags.y & FLAG_INDEXED)
+        {
+            if (AnimIdx.Load(int4(texel, (int)i.uvw.z, 0)) == 0u) discard;
+        }
+        else if (Atlas.Load(int4(texel, (int)i.uvw.z, 0)).a == 0.0) discard;
+        return Finish(0.0, i.hueFlags.y, cotAlpha);
+    }
     if (i.hueFlags.y & FLAG_INDEXED)
         return PSIndexed(i, i.hueFlags.y, cotAlpha);
     float4 c;
