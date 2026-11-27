@@ -28,18 +28,23 @@ namespace ClassicUO.Utility
         public static FileStream OpenRead(string path, int budgetMs = OpenReadBudgetMs)
         {
             var clock = System.Diagnostics.Stopwatch.StartNew();
+            return OpenRead(path, budgetMs, () => clock.ElapsedMilliseconds, Thread.Sleep,
+                () => new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
+        }
 
+        internal static FileStream OpenRead(string path, int budgetMs, Func<long> elapsedMs, Action<int> sleep, Func<FileStream> open)
+        {
             while (true)
             {
                 try
                 {
-                    return new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                    return open();
                 }
-                catch (Exception e) when (IsTransient(e, path, clock.ElapsedMilliseconds, budgetMs, true) && clock.ElapsedMilliseconds < budgetMs)
+                catch (Exception e) when (IsTransient(e, path, elapsedMs(), budgetMs, true) && elapsedMs() < budgetMs)
                 {
                     // another instance has the file open without sharing for a moment; a missing file, a denied one or
                     // any other error is permanent and goes to the caller at once
-                    Thread.Sleep((int)Math.Min(10, budgetMs - clock.ElapsedMilliseconds));
+                    sleep((int)Math.Min(10, budgetMs - elapsedMs()));
                 }
             }
         }
@@ -179,22 +184,26 @@ namespace ClassicUO.Utility
             CopyUnixMode(temp, target);
 
             var clock = System.Diagnostics.Stopwatch.StartNew();
+            Replace(target, waitMs, () => clock.ElapsedMilliseconds, Thread.Sleep, () => File.Move(temp, target, true));
+        }
 
+        internal static void Replace(string target, int waitMs, Func<long> elapsedMs, Action<int> sleep, Action move)
+        {
             for (int attempt = 1; ; attempt++)
             {
                 try
                 {
-                    File.Move(temp, target, true);
+                    move();
 
                     return;
                 }
-                catch (Exception e) when (IsTransient(e, target, clock.ElapsedMilliseconds, waitMs, false) && clock.ElapsedMilliseconds < waitMs)
+                catch (Exception e) when (IsTransient(e, target, elapsedMs(), waitMs, false) && elapsedMs() < waitMs)
                 {
                     // Windows refuses a rename over a file another instance has open, whatever its share flags; readers hold it
                     // only while they read a small file, so it lets go in a moment (ReplaceFile would get through, but it
                     // leaves ~RF*.TMP litter under contention)
-                    // never sleeps past the budget: the last attempt happens at waitMs, so the total stays within it
-                    Thread.Sleep((int)Math.Min(Math.Min(ReplaceDelayMs * attempt, 100), waitMs - clock.ElapsedMilliseconds));
+                    // Bound the requested sleep; scheduling and the rename itself may exceed the budget.
+                    sleep((int)Math.Min(Math.Min(ReplaceDelayMs * attempt, 100), waitMs - elapsedMs()));
                 }
             }
         }

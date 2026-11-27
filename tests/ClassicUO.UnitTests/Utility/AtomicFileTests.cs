@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -201,41 +202,119 @@ namespace ClassicUO.UnitTests.Utility
             AtomicFile.WriteAllText(path, "one");
 
             using var blocker = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
-            var clock = System.Diagnostics.Stopwatch.StartNew();
+            string temp = P("contested.tmp");
+            File.WriteAllText(temp, "two");
+            var time = new RetryTime();
+            Action replace = () => time.Replace(temp, path, AtomicFile.DefaultReplaceBudgetMs);
+
+            replace.Should().Throw<Exception>();
+            time.Sleeps.Sum().Should().BeInRange(1, AtomicFile.DefaultReplaceBudgetMs);
+            time.Attempts.Should().OnlyContain(t => t <= AtomicFile.DefaultReplaceBudgetMs);
+            File.ReadAllText(path).Should().Be("one");
+            File.Delete(temp);
 
             Action act = () => AtomicFile.WriteAllText(path, "two");
 
             act.Should().Throw<Exception>();
-            clock.ElapsedMilliseconds.Should().BeLessThan(1000);
             Directory.GetFiles(_dir).Should().ContainSingle("the temp is removed");
+            File.ReadAllText(path).Should().Be("one");
         }
 
         [Theory]
-        [InlineData(30)]
-        [InlineData(75)]
-        [InlineData(200)]
-        public void The_retry_sleeps_never_run_past_the_wait_budget(int budgetMs)
+        [InlineData(30, new[] { 20, 10 }, new long[] { 0, 20, 30 })]
+        [InlineData(75, new[] { 20, 40, 15 }, new long[] { 0, 20, 60, 75 })]
+        [InlineData(200, new[] { 20, 40, 60, 80 }, new long[] { 0, 20, 60, 120, 200 })]
+        [InlineData(1000, new[] { 20, 40, 60, 80, 100, 100, 100, 100, 100, 100, 100, 100 },
+            new long[] { 0, 20, 60, 120, 200, 300, 400, 500, 600, 700, 800, 900, 1000 })]
+        public void The_retry_sleeps_never_run_past_the_wait_budget(int budgetMs, int[] sleeps, long[] attempts)
         {
             if (!OperatingSystem.IsWindows())
             {
-                return; // only Windows refuses a rename over an open file
+                return;
+            }
+            var time = new RetryTime();
+            var sharingViolation = new IOException("sharing violation", unchecked((int)0x80070020));
+            Action act = () => AtomicFile.Replace(P("profile.json"), budgetMs, () => time.Elapsed, time.Sleep, () =>
+            {
+                time.Attempts.Add(time.Elapsed);
+                throw sharingViolation;
+            });
+
+            act.Should().Throw<IOException>().Which.Should().BeSameAs(sharingViolation);
+            time.Sleeps.Should().Equal(sleeps);
+            time.Attempts.Should().Equal(attempts);
+            time.Sleeps.Sum().Should().Be(budgetMs);
+            time.Attempts.Should().OnlyContain(t => t <= budgetMs);
+        }
+
+        [Fact]
+        public void A_sleeper_that_overshoots_the_budget_gets_no_more_sleeps()
+        {
+            if (!OperatingSystem.IsWindows())
+            {
+                return;
+            }
+            var time = new RetryTime { Oversleep = 250 };
+            var sharingViolation = new IOException("sharing violation", unchecked((int)0x80070020));
+            Action act = () => AtomicFile.Replace(P("profile.json"), 75, () => time.Elapsed, time.Sleep, () =>
+            {
+                time.Attempts.Add(time.Elapsed);
+                throw sharingViolation;
+            });
+
+            act.Should().Throw<IOException>().Which.Should().BeSameAs(sharingViolation);
+            time.Sleeps.Should().Equal(20);
+            // A pending retry still gets its attempt after waking late, then stops.
+            time.Attempts.Should().Equal(0L, 270L);
+        }
+
+        [Fact]
+        public void Rename_attempt_time_counts_toward_the_sleep_budget()
+        {
+            if (!OperatingSystem.IsWindows())
+            {
+                return;
+            }
+            var time = new RetryTime();
+            var sharingViolation = new IOException("sharing violation", unchecked((int)0x80070020));
+            Action act = () => AtomicFile.Replace(P("profile.json"), 75, () => time.Elapsed, time.Sleep, () =>
+            {
+                time.Attempts.Add(time.Elapsed);
+                time.Elapsed += 17;
+                throw sharingViolation;
+            });
+
+            act.Should().Throw<IOException>().Which.Should().BeSameAs(sharingViolation);
+            time.Sleeps.Should().Equal(20, 21);
+            time.Attempts.Should().Equal(0L, 37L, 75L);
+        }
+
+        private sealed class RetryTime
+        {
+            public long Elapsed;
+            public int Oversleep;
+            public readonly List<int> Sleeps = new();
+            public readonly List<long> Attempts = new();
+
+            public void Sleep(int milliseconds)
+            {
+                Sleeps.Add(milliseconds);
+                Elapsed += milliseconds + Oversleep;
             }
 
-            string path = P("profile.json");
-            AtomicFile.WriteAllText(path, "one");
+            public void Replace(string temp, string target, int budgetMs)
+                => AtomicFile.Replace(target, budgetMs, () => Elapsed, Sleep, () =>
+                {
+                    Attempts.Add(Elapsed);
+                    File.Move(temp, target, true);
+                });
 
-            using var blocker = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
-            string temp = P("profile.tmp");
-            File.WriteAllText(temp, "two");
-            var clock = System.Diagnostics.Stopwatch.StartNew();
-
-            Action act = () => AtomicFile.Replace(temp, path, budgetMs);
-
-            act.Should().Throw<Exception>();
-            // the sleeps stop at the budget (the old 20 ms reserve let a 100 ms sleep overshoot); the slack is one rename attempt.
-            // This blocker has no FILE_SHARE_DELETE, which Windows reports as access denied: retried for 100 ms at most
-            clock.ElapsedMilliseconds.Should().BeLessThan(budgetMs + 40);
-            File.ReadAllText(path).Should().Be("one");
+            public FileStream OpenRead(string path, int budgetMs = 70)
+                => AtomicFile.OpenRead(path, budgetMs, () => Elapsed, Sleep, () =>
+                {
+                    Attempts.Add(Elapsed);
+                    return new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                });
         }
 
         [Fact]
@@ -252,12 +331,14 @@ namespace ClassicUO.UnitTests.Utility
             using var blocker = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
             string temp = P("profile.tmp");
             File.WriteAllText(temp, "two");
-            var clock = System.Diagnostics.Stopwatch.StartNew();
 
-            Action act = () => AtomicFile.Replace(temp, path, 0);
+            var time = new RetryTime();
+            Action act = () => time.Replace(temp, path, 0);
 
             act.Should().Throw<Exception>();
-            clock.ElapsedMilliseconds.Should().BeLessThan(40);
+            time.Sleeps.Should().BeEmpty();
+            time.Attempts.Should().Equal(0L);
+            File.ReadAllText(path).Should().Be("one");
         }
 
         [Fact]
@@ -273,20 +354,22 @@ namespace ClassicUO.UnitTests.Utility
 
             using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None))
             {
-                var clock = System.Diagnostics.Stopwatch.StartNew();
 
-                Action locked = () => AtomicFile.OpenRead(path, 50).Dispose();
+                var time = new RetryTime();
+                Action locked = () => time.OpenRead(path, 45).Dispose();
 
                 locked.Should().Throw<IOException>();
-                clock.ElapsedMilliseconds.Should().BeInRange(45, 90);
+                time.Sleeps.Should().Equal(10, 10, 10, 10, 5);
+                time.Attempts.Should().Equal(0L, 10L, 20L, 30L, 40L, 45L);
             }
 
-            var missing = System.Diagnostics.Stopwatch.StartNew();
+            var missing = new RetryTime();
 
-            Action act = () => AtomicFile.OpenRead(P("nothing.xml")).Dispose();
+            Action act = () => missing.OpenRead(P("nothing.xml")).Dispose();
 
             act.Should().Throw<FileNotFoundException>();
-            missing.ElapsedMilliseconds.Should().BeLessThan(30);
+            missing.Sleeps.Should().BeEmpty();
+            missing.Attempts.Should().Equal(0L);
         }
 
         [Fact]
@@ -303,11 +386,17 @@ namespace ClassicUO.UnitTests.Utility
 
             try
             {
-                var clock = System.Diagnostics.Stopwatch.StartNew();
+                string temp = P("readonly.tmp");
+                File.WriteAllText(temp, "two");
+                var time = new RetryTime();
+                Action replace = () => time.Replace(temp, path, 200);
+                replace.Should().Throw<UnauthorizedAccessException>();
+                time.Sleeps.Should().BeEmpty();
+                time.Attempts.Should().Equal(0L);
+                File.Delete(temp);
                 Action act = () => AtomicFile.WriteAllText(path, "two");
 
                 act.Should().Throw<Exception>();
-                clock.ElapsedMilliseconds.Should().BeLessThan(AtomicFile.DefaultReplaceBudgetMs);
                 File.ReadAllText(path).Should().Be("one");
                 Directory.GetFiles(_dir).Should().ContainSingle();
             }
@@ -323,11 +412,12 @@ namespace ClassicUO.UnitTests.Utility
             string temp = P("t.tmp");
             File.WriteAllText(temp, "x");
 
-            var clock = System.Diagnostics.Stopwatch.StartNew();
-            Action act = () => AtomicFile.Replace(temp, P("nodir/x.json"));
+            var time = new RetryTime();
+            Action act = () => time.Replace(temp, P("nodir/x.json"), 200);
 
             act.Should().Throw<Exception>();
-            clock.ElapsedMilliseconds.Should().BeLessThan(AtomicFile.DefaultReplaceBudgetMs);
+            time.Sleeps.Should().BeEmpty();
+            time.Attempts.Should().Equal(0L);
         }
 
         [Fact]
