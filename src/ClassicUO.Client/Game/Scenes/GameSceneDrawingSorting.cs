@@ -671,7 +671,14 @@ namespace ClassicUO.Game.Scenes
                 partial = m.ItemData.IsPartialHue;
             }
 
-            if (hue != 0)
+            // Land.Draw uses its own translation, including the stretched-land shader modes.
+            if (obj is not Land)
+            {
+                Vector3 hueVec = ShaderHueTranslator.GetHueVector(hue, partial, 1f);
+                hueX = hueVec.X;
+                hueY = hueVec.Y;
+            }
+            else if (hue != 0)
             {
                 hueX = hue - 1;
                 if (obj is Land land && land.IsStretched)
