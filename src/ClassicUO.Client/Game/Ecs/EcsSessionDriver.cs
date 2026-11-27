@@ -92,6 +92,7 @@ namespace ClassicUO.Game
 
         internal void ReleaseMouse()
         {
+            CancelWindowWait();
             ReleaseUiHeld();
             if (_ownsMouse)
             {
@@ -157,7 +158,7 @@ namespace ClassicUO.Game
                 _shotPending = false;
             }
 
-            if (player == null || Time.Ticks < _waitUntil)
+            if (PollWindowWait() || player == null || Time.Ticks < _waitUntil)
             {
                 return;
             }
@@ -192,6 +193,10 @@ namespace ClassicUO.Game
             {
                 ClassicUO.Loop.LoopDue.Now(ClassicUO.Loop.LoopDueSource.Driver);
             }
+            else if (_windowWaitTag != null)
+            {
+                NoteWindowWaitDue();
+            }
             else if (_pc < _lines.Length)
             {
                 // Update runs the script once Time.Ticks reaches _waitUntil
@@ -211,6 +216,11 @@ namespace ClassicUO.Game
         {
             try
             {
+                if (PollWindowWait())
+                {
+                    return true;
+                }
+
                 while (_pc < _lines.Length)
                 {
                     string line = _lines[_pc++].Trim();
@@ -277,6 +287,13 @@ namespace ClassicUO.Game
             string cmd = sp < 0 ? line : line.Substring(0, sp);
             string arg = sp < 0 ? string.Empty : line.Substring(sp + 1).Trim();
             string[] args = arg.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if (cmd == "waitwindows")
+            {
+                StartWindowWait(args);
+
+                return true;
+            }
+
             if (cmd.StartsWith("devicebarrier:", StringComparison.Ordinal) || cmd == "devicebarrier")
             {
                 string stage = cmd == "devicebarrier" ? arg : cmd.Substring("devicebarrier:".Length);
