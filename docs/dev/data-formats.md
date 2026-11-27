@@ -384,3 +384,37 @@ The compatibility tree seed also preserves the legacy Impassable test: impassabl
 Season records have `kind` (`land`/`static`), `graphic` (original identity), `season` (spring=0/summer=1/fall=2/winter=3/desolation=4), optional `replacement`, optional `visible`, and optional `clear` containing `replacement`/`visible`. Zero is a valid explicit replacement; false is valid explicit visibility. Clear removes that field from the merged season row. Lookup never chains replacements. Legacy foliage hiding still depends on canonical foliage/movability and is not duplicated into a dense visibility seed. Future seasonal multipart membership uses group templates rather than adjacency; T03 emits no guessed groups.
 
 Compatibility defaults live in converter `RenderStaticSeed` and `RenderSeasonSeed`; independent pre-migration fixtures test all IDs in both namespaces through five seasons, chair rows and emitter mappings. No art-dependent point, extent, facing, CoT or light-class correction is seeded. Shader-color curve definitions and canonical shape classes retain their existing owners. Authored dependency declarations require canonical providers; the CLI currently refuses unresolved declarations rather than guessing signatures.
+
+### Pose/profile authoring and drafts (T05)
+
+`--export-render-metadata <directory>` also writes empty `poses.json` and `profiles.json` templates. No stock anatomy, canonical frame-center formula, image occupancy or generic strip formula is exported as authoritative content.
+
+Both roots use `renderMetadata: 1`; `kind` is `poses` with `records`, or `profiles` with `profiles`. Comments, trailing commas and `0x` IDs are accepted. Unknown or duplicate keys, null values, unresolved names, out-of-range integers, unreviewed records and stale source signatures are errors. Every pose/profile row requires `status: "reviewed"`. Each pose row requires its resolved body's `sourceSha256`. Names are stable ASCII IDs; profile names assign deterministic binary IDs by ordinal sorting.
+
+Pose selectors: `body`, `pose` (`live`, `corpse`, `seated`), optional `action`, `direction`, and `frames: [first, exclusiveEnd]`. Omit increasingly specific selectors for body/action/direction defaults. `mirrorDirection` explicitly declares reuse for one other world direction. Explicit target-direction patches override reuse. `anchors` accepts `ground`, `riderSeat`, `launchMain`, `launchOff`, `contact`, `light`, `shadowOrigin`, each as `[x,y]` in signed untrimmed pixel-center coordinates. X reflection is `origW - 1 - x`; half-open slice edges reflect as `[origW-right, origW-left)`. Trim is never added to an authored anchor. Map footprints reflect by swapping map X/Y, not by negating screen X. Full draw/pick/deformation composition belongs to the later shared geometry consumer.
+
+Pose `sliceProfile`, `footprintProfile`, `landmarkProfile` reference stable profile names. `invisible` is an explicit boolean. `clear` is an array of field names (including individual anchor names), selecting canonical fallback rather than inherited intent. Zero anchors and false are present values. Profile rows use `name`, `status`, optional `slices`, `footprint`, `landmarks`. Slices are `[left,top,right,bottom,depthOffset100,heightZ]`; pixel regions use half-open edges, depth offsets use signed hundredths of a tile-sum depth unit, height uses UO Z units (4 screen pixels/Z). Footprints use signed 1/256 map-tile X/Y relative to the physical ground anchor, solely for visual occlusion. Landmark points use the untrimmed frame and ascending Y for seated deformation. Profiles are interned once and independently referenced.
+
+Build the dependency set into a new/test pack that already has the corresponding resolved animations:
+
+```text
+Uo.Converter --out <pack> --only render-poses,render-profiles --render-metadata <reviewed-directory>
+Uo.Converter --out <pack> --only render-poses --verify-only [--render-metadata <reviewed-directory>]
+```
+
+Selecting either family builds/validates both; combining those partial stages with unrelated conversion stages is refused. Without reviewed input they build empty semantic tables, preserving fallback. The full asset converter remains the producer of resolved animations; pose/profile authoring is a separate partial stage. JSON never enters pack output.
+
+Generate a read-only draft from a converted pack, or directly from an install through the existing body resolver:
+
+```text
+Uo.Converter --pack <pack> --bodies 200,400 --draft-render-metadata <new-report-directory>
+Uo.Converter --uo <install> --client-version <version> --body-choices <bodies.json> --bodies <resolved-drawn-ids> --draft-render-metadata <new-report-directory>
+```
+
+An explicit finite body set is required. Optional `--render-metadata <directory>` validates reviewed source against that set without modifying it. The destination must not exist and cannot be under a published pack root. The tool writes only `poses.draft.json`, deterministic before/after PNG contact sheets and `index.html`. Each candidate has `draft` status, confidence, source-content hash and algorithm identity/hash; confidence does not confer correctness. The v2 draft locates bottom opaque support as a low-confidence contact candidate. No pack, manifest, reviewed JSON, baseline formula rows or semantic profile is generated. Review independent intent, remove draft provenance fields, bind to final converted content and explicitly mark reviewed before compilation. Encoding that changes visible pixels (e.g. BC7) requires revalidation against the final pack.
+
+The T05 slice validator deliberately requires a full untrimmed rectangular partition, including transparent regions. It does not accept authored holes even when current alpha would make those holes invisible. Consumers must still derive actual visible bounds from canonical art. Pack-source collection preflights frame counts and untrimmed pixel totals before atlas allocation/decoding; general binding caps retained source pixels at 64 Mi (256 MiB RGBA), and drafts use 4,096 frames/32 Mi pixels. Install collection enforces the budget as raw directions are decoded, before retaining copied source frames. Very large bodies need future streaming tooling rather than silently truncated drafts.
+
+Mirrored reuse is admitted only when the actual target direction is mirrored, the source direction is canonical, and their untrimmed pixels, dimensions and centers agree. It follows actual converted content rather than assuming fixed world-direction pairs. Explicit target-direction patches follow the entire reused hierarchy; omitted target fields can still inherit canonical reuse. Draft previews and candidate anchors both use the actual world-direction reflection.
+
+Install draft entry points also activate a thread-scoped raw-decoder guard before body-plan probes: encoded/decompressed directions are capped at 64 MiB, frame/group counts are bounded, individual dimensions are capped at 4096, and cumulative direction pixels are checked before allocation. BWT frequency expansion is checked before its legacy output allocation. The scope is restored on exit; ordinary converter runs retain their existing decoder policy.

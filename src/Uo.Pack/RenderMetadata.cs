@@ -7,7 +7,6 @@ public enum PoseKind : byte { Live, Corpse, Seated }
 public readonly record struct PoseKey(ushort Body, ushort Action, byte Direction, PoseKind Pose, ushort Frame);
 
 // Family owners add typed presence/fields before introducing consumers.
-public readonly record struct PoseVisualFacts;
 
 /// <summary>Immutable, renderer-neutral asset facts. Missing facts leave the canonical/legacy fallback to the resolver.</summary>
 public sealed partial class RenderMetadata
@@ -15,6 +14,9 @@ public sealed partial class RenderMetadata
     public static RenderMetadata Empty { get; } = new([]);
     private readonly RenderItemRecord[] _items;
     public ReadOnlySpan<RenderItemRecord> Items => _items;
+    public RenderPoses Poses { get; private init; } = RenderPoses.Empty;
+
+    public RenderMetadata(IEnumerable<RenderItemRecord> items, RenderPoses poses) : this(items) => Poses = poses;
 
     public RenderMetadata(IEnumerable<RenderItemRecord> items)
     {
@@ -45,5 +47,5 @@ public sealed partial class RenderMetadata
         return default;
     }
 
-    public PoseVisualFacts ResolvePose(in PoseKey key) => default;
+    public PoseVisualFacts ResolvePose(in PoseKey key) => Poses.Resolve(key);
 }
