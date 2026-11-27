@@ -7,6 +7,10 @@ using ClassicUO.Game.GameObjects;
 using Microsoft.Xna.Framework;
 using Xunit;
 #if CUO_DEVTOOLS
+using System.Diagnostics;
+using System.IO;
+using System.Threading.Tasks;
+using System.Xml.Linq;
 using ClassicUO.OrderDiagnostics;
 #endif
 
@@ -48,6 +52,9 @@ public class EffectMobileOrderQueryTests
                         random.Shuffle(scenery);
                     }
                     var strips = shuffled.SelectMany(u => u).ToArray();
+                    // Also interleave pieces from different owners: an owner's later run may
+                    // be disjoint even though an earlier run overlaps the effect.
+                    if (permutation == 3) random.Shuffle(strips);
                     Install(frame, gpu, camera, strips, scenery);
                     foreach (bool enabled in new[] { false, true })
                     {
@@ -113,6 +120,44 @@ public class EffectMobileOrderQueryTests
         query.Build([], []);
         query.Select(bounds, [], []);
         Assert.True(query.Strips.IsEmpty);
+    }
+
+    [Theory]
+    [InlineData(false, 204.01f, 2643367u)]
+    [InlineData(true, 204f, 2643240u)]
+    public void RepeatedOwnerFrameEqualsRawIncludingLaterDisjointExtremum(bool gpu, float depth, uint key)
+    {
+        var bounds = new Rectangle(0, 0, 80, 140);
+        var outside = new Rectangle(1000, 1000, 10, 10);
+        EffectOrderPiece[] strips =
+        [
+            new(bounds, 200, 100, 7, 10, 199),
+            new(outside, 100, 100, 7, 20, 199),
+            new(outside, 204, 100, 7, 10, 199)
+        ];
+        var frame = new EffectMobileFrame();
+        try
+        {
+            Install(frame, gpu, 0, strips, []);
+            var expected = new EffectOrderResult(depth, key, EffectOrderDecision.Adjusted);
+            Assert.Equal(expected, EffectMobileOrder.Resolve(bounds, 201, 100, strips, [], true, gpu, 0));
+            Assert.Equal(expected, frame.Resolve(bounds, 201, 100, true, gpu));
+            // Repeated-run fallback and query rebuilds must retain warmed storage.
+            for (int pass = 0; pass < 3; pass++)
+            {
+                long before = GC.GetAllocatedBytesForCurrentThread();
+                for (int i = 0; i < 128; i++)
+                {
+                    frame.Generation++;
+                    frame.Resolve(bounds, 201, 100, true, gpu);
+                }
+                if (pass != 0) Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+            }
+            Install(frame, gpu, 0, strips[..2], []);
+            frame.Query(bounds, out var selected, out _);
+            Assert.Equal(new[] { strips[0] }, selected.ToArray());
+        }
+        finally { EffectMobileFrame.End(); }
     }
 
     [Fact]
@@ -223,6 +268,136 @@ public class EffectMobileOrderQueryTests
     }
 
 #if CUO_DEVTOOLS
+    [Theory]
+    [InlineData(3, false)]
+    [InlineData(70, false)]
+    [InlineData(3, true)]
+    [InlineData(70, true)]
+    public void CheckerMobileJoinDeduplicatesRepeatedRunsButKeepsDistinctPreparedIndices(int runs, bool duplicateSerial)
+    {
+        var world = new World();
+        var frame = new EffectMobileFrame();
+        var join = new OrderInvariantMobiles();
+        try
+        {
+            var a = Mobile.Create(world, 10);
+            var b = Mobile.Create(world, 20);
+            var mobiles = duplicateSerial ? new[] { a, b, a } : new[] { a, b };
+            frame.Begin(false, 0);
+            Set(frame, "_mobiles", mobiles); Set(frame, "_mobileCount", mobiles.Length);
+            var strips = Enumerable.Range(0, runs).Select(i =>
+                new EffectOrderPiece(default, 200 + i % 3, 100, 7, i % 2 == 0 ? 10 : 20, 199)).ToArray();
+            var expected = duplicateSerial ? new[] { 0, 1, 2 } : new[] { 0, 1 };
+            Assert.Equal(expected, join.Select(frame, strips).ToArray());
+            Assert.Equal(expected, join.Select(frame, strips).ToArray());
+            Assert.True(join.Select(frame, []).IsEmpty);
+            int checksum = 0;
+            for (int pass = 0; pass < 3; pass++)
+            {
+                long before = GC.GetAllocatedBytesForCurrentThread();
+                for (int i = 0; i < 128; i++)
+                {
+                    frame.Generation++;
+                    checksum += join.Select(frame, strips).Length;
+                }
+                if (pass != 0) Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+            }
+            GC.KeepAlive(checksum);
+        }
+        finally
+        {
+            EffectMobileFrame.End();
+            world.Clear();
+        }
+    }
+
+    [Fact]
+    public async Task CheckerObserveCountsEachMobileOnceAcrossRepeatedRuns()
+    {
+        // On is read once. Isolate the real enabled checker from tests of disabled preparation;
+        // the child runs this same fact with a marker, so a failed enable cannot recurse.
+        const string child = "CUO_ORDER_OBSERVE_CHILD";
+        if (Environment.GetEnvironmentVariable(child) == "1")
+        {
+            Assert.True(OrderInvariantCheck.On);
+            foreach (int runs in new[] { 3, 70 })
+            foreach (bool gpu in new[] { false, true }) ObserveRepeatedRuns(runs, gpu);
+            return;
+        }
+        string results = Path.Combine(Path.GetTempPath(), $"cuo-order-observe-{Guid.NewGuid():N}.trx");
+        var start = new ProcessStartInfo(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet")
+        {
+            UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true
+        };
+        start.ArgumentList.Add("vstest");
+        start.ArgumentList.Add(typeof(EffectMobileOrderQueryTests).Assembly.Location);
+        start.ArgumentList.Add($"--TestCaseFilter:FullyQualifiedName={typeof(EffectMobileOrderQueryTests).FullName}.{nameof(CheckerObserveCountsEachMobileOnceAcrossRepeatedRuns)}");
+        start.ArgumentList.Add($"--logger:trx;LogFileName={results}");
+        start.Environment[child] = "1";
+        start.Environment["CUO_ORDER_CHECK"] = "1";
+        using var process = Process.Start(start)!;
+        var stdout = process.StandardOutput.ReadToEndAsync();
+        var stderr = process.StandardError.ReadToEndAsync();
+        try
+        {
+            await process.WaitForExitAsync().WaitAsync(TimeSpan.FromMinutes(2));
+            Assert.True(process.ExitCode == 0, await stdout + await stderr);
+            var counts = XDocument.Load(results).Descendants().Single(e => e.Name.LocalName == "Counters");
+            Assert.Equal("1", counts.Attribute("executed")?.Value);
+            Assert.Equal("0", counts.Attribute("failed")?.Value);
+        }
+        finally
+        {
+            if (!process.HasExited) process.Kill(entireProcessTree: true);
+            File.Delete(results);
+        }
+    }
+
+    private static void ObserveRepeatedRuns(int runs, bool gpu)
+    {
+        var world = new World();
+        var frame = new EffectMobileFrame();
+        bool? previous = EffectMobileOrder.OverrideForTests;
+        var fields = new[] { "_generation", "_nextSample", "_nextSummary", "_flags" }
+            .Select(name => typeof(OrderInvariantCheck).GetField(name, BindingFlags.NonPublic | BindingFlags.Static)!).ToArray();
+        var saved = fields.Select(f => f.GetValue(null)).ToArray();
+        long Total(string name) => ((Array)typeof(OrderInvariantCheck)
+            .GetField("_counts", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!).Cast<object>()
+            .Sum(v => (long)v.GetType().GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(v)!);
+        try
+        {
+            Assert.True(OrderInvariantCheck.On);
+            EffectMobileOrder.OverrideForTests = true;
+            var a = Mobile.Create(world, 10);
+            var b = Mobile.Create(world, 20);
+            var bounds = new Rectangle(0, 0, 80, 140);
+            // Keep owner20 at equality, so only owner10 is split even with 70 runs.
+            var strips = Enumerable.Range(0, runs).Select(i => new EffectOrderPiece(bounds,
+                i % 2 == 1 ? 201 : i % 4 == 0 ? 200 : 202, 100, 7, i % 2 == 0 ? 10 : 20, 199)).ToArray();
+            Install(frame, gpu, 0, strips, []);
+            Set(frame, "_mobiles", new[] { a, b }); Set(frame, "_mobileCount", 2);
+            fields[0].SetValue(null, -1);
+            fields[1].SetValue(null, long.MaxValue);
+            fields[2].SetValue(null, long.MaxValue);
+            fields[3].SetValue(null, 64); // Exhaust detail output; failure counts remain exhaustive.
+            var result = new EffectOrderResult(201, EffectMobileOrder.Key(201, 100, 7), EffectOrderDecision.ConflictResolvedIntact, 10);
+            var input = new EffectSpriteInput { X = 100, Source = a };
+            Assert.Equal(OrderVerdict.Split, OrderInvariantRules.Evaluate(strips, 10, bounds, result, gpu, 0));
+            Assert.Equal(OrderVerdict.Uniform, OrderInvariantRules.Evaluate(strips, 20, bounds, result, gpu, 0));
+            long checkedBefore = Total("Checked"), splitBefore = Total("Split");
+            OrderInvariantCheck.Observe(frame, bounds, 201, result, in input);
+            Assert.Equal(2, Total("Checked") - checkedBefore);
+            Assert.Equal(1, Total("Split") - splitBefore);
+        }
+        finally
+        {
+            for (int i = 0; i < fields.Length; i++) fields[i].SetValue(null, saved[i]);
+            EffectMobileOrder.OverrideForTests = previous;
+            EffectMobileFrame.End();
+            world.Clear();
+        }
+    }
+
     [Fact]
     public void CheckerMobileJoinPreservesPreparedOrderAndDuplicateSerials()
     {

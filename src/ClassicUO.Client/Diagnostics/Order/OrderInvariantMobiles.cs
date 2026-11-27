@@ -11,6 +11,8 @@ internal sealed class OrderInvariantMobiles
 {
     private readonly Dictionary<int, int> _owners = new();
     private int[] _next = [], _indices = [];
+    private uint[] _selected = [];
+    private uint _selection;
     private EffectMobileFrame _frame;
     private int _generation = -1, _count = -1;
 
@@ -24,6 +26,7 @@ internal sealed class OrderInvariantMobiles
                 int capacity = Math.Max(mobiles.Length, Math.Max(64, _next.Length * 2));
                 Array.Resize(ref _next, capacity);
                 Array.Resize(ref _indices, capacity);
+                Array.Resize(ref _selected, capacity);
             }
             _owners.Clear();
             for (int i = mobiles.Length - 1; i >= 0; i--)
@@ -36,12 +39,23 @@ internal sealed class OrderInvariantMobiles
             _generation = frame.Generation;
             _count = mobiles.Length;
         }
+        if (++_selection == 0)
+        {
+            Array.Clear(_selected);
+            _selection = 1;
+        }
         int count = 0;
         for (int start = 0; start < strips.Length;)
         {
             int owner = strips[start].Owner;
-            if (_owners.TryGetValue(owner, out int index))
+            // Stamp the chain head once per selection, not the serial's prepared entries:
+            // every distinct mobile index remains observable, even with duplicate serials.
+            // Thus count <= mobiles.Length and the retained output buffer cannot overflow.
+            if (_owners.TryGetValue(owner, out int index) && _selected[index] != _selection)
+            {
+                _selected[index] = _selection;
                 for (; index >= 0; index = _next[index]) _indices[count++] = index;
+            }
             do { start++; } while (start < strips.Length && strips[start].Owner == owner);
         }
         Array.Sort(_indices, 0, count);

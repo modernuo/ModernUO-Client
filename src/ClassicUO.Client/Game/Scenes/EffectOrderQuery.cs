@@ -7,7 +7,8 @@ namespace ClassicUO.Game.Scenes;
 
 /// <summary>
 /// Broad phase only: retain complete overlapping owner runs and intersecting scenery, in input
-/// order. The ordinary resolver still makes every ordering decision. Storage survives frames.
+/// order, with raw strips retained for repeated owners. The ordinary resolver still makes every
+/// ordering decision. Storage survives frames.
 /// </summary>
 internal sealed class EffectOrderQuery
 {
@@ -29,7 +30,7 @@ internal sealed class EffectOrderQuery
     private Bounds[] _sceneryTree = [];
     private EffectOrderPiece[] _strips = [], _scenery = [];
     private int _unitCount, _leaves, _stripCount, _sceneryCount;
-    private bool _cached;
+    private bool _cached, _repeatedOwners;
     private Rectangle _bounds;
     internal ReadOnlySpan<EffectOrderPiece> Strips => _strips.AsSpan(0, _stripCount);
     internal ReadOnlySpan<EffectOrderPiece> Scenery => _scenery.AsSpan(0, _sceneryCount);
@@ -45,6 +46,7 @@ internal sealed class EffectOrderQuery
         Capacity(ref _strips, strips.Length);
         Capacity(ref _scenery, scenery.Length);
         _unitCount = 0;
+        _repeatedOwners = false;
         _ownerRanges.Clear();
         for (int start = 0; start < strips.Length;)
         {
@@ -54,9 +56,13 @@ internal sealed class EffectOrderQuery
                 bounds = bounds.Union(Bounds.Of(strips[end++].Bounds));
             _units[_unitCount++] = new(start, end - start, bounds);
             int owner = strips[start].Owner;
-            // The collector emits one run per owner. Preserve exhaustive diagnostic behavior
-            // for synthetic input containing repeated disjoint runs as well.
-            if (!_ownerRanges.TryAdd(owner, (start, end - start))) _ownerRanges[owner] = (0, -1);
+            // The collector emits one run per owner. Repeated synthetic runs need the raw
+            // sequence: the single-overlapping-owner resolver also consults its disjoint runs.
+            if (!_ownerRanges.TryAdd(owner, (start, end - start)))
+            {
+                _ownerRanges[owner] = (0, -1);
+                _repeatedOwners = true;
+            }
             start = end;
         }
         _leaves = 1;
@@ -83,6 +89,13 @@ internal sealed class EffectOrderQuery
         _bounds = bounds;
         _cached = true;
         _stripCount = _sceneryCount = 0;
+        if (_repeatedOwners)
+        {
+            strips.CopyTo(_strips);
+            _stripCount = strips.Length;
+            SelectScenery(1, bounds, scenery);
+            return;
+        }
         foreach (ref readonly var unit in _units.AsSpan(0, _unitCount))
         {
             if (!unit.Bounds.Intersects(bounds)) continue;
