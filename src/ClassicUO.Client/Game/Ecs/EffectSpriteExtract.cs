@@ -242,8 +242,8 @@ namespace ClassicUO.Game
                     Client.Game.UO.FileManager.Gumps.TryGetSize(i.AnimGraphic, out int w, out int h);
                     var bounds = new Rectangle(posX - (w >> 1), posY - h, w, h);
                     // Lightning remains a batcher gump on both worlds, with the batcher's inclusive tie.
-                    var result = EffectMobileOrder.Resolve(bounds, _lightning.Depth, i.X, OrderFrame.Strips,
-                        OrderFrame.Scenery, EffectMobileOrder.On, false, OrderFrame.CameraKey, i.OrderOwner, new Point(posX, posY));
+                    var result = OrderFrame.Resolve(bounds, _lightning.Depth, i.X,
+                        EffectMobileOrder.On, false, i.OrderOwner, new Point(posX, posY));
                     _lightning.Depth = result.Depth;
 #if CUO_DEVTOOLS
                     ClassicUO.OrderDiagnostics.OrderInvariantCheck.Observe(OrderFrame, bounds, depth + .5f, result, in i, new Point(posX, posY), lightning: true);
