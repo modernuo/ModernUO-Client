@@ -101,7 +101,9 @@ public sealed class RenderPoseContent : IRenderPoseSource
                         budget.Check(++count, pixelsTotal += (long)e.OrigW * e.OrigH);
                     }
         }
-        int cachedPage = -1; uint[]? cachedPixels = null; PageHeader cachedHeader = default;
+        int cachedPage = -1; byte[]? cachedTexels = null; uint[]? cachedPixels = null; PageHeader cachedHeader = default;
+        uint[]? framePalette = null; ushort[]? palettes = null;
+        var palette = new uint[AnimPaletteFile.Entries];
         foreach (ushort body in selected)
         {
             if (body >= bodies.Length || bodies[body].ActionCount == 0)
@@ -122,13 +124,39 @@ public sealed class RenderPoseContent : IRenderPoseSource
                                 throw new InvalidDataException("render content: invalid trim");
                             if (cachedPage != e.Page)
                             {
-                                cachedPixels = PageCodec.ReadMip(PackConst.PagePath(dir, e.Page), 0, out cachedHeader);
+                                using var chain = AtlasPage.OpenChain(PackConst.PagePath(dir, e.Page), out cachedHeader);
+                                cachedTexels = new byte[AtlasPage.MipBytes(cachedHeader.Width, 0, cachedHeader.Format)];
+                                chain.ReadExactly(cachedTexels);
+                                cachedPixels = null;
+                                if (cachedHeader.Format != PixelFormat.Indexed8)
+                                {
+                                    cachedPixels = new uint[cachedHeader.Width * cachedHeader.Height];
+                                    PackPixels.Decode(cachedHeader.Format, cachedTexels, cachedHeader.Width, cachedHeader.Height, default, cachedPixels);
+                                    cachedTexels = null;
+                                }
                                 cachedPage = e.Page;
                             }
-                            var page = cachedPixels!; var ph = cachedHeader;
+                            var ph = cachedHeader;
                             if (e.X + (long)e.W > ph.Width || e.Y + (long)e.H > ph.Height) throw new InvalidDataException("render content: sprite outside atlas");
+                            if (ph.Format == PixelFormat.Indexed8)
+                            {
+                                if (framePalette == null)
+                                {
+                                    (framePalette, palettes) = AnimPaletteFile.Read(Path.Combine(dir, AnimPaletteFile.FileName));
+                                    if (framePalette.Length != frames.Length) throw new InvalidDataException("render content: frame palette count mismatch");
+                                }
+                                uint id = framePalette[checked((int)de.FirstFrame + ordinal)];
+                                if (id == uint.MaxValue) throw new InvalidDataException("render content: present frame has no palette");
+                                PackPixels.ExpandPalette(palettes!.AsSpan(checked((int)id * AnimPaletteFile.Entries), AnimPaletteFile.Entries), palette);
+                            }
                             for (int y = 0; y < e.H; y++)
-                                page.AsSpan((e.Y + y) * ph.Width + e.X, e.W).CopyTo(pixels.AsSpan((e.TrimY + y) * e.OrigW + e.TrimX, e.W));
+                            {
+                                var dest = pixels.AsSpan((e.TrimY + y) * e.OrigW + e.TrimX, e.W);
+                                int offset = (e.Y + y) * ph.Width + e.X;
+                                if (ph.Format == PixelFormat.Indexed8)
+                                    PackPixels.Decode(PixelFormat.Indexed8, cachedTexels!.AsSpan(offset, e.W), e.W, 1, palette, dest);
+                                else cachedPixels!.AsSpan(offset, e.W).CopyTo(dest);
+                            }
                         }
                         result.Add(new(new(body, action, direction, PoseKind.Live, ordinal), e.OrigW, e.OrigH, f.CenterX, f.CenterY,
                             pixels, (de.Flags & AnimDirFlags.Mirrored) != 0));
