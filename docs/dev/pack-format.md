@@ -715,6 +715,10 @@ Approximate, from one stock install; they vary with the install.
 
 Decode cost per unit on one worker (desktop CPU, zstd 19, pinned, busy machine; the 2026-11-19 evaluation measured Brotli at 2.4 to 3.6 times these): a 1 MiB art chunk about 0.6 to 0.8 ms (a whole art page of 11 chunks about 4 ms on one thread, less with several workers), a 512 KB anim chunk about 0.3 ms, a region about 1 ms, a 274 KB gump record about 0.24 ms, a small (7 KB) gump record about 11 us.
 
+## Optional group and placement metadata
+
+`render/groups.bin` and `render/placements_<facet>.bin` use the frozen RMDT framing with family schemas 1, strides 12 and 32 respectively. They store explicit templates and sparse original-placement bindings with canonical block guards. See [render-groups.md](render-groups.md) for the full layouts, signature recipes, caps, dependency admission and runtime invalidation contract.
+
 ## Not in the pack (stay on MUL/UOP)
 
 | Content | ClassicUO loader | Notes |

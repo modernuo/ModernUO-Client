@@ -310,6 +310,8 @@ Tests are in `tests/Uo.Converter.Tests/`. `LegacyImportTests.cs` covers client v
 
 ## 9. Rendering metadata authoring
 
+Explicit group templates and sparse placement bindings are documented in [render-groups.md](render-groups.md), including JSON fields, source signatures, the metadata-only `render-groups`/`render-placements` stages and client switch/checker. Build those stages after map conversion as one validated dependency set; they do not infer adjacent membership or enable roof/enclosure rendering.
+
 The converter accepts reviewed item facts as `<directory>/items.json`. No UO install is needed to export defaults or run the isolated metadata stage:
 
 ```
