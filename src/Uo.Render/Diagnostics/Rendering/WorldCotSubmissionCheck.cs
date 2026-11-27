@@ -10,6 +10,25 @@ public sealed unsafe partial class WorldRenderer
     public FrameUniforms CotCheckUniforms { get; private set; }
     public ReadOnlySpan<uint> CotCheckTranslucent => _trans.AsSpan(0, Math.Min(_transCount, Renderer.MaxTranslucent));
     public uint CotCheckDynamicFirst => _dynFirst;
+    private bool[] _cotReadySlots;
+    private long _cotAvailabilityFrame;
+
+    public void CotCheckCaptureAvailability()
+    {
+        if (CotCheckSubmitted == null) return;
+        _cotReadySlots ??= new bool[ChunkStore.MaxSlots];
+        Chunks.CotCheckCaptureReady(_cotReadySlots);
+        _cotAvailabilityFrame = Frame;
+    }
+
+    public bool CotCheckChunkReady(int x, int y)
+    {
+        if (_cotReadySlots == null || _cotAvailabilityFrame != Frame)
+            throw new InvalidOperationException("CoT checker availability snapshot lost");
+        // StageUploads may have made this slot Ready after the draw table was built.
+        // Readiness is an input to submission, never inferred from the submitted ranges.
+        return Chunks.TryGetReadySlot(x, y, out int slot) && _cotReadySlots[slot];
+    }
     public SpriteInstance CotCheckInstance(uint gi, out bool forceShow)
     {
         SpriteInstance inst = Chunks.CpuInstanceAt(gi);
@@ -36,6 +55,9 @@ public sealed unsafe partial class WorldRenderer
     }
     private static class CotSubmissionCheck
     {
+        [Conditional("CUO_DEVTOOLS")]
+        internal static void CaptureAvailability(WorldRenderer world) => world.CotCheckCaptureAvailability();
+
         [Conditional("CUO_DEVTOOLS")]
         internal static void Observe(WorldRenderer world, in Renderer.FrameInput frame, bool ok)
         {

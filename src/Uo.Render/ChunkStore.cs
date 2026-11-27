@@ -6,7 +6,7 @@ namespace Uo.Render;
 /// <summary>Map streaming: decides which 8×8 chunks are needed around the camera, loads regions and bakes chunks on
 /// workers, sub-allocates baked instances into one persistent GPU buffer, evicts far chunks, and builds the per-frame
 /// visible chunk table. Main thread only (workers only see jobs). Fixed-capacity arrays: no steady-state allocation.</summary>
-public sealed unsafe class ChunkStore
+public sealed unsafe partial class ChunkStore
 {
     public const int MaxPagesPerChunk = 32;
     public const int MaxSlots = 16384;

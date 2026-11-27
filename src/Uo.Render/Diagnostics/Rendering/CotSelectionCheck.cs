@@ -35,10 +35,13 @@ public static class CotSelectionCheck
             double oy = camera.ViewportY + Math.Max(1, camera.ViewportHeight) / 2.0;
             Left = ox + (x - CenterX) * camera.Zoom;
             Top = oy + (y - CenterY) * camera.Zoom;
-            Right = Left + width * camera.Zoom;
-            Bottom = Top + height * camera.Zoom;
-            Visible = width > 0 && height > 0 && Left < camera.ViewportX + camera.ViewportWidth
-                && Top < camera.ViewportY + camera.ViewportHeight && Right > camera.ViewportX && Bottom > camera.ViewportY;
+            Right = Left + width * (double)camera.Zoom;
+            Bottom = Top + height * (double)camera.Zoom;
+            Visible = width > 0 && height > 0
+                && CoversPixel(Left - camera.ViewportX, Right - camera.ViewportX, camera.ViewportWidth,
+                    ProjectionTolerance(x, width, CenterX, camera.Zoom, camera.ViewportWidth))
+                && CoversPixel(Top - camera.ViewportY, Bottom - camera.ViewportY, camera.ViewportHeight,
+                    ProjectionTolerance(y, height, CenterY, camera.Zoom, camera.ViewportHeight));
             double circleX = CenterX + (uniforms.CotCenterX - ox) / camera.Zoom;
             double circleY = CenterY + (uniforms.CotCenterY - oy) / camera.Zoom;
             double radius = uniforms.CotRadius / camera.Zoom;
@@ -92,10 +95,41 @@ public static class CotSelectionCheck
 
     public static bool Visible(in SpriteInstance i, bool submitted, double cx, double cy, float zoom, int width, int height)
     {
-        double x = (i.X - ReferenceCenter(cx, width, zoom)) * zoom + width * 0.5;
-        double y = (i.Y - ReferenceCenter(cy, height, zoom)) * zoom + height * 0.5;
-        return submitted && i.Width > 0 && i.Height > 0 && x < width && y < height
-            && x + i.Width * zoom > 0 && y + i.Height * zoom > 0;
+        double centerX = ReferenceCenter(cx, width, zoom), centerY = ReferenceCenter(cy, height, zoom);
+        double x = (i.X - centerX) * zoom + width * 0.5;
+        double y = (i.Y - centerY) * zoom + height * 0.5;
+        return submitted && i.Width > 0 && i.Height > 0
+            && CoversPixel(x, x + i.Width * (double)zoom, width, ProjectionTolerance(i.X, i.Width, centerX, zoom, width))
+            && CoversPixel(y, y + i.Height * (double)zoom, height, ProjectionTolerance(i.Y, i.Height, centerY, zoom, height));
+    }
+
+    // sprite.hlsl: float(intPosition - CamPx) - CamFrac + local, then * Scale * 2 * InvViewport.
+    // Bound both endpoints using camera-relative magnitudes (CamPx=floor(center)), including the
+    // <1 fraction, rather than losing precision in absolute world coordinates. Twelve full-ulp
+    // roundings cover the integer/fraction conversions, two world adds, scale, *2, reciprocal
+    // uniform, NDC multiply and viewport mapping, with spare steps for backend reassociation.
+    // e=2^-23 bounds a full float ulp; gamma12=12e/(1-12e). The viewport term bounds the
+    // target-local translation's absolute error (the client viewport origin is zero). For finite
+    // ordinary static quads with positive scale this
+    // is an absolute target-pixel error bound, including cancellation near the first sample.
+    private static double ProjectionTolerance(double position, int size, double center, float zoom, int extent)
+    {
+        const double e = 1.0 / (1 << 23);
+        const double gamma12 = 12 * e / (1 - 12 * e);
+        double relative = position - Math.Floor(center);
+        double magnitude = Math.Max(Math.Abs(relative), Math.Abs(relative + size)) + 1;
+        // One full 8-bit subpixel grid step AFTER viewport scaling covers snap rounding across
+        // supported backends (including either direction/ties); do not scale it by world zoom.
+        return 1.0 / 256 + gamma12 * (magnitude * Math.Abs(zoom) + extent);
+    }
+
+    // Single-sample coverage is only definitely empty outside the snapping/projection envelope.
+    // Include tolerance equality at BOTH edges: even an ideal exclusive end is uncertain here.
+    // A possible miss must remain detectable by CUO_COT_GRADIENT_SHADER_CHECK.
+    private static bool CoversPixel(double start, double end, int extent, double tolerance)
+    {
+        double first = Math.Max(0, Math.Ceiling(start - tolerance - 0.5));
+        return first < extent && first + 0.5 <= end + tolerance;
     }
     public static bool VisibleSelection(bool intrinsic, bool visible, byte probePasses, byte submittedPasses, out byte passes)
     {

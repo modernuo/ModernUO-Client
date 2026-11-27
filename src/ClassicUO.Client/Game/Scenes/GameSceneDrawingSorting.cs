@@ -876,6 +876,15 @@ namespace ClassicUO.Game.Scenes
             _renderLists.Add(obj, isTransparent || obj.AlphaHue != byte.MaxValue);
         }
 
+        private void AddFillTileToRenderList<TTraversal>(GameObject first, bool useObjectHandles, Chunk chunk,
+            bool full, bool zForce, bool mergeTile) where TTraversal : struct
+        {
+            // A changed Z band can reintroduce stale positions even without a camera move.
+            // It does not delegate baked objects: full/fresh fades must still visit them.
+            AddTileToRenderListCore<TTraversal>(first, useObjectHandles, GPU_WALK_MAX_Z, chunk,
+                skipBaked: !full, forcePosition: zForce || _gpuSkipEnabled || _vmWalk, single: false, mergeTile: mergeTile);
+        }
+
         private unsafe bool AddTileToRenderListCore<TTraversal>(
             GameObject obj,
             bool useObjectHandles,

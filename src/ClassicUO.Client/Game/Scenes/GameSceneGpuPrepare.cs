@@ -140,6 +140,15 @@ namespace ClassicUO.Game.Scenes
         {
             var profile = ProfileManager.CurrentProfile;
 
+            if (_gpuWorld != null)
+            {
+                // GetViewPort has updated the camera's snapped offset. Hidden overrides and fill bands
+                // must use this same view even when CoT disables baked-object skipping.
+                Point viewMin = Camera.ScreenToWorld(Point.Zero);
+                Point viewMax = Camera.ScreenToWorld(new Point(Camera.Bounds.Width, Camera.Bounds.Height));
+                _gpuView = new Rectangle(viewMin.X, viewMin.Y, viewMax.X - viewMin.X, viewMax.Y - viewMin.Y);
+            }
+
             // the gradient circle of transparency is per-object CPU work on baked statics (the out-of-range tint is a uniform)
             _gpuSkipEnabled = _gpuWorld != null && profile != null &&
                               !(profile.UseCircleOfTransparency && profile.CircleOfTransparencyType == 1 && !GpuGradientActive);
@@ -181,9 +190,7 @@ namespace ClassicUO.Game.Scenes
             _gpuSkipActive = _gpuFullSteps == 0;
             _gpuMouse = SelectedObject.TranslatedMousePositionByViewport;
             // the walk's culling rectangle, and the target's view in the same (RealScreenPosition) coordinates
-            Point viewMin = Camera.ScreenToWorld(Point.Zero);
-            Point viewMax = Camera.ScreenToWorld(new Point(Camera.Bounds.Width, Camera.Bounds.Height));
-            _gpuCullView = new Rectangle(viewMin.X, viewMin.Y, viewMax.X - viewMin.X, viewMax.Y - viewMin.Y);
+            _gpuCullView = _gpuView;
         }
 
         // Which of the chunk's tiles the walk visits this frame: fullTiles in full, walkTiles skipping baked objects;
