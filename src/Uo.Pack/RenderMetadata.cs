@@ -6,8 +6,6 @@ public enum GraphicKind : byte { Land, Static }
 public enum PoseKind : byte { Live, Corpse, Seated }
 public readonly record struct PoseKey(ushort Body, ushort Action, byte Direction, PoseKind Pose, ushort Frame);
 
-// Reserved until T09 defines the placement identity schema. Default never selects a placement patch.
-public readonly record struct PlacementKey;
 // Family owners add typed presence/fields before introducing consumers.
 public readonly record struct PoseVisualFacts;
 public readonly record struct StaticVisualFacts;

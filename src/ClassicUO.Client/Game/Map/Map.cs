@@ -10,7 +10,7 @@ using ClassicUO.Assets;
 
 namespace ClassicUO.Game.Map
 {
-    internal sealed class Map
+    internal sealed partial class Map
     {
         // instance-owned: two Worlds (or a World's old and new Map) never share chunk slots
         private readonly Chunk[] _terrainChunks;
@@ -77,6 +77,7 @@ namespace ClassicUO.Game.Map
         public Map(World world, int index)
             : this(world, index, Client.Game.UO.FileManager.Maps.MapBlocksSize[index, 0], Client.Game.UO.FileManager.Maps.MapBlocksSize[index, 1])
         {
+            InitializeRenderGroups();
         }
 
         /// <summary>Test seam: a map of <paramref name="blocksCount"/> blocks (one column of chunks) without the map files.</summary>

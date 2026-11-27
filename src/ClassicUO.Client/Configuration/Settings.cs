@@ -25,6 +25,7 @@ namespace ClassicUO.Configuration
 
     internal sealed class Settings : IJsonOnDeserializing
     {
+        [JsonPropertyName("render_group_metadata")] public bool RenderGroupMetadata { get; set; }
         [JsonPropertyName("cot_gradient_shader")] public bool CotGradientShader { get; set; } = false;
 
         public const string SETTINGS_FILENAME = "settings.json";
