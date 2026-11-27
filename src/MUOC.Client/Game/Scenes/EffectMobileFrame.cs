@@ -1,0 +1,339 @@
+using System;
+using System.Collections.Generic;
+using MUOC.Configuration;
+using MUOC.Ecs;
+using MUOC.Game.GameObjects;
+using MUOC.Game.Map;
+using MUOC.Game.Managers;
+using MUOC.Renderer;
+using Microsoft.Xna.Framework;
+using Uo.Buffers;
+using Uo.Pack;
+using Uo.Render;
+
+namespace MUOC.Game.Scenes;
+
+/// <summary>Current draw geometry, including mobiles in the later transparent list. No targets or extra draw passes.</summary>
+internal sealed class EffectMobileFrame
+{
+    internal static readonly EffectMobileFrame Shared = new();
+    internal static EffectMobileFrame Current;
+    private EffectOrderPiece[] _strips = Array.Empty<EffectOrderPiece>(), _scenery = Array.Empty<EffectOrderPiece>();
+    private Mobile[] _mobiles = Array.Empty<Mobile>();
+    private int _stripCount, _sceneryCount, _mobileCount;
+    private readonly EffectOrderQuery _orderQuery = new();
+    private int _queryGeneration = -1, _queryStripCount = -1, _querySceneryCount = -1;
+    private float[] _boundaryDepths = Array.Empty<float>();
+    private int _boundaryGeneration = -1, _boundaryCount = -1;
+    private MobileSpriteExtract _extract;
+    private ItemSpriteExtract _items;
+    internal bool Gpu;
+    internal uint CameraKey;
+    internal int Generation;
+    internal ReadOnlySpan<EffectOrderPiece> Strips => _strips.AsSpan(0, _stripCount);
+    internal ReadOnlySpan<EffectOrderPiece> Scenery => _scenery.AsSpan(0, _sceneryCount);
+    internal ReadOnlySpan<Mobile> Mobiles => _mobiles.AsSpan(0, _mobileCount);
+
+    internal static bool Needed
+    {
+        get
+        {
+            bool needed = EffectMobileOrder.On;
+#if MUOC_DEVTOOLS
+            needed |= MUOC.OrderDiagnostics.OrderInvariantCheck.On;
+#endif
+            return needed && !DepthModel.On;
+        }
+    }
+
+    internal void Begin(bool gpu, uint cameraKey)
+    {
+        Array.Clear(_mobiles, 0, _mobileCount);
+        _stripCount = _sceneryCount = _mobileCount = 0;
+        Gpu = gpu;
+        CameraKey = cameraKey;
+        Generation++;
+        Current = this;
+    }
+
+    internal static void End()
+    {
+        var frame = Current;
+        Current = null;
+        if (frame == null) return;
+        // Snapshots retain capacity, not mobiles (and their world), after the draw completes.
+        Array.Clear(frame._mobiles, 0, frame._mobileCount);
+        frame._mobileCount = 0;
+    }
+
+    private static void Add<T>(ref T[] buffer, ref int count, T value)
+    {
+        if (count == buffer.Length)
+        {
+            T[] next = BufferPool.Rent<T>(Math.Max(64, count * 2));
+            buffer.AsSpan(0, count).CopyTo(next);
+            if (buffer.Length != 0) BufferPool.Return(buffer, clearArray: true);
+            buffer = next;
+        }
+        buffer[count++] = value;
+    }
+
+    // Identity belongs to this active draw only; another mobile with the same serial is not prepared.
+    internal bool IsPrepared(Mobile mobile)
+    {
+        if (!ReferenceEquals(Current, this)) return false;
+        foreach (var seen in Mobiles) if (ReferenceEquals(seen, mobile)) return true;
+        return false;
+    }
+
+    // Preparation and both draw sinks share one update boundary. Read the row afresh because
+    // another mobile's dirty-tag removal may have moved component storage since preparation.
+    internal static EcsRow ReadAnimation(Mobile mobile, Friflo.Engine.ECS.Entity entity)
+    {
+        var data = EcsRead.Row(entity);
+        if (Current?.IsPrepared(mobile) == true) return data;
+        bool dirty = MobileAnimationSystem.TakeDirty(entity, in data);
+        if (dirty) data = EcsRead.Row(entity);
+        mobile.World.Ecs.Animation.UpdateInPlace(mobile.World, mobile, entity, in data, dirty,
+            ref data.Get<AnimationState>(), ref data.Get<MobileRenderState>());
+        return data;
+    }
+
+    internal void AddMobile(Mobile mobile, float depth, GpuWorldRenderer gpuRenderer)
+    {
+        foreach (var seen in Mobiles) if (ReferenceEquals(seen, mobile)) return;
+        if (mobile.IsDestroyed || !mobile.AllowedToDraw || !MobileEntityLookup.TryGet(mobile, out var entity)) return;
+        var data = ReadAnimation(mobile, entity);
+        var anims = Client.Game.UO.FileManager.Animations;
+        Add(ref _mobiles, ref _mobileCount, mobile);
+        if (gpuRenderer != null)
+        {
+            gpuRenderer.CollectMobileOrder(mobile, entity, in data, depth, this);
+            return;
+        }
+        _extract ??= new MobileSpriteExtract(anims);
+        var replay = _extract.SelectOrder(entity, in data, mobile.RealScreenPosition.X, mobile.RealScreenPosition.Y, depth, mobile.FrameCache,
+            ClientLegacySpriteSource.Instance);
+        ref readonly var rs = ref data.Get<MobileRenderState>();
+        MobileSpriteExtract.GeoAnchor(in data.Get<AnimationState>(), in rs,
+            mobile.RealScreenPosition.X, mobile.RealScreenPosition.Y, out int ax, out int ay);
+        var screenAnchor = new Point(ax, ay);
+        if (!replay.IsEmpty)
+        {
+            CollectLegacy(replay, mobile.RealScreenPosition.X + rs.OffsetX, mobile.RealScreenPosition.Y + rs.OffsetY,
+                unchecked((int)mobile.Serial), mobile.X, depth, screenAnchor);
+        }
+        else
+        {
+            Collect(_extract.Selected, anims.PackFrames, unchecked((int)mobile.Serial), depth + 1f, screenAnchor);
+        }
+    }
+
+    internal void CollectLegacy(ReadOnlySpan<MobileFrameCache.LegacyEntry> entries, int x, int y, int owner, int tileX, float depth,
+        Point? screenAnchor = null)
+    {
+        foreach (ref readonly var entry in entries)
+        {
+            if (entry.Mode == SpriteCaptureMode.Shadow || entry.Hue.Z <= 0) continue;
+            Add(ref _strips, ref _stripCount, new EffectOrderPiece(new Rectangle(x + entry.X, y + entry.Y, entry.Source.Width, entry.Source.Height),
+                MobileSpriteExtract.DepthOf(depth, entry.Kind, entry.Add), tileX, 7, owner, depth + 1,
+                screenAnchor ?? new Point(x + 22, y + 19)));
+        }
+    }
+
+    internal void CollectGpu(ReadOnlySpan<SpriteInstance> instances, int offX, int offY, int owner, int tileX, float anchor,
+        Point screenAnchor = default)
+    {
+        foreach (ref readonly var entry in instances)
+        {
+            if (entry.Mode == HueMode.Shadow) continue;
+            float depth = (MathF.Round(anchor * 100) + unchecked((int)(entry.Depth >> 7) - (int)(EffectMobileOrder.Key(anchor, tileX, 7) >> 7))) / 100f;
+            int shear = (entry.Flags & SpriteInstance.FlagDeform) != 0 ? (sbyte)(entry.Corners >> 16) : 0;
+            var bounds = new Rectangle(entry.X - offX + Math.Min(0, shear), entry.Y - offY,
+                entry.Width + Math.Abs(shear), entry.Height);
+            Add(ref _strips, ref _stripCount, new EffectOrderPiece(bounds, depth, tileX, 7, owner, anchor, screenAnchor));
+        }
+    }
+
+    internal void Collect(ReadOnlySpan<DynamicSprite> sprites, AnimFrameEntry[] frames, int owner, float anchor,
+        Point screenAnchor = default)
+    {
+        foreach (ref readonly var s in sprites)
+        {
+            if ((int)s.Hue.Y == ShaderHueTranslator.SHADER_SHADOW || s.Hue.Z <= 0 || s.Id >= frames.Length) continue;
+            ref readonly var sp = ref frames[s.Id].Sprite;
+            if (!sp.Present) continue;
+            if ((s.Flags & DynamicSpriteFlags.Sitted) != 0)
+            {
+                // Legacy draws untrimmed atlas sections: the upper edge shifts eight pixels,
+                // the middle shears back and the legs stay at the original x.
+                float bottom = Math.Max(s.SitMod.X, Math.Max(s.SitMod.Y, s.SitMod.Z));
+                if (bottom <= 0) continue;
+                bool shifted = s.SitMod.X != 0 || s.SitMod.Y != 0;
+                var seated = new Rectangle(s.X - (shifted && s.Flipped ? 8 : 0), s.Y,
+                    sp.OrigW + (shifted ? 8 : 0), (int)MathF.Ceiling(sp.OrigH * bottom));
+                Add(ref _strips, ref _stripCount, new EffectOrderPiece(seated, s.Depth, s.ObjX, s.Rank, owner, anchor, screenAnchor));
+                continue;
+            }
+            int y0 = Math.Max(s.SrcY, sp.TrimY), y1 = Math.Min(s.SrcY + s.SrcH, sp.TrimY + sp.H);
+            int x0 = Math.Max(0, (int)sp.TrimX), x1 = Math.Min(sp.OrigW, sp.TrimX + sp.W);
+            if (x1 <= x0 || y1 <= y0) continue;
+            var rect = new Rectangle(s.X + (s.Flipped ? sp.OrigW - x1 : x0), s.Y + y0 - s.SrcY, x1 - x0, y1 - y0);
+            Add(ref _strips, ref _stripCount, new EffectOrderPiece(rect, s.Depth, s.ObjX, s.Rank, owner, anchor, screenAnchor));
+        }
+    }
+
+    internal void CollectScenery(List<Chunk> chunks, sbyte maxZ, int offX, int offY)
+    {
+        var art = Client.Game.UO.FileManager.Arts.PackSpriteEntries;
+        var frames = Client.Game.UO.FileManager.Animations.PackFrames;
+        ItemSpriteInput.BeginFrame();
+        foreach (var chunk in chunks)
+        for (int cell = 0; cell < 64; cell++)
+        for (var obj = TileWalk.Begin(chunk, cell, out var walk); obj != null; obj = walk.Next())
+        {
+            if (obj is Mobile or GameEffect || obj.IsDestroyed || !obj.AllowedToDraw || obj.Z > maxZ) continue;
+            float baseDepth = obj.CalculateDepthZ();
+            int px = (obj.X - obj.Y) * 22 - offX - 22;
+            int py = (obj.X + obj.Y) * 22 - obj.Z * 4 - offY - 22;
+            if (obj is Item item)
+            {
+                if (!item.IsCorpse && !Boundary(baseDepth + .5f)) continue;
+                _items ??= new ItemSpriteExtract();
+                ItemSpriteInput.Gather(item, out var input);
+                _items.Select(in input, frames != null, px, py, baseDepth);
+                CollectScenerySprites(_items.Selected, art, frames);
+                continue;
+            }
+            float sceneryDepth = baseDepth;
+            if (obj is Multi multi)
+            {
+                if (!MultiDraw(multi, ref px, ref py, ref sceneryDepth)) continue;
+            }
+            else sceneryDepth += .5f;
+            if (!Boundary(sceneryDepth)) continue;
+            Rectangle bounds;
+            if (obj is Land land)
+            {
+                bounds = LandBounds(px, py, land.Z, land.IsStretched, in land.YOffsets);
+            }
+            else
+            {
+                ushort drawn = obj is Static ? Static.DrawnGraphic(obj.Graphic, MUOC.Game.Data.StaticFilters.IsTree(obj.Graphic, out _)) : obj.Graphic;
+                drawn = (ushort)(drawn + Client.Game.UO.FileManager.Arts.GetEntry(drawn + 0x4000).AnimOffset);
+                uint graphic = (uint)drawn + 0x4000;
+                if (graphic >= art.Length) continue;
+                ref readonly var sp = ref art[graphic];
+                if (!sp.Present || sp.OrigW == 0) continue;
+                bounds = StaticBounds(px, py, sp.OrigW, sp.OrigH,
+                    obj is Static stat && stat.ItemData.IsWet && ProfileManager.CurrentProfile?.AnimatedWaterEffect == true);
+            }
+            // Baked equal-priority ranks depend on tile insertion. Keep all eight possibilities: a
+            // conservative blocked move is preferable to crossing unseen scenery at a packed tie.
+            for (int rank = 0; rank < (Gpu ? 8 : 1); rank++)
+                Add(ref _scenery, ref _sceneryCount, new EffectOrderPiece(bounds, sceneryDepth, obj.X, rank, 0, 0));
+        }
+    }
+
+    internal EffectOrderResult Apply(Rectangle bounds, float depth, int x, int anchoredOwner = 0, Point effectAnchor = default) =>
+        Resolve(bounds, depth, x, EffectMobileOrder.On, Gpu, anchoredOwner, effectAnchor);
+
+    internal EffectOrderResult Resolve(Rectangle bounds, float depth, int x, bool enabled, bool gpu,
+        int anchoredOwner = 0, Point effectAnchor = default)
+    {
+        if (!enabled) return EffectMobileOrder.Resolve(bounds, depth, x, default, default, false, gpu, CameraKey);
+        Query(bounds, out var strips, out var scenery);
+        return EffectMobileOrder.Resolve(bounds, depth, x, strips, scenery, true, gpu, CameraKey, anchoredOwner, effectAnchor, _orderQuery.ConflictIndex);
+    }
+
+    internal void Query(Rectangle bounds, out ReadOnlySpan<EffectOrderPiece> strips, out ReadOnlySpan<EffectOrderPiece> scenery)
+    {
+        if (_queryGeneration != Generation || _queryStripCount != _stripCount || _querySceneryCount != _sceneryCount)
+        {
+            _orderQuery.Build(Strips, Scenery);
+            _queryGeneration = Generation;
+            _queryStripCount = _stripCount;
+            _querySceneryCount = _sceneryCount;
+        }
+        _orderQuery.Select(bounds, Strips, Scenery);
+        strips = _orderQuery.Strips;
+        scenery = _orderQuery.Scenery;
+    }
+
+    internal ReadOnlySpan<EffectOrderPiece> OwnerPieces(int owner) => _orderQuery.OwnerPieces(owner, Strips);
+
+    private bool Boundary(float depth)
+    {
+        if (_boundaryGeneration != Generation || _boundaryCount != _stripCount)
+        {
+            if (_boundaryDepths.Length < _stripCount)
+                Array.Resize(ref _boundaryDepths, Math.Max(_stripCount, Math.Max(64, _boundaryDepths.Length * 2)));
+            for (int i = 0; i < _stripCount; i++) _boundaryDepths[i] = MathF.Round(_strips[i].Depth * 100);
+            Array.Sort(_boundaryDepths, 0, _stripCount);
+            _boundaryGeneration = Generation;
+            _boundaryCount = _stripCount;
+        }
+        float rounded = MathF.Round(depth * 100);
+        if (!float.IsFinite(rounded)) return false;
+        int index = Array.BinarySearch(_boundaryDepths, 0, _stripCount, rounded);
+        if (index >= 0) return true;
+        index = ~index;
+        return index < _stripCount && MathF.Abs(rounded - _boundaryDepths[index]) <= 1
+            || index > 0 && MathF.Abs(rounded - _boundaryDepths[index - 1]) <= 1;
+    }
+
+    internal void CollectScenerySprites(ReadOnlySpan<DynamicSprite> sprites, SpriteEntry[] art, AnimFrameEntry[] frames)
+    {
+        foreach (ref readonly var s in sprites)
+        {
+            if (s.Hue.Z <= 0 || (int)s.Hue.Y == ShaderHueTranslator.SHADER_SHADOW || !Boundary(s.Depth)) continue;
+            SpriteEntry sp;
+            int x = s.X, y = s.Y, height;
+            if (s.Kind == DynamicSpriteKind.Animation)
+            {
+                if (frames == null || s.Id >= frames.Length || s.SrcH <= 0) continue;
+                sp = frames[s.Id].Sprite;
+                height = s.SrcH;
+            }
+            else
+            {
+                bool missing = (s.Flags & DynamicSpriteFlags.MissingArt) != 0;
+                uint index = missing ? 0 : s.Id + 0x4000;
+                if (index >= art.Length) continue;
+                sp = art[index];
+                height = sp.OrigH;
+                if (missing)
+                {
+                    x -= (sp.OrigW >> 1) - 22;
+                    y -= sp.OrigH - 44;
+                }
+            }
+            if (!sp.Present || sp.OrigW == 0 || height <= 0) continue;
+            Add(ref _scenery, ref _sceneryCount, new EffectOrderPiece(new Rectangle(x, y, sp.OrigW, height), s.Depth, s.ObjX, s.Rank, 0, 0));
+        }
+    }
+
+    internal static bool MultiDraw(Multi multi, ref int x, ref int y, ref float depth)
+    {
+        if (multi.IgnoredInRender) return false;
+        multi.DrawPosition(ref x, ref y);
+        if ((multi.State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_TRANSPARENT) != 0) depth -= .01f;
+        depth += .5f;
+        return true;
+    }
+
+    internal static Rectangle LandBounds(int x, int y, int z, bool stretched, in UltimaBatcher2D.YOffsets offsets)
+    {
+        // Flat water also has a copy scaled by at most 1.2 about the top-left.
+        if (!stretched) return new Rectangle(x, y, 54, 54);
+        int min = Math.Min(Math.Min(offsets.Top, offsets.Right), Math.Min(offsets.Left, offsets.Bottom));
+        int max = Math.Max(Math.Max(offsets.Top, offsets.Right), Math.Max(offsets.Left, offsets.Bottom));
+        // DrawStretchedLand cancels the tile Z in its anchor; corner offsets contain absolute Z.
+        return new Rectangle(x, y + z * 4 - max, 44, 44 + max - min);
+    }
+
+    internal static Rectangle StaticBounds(int x, int y, int width, int height, bool wet) =>
+        // Animated water adds a copy scaled about this same untrimmed top-left.
+        new Rectangle(x - ((width >> 1) - 22), y - (height - 44),
+            wet ? (int)Math.Ceiling(width * 1.2) : width, wet ? (int)Math.Ceiling(height * 1.15) : height);
+}

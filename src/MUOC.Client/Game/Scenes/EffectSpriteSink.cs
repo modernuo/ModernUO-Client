@@ -32,6 +32,7 @@ namespace MUOC.Game.Scenes
                 return false;
             }
 
+            _extract.OrderFrame = EffectMobileFrame.Current;
             bool drawn = _extract.Select(in input, e.RealScreenPosition.X, e.RealScreenPosition.Y, depth);
 
             if (_extract.MissingArt)

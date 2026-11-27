@@ -17,6 +17,13 @@ public struct SpriteInstance
     public uint Corners;  // 4 x s8 corner z (top, right, left, bottom); FlagIndexed: palette id (u16); FlagZTest statics: z | height | Z* bits;
                           // FlagDeform: bits 16-23 s8 shear, 24-31 source rows
 
+    // Effect-only Corners encoding: preserve the one-key mobile-order clamp during depth testing.
+    // Exclude every other Corners layout (terrain, animation, deformation and geometric sprites).
+    public const uint EffectOrderedDepth = 0x80000000u;
+    public readonly bool HasEffectOrderedDepth => Corners == EffectOrderedDepth
+        && (Flags & (FlagZTest | FlagLit | FlagIndexed | FlagDeform | FlagStretch)) == 0
+        && (Light & LightGeoMobile) != LightGeoMobile;
+
     public const uint FlagHued = 1, FlagPartial = 2, FlagStretch = 4, FlagLit = 8;
     /// <summary>Draw the rect flipped horizontally (mirrored anim directions).</summary>
     public const uint FlagMirror = 16;

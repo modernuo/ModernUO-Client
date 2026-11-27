@@ -31,6 +31,7 @@ namespace MUOC.Game
         /// <see cref="Blend"/>. False: DragEffect.Draw's View.DrawStatic (a plain position draw, no blend state set; the Gpu
         /// world still gives it the effect blend, as the capture does for every GameEffect).</summary>
         public bool Rotated;
+        internal uint? OrderedKey;
     }
 
     /// <summary>
@@ -61,6 +62,8 @@ namespace MUOC.Game
 
         /// <summary>The effect's tile x (the Gpu depth key's tie break).</summary>
         public ushort X;
+        public ushort Y;
+        public sbyte Z;
 
         public float OffsetX, OffsetY, OffsetZ, Angle;
 
@@ -80,6 +83,11 @@ namespace MUOC.Game
 
         public float SourceDepth;
 
+        private int _lightningOwner;
+        internal int OrderOwner => Kind == EffectState.KIND_LIGHTNING ? _lightningOwner
+            : Kind != EffectState.KIND_DRAG && Source is Mobile { IsDestroyed: false } mobile
+                ? unchecked((int)mobile.Serial) : 0;
+
         /// <summary>The effect's state and the scene into <paramref name="i"/>. False: the effect has no state (not yet
         /// registered, or destroyed): not drawn (T9 S8a; the views it went to drew nothing for such an effect either).</summary>
         public static bool Gather(GameEffect e, out EffectSpriteInput i)
@@ -98,6 +106,8 @@ namespace MUOC.Game
             i.AnimGraphic = s.AnimGraphic;
             i.Hue = s.Hue;
             i.X = s.X;
+            i.Y = s.Y;
+            i.Z = s.Z;
             i.OffsetX = s.OffsetX;
             i.OffsetY = s.OffsetY;
             i.OffsetZ = s.OffsetZ;
@@ -140,6 +150,12 @@ namespace MUOC.Game
                 }
             }
 
+            // Lightning's gump keeps its ordinary depth/light inputs, but an active order frame
+            // still needs its live attachment identity. Avoid another endpoint read while inactive.
+            if (s.Kind == EffectState.KIND_LIGHTNING && EffectMobileFrame.Current != null
+                && e.SourceObject is Mobile { IsDestroyed: false } mobile)
+                i._lightningOwner = unchecked((int)mobile.Serial);
+
             return true;
         }
     }
@@ -163,6 +179,7 @@ namespace MUOC.Game
         private readonly ArtLoader _artsOverride;
         private EffectSprite _sprite;
         private LightningSprite _lightning;
+        internal EffectMobileFrame OrderFrame;
 
         public EffectSpriteExtract() { }
 
@@ -218,6 +235,18 @@ namespace MUOC.Game
                 Vector3 lightningHue = ShaderHueTranslator.GetHueVector(hue, false, 1);
                 lightningHue.Y = lightningHue.X > 1.0f ? ShaderHueTranslator.SHADER_LIGHTS : ShaderHueTranslator.SHADER_NONE;
                 _lightning = new LightningSprite { Gump = i.AnimGraphic, X = posX, Y = posY, Hue = lightningHue, Depth = depth + 0.5f };
+                if (OrderFrame != null)
+                {
+                    Client.Game.UO.FileManager.Gumps.TryGetSize(i.AnimGraphic, out int w, out int h);
+                    var bounds = new Rectangle(posX - (w >> 1), posY - h, w, h);
+                    // Lightning remains a batcher gump on both worlds, with the batcher's inclusive tie.
+                    var result = OrderFrame.Resolve(bounds, _lightning.Depth, i.X,
+                        EffectMobileOrder.On, false, i.OrderOwner, new Point(posX, posY));
+                    _lightning.Depth = result.Depth;
+#if MUOC_DEVTOOLS
+                    MUOC.OrderDiagnostics.OrderInvariantCheck.Observe(OrderFrame, bounds, depth + .5f, result, in i, new Point(posX, posY), lightning: true);
+#endif
+                }
                 HasLightning = true;
 
                 return true;
@@ -227,7 +256,7 @@ namespace MUOC.Game
             {
                 // DragEffect.Draw: View.DrawStatic at the offset position, plain hue, no source depth
                 Art(i.AnimGraphic, posX - ((int)i.OffsetX + 22), posY - ((int)-i.OffsetY + 22), ShaderHueTranslator.GetHueVector(hue), depth, i.X,
-                    0f, i.Blend, false);
+                    0f, i.Blend, false, in i);
 
                 if (!MissingArt && i.TileLight && i.Source != null)
                 {
@@ -253,7 +282,7 @@ namespace MUOC.Game
                 depth = i.SourceDepth;
             }
 
-            Art(i.AnimGraphic, posX, posY, hueVec, depth, i.X, i.Angle, i.Blend, true);
+            Art(i.AnimGraphic, posX, posY, hueVec, depth, i.X, i.Angle, i.Blend, true, in i);
 
             if (!MissingArt && i.TileLight && i.Source != null)
             {
@@ -267,7 +296,7 @@ namespace MUOC.Game
 
         // View.DrawStaticRotated / View.DrawStatic: the art graphic (no animated-art offset) at (x, y) less the art entry's
         // draw offset, which the view stores on the entry
-        private void Art(ushort graphic, int x, int y, Vector3 hue, float depth, ushort objX, float rotation, GraphicEffectBlendMode blend, bool rotated)
+        private void Art(ushort graphic, int x, int y, Vector3 hue, float depth, ushort objX, float rotation, GraphicEffectBlendMode blend, bool rotated, in EffectSpriteInput input)
         {
             ArtLoader arts = Arts;
             uint idx = (uint)graphic + 0x4000;
@@ -306,6 +335,28 @@ namespace MUOC.Game
             };
 
             HasSprite = true;
+            if (OrderFrame != null)
+            {
+                var bounds = Bounds(_sprite.Sprite.X, _sprite.Sprite.Y, ow, oh, rotation);
+                var anchor = new Point(x + 22, y + 22);
+                var result = OrderFrame.Apply(bounds, _sprite.Sprite.Depth, objX, input.OrderOwner, anchor);
+                _sprite.Sprite.Depth = result.Depth;
+                if (OrderFrame.Gpu && result.Ordered) _sprite.OrderedKey = result.Key;
+#if MUOC_DEVTOOLS
+                MUOC.OrderDiagnostics.OrderInvariantCheck.Observe(OrderFrame, bounds, depth + .5f, result, in input, anchor);
+#endif
+            }
+        }
+
+        internal static Rectangle Bounds(int x, int y, int w, int h, float rotation)
+        {
+            float sn = MathF.Sin(rotation), cs = MathF.Cos(rotation);
+            float ax = cs * w, ay = sn * w, bx = -sn * h, by = cs * h;
+            int left = (int)MathF.Floor(Math.Min(Math.Min(0, ax), Math.Min(bx, ax + bx)));
+            int top = (int)MathF.Floor(Math.Min(Math.Min(0, ay), Math.Min(by, ay + by)));
+            int right = (int)MathF.Ceiling(Math.Max(Math.Max(0, ax), Math.Max(bx, ax + bx)));
+            int bottom = (int)MathF.Ceiling(Math.Max(Math.Max(0, ay), Math.Max(by, ay + by)));
+            return new Rectangle(x + left, y + top, right - left, bottom - top);
         }
     }
 
@@ -376,9 +427,9 @@ namespace MUOC.Game
             inst.Whf = SpriteInstance.PackWhf(ix1 - ix0, iy1 - iy0, flags);
             inst.Uv = (uint)(sp.X + (ix0 - sp.TrimX)) | ((uint)(sp.Y + (iy0 - sp.TrimY)) << 16);
             inst.PageHue = (uint)sp.Page | (hueRow << 16);
-            inst.Depth = BakeJob.DepthKeyD((int)MathF.Round(s.Depth * 100f) - 50, s.ObjX, s.Rank);
+            inst.Depth = e.OrderedKey ?? BakeJob.DepthKeyD((int)MathF.Round(s.Depth * 100f) - 50, s.ObjX, s.Rank);
             inst.Light = 0;
-            inst.Corners = 0;
+            inst.Corners = e.OrderedKey.HasValue ? SpriteInstance.EffectOrderedDepth : 0;
             inst.Mode = hueMode;
 
             if (cot)

@@ -475,6 +475,9 @@ namespace MUOC.Game.Scenes
             FrameStats.Set(FrameCounter.CaptureMultis, _gpuMeshMultis.Count);
             FrameStats.Set(FrameCounter.CaptureStatics, _gpuStatics.Count);
 
+            if (EffectMobileFrame.Needed)
+                _renderLists.PrepareEffectMobileOrder(_visibleChunks, _maxGroundZ, _offset.X, _offset.Y, gpu,
+                    EffectOrderCameraKey(target.Width, target.Height));
             captured += _renderLists.CaptureRenderLists(batcher, _maxGroundZ, gpu, _gpuItemRunCount > 0 ? this : null);
             GpuItemCheckEnd();
             // T7b part 2b: the mobiles and items drawn from the extract are what the next frame's fill picks from
@@ -504,6 +507,7 @@ namespace MUOC.Game.Scenes
             }
 
             int deferred = _renderLists.DrawDeferredRenderLists(batcher, _maxGroundZ, gpu);
+            EffectMobileFrame.End();
 
             if (_gpuItemCheckSame)
             {
@@ -552,6 +556,13 @@ namespace MUOC.Game.Scenes
 
         // the camera matrix's centre (Camera.GpuCenter): the Gpu world draws every world pixel where the FNA passes (lights,
         // Legacy, the world-space sprites) do
+        private uint EffectOrderCameraKey(int width, int height)
+        {
+            if (!EffectMobileFrame.Needed) return 0;
+            var center = Camera.GpuCenter(width, height);
+            return Uo.Render.BakeJob.CameraDepthKey((float)(WorldRenderer.SnapCenter(center.Y, height, center.Scale) / 22.0));
+        }
+
         private WorldCamera GetGpuCamera(RenderTarget2D target)
         {
             var (cx, cy, scale) = Camera.GpuCenter(target.Width, target.Height);

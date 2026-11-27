@@ -376,6 +376,10 @@ namespace MUOC.Game
 
                     return true;
 
+                case "ordercheck":
+                    MUOC.OrderDiagnostics.OrderInvariantCheck.Pose(args);
+                    return true;
+
                 // mount: logs whether the player and the mobiles within 8 tiles ride, from the Mobile and from the ECS slots
                 case "mount":
                     foreach (Mobile mm in world.Mobiles.Values)
@@ -393,7 +397,7 @@ namespace MUOC.Game
                                 string ecsOff = me.HasComponent<MUOC.Ecs.AnimationState>() ? me.GetComponent<MUOC.Ecs.AnimationState>().MountOffsetY.ToString() : "-";
                                 rider = $", mount item 0x{mi.Graphic:X4} body {mb} table {AnimationRules.MountOffsetY(mi.Graphic)} shift {seat.Value}{(seat.Absolute ? " absolute" : "")} rider offset {AnimationRules.MountOffsetY(mi.Graphic, seat)} (ecs {ecsOff})";
                             }
-                            Log.Info($"[ECS] mount 0x{mm.Serial:X8} body 0x{mm.Graphic:X4}: mobile {mm.IsMounted}, ecs {me.GetComponent<MUOC.Ecs.EquipmentSlots>().Mounted} (rebuilt lazily), war {mm.InWarMode}, noto {mm.NotorietyFlag}, flags {mm.Flags}{rider}{DrawState(mm)}");
+                            Log.Info($"[ECS] mount 0x{mm.Serial:X8} body 0x{mm.Graphic:X4}: mobile {mm.IsMounted}, ecs {me.GetComponent<MUOC.Ecs.EquipmentSlots>().Mounted} (rebuilt lazily), war {mm.InWarMode}, noto {mm.NotorietyFlag}, flags {mm.Flags}{rider}{DrawState(mm)} player_serial={player.Serial}");
                         }
                     }
 

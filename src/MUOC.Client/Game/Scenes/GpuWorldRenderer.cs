@@ -469,6 +469,7 @@ namespace MUOC.Game.Scenes
             }
 
             EffectSpriteExtract extract = EffectSpriteSink.Extract;
+            extract.OrderFrame = EffectMobileFrame.Current;
             bool drawn = extract.Select(in input, effect.RealScreenPosition.X, effect.RealScreenPosition.Y, depth);
 
             if (extract.MissingArt)
@@ -623,6 +624,20 @@ namespace MUOC.Game.Scenes
             _dynamicCount += got.Length;
         }
 
+        internal void CollectMobileOrder(Mobile mobile, Friflo.Engine.ECS.Entity entity, in MUOC.Ecs.EcsRow data,
+            float depth, EffectMobileFrame frame)
+        {
+            var extract = mobile.World.Ecs.MobileExtract;
+            extract.Begin(_pack, _offsetX, _offsetY);
+            extract.PageResidency = _world != null ? _residency ??= new DynamicResidency(this) : null;
+            extract.Emit(entity, in data, in data.Get<MUOC.Ecs.AnimationState>(), in data.Get<MUOC.Ecs.MobileRenderState>(),
+                mobile.RealScreenPosition.X, mobile.RealScreenPosition.Y, depth, mobile.FrameCache);
+            MobileSpriteExtract.GeoAnchor(in data.Get<MUOC.Ecs.AnimationState>(), in data.Get<MUOC.Ecs.MobileRenderState>(),
+                mobile.RealScreenPosition.X, mobile.RealScreenPosition.Y, out int ax, out int ay);
+            frame.CollectGpu(extract.Instances, _offsetX, _offsetY, unchecked((int)mobile.Serial), mobile.X, depth + 1f,
+                new Point(ax, ay));
+        }
+
         private bool DrawMobileEcs(UltimaBatcher2D batcher, Mobile mobile, float depth)
         {
             if (mobile.IsDestroyed || !mobile.AllowedToDraw)
@@ -644,21 +659,11 @@ namespace MUOC.Game.Scenes
             MobileSpriteExtract extract = ecs.MobileExtract;
             int posX = mobile.RealScreenPosition.X, posY = mobile.RealScreenPosition.Y;
 
-            // e was looked up above (mirrored, with AnimationState) and the mobile is not destroyed: Update(world, mobile)'s checks.
-            // E5: the update works on the entity's own state, which the extract then reads without more lookups.
-            // One record read serves the tag and both components (as ItemSpriteInput.ReadRecord); taking the tag moves the
-            // entity, which invalidates the row and every ref taken from it, so it is read again after a take.
-            MUOC.Ecs.EcsRow data = MUOC.Ecs.EcsRead.Row(e);
-            bool dirty = MobileAnimationSystem.TakeDirty(e, in data);
-
-            if (dirty)
-            {
-                data = MUOC.Ecs.EcsRead.Row(e);
-            }
-
+            // Reuse the effect prepass's sampled animation for this exact mobile in the active
+            // draw; uncached random actions must not be selected again after collecting strips.
+            MUOC.Ecs.EcsRow data = EffectMobileFrame.ReadAnimation(mobile, e);
             ref MUOC.Ecs.AnimationState state = ref data.Get<MUOC.Ecs.AnimationState>();
             ref MUOC.Ecs.MobileRenderState render = ref data.Get<MUOC.Ecs.MobileRenderState>();
-            ecs.Animation.UpdateInPlace(world, mobile, e, data, dirty, ref state, ref render);
 
             mobile.DrawAura(batcher, posX, posY, depth);
             extract.Begin(_pack, _offsetX, _offsetY);
