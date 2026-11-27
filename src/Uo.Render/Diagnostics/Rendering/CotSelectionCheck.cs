@@ -102,11 +102,13 @@ public static class CotSelectionCheck
         passes = visible ? (byte)(probePasses & submittedPasses) : (byte)0;
         return intrinsic && passes != 0;
     }
-    public static byte ReferencePassMask(bool selected, bool gradient, bool submissionRectangle, byte alpha, bool opacityOverride, bool spectral, bool circleEligible = false)
+    public static byte ReferencePassMask(bool selected, bool gradient, bool submissionRectangle, byte alpha, bool opacityOverride, bool spectral, bool circleEligible = false, bool translucentSubmission = false)
     {
         if (!selected || alpha == 0 && !gradient) return 0;
         if (spectral || opacityOverride || !gradient && alpha < 255) return 2;
-        return (gradient || circleEligible) && submissionRectangle ? (byte)3 : (byte)1;
+        // The bake's ordinary translucent list remains submitted after shader opacity normalization,
+        // even when its geometry misses the conservative circle rectangle.
+        return (gradient || circleEligible) && (submissionRectangle || translucentSubmission) ? (byte)3 : (byte)1;
     }
     public sealed class Counts
     {
