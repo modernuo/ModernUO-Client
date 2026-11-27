@@ -89,7 +89,9 @@ namespace ClassicUO.Game.Scenes
         {
             private struct History
             {
-                public uint Incarnation, Last, Admitted;
+                public uint Incarnation, Last, Admitted, Walked;
+                public uint ScheduleFrame, ScheduleChecked;
+                public bool Scheduled, Delegated, WalkRequired;
                 public bool Snap;
                 public sbyte FoliageStamp;
                 public CotSelectionCheck.OpacityHistory Opacity;
@@ -103,7 +105,9 @@ namespace ClassicUO.Game.Scenes
                 public bool Admitted, Hidden, Force, Emitted, ReferenceBaked;
                 public uint Instance;
             }
-            private readonly Dictionary<GameObject, History> _old = new();
+            // Entity hashes its mutable Serial. Pool reuse must not change a history key's hash;
+            // Incarnation below distinguishes lifetimes of the same reference.
+            private readonly Dictionary<GameObject, History> _old = new(ReferenceEqualityComparer.Instance);
             private readonly Dictionary<uint, int> _disk = new();
             private readonly Dictionary<uint, int> _occurrences = new();
             private readonly List<GameObject> _retired = new();
@@ -136,6 +140,7 @@ namespace ClassicUO.Game.Scenes
 
             public void BeginFill(GameScene scene)
             {
+                RetireHistory(scene._drawFrame);
                 _referenceFoliage.Clear();
                 _referenceSettles.Clear();
                 var profile = ProfileManager.CurrentProfile;
@@ -155,7 +160,7 @@ namespace ClassicUO.Game.Scenes
             {
                 int fresh = chunk.GpuSeenFrame == scene._drawFrame - 1 ? chunk.GpuFreshSteps : GPU_FADE_STEPS;
                 if (scene._gpuSkipEnabled && scene._alphaChanged &&
-                    (scene._gpuFullSteps == 1 || scene._gpuSkipActive && fresh == 1))
+                    (scene._gpuFullSteps == 1 || scene._gpuFullSteps == 0 && fresh == 1))
                     _referenceSettles.Add(chunk);
                 ulong mergeCells = ClassicUO.Game.Map.TileWalk.MergeCells(chunk);
                 for (int cell = 0; cell < 64; cell++)
@@ -172,11 +177,26 @@ namespace ClassicUO.Game.Scenes
                     h.Last = scene._drawFrame;
                     _old[obj] = h;
                 }
+                CaptureReferenceSchedule(scene, chunk, fresh);
             }
 
             public void WalkTile(GameScene scene, GameObject first, int maxZ, ClassicUO.Game.Map.Chunk chunk, bool skipBaked, bool single, bool mergeTile)
             {
-                WalkReferenceTile(scene, first, maxZ, chunk, skipBaked, single, mergeTile);
+                // Observation only: never use this invocation/skip decision to select a static's expectation.
+                bool referencePrepared = false;
+                for (var obj = ClassicUO.Game.Map.TileWalk.StartTile(first, chunk, mergeTile, single, out var walk, out var list);
+                     obj != null; obj = mergeTile ? walk.Next() : list = list?.TNext)
+                {
+                    if (_old.TryGetValue(obj, out var h))
+                    {
+                        referencePrepared |= h.Scheduled && h.ScheduleFrame == scene._drawFrame;
+                        if (skipBaked && obj.InChunkMesh && obj is Land or Static) continue;
+                        h.Walked = scene._drawFrame;
+                        _old[obj] = h;
+                    }
+                }
+                if (!referencePrepared)
+                    WalkReferenceTile(scene, first, maxZ, chunk, skipBaked, single, mergeTile);
             }
 
             public void RecordFault(Exception ex)
@@ -248,6 +268,12 @@ namespace ClassicUO.Game.Scenes
                             _names[h.Id] = $"{stable} {obj.GetType().Name}#{h.Id}/inc{h.Incarnation} chunk={chunk.X},{chunk.Y} at={obj.X},{obj.Y},{obj.Z} g={obj.Graphic:X4}";
                         }
                         h.Last = scene._drawFrame;
+                        if (obj is Static && obj.InChunkMesh && h.Scheduled && h.ScheduleFrame == scene._drawFrame && h.ScheduleChecked != scene._drawFrame)
+                        {
+                            h.ScheduleChecked = scene._drawFrame;
+                            if (h.WalkRequired != (h.Walked == scene._drawFrame))
+                                RecordFault(new InvalidOperationException($"CoT static walk participation: required={h.WalkRequired} walked={h.Walked == scene._drawFrame} delegated={h.Delegated} at={obj.X},{obj.Y},{obj.Z}"));
+                        }
                         bool hidden = obj.Z >= scene._maxZ || scene._noDrawRoofs && data.IsRoof;
                         float sx = (obj.X - obj.Y) * 22 - scene._offset.X - 22;
                         float sy = (obj.X + obj.Y) * 22 - obj.Z * 4 - scene._offset.Y - 22;
@@ -257,7 +283,7 @@ namespace ClassicUO.Game.Scenes
                         bool referenceBaked = CotReferenceBaked(obj, scene, h.Opacity.FadeAlpha);
                         bool walkAdmitted = h.Admitted == scene._drawFrame;
                         bool accepted = obj.AllowedToDraw && !obj.IsDestroyed && !data.IsInternal
-                            && (walkAdmitted || referenceBaked && !hidden);
+                            && (walkAdmitted || referenceBaked && !hidden && CotReferenceBakedAdmission(obj, scene, sx, sy));
                         if (obj is Static stat && !obj.InChunkMesh)
                             accepted &= IsFoliageVisibleAtSeason(ref data, scene._world.Season)
                                 && StaticLikeOptionsVisible(false, data.IsMultiMovable, data.IsFoliage,
@@ -336,7 +362,7 @@ namespace ClassicUO.Game.Scenes
                         bool customOpacity = obj is Multi custom && (custom.State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_TRANSPARENT) != 0;
                         bool preview = obj is Multi piece && piece.IsHousePreview;
                         bool opacityOverride = customOpacity || preview;
-                        byte referenceAlpha = customOpacity ? (byte)192 : h.Opacity.Opacity;
+                        byte referenceAlpha = customOpacity ? (byte)192 : CotReferenceOpacity(obj, scene, referenceBaked, eligible);
                         if (preview) referenceAlpha = (byte)((referenceAlpha + 1) / 2);
                         _compareAlpha[_count] = oldCandidate && referenceVisible && shader && !opacityOverride && !CotReferenceSpectral(obj, scene);
                         _contexts[_count] = new Context { Bounds = bounds,
@@ -348,7 +374,8 @@ namespace ClassicUO.Game.Scenes
                             && profile.CircleOfTransparencyRadius > 0 && obj.TransparentTest(scene._world.Player.Z + 5)
                             && (obj is not Static || !data.IsFoliage && !ClassicUO.Game.Data.StaticFilters.IsTree(obj.Graphic, out _));
                         _expectedMask[_count] = CotSelectionCheck.ReferencePassMask(accepted && referenceVisible,
-                            expected, bounds.SubmissionRectangle, referenceAlpha, opacityOverride, CotReferenceSpectral(obj, scene), classicCircle);
+                            expected, bounds.SubmissionRectangle, referenceAlpha, opacityOverride, CotReferenceSpectral(obj, scene), classicCircle,
+                            referenceBaked && data.IsTranslucent);
                         float dx = sx - scene._cotPlayerScreenPos.X, dy = sy - 44 - scene._cotPlayerScreenPos.Y;
                         float ratio = scene._cotRadiusSq > 0 ? (float)Math.Sqrt((dx * dx + dy * dy) / scene._cotRadiusSq) : 1;
                         float value = ratio * ratio * ratio * 255f;
@@ -396,9 +423,21 @@ namespace ClassicUO.Game.Scenes
                 _alphaErrors = _rounding = _duplicates = _dropped = _overflow = 0;
                 _reportAt = now;
                 // Bound history to recently visible identities; strings allocate only when a new incarnation enters.
+                RetireHistory(scene._drawFrame);
+            }
+
+            private void RetireHistory(uint frame)
+            {
                 _retired.Clear();
-                foreach (var pair in _old) if (scene._drawFrame - pair.Value.Last > 600) _retired.Add(pair.Key);
-                foreach (var obj in _retired) { _names.Remove(_old[obj].Id); _old.Remove(obj); }
+                foreach (var pair in _old)
+                    if (pair.Key.IsDestroyed || pair.Key.Incarnation != pair.Value.Incarnation || frame - pair.Value.Last > 600)
+                        _retired.Add(pair.Key);
+                foreach (var obj in _retired)
+                {
+                    _names.Remove(_old[obj].Id);
+                    _old.Remove(obj);
+                }
+                _retired.Clear();
             }
         }
 
