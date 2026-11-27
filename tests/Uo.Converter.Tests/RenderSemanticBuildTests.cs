@@ -74,4 +74,3 @@ public class RenderSemanticBuildTests
         finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
     }
 }
-
