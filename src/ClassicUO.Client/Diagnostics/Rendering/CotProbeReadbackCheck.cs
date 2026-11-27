@@ -119,12 +119,43 @@ namespace ClassicUO.Game.Scenes
                     $"masks={_rgba[n * 4 + 2]}/{_submittedPassMask[n]}/{_expectedMask[n]}";
             }
 
+            private byte CotReferenceOpacity(GameObject obj, GameScene scene, bool baked, bool eligible)
+            {
+                var history = _old[obj];
+                // A delegated bake did not consume the walk's raw fade history this fill.
+                // Its declared settled opacity comes from tiledata, then Gradient normalizes it.
+                if (baked && obj.InChunkMesh && history.Walked != scene._drawFrame)
+                    return _historyShader && eligible ? (byte)255 : ((Static)obj).ItemData.IsTranslucent ? (byte)178 : (byte)255;
+                return history.Opacity.Opacity;
+            }
+
+            private bool CotReferenceBakedAdmission(GameObject obj, GameScene scene, float sx, float sy)
+            {
+                // Only meshed statics can bypass the walk. Baked geometry reaching the viewport
+                // still gets hidden when its anchor misses the walk (including settled edge tiles).
+                if (obj is not Static st || !obj.InChunkMesh || sx < scene._minPixel.X || sx > scene._maxPixel.X
+                    || sy < scene._minPixel.Y || sy > scene._maxPixel.Y) return false;
+                // A scheduled full walk owns admission, including an explicit zero-alpha rejection.
+                if (_old.TryGetValue(obj, out var history) && history.Walked == scene._drawFrame) return false;
+                int top = obj.PriorityZ;
+                ref var data = ref st.ItemData;
+                if (obj.AllowedToDraw && data.Height != 255)
+                {
+                    int height = data.Height;
+                    if (height == 0 && !data.IsBackground && !data.IsSurface) height = 10;
+                    if (data.IsBridge) height /= 2;
+                    top += height;
+                }
+                return top <= GPU_WALK_MAX_Z;
+            }
+
             private static bool CotReferenceBaked(GameObject obj, GameScene scene, byte opacity)
             {
-                if (obj is not Static st || st.Graphic != st.OriginalGraphic || (st.Hue & 0x4000) != 0) return false;
+                if (obj is not Static st || (st.Hue & 0x4000) != 0) return false;
                 var profile = ProfileManager.CurrentProfile;
                 int playerZ5 = scene._world.Player.Z + 5;
                 int graphic = SeasonManager.GetSeasonGraphic(scene._world.Season, st.OriginalGraphic);
+                if (st.Graphic != graphic) return false;
                 var tileData = Client.Game.UO.FileManager.TileData.StaticData;
                 if ((uint)graphic >= (uint)tileData.Length || !Uo.Pack.TileDraw.Static(tileData[graphic].PackFlags, false)) return false;
                 if (!st.InChunkMesh && !CotSelectionCheck.ReferenceOpaqueSprite(opacity, CotReferenceSpectral(obj, scene),

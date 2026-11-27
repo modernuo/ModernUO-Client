@@ -49,8 +49,10 @@ namespace ClassicUO.Game.Scenes
                     h.Last = scene._drawFrame;
                     h.Snap = obj.AlphaSnap;
                     _old[obj] = h;
-                    if (!active) continue;
                     if (skipBaked && obj.InChunkMesh && obj is Land or Static) continue;
+                    h.Walked = scene._drawFrame;
+                    _old[obj] = h;
+                    if (!active) continue;
                     int sx = (obj.X - obj.Y) * 22 - scene._offset.X - 22;
                     int sy = (obj.X + obj.Y) * 22 - obj.Z * 4 - scene._offset.Y - 22;
                     if (sx < scene._minPixel.X || sx > scene._maxPixel.X) { active = false; continue; }
