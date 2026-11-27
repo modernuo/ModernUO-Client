@@ -163,12 +163,14 @@ internal static partial class DeviceFixture
                     if (previous is Static st && st.OriginalGraphic == body.OriginalGraphic && st.Z == body.Z) ordinal++;
                 if (ordinal < count)
                 {
-                    matches = 1;
                     uint gi = (uint)(world.Chunks.FirstInstance(slot) + locals[ordinal]);
-                    uint value = world.DeviceOverride(gi, out bool found);
-                    hidden = found && (value >> 8 & OverrideEntry.Hidden) != 0 ? 1 : 0;
-                    if (_traceBodies[i] == 0) _traceBodyKey[i] = world.Chunks.CpuInstanceAt(gi).Depth;
+                    // Upload staging can make a chunk searchable after this frame's draw table was built.
+                    // Count only the baked copy that the submitted table actually addresses.
                     _traceInTable[i] = world.DeviceBakedInstanceVisible(gi);
+                    matches = _traceInTable[i] ? 1 : 0;
+                    uint value = world.DeviceOverride(gi, out bool found);
+                    hidden = matches != 0 && found && (value >> 8 & OverrideEntry.Hidden) != 0 ? 1 : 0;
+                    if (_traceBodies[i] == 0) _traceBodyKey[i] = world.Chunks.CpuInstanceAt(gi).Depth;
                     _traceIntersects[i] = world.DeviceIntersectsView(world.Chunks.CpuInstanceAt(gi));
                 }
             }
