@@ -125,7 +125,7 @@ public class CotSelectionCheckTests
         // Keep the circle at world (100,0), radius 10, at every zoom.
         uniforms.CotCenterX = 400 + 100 * zoom;
         uniforms.CotRadius = 10 * zoom;
-        var b = new CotSelectionCheck.ReferenceBounds(x, 0, 1, 1, camera, uniforms);
+        var b = new CotSelectionCheck.ReferenceBounds(x, 0, 2, 2, camera, uniforms);
         Assert.True(b.Visible);
         Assert.Equal(89, b.CircleLeft);
         Assert.Equal(111, b.CircleRight);

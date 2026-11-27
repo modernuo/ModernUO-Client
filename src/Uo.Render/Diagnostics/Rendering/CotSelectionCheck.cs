@@ -37,8 +37,9 @@ public static class CotSelectionCheck
             Top = oy + (y - CenterY) * camera.Zoom;
             Right = Left + width * camera.Zoom;
             Bottom = Top + height * camera.Zoom;
-            Visible = width > 0 && height > 0 && Left < camera.ViewportX + camera.ViewportWidth
-                && Top < camera.ViewportY + camera.ViewportHeight && Right > camera.ViewportX && Bottom > camera.ViewportY;
+            Visible = width > 0 && height > 0
+                && CoversPixel(Left - camera.ViewportX, Right - camera.ViewportX, camera.ViewportWidth)
+                && CoversPixel(Top - camera.ViewportY, Bottom - camera.ViewportY, camera.ViewportHeight);
             double circleX = CenterX + (uniforms.CotCenterX - ox) / camera.Zoom;
             double circleY = CenterY + (uniforms.CotCenterY - oy) / camera.Zoom;
             double radius = uniforms.CotRadius / camera.Zoom;
@@ -94,8 +95,16 @@ public static class CotSelectionCheck
     {
         double x = (i.X - ReferenceCenter(cx, width, zoom)) * zoom + width * 0.5;
         double y = (i.Y - ReferenceCenter(cy, height, zoom)) * zoom + height * 0.5;
-        return submitted && i.Width > 0 && i.Height > 0 && x < width && y < height
-            && x + i.Width * zoom > 0 && y + i.Height * zoom > 0;
+        return submitted && i.Width > 0 && i.Height > 0
+            && CoversPixel(x, x + i.Width * zoom, width) && CoversPixel(y, y + i.Height * zoom, height);
+    }
+
+    // The world target is single-sampled. A continuous intersection smaller than half a pixel
+    // at its edge can cover no fragment. Honour the rasterizer's inclusive start/exclusive end.
+    private static bool CoversPixel(double start, double end, int extent)
+    {
+        double first = Math.Max(0, Math.Ceiling(start - 0.5));
+        return first < extent && first + 0.5 < end;
     }
     public static bool VisibleSelection(bool intrinsic, bool visible, byte probePasses, byte submittedPasses, out byte passes)
     {
