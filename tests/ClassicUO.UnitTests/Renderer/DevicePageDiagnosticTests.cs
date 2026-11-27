@@ -45,6 +45,35 @@ public class DevicePageDiagnosticTests
     }
 
     [Fact]
+    public void ConstructionLoopWarmsSuccessfulConstructionBeforeMeasuringRollback()
+    {
+        var plan = ConstructionFaultPlan.Parse("2");
+        int handles = 681, baseline = 0, creations = 0;
+        var resources = new List<ConstructionResource>();
+        using var result = plan.Exercise(() =>
+        {
+            if (++creations == 1) handles += 3; // Loader/runtime state lives as long as the host device/process.
+            plan.Checkpoint();
+            var resource = new ConstructionResource();
+            resources.Add(resource);
+            return resource;
+        }, (attempt, before) =>
+        {
+            if (attempt == 0) return; // Successful warm-up is not an injected rollback.
+            Assert.NotEmpty(resources);
+            Assert.True(resources[0].Disposed);
+            Assert.Equal(684, handles);
+            if (before) baseline = handles;
+            else Assert.True(handles <= baseline);
+        });
+        Assert.Equal(4, creations); // One warm-up, two rollbacks, one returned world.
+        Assert.Equal(2, resources.Count);
+        Assert.True(resources[0].Disposed);
+        Assert.False(result.Disposed);
+        Assert.Equal(0, plan.Remaining);
+    }
+
+    [Fact]
     public void ConstructionLoopRejectsMissingCheckpointAndDisposesItsResource()
     {
         var plan = ConstructionFaultPlan.Parse("2");
@@ -66,8 +95,8 @@ public class DevicePageDiagnosticTests
             try { plan.Checkpoint(); return new ConstructionResource(); }
             catch { events.Add($"rollback-{creations}"); throw; }
         }, (attempt, before) => events.Add($"{(before ? "before" : "after")}-{attempt}"));
-        Assert.Equal(new[] { "before-1", "allocate-1", "rollback-1", "after-1",
-            "before-2", "allocate-2", "rollback-2", "after-2", "allocate-3" }, events);
+        Assert.Equal(new[] { "before-0", "allocate-1", "after-0", "before-1", "allocate-2", "rollback-2", "after-1",
+            "before-2", "allocate-3", "rollback-3", "after-2", "allocate-4" }, events);
         Assert.Equal(0, plan.Remaining);
     }
 
