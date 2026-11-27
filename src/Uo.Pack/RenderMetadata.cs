@@ -10,11 +10,9 @@ public readonly record struct PoseKey(ushort Body, ushort Action, byte Direction
 public readonly record struct PlacementKey;
 // Family owners add typed presence/fields before introducing consumers.
 public readonly record struct PoseVisualFacts;
-public readonly record struct StaticVisualFacts;
-public readonly record struct SeasonVisualFacts;
 
 /// <summary>Immutable, renderer-neutral asset facts. Missing facts leave the canonical/legacy fallback to the resolver.</summary>
-public sealed class RenderMetadata
+public sealed partial class RenderMetadata
 {
     public static RenderMetadata Empty { get; } = new([]);
     private readonly RenderItemRecord[] _items;
@@ -50,6 +48,4 @@ public sealed class RenderMetadata
     }
 
     public PoseVisualFacts ResolvePose(in PoseKey key) => default;
-    public StaticVisualFacts ResolveStatic(ushort originalGraphic, ushort drawnGraphic, in PlacementKey placement, RenderContext context = RenderContext.World) => default;
-    public SeasonVisualFacts ResolveSeason(GraphicKind kind, ushort originalGraphic, byte season) => default;
 }
