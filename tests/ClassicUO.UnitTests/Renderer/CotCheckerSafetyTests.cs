@@ -378,7 +378,7 @@ public class CotCheckerSafetyTests
         type.GetField("_count", PrivateInstance).SetValue(checker, Uo.Render.Renderer.CotProbeCapacity - 1);
         type.GetMethod("AddFragmentControls", PrivateInstance).Invoke(checker,
             new object[] { new FrameUniforms { CotRadius = 100 } });
-        Assert.Equal(Uo.Render.Renderer.CotProbeCapacity, (int)type.GetField("_count", PrivateInstance).GetValue(checker));
+        Assert.Equal(Uo.Render.Renderer.CotProbeCapacity - 1, (int)type.GetField("_count", PrivateInstance).GetValue(checker));
         Assert.Equal(1, (int)type.GetField("_overflow", PrivateInstance).GetValue(checker));
     }
 }

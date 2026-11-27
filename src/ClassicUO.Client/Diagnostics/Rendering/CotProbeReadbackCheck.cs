@@ -15,37 +15,69 @@ namespace ClassicUO.Game.Scenes
     {
         private sealed partial class CotShadowCheck
         {
+            private const int FragmentPoints = 7;
+            // Full-ulp float allowance over subtraction, length/division and the cubic's arithmetic.
+            // Inputs are the uploaded floats: construction error is already in their coordinates.
+            private const double FragmentError = 12 * (1.0 / 8388608) / (1 - 12 * (1.0 / 8388608));
             private static readonly string[] FragmentControlNames = MakeFragmentControlNames();
             private static string[] MakeFragmentControlNames()
             {
-                var names = new string[36];
-                for (int n = 0; n < names.Length; n++) names[n] = $"fragment-control kind={n / 12} pass={n / 6 % 2} point={n % 6}";
+                var names = new string[6 * FragmentPoints];
+                for (int n = 0; n < names.Length; n++) names[n] = $"fragment-control kind={n / (2 * FragmentPoints)} pass={n / FragmentPoints % 2} point={n % FragmentPoints}";
                 return names;
             }
 
             private void AddFragmentControls(FrameUniforms u)
             {
-                // Independent known cubic values: centre, quantized zero, low end, half radius, edge, exterior.
-                ReadOnlySpan<float> ratios = [0, 0.125f, 0.25f, 0.5f, 1, 1.125f];
-                ReadOnlySpan<byte> scalars = [0, 0, 3, 31, 255, 255];
+                // Boundary ownership needs both passes from the same snapshot.
+                if (_inputs.Length - _count < FragmentControlNames.Length) { _overflow++; return; }
+                // Separate bounded controls from the intentionally uncertain boundary (last point).
+                ReadOnlySpan<float> ratios = [0, 0.125f, 0.25f, 0.5f, 0.875f, 1.125f, 1];
                 for (int kind = 0; kind < 3; kind++)
                 for (int pass = 0; pass < 2; pass++)
                 for (int point = 0; point < ratios.Length; point++)
                 {
-                    if (_count == _inputs.Length) { _overflow++; return; }
                     var instance = new SpriteInstance { Whf = SpriteInstance.PackWhf(44, 80, 0), Light = SpriteInstance.LightCot };
                     instance.Alpha = kind == 0 ? (byte)255 : kind == 1 ? (byte)128 : (byte)192;
                     if (kind == 1) instance.Light |= SpriteInstance.LightCotPreview;
                     if (kind == 2) instance.Light |= SpriteInstance.LightCotOverride;
+                    float x = u.CotCenterX + u.CotRadius * ratios[point];
+                    double ratio = Math.Abs((double)x - u.CotCenterX) / u.CotRadius;
+                    if (!double.IsFinite(ratio) || u.CotRadius <= 0
+                        || point < 5 && ratio >= 1 - FragmentError || point == 5 && ratio <= 1 + FragmentError)
+                        throw new InvalidOperationException("CoT fragment controls cannot bracket the uploaded radius");
                     _inputs[_count] = new CotProbeInput { Instance = instance,
-                        AnchorX = u.CotCenterX + u.CotRadius * ratios[point], AnchorY = u.CotCenterY,
+                        AnchorX = x, AnchorY = u.CotCenterY,
                         PadX = 1, PadY = 2 + pass };
-                    int alpha = kind == 2 ? 192 : kind == 1 ? (scalars[point] + 1) / 2 : scalars[point];
-                    bool covered = kind == 0 ? (pass == 0 ? ratios[point] >= 1 : ratios[point] < 1) : pass == 1;
+                    double r = Math.Min(1, ratio);
+                    int scalar = (int)(r * r * r * 255);
+                    int alpha = kind == 2 ? 192 : kind == 1 ? (scalar + 1) / 2 : scalar;
+                    bool covered = kind == 0 ? (pass == 0 ? ratio >= 1 : ratio < 1) : pass == 1;
                     _expectedAlpha[_count] = covered ? (byte)alpha : (byte)0;
                     _fragmentControl[_count] = true;
-                    _ids[_count++] = FragmentControlNames[(kind * 2 + pass) * 6 + point];
+                    _ids[_count++] = FragmentControlNames[(kind * 2 + pass) * FragmentPoints + point];
                 }
+            }
+
+            private bool FragmentMatches(int n, int channel)
+            {
+                ref readonly var p = ref _inputs[n];
+                double ratio = Math.Abs((double)p.AnchorX - _probeUniforms.CotCenterX) / _probeUniforms.CotRadius;
+                if ((p.Instance.Light & (SpriteInstance.LightCotPreview | SpriteInstance.LightCotOverride)) == 0
+                    && Math.Abs(ratio - 1) <= FragmentError * Math.Max(1, ratio))
+                {
+                    // Only boundary ownership is uncertain: exactly one pass must produce 254..255.
+                    // Keep the alternatives disjoint; a broad byte interval would accept a broken fade.
+                    int peer = n + (p.PadY == 2 ? FragmentPoints : -FragmentPoints);
+                    if ((uint)peer >= (uint)_count || !_fragmentControl[peer]
+                        || _inputs[peer].AnchorX != p.AnchorX || _inputs[peer].AnchorY != p.AnchorY) return false;
+                    byte value = _rgba[n * 4 + channel], other = _rgba[peer * 4 + channel];
+                    // Alpha fixes one owner for all channels, rather than a different owner per channel.
+                    return _rgba[n * 4 + 3] >= 254 ? value >= 254 && other == 0 : value == 0 && other >= 254;
+                }
+                // Nonzero UNORM rounding can choose either neighbour; discarded controls stay exact zero.
+                int tolerance = _expectedAlpha[n] == 0 ? 0 : 1;
+                return Math.Abs(_rgba[n * 4 + channel] - _expectedAlpha[n]) <= tolerance;
             }
 
             private void ReadProbe(int count, long generation)
@@ -55,10 +87,8 @@ namespace ClassicUO.Game.Scenes
                     {
                         if (_fragmentControl[n])
                         {
-                            // UNORM rounding of exact half bytes can choose either neighbour.
-                            int tolerance = _expectedAlpha[n] == 0 ? 0 : 1;
                             for (int channel = 0; channel < 4; channel++)
-                                if (Math.Abs(_rgba[n * 4 + channel] - _expectedAlpha[n]) > tolerance)
+                                if (!FragmentMatches(n, channel))
                                 {
                                     _failures.Observe(false, false, 0, 0, true);
                                     if (_failures.TakeFragmentLog()) Log.Warn($"[cot-gradient-check] switch={_probeSwitch} fragment {_ids[n]} channel={channel} GPU={_rgba[n * 4 + channel]} expected={_expectedAlpha[n]}");
