@@ -141,6 +141,10 @@ namespace ClassicUO.Configuration
         // for tile grid lines; logged in [render-info], GameControllerRenderInfo). Default off.
         [JsonPropertyName("gpu_force_point")] public bool GpuForcePoint { get; set; }
 
+        // Preserve Legacy's full shadow source quad and inset point samples. Default off pending owner visual review;
+        // CUO_GPU_SHADOW_SOURCE_CHECK compares the old and new source mappings.
+        [JsonPropertyName("gpu_shadow_source_parity")] public bool GpuShadowSourceParity { get; set; }
+
         /// <summary>-worldrenderer auto|gpu|legacy: this run only, never saved.</summary>
         [JsonIgnore] public static string WorldRendererOverride { get; set; }
 

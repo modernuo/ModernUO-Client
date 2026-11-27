@@ -925,7 +925,7 @@ namespace ClassicUO.Game
             int baseX = posX + rs.OffsetX, baseY = posY + rs.OffsetY;
 
             if (cache.EmitValid && cache.EmitSelectGen == cache.SelectGen && cache.Alpha == rs.Alpha && cache.OverrideHue == rs.OverrideHue &&
-                cache.BodyHue == bodyHue && ReferenceEquals(cache.Pack, _pack) && cache.Geo == _geo && cache.Strip == _strip
+                cache.BodyHue == bodyHue && ReferenceEquals(cache.Pack, _pack) && cache.Geo == _geo && cache.Strip == _strip && cache.ShadowSourceParity == GpuShadowSource.On
 #if CUO_DEVTOOLS
                 && !Scenes.ClipDump.Active // clip-1: the dump reads the layers as Layer draws them
                 && !Scenes.ClipOrderCheck.Armed // clip-2: so does the order check
@@ -996,7 +996,7 @@ namespace ClassicUO.Game
 
                 if (missing != 0)
                 {
-                    bool previous = cache.EmitValid && cache.Count != 0 && ReferenceEquals(cache.Pack, _pack) && cache.Geo == _geo && cache.Strip == _strip;
+                    bool previous = cache.EmitValid && cache.Count != 0 && ReferenceEquals(cache.Pack, _pack) && cache.Geo == _geo && cache.Strip == _strip && cache.ShadowSourceParity == GpuShadowSource.On;
 
                     if (previous && HoldLook(cache))
                     {
@@ -1082,6 +1082,7 @@ namespace ClassicUO.Game
             cache.Pack = _pack;
             cache.Geo = _geo;
             cache.Strip = _strip;
+            cache.ShadowSourceParity = GpuShadowSource.On;
             cache.EmitValid = true;
         }
 

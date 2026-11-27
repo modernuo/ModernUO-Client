@@ -1056,6 +1056,9 @@ namespace ClassicUO.Game.Scenes
             inst.Corners = palette;
             inst.Mode = hueMode;
 
+            if (hueMode == HueMode.Shadow)
+                GpuShadowSource.Apply(ref inst, px, py, rx1 - rx0, ry1 - ry0, ix0 - rx0, iy0 - ry0);
+
             if (cot)
             {
                 inst.SetLightBits(SpriteInstance.LightCot);
