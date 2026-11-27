@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.IO;
 using System.Security.Cryptography;
 using System.Text;
 using Uo.Replay;
@@ -48,7 +49,7 @@ public sealed record ReplaySceneVariant(ReplaySceneSource Source, SnapshotSelect
             }
             var encoded = new StringBuilder();
             foreach (string part in fields) encoded.Append(part.Length.ToString(System.Globalization.CultureInfo.InvariantCulture)).Append(':').Append(part);
-            return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(encoded.ToString())));
+            return Convert.ToHexStringLower(SHA256.HashData(ReplayAdmission.StrictUtf8.GetBytes(encoded.ToString())));
         }
     }
 }
@@ -133,6 +134,7 @@ public sealed class ReplaySceneManifest
     public static IReadOnlyList<ReplaySceneVariant> ExpandTiers(ReplaySceneSource source, ReplayVariantPolicy policy)
     {
         ReplayAdmission.ValidateSelector(source.Selector);
+        ReplayAdmission.RequireUnicode(policy.Name); ReplayAdmission.RequireUnicode(policy.CameraVariant);
         ReplayAdmission.Require(policy.Mode == ReplayPlaybackMode.Parity && !string.IsNullOrWhiteSpace(source.SourceReferenceSet), "variant source/reference policy");
         foreach (var feature in policy.FeatureEvents)
             ReplayAdmission.Require(source.Timeline.Count(e => e.Sequence == feature.Sequence && e.Kind == ReplayEventKind.ClientAction) == 1,
@@ -148,7 +150,18 @@ public sealed class ReplaySceneManifest
         }
         return Array.AsReadOnly(result);
     }
-    public void ValidateSources(IReadOnlyList<ReplaySceneSource> sources, bool requireFullM1)
+    public void ValidateSources(IReadOnlyList<ReplaySceneSource> sources, bool requireFullM1,
+        ReplayHeader runtimeIdentity, Func<ReplaySceneSource, Stream> openSource)
+    {
+        ValidateSourceDeclarations(sources, requireFullM1);
+        ReplayAdmission.Require(openSource != null, "missing recording source");
+        foreach (var source in sources)
+        {
+            using var stream = openSource(source);
+            ReplayAdmission.ValidateSource(stream, source.Selector, runtimeIdentity, source.Timeline, 1, 1, this);
+        }
+    }
+    internal void ValidateSourceDeclarations(IReadOnlyList<ReplaySceneSource> sources, bool requireFullM1)
     {
         ReplayAdmission.Require(sources != null && sources.Count > 0, "missing scene sources");
         if (requireFullM1) ValidateM1Cases(sources.Select(s => s.Case));
@@ -158,6 +171,7 @@ public sealed class ReplaySceneManifest
         {
             ReplayAdmission.Require(source != null && expected.TryGetValue(source.Case.Key, out var id) && id == source.Case && keys.Add(source.Case.Key), "foreign/duplicate scene source");
             ReplayAdmission.ValidateSelector(source.Selector);
+            ReplayAdmission.RequireUnicode(source.SourceReferenceSet);
             ReplayAdmission.Require(source.Selector.RecordingSha256 == RecordingSha256 && !string.IsNullOrWhiteSpace(source.SourceReferenceSet) &&
                 source.Timeline != null && source.Timeline.Count > 0, "source recording/reference/timeline");
             ReplayAdmission.ValidateTimeline(source.Timeline, source.Timeline);
@@ -192,20 +206,21 @@ public sealed record ReplayVariantPolicy(string Name, ReplayPlaybackMode Mode, R
             values.Add($"{s.Key.Length}:{s.Key}:{(byte)s.Type}:{s.Schema}:{s.Value.Length}:{s.Value}");
         foreach (var f in FeatureEvents.OrderBy(f => f.Sequence))
             values.Add(FormattableString.Invariant($"feature-event:{f.Sequence}:{f.Mask}:{f.Enabled}"));
-        return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join("\n",values))));
+        return Convert.ToHexStringLower(SHA256.HashData(ReplayAdmission.StrictUtf8.GetBytes(string.Join("\n",values))));
     }
     public ReplayEvent Transform(in ReplayEvent e, Span<byte> scratch, IReadOnlyList<ReplaySetting> settings = null)
     {
         if (Mode == ReplayPlaybackMode.Exact) return e;
         ReplayAdmission.Require(Mode == ReplayPlaybackMode.Parity, "playback mode");
-        foreach (var feature in FeatureEvents)
-            if (feature.Sequence == e.Sequence) ReplayAdmission.Require(e.Kind == ReplayEventKind.ClientAction, "feature rewrite targets a non-action event");
+        for (int i = 0; i < FeatureEvents.Count; i++)
+            if (FeatureEvents[i].Sequence == e.Sequence) ReplayAdmission.Require(e.Kind == ReplayEventKind.ClientAction, "feature rewrite targets a non-action event");
         if (e.Kind == ReplayEventKind.ClientAction)
         {
             var a = e.ClientAction;
             ReadOnlySpan<byte> extension = e.ClientActionData;
-            foreach (var feature in FeatureEvents)
+            for (int i = 0; i < FeatureEvents.Count; i++)
             {
+                var feature = FeatureEvents[i];
                 if (feature.Sequence != e.Sequence) continue;
                 ReplayAdmission.Require(a.Kind == ReplayActionKind.Feature && unchecked((ulong)a.A) == feature.Mask, "feature rewrite conflicts with source action");
                 a = a with { B = feature.Enabled ? 1 : 0 };
@@ -233,19 +248,25 @@ public sealed record ReplayVariantPolicy(string Name, ReplayPlaybackMode Mode, R
                     }
                     else
                     {
-                        ReplaySetting replacement = null;
-                        if (s.Key == "gpu_shadow_source_parity") replacement = s with { Value = Renderer == ReplayRenderer.Gpu ? "true" : "false" };
-                        else if (s.Key == "legacy_chunk_items" && PhaseB.HasValue) replacement = s with { Value = PhaseB.Value ? "true" : "false" };
+                        bool? enabled = null;
+                        if (s.Key == "gpu_shadow_source_parity") enabled = Renderer == ReplayRenderer.Gpu;
+                        else if (s.Key == "legacy_chunk_items" && PhaseB.HasValue) enabled = PhaseB.Value;
                         else
                         {
                             foreach (var row in ClassicUO.Configuration.GraphicsTiers.Rows)
-                                if (row.Key == s.Key) replacement = s with { Value = row.ValueAt((ClassicUO.Configuration.QualityTier)Tier) ? "true" : "false" };
-                            foreach (var feature in CommonFeatures) if (feature.Key == s.Key) replacement = feature;
+                                if (row.Key == s.Key) enabled = row.ValueAt((ClassicUO.Configuration.QualityTier)Tier);
+                            for (int i = 0; i < CommonFeatures.Count; i++)
+                            {
+                                var feature = CommonFeatures[i];
+                                if (feature.Key != s.Key) continue;
+                                ReplayAdmission.Require(feature.Type == ReplayValueType.Boolean, "unsupported transformed setting type");
+                                enabled = feature.Value == "true";
+                            }
                         }
-                        if (replacement != null)
+                        if (enabled.HasValue)
                         {
-                            ReplayAdmission.Require(replacement.Type == ReplayValueType.Boolean, "unsupported transformed setting type");
-                            a = a with { A = replacement.Value == "true" ? 1 : 0 };
+                            ReplayAdmission.Require(s.Type == ReplayValueType.Boolean, "unsupported transformed setting type");
+                            a = a with { A = enabled.Value ? 1 : 0 };
                         }
                     }
                     break;

@@ -85,7 +85,7 @@ internal interface IReplayIdentityResolver
 /// <summary>Single mutation-thread reusable walker, v1. Begin/End bracket every draw (even without updates).
 /// Entities: identity(40) + schema:u16 + byteLength:u32 + SHA256(full canonical semantic component bytes), sorted by
 /// identity. Ordered tiles: global TileSeq:u64, then coordinate records and actual TileWalk placements. State domains:
-/// schema:u16 + byteLength:u32 + canonical bytes in caller-declared order. Each domain starts CUORID1 + kind:u8.
+/// schema:u16 + byteLength:u32 + canonical bytes in caller-declared order. Each domain starts CUORID2 + kind:u8 + SHA256(immutable identity envelope).
 /// T4 supplies complete semantic/pose/clock/RNG records; omission of any domain fails. No resource handles/OS time.
 /// All integers little endian, floating values supplied as exact IEEE bits. End writes ten hashes in frozen T1 order.</summary>
 public sealed class ReplayInputDigestWriter : IDisposable
@@ -106,9 +106,12 @@ public sealed class ReplayInputDigestWriter : IDisposable
     private int _count,_mask;
     private bool _active,_tile,_emptyTiles;
     private uint _facet,_x,_y;
-    public ReplayInputDigestWriter(int maxEntities)
+    internal ReplayHash IdentityHash { get; }
+    public ReplayInputDigestWriter(int maxEntities, ReplayArmSettings inputIdentity)
     {
         if(maxEntities<1 || maxEntities>1048576)throw new ArgumentOutOfRangeException(nameof(maxEntities));
+        ReplayAdmission.Require(inputIdentity != null, "missing digest input identity");
+        IdentityHash = inputIdentity.IdentityHash;
         _capacity=maxEntities;
         _entities=BufferPool.Rent<EntityRecord>(maxEntities);
         _identities=new HashSet<ReplayObjectIdentity>(maxEntities);
@@ -120,10 +123,11 @@ public sealed class ReplayInputDigestWriter : IDisposable
         ReplayAdmission.Require(_entities!=null && !_active,"digest lifecycle");
         _active=true;_count=0;_mask=1;_tile=false;_emptyTiles=false;_identities.Clear();_placements.Clear();
         Span<byte> discard=stackalloc byte[32];
-        Span<byte> prefix=stackalloc byte[8]; "CUORID1"u8.CopyTo(prefix);
+        Span<byte> prefix=stackalloc byte[8]; "CUORID2"u8.CopyTo(prefix);
+        Span<byte> identity=stackalloc byte[32]; IdentityHash.Write(identity);
         for(int i=0;i<10;i++)
         {
-            _hashes[i].GetHashAndReset(discard);prefix[7]=(byte)i;_hashes[i].AppendData(prefix);
+            _hashes[i].GetHashAndReset(discard);prefix[7]=(byte)i;_hashes[i].AppendData(prefix);_hashes[i].AppendData(identity);
         }
         Span<byte> counter=stackalloc byte[8];BinaryPrimitives.WriteUInt64LittleEndian(counter,tileSequenceCounter);
         _hashes[1].AppendData(counter);

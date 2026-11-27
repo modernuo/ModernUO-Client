@@ -26,11 +26,13 @@ public sealed class ReplayArmSettings
     private readonly ReplaySetting[] _expected, _observed, _profile;
     private readonly ReplaySetting[] _baseline;
     private readonly byte[][] _settingsBytes;
+    internal ReplayHash IdentityHash { get; }
     public ReplayVariantPolicy Policy { get; }
     public IReadOnlyList<ReplaySetting> Settings => Array.AsReadOnly(_observed);
     public IReadOnlyList<ReplaySetting> Profile => Array.AsReadOnly(_profile);
-    internal ReplayArmSettings(ReplayVariantPolicy policy, ReplaySetting[] expected, ReplaySetting[] observed, ReplaySetting[] profile, ReplaySetting[] baseline)
+    internal ReplayArmSettings(ReplayVariantPolicy policy, ReplaySetting[] expected, ReplaySetting[] observed, ReplaySetting[] profile, ReplaySetting[] baseline, ReplayHash identityHash)
     {
+        IdentityHash = identityHash;
         Policy = policy with { CommonFeatures = Array.AsReadOnly(policy.CommonFeatures.ToArray()), FeatureEvents = Array.AsReadOnly(policy.FeatureEvents.ToArray()) };
         _expected = (ReplaySetting[])expected.Clone(); _observed = (ReplaySetting[])observed.Clone(); _profile = (ReplaySetting[])profile.Clone();
         _baseline = (ReplaySetting[])baseline.Clone();
@@ -55,7 +57,7 @@ public sealed class ReplayArmSettings
         {
             foreach (string field in new[] { s.Key, ((byte)s.Type).ToString(CultureInfo.InvariantCulture), s.Schema.ToString(CultureInfo.InvariantCulture), s.Value })
             {
-                byte[] utf8 = Encoding.UTF8.GetBytes(field);
+                byte[] utf8 = ReplayAdmission.StrictUtf8.GetBytes(field);
                 System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(n, utf8.Length); stream.Write(n); stream.Write(utf8);
             }
         }
@@ -63,8 +65,10 @@ public sealed class ReplayArmSettings
     }
     public void WriteDigests(ReplayInputDigestWriter writer)
     {
+        RequireWriterIdentity(writer);
         for (int i = 0; i < 4; i++) writer.State((ReplayDigestKind)(i + 6), 1, _settingsBytes[i]);
     }
+    private void RequireWriterIdentity(ReplayInputDigestWriter writer) => ReplayAdmission.Require(writer.IdentityHash == IdentityHash, "digest arm identity mismatch");
     public string Get(string key) => _observed.Single(s=>s.Key==key).Value;
     // Observations come from the actual active client after applying the policy, not the expected values.
     public ReplayArmSettings WithObserved(string key, string value)
@@ -73,7 +77,7 @@ public sealed class ReplayArmSettings
         int i = Array.FindIndex(observed,s=>s.Key==key);
         ReplayAdmission.Require(i >= 0,"unknown observed setting");
         observed[i] = observed[i] with { Value = value };
-        return new(Policy,_expected,observed,_profile,_baseline);
+        return new(Policy,_expected,observed,_profile,_baseline,IdentityHash);
     }
     public void ValidateObserved(IReadOnlyList<ReplaySetting> actualSettings, IReadOnlyList<ReplaySetting> actualProfile)
     {
@@ -90,6 +94,13 @@ public sealed class ReplayArmSettings
 
 internal static class ReplayAdmission
 {
+    internal static readonly UTF8Encoding StrictUtf8 = new(false, true);
+    internal static void RequireUnicode(string value)
+    {
+        Require(value != null, "missing text");
+        try { _ = StrictUtf8.GetByteCount(value); }
+        catch (EncoderFallbackException) { throw new InvalidDataException("INVALID_INPUT: malformed Unicode"); }
+    }
     public static void Require(bool condition, string reason)
     {
         if (!condition) throw new InvalidDataException("INVALID_INPUT: " + reason);
@@ -98,6 +109,7 @@ internal static class ReplayAdmission
     public static void ValidateSelector(SnapshotSelector s)
     {
         Require(s != null,"missing selector"); RequireHash(s.RecordingSha256);
+        RequireUnicode(s.CameraVariant); RequireUnicode(s.FeatureArm);
         Require(s.Epoch > 0 && s.LastSequence > 0 && Enum.IsDefined(s.Tier) && (s.FreezePolicy & ~ReplayFreezePolicy.All) == 0 &&
             !string.IsNullOrWhiteSpace(s.CameraVariant) && !string.IsNullOrWhiteSpace(s.FeatureArm),"selector fields");
     }
@@ -116,14 +128,16 @@ internal static class ReplayAdmission
     /// Required entries are the independently reviewed/captured full input transcript, including local predictive
     /// moves, publications, RNG and frame markers; a container alone cannot prove an omitted real-world action.</summary>
     public static ReplayFrameToken ValidateSource(Stream source, SnapshotSelector selector,
-        ReplayHeader runtimeIdentity, IReadOnlyList<ReplayTimelineEntry> required, ulong sessionGeneration, ulong cameraGeneration, ReplayLimits limits = null)
+        ReplayHeader runtimeIdentity, IReadOnlyList<ReplayTimelineEntry> required, ulong sessionGeneration, ulong cameraGeneration, ReplaySceneManifest manifest, ReplayLimits limits = null)
     {
         ValidateSelector(selector);
+        Require(manifest != null && manifest.RecordingSha256 == selector.RecordingSha256, "manifest recording identity");
         Require(source != null && source.CanRead && source.CanSeek && source.Position == 0, "immutable seekable source at zero required");
         string physicalFileSha256 = Convert.ToHexStringLower(SHA256.HashData(source));
         source.Position = 0;
         Require(physicalFileSha256 == selector.RecordingSha256,"wrong recording file");
         using var reader = ReplayReader.Open(source, limits ?? new ReplayLimits());
+        ValidateIdentity(reader.Header,manifest.Header);
         ValidateIdentity(reader.Header,runtimeIdentity);
         Require(required != null && required.Count > 0,"missing source timeline declaration");
         int cursor=0; ulong epoch=0, time=0; bool found=false, draw=false;
@@ -176,7 +190,9 @@ internal static class ReplayAdmission
         foreach(var v in values)
         {
             Require(v != null && expected.Remove(v.Key,out var shape) && shape.Type == v.Type && v.Schema == 1,"duplicate/unknown required setting/schema/type");
+            RequireUnicode(v.Value);
             Require(Canonical(v),"noncanonical setting value");
+            if (v.Type == ReplayValueType.Text) ValidateTextSnapshot(v);
         }
     }
     private static bool Canonical(ReplaySetting s) => s.Type switch
@@ -189,10 +205,73 @@ internal static class ReplayAdmission
         ReplayValueType.Sha256 => s.Value != null && s.Value.Length==64 && s.Value.All(c=>c is >= '0' and <= '9' or >= 'a' and <= 'f'),
         _ => false
     };
-    public static ReplayArmSettings Resolve(ReplayHeader header, ReplayVariantPolicy policy, bool shadowParityAvailable=true,
+    private static void ValidateTextSnapshot(ReplaySetting setting)
+    {
+        if (setting.Key is "world_renderer" or "world_renderer_resolved")
+        {
+            Require(setting.Value is "auto" or "legacy" or "gpu", "renderer snapshot");
+            return;
+        }
+        try
+        {
+            using var document = JsonDocument.Parse(setting.Value);
+            var root = document.RootElement;
+            bool point = setting.Key is "window_position" or "window_size" or "WindowClientBounds" or
+                "ContainerDefaultPosition" or "GameWindowPosition" or "GameWindowSize" or
+                "GameWindowWindowedPosition" or "GameWindowWindowedSize" or "TopbarGumpPosition" or
+                "OverrideContainerLocationPosition";
+            if (point)
+            {
+                bool nullable = setting.Key is "window_position" or "window_size";
+                if (nullable && root.ValueKind == JsonValueKind.Null) return;
+                Require(root.ValueKind == JsonValueKind.Array && root.GetArrayLength() == 2, "point snapshot shape");
+                Require(root[0].TryGetInt32(out _) && root[1].TryGetInt32(out _), "point snapshot coordinates");
+                Require(setting.Value == FormattableString.Invariant($"[{root[0].GetInt32()},{root[1].GetInt32()}]"), "noncanonical point snapshot");
+            }
+            else if (setting.Key == "JournalTabs")
+            {
+                Require(root.ValueKind == JsonValueKind.Array, "journal snapshot shape");
+                var encoded = new List<string>();
+                string previous = null;
+                foreach (var tab in root.EnumerateArray())
+                {
+                    Require(tab.ValueKind == JsonValueKind.Array && tab.GetArrayLength() == 2 &&
+                        tab[0].ValueKind == JsonValueKind.String && tab[1].ValueKind == JsonValueKind.Array, "journal tab shape");
+                    string name = tab[0].GetString();
+                    RequireUnicode(name);
+                    Require(previous == null || StringComparer.Ordinal.Compare(previous, name) < 0, "journal tab order/duplicate");
+                    previous = name;
+                    var types = new List<string>();
+                    foreach (var type in tab[1].EnumerateArray())
+                    {
+                        Require(type.ValueKind == JsonValueKind.Number && type.TryGetByte(out byte value) &&
+                            Enum.IsDefined((ClassicUO.Game.Data.MessageType)value), "journal message type");
+                        types.Add(type.GetByte().ToString(CultureInfo.InvariantCulture));
+                    }
+                    encoded.Add("[" + Quote(name) + ",[" + string.Join(",", types) + "]]");
+                }
+                Require(setting.Value == "[" + string.Join(",", encoded) + "]", "noncanonical journal snapshot");
+            }
+            else
+            {
+                Require(root.ValueKind is JsonValueKind.String or JsonValueKind.Null, "string snapshot shape");
+                string value = root.GetString();
+                if (value != null) RequireUnicode(value);
+                Require(setting.Value == Quote(value), "noncanonical string snapshot");
+            }
+        }
+        catch (JsonException) { throw new InvalidDataException("INVALID_INPUT: malformed snapshot JSON"); }
+        catch (InvalidOperationException) { throw new InvalidDataException("INVALID_INPUT: malformed snapshot value"); }
+    }
+    public static ReplayArmSettings Resolve(ReplayHeader header, ReplayVariantPolicy policy, string recordingSha256, string featureArm, bool shadowParityAvailable=true,
         IReadOnlyList<ReplaySetting> inheritedOverrides=null)
     {
         ValidateInventories(header);
+        RequireHash(recordingSha256);
+        RequireUnicode(featureArm);
+        Require(!string.IsNullOrWhiteSpace(featureArm), "missing feature arm");
+        Require(policy != null, "missing variant policy");
+        RequireUnicode(policy.Name); RequireUnicode(policy.CameraVariant);
         Require(policy != null && !string.IsNullOrWhiteSpace(policy.Name) && !policy.Name.Any(char.IsControl) &&
             !string.IsNullOrWhiteSpace(policy.CameraVariant) && Enum.IsDefined(policy.Mode) && Enum.IsDefined(policy.Tier) &&
             Enum.IsDefined(policy.Renderer) && (policy.FreezePolicy & ~ReplayFreezePolicy.All)==0,"variant policy");
@@ -211,7 +290,7 @@ internal static class ReplayAdmission
         if(policy.Mode == ReplayPlaybackMode.Exact)
         {
             Require(policy.CommonFeatures.Count==0 && policy.FeatureEvents.Count==0 && policy.Geometry==null && policy.PhaseB==null && policy.CameraVariant=="source","exact playback cannot apply variant overlays");
-            return new(policy,settings,settings,header.Profile,settings);
+            return new(policy,settings,settings,header.Profile,settings,ReplayIdentityEnvelope.Hash(header,recordingSha256,featureArm,policy));
         }
         Require(policy.Renderer != ReplayRenderer.Gpu || shadowParityAvailable,"GPU shadow-source parity feature unavailable");
         var touched=new HashSet<string>(StringComparer.Ordinal);
@@ -233,7 +312,7 @@ internal static class ReplayAdmission
             Require(settings.Single(s=>s.Key=="legacy_instanced_sprites").Value=="true","G2 requires Phase A enabled");
             Set(settings,"legacy_chunk_items",policy.PhaseB.Value?"true":"false");
         }
-        return new(policy,settings,settings,header.Profile,baseline);
+        return new(policy,settings,settings,header.Profile,baseline,ReplayIdentityEnvelope.Hash(header,recordingSha256,featureArm,policy));
     }
     private static void Set(ReplaySetting[] values,string key,string value)
     {

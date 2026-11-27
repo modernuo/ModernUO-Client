@@ -46,7 +46,7 @@ public class ReplayManifestTests
         Assert.Throws<InvalidDataException>(()=>ReplayAdmission.ValidatePair(Arm(),Arm()));
         Assert.Throws<InvalidDataException>(()=>ReplayAdmission.ValidatePair(Arm(ReplayRenderer.Gpu),Arm(ReplayRenderer.Gpu)));
         var undeclared=Arm().Policy with {PhaseB=null};
-        var a=ReplayAdmission.Resolve(Header(),undeclared);
+        var a=ReplayManifestTests.Resolve(Header(),undeclared);
         Assert.Throws<InvalidDataException>(()=>ReplayAdmission.ValidatePair(a,a,phaseBBracket:true));
         Assert.Throws<InvalidDataException>(()=>ReplayAdmission.ValidatePair(Arm(),Arm(ReplayRenderer.Gpu),phaseBBracket:true));
     }
@@ -56,7 +56,7 @@ public class ReplayManifestTests
         int index=Array.FindIndex(settings,x=>x.Key=="mobile_wall_order");
         settings[index]=settings[index] with {Value="true"};
         var p=Arm().Policy with {CommonFeatures=new[]{new ReplaySetting("mobile_wall_order",ReplayValueType.Boolean,"true")}};
-        var left=ReplayAdmission.Resolve(h,p);var right=ReplayAdmission.Resolve(h with {Settings=settings},p with {Renderer=ReplayRenderer.Gpu});
+        var left=ReplayManifestTests.Resolve(h,p);var right=ReplayManifestTests.Resolve(h with {Settings=settings},p with {Renderer=ReplayRenderer.Gpu});
         Assert.Throws<InvalidDataException>(()=>ReplayAdmission.ValidatePair(left,right));
     }
     [Theory] [InlineData((ReplayEventKind)0)] [InlineData(ReplayEventKind.DrawBoundary)]
@@ -75,7 +75,7 @@ public class ReplayManifestTests
         string invented=new string('c',64);
         var selector=new SnapshotSelector(invented,boundary.Epoch,boundary.FrameId,boundary.Sequence,"source",ReplayTier.Low,"base",ReplayFreezePolicy.All);
         using var reopened=new MemoryStream(bytes);
-        Assert.Throws<InvalidDataException>(()=>ReplayAdmission.ValidateSource(reopened,selector,Header(),required,1,2));
+        Assert.Throws<InvalidDataException>(()=>ReplayAdmission.ValidateSource(reopened,selector,Header(),required,1,2,Manifest(Header(),selector)));
     }
     [Fact] public void StaleCameraGenerationRejected()
     {
@@ -83,13 +83,21 @@ public class ReplayManifestTests
         var token=ReplayFrameToken.From(selector,10,1,1);
         Assert.Throws<InvalidDataException>(()=>token.Require(selector,10,1,2));
     }
+    internal static ReplayArmSettings Resolve(ReplayHeader header, ReplayVariantPolicy policy,
+        bool shadowParityAvailable = true, IReadOnlyList<ReplaySetting> inheritedOverrides = null,
+        string recordingSha256 = null, string featureArm = "base") => ReplayAdmission.Resolve(header, policy, recordingSha256 ?? new string('a',64),
+            featureArm, shadowParityAvailable, inheritedOverrides);
+
+    internal static ReplaySceneManifest Manifest(ReplayHeader header, SnapshotSelector selector) =>
+        new(header, selector.RecordingSha256, new[]{new ReplayMapBlock(0,0,0)});
+
     internal static ReplayHeader Header() => ReplayFormatTests.Header() with
     {
         Settings = ReplayAdmission.CaptureSettings(new Settings { LegacyInstancedSprites = true }),
         Profile = ReplayAdmission.CaptureProfile(new Profile())
     };
     internal static ReplayArmSettings Arm(ReplayRenderer renderer = ReplayRenderer.Legacy, ReplayTier tier = ReplayTier.Low,
-        bool phaseB = false) => ReplayAdmission.Resolve(Header(), new ReplayVariantPolicy("parity-v1", ReplayPlaybackMode.Parity,
+        bool phaseB = false) => ReplayManifestTests.Resolve(Header(), new ReplayVariantPolicy("parity-v1", ReplayPlaybackMode.Parity,
             tier, renderer, "source", ReplayFreezePolicy.All, null, phaseB));
 
     [Fact] public void TierExpansionPinsUntouchedSettings()
@@ -115,7 +123,7 @@ public class ReplayManifestTests
         Assert.Equal(e.Payload.ToArray(), transformed.Payload.ToArray());
         Assert.Equal(e.Sequence, transformed.Sequence);
         Assert.Equal(e.TimeUs, transformed.TimeUs);
-        Assert.Equal("false", ReplayAdmission.Resolve(Header(), policy).Get("gpu_shadow_source_parity"));
+        Assert.Equal("false", ReplayManifestTests.Resolve(Header(), policy).Get("gpu_shadow_source_parity"));
     }
     [Fact] public void ParityVariantRewritesRendererAndTier()
     {
@@ -135,7 +143,7 @@ public class ReplayManifestTests
     {
         Assert.Equal("true", Arm(ReplayRenderer.Gpu).Get("gpu_shadow_source_parity"));
         Assert.Equal("false", Arm().Get("gpu_shadow_source_parity"));
-        Assert.Throws<InvalidDataException>(() => ReplayAdmission.Resolve(Header(), Arm(ReplayRenderer.Gpu).Policy, shadowParityAvailable: false));
+        Assert.Throws<InvalidDataException>(() => ReplayManifestTests.Resolve(Header(), Arm(ReplayRenderer.Gpu).Policy, shadowParityAvailable: false));
     }
     [Fact] public void OldShadowGuardNotParity()
     {
@@ -152,7 +160,7 @@ public class ReplayManifestTests
         Assert.Throws<InvalidDataException>(() => ReplayAdmission.ValidatePair(Arm(), Arm(phaseB: true)));
     }
     [Fact] public void UndeclaredOverrideConflictRejected() =>
-        Assert.Throws<InvalidDataException>(() => ReplayAdmission.Resolve(Header(), Arm().Policy,
+        Assert.Throws<InvalidDataException>(() => ReplayManifestTests.Resolve(Header(), Arm().Policy,
             inheritedOverrides: new[] { new ReplaySetting("CUO_VIEW_MARGIN", ReplayValueType.Text, "1") }));
     [Fact] public void MissingOrDuplicateCaseRejected()
     {
@@ -187,8 +195,8 @@ public class ReplayManifestTests
     [Fact] public void MissingOrUnknownSettingsRejected()
     {
         var h = Header();
-        Assert.Throws<InvalidDataException>(() => ReplayAdmission.Resolve(h with { Settings = h.Settings.Skip(1).ToArray() }, Arm().Policy));
-        Assert.Throws<InvalidDataException>(() => ReplayAdmission.Resolve(h with { Profile = h.Profile.Concat(new[] { new ReplaySetting("future_required", ReplayValueType.Boolean,"true") }).ToArray() }, Arm().Policy));
+        Assert.Throws<InvalidDataException>(() => ReplayManifestTests.Resolve(h with { Settings = h.Settings.Skip(1).ToArray() }, Arm().Policy));
+        Assert.Throws<InvalidDataException>(() => ReplayManifestTests.Resolve(h with { Profile = h.Profile.Concat(new[] { new ReplaySetting("future_required", ReplayValueType.Boolean,"true") }).ToArray() }, Arm().Policy));
     }
     [Theory] [InlineData(ReplayEventKind.ClientAction)] [InlineData(ReplayEventKind.FrameEnd)]
     [InlineData(ReplayEventKind.RngReset)] [InlineData(ReplayEventKind.SemanticPublication)]
@@ -221,7 +229,7 @@ public class ReplayManifestTests
         Assert.Equal(95,e.ClientAction.A); Assert.Equal(96,e.ClientAction.B); Assert.Equal(7,e.ClientAction.C);
         Assert.Equal(4,e.ClientAction.D);
         Assert.NotEqual(Arm().Policy.ReferenceKey,policy.ReferenceKey);
-        Assert.Equal("true",ReplayAdmission.Resolve(Header(),policy).Get("mobile_wall_order"));
+        Assert.Equal("true",ReplayManifestTests.Resolve(Header(),policy).Get("mobile_wall_order"));
     }
     [Fact] public void CurrentSettingsAndProfileInventoryIsExplicit()
     {
@@ -251,7 +259,7 @@ public class ReplayManifestTests
         Assert.Equal(3,expanded.Select(x=>x.ReferenceKey).Distinct().Count());
         Assert.All(expanded,x=>Assert.NotEqual(source.SourceReferenceSet,x.ReferenceKey));
         var manifest=new ReplaySceneManifest(Header(),new string('a',64),new[]{new ReplayMapBlock(0,0,0)});
-        Assert.Throws<InvalidDataException>(()=>manifest.ValidateSources(new[]{source},requireFullM1:true));
+        Assert.Throws<InvalidDataException>(()=>manifest.ValidateSourceDeclarations(new[]{source},requireFullM1:true));
     }
     [Fact] public void G2TripleMustShareFullInputAnchor()
     {
@@ -260,9 +268,9 @@ public class ReplayManifestTests
         var timeline=new[]{new ReplayTimelineEntry(1,ReplayEventKind.BeginWorld,new string('b',64))};
         var sources=ids.Select(id=>new ReplaySceneSource(id,selector,"source-reviewed-v1",timeline)).ToArray();
         var manifest=new ReplaySceneManifest(Header(),new string('a',64),new[]{new ReplayMapBlock(0,0,0)});
-        manifest.ValidateSources(sources,requireFullM1:false);
+        manifest.ValidateSourceDeclarations(sources,requireFullM1:false);
         sources[1]=sources[1] with { Selector=selector with { FrameId=3 } };
-        Assert.Throws<InvalidDataException>(()=>manifest.ValidateSources(sources,requireFullM1:false));
+        Assert.Throws<InvalidDataException>(()=>manifest.ValidateSourceDeclarations(sources,requireFullM1:false));
     }
     [Fact] public void UndeclaredProfileChangeFailsActualArmValidation()
     {
@@ -275,7 +283,7 @@ public class ReplayManifestTests
     {
         var manifest=new ReplaySceneManifest(Header(),new string('a',64),new[]{new ReplayMapBlock(0,0,0)});
         Assert.Throws<InvalidDataException>(()=>new ReplaySceneManifest(Header(),new string('a',64),new[]{new ReplayMapBlock(0,8191,0)}));
-        Assert.Throws<InvalidDataException>(()=>ReplayAdmission.Resolve(Header(),Arm().Policy with { CameraVariant="bad", Geometry=new(0,0,0,0,540,0x7fc00000,0) }));
+        Assert.Throws<InvalidDataException>(()=>ReplayManifestTests.Resolve(Header(),Arm().Policy with { CameraVariant="bad", Geometry=new(0,0,0,0,540,0x7fc00000,0) }));
     }
     [Fact] public void ExplicitFeatureEventRewritePreservesUnlistedActions()
     {
@@ -311,14 +319,14 @@ public class ReplayManifestTests
         while(reader.ReadNext(out var e))required.Add(ReplayTimelineEntry.Observe(e));
         var selector=new SnapshotSelector(hash,boundary.Epoch,boundary.FrameId,boundary.Sequence,"source",ReplayTier.Low,"base",ReplayFreezePolicy.All);
         using var reopened=new MemoryStream(bytes);
-        var token=ReplayAdmission.ValidateSource(reopened,selector,Header(),required,1,2);
+        var token=ReplayAdmission.ValidateSource(reopened,selector,Header(),required,1,2,Manifest(Header(),selector));
         Assert.Equal(123UL,token.TimeUs);Assert.Equal(boundary.Sequence,token.LastSequence);
         using var wrong=new MemoryStream(bytes);
-        Assert.Throws<InvalidDataException>(()=>ReplayAdmission.ValidateSource(wrong,selector with {LastSequence=boundary.Sequence-1},Header(),required,1,2));
+        Assert.Throws<InvalidDataException>(()=>ReplayAdmission.ValidateSource(wrong,selector with {LastSequence=boundary.Sequence-1},Header(),required,1,2,Manifest(Header(),selector)));
         using var missing=new MemoryStream(bytes);
-        Assert.Throws<InvalidDataException>(()=>ReplayAdmission.ValidateSource(missing,selector,Header(),required.Where(x=>x.Kind!=ReplayEventKind.ClientAction).ToArray(),1,2));
+        Assert.Throws<InvalidDataException>(()=>ReplayAdmission.ValidateSource(missing,selector,Header(),required.Where(x=>x.Kind!=ReplayEventKind.ClientAction).ToArray(),1,2,Manifest(Header(),selector)));
         using var wrongHash=new MemoryStream(bytes);
-        Assert.Throws<InvalidDataException>(()=>ReplayAdmission.ValidateSource(wrongHash,selector with {RecordingSha256=new string('b',64)},Header(),required,1,2));
+        Assert.Throws<InvalidDataException>(()=>ReplayAdmission.ValidateSource(wrongHash,selector with {RecordingSha256=new string('b',64)},Header(),required,1,2,Manifest(Header(),selector)));
     }
 }
 #endif
