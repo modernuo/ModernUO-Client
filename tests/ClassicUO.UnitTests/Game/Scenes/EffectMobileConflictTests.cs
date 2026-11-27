@@ -52,13 +52,13 @@ public class EffectMobileConflictTests
 
         if (nearest)
         {
-            // The active clamp succeeds, then the existing whole-unit guard rejects its split
-            // verdict for this synthetic unit. Preserve that conflict and the original effect.
-            Assert.Equal(EffectOrderDecision.MultiMobileConflict, result.Decision);
-            Assert.Equal(201f, result.Depth);
-            Assert.Equal(2604839u, result.Key);
-            Assert.Equal(10, result.ChosenMobile);
-            Assert.Equal(10, result.BlockingMobile);
+            // Owner 10's mixed sides split it. Owner 20's behind endpoint keeps both whole.
+            Assert.Equal(EffectOrderDecision.ConflictResolvedByNearest, result.Decision);
+            Assert.Equal(gpu ? 300f : 299.99f, result.Depth);
+            Assert.Equal(gpu ? 3872038u : 3871911u, result.Key);
+            Assert.Equal(20, result.ChosenMobile);
+            Assert.Equal(0, result.BlockingMobile);
+            Whole(pieces.ToArray(), result, gpu, camera);
         }
         else
         {
@@ -208,23 +208,24 @@ public class EffectMobileConflictTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void UnresolvableOtherUnitAndSceneryRemainReportedWithChosenMobile(bool gpu)
+    public void OtherUnitAndSceneryBlockersFallBackToNextMobile(bool gpu)
     {
         var pieces = Conflict();
         // Chosen mobile must remain behind at equality. Its lower endpoint splits owner 20.
         pieces[2] = pieces[2] with { Depth = 199.28f };
         var r = EffectMobileOrder.Resolve(Bounds, 202.28f, 100, pieces, [], true, gpu, 0, 10);
-        Assert.Equal(EffectOrderDecision.MultiMobileConflict, r.Decision);
-        Assert.Equal(10, r.ChosenMobile);
-        Assert.Equal(20, r.BlockingMobile);
-        Assert.Equal(202.28f, r.Depth);
+        Assert.Equal(EffectOrderDecision.ConflictResolvedByNearest, r.Decision);
+        Assert.Equal(20, r.ChosenMobile);
+        Assert.Equal(0, r.BlockingMobile);
+        Whole(pieces, r, gpu);
 
         pieces = Conflict();
         EffectOrderPiece[] scenery = [new(Bounds, 200.28f, 100, 7, 0, 0)];
         r = EffectMobileOrder.Resolve(Bounds, 201.79f, 100, pieces, scenery, true, gpu, 0, 10);
-        Assert.Equal(EffectOrderDecision.MultiMobileConflict, r.Decision);
-        Assert.Equal(10, r.ChosenMobile);
-        Assert.Equal(10, r.BlockingMobile);
+        Assert.Equal(EffectOrderDecision.ConflictResolvedByNearest, r.Decision);
+        Assert.Equal(20, r.ChosenMobile);
+        Assert.Equal(0, r.BlockingMobile);
+        Whole(pieces, r, gpu);
     }
 
     [Theory]
@@ -235,8 +236,10 @@ public class EffectMobileConflictTests
         var pieces = Conflict();
         pieces[2] = pieces[2] with { Depth = 199.28f, Bounds = new Rectangle(1000, 1000, 20, 20) };
         var r = EffectMobileOrder.Resolve(Bounds, 201.79f, 100, pieces, [], true, gpu, 0, 10);
-        Assert.Equal(EffectOrderDecision.MultiMobileConflict, r.Decision);
-        Assert.Equal(20, r.BlockingMobile);
+        Assert.Equal(EffectOrderDecision.ConflictResolvedByNearest, r.Decision);
+        Assert.Equal(20, r.ChosenMobile);
+        Assert.Equal(0, r.BlockingMobile);
+        Whole(pieces, r, gpu);
         if (gpu)
         {
             r = EffectMobileOrder.Resolve(Bounds, 201.79f, 100, Conflict(), [], true, true, uint.MaxValue / 2, 10);

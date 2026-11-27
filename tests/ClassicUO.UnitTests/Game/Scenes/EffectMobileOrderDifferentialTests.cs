@@ -31,7 +31,7 @@ public class EffectMobileOrderDifferentialTests(ITestOutputHelper output)
         var random = new Random(Seed);
         var timer = Stopwatch.StartNew();
         var decisions = new int[4];
-        int exact = 0, conflicts = 0, resolved = 0, blocked = 0, attached = 0, nearest = 0;
+        int exact = 0, conflicts = 0, resolved = 0, intact = 0, blocked = 0, attached = 0, nearest = 0;
         int zeroKeys = 0, maxKeys = 0, windowZero = 0, windowOne = 0;
         for (int index = 0; index < LayoutCount; index++)
         {
@@ -77,10 +77,11 @@ public class EffectMobileOrderDifferentialTests(ITestOutputHelper output)
                     else
                     {
                         conflicts++;
-                        int chosen = ExpectedOwner(layout);
-                        Assert.True(chosen == actual.ChosenMobile, $"{context}: chosen {actual.ChosenMobile}, expected {chosen}");
-                        if (chosen == layout.Attached) attached++; else nearest++;
-                        if (actual.Decision == EffectOrderDecision.ConflictResolvedByNearest)
+                        int preferred = ExpectedOwner(layout);
+                        int feasible = ExpectedFeasibleOwner(layout);
+                        int chosen = actual.ChosenMobile;
+                        if (preferred == layout.Attached) attached++; else nearest++;
+                        if (actual.Decision is EffectOrderDecision.ConflictResolvedByNearest or EffectOrderDecision.ConflictResolvedIntact)
                         {
                             resolved++;
                             foreach (var unit in layout.Units.Where(u => u.Any(p => layout.Bounds.Intersects(p.Bounds))))
@@ -89,10 +90,15 @@ public class EffectMobileOrderDifferentialTests(ITestOutputHelper output)
                                 Assert.True(unit.All(p => Passes(actual, p, gpu, layout.Camera) == front),
                                     $"{context}: resolved effect splits owner {unit[0].Owner}");
                             }
-                            var selected = layout.Units.Single(u => u[0].Owner == chosen);
-                            bool requestedFront = MathF.Round(layout.Depth * 100f) > MathF.Round(selected[0].Anchor * 100f);
-                            Assert.True(Passes(actual, selected[0], gpu, layout.Camera) == requestedFront,
-                                $"{context}: chosen owner changed anchor side (including option A equality)");
+                            if (actual.Decision == EffectOrderDecision.ConflictResolvedByNearest)
+                            {
+                                Assert.True(chosen == feasible, $"{context}: chosen {chosen}, first feasible {feasible}, preferred {preferred}");
+                                var selected = layout.Units.Single(u => u[0].Owner == chosen);
+                                bool requestedFront = MathF.Round(layout.Depth * 100f) > MathF.Round(selected[0].Anchor * 100f);
+                                Assert.True(Passes(actual, selected[0], gpu, layout.Camera) == requestedFront,
+                                    $"{context}: chosen owner changed anchor side (including option A equality)");
+                            }
+                            else { intact++; Assert.Equal(0, feasible); }
                             Assert.Equal(0, actual.BlockingMobile);
                         }
                         else
@@ -100,7 +106,9 @@ public class EffectMobileOrderDifferentialTests(ITestOutputHelper output)
                             // The policy explicitly permits reporting an impossible placement. Such a
                             // result retains the old depth; it must never masquerade as a zero-split success.
                             blocked++;
-                            Assert.Equal(EffectOrderDecision.MultiMobileConflict, actual.Decision);
+                            Assert.Equal(0, feasible);
+                            Assert.Equal(preferred, chosen);
+                            Assert.Equal(EffectOrderDecision.ConflictImpossible, actual.Decision);
                             Assert.True(layout.Units.Any(u => u[0].Owner == actual.BlockingMobile
                                 && u.Any(p => layout.Bounds.Intersects(p.Bounds))), $"{context}: missing blocker");
                             Assert.Equal(BitConverter.SingleToInt32Bits(expected.Depth), BitConverter.SingleToInt32Bits(actual.Depth));
@@ -121,7 +129,9 @@ public class EffectMobileOrderDifferentialTests(ITestOutputHelper output)
                 Assert.True(timer.Elapsed < TimeSpan.FromSeconds(30), $"Only {index}/{LayoutCount} layouts completed in {timer.Elapsed}");
         }
         // Prevent generator drift from silently eliminating the paths for which the oracle matters.
-        Assert.All(new[] { exact, conflicts, resolved, blocked, attached, nearest,
+        // All frozen conflict layouts are now solvable. Dedicated scenery fixtures pin the
+        // impossible path; requiring an old unresolved count here would preserve the bug.
+        Assert.All(new[] { exact, conflicts, resolved, intact, attached, nearest,
             zeroKeys, maxKeys, decisions[(int)OldDecision.Unchanged], decisions[(int)OldDecision.Adjusted], decisions[(int)OldDecision.ClampBlocked] },
             count => Assert.True(count > 0));
         if (gpu)
@@ -131,7 +141,7 @@ public class EffectMobileOrderDifferentialTests(ITestOutputHelper output)
         }
         Assert.True(timer.Elapsed < TimeSpan.FromSeconds(30), $"Completed layouts exceeded bound: {timer.Elapsed}");
         output.WriteLine($"seed={Seed}, gpu={gpu}, layouts={LayoutCount}, permutations=4, enabled states=2, " +
-            $"exact={exact}, old conflicts={conflicts}, resolved={resolved}, blocked={blocked}, attached={attached}, nearest={nearest}, " +
+            $"exact={exact}, old conflicts={conflicts}, resolved={resolved}, intact={intact}, blocked={blocked}, attached={attached}, nearest={nearest}, " +
             $"old enabled decisions=[{string.Join(",", decisions)}], key endpoints={zeroKeys}/{maxKeys}, " +
             $"window endpoints={windowZero}/{windowOne}, elapsed={timer.Elapsed}");
     }
@@ -156,6 +166,35 @@ public class EffectMobileOrderDifferentialTests(ITestOutputHelper output)
         .ThenBy(u => Math.Pow((double)u[0].ScreenAnchor.X - layout.Anchor.X, 2)
             + Math.Pow((double)u[0].ScreenAnchor.Y - layout.Anchor.Y, 2))
         .ThenBy(u => (uint)u[0].Owner).First()[0].Owner;
+
+    // The frozen SINGLE-mobile resolver remains the independent oracle for candidate feasibility.
+    // Only its documented MultiMobileConflict cases admit next-candidate / intact fallback changes.
+    private static int ExpectedFeasibleOwner(Layout layout)
+    {
+        var relevant = layout.Units.Where(u => u.Any(p => layout.Bounds.Intersects(p.Bounds))).ToArray();
+        foreach (var selected in relevant.OrderBy(u => u[0].Owner == layout.Attached ? 0 : 1)
+            .ThenBy(u => Math.Pow((double)u[0].ScreenAnchor.X - layout.Anchor.X, 2)
+                + Math.Pow((double)u[0].ScreenAnchor.Y - layout.Anchor.Y, 2)).ThenBy(u => (uint)u[0].Owner))
+        {
+            var pieces = selected.Select(Old).ToArray();
+            var scenery = layout.Scenery.Select(Old).ToArray();
+            var legacy = Oracle.Resolve(layout.Bounds, layout.Depth, layout.TileX, pieces, scenery, true, false, layout.Camera);
+            var packed = Oracle.Resolve(layout.Bounds, layout.Depth, layout.TileX, pieces, scenery, true, true, layout.Camera);
+            if (legacy.Decision == OldDecision.ClampBlocked || packed.Decision == OldDecision.ClampBlocked) continue;
+            legacy = legacy with { Decision = OldDecision.Adjusted };
+            packed = packed with { Decision = OldDecision.Adjusted };
+            bool whole = true;
+            foreach (var unit in relevant)
+            {
+                bool front = Oracle.Passes(legacy, Old(unit[0]), false, layout.Camera);
+                foreach (var part in unit)
+                    whole &= Oracle.Passes(legacy, Old(part), false, layout.Camera) == front
+                        && Oracle.Passes(packed, Old(part), true, layout.Camera) == front;
+            }
+            if (whole) return selected[0].Owner;
+        }
+        return 0;
+    }
 
     private static void AssertContiguousOwners(EffectOrderPiece[] pieces)
     {
