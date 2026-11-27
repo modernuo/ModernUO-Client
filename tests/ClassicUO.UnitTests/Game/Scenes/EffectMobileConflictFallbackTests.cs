@@ -52,6 +52,28 @@ public class EffectMobileConflictFallbackTests
         }
     }
 
+    [Theory]
+    [InlineData(false, 0)]
+    [InlineData(true, 0)]
+    [InlineData(false, 10)]
+    [InlineData(true, 10)]
+    public void WrappedRequestedEndpointKeepsFeasiblePreferredOwner(bool gpu, int attached)
+    {
+        EffectOrderPiece[] pieces =
+        [
+            new(Bounds, -3, 100, 7, 10, -4, new Point(1, 0)),
+            new(Bounds, -1, 100, 7, 10, -4, new Point(1, 0)),
+            new(Bounds, -4, 100, 7, 20, 0, new Point(2, 0)),
+            new(Bounds, -2.6f, 100, 7, 20, 0, new Point(2, 0))
+        ];
+        var result = EffectMobileOrder.Resolve(Bounds, -1.5f, 100, pieces, [], true, gpu, 0, attached);
+        Assert.Equal(EffectOrderDecision.ConflictResolvedByNearest, result.Decision);
+        Assert.Equal(10, result.ChosenMobile);
+        if (gpu) Assert.Equal(19240u, result.Key);
+        else Assert.Equal(-.99f, result.Depth);
+        AssertIntactAndParity(pieces, [], -1.5f, 100, result, gpu, 0, attached);
+    }
+
     private static EffectOrderPiece[] Interleaved() =>
     [
         new(Bounds, 200, 100, 7, 10, 203, new Point(1, 0)),
@@ -71,7 +93,10 @@ public class EffectMobileConflictFallbackTests
             new(Bounds, -2.7f, 100, 7, 20, -3), new(Outside, -1.2f, 100, 7, 20, -3)
         ];
         var result = EffectMobileOrder.Resolve(Bounds, -1.5f, 100, pieces, [], true, gpu, 0, 10);
-        Assert.Equal(EffectOrderDecision.ConflictResolvedIntact, result.Decision);
+        // This intact behind endpoint is also owner 10's requested side. Signed feasibility
+        // must accept it during the preferred-candidate phase, before generic fallback.
+        Assert.Equal(EffectOrderDecision.ConflictResolvedByNearest, result.Decision);
+        Assert.Equal(10, result.ChosenMobile);
         if (gpu) Assert.Equal(4294960934u, result.Key);
         else Assert.Equal(-3.01f, result.Depth);
         AssertIntactAndParity(pieces, [], -1.5f, 100, result, gpu, 0, 10);

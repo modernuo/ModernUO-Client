@@ -76,6 +76,75 @@ public class EffectMobileOrderPerformanceTests(ITestOutputHelper output)
         }
     }
 
+    [EffectOrderPerformanceFact, Trait("Category", "Performance")]
+    public void AdversarialConflictFallback()
+    {
+#if CUO_DEVTOOLS
+        Assert.True(OrderInvariantCheck.On);
+#endif
+        int effects = int.TryParse(Environment.GetEnvironmentVariable("CUO_CONFLICT_EFFECTS"), out int n) ? n : 1000;
+        bool? previous = EffectMobileOrder.OverrideForTests;
+        var console = Console.Out;
+        EffectMobileOrder.OverrideForTests = true;
+        Console.SetOut(new CountingWriter());
+        Log.Start(LogTypes.Info);
+        Log.Resume(LogTypes.Info);
+        try
+        {
+            foreach (int owners in new[] { 128, 129, 1800 })
+            foreach (bool gpu in new[] { false, true })
+            {
+                var world = new World();
+                var bounds = new Rectangle(0, 0, 80, 140);
+                var strips = new EffectOrderPiece[owners * 2];
+                var mobiles = new Mobile[owners];
+                for (int i = 0; i < owners; i++)
+                {
+                    bool last = i == owners - 1;
+                    mobiles[i] = Mobile.Create(world, (uint)i + 1);
+                    strips[i * 2] = new(bounds, last ? 199 : 200, 100, 7, i + 1, last ? 198 : 203, new Point(i, 0));
+                    strips[i * 2 + 1] = strips[i * 2] with { Depth = last ? 201 : 202 };
+                }
+                var frame = new EffectMobileFrame();
+                frame.Begin(gpu, 0);
+                void Set(string name, object value) => typeof(EffectMobileFrame)
+                    .GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(frame, value);
+                Set("_strips", strips); Set("_stripCount", strips.Length);
+                Set("_mobiles", mobiles); Set("_mobileCount", mobiles.Length);
+                var result = frame.Apply(bounds, 201.5f, 100, 1);
+                Assert.Equal(EffectOrderDecision.ConflictResolvedIntact, result.Decision);
+                void Production()
+                {
+                    frame.Generation++;
+                    for (int e = 0; e < effects; e++)
+                        result = frame.Apply(bounds, 201.5f, 100, 1);
+                }
+                string context = $"adversarial owners={owners} strips={strips.Length} gpu={gpu} effects={effects}";
+                Measure("conflict-production", Production, context, effects);
+#if CUO_DEVTOOLS
+                void Checker()
+                {
+                    frame.Generation++;
+                    ResetChecker();
+                    var input = new EffectSpriteInput { X = 100, Y = 100, Graphic = 0x37CC, Source = mobiles[0] };
+                    for (int e = 0; e < effects; e++)
+                        OrderInvariantCheck.Observe(frame, bounds, 201.5f, result, in input);
+                }
+                Measure("conflict-checker", Checker, context, effects);
+#endif
+                EffectMobileFrame.End();
+                world.Clear();
+            }
+        }
+        finally
+        {
+            EffectMobileFrame.End();
+            Log.Pause();
+            Console.SetOut(console);
+            EffectMobileOrder.OverrideForTests = previous;
+        }
+    }
+
     private void Run(int[] mobileCounts, bool includeFrozen)
     {
 #if CUO_DEVTOOLS
@@ -150,7 +219,7 @@ public class EffectMobileOrderPerformanceTests(ITestOutputHelper output)
     {
         // Let tiered JIT settle as well as warming retained scratch capacity. The frozen oracle
         // takes seconds per frame and needs only one warm pass; it is not a production target.
-        int warmPasses = name == "frozen-54145fe6f" ? 1 : name == "production" ? 64 : 8;
+        int warmPasses = name.StartsWith("conflict-") ? 1 : name == "frozen-54145fe6f" ? 1 : name == "production" ? 64 : 8;
         for (int i = 0; i < warmPasses; i++) action();
         var times = new double[5];
         long allocated = 0;

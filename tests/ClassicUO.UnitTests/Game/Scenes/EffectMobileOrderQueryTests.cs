@@ -116,6 +116,29 @@ public class EffectMobileOrderQueryTests
     }
 
     [Fact]
+    public void DiagnosticOwnerRangesRetainMissesAndRebuildWithoutDroppingRepeatedRuns()
+    {
+        var bounds = new Rectangle(0, 0, 20, 20);
+        var outside = new Rectangle(100, 100, 20, 20);
+        EffectOrderPiece[] strips =
+        [
+            new(bounds, 200, 100, 7, 1, 201), new(outside, 204, 100, 7, 1, 201),
+            new(bounds, 202, 100, 7, 2, 203)
+        ];
+        var query = new EffectOrderQuery();
+        query.Build(strips, []);
+        Assert.Equal(strips.Take(2), query.OwnerPieces(1, strips).ToArray());
+        Assert.True(query.OwnerPieces(99, strips).IsEmpty);
+        strips = [..strips, strips[0] with { Depth = 210 }];
+        query.Build(strips, []);
+        // Rules still filter by serial, so returning the full source for a noncontiguous owner
+        // retains the original exhaustive checker behavior on synthetic input.
+        Assert.Equal(strips, query.OwnerPieces(1, strips).ToArray());
+        query.Build([], []);
+        Assert.True(query.OwnerPieces(1, []).IsEmpty);
+    }
+
+    [Fact]
     public void SceneryBroadPhaseIsConservativeEvenForDegenerateAndOverflowingRectangles()
     {
         var random = new Random(0xB0A);

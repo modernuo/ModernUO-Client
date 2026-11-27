@@ -106,6 +106,7 @@ public class EffectMobileOrderDifferentialTests(ITestOutputHelper output)
                             // The policy explicitly permits reporting an impossible placement. Such a
                             // result retains the old depth; it must never masquerade as a zero-split success.
                             blocked++;
+                            Assert.False(AnyIntactPlacement(layout), $"{context}: false impossible");
                             Assert.Equal(0, feasible);
                             Assert.Equal(preferred, chosen);
                             Assert.Equal(EffectOrderDecision.ConflictImpossible, actual.Decision);
@@ -167,33 +168,106 @@ public class EffectMobileOrderDifferentialTests(ITestOutputHelper output)
             + Math.Pow((double)u[0].ScreenAnchor.Y - layout.Anchor.Y, 2))
         .ThenBy(u => (uint)u[0].Owner).First()[0].Owner;
 
-    // The frozen SINGLE-mobile resolver remains the independent oracle for candidate feasibility.
-    // Only its documented MultiMobileConflict cases admit next-candidate / intact fallback changes.
-    private static int ExpectedFeasibleOwner(Layout layout)
+    // Independent exhaustive conflict oracle. It uses the frozen key/window predicates but
+    // enumerates signed camera-relative endpoints directly, never its single-unit resolver.
+    private static IEnumerable<EffectOrderPiece[]> Candidates(Layout layout) => layout.Units
+        .Where(u => u.Any(p => layout.Bounds.Intersects(p.Bounds)))
+        .OrderBy(u => u[0].Owner == layout.Attached ? 0 : 1)
+        .ThenBy(u => Math.Pow((double)u[0].ScreenAnchor.X - layout.Anchor.X, 2)
+            + Math.Pow((double)u[0].ScreenAnchor.Y - layout.Anchor.Y, 2)).ThenBy(u => (uint)u[0].Owner);
+
+    private static bool Whole(Layout layout, OldResult legacy, OldResult packed) => Candidates(layout).All(unit =>
     {
-        var relevant = layout.Units.Where(u => u.Any(p => layout.Bounds.Intersects(p.Bounds))).ToArray();
-        foreach (var selected in relevant.OrderBy(u => u[0].Owner == layout.Attached ? 0 : 1)
-            .ThenBy(u => Math.Pow((double)u[0].ScreenAnchor.X - layout.Anchor.X, 2)
-                + Math.Pow((double)u[0].ScreenAnchor.Y - layout.Anchor.Y, 2)).ThenBy(u => (uint)u[0].Owner))
+        bool side = Oracle.Passes(legacy, Old(unit[0]), false, layout.Camera);
+        return unit.All(p => Oracle.Passes(legacy, Old(p), false, layout.Camera) == side
+            && Oracle.Passes(packed, Old(p), true, layout.Camera) == side);
+    });
+
+    private static bool Endpoint(Layout layout, EffectOrderPiece[] unit, bool front)
+    {
+        var scalar = front ? unit.MaxBy(p => p.Depth) : unit.MinBy(p => p.Depth);
+        var ordered = unit.OrderBy(p => unchecked((int)(Oracle.Key(p.Depth, p.TileX, p.Rank) - layout.Camera))).ToArray();
+        var packedEnd = front ? ordered[^1] : ordered[0];
+        uint key = Oracle.Key(packedEnd.Depth, packedEnd.TileX, packedEnd.Rank);
+        uint moved = front ? unchecked(key + 1) : unchecked(key - 1);
+        var legacy = new OldResult((MathF.Round(scalar.Depth * 100) + (front ? 1 : -1)) / 100,
+            0, OldDecision.Adjusted);
+        var packed = new OldResult(0, moved, OldDecision.Adjusted);
+        if (front && Oracle.Window(moved, layout.Camera) >= Oracle.Window(key, layout.Camera)) return false;
+        if (unit.Any(p => Oracle.Passes(legacy, Old(p), false, layout.Camera) != front
+            || Oracle.Passes(packed, Old(p), true, layout.Camera) != front)) return false;
+        var scalarEndpoint = new OldResult(scalar.Depth, 0, OldDecision.Adjusted);
+        var keyEndpoint = new OldResult(0, key, OldDecision.Adjusted);
+        foreach (var obstacle in layout.Scenery.Where(p => layout.Bounds.Intersects(p.Bounds)))
+            if (Oracle.Passes(scalarEndpoint, Old(obstacle), false, layout.Camera) != Oracle.Passes(legacy, Old(obstacle), false, layout.Camera)
+                || Oracle.Passes(keyEndpoint, Old(obstacle), true, layout.Camera) != Oracle.Passes(packed, Old(obstacle), true, layout.Camera)) return false;
+        return Whole(layout, legacy, packed);
+    }
+
+    private static int ExpectedFeasibleOwner(Layout layout) => Candidates(layout)
+        .FirstOrDefault(unit => Endpoint(layout, unit,
+            MathF.Round(layout.Depth * 100) > MathF.Round(unit[0].Anchor * 100)))?[0].Owner ?? 0;
+
+    private static bool AnyIntactPlacement(Layout layout)
+    {
+        var original = new OldResult(layout.Depth, Oracle.Key(layout.Depth, layout.TileX, 7), OldDecision.Unchanged);
+        if (Whole(layout, original, original)) return true;
+        return Candidates(layout).Any(unit => Endpoint(layout, unit, false) || Endpoint(layout, unit, true));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ExhaustiveConflictEndpointsRejectFalseImpossibleIncludingWrappedLayouts(bool gpu)
+    {
+        var bounds = new Rectangle(0, 0, 80, 140);
+        var random = new Random(0xF1681);
+        int impossible = 0, nearest = 0, intact = 0;
+        for (int sample = 0; sample < 192; sample++)
         {
-            var pieces = selected.Select(Old).ToArray();
-            var scenery = layout.Scenery.Select(Old).ToArray();
-            var legacy = Oracle.Resolve(layout.Bounds, layout.Depth, layout.TileX, pieces, scenery, true, false, layout.Camera);
-            var packed = Oracle.Resolve(layout.Bounds, layout.Depth, layout.TileX, pieces, scenery, true, true, layout.Camera);
-            if (legacy.Decision == OldDecision.ClampBlocked || packed.Decision == OldDecision.ClampBlocked) continue;
-            legacy = legacy with { Decision = OldDecision.Adjusted };
-            packed = packed with { Decision = OldDecision.Adjusted };
-            bool whole = true;
-            foreach (var unit in relevant)
+            float shift = sample % 3 == 0 ? -202 : 0;
+            int count = random.Next(2, 9);
+            var units = Enumerable.Range(1, count).Select(owner => new[]
             {
-                bool front = Oracle.Passes(legacy, Old(unit[0]), false, layout.Camera);
-                foreach (var part in unit)
-                    whole &= Oracle.Passes(legacy, Old(part), false, layout.Camera) == front
-                        && Oracle.Passes(packed, Old(part), true, layout.Camera) == front;
+                new EffectOrderPiece(bounds, shift + (owner == count ? 199 : 200), 100, 7,
+                    owner, shift + (owner == count ? 198 : 203), new Point(owner, 0)),
+                new EffectOrderPiece(bounds, shift + (owner == count ? 201 : 202), 100, 7,
+                    owner, shift + (owner == count ? 198 : 203), new Point(owner, 0))
+            }).ToArray();
+            if (sample % 4 == 2)
+                units[0] = units[0].Select(p => p with { Anchor = shift + 198, Depth = p.Depth + 3 }).ToArray();
+            EffectOrderPiece[] scenery = sample % 4 == 1 ?
+            [
+                new(bounds, shift + 199, 100, 7, 0, 0),
+                new(bounds, shift + 202.01f, 100, 7, 0, 0),
+                new(bounds, shift + 202, 101, 0, 0, 0)
+            ] : [];
+            var layout = new Layout(bounds, shift + 201.5f, 100, units, scenery, 0, 1, default);
+            var strips = units.SelectMany(u => u).ToArray();
+            var frozen = Oracle.Resolve(bounds, layout.Depth, 100, strips.Select(Old).ToArray(),
+                scenery.Select(Old).ToArray(), true, gpu, 0);
+            if (frozen.Decision != OldDecision.MultiMobileConflict) continue;
+            var result = EffectMobileOrder.Resolve(bounds, layout.Depth, 100, strips, scenery, true, gpu, 0, 1);
+            int feasible = ExpectedFeasibleOwner(layout);
+            if (feasible != 0)
+            {
+                nearest++;
+                Assert.Equal(EffectOrderDecision.ConflictResolvedByNearest, result.Decision);
+                Assert.Equal(feasible, result.ChosenMobile);
             }
-            if (whole) return selected[0].Owner;
+            else if (AnyIntactPlacement(layout))
+            {
+                intact++;
+                Assert.Equal(EffectOrderDecision.ConflictResolvedIntact, result.Decision);
+            }
+            else
+            {
+                impossible++;
+                Assert.Equal(EffectOrderDecision.ConflictImpossible, result.Decision);
+            }
         }
-        return 0;
+        Assert.True(nearest > 0 && intact > 0 && impossible > 0,
+            $"nearest={nearest} intact={intact} impossible={impossible}");
     }
 
     private static void AssertContiguousOwners(EffectOrderPiece[] pieces)

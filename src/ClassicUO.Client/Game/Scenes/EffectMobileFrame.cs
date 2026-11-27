@@ -244,7 +244,7 @@ internal sealed class EffectMobileFrame
     {
         if (!enabled) return EffectMobileOrder.Resolve(bounds, depth, x, default, default, false, gpu, CameraKey);
         Query(bounds, out var strips, out var scenery);
-        return EffectMobileOrder.Resolve(bounds, depth, x, strips, scenery, true, gpu, CameraKey, anchoredOwner, effectAnchor);
+        return EffectMobileOrder.Resolve(bounds, depth, x, strips, scenery, true, gpu, CameraKey, anchoredOwner, effectAnchor, _orderQuery.ConflictIndex);
     }
 
     internal void Query(Rectangle bounds, out ReadOnlySpan<EffectOrderPiece> strips, out ReadOnlySpan<EffectOrderPiece> scenery)
@@ -260,6 +260,8 @@ internal sealed class EffectMobileFrame
         strips = _orderQuery.Strips;
         scenery = _orderQuery.Scenery;
     }
+
+    internal ReadOnlySpan<EffectOrderPiece> OwnerPieces(int owner) => _orderQuery.OwnerPieces(owner, Strips);
 
     private bool Boundary(float depth)
     {

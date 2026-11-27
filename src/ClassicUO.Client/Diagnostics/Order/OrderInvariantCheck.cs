@@ -63,12 +63,13 @@ internal static partial class OrderInvariantCheck
         {
             Mobile mobile = frame.Mobiles[mobileIndex];
             int owner = unchecked((int)mobile.Serial);
-            OrderVerdict verdict = OrderInvariantRules.Evaluate(strips, owner, bounds, result, gpu, frame.CameraKey);
+            var ownerPieces = frame.OwnerPieces(owner);
+            OrderVerdict verdict = OrderInvariantRules.Evaluate(ownerPieces, owner, bounds, result, gpu, frame.CameraKey);
             if (verdict == OrderVerdict.Disjoint) continue;
-            OrderVerdict other = OrderInvariantRules.Evaluate(strips, owner, bounds, opposite, lightning ? false : !gpu, frame.CameraKey);
+            OrderVerdict other = OrderInvariantRules.Evaluate(ownerPieces, owner, bounds, opposite, lightning ? false : !gpu, frame.CameraKey);
             int crossings = chosenCrossings >= 0 ? chosenCrossings
                 : OrderInvariantRules.Crossings(strips, scenery, owner, bounds, original, result, gpu, frame.CameraKey);
-            bool parity = !lightning && OrderInvariantRules.ParityMismatch(strips, owner, bounds, result, opposite, gpu, frame.CameraKey);
+            bool parity = !lightning && OrderInvariantRules.ParityMismatch(ownerPieces, owner, bounds, result, opposite, gpu, frame.CameraKey);
             Item mount = mobile.FindItemByLayer(Layer.Mount);
             int mountId = mount?.Graphic ?? 0;
             int body = Body(mobile, mountId);
@@ -108,7 +109,7 @@ internal static partial class OrderInvariantCheck
                 ref readonly Counts c = ref _counts[_summaryCursor];
                 _summaryCursor = (_summaryCursor + 1) % _counts.Length;
                 if (c.Used)
-{
+                {
                     written++;
                     Log.Info($"[order-check-summary] renderer={(c.Gpu ? "Gpu" : "Legacy")} switch={c.Enabled} mount={c.Mount} body={c.Body} checked={c.Checked} adjusted={c.Adjusted} conflict={c.Conflict} conflict_nearest={c.ConflictNearest} conflict_intact={c.ConflictIntact} conflict_impossible={c.Impossible} resolved_split={c.ResolvedSplit} clamp_blocked={c.Blocked} split={c.Split} crossings={c.Crossings} parity={c.Parity}");
                 }

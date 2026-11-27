@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: BSD-2-Clause
 using System;
+using System.Collections.Generic;
 using Microsoft.Xna.Framework;
 
 namespace ClassicUO.Game.Scenes;
@@ -10,6 +11,7 @@ namespace ClassicUO.Game.Scenes;
 /// </summary>
 internal sealed class EffectOrderQuery
 {
+    internal readonly EffectConflictIndex ConflictIndex = new();
     private const int BlockSize = 16;
     // Store endpoints directly: no width/height arithmetic that can overflow a union rectangle.
     private readonly record struct Bounds(int Left, int Top, int Right, int Bottom)
@@ -22,6 +24,7 @@ internal sealed class EffectOrderQuery
     }
 
     private readonly record struct Unit(int Start, int Count, Bounds Bounds);
+    private readonly Dictionary<int, (int Start, int Count)> _ownerRanges = new();
     private Unit[] _units = [];
     private Bounds[] _sceneryTree = [];
     private EffectOrderPiece[] _strips = [], _scenery = [];
@@ -42,6 +45,7 @@ internal sealed class EffectOrderQuery
         Capacity(ref _strips, strips.Length);
         Capacity(ref _scenery, scenery.Length);
         _unitCount = 0;
+        _ownerRanges.Clear();
         for (int start = 0; start < strips.Length;)
         {
             int end = start + 1;
@@ -49,6 +53,10 @@ internal sealed class EffectOrderQuery
             while (end < strips.Length && strips[end].Owner == strips[start].Owner)
                 bounds = bounds.Union(Bounds.Of(strips[end++].Bounds));
             _units[_unitCount++] = new(start, end - start, bounds);
+            int owner = strips[start].Owner;
+            // The collector emits one run per owner. Preserve exhaustive diagnostic behavior
+            // for synthetic input containing repeated disjoint runs as well.
+            if (!_ownerRanges.TryAdd(owner, (start, end - start))) _ownerRanges[owner] = (0, -1);
             start = end;
         }
         _leaves = 1;
@@ -64,12 +72,14 @@ internal sealed class EffectOrderQuery
         for (int i = _leaves - 1; i > 0; i--)
             _sceneryTree[i] = _sceneryTree[i * 2].Union(_sceneryTree[i * 2 + 1]);
         _cached = false;
+        ConflictIndex.Invalidate();
     }
 
     // Returned spans belong to this query and remain valid until the next different query/build.
     internal void Select(Rectangle bounds, ReadOnlySpan<EffectOrderPiece> strips, ReadOnlySpan<EffectOrderPiece> scenery)
     {
         if (_cached && bounds == _bounds) return;
+        ConflictIndex.Invalidate();
         _bounds = bounds;
         _cached = true;
         _stripCount = _sceneryCount = 0;
@@ -87,6 +97,12 @@ internal sealed class EffectOrderQuery
         }
         // With no mobile overlap neither resolver nor checker can consult scenery.
         if (_stripCount != 0) SelectScenery(1, bounds, scenery);
+    }
+
+    internal ReadOnlySpan<EffectOrderPiece> OwnerPieces(int owner, ReadOnlySpan<EffectOrderPiece> strips)
+    {
+        if (!_ownerRanges.TryGetValue(owner, out var range)) return default;
+        return range.Count < 0 ? strips : strips.Slice(range.Start, range.Count);
     }
 
     private void SelectScenery(int node, Rectangle bounds, ReadOnlySpan<EffectOrderPiece> scenery)
