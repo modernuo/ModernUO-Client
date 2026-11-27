@@ -506,7 +506,7 @@ namespace MUOC.Game.Scenes
         }
 
         // Returns: 0 = break (handled), 1 = continue (skip), 2 = return retValue from AddTileToRenderList
-        private int ProcessStaticLikeTail(
+        private int ProcessStaticLikeTail<TTraversal>(
             GameObject obj,
             ref StaticTiles itemData,
             bool allowSelection,
@@ -515,7 +515,7 @@ namespace MUOC.Game.Scenes
             int maxZ,
             out bool retValue,
             ChunkMesh mesh
-        )
+        ) where TTraversal : struct
         {
             retValue = false;
 
@@ -537,6 +537,15 @@ namespace MUOC.Game.Scenes
                 _walkCullY++;
                 return 1;
             }
+#if MUOC_DEVTOOLS
+            if (typeof(TTraversal) == typeof(DiagnosticTraversal) && DeviceFixture.ForcedFade(obj))
+            {
+                obj.AlphaHue = 178;
+                obj.InChunkMesh = false;
+                PushToRenderQueue(obj, true, allowSelection);
+                return 0;
+            }
+#endif
 
             // If in chunk mesh, mark visible instead of adding to render list
             if (obj.InChunkMesh && obj.MeshSpriteIndex >= 0)
@@ -876,7 +885,16 @@ namespace MUOC.Game.Scenes
             _renderLists.Add(obj, isTransparent || obj.AlphaHue != byte.MaxValue);
         }
 
-        private unsafe bool AddTileToRenderList(
+        private void AddFillTileToRenderList<TTraversal>(GameObject first, bool useObjectHandles, Chunk chunk,
+            bool full, bool zForce, bool mergeTile) where TTraversal : struct
+        {
+            // A changed Z band can reintroduce stale positions even without a camera move.
+            // It does not delegate baked objects: full/fresh fades must still visit them.
+            AddTileToRenderListCore<TTraversal>(first, useObjectHandles, GPU_WALK_MAX_Z, chunk,
+                skipBaked: !full, forcePosition: zForce || _gpuSkipEnabled || _vmWalk, single: false, mergeTile: mergeTile);
+        }
+
+        private unsafe bool AddTileToRenderListCore<TTraversal>(
             GameObject obj,
             bool useObjectHandles,
             int maxZ,
@@ -885,8 +903,11 @@ namespace MUOC.Game.Scenes
             bool forcePosition = false,
             bool single = false,
             bool mergeTile = false
-        )
+        ) where TTraversal : struct
         {
+#if MUOC_DEVTOOLS
+            CotGradientCheckHooks.WalkTile(this, obj, maxZ, chunk, skipBaked, single, mergeTile);
+#endif
             var profile = ProfileManager.CurrentProfile;
             var mesh = chunk.Mesh;
 
@@ -1103,6 +1124,14 @@ namespace MUOC.Game.Scenes
                     // Fading statics must not be drawn from the mesh GPU buffer because
                     // they write to the depth buffer and block objects underneath (mobiles, items).
                     // Instead, draw them via the CPU transparent list (rendered after mobiles).
+#if MUOC_DEVTOOLS
+                    if (typeof(TTraversal) == typeof(DiagnosticTraversal) && DeviceFixture.ForcedFade(obj))
+                    {
+                        obj.AlphaHue = 178;
+                        obj.InChunkMesh = false;
+                        meshFadingOut = true;
+                    }
+#endif
                     if (meshFadingOut)
                     {
                         PushToRenderQueue(obj, true, false);
@@ -1216,7 +1245,7 @@ namespace MUOC.Game.Scenes
                                 continue;
                             }
 
-                            int cf = ProcessStaticLikeTail(obj, ref itemData, allowSelection, screenY, ref maxObjectZ, maxZ, out bool retVal, mesh);
+                            int cf = ProcessStaticLikeTail<TTraversal>(obj, ref itemData, allowSelection, screenY, ref maxObjectZ, maxZ, out bool retVal, mesh);
                             if (cf == 1) continue;
                             if (cf == 2)
                             {
@@ -1252,7 +1281,7 @@ namespace MUOC.Game.Scenes
                                 continue;
                             }
 
-                            int cf = ProcessStaticLikeTail(obj, ref itemData, allowSelection, screenY, ref maxObjectZ, maxZ, out bool retVal, mesh);
+                            int cf = ProcessStaticLikeTail<TTraversal>(obj, ref itemData, allowSelection, screenY, ref maxObjectZ, maxZ, out bool retVal, mesh);
                             if (cf == 1) continue;
                             if (cf == 2)
                             {

@@ -30,7 +30,7 @@ namespace MUOC.Game.Scenes
     /// tables draws no mobile and no corpse (not supported for play), lightning goes to the batcher, and an effect without a
     /// state or with art the pack lacks draws nothing.
     /// </summary>
-    internal sealed class GpuWorldRenderer : ISpriteCapture, IDisposable
+    internal sealed partial class GpuWorldRenderer : ISpriteCapture, IDisposable
     {
         private const int RANK_ITEM = 6;
 
@@ -348,11 +348,16 @@ namespace MUOC.Game.Scenes
             _droppedAtBegin = DynamicDropped;
             _dynamicCount = 0;
             _object = null;
+#if MUOC_DEVTOOLS
+            // CoT ranges index this frame's dynamic span, including after teleports and art retries.
+            CotCheckDraws.Clear();
+#endif
             _geo = DepthModel.On;
             CaptureFallbacks = 0;
             UpdateWaterWobble();
 #if MUOC_DEVTOOLS
             GoldenCapture.BeginGpu();
+            DeviceFixture.BeginTrace("gpu", (_world?.Frame ?? 0) + 1);
 #endif
             ItemSpriteInput.BeginFrame();
             SpritePickTable.BeginDraw();
@@ -371,9 +376,9 @@ namespace MUOC.Game.Scenes
             _world.SetLandOverride(x, y, alpha, hidden, highlightHue, forceShow);
         }
 
-        public void StaticOverride(int x, int y, int z, ushort graphic, byte alpha, bool hidden, ushort highlightHue, bool forceShow = false)
+        public void StaticOverride(Static st, byte alpha, bool hidden, ushort highlightHue, bool forceShow = false)
         {
-            _world.SetStaticOverride(x, y, z, graphic, alpha, hidden, highlightHue, forceShow);
+            _world.SetStaticOverride(st.X, st.Y, st.Z, st.OriginalGraphic, alpha, hidden, highlightHue, forceShow, StaticMatchOrdinal(st));
         }
 
         /// <summary>Season land graphics (SeasonManager): the baked land uses the season's tiles. Rebakes on change.</summary>
@@ -593,6 +598,27 @@ namespace MUOC.Game.Scenes
                 StampLandAnchors(start, _dynamicCount - start, anchor);
             }
         }
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+        internal bool DrawObjectForTraversal<TSubmission, TTraversal>(UltimaBatcher2D batcher, GameObject obj, float depth, bool shadowOnly = false) where TSubmission : struct where TTraversal : struct
+        {
+#if MUOC_DEVTOOLS
+            if (typeof(TTraversal) == typeof(DiagnosticTraversal)) return DrawObjectDiagnostic<TSubmission>(batcher, obj, depth, shadowOnly);
+#endif
+            return SubmitObject<TSubmission>(batcher, obj, depth, shadowOnly);
+        }
+
+#if MUOC_DEVTOOLS
+        private bool DrawObjectDiagnostic<TSubmission>(UltimaBatcher2D batcher, GameObject obj, float depth, bool shadowOnly) where TSubmission : struct
+        {
+            int start = _dynamicCount;
+            try { return SubmitObject<TSubmission>(batcher, obj, depth, shadowOnly); }
+            finally
+            {
+                if (!Probe) DeviceFixture.RecordGpuObject(obj, _dynamic.AsSpan(start, _dynamicCount - start), start);
+            }
+        }
+#endif
 
         public bool DrawObject(UltimaBatcher2D batcher, GameObject obj, float depth, bool shadowOnly = false)
         {
@@ -1065,9 +1091,18 @@ namespace MUOC.Game.Scenes
             }
 
             // Replacing a baked static must keep its lane, including with effects OFF.
-            // Identical statics match in tile-list order; after eight matches every rank is seven.
+            Span<int> locals = stackalloc int[1];
+            var chunks = _world.Chunks;
+            int count = chunks.FindObject(st.X, st.Y, true, st.Z, st.OriginalGraphic, out int slot, locals, StaticMatchOrdinal(st));
+            return count > 0 ? (int)(chunks.CpuInstances(slot)[locals[0]].Depth & 7) : RANK_ITEM;
+        }
+
+        internal static int StaticMatchOrdinal(Static st)
+        {
+            // Duplicate statics retain tile-list order in the bake. A per-object override must use
+            // the same identity as its replacement's rank, rather than hiding its siblings too.
             int match = 0;
-            for (var prior = st.TPrevious; prior != null && match < 7; prior = prior.TPrevious)
+            for (var prior = st.TPrevious; prior != null; prior = prior.TPrevious)
             {
                 if (prior is Static s && s.OriginalGraphic == st.OriginalGraphic && s.Z == st.Z)
                 {
@@ -1075,10 +1110,7 @@ namespace MUOC.Game.Scenes
                 }
             }
 
-            Span<int> locals = stackalloc int[8];
-            var chunks = _world.Chunks;
-            int count = chunks.FindObject(st.X, st.Y, true, st.Z, st.OriginalGraphic, out int slot, locals);
-            return count > 0 ? (int)(chunks.CpuInstances(slot)[locals[Math.Min(match, count - 1)]].Depth & 7) : RANK_ITEM;
+            return match;
         }
 
         private static void GeoTile(ref SpriteInstance inst, GameObject obj, ref StaticTiles td) =>
@@ -1103,6 +1135,9 @@ namespace MUOC.Game.Scenes
 
             try
             {
+#if MUOC_DEVTOOLS
+                KeepBakedPageFixture();
+#endif
                 _world.RingPrefetch = Map.Map.RingPrefetch;
                 _world.Prepare(in camera);
     #if MUOC_DEVTOOLS
@@ -1138,11 +1173,17 @@ namespace MUOC.Game.Scenes
                     for (int i = 0; i < n; i++) anchors[i] = _landAnchors[_dynamicCount - 1 - i];
                 }
                 _world.DynamicCount = n;
+#if MUOC_DEVTOOLS
+                DeviceFixture.GpuTraceLimits(_dynamicCount, n);
+#endif
                 _world.LateOpaqueFirst = LateOpaqueFirst;
 
                 bool ok = streamOnly
                     ? _world.Stream<TSubmission>()
                     : _world.Render<TSubmission>(texture, (uint)target.Width, (uint)target.Height, GpuTextureFormat.SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, false);
+#if MUOC_DEVTOOLS
+                RecordBakedPageFixture(ok && !streamOnly);
+#endif
 
                 if (_world.Renderer.SubmitFailures > 0)
                 {
@@ -1305,6 +1346,10 @@ namespace MUOC.Game.Scenes
         /// caller's catch must not reach the same world again. WorldRenderer.Dispose is one-shot as well.</summary>
         private void DisposeWorld()
         {
+#if MUOC_DEVTOOLS
+            ClearBakedPageFixture();
+            ClearParityMapFixture();
+#endif
             var world = _world;
             _world = null;
             world?.Dispose();

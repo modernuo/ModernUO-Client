@@ -185,6 +185,10 @@ namespace MUOC.Game.Scenes
         private readonly List<GumpCommand> _gumpSprites = [];
         private readonly List<GumpCommand> _gumpTexts = [];
 
+#if MUOC_DEVTOOLS
+        internal void RouteDeviceEffects() => DeviceFixture.RouteEffects(_effects, _transparentObjects);
+#endif
+
         public void Clear()
         {
             _tiles.Clear();
@@ -337,6 +341,10 @@ namespace MUOC.Game.Scenes
         internal int DrawRenderLists<TSubmission>(UltimaBatcher2D batcher, sbyte maxGroundZ, List<Chunk> visibleChunks, int offsetX, int offsetY, GameScene cached)
             where TSubmission : struct
         {
+#if MUOC_DEVTOOLS
+            DeviceFixture.BeginLegacy();
+            DeviceFixture.BeginLegacyTrace(Time.Ticks, offsetX, offsetY);
+#endif
             int result = 0;
 #if MUOC_DEVTOOLS
             if (typeof(TSubmission) != typeof(OrdinarySubmission)) LandClipCheck.BeginLegacy();
@@ -354,6 +362,10 @@ namespace MUOC.Game.Scenes
 
             // Draw chunk mesh land tiles from GPU buffers with per-frame visibility
             batcher.SetWorldOffset(offsetX, offsetY);
+#if MUOC_DEVTOOLS
+            if (DeviceFixture.InstrumentLegacyTraversal) result += DrawMeshLayersDiagnostic<TSubmission>(batcher, visibleChunks, true);
+            else
+#endif
             foreach (var chunk in visibleChunks)
                 result += DrawMeshLayer<TSubmission>(batcher, chunk.Mesh.Land);
             batcher.ResetWorldOffset();
@@ -378,6 +390,10 @@ namespace MUOC.Game.Scenes
 
                 // Draw chunk mesh statics from GPU buffers with per-frame visibility
                 batcher.SetWorldOffset(offsetX, offsetY);
+#if MUOC_DEVTOOLS
+                if (DeviceFixture.InstrumentLegacyTraversal) result += DrawMeshLayersDiagnostic<TSubmission>(batcher, visibleChunks, false);
+                else
+#endif
                 foreach (var chunk in visibleChunks)
                     result += DrawMeshLayer<TSubmission>(batcher, chunk.Mesh.Statics);
                 batcher.ResetWorldOffset();
@@ -448,6 +464,10 @@ namespace MUOC.Game.Scenes
                 if (typeof(TSubmission) != typeof(OrdinarySubmission)) UltimaBatcher2D.LandQueueCheck.AbortObject();
 #endif
                 batcher.InstancedSprites = LegacyInstancedSprites.RequestFor(false);
+#if MUOC_DEVTOOLS
+                DeviceFixture.EndLegacy();
+                DeviceFixture.EndLegacyTrace();
+#endif
             }
 
             return result;
@@ -631,6 +651,14 @@ namespace MUOC.Game.Scenes
         private static int CaptureRenderList<TSubmission>(UltimaBatcher2D batcher, List<GameObject> renderList, sbyte maxGroundZ, GpuWorldRenderer gpu, GameScene cached, bool statics)
             where TSubmission : struct
         {
+#if MUOC_DEVTOOLS
+            if (DeviceFixture.Active) return CaptureRenderListCore<TSubmission, DiagnosticTraversal>(batcher, renderList, maxGroundZ, gpu, cached, statics);
+#endif
+            return CaptureRenderListCore<TSubmission, NormalTraversal>(batcher, renderList, maxGroundZ, gpu, cached, statics);
+        }
+
+        private static int CaptureRenderListCore<TSubmission, TTraversal>(UltimaBatcher2D batcher, List<GameObject> renderList, sbyte maxGroundZ, GpuWorldRenderer gpu, GameScene cached, bool statics) where TSubmission : struct where TTraversal : struct
+        {
             int done = 0;
             // FrameStats: time runs of one object kind (a clock read per object cost about 0.5 ms per frame with 20,000
             // objects in view, inflating the capture it measured)
@@ -687,7 +715,7 @@ namespace MUOC.Game.Scenes
                     FrameStats.Inc(mobile ? FrameCounter.CaptureMobiles : item ? FrameCounter.CaptureItems : FrameCounter.CaptureOther);
                 }
 
-                if (gpu.SubmitObject<TSubmission>(batcher, obj, obj.CalculateDepthZ()))
+                if (gpu.DrawObjectForTraversal<TSubmission, TTraversal>(batcher, obj, obj.CalculateDepthZ()))
                 {
                     done++;
                 }
@@ -697,6 +725,21 @@ namespace MUOC.Game.Scenes
 
             return done;
         }
+
+#if MUOC_DEVTOOLS
+        private static int DrawMeshLayersDiagnostic<TSubmission>(UltimaBatcher2D batcher, List<Chunk> chunks, bool land) where TSubmission : struct
+        {
+            int total = 0;
+            foreach (var chunk in chunks)
+            {
+                var layer = land ? chunk.Mesh.Land : chunk.Mesh.Statics;
+                int submitted = DrawMeshLayer<TSubmission>(batcher, layer);
+                if (submitted > 0) DeviceFixture.RecordLegacyMesh(layer);
+                total += submitted;
+            }
+            return total;
+        }
+#endif
 
         private static int DrawMeshLayer(UltimaBatcher2D batcher, MeshLayer layer)
             => DrawMeshLayer<OrdinarySubmission>(batcher, layer);
@@ -785,6 +828,9 @@ namespace MUOC.Game.Scenes
             List<GameObject> effects, List<GameObject> transparentObjects, sbyte maxGroundZ, GameScene cached = null)
             where TSubmission : struct
         {
+#if MUOC_DEVTOOLS
+            DeviceFixture.ApplyRouting(ref effects, ref transparentObjects);
+#endif
             if (!HasWorldEffects(effects, transparentObjects))
             {
                 return DrawWorldRenderListPass<TSubmission>(batcher, transparentObjects, maxGroundZ, null, cached);
@@ -799,11 +845,45 @@ namespace MUOC.Game.Scenes
 
         private static bool HasWorldEffects(List<GameObject> effects, List<GameObject> transparentObjects)
         {
+#if MUOC_DEVTOOLS
+            if (DeviceFixture.InstrumentLegacyTraversal) return HasWorldEffectsDiagnostic(effects, transparentObjects);
+#endif
+            return HasWorldEffectsNormal(effects, transparentObjects);
+        }
+
+        private static bool HasWorldEffectsNormal(List<GameObject> effects, List<GameObject> transparentObjects)
+        {
             if (effects.Count > 0) return true;
             foreach (var obj in transparentObjects)
+            {
                 if (obj is GameEffect) return true;
+            }
             return false;
         }
+
+#if MUOC_DEVTOOLS
+        private static bool HasWorldEffectsDiagnostic(List<GameObject> effects, List<GameObject> transparentObjects)
+        {
+#if MUOC_DEVTOOLS
+            long routeStart = DeviceFixture.RouteStart();
+            try
+            {
+#endif
+            if (effects.Count > 0) return true;
+            foreach (var obj in transparentObjects)
+            {
+#if MUOC_DEVTOOLS
+                if (DeviceFixture.Counting) DeviceFixture.Counts.ScanVisit();
+#endif
+                if (obj is GameEffect) return true;
+            }
+            return false;
+#if MUOC_DEVTOOLS
+            }
+            finally { DeviceFixture.RouteEnd(routeStart); }
+#endif
+        }
+#endif
 
         // the Legacy world's effect list (GameEffects only: Add) through EffectSpriteSink
         private static int DrawEffectRenderList(UltimaBatcher2D batcher, List<GameObject> renderList, sbyte maxGroundZ)
@@ -811,6 +891,14 @@ namespace MUOC.Game.Scenes
 
         private static int DrawEffectRenderList<TSubmission>(UltimaBatcher2D batcher, List<GameObject> renderList, sbyte maxGroundZ)
             where TSubmission : struct
+        {
+#if MUOC_DEVTOOLS
+            if (DeviceFixture.InstrumentLegacyTraversal) return DrawEffectRenderListDiagnostic<TSubmission>(batcher, renderList, maxGroundZ);
+#endif
+            return DrawEffectRenderListNormal<TSubmission>(batcher, renderList, maxGroundZ);
+        }
+
+        private static int DrawEffectRenderListNormal<TSubmission>(UltimaBatcher2D batcher, List<GameObject> renderList, sbyte maxGroundZ) where TSubmission : struct
         {
             if (renderList.Count == 0)
             {
@@ -860,6 +948,63 @@ namespace MUOC.Game.Scenes
             return done;
         }
 
+#if MUOC_DEVTOOLS
+        private static int DrawEffectRenderListDiagnostic<TSubmission>(UltimaBatcher2D batcher, List<GameObject> renderList, sbyte maxGroundZ) where TSubmission : struct
+        {
+            if (renderList.Count == 0)
+            {
+                return 0;
+            }
+
+            int done = 0;
+
+            // Blended effects add without writing world depth; later transparent objects and UI use Default again.
+            try
+            {
+                batcher.SetStencil(DepthStencilState.DepthRead);
+                foreach (var obj in renderList)
+                {
+#if MUOC_DEVTOOLS
+                    long routeStart = DeviceFixture.RouteStart();
+                    if (DeviceFixture.Counting) DeviceFixture.Counts.EffectVisit();
+                    DeviceFixture.RouteEnd(routeStart);
+#endif
+#if MUOC_DEVTOOLS
+                    if (GoldenCapture.Recording)
+                    {
+                        GoldenCapture.MarkLegacy(obj);
+                    }
+#endif
+                    int queued = UltimaBatcher2D.CollectFrameStats ? batcher.SpritesQueued : 0;
+
+#if MUOC_DEVTOOLS
+                    if (typeof(TSubmission) != typeof(OrdinarySubmission)) LandClipCheck.BeginObject(obj);
+#endif
+                    if (obj.Z <= maxGroundZ && (typeof(TSubmission) == typeof(LandSubmission)
+                        ? EffectSpriteSink.DrawLegacyLand(batcher, Unsafe.As<GameEffect>(obj), obj.CalculateDepthZ())
+                        : EffectSpriteSink.DrawLegacy<TSubmission>(batcher, Unsafe.As<GameEffect>(obj), obj.CalculateDepthZ())))
+                    {
+                        done++;
+                    }
+
+#if MUOC_DEVTOOLS
+                    if (typeof(TSubmission) != typeof(OrdinarySubmission)) LandClipCheck.EndObject();
+#endif
+                    if (UltimaBatcher2D.CollectFrameStats)
+                    {
+                        CountSprites(batcher, obj, queued);
+                    }
+                }
+            }
+            finally
+            {
+                batcher.SetStencil(DepthStencilState.Default);
+            }
+
+            return done;
+        }
+#endif
+
         // the Legacy world's lists: DrawRenderList with mobiles and items through LegacySpriteSink
         private static int DrawWorldRenderList(UltimaBatcher2D batcher, List<GameObject> renderList, sbyte maxGroundZ)
             => DrawWorldRenderListPass(batcher, renderList, maxGroundZ, null);
@@ -871,6 +1016,16 @@ namespace MUOC.Game.Scenes
         private static int DrawWorldRenderListPass<TSubmission>(UltimaBatcher2D batcher, List<GameObject> renderList,
             sbyte maxGroundZ, bool? opaquePass, GameScene cached = null, bool residentRuns = false)
             where TSubmission : struct
+        {
+#if MUOC_DEVTOOLS
+            if (DeviceFixture.InstrumentLegacyTraversal)
+                return DrawWorldRenderListDiagnostic<TSubmission>(batcher, renderList, maxGroundZ, opaquePass, cached, residentRuns);
+#endif
+            return DrawWorldRenderListNormal<TSubmission>(batcher, renderList, maxGroundZ, opaquePass, cached, residentRuns);
+        }
+
+        private static int DrawWorldRenderListNormal<TSubmission>(UltimaBatcher2D batcher, List<GameObject> renderList,
+            sbyte maxGroundZ, bool? opaquePass, GameScene cached = null, bool residentRuns = false) where TSubmission : struct
         {
             int done = 0;
             // the draws don't change the list (the List enumerator this loop used would have thrown)
@@ -972,6 +1127,135 @@ namespace MUOC.Game.Scenes
 
             return done;
         }
+
+#if MUOC_DEVTOOLS
+        private static int DrawWorldRenderListDiagnostic<TSubmission>(UltimaBatcher2D batcher, List<GameObject> renderList,
+            sbyte maxGroundZ, bool? opaquePass, GameScene cached = null, bool residentRuns = false) where TSubmission : struct
+        {
+            int done = 0;
+            // the draws don't change the list (the List enumerator this loop used would have thrown)
+            ReadOnlySpan<GameObject> list = CollectionsMarshal.AsSpan(renderList);
+
+            bool emitResidentRuns = residentRuns && cached != null && cached.HasLegacyItemRuns;
+            bool effectRun = false;
+            try
+            {
+                for (int i = 0; i <= list.Length; i++)
+                {
+                    if (emitResidentRuns) done += cached.EmitLegacyItemRuns<TSubmission>(batcher, i);
+                    if (i == list.Length) break;
+                    GameObject obj = list[i];
+#if MUOC_DEVTOOLS
+                    long routeStart = DeviceFixture.RouteStart();
+                    if (DeviceFixture.Counting)
+                    {
+                        if (DeviceFixture.LatePass) DeviceFixture.Counts.BodyVisit();
+                        else DeviceFixture.Counts.StaticVisits++;
+                    }
+#endif
+                    float depth = obj.CalculateDepthZ();
+                    bool splitStatic = opaquePass.HasValue && obj is Static st && st.HasOpaqueWorldSprite;
+                    bool opaqueMulti = opaquePass.HasValue && obj is Multi multi && multi.HasOpaqueWorldSprite;
+                    if (opaquePass == true && !splitStatic && !opaqueMulti || opaquePass == false && opaqueMulti)
+                    {
+#if MUOC_DEVTOOLS
+                        DeviceFixture.RouteEnd(routeStart);
+#endif
+                        continue;
+                    }
+#if MUOC_DEVTOOLS
+                    DeviceFixture.RouteEnd(routeStart);
+#endif
+                    LegacySpriteSink.Prefetch(list, i);
+                    // Fading/translucent effects keep their transparent-list position. Only run boundaries flush.
+                    bool effect = obj is GameEffect;
+                    if (obj.Z <= maxGroundZ && effect != effectRun)
+                    {
+                        if (effect)
+                        {
+                            effectRun = true;
+                            batcher.SetStencil(DepthStencilState.DepthRead);
+                        }
+                        else
+                        {
+                            effectRun = false;
+                            batcher.SetStencil(DepthStencilState.Default);
+                        }
+                    }
+#if MUOC_DEVTOOLS
+                    if (GoldenCapture.Recording)
+                    {
+                        GoldenCapture.MarkLegacy(obj);
+                    }
+#endif
+                    int queued = UltimaBatcher2D.CollectFrameStats ? batcher.SpritesQueued : 0;
+
+#if MUOC_DEVTOOLS
+                    if (obj is Item item && obj.Z <= maxGroundZ) cached?.LegacyItemCheckSubmit(item, residentRuns ? i : -1, false);
+#endif
+#if MUOC_DEVTOOLS
+                    if (typeof(TSubmission) != typeof(OrdinarySubmission)) LandClipCheck.BeginObject(obj);
+#endif
+                    bool drawn = false;
+#if MUOC_DEVTOOLS
+                    DeviceFixture.BeginLegacyObject(batcher, obj);
+                    try
+                    {
+#endif
+                    if (obj.Z <= maxGroundZ)
+                    {
+                        if (splitStatic)
+                        {
+                            // Shadows keep their key; preparing their unused shape would repeat the tile's Land scan.
+                            if (opaquePass == true) LegacyGeoDepth.BeginView(batcher, obj);
+                            if (typeof(TSubmission) == typeof(LandSubmission)) batcher.BeginLandAnchor(opaquePass == false ? LandSurfaceClip.ShadowCasterAnchor(obj) : LandSurfaceClip.Anchor(obj));
+                            try
+                            {
+                                drawn = ((Static)obj).DrawParts(batcher, obj.RealScreenPosition.X, obj.RealScreenPosition.Y,
+                                    depth, opaquePass == false, opaquePass == true);
+                            }
+                            finally
+                            {
+                                if (opaquePass == true) batcher.EndGeo();
+                                if (typeof(TSubmission) == typeof(LandSubmission)) batcher.EndLandAnchor();
+                            }
+                        }
+                        else
+                        {
+                            drawn = typeof(TSubmission) == typeof(LandSubmission)
+                                ? LegacySpriteSink.DrawLand(batcher, obj, depth)
+                                : LegacySpriteSink.Draw<TSubmission>(batcher, obj, depth);
+                        }
+                    }
+#if MUOC_DEVTOOLS
+                    if (typeof(TSubmission) != typeof(OrdinarySubmission)) LandClipCheck.EndObject();
+#endif
+#if MUOC_DEVTOOLS
+                    }
+                    finally { DeviceFixture.EndLegacyObject(batcher); }
+#endif
+                    if (drawn && !(splitStatic && opaquePass == true))
+                    {
+                        done++;
+                    }
+
+                    if (UltimaBatcher2D.CollectFrameStats)
+                    {
+                        CountSprites(batcher, obj, queued, !splitStatic || opaquePass == true);
+                    }
+                }
+            }
+            finally
+            {
+                if (effectRun)
+                {
+                    batcher.SetStencil(DepthStencilState.Default);
+                }
+            }
+
+            return done;
+        }
+#endif
 
         // legacy-sprite-split (FrameStats leg_spr_*): which kinds of world object the batcher's per-frame sprites come from,
         // to size a Legacy vertex cache (static kinds can be kept between frames, mobiles cannot)

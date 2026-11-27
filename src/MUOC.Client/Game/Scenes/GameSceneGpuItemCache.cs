@@ -734,7 +734,7 @@ namespace MUOC.Game.Scenes
                     {
                         if (!obj.IsDestroyed)
                         {
-                            AddTileToRenderList(obj, false, GPU_WALK_MAX_Z, chunk, true, true, true);
+                            AddTileToRenderListCore<NormalTraversal>(obj, false, GPU_WALK_MAX_Z, chunk, true, true, true);
                         }
 
                         continue;
@@ -745,7 +745,7 @@ namespace MUOC.Game.Scenes
                         if (!obj.IsDestroyed)
                         {
                             FrameStats.Inc(FrameCounter.ItemCacheFx);
-                            AddTileToRenderList(obj, false, GPU_WALK_MAX_Z, chunk, true, true, true);
+                            AddTileToRenderListCore<NormalTraversal>(obj, false, GPU_WALK_MAX_Z, chunk, true, true, true);
                         }
 
                         continue;
@@ -761,7 +761,7 @@ namespace MUOC.Game.Scenes
                             s = entry;
                         }
 
-                        AddTileToRenderList(obj, false, GPU_WALK_MAX_Z, chunk, true, true, true);
+                        AddTileToRenderListCore<NormalTraversal>(obj, false, GPU_WALK_MAX_Z, chunk, true, true, true);
                     }
                 }
 
@@ -782,7 +782,7 @@ namespace MUOC.Game.Scenes
 
                 Item item = walked.Item;
                 // object handles never show while the cache serves (GpuItemCacheBegin)
-                AddTileToRenderList(item, false, GPU_WALK_MAX_Z, chunk, true, true, true);
+                AddTileToRenderListCore<NormalTraversal>(item, false, GPU_WALK_MAX_Z, chunk, true, true, true);
             }
 
             GpuQueueCachedEntries(cache, s, e);

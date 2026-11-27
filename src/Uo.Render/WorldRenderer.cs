@@ -174,7 +174,19 @@ public sealed unsafe partial class WorldRenderer : IDisposable
 
     /// <summary>External device mode: renders with the host's SDL_GPUDevice (FNA3D's), into a target passed to each
     /// <see cref="Render(IntPtr, uint, uint, SDL_GPUTextureFormat, bool)"/>. Owns its renderer resources and workers.</summary>
+#if MUOC_DEVTOOLS
     public static WorldRenderer CreateExternal(IntPtr device, SDL_GPUTextureFormat colorFormat, PackSet pack, WorldOptions o)
+    {
+        if (Diagnostics.DevicePageFault.Construction?.Remaining > 0)
+            return Diagnostics.DevicePageFault.Construction.Exercise(() => CreateExternalCore(device, colorFormat, pack, o),
+                Diagnostics.DevicePageFault.ConstructionBoundary);
+        return CreateExternalCore(device, colorFormat, pack, o);
+    }
+
+    static WorldRenderer CreateExternalCore(IntPtr device, SDL_GPUTextureFormat colorFormat, PackSet pack, WorldOptions o)
+#else
+    public static WorldRenderer CreateExternal(IntPtr device, SDL_GPUTextureFormat colorFormat, PackSet pack, WorldOptions o)
+#endif
     {
         var r = Renderer.CreateExternal(device, colorFormat, pack, o.InstanceCapacity, o.MaxVisibleChunks, o.MaxTranslucent, o.OverrideSlots);
         WorkerPool workers = null;
@@ -187,6 +199,9 @@ public sealed unsafe partial class WorldRenderer : IDisposable
         {
             workers?.Dispose();
             r.Dispose();
+#if MUOC_DEVTOOLS
+            Diagnostics.DevicePageFault.Workers("renderer-rollback-complete", 0);
+#endif
             throw;
         }
     }
@@ -206,7 +221,14 @@ public sealed unsafe partial class WorldRenderer : IDisposable
                 o.ArtSteadyBytes, o.ArtReserveBytes, o.ArtSafetyEnabled);
             if (pack.AnimIndexed && o.AnimLayers > 0)
                 AnimPages = new PageResidency(renderer.Device, pack.AnimPagePaths, pack.AnimFormat, pack.AnimPageSize, pack.AnimPageMips, workers, o.AnimLayers,
-                    Math.Max(4, o.PageBudget * 4), Math.Max(4, o.PageBudget * 4), false, o.AnimLayersMax);
+                    Math.Max(4, o.PageBudget * 4), Math.Max(4, o.PageBudget * 4), false, o.AnimLayersMax
+#if MUOC_DEVTOOLS
+                    , diagnosticSource: "anim"
+#endif
+                    );
+#if MUOC_DEVTOOLS
+            Diagnostics.DevicePageFault.ConstructionCheckpoint();
+#endif
             _instanceMax = Math.Max(renderer.InstanceCapacity, o.InstanceCapacityMax);
             Chunks = new ChunkStore(pack, workers, o.InstanceCapacity);
             _table = new ChunkDraw[renderer.ChunkTableCapacity];
@@ -225,6 +247,9 @@ public sealed unsafe partial class WorldRenderer : IDisposable
         {
             // No jobs have been dispatched before Prepare; partially constructed residencies own only idle resources.
             Teardown.Run("world creation rollback", AnimPages != null ? AnimPages.Dispose : null, Pages != null ? Pages.Dispose : null);
+#if MUOC_DEVTOOLS
+            Diagnostics.DevicePageFault.Workers("renderer-construction-failed", workers?.InFlight ?? 0);
+#endif
             throw;
         }
     }
@@ -529,9 +554,10 @@ public sealed unsafe partial class WorldRenderer : IDisposable
     public void SetLandOverride(int x, int y, int alpha = -1, bool hidden = false, ushort highlightHue = 0, bool forceShow = false)
         => AddOverride(x, y, 0, 0, false, alpha, hidden, highlightHue, forceShow);
 
-    /// <summary>Overrides the statics at (x, y) with this graphic and z (z = int.MinValue: any z) this frame.</summary>
-    public void SetStaticOverride(int x, int y, int z, ushort graphic, int alpha = -1, bool hidden = false, ushort highlightHue = 0, bool forceShow = false)
-        => AddOverride(x, y, z, graphic, true, alpha, hidden, highlightHue, forceShow);
+    /// <summary>Overrides the statics at (x, y) with this graphic and z (z = int.MinValue: any z) this frame.
+    /// A nonnegative matchOrdinal selects one duplicate in baked order; -1 selects all matches.</summary>
+    public void SetStaticOverride(int x, int y, int z, ushort graphic, int alpha = -1, bool hidden = false, ushort highlightHue = 0, bool forceShow = false, int matchOrdinal = -1)
+        => AddOverride(x, y, z, graphic, true, alpha, hidden, highlightHue, forceShow, matchOrdinal);
 
     /// <summary>ClassicUO's roof and max-Z hiding for this frame, tested per baked instance in the shader: land with
     /// z &gt; <paramref name="maxGroundZ"/>, statics with z &gt;= <paramref name="maxZ"/>, and roofs when
@@ -660,7 +686,7 @@ public sealed unsafe partial class WorldRenderer : IDisposable
         return CotGradient.BakedEligible(inst, _cotZ, _maxZ, (_zFlags & 2) != 0, _cotGradient);
     }
 
-    void AddOverride(int x, int y, int z, int graphic, bool isStatic, int alpha, bool hidden, ushort highlightHue, bool forceShow)
+    void AddOverride(int x, int y, int z, int graphic, bool isStatic, int alpha, bool hidden, ushort highlightHue, bool forceShow, int matchOrdinal = -1)
     {
         bool keep = alpha < 0;
         if (keep && !hidden && highlightHue == 0 && !forceShow) return;
@@ -668,7 +694,7 @@ public sealed unsafe partial class WorldRenderer : IDisposable
         uint flags = (hidden || a == 0 ? OverrideEntry.Hidden : 0) | (highlightHue != 0 ? OverrideEntry.Highlight : 0)
             | (forceShow ? OverrideEntry.ForceShow : 0) | (keep ? OverrideEntry.KeepAlpha : 0);
         uint hueRow = highlightHue != 0 ? (uint)(highlightHue - 1) : 0;
-        _pending.Add(new PendingOverrideQueue.Entry { X = x, Y = y, Z = z, Graphic = graphic, IsStatic = isStatic, Value = a | flags << 8 | hueRow << 16 });
+        _pending.Add(new PendingOverrideQueue.Entry { X = x, Y = y, Z = z, Graphic = graphic, IsStatic = isStatic, MatchOrdinal1 = matchOrdinal + 1, Value = a | flags << 8 | hueRow << 16 });
     }
 
     /// <summary>A baked instance's alpha under an override value (sprite.hlsl: the override's alpha replaces the baked one
@@ -751,6 +777,9 @@ public sealed unsafe partial class WorldRenderer : IDisposable
     Renderer.FrameInput BuildFrame()
     {
         if (!_prepared) throw new InvalidOperationException("Prepare before Render");
+#if MUOC_DEVTOOLS
+        CotSubmissionCheck.CaptureAvailability(this);
+#endif
         long diagBuild = RenderDiagnostics.Stamp();
         int chunkCount = _chunkCount, instances = _instances;
         _transCount = 0;
@@ -812,7 +841,7 @@ public sealed unsafe partial class WorldRenderer : IDisposable
         for (int p = 0; p < _pending.Count; p++)
         {
             ref readonly var po = ref _pending[p];
-            int n = Chunks.FindObject(po.X, po.Y, po.IsStatic, po.Z, po.Graphic, out int slot, locals);
+            int n = Chunks.FindObject(po.X, po.Y, po.IsStatic, po.Z, po.Graphic, out int slot, locals, po.MatchOrdinal1 - 1);
             if (n == 0) { OverridesMissed++; continue; }
             var cpu = Chunks.CpuInstances(slot);
             int first = Chunks.FirstInstance(slot);
@@ -1028,6 +1057,24 @@ public sealed unsafe partial class WorldRenderer : IDisposable
         return 0;
     }
 
+#if MUOC_DEVTOOLS
+    public uint DeviceOverride(uint instance, out bool found) => FindOverride(instance, (uint)(_ovTable.Length - 1), out found);
+    public uint DeviceCameraKey => BakeJob.CameraDepthKey((float)(_cy / 22.0));
+    public bool DeviceIntersectsView(in SpriteInstance instance) => instance.Width > 0 && instance.Height > 0
+        && instance.X < _view.X1 && instance.X + instance.Width > _view.X0
+        && instance.Y < _view.Y1 && instance.Y + instance.Height > _view.Y0;
+    public bool DeviceBakedInstanceVisible(uint instance)
+    {
+        for (int i = 0; i < _chunkCount; i++)
+        {
+            uint count = (i + 1 < _chunkCount ? _table[i + 1].Prefix : (uint)_instances) - _table[i].Prefix;
+            if (instance >= _table[i].First && instance - _table[i].First < count) return true;
+        }
+        return false;
+    }
+    public Action<WorldRenderer, bool> DeviceSubmission { get; set; }
+#endif
+
     bool InsertOverride(uint gi, uint value, uint mask)
     {
         uint h = OverrideEntry.Hash(gi);
@@ -1065,6 +1112,7 @@ public sealed unsafe partial class WorldRenderer : IDisposable
     {
 #if MUOC_DEVTOOLS
         CotSubmissionCheck.Observe(this, in fi, ok);
+        DeviceSubmission?.Invoke(this, ok && !fi.StreamOnly && !fi.Hold && !Pages.ArtHeld);
 #endif
         for (int i = 0; i < _ovUsedCount; i++) _ovTable[_ovUsed[i]] = default;
         _ovUsedCount = 0;

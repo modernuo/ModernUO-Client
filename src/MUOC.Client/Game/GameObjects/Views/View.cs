@@ -99,7 +99,11 @@ namespace MUOC.Game.GameObjects
                 // Northwest
             }
 
-            return (x + y) + (127 + z) * 0.01f;
+            float result = (x + y) + (127 + z) * 0.01f;
+#if MUOC_DEVTOOLS
+            if (MUOC.Game.Scenes.DeviceFixture.Active) result = MUOC.Game.Scenes.DeviceFixture.Depth(this, result);
+#endif
+            return result;
         }
 
         public Rectangle GetOnScreenRectangle()

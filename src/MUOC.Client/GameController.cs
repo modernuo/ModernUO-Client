@@ -781,6 +781,7 @@ namespace MUOC
         protected override void Update(GameTime gameTime)
         {
 #if MUOC_DEVTOOLS
+            DevTools.TransitionTelemetry.Update();
             if (Diagnostics.On) Diagnostics.Update();
 #endif
             RenderInfoCheck();
@@ -1167,6 +1168,9 @@ namespace MUOC
 
         protected override void Draw(GameTime gameTime)
         {
+#if MUOC_DEVTOOLS
+            DevTools.TransitionTelemetry.BeginDraw();
+#endif
             _drawStartTs = Stopwatch.GetTimestamp();
             if (LoopStats.On) LoopStats.NoteDraw();
             bool assetFallback = AssetWake.FallbackTick != long.MaxValue && Time.Ticks >= AssetWake.FallbackTick;
@@ -1300,6 +1304,7 @@ namespace MUOC
             FrameStats.Set(FrameCounter.UiBorderBakePx, (int)Math.Min(int.MaxValue, _renderTargets.BorderBakeState.BakedPixels - bakedBefore));
             FrameStats.End(FramePhase.Composite);
 #if MUOC_DEVTOOLS
+            DevTools.TransitionTelemetry.Composed(_renderTargets, GraphicsDevice);
             Game.Scenes.LightFrameLog.AfterComposite(GraphicsDevice, _renderTargets, GraphicManager.PreferredBackBufferWidth, GraphicManager.PreferredBackBufferHeight);
             if (Scene is Game.Scenes.GameScene geomScene)
             {
@@ -1342,6 +1347,9 @@ namespace MUOC
                 base.EndDraw();
             }
 
+#if MUOC_DEVTOOLS
+            DevTools.TransitionTelemetry.Presented(this, _renderTargets);
+#endif
             GpuDeviceLost.AfterPresent();
             EndPresentedChange();
             _totalFrames++;

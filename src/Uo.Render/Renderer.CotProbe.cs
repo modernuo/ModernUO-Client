@@ -12,6 +12,14 @@ public struct CotProbeInput
     public float AnchorX, AnchorY, PadX, PadY;
 }
 
+// Raw probe I/O boundary for device-free diagnostics. Selection and expected snapshots stay in Run.
+public interface ICotProbeTransport
+{
+    bool Pending { get; }
+    bool Submit(ReadOnlySpan<CotProbeInput> inputs, FrameUniforms uniforms, long generation);
+    bool TryRead(Span<byte> rgba, out long generation, out int count);
+}
+
 public sealed unsafe partial class Renderer
 {
     public const int CotProbeWidth = 8192, CotProbeRows = 4;
@@ -19,6 +27,9 @@ public sealed unsafe partial class Renderer
     IntPtr _cotProbeVs, _cotProbePs, _cotProbePipe, _cotProbeBuffer, _cotProbeUpload, _cotProbeDownload, _cotProbeTexture, _cotProbeFence;
     long _cotProbeGeneration;
     int _cotProbeCount;
+
+    public ICotProbeTransport CotProbeTransport;
+    public bool CotProbePending => CotProbeTransport?.Pending ?? (_cotProbeFence != IntPtr.Zero);
 
     void EnsureCotProbe()
     {
@@ -54,6 +65,7 @@ public sealed unsafe partial class Renderer
     /// <summary>Never waits on the GPU; the caller retains expected values until this generation retires.</summary>
     public bool TryReadCotProbe(Span<byte> rgba, out long generation, out int count)
     {
+        if (CotProbeTransport != null) return CotProbeTransport.TryRead(rgba, out generation, out count);
         generation = _cotProbeGeneration;
         count = _cotProbeCount;
         if (_cotProbeFence == IntPtr.Zero || !SDL_QueryGPUFence(Device, _cotProbeFence)) return false;
@@ -68,6 +80,7 @@ public sealed unsafe partial class Renderer
 
     public bool SubmitCotProbe(ReadOnlySpan<CotProbeInput> inputs, FrameUniforms uniforms, long generation)
     {
+        if (CotProbeTransport != null) return CotProbeTransport.Submit(inputs, uniforms, generation);
         if (_cotProbeFence != IntPtr.Zero || inputs.Length == 0) return false;
         if (inputs.Length > CotProbeCapacity) throw new ArgumentOutOfRangeException(nameof(inputs));
         EnsureCotProbe();

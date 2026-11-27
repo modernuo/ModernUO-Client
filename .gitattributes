@@ -64,6 +64,8 @@
 
 # Patch files must keep LF so git apply works on every platform.
 *.patch text eol=lf
+# Unified diff context prefixes upstream tabs and blank lines with a space.
+tools/fna3d/device-allocation-fault.patch -whitespace
 
 # Vendored sources stay byte-identical to upstream (checked by sha256); shell scripts keep LF for Linux/macOS.
 external/dr_libs/** -text

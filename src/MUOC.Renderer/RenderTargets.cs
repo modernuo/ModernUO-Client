@@ -27,6 +27,14 @@ namespace MUOC.Renderer
         public int WorldTargetsVersion { get; private set; }
         public string LastCandidateError { get; private set; }
         public long WorldCandidateBytes { get; private set; }
+#if MUOC_DEVTOOLS
+        private static readonly bool CandidateTelemetry = !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("MUOC_TRANSITION_TELEMETRY"));
+        public long DiagnosticCandidateGeneration { get; private set; }
+        public int DiagnosticCandidateWidth { get; private set; }
+        public int DiagnosticCandidateHeight { get; private set; }
+        public Action<int, int, int, int> DiagnosticCandidateResize { get; set; }
+        public Action<string, long, long> DiagnosticCandidateEvent { get; set; }
+#endif
 
         private RenderGeometry _geometry;
 
@@ -90,6 +98,9 @@ namespace MUOC.Renderer
             }
             if (_candidateWorld != null && (_candidateWorld.Width != geometry.WorldWidth || _candidateWorld.Height != geometry.WorldHeight))
             {
+#if MUOC_DEVTOOLS
+                DiagnosticCandidateResize?.Invoke(_candidateWorld.Width, _candidateWorld.Height, geometry.WorldWidth, geometry.WorldHeight);
+#endif
                 CancelWorldCandidate();
                 HasCompleteWorld = false;
                 WorldLoading = true;
@@ -112,14 +123,20 @@ namespace MUOC.Renderer
             {
                 renderTarget?.Dispose();
 
+                DepthFormat depth = pp.DepthStencilFormat;
+                int samples = pp.MultiSampleCount;
+#if MUOC_DEVTOOLS
+                Diagnostics.NativeAttachmentFault.Parameters(ref depth, ref samples);
+#endif
+
                 renderTarget = new RenderTarget2D(
                     graphicsDevice,
                     width,
                     height,
                     false,
                     pp.BackBufferFormat,
-                    pp.DepthStencilFormat,
-                    pp.MultiSampleCount,
+                    depth,
+                    samples,
                     targetUsage
                     );
             }
@@ -129,6 +146,17 @@ namespace MUOC.Renderer
         public bool TryBeginWorldCandidate(GraphicsDevice device)
         {
             if (_candidateBound) throw new InvalidOperationException("world candidate already bound");
+#if MUOC_DEVTOOLS
+            if (CandidateTelemetry)
+            {
+                if (_candidateWorld == null || _candidateLight == null) DiagnosticCandidateGeneration++;
+                DiagnosticCandidateWidth = _geometry.WorldWidth;
+                DiagnosticCandidateHeight = _geometry.WorldHeight;
+            }
+#endif
+#if MUOC_DEVTOOLS
+            using var nativeFault = Diagnostics.NativeAttachmentFault.BeginAttempt();
+#endif
             try
             {
                 using var allocation = FnaResourceAllocation.Begin();
@@ -139,6 +167,10 @@ namespace MUOC.Renderer
             }
             catch (Exception ex)
             {
+#if MUOC_DEVTOOLS
+                DiagnosticCandidateEvent?.Invoke("candidate-allocation-failed", DiagnosticCandidateGeneration,
+                    ((long)_geometry.WorldWidth << 32) | (uint)_geometry.WorldHeight);
+#endif
                 LastCandidateError = ex.Message;
                 _candidateWorld?.Dispose(); _candidateLight?.Dispose();
                 _candidateWorld = _candidateLight = null;
@@ -154,6 +186,10 @@ namespace MUOC.Renderer
             _worldRenderTarget = _candidateWorld; _lightRenderTarget = _candidateLight;
             _candidateWorld = _candidateLight = null;
             _candidateBound = true;
+#if MUOC_DEVTOOLS
+            DiagnosticCandidateEvent?.Invoke("candidate-begin", DiagnosticCandidateGeneration,
+                ((long)_worldRenderTarget.Width << 32) | (uint)_worldRenderTarget.Height);
+#endif
             return true;
         }
 
@@ -161,6 +197,10 @@ namespace MUOC.Renderer
         {
             if (!_candidateBound) return;
             _candidateBound = false;
+#if MUOC_DEVTOOLS
+            DiagnosticCandidateEvent?.Invoke(complete ? "candidate-committed" : "candidate-rejected", DiagnosticCandidateGeneration,
+                ((long)_worldRenderTarget.Width << 32) | (uint)_worldRenderTarget.Height);
+#endif
             if (complete)
             {
                 _savedWorld?.Dispose(); _savedLight?.Dispose();

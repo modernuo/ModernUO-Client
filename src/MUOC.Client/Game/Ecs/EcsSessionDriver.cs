@@ -127,6 +127,9 @@ namespace MUOC.Game
 
         private void Update(World world)
         {
+            MUOC.DevTools.DeviceAnimationFixture.CheckLifetime(world);
+            MUOC.DevTools.DeviceEquipmentFixture.CheckLifetime(world);
+            Scenes.DeviceFixture.CheckLifetime(world);
             PlayerMobile player = world.Player;
 
             if (_logoutAt != 0)
@@ -289,6 +292,18 @@ namespace MUOC.Game
                 return true;
             }
 
+            if (cmd.StartsWith("devicebarrier:", StringComparison.Ordinal) || cmd == "devicebarrier")
+            {
+                string stage = cmd == "devicebarrier" ? arg : cmd.Substring("devicebarrier:".Length);
+                if (!MUOC.DevTools.DeviceAdapterControl.Poll(stage))
+                {
+                    _pc--;
+                    _retryLine = true;
+                    _waitUntil = Time.Ticks + TargetCursorPollMs;
+                    return true;
+                }
+                return false;
+            }
             if (ExecuteUiDirty(world, cmd, args)) return true;
             if (ExecuteGeometry(cmd, args)) return true;
             if (ExecuteSetting(cmd, args)) return true;
@@ -378,6 +393,26 @@ namespace MUOC.Game
 
                 case "ordercheck":
                     MUOC.OrderDiagnostics.OrderInvariantCheck.Pose(args);
+                    return true;
+
+                case "devicefixture":
+                    Scenes.DeviceFixture.Install(world, args);
+                    return true;
+
+                case "deviceequipment":
+                    ExecuteDeviceEquipment(world, args);
+                    return true;
+
+                case "deviceanim":
+                    if (args.Length != 1) throw new ArgumentException("deviceanim auto | next | first | restore");
+                    switch (args[0])
+                    {
+                        case "auto": MUOC.DevTools.DeviceAnimationFixture.Install(world); break;
+                        case "next": MUOC.DevTools.DeviceAnimationFixture.Next(false); break;
+                        case "first": MUOC.DevTools.DeviceAnimationFixture.Next(true); break;
+                        case "restore": MUOC.DevTools.DeviceAnimationFixture.Restore(true); break;
+                        default: throw new ArgumentException("Unknown animation fixture command");
+                    }
                     return true;
 
                 // mount: logs whether the player and the mobiles within 8 tiles ride, from the Mobile and from the ECS slots
@@ -1642,12 +1677,14 @@ namespace MUOC.Game
                 }
                 else
                 {
+                    Scenes.DeviceFixture.Clear();
                     _driver.ReleaseMouse(); // disconnected: the driver no longer advances, so its cursor must not stay
                 }
             }
 
             public override void Dispose()
             {
+                Scenes.DeviceFixture.Clear();
                 _driver.ReleaseMouse();
                 base.Dispose();
             }

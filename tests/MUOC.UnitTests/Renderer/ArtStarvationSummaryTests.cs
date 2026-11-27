@@ -15,12 +15,21 @@ public class ArtStarvationSummaryTests
     const BindingFlags Static = BindingFlags.NonPublic | BindingFlags.Static;
     static void Set(string name, object value) => Checker.GetField(name, Static)!.SetValue(null, value);
 
+    static PageResidency CreateResidency()
+    {
+        var pages = (PageResidency)RuntimeHelpers.GetUninitializedObject(typeof(PageResidency));
+        // Initialize the new CPU readback collection without constructing a native device.
+        var downloads = typeof(PageResidency).GetField("_mipDownloads", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        downloads.SetValue(pages, Activator.CreateInstance(downloads.FieldType));
+        return pages;
+    }
+
     [Theory]
     [InlineData(1, 0)]
     [InlineData(7, 3)]
     public void ShortObservedOwnerFlushesCountsOnDisposeExactlyOnce(long observations, long mismatches)
     {
-        var pages = (PageResidency)RuntimeHelpers.GetUninitializedObject(typeof(PageResidency));
+        var pages = CreateResidency();
         // The checker already observed these frames; no native device is needed to retire the owner.
         Set("_owner", pages);
         Set("_frames", observations);
@@ -45,8 +54,8 @@ public class ArtStarvationSummaryTests
     [Fact]
     public void OwnerChangeFlushesPreviousCountsAndStartsFreshCoverage()
     {
-        var previousOwner = (PageResidency)RuntimeHelpers.GetUninitializedObject(typeof(PageResidency));
-        var nextOwner = (PageResidency)RuntimeHelpers.GetUninitializedObject(typeof(PageResidency));
+        var previousOwner = CreateResidency();
+        var nextOwner = CreateResidency();
         Set("_owner", previousOwner);
         Set("_frames", 4L);
         Set("_mismatches", 2L);
@@ -71,7 +80,7 @@ public class ArtStarvationSummaryTests
     [Fact]
     public void UnobservedOwnerDoesNotInventCoverageOnDispose()
     {
-        var pages = (PageResidency)RuntimeHelpers.GetUninitializedObject(typeof(PageResidency));
+        var pages = CreateResidency();
         var previous = Console.Error;
         using var output = new StringWriter();
         try

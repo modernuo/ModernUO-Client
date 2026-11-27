@@ -160,7 +160,7 @@ namespace MUOC.Game.Scenes
                 case Static st:
                     if (!st.AllowedToDraw)
                     {
-                        _gpuWorld.StaticOverride(st.X, st.Y, st.Z, st.OriginalGraphic, 255, true, 0);
+                        _gpuWorld.StaticOverride(st, 255, true, 0);
                     }
                     else if (st.InChunkMesh)
                     {
@@ -224,7 +224,7 @@ namespace MUOC.Game.Scenes
                 }
                 else if (obj is Static st && !GpuStaticZHidden(st) && GpuStaticVisible(st))
                 {
-                    _gpuWorld.StaticOverride(st.X, st.Y, st.Z, st.OriginalGraphic, 255, true, 0);
+                    _gpuWorld.StaticOverride(st, 255, true, 0);
                 }
             }
         }
@@ -264,7 +264,7 @@ namespace MUOC.Game.Scenes
 
         private void GpuReplaceStatic(Static st)
         {
-            _gpuWorld.StaticOverride(st.X, st.Y, st.Z, st.OriginalGraphic, 255, true, 0);
+            _gpuWorld.StaticOverride(st, 255, true, 0);
             _gpuStatics.Add(st);
             _gpuStaticsShadowOnly.Add(false);
         }
@@ -281,7 +281,7 @@ namespace MUOC.Game.Scenes
             byte bakedAlpha = (byte)Uo.Render.CotGradient.BaseAlpha(GpuBakedAlpha(st), gradient);
             if (alpha != bakedAlpha || force)
             {
-                _gpuWorld.StaticOverride(st.X, st.Y, st.Z, st.OriginalGraphic, alpha, false, 0, force);
+                _gpuWorld.StaticOverride(st, alpha, false, 0, force);
             }
         }
 
@@ -325,7 +325,7 @@ namespace MUOC.Game.Scenes
             {
                 if (_gpuFoliage[i].AlphaHue == 0 && !GpuGradientEligible(_gpuFoliage[i]))
                 {
-                    _gpuWorld.StaticOverride(_gpuFoliage[i].X, _gpuFoliage[i].Y, _gpuFoliage[i].Z, _gpuFoliage[i].OriginalGraphic, 255, true, 0);
+                    _gpuWorld.StaticOverride(_gpuFoliage[i], 255, true, 0);
                 }
                 else
                 {
@@ -341,7 +341,7 @@ namespace MUOC.Game.Scenes
                 }
                 else if (sel is Static st && (_gpuStatics.IndexOf(st) is int i && (i < 0 || _gpuStaticsShadowOnly[i])))
                 {
-                    _gpuWorld.StaticOverride(st.X, st.Y, st.Z, st.OriginalGraphic, (byte)Uo.Render.CotGradient.BaseAlpha(st.AlphaHue, GpuGradientEligible(st)), false, Constants.HIGHLIGHT_CURRENT_OBJECT_HUE, GpuStaticZHidden(st));
+                    _gpuWorld.StaticOverride(st, (byte)Uo.Render.CotGradient.BaseAlpha(st.AlphaHue, GpuGradientEligible(st)), false, Constants.HIGHLIGHT_CURRENT_OBJECT_HUE, GpuStaticZHidden(st));
                 }
             }
         }
@@ -399,15 +399,27 @@ namespace MUOC.Game.Scenes
                 gpu.SetLandFrame(requested, landActive ? _landSurface : null, _landClipInactiveReason);
                 if (requested && !landActive) LandSurfaceClip.Report(true, _landClipInactiveReason, requested);
             }
-            if (landActive) DrawWorldGpu<Uo.Render.LandSubmission>(batcher, ref matrix, renderTargets, gpu, ref hold, requested);
+            if (landActive) SelectGpuTraversal<Uo.Render.LandSubmission>(batcher, ref matrix, renderTargets, gpu, ref hold, requested);
 #if MUOC_DEVTOOLS
-            else if (LandClipCheck.Enabled) DrawWorldGpu<Uo.Render.CheckedSubmission>(batcher, ref matrix, renderTargets, gpu, ref hold, requested);
+            else if (LandClipCheck.Enabled) SelectGpuTraversal<Uo.Render.CheckedSubmission>(batcher, ref matrix, renderTargets, gpu, ref hold, requested);
 #endif
-            else DrawWorldGpu<Uo.Render.OrdinarySubmission>(batcher, ref matrix, renderTargets, gpu, ref hold, requested);
+            else SelectGpuTraversal<Uo.Render.OrdinarySubmission>(batcher, ref matrix, renderTargets, gpu, ref hold, requested);
         }
 
-        private void DrawWorldGpu<TSubmission>(UltimaBatcher2D batcher, ref Matrix matrix, RenderTargets renderTargets, GpuWorldRenderer gpu, ref bool hold, bool requested)
-            where TSubmission : struct
+        private void SelectGpuTraversal<TSubmission>(UltimaBatcher2D batcher, ref Matrix matrix, RenderTargets renderTargets, GpuWorldRenderer gpu, ref bool hold, bool requested) where TSubmission : struct
+        {
+#if MUOC_DEVTOOLS
+            if (DeviceFixture.Active)
+            {
+                DrawWorldGpu<TSubmission, DiagnosticTraversal>(batcher, ref matrix, renderTargets, gpu, ref hold, requested);
+                return;
+            }
+#endif
+            DrawWorldGpu<TSubmission, NormalTraversal>(batcher, ref matrix, renderTargets, gpu, ref hold, requested);
+        }
+
+        private void DrawWorldGpu<TSubmission, TTraversal>(UltimaBatcher2D batcher, ref Matrix matrix, RenderTargets renderTargets, GpuWorldRenderer gpu, ref bool hold, bool requested)
+            where TSubmission : struct where TTraversal : struct
         {
             long stamp = FrameStats.Stamp();
             var device = batcher.GraphicsDevice;
@@ -434,9 +446,6 @@ namespace MUOC.Game.Scenes
             _gpuStaticShadows = profile.ShadowsEnabled && profile.ShadowsStatics;
             _gpuStumps = profile.TreeToStumps;
             _gpuWaterWobble = profile.AnimatedWaterEffect;
-            Point viewMin = Camera.ScreenToWorld(Point.Zero);
-            Point viewMax = Camera.ScreenToWorld(new Point(Camera.Bounds.Width, Camera.Bounds.Height));
-            _gpuView = new Rectangle(viewMin.X, viewMin.Y, viewMax.X - viewMin.X, viewMax.Y - viewMin.Y);
             gpu.BeginFrame<TSubmission>();
 #if MUOC_DEVTOOLS
             ClipOrderCheck.BeginFrame(_world);
@@ -498,7 +507,7 @@ namespace MUOC.Game.Scenes
 
                 foreach (var multi in _gpuMeshMultis)
                 {
-                    if (multi.Z <= _maxGroundZ && gpu.SubmitObject<TSubmission>(batcher, multi, multi.CalculateDepthZ()))
+                    if (multi.Z <= _maxGroundZ && gpu.DrawObjectForTraversal<TSubmission, TTraversal>(batcher, multi, multi.CalculateDepthZ()))
                     {
                         count++;
                     }
@@ -510,7 +519,7 @@ namespace MUOC.Game.Scenes
                 {
                     var st = _gpuStatics[i];
 
-                    if (st.Z <= _maxGroundZ && gpu.SubmitObject<TSubmission>(batcher, st, st.CalculateDepthZ(), _gpuStaticsShadowOnly[i]))
+                    if (st.Z <= _maxGroundZ && gpu.DrawObjectForTraversal<TSubmission, TTraversal>(batcher, st, st.CalculateDepthZ(), _gpuStaticsShadowOnly[i]))
                     {
                         count++;
                     }
@@ -537,7 +546,7 @@ namespace MUOC.Game.Scenes
                 _multi != null
                 && _world.TargetManager.IsTargeting
                 && _world.TargetManager.TargetingState == CursorTarget.MultiPlacement
-                && gpu.SubmitObject<TSubmission>(batcher, _multi, _multi.CalculateDepthZ())
+                && gpu.DrawObjectForTraversal<TSubmission, TTraversal>(batcher, _multi, _multi.CalculateDepthZ())
             )
             {
                 captured++;
