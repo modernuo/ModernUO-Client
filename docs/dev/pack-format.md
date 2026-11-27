@@ -6,6 +6,42 @@ For every content type described here, the client reads only the pack. MUL and U
 
 The format version is 1. `FileHeader.version` and the manifest `version` are both 1. The tile data layout (magic `TILE`) was introduced in revision 1.1, `skills.bin` in revision 1.2, and zstd in place of Brotli in revision 1.6. Revisions are marked by required files and codecs, not by the version number: a client accepts only packs that contain a `TILE` `tiledata.bin` and a `skills.bin`, and refuses any Brotli file or record (see "Compression").
 
+## Optional rendering metadata v1
+
+`render/items.bin` is an optional raw binary extension. JSON is converter input only. The enclosing pack remains version 1; this extension requires **exactly** `FileHeader.version = 1` (no historical version-0 equivalence), magic `RMDT` (`0x54444D52`), kind 0 and reserved 0. Existing clients ignore this file; the foundation does not change client rendering or loading.
+
+The shared directory follows the 16-byte `FileHeader`. Offsets are absolute file byte offsets. All ranges must be contiguous in the order header, dependencies, rows, optional arrays, with exact EOF:
+
+| Offset | Type | Meaning |
+|---|---|---|
+| 16 | u16, u16 | Family schema version, family ID |
+| 20 | u32 | Record stride |
+| 24 | u32, u32, u32 | Row count, row offset, row byte length |
+| 36 | u32, u32, u32 | Dependency count, dependency offset (96), dependency stride (40) |
+| 48 | u32, u32 | Optional array offset, byte length |
+| 56 | u32, u32 | Builder policy (1), reserved (0) |
+| 64 | 32 bytes | Source-set SHA-256 (canonical merged semantic input) |
+
+Family IDs reserve items=1, poses=2, statics=3, profiles=4, groups=5, seasons=6, placements=7. Only items schema 1 is implemented here. Each family owns its row and optional-array schemas; adding a semantic interpretation requires a schema version supported explicitly by that family's reader. The shared `RenderMetadataTable`/`RenderMetadataFile.Encode` and `Decode` APIs supply bounded framing for those later families.
+
+A dependency is `u16 kind, u16 reserved=0, u32 id, byte[32] sha256`, sorted uniquely by `(kind,id)`. Kinds reserve body content=1, art content=2, profiles=3, map region=4. IDs and canonical content-signature recipes belong to the corresponding family owner; they are not page indices or local file paths. `ValidateDependencies` requires a caller-supplied current canonical digest for every dependency. Unresolved and mismatched dependencies reject the whole table. The item ID mapping seed has no art-content dependency: it selects body IDs and holds no frame geometry. Pose/art/placement owners must bind content before introducing their typed records; hashing raw `anim.bin` or atlas pages is unsuitable because atlas-only repacking must retain semantic identity.
+
+Limits are 64 MiB per decoded file, 1,048,576 rows and 1,048,576 dependencies, checked before count-based allocation. Items have at most 65,536 unique graphics. Readers check all lengths, multiplication/ranges, exact strides/EOF, enum/presence bits, zero reserved/unused payloads and dependencies. `LoadItems` returns `RenderMetadata.Empty` for an absent file, and Empty plus an admission reason for a malformed/unsupported/mismatched file. The session owner must log that reason once. No partial rows escape; required pack verification rejects invalid metadata. There is no runtime JSON, reload or MUL/UOP fallback.
+
+Item schema 1 uses stride 8, ascending unique graphic keys and no optional arrays:
+
+| Row offset | Type | Meaning |
+|---|---|---|
+| 0 | u16 | Original item graphic |
+| 2 | u16 | Presence: mount selection bit 0, rider offset bit 1 |
+| 4 | u8 | Mount mode: none=0, explicit=1, tileAnimId=2 |
+| 5 | i8 | Legacy per-item rider Y offset |
+| 6 | u16 | Explicit body, or fallback body when tile AnimID is zero |
+
+Absent mount presence requires mode/body zero; `none` requires body zero; absent offset requires offset zero. Explicit body zero, offset zero and `none` remain present facts. `tileAnimId` selects nonzero canonical tiledata AnimID, otherwise the row's body. `explicit` ignores AnimID. Absence leaves existing legacy resolution intact; no tiledata AnimID, animation center, body seat or derived geometry is duplicated.
+
+The manifest's optional `renderMetadata` list has one capability descriptor per table: `path`, `schema`, `policy`, `sourceSetSha256`, binary `sha256`, and `dependencies` (`kind`, `id`, `sha256`). The ordinary `files` list also hashes the binary. New descriptors contain no local authoring paths. JSON schema, family binary schema and builder policy are independent version fields even though each starts at 1. Metadata publication uses `ReplacingFile`, preserving immutable published packs/hard links. Dependency sets are preflighted before writes; as with other converter stages, table and manifest entries are replaced individually, so interrupted publication must be reverified before use.
+
 ## Conventions
 
 - All integers are little-endian. All structs are packed (no padding beyond the explicit `pad` fields) and blittable.
