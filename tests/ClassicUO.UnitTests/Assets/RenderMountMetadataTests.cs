@@ -76,6 +76,26 @@ public sealed class RenderMountMetadataTests
         Assert.Equal(0, bytes);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Canonical_AnimId_Is_Required_Only_When_The_Mount_Mode_Uses_It(bool enabled)
+    {
+        var metadata = new RenderMetadata([
+            new RenderItemRecord(42, new(ItemVisualFields.MountBody, MountBodyMode.Explicit, 200, 0)),
+            new RenderItemRecord(43, new(ItemVisualFields.MountBody, MountBodyMode.None, 0, 0)),
+            new RenderItemRecord(44, new(ItemVisualFields.MountBody, MountBodyMode.TileAnimId, 228, 0)),
+            new RenderItemRecord(0x3E9B, new(ItemVisualFields.MountBody, MountBodyMode.TileAnimId, 228, 0))]);
+        var r = new RenderFactResolver(metadata, enabled);
+        Assert.Equal(!enabled, r.UsesMountAnimId(42));
+        Assert.Equal(!enabled, r.UsesMountAnimId(43));
+        Assert.True(r.UsesMountAnimId(44));
+        Assert.Equal(enabled, r.UsesMountAnimId(0x3E9B));
+        Assert.False(r.UsesMountAnimId(0x3E9C));
+        Assert.False(r.UsesMountAnimId(0x3E9D));
+        Assert.True(r.UsesMountAnimId(0x1234));
+    }
+
     internal sealed class PackFixture : IDisposable
     {
         internal readonly string Root = Path.Combine(Path.GetTempPath(), "cuo-render-metadata-" + Guid.NewGuid().ToString("N"));

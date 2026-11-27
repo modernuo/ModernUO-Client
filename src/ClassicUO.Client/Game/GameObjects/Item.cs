@@ -445,7 +445,8 @@ namespace ClassicUO.Game.GameObjects
 
             if (Layer == Layer.Mount)
             {
-                return AnimationRules.MountBody(graphic, ItemData.AnimID);
+                var facts = RenderFactResolver.Current;
+                return facts.MountBody(graphic, facts.UsesMountAnimId(graphic) ? ItemData.AnimID : (ushort)0);
             }
             else if (IsCorpse)
             {

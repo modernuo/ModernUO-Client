@@ -40,6 +40,14 @@ namespace ClassicUO.Game.Data
 
         private ItemVisualFacts Item(ushort graphic) => Enabled ? Metadata.ResolveItem(graphic) : default;
 
+        public bool UsesMountAnimId(ushort graphic)
+        {
+            var facts = Item(graphic);
+            if (facts.HasMountBody) return facts.MountMode == MountBodyMode.TileAnimId;
+            // The frozen ethereal fallback returns before tiledata access, including before assets are loaded.
+            return graphic is not (0x3E9B or 0x3E9C or 0x3E9D);
+        }
+
         private static ushort Body(ushort graphic, ushort animId, in ItemVisualFacts facts) => !facts.HasMountBody
             ? MountTable.MountBody(graphic, animId)
             : facts.MountMode switch
