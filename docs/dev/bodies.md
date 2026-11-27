@@ -139,6 +139,8 @@ Default rows use nonzero tiledata AnimID before the table body, except ethereal 
 
 The per-item Y offset remains independent of body art selection. A relative body seat adds its value to the item's offset; an absolute seat uses its value alone, including absolute zero. Do not encode `mountShift`, animation centers or an automatically derived rider-seat anchor in item JSON. These are existing canonical facts or geometry. The T01 foundation adds no client consumer and changes no rendered output. Later pose metadata must bind reviewed rows to resolved drawn content after body/sequence choices; atlas-only repacking must preserve those content identities.
 
+Pose metadata now binds to resolved **drawn** bodies and converted action/direction frame ordinals, after Body.def/Corpse.def and import sequence/body choices. `RenderPoseContent.FromPack` decodes canonical pixels independent of atlas position; a body with no own frames is refused as a pose key. Install drafts use the same `BodyPlan`, `AnimWorker`, action job and sequence selection as animation conversion, without writing a pack. Changes to resolved frame content or action/frame sequence reject stale reviewed signatures. A preset change preserving the same resolved body/content/sequence, and an atlas-only repack, remain compatible. See the T05 pose/profile sections in [pack-format.md](pack-format.md) and [data-formats.md](data-formats.md). Existing mount seats, aliases, action timing and equipment layering remain their canonical sources.
+
 ## Planned, not implemented
 
 - ModernUO reading the same `bodies.json`, so the `bodyTable.cfg` lines no longer need to be added by hand.
