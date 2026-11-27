@@ -90,6 +90,7 @@ namespace MUOC.Game
 
         internal void ReleaseMouse()
         {
+            CancelWindowWait();
             ReleaseUiHeld();
             if (_ownsMouse)
             {
@@ -152,7 +153,7 @@ namespace MUOC.Game
                 _shotPending = false;
             }
 
-            if (player == null || Time.Ticks < _waitUntil)
+            if (PollWindowWait() || player == null || Time.Ticks < _waitUntil)
             {
                 return;
             }
@@ -187,6 +188,10 @@ namespace MUOC.Game
             {
                 MUOC.Loop.LoopDue.Now(MUOC.Loop.LoopDueSource.Driver);
             }
+            else if (_windowWaitTag != null)
+            {
+                NoteWindowWaitDue();
+            }
             else if (_pc < _lines.Length)
             {
                 // Update runs the script once Time.Ticks reaches _waitUntil
@@ -206,6 +211,11 @@ namespace MUOC.Game
         {
             try
             {
+                if (PollWindowWait())
+                {
+                    return true;
+                }
+
                 while (_pc < _lines.Length)
                 {
                     string line = _lines[_pc++].Trim();
@@ -272,6 +282,13 @@ namespace MUOC.Game
             string cmd = sp < 0 ? line : line.Substring(0, sp);
             string arg = sp < 0 ? string.Empty : line.Substring(sp + 1).Trim();
             string[] args = arg.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if (cmd == "waitwindows")
+            {
+                StartWindowWait(args);
+
+                return true;
+            }
+
             if (ExecuteUiDirty(world, cmd, args)) return true;
             if (ExecuteGeometry(cmd, args)) return true;
             if (ExecuteSetting(cmd, args)) return true;

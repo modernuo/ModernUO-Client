@@ -576,6 +576,10 @@ namespace MUOC
 
         public static int WindowsReported => _windowIndex;
 
+#if MUOC_DEVTOOLS
+        internal static event Action<string, double> WindowReported;
+#endif
+
         public static void StopWindow()
         {
             if (_recording && _count > 0)
@@ -1280,6 +1284,9 @@ namespace MUOC
             Log.Info(sb.ToString());
             Log.Info(json.ToString());
             _count = 0;
+#if MUOC_DEVTOOLS
+            WindowReported?.Invoke(_tag, seconds);
+#endif
         }
 
         private static int CountControls(Control c)
