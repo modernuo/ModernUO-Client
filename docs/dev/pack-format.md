@@ -731,3 +731,28 @@ Decode cost per unit on one worker (desktop CPU, zstd 19, pinned, busy machine; 
 Picking needs CPU-side alpha. The client decodes pack pages on the CPU (B5G5R5A1 bit 15; Indexed8 index other than 0), and gump records likewise (the picker mask is built from the decoded image at upload). Mask sidecars are not part of the format.
 
 Experimental, not shipped: the `Rgba8` and `Bc7` page formats.
+## Static and season render metadata (T03)
+
+`render/statics.bin` (family 3) and `render/seasons.bin` (family 6) are optional raw RMDT tables using the existing schema-1 framing, policy 1, dependency descriptors and file caps. The enclosing pack and the item schema do not change. Unknown schemas, invalid dependencies or malformed rows refuse the complete family; absence selects existing runtime fallback. T03 supplies authoring/reader APIs only; T04 owns client admission and routing.
+
+Static schema 1 has stride 52. Keys sort by `(graphic, context)`; context is world=0 or effect=1. All numbers are little endian. Row offsets:
+
+| Offset | Payload |
+|---|---|
+| 0 | u16 graphic, u8 context, u8 reserved=0 |
+| 4 | u32 presence, u32 clear mask |
+| 12 | u8 classification, tree policy, field class, facing |
+| 16 | u8 CoT override, bool light enabled, u8 light shape, u8 light class |
+| 20 | u16 light color, bool isHue, u8 reserved=0 |
+| 24 | i16 light point X/Y, i16 light extent min/max Z |
+| 32 | i8 chair directions 1..4, i8 Y/mirror Y, bool drawBack, u8 reserved=0 |
+| 40 | u16 field replacement graphic/hue |
+| 44 | u64 reserved=0 |
+
+Presence/clear bits: classification=1, tree=2, field=4, chair=8, lightEnabled=16, lightShape=32, lightColor=64, lightClass=128, lightPoint=256, lightExtent=512, facing=1024, cot=2048, fieldReplacement=4096. Masks must be disjoint; unknown bits fail. Absent and cleared payloads must be zero. Clear survives compilation to mask earlier original-art intent during original/drawn overlay. Explicit zero/false/none remains present. Contexts never inherit from each other. At most 131,072 unique keys exist.
+
+Classification is a bitmask: cave=1, vegetation=2, rock=4, passableVegetation=8. `vegetation` is unconditional authored intent; `passableVegetation` contributes vegetation only when canonical drawn tiledata IsImpassable is false. Both may combine with other classification bits; unconditional vegetation still applies when both vegetation bits are present. No tiledata flag is copied into the table. Tree policy: none=0, hatched=1, plain=2, impassableHatched=3, impassablePlain=4. Field class: none=0, fire=1, paralyze=2, energy=3, poison=4, stone=5. Facing: none=0, X=1, Y=2, both=3. CoT override: default=0, eligible=1, exempt=2. Light class reuses Unlisted=0, Radial=1, Surface=2. Chair directions are -1..7. Light extent min must not exceed max. Unknown enum values fail. This schema-1 classification extension leaves row stride, field masks and existing values unchanged; readers that do not recognize bit 8 reject the complete family.
+
+Season schema 1 has stride 12: u16 original graphic, u8 kind (land=0/static=1), u8 season (0..4), u8 presence (replacement=1/visible=2), bool visible, u16 replacement, u32 reserved=0. Keys sort by `(kind, season, original graphic)`. Land keys and replacements are at most 0x3FFF; static IDs are u16. An explicitly present replacement of zero selects graphic zero. Absent payload is zero. Neither table has an array section. Booleans must be 0 or 1. Both readers validate sorted/unique keys, values, unused bytes and dependencies before admitting rows.
+
+The converter writes only merged authoritative facts, with canonical semantic JSON source hashes (UTF-8, two-space indentation, LF plus final LF). Binary inventory and capability hashes use the existing manifest contracts. There are no new light shape class rows, tiledata copies, GPU remap/NoCot arrays or emitter-availability tables.
