@@ -136,6 +136,7 @@ namespace ClassicUO.Game.Scenes
                 var u = _probeUniforms;
                 return $"{_ids[n]} generation={generation} emitted_generation={_emittedGeneration} fill_generation={_fillGeneration} " +
                     $"original_graphic={c.OriginalGraphic:X4} mapped_graphic={c.MappedGraphic:X4} scalar_alpha={_expectedAlpha[n]} opacity={c.Opacity} fade_alpha={c.FadeAlpha} " +
+                    $"prequeue_reached={c.PrequeueReached} prequeue_alpha={c.PrequeueAlpha} prequeue_eligible={c.PrequeueEligible} after_fill_opacity={c.Opacity} " +
                     $"object_alpha={c.ObjectAlpha} instance_alpha={i.Alpha} centre_alpha={_rgba[n * 4]} admitted={c.Admitted} hidden={c.Hidden} " +
                     $"expected_force={c.Hidden && c.Opacity != 0} force={c.Force} emitted={c.Emitted} instance={c.Instance} baked={c.ReferenceBaked} available={c.Available} " +
                     $"bounds={b.Left:R},{b.Top:R},{b.Right:R},{b.Bottom:R} snapped_center={b.CenterX:R},{b.CenterY:R} " +

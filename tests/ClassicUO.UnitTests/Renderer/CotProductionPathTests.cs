@@ -27,6 +27,57 @@ public class CotProductionPathTests
     private static T Get<T>(object obj, string field) => (T)obj.GetType().GetField(field, Fields)!.GetValue(obj)!;
 
     [Theory]
+    [InlineData(false, 25)] [InlineData(true, 25)]
+    [InlineData(false, 100)] [InlineData(true, 100)]
+    [InlineData(false, 125)] [InlineData(true, 125)]
+    public void FoliageFadeInAtZoomChangeKeepsZeroAlphaQueueRejection(bool gradient, int step)
+    {
+        using var f = new Fixture(gradient, 0, false);
+        f.FoliageAtZoomChange(0, step, false);
+        f.Collect();
+        Assert.Equal(0, Get<byte[]>(f.Checker, "_expectedMask")[0]);
+        var context = Get<Array>(f.Checker, "_contexts").GetValue(0)!;
+        Assert.Equal((byte)0, Get<byte>(context, "PrequeueAlpha"));
+        Assert.False(Get<bool>(context, "PrequeueEligible"));
+        Assert.Equal((byte)step, Get<byte>(context, "Opacity"));
+        Assert.Contains("prequeue_alpha=0", f.Detail());
+        Assert.Contains($"after_fill_opacity={step}", f.Detail());
+        f.Read();
+        Assert.Equal(0, f.Counts.Pass);
+        Assert.Equal(0, f.Counts.Extra);
+        Assert.Equal(0, f.Counts.Missing);
+    }
+
+    [Theory]
+    [InlineData(false)] [InlineData(true)]
+    public void AdmittedFoliageStillReportsDroppedSubmission(bool gradient)
+    {
+        using var f = new Fixture(gradient, 25, false);
+        f.FoliageAtZoomChange(25, 25, false);
+        Set(f.RenderWorld, "_cotSubmittedInstances", 0);
+        Set(f.RenderWorld, "_transCount", 0);
+        f.Collect();
+        Assert.Equal(2, Get<byte[]>(f.Checker, "_expectedMask")[0]);
+        f.Read();
+        Assert.Equal(1, f.Counts.Pass);
+    }
+
+    [Fact]
+    public void ShaderEligibleZeroAlphaFoliageRetainsQueueException()
+    {
+        using var f = new Fixture(true, 0, false);
+        f.FoliageAtZoomChange(0, 25, true);
+        f.Collect();
+        Assert.Equal(3, Get<byte[]>(f.Checker, "_expectedMask")[0]);
+        var context = Get<Array>(f.Checker, "_contexts").GetValue(0)!;
+        Assert.Equal((byte)0, Get<byte>(context, "PrequeueAlpha"));
+        Assert.True(Get<bool>(context, "PrequeueEligible"));
+        f.Read();
+        Assert.Equal(0, f.Counts.Pass);
+        Assert.Equal(0, f.Counts.Missing);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void UnreadyBakeDoesNotReportMissing(bool gradient)
@@ -356,8 +407,8 @@ public class CotProductionPathTests
         private readonly Static _obj;
         private readonly Chunk _chunk;
         public CotSelectionCheck.Counts Counts => Get<CotSelectionCheck.Counts>(Checker, "_failures");
-        private readonly WorldCamera _camera = new() { Zoom = 1, ViewportWidth = 200, ViewportHeight = 200 };
-        private readonly Matrix _matrix = Matrix.CreateTranslation(100, 100, 0);
+        private WorldCamera _camera = new() { Zoom = 1, ViewportWidth = 200, ViewportHeight = 200 };
+        private Matrix _matrix = Matrix.CreateTranslation(100, 100, 0);
 
         public Fixture(bool gradient, byte alpha, bool settled, int phase = 0, bool rasterBoundary = false)
         {
@@ -438,6 +489,48 @@ public class CotProductionPathTests
             Baked(true, true, true);
         }
         public void Walk(bool skip) => CheckType.GetMethod("WalkTile")!.Invoke(Checker, [Scene, _obj, 150, _chunk, skip, false, false]);
+        public string Detail() => (string)CheckType.GetMethod("Detail", Fields)!.Invoke(Checker, [0, 1L])!;
+        public void FoliageAtZoomChange(byte initial, int step, bool eligible)
+        {
+            var stepField = typeof(GameScene).GetField("_alphaStepSize", BindingFlags.Static | BindingFlags.NonPublic)!;
+            var snapField = typeof(GameScene).GetField("_snapAlphas", BindingFlags.Static | BindingFlags.NonPublic)!;
+            object previousStep = stepField.GetValue(null)!, previousSnap = snapField.GetValue(null)!;
+            try
+            {
+                stepField.SetValue(null, step); snapField.SetValue(null, false);
+                _obj.InChunkMesh = false;
+                _obj.AlphaHue = initial;
+                _seam.Game.UO.FileManager.TileData.StaticData[1] = new StaticTiles
+                    { Height = eligible ? (byte)10 : (byte)1, Flags = TileFlag.Foliage | TileFlag.Animation };
+                Set(Scene, "_drawFrame", 11u); Set(Scene, "_alphaChanged", true);
+                Set(Scene, "_renderLists", new RenderLists());
+                Set(Scene, "_gpuFoliage", new List<Static>());
+                Set(Scene, "<GpuGradientActive>k__BackingField", Settings.GlobalSettings.CotGradientShader);
+                typeof(GameScene).GetProperty("FoliageIndex")!.SetValue(Scene, (sbyte)1);
+                _camera = new WorldCamera { Zoom = .4f, ViewportWidth = 200, ViewportHeight = 200 };
+                _matrix = Matrix.CreateScale(.4f) * Matrix.CreateTranslation(100, 100, 0);
+                var uniforms = RenderWorld.CotCheckUniforms;
+                uniforms.CotRadius = 32;
+                Set(RenderWorld, "<CotCheckUniforms>k__BackingField", uniforms);
+                CheckType.GetMethod("BeginFill")!.Invoke(Checker, [Scene]);
+                Capture(); Walk(false);
+                // Exercise the real queue gate before the same final foliage fade as FillGameObjectList.
+                typeof(GameScene).GetMethod("PushToRenderQueue", Fields)!.Invoke(Scene, [_obj, false, false]);
+                bool queued = _obj.DrawnFrame == 11;
+                Assert.Equal(initial != 0 || eligible && Settings.GlobalSettings.CotGradientShader, queued);
+                GameScene.CalculateAlpha(ref _obj.AlphaHue, 255);
+                CheckType.GetMethod("EndFill")!.Invoke(Checker, [Scene]);
+                Assert.Equal(Math.Min(255, initial + step), _obj.AlphaHue);
+                var instance = Get<SpriteInstance[]>(Gpu, "_dynamic")[0];
+                instance.Light = eligible && Settings.GlobalSettings.CotGradientShader ? SpriteInstance.LightCot : 0;
+                instance.Alpha = eligible && Settings.GlobalSettings.CotGradientShader ? (byte)255 : _obj.AlphaHue;
+                Get<SpriteInstance[]>(Gpu, "_dynamic")[0] = instance;
+                Get<SpriteInstance[]>(RenderWorld, "_dynamic")[0] = instance;
+                Set(RenderWorld, "_cotSubmittedInstances", queued ? 1 : 0);
+                Set(RenderWorld, "_transCount", queued ? 1 : 0);
+            }
+            finally { stepField.SetValue(null, previousStep); snapField.SetValue(null, previousSnap); }
+        }
         public void Capture() => CheckType.GetMethod("CaptureChunk")!.Invoke(Checker, [Scene, _chunk]);
         public void RebuildShrinkingBands()
         {
