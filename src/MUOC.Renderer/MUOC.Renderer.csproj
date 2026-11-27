@@ -12,6 +12,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="MUOC.UnitTests" />
+    <InternalsVisibleTo Include="muoc" />
   </ItemGroup>
 
 </Project>

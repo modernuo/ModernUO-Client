@@ -64,6 +64,7 @@ namespace MUOC.Game.Map
         /// <summary>T6b: the items, mobiles and effects per tile, sorted by key (null until the first one).</summary>
         public DynamicTileIndex Dynamic;
         public Scenes.GpuItemCache GpuItems;
+        public Scenes.LegacyItemCache LegacyItems;
         public bool GpuItemsDirty = true;
         /// <summary>pa-gpusig (GpuItemGen): bumped when one of the chunk's items changes in place
         /// in a way its cached sprites read (GpuItemGen.Touch); the cache keeps the value it was built at.</summary>
@@ -509,6 +510,7 @@ namespace MUOC.Game.Map
             c.Y = y;
             c.GpuMaskDirty = true;
             c.GpuItemsDirty = true;
+            c.LegacyItems?.Reset();
             c.GpuSeenFrame = uint.MaxValue - 1;
             c.ContentVersion++;
             c.OccluderVersion++;
@@ -922,6 +924,7 @@ namespace MUOC.Game.Map
             Dynamic?.Clear();
             ResetCaps();
             GpuItems?.Reset();
+            LegacyItems?.Reset();
             Array.Clear(GpuMobiles);
 
             if (_world.ChunkPool.CanAdd(this))
@@ -932,6 +935,8 @@ namespace MUOC.Game.Map
             else
             {
                 Mesh.Clear();
+                LegacyItems?.Dispose();
+                LegacyItems = null;
             }
         }
 
@@ -1060,6 +1065,7 @@ namespace MUOC.Game.Map
             Dynamic?.Clear();
             ResetCaps();
             GpuItems?.Reset();
+            LegacyItems?.Reset();
             Array.Clear(GpuMobiles);
         }
 

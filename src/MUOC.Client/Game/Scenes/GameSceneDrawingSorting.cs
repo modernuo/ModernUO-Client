@@ -657,7 +657,14 @@ namespace MUOC.Game.Scenes
                 partial = m.ItemData.IsPartialHue;
             }
 
-            if (hue != 0)
+            // Land.Draw uses its own translation, including the stretched-land shader modes.
+            if (obj is not Land)
+            {
+                Vector3 hueVec = ShaderHueTranslator.GetHueVector(hue, partial, 1f);
+                hueX = hueVec.X;
+                hueY = hueVec.Y;
+            }
+            else if (hue != 0)
             {
                 hueX = hue - 1;
                 if (obj is Land land && land.IsStretched)
@@ -889,6 +896,17 @@ namespace MUOC.Game.Scenes
             // reads the list from its head. A single-object walk (single: the Gpu prepare's item cache serves a tile's items
             // and walks its mobiles, effects and walked-alone items one by one, GameSceneGpuItemCache) never merges and ends
             // after obj.
+            int legacyTile = 0, legacyCursor = 0, legacyEnd = 0;
+            LegacyItemCache legacyCache = null;
+            bool legacyReady = false;
+            if (_legacyItemsOn)
+            {
+                legacyTile = (obj.X & 7) * 8 + (obj.Y & 7);
+                legacyCache = chunk.LegacyItems;
+                legacyCursor = legacyCache?.TileStart[legacyTile] ?? 0;
+                legacyEnd = legacyCache?.TileStart[legacyTile + 1] ?? 0;
+                legacyReady = legacyCache != null && LegacyItemTileReady(chunk, legacyTile);
+            }
             bool merged = mergeTile;
             obj = TileWalk.StartTile(obj, chunk, merged, single, out TileWalk tileWalk, out TileListObject list);
 
@@ -1307,6 +1325,14 @@ namespace MUOC.Game.Scenes
 
                     case Item item:
                         {
+                            _legacyItemAdmission.ObserveItem();
+#if MUOC_DEVTOOLS
+                            bool legacyExpected = LegacyItemCheckConsider(item, chunk, maxZ, screenY);
+#endif
+                            int legacyEntry = legacyCache?.FindEntry(item, ref legacyCursor, legacyEnd) ?? -1;
+                            if (legacyReady && TryServeLegacyItem(item, chunk, legacyEntry, maxZ, screenY)) continue;
+                            if (legacyCache != null) legacyCache.NoteWalked(legacyTile);
+
                             // pa-itemprep: the graphic and the locked test read once (item_prep_rows: from the ItemDrawRow),
                             // the tiledata row selected once; MUOC_ITEM_PREP_CHECK compares them with the old getters
                             StaticTiles[] staticData = Client.Game.UO.FileManager.TileData.StaticData;
@@ -1387,6 +1413,12 @@ namespace MUOC.Game.Scenes
                             {
                                 CheckIfBehindATree(obj, ref itemData);
                             }
+
+#if MUOC_DEVTOOLS
+                            LegacyItemCheckFallback(item, legacyExpected);
+#endif
+                            if (legacyCache != null)
+                                legacyCache.NotePrepared(legacyEntry, LegacyItemReason(item, chunk, maxZ), _legacyRange, _world.ClientViewRange);
 
                             if (isCorpse)
                             {

@@ -1,0 +1,210 @@
+wait 6
+close Gump
+close PaperDollGump
+winsize 1920x1080
+wait 2
+say [setsaves false
+say [self res
+setting legacy_instanced_sprites true
+setting legacy_chunk_items true
+say [go 1495 1629
+wait 8
+zoom 0.5
+wait 7
+shot brz05.resident-normal
+zoom 1
+wait 7
+shot brz1.resident-normal
+zoom 2.5
+wait 7
+shot brz25.resident-normal
+say [go 4462 1169
+wait 8
+zoom 0.5
+wait 7
+shot bankz05.resident-normal
+zoom 1
+wait 7
+shot bankz1.resident-normal
+zoom 2.5
+wait 7
+shot bankz25.resident-normal
+say [go 5156 2150
+wait 8
+zoom 0.5
+wait 7
+shot lsz05.resident-normal
+zoom 1
+wait 7
+shot lsz1.resident-normal
+zoom 2.5
+wait 7
+shot lsz25.resident-normal
+zoom 1
+say [go 5156 2150
+wait 5
+say [add Static 0x1B7A set Movable true Name PhaseB-G1-Burst
+wait 1
+target ground 1 0
+wait 3
+pick near 1B7A
+wait 1
+drop ground
+wait 5
+shot burst-drop-1
+say [set hue 33
+wait 1
+target held
+wait 1
+journal 100
+wait 4
+pick near 1B7A
+wait 1
+drop backpack
+wait 3
+pick pack 1B7A
+wait 1
+drop ground
+wait 5
+shot burst-hue-move-1
+say [delete
+wait 1
+target held
+wait 1
+journal 100
+wait 2
+say [add Static 0x1B7B set Movable true Name PhaseB-G1-Burst
+wait 1
+target ground 1 0
+wait 3
+pick near 1B7B
+wait 1
+drop ground
+wait 5
+shot burst-drop-2
+say [set hue 33
+wait 1
+target held
+wait 1
+journal 100
+wait 4
+pick near 1B7B
+wait 1
+drop backpack
+wait 3
+pick pack 1B7B
+wait 1
+drop ground
+wait 5
+shot burst-hue-move-2
+say [delete
+wait 1
+target held
+wait 1
+journal 100
+wait 2
+say [add Static 0x1B7C set Movable true Name PhaseB-G1-Burst
+wait 1
+target ground 1 0
+wait 3
+pick near 1B7C
+wait 1
+drop ground
+wait 5
+shot burst-drop-3
+say [set hue 33
+wait 1
+target held
+wait 1
+journal 100
+wait 4
+pick near 1B7C
+wait 1
+drop backpack
+wait 3
+pick pack 1B7C
+wait 1
+drop ground
+wait 5
+shot burst-hue-move-3
+say [delete
+wait 1
+target held
+wait 1
+journal 100
+wait 2
+wait 5
+shot burst-cleaned
+say [add Static 0x1B7A set Movable true Name PhaseB-G1-Burst
+wait 1
+target ground 1 0
+wait 6
+shot roundtrip-dense-before
+say [go 1495 1629
+wait 8
+journal 100
+say [global set hue 33 where Static Name = PhaseB-G1-Burst
+wait 2
+journal 100
+say [add Static 0x1B7B set Movable true Name PhaseB-G1-Burst
+wait 1
+target ground 1 0
+wait 3
+pick near 1B7B
+wait 1
+drop ground
+wait 3
+say [set hue 44
+wait 1
+target held
+wait 1
+journal 100
+pick near 1B7B
+wait 1
+drop backpack
+wait 2
+pick pack 1B7B
+wait 1
+drop ground
+wait 3
+shot roundtrip-sparse-mutated
+say [delete
+wait 1
+target held
+wait 1
+journal 100
+wait 2
+say [go 5156 2150
+wait 8
+shot roundtrip-dense-return
+pick near 1B7A
+wait 1
+drop ground
+wait 3
+say [delete
+wait 1
+target held
+wait 1
+journal 100
+wait 3
+shot roundtrip-dense-cleaned
+say [go 5156 2150
+wait 8
+walk 2 24 run
+wait 8
+walk 6 24 run
+wait 8
+shot chunk-entry
+uiresize 1600 900
+wait 8
+shot resized-resident-normal
+uiresize 1920 1080
+wait 8
+shot restored-resident-normal
+setting legacy_chunk_items false
+golden br_phaseb_off 2
+wait 2
+setting legacy_chunk_items true
+golden br_phaseb_on 2
+wait 2
+quit

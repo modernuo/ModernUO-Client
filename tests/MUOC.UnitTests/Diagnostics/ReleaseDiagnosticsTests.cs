@@ -36,6 +36,7 @@ public class ReleaseDiagnosticsTests
         "MUOC.Game.WorldWriter+AttachCheck",
         "MUOC.Game.Map.Map+ArtCheck",
         "MUOC.Game.Scenes.GpuItemGen+TileCheck",
+        "MUOC.Game.Scenes.LegacyItemCache+TileCheck",
         "MUOC.Game.UI.Gumps.StatusGumpOld+MobileStats",
         "MUOC.Game.UI.Gumps.StatusGumpModern+MobileStats"
     };
