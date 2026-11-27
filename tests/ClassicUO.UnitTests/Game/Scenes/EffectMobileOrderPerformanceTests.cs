@@ -34,7 +34,49 @@ public sealed class EffectOrderPerformanceFactAttribute : FactAttribute
 public class EffectMobileOrderPerformanceTests(ITestOutputHelper output)
 {
     [EffectOrderPerformanceFact, Trait("Category", "Performance")]
-    public void DenseTownThousandEffects()
+    public void DenseTownThousandEffects() => Run([100, 200, 300],
+        includeFrozen: Environment.GetEnvironmentVariable("CUO_EFFECT_ORDER_PERF_FROZEN") != "0");
+
+    // The supplied client log has 1,789 captured mobiles. Exercise that scale too; the frozen
+    // quadratic oracle is already measured above and would dominate this supplementary run.
+    [EffectOrderPerformanceFact, Trait("Category", "Performance")]
+    public void ArtSceneScaleThousandEffects() => Run([1800], includeFrozen: false);
+
+    [EffectOrderPerformanceFact, Trait("Category", "Performance")]
+    public void SceneryBoundaryPreparation()
+    {
+        foreach (int mobiles in new[] { 300, 1800 })
+        {
+            using var fixture = new Town(mobiles, true, false);
+            var frame = fixture.Frame;
+            var boundary = typeof(EffectMobileFrame).GetMethod("Boundary", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .CreateDelegate<Func<float, bool>>(frame);
+            int matches = 0;
+            void Scan()
+            {
+                for (int tile = 0; tile < 2400; tile++)
+                {
+                    float depth = 2950.78f + tile % 60 - 30 + tile / 60 - 20;
+                    // Exact pre-optimization Boundary, retained here solely for timing comparison.
+                    foreach (ref readonly var strip in frame.Strips)
+                        if (MathF.Abs(MathF.Round(depth * 100) - MathF.Round(strip.Depth * 100)) <= 1)
+                        { matches++; break; }
+                }
+            }
+            void Indexed()
+            {
+                frame.Generation++; // Includes sorting once per frame, not just binary searches.
+                for (int tile = 0; tile < 2400; tile++)
+                    if (boundary(2950.78f + tile % 60 - 30 + tile / 60 - 20)) matches++;
+            }
+            string context = $"mobiles={mobiles} strips={frame.Strips.Length} queries=2400";
+            Measure("boundary-original-scan", Scan, context, operations: 2400);
+            Measure("boundary-indexed", Indexed, context, operations: 2400);
+            GC.KeepAlive(matches);
+        }
+    }
+
+    private void Run(int[] mobileCounts, bool includeFrozen)
     {
 #if CUO_DEVTOOLS
         Assert.True(OrderInvariantCheck.On, "Start the test process with CUO_ORDER_CHECK=1.");
@@ -46,9 +88,10 @@ public class EffectMobileOrderPerformanceTests(ITestOutputHelper output)
         // Exercise the real synchronous logger, timestamp and formatting, without terminal/disk latency.
         Console.SetOut(sink);
         Log.Start(LogTypes.Info);
+        Log.Resume(LogTypes.Info);
         try
         {
-            foreach (int mobiles in new[] { 100, 200, 300 })
+            foreach (int mobiles in mobileCounts)
             foreach (bool gpu in new[] { false, true })
             foreach (bool scattered in new[] { false, true })
             {
@@ -60,6 +103,7 @@ public class EffectMobileOrderPerformanceTests(ITestOutputHelper output)
                 int checksum = 0;
                 void Production()
                 {
+                    frame.Generation++; // Include rebuilding the broad phase once per simulated frame.
                     for (int i = 0; i < results.Length; i++)
                     {
                         var e = fixture.Effects[i];
@@ -88,7 +132,7 @@ public class EffectMobileOrderPerformanceTests(ITestOutputHelper output)
                 }
                 Measure("checker-added", Checker, context);
 #endif
-                Measure("frozen-54145fe6f", Frozen, context);
+                if (includeFrozen) Measure("frozen-54145fe6f", Frozen, context);
                 output.WriteLine($"{context} checksum={checksum} log-characters={sink.Characters}");
                 sink.Characters = 0;
             }
@@ -101,9 +145,12 @@ public class EffectMobileOrderPerformanceTests(ITestOutputHelper output)
         }
     }
 
-    private void Measure(string name, Action action, string context)
+    private void Measure(string name, Action action, string context, int operations = 1000)
     {
-        action(); // Warm JIT and retained scratch capacity; fixture construction is outside timing.
+        // Let tiered JIT settle as well as warming retained scratch capacity. The frozen oracle
+        // takes seconds per frame and needs only one warm pass; it is not a production target.
+        int warmPasses = name == "frozen-54145fe6f" ? 1 : name == "production" ? 64 : 8;
+        for (int i = 0; i < warmPasses; i++) action();
         var times = new double[5];
         long allocated = 0;
         for (int i = 0; i < times.Length; i++)
@@ -115,7 +162,7 @@ public class EffectMobileOrderPerformanceTests(ITestOutputHelper output)
             allocated += GC.GetAllocatedBytesForCurrentThread() - before;
         }
         Array.Sort(times);
-        output.WriteLine($"{context} case={name} ms/1000 median={times[2]:F3} min={times[0]:F3} max={times[4]:F3} bytes/frame={allocated / 5}");
+        output.WriteLine($"{context} case={name} ms/{operations} median={times[2]:F3} min={times[0]:F3} max={times[4]:F3} bytes/frame={allocated / 5}");
     }
 
     private static OldPiece Old(EffectOrderPiece p) => new(p.Bounds, p.Depth, p.TileX, p.Rank, p.Owner, p.Anchor);

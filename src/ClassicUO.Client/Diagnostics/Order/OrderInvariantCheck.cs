@@ -21,7 +21,7 @@ internal static partial class OrderInvariantCheck
         || Environment.GetEnvironmentVariable("CUO_EFFECT_MOBILE_CHECK") == "1"
         || Environment.GetEnvironmentVariable("CUO_EFFECT_SPLIT_DETECT") == "1";
 
-    // Fixed storage bounds retained memory and logging; no dictionaries/strings on unsampled pairs.
+    // Fixed counter storage and bounded logging; no per-pair strings outside sampled output.
     private struct Counts
     {
         internal int Mount, Body;
@@ -29,7 +29,8 @@ internal static partial class OrderInvariantCheck
         internal long Checked, Adjusted, Conflict, ConflictNearest, Blocked, Split, Crossings, Parity;
     }
     private static readonly Counts[] _counts = new Counts[2048];
-    private static int _generation = -1, _ordinary, _flags;
+    private static int _generation = -1, _ordinary, _flags, _details, _summaryCursor;
+    private static readonly OrderInvariantMobiles _mobiles = new();
     private static long _nextSample, _nextSummary;
     private static bool _sample;
 
@@ -43,22 +44,26 @@ internal static partial class OrderInvariantCheck
         {
             _generation = frame.Generation;
             _ordinary = 0;
+            _details = 0;
             _sample = now >= _nextSample;
             if (_sample) _nextSample = now + 200;
         }
         bool gpu = frame.Gpu && !lightning;
         bool enabled = EffectMobileOrder.On;
-        var opposite = EffectMobileOrder.Resolve(bounds, originalDepth, input.X, frame.Strips,
-            frame.Scenery, enabled, lightning ? false : !gpu, frame.CameraKey, input.OrderOwner, effectAnchor);
+        frame.Query(bounds, out var strips, out var scenery);
+        // A disjoint effect has no invariant pair and needs no opposite-renderer resolve.
+        var opposite = strips.IsEmpty ? result : frame.Resolve(bounds, originalDepth, input.X,
+            enabled, lightning ? false : !gpu, input.OrderOwner, effectAnchor);
         var original = new EffectOrderResult(originalDepth, EffectMobileOrder.Key(originalDepth, input.X, 7), EffectOrderDecision.Unchanged);
-        foreach (Mobile mobile in frame.Mobiles)
+        foreach (int mobileIndex in _mobiles.Select(frame, strips))
         {
+            Mobile mobile = frame.Mobiles[mobileIndex];
             int owner = unchecked((int)mobile.Serial);
-            OrderVerdict verdict = OrderInvariantRules.Evaluate(frame.Strips, owner, bounds, result, gpu, frame.CameraKey);
+            OrderVerdict verdict = OrderInvariantRules.Evaluate(strips, owner, bounds, result, gpu, frame.CameraKey);
             if (verdict == OrderVerdict.Disjoint) continue;
-            OrderVerdict other = OrderInvariantRules.Evaluate(frame.Strips, owner, bounds, opposite, lightning ? false : !gpu, frame.CameraKey);
-            int crossings = OrderInvariantRules.Crossings(frame.Strips, frame.Scenery, owner, bounds, original, result, gpu, frame.CameraKey);
-            bool parity = !lightning && OrderInvariantRules.ParityMismatch(frame.Strips, owner, bounds, result, opposite, gpu, frame.CameraKey);
+            OrderVerdict other = OrderInvariantRules.Evaluate(strips, owner, bounds, opposite, lightning ? false : !gpu, frame.CameraKey);
+            int crossings = OrderInvariantRules.Crossings(strips, scenery, owner, bounds, original, result, gpu, frame.CameraKey);
+            bool parity = !lightning && OrderInvariantRules.ParityMismatch(strips, owner, bounds, result, opposite, gpu, frame.CameraKey);
             Item mount = mobile.FindItemByLayer(Layer.Mount);
             int mountId = mount?.Graphic ?? 0;
             int body = Body(mobile, mountId);
@@ -77,15 +82,29 @@ internal static partial class OrderInvariantCheck
                 || result.Decision is EffectOrderDecision.ClampBlocked or EffectOrderDecision.MultiMobileConflict;
             if (_sample && _ordinary++ < 64)
                 Log.Info($"[order-check] renderer={(gpu ? "Gpu" : "Legacy")} switch={enabled} mobile={mobile.Serial} chosen_mobile={unchecked((uint)result.ChosenMobile)} mount={mountId} body={body} rider_body={mobile.Graphic} facing={(byte)mobile.Direction & 7} mobile_x={mobile.X} mobile_y={mobile.Y} mobile_z={mobile.Z} effect_x={input.X} effect_y={input.Y} effect_z={input.Z} graphic=0x{input.Graphic:X4} frame=0x{input.AnimGraphic:X4} blend={input.Blend} checked=1 adjusted={(result.Ordered ? 1 : 0)} conflict={(result.Decision == EffectOrderDecision.MultiMobileConflict ? 1 : 0)} conflict_nearest={(result.Decision == EffectOrderDecision.ConflictResolvedByNearest ? 1 : 0)} clamp_blocked={(result.Decision == EffectOrderDecision.ClampBlocked ? 1 : 0)} split={(verdict == OrderVerdict.Split ? 1 : 0)} crossings={crossings} parity={(parity ? 1 : 0)}");
-            if (flagged && _flags++ < 64)
+            if (flagged && _flags < 64 && _details < 4)
+            {
+                _flags++;
+                _details++;
                 Detail(frame, mobile, bounds, originalDepth, result, input, gpu, enabled, verdict, other, crossings);
+            }
         }
         if (now >= _nextSummary)
         {
             _nextSummary = now + 2000;
-            foreach (ref readonly Counts c in _counts.AsSpan())
+            // Rotate through at most 16 used buckets per interval. Counts/pose evidence are never
+            // sampled away; only formatting/output is bounded, even after a long-running session.
+            int written = 0;
+            for (int visited = 0; visited < _counts.Length && written < 16; visited++)
+            {
+                ref readonly Counts c = ref _counts[_summaryCursor];
+                _summaryCursor = (_summaryCursor + 1) % _counts.Length;
                 if (c.Used)
+                {
+                    written++;
                     Log.Info($"[order-check-summary] renderer={(c.Gpu ? "Gpu" : "Legacy")} switch={c.Enabled} mount={c.Mount} body={c.Body} checked={c.Checked} adjusted={c.Adjusted} conflict={c.Conflict} conflict_nearest={c.ConflictNearest} clamp_blocked={c.Blocked} split={c.Split} crossings={c.Crossings} parity={c.Parity}");
+                }
+            }
         }
     }
 
