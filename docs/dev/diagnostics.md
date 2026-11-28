@@ -1,5 +1,36 @@
 # Diagnostics and checkers
 
+`CUO_RENDER_ROOF_CHECK=1` enables the temporary roof/CoT metadata checker in
+`Diagnostics/Rendering/RenderRoofMetadataCheck.cs`, under the default-off
+`render_metadata` switch. Conditional one-line hooks check the effective roof
+role and CoT interval with bounded keyed mismatch logs and periodic switch/count
+summaries. The checker independently overlays admitted original, drawn and guarded
+placement rows; it does not copy the observed classification or queue admission.
+The CoT opacity oracle uses those independent roof and authored CoT inputs;
+canonical-only CoT histories retain their frozen creation-time fallback. It keeps its
+camera, prequeue, ring-removal, raster, readiness and pass controls. The checker
+and reference adapter compile only under `CUO_DEVTOOLS`; retire them with the
+roof/CoT fallback after separate visual acceptance.
+
+Roof roles select semantic participation: `roofComponent` joins roof search and
+roof hiding, `cutoffCover` participates in the player-tile cutoff, and `none`
+selects neither. Missing or cleared roles preserve canonical drawn tiledata.
+The player +14/+16 boundaries, recursive height tolerance, tracked missing chunks,
+fade state and circle modes remain engine rules. Roof-role group membership for static placements uses
+explicit T09 instance identity under `render_group_metadata`; other group roles
+do not change roof connectivity. No adjacency-based group is invented.
+
+An authored CoT interval is relative to object Z: its upper endpoint is exclusive
+for the player-Z-plus-5 test, and the existing transparency capability still
+controls admission below the lower endpoint. Physical tile height stays unchanged.
+Sparse roof/CoT exceptions use the existing GPU view replacement route when the
+baked Z/height layout cannot represent their independent intent; graphic roof
+roles also feed the derived baked roof bit. No shader curve or raster policy is
+changed. Authored placement rows use the map's guarded source occurrence binding
+and fall back on source revocation. No stock correction or reference image is
+shipped by this consumer; replay/device captures and performance acceptance remain
+separate gates.
+
 `CUO_RENDER_ANIMATION_PHASE_CHECK=1` enables the temporary checker in
 `ClassicUO.Client/Diagnostics/Rendering/RenderAnimationPhaseCheck.cs` for the
 shared T13a selector. It checks exact compatibility offsets and independently
