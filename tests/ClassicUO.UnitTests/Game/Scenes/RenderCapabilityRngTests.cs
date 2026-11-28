@@ -43,9 +43,12 @@ public sealed partial class RenderMetadataFallbackTests
         Mobile placed = null;
         if (authoredChair)
         {
-            var chairs = new RenderStaticTable(new[] { new RenderStaticRecord(123, RenderContext.World,
-                new StaticVisualFacts { Fields = StaticVisualFields.Chair, Chair = new ChairVisual(0, -1, 4, -1, 2, 2, false) }) });
-            typeof(PackAssets).GetField("<StaticMetadata>k__BackingField", fields).SetValue(pack, chairs);
+            // Static facts live in the one admitted RenderMetadata (unified admission); compose the chair row with the poses.
+            var chairs = new RenderMetadata(Array.Empty<RenderItemRecord>(), new[] { new RenderStaticRecord(123, RenderContext.World,
+                new StaticVisualFacts { Fields = StaticVisualFields.Chair, Chair = new ChairVisual(0, -1, 4, -1, 2, 2, false) }) },
+                Array.Empty<RenderSeasonRecord>());
+            typeof(PackAssets).GetField("<RenderMetadata>k__BackingField", fields).SetValue(pack, new RenderMetadata(chairs, poses));
+            typeof(PackAssets).GetField("<RenderStaticsPresent>k__BackingField", fields).SetValue(pack, true);
         }
         var saved = Settings.GlobalSettings;
         var random = RandomHelper.Save();
@@ -61,6 +64,9 @@ public sealed partial class RenderMetadataFallbackTests
                 chunk = new ClassicUO.Game.Map.Chunk(world);
                 chunk.AddGameObject(new Static(world) { Graphic = 123, X = mobile.X, Y = mobile.Y, Z = mobile.Z }, mobile.X & 7, mobile.Y & 7);
                 chunk.AddGameObject(mobile, mobile.X & 7, mobile.Y & 7);
+                // The chair exists only as an admitted authored row: found with metadata enabled, absent canonically.
+                Assert.True(mobile.FindChair(RenderFactResolver.FromPack(pack, true), out _));
+                Assert.False(mobile.FindChair(RenderFactResolver.FromPack(pack, false), out _));
             }
             world.Writer.AnimateMobile(mobile, 6, fromServer: true);
             Assert.True(world.Ecs.Mirror.TryGetEntity(mobile.Serial, out var e));
