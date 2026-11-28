@@ -453,7 +453,19 @@ namespace ClassicUO
         private static readonly long[] _allocStart = AllocPhases ? new long[PHASES] : null;
         private static readonly long[] _allocAcc = AllocPhases ? new long[PHASES] : null;
 #endif
+#if CUO_DEVTOOLS
+        private static int[] _cur = new int[COUNTERS];
+        // Packet-side equipment readers count without running a frame. Detach their storage so replay
+        // keeps useful counters without touching a live window or adding a scope check to every Inc.
+        internal static Action IsolateReplayCounters()
+        {
+            int[] previous = _cur;
+            _cur = new int[COUNTERS];
+            return () => _cur = previous;
+        }
+#else
         private static readonly int[] _cur = new int[COUNTERS];
+#endif
         private static readonly float[][] _phase = CreateArrays<float>(PHASES);
         private static readonly int[][] _counter = CreateArrays<int>(COUNTERS);
         private static readonly float[] _sortScratch = DevBench.FrameStats && !Diagnostics.On ? new float[CAPACITY] : null;

@@ -347,10 +347,18 @@ namespace ClassicUO.Game.Scenes
 #if CUO_DEVTOOLS
             if (Replay.ReplayOfflineHost.Active != null)
             {
-                _useItemQueue.Clear();
-                _world.MessageManager.MessageReceived -= ChatOnMessageReceived;
-                _world.CommandManager.UnRegisterAll();
-                base.Unload();
+                try
+                {
+                    _useItemQueue.Clear();
+                    _world.MessageManager.MessageReceived -= ChatOnMessageReceived;
+                    _world.CommandManager.UnRegisterAll();
+                }
+                finally
+                {
+                    // The CPU scene rents this storage in its constructor, even without a draw pass.
+                    DisposeLegacyItemRuns();
+                    base.Unload();
+                }
                 return;
             }
 #endif

@@ -20,13 +20,18 @@ namespace ClassicUO.Replay;
 internal sealed class ReplayStaticModels : IDisposable
 {
     private readonly List<(FieldInfo Field, object Previous)> _fields = new();
-    private readonly RandomHelper.State _random = RandomHelper.Save();
+    private Action _restoreFrameCounters;
     private PacketHandlers _dispatcher;
 
     internal ReplayStaticModels()
     {
         try
         {
+            _restoreFrameCounters = FrameStats.IsolateReplayCounters();
+            Capture(typeof(ClassicUO.Input.Mouse));
+            Capture(typeof(ClassicUO.Input.Keyboard));
+            Capture(typeof(RandomHelper));
+            Capture(typeof(Game.UI.Gumps.GumpLayout));
             Capture(typeof(ClassicUO.Utility.Logging.Log));
             Capture(typeof(PacketHandlers), "<Handler>k__BackingField");
             Capture(typeof(TileOrder));
@@ -161,7 +166,8 @@ internal sealed class ReplayStaticModels : IDisposable
         for (int i = _fields.Count - 1; i >= 0; i--)
             _fields[i].Field.SetValue(null, _fields[i].Previous);
         _fields.Clear();
-        RandomHelper.Restore(_random);
+        _restoreFrameCounters?.Invoke();
+        _restoreFrameCounters = null;
     }
 }
 #endif

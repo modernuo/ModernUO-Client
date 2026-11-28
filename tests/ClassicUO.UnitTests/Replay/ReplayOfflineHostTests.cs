@@ -15,7 +15,7 @@ using Xunit;
 namespace ClassicUO.UnitTests.Replay;
 
 [Collection(nameof(SpanBuffersCollection))]
-public sealed class ReplayOfflineHostTests : IDisposable
+public sealed partial class ReplayOfflineHostTests : IDisposable
 {
     private readonly GameSeam _seam = new(mapBlocks: 16);
     private readonly World _world = new() { WarmupDone = true };
@@ -28,6 +28,98 @@ public sealed class ReplayOfflineHostTests : IDisposable
         try { _host?.Dispose(); }
         finally { ClassicUO.Game.Map.Chunk.StaticTileData = _oldChunkStatics; _seam.Dispose(); }
     }
+    [Theory]
+    [InlineData(false)] [InlineData(true)]
+    public void Rereview2_TargetCallbackMustPreservePreviousMouseState(bool position)
+    {
+        bool prior=ClassicUO.Input.Mouse.CancelDoubleClick;
+        ClassicUO.Input.Mouse.CancelDoubleClick=false;
+        try
+        {
+            Start(0x1B,0x6C); Enter();
+            _host.Dispatch(new PacketBuilder(0x6C,false).U8(position ? (byte)1 : (byte)0).U32(0x1234).U8(0).Zero(12).Build(),2);
+            var action=new ReplayAction(ReplayActionKind.AutomaticCallback,ReplayActionOrigin.Automatic,
+                ReplayCallbackId.TargetResponse,2,Player,position ? (byte)1 : (byte)0,0x1234,100,120,0);
+            _host.ApplyAutomatic(action,3,new byte[]{0,0,0,0});
+            Assert.False(_world.TargetManager.IsTargeting);
+            Assert.Equal(0x6C,_host.Effects.Outgoing(_host.Effects.OutgoingCount-(position ? 1 : 2))[0]);
+            _host.End();
+            Assert.False(ClassicUO.Input.Mouse.CancelDoubleClick);
+        }
+        finally { _host?.End(); ClassicUO.Input.Mouse.CancelDoubleClick=prior; }
+    }
+    [Fact]
+    public void Audit_FrameStatsMustPreservePreviousCounters() =>
+        ReplayCpuProbe.Run(typeof(ReplayOfflineHostTests), nameof(ProbeFrameStats));
+
+    public static void ProbeFrameStats()
+    {
+        using var fixture = new ReplayOfflineHostTests();
+        fixture.CheckFrameStats();
+    }
+
+    [Fact]
+    public void Audit_FrameStatsPreserveOnCleanupFaults() =>
+        ReplayCpuProbe.Run(typeof(ReplayOfflineHostTests), nameof(ProbeFrameStatsFaults));
+
+    public static void ProbeFrameStatsFaults()
+    {
+        for (int fault = 1; fault <= 5; fault++)
+        {
+            using var fixture = new ReplayOfflineHostTests();
+            fixture.CheckFrameStats(fault);
+        }
+    }
+
+    private void CheckFrameStats(int fault = 0)
+    {
+        Assert.True(ClassicUO.FrameStats.On);
+        var field=typeof(ClassicUO.FrameStats).GetField("_cur",System.Reflection.BindingFlags.Static|System.Reflection.BindingFlags.NonPublic);
+        var counters=(int[])field.GetValue(null); var previous=(int[])counters.Clone();
+        int index=(int)ClassicUO.FrameCounter.FindByLayer;
+        for (int i = 0; i < counters.Length; i++) counters[i] = 1000 + i;
+        counters[index]=1234;
+        var seeded = (int[])counters.Clone();
+        var clear = typeof(World).GetField("_effectManager", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+        object manager = clear.GetValue(_world), scene = null, queue = null;
+        System.Reflection.FieldInfo queueField = null;
+        try
+        {
+            if (fault == 5)
+            {
+                _host = new ReplayOfflineHost(_world);
+                var header = Header(0x1B);
+                Assert.Throws<OverflowException>(() => _host.Begin(header with { Geometry = header.Geometry with { Width = uint.MaxValue } }));
+            }
+            else
+            {
+                Start(0x1B,0x2E,0x11); Enter();
+                int initial = ((int[])field.GetValue(null))[index];
+                _host.Dispatch(new PacketBuilder(0x2E,false).U32(Bag).U16(1).U8(0).U8((int)Layer.OneHanded).U32(Player).U16(0).Build(),2);
+                Assert.True(((int[])field.GetValue(null))[index] > initial);
+                Assert.NotSame(counters, field.GetValue(null));
+                Assert.Equal(seeded, counters);
+                if (fault == 1) Assert.Throws<InvalidDataException>(() => _host.Dispatch(new PacketBuilder(0x11, true).Build(), 3));
+                scene = _seam.Game.Scene;
+                queueField = scene.GetType().GetField("_useItemQueue", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+                queue = queueField.GetValue(scene);
+                if (fault is 2 or 4) clear.SetValue(_world, null);
+                if (fault is 3 or 4) queueField.SetValue(scene, null);
+            }
+            var error = Record.Exception(() => _host.End());
+            if (fault is 2 or 3 or 4) Assert.NotNull(error); else Assert.Null(error);
+            Assert.Same(counters,field.GetValue(null));
+            Assert.Equal(seeded,counters);
+            _host.End();
+        }
+        finally
+        {
+            clear.SetValue(_world, manager);
+            if (scene != null) queueField.SetValue(scene, queue);
+            _host?.End(); Array.Copy(previous,counters,previous.Length);
+        }
+    }
+
     private static ReplayHeader Header(params byte[] ids)
     {
         var table = new PacketsTable(PacketPipe.Version);
