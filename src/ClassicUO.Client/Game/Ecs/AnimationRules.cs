@@ -62,6 +62,8 @@ namespace ClassicUO.Game
         // Item.GetGraphicForAnimation for an item on Layer.Mount (shared with the converter and Uo.Client)
         public static ushort MountBody(ushort itemGraphic, ushort animId) => Uo.Pack.MountTable.MountBody(itemGraphic, animId);
 
+        public static ushort VisualMountBody(ushort itemGraphic, ushort animId) => RenderFactResolver.Current.MountBody(itemGraphic, animId);
+
         /// <summary>Mobile.IsMounted for its mount-layer item (0 = none): not a boat's tiller (IsDrivingBoat), and a mount
         /// body (Item.GetGraphicForAnimation) other than 0xFFFF.</summary>
         public static bool IsMountedBy(uint mountItem, ushort mountGraphic, ushort mountAnimId) =>
@@ -79,7 +81,7 @@ namespace ClassicUO.Game
         /// 200 and unicorn 122 as horse 228 sit at 0, also on unlisted item 0x007A). See docs/modern-client/bodies.md.
         /// The result is an int (-256..254), never clamped.
         /// </summary>
-        public static int MountOffsetY(ushort itemGraphic, Uo.Pack.MountSeat seat) => seat.RiderOffset(itemGraphic);
+        public static int MountOffsetY(ushort itemGraphic, Uo.Pack.MountSeat seat) => RenderFactResolver.Current.MountOffsetY(itemGraphic, seat);
 
         /// <summary>
         /// Animations.GetAnimDirection: UO direction 0..7 to the stored direction 0..4 plus mirroring. Directions 3 and 7

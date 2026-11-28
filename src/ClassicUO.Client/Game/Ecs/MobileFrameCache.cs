@@ -42,8 +42,11 @@ namespace ClassicUO.Game
             // mobile_wall_order (Scenes.MobileWallOrder.Resolve): the version of the scan whose walls cap the recorded strips'
             // depths (0: none)
             public uint WallVersion;
+            public object MetadataIdentity;
+            public bool RenderMetadataEnabled;
 
             public bool Equals(SelectKey o) =>
+                ReferenceEquals(MetadataIdentity, o.MetadataIdentity) && RenderMetadataEnabled == o.RenderMetadataEnabled &&
                 Submerged == o.Submerged && WallVersion == o.WallVersion && Flags == o.Flags && NextFrameTime == o.NextFrameTime && TileVersion == o.TileVersion && Body == o.Body && Graphic == o.Graphic &&
                 EquipVersion == o.EquipVersion && X == o.X && Y == o.Y && ServerGroup == o.ServerGroup && Facing == o.Facing && Frame == o.Frame &&
                 Season == o.Season && Z == o.Z && ReferenceEquals(Tile, o.Tile);

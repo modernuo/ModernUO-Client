@@ -120,6 +120,13 @@ namespace ClassicUO.Game
         /// </summary>
         public void UpdateInPlace(World world, Mobile m, EcsEntity e, in EcsRow data, bool dirty, ref AnimationState s, ref MobileRenderState rs)
         {
+            var facts = RenderFactResolver.Current;
+            if (m.FrameCache != null && (!ReferenceEquals(m.FrameCache.Key.MetadataIdentity, facts.Identity)
+                || m.FrameCache.Key.RenderMetadataEnabled != facts.Enabled))
+            {
+                // Resample equipment before rebuilding visual selection after a session/switch change.
+                dirty = true;
+            }
             // W5: the slow-changing inputs come from MobileInputs, pushed at their mutation sites (the mirror gives every
             // mobile one; without it, as in a hand-built entity, they are read from the Mobile)
             // perf-10: read in place (the component is not copied); nothing below changes the entity's archetype
@@ -143,6 +150,7 @@ namespace ClassicUO.Game
             if (push)
             {
                 // Mobile.IsMounted, from the slots the mirror rebuilds on every equipment change
+                s.Flags &= ~AnimStateFlags.Mounted;
                 if (eq.Mounted)
                 {
                     s.Flags |= AnimStateFlags.Mounted;
@@ -166,6 +174,9 @@ namespace ClassicUO.Game
             cache.CheckOwner(m.Serial);
 #endif
             MobileFrameCache.SelectKey key = default;
+            var facts = RenderFactResolver.Current;
+            key.MetadataIdentity = facts.Identity;
+            key.RenderMetadataEnabled = facts.Enabled;
             bool cacheable = (s.Flags & AnimStateFlags.HasSteps) == 0;
             // wet_surface_depth: part of the key, so the recorded strips' depths follow a flip of the rule
             cache.Submerged = Scenes.WetSurfaceDepth.KeySubmerged(m, cache);
@@ -935,7 +946,7 @@ namespace ClassicUO.Game
 
             if (human && eq.MountItem != 0 && eq.MountGraphic != 0x3E96)
             {
-                ushort mountBody = AnimationRules.MountBody(eq.MountGraphic, eq.MountAnimId);
+                ushort mountBody = AnimationRules.VisualMountBody(eq.MountGraphic, eq.MountAnimId);
 
                 if (mountBody != 0xFFFF && mountBody < animations.MaxAnimationCount)
                 {

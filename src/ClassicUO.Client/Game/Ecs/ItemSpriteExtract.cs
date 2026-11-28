@@ -182,7 +182,7 @@ namespace ClassicUO.Game
                 i.UsedLayer = item.UsedLayer;
                 i.CorpseHidden = world.CorpseManager.Exists(i.Serial, 0);
                 i.CorpseLootSelected = f.GridLoot && SelectedObject.CorpseObject == item;
-                i.AnimGraphic = item.GetGraphicForAnimation();
+                i.AnimGraphic = item.GetVisualGraphicForAnimation();
                 i.CorpseSource = item;
 
                 return;
