@@ -12,6 +12,13 @@ public sealed partial class RenderMetadata
         Seasons = new(seasons);
     }
 
+    public RenderMetadata(RenderMetadata source, RenderPoses poses) : this(source.Items.ToArray(), poses)
+    {
+        Statics = source.Statics;
+        Seasons = source.Seasons;
+        Clips = source.Clips;
+    }
+
     // Placement remains reserved for T09. No patch can be selected by the T01 default-only key.
     public StaticVisualFacts ResolveStatic(ushort originalGraphic, ushort drawnGraphic, in PlacementKey placement,
         RenderContext context = RenderContext.World) => Statics.Resolve(originalGraphic, drawnGraphic, context);

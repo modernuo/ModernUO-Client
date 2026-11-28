@@ -58,5 +58,13 @@
     <ProjectReference Include="..\..\tools\ClassicUO.IO.Mul\ClassicUO.IO.Mul.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Compile Include="../../tools/Uo.Converter/RenderStaticSeed.cs" Link="Assets/RenderStaticSeed.cs" />
+    <Compile Include="../../tools/Uo.Converter/RenderSeasonSeed.cs" Link="Assets/RenderSeasonSeed.cs" />
+    <Using Include="System" />
+    <Using Include="System.Collections.Generic" />
+    <Using Include="System.Linq" />
+  </ItemGroup>
+
   <Import Project="../../build/PrepareReleaseDiagnosticsGuard.targets" />
 </Project>

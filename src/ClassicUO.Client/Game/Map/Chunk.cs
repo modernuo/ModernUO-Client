@@ -230,6 +230,41 @@ namespace ClassicUO.Game.Map
             CapFlatVersion = ++s_capSeq;
         }
 
+        internal void RebuildSeasonRenderCaches()
+        {
+            // Replacement art can extend beyond the old art and acquire/lose a light. Rebuild once per transition.
+            StaticOverLeft = StaticOverRight = StaticOverUp = 0;
+            OccZLo = int.MaxValue;
+            OccZHi = int.MinValue;
+            ReachCells = 0;
+            Array.Clear(LightSources, 0, LightSourceCount);
+            LightSourceCount = 0;
+            for (int cell = 0; cell < 64; cell++)
+            {
+                for (var node = _heads[cell]; node != null; node = node.TNext)
+                {
+                    Mesh?.MarkDirtyIfNeeded(node);
+                    if (node is Static or Multi)
+                    {
+                        RecordOverhang(node.Graphic, node.Z, cell);
+                        if (IsLightSource(node)) NoteLightSource(node);
+                    }
+                    else if (node is Land { IsStretched: true } land && Scenes.ViewMargin.LandReachesPastTile(
+                        Scenes.ViewMargin.LandUp(land.Z, land.YOffsets.Top, land.YOffsets.Right, land.YOffsets.Bottom, land.YOffsets.Left)))
+                        ReachCells |= 1UL << cell;
+                }
+                if (Dynamic != null)
+                {
+                    var entries = Dynamic.RawCell(cell, out int count);
+                    for (int i = 0; i < count; i++)
+                        if (entries[i].Obj is Item { IsMulti: false } item) RecordOverhang(item.Graphic, item.Z);
+                }
+            }
+            Scenes.ViewMargin.OverhangGrew = true;
+            OccluderVersion++;
+            RebuildCaps();
+        }
+
         /// <summary>
         /// view_margin (GameScene.AddChunkLights): the chunk's light-emitting statics and multi components (LightEmitters:
         /// tiledata Light with a light shape), in no order, kept by AddGameObject and RemoveFromTile. With the switch on the
@@ -372,7 +407,7 @@ namespace ClassicUO.Game.Map
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        internal static bool IsLightSource(GameObject obj) => (obj is Static || obj is Multi) && Scenes.LightEmitters.Static(obj.Graphic);
+        internal static bool IsLightSource(GameObject obj) => (obj is Static || obj is Multi) && Scenes.LightEmitters.Static(obj);
 
         private void NoteLightSource(TileListObject node)
         {

@@ -1,5 +1,6 @@
 using System;
 using System.Runtime.CompilerServices;
+using ClassicUO.Game.Data;
 using ClassicUO.Game.GameObjects;
 using ClassicUO.Game.Map;
 
@@ -27,7 +28,7 @@ internal struct RenderClipSummary
                 for (GameObject o=TileWalk.Begin(chunk,i,out TileWalk walk);o!=null;o=walk.Next())
                 {
                     if (o is not Static && o is not Multi && o is not Item { IsMulti:false, IsCorpse:false, IsDestroyed:false, OnGround:true }) continue;
-                    var clip=StaticClipResolver.Resolve(in resolver,StaticClipResolver.Original(o),o.Graphic);
+                    var clip=StaticClipResolver.Resolve(in resolver,StaticRenderFacts.Original(o),o.Graphic);
                     if (!clip.Authored) continue;
                     int h=o.Graphic<Chunk.StaticTileData.Length?Chunk.StaticTileData[o.Graphic].Height:0;
                     top=Math.Max(top,o.Z+clip.MaxZ(h));

@@ -235,7 +235,7 @@ namespace ClassicUO.Game.Scenes
         private void CollectGpuStatic(Static st)
         {
             ushort graphic = st.Graphic;
-            byte kind = GpuGraphicKind(graphic);
+            byte kind = GpuGraphicKind(st.OriginalGraphic, graphic);
 
             // The baked sprite is the pack's original graphic: seasons, animated statics and stumps draw another one.
             if (
@@ -306,20 +306,9 @@ namespace ClassicUO.Game.Scenes
         }
 
         private const byte GPU_KIND_KNOWN = 1, GPU_KIND_TREE = 2, GPU_KIND_ROCK = 4;
-        private static readonly byte[] _gpuGraphicKinds = new byte[0x10000];
-
-        private static byte GpuGraphicKind(ushort graphic)
-        {
-            byte kind = _gpuGraphicKinds[graphic];
-
-            if (kind == 0)
-            {
-                kind = (byte)(GPU_KIND_KNOWN | (StaticFilters.IsTree(graphic, out _) ? GPU_KIND_TREE : 0) | (StaticFilters.IsRock(graphic) ? GPU_KIND_ROCK : 0));
-                _gpuGraphicKinds[graphic] = kind;
-            }
-
-            return kind;
-        }
+        private static byte GpuGraphicKind(ushort original, ushort graphic) => (byte)(GPU_KIND_KNOWN |
+            (StaticFilters.IsTree(original, graphic, out _) ? GPU_KIND_TREE : 0) |
+            (StaticFilters.IsRock(original, graphic) ? GPU_KIND_ROCK : 0));
 
         private void FinishGpuCollect()
         {

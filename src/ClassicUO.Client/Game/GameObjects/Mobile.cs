@@ -881,7 +881,7 @@ namespace ClassicUO.Game.GameObjects
             {
                 if ((start is Item || start is Static || start is Multi) && Math.Abs(Z - start.Z) <= 1)
                 {
-                    if (ChairTable.TryGet(start.Graphic, RenderFactResolver.Current, out data))
+                    if (ChairTable.TryGetVisual(StaticRenderFacts.Original(start), start.Graphic, RenderFactResolver.Current, out data))
                     {
                         return true;
                     }

@@ -299,7 +299,7 @@ namespace ClassicUO.Game.Scenes
                 return 0;
             }
 
-            if (LightOcclusion.Masks(SurfaceGlow(l.Source, l.ID, Client.Game.UO.FileManager.TileData.StaticData)))
+            if (LightOcclusion.Masks(SurfaceGlow(l.Source, l.ID, Client.Game.UO.FileManager.TileData.StaticData, l.Facts)))
             {
                 long t0 = FrameStats.Stamp();
                 int found = CollectLightOccludersCore(ref l, pos, in lightInfo);
@@ -351,7 +351,7 @@ namespace ClassicUO.Game.Scenes
         {
 #if CUO_DEVTOOLS
             // CUO_LIGHT_OCCLUSION_CHECK: light_occlusion draws no radial light masked
-            if (LightOcclusion.Check && !SurfaceGlow(l.Source, l.ID, Client.Game.UO.FileManager.TileData.StaticData))
+            if (LightOcclusion.Check && !SurfaceGlow(l.Source, l.ID, Client.Game.UO.FileManager.TileData.StaticData, l.Facts))
             {
                 _loMismatches++;
 
@@ -470,7 +470,7 @@ namespace ClassicUO.Game.Scenes
             // a static or item emitter: the centre of its visible art; a mobile's light: the glow's centre
             if (!(src is Mobile))
             {
-                ushort g = src is Item srcItem ? srcItem.DisplayedGraphic : src.Graphic;
+                ushort g = StaticRenderFacts.Drawn(src);
                 ref ArtEntry srcEntry = ref Client.Game.UO.FileManager.Arts.GetEntry(g + 0x4000);
                 uint srcDrawn = (uint)(g + srcEntry.AnimOffset);
                 SpriteInfo srcArt = Client.Game.UO.Arts.GetArt(srcDrawn);
@@ -479,15 +479,21 @@ namespace ClassicUO.Game.Scenes
                 if (srcArt.Texture != null && b.Width > 0 && b.Height > 0)
                 {
                     LightOcclusion.LightPoint(sax, say, srcArt.UV.Width, srcArt.UV.Height, b.X, b.Y, b.Width, b.Height, out t.Px, out t.Py);
+                    StaticRenderFacts.LightPoint(l.Facts, sax, say, srcArt.UV.Width, srcArt.UV.Height, t.Px, t.Py, out t.Px, out t.Py);
 
-                    if ((uint)src.Graphic < (uint)staticData.Length && staticData[src.Graphic].IsWall)
+                    if ((uint)src.Graphic < (uint)staticData.Length && (staticData[src.Graphic].IsWall || l.Facts.Has(Uo.Pack.StaticVisualFields.Facing)))
                     {
-                        t.Facing = LightOcclusion.Facing(srcArt.UV.Width, b.X, b.Width);
+                        t.Facing = StaticRenderFacts.Facing(l.Facts, srcArt.UV.Width, b.X, b.Width);
                     }
                 }
 
                 t.SrcTop = LightOcclusion.SourceTop((uint)src.Graphic < (uint)staticData.Length ? staticData[src.Graphic].Height : 0, say, t.Py);
+                t.SrcTop = StaticRenderFacts.SourceTop(l.Facts, t.SrcTop);
             }
+
+            if (l.Facts.Has(Uo.Pack.StaticVisualFields.LightPoint)) { t.Px = l.DrawX; t.Py = l.DrawY; }
+            if (l.Facts.Has(Uo.Pack.StaticVisualFields.Facing)) t.Facing = StaticRenderFacts.Facing(l.Facts, 0, 0, 0);
+            t.SrcTop = StaticRenderFacts.SourceTop(l.Facts, t.SrcTop);
 
             // a wall source's occluders may be anywhere under its quad; any other's must cover its light point
             int rl, rt, rr, rb;
@@ -782,14 +788,14 @@ namespace ClassicUO.Game.Scenes
             }
             else
             {
-                bool isTree = StaticFilters.IsTree(graphic, out _);
+                bool isTree = StaticFilters.IsTree(StaticRenderFacts.Original(o), graphic, out _);
                 graphic = Static.DrawnGraphic(graphic, isTree);
-                cot = _loCot && !isTree && !data.IsFoliage && o.TransparentTest(_loCotZ);
+                cot = _loCot && StaticRenderFacts.CotAllowed(StaticRenderFacts.Original(o), graphic, !isTree && !data.IsFoliage) && o.TransparentTest(_loCotZ);
             }
 
             ushort drawn = GameObject.StaticArt(graphic, ax, ay, out SpriteInfo art, out int x, out int y);
 
-            if (art.Texture == null || !SpriteHides(in t, ref data, drawn, art.UV.Width, art.UV.Height, x, y, o.X - l.SrcX, o.Y - l.SrcY, o.Z - l.SrcZ))
+            if (art.Texture == null || !SpriteHides(in t, ref data, drawn, art.UV.Width, art.UV.Height, x, y, o.X - l.SrcX, o.Y - l.SrcY, o.Z - l.SrcZ, StaticRenderFacts.For(o)))
             {
                 return false;
             }
@@ -816,7 +822,7 @@ namespace ClassicUO.Game.Scenes
             }
 
             ViewMargin.Anchor(item.X, item.Y, item.Z, _offset.X, _offset.Y, out int ax, out int ay);
-            ItemSpriteInput.Gather(item, out ItemSpriteInput input);
+            RenderEmitterInput.Gather(item, out ItemSpriteInput input);
 
             if (!_occItems.Select(in input, false, ax, ay, 0f))
             {
@@ -844,7 +850,7 @@ namespace ClassicUO.Game.Scenes
                     continue;
                 }
 
-                hides |= SpriteHides(in t, ref data, sp.Id, d.Source.Width, d.Source.Height, x, y, item.X - l.SrcX, item.Y - l.SrcY, item.Z - l.SrcZ);
+                hides |= SpriteHides(in t, ref data, sp.Id, d.Source.Width, d.Source.Height, x, y, item.X - l.SrcX, item.Y - l.SrcY, item.Z - l.SrcZ, StaticRenderFacts.For(item));
                 AddOccluder(n++, d.Texture, d.Source, x, y, false, (byte)Math.Clamp((int)(sp.Hue.Z * 255f + 0.5f), 0, 255), sp.Id);
             }
 
@@ -864,7 +870,7 @@ namespace ClassicUO.Game.Scenes
         // a drawn sprite (art id drawn, w x h at top left x, y) of an occluder at (dx, dy, dz) from light l's source covers its
         // light point (the art's pixel there) and is not above the source (LightOcclusion.Above), or (a wall source) is a wall
         // piece under its quad facing away from it (LightOcclusion.FacesAway)
-        private static bool SpriteHides(in LightTarget t, ref StaticTiles data, uint drawn, int w, int h, int x, int y, int dx, int dy, int dz)
+        private static bool SpriteHides(in LightTarget t, ref StaticTiles data, uint drawn, int w, int h, int x, int y, int dx, int dy, int dz, Uo.Pack.StaticVisualFacts facts)
         {
             int lx = t.Px - x, ly = t.Py - y;
 
@@ -880,7 +886,7 @@ namespace ClassicUO.Game.Scenes
 
             Rectangle b = Client.Game.UO.Arts.GetRealArtBounds(drawn);
 
-            return LightOcclusion.FacesAway(t.Facing, LightOcclusion.Facing(w, b.X, b.Width), dx, dy);
+            return LightOcclusion.FacesAway(t.Facing, StaticRenderFacts.Facing(facts, w, b.X, b.Width), dx, dy);
         }
 
 #if CUO_DEVTOOLS

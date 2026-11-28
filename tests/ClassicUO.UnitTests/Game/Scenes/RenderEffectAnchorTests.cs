@@ -57,15 +57,14 @@ public class RenderEffectAnchorTests
             if (mutation == "duplicate") manifest.RenderMetadata.Add(descriptor);
             File.WriteAllText(Path.Combine(root, "manifest.json"), System.Text.Json.JsonSerializer.Serialize(manifest));
             using var pack = PackAssets.OpenForTests(root);
-            var property = typeof(PackAssets).GetProperty("StaticMetadata");
-            Assert.NotNull(property);
-            var admitted = (RenderStaticTable)property.GetValue(pack);
+            var admitted = pack.RenderMetadata.Statics;
+            Assert.Equal(mutation is "valid" or "schema1", pack.RenderStaticsPresent);
             Assert.Equal(mutation == "valid", admitted.Find(9, RenderContext.Effect).Has(StaticVisualFields.EffectOrigin));
             Assert.Equal(mutation == "valid", RenderFactResolver.FromPack(pack, true).ResolveEffect(9, 9).Facts.Has(StaticVisualFields.EffectOrigin));
             Assert.False(RenderFactResolver.FromPack(pack, false).ResolveEffect(9, 9).Facts.Has(StaticVisualFields.EffectOrigin));
             if (mutation == "schema1") Assert.True(admitted.Find(9, RenderContext.Effect).Has(StaticVisualFields.Chair));
             File.WriteAllBytes(Path.Combine(root, RenderStaticFile.FileName), Array.Empty<byte>());
-            Assert.Same(admitted, property.GetValue(pack));
+            Assert.Same(admitted, pack.RenderMetadata.Statics);
         }
         finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
     }
