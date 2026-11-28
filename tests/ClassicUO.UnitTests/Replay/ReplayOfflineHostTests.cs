@@ -662,6 +662,188 @@ public sealed class ReplayOfflineHostTests : IDisposable
         Assert.True(File.Exists(data));
     }
 
+    [Theory]
+    [InlineData(false)] [InlineData(true)]
+    public void Rereview_PreviousJournalMustBePreserved(bool full)
+    {
+        var entries = ClassicUO.Game.Managers.JournalManager.Entries;
+        var saved = entries.ToArray();
+        entries.Clear();
+        var sentinel = new ClassicUO.Game.Managers.JournalEntry { Text = "previous tool journal" };
+        for (int i = 0; i < (full ? ClassicUO.Game.Constants.MAX_JOURNAL_HISTORY_COUNT : 0); i++)
+            entries.AddToBack(i == 0 ? sentinel : new ClassicUO.Game.Managers.JournalEntry { Text = "previous " + i });
+        var before = entries.ToArray();
+        try
+        {
+            _host = new ReplayOfflineHost(_world);
+            var rejection = Record.Exception(() => _host.Begin(Header(0x1B, 0x55, 0x65)));
+            if (rejection == null)
+            {
+                _world.MapIndex = 0;
+                _world.Map.LoadEmptyChunkForTest(12, 15);
+                Enter(); _host.Dispatch(new byte[] { 0x55 }, 2);
+                _host.Dispatch(new byte[] { 0x65, 0, 10, 20 }, 3);
+                _host.End();
+            }
+            else Assert.IsType<InvalidOperationException>(rejection);
+            Assert.Equal("previous tool journal", sentinel.Text);
+            Assert.Equal(before, entries.ToArray());
+        }
+        finally { entries.Clear(); foreach (var entry in saved) entries.AddToBack(entry); }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PreviousProcessModelsSurviveReplayAndTeardownFailure(bool failClear)
+    {
+        ulong sequence = ClassicUO.Game.Map.TileOrder.NextSeq;
+        long pushes = ClassicUO.Game.WorldEcs.InputPushes;
+        var random = ClassicUO.Utility.RandomHelper.Save();
+        var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+        var clearField = typeof(World).GetField("_effectManager", flags);
+        var effectManager = clearField.GetValue(_world);
+        var previousJournal = ClassicUO.Game.Managers.JournalManager.Entries;
+        var previousRequests = PacketHandlers.OldRequests;
+        PacketHandlers.AddMegaClilocRequest(0x40000099);
+        int requests = previousRequests.PendingCount;
+        try
+        {
+            Start(0x1B, 0x55, 0x65); Enter(); _host.Dispatch(new byte[] { 0x55 }, 2);
+            _host.Dispatch(new byte[] { 0x65, 0, 10, 20 }, 3);
+            Assert.NotSame(previousJournal, ClassicUO.Game.Managers.JournalManager.Entries);
+            Assert.NotSame(previousRequests, PacketHandlers.OldRequests);
+            if (failClear) clearField.SetValue(_world, null);
+            var error = Record.Exception(() => _host.End());
+            if (failClear) Assert.IsType<NullReferenceException>(error);
+            else Assert.Null(error);
+            Assert.Same(previousJournal, ClassicUO.Game.Managers.JournalManager.Entries);
+            Assert.Same(previousRequests, PacketHandlers.OldRequests);
+            Assert.Equal(requests, previousRequests.PendingCount);
+            Assert.Equal(sequence, ClassicUO.Game.Map.TileOrder.NextSeq);
+            Assert.Equal(pushes, ClassicUO.Game.WorldEcs.InputPushes);
+            Assert.Equal(random, ClassicUO.Utility.RandomHelper.Save());
+        }
+        finally
+        {
+            clearField.SetValue(_world, effectManager);
+            _host?.End();
+            PacketHandlers.ResetMegaClilocRequestsForTests();
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void JournalStartsEmptyAndRestoresExactStorageAfterOverflow(bool full)
+    {
+        var entries = ClassicUO.Game.Managers.JournalManager.Entries;
+        var saved = entries.ToArray();
+        entries.Clear();
+        var sentinel = new ClassicUO.Game.Managers.JournalEntry { Text = "previous tool journal", Hue = 12 };
+        if (full)
+            for (int i = 0; i < ClassicUO.Game.Constants.MAX_JOURNAL_HISTORY_COUNT; i++) entries.AddToBack(sentinel);
+        var before = entries.ToArray();
+        try
+        {
+            Start(0x1B, 0x55, 0x65);
+            Assert.NotSame(entries, ClassicUO.Game.Managers.JournalManager.Entries);
+            Assert.Empty(ClassicUO.Game.Managers.JournalManager.Entries);
+            Enter(); _host.Dispatch(new byte[] { 0x55 }, 2);
+            _host.Dispatch(new byte[] { 0x65, 0, 10, 20 }, 3);
+            Assert.Contains(ClassicUO.Game.Managers.JournalManager.Entries, e => e.Text == "It begins to rain.");
+            for (int i = 0; i <= ClassicUO.Game.Constants.MAX_JOURNAL_HISTORY_COUNT; i++)
+                _world.Journal.Add("replay " + i, 4, "replay", null, TextType.SYSTEM);
+            Assert.Equal("previous tool journal", sentinel.Text);
+            Assert.Equal((ushort)12, sentinel.Hue);
+            Assert.Equal(before, entries.ToArray());
+            _host.End(); _host.End(); _host.Dispose();
+            Assert.Same(entries, ClassicUO.Game.Managers.JournalManager.Entries);
+            Assert.Equal(before, ClassicUO.Game.Managers.JournalManager.Entries.ToArray());
+        }
+        finally
+        {
+            _host?.End();
+            entries.Clear();
+            foreach (var entry in saved) entries.AddToBack(entry);
+        }
+    }
+
+    [Fact]
+    public void ReplayDetachesObserversAndRestoresPoolsAndAssetCaches()
+    {
+        var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static;
+        var poolField = typeof(WornCache).GetField("_pool", flags);
+        var pool = poolField.GetValue(null);
+        var callback = ClassicUO.Game.Map.FirstSightArt.PlacedForTests;
+        var spanMode = SpanBuffers.ModeOverride;
+        bool traceAny = ClassicUO.Network.Harness.NetTrace.Any;
+        var maps = _seam.Game.UO.FileManager.Maps;
+        var cacheField = maps.GetType().GetField("_regions", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+        var mapCache = cacheField.GetValue(maps);
+        bool prefetch = ClassicUO.Assets.MapLoader.PrefetchEnabled;
+        int observed = 0;
+        Action<ushort> observer = _ => observed++;
+        ClassicUO.Game.Map.FirstSightArt.PlacedForTests = observer;
+        SpanBuffers.ModeOverride = SpanBufferMode.CheckNew;
+        ClassicUO.Network.Harness.NetTrace.Any = true;
+        try
+        {
+            Start(0x1B, 0x2D); Enter();
+            Assert.Null(ClassicUO.Game.Map.FirstSightArt.PlacedForTests);
+            Assert.False(ClassicUO.Network.Harness.NetTrace.Any);
+            Assert.Equal(SpanBufferMode.New, SpanBuffers.Mode);
+            Assert.NotSame(pool, poolField.GetValue(null));
+            Assert.NotSame(mapCache, cacheField.GetValue(maps));
+            Assert.False(ClassicUO.Assets.MapLoader.PrefetchEnabled);
+            _host.Dispatch(new PacketBuilder(0x2D, false).U32(Player).U16(100).U16(73).U16(90).U16(80).U16(70).U16(60).Build(), 2);
+            Assert.Equal((ushort)73, _world.Player.Hits);
+            Assert.Equal((byte)73, _world.Player.HitsPercentage);
+            Assert.Equal(0, observed);
+            _host.End();
+            Assert.Same(observer, ClassicUO.Game.Map.FirstSightArt.PlacedForTests);
+            Assert.True(ClassicUO.Network.Harness.NetTrace.Any);
+            Assert.Equal(SpanBufferMode.CheckNew, SpanBuffers.Mode);
+            Assert.Same(pool, poolField.GetValue(null));
+            Assert.Same(mapCache, cacheField.GetValue(maps));
+            Assert.Equal(prefetch, ClassicUO.Assets.MapLoader.PrefetchEnabled);
+        }
+        finally
+        {
+            _host?.End();
+            ClassicUO.Game.Map.FirstSightArt.PlacedForTests = callback;
+            SpanBuffers.ModeOverride = spanMode;
+            ClassicUO.Network.Harness.NetTrace.Any = traceAny;
+        }
+    }
+
+    [Fact]
+    public void BusyMapLoaderRefusesBeginWithoutChangingPreviousGlobals()
+    {
+        var maps = _seam.Game.UO.FileManager.Maps;
+        var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+        var pending = (System.Collections.IDictionary)maps.GetType().GetField("_pending", flags).GetValue(maps);
+        var valueType = pending.GetType().GetGenericArguments()[1];
+        var table = NetClient.Socket.PacketsTable;
+        var dispatcher = PacketHandlers.Handler;
+        var journal = ClassicUO.Game.Managers.JournalManager.Entries;
+        var profile = ProfileManager.CurrentProfile;
+        pending.Add(1L, Activator.CreateInstance(valueType)); // no task is started
+        try
+        {
+            _host = new ReplayOfflineHost(_world);
+            Assert.Throws<InvalidOperationException>(() => _host.Begin(Header(0x1B)));
+            Assert.Same(table, NetClient.Socket.PacketsTable);
+            Assert.Same(dispatcher, PacketHandlers.Handler);
+            Assert.Same(journal, ClassicUO.Game.Managers.JournalManager.Entries);
+            Assert.Same(profile, ProfileManager.CurrentProfile);
+            Assert.Null(ReplayOfflineHost.Active);
+            Assert.Null(_seam.Game.Scene);
+            Assert.Single(pending.Keys.Cast<object>());
+        }
+        finally { pending.Remove(1L); }
+    }
+
     private sealed class ReviewHealthBar : ClassicUO.Game.UI.Gumps.BaseHealthBarGump
     {
         public ReviewHealthBar(World world) : base(world, 123u, 0u) { }

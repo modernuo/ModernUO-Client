@@ -276,7 +276,7 @@ namespace ClassicUO.Game.Map
         private const int MaxReports = 25;
         private static long _checks, _tiles, _objects, _outOfOrder, _badTiles, _cycles, _brokenLinks, _foreign, _ownedChecked, _unreachable, _anchorMissed, _misplaced, _headWrong;
         // objects seen per rank, and preview multis (rank 2): shows which insertion rules the runs exercised
-        private static readonly long[] _ranks = new long[3];
+        private static long[] _ranks = new long[3];
         private static long _previews;
         private static int _reports;
         private static uint _frame, _nextLog;

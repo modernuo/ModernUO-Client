@@ -21,6 +21,9 @@ internal sealed class ReplayOfflineHost : IDisposable
     internal static ReplayOfflineHost Active { get; private set; }
     private World _world, _previousWorld;
     private GameCursor _previousCursor;
+    private ReplayStaticModels _staticModels;
+    private Action _restoreMapCache, _restoreClilocCache;
+    private ClassicUO.Utility.Collections.Deque<JournalEntry> _previousJournal;
     private float _previousContainerScale;
     private bool _worldInstalled;
     private readonly Profile _profile;
@@ -63,6 +66,9 @@ internal sealed class ReplayOfflineHost : IDisposable
             UIManager.ContextMenu != null || UIManager.KeyboardFocusControl != null ||
             UIManager.MouseOverControl != null || UIManager.DraggingControl != null)
             throw new InvalidOperationException("Replay requires an empty UI model context");
+        if ((_world != null && ReferenceEquals(_world, Client.Game?.UO?.World)) ||
+            ReferenceEquals(_profile, ProfileManager.CurrentProfile))
+            throw new InvalidOperationException("Replay requires independently owned world and profile models");
         if (Active != null || _policy != null || _ended || Client.Game == null || Client.Game.Scene != null ||
             _world?.Player != null || _world?.Items.Count > 0 || _world?.Mobiles.Count > 0 ||
             Client.Game.UO.World?.Player != null || Client.Game.UO.World?.Items.Count > 0 || Client.Game.UO.World?.Mobiles.Count > 0 ||
@@ -74,6 +80,7 @@ internal sealed class ReplayOfflineHost : IDisposable
             throw new InvalidDataException("INVALID_INPUT: production wire version mismatch");
         var policy = new ReplayPacketPolicy(header, new PacketsTable(Client.Game.UO.Version));
         var effects = new ReplaySideEffects(_maxOutgoing, _maxOutgoingBytes);
+        _previousPackets = NetClient.Socket.PacketsTable;
         _previousProfile = ProfileManager.CurrentProfile;
         _previousGlobal = ProfileManager.GlobalProfile;
         _previousPath = ProfileManager.ProfilePath;
@@ -86,6 +93,11 @@ internal sealed class ReplayOfflineHost : IDisposable
         Active = this;
         try
         {
+            _restoreMapCache = Client.Game.UO.FileManager.Maps.IsolateRuntimeCaches();
+            _restoreClilocCache = Client.Game.UO.FileManager.Clilocs.IsolateRuntimeCaches();
+            _staticModels = new ReplayStaticModels();
+            _previousJournal = JournalManager.SwapReplayEntries(
+                new ClassicUO.Utility.Collections.Deque<JournalEntry>(Constants.MAX_JOURNAL_HISTORY_COUNT));
             ProfileManager.InstallReplayProfile(_profile, new GlobalProfile(), null);
             _previousPackets = NetClient.Socket.SetReplayPacketTable(new PacketsTable(Client.Game.UO.Version));
             _world ??= new World();
@@ -272,9 +284,19 @@ internal sealed class ReplayOfflineHost : IDisposable
             try
             {
                 IsEnding = true;
-                Attempt(() => _world?.Clear());
-                Attempt(() => Client.Game.SetScene(null));
-                Attempt(() => PacketHandlers.Handler.ResetReplayState());
+                if (_worldInstalled)
+                {
+                    Attempt(() => _world?.Clear());
+                    Attempt(() => Client.Game.SetScene(null));
+                }
+                if (_staticModels != null) Attempt(() => PacketHandlers.Handler.ResetReplayState());
+                if (_previousJournal != null) Attempt(() => JournalManager.SwapReplayEntries(_previousJournal));
+                _previousJournal = null;
+                Attempt(() => _restoreMapCache?.Invoke());
+                Attempt(() => _restoreClilocCache?.Invoke());
+                _restoreMapCache = _restoreClilocCache = null;
+                Attempt(() => _staticModels?.Dispose());
+                _staticModels = null;
                 // Detach and reset while the offline interception still owns all globals.
                 Attempt(() => ProfileManager.InstallReplayProfile(_previousProfile, _previousGlobal, _previousPath));
                 Attempt(() => NetClient.Socket.SetReplayPacketTable(_previousPackets));

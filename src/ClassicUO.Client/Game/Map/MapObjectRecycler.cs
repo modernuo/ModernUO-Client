@@ -197,7 +197,7 @@ namespace ClassicUO.Game.Map
         // ---- CUO_RECYCLE_CHECK ----
 
         private static readonly string[] _siteNames = { "land draw", "static draw", "land pick", "static pick", "gpu capture", "selected", "last left down", "mesh highlight", "inspector" };
-        private static readonly long[] _touched = new long[_siteNames.Length];
+        private static long[] _touched = new long[_siteNames.Length];
         private static long _sweeps, _sweepObjects, _sweepBad, _lastBadLog;
         private static uint _nextLog, _frame;
         private static string _firstBad;

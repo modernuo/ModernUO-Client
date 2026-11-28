@@ -111,6 +111,10 @@ namespace ClassicUO.Game.Map
         /// <summary>A ground item or multi component was placed on the map (GameObject.AddToTile): request what its view draws.</summary>
         public static void RequestPlaced(ushort graphic)
         {
+#if CUO_DEVTOOLS
+            // Packet placement must not enqueue work in a previous renderer's asset services.
+            if (Replay.ReplayOfflineHost.Active != null) return;
+#endif
             PlacedForTests?.Invoke(graphic);
 
             if (On && !PlacedOff && !RequestStatic(graphic, frames: true))

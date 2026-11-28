@@ -131,8 +131,8 @@ namespace ClassicUO.Game
         private const int SAMPLE_EVERY = 1024;
         private const int MAX_LOGGED_SITES = 400;
 
-        private static readonly long[] _counts = new long[(int)FunnelField.Count];
-        private static readonly Dictionary<(FunnelField, string), long> _sites = new Dictionary<(FunnelField, string), long>();
+        private static long[] _counts = new long[(int)FunnelField.Count];
+        private static Dictionary<(FunnelField, string), long> _sites = new Dictionary<(FunnelField, string), long>();
         private static uint _summaryAt;
 
         public static long Total { get; private set; }

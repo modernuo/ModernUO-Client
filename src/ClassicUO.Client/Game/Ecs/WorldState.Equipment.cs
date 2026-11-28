@@ -43,7 +43,7 @@ namespace ClassicUO.Game
 
         // Mobile.Destroy returns the cache and the next mobile read takes it (with its Item array), instead of a WornCache and an
         // Item[] per mobile coming into range. At most 32 kept: about 32 * (80 B + 1.5 KB) per client.
-        private static readonly System.Collections.Generic.Stack<WornCache> _pool = new System.Collections.Generic.Stack<WornCache>();
+        private static System.Collections.Generic.Stack<WornCache> _pool = new System.Collections.Generic.Stack<WornCache>();
 
         /// <summary>Stats line ([objpools]): caches pooled now, rents that allocated, returns left out (pool full).</summary>
         public static int PoolCount => _pool.Count;

@@ -20,6 +20,9 @@ namespace ClassicUO.Network
     /// </summary>
     internal static class OplDebounceCheck
     {
+#if CUO_DEVTOOLS
+        internal static object EmptyReplayStorage(object previous) => previous is Dictionary<uint, State> ? new Dictionary<uint, State>() : null;
+#endif
         private const int MaxLogged = 50;
 
         private struct State
@@ -55,7 +58,7 @@ namespace ClassicUO.Network
 
         public static bool On => Override ?? s_on;
 
-        private static readonly Dictionary<uint, State> s_states = new Dictionary<uint, State>();
+        private static Dictionary<uint, State> s_states = new Dictionary<uint, State>();
         private static int s_clears;
         private static uint s_nextSummary;
         private static int s_logged;

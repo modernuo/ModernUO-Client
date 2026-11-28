@@ -15,7 +15,16 @@ namespace ClassicUO.Game.Managers
         private StreamWriter _fileWriter;
         private bool _writerHasException;
 
-        public static Deque<JournalEntry> Entries { get; } = new Deque<JournalEntry>(Constants.MAX_JOURNAL_HISTORY_COUNT);
+        public static Deque<JournalEntry> Entries { get; private set; } = new Deque<JournalEntry>(Constants.MAX_JOURNAL_HISTORY_COUNT);
+
+#if CUO_DEVTOOLS
+        internal static Deque<JournalEntry> SwapReplayEntries(Deque<JournalEntry> entries)
+        {
+            var previous = Entries;
+            Entries = entries;
+            return previous;
+        }
+#endif
 
         public event EventHandler<JournalEntry> EntryAdded;
 

@@ -36,7 +36,7 @@ namespace ClassicUO.Network
         private List<uint> _customHouseRequests = new List<uint>();
         private readonly OnPacketBufferReader[] _handlers = new OnPacketBufferReader[0x100];
 
-        public static PacketHandlers Handler { get; } = new PacketHandlers();
+        public static PacketHandlers Handler { get; private set; } = new PacketHandlers();
 
         public void Add(byte id, OnPacketBufferReader handler) => _handlers[id] = handler;
 
@@ -482,6 +482,18 @@ namespace ClassicUO.Network
             trace?.BeginPacket(data);
             try { DispatchBody(world, data, offset, SpanBufferMode.New); }
             finally { trace?.EndPacket(world); }
+        }
+
+        internal static PacketHandlers SwapReplayHandler(PacketHandlers handler = null)
+        {
+            var previous = Handler;
+            if (handler == null)
+            {
+                handler = new PacketHandlers();
+                Array.Copy(previous._handlers, handler._handlers, previous._handlers.Length);
+            }
+            Handler = handler;
+            return previous;
         }
 
         internal void ResetReplayState()

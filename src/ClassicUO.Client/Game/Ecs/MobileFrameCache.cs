@@ -14,7 +14,7 @@ namespace ClassicUO.Game
     /// <summary>
     /// W5: what one mobile's <see cref="MobileAnimationSystem"/> selection and
     /// <see cref="MobileSpriteExtract"/> emission produced, reused while their inputs stay the same. Most mobiles change
-    /// animation frame every 80â€“100 ms, so at hundreds of frames per second nearly every frame repeats the last one.
+    /// animation frame every 80–100 ms, so at hundreds of frames per second nearly every frame repeats the last one.
     /// <list type="bullet">
     /// <item><b>Selection</b> is a function of the sampled state (<see cref="SelectKey"/>): flags, body, server action,
     /// facing, frame, the equipment version and, for the seat lookup, the tile (position, the chunk's content version,
@@ -198,7 +198,7 @@ namespace ClassicUO.Game
         // arrays it grew to, instead of a new cache and its arrays per mobile (~0.3-0.5 MB per 15 s of walking through a crowd).
         // At most MAX_POOLED caches are kept, so about 32 * 2 KB per client.
         private const int MAX_POOLED = 32;
-        private static readonly System.Collections.Generic.Stack<MobileFrameCache> _pool = new System.Collections.Generic.Stack<MobileFrameCache>();
+        private static System.Collections.Generic.Stack<MobileFrameCache> _pool = new System.Collections.Generic.Stack<MobileFrameCache>();
 
         /// <summary>Stats line ([objpools]): caches pooled now, rents that allocated, returns left out (pool full).</summary>
         public static int PoolCount => _pool.Count;

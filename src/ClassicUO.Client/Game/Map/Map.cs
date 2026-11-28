@@ -15,7 +15,7 @@ namespace ClassicUO.Game.Map
         // instance-owned: two Worlds (or a World's old and new Map) never share chunk slots
         private readonly Chunk[] _terrainChunks;
         private bool _slotsReturned;
-        private static readonly bool[] _blockAccessList = new bool[0x1000];
+        private static bool[] _blockAccessList = new bool[0x1000];
         private readonly LinkedList<int> _usedIndices = new LinkedList<int>();
         private readonly World _world;
 
