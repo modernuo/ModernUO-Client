@@ -55,7 +55,7 @@ internal static class RenderStaticAdmission
             {
                 var actual = table.Dependencies[i];
                 var declared = descriptor.Dependencies[i];
-                if (declared == null || actual.Kind != declared.Kind || actual.Id != declared.Id || !Same(actual.Sha256, declared.Sha256))
+                if (actual.Kind != declared.Kind || actual.Id != declared.Id || !Same(actual.Sha256, declared.Sha256))
                     throw new InvalidDataException("dependency descriptor mismatch");
             }
             T result = admit(table); // Unknown content binders fail closed in the family reader.
