@@ -782,3 +782,27 @@ Converter partial stages preflight and stage both tables before replacing either
 ### T06 runtime admission of pose/profile v1
 
 T06 changes no T01/T05 framing, schema, dependencies or source-signature bytes. `PackRenderPoseSource.FromPack` implements the frozen `IRenderPoseSource` contract using native mip/palette decoding and the same canonical direction/frame/palette selection and mirror policy as the live mobile reader. A nonstandard logical directory that disagrees with what that reader draws refuses an offline-reviewed binding through the unchanged body digest. Client startup admits the complete pose/profile pair after descriptor/inventory hashes and content dependencies validate. The decoded signature source is temporary startup state, not a new pack section or persistent derived cache. Missing or refused pose data leaves canonical fallback intact in both backends; item-family admission remains independent. Current T06 consumers explicitly refuse authored seated slices until their T11 deformation consumer exists. See the T06 consumption notes in data-formats.md for transforms, depth units, cache ownership and checks.
+
+## Static clip facts (`render/clips.bin`, schema 1)
+
+Clips is additive render family **8**; families 1–7 and the static/season schemas are unchanged. It uses the RMDT framing, policy 1, exact EOF, 64 MiB file cap and capability/inventory admission rules described above. Keys are `(u16 graphic, u8 RenderContext)` (World=0, Effect=1), strictly increasing; at most 131,072 rows. There are no placement keys. `ResolveClip(originalGraphic, drawnGraphic, context)` overlays original-authored facts with drawn-authored facts, independently per context, using the same presence/clear rule as statics. Clear selects current engine fallback rather than restoring original-authored data.
+
+Each row is 48 bytes, little endian:
+
+| Offset | Value |
+|---|---|
+| 0 | u16 graphic, u8 context, u8 reserved zero |
+| 4 | u32 presence, u32 clear (disjoint) |
+| 12 | u32 shared profile ID (zero unless present) |
+| 16 | i32 physical origin X, i32 Y (signed 1/256 tile, map axes) |
+| 24 | i32 cover minimum Z, i32 maximum Z (relative UO Z units) |
+| 32 | u32 face byte offset, u32 face count |
+| 40 | u64 reserved zero |
+
+Presence/clear bits are Profile=1, Faces=2, Origin=4, Cover=8. Absent/cleared payloads are zero. An explicitly present empty face list has count zero and remains distinguishable from absence. Face arrays are contiguous in row order and contain at most 32 segments per row; each segment is four i32 coordinates `(startX,startY,endX,endY)`, in signed 1/256-tile map coordinates relative to physical origin. Zero-length segments refuse. Coordinates and cover Z are bounded to ±1,048,576; cover minimum cannot exceed maximum. These are format ceilings, not supported scene budgets.
+
+A referenced profile is stored once in the unchanged T05 profiles family. A clip file referencing any profile requires exactly the Profiles/0 dependency, with the SHA-256 of the complete encoded `render/profiles.bin`, using `RenderPoseFile.ProfileHash`. No reference means no dependencies. Every ID must exist; extra/missing/stale dependencies refuse the complete family. The profiles capability, inventory, size, binary hash, source hash and dependency descriptor are independently checked before use. A clip family does not require pose rows or body-content signatures.
+
+The current key-mode consumer accepts only tile-bounded south-edge map faces (`X=256` or `Y=256`, at most two segments), rectangular four-vertex footprints, and cover Z within ±1024. Static slice and landmark profiles, north/interior/diagonal faces and nonrectangular footprints refuse the whole clip family in both backends. Shifted origins require a footprint; all possible inherited origin/profile combinations must remain inside `[0,256]²`. Shifted origins cannot coexist with nonempty face lists in the same context; clearing a profile must also reset any inherited origin. These conservative admission restrictions preserve current bounded scan reach. They are engine limitations, not additional interpretations of T03 fields or light extent.
+
+Absent, malformed, stale or unsupported clips use the existing cap heuristics. No partial row set escapes admission. The session composes admitted clips with its item/pose/static/season families without changing their APIs. Clips remain visual intent: canonical tiledata climbability, standing/step math, static draw keys, targeting and protocol state are unchanged.

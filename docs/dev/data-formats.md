@@ -436,3 +436,31 @@ A mount's actual selected action and independently clamped frame determine its s
 T06 consumes live slices/ground/seat/visibility and supports ground/visibility with the existing seated deformation. Authored seated slice profiles are refused for the whole session family with an explicit reason until T11 supplies their deformation consumer; they are not silently combined with the old seated shape. Launch/contact/landmarks and corpse-specific consumers remain with their respective tasks. No pose facts enter mounted gameplay state, animation pacing, target eligibility or packet construction.
 
 `CUO_RENDER_POSE_CHECK=1` (developer builds only) checks neutral records against separate reference arithmetic and frozen fallback strips. Without wall rules it checks the exact strip/band/depth recipe; with wall rules it checks coverage conservation while leaving depth caps to the existing wall oracle. Source sampling and own-caster/land receiver policy remain unchanged: shadows use whole-frame source geometry and `gpu_shadow_source_parity`; slices keep the composite physical land anchor. Device/image acceptance and default-on decisions remain separate gates.
+
+## Static clip metadata authoring (T08)
+
+`clips.json` is optional converter input, never runtime JSON. `--export-render-metadata <directory>` includes an empty template. Compile or verify an immutable new/test pack with the install-free stage:
+
+```text
+Uo.Converter --only render-clips --out <new-pack> --render-metadata <directory>
+Uo.Converter --only render-clips --out <new-pack> --render-metadata <directory> --verify-only
+```
+
+Select this stage alone. It preserves other files and capabilities, checks preserved inventory before writes, and replaces clips and manifest through `ReplacingFile`. A referenced shared profile must already be installed by the existing T05 pose/profile stage. This stage does not replace profiles or reinterpret static records. Full pack verification also checks clips. Omitting the authoring directory compiles an empty clip family; verify-only without the directory verifies the installed family.
+
+```json
+{
+  "renderMetadata": 1,
+  "kind": "clips",
+  "records": [
+    { "graphic": "0x0035", "context": "world",
+      "faces": [[[256, 0], [256, 256]]], "cover": [0, 20] },
+    { "graphic": "0x0B3E", "profile": "counter-footprint", "origin": [0, 0] },
+    { "graphic": "0x0036", "clear": ["faces", "cover"] }
+  ]
+}
+```
+
+Profile names refer to reviewed shared T05 profiles; numeric local profile IDs are also accepted. Canonical export uses names. Physical origin and face endpoints use signed 1/256-tile map axes; cover is a relative UO Z interval, not pixels. Missing fields retain original-authored intent before canonical fallback; explicit zero/empty and clear are distinct. Unknown properties, duplicate keys/properties, overlapping clear/present fields, missing profiles, invalid tuples and bounds refuse input. There are no placement, serial or atlas keys. Dependencies can be omitted for automatic binding or supplied as the exact current Profiles/0 dependency. The canonical digest includes the normalized dependency.
+
+See the clip schema section in pack-format.md for the current engine's narrower supported geometry. Unsupported data refuses compilation/session admission rather than becoming an approximate shape. No default vanilla clip corrections are seeded by T08. `render_metadata` remains default off, and the existing `mobile_wall_order` key-mode policy must be active for mobile caps. Both renderers consume the same resolved wall scan; no additional rendering pass or quality preset is enabled.
