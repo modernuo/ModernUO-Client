@@ -329,7 +329,9 @@ namespace ClassicUO.Game
             _renderMetadataSerial = data.Get<Serial>().Value;
 #endif
             _fiX = _fiY = _fiW = _fiH = 0;
-            _sitRows = default;
+            // A missing body keeps the legacy waist/knee rows for equipment. Authored landmarks
+            // replace only this look's working rows, never the retained fallback history.
+            _sitRows = _legacySitRows;
             _presentedAnchors = default;
             _bodyLightAuthored = false;
             _poseResolver = PoseResolverForTests ?? _poseResolver;
@@ -687,6 +689,7 @@ namespace ClassicUO.Game
             var landmarks = charSitting && (facts.Fields & PoseVisualFields.LandmarkProfile) != 0
                 ? _poseResolver.Metadata.Poses.Profiles.Find(facts.LandmarkProfile) : null;
             Vector3 seatedMod = charSitting && !isShadow ? SitDeform.Mod(ref _sitRows, y, h, isItem, _human, landmarks) : default;
+            if (charSitting && !isShadow && !_sitRows.Authored) _legacySitRows = _sitRows;
             if (!isShadow && !isItem)
             {
                 RenderPoint Anchor(PoseVisualFields field)
@@ -1030,7 +1033,7 @@ namespace ClassicUO.Game
         }
 
         // the seated body's waist and knee rows for its equipment (MobileView's statics), and whether the mobile is human
-        private SitDeform.BodyRows _sitRows;
+        private SitDeform.BodyRows _sitRows, _legacySitRows;
         private bool _human;
 
         // clip-2 depth model: the mobile's composite anchor (all its layers) and its z (DynamicSprite.GeoAx/GeoAy/GeoZ)
