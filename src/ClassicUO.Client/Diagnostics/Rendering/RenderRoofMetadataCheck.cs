@@ -61,6 +61,37 @@ internal static class RenderRoofMetadataCheck
         return (facts.Fields | facts.ClearFields) != 0;
     }
 
+    [Conditional("CUO_DEVTOOLS")]
+    internal static void ResetCreation(Static source) => source.CotCreationCapabilityForCheck = false;
+
+    [Conditional("CUO_DEVTOOLS")]
+    internal static void CaptureCreation(GameObject source)
+    {
+        // Recompute from the creation tile, independently of the production capability cache.
+        // Reused statics pass here again; ordinary season updates do not.
+        bool capable = ReferenceCapability(source.Graphic);
+        if (source is Static s) s.CotCreationCapabilityForCheck = capable;
+        else if (source is Multi m) m.CotCreationCapabilityForCheck = capable;
+    }
+
+    private static bool ReferenceCapability(ushort graphic)
+    {
+        var data = ClassicUO.Client.Game.UO.FileManager.TileData.StaticData[graphic];
+        return data.Height > 5 || data.Height == 0 || data.IsRoof || data.IsWall
+            || data.IsSurface && (data.IsBackground || data.Height == 5);
+    }
+
+    private static bool ReferenceCurrentCapability(GameObject source)
+    {
+        var resolver = RenderFactResolver.Current;
+        if (!resolver.Enabled || !(ClassicUO.Client.Game.UO.FileManager.Pack?.RenderSeasonsPresent ?? false)) return false;
+        ushort original = StaticRenderFacts.Original(source);
+        foreach (var row in resolver.Metadata.Seasons.Rows)
+            if (row.Kind == GraphicKind.Static && row.Graphic == original && row.Season == (byte)source.World.Season)
+                return (row.Facts.Fields & SeasonVisualFields.Replacement) != 0;
+        return false;
+    }
+
     internal static bool ReferenceTransparent(GameObject source, int player)
     {
         var facts = ReferenceFacts(source);
@@ -68,8 +99,12 @@ internal static class RenderRoofMetadataCheck
         if (((facts.Fields | facts.ClearFields) & (StaticVisualFields.Cot | StaticVisualFields.CotExtent)) == 0)
             return source.TransparentTest(player);
         var data = ClassicUO.Client.Game.UO.FileManager.TileData.StaticData[source.Graphic];
-        bool capable = data.Height > 5 || data.Height == 0 || data.IsRoof || data.IsWall
-            || data.IsSurface && (data.IsBackground || data.Height == 5);
+        bool capable = ReferenceCurrentCapability(source) ? ReferenceCapability(source.Graphic) : source switch
+        {
+            Static s => s.CotCreationCapabilityForCheck,
+            Multi m => m.CotCreationCapabilityForCheck,
+            _ => false
+        };
         int lower = source.Z, upper = lower + data.Height;
         if ((facts.Fields & StaticVisualFields.CotExtent) != 0)
         {

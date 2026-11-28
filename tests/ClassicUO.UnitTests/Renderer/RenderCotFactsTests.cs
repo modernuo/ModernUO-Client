@@ -1,3 +1,4 @@
+using ClassicUO.Configuration;
 using ClassicUO.Game;
 using ClassicUO.Game.GameObjects;
 using ClassicUO.UnitTests.Game.Scenes;
@@ -12,10 +13,11 @@ namespace ClassicUO.UnitTests.Renderer;
 public sealed class RenderCotFactsTests
 {
     [Theory]
-    [InlineData(false)] [InlineData(true)]
-    public void Baked_Roof_Membership_Does_Not_Change_Physical_Cot_Capability(bool roof)
+    [InlineData(false, false)] [InlineData(false, true)] [InlineData(true, false)] [InlineData(true, true)]
+    public void Baked_Roof_Membership_Does_Not_Change_Physical_Cot_Capability(bool roof, bool groups)
     {
         using var session = new RenderStaticIntegrationTests.Session(true);
+        Settings.GlobalSettings.RenderGroupMetadata = groups;
         session.Metadata(new RenderMetadata([], [new(42, RenderContext.World,
             new() { Fields = StaticVisualFields.RoofRole, RoofRole = roof ? StaticRoofRole.RoofComponent : StaticRoofRole.None })], []));
         var data = session.Seam.Game.UO.FileManager.TileData.StaticData;
@@ -35,12 +37,13 @@ public sealed class RenderCotFactsTests
     }
 
     [Theory]
-    [InlineData(StaticVisualFields.RoofRole)]
-    [InlineData(StaticVisualFields.Cot)]
-    [InlineData(StaticVisualFields.CotExtent)]
-    public void Placement_Clear_Routes_Away_From_The_Authored_Graphic_Bake(StaticVisualFields field)
+    [InlineData(StaticVisualFields.RoofRole, false)] [InlineData(StaticVisualFields.RoofRole, true)]
+    [InlineData(StaticVisualFields.Cot, false)] [InlineData(StaticVisualFields.Cot, true)]
+    [InlineData(StaticVisualFields.CotExtent, false)] [InlineData(StaticVisualFields.CotExtent, true)]
+    public void Placement_Clear_Routes_Away_From_The_Authored_Graphic_Bake(StaticVisualFields field, bool groups)
     {
         using var session = new RenderStaticIntegrationTests.Session(true);
+        Settings.GlobalSettings.RenderGroupMetadata = groups;
         var facts = new StaticVisualFacts { Fields = field,
             RoofRole = field == StaticVisualFields.RoofRole ? StaticRoofRole.RoofComponent : default,
             Cot = field == StaticVisualFields.Cot ? CotOverride.Exempt : default,
@@ -66,10 +69,11 @@ public sealed class RenderCotFactsTests
     }
 
     [Theory]
-    [InlineData(false)] [InlineData(true)]
-    public void Identical_Placements_Use_Last_Overrides_And_Source_Revocation(bool enabled)
+    [InlineData(false, false)] [InlineData(false, true)] [InlineData(true, false)] [InlineData(true, true)]
+    public void Identical_Placements_Use_Last_Overrides_And_Source_Revocation(bool enabled, bool groups)
     {
         using var session = new RenderStaticIntegrationTests.Session(enabled);
+        Settings.GlobalSettings.RenderGroupMetadata = groups;
         var original = new RenderMetadata([], [new(42, RenderContext.World,
             new() { Fields = StaticVisualFields.CotExtent, CotExtent = new(0, 3) })], []);
         session.Metadata(original);
@@ -99,10 +103,12 @@ public sealed class RenderCotFactsTests
     }
 
 #if CUO_DEVTOOLS
-    [Fact]
-    public void Opacity_Oracle_Detects_A_Production_Admission_Mutation()
+    [Theory]
+    [InlineData(false)] [InlineData(true)]
+    public void Opacity_Oracle_Detects_A_Production_Admission_Mutation(bool groups)
     {
         using var session = new RenderStaticIntegrationTests.Session(true);
+        Settings.GlobalSettings.RenderGroupMetadata = groups;
         session.Metadata(new RenderMetadata([], [new(42, RenderContext.World,
             new() { Fields = StaticVisualFields.CotExtent, CotExtent = new(0, 12) })], []));
         session.Seam.Game.UO.FileManager.TileData.StaticData[42].Height = 20;
@@ -137,10 +143,11 @@ public sealed class RenderCotFactsTests
     }
 
     [Theory]
-    [InlineData(false)] [InlineData(true)]
-    public void Independent_Opacity_Reference_Admits_Authored_Roof_Inputs_Before_Queueing(bool enabled)
+    [InlineData(false, false)] [InlineData(false, true)] [InlineData(true, false)] [InlineData(true, true)]
+    public void Independent_Opacity_Reference_Admits_Authored_Roof_Inputs_Before_Queueing(bool enabled, bool groups)
     {
         using var session = new RenderStaticIntegrationTests.Session(enabled);
+        Settings.GlobalSettings.RenderGroupMetadata = groups;
         session.Metadata(new RenderMetadata([], [new(42, RenderContext.World,
             new() { Fields = StaticVisualFields.RoofRole, RoofRole = StaticRoofRole.RoofComponent })], []));
         session.Seam.Game.UO.FileManager.TileData.StaticData[42].Height = 20;
@@ -158,10 +165,11 @@ public sealed class RenderCotFactsTests
 #endif
 
     [Theory]
-    [InlineData(false)] [InlineData(true)]
-    public void Baked_Roof_Bit_Uses_Authored_Role_And_Leaves_Physical_Height_Alone(bool enabled)
+    [InlineData(false, false)] [InlineData(false, true)] [InlineData(true, false)] [InlineData(true, true)]
+    public void Baked_Roof_Bit_Uses_Authored_Role_And_Leaves_Physical_Height_Alone(bool enabled, bool groups)
     {
         using var session = new RenderStaticIntegrationTests.Session(enabled);
+        Settings.GlobalSettings.RenderGroupMetadata = groups;
         session.Metadata(new RenderMetadata([], [new(42, RenderContext.World,
             new() { Fields = StaticVisualFields.RoofRole, RoofRole = StaticRoofRole.RoofComponent })], []));
         var pack = (Uo.Render.PackSet)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(Uo.Render.PackSet));
@@ -182,10 +190,11 @@ public sealed class RenderCotFactsTests
     }
 
     [Theory]
-    [InlineData(false)] [InlineData(true)]
-    public void Sparse_Extent_Uses_The_Gpu_View_Instead_Of_The_Canonical_Bake(bool enabled)
+    [InlineData(false, false)] [InlineData(false, true)] [InlineData(true, false)] [InlineData(true, true)]
+    public void Sparse_Extent_Uses_The_Gpu_View_Instead_Of_The_Canonical_Bake(bool enabled, bool groups)
     {
         using var session = new RenderStaticIntegrationTests.Session(enabled);
+        Settings.GlobalSettings.RenderGroupMetadata = groups;
         session.Metadata(new RenderMetadata([], [new(42, RenderContext.World,
             new() { Fields = StaticVisualFields.CotExtent, CotExtent = new(-3, 12) })], []));
         var world = new World(); world.CreatePlayer(1, []);
@@ -201,13 +210,14 @@ public sealed class RenderCotFactsTests
     }
 
     [Theory]
-    [InlineData(false, false, 11, true)] [InlineData(false, true, 11, true)]
-    [InlineData(true, false, 11, true)] [InlineData(true, true, 11, true)]
-    [InlineData(false, false, 12, true)] [InlineData(false, true, 12, true)]
-    [InlineData(true, false, 12, false)] [InlineData(true, true, 12, false)]
-    public void Extent_Upper_Bound_Is_Exclusive_In_Both_Static_And_Multi_Views(bool enabled, bool multi, int playerZ5, bool expected)
+    [InlineData(false, false, 11, true, false)] [InlineData(false, false, 11, true, true)] [InlineData(false, true, 11, true, false)] [InlineData(false, true, 11, true, true)]
+    [InlineData(true, false, 11, true, false)] [InlineData(true, false, 11, true, true)] [InlineData(true, true, 11, true, false)] [InlineData(true, true, 11, true, true)]
+    [InlineData(false, false, 12, true, false)] [InlineData(false, false, 12, true, true)] [InlineData(false, true, 12, true, false)] [InlineData(false, true, 12, true, true)]
+    [InlineData(true, false, 12, false, false)] [InlineData(true, false, 12, false, true)] [InlineData(true, true, 12, false, false)] [InlineData(true, true, 12, false, true)]
+    public void Extent_Upper_Bound_Is_Exclusive_In_Both_Static_And_Multi_Views(bool enabled, bool multi, int playerZ5, bool expected, bool groups)
     {
         using var session = new RenderStaticIntegrationTests.Session(enabled);
+        Settings.GlobalSettings.RenderGroupMetadata = groups;
         session.Metadata(new RenderMetadata([], [new(42, RenderContext.World,
             new() { Fields = StaticVisualFields.CotExtent, CotExtent = new(-3, 12) })], []));
         session.Seam.Game.UO.FileManager.TileData.StaticData[42].Height = 20;
@@ -216,11 +226,12 @@ public sealed class RenderCotFactsTests
     }
 
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, true)]
-    public void Independent_Cot_Extent_Replaces_Height_Without_Changing_World_Z(bool enabled, bool expected)
+    [InlineData(false, false, false)] [InlineData(false, false, true)]
+    [InlineData(true, true, false)] [InlineData(true, true, true)]
+    public void Independent_Cot_Extent_Replaces_Height_Without_Changing_World_Z(bool enabled, bool expected, bool groups)
     {
         using var session = new RenderStaticIntegrationTests.Session(enabled);
+        Settings.GlobalSettings.RenderGroupMetadata = groups;
         session.Metadata(new RenderMetadata([], [new(42, RenderContext.World,
             new() { Fields = StaticVisualFields.CotExtent, CotExtent = new(-3, 12) })], []));
         session.Seam.Game.UO.FileManager.TileData.StaticData[42].Height = 1;

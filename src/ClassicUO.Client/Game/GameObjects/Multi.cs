@@ -28,6 +28,9 @@ namespace ClassicUO.Game.GameObjects
         //);
         private ushort _originalGraphic;
         internal ushort OriginalGraphic => _originalGraphic;
+#if CUO_DEVTOOLS
+        internal bool CotCreationCapabilityForCheck;
+#endif
 
 
         public string Name => ItemData.Name;
@@ -75,6 +78,9 @@ namespace ClassicUO.Game.GameObjects
                 m._canBeTransparent = 0;
             }
 
+#if CUO_DEVTOOLS
+            global::ClassicUO.Rendering.Diagnostics.RenderRoofMetadataCheck.CaptureCreation(m);
+#endif
             return m;
         }
 
