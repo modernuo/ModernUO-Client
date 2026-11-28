@@ -190,6 +190,9 @@ public static class RenderStaticSeed
             chairs.Add(Convert.ToUInt16(c[0][2..],16),new(sbyte.Parse(c[1]),sbyte.Parse(c[2]),sbyte.Parse(c[3]),sbyte.Parse(c[4]),sbyte.Parse(c[5]),sbyte.Parse(c[6]),bool.Parse(c[7])));
         }
         var rows = new List<RenderStaticRecord>();
+        var replacementTargets = RenderSeasonSeed.Seasons().Rows.ToArray()
+            .Where(r => r.Kind == GraphicKind.Static && r.Facts.HasReplacement)
+            .Select(r => r.Facts.Replacement).ToHashSet();
         for (int g = 0; g <= ushort.MaxValue; g++)
         {
             var f = new StaticVisualFacts();
@@ -204,6 +207,10 @@ public static class RenderStaticSeed
             if (chairs.TryGetValue((ushort)g,out var chair)) f = f with { Fields = f.Fields | StaticVisualFields.Chair, Chair = chair };
             if (Color(g) is {} color) f = f with {Fields = f.Fields | StaticVisualFields.LightColor, LightColor = new(color,false)};
             if (g >= 0x3E02 && g <= 0x3E0B || g >= 0x3914 && g <= 0x3929 || g == 0xB1D) f = f with {Fields = f.Fields | StaticVisualFields.LightShape, LightShape = 2};
+            // The old lists classified the replacement alone. Explicit None fields prevent
+            // original seed membership from inheriting without changing authored overlay rules.
+            if (replacementTargets.Contains((ushort)g)) f = f with
+                { Fields = f.Fields | StaticVisualFields.Classification | StaticVisualFields.Tree };
             if (f.Fields != 0) rows.Add(new((ushort)g,RenderContext.World,f));
         }
         return new(rows);

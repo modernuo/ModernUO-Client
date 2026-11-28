@@ -21,6 +21,13 @@ public class RenderStaticJsonTests
     public void All_graphics_match_frozen_classification_fields_colors_and_tree_rules()
     {
         var table = RenderStaticFile.Read(RenderStaticJson.Parse(RenderStaticJson.Export(RenderStaticSeed.Statics())));
+        var replacementTargets = new HashSet<ushort>();
+        foreach (string row in FrozenStaticLists.Seasons.Split('\n'))
+        {
+            string[] columns = row.Trim().Split(',');
+            if (columns[1] == "static") replacementTargets.Add(columns[3].StartsWith("0x")
+                ? Convert.ToUInt16(columns[3][2..], 16) : ushort.Parse(columns[3]));
+        }
         var chairs = new Dictionary<ushort, ChairVisual>();
         foreach (string row in FrozenStaticLists.Chairs.Split('\n'))
         {
@@ -48,6 +55,8 @@ public class RenderStaticJsonTests
             if (color) expected = expected with { Fields = expected.Fields | StaticVisualFields.LightColor, LightColor = new(value, hue) };
             bool forced = g >= 0x3E02 && g <= 0x3E0B || g >= 0x3914 && g <= 0x3929 || g == 0x0B1D;
             if (forced) expected = expected with { Fields = expected.Fields | StaticVisualFields.LightShape, LightShape = 2 };
+            if (replacementTargets.Contains((ushort)g)) expected = expected with
+                { Fields = expected.Fields | StaticVisualFields.Classification | StaticVisualFields.Tree };
             Assert.Equal(expected, f);
             Assert.Equal(default, table.Find((ushort)g, RenderContext.Effect));
         }
