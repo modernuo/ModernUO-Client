@@ -538,3 +538,5 @@ Per-layer picker/readiness selection is activated by effective T15b body/ghost o
 hand action-profile facts. An inherited gargoyle with no such facts retains the
 legacy parent-group fallback, including its existing limitations; the global switch
 alone does not change old-pack fallback choices.
+
+Sparse per-placement static/light facts use [placement fact patches](render-placement-patches.md). Their presence/clear fields reuse static schemas without changing membership placement records.

@@ -855,3 +855,5 @@ Writers select schema 1 when only old fields are used, including old clear-only
 rows and profiles without weapon classes. Existing schema-1 bytes, field masks,
 content signatures and profile hashes retain their meaning. Unsupported or malformed
 pairs fail admission together; no runtime JSON or reload path is introduced.
+
+Optional placement fact exceptions use additive family 9, separate from membership placements. See [placement fact patches](render-placement-patches.md) for schemas 1/2 and source guards.
