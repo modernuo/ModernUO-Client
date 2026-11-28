@@ -1,0 +1,191 @@
+using System.Reflection;
+using ClassicUO.Assets;
+using ClassicUO.Game;
+using ClassicUO.Game.GameObjects;
+using ClassicUO.Game.Map;
+using ClassicUO.Game.Scenes;
+using Uo.Pack;
+using Xunit;
+
+namespace ClassicUO.UnitTests.Game.Scenes;
+
+[Collection("SpanBuffersCollection")]
+public sealed class RenderRoofFactsTests
+{
+    [Theory]
+    [InlineData(false)] [InlineData(true)]
+    public void Cached_And_Uncached_Edge_Lights_Use_The_Same_Roof_Visibility(bool enabled)
+    {
+        using var session = new RenderStaticIntegrationTests.Session(enabled);
+        session.Metadata(new RenderMetadata([], [new(42, RenderContext.World,
+            new() { Fields = StaticVisualFields.RoofRole, RoofRole = StaticRoofRole.RoofComponent })], []));
+        var data = session.Seam.Game.UO.FileManager.TileData.StaticData;
+        data[42].Flags = TileFlag.LightSource;
+        var savedEmitters = LightEmitters.OverrideForTests;
+        LightEmitters.OverrideForTests = new bool[65536]; LightEmitters.OverrideForTests[42] = true;
+        var saved = Chunk.StaticTileData; Chunk.StaticTileData = data;
+        var world = new World();
+        var map = new ClassicUO.Game.Map.Map(world, 0, 4, 4);
+        typeof(World).GetProperty(nameof(World.Map)).SetValue(world, map);
+        var chunk = map.LoadEmptyChunkForTest(0, 0);
+        try
+        {
+            var s = Static.Create(world, 42, 0, 0); s.SetInWorldTile(1, 1, 0);
+            var scene = new GameScene(world);
+            typeof(GameScene).GetField("_maxZ", BindingFlags.NonPublic | BindingFlags.Instance).SetValue(scene, 127);
+            typeof(GameScene).GetField("_noDrawRoofs", BindingFlags.NonPublic | BindingFlags.Instance).SetValue(scene, true);
+            bool uncached = (bool)typeof(GameScene).GetMethod("EdgeVisible", BindingFlags.NonPublic | BindingFlags.Instance).Invoke(scene, [s, data[42]]);
+            using var cache = new ChunkLightCache();
+            Assert.True(cache.Refresh(chunk, data)); Assert.Equal(1, cache.Count);
+            bool cached = cache.EdgeCandidate(0, s, 1, 0, 0, 0, 0, 10, 10, 100, true, 127, 127, out _, out _);
+            Assert.Equal(!enabled, uncached); Assert.Equal(!enabled, cached);
+        }
+        finally { chunk.Destroy(); Chunk.StaticTileData = saved; LightEmitters.OverrideForTests = savedEmitters; }
+    }
+
+    [Theory]
+    [InlineData(false, false)] [InlineData(false, true)]
+    [InlineData(true, false)] [InlineData(true, true)]
+    public void Drawn_Season_Role_And_Clear_Win_Over_Original_Intent(bool enabled, bool clear)
+    {
+        using var session = new RenderStaticIntegrationTests.Session(enabled);
+        var original = new StaticVisualFacts { Fields = StaticVisualFields.RoofRole, RoofRole = StaticRoofRole.None };
+        var drawn = clear ? new StaticVisualFacts { ClearFields = StaticVisualFields.RoofRole }
+            : new StaticVisualFacts { Fields = StaticVisualFields.RoofRole, RoofRole = StaticRoofRole.CutoffCover };
+        session.Metadata(new RenderMetadata([], [new(42, RenderContext.World, original), new(43, RenderContext.World, drawn)],
+            [new(GraphicKind.Static, 42, 3, new(SeasonVisualFields.Replacement, 43, false))]));
+        session.Seam.Game.UO.FileManager.TileData.StaticData[43].Flags = TileFlag.Roof;
+        var world = new World();
+        typeof(World).GetProperty(nameof(World.Season)).SetValue(world, ClassicUO.Game.Managers.Season.Winter);
+        var s = Static.Create(world, 42, 0, 0);
+        Assert.Equal(enabled ? 43 : 42, s.Graphic);
+        Assert.Equal(enabled && clear, RenderRoofFacts.IsRoof(s, s.ItemData.IsRoof));
+        Assert.Equal(!enabled || !clear, RenderRoofFacts.IsCutoffCover(s, s.ItemData));
+    }
+
+    [Theory]
+    [InlineData(false, false)] [InlineData(false, true)]
+    [InlineData(true, false)] [InlineData(true, true)]
+    public void Missing_Diagonal_Chunk_Arrival_Recomputes_Without_Admitting_Invisible_Art(bool enabled, bool drawable)
+    {
+        using var session = new RenderStaticIntegrationTests.Session(enabled);
+        session.Metadata(new RenderMetadata([], [new(42, RenderContext.World,
+            new() { Fields = StaticVisualFields.RoofRole, RoofRole = StaticRoofRole.RoofComponent })], []));
+        var arts = session.Seam.Game.UO.FileManager.Arts;
+        var sprites = new SpriteEntry[0x14000];
+        if (drawable) sprites[42 + 0x4000] = new() { Page = 1, W = 44, H = 44, OrigW = 44, OrigH = 44 };
+        arts.SetTablesForTests(sprites);
+        var tiles = session.Seam.Game.UO.FileManager.TileData.StaticData;
+        var saved = Chunk.StaticTileData; Chunk.StaticTileData = tiles;
+        var world = new World();
+        var map = new ClassicUO.Game.Map.Map(world, 0, 4, 4);
+        typeof(World).GetProperty(nameof(World.Map)).SetValue(world, map);
+        var first = map.LoadEmptyChunkForTest(0, 0);
+        Chunk next = null;
+        try
+        {
+            var state = new MaxDrawZState();
+            state.Update(map, tiles, 7, 7, 0, true, false, arts);
+            Assert.Equal(127, state.MaxZ); Assert.True(state.Missing > 0);
+            next = map.LoadEmptyChunkForTest(1, 1);
+            var s = Static.Create(world, 42, 0, 0); s.SetInWorldTile(8, 8, 20);
+            Assert.True(state.Update(map, tiles, 7, 7, 0, true, false, arts));
+            Assert.Equal(enabled && drawable ? 20 : 127, state.MaxZ);
+            Assert.False(state.Update(map, tiles, 7, 7, 0, true, false, arts));
+        }
+        finally { next?.Destroy(); first.Destroy(); Chunk.StaticTileData = saved; }
+    }
+
+    [Theory]
+    [InlineData(false, false, 16, RenderGroupRole.Roof)] [InlineData(false, true, 16, RenderGroupRole.Roof)]
+    [InlineData(true, false, 20, RenderGroupRole.Roof)] [InlineData(true, true, 16, RenderGroupRole.Roof)]
+    [InlineData(true, false, 16, RenderGroupRole.Foliage)]
+    public void Adjacent_Roofs_Only_Connect_When_Their_Explicit_Instance_Agrees(bool enabled, bool same, int expected, RenderGroupRole role)
+    {
+        using var session = new RenderStaticIntegrationTests.Session(enabled);
+        session.Metadata(RenderMetadata.Empty);
+        var tiles = session.Seam.Game.UO.FileManager.TileData.StaticData;
+        tiles[42].Flags = TileFlag.Roof;
+        var saved = Chunk.StaticTileData;
+        Chunk.StaticTileData = tiles;
+        var world = new World();
+        var map = new ClassicUO.Game.Map.Map(world, 0, 4, 4);
+        typeof(World).GetProperty(nameof(World.Map)).SetValue(world, map);
+        var chunk = map.LoadEmptyChunkForTest(0, 0);
+        try
+        {
+            var a = Static.Create(world, 42, 0, 0); a.SetInWorldTile(2, 2, 20);
+            var b = Static.Create(world, 42, 0, 1); b.SetInWorldTile(3, 2, 15);
+            const string hash = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+            var catalog = new RenderGroupCatalog([new(7, [new(42, 0, 0, 0, role, 0),
+                new(42, 1, 0, -5, role, 0)])]);
+            var ka = new PlacementKey(0, 2, 2, 20, 42, 0);
+            var kb = new PlacementKey(0, 3, 2, 15, 42, 0);
+            var set = new RenderPlacementSet(0, catalog, [new(ka, 12, 7, 0, hash), new(kb, same ? 12u : 13u, 7, same ? (ushort)1 : (ushort)0, hash)]);
+            var sourceKeys = new System.Collections.Generic.Dictionary<(RenderMapBlockKey, int), PlacementKey>
+                { [(ka.Block, 0)] = ka, [(kb.Block, 1)] = kb };
+            var index = new RenderGroupIndex(catalog, set, enabled, _ => hash, sourceKeys: sourceKeys);
+            index.LoadBlock(ka.Block, hash);
+            index.BindSourceObject(a, ka.Block, 0); index.BindSourceObject(b, kb.Block, 1);
+            typeof(ClassicUO.Game.Map.Map).GetField("<RenderGroups>k__BackingField", BindingFlags.NonPublic | BindingFlags.Instance).SetValue(map, index);
+            var state = new MaxDrawZState();
+            state.Update(map, tiles, 1, 1, 0, true, false);
+            Assert.Equal(expected, state.MaxZ);
+        }
+        finally { chunk.Destroy(); Chunk.StaticTileData = saved; }
+    }
+
+    [Theory]
+    [InlineData(false, 14, 127)] [InlineData(true, 14, 127)]
+    [InlineData(false, 15, 127)] [InlineData(true, 15, 16)]
+    [InlineData(false, 16, 127)] [InlineData(true, 16, 16)]
+    [InlineData(false, 20, 127)] [InlineData(true, 20, 20)]
+    public void Authored_Roof_Preserves_Player_Plus_14_And_16_Boundaries(bool enabled, sbyte z, int expected)
+    {
+        using var session = new RenderStaticIntegrationTests.Session(enabled);
+        session.Metadata(new RenderMetadata([], [new(42, RenderContext.World,
+            new() { Fields = StaticVisualFields.RoofRole, RoofRole = StaticRoofRole.RoofComponent })], []));
+        var tiles = session.Seam.Game.UO.FileManager.TileData.StaticData;
+        var saved = Chunk.StaticTileData;
+        Chunk.StaticTileData = tiles;
+        var world = new World();
+        var map = new ClassicUO.Game.Map.Map(world, 0, 4, 4);
+        typeof(World).GetProperty(nameof(World.Map)).SetValue(world, map);
+        var chunk = map.LoadEmptyChunkForTest(0, 0);
+        try
+        {
+            var s = Static.Create(world, 42, 0, 0);
+            s.SetInWorldTile(2, 2, z);
+            var state = new MaxDrawZState();
+            state.Update(map, tiles, 1, 1, 0, true, false);
+            Assert.Equal(expected, state.MaxZ);
+        }
+        finally { chunk.Destroy(); Chunk.StaticTileData = saved; }
+    }
+
+    [Theory]
+    [InlineData(false, 20)]
+    [InlineData(true, 127)]
+    public void Explicit_None_Does_Not_Lower_The_Player_Cutoff(bool enabled, int expected)
+    {
+        using var session = new RenderStaticIntegrationTests.Session(enabled);
+        session.Metadata(new RenderMetadata([], [new(42, RenderContext.World,
+            new() { Fields = StaticVisualFields.RoofRole, RoofRole = StaticRoofRole.None })], []));
+        var tiles = session.Seam.Game.UO.FileManager.TileData.StaticData;
+        var saved = Chunk.StaticTileData;
+        Chunk.StaticTileData = tiles;
+        var world = new World();
+        var map = new ClassicUO.Game.Map.Map(world, 0, 4, 4);
+        typeof(World).GetProperty(nameof(World.Map)).SetValue(world, map);
+        var chunk = map.LoadEmptyChunkForTest(0, 0);
+        try
+        {
+            var s = Static.Create(world, 42, 0, 0);
+            s.SetInWorldTile(1, 1, 20);
+            var state = new MaxDrawZState();
+            state.Update(map, tiles, 1, 1, 0, true, false);
+            Assert.Equal(expected, state.MaxZ);
+        }
+        finally { chunk.Destroy(); Chunk.StaticTileData = saved; }
+    }
+}

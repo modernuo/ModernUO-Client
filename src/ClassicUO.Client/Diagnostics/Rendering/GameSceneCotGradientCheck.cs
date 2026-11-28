@@ -279,11 +279,11 @@ namespace ClassicUO.Game.Scenes
                             if (h.WalkRequired != (h.Walked == scene._drawFrame))
                                 RecordFault(new InvalidOperationException($"CoT static walk participation: required={h.WalkRequired} walked={h.Walked == scene._drawFrame} delegated={h.Delegated} at={obj.X},{obj.Y},{obj.Z}"));
                         }
-                        bool hidden = obj.Z >= scene._maxZ || scene._noDrawRoofs && data.IsRoof;
+                        bool hidden = obj.Z >= scene._maxZ || scene._noDrawRoofs && global::ClassicUO.Rendering.Diagnostics.RenderRoofMetadataCheck.ReferenceRoof(obj, data.IsRoof);
                         float sx = (obj.X - obj.Y) * 22 - scene._offset.X - 22;
                         float sy = (obj.X + obj.Y) * 22 - obj.Z * 4 - scene._offset.Y - 22;
                         bool eligible = !hidden && gradient && profile.CircleOfTransparencyRadius > 0
-                            && obj.TransparentTest(scene._world.Player.Z + 5);
+                            && global::ClassicUO.Rendering.Diagnostics.RenderRoofMetadataCheck.ReferenceTransparent(obj, scene._world.Player.Z + 5);
                         byte scalar = eligible ? scene.GetGradientCotAlphaAt(sx, sy - 44) : (byte)255;
                         bool referenceBaked = CotReferenceBaked(obj, scene, h.Opacity.FadeAlpha);
                         bool walkAdmitted = h.Admitted == scene._drawFrame;
@@ -380,7 +380,7 @@ namespace ClassicUO.Game.Scenes
                             Admitted = accepted, Hidden = hidden, Force = force, Emitted = emitted,
                             ReferenceBaked = referenceBaked, Available = available, Instance = gi };
                         bool classicCircle = profile.UseCircleOfTransparency && profile.CircleOfTransparencyType != 1
-                            && profile.CircleOfTransparencyRadius > 0 && obj.TransparentTest(scene._world.Player.Z + 5)
+                            && profile.CircleOfTransparencyRadius > 0 && global::ClassicUO.Rendering.Diagnostics.RenderRoofMetadataCheck.ReferenceTransparent(obj, scene._world.Player.Z + 5)
                             && (obj is not Static || !data.IsFoliage && !ClassicUO.Game.Data.StaticFilters.IsTree(obj.Graphic, out _));
                         _expectedMask[_count] = CotSelectionCheck.ReferencePassMask(accepted && referenceVisible && available,
                             expected, bounds.SubmissionRectangle, referenceAlpha, opacityOverride, CotReferenceSpectral(obj, scene), classicCircle,
