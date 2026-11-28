@@ -124,3 +124,52 @@ None newly established by this test/documentation task. Inherited repeated fact/
 - Final narrative/report commit and clean tracked status are recorded in `measure/vmeta-t14/completion.json`.
 
 Code and docs are separate; no schema, runtime renderer, switch/preset default, frozen fixture, allocation budget or diagnostics allowance changed. All required CPU gates passed. Reported consumer/empty-art gaps and pending runtime acceptance prevent a blanket release/default-on claim.
+
+## Fix round 1
+
+Fix base `b33233cdca47eea0c6eca388260dd01d2e7736c8`, branch `bg/vmeta-t14`. Review findings 1–3 are handled in this round. Evidence is retained under `measure/vmeta-t14-fix1/`; the earlier report and receipts above remain historical.
+
+Body-choice provenance is hash-only: explicit files produce `bodies.source = "sha256"` and the existing file SHA-256; defaults produce `"default"` and an empty hash. Neither the authoring path nor file name is published. `Load` no longer stores the absolute path, and `ToRecord` normalizes old path provenance when recording choices. Verification still reconstructs choices from the manifest. The fresh synthetic body-9 conversion reproduces the reviewer's one-pixel MUL input; the pre-fix conversion succeeded, then the generic audit failed on the distinctive authoring-directory name in `manifest.bodies.source` (`audit-red-path.trx`). The successful audit deletes the authoring file, verifies animations from the recorded choices, and builds/verifies a nonempty body-9 pose binding to decoded content.
+
+The audit converts a fresh synthetic install with explicit `--body-choices`, `--layer-rules`, `--light-classes`, `--render-metadata`, `--gump-def` and `--cliloc-overrides` inputs under a distinctive temporary directory. It builds all nine metadata families and scans every pack file, including the manifest, without a manifest-field allowlist. It scans file names, complete UTF-8/UTF-16 byte views, recursively decoded JSON properties/values, and decoded record-store payloads (including compressed cliloc). Drive identifiers, UNC/rooted absolute paths, the distinctive directory name and the current username fail the audit. Fourteen path/privacy controls cover arbitrary binary/JSON files, UTF-16 and zstd stores, including forward-slash UNC and numeric-root absolute paths; an additional control rejects authored render JSON in the pack. This remains a synthetic metadata/animation/scalar/gump/text conversion, not a full real-install art/map conversion or approval of arbitrary loose user content.
+
+Five valid semantic profile mutations now assert literal production-consumer answers while both pose and clip profile hashes, inventory and capability bindings are refreshed. Each observation requires both pose rows, all five profiles and the clip row to remain admitted:
+
+| Payload | Production observation | Original → mutation | Scratch experiment |
+|---|---|---|---|
+| Slice depth | `MobileSpriteExtract` selected depth × 100 | 81300 → 81200 | Ignore `DepthAdd`: expected 81300, actual 81325 |
+| Footprint vertices | `StaticClipResolver` projected upper bound | 22 → 11 | Remove profile lookup: mutated bound remains 22 |
+| Seated landmark waist | `MobileSpriteExtract` seated waist fraction × 100 | 0 → 25 | Ignore landmarks: knee check expects 0.5, gets legacy 0.6 |
+| Weapon class | `AnimationGroupRules.Select` action | 8 → 7 | Ignore action profile: original action becomes 7 |
+| Enclosure front region Z | `RenderEnclosureOrder.Resolve` front depth | 4127 → no front | Ignore face-region overlap: mutated result remains 4127 |
+
+Each isolated scratch profile experiment fails exactly its intended case and passes the other four. These strengthen consumption evidence; the original nine row-key corruption cases remain admission/binding smoke coverage. No producer-only refusal is counted as a semantic mutation result.
+
+The additional 48-case shadow matrix executes production mobile selection and GPU instance emission over every combination of the four switches, with absent, explicit silhouette and never-cast facts. A cropped 9×11 source with a 7×5 stored rectangle checks OFF trimmed position/size against ON full-source position/size, UV/page and all packed crop fields. Never-cast metadata suppresses the shadow only with the master switch enabled. Forcing production `GpuShadowSource.On` false in scratch fails exactly 20 ON cases, with 28 controls passing. The original family/admission matrix's enumeration is complemented by this behavioral matrix; unrelated item extraction is not claimed as shadow coverage.
+
+Author self-review reproduced four missing generic path detections (forward-slash UNC and numeric-root absolute paths in binary/JSON) and the removed authored-render-JSON guard: five failing new controls, ten passing controls (`audit-review-red`). The scanner now checks rooted values, both UNC separators, embedded numeric-root paths, and normalized `render/*.json` names. The expanded focused audit passes all 18 cases. Only the converter audit test file changed after the original eight-gate batch; both complete converter suites were rerun for that final test code, with production/client inputs unchanged.
+
+All six scratch consumer files were restored byte-for-byte. The first post-restoration test run reused a stale negative-control binary because copying original source timestamps did not invalidate MSBuild; that failed receipt is retained as `scratch-restored`. Restoring with current timestamps rebuilt the binaries before the accepted restoration run. Earlier fixture/compiler setup failures are retained separately and are not acceptance gates.
+
+All accepted commands run sequentially through full-path agentnice in Release, with tiering ON, an 8 GiB heap cap, default MSBuild/xUnit parallelism and the normal shipping diagnostics guard.
+
+| Accepted gate | Passed | Failed | Existing skips |
+|---|---:|---:|---:|
+| T14 developer | 1795 | 0 | 0 |
+| Uo.Converter.Tests developer | 432 | 0 | 1 |
+| Client developer build | 0 errors | 0 | 0 |
+| ClassicUO.UnitTests developer | 14148 | 0 | 16 |
+| T14 shipping | 1795 | 0 | 0 |
+| Uo.Converter.Tests shipping | 432 | 0 | 1 |
+| Client shipping build | 0 errors | 0 | 0 |
+| ClassicUO.UnitTests shipping | 12757 | 0 | 16 |
+
+Both T14 variants execute 1,795 cases, including the five profile mutations and 48 shadow cases. Both final converter variants execute all 18 audit cases. Skip names exactly match the retained baseline. Each final fresh explicit-input pack has 25 files; all nine metadata binaries are byte-identical between variants. The original eight-gate batch kept all 1,988 source inputs unchanged. After the audit-only refinement, production/client inputs remained unchanged and all final input pins stayed stable through both converter reruns (`converter-refinement.json`). Two test-created loose Data folders were quarantined under the evidence directory.
+
+Code/test commits: `5328f0caa`, `0d51fd4a6`, `69a54d29a`, `e2cf92cbd`. Client/T14 validation uses code head `69a54d29a`; the only subsequent code change is the converter audit test refinement at `e2cf92cbd`, validated by both complete converter suites. Final branch/head and commit boundaries are retained in `completion.json`.
+
+The software coverage does not establish device pixels, native fragment parity, live enclosure submission, live allocations/GC, quiet timing, corrected-content sign-off or default-on acceptance. The earlier runtime and integration limitations remain pending. No defaults, gameplay writes, allocation allowances, diagnostics allowlists or frozen fixtures changed.
+
+Accepted costs: converter-only constant provenance replaces the path already being stored; hashing was already performed. No new runtime structures or per-frame work. Additional conversion and scratch tests consume test time only; no performance claim is made. Perf opportunities: none newly established within this fix.
+
+No clients/servers, jobs, bench/account locks, credentials, published-pack writes, merge or push. Initial discovery used the environment PowerShell before the shared rules were located; all subsequent shell work used Git Bash. No approval or guard denials. Author self-review only; no subagents or new independent review.
