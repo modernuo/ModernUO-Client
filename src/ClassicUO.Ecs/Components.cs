@@ -674,6 +674,10 @@ namespace ClassicUO.Ecs
         public byte DirectionCount, DirectionGroup, DirectionFlags;
         public ushort DirectionBody;
 
+        // Original gargoyle selections survive visual body-kind changes, including removal of all drawn equipment.
+        public EquipmentOrderKey CanonicalBodies;
+        public byte CanonicalCount;
+
         public uint MountItem;
         public ushort MountGraphic, MountAnimId, MountHue;
 

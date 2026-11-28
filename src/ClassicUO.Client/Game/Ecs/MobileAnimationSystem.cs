@@ -43,6 +43,7 @@ namespace ClassicUO.Game
 
         // EquipmentSlots.Version source, shared by all mobiles (a version is never reused)
         private static uint _equipVersions;
+        private static uint _visualRandomSelections;
 
         /// <summary>All of <paramref name="world"/>'s mobiles (the per-frame system once the extract is the renderer's source).</summary>
         public void Run(World world)
@@ -224,12 +225,13 @@ namespace ClassicUO.Game
             MobileFrameCache.SelectMisses++;
             FrameStats.Inc(FrameCounter.MobSelectMisses);
             uint rolls = AnimationGroupRules.RandomRolls;
+            uint visualRolls = _visualRandomSelections;
             Select(m, ref s, ref eq);
 
             cache.Key = key;
             cache.Selected = s;
             cache.SelectGen++;
-            cache.SelectValid = cacheable && rolls == AnimationGroupRules.RandomRolls;
+            cache.SelectValid = cacheable && rolls == AnimationGroupRules.RandomRolls && visualRolls == _visualRandomSelections;
         }
 
 #if CUO_DEVTOOLS
@@ -243,9 +245,10 @@ namespace ClassicUO.Game
             AnimationState fresh = sampled;
             EquipmentSlots eqFresh = eq;
             uint rolls = AnimationGroupRules.RandomRolls;
+            uint visualRolls = _visualRandomSelections;
             Select(m, ref fresh, ref eqFresh);
 
-            if (rolls != AnimationGroupRules.RandomRolls)
+            if (rolls != AnimationGroupRules.RandomRolls || visualRolls != _visualRandomSelections)
             {
                 return;
             }
@@ -851,6 +854,26 @@ namespace ClassicUO.Game
                 }
             }
 
+            // Keep the original selection order and remap bodies independently of visual slot admission/covering.
+            if (AnimationRules.IsGargoyleDrawBody(body, cv7000) &&
+                RenderFactResolver.Current.HasVisualSelectionFacts(body, AnimGroupInput.From(in s, in eq)))
+            {
+                var canonicalSubject = LayerRuleEval.Subject(body, female, true);
+                LayerRuleEval.Rules.BuildOrder(LayerRuleSet.World, orderKey, canonicalSubject, MemoryMarshal.Cast<Layer, byte>(raw));
+                int canonicalCount = PaperdollOrder.Filter(raw, includeBackpack: false, raw);
+                for (int i = 0; i < canonicalCount; i++)
+                {
+                    Layer layer = raw[i];
+                    int li = (int)layer;
+                    if (!present[li] || anim[li] == 0 || dead && (layer == Layer.Hair || layer == Layer.Beard) ||
+                        LayerRuleEval.IsCovered(LayerRuleSet.World, layer, ref layerTables, canonicalSubject))
+                        continue;
+                    ushort drawn = LayerRuleEval.Remap(anim[li], canonicalSubject);
+                    if (conv != null && conv.TryGetValue(anim[li], out EquipConvData data)) drawn = data.Graphic;
+                    eq.CanonicalBodies[eq.CanonicalCount++] = drawn;
+                }
+            }
+
             Span<byte> slotLayers = stackalloc byte[EquipmentSlots.MAX];
 
             for (int i = 0; i < eq.Count; i++)
@@ -938,15 +961,53 @@ namespace ClassicUO.Game
 
         private static void Select(Mobile m, ref AnimationState s, ref EquipmentSlots eq)
         {
+            var facts = RenderFactResolver.Current;
+            if (!facts.HasVisualSelectionFacts(m.Graphic, AnimGroupInput.From(in s, in eq)))
+            {
+                SelectCore(m, ref s, ref eq, facts);
+                return;
+            }
+
+            AnimationState canonical = s;
+            canonical.Body = m.GetGraphicForAnimation();
+            canonical.Flags &= ~(AnimStateFlags.Human | AnimStateFlags.GargoyleBody);
+            if (AnimationRules.IsHumanBody(m.Graphic)) canonical.Flags |= AnimStateFlags.Human;
+            if (AnimationRules.IsGargoyleDrawBody(m.Graphic, Client.Game.UO.Version >= ClientVersion.CV_7000))
+                canonical.Flags |= AnimStateFlags.GargoyleBody;
+            EquipmentSlots canonicalEquipment = eq;
+            canonicalEquipment.Count = eq.CanonicalCount;
+            for (int i = 0; i < eq.CanonicalCount; i++) canonicalEquipment.Slots[i].DrawBody = eq.CanonicalBodies[i];
+
+            // Replay the entire original branch: body, mount/seat, then equipment. Only it advances the shared stream.
+            var before = RandomHelper.Save();
+            SelectCore(m, ref canonical, ref canonicalEquipment, facts.WithEnabled(false));
+            var after = RandomHelper.Save();
+            uint canonicalRolls = AnimationGroupRules.RandomRolls;
+            int rollMode = AnimationGroupRules.RollMode;
+            RandomHelper.Restore(before);
+            AnimationGroupRules.RollMode = 0;
+            try
+            {
+                SelectCore(m, ref s, ref eq, facts);
+            }
+            finally
+            {
+                if (AnimationGroupRules.RandomRolls != canonicalRolls) _visualRandomSelections++;
+                AnimationGroupRules.RandomRolls = canonicalRolls;
+                AnimationGroupRules.RollMode = rollMode;
+                RandomHelper.Restore(after);
+            }
+        }
+
+        private static void SelectCore(Mobile m, ref AnimationState s, ref EquipmentSlots eq, in RenderFactResolver facts)
+        {
             var animations = Client.Game.UO.Animations;
             if (m.FrameCache != null) m.FrameCache.ChairGraphic = -1;
             AnimGroupInput input = AnimGroupInput.From(in s, in eq);
             AnimStateFlags f = s.Flags & ~(AnimStateFlags.MountDrawn | AnimStateFlags.Sitting | AnimStateFlags.CharSitting);
 
-            var capabilities = RenderFactResolver.Current.BodyCapabilities(m.Graphic);
-            ushort canonicalBody = (capabilities.Fields & PoseVisualFields.GhostTarget) != 0 ? m.GetGraphicForAnimation() : s.Body;
             uint rolls = AnimationGroupRules.RandomRolls;
-            s.Group = AnimationGroupRules.SelectVisual(in input, s.Body, true, animations, canonicalBody);
+            s.Group = AnimationGroupRules.Select(in input, s.Body, true, new AnimationsSource(animations), facts);
             bool groupRolled = rolls != AnimationGroupRules.RandomRolls;
             s.MountBody = 0;
             s.MountGroup = 0;
@@ -959,25 +1020,16 @@ namespace ClassicUO.Game
             AnimationRules.MapDirection(ref dir, ref mirror);
 
             bool human = (f & AnimStateFlags.Human) != 0;
-            bool canonicalHuman = (capabilities.Fields & PoseVisualFields.VisualBodyKind) != 0 ? AnimationRules.IsHumanBody(m.Graphic) : human;
-            // A removed mount still consumes the canonical selection's RNG, without changing drawn state.
-            if (!human && canonicalHuman && eq.MountItem != 0 && eq.MountGraphic != 0x3E96)
-            {
-                ushort canonicalMount = AnimationRules.VisualMountBody(eq.MountGraphic, eq.MountAnimId);
-                if (canonicalMount != AnimConst.NoBody && canonicalMount < animations.MaxAnimationCount)
-                    AnimationGroupRules.Select(input, canonicalMount, false, animations);
-            }
-
             if (human && eq.MountItem != 0 && eq.MountGraphic != 0x3E96)
             {
-                ushort mountBody = AnimationRules.VisualMountBody(eq.MountGraphic, eq.MountAnimId);
+                ushort mountBody = facts.MountBody(eq.MountGraphic, eq.MountAnimId);
 
                 if (mountBody != 0xFFFF && mountBody < animations.MaxAnimationCount)
                 {
                     f |= AnimStateFlags.MountDrawn;
                     s.MountBody = mountBody;
-                    s.MountOffsetY = (short)AnimationRules.MountOffsetY(eq.MountGraphic, animations.GetMountSeat(mountBody));
-                    s.MountGroup = AnimationGroupRules.SelectVisual(in input, mountBody, false, animations, canonicalHuman ? mountBody : AnimConst.NoBody);
+                    s.MountOffsetY = (short)facts.MountOffsetY(eq.MountGraphic, animations.GetMountSeat(mountBody));
+                    s.MountGroup = AnimationGroupRules.Select(in input, mountBody, false, new AnimationsSource(animations), facts);
                 }
             }
             else if (SeatOf(m, f, s.Group, groupRolled, out AnimationsLoader.SittingInfoData seat))
@@ -1024,12 +1076,11 @@ namespace ClassicUO.Game
 
             // gargoyles pick each equipment layer's action for its own body (not while seated)
             bool perLayer = (f & AnimStateFlags.GargoyleBody) != 0 && (f & AnimStateFlags.Sitting) == 0;
-            bool canonicalGargoyle = (capabilities.Fields & PoseVisualFields.VisualBodyKind) == 0 || AnimationRules.IsGargoyleDrawBody(m.Graphic, Client.Game.UO.Version >= ClientVersion.CV_7000);
 
             for (int i = 0; i < eq.Count; i++)
             {
                 ref EquipSlot slot = ref eq.Slots[i];
-                slot.Group = perLayer ? AnimationGroupRules.SelectVisual(in input, slot.DrawBody, true, animations, canonicalGargoyle ? slot.DrawBody : AnimConst.NoBody) : (byte)0xFF;
+                slot.Group = perLayer ? AnimationGroupRules.Select(in input, slot.DrawBody, true, new AnimationsSource(animations), facts) : (byte)0xFF;
             }
         }
     }

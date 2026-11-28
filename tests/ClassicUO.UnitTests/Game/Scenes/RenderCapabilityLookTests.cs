@@ -193,14 +193,17 @@ public sealed partial class RenderMetadataFallbackTests
             world.Writer.AnimateMobile(mobile, 6, fromServer: true);
             Assert.True(world.Ecs.Mirror.TryGetEntity(mobile.Serial, out var entity));
             var before = ClassicUO.Utility.RandomHelper.Save();
+            uint canonicalRolls = AnimationGroupRules.RandomRolls;
             world.Ecs.Animation.Update(world, mobile, entity);
+            canonicalRolls = AnimationGroupRules.RandomRolls - canonicalRolls;
             var expected = ClassicUO.Utility.RandomHelper.Save();
             ClassicUO.Utility.RandomHelper.Restore(before);
             Settings.GlobalSettings.RenderMetadata = true;
             uint rolls = AnimationGroupRules.RandomRolls;
             world.Ecs.Animation.Update(world, mobile, entity);
             Assert.Equal(expected, ClassicUO.Utility.RandomHelper.Save());
-            Assert.NotEqual(rolls, AnimationGroupRules.RandomRolls);
+            Assert.Equal(canonicalRolls, AnimationGroupRules.RandomRolls - rolls);
+            Assert.False(mobile.FrameCache.SelectValid);
             Assert.True(mobile.IsMounted);
             Assert.Equal(canonicalHuman, mobile.IsHuman);
             foreach (bool enabled in new[] { false, true })
