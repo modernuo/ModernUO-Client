@@ -873,3 +873,27 @@ are rejected. An absent or cleared policy has payload zero. The allowed pose mas
 select schema 2 for any new value or clear bit. Existing schema-2 inputs without caster
 policy retain their bytes. Pose/profile dependencies and content signatures are unchanged.
 `ShadowOrigin` remains the existing independently mirrored point; the policy is never mirrored.
+
+
+### T10 enclosure profiles (Profiles schema 3)
+
+Schema 3 retains the 16-byte profile directory and schema-2 array prefix
+(counts, name, optional weapon-class word). Following that prefix is a u32
+presence word, exactly 0 or 1. A present enclosure adds four u32 values
+(template, content socket, front socket, rear socket), followed by content,
+front and rear regions, each six signed i32 values: left, top, right, bottom,
+minZ, maxZ. Ordinary slice/footprint/landmark arrays follow as before. An
+absent enclosure adds only the zero presence word. Exact row sizes, reserved
+values, coordinate caps, profile-kind exclusivity and unique template/socket
+bindings are validated. Enclosure payloads are 88 bytes, plus the four-byte
+presence word shared by every schema-3 row. Profiles retain no dependencies.
+
+The writer selects schema 1 for old geometry, schema 2 when a weapon class is
+needed, and schema 3 only when an enclosure exists. Existing schema-1/2 bytes
+and all existing public signatures remain unchanged. `RenderProfile.CreateEnclosure`
+constructs the new kind without making the frozen constructor's `default` slice
+argument ambiguous. Pose schemas stay 1/2;
+their Profiles/0 dependency continues to hash the complete encoded profile
+file. Clip admission also accepts schema-3 shared profiles without relaxing
+its geometry restrictions. See [render-enclosures.md](render-enclosures.md)
+for socket bindings, units, switches and acceptance limits.

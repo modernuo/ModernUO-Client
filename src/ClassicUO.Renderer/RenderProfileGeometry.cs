@@ -6,6 +6,14 @@ namespace ClassicUO.Renderer;
 /// <summary>Metadata coordinates enter draw space here, before either renderer or picking consumes them.</summary>
 public static class RenderProfileGeometry
 {
+    public static bool EnclosureContains(in RenderEnclosureRegion region, int x256, int y256, int z)
+        => x256 >= region.Left && x256 < region.Right && y256 >= region.Top && y256 < region.Bottom &&
+            z >= region.MinZ && z < region.MaxZ;
+
+    public static bool EnclosureFaceOverlaps(in RenderEnclosureRegion region, int x256, int y256, int z)
+        => z >= region.MinZ && z < region.MaxZ && (long)x256 - y256 > (long)region.Left - region.Bottom &&
+            (long)x256 - y256 < (long)region.Right - region.Top;
+
     public static RenderPoint Point(RenderPoint point, int width, bool mirrored, int left, int top)
     {
         if (mirrored) point = point.ReflectPixel(width);

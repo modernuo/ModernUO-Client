@@ -308,7 +308,7 @@ namespace ClassicUO.Game.Map
 
         private void CountStatic(Static staticObj)
         {
-            if (!staticObj.AllowedToDraw || staticObj.IsDestroyed)
+            if (!staticObj.AllowedToDraw || staticObj.IsDestroyed || ClassicUO.Game.Scenes.RenderGroupRelations.NeedsIndividualView(staticObj))
                 return;
 
             CountStaticLike(ref staticObj.ItemData, staticObj.OriginalGraphic, staticObj.Graphic);
@@ -457,7 +457,7 @@ namespace ClassicUO.Game.Map
 
         private void TryAddStatic<TSubmission>(Static staticObj) where TSubmission : struct
         {
-            if (!staticObj.AllowedToDraw || staticObj.IsDestroyed)
+            if (!staticObj.AllowedToDraw || staticObj.IsDestroyed || ClassicUO.Game.Scenes.RenderGroupRelations.NeedsIndividualView(staticObj))
                 return;
 
             TryAddStaticLike<TSubmission>(staticObj, ref staticObj.ItemData, staticObj.Graphic, staticObj.Hue);
@@ -476,7 +476,7 @@ namespace ClassicUO.Game.Map
 
         private void TryAddStaticLike<TSubmission>(GameObject obj, ref StaticTiles itemData, ushort graphic, ushort hue) where TSubmission : struct
         {
-            if (IsStaticExcludedFromMesh(StaticRenderFacts.Original(obj), graphic, ref itemData))
+            if (ClassicUO.Game.Scenes.RenderGroupRelations.NeedsIndividualView(obj) || IsStaticExcludedFromMesh(StaticRenderFacts.Original(obj), graphic, ref itemData))
                 return;
 
             Vector3 hueVec = ShaderHueTranslator.GetHueVector(hue, itemData.IsPartialHue, 1f);

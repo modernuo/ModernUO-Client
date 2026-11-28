@@ -27,13 +27,23 @@ public static class RenderPoseFile
     {
         using var rows = new MemoryStream(); using var arrays = new MemoryStream();
         using var w = new BinaryWriter(rows); using var a = new BinaryWriter(arrays);
-        bool schema2 = profiles.Entries.ToArray().Any(p => p.WeaponClass.HasValue);
+        bool schema3 = profiles.Entries.ToArray().Any(p => p.Enclosure != null);
+        bool schema2 = schema3 || profiles.Entries.ToArray().Any(p => p.WeaponClass.HasValue);
         foreach (var p in profiles.Entries)
         {
             int start = checked((int)arrays.Position);
             a.Write((uint)p.Slices.Length); a.Write((uint)p.Footprint.Length); a.Write((uint)p.Landmarks.Length);
             var name = Encoding.ASCII.GetBytes(p.Name); a.Write((uint)name.Length); a.Write(name);
             if (schema2) a.Write(p.WeaponClass.HasValue ? 0x100U | (byte)p.WeaponClass.Value : 0U);
+            if (schema3)
+            {
+                a.Write(p.Enclosure != null ? 1U : 0U);
+                if (p.Enclosure is { } enclosure)
+                {
+                    a.Write(enclosure.Template); a.Write(enclosure.ContentSocket); a.Write(enclosure.FrontSocket); a.Write(enclosure.RearSocket);
+                    WriteRegion(a, enclosure.Content); WriteRegion(a, enclosure.Front); WriteRegion(a, enclosure.Rear);
+                }
+            }
             foreach (var s in p.Slices) { a.Write(s.Left); a.Write(s.Top); a.Write(s.Right); a.Write(s.Bottom); a.Write(s.DepthOffset100); a.Write(s.HeightZ); }
             foreach (var point in p.Footprint) { a.Write(point.X); a.Write(point.Y); }
             foreach (var point in p.Landmarks) { a.Write(point.X); a.Write(point.Y); }
@@ -41,12 +51,12 @@ public static class RenderPoseFile
             if (arrays.Length + rows.Length + RenderMetadataFile.HeaderBytes > RenderMetadataFile.MaxBytes)
                 throw new InvalidDataException("render profiles: length cap");
         }
-        return new(RenderMetadataFamily.Profiles, (ushort)(schema2 ? 2 : 1), ProfileStride, sourceHash, rows.ToArray(), [], arrays.ToArray());
+        return new(RenderMetadataFamily.Profiles, (ushort)(schema3 ? 3 : schema2 ? 2 : 1), ProfileStride, sourceHash, rows.ToArray(), [], arrays.ToArray());
     }
 
     public static RenderProfiles ReadProfiles(RenderMetadataTable table)
     {
-        if (table.Family != RenderMetadataFamily.Profiles || table.Schema is not (1 or 2) || table.Stride != ProfileStride || !table.Dependencies.IsEmpty)
+        if (table.Family != RenderMetadataFamily.Profiles || table.Schema is not (1 or 2 or 3) || table.Stride != ProfileStride || !table.Dependencies.IsEmpty)
             throw new InvalidDataException("render profiles: layout/dependencies");
         var profiles = new List<RenderProfile>();
         using var stream = new MemoryStream(table.Rows.ToArray()); using var r = new BinaryReader(stream);
@@ -60,27 +70,46 @@ public static class RenderPoseFile
             previous = id;
             uint slices = a.ReadUInt32(), footprint = a.ReadUInt32(), landmarks = a.ReadUInt32();
             uint nameBytes = a.ReadUInt32();
-            if (slices > 512 || footprint > 32 || landmarks > 32 || nameBytes is 0 or > 128 || size != (table.Schema == 2 ? 20UL : 16UL) + nameBytes + slices * 24UL + (footprint + landmarks) * 8UL)
+            if (slices > 512 || footprint > 32 || landmarks > 32 || nameBytes is 0 or > 128 || size < (table.Schema >= 2 ? 20UL : 16UL) + nameBytes + slices * 24UL + (footprint + landmarks) * 8UL)
                 throw new InvalidDataException("render profiles: counts/stride");
             var nameData = a.ReadBytes((int)nameBytes);
             if (nameData.Any(b => b > 127)) throw new InvalidDataException("render profiles: non-ASCII name");
             string name = Encoding.ASCII.GetString(nameData);
             WeaponActionClass? weaponClass = null;
-            if (table.Schema == 2)
+            if (table.Schema >= 2)
             {
                 uint value = a.ReadUInt32();
                 if (value != 0 && (value & ~3U) != 0x100U) throw new InvalidDataException("render profiles: weapon class/reserved");
                 if (value != 0) weaponClass = (WeaponActionClass)(value & 3);
             }
+            RenderEnclosureProfile? enclosure = null;
+            if (table.Schema == 3)
+            {
+                uint flags = a.ReadUInt32();
+                if (flags > 1) throw new InvalidDataException("render enclosure: reserved flags");
+                if (flags == 1) enclosure = new(a.ReadUInt32(), a.ReadUInt32(), a.ReadUInt32(), a.ReadUInt32(), ReadRegion(a), ReadRegion(a), ReadRegion(a));
+            }
+            if (size != (table.Schema == 3 ? 24UL : table.Schema == 2 ? 20UL : 16UL) + nameBytes +
+                slices * 24UL + (footprint + landmarks) * 8UL + (enclosure != null ? 88UL : 0UL))
+                throw new InvalidDataException("render profiles: exact payload length");
+            if (enclosure != null && (slices != 0 || footprint != 0 || landmarks != 0 || weaponClass != null))
+                throw new InvalidDataException("render enclosure: profile kinds cannot mix");
             var s = new RenderSlice[slices]; var f = new RenderPoint[footprint]; var l = new RenderPoint[landmarks];
             for (int i = 0; i < s.Length; i++) s[i] = new(a.ReadInt32(), a.ReadInt32(), a.ReadInt32(), a.ReadInt32(), a.ReadInt32(), a.ReadInt32());
             for (int i = 0; i < f.Length; i++) f[i] = new(a.ReadInt32(), a.ReadInt32());
             for (int i = 0; i < l.Length; i++) l[i] = new(a.ReadInt32(), a.ReadInt32());
-            profiles.Add(new(id, s, f, l, name, weaponClass));
+            profiles.Add(enclosure != null ? RenderProfile.CreateEnclosure(id, enclosure, name) : new(id, s, f, l, name, weaponClass));
         }
         if (arrays.Position != arrays.Length) throw new InvalidDataException("render profiles: trailing arrays");
         return new(profiles);
     }
+
+    private static void WriteRegion(BinaryWriter w, RenderEnclosureRegion r)
+    {
+        w.Write(r.Left); w.Write(r.Top); w.Write(r.Right); w.Write(r.Bottom); w.Write(r.MinZ); w.Write(r.MaxZ);
+    }
+    private static RenderEnclosureRegion ReadRegion(BinaryReader r)
+        => new(r.ReadInt32(), r.ReadInt32(), r.ReadInt32(), r.ReadInt32(), r.ReadInt32(), r.ReadInt32());
 
     public static RenderMetadataTable PosesTable(RenderPoses poses, string sourceHash, ReadOnlySpan<RenderMetadataDependency> dependencies)
     {
@@ -110,7 +139,7 @@ public static class RenderPoseFile
     {
         if (bytes.Length < RenderMetadataFile.HeaderBytes) throw new InvalidDataException("render profiles: header");
         ushort schema = BinaryPrimitives.ReadUInt16LittleEndian(bytes[16..]);
-        if (schema is not (1 or 2)) throw new InvalidDataException("render profiles: schema");
+        if (schema is not (1 or 2 or 3)) throw new InvalidDataException("render profiles: schema");
         return RenderMetadataFile.Decode(bytes, RenderMetadataFamily.Profiles, schema, ProfileStride);
     }
     public static string ProfileHash(RenderMetadataTable profiles) => Convert.ToHexStringLower(SHA256.HashData(RenderMetadataFile.Encode(profiles)));

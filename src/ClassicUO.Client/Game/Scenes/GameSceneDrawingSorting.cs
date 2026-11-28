@@ -181,7 +181,7 @@ namespace ClassicUO.Game.Scenes
             ref StaticTiles itemData
         )
         {
-            if (obj.Z < _maxZ && itemData.IsFoliage)
+            if (obj.Z < _maxZ && IsRenderFoliage(obj,itemData.IsFoliage))
             {
                 FrameStats.Inc(FrameCounter.Foliage);
                 FramePhase bucket = FrameStats.Enter(FramePhase.WalkFoliage);
@@ -214,7 +214,7 @@ namespace ClassicUO.Game.Scenes
                         if (check)
                         {
                             index = FoliageIndex;
-                            IsFoliageUnion(obj.Graphic, obj.X, obj.Y, obj.Z);
+                            if (!ApplyRenderFoliageGroup(obj)) IsFoliageUnion(obj.Graphic, obj.X, obj.Y, obj.Z);
                         }
                     }
 
@@ -287,7 +287,7 @@ namespace ClassicUO.Game.Scenes
                     CalculateAlpha(ref obj.AlphaHue, 178, snap);
                 }
             }
-            else if (step && obj.AlphaHue != 0xFF && !itemData.IsFoliage)
+            else if (step && obj.AlphaHue != 0xFF && !IsRenderFoliage(obj,itemData.IsFoliage))
             {
                 CalculateAlpha(ref obj.AlphaHue, 0xFF, snap);
             }

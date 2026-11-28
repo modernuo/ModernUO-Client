@@ -38,6 +38,18 @@ and fall back on source revocation. No stock correction or reference image is
 shipped by this consumer; replay/device captures and performance acceptance remain
 separate gates.
 
+`CUO_RENDER_GROUP_ORDER_CHECK=1` checks T10 enclosure membership and region
+relations against an independent scalar reference, with bounded identity/switch
+mismatch logs and periodic totals. It lives wholly under `CUO_DEVTOOLS` in
+`Diagnostics/Rendering/RenderGroupOrderCheck.cs`; the one-line Conditional hook
+and its argument evaluation are removed from shipping builds. It accompanies
+the default-off `render_metadata` / `render_group_metadata` consumers. Retire
+it with the compatibility group paths after default-on acceptance. Enclosure hooks
+currently cover neutral preparation; per-frame enclosure comparison awaits the
+replay T3/T4 submission adapter. The CoT
+foliage reference retains independent prequeue admission and opacity histories;
+it does not adopt production stamps. See [render-enclosures.md](render-enclosures.md).
+
 `CUO_RENDER_ANIMATION_PHASE_CHECK=1` enables the temporary checker in
 `ClassicUO.Client/Diagnostics/Rendering/RenderAnimationPhaseCheck.cs` for the
 shared T13a selector. It checks exact compatibility offsets and independently

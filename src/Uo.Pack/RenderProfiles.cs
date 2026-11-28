@@ -20,6 +20,7 @@ public sealed class RenderProfile
     public uint Id { get; }
     public string Name { get; }
     public WeaponActionClass? WeaponClass { get; }
+    public RenderEnclosureProfile? Enclosure { get; }
     public ReadOnlySpan<RenderSlice> Slices => _slices;
     public ReadOnlySpan<RenderPoint> Footprint => _footprint;
     /// <summary>Seated deformation breakpoints, ordered by strictly increasing untrimmed Y.</summary>
@@ -62,6 +63,15 @@ public sealed class RenderProfile
         }
     }
 
+    public static RenderProfile CreateEnclosure(uint id, RenderEnclosureProfile enclosure, string? name = null)
+        => new(id,name,enclosure);
+
+    private RenderProfile(uint id, string? name, RenderEnclosureProfile enclosure)
+        : this(id, name: name)
+    {
+        Enclosure = enclosure ?? throw new ArgumentNullException(nameof(enclosure));
+    }
+
     internal static bool Coordinate(int n) => n is >= -1_048_576 and <= 1_048_576;
     internal static void ValidatePoint(RenderPoint p)
     {
@@ -94,17 +104,30 @@ public sealed class RenderProfile
 public sealed class RenderProfiles
 {
     private readonly RenderProfile[] _profiles;
+    private readonly Dictionary<(uint Template, uint Socket), RenderEnclosureProfile>? _enclosures;
     public static RenderProfiles Empty { get; } = new([]);
     public ReadOnlySpan<RenderProfile> Entries => _profiles;
+    public bool HasEnclosures => (_enclosures?.Count ?? 0) != 0;
     public RenderProfiles(IEnumerable<RenderProfile> profiles)
     {
         _profiles = profiles.OrderBy(p => p.Id).ToArray();
         if (_profiles.Select(p => p.Name).Distinct(StringComparer.Ordinal).Count() != _profiles.Length)
             throw new InvalidDataException("render profiles: duplicate name");
         if (_profiles.Length > RenderMetadataFile.MaxRows) throw new InvalidDataException("render profiles: count cap");
+        foreach (var profile in _profiles)
+            if (profile.Enclosure is { } enclosure)
+            {
+                _enclosures ??= new();
+                foreach (uint socket in new[] { enclosure.ContentSocket, enclosure.FrontSocket, enclosure.RearSocket })
+                    if (!_enclosures.TryAdd((enclosure.Template, socket), enclosure))
+                        throw new InvalidDataException("render enclosure: ambiguous profile binding");
+            }
         for (int i = 1; i < _profiles.Length; i++)
             if (_profiles[i - 1].Id == _profiles[i].Id) throw new InvalidDataException("render profiles: duplicate id");
     }
+    public RenderEnclosureProfile? FindEnclosure(uint template, uint socket)
+        => _enclosures != null && _enclosures.TryGetValue((template, socket), out var profile) ? profile : null;
+
     public RenderProfile? Find(uint id)
     {
         int lo = 0, hi = _profiles.Length - 1;

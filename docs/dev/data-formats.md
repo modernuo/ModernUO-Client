@@ -591,3 +591,18 @@ late pass. The transient mark clears each frame; it is not a caster/receiver tag
 Caster policy does not select the body's opaque/transparent queue. Existing canonical
 whole-object routing stays unchanged, including for multis whose views do not cast
 shadows. `never` removes shadow geometry while preserving the body's submission order.
+
+
+### T10 authored enclosure regions
+
+A reviewed profile can carry `enclosure` with required `template`,
+`contentSocket`, `frontSocket`, `rearSocket`, `content`, `front`, and `rear`
+properties. Region arrays contain exactly six integers. Unknown/duplicate
+properties, missing fields, ambiguous socket pairs, mixed profile kinds and
+invalid regions are refused. Compile/export uses the existing
+`render-poses,render-profiles` stage and preserves unrelated metadata through
+its existing dependency checks. No stock enclosure rows or inferred placement
+membership are generated. See [render-enclosures.md](render-enclosures.md)
+for the complete socket and local-coordinate contract. Pack build/verify requires
+an admitted group catalog with the referenced front/rear sockets; install groups
+first. Group edits preflight existing enclosure bindings before replacing files.

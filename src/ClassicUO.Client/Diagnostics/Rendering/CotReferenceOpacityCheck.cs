@@ -95,7 +95,7 @@ namespace ClassicUO.Game.Scenes
                         h.Opacity.FadeAlpha = ReferenceScalar(px, py, _previousCentre, _previousRadius);
                     }
                     bool snap = !mesh && h.Snap;
-                    bool step = (scene._alphaChanged || snap) && (mesh || hidden || data.IsTranslucent || !data.IsFoliage);
+                    bool step = (scene._alphaChanged || snap) && (mesh || hidden || data.IsTranslucent || !(data.IsFoliage || IsReferenceGroupFoliage(scene,obj)));
                     bool immediate = snap || _snapAlphas || !profile.UseObjectsFading;
                     if (obj is Static or Multi && _historyRefresh && !hidden) h.Opacity.FadeAlpha = target;
                     byte beforeAlpha = h.Opacity.FadeAlpha;
@@ -121,7 +121,7 @@ namespace ClassicUO.Game.Scenes
                         continue;
                     }
                     if (outsideY) continue;
-                    if (!mesh && obj.Z < scene._maxZ && data.IsFoliage && obj is not Item { IsCorpse: true })
+                    if (!mesh && obj.Z < scene._maxZ && (data.IsFoliage || IsReferenceGroupFoliage(scene,obj)) && obj is not Item { IsCorpse: true })
                         _referenceFoliage.Add(obj);
                     byte scalar = eligible ? scene.GetGradientCotAlphaAt(sx, sy - 44) : (byte)255;
                     h.Opacity.Advance(target, false, false, _alphaStepSize, hidden, eligible, _historyShader, scalar, seedHidden: false);
