@@ -16,13 +16,14 @@ namespace ClassicUO.Game.GameObjects
 
         public override bool TransparentTest(int z)
         {
+            if (!StaticRenderFacts.CotAllowed(OriginalGraphic, StaticRenderFacts.Drawn(this), true)) return false;
             bool r = true;
 
             if (Z <= z - ItemData.Height)
             {
                 r = false;
             }
-            else if (z < Z && (_canBeTransparent & 0xFF) == 0)
+            else if (z < Z && !StaticRenderFacts.CotCapability(this, _canBeTransparent != 0))
             {
                 r = false;
             }
@@ -42,7 +43,7 @@ namespace ClassicUO.Game.GameObjects
             {
                 GetDrawHue(out ushort hue, out _);
                 return AlphaHue == byte.MaxValue && (hue & 0x4000) == 0
-                    && (StaticFilters.IsTree(Graphic, out _) || ItemData.IsFoliage || !TransparentTest(World.Player.Z + 5));
+                    && (!StaticRenderFacts.CotAllowed(OriginalGraphic, StaticRenderFacts.Drawn(this), !StaticFilters.IsTree(OriginalGraphic, Graphic, out _) && !ItemData.IsFoliage) || !TransparentTest(World.Player.Z + 5));
             }
         }
 
@@ -64,13 +65,12 @@ namespace ClassicUO.Game.GameObjects
             ushort graphic = Graphic;
             GetDrawHue(out ushort hue, out bool partial);
 
-            bool isTree = StaticFilters.IsTree(graphic, out _);
-
-            // Trees and foliage stay visible inside CoT circle
-            bool cot = !isTree && !ItemData.IsFoliage && TransparentTest(World.Player.Z + 5);
-            Vector3 hueVec = ShaderHueTranslator.GetHueVector(hue, partial, AlphaHue / 255f, circletrans: cot);
+            bool isTree = StaticFilters.IsTree(OriginalGraphic, graphic, out _);
 
             graphic = DrawnGraphic(graphic, isTree);
+            // Presentation replacement keeps the source identity and can override the inherited CoT intent.
+            bool cot = StaticRenderFacts.CotAllowed(OriginalGraphic, graphic, !isTree && !ItemData.IsFoliage) && TransparentTest(World.Player.Z + 5);
+            Vector3 hueVec = ShaderHueTranslator.GetHueVector(hue, partial, AlphaHue / 255f, circletrans: cot);
 
             DrawStaticAnimated(
                 batcher,
@@ -80,7 +80,7 @@ namespace ClassicUO.Game.GameObjects
                 hueVec,
                 drawShadow && ProfileManager.CurrentProfile.ShadowsEnabled
                     && ProfileManager.CurrentProfile.ShadowsStatics
-                    && (isTree || ItemData.IsFoliage || StaticFilters.IsRock(graphic)),
+                    && (isTree || ItemData.IsFoliage || StaticFilters.IsRock(OriginalGraphic, graphic)),
                 depth,
                 ProfileManager.CurrentProfile.AnimatedWaterEffect && ItemData.IsWet,
                 drawSprite
@@ -150,7 +150,7 @@ namespace ClassicUO.Game.GameObjects
             {
                 ushort graphic = Graphic;
 
-                bool isTree = StaticFilters.IsTree(graphic, out _);
+                bool isTree = StaticFilters.IsTree(OriginalGraphic, graphic, out _);
 
                 if (isTree && ProfileManager.CurrentProfile.TreeToStumps)
                 {

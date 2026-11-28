@@ -1,4 +1,4 @@
-﻿// SPDX-License-Identifier: BSD-2-Clause
+// SPDX-License-Identifier: BSD-2-Clause
 
 using ClassicUO.Utility;
 using System;
@@ -15,11 +15,23 @@ namespace ClassicUO.Game.Data
 
         public static bool GetHue(ushort id, out ushort color, out bool ishue)
         {
+            var facts = StaticRenderFacts.For(id, id);
+            if (facts.Has(Uo.Pack.StaticVisualFields.LightColor))
+            {
+                color = facts.LightColor.Value;
+                ishue = facts.LightColor.IsHue;
+                return true;
+            }
+            return LegacyGetHue(id, out color, out ishue, !StaticRenderFacts.HasStaticFamily);
+        }
+
+        internal static bool LegacyGetHue(ushort id, out ushort color, out bool ishue, bool custom = true)
+        {
 
             ishue = false;
             color = ushort.MaxValue;
 
-            if (_itemlightdata.TryGetValue(id, out ItemLightData lightdata))
+            if (custom && _itemlightdata.TryGetValue(id, out ItemLightData lightdata))
             {
                 ishue = lightdata.IsHue;
                 color = lightdata.Color;

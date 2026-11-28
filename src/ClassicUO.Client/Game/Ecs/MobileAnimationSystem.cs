@@ -808,7 +808,7 @@ namespace ClassicUO.Game
 
                 if (!human || anim[li] == 0)
                 {
-                    if (tiles[gfx[li]].IsLight && eq.LightCount < EquipmentSlots.MAX_LIGHT_ONLY)
+                    if (ClassicUO.Game.Scenes.RenderEmitterInput.EquipmentLight(gfx[li], tiles[gfx[li]].IsLight) && eq.LightCount < EquipmentSlots.MAX_LIGHT_ONLY)
                     {
                         eq.LightBefore[eq.LightCount] = eq.Count;
                         eq.LightItems[eq.LightCount++] = serial[li];
@@ -834,7 +834,7 @@ namespace ClassicUO.Game
                     slot.Bits |= EquipSlotBits.PartialHue;
                 }
 
-                if (td.IsLight)
+                if (ClassicUO.Game.Scenes.RenderEmitterInput.EquipmentLight(gfx[li], td.IsLight))
                 {
                     slot.Bits |= EquipSlotBits.Light;
                 }

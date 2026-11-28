@@ -104,7 +104,7 @@ namespace ClassicUO.Game.Scenes
                     int reason = LegacyItemReason(item, chunk, GPU_WALK_MAX_Z);
                     if (reason == 0)
                     {
-                        ItemSpriteInput.Gather(item, out ItemSpriteInput input);
+                        RenderEmitterInput.Gather(item, out ItemSpriteInput input);
                         int wx = (item.X - item.Y) * 22 - 22;
                         int wy = (item.X + item.Y) * 22 - (item.Z << 2) - 22;
                         if (cache.TryBuildItem(item, in input, _legacyItemExtract, ClientLegacySpriteSource.Instance,

@@ -42,8 +42,7 @@ internal static class StaticClipResolver
     internal static RenderFactResolver? ResolverForTests;
     internal static RenderFactResolver Current => ResolverForTests ?? RenderFactResolver.Current;
     internal static bool Enabled => Current.Enabled && !Current.Metadata.Clips.Records.IsEmpty;
-    internal static ushort Original(GameObject o) => o is Static s ? s.OriginalGraphic : o is Multi m ? m.ClipOriginalGraphic : o.Graphic;
-    internal static ResolvedStaticClip Resolve(GameObject o) => Resolve(Current, Original(o), o.Graphic);
+    internal static ResolvedStaticClip Resolve(GameObject o) => Resolve(Current, StaticRenderFacts.Original(o), o.Graphic);
     internal static ResolvedStaticClip Resolve(in RenderFactResolver resolver, ushort original, ushort drawn)
     {
         var facts = resolver.Enabled ? resolver.Metadata.ResolveClip(original, drawn) : default;

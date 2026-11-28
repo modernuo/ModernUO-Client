@@ -18,7 +18,7 @@ namespace ClassicUO.Game.Scenes
         private float EmitterFade(ref FrameLights.Entry l, ref Matrix matrix, out bool surface)
         {
             StaticTiles[] staticData = Client.Game.UO.FileManager.TileData.StaticData;
-            surface = SurfaceGlow(l.Source, l.ID, staticData);
+            surface = SurfaceGlow(l.Source, l.ID, staticData, l.Facts);
 
             if (!surface)
             {
@@ -31,17 +31,17 @@ namespace ClassicUO.Game.Scenes
         // light id's glow from emitter src is a surface glow (LightAlphaFade.IsSurface: its shape's class in lightclass.bin,
         // else the emitter's tiledata Wall/Window flags); a mobile's light is radial. light_alpha_fade and
         // light_occlusion (only surface glows are masked) share it
-        private static bool SurfaceGlow(GameObject src, byte id, StaticTiles[] staticData)
+        private static bool SurfaceGlow(GameObject src, byte id, StaticTiles[] staticData, Uo.Pack.StaticVisualFacts facts = default)
         {
-            if (src == null || src is Mobile)
+            if (src == null || src is Mobile && !facts.Has(StaticVisualFields.LightClass))
             {
                 return false;
             }
 
             ushort g = src.Graphic;
-            bool wallOrWindow = (uint)g < (uint)staticData.Length && (staticData[g].IsWall || staticData[g].IsWindow);
+            bool wallOrWindow = src is not Mobile && (uint)g < (uint)staticData.Length && (staticData[g].IsWall || staticData[g].IsWindow);
 
-            return LightAlphaFade.IsSurface(Client.Game.UO.FileManager.Lights.Class(id), wallOrWindow);
+            return LightAlphaFade.IsSurface(StaticRenderFacts.LightClass(facts, Client.Game.UO.FileManager.Lights.Class(id)), wallOrWindow);
         }
 
         private static byte EmitterAlpha(GameObject src) => src is Multi m ? m.DrawnAlpha : src.AlphaHue;
@@ -57,7 +57,8 @@ namespace ClassicUO.Game.Scenes
 
             ViewMargin.Anchor(l.SrcX, l.SrcY, l.SrcZ, _offset.X, _offset.Y, out int sax, out int say);
 
-            if (!EmitterLightPoint(l.Source, sax, say, out int px, out int py))
+            int px = l.DrawX, py = l.DrawY;
+            if (!l.Facts.Has(StaticVisualFields.LightPoint) && !EmitterLightPoint(l.Source, sax, say, out px, out py))
             {
                 px = l.DrawX;
                 py = l.DrawY;
@@ -78,7 +79,8 @@ namespace ClassicUO.Game.Scenes
 
             if (src is Static st && (uint)st.Graphic < (uint)staticData.Length)
             {
-                return !StaticFilters.IsTree(st.Graphic, out _) && !staticData[st.Graphic].IsFoliage && st.TransparentTest(_loCotZ);
+                return StaticRenderFacts.CotAllowed(st.OriginalGraphic, StaticRenderFacts.Drawn(st),
+                    !StaticFilters.IsTree(st.OriginalGraphic, st.Graphic, out _) && !staticData[st.Graphic].IsFoliage) && st.TransparentTest(_loCotZ);
             }
 
             return false;
@@ -87,6 +89,7 @@ namespace ClassicUO.Game.Scenes
         // the centre of the emitter's visible art (LightOcclusion.LightPoint), anchored at (sax, say)
         private static bool EmitterLightPoint(GameObject src, int sax, int say, out int px, out int py)
         {
+            // Match the legacy occlusion source; presentation replacements do not move its fallback point.
             ushort g = src is Item item ? item.DisplayedGraphic : src.Graphic;
             ref ArtEntry entry = ref Client.Game.UO.FileManager.Arts.GetEntry(g + 0x4000);
             uint drawn = (uint)(g + entry.AnimOffset);
