@@ -299,6 +299,9 @@ namespace ClassicUO.Game
         private ILegacySpriteSource _legacySrc;
         private GpuSpriteTables _tables;
         private int _offsetX, _offsetY;
+        private RenderFactResolver _poseResolver;
+        internal RenderFactResolver? PoseResolverForTests { get; set; }
+        internal bool HasPoseGeometry { get; private set; }
 
         // clip-2 depth model (DepthModel.On at Run): the drawn item's tile, z and shape for its records (DynamicSprite.GeoTile,
         // corpses DynamicSprite.Geo); off, the records stay as before the switch existed
@@ -416,6 +419,7 @@ namespace ClassicUO.Game
             Light = false;
             SetsFlipped = false;
             HasArtPick = false;
+            HasPoseGeometry = false;
 
             if (item.Destroyed)
             {
@@ -442,6 +446,7 @@ namespace ClassicUO.Game
 
             if (item.IsCorpse)
             {
+                _poseResolver = PoseResolverForTests ?? RenderFactResolver.Current;
                 return EmitCorpse(in item, hasAnims, posX, posY - 3, ShaderHueTranslator.GetHueVector(0, false, alpha).Z, depth);
             }
 
@@ -716,8 +721,24 @@ namespace ClassicUO.Game
             }
 
             int anchorX = x, anchorY = y;
-            x -= flipped ? w - fe.CenterX : fe.CenterX;
-            y -= h + fe.CenterY;
+            // Corpse.def selection is independent of the live body alias. Equipment uses its draw alias.
+            var key = new PoseKey(anims.ResolveBody(graphic, !isEquip, out _), group,
+                (byte)(owner.Layer & 7), PoseKind.Corpse, animIndex);
+            var facts = _poseResolver.ResolvePose(in key).Facts;
+#if CUO_DEVTOOLS
+            global::ClassicUO.Rendering.Diagnostics.RenderCorpseCheck.Begin();
+#endif
+            HasPoseGeometry |= (facts.Fields & (PoseVisualFields.Ground | PoseVisualFields.SliceProfile | PoseVisualFields.Invisible)) != 0;
+            if ((facts.Fields & PoseVisualFields.Invisible) != 0 && facts.Invisible)
+            {
+#if CUO_DEVTOOLS
+                global::ClassicUO.Rendering.Diagnostics.RenderCorpseCheck.End(owner.Serial, _poseResolver, key, fe, new RenderPoint(anchorX, anchorY), flipped, depth);
+#endif
+                return;
+            }
+            var top = RenderProfileGeometry.TopLeft(in fe, new RenderPoint(x, y), flipped, in facts);
+            x = top.X;
+            y = top.Y;
 
             if (color == 0 && hasConv)
             {
@@ -777,6 +798,28 @@ namespace ClassicUO.Game
                 sprite.GeoZ = _geoZ;
             }
 
+            if ((facts.Fields & PoseVisualFields.SliceProfile) != 0)
+            {
+                var profile = _poseResolver.Metadata.Poses.Profiles.Find(facts.SliceProfile);
+                foreach (var authored in profile.Slices)
+                {
+                    var slice = RenderProfileGeometry.SourceSlice(authored, w,
+                        (facts.Mirrored & PoseVisualFields.SliceProfile) != 0, flipped);
+                    sprite.Y = y + slice.Top;
+                    sprite.SrcX = slice.Left;
+                    sprite.SrcW = slice.Right - slice.Left;
+                    sprite.SrcY = slice.Top;
+                    sprite.SrcH = slice.Bottom - slice.Top;
+                    sprite.Depth = depth + 1f + RenderProfileGeometry.DepthAdd(in slice);
+                    if (_geo) sprite.GeoAy = (short)Math.Clamp(anchorY - sprite.Y, short.MinValue, short.MaxValue);
+                    AddCorpse(in sprite);
+                }
+#if CUO_DEVTOOLS
+                global::ClassicUO.Rendering.Diagnostics.RenderCorpseCheck.End(owner.Serial, _poseResolver, key, fe, new RenderPoint(anchorX, anchorY), flipped, depth);
+#endif
+                return;
+            }
+
             for (int i = 0; i < strips; i++)
             {
                 sprite.Y = y + srcY;
@@ -789,11 +832,22 @@ namespace ClassicUO.Game
                     sprite.GeoAy = (short)Math.Clamp(anchorY - sprite.Y, short.MinValue, short.MaxValue);
                 }
 
-                Add(in sprite);
+                AddCorpse(in sprite);
                 srcY += srcH;
                 srcH = remains;
                 remains -= srcH;
             }
+#if CUO_DEVTOOLS
+            global::ClassicUO.Rendering.Diagnostics.RenderCorpseCheck.End(owner.Serial, _poseResolver, key, fe, new RenderPoint(anchorX, anchorY), flipped, depth);
+#endif
+        }
+
+        private void AddCorpse(in DynamicSprite sprite)
+        {
+#if CUO_DEVTOOLS
+            global::ClassicUO.Rendering.Diagnostics.RenderCorpseCheck.Record(in sprite);
+#endif
+            Add(in sprite);
         }
 
         // SelectDraw's art draw (LegacySpriteResolve.Resolve + Draw of the art record): the client's source is called

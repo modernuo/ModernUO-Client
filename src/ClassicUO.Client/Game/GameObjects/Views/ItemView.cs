@@ -236,6 +236,8 @@ namespace ClassicUO.Game.GameObjects
                     return true;
                 }
 
+                if (RenderCorpsePicking.TryPick(this, SelectedObject.TranslatedMousePositionByViewport, out bool posePicked)) return posePicked;
+
                 var animations = Client.Game.UO.Animations;
 
                 Point position = RealScreenPosition;
