@@ -19,6 +19,9 @@ internal sealed partial class Map
         var session = RenderGroupSession.For(_world, pack);
         RenderGroups = RenderGroupIndex.LoadValidated(pack.Root, (ushort)Index, enabled,
             (directory, k) => maps.TryGetBlock(k.Facet, k.X, k.Y, out var b) && directory.ValidateBlock(k, b.Land, b.Statics), out string reason, session);
+        var profiles = pack.RenderMetadata.Poses.Profiles.HasEnclosures ? pack.RenderMetadata.Poses.Profiles : pack.RenderMetadata.Clips.Profiles;
+        string enclosureReason = RenderGroups.AdmitEnclosures(profiles);
+        if (enclosureReason != null) Log.Warn($"render enclosures: facet={Index} disabled: {enclosureReason}");
         if (reason != null && session.ReportOnce((ushort)Index)) Log.Warn($"render groups: facet={Index} disabled: {reason}");
     }
 
