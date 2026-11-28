@@ -164,7 +164,7 @@ namespace ClassicUO.Game.Scenes
                         {
                             ref StaticTiles itemdata = ref tiles[obj2.Graphic];
 
-                            if (((ulong)itemdata.Flags & 0x204) == 0 && RenderRoofFacts.IsRoof(obj2, itemdata.IsRoof))
+                            if (RenderRoofFacts.IsRoof(obj2, ((ulong)itemdata.Flags & 0x204) == 0 && itemdata.IsRoof))
                             {
                                 MaxZ = tileZ;
                                 map.ClearBockAccess();
