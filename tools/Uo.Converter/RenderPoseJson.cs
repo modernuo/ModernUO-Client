@@ -9,16 +9,25 @@ namespace Uo.Converter;
 /// <summary>Strict reviewed semantic input. No inferred baseline anatomy is emitted or compiled.</summary>
 public static class RenderPoseJson
 {
-    private static readonly string[] FieldNames = ["ground", "riderSeat", "launchMain", "launchOff", "contact", "light", "shadowOrigin", "sliceProfile", "footprintProfile", "landmarkProfile", "invisible"];
+    private static readonly string[] FieldNames = ["ground", "riderSeat", "launchMain", "launchOff", "contact", "light", "shadowOrigin", "sliceProfile", "footprintProfile", "landmarkProfile", "invisible", "visualBodyKind", "ghostTarget", "actionProfile"];
     public const string EmptyPoses = "{\"renderMetadata\":1,\"kind\":\"poses\",\"records\":[]}\n";
     public const string EmptyProfiles = "{\"renderMetadata\":1,\"kind\":\"profiles\",\"profiles\":[]}\n";
+
+    public static (string Poses, string Profiles) ExportVisualDefaults(IRenderPoseSource source)
+    {
+        var poses = RenderPoseVisualDefaults.Create(source);
+        RenderPoseFile.ValidateContent(poses, source);
+        return (ExportPoses(poses, source), ExportProfiles(poses.Profiles));
+    }
 
     public static ushort[] ReferencedBodies(string json)
     {
         using var d = Document(json);
         var root = Obj(d.RootElement, "renderMetadata", "kind", "records"); Header(root, "poses");
-        return Array(Need(root, "records"), RenderMetadataFile.MaxRows).Select(r => (ushort)Integer(Need(Obj(r,
-            "body", "action", "direction", "pose", "frames", "mirrorDirection", "status", "sourceSha256", "anchors", "sliceProfile", "footprintProfile", "landmarkProfile", "invisible", "clear"), "body"), 0, 65534)).Distinct().Order().ToArray();
+        var bodies = Array(Need(root, "records"), RenderMetadataFile.MaxRows).Select(r => (ushort)Integer(Need(Obj(r,
+            "body", "action", "direction", "pose", "frames", "mirrorDirection", "status", "sourceSha256", "anchors", "sliceProfile", "footprintProfile", "landmarkProfile", "invisible", "visualBodyKind", "ghostTarget", "actionProfile", "clear"), "body"), 0, 65534)).Distinct().Order().ToArray();
+        return bodies.Concat(Array(Need(root, "records"), RenderMetadataFile.MaxRows).Where(r => r.TryGetProperty("ghostTarget", out _))
+            .Select(r => (ushort)Integer(r.GetProperty("ghostTarget"), 0, 65534))).Distinct().Order().ToArray();
     }
 
     public static RenderPoseBundle Compile(string posesJson, string profilesJson, IRenderPoseSource source)
@@ -32,7 +41,7 @@ public static class RenderPoseJson
             var root = Obj(d.RootElement, "renderMetadata", "kind", "records"); Header(root, "poses");
             foreach (var element in Array(Need(root, "records"), RenderMetadataFile.MaxRows))
             {
-                var r = Obj(element, "body", "action", "direction", "pose", "frames", "mirrorDirection", "status", "sourceSha256", "anchors", "sliceProfile", "footprintProfile", "landmarkProfile", "invisible", "clear");
+                var r = Obj(element, "body", "action", "direction", "pose", "frames", "mirrorDirection", "status", "sourceSha256", "anchors", "sliceProfile", "footprintProfile", "landmarkProfile", "invisible", "visualBodyKind", "ghostTarget", "actionProfile", "clear");
                 Reviewed(r);
                 ushort body = (ushort)Integer(Need(r, "body"), 0, 65534);
                 string hash = Text(Need(r, "sourceSha256")); RenderMetadataFile.ValidateHash(hash);
@@ -64,8 +73,16 @@ public static class RenderPoseJson
                     if (invisible.ValueKind is not (JsonValueKind.True or JsonValueKind.False)) throw new InvalidDataException("render poses: boolean required");
                     facts = facts with { Fields = facts.Fields | PoseVisualFields.Invisible, Invisible = invisible.GetBoolean() };
                 }
+                if (r.TryGetValue("visualBodyKind", out var kind)) facts = facts with { Fields = facts.Fields | PoseVisualFields.VisualBodyKind,
+                    VisualBodyKind = Text(kind) switch { "other" => VisualBodyKind.Other, "human" => VisualBodyKind.Human, "gargoyle" => VisualBodyKind.Gargoyle, _ => throw new InvalidDataException("render poses: body kind") } };
+                if (r.TryGetValue("ghostTarget", out var ghost)) facts = facts with { Fields = facts.Fields | PoseVisualFields.GhostTarget, GhostTarget = (ushort)Integer(ghost, 0, 65534) };
+                if (r.TryGetValue("actionProfile", out var actionProfile))
+                {
+                    if (!names.TryGetValue(Text(actionProfile), out uint id)) throw new InvalidDataException("render poses: unresolved action profile");
+                    facts = facts with { Fields = facts.Fields | PoseVisualFields.ActionProfile, ActionProfile = id };
+                }
                 if (r.TryGetValue("clear", out var clear))
-                    foreach (var c in Array(clear, 11))
+                    foreach (var c in Array(clear, 14))
                     {
                         var field = Field(Text(c));
                         if (((facts.Fields | facts.Clear) & field) != 0) throw new InvalidDataException("render poses: duplicate/conflicting clear");
@@ -79,7 +96,7 @@ public static class RenderPoseJson
             RenderPoseFile.ValidateContent(poses, source);
             string profileText = ExportProfiles(profiles);
             var pt = RenderPoseFile.ProfilesTable(profiles, Hash(profileText));
-            var deps = records.Select(r => r.Body).Distinct().Order().Select(b => new RenderMetadataDependency(RenderDependencyKind.BodyContent, b, source.BodyHash(b)!))
+            var deps = RenderPoseFile.ReferencedBodies(records).Distinct().Order().Select(b => new RenderMetadataDependency(RenderDependencyKind.BodyContent, b, source.BodyHash(b)!))
                 .Append(new(RenderDependencyKind.Profiles, 0, RenderPoseFile.ProfileHash(pt))).ToArray();
             var poseTable = RenderPoseFile.PosesTable(poses, Hash(ExportPoses(poses, source)), deps);
             var bundle = new RenderPoseBundle(poseTable, pt);
@@ -97,7 +114,7 @@ public static class RenderPoseJson
         var named = new SortedDictionary<string, Dictionary<string, JsonElement>>(StringComparer.Ordinal);
         foreach (var p in Array(Need(root, "profiles"), RenderMetadataFile.MaxRows))
         {
-            var r = Obj(p, "name", "status", "slices", "footprint", "landmarks"); Reviewed(r);
+            var r = Obj(p, "name", "status", "slices", "footprint", "landmarks", "weaponClass"); Reviewed(r);
             if (!named.TryAdd(Text(Need(r, "name")), r)) throw new InvalidDataException("render profiles: duplicate name");
         }
         var profiles = new List<RenderProfile>();
@@ -113,7 +130,9 @@ public static class RenderPoseJson
                 }
             var footprint = r.TryGetValue("footprint", out var f) ? Array(f, 32).Select(Point).ToArray() : [];
             var landmarks = r.TryGetValue("landmarks", out var l) ? Array(l, 32).Select(Point).ToArray() : [];
-            profiles.Add(new((uint)profiles.Count + 1, slices.ToArray(), footprint, landmarks, name));
+            WeaponActionClass? weaponClass = r.TryGetValue("weaponClass", out var wc) ? Text(wc) switch
+            { "none" => WeaponActionClass.None, "idleTwoHanded" => WeaponActionClass.IdleTwoHanded, "walkTwoHanded" => WeaponActionClass.WalkTwoHanded, "twoHanded" => WeaponActionClass.TwoHanded, _ => throw new InvalidDataException("render profiles: weapon class") } : null;
+            profiles.Add(new((uint)profiles.Count + 1, slices.ToArray(), footprint, landmarks, name, weaponClass));
         }
         return new(profiles);
     }
@@ -130,6 +149,7 @@ public static class RenderPoseJson
         foreach (var p in profiles.Entries)
         {
             w.WriteStartObject(); w.WriteString("name", p.Name); w.WriteString("status", "reviewed");
+            if (p.WeaponClass is { } wc) w.WriteString("weaponClass", wc switch { WeaponActionClass.None => "none", WeaponActionClass.IdleTwoHanded => "idleTwoHanded", WeaponActionClass.WalkTwoHanded => "walkTwoHanded", _ => "twoHanded" });
             w.WriteStartArray("slices");
             foreach (var s in p.Slices) { w.WriteStartArray(); foreach (int n in new[] { s.Left, s.Top, s.Right, s.Bottom, s.DepthOffset100, s.HeightZ }) w.WriteNumberValue(n); w.WriteEndArray(); }
             w.WriteEndArray(); w.WriteStartArray("footprint"); foreach (var point in p.Footprint) WritePoint(w, point); w.WriteEndArray();
@@ -155,7 +175,10 @@ public static class RenderPoseJson
             w.WriteEndObject();
             for (int i = 7; i < 10; i++) if (((uint)f.Fields & (1U << i)) != 0) w.WriteString(FieldNames[i], poses.Profiles.Find(f.Profile((PoseVisualFields)(1U << i)))!.Name);
             if ((f.Fields & PoseVisualFields.Invisible) != 0) w.WriteBoolean("invisible", f.Invisible);
-            w.WriteStartArray("clear"); for (int i = 0; i < 11; i++) if (((uint)f.Clear & (1U << i)) != 0) w.WriteStringValue(FieldNames[i]); w.WriteEndArray();
+            if ((f.Fields & PoseVisualFields.VisualBodyKind) != 0) w.WriteString("visualBodyKind", f.VisualBodyKind.ToString().ToLowerInvariant());
+            if ((f.Fields & PoseVisualFields.GhostTarget) != 0) w.WriteNumber("ghostTarget", f.GhostTarget);
+            if ((f.Fields & PoseVisualFields.ActionProfile) != 0) w.WriteString("actionProfile", poses.Profiles.Find(f.ActionProfile)!.Name);
+            w.WriteStartArray("clear"); for (int i = 0; i < 14; i++) if (((uint)f.Clear & (1U << i)) != 0) w.WriteStringValue(FieldNames[i]); w.WriteEndArray();
             w.WriteEndObject();
         }
         w.WriteEndArray(); w.WriteEndObject();

@@ -12,17 +12,31 @@ public static class RenderPoseCommands
         int onlyAt = System.Array.IndexOf(args, "--only");
         string[] stages = onlyAt >= 0 && onlyAt + 1 < args.Length ? args[onlyAt + 1].Split(',').Select(s => s.Trim().ToLowerInvariant()).ToArray() : [];
         bool draft = args.Contains("--draft-render-metadata"), selected = stages.Any(s => s is "render-poses" or "render-profiles");
-        if (!draft && !selected) return false;
+        bool exportVisual = args.Contains("--export-render-visual-defaults");
+        if (!draft && !selected && !exportVisual) return false;
         try
         {
             var options = new Dictionary<string, string>(StringComparer.Ordinal); bool verify = false;
             for (int i = 0; i < args.Length; i++)
             {
                 if (args[i] == "--verify-only") { verify = true; continue; }
-                if (args[i] is not ("--only" or "--out" or "--pack" or "--uo" or "--client-version" or "--cuo-settings" or "--body-choices" or "--render-metadata" or "--draft-render-metadata" or "--bodies") ||
+                if (args[i] is not ("--only" or "--out" or "--pack" or "--uo" or "--client-version" or "--cuo-settings" or "--body-choices" or "--render-metadata" or "--draft-render-metadata" or "--bodies" or "--export-render-visual-defaults") ||
                     i + 1 >= args.Length || args[i + 1].StartsWith("--", StringComparison.Ordinal) || !options.TryAdd(args[i], args[i + 1]))
                     throw new InvalidDataException("render poses: unknown, repeated or missing command argument");
                 i++;
+            }
+            if (exportVisual)
+            {
+                if (draft || selected || verify || options.Count != 3 || !options.TryGetValue("--pack", out var pack) || !options.TryGetValue("--bodies", out var list))
+                    throw new InvalidDataException("render visual defaults: require only --pack, --bodies and --export-render-visual-defaults <directory>");
+                var bodies = list.Split(',').Select(s => checked((ushort)BodyChoices.ParseId(s, "render visual defaults --bodies"))).ToArray();
+                var source = RenderPoseContent.FromPack(pack, bodies);
+                var json = RenderPoseJson.ExportVisualDefaults(source);
+                string directory = options["--export-render-visual-defaults"];
+                Directory.CreateDirectory(directory);
+                ReplacingFile.WriteAllText(Path.Combine(directory, "poses.json"), json.Poses);
+                ReplacingFile.WriteAllText(Path.Combine(directory, "profiles.json"), json.Profiles);
+                return true;
             }
             if (draft)
             {

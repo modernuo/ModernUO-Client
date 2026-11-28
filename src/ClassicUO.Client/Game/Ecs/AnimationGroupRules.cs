@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 using ClassicUO.Assets;
+using ClassicUO.Game.Data;
+using Uo.Pack;
 using ClassicUO.Ecs;
 using ClassicUO.Game.GameObjects;
 using ClassicUO.Renderer.Animations;
@@ -163,6 +165,14 @@ namespace ClassicUO.Game
             0x03E1,
             0
         };
+
+        internal static WeaponActionClass LegacyWeaponClass(ushort animId)
+        {
+            WeaponActionClass result = WeaponActionClass.None;
+            if (animId >= 0x263 && animId <= 0x28B && System.Array.IndexOf(HANDS_BASE_ANIMID, animId) >= 0) result |= WeaponActionClass.IdleTwoHanded;
+            if (animId < 0x240 || animId > 0x3E1 || System.Array.IndexOf(HAND2_BASE_ANIMID, animId) >= 0) result |= WeaponActionClass.WalkTwoHanded;
+            return result;
+        }
 
         private static void CalculateHight<TAnims>(
             TAnims animations,
@@ -600,10 +610,31 @@ namespace ClassicUO.Game
         public static byte Select(in AnimGroupInput m, ushort graphic, bool isParent, Animations animations) =>
             Select(in m, graphic, isParent, new AnimationsSource(animations));
 
+        // Timers and protocol-facing callers retain Select; only draw/pick opt into authored weapon classes.
+        public static byte SelectVisual(in AnimGroupInput m, ushort graphic, bool isParent, Animations animations, ushort? canonicalGraphic = null) =>
+            SelectVisual(m, graphic, isParent, new AnimationsSource(animations), RenderFactResolver.Current, canonicalGraphic ?? graphic);
+
+        internal static byte SelectVisual<TAnims>(in AnimGroupInput m, ushort graphic, bool isParent, TAnims animations,
+            in RenderFactResolver facts, ushort canonicalGraphic) where TAnims : struct, IAnimationSource
+        {
+            if (!facts.Enabled || graphic == canonicalGraphic) return Select(m, graphic, isParent, animations, facts);
+            // Draw-only remaps must leave the idle/timer stream where the canonical selection left it.
+            // Keep both roll counters: either selection rolling must prevent cached selection reuse.
+            var before = RandomHelper.Save();
+            Select(m, canonicalGraphic, isParent, animations);
+            var after = RandomHelper.Save();
+            RandomHelper.Restore(before);
+            try { return Select(m, graphic, isParent, animations, facts); }
+            finally { RandomHelper.Restore(after); }
+        }
+
         /// <summary><see cref="Select(in AnimGroupInput, ushort, bool, Animations)"/> over any animation table source. A struct
         /// type argument is specialised by the JIT, so the real <see cref="AnimationsSource"/> costs no interface dispatch;
         /// the unit tests pass a stub.</summary>
         public static byte Select<TAnims>(in AnimGroupInput m, ushort graphic, bool isParent, TAnims animations)
+            where TAnims : struct, IAnimationSource => Select(m, graphic, isParent, animations, default(RenderFactResolver));
+
+        public static byte Select<TAnims>(in AnimGroupInput m, ushort graphic, bool isParent, TAnims animations, in RenderFactResolver facts)
             where TAnims : struct, IAnimationSource
         {
             if (graphic >= animations.MaxAnimationCount)
@@ -1265,79 +1296,13 @@ namespace ClassicUO.Game
                             }
                             else
                             {
-                                unsafe
+                                if (m.Hand1.Present) result = 7;
+                                else if (hand2.Present)
                                 {
-                                    ushort* handAnimIDs = stackalloc ushort[2];
-                                    HandItem hand1 = m.Hand1;
-
-                                    if (hand1.Present)
-                                    {
-                                        handAnimIDs[0] = hand1.AnimId;
-                                    }
-
-                                    if (hand2.Present)
-                                    {
-                                        handAnimIDs[1] = hand2.AnimId;
-                                    }
-
-                                    if (!hand1.Present)
-                                    {
-                                        if (hand2.Present)
-                                        {
-                                            if (
-                                                uop
-                                                && type == AnimationGroupsType.Equipment
-                                                && !animations.AnimationExists(
-                                                    graphic,
-                                                    7
-                                                )
-                                            )
-                                            {
-                                                result = 8;
-                                            }
-                                            else
-                                            {
-                                                result = 7;
-                                            }
-
-                                            for (int i = 0; i < 2; i++)
-                                            {
-                                                if (
-                                                    handAnimIDs[i] >= 0x0263
-                                                    && handAnimIDs[i] <= 0x028B
-                                                )
-                                                {
-                                                    for (
-                                                        int k = 0;
-                                                        k < HANDS_BASE_ANIMID.Length;
-                                                        k++
-                                                    )
-                                                    {
-                                                        if (handAnimIDs[i] == HANDS_BASE_ANIMID[k])
-                                                        {
-                                                            result = 8;
-                                                            i = 2;
-
-                                                            break;
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                        else if (m.GargoyleProp && m.Flying)
-                                        {
-                                            result = 64;
-                                        }
-                                        else
-                                        {
-                                            result = 7;
-                                        }
-                                    }
-                                    else
-                                    {
-                                        result = 7;
-                                    }
+                                    result = (byte)(uop && type == AnimationGroupsType.Equipment && !animations.AnimationExists(graphic, 7) ? 8 : 7);
+                                    if ((facts.WeaponClass(hand2.AnimId) & WeaponActionClass.IdleTwoHanded) != 0) result = 8;
                                 }
+                                else result = (byte)(m.GargoyleProp && m.Flying ? 64 : 7);
                             }
                         }
                     }
@@ -1432,65 +1397,9 @@ namespace ClassicUO.Game
 
                         if (hand2.Present)
                         {
-                            ushort hand2Graphic = hand2.AnimId;
-
-                            if (hand2Graphic < 0x0240 || hand2Graphic > 0x03E1)
+                            if ((facts.WeaponClass(hand2.AnimId) & WeaponActionClass.WalkTwoHanded) != 0)
                             {
-                                if (m.GargoyleProp && m.Flying)
-                                {
-                                    if (isRun)
-                                    {
-                                        result = 63;
-                                    }
-                                    else
-                                    {
-                                        result = 62;
-                                    }
-                                }
-                                else
-                                {
-                                    if (isRun)
-                                    {
-                                        result = 3;
-                                    }
-                                    else
-                                    {
-                                        result = 1;
-                                    }
-                                }
-                            }
-                            else
-                            {
-                                for (int i = 0; i < HAND2_BASE_ANIMID.Length; i++)
-                                {
-                                    if (HAND2_BASE_ANIMID[i] == hand2Graphic)
-                                    {
-                                        if (m.GargoyleProp && m.Flying)
-                                        {
-                                            if (isRun)
-                                            {
-                                                result = 63;
-                                            }
-                                            else
-                                            {
-                                                result = 62;
-                                            }
-                                        }
-                                        else
-                                        {
-                                            if (isRun)
-                                            {
-                                                result = 3;
-                                            }
-                                            else
-                                            {
-                                                result = 1;
-                                            }
-                                        }
-
-                                        break;
-                                    }
-                                }
+                                result = (byte)(m.GargoyleProp && m.Flying ? (isRun ? 63 : 62) : (isRun ? 3 : 1));
                             }
                         }
                     }

@@ -126,7 +126,7 @@ namespace ClassicUO.Game
 
         /// <summary>
         /// The slots' paint order for a facing (slot indices into <paramref name="order"/>; returns the count): the data's
-        /// interned direction orders (EquipDirOrders), else, only when that table is full, the classic cloak move. Used by
+        /// interned direction orders (EquipDirOrders), else the layer evaluator for looks with effective capability facts when that table is full (legacy cloak fallback otherwise). Used by
         /// MobileSpriteExtract and the checkers, so they see the same order.
         /// </summary>
         public static int PaintOrder(in EquipmentSlots eq, byte facing, Span<byte> order)
@@ -138,6 +138,22 @@ namespace ClassicUO.Game
                 EquipDirOrders.Get(eq.DirOrder, EquipDirOrders.ClassOf(facing), n).CopyTo(order);
 
                 return n;
+            }
+
+            if (eq.DirectionCount != 0)
+            {
+                Span<byte> full = stackalloc byte[PaperdollOrder.N];
+                ((ReadOnlySpan<byte>)eq.DirectionLayers).Slice(0, eq.DirectionCount).CopyTo(full);
+                int count = LayerRuleEval.Rules.ApplyDirection(Uo.Pack.LayerRuleSet.World, full, eq.DirectionCount, facing,
+                    eq.DirectionKey, new Uo.Pack.LayerSubject(eq.DirectionGroup, eq.DirectionFlags, eq.DirectionBody));
+                int drawn = 0;
+                for (int i = 0; i < count; i++)
+                    for (int j = 0; j < n; j++)
+                        if (eq.Slots[j].Layer == full[i]) { order[drawn++] = (byte)j; break; }
+#if CUO_DEVTOOLS
+                global::ClassicUO.Rendering.Diagnostics.RenderCapabilityCheck.ObserveDirection(eq, facing, order.Slice(0, drawn));
+#endif
+                return drawn;
             }
 
             Span<byte> layerOf = stackalloc byte[EquipmentSlots.MAX];
