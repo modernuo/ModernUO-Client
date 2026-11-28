@@ -1,0 +1,122 @@
+// SPDX-License-Identifier: BSD-2-Clause
+#if CUO_DEVTOOLS
+using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using ClassicUO.Configuration;
+
+namespace ClassicUO.Replay;
+
+internal sealed record ReplaySettingClassification(string Property, bool MayChangeSharedState, string Evidence);
+
+internal static class ReplaySettingClassifications
+{
+    // Setup-time diagnostic inventory. No entry participates in hashing or admission. Unknown readers may change shared state.
+    internal static readonly IReadOnlyDictionary<string, ReplaySettingClassification> Entries =
+        new ReadOnlyDictionary<string, ReplaySettingClassification>(new Dictionary<string, ReplaySettingClassification>(StringComparer.Ordinal)
+        {
+            ["cot_gradient_shader"] = new(nameof(Settings.CotGradientShader), true, "Game/Scenes/GameSceneGpuPrepare.cs:321: Changes GpuWalkReason and which statics enter the object walk."),
+            ["settings_version"] = new(nameof(Settings.SettingsVersion), true, "Configuration/Settings.cs:47: Selects migration defaults, including presentation cadence; conservatively binds configuration interpretation."),
+            ["username"] = new(nameof(Settings.Username), true, "Game/Scenes/LoginScene.cs:85: Selects account and hence world/session state (excluded secret)."),
+            ["password"] = new(nameof(Settings.Password), true, "Game/Scenes/LoginScene.cs:85: Authenticates the selected world session (excluded secret)."),
+            ["ip"] = new(nameof(Settings.IP), true, "Game/Scenes/LoginScene.cs:313: Selects the server supplying world state."),
+            ["port"] = new(nameof(Settings.Port), true, "Game/Scenes/LoginScene.cs:313: Selects the server endpoint supplying world state."),
+            ["ignore_relay_ip"] = new(nameof(Settings.IgnoreRelayIp), true, "Game/Scenes/LoginScene.cs:697: Changes the relay endpoint supplying world state."),
+            ["ultimaonlinedirectory"] = new(nameof(Settings.UltimaOnlineDirectory), true, "AssetSource.cs:24: Selects loose customization input locations."),
+            ["profilespath"] = new(nameof(Settings.ProfilesPath), true, "Configuration/ProfileManager.cs:23: Selects the profile, including object visibility controls."),
+            ["clientversion"] = new(nameof(Settings.ClientVersion), true, "AssetSource.cs:68: Selects protocol/version interpretation of world input."),
+            ["lang"] = new(nameof(Settings.Language), true, "Client.cs:252: Selects localized text input and resulting UI content."),
+            ["lastservernum"] = new(nameof(Settings.LastServerNum), true, "Game/Scenes/LoginScene.cs:341: Selects the shard supplying world objects."),
+            ["last_server_name"] = new(nameof(Settings.LastServerName), true, "Game/Scenes/LoginScene.cs:336: Selects the shard supplying world objects."),
+            ["fps"] = new(nameof(Settings.FPS), true, "GameController.cs:351: Changes update/draw cadence and time sampled by simulation."),
+            ["vsync"] = new(nameof(Settings.VSync), true, "GameController.cs:61: Changes presentation blocking and resulting loop/time cadence."),
+            ["screen_scale"] = new(nameof(Settings.ScreenScale), true, "GameController.cs:1390: Changes screen geometry and visible traversal bounds."),
+            ["window_position"] = new(nameof(Settings.WindowPosition), true, "GameControllerDisplay.cs:97: Changes display placement and potentially DPI/viewport traversal bounds."),
+            ["window_size"] = new(nameof(Settings.WindowSize), true, "Game/Scenes/GameScene.cs:180: Changes viewport size and visible traversal bounds."),
+            ["window_display"] = new(nameof(Settings.WindowDisplay), true, "GameControllerDisplay.cs:96: Selects display geometry/DPI and refresh cadence."),
+            ["is_win_maximized"] = new(nameof(Settings.IsWindowMaximized), true, "Game/Scenes/GameScene.cs:176: Changes viewport dimensions and visible traversal bounds."),
+            ["saveaccount"] = new(nameof(Settings.SaveAccount), true, "Game/Scenes/LoginScene.cs:288: Controls persisted account/session selection, conservatively input-changing."),
+            ["autologin"] = new(nameof(Settings.AutoLogin), true, "Game/Scenes/LoginScene.cs:72: Changes automatic session initiation and input timeline."),
+            ["reconnect"] = new(nameof(Settings.Reconnect), true, "Game/Scenes/GameScene.cs:428: Changes session reconnection and world lifetime."),
+            ["reconnect_time"] = new(nameof(Settings.ReconnectTime), true, "Game/Scenes/LoginScene.cs:152: Changes reconnect timing and world lifetime."),
+            ["login_music"] = new(nameof(Settings.LoginMusic), false, "Game/Managers/AudioManager.cs:225: Changes login audio volume only; no world or traversal effect."),
+            ["login_music_volume"] = new(nameof(Settings.LoginMusicVolume), false, "Game/Managers/AudioManager.cs:225: Changes login audio gain only; no world or traversal effect."),
+            ["fixed_time_step"] = new(nameof(Settings.FixedTimeStep), true, "GameController.cs:70: Currently unused (fixed false); reserved simulation timing control, conservatively input-changing."),
+            ["run_mouse_in_separate_thread"] = new(nameof(Settings.RunMouseInASeparateThread), false, "Game/GameCursor.cs:200: Selects SDL cursor versus drawn cursor representation of the same input."),
+            ["force_driver"] = new(nameof(Settings.ForceDriver), true, "RendererStartup.cs:60-108: Backend selection under auto reaches renderer-specific world traversal/preparation."),
+            ["pack"] = new(nameof(Settings.PackDirectory), true, "AssetSource.cs:19: Selects semantic asset content; excluded path is bound through pack hashes."),
+            ["world_renderer"] = new(nameof(Settings.WorldRendererSetting), true, "GameController.cs:528; Game/Scenes/GameScene.cs:907,974: Selects Legacy mesh rebuild or GPU tile masks and preparation."),
+            ["gpu_art_starvation"] = new(nameof(Settings.GpuArtStarvation), true, "Game/Scenes/GameSceneGpuWorld.cs:428: Changes deferred art submission/recovery availability and potentially drawn objects."),
+            ["gpu_force_point"] = new(nameof(Settings.GpuForcePoint), false, "GameControllerRenderInfo.cs:33; ../Uo.Render/Renderer.cs:977,1182: Selects point versus sharp bilinear sampling of the same sprites."),
+            ["gpu_shadow_source_parity"] = new(nameof(Settings.GpuShadowSourceParity), true, "Game/Ecs/MobileSpriteExtract.cs:928,999,1085: Changes emit-cache reuse and missing-page previous-look/first-sight visibility and hold timing."),
+            ["ui_gump_dirty"] = new(nameof(Settings.UiGumpDirty), false, "Game/Managers/UIManager.cs:396: Replays cached draw commands for unchanged gumps instead of rebuilding quads."),
+            ["text_quad_cache"] = new(nameof(Settings.TextQuadCache), false, "Game/GameObjects/RenderedText.cs:622: Reuses text quads instead of regenerating the same glyph draws."),
+            ["skip_draw_when_minimized"] = new(nameof(Settings.SkipDrawWhenMinimized), true, "GameController.cs:1165: Skips entire draw/traversal frames when minimized."),
+            ["throttle_update_when_inactive"] = new(nameof(Settings.ThrottleUpdateWhenInactive), true, "GameController.cs:976: Changes update sleep and simulation time cadence."),
+            ["present_at_display_rate"] = new(nameof(Settings.PresentAtDisplayRate), true, "GameControllerPresentCap.cs:100: Changes draw deadlines and time sampled by frame preparation."),
+            ["vsync_present_on_change"] = new(nameof(Settings.VsyncPresentOnChange), true, "GameControllerPresentCap.cs:102: Changes event-loop presentation deadlines and frame cadence."),
+            ["motion_above_display_rate"] = new(nameof(Settings.MotionAboveDisplayRate), true, "GameControllerPresentCap.cs:171: Changes motion draw deadlines and animation/time sampling."),
+            ["vsync_mailbox"] = new(nameof(Settings.VsyncMailbox), true, "GameControllerPresentCap.cs:72: Changes blocking/presentation cadence and loop scheduling."),
+            ["event_loop_max_wait_ms"] = new(nameof(Settings.EventLoopMaxWaitMs), true, "GameController.cs:251: Changes maximum update wait and input/time cadence."),
+            ["event_loop_idle_wait"] = new(nameof(Settings.EventLoopIdleWait), true, "GameController.cs:253: Changes update wake scheduling and time sampling."),
+            ["event_loop_idle_max_wait_ms"] = new(nameof(Settings.EventLoopIdleMaxWaitMs), true, "GameController.cs:260: Changes idle update deadlines and time sampling."),
+            ["asset_ready_wake"] = new(nameof(Settings.AssetReadyWake), true, "Loop/AssetWake.cs:39: Changes asset-ready wake timing and frame availability."),
+            ["chunk_ring_prefetch"] = new(nameof(Settings.ChunkRingPrefetch), true, "Game/Map/Map.cs:474: Changes chunk prefetch traversal and asset availability."),
+            ["asset_prefetch_on_packet"] = new(nameof(Settings.AssetPrefetchOnPacket), true, "Game/Ecs/LookPrefetch.cs:77: Changes packet-driven asset request traversal/availability."),
+            ["mobile_fade_in"] = new(nameof(Settings.MobileFadeIn), true, "Game/Ecs/MobileFadeIn.cs:40: Changes mobile alpha state over time and visibility."),
+            ["item_fade_in"] = new(nameof(Settings.ItemFadeIn), true, "Game/Ecs/ItemFadeIn.cs:32: Changes item AlphaHue state and visibility on spawn."),
+            ["fade_time_based"] = new(nameof(Settings.FadeTimeBased), true, "Game/Scenes/FadeTiming.cs:31: Changes fade advancement from frame count to elapsed time."),
+            ["idle_on_spawn"] = new(nameof(Settings.IdleOnSpawn), true, "Game/Ecs/IdleOnSpawn.cs:32: Changes spawned mobile animation state."),
+            ["view_margin"] = new(nameof(Settings.ViewMargin), true, "Game/Scenes/ViewMargin.cs:223: Expands object coverage/traversal beyond tile bounds."),
+            ["chunk_light_cache"] = new(nameof(Settings.ChunkLightCache), true, "Game/Scenes/ChunkLightCache.cs:25: Replaces light membership traversal with cached chunk rows."),
+            ["view_margin_cull"] = new(nameof(Settings.ViewMarginCull), true, "Game/Scenes/ViewMargin.cs:177: Changes object culling at view edges."),
+            ["view_margin_walk"] = new(nameof(Settings.ViewMarginWalk), true, "Game/Scenes/ViewMargin.cs:94: Changes object walk bounds/order for view margins."),
+            ["view_margin_body"] = new(nameof(Settings.ViewMarginBody), true, "Game/Scenes/ViewMargin.cs:89: Changes mobile body coverage used for visibility."),
+            ["light_occlusion"] = new(nameof(Settings.LightOcclusion), true, "Game/Scenes/GameSceneLightOcclusion.cs:121: Enables occluder object collection/traversal and masking visibility."),
+            ["light_occlusion_cache"] = new(nameof(Settings.LightOcclusionCache), true, "Game/Scenes/GameSceneLightOcclusion.cs:178,521: Replaces occluder traversal with cached membership/results."),
+            ["light_occlusion_bake"] = new(nameof(Settings.LightOcclusionBake), true, "Game/Scenes/GameSceneLightBake.cs:38,81; GameSceneLightOcclusion.cs:295-344,460-560: Prepass collects world occluders and populates candidate cache."),
+            ["light_occlusion_bake_world_phase"] = new(nameof(Settings.LightOcclusionBakeWorldPhase), false, "Game/Scenes/GameSceneLightBake.cs:47: Changes bake phase key/quad sample placement for the same lights."),
+            ["light_alpha_fade"] = new(nameof(Settings.LightAlphaFade), true, "Game/Scenes/GameSceneLightOcclusion.cs:135: Changes light alpha and occluder mask membership/visibility thresholds."),
+            ["light_range"] = new(nameof(Settings.LightRange), true, "Game/Scenes/LightRange.cs:42: Culls/ranks lights by range and budget."),
+            ["light_range_tiles"] = new(nameof(Settings.LightRangeTiles), true, "Game/Scenes/GameScene.cs:532: Changes which lights are in range."),
+            ["light_budget"] = new(nameof(Settings.LightBudget), true, "Game/Scenes/GameScene.cs:1615: Changes how many ranked lights survive culling."),
+            ["light_batch"] = new(nameof(Settings.LightBatch), true, "Game/Scenes/GameSceneLightBake.cs:39: Prerequisite of the bake prepass and its world-occluder collection/cache population."),
+            ["legacy_instanced_sprites"] = new(nameof(Settings.LegacyInstancedSprites), true, "Game/Scenes/LegacyChunkItems.cs:20: Phase A enables Phase B when requested, selecting merged tile walks and item preparation bypass."),
+            ["legacy_chunk_items"] = new(nameof(Settings.LegacyChunkItems), true, "Game/Scenes/GameSceneLegacyItemCache.cs:38-118,139-155; GameSceneDrawingSorting.cs:928,1354: Merged tile/object walk, DrawnFrame stamp and resident preparation path."),
+            ["worldmap_idle_loop"] = new(nameof(Settings.WorldMapIdleLoop), true, "Game/UI/Gumps/WorldMapGump.cs:381: Changes map update deadlines/entity pruning cadence."),
+            ["event_loop_linux"] = new(nameof(Settings.EventLoopLinux), true, "GameController.cs:150: Selects Linux update wake scheduling and input/time cadence."),
+            ["event_loop_macos"] = new(nameof(Settings.EventLoopMacOS), true, "GameController.cs:133: Selects macOS update wake scheduling and input/time cadence."),
+            ["art_container_prefetch"] = new(nameof(Settings.ArtContainerPrefetch), true, "Game/Map/ContentsArt.cs:62: Changes container asset request traversal and readiness before control construction."),
+            ["gump_decode_budget"] = new(nameof(Settings.GumpDecodeBudget), true, "Client.cs:152: Changes decode admission/waits and UI availability timing."),
+            ["gump_layout_v2"] = new(nameof(Settings.GumpLayoutV2), true, "Game/UI/Gumps/GumpFactory.ServerGumpV2.cs:37: Selects parser/control-tree construction, before the drawable UI set is determined."),
+            ["gump_layout_cache"] = new(nameof(Settings.GumpLayoutCache), true, "Game/UI/Gumps/GumpLayoutCache.cs:33: Selects parsed layout/control input before the drawable set is determined."),
+            ["gump_resend_patch"] = new(nameof(Settings.GumpResendPatch), true, "Game/UI/Gumps/GumpResendPatch.cs:35: Preserves typed text, selections and scroll state across resend."),
+            ["item_prep_rows"] = new(nameof(Settings.ItemPrepRows), true, "Game/Scenes/ItemPrep.cs:44: Selects world item data reads during traversal preparation before the drawable set is determined."),
+            ["item_pick_early_reject"] = new(nameof(Settings.ItemPickEarlyReject), true, "Game/Scenes/ItemPick.cs:44: Changes pick-test traversal/rejection and selected input target."),
+            ["anim_frame_count_tables"] = new(nameof(Settings.AnimFrameCountTables), true, "Game/Ecs/AnimFrameCount.cs:46: Selects frame count input to animation advancement."),
+            ["anim_atlas_lru"] = new(nameof(Settings.AnimAtlasLru), true, "../ClassicUO.Renderer/Animations/Animation.cs:213-224,316-351,486,531; Game/Ecs/MobileSpriteExtract.cs:492,1142,1380-1415: Eviction/reload changes page readiness, emitted mobiles and hold clocks; advances atlas epoch."),
+            ["atlas_lru"] = new(nameof(Settings.AtlasLru), true, "../ClassicUO.Renderer/AtlasPageLru.cs:127-139; Game/Scenes/GameScene.cs:907,946-954: FreedEpoch rebuilds meshes, walks tiles/recomputes walk Z, dirties masks and resets steps."),
+            ["shared_cliloc"] = new(nameof(Settings.SharedCliloc), true, "Game/SharedClilocSetup.cs:38: Selects semantic cliloc reads before UI construction."),
+            ["opl_request_budget"] = new(nameof(Settings.OplRequestBudget), true, "Network/OplRequestQueue.cs:121: Changes property request timing/order and incoming object metadata."),
+            ["walk_maxz_continue"] = new(nameof(Settings.WalkMaxZContinue), true, "Game/Scenes/WalkMaxZ.cs:54: Changes tile walk termination and which objects survive max-Z culling."),
+            ["depth_model"] = new(nameof(Settings.DepthModel), true, "Game/Ecs/ItemSpriteExtract.cs:410: Changes extracted geometric depth/shape records and object visibility."),
+            ["land_surface_clip"] = new(nameof(Settings.LandSurfaceClip), true, "Game/Scenes/LandSurfaceClip.cs:26: Changes land occlusion/depth visibility of objects."),
+            ["wet_surface_depth"] = new(nameof(Settings.WetSurfaceDepth), true, "Game/Ecs/MobileAnimationSystem.cs:171: Scans tile water state and changes cached submerged mobile state/depth."),
+            ["mobile_wall_order"] = new(nameof(Settings.MobileWallOrder), true, "Game/Ecs/MobileAnimationSystem.cs:173: Scans nearby walls and changes cached mobile strip state/visibility."),
+            ["mobile_strip_order"] = new(nameof(Settings.MobileStripOrder), true, "Game/Ecs/MobileSpriteExtract.cs:628: Changes extracted mobile strip depth records and visibility/order."),
+            ["effect_mobile_order"] = new(nameof(Settings.EffectMobileOrder), true, "Game/Scenes/EffectMobileOrder.cs:28: Changes effect conflict traversal and object depth/visibility decisions."),
+            ["step_drain"] = new(nameof(Settings.StepDrain), true, "Game/Ecs/StepDrain.cs:82: Changes mobile step duration, backlog and position interpolation state."),
+            ["span_reader"] = new(nameof(Settings.SpanReader), true, "Network/SpanBuffers.cs:40: Changes semantic packet decode path/error handling before world state."),
+            ["net_ring"] = new(nameof(Settings.NetRing), true, "Network/NetRings.cs:29: Changes packet framing, receive/send scheduling and disconnect policy."),
+            ["text_string_cache"] = new(nameof(Settings.TextStringCache), true, "Game/TextStringCache.cs:42: Selects semantic packet text decode path before UI/object content is determined."),
+            ["encryption"] = new(nameof(Settings.Encryption), true, "GameController.cs:404: Selects network decoding of world input."),
+            ["files_override"] = new(nameof(Settings.OverrideFile), true, "Client.cs:229: Selects semantic asset overrides (forbidden by replay admission)."),
+            ["world_renderer_resolved"] = new(nameof(Settings.WorldRenderer), true, "GameController.cs:528; Game/Scenes/GameScene.cs:907,974: Resolved backend selects world traversal/preparation."),
+            ["world_renderer_override"] = new(nameof(Settings.WorldRendererOverride), true, "RendererStartup.cs:53; GameController.cs:528: Startup override selects backend-specific world traversal/preparation (inherited override rejected)."),
+            ["use_gpu_world_renderer"] = new(nameof(Settings.UseGpuWorldRenderer), true, "GameController.cs:528: Derived renderer predicate selects GPU world and backend-specific traversal/preparation."),
+        });
+
+    internal static bool Classify(string key) =>
+        Entries.TryGetValue(key, out var entry) ? entry.MayChangeSharedState : true;
+}
+#endif
