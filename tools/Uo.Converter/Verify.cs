@@ -106,6 +106,8 @@ public static class Verify
         catch (Exception e) when (e is IOException or InvalidDataException) { Fail(e.Message); }
         try { RenderPlacementConvert.Verify(outDir); }
         catch (Exception e) when (e is IOException or InvalidDataException) { Fail(e.Message); }
+        try { RenderPlacementPatchConvert.Verify(outDir); }
+        catch (Exception e) when (e is IOException or InvalidDataException) { Fail(e.Message); }
 
         foreach (var family in new[] { RenderMetadataFamily.Statics, RenderMetadataFamily.Seasons })
         {

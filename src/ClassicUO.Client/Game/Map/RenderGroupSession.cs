@@ -40,6 +40,9 @@ internal sealed class RenderGroupSession
     private RenderGroupCatalog _catalog;
     private string _catalogError;
     private readonly HashSet<ushort> _reported = new(64);
+    private readonly Dictionary<ushort, (RenderPlacementPatchSet Set, string Reason)> _patches = new();
+    private readonly HashSet<ushort> _patchReported = new(64);
+    private readonly Dictionary<ushort, string> _patchFailures = new();
 
     internal static RenderGroupSession For(object world, object pack)
     {
@@ -54,6 +57,9 @@ internal sealed class RenderGroupSession
             store._catalog = null;
             store._catalogError = null;
             store._reported.Clear();
+            store._patches.Clear();
+            store._patchReported.Clear();
+            store._patchFailures.Clear();
         }
         return store;
     }
@@ -65,6 +71,23 @@ internal sealed class RenderGroupSession
     }
 
     internal bool ReportOnce(ushort facet) => _reported.Add(facet);
+    internal bool ReportPatchesOnce(ushort facet) => _patchReported.Add(facet);
+    internal string PatchFailure(ushort facet) => _patchFailures.TryGetValue(facet, out var reason) ? reason : null;
+    internal void FailPatches(ushort facet, string reason) => _patchFailures.TryAdd(facet, reason);
+
+    internal RenderPlacementPatchSet Patches(ClassicUO.Assets.PackAssets pack, ushort facet, out string reason)
+    {
+        if (!_patches.TryGetValue(facet, out var cached))
+        {
+            try { cached = (RenderPlacementPatchIndex.Read(pack.Root, pack.Manifest, facet), null); }
+            catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
+            { cached = (new(facet, []), e.Message); }
+            _patches.Add(facet, cached);
+        }
+        reason = cached.Reason;
+        reason ??= PatchFailure(facet);
+        return cached.Set;
+    }
 
     internal RenderGroupFacetFacts Facts(string root, ushort facet)
     {

@@ -106,7 +106,7 @@ public sealed partial class RenderMetadata
     public RenderClips Clips { get; private init; } = RenderClips.Empty;
     public RenderMetadata(RenderMetadata source, RenderClips clips) : this(source.Items.ToArray(), source.Poses)
     {
-        Statics = source.Statics; Seasons = source.Seasons; Clips = clips;
+        Statics = source.Statics; Seasons = source.Seasons; Clips = clips; PlacementPatches = source.PlacementPatches;
     }
     public ClipVisualFacts ResolveClip(ushort originalGraphic, ushort drawnGraphic, RenderContext context = RenderContext.World)
         => Clips.Resolve(originalGraphic, drawnGraphic, context);
