@@ -11165,3 +11165,12 @@ Sequential agentnice Release gates, tiering ON, default parallelism, 8 GiB cap: 
 Fresh-context read-only review found no critical/important issue. Initial probe compile failure (missing older test fixture partial adapter) is retained separately from functional RED and final passing gates. No upstream weapon-selection, nonzero-trim admission, actual mobile Batcher/device pixels, live FrameStats/GC or timing claim. No new retained production memory or per-frame allocation path; CPU delta unmeasured. Accepted costs: none newly measured. Perf opportunities: none newly established.
 
 Evidence: coordinator-state measure/vmeta-t13b-fix1/. Report append: plans/vanilla-metadata/t13b-report.md, Fix round 1. Commands/TRX, failure/skip ledger, differential hashes, source/snapshot/binary pins and review retained. Generated main-test loose Data directories preserved in evidence. No clients, servers, jobs, coordination/account locks, credentials used, published-pack writes, merge, push or remote operations. Branch/worktree retained.
+
+
+## 2026-11-28 - T13b integration with the current wave
+
+Merge 8883298fe joins aed86a5a5 and d3bfd6901 on bg/integrate-t13b. Shared DrawStaticAnimated keeps source-aware phase/art selection and forwards independent shadow facts/tile origin; both item-presentation and static-shadow margin exemptions remain. T12 roof/CoT, T13a phase and T04 source-art light fallbacks are retained. All documentation/log sides remain.
+
+Sequential agentnice Release gates with tiering ON, 8 GiB cap and default parallelism: both client builds pass; full client developer 12250 / 0 / 16 existing skips, shipping 10864 / 0 / 16; converters 404 / 0 / 1 each. Fifty retained T13b/T04/T11 raw differential comparisons have zero differences. Exact T15a reviewer oracles/assertions and eight combined shadow/phase controls pass. Normal diagnostics guard, AllocationAssert, source/dependency pins and budgets remain intact.
+
+Accepted costs: no integration-specific retained storage; inherited T13b policy/mark/envelope costs remain unmeasured for live CPU/MB/alloc/GC. No device/replay/timing/default-on claim. No newly established perf opportunity. No clients, jobs, coordination/account locks, credentials, remote operations, published-pack writes or push. Evidence: measure/integrate-t13b/. Report: plans/vanilla-metadata/integrate-t13b-report.md.
