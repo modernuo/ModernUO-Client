@@ -29,6 +29,13 @@ retain their existing admission refusals. Numeric geometry and checker results d
 
 ## Containment
 
+`CUO_RENDER_PLACEMENT_CHECK=1` checks the default-off `render_metadata` placement lookup against a
+linear authored-directory reference and the shared block validity predicate. The temporary checker
+lives in `Diagnostics/Rendering/RenderPlacementPatchCheck.cs`, entirely under `CUO_DEVTOOLS`, with a
+one-line Conditional hook, bounded keyed mismatch logging and periodic switch/check/mismatch totals.
+Retire it with the placement fallback after default-on acceptance. It checks lookup and revocation;
+it does not establish renderer/device parity or permit gameplay metadata consumers.
+
 - Put new checkers in `src/<project>/Diagnostics/<Subsystem>/` (or the equivalent in an established project layout). Use one checker per file, around 300 lines or less. Split a large checker by responsibility rather than making the production hot path host its implementation.
 - Put the whole file inside `#if CUO_DEVTOOLS`, including imports, namespace, types, state and environment reads. A release configuration alone does not turn tooling off: the shipping variant is `-p:CuoDevTools=false`.
 - Each file starts with a short header: what it checks, its settings switch/environment control, and its lifetime.
