@@ -139,12 +139,18 @@ Independent finite body/weapon references compare current selection with legacy
 choices. Logs include body, category, selected/legacy values, authored provenance
 and switch state; authored differences can be intentional. Direction overflow checks
 re-evaluate the shared layer data and independently project onto drawn slots.
+The overflow evaluator activates only for effective body/ghost/held-action facts on
+the look; absent, cleared or unrelated facts retain the base saturation fallback.
 Discrepancy logs are bounded to 16; five-second summaries count checks and mismatches.
 Retire the checker with the fallback after the switch's proving period. Nodev builds
 contain neither checker state nor environment reads. Unit mutation/allocation tests
 and numeric renderer/picker agreement do not substitute for actual device captures.
 
 The visual action adapter preserves canonical random-stream consumption across body
-remaps and added/removed mount draws; new per-layer visual selections run as shadows.
-RNG-state and cache-roll regressions cover both directions, alongside warmed shared
-AllocationAssert checks for the relay and actual mobile selection in both switch states.
+remaps and added/removed mount draws. Mobile selection retains original gargoyle
+equipment bodies independently of visual slot admission and replays the canonical
+body, mount/seat and equipment branch before evaluating visual output. The shared
+stream, roll counter and roll tape retain only canonical selection effects; a separate
+visual selection generation also prevents caching random visual results. RNG-state,
+roll-count, idle-deadline and cache regressions cover removed equipment and body remaps,
+alongside warmed shared AllocationAssert checks in both switch states.
