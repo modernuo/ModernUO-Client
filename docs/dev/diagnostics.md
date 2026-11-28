@@ -1,5 +1,33 @@
 # Diagnostics and checkers
 
+## Metadata migration controls
+
+All four settings default false: `render_metadata` (shared visual facts), `render_group_metadata` (explicit source-bound membership), `render_animation_phase` (High-policy Custom opt-in), and `gpu_shadow_source_parity` (independent source-sampling migration). Applying a preset clears phase and never enables the other switches. Group rendering consumers require the master switch plus an enabled, admitted, source-valid resident binding. An unavailable family retains its compatibility path; a checker does not grant admission.
+
+The following temporary controls are read only in `CUO_DEVTOOLS` builds. Their implementation files live under `ClassicUO.Client/Diagnostics/Rendering/`; Conditional hooks and their argument evaluation disappear with `CuoDevTools=false`.
+
+| Environment control (`=1`) | File | Independent comparison |
+|---|---|---|
+| `CUO_RENDER_METADATA_CHECK` | `RenderMetadataCheck.cs` | Mount body/seat, canonical mounted state, draw/pick eligibility |
+| `CUO_STATIC_METADATA_CHECK` | `RenderStaticMetadataCheck.cs` | Static class, season and emitter compatibility |
+| `CUO_RENDER_POSE_CHECK` | `RenderPoseCheck.cs` | Anchors, mirrors, strips, source coverage and seated geometry |
+| `CUO_RENDER_CORPSE_CHECK` | `RenderCorpseCheck.cs` | Corpse transforms and complete source slices |
+| `CUO_RENDER_CLIP_CHECK` | `RenderClipCheck.cs` | Clip overlays, projected face intervals and axes |
+| `CUO_RENDER_GROUP_CHECK` | `RenderGroupIndexCheck.cs` | Explicit directory membership, roles and sockets |
+| `CUO_RENDER_PLACEMENT_CHECK` | `RenderPlacementPatchCheck.cs` | Placement fields and block revocation |
+| `CUO_RENDER_GROUP_ORDER_CHECK` | `RenderGroupOrderCheck.cs` | Neutral enclosure relations and membership |
+| `CUO_RENDER_EFFECT_ANCHOR_CHECK` | `RenderEffectAnchorCheck.cs` | Effect origin/pivot/contact and seated landmarks |
+| `CUO_RENDER_ROOF_CHECK` | `RenderRoofMetadataCheck.cs` | Roof/CoT inputs and independently retained creation capability |
+| `CUO_RENDER_ANIMATION_PHASE_CHECK` | `RenderAnimationPhaseCheck.cs` | Exact fallback offset and authored phase wrapping |
+| `CUO_RENDER_SHADOW_FACTS_CHECK` | `RenderShadowFactsCheck.cs` | Caster eligibility and unprojected silhouette placement |
+| `CUO_RENDER_ITEM_VARIANT_CHECK` | `RenderItemVariantCheck.cs` | Amount selection, duplicate translation and item field appearance |
+| `CUO_RENDER_CAPABILITY_CHECK` | `RenderCapabilityCheck.cs` | Visual body/ghost/weapon selection and direction overflow |
+| `CUO_GPU_SHADOW_SOURCE_CHECK` | `GpuShadowSourceCheck.cs` | Independent shadow source packing/sampling migration |
+
+Retire each comparison with its associated fallback after default-on proving and visual/cost acceptance. Authored corrections can intentionally differ from legacy classification; inspect row identity and expected geometry rather than treating every diagnostic difference as corrupt content. Logs are bounded and summaries report switches/counts. A quiet checker, numeric neutral output or warmed `AllocationAssert` pass does not establish native pixels, live alloc/frame/GC, replay reset or timing acceptance. Live enclosure submission, seated slice profiles, physical corpse polygons and explicit live-multi attachment remain limited as described in the family docs.
+
+## Roof and CoT
+
 `CUO_RENDER_ROOF_CHECK=1` enables the temporary roof/CoT metadata checker in
 `Diagnostics/Rendering/RenderRoofMetadataCheck.cs`, under the default-off
 `render_metadata` switch. Conditional one-line hooks check the effective roof
