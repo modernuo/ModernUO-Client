@@ -1,6 +1,7 @@
 #if CUO_DEVTOOLS
 // TEMPORARY: render_metadata migration oracle. Retire with the baseline strip path after acceptance.
 using System;
+using System.Diagnostics;
 using ClassicUO.Assets;
 using ClassicUO.Configuration;
 using ClassicUO.Game;
@@ -18,12 +19,21 @@ internal static class RenderPoseCheck
     private static DynamicSprite[] _actual = Array.Empty<DynamicSprite>();
     private static int _count, _expected;
     private static long _checks, _mismatches, _nextReport;
-    private static bool _bad;
+    private static bool _bad, _active;
 
-    internal static void BeginLayer() { _count = _expected = 0; _bad = false; }
+    [Conditional("CUO_DEVTOOLS")]
+    internal static void BeginLayer(bool measure)
+    {
+        _active = On && !measure;
+        if (!_active) return;
+        _count = _expected = 0;
+        _bad = false;
+    }
+
+    [Conditional("CUO_DEVTOOLS")]
     internal static void Record(in DynamicSprite sprite)
     {
-        if (!On) return;
+        if (!_active) return;
         if (_count == _actual.Length)
         {
             var next = BufferPool.RentShared<DynamicSprite>(Math.Max(64, _count * 2));
@@ -52,11 +62,12 @@ internal static class RenderPoseCheck
         _expected++;
     }
 
+    [Conditional("CUO_DEVTOOLS")]
     internal static void EndLayer(AnimationsLoader anims, in RenderFactResolver resolver, ushort body, byte group, byte dir,
         byte frame, bool equip, bool shadow, int originX, int originY, bool flip, float depth, int offset, bool seated,
         byte facing, PoseKind kind, int anchorY, bool band, bool submerged, bool walls, ILegacySpriteSource atlas)
     {
-        if (shadow) return; // Source parity has its own frozen sampling oracle.
+        if (!_active || shadow) return; // Source parity has its own frozen sampling oracle.
         if (MobileSpriteExtract.TryGetFrames(anims, body, group, dir, equip, false, out uint first, out int count, out _))
         {
             frame = (byte)Math.Min(frame, count - 1);

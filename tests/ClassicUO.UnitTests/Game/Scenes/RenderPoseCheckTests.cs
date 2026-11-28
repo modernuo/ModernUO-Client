@@ -10,6 +10,16 @@ namespace ClassicUO.UnitTests.Ecs;
 
 public class RenderPoseCheckTests
 {
+    [Theory]
+    [InlineData("BeginLayer")] [InlineData("Record")] [InlineData("EndLayer")]
+    public void Hooks_are_conditional_so_nodev_callers_omit_argument_evaluation(string name)
+    {
+        var type = typeof(MobileSpriteExtract).Assembly.GetType("ClassicUO.Rendering.Diagnostics.RenderPoseCheck");
+        var method = type.GetMethod(name, System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic);
+        var attribute = method.GetCustomAttributes(typeof(System.Diagnostics.ConditionalAttribute), false);
+        Assert.Equal("CUO_DEVTOOLS", Assert.IsType<System.Diagnostics.ConditionalAttribute>(Assert.Single(attribute)).ConditionString);
+    }
+
     [Fact]
     public void Independent_checker_rejects_wrong_mirror_band_anchor_missing_strip_and_fallback()
     {

@@ -527,15 +527,12 @@ namespace ClassicUO.Game
         )
         {
 #if CUO_DEVTOOLS
-            bool checkPose = global::ClassicUO.Rendering.Diagnostics.RenderPoseCheck.On && !_measure;
-            if (checkPose) global::ClassicUO.Rendering.Diagnostics.RenderPoseCheck.BeginLayer();
+            global::ClassicUO.Rendering.Diagnostics.RenderPoseCheck.BeginLayer(_measure);
 #endif
             LayerCore(id, group, dir, frameIndex, isEquip, isShadow, x, y, mirror, alpha, depth, mountOffset,
                 overrideHue, layerHue, isMount, isItem, itemPartial, convColor, charSitting, lightItem);
 #if CUO_DEVTOOLS
-            if (checkPose) global::ClassicUO.Rendering.Diagnostics.RenderPoseCheck.EndLayer(_anims, in _poseResolver, id, group, dir,
-                frameIndex, isEquip, isShadow, x, y, mirror, depth, mountOffset, charSitting, _poseFacing, _poseKind,
-                _geoAnchorY, _strip, _submerged, _wall.Count != 0, _atlas);
+            global::ClassicUO.Rendering.Diagnostics.RenderPoseCheck.EndLayer(_anims, in _poseResolver, id, group, dir, frameIndex, isEquip, isShadow, x, y, mirror, depth, mountOffset, charSitting, _poseFacing, _poseKind, _geoAnchorY, _strip, _submerged, _wall.Count != 0, _atlas);
 #endif
         }
 
