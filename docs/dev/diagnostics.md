@@ -7,18 +7,25 @@ role and CoT interval with bounded keyed mismatch logs and periodic switch/count
 summaries. The checker independently overlays admitted original, drawn and guarded
 placement rows; it does not copy the observed classification or queue admission.
 The CoT opacity oracle uses those independent roof and authored CoT inputs;
-canonical-only CoT histories retain their frozen creation-time fallback. It keeps its
-camera, prequeue, ring-removal, raster, readiness and pass controls. The checker
+canonical-only CoT histories retain their frozen creation-time fallback. For authored
+CoT, creation hooks independently snapshot the Static/Multi creation-tile capability,
+including Static reuse; reset clears the snapshot before a new creation.
+Ordinary season changes retain it; only an admitted authored
+seasonal replacement selects current-tile capability. The snapshot and hooks are
+developer-only. The oracle keeps its camera, prequeue, ring-removal, raster,
+readiness and pass controls. The checker
 and reference adapter compile only under `CUO_DEVTOOLS`; retire them with the
 roof/CoT fallback after separate visual acceptance.
 
 Roof roles select semantic participation: `roofComponent` joins roof search and
 roof hiding, `cutoffCover` participates in the player-tile cutoff, and `none`
-selects neither. Missing or cleared roles preserve canonical drawn tiledata.
+selects neither. Missing or cleared roles preserve canonical drawn tiledata,
+including the exact roof-seed exclusion mask. An admitted `roofComponent` role
+precedes that semantic mask; player-Z and drawable-art gates still apply.
 The player +14/+16 boundaries, recursive height tolerance, tracked missing chunks,
-fade state and circle modes remain engine rules. Roof-role group membership for static placements uses
-explicit T09 instance identity under `render_group_metadata`; other group roles
-do not change roof connectivity. No adjacency-based group is invented.
+fade state and circle modes remain engine rules. Roof-role group membership for
+static placements uses explicit T09 instance identity with both `render_metadata`
+and `render_group_metadata` on; other group roles do not change roof connectivity. No adjacency-based group is invented.
 
 An authored CoT interval is relative to object Z: its upper endpoint is exclusive
 for the player-Z-plus-5 test, and the existing transparency capability still
