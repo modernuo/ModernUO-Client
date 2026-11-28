@@ -108,6 +108,7 @@ namespace ClassicUO.Game.Map
         internal readonly sbyte[] CapZ = new sbyte[64];
         internal readonly sbyte[] CapFlatZ = new sbyte[64];
         internal uint CapVersion, CapFlatVersion;
+        internal global::ClassicUO.Game.Scenes.RenderClipSummary ClipSummary;
         private static uint s_capSeq;
 
         /// <summary>The last version handed to any chunk: unchanged means no chunk's cap summary changed and no chunk was
