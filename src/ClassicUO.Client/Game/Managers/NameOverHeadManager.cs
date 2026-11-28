@@ -60,26 +60,26 @@ namespace ClassicUO.Game.Managers
                 if (entity is Item item)
                 {
                     if (item.IsCorpse)
-                        return allowed.HasFlag(NameOverheadTypeAllowed.Corpses);
+                        return (allowed & NameOverheadTypeAllowed.Corpses) != 0;
 
                     if (!GameObject.CanBeDrawn(item.DisplayedGraphic, playerIsGargoyle))
                         return false;
                 }
 
-                return allowed.HasFlag(NameOverheadTypeAllowed.Items);
+                return (allowed & NameOverheadTypeAllowed.Items) != 0;
             }
 
             if (SerialHelper.IsMobile(entity.Serial) && entity is Mobile mobile)
             {
                 return mobile.NotorietyFlag switch
                 {
-                    NotorietyFlag.Innocent => allowed.HasFlag(NameOverheadTypeAllowed.Innocent),
-                    NotorietyFlag.Ally => allowed.HasFlag(NameOverheadTypeAllowed.Ally),
-                    NotorietyFlag.Gray => allowed.HasFlag(NameOverheadTypeAllowed.Gray),
-                    NotorietyFlag.Criminal => allowed.HasFlag(NameOverheadTypeAllowed.Criminal),
-                    NotorietyFlag.Enemy => allowed.HasFlag(NameOverheadTypeAllowed.Enemy),
-                    NotorietyFlag.Murderer => allowed.HasFlag(NameOverheadTypeAllowed.Murderer),
-                    NotorietyFlag.Invulnerable => allowed.HasFlag(NameOverheadTypeAllowed.Invulnerable),
+                    NotorietyFlag.Innocent => (allowed & NameOverheadTypeAllowed.Innocent) != 0,
+                    NotorietyFlag.Ally => (allowed & NameOverheadTypeAllowed.Ally) != 0,
+                    NotorietyFlag.Gray => (allowed & NameOverheadTypeAllowed.Gray) != 0,
+                    NotorietyFlag.Criminal => (allowed & NameOverheadTypeAllowed.Criminal) != 0,
+                    NotorietyFlag.Enemy => (allowed & NameOverheadTypeAllowed.Enemy) != 0,
+                    NotorietyFlag.Murderer => (allowed & NameOverheadTypeAllowed.Murderer) != 0,
+                    NotorietyFlag.Invulnerable => (allowed & NameOverheadTypeAllowed.Invulnerable) != 0,
                     _ => true
                 };
             }

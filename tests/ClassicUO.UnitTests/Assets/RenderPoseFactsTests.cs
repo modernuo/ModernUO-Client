@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using ClassicUO.UnitTests.TestSupport;
 using Uo.Pack;
 using Xunit;
 
@@ -8,6 +9,21 @@ namespace ClassicUO.UnitTests.Assets;
 
 public class RenderPoseFactsTests
 {
+    [Fact]
+    public void EveryPoseBytePreservesTheClosedPoseDomain()
+    {
+        var contact = Contact(7);
+        var poses = new RenderPoses(new[] { PoseKind.Live, PoseKind.Corpse, PoseKind.Seated }
+            .Select(p => new RenderPoseRecord(200, p, null, null, null, 0, null, contact)), RenderProfiles.Empty);
+        for (int value = 0; value <= byte.MaxValue; value++)
+        {
+            var pose = (PoseKind)value;
+            Assert.Equal(Enum.IsDefined(pose) ? contact : default, poses.Resolve(new(200, 0, 0, pose, 0)));
+        }
+        Assert.Equal(default, poses.Resolve(new(200, 0, 8, PoseKind.Live, 0)));
+        Assert.Equal(default, poses.Resolve(new(201, 0, 0, PoseKind.Live, 0)));
+    }
+
     private static RenderPoseRecord Row(PoseVisualFacts f, ushort? action = null, byte? direction = null, ushort? first = null, uint end = 0, byte? mirror = null) =>
         new(200, PoseKind.Live, action, direction, first, end, mirror, f);
     private static PoseVisualFacts Contact(int x) => new(PoseVisualFields.Contact, 0, Contact: new(x, 0));
@@ -105,9 +121,11 @@ public class RenderPoseFactsTests
         var m = new RenderMetadata([], new RenderPoses([Row(Contact(4))], RenderProfiles.Empty));
         var key = new PoseKey(200, 0, 0, PoseKind.Live, 0);
         for (int i = 0; i < 1000; i++) _ = m.ResolvePose(key);
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        int sum = 0; for (int i = 0; i < 10000; i++) sum += m.ResolvePose(key).Contact.X;
-        long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+        int sum = default;
+        long bytes = AllocationAssert.AtMost(0, () =>
+        {
+            sum = 0; for (int i = 0; i < 10000; i++) sum += m.ResolvePose(key).Contact.X;
+        });
         Assert.Equal(40000, sum); Assert.Equal(0, bytes);
     }
 }

@@ -3,6 +3,7 @@ using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Collections.Generic;
+using ClassicUO.UnitTests.TestSupport;
 using ClassicUO.Game.Scenes;
 using ClassicUO.Renderer;
 using Mono.Cecil;
@@ -100,9 +101,10 @@ public class LandInactivePathTests
             end();
             Assert.Null(batcher.Capture);
             Assert.True(batcher.CanPrepareResidentInstances);
-            long before = GC.GetAllocatedBytesForCurrentThread();
-            for (int i = 0; i < 1024; i++) { begin(batcher); end(); }
-            Assert.Equal(before, GC.GetAllocatedBytesForCurrentThread());
+            AllocationAssert.AtMost(0, () =>
+            {
+                for (int i = 0; i < 1024; i++) { begin(batcher); end(); }
+            });
             var previous = new QuadCapture();
             batcher.Capture = previous;
             begin(batcher);
@@ -200,9 +202,10 @@ public class LandInactivePathTests
         Set("_landClip", true); Set("_landMark", 0); Set("_geoMark", -1);
         Set("_numSprites", 1); Set("_suppress", true); Set("_suppressMark", 1);
         flush();
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 1024; i++) flush();
-        Assert.Equal(before, GC.GetAllocatedBytesForCurrentThread());
+        AllocationAssert.AtMost(0, () =>
+        {
+            for (int i = 0; i < 1024; i++) flush();
+        });
     }
 
     [Fact]

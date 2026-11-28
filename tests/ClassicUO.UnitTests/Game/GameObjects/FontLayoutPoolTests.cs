@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Text;
+using ClassicUO.UnitTests.TestSupport;
 using ClassicUO.Assets;
 using ClassicUO.Game;
 using ClassicUO.Game.UI.Controls;
@@ -202,9 +203,10 @@ namespace ClassicUO.UnitTests.Game.GameObjects
                 new Label(Specs[0].Text, true, 0x0481, style: FontStyle.BlackBorder).Dispose();
             }
 
-            long before = GC.GetAllocatedBytesForCurrentThread();
-            new Label(Specs[0].Text, true, 0x0481, style: FontStyle.BlackBorder).Dispose();
-            long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+            long bytes = AllocationAssert.AtMost((500) - 1, () =>
+            {
+                new Label(Specs[0].Text, true, 0x0481, style: FontStyle.BlackBorder).Dispose();
+            });
 
             bytes.Should().BeLessThan(500, "only the control itself");
         }

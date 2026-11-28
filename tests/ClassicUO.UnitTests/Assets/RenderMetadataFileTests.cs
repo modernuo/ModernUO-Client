@@ -1,6 +1,7 @@
 using System;
 using System.Buffers.Binary;
 using System.IO;
+using ClassicUO.UnitTests.TestSupport;
 using FluentAssertions;
 using Uo.Pack;
 using Xunit;
@@ -85,9 +86,10 @@ public class RenderMetadataFileTests
         var facts = RenderMetadataFile.ReadItems(Table());
         int sum = 0;
         for (int i = 0; i < 10000; i++) sum += facts.ResolveItem((ushort)(i & 63)).Body;
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 10000; i++) sum += facts.ResolveItem((ushort)(i & 63)).Body;
-        long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+        long bytes = AllocationAssert.AtMost(0, () =>
+        {
+            for (int i = 0; i < 10000; i++) sum += facts.ResolveItem((ushort)(i & 63)).Body;
+        });
         bytes.Should().Be(0);
         sum.Should().BeGreaterThan(0);
     }
@@ -99,9 +101,12 @@ public class RenderMetadataFileTests
         try
         {
             using (var stream = File.Create(path)) stream.SetLength(RenderMetadataFile.MaxBytes + 1L);
-            long before = GC.GetAllocatedBytesForCurrentThread();
-            var result = RenderMetadataFile.LoadItems(path, out var reason);
-            long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+            RenderMetadata result = null;
+            string reason = null;
+            long allocated = AllocationAssert.AtMost((1_000_000) - 1, () =>
+            {
+                result = RenderMetadataFile.LoadItems(path, out reason);
+            });
             result.Should().BeSameAs(RenderMetadata.Empty);
             reason.Should().Contain("cap");
             allocated.Should().BeLessThan(1_000_000);

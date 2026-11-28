@@ -3,6 +3,7 @@ using System;
 using System.Collections;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using ClassicUO.UnitTests.TestSupport;
 using ClassicUO.Assets;
 using ClassicUO.Configuration;
 using ClassicUO.Game;
@@ -87,9 +88,10 @@ public class CotOracleRound3Tests
             histories.Add(Item.Create(world, 0x40000001 + i), Activator.CreateInstance(historyType));
         var begin = (Action<GameScene>)Checker.GetMethod("BeginFill")!.CreateDelegate(typeof(Action<GameScene>), checker);
         for (int i = 0; i < 100; i++) begin(scene);
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 1000; i++) begin(scene);
-        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        AllocationAssert.AtMost(0, () =>
+        {
+            for (int i = 0; i < 1000; i++) begin(scene);
+        });
         Assert.Equal(64, histories.Count);
     }
 

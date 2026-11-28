@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
+using ClassicUO.UnitTests.TestSupport;
 using ClassicUO.Assets;
 using ClassicUO.Game;
 using ClassicUO.Game.Data;
@@ -358,9 +359,10 @@ namespace ClassicUO.UnitTests.Game.Map
             }
 
             Run();
-            long before = GC.GetAllocatedBytesForCurrentThread();
-            Run();
-            Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+            AllocationAssert.AtMost(0, () =>
+            {
+                Run();
+            });
         }
 
         [Fact]
@@ -375,14 +377,13 @@ namespace ClassicUO.UnitTests.Game.Map
                 .MakeGenericMethod(pathObject).Invoke(null, null)!;
             call(pathfinder, 5); // far from the player at 1000,1000: no chunk is loaded, the call returns early
 
-            long before = GC.GetAllocatedBytesForCurrentThread();
-
-            for (int i = 0; i < 200; i++)
+            AllocationAssert.AtMost(0, () =>
             {
-                call(pathfinder, 5);
-            }
-
-            Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+                for (int i = 0; i < 200; i++)
+                {
+                    call(pathfinder, 5);
+                }
+            });
         }
 
         // perf-alloc-5: a walk into a wall runs CanWalk every frame; CalculateNewZ and CalculateMinMaxZ reuse their tile lists
@@ -419,9 +420,11 @@ namespace ClassicUO.UnitTests.Game.Map
             }
 
             Assert.Equal(0, Run());
-            long before = GC.GetAllocatedBytesForCurrentThread();
-            int walked = Run();
-            long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+            int walked = default;
+            long allocated = AllocationAssert.AtMost(0, () =>
+            {
+                walked = Run();
+            });
             Assert.Equal(0, walked);
             Assert.Equal(0, allocated);
         }

@@ -1,3 +1,4 @@
+using ClassicUO.UnitTests.TestSupport;
 using Uo.Render;
 using Xunit;
 
@@ -30,8 +31,9 @@ public class RenderViewReuseTests
         var rect = new RectI(0, 0, 10, 10);
         cache.Remember(rect, rect, 1, 1, 1, 1);
         cache.Matches(rect, rect, 1, 1, 1, 1, true);
-        long before = System.GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 100; i++) cache.Matches(rect, rect, 1, 1, 1, 1, true);
-        Assert.Equal(before, System.GC.GetAllocatedBytesForCurrentThread());
+        AllocationAssert.AtMost(0, () =>
+        {
+            for (int i = 0; i < 100; i++) cache.Matches(rect, rect, 1, 1, 1, 1, true);
+        });
     }
 }

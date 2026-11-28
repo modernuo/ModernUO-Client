@@ -1,6 +1,7 @@
 using System;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using ClassicUO.UnitTests.TestSupport;
 using Uo.Render;
 using Xunit;
 
@@ -21,9 +22,10 @@ public class DynamicPageTouchCacheTests
         SpriteInstance[] sprites = [Sprite(3), Sprite(3), Sprite(3, true), Sprite(7)];
         Assert.Equal(new uint[] { 3, 0x10003, 7 }, cache.Update(sprites).ToArray());
         sprites[0].PageHue |= 42u << 16; // hue changes don't change residency
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 1000; i++) cache.Update(sprites);
-        Assert.Equal(before, GC.GetAllocatedBytesForCurrentThread());
+        AllocationAssert.AtMost(0, () =>
+        {
+            for (int i = 0; i < 1000; i++) cache.Update(sprites);
+        });
         sprites[1] = Sprite(9);
         Assert.Equal(new uint[] { 3, 9, 0x10003, 7 }, cache.Update(sprites).ToArray());
         Assert.Equal(new uint[] { 3, 9 }, cache.Update(sprites.AsSpan(0, 2)).ToArray());
@@ -55,9 +57,10 @@ public class DynamicPageTouchCacheTests
         var field = typeof(PageResidency).GetField("_layerUsed", BindingFlags.Instance | BindingFlags.NonPublic)!;
         Assert.Equal(new long[] { 100, 0 }, (long[])field.GetValue(art)!);
         Assert.Equal(new long[] { 100, 0 }, (long[])field.GetValue(anim)!);
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 1000; i++) Assert.True(cache.TouchResident(sprites, art, anim, 10, 101 + i, true));
-        Assert.Equal(before, GC.GetAllocatedBytesForCurrentThread());
+        AllocationAssert.AtMost(0, () =>
+        {
+            for (int i = 0; i < 1000; i++) Assert.True(cache.TouchResident(sprites, art, anim, 10, 101 + i, true));
+        });
         // Same logical sequence, different physical residency: no stale layer pinning and no partial touch before fallback.
         Set(anim, "_layerOf", new[] { -1, 1, -1 });
         Assert.False(cache.TouchResident(sprites, art, anim, 10, 2000, true));

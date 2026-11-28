@@ -3,6 +3,7 @@
 using System;
 using System.Linq;
 using System.Text.Json;
+using ClassicUO.UnitTests.TestSupport;
 using ClassicUO.Configuration;
 using ClassicUO.Game;
 using ClassicUO.Ecs;
@@ -137,13 +138,14 @@ public sealed class GpuShadowSourceTests
                 var copy = instance;
                 GpuShadowSource.Apply(ref copy, 100, 200, 9, 11, 1, 3);
             }
-            long before = GC.GetAllocatedBytesForCurrentThread();
-            for (int i = 0; i < 1000; i++)
+            AllocationAssert.AtMost(0, () =>
             {
-                var copy = instance;
-                GpuShadowSource.Apply(ref copy, 100, 200, 9, 11, 1, 3);
-            }
-            Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+                for (int i = 0; i < 1000; i++)
+                {
+                    var copy = instance;
+                    GpuShadowSource.Apply(ref copy, 100, 200, 9, 11, 1, 3);
+                }
+            });
         }
         finally { Settings.GlobalSettings = previous; }
     }

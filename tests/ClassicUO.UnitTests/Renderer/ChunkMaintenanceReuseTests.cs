@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using ClassicUO.UnitTests.TestSupport;
 using Uo.Render;
 using Xunit;
 
@@ -122,9 +123,10 @@ public class ChunkMaintenanceReuseTests
             int count = store.BuildDrawList(new RectI(-1, -1, 2, 2), table, pages, 10, out int instances);
             Assert.Equal(2, count); Assert.Equal(4, instances);
             store.TouchVisiblePages(pages, 1000);
-            long before = GC.GetAllocatedBytesForCurrentThread();
-            for (int i = 0; i < 100; i++) store.TouchVisiblePages(pages, 1000);
-            Assert.Equal(before, GC.GetAllocatedBytesForCurrentThread());
+            AllocationAssert.AtMost(0, () =>
+            {
+                for (int i = 0; i < 100; i++) store.TouchVisiblePages(pages, 1000);
+            });
             Assert.Equal(new long[] { 1000, 1000, 0 }, Get<long[]>(pages, "_layerUsed"));
             int victim = (int)typeof(PageResidency).GetMethod("PickLayer", BindingFlags.Instance | BindingFlags.NonPublic)!
                 .Invoke(pages, [1000L])!;

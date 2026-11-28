@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
+using ClassicUO.UnitTests.TestSupport;
 using ClassicUO.Game;
 using ClassicUO.Game.Managers;
 using ClassicUO.Game.UI.Controls;
@@ -53,16 +54,15 @@ namespace ClassicUO.UnitTests.Game.UI
                 g.InvokeMouseExit(p);
             }
 
-            long before = GC.GetAllocatedBytesForCurrentThread();
-
-            for (int i = 0; i < 1000; i++)
+            AllocationAssert.AtMost(0, () =>
             {
-                g.InvokeMouseOver(p);
-                g.InvokeMouseEnter(p);
-                g.InvokeMouseExit(p);
-            }
-
-            (GC.GetAllocatedBytesForCurrentThread() - before).Should().Be(0);
+                for (int i = 0; i < 1000; i++)
+                {
+                    g.InvokeMouseOver(p);
+                    g.InvokeMouseEnter(p);
+                    g.InvokeMouseExit(p);
+                }
+            });
         }
 
         [Fact]

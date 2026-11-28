@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using ClassicUO.UnitTests.TestSupport;
 using ClassicUO.Assets;
 using ClassicUO.Ecs;
 using ClassicUO.Game;
@@ -459,16 +460,18 @@ namespace ClassicUO.UnitTests.Ecs
         {
             // ReadCacheMemory's layout-based figures: a WornCache object, and its items array
             // published to a static so optimized JIT cannot elide or stack-allocate the non-escaping objects
-            long a0 = GC.GetAllocatedBytesForCurrentThread();
-            var c = new WornCache();
-            _escapedCache = c;
-            long a1 = GC.GetAllocatedBytesForCurrentThread();
-            c.Items = new Item[WornLayers.COUNT];
-            long a2 = GC.GetAllocatedBytesForCurrentThread();
+            WornCache c = null;
+            long instanceBytes = AllocationAssert.AtMost(80, () =>
+            {
+                c = new WornCache();
+                _escapedCache = c;
+            });
+            long arrayBytes = AllocationAssert.AtMost(24 + 8 * WornLayers.COUNT,
+                () => c.Items = new Item[WornLayers.COUNT]);
             _escapedCache = null;
 
-            (a1 - a0).Should().Be(80, "T3b: + the LayerDecision reference");
-            (a2 - a1).Should().Be(24 + 8 * WornLayers.COUNT);
+            instanceBytes.Should().Be(80, "T3b: + the LayerDecision reference");
+            arrayBytes.Should().Be(24 + 8 * WornLayers.COUNT);
         }
 
         [Fact]
@@ -486,26 +489,14 @@ namespace ClassicUO.UnitTests.Ecs
 
                 world.State.HasWornItems(m);
 
-                long least = long.MaxValue;
-
-                for (int round = 0; round < 3; round++)
+                AllocationAssert.Zero(() =>
                 {
-                    long a0 = GC.GetAllocatedBytesForCurrentThread();
-
                     for (int k = 0; k < 200; k++)
                     {
-                        for (int l = 0; l < 0x1E; l++)
-                        {
-                            m.FindItemByLayer((Layer)l);
-                        }
-
+                        for (int l = 0; l < 0x1E; l++) m.FindItemByLayer((Layer)l);
                         world.State.HasWornItems(m);
                     }
-
-                    least = Math.Min(least, GC.GetAllocatedBytesForCurrentThread() - a0);
-                }
-
-                least.Should().Be(0);
+                });
             });
         }
     }

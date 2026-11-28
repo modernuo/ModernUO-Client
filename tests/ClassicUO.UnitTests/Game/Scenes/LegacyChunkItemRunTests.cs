@@ -1,4 +1,5 @@
 using System;
+using ClassicUO.UnitTests.TestSupport;
 using ClassicUO.Game.Scenes;
 using Xunit;
 
@@ -75,10 +76,11 @@ namespace ClassicUO.UnitTests.Game.Scenes
             using var cache = new LegacyItemCache();
             using var runs = new LegacyItemRuns();
             for (int frame = 0; frame < 1000; frame++) Cycle(runs, cache);
-            long before = GC.GetAllocatedBytesForCurrentThread();
-            for (int frame = 0; frame < 100; frame++)
-                Cycle(runs, cache);
-            long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+            long allocated = AllocationAssert.AtMost(0, () =>
+            {
+                for (int frame = 0; frame < 100; frame++)
+                    Cycle(runs, cache);
+            });
             Assert.Equal(0, allocated);
         }
 

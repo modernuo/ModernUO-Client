@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using ClassicUO.UnitTests.TestSupport;
 using ClassicUO.Ecs;
 using ClassicUO.Game;
 using ClassicUO.Game.Data;
@@ -105,18 +106,19 @@ namespace ClassicUO.UnitTests.Ecs
             world.State.Contents(PACK);
             long builds = mirror.ContentsBuilds;
 
-            long before = GC.GetAllocatedBytesForCurrentThread();
-            int sum = 0;
-
-            for (int i = 0; i < 1000; i++)
+            int sum = default;
+            long allocated = AllocationAssert.AtMost(0, () =>
             {
-                foreach (uint s in world.State.Contents(PACK))
-                {
-                    sum += (int)(s & 0xFF);
-                }
-            }
+                sum = 0;
 
-            long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+                for (int i = 0; i < 1000; i++)
+                {
+                    foreach (uint s in world.State.Contents(PACK))
+                    {
+                        sum += (int)(s & 0xFF);
+                    }
+                }
+            });
 
             allocated.Should().Be(0);
             mirror.ContentsBuilds.Should().Be(builds);

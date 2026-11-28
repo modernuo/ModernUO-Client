@@ -158,9 +158,7 @@ namespace ClassicUO.Network
 
             world.ClientLockedFeatures.SetFlags(flags);
 
-            world.ChatManager.ChatIsEnabled = world.ClientLockedFeatures.Flags.HasFlag(
-                LockedFeatureFlags.T2A
-            )
+            world.ChatManager.ChatIsEnabled = (world.ClientLockedFeatures.Flags & LockedFeatureFlags.T2A) != 0
                 ? ChatStatus.Enabled
                 : 0;
 
