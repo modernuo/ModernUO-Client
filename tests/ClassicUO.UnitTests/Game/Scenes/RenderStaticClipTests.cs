@@ -129,6 +129,81 @@ public sealed class RenderStaticClipTests : IDisposable
         Assert.Equal((short)22,target[1].Lo); Assert.Equal((short)44,target[1].Hi);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void High_piece_continues_to_lower_wall_without_becoming_a_cap(bool enabled)
+    {
+        // Port of the reviewer's Continuation probe: the high middle piece must not end the row.
+        var metadata = Metadata(new RenderWallFace(new(0,256),new(256,256)));
+        RenderClipSupport.Validate(metadata.Clips);
+        StaticClipResolver.ResolverForTests = new RenderFactResolver(metadata, enabled);
+        var world = new World();
+        var map = new TileMap(world,0,8,8);
+        map.LoadEmptyChunkForTest(1,1);
+        foreach (var (x,y,z) in new[] { (10,11,0), (11,11,50), (12,11,0) })
+            map.GetChunk(x,y,false).AddGameObject(new Static(world) { Graphic=42, X=(ushort)x, Y=(ushort)y, Z=(sbyte)z },x&7,y&7);
+        var scan = new MobileWallOrder.Scan();
+        MobileWallOrder.ScanAt(map,10,10,0,ref scan);
+        Assert.Equal(2,scan.Count);
+        Assert.Contains(scan.Walls.Take(scan.Count),w=>w.X==12 && w.Y==11 && w.Z==0);
+        Assert.DoesNotContain(scan.Walls.Take(scan.Count),w=>w.Z==50);
+        float cap = MobileWallOrder.CapAdd(8,scan,6,16,21.28f,out int wall);
+        Assert.InRange(cap,2.489f,2.491f);
+        Assert.Equal((ushort)12,scan.Walls[wall].X);
+        AllocationAssert.Zero(() => {
+            scan.Clear();
+            MobileWallOrder.ScanAt(map,10,10,0,ref scan);
+            _ = MobileWallOrder.CapAdd(8,scan,6,16,21.28f,out _);
+        },operationsPerBatch:1000);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Step_keeps_an_overhead_piece_from_becoming_a_regular_cap(bool enabled)
+    {
+        StaticClipResolver.ResolverForTests = new RenderFactResolver(
+            Metadata(new RenderWallFace(new(256,0),new(256,256))),enabled);
+        var world = new World();
+        var map = new TileMap(world,0,8,8);
+        map.LoadEmptyChunkForTest(1,1);
+        map.GetChunk(10,10,false).AddGameObject(new Static(world) { Graphic=42,X=10,Y=10,Z=20 },2,2);
+        var scan = new MobileWallOrder.Scan();
+        MobileWallOrder.ScanStep(map,10,10,0,new Vector3(-4,-4,0),10,10,ref scan);
+        Assert.Equal(1,scan.Count);
+        Assert.True(scan.Walls[0].Overhead);
+        Assert.Equal(8,MobileWallOrder.CapAdd(8,scan,-33,33,21.28f,out _));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_post_continues_both_inferred_axes_from_a_single_front_half(bool enabled)
+    {
+        Chunk.StaticTileData[43]=Chunk.StaticTileData[42];
+        var faces = new RenderClips([
+            new(42,RenderContext.World,new() { Fields=ClipVisualFields.Faces,
+                Faces=new([new(new(256,0),new(256,256)),new(new(0,256),new(256,256))]) }),
+            new(43,RenderContext.World,new() { Fields=ClipVisualFields.Faces,
+                Faces=new([new(new(0,256),new(256,256))]) })
+        ]);
+        RenderClipSupport.Validate(faces);
+        StaticClipResolver.ResolverForTests = new RenderFactResolver(new(RenderMetadata.Empty,faces),enabled);
+        var sprites = new SpriteEntry[PackConst.StaticSpriteBase+44];
+        sprites[PackConst.StaticSpriteBase+43]=new() { Page=0, OrigW=44, OrigH=90, W=20, H=90 };
+        MobileWallOrder.SpritesForTests=sprites;
+        var world = new World();
+        var map = new TileMap(world,0,8,8);
+        map.LoadEmptyChunkForTest(1,1);
+        foreach (var (g,x) in new[] { (42,11),(43,12),(43,13) })
+            map.GetChunk(x,10,false).AddGameObject(new Static(world) { Graphic=(ushort)g,X=(ushort)x,Y=10,Z=0 },x&7,2);
+        var scan = new MobileWallOrder.Scan();
+        MobileWallOrder.ScanAt(map,10,10,0,ref scan);
+        Assert.Contains(scan.Walls.Take(scan.Count),w=>w.X==13 && w.Y==10);
+        Assert.InRange(MobileWallOrder.CapAdd(8,scan,50,60,21.28f,out _),2.489f,2.491f);
+    }
+
     [Fact]
     public void North_faces_and_orphan_origins_refuse_until_scan_contract_supports_them()
     {
@@ -187,6 +262,22 @@ public sealed class RenderStaticClipTests : IDisposable
     }
 
 #if CUO_DEVTOOLS
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Checker_rejects_axis_only_mutation_with_unchanged_projection(bool south)
+    {
+        var face = south ? new RenderWallFace(new(0,256),new(256,256))
+                         : new RenderWallFace(new(256,0),new(256,256));
+        var clip = new ResolvedStaticClip(new() { Fields=ClipVisualFields.Faces, Faces=new([face]) },null);
+        int axis = clip.Face(0,out int lo,out int hi);
+        Assert.Equal(south ? -22 : 0,lo);
+        Assert.Equal(south ? 0 : 22,hi);
+        var origin = new RenderPoint(0,0);
+        Assert.True(global::ClassicUO.Rendering.Diagnostics.RenderClipCheck.MatchesAxis(in face,in origin,axis));
+        Assert.False(global::ClassicUO.Rendering.Diagnostics.RenderClipCheck.MatchesAxis(in face,in origin,axis==1 ? 2 : 1));
+    }
+
     [Fact]
     public void Checker_accepts_correct_geometry_and_detects_removed_authored_face()
     {

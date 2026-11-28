@@ -17,6 +17,12 @@ internal static class RenderClipCheck
     private static long _checks, _mismatches, _next;
     internal static long Mismatches => _mismatches;
 
+    internal static bool MatchesAxis(in RenderWallFace face, in RenderPoint origin, int axis)
+    {
+        bool south=face.Start.Y+origin.Y==256 && face.End.Y+origin.Y==256;
+        return axis==(south ? 1 : 2);
+    }
+
     [Conditional("CUO_DEVTOOLS")]
     internal static void Observe(in RenderFactResolver resolver, ushort original, ushort drawn, in ResolvedStaticClip actual)
     {
@@ -57,9 +63,10 @@ internal static class RenderClipCheck
             for (int i=0;i<actual.FaceCount;i++)
             {
                 var f=actual.Facts.Faces.Segments[i]; var origin=actual.Facts.Origin;
-                actual.Face(i,out int lo,out int hi);
+                int axis=actual.Face(i,out int lo,out int hi);
                 double x1=(f.Start.X+origin.X-f.Start.Y-origin.Y)*22.0/256;
                 double x2=(f.End.X+origin.X-f.End.Y-origin.Y)*22.0/256;
+                bad |= !MatchesAxis(in f,in origin,axis);
                 bad |= lo!=(int)Math.Floor(Math.Min(x1,x2)) || hi!=(int)Math.Ceiling(Math.Max(x1,x2));
             }
         _checks++;

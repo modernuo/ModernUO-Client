@@ -8,24 +8,28 @@ internal static partial class MobileWallOrder
     private static int AddClipFaces(in ResolvedStaticClip clip, GameObject o, int tx, int ty, int c, int bottom,
         int minBottom, int shift, int lo0, int hi0, int line, ref Scan s)
     {
-        if (bottom < minBottom) return 0;
         int allowed=line==LineAny ? (lo0>c?LineY:hi0<c?LineX:LineX|LineY) : line;
-        int lines=0;
+        int lines=0, pieceLines=0;
         for (int i=0;i<clip.FaceCount;i++)
         {
             int axis=clip.Face(i,out int lo,out int hi);
+            pieceLines|=axis;
             if ((allowed&axis)==0) continue;
             lines|=axis;
+            // High pieces continue the segment even when their art cannot cap the mobile.
+            if (bottom < minBottom) continue;
             int faceLo=c+lo+shift, faceHi=c+hi+shift;
             bool kept=false;
             for (int j=0;j<s.Count;j++)
             {
                 ref readonly Wall previous=ref s.Walls[j];
                 if (previous.X==tx && previous.Y==ty && previous.Z==o.Z && previous.Graphic==o.Graphic &&
-                    previous.Lo==faceLo && previous.Hi==faceHi && !previous.Overhead && !previous.Floor && !previous.ShadowOnly && !previous.Side)
+                    (previous.Overhead || previous.Floor || previous.ShadowOnly || previous.Side ||
+                     previous.Lo==faceLo && previous.Hi==faceHi))
                 { kept=true; break; }
             }
-            // A second axis can reach this same post later; already-kept faces still continue their line.
+            // Preserve an earlier scan role, while allowing a later axis to add a distinct post face.
+            // Already-kept faces still continue their line.
             if (kept) continue;
             int d=100*(tx+ty)+127+o.PriorityZ;
             int slot=Slot(ref s,d);
@@ -34,7 +38,8 @@ internal static partial class MobileWallOrder
                 Graphic=o.Graphic,X=(ushort)tx,Y=(ushort)ty,Z=o.Z,
                 Height=o.Graphic<ChunkHeightData.Length?ChunkHeightData[o.Graphic].Height:(byte)0 };
         }
-        return lines;
+        // Like the heuristic, a qualifying front half starts every axis of the piece.
+        return lines!=0 && line==LineAny ? pieceLines : lines;
     }
     private static StaticTiles[] ChunkHeightData => global::ClassicUO.Game.Map.Chunk.StaticTileData;
     private static void AddClipSpans(in ResolvedStaticClip clip, GameObject o, int tx, int ty, int c, int bottom,
