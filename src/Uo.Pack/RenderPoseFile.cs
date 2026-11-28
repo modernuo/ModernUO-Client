@@ -94,7 +94,7 @@ public static class RenderPoseFile
             var f = r.Facts; w.Write((uint)f.Fields); w.Write((uint)f.Clear);
             for (int i = 0; i < 7; i++) { var p = f.Anchor((PoseVisualFields)(1U << i)); w.Write(p.X); w.Write(p.Y); }
             w.Write(f.SliceProfile); w.Write(f.FootprintProfile); w.Write(f.LandmarkProfile); w.Write(f.Invisible ? 1U : 0U);
-            if (schema2) { w.Write((byte)f.VisualBodyKind); w.Write((byte)0); w.Write(f.GhostTarget); w.Write(f.ActionProfile); }
+            if (schema2) { w.Write((byte)f.VisualBodyKind); w.Write((byte)f.ShadowCaster); w.Write(f.GhostTarget); w.Write(f.ActionProfile); }
         }
         return new(RenderMetadataFamily.Poses, (ushort)(schema2 ? 2 : 1), schema2 ? PoseSchema2Stride : PoseStride, sourceHash, stream.ToArray(), dependencies);
     }
@@ -139,8 +139,8 @@ public static class RenderPoseFile
             if (poses.Schema == 2)
             {
                 var kind = (VisualBodyKind)r.ReadByte();
-                if (r.ReadByte() != 0) throw new InvalidDataException("render poses: reserved visual byte");
-                f = f with { VisualBodyKind = kind, GhostTarget = r.ReadUInt16(), ActionProfile = r.ReadUInt32() };
+                var caster = (StaticShadowCaster)r.ReadByte();
+                f = f with { VisualBodyKind = kind, ShadowCaster = caster, GhostTarget = r.ReadUInt16(), ActionProfile = r.ReadUInt32() };
             }
             rows.Add(new(body, pose, (flags & 1) != 0 ? action : null, (flags & 2) != 0 ? direction : null,
                 (flags & 4) != 0 ? first : null, end, (flags & 8) != 0 ? mirror : null, f));

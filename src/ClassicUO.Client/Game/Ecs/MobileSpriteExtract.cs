@@ -648,7 +648,13 @@ namespace ClassicUO.Game
             }
 
             int anchorX = x, anchorY = y;
-            var top = RenderProfileGeometry.TopLeft(in fe, new RenderPoint(x, y), mirror, in facts);
+            bool caster = !isShadow || RenderProfileGeometry.CastsClassicShadow(facts.ShadowCaster, true);
+            var top = isShadow ? RenderProfileGeometry.ShadowTopLeft(in fe, new RenderPoint(x, y), mirror, in facts)
+                : RenderProfileGeometry.TopLeft(in fe, new RenderPoint(x, y), mirror, in facts);
+#if CUO_DEVTOOLS
+            if (isShadow) global::ClassicUO.Rendering.Diagnostics.RenderShadowFactsCheck.Pose(_poseResolver.Enabled, id, in fe, new RenderPoint(x, y), mirror, in facts, caster, top);
+#endif
+            if (!caster) return;
             x = top.X;
             y = top.Y;
 

@@ -27,6 +27,33 @@ public static class RenderProfileGeometry
             checked(origin.Y - frame.Sprite.OrigH - frame.CenterY));
     }
 
+    public static bool CastsClassicShadow(StaticShadowCaster policy, bool canonical) => policy switch
+    {
+        StaticShadowCaster.Never => false,
+        StaticShadowCaster.ClassicSilhouette => true,
+        _ => canonical
+    };
+
+    // An independent pivot for the unprojected silhouette. Projection and source sampling remain engine policy.
+    public static RenderPoint ShadowTopLeft(in AnimFrameEntry frame, RenderPoint anchor, bool flip, in PoseVisualFacts facts)
+    {
+        if ((facts.Fields & PoseVisualFields.ShadowOrigin) == 0) return TopLeft(in frame, anchor, flip, in facts);
+        var pivot = Point(facts.ShadowOrigin, frame.Sprite.OrigW, (facts.Mirrored & PoseVisualFields.ShadowOrigin) != 0, 0, 0);
+        return new RenderPoint(checked(anchor.X - pivot.X), checked(anchor.Y - pivot.Y));
+    }
+
+    public static RenderPoint StaticShadowTopLeft(RenderPoint tile, int width, int height, in StaticVisualFacts facts) =>
+        facts.Has(StaticVisualFields.ShadowOrigin)
+            ? new RenderPoint(checked(tile.X + 22 - facts.ShadowOrigin.X), checked(tile.Y + 44 - facts.ShadowOrigin.Y))
+            : new RenderPoint(checked(tile.X + 22 - (width >> 1)), checked(tile.Y + 44 - height));
+
+    public static Rectangle StaticShadowBounds(RenderPoint tile, int width, int height, in StaticVisualFacts facts)
+    {
+        var top = StaticShadowTopLeft(tile, width, height, in facts);
+        // Conservative integer envelope of the existing half-height quad, including its -10 translation.
+        return new Rectangle(top.X, top.Y + height / 2 - 10, width + (height + 1) / 2, (height + 1) / 2);
+    }
+
     public static RenderPoint RiderOrigin(in AnimFrameEntry mount, RenderPoint ground, bool flip, in PoseVisualFacts facts, int offset)
     {
         if ((facts.Fields & PoseVisualFields.RiderSeat) == 0) return new RenderPoint(ground.X, checked(ground.Y + offset));

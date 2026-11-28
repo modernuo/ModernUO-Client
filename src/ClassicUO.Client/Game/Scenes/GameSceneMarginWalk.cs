@@ -50,7 +50,7 @@ namespace ClassicUO.Game.Scenes
             }
 
             ulong viewMask = FillDiamond.ChunkMask(chunkX, chunkY, in _vmViewBounds);
-            ringWalk = ViewMargin.RingTiles(inWalk, viewMask, chunk.ReachCells, chunk.Dynamic?.Cells ?? 0);
+            ringWalk = ViewMargin.RingTiles(inWalk, viewMask, _staticShadowMargin != 0 ? ulong.MaxValue : chunk.ReachCells, chunk.Dynamic?.Cells ?? 0);
             _vmRingTilesSkipped += System.Numerics.BitOperations.PopCount(inWalk & ~ringWalk);
 
             return _vmWalk ? ringWalk : inWalk;
@@ -81,6 +81,8 @@ namespace ClassicUO.Game.Scenes
         private bool RingSkipsAt(GameObject obj, int ax, int ay)
         {
             if (obj is Item visualItem && global::ClassicUO.Game.Data.ItemVisualRules.HasPresentation(visualItem)) return false;
+            if (obj is Static st && StaticShadowCulling.ReachesView(st, ax, ay,
+                _viewMinPixel.X, _viewMinPixel.Y, _viewMaxPixel.X, _viewMaxPixel.Y)) return false;
             ViewMargin.RingKind kind = ViewMargin.RingKind.Keep;
             int w = 0, h = 0, slack = 0, top = 0, right = 0, bottom = 0, left = 0;
             bool stretched = false;
