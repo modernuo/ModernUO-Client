@@ -128,9 +128,9 @@ public class RenderPoseFix1Tests
     private static RenderMetadata Metadata(string family = "empty")
     {
         var poses = RenderPoses.Empty;
-        if (family == "other-body")
-            poses = new RenderPoses(new[] { new RenderPoseRecord(200, PoseKind.Live, null, null, null, 0, null,
-                new PoseVisualFacts(PoseVisualFields.Ground, 0)) }, RenderProfiles.Empty);
+        if (family is "other-body" or "body")
+            poses = new RenderPoses(new[] { new RenderPoseRecord(family == "body" ? (ushort)400 : (ushort)200, PoseKind.Live, null, null, null, 0, null,
+                new PoseVisualFacts(PoseVisualFields.Ground, 0, Ground: new RenderPoint(3, 7))) }, RenderProfiles.Empty);
         if (family is "absent" or "refused")
         {
             var manifest = new Manifest();
@@ -141,6 +141,50 @@ public class RenderPoseFix1Tests
             Assert.Same(RenderPoses.Empty, poses);
         }
         return new RenderMetadata(Array.Empty<RenderItemRecord>(), poses);
+    }
+
+    [Theory]
+    [InlineData(false, "empty", false)] [InlineData(true, "empty", false)]
+    [InlineData(false, "empty", true)] [InlineData(true, "empty", true)]
+    [InlineData(false, "other-body", false)] [InlineData(true, "other-body", false)]
+    [InlineData(false, "other-body", true)] [InlineData(true, "other-body", true)]
+    [InlineData(false, "body", false)] [InlineData(true, "body", false)]
+    public void Neutral_owner_swap_keeps_the_reviewers_21_pixel_hold(bool legacy, string family, bool enabled)
+    {
+        var (anims, tables) = Fixture(); var e = Mobile();
+        var ownerA = Metadata(family); var ownerB = Metadata(family);
+        Assert.NotSame(ownerA, ownerB);
+        var extract = new MobileSpriteExtract(anims) { PoseResolverForTests = new RenderFactResolver(ownerA, enabled) };
+        var atlas = new Atlas(anims); var pages = new Residency(); extract.PageResidency = pages;
+        var cache = new MobileFrameCache { SelectGen = 1 };
+        LookPrefetch.OverrideForTests = true; LookPrefetch.TicksForTests = 1000;
+        try
+        {
+            extract.Begin(in tables, 0, 0);
+            if (legacy) Assert.Equal(21, Draw(extract, atlas, e, cache)[0].Source.Width);
+            else { extract.Emit(e, 600, 400, 812.25f, cache); Assert.Equal(21, extract.Instances[0].Width); }
+            e.GetComponent<AnimationState>().Group = 5; cache.SelectGen++;
+            pages.Missing = atlas.Missing = true;
+            extract.PoseResolverForTests = new RenderFactResolver(ownerB, enabled);
+            extract.Begin(in tables, 0, 0);
+            int before = LookPrefetch.FrameHeld;
+            if (legacy)
+            {
+                var calls = Draw(extract, atlas, e, cache);
+                Assert.Equal(2, calls.Count);
+                Assert.Equal(21, calls[0].Source.Width);
+            }
+            else
+            {
+                extract.Emit(e, 600, 400, 812.25f, cache);
+                Assert.Equal(2, extract.Instances.Length);
+                Assert.Equal(21, extract.Instances[0].Width);
+            }
+            Assert.Equal(1, LookPrefetch.FrameHeld - before);
+            Assert.Equal(1000u, cache.HoldSince);
+            Assert.Equal(0, cache.EmitIncomplete);
+        }
+        finally { LookPrefetch.OverrideForTests = null; LookPrefetch.TicksForTests = null; }
     }
 
     [Theory]
@@ -185,6 +229,7 @@ public class RenderPoseFix1Tests
     [InlineData(false, "absent")] [InlineData(true, "absent")]
     [InlineData(false, "refused")] [InlineData(true, "refused")]
     [InlineData(false, "other-body")] [InlineData(true, "other-body")]
+    [InlineData(false, "body")] [InlineData(true, "body")]
     public void Switch_flip_at_every_missing_hold_expiry_and_ready_transition_matches_fixed_switch(bool legacy, string family)
     {
         // First sight, blank expiry, complete A, hold B, hold expiry, ready B, hold C, ready C, replay C.
@@ -194,10 +239,12 @@ public class RenderPoseFix1Tests
             (1100, 6, true), (1101, 6, false), (1102, 6, false) };
         var (anims, tables) = Fixture();
         var metadata = Metadata(family);
+        var ownerB = Metadata(family);
+        var empty = Metadata();
         LookPrefetch.OverrideForTests = true;
         try
         {
-            byte[] Run(bool initial, int flip)
+            byte[] Run(bool initial, int flip, int swap = int.MaxValue, bool reverse = false, bool toEmpty = false)
             {
                 var e = Mobile(); var cache = new MobileFrameCache { SelectGen = 1 };
                 var pages = new Residency(); var atlas = new Atlas(anims);
@@ -211,7 +258,8 @@ public class RenderPoseFix1Tests
                     e.GetComponent<AnimationState>().Group = step.Group;
                     pages.Missing = atlas.Missing = step.Missing;
                     bool switched = flip == -1 ? (i & 1) != 0 : i >= flip;
-                    extract.PoseResolverForTests = new RenderFactResolver(metadata, switched ? !initial : initial);
+                    var owner = i < swap ? (reverse ? ownerB : metadata) : toEmpty ? empty : reverse ? metadata : ownerB;
+                    extract.PoseResolverForTests = new RenderFactResolver(owner, switched ? !initial : initial);
                     extract.Begin(in tables, 0, 0);
                     int heldBefore = LookPrefetch.FrameHeld, waitBefore = LookPrefetch.FrameFirstSightWait;
                     if (legacy)
@@ -238,9 +286,72 @@ public class RenderPoseFix1Tests
             }
             foreach (bool initial in new[] { false, true })
             {
+                if (family == "body" && initial) continue;
                 byte[] baseline = Run(initial, int.MaxValue);
-                for (int flip = 0; flip < steps.Length; flip++) Assert.Equal(baseline, Run(initial, flip));
-                Assert.Equal(baseline, Run(initial, -1));
+                // Applicable rows are neutral only while OFF; other families cover all switch histories.
+                var flips = family == "body" ? new[] { int.MaxValue } : Enumerable.Range(-1, steps.Length + 1).Append(int.MaxValue);
+                foreach (int flip in flips)
+                {
+                    Assert.Equal(baseline, Run(initial, flip));
+                    for (int swap = 0; swap < steps.Length; swap++)
+                    {
+                        Assert.Equal(baseline, Run(initial, flip, swap));
+                        Assert.Equal(baseline, Run(initial, flip, swap, reverse: true));
+                        Assert.Equal(baseline, Run(initial, flip, swap, toEmpty: true));
+                    }
+                }
+                if (family == "body")
+                    for (int swap = 0; swap < steps.Length; swap++)
+                        Assert.Equal(baseline, Run(false, swap, swap, toEmpty: true));
+            }
+        }
+        finally { LookPrefetch.OverrideForTests = null; LookPrefetch.TicksForTests = null; }
+    }
+
+    [Theory]
+    [InlineData("body", false, "empty", true, true)]
+    [InlineData("body", false, "other-body", true, true)]
+    [InlineData("empty", true, "body", false, true)]
+    [InlineData("empty", true, "body", true, false)]
+    [InlineData("body", false, "body", true, false)]
+    [InlineData("body", true, "empty", false, false)]
+    [InlineData("body", true, "body", false, false)]
+    [InlineData("body", true, "body", true, false)]
+    public void Owner_transition_uses_effective_geometry_from_each_owner(string firstFamily, bool firstEnabled,
+        string nextFamily, bool nextEnabled, bool holds)
+    {
+        var (anims, tables) = Fixture();
+        LookPrefetch.OverrideForTests = true; LookPrefetch.TicksForTests = 1000;
+        try
+        {
+            foreach (bool legacy in new[] { false, true })
+            {
+                var e = Mobile(); var cache = new MobileFrameCache { SelectGen = 1 };
+                var atlas = new Atlas(anims); var pages = new Residency();
+                var extract = new MobileSpriteExtract(anims) { PageResidency = pages,
+                    PoseResolverForTests = new RenderFactResolver(Metadata(firstFamily), firstEnabled) };
+                extract.Begin(in tables, 0, 0);
+                if (legacy) Assert.Equal(21, Draw(extract, atlas, e, cache)[0].Source.Width);
+                else { extract.Emit(e, 600, 400, 812.25f, cache); Assert.Equal(21, extract.Instances[0].Width); }
+                e.GetComponent<AnimationState>().Group = 5; cache.SelectGen++;
+                pages.Missing = atlas.Missing = true;
+                extract.PoseResolverForTests = new RenderFactResolver(Metadata(nextFamily), nextEnabled);
+                extract.Begin(in tables, 0, 0);
+                int before = LookPrefetch.FrameHeld;
+                if (legacy)
+                {
+                    var calls = Draw(extract, atlas, e, cache);
+                    Assert.Equal(holds ? 2 : 0, calls.Count);
+                    if (holds) Assert.Equal(21, calls[0].Source.Width);
+                }
+                else
+                {
+                    extract.Emit(e, 600, 400, 812.25f, cache);
+                    Assert.Equal(holds ? 21 : 29, extract.Instances[0].Width);
+                    Assert.Equal(holds ? (byte)0 : (byte)2, cache.EmitIncomplete);
+                }
+                Assert.Equal(holds ? 1 : 0, LookPrefetch.FrameHeld - before);
+                Assert.Equal(holds ? 1000u : 0u, cache.HoldSince);
             }
         }
         finally { LookPrefetch.OverrideForTests = null; LookPrefetch.TicksForTests = null; }

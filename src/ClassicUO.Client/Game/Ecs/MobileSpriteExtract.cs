@@ -60,10 +60,16 @@ namespace ClassicUO.Game
             cache.ActivatePosePick(legacy);
         }
 
-        private bool PoseCacheMatches(MobileFrameCache cache, bool legacy) =>
-            ReferenceEquals(legacy ? cache.LegacyPoseOwner : cache.EmitPoseOwner, _poseResolver.Identity) &&
-            (legacy ? cache.LegacyPoseAuthored : cache.EmitPoseAuthored) ==
-                (_poseResolver.Enabled && (legacy ? cache.LegacyPoseHasFacts : cache.EmitPoseHasFacts));
+        private bool PoseCacheMatches(MobileFrameCache cache, bool legacy, in EcsRow data)
+        {
+            bool authored = legacy ? cache.LegacyPoseAuthored : cache.EmitPoseAuthored;
+            if (!authored && !_poseResolver.Enabled) return true;
+            if (ReferenceEquals(legacy ? cache.LegacyPoseOwner : cache.EmitPoseOwner, _poseResolver.Identity))
+                return authored == (_poseResolver.Enabled && (legacy ? cache.LegacyPoseHasFacts : cache.EmitPoseHasFacts));
+            // Potential facts cached for the old owner cannot describe the replacement owner's look.
+            return !authored && !MobilePose.HasGeometry(_anims, in _poseResolver,
+                in data.Get<AnimationState>(), in data.Get<EquipmentSlots>());
+        }
 
         private bool PoseHasFacts(in EcsRow data)
         {
@@ -224,7 +230,7 @@ namespace ClassicUO.Game
             _submerged = cache != null && cache.Submerged;
             _wall = cache?.Wall ?? Scenes.MobileWallOrder.Scan.Empty;
             ref readonly var rs = ref data.Get<MobileRenderState>();
-            bool previous = cache != null && cache.LegacyValid && PoseCacheMatches(cache, true) && cache.LegacyCount != 0
+            bool previous = cache != null && cache.LegacyValid && PoseCacheMatches(cache, true, in data) && cache.LegacyCount != 0
                 && ReferenceEquals(cache.LegacySource, atlas)
                 && cache.LegacyAtlasEpoch == ClassicUO.Renderer.Animations.Animations.AtlasEpoch;
             if (previous && cache.LegacySelectGen == cache.SelectGen && cache.LegacyAlpha == rs.Alpha
@@ -1051,7 +1057,7 @@ namespace ClassicUO.Game
             ushort bodyHue = data.Get<Hue>().Value;
             int baseX = posX + rs.OffsetX, baseY = posY + rs.OffsetY;
 
-            if (cache.EmitValid && PoseCacheMatches(cache, false) && cache.EmitSelectGen == cache.SelectGen && cache.Alpha == rs.Alpha && cache.OverrideHue == rs.OverrideHue &&
+            if (cache.EmitValid && PoseCacheMatches(cache, false, in data) && cache.EmitSelectGen == cache.SelectGen && cache.Alpha == rs.Alpha && cache.OverrideHue == rs.OverrideHue &&
                 cache.BodyHue == bodyHue && ReferenceEquals(cache.Pack, _pack) && cache.Geo == _geo && cache.Strip == _strip && cache.ShadowSourceParity == GpuShadowSource.On
 #if CUO_DEVTOOLS
                 && !Scenes.ClipDump.Active // clip-1: the dump reads the layers as Layer draws them
@@ -1127,7 +1133,7 @@ namespace ClassicUO.Game
 
                 if (missing != 0)
                 {
-                    bool previous = cache.EmitValid && PoseCacheMatches(cache, false) && cache.Count != 0 && ReferenceEquals(cache.Pack, _pack) && cache.Geo == _geo && cache.Strip == _strip && cache.ShadowSourceParity == GpuShadowSource.On;
+                    bool previous = cache.EmitValid && PoseCacheMatches(cache, false, in data) && cache.Count != 0 && ReferenceEquals(cache.Pack, _pack) && cache.Geo == _geo && cache.Strip == _strip && cache.ShadowSourceParity == GpuShadowSource.On;
 
                     if (previous && HoldLook(cache))
                     {
@@ -1488,7 +1494,7 @@ namespace ClassicUO.Game
             ushort bodyHue = data.Get<Hue>().Value;
             int baseX = posX + rs.OffsetX, baseY = posY + rs.OffsetY;
 
-            if (cache.LegacyValid && PoseCacheMatches(cache, true) && cache.LegacySelectGen == cache.SelectGen && cache.LegacyAlpha == rs.Alpha &&
+            if (cache.LegacyValid && PoseCacheMatches(cache, true, in data) && cache.LegacySelectGen == cache.SelectGen && cache.LegacyAlpha == rs.Alpha &&
                 cache.LegacyOverrideHue == rs.OverrideHue && cache.LegacyBodyHue == bodyHue && ReferenceEquals(cache.LegacySource, src) &&
                 cache.LegacyAtlasEpoch == ClassicUO.Renderer.Animations.Animations.AtlasEpoch)
             {
@@ -1516,7 +1522,7 @@ namespace ClassicUO.Game
 
             if (_atlasMiss)
             {
-                bool previous = cache.LegacyValid && PoseCacheMatches(cache, true) && cache.LegacyCount != 0 && ReferenceEquals(cache.LegacySource, src) &&
+                bool previous = cache.LegacyValid && PoseCacheMatches(cache, true, in data) && cache.LegacyCount != 0 && ReferenceEquals(cache.LegacySource, src) &&
                     cache.LegacyAtlasEpoch == ClassicUO.Renderer.Animations.Animations.AtlasEpoch;
 
                 if (previous && HoldLook(cache))
