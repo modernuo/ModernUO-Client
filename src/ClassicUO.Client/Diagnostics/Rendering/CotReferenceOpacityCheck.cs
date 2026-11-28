@@ -188,7 +188,7 @@ namespace ClassicUO.Game.Scenes
             private static bool ReferenceRingSkips(GameScene scene, GameObject obj, int sx, int sy, byte alpha)
             {
                 if (obj is not Item { IsMulti: false, IsCorpse: false } item) return scene.RingSkipsAt(obj, sx, sy);
-                ushort graphic = item.DisplayedGraphicOf(item.Graphic);
+                ushort graphic = item.WorldDisplayedGraphicOf(item.Graphic);
                 if (!Client.Game.UO.FileManager.Arts.TrySize(graphic + 0x4000, out int w, out int h)) return false;
                 return ViewMargin.RingSkips(ViewMargin.ItemRingKind(alpha), sx, sy, obj.Z,
                     false, 0, 0, 0, 0, w, h, ViewMargin.MovingSlack,

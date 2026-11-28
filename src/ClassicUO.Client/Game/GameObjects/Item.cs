@@ -83,6 +83,11 @@ namespace ClassicUO.Game.GameObjects
         }
 
 
+        // DisplayedGraphic also feeds inventory clamping and outgoing drops; metadata stays in world visuals.
+        internal ushort WorldDisplayedGraphic => WorldDisplayedGraphicOf(Graphic);
+        internal ushort WorldDisplayedGraphicOf(ushort graphic) =>
+            ItemVisualRules.Resolve(RenderFactResolver.Current, graphic, Amount, IsMulti, MultiGraphic, false).Graphic;
+
         public bool IsLocked => (Flags & Flags.Movable) == 0 && ItemData.Weight > 90;
 
         public ushort MultiGraphic { get; private set; }

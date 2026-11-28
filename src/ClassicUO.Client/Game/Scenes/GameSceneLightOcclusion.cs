@@ -471,8 +471,7 @@ namespace ClassicUO.Game.Scenes
             if (!(src is Mobile))
             {
                 // Fallback source geometry uses the emitter's own art, even when its world sprite is a stump.
-                ushort g = src is Item srcItem ? srcItem.DisplayedGraphic : src.Graphic;
-                uint srcDrawn = (uint)(g + RenderAnimationPhase.For(src, g).Offset);
+                uint srcDrawn = StaticRenderFacts.SourceFrame(src);
                 SpriteInfo srcArt = Client.Game.UO.Arts.GetArt(srcDrawn);
                 Rectangle b = Client.Game.UO.Arts.GetRealArtBounds(srcDrawn);
 
@@ -516,7 +515,7 @@ namespace ClassicUO.Game.Scenes
             int n = _occBase;
             if (_measureSearch)
             {
-                var target = new LightSearchMeasure.Target(l.SrcX, l.SrcY, l.SrcZ, src is Item si ? si.DisplayedGraphic : src.Graphic,
+                var target = new LightSearchMeasure.Target(l.SrcX, l.SrcY, l.SrcZ, src is Item si ? si.WorldDisplayedGraphic : src.Graphic,
                     l.DrawX, l.DrawY, t.Px, t.Py, t.Left, t.Top, t.Right, t.Bottom, t.SrcTop, t.Facing);
                 _lightSearchMeasure.Query(src, l.ID, in target);
             }
@@ -527,7 +526,7 @@ namespace ClassicUO.Game.Scenes
             if (_loCacheOn)
             {
                 // light_occlusion_cache: the key relative to the source's anchor (camera scroll keeps it)
-                ushort srcGraphic = src is Item keyItem ? keyItem.DisplayedGraphic : src.Graphic;
+                ushort srcGraphic = src is Item keyItem ? keyItem.WorldDisplayedGraphic : src.Graphic;
                 entry = _loTable.Find(src, l.ID, _loPass);
                 cached = entry != null && entry.KeyMatches(l.SrcX, l.SrcY, l.SrcZ, srcGraphic, t.Px - sax, t.Py - say, t.Left - sax,
                     t.Top - say, t.Right - sax, t.Bottom - say, t.SrcTop, t.Facing, _loVisibleSig) && entry.ChunksValid();

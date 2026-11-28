@@ -90,8 +90,7 @@ namespace ClassicUO.Game.Scenes
         private static bool EmitterLightPoint(GameObject src, int sax, int say, out int px, out int py)
         {
             // Match the legacy occlusion source; presentation replacements do not move its fallback point.
-            ushort g = src is Item item ? item.DisplayedGraphic : src.Graphic;
-            uint drawn = (uint)(g + RenderAnimationPhase.For(src, g).Offset);
+            uint drawn = StaticRenderFacts.SourceFrame(src);
             SpriteInfo art = Client.Game.UO.Arts.GetArt(drawn);
             Rectangle b = Client.Game.UO.Arts.GetRealArtBounds(drawn);
 

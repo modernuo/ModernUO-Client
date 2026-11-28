@@ -377,11 +377,11 @@ namespace ClassicUO.Game
 
                     if (gpu != null)
                     {
-                        Requested += gpu.PrefetchArt(it.DisplayedGraphic) ? 1 : 0;
+                        Requested += gpu.PrefetchArt(it.WorldDisplayedGraphic) ? 1 : 0;
                     }
                     else
                     {
-                        Requested += Client.Game.UO.Arts.RequestArt(it.DisplayedGraphic) ? 0 : 1;
+                        Requested += Client.Game.UO.Arts.RequestArt(it.WorldDisplayedGraphic) ? 0 : 1;
                     }
                 }
             }
@@ -574,7 +574,7 @@ namespace ClassicUO.Game
 
             if (e is Item it && it.OnGround)
             {
-                return gpu != null ? gpu.ArtResident(it.DisplayedGraphic) : !Client.Game.UO.Arts.IsDecodePending(it.DisplayedGraphic);
+                return gpu != null ? gpu.ArtResident(it.WorldDisplayedGraphic) : !Client.Game.UO.Arts.IsDecodePending(it.WorldDisplayedGraphic);
             }
 
             return true;

@@ -14,6 +14,13 @@ public class RenderMetadataBuildTests
 {
     private static readonly string EvidenceRoot = Path.Combine(Path.GetTempPath(), "cuo-render-metadata-tests");
 
+    private static RenderMetadataTable Seed(bool variants)
+    {
+        if (variants) return RenderMetadataConvert.PrepareItems(null);
+        var mounts = new RenderMetadata(RenderMetadataConvert.DefaultItems().Items.ToArray().Where(row => row.Facts.HasMountBody));
+        return RenderMetadataJson.Parse(RenderMetadataJson.Export(mounts));
+    }
+
     private static (int Code, string Output) Cli(params string[] args)
     {
         var start = new ProcessStartInfo("dotnet") { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
@@ -65,7 +72,7 @@ public class RenderMetadataBuildTests
     public void Every_frozen_mount_and_ethereal_exception_matches_legacy_with_and_without_tile_anim_id()
     {
         var metadata = RenderMetadataFile.ReadItems(RenderMetadataConvert.PrepareItems(null));
-        metadata.Items.Length.Should().Be(FrozenMountItems.Rows.Length);
+        metadata.Items.ToArray().Count(row => row.Facts.HasMountBody).Should().Be(FrozenMountItems.Rows.Length);
         foreach (var row in FrozenMountItems.Rows)
         {
             var facts = metadata.ResolveItem(row.Item);
@@ -113,17 +120,19 @@ public class RenderMetadataBuildTests
         finally { if (Directory.Exists(pack)) Directory.Delete(pack, true); }
     }
 
-    [Fact]
-    public void Invalid_dependency_is_rejected_before_any_pack_write()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Invalid_dependency_is_rejected_before_any_pack_write(bool variants)
     {
         string pack = Path.Combine(EvidenceRoot, Guid.NewGuid().ToString("N"));
         try
         {
-            var seed = RenderMetadataConvert.PrepareItems(null);
+            var seed = Seed(variants);
             RenderMetadataConvert.BuildItems(pack, seed);
             var before = Snapshot(pack);
-            var dep = new RenderMetadataTable(seed.Family, 1, 8, seed.SourceSetSha256, seed.Rows,
-                [new RenderMetadataDependency(RenderDependencyKind.BodyContent, 200, new string('b', 64))]);
+            var dep = new RenderMetadataTable(seed.Family, seed.Schema, seed.Stride, seed.SourceSetSha256, seed.Rows,
+                [new RenderMetadataDependency(RenderDependencyKind.BodyContent, 200, new string('b', 64))], seed.Arrays);
             Assert.Throws<InvalidDataException>(() => RenderMetadataConvert.BuildItems(pack, dep, (_, _) => new string('c', 64)));
             Snapshot(pack).Should().BeEquivalentTo(before);
             RenderMetadataConvert.BuildItems(pack, dep, (_, _) => new string('b', 64));
@@ -133,27 +142,29 @@ public class RenderMetadataBuildTests
         finally { if (Directory.Exists(pack)) Directory.Delete(pack, true); }
     }
 
-    [Fact]
-    public void Atlas_only_repack_preserves_semantic_identity_and_manifest_has_no_authoring_paths()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Atlas_only_repack_preserves_semantic_identity_and_manifest_has_no_authoring_paths(bool variants)
     {
         string pack = Path.Combine(EvidenceRoot, Guid.NewGuid().ToString("N"));
         try
         {
-            RenderMetadataConvert.BuildItems(pack, RenderMetadataConvert.PrepareItems(null));
+            RenderMetadataConvert.BuildItems(pack, Seed(variants));
             byte[] original = File.ReadAllBytes(Path.Combine(pack, RenderMetadataFile.ItemsFileName));
             Directory.CreateDirectory(Path.Combine(pack, "art"));
             File.WriteAllBytes(Path.Combine(pack, "art", "page_0000.bin"), [1, 2, 3]);
-            RenderMetadataConvert.BuildItems(pack, RenderMetadataConvert.PrepareItems(null));
+            RenderMetadataConvert.BuildItems(pack, Seed(variants));
             File.ReadAllBytes(Path.Combine(pack, RenderMetadataFile.ItemsFileName)).Should().Equal(original);
             File.WriteAllBytes(Path.Combine(pack, "art", "page_0000.bin"), [4, 5]);
-            RenderMetadataConvert.BuildItems(pack, RenderMetadataConvert.PrepareItems(null));
+            RenderMetadataConvert.BuildItems(pack, Seed(variants));
             File.ReadAllBytes(Path.Combine(pack, RenderMetadataFile.ItemsFileName)).Should().Equal(original);
             var manifest = ManifestFileIo.Read(Path.Combine(pack, "manifest.json"));
             manifest.RenderMetadata.Should().ContainSingle();
             manifest.Files.Should().Contain(f => f.Path == "art/page_0000.bin" && f.Size == 2);
             File.ReadAllText(Path.Combine(pack, "manifest.json")).Should().NotContain(pack).And.NotContain("items.json");
             RenderMetadataConvert.VerifyItems(pack);
-            manifest.RenderMetadata![0].Schema = 2;
+            manifest.RenderMetadata![0].Schema = (ushort)(variants ? 3 : 2);
             ManifestFileIo.Write(Path.Combine(pack, "manifest.json"), manifest);
             Assert.Throws<InvalidDataException>(() => RenderMetadataConvert.VerifyItems(pack));
         }
@@ -210,15 +221,17 @@ public class RenderMetadataBuildTests
         finally { if (Directory.Exists(pack)) Directory.Delete(pack, true); }
     }
 
-    [Fact]
-    public void Uppercase_dependency_digest_round_trips_through_binary_and_manifest()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Uppercase_dependency_digest_round_trips_through_binary_and_manifest(bool variants)
     {
         string pack = Path.Combine(EvidenceRoot, Guid.NewGuid().ToString("N"));
         try
         {
-            var seed = RenderMetadataConvert.PrepareItems(null);
-            var table = new RenderMetadataTable(seed.Family, 1, 8, seed.SourceSetSha256, seed.Rows,
-                [new RenderMetadataDependency(RenderDependencyKind.BodyContent, 200, new string('B', 64))]);
+            var seed = Seed(variants);
+            var table = new RenderMetadataTable(seed.Family, seed.Schema, seed.Stride, seed.SourceSetSha256, seed.Rows,
+                [new RenderMetadataDependency(RenderDependencyKind.BodyContent, 200, new string('B', 64))], seed.Arrays);
             RenderMetadataConvert.BuildItems(pack, table, (_, _) => new string('b', 64));
             RenderMetadataConvert.VerifyItems(pack, table, (_, _) => new string('b', 64));
         }
