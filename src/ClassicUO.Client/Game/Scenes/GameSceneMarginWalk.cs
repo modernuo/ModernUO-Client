@@ -80,6 +80,7 @@ namespace ClassicUO.Game.Scenes
 
         private bool RingSkipsAt(GameObject obj, int ax, int ay)
         {
+            if (obj is Item visualItem && global::ClassicUO.Game.Data.ItemVisualRules.HasPresentation(visualItem)) return false;
             ViewMargin.RingKind kind = ViewMargin.RingKind.Keep;
             int w = 0, h = 0, slack = 0, top = 0, right = 0, bottom = 0, left = 0;
             bool stretched = false;
@@ -99,7 +100,7 @@ namespace ClassicUO.Game.Scenes
                 case Static:
                 case Multi:
                 case Item { IsMulti: false, IsCorpse: false }:
-                    ushort graphic = obj is Item item ? item.DisplayedGraphicOf(item.Graphic) : obj.Graphic;
+                    ushort graphic = obj is Item item ? item.WorldDisplayedGraphicOf(item.Graphic) : obj.Graphic;
 
                     if (!Client.Game.UO.FileManager.Arts.TrySize(graphic + 0x4000, out w, out h))
                     {
@@ -342,7 +343,7 @@ namespace ClassicUO.Game.Scenes
                 }
                 else
                 {
-                    ushort graphic = obj is Item item ? item.DisplayedGraphicOf(item.Graphic) : obj.Graphic;
+                    ushort graphic = obj is Item item ? item.WorldDisplayedGraphicOf(item.Graphic) : obj.Graphic;
 
                     if (obj is Item { IsCorpse: true } || obj is Item { IsMulti: true } ||
                         !Client.Game.UO.FileManager.Arts.TrySize(graphic + 0x4000, out int w, out int h))

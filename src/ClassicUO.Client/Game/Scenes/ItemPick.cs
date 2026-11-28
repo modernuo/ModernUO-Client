@@ -49,6 +49,8 @@ namespace ClassicUO.Game.Scenes
         /// </summary>
         public static bool Outside(Item item, ushort graphic)
         {
+            if (global::ClassicUO.Game.Data.ItemVisualRules.HasStackOffset(global::ClassicUO.Game.Data.RenderFactResolver.Current, item.Graphic)) return false;
+
             SpriteEntry[] sprites = Client.Game.UO.FileManager.Arts.PackSpriteEntries;
             uint idx = graphic + 0x4000u;
 

@@ -31,6 +31,15 @@ namespace ClassicUO.Game.GameObjects
         internal static bool OutsidePickBounds(int entryWidth, int entryHeight, int mouseX, int mouseY)
             => mouseX < -5 || mouseY < -5 || mouseX >= (entryWidth + 23) * 2 || mouseY >= entryHeight + 44;
 
+        internal static bool OutsidePickBounds(int entryWidth, int entryHeight, int mouseX, int mouseY,
+            in ResolvedItemVisual visual)
+        {
+            if (!visual.Stack) return OutsidePickBounds(entryWidth, entryHeight, mouseX, mouseY);
+            int width = (entryWidth + 23) * 2, height = entryHeight + 44;
+            return mouseX < System.Math.Min(0, (int)visual.StackOffset.X) || mouseY < System.Math.Min(0, (int)visual.StackOffset.Y) ||
+                mouseX >= width + System.Math.Max(0, (int)visual.StackOffset.X) || mouseY >= height + System.Math.Max(0, (int)visual.StackOffset.Y);
+        }
+
         // the art item's pick test after its drawn graphic is resolved: the stored draw offset, the bounds reject, the pixels
         private bool PickArt(ushort graphic, ushort itemGraphic, bool isMulti, ref StaticTiles tile)
         {
@@ -81,7 +90,8 @@ namespace ClassicUO.Game.GameObjects
             int mouseX = SelectedObject.TranslatedMousePositionByViewport.X - position.X;
             int mouseY = SelectedObject.TranslatedMousePositionByViewport.Y - position.Y;
 
-            if (sized && OutsidePickBounds(entryW, entryH, mouseX, mouseY))
+            var visual = ItemVisualRules.Resolve(RenderFactResolver.Current, itemGraphic, Amount, isMulti, MultiGraphic, tile.IsStackable);
+            if (sized && OutsidePickBounds(entryW, entryH, mouseX, mouseY, visual))
             {
                 // not under the mouse: its art (the frame drawn now) decodes on a worker if it isn't in the atlas yet
                 // (an item whose graphic changed in place, an atlas reload); an item under the mouse decodes below
@@ -92,7 +102,7 @@ namespace ClassicUO.Game.GameObjects
                     Scenes.PrepCheck.PicksRejected++;
 
                     if (Client.Game.UO.Arts.GetArt(graphic).Texture != null && (Client.Game.UO.Arts.PixelCheck(graphic, mouseX, mouseY) ||
-                        !isMulti && !IsCoinGraphic(itemGraphic) && tile.IsStackable && Amount > 1 && Client.Game.UO.Arts.PixelCheck(graphic, mouseX + 5, mouseY + 5)))
+                        visual.Stack && Client.Game.UO.Arts.PixelCheck(graphic, mouseX - visual.StackOffset.X, mouseY - visual.StackOffset.Y)))
                     {
                         Scenes.PrepCheck.PicksWrong++;
                         Scenes.PrepCheck.Sample ??= $"item 0x{Serial:X8} graphic 0x{graphic:X4} mouse {mouseX},{mouseY} entry {entryW},{entryH}";
@@ -114,13 +124,13 @@ namespace ClassicUO.Game.GameObjects
                 {
                     return true;
                 }
-                else if (!isMulti && !IsCoinGraphic(itemGraphic) && tile.IsStackable && Amount > 1)
+                else if (visual.Stack)
                 {
                     if (
                         Client.Game.UO.Arts.PixelCheck(
                             graphic,
-                            SelectedObject.TranslatedMousePositionByViewport.X - position.X + 5,
-                            SelectedObject.TranslatedMousePositionByViewport.Y - position.Y + 5
+                            SelectedObject.TranslatedMousePositionByViewport.X - position.X - visual.StackOffset.X,
+                            SelectedObject.TranslatedMousePositionByViewport.Y - position.Y - visual.StackOffset.Y
                         )
                     )
                     {
@@ -168,31 +178,20 @@ namespace ClassicUO.Game.GameObjects
 
                 bool isMulti = IsMulti;
                 ref StaticTiles tile = ref Client.Game.UO.FileManager.TileData.StaticData[isMulti ? MultiGraphic : itemGraphic];
-                ushort graphic = DisplayedGraphicOf(itemGraphic);
+                ushort graphic = WorldDisplayedGraphicOf(itemGraphic);
 
-                if (tile.IsAnimated && OnGround)
+                if (ItemVisualRules.HasPresentation(this))
                 {
-                    if (
-                        ProfileManager.CurrentProfile.FieldsType == 2
-                        && (
-                            StaticFilters.IsFireField(itemGraphic)
-                            || StaticFilters.IsParalyzeField(itemGraphic)
-                            || StaticFilters.IsEnergyField(itemGraphic)
-                            || StaticFilters.IsPoisonField(itemGraphic)
-                            || StaticFilters.IsWallOfStone(itemGraphic)
-                        )
-                    )
-                    {
-                        graphic = Constants.FIELD_REPLACE_GRAPHIC;
-                    }
+                    graphic = StaticRenderFacts.DrawnFrame(this);
+                }
+                else if (tile.IsAnimated && OnGround)
+                {
+                    var resolver = RenderFactResolver.Current.WithEnabled(false);
+                    if (ProfileManager.CurrentProfile.FieldsType == 2 &&
+                        StaticFilters.FieldAppearance(resolver, itemGraphic, graphic, out var replacement))
+                        graphic = replacement.Graphic;
                     else
-                    {
-                        ref ArtEntry animEntry = ref Client.Game.UO.FileManager.Arts.GetEntry(
-                            graphic + 0x4000
-                        );
-
-                        graphic += (ushort)animEntry.AnimOffset;
-                    }
+                        graphic += (ushort)Client.Game.UO.FileManager.Arts.GetEntry(graphic + 0x4000).AnimOffset;
                 }
 
                 drawn = graphic;

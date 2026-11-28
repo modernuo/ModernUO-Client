@@ -1373,7 +1373,7 @@ namespace ClassicUO.Game.Scenes
                                 continue;
                             }
 
-                            _animatedArtInView |= itemData.IsAnimated;
+                            _animatedArtInView |= ItemVisualRules.Animated(item, itemData.IsAnimated);
 
                             if (
                                 isCorpse
@@ -1425,6 +1425,7 @@ namespace ClassicUO.Game.Scenes
                             }
 
                             bool corpseOutside = screenY < _minPixel.Y || screenY > _maxPixel.Y;
+                            if (corpseOutside && !isCorpse && ItemVisualRules.HasPresentation(item)) corpseOutside = false;
                             if (corpseOutside && isCorpse && RenderCorpsePicking.TryVisibleInY(item, _minPixel.Y, _maxPixel.Y, out bool poseVisible)) corpseOutside = !poseVisible;
                             if (corpseOutside)
                             {

@@ -173,7 +173,7 @@ namespace ClassicUO.Game.Scenes
             if (!(facts.Has(StaticVisualFields.LightEnabled) ? facts.LightEnabled : canonical)) return false;
             if (!facts.Has(StaticVisualFields.LightShape) && obj is Item item)
             {
-                ushort displayed = item.DisplayedGraphic;
+                ushort displayed = item.WorldDisplayedGraphic;
                 return displayed is >= 0x3E02 and <= 0x3E0B or >= 0x3914 and <= 0x3929 || ItemDrawsNow(index);
             }
             int shape = facts.Has(StaticVisualFields.LightShape) ? facts.LightShape : ShapeOf(obj.Graphic, index, ColoredNow);

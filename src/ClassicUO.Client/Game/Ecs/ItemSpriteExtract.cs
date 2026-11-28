@@ -62,33 +62,11 @@ namespace ClassicUO.Game
 
         /// <summary>Whether the select reads <see cref="Amount"/> or <see cref="Layer"/>: the coin graphic, the stack's second
         /// copy, the corpse (body, direction, human check). <see cref="ReadRecord"/> fills them only then.</summary>
-        public readonly bool UsesItemData => IsCoin || IsCorpse || !Multi && TileStackable;
+        public readonly bool UsesItemData => IsCoin || IsCorpse || !Multi && (TileStackable || ItemVisualRules.NeedsAmount(RenderFactResolver.Current, Graphic));
 
-        /// <summary>Item.DisplayedGraphic.</summary>
-        public readonly ushort DisplayedGraphic
-        {
-            get
-            {
-                if (IsCoin)
-                {
-                    if (Amount > 5)
-                    {
-                        return (ushort)(Graphic + 2);
-                    }
-
-                    if (Amount > 1)
-                    {
-                        return (ushort)(Graphic + 1);
-                    }
-                }
-                else if (Multi)
-                {
-                    return MultiGraphic;
-                }
-
-                return Graphic;
-            }
-        }
+        /// <summary>The world-only amount variant selection.</summary>
+        public readonly ushort DisplayedGraphic => ItemVisualRules.Resolve(RenderFactResolver.Current,
+            Graphic, Amount, Multi, MultiGraphic, TileStackable).Graphic;
 
         /// <summary>What <see cref="Gather"/> reads from the profile, the player and the world: the same for every item of a
         /// frame, so read once per frame (as MobileAnimationSystem's TakeHueFrame) instead of per drawn item.</summary>
@@ -188,7 +166,7 @@ namespace ClassicUO.Game
                 return;
             }
 
-            i.ReplaceFields = i.TileAnimated && f.FieldsReplaced;
+            i.ReplaceFields = f.FieldsReplaced && (i.TileAnimated || !i.Multi && ItemVisualRules.HasFieldAppearance(RenderFactResolver.Current, i.Graphic, i.DisplayedGraphic));
             i.SelectedContainer = i.TileContainer && SelectedObject.SelectedContainer == item;
             i.PlacementPreview = !SerialHelper.IsValid(i.Serial) && i.Multi && world.TargetManager.TargetingState == CursorTarget.MultiPlacement;
         }
@@ -426,7 +404,9 @@ namespace ClassicUO.Game
                 return false;
             }
 
-            ushort displayed = item.DisplayedGraphic;
+            var resolver = PoseResolverForTests ?? RenderFactResolver.Current;
+            var visual = ItemVisualRules.Resolve(resolver, item.Graphic, item.Amount, item.Multi, item.MultiGraphic, item.TileStackable);
+            ushort displayed = visual.Graphic;
 
             if (item.TileLight || displayed >= 0x3E02 && displayed <= 0x3E0B || displayed >= 0x3914 && displayed <= 0x3929)
             {
@@ -468,14 +448,14 @@ namespace ClassicUO.Game
                 Hidden = item.Hidden
             };
 
-            ChooseHue(in hueInput, out ushort graphic, out ushort hue, out bool partial);
+            ChooseHue(in hueInput, resolver, out ushort graphic, out ushort hue, out bool partial);
 
             Vector3 hueVec = ShaderHueTranslator.GetHueVector(hue, partial, alpha);
             int objX = item.X;
 
-            if (!item.Multi && !item.IsCoin && item.Amount > 1 && item.TileStackable)
+            if (visual.Stack)
             {
-                Art(graphic, posX - 5, posY - 5, hueVec, depth, objX);
+                Art(graphic, posX + visual.StackOffset.X, posY + visual.StackOffset.Y, hueVec, depth, objX);
             }
 
             // the house placement preview (a local multi item without a serial) is drawn half transparent
@@ -524,7 +504,7 @@ namespace ClassicUO.Game
             public ushort RawGraphic;    // Item.Graphic, which the field tests use
             public bool Partial;
             public bool OnGround;
-            public bool ReplaceFields;   // animated art and the Fields option is 2
+            public bool ReplaceFields;   // animated/authored field art and the Fields option is 2
             public bool SelectedContainer;
             public bool HighlightSelected;
             public bool OutOfRange;
@@ -538,6 +518,9 @@ namespace ClassicUO.Game
         /// <summary>ItemView.Draw's graphic, hue and partial-hue choice: field replacement and the selected container (ground
         /// items), then the first that applies of highlight, out of range, player dead gray, mouse selection and hidden.</summary>
         internal static void ChooseHue(in HueInput i, out ushort graphic, out ushort hue, out bool partial)
+            => ChooseHue(in i, RenderFactResolver.Current, out graphic, out hue, out partial);
+
+        internal static void ChooseHue(in HueInput i, in RenderFactResolver resolver, out ushort graphic, out ushort hue, out bool partial)
         {
             hue = i.Hue;
             graphic = i.Graphic;
@@ -547,32 +530,10 @@ namespace ClassicUO.Game
             {
                 if (i.ReplaceFields)
                 {
-                    ushort g = i.RawGraphic;
-
-                    if (StaticFilters.IsFireField(g))
+                    if (StaticFilters.FieldAppearance(i.Multi ? resolver.WithEnabled(false) : resolver, i.RawGraphic, graphic, out var replacement))
                     {
-                        graphic = Constants.FIELD_REPLACE_GRAPHIC;
-                        hue = 0x0020;
-                    }
-                    else if (StaticFilters.IsParalyzeField(g))
-                    {
-                        graphic = Constants.FIELD_REPLACE_GRAPHIC;
-                        hue = 0x0058;
-                    }
-                    else if (StaticFilters.IsEnergyField(g))
-                    {
-                        graphic = Constants.FIELD_REPLACE_GRAPHIC;
-                        hue = 0x0070;
-                    }
-                    else if (StaticFilters.IsPoisonField(g))
-                    {
-                        graphic = Constants.FIELD_REPLACE_GRAPHIC;
-                        hue = 0x0044;
-                    }
-                    else if (StaticFilters.IsWallOfStone(g))
-                    {
-                        graphic = Constants.FIELD_REPLACE_GRAPHIC;
-                        hue = 0x038A;
+                        graphic = replacement.Graphic;
+                        hue = replacement.Hue;
                     }
                 }
 

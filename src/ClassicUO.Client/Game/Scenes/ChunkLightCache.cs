@@ -100,7 +100,7 @@ namespace ClassicUO.Game.Scenes
         private static bool Potential(Item item, StaticTiles[] data)
         {
             if (item.IsDestroyed || item.IsMulti || item.IsCorpse) return false;
-            ushort g = item.Graphic, d = item.DisplayedGraphicOf(g);
+            ushort g = item.Graphic, d = item.WorldDisplayedGraphicOf(g);
             return g < data.Length && LightEmitters.EnabledFor(item, data[g].IsLight || d >= 0x3E02 && d <= 0x3E0B || d >= 0x3914 && d <= 0x3929);
         }
 
@@ -123,7 +123,7 @@ namespace ClassicUO.Game.Scenes
             Cell[i] = (byte)obj.TileCell;
             X[i] = obj.X; Y[i] = obj.Y; Z[i] = obj.Z;
             Graphic[i] = obj.Graphic;
-            Displayed[i] = obj is Item it ? it.DisplayedGraphicOf(it.Graphic) : obj.Graphic;
+            Displayed[i] = obj is Item it ? it.WorldDisplayedGraphicOf(it.Graphic) : obj.Graphic;
             LightId[i] = obj is Item light ? light.LightID : obj.Graphic < data.Length ? data[obj.Graphic].Layer : (byte)0;
             Height[i] = obj.Graphic < data.Length ? data[obj.Graphic].Height : (byte)0;
             Flags[i] = obj.Graphic < data.Length ? (ulong)data[obj.Graphic].Flags : 0;

@@ -92,10 +92,7 @@ internal static class StaticRenderFacts
         if (groundItem)
         {
             var item = (Item)source;
-            var input = new ItemSpriteExtract.HueInput { Graphic = drawn, RawGraphic = item.Graphic,
-                OnGround = true, ReplaceFields = item.ItemData.IsAnimated &&
-                    ClassicUO.Configuration.ProfileManager.CurrentProfile?.FieldsType == 2 };
-            ItemSpriteExtract.ChooseHue(input, out drawn, out _, out _);
+            drawn = ItemVisualRules.DrawnBase(item, item.ItemData.IsAnimated);
         }
         if (source is Static or Multi || groundItem)
             drawn = (ushort)(drawn + Client.Game.UO.FileManager.Arts.GetEntry(drawn + 0x4000).AnimOffset);
@@ -112,14 +109,16 @@ internal static class StaticRenderFacts
 
     internal static ushort Drawn(GameObject obj) => obj switch
     {
-        Item item => item.DisplayedGraphic,
+        Item item => item.WorldDisplayedGraphic,
         Static s => StaticFilters.IsTree(s.OriginalGraphic, s.Graphic, out _) &&
             ClassicUO.Configuration.ProfileManager.CurrentProfile?.TreeToStumps == true ? Constants.TREE_REPLACE_GRAPHIC : s.Graphic,
         GameEffect effect when !effect.EcsEntity.IsNull => ClassicUO.Ecs.EcsRead.Get<ClassicUO.Ecs.EffectState>(effect.EcsEntity).AnimGraphic,
         _ => obj.Graphic
     };
 
-    internal static StaticVisualFacts For(GameObject obj) => For(Original(obj), Drawn(obj),
+    internal static StaticVisualFacts For(GameObject obj) => For(Original(obj),
+        obj is Item { OnGround: true } item && ItemVisualRules.HasPresentation(item)
+            ? ItemVisualRules.DrawnBase(item, item.ItemData.IsAnimated) : Drawn(obj),
         obj is GameEffect ? RenderContext.Effect : RenderContext.World);
 
     internal static StaticVisualFacts For(ushort original, ushort drawn, RenderContext context = RenderContext.World) =>
