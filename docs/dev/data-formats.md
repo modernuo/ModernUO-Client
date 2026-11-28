@@ -410,7 +410,7 @@ With client `render_metadata` enabled, an explicit seasonal visibility field ove
 
 Compatibility defaults live in converter `RenderStaticSeed` and `RenderSeasonSeed`; independent pre-migration fixtures test all IDs in both namespaces through five seasons, chair rows and emitter mappings. No art-dependent point, extent, facing, CoT or light-class correction is seeded. Shader-color curve definitions and canonical shape classes retain their existing owners. Authored dependency declarations require canonical providers; the CLI currently refuses unresolved declarations rather than guessing signatures.
 
-The static compatibility seed explicitly covers classification and tree fields for every default static seasonal replacement target, including `none` for nonmembers. This preserves the old lists' replacement-only classification through ordinary drawn-field precedence. Original authored conditional policies still inherit when a replacement has no overriding or clearing field; runtime resolution does not identify or special-case seed rows.
+The static compatibility seed explicitly covers classification and tree fields for every default static seasonal replacement target, including `none` for nonmembers. This preserves the old lists' replacement-only classification through ordinary drawn-field precedence. Original authored conditional policies still inherit when a replacement has no overriding or clearing field; runtime resolution does not identify or special-case seed rows. Regenerate default static tables to receive this coverage correction; old published packs remain immutable authored inputs.
 
 ### Pose/profile authoring and drafts (T05)
 
