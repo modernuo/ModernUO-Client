@@ -737,7 +737,11 @@ Picking needs CPU-side alpha. The client decodes pack pages on the CPU (B5G5R5A1
 Experimental, not shipped: the `Rgba8` and `Bc7` page formats.
 ## Static and season render metadata (T03)
 
-`render/statics.bin` (family 3) and `render/seasons.bin` (family 6) are optional raw RMDT tables using the existing schema-1 framing, policy 1, dependency descriptors and file caps. The enclosing pack and the item schema do not change. Unknown schemas, invalid dependencies or malformed rows refuse the complete family; absence selects existing runtime fallback. T03 supplies authoring/reader APIs only; T04 owns client admission and routing.
+`render/statics.bin` (family 3) and `render/seasons.bin` (family 6) are optional raw RMDT tables using the existing schema-1 framing, policy 1, dependency descriptors and file caps. The enclosing pack and the item schema do not change. Unknown schemas, invalid dependencies or malformed rows refuse the complete family; absence selects existing runtime fallback.
+
+The client admits these families independently once per `PackAssets` owner. Capability and inventory uniqueness, length, both binary hashes, source-set hash, descriptor dependencies and the complete family codec must agree. Rejection logs a family reason and exposes complete fallback without disabling a valid sibling family. An admitted empty family is present. With the default-off `render_metadata` setting enabled, present families suppress loose classification, season and emitter-color customizations; absent/rejected families retain compatibility fallback. File changes beneath an open owner are ignored.
+
+`StaticRenderFacts` combines drawn canonical fallback, original authored fields, then drawn authored fields. A clear masks inherited authored intent and selects drawn canonical fallback. World/effect contexts are independent. Placement keys pass through unchanged; placement field patches are deferred to T09b, and replacements retain original placement/group identity. Runtime remap, visibility, CoT and emitter-availability inputs are derived at load/rebuild and never written to the pack. `CUO_STATIC_METADATA_CHECK=1` compares consumed facts and emitter application with compatibility answers in developer builds.
 
 Static schema 1 has stride 52. Keys sort by `(graphic, context)`; context is world=0 or effect=1. All numbers are little endian. Row offsets:
 
