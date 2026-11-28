@@ -11,6 +11,15 @@ namespace ClassicUO.Game.Managers
 {
     sealed class AnimatedStaticsManager
     {
+        internal static unsafe void PublishFrame(ref ArtEntry entry, in AnimDataFrame animation, int frame, bool suppressPhase = false)
+        {
+            entry.AnimFramePlusOne = 0;
+            if (suppressPhase) return;
+            if (animation.FrameCount is 0 or > 64 || (uint)frame >= animation.FrameCount) return;
+            fixed (sbyte* frames = animation.FrameData) entry.AnimOffset = frames[frame];
+            entry.AnimFramePlusOne = (byte)(frame + 1);
+        }
+
         // Built once during Initialize from the static-data table and never mutated again.
         // Array (not List<T>) keeps the iteration tight: indexer returns ref via Span and
         // there's no spare-capacity overhead.
@@ -21,6 +30,9 @@ namespace ClassicUO.Game.Managers
         public void Initialize()
         {
             Initialize(Client.Game.UO.FileManager.TileData.StaticData, Client.Game.UO.FileManager.AnimData);
+            var entries = Client.Game.UO.FileManager.Arts.Entries;
+            foreach (var info in _staticInfos)
+                if (info.Index + 0x4000 < entries.Length) entries[info.Index + 0x4000].AnimFramePlusOne = 0;
         }
 
         /// <summary>The registration itself, on explicit tables (tests run it on a loaded pack without a game).</summary>
@@ -90,6 +102,7 @@ namespace ClassicUO.Game.Managers
                 if (no_animated_field && o.IsField)
                 {
                     o.AnimIndex = 0;
+                    if (o.Index + 0x4000 < static_data.Length) static_data[o.Index + 0x4000].AnimFramePlusOne = 0;
 
                     continue;
                 }
@@ -111,7 +124,9 @@ namespace ClassicUO.Game.Managers
 
                     if (offset < info.FrameCount && o.Index + 0x4000 < static_data.Length)
                     {
-                        static_data[o.Index + 0x4000].AnimOffset = info.FrameData[offset++];
+                        // Publish alongside the same canonical frame; phase selection owns no timer.
+                        PublishFrame(ref static_data[o.Index + 0x4000], in info, offset);
+                        offset++;
                     }
 
                     if (offset >= info.FrameCount)

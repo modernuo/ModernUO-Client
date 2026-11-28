@@ -187,11 +187,7 @@ namespace ClassicUO.Game.GameObjects
                     }
                     else
                     {
-                        ref ArtEntry animEntry = ref Client.Game.UO.FileManager.Arts.GetEntry(
-                            graphic + 0x4000
-                        );
-
-                        graphic += (ushort)animEntry.AnimOffset;
+                        graphic += (ushort)RenderAnimationPhase.For(this, graphic).Offset;
                     }
                 }
 

@@ -243,7 +243,7 @@ namespace ClassicUO.Game.Scenes
                 || (st.Hue & 0x4000) != 0 && GpuGradientEligible(st)
                 // drawn but not baked (gargoyle-only statics such as 0x5683): every frame, including offset 0
                 || GpuNeedsStaticView(st)
-                || st.ItemData.IsAnimated && Client.Game.UO.FileManager.Arts.GetEntry(graphic + 0x4000).AnimOffset != 0
+                || st.ItemData.IsAnimated && RenderAnimationPhase.For(st, graphic).NeedsGpuReplacement
                 || _gpuStumps && (kind & GPU_KIND_TREE) != 0
                 // animated water: Legacy keeps animated statics out of its chunk mesh, so their view draws the scaled
                 // water copy on every frame, including frames whose animation offset is 0 (the baked graphic)

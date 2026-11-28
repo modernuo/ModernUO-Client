@@ -105,6 +105,8 @@ namespace ClassicUO.Assets
         public int Width;
         public int Height;
         public sbyte AnimOffset;
+        // Canonical animation state, not a per-instance phase. Zero is unavailable/suppressed.
+        public byte AnimFramePlusOne;
     }
 
     public ref struct ArtInfo
