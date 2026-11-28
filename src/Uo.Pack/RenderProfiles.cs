@@ -19,16 +19,19 @@ public sealed class RenderProfile
     private readonly RenderPoint[] _footprint, _landmarks;
     public uint Id { get; }
     public string Name { get; }
+    public WeaponActionClass? WeaponClass { get; }
     public ReadOnlySpan<RenderSlice> Slices => _slices;
     public ReadOnlySpan<RenderPoint> Footprint => _footprint;
     /// <summary>Seated deformation breakpoints, ordered by strictly increasing untrimmed Y.</summary>
     public ReadOnlySpan<RenderPoint> Landmarks => _landmarks;
 
     public RenderProfile(uint id, ReadOnlySpan<RenderSlice> slices = default,
-        ReadOnlySpan<RenderPoint> footprint = default, ReadOnlySpan<RenderPoint> landmarks = default, string? name = null)
+        ReadOnlySpan<RenderPoint> footprint = default, ReadOnlySpan<RenderPoint> landmarks = default, string? name = null, WeaponActionClass? weaponClass = null)
     {
         if (id == 0 || slices.Length > 512 || footprint.Length > 32 || landmarks.Length > 32 ||
             footprint.Length is 1 or 2) throw new InvalidDataException("render profiles: id/count cap");
+        if (weaponClass.HasValue && ((byte)weaponClass.Value & ~3) != 0) throw new InvalidDataException("render profiles: weapon class");
+        WeaponClass = weaponClass;
         Name = name ?? $"profile-{id:D8}";
         if (Name.Length is 0 or > 128 || Name.Any(c => !(char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.')))
             throw new InvalidDataException("render profiles: invalid stable name");

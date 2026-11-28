@@ -48,14 +48,15 @@ internal static class PackPoseMetadata
                 var inventory = manifest.Files.Where(f => f?.Path == path).ToArray();
                 if (capabilities.Length != 1 || inventory.Length != 1) throw new InvalidDataException("pose capability/inventory missing or duplicate");
                 var d = capabilities[0]; var file = inventory[0];
-                if (d.Schema != 1 || d.Policy != RenderMetadataFile.PolicyVersion) throw new InvalidDataException("unsupported pose schema/policy");
+                if (d.Schema is not (1 or 2) || d.Policy != RenderMetadataFile.PolicyVersion) throw new InvalidDataException("unsupported pose schema/policy");
                 using var stream = File.OpenRead(Path.Combine(root, path));
                 if (stream.Length != file.Size || stream.Length > RenderMetadataFile.MaxBytes) throw new InvalidDataException("pose length/cap");
                 var bytes = new byte[(int)stream.Length]; stream.ReadExactly(bytes);
                 string hash = Convert.ToHexStringLower(SHA256.HashData(bytes));
                 bool Same(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
                 if (!Same(hash, d.Sha256) || !Same(hash, file.Sha256)) throw new InvalidDataException("pose hash mismatch");
-                var table = RenderMetadataFile.Decode(bytes, family, 1, stride);
+                var table = family == RenderMetadataFamily.Poses ? RenderPoseFile.DecodePoses(bytes) : RenderPoseFile.DecodeProfiles(bytes);
+                if (d.Schema != table.Schema) throw new InvalidDataException("pose schema descriptor mismatch");
                 if (!Same(table.SourceSetSha256, d.SourceSetSha256) || d.Dependencies == null || d.Dependencies.Count != table.Dependencies.Length)
                     throw new InvalidDataException("pose source/dependency descriptor mismatch");
                 for (int i = 0; i < table.Dependencies.Length; i++)
