@@ -11,6 +11,9 @@ public static class RenderMetadataConvert
         foreach (var e in MountTable.Entries)
             records.Add(new(e.Item, new(ItemVisualFields.MountBody | ItemVisualFields.RiderOffsetY,
                 e.Item is 0x3E9B or 0x3E9D or 0x3E9C ? MountBodyMode.Explicit : MountBodyMode.TileAnimId, e.Body, e.OffsetY)));
+        foreach (ushort graphic in new ushort[] { 0x0EEA, 0x0EED, 0x0EF0 })
+            records.Add(new(graphic, new ItemVisualFacts(ItemVisualFields.AmountVariants, 0, 0, 0)
+            { AmountVariants = new([new(2, (ushort)(graphic + 1)), new(6, (ushort)(graphic + 2))]) }));
         return new(records);
     }
 
@@ -130,7 +133,7 @@ public static class RenderMetadataConvert
         }
         if (new FileInfo(path).Length > RenderMetadataFile.MaxBytes) throw new InvalidDataException("render items: length cap");
         byte[] bytes = File.ReadAllBytes(path);
-        var table = RenderMetadataFile.Decode(bytes, RenderMetadataFamily.Items, 1, 8);
+        var table = RenderMetadataFile.DecodeItems(bytes);
         RenderMetadataFile.ReadItems(table, resolve);
         if (descriptors.Length != 1) throw new InvalidDataException("render items: missing/duplicate manifest descriptor");
         var descriptor = descriptors[0];

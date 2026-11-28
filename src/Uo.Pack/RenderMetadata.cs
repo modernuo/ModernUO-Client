@@ -27,9 +27,12 @@ public sealed partial class RenderMetadata
             var row = _items[i];
             var f = row.Facts;
             if (i > 0 && _items[i - 1].Graphic == row.Graphic) throw new InvalidDataException("render items: duplicate graphic");
-            if ((f.Fields & ~(ItemVisualFields.MountBody | ItemVisualFields.RiderOffsetY)) != 0 ||
+            if ((f.Fields & ~(ItemVisualFields.MountBody | ItemVisualFields.RiderOffsetY | ItemVisualFields.AmountVariants | ItemVisualFields.StackOffset | ItemVisualFields.Field | ItemVisualFields.FieldReplacement)) != 0 ||
                 !Enum.IsDefined(f.MountMode) || (!f.HasMountBody && (f.MountMode != 0 || f.Body != 0)) ||
-                (f.MountMode == MountBodyMode.None && f.Body != 0) || (!f.HasRiderOffsetY && f.RiderOffsetY != 0))
+                (f.MountMode == MountBodyMode.None && f.Body != 0) || (!f.HasRiderOffsetY && f.RiderOffsetY != 0) ||
+                (f.HasAmountVariants != (f.AmountVariants != null)) || (!f.HasStackOffset && f.StackOffset != default) ||
+                !Enum.IsDefined(f.Field) || (!f.HasField && f.Field != default) ||
+                (!f.HasFieldReplacement && f.FieldReplacement != default))
                 throw new InvalidDataException("render items: invalid fields or unused payload");
         }
     }

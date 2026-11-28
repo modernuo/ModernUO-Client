@@ -27,7 +27,7 @@ namespace ClassicUO.Assets
                     }
                 }
                 if (descriptor == null) return RenderMetadata.Empty;
-                if (descriptor.Schema != 1 || descriptor.Policy != RenderMetadataFile.PolicyVersion)
+                if (descriptor.Schema is not (1 or 2) || descriptor.Policy != RenderMetadataFile.PolicyVersion)
                     throw new InvalidDataException("unsupported items schema/policy");
 
                 ManifestFile inventory = null;
@@ -49,8 +49,8 @@ namespace ClassicUO.Assets
                 string hash = Convert.ToHexStringLower(SHA256.HashData(bytes));
                 if (!SameHash(hash, descriptor.Sha256) || !SameHash(hash, inventory.Sha256))
                     throw new InvalidDataException("items hash mismatch");
-                var table = RenderMetadataFile.Decode(bytes, RenderMetadataFamily.Items, 1, 8);
-                if (!SameHash(table.SourceSetSha256, descriptor.SourceSetSha256))
+                var table = RenderMetadataFile.DecodeItems(bytes);
+                if (table.Schema != descriptor.Schema || !SameHash(table.SourceSetSha256, descriptor.SourceSetSha256))
                     throw new InvalidDataException("items source-set mismatch");
                 if (descriptor.Dependencies == null || descriptor.Dependencies.Count != table.Dependencies.Length)
                     throw new InvalidDataException("items dependency descriptor mismatch");
