@@ -14,6 +14,8 @@ internal static partial class MobileWallOrder
         foreach(var row in index.Members(seed.Group.Id))
         {
             int dx=row.Key.X-tx,dy=row.Key.Y-ty;
+            // The current tile walk visits every co-located seed with its own cap geometry.
+            if(dx==0 && dy==0) continue;
             if(Math.Abs(dx)>SegmentReach || Math.Abs(dy)>SegmentReach || !index.IsBlockValid(row.Key.Block)) continue;
             // Remember unloaded reached chunks too, so their arrival invalidates a kept mobile scan.
             Visit(row.Key.X,row.Key.Y);

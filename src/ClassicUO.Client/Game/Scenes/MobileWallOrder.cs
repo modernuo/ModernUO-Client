@@ -1050,6 +1050,10 @@ namespace ClassicUO.Game.Scenes
                 }
                 else if (grouped && (line & (LineX|LineY)) != 0) continue;
 
+                // Explicit instances remain distinct even when this seed's cap is too high, duplicate or dropped.
+                if (grouped && continuity.Group.Id == 0 && line != LineSide)
+                    AddContinuity(map,data,sprites,binding,tx,ty,c,rowC,minBottom,mz,standTop,shift,ref s);
+
                 ref StaticTiles td = ref data[g];
                 var clip = StaticClipResolver.Resolve(o);
                 int coverTop = o.Z + clip.MaxZ(td.Height);
@@ -1106,8 +1110,6 @@ namespace ClassicUO.Game.Scenes
                     {
                         int axes = AddClipFaces(in clip, o, tx, ty, c, bottom, minBottom, shift, lo0, hi0, line, ref s);
                         if (!grouped) lines |= axes;
-                        else if (axes != 0 && continuity.Group.Id == 0)
-                            AddContinuity(map,data,sprites,binding,tx,ty,c,rowC,minBottom,mz,standTop,shift,ref s);
                         continue;
                     }
                     if (clip.Profile != null)
@@ -1194,8 +1196,6 @@ namespace ClassicUO.Game.Scenes
                 w.Y = (ushort)ty;
                 w.Z = o.Z;
                 w.Height = td.Height;
-                if (grouped && continuity.Group.Id == 0 && !floor && line != LineSide)
-                    AddContinuity(map,data,sprites,binding,tx,ty,c,rowC,minBottom,mz,standTop,shift,ref s);
             }
 
             return lines;
