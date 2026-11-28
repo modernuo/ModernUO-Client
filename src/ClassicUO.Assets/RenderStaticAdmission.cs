@@ -34,7 +34,8 @@ internal static class RenderStaticAdmission
             if (descriptors.Length == 0) return empty;
             if (descriptors.Length != 1) throw new InvalidDataException("duplicate capability");
             var descriptor = descriptors[0];
-            if (descriptor.Schema != 1 || descriptor.Policy != RenderMetadataFile.PolicyVersion)
+            if ((descriptor.Schema != 1 && !(family == RenderMetadataFamily.Statics && descriptor.Schema == 2)) ||
+                descriptor.Policy != RenderMetadataFile.PolicyVersion)
                 throw new InvalidDataException("unsupported schema/policy");
             var files = manifest.Files?.Where(f => f != null && Same(f.Path, path)).ToArray() ?? [];
             if (files.Length != 1) throw new InvalidDataException("missing/duplicate inventory");
@@ -46,7 +47,9 @@ internal static class RenderStaticAdmission
             string hash = Convert.ToHexStringLower(SHA256.HashData(bytes));
             if (!Same(hash, descriptor.Sha256) || !Same(hash, files[0].Sha256))
                 throw new InvalidDataException("hash mismatch");
-            var table = RenderMetadataFile.Decode(bytes, family, 1, stride);
+            var table = family == RenderMetadataFamily.Statics ? RenderStaticFile.Decode(bytes) :
+                RenderMetadataFile.Decode(bytes, family, 1, stride);
+            if (table.Schema != descriptor.Schema) throw new InvalidDataException("schema descriptor mismatch");
             if (!Same(table.SourceSetSha256, descriptor.SourceSetSha256))
                 throw new InvalidDataException("source-set mismatch");
             if (descriptor.Dependencies == null || descriptor.Dependencies.Count != table.Dependencies.Length)

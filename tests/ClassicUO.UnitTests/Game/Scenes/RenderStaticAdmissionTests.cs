@@ -11,6 +11,7 @@ public sealed class RenderStaticAdmissionTests
 {
     [Theory]
     [InlineData("valid")]
+    [InlineData("schema2")]
     [InlineData("empty")]
     [InlineData("length")]
     [InlineData("hash")]
@@ -34,6 +35,8 @@ public sealed class RenderStaticAdmissionTests
             var seasons = new RenderSeasonTable([new(GraphicKind.Static, 42, 3,
                 new(SeasonVisualFields.Replacement | SeasonVisualFields.Visible, 0, true))]);
             if (damage == "empty") statics = RenderStaticTable.Empty;
+            if (damage == "schema2") statics = new([new(42, RenderContext.World,
+                new() { Fields = StaticVisualFields.PhaseEligible, PhaseEligible = true })]);
             Write(RenderStaticFile.FileName, RenderStaticFile.Table(statics, new string('a', 64), damage == "dependency"
                 ? new RenderMetadataDependency[] { new(RenderDependencyKind.ArtContent, 42, new string('c', 64)) } : []));
             Write(RenderSeasonFile.FileName, RenderSeasonFile.Table(seasons, new string('b', 64)));
@@ -53,13 +56,14 @@ public sealed class RenderStaticAdmissionTests
                     manifest.RenderMetadata[0].Sha256 = manifest.Files[0].Sha256 = Convert.ToHexStringLower(SHA256.HashData(bytes));
                     break;
             }
-            bool admitted = damage is "valid" or "empty";
+            bool admitted = damage is "valid" or "empty" or "schema2";
             var result = RenderStaticAdmission.Load(root, manifest, RenderMetadata.Empty, out bool hasStatics,
                 out bool hasSeasons, out string reason);
             Assert.Equal(admitted, hasStatics);
             Assert.True(hasSeasons);
             Assert.Equal(!admitted && damage != "unadvertised", reason != null);
             Assert.Equal(damage == "valid", result.Statics.Find(42, RenderContext.World).Has(StaticVisualFields.LightEnabled));
+            Assert.Equal(damage == "schema2", result.Statics.Find(42, RenderContext.World).PhaseEligible);
             Assert.True(result.ResolveSeason(GraphicKind.Static, 42, 3).HasReplacement);
             Assert.Equal((ushort)0, result.ResolveSeason(GraphicKind.Static, 42, 3).Replacement);
             if (damage == "valid")
@@ -79,7 +83,7 @@ public sealed class RenderStaticAdmissionTests
                 string hash = Convert.ToHexStringLower(SHA256.HashData(bytes));
                 manifest.Files.Add(new() { Path = path, Size = bytes.Length, Sha256 = hash });
                 manifest.RenderMetadata.Add(new() { Path = path, Sha256 = hash, SourceSetSha256 = table.SourceSetSha256,
-                    Schema = 1, Policy = 1, Dependencies = new(table.Dependencies.ToArray()) });
+                    Schema = table.Schema, Policy = 1, Dependencies = new(table.Dependencies.ToArray()) });
             }
         }
         finally { Directory.Delete(root, true); }
