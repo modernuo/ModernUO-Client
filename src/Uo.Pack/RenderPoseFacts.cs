@@ -9,7 +9,7 @@ public enum PoseVisualFields : uint
 {
     None = 0, Ground = 1, RiderSeat = 2, LaunchMain = 4, LaunchOff = 8, Contact = 16,
     Light = 32, ShadowOrigin = 64, SliceProfile = 128, FootprintProfile = 256,
-    LandmarkProfile = 512, Invisible = 1024, VisualBodyKind = 2048, GhostTarget = 4096, ActionProfile = 8192, All = 16383
+    LandmarkProfile = 512, Invisible = 1024, VisualBodyKind = 2048, GhostTarget = 4096, ActionProfile = 8192, ShadowCaster = 16384, All = 32767
 }
 
 public readonly record struct PoseVisualFacts(PoseVisualFields Fields, PoseVisualFields Clear,
@@ -19,6 +19,8 @@ public readonly record struct PoseVisualFacts(PoseVisualFields Fields, PoseVisua
     uint LandmarkProfile = 0, bool Invisible = false, PoseVisualFields Mirrored = 0,
     VisualBodyKind VisualBodyKind = default, ushort GhostTarget = 0, uint ActionProfile = 0)
 {
+    public StaticShadowCaster ShadowCaster { get; init; }
+
     public RenderPoint Anchor(PoseVisualFields field) => field switch
     {
         PoseVisualFields.Ground => Ground, PoseVisualFields.RiderSeat => RiderSeat,
@@ -43,6 +45,7 @@ public readonly record struct PoseVisualFacts(PoseVisualFields Fields, PoseVisua
         if ((replace & PoseVisualFields.VisualBodyKind) != 0) result = result with { VisualBodyKind = (patch.Fields & PoseVisualFields.VisualBodyKind) != 0 ? patch.VisualBodyKind : default };
         if ((replace & PoseVisualFields.GhostTarget) != 0) result = result with { GhostTarget = (patch.Fields & PoseVisualFields.GhostTarget) != 0 ? patch.GhostTarget : (ushort)0 };
         if ((replace & PoseVisualFields.ActionProfile) != 0) result = result with { ActionProfile = (patch.Fields & PoseVisualFields.ActionProfile) != 0 ? patch.ActionProfile : 0 };
+        if ((replace & PoseVisualFields.ShadowCaster) != 0) result = result with { ShadowCaster = (patch.Fields & PoseVisualFields.ShadowCaster) != 0 ? patch.ShadowCaster : default };
         return result;
     }
     private RenderPoint AnchorOrDefault(PoseVisualFields f) => (uint)f <= 64 ? Anchor(f) : default;
@@ -100,6 +103,8 @@ public sealed class RenderPoses
                 }
             }
             if ((f.Fields & PoseVisualFields.Invisible) == 0 && f.Invisible) throw new InvalidDataException("render poses: unused invisible");
+            if (!Enum.IsDefined(f.ShadowCaster) || (f.Fields & PoseVisualFields.ShadowCaster) == 0 && f.ShadowCaster != default)
+                throw new InvalidDataException("render poses: shadow caster/unused policy");
             if (!Enum.IsDefined(f.VisualBodyKind) || (f.Fields & PoseVisualFields.VisualBodyKind) == 0 && f.VisualBodyKind != default ||
                 f.GhostTarget == AnimConst.NoBody || (f.Fields & PoseVisualFields.GhostTarget) == 0 && f.GhostTarget != 0 ||
                 ((f.Fields & PoseVisualFields.ActionProfile) != 0 ? f.ActionProfile == 0 || profiles.Find(f.ActionProfile)?.WeaponClass == null : f.ActionProfile != 0))

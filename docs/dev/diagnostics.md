@@ -223,3 +223,13 @@ wrong offset. The same checker independently checks item field class/replacement
 control and call are absent from nodev builds; no release-guard allowance is added. Retire
 with the legacy item selection after the switch's proving period. Numeric records and synthetic
 pick masks do not establish device pixel or replay acceptance.
+
+`CUO_RENDER_SHADOW_FACTS_CHECK=1` checks classic caster eligibility and independent
+unprojected silhouette placement under the default-off `render_metadata` switch.
+The temporary checker lives in `Diagnostics/Rendering/RenderShadowFactsCheck.cs`;
+Conditional hooks compare independent scalar references, log at most 32 mismatches
+with original/drawn identity and switch state, and report totals every ten seconds.
+The entire checker is absent from `CuoDevTools=false` builds. Retire it with the caster
+fallback after default-on visual acceptance. Source-sampling parity remains covered by
+`CUO_GPU_SHADOW_SOURCE_CHECK` and its existing controls; numeric geometry tests are not
+device-pixel evidence. Land anchors, pass-state policy and projection remain unchanged.

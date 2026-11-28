@@ -11140,3 +11140,28 @@ opportunities, supported by inspection only. No new production allocation/cache.
 No clients, servers, jobs, locks, credentials, merge or push. Native/replay pixels,
 live FrameStats/GC, quiet timing, content/default-on acceptance and live-multi
 attachment remain separate integration gates; converter suites were not rerun.
+
+## 2026-11-28 - Vanilla metadata T13b: classic caster facts
+
+Base 1aa1205dc on bg/vmeta-t13b. Code commits 639e16264 (additive pose schema-2 caster policy) and fd6ce641a (shared classic eligibility/pivot consumers, culling, caches, checker and tests); developer docs 79b6fdebe. Static ShadowCaster/ShadowOrigin use existing T03b schema 2. Pose policy reuses authorized schema-2 byte 97/bit 16384; schema 1 and old-only writer bytes remain unchanged. No stock corrections, alternate projection, receiver tags, shader/source sampling, gameplay or WorldWriter/Class A changes.
+
+Default-off render_metadata controls both backends. Opaque mesh visibility and canonical body queue/order stay intact; additional mesh shadows use explicit per-frame shadow-only membership. GPU meshed/settled admission shares eligibility; source parity, wall/depth/physical land-anchor policy remain engine rules. Conservative cached static bounds cover authored ClassicSilhouette and origin rows; mobile bounds retain existing reach caps. CUO_RENDER_SHADOW_FACTS_CHECK is contained under CUO_DEVTOOLS.
+
+Final sequential Release gates through agentnice, tiered compilation ON, 8 GiB heap limit: both client builds passed; full client developer 11,434 passed/16 existing skips and nodev 10,316 passed/16 existing skips; full converter both variants 376 passed/1 existing skip each. Final focused/checker gate 409 passed/6 existing parked skips. Shared AllocationAssert covers both metadata states and warm shadow-only Add/Clear. No assertions, budgets, skips or allowlists relaxed. Independent review and red regressions caught mesh bypasses, equal-depth opaque order, canonical Static/Multi queue routing and no-origin caster viewport admission before final correction.
+
+Accepted costs: estimated +4 bytes/pose fact (about 0.38 MiB per client at 100,000 facts), +8 bytes/RenderLists instance and lazy retained hash capacity (roughly 20 bytes/slot plus existing queue references), one scene margin int and shared owner/art cache. No measured client MB or CPU benefit; wide custom pivots/art may cause near-whole-map traversal. Default remains OFF pending content/budget/device acceptance. No new silhouette arrays; warm synthetic allocations are zero, with no live FrameStats/GC claim.
+
+Perf opportunities: measure per-chunk shadow summaries instead of the conservative global envelope; reuse effective static facts between admission/draw. No unrelated optimization applied. Replay T3/T4/reset integration, T09b placement-bound glue, T13a final-frame reconciliation and runtime/device/performance gates remain coordinator integration work; no unlanded APIs guessed.
+
+Evidence and final report are in coordinator-state measure/vmeta-t13b and plans/vanilla-metadata/t13b-report.md. Final source/binary hashes, command/TRX receipts, initial failures, stopped superseded runs, review and commit separation are retained. No clients, servers, bench jobs, coordination/account locks, credentials, published-pack writes, merge or push. Branch and worktree preserved.
+
+
+## 2026-11-28 - Vanilla metadata T13b: Fix round 1
+
+Start 0ec88e098 on bg/vmeta-t13b; code/tests 12badeeffa4d1e6907a6d32d996cc822942b7f84. Fixed review finding 1: the new shadow-reach expansion now requires effective resolved ShadowCaster or ShadowOrigin fields. Ground-only poses keep the prior body-placement reach. Ported the reviewer scene regression across all four metadata/source-parity combinations: before the fix both ON cases fail and both OFF controls pass in each build. Fixed Up remains 81 rather than 86, and actual GameScene.MarginBodySkips rejects anchor (100,683).
+
+Sequential agentnice Release gates, tiering ON, default parallelism, 8 GiB cap: both client builds pass; focused developer 437/shipping 429 pass with 6 existing skips each; full ClassicUO.UnitTests developer 11438/shipping 10320 pass, 16 existing skips each. Enabled checker controls 19/18 pass; focused converter caster-schema controls 11/11 pass. Extended pre-T13b fallback differential covers empty/Ground/slices/seats/weapon/combined no-caster metadata, all switch/parity states, plain/mounted/sitting scene admission, selected records, Legacy resolve and GPU emission/cache. All ten files match exactly: 8640 reach/admission and 224360 drawing/control records per variant. All 1696 pinned source inputs remained unchanged; no skips, thresholds, allowlists or write budgets relaxed.
+
+Fresh-context read-only review found no critical/important issue. Initial probe compile failure (missing older test fixture partial adapter) is retained separately from functional RED and final passing gates. No upstream weapon-selection, nonzero-trim admission, actual mobile Batcher/device pixels, live FrameStats/GC or timing claim. No new retained production memory or per-frame allocation path; CPU delta unmeasured. Accepted costs: none newly measured. Perf opportunities: none newly established.
+
+Evidence: coordinator-state measure/vmeta-t13b-fix1/. Report append: plans/vanilla-metadata/t13b-report.md, Fix round 1. Commands/TRX, failure/skip ledger, differential hashes, source/snapshot/binary pins and review retained. Generated main-test loose Data directories preserved in evidence. No clients, servers, jobs, coordination/account locks, credentials used, published-pack writes, merge, push or remote operations. Branch/worktree retained.

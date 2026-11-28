@@ -61,6 +61,12 @@ namespace ClassicUO.Game.GameObjects
             bool cot = RenderRoofFacts.CotAllowed(this, !isTree && !ItemData.IsFoliage) && TransparentTest(World.Player.Z + 5);
             Vector3 hueVec = ShaderHueTranslator.GetHueVector(hue, partial, AlphaHue / 255f, circletrans: cot);
 
+            var shadowFacts = StaticRenderFacts.For(this);
+            bool canonicalCaster = isTree || ItemData.IsFoliage || StaticFilters.IsRock(OriginalGraphic, graphic);
+            bool caster = RenderProfileGeometry.CastsClassicShadow(shadowFacts.ShadowCaster, canonicalCaster);
+#if CUO_DEVTOOLS
+            global::ClassicUO.Rendering.Diagnostics.RenderShadowFactsCheck.StaticCaster(Settings.GlobalSettings.RenderMetadata, OriginalGraphic, graphic, in shadowFacts, canonicalCaster, caster);
+#endif
             DrawStaticAnimated(
                 this,
                 batcher,
@@ -70,10 +76,11 @@ namespace ClassicUO.Game.GameObjects
                 hueVec,
                 drawShadow && ProfileManager.CurrentProfile.ShadowsEnabled
                     && ProfileManager.CurrentProfile.ShadowsStatics
-                    && (isTree || ItemData.IsFoliage || StaticFilters.IsRock(OriginalGraphic, graphic)),
+                    && caster,
                 depth,
                 ProfileManager.CurrentProfile.AnimatedWaterEffect && ItemData.IsWet,
-                drawSprite
+                drawSprite,
+                shadowFacts
             );
 
             return true;
