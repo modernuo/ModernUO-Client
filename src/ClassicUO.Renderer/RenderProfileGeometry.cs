@@ -48,6 +48,70 @@ public static class RenderProfileGeometry
             new Rectangle(left + (flip ? sprite.OrigW - x1 : x0), top + y0, x1 - x0, y1 - y0);
     }
 
+    /// <summary>Place the untrimmed effect, rotate about its independent pivot, then align contact at arrival.</summary>
+    public static RenderPoint EffectTopLeft(RenderPoint anchor, int width, int height, float rotation,
+        in StaticVisualFacts facts, float contactWeight = 0, RenderPoint? canonicalOrigin = null)
+    {
+        var origin = facts.Has(StaticVisualFields.EffectOrigin) ? new RenderPoint(facts.EffectOrigin.X, facts.EffectOrigin.Y) : (canonicalOrigin ?? new RenderPoint(width >> 1, height - 22));
+        if ((facts.Fields & (StaticVisualFields.EffectOrigin | StaticVisualFields.EffectPivot | StaticVisualFields.ContactAlignment)) == 0)
+            return new RenderPoint(checked(anchor.X - origin.X), checked(anchor.Y - origin.Y));
+        var pivot = facts.Has(StaticVisualFields.EffectPivot) ? facts.EffectPivot : default;
+        float sn = System.MathF.Sin(rotation), cs = System.MathF.Cos(rotation);
+        float px = facts.Has(StaticVisualFields.EffectPivot) ? pivot.X + .5f : 0;
+        float py = facts.Has(StaticVisualFields.EffectPivot) ? pivot.Y + .5f : 0;
+        float dx = -origin.X + px - (cs * px - sn * py);
+        float dy = -origin.Y + py - (sn * px + cs * py);
+        if (facts.Has(StaticVisualFields.ContactAlignment) && contactWeight > 0)
+        {
+            var contact = facts.ContactAlignment;
+            float t = System.Math.Clamp(contactWeight, 0, 1);
+            dx -= t * (dx + cs * (contact.X + .5f) - sn * (contact.Y + .5f) - .5f);
+            dy -= t * (dy + sn * (contact.X + .5f) + cs * (contact.Y + .5f) - .5f);
+        }
+        return new RenderPoint(checked(anchor.X + (int)System.MathF.Round(dx)), checked(anchor.Y + (int)System.MathF.Round(dy)));
+    }
+
+    public static RenderPoint EffectTrimTopLeft(in SpriteEntry sprite, RenderPoint top, float rotation)
+    {
+        float sin = System.MathF.Sin(rotation), cos = System.MathF.Cos(rotation);
+        return new RenderPoint(top.X + (int)System.MathF.Round(cos * sprite.TrimX - sin * sprite.TrimY),
+            top.Y + (int)System.MathF.Round(sin * sprite.TrimX + cos * sprite.TrimY));
+    }
+
+    public static Rectangle EffectVisibleBounds(in SpriteEntry sprite, RenderPoint top, float rotation)
+    {
+        if (!sprite.Present) return Rectangle.Empty;
+        var trim = EffectTrimTopLeft(in sprite, top, rotation);
+        float sin = System.MathF.Sin(rotation), cos = System.MathF.Cos(rotation);
+        float ax = cos * sprite.W, ay = sin * sprite.W, bx = -sin * sprite.H, by = cos * sprite.H;
+        int left = (int)System.MathF.Floor(System.MathF.Min(System.MathF.Min(0, ax), System.MathF.Min(bx, ax + bx)));
+        int right = (int)System.MathF.Ceiling(System.MathF.Max(System.MathF.Max(0, ax), System.MathF.Max(bx, ax + bx)));
+        int y0 = (int)System.MathF.Floor(System.MathF.Min(System.MathF.Min(0, ay), System.MathF.Min(by, ay + by)));
+        int y1 = (int)System.MathF.Ceiling(System.MathF.Max(System.MathF.Max(0, ay), System.MathF.Max(by, ay + by)));
+        return new Rectangle(trim.X + left, trim.Y + y0, right - left, y1 - y0);
+    }
+
+    /// <summary>Forward mapping of the existing seated sections, in logical draw-space pixels.</summary>
+    public static RenderPoint SeatedPoint(RenderPoint point, int height, bool flip, Vector3 mod)
+    {
+        float waist = height * mod.X, knees = height * mod.Y, feet = height * mod.Z;
+        float y = point.Y + .5f;
+        float shift = flip ? -8 : 8;
+        // Later sections overwrite earlier source coverage in the original deformation.
+        if (mod.Z > 0 && y >= knees && y < knees + (height - knees) * mod.Z)
+            y = knees + (y - knees) * (feet - knees) / ((height - knees) * mod.Z);
+        else if (mod.Y > 0 && y >= waist && y < waist + (height - waist) * mod.Y)
+        {
+            float t = (y - waist) / ((height - waist) * mod.Y);
+            y = waist + t * (knees - waist);
+            shift *= 1 - t;
+        }
+        else if (y < waist) { }
+        else return point;
+        if (point.Y + .5f >= knees) shift = 0;
+        return new RenderPoint((int)System.MathF.Floor(point.X + .5f + shift), (int)System.MathF.Floor(y));
+    }
+
     public static RenderPoint Pixel(int width, bool flip, int left, int top, RenderPoint mouse) =>
         new(flip ? width - 1 - (mouse.X - left) : mouse.X - left, mouse.Y - top);
 

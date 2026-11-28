@@ -29,6 +29,8 @@ namespace ClassicUO.Assets
             Anim = new PackPages(Path.Combine(root, "anim"), 32 << 20);
             RenderMetadata = RenderMetadataAdmission.LoadItems(root, manifest, out string reason);
             RenderMetadataReason = reason;
+            StaticMetadata = PackStaticMetadata.Load(root, manifest, out string staticReason);
+            if (staticReason != null) Log.Warn($"Render metadata: statics disabled ({staticReason}); using legacy defaults");
             var poses = PackPoseMetadata.Load(root, manifest, out string poseReason);
             if (!ReferenceEquals(poses, RenderPoses.Empty)) RenderMetadata = new RenderMetadata(RenderMetadata.Items.ToArray(), poses);
             if (poseReason != null) Log.Warn($"Render metadata: poses disabled ({poseReason}); using legacy defaults");
@@ -42,6 +44,7 @@ namespace ClassicUO.Assets
         public PackPages Anim { get; }
         public RenderMetadata RenderMetadata { get; }
         public string RenderMetadataReason { get; }
+        public RenderStaticTable StaticMetadata { get; }
 
         public string PathOf(string relative) => Path.Combine(Root, relative);
 

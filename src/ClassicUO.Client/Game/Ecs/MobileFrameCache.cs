@@ -94,6 +94,8 @@ namespace ClassicUO.Game
         public object PosePickOwner;
         public int PosePickCount;
         public bool PosePickValid, PosePickAuthored;
+        internal PoseAnchorPoints PresentedAnchors;
+        internal int ChairGraphic = -1;
         // HasFacts describes the recorded look with poses enabled; Authored describes what was actually drawn.
         public bool EmitPoseHasFacts, LegacyPoseHasFacts, EmitPoseAuthored, LegacyPoseAuthored;
         public PosePickLook EmitPosePick, LegacyPosePick;
@@ -104,12 +106,14 @@ namespace ClassicUO.Game
             public object Owner;
             public int Count;
             public bool Valid, Authored;
+            internal PoseAnchorPoints Anchors;
 
             public void Reset()
             {
                 Owner = null;
                 Count = 0;
                 Valid = Authored = false;
+                Anchors = default;
             }
 
             public void Release()
@@ -129,6 +133,7 @@ namespace ClassicUO.Game
             PosePickCount = look.Count;
             PosePickValid = look.Valid;
             PosePickAuthored = look.Authored;
+            PresentedAnchors = look.Anchors;
         }
         public Entry[] Entries = new Entry[8];
         public int Count;
@@ -353,6 +358,8 @@ namespace ClassicUO.Game
             EmitPoseOwner = LegacyPoseOwner = PosePickOwner = null;
             PosePickCount = 0;
             PosePickValid = PosePickAuthored = false;
+            PresentedAnchors = default;
+            ChairGraphic = -1;
             EmitPoseHasFacts = LegacyPoseHasFacts = EmitPoseAuthored = LegacyPoseAuthored = false;
             EmitPosePick.Reset();
             LegacyPosePick.Reset();

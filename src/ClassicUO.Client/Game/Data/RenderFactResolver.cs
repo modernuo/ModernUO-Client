@@ -18,6 +18,8 @@ namespace ClassicUO.Game.Data
     {
         private readonly RenderMetadata _metadata;
         private readonly object _identity;
+        private readonly RenderStaticTable _statics;
+        private RenderStaticTable Statics => _statics ?? Metadata.Statics;
         public RenderMetadata Metadata => _metadata ?? RenderMetadata.Empty;
         public object Identity => _identity ?? Metadata;
         public bool Enabled { get; }
@@ -29,12 +31,15 @@ namespace ClassicUO.Game.Data
             Enabled = enabled;
         }
 
-        private RenderFactResolver(RenderMetadata metadata, bool enabled, object identity) : this(metadata, enabled)
+        private RenderFactResolver(RenderMetadata metadata, bool enabled, object identity, RenderStaticTable statics) : this(metadata, enabled)
         {
             _identity = identity;
+            _statics = statics;
         }
 
-        public static RenderFactResolver FromPack(PackAssets pack, bool enabled) => new(pack?.RenderMetadata, enabled, pack);
+        public static RenderFactResolver FromPack(PackAssets pack, bool enabled) => new(pack?.RenderMetadata, enabled, pack, pack?.StaticMetadata);
+        internal RenderFactResolver WithEnabled(bool enabled) => new(Metadata, enabled, Identity, Statics);
+
         public static RenderFactResolver Current => FromPack(
             Client.Game?.UO?.FileManager?.Pack, Settings.GlobalSettings?.RenderMetadata ?? false);
 
@@ -107,8 +112,8 @@ namespace ClassicUO.Game.Data
 
         public ResolvedPose ResolvePose(in PoseKey key) => new(key, Enabled ? Metadata.ResolvePose(in key) : default);
         public ResolvedStatic ResolveStatic(ushort originalGraphic, ushort drawnGraphic, in PlacementKey placement) =>
-            new(originalGraphic, drawnGraphic, Enabled ? Metadata.ResolveStatic(originalGraphic, drawnGraphic, in placement) : default);
+            new(originalGraphic, drawnGraphic, Enabled ? Statics.Resolve(originalGraphic, drawnGraphic, RenderContext.World) : default);
         public ResolvedEffect ResolveEffect(ushort originalGraphic, ushort drawnGraphic) =>
-            new(originalGraphic, drawnGraphic, Enabled ? Metadata.ResolveStatic(originalGraphic, drawnGraphic, default, RenderContext.Effect) : default);
+            new(originalGraphic, drawnGraphic, Enabled ? Statics.Resolve(originalGraphic, drawnGraphic, RenderContext.Effect) : default);
     }
 }

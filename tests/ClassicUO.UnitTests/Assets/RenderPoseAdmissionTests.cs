@@ -16,6 +16,7 @@ public class RenderPoseAdmissionTests
     [InlineData("inventory")] [InlineData("capability")] [InlineData("schema")]
     [InlineData("descriptor")] [InlineData("duplicate")] [InlineData("seatedslices")] [InlineData("nullinventory")]
     [InlineData("corpsefootprint")]
+    [InlineData("seatedlandmarkcount")] [InlineData("seatedlandmarkheight")] [InlineData("seatedlandmarkx")] [InlineData("seatedlandmarkvalid")]
     public void Startup_admits_the_complete_pair_or_returns_the_same_empty_family(string mutation)
     {
         string root = Path.Combine(Path.GetTempPath(), "t06-admission-" + Guid.NewGuid());
@@ -33,12 +34,15 @@ public class RenderPoseAdmissionTests
             string page = PackConst.PagePath(Path.Combine(root, "anim"), 0);
             AtlasPage.Write(page, 256, 1, PixelFormat.Rgba8, MemoryMarshal.AsBytes(pixels.AsSpan()), false);
             var source = PackRenderPoseSource.FromPack(root, new ushort[] { 200 });
-            var profileSet = mutation == "seatedslices" ? new RenderProfiles(new[] { new RenderProfile(1, new[] { new RenderSlice(0, 0, 5, 4, 0, 0) }) }) :
+            bool landmarks = mutation.StartsWith("seatedlandmark", StringComparison.Ordinal);
+            var landmarkPoints = mutation == "seatedlandmarkcount" ? new[] { new RenderPoint(0, 0), new RenderPoint(0, 1), new RenderPoint(0, 2), new RenderPoint(0, 3) } :
+                new[] { new RenderPoint(mutation == "seatedlandmarkx" ? 1 : 0, 0), new RenderPoint(0, 2), new RenderPoint(0, mutation == "seatedlandmarkheight" ? 5 : 4) };
+            var profileSet = landmarks ? new RenderProfiles(new[] { new RenderProfile(1, landmarks: landmarkPoints) }) : mutation == "seatedslices" ? new RenderProfiles(new[] { new RenderProfile(1, new[] { new RenderSlice(0, 0, 5, 4, 0, 0) }) }) :
                 mutation == "corpsefootprint" ? new RenderProfiles(new[] { new RenderProfile(1, footprint: new[] { new RenderPoint(0, 0), new RenderPoint(256, 0), new RenderPoint(0, 256) }) }) : RenderProfiles.Empty;
             var profiles = RenderPoseFile.ProfilesTable(profileSet, new string('0', 64));
-            var poses = RenderPoseFile.PosesTable(new RenderPoses(new[] { new RenderPoseRecord(200, mutation == "seatedslices" ? PoseKind.Seated : mutation == "corpsefootprint" ? PoseKind.Corpse : PoseKind.Live, null, null, null, 0, null,
-                new PoseVisualFacts(PoseVisualFields.Ground | (mutation == "seatedslices" ? PoseVisualFields.SliceProfile : mutation == "corpsefootprint" ? PoseVisualFields.FootprintProfile : 0), 0, Ground: new RenderPoint(0, 0), SliceProfile: mutation == "seatedslices" ? 1U : 0,
-                    FootprintProfile: mutation == "corpsefootprint" ? 1U : 0)) }, profileSet), new string('0', 64),
+            var poses = RenderPoseFile.PosesTable(new RenderPoses(new[] { new RenderPoseRecord(200, (landmarks || mutation == "seatedslices") ? PoseKind.Seated : mutation == "corpsefootprint" ? PoseKind.Corpse : PoseKind.Live, null, null, null, 0, null,
+                new PoseVisualFacts(PoseVisualFields.Ground | (landmarks ? PoseVisualFields.LandmarkProfile : 0) | (mutation == "seatedslices" ? PoseVisualFields.SliceProfile : mutation == "corpsefootprint" ? PoseVisualFields.FootprintProfile : 0), 0, Ground: new RenderPoint(0, 0), SliceProfile: mutation == "seatedslices" ? 1U : 0,
+                    FootprintProfile: mutation == "corpsefootprint" ? 1U : 0, LandmarkProfile: landmarks ? 1U : 0)) }, profileSet), new string('0', 64),
                 new[] { new RenderMetadataDependency(RenderDependencyKind.BodyContent, 200, source.BodyHash(200)),
                     new RenderMetadataDependency(RenderDependencyKind.Profiles, 0, RenderPoseFile.ProfileHash(profiles)) });
             var manifest = new Manifest();
@@ -52,7 +56,7 @@ public class RenderPoseAdmissionTests
             if (mutation == "descriptor") manifest.RenderMetadata[0].SourceSetSha256 = new string('1', 64);
             if (mutation == "duplicate") manifest.RenderMetadata.Add(manifest.RenderMetadata[0]);
             var loaded = PackPoseMetadata.Load(root, manifest, out var reason);
-            if (mutation == "valid") { Assert.Null(reason); Assert.Single(loaded.Records.ToArray()); }
+            if (mutation is "valid" or "seatedlandmarkvalid") { Assert.Null(reason); Assert.Single(loaded.Records.ToArray()); }
             else { Assert.NotNull(reason); Assert.Same(RenderPoses.Empty, loaded); }
 
             void Add(string path, RenderMetadataTable table)

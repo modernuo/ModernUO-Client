@@ -40,9 +40,11 @@ namespace ClassicUO.Game
         private void StorePosePick(MobileFrameCache cache, int baseX, int baseY, bool legacy, bool empty = false)
         {
             ref var look = ref (legacy ? ref cache.LegacyPosePick : ref cache.EmitPosePick);
-            look.Valid = !_poseResolver.Metadata.Poses.Records.IsEmpty;
+            look.Valid = !_poseResolver.Metadata.Poses.Records.IsEmpty || _chairHasFacts;
             look.Authored = _poseGeometryUsed;
             look.Owner = _poseResolver.Identity;
+            look.Anchors = empty ? default : _presentedAnchors;
+            look.Anchors.Offset(-baseX, -baseY);
             int count = look.Valid && !empty ? _selCount : 0;
             look.Count = count;
             if (count > (look.Records?.Length ?? 0))
@@ -67,16 +69,18 @@ namespace ClassicUO.Game
             if (ReferenceEquals(legacy ? cache.LegacyPoseOwner : cache.EmitPoseOwner, _poseResolver.Identity))
                 return authored == (_poseResolver.Enabled && (legacy ? cache.LegacyPoseHasFacts : cache.EmitPoseHasFacts));
             // Potential facts cached for the old owner cannot describe the replacement owner's look.
-            return !authored && !MobilePose.HasGeometry(_anims, in _poseResolver,
-                in data.Get<AnimationState>(), in data.Get<EquipmentSlots>());
+            return !authored && !MobilePose.HasPresentationFacts(_anims, in _poseResolver,
+                in data.Get<AnimationState>(), in data.Get<EquipmentSlots>()) &&
+                !MobilePose.HasChairGeometry(in _poseResolver, in data.Get<AnimationState>(), ChairGraphicForSelection);
         }
 
         private bool PoseHasFacts(in EcsRow data)
         {
-            if (_poseResolver.Enabled) return _poseGeometryUsed;
+            if (_poseResolver.Enabled) return _posePresentationUsed;
             // Hold matching concerns the recorded look, even after selection moves to a different action.
-            var enabled = new RenderFactResolver(_poseResolver.Metadata, true);
-            return MobilePose.HasGeometry(_anims, in enabled, in data.Get<AnimationState>(), in data.Get<EquipmentSlots>());
+            var enabled = _poseResolver.WithEnabled(true);
+            return MobilePose.HasPresentationFacts(_anims, in enabled, in data.Get<AnimationState>(), in data.Get<EquipmentSlots>()) ||
+                MobilePose.HasChairGeometry(in enabled, in data.Get<AnimationState>(), ChairGraphicForSelection);
         }
 
         private const int RANK_MOBILE = 7;
@@ -94,12 +98,19 @@ namespace ClassicUO.Game
         private int _fiX, _fiY, _fiW, _fiH;
         private LightRequest[] _lights = new LightRequest[8];
         private int _lightCount;
+        private bool _bodyLightAuthored;
+        private RenderPoint _bodyLight;
+        private PoseAnchorPoints _presentedAnchors;
+        private bool _posePresentationUsed;
+        private bool _chairAuthored, _chairHasFacts;
+        internal int ChairGraphicForSelection { get; set; } = -1;
 
         /// <summary>A light MobileView.Draw would add (GameScene.AddLight(mobile, item, X, Y)), in screen pixels.</summary>
         public struct LightRequest
         {
             public uint Item;
             public int X, Y;
+            public bool Authored;
         }
 
         public MobileSpriteExtract(AnimationsLoader anims)
@@ -179,6 +190,7 @@ namespace ClassicUO.Game
         {
             _atlas = null;
             _poseResolver = PoseResolverForTests ?? RenderFactResolver.Current;
+            ChairGraphicForSelection = -1;
             _geo = Scenes.DepthModel.On;
             _strip = Scenes.MobileStripOrder.On;
             _submerged = false;
@@ -227,6 +239,7 @@ namespace ClassicUO.Game
         internal ReadOnlySpan<MobileFrameCache.LegacyEntry> SelectOrder(EcsEntity e, in EcsRow data, int x, int y, float depth, MobileFrameCache cache, ILegacySpriteSource atlas)
         {
             BeginSelect(atlas);
+            ChairGraphicForSelection = cache?.ChairGraphic ?? -1;
             _submerged = cache != null && cache.Submerged;
             _wall = cache?.Wall ?? Scenes.MobileWallOrder.Scan.Empty;
             ref readonly var rs = ref data.Get<MobileRenderState>();
@@ -235,12 +248,24 @@ namespace ClassicUO.Game
                 && cache.LegacyAtlasEpoch == ClassicUO.Renderer.Animations.Animations.AtlasEpoch;
             if (previous && cache.LegacySelectGen == cache.SelectGen && cache.LegacyAlpha == rs.Alpha
                 && cache.LegacyOverrideHue == rs.OverrideHue && cache.LegacyBodyHue == data.Get<Hue>().Value)
+            {
+                cache.ActivatePosePick(legacy: true);
                 return cache.LegacyEntries.AsSpan(0, cache.LegacyCount);
+            }
             Select(e, in data, x, y, depth);
             // DrawLegacy holds the previous complete look if this selection still awaits atlas frames.
-            if (_atlasMiss && previous && HoldLook(cache)) return cache.LegacyEntries.AsSpan(0, cache.LegacyCount);
+            if (_atlasMiss && previous && HoldLook(cache))
+            {
+                cache.ActivatePosePick(legacy: true);
+                return cache.LegacyEntries.AsSpan(0, cache.LegacyCount);
+            }
             if (_atlasMiss && !previous && cache != null && LookPrefetch.Enabled && FirstSightWait(cache))
                 _selCount = 0;
+            if (cache != null)
+            {
+                if (_atlasMiss) _presentedAnchors = default;
+                StorePosePick(cache, x + rs.OffsetX, y + rs.OffsetY, legacy: true, empty: _selCount == 0);
+            }
             return default;
         }
 
@@ -304,11 +329,21 @@ namespace ClassicUO.Game
             _renderMetadataSerial = data.Get<Serial>().Value;
 #endif
             _fiX = _fiY = _fiW = _fiH = 0;
+            _sitRows = default;
+            _presentedAnchors = default;
+            _bodyLightAuthored = false;
             _poseResolver = PoseResolverForTests ?? _poseResolver;
-            _poseFacing = s.Facing;
+            _poseFacing = MobilePose.DrawFacing(in s);
             _poseKind = (s.Flags & AnimStateFlags.CharSitting) != 0 ? PoseKind.Seated : PoseKind.Live;
             _poseSeat = false;
-            _poseGeometryUsed = MobilePose.HasGeometry(_anims, in _poseResolver, in s, in eq);
+            var potential = _poseResolver.WithEnabled(true);
+            _chairHasFacts = MobilePose.HasChairGeometry(in potential, in s, ChairGraphicForSelection);
+            _chairAuthored = _poseResolver.Enabled && _chairHasFacts;
+            _poseGeometryUsed = _chairAuthored || MobilePose.HasGeometry(_anims, in _poseResolver, in s, in eq);
+            _posePresentationUsed = _chairAuthored || MobilePose.HasPresentationFacts(_anims, in _poseResolver, in s, in eq);
+#if CUO_DEVTOOLS
+            global::ClassicUO.Rendering.Diagnostics.RenderPoseCheck.SeatContext(ChairGraphicForSelection);
+#endif
             ushort bodyHue = data.Get<Hue>().Value;
 
             int drawX = posX + rs.OffsetX + 22;
@@ -409,7 +444,7 @@ namespace ClassicUO.Game
             {
                 for (int i = 0; i < eq.LightCount; i++)
                 {
-                    AddLight(eq.LightItems[i], drawX, drawY);
+                    AddHeldLight(eq.LightItems[i], drawX, drawY);
                 }
             }
         }
@@ -431,7 +466,7 @@ namespace ClassicUO.Game
                 {
                     if (eq.LightBefore[k] == order[i])
                     {
-                        AddLight(eq.LightItems[k], drawX, drawY);
+                        AddHeldLight(eq.LightItems[k], drawX, drawY);
                     }
                 }
 
@@ -467,7 +502,7 @@ namespace ClassicUO.Game
             {
                 if (eq.LightBefore[k] >= n)
                 {
-                    AddLight(eq.LightItems[k], drawX, drawY);
+                    AddHeldLight(eq.LightItems[k], drawX, drawY);
                 }
             }
         }
@@ -649,10 +684,28 @@ namespace ClassicUO.Game
             }
 #endif
 
+            var landmarks = charSitting && (facts.Fields & PoseVisualFields.LandmarkProfile) != 0
+                ? _poseResolver.Metadata.Poses.Profiles.Find(facts.LandmarkProfile) : null;
+            Vector3 seatedMod = charSitting && !isShadow ? SitDeform.Mod(ref _sitRows, y, h, isItem, _human, landmarks) : default;
+            if (!isShadow && !isItem)
+            {
+                RenderPoint Anchor(PoseVisualFields field)
+                {
+                    var point = RenderProfileGeometry.Point(facts.Anchor(field), w, (facts.Mirrored & field) != 0, 0, 0);
+                    if (charSitting) point = RenderProfileGeometry.SeatedPoint(point, h, mirror, seatedMod);
+                    return new RenderPoint(x + point.X, y + point.Y);
+                }
+                _presentedAnchors.Fields = facts.Fields & (PoseVisualFields.LaunchMain | PoseVisualFields.LaunchOff | PoseVisualFields.Contact);
+                if ((_presentedAnchors.Fields & PoseVisualFields.LaunchMain) != 0) _presentedAnchors.LaunchMain = Anchor(PoseVisualFields.LaunchMain);
+                if ((_presentedAnchors.Fields & PoseVisualFields.LaunchOff) != 0) _presentedAnchors.LaunchOff = Anchor(PoseVisualFields.LaunchOff);
+                if ((_presentedAnchors.Fields & PoseVisualFields.Contact) != 0) _presentedAnchors.Contact = Anchor(PoseVisualFields.Contact);
+                _bodyLightAuthored = (facts.Fields & PoseVisualFields.Light) != 0;
+                if (_bodyLightAuthored) _bodyLight = Anchor(PoseVisualFields.Light);
+            }
             if (!isShadow)
             {
                 // MobileView.DrawInternal: the frame's bounds relative to the body anchor, and the drawn item's light
-                bool moved = _poseSeat || (facts.Fields & PoseVisualFields.Ground) != 0;
+                bool moved = _chairAuthored || _poseSeat || (facts.Fields & PoseVisualFields.Ground) != 0;
                 int xx = moved ? x - _poseBaseX : mirror ? -(w - fe.CenterX) : -fe.CenterX;
                 int yy = moved ? y - _poseBaseY - 3 : -(h + fe.CenterY + 3);
                 _fiX = Math.Min(_fiX, xx);
@@ -662,7 +715,13 @@ namespace ClassicUO.Game
 
                 if (lightItem != 0)
                 {
-                    AddLight(lightItem, mirror ? x + w : x, y);
+                    if ((facts.Fields & PoseVisualFields.Light) != 0)
+                    {
+                        var local = RenderProfileGeometry.Point(facts.Light, w, (facts.Mirrored & PoseVisualFields.Light) != 0, 0, 0);
+                        if (charSitting) local = RenderProfileGeometry.SeatedPoint(local, h, mirror, seatedMod);
+                        AddLight(lightItem, x + local.X, y + local.Y, true);
+                    }
+                    else AddHeldLight(lightItem, mirror ? x + w : x, y);
                 }
             }
 
@@ -697,8 +756,11 @@ namespace ClassicUO.Game
             if (charSitting)
             {
                 // MobileView: CalculateSitAnimation then DrawCharacterSitted's sections
-                Vector3 mod = SitDeform.Mod(ref _sitRows, y, h, isItem, _human);
-                Write(index, x, y, 0, h, hueVec, mirror, depth, 1, 0f, true, mod);
+                Vector3 mod = seatedMod;
+#if CUO_DEVTOOLS
+                global::ClassicUO.Rendering.Diagnostics.RenderEffectAnchorCheck.Seat(_poseResolver.Enabled, id, y, h, isItem ? null : landmarks, mod);
+#endif
+                Write(index, x, y, 0, h, hueVec, mirror, depth, 1, 0f, true, mod, authoredSeat: landmarks != null || _chairAuthored);
 
                 return;
             }
@@ -866,7 +928,13 @@ namespace ClassicUO.Game
             }
         }
 
-        private void AddLight(uint item, int x, int y)
+        private void AddHeldLight(uint item, int x, int y)
+        {
+            if (_bodyLightAuthored) AddLight(item, _bodyLight.X, _bodyLight.Y, true);
+            else AddLight(item, x, y);
+        }
+
+        private void AddLight(uint item, int x, int y, bool authored = false)
         {
             if (_measure)
             {
@@ -878,7 +946,7 @@ namespace ClassicUO.Game
                 Array.Resize(ref _lights, _lights.Length * 2);
             }
 
-            _lights[_lightCount++] = new LightRequest { Item = item, X = x, Y = y };
+            _lights[_lightCount++] = new LightRequest { Item = item, X = x, Y = y, Authored = authored };
         }
 
         // GpuWorldRenderer.Emit for an animation frame drawn from source rows [srcY, srcY + srcH) at (px, py). The depth is
@@ -886,7 +954,7 @@ namespace ClassicUO.Game
         // T7b: the record of that draw (select), resolved at once to instances unless only selecting. The selection fields
         // (_selBody…) are the current Layer's.
         private void Write(uint index, int px, int py, int srcY, int srcH, Vector3 hue, bool flip, float baseDepth, byte kind, float add,
-            bool sitted = false, Vector3 sitMod = default, int srcX = 0, int srcW = 0)
+            bool sitted = false, Vector3 sitMod = default, int srcX = 0, int srcW = 0, bool authoredSeat = false)
         {
             var sprite = new DynamicSprite
             {
@@ -909,6 +977,8 @@ namespace ClassicUO.Game
                 ObjX = _objX,
                 SitMod = sitMod
             };
+
+            if (sitted && (_sitRows.Authored || authoredSeat)) sprite.Flags |= DynamicSpriteFlags.AuthoredSeat;
 
 #if CUO_DEVTOOLS
             global::ClassicUO.Rendering.Diagnostics.RenderPoseCheck.Record(in sprite);
@@ -1039,6 +1109,7 @@ namespace ClassicUO.Game
         /// </summary>
         public void Emit(EcsEntity e, in EcsRow data, in AnimationState s, in MobileRenderState rs, int posX, int posY, float depth, MobileFrameCache cache)
         {
+            ChairGraphicForSelection = cache?.ChairGraphic ?? -1;
             _submerged = cache != null && cache.Submerged;
             _wall = cache != null ? cache.Wall : Scenes.MobileWallOrder.Scan.Empty;
 
@@ -1112,7 +1183,8 @@ namespace ClassicUO.Game
             _record = cache;
             _recordStart = recStart;
             // A later neutral switch transition can hold these canonical records against an authored request.
-            _capturePoseRecords = !_poseResolver.Metadata.Poses.Records.IsEmpty;
+            _capturePoseRecords = !_poseResolver.Metadata.Poses.Records.IsEmpty ||
+                MobilePose.HasChairGeometry(_poseResolver.WithEnabled(true), in s, ChairGraphicForSelection);
             if (_capturePoseRecords) _selCount = 0;
 
             try
@@ -1163,6 +1235,7 @@ namespace ClassicUO.Game
                         return;
                     }
 
+                    _presentedAnchors = default;
                     LookPrefetch.NoteIncomplete(missing, n, previous);
                     cache.EmitIncomplete = previous ? (byte)1 : (byte)2;
 #if CUO_DEVTOOLS
@@ -1221,7 +1294,7 @@ namespace ClassicUO.Game
             cache.Pack = _pack;
             cache.EmitPoseOwner = _poseResolver.Identity;
             cache.EmitPoseHasFacts = PoseHasFacts(in data);
-            cache.EmitPoseAuthored = _poseGeometryUsed;
+            cache.EmitPoseAuthored = _posePresentationUsed;
             cache.Geo = _geo;
             cache.Strip = _strip;
             cache.ShadowSourceParity = GpuShadowSource.On;
@@ -1425,7 +1498,7 @@ namespace ClassicUO.Game
             for (int i = 0; i < cache.LightCount; i++)
             {
                 LightRequest l = cache.Lights[i];
-                AddLight(l.Item, l.X + baseX, l.Y + baseY);
+                AddLight(l.Item, l.X + baseX, l.Y + baseY, l.Authored);
             }
         }
 
@@ -1475,6 +1548,7 @@ namespace ClassicUO.Game
             in MobileRenderState rs, int posX, int posY, float depth, MobileFrameCache cache)
         {
             BeginSelect(src);
+            ChairGraphicForSelection = cache?.ChairGraphic ?? -1;
             _submerged = cache != null && cache.Submerged;
             _wall = cache != null ? cache.Wall : Scenes.MobileWallOrder.Scan.Empty;
 
@@ -1564,6 +1638,7 @@ namespace ClassicUO.Game
                 LookComplete(cache);
             }
 
+            if (_atlasMiss) _presentedAnchors = default;
             StorePosePick(cache, baseX, baseY, legacy: true);
 
             // a seated mobile's equipment reads the body rows the last seated human body left (MobileView's statics): not
@@ -1646,7 +1721,7 @@ namespace ClassicUO.Game
             cache.LegacySource = src;
             cache.LegacyPoseOwner = _poseResolver.Identity;
             cache.LegacyPoseHasFacts = PoseHasFacts(in data);
-            cache.LegacyPoseAuthored = _poseGeometryUsed;
+            cache.LegacyPoseAuthored = _posePresentationUsed;
             cache.LegacyValid = true;
         }
 
@@ -1719,7 +1794,7 @@ namespace ClassicUO.Game
             for (int i = 0; i < cache.LegacyLightCount; i++)
             {
                 LightRequest l = cache.LegacyLights[i];
-                AddLight(l.Item, l.X + baseX, l.Y + baseY);
+                AddLight(l.Item, l.X + baseX, l.Y + baseY, l.Authored);
             }
         }
 
@@ -1753,7 +1828,7 @@ namespace ClassicUO.Game
                 {
                     LightRequest l = cache.LegacyLights[i];
 
-                    if (l.Item != _lights[i].Item || l.X + baseX != _lights[i].X || l.Y + baseY != _lights[i].Y)
+                    if (l.Item != _lights[i].Item || l.X + baseX != _lights[i].X || l.Y + baseY != _lights[i].Y || l.Authored != _lights[i].Authored)
                     {
                         problem += $" light {i}";
 

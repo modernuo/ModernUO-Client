@@ -26,15 +26,15 @@ internal static class RenderPosePicking
     {
         picked = false;
         var resolver = RenderFactResolver.Current;
-        if (!resolver.Enabled || resolver.Metadata.Poses.Records.IsEmpty || !MobileEntityLookup.TryGet(mobile, out var entity)) return false;
+        if (!resolver.Enabled || !MobileEntityLookup.TryGet(mobile, out var entity)) return false;
         var row = EcsRead.Row(entity);
         if (!row.Has<ClassicUO.Ecs.AnimationState>() || !row.Has<ClassicUO.Ecs.EquipmentSlots>()) return false;
         var anims = Client.Game.UO.FileManager.Animations;
-        if (!ReferenceEquals(_owner, anims)) { _owner = anims; _extract = new MobileSpriteExtract(anims); }
         ReadOnlySpan<DynamicSprite> records;
         int dx = 0, dy = 0;
         var cache = mobile.FrameCache;
-        bool currentAuthored = MobilePose.HasGeometry(anims, in resolver, in row.Get<AnimationState>(), in row.Get<EquipmentSlots>());
+        bool currentAuthored = MobilePose.HasGeometry(anims, in resolver, in row.Get<AnimationState>(), in row.Get<EquipmentSlots>()) ||
+            MobilePose.HasChairGeometry(in resolver, in row.Get<AnimationState>(), cache?.ChairGraphic ?? -1);
         if (UseRecordedLook(cache, in resolver, currentAuthored))
         {
             records = cache.PosePickRecords.AsSpan(0, cache.PosePickCount);
@@ -44,7 +44,9 @@ internal static class RenderPosePicking
         else
         {
             if (!currentAuthored) return false;
+            if (!ReferenceEquals(_owner, anims)) { _owner = anims; _extract = new MobileSpriteExtract(anims); }
             _extract.BeginSelect(ClientLegacySpriteSource.Instance);
+            _extract.ChairGraphicForSelection = cache?.ChairGraphic ?? -1;
             _extract.Select(entity, in row, mobile.RealScreenPosition.X, mobile.RealScreenPosition.Y, 0);
             records = _extract.Selected;
         }

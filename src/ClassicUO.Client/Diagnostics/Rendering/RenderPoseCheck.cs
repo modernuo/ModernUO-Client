@@ -19,7 +19,14 @@ internal static class RenderPoseCheck
     private static DynamicSprite[] _actual = Array.Empty<DynamicSprite>();
     private static int _count, _expected;
     private static long _checks, _mismatches, _nextReport;
-    private static bool _bad, _active;
+    private static bool _bad, _active, _bodySeatAuthored;
+    private static int _chairGraphic = -1;
+
+    [Conditional("CUO_DEVTOOLS")]
+    internal static void SeatContext(int graphic)
+    {
+        if (On) _chairGraphic = graphic;
+    }
 
     [Conditional("CUO_DEVTOOLS")]
     internal static void BeginLayer(bool measure)
@@ -76,6 +83,8 @@ internal static class RenderPoseCheck
             int w = fe.Sprite.OrigW, h = fe.Sprite.OrigH;
             var key = new PoseKey(anims.ResolveBody(body, false, out _), group, (byte)(facing & 7), kind, frame);
             var facts = resolver.ResolvePose(in key).Facts;
+            if (!equip) _bodySeatAuthored = seated && ((facts.Fields & PoseVisualFields.LandmarkProfile) != 0 ||
+                _chairGraphic is >= 0 and <= ushort.MaxValue && resolver.ResolveStatic((ushort)_chairGraphic, (ushort)_chairGraphic, default).Facts.Has(StaticVisualFields.Chair));
             bool ready = w != 0 && h != 0 && !((facts.Fields & PoseVisualFields.Invisible) != 0 && facts.Invisible);
             if (ready && atlas != null)
             {
@@ -95,6 +104,7 @@ internal static class RenderPoseCheck
                 else if (seated)
                 {
                     record.Y = y; record.SrcH = h; record.Flags |= DynamicSpriteFlags.Sitted; record.Depth = depth + 1;
+                    if (_bodySeatAuthored || (facts.Fields & PoseVisualFields.LandmarkProfile) != 0) record.Flags |= DynamicSpriteFlags.AuthoredSeat;
                     Expect(record);
                 }
                 else if ((facts.Fields & PoseVisualFields.SliceProfile) != 0)

@@ -926,6 +926,7 @@ namespace ClassicUO.Game
         private static void Select(Mobile m, ref AnimationState s, ref EquipmentSlots eq)
         {
             var animations = Client.Game.UO.Animations;
+            if (m.FrameCache != null) m.FrameCache.ChairGraphic = -1;
             AnimGroupInput input = AnimGroupInput.From(in s, in eq);
             AnimStateFlags f = s.Flags & ~(AnimStateFlags.MountDrawn | AnimStateFlags.Sitting | AnimStateFlags.CharSitting);
 
@@ -958,6 +959,7 @@ namespace ClassicUO.Game
             }
             else if (SeatOf(m, f, s.Group, groupRolled, out AnimationsLoader.SittingInfoData seat))
             {
+                if (m.FrameCache != null) m.FrameCache.ChairGraphic = seat.Graphic;
                 f |= AnimStateFlags.Sitting;
                 s.Group = (byte)PeopleAnimationGroup.Stand;
                 s.Frame = 0;
