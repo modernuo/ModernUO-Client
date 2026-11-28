@@ -89,7 +89,8 @@ namespace ClassicUO.Game.Scenes
         // the centre of the emitter's visible art (LightOcclusion.LightPoint), anchored at (sax, say)
         private static bool EmitterLightPoint(GameObject src, int sax, int say, out int px, out int py)
         {
-            ushort g = StaticRenderFacts.Drawn(src);
+            // Match the legacy occlusion source; presentation replacements do not move its fallback point.
+            ushort g = src is Item item ? item.DisplayedGraphic : src.Graphic;
             ref ArtEntry entry = ref Client.Game.UO.FileManager.Arts.GetEntry(g + 0x4000);
             uint drawn = (uint)(g + entry.AnimOffset);
             SpriteInfo art = Client.Game.UO.Arts.GetArt(drawn);

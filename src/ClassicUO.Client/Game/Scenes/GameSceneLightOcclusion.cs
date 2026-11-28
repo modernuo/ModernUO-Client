@@ -470,7 +470,8 @@ namespace ClassicUO.Game.Scenes
             // a static or item emitter: the centre of its visible art; a mobile's light: the glow's centre
             if (!(src is Mobile))
             {
-                ushort g = StaticRenderFacts.Drawn(src);
+                // Fallback source geometry uses the emitter's own art, even when its world sprite is a stump.
+                ushort g = src is Item srcItem ? srcItem.DisplayedGraphic : src.Graphic;
                 ref ArtEntry srcEntry = ref Client.Game.UO.FileManager.Arts.GetEntry(g + 0x4000);
                 uint srcDrawn = (uint)(g + srcEntry.AnimOffset);
                 SpriteInfo srcArt = Client.Game.UO.Arts.GetArt(srcDrawn);
