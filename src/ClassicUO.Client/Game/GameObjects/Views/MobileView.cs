@@ -115,6 +115,7 @@ namespace ClassicUO.Game.GameObjects
 
         public override bool CheckMouseSelection()
         {
+            if (RenderPosePicking.TryPick(this, SelectedObject.TranslatedMousePositionByViewport, out bool posePicked)) return posePicked;
             Point position = RealScreenPosition;
             position.Y -= 3;
             Vector3 offset = Offset;

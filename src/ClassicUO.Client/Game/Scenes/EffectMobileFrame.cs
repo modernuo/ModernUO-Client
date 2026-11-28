@@ -176,10 +176,9 @@ internal sealed class EffectMobileFrame
                 Add(ref _strips, ref _stripCount, new EffectOrderPiece(seated, s.Depth, s.ObjX, s.Rank, owner, anchor, screenAnchor));
                 continue;
             }
-            int y0 = Math.Max(s.SrcY, sp.TrimY), y1 = Math.Min(s.SrcY + s.SrcH, sp.TrimY + sp.H);
-            int x0 = Math.Max(0, (int)sp.TrimX), x1 = Math.Min(sp.OrigW, sp.TrimX + sp.W);
-            if (x1 <= x0 || y1 <= y0) continue;
-            var rect = new Rectangle(s.X + (s.Flipped ? sp.OrigW - x1 : x0), s.Y + y0 - s.SrcY, x1 - x0, y1 - y0);
+            var rect = RenderProfileGeometry.VisibleBounds(in sp, s.X, s.Y - s.SrcY, s.Flipped,
+                s.SrcX, s.SrcY, s.SrcW == 0 ? sp.OrigW : s.SrcW, s.SrcH);
+            if (rect.IsEmpty) continue;
             Add(ref _strips, ref _stripCount, new EffectOrderPiece(rect, s.Depth, s.ObjX, s.Rank, owner, anchor, screenAnchor));
         }
     }

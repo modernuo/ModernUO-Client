@@ -8,6 +8,7 @@ using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using Uo.Pack;
 using Uo.Render;
+using Uo.Buffers;
 
 namespace ClassicUO.Game
 {
@@ -88,6 +89,12 @@ namespace ClassicUO.Game
         // mobile_strip_order: recorded with the near rows split (MobileStripOrder)
         public bool Strip;
         public bool ShadowSourceParity;
+        public object EmitPoseOwner, LegacyPoseOwner;
+        public DynamicSprite[] PosePickRecords = Array.Empty<DynamicSprite>();
+        public object PosePickOwner;
+        public int PosePickCount;
+        public bool PosePickValid, PosePickAuthored;
+        public bool EmitPoseEnabled, LegacyPoseEnabled;
         public Entry[] Entries = new Entry[8];
         public int Count;
 
@@ -282,7 +289,11 @@ namespace ClassicUO.Game
             }
 
             PoolDropped++;
-
+            if (cache.PosePickRecords.Length != 0)
+            {
+                BufferPool.ReturnShared(cache.PosePickRecords);
+                cache.PosePickRecords = Array.Empty<DynamicSprite>();
+            }
             return false;
         }
 
@@ -304,6 +315,10 @@ namespace ClassicUO.Game
             CheckDrawComplete = false;
 #endif
             Pack = null;
+            EmitPoseOwner = LegacyPoseOwner = PosePickOwner = null;
+            PosePickCount = 0;
+            PosePickValid = PosePickAuthored = false;
+            EmitPoseEnabled = LegacyPoseEnabled = false;
             LegacySource = null;
             Key = default;
             Selected = default;
