@@ -1,5 +1,15 @@
 # Diagnostics and checkers
 
+`CUO_RENDER_ANIMATION_PHASE_CHECK=1` enables the temporary checker in
+`ClassicUO.Client/Diagnostics/Rendering/RenderAnimationPhaseCheck.cs` for the
+shared T13a selector. It checks exact compatibility offsets and independently
+wraps authored frame rotations, with bounded identity/graphic/switch mismatch
+logs and periodic totals. The selector consumes the existing canonical ordinal;
+replay clock/reset validation awaits T3/T4. A quiet checker does not establish device
+parity. Retire it with the phase compatibility path after visual/budget acceptance.
+It compiles only under `CUO_DEVTOOLS`; the one-line Conditional hook and its
+argument evaluation disappear in shipping builds. See [animation-phase.md](animation-phase.md).
+
 Checkers stay in the client source tree, close to the subsystem they observe. Test scenes, jobs, golden results and analysis can live in the private platform-tests repository; shipping code must not depend on that repository.
 
 `CUO_RENDER_CORPSE_CHECK=1` checks corpse ground transforms and complete source slice lists under the default-off
