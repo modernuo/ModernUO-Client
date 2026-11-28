@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using MUOC.UnitTests.TestSupport;
 using MUOC.Game;
 using MUOC.Game.GameObjects;
 using MUOC.Game.Map;
@@ -64,9 +65,10 @@ namespace MUOC.UnitTests.Game.Scenes
             var a = new Static(new World());
             var chunks = new List<Chunk>();
             for (int i = 0; i < 4; i++) { m.Begin(default, chunks, true); m.Read(a); m.Query(a, 1, default); }
-            long before = System.GC.GetAllocatedBytesForCurrentThread();
-            for (int i = 0; i < 16; i++) { m.Begin(default, chunks, true); m.Read(a); m.Query(a, 1, default); }
-            Assert.Equal(0, System.GC.GetAllocatedBytesForCurrentThread() - before);
+            AllocationAssert.AtMost(0, () =>
+            {
+                for (int i = 0; i < 16; i++) { m.Begin(default, chunks, true); m.Read(a); m.Query(a, 1, default); }
+            });
         }
     }
 }

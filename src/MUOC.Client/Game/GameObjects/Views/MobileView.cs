@@ -117,6 +117,7 @@ namespace MUOC.Game.GameObjects
 
         public override bool CheckMouseSelection()
         {
+            if (RenderPosePicking.TryPick(this, SelectedObject.TranslatedMousePositionByViewport, out bool posePicked)) return posePicked;
             Point position = RealScreenPosition;
             position.Y -= 3;
             Vector3 offset = Offset;
@@ -139,10 +140,8 @@ namespace MUOC.Game.GameObjects
                 return false;
             }
 
-            bool isHuman = IsHuman;
-            bool isGargoyle =
-                Client.Game.UO.Version >= ClientVersion.CV_7000
-                && (Graphic == 666 || Graphic == 667 || Graphic == 0x02B7 || Graphic == 0x02B6);
+            bool isHuman = RenderFactResolver.Current.VisualHuman(Graphic, IsHuman);
+            bool isGargoyle = RenderFactResolver.Current.VisualGargoyle(Graphic, Client.Game.UO.Version >= ClientVersion.CV_7000);
 
             var animations = Client.Game.UO.Animations;
 
@@ -150,8 +149,8 @@ namespace MUOC.Game.GameObjects
             bool isFlipped = pickFlipped;
             animations.GetAnimDirection(ref dir, ref isFlipped);
 
-            ushort graphic = GetGraphicForAnimation();
-            byte animGroup = GetGroupForAnimation(this, graphic, true);
+            ushort graphic = RenderFactResolver.Current.VisualAnimationBody(Graphic, GetGraphicForAnimation());
+            byte animGroup = AnimationGroupRules.SelectVisual(GetAnimGroupInput(), graphic, true, animations, GetGraphicForAnimation());
             byte animIndex = AnimIndex;
 
             byte animGroupBackup = animGroup;
@@ -164,7 +163,7 @@ namespace MUOC.Game.GameObjects
             // mobile unpickable for a few frames in Gpu mode
             bool syncPick = AnimFrameCount.UseTables;
 
-            if (isHuman)
+            if (isHuman || IsHuman)
             {
                 Item mount = FindItemByLayer(Layer.Mount);
                 if (mount != null && RenderFactResolver.Current.CanPickMount(mount.Graphic))
@@ -173,10 +172,10 @@ namespace MUOC.Game.GameObjects
 
                     if (mountGraphic != 0xFFFF)
                     {
-                        var animGroupMount = GetGroupForAnimation(this, mountGraphic);
+                        var animGroupMount = AnimationGroupRules.SelectVisual(GetAnimGroupInput(), mountGraphic, false, animations, IsHuman ? mountGraphic : AnimConst.NoBody);
 
                         if (
-                            GetTexture(
+                            isHuman && GetTexture(
                                 mountGraphic,
                                 animGroupMount,
                                 ref animIndex,
@@ -268,6 +267,7 @@ namespace MUOC.Game.GameObjects
                     layerSubject = LayerRuleEval.Subject(Graphic, IsFemale, isGargoyle);
                 }
 
+                bool perLayer = isGargoyle && RenderFactResolver.Current.HasVisualSelectionFacts(Graphic, GetAnimGroupInput()) && !TryGetSittingInfo(isHuman, IsMounted, IsFlying, animGroupBackup, out _);
                 for (Layer layer = Layer.Invalid + 1; layer < Layer.Mount; ++layer)
                 {
                     Item item = worn[layer];
@@ -286,7 +286,7 @@ namespace MUOC.Game.GameObjects
 
                     if (graphic != 0xFFFF)
                     {
-                        animGroup = animGroupBackup;
+                        animGroup = perLayer ? AnimationGroupRules.SelectVisual(GetAnimGroupInput(), graphic, true, animations, AnimConst.NoBody) : animGroupBackup;
                         animIndex = animIndexBackup;
 
                         if (

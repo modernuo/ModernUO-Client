@@ -224,6 +224,7 @@ public static class AnimConvert
         var e = m.Uop ? m.Idx[j.Action] : m.Idx[j.Action * AnimationsLoader.MAX_DIRECTIONS + j.Dir];
         if (e.Position == 0 && e.Size == 0) return [];
         if (!m.Uop && (e.Position == uint.MaxValue || e.Size == uint.MaxValue || e.Size == 0)) return [];
+        RenderPoseDecodeBudget.Begin(e.Size, m.Uop ? e.UncompressedSize : 0, m.Body, j.Action, j.Dir);
         var fh = Handles.GetOrAdd((m.Uop, m.FileIndex), k =>
         {
             var p = k.Item1 ? fm.GetUOFilePath($"AnimationFrame{k.Item2 + 1}.uop") : fm.GetUOFilePath("anim" + (k.Item2 == 0 ? "" : (k.Item2 + 1).ToString()) + ".mul");
@@ -250,6 +251,7 @@ public static class AnimConvert
         var r = new Reader(b, 512);
         var palette = MemoryMarshal.Cast<byte, ushort>(b.AsSpan(0, 512)).ToArray();
         uint fc = r.U32();
+        RenderPoseDecodeBudget.Count(fc);
         if (516 + 4L * fc > b.Length) return Invalid();
         var res = new RawFrame[fc];
         for (int i = 0; i < fc; i++)
@@ -271,11 +273,16 @@ public static class AnimConvert
             var d = new byte[e.UncompressedSize];
             using (var z = new System.IO.Compression.ZLibStream(new MemoryStream(b), System.IO.Compression.CompressionMode.Decompress))
                 if (z.ReadAtLeast(d, d.Length, throwOnEndOfStream: false) != d.Length) return Invalid();
-            if (e.CompressionType == CompressionType.ZlibBwt) d = BwtDecompress.Decompress(d);
+            if (e.CompressionType == CompressionType.ZlibBwt)
+            {
+                RenderPoseDecodeBudget.Bwt(d);
+                d = BwtDecompress.Decompress(d);
+            }
             b = d;
         }
         var r = new Reader(b, 32);
         int fc = (int)r.U32();
+        RenderPoseDecodeBudget.Count(fc, allDirections: true);
         r.Pos = (int)r.U32();
         var list = new List<(int Pos, uint PixelOffset, int FrameId)>();
         int last = 1;
@@ -286,12 +293,14 @@ public static class AnimConvert
             int frameId = r.U16();
             r.U32(); r.U32();
             uint pixelOffset = r.U32();
+            RenderPoseDecodeBudget.Count((long)list.Count + Math.Max(1, frameId - last), allDirections: true);
             while (frameId - last > 1) list.Add((0, 0, ++last)); // missing frames stay empty
             list.Add((start, pixelOffset, frameId));
             last = frameId;
         }
         int real = (int)Math.Round(list.Count / (float)AnimationsLoader.MAX_DIRECTIONS);
         if (type == AnimType.Equipment) real = Math.Max(10, real);
+        RenderPoseDecodeBudget.Count(real);
         var res = new RawFrame[real];
         for (int i = 0; i < real; i++) res[i] = new RawFrame(0, 0, 0, 0, null);
         foreach (var f in list)
@@ -313,6 +322,7 @@ public static class AnimConvert
     {
         short cx = (short)r.U16(), cy = (short)r.U16(), w = (short)r.U16(), h = (short)r.U16();
         if (w <= 0 || h <= 0) return new RawFrame(cx, cy, w, h, null, palette, alphaCheck);
+        RenderPoseDecodeBudget.Frame(w, h);
         var px = new uint[w * h];
         uint header = r.U32();
         while (header != 0x7FFF7FFF && r.Pos < r.Len)

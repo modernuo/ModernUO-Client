@@ -46,9 +46,12 @@ namespace MUOC.Game.Scenes
         // Season statics baked by the world pass (WorldRenderer.SetStaticRemap): a meshed static
         // whose season graphic is baked needs no per-frame capture, so the walk can skip it like any other.
         private static ushort[] _gpuStaticRemap;
+        private static Uo.Render.StaticBakeFacts _gpuStaticFacts;
         private Uo.Render.WorldRenderer _gpuRemapWorld;
         private Uo.Render.PackSet _gpuRemapPack; // a facet change keeps the world pass but swaps its pack
         private Managers.Season _gpuRemapSeason;
+        private object _gpuMetadataIdentity;
+        private bool _gpuMetadataEnabled;
 
         private void GpuUpdateStaticSeason(GpuWorldRenderer gpu)
         {
@@ -59,11 +62,15 @@ namespace MUOC.Game.Scenes
                 return;
             }
 
-            if (world == _gpuRemapWorld && world.Pack == _gpuRemapPack && _world.Season == _gpuRemapSeason)
+            var resolver = Data.RenderFactResolver.Current;
+            if (world == _gpuRemapWorld && world.Pack == _gpuRemapPack && _world.Season == _gpuRemapSeason
+                && ReferenceEquals(_gpuMetadataIdentity, resolver.Identity) && _gpuMetadataEnabled == resolver.Enabled)
             {
                 return;
             }
 
+            _gpuMetadataIdentity = resolver.Identity;
+            _gpuMetadataEnabled = resolver.Enabled;
             _gpuRemapWorld = world;
             _gpuRemapPack = world.Pack;
             _gpuRemapSeason = _world.Season;
@@ -92,11 +99,14 @@ namespace MUOC.Game.Scenes
             _gpuStaticRemap = remap;
             _gpuMaskGeneration++;
 
-            if (remap != null || world.Pack.StaticRemap != null)
-            {
-                Log.Trace($"GPU world renderer: {(remap != null ? _world.Season.ToString() : "no")} static season graphics in the bake, rebaking");
-                world.SetStaticRemap(remap);
-            }
+            if (world.Pack.StaticNoCot is { } noCot)
+                for (int g = 0; g < noCot.Length && g <= ushort.MaxValue; g++)
+                    noCot[g] = Data.StaticFilters.IsTree((ushort)g, out _);
+            world.Pack.StaticFacts = Data.StaticRenderFacts.HasStaticFamily || Data.StaticRenderFacts.HasSeasonFamily
+                ? StaticBakeInputs.Build(_world.Season, Client.Game.UO.FileManager.TileData.StaticData) : null;
+            _gpuStaticFacts = world.Pack.StaticFacts;
+            // Land inputs were staged by ApplyBakeInputs; publish one bake invalidation for the entire transition.
+            world.SetStaticRemap(remap);
         }
 
         // The graphic of a static's baked sprite (its season graphic when the bake has it).
@@ -112,13 +122,13 @@ namespace MUOC.Game.Scenes
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private static bool GpuBakeOmits(Static st)
         {
-            return BakeOmits(Client.Game.UO.FileManager.TileData.StaticData, GpuBakedGraphic(st));
+            return (_gpuStaticFacts != null && !_gpuStaticFacts.StaticVisible[st.OriginalGraphic]) || BakeOmits(Client.Game.UO.FileManager.TileData.StaticData, GpuBakedGraphic(st));
         }
 
         // The baker cannot encode spectral hue. Unmeshed translucent bodies belong to
         // Legacy's late list; capture their actual view so option A can accept opaque ties.
         private static bool GpuNeedsStaticView(Static st) =>
-            (st.Hue & 0x4000) != 0 || (!st.InChunkMesh && !st.HasOpaqueWorldSprite) || GpuBakeOmits(st);
+            RenderRoofFacts.RequiresView(st) || RenderGroupRelations.NeedsIndividualView(st) || (st.Hue & 0x4000) != 0 || (!st.InChunkMesh && !st.HasOpaqueWorldSprite) || GpuBakeOmits(st);
 
         /// <summary>Whether ChunkBaker leaves the baked graphic <paramref name="g"/> out (its predicate: the pack's draw flags
         /// for a non-gargoyle player).</summary>
@@ -342,6 +352,9 @@ namespace MUOC.Game.Scenes
                 return 4;
             }
 
+            // Keep eligibility independent of profile switches so toggling shadows needs no mask rebuild.
+            if (Data.StaticRenderFacts.For(st).ShadowCaster == Uo.Pack.StaticShadowCaster.ClassicSilhouette) return 4;
+
             // translucent statics bake their settled alpha (178) and need no per-frame override; only a static whose client
             // tiledata disagrees with the pack's (never expected) keeps one
             if (data.IsTranslucent != (GpuBakedAlpha(st) != 0xFF))
@@ -349,7 +362,7 @@ namespace MUOC.Game.Scenes
                 return 5;
             }
 
-            if (data.IsLight)
+            if (LightEmitters.Static(st))
             {
                 return 6;
             }
@@ -536,7 +549,7 @@ namespace MUOC.Game.Scenes
         {
             int sx = (head.X - head.Y) * 22 - _offset.X - 22;
 
-            if (sx < _gpuView.Left - GPU_WIDE_ART || sx > _gpuView.Right + GPU_WIDE_ART)
+            if (sx < _gpuView.Left - GPU_WIDE_ART - _staticShadowMargin || sx > _gpuView.Right + GPU_WIDE_ART + _staticShadowMargin)
             {
                 return;
             }
@@ -583,7 +596,7 @@ namespace MUOC.Game.Scenes
 
             ref var data = ref Unsafe.As<Static>(obj).ItemData;
 
-            if (obj.Z >= _maxZ || _noDrawRoofs && data.IsRoof)
+            if (obj.Z >= _maxZ || _noDrawRoofs && RenderRoofFacts.IsRoof(obj, data.IsRoof))
             {
                 return 0;
             }

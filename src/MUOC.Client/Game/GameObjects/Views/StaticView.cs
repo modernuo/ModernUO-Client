@@ -18,18 +18,8 @@ namespace MUOC.Game.GameObjects
 
         public override bool TransparentTest(int z)
         {
-            bool r = true;
-
-            if (Z <= z - ItemData.Height)
-            {
-                r = false;
-            }
-            else if (z < Z && (_canBeTransparent & 0xFF) == 0)
-            {
-                r = false;
-            }
-
-            return r;
+            return RenderRoofFacts.Transparent(this, z, ItemData.Height,
+                StaticRenderFacts.CotCapability(this, _canBeTransparent != 0));
         }
 
         /// <summary>The graphic Draw draws for <paramref name="graphic"/>: a tree's stump with the profile's TreeToStumps
@@ -44,7 +34,7 @@ namespace MUOC.Game.GameObjects
             {
                 GetDrawHue(out ushort hue, out _);
                 return AlphaHue == byte.MaxValue && (hue & 0x4000) == 0
-                    && (StaticFilters.IsTree(Graphic, out _) || ItemData.IsFoliage || !TransparentTest(World.Player.Z + 5));
+                    && (!RenderRoofFacts.CotAllowed(this, !StaticFilters.IsTree(OriginalGraphic, Graphic, out _) && !ItemData.IsFoliage) || !TransparentTest(World.Player.Z + 5));
             }
         }
 
@@ -66,15 +56,21 @@ namespace MUOC.Game.GameObjects
             ushort graphic = Graphic;
             GetDrawHue(out ushort hue, out bool partial);
 
-            bool isTree = StaticFilters.IsTree(graphic, out _);
-
-            // Trees and foliage stay visible inside CoT circle
-            bool cot = !isTree && !ItemData.IsFoliage && TransparentTest(World.Player.Z + 5);
-            Vector3 hueVec = ShaderHueTranslator.GetHueVector(hue, partial, AlphaHue / 255f, circletrans: cot);
+            bool isTree = StaticFilters.IsTree(OriginalGraphic, graphic, out _);
 
             graphic = DrawnGraphic(graphic, isTree);
+            // Presentation replacement keeps the source identity and can override the inherited CoT intent.
+            bool cot = RenderRoofFacts.CotAllowed(this, !isTree && !ItemData.IsFoliage) && TransparentTest(World.Player.Z + 5);
+            Vector3 hueVec = ShaderHueTranslator.GetHueVector(hue, partial, AlphaHue / 255f, circletrans: cot);
 
+            var shadowFacts = StaticRenderFacts.For(this);
+            bool canonicalCaster = isTree || ItemData.IsFoliage || StaticFilters.IsRock(OriginalGraphic, graphic);
+            bool caster = RenderProfileGeometry.CastsClassicShadow(shadowFacts.ShadowCaster, canonicalCaster);
+#if MUOC_DEVTOOLS
+            global::MUOC.Rendering.Diagnostics.RenderShadowFactsCheck.StaticCaster(Settings.GlobalSettings.RenderMetadata, OriginalGraphic, graphic, in shadowFacts, canonicalCaster, caster);
+#endif
             DrawStaticAnimated(
+                this,
                 batcher,
                 graphic,
                 posX,
@@ -82,10 +78,11 @@ namespace MUOC.Game.GameObjects
                 hueVec,
                 drawShadow && ProfileManager.CurrentProfile.ShadowsEnabled
                     && ProfileManager.CurrentProfile.ShadowsStatics
-                    && (isTree || ItemData.IsFoliage || StaticFilters.IsRock(graphic)),
+                    && caster,
                 depth,
                 ProfileManager.CurrentProfile.AnimatedWaterEffect && ItemData.IsWet,
-                drawSprite
+                drawSprite,
+                shadowFacts
             );
 
             return true;
@@ -152,14 +149,24 @@ namespace MUOC.Game.GameObjects
             {
                 ushort graphic = Graphic;
 
-                bool isTree = StaticFilters.IsTree(graphic, out _);
+                bool isTree = StaticFilters.IsTree(OriginalGraphic, graphic, out _);
 
                 if (isTree && ProfileManager.CurrentProfile.TreeToStumps)
                 {
                     graphic = Constants.TREE_REPLACE_GRAPHIC;
                 }
 
+                var phase = RenderAnimationPhase.For(this, graphic);
+                graphic = phase.PickGraphic(graphic);
                 ref ArtEntry index = ref Client.Game.UO.FileManager.Arts.GetEntry(graphic + 0x4000);
+                if (phase.Active)
+                {
+                    var sprites = Client.Game.UO.FileManager.Arts.PackSpriteEntries;
+                    uint selected = graphic + 0x4000u;
+                    if (selected >= sprites.Length) return false;
+                    index.Width = (sprites[selected].OrigW >> 1) - 22;
+                    index.Height = sprites[selected].OrigH - 44;
+                }
 
                 Point position = RealScreenPosition;
                 position.X -= index.Width;

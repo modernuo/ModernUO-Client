@@ -230,7 +230,7 @@ public sealed class BodyChoicesParseTests
 }
 
 /// <summary>The listed bodies on the real 7.0.103 install (read only), under each preset.</summary>
-[Collection("ClassicUo")]
+[Collection(ConverterStateCollection.Name)]
 public sealed class BodyChoicesInstallTests
 {
     internal static UOFileManager Fm()

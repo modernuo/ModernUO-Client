@@ -5,6 +5,7 @@
 using System;
 using System.Runtime.CompilerServices;
 using MUOC.Configuration;
+using MUOC.Game.Data;
 using MUOC.IO;
 using MUOC.Assets;
 using MUOC.Renderer;
@@ -184,9 +185,12 @@ namespace MUOC.Game.GameObjects
         /// (returned), its sprite and top left (<paramref name="left"/>, <paramref name="top"/>). light_occlusion's masks resolve
         /// statics and multi pieces through it, so a mask is the drawn sprite.</summary>
         internal static ushort StaticArt(ushort graphic, int x, int y, out SpriteInfo art, out int left, out int top)
+            => StaticArt(null, graphic, x, y, out art, out left, out top);
+
+        internal static ushort StaticArt(GameObject source, ushort graphic, int x, int y, out SpriteInfo art, out int left, out int top)
         {
             ref ArtEntry index = ref Client.Game.UO.FileManager.Arts.GetEntry(graphic + 0x4000);
-            ushort drawn = (ushort)(graphic + index.AnimOffset);
+            ushort drawn = (ushort)(graphic + (source == null ? index.AnimOffset : RenderAnimationPhase.For(source, graphic).Offset));
             art = Client.Game.UO.Arts.GetArt(drawn);
             left = x - ((art.UV.Width >> 1) - 22);
             top = y - (art.UV.Height - 44);
@@ -203,10 +207,17 @@ namespace MUOC.Game.GameObjects
             bool shadow,
             float depth,
             bool isWet = false,
-            bool drawSprite = true
+            bool drawSprite = true,
+            Uo.Pack.StaticVisualFacts shadowFacts = default
         )
+            => DrawStaticAnimated(null, batcher, graphic, x, y, hue, shadow, depth, isWet, drawSprite, shadowFacts);
+
+        protected static void DrawStaticAnimated(GameObject source, UltimaBatcher2D batcher, ushort graphic,
+            int x, int y, Vector3 hue, bool shadow, float depth, bool isWet = false, bool drawSprite = true,
+            Uo.Pack.StaticVisualFacts shadowFacts = default)
         {
-            ushort drawn = StaticArt(graphic, x, y, out SpriteInfo artInfo, out x, out y);
+            var shadowTile = new Uo.Pack.RenderPoint(x, y);
+            ushort drawn = StaticArt(source, graphic, x, y, out SpriteInfo artInfo, out x, out y);
 
             if (artInfo.Texture != null)
             {
@@ -218,7 +229,11 @@ namespace MUOC.Game.GameObjects
 
                 if (shadow)
                 {
-                    batcher.DrawShadow(artInfo.Texture, pos, artInfo.UV, false, depth + 0.25f);
+                    var shadowTop = RenderProfileGeometry.StaticShadowTopLeft(shadowTile, artInfo.UV.Width, artInfo.UV.Height, in shadowFacts);
+#if MUOC_DEVTOOLS
+                    global::MUOC.Rendering.Diagnostics.RenderShadowFactsCheck.StaticOrigin(graphic, shadowTile, artInfo.UV.Width, artInfo.UV.Height, in shadowFacts, shadowTop);
+#endif
+                    batcher.DrawShadow(artInfo.Texture, new Vector2(shadowTop.X, shadowTop.Y), artInfo.UV, false, depth + 0.25f);
                 }
 
                 if (!drawSprite)

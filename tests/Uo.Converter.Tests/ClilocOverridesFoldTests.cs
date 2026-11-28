@@ -8,6 +8,7 @@ namespace Uo.Converter.Tests;
 
 // The shard's Clilocs.txt folded into text/cliloc.bin (data-formats.md, text section): from the install folder, from
 // --cliloc-overrides' file (which wins), left out by --no-cliloc-overrides.
+[Collection(ConverterStateCollection.Name)]
 public sealed class ClilocOverridesFoldTests : IDisposable
 {
     private readonly string _dir = Path.Combine(Path.GetTempPath(), $"uo_cliloc_fold_{Guid.NewGuid():N}");

@@ -1,3 +1,4 @@
+using MUOC.UnitTests.TestSupport;
 using MUOC.Assets;
 using MUOC.Game;
 using MUOC.Game.Map;
@@ -53,13 +54,14 @@ namespace MUOC.UnitTests.Game.Scenes
                 admission.BeginFrame(true);
                 for (int i = 0; i < 600; i++) admission.ObserveItem();
             }
-            long before = System.GC.GetAllocatedBytesForCurrentThread();
-            for (int f = 0; f < 100; f++)
+            AllocationAssert.AtMost(0, () =>
             {
-                admission.BeginFrame(true);
-                for (int i = 0; i < 600; i++) admission.ObserveItem();
-            }
-            Assert.Equal(0, System.GC.GetAllocatedBytesForCurrentThread() - before);
+                for (int f = 0; f < 100; f++)
+                {
+                    admission.BeginFrame(true);
+                    for (int i = 0; i < 600; i++) admission.ObserveItem();
+                }
+            });
         }
 
         [Fact]

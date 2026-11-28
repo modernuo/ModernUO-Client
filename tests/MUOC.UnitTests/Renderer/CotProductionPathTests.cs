@@ -4,6 +4,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using MUOC.UnitTests.TestSupport;
 using MUOC.Assets;
 using MUOC.Configuration;
 using MUOC.Game;
@@ -231,9 +232,10 @@ public class CotProductionPathTests
             run(f.Scene, f.Gpu, matrix, camera, false);
         }
         for (int n = 0; n < 32; n++) Frame();
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int n = 0; n < 1000; n++) Frame();
-        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        AllocationAssert.AtMost(0, () =>
+        {
+            for (int n = 0; n < 1000; n++) Frame();
+        });
         Assert.Equal(0, f.Counts.Pass);
         Assert.Equal(0, Get<int>(f.Checker, "_overflow"));
     }

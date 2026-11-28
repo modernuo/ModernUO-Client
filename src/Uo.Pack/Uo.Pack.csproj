@@ -9,6 +9,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Uo.Buffers\Uo.Buffers.csproj" />
+    <Compile Include="..\Uo.Render\PixelExpand.cs" Link="PixelExpand.cs" />
+    <PackageReference Include="BCnEncoder.Net" Version="2.3.0" />
   </ItemGroup>
 
   <ItemGroup>

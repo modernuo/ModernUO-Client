@@ -13,7 +13,8 @@ namespace MUOC.Game.Scenes
         public static int Reason(Item item, ref StaticTiles data, int maxZ, int maxGroundZ, bool hideRoofs,
             int walkMaxZ, Item selectedContainer)
         {
-            if (data.IsInternal || data.IsFoliage || data.IsAnimated || data.IsTranslucent)
+            if (data.IsInternal || data.IsFoliage || data.IsAnimated || data.IsTranslucent ||
+                global::MUOC.Game.Data.ItemVisualRules.HasPresentation(item))
             {
                 return 1;
             }
@@ -79,7 +80,8 @@ namespace MUOC.Game.Scenes
 
             ulong state = (item.AllowedToDraw ? 1UL : 0) | (item.IsDestroyed ? 2UL : 0) | (item.TextContainer != null && !item.TextContainer.IsEmpty ? 4UL : 0) |
                           (item.ObjectHandlesStatus != ObjectHandlesStatus.NONE ? 8UL : 0) | (ItemOffsets.Read(item) != Vector3.Zero ? 16UL : 0) |
-                          (rangeOn && item.Distance > viewRange ? 32UL : 0);
+                          (rangeOn && item.Distance > viewRange ? 32UL : 0) |
+                          (global::MUOC.Game.Data.RenderFactResolver.Current.Enabled ? 64UL : 0);
             b = item.X | (ulong)item.Y << 16 | (ulong)(byte)item.Z << 32 | (ulong)(ushort)item.PriorityZ << 40 | state << 56;
         }
     }

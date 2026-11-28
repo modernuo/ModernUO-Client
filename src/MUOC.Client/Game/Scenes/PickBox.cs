@@ -97,6 +97,8 @@ namespace MUOC.Game.Scenes
         /// <summary><see cref="RejectsItem(int, int)"/> for <paramref name="item"/> at the viewport mouse.</summary>
         public static bool RejectsItem(Item item)
         {
+            if (global::MUOC.Game.Data.ItemVisualRules.HasStackOffset(global::MUOC.Game.Data.RenderFactResolver.Current, item.Graphic)) return false;
+
             Point anchor = item.RealScreenPosition;
             Vector3 offset = ItemOffsets.Read(item);
             Point mouse = SelectedObject.TranslatedMousePositionByViewport;

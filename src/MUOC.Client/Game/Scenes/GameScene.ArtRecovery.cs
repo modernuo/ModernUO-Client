@@ -110,6 +110,7 @@ internal partial class GameScene
         _gpuRemapWorld = null;
         _gpuRemapPack = null;
         _gpuStaticRemap = null;
+        _gpuStaticFacts = null;
         _gpuMeshMultis.Clear(); _gpuStatics.Clear(); _gpuStaticsShadowOnly.Clear(); _gpuFoliage.Clear();
         _renderLists.Clear();
         EffectMobileFrame.End();

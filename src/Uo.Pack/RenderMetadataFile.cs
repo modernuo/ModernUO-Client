@@ -113,34 +113,94 @@ public static class RenderMetadataFile
 
     public static RenderMetadataTable ItemsTable(RenderMetadata metadata, string sourceSetSha256, ReadOnlySpan<RenderMetadataDependency> dependencies = default)
     {
-        var rows = new byte[metadata.Items.Length * 8];
+        bool extended = false;
+        int variants = 0;
+        foreach (var item in metadata.Items)
+        {
+            extended |= item.Facts.HasAmountVariants || item.Facts.HasStackOffset || item.Facts.HasField || item.Facts.HasFieldReplacement;
+            variants = checked(variants + (item.Facts.AmountVariants?.Entries.Length ?? 0));
+        }
+        if (variants > MaxRows) throw new InvalidDataException("render items: variant file cap");
+        int stride = extended ? 28 : 8, at = 0;
+        var rows = new byte[metadata.Items.Length * stride];
+        var arrays = new byte[variants * 4];
         for (int i = 0; i < metadata.Items.Length; i++)
         {
             var item = metadata.Items[i];
-            var row = rows.AsSpan(i * 8, 8);
+            var row = rows.AsSpan(i * stride, stride);
             BinaryPrimitives.WriteUInt16LittleEndian(row, item.Graphic);
             BinaryPrimitives.WriteUInt16LittleEndian(row[2..], (ushort)item.Facts.Fields);
             row[4] = (byte)item.Facts.MountMode; row[5] = unchecked((byte)item.Facts.RiderOffsetY);
             BinaryPrimitives.WriteUInt16LittleEndian(row[6..], item.Facts.Body);
+            if (extended)
+            {
+                row[20] = (byte)item.Facts.Field;
+                BinaryPrimitives.WriteUInt16LittleEndian(row[22..], item.Facts.FieldReplacement.Graphic);
+                BinaryPrimitives.WriteUInt16LittleEndian(row[24..], item.Facts.FieldReplacement.Hue);
+                BinaryPrimitives.WriteInt16LittleEndian(row[8..], item.Facts.StackOffset.X);
+                BinaryPrimitives.WriteInt16LittleEndian(row[10..], item.Facts.StackOffset.Y);
+                BinaryPrimitives.WriteUInt32LittleEndian(row[12..], (uint)at);
+                int count = item.Facts.AmountVariants?.Entries.Length ?? 0;
+                BinaryPrimitives.WriteUInt32LittleEndian(row[16..], (uint)count);
+                if (item.Facts.AmountVariants != null)
+                    foreach (var variant in item.Facts.AmountVariants.Entries)
+                    {
+                        BinaryPrimitives.WriteUInt16LittleEndian(arrays.AsSpan(at * 4), variant.Minimum);
+                        BinaryPrimitives.WriteUInt16LittleEndian(arrays.AsSpan(at * 4 + 2), variant.Graphic);
+                        at++;
+                    }
+            }
         }
-        return new(RenderMetadataFamily.Items, 1, 8, sourceSetSha256, rows, dependencies);
+        return new(RenderMetadataFamily.Items, (ushort)(extended ? 2 : 1), (uint)stride, sourceSetSha256, rows, dependencies, arrays);
     }
 
     public static RenderMetadata ReadItems(RenderMetadataTable table, Func<RenderDependencyKind, uint, string?>? resolve = null)
     {
-        if (table.Family != RenderMetadataFamily.Items || table.Schema != 1 || table.Stride != 8 || !table.Arrays.IsEmpty)
+        if (table.Family != RenderMetadataFamily.Items || (table.Schema is not (1 or 2)) || table.Stride != (table.Schema == 1 ? 8 : 28) ||
+            (table.Schema == 1 && !table.Arrays.IsEmpty) || table.Arrays.Length % 4 != 0 || table.Arrays.Length / 4 > MaxRows)
             throw new InvalidDataException("render items: unsupported layout");
         table.ValidateDependencies(resolve);
-        var rows = new RenderItemRecord[table.Rows.Length / 8];
+        var rows = new RenderItemRecord[table.Rows.Length / (int)table.Stride];
+        int at = 0;
         for (int i = 0; i < rows.Length; i++)
         {
-            var row = table.Rows.Slice(i * 8, 8);
+            var row = table.Rows.Slice(i * (int)table.Stride, (int)table.Stride);
             ushort graphic = BinaryPrimitives.ReadUInt16LittleEndian(row);
             if (i > 0 && rows[i - 1].Graphic >= graphic) throw new InvalidDataException("render items: unsorted/duplicate graphic");
-            rows[i] = new(graphic, new((ItemVisualFields)BinaryPrimitives.ReadUInt16LittleEndian(row[2..]),
-                (MountBodyMode)row[4], BinaryPrimitives.ReadUInt16LittleEndian(row[6..]), unchecked((sbyte)row[5])));
+            var facts = new ItemVisualFacts((ItemVisualFields)BinaryPrimitives.ReadUInt16LittleEndian(row[2..]),
+                (MountBodyMode)row[4], BinaryPrimitives.ReadUInt16LittleEndian(row[6..]), unchecked((sbyte)row[5]));
+            if (table.Schema == 1 && (facts.Fields & ~(ItemVisualFields.MountBody | ItemVisualFields.RiderOffsetY)) != 0)
+                throw new InvalidDataException("render items: schema 1 fields");
+            if (table.Schema == 2)
+            {
+                if (row[21] != 0 || BinaryPrimitives.ReadUInt16LittleEndian(row[26..]) != 0)
+                    throw new InvalidDataException("render items: reserved field payload");
+                facts = facts with { Field = (FieldVisualClass)row[20],
+                    FieldReplacement = new(BinaryPrimitives.ReadUInt16LittleEndian(row[22..]), BinaryPrimitives.ReadUInt16LittleEndian(row[24..])) };
+                uint start = BinaryPrimitives.ReadUInt32LittleEndian(row[12..]), count = BinaryPrimitives.ReadUInt32LittleEndian(row[16..]);
+                if (start != at || count > 65536 || count > (ulong)table.Arrays.Length / 4 - (uint)at || (!facts.HasAmountVariants && count != 0))
+                    throw new InvalidDataException("render items: variant range/unused payload");
+                var entries = new ItemAmountVariant[(int)count];
+                for (int j = 0; j < entries.Length; j++)
+                {
+                    var entry = table.Arrays.Slice(at++ * 4, 4);
+                    entries[j] = new(BinaryPrimitives.ReadUInt16LittleEndian(entry), BinaryPrimitives.ReadUInt16LittleEndian(entry[2..]));
+                }
+                facts = facts with { StackOffset = new(BinaryPrimitives.ReadInt16LittleEndian(row[8..]), BinaryPrimitives.ReadInt16LittleEndian(row[10..])),
+                    AmountVariants = facts.HasAmountVariants ? new ItemAmountVariants(entries) : null };
+            }
+            rows[i] = new(graphic, facts);
         }
+        if (at * 4 != table.Arrays.Length) throw new InvalidDataException("render items: unused variant array");
         return new(rows);
+    }
+
+    public static RenderMetadataTable DecodeItems(ReadOnlySpan<byte> bytes)
+    {
+        if (bytes.Length < HeaderBytes) throw new InvalidDataException("render items: header");
+        ushort schema = BinaryPrimitives.ReadUInt16LittleEndian(bytes[16..]);
+        if (schema is not (1 or 2)) throw new InvalidDataException("render items: unsupported schema");
+        return Decode(bytes, RenderMetadataFamily.Items, schema, schema == 1 ? 8U : 28U);
     }
 
     public static RenderMetadata LoadItems(string path, out string? reason, Func<RenderDependencyKind, uint, string?>? resolve = null)
@@ -152,7 +212,7 @@ public static class RenderMetadataFile
             if (stream.Length > MaxBytes) throw new InvalidDataException("render metadata: length cap");
             var bytes = new byte[(int)stream.Length];
             stream.ReadExactly(bytes);
-            return ReadItems(Decode(bytes, RenderMetadataFamily.Items, 1, 8), resolve);
+            return ReadItems(DecodeItems(bytes), resolve);
         }
         catch (FileNotFoundException) { return RenderMetadata.Empty; }
         catch (DirectoryNotFoundException) { return RenderMetadata.Empty; }

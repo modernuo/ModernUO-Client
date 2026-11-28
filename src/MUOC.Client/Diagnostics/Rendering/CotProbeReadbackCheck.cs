@@ -183,6 +183,7 @@ namespace MUOC.Game.Scenes
             private static bool CotReferenceBaked(GameObject obj, GameScene scene, byte opacity)
             {
                 if (obj is not Static st || (st.Hue & 0x4000) != 0) return false;
+                if (global::MUOC.Rendering.Diagnostics.RenderRoofMetadataCheck.ReferenceRequiresView(st)) return false;
                 var profile = ProfileManager.CurrentProfile;
                 int playerZ5 = scene._world.Player.Z + 5;
                 int graphic = SeasonManager.GetSeasonGraphic(scene._world.Season, st.OriginalGraphic);
@@ -190,10 +191,10 @@ namespace MUOC.Game.Scenes
                 var tileData = Client.Game.UO.FileManager.TileData.StaticData;
                 if ((uint)graphic >= (uint)tileData.Length || !Uo.Pack.TileDraw.Static(tileData[graphic].PackFlags, false)) return false;
                 if (!st.InChunkMesh && !CotSelectionCheck.ReferenceOpaqueSprite(opacity, CotReferenceSpectral(obj, scene),
-                    StaticFilters.IsTree(st.Graphic, out _), st.ItemData.IsFoliage, st.TransparentTest(playerZ5))) return false;
+                    StaticFilters.IsTree(st.Graphic, out _), st.ItemData.IsFoliage, global::MUOC.Rendering.Diagnostics.RenderRoofMetadataCheck.ReferenceTransparent(st, playerZ5))) return false;
                 if (profile.TreeToStumps && StaticFilters.IsTree(st.Graphic, out _)) return false;
                 if (st.ItemData.IsAnimated && (profile.AnimatedWaterEffect && st.ItemData.IsWet
-                    || Client.Game.UO.FileManager.Arts.GetEntry(st.Graphic + 0x4000).AnimOffset != 0)) return false;
+                    || MUOC.Game.Data.RenderAnimationPhase.For(st, st.Graphic).NeedsGpuReplacement)) return false;
                 return true;
             }
 
@@ -207,7 +208,7 @@ namespace MUOC.Game.Scenes
                 ushort graphic = obj.Graphic;
                 if (obj is Static) graphic = Static.DrawnGraphic(graphic, StaticFilters.IsTree(graphic, out _));
                 ref var entry = ref arts.GetEntry(graphic + 0x4000);
-                mappedGraphic = graphic + entry.AnimOffset;
+                mappedGraphic = graphic + MUOC.Game.Data.RenderAnimationPhase.For(obj, graphic).Offset;
                 int index = mappedGraphic + 0x4000;
                 if (!arts.Exists(index)) return false;
                 ref readonly var art = ref arts.PackSpriteEntries[index];

@@ -118,7 +118,7 @@ namespace MUOC.Game.Scenes
 
             ref StaticTiles data = ref staticData[obj.Graphic];
 
-            if (!data.IsLight || !LightEmitters.StaticDrawsNow(obj.Graphic, data.Layer) || !EdgeVisible(obj, ref data))
+            if (!LightEmitters.DrawsNow(obj, data.Layer, data.IsLight) || !EdgeVisible(obj, ref data))
             {
                 return false;
             }
@@ -141,7 +141,7 @@ namespace MUOC.Game.Scenes
             }
 
             ushort graphic = item.Graphic;
-            ushort displayed = item.DisplayedGraphicOf(graphic);
+            ushort displayed = item.WorldDisplayedGraphicOf(graphic);
 
             if ((uint)graphic >= (uint)staticData.Length)
             {
@@ -150,7 +150,7 @@ namespace MUOC.Game.Scenes
 
             ref StaticTiles data = ref staticData[graphic];
 
-            if (!(data.IsLight && LightEmitters.ItemDrawsNow(item.LightID) || displayed >= 0x3E02 && displayed <= 0x3E0B || displayed >= 0x3914 && displayed <= 0x3929))
+            if (!(LightEmitters.DrawsNow(item, item.LightID, data.IsLight || displayed >= 0x3E02 && displayed <= 0x3E0B || displayed >= 0x3914 && displayed <= 0x3929)))
             {
                 return false;
             }
@@ -170,7 +170,7 @@ namespace MUOC.Game.Scenes
 
         private bool EdgeVisible(GameObject obj, ref StaticTiles data)
         {
-            if (data.IsInternal || obj.Z >= _maxZ || _noDrawRoofs && data.IsRoof)
+            if (data.IsInternal || obj.Z >= _maxZ || _noDrawRoofs && RenderRoofFacts.IsRoof(obj, data.IsRoof))
             {
                 return false;
             }
@@ -182,7 +182,7 @@ namespace MUOC.Game.Scenes
                 CalculateObjectHeight(ref maxObjectZ, ref data);
             }
 
-            return ChunkLights.EdgeVisible(obj.Z, maxObjectZ, data.IsInternal, data.IsRoof, _noDrawRoofs, false, _maxZ, GPU_WALK_MAX_Z);
+            return ChunkLights.EdgeVisible(obj.Z, maxObjectZ, data.IsInternal, RenderRoofFacts.IsRoof(obj, data.IsRoof), _noDrawRoofs, false, _maxZ, GPU_WALK_MAX_Z);
         }
     }
 }

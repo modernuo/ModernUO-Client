@@ -60,33 +60,11 @@ namespace MUOC.Game
 
         /// <summary>Whether the select reads <see cref="Amount"/> or <see cref="Layer"/>: the coin graphic, the stack's second
         /// copy, the corpse (body, direction, human check). <see cref="ReadRecord"/> fills them only then.</summary>
-        public readonly bool UsesItemData => IsCoin || IsCorpse || !Multi && TileStackable;
+        public readonly bool UsesItemData => IsCoin || IsCorpse || !Multi && (TileStackable || ItemVisualRules.NeedsAmount(RenderFactResolver.Current, Graphic));
 
-        /// <summary>Item.DisplayedGraphic.</summary>
-        public readonly ushort DisplayedGraphic
-        {
-            get
-            {
-                if (IsCoin)
-                {
-                    if (Amount > 5)
-                    {
-                        return (ushort)(Graphic + 2);
-                    }
-
-                    if (Amount > 1)
-                    {
-                        return (ushort)(Graphic + 1);
-                    }
-                }
-                else if (Multi)
-                {
-                    return MultiGraphic;
-                }
-
-                return Graphic;
-            }
-        }
+        /// <summary>The world-only amount variant selection.</summary>
+        public readonly ushort DisplayedGraphic => ItemVisualRules.Resolve(RenderFactResolver.Current,
+            Graphic, Amount, Multi, MultiGraphic, TileStackable).Graphic;
 
         /// <summary>What <see cref="Gather"/> reads from the profile, the player and the world: the same for every item of a
         /// frame, so read once per frame (as MobileAnimationSystem's TakeHueFrame) instead of per drawn item.</summary>
@@ -186,7 +164,7 @@ namespace MUOC.Game
                 return;
             }
 
-            i.ReplaceFields = i.TileAnimated && f.FieldsReplaced;
+            i.ReplaceFields = f.FieldsReplaced && (i.TileAnimated || !i.Multi && ItemVisualRules.HasFieldAppearance(RenderFactResolver.Current, i.Graphic, i.DisplayedGraphic));
             i.SelectedContainer = i.TileContainer && SelectedObject.SelectedContainer == item;
             i.PlacementPreview = !SerialHelper.IsValid(i.Serial) && i.Multi && world.TargetManager.TargetingState == CursorTarget.MultiPlacement;
         }
@@ -297,6 +275,9 @@ namespace MUOC.Game
         private ILegacySpriteSource _legacySrc;
         private GpuSpriteTables _tables;
         private int _offsetX, _offsetY;
+        private RenderFactResolver _poseResolver;
+        internal RenderFactResolver? PoseResolverForTests { get; set; }
+        internal bool HasPoseGeometry { get; private set; }
 
         // clip-2 depth model (DepthModel.On at Run): the drawn item's tile, z and shape for its records (DynamicSprite.GeoTile,
         // corpses DynamicSprite.Geo); off, the records stay as before the switch existed
@@ -414,13 +395,16 @@ namespace MUOC.Game
             Light = false;
             SetsFlipped = false;
             HasArtPick = false;
+            HasPoseGeometry = false;
 
             if (item.Destroyed)
             {
                 return false;
             }
 
-            ushort displayed = item.DisplayedGraphic;
+            var resolver = PoseResolverForTests ?? RenderFactResolver.Current;
+            var visual = ItemVisualRules.Resolve(resolver, item.Graphic, item.Amount, item.Multi, item.MultiGraphic, item.TileStackable);
+            ushort displayed = visual.Graphic;
 
             if (item.TileLight || displayed >= 0x3E02 && displayed <= 0x3E0B || displayed >= 0x3914 && displayed <= 0x3929)
             {
@@ -440,6 +424,7 @@ namespace MUOC.Game
 
             if (item.IsCorpse)
             {
+                _poseResolver = PoseResolverForTests ?? RenderFactResolver.Current;
                 return EmitCorpse(in item, hasAnims, posX, posY - 3, ShaderHueTranslator.GetHueVector(0, false, alpha).Z, depth);
             }
 
@@ -461,14 +446,14 @@ namespace MUOC.Game
                 Hidden = item.Hidden
             };
 
-            ChooseHue(in hueInput, out ushort graphic, out ushort hue, out bool partial);
+            ChooseHue(in hueInput, resolver, out ushort graphic, out ushort hue, out bool partial);
 
             Vector3 hueVec = ShaderHueTranslator.GetHueVector(hue, partial, alpha);
             int objX = item.X;
 
-            if (!item.Multi && !item.IsCoin && item.Amount > 1 && item.TileStackable)
+            if (visual.Stack)
             {
-                Art(graphic, posX - 5, posY - 5, hueVec, depth, objX);
+                Art(in item, graphic, posX + visual.StackOffset.X, posY + visual.StackOffset.Y, hueVec, depth, objX);
             }
 
             // the house placement preview (a local multi item without a serial) is drawn half transparent
@@ -477,7 +462,7 @@ namespace MUOC.Game
                 hueVec.Z = 0.5f;
             }
 
-            Art(graphic, posX, posY, hueVec, depth, objX);
+            Art(in item, graphic, posX, posY, hueVec, depth, objX);
 
             return true;
         }
@@ -517,7 +502,7 @@ namespace MUOC.Game
             public ushort RawGraphic;    // Item.Graphic, which the field tests use
             public bool Partial;
             public bool OnGround;
-            public bool ReplaceFields;   // animated art and the Fields option is 2
+            public bool ReplaceFields;   // animated/authored field art and the Fields option is 2
             public bool SelectedContainer;
             public bool HighlightSelected;
             public bool OutOfRange;
@@ -531,6 +516,9 @@ namespace MUOC.Game
         /// <summary>ItemView.Draw's graphic, hue and partial-hue choice: field replacement and the selected container (ground
         /// items), then the first that applies of highlight, out of range, player dead gray, mouse selection and hidden.</summary>
         internal static void ChooseHue(in HueInput i, out ushort graphic, out ushort hue, out bool partial)
+            => ChooseHue(in i, RenderFactResolver.Current, out graphic, out hue, out partial);
+
+        internal static void ChooseHue(in HueInput i, in RenderFactResolver resolver, out ushort graphic, out ushort hue, out bool partial)
         {
             hue = i.Hue;
             graphic = i.Graphic;
@@ -540,32 +528,10 @@ namespace MUOC.Game
             {
                 if (i.ReplaceFields)
                 {
-                    ushort g = i.RawGraphic;
-
-                    if (StaticFilters.IsFireField(g))
+                    if (StaticFilters.FieldAppearance(resolver, i.RawGraphic, graphic, out var replacement, includeItemPresentation: !i.Multi))
                     {
-                        graphic = Constants.FIELD_REPLACE_GRAPHIC;
-                        hue = 0x0020;
-                    }
-                    else if (StaticFilters.IsParalyzeField(g))
-                    {
-                        graphic = Constants.FIELD_REPLACE_GRAPHIC;
-                        hue = 0x0058;
-                    }
-                    else if (StaticFilters.IsEnergyField(g))
-                    {
-                        graphic = Constants.FIELD_REPLACE_GRAPHIC;
-                        hue = 0x0070;
-                    }
-                    else if (StaticFilters.IsPoisonField(g))
-                    {
-                        graphic = Constants.FIELD_REPLACE_GRAPHIC;
-                        hue = 0x0044;
-                    }
-                    else if (StaticFilters.IsWallOfStone(g))
-                    {
-                        graphic = Constants.FIELD_REPLACE_GRAPHIC;
-                        hue = 0x038A;
+                        graphic = replacement.Graphic;
+                        hue = replacement.Hue;
                     }
                 }
 
@@ -714,8 +680,24 @@ namespace MUOC.Game
             }
 
             int anchorX = x, anchorY = y;
-            x -= flipped ? w - fe.CenterX : fe.CenterX;
-            y -= h + fe.CenterY;
+            // Corpse.def selection is independent of the live body alias. Equipment uses its draw alias.
+            var key = new PoseKey(anims.ResolveBody(graphic, !isEquip, out _), group,
+                (byte)(owner.Layer & 7), PoseKind.Corpse, animIndex);
+            var facts = _poseResolver.ResolvePose(in key).Facts;
+#if MUOC_DEVTOOLS
+            global::MUOC.Rendering.Diagnostics.RenderCorpseCheck.Begin();
+#endif
+            HasPoseGeometry |= (facts.Fields & (PoseVisualFields.Ground | PoseVisualFields.SliceProfile | PoseVisualFields.Invisible)) != 0;
+            if ((facts.Fields & PoseVisualFields.Invisible) != 0 && facts.Invisible)
+            {
+#if MUOC_DEVTOOLS
+                global::MUOC.Rendering.Diagnostics.RenderCorpseCheck.End(owner.Serial, _poseResolver, key, fe, new RenderPoint(anchorX, anchorY), flipped, depth);
+#endif
+                return;
+            }
+            var top = RenderProfileGeometry.TopLeft(in fe, new RenderPoint(x, y), flipped, in facts);
+            x = top.X;
+            y = top.Y;
 
             if (color == 0 && hasConv)
             {
@@ -775,6 +757,28 @@ namespace MUOC.Game
                 sprite.GeoZ = _geoZ;
             }
 
+            if ((facts.Fields & PoseVisualFields.SliceProfile) != 0)
+            {
+                var profile = _poseResolver.Metadata.Poses.Profiles.Find(facts.SliceProfile);
+                foreach (var authored in profile.Slices)
+                {
+                    var slice = RenderProfileGeometry.SourceSlice(authored, w,
+                        (facts.Mirrored & PoseVisualFields.SliceProfile) != 0, flipped);
+                    sprite.Y = y + slice.Top;
+                    sprite.SrcX = slice.Left;
+                    sprite.SrcW = slice.Right - slice.Left;
+                    sprite.SrcY = slice.Top;
+                    sprite.SrcH = slice.Bottom - slice.Top;
+                    sprite.Depth = depth + 1f + RenderProfileGeometry.DepthAdd(in slice);
+                    if (_geo) sprite.GeoAy = (short)Math.Clamp(anchorY - sprite.Y, short.MinValue, short.MaxValue);
+                    AddCorpse(in sprite);
+                }
+#if MUOC_DEVTOOLS
+                global::MUOC.Rendering.Diagnostics.RenderCorpseCheck.End(owner.Serial, _poseResolver, key, fe, new RenderPoint(anchorX, anchorY), flipped, depth);
+#endif
+                return;
+            }
+
             for (int i = 0; i < strips; i++)
             {
                 sprite.Y = y + srcY;
@@ -787,11 +791,22 @@ namespace MUOC.Game
                     sprite.GeoAy = (short)Math.Clamp(anchorY - sprite.Y, short.MinValue, short.MaxValue);
                 }
 
-                Add(in sprite);
+                AddCorpse(in sprite);
                 srcY += srcH;
                 srcH = remains;
                 remains -= srcH;
             }
+#if MUOC_DEVTOOLS
+            global::MUOC.Rendering.Diagnostics.RenderCorpseCheck.End(owner.Serial, _poseResolver, key, fe, new RenderPoint(anchorX, anchorY), flipped, depth);
+#endif
+        }
+
+        private void AddCorpse(in DynamicSprite sprite)
+        {
+#if MUOC_DEVTOOLS
+            global::MUOC.Rendering.Diagnostics.RenderCorpseCheck.Record(in sprite);
+#endif
+            Add(in sprite);
         }
 
         // SelectDraw's art draw (LegacySpriteResolve.Resolve + Draw of the art record): the client's source is called
@@ -811,11 +826,11 @@ namespace MUOC.Game
         }
 
         // View.DrawStaticAnimated (no shadow, not wet): the art graphic's record at (x, y) less the art entry's draw offset
-        private void Art(ushort graphic, int x, int y, Vector3 hue, float depth, int objX)
+        private void Art(in ItemSpriteInput item, ushort graphic, int x, int y, Vector3 hue, float depth, int objX)
         {
             ArtLoader arts = Arts;
             ref ArtEntry first = ref arts.GetEntry(graphic + 0x4000);
-            int animOffset = first.AnimOffset;
+            int animOffset = RenderAnimationPhase.ItemOffset(in item, graphic, arts);
             graphic = (ushort)(graphic + animOffset);
             uint idx = (uint)graphic + 0x4000;
             SpriteEntry[] sprites = arts.PackSpriteEntries;

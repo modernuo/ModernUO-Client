@@ -1,4 +1,4 @@
-﻿// SPDX-License-Identifier: BSD-2-Clause
+// SPDX-License-Identifier: BSD-2-Clause
 // Copyright (c) 2025, andreakarasho
 // Copyright (c) 2026, ModernUO Development Team
 
@@ -183,7 +183,7 @@ namespace MUOC.Game.Scenes
             ref StaticTiles itemData
         )
         {
-            if (obj.Z < _maxZ && itemData.IsFoliage)
+            if (obj.Z < _maxZ && IsRenderFoliage(obj,itemData.IsFoliage))
             {
                 FrameStats.Inc(FrameCounter.Foliage);
                 FramePhase bucket = FrameStats.Enter(FramePhase.WalkFoliage);
@@ -216,7 +216,7 @@ namespace MUOC.Game.Scenes
                         if (check)
                         {
                             index = FoliageIndex;
-                            IsFoliageUnion(obj.Graphic, obj.X, obj.Y, obj.Z);
+                            if (!ApplyRenderFoliageGroup(obj)) IsFoliageUnion(obj.Graphic, obj.X, obj.Y, obj.Z);
                         }
                     }
 
@@ -270,7 +270,7 @@ namespace MUOC.Game.Scenes
                     return false;
                 }
             }
-            else if (_noDrawRoofs && itemData.IsRoof)
+            else if (_noDrawRoofs && RenderRoofFacts.IsRoof(obj, itemData.IsRoof))
             {
                 if (step)
                 {
@@ -289,7 +289,7 @@ namespace MUOC.Game.Scenes
                     CalculateAlpha(ref obj.AlphaHue, 178, snap);
                 }
             }
-            else if (step && obj.AlphaHue != 0xFF && !itemData.IsFoliage)
+            else if (step && obj.AlphaHue != 0xFF && !IsRenderFoliage(obj,itemData.IsFoliage))
             {
                 CalculateAlpha(ref obj.AlphaHue, 0xFF, snap);
             }
@@ -555,7 +555,7 @@ namespace MUOC.Game.Scenes
 
                 // Objects above _maxZ (or hidden roofs) are fading out via ProcessAlpha:
                 // gradient CoT must not overwrite that alpha or they never disappear.
-                bool fadingOut = obj.Z >= _maxZ || (_noDrawRoofs && itemData.IsRoof);
+                bool fadingOut = obj.Z >= _maxZ || (_noDrawRoofs && RenderRoofFacts.IsRoof(obj, itemData.IsRoof));
 
                 if (cot && _cotGradientMode && !GpuGradientActive && !fadingOut)
                 {
@@ -565,6 +565,7 @@ namespace MUOC.Game.Scenes
                     return 0;
                 }
 
+                if (UseAuthoredShadowView(obj)) _renderLists.AddMeshShadow((Static)obj);
                 obj.DrawnFrame = _drawFrame;
                 bool culled = false;
 
@@ -599,7 +600,7 @@ namespace MUOC.Game.Scenes
             // Skip objects fading out via ProcessAlpha (above _maxZ / hidden roofs),
             // otherwise the gradient alpha overwrites the fade and they never disappear.
             if (_cotGradientMode && !GpuGradientActive && ProfileManager.CurrentProfile.UseCircleOfTransparency
-                && obj.Z < _maxZ && !(_noDrawRoofs && itemData.IsRoof)
+                && obj.Z < _maxZ && !(_noDrawRoofs && RenderRoofFacts.IsRoof(obj, itemData.IsRoof))
                 && obj.TransparentTest(_world.Player.Z + 5))
             {
                 obj.AlphaHue = GetGradientCotAlpha(obj);
@@ -608,14 +609,15 @@ namespace MUOC.Game.Scenes
                 return 0;
             }
 
+            // Keep canonical whole-object submission order; caster facts only change shadow emission.
             // hacky way to render shadows without z-fight
             bool isShadow =
                 ProfileManager.CurrentProfile.ShadowsEnabled
                 && ProfileManager.CurrentProfile.ShadowsStatics
                 && (
-                    StaticFilters.IsTree(obj.Graphic, out _)
+                    StaticFilters.IsTree(StaticRenderFacts.Original(obj), obj.Graphic, out _)
                     || itemData.IsFoliage
-                    || StaticFilters.IsRock(obj.Graphic)
+                    || StaticFilters.IsRock(StaticRenderFacts.Original(obj), obj.Graphic)
                 );
 
             PushToRenderQueue(obj, isShadow, allowSelection);
@@ -829,6 +831,15 @@ namespace MUOC.Game.Scenes
                     SelectedObject.Object = obj;
             }
         }
+
+        // Preserve opaque mesh submission order; the late queue carries only this caster's shadow.
+        private bool UseAuthoredShadowView(GameObject obj) => _gpuWorld == null && obj is Static &&
+            ProfileManager.CurrentProfile is { ShadowsEnabled: true, ShadowsStatics: true } &&
+            StaticRenderFacts.For(obj).ShadowCaster == Uo.Pack.StaticShadowCaster.ClassicSilhouette;
+
+        internal bool IsMeshShadowOnly(GameObject obj) => _renderLists?.IsMeshShadowOnly(obj) == true;
+
+        private int _staticShadowMargin;
 
         private void PushToRenderQueue(
             GameObject obj,
@@ -1091,7 +1102,7 @@ namespace MUOC.Game.Scenes
                         meshFadingOut = true;
                         meshAllowSelection = false;
                     }
-                    else if (_noDrawRoofs && meshItemData.IsRoof)
+                    else if (_noDrawRoofs && RenderRoofFacts.IsRoof(obj, meshItemData.IsRoof))
                     {
                         if (_alphaChanged && !CalculateAlpha(ref obj.AlphaHue, 0))
                             continue;
@@ -1151,6 +1162,7 @@ namespace MUOC.Game.Scenes
                         continue;
                     }
 
+                    if (UseAuthoredShadowView(obj)) _renderLists.AddMeshShadow((Static)obj);
                     obj.DrawnFrame = _drawFrame;
                     bool meshCulled = false;
 
@@ -1223,7 +1235,7 @@ namespace MUOC.Game.Scenes
                             // visual-due tracking: an animated static in the walk keeps the static animation clock due
                             _animatedArtInView |= itemData.IsAnimated;
 
-                            if (!IsFoliageVisibleAtSeason(ref itemData, _world.Season))
+                            if (!SeasonManager.IsVisible(Uo.Pack.GraphicKind.Static, staticc.OriginalGraphic, _world.Season, IsFoliageVisibleAtSeason(ref itemData, _world.Season)))
                             {
                                 continue;
                             }
@@ -1375,7 +1387,7 @@ namespace MUOC.Game.Scenes
                                 continue;
                             }
 
-                            _animatedArtInView |= itemData.IsAnimated;
+                            _animatedArtInView |= ItemVisualRules.Animated(item, itemData.IsAnimated);
 
                             if (
                                 isCorpse
@@ -1388,7 +1400,7 @@ namespace MUOC.Game.Scenes
                                 UpdateObjectHandles(item, useObjectHandles);
                             }
 
-                            if (!isMulti && !IsFoliageVisibleAtSeason(ref itemData, _world.Season))
+                            if (!isMulti && !SeasonManager.IsVisible(Uo.Pack.GraphicKind.Static, item.Graphic, _world.Season, IsFoliageVisibleAtSeason(ref itemData, _world.Season)))
                             {
                                 continue;
                             }
@@ -1426,7 +1438,10 @@ namespace MUOC.Game.Scenes
                                 continue;
                             }
 
-                            if (screenY < _minPixel.Y || screenY > _maxPixel.Y)
+                            bool corpseOutside = screenY < _minPixel.Y || screenY > _maxPixel.Y;
+                            if (corpseOutside && !isCorpse && ItemVisualRules.HasPresentation(item)) corpseOutside = false;
+                            if (corpseOutside && isCorpse && RenderCorpsePicking.TryVisibleInY(item, _minPixel.Y, _maxPixel.Y, out bool poseVisible)) corpseOutside = !poseVisible;
+                            if (corpseOutside)
                             {
                                 _walkCullY++;
                                 continue;
@@ -1560,7 +1575,10 @@ namespace MUOC.Game.Scenes
                 winGameScaledHeight = 0;
             }
 
-            int size = (int)(Math.Max(winGameWidth / 44f + 1, winGameHeight / 44f + 1) * zoom);
+            int shadowMargin = StaticShadowCulling.Margin(RenderFactResolver.Current, Client.Game.UO.FileManager.Arts);
+            if (_staticShadowMargin != shadowMargin) UpdateDrawPosition = true;
+            _staticShadowMargin = shadowMargin;
+            int size = (int)(Math.Max(winGameWidth / 44f + 1, winGameHeight / 44f + 1) * zoom) + (shadowMargin + 21) / 22;
             // view_margin (sprite margin): the walk reaches the objects whose art reaches the view from beside it
             _vmSprites = ViewMargin.Enabled;
             int artSide = 0, artUp = 0;
@@ -1647,6 +1665,11 @@ namespace MUOC.Game.Scenes
                 _maxPixel.Y += artUp;
             }
 
+            _minPixel.X -= shadowMargin;
+            _minPixel.Y -= shadowMargin;
+            _maxPixel.X += shadowMargin;
+            _maxPixel.Y += shadowMargin;
+
             _offset.X = winDrawOffsetX;
             _offset.Y = winDrawOffsetY;
             Camera.SetWorldOffset(_offset.X, _offset.Y);
@@ -1669,7 +1692,7 @@ namespace MUOC.Game.Scenes
 
             ViewMargin.ChunkRect(_viewMinPixel.X, _viewMinPixel.Y, _viewMaxPixel.X, _viewMaxPixel.Y, chunk.StaticOverLeft, chunk.StaticOverRight,
                 chunk.StaticOverUp, out float minX, out float minY, out float maxX, out float maxY);
-            FillDiamond.Bounds b = FillDiamond.Compute(_offset.X, _offset.Y, new Vector2(minX, minY), new Vector2(maxX, maxY), false, default, 0);
+            FillDiamond.Bounds b = FillDiamond.Compute(_offset.X, _offset.Y, new Vector2(minX - _staticShadowMargin, minY - _staticShadowMargin), new Vector2(maxX + _staticShadowMargin, maxY + _staticShadowMargin), false, default, 0);
 
             return MarginBodyTiles(chunk, chunkX, chunkY, inWalk, FillDiamond.ChunkMask(chunkX, chunkY, in b));
         }

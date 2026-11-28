@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Text;
+using MUOC.UnitTests.TestSupport;
 using MUOC.Assets;
 using MUOC.Game;
 using MUOC.Game.UI.Controls;
@@ -202,9 +203,10 @@ namespace MUOC.UnitTests.Game.GameObjects
                 new Label(Specs[0].Text, true, 0x0481, style: FontStyle.BlackBorder).Dispose();
             }
 
-            long before = GC.GetAllocatedBytesForCurrentThread();
-            new Label(Specs[0].Text, true, 0x0481, style: FontStyle.BlackBorder).Dispose();
-            long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+            long bytes = AllocationAssert.AtMost((500) - 1, () =>
+            {
+                new Label(Specs[0].Text, true, 0x0481, style: FontStyle.BlackBorder).Dispose();
+            });
 
             bytes.Should().BeLessThan(500, "only the control itself");
         }

@@ -18,18 +18,48 @@ public class RenderStaticJsonTests
     }
 
     [Fact]
-    public void All_graphics_match_frozen_classification_fields_colors_and_tree_rules()
+    public void Seed_Emits_No_Class_Tree_Closure_Derivable_From_T03_Rows_And_Seasons()
     {
-        var table = RenderStaticFile.Read(RenderStaticJson.Parse(RenderStaticJson.Export(RenderStaticSeed.Statics())));
+        const StaticVisualFields membership = StaticVisualFields.Classification | StaticVisualFields.Tree;
+        var t03 = FrozenT03Rows().ToDictionary(r => r.Graphic);
+        var reconstructed = new Dictionary<ushort, RenderStaticRecord>(t03);
+        foreach (string row in FrozenStaticLists.Seasons.Split('\n'))
+        {
+            string[] columns = row.Trim().Split(',');
+            if (columns[1] != "static") continue;
+            ushort target = columns[3].StartsWith("0x")
+                ? Convert.ToUInt16(columns[3][2..], 16) : ushort.Parse(columns[3]);
+            var prior = reconstructed.GetValueOrDefault(target, new(target, RenderContext.World, default));
+            reconstructed[target] = prior with { Facts = prior.Facts with { Fields = prior.Facts.Fields | membership } };
+        }
+        // The rejected closure is entirely reconstructible, including its None-only rows.
+        Assert.Equal(31, reconstructed.Keys.Except(t03.Keys).Count());
+        Assert.Equal(52, reconstructed.Count(r => !t03.TryGetValue(r.Key, out var prior) || prior != r.Value));
+        var expected = new RenderStaticTable(reconstructed.Values.Select(r => r with
+        {
+            Facts = r.Facts with { Fields = r.Facts.Fields & ~membership, Classification = 0, Tree = 0 }
+        }).Where(r => r.Facts.Fields != 0));
+        var actual = RenderStaticFile.Read(RenderStaticJson.Parse(RenderStaticJson.Export(RenderStaticSeed.Statics())));
+        Assert.Equal(expected.Rows.ToArray(), actual.Rows.ToArray());
+        Assert.All(actual.Rows.ToArray(), r =>
+        {
+            Assert.Equal(StaticVisualFields.None, (r.Facts.Fields | r.Facts.ClearFields) & membership);
+            Assert.NotEqual(StaticVisualFields.None, r.Facts.Fields);
+        });
+    }
+
+    // Rebuild the pre-fix T03 rows from the independent pre-migration fixtures.
+    private static RenderStaticRecord[] FrozenT03Rows()
+    {
         var chairs = new Dictionary<ushort, ChairVisual>();
         foreach (string row in FrozenStaticLists.Chairs.Split('\n'))
         {
             string[] c = row.Trim().Split(',');
             chairs.Add(Convert.ToUInt16(c[0][2..],16), new(sbyte.Parse(c[1]),sbyte.Parse(c[2]),sbyte.Parse(c[3]),sbyte.Parse(c[4]),sbyte.Parse(c[5]),sbyte.Parse(c[6]),bool.Parse(c[7])));
         }
+        var rows = new List<RenderStaticRecord>();
         for (int g = 0; g <= ushort.MaxValue; g++)
         {
-            var f = table.Find((ushort)g, RenderContext.World);
             StaticClassification classification = 0;
             if (g >= 0x053B && g <= 0x0553 && g != 0x0550) classification |= StaticClassification.Cave;
             if (FrozenStaticLists.Vegetation.Contains((ushort)g)) classification |= StaticClassification.PassableVegetation;
@@ -48,9 +78,9 @@ public class RenderStaticJsonTests
             if (color) expected = expected with { Fields = expected.Fields | StaticVisualFields.LightColor, LightColor = new(value, hue) };
             bool forced = g >= 0x3E02 && g <= 0x3E0B || g >= 0x3914 && g <= 0x3929 || g == 0x0B1D;
             if (forced) expected = expected with { Fields = expected.Fields | StaticVisualFields.LightShape, LightShape = 2 };
-            Assert.Equal(expected, f);
-            Assert.Equal(default, table.Find((ushort)g, RenderContext.Effect));
+            if (expected.Fields != 0) rows.Add(new((ushort)g, RenderContext.World, expected));
         }
+        return rows.ToArray();
     }
 
     [Theory]
@@ -58,15 +88,16 @@ public class RenderStaticJsonTests
     [InlineData(0x0C83, true, false, false)]
     [InlineData(0x12B6, false, true, false)]
     [InlineData(0x12B6, true, false, true)]
-    public void Candidate_policies_preserve_legacy_passability_routing(int graphic, bool impassable, bool legacyVegetation, bool legacyTree)
+    public void Authored_candidate_policies_preserve_legacy_passability_routing(int graphic, bool impassable, bool legacyVegetation, bool legacyTree)
     {
-        var table = RenderStaticFile.Read(RenderStaticJson.Parse(RenderStaticJson.Export(RenderStaticSeed.Statics())));
+        string tree = graphic == 0x12B6 ? "impassablePlain" : "none";
+        var table = RenderStaticFile.Read(RenderStaticJson.Parse($$"""{"renderMetadata":1,"kind":"statics","records":[{"graphic":{{graphic}},"classification":"passableVegetation","tree":"{{tree}}"}]}""", RenderStaticSeed.Statics()));
         var facts = table.Find((ushort)graphic, RenderContext.World);
         Assert.Equal(legacyVegetation, IsVegetation(facts, impassable));
         Assert.Equal(legacyTree, impassable && facts.Tree is TreePresentation.ImpassablePlain or TreePresentation.ImpassableHatched);
     }
 
-    // T04 combines these semantic policies with canonical flags; T03 must preserve the distinction on the wire.
+    // Actual shard policies remain authored fields and retain conditional passability on the wire.
     private static bool IsVegetation(StaticVisualFacts facts, bool impassable) =>
         (facts.Classification & StaticClassification.Vegetation) != 0 ||
         !impassable && ((facts.Classification & StaticClassification.PassableVegetation) != 0 ||

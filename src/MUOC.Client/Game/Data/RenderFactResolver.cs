@@ -33,6 +33,8 @@ namespace MUOC.Game.Data
         }
 
         public static RenderFactResolver FromPack(PackAssets pack, bool enabled) => new(pack?.RenderMetadata, enabled, pack);
+        internal RenderFactResolver WithEnabled(bool enabled) => new(Metadata, enabled, Identity);
+
         public static RenderFactResolver Current => FromPack(
             Client.Game?.UO?.FileManager?.Pack, Settings.GlobalSettings?.RenderMetadata ?? false);
 
@@ -102,6 +104,67 @@ namespace MUOC.Game.Data
 
         public bool IsMounted(uint serial, ushort graphic, ushort animId) =>
             serial != 0 && graphic != 0x3E96 && MountTable.MountBody(graphic, animId) != ushort.MaxValue;
+
+        // Classification precedes action selection: only body-wide Live facts participate.
+        internal PoseVisualFacts BodyCapabilities(ushort body) => Enabled ? Metadata.Poses.ResolveBody(body, PoseKind.Live) : default;
+
+        internal bool HasVisualSelectionFacts(ushort body, in AnimGroupInput input) => Enabled &&
+            ((BodyCapabilities(body).Fields & (PoseVisualFields.VisualBodyKind | PoseVisualFields.GhostTarget)) != 0 ||
+             input.Hand1.Present && (BodyCapabilities(input.Hand1.AnimId).Fields & PoseVisualFields.ActionProfile) != 0 ||
+             input.Hand2.Present && (BodyCapabilities(input.Hand2.AnimId).Fields & PoseVisualFields.ActionProfile) != 0);
+
+        public bool VisualHuman(ushort body, bool? fallback = null)
+        {
+            var f = BodyCapabilities(body);
+            bool value = (f.Fields & PoseVisualFields.VisualBodyKind) != 0 ? f.VisualBodyKind != VisualBodyKind.Other : fallback ?? AnimationRules.IsHumanBody(body);
+#if MUOC_DEVTOOLS
+            global::MUOC.Rendering.Diagnostics.RenderCapabilityCheck.Observe(Enabled, body, f, 0, value ? 1 : 0);
+#endif
+            return value;
+        }
+
+        public bool VisualGargoyle(ushort body, bool cv7000)
+        {
+            var f = BodyCapabilities(body);
+            bool value = cv7000 && ((f.Fields & PoseVisualFields.VisualBodyKind) != 0 ? f.VisualBodyKind == VisualBodyKind.Gargoyle : AnimationRules.IsGargoyleDrawBody(body, true));
+#if MUOC_DEVTOOLS
+            global::MUOC.Rendering.Diagnostics.RenderCapabilityCheck.Observe(Enabled, body, f, cv7000 ? 1 : 2, value ? 1 : 0);
+#endif
+            return value;
+        }
+
+        public ushort VisualAnimationBody(ushort body) => VisualAnimationBody(body, AnimationRules.BodyForAnimation(body));
+
+        public ushort VisualAnimationBody(ushort body, ushort fallback)
+        {
+            var f = BodyCapabilities(body);
+            ushort value = (f.Fields & PoseVisualFields.GhostTarget) != 0 ? f.GhostTarget : fallback;
+#if MUOC_DEVTOOLS
+            global::MUOC.Rendering.Diagnostics.RenderCapabilityCheck.Observe(Enabled, body, f, 3, value);
+#endif
+            return value;
+        }
+
+        public MUOC.Ecs.AnimStateFlags VisualBodyFlags(ushort body, MUOC.Ecs.AnimStateFlags flags, bool cv7000)
+        {
+            var f = BodyCapabilities(body);
+            if ((f.Fields & PoseVisualFields.VisualBodyKind) == 0) return flags;
+            const MUOC.Ecs.AnimStateFlags mask = MUOC.Ecs.AnimStateFlags.Human | MUOC.Ecs.AnimStateFlags.GargoyleBody;
+            flags &= ~mask;
+            if (VisualHuman(body)) flags |= MUOC.Ecs.AnimStateFlags.Human;
+            if (VisualGargoyle(body, cv7000)) flags |= MUOC.Ecs.AnimStateFlags.GargoyleBody;
+            return flags;
+        }
+
+        public WeaponActionClass WeaponClass(ushort body)
+        {
+            var f = BodyCapabilities(body);
+            var value = (f.Fields & PoseVisualFields.ActionProfile) != 0 ? Metadata.Poses.Profiles.Find(f.ActionProfile).WeaponClass.Value : AnimationGroupRules.LegacyWeaponClass(body);
+#if MUOC_DEVTOOLS
+            global::MUOC.Rendering.Diagnostics.RenderCapabilityCheck.ObserveWeapon(Enabled, body, (f.Fields & PoseVisualFields.ActionProfile) != 0, value);
+#endif
+            return value;
+        }
 
         public ResolvedPose ResolvePose(in PoseKey key) => new(key, Enabled ? Metadata.ResolvePose(in key) : default);
         public ResolvedStatic ResolveStatic(ushort originalGraphic, ushort drawnGraphic, in PlacementKey placement) =>

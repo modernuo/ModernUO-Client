@@ -13,6 +13,25 @@ namespace MUOC.Game.Data
     {
         public static Dictionary<ushort, SittingInfoData> Table = new Dictionary<ushort, SittingInfoData>();
 
+        internal static bool TryGet(ushort graphic, in RenderFactResolver resolver, out SittingInfoData data)
+            => TryGetVisual(graphic, graphic, in resolver, out data);
+
+        internal static bool TryGetVisual(ushort original, ushort drawn, in RenderFactResolver resolver, out SittingInfoData data)
+        {
+            var facts = resolver.ResolveStatic(original, drawn, default).Facts;
+            if (facts.Has(Uo.Pack.StaticVisualFields.Chair))
+            {
+                var chair = facts.Chair;
+                // The look cache keeps the row supplying Chair, not the seasonal replacement's unrelated fields.
+                ushort source = resolver.Metadata.Statics.Find(drawn, Uo.Pack.RenderContext.World).Has(Uo.Pack.StaticVisualFields.Chair)
+                    ? drawn : original;
+                data = new SittingInfoData(source, chair.Direction1, chair.Direction2, chair.Direction3, chair.Direction4,
+                    chair.OffsetY, chair.MirrorOffsetY, chair.DrawBack);
+                return true;
+            }
+            return Table.TryGetValue(drawn, out data);
+        }
+
         public static void Load()
         {
             string path = Path.Combine(CUOEnviroment.ExecutablePath, "Data", "Client");

@@ -33,7 +33,9 @@ namespace MUOC.Game
 
         /// <summary>Art the pack has no pixels for: drawn with Arts.GetArt's placeholder; X/Y are the
         /// position before the art's draw offset, which comes from the placeholder's size.</summary>
-        MissingArt = 16
+        MissingArt = 16,
+
+        AuthoredSeat = 32
     }
 
     /// <summary>
@@ -68,6 +70,8 @@ namespace MUOC.Game
 
         /// <summary>Animation: the source rows [SrcY, SrcY + SrcH). Art: 0 and the sprite's height.</summary>
         public int SrcY, SrcH;
+        // Zero width retains the historical full-frame strip.
+        public int SrcX, SrcW;
 
         /// <summary>The batcher's hue vector (ShaderHueTranslator): X the hue row, Y the hue mode (none, hued, partial,
         /// effect, spectral, shadow), Z the alpha (above 1: alpha + 1 with the circle-of-transparency bit).</summary>
@@ -152,7 +156,7 @@ namespace MUOC.Game
             }
 
             int before = count;
-            WriteFrame(in t, ref buffer, ref count, s.Id, s.X + offsetX, s.Y + offsetY, s.SrcY, s.SrcH, s.Hue, flip, s.Depth, s.ObjX, s.Rank);
+            WriteFrame(in t, ref buffer, ref count, s.Id, s.X + offsetX, s.Y + offsetY, s.SrcY, s.SrcH, s.Hue, flip, s.Depth, s.ObjX, s.Rank, s.SrcX, s.SrcW);
 
             // clip-2 depth model: every instance of a mobile layer carries the composite's anchor (read only by the geometric
             // pipelines; the key path ignores it). Not shadows (sheared, translucent) or seated sections (Corners in use).
@@ -273,7 +277,7 @@ namespace MUOC.Game
         /// at target pixel (px, py) (screen position plus the draw offset), appended to <paramref name="buffer"/>.
         /// </summary>
         internal static void WriteFrame(in GpuSpriteTables t, ref SpriteInstance[] buffer, ref int count, uint index, int px, int py, int srcY, int srcH,
-            Vector3 hue, bool flip, float depth, int objX, int rank)
+            Vector3 hue, bool flip, float depth, int objX, int rank, int srcX = 0, int srcW = 0)
         {
             float alpha = hue.Z > 1f ? hue.Z - 1f : hue.Z;
 
@@ -303,8 +307,8 @@ namespace MUOC.Game
                 palette = t.FramePalette[index];
             }
 
-            int rx0 = 0, ry0 = srcY;
-            int rx1 = sp.OrigW, ry1 = srcY + srcH;
+            int rx0 = srcX, ry0 = srcY;
+            int rx1 = srcW == 0 ? sp.OrigW : srcX + srcW, ry1 = srcY + srcH;
             int ix0 = Math.Max(rx0, sp.TrimX), iy0 = Math.Max(ry0, sp.TrimY);
             int ix1 = Math.Min(rx1, sp.TrimX + sp.W), iy1 = Math.Min(ry1, sp.TrimY + sp.H);
 
@@ -314,7 +318,7 @@ namespace MUOC.Game
             }
 
             int w = ix1 - ix0, h = iy1 - iy0;
-            int dx = flip ? rx1 - ix1 : ix0 - rx0;
+            int dx = flip ? sp.OrigW - ix1 : ix0;
             int dy = iy0 - ry0;
             int x, y;
 

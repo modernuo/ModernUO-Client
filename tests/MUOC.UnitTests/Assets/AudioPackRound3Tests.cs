@@ -5,6 +5,7 @@ using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using MUOC.UnitTests.TestSupport;
 using MUOC.Game.Managers;
 using MUOC.IO.Audio;
 using FluentAssertions;
@@ -114,12 +115,18 @@ namespace MUOC.UnitTests.Assets
                 return fm.Sounds.TryGetSound(0, out byte[] d, out string n) ? (d, n) : (null, null);
             }
 
-            long before = GC.GetAllocatedBytesForCurrentThread();
-            var (data, _) = AudioImport.ExpectedClientSound(
-                loose,
-                GrowThenAsk,
-                () => fm.Sounds.TryGetArchiveSound(0, out byte[] d, out string n) ? (d, n) : (null, null));
-            (GC.GetAllocatedBytesForCurrentThread() - before).Should().BeLessThan(8 << 20, "the 65 MiB file is never allocated");
+            byte[] data = null;
+            AllocationAssert.AtMost((8 << 20) - 1, () =>
+            {
+                (data, _) = AudioImport.ExpectedClientSound(loose, GrowThenAsk,
+                    () => fm.Sounds.TryGetArchiveSound(0, out byte[] d, out string n) ? (d, n) : (null, null));
+            }, setup: () =>
+            {
+                // Each attempt must race growth after admission, rather than reject an already oversized file.
+                fm.Sounds.ClearResources();
+                File.WriteAllBytes(loose, Wav(22050, 1, 16, Pcm(90, 92)));
+                fm.Sounds.Load();
+            });
             data.Should().Equal(arch, "the enlarged file is refused and the archive answers");
 
             // within the cap it still reads as before (the parsing is unchanged)
@@ -174,9 +181,15 @@ namespace MUOC.UnitTests.Assets
             probed.Should().Be(128 * K);
             GrowDataChunk(five, 128 * K + 8 + 256 * K);
 
-            long before = GC.GetAllocatedBytesForCurrentThread();
-            cache.Get(5).Should().BeNull("the file is larger than its admitted size: not this play");
-            (GC.GetAllocatedBytesForCurrentThread() - before).Should().BeLessThan(128 * K, "nothing is read past the cap");
+            AllocationAssert.AtMost(128 * K - 1, () =>
+                cache.Get(5).Should().BeNull("the file is larger than its admitted size: not this play"), setup: () =>
+            {
+                // Recreate the probed-small, grown-before-read source on every attempt.
+                File.WriteAllBytes(five, WavWithJunk(Pcm(128 * K, 105), 256 * K));
+                loader.LoadOurs();
+                loader.TryGetSoundSource(5, out _, out _).Should().BeTrue();
+                GrowDataChunk(five, 128 * K + 8 + 256 * K);
+            });
             cache.Evictions.Should().Be(0, "a refused request evicts nothing");
             cache.Bytes.Should().Be(1984 * K);
 
@@ -204,9 +217,14 @@ namespace MUOC.UnitTests.Assets
             long evictions = cache.Evictions;
             long held = cache.Bytes;
 
-            before = GC.GetAllocatedBytesForCurrentThread();
-            cache.Get(6).Should().BeNull();
-            (GC.GetAllocatedBytesForCurrentThread() - before).Should().BeLessThan(256 * K, "the 512 KiB record is not read");
+            AllocationAssert.AtMost(256 * K - 1, () => cache.Get(6).Should().BeNull(), setup: () =>
+            {
+                File.WriteAllBytes(six, Wav(22050, 1, 16, Pcm(64 * K, 106)));
+                loader.LoadOurs();
+                loader.TryGetSoundSource(6, out _, out _).Should().BeTrue();
+                File.WriteAllBytes(six, bad);
+                File.SetLastWriteTimeUtc(six, written);
+            });
             cache.Evictions.Should().Be(evictions);
             cache.Bytes.Should().Be(held);
 

@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using MUOC.UnitTests.TestSupport;
 using MUOC.Assets;
 using MUOC.Configuration;
 using MUOC.Ecs;
@@ -28,7 +29,7 @@ namespace MUOC.UnitTests.Game.Scenes;
 // Key-mode contract, P2/P3/P6. Only asset residency is synthetic: Select and both resolvers are production code.
 // The fragment probe below transcribes the key shaders and pass state, without requiring a graphics device.
 [Collection(nameof(DepthModelSwitchCollection))]
-public sealed class GpuLegacyDepthParityTests : IDisposable
+public sealed partial class GpuLegacyDepthParityTests : IDisposable
 {
     private readonly ITestOutputHelper _output;
     private readonly bool? _previous = DepthModel.OverrideForTests;
@@ -1167,9 +1168,13 @@ public sealed class GpuLegacyDepthParityTests : IDisposable
             RenderLists.DrawWorldEffectsAndTransparency(batcher, effects, late, sbyte.MaxValue);
         }
         capture.States.Clear(); capture.Depths.Clear(); capture.Modes.Clear(); capture.Hues.Clear(); capture.Positions.Clear(); capture.GeoMarks.Clear();
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        RenderLists.DrawWorldEffectsAndTransparency(batcher, effects, late, sbyte.MaxValue);
-        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        long allocated = AllocationAssert.AtMost(0, () =>
+        {
+            RenderLists.DrawWorldEffectsAndTransparency(batcher, effects, late, sbyte.MaxValue);
+        }, setup: () =>
+        {
+            capture.States.Clear(); capture.Depths.Clear(); capture.Modes.Clear(); capture.Hues.Clear(); capture.Positions.Clear(); capture.GeoMarks.Clear();
+        });
         Assert.Equal(11000, capture.States.Count);
         Assert.Equal(10000, capture.States.Count(s => s.DepthBufferWriteEnable));
         Assert.Equal(1000, capture.States.Count(s => !s.DepthBufferWriteEnable));

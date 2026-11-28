@@ -40,6 +40,7 @@ public sealed class PackSet
     /// replacement's sprite and tiledata but keeps the original graphic in the object key, so overrides still match. Set
     /// it through <see cref="WorldRenderer.SetStaticRemap"/>, which rebakes the chunks.</summary>
     public ushort[] StaticRemap;
+    public StaticBakeFacts StaticFacts;
     /// <summary>Bake a <see cref="SpriteInstance.LightWobble"/> copy of each wet flat land tile (the host's animated water).
     /// Set it through <see cref="WorldRenderer.SetWaterWobble"/>, which rebakes the chunks. Not copied by <see cref="WithFacet"/>.</summary>
     public bool WaterWobble;
@@ -184,6 +185,7 @@ public sealed class PackSet
         RenderMetadata = o.RenderMetadata;
         Root = o.Root; Sprites = o.Sprites; Texmaps = o.Texmaps; Land = o.Land; Statics = o.Statics; HueCount = o.HueCount; Hues = o.Hues; StaticNoCot = o.StaticNoCot; LandRemap = o.LandRemap;
         StaticRemap = o.StaticRemap;
+        StaticFacts = o.StaticFacts;
         PagePaths = o.PagePaths; TexPageBase = o.TexPageBase; Format = o.Format; PageSize = o.PageSize; PageMips = o.PageMips;
         AnimBodies = o.AnimBodies; AnimDirs = o.AnimDirs; AnimFrames = o.AnimFrames; AnimDir = o.AnimDir; AnimPageBase = o.AnimPageBase;
         AnimIndexed = o.AnimIndexed; AnimPagePaths = o.AnimPagePaths; AnimFormat = o.AnimFormat; AnimPageSize = o.AnimPageSize;

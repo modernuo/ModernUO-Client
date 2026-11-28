@@ -164,13 +164,14 @@ namespace MUOC.Game.Scenes
                     }
                     else if (st.InChunkMesh)
                     {
-                        // meshed statics are never trees, foliage or animated (ChunkMesh) and draw without shadows
+                        // Authored casters still need their shadow-only view beside the baked opaque quad.
                         if (st.Graphic != GpuBakedGraphic(st) || GpuNeedsStaticView(st))
                         {
                             GpuReplaceStatic(st);
                         }
                         else
                         {
+                            CollectGpuStaticShadow(st, false);
                             GpuStaticOverride(st);
                         }
                     }
@@ -199,7 +200,7 @@ namespace MUOC.Game.Scenes
             // tiles far beside the view: nothing of theirs reaches it (and the fill never touched them)
             int sx = (obj.X - obj.Y) * 22 - _offset.X - 22;
 
-            if (sx < _gpuView.Left - GPU_WIDE_ART || sx > _gpuView.Right + GPU_WIDE_ART)
+            if (sx < _gpuView.Left - GPU_WIDE_ART - _staticShadowMargin || sx > _gpuView.Right + GPU_WIDE_ART + _staticShadowMargin)
             {
                 return;
             }
@@ -222,7 +223,7 @@ namespace MUOC.Game.Scenes
                         _gpuWorld.LandOverride(land.X, land.Y, 255, true, 0);
                     }
                 }
-                else if (obj is Static st && !GpuStaticZHidden(st) && GpuStaticVisible(st))
+                else if (obj is Static st && (RenderRoofFacts.RequiresView(st) || !GpuStaticZHidden(st)) && GpuStaticVisible(st))
                 {
                     _gpuWorld.StaticOverride(st, 255, true, 0);
                 }
@@ -233,7 +234,7 @@ namespace MUOC.Game.Scenes
         private void CollectGpuStatic(Static st)
         {
             ushort graphic = st.Graphic;
-            byte kind = GpuGraphicKind(graphic);
+            byte kind = GpuGraphicKind(st.OriginalGraphic, graphic);
 
             // The baked sprite is the pack's original graphic: seasons, animated statics and stumps draw another one.
             if (
@@ -241,7 +242,7 @@ namespace MUOC.Game.Scenes
                 || (st.Hue & 0x4000) != 0 && GpuGradientEligible(st)
                 // drawn but not baked (gargoyle-only statics such as 0x5683): every frame, including offset 0
                 || GpuNeedsStaticView(st)
-                || st.ItemData.IsAnimated && Client.Game.UO.FileManager.Arts.GetEntry(graphic + 0x4000).AnimOffset != 0
+                || st.ItemData.IsAnimated && RenderAnimationPhase.For(st, graphic).NeedsGpuReplacement
                 || _gpuStumps && (kind & GPU_KIND_TREE) != 0
                 // animated water: Legacy keeps animated statics out of its chunk mesh, so their view draws the scaled
                 // water copy on every frame, including frames whose animation offset is 0 (the baked graphic)
@@ -253,13 +254,17 @@ namespace MUOC.Game.Scenes
                 return;
             }
 
-            if (_gpuStaticShadows && ((kind & (GPU_KIND_TREE | GPU_KIND_ROCK)) != 0 || st.ItemData.IsFoliage))
+            CollectGpuStaticShadow(st, (kind & (GPU_KIND_TREE | GPU_KIND_ROCK)) != 0 || st.ItemData.IsFoliage);
+            GpuStaticOverride(st);
+        }
+
+        private void CollectGpuStaticShadow(Static st, bool canonical)
+        {
+            if (_gpuStaticShadows && RenderProfileGeometry.CastsClassicShadow(StaticRenderFacts.For(st).ShadowCaster, canonical))
             {
                 _gpuStatics.Add(st);
                 _gpuStaticsShadowOnly.Add(true);
             }
-
-            GpuStaticOverride(st);
         }
 
         private void GpuReplaceStatic(Static st)
@@ -300,24 +305,13 @@ namespace MUOC.Game.Scenes
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private bool GpuStaticZHidden(Static st)
         {
-            return st.Z >= _maxZ || _noDrawRoofs && Client.Game.UO.FileManager.TileData.StaticData[GpuBakedGraphic(st)].IsRoof;
+            return st.Z >= _maxZ || _noDrawRoofs && RenderRoofFacts.IsRoof(st, Client.Game.UO.FileManager.TileData.StaticData[GpuBakedGraphic(st)].IsRoof);
         }
 
         private const byte GPU_KIND_KNOWN = 1, GPU_KIND_TREE = 2, GPU_KIND_ROCK = 4;
-        private static readonly byte[] _gpuGraphicKinds = new byte[0x10000];
-
-        private static byte GpuGraphicKind(ushort graphic)
-        {
-            byte kind = _gpuGraphicKinds[graphic];
-
-            if (kind == 0)
-            {
-                kind = (byte)(GPU_KIND_KNOWN | (StaticFilters.IsTree(graphic, out _) ? GPU_KIND_TREE : 0) | (StaticFilters.IsRock(graphic) ? GPU_KIND_ROCK : 0));
-                _gpuGraphicKinds[graphic] = kind;
-            }
-
-            return kind;
-        }
+        private static byte GpuGraphicKind(ushort original, ushort graphic) => (byte)(GPU_KIND_KNOWN |
+            (StaticFilters.IsTree(original, graphic, out _) ? GPU_KIND_TREE : 0) |
+            (StaticFilters.IsRock(original, graphic) ? GPU_KIND_ROCK : 0));
 
         private void FinishGpuCollect()
         {
@@ -365,6 +359,9 @@ namespace MUOC.Game.Scenes
 
         private bool GpuStaticVisible(Static st)
         {
+            int ax = (st.X - st.Y) * 22 - _offset.X - 22;
+            int ay = (st.X + st.Y) * 22 - (st.Z << 2) - _offset.Y - 22;
+            if (StaticShadowCulling.ReachesView(st, ax, ay, _gpuView.Left, _gpuView.Top, _gpuView.Right, _gpuView.Bottom)) return true;
             int g = GpuBakedGraphic(st) + 0x4000;
 
             if ((uint)g >= (uint)_gpuArt.Length)

@@ -1,8 +1,128 @@
 # Diagnostics and checkers
 
+## Metadata migration controls
+
+All four settings default false: `render_metadata` (shared visual facts), `render_group_metadata` (explicit source-bound membership), `render_animation_phase` (High-policy Custom opt-in), and `gpu_shadow_source_parity` (independent source-sampling migration). Applying a preset clears phase and never enables the other switches. Group rendering consumers require the master switch plus an enabled, admitted, source-valid resident binding. An unavailable family retains its compatibility path; a checker does not grant admission.
+
+The following temporary controls are read only in `MUOC_DEVTOOLS` builds. Their implementation files live under `MUOC.Client/Diagnostics/Rendering/`; Conditional hooks and their argument evaluation disappear with `MuocDevTools=false`.
+
+| Environment control (`=1`) | File | Independent comparison |
+|---|---|---|
+| `MUOC_RENDER_METADATA_CHECK` | `RenderMetadataCheck.cs` | Mount body/seat, canonical mounted state, draw/pick eligibility |
+| `MUOC_STATIC_METADATA_CHECK` | `RenderStaticMetadataCheck.cs` | Static class, season and emitter compatibility |
+| `MUOC_RENDER_POSE_CHECK` | `RenderPoseCheck.cs` | Anchors, mirrors, strips, source coverage and seated geometry |
+| `MUOC_RENDER_CORPSE_CHECK` | `RenderCorpseCheck.cs` | Corpse transforms and complete source slices |
+| `MUOC_RENDER_CLIP_CHECK` | `RenderClipCheck.cs` | Clip overlays, projected face intervals and axes |
+| `MUOC_RENDER_GROUP_CHECK` | `RenderGroupIndexCheck.cs` | Explicit directory membership, roles and sockets |
+| `MUOC_RENDER_PLACEMENT_CHECK` | `RenderPlacementPatchCheck.cs` | Placement fields and block revocation |
+| `MUOC_RENDER_GROUP_ORDER_CHECK` | `RenderGroupOrderCheck.cs` | Neutral enclosure relations and membership |
+| `MUOC_RENDER_EFFECT_ANCHOR_CHECK` | `RenderEffectAnchorCheck.cs` | Effect origin/pivot/contact and seated landmarks |
+| `MUOC_RENDER_ROOF_CHECK` | `RenderRoofMetadataCheck.cs` | Roof/CoT inputs and independently retained creation capability |
+| `MUOC_RENDER_ANIMATION_PHASE_CHECK` | `RenderAnimationPhaseCheck.cs` | Exact fallback offset and authored phase wrapping |
+| `MUOC_RENDER_SHADOW_FACTS_CHECK` | `RenderShadowFactsCheck.cs` | Caster eligibility and unprojected silhouette placement |
+| `MUOC_RENDER_ITEM_VARIANT_CHECK` | `RenderItemVariantCheck.cs` | Amount selection, duplicate translation and item field appearance |
+| `MUOC_RENDER_CAPABILITY_CHECK` | `RenderCapabilityCheck.cs` | Visual body/ghost/weapon selection and direction overflow |
+| `MUOC_GPU_SHADOW_SOURCE_CHECK` | `GpuShadowSourceCheck.cs` | Independent shadow source packing/sampling migration |
+
+Retire each comparison with its associated fallback after default-on proving and visual/cost acceptance. Authored corrections can intentionally differ from legacy classification; inspect row identity and expected geometry rather than treating every diagnostic difference as corrupt content. Logs are bounded and summaries report switches/counts. A quiet checker, numeric neutral output or warmed `AllocationAssert` pass does not establish native pixels, live alloc/frame/GC, replay reset or timing acceptance. Live enclosure submission, seated slice profiles, physical corpse polygons and explicit live-multi attachment remain limited as described in the family docs.
+
+## Roof and CoT
+
+`MUOC_RENDER_ROOF_CHECK=1` enables the temporary roof/CoT metadata checker in
+`Diagnostics/Rendering/RenderRoofMetadataCheck.cs`, under the default-off
+`render_metadata` switch. Conditional one-line hooks check the effective roof
+role and CoT interval with bounded keyed mismatch logs and periodic switch/count
+summaries. The checker independently overlays admitted original, drawn and guarded
+placement rows; it does not copy the observed classification or queue admission.
+The CoT opacity oracle uses those independent roof and authored CoT inputs;
+canonical-only CoT histories retain their frozen creation-time fallback. For authored
+CoT, creation hooks independently snapshot the Static/Multi creation-tile capability,
+including Static reuse; reset clears the snapshot before a new creation.
+Ordinary season changes retain it; only an admitted authored
+seasonal replacement selects current-tile capability. The snapshot and hooks are
+developer-only. The oracle keeps its camera, prequeue, ring-removal, raster,
+readiness and pass controls. The checker
+and reference adapter compile only under `MUOC_DEVTOOLS`; retire them with the
+roof/CoT fallback after separate visual acceptance.
+
+Roof roles select semantic participation: `roofComponent` joins roof search and
+roof hiding, `cutoffCover` participates in the player-tile cutoff, and `none`
+selects neither. Missing or cleared roles preserve canonical drawn tiledata,
+including the exact roof-seed exclusion mask. An admitted `roofComponent` role
+precedes that semantic mask; player-Z and drawable-art gates still apply.
+The player +14/+16 boundaries, recursive height tolerance, tracked missing chunks,
+fade state and circle modes remain engine rules. Roof-role group membership for
+static placements uses explicit T09 instance identity with both `render_metadata`
+and `render_group_metadata` on; other group roles do not change roof connectivity. No adjacency-based group is invented.
+
+An authored CoT interval is relative to object Z: its upper endpoint is exclusive
+for the player-Z-plus-5 test, and the existing transparency capability still
+controls admission below the lower endpoint. Physical tile height stays unchanged.
+Sparse roof/CoT exceptions use the existing GPU view replacement route when the
+baked Z/height layout cannot represent their independent intent; graphic roof
+roles also feed the derived baked roof bit. No shader curve or raster policy is
+changed. Authored placement rows use the map's guarded source occurrence binding
+and fall back on source revocation. No stock correction or reference image is
+shipped by this consumer; replay/device captures and performance acceptance remain
+separate gates.
+
+`MUOC_RENDER_GROUP_ORDER_CHECK=1` checks T10 enclosure membership and region
+relations against an independent scalar reference, with bounded identity/switch
+mismatch logs and periodic totals. It lives wholly under `MUOC_DEVTOOLS` in
+`Diagnostics/Rendering/RenderGroupOrderCheck.cs`; the one-line Conditional hook
+and its argument evaluation are removed from shipping builds. It accompanies
+the default-off `render_metadata` / `render_group_metadata` consumers. Retire
+it with the compatibility group paths after default-on acceptance. Enclosure hooks
+currently cover neutral preparation; per-frame enclosure comparison awaits the
+replay T3/T4 submission adapter. The CoT
+foliage reference retains independent prequeue admission and opacity histories;
+it does not adopt production stamps. See [render-enclosures.md](render-enclosures.md).
+
+`MUOC_RENDER_ANIMATION_PHASE_CHECK=1` enables the temporary checker in
+`MUOC.Client/Diagnostics/Rendering/RenderAnimationPhaseCheck.cs` for the
+shared T13a selector. It checks exact compatibility offsets and independently
+wraps authored frame rotations, with bounded identity/graphic/switch mismatch
+logs and periodic totals. The selector consumes the existing canonical ordinal;
+replay clock/reset validation awaits T3/T4. A quiet checker does not establish device
+parity. Retire it with the phase compatibility path after visual/budget acceptance.
+It compiles only under `MUOC_DEVTOOLS`; the one-line Conditional hook and its
+argument evaluation disappear in shipping builds. See [animation-phase.md](animation-phase.md).
+
 Checkers stay in the client source tree, close to the subsystem they observe. Test scenes, jobs, golden results and analysis can live in the private platform-tests repository; shipping code must not depend on that repository.
 
+`MUOC_RENDER_CORPSE_CHECK=1` checks corpse ground transforms and complete source slice lists under the default-off
+`render_metadata` switch. The temporary checker lives in `Diagnostics/Rendering/RenderCorpseCheck.cs`; its independent
+reference arithmetic checks fallback strips as well as authored rectangles, mirrors, frame ordinals and depths. It logs
+bounded discrepancies with the corpse serial/key and periodic switch/check/mismatch totals. Retire it with the fallback
+corpse strip path after acceptance. It is absent from the `MuocDevTools=false` build. Numeric draw/pick/preparation checks
+do not substitute for device captures. Corpse physical footprint polygons currently refuse the whole pose family with a
+startup diagnostic until a physical occlusion consumer exists; rectangular slice coverage is a separate supported fact.
+
+`MUOC_RENDER_EFFECT_ANCHOR_CHECK=1` checks the default-off `render_metadata` effect origin, rotation pivot,
+contact alignment and seated landmark consumer. The temporary checker is contained in
+`Diagnostics/Rendering/RenderEffectAnchorCheck.cs`; it uses independent scalar reference arithmetic,
+bounded keyed mismatch logs and periodic switch/check/mismatch totals. Explicit effect points are pixel centers;
+rotation converts them to the quad-edge coordinate system. The OFF/absent path retains signed legacy art offsets.
+Held-light requests carry an authored-point flag through both renderer caches so the scene skips its old facing
+correction. Launch/contact snapshots follow the actual presented look, including a held pose or a suppressed first
+sight, and do not alter canonical flight timing, target identity or gameplay state. Retire this checker with these
+fallback consumers after acceptance. It is absent from `MuocDevTools=false` builds.
+
+Selected chair graphics stay with each visual cache, including held looks, so chair-only metadata also works without
+a pose table. Seated anchors use the drawn direction while physical facing remains unchanged.
+
+The seated consumer supports three vertical (X=0), increasing waist/knees/feet breakpoints within every bound frame.
+Unsupported profiles refuse the whole pose family at startup. Seated slice profiles and physical corpse polygons
+retain their existing admission refusals. Numeric geometry and checker results do not substitute for device captures.
+
 ## Containment
+
+`MUOC_RENDER_PLACEMENT_CHECK=1` checks the default-off `render_metadata` placement lookup against a
+linear authored-directory reference and the shared block validity predicate. The temporary checker
+lives in `Diagnostics/Rendering/RenderPlacementPatchCheck.cs`, entirely under `MUOC_DEVTOOLS`, with a
+one-line Conditional hook, bounded keyed mismatch logging and periodic switch/check/mismatch totals.
+Retire it with the placement fallback after default-on acceptance. It checks lookup and revocation;
+it does not establish renderer/device parity or permit gameplay metadata consumers.
 
 - Put new checkers in `src/<project>/Diagnostics/<Subsystem>/` (or the equivalent in an established project layout). Use one checker per file, around 300 lines or less. Split a large checker by responsibility rather than making the production hot path host its implementation.
 - Put the whole file inside `#if MUOC_DEVTOOLS`, including imports, namespace, types, state and environment reads. A release configuration alone does not turn tooling off: the shipping variant is `-p:MuocDevTools=false`.
@@ -97,3 +217,59 @@ MUOC_RELEASE_DIAGNOSTICS_REGEN=1 dotnet test tests/MUOC.UnitTests -c Release --f
 The environment assignment above uses shell syntax; set the same variable in your shell on Windows. Regeneration mirrors WriteSiteBudgetTests and never bypasses the Conditional-call assertion. Do not accept new diagnostic debt as a routine way to make the suite green.
 
 Existing checkers have not been relocated in the conventions step. The external diagnostics inventory records their containment debt and proposed targets; passing a metadata guard alone does not prove their source follows the new layout and hook conventions.
+
+## Static clip migration checker
+
+`MUOC_RENDER_CLIP_CHECK=1` enables the TEMPORARY checker in `MUOC.Client/Diagnostics/Rendering/RenderClipCheck.cs`. Its entire implementation and environment read compile only under `MUOC_DEVTOOLS`. A one-line Conditional hook in the shared `StaticClipResolver` checks field selection/clear/context against an independent overlay reference and projects authored face endpoints with separate arithmetic. It logs the original/drawn graphic, `render_metadata` switch state and field mask for at most 16 mismatches, then prints five-second count summaries. Independent binary searches keep reference lookup bounded; the unchecked path allocates nothing.
+
+The checker observes the default-off `render_metadata` migration; the existing MobileWallOrder cache checker can additionally compare cached and full authored scans. Authored differences from heuristic art orientation/extent are intentional and are tested with separate fixtures. A quiet clip checker is not device pixel parity or proof of every cap/receiver rule. Retire it with the heuristic fallback after the metadata switch's proving period. Nodev diagnostics guard tests remain mandatory; no diagnostics allowlist entries are added.
+
+## Visual capability migration checker
+
+`MUOC_RENDER_CAPABILITY_CHECK=1` enables the temporary checker in
+`MUOC.Client/Diagnostics/Rendering/RenderCapabilityCheck.cs`, wholly under
+`MUOC_DEVTOOLS`. One-line Conditional hooks observe body kind, ghost remap, weapon
+class and saturated equipment direction evaluation under default-off `render_metadata`.
+Independent finite body/weapon references compare current selection with legacy
+choices. Logs include body, category, selected/legacy values, authored provenance
+and switch state; authored differences can be intentional. Direction overflow checks
+re-evaluate the shared layer data and independently project onto drawn slots.
+The overflow evaluator activates only for effective body/ghost/held-action facts on
+the look; absent, cleared or unrelated facts retain the base saturation fallback.
+Discrepancy logs are bounded to 16; five-second summaries count checks and mismatches.
+Retire the checker with the fallback after the switch's proving period. Nodev builds
+contain neither checker state nor environment reads. Unit mutation/allocation tests
+and numeric renderer/picker agreement do not substitute for actual device captures.
+
+The visual action adapter preserves canonical random-stream consumption across body
+remaps and added/removed mount draws. Mobile selection retains original gargoyle
+equipment bodies independently of visual slot admission and replays the canonical
+body, mount/seat and equipment branch before evaluating visual output. The shared
+stream, roll counter and roll tape retain only canonical selection effects; a separate
+visual selection generation also prevents caching random visual results. RNG-state,
+roll-count, idle-deadline and cache regressions cover removed equipment and body remaps,
+alongside warmed shared AllocationAssert checks in both switch states.
+
+## Item variant migration checker
+
+`MUOC_RENDER_ITEM_VARIANT_CHECK=1` enables the temporary checker in
+`MUOC.Client/Diagnostics/Rendering/RenderItemVariantCheck.cs` for the default-off
+`render_metadata` switch. A one-line Conditional hook observes shared amount/stack selection.
+Its independent linear reference checks selected graphic, duplicate presence and signed stack
+translation, including authored lists and explicit zero. Logs include original key, amount,
+multi state, drawn result and switch state; discrepancies stop after 16 and summaries report
+checks/mismatches every five seconds. Mutation tests cover wrong graphic, omitted copy and
+wrong offset. The same checker independently checks item field class/replacement selection with a linear two-overlay World reference and separate stock color literals. Item-context presence, wrong hue and wrong replacement are independently testable. Unaffected items preserve raw-graphic field fallback; applicable authored original/drawn rows use the static overlay contract. The file,
+control and call are absent from nodev builds; no release-guard allowance is added. Retire
+with the legacy item selection after the switch's proving period. Numeric records and synthetic
+pick masks do not establish device pixel or replay acceptance.
+
+`MUOC_RENDER_SHADOW_FACTS_CHECK=1` checks classic caster eligibility and independent
+unprojected silhouette placement under the default-off `render_metadata` switch.
+The temporary checker lives in `Diagnostics/Rendering/RenderShadowFactsCheck.cs`;
+Conditional hooks compare independent scalar references, log at most 32 mismatches
+with original/drawn identity and switch state, and report totals every ten seconds.
+The entire checker is absent from `MuocDevTools=false` builds. Retire it with the caster
+fallback after default-on visual acceptance. Source-sampling parity remains covered by
+`MUOC_GPU_SHADOW_SOURCE_CHECK` and its existing controls; numeric geometry tests are not
+device-pixel evidence. Land anchors, pass-state policy and projection remain unchanged.

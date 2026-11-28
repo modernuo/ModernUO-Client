@@ -47,6 +47,8 @@ namespace MUOC.Game.Scenes
         /// </summary>
         public static bool Outside(Item item, ushort graphic)
         {
+            if (global::MUOC.Game.Data.ItemVisualRules.HasStackOffset(global::MUOC.Game.Data.RenderFactResolver.Current, item.Graphic)) return false;
+
             SpriteEntry[] sprites = Client.Game.UO.FileManager.Arts.PackSpriteEntries;
             uint idx = graphic + 0x4000u;
 

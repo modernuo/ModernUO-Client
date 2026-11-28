@@ -2,8 +2,9 @@ namespace Uo.Pack;
 
 internal static class RenderSemanticLoad
 {
+    internal delegate RenderMetadataTable DecodeTable(ReadOnlySpan<byte> bytes);
     internal static T Load<T>(string path, RenderMetadataFamily family, uint stride, T empty,
-        Func<RenderMetadataTable, T> admit, out string? reason)
+        Func<RenderMetadataTable, T> admit, out string? reason, DecodeTable? decode = null)
     {
         reason = null;
         try
@@ -12,7 +13,7 @@ internal static class RenderSemanticLoad
             if (stream.Length > RenderMetadataFile.MaxBytes) throw new InvalidDataException("render metadata: length cap");
             var bytes = new byte[(int)stream.Length];
             stream.ReadExactly(bytes);
-            return admit(RenderMetadataFile.Decode(bytes, family, 1, stride));
+            return admit(decode != null ? decode(bytes) : RenderMetadataFile.Decode(bytes, family, 1, stride));
         }
         catch (FileNotFoundException) { return empty; }
         catch (DirectoryNotFoundException) { return empty; }

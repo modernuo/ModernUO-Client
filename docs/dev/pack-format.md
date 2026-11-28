@@ -8,7 +8,7 @@ The format version is 1. `FileHeader.version` and the manifest `version` are bot
 
 ## Optional rendering metadata v1
 
-`render/items.bin` is an optional raw binary extension. JSON is converter input only. The enclosing pack remains version 1; this extension requires **exactly** `FileHeader.version = 1` (no historical version-0 equivalence), magic `RMDT` (`0x54444D52`), kind 0 and reserved 0. Existing clients ignore this file; the foundation does not change client rendering or loading.
+`render/items.bin` is an optional raw binary extension. JSON is converter input only. The enclosing pack remains version 1; this extension requires **exactly** `FileHeader.version = 1` (no historical version-0 equivalence), magic `RMDT` (`0x54444D52`), kind 0 and reserved 0. Existing clients ignore this file; supported clients admit the complete optional family and use it only with `render_metadata` enabled.
 
 The shared directory follows the 16-byte `FileHeader`. Offsets are absolute file byte offsets. All ranges must be contiguous in the order header, dependencies, rows, optional arrays, with exact EOF:
 
@@ -22,7 +22,25 @@ The shared directory follows the 16-byte `FileHeader`. Offsets are absolute file
 | 56 | u32, u32 | Builder policy (1), reserved (0) |
 | 64 | 32 bytes | Source-set SHA-256 (canonical merged semantic input) |
 
-Family IDs reserve items=1, poses=2, statics=3, profiles=4, groups=5, seasons=6, placements=7. Only items schema 1 is implemented here. Each family owns its row and optional-array schemas; adding a semantic interpretation requires a schema version supported explicitly by that family's reader. The shared `RenderMetadataTable`/`RenderMetadataFile.Encode` and `Decode` APIs supply bounded framing for those later families.
+The implemented families share this framing. Schema numbers are local to each family; writers select the lowest schema needed by the content.
+
+| ID | File under `render/` | Supported binary schemas / row stride | Contents and binding |
+|---|---|---|---|
+| 1 | `items.bin` | 1 / 8; 2 / 28 | Mount mapping, amount variants, stack translation, item field appearance |
+| 2 | `poses.bin` | 1 / 96; 2 / 104 | Named anchors, profiles, visibility, visual capabilities and classic caster policy; decoded body content and Profiles/0 |
+| 3 | `statics.bin` | 1 / 52; 2 / 80 | World/Effect semantic fields; explicit dependencies require a canonical provider |
+| 4 | `profiles.bin` | 1, 2, 3 / 16 | Shared geometry; schema 2 weapon classes; schema 3 enclosure regions and sockets |
+| 5 | `groups.bin` | 1 / 12 | Explicit component templates, roles and sockets |
+| 6 | `seasons.bin` | 1 / 12 | Original land/static identity plus season; replacement and visibility |
+| 7 | `placements_<facet>.bin` | 1 / 32 | Sparse membership; complete group catalog and canonical map-block guards |
+| 8 | `clips.bin` | 1 / 48 | Original/drawn physical clip facts; Profiles/0 when referenced |
+| 9 | `placement_patches_<facet>.bin` | 1 / 68; 2 / 96 | Sparse placement-last static fields; canonical map-block guards |
+
+Profiles/0 hashes the complete encoded profiles file. It is shared by poses and clips; schema 3 does not change their supported geometry. Groups/placements and placement patches have separate admission and lifecycle, described in [render-groups.md](render-groups.md) and [render-placement-patches.md](render-placement-patches.md). A missing dependency refuses its dependent family atomically. Unrelated admitted families remain available. The common codec does not infer unsupported family layouts.
+
+Item schema 2 preserves the first eight bytes of the schema-1 row and uses stride 28. Presence adds AmountVariants=4, StackOffset=8, Field=16 and FieldReplacement=32; the old MountBody=1 and RiderOffsetY=2 bits retain their meaning. At row offsets 8/10 are signed i16 duplicate-stack X/Y translations in screen pixels. At 12/16 are u32 variant start (element ordinal) and count. At 20 is the u8 item field class (None/Fire/Paralyze/Energy/Poison/Stone = 0..5), at 21 a zero reserved byte, at 22/24 u16 replacement graphic/hue, and at 26 a zero reserved u16. Item-context class and replacement select from original identity independently of World/Effect rows. The optional array contains four-byte `(u16 minimumAmount, u16 graphic)` entries. Each row's range starts where the previous row ended, including absent/empty lists, and the ranges consume the exact array. Thresholds strictly increase; the last threshold at or below the canonical amount wins, otherwise original art wins. Lists have at most 65,536 entries; the file has at most 1,048,576 variant entries and retains the framing byte cap. Unused payload must be zero. An explicit empty list is present and suppresses both coin fallback and the generic stack copy. Stackability is still canonical tiledata, never duplicated in metadata.
+
+`ItemsTable` chooses schema 1 when none of the four new fields is present; `DecodeItems` explicitly dispatches both layouts. Schema 1 still rejects new presence bits and arrays. The three compatibility coin rows select +1 at amount 2 and +2 at amount 6; custom rows may name noncontiguous art. All other original item meanings, including corpse/multi IDs and amounts, stay protocol state.
 
 A dependency is `u16 kind, u16 reserved=0, u32 id, byte[32] sha256`, sorted uniquely by `(kind,id)`. Kinds reserve body content=1, art content=2, profiles=3, map region=4. IDs and canonical content-signature recipes belong to the corresponding family owner; they are not page indices or local file paths. `ValidateDependencies` requires a caller-supplied current canonical digest for every dependency. Unresolved and mismatched dependencies reject the whole table. The item ID mapping seed has no art-content dependency: it selects body IDs and holds no frame geometry. Pose/art/placement owners must bind content before introducing their typed records; hashing raw `anim.bin` or atlas pages is unsuitable because atlas-only repacking must retain semantic identity.
 
@@ -654,7 +672,7 @@ camelCase JSON, read case-insensitively (`Uo.Pack.Manifest`):
 ```json
 {
   "version": 1,
-  "sourcePath": "<path of the source client folder>",
+  "sourcePath": "",
   "sourceClientVersion": "7.0.103.0",
   "created": "<UTC timestamp>",
   "facets": [ { "index": 0, "width": 7168, "height": 4096, "blocksX": 896, "blocksY": 512, "regionBlocks": 64 } ],
@@ -664,6 +682,10 @@ camelCase JSON, read case-insensitively (`Uo.Pack.Manifest`):
 ```
 
 `files` lists every file except the manifest, with paths relative to the pack root using `/`, sorted ordinally. The sha256 is lowercase hex of the file as stored, so it changes when a file is re-encoded to another kind. A patcher compares hashes to fetch only changed files. `bodies` records the body import choices that `anim/` was built with (see [bodies.md](bodies.md)); it is `null` in packs from before them, and a run that does not rebuild `anim/` keeps the old record.
+
+New asset conversions leave `sourcePath` empty. It is a legacy informational field, never a loading or content-binding input; local install/authoring paths must not be published. Older manifests can still be read. Metadata-only stages preserve unrelated manifest fields, so audit an older source manifest before publishing a derived pack.
+
+New body-choice records use hash-only provenance: `bodies.source` is `"sha256"` for an explicit authoring file and `bodies.sha256` is its SHA-256; built-in choices use `"default"` and an empty hash. The choices themselves remain in the record for animation verification and content rebinding. Authoring paths and file names are not published. Reading older body records remains supported; recording them again replaces their old path provenance with the portable marker.
 
 ## Ship profile
 
@@ -737,7 +759,13 @@ Picking needs CPU-side alpha. The client decodes pack pages on the CPU (B5G5R5A1
 Experimental, not shipped: the `Rgba8` and `Bc7` page formats.
 ## Static and season render metadata (T03)
 
-`render/statics.bin` (family 3) and `render/seasons.bin` (family 6) are optional raw RMDT tables using the existing schema-1 framing, policy 1, dependency descriptors and file caps. The enclosing pack and the item schema do not change. Unknown schemas, invalid dependencies or malformed rows refuse the complete family; absence selects existing runtime fallback. T03 supplies authoring/reader APIs only; T04 owns client admission and routing.
+`render/statics.bin` (family 3) and `render/seasons.bin` (family 6) are optional raw RMDT tables using the existing schema-1 framing, policy 1, dependency descriptors and file caps. The enclosing pack and the item schema do not change. Unknown schemas, invalid dependencies or malformed rows refuse the complete family; absence selects existing runtime fallback.
+
+The client admits these families independently once per `PackAssets` owner. Capability and inventory uniqueness, length, both binary hashes, source-set hash, descriptor dependencies and the complete family codec must agree. Rejection logs a family reason and exposes complete fallback without disabling a valid sibling family. An admitted empty family is present. With the default-off `render_metadata` setting enabled, present families suppress loose classification, season and emitter-color customizations; absent/rejected families retain compatibility fallback. File changes beneath an open owner are ignored.
+
+`StaticRenderFacts` combines drawn canonical fallback, original authored fields, then drawn authored fields. A clear masks inherited authored intent and selects drawn canonical fallback. World/effect contexts are independent. Placement keys pass through unchanged; placement field patches are deferred to T09b, and replacements retain original placement/group identity. Runtime remap, visibility, CoT and emitter-availability inputs are derived by shared consumers and never written to the pack. `MUOC_STATIC_METADATA_CHECK=1` compares consumed facts and emitter application with compatibility answers in developer builds.
+
+Fallback objects retain the legacy CoT capability computed at creation. An admitted seasonal replacement can query its current drawn tile capability without rewriting that cache. Compatibility classification/tree membership stays in the drawn canonical runtime fallback. Static seeds emit neither these fields nor negative-membership closure rows for seasonal replacement targets; they retain field/chair/light defaults and all actual user class/tree overrides. Original authored conditional fields inherit unless a drawn field overrides or clears them; a clear selects drawn canonical fallback. Regenerate default static tables to remove the old compatibility fields; existing immutable packs are not rewritten and runtime resolution does not infer seed provenance from field values. The wire schemas and strides are unchanged.
 
 Static schema 1 has stride 52. Keys sort by `(graphic, context)`; context is world=0 or effect=1. All numbers are little endian. Row offsets:
 
@@ -757,6 +785,135 @@ Presence/clear bits: classification=1, tree=2, field=4, chair=8, lightEnabled=16
 
 Classification is a bitmask: cave=1, vegetation=2, rock=4, passableVegetation=8. `vegetation` is unconditional authored intent; `passableVegetation` contributes vegetation only when canonical drawn tiledata IsImpassable is false. Both may combine with other classification bits; unconditional vegetation still applies when both vegetation bits are present. No tiledata flag is copied into the table. Tree policy: none=0, hatched=1, plain=2, impassableHatched=3, impassablePlain=4. Field class: none=0, fire=1, paralyze=2, energy=3, poison=4, stone=5. Facing: none=0, X=1, Y=2, both=3. CoT override: default=0, eligible=1, exempt=2. Light class reuses Unlisted=0, Radial=1, Surface=2. Chair directions are -1..7. Light extent min must not exceed max. Unknown enum values fail. This schema-1 classification extension leaves row stride, field masks and existing values unchanged; readers that do not recognize bit 8 reject the complete family.
 
+Static schema 2 is additive, with stride 80 and the same family 3, framing, policy, keys, dependencies, caps and presence/clear rules. The complete schema-1 prefix (offsets 0..51) retains its layout and meaning, including the eight reserved zero bytes at 44..51. Schema 1 admits only its original mask 8191. Schema 2 adds these independent presence/clear bits and payloads:
+
+| Field / bit | Offset | Encoding |
+| --- | ---: | --- |
+| EffectOrigin / 8192 | 52 | i16 X, i16 Y |
+| EffectPivot / 16384 | 56 | i16 X, i16 Y |
+| ContactAlignment / 32768 | 60 | i16 X, i16 Y |
+| CotExtent / 65536 | 64 | i16 minZ, i16 maxZ |
+| RoofRole / 131072 | 68 | u8: none=0, roofComponent=1, cutoffCover=2 |
+| ShadowCaster / 262144 | 69 | u8: default=0, never=1, classicSilhouette=2 |
+| PhaseEligible / 1048576 | 70 | bool, exactly 0 or 1 |
+| Reserved | 71 | u8 zero |
+| ShadowOrigin / 524288 | 72 | i16 X, i16 Y |
+| Reserved | 76 | u32 zero |
+
+Schema-2 allowed mask is 2097151; unknown bits/enums, overlapping value/clear bits, nonzero unused payloads, reversed intervals, reserved data and any array section refuse the whole family. `RenderStaticFile.Stride` remains 52; `Schema2Stride` is 80. `Decode` dispatches only the exact (schema 1, stride 52) and (schema 2, stride 80) pairs before shared framing validation. `Read` and `Load` admit both. The writer emits schema 1 when every row uses only old fields/clear bits, preserving old-only files byte-for-byte; any new value or clear bit selects schema 2 for every row. Existing static/season resolver signatures and season schema are unchanged. Static schema 2 adds no Clips-family data or placement keys.
+
 Season schema 1 has stride 12: u16 original graphic, u8 kind (land=0/static=1), u8 season (0..4), u8 presence (replacement=1/visible=2), bool visible, u16 replacement, u32 reserved=0. Keys sort by `(kind, season, original graphic)`. Land keys and replacements are at most 0x3FFF; static IDs are u16. An explicitly present replacement of zero selects graphic zero. Absent payload is zero. Neither table has an array section. Booleans must be 0 or 1. Both readers validate sorted/unique keys, values, unused bytes and dependencies before admitting rows.
 
 The converter writes only merged authoritative facts, with canonical semantic JSON source hashes (UTF-8, two-space indentation, LF plus final LF). Binary inventory and capability hashes use the existing manifest contracts. There are no new light shape class rows, tiledata copies, GPU remap/NoCot arrays or emitter-availability tables.
+
+## Pose and shared profile metadata (T05)
+
+`render/poses.bin` and `render/profiles.bin` use the common 96-byte RMDT header and the family-local schemas listed above. They are admitted together through `RenderPoseFile.Read`/`Load` and client `PackPoseMetadata`. `Load` returns the singleton `RenderPoses.Empty` and one reason on malformed, unsupported or stale data; an absent pose file is normal fallback. Shared live/corpse drawing, picking, preparation and visual action selection consume admitted facts behind default-off `render_metadata`.
+
+Pose row stride is 96 bytes, little-endian. Offsets: 0 u16 resolved drawn body; 2 u16 converted action; 4 u8 world direction; 5 u8 pose (live=0, corpse=1, seated=2); 6 u8 selector presence (action=1, direction=2, frame interval=4, mirrored reuse=8); 7 u8 reuse target direction; 8 u16 first frame ordinal; 10 u16 reserved zero; 12 u32 exclusive end frame ordinal; 16 u32 value-presence mask; 20 u32 clear mask; 24 seven pairs of i32 anchor coordinates; 80 three u32 profile references; 92 u32 invisible (0/1). Absent selectors/payload and reserved bytes are zero. No pose array payload. Rows sort by body, pose, specificity, action, direction, first ordinal; overlapping equal-specificity selectors are refused. An action selector precedes direction; an interval requires direction. End may be 65536. Body 65535 is reserved.
+
+Presence bits in anchor order: ground=1, riderSeat=2, launchMain=4, launchOff=8, contact=16, light=32, shadowOrigin=64, sliceProfile=128, footprintProfile=256, landmarkProfile=512, invisible=1024. Clear and value bits cannot overlap. Clear masks inherited metadata and selects canonical fallback. References replace complete lists; no slice concatenation. Resolved facts also carry per-field mirrored-reuse bits (runtime value only).
+
+Profile row stride is 16 bytes: u32 stable local ID, u32 array-relative offset, u32 byte length, u32 reserved zero. IDs ascend, start above zero, and are unique. Payloads are contiguous and consume the exact array EOF: u32 slice count, u32 footprint vertex count, u32 landmark count, u32 name byte count, ASCII stable name (1..128 bytes), slices (six i32 each: left, top, right, bottom, depthOffset100, heightZ), footprint points (two i32 each), then landmark points (two i32 each). Names contain ASCII letters/digits or `-_.`, and are unique. Converter IDs follow ordinal name ordering starting at 1. Geometry is stored only here; pose rows contain references.
+
+Limits: common 64 MiB/file and 1,048,576 rows; 512 slices, 32 footprint vertices, 32 seated landmarks/profile. Coordinates and depth/height values are bounded to +/-1,048,576. Footprints have zero or 3..32 strictly convex, non-collinear vertices; self-intersections are refused. Landmark Y strictly increases. A visible authored slice profile partitions the complete untrimmed rectangle exactly, with no gaps, overlap or out-of-frame coverage; empty slices require an explicitly invisible resolved pose. Dimensions are validated against the bound source, never stored as a duplicate in metadata.
+
+Pose dependencies include exactly one BodyContent entry per referenced resolved body (ID=drawn body), plus Profiles ID=0 containing SHA-256 of the complete profiles RMDT file. Profile tables have no dependencies. The body-content recipe is `CUO-resolved-pose-content-v1`: a 7-bit-encoded UTF-8 byte length (28, one byte), the 28 ASCII domain bytes, u16 body, i32 logical-frame count; ordered action/direction/ordinal entries each contain u16 action, u8 world direction, u16 ordinal, u8 mirrored flag, i32 untrimmed width/height, i16 centerX/centerY, and row-major little-endian RGBA u32 pixels reconstructed into the untrimmed frame. Transparent RGB normalizes to zero. Pose kind is excluded because the same canonical art may serve live/corpse/seated facts. The recipe includes logical sequences and pixel content; it excludes page numbers, atlas rects, trim representation, packed frame indices and local paths. Lossy pixel changes require revalidation. Aliases/corpse selection must resolve before key construction.
+
+Decode each logical frame with its global frame's `palettes.bin` palette, even when another frame shares the same atlas cell. Palette index 0 is transparent. B5G5R5A1 texels and palette colors use canonical bit replication (`c << 3 | c >> 2`), including the stored alpha bit. RGBA8 bytes and decoded BC7 pixels retain their actual channel values. `PackPixels` shares these decode rules with the CPU client sprite/palette path; page-preview reconstruction is not a binding source. Equivalent decoded pixels preserve a signature across encodings. Signatures previously produced with page-preview palettes or legacy floor expansion must be rebound to the corrected final pack pixels; the recipe and binary schema are unchanged.
+
+Converter partial stages preflight and stage both tables before replacing either and replace the manifest last. Preserved tables bound to a different Profiles/0 digest cause refusal; they must be rebuilt in a compatible dependency set. An interrupted replacement pair is refused by its dependency hash and must be verified/rebuilt. Published packs remain immutable.
+
+### T06 runtime admission of pose/profile v1
+
+T06 changes no T01/T05 framing, schema, dependencies or source-signature bytes. `PackRenderPoseSource.FromPack` implements the frozen `IRenderPoseSource` contract using native mip/palette decoding and the same canonical direction/frame/palette selection and mirror policy as the live mobile reader. A nonstandard logical directory that disagrees with what that reader draws refuses an offline-reviewed binding through the unchanged body digest. Client startup admits the complete pose/profile pair after descriptor/inventory hashes and content dependencies validate. The decoded signature source is temporary startup state, not a new pack section or persistent derived cache. Missing or refused pose data leaves canonical fallback intact in both backends; item-family admission remains independent. Current consumers explicitly refuse authored seated slices and physical corpse footprint polygons; supported seated landmarks and rectangular corpse slices have separate consumers. See the T06 consumption notes in data-formats.md for transforms, depth units, cache ownership and checks.
+
+## Static clip facts (`render/clips.bin`, schema 1)
+
+Clips is additive render family **8**; families 1–7 and the static/season schemas are unchanged. It uses the RMDT framing, policy 1, exact EOF, 64 MiB file cap and capability/inventory admission rules described above. Keys are `(u16 graphic, u8 RenderContext)` (World=0, Effect=1), strictly increasing; at most 131,072 rows. There are no placement keys. `ResolveClip(originalGraphic, drawnGraphic, context)` overlays original-authored facts with drawn-authored facts, independently per context, using the same presence/clear rule as statics. Clear selects current engine fallback rather than restoring original-authored data.
+
+Each row is 48 bytes, little endian:
+
+| Offset | Value |
+|---|---|
+| 0 | u16 graphic, u8 context, u8 reserved zero |
+| 4 | u32 presence, u32 clear (disjoint) |
+| 12 | u32 shared profile ID (zero unless present) |
+| 16 | i32 physical origin X, i32 Y (signed 1/256 tile, map axes) |
+| 24 | i32 cover minimum Z, i32 maximum Z (relative UO Z units) |
+| 32 | u32 face byte offset, u32 face count |
+| 40 | u64 reserved zero |
+
+Presence/clear bits are Profile=1, Faces=2, Origin=4, Cover=8. Absent/cleared value payloads are zero. Face offsets always point to the current array cursor, including zero-count lists; those directory offsets carry no authored value. An explicitly present empty face list has count zero and remains distinguishable from absence. Face arrays are contiguous in row order and contain at most 32 segments per row; each segment is four i32 coordinates `(startX,startY,endX,endY)`, in signed 1/256-tile map coordinates relative to physical origin. Zero-length segments refuse. Coordinates and cover Z are bounded to ±1,048,576; cover minimum cannot exceed maximum. These are format ceilings, not supported scene budgets.
+
+A referenced profile is stored once in the unchanged T05 profiles family. A clip file referencing any profile requires exactly the Profiles/0 dependency, with the SHA-256 of the complete encoded `render/profiles.bin`, using `RenderPoseFile.ProfileHash`. No reference means no dependencies. Every ID must exist; extra/missing/stale dependencies refuse the complete family. The profiles capability, inventory, size, binary hash, source hash and dependency descriptor are independently checked before use. A clip family does not require pose rows or body-content signatures.
+
+The current key-mode consumer accepts only tile-bounded south-edge map faces (`X=256` or `Y=256`, at most two segments), rectangular four-vertex footprints, and cover Z within ±1024. Static slice and landmark profiles, north/interior/diagonal faces and nonrectangular footprints refuse the whole clip family in both backends. Shifted origins require a footprint; all possible inherited origin/profile combinations must remain inside `[0,256]²`. Shifted origins cannot coexist with nonempty face lists in the same context; clearing a profile must also reset any inherited origin. These conservative admission restrictions preserve current bounded scan reach. They are engine limitations, not additional interpretations of T03 fields or light extent.
+
+Absent, malformed, stale or unsupported clips use the existing cap heuristics. No partial row set escapes admission. The session composes admitted clips with its item/pose/static/season families without changing their APIs. Clips remain visual intent: canonical tiledata climbability, standing/step math, static draw keys, targeting and protocol state are unchanged.
+
+### Pose/profile visual capability extension (schema 2)
+
+`render/poses.bin` accepts schemas 1 (96-byte rows) and 2 (104-byte rows).
+Schema 2 preserves the entire schema-1 prefix and appends `visualBodyKind:u8`,
+`shadowCaster:u8` (formerly reserved zero; see T13b below), `ghostTarget:u16`, and `actionProfile:u32`, in that order.
+The visual-capability presence/clear bits are 2048, 4096 and 8192; T13b adds
+ShadowCaster=16384, making the valid schema-2 mask 32767. Body kind is Other=0, Human=1 or Gargoyle=2. Target body 65535 is invalid;
+zero is a valid explicit target. Action references must identify a shared profile
+with a present weapon class. Unused payloads remain zero. Ghost targets add their
+canonical BodyContent dependency alongside the row bodies; aliases, atlas addresses
+and manifest claims do not replace content validation.
+
+`render/profiles.bin` accepts schemas 1, 2 and 3 with the same 16-byte directory stride.
+In schema 2 each array entry adds one little-endian `u32` immediately after its ASCII
+name, before slices/footprint/landmarks. Zero means absent weapon class; 0x100 means
+present None; 0x101 IdleTwoHanded; 0x102 WalkTwoHanded; 0x103 TwoHanded. Other bits
+are reserved and rejected. The four bytes count toward the entry's directory size.
+Presence is independent of geometry lists. Profiles retain their shared ownership:
+Clips validates the complete encoded profile hash, including schema-2 weapon facts.
+Changing profiles requires rebuilding any dependent table whose hash would change.
+
+Writers select schema 1 when only old fields are used, including old clear-only
+rows and profiles without weapon classes. Existing schema-1 bytes, field masks,
+content signatures and profile hashes retain their meaning. Unsupported or malformed
+pairs fail admission together; no runtime JSON or reload path is introduced.
+
+Optional placement fact exceptions use additive family 9, separate from membership placements. See [placement fact patches](render-placement-patches.md) for schemas 1/2 and source guards.
+
+The guarded placement-last resolver supports all static fields, but current live patch consumption is roof/CoT through `RenderRoofFacts`. Generic static/light/shadow and individual phase adapters still use default placement keys; shadow traversal derives its envelope from graphic rows. Other placement-field consumers remain integration work. An admitted family is not proof that every representable field has a live consumer.
+
+### T13b classic caster policy in pose schema 2
+
+Pose schema 2 retains its 104-byte stride and original 96-byte prefix. Presence/clear bit
+`ShadowCaster=16384` adds an independent byte at offset 97 (previously reserved zero):
+0 = default, 1 = never, 2 = classic silhouette. Offset 96 remains visual body kind,
+98 ghost target, and 100 action profile. Unknown policies and nonzero unused policies
+are rejected. An absent or cleared policy has payload zero. The allowed pose mask is
+32767; schema 1 still admits only 2047. Writers retain schema 1 for old-only rows and
+select schema 2 for any new value or clear bit. Existing schema-2 inputs without caster
+policy retain their bytes. Pose/profile dependencies and content signatures are unchanged.
+`ShadowOrigin` remains the existing independently mirrored point; the policy is never mirrored.
+
+
+### T10 enclosure profiles (Profiles schema 3)
+
+Schema 3 retains the 16-byte profile directory and schema-2 array prefix
+(counts, name, optional weapon-class word). Following that prefix is a u32
+presence word, exactly 0 or 1. A present enclosure adds four u32 values
+(template, content socket, front socket, rear socket), followed by content,
+front and rear regions, each six signed i32 values: left, top, right, bottom,
+minZ, maxZ. Ordinary slice/footprint/landmark arrays follow as before. An
+absent enclosure adds only the zero presence word. Exact row sizes, reserved
+values, coordinate caps, profile-kind exclusivity and unique template/socket
+bindings are validated. Enclosure payloads are 88 bytes, plus the four-byte
+presence word shared by every schema-3 row. Profiles retain no dependencies.
+
+The writer selects schema 1 for old geometry, schema 2 when a weapon class is
+needed, and schema 3 only when an enclosure exists. Existing schema-1/2 bytes
+and all existing public signatures remain unchanged. `RenderProfile.CreateEnclosure`
+constructs the new kind without making the frozen constructor's `default` slice
+argument ambiguous. Pose schemas stay 1/2;
+their Profiles/0 dependency continues to hash the complete encoded profile
+file. Clip admission also accepts schema-3 shared profiles without relaxing
+its geometry restrictions. See [render-enclosures.md](render-enclosures.md)
+for socket bindings, units, switches and acceptance limits.

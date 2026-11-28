@@ -40,7 +40,7 @@ namespace MUOC.Game.Scenes
 
         internal static bool DrawLegacy<TSubmission>(UltimaBatcher2D batcher, GameEffect e, float depth) where TSubmission : struct
         {
-            if (!EffectSpriteInput.Gather(e, out EffectSpriteInput input))
+            if (!RenderEmitterInput.Gather(e, out EffectSpriteInput input))
             {
                 return false;
             }
@@ -89,7 +89,7 @@ namespace MUOC.Game.Scenes
 
             if (_extract.Light)
             {
-                Client.Game.GetScene<GameScene>()?.AddLight(input.Source, input.Source, _extract.LightX, _extract.LightY);
+                Client.Game.GetScene<GameScene>()?.AddEffectLight(e, input.Source, _extract.LightX, _extract.LightY, _extract.AuthoredLightPoint);
             }
 
             return drawn;

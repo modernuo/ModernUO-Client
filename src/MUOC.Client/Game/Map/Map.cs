@@ -778,7 +778,7 @@ namespace MUOC.Game.Map
 
                             case Static st:
                                 FirstSightArt.RequestFrames(st.Graphic);
-                                ready &= arts.RequestArt(st.Graphic) & FirstSightArt.RequestCurrentFrame(st.Graphic);
+                                ready &= arts.RequestArt(st.Graphic) & FirstSightArt.RequestCurrentFrame(st, st.Graphic);
 
                                 break;
                         }
@@ -993,6 +993,9 @@ namespace MUOC.Game.Map
         /// missing (the decision is recomputed when it loads); outside the map counts as empty.
         /// </summary>
         public sbyte CalculateNearZ(sbyte defaultZ, int x, int y, int z, StaticTiles[] tiles, ref ChunkReach reach)
+            => CalculateRoofNearZ(defaultZ, x, y, z, tiles, ref reach, null);
+
+        internal sbyte CalculateRoofNearZ(sbyte defaultZ, int x, int y, int z, StaticTiles[] tiles, ref ChunkReach reach, GameObject anchor)
         {
             ref bool access = ref _blockAccessList[(x & 0x3F) + ((y & 0x3F) << 6)];
 
@@ -1006,7 +1009,7 @@ namespace MUOC.Game.Map
 
             if (chunk != null)
             {
-                GameObject obj = FindNearRoof(chunk, x % 8, y % 8, z, tiles);
+                GameObject obj = FindNearRoof(chunk, x % 8, y % 8, z, tiles, anchor, RenderGroups);
 
                 if (obj == null)
                 {
@@ -1020,10 +1023,10 @@ namespace MUOC.Game.Map
                     defaultZ = tileZ;
                 }
 
-                defaultZ = CalculateNearZ(defaultZ, x - 1, y, tileZ, tiles, ref reach);
-                defaultZ = CalculateNearZ(defaultZ, x + 1, y, tileZ, tiles, ref reach);
-                defaultZ = CalculateNearZ(defaultZ, x, y - 1, tileZ, tiles, ref reach);
-                defaultZ = CalculateNearZ(defaultZ, x, y + 1, tileZ, tiles, ref reach);
+                defaultZ = CalculateRoofNearZ(defaultZ, x - 1, y, tileZ, tiles, ref reach, anchor);
+                defaultZ = CalculateRoofNearZ(defaultZ, x + 1, y, tileZ, tiles, ref reach, anchor);
+                defaultZ = CalculateRoofNearZ(defaultZ, x, y - 1, tileZ, tiles, ref reach, anchor);
+                defaultZ = CalculateRoofNearZ(defaultZ, x, y + 1, tileZ, tiles, ref reach, anchor);
             }
 
             return defaultZ;
@@ -1035,6 +1038,9 @@ namespace MUOC.Game.Map
         /// from <see cref="ScanStart"/> (the land on a tile with land, as before; the head on a landless tile).
         /// </summary>
         internal static GameObject FindNearRoof(Chunk chunk, int cellX, int cellY, int z, StaticTiles[] tiles)
+            => FindNearRoof(chunk, cellX, cellY, z, tiles, null, null);
+
+        private static GameObject FindNearRoof(Chunk chunk, int cellX, int cellY, int z, StaticTiles[] tiles, GameObject anchor, RenderGroupIndex groups)
         {
             bool any = ScanFrom(chunk, cellX, cellY, out GameObject start);
             TileReader reader = default;
@@ -1051,7 +1057,8 @@ namespace MUOC.Game.Map
                     continue;
                 }
 
-                if (!tiles[obj.Graphic].IsRoof || Math.Abs(z - obj.Z) > 6)
+                if (!MUOC.Game.Scenes.RenderRoofFacts.IsRoof(obj, tiles[obj.Graphic].IsRoof) || Math.Abs(z - obj.Z) > 6
+                    || !MUOC.Game.Scenes.RenderRoofFacts.Connected(groups, anchor, obj))
                 {
                     continue;
                 }

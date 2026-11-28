@@ -51,7 +51,7 @@ public class RenderItemJsonTests
 
     [Theory]
     [InlineData("{\"renderMetadata\":1,\"renderMetadata\":1,\"kind\":\"items\",\"records\":[]}")]
-    [InlineData("{\"renderMetadata\":2,\"kind\":\"items\",\"records\":[]}")]
+    [InlineData("{\"renderMetadata\":3,\"kind\":\"items\",\"records\":[]}")]
     [InlineData("{\"renderMetadata\":1,\"kind\":\"items\",\"unknown\":false,\"records\":[]}")]
     [InlineData("{\"renderMetadata\":1,\"kind\":\"poses\",\"records\":[]}")]
     [InlineData("{\"renderMetadata\":1,\"kind\":\"items\",\"records\":null}")]

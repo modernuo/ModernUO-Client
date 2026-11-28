@@ -1,8 +1,9 @@
-﻿// SPDX-License-Identifier: BSD-2-Clause
+// SPDX-License-Identifier: BSD-2-Clause
 // Copyright (c) 2025, andreakarasho
 // Copyright (c) 2026, ModernUO Development Team
 
 using MUOC.Configuration;
+using MUOC.Game.Data;
 using MUOC.Game.Managers;
 using MUOC.Game.Scenes;
 using MUOC.IO;
@@ -19,18 +20,8 @@ namespace MUOC.Game.GameObjects
 
         public override bool TransparentTest(int z)
         {
-            bool r = true;
-
-            if (Z <= z - ItemData.Height)
-            {
-                r = false;
-            }
-            else if (z < Z && (_canBeTransparent & 0xFF) == 0)
-            {
-                r = false;
-            }
-
-            return r;
+            return RenderRoofFacts.Transparent(this, z, ItemData.Height,
+                StaticRenderFacts.CotCapability(this, _canBeTransparent != 0));
         }
 
         /// <summary>Where Draw draws the piece anchored at (x, y): moved by its render offset (a moving boat); light_occlusion's
@@ -79,7 +70,7 @@ namespace MUOC.Game.GameObjects
                 hue = Constants.DEAD_RANGE_COLOR;
                 partial = false;
             }
-            bool cot = TransparentTest(World.Player.Z + 5);
+            bool cot = RenderRoofFacts.CotAllowed(this, true) && TransparentTest(World.Player.Z + 5);
             Vector3 result = ShaderHueTranslator.GetHueVector(hue, partial, DrawnAlpha / 255f, circletrans: cot);
             if (IsHousePreview)
             {
@@ -114,7 +105,7 @@ namespace MUOC.Game.GameObjects
 
             DrawPosition(ref posX, ref posY);
 
-            DrawStaticAnimated(batcher, graphic, posX, posY, hueVec, false, depth);
+            DrawStaticAnimated(this, batcher, graphic, posX, posY, hueVec, false, depth);
 
             return true;
         }
@@ -181,7 +172,7 @@ namespace MUOC.Game.GameObjects
                 // the pack's sprite size: the art can be in the atlas (first-sight prefetch) before the first draw stores
                 // the anchor on the art entry
                 var arts = Client.Game.UO.FileManager.Arts;
-                ushort drawn = (ushort)(Graphic + arts.GetEntry(Graphic + 0x4000).AnimOffset);
+                ushort drawn = (ushort)(Graphic + RenderAnimationPhase.For(this, Graphic).Offset);
                 var sprites = arts.PackSpriteEntries;
                 uint idx = drawn + 0x4000u;
 

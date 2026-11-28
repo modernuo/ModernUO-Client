@@ -852,27 +852,35 @@ namespace MUOC.Game.GameObjects
             return step.Run ? (byte)(step.Direction & 7) : step.Direction;
         }
 
-        public bool TryGetSittingInfo(out AnimationsLoader.SittingInfoData data)
+        public bool TryGetSittingInfo(out AnimationsLoader.SittingInfoData data) =>
+            TryGetSittingInfo(RenderFactResolver.Current, out data);
+
+        internal bool TryGetSittingInfo(in RenderFactResolver facts, out AnimationsLoader.SittingInfoData data)
         {
             return TryGetSittingInfoIf(
                 IsHuman
                 && !IsMounted
                 && !IsFlying
                 && !TestStepNoChangeDirection(this, GetGroupForAnimation(this, isParent: true)),
-                out data
+                facts, out data
             );
         }
 
         /// <summary>W5: <see cref="TryGetSittingInfo(out AnimationsLoader.SittingInfoData)"/> with the
         /// human, mounted, flying and action inputs already known from the ECS: the seat test without its equipment walks.</summary>
-        internal bool TryGetSittingInfo(bool human, bool mounted, bool flying, byte group, out AnimationsLoader.SittingInfoData data)
+        internal bool TryGetSittingInfo(bool human, bool mounted, bool flying, byte group, out AnimationsLoader.SittingInfoData data) =>
+            TryGetSittingInfo(human, mounted, flying, group, RenderFactResolver.Current, out data);
+
+        internal bool TryGetSittingInfo(bool human, bool mounted, bool flying, byte group, in RenderFactResolver facts, out AnimationsLoader.SittingInfoData data)
         {
-            return TryGetSittingInfoIf(human && !mounted && !flying && !TestStepNoChangeDirection(this, group), out data);
+            return TryGetSittingInfoIf(human && !mounted && !flying && !TestStepNoChangeDirection(this, group), facts, out data);
         }
 
         // the first chair-like object (item, static, multi) within 1 Z of this mobile on its tile, in tile order; none when
         // the mobile is not on a tile
-        internal bool FindChair(out AnimationsLoader.SittingInfoData data)
+        internal bool FindChair(out AnimationsLoader.SittingInfoData data) => FindChair(RenderFactResolver.Current, out data);
+
+        internal bool FindChair(in RenderFactResolver facts, out AnimationsLoader.SittingInfoData data)
         {
             Chunk chunk = TileChunk;
             TileReader reader = default;
@@ -883,7 +891,7 @@ namespace MUOC.Game.GameObjects
             {
                 if ((start is Item || start is Static || start is Multi) && Math.Abs(Z - start.Z) <= 1)
                 {
-                    if (ChairTable.Table.TryGetValue(start.Graphic, out data))
+                    if (ChairTable.TryGetVisual(StaticRenderFacts.Original(start), start.Graphic, facts, out data))
                     {
                         return true;
                     }
@@ -895,13 +903,13 @@ namespace MUOC.Game.GameObjects
             return false;
         }
 
-        private bool TryGetSittingInfoIf(bool eligible, out AnimationsLoader.SittingInfoData data)
+        private bool TryGetSittingInfoIf(bool eligible, in RenderFactResolver facts, out AnimationsLoader.SittingInfoData data)
         {
             ushort result = 0;
 
             if (eligible)
             {
-                if (FindChair(out data))
+                if (FindChair(facts, out data))
                 {
                     return true;
                 }

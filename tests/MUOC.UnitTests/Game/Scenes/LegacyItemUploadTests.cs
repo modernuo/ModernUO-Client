@@ -1,5 +1,6 @@
 using System;
 using System.Runtime.InteropServices;
+using MUOC.UnitTests.TestSupport;
 using MUOC.Game.Scenes;
 using Xunit;
 
@@ -38,9 +39,10 @@ namespace MUOC.UnitTests.Game.Scenes
             byte[] mirror = new byte[88];
             var target = new Target();
             for (int i = 0; i < 1000; i++) LegacyItemUpload.Write(mirror, 88, ref target);
-            long before = GC.GetAllocatedBytesForCurrentThread();
-            for (int i = 0; i < 1000; i++) LegacyItemUpload.Write(mirror, 88, ref target);
-            Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+            AllocationAssert.AtMost(0, () =>
+            {
+                for (int i = 0; i < 1000; i++) LegacyItemUpload.Write(mirror, 88, ref target);
+            });
         }
     }
 }

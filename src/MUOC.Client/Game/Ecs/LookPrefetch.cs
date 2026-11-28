@@ -375,11 +375,11 @@ namespace MUOC.Game
 
                     if (gpu != null)
                     {
-                        Requested += gpu.PrefetchArt(it.DisplayedGraphic) ? 1 : 0;
+                        Requested += gpu.PrefetchArt(it.WorldDisplayedGraphic) ? 1 : 0;
                     }
                     else
                     {
-                        Requested += Client.Game.UO.Arts.RequestArt(it.DisplayedGraphic) ? 0 : 1;
+                        Requested += Client.Game.UO.Arts.RequestArt(it.WorldDisplayedGraphic) ? 0 : 1;
                     }
                 }
             }
@@ -400,8 +400,8 @@ namespace MUOC.Game
         /// <summary>The look the draw uses: body (or mount) and equipment, with the group and direction of this frame.</summary>
         private static void PrefetchMobile(Mobile mobile)
         {
-            ushort graphic = mobile.GetGraphicForAnimation();
-            PrefetchMobile(mobile, (byte)((byte)mobile.GetDirectionForAnimation() & 7), Mobile.GetGroupForAnimation(mobile, graphic, true));
+            ushort graphic = RenderFactResolver.Current.VisualAnimationBody(mobile.Graphic, mobile.GetGraphicForAnimation());
+            PrefetchMobile(mobile, (byte)((byte)mobile.GetDirectionForAnimation() & 7), AnimationGroupRules.SelectVisual(mobile.GetAnimGroupInput(), graphic, true, Client.Game.UO.Animations, mobile.GetGraphicForAnimation()));
         }
 
         /// <summary>The look's body (or mount), mount and equipment in UO direction <paramref name="uoDir"/> of
@@ -414,7 +414,7 @@ namespace MUOC.Game
             bool flip = false;
             animations.GetAnimDirection(ref dir, ref flip);
 
-            ushort graphic = mobile.GetGraphicForAnimation();
+            ushort graphic = RenderFactResolver.Current.VisualAnimationBody(mobile.Graphic, mobile.GetGraphicForAnimation());
             Request(animations, gpu, graphic, group, dir, uoDir, false);
 
             Item mount = mobile.FindItemByLayer(Layer.Mount);
@@ -425,13 +425,13 @@ namespace MUOC.Game
 
                 if (mountGraphic != 0xFFFF)
                 {
-                    byte mountGroup = Mobile.GetGroupForAnimation(mobile, mountGraphic);
+                    byte mountGroup = AnimationGroupRules.SelectVisual(mobile.GetAnimGroupInput(), mountGraphic, false, animations);
                     Request(animations, gpu, mountGraphic, mountGroup, dir, uoDir, false);
 
                     // mount-fix (owner 2026-11-23): the horse a dismount leaves stands as a mobile of the mount's body, in
                     // its own standing group (not the ridden one); requested while riding so it is loaded at the dismount
                     AnimGroupInput standing = default;
-                    byte standGroup = AnimationGroupRules.Select(in standing, mountGraphic, true, animations);
+                    byte standGroup = AnimationGroupRules.SelectVisual(in standing, mountGraphic, true, animations);
 
                     if (standGroup != mountGroup)
                     {
@@ -440,7 +440,7 @@ namespace MUOC.Game
                 }
             }
 
-            var look = new EquipLook(mobile);
+            var look = new EquipLook(mobile, group);
 
             for (int layer = (int)Layer.OneHanded; layer <= (int)Layer.Legs; layer++)
             {
@@ -453,7 +453,7 @@ namespace MUOC.Game
 
                 if (drawBody != 0)
                 {
-                    Request(animations, gpu, drawBody, group, dir, uoDir, true);
+                    Request(animations, gpu, drawBody, look.PerLayer ? AnimationGroupRules.SelectVisual(mobile.GetAnimGroupInput(), drawBody, true, animations, AnimConst.NoBody) : group, dir, uoDir, true);
                 }
             }
         }
@@ -463,15 +463,16 @@ namespace MUOC.Game
         {
             public readonly LayerSubject Subject;
             public readonly Dictionary<ushort, EquipConvData> Conv;
-            public readonly bool Human;
+            public readonly bool Human, PerLayer;
 
-            public EquipLook(Mobile mobile)
+            public EquipLook(Mobile mobile, byte group)
             {
                 ushort body = mobile.Graphic;
-                bool gargoyle = AnimationRules.IsGargoyleDrawBody(body, Client.Game.UO.Version >= ClientVersion.CV_7000);
+                bool gargoyle = RenderFactResolver.Current.VisualGargoyle(body, Client.Game.UO.Version >= ClientVersion.CV_7000);
                 Subject = LayerRuleEval.Subject(body, mobile.IsFemale, gargoyle);
                 Client.Game.UO.FileManager.Animations.EquipConversions.TryGetValue(body, out Conv);
-                Human = mobile.IsHuman;
+                Human = RenderFactResolver.Current.VisualHuman(body, mobile.IsHuman);
+                PerLayer = gargoyle && RenderFactResolver.Current.HasVisualSelectionFacts(body, mobile.GetAnimGroupInput()) && !mobile.TryGetSittingInfo(Human, mobile.IsMounted, mobile.IsFlying, group, out _);
             }
         }
 
@@ -535,8 +536,8 @@ namespace MUOC.Game
                 byte dir = uoDir;
                 bool flip = false;
                 animations.GetAnimDirection(ref dir, ref flip);
-                ushort graphic = mobile.GetGraphicForAnimation();
-                byte group = Mobile.GetGroupForAnimation(mobile, graphic, true);
+                ushort graphic = RenderFactResolver.Current.VisualAnimationBody(mobile.Graphic, mobile.GetGraphicForAnimation());
+                byte group = AnimationGroupRules.SelectVisual(mobile.GetAnimGroupInput(), graphic, true, Client.Game.UO.Animations, mobile.GetGraphicForAnimation());
 
                 if (!Ready(animations, gpu, graphic, group, dir, uoDir))
                 {
@@ -546,7 +547,7 @@ namespace MUOC.Game
                     return false;
                 }
 
-                var look = new EquipLook(mobile);
+                var look = new EquipLook(mobile, group);
 
                 for (int layer = (int)Layer.OneHanded; layer <= (int)Layer.Legs; layer++)
                 {
@@ -557,7 +558,7 @@ namespace MUOC.Game
 
                     ushort drawBody = EquipDrawBody(mobile.FindItemByLayer((Layer)layer), in look);
 
-                    if (drawBody != 0 && !Ready(animations, gpu, drawBody, group, dir, uoDir))
+                    if (drawBody != 0 && !Ready(animations, gpu, drawBody, look.PerLayer ? AnimationGroupRules.SelectVisual(mobile.GetAnimGroupInput(), drawBody, true, animations, AnimConst.NoBody) : group, dir, uoDir))
                     {
                         missing = layer;
                         missingBody = drawBody;
@@ -571,7 +572,7 @@ namespace MUOC.Game
 
             if (e is Item it && it.OnGround)
             {
-                return gpu != null ? gpu.ArtResident(it.DisplayedGraphic) : !Client.Game.UO.Arts.IsDecodePending(it.DisplayedGraphic);
+                return gpu != null ? gpu.ArtResident(it.WorldDisplayedGraphic) : !Client.Game.UO.Arts.IsDecodePending(it.WorldDisplayedGraphic);
             }
 
             return true;

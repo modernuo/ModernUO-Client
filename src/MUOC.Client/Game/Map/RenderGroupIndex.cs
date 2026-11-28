@@ -15,7 +15,7 @@ public readonly record struct RenderGroupBinding(RenderGroupIdentity Group, uint
 internal delegate bool RenderGroupSourceValidator(RenderGroupIndex index, RenderMapBlockKey block);
 
 /// <summary>Session directory of explicit bindings. No spatial inference, renderer state, or dynamic serials in the pack.</summary>
-internal sealed class RenderGroupIndex
+internal sealed partial class RenderGroupIndex
 {
     private sealed class BlockState
     {
@@ -40,7 +40,22 @@ internal sealed class RenderGroupIndex
     private readonly Dictionary<uint, RenderPlacementRecord[]> _members;
     private readonly Dictionary<(RenderMapBlockKey Block, int Ordinal), PlacementKey> _sourceKeys;
     private readonly Dictionary<object, PlacementKey> _objects;
-    private readonly HashSet<PlacementKey> _boundKeys;
+    private readonly Dictionary<PlacementKey, object> _instances;
+    internal RenderProfiles EnclosureProfiles { get; private set; } = RenderProfiles.Empty;
+
+    internal string AdmitEnclosures(RenderProfiles profiles)
+    {
+        try
+        {
+            RenderEnclosureBindings.Validate(profiles,_groups);
+            if(profiles.HasEnclosures) BuildEnclosureVolumes(profiles);
+            else _enclosureChunks.Clear();
+            EnclosureProfiles = profiles;
+            return null;
+        }
+        catch (InvalidDataException e) { EnclosureProfiles = RenderProfiles.Empty; _enclosureChunks.Clear(); return e.Message; }
+    }
+
     public bool Enabled { get; }
     public bool Admitted { get; private set; }
     public ushort Facet => _set.Facet;
@@ -55,7 +70,7 @@ internal sealed class RenderGroupIndex
         _groups = groups; _set = set; Enabled = enabled;
         _sourceKeys = sourceKeys ?? new(set.Records.Length);
         _objects = new(set.Records.Length, ReferenceEqualityComparer.Instance);
-        _boundKeys = new(set.Records.Length);
+        _instances = new(set.Records.Length);
         Admitted = groups.Sha256 == set.GroupsSha256 && set.ValidateSource(source);
         foreach (var row in set.Records)
         {
@@ -86,6 +101,7 @@ internal sealed class RenderGroupIndex
     public void LoadBlock(RenderMapBlockKey block, string hash)
     {
         if (!_blocks.TryGetValue(block, out var s)) return;
+        EnclosureVersion++;
         s.Loaded = true;
         if (!string.Equals(s.Hash, hash, StringComparison.OrdinalIgnoreCase)) { s.Invalid = true; Unbind(s); }
         s.Version++;
@@ -94,6 +110,7 @@ internal sealed class RenderGroupIndex
     public void LoadBlock(RenderMapBlockKey block, ReadOnlySpan<byte> hash)
     {
         if (!_blocks.TryGetValue(block, out var s)) return;
+        EnclosureVersion++;
         s.Loaded = true;
         if (!hash.SequenceEqual(s.HashBytes)) { s.Invalid = true; Unbind(s); }
         s.Version++;
@@ -102,6 +119,7 @@ internal sealed class RenderGroupIndex
     public void UnloadBlock(RenderMapBlockKey block)
     {
         if (!_blocks.TryGetValue(block, out var s)) return;
+        EnclosureVersion++;
         Unbind(s);
         s.Loaded = false; s.Version++;
     }
@@ -110,6 +128,7 @@ internal sealed class RenderGroupIndex
     public void ReplaceBlock(RenderMapBlockKey block)
     {
         if (!_blocks.TryGetValue(block, out var s)) return;
+        EnclosureVersion++;
         Unbind(s);
         s.Invalid = true; s.Version++;
     }
@@ -119,7 +138,7 @@ internal sealed class RenderGroupIndex
         for (int i = 0; i < state.BoundCount; i++)
         {
             object instance = state.Objects[i];
-            if (_objects.Remove(instance, out var key)) _boundKeys.Remove(key);
+            if (_objects.Remove(instance, out var key)) _instances.Remove(key);
             state.Objects[i] = null;
         }
         state.BoundCount = 0;
@@ -150,10 +169,17 @@ internal sealed class RenderGroupIndex
 
     public void BindSourceObject(object instance, RenderMapBlockKey block, int sourceOrdinal)
     {
-        if (instance == null || (!Enabled && !ShadowRequested) || !IsBlockResident(block) || !_sourceKeys.TryGetValue((block, sourceOrdinal), out var key) || !_boundKeys.Add(key)) return;
-        if (!_objects.TryAdd(instance, key)) { _boundKeys.Remove(key); return; }
+        if (instance == null || (!Enabled && !ShadowRequested) || !IsBlockResident(block) || !_sourceKeys.TryGetValue((block, sourceOrdinal), out var key) || !_instances.TryAdd(key, instance)) return;
+        if (!_objects.TryAdd(instance, key)) { _instances.Remove(key); return; }
         var state = _blocks[block];
         state.Objects[state.BoundCount++] = instance;
+        EnclosureVersion++;
+    }
+
+    public bool TryGetObject(in PlacementKey key, out object instance)
+    {
+        instance = null;
+        return IsBlockActive(key.Block) && _instances.TryGetValue(key, out instance);
     }
 
     public bool TryResolveObject(object instance, out RenderGroupBinding binding)

@@ -2,6 +2,7 @@ using MUOC.Configuration;
 using MUOC.Game;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using MUOC.UnitTests.TestSupport;
 using MUOC.Game.Scenes;
 using MUOC.Game.UI.Controls;
 using MUOC.Game.UI.Gumps;
@@ -92,9 +93,10 @@ public class UiDirtyTests
         root.Add(new Probe());
         int total = 0;
         for (int i = 0; i < 100; i++) foreach (var child in root.Children) total += child.Width;
-        long before = System.GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 100; i++) foreach (var child in root.Children) total += child.Width;
-        (System.GC.GetAllocatedBytesForCurrentThread() - before).Should().Be(0);
+        AllocationAssert.AtMost(0, () =>
+        {
+            for (int i = 0; i < 100; i++) foreach (var child in root.Children) total += child.Width;
+        });
         total.Should().Be(0);
     }
 

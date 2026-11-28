@@ -3,6 +3,8 @@
 // Copyright (c) 2026, ModernUO Development Team
 
 using MUOC.Assets;
+using MUOC.Game.Data;
+using Uo.Pack;
 using System;
 using System.IO;
 using MUOC.Utility;
@@ -26,9 +28,43 @@ namespace MUOC.Game.Managers
         private static readonly string _seasonsFilePath = Path.Combine(CUOEnviroment.ExecutablePath, "Data", "Client");
         private static readonly string _seasonsFile = Path.Combine(_seasonsFilePath, "seasons.txt");
 
+        private static readonly ushort[][] _canonical = BuildCanonical();
+        private static ushort[][] BuildCanonical()
+        {
+            var tables = new ushort[10][];
+            for (int i = 0; i < tables.Length; i++) tables[i] = new ushort[i < 5 ? 0x4000 : 0x10000];
+            return tables;
+        }
+
+        private static ushort Canonical(GraphicKind kind, Season season, ushort graphic)
+        {
+            if ((uint)season > 4 || kind == GraphicKind.Land && graphic >= 0x4000) return graphic;
+            ushort to = _canonical[(kind == GraphicKind.Static ? 5 : 0) + (int)season][graphic];
+            return to == 0 ? graphic : to;
+        }
+        public static ushort GetSeasonGraphic(Season season, ushort graphic) => StaticRenderFacts.SeasonGraphic(
+            RenderFactResolver.Current, GraphicKind.Static, graphic, (byte)season,
+            StaticRenderFacts.HasSeasonFamily ? Canonical(GraphicKind.Static, season, graphic) : LegacyGetSeasonGraphic(season, graphic));
+        public static ushort GetLandSeasonGraphic(Season season, ushort graphic) => StaticRenderFacts.SeasonGraphic(
+            RenderFactResolver.Current, GraphicKind.Land, graphic, (byte)season,
+            StaticRenderFacts.HasSeasonFamily ? Canonical(GraphicKind.Land, season, graphic) : LegacyGetLandSeasonGraphic(season, graphic));
+        internal static bool IsVisible(GraphicKind kind, ushort original, Season season, bool fallback) =>
+            StaticRenderFacts.SeasonVisible(RenderFactResolver.Current, kind, original, (byte)season, fallback);
+
         static SeasonManager()
         {
             LoadSeasonFile();
+            using var writer = new StringWriter();
+            WriteDefaults(writer);
+            using var reader = new StringReader(writer.ToString());
+            while (reader.ReadLine() is { } line)
+            {
+                if (TryParseSeasonLine(line, out string name, out bool isStatic, out ushort original, out ushort replacement))
+                {
+                    int season = name switch { "spring" => 0, "summer" => 1, "fall" => 2, "winter" => 3, "desolation" => 4, _ => -1 };
+                    if (season >= 0) _canonical[(isStatic ? 5 : 0) + season][original] = replacement;
+                }
+            }
         }
 
         public static void LoadSeasonFile()
@@ -131,7 +167,7 @@ namespace MUOC.Game.Managers
             }
         }
 
-        public static ushort GetSeasonGraphic(Season season, ushort graphic)
+        internal static ushort LegacyGetSeasonGraphic(Season season, ushort graphic)
         {
             switch (season)
             {
@@ -145,7 +181,7 @@ namespace MUOC.Game.Managers
             return graphic;
         }
 
-        public static ushort GetLandSeasonGraphic(Season season, ushort graphic)
+        internal static ushort LegacyGetLandSeasonGraphic(Season season, ushort graphic)
         {
             switch (season)
             {
@@ -214,6 +250,14 @@ namespace MUOC.Game.Managers
 
             using (StreamWriter writer = AtomicFile.CreateText(file, out var atomic))
             {
+                WriteDefaults(writer);
+                writer.Flush();
+                atomic.Commit();
+            }
+        }
+
+        private static void WriteDefaults(TextWriter writer)
+        {
                 writer.WriteLine("spring,static,0x0CA7,0x0C84");
                 writer.WriteLine("spring,static,0x0CAC,0x0C46");
                 writer.WriteLine("spring,static,0x0CAD,0x0C48");
@@ -712,9 +756,6 @@ namespace MUOC.Game.Managers
                 writer.WriteLine("desolation,static,0x0D19,0x1BAE");
                 writer.WriteLine("desolation,static,0x0D2D,0x1BAE");
                 writer.WriteLine("desolation,static,0x0D2F,0x1BAE");
-                writer.Flush();
-                atomic.Commit();
-            }
         }
 
         #endregion

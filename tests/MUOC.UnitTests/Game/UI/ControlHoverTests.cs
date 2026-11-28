@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
+using MUOC.UnitTests.TestSupport;
 using MUOC.Game;
 using MUOC.Game.Managers;
 using MUOC.Game.UI.Controls;
@@ -53,16 +54,15 @@ namespace MUOC.UnitTests.Game.UI
                 g.InvokeMouseExit(p);
             }
 
-            long before = GC.GetAllocatedBytesForCurrentThread();
-
-            for (int i = 0; i < 1000; i++)
+            AllocationAssert.AtMost(0, () =>
             {
-                g.InvokeMouseOver(p);
-                g.InvokeMouseEnter(p);
-                g.InvokeMouseExit(p);
-            }
-
-            (GC.GetAllocatedBytesForCurrentThread() - before).Should().Be(0);
+                for (int i = 0; i < 1000; i++)
+                {
+                    g.InvokeMouseOver(p);
+                    g.InvokeMouseEnter(p);
+                    g.InvokeMouseExit(p);
+                }
+            });
         }
 
         [Fact]

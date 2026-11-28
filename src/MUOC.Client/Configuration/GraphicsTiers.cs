@@ -87,6 +87,8 @@ namespace MUOC.Configuration
         /// <summary>Writes every tier row for the tier. The caller saves.</summary>
         public static void Apply(Settings settings, QualityTier tier)
         {
+            // Experimental High-only Custom opt-in: presets cannot grant visual/budget acceptance.
+            settings.RenderAnimationPhase = false;
             foreach (Row row in Rows)
             {
                 row.Set(settings, row.ValueAt(tier));
@@ -110,6 +112,7 @@ namespace MUOC.Configuration
         /// equal at two tiers the lowest wins.</summary>
         public static QualityTier? Detect(Settings settings)
         {
+            if (settings.RenderAnimationPhase) return null;
             for (QualityTier t = QualityTier.Low; t <= QualityTier.High; t++)
             {
                 if (Matches(settings, t))
@@ -120,5 +123,8 @@ namespace MUOC.Configuration
 
             return null;
         }
+
+        internal static bool AllowsAnimationPhase(Settings settings) => settings?.RenderAnimationPhase == true &&
+            Matches(settings, QualityTier.High);
     }
 }

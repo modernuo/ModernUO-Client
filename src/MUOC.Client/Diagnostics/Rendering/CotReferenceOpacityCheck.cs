@@ -82,20 +82,20 @@ namespace MUOC.Game.Scenes
                         || obj is Static && !IsFoliageVisibleAtSeason(ref data, scene._world.Season)
                         || obj is Item { IsMulti: false } && !IsFoliageVisibleAtSeason(ref data, scene._world.Season))) continue;
 
-                    bool hidden = obj.Z >= scene._maxZ || scene._noDrawRoofs && data.IsRoof;
+                    bool hidden = obj.Z >= scene._maxZ || scene._noDrawRoofs && global::MUOC.Rendering.Diagnostics.RenderRoofMetadataCheck.ReferenceRoof(obj, data.IsRoof);
                     bool eligible = obj is Static or Multi && !hidden && profile.UseCircleOfTransparency
                         && profile.CircleOfTransparencyType == 1 && profile.CircleOfTransparencyRadius > 0
-                        && obj.TransparentTest(scene._world.Player.Z + 5);
+                        && global::MUOC.Rendering.Diagnostics.RenderRoofMetadataCheck.ReferenceTransparent(obj, scene._world.Player.Z + 5);
                     byte target = hidden ? (byte)0 : data.IsTranslucent ? (byte)178 : (byte)255;
                     if (obj is Static or Multi && _previousShader && obj.Z < _previousMaxZ
-                        && !(_previousRoofs && data.IsRoof) && hidden && obj.TransparentTest(_previousPlayerZ5))
+                        && !(_previousRoofs && global::MUOC.Rendering.Diagnostics.RenderRoofMetadataCheck.ReferenceRoof(obj, data.IsRoof)) && hidden && global::MUOC.Rendering.Diagnostics.RenderRoofMetadataCheck.ReferenceTransparent(obj, _previousPlayerZ5))
                     {
                         float px = (obj.X - obj.Y) * 22 - _previousOffset.X - 22;
                         float py = (obj.X + obj.Y) * 22 - obj.Z * 4 - _previousOffset.Y - 66;
                         h.Opacity.FadeAlpha = ReferenceScalar(px, py, _previousCentre, _previousRadius);
                     }
                     bool snap = !mesh && h.Snap;
-                    bool step = (scene._alphaChanged || snap) && (mesh || hidden || data.IsTranslucent || !data.IsFoliage);
+                    bool step = (scene._alphaChanged || snap) && (mesh || hidden || data.IsTranslucent || !(data.IsFoliage || IsReferenceGroupFoliage(scene,obj)));
                     bool immediate = snap || _snapAlphas || !profile.UseObjectsFading;
                     if (obj is Static or Multi && _historyRefresh && !hidden) h.Opacity.FadeAlpha = target;
                     byte beforeAlpha = h.Opacity.FadeAlpha;
@@ -121,7 +121,7 @@ namespace MUOC.Game.Scenes
                         continue;
                     }
                     if (outsideY) continue;
-                    if (!mesh && obj.Z < scene._maxZ && data.IsFoliage && obj is not Item { IsCorpse: true })
+                    if (!mesh && obj.Z < scene._maxZ && (data.IsFoliage || IsReferenceGroupFoliage(scene,obj)) && obj is not Item { IsCorpse: true })
                         _referenceFoliage.Add(obj);
                     byte scalar = eligible ? scene.GetGradientCotAlphaAt(sx, sy - 44) : (byte)255;
                     h.Opacity.Advance(target, false, false, _alphaStepSize, hidden, eligible, _historyShader, scalar, seedHidden: false);
@@ -152,7 +152,7 @@ namespace MUOC.Game.Scenes
                     if (!obj.InChunkMesh || obj is not (Static or Land)) continue;
                     var h = _old[obj];
                     h.Opacity.FadeAlpha = obj is Land ? obj.Z > scene._maxGroundZ ? (byte)0 : (byte)255
-                        : obj.Z >= scene._maxZ || scene._noDrawRoofs && ((Static)obj).ItemData.IsRoof
+                        : obj.Z >= scene._maxZ || scene._noDrawRoofs && global::MUOC.Rendering.Diagnostics.RenderRoofMetadataCheck.ReferenceRoof(obj, ((Static)obj).ItemData.IsRoof)
                             ? (byte)0 : ((Static)obj).ItemData.IsTranslucent ? (byte)178 : (byte)255;
                     h.Opacity.Opacity = _historyShader && ReferenceEligible(scene, obj) ? (byte)255 : h.Opacity.FadeAlpha;
                     _old[obj] = h;
@@ -182,13 +182,13 @@ namespace MUOC.Game.Scenes
                 if (obj is not (Static or Multi) || obj.Z >= scene._maxZ || !profile.UseCircleOfTransparency
                     || profile.CircleOfTransparencyType != 1 || profile.CircleOfTransparencyRadius <= 0) return false;
                 ref StaticTiles data = ref ReferenceTileData(obj);
-                return !(scene._noDrawRoofs && data.IsRoof) && obj.TransparentTest(scene._world.Player.Z + 5);
+                return !(scene._noDrawRoofs && global::MUOC.Rendering.Diagnostics.RenderRoofMetadataCheck.ReferenceRoof(obj, data.IsRoof)) && global::MUOC.Rendering.Diagnostics.RenderRoofMetadataCheck.ReferenceTransparent(obj, scene._world.Player.Z + 5);
             }
 
             private static bool ReferenceRingSkips(GameScene scene, GameObject obj, int sx, int sy, byte alpha)
             {
                 if (obj is not Item { IsMulti: false, IsCorpse: false } item) return scene.RingSkipsAt(obj, sx, sy);
-                ushort graphic = item.DisplayedGraphicOf(item.Graphic);
+                ushort graphic = item.WorldDisplayedGraphicOf(item.Graphic);
                 if (!Client.Game.UO.FileManager.Arts.TrySize(graphic + 0x4000, out int w, out int h)) return false;
                 return ViewMargin.RingSkips(ViewMargin.ItemRingKind(alpha), sx, sy, obj.Z,
                     false, 0, 0, 0, 0, w, h, ViewMargin.MovingSlack,

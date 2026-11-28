@@ -54,7 +54,7 @@ public sealed partial class BodyChoices
     /// <summary>Per remodel id: true = new (converted art), false = old (its own anim.mul art).</summary>
     public SortedDictionary<int, bool> Remodels = new();
     public List<BodyExtra> Extras = new();
-    /// <summary>Where the choices came from ("default" or the file path) and the file's SHA-256 (empty for the default).</summary>
+    /// <summary>Portable provenance ("default" or "sha256") and the file's SHA-256 (empty for the default).</summary>
     public string Source = "default", Sha256 = "";
 
     public bool TargetSequences => Sequences == "target";
@@ -69,7 +69,7 @@ public sealed partial class BodyChoices
         if (!File.Exists(path)) throw new BodyChoicesException($"{path}: file not found");
         var bytes = File.ReadAllBytes(path);
         var c = Parse(System.Text.Encoding.UTF8.GetString(bytes), path);
-        c.Source = Path.GetFullPath(path);
+        c.Source = "sha256";
         c.Sha256 = Convert.ToHexStringLower(SHA256.HashData(bytes));
         return c;
     }
@@ -207,7 +207,8 @@ public sealed partial class BodyChoices
         Policy = Policy, Preset = Preset, ForceOldAnimations = ForceOldAnimations, Additions = Additions, Sequences = Sequences,
         Remodels = Remodels.Select(kv => new BodyRemodelRecord { Id = kv.Key, Use = kv.Value ? "new" : "old" }).ToList(),
         Extras = Extras.Select(x => new BodyExtraRecord { Id = x.Id, From = x.From, MountHeight = x.MountHeight }).ToList(),
-        Source = Source, Sha256 = Sha256,
+        // Older manifests may carry an authoring path. Never republish it when recording choices.
+        Source = Sha256.Length == 0 ? "default" : "sha256", Sha256 = Sha256,
     };
 
     /// <summary>

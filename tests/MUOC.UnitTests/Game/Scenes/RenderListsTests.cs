@@ -3,6 +3,7 @@
 // Copyright (c) 2026, ModernUO Development Team
 
 using System;
+using MUOC.UnitTests.TestSupport;
 using MUOC.Game;
 using MUOC.Game.Scenes;
 using MUOC.Renderer;
@@ -166,21 +167,10 @@ namespace MUOC.UnitTests.Game.Scenes
             }
             lists.Clear();
 
-            var before = GC.GetAllocatedBytesForCurrentThread();
-            for (int i = 0; i < measuredCalls; i++)
+            AllocationAssert.AtMost(1023, () =>
             {
-                lists.AddGumpNoAtlas(cb);
-            }
-            var delta = GC.GetAllocatedBytesForCurrentThread() - before;
-
-            // Expect near-zero allocation. A small slack accounts for JIT
-            // / test-infra noise only. Closure reintroduction would blow past
-            // this by orders of magnitude.
-            Assert.True(
-                delta < 1024,
-                $"AddGumpNoAtlas(Func) allocated {delta} bytes over {measuredCalls} warm calls; expected near zero. " +
-                "A large value here usually means a closure allocation was reintroduced into AddGumpNoAtlas or the caller."
-            );
+                for (int i = 0; i < measuredCalls; i++) lists.AddGumpNoAtlas(cb);
+            }, setup: lists.Clear);
             Assert.Equal(measuredCalls, lists.GumpTextsCount);
         }
 
@@ -194,17 +184,10 @@ namespace MUOC.UnitTests.Game.Scenes
             var lists = new RenderLists();
 
             // Null-path no-op: never touches the list; should allocate nothing.
-            var before = GC.GetAllocatedBytesForCurrentThread();
-            for (int i = 0; i < 1000; i++)
+            AllocationAssert.AtMost(1023, () =>
             {
-                lists.AddGumpNoAtlas((RenderedText)null, 0, 0, 0f);
-            }
-            var delta = GC.GetAllocatedBytesForCurrentThread() - before;
-
-            Assert.True(
-                delta < 1024,
-                $"AddGumpNoAtlas(null text) allocated {delta} bytes; expected zero."
-            );
+                for (int i = 0; i < 1000; i++) lists.AddGumpNoAtlas((RenderedText)null, 0, 0, 0f);
+            });
             Assert.Equal(0, lists.GumpTextsCount);
         }
 
@@ -291,15 +274,14 @@ namespace MUOC.UnitTests.Game.Scenes
 
             lists.Clear();
 
-            long before = GC.GetAllocatedBytesForCurrentThread();
-
-            for (int i = 0; i < 64; i++)
+            long allocated = AllocationAssert.AtMost(0, () =>
             {
-                lists.AddGumpWithAtlas(GumpCommand.Deferred(probe, i, i, 0f));
-                lists.AddGumpNoAtlas(GumpCommand.Outline(null, i, i, 1, 1, default, 0f));
-            }
-
-            long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+                for (int i = 0; i < 64; i++)
+                {
+                    lists.AddGumpWithAtlas(GumpCommand.Deferred(probe, i, i, 0f));
+                    lists.AddGumpNoAtlas(GumpCommand.Outline(null, i, i, 1, 1, default, 0f));
+                }
+            }, setup: lists.Clear);
 
             Assert.Equal(0, allocated);
         }

@@ -44,7 +44,8 @@ namespace MUOC.Assets
 
                 for (int row = 0; row < e.H; row++)
                 {
-                    PixelExpand.Expand(texels.Slice(row * e.W, e.W), pixels.Slice((e.TrimY + row) * e.OrigW + e.TrimX, e.W));
+                    PackPixels.Decode(PixelFormat.B5G5R5A1, MemoryMarshal.AsBytes(texels.Slice(row * e.W, e.W)), e.W, 1,
+                        default, pixels.Slice((e.TrimY + row) * e.OrigW + e.TrimX, e.W));
                 }
             }
             finally
@@ -87,10 +88,7 @@ namespace MUOC.Assets
                     var src = indices.Slice(row * e.W, e.W);
                     var dst = pixels.Slice((e.TrimY + row) * e.OrigW + e.TrimX, e.W);
 
-                    for (int x = 0; x < src.Length; x++)
-                    {
-                        dst[x] = palette[src[x]];
-                    }
+                    PackPixels.Decode(PixelFormat.Indexed8, src, e.W, 1, palette, dst);
                 }
             }
             finally

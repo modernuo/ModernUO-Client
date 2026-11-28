@@ -223,7 +223,7 @@ namespace MUOC.Network
 
             if (Client.Game.UO.Version < ClientVersion.CV_4011D)
             {
-                val = (byte) (character.Flags.HasFlag(Flags.Female) ? 0x01 : 0x00);
+                val = (byte) ((character.Flags & Flags.Female) != 0 ? 0x01 : 0x00);
             }
             else
             {
@@ -234,7 +234,7 @@ namespace MUOC.Network
                     val--;
                 }
 
-                val = (byte) (val * 2 + (byte) (character.Flags.HasFlag(Flags.Female) ? 0x01 : 0x00));
+                val = (byte) (val * 2 + (byte) ((character.Flags & Flags.Female) != 0 ? 0x01 : 0x00));
             }
 
             writer.Write((byte)val);

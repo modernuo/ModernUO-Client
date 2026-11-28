@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
+using MUOC.UnitTests.TestSupport;
 using MUOC.Assets;
 using MUOC.Game.Managers;
 using MUOC.IO;
@@ -277,9 +278,10 @@ namespace MUOC.UnitTests.Assets
 
             var m = PackManager().MultiMaps;
             m.Load();
-            long before = GC.GetAllocatedBytesForCurrentThread();
-            m.LoadFacet(0, 10, 10, 0, 0, 0, 0).Pixels.Length.Should().Be(0);
-            (GC.GetAllocatedBytesForCurrentThread() - before).Should().BeLessThan(1 << 20);
+            AllocationAssert.AtMost((1 << 20) - 1, () =>
+            {
+                m.LoadFacet(0, 10, 10, 0, 0, 0, 0).Pixels.Length.Should().Be(0);
+            });
         }
 
         // ------------------------------------------------------------------ string dictionary

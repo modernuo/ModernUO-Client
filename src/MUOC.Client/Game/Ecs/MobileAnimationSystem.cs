@@ -41,6 +41,7 @@ namespace MUOC.Game
 
         // EquipmentSlots.Version source, shared by all mobiles (a version is never reused)
         private static uint _equipVersions;
+        private static uint _visualRandomSelections;
 
         /// <summary>All of <paramref name="world"/>'s mobiles (the per-frame system once the extract is the renderer's source).</summary>
         public void Run(World world)
@@ -222,12 +223,13 @@ namespace MUOC.Game
             MobileFrameCache.SelectMisses++;
             FrameStats.Inc(FrameCounter.MobSelectMisses);
             uint rolls = AnimationGroupRules.RandomRolls;
+            uint visualRolls = _visualRandomSelections;
             Select(m, ref s, ref eq);
 
             cache.Key = key;
             cache.Selected = s;
             cache.SelectGen++;
-            cache.SelectValid = cacheable && rolls == AnimationGroupRules.RandomRolls;
+            cache.SelectValid = cacheable && rolls == AnimationGroupRules.RandomRolls && visualRolls == _visualRandomSelections;
         }
 
 #if MUOC_DEVTOOLS
@@ -241,9 +243,10 @@ namespace MUOC.Game
             AnimationState fresh = sampled;
             EquipmentSlots eqFresh = eq;
             uint rolls = AnimationGroupRules.RandomRolls;
+            uint visualRolls = _visualRandomSelections;
             Select(m, ref fresh, ref eqFresh);
 
-            if (rolls != AnimationGroupRules.RandomRolls)
+            if (rolls != AnimationGroupRules.RandomRolls || visualRolls != _visualRandomSelections)
             {
                 return;
             }
@@ -323,10 +326,11 @@ namespace MUOC.Game
                 f |= AnimStateFlags.Shadow;
             }
 
+            f = RenderFactResolver.Current.VisualBodyFlags(m.Graphic, f, Client.Game.UO.Version >= ClientVersion.CV_7000);
             bool keysChanged = ((s.Flags ^ f) & EQUIP_KEYS) != 0;
 
             s.Flags = f;
-            s.Body = m.GetGraphicForAnimation();
+            s.Body = RenderFactResolver.Current.VisualAnimationBody(m.Graphic, m.GetGraphicForAnimation());
             s.ServerGroup = m.AnimationGroupRaw;
             s.Frame = m.AnimIndex;
             s.NextFrameTime = (uint)m.LastAnimationChangeTime;
@@ -368,10 +372,11 @@ namespace MUOC.Game
                 f |= AnimStateFlags.Shadow;
             }
 
+            f = RenderFactResolver.Current.VisualBodyFlags(m.Graphic, f, Client.Game.UO.Version >= ClientVersion.CV_7000);
             bool keysChanged = ((s.Flags ^ f) & EQUIP_KEYS) != 0;
 
             s.Flags = f;
-            s.Body = inp.Body;
+            s.Body = RenderFactResolver.Current.VisualAnimationBody(m.Graphic, inp.Body);
             s.ServerGroup = t.Group;
             s.Frame = t.Frame;
             s.NextFrameTime = (uint)t.AnimDue;
@@ -384,6 +389,56 @@ namespace MUOC.Game
 
             return keysChanged;
         }
+
+#if MUOC_DEVTOOLS
+        /// <summary>Populates the frozen draw state after the advance system has rebuilt dirty slots. Leaves timers,
+        /// rendering caches and randomness for the normal draw, which can observe later target/profile changes.</summary>
+        internal void PrepareFrozen(Mobile m, EcsEntity e, in EcsRow data)
+        {
+            ref readonly MobileInputs inp = ref data.Get<MobileInputs>();
+            ref readonly AnimationTimer t = ref data.Get<AnimationTimer>();
+            ref EquipmentSlots eq = ref data.Get<EquipmentSlots>();
+            ref AnimationState s = ref data.Get<AnimationState>();
+            AnimStateFlags f = inp.Flags;
+
+            if (m.ViewFlipped) f |= AnimStateFlags.Mirror;
+            if (t.FromServer) f |= AnimStateFlags.FromServer;
+            if (!m.IsDestroyed && m.AllowedToDraw) f |= AnimStateFlags.Visible;
+            if (MobileInputRules.IsWalking(in inp, Time.Ticks)) f |= AnimStateFlags.Walking;
+            if ((f & (AnimStateFlags.Dead | AnimStateFlags.Hidden)) == 0 && ProfileManager.CurrentProfile.ShadowsEnabled)
+            {
+                f |= AnimStateFlags.Shadow;
+            }
+
+            f = RenderFactResolver.Current.VisualBodyFlags(m.Graphic, f, Client.Game.UO.Version >= ClientVersion.CV_7000);
+
+            // Status-only changes need not mark equipment dirty. Rebuild before publishing the new
+            // flags, or normal draw preparation would lose its previous-state key comparison too.
+            if (((s.Flags ^ f) & EQUIP_KEYS) != 0)
+            {
+                AnimationState equipmentState = new AnimationState { Flags = f };
+                Rebuild(e, in equipmentState, m);
+            }
+
+            if (eq.Mounted) f |= AnimStateFlags.Mounted;
+            s.Flags = f;
+            s.Body = RenderFactResolver.Current.VisualAnimationBody(m.Graphic, inp.Body);
+            s.ServerGroup = t.Group;
+            s.Frame = t.Frame;
+            s.NextFrameTime = (uint)t.AnimDue;
+            s.Facing = inp.Facing;
+
+            RandomHelper.State random = RandomHelper.Save();
+            try
+            {
+                Select(m, ref s, ref eq);
+            }
+            finally
+            {
+                RandomHelper.Restore(in random);
+            }
+        }
+#endif
 
         // perf-10: the frame's half of the override-hue input (the profile's flags and hues, the death screen, the player,
         // the attack target, targeting), taken at the frame's first mobile: nothing draws them while mobiles are updated
@@ -705,9 +760,9 @@ namespace MUOC.Game
             }
 
             // MobileView draws equipment only on human bodies; other bodies only light their light items
-            bool human = (s.Flags & AnimStateFlags.Human) != 0 || AnimationRules.IsHumanBody(body);
+            bool human = RenderFactResolver.Current.VisualHuman(body, (s.Flags & AnimStateFlags.Human) != 0 || AnimationRules.IsHumanBody(body));
 
-            bool gargoyle = AnimationRules.IsGargoyleDrawBody(body, cv7000);
+            bool gargoyle = RenderFactResolver.Current.VisualGargoyle(body, cv7000);
             bool dead = (s.Flags & AnimStateFlags.Dead) != 0 || AnimationRules.IsDeadBody(body);
             bool female = (s.Flags & AnimStateFlags.Female) != 0;
 
@@ -758,7 +813,7 @@ namespace MUOC.Game
 
                 if (!human || anim[li] == 0)
                 {
-                    if (tiles[gfx[li]].IsLight && eq.LightCount < EquipmentSlots.MAX_LIGHT_ONLY)
+                    if (MUOC.Game.Scenes.RenderEmitterInput.EquipmentLight(gfx[li], tiles[gfx[li]].IsLight) && eq.LightCount < EquipmentSlots.MAX_LIGHT_ONLY)
                     {
                         eq.LightBefore[eq.LightCount] = eq.Count;
                         eq.LightItems[eq.LightCount++] = serial[li];
@@ -784,7 +839,7 @@ namespace MUOC.Game
                     slot.Bits |= EquipSlotBits.PartialHue;
                 }
 
-                if (td.IsLight)
+                if (MUOC.Game.Scenes.RenderEmitterInput.EquipmentLight(gfx[li], td.IsLight))
                 {
                     slot.Bits |= EquipSlotBits.Light;
                 }
@@ -794,6 +849,26 @@ namespace MUOC.Game
                     slot.DrawBody = data.Graphic;
                     slot.ConvColor = data.Color;
                     slot.Bits |= EquipSlotBits.Converted;
+                }
+            }
+
+            // Keep the original selection order and remap bodies independently of visual slot admission/covering.
+            if (AnimationRules.IsGargoyleDrawBody(body, cv7000) &&
+                RenderFactResolver.Current.HasVisualSelectionFacts(body, AnimGroupInput.From(in s, in eq)))
+            {
+                var canonicalSubject = LayerRuleEval.Subject(body, female, true);
+                LayerRuleEval.Rules.BuildOrder(LayerRuleSet.World, orderKey, canonicalSubject, MemoryMarshal.Cast<Layer, byte>(raw));
+                int canonicalCount = PaperdollOrder.Filter(raw, includeBackpack: false, raw);
+                for (int i = 0; i < canonicalCount; i++)
+                {
+                    Layer layer = raw[i];
+                    int li = (int)layer;
+                    if (!present[li] || anim[li] == 0 || dead && (layer == Layer.Hair || layer == Layer.Beard) ||
+                        LayerRuleEval.IsCovered(LayerRuleSet.World, layer, ref layerTables, canonicalSubject))
+                        continue;
+                    ushort drawn = LayerRuleEval.Remap(anim[li], canonicalSubject);
+                    if (conv != null && conv.TryGetValue(anim[li], out EquipConvData data)) drawn = data.Graphic;
+                    eq.CanonicalBodies[eq.CanonicalCount++] = drawn;
                 }
             }
 
@@ -810,6 +885,15 @@ namespace MUOC.Game
             if (eq.Count != 0)
             {
                 eq.DirOrder = EquipDirOrders.Build(order.Slice(0, count), slotLayers.Slice(0, eq.Count), orderKey, layerSubject);
+                if (eq.DirOrder == 0 && RenderFactResolver.Current.HasVisualSelectionFacts(body, AnimGroupInput.From(in s, in eq)))
+                {
+                    MemoryMarshal.Cast<Layer, byte>(order.Slice(0, count)).CopyTo(eq.DirectionLayers);
+                    orderKey.CopyTo(eq.DirectionKey);
+                    eq.DirectionCount = (byte)count;
+                    eq.DirectionGroup = layerSubject.Group;
+                    eq.DirectionFlags = layerSubject.Flags;
+                    eq.DirectionBody = layerSubject.Body;
+                }
             }
         }
 
@@ -819,7 +903,7 @@ namespace MUOC.Game
         /// is false); the action is the one just selected for the body, which is what GetGroupForAnimation returns unless
         /// that selection rolled a random action (then the legacy call runs, rolling as before).
         /// </summary>
-        private static bool SeatOf(Mobile m, AnimStateFlags f, byte group, bool groupRolled, out AnimationsLoader.SittingInfoData seat)
+        private static bool SeatOf(Mobile m, AnimStateFlags f, byte group, bool groupRolled, in RenderFactResolver facts, out AnimationsLoader.SittingInfoData seat)
         {
             if (!groupRolled)
             {
@@ -829,16 +913,16 @@ namespace MUOC.Game
                     (f & AnimStateFlags.Mounted) != 0,
                     (f & AnimStateFlags.Flying) != 0,
                     group,
-                    out seat
+                    facts, out seat
                 );
 
                 if (InputBench)
                 {
                     AnimationsLoader.SittingInfoData tmp;
                     long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
-                    m.TryGetSittingInfo(out tmp);
+                    m.TryGetSittingInfo(facts, out tmp);
                     long t1 = System.Diagnostics.Stopwatch.GetTimestamp();
-                    m.TryGetSittingInfo((f & AnimStateFlags.Human) != 0, (f & AnimStateFlags.Mounted) != 0, (f & AnimStateFlags.Flying) != 0, group, out tmp);
+                    m.TryGetSittingInfo((f & AnimStateFlags.Human) != 0, (f & AnimStateFlags.Mounted) != 0, (f & AnimStateFlags.Flying) != 0, group, facts, out tmp);
                     long t2 = System.Diagnostics.Stopwatch.GetTimestamp();
                     BenchSeatLegacyTicks += t1 - t0;
                     BenchSeatPushedTicks += t2 - t1;
@@ -848,7 +932,7 @@ namespace MUOC.Game
                 if (InputCheck)
                 {
                     // no random roll in this selection, so the legacy test's GetGroupForAnimation doesn't roll either
-                    bool legacy = m.TryGetSittingInfo(out AnimationsLoader.SittingInfoData legacySeat);
+                    bool legacy = m.TryGetSittingInfo(facts, out AnimationsLoader.SittingInfoData legacySeat);
                     SeatChecks++;
 
                     if (legacy != sits || legacySeat.Graphic != seat.Graphic)
@@ -861,7 +945,7 @@ namespace MUOC.Game
                 return sits;
             }
 
-            return m.TryGetSittingInfo(out seat);
+            return m.TryGetSittingInfo(facts, out seat);
         }
 
         /// <summary>Mobile.IsMounted: the first live mount-layer item of the mobile's equipment list (FindItemByLayer), not a
@@ -875,12 +959,53 @@ namespace MUOC.Game
 
         private static void Select(Mobile m, ref AnimationState s, ref EquipmentSlots eq)
         {
+            var facts = RenderFactResolver.Current;
+            if (!facts.HasVisualSelectionFacts(m.Graphic, AnimGroupInput.From(in s, in eq)))
+            {
+                SelectCore(m, ref s, ref eq, facts);
+                return;
+            }
+
+            AnimationState canonical = s;
+            canonical.Body = m.GetGraphicForAnimation();
+            canonical.Flags &= ~(AnimStateFlags.Human | AnimStateFlags.GargoyleBody);
+            if (AnimationRules.IsHumanBody(m.Graphic)) canonical.Flags |= AnimStateFlags.Human;
+            if (AnimationRules.IsGargoyleDrawBody(m.Graphic, Client.Game.UO.Version >= ClientVersion.CV_7000))
+                canonical.Flags |= AnimStateFlags.GargoyleBody;
+            EquipmentSlots canonicalEquipment = eq;
+            canonicalEquipment.Count = eq.CanonicalCount;
+            for (int i = 0; i < eq.CanonicalCount; i++) canonicalEquipment.Slots[i].DrawBody = eq.CanonicalBodies[i];
+
+            // Replay the entire original branch: body, mount/seat, then equipment. Only it advances the shared stream.
+            var before = RandomHelper.Save();
+            SelectCore(m, ref canonical, ref canonicalEquipment, facts.WithEnabled(false));
+            var after = RandomHelper.Save();
+            uint canonicalRolls = AnimationGroupRules.RandomRolls;
+            int rollMode = AnimationGroupRules.RollMode;
+            RandomHelper.Restore(before);
+            AnimationGroupRules.RollMode = 0;
+            try
+            {
+                SelectCore(m, ref s, ref eq, facts);
+            }
+            finally
+            {
+                if (AnimationGroupRules.RandomRolls != canonicalRolls) _visualRandomSelections++;
+                AnimationGroupRules.RandomRolls = canonicalRolls;
+                AnimationGroupRules.RollMode = rollMode;
+                RandomHelper.Restore(after);
+            }
+        }
+
+        private static void SelectCore(Mobile m, ref AnimationState s, ref EquipmentSlots eq, in RenderFactResolver facts)
+        {
             var animations = Client.Game.UO.Animations;
+            if (m.FrameCache != null) m.FrameCache.ChairGraphic = -1;
             AnimGroupInput input = AnimGroupInput.From(in s, in eq);
             AnimStateFlags f = s.Flags & ~(AnimStateFlags.MountDrawn | AnimStateFlags.Sitting | AnimStateFlags.CharSitting);
 
             uint rolls = AnimationGroupRules.RandomRolls;
-            s.Group = AnimationGroupRules.Select(in input, s.Body, true, animations);
+            s.Group = AnimationGroupRules.Select(in input, s.Body, true, new AnimationsSource(animations), facts);
             bool groupRolled = rolls != AnimationGroupRules.RandomRolls;
             s.MountBody = 0;
             s.MountGroup = 0;
@@ -893,21 +1018,21 @@ namespace MUOC.Game
             AnimationRules.MapDirection(ref dir, ref mirror);
 
             bool human = (f & AnimStateFlags.Human) != 0;
-
             if (human && eq.MountItem != 0 && eq.MountGraphic != 0x3E96)
             {
-                ushort mountBody = AnimationRules.VisualMountBody(eq.MountGraphic, eq.MountAnimId);
+                ushort mountBody = facts.MountBody(eq.MountGraphic, eq.MountAnimId);
 
                 if (mountBody != 0xFFFF && mountBody < animations.MaxAnimationCount)
                 {
                     f |= AnimStateFlags.MountDrawn;
                     s.MountBody = mountBody;
                     s.MountOffsetY = (short)AnimationRules.MountOffsetY(eq.MountGraphic, animations.GetMountSeat(mountBody));
-                    s.MountGroup = AnimationGroupRules.Select(in input, mountBody, false, animations);
+                    s.MountGroup = AnimationGroupRules.Select(in input, mountBody, false, new AnimationsSource(animations), facts);
                 }
             }
-            else if (SeatOf(m, f, s.Group, groupRolled, out AnimationsLoader.SittingInfoData seat))
+            else if (SeatOf(m, f, s.Group, groupRolled, facts, out AnimationsLoader.SittingInfoData seat))
             {
+                if (m.FrameCache != null) m.FrameCache.ChairGraphic = seat.Graphic;
                 f |= AnimStateFlags.Sitting;
                 s.Group = (byte)PeopleAnimationGroup.Stand;
                 s.Frame = 0;
@@ -953,7 +1078,7 @@ namespace MUOC.Game
             for (int i = 0; i < eq.Count; i++)
             {
                 ref EquipSlot slot = ref eq.Slots[i];
-                slot.Group = perLayer ? AnimationGroupRules.Select(in input, slot.DrawBody, true, animations) : (byte)0xFF;
+                slot.Group = perLayer ? AnimationGroupRules.Select(in input, slot.DrawBody, true, new AnimationsSource(animations), facts) : (byte)0xFF;
             }
         }
     }

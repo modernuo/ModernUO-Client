@@ -46,6 +46,9 @@ namespace MUOC.Game.Map
         /// the view draws; the same as <paramref name="graphic"/> for a tile that isn't animated.
         /// </summary>
         public static bool RequestCurrentFrame(ushort graphic)
+            => RequestCurrentFrame(null, graphic);
+
+        public static bool RequestCurrentFrame(GameObjects.GameObject source, ushort graphic)
         {
             if (!On)
             {
@@ -59,7 +62,8 @@ namespace MUOC.Game.Map
                 return true;
             }
 
-            int offset = fm.Arts.GetEntry(graphic + 0x4000).AnimOffset;
+            int offset = source == null ? fm.Arts.GetEntry(graphic + 0x4000).AnimOffset
+                : Data.RenderAnimationPhase.For(source, graphic).Offset;
 
             return offset == 0 || Client.Game.UO.Arts.RequestArt((ushort)(graphic + offset));
         }

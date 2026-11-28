@@ -51,15 +51,14 @@ namespace MUOC.Game.Scenes
             var data = new StaticTiles { Flags = (TileFlag)Flags[row], Height = Height[row] };
             int priority = PriorityZ[row];
             if (obj.AllowedToDraw) GameScene.CalculateObjectHeight(ref priority, ref data);
-            if (!ChunkLights.EdgeVisible(Z[row], priority, data.IsInternal, data.IsRoof, noRoofs, false, maxZ, ceiling)) return false;
+            if (!ChunkLights.EdgeVisible(Z[row], priority, data.IsInternal, RenderRoofFacts.IsRoof(obj, data.IsRoof), noRoofs, false, maxZ, ceiling)) return false;
             lx = ax + 22; ly = ay + 22;
             return true;
         }
 
-        internal bool DrawsNow(int row) => Kind[row] == 0
-            ? ((TileFlag)Flags[row] & TileFlag.LightSource) != 0 && LightEmitters.StaticDrawsNow(Graphic[row], LightId[row])
-            : ((TileFlag)Flags[row] & TileFlag.LightSource) != 0 && LightEmitters.ItemDrawsNow(LightId[row]) ||
-                Displayed[row] >= 0x3E02 && Displayed[row] <= 0x3E0B || Displayed[row] >= 0x3914 && Displayed[row] <= 0x3929;
+        internal bool DrawsNow(int row) => Resolve(row) is { } obj && LightEmitters.DrawsNow(obj, LightId[row],
+            ((TileFlag)Flags[row] & TileFlag.LightSource) != 0 || Kind[row] != 0 &&
+                (Displayed[row] >= 0x3E02 && Displayed[row] <= 0x3E0B || Displayed[row] >= 0x3914 && Displayed[row] <= 0x3929));
 
         internal bool Refresh(Chunk chunk, StaticTiles[] data)
         {
@@ -99,8 +98,8 @@ namespace MUOC.Game.Scenes
         private static bool Potential(Item item, StaticTiles[] data)
         {
             if (item.IsDestroyed || item.IsMulti || item.IsCorpse) return false;
-            ushort g = item.Graphic, d = item.DisplayedGraphicOf(g);
-            return g < data.Length && (data[g].IsLight || d >= 0x3E02 && d <= 0x3E0B || d >= 0x3914 && d <= 0x3929);
+            ushort g = item.Graphic, d = item.WorldDisplayedGraphicOf(g);
+            return g < data.Length && LightEmitters.EnabledFor(item, data[g].IsLight || d >= 0x3E02 && d <= 0x3E0B || d >= 0x3914 && d <= 0x3929);
         }
 
         private bool Overflow()
@@ -122,7 +121,7 @@ namespace MUOC.Game.Scenes
             Cell[i] = (byte)obj.TileCell;
             X[i] = obj.X; Y[i] = obj.Y; Z[i] = obj.Z;
             Graphic[i] = obj.Graphic;
-            Displayed[i] = obj is Item it ? it.DisplayedGraphicOf(it.Graphic) : obj.Graphic;
+            Displayed[i] = obj is Item it ? it.WorldDisplayedGraphicOf(it.Graphic) : obj.Graphic;
             LightId[i] = obj is Item light ? light.LightID : obj.Graphic < data.Length ? data[obj.Graphic].Layer : (byte)0;
             Height[i] = obj.Graphic < data.Length ? data[obj.Graphic].Height : (byte)0;
             Flags[i] = obj.Graphic < data.Length ? (ulong)data[obj.Graphic].Flags : 0;

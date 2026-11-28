@@ -2,6 +2,7 @@ using System;
 using System.Runtime.CompilerServices;
 using MUOC.Assets;
 using Uo.Pack;
+using MUOC.Game.Data;
 
 namespace MUOC.Game.Scenes
 {
@@ -35,6 +36,8 @@ namespace MUOC.Game.Scenes
 
         private static ulong[] _table;
         private static AnimationsLoader _owner;
+        private static object _poseOwner;
+        private static bool _poseEnabled;
         private static int _computed;
 
         /// <summary>Entries computed since the table was made (MUOC_VIEW_MARGIN_BODY_CHECK summary).</summary>
@@ -58,7 +61,12 @@ namespace MUOC.Game.Scenes
         /// <summary>The body's reach over all its actions and stored directions (the extract draws UO directions 3..7,
         /// mirrored for the others, so the side reach is taken for both facings). <paramref name="trim"/> false: the
         /// untrimmed frame (the bodyreach.py cross-check). Aliases are not followed (the caller resolves).</summary>
-        public static Reach Compute(AnimationsLoader anims, ushort body, bool trim = true)
+        public static Reach Compute(AnimationsLoader anims, ushort body, bool trim = true) => Compute(anims, body, RenderFactResolver.Current, trim);
+
+        internal static Reach Compute(AnimationsLoader anims, ushort body, RenderFactResolver resolver, bool trim = true) =>
+            RenderPoseReach.Expand(anims, body, trim, ComputeBase(anims, body, trim), in resolver);
+
+        private static Reach ComputeBase(AnimationsLoader anims, ushort body, bool trim)
         {
             if (body >= anims.BodyCount)
             {
@@ -135,10 +143,13 @@ namespace MUOC.Game.Scenes
                 return false;
             }
 
-            if (!ReferenceEquals(_owner, anims) || _table == null || _table.Length != anims.BodyCount)
+            var resolver = RenderFactResolver.Current;
+            if (!ReferenceEquals(_owner, anims) || !ReferenceEquals(_poseOwner, resolver.Identity) || _poseEnabled != resolver.Enabled || _table == null || _table.Length != anims.BodyCount)
             {
                 _table = new ulong[anims.BodyCount];
                 _owner = anims;
+                _poseOwner = resolver.Identity;
+                _poseEnabled = resolver.Enabled;
                 _computed = 0;
             }
 
@@ -173,6 +184,8 @@ namespace MUOC.Game.Scenes
         {
             _table = null;
             _owner = null;
+            _poseOwner = null;
+            _poseEnabled = false;
             _computed = 0;
         }
 

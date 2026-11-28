@@ -310,10 +310,10 @@ namespace MUOC.Game.Map
 
         private void CountStatic(Static staticObj)
         {
-            if (!staticObj.AllowedToDraw || staticObj.IsDestroyed)
+            if (!staticObj.AllowedToDraw || staticObj.IsDestroyed || MUOC.Game.Scenes.RenderGroupRelations.NeedsIndividualView(staticObj))
                 return;
 
-            CountStaticLike(ref staticObj.ItemData, staticObj.Graphic);
+            CountStaticLike(ref staticObj.ItemData, staticObj.OriginalGraphic, staticObj.Graphic);
         }
 
         private void CountMulti(Multi multi)
@@ -324,12 +324,12 @@ namespace MUOC.Game.Map
             if (multi.State != 0)
                 return;
 
-            CountStaticLike(ref multi.ItemData, multi.Graphic);
+            CountStaticLike(ref multi.ItemData, multi.OriginalGraphic, multi.Graphic);
         }
 
-        private void CountStaticLike(ref StaticTiles itemData, ushort graphic)
+        private void CountStaticLike(ref StaticTiles itemData, ushort original, ushort graphic)
         {
-            if (IsStaticExcludedFromMesh(graphic, ref itemData))
+            if (IsStaticExcludedFromMesh(original, graphic, ref itemData))
                 return;
 
             ref readonly var artInfo = ref Client.Game.UO.Arts.GetArt(graphic);
@@ -437,7 +437,7 @@ namespace MUOC.Game.Map
         /// <summary>
         /// Checks if a static/multi should be excluded from the chunk mesh.
         /// </summary>
-        private static bool IsStaticExcludedFromMesh(ushort graphic, ref StaticTiles itemData)
+        private static bool IsStaticExcludedFromMesh(ushort original, ushort graphic, ref StaticTiles itemData)
         {
             if (itemData.IsInternal)
                 return true;
@@ -448,10 +448,10 @@ namespace MUOC.Game.Map
             if (itemData.IsFoliage)
                 return true;
 
-            if (StaticFilters.IsTree(graphic, out _))
+            if (StaticFilters.IsTree(original, graphic, out _))
                 return true;
 
-            if (StaticFilters.IsRock(graphic))
+            if (StaticFilters.IsRock(original, graphic))
                 return true;
 
             return false;
@@ -459,7 +459,7 @@ namespace MUOC.Game.Map
 
         private void TryAddStatic<TSubmission>(Static staticObj) where TSubmission : struct
         {
-            if (!staticObj.AllowedToDraw || staticObj.IsDestroyed)
+            if (!staticObj.AllowedToDraw || staticObj.IsDestroyed || MUOC.Game.Scenes.RenderGroupRelations.NeedsIndividualView(staticObj))
                 return;
 
             TryAddStaticLike<TSubmission>(staticObj, ref staticObj.ItemData, staticObj.Graphic, staticObj.Hue);
@@ -478,7 +478,7 @@ namespace MUOC.Game.Map
 
         private void TryAddStaticLike<TSubmission>(GameObject obj, ref StaticTiles itemData, ushort graphic, ushort hue) where TSubmission : struct
         {
-            if (IsStaticExcludedFromMesh(graphic, ref itemData))
+            if (MUOC.Game.Scenes.RenderGroupRelations.NeedsIndividualView(obj) || IsStaticExcludedFromMesh(StaticRenderFacts.Original(obj), graphic, ref itemData))
                 return;
 
             Vector3 hueVec = ShaderHueTranslator.GetHueVector(hue, itemData.IsPartialHue, 1f);

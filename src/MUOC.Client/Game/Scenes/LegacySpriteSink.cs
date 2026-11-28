@@ -282,7 +282,7 @@ namespace MUOC.Game.Scenes
 
         public static bool DrawPreview(UltimaBatcher2D batcher, Item item, float depth)
         {
-            ItemSpriteInput.Gather(item, out ItemSpriteInput input);
+            RenderEmitterInput.Gather(item, out ItemSpriteInput input);
             bool drawn = _items.SelectDraw(batcher, ClientLegacySpriteSource.Instance, in input, _hasAnims, item.RealScreenPosition.X,
                 item.RealScreenPosition.Y, depth);
 
@@ -357,14 +357,14 @@ namespace MUOC.Game.Scenes
 
                 if (item != null)
                 {
-                    _scene.AddLight(mobile, item, light.X, light.Y);
+                    _scene.AddLight(mobile, item, light.X, light.Y, light.Authored);
                 }
             }
         }
 
         private static bool DrawItem(UltimaBatcher2D batcher, Item item, float depth)
         {
-            ItemSpriteInput.Gather(item, out ItemSpriteInput input);
+            RenderEmitterInput.Gather(item, out ItemSpriteInput input);
 
             if (batcher.GeoDepthOn)
             {

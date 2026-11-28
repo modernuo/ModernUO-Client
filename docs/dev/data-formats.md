@@ -231,7 +231,7 @@ Uo.Converter --uo <uo-install> --out <pack-out> [options]
 
 | Option | Meaning |
 |---|---|
-| `--only a,b,c` | Convert only these stages into an existing pack and keep every other file. Names: `art`, `tex`, `hues`, `tiledata`, `data`, `layers`, `lightclass`, `gumps`, `fonts`, `cliloc`, `speech`, `sounds`, `music`, `skills`, `multimap`, `stringdict`, `loose`, `maps`, `anims`. An unknown name is accepted and does nothing. |
+| `--only a,b,c` | Convert only these stages into an existing pack and keep every other file. Names: `art`, `tex`, `hues`, `tiledata`, `data`, `layers`, `lightclass`, `gumps`, `fonts`, `cliloc`, `speech`, `sounds`, `music`, `skills`, `multimap`, `stringdict`, `loose`, `maps`, `anims`, `render-items`, `render-statics`, `render-seasons`, `render-poses`, `render-profiles`, `render-groups`, `render-placements`, `render-placement-patches`, `render-clips`. Metadata dependency sets have the dedicated-stage constraints in section 9. An unknown ordinary stage name is accepted and does nothing. |
 | `--anims-only` | Same as `--only anims`. |
 | `--no-maps`, `--no-anims`, `--no-gumps`, `--no-fonts`, `--no-cliloc`, `--no-speech`, `--no-sounds`, `--no-music` | Skip that stage in a full run. Ignored when `--only` is given. |
 | `--verify-only` | Convert nothing; verify the pack in `--out`. |
@@ -310,6 +310,26 @@ Tests are in `tests/Uo.Converter.Tests/`. `LegacyImportTests.cs` covers client v
 
 ## 9. Rendering metadata authoring
 
+The binary family/schema inventory is in [pack-format.md](pack-format.md#optional-rendering-metadata-v1). JSON is build-time input; a session owns immutable admitted tables. Missing/refused families preserve canonical fallback independently, while missing shared profiles refuse their dependent poses/clips. Original/drawn static fields overlay field by field, followed by guarded placement patches; clear masks inherited intent and selects drawn canonical fallback. Membership always retains original source identity.
+
+| Operation | Current CLI contract |
+|---|---|
+| Export compatibility sources/templates | `--export-render-metadata <dir>`; no install; items, statics, seasons, empty poses/profiles/clips/groups and placement input directories |
+| Compile items/statics/seasons | `--out <pack> --only render-items,render-statics,render-seasons [--render-metadata <dir>]`; any subset; install-free; also emitted by full asset conversion |
+| Compile poses/profiles | `--out <pack> --only render-poses,render-profiles [--render-metadata <dir>]`; either stage selects the pair; run after resolved animation conversion; no input produces empty tables |
+| Compile groups/membership | `--out <pack> --only render-groups,render-placements --render-metadata <dir>`; either stage/subset; bindings require converted maps; groups-only validates preserved bindings; explicit input required |
+| Compile placement exceptions | `--out <pack> --only render-placement-patches --render-metadata <dir>`; separate stage after map conversion; no seeded exceptions |
+| Compile clips | `--out <pack> --only render-clips [--render-metadata <dir>]`; stage alone; referenced profiles must already be installed; no input produces an empty table |
+| Verify | Add `--verify-only` to a matching stage invocation; without JSON validate actual binary bindings/inventory; with JSON also compare that input with the compiled output |
+| Export bound visual defaults | `--export-render-visual-defaults <dir> --pack <pack> --bodies <finite IDs>`; selected known compatibility capabilities, including bound ghost targets |
+| Produce draft anatomy suggestions | `--draft-render-metadata <new-dir> --bodies <finite IDs>` with `--pack <pack>` or `--uo <install>` plus version/body choices as needed; never a released pack |
+
+Pose/profile, group/placement, patch and clip stages are dedicated dependency-set operations; they cannot be combined with unrelated asset stages. Full asset conversion emits the three compatibility families, not inferred anatomy, groups, placements, patches or clip corrections. Empty optional tables can be compiled explicitly. Groups use `groups.json`, memberships `placements/<facet>.json`, and exceptions `placement-patches/<facet>.json`. Custom metadata must be verified with its actual authoring inputs. All stage publication uses replacement files and updates the manifest after validation; an interrupted multi-file update must be reverified.
+
+Placement-last resolution is available through a guarded map metadata view and its actual source key. The current live adapter using that view is `RenderRoofFacts` for roof/CoT. Generic `StaticRenderFacts.For` and individual static phase selection still pass a default placement key, and the static shadow traversal envelope scans graphic rows only. Other placement-level class/light/shadow/phase fields therefore need consumer integration; codec/resolver support alone does not establish their live effect. Default placement-patch output is empty.
+
+`render_metadata`, `render_group_metadata`, `render_animation_phase` and `gpu_shadow_source_parity` all default false. Presets never enable them. Group rendering consumers require both master metadata and group admission; phase additionally requires the High policy with an explicit Custom opt-in. Source-sampling parity is an independent renderer migration, not authored shadow intent. Checker controls and limitations are in [diagnostics.md](diagnostics.md). No CPU test result promotes a switch or establishes device/timing acceptance.
+
 Explicit group templates and sparse placement bindings are documented in [render-groups.md](render-groups.md), including JSON fields, source signatures, the metadata-only `render-groups`/`render-placements` stages and client switch/checker. Build those stages after map conversion as one validated dependency set; they do not infer adjacent membership or enable roof/enclosure rendering.
 
 The converter accepts reviewed item facts as `<directory>/items.json`. No UO install is needed to export defaults or run the isolated metadata stage:
@@ -320,7 +340,7 @@ Uo.Converter --out <new-test-pack> --only render-items --render-metadata <direct
 Uo.Converter --out <new-test-pack> --only render-items --verify-only --render-metadata <directory>
 ```
 
-Without `--render-metadata`, conversion uses the built-in mount defaults. Verify-only without JSON checks the existing table and descriptor rather than comparing custom content with the seed. With JSON it compares the actual merged input with the binary. Full conversion also writes the item table; `--only` stages preserve unrelated files and metadata descriptors. An invalid input, malformed preserved descriptor, unsupported preserved body record or unresolved dependency fails before output writes. The isolated verify command checks ordinary manifest file hashes/sizes as well as the metadata capability. Published pack roots retain the existing write protection; never convert into a published pack.
+Without `--render-metadata`, conversion uses the built-in mount and coin defaults. Verify-only without JSON checks the existing table and descriptor rather than comparing custom content with the seed. With JSON it compares the actual merged input with the binary. Full conversion also writes the item table; `--only` stages preserve unrelated files and metadata descriptors. An invalid input, malformed preserved descriptor, unsupported preserved body record or unresolved dependency fails before output writes. The isolated verify command checks ordinary manifest file hashes/sizes as well as the metadata capability. Published pack roots retain the existing write protection; never convert into a published pack.
 
 ```json
 {
@@ -338,7 +358,22 @@ Without `--render-metadata`, conversion uses the built-in mount defaults. Verify
 
 IDs accept decimal numbers or `0x` strings. Comments and trailing commas are accepted. All objects reject unknown/duplicate keys; row graphics must be unique within the authoring layer. Body/graphic IDs are u16, rider offsets are i8. `explicit` and `tileAnimId` require a body; `none` forbids one. Missing fields preserve built-in values, present fields replace them, and `clear` removes a built-in override so canonical/legacy fallback is visible. A field cannot be both cleared and set. Null and boolean values cannot stand in for numbers. Empty/no-op merged rows are omitted. Only the merged authoritative rows are shipped.
 
-Dependencies have the shape `{ "kind": "bodyContent", "id": 200, "sha256": "<64 hex digits>" }`; other reserved kinds are `artContent`, `profiles`, `mapRegion`. The reusable converter API accepts canonical digest providers; the CLI currently refuses these dependencies because later family owners have not yet supplied content binders. The default item mappings need none. A malformed digest, unknown kind, duplicate key or unresolved dependency fails preflight. Canonical merged JSON determines the source-set hash: UTF-8, two-space indentation, LF newlines and a final LF, with normalized hashes and sorted rows/dependencies. Authoring order, formatting, host line endings and local paths do not change binary identity.
+Item authoring schema 2 adds `amountVariants`, `stackOffset`, `field` and `fieldReplacement`. Schema 1 retains its original keys and restrictions. Export uses the lowest schema needed. For example:
+
+```json
+{"renderMetadata":2,"kind":"items","records":[
+  {"graphic":"0x1234","amountVariants":[{"minimum":2,"graphic":"0x4567"},{"minimum":6,"graphic":"0x2345"}]},
+  {"graphic":"0x1235","stackOffset":{"x":17,"y":-12}}
+]}
+```
+
+Amount lower bounds are u16 and strictly increasing; graphics are independent u16 IDs. The list replaces atomically. Empty lists explicitly retain original art and suppress the generic copy. A missing/cleared list retains canonical coin/generic behavior. `stackOffset` is a signed i16 pixel translation of the generic second sprite, with independent explicit zero; missing/clear uses (-5,-5). It never changes canonical stackability or amount. All four new names support `clear` in schema 2. Item `field` accepts none/fire/paralyze/energy/poison/stone; `fieldReplacement` takes u16 graphic/hue, including explicit zero. Item fields select from the original item identity and override the corresponding World-class/replacement fallback for item appearance only; World and Effect records remain independent. No duplicate stock field rows are seeded because existing T04 class facts supply fallback. Built-in defaults add only the three stock coin lists, without dense stackability/offset rows.
+
+World item draw and picking use original identity for amount selection, then original/drawn static field precedence, then the selected art's animation offset. Field classes retain stock replacement art/colors; authored static `fieldReplacement` can explicitly replace graphic and hue, including zero. User field policy, selection/highlight priority and canonical tile flags still apply. Corpse/multi/protocol meaning never comes from visual rows. The default-off `render_metadata` switch covers both renderer records and picking. Authored stack offsets use exact pick bounds and bypass the two coarse legacy pick margins. Authored amount/stack/field appearances also bypass persistent item caches and reached-object margin rejection until those caches can represent their complete geometry and option/animation keys. Both cache generations and signatures include the switch state. Selected animation contributes to visual redraw deadlines. Existing world tile reach limits remain unchanged.
+
+`Item.DisplayedGraphic` retains legacy selection because inventory clamping and outgoing drops use it. Only world rendering/residency/light/pick consumers use the explicit `WorldDisplayedGraphic` accessor. Neither inventory coordinates nor drop matching may consume the authored image choice.
+
+Dependencies have the shape `{ "kind": "bodyContent", "id": 200, "sha256": "<64 hex digits>" }`; other reserved kinds are `artContent`, `profiles`, `mapRegion`. The reusable converter API accepts canonical digest providers; item/static/season CLI stages refuse unresolved declarations. Pose/profile and map placement stages have their own decoded-body and canonical-block binders. The default item mappings need none. A malformed digest, unknown kind, duplicate key or unresolved dependency fails preflight. Canonical merged JSON determines the source-set hash: UTF-8, two-space indentation, LF newlines and a final LF, with normalized hashes and sorted rows/dependencies. Authoring order, formatting, host line endings and local paths do not change binary identity.
 
 The client migration switch is `settings.json`'s `render_metadata` (default false, independent of graphics tiers). With it enabled, `RenderFactResolver` supplies the item mount-body selection to shared mobile selection and the real item lookup used by picking. A present item offset replaces the legacy per-item offset; the selected body's canonical `MountSeat` is then applied once: relative seats add their value, absolute seats use their value alone, including absolute zero. Seats are read before following a body alias. Missing fields keep legacy fallback independently; `none` suppresses the visual mount only. Gameplay mounted predicates and step pacing always use the canonical pre-metadata mount body. The boat/tiller `0x3E96` no-mount-draw guard remains independent of authored mappings. Picking retains the legacy tiller path unless enabled, admitted item facts exist for that graphic; absent or rejected tables cannot change pick eligibility.
 
@@ -359,6 +394,23 @@ Tests: `RenderItemJsonTests`, `RenderMetadataBuildTests`, and client-side `Rende
 ## Static and season render authoring (T03)
 
 `--export-render-metadata <directory>` exports `items.json`, `statics.json` and `seasons.json` without an install. `--render-metadata <directory>` supplies reviewed family inputs. `--only render-statics`, `--only render-seasons`, or a comma-separated selection of render-items/render-statics/render-seasons builds and verifies only those families without loading an install. All selected inputs/dependencies and the preserved manifest are validated before replacement. Other files and metadata descriptors are preserved. `--verify-only` checks inventory, schema, descriptors, dependencies, and supplied merged JSON against actual output. A custom input directory must contain each selected family's JSON. Full conversion writes both new families; verification admits their actual binary contents when no custom input is supplied.
+
+Static binary schema 2 adds eight optional `statics.json` fields. The JSON envelope remains `renderMetadata: 1`; JSON and binary versions are independent. Existing names and values retain their meanings. No defaults are seeded for these new facts:
+
+| JSON field | Value and meaning | Consumer |
+| --- | --- | --- |
+| `effectOrigin` | `[x,y]`: independent sprite origin in untrimmed pixel-center coordinates | T11 |
+| `effectPivot` | `[x,y]`: independent rotation pivot in untrimmed pixel-center coordinates | T11 |
+| `contactAlignment` | `[x,y]`: point on the effect aligned to resolved target contact, in untrimmed pixel-center coordinates | T11 |
+| `cotExtent` | `[minZ,maxZ]`: relative visual UO-Z interval for CoT; min <= max | T04/T12 |
+| `roofRole` | `none`, `roofComponent`, `cutoffCover` | T04/T12 |
+| `shadowCaster` | `default`, `never`, `classicSilhouette` | T04/T13b |
+| `shadowOrigin` | `[x,y]`: independent classic caster origin in untrimmed pixel-center coordinates | T04/T13b |
+| `phaseEligible` | boolean opt-in eligibility; no animation speed, phase or clock value | T04/T13a |
+
+All point and interval components are signed i16. Points use top-left origin, +X right/+Y down. The effect origin, rotation pivot and contact alignment are independent facts; absence of one never selects another. World/effect contexts never inherit from each other. `shadowOrigin` is independent of the physical clip origin, image center and light anchor. `cotExtent` is independent of `lightExtent` and Clips cover. These fields express authored visual intent only; consumers must preserve mounted state, step pacing, targeting and outgoing packets.
+
+Each name can appear in `clear` to remove an inherited override and select canonical drawn-art fallback. Explicit `[0,0]`, `false`, `none` and `default` remain present values. Unknown/duplicate keys, nulls, overlapping clear/value names and malformed/range-invalid values are refused. Example effect row: `{"graphic":"0x1234","context":"effect","effectOrigin":[12,9],"effectPivot":[7,4],"contactAlignment":[0,0],"clear":["shadowOrigin"]}`. Original-authored fields overlay first, drawn-authored fields second; equal identities overlay once. Schema-1 files and old-only JSON continue to compile/load unchanged. New fields/clear bits select static binary schema 2; see pack-format.md for the additive layout. Shared static/season/light, effect/chair, roof/CoT, phase and caster consumers use these fields behind default-off `render_metadata` and their contained diagnostics. Clip geometry/profiles and placement patches remain their separate families.
 
 Both new files use `{ "renderMetadata": 1, "kind": "statics" | "seasons", "records": [...] }` with optional `dependencies` in the existing metadata dependency format. Comments, trailing commas, decimal integers and `0x` IDs are supported. Unknown/duplicate properties and keys, nulls, invalid enums, oversized files/arrays, invalid ranges and conflicting clear/explicit values fail. Record order does not affect output. Shard input overrides only present fields over converter compatibility seeds. No JSON is shipped in the binary pack or read by drawing code.
 
@@ -381,12 +433,196 @@ Static records have `graphic`, optional `context` (`world` by default, or indepe
 | cot | `default`, `eligible`, `exempt`; explicit authored override only |
 | clear | array of field names; reset to canonical drawn-art fallback |
 
-The compatibility vegetation seed uses `passableVegetation` (classification bit 8), preserving the legacy generator's condition without baking tiledata into metadata. T04 combines this policy with canonical drawn tiledata: it contributes vegetation only when IsImpassable is false. Explicit `vegetation` (bit 2) remains unconditional, including for impassable shard art; it must not be globally filtered by IsImpassable. If both bits are present, unconditional vegetation wins.
+Compatibility class/tree membership lives in the drawn canonical runtime fallback, not in the static seed. Authored `passableVegetation` (classification bit 8) contributes vegetation only when canonical drawn IsImpassable is false. Explicit `vegetation` (bit 2) remains unconditional, including for impassable shard art; it must not be globally filtered by IsImpassable. If both bits are present, unconditional vegetation wins.
 
-The compatibility tree seed also preserves the legacy Impassable test: impassable entries select their hatched/plain stump; passable entries add vegetation. Explicit hatched/plain policies classify trees regardless of that flag. Vegetation from classification and tree policies combines by union. For overlapping candidate 0x12B6, passable art is vegetation and impassable art selects the plain tree stump without vegetation. Candidate 0x0C83 contributes vegetation only when passable, with no tree policy. CoT eligibility remains derived unless explicitly authored. Classifications and trees describe presentation, with no gameplay/collision changes.
+The canonical tree fallback preserves the legacy Impassable test: impassable entries select their hatched/plain stump; passable entries add vegetation. Shards can author the same condition with `impassableHatched`/`impassablePlain`. Explicit hatched/plain policies classify trees regardless of that flag. Vegetation from classification and tree policies combines by union. For overlapping canonical candidate 0x12B6, passable art is vegetation and impassable art selects the plain tree stump without vegetation. Candidate 0x0C83 contributes vegetation only when passable, with no tree policy. CoT eligibility remains derived unless explicitly authored. Classifications and trees describe presentation, with no gameplay/collision changes.
 
-`StaticVisualFacts.Overlay` applies fields and clears atomically per field. `ResolveStatic` overlays original facts then drawn facts, skipping the second overlay for equal IDs. T09 later owns placement patches; the frozen default placement key selects none. T04 combines these authored facts with canonical drawn-art fallback and player options once for both renderers. Season replacement precedes player stump/field replacement; classification uses the final drawn identity with the documented overlay precedence.
+`StaticVisualFacts.Overlay` applies fields and clears atomically per field. `ResolveStatic` overlays original facts then drawn facts, skipping the second overlay for equal IDs. An admitted T09b placement patch overlays last using the map's guarded metadata view and real source key; a default key selects none. T04 combines these authored facts with canonical drawn-art fallback and player options once for both renderers. Season replacement precedes player stump/field replacement; classification uses the final drawn identity with the documented overlay precedence.
 
-Season records have `kind` (`land`/`static`), `graphic` (original identity), `season` (spring=0/summer=1/fall=2/winter=3/desolation=4), optional `replacement`, optional `visible`, and optional `clear` containing `replacement`/`visible`. Zero is a valid explicit replacement; false is valid explicit visibility. Clear removes that field from the merged season row. Lookup never chains replacements. Legacy foliage hiding still depends on canonical foliage/movability and is not duplicated into a dense visibility seed. Future seasonal multipart membership uses group templates rather than adjacency; T03 emits no guessed groups.
+Season records have `kind` (`land`/`static`), `graphic` (original identity), `season` (spring=0/summer=1/fall=2/winter=3/desolation=4), optional `replacement`, optional `visible`, and optional `clear` containing `replacement`/`visible`. Zero is a valid explicit replacement; false is valid explicit visibility. Clear removes that field from the merged season row. Lookup never chains replacements. Legacy foliage hiding still depends on canonical foliage/movability and is not duplicated into a dense visibility seed. Seasonal multipart membership retains explicit templates and original source bindings rather than adjacency; the compatibility seed emits no guessed groups.
 
-Compatibility defaults live in converter `RenderStaticSeed` and `RenderSeasonSeed`; independent pre-migration fixtures test all IDs in both namespaces through five seasons, chair rows and emitter mappings. No art-dependent point, extent, facing, CoT or light-class correction is seeded. Shader-color curve definitions and canonical shape classes retain their existing owners. Authored dependency declarations require canonical providers; the CLI currently refuses unresolved declarations rather than guessing signatures.
+With client `render_metadata` enabled, an explicit seasonal visibility field overrides the foliage-season default, while canonical no-draw flags and player presentation options still apply. A visible winter evergreen therefore needs `visible: true`; a replacement of `0` selects graphic zero rather than absence. The runtime combines passable vegetation and conditional tree policies with canonical **drawn** `IsImpassable`. Original authored static fields inherit through replacement unless a drawn field overrides or clears them. Effect rows remain independent of world rows. Static/season inputs are admitted once; loose customization is used only for an absent or rejected family. No authoring JSON, remap arrays or derived availability tables are read from or added to a shipping pack.
+
+Compatibility field/chair/light defaults live in converter `RenderStaticSeed`, and seasonal replacements in `RenderSeasonSeed`; independent pre-migration fixtures test all IDs in both namespaces through five seasons, chair rows and emitter mappings. No art-dependent point, extent, facing, CoT or light-class correction is seeded. Shader-color curve definitions and canonical shape classes retain their existing owners. Authored dependency declarations require canonical providers; the CLI currently refuses unresolved declarations rather than guessing signatures.
+
+The static compatibility seed emits no class/tree membership or negative-membership closure for seasonal replacement targets. Drawn canonical fallback preserves replacement-only compatibility behavior; only explicitly authored original/drawn class/tree overrides occupy the authored layer. Original conditional policies still inherit when a replacement has no overriding or clearing field. Clears select drawn canonical fallback; explicit `none` remains an authored value. Regenerate default static tables to remove the old compatibility fields; old published packs remain immutable authored inputs, and runtime resolution never infers seed provenance from field values. Actual user class/tree fields and other seed fields are retained.
+
+### Pose/profile authoring and drafts (T05)
+
+`--export-render-metadata <directory>` also writes empty `poses.json` and `profiles.json` templates. No stock anatomy, canonical frame-center formula, image occupancy or generic strip formula is exported as authoritative content.
+
+Both roots use `renderMetadata: 1`; `kind` is `poses` with `records`, or `profiles` with `profiles`. Comments, trailing commas and `0x` IDs are accepted. Unknown or duplicate keys, null values, unresolved names, out-of-range integers, unreviewed records and stale source signatures are errors. Every pose/profile row requires `status: "reviewed"`. Each pose row requires its resolved body's `sourceSha256`. Names are stable ASCII IDs; profile names assign deterministic binary IDs by ordinal sorting.
+
+Pose selectors: `body`, `pose` (`live`, `corpse`, `seated`), optional `action`, `direction`, and `frames: [first, exclusiveEnd]`. Omit increasingly specific selectors for body/action/direction defaults. `mirrorDirection` explicitly declares reuse for one other world direction. Explicit target-direction patches override reuse. `anchors` accepts `ground`, `riderSeat`, `launchMain`, `launchOff`, `contact`, `light`, `shadowOrigin`, each as `[x,y]` in signed untrimmed pixel-center coordinates. X reflection is `origW - 1 - x`; half-open slice edges reflect as `[origW-right, origW-left)`. Trim is never added to an authored anchor. Map footprints reflect by swapping map X/Y, not by negating screen X. Shared RenderProfileGeometry supplies draw/pick/deformation composition.
+
+Pose `sliceProfile`, `footprintProfile`, `landmarkProfile` reference stable profile names. `invisible` is an explicit boolean. `clear` is an array of field names (including individual anchor names), selecting canonical fallback rather than inherited intent. Zero anchors and false are present values. Profile rows use `name`, `status`, optional `slices`, `footprint`, `landmarks`. Slices are `[left,top,right,bottom,depthOffset100,heightZ]`; pixel regions use half-open edges, depth offsets use signed hundredths of a tile-sum depth unit, height uses UO Z units (4 screen pixels/Z). Footprints use signed 1/256 map-tile X/Y relative to the physical ground anchor, solely for visual occlusion. Landmark points use the untrimmed frame and ascending Y for seated deformation. Profiles are interned once and independently referenced.
+
+Build the dependency set into a new/test pack that already has the corresponding resolved animations:
+
+```text
+Uo.Converter --out <pack> --only render-poses,render-profiles --render-metadata <reviewed-directory>
+Uo.Converter --out <pack> --only render-poses --verify-only [--render-metadata <reviewed-directory>]
+```
+
+Selecting either family builds/validates both; combining those partial stages with unrelated conversion stages is refused. Without reviewed input they build empty semantic tables, preserving fallback. The full asset converter remains the producer of resolved animations; pose/profile authoring is a separate partial stage. JSON never enters pack output.
+
+Generate a read-only draft from a converted pack, or directly from an install through the existing body resolver:
+
+```text
+Uo.Converter --pack <pack> --bodies 200,400 --draft-render-metadata <new-report-directory>
+Uo.Converter --uo <install> --client-version <version> --body-choices <bodies.json> --bodies <resolved-drawn-ids> --draft-render-metadata <new-report-directory>
+```
+
+An explicit finite body set is required. Optional `--render-metadata <directory>` validates reviewed source against that set without modifying it. The destination must not exist and cannot be under a published pack root. The tool writes only `poses.draft.json`, deterministic before/after PNG contact sheets and `index.html`. Each candidate has `draft` status, confidence, source-content hash and algorithm identity/hash; confidence does not confer correctness. The v2 draft locates bottom opaque support as a low-confidence contact candidate. No pack, manifest, reviewed JSON, baseline formula rows or semantic profile is generated. Review independent intent, remove draft provenance fields, bind to final converted content and explicitly mark reviewed before compilation. Encoding that changes visible pixels (e.g. BC7) requires revalidation against the final pack.
+
+The T05 slice validator deliberately requires a full untrimmed rectangular partition, including transparent regions. It does not accept authored holes even when current alpha would make those holes invisible. Consumers must still derive actual visible bounds from canonical art. Pack-source collection preflights frame counts and untrimmed pixel totals before atlas allocation/decoding; general binding caps retained source pixels at 64 Mi (256 MiB RGBA), and drafts use 4,096 frames/32 Mi pixels. Install collection enforces the budget as raw directions are decoded, before retaining copied source frames. Very large bodies need future streaming tooling rather than silently truncated drafts.
+
+Mirrored reuse is admitted only when the actual target direction is mirrored, the source direction is canonical, and their untrimmed pixels, dimensions and centers agree. It follows actual converted content rather than assuming fixed world-direction pairs. Explicit target-direction patches follow the entire reused hierarchy; omitted target fields can still inherit canonical reuse. Draft previews and candidate anchors both use the actual world-direction reflection.
+
+Install draft entry points also activate a thread-scoped raw-decoder guard before body-plan probes: encoded/decompressed directions are capped at 64 MiB, frame/group counts are bounded, individual dimensions are capped at 4096, and cumulative direction pixels are checked before allocation. BWT frequency expansion is checked before its legacy output allocation. The scope is restored on exit; ordinary converter runs retain their existing decoder policy.
+
+### T06 pose consumption
+
+`render_metadata` remains the default-off migration switch for item and pose facts. Pose/profile files are admitted together at session startup against their manifest descriptors, complete profile dependency and decoded resolved body content (`PackRenderPoseSource`). Atlas/page/global-frame relocation is not semantic identity. Malformed, stale or unsupported pose data disables the complete pose family and logs one reason; admitted item facts survive independently. There is no runtime authoring JSON, reload or MUL/UOP fallback.
+
+`MUOC.Renderer.RenderProfileGeometry` owns metadata point, rectangle, mirror and inverse-picking transforms. Named points reflect as `width - 1 - x`; half-open rectangles reflect as `[width - right, width - left)`. Only fields marked by `PoseVisualFacts.Mirrored` reuse canonical coordinates. Logical direction rectangles are converted back to canonical texel ranges for sampling. Footprints retain their signed 1/256-tile map coordinates and exchange map axes on reflection; physical clip scans retain the supported Clips-family engine policy. Slice depth is `base + 1 + (DepthOffset100 + HeightZ) / 100`, before existing wet/wall policy: HeightZ uses the existing priority-Z contribution of 0.01 depth per UO Z, not screen pixels.
+
+A mount's actual selected action and independently clamped frame determine its seat. An authored seat replaces the rider origin, including equipment; the canonical relative/absolute mount offset is not added again. Ground overrides position the authored pixel center at the layer's physical origin. Source coverage, strip order preparation, both draw sinks and picking share those transforms. Neutral animation records can name a rectangular source range; zero source width retains full-width fallback strips. Legacy recordings retain the resolved crop position. Admitted pose sessions retain separate neutral GPU and Legacy pick recordings of the actually drawn look, including relevant OFF recordings, page holds and first-sight waits. Cache matching uses effective recorded geometry: authored owner/switch changes invalidate, while neutral OFF recordings and neutral owner replacements preserve compatibility holds. Delayed neutral-to-authored requests still consult the new owner. When neither drawn nor current look has authored geometry, picking uses the existing path. Culling uses the same canonical frame/direction and draw mirror policy as extraction.
+
+T06 consumes live slices/ground/seat/visibility and supports ground/visibility with the existing seated deformation. Authored seated slice profiles and physical corpse polygons refuse the whole pose family with an explicit reason. Supported three-point vertical seated landmarks, presented launch/contact/light anchors and rectangular corpse slices have shared draw/pick/preparation consumers; those supported capabilities do not remove the two refusals. No pose facts enter mounted gameplay state, animation pacing, target eligibility or packet construction.
+
+`MUOC_RENDER_POSE_CHECK=1` (developer builds only) checks neutral records against separate reference arithmetic and frozen fallback strips. Without wall rules it checks the exact strip/band/depth recipe; with wall rules it checks coverage conservation while leaving depth caps to the existing wall oracle. Source sampling and own-caster/land receiver policy remain unchanged: shadows use whole-frame source geometry and `gpu_shadow_source_parity`; slices keep the composite physical land anchor. Device/image acceptance and default-on decisions remain separate gates.
+
+## Static clip metadata authoring (T08)
+
+`clips.json` is optional converter input, never runtime JSON. `--export-render-metadata <directory>` includes an empty template. Compile or verify an immutable new/test pack with the install-free stage:
+
+```text
+Uo.Converter --only render-clips --out <new-pack> --render-metadata <directory>
+Uo.Converter --only render-clips --out <new-pack> --render-metadata <directory> --verify-only
+```
+
+Select this stage alone. It preserves other files and capabilities, checks preserved inventory before writes, and replaces clips and manifest through `ReplacingFile`. A referenced shared profile must already be installed by the existing T05 pose/profile stage. This stage does not replace profiles or reinterpret static records. Full pack verification also checks clips. Omitting the authoring directory compiles an empty clip family; verify-only without the directory verifies the installed family.
+
+```json
+{
+  "renderMetadata": 1,
+  "kind": "clips",
+  "records": [
+    { "graphic": "0x0035", "context": "world",
+      "faces": [[[256, 0], [256, 256]]], "cover": [0, 20] },
+    { "graphic": "0x0B3E", "profile": "counter-footprint", "origin": [0, 0] },
+    { "graphic": "0x0036", "clear": ["faces", "cover"] }
+  ]
+}
+```
+
+Profile names refer to reviewed shared T05 profiles; numeric local profile IDs are also accepted. Canonical export uses names. Physical origin and face endpoints use signed 1/256-tile map axes; cover is a relative UO Z interval, not pixels. Missing fields retain original-authored intent before canonical fallback; explicit zero/empty and clear are distinct. Unknown properties, duplicate keys/properties, overlapping clear/present fields, missing profiles, invalid tuples and bounds refuse input. There are no placement, serial or atlas keys. Dependencies can be omitted for automatic binding or supplied as the exact current Profiles/0 dependency. The canonical digest includes the normalized dependency.
+
+See the clip schema section in pack-format.md for the current engine's narrower supported geometry. Unsupported data refuses compilation/session admission rather than becoming an approximate shape. No default vanilla clip corrections are seeded by T08. `render_metadata` remains default off, and the existing `mobile_wall_order` key-mode policy must be active for mobile caps. Both renderers consume the same resolved wall scan; no additional rendering pass or quality preset is enabled.
+
+### Visual body capabilities and weapon action classes
+
+Reviewed pose JSON additionally accepts `visualBodyKind` (`other`, `human`,
+`gargoyle`), `ghostTarget` (resolved body ID, including explicit zero), and
+`actionProfile` (stable profile name). Each has its own `clear` name. Profiles
+accept `weaponClass`: `none`, `idleTwoHanded`, `walkTwoHanded` or `twoHanded`.
+An action reference to a geometry-only profile is invalid. Unknown values,
+unbound ghost targets, conflicting clears and unused payloads are rejected.
+The JSON envelope remains `renderMetadata:1`; the compiler chooses binary schemas.
+
+These are visual facts. `human` admits humanoid drawing/equipment; `gargoyle` also
+uses the existing client-version gate for gargoyle drawing. Neither changes the
+mobile's gameplay human/race/dead properties. A ghost target replaces only the
+visual animation body. Weapon classes replace only the inherited AnimID class
+selection inside existing implicit action rules. Explicit server actions, canonical
+animation type/flags, group conversion, movement and animation timing retain their
+existing rules. Canonical action selection remains the timer's entry point; drawing
+and picking explicitly request visual selection.
+
+Pre-action classification consumes **body-wide Live defaults**, through
+`RenderPoses.ResolveBody`; it does not pretend that action/frame zero is a wildcard.
+Use those selectors for body kind, ghost target and action-profile selection.
+The ordinary `ResolvePose` hierarchy still overlays all typed fields by the existing
+body/action/direction/frame and clear rules. Equipment direction order remains in
+`layerrules.bin`; when direction-order interning saturates, effective body/ghost/worn-hand action facts retain
+the full evaluator inputs and project its direction result onto drawn slots. Absent, cleared, unrelated and action-specific-only facts retain the legacy cloak fallback.
+
+Empty pose/profile authoring templates remain available without an install. To
+export the finite inherited visual lists bound to a selected converted body set:
+
+```text
+Uo.Converter --export-render-visual-defaults <directory> --pack <pack> --bodies 400,401,402,403
+```
+
+The export writes `poses.json` and `profiles.json`, with actual source signatures,
+for known visual rows in the supplied finite set. Include remap targets in that set
+to export the corresponding bound ghost mapping. Generic range fallbacks are not
+expanded into a dense table. This exports compatibility facts, not inferred anatomy;
+normal reviewed pose/profile compilation and verification still apply.
+
+Visual remap callers also supply the original canonical body to action selection.
+When it differs, selection advances the shared random stream exactly as the canonical
+call would, computes the visual answer from the original state, then restores the
+canonical post-call state. Both selections' roll counters inhibit cache reuse.
+New mount/per-layer visual calls use an empty canonical baseline; a suppressed mount
+retains its canonical call's random effect. This prevents authored body capabilities
+from shifting later idle/timer randomness. No animation clock or timing rule is added.
+
+Per-layer picker/readiness selection is activated by effective T15b body/ghost or
+hand action-profile facts. An inherited gargoyle with no such facts retains the
+legacy parent-group fallback, including its existing limitations; the global switch
+alone does not change old-pack fallback choices.
+
+Sparse per-placement static/light facts use [placement fact patches](render-placement-patches.md). Their presence/clear fields reuse static schemas without changing membership placement records.
+
+### Classic shadow caster facts (T13b)
+
+Reviewed pose rows accept `shadowCaster`: `default`, `never`, or `classicSilhouette`,
+and `clear` accepts `shadowCaster`. The same policy already exists in static schema 2.
+Default/absent/cleared policy retains canonical eligibility; never suppresses the silhouette;
+classic silhouette opts an ordinary static into the existing caster path. Profile shadow
+settings and the current mobile shadow-state eligibility still apply. No visual metadata
+changes mounted state, movement timing, targeting or packets.
+
+The default-off `render_metadata` switch controls these consumers in both renderers.
+`shadowOrigin` positions the **unprojected** full silhouette independently of the visible
+body's ground point and effect origins. Pose points align to the existing shadow-layer
+anchor (including the existing mounted-rider shadow displacement). Static points align to
+(tile screen X + 22, tile screen Y + 44). Mirrored pose reuse reflects pixel centers by
+width - 1 - X. Missing origins retain the exact previous placement. Trim and indexed source
+sampling remain source policy; no metadata offset corrects a sampling defect.
+
+Classic shear, half-height projection, -10 translation, depth/order and physical land
+anchor remain engine policy. Legacy static shadows retain their existing pass state;
+GPU shadow passes retain their existing no-write policy. No receiver tags, silhouette
+copies, alternate projection, tier policy, corrected stock rows or default enablement are added.
+Mobile reach includes authored shadow placement under existing reach caps. New static casters and authored origins
+use a cached conservative walk envelope and exact projected object bounds; extreme custom
+pivots can greatly widen traversal. That cost is unmeasured and requires content-specific
+acceptance before release. Replay-session integration and device/performance acceptance
+remain separate work.
+
+An authored caster already in a Legacy opaque mesh keeps its mesh visibility and
+submission order. Its additional transparent-queue entry is explicitly marked
+shadow-only and emits no second opaque quad, including when world effects split the
+late pass. The transient mark clears each frame; it is not a caster/receiver tag.
+
+Caster policy does not select the body's opaque/transparent queue. Existing canonical
+whole-object routing stays unchanged, including for multis whose views do not cast
+shadows. `never` removes shadow geometry while preserving the body's submission order.
+
+
+### T10 authored enclosure regions
+
+A reviewed profile can carry `enclosure` with required `template`,
+`contentSocket`, `frontSocket`, `rearSocket`, `content`, `front`, and `rear`
+properties. Region arrays contain exactly six integers. Unknown/duplicate
+properties, missing fields, ambiguous socket pairs, mixed profile kinds and
+invalid regions are refused. Compile/export uses the existing
+`render-poses,render-profiles` stage and preserves unrelated metadata through
+its existing dependency checks. No stock enclosure rows or inferred placement
+membership are generated. See [render-enclosures.md](render-enclosures.md)
+for the complete socket and local-coordinate contract. Pack build/verify requires
+an admitted group catalog with the referenced front/rear sockets; install groups
+first. Group edits preflight existing enclosure bindings before replacing files.

@@ -1,4 +1,4 @@
-﻿// SPDX-License-Identifier: BSD-2-Clause
+// SPDX-License-Identifier: BSD-2-Clause
 // Copyright (c) 2025, andreakarasho
 // Copyright (c) 2026, ModernUO Development Team
 
@@ -39,6 +39,7 @@ namespace MUOC.Game.GameObjects
         public int Index;
 #if MUOC_DEVTOOLS
         internal int MapStaticOrdinal; // original map-block index for the independent Gradient checker
+        internal bool CotCreationCapabilityForCheck;
 #endif
 
 
@@ -88,6 +89,9 @@ namespace MUOC.Game.GameObjects
                 s._canBeTransparent = 0;
             }
 
+#if MUOC_DEVTOOLS
+            global::MUOC.Rendering.Diagnostics.RenderRoofMetadataCheck.CaptureCreation(s);
+#endif
             return s;
         }
 
@@ -107,7 +111,8 @@ namespace MUOC.Game.GameObjects
         {
             SetGraphic(SeasonManager.GetSeasonGraphic(World.Season, OriginalGraphic));
             AllowedToDraw = CanBeDrawn(Graphic, playerIsGargoyle);
-            IsVegetation = StaticFilters.IsVegetation(Graphic);
+            AllowedToDraw &= SeasonManager.IsVisible(Uo.Pack.GraphicKind.Static, OriginalGraphic, World.Season, true);
+            IsVegetation = StaticFilters.IsVegetation(OriginalGraphic, Graphic);
         }
 
         public override void Destroy()
@@ -131,6 +136,9 @@ namespace MUOC.Game.GameObjects
             MapStaticOrdinal = 0;
 #endif
             _canBeTransparent = 0;
+#if MUOC_DEVTOOLS
+            global::MUOC.Rendering.Diagnostics.RenderRoofMetadataCheck.ResetCreation(this);
+#endif
         }
     }
 }

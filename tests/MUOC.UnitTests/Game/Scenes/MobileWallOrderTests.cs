@@ -26,7 +26,7 @@ namespace MUOC.UnitTests.Game.Scenes
     /// over the south or east wall too 312337. Sprite trims as in the pack (classic-1.6).
     /// </summary>
     [Collection(nameof(DepthModelSwitchCollection))]
-    public sealed class MobileWallOrderTests : IDisposable
+    public sealed partial class MobileWallOrderTests : IDisposable
     {
         private const int MX = 1453, MY = 1668, Z = 10;
         private const ushort South = 0x0034, East = 0x0035, Corner = 0x0033, Floor = 0x0500, Table = 0x0B3E, Easel = 0x0F66, Stairs = 0x0736, Roof = 0x05A2, Door = 0x0675;
@@ -56,6 +56,7 @@ namespace MUOC.UnitTests.Game.Scenes
             // an open door: Door flag only, as the door graphics in the pack
             data[Door].Flags = TileFlag.Door | TileFlag.Impassable;
             data[Door].Height = 20;
+            PostsByMap.Clear();
             _savedStaticData = Chunk.StaticTileData;
             Chunk.StaticTileData = data;
 
@@ -75,6 +76,7 @@ namespace MUOC.UnitTests.Game.Scenes
 
         public void Dispose()
         {
+            PostsByMap.Clear();
             Chunk.StaticTileData = _savedStaticData;
             MobileWallOrder.OverrideForTests = null;
             MobileWallOrder.SpritesForTests = null;
@@ -86,6 +88,7 @@ namespace MUOC.UnitTests.Game.Scenes
             Chunk chunk = map.GetChunk(x, y, false) ?? throw new InvalidOperationException("no chunk");
             var st = new Static(chunk.Owner) { Graphic = graphic, Z = (sbyte)z, X = (ushort)x, Y = (ushort)y };
             chunk.AddGameObject(st, x & 7, y & 7);
+            NotePost(map,graphic,x,y);
         }
 
         private static TileMap Studio(bool south = true, bool east = true, bool corner = true)
@@ -123,7 +126,7 @@ namespace MUOC.UnitTests.Game.Scenes
         {
             MobileWallOrder.Scan s = new MobileWallOrder.Scan();
             s.Active = true;
-            MobileWallOrder.ScanAt(map, x, y, z, ref s);
+            ScanAtDifferential(map, x, y, z, ref s);
 
             return s;
         }
@@ -391,7 +394,7 @@ namespace MUOC.UnitTests.Game.Scenes
             // facing down (east): the lower steps ahead are under it; a box on the next lower step (z 25, top 28) too
             Add(map, Table, MX + 1, MY + 1, 25);
             MobileWallOrder.Scan s = new MobileWallOrder.Scan();
-            MobileWallOrder.ScanStep(map, MX, MY, 32, Vector3.Zero, MX, MY, ref s);
+            ScanStepDifferential(map, MX, MY, 32, Vector3.Zero, MX, MY, ref s);
             Covers(in s).Should().Be(0);
 
             // a staircase rising ahead (south-east), one step per tile: the run is floor, two tiles out too
@@ -401,13 +404,13 @@ namespace MUOC.UnitTests.Game.Scenes
             Add(map, Stairs, MX + 2, MY, 40);
             Add(map, Stairs, MX + 1, MY + 1, 40);
             s = new MobileWallOrder.Scan();
-            MobileWallOrder.ScanStep(map, MX, MY, 32, Vector3.Zero, MX, MY, ref s);
+            ScanStepDifferential(map, MX, MY, 32, Vector3.Zero, MX, MY, ref s);
             Covers(in s).Should().Be(0);
 
             // a block standing far above the run still covers
             Add(map, Easel, MX, MY + 1, 45);
             s = new MobileWallOrder.Scan();
-            MobileWallOrder.ScanStep(map, MX, MY, 32, Vector3.Zero, MX, MY, ref s);
+            ScanStepDifferential(map, MX, MY, 32, Vector3.Zero, MX, MY, ref s);
             Covers(in s).Should().Be(1);
         }
 
@@ -421,7 +424,7 @@ namespace MUOC.UnitTests.Game.Scenes
             Add(map, Stairs, MX, MY + 1, 40);
             MobileWallOrder.Scan s = new MobileWallOrder.Scan();
             s.Active = true;
-            MobileWallOrder.ScanStep(map, MX, MY, 42, Vector3.Zero, MX, MY, ref s);
+            ScanStepDifferential(map, MX, MY, 42, Vector3.Zero, MX, MY, ref s);
             s.Count.Should().Be(1);
             s.Walls[0].Floor.Should().BeTrue();
 
@@ -435,7 +438,7 @@ namespace MUOC.UnitTests.Game.Scenes
             map = Studio(false, false, false);
             Add(map, Stairs, MX, MY + 1, 40);
             s = new MobileWallOrder.Scan();
-            MobileWallOrder.ScanStep(map, MX, MY, 30, Vector3.Zero, MX, MY, ref s);
+            ScanStepDifferential(map, MX, MY, 30, Vector3.Zero, MX, MY, ref s);
             for (int i = 0; i < s.Count; i++)
             {
                 s.Walls[i].Floor.Should().BeFalse();
@@ -450,7 +453,7 @@ namespace MUOC.UnitTests.Game.Scenes
             Add(map, South, MX, MY - 1, Z);
             MobileWallOrder.Scan s = new MobileWallOrder.Scan();
             s.Active = true;
-            MobileWallOrder.ScanBehind(map, MX, MY, Z, 0, 0, ref s);
+            ScanBehindDifferential(map, MX, MY, Z, 0, 0, ref s);
             s.Count.Should().Be(1);
             s.Walls[0].ShadowOnly.Should().BeTrue();
             float depth = MobileDepth(MX, MY, Z);
@@ -462,7 +465,7 @@ namespace MUOC.UnitTests.Game.Scenes
             map = Studio(false, false, false);
             Add(map, South, MX - 1, MY - 1, Z);
             s = new MobileWallOrder.Scan();
-            MobileWallOrder.ScanBehind(map, MX, MY, Z, 0, 0, ref s);
+            ScanBehindDifferential(map, MX, MY, Z, 0, 0, ref s);
             MobileWallOrder.ShadowAdd(in s, -60, 30, depth, out add, out _).Should().BeTrue();
             Key(depth, add).Should().Be(100 * (MX + MY - 1) + 127 + Z, "over the land and background floors (+ 126 + z), under the wall right behind (+ 128 + z)");
 
@@ -470,7 +473,7 @@ namespace MUOC.UnitTests.Game.Scenes
             map = Studio(false, false, false);
             Add(map, Floor, MX, MY - 1, Z);
             s = new MobileWallOrder.Scan();
-            MobileWallOrder.ScanBehind(map, MX, MY, Z, 0, 0, ref s);
+            ScanBehindDifferential(map, MX, MY, Z, 0, 0, ref s);
             s.Count.Should().Be(0);
         }
 
@@ -484,7 +487,7 @@ namespace MUOC.UnitTests.Game.Scenes
             Add(map, Door, MX + 1, MY - 1, Z);
             MobileWallOrder.Scan s = new MobileWallOrder.Scan();
             s.Active = true;
-            MobileWallOrder.ScanStep(map, MX, MY, Z, Vector3.Zero, MX, MY, ref s);
+            ScanStepDifferential(map, MX, MY, Z, Vector3.Zero, MX, MY, ref s);
 
             for (int i = 0; i < s.Count; i++)
             {
@@ -503,7 +506,7 @@ namespace MUOC.UnitTests.Game.Scenes
             Add(map, Table, MX - 1, MY + 1, Z);
             MobileWallOrder.Scan s = new MobileWallOrder.Scan();
             s.Active = true;
-            MobileWallOrder.ScanStep(map, MX, MY, Z, Vector3.Zero, MX, MY, ref s);
+            ScanStepDifferential(map, MX, MY, Z, Vector3.Zero, MX, MY, ref s);
             s.Count.Should().Be(1);
             s.Walls[0].Side.Should().BeTrue();
             s.Walls[0].Hi.Should().Be(-22, "only the columns past the anchor tile's half-width");
@@ -522,7 +525,7 @@ namespace MUOC.UnitTests.Game.Scenes
             map = Studio(false, false, false);
             Add(map, Table, MX + 1, MY - 1, Z);
             s = new MobileWallOrder.Scan();
-            MobileWallOrder.ScanStep(map, MX, MY, Z, Vector3.Zero, MX, MY, ref s);
+            ScanStepDifferential(map, MX, MY, Z, Vector3.Zero, MX, MY, ref s);
             s.Count.Should().Be(1);
             s.Walls[0].Lo.Should().Be(22);
 
@@ -531,7 +534,7 @@ namespace MUOC.UnitTests.Game.Scenes
             Add(map, Floor, MX - 1, MY + 1, Z);
             Add(map, Table, MX + 1, MY - 1, Z - 10);
             s = new MobileWallOrder.Scan();
-            MobileWallOrder.ScanStep(map, MX, MY, Z, Vector3.Zero, MX, MY, ref s);
+            ScanStepDifferential(map, MX, MY, Z, Vector3.Zero, MX, MY, ref s);
             s.Count.Should().Be(0);
         }
 
@@ -620,7 +623,7 @@ namespace MUOC.UnitTests.Game.Scenes
             Add(map, Table, MX + 1, MY - 1, Z); // furniture beside it on its diagonal
             MobileWallOrder.Scan s = new MobileWallOrder.Scan();
             s.Active = true;
-            MobileWallOrder.ScanOverhead(map, MX, MY, Z, 0, 0, ref s);
+            ScanOverheadDifferential(map, MX, MY, Z, 0, 0, ref s);
             s.Count.Should().Be(capped ? (byte)1 : (byte)0);
 
             if (!capped)
@@ -650,7 +653,7 @@ namespace MUOC.UnitTests.Game.Scenes
             Add(map, Roof, MX + 1, MY - 1, Z + 23);
             Add(map, Roof, MX + 1, MY, Z + 23); // the next diagonal's roof wins by key already: not scanned
             MobileWallOrder.Scan s = new MobileWallOrder.Scan();
-            MobileWallOrder.ScanOverhead(map, MX, MY, Z, 0, 0, ref s);
+            ScanOverheadDifferential(map, MX, MY, Z, 0, 0, ref s);
             s.Count.Should().Be(1);
             s.Walls[0].X.Should().Be((ushort)(MX + 1));
             s.Walls[0].Lo.Should().Be(22);
@@ -687,7 +690,7 @@ namespace MUOC.UnitTests.Game.Scenes
             (bx, by).Should().Be((MX + 1, MY));
             MobileWallOrder.Scan s = new MobileWallOrder.Scan();
             s.Active = true;
-            MobileWallOrder.ScanStep(map, MX, MY, Z, offset, bx, by, ref s);
+            ScanStepDifferential(map, MX, MY, Z, offset, bx, by, ref s);
             s.Count.Should().Be(1);
             s.MinAdd.Should().Be(-1);
             s.Walls[0].Lo.Should().Be(-66, "the piece's in-front half moved to the depth tile's columns");
@@ -706,7 +709,7 @@ namespace MUOC.UnitTests.Game.Scenes
 
             // standing on either tile: no lowered upper strip
             s = new MobileWallOrder.Scan();
-            MobileWallOrder.ScanStep(map, MX, MY, Z, Vector3.Zero, MX, MY, ref s);
+            ScanStepDifferential(map, MX, MY, Z, Vector3.Zero, MX, MY, ref s);
             s.MinAdd.Should().Be(0);
         }
 
@@ -769,7 +772,7 @@ namespace MUOC.UnitTests.Game.Scenes
         {
             MobileWallOrder.DepthTile(x, y, offset, out int bx, out int by);
             var r = new MobileWallOrder.Scan();
-            MobileWallOrder.FullScan(map, x, y, z, offset, bx, by, shadow, rule, r);
+            ReplayFaces(map, r, scan => MobileWallOrder.FullScan(map, x, y, z, offset, bx, by, shadow, rule, scan), bx, by, z);
 
             return r;
         }
@@ -785,6 +788,7 @@ namespace MUOC.UnitTests.Game.Scenes
             it.Y = (ushort)y;
             it.Z = (sbyte)z;
             chunk.AddGameObject(it, x & 7, y & 7);
+            NotePost(map,graphic,x,y);
 
             return it;
         }

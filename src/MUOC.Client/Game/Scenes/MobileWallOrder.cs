@@ -40,7 +40,7 @@ namespace MUOC.Game.Scenes
     /// <c>MUOC_MOBILE_WALL_ORDER_CHECK=1</c> logs each strip the rule moves (or would move, with the switch off) with the mobile,
     /// the wall and the keys, with a 5 s summary, in developer builds.
     /// </summary>
-    internal static class MobileWallOrder
+    internal static partial class MobileWallOrder
     {
         /// <summary>Tests: the switch (null: the setting).</summary>
         internal static bool? OverrideForTests;
@@ -287,6 +287,8 @@ namespace MUOC.Game.Scenes
         public struct ScanCache
         {
             public bool Valid, Active, Shadow, FlatOverhead;
+            public object ClipOwner;
+            public bool ClipEnabled;
             public ushort X, Y, Bx, By, Nx, Ny;
             public sbyte Z;
             public int Cx0, Cy0;
@@ -344,6 +346,7 @@ namespace MUOC.Game.Scenes
         internal static Scan Resolve(Map.Map map, uint serial, int x, int y, int mz, Vector3 offset, MobileFrameCache cache, bool shadow)
         {
             bool rule = Rule;
+            var clipResolver = StaticClipResolver.Current;
 
             if (!rule && !Check || map == null)
             {
@@ -359,7 +362,7 @@ namespace MUOC.Game.Scenes
             Scan result;
 
             if (c.Valid && c.X == x && c.Y == y && c.Z == mz && c.Bx == bx && c.By == by && c.Nx == nx && c.Ny == ny && c.Shadow == shadow &&
-                c.Active == rule && Unchanged(map, ref c, x, y, mz, nx, ny))
+                c.Active == rule && ReferenceEquals(c.ClipOwner, clipResolver.Identity) && c.ClipEnabled == clipResolver.Enabled && Unchanged(map, ref c, x, y, mz, nx, ny))
             {
 #if MUOC_DEVTOOLS
                 FrameCacheHits++;
@@ -379,7 +382,9 @@ namespace MUOC.Game.Scenes
                 c.Ny = (ushort)ny;
                 c.Shadow = shadow;
                 c.Active = rule;
-                c.FlatOverhead = FlatOverhead(map, x, y, mz, nx, ny);
+                c.ClipOwner = clipResolver.Identity;
+                c.ClipEnabled = clipResolver.Enabled;
+                c.FlatOverhead = StaticClipResolver.Enabled || FlatOverhead(map, x, y, mz, nx, ny);
                 // the neighbourhood Quiet reads; a full scan widens it to every tile it read (segments reach further)
                 s_minX = Math.Min(x, nx) - Reach;
                 s_maxX = Math.Max(x, nx) + Reach;
@@ -440,6 +445,8 @@ namespace MUOC.Game.Scenes
             }
 
             cache.WallCache.Valid = false;
+            cache.WallCache.ClipOwner = null;
+            cache.WallCache.ClipEnabled = false;
 
             for (int i = 0; i < 9; i++)
             {
@@ -636,7 +643,7 @@ namespace MUOC.Game.Scenes
 
             int cell = (tx & 7) << 3 | (ty & 7);
 
-            return chunk.CapTop[cell] > mz || overhead && chunk.CapZ[cell] >= mz + PersonHeight;
+            return chunk.ClipSummary.Capped(chunk, cell, mz, overhead);
         }
 
         // an item without height at or above mz + PersonHeight on an overhead diagonal (the only place such items count)
@@ -710,13 +717,13 @@ namespace MUOC.Game.Scenes
                 standTop = Math.Max(standTop, StandTop(map, nx, ny, mz));
             }
 
-            ScanAt(map, x, y, mz, standTop, ((x - y) - depthCol) * 22, ((x + y) - (bx + by)) * 22, stepping, ref s);
+            ScanAt(map, x, y, mz, standTop, ((x - y) - depthCol) * 22, ((x + y) - (bx + by)) * 22, stepping, ref s, nx, ny);
             ScanSides(map, x, y, mz, standTop, ((x - y) - depthCol) * 22, ((x + y) - (bx + by)) * 22, stepping, ref s);
             ScanOverhead(map, x, y, mz, ((x - y) - depthCol) * 22, ((x + y) - (bx + by)) * 22, ref s);
 
             if (nx != x || ny != y)
             {
-                ScanAt(map, nx, ny, mz, standTop, ((nx - ny) - depthCol) * 22, ((nx + ny) - (bx + by)) * 22, true, ref s);
+                ScanAt(map, nx, ny, mz, standTop, ((nx - ny) - depthCol) * 22, ((nx + ny) - (bx + by)) * 22, true, ref s, x, y);
                 ScanOverhead(map, nx, ny, mz, ((nx - ny) - depthCol) * 22, ((nx + ny) - (bx + by)) * 22, ref s);
                 s.MinAdd = (sbyte)Math.Min(0, Math.Min(x + y, nx + ny) - (bx + by));
             }
@@ -772,7 +779,8 @@ namespace MUOC.Game.Scenes
                         continue;
                     }
 
-                    if (o.Z < mz + PersonHeight)
+                    var clip = StaticClipResolver.Resolve(o);
+                    if (o.Z + clip.MinZ < mz + PersonHeight || clip.Facts.Has(ClipVisualFields.Cover) && clip.MaxZ(0) <= clip.MinZ)
                     {
                         continue;
                     }
@@ -789,6 +797,14 @@ namespace MUOC.Game.Scenes
                         lo = Math.Max(lo, left);
                         hi = Math.Min(hi, left + sp.W);
                         bottom += sp.TrimY + sp.H - sp.OrigH;
+                    }
+
+                    if (clip.Authored)
+                    {
+                        int clipBottom = (clip.Facts.Has(ClipVisualFields.Cover) ? rowShift - 4 * (o.Z + clip.MinZ - mz) + 22 : bottom) + ResolvedStaticClip.Floor22(clip.Facts.Origin.X + clip.Facts.Origin.Y);
+                        if (!Holds(in s, o, tx, ty))
+                            AddClipSpans(in clip, o, tx, ty, c, clipBottom, shift, true, lo - c, hi - c, ref s);
+                        continue;
                     }
 
                     if (lo >= hi || Holds(in s, o, tx, ty))
@@ -921,8 +937,9 @@ namespace MUOC.Game.Scenes
         /// <see cref="SegmentReach"/> tiles each way, so a wide sprite or its shadow reaching a piece further along the wall
         /// (beyond the five tiles) is capped by it too.
         /// </summary>
-        internal static void ScanAt(Map.Map map, int bx, int by, int mz, int standTop, int shift, int rowShift, bool stepping, ref Scan s)
+        internal static void ScanAt(Map.Map map, int bx, int by, int mz, int standTop, int shift, int rowShift, bool stepping, ref Scan s, int otherX = -1, int otherY = -1)
         {
+            var direct = new DirectTiles(bx, by, otherX, otherY);
             int minBottom = stepping ? int.MinValue : MinBottom;
             StaticTiles[] data = Chunk.StaticTileData;
             SpriteEntry[] sprites = SpritesForTests ?? Client.Game?.UO?.FileManager?.Arts?.PackSpriteEntries;
@@ -933,7 +950,7 @@ namespace MUOC.Game.Scenes
             for (int t = 0; t < s_dx.Length; t++)
             {
                 found[t] = AddPieces(map, data, sprites, bx + s_dx[t], by + s_dy[t], (s_dx[t] - s_dy[t]) * 22, rowShift + (s_dx[t] + s_dy[t]) * 22, minBottom, mz,
-                    standTop, s_dx[t] + s_dy[t], shift, s_lo[t], s_hi[t], LineAny, ref s);
+                    standTop, s_dx[t] + s_dy[t], shift, s_lo[t], s_hi[t], LineAny, ref s, direct);
             }
 
             for (int t = 0; t < s_dx.Length; t++)
@@ -989,7 +1006,7 @@ namespace MUOC.Game.Scenes
         /// </summary>
         private static int AddPieces(Map.Map map, StaticTiles[] data, SpriteEntry[] sprites, int tx, int ty, int c, int rowC, int minBottom, int mz,
             int standTop, int dist, int shift,
-            int lo0, int hi0, int line, ref Scan s)
+            int lo0, int hi0, int line, ref Scan s, in DirectTiles direct = default)
         {
             Visit(tx, ty);
             Chunk chunk = map.GetChunk(tx, ty, false);
@@ -1004,149 +1021,189 @@ namespace MUOC.Game.Scenes
             CountTile();
             for (GameObject o = TileWalk.Begin(chunk, (tx & 7) << 3 | (ty & 7), out TileWalk walk); o != null; o = walk.Next())
             {
-                CountObject();
-                if (o is Item it)
-                {
-                    if (it.IsDestroyed || !it.OnGround || it.IsCorpse || it.IsMulti)
-                    {
-                        continue;
-                    }
-                }
-                else if (o is not Static && o is not Multi)
-                {
-                    continue;
-                }
-
-                ushort g = o.Graphic;
-
-                if (g >= data.Length)
-                {
-                    continue;
-                }
-
-                ref StaticTiles td = ref data[g];
-
-                // owner rule (round 2): a piece in front covers the mobile unless it is flat or the mobile stands above it
-                bool floor = false;
-
-                if (td.Height == 0 || o.Z + td.Height <= standTop || Climbable(in td, o.Z, mz, standTop, dist))
-                {
-                    // round 3: standing on a staircase, the stair pieces it overlaps are under it, sideways too: its strips are
-                    // raised over them (the step south of a mobile on a stair facing east beat its upper strip by key)
-                    if ((line & (LineAny | LineSide)) == 0 || standTop <= mz || td.Height == 0 || !Stairlike(in td))
-                    {
-                        continue;
-                    }
-
-                    floor = true;
-                }
-
-                if ((line & (LineX | LineY)) != 0 && !td.IsWall)
-                {
-                    continue;
-                }
-
-                // owner 2026-11-22: walls and doors on the side tiles keep the round-2 checks only; the side overhang (round 3
-                // item C) is for furniture in front of the overhung tile, and against a wall line or an open door beside the
-                // mobile it cut heads (Hythloth 5984 39 22, studio 1453 1660 10, a door opened outward)
-                if (line == LineSide && (td.IsWall || td.IsDoor) && !floor)
-                {
-                    continue;
-                }
-
-                // the art's opaque columns: View.DrawStatic puts the art's centre column (OrigW >> 1) on the north vertex and its
-                // bottom row on the south vertex (centre + 22), 4 px up per z
-                int artLo = c - 22, artHi = c + 22;
-                int bottom = rowC - 4 * (o.Z - mz) + 22;
-                int idx = PackConst.StaticSpriteBase + g;
-
-                if (sprites != null && idx < sprites.Length && sprites[idx].Present && sprites[idx].OrigW != 0)
-                {
-                    ref readonly SpriteEntry sp = ref sprites[idx];
-                    artLo = c - (sp.OrigW >> 1) + sp.TrimX;
-                    artHi = artLo + sp.W;
-                    bottom += sp.TrimY + sp.H - sp.OrigH;
-                }
-
-                // a wall's line from where its art lies: the left half is a face along x (Y = y + 1), the right half along y
-                int pieceLines = 0;
-
-                if (td.IsWall)
-                {
-                    if (artLo < c - VertexMargin)
-                    {
-                        pieceLines |= LineX;
-                    }
-
-                    if (artHi > c + VertexMargin)
-                    {
-                        pieceLines |= LineY;
-                    }
-                }
-
-                int lo, hi;
-
-                if (line == LineSide)
-                {
-                    lo = lo0;
-                    hi = hi0;
-                }
-                else if (line == LineAny)
-                {
-                    lo = td.IsWall && !floor ? lo0 : c - 22;
-                    hi = td.IsWall && !floor ? hi0 : c + 22;
-                }
-                else if ((pieceLines & line) != 0)
-                {
-                    // the face half of the segment's line
-                    lo = line == LineX ? c - 22 : c + VertexMargin;
-                    hi = line == LineX ? c - VertexMargin : c + 22;
-                }
-                else
-                {
-                    continue;
-                }
-
-                lo = Math.Max(lo, artLo);
-                hi = Math.Min(hi, artHi);
-
-                if (lo >= hi)
-                {
-                    continue;
-                }
-
-                // only a piece that counts ahead starts a segment (a segment continues past pieces too high to matter)
-                if (!floor && line != LineSide)
-                {
-                    lines |= pieceLines & (line == LineAny ? LineX | LineY : line);
-                }
-
-                if (bottom < minBottom || Holds(in s, o, tx, ty))
-                {
-                    continue;
-                }
-
-                int d = 100 * (tx + ty) + 127 + o.PriorityZ;
-                int slot = Slot(ref s, d, floor);
-
-                if (slot < 0)
-                {
-                    continue;
-                }
-
-                ref Wall w = ref s.Walls[slot];
-                w = default;
-                w.D = d;
-                w.Floor = floor;
-                w.Lo = (short)(lo + shift);
-                w.Hi = (short)(hi + shift);
-                w.Graphic = g;
-                w.X = (ushort)tx;
-                w.Y = (ushort)ty;
-                w.Z = o.Z;
-                w.Height = td.Height;
+                lines |= AddPiece(map, data, sprites, o, tx, ty, c, rowC, minBottom, mz,
+                    standTop, dist, shift, lo0, hi0, line, ref s, direct);
             }
 
+            return lines;
+        }
+
+        // Direct tile walks and explicit off-scan members share geometry policy, without re-walking member tiles.
+        private static int AddPiece(Map.Map map, StaticTiles[] data, SpriteEntry[] sprites, GameObject o,
+            int tx, int ty, int c, int rowC, int minBottom, int mz, int standTop, int dist, int shift,
+            int lo0, int hi0, int line, ref Scan s, in DirectTiles direct = default)
+        {
+            int lines = 0;
+            CountObject();
+            if (o is Item it)
+            {
+                if (it.IsDestroyed || !it.OnGround || it.IsCorpse || it.IsMulti)
+                {
+                    return lines;
+                }
+            }
+            else if (o is not Static && o is not Multi)
+            {
+                return lines;
+            }
+
+            ushort g = o.Graphic;
+
+            if (g >= data.Length)
+            {
+                return lines;
+            }
+
+            RenderGroupBinding binding = default;
+            bool grouped = RenderGroupRelations.TryContinuitySeed(map.RenderGroups,o,out binding);
+            if (grouped && (line & (LineX|LineY)) != 0) return lines;
+
+            // Explicit instances remain distinct even when this seed's cap is too high, duplicate or dropped.
+            if (grouped && direct.Enabled)
+                AddContinuity(map,data,sprites,binding,direct,tx,ty,c,rowC,minBottom,mz,standTop,shift,ref s);
+
+            ref StaticTiles td = ref data[g];
+            var clip = StaticClipResolver.Resolve(o);
+            int coverTop = o.Z + clip.MaxZ(td.Height);
+            int coverBase = o.Z + clip.MinZ;
+
+            // owner rule (round 2): a piece in front covers the mobile unless it is flat or the mobile stands above it
+            bool floor = false;
+
+            if (coverTop <= coverBase || coverTop <= standTop || Climbable(in td, o.Z, mz, standTop, dist))
+            {
+                // round 3: standing on a staircase, the stair pieces it overlaps are under it, sideways too: its strips are
+                // raised over them (the step south of a mobile on a stair facing east beat its upper strip by key)
+                if ((line & (LineAny | LineSide)) == 0 || standTop <= mz || td.Height == 0 || !Stairlike(in td))
+                {
+                    return lines;
+                }
+
+                floor = true;
+            }
+
+            if ((line & (LineX | LineY)) != 0 && !td.IsWall && !clip.HasFaces)
+            {
+                return lines;
+            }
+
+            // owner 2026-11-22: walls and doors on the side tiles keep the round-2 checks only; the side overhang (round 3
+            // item C) is for furniture in front of the overhung tile, and against a wall line or an open door beside the
+            // mobile it cut heads (Hythloth 5984 39 22, studio 1453 1660 10, a door opened outward)
+            if (line == LineSide && (td.IsWall || td.IsDoor) && !floor)
+            {
+                return lines;
+            }
+
+            // the art's opaque columns: View.DrawStatic puts the art's centre column (OrigW >> 1) on the north vertex and its
+            // bottom row on the south vertex (centre + 22), 4 px up per z
+            int artLo = c - 22, artHi = c + 22;
+            int bottom = rowC - 4 * (o.Z - mz) + 22;
+            int idx = PackConst.StaticSpriteBase + g;
+
+            if (sprites != null && idx < sprites.Length && sprites[idx].Present && sprites[idx].OrigW != 0)
+            {
+                ref readonly SpriteEntry sp = ref sprites[idx];
+                artLo = c - (sp.OrigW >> 1) + sp.TrimX;
+                artHi = artLo + sp.W;
+                bottom += sp.TrimY + sp.H - sp.OrigH;
+            }
+
+            int facingLo = artLo, facingHi = artHi;
+            if (clip.Authored)
+            {
+                if (clip.Facts.Has(ClipVisualFields.Cover)) bottom = rowC - 4 * (coverBase - mz) + 22;
+                bottom += ResolvedStaticClip.Floor22(clip.Facts.Origin.X + clip.Facts.Origin.Y);
+                if (clip.HasFaces && !floor)
+                {
+                    int axes = AddClipFaces(in clip, o, tx, ty, c, bottom, minBottom, shift, lo0, hi0, line, ref s);
+                    if (!grouped) lines |= axes;
+                    return lines;
+                }
+                if (clip.Profile != null)
+                {
+                    clip.Footprint(out int left, out int right);
+                    artLo = c + left; artHi = c + right;
+                }
+            }
+
+            // a wall's line from where its art lies: the left half is a face along x (Y = y + 1), the right half along y
+            int pieceLines = 0;
+
+            if (td.IsWall)
+            {
+                if (facingLo < c - VertexMargin)
+                {
+                    pieceLines |= LineX;
+                }
+
+                if (facingHi > c + VertexMargin)
+                {
+                    pieceLines |= LineY;
+                }
+            }
+
+            int lo, hi;
+
+            if (line == LineSide)
+            {
+                lo = lo0;
+                hi = hi0;
+            }
+            else if (line == LineAny)
+            {
+                lo = td.IsWall && !floor ? lo0 : clip.Profile != null ? artLo : c - 22;
+                hi = td.IsWall && !floor ? hi0 : clip.Profile != null ? artHi : c + 22;
+            }
+            else if ((pieceLines & line) != 0)
+            {
+                // the face half of the segment's line
+                lo = line == LineX ? c - 22 : c + VertexMargin;
+                hi = line == LineX ? c - VertexMargin : c + 22;
+            }
+            else
+            {
+                return lines;
+            }
+
+            lo = Math.Max(lo, artLo);
+            hi = Math.Min(hi, artHi);
+
+            if (lo >= hi)
+            {
+                return lines;
+            }
+
+            // only a piece that counts ahead starts a segment (a segment continues past pieces too high to matter)
+            if (!floor && line != LineSide && !grouped)
+            {
+                lines |= pieceLines & (line == LineAny ? LineX | LineY : line);
+            }
+
+            if (bottom < minBottom || Holds(in s, o, tx, ty))
+            {
+                return lines;
+            }
+
+            int d = 100 * (tx + ty) + 127 + o.PriorityZ;
+            int slot = Slot(ref s, d, floor);
+
+            if (slot < 0)
+            {
+                return lines;
+            }
+
+            ref Wall w = ref s.Walls[slot];
+            w = default;
+            w.D = d;
+            w.Floor = floor;
+            w.Lo = (short)(lo + shift);
+            w.Hi = (short)(hi + shift);
+            w.Graphic = g;
+            w.X = (ushort)tx;
+            w.Y = (ushort)ty;
+            w.Z = o.Z;
+            w.Height = td.Height;
             return lines;
         }
 
@@ -1409,7 +1466,8 @@ namespace MUOC.Game.Scenes
 
                     ref StaticTiles td = ref data[g];
 
-                    if (td.Height == 0 || o.Z + td.Height <= mz || o.Z >= mz + PersonHeight)
+                    var clip = StaticClipResolver.Resolve(o);
+                    if (clip.MaxZ(td.Height) <= clip.MinZ || o.Z + clip.MaxZ(td.Height) <= mz || o.Z + clip.MinZ >= mz + PersonHeight)
                     {
                         continue;
                     }
@@ -1425,6 +1483,14 @@ namespace MUOC.Game.Scenes
                         lo = Math.Max(lo, left);
                         hi = Math.Min(hi, left + sp.W);
                         bottom += sp.TrimY + sp.H - sp.OrigH;
+                    }
+
+                    if (clip.Authored)
+                    {
+                        int clipBottom = (clip.Facts.Has(ClipVisualFields.Cover) ? rowC - 4 * (o.Z + clip.MinZ - mz) + 22 : bottom) + ResolvedStaticClip.Floor22(clip.Facts.Origin.X + clip.Facts.Origin.Y);
+                        if (clipBottom + rowShift >= MinBottom && !Holds(in s, o, tx, ty))
+                            AddClipSpans(in clip, o, tx, ty, c, clipBottom, shift, false, lo - c, hi - c, ref s);
+                        continue;
                     }
 
                     if (lo >= hi || bottom + rowShift < MinBottom || Holds(in s, o, tx, ty))

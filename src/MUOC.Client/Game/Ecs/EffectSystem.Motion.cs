@@ -257,6 +257,8 @@ namespace MUOC.Game
                 e.TargetZ = tz;
             }
 
+            e.AnchorMotion.Capture(e, in s, sX, sY, sZ);
+
             (int playerX, int playerY, int playerZ) = e.Manager.MotionPlayer();
             int tX = tx, tY = ty, tZ = tz;
 

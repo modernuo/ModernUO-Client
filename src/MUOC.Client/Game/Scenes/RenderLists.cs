@@ -182,6 +182,7 @@ namespace MUOC.Game.Scenes
         private readonly List<GameObject> _animations = [];
         private readonly List<GameObject> _effects = [];
         private readonly List<GameObject> _transparentObjects = [];
+        private HashSet<GameObject> _meshShadowOnly;
         private readonly List<GumpCommand> _gumpSprites = [];
         private readonly List<GumpCommand> _gumpTexts = [];
 
@@ -197,9 +198,18 @@ namespace MUOC.Game.Scenes
             _animations.Clear();
             _effects.Clear();
             _transparentObjects.Clear();
+            _meshShadowOnly?.Clear();
             _gumpSprites.Clear();
             _gumpTexts.Clear();
         }
+
+        internal void AddMeshShadow(Static caster)
+        {
+            _meshShadowOnly ??= new HashSet<GameObject>(ReferenceEqualityComparer.Instance);
+            if (_meshShadowOnly.Add(caster)) _transparentObjects.Add(caster);
+        }
+
+        internal bool IsMeshShadowOnly(GameObject obj) => _meshShadowOnly?.Contains(obj) == true;
 
         public void Add(GameObject toRender, bool isTransparent = false)
         {
@@ -1041,9 +1051,10 @@ namespace MUOC.Game.Scenes
                     if (i == list.Length) break;
                     GameObject obj = list[i];
                     float depth = obj.CalculateDepthZ();
-                    bool splitStatic = opaquePass.HasValue && obj is Static st && st.HasOpaqueWorldSprite;
+                    bool shadowOnly = cached?.IsMeshShadowOnly(obj) == true;
+                    bool splitStatic = shadowOnly || opaquePass.HasValue && obj is Static st && st.HasOpaqueWorldSprite;
                     bool opaqueMulti = opaquePass.HasValue && obj is Multi multi && multi.HasOpaqueWorldSprite;
-                    if (opaquePass == true && !splitStatic && !opaqueMulti || opaquePass == false && opaqueMulti)
+                    if (opaquePass == true && (shadowOnly || !splitStatic && !opaqueMulti) || opaquePass == false && opaqueMulti)
                     {
                         continue;
                     }
@@ -1084,11 +1095,11 @@ namespace MUOC.Game.Scenes
                         {
                             // Shadows keep their key; preparing their unused shape would repeat the tile's Land scan.
                             if (opaquePass == true) LegacyGeoDepth.BeginView(batcher, obj);
-                            if (typeof(TSubmission) == typeof(LandSubmission)) batcher.BeginLandAnchor(opaquePass == false ? LandSurfaceClip.ShadowCasterAnchor(obj) : LandSurfaceClip.Anchor(obj));
+                            if (typeof(TSubmission) == typeof(LandSubmission)) batcher.BeginLandAnchor(shadowOnly || opaquePass == false ? LandSurfaceClip.ShadowCasterAnchor(obj) : LandSurfaceClip.Anchor(obj));
                             try
                             {
                                 drawn = ((Static)obj).DrawParts(batcher, obj.RealScreenPosition.X, obj.RealScreenPosition.Y,
-                                    depth, opaquePass == false, opaquePass == true);
+                                    depth, shadowOnly || opaquePass == false, !shadowOnly && opaquePass == true);
                             }
                             finally
                             {
@@ -1154,9 +1165,10 @@ namespace MUOC.Game.Scenes
                     }
 #endif
                     float depth = obj.CalculateDepthZ();
-                    bool splitStatic = opaquePass.HasValue && obj is Static st && st.HasOpaqueWorldSprite;
+                    bool shadowOnly = cached?.IsMeshShadowOnly(obj) == true;
+                    bool splitStatic = shadowOnly || opaquePass.HasValue && obj is Static st && st.HasOpaqueWorldSprite;
                     bool opaqueMulti = opaquePass.HasValue && obj is Multi multi && multi.HasOpaqueWorldSprite;
-                    if (opaquePass == true && !splitStatic && !opaqueMulti || opaquePass == false && opaqueMulti)
+                    if (opaquePass == true && (shadowOnly || !splitStatic && !opaqueMulti) || opaquePass == false && opaqueMulti)
                     {
 #if MUOC_DEVTOOLS
                         DeviceFixture.RouteEnd(routeStart);
@@ -1208,11 +1220,11 @@ namespace MUOC.Game.Scenes
                         {
                             // Shadows keep their key; preparing their unused shape would repeat the tile's Land scan.
                             if (opaquePass == true) LegacyGeoDepth.BeginView(batcher, obj);
-                            if (typeof(TSubmission) == typeof(LandSubmission)) batcher.BeginLandAnchor(opaquePass == false ? LandSurfaceClip.ShadowCasterAnchor(obj) : LandSurfaceClip.Anchor(obj));
+                            if (typeof(TSubmission) == typeof(LandSubmission)) batcher.BeginLandAnchor(shadowOnly || opaquePass == false ? LandSurfaceClip.ShadowCasterAnchor(obj) : LandSurfaceClip.Anchor(obj));
                             try
                             {
                                 drawn = ((Static)obj).DrawParts(batcher, obj.RealScreenPosition.X, obj.RealScreenPosition.Y,
-                                    depth, opaquePass == false, opaquePass == true);
+                                    depth, shadowOnly || opaquePass == false, !shadowOnly && opaquePass == true);
                             }
                             finally
                             {

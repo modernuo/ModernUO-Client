@@ -244,8 +244,7 @@ namespace MUOC.Assets
             RandomAccess.Read(_paletteFile, MemoryMarshal.AsBytes(raw), _paletteDataOffset + (long)id * AnimPaletteFile.Entries * 2);
             palette = _spare ?? new uint[AnimPaletteFile.Entries];
             _spare = null;
-            PixelExpand.Expand(raw, palette);
-            palette[0] = 0;
+            PackPixels.ExpandPalette(raw, palette);
 
             // least recently used palette out (it used to clear all 8,192 at once); its array is reused for the next miss
             if (_palettes.Add(id, palette, out var evicted))
@@ -540,12 +539,12 @@ namespace MUOC.Assets
         {
             //ConvertBodyIfNeeded(ref animID);
 
-            if (animFlags.HasFlag(AnimationFlags.CalculateOffsetByLowGroup))
+            if ((animFlags & AnimationFlags.CalculateOffsetByLowGroup) != 0)
             {
                 animType = AnimationGroupsType.Animal;
             }
 
-            if (animFlags.HasFlag(AnimationFlags.CalculateOffsetLowGroupExtended))
+            if ((animFlags & AnimationFlags.CalculateOffsetLowGroupExtended) != 0)
             {
                 animType = AnimationGroupsType.Monster;
             }

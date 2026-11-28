@@ -492,13 +492,20 @@ namespace MUOC.Game.Scenes
 
         internal void TruncateLights(int count) => _frameLights.Truncate(count);
 
-        public void AddLight(GameObject obj, GameObject lightObject, int x, int y)
+        public void AddLight(GameObject obj, GameObject lightObject, int x, int y) => AddLight(obj, lightObject, x, y, false);
+
+        public void AddLight(GameObject obj, GameObject lightObject, int x, int y, bool authoredHeldAnchor) =>
+            AddLightWithMetadata(obj, lightObject, x, y, null, authoredHeldAnchor);
+        internal void AddEffectLight(GameEffect effect, GameObject source, int x, int y, bool authoredPoint = false) =>
+            AddLightWithMetadata(source, source, x, y, effect, authoredPoint);
+
+        private void AddLightWithMetadata(GameObject obj, GameObject lightObject, int x, int y, GameEffect emitter, bool authoredPoint)
         {
 #if MUOC_DEVTOOLS
             if (!_chunkLightShadow) _legacyItemCheck?.NoteLightRequest(obj, lightObject, x, y);
             if (LightSlotDiag.Armed && !_chunkLightShadow)
             {
-                byte outcome = AddLightCore(obj, lightObject, x, y);
+                byte outcome = AddLightCore(obj, lightObject, x, y, emitter, authoredPoint);
 
                 if (outcome != 1)
                 {
@@ -508,7 +515,7 @@ namespace MUOC.Game.Scenes
                 return;
             }
 #endif
-            AddLightCore(obj, lightObject, x, y);
+            AddLightCore(obj, lightObject, x, y, emitter, authoredPoint);
         }
 
         // chunk_lights: the visible world in the light list's coordinates (the walk's rectangle without its tile of slack) and
@@ -537,7 +544,7 @@ namespace MUOC.Game.Scenes
 
         // 0 added, 1 lights off, 3 hidden by an object above, 4 light index out of range, 5 its halo
         // cannot reach the view (view_margin), 6 past light_range's range (LightSlotDiag)
-        private byte AddLightCore(GameObject obj, GameObject lightObject, int x, int y)
+        private byte AddLightCore(GameObject obj, GameObject lightObject, int x, int y, GameEffect emitter, bool authoredPoint)
         {
             if (
                 !UseLights && !UseAltLights
@@ -547,6 +554,8 @@ namespace MUOC.Game.Scenes
                 return 1;
             }
 
+            GameObject visualEmitter = emitter ?? lightObject;
+            if (!LightEmitters.EnabledFor(visualEmitter, true)) return 4;
             bool canBeAdded = true;
 
             int testX = obj.X + 1;
@@ -607,7 +616,7 @@ namespace MUOC.Game.Scenes
                     {
                         light.ID = (byte)it.ItemData.LightIndex;
 
-                        if (obj is Mobile mob)
+                        if (obj is Mobile mob && !authoredPoint)
                         {
                             switch (mob.Direction)
                             {
@@ -664,12 +673,15 @@ namespace MUOC.Game.Scenes
                         light.ID = shape;
                     }
 
-                    if (LightColors.GetHue(graphic, out ushort color, out bool ishue))
+                    if (LightColors.LegacyGetHue(graphic, out ushort color, out bool ishue, !StaticRenderFacts.HasStaticFamily))
                     {
                         light.Color = color;
                         light.IsHue = ishue;
                     }
                 }
+
+                if (!StaticLightAdapter.Apply(visualEmitter, ProfileManager.CurrentProfile.UseColoredLights,
+                    ref light.ID, ref light.Color, ref light.IsHue, ref x, ref y, authoredPoint)) return 4;
 
                 if (light.ID >= LightsLoader.MAX_LIGHTS_DATA_INDEX_COUNT)
                 {
@@ -684,6 +696,7 @@ namespace MUOC.Game.Scenes
                 light.DrawX = x;
                 light.DrawY = y;
                 light.Source = obj;
+                light.Facts = StaticRenderFacts.For(visualEmitter);
 #if MUOC_DEVTOOLS
                 light.SourceLife = obj.Incarnation;
 #endif
@@ -742,6 +755,7 @@ namespace MUOC.Game.Scenes
 
         private void FillGameObjectList<TSubmission>(UltimaBatcher2D batcher = null, bool legacyFallback = false) where TSubmission : struct
         {
+            RefreshStaticMetadata();
 #if MUOC_DEVTOOLS
             if (DeviceFixture.Active)
             {
