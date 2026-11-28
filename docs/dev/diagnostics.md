@@ -105,3 +105,9 @@ CUO_RELEASE_DIAGNOSTICS_REGEN=1 dotnet test tests/ClassicUO.UnitTests -c Release
 The environment assignment above uses shell syntax; set the same variable in your shell on Windows. Regeneration mirrors WriteSiteBudgetTests and never bypasses the Conditional-call assertion. Do not accept new diagnostic debt as a routine way to make the suite green.
 
 Existing checkers have not been relocated in the conventions step. The external diagnostics inventory records their containment debt and proposed targets; passing a metadata guard alone does not prove their source follows the new layout and hook conventions.
+
+## Static clip migration checker
+
+`CUO_RENDER_CLIP_CHECK=1` enables the TEMPORARY checker in `ClassicUO.Client/Diagnostics/Rendering/RenderClipCheck.cs`. Its entire implementation and environment read compile only under `CUO_DEVTOOLS`. A one-line Conditional hook in the shared `StaticClipResolver` checks field selection/clear/context against an independent overlay reference and projects authored face endpoints with separate arithmetic. It logs the original/drawn graphic, `render_metadata` switch state and field mask for at most 16 mismatches, then prints five-second count summaries. Independent binary searches keep reference lookup bounded; the unchecked path allocates nothing.
+
+The checker observes the default-off `render_metadata` migration; the existing MobileWallOrder cache checker can additionally compare cached and full authored scans. Authored differences from heuristic art orientation/extent are intentional and are tested with separate fixtures. A quiet clip checker is not device pixel parity or proof of every cap/receiver rule. Retire it with the heuristic fallback after the metadata switch's proving period. Nodev diagnostics guard tests remain mandatory; no diagnostics allowlist entries are added.
