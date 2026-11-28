@@ -187,7 +187,10 @@ public class RenderMetadataOutputAuditTests
         foreach (string path in Directory.GetFiles(pack, "*", SearchOption.AllDirectories))
         {
             byte[] bytes = File.ReadAllBytes(path);
-            Check(Path.GetRelativePath(pack, path));
+            string relative = Path.GetRelativePath(pack, path).Replace('\\', '/');
+            Assert.False(relative.StartsWith("render/", StringComparison.OrdinalIgnoreCase) &&
+                relative.EndsWith(".json", StringComparison.OrdinalIgnoreCase), "authored render JSON in pack: " + relative);
+            Check(relative);
             ScanBytes(bytes);
             uint magic = bytes.Length >= 4 ? BinaryPrimitives.ReadUInt32LittleEndian(bytes) : 0;
             if (magic is StoreConst.MagicGumps or TextConst.MagicCliloc or TextConst.MagicFontsAscii or TextConst.MagicFontsUnicode)
@@ -222,8 +225,9 @@ public class RenderMetadataOutputAuditTests
             {
                 Assert.DoesNotContain(Path.GetFileName(root), value, StringComparison.OrdinalIgnoreCase);
                 Assert.DoesNotContain(Environment.UserName, value, StringComparison.OrdinalIgnoreCase);
+                Assert.False(Path.IsPathRooted(value), "rooted path in " + relative);
                 Assert.False(System.Text.RegularExpressions.Regex.IsMatch(value,
-                    @"(?<![A-Za-z0-9_])[A-Za-z]:|\\\\|(?<![A-Za-z0-9_./\\-])[/\\][A-Za-z_][A-Za-z0-9_.-]*(?:[/\\]|$)"),
+                    @"(?<![A-Za-z0-9_])[A-Za-z]:|\\\\|(?<!:)//|(?<![A-Za-z0-9_./\\-])[/\\][A-Za-z0-9_.-]+(?:[/\\]|$)"),
                     "local path in " + Path.GetRelativePath(pack, path));
             }
         }
@@ -240,7 +244,12 @@ public class RenderMetadataOutputAuditTests
     [InlineData("user", "json")]
     [InlineData("drive", "utf16")]
     [InlineData("drive", "zstd")]
-    public void Output_scanner_rejects_local_identifiers_in_arbitrary_files(string kind, string format)
+    [InlineData("uncForward", "binary")]
+    [InlineData("uncForward", "json")]
+    [InlineData("absoluteNumeric", "binary")]
+    [InlineData("absoluteNumeric", "json")]
+    [InlineData("derived", "renderJson")]
+    public void Output_scanner_rejects_local_identifiers_and_authored_render_json(string kind, string format)
     {
         string root = Path.Combine(Path.GetTempPath(), "distinctive-audit-control-" + Guid.NewGuid().ToString("N"));
         string pack = Path.Combine(root, "pack");
@@ -251,12 +260,20 @@ public class RenderMetadataOutputAuditTests
             {
                 "drive" => @"Z:\private\authoring.json",
                 "unc" => @"\\private-server\share\authoring.json",
+                "uncForward" => "//private-server/share/authoring.json",
                 "absolute" => "/private/authoring.json",
+                "absoluteNumeric" => "/1234/authoring.json",
+                "derived" => "portable",
                 "directory" => Path.GetFileName(root),
                 "user" => Environment.UserName,
                 _ => throw new ArgumentOutOfRangeException(nameof(kind))
             };
-            if (format == "zstd")
+            if (format == "renderJson")
+            {
+                Directory.CreateDirectory(Path.Combine(pack, "render"));
+                File.WriteAllText(Path.Combine(pack, "render", "authored.json"), "{}");
+            }
+            else if (format == "zstd")
             {
                 byte[] raw = System.Text.Encoding.UTF8.GetBytes(value);
                 var writer = new RecordStoreWriter(1);
@@ -266,8 +283,11 @@ public class RenderMetadataOutputAuditTests
             }
             else if (format == "json") File.WriteAllText(Path.Combine(pack, "manifest.json"),
                 JsonSerializer.Serialize(new { nested = new[] { new { value } } }));
-            else File.WriteAllBytes(Path.Combine(pack, "arbitrary.bin"),
-                (format == "utf16" ? System.Text.Encoding.Unicode : System.Text.Encoding.UTF8).GetBytes(value));
+            else
+            {
+                byte[] encoded = (format == "utf16" ? System.Text.Encoding.Unicode : System.Text.Encoding.UTF8).GetBytes(value);
+                File.WriteAllBytes(Path.Combine(pack, "arbitrary.bin"), [0, 0, .. encoded, 0, 0]);
+            }
             Assert.ThrowsAny<Xunit.Sdk.XunitException>(() => AuditPortableStrings(pack, root));
         }
         finally { Directory.Delete(root, true); }
