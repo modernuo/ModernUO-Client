@@ -115,6 +115,21 @@ public sealed class RenderStaticClipTests : IDisposable
     }
 
     [Fact]
+    public void Intersecting_segment_visits_keep_each_distinct_post_face_once()
+    {
+        var metadata=Metadata(new RenderWallFace(new(256,0),new(256,256)),new RenderWallFace(new(0,256),new(256,256)));
+        StaticClipResolver.ResolverForTests=new RenderFactResolver(metadata,true);
+        var world=new World(); var map=new TileMap(world,0,8,8); map.LoadEmptyChunkForTest(1,1);
+        foreach (var (x,y) in new[]{(11,11),(12,10),(12,11)})
+            map.GetChunk(x,y,false).AddGameObject(new Static(world){Graphic=42,X=(ushort)x,Y=(ushort)y,Z=0},x&7,y&7);
+        var scan=new MobileWallOrder.Scan(); MobileWallOrder.ScanAt(map,10,10,0,ref scan);
+        var target=scan.Walls.AsSpan(0,scan.Count).ToArray().Where(w=>w.X==12 && w.Y==11).OrderBy(w=>w.Lo).ToArray();
+        Assert.Equal(2,target.Length);
+        Assert.Equal((short)0,target[0].Lo); Assert.Equal((short)22,target[0].Hi);
+        Assert.Equal((short)22,target[1].Lo); Assert.Equal((short)44,target[1].Hi);
+    }
+
+    [Fact]
     public void North_faces_and_orphan_origins_refuse_until_scan_contract_supports_them()
     {
         Assert.Throws<System.IO.InvalidDataException>(()=>RenderClipSupport.Validate(Metadata(new RenderWallFace(new(0,0),new(256,0))).Clips));

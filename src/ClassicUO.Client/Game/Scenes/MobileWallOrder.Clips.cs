@@ -8,7 +8,7 @@ internal static partial class MobileWallOrder
     private static int AddClipFaces(in ResolvedStaticClip clip, GameObject o, int tx, int ty, int c, int bottom,
         int minBottom, int shift, int lo0, int hi0, int line, ref Scan s)
     {
-        if (bottom < minBottom || Holds(in s,o,tx,ty)) return 0;
+        if (bottom < minBottom) return 0;
         int allowed=line==LineAny ? (lo0>c?LineY:hi0<c?LineX:LineX|LineY) : line;
         int lines=0;
         for (int i=0;i<clip.FaceCount;i++)
@@ -16,10 +16,21 @@ internal static partial class MobileWallOrder
             int axis=clip.Face(i,out int lo,out int hi);
             if ((allowed&axis)==0) continue;
             lines|=axis;
+            int faceLo=c+lo+shift, faceHi=c+hi+shift;
+            bool kept=false;
+            for (int j=0;j<s.Count;j++)
+            {
+                ref readonly Wall previous=ref s.Walls[j];
+                if (previous.X==tx && previous.Y==ty && previous.Z==o.Z && previous.Graphic==o.Graphic &&
+                    previous.Lo==faceLo && previous.Hi==faceHi && !previous.Overhead && !previous.Floor && !previous.ShadowOnly && !previous.Side)
+                { kept=true; break; }
+            }
+            // A second axis can reach this same post later; already-kept faces still continue their line.
+            if (kept) continue;
             int d=100*(tx+ty)+127+o.PriorityZ;
             int slot=Slot(ref s,d);
             if (slot<0) continue;
-            s.Walls[slot]=new Wall { D=d,Lo=(short)(c+lo+shift),Hi=(short)(c+hi+shift),
+            s.Walls[slot]=new Wall { D=d,Lo=(short)faceLo,Hi=(short)faceHi,
                 Graphic=o.Graphic,X=(ushort)tx,Y=(ushort)ty,Z=o.Z,
                 Height=o.Graphic<ChunkHeightData.Length?ChunkHeightData[o.Graphic].Height:(byte)0 };
         }
