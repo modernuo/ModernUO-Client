@@ -9,7 +9,7 @@ namespace ClassicUO.UnitTests.Replay;
 
 public sealed partial class ReplayOfflineHostTests
 {
-    [Fact]
+    [ReplayPoolAuditFact]
     public void EndReleasesEveryReplayRentalAndRetainsReadableOutgoingAudit() =>
         ReplayCpuProbe.Run(typeof(ReplayOfflineHostTests), nameof(ProbeEndRentals));
 

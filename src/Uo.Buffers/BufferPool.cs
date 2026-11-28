@@ -58,7 +58,7 @@ public static class BufferPool
     /// <summary>Rent for an array that another thread returns (with <see cref="ReturnShared{T}"/>).</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static T[] RentShared<T>(int minimumLength) =>
-#if CUO_DEVTOOLS
+#if CUO_DEVTOOLS && CUO_REPLAY_POOL_AUDIT
         IsSmall<T>(minimumLength) ? RentAuditedShared<T>(minimumLength) : LargeBufferPool.Rent<T>(minimumLength);
 #else
         IsSmall<T>(minimumLength) ? ArrayPool<T>.Shared.Rent(minimumLength) : LargeBufferPool.Rent<T>(minimumLength);
@@ -74,7 +74,7 @@ public static class BufferPool
 
         if (IsSmall<T>(array.Length))
         {
-#if CUO_DEVTOOLS
+#if CUO_DEVTOOLS && CUO_REPLAY_POOL_AUDIT
             PoolAudit.OnReturn(array);
 #endif
             ArrayPool<T>.Shared.Return(array, clearArray);
@@ -94,13 +94,13 @@ public static class BufferPool
     /// buffers); return it with <see cref="ReturnShared{T}(T[], LargeUse)"/> and the same use.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static T[] RentShared<T>(int minimumLength, LargeUse use) =>
-#if CUO_DEVTOOLS
+#if CUO_DEVTOOLS && CUO_REPLAY_POOL_AUDIT
         IsSmall<T>(minimumLength) ? RentAuditedShared<T>(minimumLength) : LargeBufferPool.Rent<T>(minimumLength, use);
 #else
         IsSmall<T>(minimumLength) ? ArrayPool<T>.Shared.Rent(minimumLength) : LargeBufferPool.Rent<T>(minimumLength, use);
 #endif
 
-#if CUO_DEVTOOLS
+#if CUO_DEVTOOLS && CUO_REPLAY_POOL_AUDIT
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static T[] RentAuditedShared<T>(int minimumLength)
     {
@@ -120,7 +120,7 @@ public static class BufferPool
 
         if (IsSmall<T>(array.Length))
         {
-#if CUO_DEVTOOLS
+#if CUO_DEVTOOLS && CUO_REPLAY_POOL_AUDIT
             PoolAudit.OnReturn(array);
 #endif
             ArrayPool<T>.Shared.Return(array);

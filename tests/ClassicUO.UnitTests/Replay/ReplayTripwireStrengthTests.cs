@@ -113,7 +113,7 @@ public sealed class ReplayTripwireStrengthTests
         Assert.Equal(StaticStateFingerprint.Of(default(Friflo.Engine.ECS.EntityScripts)), StaticStateFingerprint.Of(default(Friflo.Engine.ECS.EntityScripts)));
     }
 
-    [Fact]
+    [ReplayPoolAuditFact]
     public void RentalSnapshotsCoverSmallLargeAndSharedPayloadAndStatus() =>
         ReplayCpuProbe.Run(typeof(ReplayTripwireStrengthTests), nameof(ProbeRentals));
 

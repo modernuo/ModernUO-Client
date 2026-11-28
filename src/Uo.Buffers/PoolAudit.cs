@@ -10,8 +10,9 @@ namespace Uo.Buffers;
 /// CLEANUP(release) Rent/return audit for the ST and large pools (CUO_POOL_AUDIT=1, devtools builds only), like
 /// ModernUO's DEBUG_ARRAYPOOL plus its thread audit: double return, return of an array the pool never rented, use of
 /// an ST pool from a thread that does not own it, and arrays still rented at shutdown (with the rent stack). Off: one
-/// static bool read per rent/return. Includes the small shared family through BufferPool; direct runtime pool callers
-/// are outside this facade's audit.
+/// static bool read per ST/large rent/return. The replay gate also builds with CuoReplayPoolAudit=true to include
+/// the small shared family through BufferPool. Ordinary client builds emit no small-shared audit hooks; direct
+/// runtime pool callers are outside this facade's audit.
 /// </summary>
 public static class PoolAudit
 {
