@@ -11,7 +11,15 @@ public static class Verify
 {
     public static RenderMetadataTable? RenderItems;
     public static IReadOnlyList<RenderMetadataTable> RenderSemantics = [];
-    private static int _errors;
+    private sealed class RunState
+    {
+        public int Errors;
+        public bool AnimFailed;
+        public readonly System.Collections.Concurrent.ConcurrentQueue<string> Failures = new();
+    }
+
+    private static readonly AsyncLocal<RunState?> Current = new();
+    private static RunState State => Current.Value ??= new RunState();
     /// <summary>--only: check just these stages (plus the manifest); null = everything.</summary>
     public static HashSet<string>? Only;
     /// <summary>Stages turned off with --no-sounds / --no-music: a full verify does not require their files.</summary>
@@ -20,22 +28,22 @@ public static class Verify
     /// <summary>False under --no-maps: the pack is not expected to hold the source's facets.</summary>
     public static bool Maps = true;
 
-    /// <summary>The first failure messages (up to 100), for tests.</summary>
-    public static readonly System.Collections.Concurrent.ConcurrentQueue<string> Failures = new();
+    /// <summary>The first failure messages (up to 100) in the current execution flow. Call Reset before a verification.</summary>
+    public static System.Collections.Concurrent.ConcurrentQueue<string> Failures => State.Failures;
 
     /// <summary>The anim checks of the last <see cref="Run"/> failed (Program skips the anim debug PNGs).</summary>
-    public static bool AnimFailed;
+    public static bool AnimFailed { get => State.AnimFailed; set => State.AnimFailed = value; }
 
+    /// <summary>Start fresh results for this execution flow; parallel workers inherit and share these results.</summary>
     public static void Reset()
     {
-        AnimFailed = false;
-        _errors = 0;
-        Failures.Clear();
+        // Replace rather than clear: child flows may still be using the previous run.
+        Current.Value = new RunState();
     }
 
     public static void Fail(string msg)
     {
-        int n = Interlocked.Increment(ref _errors);
+        int n = Interlocked.Increment(ref State.Errors);
         if (n <= 100) Failures.Enqueue(msg);
         if (n <= 30) Console.WriteLine("  FAIL " + msg);
     }
@@ -111,9 +119,9 @@ public static class Verify
 
         if (Want("anims") && File.Exists(Path.Combine(outDir, "anim", AnimTableFile.FileName)))
         {
-            int before = _errors;
+            int before = State.Errors;
             CheckAnim(fm, Path.Combine(outDir, "anim"));
-            AnimFailed = _errors != before;
+            AnimFailed = State.Errors != before;
         }
         if (Want("gumps") && File.Exists(Path.Combine(outDir, StoreConst.GumpsFile))) CheckGumps(fm, outDir);
         if (Want("fonts") && File.Exists(Path.Combine(outDir, TextConst.AsciiFontsFile))) TextConvert.VerifyFonts(fm, outDir);
@@ -152,8 +160,8 @@ public static class Verify
         if (Want("art") && Directory.Exists(Path.Combine(outDir, "art"))) PageTimings(Path.Combine(outDir, "art"));
         if (Want("anims") && Directory.Exists(Path.Combine(outDir, "anim"))) PageTimings(Path.Combine(outDir, "anim"));
         if (Want("maps") && manifest.Facets.Count > 0) RegionTimings(outDir, manifest);
-        Console.WriteLine(_errors == 0 ? "  all checks passed" : $"  {_errors} errors");
-        return _errors == 0;
+        Console.WriteLine(State.Errors == 0 ? "  all checks passed" : $"  {State.Errors} errors");
+        return State.Errors == 0;
     }
 
     /// <summary>Tile data and hues against the source, then the tables and the art/texmap atlases (which need the pack's tile data).</summary>
@@ -204,7 +212,7 @@ public static class Verify
     /// alone), then every block of a MUL facet against <see cref="MulMapOracle"/>. Returns the number of failures.</summary>
     public static int CheckMaps(UOFileManager fm, string outDir, Manifest manifest, Dictionary<string, object> stats)
     {
-        int before = _errors;
+        int before = State.Errors;
         // equal to the pack's (checked in Run); unloaded tile data (map-only checks in tests) skips the id range check
         int landCount = fm.TileData.LandData?.Length ?? int.MaxValue, staticCount = fm.TileData.StaticData?.Length ?? int.MaxValue;
         // Map regions. First the facets and sizes the source files call for (worked out without the pack), against the
@@ -290,7 +298,7 @@ public static class Verify
             }
         }
 
-        return _errors - before;
+        return State.Errors - before;
     }
 
     private static void CheckAtlas(UOFileManager fm, string dir, string table, bool tex, StaticTileData[] statics)

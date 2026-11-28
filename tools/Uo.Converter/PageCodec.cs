@@ -8,45 +8,69 @@ using PackPixelFormat = Uo.Pack.PixelFormat;
 
 namespace Uo.Converter;
 
-/// <summary>Global output options (set once by Program).</summary>
+/// <summary>Output options inherited by workers; assignments are local to the invoking execution flow.</summary>
 public static class ConvertOptions
 {
-    public static PackPixelFormat Format = PackPixelFormat.B5G5R5A1;
-    public static CompressionQuality Bc7Quality = CompressionQuality.Fast;
+    private sealed record Options
+    {
+        public PackPixelFormat Format { get; init; } = PackPixelFormat.B5G5R5A1;
+        public CompressionQuality Bc7Quality { get; init; } = CompressionQuality.Fast;
+        public bool CompressRegions { get; init; } = true;
+        public string? DebugDir { get; init; }
+        public bool Bc7FillTransparent { get; init; } = true;
+        public double Bc7RefineDb { get; init; } = 28;
+        public int Threads { get; init; } = Math.Max(1, Environment.ProcessorCount / 2);
+        public (int Lo, int Hi) Pages { get; init; } = (0, int.MaxValue);
+        public int MaxRegions { get; init; } = int.MaxValue;
+        public HashSet<int>? Facets { get; init; }
+        public bool ChunkedPages { get; init; } = true;
+        public int ChunkBytes { get; init; } = ChunkedFile.DefaultChunkBytes;
+        public int PageSize { get; init; } = PackConst.PageSize;
+        public int? AnimPageSizeOverride { get; init; } = 1024;
+        public bool AnimIndexed { get; init; } = true;
+        public bool IndexedMips { get; init; }
+    }
+
+    private static readonly Options Defaults = new();
+    private static readonly AsyncLocal<Options?> Current = new();
+    private static Options State => Current.Value ?? Defaults;
+
+    public static PackPixelFormat Format { get => State.Format; set => Current.Value = State with { Format = value }; }
+    public static CompressionQuality Bc7Quality { get => State.Bc7Quality; set => Current.Value = State with { Bc7Quality = value }; }
     /// <summary>Regions as Kind 1 (ship profile). --raw-regions writes Kind 0.</summary>
-    public static bool CompressRegions = true;
-    public static string? DebugDir;
-    public static bool Bc7FillTransparent = true;
+    public static bool CompressRegions { get => State.CompressRegions; set => Current.Value = State with { CompressRegions = value }; }
+    public static string? DebugDir { get => State.DebugDir; set => Current.Value = State with { DebugDir = value }; }
+    public static bool Bc7FillTransparent { get => State.Bc7FillTransparent; set => Current.Value = State with { Bc7FillTransparent = value }; }
     /// <summary>With Fast quality, blocks below this PSNR are re-encoded at Balanced (0 = off). --bc7-refine-db.</summary>
-    public static double Bc7RefineDb = 28;
+    public static double Bc7RefineDb { get => State.Bc7RefineDb; set => Current.Value = State with { Bc7RefineDb = value }; }
     /// <summary>Cap on worker threads for every parallel loop (--threads). Default: half the logical cores.</summary>
-    public static int Threads = Math.Max(1, Environment.ProcessorCount / 2);
+    public static int Threads { get => State.Threads; set => Current.Value = State with { Threads = value }; }
     public static ParallelOptions Par => new() { MaxDegreeOfParallelism = Threads };
     /// <summary>--pages a-b: only encode/write/verify atlas pages in this range (packing is still global).</summary>
-    public static (int Lo, int Hi) Pages = (0, int.MaxValue);
+    public static (int Lo, int Hi) Pages { get => State.Pages; set => Current.Value = State with { Pages = value }; }
     public static bool PageSelected(int p) => p >= Pages.Lo && p <= Pages.Hi;
     public static bool PartialPages => Pages != (0, int.MaxValue);
     /// <summary>--regions n: only the first n regions of each facet (debugging).</summary>
-    public static int MaxRegions = int.MaxValue;
+    public static int MaxRegions { get => State.MaxRegions; set => Current.Value = State with { MaxRegions = value }; }
     /// <summary>--facets 0,2: only these facets (null = all).</summary>
-    public static HashSet<int>? Facets;
+    public static HashSet<int>? Facets { get => State.Facets; set => Current.Value = State with { Facets = value }; }
     /// <summary>Packed rect alignment (incl. gutter). 4 for BC formats so no 4x4 block straddles two sprites at mip0.</summary>
     public static int Align => Format == PackPixelFormat.Bc7 ? 4 : 1;
     /// <summary>Pages are chunked zstd (--chunk-bytes per chunk) unless --raw-pages.</summary>
-    public static bool ChunkedPages = true;
-    public static int ChunkBytes = ChunkedFile.DefaultChunkBytes;
+    public static bool ChunkedPages { get => State.ChunkedPages; set => Current.Value = State with { ChunkedPages = value }; }
+    public static int ChunkBytes { get => State.ChunkBytes; set => Current.Value = State with { ChunkBytes = value }; }
     public static ushort PageKind => ChunkedPages ? FileKind.ChunkedZstd : FileKind.Raw;
     public static bool AnyPageCompression => ChunkedPages;
     /// <summary>--page-size: art and tex page side. --anim-page-size: anim page side (defaults to --page-size).</summary>
-    public static int PageSize = PackConst.PageSize;
-    public static int? AnimPageSizeOverride = 1024;
+    public static int PageSize { get => State.PageSize; set => Current.Value = State with { PageSize = value }; }
+    public static int? AnimPageSizeOverride { get => State.AnimPageSizeOverride; set => Current.Value = State with { AnimPageSizeOverride = value }; }
     public static int AnimPageSize => AnimPageSizeOverride ?? PageSize;
     /// <summary>Mip levels down to 64x64, as for the 2048 default (6 levels).</summary>
     public static int MipsFor(int size) => Math.Max(1, System.Numerics.BitOperations.Log2((uint)size) - 5);
     /// <summary>Indexed8 anim pages (ship profile; see AnimPaletteFile). --anim-format page uses --format instead.</summary>
-    public static bool AnimIndexed = true;
+    public static bool AnimIndexed { get => State.AnimIndexed; set => Current.Value = State with { AnimIndexed = value }; }
     /// <summary>--indexed-mips b16|none: with Indexed8, also write mips 1+ as a B5G5R5A1 sidecar page (mips_NNNN.bin).</summary>
-    public static bool IndexedMips;
+    public static bool IndexedMips { get => State.IndexedMips; set => Current.Value = State with { IndexedMips = value }; }
 }
 
 /// <summary>Page pixel codec: RGBA8 chain -> BC7 chain, and decoding any page mip back to RGBA8.</summary>
