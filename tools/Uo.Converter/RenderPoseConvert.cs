@@ -25,6 +25,7 @@ public static class RenderPoseConvert
         var manifest = File.Exists(manifestPath) ? ManifestFileIo.Read(manifestPath) : new Manifest();
         RenderMetadataConvert.ValidateManifest(manifest);
         VerifyInventory(pack, manifest);
+        RenderEnclosureConvert.ValidateProfiles(pack,manifest,bundle.Profiles);
         string profileHash = RenderPoseFile.ProfileHash(bundle.Profiles);
         foreach (var d in manifest.RenderMetadata ?? [])
             if (d.Path != RenderPoseFile.PosesPath && d.Path != RenderPoseFile.ProfilesPath &&
@@ -85,6 +86,7 @@ public static class RenderPoseConvert
         if (bodyIds.Any(id => id >= AnimConst.NoBody)) throw new InvalidDataException("render poses: invalid body dependency id");
         source ??= RenderPoseContent.FromPack(pack, bodyIds.Select(id => (ushort)id));
         RenderPoseFile.Read(poses, profiles, source);
+        RenderEnclosureConvert.ValidateProfiles(pack,manifest,profiles);
         if (expected is { } e && (!RenderMetadataFile.Encode(poses).AsSpan().SequenceEqual(RenderMetadataFile.Encode(e.Poses)) ||
             !RenderMetadataFile.Encode(profiles).AsSpan().SequenceEqual(RenderMetadataFile.Encode(e.Profiles))))
             throw new InvalidDataException("render poses: JSON differs from compiled dependency set");

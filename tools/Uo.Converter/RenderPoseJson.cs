@@ -116,7 +116,7 @@ public static class RenderPoseJson
         var named = new SortedDictionary<string, Dictionary<string, JsonElement>>(StringComparer.Ordinal);
         foreach (var p in Array(Need(root, "profiles"), RenderMetadataFile.MaxRows))
         {
-            var r = Obj(p, "name", "status", "slices", "footprint", "landmarks", "weaponClass"); Reviewed(r);
+            var r = Obj(p, "name", "status", "slices", "footprint", "landmarks", "weaponClass", "enclosure"); Reviewed(r);
             if (!named.TryAdd(Text(Need(r, "name")), r)) throw new InvalidDataException("render profiles: duplicate name");
         }
         var profiles = new List<RenderProfile>();
@@ -134,7 +134,23 @@ public static class RenderPoseJson
             var landmarks = r.TryGetValue("landmarks", out var l) ? Array(l, 32).Select(Point).ToArray() : [];
             WeaponActionClass? weaponClass = r.TryGetValue("weaponClass", out var wc) ? Text(wc) switch
             { "none" => WeaponActionClass.None, "idleTwoHanded" => WeaponActionClass.IdleTwoHanded, "walkTwoHanded" => WeaponActionClass.WalkTwoHanded, "twoHanded" => WeaponActionClass.TwoHanded, _ => throw new InvalidDataException("render profiles: weapon class") } : null;
-            profiles.Add(new((uint)profiles.Count + 1, slices.ToArray(), footprint, landmarks, name, weaponClass));
+            if (r.TryGetValue("enclosure", out var enclosure))
+            {
+                if (slices.Count != 0 || footprint.Length != 0 || landmarks.Length != 0 || weaponClass != null)
+                    throw new InvalidDataException("render enclosure: profile kinds cannot mix");
+                var e = Obj(enclosure, "template", "contentSocket", "frontSocket", "rearSocket", "content", "front", "rear");
+                RenderEnclosureRegion Region(string key)
+                {
+                    var a = Array(Need(e, key), 6);
+                    if (a.Length != 6) throw new InvalidDataException("render enclosure: six region integers required");
+                    var n = a.Select(x => (int)Integer(x, -1_048_576, 1_048_576)).ToArray();
+                    return new(n[0], n[1], n[2], n[3], n[4], n[5]);
+                }
+                profiles.Add(RenderProfile.CreateEnclosure((uint)profiles.Count + 1, new RenderEnclosureProfile((uint)Integer(Need(e, "template"), 1, uint.MaxValue),
+                    (uint)Integer(Need(e, "contentSocket"), 0, uint.MaxValue), (uint)Integer(Need(e, "frontSocket"), 0, uint.MaxValue),
+                    (uint)Integer(Need(e, "rearSocket"), 0, uint.MaxValue), Region("content"), Region("front"), Region("rear")), name));
+            }
+            else profiles.Add(new((uint)profiles.Count + 1, slices.ToArray(), footprint, landmarks, name, weaponClass));
         }
         return new(profiles);
     }
@@ -152,6 +168,20 @@ public static class RenderPoseJson
         {
             w.WriteStartObject(); w.WriteString("name", p.Name); w.WriteString("status", "reviewed");
             if (p.WeaponClass is { } wc) w.WriteString("weaponClass", wc switch { WeaponActionClass.None => "none", WeaponActionClass.IdleTwoHanded => "idleTwoHanded", WeaponActionClass.WalkTwoHanded => "walkTwoHanded", _ => "twoHanded" });
+            if (p.Enclosure is { } enclosure)
+            {
+                w.WriteStartObject("enclosure");
+                w.WriteNumber("template", enclosure.Template); w.WriteNumber("contentSocket", enclosure.ContentSocket);
+                w.WriteNumber("frontSocket", enclosure.FrontSocket); w.WriteNumber("rearSocket", enclosure.RearSocket);
+                void Region(string key, RenderEnclosureRegion r)
+                {
+                    w.WriteStartArray(key);
+                    foreach (int n in new[] { r.Left, r.Top, r.Right, r.Bottom, r.MinZ, r.MaxZ }) w.WriteNumberValue(n);
+                    w.WriteEndArray();
+                }
+                Region("content", enclosure.Content); Region("front", enclosure.Front); Region("rear", enclosure.Rear);
+                w.WriteEndObject();
+            }
             w.WriteStartArray("slices");
             foreach (var s in p.Slices) { w.WriteStartArray(); foreach (int n in new[] { s.Left, s.Top, s.Right, s.Bottom, s.DepthOffset100, s.HeightZ }) w.WriteNumberValue(n); w.WriteEndArray(); }
             w.WriteEndArray(); w.WriteStartArray("footprint"); foreach (var point in p.Footprint) WritePoint(w, point); w.WriteEndArray();

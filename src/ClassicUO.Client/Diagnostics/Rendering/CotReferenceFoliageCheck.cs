@@ -1,6 +1,8 @@
 #if CUO_DEVTOOLS
+using ClassicUO.Configuration;
 using ClassicUO.Game.GameObjects;
 using Microsoft.Xna.Framework;
+using Uo.Pack;
 
 namespace ClassicUO.Game.Scenes
 {
@@ -8,6 +10,40 @@ namespace ClassicUO.Game.Scenes
     {
         private sealed partial class CotShadowCheck
         {
+            private static bool IsReferenceGroupFoliage(GameScene scene, GameObject seed)
+            {
+                var index=scene._world.Map?.RenderGroups;
+                if(Settings.GlobalSettings?.RenderMetadata != true || index==null || !index.TryResolveObject(seed,out var binding) || binding.Facts.Role!=RenderGroupRole.Foliage) return false;
+                foreach(var row in index.Members(binding.Group.Id)) if(!index.IsBlockValid(row.Key.Block)) return false;
+                return true;
+            }
+
+            private bool CollectReferenceGroupFoliage(GameScene scene, GameObject seed)
+            {
+                var index = scene._world.Map.RenderGroups;
+                if (Settings.GlobalSettings?.RenderMetadata != true || index == null || !index.TryResolveObject(seed,out var binding) || binding.Facts.Role != RenderGroupRole.Foliage) return false;
+                // Independent directory traversal and prequeue histories, never production FoliageIndex/queue output.
+                foreach (var row in index.Members(binding.Group.Id))
+                    if (row.Group == binding.Group.Id && !index.IsBlockValid(row.Key.Block)) return false;
+                foreach (var row in index.Members(binding.Group.Id))
+                {
+                    if (row.Group != binding.Group.Id || row.Template != binding.Template || !index.IsBlockActive(row.Key.Block)) continue;
+                    var template = index.CheckCatalog.Find(row.Template);
+                    if (template.Members[row.Member].Role != RenderGroupRole.Foliage ||
+                        !index.TryGetObject(row.Key,out var instance) || instance is not GameObject piece) continue;
+                    if (!_old.TryGetValue(piece,out var history) || history.Incarnation != piece.Incarnation)
+                    {
+                        if (history.Id != 0) _names.Remove(history.Id);
+                        history = new History { Incarnation = piece.Incarnation };
+                        if (piece is Land or Item { IsMulti: true }) history.Opacity.OldAlpha = history.Opacity.FadeAlpha = history.Opacity.Opacity = 255;
+                    }
+                    history.FoliageStamp = scene.FoliageIndex;
+                    history.Last = scene._drawFrame;
+                    _old[piece] = history;
+                }
+                return true;
+            }
+
             private void CollectReferenceFoliage(GameScene scene)
             {
                 var player = scene._world.Player;
@@ -30,6 +66,7 @@ namespace ClassicUO.Game.Scenes
                     if (art.Left >= p.Right || p.Left >= art.Right || art.Top >= p.Bottom || p.Top >= art.Bottom) continue;
                     history.FoliageStamp = scene.FoliageIndex;
                     _old[obj] = history;
+                    if (CollectReferenceGroupFoliage(scene,obj)) continue;
                     // A tree union fades every matching piece when any admitted member overlaps the player.
                     foreach (var union in _treeInfos)
                     {

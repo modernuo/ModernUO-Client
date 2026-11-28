@@ -67,8 +67,9 @@ internal static class RenderRoofFacts
 
     internal static bool Connected(RenderGroupIndex index, GameObject anchor, GameObject candidate)
     {
-        if (!RenderFactResolver.Current.Enabled || index == null || !index.Enabled || anchor == null) return true;
-        bool a = index.TryResolveObject(anchor, out var first), b = index.TryResolveObject(candidate, out var second);
+        if (!RenderGroupFactResolver.Enabled(index) || anchor == null) return true;
+        bool a = RenderGroupFactResolver.TryResolve(index, anchor, out var first),
+            b = RenderGroupFactResolver.TryResolve(index, candidate, out var second);
         a &= first.Facts.Role == RenderGroupRole.Roof;
         b &= second.Facts.Role == RenderGroupRole.Roof;
         if (!a && !b) return true;
