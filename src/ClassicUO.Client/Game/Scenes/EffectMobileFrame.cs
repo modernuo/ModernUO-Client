@@ -222,7 +222,7 @@ internal sealed class EffectMobileFrame
             }
             else
             {
-                ushort drawn = obj is Static ? Static.DrawnGraphic(obj.Graphic, ClassicUO.Game.Data.StaticFilters.IsTree(obj.Graphic, out _)) : obj.Graphic;
+                ushort drawn = ClassicUO.Game.Data.StaticRenderFacts.Drawn(obj);
                 drawn = (ushort)(drawn + Client.Game.UO.FileManager.Arts.GetEntry(drawn + 0x4000).AnimOffset);
                 uint graphic = (uint)drawn + 0x4000;
                 if (graphic >= art.Length) continue;
