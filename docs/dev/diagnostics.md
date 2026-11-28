@@ -128,3 +128,17 @@ Existing checkers have not been relocated in the conventions step. The external 
 `CUO_RENDER_CLIP_CHECK=1` enables the TEMPORARY checker in `ClassicUO.Client/Diagnostics/Rendering/RenderClipCheck.cs`. Its entire implementation and environment read compile only under `CUO_DEVTOOLS`. A one-line Conditional hook in the shared `StaticClipResolver` checks field selection/clear/context against an independent overlay reference and projects authored face endpoints with separate arithmetic. It logs the original/drawn graphic, `render_metadata` switch state and field mask for at most 16 mismatches, then prints five-second count summaries. Independent binary searches keep reference lookup bounded; the unchecked path allocates nothing.
 
 The checker observes the default-off `render_metadata` migration; the existing MobileWallOrder cache checker can additionally compare cached and full authored scans. Authored differences from heuristic art orientation/extent are intentional and are tested with separate fixtures. A quiet clip checker is not device pixel parity or proof of every cap/receiver rule. Retire it with the heuristic fallback after the metadata switch's proving period. Nodev diagnostics guard tests remain mandatory; no diagnostics allowlist entries are added.
+
+## Item variant migration checker
+
+`CUO_RENDER_ITEM_VARIANT_CHECK=1` enables the temporary checker in
+`ClassicUO.Client/Diagnostics/Rendering/RenderItemVariantCheck.cs` for the default-off
+`render_metadata` switch. A one-line Conditional hook observes shared amount/stack selection.
+Its independent linear reference checks selected graphic, duplicate presence and signed stack
+translation, including authored lists and explicit zero. Logs include original key, amount,
+multi state, drawn result and switch state; discrepancies stop after 16 and summaries report
+checks/mismatches every five seconds. Mutation tests cover wrong graphic, omitted copy and
+wrong offset. The same checker independently checks item field class/replacement selection with a linear two-overlay World reference and separate stock color literals. Item-context presence, wrong hue and wrong replacement are independently testable. Unaffected items preserve raw-graphic field fallback; applicable authored original/drawn rows use the static overlay contract. The file,
+control and call are absent from nodev builds; no release-guard allowance is added. Retire
+with the legacy item selection after the switch's proving period. Numeric records and synthetic
+pick masks do not establish device pixel or replay acceptance.
