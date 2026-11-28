@@ -10,8 +10,8 @@ using Xunit;
 namespace Uo.Converter.Tests;
 
 // Pre-UOP (pre-7.0.9) import paths on small synthetic MUL files: the version scan of a version-less client.exe, the
-// old tiledata layout, 12-byte multi components and ModernUO-style map diffs. One class: the MUL loaders keep static
-// state (TileDataLoader's arrays, MapLoader.MAPS_COUNT), so these tests must not run in parallel with each other.
+// old tiledata layout, 12-byte multi components and ModernUO-style map diffs.
+[Collection(ConverterStateCollection.Name)]
 public sealed class LegacyImportTests : IDisposable
 {
     private readonly string _dir = Path.Combine(Path.GetTempPath(), $"uo_legacy_import_{Guid.NewGuid():N}");
