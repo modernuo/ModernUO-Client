@@ -1,3 +1,4 @@
+using ClassicUO.Configuration;
 using System.Reflection;
 using ClassicUO.Assets;
 using ClassicUO.Game;
@@ -13,10 +14,11 @@ namespace ClassicUO.UnitTests.Game.Scenes;
 public sealed class RenderRoofFactsTests
 {
     [Theory]
-    [InlineData(false)] [InlineData(true)]
-    public void Cached_And_Uncached_Edge_Lights_Use_The_Same_Roof_Visibility(bool enabled)
+    [InlineData(false, false)] [InlineData(false, true)] [InlineData(true, false)] [InlineData(true, true)]
+    public void Cached_And_Uncached_Edge_Lights_Use_The_Same_Roof_Visibility(bool enabled, bool groups)
     {
         using var session = new RenderStaticIntegrationTests.Session(enabled);
+        Settings.GlobalSettings.RenderGroupMetadata = groups;
         session.Metadata(new RenderMetadata([], [new(42, RenderContext.World,
             new() { Fields = StaticVisualFields.RoofRole, RoofRole = StaticRoofRole.RoofComponent })], []));
         var data = session.Seam.Game.UO.FileManager.TileData.StaticData;
@@ -44,11 +46,12 @@ public sealed class RenderRoofFactsTests
     }
 
     [Theory]
-    [InlineData(false, false)] [InlineData(false, true)]
-    [InlineData(true, false)] [InlineData(true, true)]
-    public void Gpu_Chunk_Settling_Preserves_Semantic_Roof_Alpha_On_The_Next_Frame(bool enabled, bool canonicalRoof)
+    [InlineData(false, false, false)] [InlineData(false, false, true)] [InlineData(false, true, false)] [InlineData(false, true, true)]
+    [InlineData(true, false, false)] [InlineData(true, false, true)] [InlineData(true, true, false)] [InlineData(true, true, true)]
+    public void Gpu_Chunk_Settling_Preserves_Semantic_Roof_Alpha_On_The_Next_Frame(bool enabled, bool canonicalRoof, bool groups)
     {
         using var session = new RenderStaticIntegrationTests.Session(enabled);
+        Settings.GlobalSettings.RenderGroupMetadata = groups;
         session.Metadata(new RenderMetadata([], [new(42, RenderContext.World,
             new() { Fields = StaticVisualFields.RoofRole, RoofRole = canonicalRoof ? StaticRoofRole.None : StaticRoofRole.RoofComponent })], []));
         var tiles = session.Seam.Game.UO.FileManager.TileData.StaticData;
@@ -74,11 +77,12 @@ public sealed class RenderRoofFactsTests
     }
 
     [Theory]
-    [InlineData(false, false)] [InlineData(false, true)]
-    [InlineData(true, false)] [InlineData(true, true)]
-    public void Drawn_Season_Role_And_Clear_Win_Over_Original_Intent(bool enabled, bool clear)
+    [InlineData(false, false, false)] [InlineData(false, false, true)] [InlineData(false, true, false)] [InlineData(false, true, true)]
+    [InlineData(true, false, false)] [InlineData(true, false, true)] [InlineData(true, true, false)] [InlineData(true, true, true)]
+    public void Drawn_Season_Role_And_Clear_Win_Over_Original_Intent(bool enabled, bool clear, bool groups)
     {
         using var session = new RenderStaticIntegrationTests.Session(enabled);
+        Settings.GlobalSettings.RenderGroupMetadata = groups;
         var original = new StaticVisualFacts { Fields = StaticVisualFields.RoofRole, RoofRole = StaticRoofRole.None };
         var drawn = clear ? new StaticVisualFacts { ClearFields = StaticVisualFields.RoofRole }
             : new StaticVisualFacts { Fields = StaticVisualFields.RoofRole, RoofRole = StaticRoofRole.CutoffCover };
@@ -94,11 +98,12 @@ public sealed class RenderRoofFactsTests
     }
 
     [Theory]
-    [InlineData(false, false)] [InlineData(false, true)]
-    [InlineData(true, false)] [InlineData(true, true)]
-    public void Missing_Diagonal_Chunk_Arrival_Recomputes_Without_Admitting_Invisible_Art(bool enabled, bool drawable)
+    [InlineData(false, false, false)] [InlineData(false, false, true)] [InlineData(false, true, false)] [InlineData(false, true, true)]
+    [InlineData(true, false, false)] [InlineData(true, false, true)] [InlineData(true, true, false)] [InlineData(true, true, true)]
+    public void Missing_Diagonal_Chunk_Arrival_Recomputes_Without_Admitting_Invisible_Art(bool enabled, bool drawable, bool groups)
     {
         using var session = new RenderStaticIntegrationTests.Session(enabled);
+        Settings.GlobalSettings.RenderGroupMetadata = groups;
         session.Metadata(new RenderMetadata([], [new(42, RenderContext.World,
             new() { Fields = StaticVisualFields.RoofRole, RoofRole = StaticRoofRole.RoofComponent })], []));
         var arts = session.Seam.Game.UO.FileManager.Arts;
@@ -127,11 +132,12 @@ public sealed class RenderRoofFactsTests
     }
 
     [Theory]
-    [InlineData(false, false)] [InlineData(true, false)]
-    [InlineData(false, true)] [InlineData(true, true)]
-    public void Roof_Hide_And_Reveal_Use_The_Authored_Role_In_The_Existing_Fade(bool enabled, bool multi)
+    [InlineData(false, false, false)] [InlineData(false, false, true)] [InlineData(true, false, false)] [InlineData(true, false, true)]
+    [InlineData(false, true, false)] [InlineData(false, true, true)] [InlineData(true, true, false)] [InlineData(true, true, true)]
+    public void Roof_Hide_And_Reveal_Use_The_Authored_Role_In_The_Existing_Fade(bool enabled, bool multi, bool groups)
     {
         using var session = new RenderStaticIntegrationTests.Session(enabled);
+        Settings.GlobalSettings.RenderGroupMetadata = groups;
         session.Metadata(new RenderMetadata([], [new(42, RenderContext.World,
             new() { Fields = StaticVisualFields.RoofRole, RoofRole = StaticRoofRole.RoofComponent })], []));
         var world = new World();
@@ -150,12 +156,13 @@ public sealed class RenderRoofFactsTests
     }
 
     [Theory]
-    [InlineData(false, false, 16, RenderGroupRole.Roof)] [InlineData(false, true, 16, RenderGroupRole.Roof)]
-    [InlineData(true, false, 20, RenderGroupRole.Roof)] [InlineData(true, true, 16, RenderGroupRole.Roof)]
-    [InlineData(true, false, 16, RenderGroupRole.Foliage)]
-    public void Adjacent_Roofs_Only_Connect_When_Their_Explicit_Instance_Agrees(bool enabled, bool same, int expected, RenderGroupRole role)
+    [InlineData(false, false, 16, RenderGroupRole.Roof, false)] [InlineData(false, false, 16, RenderGroupRole.Roof, true)] [InlineData(false, true, 16, RenderGroupRole.Roof, false)] [InlineData(false, true, 16, RenderGroupRole.Roof, true)]
+    [InlineData(true, false, 20, RenderGroupRole.Roof, false)] [InlineData(true, false, 20, RenderGroupRole.Roof, true)] [InlineData(true, true, 16, RenderGroupRole.Roof, false)] [InlineData(true, true, 16, RenderGroupRole.Roof, true)]
+    [InlineData(true, false, 16, RenderGroupRole.Foliage, false)] [InlineData(true, false, 16, RenderGroupRole.Foliage, true)]
+    public void Adjacent_Roofs_Only_Connect_When_Their_Explicit_Instance_Agrees(bool enabled, bool same, int expected, RenderGroupRole role, bool groups)
     {
         using var session = new RenderStaticIntegrationTests.Session(enabled);
+        Settings.GlobalSettings.RenderGroupMetadata = groups;
         session.Metadata(RenderMetadata.Empty);
         var tiles = session.Seam.Game.UO.FileManager.TileData.StaticData;
         tiles[42].Flags = TileFlag.Roof;
@@ -177,25 +184,26 @@ public sealed class RenderRoofFactsTests
             var set = new RenderPlacementSet(0, catalog, [new(ka, 12, 7, 0, hash), new(kb, same ? 12u : 13u, 7, same ? (ushort)1 : (ushort)0, hash)]);
             var sourceKeys = new System.Collections.Generic.Dictionary<(RenderMapBlockKey, int), PlacementKey>
                 { [(ka.Block, 0)] = ka, [(kb.Block, 1)] = kb };
-            var index = new RenderGroupIndex(catalog, set, enabled, _ => hash, sourceKeys: sourceKeys);
+            var index = new RenderGroupIndex(catalog, set, groups, _ => hash, sourceKeys: sourceKeys);
             index.LoadBlock(ka.Block, hash);
             index.BindSourceObject(a, ka.Block, 0); index.BindSourceObject(b, kb.Block, 1);
             typeof(ClassicUO.Game.Map.Map).GetField("<RenderGroups>k__BackingField", BindingFlags.NonPublic | BindingFlags.Instance).SetValue(map, index);
             var state = new MaxDrawZState();
             state.Update(map, tiles, 1, 1, 0, true, false);
-            Assert.Equal(expected, state.MaxZ);
+            Assert.Equal(enabled && groups ? expected : 16, state.MaxZ);
         }
         finally { chunk.Destroy(); Chunk.StaticTileData = saved; }
     }
 
     [Theory]
-    [InlineData(false, 14, 127)] [InlineData(true, 14, 127)]
-    [InlineData(false, 15, 127)] [InlineData(true, 15, 16)]
-    [InlineData(false, 16, 127)] [InlineData(true, 16, 16)]
-    [InlineData(false, 20, 127)] [InlineData(true, 20, 20)]
-    public void Authored_Roof_Preserves_Player_Plus_14_And_16_Boundaries(bool enabled, sbyte z, int expected)
+    [InlineData(false, 14, 127, false)] [InlineData(false, 14, 127, true)] [InlineData(true, 14, 127, false)] [InlineData(true, 14, 127, true)]
+    [InlineData(false, 15, 127, false)] [InlineData(false, 15, 127, true)] [InlineData(true, 15, 16, false)] [InlineData(true, 15, 16, true)]
+    [InlineData(false, 16, 127, false)] [InlineData(false, 16, 127, true)] [InlineData(true, 16, 16, false)] [InlineData(true, 16, 16, true)]
+    [InlineData(false, 20, 127, false)] [InlineData(false, 20, 127, true)] [InlineData(true, 20, 20, false)] [InlineData(true, 20, 20, true)]
+    public void Authored_Roof_Preserves_Player_Plus_14_And_16_Boundaries(bool enabled, sbyte z, int expected, bool groups)
     {
         using var session = new RenderStaticIntegrationTests.Session(enabled);
+        Settings.GlobalSettings.RenderGroupMetadata = groups;
         session.Metadata(new RenderMetadata([], [new(42, RenderContext.World,
             new() { Fields = StaticVisualFields.RoofRole, RoofRole = StaticRoofRole.RoofComponent })], []));
         var tiles = session.Seam.Game.UO.FileManager.TileData.StaticData;
@@ -217,11 +225,12 @@ public sealed class RenderRoofFactsTests
     }
 
     [Theory]
-    [InlineData(false, 20)]
-    [InlineData(true, 127)]
-    public void Explicit_None_Does_Not_Lower_The_Player_Cutoff(bool enabled, int expected)
+    [InlineData(false, 20, false)] [InlineData(false, 20, true)]
+    [InlineData(true, 127, false)] [InlineData(true, 127, true)]
+    public void Explicit_None_Does_Not_Lower_The_Player_Cutoff(bool enabled, int expected, bool groups)
     {
         using var session = new RenderStaticIntegrationTests.Session(enabled);
+        Settings.GlobalSettings.RenderGroupMetadata = groups;
         session.Metadata(new RenderMetadata([], [new(42, RenderContext.World,
             new() { Fields = StaticVisualFields.RoofRole, RoofRole = StaticRoofRole.None })], []));
         var tiles = session.Seam.Game.UO.FileManager.TileData.StaticData;
