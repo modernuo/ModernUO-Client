@@ -42,7 +42,7 @@ namespace ClassicUO.Game.Scenes
     /// <c>CUO_MOBILE_WALL_ORDER_CHECK=1</c> logs each strip the rule moves (or would move, with the switch off) with the mobile,
     /// the wall and the keys, with a 5 s summary, in developer builds.
     /// </summary>
-    internal static class MobileWallOrder
+    internal static partial class MobileWallOrder
     {
         /// <summary>Tests: the switch (null: the setting).</summary>
         internal static bool? OverrideForTests;
@@ -289,6 +289,8 @@ namespace ClassicUO.Game.Scenes
         public struct ScanCache
         {
             public bool Valid, Active, Shadow, FlatOverhead;
+            public object ClipOwner;
+            public bool ClipEnabled;
             public ushort X, Y, Bx, By, Nx, Ny;
             public sbyte Z;
             public int Cx0, Cy0;
@@ -346,6 +348,7 @@ namespace ClassicUO.Game.Scenes
         internal static Scan Resolve(Map.Map map, uint serial, int x, int y, int mz, Vector3 offset, MobileFrameCache cache, bool shadow)
         {
             bool rule = Rule;
+            var clipResolver = StaticClipResolver.Current;
 
             if (!rule && !Check || map == null)
             {
@@ -361,7 +364,7 @@ namespace ClassicUO.Game.Scenes
             Scan result;
 
             if (c.Valid && c.X == x && c.Y == y && c.Z == mz && c.Bx == bx && c.By == by && c.Nx == nx && c.Ny == ny && c.Shadow == shadow &&
-                c.Active == rule && Unchanged(map, ref c, x, y, mz, nx, ny))
+                c.Active == rule && ReferenceEquals(c.ClipOwner, clipResolver.Identity) && c.ClipEnabled == clipResolver.Enabled && Unchanged(map, ref c, x, y, mz, nx, ny))
             {
 #if CUO_DEVTOOLS
                 FrameCacheHits++;
@@ -381,7 +384,9 @@ namespace ClassicUO.Game.Scenes
                 c.Ny = (ushort)ny;
                 c.Shadow = shadow;
                 c.Active = rule;
-                c.FlatOverhead = FlatOverhead(map, x, y, mz, nx, ny);
+                c.ClipOwner = clipResolver.Identity;
+                c.ClipEnabled = clipResolver.Enabled;
+                c.FlatOverhead = StaticClipResolver.Enabled || FlatOverhead(map, x, y, mz, nx, ny);
                 // the neighbourhood Quiet reads; a full scan widens it to every tile it read (segments reach further)
                 s_minX = Math.Min(x, nx) - Reach;
                 s_maxX = Math.Max(x, nx) + Reach;
@@ -442,6 +447,8 @@ namespace ClassicUO.Game.Scenes
             }
 
             cache.WallCache.Valid = false;
+            cache.WallCache.ClipOwner = null;
+            cache.WallCache.ClipEnabled = false;
 
             for (int i = 0; i < 9; i++)
             {
@@ -638,7 +645,7 @@ namespace ClassicUO.Game.Scenes
 
             int cell = (tx & 7) << 3 | (ty & 7);
 
-            return chunk.CapTop[cell] > mz || overhead && chunk.CapZ[cell] >= mz + PersonHeight;
+            return chunk.ClipSummary.Capped(chunk, cell, mz, overhead);
         }
 
         // an item without height at or above mz + PersonHeight on an overhead diagonal (the only place such items count)
@@ -774,7 +781,8 @@ namespace ClassicUO.Game.Scenes
                         continue;
                     }
 
-                    if (o.Z < mz + PersonHeight)
+                    var clip = StaticClipResolver.Resolve(o);
+                    if (o.Z + clip.MinZ < mz + PersonHeight || clip.Facts.Has(ClipVisualFields.Cover) && clip.MaxZ(0) <= clip.MinZ)
                     {
                         continue;
                     }
@@ -791,6 +799,14 @@ namespace ClassicUO.Game.Scenes
                         lo = Math.Max(lo, left);
                         hi = Math.Min(hi, left + sp.W);
                         bottom += sp.TrimY + sp.H - sp.OrigH;
+                    }
+
+                    if (clip.Authored)
+                    {
+                        int clipBottom = (clip.Facts.Has(ClipVisualFields.Cover) ? rowShift - 4 * (o.Z + clip.MinZ - mz) + 22 : bottom) + ResolvedStaticClip.Floor22(clip.Facts.Origin.X + clip.Facts.Origin.Y);
+                        if (!Holds(in s, o, tx, ty))
+                            AddClipSpans(in clip, o, tx, ty, c, clipBottom, shift, true, lo - c, hi - c, ref s);
+                        continue;
                     }
 
                     if (lo >= hi || Holds(in s, o, tx, ty))
@@ -1027,11 +1043,14 @@ namespace ClassicUO.Game.Scenes
                 }
 
                 ref StaticTiles td = ref data[g];
+                var clip = StaticClipResolver.Resolve(o);
+                int coverTop = o.Z + clip.MaxZ(td.Height);
+                int coverBase = o.Z + clip.MinZ;
 
                 // owner rule (round 2): a piece in front covers the mobile unless it is flat or the mobile stands above it
                 bool floor = false;
 
-                if (td.Height == 0 || o.Z + td.Height <= standTop || Climbable(in td, o.Z, mz, standTop, dist))
+                if (coverTop <= coverBase || coverTop <= standTop || Climbable(in td, o.Z, mz, standTop, dist))
                 {
                     // round 3: standing on a staircase, the stair pieces it overlaps are under it, sideways too: its strips are
                     // raised over them (the step south of a mobile on a stair facing east beat its upper strip by key)
@@ -1043,7 +1062,7 @@ namespace ClassicUO.Game.Scenes
                     floor = true;
                 }
 
-                if ((line & (LineX | LineY)) != 0 && !td.IsWall)
+                if ((line & (LineX | LineY)) != 0 && !td.IsWall && !clip.HasFaces)
                 {
                     continue;
                 }
@@ -1070,17 +1089,34 @@ namespace ClassicUO.Game.Scenes
                     bottom += sp.TrimY + sp.H - sp.OrigH;
                 }
 
+                int facingLo = artLo, facingHi = artHi;
+                if (clip.Authored)
+                {
+                    if (clip.Facts.Has(ClipVisualFields.Cover)) bottom = rowC - 4 * (coverBase - mz) + 22;
+                    bottom += ResolvedStaticClip.Floor22(clip.Facts.Origin.X + clip.Facts.Origin.Y);
+                    if (clip.HasFaces && !floor)
+                    {
+                        lines |= AddClipFaces(in clip, o, tx, ty, c, bottom, minBottom, shift, lo0, hi0, line, ref s);
+                        continue;
+                    }
+                    if (clip.Profile != null)
+                    {
+                        clip.Footprint(out int left, out int right);
+                        artLo = c + left; artHi = c + right;
+                    }
+                }
+
                 // a wall's line from where its art lies: the left half is a face along x (Y = y + 1), the right half along y
                 int pieceLines = 0;
 
                 if (td.IsWall)
                 {
-                    if (artLo < c - VertexMargin)
+                    if (facingLo < c - VertexMargin)
                     {
                         pieceLines |= LineX;
                     }
 
-                    if (artHi > c + VertexMargin)
+                    if (facingHi > c + VertexMargin)
                     {
                         pieceLines |= LineY;
                     }
@@ -1095,8 +1131,8 @@ namespace ClassicUO.Game.Scenes
                 }
                 else if (line == LineAny)
                 {
-                    lo = td.IsWall && !floor ? lo0 : c - 22;
-                    hi = td.IsWall && !floor ? hi0 : c + 22;
+                    lo = td.IsWall && !floor ? lo0 : clip.Profile != null ? artLo : c - 22;
+                    hi = td.IsWall && !floor ? hi0 : clip.Profile != null ? artHi : c + 22;
                 }
                 else if ((pieceLines & line) != 0)
                 {
@@ -1411,7 +1447,8 @@ namespace ClassicUO.Game.Scenes
 
                     ref StaticTiles td = ref data[g];
 
-                    if (td.Height == 0 || o.Z + td.Height <= mz || o.Z >= mz + PersonHeight)
+                    var clip = StaticClipResolver.Resolve(o);
+                    if (clip.MaxZ(td.Height) <= clip.MinZ || o.Z + clip.MaxZ(td.Height) <= mz || o.Z + clip.MinZ >= mz + PersonHeight)
                     {
                         continue;
                     }
@@ -1427,6 +1464,14 @@ namespace ClassicUO.Game.Scenes
                         lo = Math.Max(lo, left);
                         hi = Math.Min(hi, left + sp.W);
                         bottom += sp.TrimY + sp.H - sp.OrigH;
+                    }
+
+                    if (clip.Authored)
+                    {
+                        int clipBottom = (clip.Facts.Has(ClipVisualFields.Cover) ? rowC - 4 * (o.Z + clip.MinZ - mz) + 22 : bottom) + ResolvedStaticClip.Floor22(clip.Facts.Origin.X + clip.Facts.Origin.Y);
+                        if (clipBottom + rowShift >= MinBottom && !Holds(in s, o, tx, ty))
+                            AddClipSpans(in clip, o, tx, ty, c, clipBottom, shift, false, lo - c, hi - c, ref s);
+                        continue;
                     }
 
                     if (lo >= hi || bottom + rowShift < MinBottom || Holds(in s, o, tx, ty))

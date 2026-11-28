@@ -104,6 +104,8 @@ public static class Verify
             try { RenderSemanticConvert.Verify(outDir, family, RenderSemantics.FirstOrDefault(t => t.Family == family), verifyManifestFiles: false); }
             catch (Exception e) when (e is IOException or InvalidDataException) { Fail(e.Message); }
         }
+        try { RenderClipConvert.Verify(outDir, verifyManifestFiles: false); }
+        catch (Exception e) when (e is IOException or InvalidDataException) { Fail(e.Message); }
         try { RenderPoseConvert.Verify(outDir, verifyManifestFiles: false); }
         catch (Exception e) when (e is IOException or InvalidDataException) { Fail(e.Message); }
 

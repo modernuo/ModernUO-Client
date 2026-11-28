@@ -18,6 +18,7 @@ catch (ArgumentException e)
     Console.Error.WriteLine(e.Message);
     return 1;
 }
+if (RenderClipCommands.TryRun(args, out int renderClipExit)) return renderClipExit;
 if (RenderPoseCommands.TryRun(args, out int renderPoseExit)) return renderPoseExit;
 bool maps = true, convert = true, anims = true, gumps = true, fonts = true, cliloc = true, speech = true, sounds = true, music = true, formatGiven = false, gumpReport = false;
 string? gumpDef = null;
