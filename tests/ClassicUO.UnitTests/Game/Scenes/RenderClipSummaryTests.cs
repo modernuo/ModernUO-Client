@@ -71,4 +71,17 @@ public sealed class RenderClipSummaryTests : IDisposable
         obj.Graphic=43; chunk.RebuildCaps();
         Assert.True(MobileWallOrder.Quiet(map,10,10,0,10,10,false));
     }
+
+    [Fact]
+    public void Pooled_chunk_reset_releases_the_previous_clip_session()
+    {
+        var world=new World(); var map=new TileMap(world,0,8,8); map.LoadEmptyChunkForTest(1,1);
+        var chunk=map.GetChunk(11,10,false);
+        StaticClipResolver.ResolverForTests=new RenderFactResolver(Metadata(40),true);
+        _=MobileWallOrder.Quiet(map,10,10,0,10,10,false);
+        var owner=typeof(RenderClipSummary).GetField("_owner",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic);
+        Assert.NotNull(owner.GetValue(chunk.ClipSummary));
+        chunk.ResetCaps();
+        Assert.Null(owner.GetValue(chunk.ClipSummary));
+    }
 }

@@ -120,6 +120,7 @@ namespace ClassicUO.Game.Map
         /// <summary>Forgets the cap summary (no pieces) under new versions: load, reuse, teardown.</summary>
         internal void ResetCaps()
         {
+            ClipSummary = default;
             Array.Fill(CapTop, CapNone);
             Array.Fill(CapZ, sbyte.MinValue);
             Array.Fill(CapFlatZ, sbyte.MinValue);
