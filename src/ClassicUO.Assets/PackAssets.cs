@@ -4,6 +4,7 @@ using ClassicUO.Utility.Logging;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
 using Uo.Pack;
@@ -28,6 +29,9 @@ namespace ClassicUO.Assets
             Anim = new PackPages(Path.Combine(root, "anim"), 32 << 20);
             RenderMetadata = RenderMetadataAdmission.LoadItems(root, manifest, out string reason);
             RenderMetadataReason = reason;
+            var poses = PackPoseMetadata.Load(root, manifest, out string poseReason);
+            if (!ReferenceEquals(poses, RenderPoses.Empty)) RenderMetadata = new RenderMetadata(RenderMetadata.Items.ToArray(), poses);
+            if (poseReason != null) Log.Warn($"Render metadata: poses disabled ({poseReason}); using legacy defaults");
             if (reason != null) Log.Warn($"Render metadata: items disabled ({reason}); using legacy defaults");
         }
 
