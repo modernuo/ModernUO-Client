@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
+using ClassicUO.UnitTests.TestSupport;
 using ClassicUO.Ecs;
 using ClassicUO.Game.Data;
 using FluentAssertions;
@@ -375,10 +376,9 @@ namespace ClassicUO.UnitTests.Ecs
         [Fact]
         public void A_Decision_Is_The_Size_The_Memory_Summary_Counts_And_A_Hit_Allocates_Nothing()
         {
-            long a0 = GC.GetAllocatedBytesForCurrentThread();
-            var d = new LayerDecision();
-            long a1 = GC.GetAllocatedBytesForCurrentThread();
-            (a1 - a0).Should().Be(LayerDecision.Bytes);
+            LayerDecision d = null;
+            long instanceBytes = AllocationAssert.AtMost(LayerDecision.Bytes, () => d = new LayerDecision());
+            instanceBytes.Should().Be(LayerDecision.Bytes);
 
             LayerRules rules = LayerRulesDefault.Create();
             Wear(MOB, (int)Layer.Shirt, 0x1517);
@@ -391,15 +391,14 @@ namespace ClassicUO.UnitTests.Ecs
                 d.Order(dir);
             }
 
-            long b0 = GC.GetAllocatedBytesForCurrentThread();
-
-            for (int i = 0; i < 1000; i++)
+            AllocationAssert.Zero(() =>
             {
-                d.Lookup(rules, s, e.GetComponent<EquipmentSlots>().Worn.Version, _mirror, e);
-                d.Order((byte)(i & 7));
-            }
-
-            (GC.GetAllocatedBytesForCurrentThread() - b0).Should().Be(0);
+                for (int i = 0; i < 1000; i++)
+                {
+                    d.Lookup(rules, s, e.GetComponent<EquipmentSlots>().Worn.Version, _mirror, e);
+                    d.Order((byte)(i & 7));
+                }
+            });
         }
     }
 }

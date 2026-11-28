@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.Linq;
+using ClassicUO.UnitTests.TestSupport;
 using ClassicUO.Game.Scenes;
 using Microsoft.Xna.Framework;
 using Xunit;
@@ -70,16 +71,19 @@ public class EffectMobileConflictIndexTests
                 frame.Generation++;
                 frame.Resolve(bounds, 201.5f, 100, true, gpu, 1);
             }
-            long before = GC.GetAllocatedBytesForCurrentThread();
-            long start = Stopwatch.GetTimestamp();
-            int intact = 0;
-            for (int pass = 0; pass < 4; pass++)
+            long start = 0;
+            int intact = default;
+            long allocated = AllocationAssert.AtMost(0, () =>
             {
-                frame.Generation++;
-                for (int e = 0; e < 250; e++)
-                    intact += frame.Resolve(bounds, 201.5f, 100, true, gpu, 1).Decision == EffectOrderDecision.ConflictResolvedIntact ? 1 : 0;
-            }
-            long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+                start = Stopwatch.GetTimestamp();
+                intact = 0;
+                for (int pass = 0; pass < 4; pass++)
+                {
+                    frame.Generation++;
+                    for (int e = 0; e < 250; e++)
+                        intact += frame.Resolve(bounds, 201.5f, 100, true, gpu, 1).Decision == EffectOrderDecision.ConflictResolvedIntact ? 1 : 0;
+                }
+            });
             Assert.Equal(1000, intact);
             Assert.True(Stopwatch.GetElapsedTime(start) < TimeSpan.FromSeconds(30));
             Assert.Equal(0, allocated);

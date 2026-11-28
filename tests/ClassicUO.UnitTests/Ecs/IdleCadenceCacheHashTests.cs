@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using ClassicUO.UnitTests.TestSupport;
 using ClassicUO.Game;
 using FluentAssertions;
 using Xunit;
@@ -116,26 +117,29 @@ namespace ClassicUO.UnitTests.Ecs
             for (uint i = 1; i <= 50; i++) { c.Save(i, 1, 50_000, 1000); }
             for (uint i = 1; i <= 50; i++) { c.TryRestore(i, 1, 1001, out _); }
 
-            long before = GC.GetAllocatedBytesForCurrentThread();
-            long t0 = Stopwatch.GetTimestamp();
-
-            for (uint i = 1; i <= 2000; i++)
-            {
-                c.Save(0x1000 + i, 0xC8, 50_000, 2000);
-            }
-
             int hits = 0;
-
-            for (uint i = 1; i <= 2000; i++)
+            double ms = 0;
+            long allocated = AllocationAssert.AtMost(0, () =>
             {
-                if (c.TryRestore(0x1000 + i, 0xC8, 2001, out _))
-                {
-                    hits++;
-                }
-            }
+                long t0 = Stopwatch.GetTimestamp();
 
-            double ms = (Stopwatch.GetTimestamp() - t0) * 1000.0 / Stopwatch.Frequency;
-            long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+                for (uint i = 1; i <= 2000; i++)
+                {
+                    c.Save(0x1000 + i, 0xC8, 50_000, 2000);
+                }
+
+                hits = 0;
+
+                for (uint i = 1; i <= 2000; i++)
+                {
+                    if (c.TryRestore(0x1000 + i, 0xC8, 2001, out _))
+                    {
+                        hits++;
+                    }
+                }
+
+                ms = (Stopwatch.GetTimestamp() - t0) * 1000.0 / Stopwatch.Frequency;
+            });
 
             hits.Should().Be(2000);
             allocated.Should().Be(0);
@@ -152,14 +156,17 @@ namespace ClassicUO.UnitTests.Ecs
                 c.Save(i, 1, 50_000, 1000 + i);
             }
 
-            long before = GC.GetAllocatedBytesForCurrentThread();
-
-            for (uint i = 1; i <= 2000; i++)
+            AllocationAssert.AtMost(0, () =>
             {
-                c.Save(100_000 + i, 1, 50_000, 6000);
-            }
-
-            (GC.GetAllocatedBytesForCurrentThread() - before).Should().Be(0);
+                for (uint i = 1; i <= 2000; i++)
+                {
+                    c.Save(100_000 + i, 1, 50_000, 6000);
+                }
+            }, setup: () =>
+            {
+                c = new IdleCadenceCache();
+                for (uint i = 1; i <= IdleCadenceCache.Capacity; i++) c.Save(i, 1, 50_000, 1000 + i);
+            });
             c.Count.Should().Be(IdleCadenceCache.Capacity);
             c.UnexpiredOverwrites.Should().Be(2000);
             c.TryRestore(2000, 1, 6001, out _).Should().BeFalse("the 2,000 oldest are gone");

@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Threading;
+using ClassicUO.UnitTests.TestSupport;
 using ClassicUO.Assets;
 using FluentAssertions;
 using Uo.Pack;
@@ -150,18 +151,12 @@ namespace ClassicUO.UnitTests.Assets
             for (int k = 0; k < 20; k++)
                 for (int i = 0; i < raws.Length; i++)
                     PackCodec.ForThread(PackCodec.Zstd).Decode(stored[i], dst.AsSpan(0, raws[i].Length));
-            long best = long.MaxValue;
-            // Bounded retries allow transient runtime allocations, but never a per-decode allocation.
-            for (int attempt = 0; attempt < 40 && best > 0; attempt++)
+            AllocationAssert.Zero(() =>
             {
-                if (attempt > 0) Thread.Sleep(50);
-                long a0 = GC.GetAllocatedBytesForCurrentThread();
                 for (int k = 0; k < 10; k++)
                     for (int i = 0; i < raws.Length; i++)
                         PackCodec.ForThread(PackCodec.Zstd).Decode(stored[i], dst.AsSpan(0, raws[i].Length));
-                best = Math.Min(best, GC.GetAllocatedBytesForCurrentThread() - a0);
-            }
-            best.Should().Be(0);
+            });
         }
 
         [Fact]
@@ -178,16 +173,11 @@ namespace ClassicUO.UnitTests.Assets
             using var fh = File.OpenHandle(path);
             Span<byte> hdr = stackalloc byte[16];
             for (int k = 0; k < 20; k++) dec.Decode(fh, 16, PackCodec.Zstd, into, 16, hdr);
-            // The caller also decodes chunks; count this thread over complete decode batches.
-            long best = long.MaxValue;
-            for (int attempt = 0; attempt < 40 && best > 0; attempt++)
+            AllocationAssert.Zero(() =>
             {
-                if (attempt > 0) Thread.Sleep(50);
-                long a0 = GC.GetAllocatedBytesForCurrentThread();
-                for (int k = 0; k < 5; k++) dec.Decode(fh, 16, PackCodec.Zstd, into, 16, hdr);
-                best = Math.Min(best, GC.GetAllocatedBytesForCurrentThread() - a0);
-            }
-            best.Should().Be(0, "the workers reuse their contexts and buffers");
+                Span<byte> header = stackalloc byte[16];
+                for (int k = 0; k < 5; k++) dec.Decode(fh, 16, PackCodec.Zstd, into, 16, header);
+            });
             into.Should().Equal(chain);
             // the sequential stream and the header-only read agree
             AtlasPage.Read(path, new byte[chain.Length]).Should().Be(AtlasPage.ReadHeader(path));
@@ -230,17 +220,10 @@ namespace ClassicUO.UnitTests.Assets
             // a small-gump read allocates nothing once the pool and the thread's decoder are warm
             store.TryGet(1, out _, out var r1);
             var buf = new byte[r1.RawBytes];
-            long best = long.MaxValue;
-            for (int attempt = 0; attempt < 40 && best > 0; attempt++)
+            AllocationAssert.Zero(() =>
             {
-                if (attempt > 0) Thread.Sleep(50);
-                // A gen2 collection can trim the pool, so warm it immediately before each batch.
-                store.Read(r1, buf);
-                long a0 = GC.GetAllocatedBytesForCurrentThread();
                 for (int k = 0; k < 20; k++) store.Read(r1, buf);
-                best = Math.Min(best, GC.GetAllocatedBytesForCurrentThread() - a0);
-            }
-            best.Should().Be(0);
+            }, setup: () => store.Read(r1, buf)); // A gen2 collection can trim the pool between attempts.
         }
 
         // ---- refusal of packs older than 1.6 ----

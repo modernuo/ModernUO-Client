@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 using System;
+using ClassicUO.UnitTests.TestSupport;
 using Uo.Render;
 using Xunit;
 
@@ -54,30 +55,17 @@ namespace ClassicUO.UnitTests.Renderer
                 WorldRenderer.SortTransKeys(keys, cachedComparison);
             }
 
-            long best = long.MaxValue;
-
-            // Refill outside measurement so every retry starts with nontrivial input.
-            for (int attempt = 0; attempt < 40 && best > 0; attempt++)
+            AllocationAssert.Zero(() =>
             {
-                if (attempt > 0)
-                {
-                    System.Threading.Thread.Sleep(50);
-                }
-
-                for (int i = 0; i < keys.Length; i++)
-                {
-                    keys[i] = (ulong)rnd.NextInt64();
-                }
-
-                long before = GC.GetAllocatedBytesForCurrentThread();
                 for (int i = 0; i < 20; i++)
                 {
                     WorldRenderer.SortTransKeys(keys, cachedComparison);
                 }
-                best = Math.Min(best, GC.GetAllocatedBytesForCurrentThread() - before);
-            }
-
-            Assert.Equal(0, best);
+            }, setup: () =>
+            {
+                // Each attempt sorts nontrivial input; refilling is outside measurement.
+                for (int i = 0; i < keys.Length; i++) keys[i] = (ulong)rnd.NextInt64();
+            });
         }
 
         [Fact]

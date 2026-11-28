@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
+using ClassicUO.UnitTests.TestSupport;
 using ClassicUO.Game;
 using ClassicUO.Game.Data;
 using ClassicUO.Game.GameObjects;
@@ -75,7 +76,7 @@ namespace ClassicUO.UnitTests.Network.Packets
         private static byte[] Contained(uint serial, int graphic, int amount, uint container) =>
             new PacketBuilder(0x25, false).U32(serial).U16(graphic).U8(0).U16(amount).U16(10).U16(20).U8(0).U32(container).U16(0).Build();
 
-        private long Measure(string what, Func<Gump> open)
+        private long Measure(string what, long maximumBytes, Func<Gump> open)
         {
             for (int i = 0; i < 2; i++)
             {
@@ -83,9 +84,12 @@ namespace ClassicUO.UnitTests.Network.Packets
                 UIManager.Gumps.Clear();
             }
 
-            long before = GC.GetAllocatedBytesForCurrentThread();
-            Gump gump = open();
-            long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+            Gump gump = null;
+            long bytes = AllocationAssert.AtMost(maximumBytes, () => gump = open(), setup: () =>
+            {
+                gump?.Dispose();
+                UIManager.Gumps.Clear();
+            });
 
             gump.Should().NotBeNull();
             gump.Dispose();
@@ -118,7 +122,7 @@ namespace ClassicUO.UnitTests.Network.Packets
             GumpLayoutSwitch.OverrideForTests = v2;
             var (layout, lines) = ServerGumpFixture.Build();
 
-            long bytes = Measure($"server gump 50/20 gump_layout_v2={v2}", () =>
+            long bytes = Measure($"server gump 50/20 gump_layout_v2={v2}", bound - 1, () =>
                 GumpFactory.OpenServerGump(world, MOB, GUMP_ID, 100, 100, layout, lines));
 
             bytes.Should().BeLessThan(bound);
@@ -132,9 +136,9 @@ namespace ClassicUO.UnitTests.Network.Packets
             var (layout, lines) = ServerGumpFixture.Build();
 
             GumpLayoutSwitch.OverrideForTests = false;
-            long old = Measure("server gump 50/20 old", () => GumpFactory.OpenServerGump(world, MOB, GUMP_ID, 100, 100, layout, lines));
+            long old = Measure("server gump 50/20 old", long.MaxValue, () => GumpFactory.OpenServerGump(world, MOB, GUMP_ID, 100, 100, layout, lines));
             GumpLayoutSwitch.OverrideForTests = true;
-            long v2 = Measure("server gump 50/20 v2", () => GumpFactory.OpenServerGump(world, MOB, GUMP_ID, 100, 100, layout, lines));
+            long v2 = Measure("server gump 50/20 v2", long.MaxValue, () => GumpFactory.OpenServerGump(world, MOB, GUMP_ID, 100, 100, layout, lines));
 
             (old - v2).Should().BeGreaterThan(20_000, "the old path's token strings and lists are gone");
         }
@@ -157,9 +161,8 @@ namespace ClassicUO.UnitTests.Network.Packets
                 GumpFactory.OpenServerGump(world, MOB, GUMP_ID, 100, 100, layout, lines);
             }
 
-            long before = GC.GetAllocatedBytesForCurrentThread();
-            Gump again = GumpFactory.OpenServerGump(world, MOB, GUMP_ID, 100, 100, layout, lines);
-            long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+            Gump again = null;
+            long bytes = AllocationAssert.AtMost(bound - 1, () => again = GumpFactory.OpenServerGump(world, MOB, GUMP_ID, 100, 100, layout, lines));
             _out.WriteLine($"server gump 50/20 resend gump_layout_v2={v2} gump_layout_cache={cache}: {bytes} B");
 
             again.Should().BeSameAs(open);
@@ -190,7 +193,7 @@ namespace ClassicUO.UnitTests.Network.Packets
             Item bag = world.Items.Get(BAG);
             int items = 0;
 
-            long bytes = Measure("container 20 items (open + first Update)", () =>
+            long bytes = Measure("container 20 items (open + first Update)", 12_999, () =>
             {
                 ContainerGump built = GumpFactory.OpenContainer(world, bag, 0x003C);
                 built.Update();
@@ -209,7 +212,7 @@ namespace ClassicUO.UnitTests.Network.Packets
         {
             World world = InGame();
 
-            long bytes = Measure("paperdoll (player, open + first Update)", () =>
+            long bytes = Measure("paperdoll (player, open + first Update)", 29_999, () =>
             {
                 var g = new PaperDollGump(world, PLAYER, true);
                 UIManager.Add(g);
@@ -227,14 +230,14 @@ namespace ClassicUO.UnitTests.Network.Packets
             World world = InGame();
             Mobile mob = world.Mobiles.Get(MOB);
 
-            long classic = Measure("health bar (classic)", () =>
+            long classic = Measure("health bar (classic)", 2_699, () =>
             {
                 var g = new HealthBarGump(world, mob);
                 UIManager.Add(g);
 
                 return g;
             });
-            long custom = Measure("health bar (custom)", () =>
+            long custom = Measure("health bar (custom)", 5_199, () =>
             {
                 var g = new HealthBarGumpCustom(world, mob);
                 UIManager.Add(g);
@@ -251,7 +254,7 @@ namespace ClassicUO.UnitTests.Network.Packets
         {
             World world = InGame();
 
-            long bytes = Measure("status", () => StatusGumpBase.AddStatusGump(world, 100, 100));
+            long bytes = Measure("status", 22_499, () => StatusGumpBase.AddStatusGump(world, 100, 100));
 
             bytes.Should().BeLessThan(22_500);
         }
@@ -261,7 +264,7 @@ namespace ClassicUO.UnitTests.Network.Packets
         {
             World world = InGame();
 
-            long bytes = Measure("name overhead gump", () =>
+            long bytes = Measure("name overhead gump", 1_099, () =>
             {
                 var g = new NameOverheadGump(world, MOB);
                 UIManager.Add(g);

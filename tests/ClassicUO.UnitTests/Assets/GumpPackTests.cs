@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
+using ClassicUO.UnitTests.TestSupport;
 using ClassicUO.Assets;
 using ClassicUO.IO;
 using ClassicUO.Renderer;
@@ -345,10 +346,11 @@ namespace ClassicUO.UnitTests.Assets
 
                 // a 32-byte file claiming 16M slots: rejected from the length, before any slot array exists
                 File.WriteAllBytes(p, Header(RecordStore.MaxSlots, 0));
-                long before = GC.GetAllocatedBytesForCurrentThread();
-                var huge = () => RecordStore.Open(p, StoreConst.MagicGumps);
-                huge.Should().Throw<InvalidDataException>();
-                (GC.GetAllocatedBytesForCurrentThread() - before).Should().BeLessThan(1 << 20);
+                Action huge = () => RecordStore.Open(p, StoreConst.MagicGumps);
+                AllocationAssert.AtMost((1 << 20) - 1, () =>
+                {
+                    huge.Should().Throw<InvalidDataException>();
+                });
 
                 // more than the cap, records > slots, too short for a header
                 File.WriteAllBytes(p, Header(RecordStore.MaxSlots + 1, 0));

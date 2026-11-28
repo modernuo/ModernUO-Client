@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using ClassicUO.UnitTests.TestSupport;
 using Uo.Pack;
 using Xunit;
 
@@ -112,9 +113,10 @@ public class RenderStaticFactsTests
         int sink=0;
         void Read() { for(int i=0;i<10000;i++) {sink+=m.ResolveStatic(1,1,default).LightShape;sink+=m.ResolveSeason(GraphicKind.Static,1,3).Replacement;} }
         Read();
-        long before=GC.GetAllocatedBytesForCurrentThread();
-        Read();
-        Assert.Equal(0,GC.GetAllocatedBytesForCurrentThread()-before);
+        AllocationAssert.AtMost(0, () =>
+        {
+            Read();
+        }, setup: () => sink = 20000);
         Assert.Equal(40000,sink);
     }
 

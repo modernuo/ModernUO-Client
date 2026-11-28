@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using ClassicUO.UnitTests.TestSupport;
 using ClassicUO.Game;
 using ClassicUO.Game.Managers;
 using ClassicUO.Game.UI.Controls;
@@ -273,9 +274,8 @@ namespace ClassicUO.UnitTests.Network.Packets
                 Open(world, layout, lines);
             }
 
-            long before = GC.GetAllocatedBytesForCurrentThread();
-            Gump again = Open(world, layout, lines);
-            long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+            Gump again = null;
+            long bytes = AllocationAssert.AtMost(bound - 1, () => again = Open(world, layout, lines));
             _out.WriteLine($"server gump 50/20 resend, same lines, gump_resend_patch={patch} (v2): {bytes} B");
 
             again.Should().BeSameAs(g);

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using ClassicUO.UnitTests.TestSupport;
 using ClassicUO.Network;
 using FluentAssertions;
 using Xunit;
@@ -281,14 +282,18 @@ namespace ClassicUO.UnitTests.Network
             OplBatchSink noop = static _ => { };
             _q.Drain(0, 600, noop, out _);
 
-            long before = GC.GetAllocatedBytesForCurrentThread();
-
-            for (uint f = 1; f < 200; f++)
+            AllocationAssert.AtMost(0, () =>
             {
-                _q.Drain(f * 16, 600, noop, out _);
-            }
-
-            GC.GetAllocatedBytesForCurrentThread().Should().Be(before);
+                for (uint f = 1; f < 200; f++)
+                {
+                    _q.Drain(f * 16, 600, noop, out _);
+                }
+            }, setup: () =>
+            {
+                _q.Clear();
+                for (uint serial = 1; serial <= 5000; serial++) _q.Request(serial, OplRequestKind.Revision, 1, 0);
+                _q.Drain(0, 600, noop, out _);
+            });
         }
 
         [Fact]

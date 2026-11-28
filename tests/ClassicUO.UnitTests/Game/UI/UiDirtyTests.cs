@@ -2,6 +2,7 @@ using ClassicUO.Configuration;
 using ClassicUO.Game;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using ClassicUO.UnitTests.TestSupport;
 using ClassicUO.Game.Scenes;
 using ClassicUO.Game.UI.Controls;
 using ClassicUO.Game.UI.Gumps;
@@ -92,9 +93,10 @@ public class UiDirtyTests
         root.Add(new Probe());
         int total = 0;
         for (int i = 0; i < 100; i++) foreach (var child in root.Children) total += child.Width;
-        long before = System.GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 100; i++) foreach (var child in root.Children) total += child.Width;
-        (System.GC.GetAllocatedBytesForCurrentThread() - before).Should().Be(0);
+        AllocationAssert.AtMost(0, () =>
+        {
+            for (int i = 0; i < 100; i++) foreach (var child in root.Children) total += child.Width;
+        });
         total.Should().Be(0);
     }
 

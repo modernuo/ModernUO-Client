@@ -1,4 +1,5 @@
 using System;
+using ClassicUO.UnitTests.TestSupport;
 using Uo.Render;
 using Xunit;
 
@@ -49,15 +50,16 @@ public class UploadReuseTests
         ulong[] keys = [3, 1, 2];
         upload.Prepare(bytes, (IntPtr)1, 0);
         sort.Sort(keys);
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 100; i++)
+        AllocationAssert.AtMost(0, () =>
         {
-            bytes[0] = (byte)i;
-            upload.Prepare(bytes, (IntPtr)1, 0);
-            keys[0] = (ulong)i;
-            sort.Sort(keys);
-        }
-        Assert.Equal(before, GC.GetAllocatedBytesForCurrentThread());
+            for (int i = 0; i < 100; i++)
+            {
+                bytes[0] = (byte)i;
+                upload.Prepare(bytes, (IntPtr)1, 0);
+                keys[0] = (ulong)i;
+                sort.Sort(keys);
+            }
+        });
     }
 
     [Fact]

@@ -6,6 +6,7 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using ClassicUO.UnitTests.TestSupport;
 using ClassicUO.Assets;
 using ClassicUO.Configuration;
 using ClassicUO.Ecs;
@@ -1169,9 +1170,13 @@ public sealed class GpuLegacyDepthParityTests : IDisposable
             RenderLists.DrawWorldEffectsAndTransparency(batcher, effects, late, sbyte.MaxValue);
         }
         capture.States.Clear(); capture.Depths.Clear(); capture.Modes.Clear(); capture.Hues.Clear(); capture.Positions.Clear(); capture.GeoMarks.Clear();
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        RenderLists.DrawWorldEffectsAndTransparency(batcher, effects, late, sbyte.MaxValue);
-        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        long allocated = AllocationAssert.AtMost(0, () =>
+        {
+            RenderLists.DrawWorldEffectsAndTransparency(batcher, effects, late, sbyte.MaxValue);
+        }, setup: () =>
+        {
+            capture.States.Clear(); capture.Depths.Clear(); capture.Modes.Clear(); capture.Hues.Clear(); capture.Positions.Clear(); capture.GeoMarks.Clear();
+        });
         Assert.Equal(11000, capture.States.Count);
         Assert.Equal(10000, capture.States.Count(s => s.DepthBufferWriteEnable));
         Assert.Equal(1000, capture.States.Count(s => !s.DepthBufferWriteEnable));

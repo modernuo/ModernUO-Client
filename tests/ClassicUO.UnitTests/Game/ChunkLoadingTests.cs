@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading;
+using ClassicUO.UnitTests.TestSupport;
 using ClassicUO.Assets;
 using ClassicUO.Game.Map;
 using ClassicUO.Utility;
@@ -293,19 +294,18 @@ namespace ClassicUO.UnitTests.Game
                 q.Drain(0, 0, f, 100, read, notReady);
             }
 
-            long before = GC.GetAllocatedBytesForCurrentThread();
-
-            for (uint f = 4; f < 6; f++)
+            AllocationAssert.AtMost(0, () =>
             {
-                for (int i = 0; i < 100; i++)
+                for (uint f = 4; f < 6; f++)
                 {
-                    q.Request(i, i, f);
+                    for (int i = 0; i < 100; i++)
+                    {
+                        q.Request(i, i, f);
+                    }
+
+                    q.Drain(0, 0, f, 100, read, notReady);
                 }
-
-                q.Drain(0, 0, f, 100, read, notReady);
-            }
-
-            (GC.GetAllocatedBytesForCurrentThread() - before).Should().Be(0);
+            });
         }
 
         // ---- MapLoader prefetch ----
