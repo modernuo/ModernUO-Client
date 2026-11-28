@@ -79,6 +79,15 @@ internal sealed class ReplayOfflineHost : IDisposable
             (uint)Client.Game.UO.Version != ((uint)version.Major << 24 | (uint)version.Minor << 16 | (uint)version.Build << 8 | version.Revision))
             throw new InvalidDataException("INVALID_INPUT: production wire version mismatch");
         var policy = new ReplayPacketPolicy(header, new PacketsTable(Client.Game.UO.Version));
+        ReplayRngStream rng = null;
+        foreach (var stream in header.RngStreams ?? Array.Empty<ReplayRngStream>())
+        {
+            if (stream.Id != 0) continue;
+            if (rng != null) throw new InvalidDataException("INVALID_INPUT: duplicate main RNG stream");
+            rng = stream;
+        }
+        if (rng == null || rng.Algorithm != "xoshiro256ss" || rng.Version != 1 || (rng.S0 | rng.S1 | rng.S2 | rng.S3) == 0)
+            throw new InvalidDataException("UNSUPPORTED_INPUT: main RNG stream 0 requires xoshiro256ss version 1 and nonzero state");
         var effects = new ReplaySideEffects(_maxOutgoing, _maxOutgoingBytes);
         _previousPackets = NetClient.Socket.PacketsTable;
         _previousProfile = ProfileManager.CurrentProfile;
@@ -95,7 +104,7 @@ internal sealed class ReplayOfflineHost : IDisposable
         {
             _restoreMapCache = Client.Game.UO.FileManager.Maps.IsolateRuntimeCaches();
             _restoreClilocCache = Client.Game.UO.FileManager.Clilocs.IsolateRuntimeCaches();
-            _staticModels = new ReplayStaticModels();
+            _staticModels = new ReplayStaticModels(rng);
             _previousJournal = JournalManager.SwapReplayEntries(
                 new ClassicUO.Utility.Collections.Deque<JournalEntry>(Constants.MAX_JOURNAL_HISTORY_COUNT));
             ProfileManager.InstallReplayProfile(_profile, new GlobalProfile(), null);

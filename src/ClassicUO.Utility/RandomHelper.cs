@@ -21,6 +21,11 @@ namespace ClassicUO.Utility
         {
             internal ulong S0, S1, S2, S3;
 
+            public State(ulong s0, ulong s1, ulong s2, ulong s3)
+            {
+                S0 = s0; S1 = s1; S2 = s2; S3 = s3;
+            }
+
             public readonly bool Equals(State other) => S0 == other.S0 && S1 == other.S1 && S2 == other.S2 && S3 == other.S3;
             public override readonly bool Equals(object obj) => obj is State s && Equals(s);
             public override readonly int GetHashCode() => HashCode.Combine(S0, S1, S2, S3);

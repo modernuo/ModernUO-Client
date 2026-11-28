@@ -23,7 +23,7 @@ internal sealed class ReplayStaticModels : IDisposable
     private Action _restoreFrameCounters;
     private PacketHandlers _dispatcher;
 
-    internal ReplayStaticModels()
+    internal ReplayStaticModels(Uo.Replay.ReplayRngStream rng)
     {
         try
         {
@@ -31,6 +31,10 @@ internal sealed class ReplayStaticModels : IDisposable
             Capture(typeof(ClassicUO.Input.Mouse));
             Capture(typeof(ClassicUO.Input.Keyboard));
             Capture(typeof(RandomHelper));
+            // Restore/Save evaluate Current and can seed from Random.Shared. Install the declared
+            // nonzero words directly; Capture retains even a previously unseeded live thread's state.
+            typeof(RandomHelper).GetField("_state", BindingFlags.Static | BindingFlags.NonPublic)
+                .SetValue(null, new RandomHelper.State(rng.S0, rng.S1, rng.S2, rng.S3));
             Capture(typeof(Game.UI.Gumps.GumpLayout));
             Capture(typeof(ClassicUO.Utility.Logging.Log));
             Capture(typeof(PacketHandlers), "<Handler>k__BackingField");
