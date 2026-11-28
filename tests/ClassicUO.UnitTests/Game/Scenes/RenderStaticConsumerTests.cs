@@ -71,10 +71,10 @@ public sealed class RenderStaticConsumerTests
             Field = FieldVisualClass.Fire, Chair = new(0, 2, 4, 6, 7, 8, true),
             LightEnabled = true, LightShape = 9, LightColor = new(17, true), LightClass = LightClass.Surface,
             LightPoint = new(11, 13), LightExtent = new(-3, 29), Facing = StaticFacing.X,
-            Cot = CotOverride.Exempt, FieldReplacement = new(92, 93) };
+            Cot = CotOverride.Exempt, FieldReplacement = new(92, 93), EffectOrigin = new(17, 19), EffectPivot = new(23, 29), ContactAlignment = new(31, 37), CotExtent = new(-5, 13), RoofRole = StaticRoofRole.CutoffCover, ShadowCaster = StaticShadowCaster.Never, ShadowOrigin = new(41, 43), PhaseEligible = true };
         var zero = new StaticVisualFacts { Fields = StaticVisualFields.All };
         var identity = new PlacementKey(1, 123, 456, -7, 42, 3);
-        for (int bit = 1; bit <= (int)StaticVisualFields.FieldReplacement; bit <<= 1)
+        for (int bit = 1; bit <= (int)StaticVisualFields.PhaseEligible; bit <<= 1)
         {
             var field = (StaticVisualFields)bit;
             // Zero/false/none in the original wins over the drawn canonical field.
@@ -91,6 +91,14 @@ public sealed class RenderStaticConsumerTests
             Assert.Equal(canonical, StaticRenderFacts.Resolve(r, 42, 43, identity, canonical, RenderContext.Effect));
             Assert.Equal((ushort)42, identity.OriginalGraphic);
             Assert.Equal((uint)3, identity.Occurrence);
+            var patches = new RenderPlacementPatchSet(1, [new(identity, RenderContext.World,
+                zero with { Fields = field }, new string('0', 64))]);
+            r = new RenderFactResolver(new RenderMetadata(new RenderMetadata([], [new RenderStaticRecord(43, RenderContext.World, canonical)], []), patches), enabled);
+            Assert.Equal(enabled ? original : canonical, StaticRenderFacts.Resolve(r, 42, 43, identity, canonical));
+            patches = new RenderPlacementPatchSet(1, [new(identity, RenderContext.World,
+                new() { ClearFields = field }, new string('0', 64))]);
+            r = new RenderFactResolver(new RenderMetadata(new RenderMetadata([], [new RenderStaticRecord(43, RenderContext.World, zero with { Fields = field })], []), patches), enabled);
+            Assert.Equal(canonical, StaticRenderFacts.Resolve(r, 42, 43, identity, canonical));
         }
     }
 }

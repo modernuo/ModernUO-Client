@@ -68,7 +68,7 @@ for (int i = 0; i < args.Length; i++)
         case "--light-classes": lightClassesArg = args[++i]; break;
         case "--render-metadata": renderMetadataArg = args[++i]; break;
         case "--export-render-metadata":
-            try { string directory = args[++i]; RenderSemanticConvert.ExportDefaults(directory); RenderPlacementConvert.ExportDefaults(directory); return 0; }
+            try { string directory = args[++i]; RenderSemanticConvert.ExportDefaults(directory); RenderPlacementConvert.ExportDefaults(directory); RenderPlacementPatchConvert.ExportDefaults(directory); return 0; }
             catch (Exception e) when (e is IOException or InvalidOperationException or UnauthorizedAccessException)
             { Console.Error.WriteLine(e.Message); return 1; }
         case "--export-light-classes": return ExportLightClasses(args[++i]);
@@ -115,7 +115,7 @@ for (int i = 0; i < args.Length; i++)
         case "--regions": ConvertOptions.MaxRegions = int.Parse(args[++i]); break;
         case "--bench-bc7": Bench.Bc7(args[++i]); return 0;
         default:
-            Console.WriteLine("usage: Uo.Converter [--uo <client dir>] --out <pack dir> [--client-version x.y.z.w | --cuo-settings <settings.json>] [--debug <png dir>] [--packs-root <published packs root>] [--format b5g5r5a1|rgba8|bc7] [--bc7-quality fast|balanced|bestquality] [--bc7-refine-db 28] [--raw-regions] [--raw-pages|--compress-pages] [--zstd-level 19] [--zstd-checksum] [--chunk-bytes n] [--page-size 2048] [--anim-page-size 1024] [--anim-format indexed8|page] [--indexed-mips none|b16] [--threads n] [--pages a-b] [--facets 0,1] [--regions n] [--no-maps] [--no-map-diffs] [--no-anims] [--no-gumps] [--no-fonts] [--no-cliloc] [--no-speech] [--no-sounds] [--no-music] [--raw-gumps] [--raw-text] [--text-small n] [--cliloc-compress] [--cliloc-skip ext,ext] [--no-cliloc-overrides] [--cliloc-overrides <Clilocs.txt>] [--gump-small n] [--gump-def <file>] [--gump-report] [--audio-report <pack>] [--only art,tex,hues,tiledata,data,gumps,fonts,cliloc,speech,sounds,music,skills,multimap,stringdict,loose,lightclass,maps,anims,render-items,render-statics,render-seasons,render-groups,render-placements,render-poses,render-profiles] [--render-metadata <directory>] [--export-render-metadata <directory>] [--draft-render-metadata <new-directory> --bodies <ids> --pack <pack>] [--anims-only] [--body-choices bodies.json] [--layer-rules rules.json] [--export-layer-rules rules.json] [--light-classes classes.json] [--export-light-classes classes.json] [--bodies 400,0xC8] [--verify-only]");
+            Console.WriteLine("usage: Uo.Converter [--uo <client dir>] --out <pack dir> [--client-version x.y.z.w | --cuo-settings <settings.json>] [--debug <png dir>] [--packs-root <published packs root>] [--format b5g5r5a1|rgba8|bc7] [--bc7-quality fast|balanced|bestquality] [--bc7-refine-db 28] [--raw-regions] [--raw-pages|--compress-pages] [--zstd-level 19] [--zstd-checksum] [--chunk-bytes n] [--page-size 2048] [--anim-page-size 1024] [--anim-format indexed8|page] [--indexed-mips none|b16] [--threads n] [--pages a-b] [--facets 0,1] [--regions n] [--no-maps] [--no-map-diffs] [--no-anims] [--no-gumps] [--no-fonts] [--no-cliloc] [--no-speech] [--no-sounds] [--no-music] [--raw-gumps] [--raw-text] [--text-small n] [--cliloc-compress] [--cliloc-skip ext,ext] [--no-cliloc-overrides] [--cliloc-overrides <Clilocs.txt>] [--gump-small n] [--gump-def <file>] [--gump-report] [--audio-report <pack>] [--only art,tex,hues,tiledata,data,gumps,fonts,cliloc,speech,sounds,music,skills,multimap,stringdict,loose,lightclass,maps,anims,render-items,render-statics,render-seasons,render-groups,render-placements,render-placement-patches,render-poses,render-profiles] [--render-metadata <directory>] [--export-render-metadata <directory>] [--draft-render-metadata <new-directory> --bodies <ids> --pack <pack>] [--anims-only] [--body-choices bodies.json] [--layer-rules rules.json] [--export-layer-rules rules.json] [--light-classes classes.json] [--export-light-classes classes.json] [--bodies 400,0xC8] [--verify-only]");
             return 1;
     }
 }
@@ -134,6 +134,17 @@ if (outDir.Length == 0)
 }
 
 // Metadata-only commands neither load an install nor create/clear debug output. Preflight the whole input first.
+if (!readOnlyReport && only != null && only.Contains("render-placement-patches"))
+{
+    try
+    {
+        if (only.Count != 1) throw new InvalidDataException("render placement patches: run after map conversion in a dedicated stage");
+        RenderPlacementPatchConvert.Run(outDir, renderMetadataArg, convert);
+        return 0;
+    }
+    catch (Exception e) when (e is IOException or InvalidDataException or InvalidOperationException or UnauthorizedAccessException)
+    { Console.Error.WriteLine(e.Message); return 1; }
+}
 if (!readOnlyReport && only != null && (only.Contains("render-groups") || only.Contains("render-placements")))
 {
     try

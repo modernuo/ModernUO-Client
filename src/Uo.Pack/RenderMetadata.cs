@@ -1,6 +1,6 @@
 namespace Uo.Pack;
 
-public enum RenderMetadataFamily : ushort { Items = 1, Poses, Statics, Profiles, Groups, Seasons, Placements, Clips = 8 }
+public enum RenderMetadataFamily : ushort { Items = 1, Poses, Statics, Profiles, Groups, Seasons, Placements, Clips = 8, PlacementPatches = 9 }
 public enum RenderContext : byte { World, Effect }
 public enum GraphicKind : byte { Land, Static }
 public enum PoseKind : byte { Live, Corpse, Seated }
