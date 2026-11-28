@@ -821,7 +821,7 @@ public sealed class GpuLegacyDepthParityTests : IDisposable
     [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_geoMark")]
     private static extern ref int GeoMark(UltimaBatcher2D batcher);
 
-    private static UltimaBatcher2D TestBatcher()
+    private static UltimaBatcher2D TestBatcher(bool failFlush = false)
     {
         var batcher = (UltimaBatcher2D)RuntimeHelpers.GetUninitializedObject(typeof(UltimaBatcher2D));
         typeof(UltimaBatcher2D).GetField("_started", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(batcher, true);
@@ -832,8 +832,22 @@ public sealed class GpuLegacyDepthParityTests : IDisposable
         typeof(UltimaBatcher2D).GetField("_textureInfo", BindingFlags.NonPublic | BindingFlags.Instance)!
             .SetValue(batcher, new Texture2D[UltimaBatcher2D.MAX_SPRITES]);
         StencilField.SetValue(batcher, DepthStencilState.Default);
+        if (failFlush)
+        {
+            // State validation fails before any native/device work, only when a queued draw is flushed.
+            var device = (GraphicsDevice)RuntimeHelpers.GetUninitializedObject(typeof(GraphicsDevice));
+            GC.SuppressFinalize(device);
+            typeof(GraphicsDevice).GetProperty(nameof(GraphicsDevice.IsDisposed))!.SetValue(device, true);
+            typeof(UltimaBatcher2D).GetField("<GraphicsDevice>k__BackingField", BindingFlags.NonPublic | BindingFlags.Instance)!
+                .SetValue(batcher, device);
+            typeof(UltimaBatcher2D).GetField("_blendState", BindingFlags.NonPublic | BindingFlags.Instance)!
+                .SetValue(batcher, BlendState.AlphaBlend);
+        }
         return batcher;
     }
+
+    private static void AssertFlushFailure(Exception? error)
+        => Assert.Equal(nameof(GraphicsDevice), Assert.IsType<ObjectDisposedException>(error).ObjectName);
 
     private static void DrawList(string method, UltimaBatcher2D batcher, List<GameObject> list) =>
         typeof(RenderLists).GetMethods(BindingFlags.NonPublic | BindingFlags.Static).Single(m => m.Name == method && !m.IsGenericMethod)!
@@ -1466,14 +1480,13 @@ public sealed class GpuLegacyDepthParityTests : IDisposable
     public void EffectFlushFailureRestoresDepthWithQueuedSprite(bool transparent)
     {
         using var seam = EffectSeam();
-        var batcher = TestBatcher();
+        var batcher = TestBatcher(failFlush: true);
         var capture = new DepthCapture(batcher) { QueueSprite = true };
         batcher.Capture = capture;
-        // Decline capture so the real draw queues a sprite; its flush fails on the absent device.
+        // Decline capture so the real draw queues a sprite; its flush fails device state validation.
         var error = Assert.Throws<TargetInvocationException>(() => DrawList(
             transparent ? "DrawWorldRenderList" : "DrawEffectRenderList", batcher, new List<GameObject> { TestEffect() }));
-        Assert.IsType<NullReferenceException>(error.InnerException);
-        Assert.Contains("FlushQueue", error.InnerException!.StackTrace);
+        AssertFlushFailure(error.InnerException);
         Assert.Single(capture.States);
         Assert.Same(DepthStencilState.Default, StencilField.GetValue(batcher));
         Assert.Equal(0, QueueField.GetValue(batcher));
@@ -1483,7 +1496,7 @@ public sealed class GpuLegacyDepthParityTests : IDisposable
     public void TransparentEffectBoundaryFlushFailureRestoresDepthOnlyOnce()
     {
         using var seam = EffectSeam();
-        var batcher = TestBatcher();
+        var batcher = TestBatcher(failFlush: true);
         var capture = new DepthCapture(batcher) { QueueSprite = true };
         batcher.Capture = capture;
         var suppress = typeof(UltimaBatcher2D).GetField("_suppress", BindingFlags.NonPublic | BindingFlags.Instance)!;
@@ -1493,8 +1506,7 @@ public sealed class GpuLegacyDepthParityTests : IDisposable
         Exception? failedException = null;
         void OnFailure(object? sender, System.Runtime.ExceptionServices.FirstChanceExceptionEventArgs args)
         {
-            if (Environment.CurrentManagedThreadId != thread || args.Exception is not NullReferenceException ||
-                args.Exception.StackTrace?.Contains("FlushQueue") != true)
+            if (Environment.CurrentManagedThreadId != thread || args.Exception is not ObjectDisposedException { ObjectName: nameof(GraphicsDevice) })
                 return;
             // Reflection may deliver the same exception again across the extracted stage boundary.
             if (ReferenceEquals(failedException, args.Exception)) return;
@@ -1510,8 +1522,8 @@ public sealed class GpuLegacyDepthParityTests : IDisposable
         {
             var error = Assert.Throws<TargetInvocationException>(() => DrawList(
                 "DrawWorldRenderList", batcher, new List<GameObject> { TestEffect(), new DepthMarker(capture) }));
-            Assert.IsType<NullReferenceException>(error.InnerException);
-            Assert.Contains("FlushQueue", error.InnerException!.StackTrace);
+            AssertFlushFailure(error.InnerException);
+            Assert.Same(failedException, error.InnerException);
         }
         finally
         {
@@ -1544,15 +1556,14 @@ public sealed class GpuLegacyDepthParityTests : IDisposable
     public void GpuLightningUsesDepthReadAndRestoresDefault(bool flushThrows)
     {
         using var seam = EffectSeam();
-        var batcher = TestBatcher();
+        var batcher = TestBatcher(failFlush: true);
         var capture = new DepthCapture(batcher) { QueueSprite = flushThrows };
         batcher.Capture = capture;
         var gpu = (GpuWorldRenderer)RuntimeHelpers.GetUninitializedObject(typeof(GpuWorldRenderer));
         var error = Record.Exception(() => Assert.True(gpu.DrawEffect(batcher, TestEffect(lightning: true), .5f)));
         if (flushThrows)
         {
-            Assert.IsType<NullReferenceException>(error);
-            Assert.Contains("FlushQueue", error.StackTrace);
+            AssertFlushFailure(error);
             Assert.Equal(0, QueueField.GetValue(batcher));
         }
         else
@@ -1568,12 +1579,11 @@ public sealed class GpuLegacyDepthParityTests : IDisposable
     [InlineData(true)]
     public void EffectEntryFlushFailureRestoresDefault(bool transparent)
     {
-        var batcher = TestBatcher();
+        var batcher = TestBatcher(failFlush: true);
         QueueField.SetValue(batcher, 1);
         var error = Assert.Throws<TargetInvocationException>(() => DrawList(
             transparent ? "DrawWorldRenderList" : "DrawEffectRenderList", batcher, new List<GameObject> { TestEffect() }));
-        Assert.IsType<NullReferenceException>(error.InnerException);
-        Assert.Contains("FlushQueue", error.InnerException!.StackTrace);
+        AssertFlushFailure(error.InnerException);
         Assert.Same(DepthStencilState.Default, StencilField.GetValue(batcher));
         Assert.Equal(0, QueueField.GetValue(batcher));
     }
