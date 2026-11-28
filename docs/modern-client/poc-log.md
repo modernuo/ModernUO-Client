@@ -10998,3 +10998,14 @@ Fresh sequential Release validation through agentnice, tiering ON, 8 GiB heap ca
 Defaults shrink from 1503 to 1198 rows, 78252 to 62392 wire bytes (-15860). At 68 bytes per runtime record, retained row storage drops by approximately 20740 bytes per owner, excluding headers/startup copies. No new runtime fields, arrays or per-frame work. No new accepted cost or perf opportunity established. No timing/device/FrameStats/GC or default-on acceptance claim.
 
 Evidence: cuo-poc-state/measure/vmeta-t04-fix2/. Report: cuo-poc-state/plans/vanilla-metadata/t04-report.md, "Fix round 2". Expected RED and scratch-helper setup issues are distinguished from final passing gates. Generated loose Data directories are preserved in evidence, not build outputs. No clients, servers, jobs, bench/account locks, credentials, remote operations, published-pack writes, merges or pushes.
+
+
+## 2026-11-28 - T04 integration with T11
+
+Merge 388ba6228 on bg/integrate-t04 joins 31f2811c4 and bg/vmeta-t04 4925468f8. Retained RenderStaticAdmission and the immutable RenderMetadata static table; removed T11's interim loader/property/resolver side table. Pose/clip composition preserves admitted families, schema-2 effect fields use the same source, and clips share the original-graphic accessor. Both conflicting log entries are retained.
+
+Light collection carries physical source, effect emitter and final authored-point intent through ordinary/diagnostic branches. Independent review exposed three combined-metadata gaps: seasonal chair provenance, static light points overwriting held pose anchors, and effect light points ignoring authored draw geometry. Nine RED assertions reproduced them; fixes pass the 53-case actual-collector/chair/clip gate, including warmed AllocationAssert controls. No thresholds, skips, assertions or write budgets changed.
+
+Final sequential Release gates through agentnice, tiering ON, 8 GiB cap and default parallelism: both client builds pass; full client dev 11329/0/16, shipping 10213/0/16; full converter 345/0/1 in each variant. Fresh T04 all-graphic/five-season matrices and T11 original fallback/motion/Rows plus 2125824 seated histories per variant have zero differences. All 1556 source inputs and ten production dependencies per probe/variant match their pins.
+
+Accepted costs: one effect-extractor boolean plus CLR padding, combined authored effect point rotation and a provenance lookup for authored chairs; no new arrays or per-frame allocation mechanism. Redundant static storage is removed; no memory/timing benefit is claimed. No new perf opportunity. No clients, jobs, locks, credentials, published-pack writes or push. Evidence: coordinator-state measure/integrate-t04/. Report: plans/vanilla-metadata/integrate-t04-report.md. Generated Data directories are retained in evidence.
