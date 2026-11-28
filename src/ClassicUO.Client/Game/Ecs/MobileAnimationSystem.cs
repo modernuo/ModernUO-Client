@@ -124,7 +124,7 @@ namespace ClassicUO.Game
             if (m.FrameCache != null && (!ReferenceEquals(m.FrameCache.Key.MetadataIdentity, facts.Identity)
                 || m.FrameCache.Key.RenderMetadataEnabled != facts.Enabled))
             {
-                // A session/switch change also invalidates EquipmentSlots.Mounted, which is sampled before selection.
+                // Resample equipment before rebuilding visual selection after a session/switch change.
                 dirty = true;
             }
             // W5: the slow-changing inputs come from MobileInputs, pushed at their mutation sites (the mirror gives every
@@ -946,7 +946,7 @@ namespace ClassicUO.Game
 
             if (human && eq.MountItem != 0 && eq.MountGraphic != 0x3E96)
             {
-                ushort mountBody = AnimationRules.MountBody(eq.MountGraphic, eq.MountAnimId);
+                ushort mountBody = AnimationRules.VisualMountBody(eq.MountGraphic, eq.MountAnimId);
 
                 if (mountBody != 0xFFFF && mountBody < animations.MaxAnimationCount)
                 {

@@ -60,7 +60,9 @@ namespace ClassicUO.Game
         }
 
         // Item.GetGraphicForAnimation for an item on Layer.Mount (shared with the converter and Uo.Client)
-        public static ushort MountBody(ushort itemGraphic, ushort animId) => RenderFactResolver.Current.MountBody(itemGraphic, animId);
+        public static ushort MountBody(ushort itemGraphic, ushort animId) => Uo.Pack.MountTable.MountBody(itemGraphic, animId);
+
+        public static ushort VisualMountBody(ushort itemGraphic, ushort animId) => RenderFactResolver.Current.MountBody(itemGraphic, animId);
 
         /// <summary>Mobile.IsMounted for its mount-layer item (0 = none): not a boat's tiller (IsDrivingBoat), and a mount
         /// body (Item.GetGraphicForAnimation) other than 0xFFFF.</summary>

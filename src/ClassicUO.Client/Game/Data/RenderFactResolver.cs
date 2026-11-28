@@ -40,6 +40,16 @@ namespace ClassicUO.Game.Data
 
         private ItemVisualFacts Item(ushort graphic) => Enabled ? Metadata.ResolveItem(graphic) : default;
 
+        public bool CanPickMount(ushort graphic)
+        {
+            var facts = Item(graphic);
+            bool eligible = graphic != 0x3E96 || (!facts.HasMountBody && !facts.HasRiderOffsetY);
+#if CUO_DEVTOOLS
+            global::ClassicUO.Rendering.Diagnostics.RenderMetadataCheck.ObservePickEligibility(Enabled, graphic, facts, eligible);
+#endif
+            return eligible;
+        }
+
         public bool UsesMountAnimId(ushort graphic)
         {
             var facts = Item(graphic);
@@ -93,7 +103,7 @@ namespace ClassicUO.Game.Data
         }
 
         public bool IsMounted(uint serial, ushort graphic, ushort animId) =>
-            serial != 0 && graphic != 0x3E96 && MountBody(graphic, animId) != ushort.MaxValue;
+            serial != 0 && graphic != 0x3E96 && MountTable.MountBody(graphic, animId) != ushort.MaxValue;
 
         public ResolvedPose ResolvePose(in PoseKey key) => new(key, Enabled ? Metadata.ResolvePose(in key) : default);
         public ResolvedStatic ResolveStatic(ushort originalGraphic, ushort drawnGraphic, in PlacementKey placement) =>

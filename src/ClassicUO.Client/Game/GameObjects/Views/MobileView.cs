@@ -165,9 +165,9 @@ namespace ClassicUO.Game.GameObjects
             if (isHuman)
             {
                 Item mount = FindItemByLayer(Layer.Mount);
-                if (mount != null && (!RenderFactResolver.Current.Enabled || mount.Graphic != 0x3E96))
+                if (mount != null && RenderFactResolver.Current.CanPickMount(mount.Graphic))
                 {
-                    var mountGraphic = mount.GetGraphicForAnimation();
+                    var mountGraphic = mount.GetVisualGraphicForAnimation();
 
                     if (mountGraphic != 0xFFFF)
                     {

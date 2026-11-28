@@ -30,6 +30,10 @@ namespace ClassicUO.Rendering.Diagnostics
         internal static void ObserveOffset(bool enabled, ushort graphic, MountSeat seat, int offset) => Session.CheckOffset(enabled, graphic, seat, offset);
 
         [Conditional("CUO_DEVTOOLS")]
+        internal static void ObservePickEligibility(bool enabled, ushort graphic, ItemVisualFacts facts, bool eligible) =>
+            Session.CheckPickEligibility(enabled, graphic, facts, eligible);
+
+        [Conditional("CUO_DEVTOOLS")]
         internal static void ObserveExtract(uint serial, in AnimationState actual, in EquipmentSlots equipment,
             AnimationsLoader animations, int appliedOffset)
         {
@@ -56,10 +60,32 @@ namespace ClassicUO.Rendering.Diagnostics
             Summary(enabled);
         }
 
+        internal void CheckPickEligibility(bool enabled, ushort graphic, ItemVisualFacts facts, bool eligible)
+        {
+            if (!_on) return;
+            // The frozen picker admits tillers too. Only admitted, enabled facts may suppress that path.
+            bool expected = graphic != 0x3E96 || !enabled || facts.Fields == 0;
+            if (eligible != expected && ++Mismatches <= 20)
+                _log($"[render-metadata-check] pick switch={enabled} item=0x{graphic:X4} fields={facts.Fields} expected={expected} actual={eligible}");
+            Summary(enabled);
+        }
+
+        internal void CheckMounted(bool enabled, uint serial, in AnimationState actual, in EquipmentSlots equipment)
+        {
+            if (!_on) return;
+            bool expected = equipment.MountItem != 0 && equipment.MountGraphic != 0x3E96
+                && MountTable.MountBody(equipment.MountGraphic, equipment.MountAnimId) != ushort.MaxValue;
+            bool mounted = (actual.Flags & AnimStateFlags.Mounted) != 0;
+            if ((equipment.Mounted != expected || mounted != expected) && ++Mismatches <= 20)
+                _log($"[render-metadata-check] mounted switch={enabled} serial=0x{serial:X8} item=0x{equipment.MountGraphic:X4} anim={equipment.MountAnimId} expected={expected} slots={equipment.Mounted} state={mounted}");
+            Summary(enabled);
+        }
+
         internal void CheckExtract(bool enabled, uint serial, in AnimationState actual, in EquipmentSlots equipment,
             ReadOnlySpan<AnimBodyEntry> bodies, int appliedOffset)
         {
             if (!_on) return;
+            CheckMounted(enabled, serial, in actual, in equipment);
             ushort body = MountTable.MountBody(equipment.MountGraphic, equipment.MountAnimId);
             bool expectedDraw = (actual.Flags & AnimStateFlags.Human) != 0 && equipment.MountItem != 0
                 && equipment.MountGraphic != 0x3E96 && body != ushort.MaxValue && body < bodies.Length;

@@ -183,9 +183,9 @@ public sealed class RenderMetadataFallbackTests
                 Assert.Equal(enabled ? 200 : 42, state.MountBody);
                 Assert.Equal(enabled ? 17 : 0, state.MountOffsetY);
                 // MobileView's pick asks the real Item and the same seat rule used by Select.
-                Assert.Equal(state.MountBody, mount.GetGraphicForAnimation());
+                Assert.Equal(state.MountBody, mount.GetVisualGraphicForAnimation());
                 Assert.Equal(state.MountOffsetY, AnimationRules.MountOffsetY(mount.Graphic,
-                    seam.Game.UO.Animations.GetMountSeat(mount.GetGraphicForAnimation())));
+                    seam.Game.UO.Animations.GetMountSeat(mount.GetVisualGraphicForAnimation())));
                 entity.GetComponent<AnimationState>().Flags &= ~AnimStateFlags.Shadow;
 
                 extract.Begin(in tables, 0, 0);
@@ -233,8 +233,8 @@ public sealed class RenderMetadataFallbackTests
                 Settings.GlobalSettings.RenderMetadata = enabled;
                 world.Ecs.Animation.Update(world, mobile, entity);
                 var state = entity.GetComponent<AnimationState>();
-                Assert.Equal(!enabled, mobile.IsMounted);
-                Assert.Equal(!enabled, (state.Flags & AnimStateFlags.Mounted) != 0);
+                Assert.True(mobile.IsMounted);
+                Assert.True((state.Flags & AnimStateFlags.Mounted) != 0);
                 Assert.Equal(!enabled, (state.Flags & AnimStateFlags.MountDrawn) != 0);
             }
         }
@@ -284,6 +284,121 @@ public sealed class RenderMetadataFallbackTests
             SelectedObject.TranslatedMousePositionByViewport = new Point(23, 10);
             Assert.False(mobile.IsMounted);
             Assert.False(mobile.CheckMouseSelection());
+        }
+        finally
+        {
+            Settings.GlobalSettings = saved;
+            Time.Ticks = savedTicks;
+            RandomHelper.Restore(savedRandom);
+            SelectedObject.TranslatedMousePositionByViewport = savedMouse;
+        }
+    }
+
+    [Fact]
+    public void Visual_None_Does_Not_Change_Mounted_Gameplay_Or_Step_Pacing()
+    {
+        using var seam = new GameSeam();
+        using var f = new RenderMountMetadataTests.PackFixture(new RenderMetadata([
+            new RenderItemRecord(42, new(ItemVisualFields.MountBody, MountBodyMode.None, 0, 0))]));
+        using var pack = PackAssets.OpenForTests(f.Root);
+        var fm = seam.Game.UO.FileManager;
+        typeof(UOFileManager).GetField("<Pack>k__BackingField", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(fm, pack);
+        var (fixture, _) = DynamicSpriteTests.AnimFixture(5);
+        fixture.PackBodies[42] = fixture.PackBodies[200];
+        fm.Animations.SetTablesForTests(fixture.PackBodies, fixture.PackDirs, fixture.PackFrames);
+        var saved = Settings.GlobalSettings;
+        uint savedTicks = Time.Ticks;
+        RandomHelper.State savedRandom = RandomHelper.Save();
+        Settings.GlobalSettings = new Settings();
+        try
+        {
+            var world = WorldWriterMobileTests.BuildPlayer(out _);
+            var mobile = world.GetOrCreateMobile(0x1234);
+            world.Writer.SetMobileBody(mobile, 400, 0, ClassicUO.Game.Data.Flags.None, true, true, Direction.South);
+            world.Writer.Equip(0x40001234, 42, Layer.Mount, mobile.Serial, 0, out _, out _);
+            Assert.True(world.Ecs.Mirror.TryGetEntity(mobile.Serial, out var entity));
+            foreach (bool enabled in new[] { false, true, false })
+            {
+                Settings.GlobalSettings.RenderMetadata = enabled;
+                world.Ecs.Animation.Update(world, mobile, entity);
+                var slots = entity.GetComponent<EquipmentSlots>();
+                var state = entity.GetComponent<AnimationState>();
+                Assert.True(mobile.IsMounted);
+                Assert.True(slots.Mounted);
+                Assert.True((state.Flags & AnimStateFlags.Mounted) != 0);
+                Assert.Equal(100, MovementSpeed.TimeToCompleteMovement(true, mobile.IsMounted));
+                Assert.Equal(200, MovementSpeed.TimeToCompleteMovement(false, slots.Mounted));
+                foreach (bool run in new[] { false, true })
+                {
+                    uint duration = run ? 100u : 200u;
+                    var input = new StepInput { Mounted = slots.Mounted, IsPlayer = true, Count = 1,
+                        Front = new StepEntry { X = 1, Direction = (byte)Direction.East, Run = run } };
+                    StepRules.Decide(in input, duration - 1, 0, out var before);
+                    StepRules.Decide(in input, duration, 0, out var after);
+                    Assert.False(before.Remove);
+                    Assert.True(after.Remove);
+                }
+                Assert.Equal(!enabled, (state.Flags & AnimStateFlags.MountDrawn) != 0);
+                Assert.Equal(enabled ? 0 : 42, state.MountBody);
+                Assert.True(new RenderFactResolver(pack.RenderMetadata, enabled).IsMounted(1, 42, 0));
+            }
+        }
+        finally
+        {
+            Settings.GlobalSettings = saved;
+            Time.Ticks = savedTicks;
+            RandomHelper.Restore(savedRandom);
+        }
+    }
+
+    [Theory]
+    [InlineData("default")]
+    [InlineData("unadvertised")]
+    [InlineData("malformed")]
+    [InlineData("schema")]
+    [InlineData("dependency")]
+    public void Tiller_Without_Admitted_Facts_Preserves_Actual_Picking(string damage)
+    {
+        using var seam = new GameSeam();
+        using var f = new RenderMountMetadataTests.PackFixture(RenderMountMetadataTests.Defaults(),
+            damage == "dependency" ? [new(RenderDependencyKind.BodyContent, 200, new string('b', 64))] : null);
+        switch (damage)
+        {
+            case "unadvertised": f.Manifest.RenderMetadata = null; break;
+            case "malformed": File.WriteAllBytes(f.ItemsPath, [0]); f.RehashItems(); break;
+            case "schema": f.Manifest.RenderMetadata[0].Schema = 2; break;
+        }
+        f.SaveManifest();
+        using var pack = PackAssets.OpenForTests(f.Root);
+        if (damage != "default") Assert.Same(RenderMetadata.Empty, pack.RenderMetadata);
+        if (damage == "dependency") Assert.Contains("dependency", pack.RenderMetadataReason);
+        var fm = seam.Game.UO.FileManager;
+        typeof(UOFileManager).GetField("<Pack>k__BackingField", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(fm, pack);
+        var (fixture, _) = DynamicSpriteTests.AnimFixture(5);
+        fm.Animations.SetTablesForTests(fixture.PackBodies, fixture.PackDirs, fixture.PackFrames);
+        fm.TileData.StaticData[0x3E96].AnimID = 200;
+        var saved = Settings.GlobalSettings;
+        uint savedTicks = Time.Ticks;
+        RandomHelper.State savedRandom = RandomHelper.Save();
+        Point savedMouse = SelectedObject.TranslatedMousePositionByViewport;
+        Settings.GlobalSettings = new Settings();
+        try
+        {
+            var world = WorldWriterMobileTests.BuildPlayer(out _);
+            var mobile = world.GetOrCreateMobile(0x12345F);
+            world.Writer.SetMobileBody(mobile, 400, 0, ClassicUO.Game.Data.Flags.None, true, true, Direction.South);
+            mobile.RealScreenPosition = Point.Zero;
+            mobile.FrameInfo = new Rectangle(0, 100, 200, 200);
+            world.Writer.Equip(0x40001234, 0x3E96, Layer.Mount, mobile.Serial, 0, out _, out _);
+            PickFrames(seam, mountOpaque: true);
+            SelectedObject.TranslatedMousePositionByViewport = new Point(23, 10);
+            foreach (bool enabled in new[] { false, true, false })
+            {
+                Settings.GlobalSettings.RenderMetadata = enabled;
+                Assert.False(mobile.IsMounted);
+                Assert.Equal(200, mobile.FindItemByLayer(Layer.Mount).GetGraphicForAnimation());
+                Assert.True(mobile.CheckMouseSelection());
+            }
         }
         finally
         {

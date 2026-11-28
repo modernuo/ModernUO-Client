@@ -423,7 +423,7 @@ namespace ClassicUO.Game
 
             if (mount != null)
             {
-                ushort mountGraphic = mount.GetGraphicForAnimation();
+                ushort mountGraphic = mount.GetVisualGraphicForAnimation();
 
                 if (mountGraphic != 0xFFFF)
                 {
