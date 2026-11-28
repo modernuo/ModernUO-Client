@@ -9,7 +9,7 @@ namespace Uo.Converter;
 /// <summary>Strict reviewed semantic input. No inferred baseline anatomy is emitted or compiled.</summary>
 public static class RenderPoseJson
 {
-    private static readonly string[] FieldNames = ["ground", "riderSeat", "launchMain", "launchOff", "contact", "light", "shadowOrigin", "sliceProfile", "footprintProfile", "landmarkProfile", "invisible", "visualBodyKind", "ghostTarget", "actionProfile"];
+    private static readonly string[] FieldNames = ["ground", "riderSeat", "launchMain", "launchOff", "contact", "light", "shadowOrigin", "sliceProfile", "footprintProfile", "landmarkProfile", "invisible", "visualBodyKind", "ghostTarget", "actionProfile", "shadowCaster"];
     public const string EmptyPoses = "{\"renderMetadata\":1,\"kind\":\"poses\",\"records\":[]}\n";
     public const string EmptyProfiles = "{\"renderMetadata\":1,\"kind\":\"profiles\",\"profiles\":[]}\n";
 
@@ -25,7 +25,7 @@ public static class RenderPoseJson
         using var d = Document(json);
         var root = Obj(d.RootElement, "renderMetadata", "kind", "records"); Header(root, "poses");
         var bodies = Array(Need(root, "records"), RenderMetadataFile.MaxRows).Select(r => (ushort)Integer(Need(Obj(r,
-            "body", "action", "direction", "pose", "frames", "mirrorDirection", "status", "sourceSha256", "anchors", "sliceProfile", "footprintProfile", "landmarkProfile", "invisible", "visualBodyKind", "ghostTarget", "actionProfile", "clear"), "body"), 0, 65534)).Distinct().Order().ToArray();
+            "body", "action", "direction", "pose", "frames", "mirrorDirection", "status", "sourceSha256", "anchors", "sliceProfile", "footprintProfile", "landmarkProfile", "invisible", "visualBodyKind", "ghostTarget", "actionProfile", "shadowCaster", "clear"), "body"), 0, 65534)).Distinct().Order().ToArray();
         return bodies.Concat(Array(Need(root, "records"), RenderMetadataFile.MaxRows).Where(r => r.TryGetProperty("ghostTarget", out _))
             .Select(r => (ushort)Integer(r.GetProperty("ghostTarget"), 0, 65534))).Distinct().Order().ToArray();
     }
@@ -41,7 +41,7 @@ public static class RenderPoseJson
             var root = Obj(d.RootElement, "renderMetadata", "kind", "records"); Header(root, "poses");
             foreach (var element in Array(Need(root, "records"), RenderMetadataFile.MaxRows))
             {
-                var r = Obj(element, "body", "action", "direction", "pose", "frames", "mirrorDirection", "status", "sourceSha256", "anchors", "sliceProfile", "footprintProfile", "landmarkProfile", "invisible", "visualBodyKind", "ghostTarget", "actionProfile", "clear");
+                var r = Obj(element, "body", "action", "direction", "pose", "frames", "mirrorDirection", "status", "sourceSha256", "anchors", "sliceProfile", "footprintProfile", "landmarkProfile", "invisible", "visualBodyKind", "ghostTarget", "actionProfile", "shadowCaster", "clear");
                 Reviewed(r);
                 ushort body = (ushort)Integer(Need(r, "body"), 0, 65534);
                 string hash = Text(Need(r, "sourceSha256")); RenderMetadataFile.ValidateHash(hash);
@@ -75,6 +75,8 @@ public static class RenderPoseJson
                 }
                 if (r.TryGetValue("visualBodyKind", out var kind)) facts = facts with { Fields = facts.Fields | PoseVisualFields.VisualBodyKind,
                     VisualBodyKind = Text(kind) switch { "other" => VisualBodyKind.Other, "human" => VisualBodyKind.Human, "gargoyle" => VisualBodyKind.Gargoyle, _ => throw new InvalidDataException("render poses: body kind") } };
+                if (r.TryGetValue("shadowCaster", out var caster)) facts = facts with { Fields = facts.Fields | PoseVisualFields.ShadowCaster,
+                    ShadowCaster = Text(caster) switch { "default" => StaticShadowCaster.Default, "never" => StaticShadowCaster.Never, "classicSilhouette" => StaticShadowCaster.ClassicSilhouette, _ => throw new InvalidDataException("render poses: shadow caster") } };
                 if (r.TryGetValue("ghostTarget", out var ghost)) facts = facts with { Fields = facts.Fields | PoseVisualFields.GhostTarget, GhostTarget = (ushort)Integer(ghost, 0, 65534) };
                 if (r.TryGetValue("actionProfile", out var actionProfile))
                 {
@@ -82,7 +84,7 @@ public static class RenderPoseJson
                     facts = facts with { Fields = facts.Fields | PoseVisualFields.ActionProfile, ActionProfile = id };
                 }
                 if (r.TryGetValue("clear", out var clear))
-                    foreach (var c in Array(clear, 14))
+                    foreach (var c in Array(clear, 15))
                     {
                         var field = Field(Text(c));
                         if (((facts.Fields | facts.Clear) & field) != 0) throw new InvalidDataException("render poses: duplicate/conflicting clear");
@@ -176,9 +178,10 @@ public static class RenderPoseJson
             for (int i = 7; i < 10; i++) if (((uint)f.Fields & (1U << i)) != 0) w.WriteString(FieldNames[i], poses.Profiles.Find(f.Profile((PoseVisualFields)(1U << i)))!.Name);
             if ((f.Fields & PoseVisualFields.Invisible) != 0) w.WriteBoolean("invisible", f.Invisible);
             if ((f.Fields & PoseVisualFields.VisualBodyKind) != 0) w.WriteString("visualBodyKind", f.VisualBodyKind.ToString().ToLowerInvariant());
+            if ((f.Fields & PoseVisualFields.ShadowCaster) != 0) w.WriteString("shadowCaster", f.ShadowCaster switch { StaticShadowCaster.Default => "default", StaticShadowCaster.Never => "never", _ => "classicSilhouette" });
             if ((f.Fields & PoseVisualFields.GhostTarget) != 0) w.WriteNumber("ghostTarget", f.GhostTarget);
             if ((f.Fields & PoseVisualFields.ActionProfile) != 0) w.WriteString("actionProfile", poses.Profiles.Find(f.ActionProfile)!.Name);
-            w.WriteStartArray("clear"); for (int i = 0; i < 14; i++) if (((uint)f.Clear & (1U << i)) != 0) w.WriteStringValue(FieldNames[i]); w.WriteEndArray();
+            w.WriteStartArray("clear"); for (int i = 0; i < 15; i++) if (((uint)f.Clear & (1U << i)) != 0) w.WriteStringValue(FieldNames[i]); w.WriteEndArray();
             w.WriteEndObject();
         }
         w.WriteEndArray(); w.WriteEndObject();
