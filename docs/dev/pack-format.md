@@ -834,9 +834,9 @@ Absent, malformed, stale or unsupported clips use the existing cap heuristics. N
 
 `render/poses.bin` accepts schemas 1 (96-byte rows) and 2 (104-byte rows).
 Schema 2 preserves the entire schema-1 prefix and appends `visualBodyKind:u8`,
-reserved zero `u8`, `ghostTarget:u16`, and `actionProfile:u32`, in that order.
-The corresponding presence/clear bits are 2048, 4096 and 8192; the valid mask is
-16383. Body kind is Other=0, Human=1 or Gargoyle=2. Target body 65535 is invalid;
+`shadowCaster:u8` (formerly reserved zero; see T13b below), `ghostTarget:u16`, and `actionProfile:u32`, in that order.
+The visual-capability presence/clear bits are 2048, 4096 and 8192; T13b adds
+ShadowCaster=16384, making the valid schema-2 mask 32767. Body kind is Other=0, Human=1 or Gargoyle=2. Target body 65535 is invalid;
 zero is a valid explicit target. Action references must identify a shared profile
 with a present weapon class. Unused payloads remain zero. Ghost targets add their
 canonical BodyContent dependency alongside the row bodies; aliases, atlas addresses
@@ -855,3 +855,15 @@ Writers select schema 1 when only old fields are used, including old clear-only
 rows and profiles without weapon classes. Existing schema-1 bytes, field masks,
 content signatures and profile hashes retain their meaning. Unsupported or malformed
 pairs fail admission together; no runtime JSON or reload path is introduced.
+
+### T13b classic caster policy in pose schema 2
+
+Pose schema 2 retains its 104-byte stride and original 96-byte prefix. Presence/clear bit
+`ShadowCaster=16384` adds an independent byte at offset 97 (previously reserved zero):
+0 = default, 1 = never, 2 = classic silhouette. Offset 96 remains visual body kind,
+98 ghost target, and 100 action profile. Unknown policies and nonzero unused policies
+are rejected. An absent or cleared policy has payload zero. The allowed pose mask is
+32767; schema 1 still admits only 2047. Writers retain schema 1 for old-only rows and
+select schema 2 for any new value or clear bit. Existing schema-2 inputs without caster
+policy retain their bytes. Pose/profile dependencies and content signatures are unchanged.
+`ShadowOrigin` remains the existing independently mirrored point; the policy is never mirrored.

@@ -538,3 +538,39 @@ Per-layer picker/readiness selection is activated by effective T15b body/ghost o
 hand action-profile facts. An inherited gargoyle with no such facts retains the
 legacy parent-group fallback, including its existing limitations; the global switch
 alone does not change old-pack fallback choices.
+
+### Classic shadow caster facts (T13b)
+
+Reviewed pose rows accept `shadowCaster`: `default`, `never`, or `classicSilhouette`,
+and `clear` accepts `shadowCaster`. The same policy already exists in static schema 2.
+Default/absent/cleared policy retains canonical eligibility; never suppresses the silhouette;
+classic silhouette opts an ordinary static into the existing caster path. Profile shadow
+settings and the current mobile shadow-state eligibility still apply. No visual metadata
+changes mounted state, movement timing, targeting or packets.
+
+The default-off `render_metadata` switch controls these consumers in both renderers.
+`shadowOrigin` positions the **unprojected** full silhouette independently of the visible
+body's ground point and effect origins. Pose points align to the existing shadow-layer
+anchor (including the existing mounted-rider shadow displacement). Static points align to
+(tile screen X + 22, tile screen Y + 44). Mirrored pose reuse reflects pixel centers by
+width - 1 - X. Missing origins retain the exact previous placement. Trim and indexed source
+sampling remain source policy; no metadata offset corrects a sampling defect.
+
+Classic shear, half-height projection, -10 translation, depth/order and physical land
+anchor remain engine policy. Legacy static shadows retain their existing pass state;
+GPU shadow passes retain their existing no-write policy. No receiver tags, silhouette
+copies, alternate projection, tier policy, corrected stock rows or default enablement are added.
+Mobile reach includes authored shadow placement under existing reach caps. New static casters and authored origins
+use a cached conservative walk envelope and exact projected object bounds; extreme custom
+pivots can greatly widen traversal. That cost is unmeasured and requires content-specific
+acceptance before release. Replay-session integration and device/performance acceptance
+remain separate work.
+
+An authored caster already in a Legacy opaque mesh keeps its mesh visibility and
+submission order. Its additional transparent-queue entry is explicitly marked
+shadow-only and emits no second opaque quad, including when world effects split the
+late pass. The transient mark clears each frame; it is not a caster/receiver tag.
+
+Caster policy does not select the body's opaque/transparent queue. Existing canonical
+whole-object routing stays unchanged, including for multis whose views do not cast
+shadows. `never` removes shadow geometry while preserving the body's submission order.
