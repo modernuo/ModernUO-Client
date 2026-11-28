@@ -282,6 +282,8 @@ public sealed class BakeJob : Job
         bool roof = (f & TileFlags.Roof) != 0, surface = (f & TileFlags.Surface) != 0, background = (f & TileFlags.Background) != 0;
         bool cotCapable = d.Height > 5 || d.Height == 0 || roof || surface && background || (f & TileFlags.Wall) != 0
             || d.Height == 5 && surface && !background;
+        byte role = original >= 0 && Pack?.StaticFacts is { } roofFacts ? roofFacts.Roof[original] : (byte)0;
+        if (role != 0) roof = role == 2;
         var noCot = Pack?.StaticNoCot;
         bool exempt = (f & TileFlags.Foliage) != 0 || noCot != null && g < noCot.Length && noCot[g];
         byte cot = original >= 0 && Pack?.StaticFacts is { } facts ? facts.Cot[original] : (byte)0;

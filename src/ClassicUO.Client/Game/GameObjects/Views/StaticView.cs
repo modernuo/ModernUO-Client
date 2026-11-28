@@ -16,19 +16,8 @@ namespace ClassicUO.Game.GameObjects
 
         public override bool TransparentTest(int z)
         {
-            if (!StaticRenderFacts.CotAllowed(OriginalGraphic, StaticRenderFacts.Drawn(this), true)) return false;
-            bool r = true;
-
-            if (Z <= z - ItemData.Height)
-            {
-                r = false;
-            }
-            else if (z < Z && !StaticRenderFacts.CotCapability(this, _canBeTransparent != 0))
-            {
-                r = false;
-            }
-
-            return r;
+            return RenderRoofFacts.Transparent(this, z, ItemData.Height,
+                StaticRenderFacts.CotCapability(this, _canBeTransparent != 0));
         }
 
         /// <summary>The graphic Draw draws for <paramref name="graphic"/>: a tree's stump with the profile's TreeToStumps
@@ -43,7 +32,7 @@ namespace ClassicUO.Game.GameObjects
             {
                 GetDrawHue(out ushort hue, out _);
                 return AlphaHue == byte.MaxValue && (hue & 0x4000) == 0
-                    && (!StaticRenderFacts.CotAllowed(OriginalGraphic, StaticRenderFacts.Drawn(this), !StaticFilters.IsTree(OriginalGraphic, Graphic, out _) && !ItemData.IsFoliage) || !TransparentTest(World.Player.Z + 5));
+                    && (!RenderRoofFacts.CotAllowed(this, !StaticFilters.IsTree(OriginalGraphic, Graphic, out _) && !ItemData.IsFoliage) || !TransparentTest(World.Player.Z + 5));
             }
         }
 
@@ -69,7 +58,7 @@ namespace ClassicUO.Game.GameObjects
 
             graphic = DrawnGraphic(graphic, isTree);
             // Presentation replacement keeps the source identity and can override the inherited CoT intent.
-            bool cot = StaticRenderFacts.CotAllowed(OriginalGraphic, graphic, !isTree && !ItemData.IsFoliage) && TransparentTest(World.Player.Z + 5);
+            bool cot = RenderRoofFacts.CotAllowed(this, !isTree && !ItemData.IsFoliage) && TransparentTest(World.Player.Z + 5);
             Vector3 hueVec = ShaderHueTranslator.GetHueVector(hue, partial, AlphaHue / 255f, circletrans: cot);
 
             DrawStaticAnimated(

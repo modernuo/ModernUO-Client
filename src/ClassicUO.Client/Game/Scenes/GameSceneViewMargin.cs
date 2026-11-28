@@ -172,7 +172,7 @@ namespace ClassicUO.Game.Scenes
 
         private bool EdgeVisible(GameObject obj, ref StaticTiles data)
         {
-            if (data.IsInternal || obj.Z >= _maxZ || _noDrawRoofs && data.IsRoof)
+            if (data.IsInternal || obj.Z >= _maxZ || _noDrawRoofs && RenderRoofFacts.IsRoof(obj, data.IsRoof))
             {
                 return false;
             }
@@ -184,7 +184,7 @@ namespace ClassicUO.Game.Scenes
                 CalculateObjectHeight(ref maxObjectZ, ref data);
             }
 
-            return ChunkLights.EdgeVisible(obj.Z, maxObjectZ, data.IsInternal, data.IsRoof, _noDrawRoofs, false, _maxZ, GPU_WALK_MAX_Z);
+            return ChunkLights.EdgeVisible(obj.Z, maxObjectZ, data.IsInternal, RenderRoofFacts.IsRoof(obj, data.IsRoof), _noDrawRoofs, false, _maxZ, GPU_WALK_MAX_Z);
         }
     }
 }

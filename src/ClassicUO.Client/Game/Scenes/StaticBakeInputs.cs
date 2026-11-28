@@ -20,6 +20,9 @@ internal static class StaticBakeInputs
             bool cot = drawn < data.Length && StaticRenderFacts.CotAllowed((ushort)original, drawn,
                 !StaticFilters.IsTree((ushort)original, drawn, out _) && !data[drawn].IsFoliage);
             facts.Cot[original] = cot ? (byte)2 : (byte)1;
+            var semantic = StaticRenderFacts.For((ushort)original, drawn);
+            if (semantic.Has(StaticVisualFields.RoofRole))
+                facts.Roof[original] = semantic.RoofRole == StaticRoofRole.RoofComponent ? (byte)2 : (byte)1;
         }
         for (int original = 0; original < facts.LandVisible.Length; original++)
             facts.LandVisible[original] = SeasonManager.IsVisible(GraphicKind.Land, (ushort)original, season, true);

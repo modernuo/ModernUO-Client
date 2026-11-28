@@ -38,14 +38,14 @@ namespace ClassicUO.Game.Scenes
         {
             if (!GpuGradientActive || ProfileManager.CurrentProfile.CircleOfTransparencyRadius <= 0 || obj.Z >= _maxZ) return false;
             bool roof = obj is Static st ? st.ItemData.IsRoof : obj is Multi m && m.ItemData.IsRoof;
-            return obj is Static or Multi && !(_noDrawRoofs && roof) && obj.TransparentTest(_world.Player.Z + 5);
+            return obj is Static or Multi && !(_noDrawRoofs && RenderRoofFacts.IsRoof(obj, roof)) && obj.TransparentTest(_world.Player.Z + 5);
         }
 
         private void CotGradientBeforeAlpha(GameObject obj, in StaticTiles data)
         {
             if (obj is not (Static or Multi)) return;
-            bool hidden = obj.Z >= _maxZ || _noDrawRoofs && data.IsRoof;
-            bool oldHidden = obj.Z >= _gradientMaxZ || _gradientHideRoofs && data.IsRoof;
+            bool hidden = obj.Z >= _maxZ || _noDrawRoofs && RenderRoofFacts.IsRoof(obj, data.IsRoof);
+            bool oldHidden = obj.Z >= _gradientMaxZ || _gradientHideRoofs && RenderRoofFacts.IsRoof(obj, data.IsRoof);
             if (_gradientWasActive && !oldHidden && hidden && obj.TransparentTest(_gradientPlayerZ5))
             {
                 // Seed only on entry; retained AlphaHue is the normal fade state, never a continuously updated Gradient.

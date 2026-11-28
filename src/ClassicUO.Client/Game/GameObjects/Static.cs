@@ -37,6 +37,7 @@ namespace ClassicUO.Game.GameObjects
         public int Index;
 #if CUO_DEVTOOLS
         internal int MapStaticOrdinal; // original map-block index for the independent Gradient checker
+        internal bool CotCreationCapabilityForCheck;
 #endif
 
 
@@ -86,6 +87,9 @@ namespace ClassicUO.Game.GameObjects
                 s._canBeTransparent = 0;
             }
 
+#if CUO_DEVTOOLS
+            global::ClassicUO.Rendering.Diagnostics.RenderRoofMetadataCheck.CaptureCreation(s);
+#endif
             return s;
         }
 
@@ -130,6 +134,9 @@ namespace ClassicUO.Game.GameObjects
             MapStaticOrdinal = 0;
 #endif
             _canBeTransparent = 0;
+#if CUO_DEVTOOLS
+            global::ClassicUO.Rendering.Diagnostics.RenderRoofMetadataCheck.ResetCreation(this);
+#endif
         }
     }
 }

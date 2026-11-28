@@ -11066,3 +11066,77 @@ Merge `8708a1860` on bg/integrate-t15a joins `51ef6ba7d` and `1d9ba181f`. Retain
 Sequential agentnice Release gates, tiering ON, 8 GiB cap and default parallelism: both client builds pass; full client developer 11513 / 0 failed / 16 existing skips, shipping 10392 / 0 / 16; both converters 393 / 0 / 1. Focused controls 41 pass; enabled item/phase checkers 92 pass. All 24 standalone comparisons have zero differences, including 994080 source-art records per variant and original fallback/motion/seated streams. T15a frozen differentials cover 22562 inputs per variant; all 76/75 T13a reviewer tests pass. Source and dependency pins match. No guard, assertion, skip, allowlist or write budget was weakened.
 
 Accepted costs: additional sparse item-presentation checks in light-source selection, unmeasured CPU; no new retained production fields, arrays or allocation mechanism. Warmed AllocationAssert passes; no live FrameStats/GC, timing, device/replay or default-on claim. No new measured perf opportunity. No clients, jobs, coordination/account locks, credentials, published-pack writes or push. Evidence: measure/integrate-t15a/; report: plans/vanilla-metadata/integrate-t15a-report.md.
+
+
+## 2026-11-28 - T12 roof and CoT semantic consumers
+
+Added default-off shared Static/Multi roof roles and independent CoT intervals,
+including guarded placement overrides/clears and explicit static roof-group
+connectivity. Player cutoffs, physical height/capability, fade steps, circle modes
+and raster/pass policy remain engine-owned. Sparse exceptions use the existing
+GPU view route; compact roof flags, settling and cached/uncached edge-light
+visibility share the same intent. Sorting integration is isolated in 04be7041b;
+core code/tests are 7d4137834. No schema, frozen resolver, gameplay or stock
+metadata/reference changes.
+
+Independent review found six Important integration gaps; all have functional RED
+regressions and passing fixes. The focused gate passed 548 tests; checker-enabled
+coverage passed 58. Release client builds passed in both variants. Complete client
+suites: developer 11,476 passed / 16 existing skips, shipping 10,352 / 16. Complete
+converter suites: 374 passed / 1 existing skip in each variant. No failures,
+exclusions, threshold/allowlist changes or new skips in the final matrix. Shared
+AllocationAssert ran with tiered compilation ON; no client, server, bench job,
+lock, credential, merge or push operations.
+
+Cost: a 64 KiB derived roof-array payload per built snapshot, a small decision
+owner/switch key, and extra walk/view work for sparse exceptions. CPU/frame and
+live allocation/GC costs remain unmeasured. Repeated immutable lookups are a perf
+opportunity, not an optimization claimed here. Replay T3/T4, native captures,
+content/default-on acceptance and a real live-multi template attachment remain
+pending; multi membership is never inferred. Evidence is in state queue
+measure/vmeta-t12/ and plans/vanilla-metadata/t12-report.md.
+
+
+## 2026-11-28 — Vanilla metadata T12: Fix round 1
+
+From af261575a on bg/vmeta-t12, addressed all three independent review findings.
+Roof-group connectivity now requires render_metadata plus enabled/admitted exact
+roof-instance facts. Authored roof roles precede the canonical diagonal seed
+mask; absent/clear fallback retains exactly 0x204. The independent CoT reference
+snapshots creation-tile capability for Static/Multi and keeps it through ordinary
+season changes; only an admitted authored seasonal replacement selects current-tile
+capability. Developer-only creation/reset hooks preserve Static recycler invariants.
+Production CoT caches and compatibility behavior are unchanged.
+
+Reviewer probes were ported into permanent tests. Original RED: four developer
+and two shipping failures, with eight passing controls in each variant. Expanded
+RED: 89 expected failures / 463 controls. The first full developer suite caught
+one missing diagnostic-field reset; the unchanged recycler invariant passed after
+the guarded reset hook, followed by the repeated complete suite.
+
+Both explicit Release client builds passed. Final focused roof/CoT/oracle gates:
+developer 1242 passed (roof checker enabled), shipping 766 passed.
+The 684 developer T12 cases and 420 shipping T12 cases cover all four actual
+render_metadata x render_group_metadata settings. Full ClassicUO.UnitTests:
+developer 12102 passed / 16 existing skips, shipping 10718 passed /
+16 existing skips, zero failures. AllocationAssert, release diagnostics guard,
+write-site budgets and existing oracle controls remain intact. Tiering ON, 8 GiB
+heap cap, default build/test parallelism; all builds/suites sequential.
+All eight focused canonical binary outputs (4,214,784 bytes each) match the
+reviewer's pre-T12 base bytes exactly. No thresholds, allowlists or skips changed.
+
+Code commits: b4cec7a45, 78e01a197, c4f2b129e.
+Diagnostics documentation is a separate devdocs commit. Evidence and exact
+commands, logs/TRX, hashes, differential and skip accounting are retained under
+state measure/vmeta-t12-fix1/; Fix round 1 is appended to the existing T12 report.
+
+Accepted cost: one developer-only bool per Static/Multi (one byte payload plus
+possible alignment, up to roughly eight bytes/object estimated), an allocation-free
+creation capability calculation/reset, the required resolver switch read in roof
+connectivity and an independent season-row scan in authored oracle checks. Shipping
+has no snapshot field or lifecycle hook cost. Frame costs remain unmeasured.
+Repeated immutable roof/CoT lookups and developer reference scans remain perf
+opportunities, supported by inspection only. No new production allocation/cache.
+No clients, servers, jobs, locks, credentials, merge or push. Native/replay pixels,
+live FrameStats/GC, quiet timing, content/default-on acceptance and live-multi
+attachment remain separate integration gates; converter suites were not rerun.
