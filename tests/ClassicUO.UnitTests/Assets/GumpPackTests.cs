@@ -346,9 +346,10 @@ namespace ClassicUO.UnitTests.Assets
 
                 // a 32-byte file claiming 16M slots: rejected from the length, before any slot array exists
                 File.WriteAllBytes(p, Header(RecordStore.MaxSlots, 0));
-                Action huge = () => RecordStore.Open(p, StoreConst.MagicGumps);
+                Action huge = null;
                 AllocationAssert.AtMost((1 << 20) - 1, () =>
                 {
+                    huge = () => RecordStore.Open(p, StoreConst.MagicGumps);
                     huge.Should().Throw<InvalidDataException>();
                 });
 

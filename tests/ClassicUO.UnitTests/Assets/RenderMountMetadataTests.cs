@@ -1,3 +1,4 @@
+using ClassicUO.UnitTests.TestSupport;
 using System;
 using System.IO;
 using System.Linq;
@@ -68,10 +69,12 @@ public sealed class RenderMountMetadataTests
         var r = new RenderFactResolver(Defaults(), enabled);
         var seat = new MountSeat(-27, false);
         for (int i = 0; i < 10000; i++) r.ResolveMount(0x3EB4, 0, seat);
-        long before = GC.GetAllocatedBytesForCurrentThread();
         int sum = 0;
-        for (int i = 0; i < 10000; i++) sum += r.ResolveMount(0x3EB4, 0, seat).RiderOffsetY;
-        long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+        long bytes = AllocationAssert.AtMost(0, () =>
+        {
+            sum = 0;
+            for (int i = 0; i < 10000; i++) sum += r.ResolveMount(0x3EB4, 0, seat).RiderOffsetY;
+        });
         Assert.Equal(-360000, sum);
         Assert.Equal(0, bytes);
     }

@@ -270,9 +270,10 @@ namespace ClassicUO.UnitTests.Assets
                 fs.SetLength(1L << 30); // 1 GiB: the header's sizes no longer match the file
             }
 
-            Action read = () => SpeechFile.Read(path);
+            Action read = null;
             AllocationAssert.AtMost((1 << 20) - 1, () =>
             {
+                read = () => SpeechFile.Read(path);
                 read.Should().Throw<InvalidDataException>();
             });
 

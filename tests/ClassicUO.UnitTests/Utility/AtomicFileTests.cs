@@ -73,12 +73,9 @@ namespace ClassicUO.UnitTests.Utility
                 File.WriteAllBytes(temp, data);
                 AtomicFile.Replace(temp, target, 0);
             }
-            // Keep all 64 replacements, each with its input recreated outside the window.
-            for (int i = 0; i < 64; i++)
-            {
-                AllocationAssert.Zero(() => AtomicFile.Replace(temp, target, 0),
-                    setup: () => File.WriteAllBytes(temp, data));
-            }
+            // Every judged batch aggregates all 64 replacement windows; recreation stays outside each one.
+            AllocationAssert.Zero(() => AtomicFile.Replace(temp, target, 0),
+                operationsPerBatch: 64, perCallSetup: () => File.WriteAllBytes(temp, data));
             File.ReadAllBytes(target).Should().Equal(data);
             File.Exists(temp).Should().BeFalse();
         }

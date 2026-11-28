@@ -1,3 +1,4 @@
+using ClassicUO.UnitTests.TestSupport;
 using System;
 using System.IO;
 using System.Reflection;
@@ -206,25 +207,27 @@ public sealed class RenderMetadataFallbackTests
                 Assert.Equal(count, extract.Count);
 
                 // Resident synthetic tables and atlas: all three consumers reuse their warmed buffers.
-                long allocated = GC.GetAllocatedBytesForCurrentThread();
-                for (int i = 0; i < 1000; i++)
+                AllocationAssert.Zero(() =>
                 {
-                    extract.Begin(in tables, 0, 0);
-                    extract.Select(entity, 600, 400, 812.25f);
-                    count = 0;
-                    foreach (ref readonly var sprite in extract.Selected)
+                    for (int i = 0; i < 1000; i++)
                     {
-                        LegacySpriteResolve.Resolve(atlas, in sprite, out _);
-                        GpuSpriteResolve.Resolve(in tables, in sprite, 0, 0, ref instances, ref count);
+                        extract.Begin(in tables, 0, 0);
+                        extract.Select(entity, 600, 400, 812.25f);
+                        count = 0;
+                        foreach (ref readonly var sprite in extract.Selected)
+                        {
+                            LegacySpriteResolve.Resolve(atlas, in sprite, out _);
+                            GpuSpriteResolve.Resolve(in tables, in sprite, 0, 0, ref instances, ref count);
+                        }
+                        extract.Begin(in tables, 0, 0);
+                        extract.Emit(entity, 600, 400, 812.25f);
                     }
-                    extract.Begin(in tables, 0, 0);
-                    extract.Emit(entity, 600, 400, 812.25f);
-                }
-                Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - allocated);
+                });
                 for (int i = 0; i < 1000; i++) world.Ecs.Animation.Update(world, mobile, entity);
-                allocated = GC.GetAllocatedBytesForCurrentThread();
-                for (int i = 0; i < 1000; i++) world.Ecs.Animation.Update(world, mobile, entity);
-                Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - allocated);
+                AllocationAssert.Zero(() =>
+                {
+                    for (int i = 0; i < 1000; i++) world.Ecs.Animation.Update(world, mobile, entity);
+                });
             }
 
             world.Writer.Equip(0x40001234, 43, Layer.Mount, mobile.Serial, 0, out _, out _);
