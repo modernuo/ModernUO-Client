@@ -360,6 +360,23 @@ Tests: `RenderItemJsonTests`, `RenderMetadataBuildTests`, and client-side `Rende
 
 `--export-render-metadata <directory>` exports `items.json`, `statics.json` and `seasons.json` without an install. `--render-metadata <directory>` supplies reviewed family inputs. `--only render-statics`, `--only render-seasons`, or a comma-separated selection of render-items/render-statics/render-seasons builds and verifies only those families without loading an install. All selected inputs/dependencies and the preserved manifest are validated before replacement. Other files and metadata descriptors are preserved. `--verify-only` checks inventory, schema, descriptors, dependencies, and supplied merged JSON against actual output. A custom input directory must contain each selected family's JSON. Full conversion writes both new families; verification admits their actual binary contents when no custom input is supplied.
 
+Static binary schema 2 adds eight optional `statics.json` fields. The JSON envelope remains `renderMetadata: 1`; JSON and binary versions are independent. Existing names and values retain their meanings. No defaults are seeded for these new facts:
+
+| JSON field | Value and meaning | Consumer |
+| --- | --- | --- |
+| `effectOrigin` | `[x,y]`: independent sprite origin in untrimmed pixel-center coordinates | T11 |
+| `effectPivot` | `[x,y]`: independent rotation pivot in untrimmed pixel-center coordinates | T11 |
+| `contactAlignment` | `[x,y]`: point on the effect aligned to resolved target contact, in untrimmed pixel-center coordinates | T11 |
+| `cotExtent` | `[minZ,maxZ]`: relative visual UO-Z interval for CoT; min <= max | T04/T12 |
+| `roofRole` | `none`, `roofComponent`, `cutoffCover` | T04/T12 |
+| `shadowCaster` | `default`, `never`, `classicSilhouette` | T04/T13b |
+| `shadowOrigin` | `[x,y]`: independent classic caster origin in untrimmed pixel-center coordinates | T04/T13b |
+| `phaseEligible` | boolean opt-in eligibility; no animation speed, phase or clock value | T04/T13a |
+
+All point and interval components are signed i16. Points use top-left origin, +X right/+Y down. The effect origin, rotation pivot and contact alignment are independent facts; absence of one never selects another. World/effect contexts never inherit from each other. `shadowOrigin` is independent of the physical clip origin, image center and light anchor. `cotExtent` is independent of `lightExtent` and Clips cover. These fields express authored visual intent only; consumers must preserve mounted state, step pacing, targeting and outgoing packets.
+
+Each name can appear in `clear` to remove an inherited override and select canonical drawn-art fallback. Explicit `[0,0]`, `false`, `none` and `default` remain present values. Unknown/duplicate keys, nulls, overlapping clear/value names and malformed/range-invalid values are refused. Example effect row: `{"graphic":"0x1234","context":"effect","effectOrigin":[12,9],"effectPivot":[7,4],"contactAlignment":[0,0],"clear":["shadowOrigin"]}`. Original-authored fields overlay first, drawn-authored fields second; equal identities overlay once. Schema-1 files and old-only JSON continue to compile/load unchanged. New fields/clear bits select static binary schema 2; see pack-format.md for the additive layout. This schema/tooling change adds no client consumer or checker; T04/T11/T12/T13 own integration behind the existing default-off `render_metadata` switch and contained diagnostics. Clip geometry/profiles and placement patches remain their separate families.
+
 Both new files use `{ "renderMetadata": 1, "kind": "statics" | "seasons", "records": [...] }` with optional `dependencies` in the existing metadata dependency format. Comments, trailing commas, decimal integers and `0x` IDs are supported. Unknown/duplicate properties and keys, nulls, invalid enums, oversized files/arrays, invalid ranges and conflicting clear/explicit values fail. Record order does not affect output. Shard input overrides only present fields over converter compatibility seeds. No JSON is shipped in the binary pack or read by drawing code.
 
 Static records have `graphic`, optional `context` (`world` by default, or independent `effect`), and sparse fields:
