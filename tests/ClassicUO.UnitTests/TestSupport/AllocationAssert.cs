@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: BSD-2-Clause
 using System;
+using System.Runtime;
 using System.Threading;
 using Xunit;
 
@@ -37,29 +38,33 @@ internal static class AllocationAssert
         ArgumentOutOfRangeException.ThrowIfNegative(pauseMilliseconds);
         ArgumentOutOfRangeException.ThrowIfLessThan(operationsPerBatch, 1);
 
-        // Settlement absorbs tiering/OSR, but cannot accept a recurring allocation regression:
-        // six additional whole batches are always judged, with at most one noisy batch allowed.
+        // Only JIT-quiet batches consume settlement or judgment slots. The shared retry
+        // budget bounds calling-thread JIT noise without accepting recurring allocations.
         var settledBytes = new long[attempts];
         var judgedBytes = new long[6];
+        int settleJitNoisy = 0, judgeJitNoisy = 0;
         int settled = 0;
         for (; settled < attempts; settled++)
         {
             if (settled != 0 && pauseMilliseconds != 0) Thread.Sleep(pauseMilliseconds);
-            settledBytes[settled] = Measure(ref state, batch, setup, operationsPerBatch, perCallSetup);
+            settledBytes[settled] = MeasureQuiet(ref state, batch, setup, operationsPerBatch, perCallSetup,
+                ref settleJitNoisy, ref judgeJitNoisy, pauseMilliseconds, judging: false);
             if (settledBytes[settled] <= maximumBytes) break;
         }
         if (settled == attempts)
         {
             Assert.Fail($"Allocation bound <= {maximumBytes} B failed to settle: " +
                 $"min={Minimum(settledBytes)} B, max={Maximum(settledBytes)} B, settle attempts used={attempts}/{attempts}, settle bytes=[{string.Join(", ", settledBytes)}]. " +
-                "Every measured batch exceeded the bound.");
+                "Every JIT-quiet measured batch exceeded the bound. " +
+                $"JIT-noisy batches: settle={settleJitNoisy}, judge={judgeJitNoisy}.");
         }
 
         int dirty = 0;
         long minimum = long.MaxValue;
         for (int round = 0; round < judgedBytes.Length; round++)
         {
-            long allocated = Measure(ref state, batch, setup, operationsPerBatch, perCallSetup);
+            long allocated = MeasureQuiet(ref state, batch, setup, operationsPerBatch, perCallSetup,
+                ref settleJitNoisy, ref judgeJitNoisy, pauseMilliseconds, judging: true);
             judgedBytes[round] = allocated;
             minimum = Math.Min(minimum, allocated);
             if (allocated > maximumBytes) dirty++;
@@ -69,15 +74,41 @@ internal static class AllocationAssert
             Assert.Fail(
             $"Allocation bound <= {maximumBytes} B failed: settle attempts used={settled + 1}/{attempts}, " +
             $"settle bytes=[{string.Join(", ", settledBytes.AsSpan(0, settled + 1).ToArray())}], " +
-            $"judged bytes=[{string.Join(", ", judgedBytes)}], exceeded={dirty}/6 (at most 1 allowed).");
+            $"judged bytes=[{string.Join(", ", judgedBytes)}], exceeded={dirty}/6 (at most 1 allowed). " +
+            $"JIT-noisy batches: settle={settleJitNoisy}, judge={judgeJitNoisy}.");
         }
         return minimum;
     }
 
-    private static long Measure<T>(ref T state, Batch<T> batch, Batch<T> setup, int operationsPerBatch,
+    private static long MeasureQuiet<T>(ref T state, Batch<T> batch, Batch<T> setup, int operationsPerBatch,
+        Batch<T> perCallSetup, ref int settleJitNoisy, ref int judgeJitNoisy, int pauseMilliseconds, bool judging)
+        where T : allows ref struct
+    {
+        while (true)
+        {
+            var measured = Measure(ref state, batch, setup, operationsPerBatch, perCallSetup);
+            if (!measured.JitNoisy) return measured.Bytes;
+            if (judging) judgeJitNoisy++;
+            else settleJitNoisy++;
+            if (settleJitNoisy + judgeJitNoisy > 40)
+            {
+                Assert.Fail($"JIT activity did not stop within 40 extra batch re-runs during " +
+                    $"{(judging ? "judgment" : "settlement")}. " +
+                    $"JIT-noisy batches: settle={settleJitNoisy}, judge={judgeJitNoisy}. " +
+                    "No allocation judgment can be made for JIT-noisy batches.");
+            }
+            // Keep the configured pause between retries as well as settlement attempts.
+            if (pauseMilliseconds != 0) Thread.Sleep(pauseMilliseconds);
+        }
+    }
+
+    private static (long Bytes, bool JitNoisy) Measure<T>(ref T state, Batch<T> batch, Batch<T> setup, int operationsPerBatch,
         Batch<T> perCallSetup) where T : allows ref struct
     {
         setup?.Invoke(ref state);
+        // JIT imports can allocate on the calling thread; background Tier1 compilation and
+        // other tests cannot contribute to this thread's allocation counter.
+        long compiledBefore = JitInfo.GetCompiledMethodCount(currentThread: true);
         long total = 0;
         for (int operation = 0; operation < operationsPerBatch; operation++)
         {
@@ -87,7 +118,7 @@ internal static class AllocationAssert
             batch(ref state);
             total += GC.GetAllocatedBytesForCurrentThread() - before;
         }
-        return total;
+        return (total, JitInfo.GetCompiledMethodCount(currentThread: true) != compiledBefore);
     }
 
     private static long Minimum(long[] bytes)
