@@ -685,6 +685,8 @@ camelCase JSON, read case-insensitively (`Uo.Pack.Manifest`):
 
 New asset conversions leave `sourcePath` empty. It is a legacy informational field, never a loading or content-binding input; local install/authoring paths must not be published. Older manifests can still be read. Metadata-only stages preserve unrelated manifest fields, so audit an older source manifest before publishing a derived pack.
 
+New body-choice records use hash-only provenance: `bodies.source` is `"sha256"` for an explicit authoring file and `bodies.sha256` is its SHA-256; built-in choices use `"default"` and an empty hash. The choices themselves remain in the record for animation verification and content rebinding. Authoring paths and file names are not published. Reading older body records remains supported; recording them again replaces their old path provenance with the portable marker.
+
 ## Ship profile
 
 `dotnet run -c Release --project tools/Uo.Converter -- --out <pack dir>` with no format flags writes exactly this (`--out` is required; there is no default output folder):

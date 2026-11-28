@@ -14,7 +14,7 @@ Uo.Converter --uo <uo-install> --out <pack-out> --body-choices bodies.json
 - The converter reads and checks the file before it clears or writes anything. A typo leaves the previous pack as it was.
 - `--body-choices` takes effect only when the animations are converted in that run (a full run, or `--only anims`). Otherwise the converter ignores it and prints a warning.
 - Changing the choices means rebuilding the animations: `--only anims --body-choices bodies.json`.
-- The pack's `manifest.json` records the choices under `bodies`: resolver policy, preset, `forceOldAnimations`, additions mode, sequences mode, remodel overrides, extras, the path of the file as given, and the file's SHA-256. `--verify-only` checks the pack against this record.
+- The pack's `manifest.json` records the choices under `bodies`: resolver policy, preset, `forceOldAnimations`, additions mode, sequences mode, remodel overrides, extras, and portable provenance. Explicit files use `source: "sha256"` with the file's SHA-256 in `sha256`; built-in choices use `source: "default"` with an empty hash. No authoring path or file name is published. `--verify-only` reconstructs choices from this record without reopening the authoring file; pose content rebinding uses the resolved body content.
 - A run that does not rebuild the animations (an `--only` run without `anims`, `--no-anims`, `--verify-only`) first checks that the pack's recorded choices are ones this converter understands. If not, it stops before writing anything. Rebuilding the animations replaces the record.
 
 ## File format
