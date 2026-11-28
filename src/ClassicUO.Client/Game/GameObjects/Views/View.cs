@@ -3,6 +3,7 @@
 using System;
 using System.Runtime.CompilerServices;
 using ClassicUO.Configuration;
+using ClassicUO.Game.Data;
 using ClassicUO.IO;
 using ClassicUO.Assets;
 using ClassicUO.Renderer;
@@ -182,9 +183,12 @@ namespace ClassicUO.Game.GameObjects
         /// (returned), its sprite and top left (<paramref name="left"/>, <paramref name="top"/>). light_occlusion's masks resolve
         /// statics and multi pieces through it, so a mask is the drawn sprite.</summary>
         internal static ushort StaticArt(ushort graphic, int x, int y, out SpriteInfo art, out int left, out int top)
+            => StaticArt(null, graphic, x, y, out art, out left, out top);
+
+        internal static ushort StaticArt(GameObject source, ushort graphic, int x, int y, out SpriteInfo art, out int left, out int top)
         {
             ref ArtEntry index = ref Client.Game.UO.FileManager.Arts.GetEntry(graphic + 0x4000);
-            ushort drawn = (ushort)(graphic + index.AnimOffset);
+            ushort drawn = (ushort)(graphic + (source == null ? index.AnimOffset : RenderAnimationPhase.For(source, graphic).Offset));
             art = Client.Game.UO.Arts.GetArt(drawn);
             left = x - ((art.UV.Width >> 1) - 22);
             top = y - (art.UV.Height - 44);
@@ -203,8 +207,12 @@ namespace ClassicUO.Game.GameObjects
             bool isWet = false,
             bool drawSprite = true
         )
+            => DrawStaticAnimated(null, batcher, graphic, x, y, hue, shadow, depth, isWet, drawSprite);
+
+        protected static void DrawStaticAnimated(GameObject source, UltimaBatcher2D batcher, ushort graphic,
+            int x, int y, Vector3 hue, bool shadow, float depth, bool isWet = false, bool drawSprite = true)
         {
-            ushort drawn = StaticArt(graphic, x, y, out SpriteInfo artInfo, out x, out y);
+            ushort drawn = StaticArt(source, graphic, x, y, out SpriteInfo artInfo, out x, out y);
 
             if (artInfo.Texture != null)
             {

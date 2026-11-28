@@ -240,7 +240,7 @@ internal sealed class EffectMobileFrame
             else
             {
                 ushort drawn = ClassicUO.Game.Data.StaticRenderFacts.Drawn(obj);
-                drawn = (ushort)(drawn + Client.Game.UO.FileManager.Arts.GetEntry(drawn + 0x4000).AnimOffset);
+                drawn = (ushort)(drawn + ClassicUO.Game.Data.RenderAnimationPhase.For(obj, drawn).Offset);
                 uint graphic = (uint)drawn + 0x4000;
                 if (graphic >= art.Length) continue;
                 ref readonly var sp = ref art[graphic];

@@ -472,8 +472,7 @@ namespace ClassicUO.Game.Scenes
             {
                 // Fallback source geometry uses the emitter's own art, even when its world sprite is a stump.
                 ushort g = src is Item srcItem ? srcItem.DisplayedGraphic : src.Graphic;
-                ref ArtEntry srcEntry = ref Client.Game.UO.FileManager.Arts.GetEntry(g + 0x4000);
-                uint srcDrawn = (uint)(g + srcEntry.AnimOffset);
+                uint srcDrawn = (uint)(g + RenderAnimationPhase.For(src, g).Offset);
                 SpriteInfo srcArt = Client.Game.UO.Arts.GetArt(srcDrawn);
                 Rectangle b = Client.Game.UO.Arts.GetRealArtBounds(srcDrawn);
 
@@ -794,7 +793,7 @@ namespace ClassicUO.Game.Scenes
                 cot = _loCot && StaticRenderFacts.CotAllowed(StaticRenderFacts.Original(o), graphic, !isTree && !data.IsFoliage) && o.TransparentTest(_loCotZ);
             }
 
-            ushort drawn = GameObject.StaticArt(graphic, ax, ay, out SpriteInfo art, out int x, out int y);
+            ushort drawn = GameObject.StaticArt(o, graphic, ax, ay, out SpriteInfo art, out int x, out int y);
 
             if (art.Texture == null || !SpriteHides(in t, ref data, drawn, art.UV.Width, art.UV.Height, x, y, o.X - l.SrcX, o.Y - l.SrcY, o.Z - l.SrcZ, StaticRenderFacts.For(o)))
             {

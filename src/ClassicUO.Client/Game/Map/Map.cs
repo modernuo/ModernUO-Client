@@ -776,7 +776,7 @@ namespace ClassicUO.Game.Map
 
                             case Static st:
                                 FirstSightArt.RequestFrames(st.Graphic);
-                                ready &= arts.RequestArt(st.Graphic) & FirstSightArt.RequestCurrentFrame(st.Graphic);
+                                ready &= arts.RequestArt(st.Graphic) & FirstSightArt.RequestCurrentFrame(st, st.Graphic);
 
                                 break;
                         }
