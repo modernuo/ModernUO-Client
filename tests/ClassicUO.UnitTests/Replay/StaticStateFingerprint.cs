@@ -25,6 +25,16 @@ internal sealed class StaticStateFingerprint
     private readonly Queue<MethodBase> _pending = new();
     private static readonly Dictionary<ushort, OpCode> Opcodes = typeof(OpCodes).GetFields(BindingFlags.Public | BindingFlags.Static)
         .Where(f => f.FieldType == typeof(OpCode)).Select(f => (OpCode)f.GetValue(null)).ToDictionary(o => unchecked((ushort)o.Value));
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<Type, (FieldInfo Field, string Name)[]> Members = new();
+
+    private static (FieldInfo Field, string Name)[] Fields(Type type) => Members.GetOrAdd(type, t =>
+    {
+        var fields = new List<(FieldInfo, string)>();
+        for (var owner = t; owner != null; owner = owner.BaseType)
+        foreach (var field in owner.GetFields(InstanceFields).OrderBy(f => f.Name, StringComparer.Ordinal))
+            fields.Add((field, owner.FullName + "." + field.Name));
+        return fields.ToArray();
+    });
 
     internal StaticStateFingerprint(params Assembly[] assemblies)
     {
@@ -55,6 +65,8 @@ internal sealed class StaticStateFingerprint
     {
         if (type == null) return;
         if (type.HasElementType) { AddType(type.GetElementType()); return; }
+        // __Canon is CoreCLR's shared-code placeholder, not a constructed managed static owner.
+        if (Canonical(type)) return;
         if (type.IsGenericType) foreach (var arg in type.GetGenericArguments()) AddType(arg);
         if (type.ContainsGenericParameters || !_assemblies.Contains(type.Assembly) || !_types.Add(type)) return;
         foreach (var field in type.GetFields(StaticFields | InstanceFields)) AddType(field.FieldType);
@@ -62,6 +74,9 @@ internal sealed class StaticStateFingerprint
         foreach (var method in type.GetConstructors(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance)) AddMethod(method);
         if (type.TypeInitializer != null) AddMethod(type.TypeInitializer);
     }
+
+    private static bool Canonical(Type type) => type.FullName == "System.__Canon" ||
+        type.IsGenericType && type.GetGenericArguments().Any(Canonical);
 
     private void AddMethod(MethodBase method)
     {
@@ -114,8 +129,14 @@ internal sealed class StaticStateFingerprint
         }
     }
 
+    private readonly int _thread = Environment.CurrentManagedThreadId;
+
     internal SortedDictionary<string, string> Capture()
     {
+        if (_thread != Environment.CurrentManagedThreadId)
+            throw new InvalidOperationException("Static inventory must stay on its mutation thread");
+        foreach (var type in RuntimeLoadedTypes.Capture()) AddType(type);
+        while (_pending.TryDequeue(out var method)) ScanBody(method);
         var snapshot = new SortedDictionary<string, string>(StringComparer.Ordinal);
         foreach (var type in _types.OrderBy(t => t.FullName, StringComparer.Ordinal).ToArray())
         foreach (var field in type.GetFields(StaticFields).OrderBy(f => f.Name, StringComparer.Ordinal))
@@ -128,7 +149,7 @@ internal sealed class StaticStateFingerprint
         return snapshot;
     }
 
-    internal static unsafe string Of(object value, bool literal = false)
+    internal static unsafe string Of(object value, bool literal = false, int nodeBudget = 20_000_000)
     {
         ulong hash = 14695981039346656037;
         void Mix(string text)
@@ -136,38 +157,54 @@ internal sealed class StaticStateFingerprint
             foreach (char c in text) { hash ^= c; hash *= 1099511628211; }
             hash ^= 0xFF; hash *= 1099511628211;
         }
-        void Walk(object obj, int depth)
+        var visited = new HashSet<object>(ReferenceEqualityComparer.Instance);
+        var pending = new Stack<(object Value, string Field)>();
+        pending.Push((value, "root"));
+        int nodes = 0;
+        while (pending.TryPop(out var entry))
         {
-            if (obj == null) { Mix("null"); return; }
+            if (++nodes > nodeBudget)
+                throw new InvalidOperationException($"Fingerprint node budget {nodeBudget} exceeded at {entry.Field}");
+            Mix(entry.Field);
+            object obj = entry.Value;
+            if (obj == null) { Mix("null"); continue; }
             var type = obj.GetType();
             Mix(type.FullName);
-            if (obj is Pointer) { Mix(((nuint)Pointer.Unbox(obj)).ToString("X16", CultureInfo.InvariantCulture)); return; }
+            if (obj is Pointer) { Mix(((nuint)Pointer.Unbox(obj)).ToString("X16", CultureInfo.InvariantCulture)); continue; }
             if (obj is string s)
             {
-                // Metadata constants have no object storage; reflection may materialize a new string per read.
+                // Only literal metadata strings have no stable object storage.
                 if (!literal) Mix(RuntimeHelpers.GetHashCode(s).ToString(CultureInfo.InvariantCulture));
-                Mix(s); return;
+                Mix(s); continue;
             }
-            if (obj is float f) { Mix(BitConverter.SingleToUInt32Bits(f).ToString("X8", CultureInfo.InvariantCulture)); return; }
-            if (obj is double d) { Mix(BitConverter.DoubleToUInt64Bits(d).ToString("X16", CultureInfo.InvariantCulture)); return; }
+            if (obj is float f) { Mix(BitConverter.SingleToUInt32Bits(f).ToString("X8", CultureInfo.InvariantCulture)); continue; }
+            if (obj is double d) { Mix(BitConverter.DoubleToUInt64Bits(d).ToString("X16", CultureInfo.InvariantCulture)); continue; }
             if (type.IsPrimitive || type.IsEnum || obj is decimal || obj is IntPtr || obj is UIntPtr)
-            { Mix(Convert.ToString(obj, CultureInfo.InvariantCulture)); return; }
-            if (!type.IsValueType) Mix(RuntimeHelpers.GetHashCode(obj).ToString(CultureInfo.InvariantCulture));
-            if (depth == 0) return;
-            if (obj is IEnumerable elements)
+            { Mix(Convert.ToString(obj, CultureInfo.InvariantCulture)); continue; }
+            if (!type.IsValueType)
+                Mix(RuntimeHelpers.GetHashCode(obj).ToString(CultureInfo.InvariantCulture));
+            if (!visited.Add(obj)) { Mix("visited"); continue; }
+            // AsyncLocal stores its value in ExecutionContext rather than an instance field.
+            if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(System.Threading.AsyncLocal<>))
+                pending.Push((type.GetProperty("Value").GetValue(obj), "AsyncLocal.Value"));
+            // Friflo stores default EntityScripts views in unused backing slots. They have no
+            // elements, but their enumerator dereferences null; every backing field is still walked.
+            IEnumerable elements = obj is Friflo.Engine.ECS.EntityScripts scripts && scripts.Equals(default(Friflo.Engine.ECS.EntityScripts))
+                ? Array.Empty<object>() : obj as IEnumerable;
+            if (elements != null)
             {
                 int count = 0;
-                foreach (object element in elements) { Walk(element, depth - 1); count++; }
+                foreach (object element in elements)
+                {
+                    if (nodes + pending.Count >= nodeBudget)
+                        throw new InvalidOperationException($"Fingerprint node budget {nodeBudget} exceeded enumerating {type.FullName}");
+                    pending.Push((element, "element:" + count++));
+                }
                 Mix("count=" + count);
             }
-            for (var owner = type; owner != null; owner = owner.BaseType)
-            foreach (var field in owner.GetFields(InstanceFields).OrderBy(f => f.Name, StringComparer.Ordinal))
-            {
-                Mix(owner.FullName + "." + field.Name);
-                Walk(field.GetValue(obj), depth - 1);
-            }
+            foreach (var field in Fields(type))
+                pending.Push((field.Field.GetValue(obj), field.Name));
         }
-        Walk(value, 3);
         return hash.ToString("X16", CultureInfo.InvariantCulture);
     }
 }

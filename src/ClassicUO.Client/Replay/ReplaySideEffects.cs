@@ -40,10 +40,12 @@ internal sealed class ReplaySideEffects : IDisposable
         if (maxOutgoing is < 1 or > 1048576 || maxOutgoingBytes is < 1 or > 67108864) throw new ArgumentOutOfRangeException();
         _maxEntries = maxOutgoing;
         _maxBytes = maxOutgoingBytes;
-        _bytes = BufferPool.Rent<byte>(maxOutgoingBytes);
-        _entries = BufferPool.Rent<AuditEntry>(maxOutgoing);
-        _gumps = BufferPool.Rent<ReplayGump>(256);
-        _positions = BufferPool.Rent<ReplayPosition>(1024);
+        // Audit remains readable after End. Owned storage cannot leave replay rentals outstanding
+        // at that boundary or become somebody else's scratch while consumers inspect the audit.
+        _bytes = new byte[maxOutgoingBytes];
+        _entries = new AuditEntry[maxOutgoing];
+        _gumps = new ReplayGump[256];
+        _positions = new ReplayPosition[1024];
     }
 
     internal void Send(ReadOnlySpan<byte> bytes)
@@ -234,10 +236,11 @@ internal sealed class ReplaySideEffects : IDisposable
 
     public void Dispose()
     {
-        BufferPool.Return(_bytes, true); _bytes = null;
-        BufferPool.Return(_entries, true); _entries = null;
-        BufferPool.Return(_gumps, true); _gumps = null;
-        BufferPool.Return(_positions); _positions = null;
+        if (_bytes != null) Array.Clear(_bytes);
+        _bytes = null;
+        _entries = null;
+        _gumps = null;
+        _positions = null;
     }
 }
 #endif

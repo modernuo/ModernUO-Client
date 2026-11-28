@@ -10,7 +10,8 @@ namespace Uo.Buffers;
 /// CLEANUP(release) Rent/return audit for the ST and large pools (CUO_POOL_AUDIT=1, devtools builds only), like
 /// ModernUO's DEBUG_ARRAYPOOL plus its thread audit: double return, return of an array the pool never rented, use of
 /// an ST pool from a thread that does not own it, and arrays still rented at shutdown (with the rent stack). Off: one
-/// static bool read per rent/return. The shared (ArrayPool.Shared) family is not tracked.
+/// static bool read per rent/return. Includes the small shared family through BufferPool; direct runtime pool callers
+/// are outside this facade's audit.
 /// </summary>
 public static class PoolAudit
 {
@@ -24,6 +25,7 @@ public static class PoolAudit
     private sealed class RentInfo
     {
         public bool Rented;
+        public long Generation;
         public string Stack;
     }
 
@@ -42,7 +44,7 @@ public static class PoolAudit
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static void OnRent(Array a)
     {
-        if (Enabled)
+        if (Enabled && a.Length != 0)
         {
             Rent(a);
         }
@@ -51,7 +53,7 @@ public static class PoolAudit
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static void OnReturn(Array a)
     {
-        if (Enabled)
+        if (Enabled && a.Length != 0)
         {
             Return(a);
         }
@@ -64,6 +66,7 @@ public static class PoolAudit
         lock (info)
         {
             info.Rented = true;
+            info.Generation++;
             info.Stack = new StackTrace(3, false).ToString();
         }
     }

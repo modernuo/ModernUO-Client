@@ -11,7 +11,6 @@ using ClassicUO.Game.Scenes;
 using ClassicUO.Network;
 using ClassicUO.Utility;
 using Uo.Replay;
-using Uo.Buffers;
 
 namespace ClassicUO.Replay;
 
@@ -98,7 +97,7 @@ internal sealed class ReplayOfflineHost : IDisposable
         InitialFacet = header.Bootstrap.Facet;
         _policy = policy;
         Effects = effects;
-        _callbacks = BufferPool.Rent<PendingCallback>(1024);
+        _callbacks = new PendingCallback[1024];
         Active = this;
         try
         {
@@ -297,6 +296,7 @@ internal sealed class ReplayOfflineHost : IDisposable
                 {
                     Attempt(() => _world?.Clear());
                     Attempt(() => Client.Game.SetScene(null));
+                    Attempt(() => _world?.ReleasePools());
                 }
                 if (_staticModels != null) Attempt(() => PacketHandlers.Handler.ResetReplayState());
                 if (_previousJournal != null) Attempt(() => JournalManager.SwapReplayEntries(_previousJournal));
@@ -315,6 +315,7 @@ internal sealed class ReplayOfflineHost : IDisposable
             finally
             {
                 Active = null;
+                _callbacks = null;
                 _ended = true;
             }
         }
@@ -327,15 +328,7 @@ internal sealed class ReplayOfflineHost : IDisposable
     {
         RequireThread();
         try { End(); }
-        finally
-        {
-            try { Effects?.Dispose(); }
-            finally
-            {
-                BufferPool.Return(_callbacks, true);
-                _callbacks = null;
-            }
-        }
+        finally { Effects?.Dispose(); }
     }
 }
 #endif
