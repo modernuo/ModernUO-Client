@@ -153,6 +153,39 @@ public sealed class RenderStaticClipTests : IDisposable
         Assert.Throws<System.IO.InvalidDataException>(()=>RenderClipSupport.Validate(invalid));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Furniture_footprint_changes_cap_columns_without_art_or_gameplay_height_changes(bool enabled)
+    {
+        Chunk.StaticTileData[42].Flags=TileFlag.Impassable;
+        var profiles=new RenderProfiles([new(7,footprint:[new(64,0),new(192,0),new(192,128),new(64,128)])]);
+        var metadata=new RenderMetadata(RenderMetadata.Empty,new RenderClips([new(42,RenderContext.World,
+            new(){Fields=ClipVisualFields.Profile,Profile=7})],profiles));
+        StaticClipResolver.ResolverForTests=new RenderFactResolver(metadata,enabled);
+        var world=new World(); var map=new TileMap(world,0,8,8); map.LoadEmptyChunkForTest(1,1);
+        map.GetChunk(11,10,false).AddGameObject(new Static(world){Graphic=42,X=11,Y=10,Z=0},3,2);
+        var scan=new MobileWallOrder.Scan(); MobileWallOrder.ScanAt(map,10,10,0,ref scan);
+        Assert.Equal(1,scan.Count);
+        Assert.Equal((short)(enabled?16:0),scan.Walls[0].Lo);
+        Assert.Equal((short)(enabled?39:44),scan.Walls[0].Hi);
+        Assert.Equal((byte)20,Chunk.StaticTileData[42].Height);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Open_door_beside_head_retains_side_exclusion_with_authored_faces(bool enabled)
+    {
+        Chunk.StaticTileData[42].Flags=TileFlag.Door|TileFlag.Impassable;
+        var metadata=Metadata(new RenderWallFace(new(256,0),new(256,256)),new RenderWallFace(new(0,256),new(256,256)));
+        StaticClipResolver.ResolverForTests=new RenderFactResolver(metadata,enabled);
+        var world=new World(); var map=new TileMap(world,0,8,8); map.LoadEmptyChunkForTest(1,1);
+        map.GetChunk(11,9,false).AddGameObject(new Static(world){Graphic=42,X=11,Y=9,Z=0},3,1);
+        var scan=new MobileWallOrder.Scan(); MobileWallOrder.ScanSides(map,10,10,0,0,0,0,false,ref scan);
+        Assert.Equal(0,scan.Count);
+    }
+
 #if CUO_DEVTOOLS
     [Fact]
     public void Checker_accepts_correct_geometry_and_detects_removed_authored_face()
