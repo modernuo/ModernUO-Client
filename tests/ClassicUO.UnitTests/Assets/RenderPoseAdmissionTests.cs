@@ -15,6 +15,7 @@ public class RenderPoseAdmissionTests
     [InlineData("valid")] [InlineData("body")] [InlineData("profile")]
     [InlineData("inventory")] [InlineData("capability")] [InlineData("schema")]
     [InlineData("descriptor")] [InlineData("duplicate")] [InlineData("seatedslices")] [InlineData("nullinventory")]
+    [InlineData("corpsefootprint")]
     public void Startup_admits_the_complete_pair_or_returns_the_same_empty_family(string mutation)
     {
         string root = Path.Combine(Path.GetTempPath(), "t06-admission-" + Guid.NewGuid());
@@ -32,10 +33,12 @@ public class RenderPoseAdmissionTests
             string page = PackConst.PagePath(Path.Combine(root, "anim"), 0);
             AtlasPage.Write(page, 256, 1, PixelFormat.Rgba8, MemoryMarshal.AsBytes(pixels.AsSpan()), false);
             var source = PackRenderPoseSource.FromPack(root, new ushort[] { 200 });
-            var profileSet = mutation == "seatedslices" ? new RenderProfiles(new[] { new RenderProfile(1, new[] { new RenderSlice(0, 0, 5, 4, 0, 0) }) }) : RenderProfiles.Empty;
+            var profileSet = mutation == "seatedslices" ? new RenderProfiles(new[] { new RenderProfile(1, new[] { new RenderSlice(0, 0, 5, 4, 0, 0) }) }) :
+                mutation == "corpsefootprint" ? new RenderProfiles(new[] { new RenderProfile(1, footprint: new[] { new RenderPoint(0, 0), new RenderPoint(256, 0), new RenderPoint(0, 256) }) }) : RenderProfiles.Empty;
             var profiles = RenderPoseFile.ProfilesTable(profileSet, new string('0', 64));
-            var poses = RenderPoseFile.PosesTable(new RenderPoses(new[] { new RenderPoseRecord(200, mutation == "seatedslices" ? PoseKind.Seated : PoseKind.Live, null, null, null, 0, null,
-                new PoseVisualFacts(PoseVisualFields.Ground | (mutation == "seatedslices" ? PoseVisualFields.SliceProfile : 0), 0, Ground: new RenderPoint(0, 0), SliceProfile: mutation == "seatedslices" ? 1U : 0)) }, profileSet), new string('0', 64),
+            var poses = RenderPoseFile.PosesTable(new RenderPoses(new[] { new RenderPoseRecord(200, mutation == "seatedslices" ? PoseKind.Seated : mutation == "corpsefootprint" ? PoseKind.Corpse : PoseKind.Live, null, null, null, 0, null,
+                new PoseVisualFacts(PoseVisualFields.Ground | (mutation == "seatedslices" ? PoseVisualFields.SliceProfile : mutation == "corpsefootprint" ? PoseVisualFields.FootprintProfile : 0), 0, Ground: new RenderPoint(0, 0), SliceProfile: mutation == "seatedslices" ? 1U : 0,
+                    FootprintProfile: mutation == "corpsefootprint" ? 1U : 0)) }, profileSet), new string('0', 64),
                 new[] { new RenderMetadataDependency(RenderDependencyKind.BodyContent, 200, source.BodyHash(200)),
                     new RenderMetadataDependency(RenderDependencyKind.Profiles, 0, RenderPoseFile.ProfileHash(profiles)) });
             var manifest = new Manifest();

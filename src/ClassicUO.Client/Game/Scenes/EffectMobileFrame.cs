@@ -296,6 +296,13 @@ internal sealed class EffectMobileFrame
             {
                 if (frames == null || s.Id >= frames.Length || s.SrcH <= 0) continue;
                 sp = frames[s.Id].Sprite;
+                if (s.SrcW > 0)
+                {
+                    var bounds = RenderProfileGeometry.VisibleBounds(in sp, s.X, s.Y - s.SrcY, s.Flipped, s.SrcX, s.SrcY, s.SrcW, s.SrcH);
+                    if (!bounds.IsEmpty)
+                        Add(ref _scenery, ref _sceneryCount, new EffectOrderPiece(bounds, s.Depth, s.ObjX, s.Rank, 0, 0));
+                    continue;
+                }
                 height = s.SrcH;
             }
             else
