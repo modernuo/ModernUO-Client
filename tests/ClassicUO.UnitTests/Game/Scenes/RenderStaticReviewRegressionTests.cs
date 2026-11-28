@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Reflection;
 using ClassicUO.Assets;
@@ -104,7 +105,7 @@ public sealed class RenderStaticReviewRegressionTests
         for (int g = 0; g < data.Length; g++)
             data[g] = new StaticTiles { Height = (byte)(g % 32), Flags = (g % 2 == 0 ? TileFlag.Impassable : 0) |
                 (g % 3 == 0 ? TileFlag.Foliage : 0) | (g % 5 == 0 ? TileFlag.LightSource : 0) | (g % 7 == 0 ? TileFlag.Wall : 0), Layer = (byte)(g % 256) };
-        StaticFilters.Load(fixture.Seam.Game.UO.FileManager.TileData);
+        using var filters = new SyntheticFilterSession(data);
         fixture.Metadata(new RenderMetadata([], Uo.Converter.RenderStaticSeed.Statics().Rows.ToArray(),
             Uo.Converter.RenderSeasonSeed.Seasons().Rows.ToArray()));
         var world = new World();
@@ -196,5 +197,37 @@ public sealed class RenderStaticReviewRegressionTests
         Assert.False(data[42].IsLight);
         Assert.Equal((ushort)42, held.Graphic);
         Assert.Equal(Layer.OneHanded, held.Layer);
+    }
+
+    private sealed class SyntheticFilterSession : IDisposable
+    {
+        private readonly STATIC_TILES_FILTER_FLAGS[] _active = (STATIC_TILES_FILTER_FLAGS[])typeof(StaticFilters)
+            .GetField("_filteredTiles", Private).GetValue(null);
+        private readonly STATIC_TILES_FILTER_FLAGS[] _saved;
+
+        internal SyntheticFilterSession(StaticTiles[] data)
+        {
+            string root = Path.Combine(Path.GetTempPath(), "t04-filter-" + Guid.NewGuid().ToString("N"));
+            var synthetic = new STATIC_TILES_FILTER_FLAGS[_active.Length];
+            try
+            {
+                StaticFilters.EnsureDefaultFiles(root, g => data[g].IsImpassable);
+                foreach (string row in File.ReadLines(Path.Combine(root, "cave.txt")))
+                    synthetic[ushort.Parse(row)] |= STATIC_TILES_FILTER_FLAGS.STFF_CAVE;
+                foreach (string row in File.ReadLines(Path.Combine(root, "vegetation.txt")))
+                    synthetic[ushort.Parse(row)] |= STATIC_TILES_FILTER_FLAGS.STFF_VEGETATION;
+                foreach (string row in File.ReadLines(Path.Combine(root, "tree.txt")))
+                {
+                    string[] parts = row.Split('=');
+                    synthetic[ushort.Parse(parts[0])] |= STATIC_TILES_FILTER_FLAGS.STFF_STUMP |
+                        (parts[1] == "0" ? 0 : STATIC_TILES_FILTER_FLAGS.STFF_STUMP_HATCHED);
+                }
+            }
+            finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+            _saved = (STATIC_TILES_FILTER_FLAGS[])_active.Clone();
+            synthetic.CopyTo(_active, 0);
+        }
+
+        public void Dispose() => _saved.CopyTo(_active, 0);
     }
 }
