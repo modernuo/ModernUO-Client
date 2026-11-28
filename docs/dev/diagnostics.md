@@ -2,6 +2,14 @@
 
 Checkers stay in the client source tree, close to the subsystem they observe. Test scenes, jobs, golden results and analysis can live in the private platform-tests repository; shipping code must not depend on that repository.
 
+`CUO_RENDER_CORPSE_CHECK=1` checks corpse ground transforms and complete source slice lists under the default-off
+`render_metadata` switch. The temporary checker lives in `Diagnostics/Rendering/RenderCorpseCheck.cs`; its independent
+reference arithmetic checks fallback strips as well as authored rectangles, mirrors, frame ordinals and depths. It logs
+bounded discrepancies with the corpse serial/key and periodic switch/check/mismatch totals. Retire it with the fallback
+corpse strip path after acceptance. It is absent from the `CuoDevTools=false` build. Numeric draw/pick/preparation checks
+do not substitute for device captures. Corpse physical footprint polygons currently refuse the whole pose family with a
+startup diagnostic until a physical occlusion consumer exists; rectangular slice coverage is a separate supported fact.
+
 ## Containment
 
 - Put new checkers in `src/<project>/Diagnostics/<Subsystem>/` (or the equivalent in an established project layout). Use one checker per file, around 300 lines or less. Split a large checker by responsibility rather than making the production hot path host its implementation.
