@@ -11032,3 +11032,32 @@ Sequential agentnice Release validation with tiering ON, default build/test para
 Accepted costs: EquipmentSlots is 952 bytes versus 904 (+48 bytes per record, about 0.46 MiB per 10,000 records excluding ECS capacity). Effective-capability selection misses replay the canonical branch; CPU cost is unmeasured. Warmed synthetic heap allocation checks are zero; no live FrameStats/GC/device/performance claim. Perf opportunities: measure duplicate canonical/visual queries in MobileAnimationSystem.Select; consider cold storage for canonical/overflow inputs under explicit ownership and lookup trade-offs.
 
 Evidence: cuo-poc-state `measure/vmeta-t15b-fix1/`; report append `plans/vanilla-metadata/t15b-report.md`, Fix round 1. Source/reference/binary pins, command/TRX receipts, initial failures and review are retained. Nodev probes and pins use bin/nodev outputs. Codec/converter sources unchanged; converter and runtime/device/performance acceptance were not rerun for this client-only fix. No clients/servers launched, jobs submitted, coordination/account locks, credentials, published-pack writes, merge or push.
+
+
+## 2026-11-28 - T12 roof and CoT semantic consumers
+
+Added default-off shared Static/Multi roof roles and independent CoT intervals,
+including guarded placement overrides/clears and explicit static roof-group
+connectivity. Player cutoffs, physical height/capability, fade steps, circle modes
+and raster/pass policy remain engine-owned. Sparse exceptions use the existing
+GPU view route; compact roof flags, settling and cached/uncached edge-light
+visibility share the same intent. Sorting integration is isolated in 04be7041b;
+core code/tests are 7d4137834. No schema, frozen resolver, gameplay or stock
+metadata/reference changes.
+
+Independent review found six Important integration gaps; all have functional RED
+regressions and passing fixes. The focused gate passed 548 tests; checker-enabled
+coverage passed 58. Release client builds passed in both variants. Complete client
+suites: developer 11,476 passed / 16 existing skips, shipping 10,352 / 16. Complete
+converter suites: 374 passed / 1 existing skip in each variant. No failures,
+exclusions, threshold/allowlist changes or new skips in the final matrix. Shared
+AllocationAssert ran with tiered compilation ON; no client, server, bench job,
+lock, credential, merge or push operations.
+
+Cost: a 64 KiB derived roof-array payload per built snapshot, a small decision
+owner/switch key, and extra walk/view work for sparse exceptions. CPU/frame and
+live allocation/GC costs remain unmeasured. Repeated immutable lookups are a perf
+opportunity, not an optimization claimed here. Replay T3/T4, native captures,
+content/default-on acceptance and a real live-multi template attachment remain
+pending; multi membership is never inferred. Evidence is in state queue
+measure/vmeta-t12/ and plans/vanilla-metadata/t12-report.md.
