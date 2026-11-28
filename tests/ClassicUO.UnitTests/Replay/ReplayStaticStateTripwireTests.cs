@@ -8,13 +8,14 @@ using System.Reflection;
 using Uo.Buffers;
 using ClassicUO.UnitTests.Network;
 using Xunit;
+using static ClassicUO.UnitTests.Replay.AllowedStaticChange.Kind;
 
 namespace ClassicUO.UnitTests.Replay;
 
 [Collection(nameof(SpanBuffersCollection))]
-public sealed class ReplayStaticStateTripwireTests
+public sealed partial class ReplayStaticStateTripwireTests
 {
-    [Fact]
+    [ReplayPoolAuditFact]
     public void StaticStateTripwire() => ReplayCpuProbe.Run(typeof(ReplayStaticStateTripwireTests), nameof(Probe));
 
     [Fact]
@@ -32,7 +33,7 @@ public sealed class ReplayStaticStateTripwireTests
         finally { graph[0][0][0][0] = old; }
     }
 
-    [Fact]
+    [ReplayPoolAuditFact]
     public void TripwireRejectsPreviousRentalCorruption() => ReplayCpuProbe.Run(typeof(ReplayStaticStateTripwireTests), nameof(ProbeRentalCorruption));
 
     [Fact]
@@ -80,24 +81,24 @@ public sealed class ReplayStaticStateTripwireTests
     }
 
     // Exact field names only. No namespace/type wildcards: every exception needs its own safety argument.
-    private static readonly Dictionary<string, string> Allowlist = BuildAllowlist();
+    private static readonly Dictionary<string, AllowedStaticChange> Allowlist = BuildAllowlist();
 
-    private static Dictionary<string, string> BuildAllowlist()
+    private static Dictionary<string, AllowedStaticChange> BuildAllowlist()
     {
-        var entries = new Dictionary<string, string>(StringComparer.Ordinal);
-        void Add(Type type, string why, params string[] fields)
+        var entries = new Dictionary<string, AllowedStaticChange>(StringComparer.Ordinal);
+        void Add(Type type, AllowedStaticChange.Kind predicate, string why, params string[] fields)
         {
-            foreach (string field in fields) entries.Add(type.Assembly.GetName().Name + ":" + type.FullName + "." + field, why);
+            foreach (string field in fields) entries.Add(type.Assembly.GetName().Name + ":" + type.FullName + "." + field, new AllowedStaticChange(type, field, predicate, why));
         }
         const string pool = "Allocator telemetry/free storage only. Every original outstanding rental retains identity/status/length/content; no new outstanding rentals; global/per-use accounting checked separately.";
-        Add(typeof(LargeBufferPool), pool, "AllocatedBytes", "Dropped", "HighWaterBytes", "Misses", "Rents", "Returns",
+        Add(typeof(LargeBufferPool), MonotonicCounter, "Cumulative allocator telemetry/high-water marks; never control rent/return decisions. See grep evidence.", "AllocatedBytes", "Dropped", "HighWaterBytes", "Misses", "Rents", "Returns",
             "_classMisses", "_useAllocated", "_useDropped", "_useMisses", "_useOutHigh", "_useRents");
-        Add(typeof(PoolAudit), "Weak rent history may grow; strongly held original outstanding rentals retain identity/status/length/content; new outstanding rentals and misuse counters fail.", "_rents");
-        Add(typeof(Gen2Epoch), "GC epoch is allocator trim telemetry, advanced by the finalizer after gen2; no session/model payload.", "_value");
-        Add(typeof(PoolStats), "Weak registry gains the explicitly listed per-thread pools; it owns no gameplay state or rented buffers.", "_stPools");
-        Add(typeof(ClassicUO.Utility.ZlibInflater), "Thread-local decoder scratch: every TryDecompress starts with Reset, so no previous stream is observable.", "_decoder");
+        Add(typeof(PoolAudit), RentalHistory, "Weak rent history may grow; strongly held original outstanding rentals retain identity/status/length/content; new outstanding rentals and misuse counters fail.", "_rents");
+        Add(typeof(Gen2Epoch), AllocatorEpoch, "Allocator trim signal: monotone and bounded by actual gen2 collection count; no gameplay payload.", "_value");
+        Add(typeof(PoolStats), AppendOnlyRegistry, "Weak registry gains the explicitly listed per-thread pools; it owns no gameplay state or rented buffers.", "_stPools");
+        Add(typeof(ClassicUO.Utility.ZlibInflater), ResetBeforeUse, "Thread-local decoder scratch: every TryDecompress starts with Reset, so no previous stream is observable.", "_decoder");
         const string function = "Compiler-generated cached stateless function; lazy delegate identity cannot affect live session values.";
-        Add(typeof(ClassicUO.Ecs.WorldMirror).GetNestedType("<>c", BindingFlags.NonPublic), function, "<>9__87_0");
+        Add(typeof(ClassicUO.Ecs.WorldMirror).GetNestedType("<>c", BindingFlags.NonPublic), LazyInitOnly, function, "<>9__87_0");
         var ecs = typeof(ClassicUO.Ecs.EcsRead).GetNestedType("Slot`1", BindingFlags.NonPublic);
         foreach (var component in new[]
         {
@@ -106,21 +107,21 @@ public sealed class ReplayStaticStateTripwireTests
             typeof(ClassicUO.Ecs.Flags), typeof(ClassicUO.Ecs.Graphic), typeof(ClassicUO.Ecs.Hue),
             typeof(ClassicUO.Ecs.ItemData), typeof(ClassicUO.Ecs.MobileClock), typeof(ClassicUO.Ecs.MobileTraits),
             typeof(ClassicUO.Ecs.Position), typeof(ClassicUO.Ecs.Steps)
-        }) Add(ecs.MakeGenericType(component), "Lazy component schema/heap index, determined only by the component type and process schema; ThreadStatic _found remains checked.", "Value");
+        }) Add(ecs.MakeGenericType(component), LazyInitOnly, "Only 0-to-schema StructIndex+1 initialization; every initialized index stays equal. ThreadStatic _found remains checked.", "Value");
         var replay = typeof(Uo.Replay.ReplayHeader).Assembly;
-        Add(replay.GetType("Uo.Replay.ReplayCanonicalJson+<>c", true), function, "<>9__4_0");
-        Add(replay.GetType("Uo.Replay.ReplayJsonContext+<>O", true), function, "<6>__ReplayPacketDefinitionCtorParamInit");
-        Add(replay.GetType("Uo.Replay.ReplayJsonContext+<>c", true), function,
+        Add(replay.GetType("Uo.Replay.ReplayCanonicalJson+<>c", true), LazyInitOnly, function, "<>9__4_0");
+        Add(replay.GetType("Uo.Replay.ReplayJsonContext+<>O", true), LazyInitOnly, function, "<6>__ReplayPacketDefinitionCtorParamInit");
+        Add(replay.GetType("Uo.Replay.ReplayJsonContext+<>c", true), LazyInitOnly, function,
             "<>9__133_0", "<>9__133_2", "<>9__134_0", "<>9__134_1", "<>9__134_2", "<>9__134_3",
             "<>9__134_4", "<>9__134_5", "<>9__134_6", "<>9__134_7", "<>9__134_8", "<>9__134_9", "<>9__134_10", "<>9__134_11");
-        Add(replay.GetType("Uo.Replay.ReplayJsonContext", true),
+        Add(replay.GetType("Uo.Replay.ReplayJsonContext", true), AppendOnlyJsonMetadata,
             "Generated JSON serialization/type metadata cache and immutable options; stateless accessors/constructors retain no header/world/session instance.", "<Default>k__BackingField");
-        Add(typeof(ClassicUO.Resources.ResGeneral), "Immutable localized string catalog cache; resourceCulture and all gameplay/UI values remain checked.", "resourceMan");
-        Add(typeof(ClassicUO.Resources.ResErrorMessages), "Immutable localized error string catalog cache; resourceCulture and all gameplay/UI values remain checked.", "resourceMan");
-        Add(typeof(ClassicUO.Utility.Cp1252).GetNestedType("<>c", BindingFlags.NonPublic), function, "<>9__13_0");
-        Add(typeof(ClassicUO.Game.Managers.CommandManager).GetNestedType("<>c", BindingFlags.NonPublic), function, "<>9__3_4");
-        Add(typeof(ClassicUO.Game.Scenes.GameScene).GetNestedType("<>c", BindingFlags.NonPublic), function, "<>9__431_0");
-        Add(typeof(ClassicUO.Replay.ReplayOfflineHost).GetNestedType("<>c", BindingFlags.NonPublic), function, "<>9__71_2", "<>9__71_4");
+        Add(typeof(ClassicUO.Resources.ResGeneral), LazyInitOnly, "Only null-to-expected catalog initialization; existing manager identity and all loaded catalog semantics stay fixed.", "resourceMan");
+        Add(typeof(ClassicUO.Resources.ResErrorMessages), LazyInitOnly, "Only null-to-expected error catalog initialization; existing manager identity and all loaded catalog semantics stay fixed.", "resourceMan");
+        Add(typeof(ClassicUO.Utility.Cp1252).GetNestedType("<>c", BindingFlags.NonPublic), LazyInitOnly, function, "<>9__13_0");
+        Add(typeof(ClassicUO.Game.Managers.CommandManager).GetNestedType("<>c", BindingFlags.NonPublic), LazyInitOnly, function, "<>9__3_4");
+        Add(typeof(ClassicUO.Game.Scenes.GameScene).GetNestedType("<>c", BindingFlags.NonPublic), LazyInitOnly, function, "<>9__431_0");
+        Add(typeof(ClassicUO.Replay.ReplayOfflineHost).GetNestedType("<>c", BindingFlags.NonPublic), LazyInitOnly, function, "<>9__71_2", "<>9__71_4");
         var client = typeof(ClassicUO.Client).Assembly;
         var types = new[]
         {
@@ -129,9 +130,9 @@ public sealed class ReplayStaticStateTripwireTests
         };
         foreach (var type in types)
         {
-            Add(typeof(STArrayPool<>).MakeGenericType(type), pool, "t_current");
+            Add(typeof(STArrayPool<>).MakeGenericType(type), ThreadPoolStorage, pool, "t_current");
             if (type != typeof(byte))
-                Add(typeof(PoolStats).GetNestedType("<>c__3`1", BindingFlags.NonPublic).MakeGenericType(type), function, "<>9__3_0");
+                Add(typeof(PoolStats).GetNestedType("<>c__3`1", BindingFlags.NonPublic).MakeGenericType(type), LazyInitOnly, function, "<>9__3_0");
         }
         return entries;
     }
@@ -165,6 +166,7 @@ public sealed class ReplayStaticStateTripwireTests
     {
         Assert.True(ClassicUO.FrameStats.On);
         Assert.True(PoolAudit.Enabled);
+        Assert.NotNull(typeof(BufferPool).GetMethod("RentAuditedShared", BindingFlags.Static | BindingFlags.NonPublic)); // Build the gate with -p:CuoReplayPoolAudit=true.
         using var runtime = new RuntimeSharedState();
         using var fixture = new ReplayOfflineHostTests();
         string[] assemblies = { "cuo", "ClassicUO.Renderer", "ClassicUO.Assets", "ClassicUO.Utility", "Uo.Render", "Uo.Buffers", "ClassicUO.Ecs", "ClassicUO.IO", "Uo.Pack", "Uo.Replay" };
@@ -173,6 +175,7 @@ public sealed class ReplayStaticStateTripwireTests
         // Resolve/initialize the inventory before Begin; there is deliberately no replay warm-up here.
         fingerprint.Capture();
         ClassicUO.Input.Mouse.CancelDoubleClick = false;
+        var allowedChecks = Allowlist.ToDictionary(p => p.Key, p => p.Value.Capture());
         var before = fingerprint.Capture();
         foreach (string assembly in assemblies)
             Assert.Contains(before.Keys, key => key.StartsWith(assembly + ":", StringComparison.Ordinal));
@@ -207,9 +210,15 @@ public sealed class ReplayStaticStateTripwireTests
         File.WriteAllLines(Path.Combine(root, "changes.txt"), changes);
         File.WriteAllLines(Path.Combine(root, "allowlist.tsv"), Allowlist.Select(p => p.Key + "\t" + p.Value));
         Console.WriteLine($"Static inventory: {before.Count} fields; changed: {changes.Length}");
-        foreach (string name in changes) Console.WriteLine(name + (Allowlist.TryGetValue(name, out string why) ? " ALLOWED: " + why : " UNEXPECTED"));
+        foreach (string name in changes) Console.WriteLine(name + (Allowlist.TryGetValue(name, out var why) ? " ALLOWED: " + why : " UNEXPECTED"));
         Assert.DoesNotContain(changes, name => !Allowlist.ContainsKey(name));
-        Assert.All(Allowlist, p => { Assert.True(before.ContainsKey(p.Key), "Stale allowlist entry: " + p.Key); Assert.False(string.IsNullOrWhiteSpace(p.Value)); });
+        Assert.All(Allowlist, p => { Assert.True(before.ContainsKey(p.Key), "Stale allowlist entry: " + p.Key); Assert.False(string.IsNullOrWhiteSpace(p.Value.ToString())); });
+        foreach (var check in allowedChecks)
+        {
+            try { check.Value(); }
+            catch (Exception ex) { throw new InvalidOperationException("Allowlist predicate failed: " + check.Key + " " + Allowlist[check.Key], ex); }
+        }
+        GC.KeepAlive(allowedChecks);
         Assert.Equal(rents, OutstandingRents(auditKeys));
         GC.KeepAlive(auditKeys);
         rentals.Verify();
