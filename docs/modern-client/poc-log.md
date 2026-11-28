@@ -10967,3 +10967,56 @@ Identical-source probes against original base 8fa237cb7 and each fixed binary: 2
 Accepted costs: one extra BodyRows value, estimated 16 bytes per extractor, plus a working-row copy and conditional seated-row updates. No new arrays/pools or per-frame allocation mechanism; warmed synthetic allocations are zero. CPU/device/live FrameStats/GC costs were not measured. No newly established performance opportunities. Existing T11 costs and converter shared-tiledata limitation remain as reported; converter, CURRENT-pack/device/replay/timing checks were not rerun for this focused fix.
 
 Evidence and exact commands, source/binary pins, logs/TRX and review: cuo-poc-state `measure/vmeta-t11-fix1/`. Detailed append: `plans/vanilla-metadata/t11-report.md`, Fix round 1. No clients, servers, jobs, coordination/account locks, credentials, merge, push or published-pack writes.
+
+
+
+## 2026-11-28 - Vanilla metadata T04: Fix round 1
+
+Rebased bg/vmeta-t04 from 4fb22f5ae onto wave/w1127 371b65f40. Resolved PackAssets composition so items/statics/seasons, poses and clips survive together; independent admission accepts the wave's static schema 2. Validated code head 3d124112a. The T06 static-bounds handoff is its own commit e125d19a6.
+
+Preserve the original creation-time CoT cache for OFF/absent-family objects; only authored seasonal replacements query current drawn capability. Edge items retain item-specific light-ID admission and the legacy field bypass. Compatibility seeds add explicit classification/tree policy on replacement targets, preserving old-list results and original authored conditional inheritance. Static/multi and ground-item light points use selected animation-frame geometry. LightEnabled reaches light-only and animated equipment extraction without changing canonical gameplay flags.
+
+Sequential Release gates through agentnice, tiering ON, 8 GiB heap cap and default xUnit parallelism: both client builds pass. Full client dev 11218 passed / 0 failed / 16 existing skips; nodev 10105 / 0 / 16. Focused metadata/tree/rainbow/depth/LightOcclusion/ChunkLight/ViewMargin dev 483 / 0 / 6, nodev 476 / 0 / 6. Full converter 345 / 0 / 1 in each variant. T04 allocation checks use shared AllocationAssert; no thresholds, exclusions, skips, allowlists or write budgets changed.
+
+Fresh reviewer probes cover all 65536 graphics through five seasons and static/multi/item/effect contexts. All 14 main/context comparisons have zero semantic differences; OFF/absent-family outputs are byte-identical to the reference. Seed main rows are byte-identical too; context comparison ignores only an undefined stump index when IsTree=false. Separate exhaustive live CoT/cache sweeps, loose 42-to-43 transitions, 0x0B1D light-ID 43, actual-frame points and graphic-42 equipment controls pass. Ten first-party probe dependency hashes per variant/reference match the intended assemblies; 1693 tracked source inputs remain stable through final gates.
+
+Retained RED evidence: 11 initial review/admission failures; two independent-review ON failures and one converter coverage failure; then the first full dev suite exposed the legacy field bypass (11216 pass / 2 fail / 16 skips). Correcting the exhaustive reference reproduces four failures before the final field fix. Final gates contain none. Setup compile errors are retained separately. No existing failure was hidden by changing expectations or parallelism.
+
+Accepted costs: defaults grow from 1472 to 1503 static rows, adding 1612 wire bytes and approximately 2108 retained row bytes per loaded owner (excluding headers/startup copies). Regenerate default tables to receive the correction; no published pack was rewritten. Active authored-season CoT queries and equipment metadata lookups add unmeasured CPU work. No new runtime fields/buffers or live allocation/frame, GC, timing or device-pixel acceptance is claimed. Perf opportunity: consider a separate admitted-season capability cache only if profiling justifies replacing the per-query lookup while retaining the base creation cache.
+
+Report append: cuo-poc-state/plans/vanilla-metadata/t04-report.md, "Fix round 1". Evidence and commands: cuo-poc-state/measure/vmeta-t04-fix1/. No clients, servers, jobs, bench/account locks, credentials, remote operations or published-pack writes.
+
+
+## 2026-11-28 - Vanilla metadata T04: Fix round 2
+
+Base 8b4c39bb7 on bg/vmeta-t04; code/tests 2e5c42482, format docs 49fac44d5. Applied the accepted runtime alternative from rereview finding 1: RenderStaticSeed no longer serializes compatibility classification/tree membership or its seasonal negative-membership closure. Existing StaticFilters.FilterFacts supplies drawn canonical membership, then normal original/drawn authored overrides and clears apply. Conditional inheritance and actual user fields remain intact; other seed fields are unchanged. No schema, codec, parser or runtime resolver change. Regenerate default static tables; old published packs remain immutable authored inputs.
+
+The converter reconstruction regression uses frozen pre-migration T03 rows plus seasons to reproduce the rejected 31 added rows / 52 changed targets, then asserts the entire remaining seed table, no empty rows and no generated class/tree fields. Before the fix it fails with 19 converter controls passing; after the fix all 20 pass. Existing all-graphic/five-season replacement and OFF/absent transition/cache sweeps and authored-policy controls remain unchanged.
+
+Fresh sequential Release validation through agentnice, tiering ON, 8 GiB heap cap and default build/test parallelism: both client builds pass. Focused dev 483 passed / 0 failed / 6 existing skips; nodev 476 / 0 / 6. Full client dev 11218 / 0 / 16; nodev 10105 / 0 / 16. Full converter 345 / 0 / 1 in each variant. All 14 reviewer main/context comparisons have zero semantic differences across 65536 graphics x five seasons, OFF/absent ON/default-seed ON. OFF/absent files are byte-identical to the retained original-review reference; seed context normalization ignores only undefined stump indices when tree=false. Fresh probe dependencies match all 20 first-party dev/shipping assembly hashes; 1548 tracked code/project/build inputs stayed unchanged. Read-only review found no issues. No thresholds, exclusions, skips, allowlists or write budgets changed.
+
+Defaults shrink from 1503 to 1198 rows, 78252 to 62392 wire bytes (-15860). At 68 bytes per runtime record, retained row storage drops by approximately 20740 bytes per owner, excluding headers/startup copies. No new runtime fields, arrays or per-frame work. No new accepted cost or perf opportunity established. No timing/device/FrameStats/GC or default-on acceptance claim.
+
+Evidence: cuo-poc-state/measure/vmeta-t04-fix2/. Report: cuo-poc-state/plans/vanilla-metadata/t04-report.md, "Fix round 2". Expected RED and scratch-helper setup issues are distinguished from final passing gates. Generated loose Data directories are preserved in evidence, not build outputs. No clients, servers, jobs, bench/account locks, credentials, remote operations, published-pack writes, merges or pushes.
+
+
+## 2026-11-28 - T04 integration with T11
+
+Merge 388ba6228 on bg/integrate-t04 joins 31f2811c4 and bg/vmeta-t04 4925468f8. Retained RenderStaticAdmission and the immutable RenderMetadata static table; removed T11's interim loader/property/resolver side table. Pose/clip composition preserves admitted families, schema-2 effect fields use the same source, and clips share the original-graphic accessor. Both conflicting log entries are retained.
+
+Light collection carries physical source, effect emitter and final authored-point intent through ordinary/diagnostic branches. Independent review exposed three combined-metadata gaps: seasonal chair provenance, static light points overwriting held pose anchors, and effect light points ignoring authored draw geometry. Nine RED assertions reproduced them; fixes pass the 53-case actual-collector/chair/clip gate, including warmed AllocationAssert controls. No thresholds, skips, assertions or write budgets changed.
+
+Final sequential Release gates through agentnice, tiering ON, 8 GiB cap and default parallelism: both client builds pass; full client dev 11329/0/16, shipping 10213/0/16; full converter 345/0/1 in each variant. Fresh T04 all-graphic/five-season matrices and T11 original fallback/motion/Rows plus 2125824 seated histories per variant have zero differences. All 1556 source inputs and ten production dependencies per probe/variant match their pins.
+
+Accepted costs: one effect-extractor boolean plus CLR padding, combined authored effect point rotation and a provenance lookup for authored chairs; no new arrays or per-frame allocation mechanism. Redundant static storage is removed; no memory/timing benefit is claimed. No new perf opportunity. No clients, jobs, locks, credentials, published-pack writes or push. Evidence: coordinator-state measure/integrate-t04/. Report: plans/vanilla-metadata/integrate-t04-report.md. Generated Data directories are retained in evidence.
+
+
+## 2026-11-28 — T04 integration Fix round 1
+
+Start 0e001eae6 on bg/integrate-t04; code e0a15886769bd7a9eb13ca119c70b5ee1c3decce. Restored exact 31f2811c4 source-art selection in CollectOccluders and EmitterLightPoint (Item.DisplayedGraphic, otherwise Graphic, then animation), retaining authored point/facing/extent overlays. Audited every added StaticRenderFacts.Drawn/Original call plus DrawnFrame/helper internals; only these two raw-source substitutions needed repair. Full dispositions are in coordinator-state measure/integrate-t04-fix1/audit.md.
+
+Reviewer 0x0C95 case: RED four failures/four controls per variant across both switch/stump policies; permanent point/collector tests GREEN. Expanded source/bounds/light-point differential: 994,080 records per variant across canonical light/wall/tree plus synthetic intersections, five seasons, switch/stump policies and both renderer scenery modes; pre-fix 906 differences per variant, fixed zero against 31f2811c4. Original stump probe and all prior T04/T11/projectile/seated matrices zero differences in both variants. Both client builds pass. Full unit suites developer11337/shipping10221 pass,16 existing skips each; converters345 pass,1 existing skip each. Sequential, tiering1,8GiB cap, full-path agentnice, default parallelism;1533 source inputs unchanged.
+
+Verification caveats retained: initial shipping full failed59 ReplaceWornItemsTests cases from shared OPL dictionary corruption; isolated73/73 and fresh full shipping pass on unchanged assemblies/default parallelism. First prior-matrix comparison reused canonical-data probe loose filters; fresh per-run working directories restore exact baseline outputs. Initial failure logs/TRX/names and pre-isolation comparisons retained. No assertion, exclusion, skip, guard, threshold, normalization or budget changes.
+
+Accepted costs: none newly added to production memory/allocation paths; no timing or memory-benefit claim. Perf opportunities: none newly established. No live pixels/FrameStats/GC claim. No clients, servers, jobs, bench/account locks, credentials, remote operations or published-pack writes. Evidence: coordinator-state measure/integrate-t04-fix1/. Report append: plans/vanilla-metadata/integrate-t04-report.md. Branch/worktree retained.

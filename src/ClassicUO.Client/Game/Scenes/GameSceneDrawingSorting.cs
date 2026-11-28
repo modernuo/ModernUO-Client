@@ -1,4 +1,4 @@
-﻿// SPDX-License-Identifier: BSD-2-Clause
+// SPDX-License-Identifier: BSD-2-Clause
 
 using System.Collections.Generic;
 using ClassicUO.Assets;
@@ -611,9 +611,9 @@ namespace ClassicUO.Game.Scenes
                 ProfileManager.CurrentProfile.ShadowsEnabled
                 && ProfileManager.CurrentProfile.ShadowsStatics
                 && (
-                    StaticFilters.IsTree(obj.Graphic, out _)
+                    StaticFilters.IsTree(StaticRenderFacts.Original(obj), obj.Graphic, out _)
                     || itemData.IsFoliage
-                    || StaticFilters.IsRock(obj.Graphic)
+                    || StaticFilters.IsRock(StaticRenderFacts.Original(obj), obj.Graphic)
                 );
 
             PushToRenderQueue(obj, isShadow, allowSelection);
@@ -1221,7 +1221,7 @@ namespace ClassicUO.Game.Scenes
                             // visual-due tracking: an animated static in the walk keeps the static animation clock due
                             _animatedArtInView |= itemData.IsAnimated;
 
-                            if (!IsFoliageVisibleAtSeason(ref itemData, _world.Season))
+                            if (!SeasonManager.IsVisible(Uo.Pack.GraphicKind.Static, staticc.OriginalGraphic, _world.Season, IsFoliageVisibleAtSeason(ref itemData, _world.Season)))
                             {
                                 continue;
                             }
@@ -1386,7 +1386,7 @@ namespace ClassicUO.Game.Scenes
                                 UpdateObjectHandles(item, useObjectHandles);
                             }
 
-                            if (!isMulti && !IsFoliageVisibleAtSeason(ref itemData, _world.Season))
+                            if (!isMulti && !SeasonManager.IsVisible(Uo.Pack.GraphicKind.Static, item.Graphic, _world.Season, IsFoliageVisibleAtSeason(ref itemData, _world.Season)))
                             {
                                 continue;
                             }

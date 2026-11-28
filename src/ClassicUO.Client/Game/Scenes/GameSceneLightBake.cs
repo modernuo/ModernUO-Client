@@ -65,7 +65,7 @@ namespace ClassicUO.Game.Scenes
                 ref FrameLights.Entry l = ref _frameLights[i];
                 ref readonly var lightInfo = ref Client.Game.UO.Lights.GetLight(l.ID);
 
-                if (lightInfo.Texture == null || l.Source == null || !SurfaceGlow(l.Source, l.ID, staticData))
+                if (lightInfo.Texture == null || l.Source == null || !SurfaceGlow(l.Source, l.ID, staticData, l.Facts))
                 {
                     continue;
                 }

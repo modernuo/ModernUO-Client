@@ -1,4 +1,4 @@
-﻿// SPDX-License-Identifier: BSD-2-Clause
+// SPDX-License-Identifier: BSD-2-Clause
 
 using ClassicUO.Game.Data;
 using ClassicUO.Game.Managers;
@@ -105,7 +105,8 @@ namespace ClassicUO.Game.GameObjects
         {
             SetGraphic(SeasonManager.GetSeasonGraphic(World.Season, OriginalGraphic));
             AllowedToDraw = CanBeDrawn(Graphic, playerIsGargoyle);
-            IsVegetation = StaticFilters.IsVegetation(Graphic);
+            AllowedToDraw &= SeasonManager.IsVisible(Uo.Pack.GraphicKind.Static, OriginalGraphic, World.Season, true);
+            IsVegetation = StaticFilters.IsVegetation(OriginalGraphic, Graphic);
         }
 
         public override void Destroy()

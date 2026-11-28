@@ -148,6 +148,11 @@ namespace ClassicUO.Game.Scenes
                 return false;
             }
 
+            if (occFacing == (FacingEast | FacingSouth))
+                return FacesAway(srcFacing, FacingEast, dx, dy) || FacesAway(srcFacing, FacingSouth, dx, dy);
+            if (srcFacing == (FacingEast | FacingSouth))
+                return FacesAway(FacingEast, occFacing, dx, dy) || FacesAway(FacingSouth, occFacing, dx, dy);
+
             return occFacing switch
             {
                 FacingEast => srcFacing == FacingEast ? dx > 0 : dx >= 0,

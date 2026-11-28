@@ -1,4 +1,4 @@
-﻿// SPDX-License-Identifier: BSD-2-Clause
+// SPDX-License-Identifier: BSD-2-Clause
 
 using System;
 using System.Runtime.CompilerServices;
@@ -95,7 +95,8 @@ namespace ClassicUO.Game.GameObjects
         public override void UpdateGraphicBySeason()
         {
             Graphic = SeasonManager.GetLandSeasonGraphic(World.Season, OriginalGraphic);
-            AllowedToDraw = IsDrawn(Client.Game.UO.FileManager.TileData.LandData, Graphic);
+            AllowedToDraw = IsDrawn(Client.Game.UO.FileManager.TileData.LandData, Graphic) &&
+                SeasonManager.IsVisible(Uo.Pack.GraphicKind.Land, OriginalGraphic, World.Season, true);
         }
 
         /// <summary>Whether a land graphic (after the season swap) is drawn: the pack's tiledata draw flag.</summary>

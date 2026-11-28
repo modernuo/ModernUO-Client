@@ -219,6 +219,8 @@ namespace ClassicUO.Game
 
         public int LightY { get; private set; }
 
+        internal bool AuthoredLightPoint { get; private set; }
+
         /// <summary>The view's Draw for one effect at screen position (<paramref name="posX"/>, <paramref name="posY"/>) with the
         /// render list's <paramref name="depth"/>. False = not drawn (the view's result).</summary>
         public bool Select(in EffectSpriteInput i, int posX, int posY, float depth)
@@ -227,6 +229,7 @@ namespace ClassicUO.Game
             HasLightning = false;
             MissingArt = false;
             Light = false;
+            AuthoredLightPoint = false;
 
             if (!i.Drawable)
             {
@@ -268,8 +271,11 @@ namespace ClassicUO.Game
                 if (!MissingArt && i.TileLight && i.Source != null)
                 {
                     Light = true;
-                    LightX = posX + 22;
-                    LightY = posY + 22;
+                    if (!AuthoredLightPoint)
+                    {
+                        LightX = posX + 22;
+                        LightY = posY + 22;
+                    }
                 }
 
                 return true;
@@ -294,8 +300,11 @@ namespace ClassicUO.Game
             if (!MissingArt && i.TileLight && i.Source != null)
             {
                 Light = true;
-                LightX = posX + 22;
-                LightY = posY + 22;
+                if (!AuthoredLightPoint)
+                {
+                    LightX = posX + 22;
+                    LightY = posY + 22;
+                }
             }
 
             return true;
@@ -327,6 +336,15 @@ namespace ClassicUO.Game
             bool authored = (facts.Fields & (StaticVisualFields.EffectOrigin | StaticVisualFields.EffectPivot | StaticVisualFields.ContactAlignment)) != 0;
             var top = authored ? RenderProfileGeometry.EffectTopLeft(new RenderPoint(x + 22, y + 22), ow, oh, rotation, in facts, input.ContactWeight, new RenderPoint(index.Width + 22, index.Height + 22))
                 : new RenderPoint(x - index.Width, y - index.Height);
+            AuthoredLightPoint = authored && facts.Has(StaticVisualFields.LightPoint);
+            if (AuthoredLightPoint)
+            {
+                // Effect points are pixel centers in the same rotated quad as the authored origin/pivot/contact.
+                float px = facts.LightPoint.X + .5f, py = facts.LightPoint.Y + .5f;
+                float sin = MathF.Sin(rotation), cos = MathF.Cos(rotation);
+                LightX = top.X + (int)MathF.Round(cos * px - sin * py - .5f);
+                LightY = top.Y + (int)MathF.Round(sin * px + cos * py - .5f);
+            }
 #if CUO_DEVTOOLS
             global::ClassicUO.Rendering.Diagnostics.RenderEffectAnchorCheck.Effect(resolver.Enabled, input.Graphic, graphic, top, new RenderPoint(x + 22, y + 22), ow, oh, rotation, facts, input.ContactWeight, authored);
 #endif

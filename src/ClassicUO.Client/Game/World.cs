@@ -1,4 +1,4 @@
-﻿// SPDX-License-Identifier: BSD-2-Clause
+// SPDX-License-Identifier: BSD-2-Clause
 
 using System.Collections.Generic;
 using System.Linq;
@@ -347,31 +347,7 @@ namespace ClassicUO.Game
 
         public void ChangeSeason(Season season, int music)
         {
-            Season = season;
-
-            foreach (Chunk chunk in Map.GetUsedChunks())
-            {
-                for (int x = 0; x < 8; x++)
-                {
-                    for (int y = 0; y < 8; y++)
-                    {
-                        // order does not matter (each object updates itself); the merged walk also reaches the index's objects
-                        TileReader reader = default;
-
-                        for (GameObject obj = chunk == null ? null : TileReader.Open(chunk, x << 3 | y, null, out reader); obj != null; obj = reader.Next())
-                        {
-                            obj.UpdateGraphicBySeason();
-                        }
-                    }
-                }
-
-                // mobile_wall_order: the new graphics' heights and art
-                chunk?.RebuildCaps();
-            }
-
-            // the season's graphics change the tiledata flags the max-Z decision reads, without touching the tile lists
-            Scenes.LightEmitters.InvalidateRows();
-            Map.InvalidateDecision();
+            UpdateSeasonGraphics(season);
 
             //TODO(deccer): refactor this out into _audioPlayer.PlayMusic(...)
             UOMusic currentMusic = Client.Game.Audio.GetCurrentMusic();

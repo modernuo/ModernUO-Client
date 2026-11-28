@@ -15,6 +15,7 @@ namespace ClassicUO.Game.Scenes
             public byte ID;
             public ushort Color;
             public bool IsHue;
+            public Uo.Pack.StaticVisualFacts Facts;
             public int DrawX,
                 DrawY;
 
@@ -336,7 +337,7 @@ namespace ClassicUO.Game.Scenes
                 if (!ReferenceEquals(a.Source, b.Source) || a.SourceLife != b.SourceLife || a.ID != b.ID || a.Color != b.Color ||
                     a.IsHue != b.IsHue || a.DrawX != b.DrawX || a.DrawY != b.DrawY || a.SrcX != b.SrcX || a.SrcY != b.SrcY ||
                     a.SrcZ != b.SrcZ || a.ShapeWidth != b.ShapeWidth || a.ShapeHeight != b.ShapeHeight ||
-                    a.Share != b.Share || _ranked && _priority[i] != other._priority[i]) return i;
+                    a.Facts != b.Facts || a.Share != b.Share || _ranked && _priority[i] != other._priority[i]) return i;
             }
             return -1;
         }
