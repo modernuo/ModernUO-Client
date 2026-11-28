@@ -128,3 +128,29 @@ Existing checkers have not been relocated in the conventions step. The external 
 `CUO_RENDER_CLIP_CHECK=1` enables the TEMPORARY checker in `ClassicUO.Client/Diagnostics/Rendering/RenderClipCheck.cs`. Its entire implementation and environment read compile only under `CUO_DEVTOOLS`. A one-line Conditional hook in the shared `StaticClipResolver` checks field selection/clear/context against an independent overlay reference and projects authored face endpoints with separate arithmetic. It logs the original/drawn graphic, `render_metadata` switch state and field mask for at most 16 mismatches, then prints five-second count summaries. Independent binary searches keep reference lookup bounded; the unchecked path allocates nothing.
 
 The checker observes the default-off `render_metadata` migration; the existing MobileWallOrder cache checker can additionally compare cached and full authored scans. Authored differences from heuristic art orientation/extent are intentional and are tested with separate fixtures. A quiet clip checker is not device pixel parity or proof of every cap/receiver rule. Retire it with the heuristic fallback after the metadata switch's proving period. Nodev diagnostics guard tests remain mandatory; no diagnostics allowlist entries are added.
+
+## Visual capability migration checker
+
+`CUO_RENDER_CAPABILITY_CHECK=1` enables the temporary checker in
+`ClassicUO.Client/Diagnostics/Rendering/RenderCapabilityCheck.cs`, wholly under
+`CUO_DEVTOOLS`. One-line Conditional hooks observe body kind, ghost remap, weapon
+class and saturated equipment direction evaluation under default-off `render_metadata`.
+Independent finite body/weapon references compare current selection with legacy
+choices. Logs include body, category, selected/legacy values, authored provenance
+and switch state; authored differences can be intentional. Direction overflow checks
+re-evaluate the shared layer data and independently project onto drawn slots.
+The overflow evaluator activates only for effective body/ghost/held-action facts on
+the look; absent, cleared or unrelated facts retain the base saturation fallback.
+Discrepancy logs are bounded to 16; five-second summaries count checks and mismatches.
+Retire the checker with the fallback after the switch's proving period. Nodev builds
+contain neither checker state nor environment reads. Unit mutation/allocation tests
+and numeric renderer/picker agreement do not substitute for actual device captures.
+
+The visual action adapter preserves canonical random-stream consumption across body
+remaps and added/removed mount draws. Mobile selection retains original gargoyle
+equipment bodies independently of visual slot admission and replays the canonical
+body, mount/seat and equipment branch before evaluating visual output. The shared
+stream, roll counter and roll tape retain only canonical selection effects; a separate
+visual selection generation also prevents caching random visual results. RNG-state,
+roll-count, idle-deadline and cache regressions cover removed equipment and body remaps,
+alongside warmed shared AllocationAssert checks in both switch states.

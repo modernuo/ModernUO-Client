@@ -485,3 +485,56 @@ Select this stage alone. It preserves other files and capabilities, checks prese
 Profile names refer to reviewed shared T05 profiles; numeric local profile IDs are also accepted. Canonical export uses names. Physical origin and face endpoints use signed 1/256-tile map axes; cover is a relative UO Z interval, not pixels. Missing fields retain original-authored intent before canonical fallback; explicit zero/empty and clear are distinct. Unknown properties, duplicate keys/properties, overlapping clear/present fields, missing profiles, invalid tuples and bounds refuse input. There are no placement, serial or atlas keys. Dependencies can be omitted for automatic binding or supplied as the exact current Profiles/0 dependency. The canonical digest includes the normalized dependency.
 
 See the clip schema section in pack-format.md for the current engine's narrower supported geometry. Unsupported data refuses compilation/session admission rather than becoming an approximate shape. No default vanilla clip corrections are seeded by T08. `render_metadata` remains default off, and the existing `mobile_wall_order` key-mode policy must be active for mobile caps. Both renderers consume the same resolved wall scan; no additional rendering pass or quality preset is enabled.
+
+### Visual body capabilities and weapon action classes
+
+Reviewed pose JSON additionally accepts `visualBodyKind` (`other`, `human`,
+`gargoyle`), `ghostTarget` (resolved body ID, including explicit zero), and
+`actionProfile` (stable profile name). Each has its own `clear` name. Profiles
+accept `weaponClass`: `none`, `idleTwoHanded`, `walkTwoHanded` or `twoHanded`.
+An action reference to a geometry-only profile is invalid. Unknown values,
+unbound ghost targets, conflicting clears and unused payloads are rejected.
+The JSON envelope remains `renderMetadata:1`; the compiler chooses binary schemas.
+
+These are visual facts. `human` admits humanoid drawing/equipment; `gargoyle` also
+uses the existing client-version gate for gargoyle drawing. Neither changes the
+mobile's gameplay human/race/dead properties. A ghost target replaces only the
+visual animation body. Weapon classes replace only the inherited AnimID class
+selection inside existing implicit action rules. Explicit server actions, canonical
+animation type/flags, group conversion, movement and animation timing retain their
+existing rules. Canonical action selection remains the timer's entry point; drawing
+and picking explicitly request visual selection.
+
+Pre-action classification consumes **body-wide Live defaults**, through
+`RenderPoses.ResolveBody`; it does not pretend that action/frame zero is a wildcard.
+Use those selectors for body kind, ghost target and action-profile selection.
+The ordinary `ResolvePose` hierarchy still overlays all typed fields by the existing
+body/action/direction/frame and clear rules. Equipment direction order remains in
+`layerrules.bin`; when direction-order interning saturates, the metadata path retains
+the full evaluator inputs and projects its direction result onto drawn slots.
+
+Empty pose/profile authoring templates remain available without an install. To
+export the finite inherited visual lists bound to a selected converted body set:
+
+```text
+Uo.Converter --export-render-visual-defaults <directory> --pack <pack> --bodies 400,401,402,403
+```
+
+The export writes `poses.json` and `profiles.json`, with actual source signatures,
+for known visual rows in the supplied finite set. Include remap targets in that set
+to export the corresponding bound ghost mapping. Generic range fallbacks are not
+expanded into a dense table. This exports compatibility facts, not inferred anatomy;
+normal reviewed pose/profile compilation and verification still apply.
+
+Visual remap callers also supply the original canonical body to action selection.
+When it differs, selection advances the shared random stream exactly as the canonical
+call would, computes the visual answer from the original state, then restores the
+canonical post-call state. Both selections' roll counters inhibit cache reuse.
+New mount/per-layer visual calls use an empty canonical baseline; a suppressed mount
+retains its canonical call's random effect. This prevents authored body capabilities
+from shifting later idle/timer randomness. No animation clock or timing rule is added.
+
+Per-layer picker/readiness selection is activated by effective T15b body/ghost or
+hand action-profile facts. An inherited gargoyle with no such facts retains the
+legacy parent-group fallback, including its existing limitations; the global switch
+alone does not change old-pack fallback choices.
