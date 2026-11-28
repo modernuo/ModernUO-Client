@@ -12,7 +12,7 @@ namespace ClassicUO.UnitTests.Assets;
 public class RenderPoseAdmissionTests
 {
     [Theory]
-    [InlineData("valid")] [InlineData("body")] [InlineData("profile")]
+    [InlineData("visual")] [InlineData("valid")] [InlineData("body")] [InlineData("profile")]
     [InlineData("inventory")] [InlineData("capability")] [InlineData("schema")]
     [InlineData("descriptor")] [InlineData("duplicate")] [InlineData("seatedslices")] [InlineData("nullinventory")]
     [InlineData("corpsefootprint")]
@@ -41,8 +41,8 @@ public class RenderPoseAdmissionTests
                 mutation == "corpsefootprint" ? new RenderProfiles(new[] { new RenderProfile(1, footprint: new[] { new RenderPoint(0, 0), new RenderPoint(256, 0), new RenderPoint(0, 256) }) }) : RenderProfiles.Empty;
             var profiles = RenderPoseFile.ProfilesTable(profileSet, new string('0', 64));
             var poses = RenderPoseFile.PosesTable(new RenderPoses(new[] { new RenderPoseRecord(200, (landmarks || mutation == "seatedslices") ? PoseKind.Seated : mutation == "corpsefootprint" ? PoseKind.Corpse : PoseKind.Live, null, null, null, 0, null,
-                new PoseVisualFacts(PoseVisualFields.Ground | (landmarks ? PoseVisualFields.LandmarkProfile : 0) | (mutation == "seatedslices" ? PoseVisualFields.SliceProfile : mutation == "corpsefootprint" ? PoseVisualFields.FootprintProfile : 0), 0, Ground: new RenderPoint(0, 0), SliceProfile: mutation == "seatedslices" ? 1U : 0,
-                    FootprintProfile: mutation == "corpsefootprint" ? 1U : 0, LandmarkProfile: landmarks ? 1U : 0)) }, profileSet), new string('0', 64),
+                new PoseVisualFacts(PoseVisualFields.Ground | (mutation == "visual" ? PoseVisualFields.VisualBodyKind : 0) | (landmarks ? PoseVisualFields.LandmarkProfile : 0) | (mutation == "seatedslices" ? PoseVisualFields.SliceProfile : mutation == "corpsefootprint" ? PoseVisualFields.FootprintProfile : 0), 0, Ground: new RenderPoint(0, 0), SliceProfile: mutation == "seatedslices" ? 1U : 0,
+                    FootprintProfile: mutation == "corpsefootprint" ? 1U : 0, LandmarkProfile: landmarks ? 1U : 0, VisualBodyKind: mutation == "visual" ? VisualBodyKind.Human : default)) }, profileSet), new string('0', 64),
                 new[] { new RenderMetadataDependency(RenderDependencyKind.BodyContent, 200, source.BodyHash(200)),
                     new RenderMetadataDependency(RenderDependencyKind.Profiles, 0, RenderPoseFile.ProfileHash(profiles)) });
             var manifest = new Manifest();
@@ -56,7 +56,7 @@ public class RenderPoseAdmissionTests
             if (mutation == "descriptor") manifest.RenderMetadata[0].SourceSetSha256 = new string('1', 64);
             if (mutation == "duplicate") manifest.RenderMetadata.Add(manifest.RenderMetadata[0]);
             var loaded = PackPoseMetadata.Load(root, manifest, out var reason);
-            if (mutation is "valid" or "seatedlandmarkvalid") { Assert.Null(reason); Assert.Single(loaded.Records.ToArray()); }
+            if (mutation is "valid" or "visual" or "seatedlandmarkvalid") { Assert.Null(reason); Assert.Single(loaded.Records.ToArray()); }
             else { Assert.NotNull(reason); Assert.Same(RenderPoses.Empty, loaded); }
 
             void Add(string path, RenderMetadataTable table)
@@ -65,7 +65,7 @@ public class RenderPoseAdmissionTests
                 string hash = Convert.ToHexStringLower(SHA256.HashData(data));
                 manifest.Files.Add(new ManifestFile { Path = path, Size = data.Length, Sha256 = hash });
                 manifest.RenderMetadata ??= new();
-                manifest.RenderMetadata.Add(new RenderMetadataDescriptor { Path = path, Schema = 1, Policy = 1, Sha256 = hash,
+                manifest.RenderMetadata.Add(new RenderMetadataDescriptor { Path = path, Schema = table.Schema, Policy = 1, Sha256 = hash,
                     SourceSetSha256 = table.SourceSetSha256, Dependencies = table.Dependencies.ToArray().ToList() });
             }
         }

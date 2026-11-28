@@ -48,7 +48,7 @@ public static class RenderPoseConvert
         {
             string hash = Convert.ToHexStringLower(SHA256.HashData(bytes));
             manifest.Files.Add(new() { Path = path, Size = bytes.Length, Sha256 = hash });
-            manifest.RenderMetadata.Add(new() { Path = path, Schema = 1, Policy = RenderMetadataFile.PolicyVersion,
+            manifest.RenderMetadata.Add(new() { Path = path, Schema = table.Schema, Policy = RenderMetadataFile.PolicyVersion,
                 SourceSetSha256 = table.SourceSetSha256, Sha256 = hash, Dependencies = table.Dependencies.ToArray().ToList() });
         }
     }

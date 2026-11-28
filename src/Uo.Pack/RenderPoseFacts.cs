@@ -1,18 +1,23 @@
 namespace Uo.Pack;
 
+public enum VisualBodyKind : byte { Other, Human, Gargoyle }
+[Flags]
+public enum WeaponActionClass : byte { None = 0, IdleTwoHanded = 1, WalkTwoHanded = 2, TwoHanded = 3 }
+
 [Flags]
 public enum PoseVisualFields : uint
 {
     None = 0, Ground = 1, RiderSeat = 2, LaunchMain = 4, LaunchOff = 8, Contact = 16,
     Light = 32, ShadowOrigin = 64, SliceProfile = 128, FootprintProfile = 256,
-    LandmarkProfile = 512, Invisible = 1024, All = 2047
+    LandmarkProfile = 512, Invisible = 1024, VisualBodyKind = 2048, GhostTarget = 4096, ActionProfile = 8192, All = 16383
 }
 
 public readonly record struct PoseVisualFacts(PoseVisualFields Fields, PoseVisualFields Clear,
     RenderPoint Ground = default, RenderPoint RiderSeat = default, RenderPoint LaunchMain = default,
     RenderPoint LaunchOff = default, RenderPoint Contact = default, RenderPoint Light = default,
     RenderPoint ShadowOrigin = default, uint SliceProfile = 0, uint FootprintProfile = 0,
-    uint LandmarkProfile = 0, bool Invisible = false, PoseVisualFields Mirrored = 0)
+    uint LandmarkProfile = 0, bool Invisible = false, PoseVisualFields Mirrored = 0,
+    VisualBodyKind VisualBodyKind = default, ushort GhostTarget = 0, uint ActionProfile = 0)
 {
     public RenderPoint Anchor(PoseVisualFields field) => field switch
     {
@@ -28,18 +33,21 @@ public readonly record struct PoseVisualFacts(PoseVisualFields Fields, PoseVisua
         var replace = patch.Fields | patch.Clear;
         var result = this with { Fields = (Fields & ~replace) | patch.Fields,
             Clear = (Clear & ~replace) | patch.Clear,
-            Mirrored = (Mirrored & ~replace) | (mirrored ? patch.Fields & ~PoseVisualFields.Invisible : 0) };
+            Mirrored = (Mirrored & ~replace) | (mirrored ? patch.Fields & (PoseVisualFields)1023 : 0) };
         for (int i = 0; i < 11; i++)
         {
             var f = (PoseVisualFields)(1U << i);
             if ((replace & f) != 0) result = result.Set(f, (patch.Fields & f) != 0 ? patch.AnchorOrDefault(f) : default,
                 (patch.Fields & f) != 0 ? patch.Profile(f) : 0, (patch.Fields & f) != 0 && patch.Invisible);
         }
+        if ((replace & PoseVisualFields.VisualBodyKind) != 0) result = result with { VisualBodyKind = (patch.Fields & PoseVisualFields.VisualBodyKind) != 0 ? patch.VisualBodyKind : default };
+        if ((replace & PoseVisualFields.GhostTarget) != 0) result = result with { GhostTarget = (patch.Fields & PoseVisualFields.GhostTarget) != 0 ? patch.GhostTarget : (ushort)0 };
+        if ((replace & PoseVisualFields.ActionProfile) != 0) result = result with { ActionProfile = (patch.Fields & PoseVisualFields.ActionProfile) != 0 ? patch.ActionProfile : 0 };
         return result;
     }
     private RenderPoint AnchorOrDefault(PoseVisualFields f) => (uint)f <= 64 ? Anchor(f) : default;
     public uint Profile(PoseVisualFields f) => f switch { PoseVisualFields.SliceProfile => SliceProfile,
-        PoseVisualFields.FootprintProfile => FootprintProfile, PoseVisualFields.LandmarkProfile => LandmarkProfile, _ => 0 };
+        PoseVisualFields.FootprintProfile => FootprintProfile, PoseVisualFields.LandmarkProfile => LandmarkProfile, PoseVisualFields.ActionProfile => ActionProfile, _ => 0 };
     public PoseVisualFacts Set(PoseVisualFields f, RenderPoint p = default, uint profile = 0, bool invisible = false) => f switch
     {
         PoseVisualFields.Ground => this with { Ground = p }, PoseVisualFields.RiderSeat => this with { RiderSeat = p },
@@ -47,7 +55,7 @@ public readonly record struct PoseVisualFacts(PoseVisualFields Fields, PoseVisua
         PoseVisualFields.Contact => this with { Contact = p }, PoseVisualFields.Light => this with { Light = p },
         PoseVisualFields.ShadowOrigin => this with { ShadowOrigin = p }, PoseVisualFields.SliceProfile => this with { SliceProfile = profile },
         PoseVisualFields.FootprintProfile => this with { FootprintProfile = profile }, PoseVisualFields.LandmarkProfile => this with { LandmarkProfile = profile },
-        PoseVisualFields.Invisible => this with { Invisible = invisible }, _ => throw new ArgumentOutOfRangeException(nameof(f))
+        PoseVisualFields.Invisible => this with { Invisible = invisible }, PoseVisualFields.ActionProfile => this with { ActionProfile = profile }, _ => throw new ArgumentOutOfRangeException(nameof(f))
     };
 }
 
@@ -92,6 +100,10 @@ public sealed class RenderPoses
                 }
             }
             if ((f.Fields & PoseVisualFields.Invisible) == 0 && f.Invisible) throw new InvalidDataException("render poses: unused invisible");
+            if (!Enum.IsDefined(f.VisualBodyKind) || (f.Fields & PoseVisualFields.VisualBodyKind) == 0 && f.VisualBodyKind != default ||
+                f.GhostTarget == AnimConst.NoBody || (f.Fields & PoseVisualFields.GhostTarget) == 0 && f.GhostTarget != 0 ||
+                ((f.Fields & PoseVisualFields.ActionProfile) != 0 ? f.ActionProfile == 0 || profiles.Find(f.ActionProfile)?.WeaponClass == null : f.ActionProfile != 0))
+                throw new InvalidDataException("render poses: visual capabilities/action reference");
             if (!_bodies.TryGetValue(r.Body, out var range)) range = (i, i);
             if (i > 0)
             {
@@ -115,6 +127,18 @@ public sealed class RenderPoses
         }
     }
     private static void RenderProfilesPoint(RenderPoint p) => RenderProfile.ValidatePoint(p);
+
+    public PoseVisualFacts ResolveBody(ushort body, PoseKind pose)
+    {
+        if (!_bodies.TryGetValue(body, out var range)) return default;
+        PoseVisualFacts result = default;
+        for (int i = range.Start; i < range.End; i++)
+        {
+            ref readonly var row = ref _records[i];
+            if (row.Pose == pose && row.Specificity == 0) result = result.Overlay(row.Facts, false);
+        }
+        return result;
+    }
 
     public PoseVisualFacts Resolve(in PoseKey key)
     {
