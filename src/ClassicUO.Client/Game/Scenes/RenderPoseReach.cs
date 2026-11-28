@@ -36,7 +36,9 @@ internal static class RenderPoseReach
                     shadow = Math.Max(shadow, side + (sp.OrigH - ty + 1) / 2);
                     up = Math.Max(up, -origin.Y - ty);
                     down = Math.Max(down, origin.Y + ty + h - 44);
-                    if (RenderProfileGeometry.CastsClassicShadow(facts.ShadowCaster, true))
+                    // Ground-only poses keep the original reach; default eligibility is not authored shadow geometry.
+                    if ((facts.Fields & (PoseVisualFields.ShadowCaster | PoseVisualFields.ShadowOrigin)) != 0
+                        && RenderProfileGeometry.CastsClassicShadow(facts.ShadowCaster, true))
                     {
                         var shadowTop = RenderProfileGeometry.ShadowTopLeft(in frame, new RenderPoint(22, 19), flip, in facts);
                         // Full silhouette is conservative for both source-parity settings and either facing.
