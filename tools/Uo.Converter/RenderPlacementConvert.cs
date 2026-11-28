@@ -22,6 +22,7 @@ public static class RenderPlacementConvert
             replacement.Add(RenderGroupFile.FileName, RenderMetadataFile.Encode(RenderGroupFile.Table(groups)));
         }
         else groups = ReadGroups(pack);
+        RenderEnclosureConvert.ValidateGroups(pack,manifest,groups);
 
         var source = new MapSource(pack, manifest);
         if (input != null && placementsStage)

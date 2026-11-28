@@ -48,7 +48,7 @@ internal static class PackPoseMetadata
                 var inventory = manifest.Files.Where(f => f?.Path == path).ToArray();
                 if (capabilities.Length != 1 || inventory.Length != 1) throw new InvalidDataException("pose capability/inventory missing or duplicate");
                 var d = capabilities[0]; var file = inventory[0];
-                if (d.Schema is not (1 or 2) || d.Policy != RenderMetadataFile.PolicyVersion) throw new InvalidDataException("unsupported pose schema/policy");
+                if ((family == RenderMetadataFamily.Profiles ? d.Schema is not (1 or 2 or 3) : d.Schema is not (1 or 2)) || d.Policy != RenderMetadataFile.PolicyVersion) throw new InvalidDataException("unsupported pose schema/policy");
                 using var stream = File.OpenRead(Path.Combine(root, path));
                 if (stream.Length != file.Size || stream.Length > RenderMetadataFile.MaxBytes) throw new InvalidDataException("pose length/cap");
                 var bytes = new byte[(int)stream.Length]; stream.ReadExactly(bytes);
