@@ -11061,3 +11061,48 @@ opportunity, not an optimization claimed here. Replay T3/T4, native captures,
 content/default-on acceptance and a real live-multi template attachment remain
 pending; multi membership is never inferred. Evidence is in state queue
 measure/vmeta-t12/ and plans/vanilla-metadata/t12-report.md.
+
+
+## 2026-11-28 — Vanilla metadata T12: Fix round 1
+
+From af261575a on bg/vmeta-t12, addressed all three independent review findings.
+Roof-group connectivity now requires render_metadata plus enabled/admitted exact
+roof-instance facts. Authored roof roles precede the canonical diagonal seed
+mask; absent/clear fallback retains exactly 0x204. The independent CoT reference
+snapshots creation-tile capability for Static/Multi and keeps it through ordinary
+season changes; only an admitted authored seasonal replacement selects current-tile
+capability. Developer-only creation/reset hooks preserve Static recycler invariants.
+Production CoT caches and compatibility behavior are unchanged.
+
+Reviewer probes were ported into permanent tests. Original RED: four developer
+and two shipping failures, with eight passing controls in each variant. Expanded
+RED: 89 expected failures / 463 controls. The first full developer suite caught
+one missing diagnostic-field reset; the unchanged recycler invariant passed after
+the guarded reset hook, followed by the repeated complete suite.
+
+Both explicit Release client builds passed. Final focused roof/CoT/oracle gates:
+developer 1242 passed (roof checker enabled), shipping 766 passed.
+The 684 developer T12 cases and 420 shipping T12 cases cover all four actual
+render_metadata x render_group_metadata settings. Full ClassicUO.UnitTests:
+developer 12102 passed / 16 existing skips, shipping 10718 passed /
+16 existing skips, zero failures. AllocationAssert, release diagnostics guard,
+write-site budgets and existing oracle controls remain intact. Tiering ON, 8 GiB
+heap cap, default build/test parallelism; all builds/suites sequential.
+All eight focused canonical binary outputs (4,214,784 bytes each) match the
+reviewer's pre-T12 base bytes exactly. No thresholds, allowlists or skips changed.
+
+Code commits: b4cec7a45, 78e01a197, c4f2b129e.
+Diagnostics documentation is a separate devdocs commit. Evidence and exact
+commands, logs/TRX, hashes, differential and skip accounting are retained under
+state measure/vmeta-t12-fix1/; Fix round 1 is appended to the existing T12 report.
+
+Accepted cost: one developer-only bool per Static/Multi (one byte payload plus
+possible alignment, up to roughly eight bytes/object estimated), an allocation-free
+creation capability calculation/reset, the required resolver switch read in roof
+connectivity and an independent season-row scan in authored oracle checks. Shipping
+has no snapshot field or lifecycle hook cost. Frame costs remain unmeasured.
+Repeated immutable roof/CoT lookups and developer reference scans remain perf
+opportunities, supported by inspection only. No new production allocation/cache.
+No clients, servers, jobs, locks, credentials, merge or push. Native/replay pixels,
+live FrameStats/GC, quiet timing, content/default-on acceptance and live-multi
+attachment remain separate integration gates; converter suites were not rerun.
