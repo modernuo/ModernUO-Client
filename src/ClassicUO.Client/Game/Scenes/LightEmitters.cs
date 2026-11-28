@@ -171,7 +171,11 @@ namespace ClassicUO.Game.Scenes
         {
             var facts = StaticRenderFacts.For(obj);
             if (!(facts.Has(StaticVisualFields.LightEnabled) ? facts.LightEnabled : canonical)) return false;
-            if (!facts.Has(StaticVisualFields.LightShape) && obj is Item) return ItemDrawsNow(index);
+            if (!facts.Has(StaticVisualFields.LightShape) && obj is Item item)
+            {
+                ushort displayed = item.DisplayedGraphic;
+                return displayed is >= 0x3E02 and <= 0x3E0B or >= 0x3914 and <= 0x3929 || ItemDrawsNow(index);
+            }
             int shape = facts.Has(StaticVisualFields.LightShape) ? facts.LightShape : ShapeOf(obj.Graphic, index, ColoredNow);
             return HasShape(shape);
         }

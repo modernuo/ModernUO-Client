@@ -64,7 +64,8 @@ public sealed class RenderStaticOffPathSweepTests
                     if (s.Graphic != drawn || s.TransparentTest(5) != cot) transitions++;
                     if (m.Graphic != drawn || m.TransparentTest(5) != cot) transitions++;
                     ushort displayed = item.DisplayedGraphicOf(g);
-                    bool canonical = data[g].IsLight || displayed is >= 0x3E02 and <= 0x3E0B or >= 0x3914 and <= 0x3929;
+                    bool field = displayed is >= 0x3E02 and <= 0x3E0B or >= 0x3914 and <= 0x3929;
+                    bool canonical = data[g].IsLight || field;
                     bool retained = canonical && !item.IsMulti && !item.IsCorpse;
                     LightEmitters.InvalidateRows();
                     Assert.True(cache.Refresh(chunk, data));
@@ -72,7 +73,7 @@ public sealed class RenderStaticOffPathSweepTests
                     for (int colored = 0; colored < 2; colored++)
                     {
                         ProfileManager.CurrentProfile.UseColoredLights = colored != 0;
-                        bool expected = canonical && LightEmitters.ItemDrawsNow(item.LightID);
+                        bool expected = data[g].IsLight && LightEmitters.ItemDrawsNow(item.LightID) || field;
                         if (LightEmitters.DrawsNow(item, item.LightID, canonical) != expected) admission++;
                         if (retained && cache.Count == 1 && cache.DrawsNow(0) != expected) admission++;
                     }

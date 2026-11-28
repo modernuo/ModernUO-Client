@@ -143,6 +143,12 @@ public sealed class RenderStaticIntegrationTests
     {
         using var fixture = new Session(enabled);
         var s = Static.Create(new World(), 42, 0, 0);
+        var item = s.World.GetOrCreateItem(0x40001000);
+        s.World.Ecs.CommitItem(item, new ItemState
+            { Serial = item.Serial, Graphic = 46, Container = 0xFFFFFFFF });
+        var field = s.World.GetOrCreateItem(0x40001001);
+        s.World.Ecs.CommitItem(field, new ItemState
+            { Serial = field.Serial, Graphic = 0x3914, Container = 0xFFFFFFFF });
         int sink = 0;
         void Batch()
         {
@@ -152,6 +158,8 @@ public sealed class RenderStaticIntegrationTests
                 sink += SeasonManager.GetSeasonGraphic(Season.Winter, 42);
                 sink += LightEmitters.EnabledFor(s, false) ? 1 : 0;
                 sink += LightEmitters.ShapeOf(42, 9, true);
+                sink += LightEmitters.DrawsNow(item, 9, true) ? 1 : 0;
+                sink += LightEmitters.DrawsNow(field, 99, true) ? 1 : 0;
             }
         }
         for (int i = 0; i < 10; i++) Batch();
