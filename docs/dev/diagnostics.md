@@ -10,6 +10,23 @@ corpse strip path after acceptance. It is absent from the `CuoDevTools=false` bu
 do not substitute for device captures. Corpse physical footprint polygons currently refuse the whole pose family with a
 startup diagnostic until a physical occlusion consumer exists; rectangular slice coverage is a separate supported fact.
 
+`CUO_RENDER_EFFECT_ANCHOR_CHECK=1` checks the default-off `render_metadata` effect origin, rotation pivot,
+contact alignment and seated landmark consumer. The temporary checker is contained in
+`Diagnostics/Rendering/RenderEffectAnchorCheck.cs`; it uses independent scalar reference arithmetic,
+bounded keyed mismatch logs and periodic switch/check/mismatch totals. Explicit effect points are pixel centers;
+rotation converts them to the quad-edge coordinate system. The OFF/absent path retains signed legacy art offsets.
+Held-light requests carry an authored-point flag through both renderer caches so the scene skips its old facing
+correction. Launch/contact snapshots follow the actual presented look, including a held pose or a suppressed first
+sight, and do not alter canonical flight timing, target identity or gameplay state. Retire this checker with these
+fallback consumers after acceptance. It is absent from `CuoDevTools=false` builds.
+
+Selected chair graphics stay with each visual cache, including held looks, so chair-only metadata also works without
+a pose table. Seated anchors use the drawn direction while physical facing remains unchanged.
+
+The seated consumer supports three vertical (X=0), increasing waist/knees/feet breakpoints within every bound frame.
+Unsupported profiles refuse the whole pose family at startup. Seated slice profiles and physical corpse polygons
+retain their existing admission refusals. Numeric geometry and checker results do not substitute for device captures.
+
 ## Containment
 
 - Put new checkers in `src/<project>/Diagnostics/<Subsystem>/` (or the equivalent in an established project layout). Use one checker per file, around 300 lines or less. Split a large checker by responsibility rather than making the production hot path host its implementation.

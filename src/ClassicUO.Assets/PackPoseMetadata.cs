@@ -29,6 +29,17 @@ internal static class PackPoseMetadata
                 if (row.Pose == PoseKind.Corpse && (row.Facts.Fields & PoseVisualFields.FootprintProfile) != 0)
                     throw new InvalidDataException("corpse footprint profiles require a physical occlusion consumer; pose family disabled");
             }
+            foreach (var key in source.Keys)
+            {
+                var seated = key with { Pose = PoseKind.Seated };
+                var facts = admitted.Resolve(in seated);
+                if ((facts.Fields & PoseVisualFields.LandmarkProfile) == 0) continue;
+                var points = admitted.Profiles.Find(facts.LandmarkProfile).Landmarks;
+                var frame = source.Frame(seated);
+                if (points.Length != 3 || points[0].X != 0 || points[1].X != 0 || points[2].X != 0 ||
+                    points[0].Y < 0 || points[2].Y > frame.Height)
+                    throw new InvalidDataException("unsupported seated landmarks: require three vertical waist/knees/feet breakpoints within every drawn frame; pose family disabled");
+            }
             return admitted;
 
             RenderMetadataTable Read(string path, RenderMetadataFamily family, uint stride)

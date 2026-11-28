@@ -3,6 +3,7 @@
 using System;
 using Microsoft.Xna.Framework;
 using Uo.Render;
+using Uo.Pack;
 
 namespace ClassicUO.Game
 {
@@ -22,7 +23,8 @@ namespace ClassicUO.Game
         /// <summary>The seated body's waist and knee rows, carried from the body layer to its equipment (MobileView's statics).</summary>
         public struct BodyRows
         {
-            public int WaistY, KneesY;
+            public int WaistY, KneesY, FeetY;
+            public bool Authored;
         }
 
         /// <summary>
@@ -120,6 +122,29 @@ namespace ClassicUO.Game
             }
 
             return mod;
+        }
+
+        internal static Vector3 Mod(ref BodyRows rows, int y, int height, bool isItem, bool isHuman, RenderProfile landmarks)
+        {
+            if (!isItem) rows.Authored = false;
+            if (landmarks != null && landmarks.Landmarks.Length == 3 && height > 0)
+            {
+                var points = landmarks.Landmarks;
+                if (points[0].Y >= 0 && points[2].Y <= height)
+                {
+                    if (isItem) return new Vector3(points[0].Y / (float)height, points[1].Y / (float)height, points[2].Y / (float)height);
+                    rows.WaistY = y + points[0].Y;
+                    rows.KneesY = y + points[1].Y;
+                    rows.FeetY = y + points[2].Y;
+                    rows.Authored = true;
+                }
+            }
+            else if (!isItem) rows.Authored = false;
+            if (rows.Authored && height > 0)
+                return new Vector3(Math.Clamp((rows.WaistY - y) / (float)height, 0, 1),
+                    Math.Clamp((rows.KneesY - y) / (float)height, 0, 1),
+                    Math.Clamp((rows.FeetY - y) / (float)height, 0, 1));
+            return Mod(ref rows, y, height, isItem, isHuman);
         }
 
         /// <summary>

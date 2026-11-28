@@ -490,13 +490,15 @@ namespace ClassicUO.Game.Scenes
 
         internal void TruncateLights(int count) => _frameLights.Truncate(count);
 
-        public void AddLight(GameObject obj, GameObject lightObject, int x, int y)
+        public void AddLight(GameObject obj, GameObject lightObject, int x, int y) => AddLight(obj, lightObject, x, y, false);
+
+        public void AddLight(GameObject obj, GameObject lightObject, int x, int y, bool authoredHeldAnchor)
         {
 #if CUO_DEVTOOLS
             if (!_chunkLightShadow) _legacyItemCheck?.NoteLightRequest(obj, lightObject, x, y);
             if (LightSlotDiag.Armed && !_chunkLightShadow)
             {
-                byte outcome = AddLightCore(obj, lightObject, x, y);
+                byte outcome = AddLightCore(obj, lightObject, x, y, authoredHeldAnchor);
 
                 if (outcome != 1)
                 {
@@ -506,7 +508,7 @@ namespace ClassicUO.Game.Scenes
                 return;
             }
 #endif
-            AddLightCore(obj, lightObject, x, y);
+            AddLightCore(obj, lightObject, x, y, authoredHeldAnchor);
         }
 
         // chunk_lights: the visible world in the light list's coordinates (the walk's rectangle without its tile of slack) and
@@ -535,7 +537,7 @@ namespace ClassicUO.Game.Scenes
 
         // 0 added, 1 lights off, 3 hidden by an object above, 4 light index out of range, 5 its halo
         // cannot reach the view (view_margin), 6 past light_range's range (LightSlotDiag)
-        private byte AddLightCore(GameObject obj, GameObject lightObject, int x, int y)
+        private byte AddLightCore(GameObject obj, GameObject lightObject, int x, int y, bool authoredHeldAnchor = false)
         {
             if (
                 !UseLights && !UseAltLights
@@ -605,7 +607,7 @@ namespace ClassicUO.Game.Scenes
                     {
                         light.ID = (byte)it.ItemData.LightIndex;
 
-                        if (obj is Mobile mob)
+                        if (obj is Mobile mob && !authoredHeldAnchor)
                         {
                             switch (mob.Direction)
                             {

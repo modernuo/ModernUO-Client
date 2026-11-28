@@ -68,6 +68,8 @@ namespace ClassicUO.Game
         public sbyte Z;
 
         public float OffsetX, OffsetY, OffsetZ, Angle;
+        internal Vector2 VisualOffset;
+        internal float ContactWeight;
 
         /// <summary>GameEffectView: not destroyed and allowed to draw; DragEffect and LightningEffectView: not destroyed.</summary>
         public bool Drawable;
@@ -114,6 +116,7 @@ namespace ClassicUO.Game
             i.OffsetY = s.OffsetY;
             i.OffsetZ = s.OffsetZ;
             i.Angle = s.Angle;
+            if (s.Kind == EffectState.KIND_MOVING) e.AnchorMotion.Apply(e, in s, ref i);
             i.Drawable = s.Kind == EffectState.KIND_DRAG || s.Kind == EffectState.KIND_LIGHTNING || e.AllowedToDraw;
 
             TileDataLoader tiles = Client.Game?.UO?.FileManager?.TileData;
@@ -190,6 +193,8 @@ namespace ClassicUO.Game
         {
             _artsOverride = arts;
         }
+
+        internal RenderFactResolver? ResolverForTests { get; set; }
 
         private ArtLoader Arts => _artsOverride ?? Client.Game.UO.FileManager.Arts;
 
@@ -275,8 +280,8 @@ namespace ClassicUO.Game
                 return false;
             }
 
-            posX += (int)i.OffsetX;
-            posY += (int)(i.OffsetZ + i.OffsetY);
+            posX += (int)i.OffsetX + (int)MathF.Round(i.VisualOffset.X);
+            posY += (int)(i.OffsetZ + i.OffsetY) + (int)MathF.Round(i.VisualOffset.Y);
             Vector3 hueVec = ShaderHueTranslator.GetHueVector(hue, i.TilePartialHue, i.TileTranslucent ? .5f : 1f, effect: true);
 
             if (i.Source != null)
@@ -317,6 +322,14 @@ namespace ClassicUO.Game
             index.Width = (short)((ow >> 1) - 22);
             index.Height = (short)(oh - 44);
 
+            var resolver = ResolverForTests ?? RenderFactResolver.Current;
+            var facts = resolver.ResolveEffect(input.Graphic, graphic).Facts;
+            bool authored = (facts.Fields & (StaticVisualFields.EffectOrigin | StaticVisualFields.EffectPivot | StaticVisualFields.ContactAlignment)) != 0;
+            var top = authored ? RenderProfileGeometry.EffectTopLeft(new RenderPoint(x + 22, y + 22), ow, oh, rotation, in facts, input.ContactWeight, new RenderPoint(index.Width + 22, index.Height + 22))
+                : new RenderPoint(x - index.Width, y - index.Height);
+#if CUO_DEVTOOLS
+            global::ClassicUO.Rendering.Diagnostics.RenderEffectAnchorCheck.Effect(resolver.Enabled, input.Graphic, graphic, top, new RenderPoint(x + 22, y + 22), ow, oh, rotation, facts, input.ContactWeight, authored);
+#endif
             _sprite = new EffectSprite
             {
                 Sprite = new DynamicSprite
@@ -324,8 +337,8 @@ namespace ClassicUO.Game
                     Kind = DynamicSpriteKind.Art,
                     Rank = RANK_EFFECT,
                     Id = graphic,
-                    X = x - index.Width,
-                    Y = y - index.Height,
+                    X = top.X,
+                    Y = top.Y,
                     SrcH = oh,
                     Hue = hue,
                     Depth = depth + 0.5f,
@@ -339,7 +352,8 @@ namespace ClassicUO.Game
             HasSprite = true;
             if (OrderFrame != null)
             {
-                var bounds = Bounds(_sprite.Sprite.X, _sprite.Sprite.Y, ow, oh, rotation);
+                var bounds = authored ? RenderProfileGeometry.EffectVisibleBounds(in sp, top, rotation)
+                    : Bounds(_sprite.Sprite.X, _sprite.Sprite.Y, ow, oh, rotation);
                 var anchor = new Point(x + 22, y + 22);
                 var result = OrderFrame.Apply(bounds, _sprite.Sprite.Depth, objX, input.OrderOwner, anchor);
                 _sprite.Sprite.Depth = result.Depth;
@@ -402,21 +416,9 @@ namespace ClassicUO.Game
             }
 
             int px = s.X + offsetX, py = s.Y + offsetY;
-            int dx = ix0, dy = iy0;
             float rotation = e.Rotation;
-            int x, y;
-
-            if (rotation != 0f)
-            {
-                float sn = MathF.Sin(rotation), cs = MathF.Cos(rotation);
-                x = px + (int)MathF.Round(cs * dx - sn * dy);
-                y = py + (int)MathF.Round(sn * dx + cs * dy);
-            }
-            else
-            {
-                x = px + dx;
-                y = py + dy;
-            }
+            var trim = RenderProfileGeometry.EffectTrimTopLeft(in sp, new RenderPoint(px, py), rotation);
+            int x = trim.X, y = trim.Y;
 
             if (count >= buffer.Length)
             {
