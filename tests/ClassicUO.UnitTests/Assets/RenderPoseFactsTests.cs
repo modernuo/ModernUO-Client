@@ -1,7 +1,6 @@
 using System;
 using System.IO;
 using System.Linq;
-using System.Runtime.CompilerServices;
 using ClassicUO.UnitTests.TestSupport;
 using Uo.Pack;
 using Xunit;
@@ -108,8 +107,7 @@ public class RenderPoseFactsTests
         var key = new PoseKey(200, 0, 0, PoseKind.Live, 0);
         for (int i = 0; i < 1000; i++) _ = m.ResolvePose(key);
         int sum = default;
-        // Keep OSR transitions in the test loop out of the allocation sample; product methods still tier normally.
-        long bytes = AllocationAssert.AtMost(0, [MethodImpl(MethodImplOptions.AggressiveOptimization)] () =>
+        long bytes = AllocationAssert.AtMost(0, () =>
         {
             sum = 0; for (int i = 0; i < 10000; i++) sum += m.ResolvePose(key).Contact.X;
         });
