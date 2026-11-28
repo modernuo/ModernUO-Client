@@ -359,7 +359,7 @@ namespace ClassicUO.Game.Scenes
 
                 if (item != null)
                 {
-                    _scene.AddLight(mobile, item, light.X, light.Y);
+                    _scene.AddLight(mobile, item, light.X, light.Y, light.Authored);
                 }
             }
         }

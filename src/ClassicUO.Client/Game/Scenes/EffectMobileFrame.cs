@@ -28,6 +28,7 @@ internal sealed class EffectMobileFrame
     private int _boundaryGeneration = -1, _boundaryCount = -1;
     private MobileSpriteExtract _extract;
     private ItemSpriteExtract _items;
+    private SpriteInstance[] _seated = Array.Empty<SpriteInstance>();
     internal bool Gpu;
     internal uint CameraKey;
     internal int Generation;
@@ -169,6 +170,22 @@ internal sealed class EffectMobileFrame
             if (!sp.Present) continue;
             if ((s.Flags & DynamicSpriteFlags.Sitted) != 0)
             {
+                if ((s.Flags & DynamicSpriteFlags.AuthoredSeat) != 0)
+                {
+                    if (_seated.Length == 0) _seated = BufferPool.Rent<SpriteInstance>(4);
+                    var tables = new GpuSpriteTables(Array.Empty<SpriteEntry>(), frames, null, int.MaxValue, 0, false);
+                    int count = 0;
+                    GpuSpriteResolve.Resolve(in tables, in s, 0, 0, ref _seated, ref count);
+                    for (int j = 0; j < count; j++)
+                    {
+                        ref readonly var section = ref _seated[j];
+                        int shear = (section.Flags & SpriteInstance.FlagDeform) != 0 ? (sbyte)(section.Corners >> 16) : 0;
+                        var bounds = new Rectangle(section.X + Math.Min(0, shear), section.Y,
+                            section.Width + Math.Abs(shear), section.Height);
+                        Add(ref _strips, ref _stripCount, new EffectOrderPiece(bounds, s.Depth, s.ObjX, s.Rank, owner, anchor, screenAnchor));
+                    }
+                    continue;
+                }
                 // Legacy draws untrimmed atlas sections: the upper edge shifts eight pixels,
                 // the middle shears back and the legs stay at the original x.
                 float bottom = Math.Max(s.SitMod.X, Math.Max(s.SitMod.Y, s.SitMod.Z));

@@ -35,7 +35,9 @@ namespace ClassicUO.Game
 
         /// <summary>Art the pack has no pixels for: drawn with Arts.GetArt's placeholder; X/Y are the
         /// position before the art's draw offset, which comes from the placeholder's size.</summary>
-        MissingArt = 16
+        MissingArt = 16,
+
+        AuthoredSeat = 32
     }
 
     /// <summary>

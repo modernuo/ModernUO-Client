@@ -9,6 +9,19 @@ namespace ClassicUO.Game.Data
     {
         public static Dictionary<ushort, SittingInfoData> Table = new Dictionary<ushort, SittingInfoData>();
 
+        internal static bool TryGet(ushort graphic, in RenderFactResolver resolver, out SittingInfoData data)
+        {
+            var facts = resolver.ResolveStatic(graphic, graphic, default).Facts;
+            if (facts.Has(Uo.Pack.StaticVisualFields.Chair))
+            {
+                var chair = facts.Chair;
+                data = new SittingInfoData(graphic, chair.Direction1, chair.Direction2, chair.Direction3, chair.Direction4,
+                    chair.OffsetY, chair.MirrorOffsetY, chair.DrawBack);
+                return true;
+            }
+            return Table.TryGetValue(graphic, out data);
+        }
+
         public static void Load()
         {
             string path = Path.Combine(CUOEnviroment.ExecutablePath, "Data", "Client");
