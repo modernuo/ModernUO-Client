@@ -97,18 +97,193 @@ public class RenderMetadataOutputAuditTests
                 }
             }
             Assert.Equal(77, counts["items"]); Assert.Equal(1198, counts["statics"]); Assert.Equal(498, counts["seasons"]);
-            foreach (string path in Directory.GetFiles(pack, "*", SearchOption.AllDirectories))
-            {
-                Assert.False(Path.GetRelativePath(pack, path).StartsWith("render/") && path.EndsWith(".json"));
-                string text = System.Text.Encoding.UTF8.GetString(File.ReadAllBytes(path));
-                Assert.DoesNotContain(root, text, StringComparison.OrdinalIgnoreCase);
-                Assert.DoesNotContain("C:\\", text, StringComparison.OrdinalIgnoreCase);
-                Assert.DoesNotContain("C:/", text, StringComparison.OrdinalIgnoreCase);
-            }
+            AuditPortableStrings(pack, root);
             File.WriteAllText(Path.Combine(root, "audit.json"), JsonSerializer.Serialize(new { counts, derivedDuplicates = 0,
                 unknownRows = 0, localPaths = 0, scope = "default compatibility metadata; optional authored families empty" }, new JsonSerializerOptions { WriteIndented = true }));
         }
         finally { if (evidence == null && Directory.Exists(root)) Directory.Delete(root, true); }
+    }
+
+    [Fact]
+    public void Fresh_conversion_with_explicit_authoring_inputs_contains_no_local_identifiers()
+    {
+        string evidence = Environment.GetEnvironmentVariable("VMETA_T14_AUDIT");
+        string root = Path.Combine(Path.GetTempPath(), "distinctive-vmeta-private-authoring-" + Guid.NewGuid().ToString("N"));
+        string install = Path.Combine(root, "install"), pack = Path.Combine(root, "pack"), input = Path.Combine(root, "semantic");
+        try
+        {
+            Directory.CreateDirectory(install);
+            foreach (string stem in new[] { "art", "texmaps", "multi", "light", "gumpart" })
+                File.WriteAllBytes(Path.Combine(install, stem + ".mul"), [0]);
+            foreach (string name in new[] { "artidx.mul", "texidx.mul", "multi.idx", "lightidx.mul", "gumpidx.mul" })
+                File.WriteAllBytes(Path.Combine(install, name), Enumerable.Repeat((byte)255, 12).ToArray());
+            File.WriteAllBytes(Path.Combine(install, "hues.mul"), new byte[708]);
+            File.WriteAllBytes(Path.Combine(install, "radarcol.mul"), new byte[65536 * 2]);
+            File.WriteAllBytes(Path.Combine(install, "tiledata.mul"), new byte[512 * (4 + 32 * 30) + 4 + 32 * 41]);
+            File.WriteAllBytes(Path.Combine(install, "Cliloc.enu"), [2, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, 3, 0, 111, 110, 101]);
+            // Reviewer's body-9 repro: ten walk/stand directions share one one-pixel MUL frame.
+            byte[] frame = new byte[537];
+            BinaryPrimitives.WriteUInt16LittleEndian(frame.AsSpan(2), 0x7FFF);
+            BinaryPrimitives.WriteInt32LittleEndian(frame.AsSpan(512), 1);
+            BinaryPrimitives.WriteInt32LittleEndian(frame.AsSpan(516), 8);
+            BinaryPrimitives.WriteUInt16LittleEndian(frame.AsSpan(524), 1);
+            BinaryPrimitives.WriteUInt16LittleEndian(frame.AsSpan(526), 1);
+            new byte[] { 1, 0xF0, 0x3F, 0, 1, 0xFF, 0x7F, 0xFF, 0x7F }.CopyTo(frame, 528);
+            File.WriteAllBytes(Path.Combine(install, "anim.mul"), frame);
+            byte[] index = Enumerable.Repeat((byte)255, 1320 * 12).ToArray();
+            for (int i = 990; i < 1000; i++)
+            {
+                BinaryPrimitives.WriteInt32LittleEndian(index.AsSpan(i * 12), 0);
+                BinaryPrimitives.WriteInt32LittleEndian(index.AsSpan(i * 12 + 4), frame.Length);
+            }
+            File.WriteAllBytes(Path.Combine(install, "anim.idx"), index);
+            string bodies = Path.Combine(root, "bodies.json"), layers = Path.Combine(root, "layers.json"),
+                lights = Path.Combine(root, "lights.json"), gump = Path.Combine(root, "gump.def"), cliloc = Path.Combine(root, "Clilocs.txt");
+            File.WriteAllText(bodies, """{"preset":"aos"}""");
+            File.WriteAllText(gump, "# explicit authoring input\n");
+            File.WriteAllText(cliloc, "3100001 Portable text\n");
+            Cli("--export-layer-rules", layers);
+            Cli("--export-light-classes", lights);
+            Cli("--export-render-metadata", input);
+            string[] args = ["--uo", install, "--client-version", "7.0.9.0", "--out", pack, "--debug", Path.Combine(root, "debug"),
+                "--only", "anims,gumps,cliloc,tiledata,hues,data,layers,lightclass,render-items,render-statics,render-seasons",
+                "--bodies", "9", "--body-choices", bodies, "--layer-rules", layers, "--light-classes", lights,
+                "--render-metadata", input, "--gump-def", gump, "--cliloc-overrides", cliloc];
+            Cli(args);
+            AuditPortableStrings(pack, root);
+            var manifest = ManifestFileIo.Read(Path.Combine(pack, "manifest.json"));
+            Assert.Equal("sha256", manifest.Bodies.Source);
+            Assert.Equal(Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(bodies))), manifest.Bodies.Sha256);
+            // Verification/rebind uses the recorded choices, even after the authoring file disappears.
+            File.Delete(bodies);
+            Cli("--uo", install, "--client-version", "7.0.9.0", "--out", pack, "--only", "anims", "--bodies", "9", "--verify-only");
+            var source = RenderPoseContent.FromPack(pack, [9]);
+            File.WriteAllText(Path.Combine(input, "poses.json"), $$$"""
+                {"renderMetadata":1,"kind":"poses","records":[{"body":9,"pose":"live","status":"reviewed",
+                "sourceSha256":"{{{source.BodyHash(9)}}}","anchors":{"contact":[0,0]}}]}
+                """);
+            Cli("--only", "render-poses,render-profiles", "--out", pack, "--render-metadata", input);
+            Cli("--only", "render-poses,render-profiles", "--out", pack, "--render-metadata", input, "--verify-only");
+            manifest = ManifestFileIo.Read(Path.Combine(pack, "manifest.json"));
+            Assert.Contains(manifest.RenderMetadata.Single(d => d.Path == RenderPoseFile.PosesPath).Dependencies,
+                d => d.Kind == RenderDependencyKind.BodyContent && d.Id == 9 && d.Sha256 == source.BodyHash(9));
+            manifest.Facets = [new() { Index = 0, Width = 8, Height = 8, BlocksX = 1, BlocksY = 1, RegionBlocks = 64 }];
+            ManifestFileIo.Write(Path.Combine(pack, "manifest.json"), manifest);
+            File.WriteAllText(Path.Combine(input, "placements/0.json"), """{"renderMetadata":1,"kind":"placements","facet":0,"records":[]}""");
+            File.WriteAllText(Path.Combine(input, "placement-patches/0.json"), """{"renderMetadata":1,"kind":"placementPatches","facet":0,"records":[]}""");
+            foreach (string stages in new[] { "render-groups,render-placements", "render-placement-patches", "render-clips" })
+            {
+                Cli("--only", stages, "--out", pack, "--render-metadata", input);
+                Cli("--only", stages, "--out", pack, "--render-metadata", input, "--verify-only");
+            }
+            Assert.Equal(9, ManifestFileIo.Read(Path.Combine(pack, "manifest.json")).RenderMetadata.Count);
+            AuditPortableStrings(pack, root);
+        }
+        finally { if (evidence == null && Directory.Exists(root)) Directory.Delete(root, true); }
+    }
+
+    private static void AuditPortableStrings(string pack, string root)
+    {
+        foreach (string path in Directory.GetFiles(pack, "*", SearchOption.AllDirectories))
+        {
+            byte[] bytes = File.ReadAllBytes(path);
+            Check(Path.GetRelativePath(pack, path));
+            ScanBytes(bytes);
+            uint magic = bytes.Length >= 4 ? BinaryPrimitives.ReadUInt32LittleEndian(bytes) : 0;
+            if (magic is StoreConst.MagicGumps or TextConst.MagicCliloc or TextConst.MagicFontsAscii or TextConst.MagicFontsUnicode)
+            {
+                using var store = RecordStore.Open(path, magic);
+                foreach (var record in store.Records)
+                {
+                    byte[] payload = new byte[record.RawBytes];
+                    store.Read(record, payload);
+                    ScanBytes(payload);
+                }
+            }
+            if (path.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+            {
+                using var doc = JsonDocument.Parse(bytes);
+                Visit(doc.RootElement);
+            }
+            void Visit(JsonElement value)
+            {
+                if (value.ValueKind == JsonValueKind.String) Check(value.GetString());
+                else if (value.ValueKind == JsonValueKind.Array) foreach (var child in value.EnumerateArray()) Visit(child);
+                else if (value.ValueKind == JsonValueKind.Object) foreach (var property in value.EnumerateObject())
+                    { Check(property.Name); Visit(property.Value); }
+            }
+            void ScanBytes(byte[] data)
+            {
+                Check(System.Text.Encoding.UTF8.GetString(data));
+                Check(System.Text.Encoding.Unicode.GetString(data));
+                Check(System.Text.Encoding.BigEndianUnicode.GetString(data));
+            }
+            void Check(string value)
+            {
+                Assert.DoesNotContain(Path.GetFileName(root), value, StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain(Environment.UserName, value, StringComparison.OrdinalIgnoreCase);
+                Assert.False(System.Text.RegularExpressions.Regex.IsMatch(value,
+                    @"(?<![A-Za-z0-9_])[A-Za-z]:|\\\\|(?<![A-Za-z0-9_./\\-])[/\\][A-Za-z_][A-Za-z0-9_.-]*(?:[/\\]|$)"),
+                    "local path in " + Path.GetRelativePath(pack, path));
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData("drive", "binary")]
+    [InlineData("unc", "binary")]
+    [InlineData("absolute", "binary")]
+    [InlineData("drive", "json")]
+    [InlineData("unc", "json")]
+    [InlineData("absolute", "json")]
+    [InlineData("directory", "json")]
+    [InlineData("user", "json")]
+    [InlineData("drive", "utf16")]
+    [InlineData("drive", "zstd")]
+    public void Output_scanner_rejects_local_identifiers_in_arbitrary_files(string kind, string format)
+    {
+        string root = Path.Combine(Path.GetTempPath(), "distinctive-audit-control-" + Guid.NewGuid().ToString("N"));
+        string pack = Path.Combine(root, "pack");
+        try
+        {
+            Directory.CreateDirectory(pack);
+            string value = kind switch
+            {
+                "drive" => @"Z:\private\authoring.json",
+                "unc" => @"\\private-server\share\authoring.json",
+                "absolute" => "/private/authoring.json",
+                "directory" => Path.GetFileName(root),
+                "user" => Environment.UserName,
+                _ => throw new ArgumentOutOfRangeException(nameof(kind))
+            };
+            if (format == "zstd")
+            {
+                byte[] raw = System.Text.Encoding.UTF8.GetBytes(value);
+                var writer = new RecordStoreWriter(1);
+                int record = writer.Add(RecordStoreWriter.Encode(raw, StoreConst.CodecZstd), (uint)raw.Length, StoreConst.CodecZstd, 0, 0);
+                writer.Slots[0].Record = (uint)record + 1;
+                writer.Write(Path.Combine(pack, "arbitrary.bin"), TextConst.MagicCliloc, 0);
+            }
+            else if (format == "json") File.WriteAllText(Path.Combine(pack, "manifest.json"),
+                JsonSerializer.Serialize(new { nested = new[] { new { value } } }));
+            else File.WriteAllBytes(Path.Combine(pack, "arbitrary.bin"),
+                (format == "utf16" ? System.Text.Encoding.Unicode : System.Text.Encoding.UTF8).GetBytes(value));
+            Assert.ThrowsAny<Xunit.Sdk.XunitException>(() => AuditPortableStrings(pack, root));
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    [Fact]
+    public void Recording_old_body_choices_replaces_authoring_paths_with_hash_provenance()
+    {
+        var choices = BodyChoices.Parse("""{"preset":"lbr","forceOldAnimations":true}""");
+        choices.Source = Path.Combine(Path.GetTempPath(), "private-authoring", "bodies.json");
+        choices.Sha256 = new string('a', 64);
+        var record = BodyChoices.FromRecord(choices.ToRecord()).ToRecord();
+        Assert.Equal("sha256", record.Source);
+        Assert.Equal(choices.Sha256, record.Sha256);
+        Assert.Equal("lbr", record.Preset);
+        Assert.True(record.ForceOldAnimations);
     }
 
     private static JsonElement[] Json(string input, string family)
