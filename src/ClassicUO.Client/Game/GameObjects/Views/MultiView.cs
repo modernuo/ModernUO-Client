@@ -18,19 +18,8 @@ namespace ClassicUO.Game.GameObjects
 
         public override bool TransparentTest(int z)
         {
-            if (!StaticRenderFacts.CotAllowed(OriginalGraphic, Graphic, true)) return false;
-            bool r = true;
-
-            if (Z <= z - ItemData.Height)
-            {
-                r = false;
-            }
-            else if (z < Z && !StaticRenderFacts.CotCapability(this, _canBeTransparent != 0))
-            {
-                r = false;
-            }
-
-            return r;
+            return RenderRoofFacts.Transparent(this, z, ItemData.Height,
+                StaticRenderFacts.CotCapability(this, _canBeTransparent != 0));
         }
 
         /// <summary>Where Draw draws the piece anchored at (x, y): moved by its render offset (a moving boat); light_occlusion's
@@ -79,7 +68,7 @@ namespace ClassicUO.Game.GameObjects
                 hue = Constants.DEAD_RANGE_COLOR;
                 partial = false;
             }
-            bool cot = StaticRenderFacts.CotAllowed(OriginalGraphic, Graphic, true) && TransparentTest(World.Player.Z + 5);
+            bool cot = RenderRoofFacts.CotAllowed(this, true) && TransparentTest(World.Player.Z + 5);
             Vector3 result = ShaderHueTranslator.GetHueVector(hue, partial, DrawnAlpha / 255f, circletrans: cot);
             if (IsHousePreview)
             {

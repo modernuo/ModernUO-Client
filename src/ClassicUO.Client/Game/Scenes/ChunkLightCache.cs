@@ -53,7 +53,7 @@ namespace ClassicUO.Game.Scenes
             var data = new StaticTiles { Flags = (TileFlag)Flags[row], Height = Height[row] };
             int priority = PriorityZ[row];
             if (obj.AllowedToDraw) GameScene.CalculateObjectHeight(ref priority, ref data);
-            if (!ChunkLights.EdgeVisible(Z[row], priority, data.IsInternal, data.IsRoof, noRoofs, false, maxZ, ceiling)) return false;
+            if (!ChunkLights.EdgeVisible(Z[row], priority, data.IsInternal, RenderRoofFacts.IsRoof(obj, data.IsRoof), noRoofs, false, maxZ, ceiling)) return false;
             lx = ax + 22; ly = ay + 22;
             return true;
         }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 using ClassicUO.Assets;
+using ClassicUO.Game.Data;
 using ClassicUO.Game.GameObjects;
 using ClassicUO.Game.Map;
 
@@ -23,7 +24,8 @@ namespace ClassicUO.Game.Scenes
     internal sealed class MaxDrawZState
     {
         private int _x, _y, _z, _mapId;
-        private bool _drawRoofs, _valid;
+        private bool _drawRoofs, _valid, _metadataEnabled;
+        private object _metadataOwner;
 
         public int MaxZ = 127;
         public sbyte MaxGroundZ = 127;
@@ -36,7 +38,7 @@ namespace ClassicUO.Game.Scenes
         public int Computations { get; private set; }
 
         public bool NeedsUpdate(Map.Map map, int x, int y, int z, bool drawRoofs) =>
-            !_valid || map.DecisionDirty || map.Id != _mapId || x != _x || y != _y || z != _z || drawRoofs != _drawRoofs;
+            !_valid || _metadataEnabled != RenderFactResolver.Current.Enabled || !ReferenceEquals(_metadataOwner, RenderFactResolver.Current.Identity) || map.DecisionDirty || map.Id != _mapId || x != _x || y != _y || z != _z || drawRoofs != _drawRoofs;
 
         /// <summary>
         /// Recomputes the decision when <paramref name="force"/> is set or an input changed (<see cref="NeedsUpdate"/>);
@@ -60,6 +62,8 @@ namespace ClassicUO.Game.Scenes
             _drawRoofs = drawRoofs;
             _mapId = map.Id;
             _valid = true;
+            _metadataEnabled = RenderFactResolver.Current.Enabled;
+            _metadataOwner = RenderFactResolver.Current.Identity;
             Missing = reach.Missing;
             Computations++;
 
@@ -126,7 +130,7 @@ namespace ClassicUO.Game.Scenes
                 {
                     ref StaticTiles itemdata = ref tiles[obj.Graphic];
 
-                    if (((ulong)itemdata.Flags & 0x20004) == 0 && (!itemdata.IsRoof || itemdata.IsSurface))
+                    if (RenderRoofFacts.IsCutoffCover(obj, itemdata))
                     {
                         MaxZ = tileZ;
                         NoDrawRoofs = true;
@@ -160,11 +164,11 @@ namespace ClassicUO.Game.Scenes
                         {
                             ref StaticTiles itemdata = ref tiles[obj2.Graphic];
 
-                            if (((ulong)itemdata.Flags & 0x204) == 0 && itemdata.IsRoof)
+                            if (RenderRoofFacts.IsRoof(obj2, ((ulong)itemdata.Flags & 0x204) == 0 && itemdata.IsRoof))
                             {
                                 MaxZ = tileZ;
                                 map.ClearBockAccess();
-                                MaxGroundZ = map.CalculateNearZ(tileZ, playerX, playerY, tileZ, tiles, ref reach);
+                                MaxGroundZ = map.CalculateRoofNearZ(tileZ, playerX, playerY, tileZ, tiles, ref reach, obj2);
                                 NoDrawRoofs = true;
                             }
                         }

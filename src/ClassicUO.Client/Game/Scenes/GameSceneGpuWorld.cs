@@ -224,7 +224,7 @@ namespace ClassicUO.Game.Scenes
                         _gpuWorld.LandOverride(land.X, land.Y, 255, true, 0);
                     }
                 }
-                else if (obj is Static st && !GpuStaticZHidden(st) && GpuStaticVisible(st))
+                else if (obj is Static st && (RenderRoofFacts.RequiresView(st) || !GpuStaticZHidden(st)) && GpuStaticVisible(st))
                 {
                     _gpuWorld.StaticOverride(st, 255, true, 0);
                 }
@@ -302,7 +302,7 @@ namespace ClassicUO.Game.Scenes
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private bool GpuStaticZHidden(Static st)
         {
-            return st.Z >= _maxZ || _noDrawRoofs && Client.Game.UO.FileManager.TileData.StaticData[GpuBakedGraphic(st)].IsRoof;
+            return st.Z >= _maxZ || _noDrawRoofs && RenderRoofFacts.IsRoof(st, Client.Game.UO.FileManager.TileData.StaticData[GpuBakedGraphic(st)].IsRoof);
         }
 
         private const byte GPU_KIND_KNOWN = 1, GPU_KIND_TREE = 2, GPU_KIND_ROCK = 4;

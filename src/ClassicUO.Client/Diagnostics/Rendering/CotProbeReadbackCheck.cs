@@ -183,6 +183,7 @@ namespace ClassicUO.Game.Scenes
             private static bool CotReferenceBaked(GameObject obj, GameScene scene, byte opacity)
             {
                 if (obj is not Static st || (st.Hue & 0x4000) != 0) return false;
+                if (global::ClassicUO.Rendering.Diagnostics.RenderRoofMetadataCheck.ReferenceRequiresView(st)) return false;
                 var profile = ProfileManager.CurrentProfile;
                 int playerZ5 = scene._world.Player.Z + 5;
                 int graphic = SeasonManager.GetSeasonGraphic(scene._world.Season, st.OriginalGraphic);
@@ -190,7 +191,7 @@ namespace ClassicUO.Game.Scenes
                 var tileData = Client.Game.UO.FileManager.TileData.StaticData;
                 if ((uint)graphic >= (uint)tileData.Length || !Uo.Pack.TileDraw.Static(tileData[graphic].PackFlags, false)) return false;
                 if (!st.InChunkMesh && !CotSelectionCheck.ReferenceOpaqueSprite(opacity, CotReferenceSpectral(obj, scene),
-                    StaticFilters.IsTree(st.Graphic, out _), st.ItemData.IsFoliage, st.TransparentTest(playerZ5))) return false;
+                    StaticFilters.IsTree(st.Graphic, out _), st.ItemData.IsFoliage, global::ClassicUO.Rendering.Diagnostics.RenderRoofMetadataCheck.ReferenceTransparent(st, playerZ5))) return false;
                 if (profile.TreeToStumps && StaticFilters.IsTree(st.Graphic, out _)) return false;
                 if (st.ItemData.IsAnimated && (profile.AnimatedWaterEffect && st.ItemData.IsWet
                     || ClassicUO.Game.Data.RenderAnimationPhase.For(st, st.Graphic).NeedsGpuReplacement)) return false;
