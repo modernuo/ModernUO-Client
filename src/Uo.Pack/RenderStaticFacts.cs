@@ -7,7 +7,9 @@ public enum StaticVisualFields : uint
     LightEnabled = 16, LightShape = 32, LightColor = 64, LightClass = 128,
     LightPoint = 256, LightExtent = 512, Facing = 1024, Cot = 2048,
     FieldReplacement = 4096,
-    All = 8191
+    EffectOrigin = 8192, EffectPivot = 16384, ContactAlignment = 32768, CotExtent = 65536,
+    RoofRole = 131072, ShadowCaster = 262144, ShadowOrigin = 524288, PhaseEligible = 1048576,
+    All = 2097151
 }
 
 [Flags]
@@ -16,8 +18,11 @@ public enum TreePresentation : byte { None, Hatched, Plain, ImpassableHatched, I
 public enum FieldVisualClass : byte { None, Fire, Paralyze, Energy, Poison, Stone }
 public enum StaticFacing : byte { None, X, Y, Both }
 public enum CotOverride : byte { Default, Eligible, Exempt }
+public enum StaticRoofRole : byte { None, RoofComponent, CutoffCover }
+public enum StaticShadowCaster : byte { Default, Never, ClassicSilhouette }
 public readonly record struct StaticPixelPoint(short X, short Y);
 public readonly record struct StaticLightExtent(short MinZ, short MaxZ);
+public readonly record struct StaticZExtent(short MinZ, short MaxZ);
 public readonly record struct EmitterColor(ushort Value, bool IsHue);
 public readonly record struct FieldReplacement(ushort Graphic, ushort Hue);
 public readonly record struct ChairVisual(sbyte Direction1, sbyte Direction2, sbyte Direction3, sbyte Direction4,
@@ -41,6 +46,14 @@ public readonly record struct StaticVisualFacts
     public StaticFacing Facing { get; init; }
     public CotOverride Cot { get; init; }
     public FieldReplacement FieldReplacement { get; init; }
+    public StaticPixelPoint EffectOrigin { get; init; }
+    public StaticPixelPoint EffectPivot { get; init; }
+    public StaticPixelPoint ContactAlignment { get; init; }
+    public StaticZExtent CotExtent { get; init; }
+    public StaticRoofRole RoofRole { get; init; }
+    public StaticShadowCaster ShadowCaster { get; init; }
+    public StaticPixelPoint ShadowOrigin { get; init; }
+    public bool PhaseEligible { get; init; }
     public bool Has(StaticVisualFields field) => (Fields & field) == field;
 
     public StaticVisualFacts Overlay(in StaticVisualFacts patch)
@@ -63,6 +76,14 @@ public readonly record struct StaticVisualFacts
             Facing = (affected & StaticVisualFields.Facing) != 0 ? patch.Facing : Facing,
             Cot = (affected & StaticVisualFields.Cot) != 0 ? patch.Cot : Cot,
             FieldReplacement = (affected & StaticVisualFields.FieldReplacement) != 0 ? patch.FieldReplacement : FieldReplacement,
+            EffectOrigin = (affected & StaticVisualFields.EffectOrigin) != 0 ? patch.EffectOrigin : EffectOrigin,
+            EffectPivot = (affected & StaticVisualFields.EffectPivot) != 0 ? patch.EffectPivot : EffectPivot,
+            ContactAlignment = (affected & StaticVisualFields.ContactAlignment) != 0 ? patch.ContactAlignment : ContactAlignment,
+            CotExtent = (affected & StaticVisualFields.CotExtent) != 0 ? patch.CotExtent : CotExtent,
+            RoofRole = (affected & StaticVisualFields.RoofRole) != 0 ? patch.RoofRole : RoofRole,
+            ShadowCaster = (affected & StaticVisualFields.ShadowCaster) != 0 ? patch.ShadowCaster : ShadowCaster,
+            ShadowOrigin = (affected & StaticVisualFields.ShadowOrigin) != 0 ? patch.ShadowOrigin : ShadowOrigin,
+            PhaseEligible = (affected & StaticVisualFields.PhaseEligible) != 0 ? patch.PhaseEligible : PhaseEligible,
         };
     }
 
@@ -71,6 +92,7 @@ public readonly record struct StaticVisualFacts
         if (((Fields | ClearFields) & ~StaticVisualFields.All) != 0 || (Fields & ClearFields) != 0 ||
             (Classification & ~(StaticClassification.Cave | StaticClassification.Vegetation | StaticClassification.Rock | StaticClassification.PassableVegetation)) != 0 ||
             !Enum.IsDefined(Tree) || !Enum.IsDefined(Field) || !Enum.IsDefined(LightClass) || !Enum.IsDefined(Facing) || !Enum.IsDefined(Cot) ||
+            !Enum.IsDefined(RoofRole) || !Enum.IsDefined(ShadowCaster) || CotExtent.MinZ > CotExtent.MaxZ ||
             LightExtent.MinZ > LightExtent.MaxZ ||
             Chair.Direction1 is < -1 or > 7 || Chair.Direction2 is < -1 or > 7 ||
             Chair.Direction3 is < -1 or > 7 || Chair.Direction4 is < -1 or > 7)
@@ -87,7 +109,15 @@ public readonly record struct StaticVisualFacts
             (!Has(StaticVisualFields.LightExtent) && LightExtent != default) ||
             (!Has(StaticVisualFields.Facing) && Facing != default) ||
             (!Has(StaticVisualFields.Cot) && Cot != default) ||
-            (!Has(StaticVisualFields.FieldReplacement) && FieldReplacement != default))
+            (!Has(StaticVisualFields.FieldReplacement) && FieldReplacement != default) ||
+            (!Has(StaticVisualFields.EffectOrigin) && EffectOrigin != default) ||
+            (!Has(StaticVisualFields.EffectPivot) && EffectPivot != default) ||
+            (!Has(StaticVisualFields.ContactAlignment) && ContactAlignment != default) ||
+            (!Has(StaticVisualFields.CotExtent) && CotExtent != default) ||
+            (!Has(StaticVisualFields.RoofRole) && RoofRole != default) ||
+            (!Has(StaticVisualFields.ShadowCaster) && ShadowCaster != default) ||
+            (!Has(StaticVisualFields.ShadowOrigin) && ShadowOrigin != default) ||
+            (!Has(StaticVisualFields.PhaseEligible) && PhaseEligible != default))
             throw new InvalidDataException("render statics: unused payload");
     }
 }

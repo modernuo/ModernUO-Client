@@ -757,6 +757,23 @@ Presence/clear bits: classification=1, tree=2, field=4, chair=8, lightEnabled=16
 
 Classification is a bitmask: cave=1, vegetation=2, rock=4, passableVegetation=8. `vegetation` is unconditional authored intent; `passableVegetation` contributes vegetation only when canonical drawn tiledata IsImpassable is false. Both may combine with other classification bits; unconditional vegetation still applies when both vegetation bits are present. No tiledata flag is copied into the table. Tree policy: none=0, hatched=1, plain=2, impassableHatched=3, impassablePlain=4. Field class: none=0, fire=1, paralyze=2, energy=3, poison=4, stone=5. Facing: none=0, X=1, Y=2, both=3. CoT override: default=0, eligible=1, exempt=2. Light class reuses Unlisted=0, Radial=1, Surface=2. Chair directions are -1..7. Light extent min must not exceed max. Unknown enum values fail. This schema-1 classification extension leaves row stride, field masks and existing values unchanged; readers that do not recognize bit 8 reject the complete family.
 
+Static schema 2 is additive, with stride 80 and the same family 3, framing, policy, keys, dependencies, caps and presence/clear rules. The complete schema-1 prefix (offsets 0..51) retains its layout and meaning, including the eight reserved zero bytes at 44..51. Schema 1 admits only its original mask 8191. Schema 2 adds these independent presence/clear bits and payloads:
+
+| Field / bit | Offset | Encoding |
+| --- | ---: | --- |
+| EffectOrigin / 8192 | 52 | i16 X, i16 Y |
+| EffectPivot / 16384 | 56 | i16 X, i16 Y |
+| ContactAlignment / 32768 | 60 | i16 X, i16 Y |
+| CotExtent / 65536 | 64 | i16 minZ, i16 maxZ |
+| RoofRole / 131072 | 68 | u8: none=0, roofComponent=1, cutoffCover=2 |
+| ShadowCaster / 262144 | 69 | u8: default=0, never=1, classicSilhouette=2 |
+| PhaseEligible / 1048576 | 70 | bool, exactly 0 or 1 |
+| Reserved | 71 | u8 zero |
+| ShadowOrigin / 524288 | 72 | i16 X, i16 Y |
+| Reserved | 76 | u32 zero |
+
+Schema-2 allowed mask is 2097151; unknown bits/enums, overlapping value/clear bits, nonzero unused payloads, reversed intervals, reserved data and any array section refuse the whole family. `RenderStaticFile.Stride` remains 52; `Schema2Stride` is 80. `Decode` dispatches only the exact (schema 1, stride 52) and (schema 2, stride 80) pairs before shared framing validation. `Read` and `Load` admit both. The writer emits schema 1 when every row uses only old fields/clear bits, preserving old-only files byte-for-byte; any new value or clear bit selects schema 2 for every row. Existing static/season resolver signatures and season schema are unchanged. Static schema 2 adds no Clips-family data or placement keys.
+
 Season schema 1 has stride 12: u16 original graphic, u8 kind (land=0/static=1), u8 season (0..4), u8 presence (replacement=1/visible=2), bool visible, u16 replacement, u32 reserved=0. Keys sort by `(kind, season, original graphic)`. Land keys and replacements are at most 0x3FFF; static IDs are u16. An explicitly present replacement of zero selects graphic zero. Absent payload is zero. Neither table has an array section. Booleans must be 0 or 1. Both readers validate sorted/unique keys, values, unused bytes and dependencies before admitting rows.
 
 The converter writes only merged authoritative facts, with canonical semantic JSON source hashes (UTF-8, two-space indentation, LF plus final LF). Binary inventory and capability hashes use the existing manifest contracts. There are no new light shape class rows, tiledata copies, GPU remap/NoCot arrays or emitter-availability tables.
