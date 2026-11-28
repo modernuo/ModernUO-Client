@@ -46,6 +46,36 @@ public sealed class RenderRoofFactsTests
     [Theory]
     [InlineData(false, false)] [InlineData(false, true)]
     [InlineData(true, false)] [InlineData(true, true)]
+    public void Gpu_Chunk_Settling_Preserves_Semantic_Roof_Alpha_On_The_Next_Frame(bool enabled, bool canonicalRoof)
+    {
+        using var session = new RenderStaticIntegrationTests.Session(enabled);
+        session.Metadata(new RenderMetadata([], [new(42, RenderContext.World,
+            new() { Fields = StaticVisualFields.RoofRole, RoofRole = canonicalRoof ? StaticRoofRole.None : StaticRoofRole.RoofComponent })], []));
+        var tiles = session.Seam.Game.UO.FileManager.TileData.StaticData;
+        tiles[42].Flags = canonicalRoof ? TileFlag.Roof : 0;
+        var saved = Chunk.StaticTileData; Chunk.StaticTileData = tiles;
+        var world = new World();
+        var map = new ClassicUO.Game.Map.Map(world, 0, 4, 4);
+        typeof(World).GetProperty(nameof(World.Map)).SetValue(world, map);
+        var chunk = map.LoadEmptyChunkForTest(0, 0);
+        try
+        {
+            var s = Static.Create(world, 42, 0, 0); s.SetInWorldTile(1, 1, 0); s.InChunkMesh = true;
+            var scene = new GameScene(world);
+            void Set(string field, object value) => typeof(GameScene).GetField(field, BindingFlags.NonPublic | BindingFlags.Instance).SetValue(scene, value);
+            Set("_maxZ", 127); Set("_noDrawRoofs", true); Set("_alphaChanged", true);
+            typeof(GameScene).GetMethod("SettleGpuChunk", BindingFlags.NonPublic | BindingFlags.Instance).Invoke(scene, [chunk]);
+            int expected = (enabled ? !canonicalRoof : canonicalRoof) ? 0 : 255;
+            Assert.Equal(expected, s.AlphaHue);
+            typeof(GameScene).GetMethod("ProcessAlpha", BindingFlags.NonPublic | BindingFlags.Instance).Invoke(scene, [s, tiles[42], false]);
+            Assert.Equal(expected, s.AlphaHue);
+        }
+        finally { chunk.Destroy(); Chunk.StaticTileData = saved; }
+    }
+
+    [Theory]
+    [InlineData(false, false)] [InlineData(false, true)]
+    [InlineData(true, false)] [InlineData(true, true)]
     public void Drawn_Season_Role_And_Clear_Win_Over_Original_Intent(bool enabled, bool clear)
     {
         using var session = new RenderStaticIntegrationTests.Session(enabled);
@@ -94,6 +124,29 @@ public sealed class RenderRoofFactsTests
             Assert.False(state.Update(map, tiles, 7, 7, 0, true, false, arts));
         }
         finally { next?.Destroy(); first.Destroy(); Chunk.StaticTileData = saved; }
+    }
+
+    [Theory]
+    [InlineData(false, false)] [InlineData(true, false)]
+    [InlineData(false, true)] [InlineData(true, true)]
+    public void Roof_Hide_And_Reveal_Use_The_Authored_Role_In_The_Existing_Fade(bool enabled, bool multi)
+    {
+        using var session = new RenderStaticIntegrationTests.Session(enabled);
+        session.Metadata(new RenderMetadata([], [new(42, RenderContext.World,
+            new() { Fields = StaticVisualFields.RoofRole, RoofRole = StaticRoofRole.RoofComponent })], []));
+        var world = new World();
+        GameObject s = multi ? Multi.Create(world, 42) : Static.Create(world, 42, 0, 0);
+        s.AlphaHue = 255;
+        var scene = new GameScene(world);
+        void Set(string field, object value) => typeof(GameScene).GetField(field, BindingFlags.NonPublic | BindingFlags.Instance).SetValue(scene, value);
+        Set("_maxZ", 127); Set("_noDrawRoofs", true); Set("_alphaChanged", true);
+        var method = typeof(GameScene).GetMethod("ProcessAlpha", BindingFlags.NonPublic | BindingFlags.Instance);
+        object[] args = [s, session.Seam.Game.UO.FileManager.TileData.StaticData[42], false];
+        for (int i = 0; i < 12; i++) method.Invoke(scene, args);
+        Assert.Equal(enabled ? 0 : 255, s.AlphaHue);
+        Set("_noDrawRoofs", false);
+        for (int i = 0; i < 12; i++) method.Invoke(scene, args);
+        Assert.Equal(255, s.AlphaHue);
     }
 
     [Theory]
