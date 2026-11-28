@@ -18,7 +18,7 @@ internal static class ReplayIdentityEnvelope
     {
         var canonical = header with
         {
-            Settings = header.Settings.Where(s => !RenderingOnly(s)).OrderBy(s => s.Key, StringComparer.Ordinal).ToArray(),
+            Settings = header.Settings.Where(s => ReplaySettingClassifications.Classify(s.Key) == ReplaySettingImpact.InputChanging).OrderBy(s => s.Key, StringComparer.Ordinal).ToArray(),
             Profile = header.Profile.OrderBy(s => s.Key, StringComparer.Ordinal).ToArray()
         };
         using var stream = new MemoryStream();
@@ -31,11 +31,6 @@ internal static class ReplayIdentityEnvelope
         WriteField(stream, ReplayAdmission.StrictUtf8.GetBytes(policy.InputKey));
         return ReplayHash.Read(SHA256.HashData(stream.GetBuffer().AsSpan(0, checked((int)stream.Length))));
     }
-
-    // These controls change drawing of an unchanged world/traversal. CommonFeatures is conservative:
-    // every other setting overlay changes input; action rewrites carry their own ChangesInput declaration.
-    internal static bool RenderingOnly(ReplaySetting s) => s.Key is "world_renderer" or "world_renderer_resolved" or
-        "world_renderer_override" or "gpu_shadow_source_parity" or "legacy_chunk_items";
 
     internal static string ReferenceKey(ReplayHash sharedInputHash, string featureArm, ReplayVariantPolicy policy)
     {

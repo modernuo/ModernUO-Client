@@ -193,7 +193,7 @@ public sealed class ReplaySceneManifest
 public sealed record ReplayVariantPolicy(string Name, ReplayPlaybackMode Mode, ReplayTier Tier, ReplayRenderer Renderer,
     string CameraVariant, ReplayFreezePolicy FreezePolicy, ReplayGeometry Geometry, bool? PhaseB)
 {
-    // Common setting overlays change world/traversal input; rendering-only controls are named separately.
+    // All values bind reference identity; the audited classification controls shared input identity.
     public IReadOnlyList<ReplaySetting> CommonFeatures { get; init; } = Array.Empty<ReplaySetting>();
     public IReadOnlyList<ReplayFeatureRewrite> FeatureEvents { get; init; } = Array.Empty<ReplayFeatureRewrite>();
     public string PairPolicyKey => PolicyHash("ARM");
@@ -209,7 +209,7 @@ public sealed record ReplayVariantPolicy(string Name, ReplayPlaybackMode Mode, R
             ((byte)FreezePolicy).ToString(System.Globalization.CultureInfo.InvariantCulture),PhaseB?.ToString() ?? "source",
             Geometry == null ? "source" : FormattableString.Invariant($"{Geometry.CameraX},{Geometry.CameraY},{Geometry.CameraZ},{Geometry.Width},{Geometry.Height},{Geometry.ZoomBits:x8},{Geometry.DpiBits:x8}"),
             "shadow-source-v1:Legacy=false,Gpu=true" };
-        foreach (var s in CommonFeatures.Where(s => !inputOnly || !ReplayIdentityEnvelope.RenderingOnly(s)).OrderBy(s=>s.Key,StringComparer.Ordinal))
+        foreach (var s in CommonFeatures.Where(s => !inputOnly || ReplaySettingClassifications.Classify(s.Key) == ReplaySettingImpact.InputChanging).OrderBy(s=>s.Key,StringComparer.Ordinal))
             values.Add($"{s.Key.Length}:{s.Key}:{(byte)s.Type}:{s.Schema}:{s.Value.Length}:{s.Value}");
         foreach (var f in FeatureEvents.Where(f => !inputOnly || f.ChangesInput).OrderBy(f => f.Sequence))
             values.Add(FormattableString.Invariant($"feature-event:{f.Sequence}:{f.Mask}:{f.Enabled}:{f.ChangesInput}"));

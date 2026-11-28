@@ -102,6 +102,70 @@ public class ReplayAdmissionRegressionTests
         Assert.NotEqual(new ReplaySceneVariant(source,source.Selector,Policy()).ReferenceKey,
             new ReplaySceneVariant(source,selector,p).ReferenceKey);
     }
+    [Theory][InlineData("gpu_force_point")][InlineData("legacy_instanced_sprites")]
+    public void RenderingOnlySettingOverlayPreservesInput(string key)
+    {
+        var p=Policy() with {PhaseB=null};
+        var left=ReplayManifestTests.Resolve(Header(),p with
+        {CommonFeatures=new[]{new ReplaySetting(key,ReplayValueType.Boolean,"false")}});
+        var right=ReplayManifestTests.Resolve(Header(),p with
+        {CommonFeatures=new[]{new ReplaySetting(key,ReplayValueType.Boolean,"true")}});
+        Assert.NotEqual(left.ReferenceKey,right.ReferenceKey);
+        var a=Capture(left);var b=Capture(right);
+        for(int i=0;i<10;i++)Assert.Equal(a.Get((ReplayDigestKind)i),b.Get((ReplayDigestKind)i));
+    }
+    [Fact] public void EverySettingsPropertyAndInventoryEntryHasAnExplicitClassification()
+    {
+        var entries=ReplaySettingClassifications.Entries;
+        var properties=typeof(Settings).GetProperties(System.Reflection.BindingFlags.Public |
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Static);
+        Assert.Equal(properties.Select(p=>p.Name).OrderBy(n=>n),entries.Values.Select(e=>e.Property).OrderBy(n=>n));
+        foreach(var property in properties)
+        {
+            var name=property.GetCustomAttributes(typeof(System.Text.Json.Serialization.JsonPropertyNameAttribute),false)
+                .Cast<System.Text.Json.Serialization.JsonPropertyNameAttribute>().SingleOrDefault()?.Name;
+            if(name != null)Assert.Equal(property.Name,entries[name].Property);
+        }
+        foreach(string key in ReplayAdmission.CaptureSettings(new Settings()).Select(s=>s.Key).Concat(ReplayAdmission.ExcludedSettings))
+            Assert.True(entries.ContainsKey(key),"Unclassified setting: "+key);
+        Assert.All(entries.Values,e=>Assert.False(string.IsNullOrWhiteSpace(e.Evidence)));
+    }
+    [Fact] public void UnknownSettingsConservativelyChangeInput()
+    {
+        Assert.Equal(ReplaySettingImpact.InputChanging,ReplaySettingClassifications.Classify("future_render_shader"));
+    }
+    public static System.Collections.Generic.IEnumerable<object[]> ClassifiedCommonFeatures() =>
+        ReplayAdmission.CaptureSettings(new Settings()).Where(s=>s.Type==ReplayValueType.Boolean &&
+            s.Key is not "gpu_shadow_source_parity" and not "legacy_chunk_items" &&
+            !GraphicsTiers.Rows.Any(r=>r.Key==s.Key)).Select(s=>new object[]{s.Key});
+
+    [Theory][MemberData(nameof(ClassifiedCommonFeatures))]
+    public void ClassifiedBooleanOverlaysBindInputOrOnlyReference(string key)
+    {
+        var p=Policy() with {PhaseB=null};
+        var left=ReplayManifestTests.Resolve(Header(),p with
+        {CommonFeatures=new[]{new ReplaySetting(key,ReplayValueType.Boolean,"false")}});
+        var right=ReplayManifestTests.Resolve(Header(),p with
+        {CommonFeatures=new[]{new ReplaySetting(key,ReplayValueType.Boolean,"true")}});
+        Assert.NotEqual(left.ReferenceKey,right.ReferenceKey);
+        var a=Capture(left);var b=Capture(right);
+        for(int i=0;i<10;i++)
+            if(ReplaySettingClassifications.Classify(key)==ReplaySettingImpact.RenderingOnly)
+                Assert.Equal(a.Get((ReplayDigestKind)i),b.Get((ReplayDigestKind)i));
+            else Assert.NotEqual(a.Get((ReplayDigestKind)i),b.Get((ReplayDigestKind)i));
+    }
+    [Theory][InlineData("cot_gradient_shader")][InlineData("walk_maxz_continue")]
+    [InlineData("mobile_fade_in")][InlineData("step_drain")]
+    public void TraversalVisibilityAndTimeControlsRemainInputChanging(string key)
+    {
+        Assert.Equal(ReplaySettingImpact.InputChanging,ReplaySettingClassifications.Classify(key));
+        var p=Policy() with {PhaseB=null};
+        var a=Capture(ReplayManifestTests.Resolve(Header(),p with
+        {CommonFeatures=new[]{new ReplaySetting(key,ReplayValueType.Boolean,"false")}}));
+        var b=Capture(ReplayManifestTests.Resolve(Header(),p with
+        {CommonFeatures=new[]{new ReplaySetting(key,ReplayValueType.Boolean,"true")}}));
+        for(int i=0;i<10;i++)Assert.NotEqual(a.Get((ReplayDigestKind)i),b.Get((ReplayDigestKind)i));
+    }
     [Fact] public void WorldChangingCommonFeatureAffectsEveryInputDomain()
     {
         var a=Capture(ReplayManifestTests.Resolve(Header(),Policy()));

@@ -40,10 +40,10 @@ public sealed class ReplayArmSettings
         Policy = policy with { CommonFeatures = Array.AsReadOnly(policy.CommonFeatures.ToArray()), FeatureEvents = Array.AsReadOnly(policy.FeatureEvents.ToArray()) };
         _expected = (ReplaySetting[])expected.Clone(); _observed = (ReplaySetting[])observed.Clone(); _profile = (ReplaySetting[])profile.Clone();
         _baseline = (ReplaySetting[])baseline.Clone();
-        bool Common(ReplaySetting s) => policy.CommonFeatures.Any(f => f.Key == s.Key) && !ReplayIdentityEnvelope.RenderingOnly(s);
+        bool Common(ReplaySetting s) => policy.CommonFeatures.Any(f => f.Key == s.Key) && ReplaySettingClassifications.Classify(s.Key) == ReplaySettingImpact.InputChanging;
         _settingsBytes = new[]
         {
-            Encode(_baseline.Where(s => !ReplayIdentityEnvelope.RenderingOnly(s)).Concat(_profile.Select(s => s with { Key = "profile/" + s.Key }))),
+            Encode(_baseline.Where(s => ReplaySettingClassifications.Classify(s.Key) == ReplaySettingImpact.InputChanging).Concat(_profile.Select(s => s with { Key = "profile/" + s.Key }))),
             Encode(_observed.Where(Common)),
             // Frozen T1 domain IDs 8/9 remain explicit empty inventories in CUORID3.
             // Actual arm settings stay in Settings/Policy and the separate reference identity.
