@@ -1,4 +1,5 @@
 #if CUO_DEVTOOLS
+using ClassicUO.Configuration;
 using ClassicUO.Game.GameObjects;
 using Microsoft.Xna.Framework;
 using Uo.Pack;
@@ -12,7 +13,7 @@ namespace ClassicUO.Game.Scenes
             private static bool IsReferenceGroupFoliage(GameScene scene, GameObject seed)
             {
                 var index=scene._world.Map?.RenderGroups;
-                if(index==null || !index.TryResolveObject(seed,out var binding) || binding.Facts.Role!=RenderGroupRole.Foliage) return false;
+                if(Settings.GlobalSettings?.RenderMetadata != true || index==null || !index.TryResolveObject(seed,out var binding) || binding.Facts.Role!=RenderGroupRole.Foliage) return false;
                 foreach(var row in index.Members(binding.Group.Id)) if(!index.IsBlockValid(row.Key.Block)) return false;
                 return true;
             }
@@ -20,7 +21,7 @@ namespace ClassicUO.Game.Scenes
             private bool CollectReferenceGroupFoliage(GameScene scene, GameObject seed)
             {
                 var index = scene._world.Map.RenderGroups;
-                if (index == null || !index.TryResolveObject(seed,out var binding) || binding.Facts.Role != RenderGroupRole.Foliage) return false;
+                if (Settings.GlobalSettings?.RenderMetadata != true || index == null || !index.TryResolveObject(seed,out var binding) || binding.Facts.Role != RenderGroupRole.Foliage) return false;
                 // Independent directory traversal and prequeue histories, never production FoliageIndex/queue output.
                 foreach (var row in index.Members(binding.Group.Id))
                     if (row.Group == binding.Group.Id && !index.IsBlockValid(row.Key.Block)) return false;

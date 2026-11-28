@@ -7,8 +7,48 @@ using Xunit;
 namespace ClassicUO.UnitTests.Game.Scenes;
 
 [Collection(nameof(DepthModelSwitchCollection))]
-public class RenderEnclosureTests
+public class RenderEnclosureTests : IDisposable
 {
+    private readonly ClassicUO.Configuration.Settings _savedSettings = ClassicUO.Configuration.Settings.GlobalSettings;
+
+    public RenderEnclosureTests()
+        => ClassicUO.Configuration.Settings.GlobalSettings = new() { RenderMetadata = true, RenderGroupMetadata = true };
+
+    public void Dispose() => ClassicUO.Configuration.Settings.GlobalSettings = _savedSettings;
+
+    [Theory]
+    [InlineData(false,false)]
+    [InlineData(false,true)]
+    [InlineData(true,false)]
+    [InlineData(true,true)]
+    public void BothEnclosureEntryPointsRequireMasterAndAdmittedSource(bool metadata, bool groups)
+    {
+        ClassicUO.Configuration.Settings.GlobalSettings.RenderMetadata = metadata;
+        var f = new RenderGroupConsumerFixture(groups,new(256,1,1,0,RenderGroupRole.Enclosure,1),
+            new(300,8,0,0,RenderGroupRole.Enclosure,2),new(301,0,0,0,RenderGroupRole.Enclosure,3));
+        var profiles = new RenderProfiles([RenderProfile.CreateEnclosure(1,Profile)]);
+        Assert.Null(f.Index.AdmitEnclosures(profiles));
+        var geometry = new Anchors { Fixture = f };
+        var content = new RenderGroupAnchor(new(21*256,21*256),5,5500);
+        Assert.Equal(metadata && groups,RenderEnclosureOrder.Resolve(true,f.Index,profiles,f.Objects[0],content,ref geometry).HasFront);
+        Assert.Equal(metadata && groups,SingleCandidate(true,f.Index,content,ref geometry).HasFront);
+        Assert.False(RenderEnclosureOrder.Resolve(true,f.Index,profiles,new object(),content,ref geometry).HasFront);
+        Assert.False(RenderEnclosureOrder.Resolve(false,f.Index,profiles,f.Objects[0],content,ref geometry).HasFront);
+        Assert.False(SingleCandidate(false,f.Index,content,ref geometry).HasFront);
+        AllocationAssert.Zero(() =>
+        {
+            System.Span<RenderEnclosureRelation> output = stackalloc RenderEnclosureRelation[64];
+            for (int i=0;i<10000;i++)
+            {
+                RenderEnclosureOrder.Resolve(true,f.Index,profiles,f.Objects[0],content,ref geometry);
+                RenderEnclosureOrder.CollectCandidateRelations(true,f.Index,content,ref geometry,output);
+            }
+        });
+        f.Index.ReplaceBlock(f.Keys[1].Block);
+        Assert.False(RenderEnclosureOrder.Resolve(true,f.Index,profiles,f.Objects[0],content,ref geometry).HasFront);
+        Assert.False(SingleCandidate(true,f.Index,content,ref geometry).HasFront);
+    }
+
     [Fact]
     public void TwoOverlappingCasesKeepTheirExplicitContentsAndFaceConstraintsSeparate()
     {

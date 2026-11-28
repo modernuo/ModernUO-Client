@@ -1,3 +1,4 @@
+using ClassicUO.Game.Data;
 using ClassicUO.Game.Map;
 using ClassicUO.Game.GameObjects;
 using Uo.Pack;
@@ -16,7 +17,7 @@ internal static class RenderGroupRelations
     internal static bool TryContinuitySeed(RenderGroupIndex index, object instance, out RenderGroupBinding seed)
     {
         seed=default;
-        if(index==null || !index.TryResolveObject(instance,out seed) || seed.Facts.Role!=RenderGroupRole.Continuity) return false;
+        if(!RenderGroupFactResolver.TryResolve(index,instance,out seed) || seed.Facts.Role!=RenderGroupRole.Continuity) return false;
         return true;
     }
 

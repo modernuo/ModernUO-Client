@@ -1,4 +1,5 @@
 using System;
+using ClassicUO.Game.Data;
 using ClassicUO.Game.Map;
 using ClassicUO.Renderer;
 using Uo.Pack;
@@ -25,7 +26,7 @@ internal static class RenderEnclosureOrder
     internal static RenderEnclosureRelation Resolve<T>(bool enabled, RenderGroupIndex index, RenderProfiles profiles,
         object instance, in RenderGroupAnchor content, ref T geometry) where T : struct, IRenderGroupGeometry
     {
-        if (!enabled || index == null || !index.TryResolveObject(instance,out var binding) ||
+        if (!enabled || !RenderGroupFactResolver.TryResolve(index,instance,out var binding) ||
             binding.Facts.Role != RenderGroupRole.Enclosure) return default;
         var profile = profiles.FindEnclosure(binding.Template,binding.Facts.Socket);
         if (profile == null || profile.Role(binding.Facts.Socket) != RenderEnclosureSocket.Content) return default;
@@ -37,7 +38,7 @@ internal static class RenderEnclosureOrder
     internal static int CollectCandidateRelations<T>(bool enabled, RenderGroupIndex index, in RenderGroupAnchor content,
         ref T geometry, Span<RenderEnclosureRelation> output) where T : struct, IRenderGroupGeometry
     {
-        if (!enabled || index == null) return 0;
+        if (!enabled || !RenderGroupFactResolver.Enabled(index)) return 0;
         int count = 0;
         foreach (var volume in index.EnclosuresAt(content.Point256))
         {
@@ -61,7 +62,7 @@ internal static class RenderEnclosureOrder
         int? front = null, rear = null;
         foreach (var row in index.Members(group.Id))
         {
-            if (!index.TryResolve(row.Key,out var face) || face.Group != group ||
+            if (!RenderGroupFactResolver.TryResolve(index,row.Key,out var face) || face.Group != group ||
                 !index.TryGetObject(row.Key,out var obj) || !geometry.TryGet(obj,out var anchor)) continue;
             bool relates = explicitContent.HasValue
                 ? Relates(true,profile,explicitContent.Value,content.Point256,content.Z,face,anchor.Point256,anchor.Z)

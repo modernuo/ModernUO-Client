@@ -5,8 +5,15 @@ using Xunit;
 namespace ClassicUO.UnitTests.Game.Scenes;
 
 [Collection(nameof(DepthModelSwitchCollection))]
-public class RenderContinuityTests
+public class RenderContinuityTests : IDisposable
 {
+    private readonly ClassicUO.Configuration.Settings _savedSettings = ClassicUO.Configuration.Settings.GlobalSettings;
+
+    public RenderContinuityTests()
+        => ClassicUO.Configuration.Settings.GlobalSettings = new() { RenderMetadata = true, RenderGroupMetadata = true };
+
+    public void Dispose() => ClassicUO.Configuration.Settings.GlobalSettings = _savedSettings;
+
     [Fact]
     public void CachedScanSeesExplicitMemberWhenAnInitiallyUnloadedChunkArrives()
     {

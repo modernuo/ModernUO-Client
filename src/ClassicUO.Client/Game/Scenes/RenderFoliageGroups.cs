@@ -1,3 +1,4 @@
+using ClassicUO.Game.Data;
 using ClassicUO.Game.Map;
 using Uo.Pack;
 
@@ -15,7 +16,7 @@ internal static class RenderFoliageGroups
     internal static bool TrySeed(RenderGroupIndex index, object instance, out RenderGroupBinding seed)
     {
         seed = default;
-        if (index == null || !index.TryResolveObject(instance,out seed) || seed.Facts.Role != RenderGroupRole.Foliage) return false;
+        if (!RenderGroupFactResolver.TryResolve(index,instance,out seed) || seed.Facts.Role != RenderGroupRole.Foliage) return false;
         foreach (var row in index.Members(seed.Group.Id))
             if (!index.IsBlockValid(row.Key.Block)) return false;
         return true;
@@ -25,7 +26,7 @@ internal static class RenderFoliageGroups
     {
         if (!TrySeed(index,instance,out var seed)) return false;
         foreach (var row in index.Members(seed.Group.Id))
-            if (index.TryResolve(row.Key,out var member) && RenderGroupRelations.Foliage(true,seed,member) &&
+            if (RenderGroupFactResolver.TryResolve(index,row.Key,out var member) && RenderGroupRelations.Foliage(true,seed,member) &&
                 index.TryGetObject(row.Key,out var obj)) visitor.Visit(obj);
         return true;
     }

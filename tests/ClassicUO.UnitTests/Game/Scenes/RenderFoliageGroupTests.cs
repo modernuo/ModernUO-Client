@@ -5,8 +5,15 @@ using Xunit;
 namespace ClassicUO.UnitTests.Game.Scenes;
 
 [Collection(nameof(DepthModelSwitchCollection))]
-public class RenderFoliageGroupTests
+public class RenderFoliageGroupTests : IDisposable
 {
+    private readonly ClassicUO.Configuration.Settings _savedSettings = ClassicUO.Configuration.Settings.GlobalSettings;
+
+    public RenderFoliageGroupTests()
+        => ClassicUO.Configuration.Settings.GlobalSettings = new() { RenderMetadata = true, RenderGroupMetadata = true };
+
+    public void Dispose() => ClassicUO.Configuration.Settings.GlobalSettings = _savedSettings;
+
     private static (ClassicUO.Game.Scenes.GameScene Scene, RenderGroupConsumerFixture Fixture) SceneFixture(bool enabled)
     {
         using var seam=new ClassicUO.UnitTests.Network.Packets.GameSeam();
@@ -51,10 +58,15 @@ public class RenderFoliageGroupTests
     }
 
 #if CUO_DEVTOOLS
-    [Fact]
-    public void ReferenceGroupHistoryDoesNotAdoptProductionStampsOrPromotePrequeueAdmission()
+    [Theory]
+    [InlineData(false,false)]
+    [InlineData(false,true)]
+    [InlineData(true,false)]
+    [InlineData(true,true)]
+    public void ReferenceGroupHistoryDoesNotAdoptProductionStampsOrPromotePrequeueAdmission(bool metadata, bool groups)
     {
-        var (scene,f)=SceneFixture(true);
+        ClassicUO.Configuration.Settings.GlobalSettings.RenderMetadata = metadata;
+        var (scene,f)=SceneFixture(groups);
         var flags=System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic;
         var type=typeof(GameScene).GetNestedType("CotShadowCheck",System.Reflection.BindingFlags.NonPublic);
         var checker=System.Activator.CreateInstance(type,true);
@@ -63,10 +75,13 @@ public class RenderFoliageGroupTests
         var first=(ClassicUO.Game.GameObjects.Static)f.Objects[0];
         var second=(ClassicUO.Game.GameObjects.Static)f.Objects[1];
         first.FoliageIndex=second.FoliageIndex=99;
-        Assert.True((bool)type.GetMethod("CollectReferenceGroupFoliage",flags).Invoke(checker,[scene,first]));
+        bool expected = metadata && groups;
+        Assert.Equal(expected,(bool)type.GetMethod("IsReferenceGroupFoliage",System.Reflection.BindingFlags.Static|System.Reflection.BindingFlags.NonPublic).Invoke(null,[scene,first]));
+        Assert.Equal(expected,(bool)type.GetMethod("CollectReferenceGroupFoliage",flags).Invoke(checker,[scene,first]));
         Assert.Single(admitted.Cast<object>());
         var histories=(System.Collections.IDictionary)type.GetField("_old",flags).GetValue(checker);
-        Assert.Equal(2,histories.Count);
+        Assert.Equal(expected?2:0,histories.Count);
+        if (!expected) return;
         object history=histories[second];
         Assert.Equal((sbyte)7,(sbyte)history.GetType().GetField("FoliageStamp",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.Public|System.Reflection.BindingFlags.NonPublic).GetValue(history));
         Assert.Equal((sbyte)99,second.FoliageIndex);
