@@ -823,3 +823,29 @@ A referenced profile is stored once in the unchanged T05 profiles family. A clip
 The current key-mode consumer accepts only tile-bounded south-edge map faces (`X=256` or `Y=256`, at most two segments), rectangular four-vertex footprints, and cover Z within ±1024. Static slice and landmark profiles, north/interior/diagonal faces and nonrectangular footprints refuse the whole clip family in both backends. Shifted origins require a footprint; all possible inherited origin/profile combinations must remain inside `[0,256]²`. Shifted origins cannot coexist with nonempty face lists in the same context; clearing a profile must also reset any inherited origin. These conservative admission restrictions preserve current bounded scan reach. They are engine limitations, not additional interpretations of T03 fields or light extent.
 
 Absent, malformed, stale or unsupported clips use the existing cap heuristics. No partial row set escapes admission. The session composes admitted clips with its item/pose/static/season families without changing their APIs. Clips remain visual intent: canonical tiledata climbability, standing/step math, static draw keys, targeting and protocol state are unchanged.
+
+### Pose/profile visual capability extension (schema 2)
+
+`render/poses.bin` accepts schemas 1 (96-byte rows) and 2 (104-byte rows).
+Schema 2 preserves the entire schema-1 prefix and appends `visualBodyKind:u8`,
+reserved zero `u8`, `ghostTarget:u16`, and `actionProfile:u32`, in that order.
+The corresponding presence/clear bits are 2048, 4096 and 8192; the valid mask is
+16383. Body kind is Other=0, Human=1 or Gargoyle=2. Target body 65535 is invalid;
+zero is a valid explicit target. Action references must identify a shared profile
+with a present weapon class. Unused payloads remain zero. Ghost targets add their
+canonical BodyContent dependency alongside the row bodies; aliases, atlas addresses
+and manifest claims do not replace content validation.
+
+`render/profiles.bin` accepts schemas 1 and 2 with the same 16-byte directory stride.
+In schema 2 each array entry adds one little-endian `u32` immediately after its ASCII
+name, before slices/footprint/landmarks. Zero means absent weapon class; 0x100 means
+present None; 0x101 IdleTwoHanded; 0x102 WalkTwoHanded; 0x103 TwoHanded. Other bits
+are reserved and rejected. The four bytes count toward the entry's directory size.
+Presence is independent of geometry lists. Profiles retain their shared ownership:
+Clips validates the complete encoded profile hash, including schema-2 weapon facts.
+Changing profiles requires rebuilding any dependent table whose hash would change.
+
+Writers select schema 1 when only old fields are used, including old clear-only
+rows and profiles without weapon classes. Existing schema-1 bytes, field masks,
+content signatures and profile hashes retain their meaning. Unsupported or malformed
+pairs fail admission together; no runtime JSON or reload path is introduced.
