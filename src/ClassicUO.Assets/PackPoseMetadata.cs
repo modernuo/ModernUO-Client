@@ -23,8 +23,12 @@ internal static class PackPoseMetadata
             var source = PackRenderPoseSource.FromPack(root, bodies);
             var admitted = RenderPoseFile.Read(poses, profiles, source);
             foreach (var row in admitted.Records)
+            {
                 if (row.Pose == PoseKind.Seated && (row.Facts.Fields & PoseVisualFields.SliceProfile) != 0)
                     throw new InvalidDataException("seated slice profiles require the T11 deformation consumer; pose family disabled");
+                if (row.Pose == PoseKind.Corpse && (row.Facts.Fields & PoseVisualFields.FootprintProfile) != 0)
+                    throw new InvalidDataException("corpse footprint profiles require a physical occlusion consumer; pose family disabled");
+            }
             return admitted;
 
             RenderMetadataTable Read(string path, RenderMetadataFamily family, uint stride)

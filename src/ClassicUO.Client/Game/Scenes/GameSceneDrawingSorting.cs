@@ -1424,7 +1424,9 @@ namespace ClassicUO.Game.Scenes
                                 continue;
                             }
 
-                            if (screenY < _minPixel.Y || screenY > _maxPixel.Y)
+                            bool corpseOutside = screenY < _minPixel.Y || screenY > _maxPixel.Y;
+                            if (corpseOutside && isCorpse && RenderCorpsePicking.TryVisibleInY(item, _minPixel.Y, _maxPixel.Y, out bool poseVisible)) corpseOutside = !poseVisible;
+                            if (corpseOutside)
                             {
                                 _walkCullY++;
                                 continue;
