@@ -154,7 +154,7 @@ public static class RenderPlacementConvert
 
     private static bool IsFamilyPath(string path) => path == RenderGroupFile.FileName || path.StartsWith("render/placements_", StringComparison.Ordinal);
 
-    private sealed class MapSource(string pack, Manifest manifest)
+    internal sealed class MapSource(string pack, Manifest manifest)
     {
         private (ushort Facet, ushort X, ushort Y)? _key;
         private RegionHeader _header;

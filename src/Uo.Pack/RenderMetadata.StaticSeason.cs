@@ -17,11 +17,12 @@ public sealed partial class RenderMetadata
         Statics = source.Statics;
         Seasons = source.Seasons;
         Clips = source.Clips;
+        PlacementPatches = source.PlacementPatches;
     }
 
-    // Placement remains reserved for T09. No patch can be selected by the T01 default-only key.
     public StaticVisualFacts ResolveStatic(ushort originalGraphic, ushort drawnGraphic, in PlacementKey placement,
-        RenderContext context = RenderContext.World) => Statics.Resolve(originalGraphic, drawnGraphic, context);
+        RenderContext context = RenderContext.World) => Statics.Resolve(originalGraphic, drawnGraphic, context)
+            .Overlay(placement.OriginalGraphic == originalGraphic ? PlacementPatches.Find(placement, context) : default);
 
     public SeasonVisualFacts ResolveSeason(GraphicKind kind, ushort originalGraphic, byte season) => Seasons.Find(kind, originalGraphic, season);
 }
