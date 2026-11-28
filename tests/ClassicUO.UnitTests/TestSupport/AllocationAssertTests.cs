@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: BSD-2-Clause
 using System;
+using System.Diagnostics;
 using System.Reflection;
 using System.Reflection.Emit;
 using System.Runtime;
@@ -10,8 +11,6 @@ using Xunit.Sdk;
 
 namespace ClassicUO.UnitTests.TestSupport;
 
-// These tests deliberately drive process-wide compilation and must not overlap other test classes.
-[Collection(nameof(WallClockCollection))]
 public class AllocationAssertTests
 {
     [Fact]
@@ -100,11 +99,12 @@ public class AllocationAssertTests
     {
         int calls = phase;
         object escaped = null;
-        Assert.ThrowsAny<XunitException>(() => AllocationAssert.Zero(() =>
+        var error = Assert.ThrowsAny<XunitException>(() => AllocationAssert.Zero(() =>
         {
             for (int i = 0; i < 1000; i++)
                 if (++calls % 1001 == 0) escaped = new object();
         }, pauseMilliseconds: 0));
+        Assert.Contains("Allocation bound <= 0 B failed", error.Message);
         GC.KeepAlive(escaped);
     }
 
@@ -151,11 +151,12 @@ public class AllocationAssertTests
     {
         int calls = 0;
         object escaped = null;
-        Assert.ThrowsAny<XunitException>(() => AllocationAssert.Zero(() =>
+        var error = Assert.ThrowsAny<XunitException>(() => AllocationAssert.Zero(() =>
         {
             // The reviewer's first call is clean, then every even call allocates.
             if (++calls % 2 == 0) escaped = new object();
         }, attempts: 4, pauseMilliseconds: 0, operationsPerBatch: 64));
+        Assert.Contains("Allocation bound <= 0 B failed", error.Message);
         Assert.InRange(calls, 256, 2816);
         Assert.Equal(0, calls % 64);
         Assert.NotNull(escaped);
@@ -221,9 +222,9 @@ public class AllocationAssertTests
             int index = ++batches - firstNoisyBatch;
             if ((uint)index < (uint)methods.Length)
             {
-                long before = JitInfo.GetCompiledMethodCount(currentThread: false);
+                long before = JitInfo.GetCompiledMethodCount(currentThread: true);
                 RuntimeHelpers.PrepareMethod(methods[index]);
-                if (JitInfo.GetCompiledMethodCount(currentThread: false) > before) compiled++;
+                if (JitInfo.GetCompiledMethodCount(currentThread: true) > before) compiled++;
                 escaped = new object();
             }
         }, attempts: 1, pauseMilliseconds: 0);
@@ -245,9 +246,9 @@ public class AllocationAssertTests
             int index = batches++;
             // One clean batch moves into judgment; the retry budget must survive the transition.
             if (index >= settleNoisyBatches && index < settleNoisyBatches + (settleNoisyBatches > 0 ? 3 : 1)) return;
-            long before = JitInfo.GetCompiledMethodCount(currentThread: false);
+            long before = JitInfo.GetCompiledMethodCount(currentThread: true);
             RuntimeHelpers.PrepareMethod(methods[index]);
-            if (JitInfo.GetCompiledMethodCount(currentThread: false) > before) compiled++;
+            if (JitInfo.GetCompiledMethodCount(currentThread: true) > before) compiled++;
             GC.KeepAlive(new object());
         }, pauseMilliseconds: 0));
         Assert.Contains("JIT", error.Message);
@@ -262,12 +263,26 @@ public class AllocationAssertTests
         Assert.InRange(compiled, 40, 41);
     }
 
-    [Fact]
-    public void JitOnAnotherThreadAlsoDiscardsTheBatch()
+    // Synchronization must neither dispatch xUnit work through WaitOne nor trigger its own OSR.
+    [MethodImpl(MethodImplOptions.NoInlining | MethodImplOptions.NoOptimization)]
+    private static void WaitForCompilation(ref int completed, int expected)
     {
-        var methods = FreshMethods(3);
+        long deadline = Stopwatch.GetTimestamp() + 30 * Stopwatch.Frequency;
+        while (Volatile.Read(ref completed) != expected)
+        {
+            if (Stopwatch.GetTimestamp() >= deadline) throw new TimeoutException("JIT worker did not complete.");
+            Thread.SpinWait(64);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void JitOnAnotherThreadDoesNotDiscardOrChangeBatchBytes(bool allocate)
+    {
+        var methods = FreshMethods(60);
         using var requested = new AutoResetEvent(false);
-        using var completed = new AutoResetEvent(false);
+        int completed = 0;
         int index = 0, batches = 0, compiled = 0;
         bool stop = false;
         var worker = new Thread(() =>
@@ -279,7 +294,7 @@ public class AllocationAssertTests
                 long before = JitInfo.GetCompiledMethodCount(currentThread: true);
                 RuntimeHelpers.PrepareMethod(methods[index]);
                 if (JitInfo.GetCompiledMethodCount(currentThread: true) > before) compiled++;
-                completed.Set();
+                Volatile.Write(ref completed, index + 1);
             }
         });
         worker.Start();
@@ -288,19 +303,23 @@ public class AllocationAssertTests
         {
             Action batch = () =>
             {
-                if (++batches <= 1 || index == methods.Length) return;
+                batches++;
                 requested.Set();
-                Assert.True(completed.WaitOne(TimeSpan.FromSeconds(30)));
+                WaitForCompilation(ref completed, index + 1);
                 index++;
-                escaped = new object();
+                if (allocate) escaped = new object();
             };
-            // Warm synchronization and assertion code before isolating other-thread compilation.
+            // Warm synchronization and helper adapters before isolating other-thread compilation.
+            Thread.SpinWait(64);
             for (int i = 0; i < 4; i++) batch();
-            AllocationAssert.Zero(batch, pauseMilliseconds: 0);
-            methods = FreshMethods(3);
-            index = batches = compiled = 0;
-            AllocationAssert.Zero(batch, pauseMilliseconds: 0);
-            Assert.Equal(3, compiled);
+            AllocationAssert.Zero(static () => { }, pauseMilliseconds: 0);
+            methods = FreshMethods(60);
+            index = batches = compiled = completed = 0;
+            long expectedBytes = allocate ? 24 : 0;
+            long bytes = AllocationAssert.AtMost(expectedBytes, batch, attempts: 1, pauseMilliseconds: 0);
+            Assert.Equal(expectedBytes, bytes);
+            Assert.Equal(7, batches);
+            Assert.Equal(7, compiled);
         }
         finally
         {

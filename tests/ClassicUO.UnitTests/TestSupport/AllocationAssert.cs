@@ -39,7 +39,7 @@ internal static class AllocationAssert
         ArgumentOutOfRangeException.ThrowIfLessThan(operationsPerBatch, 1);
 
         // Only JIT-quiet batches consume settlement or judgment slots. The shared retry
-        // budget bounds process-wide tiering noise without accepting recurring allocations.
+        // budget bounds calling-thread JIT noise without accepting recurring allocations.
         var settledBytes = new long[attempts];
         var judgedBytes = new long[6];
         int settleJitNoisy = 0, judgeJitNoisy = 0;
@@ -97,7 +97,7 @@ internal static class AllocationAssert
                     $"JIT-noisy batches: settle={settleJitNoisy}, judge={judgeJitNoisy}. " +
                     "No allocation judgment can be made for JIT-noisy batches.");
             }
-            // Give background tiering a chance to finish before spending another retry.
+            // Keep the configured pause between retries as well as settlement attempts.
             if (pauseMilliseconds != 0) Thread.Sleep(pauseMilliseconds);
         }
     }
@@ -106,7 +106,9 @@ internal static class AllocationAssert
         Batch<T> perCallSetup) where T : allows ref struct
     {
         setup?.Invoke(ref state);
-        long compiledBefore = JitInfo.GetCompiledMethodCount(currentThread: false);
+        // JIT imports can allocate on the calling thread; background Tier1 compilation and
+        // other tests cannot contribute to this thread's allocation counter.
+        long compiledBefore = JitInfo.GetCompiledMethodCount(currentThread: true);
         long total = 0;
         for (int operation = 0; operation < operationsPerBatch; operation++)
         {
@@ -116,7 +118,7 @@ internal static class AllocationAssert
             batch(ref state);
             total += GC.GetAllocatedBytesForCurrentThread() - before;
         }
-        return (total, JitInfo.GetCompiledMethodCount(currentThread: false) != compiledBefore);
+        return (total, JitInfo.GetCompiledMethodCount(currentThread: true) != compiledBefore);
     }
 
     private static long Minimum(long[] bytes)
