@@ -20,7 +20,7 @@ using Xunit;
 namespace ClassicUO.UnitTests.Game.Scenes;
 
 [Collection("SpanBuffersCollection")]
-public sealed class RenderMetadataFallbackTests
+public sealed partial class RenderMetadataFallbackTests
 {
     [Fact]
     public void Migration_Switch_Defaults_Off() => Assert.False(new Settings().RenderMetadata);
@@ -412,25 +412,102 @@ public sealed class RenderMetadataFallbackTests
         }
     }
 
-    private static void PickFrames(GameSeam seam, bool mountOpaque)
+    [Fact]
+    public void VisualBodyRemapReachesBothRenderersAndPickerWithoutGameplayClassification()
+    {
+        using var seam = new GameSeam();
+        using var fixturePack = new RenderMountMetadataTests.PackFixture(RenderMetadata.Empty);
+        using var pack = PackAssets.OpenForTests(fixturePack.Root);
+        var profiles = new RenderProfiles(new[] { new RenderProfile(1, weaponClass: WeaponActionClass.TwoHanded) });
+        var poses = new RenderPoses(new[] { new RenderPoseRecord(999, PoseKind.Live, null, null, null, 0, null,
+            new PoseVisualFacts(PoseVisualFields.VisualBodyKind | PoseVisualFields.GhostTarget | PoseVisualFields.ActionProfile, 0,
+                VisualBodyKind: VisualBodyKind.Human, GhostTarget: 400, ActionProfile: 1)) }, profiles);
+        typeof(PackAssets).GetField("<RenderMetadata>k__BackingField", BindingFlags.Instance | BindingFlags.NonPublic)
+            .SetValue(pack, new RenderMetadata(Array.Empty<RenderItemRecord>(), poses));
+        var fm = seam.Game.UO.FileManager;
+        typeof(UOFileManager).GetField("<Pack>k__BackingField", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(fm, pack);
+        var (fixture, tables) = DynamicSpriteTests.AnimFixture(5);
+        fm.Animations.SetTablesForTests(fixture.PackBodies, fixture.PackDirs, fixture.PackFrames);
+        var saved = Settings.GlobalSettings;
+        uint ticks = Time.Ticks;
+        var random = RandomHelper.Save();
+        var mouse = SelectedObject.TranslatedMousePositionByViewport;
+        Settings.GlobalSettings = new Settings();
+        try
+        {
+            var world = WorldWriterMobileTests.BuildPlayer(out _);
+            var mobile = world.GetOrCreateMobile(0x123456);
+            world.Writer.SetMobileBody(mobile, 999, 0, ClassicUO.Game.Data.Flags.None, true, true, Direction.South);
+            mobile.RealScreenPosition = Point.Zero;
+            mobile.FrameInfo = new Rectangle(0, 100, 200, 200);
+            mobile.AlphaHue = 255;
+            Assert.True(world.Ecs.Mirror.TryGetEntity(mobile.Serial, out var entity));
+            var extract = new MobileSpriteExtract(fm.Animations);
+            var atlas = new DynamicSpriteTests.FakeAtlas(fm.Animations, []);
+            var instances = new Uo.Render.SpriteInstance[256];
+            foreach (bool enabled in new[] { false, true, false })
+            {
+                Settings.GlobalSettings.RenderMetadata = enabled;
+                var actionInput = new AnimGroupInput { ServerGroup = 255, WarMode = true, Hand2 = new HandItem { Present = true, AnimId = 999 } };
+                Assert.Equal(7, AnimationGroupRules.Select(actionInput, 400, true, seam.Game.UO.Animations));
+                world.Ecs.Animation.Update(world, mobile, entity);
+                ref var state = ref entity.GetComponent<AnimationState>();
+                Assert.Equal(enabled ? 400 : 999, state.Body);
+                Assert.Equal(enabled, (state.Flags & AnimStateFlags.Human) != 0);
+                Assert.False(mobile.IsHuman); Assert.False(mobile.IsDead); Assert.False(mobile.IsMounted);
+                Assert.Equal(999, mobile.GetGraphicForAnimation());
+                Assert.Equal(400, MovementSpeed.TimeToCompleteMovement(false, mobile.IsMounted));
+                if (!enabled) continue;
+                state.Flags &= ~AnimStateFlags.Shadow;
+                extract.Begin(tables, 0, 0); extract.Select(entity, 600, 400, 812.25f);
+                Assert.NotEmpty(extract.Selected.ToArray());
+                int count = 0;
+                foreach (ref readonly var sprite in extract.Selected)
+                {
+                    Assert.Equal(400, sprite.Body);
+                    Assert.True(LegacySpriteResolve.Resolve(atlas, sprite, out var legacy));
+                    int before = count;
+                    GpuSpriteResolve.Resolve(tables, sprite, 0, 0, ref instances, ref count);
+                    var frame = fixture.PackFrames[sprite.Id].Sprite;
+                    int top = Math.Max(sprite.SrcY, frame.TrimY);
+                    int bottom = Math.Min(sprite.SrcY + sprite.SrcH, frame.TrimY + frame.H);
+                    if (bottom > top)
+                    {
+                        Assert.Equal(before + 1, count);
+                        Assert.Equal(legacy.Position.Y + top - sprite.SrcY, instances[before].Y);
+                    }
+                    else Assert.Equal(before, count);
+                }
+                PickFrames(seam, mountOpaque: false);
+                SelectedObject.TranslatedMousePositionByViewport = new Point(23, 10);
+                Assert.True(mobile.CheckMouseSelection());
+            }
+        }
+        finally { Settings.GlobalSettings = saved; Time.Ticks = ticks; RandomHelper.Restore(random); SelectedObject.TranslatedMousePositionByViewport = mouse; }
+    }
+
+    private static void PickFrames(GameSeam seam, bool mountOpaque, ushort equipmentBody = 0, byte equipmentGroup = 0)
     {
         var animations = seam.Game.UO.Animations;
         var cache = new SpriteInfo[1024][][][];
         var picker = (PixelPicker)animations.GetType().GetField("_picker", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(animations);
         picker.Clear();
         var texture = GameSeam.TextureWithoutDevice();
-        foreach (ushort body in new ushort[] { 42, 200, 400 })
+        foreach (ushort body in new ushort[] { 42, 200, 400, equipmentBody })
         {
+            if (body == 0) continue;
             cache[body] = new SpriteInfo[80][][];
             uint[] pixels = new uint[100];
             if (body == 400 ? !mountOpaque : mountOpaque) Array.Fill(pixels, uint.MaxValue);
             for (byte action = 0; action < 80; action++)
             {
+                uint[] framePixels = body == equipmentBody ? new uint[100] : pixels;
+                if (body == equipmentBody && action == equipmentGroup) Array.Fill(framePixels, uint.MaxValue);
                 cache[body][action] = new SpriteInfo[8][];
                 for (byte direction = 0; direction < 8; direction++)
                 {
                     cache[body][action][direction] = [new SpriteInfo { Texture = texture, UV = new Rectangle(0, 0, 10, 10) }];
-                    picker.Set(body | ((ulong)action << 32) | ((ulong)direction << 40), 10, 10, pixels);
+                    picker.Set(body | ((ulong)action << 32) | ((ulong)direction << 40), 10, 10, framePixels);
                 }
             }
         }

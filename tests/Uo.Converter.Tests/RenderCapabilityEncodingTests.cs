@@ -66,4 +66,28 @@ public class RenderCapabilityEncodingTests
         var bytes = RenderMetadataFile.Encode(bundle.Poses); BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(16), 3);
         Assert.Throws<InvalidDataException>(() => RenderPoseFile.DecodePoses(bytes));
     }
+    [Fact]
+    public void PublishedSchemaTwoPairVerifiesAndSharedProfileCapabilityAdmitsClips()
+    {
+        string pack = Path.Combine(Path.GetTempPath(), "t15b-pair-" + Guid.NewGuid());
+        try
+        {
+            RenderPoseTestPack.Write(pack, 0);
+            var source = RenderPoseContent.FromPack(pack, new ushort[] { 200 });
+            const string profilesJson = """{"renderMetadata":1,"kind":"profiles","profiles":[{"name":"weapon","status":"reviewed","weaponClass":"twoHanded","footprint":[[0,0],[256,0],[0,256]]}]}""";
+            var bundle = RenderPoseJson.Compile(RenderPoseCompilationTests.Poses(source, "\"actionProfile\":\"weapon\""), profilesJson, source);
+            RenderPoseConvert.Build(pack, bundle, source);
+            Assert.NotNull(RenderPoseConvert.Verify(pack, source, bundle));
+            var shared = RenderClipCapability.Read(pack, ManifestFileIo.Read(Path.Combine(pack, "manifest.json")),
+                RenderPoseFile.ProfilesPath, RenderMetadataFamily.Profiles, RenderPoseFile.ProfileStride);
+            var profiles = RenderPoseFile.ReadProfiles(shared);
+            Assert.Equal(WeaponActionClass.TwoHanded, profiles.Find(1)!.WeaponClass);
+            var clips = new RenderClips(new[] { new RenderClipRecord(9, RenderContext.World,
+                new() { Fields = ClipVisualFields.Profile, Profile = 1 }) }, profiles);
+            var table = RenderClipFile.Table(clips, new string('0', 64), shared);
+            Assert.Equal(1U, RenderClipFile.Read(table, shared).Find(9, RenderContext.World).Profile);
+        }
+        finally { if (Directory.Exists(pack)) Directory.Delete(pack, true); }
+    }
+
 }

@@ -644,6 +644,11 @@ namespace ClassicUO.Ecs
     /// the facing-dependent cloak move is applied by the extract. Also carries the mount and the hand items that the
     /// action selection reads.
     /// </summary>
+    [System.Runtime.CompilerServices.InlineArray(25)]
+    public struct EquipmentOrderLayers { private byte _element; }
+    [System.Runtime.CompilerServices.InlineArray(25)]
+    public struct EquipmentOrderKey { private ushort _element; }
+
     public struct EquipmentSlots : IComponent
     {
         public const int MAX = 25;
@@ -662,6 +667,12 @@ namespace ClassicUO.Ecs
         // T3b: the interned per-facing paint orders from the layering rules data's direction rules (EquipDirOrders);
         // 0 = no slots, or the order table is full: the cloak move with CloakAnchor
         public ushort DirOrder;
+
+        // Saturated direction interning retains evaluator inputs, including undrawn layers.
+        public EquipmentOrderLayers DirectionLayers;
+        public EquipmentOrderKey DirectionKey;
+        public byte DirectionCount, DirectionGroup, DirectionFlags;
+        public ushort DirectionBody;
 
         public uint MountItem;
         public ushort MountGraphic, MountAnimId, MountHue;

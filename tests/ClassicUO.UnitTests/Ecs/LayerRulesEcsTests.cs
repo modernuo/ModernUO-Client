@@ -1,4 +1,5 @@
 using System;
+using ClassicUO.Configuration;
 using System.Collections.Generic;
 using System.Linq;
 using ClassicUO.Assets;
@@ -31,6 +32,7 @@ namespace ClassicUO.UnitTests.Ecs
         private readonly Dictionary<ushort, Dictionary<ushort, EquipConvData>> _conv = new();
 
         private readonly ITestOutputHelper _out;
+        private readonly Settings _settings = Settings.GlobalSettings;
 
         public LayerRulesEcsTests(ITestOutputHelper output)
         {
@@ -45,6 +47,7 @@ namespace ClassicUO.UnitTests.Ecs
 
         public void Dispose()
         {
+            Settings.GlobalSettings = _settings;
             LayerRuleEval.SetRules(null);
             LayerRuleEval.Cv7000Override = null;
         }
@@ -67,6 +70,44 @@ namespace ClassicUO.UnitTests.Ecs
             sys.Rebuild(mobile, in st, null, _tiles, _conv, true);
 
             return mobile.GetComponent<EquipmentSlots>();
+        }
+
+        [Theory]
+        [InlineData(false)] [InlineData(true)]
+        public void DirectionOrderCapacityOverflowStillUsesCustomLayerData(bool enabled)
+        {
+            Settings.GlobalSettings = new Settings { RenderMetadata = enabled };
+            LayerRuleEval.SetRules(NorthCloakAtTheBottom());
+            var countField = typeof(EquipDirOrders).GetField("_count", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+            var hashesField = typeof(EquipDirOrders).GetField("_byHash", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+            var hashes = (Dictionary<ulong, int>)hashesField.GetValue(null);
+            var saved = hashes.ToArray(); int count = (int)countField.GetValue(null);
+            EquipmentSlots eq;
+            try
+            {
+                hashes.Clear(); countField.SetValue(null, (int)ushort.MaxValue);
+                eq = Build();
+                Assert.Equal(0, eq.DirOrder);
+            }
+            finally
+            {
+                hashes.Clear(); foreach (var pair in saved) hashes.Add(pair.Key, pair.Value);
+                countField.SetValue(null, count);
+            }
+            Assert.Equal(enabled ? Layer.Cloak : Layer.Shirt, Paint(eq, 0)[0]);
+            for (byte facing = 0; facing <= 8; facing++)
+            {
+                Span<Layer> full = stackalloc Layer[PaperdollOrder.N];
+                int n = LayerRuleEval.BuildInWorld(Key(), LayerRuleEval.Subject(HUMAN, false, false), facing, full);
+                var expected = new List<Layer>();
+                for (int i = 0; i < n; i++) if (Key()[(int)full[i]] != 0) expected.Add(full[i]);
+                if (enabled) Assert.Equal(expected, Paint(eq, facing));
+            }
+            ClassicUO.UnitTests.TestSupport.AllocationAssert.Zero(() =>
+            {
+                Span<byte> order = stackalloc byte[EquipmentSlots.MAX];
+                for (int i = 0; i < 1000; i++) AnimationRules.PaintOrder(eq, (byte)(i % 9), order);
+            }, operationsPerBatch: 1000);
         }
 
         // the outfit Build wears, as the order key (AnimIDs by layer)

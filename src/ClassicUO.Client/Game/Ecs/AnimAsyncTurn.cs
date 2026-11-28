@@ -118,8 +118,8 @@ namespace ClassicUO.Game
                 }
 
                 Directions((byte)((byte)facing & 7), dirs);
-                ushort graphic = mobile.GetGraphicForAnimation();
-                byte group = Mobile.GetGroupForAnimation(mobile, graphic, true);
+                ushort graphic = RenderFactResolver.Current.VisualAnimationBody(mobile.Graphic, mobile.GetGraphicForAnimation());
+                byte group = AnimationGroupRules.SelectVisual(mobile.GetAnimGroupInput(), graphic, true, Client.Game.UO.Animations, mobile.GetGraphicForAnimation());
 
                 // the Gpu world's anim prefetch already queues the action's eight directions, the facing one first
                 for (int d = 0; d < (gpu ? 1 : dirs.Length); d++)

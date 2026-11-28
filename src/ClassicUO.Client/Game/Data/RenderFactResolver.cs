@@ -110,6 +110,67 @@ namespace ClassicUO.Game.Data
         public bool IsMounted(uint serial, ushort graphic, ushort animId) =>
             serial != 0 && graphic != 0x3E96 && MountTable.MountBody(graphic, animId) != ushort.MaxValue;
 
+        // Classification precedes action selection: only body-wide Live facts participate.
+        internal PoseVisualFacts BodyCapabilities(ushort body) => Enabled ? Metadata.Poses.ResolveBody(body, PoseKind.Live) : default;
+
+        internal bool HasVisualSelectionFacts(ushort body, in AnimGroupInput input) => Enabled &&
+            ((BodyCapabilities(body).Fields & (PoseVisualFields.VisualBodyKind | PoseVisualFields.GhostTarget)) != 0 ||
+             input.Hand1.Present && (BodyCapabilities(input.Hand1.AnimId).Fields & PoseVisualFields.ActionProfile) != 0 ||
+             input.Hand2.Present && (BodyCapabilities(input.Hand2.AnimId).Fields & PoseVisualFields.ActionProfile) != 0);
+
+        public bool VisualHuman(ushort body, bool? fallback = null)
+        {
+            var f = BodyCapabilities(body);
+            bool value = (f.Fields & PoseVisualFields.VisualBodyKind) != 0 ? f.VisualBodyKind != VisualBodyKind.Other : fallback ?? AnimationRules.IsHumanBody(body);
+#if CUO_DEVTOOLS
+            global::ClassicUO.Rendering.Diagnostics.RenderCapabilityCheck.Observe(Enabled, body, f, 0, value ? 1 : 0);
+#endif
+            return value;
+        }
+
+        public bool VisualGargoyle(ushort body, bool cv7000)
+        {
+            var f = BodyCapabilities(body);
+            bool value = cv7000 && ((f.Fields & PoseVisualFields.VisualBodyKind) != 0 ? f.VisualBodyKind == VisualBodyKind.Gargoyle : AnimationRules.IsGargoyleDrawBody(body, true));
+#if CUO_DEVTOOLS
+            global::ClassicUO.Rendering.Diagnostics.RenderCapabilityCheck.Observe(Enabled, body, f, cv7000 ? 1 : 2, value ? 1 : 0);
+#endif
+            return value;
+        }
+
+        public ushort VisualAnimationBody(ushort body) => VisualAnimationBody(body, AnimationRules.BodyForAnimation(body));
+
+        public ushort VisualAnimationBody(ushort body, ushort fallback)
+        {
+            var f = BodyCapabilities(body);
+            ushort value = (f.Fields & PoseVisualFields.GhostTarget) != 0 ? f.GhostTarget : fallback;
+#if CUO_DEVTOOLS
+            global::ClassicUO.Rendering.Diagnostics.RenderCapabilityCheck.Observe(Enabled, body, f, 3, value);
+#endif
+            return value;
+        }
+
+        public ClassicUO.Ecs.AnimStateFlags VisualBodyFlags(ushort body, ClassicUO.Ecs.AnimStateFlags flags, bool cv7000)
+        {
+            var f = BodyCapabilities(body);
+            if ((f.Fields & PoseVisualFields.VisualBodyKind) == 0) return flags;
+            const ClassicUO.Ecs.AnimStateFlags mask = ClassicUO.Ecs.AnimStateFlags.Human | ClassicUO.Ecs.AnimStateFlags.GargoyleBody;
+            flags &= ~mask;
+            if (VisualHuman(body)) flags |= ClassicUO.Ecs.AnimStateFlags.Human;
+            if (VisualGargoyle(body, cv7000)) flags |= ClassicUO.Ecs.AnimStateFlags.GargoyleBody;
+            return flags;
+        }
+
+        public WeaponActionClass WeaponClass(ushort body)
+        {
+            var f = BodyCapabilities(body);
+            var value = (f.Fields & PoseVisualFields.ActionProfile) != 0 ? Metadata.Poses.Profiles.Find(f.ActionProfile).WeaponClass.Value : AnimationGroupRules.LegacyWeaponClass(body);
+#if CUO_DEVTOOLS
+            global::ClassicUO.Rendering.Diagnostics.RenderCapabilityCheck.ObserveWeapon(Enabled, body, (f.Fields & PoseVisualFields.ActionProfile) != 0, value);
+#endif
+            return value;
+        }
+
         public ResolvedPose ResolvePose(in PoseKey key) => new(key, Enabled ? Metadata.ResolvePose(in key) : default);
         public ResolvedStatic ResolveStatic(ushort originalGraphic, ushort drawnGraphic, in PlacementKey placement) =>
             new(originalGraphic, drawnGraphic, Enabled ? Statics.Resolve(originalGraphic, drawnGraphic, RenderContext.World) : default);

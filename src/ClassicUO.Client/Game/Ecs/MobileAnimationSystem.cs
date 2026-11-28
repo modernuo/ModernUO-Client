@@ -325,10 +325,11 @@ namespace ClassicUO.Game
                 f |= AnimStateFlags.Shadow;
             }
 
+            f = RenderFactResolver.Current.VisualBodyFlags(m.Graphic, f, Client.Game.UO.Version >= ClientVersion.CV_7000);
             bool keysChanged = ((s.Flags ^ f) & EQUIP_KEYS) != 0;
 
             s.Flags = f;
-            s.Body = m.GetGraphicForAnimation();
+            s.Body = RenderFactResolver.Current.VisualAnimationBody(m.Graphic, m.GetGraphicForAnimation());
             s.ServerGroup = m.AnimationGroupRaw;
             s.Frame = m.AnimIndex;
             s.NextFrameTime = (uint)m.LastAnimationChangeTime;
@@ -370,10 +371,11 @@ namespace ClassicUO.Game
                 f |= AnimStateFlags.Shadow;
             }
 
+            f = RenderFactResolver.Current.VisualBodyFlags(m.Graphic, f, Client.Game.UO.Version >= ClientVersion.CV_7000);
             bool keysChanged = ((s.Flags ^ f) & EQUIP_KEYS) != 0;
 
             s.Flags = f;
-            s.Body = inp.Body;
+            s.Body = RenderFactResolver.Current.VisualAnimationBody(m.Graphic, inp.Body);
             s.ServerGroup = t.Group;
             s.Frame = t.Frame;
             s.NextFrameTime = (uint)t.AnimDue;
@@ -407,6 +409,8 @@ namespace ClassicUO.Game
                 f |= AnimStateFlags.Shadow;
             }
 
+            f = RenderFactResolver.Current.VisualBodyFlags(m.Graphic, f, Client.Game.UO.Version >= ClientVersion.CV_7000);
+
             // Status-only changes need not mark equipment dirty. Rebuild before publishing the new
             // flags, or normal draw preparation would lose its previous-state key comparison too.
             if (((s.Flags ^ f) & EQUIP_KEYS) != 0)
@@ -417,7 +421,7 @@ namespace ClassicUO.Game
 
             if (eq.Mounted) f |= AnimStateFlags.Mounted;
             s.Flags = f;
-            s.Body = inp.Body;
+            s.Body = RenderFactResolver.Current.VisualAnimationBody(m.Graphic, inp.Body);
             s.ServerGroup = t.Group;
             s.Frame = t.Frame;
             s.NextFrameTime = (uint)t.AnimDue;
@@ -755,9 +759,9 @@ namespace ClassicUO.Game
             }
 
             // MobileView draws equipment only on human bodies; other bodies only light their light items
-            bool human = (s.Flags & AnimStateFlags.Human) != 0 || AnimationRules.IsHumanBody(body);
+            bool human = RenderFactResolver.Current.VisualHuman(body, (s.Flags & AnimStateFlags.Human) != 0 || AnimationRules.IsHumanBody(body));
 
-            bool gargoyle = AnimationRules.IsGargoyleDrawBody(body, cv7000);
+            bool gargoyle = RenderFactResolver.Current.VisualGargoyle(body, cv7000);
             bool dead = (s.Flags & AnimStateFlags.Dead) != 0 || AnimationRules.IsDeadBody(body);
             bool female = (s.Flags & AnimStateFlags.Female) != 0;
 
@@ -860,6 +864,15 @@ namespace ClassicUO.Game
             if (eq.Count != 0)
             {
                 eq.DirOrder = EquipDirOrders.Build(order.Slice(0, count), slotLayers.Slice(0, eq.Count), orderKey, layerSubject);
+                if (eq.DirOrder == 0 && RenderFactResolver.Current.Enabled)
+                {
+                    MemoryMarshal.Cast<Layer, byte>(order.Slice(0, count)).CopyTo(eq.DirectionLayers);
+                    orderKey.CopyTo(eq.DirectionKey);
+                    eq.DirectionCount = (byte)count;
+                    eq.DirectionGroup = layerSubject.Group;
+                    eq.DirectionFlags = layerSubject.Flags;
+                    eq.DirectionBody = layerSubject.Body;
+                }
             }
         }
 
@@ -930,8 +943,10 @@ namespace ClassicUO.Game
             AnimGroupInput input = AnimGroupInput.From(in s, in eq);
             AnimStateFlags f = s.Flags & ~(AnimStateFlags.MountDrawn | AnimStateFlags.Sitting | AnimStateFlags.CharSitting);
 
+            var capabilities = RenderFactResolver.Current.BodyCapabilities(m.Graphic);
+            ushort canonicalBody = (capabilities.Fields & PoseVisualFields.GhostTarget) != 0 ? m.GetGraphicForAnimation() : s.Body;
             uint rolls = AnimationGroupRules.RandomRolls;
-            s.Group = AnimationGroupRules.Select(in input, s.Body, true, animations);
+            s.Group = AnimationGroupRules.SelectVisual(in input, s.Body, true, animations, canonicalBody);
             bool groupRolled = rolls != AnimationGroupRules.RandomRolls;
             s.MountBody = 0;
             s.MountGroup = 0;
@@ -944,6 +959,14 @@ namespace ClassicUO.Game
             AnimationRules.MapDirection(ref dir, ref mirror);
 
             bool human = (f & AnimStateFlags.Human) != 0;
+            bool canonicalHuman = (capabilities.Fields & PoseVisualFields.VisualBodyKind) != 0 ? AnimationRules.IsHumanBody(m.Graphic) : human;
+            // A removed mount still consumes the canonical selection's RNG, without changing drawn state.
+            if (!human && canonicalHuman && eq.MountItem != 0 && eq.MountGraphic != 0x3E96)
+            {
+                ushort canonicalMount = AnimationRules.VisualMountBody(eq.MountGraphic, eq.MountAnimId);
+                if (canonicalMount != AnimConst.NoBody && canonicalMount < animations.MaxAnimationCount)
+                    AnimationGroupRules.Select(input, canonicalMount, false, animations);
+            }
 
             if (human && eq.MountItem != 0 && eq.MountGraphic != 0x3E96)
             {
@@ -954,7 +977,7 @@ namespace ClassicUO.Game
                     f |= AnimStateFlags.MountDrawn;
                     s.MountBody = mountBody;
                     s.MountOffsetY = (short)AnimationRules.MountOffsetY(eq.MountGraphic, animations.GetMountSeat(mountBody));
-                    s.MountGroup = AnimationGroupRules.Select(in input, mountBody, false, animations);
+                    s.MountGroup = AnimationGroupRules.SelectVisual(in input, mountBody, false, animations, canonicalHuman ? mountBody : AnimConst.NoBody);
                 }
             }
             else if (SeatOf(m, f, s.Group, groupRolled, out AnimationsLoader.SittingInfoData seat))
@@ -1001,11 +1024,12 @@ namespace ClassicUO.Game
 
             // gargoyles pick each equipment layer's action for its own body (not while seated)
             bool perLayer = (f & AnimStateFlags.GargoyleBody) != 0 && (f & AnimStateFlags.Sitting) == 0;
+            bool canonicalGargoyle = (capabilities.Fields & PoseVisualFields.VisualBodyKind) == 0 || AnimationRules.IsGargoyleDrawBody(m.Graphic, Client.Game.UO.Version >= ClientVersion.CV_7000);
 
             for (int i = 0; i < eq.Count; i++)
             {
                 ref EquipSlot slot = ref eq.Slots[i];
-                slot.Group = perLayer ? AnimationGroupRules.Select(in input, slot.DrawBody, true, animations) : (byte)0xFF;
+                slot.Group = perLayer ? AnimationGroupRules.SelectVisual(in input, slot.DrawBody, true, animations, canonicalGargoyle ? slot.DrawBody : AnimConst.NoBody) : (byte)0xFF;
             }
         }
     }
