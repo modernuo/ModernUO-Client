@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using ClassicUO.UnitTests.TestSupport;
 using ClassicUO.Game.Scenes;
 using Microsoft.Xna.Framework;
 using Uo.Render;
@@ -258,14 +259,16 @@ public class EffectMobileConflictFallbackTests
             EffectMobileOrder.Resolve(Bounds, 201.5f, 100, pieces, [], true, gpu, 0, 10);
             EffectMobileOrder.Resolve(Bounds, 201.5f, 100, pieces, scenery, true, gpu, 0, 10);
         }
-        long before = GC.GetAllocatedBytesForCurrentThread();
         int ordered = 0, impossible = 0;
-        for (int frame = 0; frame < 1024; frame++)
+        long allocated = AllocationAssert.AtMost(0, () =>
         {
-            ordered += EffectMobileOrder.Resolve(Bounds, 201.5f, 100, pieces, [], true, gpu, 0, 10).Ordered ? 1 : 0;
-            impossible += EffectMobileOrder.Resolve(Bounds, 201.5f, 100, pieces, scenery, true, gpu, 0, 10).Decision == EffectOrderDecision.ConflictImpossible ? 1 : 0;
-        }
-        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+            ordered = impossible = 0;
+            for (int frame = 0; frame < 1024; frame++)
+            {
+                ordered += EffectMobileOrder.Resolve(Bounds, 201.5f, 100, pieces, [], true, gpu, 0, 10).Ordered ? 1 : 0;
+                impossible += EffectMobileOrder.Resolve(Bounds, 201.5f, 100, pieces, scenery, true, gpu, 0, 10).Decision == EffectOrderDecision.ConflictImpossible ? 1 : 0;
+            }
+        });
         Assert.Equal(0, allocated);
         Assert.Equal(1024, ordered);
         Assert.Equal(1024, impossible);

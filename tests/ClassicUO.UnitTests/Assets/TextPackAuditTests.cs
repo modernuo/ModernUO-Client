@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using ClassicUO.UnitTests.TestSupport;
 using ClassicUO.Assets;
 using ClassicUO.IO;
 using ClassicUO.Utility;
@@ -185,10 +186,11 @@ namespace ClassicUO.UnitTests.Assets
             var bytes = File.ReadAllBytes(P("big.bin"));
             BitConverter.GetBytes(RecordStore.MaxSlots).CopyTo(bytes, StructIo.SizeOf<FileHeader>());
             File.WriteAllBytes(P("big.bin"), bytes);
-            long before = GC.GetAllocatedBytesForCurrentThread();
-            Action big = () => TextConst.OpenAsciiStore(P("big.bin")).Dispose();
-            big.Should().Throw<InvalidDataException>();
-            (GC.GetAllocatedBytesForCurrentThread() - before).Should().BeLessThan(1 << 20);
+            AllocationAssert.AtMost((1 << 20) - 1, () =>
+            {
+                Action big = () => TextConst.OpenAsciiStore(P("big.bin")).Dispose();
+                big.Should().Throw<InvalidDataException>();
+            });
 
             // the loader: a unifont store with the wrong topology is a whole-file failure
             var fm = new UOFileManager(ClientVersion.CV_7090, _tmp, null);
@@ -268,10 +270,12 @@ namespace ClassicUO.UnitTests.Assets
                 fs.SetLength(1L << 30); // 1 GiB: the header's sizes no longer match the file
             }
 
-            long before = GC.GetAllocatedBytesForCurrentThread();
-            Action read = () => SpeechFile.Read(path);
-            read.Should().Throw<InvalidDataException>();
-            (GC.GetAllocatedBytesForCurrentThread() - before).Should().BeLessThan(1 << 20, "nothing was allocated for the file");
+            Action read = null;
+            AllocationAssert.AtMost((1 << 20) - 1, () =>
+            {
+                read = () => SpeechFile.Read(path);
+                read.Should().Throw<InvalidDataException>();
+            });
 
             // the header claiming more than the caps: refused before allocation too
             SpeechFile.Write(path, new List<(ushort, byte[])> { (1, Encoding.UTF8.GetBytes("bank")) });

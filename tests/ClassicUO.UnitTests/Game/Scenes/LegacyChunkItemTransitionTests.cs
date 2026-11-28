@@ -1,6 +1,7 @@
 #if CUO_DEVTOOLS
 using System;
 using System.Collections.Generic;
+using ClassicUO.UnitTests.TestSupport;
 using ClassicUO.Assets;
 using ClassicUO.Game;
 using ClassicUO.Game.Data;
@@ -71,14 +72,15 @@ namespace ClassicUO.UnitTests.Game.Scenes
             var b = scene.Chunks[1].LegacyItems.Entries;
             int builds = scene.Builds;
             bool admissionsCorrect = true;
-            long before = GC.GetAllocatedBytesForCurrentThread();
-            for (int i = 0; i < 200; i++)
+            long bytes = AllocationAssert.AtMost(0, () =>
             {
-                scene.ShowBoundary = (i & 1) == 0;
-                bool admitted = scene.Frame(scene.ShowBoundary ? 512 : 511, verify: false);
-                admissionsCorrect &= admitted == !scene.ShowBoundary;
-            }
-            long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+                for (int i = 0; i < 200; i++)
+                {
+                    scene.ShowBoundary = (i & 1) == 0;
+                    bool admitted = scene.Frame(scene.ShowBoundary ? 512 : 511, verify: false);
+                    admissionsCorrect &= admitted == !scene.ShowBoundary;
+                }
+            });
             Assert.True(admissionsCorrect);
             Assert.True(scene.StreamComplete);
             Assert.Equal(0, bytes);

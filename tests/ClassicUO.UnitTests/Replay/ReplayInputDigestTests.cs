@@ -1,3 +1,4 @@
+using ClassicUO.UnitTests.TestSupport;
 #if CUO_DEVTOOLS
 using System;
 using System.Buffers.Binary;
@@ -105,9 +106,10 @@ public class ReplayInputDigestTests
     {
         using var w = new ReplayInputDigestWriter(8, ReplayManifestTests.Arm());
         for(int i=0;i<5;i++) Run(w);
-        long before=GC.GetAllocatedBytesForCurrentThread();
-        for(int i=0;i<20;i++) Run(w);
-        Assert.Equal(0,GC.GetAllocatedBytesForCurrentThread()-before);
+        AllocationAssert.Zero(() =>
+        {
+            for(int i=0;i<20;i++) Run(w);
+        });
     }
     [Fact] public void SettingsDigestsShareInputAcrossRenderers()
     {

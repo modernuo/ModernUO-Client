@@ -2,6 +2,7 @@
 using System;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using ClassicUO.UnitTests.TestSupport;
 using ClassicUO.Game;
 using ClassicUO.Game.Map;
 using ClassicUO.Game.Scenes;
@@ -235,9 +236,10 @@ namespace ClassicUO.UnitTests.Game.Scenes
             using var check = new LegacyChunkItemChecker();
             Assert.True(cache.TryBuildItem(item, in input, extract, atlas, false, 700, 300, 456, false, 18));
             for (int i = 0; i < 1000; i++) Cycle();
-            long before = GC.GetAllocatedBytesForCurrentThread();
-            for (int i = 0; i < 100; i++) Cycle();
-            long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+            long allocated = AllocationAssert.AtMost(0, () =>
+            {
+                for (int i = 0; i < 100; i++) Cycle();
+            });
             Assert.Equal(0, allocated);
             Assert.Equal(0, check.Mismatches);
 

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using ClassicUO.UnitTests.TestSupport;
 using ClassicUO.IO;
 using ClassicUO.Utility;
 using FluentAssertions;
@@ -181,6 +182,12 @@ namespace ClassicUO.UnitTests.IO
             w.Dispose();
         }
 
+        private ref struct Writers
+        {
+            public StackDataWriter Stack;
+            public SpanWriter Span;
+        }
+
         [Fact]
         public void Writes_allocate_nothing()
         {
@@ -196,15 +203,21 @@ namespace ClassicUO.UnitTests.IO
             stack.Seek(0, System.IO.SeekOrigin.Begin);
             span.Seek(0, System.IO.SeekOrigin.Begin);
 
-            long before = GC.GetAllocatedBytesForCurrentThread();
-            stack.WriteASCII(s);
-            stack.WriteASCII(s, 30);
-            span.WriteCp1252Null(s);
-            span.WriteCp1252(s, 30);
-            long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+            var writers = new Writers { Stack = stack, Span = span };
+            long allocated = AllocationAssert.AtMost(0, ref writers, (ref Writers w) =>
+            {
+                w.Stack.WriteASCII(s);
+                w.Stack.WriteASCII(s, 30);
+                w.Span.WriteCp1252Null(s);
+                w.Span.WriteCp1252(s, 30);
+            }, setup: (ref Writers w) =>
+            {
+                w.Stack.Seek(0, System.IO.SeekOrigin.Begin);
+                w.Span.Seek(0, System.IO.SeekOrigin.Begin);
+            });
 
-            stack.Dispose();
-            span.Dispose();
+            writers.Stack.Dispose();
+            writers.Span.Dispose();
             allocated.Should().Be(0);
         }
     }

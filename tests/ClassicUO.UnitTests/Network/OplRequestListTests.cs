@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using ClassicUO.UnitTests.TestSupport;
 using ClassicUO.Network;
 using FluentAssertions;
 using Xunit;
@@ -165,14 +166,20 @@ namespace ClassicUO.UnitTests.Network
 
             Span<uint> batch = stackalloc uint[OplRequestQueue.MaxPerPacket];
             _l.Take(batch, 0);
-            long before = GC.GetAllocatedBytesForCurrentThread();
-
-            for (uint f = 1; f < 200; f++)
+            AllocationAssert.AtMost(0, () =>
             {
-                _l.Take(batch, f * 16);
-            }
-
-            GC.GetAllocatedBytesForCurrentThread().Should().Be(before);
+                Span<uint> measuredBatch = stackalloc uint[OplRequestQueue.MaxPerPacket];
+                for (uint f = 1; f < 200; f++)
+                {
+                    _l.Take(measuredBatch, f * 16);
+                }
+            }, setup: () =>
+            {
+                _l.Clear();
+                for (uint serial = 1; serial <= 5000; serial++) _l.Request(serial, OplRequestKind.Revision, 1, 0);
+                Span<uint> warmBatch = stackalloc uint[OplRequestQueue.MaxPerPacket];
+                _l.Take(warmBatch, 0);
+            });
         }
 
         [Fact]

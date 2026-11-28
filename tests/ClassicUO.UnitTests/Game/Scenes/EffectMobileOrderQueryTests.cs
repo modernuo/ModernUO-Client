@@ -1,3 +1,4 @@
+using ClassicUO.UnitTests.TestSupport;
 using System;
 using System.Linq;
 using System.Reflection;
@@ -143,16 +144,19 @@ public class EffectMobileOrderQueryTests
             Assert.Equal(expected, EffectMobileOrder.Resolve(bounds, 201, 100, strips, [], true, gpu, 0));
             Assert.Equal(expected, frame.Resolve(bounds, 201, 100, true, gpu));
             // Repeated-run fallback and query rebuilds must retain warmed storage.
-            for (int pass = 0; pass < 3; pass++)
+            for (int i = 0; i < 128; i++)
             {
-                long before = GC.GetAllocatedBytesForCurrentThread();
-                for (int i = 0; i < 128; i++)
+                frame.Generation++;
+                frame.Resolve(bounds, 201, 100, true, gpu);
+            }
+            AllocationAssert.Zero(() =>
+            {
+                for (int i = 0; i < 256; i++)
                 {
                     frame.Generation++;
                     frame.Resolve(bounds, 201, 100, true, gpu);
                 }
-                if (pass != 0) Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
-            }
+            });
             Install(frame, gpu, 0, strips[..2], []);
             frame.Query(bounds, out var selected, out _);
             Assert.Equal(new[] { strips[0] }, selected.ToArray());
@@ -242,11 +246,9 @@ public class EffectMobileOrderQueryTests
             Install(frame, true, EffectMobileOrder.Key(200, 100, 7), strips, scenery);
             EffectMobileOrder.OverrideForTests = true;
             uint checksum = 0;
-            for (int pass = 0; pass < 4; pass++)
+            void Batch(int generations)
             {
-                long before = GC.GetAllocatedBytesForCurrentThread();
-                // Cross tiered-JIT call thresholds on the frame-build helpers before measuring.
-                for (int generation = 0; generation < (pass == 0 ? 64 : 5); generation++)
+                for (int generation = 0; generation < generations; generation++)
                 {
                     frame.Generation++;
                     for (int effect = 0; effect < 1000; effect++)
@@ -255,9 +257,9 @@ public class EffectMobileOrderQueryTests
                         if (boundary(199.99f)) checksum++;
                     }
                 }
-                long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-                if (pass != 0) Assert.Equal(0, allocated);
             }
+            Batch(64);
+            AllocationAssert.Zero(() => Batch(15));
             GC.KeepAlive(checksum);
         }
         finally
@@ -292,16 +294,19 @@ public class EffectMobileOrderQueryTests
             Assert.Equal(expected, join.Select(frame, strips).ToArray());
             Assert.True(join.Select(frame, []).IsEmpty);
             int checksum = 0;
-            for (int pass = 0; pass < 3; pass++)
+            for (int i = 0; i < 128; i++)
             {
-                long before = GC.GetAllocatedBytesForCurrentThread();
-                for (int i = 0; i < 128; i++)
+                frame.Generation++;
+                checksum += join.Select(frame, strips).Length;
+            }
+            AllocationAssert.Zero(() =>
+            {
+                for (int i = 0; i < 256; i++)
                 {
                     frame.Generation++;
                     checksum += join.Select(frame, strips).Length;
                 }
-                if (pass != 0) Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
-            }
+            });
             GC.KeepAlive(checksum);
         }
         finally

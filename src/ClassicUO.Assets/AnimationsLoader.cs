@@ -537,12 +537,12 @@ namespace ClassicUO.Assets
         {
             //ConvertBodyIfNeeded(ref animID);
 
-            if (animFlags.HasFlag(AnimationFlags.CalculateOffsetByLowGroup))
+            if ((animFlags & AnimationFlags.CalculateOffsetByLowGroup) != 0)
             {
                 animType = AnimationGroupsType.Animal;
             }
 
-            if (animFlags.HasFlag(AnimationFlags.CalculateOffsetLowGroupExtended))
+            if ((animFlags & AnimationFlags.CalculateOffsetLowGroupExtended) != 0)
             {
                 animType = AnimationGroupsType.Monster;
             }

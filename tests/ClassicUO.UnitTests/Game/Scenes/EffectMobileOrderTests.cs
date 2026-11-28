@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.Reflection;
+using ClassicUO.UnitTests.TestSupport;
 using ClassicUO.Game.Scenes;
 using ClassicUO.Game;
 using Microsoft.Xna.Framework;
@@ -138,12 +139,10 @@ public class EffectMobileOrderTests
             }
             Assert.Equal(14400, frame.Strips.Length);
             var timer = Stopwatch.StartNew();
-            // Bound the cold pass too; measure allocations after all paths have warmed.
-            for (int pass = 0; pass < 2; pass++)
+            int changed = 0;
+            void Batch()
             {
-                timer.Restart();
-                int changed = 0;
-                long before = GC.GetAllocatedBytesForCurrentThread();
+                changed = 0;
                 for (int effect = 0; effect < 1000; effect++)
                 {
                     int tx = scattered ? effect % 25 - 12 : 0;
@@ -151,14 +150,14 @@ public class EffectMobileOrderTests
                     var result = frame.Apply(new Rectangle((tx - ty) * 22, (tx + ty) * 22, 40, 80),
                         199.79f + tx + ty, 100 + tx);
                     if (result.Decision != EffectOrderDecision.Unchanged) changed++;
-                    // Check inside the loop so the unfixed regression fails without finishing the slow batch.
                     if (timer.Elapsed >= TimeSpan.FromSeconds(5))
                         Assert.Fail($"Only {effect + 1}/1000 effects completed in {timer.Elapsed}");
                 }
-                long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-                Assert.Equal(enabled ? 1000 : 0, changed);
-                if (pass != 0) Assert.Equal(0, allocated);
             }
+            Batch(); // Keep the bounded cold pass.
+            Assert.Equal(enabled ? 1000 : 0, changed);
+            AllocationAssert.Zero(Batch, setup: timer.Restart);
+            Assert.Equal(enabled ? 1000 : 0, changed);
         }
         finally
         {

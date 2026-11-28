@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using ClassicUO.UnitTests.TestSupport;
 using ClassicUO.Ecs;
 using ClassicUO.Game;
 using ClassicUO.Game.GameObjects;
@@ -674,14 +675,13 @@ namespace ClassicUO.UnitTests.Ecs
 
             store.Rebuild(out _).Should().BeTrue();
             store.Rebuild(out _);
-            long before = GC.GetAllocatedBytesForCurrentThread();
-
-            for (int i = 0; i < 100; i++)
+            AllocationAssert.AtMost(0, () =>
             {
-                store.Rebuild(out _);
-            }
-
-            (GC.GetAllocatedBytesForCurrentThread() - before).Should().Be(0, "the rebuild scatters into a reused array");
+                for (int i = 0; i < 100; i++)
+                {
+                    store.Rebuild(out _);
+                }
+            });
             store.Count.Should().Be(50);
         }
     }

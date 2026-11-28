@@ -1,6 +1,7 @@
 using System;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using ClassicUO.UnitTests.TestSupport;
 using ClassicUO.Game.Scenes;
 using ClassicUO.Renderer;
 using Uo.Pack;
@@ -42,12 +43,13 @@ public class ArtRetrySurveyTests
         Assert.False(survey.Complete);
         var camera = new WorldCamera { Zoom = 1, ViewportWidth = 600, ViewportHeight = 400 };
         survey.FreshViewBlocks(camera, 1);
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 1000; i++)
+        AllocationAssert.AtMost(0, () =>
         {
-            survey.Begin(); survey.Record(0); survey.Record(PackSpriteMap.Texmap);
-            survey.FreshViewBlocks(camera, 1);
-        }
-        Assert.Equal(before, GC.GetAllocatedBytesForCurrentThread());
+            for (int i = 0; i < 1000; i++)
+            {
+                survey.Begin(); survey.Record(0); survey.Record(PackSpriteMap.Texmap);
+                survey.FreshViewBlocks(camera, 1);
+            }
+        });
     }
 }

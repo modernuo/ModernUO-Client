@@ -1,3 +1,4 @@
+using ClassicUO.UnitTests.TestSupport;
 #if CUO_DEVTOOLS
 using System;
 using System.IO;
@@ -27,9 +28,10 @@ public class ReplayAdmissionRegressionTests
         byte[] input=new byte[128],scratch=new byte[128];
         int n=ReplayPayloads.ClientAction(input,new(ReplayActionKind.Feature,ReplayActionOrigin.User,0,0,0,0,32,0,0,0));
         for(int i=0;i<20;i++)_=p.Transform(new(action?ReplayEventKind.ClientAction:ReplayEventKind.FrameEnd,action?3UL:4UL,7,1,action?ReplayPhase.LocalInput:ReplayPhase.FrameEnd,action?input.AsSpan(0,n):ReadOnlySpan<byte>.Empty),scratch);
-        long before=GC.GetAllocatedBytesForCurrentThread();
-        for(int i=0;i<100;i++)_=p.Transform(new(action?ReplayEventKind.ClientAction:ReplayEventKind.FrameEnd,action?3UL:4UL,7,1,action?ReplayPhase.LocalInput:ReplayPhase.FrameEnd,action?input.AsSpan(0,n):ReadOnlySpan<byte>.Empty),scratch);
-        Assert.Equal(0,GC.GetAllocatedBytesForCurrentThread()-before);
+        AllocationAssert.Zero(() =>
+        {
+            for(int i=0;i<100;i++)_=p.Transform(new(action?ReplayEventKind.ClientAction:ReplayEventKind.FrameEnd,action?3UL:4UL,7,1,action?ReplayPhase.LocalInput:ReplayPhase.FrameEnd,action?input.AsSpan(0,n):ReadOnlySpan<byte>.Empty),scratch);
+        });
     }
     [Theory]
     [InlineData("mobile_wall_order")][InlineData("light_range")]
@@ -45,9 +47,10 @@ public class ReplayAdmissionRegressionTests
         byte[] input=new byte[128],scratch=new byte[128];
         int n=ReplayPayloads.ClientAction(input,new(ReplayActionKind.Setting,ReplayActionOrigin.User,0,0,(uint)index,0,0,0,0,0));
         for(int i=0;i<20;i++)_=p.Transform(new(ReplayEventKind.ClientAction,4,7,1,ReplayPhase.LocalInput,input.AsSpan(0,n)),scratch,header.Settings);
-        long before=GC.GetAllocatedBytesForCurrentThread();
-        for(int i=0;i<100;i++)_=p.Transform(new(ReplayEventKind.ClientAction,4,7,1,ReplayPhase.LocalInput,input.AsSpan(0,n)),scratch,header.Settings);
-        Assert.Equal(0,GC.GetAllocatedBytesForCurrentThread()-before);
+        AllocationAssert.Zero(() =>
+        {
+            for(int i=0;i<100;i++)_=p.Transform(new(ReplayEventKind.ClientAction,4,7,1,ReplayPhase.LocalInput,input.AsSpan(0,n)),scratch,header.Settings);
+        });
     }
     [Theory][InlineData(0xd800)][InlineData(0xd801)][InlineData(0xdc00)]
     public void MalformedNamedVariantsAreRejected(int code) =>

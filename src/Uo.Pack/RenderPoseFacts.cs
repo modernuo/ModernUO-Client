@@ -118,7 +118,8 @@ public sealed class RenderPoses
 
     public PoseVisualFacts Resolve(in PoseKey key)
     {
-        if (key.Direction > 7 || !Enum.IsDefined(key.Pose) || !_bodies.TryGetValue(key.Body, out var range)) return default;
+        // PoseKind is a closed byte range; runtime enum metadata caches can be reclaimed after warmup.
+        if (key.Direction > 7 || key.Pose > PoseKind.Seated || !_bodies.TryGetValue(key.Body, out var range)) return default;
         PoseVisualFacts facts = default;
         // Body/action defaults precede the complete reused hierarchy, then explicit world-direction patches.
         for (int pass = 0; pass < 3; pass++)

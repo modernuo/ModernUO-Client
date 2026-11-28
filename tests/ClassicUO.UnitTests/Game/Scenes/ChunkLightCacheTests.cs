@@ -1,4 +1,5 @@
 using System;
+using ClassicUO.UnitTests.TestSupport;
 using ClassicUO.Assets;
 using ClassicUO.Configuration;
 using ClassicUO.Game;
@@ -194,10 +195,12 @@ namespace ClassicUO.UnitTests.Game.Scenes
             var sink = new CountSink();
             ChunkLightOffers.Collect(_chunk, _data, on, false, ref sink);
             sink.Count = 0;
-            long before = GC.GetAllocatedBytesForCurrentThread();
-            bool fallback = !cache.Refresh(_chunk, _data);
-            ChunkLightOffers.Collect(_chunk, _data, on, false, ref sink);
-            long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+            bool fallback = default;
+            long allocated = AllocationAssert.AtMost(0, () =>
+            {
+                fallback = !cache.Refresh(_chunk, _data);
+                ChunkLightOffers.Collect(_chunk, _data, on, false, ref sink);
+            }, setup: () => sink.Count = 0);
             Assert.True(fallback);
             Assert.Equal(0, allocated);
             Assert.Equal(builds, cache.Rebuilds);

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using ClassicUO.UnitTests.TestSupport;
 using ClassicUO.Game.Data;
 using FluentAssertions;
 using Uo.Pack;
@@ -61,9 +62,11 @@ namespace ClassicUO.UnitTests.Ecs
                 long mismatches = LayerCacheCheck.Mismatches;
 
                 LayerCacheCheck.Check(MOB, cached, ref now, rules, subject).Should().BeTrue();
-                long before = GC.GetAllocatedBytesForCurrentThread();
-                bool passed = LayerCacheCheck.Check(MOB, cached, ref now, rules, subject);
-                long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+                bool passed = default;
+                long allocated = AllocationAssert.AtMost(0, () =>
+                {
+                    passed = LayerCacheCheck.Check(MOB, cached, ref now, rules, subject);
+                });
                 passed.Should().BeTrue();
                 allocated.Should().Be(0, "a passing check allocates nothing");
                 reports.Should().BeEmpty();

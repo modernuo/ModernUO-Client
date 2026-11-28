@@ -6,6 +6,7 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using ClassicUO.UnitTests.TestSupport;
 using ClassicUO.IO.Audio;
 using FluentAssertions;
 using Microsoft.Xna.Framework.Audio;
@@ -146,15 +147,16 @@ namespace ClassicUO.UnitTests.Assets
             File.WriteAllBytes(Path.Combine(digital, "ok.mp3"), Mp3(20));
             File.WriteAllText(Path.Combine(digital, "Config.txt"), "0 big\n1 ok,loop\n");
 
-            long before = GC.GetAllocatedBytesForCurrentThread();
-            AudioConst.ReadFileBounded(big, Mp3Validator.MaxBytes, out string err).Should().BeNull();
-            (GC.GetAllocatedBytesForCurrentThread() - before).Should().BeLessThan(1 << 20, "nothing the size of the file is allocated");
+            string err = null;
+            AllocationAssert.AtMost((1 << 20) - 1, () =>
+                AudioConst.ReadFileBounded(big, Mp3Validator.MaxBytes, out err).Should().BeNull());
             err.Should().Contain("exceeds");
 
             var warnings = new List<string>();
-            before = GC.GetAllocatedBytesForCurrentThread();
-            var stats = AudioImport.WriteMusic(AudioImport.ReadMusicTable(f => Path.Combine(uo, f), uo, false, out bool b), b, Dir("pack-bigmp3"), warnings.Add);
-            (GC.GetAllocatedBytesForCurrentThread() - before).Should().BeLessThan(8 << 20, "the 32 MiB file is never read");
+            AudioImport.MusicStats stats = default;
+            AllocationAssert.AtMost((8 << 20) - 1, () =>
+                stats = AudioImport.WriteMusic(AudioImport.ReadMusicTable(f => Path.Combine(uo, f), uo, false, out bool b), b, Dir("pack-bigmp3"), warnings.Add),
+                setup: warnings.Clear);
             stats.Invalid.Should().Be(1);
             stats.Present.Should().Be(1);
             warnings.Should().ContainSingle().Which.Should().Contain("exceeds");
@@ -190,10 +192,11 @@ namespace ClassicUO.UnitTests.Assets
 
             for (int attempt = 0; attempt < 20; attempt++)
             {
-                long before = GC.GetAllocatedBytesForCurrentThread();
-                cache.Get(5).Should().BeNull("768 KiB of the 1 MiB budget is playing");
-                cache.Get(1).Should().BeNull("the invalid override falls back to the pack's 512 KiB record, which does not fit either");
-                (GC.GetAllocatedBytesForCurrentThread() - before).Should().BeLessThan(64 << 10, $"attempt {attempt}: no payload is read for a refusal");
+                AllocationAssert.AtMost((64 << 10) - 1, () =>
+                {
+                    cache.Get(5).Should().BeNull("768 KiB of the 1 MiB budget is playing");
+                    cache.Get(1).Should().BeNull("the invalid override falls back to the pack's 512 KiB record, which does not fit either");
+                });
             }
 
             cache.Evictions.Should().Be(0, "a refusal evicts nothing");
@@ -269,17 +272,21 @@ namespace ClassicUO.UnitTests.Assets
             File.WriteAllLines(Path.Combine(uo, "Sound.def"), Enumerable.Range(1, 128).Select(i => $"{i} {{0}} 0"));
             string pack = Dir("pack-alias2");
 
-            using (var src = AudioImport.SoundSource.Open(f => Path.Combine(uo, f), uo, false))
+            AudioImport.SoundSource src = null;
+            AudioImport.SoundStats stats = default;
+            try
             {
-                long before = GC.GetAllocatedBytesForCurrentThread();
-                var stats = AudioImport.WriteSounds(src, pack);
-                long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+                AllocationAssert.AtMost((32L << 20) - 1, () => stats = AudioImport.WriteSounds(src, pack), setup: () =>
+                {
+                    src?.Dispose();
+                    src = AudioImport.SoundSource.Open(f => Path.Combine(uo, f), uo, false);
+                });
                 src.ArchiveReads.Should().Be(1, "129 ids, one entry: read once");
-                allocated.Should().BeLessThan(32L << 20, "about three 4 MiB copies (entry, PCM, payload); 129 copies were 1 GiB");
                 stats.Records.Should().Be(1);
                 stats.Present.Should().Be(129);
                 stats.Aliases.Should().Be(128);
             }
+            finally { src?.Dispose(); }
 
             var loader = Client(Dir("empty"), pack);
             Expect(loader, 0, big, "big.wav");
@@ -371,9 +378,10 @@ namespace ClassicUO.UnitTests.Assets
             // a PCM length the caller cannot hold: refused from the header, the payload not read
             string bigPath = Path.Combine(dir, "big.wav");
             File.WriteAllBytes(bigPath, Wav(22050, 1, 16, Pcm(4 << 20, 86)));
-            long before = GC.GetAllocatedBytesForCurrentThread();
-            AudioConst.ReadWaveFile(bigPath, out string err, out int declared, maxPcmBytes: 1 << 20).Should().BeNull();
-            (GC.GetAllocatedBytesForCurrentThread() - before).Should().BeLessThan(64 << 10);
+            string err = null;
+            int declared = 0;
+            AllocationAssert.AtMost((64 << 10) - 1, () =>
+                AudioConst.ReadWaveFile(bigPath, out err, out declared, maxPcmBytes: 1 << 20).Should().BeNull());
             declared.Should().Be(4 << 20);
             err.Should().Contain("at most");
 

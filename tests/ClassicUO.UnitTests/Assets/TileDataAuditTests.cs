@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using ClassicUO.UnitTests.TestSupport;
 using ClassicUO.Assets;
 using ClassicUO.Game;
 using ClassicUO.Game.Data;
@@ -45,10 +46,11 @@ namespace ClassicUO.UnitTests.Assets
                 TileDataFile.Write(path, land, statics, new byte[ushort.MaxValue]);
                 new FileInfo(path).Length.Should().Be(2_490_395); // the audit's valid-sized file
 
-                long before = GC.GetAllocatedBytesForCurrentThread();
-                Action read = () => TileDataFile.Read(path);
-                read.Should().Throw<InvalidDataException>().WithMessage("*land 0 name is 65535 bytes*");
-                long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+                long allocated = AllocationAssert.AtMost((4 << 20) - 1, () =>
+                {
+                    Action read = () => TileDataFile.Read(path);
+                    read.Should().Throw<InvalidDataException>().WithMessage("*land 0 name is 65535 bytes*");
+                });
 
                 // the entry arrays (2.4 MB) and nothing like the ~10 GiB of strings the audit measured
                 allocated.Should().BeLessThan(4 << 20);

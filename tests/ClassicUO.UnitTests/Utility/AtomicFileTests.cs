@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Xml;
+using ClassicUO.UnitTests.TestSupport;
 using ClassicUO.Utility;
 using ClassicUO.Utility.Logging;
 using FluentAssertions;
@@ -46,10 +47,10 @@ namespace ClassicUO.UnitTests.Utility
         public void Replace_retry_machinery_allocates_nothing()
         {
             for (int i = 0; i < 100; i++) NoOpReplace();
-            long start = GC.GetAllocatedBytesForCurrentThread();
-            for (int i = 0; i < 1000; i++) NoOpReplace();
-            long allocated = GC.GetAllocatedBytesForCurrentThread() - start;
-            allocated.Should().Be(0);
+            AllocationAssert.Zero(() =>
+            {
+                for (int i = 0; i < 1000; i++) NoOpReplace();
+            });
         }
 
         private static void NoOpReplace()
@@ -67,20 +68,14 @@ namespace ClassicUO.UnitTests.Utility
             string target = P("allocation.json"), temp = P("allocation.tmp");
             byte[] data = { 42 };
             File.WriteAllBytes(target, new byte[] { 1 });
-            long allocated = 0;
-            for (int i = 0; i < 74; i++)
+            for (int i = 0; i < 10; i++)
             {
                 File.WriteAllBytes(temp, data);
-                long before = GC.GetAllocatedBytesForCurrentThread();
                 AtomicFile.Replace(temp, target, 0);
-                long delta = GC.GetAllocatedBytesForCurrentThread() - before;
-                if (i >= 10)
-                {
-                    allocated += delta;
-                }
             }
-
-            allocated.Should().Be(0);
+            // Every judged batch aggregates all 64 replacement windows; recreation stays outside each one.
+            AllocationAssert.Zero(() => AtomicFile.Replace(temp, target, 0),
+                operationsPerBatch: 64, perCallSetup: () => File.WriteAllBytes(temp, data));
             File.ReadAllBytes(target).Should().Equal(data);
             File.Exists(temp).Should().BeFalse();
         }

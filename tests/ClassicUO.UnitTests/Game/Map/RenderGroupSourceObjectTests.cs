@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using ClassicUO.UnitTests.TestSupport;
 using ClassicUO.Game.Map;
 using Uo.Pack;
 using Xunit;
@@ -70,15 +71,18 @@ public class RenderGroupSourceObjectTests
                 index.TryResolveObject(instance, out _); index.UnloadBlock(key.Block);
             }
             int found = 0;
-            long before = GC.GetAllocatedBytesForCurrentThread();
-            for (int i = 0; i < 10000; i++)
+            long allocated = AllocationAssert.AtMost(0, () =>
             {
-                RenderPlacementSource.WriteHash(block.Land, block.Statics, hash);
-                index.LoadBlock(key.Block, hash); index.BindSourceObject(instance, key.Block, 0);
-                if (index.TryResolveObject(instance, out _)) found++;
-                index.UnloadBlock(key.Block);
-            }
-            long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+                Span<byte> measuredHash = stackalloc byte[32];
+                found = 0;
+                for (int i = 0; i < 10000; i++)
+                {
+                    RenderPlacementSource.WriteHash(block.Land, block.Statics, measuredHash);
+                    index.LoadBlock(key.Block, measuredHash); index.BindSourceObject(instance, key.Block, 0);
+                    if (index.TryResolveObject(instance, out _)) found++;
+                    index.UnloadBlock(key.Block);
+                }
+            });
             Assert.Equal(10000, found); Assert.Equal(0, allocated);
         }
         finally { if (Directory.Exists(root)) Directory.Delete(root, true); }

@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.Reflection;
+using ClassicUO.UnitTests.TestSupport;
 using ClassicUO.Game;
 using ClassicUO.Game.GameObjects;
 using ClassicUO.Loop;
@@ -244,16 +245,15 @@ public class EcsSessionDriverWindowWaitTests
                 due();
             }
 
-            long before = GC.GetAllocatedBytesForCurrentThread();
-
-            for (int i = 0; i < 1000; i++)
+            AllocationAssert.AtMost(0, () =>
             {
-                step(unexpected);
-                update();
-                due();
-            }
-
-            Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+                for (int i = 0; i < 1000; i++)
+                {
+                    step(unexpected);
+                    update();
+                    due();
+                }
+            });
         }
         finally
         {

@@ -2,6 +2,7 @@
 
 using System;
 using System.Reflection;
+using ClassicUO.UnitTests.TestSupport;
 using ClassicUO.Assets;
 using ClassicUO.Configuration;
 using ClassicUO.Game;
@@ -158,10 +159,11 @@ namespace ClassicUO.UnitTests.Game.Scenes
             for (int hue = 0; hue <= ushort.MaxValue; hue++)
                 _meshHue(obj, hue, out _, out _);
 
-            long before = GC.GetAllocatedBytesForCurrentThread();
-            for (int hue = 0; hue <= ushort.MaxValue; hue++)
-                _meshHue(obj, hue, out _, out _);
-            long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+            long allocated = AllocationAssert.AtMost(0, () =>
+            {
+                for (int hue = 0; hue <= ushort.MaxValue; hue++)
+                    _meshHue(obj, hue, out _, out _);
+            });
 
             Assert.Equal(0, allocated);
         }

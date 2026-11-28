@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using System.IO;
+using ClassicUO.UnitTests.TestSupport;
 using ClassicUO.Game.Map;
 using Uo.Pack;
 using Xunit;
@@ -96,9 +97,10 @@ public class RenderGroupBehaviorTests
         var index = new RenderGroupIndex(groups, set, true, _ => Hash);
         var a = set.Records[0].Key;
         for (int i = 0; i < 10000; i++) { index.LoadBlock(a.Block, Hash); index.TryResolve(a, out _); index.UnloadBlock(a.Block); }
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 10000; i++) { index.LoadBlock(a.Block, Hash); index.TryResolve(a, out _); index.UnloadBlock(a.Block); }
-        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        AllocationAssert.AtMost(0, () =>
+        {
+            for (int i = 0; i < 10000; i++) { index.LoadBlock(a.Block, Hash); index.TryResolve(a, out _); index.UnloadBlock(a.Block); }
+        });
     }
 
     [Fact]

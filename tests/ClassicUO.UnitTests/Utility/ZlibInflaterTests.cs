@@ -1,5 +1,6 @@
 using System;
 using System.IO.Compression;
+using ClassicUO.UnitTests.TestSupport;
 using ClassicUO.Utility;
 using FluentAssertions;
 using Xunit;
@@ -92,14 +93,13 @@ namespace ClassicUO.UnitTests.Utility
 
             ZlibInflater.TryDecompress(comp, dst, out _);
 
-            long before = GC.GetAllocatedBytesForCurrentThread();
-
-            for (int i = 0; i < 100; i++)
+            AllocationAssert.AtMost((1024) - 1, () =>
             {
-                ZlibInflater.TryDecompress(comp, dst, out _);
-            }
-
-            (GC.GetAllocatedBytesForCurrentThread() - before).Should().BeLessThan(1024);
+                for (int i = 0; i < 100; i++)
+                {
+                    ZlibInflater.TryDecompress(comp, dst, out _);
+                }
+            });
         }
     }
 }

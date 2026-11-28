@@ -1,6 +1,7 @@
 using System;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using ClassicUO.UnitTests.TestSupport;
 using ClassicUO.Game.Scenes;
 using ClassicUO.Renderer;
 using ClassicUO.UnitTests.Network.Packets;
@@ -71,9 +72,10 @@ public class LandClipRefusalTests
         {
             LandSurfaceClip.OverrideForTests = true;
             call(null!, null!, false, false, true, null!);
-            long before = GC.GetAllocatedBytesForCurrentThread();
-            for (int i = 0; i < 1024; i++) call(null!, null!, false, false, true, null!);
-            Assert.Equal(before, GC.GetAllocatedBytesForCurrentThread());
+            AllocationAssert.AtMost(0, () =>
+            {
+                for (int i = 0; i < 1024; i++) call(null!, null!, false, false, true, null!);
+            });
         }
         finally { LandSurfaceClip.OverrideForTests = null; }
         foreach (string field in new[] { "_landWorld", "_landSurface", "_landClipInactiveReason", "_landAllocationFailure" })
@@ -102,9 +104,10 @@ public class LandClipRefusalTests
             prepare(targets, null!, true, false, true, null!);
             // The preference can change after selection; later stages use the captured frame value.
             LandSurfaceClip.OverrideForTests = false;
-            long before = GC.GetAllocatedBytesForCurrentThread();
-            for (int i = 0; i < 1024; i++) prepare(targets, null!, true, false, true, null!);
-            Assert.Equal(before, GC.GetAllocatedBytesForCurrentThread());
+            AllocationAssert.AtMost(0, () =>
+            {
+                for (int i = 0; i < 1024; i++) prepare(targets, null!, true, false, true, null!);
+            });
             Assert.Same(refusal, typeof(GameScene).GetField("_landClipInactiveReason", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(scene));
             Assert.False(scene.LandClipActive);
             Assert.False(LandSurfaceClip.Requested);
@@ -137,9 +140,10 @@ public class LandClipRefusalTests
         gpu.StampLandAnchors(0, 2, 12);
         var field = typeof(GpuWorldRenderer).GetField("_landAnchors", BindingFlags.NonPublic | BindingFlags.Instance)!;
         var buffer = (float[])field.GetValue(gpu)!;
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 1024; i++) gpu.StampLandAnchors(0, 2, 12);
-        Assert.Equal(before, GC.GetAllocatedBytesForCurrentThread());
+        AllocationAssert.AtMost(0, () =>
+        {
+            for (int i = 0; i < 1024; i++) gpu.StampLandAnchors(0, 2, 12);
+        });
         Assert.Equal(12, buffer[0]); Assert.Equal(12, buffer[1]);
         gpu.Dispose();
         Assert.Null(field.GetValue(gpu));
@@ -165,9 +169,10 @@ public class LandClipRefusalTests
         renderer.UpdateLandClipRequest(true, 800, 600, format, false, 0);
         const string reason = "persistent allocation refusal";
         failure.SetValue(renderer, reason);
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 1024; i++) renderer.UpdateLandClipRequest(true, 800, 600, format, false, 0);
-        Assert.Equal(before, GC.GetAllocatedBytesForCurrentThread());
+        AllocationAssert.AtMost(0, () =>
+        {
+            for (int i = 0; i < 1024; i++) renderer.UpdateLandClipRequest(true, 800, 600, format, false, 0);
+        });
         Assert.Same(reason, renderer.LandClipFailureReason);
         renderer.UpdateLandClipRequest(change != "disable", change == "width" ? 801u : 800u,
             change == "height" ? 601u : 600u, change == "format" ? format + 1 : format,
@@ -183,9 +188,10 @@ public class LandClipRefusalTests
         var frame = new Uo.Render.Renderer.FrameInput { LandClip = true, Uniforms = new Uo.Render.FrameUniforms { DepthModel = 1 } };
         prepare(in frame);
         Assert.Equal("depth_model", renderer.LandClipInactiveReason);
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 1024; i++) prepare(in frame);
-        Assert.Equal(before, GC.GetAllocatedBytesForCurrentThread());
+        AllocationAssert.AtMost(0, () =>
+        {
+            for (int i = 0; i < 1024; i++) prepare(in frame);
+        });
         Assert.False(renderer.LandClipActive);
         frame.LandClip = false;
         prepare(in frame);
