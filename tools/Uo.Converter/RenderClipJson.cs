@@ -18,17 +18,25 @@ public static class RenderClipJson
         var a = Tuple(e, 2);
         return new((int)Integer(a[0], -1_048_576, 1_048_576), (int)Integer(a[1], -1_048_576, 1_048_576));
     }
+    public static bool ReferencesProfiles(string text)
+    {
+        using var doc = Document(text);
+        var (_, records, _) = Root(doc, "clips");
+        return records.Any(r => r.ValueKind == JsonValueKind.Object && r.TryGetProperty("profile", out _));
+    }
     public static RenderMetadataTable Parse(string text, RenderMetadataTable? profiles = null)
     {
         using var doc = Document(text);
         var (_, records, declared) = Root(doc, "clips");
         var values = profiles == null ? RenderProfiles.Empty : RenderPoseFile.ReadProfiles(profiles);
         var rows = new List<RenderClipRecord>();
+        var seenKeys = new HashSet<(ushort, RenderContext)>();
         foreach (var e in records)
         {
             var r = Object(e, ["graphic", "context", "clear", ..Names]);
             ushort graphic = (ushort)Integer(Required(r, "graphic"), 0, 65535);
             var context = r.TryGetValue("context", out var c) ? EnumValue<RenderContext>(c) : RenderContext.World;
+            if (!seenKeys.Add((graphic, context))) throw new InvalidDataException("render clips: duplicate key");
             var facts = new ClipVisualFacts();
             if (r.TryGetValue("clear", out var clear))
             {
@@ -46,7 +54,12 @@ public static class RenderClipJson
                 facts = facts with { Fields = facts.Fields | Field(name) };
                 switch (name)
                 {
-                    case "profile": facts = facts with { Profile = (uint)Integer(value, 1, uint.MaxValue) }; break;
+                    case "profile":
+                        uint id = value.ValueKind == JsonValueKind.String
+                            ? values.Entries.ToArray().SingleOrDefault(p => p.Name == String(value))?.Id
+                                ?? throw new InvalidDataException("render clips: unknown profile name")
+                            : (uint)Integer(value, 1, uint.MaxValue);
+                        facts = facts with { Profile = id }; break;
                     case "origin": facts = facts with { Origin = Point(value) }; break;
                     case "cover": var p = Point(value); facts = facts with { Cover = new(p.X, p.Y) }; break;
                     case "faces":
@@ -58,7 +71,7 @@ public static class RenderClipJson
                         facts = facts with { Faces = new(faces.ToArray()) }; break;
                 }
             }
-            rows.Add(new(graphic, context, facts));
+            if ((facts.Fields | facts.ClearFields) != 0) rows.Add(new(graphic, context, facts));
         }
         var clips = new RenderClips(rows, values);
         var result = RenderClipFile.Table(clips, Hash(Export(clips)), profiles);
@@ -75,7 +88,7 @@ public static class RenderClipJson
             {
                 w.WriteStartObject(); w.WriteString("graphic", $"0x{row.Graphic:X4}"); w.WriteString("context", Name(row.Context));
                 var f = row.Facts;
-                if (f.Has(ClipVisualFields.Profile)) w.WriteNumber("profile", f.Profile);
+                if (f.Has(ClipVisualFields.Profile)) w.WriteString("profile", clips.Profiles.Find(f.Profile)!.Name);
                 if (f.Has(ClipVisualFields.Faces))
                 {
                     w.WriteStartArray("faces");

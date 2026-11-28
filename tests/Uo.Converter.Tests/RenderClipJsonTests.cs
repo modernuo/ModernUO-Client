@@ -70,4 +70,56 @@ public class RenderClipJsonTests
         Assert.Throws<InvalidDataException>(() => new RenderClips([new(1,RenderContext.World,new(){Fields=ClipVisualFields.Profile,Profile=1})]));
         Assert.Throws<InvalidDataException>(() => new RenderClips([new(1,RenderContext.World,new(){Origin=new(1,0)})]));
     }
+
+    [Fact]
+    public void Converter_exposes_install_free_clip_stage()
+    {
+        Assert.NotNull(typeof(RenderMetadataConvert).Assembly.GetType("Uo.Converter.RenderClipCommands"));
+    }
+
+    [Fact]
+    public void Install_free_stage_compiles_verifies_preserves_and_detects_corruption()
+    {
+        string root=Path.Combine(Path.GetTempPath(),"clip-cli-"+Guid.NewGuid().ToString("N"));
+        string pack=Path.Combine(root,"pack"),input=Path.Combine(root,"input");
+        try
+        {
+            Directory.CreateDirectory(input);
+            File.WriteAllText(Path.Combine(input,"clips.json"),"""{"renderMetadata":1,"kind":"clips","records":[{"graphic":42,"cover":[0,40]}]}""");
+            RenderMetadataConvert.BuildItems(pack,RenderMetadataJson.Parse(RenderMetadataJson.Export(RenderMetadataConvert.DefaultItems())));
+            byte[] items=File.ReadAllBytes(Path.Combine(pack,RenderMetadataFile.ItemsFileName));
+            string[] args=["--only","render-clips","--out",pack,"--render-metadata",input];
+            Assert.True(RenderClipCommands.TryRun(args,out int exit)); Assert.Equal(0,exit);
+            Assert.Equal(items,File.ReadAllBytes(Path.Combine(pack,RenderMetadataFile.ItemsFileName)));
+            Assert.True(RenderClipCommands.TryRun([..args,"--verify-only"],out exit)); Assert.Equal(0,exit);
+            File.WriteAllBytes(Path.Combine(pack,RenderClipFile.FileName),[1,2,3]);
+            Assert.True(RenderClipCommands.TryRun([..args,"--verify-only"],out exit)); Assert.Equal(1,exit);
+        }
+        finally {if(Directory.Exists(root))Directory.Delete(root,true);}
+    }
+
+    [Fact]
+    public void Clip_stage_reuses_reviewed_profiles_by_name_and_binds_the_installed_bytes()
+    {
+        string root=Path.Combine(Path.GetTempPath(),"clip-profile-cli-"+Guid.NewGuid().ToString("N"));
+        string pack=Path.Combine(root,"pack"),input=Path.Combine(root,"input");
+        try
+        {
+            Directory.CreateDirectory(input);
+            const string json="""{"renderMetadata":1,"kind":"profiles","profiles":[{"name":"counter","status":"reviewed","footprint":[[0,0],[128,0],[128,128],[0,128]]}]}""";
+            var source=new RenderPoseContent([]);
+            var bundle=RenderPoseJson.Compile(RenderPoseJson.EmptyPoses,json,source);
+            RenderPoseConvert.Build(pack,bundle,source);
+            byte[] before=File.ReadAllBytes(Path.Combine(pack,RenderPoseFile.ProfilesPath));
+            File.WriteAllText(Path.Combine(input,"clips.json"),"""{"renderMetadata":1,"kind":"clips","records":[{"graphic":42,"profile":"counter","cover":[0,40]}]}""");
+            string[] args=["--only","render-clips","--out",pack,"--render-metadata",input];
+            Assert.True(RenderClipCommands.TryRun(args,out int exit)); Assert.Equal(0,exit);
+            Assert.Equal(before,File.ReadAllBytes(Path.Combine(pack,RenderPoseFile.ProfilesPath)));
+            var manifest=ManifestFileIo.Read(Path.Combine(pack,"manifest.json"));
+            var capability=manifest.RenderMetadata.Single(d=>d.Path==RenderClipFile.FileName);
+            Assert.Equal(RenderPoseFile.ProfileHash(bundle.Profiles),capability.Dependencies.Single().Sha256);
+            RenderClipConvert.Verify(pack);
+        }
+        finally {if(Directory.Exists(root))Directory.Delete(root,true);}
+    }
 }
