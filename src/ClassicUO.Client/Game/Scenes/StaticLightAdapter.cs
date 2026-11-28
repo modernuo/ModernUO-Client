@@ -21,7 +21,7 @@ internal static class StaticLightAdapter
             isHue = f.LightColor.IsHue;
         }
         if (f.Has(StaticVisualFields.LightPoint) && source is not Mobile &&
-            Client.Game.UO.FileManager.Arts.TrySize(StaticRenderFacts.Drawn(source) + 0x4000, out int w, out int h))
+            Client.Game.UO.FileManager.Arts.TrySize(StaticRenderFacts.DrawnFrame(source) + 0x4000, out int w, out int h))
             StaticRenderFacts.LightPoint(f, x - 22, y - 22, w, h, x, y, out x, out y);
 #if CUO_DEVTOOLS
         global::ClassicUO.Rendering.Diagnostics.RenderStaticMetadataCheck.ObserveEmitter(source, colored, canonical, new(shape, color, isHue, x, y));

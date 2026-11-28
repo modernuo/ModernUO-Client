@@ -1,5 +1,5 @@
 using System;
-using System.Threading;
+using ClassicUO.UnitTests.TestSupport;
 using ClassicUO.Game.Data;
 using Uo.Pack;
 using Xunit;
@@ -52,19 +52,13 @@ public sealed class RenderStaticConsumerTests
         var r = Resolver(enabled, new RenderStaticRecord(42, RenderContext.World, new() { Fields = StaticVisualFields.LightShape, LightShape = 0 }));
         var canonical = new StaticVisualFacts { Fields = StaticVisualFields.LightShape, LightShape = 9 };
         for (int i = 0; i < 10000; i++) StaticRenderFacts.Resolve(r, 42, 43, default, canonical);
-        long best = long.MaxValue;
         int sum = 0;
-        int batches = 0;
-        for (int attempt = 0; attempt < 40 && best > 0; attempt++)
+        void Batch()
         {
-            if (attempt > 0) Thread.Sleep(50);
-            long before = GC.GetAllocatedBytesForCurrentThread();
             for (int i = 0; i < 1000; i++) sum += StaticRenderFacts.Resolve(r, 42, 43, default, canonical).LightShape;
-            batches++;
-            best = Math.Min(best, GC.GetAllocatedBytesForCurrentThread() - before);
         }
-        Assert.Equal(0, best);
-        Assert.Equal(enabled ? 0 : batches * 9000, sum);
+        AllocationAssert.Zero(Batch, setup: () => sum = 0);
+        Assert.Equal(enabled ? 0 : 9000, sum);
     }
 
     [Theory]

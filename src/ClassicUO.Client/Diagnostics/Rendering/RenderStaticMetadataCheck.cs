@@ -78,7 +78,7 @@ internal static class RenderStaticMetadataCheck
         if (!On) return;
         var f = StaticRenderFacts.For(source);
         ushort drawn = StaticRenderFacts.Drawn(source);
-        bool size = Client.Game.UO.FileManager.Arts.TrySize(drawn + 0x4000, out int w, out int h);
+        bool size = Client.Game.UO.FileManager.Arts.TrySize(StaticRenderFacts.DrawnFrame(source) + 0x4000, out int w, out int h);
         bool wrong = EmitterMismatch(f, colored, size ? w : -1, h, canonical, actual);
         _uses++;
         if ((wrong || canonical != actual) && ++_mismatches <= 20)

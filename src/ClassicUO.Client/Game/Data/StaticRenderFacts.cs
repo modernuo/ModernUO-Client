@@ -76,6 +76,23 @@ internal static class StaticRenderFacts
     internal static bool CanBeTransparent(in StaticTiles data) => data.Height > 5 || data.Height == 0 || data.IsRoof ||
         data.IsSurface && data.IsBackground || data.IsWall || data.Height == 5 && data.IsSurface && !data.IsBackground;
 
+    internal static bool CotCapability(GameObject source, bool creationTime)
+    {
+        // Keep the legacy creation-time cache intact. Only an authored seasonal replacement
+        // needs capability from its current tile; unrelated/admission-absent facts cannot refresh it.
+        if (!HasSeasonFamily || !RenderFactResolver.Current.Metadata.ResolveSeason(GraphicKind.Static,
+                Original(source), (byte)source.World.Season).HasReplacement) return creationTime;
+        return CanBeTransparent(in Client.Game.UO.FileManager.TileData.StaticData[source.Graphic]);
+    }
+
+    internal static ushort DrawnFrame(GameObject source)
+    {
+        ushort drawn = Drawn(source);
+        if (source is Static or Multi)
+            drawn = (ushort)(drawn + Client.Game.UO.FileManager.Arts.GetEntry(drawn + 0x4000).AnimOffset);
+        return drawn;
+    }
+
     internal static ushort Original(GameObject obj) => obj switch
     {
         Static s => s.OriginalGraphic,

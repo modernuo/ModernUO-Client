@@ -83,8 +83,6 @@ namespace ClassicUO.Game.GameObjects
         private void UpdateGraphicBySeason(bool playerIsGargoyle)
         {
             Graphic = SeasonManager.GetSeasonGraphic(World.Season, _originalGraphic);
-            if (Client.Game?.UO?.FileManager?.TileData?.StaticData is { } data && Graphic < data.Length)
-                _canBeTransparent = StaticRenderFacts.CanBeTransparent(in data[Graphic]) ? 1 : 0;
             AllowedToDraw = CanBeDrawn(Graphic, playerIsGargoyle); // the swapped graphic's draw flags, like Static.UpdateGraphicBySeason
             AllowedToDraw &= SeasonManager.IsVisible(Uo.Pack.GraphicKind.Static, _originalGraphic, World.Season, true);
             IsVegetation = StaticFilters.IsVegetation(_originalGraphic, Graphic);

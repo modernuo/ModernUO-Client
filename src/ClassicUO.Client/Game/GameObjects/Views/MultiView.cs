@@ -25,7 +25,7 @@ namespace ClassicUO.Game.GameObjects
             {
                 r = false;
             }
-            else if (z < Z && (_canBeTransparent & 0xFF) == 0)
+            else if (z < Z && !StaticRenderFacts.CotCapability(this, _canBeTransparent != 0))
             {
                 r = false;
             }

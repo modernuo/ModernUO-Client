@@ -1,6 +1,6 @@
 using System;
 using System.Reflection;
-using System.Threading;
+using ClassicUO.UnitTests.TestSupport;
 using ClassicUO.Assets;
 using ClassicUO.Configuration;
 using ClassicUO.Game;
@@ -155,15 +155,7 @@ public sealed class RenderStaticIntegrationTests
             }
         }
         for (int i = 0; i < 10; i++) Batch();
-        long best = long.MaxValue;
-        for (int attempt = 0; attempt < 40 && best > 0; attempt++)
-        {
-            if (attempt > 0) Thread.Sleep(50);
-            long before = GC.GetAllocatedBytesForCurrentThread();
-            Batch();
-            best = Math.Min(best, GC.GetAllocatedBytesForCurrentThread() - before);
-        }
-        Assert.Equal(0, best);
+        AllocationAssert.Zero(Batch);
         Assert.True(sink > 0);
     }
 
@@ -278,15 +270,7 @@ public sealed class RenderStaticIntegrationTests
             }
         }
         for (int i = 0; i < 10; i++) Batch();
-        long best = long.MaxValue;
-        for (int attempt = 0; attempt < 40 && best > 0; attempt++)
-        {
-            if (attempt > 0) Thread.Sleep(50);
-            long before = GC.GetAllocatedBytesForCurrentThread();
-            Batch();
-            best = Math.Min(best, GC.GetAllocatedBytesForCurrentThread() - before);
-        }
-        Assert.Equal(0, best);
+        AllocationAssert.Zero(Batch);
     }
 
     [Fact]

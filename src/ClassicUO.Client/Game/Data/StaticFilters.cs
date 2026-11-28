@@ -416,7 +416,23 @@ namespace ClassicUO.Game.Data
             bool plain = drawn is 0xC9E or 0xCA8 or 0xCAA or 0xCAB or 0xCC9 or 0xCF8 or 0xCFB or 0xCFE or 0xD01 or >= 0x12B6 and <= 0x12BB;
             var canonical = new Uo.Pack.StaticVisualFacts { Fields = Uo.Pack.StaticVisualFields.Classification | Uo.Pack.StaticVisualFields.Tree,
                 Classification = classification, Tree = tree && impassable ? (plain ? Uo.Pack.TreePresentation.Plain : Uo.Pack.TreePresentation.Hatched) : Uo.Pack.TreePresentation.None };
-            return StaticRenderFacts.Resolve(RenderFactResolver.Current, original, drawn, default, canonical);
+            var resolver = RenderFactResolver.Current;
+            var result = StaticRenderFacts.Resolve(resolver, original, drawn, default, canonical);
+            if (resolver.Enabled && original != drawn)
+            {
+                var replacement = resolver.Metadata.Statics.Find(drawn, Uo.Pack.RenderContext.World);
+                var affected = replacement.Fields | replacement.ClearFields;
+                // Conditional compatibility-list membership belongs to that graphic. An unlisted
+                // replacement uses its own canonical membership; explicit authored fields still overlay.
+                if ((affected & Uo.Pack.StaticVisualFields.Classification) == 0 &&
+                    (result.Classification & Uo.Pack.StaticClassification.PassableVegetation) != 0)
+                    result = result with { Classification = canonical.Classification |
+                        (result.Classification & ~Uo.Pack.StaticClassification.PassableVegetation) };
+                if ((affected & Uo.Pack.StaticVisualFields.Tree) == 0 &&
+                    result.Tree is Uo.Pack.TreePresentation.ImpassableHatched or Uo.Pack.TreePresentation.ImpassablePlain)
+                    result = result with { Tree = canonical.Tree };
+            }
+            return result;
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
