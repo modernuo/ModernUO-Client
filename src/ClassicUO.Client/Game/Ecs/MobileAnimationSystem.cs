@@ -905,7 +905,7 @@ namespace ClassicUO.Game
         /// is false); the action is the one just selected for the body, which is what GetGroupForAnimation returns unless
         /// that selection rolled a random action (then the legacy call runs, rolling as before).
         /// </summary>
-        private static bool SeatOf(Mobile m, AnimStateFlags f, byte group, bool groupRolled, out AnimationsLoader.SittingInfoData seat)
+        private static bool SeatOf(Mobile m, AnimStateFlags f, byte group, bool groupRolled, in RenderFactResolver facts, out AnimationsLoader.SittingInfoData seat)
         {
             if (!groupRolled)
             {
@@ -915,16 +915,16 @@ namespace ClassicUO.Game
                     (f & AnimStateFlags.Mounted) != 0,
                     (f & AnimStateFlags.Flying) != 0,
                     group,
-                    out seat
+                    facts, out seat
                 );
 
                 if (InputBench)
                 {
                     AnimationsLoader.SittingInfoData tmp;
                     long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
-                    m.TryGetSittingInfo(out tmp);
+                    m.TryGetSittingInfo(facts, out tmp);
                     long t1 = System.Diagnostics.Stopwatch.GetTimestamp();
-                    m.TryGetSittingInfo((f & AnimStateFlags.Human) != 0, (f & AnimStateFlags.Mounted) != 0, (f & AnimStateFlags.Flying) != 0, group, out tmp);
+                    m.TryGetSittingInfo((f & AnimStateFlags.Human) != 0, (f & AnimStateFlags.Mounted) != 0, (f & AnimStateFlags.Flying) != 0, group, facts, out tmp);
                     long t2 = System.Diagnostics.Stopwatch.GetTimestamp();
                     BenchSeatLegacyTicks += t1 - t0;
                     BenchSeatPushedTicks += t2 - t1;
@@ -934,7 +934,7 @@ namespace ClassicUO.Game
                 if (InputCheck)
                 {
                     // no random roll in this selection, so the legacy test's GetGroupForAnimation doesn't roll either
-                    bool legacy = m.TryGetSittingInfo(out AnimationsLoader.SittingInfoData legacySeat);
+                    bool legacy = m.TryGetSittingInfo(facts, out AnimationsLoader.SittingInfoData legacySeat);
                     SeatChecks++;
 
                     if (legacy != sits || legacySeat.Graphic != seat.Graphic)
@@ -947,7 +947,7 @@ namespace ClassicUO.Game
                 return sits;
             }
 
-            return m.TryGetSittingInfo(out seat);
+            return m.TryGetSittingInfo(facts, out seat);
         }
 
         /// <summary>Mobile.IsMounted: the first live mount-layer item of the mobile's equipment list (FindItemByLayer), not a
@@ -1028,11 +1028,11 @@ namespace ClassicUO.Game
                 {
                     f |= AnimStateFlags.MountDrawn;
                     s.MountBody = mountBody;
-                    s.MountOffsetY = (short)facts.MountOffsetY(eq.MountGraphic, animations.GetMountSeat(mountBody));
+                    s.MountOffsetY = (short)AnimationRules.MountOffsetY(eq.MountGraphic, animations.GetMountSeat(mountBody));
                     s.MountGroup = AnimationGroupRules.Select(in input, mountBody, false, new AnimationsSource(animations), facts);
                 }
             }
-            else if (SeatOf(m, f, s.Group, groupRolled, out AnimationsLoader.SittingInfoData seat))
+            else if (SeatOf(m, f, s.Group, groupRolled, facts, out AnimationsLoader.SittingInfoData seat))
             {
                 if (m.FrameCache != null) m.FrameCache.ChairGraphic = seat.Graphic;
                 f |= AnimStateFlags.Sitting;

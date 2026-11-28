@@ -18,8 +18,9 @@ namespace ClassicUO.UnitTests.Game.Scenes;
 public sealed partial class RenderMetadataFallbackTests
 {
     [Theory]
-    [InlineData(VisualBodyKind.Human)] [InlineData(VisualBodyKind.Other)]
-    public void RemovingGargoyleLayersPreservesCanonicalRng(VisualBodyKind kind)
+    [InlineData(VisualBodyKind.Human, false)] [InlineData(VisualBodyKind.Other, false)]
+    [InlineData(VisualBodyKind.Human, true)] [InlineData(VisualBodyKind.Other, true)]
+    public void RemovingGargoyleLayersPreservesCanonicalRng(VisualBodyKind kind, bool authoredChair)
     {
         using var seam = new GameSeam();
         using var f = new RenderMountMetadataTests.PackFixture(RenderMetadata.Empty);
@@ -36,6 +37,16 @@ public sealed partial class RenderMetadataFallbackTests
         fixture.PackBodies[500].Flags = (uint)AnimationFlags.CalculateOffsetLowGroupExtended;
         fm.Animations.SetTablesForTests(fixture.PackBodies, fixture.PackDirs, fixture.PackFrames);
         fm.TileData.StaticData[42] = new StaticTiles(0,0,0,0,500,0,0,0,"");
+        var savedChunkData = ClassicUO.Game.Map.Chunk.StaticTileData;
+        ClassicUO.Game.Map.Chunk.StaticTileData = fm.TileData.StaticData;
+        ClassicUO.Game.Map.Chunk chunk = null;
+        Mobile placed = null;
+        if (authoredChair)
+        {
+            var chairs = new RenderStaticTable(new[] { new RenderStaticRecord(123, RenderContext.World,
+                new StaticVisualFacts { Fields = StaticVisualFields.Chair, Chair = new ChairVisual(0, -1, 4, -1, 2, 2, false) }) });
+            typeof(PackAssets).GetField("<StaticMetadata>k__BackingField", fields).SetValue(pack, chairs);
+        }
         var saved = Settings.GlobalSettings;
         var random = RandomHelper.Save();
         Settings.GlobalSettings = new Settings();
@@ -44,6 +55,13 @@ public sealed partial class RenderMetadataFallbackTests
             var world = WorldWriterMobileTests.BuildPlayer(out var mobile);
             world.Writer.SetMobileBody(mobile, 666, 0, ClassicUO.Game.Data.Flags.None, true, true, Direction.South);
             world.Writer.Equip(0x40001234, 42, Layer.Shirt, mobile.Serial, 0, out _, out _);
+            if (authoredChair)
+            {
+                placed = mobile;
+                chunk = new ClassicUO.Game.Map.Chunk(world);
+                chunk.AddGameObject(new Static(world) { Graphic = 123, X = mobile.X, Y = mobile.Y, Z = mobile.Z }, mobile.X & 7, mobile.Y & 7);
+                chunk.AddGameObject(mobile, mobile.X & 7, mobile.Y & 7);
+            }
             world.Writer.AnimateMobile(mobile, 6, fromServer: true);
             Assert.True(world.Ecs.Mirror.TryGetEntity(mobile.Serial, out var e));
             world.Ecs.Animation.Update(world, mobile, e);
@@ -85,7 +103,14 @@ public sealed partial class RenderMetadataFallbackTests
                 }, operationsPerBatch: 1000);
             }
         }
-        finally { Settings.GlobalSettings = saved; RandomHelper.Restore(random); }
+        finally
+        {
+            placed?.RemoveFromTile();
+            chunk?.Destroy();
+            ClassicUO.Game.Map.Chunk.StaticTileData = savedChunkData;
+            Settings.GlobalSettings = saved;
+            RandomHelper.Restore(random);
+        }
     }
 
     [Theory]
