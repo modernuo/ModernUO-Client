@@ -1,0 +1,30 @@
+[
+  {
+    "case": "metadata-success",
+    "exit": 0,
+    "comparison": "raw byte equality",
+    "stdout_sha256": "6d8920fd2debbe721122d727d0cf583539b9c48589b829baa333b8a97c56067c",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "case": "verification-success",
+    "exit": 0,
+    "comparison": "telemetry masked",
+    "stdout_sha256": "d6d52cdd3b919ddd7d9def0fc3b7707a56252ad14b86040904d00f48246f6780",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "case": "verification-failure",
+    "exit": 2,
+    "comparison": "telemetry masked",
+    "stdout_sha256": "47d75c609a739f1bfaffe3ea907c8e34194bff3160c016c59f42290fd416777d",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "case": "manifest-refusal",
+    "exit": 1,
+    "comparison": "raw byte equality",
+    "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "stderr_sha256": "0b83a87236f2da6b940c3ca1b54a7bffaf271f494e8d8af885473b97841525a7"
+  }
+]

@@ -1,0 +1,57 @@
+Inventory baseline: 371b65f4038cc3e99f46bc099c23ddb8534aa752
+Scope: every C# source file in tools/Uo.Converter, tools/ClassicUO.Assets.Mul, tools/ClassicUO.IO.Mul.
+mutable-static-inventory.txt records baseline fields, including mutable objects behind readonly references.
+The raw static-declarations.txt and mul-static-declarations.txt include methods as a cross-check.
+
+Changed production state:
+- Verify._errors, Failures, AnimFailed: AsyncLocal RunState. Reset replaces the results object; workers inherit it.
+  Touched by MiscConvertTests, LegacyImportTests, BodyChoicesInstallTests and the new concurrency tests.
+- All 16 ConvertOptions fields in PageCodec.cs: AsyncLocal Options record, copied on assignment.
+  LegacyImportTests assigns Facets/MaxRegions; CLI and codecs read the remaining options; new option test assigns Threads/Facets.
+  Facets remains a HashSet for compatibility: assign a fresh set per invocation, as Program and tests do.
+
+Remaining process-wide runtime state and its protection:
+- Verify.RenderItems, RenderSemantics, Only, Off, Maps, LayerRules, LayerRulesSource, LightClasses,
+  LightClassesSource: CLI-stage configuration; LegacyImportTests changes Only. Protected by ConverterStateCollection.
+- ClientLoad.MapDiffs: CLI option read by map import; LegacyImportTests and CLI tests belong to that collection.
+- TextConvert.Raw, SmallRaw, ClilocCompress, Broken, ClilocSkip, ClilocOverridesOff, ClilocOverridesPath:
+  global CLI text policy and diagnostic set. ClilocOverridesFoldTests explicitly changes the override settings;
+  install/legacy CLI tests may change policy. All are in ConverterStateCollection.
+- GumpConvert.Raw, SmallRle: global CLI policy. CLI-invoking install tests are in ConverterStateCollection.
+- AnimConvert.Bodies, _dirVisible, Handles, _invalidBlocks, _usage: CLI body filter, visibility cache,
+  source-file handles, invalid counter and palette usage. BodyPlan.Build also probes ReadFrames/visibility,
+  so BodyChoicesInstallTests belongs to ConverterStateCollection. Cache keys are NOT per file manager;
+  removing them safely would require an importer lifetime/ownership change beyond verification isolation.
+- AnimConvert._lut: ThreadStatic scratch storage. Retained because workers need independent scratch arrays.
+- PageCodec.Encoders, Refiners, BlockDecoders: thread-local codec objects; _transparentBlock is a shared
+  encoded cache and _refined/_encoded are diagnostics. RenderPoseEncodingTests belongs to ConverterStateCollection.
+- IndexedPages.Cache: concurrent dictionary keyed by full directory; populated values are read-only after construction.
+  Synthetic pack tests use unique directories; real-install readers are in ConverterStateCollection.
+- AudioConvert.s_loaded: last-manager memo for frozen Sounds.Load. No current converter-suite test calls
+  AudioConvert.VerifySounds/VerifyMusic; production remains one CLI invocation per process.
+- TileDataLoader._staticData/_landData, AnimationsLoader._frames: frozen global source data/scratch.
+  LegacyImportTests and BodyChoicesInstallTests use ConverterStateCollection to avoid simultaneous loader access.
+- MapLoader.MAPS_COUNT: frozen loader count; MapLoader.Load can change it. All current tests that load
+  real/synthetic maps or invoke the general CLI are in ConverterStateCollection.
+- FontsLoader._nullChar, AnimationsLoader.SittingInfoData.Empty, MapLoader.IndexMap.Invalid,
+  TileDataLoader.StaticTiles.Invalid, UOFileIndex.Invalid: shared fallback/sentinel structs. Current callers
+  read these, not assign them. Loader-using install/legacy tests are in ConverterStateCollection.
+- RenderPoseDecodeBudget._current: ThreadStatic, explicitly scoped, restores previous scope on Dispose
+  and rejects disposal on another thread. No process-wide cross-talk; no extra collection required.
+
+Static collections/arrays that are mutable by type but are only read after initialization:
+- BodyChoices: Presets, AdditionModes, SequenceModes, Keys, ExtraKeys.
+- BodyPlan: EraNames, RevertedLbrRemodels, Classification, NoConv. Default/Legacy create new choices each time;
+  Remodels, Extras and SourceData are instance state. No mutable static body-choice selection exists.
+- AnimDebug.Bodies; AnimExperiments.ChunkSizes/Creatures; AudioImport.ConfigDelimiters/BuiltinTable;
+  GumpExperiments.Lut; LayerRulesJson.LayerNames/SetNames/KindNames/ReorderOps/DirOps/FlagNames/TopKeys/CondKinds;
+  MulMapOracle.Heights/Empty; Png.Crc; RenderClipJson.Names; RenderPoseJson.FieldNames;
+  RenderStaticJson.Names; RenderStaticSeed.Trees/Vegetation/Plain/Colors (see exact declarations for names);
+  SoundsLoader._configFileDelimiters. None are written by tests or by converter paths after initialization.
+- PaletteComparer.Instance is a stateless comparer, not mutable converter state.
+
+Collection policy:
+ConverterStateCollection has DisableParallelization=true, excluding parallel collections as well as its own members.
+Members: LegacyImportTests, BodyChoicesInstallTests, ClilocOverridesFoldTests, RenderPoseEncodingTests.
+Other test classes keep xUnit default parallelism. New concurrency tests deliberately overlap their own tasks.
+No assembly-wide parallelism override, locks, jobs or client runs were added.
