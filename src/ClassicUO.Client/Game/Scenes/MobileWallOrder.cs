@@ -42,7 +42,7 @@ namespace ClassicUO.Game.Scenes
     /// <c>CUO_MOBILE_WALL_ORDER_CHECK=1</c> logs each strip the rule moves (or would move, with the switch off) with the mobile,
     /// the wall and the keys, with a 5 s summary, in developer builds.
     /// </summary>
-    internal static class MobileWallOrder
+    internal static partial class MobileWallOrder
     {
         /// <summary>Tests: the switch (null: the setting).</summary>
         internal static bool? OverrideForTests;
