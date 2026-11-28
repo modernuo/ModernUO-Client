@@ -1,0 +1,18 @@
+{
+  "baseline": "371b65f4038cc3e99f46bc099c23ddb8534aa752",
+  "verification_red": {
+    "Concurrent_Verifications_Keep_Their_Own_Failures_Across_Reset": {
+      "expected": ["loose: prof.txt missing"],
+      "actual": []
+    },
+    "Verification_Workers_Share_The_Run_And_Reset_Detaches_Child_Flow": {
+      "expected_parent_failure_count": 40,
+      "actual_parent_failure_count": 1
+    }
+  },
+  "conversion_options_red": {
+    "expected_parent_threads": 3,
+    "actual_parent_threads": 1
+  },
+  "green": {"passed": 3, "failed": 0}
+}

@@ -4,6 +4,7 @@ using Xunit;
 
 namespace Uo.Converter.Tests;
 
+[Collection(ConverterStateCollection.Name)]
 public class RenderPoseEncodingTests : IDisposable
 {
     private readonly string _root = Path.Combine(Path.GetTempPath(), "pose-encoding-" + Guid.NewGuid());
