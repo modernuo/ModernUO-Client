@@ -83,6 +83,8 @@ internal static class ReplaySettingClassifications
             ["light_batch"] = new(nameof(Settings.LightBatch), true, "Game/Scenes/GameSceneLightBake.cs:39: Prerequisite of the bake prepass and its world-occluder collection/cache population."),
             ["legacy_instanced_sprites"] = new(nameof(Settings.LegacyInstancedSprites), true, "Game/Scenes/LegacyChunkItems.cs:20: Phase A enables Phase B when requested, selecting merged tile walks and item preparation bypass."),
             ["legacy_chunk_items"] = new(nameof(Settings.LegacyChunkItems), true, "Game/Scenes/GameSceneLegacyItemCache.cs:38-118,139-155; GameSceneDrawingSorting.cs:928,1354: Merged tile/object walk, DrawnFrame stamp and resident preparation path."),
+            ["render_metadata"] = new(nameof(Settings.RenderMetadata), true, "Game/Data/RenderFactResolver.cs:39: Selects authored visual mount facts for draw/pick/extraction (MobileSpriteExtract, MobileView); gameplay stays canonical."),
+            ["render_group_metadata"] = new(nameof(Settings.RenderGroupMetadata), true, "Game/Map/RenderGroupMap.cs:12: Enables placement group binding and map block lifecycle reads."),
             ["worldmap_idle_loop"] = new(nameof(Settings.WorldMapIdleLoop), true, "Game/UI/Gumps/WorldMapGump.cs:381: Changes map update deadlines/entity pruning cadence."),
             ["event_loop_linux"] = new(nameof(Settings.EventLoopLinux), true, "GameController.cs:150: Selects Linux update wake scheduling and input/time cadence."),
             ["event_loop_macos"] = new(nameof(Settings.EventLoopMacOS), true, "GameController.cs:133: Selects macOS update wake scheduling and input/time cadence."),

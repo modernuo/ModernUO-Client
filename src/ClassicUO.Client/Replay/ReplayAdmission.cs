@@ -412,6 +412,8 @@ internal static class ReplayAdmission
             S("light_batch",s.LightBatch),
             S("legacy_instanced_sprites",s.LegacyInstancedSprites),
             S("legacy_chunk_items",s.LegacyChunkItems),
+            S("render_metadata",s.RenderMetadata),
+            S("render_group_metadata",s.RenderGroupMetadata),
             S("worldmap_idle_loop",s.WorldMapIdleLoop),
             S("event_loop_linux",s.EventLoopLinux),
             S("event_loop_macos",s.EventLoopMacOS),
