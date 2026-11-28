@@ -447,6 +447,8 @@ namespace ClassicUO.Game.Scenes
             }
 
             cache.WallCache.Valid = false;
+            cache.WallCache.ClipOwner = null;
+            cache.WallCache.ClipEnabled = false;
 
             for (int i = 0; i < 9; i++)
             {

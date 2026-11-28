@@ -84,4 +84,16 @@ public sealed class RenderClipSummaryTests : IDisposable
         chunk.ResetCaps();
         Assert.Null(owner.GetValue(chunk.ClipSummary));
     }
+
+    [Fact]
+    public void Pooled_mobile_cache_forgets_the_previous_clip_session()
+    {
+        var world=new World(); var map=new TileMap(world,0,8,8); map.LoadEmptyChunkForTest(1,1);
+        StaticClipResolver.ResolverForTests=new RenderFactResolver(Metadata(40),true);
+        var cache=new MobileFrameCache();
+        cache.Wall=MobileWallOrder.Resolve(map,1,10,10,0,Vector3.Zero,cache,false);
+        Assert.NotNull(cache.WallCache.ClipOwner);
+        MobileWallOrder.Forget(cache);
+        Assert.Null(cache.WallCache.ClipOwner);
+    }
 }
