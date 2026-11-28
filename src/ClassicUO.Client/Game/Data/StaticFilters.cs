@@ -389,6 +389,9 @@ namespace ClassicUO.Game.Data
             return result;
         }
         internal static Uo.Pack.FieldVisualClass FieldClass(ushort original, ushort drawn)
+            => FieldClass(RenderFactResolver.Current, original, drawn);
+
+        internal static Uo.Pack.FieldVisualClass FieldClass(in RenderFactResolver resolver, ushort original, ushort drawn)
         {
             var canonical = new Uo.Pack.StaticVisualFacts { Fields = Uo.Pack.StaticVisualFields.Field,
                 Field = LegacyIsFireField(drawn) ? Uo.Pack.FieldVisualClass.Fire :
@@ -396,8 +399,44 @@ namespace ClassicUO.Game.Data
                     LegacyIsEnergyField(drawn) ? Uo.Pack.FieldVisualClass.Energy :
                     LegacyIsPoisonField(drawn) ? Uo.Pack.FieldVisualClass.Poison :
                     LegacyIsWallOfStone(drawn) ? Uo.Pack.FieldVisualClass.Stone : Uo.Pack.FieldVisualClass.None };
-            return StaticRenderFacts.Resolve(RenderFactResolver.Current, original, drawn, default, canonical).Field;
+            return StaticRenderFacts.Resolve(resolver, original, drawn, default, canonical).Field;
         }
+        internal static bool FieldAppearance(in RenderFactResolver resolver, ushort original, ushort drawn, out Uo.Pack.FieldReplacement replacement,
+            bool includeItemPresentation = true)
+        {
+            var item = resolver.Enabled && includeItemPresentation ? resolver.Metadata.ResolveItem(original) : default;
+            var authored = resolver.Enabled && includeItemPresentation ? resolver.Metadata.ResolveStatic(original, drawn, default) : default;
+            bool worldIntent = ((authored.Fields | authored.ClearFields) &
+                (Uo.Pack.StaticVisualFields.Field | Uo.Pack.StaticVisualFields.FieldReplacement)) != 0;
+            // Multis retain the pre-T15a original-graphic World classification and canonical replacement.
+            var kind = !includeItemPresentation ? FieldClass(resolver, original, original) :
+                item.HasField ? item.Field : worldIntent ? FieldClass(resolver, original, drawn) :
+                LegacyIsFireField(original) ? Uo.Pack.FieldVisualClass.Fire :
+                LegacyIsParalyzeField(original) ? Uo.Pack.FieldVisualClass.Paralyze :
+                LegacyIsEnergyField(original) ? Uo.Pack.FieldVisualClass.Energy :
+                LegacyIsPoisonField(original) ? Uo.Pack.FieldVisualClass.Poison :
+                LegacyIsWallOfStone(original) ? Uo.Pack.FieldVisualClass.Stone : Uo.Pack.FieldVisualClass.None;
+            ushort hue = kind switch
+            {
+                Uo.Pack.FieldVisualClass.Fire => 0x20,
+                Uo.Pack.FieldVisualClass.Paralyze => 0x58,
+                Uo.Pack.FieldVisualClass.Energy => 0x70,
+                Uo.Pack.FieldVisualClass.Poison => 0x44,
+                Uo.Pack.FieldVisualClass.Stone => 0x38A,
+                _ => 0
+            };
+            var canonical = new Uo.Pack.StaticVisualFacts { Fields = Uo.Pack.StaticVisualFields.FieldReplacement,
+                FieldReplacement = new(Constants.FIELD_REPLACE_GRAPHIC, hue) };
+            var facts = includeItemPresentation ? StaticRenderFacts.Resolve(resolver, original, drawn, default, canonical) : canonical;
+            replacement = item.HasFieldReplacement ? item.FieldReplacement : facts.FieldReplacement;
+            bool present = kind != Uo.Pack.FieldVisualClass.None || item.HasFieldReplacement || authored.Has(Uo.Pack.StaticVisualFields.FieldReplacement);
+#if CUO_DEVTOOLS
+            if (includeItemPresentation)
+                global::ClassicUO.Rendering.Diagnostics.RenderItemVariantCheck.ObserveField(resolver, original, drawn, present, replacement);
+#endif
+            return present;
+        }
+
         public static bool IsField(ushort g) => FieldClass(g, g) is not (Uo.Pack.FieldVisualClass.None or Uo.Pack.FieldVisualClass.Stone);
         public static bool IsFireField(ushort g) => FieldClass(g, g) == Uo.Pack.FieldVisualClass.Fire;
         public static bool IsParalyzeField(ushort g) => FieldClass(g, g) == Uo.Pack.FieldVisualClass.Paralyze;

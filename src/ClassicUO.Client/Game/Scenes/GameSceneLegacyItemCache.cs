@@ -55,7 +55,7 @@ namespace ClassicUO.Game.Scenes
             ulong key = (ushort)_maxZ | (ulong)(ushort)_maxGroundZ << 16 | (ulong)(byte)_world.Season << 32 |
                 (_noDrawRoofs ? 1UL << 40 : 0) | (_legacyRange ? 1UL << 41 : 0) |
                 (_world.Player.IsDead && profile.EnableBlackWhiteEffect ? 1UL << 42 : 0) |
-                (profile.UseObjectsFading ? 1UL << 43 : 0) | (_snapAlphas ? 1UL << 44 : 0);
+                (profile.UseObjectsFading ? 1UL << 43 : 0) | (_snapAlphas ? 1UL << 44 : 0) | (Settings.GlobalSettings.RenderMetadata ? 1UL << 45 : 0);
             object arts = Client.Game.UO.Arts, data = Client.Game.UO.FileManager.TileData.StaticData;
             _legacyItemsSuspend = key != _legacySceneKey || !ReferenceEquals(arts, _legacyArts) ||
                 !ReferenceEquals(_world.Map, _legacyMap) || !ReferenceEquals(data, _legacyTileData);

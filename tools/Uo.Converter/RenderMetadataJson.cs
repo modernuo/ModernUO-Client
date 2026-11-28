@@ -16,8 +16,9 @@ public static class RenderMetadataJson
         {
             using var doc = JsonDocument.Parse(text, new JsonDocumentOptions { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip });
             var root = Object(doc.RootElement, "renderMetadata", "kind", "records", "dependencies");
-            if (Integer(Required(root, "renderMetadata"), 1, 1) != 1 || Required(root, "kind").GetString() != "items")
-                throw new InvalidDataException("render items: expected schema 1, kind items");
+            int schema = (int)Integer(Required(root, "renderMetadata"), 1, 2);
+            if (Required(root, "kind").GetString() != "items")
+                throw new InvalidDataException("render items: expected kind items");
             var rows = new Dictionary<ushort, ItemVisualFacts>();
             if (baseline != null) foreach (var row in baseline.Items) rows.Add(row.Graphic, row.Facts);
             var seen = new HashSet<ushort>();
@@ -26,7 +27,8 @@ public static class RenderMetadataJson
                 throw new InvalidDataException("render items: expected bounded records array");
             foreach (var record in records.EnumerateArray())
             {
-                var row = Object(record, "graphic", "mount", "riderOffsetY", "clear");
+                var row = schema == 1 ? Object(record, "graphic", "mount", "riderOffsetY", "clear") :
+                    Object(record, "graphic", "mount", "riderOffsetY", "clear", "amountVariants", "stackOffset", "field", "fieldReplacement");
                 ushort graphic = (ushort)Integer(Required(row, "graphic"), 0, ushort.MaxValue);
                 if (!seen.Add(graphic)) throw new InvalidDataException($"render items: duplicate graphic {graphic}");
                 rows.TryGetValue(graphic, out var facts);
@@ -42,6 +44,10 @@ public static class RenderMetadataJson
                         {
                             "mount" => facts with { Fields = facts.Fields & ~ItemVisualFields.MountBody, MountMode = 0, Body = 0 },
                             "riderOffsetY" => facts with { Fields = facts.Fields & ~ItemVisualFields.RiderOffsetY, RiderOffsetY = 0 },
+                            "amountVariants" when schema == 2 => facts with { Fields = facts.Fields & ~ItemVisualFields.AmountVariants, AmountVariants = null },
+                            "stackOffset" when schema == 2 => facts with { Fields = facts.Fields & ~ItemVisualFields.StackOffset, StackOffset = default },
+                            "field" when schema == 2 => facts with { Fields = facts.Fields & ~ItemVisualFields.Field, Field = default },
+                            "fieldReplacement" when schema == 2 => facts with { Fields = facts.Fields & ~ItemVisualFields.FieldReplacement, FieldReplacement = default },
                             _ => throw new InvalidDataException($"render items: unknown clear field {name}"),
                         };
                     }
@@ -66,6 +72,43 @@ public static class RenderMetadataJson
                 }
                 if (row.TryGetValue("riderOffsetY", out var offset))
                     facts = facts with { Fields = facts.Fields | ItemVisualFields.RiderOffsetY, RiderOffsetY = (sbyte)Integer(offset, sbyte.MinValue, sbyte.MaxValue) };
+                if (row.TryGetValue("amountVariants", out var variants))
+                {
+                    if (variants.ValueKind != JsonValueKind.Array || variants.GetArrayLength() > 65536)
+                        throw new InvalidDataException("render items: bounded amountVariants array required");
+                    var entries = new List<ItemAmountVariant>();
+                    foreach (var v in variants.EnumerateArray())
+                    {
+                        var e = Object(v, "minimum", "graphic");
+                        entries.Add(new((ushort)Integer(Required(e, "minimum"), 0, 65535), (ushort)Integer(Required(e, "graphic"), 0, 65535)));
+                    }
+                    facts = facts with { Fields = facts.Fields | ItemVisualFields.AmountVariants, AmountVariants = new(entries.ToArray()) };
+                }
+                if (row.TryGetValue("stackOffset", out var stack))
+                {
+                    var point = Object(stack, "x", "y");
+                    facts = facts with { Fields = facts.Fields | ItemVisualFields.StackOffset,
+                        StackOffset = new((short)Integer(Required(point, "x"), short.MinValue, short.MaxValue),
+                            (short)Integer(Required(point, "y"), short.MinValue, short.MaxValue)) };
+                }
+                if (row.TryGetValue("field", out var fieldValue))
+                {
+                    var kind = fieldValue.GetString() switch
+                    {
+                        "none" => FieldVisualClass.None, "fire" => FieldVisualClass.Fire,
+                        "paralyze" => FieldVisualClass.Paralyze, "energy" => FieldVisualClass.Energy,
+                        "poison" => FieldVisualClass.Poison, "stone" => FieldVisualClass.Stone,
+                        _ => throw new InvalidDataException("render items: unknown field class")
+                    };
+                    facts = facts with { Fields = facts.Fields | ItemVisualFields.Field, Field = kind };
+                }
+                if (row.TryGetValue("fieldReplacement", out var replacement))
+                {
+                    var value = Object(replacement, "graphic", "hue");
+                    facts = facts with { Fields = facts.Fields | ItemVisualFields.FieldReplacement,
+                        FieldReplacement = new((ushort)Integer(Required(value, "graphic"), 0, 65535),
+                            (ushort)Integer(Required(value, "hue"), 0, 65535)) };
+                }
                 if (facts.Fields == 0) rows.Remove(graphic); else rows[graphic] = facts;
             }
             var dependencies = new List<RenderMetadataDependency>();
@@ -132,7 +175,9 @@ public static class RenderMetadataJson
         using var stream = new MemoryStream();
         using (var w = new Utf8JsonWriter(stream, new JsonWriterOptions { Indented = true, NewLine = "\n" }))
         {
-            w.WriteStartObject(); w.WriteNumber("renderMetadata", 1); w.WriteString("kind", "items");
+            bool extended = false;
+            foreach (var item in metadata.Items) extended |= item.Facts.HasAmountVariants || item.Facts.HasStackOffset || item.Facts.HasField || item.Facts.HasFieldReplacement;
+            w.WriteStartObject(); w.WriteNumber("renderMetadata", extended ? 2 : 1); w.WriteString("kind", "items");
             w.WriteStartArray("dependencies");
             foreach (var d in dependencies)
             {
@@ -157,6 +202,25 @@ public static class RenderMetadataJson
                     w.WriteEndObject();
                 }
                 if (row.Facts.HasRiderOffsetY) w.WriteNumber("riderOffsetY", row.Facts.RiderOffsetY);
+                if (row.Facts.HasAmountVariants)
+                {
+                    w.WriteStartArray("amountVariants");
+                    foreach (var e in row.Facts.AmountVariants!.Entries)
+                    {
+                        w.WriteStartObject(); w.WriteNumber("minimum", e.Minimum); w.WriteString("graphic", $"0x{e.Graphic:X4}"); w.WriteEndObject();
+                    }
+                    w.WriteEndArray();
+                }
+                if (row.Facts.HasField) w.WriteString("field", row.Facts.Field.ToString().ToLowerInvariant());
+                if (row.Facts.HasFieldReplacement)
+                {
+                    w.WriteStartObject("fieldReplacement"); w.WriteString("graphic", $"0x{row.Facts.FieldReplacement.Graphic:X4}");
+                    w.WriteNumber("hue", row.Facts.FieldReplacement.Hue); w.WriteEndObject();
+                }
+                if (row.Facts.HasStackOffset)
+                {
+                    w.WriteStartObject("stackOffset"); w.WriteNumber("x", row.Facts.StackOffset.X); w.WriteNumber("y", row.Facts.StackOffset.Y); w.WriteEndObject();
+                }
                 w.WriteEndObject();
             }
             w.WriteEndArray(); w.WriteEndObject();

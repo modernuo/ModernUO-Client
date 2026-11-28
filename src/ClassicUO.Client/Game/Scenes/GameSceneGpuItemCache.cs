@@ -210,7 +210,7 @@ namespace ClassicUO.Game.Scenes
 
         private bool _gpuItemCacheOn, _gpuItemCheckNow;
         private int _gpuItemGeneration;
-        private bool _gpuItemKeyGray, _gpuItemKeyRange, _gpuItemKeyGeo;
+        private bool _gpuItemKeyGray, _gpuItemKeyRange, _gpuItemKeyGeo, _gpuItemKeyMetadata;
         // pa-gpusig (GpuItemGen): the prepare pass count, the player's range key this pass
         private uint _gpuItemPrepPass;
         private ulong _gpuItemRangeKey;
@@ -256,10 +256,12 @@ namespace ClassicUO.Game.Scenes
             // clip-2: cached item instances carry the depth model's shape bits only when depth_model is on
             bool geo = DepthModel.On;
 
-            if (gray != _gpuItemKeyGray || range != _gpuItemKeyRange || geo != _gpuItemKeyGeo ||
+            bool metadata = Settings.GlobalSettings.RenderMetadata;
+            if (gray != _gpuItemKeyGray || range != _gpuItemKeyRange || geo != _gpuItemKeyGeo || metadata != _gpuItemKeyMetadata ||
                 !ReferenceEquals(world, _gpuItemKeyWorld) || !ReferenceEquals(world?.Pack, _gpuItemKeyPack))
             {
                 _gpuItemKeyGeo = geo;
+                _gpuItemKeyMetadata = metadata;
                 _gpuItemGeneration++;
                 _gpuItemKeyGray = gray;
                 _gpuItemKeyRange = range;
@@ -435,7 +437,7 @@ namespace ClassicUO.Game.Scenes
 
                     // the art the view's picking tests (ItemView.CheckMouseSelection: the art at the anchor minus the
                     // entry's draw offset, a stack's copy 5 px up and left), with a margin
-                    int g = item.DisplayedGraphic + 0x4000;
+                    int g = item.WorldDisplayedGraphic + 0x4000;
                     int ow = 44, oh = 44;
 
                     if ((uint)g < (uint)art.Length)

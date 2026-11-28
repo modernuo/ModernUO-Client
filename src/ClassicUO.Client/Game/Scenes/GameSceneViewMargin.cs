@@ -143,7 +143,7 @@ namespace ClassicUO.Game.Scenes
             }
 
             ushort graphic = item.Graphic;
-            ushort displayed = item.DisplayedGraphicOf(graphic);
+            ushort displayed = item.WorldDisplayedGraphicOf(graphic);
 
             if ((uint)graphic >= (uint)staticData.Length)
             {
