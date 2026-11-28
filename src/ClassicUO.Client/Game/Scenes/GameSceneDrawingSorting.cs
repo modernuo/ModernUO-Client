@@ -563,6 +563,7 @@ namespace ClassicUO.Game.Scenes
                     return 0;
                 }
 
+                if (UseAuthoredShadowView(obj)) _renderLists.AddMeshShadow((Static)obj);
                 obj.DrawnFrame = _drawFrame;
                 bool culled = false;
 
@@ -606,6 +607,7 @@ namespace ClassicUO.Game.Scenes
                 return 0;
             }
 
+            // Keep canonical whole-object submission order; caster facts only change shadow emission.
             // hacky way to render shadows without z-fight
             bool isShadow =
                 ProfileManager.CurrentProfile.ShadowsEnabled
@@ -827,6 +829,15 @@ namespace ClassicUO.Game.Scenes
                     SelectedObject.Object = obj;
             }
         }
+
+        // Preserve opaque mesh submission order; the late queue carries only this caster's shadow.
+        private bool UseAuthoredShadowView(GameObject obj) => _gpuWorld == null && obj is Static &&
+            ProfileManager.CurrentProfile is { ShadowsEnabled: true, ShadowsStatics: true } &&
+            StaticRenderFacts.For(obj).ShadowCaster == Uo.Pack.StaticShadowCaster.ClassicSilhouette;
+
+        internal bool IsMeshShadowOnly(GameObject obj) => _renderLists?.IsMeshShadowOnly(obj) == true;
+
+        private int _staticShadowMargin;
 
         private void PushToRenderQueue(
             GameObject obj,
@@ -1149,6 +1160,7 @@ namespace ClassicUO.Game.Scenes
                         continue;
                     }
 
+                    if (UseAuthoredShadowView(obj)) _renderLists.AddMeshShadow((Static)obj);
                     obj.DrawnFrame = _drawFrame;
                     bool meshCulled = false;
 
@@ -1560,7 +1572,10 @@ namespace ClassicUO.Game.Scenes
                 winGameScaledHeight = 0;
             }
 
-            int size = (int)(Math.Max(winGameWidth / 44f + 1, winGameHeight / 44f + 1) * zoom);
+            int shadowMargin = StaticShadowCulling.Margin(RenderFactResolver.Current, Client.Game.UO.FileManager.Arts);
+            if (_staticShadowMargin != shadowMargin) UpdateDrawPosition = true;
+            _staticShadowMargin = shadowMargin;
+            int size = (int)(Math.Max(winGameWidth / 44f + 1, winGameHeight / 44f + 1) * zoom) + (shadowMargin + 21) / 22;
             // view_margin (sprite margin): the walk reaches the objects whose art reaches the view from beside it
             _vmSprites = ViewMargin.Enabled;
             int artSide = 0, artUp = 0;
@@ -1647,6 +1662,11 @@ namespace ClassicUO.Game.Scenes
                 _maxPixel.Y += artUp;
             }
 
+            _minPixel.X -= shadowMargin;
+            _minPixel.Y -= shadowMargin;
+            _maxPixel.X += shadowMargin;
+            _maxPixel.Y += shadowMargin;
+
             _offset.X = winDrawOffsetX;
             _offset.Y = winDrawOffsetY;
             Camera.SetWorldOffset(_offset.X, _offset.Y);
@@ -1669,7 +1689,7 @@ namespace ClassicUO.Game.Scenes
 
             ViewMargin.ChunkRect(_viewMinPixel.X, _viewMinPixel.Y, _viewMaxPixel.X, _viewMaxPixel.Y, chunk.StaticOverLeft, chunk.StaticOverRight,
                 chunk.StaticOverUp, out float minX, out float minY, out float maxX, out float maxY);
-            FillDiamond.Bounds b = FillDiamond.Compute(_offset.X, _offset.Y, new Vector2(minX, minY), new Vector2(maxX, maxY), false, default, 0);
+            FillDiamond.Bounds b = FillDiamond.Compute(_offset.X, _offset.Y, new Vector2(minX - _staticShadowMargin, minY - _staticShadowMargin), new Vector2(maxX + _staticShadowMargin, maxY + _staticShadowMargin), false, default, 0);
 
             return MarginBodyTiles(chunk, chunkX, chunkY, inWalk, FillDiamond.ChunkMask(chunkX, chunkY, in b));
         }

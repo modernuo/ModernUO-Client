@@ -31,7 +31,7 @@ namespace ClassicUO.UnitTests.Game.Scenes;
 // Key-mode contract, P2/P3/P6. Only asset residency is synthetic: Select and both resolvers are production code.
 // The fragment probe below transcribes the key shaders and pass state, without requiring a graphics device.
 [Collection(nameof(DepthModelSwitchCollection))]
-public sealed class GpuLegacyDepthParityTests : IDisposable
+public sealed partial class GpuLegacyDepthParityTests : IDisposable
 {
     private readonly ITestOutputHelper _output;
     private readonly bool? _previous = DepthModel.OverrideForTests;

@@ -106,8 +106,11 @@ internal static class MobilePose
         if (HasGeometry(anims, in resolver, in state, in equipment)) return true;
         if (!resolver.Enabled) return false;
         var kind = (state.Flags & ClassicUO.Ecs.AnimStateFlags.CharSitting) != 0 ? PoseKind.Seated : PoseKind.Live;
-        const PoseVisualFields anchors = PoseVisualFields.Light | PoseVisualFields.LaunchMain | PoseVisualFields.LaunchOff | PoseVisualFields.Contact;
+        const PoseVisualFields anchors = PoseVisualFields.Light | PoseVisualFields.LaunchMain | PoseVisualFields.LaunchOff | PoseVisualFields.Contact | PoseVisualFields.ShadowOrigin | PoseVisualFields.ShadowCaster;
         if (HasLayer(anims, in resolver, state.Body, state.Group, in state, kind, false, anchors)) return true;
+        if ((state.Flags & ClassicUO.Ecs.AnimStateFlags.MountDrawn) != 0 &&
+            HasLayer(anims, in resolver, state.MountBody, state.MountGroup, in state, PoseKind.Live, false,
+                PoseVisualFields.ShadowOrigin | PoseVisualFields.ShadowCaster)) return true;
         for (int i = 0; i < equipment.Count; i++)
         {
             ref readonly var slot = ref equipment.Slots[i];

@@ -166,13 +166,14 @@ namespace ClassicUO.Game.Scenes
                     }
                     else if (st.InChunkMesh)
                     {
-                        // meshed statics are never trees, foliage or animated (ChunkMesh) and draw without shadows
+                        // Authored casters still need their shadow-only view beside the baked opaque quad.
                         if (st.Graphic != GpuBakedGraphic(st) || GpuNeedsStaticView(st))
                         {
                             GpuReplaceStatic(st);
                         }
                         else
                         {
+                            CollectGpuStaticShadow(st, false);
                             GpuStaticOverride(st);
                         }
                     }
@@ -201,7 +202,7 @@ namespace ClassicUO.Game.Scenes
             // tiles far beside the view: nothing of theirs reaches it (and the fill never touched them)
             int sx = (obj.X - obj.Y) * 22 - _offset.X - 22;
 
-            if (sx < _gpuView.Left - GPU_WIDE_ART || sx > _gpuView.Right + GPU_WIDE_ART)
+            if (sx < _gpuView.Left - GPU_WIDE_ART - _staticShadowMargin || sx > _gpuView.Right + GPU_WIDE_ART + _staticShadowMargin)
             {
                 return;
             }
@@ -255,13 +256,17 @@ namespace ClassicUO.Game.Scenes
                 return;
             }
 
-            if (_gpuStaticShadows && ((kind & (GPU_KIND_TREE | GPU_KIND_ROCK)) != 0 || st.ItemData.IsFoliage))
+            CollectGpuStaticShadow(st, (kind & (GPU_KIND_TREE | GPU_KIND_ROCK)) != 0 || st.ItemData.IsFoliage);
+            GpuStaticOverride(st);
+        }
+
+        private void CollectGpuStaticShadow(Static st, bool canonical)
+        {
+            if (_gpuStaticShadows && RenderProfileGeometry.CastsClassicShadow(StaticRenderFacts.For(st).ShadowCaster, canonical))
             {
                 _gpuStatics.Add(st);
                 _gpuStaticsShadowOnly.Add(true);
             }
-
-            GpuStaticOverride(st);
         }
 
         private void GpuReplaceStatic(Static st)
@@ -356,6 +361,9 @@ namespace ClassicUO.Game.Scenes
 
         private bool GpuStaticVisible(Static st)
         {
+            int ax = (st.X - st.Y) * 22 - _offset.X - 22;
+            int ay = (st.X + st.Y) * 22 - (st.Z << 2) - _offset.Y - 22;
+            if (StaticShadowCulling.ReachesView(st, ax, ay, _gpuView.Left, _gpuView.Top, _gpuView.Right, _gpuView.Bottom)) return true;
             int g = GpuBakedGraphic(st) + 0x4000;
 
             if ((uint)g >= (uint)_gpuArt.Length)

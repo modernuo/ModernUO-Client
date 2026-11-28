@@ -201,9 +201,11 @@ namespace ClassicUO.Game.GameObjects
             bool shadow,
             float depth,
             bool isWet = false,
-            bool drawSprite = true
+            bool drawSprite = true,
+            Uo.Pack.StaticVisualFacts shadowFacts = default
         )
         {
+            var shadowTile = new Uo.Pack.RenderPoint(x, y);
             ushort drawn = StaticArt(graphic, x, y, out SpriteInfo artInfo, out x, out y);
 
             if (artInfo.Texture != null)
@@ -216,7 +218,11 @@ namespace ClassicUO.Game.GameObjects
 
                 if (shadow)
                 {
-                    batcher.DrawShadow(artInfo.Texture, pos, artInfo.UV, false, depth + 0.25f);
+                    var shadowTop = RenderProfileGeometry.StaticShadowTopLeft(shadowTile, artInfo.UV.Width, artInfo.UV.Height, in shadowFacts);
+#if CUO_DEVTOOLS
+                    global::ClassicUO.Rendering.Diagnostics.RenderShadowFactsCheck.StaticOrigin(graphic, shadowTile, artInfo.UV.Width, artInfo.UV.Height, in shadowFacts, shadowTop);
+#endif
+                    batcher.DrawShadow(artInfo.Texture, new Vector2(shadowTop.X, shadowTop.Y), artInfo.UV, false, depth + 0.25f);
                 }
 
                 if (!drawSprite)

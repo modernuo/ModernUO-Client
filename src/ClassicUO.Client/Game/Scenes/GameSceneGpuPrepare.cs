@@ -354,6 +354,9 @@ namespace ClassicUO.Game.Scenes
                 return 4;
             }
 
+            // Keep eligibility independent of profile switches so toggling shadows needs no mask rebuild.
+            if (Data.StaticRenderFacts.For(st).ShadowCaster == Uo.Pack.StaticShadowCaster.ClassicSilhouette) return 4;
+
             // translucent statics bake their settled alpha (178) and need no per-frame override; only a static whose client
             // tiledata disagrees with the pack's (never expected) keeps one
             if (data.IsTranslucent != (GpuBakedAlpha(st) != 0xFF))
@@ -548,7 +551,7 @@ namespace ClassicUO.Game.Scenes
         {
             int sx = (head.X - head.Y) * 22 - _offset.X - 22;
 
-            if (sx < _gpuView.Left - GPU_WIDE_ART || sx > _gpuView.Right + GPU_WIDE_ART)
+            if (sx < _gpuView.Left - GPU_WIDE_ART - _staticShadowMargin || sx > _gpuView.Right + GPU_WIDE_ART + _staticShadowMargin)
             {
                 return;
             }
