@@ -85,8 +85,9 @@ public class ReplayManifestTests
     }
     internal static ReplayArmSettings Resolve(ReplayHeader header, ReplayVariantPolicy policy,
         bool shadowParityAvailable = true, IReadOnlyList<ReplaySetting> inheritedOverrides = null,
-        string recordingSha256 = null, string featureArm = "base") => ReplayAdmission.Resolve(header, policy, recordingSha256 ?? new string('a',64),
-            featureArm, shadowParityAvailable, inheritedOverrides);
+        string recordingSha256 = null, string featureArm = "base", SnapshotSelector selector = null) => ReplayAdmission.Resolve(header, policy,
+            selector ?? new SnapshotSelector(recordingSha256 ?? new string('a',64),1,2,9,policy.CameraVariant,policy.Tier,featureArm,policy.FreezePolicy),
+            shadowParityAvailable, inheritedOverrides);
 
     internal static ReplaySceneManifest Manifest(ReplayHeader header, SnapshotSelector selector) =>
         new(header, selector.RecordingSha256, new[]{new ReplayMapBlock(0,0,0)});
@@ -296,7 +297,7 @@ public class ReplayManifestTests
         Assert.Equal(0,result.ClientAction.B);
         Assert.NotEqual(Arm().Policy.PairPolicyKey,policy.PairPolicyKey);
     }
-    private static byte[] SourceRecording()
+    internal static byte[] SourceRecording()
     {
         using var original=new MemoryStream(ReplayFormatTests.SyntheticRecording());
         using var reader=ReplayReader.Open(original,new());

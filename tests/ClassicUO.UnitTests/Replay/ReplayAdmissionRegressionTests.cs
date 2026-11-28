@@ -61,7 +61,7 @@ public class ReplayAdmissionRegressionTests
         var b=ReplayManifestTests.Resolve(Header(),Policy() with {Name="arm-\U0001f601",CameraVariant="camera-\U0001f601"});
         Assert.NotEqual(a.Policy.ReferenceKey,b.Policy.ReferenceKey);
     }
-    [Theory][InlineData("commit")][InlineData("pack")][InlineData("freeze")][InlineData("build")][InlineData("wire")][InlineData("packet")][InlineData("camera")][InlineData("tier")][InlineData("renderer")][InlineData("feature")]
+    [Theory][InlineData("commit")][InlineData("pack")][InlineData("freeze")][InlineData("build")][InlineData("wire")][InlineData("packet")][InlineData("camera")][InlineData("tier")][InlineData("protocol")][InlineData("map")][InlineData("geometry")]
     public void InputIdentityMustAffectDigest(string field)
     {
         var h=Header();var p=Policy();
@@ -74,21 +74,101 @@ public class ReplayAdmissionRegressionTests
         if(field=="packet")h=h with {PacketTableSha256=new string('c',64)};
         if(field=="camera")p=p with {CameraVariant="wide"};
         if(field=="tier")p=p with {Tier=ReplayTier.High};
-        if(field=="renderer")p=p with {Renderer=ReplayRenderer.Gpu};
-        if(field=="feature")p=p with {Name="other-feature-arm"};
+        if(field=="protocol")h=h with {ProtocolDialect="other"};
+        if(field=="map")h=h with {MapPolicySha256=new string('d',64)};
+        if(field=="geometry")p=p with {Geometry=h.Geometry with {CameraX=123}};
         var b=Capture(ReplayManifestTests.Resolve(h,p));
         for(int i=0;i<10;i++)Assert.NotEqual(a.Get((ReplayDigestKind)i),b.Get((ReplayDigestKind)i));
     }
-    [Theory][InlineData(false)][InlineData(true)] public void RecordingAndFeatureArmIdentityAffectEveryDigest(bool featureArm)
+    [Fact] public void PhysicalRecordingAffectsEveryDigest()
     {
-        var h=Header();var p=Policy();
-        var a=Capture(ReplayManifestTests.Resolve(h,p,recordingSha256:new string('a',64)));
-        var b=Capture(ReplayManifestTests.Resolve(h,p,recordingSha256:new string(featureArm?'a':'b',64),featureArm:featureArm?"other":"base"));
+        var a=Capture(ReplayManifestTests.Resolve(Header(),Policy(),recordingSha256:new string('a',64)));
+        var b=Capture(ReplayManifestTests.Resolve(Header(),Policy(),recordingSha256:new string('b',64)));
         for(int i=0;i<10;i++)Assert.NotEqual(a.Get((ReplayDigestKind)i),b.Get((ReplayDigestKind)i));
+    }
+    [Theory][InlineData("renderer")][InlineData("feature-arm")][InlineData("policy-name")][InlineData("phase-b")]
+    public void RenderingArmChangesPreserveEveryInputDomainAndSeparateReferences(string field)
+    {
+        var source=Source();var p=Policy();var selector=source.Selector;
+        var left=ReplayManifestTests.Resolve(Header(),p);var a=Capture(left);
+        if(field=="renderer")p=p with {Renderer=ReplayRenderer.Gpu};
+        if(field=="feature-arm")selector=selector with {FeatureArm="other"};
+        if(field=="policy-name")p=p with {Name="other-rendering-arm"};
+        if(field=="phase-b")p=p with {PhaseB=true};
+        var right=ReplayManifestTests.Resolve(Header(),p,featureArm:selector.FeatureArm);var b=Capture(right);
+        Assert.NotEqual(left.ReferenceKey,right.ReferenceKey);
+        for(int i=0;i<10;i++)Assert.Equal(a.Get((ReplayDigestKind)i),b.Get((ReplayDigestKind)i));
+        Assert.True(a.SameSemanticInput(b));
+        Assert.NotEqual(new ReplaySceneVariant(source,source.Selector,Policy()).ReferenceKey,
+            new ReplaySceneVariant(source,selector,p).ReferenceKey);
+    }
+    [Fact] public void WorldChangingCommonFeatureAffectsEveryInputDomain()
+    {
+        var a=Capture(ReplayManifestTests.Resolve(Header(),Policy()));
+        var b=Capture(ReplayManifestTests.Resolve(Header(),Policy() with
+        {CommonFeatures=new[]{new ReplaySetting("mobile_wall_order",ReplayValueType.Boolean,"true")}}));
+        for(int i=0;i<10;i++)Assert.NotEqual(a.Get((ReplayDigestKind)i),b.Get((ReplayDigestKind)i));
+    }
+    [Theory][InlineData("epoch")][InlineData("frame")][InlineData("sequence")]
+    [InlineData("camera")][InlineData("tier")][InlineData("freeze")]
+    public void SelectorInputFieldsAffectEveryDomain(string field)
+    {
+        var selector=Selector();
+        var a=Capture(ReplayManifestTests.Resolve(Header(),Policy(),selector:selector));
+        selector=field switch
+        {
+            "epoch"=>selector with {Epoch=2}, "frame"=>selector with {FrameId=3},
+            "sequence"=>selector with {LastSequence=10}, "camera"=>selector with {CameraVariant="wide"},
+            "tier"=>selector with {Tier=ReplayTier.High}, _=>selector with {FreezePolicy=ReplayFreezePolicy.None}
+        };
+        var b=Capture(ReplayManifestTests.Resolve(Header(),Policy(),selector:selector));
+        for(int i=0;i<10;i++)Assert.NotEqual(a.Get((ReplayDigestKind)i),b.Get((ReplayDigestKind)i));
+    }
+    [Theory][InlineData(false)][InlineData(true)]
+    public void FeatureRewriteDeclaresWhetherItChangesWorldInput(bool changesInput)
+    {
+        var p=Policy() with {FeatureEvents=new[]{new ReplayFeatureRewrite(3,32,false,changesInput)}};
+        var q=p with {FeatureEvents=new[]{new ReplayFeatureRewrite(3,32,true,changesInput)}};
+        var a=Capture(ReplayManifestTests.Resolve(Header(),p));
+        var b=Capture(ReplayManifestTests.Resolve(Header(),q));
+        for(int i=0;i<10;i++)
+            if(changesInput)Assert.NotEqual(a.Get((ReplayDigestKind)i),b.Get((ReplayDigestKind)i));
+            else Assert.Equal(a.Get((ReplayDigestKind)i),b.Get((ReplayDigestKind)i));
+        Assert.NotEqual(p.ReferenceKey,q.ReferenceKey);
+    }
+    [Theory][InlineData(ReplayRenderer.Legacy)][InlineData(ReplayRenderer.Gpu)]
+    public void AdmittedRecordingHasMatchingInputInBothRendererOrders(ReplayRenderer first)
+    {
+        byte[] bytes=ReplayManifestTests.SourceRecording();
+        string hash=Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes));
+        using var input=new MemoryStream(bytes);using var reader=ReplayReader.Open(input,new());
+        var boundary=reader.Index.Entries.First(x=>x.Kind==ReplayIndexKind.Frame);
+        var selector=Selector() with {RecordingSha256=hash,Epoch=boundary.Epoch,FrameId=boundary.FrameId,LastSequence=boundary.Sequence};
+        var timeline=new System.Collections.Generic.List<ReplayTimelineEntry>();
+        while(reader.ReadNext(out var e))timeline.Add(ReplayTimelineEntry.Observe(e));
+        var manifest=ReplayManifestTests.Manifest(reader.Header,selector);
+        using var source=new MemoryStream(bytes);
+        _=ReplayAdmission.ValidateSource(source,selector,Header(),timeline,1,1,manifest);
+        var second=first==ReplayRenderer.Legacy?ReplayRenderer.Gpu:ReplayRenderer.Legacy;
+        var left=ReplayManifestTests.Resolve(reader.Header,Policy() with {Renderer=first},selector:selector);
+        var right=ReplayManifestTests.Resolve(reader.Header,Policy() with {Renderer=second},selector:selector);
+        ReplayAdmission.ValidatePair(left,right);
+        Assert.Equal(Capture(left),Capture(right));
+        Assert.NotEqual(left.Policy.ReferenceKey,right.Policy.ReferenceKey);
+    }
+    [Theory][InlineData(ReplayRenderer.Legacy)][InlineData(ReplayRenderer.Gpu)]
+    public void G2TriplesShareEveryInputDomain(ReplayRenderer renderer)
+    {
+        var variants=ReplaySceneManifest.M1Cases().Where(c=>c.Anchor=="g2/bank/z1/r1")
+            .Select(c=>ReplaySceneManifest.ExpandTiers(Source() with {Case=c},Policy() with {Renderer=renderer})[0]).ToArray();
+        var digests=variants.Select(v=>Capture(ReplayManifestTests.Resolve(Header(),v.Policy,selector:v.Selector))).ToArray();
+        Assert.Equal(3,digests.Length);
+        Assert.All(digests,d=>Assert.Equal(digests[0],d));
+        Assert.Equal(3,variants.Select(v=>v.ReferenceKey).Distinct().Count());
     }
     [Fact] public void DigestIdentityIsMandatoryAndCannotMixArms()
     {
-        Assert.Throws<InvalidDataException>(()=>ReplayAdmission.Resolve(Header(),Policy(),null,"base"));
+        Assert.Throws<InvalidDataException>(()=>ReplayAdmission.Resolve(Header(),Policy(),null));
         Assert.Throws<InvalidDataException>(()=>new ReplayInputDigestWriter(1,null));
         using var writer=new ReplayInputDigestWriter(1,ReplayManifestTests.Arm());
         writer.Begin(1);

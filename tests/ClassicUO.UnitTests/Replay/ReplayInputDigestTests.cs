@@ -109,7 +109,7 @@ public class ReplayInputDigestTests
         for(int i=0;i<20;i++) Run(w);
         Assert.Equal(0,GC.GetAllocatedBytesForCurrentThread()-before);
     }
-    [Fact] public void SettingsDigestsSeparateRawRendererAndNamedOverlay()
+    [Fact] public void SettingsDigestsShareInputAcrossRenderers()
     {
         ReplayInputDigest Capture(ReplayArmSettings arm)
         {
@@ -119,8 +119,8 @@ public class ReplayInputDigestTests
             arm.WriteDigests(w);return w.End();
         }
         var legacy=Capture(ReplayManifestTests.Arm());var gpu=Capture(ReplayManifestTests.Arm(ReplayRenderer.Gpu));
-        Assert.NotEqual(legacy.BaseSettings,gpu.BaseSettings);Assert.NotEqual(legacy.CommonFeature,gpu.CommonFeature);
-        Assert.NotEqual(legacy.ArmOverlay,gpu.ArmOverlay);Assert.NotEqual(legacy.RawRenderer,gpu.RawRenderer);
+        Assert.Equal(legacy.BaseSettings,gpu.BaseSettings);Assert.Equal(legacy.CommonFeature,gpu.CommonFeature);
+        Assert.Equal(legacy.ArmOverlay,gpu.ArmOverlay);Assert.Equal(legacy.RawRenderer,gpu.RawRenderer);
     }
     [Fact] public void DynamicIdentityRequiresSpawnGeneration()
     {

@@ -26,24 +26,29 @@ public sealed class ReplayArmSettings
     private readonly ReplaySetting[] _expected, _observed, _profile;
     private readonly ReplaySetting[] _baseline;
     private readonly byte[][] _settingsBytes;
-    internal ReplayHash IdentityHash { get; }
+    internal ReplayHash SharedInputHash { get; }
     public ReplayVariantPolicy Policy { get; }
+    public string FeatureArm { get; }
+    public string ReferenceKey { get; }
     public IReadOnlyList<ReplaySetting> Settings => Array.AsReadOnly(_observed);
     public IReadOnlyList<ReplaySetting> Profile => Array.AsReadOnly(_profile);
-    internal ReplayArmSettings(ReplayVariantPolicy policy, ReplaySetting[] expected, ReplaySetting[] observed, ReplaySetting[] profile, ReplaySetting[] baseline, ReplayHash identityHash)
+    internal ReplayArmSettings(ReplayVariantPolicy policy, ReplaySetting[] expected, ReplaySetting[] observed, ReplaySetting[] profile, ReplaySetting[] baseline, ReplayHash sharedInputHash, string featureArm)
     {
-        IdentityHash = identityHash;
+        SharedInputHash = sharedInputHash;
+        FeatureArm = featureArm;
+        ReferenceKey = ReplayIdentityEnvelope.ReferenceKey(sharedInputHash, featureArm, policy);
         Policy = policy with { CommonFeatures = Array.AsReadOnly(policy.CommonFeatures.ToArray()), FeatureEvents = Array.AsReadOnly(policy.FeatureEvents.ToArray()) };
         _expected = (ReplaySetting[])expected.Clone(); _observed = (ReplaySetting[])observed.Clone(); _profile = (ReplaySetting[])profile.Clone();
         _baseline = (ReplaySetting[])baseline.Clone();
-        bool Raw(ReplaySetting s) => s.Key is "world_renderer" or "world_renderer_resolved" or "world_renderer_override";
-        bool Common(ReplaySetting s) => policy.CommonFeatures.Any(f => f.Key == s.Key) || (policy.PhaseB.HasValue && s.Key == "legacy_chunk_items");
+        bool Common(ReplaySetting s) => policy.CommonFeatures.Any(f => f.Key == s.Key) && !ReplayIdentityEnvelope.RenderingOnly(s);
         _settingsBytes = new[]
         {
-            Encode(_baseline.Where(s => !Raw(s) && s.Key != "gpu_shadow_source_parity").Concat(_profile.Select(s => s with { Key = "profile/" + s.Key }))),
+            Encode(_baseline.Where(s => !ReplayIdentityEnvelope.RenderingOnly(s)).Concat(_profile.Select(s => s with { Key = "profile/" + s.Key }))),
             Encode(_observed.Where(Common)),
-            Encode(_observed.Where(s => s.Key == "gpu_shadow_source_parity")),
-            Encode(_observed.Where(Raw))
+            // Frozen T1 domain IDs 8/9 remain explicit empty inventories in CUORID3.
+            // Actual arm settings stay in Settings/Policy and the separate reference identity.
+            Encode(Array.Empty<ReplaySetting>()),
+            Encode(Array.Empty<ReplaySetting>())
         };
     }
     private static byte[] Encode(IEnumerable<ReplaySetting> settings)
@@ -68,7 +73,7 @@ public sealed class ReplayArmSettings
         RequireWriterIdentity(writer);
         for (int i = 0; i < 4; i++) writer.State((ReplayDigestKind)(i + 6), 1, _settingsBytes[i]);
     }
-    private void RequireWriterIdentity(ReplayInputDigestWriter writer) => ReplayAdmission.Require(writer.IdentityHash == IdentityHash, "digest arm identity mismatch");
+    private void RequireWriterIdentity(ReplayInputDigestWriter writer) => ReplayAdmission.Require(writer.SharedInputHash == SharedInputHash && writer.ArmReferenceKey == ReferenceKey, "digest arm identity mismatch");
     public string Get(string key) => _observed.Single(s=>s.Key==key).Value;
     // Observations come from the actual active client after applying the policy, not the expected values.
     public ReplayArmSettings WithObserved(string key, string value)
@@ -77,7 +82,7 @@ public sealed class ReplayArmSettings
         int i = Array.FindIndex(observed,s=>s.Key==key);
         ReplayAdmission.Require(i >= 0,"unknown observed setting");
         observed[i] = observed[i] with { Value = value };
-        return new(Policy,_expected,observed,_profile,_baseline,IdentityHash);
+        return new(Policy,_expected,observed,_profile,_baseline,SharedInputHash,FeatureArm);
     }
     public void ValidateObserved(IReadOnlyList<ReplaySetting> actualSettings, IReadOnlyList<ReplaySetting> actualProfile)
     {
@@ -263,13 +268,11 @@ internal static class ReplayAdmission
         catch (JsonException) { throw new InvalidDataException("INVALID_INPUT: malformed snapshot JSON"); }
         catch (InvalidOperationException) { throw new InvalidDataException("INVALID_INPUT: malformed snapshot value"); }
     }
-    public static ReplayArmSettings Resolve(ReplayHeader header, ReplayVariantPolicy policy, string recordingSha256, string featureArm, bool shadowParityAvailable=true,
+    public static ReplayArmSettings Resolve(ReplayHeader header, ReplayVariantPolicy policy, SnapshotSelector selector, bool shadowParityAvailable=true,
         IReadOnlyList<ReplaySetting> inheritedOverrides=null)
     {
         ValidateInventories(header);
-        RequireHash(recordingSha256);
-        RequireUnicode(featureArm);
-        Require(!string.IsNullOrWhiteSpace(featureArm), "missing feature arm");
+        ValidateSelector(selector);
         Require(policy != null, "missing variant policy");
         RequireUnicode(policy.Name); RequireUnicode(policy.CameraVariant);
         Require(policy != null && !string.IsNullOrWhiteSpace(policy.Name) && !policy.Name.Any(char.IsControl) &&
@@ -290,7 +293,7 @@ internal static class ReplayAdmission
         if(policy.Mode == ReplayPlaybackMode.Exact)
         {
             Require(policy.CommonFeatures.Count==0 && policy.FeatureEvents.Count==0 && policy.Geometry==null && policy.PhaseB==null && policy.CameraVariant=="source","exact playback cannot apply variant overlays");
-            return new(policy,settings,settings,header.Profile,settings,ReplayIdentityEnvelope.Hash(header,recordingSha256,featureArm,policy));
+            return new(policy,settings,settings,header.Profile,settings,ReplayIdentityEnvelope.Hash(header,selector,policy),selector.FeatureArm);
         }
         Require(policy.Renderer != ReplayRenderer.Gpu || shadowParityAvailable,"GPU shadow-source parity feature unavailable");
         var touched=new HashSet<string>(StringComparer.Ordinal);
@@ -312,7 +315,7 @@ internal static class ReplayAdmission
             Require(settings.Single(s=>s.Key=="legacy_instanced_sprites").Value=="true","G2 requires Phase A enabled");
             Set(settings,"legacy_chunk_items",policy.PhaseB.Value?"true":"false");
         }
-        return new(policy,settings,settings,header.Profile,baseline,ReplayIdentityEnvelope.Hash(header,recordingSha256,featureArm,policy));
+        return new(policy,settings,settings,header.Profile,baseline,ReplayIdentityEnvelope.Hash(header,selector,policy),selector.FeatureArm);
     }
     private static void Set(ReplaySetting[] values,string key,string value)
     {
