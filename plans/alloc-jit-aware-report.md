@@ -1,0 +1,33 @@
+# AllocationAssert JIT awareness
+
+Base: `8d77887c947b7f98c208f4076f3b1e30374bd181` (`wave/w1127`). Branch: `bg/alloc-jit-aware`. Code commit: `6fab868dfbd861b6cf5fe791aae52af2dc26947c`.
+
+The shared test helper snapshots process-wide `JitInfo.GetCompiledMethodCount(currentThread: false)` around each complete aggregate measurement. A changed counter discards the entire batch. Settlement and judgment share 40 extra retries; the 41st noisy sample fails with the phase and noisy counts. Only JIT-quiet batches consume settlement or the six judged slots. Quiet allocations retain the original bound and at-most-one-dirty policy. Setup remains outside allocation measurement, per-call deltas remain aggregated, and callback exceptions propagate.
+
+Discarded batches use the existing pause setting (50 ms by default, zero when requested), giving background compilation time to finish. Every allocation or JIT failure includes settlement and judgment JIT-noisy counts. No production code changed; the original inlined `EcsRead` accessor remains.
+
+Self-tests use emitted static method handles and `RuntimeHelpers.PrepareMethod` to force fresh compilation. Finite compilation in settlement and judgment passes; continuing compilation fails in settlement, judgment and across their shared budget. Another-thread compilation covers the process-wide requirement. Existing steady, alternating-batch, once-per-1001-call and aggregate-64 mutants remain. Execution-count bounds allow discarded samples while still enforcing complete aggregate batches. The self-tests use the existing nonparallel WallClockCollection to keep deliberate compilation away from other test classes.
+
+Red evidence: four new finite/persistent cases failed against the original helper in `baseline.log` (14 other cases passed). Initial `green.log`: 18 passed. The initial cross-thread test did not reject a thread-local mutant; warming its synchronization code corrected the test, after which `thread-mutant-red-warmed.log` records three 24-byte dirty judged batches. `budget-mutant-red.log` rejects resetting the retry budget between phases (64 batches rather than at most 44). Final `review-green.log`: 20 passed.
+
+Evidence is retained in the worktree and copied to the coordinator-state repository under `measure/alloc-jit-aware/`: commands, source hashes, caller inventory, per-process logs/TRX and validation scripts. Empty external source directories were populated from the authorized sibling worktree, excluding `.git`, `bin` and `obj`.
+
+| CuoDevTools | Loaded Custom_Row target | Fully loaded callers | Additional full suite (pass/fail/skip) | Completed full load suites | Self-tests | Client build |
+| --- | --- | --- | --- | --- | --- | --- |
+| `true` | 50/50, 0 failed | 63 classes x 10, 0 failed | 11023 / 0 / 16 | 4, all passed | 20/20 | passed |
+| `false` | 50/50, 0 failed | 57 classes x 10, 0 failed | 9956 / 0 / 16 | 4, all passed | 20/20 | passed |
+
+All commands use Release, agentnice, `DOTNET_TieredCompilation=1`, and `DOTNET_GCHeapHardLimit=0x200000000`. Builds and foreground tests run sequentially except the requested load processes. Both variant DLL paths are recorded in commands and binary identities; nodev runs use `bin/nodev/Release/net11.0`.
+
+The caller inventory has 64 files and 63 distinct classes. `summary.json` records each compiled class and its ten fully loaded runs. The six missing nodev classes are originally guarded by `#if CUO_DEVTOOLS` (two legacy-chunk classes, two COT classes and two replay classes); `nodev-devtools-only-classes.json` names them. No compiled caller class was excluded. All 100 target processes had both worker PIDs active at launch and completion. Caller runs whose workers finished mid-process were rejected as loaded samples and replaced; they are retained separately. The `CuoDevTools=true` replacement first passed with only one worker still active, then passed under a fresh pair. The additional full suite also supplied one of that pair; its temporary partner was intentionally stopped after the replacement and is not counted as a completed full suite. Nodev used the same fresh-pair method, as recorded in supplement JSON. All retained fully loaded caller samples have both PIDs active at both endpoints.
+
+All 1359 tracked C# source hashes stayed unchanged through the final matrix. The production tree is unchanged from the base. Existing build warnings and skips are retained in the logs. No timing, client FrameStats, NativeAOT or converter-test result is claimed.
+
+To reproduce the suite scheduling without the evidence runsettings file, append `-- xUnit.ParallelizeTestCollections=false` to the relevant `dotnet test` command; see [xUnit RunSettings](https://xunit.net/docs/config-runsettings). This setting disables collection parallelism within a process and retains tiering.
+
+
+Default-parallel attempts are retained in `initial-attempt/` and `parallel-attempt/`. Immediate retries exhausted the budget in `RenderGroupSourceObjectTests.Source_hash_binding_lookup_and_reached_block_lifecycle_allocate_zero_after_warmup`, `RenderPoseFactsTests.ResidentLookupAllocatesZeroAfterWarmup` and `PackCodecTests.Thread_Decoder_Allocates_Nothing_Per_Decode`. Adding the existing pause reduced but did not eliminate process-wide noise: RenderGroupSourceObjectTests still saw 41 noisy batches while other test classes compiled. Those exploratory suites were stopped and are not counted as completed validation. The final matrix uses `sequential.runsettings` to disable xUnit collection parallelism within each process, while retaining two concurrent full-suite load processes. This run setting is evidence only and does not change repository test defaults. Default-parallel full suites can still exhaust the intentionally bounded process-wide policy.
+
+Independent read-only review requested process-wide and cross-phase tests; both now have mutant red/green evidence. Deferred minor: rare-call and aggregate-64 self-tests still accept any XunitException rather than pinning their failure to the allocation-bound diagnostic. No client, job, coordination lock, credential operation, merge or push was performed. Initial rule discovery used the default shell before the external agent-rules file was located; subsequent commands use Bash. No guard/approval denials occurred.
+
+Costs: two process-wide counter reads per aggregate batch and up to 40 reruns plus configured pauses per assertion. Existing helper arrays remain; new tuples are value types. Emitted assemblies and synchronization objects exist only in self-tests. No production memory or CPU change and no performance claim. No new production performance opportunity was established.
