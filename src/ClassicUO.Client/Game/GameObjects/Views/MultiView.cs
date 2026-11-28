@@ -114,7 +114,7 @@ namespace ClassicUO.Game.GameObjects
 
             DrawPosition(ref posX, ref posY);
 
-            DrawStaticAnimated(batcher, graphic, posX, posY, hueVec, false, depth);
+            DrawStaticAnimated(this, batcher, graphic, posX, posY, hueVec, false, depth);
 
             return true;
         }
@@ -181,7 +181,7 @@ namespace ClassicUO.Game.GameObjects
                 // the pack's sprite size: the art can be in the atlas (first-sight prefetch) before the first draw stores
                 // the anchor on the art entry
                 var arts = Client.Game.UO.FileManager.Arts;
-                ushort drawn = (ushort)(Graphic + arts.GetEntry(Graphic + 0x4000).AnimOffset);
+                ushort drawn = (ushort)(Graphic + RenderAnimationPhase.For(this, Graphic).Offset);
                 var sprites = arts.PackSpriteEntries;
                 uint idx = drawn + 0x4000u;
 

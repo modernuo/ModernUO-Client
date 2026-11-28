@@ -73,6 +73,7 @@ namespace ClassicUO.Game.GameObjects
             Vector3 hueVec = ShaderHueTranslator.GetHueVector(hue, partial, AlphaHue / 255f, circletrans: cot);
 
             DrawStaticAnimated(
+                this,
                 batcher,
                 graphic,
                 posX,
@@ -157,7 +158,17 @@ namespace ClassicUO.Game.GameObjects
                     graphic = Constants.TREE_REPLACE_GRAPHIC;
                 }
 
+                var phase = RenderAnimationPhase.For(this, graphic);
+                graphic = phase.PickGraphic(graphic);
                 ref ArtEntry index = ref Client.Game.UO.FileManager.Arts.GetEntry(graphic + 0x4000);
+                if (phase.Active)
+                {
+                    var sprites = Client.Game.UO.FileManager.Arts.PackSpriteEntries;
+                    uint selected = graphic + 0x4000u;
+                    if (selected >= sprites.Length) return false;
+                    index.Width = (sprites[selected].OrigW >> 1) - 22;
+                    index.Height = sprites[selected].OrigH - 44;
+                }
 
                 Point position = RealScreenPosition;
                 position.X -= index.Width;

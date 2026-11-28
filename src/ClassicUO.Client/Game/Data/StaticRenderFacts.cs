@@ -98,7 +98,7 @@ internal static class StaticRenderFacts
             ItemSpriteExtract.ChooseHue(input, out drawn, out _, out _);
         }
         if (source is Static or Multi || groundItem)
-            drawn = (ushort)(drawn + Client.Game.UO.FileManager.Arts.GetEntry(drawn + 0x4000).AnimOffset);
+            drawn = (ushort)(drawn + RenderAnimationPhase.For(source, drawn).Offset);
         return drawn;
     }
 

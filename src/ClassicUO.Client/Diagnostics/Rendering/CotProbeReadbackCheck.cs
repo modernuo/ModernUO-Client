@@ -193,7 +193,7 @@ namespace ClassicUO.Game.Scenes
                     StaticFilters.IsTree(st.Graphic, out _), st.ItemData.IsFoliage, st.TransparentTest(playerZ5))) return false;
                 if (profile.TreeToStumps && StaticFilters.IsTree(st.Graphic, out _)) return false;
                 if (st.ItemData.IsAnimated && (profile.AnimatedWaterEffect && st.ItemData.IsWet
-                    || Client.Game.UO.FileManager.Arts.GetEntry(st.Graphic + 0x4000).AnimOffset != 0)) return false;
+                    || ClassicUO.Game.Data.RenderAnimationPhase.For(st, st.Graphic).NeedsGpuReplacement)) return false;
                 return true;
             }
 
@@ -207,7 +207,7 @@ namespace ClassicUO.Game.Scenes
                 ushort graphic = obj.Graphic;
                 if (obj is Static) graphic = Static.DrawnGraphic(graphic, StaticFilters.IsTree(graphic, out _));
                 ref var entry = ref arts.GetEntry(graphic + 0x4000);
-                mappedGraphic = graphic + entry.AnimOffset;
+                mappedGraphic = graphic + ClassicUO.Game.Data.RenderAnimationPhase.For(obj, graphic).Offset;
                 int index = mappedGraphic + 0x4000;
                 if (!arts.Exists(index)) return false;
                 ref readonly var art = ref arts.PackSpriteEntries[index];

@@ -91,8 +91,7 @@ namespace ClassicUO.Game.Scenes
         {
             // Match the legacy occlusion source; presentation replacements do not move its fallback point.
             ushort g = src is Item item ? item.DisplayedGraphic : src.Graphic;
-            ref ArtEntry entry = ref Client.Game.UO.FileManager.Arts.GetEntry(g + 0x4000);
-            uint drawn = (uint)(g + entry.AnimOffset);
+            uint drawn = (uint)(g + RenderAnimationPhase.For(src, g).Offset);
             SpriteInfo art = Client.Game.UO.Arts.GetArt(drawn);
             Rectangle b = Client.Game.UO.Arts.GetRealArtBounds(drawn);
 

@@ -475,7 +475,7 @@ namespace ClassicUO.Game
 
             if (!item.Multi && !item.IsCoin && item.Amount > 1 && item.TileStackable)
             {
-                Art(graphic, posX - 5, posY - 5, hueVec, depth, objX);
+                Art(in item, graphic, posX - 5, posY - 5, hueVec, depth, objX);
             }
 
             // the house placement preview (a local multi item without a serial) is drawn half transparent
@@ -484,7 +484,7 @@ namespace ClassicUO.Game
                 hueVec.Z = 0.5f;
             }
 
-            Art(graphic, posX, posY, hueVec, depth, objX);
+            Art(in item, graphic, posX, posY, hueVec, depth, objX);
 
             return true;
         }
@@ -867,11 +867,11 @@ namespace ClassicUO.Game
         }
 
         // View.DrawStaticAnimated (no shadow, not wet): the art graphic's record at (x, y) less the art entry's draw offset
-        private void Art(ushort graphic, int x, int y, Vector3 hue, float depth, int objX)
+        private void Art(in ItemSpriteInput item, ushort graphic, int x, int y, Vector3 hue, float depth, int objX)
         {
             ArtLoader arts = Arts;
             ref ArtEntry first = ref arts.GetEntry(graphic + 0x4000);
-            int animOffset = first.AnimOffset;
+            int animOffset = RenderAnimationPhase.ItemOffset(in item, graphic, arts);
             graphic = (ushort)(graphic + animOffset);
             uint idx = (uint)graphic + 0x4000;
             SpriteEntry[] sprites = arts.PackSpriteEntries;
