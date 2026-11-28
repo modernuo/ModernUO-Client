@@ -864,7 +864,7 @@ namespace ClassicUO.Game
             if (eq.Count != 0)
             {
                 eq.DirOrder = EquipDirOrders.Build(order.Slice(0, count), slotLayers.Slice(0, eq.Count), orderKey, layerSubject);
-                if (eq.DirOrder == 0 && RenderFactResolver.Current.Enabled)
+                if (eq.DirOrder == 0 && RenderFactResolver.Current.HasVisualSelectionFacts(body, AnimGroupInput.From(in s, in eq)))
                 {
                     MemoryMarshal.Cast<Layer, byte>(order.Slice(0, count)).CopyTo(eq.DirectionLayers);
                     orderKey.CopyTo(eq.DirectionKey);

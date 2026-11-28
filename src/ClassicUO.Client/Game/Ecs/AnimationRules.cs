@@ -126,7 +126,7 @@ namespace ClassicUO.Game
 
         /// <summary>
         /// The slots' paint order for a facing (slot indices into <paramref name="order"/>; returns the count): the data's
-        /// interned direction orders (EquipDirOrders), else the layer evaluator when that table is full (legacy cloak fallback while metadata is off). Used by
+        /// interned direction orders (EquipDirOrders), else the layer evaluator for looks with effective capability facts when that table is full (legacy cloak fallback otherwise). Used by
         /// MobileSpriteExtract and the checkers, so they see the same order.
         /// </summary>
         public static int PaintOrder(in EquipmentSlots eq, byte facing, Span<byte> order)

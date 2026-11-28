@@ -74,7 +74,7 @@ namespace ClassicUO.UnitTests.Ecs
 
         [Theory]
         [InlineData(false)] [InlineData(true)]
-        public void DirectionOrderCapacityOverflowStillUsesCustomLayerData(bool enabled)
+        public void NoCapabilityRowsKeepSaturatedLayerOrder(bool enabled)
         {
             Settings.GlobalSettings = new Settings { RenderMetadata = enabled };
             LayerRuleEval.SetRules(NorthCloakAtTheBottom());
@@ -94,20 +94,62 @@ namespace ClassicUO.UnitTests.Ecs
                 hashes.Clear(); foreach (var pair in saved) hashes.Add(pair.Key, pair.Value);
                 countField.SetValue(null, count);
             }
-            Assert.Equal(enabled ? Layer.Cloak : Layer.Shirt, Paint(eq, 0)[0]);
+            Assert.Equal(Layer.Shirt, Paint(eq, 0)[0]);
             for (byte facing = 0; facing <= 8; facing++)
             {
-                Span<Layer> full = stackalloc Layer[PaperdollOrder.N];
-                int n = LayerRuleEval.BuildInWorld(Key(), LayerRuleEval.Subject(HUMAN, false, false), facing, full);
-                var expected = new List<Layer>();
-                for (int i = 0; i < n; i++) if (Key()[(int)full[i]] != 0) expected.Add(full[i]);
-                if (enabled) Assert.Equal(expected, Paint(eq, facing));
+                Assert.Equal(Reference(facing), Paint(eq, facing));
             }
             ClassicUO.UnitTests.TestSupport.AllocationAssert.Zero(() =>
             {
                 Span<byte> order = stackalloc byte[EquipmentSlots.MAX];
                 for (int i = 0; i < 1000; i++) AnimationRules.PaintOrder(eq, (byte)(i % 9), order);
             }, operationsPerBatch: 1000);
+        }
+
+        [Theory]
+        [InlineData(false, 0)] [InlineData(true, 0)]
+        [InlineData(false, 1)] [InlineData(true, 1)]
+        [InlineData(false, 2)] [InlineData(true, 2)]
+        [InlineData(false, 3)] [InlineData(true, 3)]
+        [InlineData(false, 4)] [InlineData(true, 4)]
+        public void SaturatedLayerOrderUsesOnlyEffectiveLookCapabilities(bool enabled, int scenario)
+        {
+            using var seam = new ClassicUO.UnitTests.Network.Packets.GameSeam();
+            using var fixture = new ClassicUO.UnitTests.Assets.RenderMountMetadataTests.PackFixture(RenderMetadata.Empty);
+            using var pack = PackAssets.OpenForTests(fixture.Root);
+            var profiles = new RenderProfiles(new[] { new RenderProfile(1, weaponClass: WeaponActionClass.TwoHanded) });
+            ushort body = scenario == 0 ? (ushort)999 : scenario == 4 ? (ushort)0x263 : HUMAN;
+            var fields = scenario == 4 ? PoseVisualFields.ActionProfile : PoseVisualFields.VisualBodyKind;
+            var facts = new PoseVisualFacts(scenario == 2 ? 0 : fields, scenario == 2 ? fields : 0,
+                VisualBodyKind: scenario != 2 && scenario != 4 ? VisualBodyKind.Human : default, ActionProfile: scenario == 4 ? 1u : 0u);
+            var poses = new RenderPoses(new[] { new RenderPoseRecord(body, PoseKind.Live,
+                scenario == 3 ? (byte?)0 : null, null, null, 0, null, facts) }, profiles);
+            const System.Reflection.BindingFlags bf = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+            typeof(PackAssets).GetField("<RenderMetadata>k__BackingField", bf).SetValue(pack, new RenderMetadata(Array.Empty<RenderItemRecord>(), poses));
+            typeof(UOFileManager).GetField("<Pack>k__BackingField", bf).SetValue(seam.Game.UO.FileManager, pack);
+            Settings.GlobalSettings = new Settings { RenderMetadata = enabled };
+            LayerRuleEval.SetRules(NorthCloakAtTheBottom());
+            const System.Reflection.BindingFlags sf = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static;
+            var countField = typeof(EquipDirOrders).GetField("_count", sf);
+            var hashes = (Dictionary<ulong, int>)typeof(EquipDirOrders).GetField("_byHash", sf).GetValue(null);
+            var saved = hashes.ToArray(); int count = (int)countField.GetValue(null);
+            try
+            {
+                hashes.Clear(); countField.SetValue(null, (int)ushort.MaxValue);
+                EquipmentSlots eq = Build();
+                Assert.Equal(0, eq.DirOrder);
+                Assert.Equal(enabled && (scenario == 1 || scenario == 4) ? Layer.Cloak : Layer.Shirt, Paint(eq, 0)[0]);
+                ClassicUO.UnitTests.TestSupport.AllocationAssert.Zero(() =>
+                {
+                    Span<byte> order = stackalloc byte[EquipmentSlots.MAX];
+                    for (int i = 0; i < 1000; i++) AnimationRules.PaintOrder(eq, (byte)(i % 9), order);
+                }, operationsPerBatch: 1000);
+            }
+            finally
+            {
+                hashes.Clear(); foreach (var pair in saved) hashes.Add(pair.Key, pair.Value);
+                countField.SetValue(null, count);
+            }
         }
 
         // the outfit Build wears, as the order key (AnimIDs by layer)
