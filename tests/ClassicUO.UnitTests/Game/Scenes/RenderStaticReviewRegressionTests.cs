@@ -150,6 +150,28 @@ public sealed class RenderStaticReviewRegressionTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Ground_Item_Light_Point_Uses_Actual_Animated_Frame_Size(bool enabled)
+    {
+        using var fixture = new RenderStaticIntegrationTests.Session(enabled);
+        fixture.Metadata(new RenderMetadata([], [new(42, RenderContext.World,
+            new() { Fields = StaticVisualFields.LightPoint, LightPoint = new(7, 13) })], []));
+        var sprites = new SpriteEntry[0x14000];
+        sprites[42 + 0x4000] = new SpriteEntry { OrigW = 100, OrigH = 150 };
+        sprites[43 + 0x4000] = new SpriteEntry { OrigW = 80, OrigH = 120 };
+        fixture.Seam.Game.UO.FileManager.Arts.SetTablesForTests(sprites);
+        fixture.Seam.Game.UO.FileManager.Arts.GetEntry(42 + 0x4000).AnimOffset = 1;
+        var world = new World();
+        var item = world.GetOrCreateItem(0x40001000);
+        world.Ecs.CommitItem(item, new ItemState { Serial = item.Serial, Graphic = 42, Container = 0xFFFFFFFF });
+        byte shape = 9; ushort color = 0; bool hue = false; int x = 122, y = 222;
+        Assert.True(StaticLightAdapter.Apply(item, true, ref shape, ref color, ref hue, ref x, ref y));
+        Assert.Equal(enabled ? 89 : 122, x);
+        Assert.Equal(enabled ? 137 : 222, y);
+    }
+
+    [Theory]
     [InlineData(false, 0)]
     [InlineData(true, 0)]
     [InlineData(false, 100)]

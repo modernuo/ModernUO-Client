@@ -88,7 +88,16 @@ internal static class StaticRenderFacts
     internal static ushort DrawnFrame(GameObject source)
     {
         ushort drawn = Drawn(source);
-        if (source is Static or Multi)
+        bool groundItem = source is Item { OnGround: true };
+        if (groundItem)
+        {
+            var item = (Item)source;
+            var input = new ItemSpriteExtract.HueInput { Graphic = drawn, RawGraphic = item.Graphic,
+                OnGround = true, ReplaceFields = item.ItemData.IsAnimated &&
+                    ClassicUO.Configuration.ProfileManager.CurrentProfile?.FieldsType == 2 };
+            ItemSpriteExtract.ChooseHue(input, out drawn, out _, out _);
+        }
+        if (source is Static or Multi || groundItem)
             drawn = (ushort)(drawn + Client.Game.UO.FileManager.Arts.GetEntry(drawn + 0x4000).AnimOffset);
         return drawn;
     }
