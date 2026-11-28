@@ -27,15 +27,19 @@ namespace ClassicUO.Assets
             Art = new PackPages(Path.Combine(root, "art"), 48 << 20);
             Tex = new PackPages(Path.Combine(root, "tex"), 8 << 20);
             Anim = new PackPages(Path.Combine(root, "anim"), 32 << 20);
-            RenderMetadata = RenderMetadataAdmission.LoadItems(root, manifest, out string reason);
-            RenderMetadataReason = reason;
+            var items = RenderMetadataAdmission.LoadItems(root, manifest, out string reason);
+            RenderMetadata = RenderStaticAdmission.Load(root, manifest, items, out bool statics, out bool seasons, out string semanticReason);
+            RenderStaticsPresent = statics;
+            RenderSeasonsPresent = seasons;
+            RenderMetadataReason = reason ?? semanticReason;
             var poses = PackPoseMetadata.Load(root, manifest, out string poseReason);
-            if (!ReferenceEquals(poses, RenderPoses.Empty)) RenderMetadata = new RenderMetadata(RenderMetadata.Items.ToArray(), poses);
+            if (!ReferenceEquals(poses, RenderPoses.Empty)) RenderMetadata = new RenderMetadata(RenderMetadata, poses);
             var clips = PackClipMetadata.Load(root, manifest, out string clipReason);
             if (!ReferenceEquals(clips, RenderClips.Empty)) RenderMetadata = new RenderMetadata(RenderMetadata, clips);
             if (clipReason != null) Log.Warn($"Render metadata: clips disabled ({clipReason}); using legacy defaults");
             if (poseReason != null) Log.Warn($"Render metadata: poses disabled ({poseReason}); using legacy defaults");
             if (reason != null) Log.Warn($"Render metadata: items disabled ({reason}); using legacy defaults");
+            if (semanticReason != null) Log.Warn($"Render metadata: {semanticReason}; using family defaults");
         }
 
         public string Root { get; }
@@ -44,6 +48,8 @@ namespace ClassicUO.Assets
         public PackPages Tex { get; }
         public PackPages Anim { get; }
         public RenderMetadata RenderMetadata { get; }
+        public bool RenderStaticsPresent { get; }
+        public bool RenderSeasonsPresent { get; }
         public string RenderMetadataReason { get; }
 
         public string PathOf(string relative) => Path.Combine(Root, relative);
