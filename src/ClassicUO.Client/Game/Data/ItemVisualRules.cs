@@ -43,7 +43,7 @@ internal static class ItemVisualRules
         ushort original = item.Graphic, drawn = item.WorldDisplayedGraphicOf(original);
         if (item.OnGround && ProfileManager.CurrentProfile?.FieldsType == 2 &&
             (animated || !item.IsMulti && HasFieldAppearance(resolver, original, drawn)) &&
-            StaticFilters.FieldAppearance(item.IsMulti ? resolver.WithEnabled(false) : resolver, original, drawn, out var replacement))
+            StaticFilters.FieldAppearance(resolver, original, drawn, out var replacement, includeItemPresentation: !item.IsMulti))
             drawn = replacement.Graphic;
         return drawn;
     }

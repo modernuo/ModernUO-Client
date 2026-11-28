@@ -186,9 +186,9 @@ namespace ClassicUO.Game.GameObjects
                 }
                 else if (tile.IsAnimated && OnGround)
                 {
-                    var resolver = RenderFactResolver.Current.WithEnabled(false);
+                    var resolver = RenderFactResolver.Current;
                     if (ProfileManager.CurrentProfile.FieldsType == 2 &&
-                        StaticFilters.FieldAppearance(resolver, itemGraphic, graphic, out var replacement))
+                        StaticFilters.FieldAppearance(resolver, itemGraphic, graphic, out var replacement, includeItemPresentation: !isMulti))
                         graphic = replacement.Graphic;
                     else
                         graphic += (ushort)Client.Game.UO.FileManager.Arts.GetEntry(graphic + 0x4000).AnimOffset;

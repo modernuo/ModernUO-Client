@@ -530,7 +530,7 @@ namespace ClassicUO.Game
             {
                 if (i.ReplaceFields)
                 {
-                    if (StaticFilters.FieldAppearance(i.Multi ? resolver.WithEnabled(false) : resolver, i.RawGraphic, graphic, out var replacement))
+                    if (StaticFilters.FieldAppearance(resolver, i.RawGraphic, graphic, out var replacement, includeItemPresentation: !i.Multi))
                     {
                         graphic = replacement.Graphic;
                         hue = replacement.Hue;

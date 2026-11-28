@@ -401,13 +401,16 @@ namespace ClassicUO.Game.Data
                     LegacyIsWallOfStone(drawn) ? Uo.Pack.FieldVisualClass.Stone : Uo.Pack.FieldVisualClass.None };
             return StaticRenderFacts.Resolve(resolver, original, drawn, default, canonical).Field;
         }
-        internal static bool FieldAppearance(in RenderFactResolver resolver, ushort original, ushort drawn, out Uo.Pack.FieldReplacement replacement)
+        internal static bool FieldAppearance(in RenderFactResolver resolver, ushort original, ushort drawn, out Uo.Pack.FieldReplacement replacement,
+            bool includeItemPresentation = true)
         {
-            var item = resolver.Enabled ? resolver.Metadata.ResolveItem(original) : default;
-            var authored = resolver.Enabled ? resolver.Metadata.ResolveStatic(original, drawn, default) : default;
+            var item = resolver.Enabled && includeItemPresentation ? resolver.Metadata.ResolveItem(original) : default;
+            var authored = resolver.Enabled && includeItemPresentation ? resolver.Metadata.ResolveStatic(original, drawn, default) : default;
             bool worldIntent = ((authored.Fields | authored.ClearFields) &
                 (Uo.Pack.StaticVisualFields.Field | Uo.Pack.StaticVisualFields.FieldReplacement)) != 0;
-            var kind = item.HasField ? item.Field : worldIntent ? FieldClass(resolver, original, drawn) :
+            // Multis retain the pre-T15a original-graphic World classification and canonical replacement.
+            var kind = !includeItemPresentation ? FieldClass(resolver, original, original) :
+                item.HasField ? item.Field : worldIntent ? FieldClass(resolver, original, drawn) :
                 LegacyIsFireField(original) ? Uo.Pack.FieldVisualClass.Fire :
                 LegacyIsParalyzeField(original) ? Uo.Pack.FieldVisualClass.Paralyze :
                 LegacyIsEnergyField(original) ? Uo.Pack.FieldVisualClass.Energy :
@@ -424,11 +427,12 @@ namespace ClassicUO.Game.Data
             };
             var canonical = new Uo.Pack.StaticVisualFacts { Fields = Uo.Pack.StaticVisualFields.FieldReplacement,
                 FieldReplacement = new(Constants.FIELD_REPLACE_GRAPHIC, hue) };
-            var facts = StaticRenderFacts.Resolve(resolver, original, drawn, default, canonical);
+            var facts = includeItemPresentation ? StaticRenderFacts.Resolve(resolver, original, drawn, default, canonical) : canonical;
             replacement = item.HasFieldReplacement ? item.FieldReplacement : facts.FieldReplacement;
             bool present = kind != Uo.Pack.FieldVisualClass.None || item.HasFieldReplacement || authored.Has(Uo.Pack.StaticVisualFields.FieldReplacement);
 #if CUO_DEVTOOLS
-            global::ClassicUO.Rendering.Diagnostics.RenderItemVariantCheck.ObserveField(resolver, original, drawn, present, replacement);
+            if (includeItemPresentation)
+                global::ClassicUO.Rendering.Diagnostics.RenderItemVariantCheck.ObserveField(resolver, original, drawn, present, replacement);
 #endif
             return present;
         }
