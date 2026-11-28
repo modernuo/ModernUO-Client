@@ -94,7 +94,42 @@ namespace ClassicUO.Game
         public object PosePickOwner;
         public int PosePickCount;
         public bool PosePickValid, PosePickAuthored;
-        public bool EmitPoseEnabled, LegacyPoseEnabled;
+        // HasFacts describes the recorded look with poses enabled; Authored describes what was actually drawn.
+        public bool EmitPoseHasFacts, LegacyPoseHasFacts, EmitPoseAuthored, LegacyPoseAuthored;
+        public PosePickLook EmitPosePick, LegacyPosePick;
+
+        public struct PosePickLook
+        {
+            public DynamicSprite[] Records;
+            public object Owner;
+            public int Count;
+            public bool Valid, Authored;
+
+            public void Reset()
+            {
+                Owner = null;
+                Count = 0;
+                Valid = Authored = false;
+            }
+
+            public void Release()
+            {
+                if (Records != null) BufferPool.ReturnShared(Records);
+                Records = null;
+                Reset();
+            }
+        }
+
+        // Picking follows the backend that actually drew, including replay of an older held look.
+        public void ActivatePosePick(bool legacy)
+        {
+            ref readonly var look = ref (legacy ? ref LegacyPosePick : ref EmitPosePick);
+            PosePickRecords = look.Records ?? Array.Empty<DynamicSprite>();
+            PosePickOwner = look.Owner;
+            PosePickCount = look.Count;
+            PosePickValid = look.Valid;
+            PosePickAuthored = look.Authored;
+        }
         public Entry[] Entries = new Entry[8];
         public int Count;
 
@@ -179,6 +214,8 @@ namespace ClassicUO.Game
         {
             public Texture2D Texture;
             public Rectangle Source;
+            // Null preserves the frozen absent-profile rectangle; empty means a transparent authored slice.
+            public Rectangle? PoseOrderBounds;
             public Vector3 Hue;
             public int X, Y;
             public float Add;
@@ -289,11 +326,9 @@ namespace ClassicUO.Game
             }
 
             PoolDropped++;
-            if (cache.PosePickRecords.Length != 0)
-            {
-                BufferPool.ReturnShared(cache.PosePickRecords);
-                cache.PosePickRecords = Array.Empty<DynamicSprite>();
-            }
+            cache.EmitPosePick.Release();
+            cache.LegacyPosePick.Release();
+            cache.PosePickRecords = Array.Empty<DynamicSprite>();
             return false;
         }
 
@@ -318,7 +353,10 @@ namespace ClassicUO.Game
             EmitPoseOwner = LegacyPoseOwner = PosePickOwner = null;
             PosePickCount = 0;
             PosePickValid = PosePickAuthored = false;
-            EmitPoseEnabled = LegacyPoseEnabled = false;
+            EmitPoseHasFacts = LegacyPoseHasFacts = EmitPoseAuthored = LegacyPoseAuthored = false;
+            EmitPosePick.Reset();
+            LegacyPosePick.Reset();
+            PosePickRecords = Array.Empty<DynamicSprite>();
             LegacySource = null;
             Key = default;
             Selected = default;

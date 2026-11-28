@@ -136,7 +136,10 @@ internal sealed class EffectMobileFrame
         foreach (ref readonly var entry in entries)
         {
             if (entry.Mode == SpriteCaptureMode.Shadow || entry.Hue.Z <= 0) continue;
-            Add(ref _strips, ref _stripCount, new EffectOrderPiece(new Rectangle(x + entry.X, y + entry.Y, entry.Source.Width, entry.Source.Height),
+            var bounds = entry.PoseOrderBounds ?? new Rectangle(entry.X, entry.Y, entry.Source.Width, entry.Source.Height);
+            if (entry.PoseOrderBounds.HasValue && bounds.IsEmpty) continue;
+            bounds.Offset(x, y);
+            Add(ref _strips, ref _stripCount, new EffectOrderPiece(bounds,
                 MobileSpriteExtract.DepthOf(depth, entry.Kind, entry.Add), tileX, 7, owner, depth + 1,
                 screenAnchor ?? new Point(x + 22, y + 19)));
         }

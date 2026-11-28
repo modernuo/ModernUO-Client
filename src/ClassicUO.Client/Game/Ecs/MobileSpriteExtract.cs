@@ -37,30 +37,41 @@ namespace ClassicUO.Game
         private int _poseBaseX, _poseBaseY;
         private bool _poseSeat, _poseGeometryUsed, _capturePoseRecords;
 
-        private void StorePosePick(MobileFrameCache cache, int baseX, int baseY, bool empty = false)
+        private void StorePosePick(MobileFrameCache cache, int baseX, int baseY, bool legacy, bool empty = false)
         {
-            cache.PosePickValid = _poseResolver.Enabled && !_poseResolver.Metadata.Poses.Records.IsEmpty;
-            cache.PosePickAuthored = _poseGeometryUsed;
-            cache.PosePickOwner = _poseResolver.Identity;
-            int count = cache.PosePickValid && !empty ? _selCount : 0;
-            cache.PosePickCount = count;
-            if (cache.PosePickRecords.Length < count)
+            ref var look = ref (legacy ? ref cache.LegacyPosePick : ref cache.EmitPosePick);
+            look.Valid = !_poseResolver.Metadata.Poses.Records.IsEmpty;
+            look.Authored = _poseGeometryUsed;
+            look.Owner = _poseResolver.Identity;
+            int count = look.Valid && !empty ? _selCount : 0;
+            look.Count = count;
+            if (count > (look.Records?.Length ?? 0))
             {
                 var next = BufferPool.RentShared<DynamicSprite>(count);
-                if (cache.PosePickRecords.Length != 0) BufferPool.ReturnShared(cache.PosePickRecords);
-                cache.PosePickRecords = next;
+                if (look.Records != null) BufferPool.ReturnShared(look.Records);
+                look.Records = next;
             }
             for (int i = 0; i < count; i++)
             {
                 var record = _sel[i];
                 record.X -= baseX; record.Y -= baseY;
-                cache.PosePickRecords[i] = record;
+                look.Records[i] = record;
             }
+            cache.ActivatePosePick(legacy);
         }
 
         private bool PoseCacheMatches(MobileFrameCache cache, bool legacy) =>
             ReferenceEquals(legacy ? cache.LegacyPoseOwner : cache.EmitPoseOwner, _poseResolver.Identity) &&
-            (legacy ? cache.LegacyPoseEnabled : cache.EmitPoseEnabled) == _poseResolver.Enabled;
+            (legacy ? cache.LegacyPoseAuthored : cache.EmitPoseAuthored) ==
+                (_poseResolver.Enabled && (legacy ? cache.LegacyPoseHasFacts : cache.EmitPoseHasFacts));
+
+        private bool PoseHasFacts(in EcsRow data)
+        {
+            if (_poseResolver.Enabled) return _poseGeometryUsed;
+            // Hold matching concerns the recorded look, even after selection moves to a different action.
+            var enabled = new RenderFactResolver(_poseResolver.Metadata, true);
+            return MobilePose.HasGeometry(_anims, in enabled, in data.Get<AnimationState>(), in data.Get<EquipmentSlots>());
+        }
 
         private const int RANK_MOBILE = 7;
         private const int MAX_STRIPS = 512;
@@ -1097,7 +1108,8 @@ namespace ClassicUO.Game
             int recLights = _lightCount;
             _record = cache;
             _recordStart = recStart;
-            _capturePoseRecords = _poseResolver.Enabled && !_poseResolver.Metadata.Poses.Records.IsEmpty;
+            // A later neutral switch transition can hold these canonical records against an authored request.
+            _capturePoseRecords = !_poseResolver.Metadata.Poses.Records.IsEmpty;
             if (_capturePoseRecords) _selCount = 0;
 
             try
@@ -1139,7 +1151,7 @@ namespace ClassicUO.Game
                         // first sight: nothing until the body and every equipment page are resident (bounded)
                         _count = recStart;
                         _lightCount = recLights;
-                        StorePosePick(cache, baseX, baseY, empty: true);
+                        StorePosePick(cache, baseX, baseY, legacy: false, empty: true);
                         LookPrefetch.FrameFirstSightWait++;
 #if CUO_DEVTOOLS
                         LookPrefetch.NoteDrawn(cache, false);
@@ -1166,7 +1178,7 @@ namespace ClassicUO.Game
                 }
             }
 
-            StorePosePick(cache, baseX, baseY);
+            StorePosePick(cache, baseX, baseY, legacy: false);
             cache.EnsureCapacity(n);
 
             for (int i = 0; i < n; i++)
@@ -1205,7 +1217,8 @@ namespace ClassicUO.Game
             cache.BodyHue = bodyHue;
             cache.Pack = _pack;
             cache.EmitPoseOwner = _poseResolver.Identity;
-            cache.EmitPoseEnabled = _poseResolver.Enabled;
+            cache.EmitPoseHasFacts = PoseHasFacts(in data);
+            cache.EmitPoseAuthored = _poseGeometryUsed;
             cache.Geo = _geo;
             cache.Strip = _strip;
             cache.ShadowSourceParity = GpuShadowSource.On;
@@ -1348,6 +1361,7 @@ namespace ClassicUO.Game
 
         internal void Replay(MobileFrameCache cache, int dx, int dy, float depth, int objX, int baseX, int baseY, sbyte z)
         {
+            cache.ActivatePosePick(legacy: false);
             // a pending view aliases cache.Abs when this cache was replayed earlier since Begin: keep it before Abs changes
             MaterializeView();
             int n = cache.Count;
@@ -1526,7 +1540,7 @@ namespace ClassicUO.Game
                 {
                     // first sight: nothing until the body and every equipment direction are uploaded (bounded)
                     _selCount = 0;
-                    StorePosePick(cache, baseX, baseY, empty: true);
+                    StorePosePick(cache, baseX, baseY, legacy: true, empty: true);
                         LookPrefetch.FrameFirstSightWait++;
 #if CUO_DEVTOOLS
                     LookPrefetch.NoteDrawn(cache, false);
@@ -1547,7 +1561,7 @@ namespace ClassicUO.Game
                 LookComplete(cache);
             }
 
-            StorePosePick(cache, baseX, baseY);
+            StorePosePick(cache, baseX, baseY, legacy: true);
 
             // a seated mobile's equipment reads the body rows the last seated human body left (MobileView's statics): not
             // replayed. Recorded also when not reusable (a walking mobile), as the look to hold.
@@ -1586,6 +1600,14 @@ namespace ClassicUO.Game
                     entry.Y = (int)d.Position.Y - baseY;
                     entry.Kind = _selKind[i];
                     entry.Add = _selAdd[i];
+                    entry.PoseOrderBounds = null;
+                    if (sprite.SrcW != 0)
+                    {
+                        var bounds = RenderProfileGeometry.VisibleBounds(in _anims.PackFrames[sprite.Id].Sprite,
+                            sprite.X, sprite.Y - sprite.SrcY, sprite.Flipped, sprite.SrcX, sprite.SrcY, sprite.SrcW, sprite.SrcH);
+                        if (!bounds.IsEmpty) bounds.Offset(-baseX, -baseY);
+                        entry.PoseOrderBounds = bounds;
+                    }
                 }
             }
 
@@ -1620,13 +1642,15 @@ namespace ClassicUO.Game
             cache.LegacyBodyHue = bodyHue;
             cache.LegacySource = src;
             cache.LegacyPoseOwner = _poseResolver.Identity;
-            cache.LegacyPoseEnabled = _poseResolver.Enabled;
+            cache.LegacyPoseHasFacts = PoseHasFacts(in data);
+            cache.LegacyPoseAuthored = _poseGeometryUsed;
             cache.LegacyValid = true;
         }
 
         // the Legacy batcher calls the cache recorded, at draw origin (baseX, baseY) and base depth, with FrameInfo and lights
         private void ReplayLegacy(UltimaBatcher2D batcher, MobileFrameCache cache, int baseX, int baseY, float depth)
         {
+            cache.ActivatePosePick(legacy: true);
             MobileFrameCache.LegacyEntry[] entries = cache.LegacyEntries;
 
             for (int i = 0; i < cache.LegacyCount; i++)
