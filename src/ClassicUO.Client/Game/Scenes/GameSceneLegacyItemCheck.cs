@@ -47,7 +47,7 @@ namespace ClassicUO.Game.Scenes
             var light = _legacyItemCheck.EndLight();
             Item item = cache.Entries[index].Item;
             _legacyItemCheck.PlanResident(cache, index, _offset.X, _offset.Y);
-            ItemSpriteInput.Gather(item, out ItemSpriteInput input);
+            RenderEmitterInput.Gather(item, out ItemSpriteInput input);
             _legacyItemCheck.Compare(cache, index, in input, _legacyCheckExtract, ClientLegacySpriteSource.Instance,
                 false, item.RealScreenPosition.X, item.RealScreenPosition.Y, item.CalculateDepthZ(), _offset.X, _offset.Y,
                 light.Count != 0, light.X, light.Y, light.Count, light.Identity);

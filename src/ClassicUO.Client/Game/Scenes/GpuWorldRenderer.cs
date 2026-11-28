@@ -56,6 +56,8 @@ namespace ClassicUO.Game.Scenes
         private int _failedFacet = -1;
         private static readonly bool GrowOnDemand = Environment.GetEnvironmentVariable("CUO_GPU_GROW") != "0";
         private Season _landSeason = (Season)0xFF;
+        private object _landMetadataIdentity;
+        private bool _landMetadataEnabled;
         private GameScene _scene;
 
         private GpuWorldRenderer(IntPtr device, PackSet pack)
@@ -387,12 +389,15 @@ namespace ClassicUO.Game.Scenes
         /// <summary>Season land graphics (SeasonManager): the baked land uses the season's tiles. Rebakes on change.</summary>
         public void SetLandSeason(Season season)
         {
-            if (season == _landSeason || _world == null)
+            var resolver = RenderFactResolver.Current;
+            if (_world == null || season == _landSeason && ReferenceEquals(_landMetadataIdentity, resolver.Identity) && _landMetadataEnabled == resolver.Enabled)
             {
                 return;
             }
 
             _landSeason = season;
+            _landMetadataIdentity = resolver.Identity;
+            _landMetadataEnabled = resolver.Enabled;
             ushort[] remap = null;
 
             for (int g = 0; g < 0x4000; g++)
@@ -409,7 +414,7 @@ namespace ClassicUO.Game.Scenes
             if (remap != null || _pack.LandRemap != null)
             {
                 Log.Trace($"GPU world renderer: {season} land tiles, rebaking");
-                _world.SetLandRemap(remap);
+                _pack.LandRemap = remap;
             }
         }
 
@@ -533,7 +538,7 @@ namespace ClassicUO.Game.Scenes
                 GoldenCapture.Mark(effect, _dynamicCount);
             }
 #endif
-            if (!EffectSpriteInput.Gather(effect, out EffectSpriteInput input))
+            if (!RenderEmitterInput.Gather(effect, out EffectSpriteInput input))
             {
                 return false;
             }
@@ -575,7 +580,7 @@ namespace ClassicUO.Game.Scenes
 
             if (extract.Light)
             {
-                _scene?.AddLight(input.Source, input.Source, extract.LightX, extract.LightY);
+                _scene?.AddEffectLight(effect, input.Source, extract.LightX, extract.LightY);
             }
 
             return drawn;
@@ -715,7 +720,7 @@ namespace ClassicUO.Game.Scenes
         // corpse's mirror bit goes back to the GameObject, as the view's DrawCorpse stores it
         private bool EmitItem(Item item, int offsetX, int offsetY, int posX, int posY, float depth)
         {
-            ItemSpriteInput.Gather(item, out ItemSpriteInput input);
+            RenderEmitterInput.Gather(item, out ItemSpriteInput input);
             bool drawn = _itemExtract.Emit(in input, _pack, offsetX, offsetY, posX, posY, depth);
 
             if (_itemExtract.SetsFlipped)
