@@ -540,3 +540,18 @@ legacy parent-group fallback, including its existing limitations; the global swi
 alone does not change old-pack fallback choices.
 
 Sparse per-placement static/light facts use [placement fact patches](render-placement-patches.md). Their presence/clear fields reuse static schemas without changing membership placement records.
+
+
+### T10 authored enclosure regions
+
+A reviewed profile can carry `enclosure` with required `template`,
+`contentSocket`, `frontSocket`, `rearSocket`, `content`, `front`, and `rear`
+properties. Region arrays contain exactly six integers. Unknown/duplicate
+properties, missing fields, ambiguous socket pairs, mixed profile kinds and
+invalid regions are refused. Compile/export uses the existing
+`render-poses,render-profiles` stage and preserves unrelated metadata through
+its existing dependency checks. No stock enclosure rows or inferred placement
+membership are generated. See [render-enclosures.md](render-enclosures.md)
+for the complete socket and local-coordinate contract. Pack build/verify requires
+an admitted group catalog with the referenced front/rear sockets; install groups
+first. Group edits preflight existing enclosure bindings before replacing files.
