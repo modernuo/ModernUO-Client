@@ -128,8 +128,8 @@ public static class RenderSemanticConvert
         }
         if (new FileInfo(path).Length > RenderMetadataFile.MaxBytes) throw new InvalidDataException("render semantics: file cap");
         byte[] bytes = File.ReadAllBytes(path);
-        uint stride = family == RenderMetadataFamily.Statics ? RenderStaticFile.Stride : RenderSeasonFile.Stride;
-        var table = RenderMetadataFile.Decode(bytes, family, 1, stride);
+        var table = family == RenderMetadataFamily.Statics ? RenderStaticFile.Decode(bytes)
+            : RenderMetadataFile.Decode(bytes, family, 1, RenderSeasonFile.Stride);
         Validate(table, resolve);
         if (descriptors.Length != 1 || inventory.Length != 1) throw new InvalidDataException("render semantics: missing descriptor/inventory");
         var d = Describe(table, bytes);

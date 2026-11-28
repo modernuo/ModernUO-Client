@@ -6,7 +6,8 @@ namespace Uo.Converter;
 
 public static class RenderStaticJson
 {
-    private static readonly string[] Names = ["classification", "tree", "field", "chair", "lightEnabled", "lightShape", "lightColor", "lightClass", "lightPoint", "lightExtent", "facing", "cot", "fieldReplacement"];
+    private static readonly string[] Names = ["classification", "tree", "field", "chair", "lightEnabled", "lightShape", "lightColor", "lightClass", "lightPoint", "lightExtent", "facing", "cot", "fieldReplacement",
+        "effectOrigin", "effectPivot", "contactAlignment", "cotExtent", "roofRole", "shadowCaster", "shadowOrigin", "phaseEligible"];
 
     public static RenderMetadataTable Parse(string text, RenderStaticTable? baseline = null)
     {
@@ -60,6 +61,18 @@ public static class RenderStaticJson
             case "lightClass": return new() { LightClass = EnumValue<LightClass>(e) };
             case "facing": return new() { Facing = EnumValue<StaticFacing>(e) };
             case "cot": return new() { Cot = EnumValue<CotOverride>(e) };
+            case "roofRole": return new() { RoofRole = EnumValue<StaticRoofRole>(e) };
+            case "shadowCaster": return new() { ShadowCaster = EnumValue<StaticShadowCaster>(e) };
+            case "phaseEligible": return new() { PhaseEligible = Boolean(e) };
+            case "effectOrigin": return new() { EffectOrigin = Point(e) };
+            case "effectPivot": return new() { EffectPivot = Point(e) };
+            case "contactAlignment": return new() { ContactAlignment = Point(e) };
+            case "shadowOrigin": return new() { ShadowOrigin = Point(e) };
+            case "cotExtent":
+            {
+                var a = Tuple(e, 2);
+                return new() { CotExtent = new((short)Integer(a[0], short.MinValue, short.MaxValue), (short)Integer(a[1], short.MinValue, short.MaxValue)) };
+            }
             case "lightPoint":
             {
                 var a = Tuple(e, 2);
@@ -90,6 +103,17 @@ public static class RenderStaticJson
         }
     }
 
+    private static StaticPixelPoint Point(JsonElement e)
+    {
+        var a = Tuple(e, 2);
+        return new((short)Integer(a[0], short.MinValue, short.MaxValue), (short)Integer(a[1], short.MinValue, short.MaxValue));
+    }
+
+    private static void WritePoint(Utf8JsonWriter w, StaticPixelPoint point)
+    {
+        w.WriteStartArray(); w.WriteNumberValue(point.X); w.WriteNumberValue(point.Y); w.WriteEndArray();
+    }
+
     public static string Export(RenderStaticTable table, ReadOnlySpan<RenderMetadataDependency> dependencies = default) =>
         RenderSemanticJson.Export("statics", dependencies, w =>
         {
@@ -111,6 +135,14 @@ public static class RenderStaticJson
                             case "lightClass": w.WriteStringValue(Name(f.LightClass)); break;
                             case "facing": w.WriteStringValue(Name(f.Facing)); break;
                             case "cot": w.WriteStringValue(Name(f.Cot)); break;
+                            case "roofRole": w.WriteStringValue(Name(f.RoofRole)); break;
+                            case "shadowCaster": w.WriteStringValue(Name(f.ShadowCaster)); break;
+                            case "phaseEligible": w.WriteBooleanValue(f.PhaseEligible); break;
+                            case "effectOrigin": WritePoint(w, f.EffectOrigin); break;
+                            case "effectPivot": WritePoint(w, f.EffectPivot); break;
+                            case "contactAlignment": WritePoint(w, f.ContactAlignment); break;
+                            case "shadowOrigin": WritePoint(w, f.ShadowOrigin); break;
+                            case "cotExtent": w.WriteStartArray(); w.WriteNumberValue(f.CotExtent.MinZ); w.WriteNumberValue(f.CotExtent.MaxZ); w.WriteEndArray(); break;
                             case "lightPoint": w.WriteStartArray(); w.WriteNumberValue(f.LightPoint.X); w.WriteNumberValue(f.LightPoint.Y); w.WriteEndArray(); break;
                             case "lightExtent": w.WriteStartArray(); w.WriteNumberValue(f.LightExtent.MinZ); w.WriteNumberValue(f.LightExtent.MaxZ); w.WriteEndArray(); break;
                             case "lightColor":
