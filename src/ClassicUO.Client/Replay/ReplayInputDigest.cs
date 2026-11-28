@@ -82,10 +82,10 @@ internal interface IReplayIdentityResolver
     ReplayObjectIdentity Resolve(GameObject obj);
 }
 
-/// <summary>Single mutation-thread reusable walker, v3. Begin/End bracket every draw (even without updates).
+/// <summary>Single mutation-thread reusable walker, v4. Begin/End bracket every draw (even without updates).
 /// Entities: identity(40) + schema:u16 + byteLength:u32 + SHA256(full canonical semantic component bytes), sorted by
 /// identity. Ordered tiles: global TileSeq:u64, then coordinate records and actual TileWalk placements. State domains:
-/// schema:u16 + byteLength:u32 + canonical bytes in caller-declared order. Each domain starts CUORID3 + kind:u8 + SHA256(shared input identity envelope).
+/// schema:u16 + byteLength:u32 + canonical bytes in caller-declared order. Each domain starts CUORID4 + kind:u8 + SHA256(immutable source identity seed).
 /// T4 supplies complete semantic/pose/clock/RNG records; omission of any domain fails. No resource handles/OS time.
 /// All integers little endian, floating values supplied as exact IEEE bits. End writes ten hashes in frozen T1 order.</summary>
 public sealed class ReplayInputDigestWriter : IDisposable
@@ -125,7 +125,7 @@ public sealed class ReplayInputDigestWriter : IDisposable
         ReplayAdmission.Require(_entities!=null && !_active,"digest lifecycle");
         _active=true;_count=0;_mask=1;_tile=false;_emptyTiles=false;_identities.Clear();_placements.Clear();
         Span<byte> discard=stackalloc byte[32];
-        Span<byte> prefix=stackalloc byte[8]; "CUORID3"u8.CopyTo(prefix);
+        Span<byte> prefix=stackalloc byte[8]; "CUORID4"u8.CopyTo(prefix);
         Span<byte> identity=stackalloc byte[32]; SharedInputHash.Write(identity);
         for(int i=0;i<10;i++)
         {

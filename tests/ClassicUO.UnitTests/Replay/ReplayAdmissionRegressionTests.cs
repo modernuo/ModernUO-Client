@@ -96,6 +96,7 @@ public class ReplayAdmissionRegressionTests
         if(field=="policy-name")p=p with {Name="other-rendering-arm"};
         if(field=="phase-b")p=p with {PhaseB=true};
         var right=ReplayManifestTests.Resolve(Header(),p,featureArm:selector.FeatureArm);var b=Capture(right);
+        Assert.Equal(left.SharedInputHash,right.SharedInputHash);
         Assert.NotEqual(left.ReferenceKey,right.ReferenceKey);
         for(int i=0;i<10;i++)Assert.Equal(a.Get((ReplayDigestKind)i),b.Get((ReplayDigestKind)i));
         Assert.True(a.SameSemanticInput(b));
@@ -114,6 +115,46 @@ public class ReplayAdmissionRegressionTests
         var a=Capture(left);var b=Capture(right);
         for(int i=0;i<10;i++)Assert.Equal(a.Get((ReplayDigestKind)i),b.Get((ReplayDigestKind)i));
     }
+    [Fact] public void EveryCapturedSettingAndProfileValueBindsOnlyReference()
+    {
+        var h=Header();var p=Policy() with {PhaseB=null};var a=ReplayManifestTests.Resolve(h,p);
+        foreach(bool profile in new[]{false,true})
+        foreach(var setting in profile?h.Profile:h.Settings)
+        {
+            string value=setting.Type switch
+            {
+                ReplayValueType.Boolean=>setting.Value=="true"?"false":"true",
+                ReplayValueType.Int64 or ReplayValueType.UInt64=>setting.Value=="1"?"2":"1",
+                ReplayValueType.FloatBits=>setting.Value=="3f800000"?"40000000":"3f800000",
+                ReplayValueType.Sha256=>new string(setting.Value[0]=='a'?'b':'a',64),
+                _=>setting.Key is "world_renderer" or "world_renderer_resolved"?(setting.Value=="gpu"?"legacy":"gpu"):
+                    setting.Value=="null" && (setting.Key is "window_position" or "window_size")?"[1,2]":setting.Value.StartsWith("[")?(setting.Key=="JournalTabs"?"[[\"test\",[0]]]":"[3,4]"):"\"different\""
+            };
+            var values=(profile?h.Profile:h.Settings).Select(x=>x.Key==setting.Key?x with {Value=value}:x).ToArray();
+            var b=ReplayManifestTests.Resolve(profile?h with {Profile=values}:h with {Settings=values},p);
+            Assert.True(a.SharedInputHash==b.SharedInputHash,setting.Key);
+            Assert.True(a.ReferenceKey!=b.ReferenceKey,setting.Key);
+            Assert.Equal(Capture(a),Capture(b));
+        }
+    }
+    [Theory][InlineData(false)][InlineData(true)]
+    public void AnyFeatureOffOnOffSharesSeedWithDistinctReferences(bool diagnostic)
+    {
+        var arms=new[]{"OFF1","ON","OFF2"}.Select(label=>ReplayManifestTests.Resolve(Header(),Policy() with
+        {FeatureEvents=new[]{new ReplayFeatureRewrite(3,32,label=="ON",diagnostic)}},featureArm:label)).ToArray();
+        Assert.All(arms,a=>Assert.Equal(arms[0].SharedInputHash,a.SharedInputHash));
+        Assert.Equal(3,arms.Select(a=>a.ReferenceKey).Distinct().Count());
+        Assert.All(arms,a=>Assert.Equal(Capture(arms[0]),Capture(a)));
+    }
+    [Fact] public void DiagnosticRewriteDeclarationDoesNotAffectEitherHash()
+    {
+        var p=Policy() with {FeatureEvents=new[]{new ReplayFeatureRewrite(3,32,true,false)}};
+        var q=p with {FeatureEvents=new[]{new ReplayFeatureRewrite(3,32,true,true)}};
+        var a=ReplayManifestTests.Resolve(Header(),p);var b=ReplayManifestTests.Resolve(Header(),q);
+        Assert.Equal(a.SharedInputHash,b.SharedInputHash);
+        Assert.Equal(a.ReferenceKey,b.ReferenceKey);
+        Assert.Equal(Capture(a),Capture(b));
+    }
     [Fact] public void EverySettingsPropertyAndInventoryEntryHasAnExplicitClassification()
     {
         var entries=ReplaySettingClassifications.Entries;
@@ -130,9 +171,20 @@ public class ReplayAdmissionRegressionTests
             Assert.True(entries.ContainsKey(key),"Unclassified setting: "+key);
         Assert.All(entries.Values,e=>Assert.False(string.IsNullOrWhiteSpace(e.Evidence)));
     }
-    [Fact] public void UnknownSettingsConservativelyChangeInput()
+    [Theory]
+    [InlineData("anim_atlas_lru")][InlineData("atlas_lru")]
+    [InlineData("legacy_chunk_items")][InlineData("legacy_instanced_sprites")]
+    [InlineData("light_occlusion_bake")][InlineData("light_batch")]
+    [InlineData("gpu_shadow_source_parity")][InlineData("world_renderer")]
+    [InlineData("force_driver")][InlineData("world_renderer_resolved")]
+    [InlineData("world_renderer_override")][InlineData("use_gpu_world_renderer")]
+    public void ReviewerFindingsExpectPossibleSharedStateDifferences(string key)
     {
-        Assert.Equal(ReplaySettingImpact.InputChanging,ReplaySettingClassifications.Classify("future_render_shader"));
+        Assert.True(ReplaySettingClassifications.Classify(key));
+    }
+    [Fact] public void UnknownSettingsConservativelyExpectSharedStateChanges()
+    {
+        Assert.True(ReplaySettingClassifications.Classify("future_render_shader"));
     }
     public static System.Collections.Generic.IEnumerable<object[]> ClassifiedCommonFeatures() =>
         ReplayAdmission.CaptureSettings(new Settings()).Where(s=>s.Type==ReplayValueType.Boolean &&
@@ -140,7 +192,7 @@ public class ReplayAdmissionRegressionTests
             !GraphicsTiers.Rows.Any(r=>r.Key==s.Key)).Select(s=>new object[]{s.Key});
 
     [Theory][MemberData(nameof(ClassifiedCommonFeatures))]
-    public void ClassifiedBooleanOverlaysBindInputOrOnlyReference(string key)
+    public void BooleanOverlaysNeverBindSeedAndAlwaysBindReference(string key)
     {
         var p=Policy() with {PhaseB=null};
         var left=ReplayManifestTests.Resolve(Header(),p with
@@ -149,29 +201,8 @@ public class ReplayAdmissionRegressionTests
         {CommonFeatures=new[]{new ReplaySetting(key,ReplayValueType.Boolean,"true")}});
         Assert.NotEqual(left.ReferenceKey,right.ReferenceKey);
         var a=Capture(left);var b=Capture(right);
-        for(int i=0;i<10;i++)
-            if(ReplaySettingClassifications.Classify(key)==ReplaySettingImpact.RenderingOnly)
-                Assert.Equal(a.Get((ReplayDigestKind)i),b.Get((ReplayDigestKind)i));
-            else Assert.NotEqual(a.Get((ReplayDigestKind)i),b.Get((ReplayDigestKind)i));
-    }
-    [Theory][InlineData("cot_gradient_shader")][InlineData("walk_maxz_continue")]
-    [InlineData("mobile_fade_in")][InlineData("step_drain")]
-    public void TraversalVisibilityAndTimeControlsRemainInputChanging(string key)
-    {
-        Assert.Equal(ReplaySettingImpact.InputChanging,ReplaySettingClassifications.Classify(key));
-        var p=Policy() with {PhaseB=null};
-        var a=Capture(ReplayManifestTests.Resolve(Header(),p with
-        {CommonFeatures=new[]{new ReplaySetting(key,ReplayValueType.Boolean,"false")}}));
-        var b=Capture(ReplayManifestTests.Resolve(Header(),p with
-        {CommonFeatures=new[]{new ReplaySetting(key,ReplayValueType.Boolean,"true")}}));
-        for(int i=0;i<10;i++)Assert.NotEqual(a.Get((ReplayDigestKind)i),b.Get((ReplayDigestKind)i));
-    }
-    [Fact] public void WorldChangingCommonFeatureAffectsEveryInputDomain()
-    {
-        var a=Capture(ReplayManifestTests.Resolve(Header(),Policy()));
-        var b=Capture(ReplayManifestTests.Resolve(Header(),Policy() with
-        {CommonFeatures=new[]{new ReplaySetting("mobile_wall_order",ReplayValueType.Boolean,"true")}}));
-        for(int i=0;i<10;i++)Assert.NotEqual(a.Get((ReplayDigestKind)i),b.Get((ReplayDigestKind)i));
+        Assert.Equal(left.SharedInputHash,right.SharedInputHash);
+        for(int i=0;i<10;i++)Assert.Equal(a.Get((ReplayDigestKind)i),b.Get((ReplayDigestKind)i));
     }
     [Theory][InlineData("epoch")][InlineData("frame")][InlineData("sequence")]
     [InlineData("camera")][InlineData("tier")][InlineData("freeze")]
@@ -189,15 +220,14 @@ public class ReplayAdmissionRegressionTests
         for(int i=0;i<10;i++)Assert.NotEqual(a.Get((ReplayDigestKind)i),b.Get((ReplayDigestKind)i));
     }
     [Theory][InlineData(false)][InlineData(true)]
-    public void FeatureRewriteDeclaresWhetherItChangesWorldInput(bool changesInput)
+    public void FeatureRewriteExpectationNeverControlsHashing(bool changesInput)
     {
         var p=Policy() with {FeatureEvents=new[]{new ReplayFeatureRewrite(3,32,false,changesInput)}};
         var q=p with {FeatureEvents=new[]{new ReplayFeatureRewrite(3,32,true,changesInput)}};
         var a=Capture(ReplayManifestTests.Resolve(Header(),p));
         var b=Capture(ReplayManifestTests.Resolve(Header(),q));
-        for(int i=0;i<10;i++)
-            if(changesInput)Assert.NotEqual(a.Get((ReplayDigestKind)i),b.Get((ReplayDigestKind)i));
-            else Assert.Equal(a.Get((ReplayDigestKind)i),b.Get((ReplayDigestKind)i));
+        Assert.Equal(ReplayManifestTests.Resolve(Header(),p).SharedInputHash,ReplayManifestTests.Resolve(Header(),q).SharedInputHash);
+        for(int i=0;i<10;i++)Assert.Equal(a.Get((ReplayDigestKind)i),b.Get((ReplayDigestKind)i));
         Assert.NotEqual(p.ReferenceKey,q.ReferenceKey);
     }
     [Theory][InlineData(ReplayRenderer.Legacy)][InlineData(ReplayRenderer.Gpu)]
@@ -243,10 +273,13 @@ public class ReplayAdmissionRegressionTests
         var h=Header();var changed=h with {Settings=h.Settings.Reverse().ToArray(),Profile=h.Profile.Reverse().ToArray()};
         Assert.Equal(Capture(ReplayManifestTests.Resolve(h,Policy())),Capture(ReplayManifestTests.Resolve(changed,Policy())));
     }
-    [Fact] public void ProfileShadowChangeChangesInputDigest()
+    [Fact] public void ProfileShadowChangesOnlyReference()
     {
         var h=Header();var changed=h with {Profile=h.Profile.Select(x=>x.Key=="ShadowsEnabled"?x with {Value="false"}:x).ToArray()};
-        Assert.NotEqual(Capture(ReplayManifestTests.Resolve(h,Policy())),Capture(ReplayManifestTests.Resolve(changed,Policy())));
+        var a=ReplayManifestTests.Resolve(h,Policy());var b=ReplayManifestTests.Resolve(changed,Policy());
+        Assert.Equal(a.SharedInputHash,b.SharedInputHash);
+        Assert.Equal(Capture(a),Capture(b));
+        Assert.NotEqual(a.ReferenceKey,b.ReferenceKey);
     }
     [Theory][InlineData("unknown")][InlineData("duplicate")]
     public void UnknownOrDuplicateSettingRejected(string field)

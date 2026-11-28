@@ -25,7 +25,7 @@ public sealed class ReplayArmSettings
 {
     private readonly ReplaySetting[] _expected, _observed, _profile;
     private readonly ReplaySetting[] _baseline;
-    private readonly byte[][] _settingsBytes;
+    private static readonly byte[] EmptyInventory = new byte[4];
     internal ReplayHash SharedInputHash { get; }
     public ReplayVariantPolicy Policy { get; }
     public string FeatureArm { get; }
@@ -36,20 +36,11 @@ public sealed class ReplayArmSettings
     {
         SharedInputHash = sharedInputHash;
         FeatureArm = featureArm;
-        ReferenceKey = ReplayIdentityEnvelope.ReferenceKey(sharedInputHash, featureArm, policy);
+        ReferenceKey = ReplayIdentityEnvelope.ReferenceKey(sharedInputHash, featureArm, policy,
+            Encode(baseline), Encode(expected), Encode(observed), Encode(profile));
         Policy = policy with { CommonFeatures = Array.AsReadOnly(policy.CommonFeatures.ToArray()), FeatureEvents = Array.AsReadOnly(policy.FeatureEvents.ToArray()) };
         _expected = (ReplaySetting[])expected.Clone(); _observed = (ReplaySetting[])observed.Clone(); _profile = (ReplaySetting[])profile.Clone();
         _baseline = (ReplaySetting[])baseline.Clone();
-        bool Common(ReplaySetting s) => policy.CommonFeatures.Any(f => f.Key == s.Key) && ReplaySettingClassifications.Classify(s.Key) == ReplaySettingImpact.InputChanging;
-        _settingsBytes = new[]
-        {
-            Encode(_baseline.Where(s => ReplaySettingClassifications.Classify(s.Key) == ReplaySettingImpact.InputChanging).Concat(_profile.Select(s => s with { Key = "profile/" + s.Key }))),
-            Encode(_observed.Where(Common)),
-            // Frozen T1 domain IDs 8/9 remain explicit empty inventories in CUORID3.
-            // Actual arm settings stay in Settings/Policy and the separate reference identity.
-            Encode(Array.Empty<ReplaySetting>()),
-            Encode(Array.Empty<ReplaySetting>())
-        };
     }
     private static byte[] Encode(IEnumerable<ReplaySetting> settings)
     {
@@ -71,7 +62,9 @@ public sealed class ReplayArmSettings
     public void WriteDigests(ReplayInputDigestWriter writer)
     {
         RequireWriterIdentity(writer);
-        for (int i = 0; i < 4; i++) writer.State((ReplayDigestKind)(i + 6), 1, _settingsBytes[i]);
+        // Frozen T1 slots 6-9 retain explicit empty inventories in CUORID4.
+        // Settings/profile/renderer values live only in CUOARM and the arm records.
+        for (int i = 6; i < 10; i++) writer.State((ReplayDigestKind)i, 1, EmptyInventory);
     }
     private void RequireWriterIdentity(ReplayInputDigestWriter writer) => ReplayAdmission.Require(writer.SharedInputHash == SharedInputHash && writer.ArmReferenceKey == ReferenceKey, "digest arm identity mismatch");
     public string Get(string key) => _observed.Single(s=>s.Key==key).Value;
@@ -94,7 +87,7 @@ public sealed class ReplayArmSettings
         }
     }
     internal void ValidateObserved() => ValidateObserved(_observed,_profile);
-    internal bool SameBase(ReplayArmSettings other) => _settingsBytes[0].AsSpan().SequenceEqual(other._settingsBytes[0]);
+    internal bool SameBase(ReplayArmSettings other) => _baseline.OrderBy(s => s.Key, StringComparer.Ordinal).SequenceEqual(other._baseline.OrderBy(s => s.Key, StringComparer.Ordinal));
 }
 
 internal static class ReplayAdmission
@@ -298,7 +291,7 @@ internal static class ReplayAdmission
         Require(policy.Renderer != ReplayRenderer.Gpu || shadowParityAvailable,"GPU shadow-source parity feature unavailable");
         var touched=new HashSet<string>(StringComparer.Ordinal);
         foreach(var row in GraphicsTiers.Rows) Set(settings,row.Key,row.ValueAt((QualityTier)policy.Tier)?"true":"false");
-        var baseline = (ReplaySetting[])settings.Clone();
+        var baseline = (ReplaySetting[])header.Settings.Clone();
         foreach(var f in policy.CommonFeatures)
         {
             Require(f != null && touched.Add(f.Key) && f.Type==ReplayValueType.Boolean && f.Schema==1 && Canonical(f) &&

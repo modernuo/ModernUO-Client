@@ -12,8 +12,8 @@ namespace ClassicUO.Replay;
 
 public enum ReplayPlaybackMode : byte { Exact, Parity }
 public enum ReplayPixelPolicy : byte { Exact8, Round1 }
-// Undeclared feature rewrites conservatively change world/traversal input.
-public readonly record struct ReplayFeatureRewrite(ulong Sequence, ulong Mask, bool Enabled, bool ChangesInput = true);
+// Diagnostic expectation only; never part of a seed or reference hash.
+public readonly record struct ReplayFeatureRewrite(ulong Sequence, ulong Mask, bool Enabled, bool MayChangeSharedState = true);
 public readonly record struct ReplayMapBlock(byte Facet, uint X, uint Y) : IComparable<ReplayMapBlock>
 {
     public int CompareTo(ReplayMapBlock other)
@@ -193,26 +193,21 @@ public sealed class ReplaySceneManifest
 public sealed record ReplayVariantPolicy(string Name, ReplayPlaybackMode Mode, ReplayTier Tier, ReplayRenderer Renderer,
     string CameraVariant, ReplayFreezePolicy FreezePolicy, ReplayGeometry Geometry, bool? PhaseB)
 {
-    // All values bind reference identity; the audited classification controls shared input identity.
+    // Configuration binds reference identity; shared-state expectations are report-only.
     public IReadOnlyList<ReplaySetting> CommonFeatures { get; init; } = Array.Empty<ReplaySetting>();
     public IReadOnlyList<ReplayFeatureRewrite> FeatureEvents { get; init; } = Array.Empty<ReplayFeatureRewrite>();
     public string PairPolicyKey => PolicyHash("ARM");
     public string ReferenceKey => PolicyHash(Renderer.ToString());
-    internal string InputKey => PolicyHash("INPUT", inputOnly: true);
-    private string PolicyHash(string renderer, bool inputOnly = false)
+    private string PolicyHash(string renderer)
     {
-        var values = inputOnly
-            ? new List<string> { "variant-input-v1", Mode.ToString(), Tier.ToString(), CameraVariant,
-                ((byte)FreezePolicy).ToString(System.Globalization.CultureInfo.InvariantCulture),
-                Geometry == null ? "source" : FormattableString.Invariant($"{Geometry.CameraX},{Geometry.CameraY},{Geometry.CameraZ},{Geometry.Width},{Geometry.Height},{Geometry.ZoomBits:x8},{Geometry.DpiBits:x8}") }
-            : new List<string> { "variant-v2",Name,Mode.ToString(),Tier.ToString(),renderer,CameraVariant,
+        var values = new List<string> { "variant-v3",Name,Mode.ToString(),Tier.ToString(),renderer,CameraVariant,
             ((byte)FreezePolicy).ToString(System.Globalization.CultureInfo.InvariantCulture),PhaseB?.ToString() ?? "source",
             Geometry == null ? "source" : FormattableString.Invariant($"{Geometry.CameraX},{Geometry.CameraY},{Geometry.CameraZ},{Geometry.Width},{Geometry.Height},{Geometry.ZoomBits:x8},{Geometry.DpiBits:x8}"),
             "shadow-source-v1:Legacy=false,Gpu=true" };
-        foreach (var s in CommonFeatures.Where(s => !inputOnly || ReplaySettingClassifications.Classify(s.Key) == ReplaySettingImpact.InputChanging).OrderBy(s=>s.Key,StringComparer.Ordinal))
+        foreach (var s in CommonFeatures.OrderBy(s=>s.Key,StringComparer.Ordinal))
             values.Add($"{s.Key.Length}:{s.Key}:{(byte)s.Type}:{s.Schema}:{s.Value.Length}:{s.Value}");
-        foreach (var f in FeatureEvents.Where(f => !inputOnly || f.ChangesInput).OrderBy(f => f.Sequence))
-            values.Add(FormattableString.Invariant($"feature-event:{f.Sequence}:{f.Mask}:{f.Enabled}:{f.ChangesInput}"));
+        foreach (var f in FeatureEvents.OrderBy(f => f.Sequence))
+            values.Add(FormattableString.Invariant($"feature-event:{f.Sequence}:{f.Mask}:{f.Enabled}"));
         return Convert.ToHexStringLower(SHA256.HashData(ReplayAdmission.StrictUtf8.GetBytes(string.Join("\n",values))));
     }
     public ReplayEvent Transform(in ReplayEvent e, Span<byte> scratch, IReadOnlyList<ReplaySetting> settings = null)
