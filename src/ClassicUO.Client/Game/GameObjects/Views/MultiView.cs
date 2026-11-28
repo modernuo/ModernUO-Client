@@ -1,6 +1,7 @@
-﻿// SPDX-License-Identifier: BSD-2-Clause
+// SPDX-License-Identifier: BSD-2-Clause
 
 using ClassicUO.Configuration;
+using ClassicUO.Game.Data;
 using ClassicUO.Game.Managers;
 using ClassicUO.Game.Scenes;
 using ClassicUO.IO;
@@ -17,6 +18,7 @@ namespace ClassicUO.Game.GameObjects
 
         public override bool TransparentTest(int z)
         {
+            if (!StaticRenderFacts.CotAllowed(OriginalGraphic, Graphic, true)) return false;
             bool r = true;
 
             if (Z <= z - ItemData.Height)
@@ -77,7 +79,7 @@ namespace ClassicUO.Game.GameObjects
                 hue = Constants.DEAD_RANGE_COLOR;
                 partial = false;
             }
-            bool cot = TransparentTest(World.Player.Z + 5);
+            bool cot = StaticRenderFacts.CotAllowed(OriginalGraphic, Graphic, true) && TransparentTest(World.Player.Z + 5);
             Vector3 result = ShaderHueTranslator.GetHueVector(hue, partial, DrawnAlpha / 255f, circletrans: cot);
             if (IsHousePreview)
             {

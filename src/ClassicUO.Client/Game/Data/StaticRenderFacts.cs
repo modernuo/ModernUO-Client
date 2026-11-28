@@ -1,0 +1,106 @@
+// SPDX-License-Identifier: BSD-2-Clause
+using ClassicUO.Assets;
+using ClassicUO.Game.GameObjects;
+using ClassicUO.Game.Scenes;
+using Uo.Pack;
+
+namespace ClassicUO.Game.Data;
+
+/// <summary>Renderer-neutral static, season and emitter interpretation. Placement identity is never rewritten.</summary>
+internal static class StaticRenderFacts
+{
+    internal static StaticVisualFacts Resolve(in RenderFactResolver resolver, ushort original, ushort drawn,
+        in PlacementKey placement, in StaticVisualFacts canonical, RenderContext context = RenderContext.World)
+    {
+        var patch = resolver.Enabled ? resolver.Metadata.ResolveStatic(original, drawn, in placement, context) : default;
+        // A clear selects drawn canonical fallback, rather than zero or the original authored value.
+        var result = canonical.Overlay(patch with { ClearFields = 0 });
+#if CUO_DEVTOOLS
+        global::ClassicUO.Rendering.Diagnostics.RenderStaticMetadataCheck.Observe(resolver.Enabled, original, drawn, context, canonical, result);
+#endif
+        return result;
+    }
+
+    internal static bool IsVegetation(in StaticVisualFacts f, bool impassable) =>
+        (f.Classification & StaticClassification.Vegetation) != 0 || !impassable &&
+        ((f.Classification & StaticClassification.PassableVegetation) != 0 ||
+         f.Tree is TreePresentation.ImpassableHatched or TreePresentation.ImpassablePlain);
+
+    internal static bool IsTree(in StaticVisualFacts f, bool impassable, out int stump)
+    {
+        stump = f.Tree is TreePresentation.Plain or TreePresentation.ImpassablePlain ? 1 : 0;
+        return f.Tree is TreePresentation.Hatched or TreePresentation.Plain || impassable &&
+            f.Tree is TreePresentation.ImpassableHatched or TreePresentation.ImpassablePlain;
+    }
+
+    internal static ushort SeasonGraphic(in RenderFactResolver r, GraphicKind kind, ushort original, byte season, ushort fallback)
+    {
+        var f = r.Enabled ? r.Metadata.ResolveSeason(kind, original, season) : default;
+        ushort result = f.HasReplacement ? f.Replacement : fallback;
+#if CUO_DEVTOOLS
+        global::ClassicUO.Rendering.Diagnostics.RenderStaticMetadataCheck.ObserveScalar(r.Enabled, original, "season-graphic", fallback, result);
+#endif
+        return result;
+    }
+
+    internal static bool SeasonVisible(in RenderFactResolver r, GraphicKind kind, ushort original, byte season, bool fallback)
+    {
+        var f = r.Enabled ? r.Metadata.ResolveSeason(kind, original, season) : default;
+        bool result = f.HasVisible ? f.Visible : fallback;
+#if CUO_DEVTOOLS
+        global::ClassicUO.Rendering.Diagnostics.RenderStaticMetadataCheck.ObserveScalar(r.Enabled, original, "season-visible", fallback ? 1 : 0, result ? 1 : 0);
+#endif
+        return result;
+    }
+
+    internal static void LightPoint(in StaticVisualFacts f, int ax, int ay, int width, int height,
+        int fallbackX, int fallbackY, out int x, out int y)
+    {
+        x = f.Has(StaticVisualFields.LightPoint) ? ax - ((width >> 1) - 22) + f.LightPoint.X : fallbackX;
+        y = f.Has(StaticVisualFields.LightPoint) ? ay - (height - 44) + f.LightPoint.Y : fallbackY;
+    }
+
+    internal static byte Facing(in StaticVisualFacts f, int width, int bx, int bw) => f.Has(StaticVisualFields.Facing)
+        ? f.Facing switch { StaticFacing.X => LightOcclusion.FacingSouth, StaticFacing.Y => LightOcclusion.FacingEast,
+            StaticFacing.Both => (byte)(LightOcclusion.FacingEast | LightOcclusion.FacingSouth), _ => LightOcclusion.FacingNone }
+        : LightOcclusion.Facing(width, bx, bw);
+    internal static int SourceTop(in StaticVisualFacts f, int fallback) => f.Has(StaticVisualFields.LightExtent) ? f.LightExtent.MaxZ : fallback;
+    internal static LightClass LightClass(in StaticVisualFacts f, LightClass fallback) => f.Has(StaticVisualFields.LightClass) ? f.LightClass : fallback;
+
+    internal static bool CotAllowed(ushort original, ushort drawn, bool canonical)
+    {
+        var f = For(original, drawn);
+        return f.Cot switch { CotOverride.Eligible => true, CotOverride.Exempt => false, _ => canonical };
+    }
+
+    internal static bool CanBeTransparent(in StaticTiles data) => data.Height > 5 || data.Height == 0 || data.IsRoof ||
+        data.IsSurface && data.IsBackground || data.IsWall || data.Height == 5 && data.IsSurface && !data.IsBackground;
+
+    internal static ushort Original(GameObject obj) => obj switch
+    {
+        Static s => s.OriginalGraphic,
+        Multi m => m.OriginalGraphic,
+        Item item => item.Graphic,
+        _ => obj.Graphic
+    };
+
+    internal static ushort Drawn(GameObject obj) => obj switch
+    {
+        Item item => item.DisplayedGraphic,
+        Static s => StaticFilters.IsTree(s.OriginalGraphic, s.Graphic, out _) &&
+            ClassicUO.Configuration.ProfileManager.CurrentProfile?.TreeToStumps == true ? Constants.TREE_REPLACE_GRAPHIC : s.Graphic,
+        GameEffect effect when !effect.EcsEntity.IsNull => ClassicUO.Ecs.EcsRead.Get<ClassicUO.Ecs.EffectState>(effect.EcsEntity).AnimGraphic,
+        _ => obj.Graphic
+    };
+
+    internal static StaticVisualFacts For(GameObject obj) => For(Original(obj), Drawn(obj),
+        obj is GameEffect ? RenderContext.Effect : RenderContext.World);
+
+    internal static StaticVisualFacts For(ushort original, ushort drawn, RenderContext context = RenderContext.World) =>
+        Resolve(RenderFactResolver.Current, original, drawn, default, default, context);
+
+    internal static bool HasStaticFamily => RenderFactResolver.Current.Enabled &&
+        (Client.Game?.UO?.FileManager?.Pack?.RenderStaticsPresent ?? false);
+    internal static bool HasSeasonFamily => RenderFactResolver.Current.Enabled &&
+        (Client.Game?.UO?.FileManager?.Pack?.RenderSeasonsPresent ?? false);
+}

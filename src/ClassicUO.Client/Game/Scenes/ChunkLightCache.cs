@@ -58,10 +58,9 @@ namespace ClassicUO.Game.Scenes
             return true;
         }
 
-        internal bool DrawsNow(int row) => Kind[row] == 0
-            ? ((TileFlag)Flags[row] & TileFlag.LightSource) != 0 && LightEmitters.StaticDrawsNow(Graphic[row], LightId[row])
-            : ((TileFlag)Flags[row] & TileFlag.LightSource) != 0 && LightEmitters.ItemDrawsNow(LightId[row]) ||
-                Displayed[row] >= 0x3E02 && Displayed[row] <= 0x3E0B || Displayed[row] >= 0x3914 && Displayed[row] <= 0x3929;
+        internal bool DrawsNow(int row) => Resolve(row) is { } obj && LightEmitters.DrawsNow(obj, LightId[row],
+            ((TileFlag)Flags[row] & TileFlag.LightSource) != 0 || Kind[row] != 0 &&
+                (Displayed[row] >= 0x3E02 && Displayed[row] <= 0x3E0B || Displayed[row] >= 0x3914 && Displayed[row] <= 0x3929));
 
         internal bool Refresh(Chunk chunk, StaticTiles[] data)
         {
@@ -102,7 +101,7 @@ namespace ClassicUO.Game.Scenes
         {
             if (item.IsDestroyed || item.IsMulti || item.IsCorpse) return false;
             ushort g = item.Graphic, d = item.DisplayedGraphicOf(g);
-            return g < data.Length && (data[g].IsLight || d >= 0x3E02 && d <= 0x3E0B || d >= 0x3914 && d <= 0x3929);
+            return g < data.Length && LightEmitters.EnabledFor(item, data[g].IsLight || d >= 0x3E02 && d <= 0x3E0B || d >= 0x3914 && d <= 0x3929);
         }
 
         private bool Overflow()

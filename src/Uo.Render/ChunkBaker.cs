@@ -124,6 +124,7 @@ public sealed class BakeJob : Job
         for (int i = 0; i < 64; i++)
         {
             ushort tile = (ushort)(land[i].TileId & 0x3FFF);
+            if (Pack.StaticFacts is { } landFacts && !landFacts.LandVisible[tile]) continue;
             if (remap != null) tile = remap[tile];
             if (!TileDraw.Land(landData[tile].PackFlags)) continue; // the pack's draw flag (ClassicUO Land.AllowedToDraw)
             int z = land[i].Z;
@@ -158,6 +159,7 @@ public sealed class BakeJob : Job
         for (int j = 0; j < statics.Length; j++)
         {
             ref readonly var s = ref statics[j];
+            if (Pack.StaticFacts is { } staticFacts && !staticFacts.StaticVisible[s.Graphic]) continue;
             if (s.X >= 8 || s.Y >= 8) continue;
             int g = staticRemap != null ? staticRemap[s.Graphic] : s.Graphic;
             // the pack's draw flags (ClassicUO GameObject.CanBeDrawn). Baked as for a non-gargoyle player: the host shows
@@ -247,7 +249,7 @@ public sealed class BakeJob : Job
                 uint light = SpriteInstance.StaticTileBits(tx, ty);
                 bool translucent = bakeTranslucent && (staticData[g].Flags & TileFlags.Translucent) != 0;
                 if (translucent) light |= 255u - TranslucentAlpha;
-                Emit(x, y, sp, sp.Page, hueRow, flags | SpriteInstance.FlagZTest, depth, light, ZInfo(g, s.Z, staticData, land[cell].Z, geo));
+                Emit(x, y, sp, sp.Page, hueRow, flags | SpriteInstance.FlagZTest, depth, light, ZInfo(g, s.Z, staticData, land[cell].Z, geo, s.Graphic));
                 Keys[Count - 1] = ObjectKey(cell, true, s.Z, s.Graphic);
                 if (translucent) AddTranslucent(Count - 1);
                 Bounds(x, y, x + sp.W, y + sp.H);
@@ -273,7 +275,7 @@ public sealed class BakeJob : Job
     /// Static._canBeTransparent (Static.Create) as <see cref="SpriteInstance.ZCotCapable"/>. <paramref name="landZ"/>: the
     /// tile's land z (clip-2 <see cref="SpriteInstance.ZGeoBuried"/>). <paramref name="geo"/>: add the clip-2 shape bits
     /// (<see cref="PackSet.BakeGeo"/>); off, the bits are the key model's alone.</summary>
-    public static uint ZInfo(int g, int z, StaticTileData[] staticData, int landZ, bool geo)
+    public static uint ZInfo(int g, int z, StaticTileData[] staticData, int landZ, bool geo, int original = -1)
     {
         ref readonly var d = ref staticData[g];
         ulong f = d.Flags;
@@ -282,6 +284,8 @@ public sealed class BakeJob : Job
             || d.Height == 5 && surface && !background;
         var noCot = Pack?.StaticNoCot;
         bool exempt = (f & TileFlags.Foliage) != 0 || noCot != null && g < noCot.Length && noCot[g];
+        byte cot = original >= 0 && Pack?.StaticFacts is { } facts ? facts.Cot[original] : (byte)0;
+        if (cot != 0) exempt = cot == 1;
         uint bits = (roof ? SpriteInstance.ZRoof : 0) | (cotCapable ? SpriteInstance.ZCotCapable : 0) | (exempt ? SpriteInstance.ZNoCot : 0);
         if (geo)
         {

@@ -1,4 +1,4 @@
-﻿// SPDX-License-Identifier: BSD-2-Clause
+// SPDX-License-Identifier: BSD-2-Clause
 
 using ClassicUO.Assets;
 using ClassicUO.Configuration;
@@ -490,13 +490,16 @@ namespace ClassicUO.Game.Scenes
 
         internal void TruncateLights(int count) => _frameLights.Truncate(count);
 
-        public void AddLight(GameObject obj, GameObject lightObject, int x, int y)
+        public void AddLight(GameObject obj, GameObject lightObject, int x, int y) => AddLightWithMetadata(obj, lightObject, x, y, null);
+        internal void AddEffectLight(GameEffect effect, GameObject source, int x, int y) => AddLightWithMetadata(source, source, x, y, effect);
+
+        private void AddLightWithMetadata(GameObject obj, GameObject lightObject, int x, int y, GameEffect emitter)
         {
 #if CUO_DEVTOOLS
             if (!_chunkLightShadow) _legacyItemCheck?.NoteLightRequest(obj, lightObject, x, y);
             if (LightSlotDiag.Armed && !_chunkLightShadow)
             {
-                byte outcome = AddLightCore(obj, lightObject, x, y);
+                byte outcome = AddLightCoreWithMetadata(obj, lightObject, x, y, emitter);
 
                 if (outcome != 1)
                 {
@@ -506,7 +509,7 @@ namespace ClassicUO.Game.Scenes
                 return;
             }
 #endif
-            AddLightCore(obj, lightObject, x, y);
+            AddLightCoreWithMetadata(obj, lightObject, x, y, emitter);
         }
 
         // chunk_lights: the visible world in the light list's coordinates (the walk's rectangle without its tile of slack) and
@@ -535,7 +538,8 @@ namespace ClassicUO.Game.Scenes
 
         // 0 added, 1 lights off, 3 hidden by an object above, 4 light index out of range, 5 its halo
         // cannot reach the view (view_margin), 6 past light_range's range (LightSlotDiag)
-        private byte AddLightCore(GameObject obj, GameObject lightObject, int x, int y)
+        private byte AddLightCore(GameObject obj, GameObject lightObject, int x, int y) => AddLightCoreWithMetadata(obj, lightObject, x, y, null);
+        private byte AddLightCoreWithMetadata(GameObject obj, GameObject lightObject, int x, int y, GameEffect emitter)
         {
             if (
                 !UseLights && !UseAltLights
@@ -545,6 +549,8 @@ namespace ClassicUO.Game.Scenes
                 return 1;
             }
 
+            GameObject visualEmitter = emitter ?? lightObject;
+            if (!LightEmitters.EnabledFor(visualEmitter, true)) return 4;
             bool canBeAdded = true;
 
             int testX = obj.X + 1;
@@ -662,12 +668,15 @@ namespace ClassicUO.Game.Scenes
                         light.ID = shape;
                     }
 
-                    if (LightColors.GetHue(graphic, out ushort color, out bool ishue))
+                    if (LightColors.LegacyGetHue(graphic, out ushort color, out bool ishue, !StaticRenderFacts.HasStaticFamily))
                     {
                         light.Color = color;
                         light.IsHue = ishue;
                     }
                 }
+
+                if (!StaticLightAdapter.Apply(visualEmitter, ProfileManager.CurrentProfile.UseColoredLights,
+                    ref light.ID, ref light.Color, ref light.IsHue, ref x, ref y)) return 4;
 
                 if (light.ID >= LightsLoader.MAX_LIGHTS_DATA_INDEX_COUNT)
                 {
@@ -682,6 +691,7 @@ namespace ClassicUO.Game.Scenes
                 light.DrawX = x;
                 light.DrawY = y;
                 light.Source = obj;
+                light.Facts = StaticRenderFacts.For(visualEmitter);
 #if CUO_DEVTOOLS
                 light.SourceLife = obj.Incarnation;
 #endif
@@ -740,6 +750,7 @@ namespace ClassicUO.Game.Scenes
 
         private void FillGameObjectList<TSubmission>(UltimaBatcher2D batcher = null, bool legacyFallback = false) where TSubmission : struct
         {
+            RefreshStaticMetadata();
 #if CUO_DEVTOOLS
             if (DeviceFixture.Active)
             {

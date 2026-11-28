@@ -48,9 +48,12 @@ namespace ClassicUO.Game.Scenes
         // Season statics baked by the world pass (WorldRenderer.SetStaticRemap): a meshed static
         // whose season graphic is baked needs no per-frame capture, so the walk can skip it like any other.
         private static ushort[] _gpuStaticRemap;
+        private static Uo.Render.StaticBakeFacts _gpuStaticFacts;
         private Uo.Render.WorldRenderer _gpuRemapWorld;
         private Uo.Render.PackSet _gpuRemapPack; // a facet change keeps the world pass but swaps its pack
         private Managers.Season _gpuRemapSeason;
+        private object _gpuMetadataIdentity;
+        private bool _gpuMetadataEnabled;
 
         private void GpuUpdateStaticSeason(GpuWorldRenderer gpu)
         {
@@ -61,11 +64,15 @@ namespace ClassicUO.Game.Scenes
                 return;
             }
 
-            if (world == _gpuRemapWorld && world.Pack == _gpuRemapPack && _world.Season == _gpuRemapSeason)
+            var resolver = Data.RenderFactResolver.Current;
+            if (world == _gpuRemapWorld && world.Pack == _gpuRemapPack && _world.Season == _gpuRemapSeason
+                && ReferenceEquals(_gpuMetadataIdentity, resolver.Identity) && _gpuMetadataEnabled == resolver.Enabled)
             {
                 return;
             }
 
+            _gpuMetadataIdentity = resolver.Identity;
+            _gpuMetadataEnabled = resolver.Enabled;
             _gpuRemapWorld = world;
             _gpuRemapPack = world.Pack;
             _gpuRemapSeason = _world.Season;
@@ -94,11 +101,14 @@ namespace ClassicUO.Game.Scenes
             _gpuStaticRemap = remap;
             _gpuMaskGeneration++;
 
-            if (remap != null || world.Pack.StaticRemap != null)
-            {
-                Log.Trace($"GPU world renderer: {(remap != null ? _world.Season.ToString() : "no")} static season graphics in the bake, rebaking");
-                world.SetStaticRemap(remap);
-            }
+            if (world.Pack.StaticNoCot is { } noCot)
+                for (int g = 0; g < noCot.Length && g <= ushort.MaxValue; g++)
+                    noCot[g] = Data.StaticFilters.IsTree((ushort)g, out _);
+            world.Pack.StaticFacts = Data.StaticRenderFacts.HasStaticFamily || Data.StaticRenderFacts.HasSeasonFamily
+                ? StaticBakeInputs.Build(_world.Season, Client.Game.UO.FileManager.TileData.StaticData) : null;
+            _gpuStaticFacts = world.Pack.StaticFacts;
+            // Land inputs were staged by ApplyBakeInputs; publish one bake invalidation for the entire transition.
+            world.SetStaticRemap(remap);
         }
 
         // The graphic of a static's baked sprite (its season graphic when the bake has it).
@@ -114,7 +124,7 @@ namespace ClassicUO.Game.Scenes
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private static bool GpuBakeOmits(Static st)
         {
-            return BakeOmits(Client.Game.UO.FileManager.TileData.StaticData, GpuBakedGraphic(st));
+            return (_gpuStaticFacts != null && !_gpuStaticFacts.StaticVisible[st.OriginalGraphic]) || BakeOmits(Client.Game.UO.FileManager.TileData.StaticData, GpuBakedGraphic(st));
         }
 
         // The baker cannot encode spectral hue. Unmeshed translucent bodies belong to
@@ -351,7 +361,7 @@ namespace ClassicUO.Game.Scenes
                 return 5;
             }
 
-            if (data.IsLight)
+            if (LightEmitters.Static(st))
             {
                 return 6;
             }

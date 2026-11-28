@@ -4,6 +4,9 @@ using System;
 using System.Runtime.CompilerServices;
 using ClassicUO.Assets;
 using ClassicUO.Configuration;
+using ClassicUO.Game.Data;
+using ClassicUO.Game.GameObjects;
+using Uo.Pack;
 
 namespace ClassicUO.Game.Scenes
 {
@@ -20,6 +23,8 @@ namespace ClassicUO.Game.Scenes
     internal static class LightEmitters
     {
         private static bool[] _static;
+        private static object _metadataIdentity;
+        private static bool _metadataEnabled;
         internal static uint Epoch { get; private set; }
         internal static void InvalidateRows() => Epoch++;
 
@@ -29,6 +34,13 @@ namespace ClassicUO.Game.Scenes
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static bool Static(ushort graphic)
         {
+            var resolver = RenderFactResolver.Current;
+            if (!ReferenceEquals(_metadataIdentity, resolver.Identity) || _metadataEnabled != resolver.Enabled)
+            {
+                _metadataIdentity = resolver.Identity;
+                _metadataEnabled = resolver.Enabled;
+                _static = null;
+            }
             bool[] t = OverrideForTests ?? _static ?? Build();
 
             return graphic < t.Length && t[graphic];
@@ -71,6 +83,8 @@ namespace ClassicUO.Game.Scenes
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static int ShapeOf(ushort graphic, int index, bool colored)
         {
+            var facts = StaticRenderFacts.For(graphic, graphic);
+            if (facts.Has(StaticVisualFields.LightShape)) return facts.LightShape;
             if (ForcedLight2(graphic))
             {
                 return 2;
@@ -117,7 +131,9 @@ namespace ClassicUO.Game.Scenes
 
             for (int g = 0; g < data.Length; g++)
             {
-                t[g] = data[g].IsLight && StaticEmits((ushort)g, data[g].Layer, hasShape);
+                var facts = StaticRenderFacts.For((ushort)g, (ushort)g);
+                t[g] = (facts.Has(StaticVisualFields.LightEnabled) ? facts.LightEnabled : data[g].IsLight)
+                    && StaticEmits((ushort)g, data[g].Layer, hasShape);
             }
 
             return t;
@@ -128,6 +144,35 @@ namespace ClassicUO.Game.Scenes
         {
             _static = null;
             InvalidateRows();
+        }
+
+        internal static bool EnabledFor(GameObject obj, bool canonical)
+        {
+            var facts = StaticRenderFacts.For(obj);
+            bool result = facts.Has(StaticVisualFields.LightEnabled) ? facts.LightEnabled : canonical;
+#if CUO_DEVTOOLS
+            global::ClassicUO.Rendering.Diagnostics.RenderStaticMetadataCheck.ObserveEmitterEnabled(obj, canonical, result);
+#endif
+            return result;
+        }
+
+        internal static bool Static(GameObject obj)
+        {
+            var facts = StaticRenderFacts.For(obj);
+            if (!facts.Has(StaticVisualFields.LightEnabled) && !facts.Has(StaticVisualFields.LightShape)) return Static(obj.Graphic);
+            var data = Client.Game?.UO?.FileManager?.TileData?.StaticData;
+            if (data == null || obj.Graphic >= data.Length) return false;
+            bool enabled = facts.Has(StaticVisualFields.LightEnabled) ? facts.LightEnabled : data[obj.Graphic].IsLight;
+            return enabled && (facts.Has(StaticVisualFields.LightShape) ? HasShape(facts.LightShape) :
+                StaticEmits(obj.Graphic, data[obj.Graphic].Layer, _hasShape));
+        }
+
+        internal static bool DrawsNow(GameObject obj, int index, bool canonical)
+        {
+            var facts = StaticRenderFacts.For(obj);
+            if (!(facts.Has(StaticVisualFields.LightEnabled) ? facts.LightEnabled : canonical)) return false;
+            int shape = facts.Has(StaticVisualFields.LightShape) ? facts.LightShape : ShapeOf(obj.Graphic, index, ColoredNow);
+            return HasShape(shape);
         }
     }
 }

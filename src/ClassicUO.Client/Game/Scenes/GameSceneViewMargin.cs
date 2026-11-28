@@ -120,7 +120,7 @@ namespace ClassicUO.Game.Scenes
 
             ref StaticTiles data = ref staticData[obj.Graphic];
 
-            if (!data.IsLight || !LightEmitters.StaticDrawsNow(obj.Graphic, data.Layer) || !EdgeVisible(obj, ref data))
+            if (!LightEmitters.DrawsNow(obj, data.Layer, data.IsLight) || !EdgeVisible(obj, ref data))
             {
                 return false;
             }
@@ -152,7 +152,7 @@ namespace ClassicUO.Game.Scenes
 
             ref StaticTiles data = ref staticData[graphic];
 
-            if (!(data.IsLight && LightEmitters.ItemDrawsNow(item.LightID) || displayed >= 0x3E02 && displayed <= 0x3E0B || displayed >= 0x3914 && displayed <= 0x3929))
+            if (!(LightEmitters.DrawsNow(item, item.LightID, data.IsLight || displayed >= 0x3E02 && displayed <= 0x3E0B || displayed >= 0x3914 && displayed <= 0x3929)))
             {
                 return false;
             }

@@ -1,4 +1,4 @@
-﻿// SPDX-License-Identifier: BSD-2-Clause
+// SPDX-License-Identifier: BSD-2-Clause
 
 using ClassicUO.Game.Data;
 using ClassicUO.Game.Managers;
@@ -27,6 +27,7 @@ namespace ClassicUO.Game.GameObjects
         //    }
         //);
         private ushort _originalGraphic;
+        internal ushort OriginalGraphic => _originalGraphic;
 
 
         public string Name => ItemData.Name;
@@ -82,8 +83,11 @@ namespace ClassicUO.Game.GameObjects
         private void UpdateGraphicBySeason(bool playerIsGargoyle)
         {
             Graphic = SeasonManager.GetSeasonGraphic(World.Season, _originalGraphic);
+            if (Client.Game?.UO?.FileManager?.TileData?.StaticData is { } data && Graphic < data.Length)
+                _canBeTransparent = StaticRenderFacts.CanBeTransparent(in data[Graphic]) ? 1 : 0;
             AllowedToDraw = CanBeDrawn(Graphic, playerIsGargoyle); // the swapped graphic's draw flags, like Static.UpdateGraphicBySeason
-            IsVegetation = StaticFilters.IsVegetation(Graphic);
+            AllowedToDraw &= SeasonManager.IsVisible(Uo.Pack.GraphicKind.Static, _originalGraphic, World.Season, true);
+            IsVegetation = StaticFilters.IsVegetation(_originalGraphic, Graphic);
 
             if (TileChunk != null || PendingBlock >= 0)
             {
