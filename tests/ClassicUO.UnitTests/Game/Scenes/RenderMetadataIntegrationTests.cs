@@ -3,10 +3,14 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using ClassicUO.Assets;
 using ClassicUO.Configuration;
+using ClassicUO.Ecs;
+using ClassicUO.Game;
 using ClassicUO.Game.Data;
 using ClassicUO.Game.Map;
+using ClassicUO.Renderer;
 using ClassicUO.UnitTests.TestSupport;
 using Uo.Pack;
+using Uo.Render;
 using Xunit;
 
 namespace ClassicUO.UnitTests.Game.Scenes;
@@ -14,6 +18,74 @@ namespace ClassicUO.UnitTests.Game.Scenes;
 [Collection(nameof(DepthModelSwitchCollection))]
 public unsafe class RenderMetadataIntegrationTests
 {
+    public static IEnumerable<object[]> ShadowMatrix()
+    {
+        foreach (int switches in Enumerable.Range(0, 16))
+        foreach (string caster in new[] { "absent", "silhouette", "never" })
+            yield return [switches, caster];
+    }
+
+    [Theory]
+    [MemberData(nameof(ShadowMatrix))]
+    public void Combined_switches_emit_expected_cropped_shadow_sources(int switches, string caster)
+    {
+        var prior = Settings.GlobalSettings;
+        try
+        {
+            var settings = new Settings();
+            GraphicsTiers.Apply(settings, QualityTier.High);
+            settings.RenderMetadata = (switches & 1) != 0;
+            settings.RenderGroupMetadata = (switches & 2) != 0;
+            settings.RenderAnimationPhase = (switches & 4) != 0;
+            settings.GpuShadowSourceParity = (switches & 8) != 0;
+            Settings.GlobalSettings = settings;
+            var metadata = caster == "absent" ? RenderMetadata.Empty : new RenderMetadata([], new RenderPoses([
+                new(200, PoseKind.Live, null, null, null, 0, null, new(PoseVisualFields.ShadowCaster, 0)
+                { ShadowCaster = caster == "never" ? StaticShadowCaster.Never : StaticShadowCaster.ClassicSilhouette })
+            ], RenderProfiles.Empty));
+            var bodies = new AnimBodyEntry[201];
+            bodies[200] = new() { ActionCount = 1, AliasBody = AnimConst.NoBody, CorpseBody = AnimConst.NoBody };
+            var dirs = new AnimDirEntry[8];
+            for (int i = 0; i < dirs.Length; i++) dirs[i].FrameCount = 1;
+            AnimFrameEntry[] frames = [new() { Sprite = new() {
+                Page = 1, X = 100, Y = 200, OrigW = 9, OrigH = 11, TrimX = 1, TrimY = 3, W = 7, H = 5 } }];
+            var anims = new AnimationsLoader(new UOFileManager(default, Path.GetTempPath(), null));
+            anims.SetTablesForTests(bodies, dirs, frames);
+            var tables = new GpuSpriteTables([], frames, null, 3000, 10, false);
+            var entity = ClassicUO.UnitTests.Ecs.DynamicSpriteTests.MobileCase(new WorldMirror(), "plain");
+            ref var state = ref entity.GetComponent<AnimationState>();
+            state.Body = 200; state.Group = 0; state.Frame = 0; state.Dir = 0;
+            state.Flags = AnimStateFlags.Visible | AnimStateFlags.Shadow;
+            var extract = new MobileSpriteExtract(anims) { PoseResolverForTests = new(metadata, settings.RenderMetadata) };
+            extract.Begin(in tables, 0, 0);
+            extract.Select(entity, 600, 400, 812.25f);
+            var selected = extract.Selected.ToArray();
+            extract.Begin(in tables, 0, 0);
+            extract.Emit(entity, 600, 400, 812.25f);
+            var shadows = extract.Instances.ToArray().Where(s => s.Mode == HueMode.Shadow).ToArray();
+            if (settings.RenderMetadata && caster == "never")
+            {
+                Assert.Empty(shadows);
+                Assert.NotEmpty(extract.Instances.ToArray());
+                return;
+            }
+            var shadow = Assert.Single(shadows);
+            var source = Assert.Single(selected.Where(s => (int)s.Hue.Y == ShaderHueTranslator.SHADER_SHADOW));
+            Assert.Equal(0, source.SrcY); Assert.Equal(11, source.SrcH);
+            bool parity = settings.GpuShadowSourceParity;
+            Assert.Equal(source.X + (parity ? 0 : 2), shadow.X);
+            Assert.Equal(source.Y + (parity ? 0 : 4), shadow.Y);
+            Assert.Equal(parity ? 9 : 7, shadow.Width);
+            Assert.Equal(parity ? 11 : 5, shadow.Height);
+            Assert.Equal(11U, shadow.PageHue & 0xFFFF);
+            Assert.Equal(parity ? 0x5007U : 0U, shadow.PageHue >> 16);
+            Assert.Equal(parity ? 1U << 24 : 0U, shadow.Corners);
+            Assert.Equal(0x200U | (parity ? 3U << 20 : 0U), shadow.Light);
+            Assert.Equal(100U | 200U << 16, shadow.Uv);
+        }
+        finally { Settings.GlobalSettings = prior; }
+    }
+
     public static IEnumerable<object[]> Matrix()
     {
         foreach (int schema in new[] { 1, 2, 3 })
