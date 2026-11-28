@@ -429,7 +429,7 @@ namespace ClassicUO.Game
                             string rider = "";
                             if (mi != null)
                             {
-                                ushort mb = mi.GetGraphicForAnimation();
+                                ushort mb = mi.GetVisualGraphicForAnimation();
                                 var seat = Client.Game.UO.Animations.GetMountSeat(mb);
                                 string ecsOff = me.HasComponent<ClassicUO.Ecs.AnimationState>() ? me.GetComponent<ClassicUO.Ecs.AnimationState>().MountOffsetY.ToString() : "-";
                                 rider = $", mount item 0x{mi.Graphic:X4} body {mb} table {AnimationRules.MountOffsetY(mi.Graphic)} shift {seat.Value}{(seat.Absolute ? " absolute" : "")} rider offset {AnimationRules.MountOffsetY(mi.Graphic, seat)} (ecs {ecsOff})";
