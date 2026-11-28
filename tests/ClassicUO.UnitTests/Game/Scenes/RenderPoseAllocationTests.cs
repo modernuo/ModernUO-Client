@@ -2,6 +2,7 @@ using System;
 using ClassicUO.Ecs;
 using ClassicUO.Game;
 using ClassicUO.Game.Data;
+using ClassicUO.UnitTests.TestSupport;
 using Uo.Pack;
 using Xunit;
 
@@ -34,16 +35,11 @@ public class RenderPoseAllocationTests
         for (int i = 0; i < 100; i++) { extract.Begin(in tables, 0, 0); extract.Select(entity, 600, 400, 812.25f);
                 foreach (ref readonly var record in extract.Selected) LegacySpriteResolve.Resolve(atlas, in record, out _);
                 extract.Begin(in tables, 0, 0); cache.SelectGen++; extract.Emit(entity, 600, 400, 812.25f, cache); }
-        long best = long.MaxValue;
-        for (int attempt = 0; attempt < 40 && best != 0; attempt++)
+        AllocationAssert.Zero(() =>
         {
-            if (attempt != 0) System.Threading.Thread.Sleep(50);
-            long before = GC.GetAllocatedBytesForCurrentThread();
             for (int i = 0; i < 20; i++) { extract.Begin(in tables, 0, 0); extract.Select(entity, 600, 400, 812.25f);
                 foreach (ref readonly var record in extract.Selected) LegacySpriteResolve.Resolve(atlas, in record, out _);
                 extract.Begin(in tables, 0, 0); cache.SelectGen++; extract.Emit(entity, 600, 400, 812.25f, cache); }
-            best = Math.Min(best, GC.GetAllocatedBytesForCurrentThread() - before);
-        }
-        Assert.Equal(0, best);
+        });
     }
 }
