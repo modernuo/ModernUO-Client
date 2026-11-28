@@ -131,7 +131,9 @@ namespace ClassicUO.Game
                     return false;
                 }
 
-                d.Source = new Rectangle(fr.UV.X, fr.UV.Y + s.SrcY, fr.UV.Width, s.SrcH);
+                int width = s.SrcW == 0 ? fr.UV.Width : s.SrcW;
+                d.Source = new Rectangle(fr.UV.X + s.SrcX, fr.UV.Y + s.SrcY, width, s.SrcH);
+                d.Position.X += s.Flipped ? fr.UV.Width - s.SrcX - width : s.SrcX;
                 d.Mode = SpriteCaptureMode.Normal;
             }
 

@@ -3,10 +3,12 @@
 using System;
 using ClassicUO.Assets;
 using ClassicUO.Ecs;
+using ClassicUO.Game.Data;
 using ClassicUO.Renderer;
 using Microsoft.Xna.Framework;
 using Uo.Pack;
 using Uo.Render;
+using Uo.Buffers;
 using EcsEntity = Friflo.Engine.ECS.Entity;
 
 namespace ClassicUO.Game
@@ -28,6 +30,55 @@ namespace ClassicUO.Game
 
     internal sealed class MobileSpriteExtract
     {
+        internal RenderFactResolver? PoseResolverForTests { get; set; }
+        private RenderFactResolver _poseResolver;
+        private byte _poseFacing;
+        private PoseKind _poseKind;
+        private int _poseBaseX, _poseBaseY;
+        private bool _poseSeat, _poseGeometryUsed, _capturePoseRecords;
+
+        private void StorePosePick(MobileFrameCache cache, int baseX, int baseY, bool legacy, bool empty = false)
+        {
+            ref var look = ref (legacy ? ref cache.LegacyPosePick : ref cache.EmitPosePick);
+            look.Valid = !_poseResolver.Metadata.Poses.Records.IsEmpty;
+            look.Authored = _poseGeometryUsed;
+            look.Owner = _poseResolver.Identity;
+            int count = look.Valid && !empty ? _selCount : 0;
+            look.Count = count;
+            if (count > (look.Records?.Length ?? 0))
+            {
+                var next = BufferPool.RentShared<DynamicSprite>(count);
+                if (look.Records != null) BufferPool.ReturnShared(look.Records);
+                look.Records = next;
+            }
+            for (int i = 0; i < count; i++)
+            {
+                var record = _sel[i];
+                record.X -= baseX; record.Y -= baseY;
+                look.Records[i] = record;
+            }
+            cache.ActivatePosePick(legacy);
+        }
+
+        private bool PoseCacheMatches(MobileFrameCache cache, bool legacy, in EcsRow data)
+        {
+            bool authored = legacy ? cache.LegacyPoseAuthored : cache.EmitPoseAuthored;
+            if (!authored && !_poseResolver.Enabled) return true;
+            if (ReferenceEquals(legacy ? cache.LegacyPoseOwner : cache.EmitPoseOwner, _poseResolver.Identity))
+                return authored == (_poseResolver.Enabled && (legacy ? cache.LegacyPoseHasFacts : cache.EmitPoseHasFacts));
+            // Potential facts cached for the old owner cannot describe the replacement owner's look.
+            return !authored && !MobilePose.HasGeometry(_anims, in _poseResolver,
+                in data.Get<AnimationState>(), in data.Get<EquipmentSlots>());
+        }
+
+        private bool PoseHasFacts(in EcsRow data)
+        {
+            if (_poseResolver.Enabled) return _poseGeometryUsed;
+            // Hold matching concerns the recorded look, even after selection moves to a different action.
+            var enabled = new RenderFactResolver(_poseResolver.Metadata, true);
+            return MobilePose.HasGeometry(_anims, in enabled, in data.Get<AnimationState>(), in data.Get<EquipmentSlots>());
+        }
+
         private const int RANK_MOBILE = 7;
         private const int MAX_STRIPS = 512;
 
@@ -127,6 +178,7 @@ namespace ClassicUO.Game
         private void BeginCore(int offsetX, int offsetY)
         {
             _atlas = null;
+            _poseResolver = PoseResolverForTests ?? RenderFactResolver.Current;
             _geo = Scenes.DepthModel.On;
             _strip = Scenes.MobileStripOrder.On;
             _submerged = false;
@@ -178,7 +230,7 @@ namespace ClassicUO.Game
             _submerged = cache != null && cache.Submerged;
             _wall = cache?.Wall ?? Scenes.MobileWallOrder.Scan.Empty;
             ref readonly var rs = ref data.Get<MobileRenderState>();
-            bool previous = cache != null && cache.LegacyValid && cache.LegacyCount != 0
+            bool previous = cache != null && cache.LegacyValid && PoseCacheMatches(cache, true, in data) && cache.LegacyCount != 0
                 && ReferenceEquals(cache.LegacySource, atlas)
                 && cache.LegacyAtlasEpoch == ClassicUO.Renderer.Animations.Animations.AtlasEpoch;
             if (previous && cache.LegacySelectGen == cache.SelectGen && cache.LegacyAlpha == rs.Alpha
@@ -252,10 +304,17 @@ namespace ClassicUO.Game
             _renderMetadataSerial = data.Get<Serial>().Value;
 #endif
             _fiX = _fiY = _fiW = _fiH = 0;
+            _poseResolver = PoseResolverForTests ?? _poseResolver;
+            _poseFacing = s.Facing;
+            _poseKind = (s.Flags & AnimStateFlags.CharSitting) != 0 ? PoseKind.Seated : PoseKind.Live;
+            _poseSeat = false;
+            _poseGeometryUsed = MobilePose.HasGeometry(_anims, in _poseResolver, in s, in eq);
             ushort bodyHue = data.Get<Hue>().Value;
 
             int drawX = posX + rs.OffsetX + 22;
             int drawY = posY - 3 + rs.OffsetY + 22;
+            _poseBaseX = drawX;
+            _poseBaseY = drawY;
             // clip-2: one composite anchor for every layer, taken before the mount's seat offset moves the rider and its
             // equipment, so mount, rider and equipment get the same geometric depth (depth_model)
             _geoAnchorX = drawX;
@@ -318,7 +377,10 @@ namespace ClassicUO.Game
                 }
 
                 Layer(s.MountBody, s.MountGroup, s.Dir, frame, false, false, drawX, drawY, mirror, alpha, depth, mountOffset, over, eq.MountHue, true, true, false, 0, charSitting, 0);
-                drawY += mountOffset;
+                var rider = MobilePose.RiderOrigin(_anims, in _poseResolver, in s, new RenderPoint(drawX, drawY), out _poseSeat);
+                _poseGeometryUsed |= _poseSeat;
+                drawX = rider.X;
+                drawY = rider.Y;
             }
             else if ((s.Flags & AnimStateFlags.Sitting) != 0)
             {
@@ -470,6 +532,40 @@ namespace ClassicUO.Game
             uint lightItem
         )
         {
+#if CUO_DEVTOOLS
+            global::ClassicUO.Rendering.Diagnostics.RenderPoseCheck.BeginLayer(_measure);
+#endif
+            LayerCore(id, group, dir, frameIndex, isEquip, isShadow, x, y, mirror, alpha, depth, mountOffset,
+                overrideHue, layerHue, isMount, isItem, itemPartial, convColor, charSitting, lightItem);
+#if CUO_DEVTOOLS
+            global::ClassicUO.Rendering.Diagnostics.RenderPoseCheck.EndLayer(_anims, in _poseResolver, id, group, dir, frameIndex, isEquip, isShadow, x, y, mirror, depth, mountOffset, charSitting, _poseFacing, _poseKind, _geoAnchorY, _strip, _submerged, _wall.Count != 0, _atlas);
+#endif
+        }
+
+        private void LayerCore
+        (
+            ushort id,
+            byte group,
+            byte dir,
+            byte frameIndex,
+            bool isEquip,
+            bool isShadow,
+            int x,
+            int y,
+            bool mirror,
+            float alpha,
+            float depth,
+            int mountOffset,
+            ushort overrideHue,
+            ushort layerHue,
+            bool isMount,
+            bool isItem,
+            bool itemPartial,
+            ushort convColor,
+            bool charSitting,
+            uint lightItem
+        )
+        {
             if (id >= _anims.BodyCount || !TryGetFrames(id, group, dir, isEquip, out uint first, out int count, out ushort hueFromFile))
             {
                 return;
@@ -495,6 +591,10 @@ namespace ClassicUO.Game
                 return;
             }
 
+            var facts = MobilePose.Facts(_anims, in _poseResolver, id, group, _poseFacing, _poseKind, frameIndex);
+            _poseGeometryUsed |= (facts.Fields & (PoseVisualFields.Ground | PoseVisualFields.SliceProfile | PoseVisualFields.Invisible)) != 0;
+            if ((facts.Fields & PoseVisualFields.Invisible) != 0 && facts.Invisible) return;
+
             if (_atlas != null)
             {
                 Span<SpriteInfo> atlasFrames = _atlas.Frames(id, group, dir, isEquip, false);
@@ -511,8 +611,9 @@ namespace ClassicUO.Game
             }
 
             int anchorX = x, anchorY = y;
-            x -= mirror ? w - fe.CenterX : fe.CenterX;
-            y -= h + fe.CenterY;
+            var top = RenderProfileGeometry.TopLeft(in fe, new RenderPoint(x, y), mirror, in facts);
+            x = top.X;
+            y = top.Y;
 
             if (_measure)
             {
@@ -551,8 +652,9 @@ namespace ClassicUO.Game
             if (!isShadow)
             {
                 // MobileView.DrawInternal: the frame's bounds relative to the body anchor, and the drawn item's light
-                int xx = mirror ? -(w - fe.CenterX) : -fe.CenterX;
-                int yy = -(h + fe.CenterY + 3);
+                bool moved = _poseSeat || (facts.Fields & PoseVisualFields.Ground) != 0;
+                int xx = moved ? x - _poseBaseX : mirror ? -(w - fe.CenterX) : -fe.CenterX;
+                int yy = moved ? y - _poseBaseY - 3 : -(h + fe.CenterY + 3);
                 _fiX = Math.Min(_fiX, xx);
                 _fiY = Math.Min(_fiY, yy);
                 _fiW = Math.Max(_fiW, xx + w);
@@ -598,6 +700,22 @@ namespace ClassicUO.Game
                 Vector3 mod = SitDeform.Mod(ref _sitRows, y, h, isItem, _human);
                 Write(index, x, y, 0, h, hueVec, mirror, depth, 1, 0f, true, mod);
 
+                return;
+            }
+
+            if ((facts.Fields & PoseVisualFields.SliceProfile) != 0)
+            {
+                var profile = _poseResolver.Metadata.Poses.Profiles.Find(facts.SliceProfile);
+                foreach (var authored in profile.Slices)
+                {
+                    var slice = RenderProfileGeometry.SourceSlice(authored, w,
+                        (facts.Mirrored & PoseVisualFields.SliceProfile) != 0, mirror);
+                    float add = StripAdd(authored.DepthOffset100 <= 0 ? 0 : 1,
+                        x + (mirror ? w - slice.Right : slice.Left), slice.Right - slice.Left, depth,
+                        RenderProfileGeometry.DepthAdd(in slice));
+                    Write(index, x, y + slice.Top, slice.Top, slice.Bottom - slice.Top, hueVec, mirror, depth, 1, add,
+                        srcX: slice.Left, srcW: slice.Right - slice.Left);
+                }
                 return;
             }
 
@@ -768,7 +886,7 @@ namespace ClassicUO.Game
         // T7b: the record of that draw (select), resolved at once to instances unless only selecting. The selection fields
         // (_selBody…) are the current Layer's.
         private void Write(uint index, int px, int py, int srcY, int srcH, Vector3 hue, bool flip, float baseDepth, byte kind, float add,
-            bool sitted = false, Vector3 sitMod = default)
+            bool sitted = false, Vector3 sitMod = default, int srcX = 0, int srcW = 0)
         {
             var sprite = new DynamicSprite
             {
@@ -784,12 +902,17 @@ namespace ClassicUO.Game
                 Y = py,
                 SrcY = srcY,
                 SrcH = srcH,
+                SrcX = srcX,
+                SrcW = srcW,
                 Hue = hue,
                 Depth = DepthOf(baseDepth, kind, add),
                 ObjX = _objX,
                 SitMod = sitMod
             };
 
+#if CUO_DEVTOOLS
+            global::ClassicUO.Rendering.Diagnostics.RenderPoseCheck.Record(in sprite);
+#endif
             // clip-2: only with depth_model on, so the default path's records and instances stay as before the switch existed
             if (_geo)
             {
@@ -799,7 +922,7 @@ namespace ClassicUO.Game
                 sprite.Geo = true;
             }
 
-            if (_selectOnly)
+            if (_selectOnly || _capturePoseRecords)
             {
                 if (_selCount >= _sel.Length)
                 {
@@ -812,7 +935,7 @@ namespace ClassicUO.Game
                 _selAdd[_selCount] = add;
                 _sel[_selCount++] = sprite;
 
-                return;
+                if (_selectOnly) return;
             }
 
             int before = _count;
@@ -934,7 +1057,7 @@ namespace ClassicUO.Game
             ushort bodyHue = data.Get<Hue>().Value;
             int baseX = posX + rs.OffsetX, baseY = posY + rs.OffsetY;
 
-            if (cache.EmitValid && cache.EmitSelectGen == cache.SelectGen && cache.Alpha == rs.Alpha && cache.OverrideHue == rs.OverrideHue &&
+            if (cache.EmitValid && PoseCacheMatches(cache, false, in data) && cache.EmitSelectGen == cache.SelectGen && cache.Alpha == rs.Alpha && cache.OverrideHue == rs.OverrideHue &&
                 cache.BodyHue == bodyHue && ReferenceEquals(cache.Pack, _pack) && cache.Geo == _geo && cache.Strip == _strip && cache.ShadowSourceParity == GpuShadowSource.On
 #if CUO_DEVTOOLS
                 && !Scenes.ClipDump.Active // clip-1: the dump reads the layers as Layer draws them
@@ -988,6 +1111,9 @@ namespace ClassicUO.Game
             int recLights = _lightCount;
             _record = cache;
             _recordStart = recStart;
+            // A later neutral switch transition can hold these canonical records against an authored request.
+            _capturePoseRecords = !_poseResolver.Metadata.Poses.Records.IsEmpty;
+            if (_capturePoseRecords) _selCount = 0;
 
             try
             {
@@ -996,6 +1122,7 @@ namespace ClassicUO.Game
             finally
             {
                 _record = null;
+                _capturePoseRecords = false;
             }
 
             int n = _count - recStart;
@@ -1006,7 +1133,7 @@ namespace ClassicUO.Game
 
                 if (missing != 0)
                 {
-                    bool previous = cache.EmitValid && cache.Count != 0 && ReferenceEquals(cache.Pack, _pack) && cache.Geo == _geo && cache.Strip == _strip && cache.ShadowSourceParity == GpuShadowSource.On;
+                    bool previous = cache.EmitValid && PoseCacheMatches(cache, false, in data) && cache.Count != 0 && ReferenceEquals(cache.Pack, _pack) && cache.Geo == _geo && cache.Strip == _strip && cache.ShadowSourceParity == GpuShadowSource.On;
 
                     if (previous && HoldLook(cache))
                     {
@@ -1027,6 +1154,7 @@ namespace ClassicUO.Game
                         // first sight: nothing until the body and every equipment page are resident (bounded)
                         _count = recStart;
                         _lightCount = recLights;
+                        StorePosePick(cache, baseX, baseY, legacy: false, empty: true);
                         LookPrefetch.FrameFirstSightWait++;
 #if CUO_DEVTOOLS
                         LookPrefetch.NoteDrawn(cache, false);
@@ -1053,6 +1181,7 @@ namespace ClassicUO.Game
                 }
             }
 
+            StorePosePick(cache, baseX, baseY, legacy: false);
             cache.EnsureCapacity(n);
 
             for (int i = 0; i < n; i++)
@@ -1090,6 +1219,9 @@ namespace ClassicUO.Game
             cache.OverrideHue = rs.OverrideHue;
             cache.BodyHue = bodyHue;
             cache.Pack = _pack;
+            cache.EmitPoseOwner = _poseResolver.Identity;
+            cache.EmitPoseHasFacts = PoseHasFacts(in data);
+            cache.EmitPoseAuthored = _poseGeometryUsed;
             cache.Geo = _geo;
             cache.Strip = _strip;
             cache.ShadowSourceParity = GpuShadowSource.On;
@@ -1232,6 +1364,7 @@ namespace ClassicUO.Game
 
         internal void Replay(MobileFrameCache cache, int dx, int dy, float depth, int objX, int baseX, int baseY, sbyte z)
         {
+            cache.ActivatePosePick(legacy: false);
             // a pending view aliases cache.Abs when this cache was replayed earlier since Begin: keep it before Abs changes
             MaterializeView();
             int n = cache.Count;
@@ -1361,7 +1494,7 @@ namespace ClassicUO.Game
             ushort bodyHue = data.Get<Hue>().Value;
             int baseX = posX + rs.OffsetX, baseY = posY + rs.OffsetY;
 
-            if (cache.LegacyValid && cache.LegacySelectGen == cache.SelectGen && cache.LegacyAlpha == rs.Alpha &&
+            if (cache.LegacyValid && PoseCacheMatches(cache, true, in data) && cache.LegacySelectGen == cache.SelectGen && cache.LegacyAlpha == rs.Alpha &&
                 cache.LegacyOverrideHue == rs.OverrideHue && cache.LegacyBodyHue == bodyHue && ReferenceEquals(cache.LegacySource, src) &&
                 cache.LegacyAtlasEpoch == ClassicUO.Renderer.Animations.Animations.AtlasEpoch)
             {
@@ -1389,7 +1522,7 @@ namespace ClassicUO.Game
 
             if (_atlasMiss)
             {
-                bool previous = cache.LegacyValid && cache.LegacyCount != 0 && ReferenceEquals(cache.LegacySource, src) &&
+                bool previous = cache.LegacyValid && PoseCacheMatches(cache, true, in data) && cache.LegacyCount != 0 && ReferenceEquals(cache.LegacySource, src) &&
                     cache.LegacyAtlasEpoch == ClassicUO.Renderer.Animations.Animations.AtlasEpoch;
 
                 if (previous && HoldLook(cache))
@@ -1410,7 +1543,8 @@ namespace ClassicUO.Game
                 {
                     // first sight: nothing until the body and every equipment direction are uploaded (bounded)
                     _selCount = 0;
-                    LookPrefetch.FrameFirstSightWait++;
+                    StorePosePick(cache, baseX, baseY, legacy: true, empty: true);
+                        LookPrefetch.FrameFirstSightWait++;
 #if CUO_DEVTOOLS
                     LookPrefetch.NoteDrawn(cache, false);
 #endif
@@ -1429,6 +1563,8 @@ namespace ClassicUO.Game
             {
                 LookComplete(cache);
             }
+
+            StorePosePick(cache, baseX, baseY, legacy: true);
 
             // a seated mobile's equipment reads the body rows the last seated human body left (MobileView's statics): not
             // replayed. Recorded also when not reusable (a walking mobile), as the look to hold.
@@ -1463,10 +1599,18 @@ namespace ClassicUO.Game
                     entry.Hue = d.Hue;
                     entry.Flip = d.Flip;
                     entry.Mode = d.Mode;
-                    entry.X = sprite.X - baseX;
-                    entry.Y = sprite.Y - baseY;
+                    entry.X = (int)d.Position.X - baseX;
+                    entry.Y = (int)d.Position.Y - baseY;
                     entry.Kind = _selKind[i];
                     entry.Add = _selAdd[i];
+                    entry.PoseOrderBounds = null;
+                    if (sprite.SrcW != 0)
+                    {
+                        var bounds = RenderProfileGeometry.VisibleBounds(in _anims.PackFrames[sprite.Id].Sprite,
+                            sprite.X, sprite.Y - sprite.SrcY, sprite.Flipped, sprite.SrcX, sprite.SrcY, sprite.SrcW, sprite.SrcH);
+                        if (!bounds.IsEmpty) bounds.Offset(-baseX, -baseY);
+                        entry.PoseOrderBounds = bounds;
+                    }
                 }
             }
 
@@ -1500,12 +1644,16 @@ namespace ClassicUO.Game
             cache.LegacyOverrideHue = rs.OverrideHue;
             cache.LegacyBodyHue = bodyHue;
             cache.LegacySource = src;
+            cache.LegacyPoseOwner = _poseResolver.Identity;
+            cache.LegacyPoseHasFacts = PoseHasFacts(in data);
+            cache.LegacyPoseAuthored = _poseGeometryUsed;
             cache.LegacyValid = true;
         }
 
         // the Legacy batcher calls the cache recorded, at draw origin (baseX, baseY) and base depth, with FrameInfo and lights
         private void ReplayLegacy(UltimaBatcher2D batcher, MobileFrameCache cache, int baseX, int baseY, float depth)
         {
+            cache.ActivatePosePick(legacy: true);
             MobileFrameCache.LegacyEntry[] entries = cache.LegacyEntries;
 
             for (int i = 0; i < cache.LegacyCount; i++)

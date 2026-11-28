@@ -113,7 +113,10 @@ namespace ClassicUO.Game.Scenes
             if (mounted)
             {
                 BodyReach.TryGet(anims, s.MountBody, ref budget, out mount);
-                dy = s.MountOffsetY;
+                var resolver = global::ClassicUO.Game.Data.RenderFactResolver.Current;
+                var origin = MobilePose.RiderOrigin(anims, in resolver, in s, default);
+                dx = origin.X;
+                dy = origin.Y;
             }
             else if ((s.Flags & AnimStateFlags.Sitting) != 0)
             {
