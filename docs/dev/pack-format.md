@@ -22,7 +22,21 @@ The shared directory follows the 16-byte `FileHeader`. Offsets are absolute file
 | 56 | u32, u32 | Builder policy (1), reserved (0) |
 | 64 | 32 bytes | Source-set SHA-256 (canonical merged semantic input) |
 
-Family IDs reserve items=1, poses=2, statics=3, profiles=4, groups=5, seasons=6, placements=7. Items support schemas 1 and 2. Each family owns its row and optional-array schemas; adding a semantic interpretation requires a schema version supported explicitly by that family's reader. The shared `RenderMetadataTable`/`RenderMetadataFile.Encode` and `Decode` APIs supply bounded framing for those later families.
+The implemented families share this framing. Schema numbers are local to each family; writers select the lowest schema needed by the content.
+
+| ID | File under `render/` | Supported binary schemas / row stride | Contents and binding |
+|---|---|---|---|
+| 1 | `items.bin` | 1 / 8; 2 / 28 | Mount mapping, amount variants, stack translation, item field appearance |
+| 2 | `poses.bin` | 1 / 96; 2 / 104 | Named anchors, profiles, visibility, visual capabilities and classic caster policy; decoded body content and Profiles/0 |
+| 3 | `statics.bin` | 1 / 52; 2 / 80 | World/Effect semantic fields; explicit dependencies require a canonical provider |
+| 4 | `profiles.bin` | 1, 2, 3 / 16 | Shared geometry; schema 2 weapon classes; schema 3 enclosure regions and sockets |
+| 5 | `groups.bin` | 1 / 12 | Explicit component templates, roles and sockets |
+| 6 | `seasons.bin` | 1 / 12 | Original land/static identity plus season; replacement and visibility |
+| 7 | `placements_<facet>.bin` | 1 / 32 | Sparse membership; complete group catalog and canonical map-block guards |
+| 8 | `clips.bin` | 1 / 48 | Original/drawn physical clip facts; Profiles/0 when referenced |
+| 9 | `placement_patches_<facet>.bin` | 1 / 68; 2 / 96 | Sparse placement-last static fields; canonical map-block guards |
+
+Profiles/0 hashes the complete encoded profiles file. It is shared by poses and clips; schema 3 does not change their supported geometry. Groups/placements and placement patches have separate admission and lifecycle, described in [render-groups.md](render-groups.md) and [render-placement-patches.md](render-placement-patches.md). A missing dependency refuses its dependent family atomically. Unrelated admitted families remain available. The common codec does not infer unsupported family layouts.
 
 Item schema 2 preserves the first eight bytes of the schema-1 row and uses stride 28. Presence adds AmountVariants=4, StackOffset=8, Field=16 and FieldReplacement=32; the old MountBody=1 and RiderOffsetY=2 bits retain their meaning. At row offsets 8/10 are signed i16 duplicate-stack X/Y translations in screen pixels. At 12/16 are u32 variant start (element ordinal) and count. At 20 is the u8 item field class (None/Fire/Paralyze/Energy/Poison/Stone = 0..5), at 21 a zero reserved byte, at 22/24 u16 replacement graphic/hue, and at 26 a zero reserved u16. Item-context class and replacement select from original identity independently of World/Effect rows. The optional array contains four-byte `(u16 minimumAmount, u16 graphic)` entries. Each row's range starts where the previous row ended, including absent/empty lists, and the ranges consume the exact array. Thresholds strictly increase; the last threshold at or below the canonical amount wins, otherwise original art wins. Lists have at most 65,536 entries; the file has at most 1,048,576 variant entries and retains the framing byte cap. Unused payload must be zero. An explicit empty list is present and suppresses both coin fallback and the generic stack copy. Stackability is still canonical tiledata, never duplicated in metadata.
 
@@ -658,7 +672,7 @@ camelCase JSON, read case-insensitively (`Uo.Pack.Manifest`):
 ```json
 {
   "version": 1,
-  "sourcePath": "<path of the source client folder>",
+  "sourcePath": "",
   "sourceClientVersion": "7.0.103.0",
   "created": "<UTC timestamp>",
   "facets": [ { "index": 0, "width": 7168, "height": 4096, "blocksX": 896, "blocksY": 512, "regionBlocks": 64 } ],
@@ -668,6 +682,10 @@ camelCase JSON, read case-insensitively (`Uo.Pack.Manifest`):
 ```
 
 `files` lists every file except the manifest, with paths relative to the pack root using `/`, sorted ordinally. The sha256 is lowercase hex of the file as stored, so it changes when a file is re-encoded to another kind. A patcher compares hashes to fetch only changed files. `bodies` records the body import choices that `anim/` was built with (see [bodies.md](bodies.md)); it is `null` in packs from before them, and a run that does not rebuild `anim/` keeps the old record.
+
+New asset conversions leave `sourcePath` empty. It is a legacy informational field, never a loading or content-binding input; local install/authoring paths must not be published. Older manifests can still be read. Metadata-only stages preserve unrelated manifest fields, so audit an older source manifest before publishing a derived pack.
+
+New body-choice records use hash-only provenance: `bodies.source` is `"sha256"` for an explicit authoring file and `bodies.sha256` is its SHA-256; built-in choices use `"default"` and an empty hash. The choices themselves remain in the record for animation verification and content rebinding. Authoring paths and file names are not published. Reading older body records remains supported; recording them again replaces their old path provenance with the portable marker.
 
 ## Ship profile
 
@@ -790,7 +808,7 @@ The converter writes only merged authoritative facts, with canonical semantic JS
 
 ## Pose and shared profile metadata (T05)
 
-`render/poses.bin` and `render/profiles.bin` are optional RMDT schema-1 tables using the frozen common 96-byte header. They are admitted together through `RenderPoseFile.Read`/`Load`. `Load` returns the singleton `RenderPoses.Empty` and one reason on malformed, unsupported or stale data; an absent pose file is normal fallback. T05 adds authoring/data APIs only; client loading and drawing remain later tasks.
+`render/poses.bin` and `render/profiles.bin` use the common 96-byte RMDT header and the family-local schemas listed above. They are admitted together through `RenderPoseFile.Read`/`Load` and client `PackPoseMetadata`. `Load` returns the singleton `RenderPoses.Empty` and one reason on malformed, unsupported or stale data; an absent pose file is normal fallback. Shared live/corpse drawing, picking, preparation and visual action selection consume admitted facts behind default-off `render_metadata`.
 
 Pose row stride is 96 bytes, little-endian. Offsets: 0 u16 resolved drawn body; 2 u16 converted action; 4 u8 world direction; 5 u8 pose (live=0, corpse=1, seated=2); 6 u8 selector presence (action=1, direction=2, frame interval=4, mirrored reuse=8); 7 u8 reuse target direction; 8 u16 first frame ordinal; 10 u16 reserved zero; 12 u32 exclusive end frame ordinal; 16 u32 value-presence mask; 20 u32 clear mask; 24 seven pairs of i32 anchor coordinates; 80 three u32 profile references; 92 u32 invisible (0/1). Absent selectors/payload and reserved bytes are zero. No pose array payload. Rows sort by body, pose, specificity, action, direction, first ordinal; overlapping equal-specificity selectors are refused. An action selector precedes direction; an interval requires direction. End may be 65536. Body 65535 is reserved.
 
@@ -808,7 +826,7 @@ Converter partial stages preflight and stage both tables before replacing either
 
 ### T06 runtime admission of pose/profile v1
 
-T06 changes no T01/T05 framing, schema, dependencies or source-signature bytes. `PackRenderPoseSource.FromPack` implements the frozen `IRenderPoseSource` contract using native mip/palette decoding and the same canonical direction/frame/palette selection and mirror policy as the live mobile reader. A nonstandard logical directory that disagrees with what that reader draws refuses an offline-reviewed binding through the unchanged body digest. Client startup admits the complete pose/profile pair after descriptor/inventory hashes and content dependencies validate. The decoded signature source is temporary startup state, not a new pack section or persistent derived cache. Missing or refused pose data leaves canonical fallback intact in both backends; item-family admission remains independent. Current T06 consumers explicitly refuse authored seated slices until their T11 deformation consumer exists. See the T06 consumption notes in data-formats.md for transforms, depth units, cache ownership and checks.
+T06 changes no T01/T05 framing, schema, dependencies or source-signature bytes. `PackRenderPoseSource.FromPack` implements the frozen `IRenderPoseSource` contract using native mip/palette decoding and the same canonical direction/frame/palette selection and mirror policy as the live mobile reader. A nonstandard logical directory that disagrees with what that reader draws refuses an offline-reviewed binding through the unchanged body digest. Client startup admits the complete pose/profile pair after descriptor/inventory hashes and content dependencies validate. The decoded signature source is temporary startup state, not a new pack section or persistent derived cache. Missing or refused pose data leaves canonical fallback intact in both backends; item-family admission remains independent. Current consumers explicitly refuse authored seated slices and physical corpse footprint polygons; supported seated landmarks and rectangular corpse slices have separate consumers. See the T06 consumption notes in data-formats.md for transforms, depth units, cache ownership and checks.
 
 ## Static clip facts (`render/clips.bin`, schema 1)
 
@@ -846,7 +864,7 @@ with a present weapon class. Unused payloads remain zero. Ghost targets add thei
 canonical BodyContent dependency alongside the row bodies; aliases, atlas addresses
 and manifest claims do not replace content validation.
 
-`render/profiles.bin` accepts schemas 1 and 2 with the same 16-byte directory stride.
+`render/profiles.bin` accepts schemas 1, 2 and 3 with the same 16-byte directory stride.
 In schema 2 each array entry adds one little-endian `u32` immediately after its ASCII
 name, before slices/footprint/landmarks. Zero means absent weapon class; 0x100 means
 present None; 0x101 IdleTwoHanded; 0x102 WalkTwoHanded; 0x103 TwoHanded. Other bits
@@ -861,6 +879,8 @@ content signatures and profile hashes retain their meaning. Unsupported or malfo
 pairs fail admission together; no runtime JSON or reload path is introduced.
 
 Optional placement fact exceptions use additive family 9, separate from membership placements. See [placement fact patches](render-placement-patches.md) for schemas 1/2 and source guards.
+
+The guarded placement-last resolver supports all static fields, but current live patch consumption is roof/CoT through `RenderRoofFacts`. Generic static/light/shadow and individual phase adapters still use default placement keys; shadow traversal derives its envelope from graphic rows. Other placement-field consumers remain integration work. An admitted family is not proof that every representable field has a live consumer.
 
 ### T13b classic caster policy in pose schema 2
 
