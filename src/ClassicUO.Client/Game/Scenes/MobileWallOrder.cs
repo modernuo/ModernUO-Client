@@ -1007,7 +1007,7 @@ namespace ClassicUO.Game.Scenes
         /// </summary>
         private static int AddPieces(Map.Map map, StaticTiles[] data, SpriteEntry[] sprites, int tx, int ty, int c, int rowC, int minBottom, int mz,
             int standTop, int dist, int shift,
-            int lo0, int hi0, int line, ref Scan s)
+            int lo0, int hi0, int line, ref Scan s, RenderGroupBinding continuity = default)
         {
             Visit(tx, ty);
             Chunk chunk = map.GetChunk(tx, ty, false);
@@ -1041,6 +1041,14 @@ namespace ClassicUO.Game.Scenes
                 {
                     continue;
                 }
+
+                RenderGroupBinding binding = default;
+                bool grouped = RenderGroupRelations.TryContinuitySeed(map.RenderGroups,o,out binding);
+                if (continuity.Group.Id != 0)
+                {
+                    if (!grouped || !RenderGroupRelations.Continuous(true,continuity,binding)) continue;
+                }
+                else if (grouped && (line & (LineX|LineY)) != 0) continue;
 
                 ref StaticTiles td = ref data[g];
                 var clip = StaticClipResolver.Resolve(o);
@@ -1096,7 +1104,10 @@ namespace ClassicUO.Game.Scenes
                     bottom += ResolvedStaticClip.Floor22(clip.Facts.Origin.X + clip.Facts.Origin.Y);
                     if (clip.HasFaces && !floor)
                     {
-                        lines |= AddClipFaces(in clip, o, tx, ty, c, bottom, minBottom, shift, lo0, hi0, line, ref s);
+                        int axes = AddClipFaces(in clip, o, tx, ty, c, bottom, minBottom, shift, lo0, hi0, line, ref s);
+                        if (!grouped) lines |= axes;
+                        else if (axes != 0 && continuity.Group.Id == 0)
+                            AddContinuity(map,data,sprites,binding,tx,ty,c,rowC,minBottom,mz,standTop,shift,ref s);
                         continue;
                     }
                     if (clip.Profile != null)
@@ -1154,7 +1165,7 @@ namespace ClassicUO.Game.Scenes
                 }
 
                 // only a piece that counts ahead starts a segment (a segment continues past pieces too high to matter)
-                if (!floor && line != LineSide)
+                if (!floor && line != LineSide && !grouped)
                 {
                     lines |= pieceLines & (line == LineAny ? LineX | LineY : line);
                 }
@@ -1183,6 +1194,8 @@ namespace ClassicUO.Game.Scenes
                 w.Y = (ushort)ty;
                 w.Z = o.Z;
                 w.Height = td.Height;
+                if (grouped && continuity.Group.Id == 0 && !floor && line != LineSide)
+                    AddContinuity(map,data,sprites,binding,tx,ty,c,rowC,minBottom,mz,standTop,shift,ref s);
             }
 
             return lines;
