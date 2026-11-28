@@ -521,3 +521,16 @@ for known visual rows in the supplied finite set. Include remap targets in that 
 to export the corresponding bound ghost mapping. Generic range fallbacks are not
 expanded into a dense table. This exports compatibility facts, not inferred anatomy;
 normal reviewed pose/profile compilation and verification still apply.
+
+Visual remap callers also supply the original canonical body to action selection.
+When it differs, selection advances the shared random stream exactly as the canonical
+call would, computes the visual answer from the original state, then restores the
+canonical post-call state. Both selections' roll counters inhibit cache reuse.
+New mount/per-layer visual calls use an empty canonical baseline; a suppressed mount
+retains its canonical call's random effect. This prevents authored body capabilities
+from shifting later idle/timer randomness. No animation clock or timing rule is added.
+
+Per-layer picker/readiness selection is activated by effective T15b body/ghost or
+hand action-profile facts. An inherited gargoyle with no such facts retains the
+legacy parent-group fallback, including its existing limitations; the global switch
+alone does not change old-pack fallback choices.
