@@ -6,6 +6,46 @@ For every content type described here, the client reads only the pack. MUL and U
 
 The format version is 1. `FileHeader.version` and the manifest `version` are both 1. The tile data layout (magic `TILE`) was introduced in revision 1.1, `skills.bin` in revision 1.2, and zstd in place of Brotli in revision 1.6. Revisions are marked by required files and codecs, not by the version number: a client accepts only packs that contain a `TILE` `tiledata.bin` and a `skills.bin`, and refuses any Brotli file or record (see "Compression").
 
+## Optional rendering metadata v1
+
+`render/items.bin` is an optional raw binary extension. JSON is converter input only. The enclosing pack remains version 1; this extension requires **exactly** `FileHeader.version = 1` (no historical version-0 equivalence), magic `RMDT` (`0x54444D52`), kind 0 and reserved 0. Existing clients ignore this file; the foundation does not change client rendering or loading.
+
+The shared directory follows the 16-byte `FileHeader`. Offsets are absolute file byte offsets. All ranges must be contiguous in the order header, dependencies, rows, optional arrays, with exact EOF:
+
+| Offset | Type | Meaning |
+|---|---|---|
+| 16 | u16, u16 | Family schema version, family ID |
+| 20 | u32 | Record stride |
+| 24 | u32, u32, u32 | Row count, row offset, row byte length |
+| 36 | u32, u32, u32 | Dependency count, dependency offset (96), dependency stride (40) |
+| 48 | u32, u32 | Optional array offset, byte length |
+| 56 | u32, u32 | Builder policy (1), reserved (0) |
+| 64 | 32 bytes | Source-set SHA-256 (canonical merged semantic input) |
+
+Family IDs reserve items=1, poses=2, statics=3, profiles=4, groups=5, seasons=6, placements=7. Only items schema 1 is implemented here. Each family owns its row and optional-array schemas; adding a semantic interpretation requires a schema version supported explicitly by that family's reader. The shared `RenderMetadataTable`/`RenderMetadataFile.Encode` and `Decode` APIs supply bounded framing for those later families.
+
+A dependency is `u16 kind, u16 reserved=0, u32 id, byte[32] sha256`, sorted uniquely by `(kind,id)`. Kinds reserve body content=1, art content=2, profiles=3, map region=4. IDs and canonical content-signature recipes belong to the corresponding family owner; they are not page indices or local file paths. `ValidateDependencies` requires a caller-supplied current canonical digest for every dependency. Unresolved and mismatched dependencies reject the whole table. The item ID mapping seed has no art-content dependency: it selects body IDs and holds no frame geometry. Pose/art/placement owners must bind content before introducing their typed records; hashing raw `anim.bin` or atlas pages is unsuitable because atlas-only repacking must retain semantic identity.
+
+Limits are 64 MiB per decoded file, 1,048,576 rows and 1,048,576 dependencies, checked before count-based allocation. Items have at most 65,536 unique graphics. Readers check all lengths, multiplication/ranges, exact strides/EOF, enum/presence bits, zero reserved/unused payloads and dependencies. `LoadItems` returns `RenderMetadata.Empty` for an absent file, and Empty plus an admission reason for a malformed/unsupported/mismatched file. The session owner must log that reason once. No partial rows escape; required pack verification rejects invalid metadata. There is no runtime JSON, reload or MUL/UOP fallback.
+
+Item schema 1 uses stride 8, ascending unique graphic keys and no optional arrays:
+
+| Row offset | Type | Meaning |
+|---|---|---|
+| 0 | u16 | Original item graphic |
+| 2 | u16 | Presence: mount selection bit 0, rider offset bit 1 |
+| 4 | u8 | Mount mode: none=0, explicit=1, tileAnimId=2 |
+| 5 | i8 | Legacy per-item rider Y offset |
+| 6 | u16 | Explicit body, or fallback body when tile AnimID is zero |
+
+Absent mount presence requires mode/body zero; `none` requires body zero; absent offset requires offset zero. Explicit body zero, offset zero and `none` remain present facts. `tileAnimId` selects nonzero canonical tiledata AnimID, otherwise the row's body. `explicit` ignores AnimID. Absence leaves existing legacy resolution intact; no tiledata AnimID, animation center, body seat or derived geometry is duplicated.
+
+The manifest's optional `renderMetadata` list has one capability descriptor per table: `path`, `schema`, `policy`, `sourceSetSha256`, binary `sha256`, and `dependencies` (`kind`, `id`, `sha256`). The ordinary `files` list also hashes the binary. New descriptors contain no local authoring paths. JSON schema, family binary schema and builder policy are independent version fields even though each starts at 1. Metadata publication uses `ReplacingFile`, preserving immutable published packs/hard links. Dependency sets are preflighted before writes; as with other converter stages, table and manifest entries are replaced individually, so interrupted publication must be reverified before use.
+
+The client admits the item family once when opening `PackAssets`, including when `render_metadata` is off. Admission requires a unique supported capability, a matching ordinary inventory entry, length and SHA-256, matching source-set identity and dependency descriptors, and a completely valid binary table. A rejected advertised table logs one reason for that session and exposes `RenderMetadata.Empty`. Missing capability means legacy fallback. Dependency-bearing item tables fail closed until the canonical content validator for their dependency kind is integrated; a manifest hash assertion alone cannot validate the current art.
+
+`PackTables.RenderMetadata` passes the same immutable reference to the GPU `PackSet`; facet views retain it. A standalone `PackSet` without a host metadata reference exposes Empty. Neither renderer probes metadata during drawing. `SharedTableCache` already includes the full manifest in its pack key, including metadata descriptors; mobile selection keys additionally include pack-owner identity (including sessions using the shared Empty singleton) and the migration switch. Explicit in-memory resolvers use metadata reference identity. A new session or switch change rebuilds the affected equipment/selection before either renderer can replay it. Changing files beneath an open pack does not reload facts.
+
 ## Conventions
 
 - All integers are little-endian. All structs are packed (no padding beyond the explicit `pad` fields) and blittable.
@@ -679,6 +719,10 @@ Approximate, from one stock install; they vary with the install.
 
 Decode cost per unit on one worker (desktop CPU, zstd 19, pinned, busy machine; the 2026-11-19 evaluation measured Brotli at 2.4 to 3.6 times these): a 1 MiB art chunk about 0.6 to 0.8 ms (a whole art page of 11 chunks about 4 ms on one thread, less with several workers), a 512 KB anim chunk about 0.3 ms, a region about 1 ms, a 274 KB gump record about 0.24 ms, a small (7 KB) gump record about 11 us.
 
+## Optional group and placement metadata
+
+`render/groups.bin` and `render/placements_<facet>.bin` use the frozen RMDT framing with family schemas 1, strides 12 and 32 respectively. They store explicit templates and sparse original-placement bindings with canonical block guards. See [render-groups.md](render-groups.md) for the full layouts, signature recipes, caps, dependency admission and runtime invalidation contract.
+
 ## Not in the pack (stay on MUL/UOP)
 
 | Content | ClassicUO loader | Notes |
@@ -691,3 +735,28 @@ Decode cost per unit on one worker (desktop CPU, zstd 19, pinned, busy machine; 
 Picking needs CPU-side alpha. The client decodes pack pages on the CPU (B5G5R5A1 bit 15; Indexed8 index other than 0), and gump records likewise (the picker mask is built from the decoded image at upload). Mask sidecars are not part of the format.
 
 Experimental, not shipped: the `Rgba8` and `Bc7` page formats.
+## Static and season render metadata (T03)
+
+`render/statics.bin` (family 3) and `render/seasons.bin` (family 6) are optional raw RMDT tables using the existing schema-1 framing, policy 1, dependency descriptors and file caps. The enclosing pack and the item schema do not change. Unknown schemas, invalid dependencies or malformed rows refuse the complete family; absence selects existing runtime fallback. T03 supplies authoring/reader APIs only; T04 owns client admission and routing.
+
+Static schema 1 has stride 52. Keys sort by `(graphic, context)`; context is world=0 or effect=1. All numbers are little endian. Row offsets:
+
+| Offset | Payload |
+|---|---|
+| 0 | u16 graphic, u8 context, u8 reserved=0 |
+| 4 | u32 presence, u32 clear mask |
+| 12 | u8 classification, tree policy, field class, facing |
+| 16 | u8 CoT override, bool light enabled, u8 light shape, u8 light class |
+| 20 | u16 light color, bool isHue, u8 reserved=0 |
+| 24 | i16 light point X/Y, i16 light extent min/max Z |
+| 32 | i8 chair directions 1..4, i8 Y/mirror Y, bool drawBack, u8 reserved=0 |
+| 40 | u16 field replacement graphic/hue |
+| 44 | u64 reserved=0 |
+
+Presence/clear bits: classification=1, tree=2, field=4, chair=8, lightEnabled=16, lightShape=32, lightColor=64, lightClass=128, lightPoint=256, lightExtent=512, facing=1024, cot=2048, fieldReplacement=4096. Masks must be disjoint; unknown bits fail. Absent and cleared payloads must be zero. Clear survives compilation to mask earlier original-art intent during original/drawn overlay. Explicit zero/false/none remains present. Contexts never inherit from each other. At most 131,072 unique keys exist.
+
+Classification is a bitmask: cave=1, vegetation=2, rock=4, passableVegetation=8. `vegetation` is unconditional authored intent; `passableVegetation` contributes vegetation only when canonical drawn tiledata IsImpassable is false. Both may combine with other classification bits; unconditional vegetation still applies when both vegetation bits are present. No tiledata flag is copied into the table. Tree policy: none=0, hatched=1, plain=2, impassableHatched=3, impassablePlain=4. Field class: none=0, fire=1, paralyze=2, energy=3, poison=4, stone=5. Facing: none=0, X=1, Y=2, both=3. CoT override: default=0, eligible=1, exempt=2. Light class reuses Unlisted=0, Radial=1, Surface=2. Chair directions are -1..7. Light extent min must not exceed max. Unknown enum values fail. This schema-1 classification extension leaves row stride, field masks and existing values unchanged; readers that do not recognize bit 8 reject the complete family.
+
+Season schema 1 has stride 12: u16 original graphic, u8 kind (land=0/static=1), u8 season (0..4), u8 presence (replacement=1/visible=2), bool visible, u16 replacement, u32 reserved=0. Keys sort by `(kind, season, original graphic)`. Land keys and replacements are at most 0x3FFF; static IDs are u16. An explicitly present replacement of zero selects graphic zero. Absent payload is zero. Neither table has an array section. Booleans must be 0 or 1. Both readers validate sorted/unique keys, values, unused bytes and dependencies before admitting rows.
+
+The converter writes only merged authoritative facts, with canonical semantic JSON source hashes (UTF-8, two-space indentation, LF plus final LF). Binary inventory and capability hashes use the existing manifest contracts. There are no new light shape class rows, tiledata copies, GPU remap/NoCot arrays or emitter-availability tables.

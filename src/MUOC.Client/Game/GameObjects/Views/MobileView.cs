@@ -167,9 +167,9 @@ namespace MUOC.Game.GameObjects
             if (isHuman)
             {
                 Item mount = FindItemByLayer(Layer.Mount);
-                if (mount != null)
+                if (mount != null && RenderFactResolver.Current.CanPickMount(mount.Graphic))
                 {
-                    var mountGraphic = mount.GetGraphicForAnimation();
+                    var mountGraphic = mount.GetVisualGraphicForAnimation();
 
                     if (mountGraphic != 0xFFFF)
                     {

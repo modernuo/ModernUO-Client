@@ -8,7 +8,9 @@ namespace Uo.Pack;
 /// </summary>
 public static class MountTable
 {
-    public static readonly (ushort Item, ushort Body, sbyte OffsetY)[] Entries =
+    public static ReadOnlySpan<(ushort Item, ushort Body, sbyte OffsetY)> Entries => LegacyEntries;
+
+    private static readonly (ushort Item, ushort Body, sbyte OffsetY)[] LegacyEntries =
     [
         (0x3E90, 0x0114, 0), // 16016 Reptalon
         (0x3E91, 0x0115, 0), // 16017

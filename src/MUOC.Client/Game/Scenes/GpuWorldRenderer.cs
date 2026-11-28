@@ -169,6 +169,7 @@ namespace MUOC.Game.Scenes
             {
                 var tables = new PackTables
                 {
+                    RenderMetadata = fileManager.Pack.RenderMetadata,
                     Sprites = fileManager.Arts.PackSpriteEntries,
                     Texmaps = fileManager.Texmaps.PackSpriteEntries,
                     HueCount = fileManager.Hues.PackHueCount,

@@ -7,6 +7,7 @@ namespace Uo.Render;
 /// members are read from the pack.</summary>
 public sealed class PackTables
 {
+    public RenderMetadata RenderMetadata;
     public SpriteEntry[] Sprites, Texmaps;
     public int HueCount;
     public uint[] Hues;
@@ -22,6 +23,7 @@ public sealed class PackTables
 /// <summary>Everything the renderer reads from a pack at startup (small tables). Pages and regions stream later.</summary>
 public sealed class PackSet
 {
+    public readonly RenderMetadata RenderMetadata;
     public readonly string Root;
     public readonly SpriteEntry[] Sprites;
     public readonly SpriteEntry[] Texmaps;
@@ -96,6 +98,7 @@ public sealed class PackSet
     public PackSet(string root, int facet, string animRoot, PackTables shared)
     {
         Root = root;
+        RenderMetadata = shared?.RenderMetadata ?? Uo.Pack.RenderMetadata.Empty;
         Sprites = shared?.Sprites ?? SpriteTable.Read(Path.Combine(root, "art", "sprites.bin"));
         var texPath = Path.Combine(root, "tex", "texmaps.bin");
         Texmaps = shared?.Texmaps ?? (File.Exists(texPath) ? SpriteTable.Read(texPath) : []);
@@ -178,6 +181,7 @@ public sealed class PackSet
 
     PackSet(PackSet o, int facet)
     {
+        RenderMetadata = o.RenderMetadata;
         Root = o.Root; Sprites = o.Sprites; Texmaps = o.Texmaps; Land = o.Land; Statics = o.Statics; HueCount = o.HueCount; Hues = o.Hues; StaticNoCot = o.StaticNoCot; LandRemap = o.LandRemap;
         StaticRemap = o.StaticRemap;
         PagePaths = o.PagePaths; TexPageBase = o.TexPageBase; Format = o.Format; PageSize = o.PageSize; PageMips = o.PageMips;

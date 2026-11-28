@@ -308,7 +308,47 @@ Uo.Converter --uo <uo-install> --out <pack-out> --verify-only
 
 Tests are in `tests/Uo.Converter.Tests/`. `LegacyImportTests.cs` covers client version detection, both tile data layouts, 12- and 16-byte multi components, map patches for each family alone, signed static index entries, Trammel below 6.0, the x files being ignored, and map verification. `BodyChoicesTests.cs` covers `bodies.json` parsing, presets, remodels, extras, mount seats, corpse targets and manifest records. No Ultima Online data is committed; the tests use synthetic files, and tests that need real data read the install path from the `MUOC_CLASSIC_UO` or `MUOC_LEGACY_UO` environment variables.
 
-## 9. Planned, not implemented
+## 9. Rendering metadata authoring
+
+Explicit group templates and sparse placement bindings are documented in [render-groups.md](render-groups.md), including JSON fields, source signatures, the metadata-only `render-groups`/`render-placements` stages and client switch/checker. Build those stages after map conversion as one validated dependency set; they do not infer adjacent membership or enable roof/enclosure rendering.
+
+The converter accepts reviewed item facts as `<directory>/items.json`. No UO install is needed to export defaults or run the isolated metadata stage:
+
+```
+Uo.Converter --export-render-metadata <directory>
+Uo.Converter --out <new-test-pack> --only render-items --render-metadata <directory>
+Uo.Converter --out <new-test-pack> --only render-items --verify-only --render-metadata <directory>
+```
+
+Without `--render-metadata`, conversion uses the built-in mount defaults. Verify-only without JSON checks the existing table and descriptor rather than comparing custom content with the seed. With JSON it compares the actual merged input with the binary. Full conversion also writes the item table; `--only` stages preserve unrelated files and metadata descriptors. An invalid input, malformed preserved descriptor, unsupported preserved body record or unresolved dependency fails before output writes. The isolated verify command checks ordinary manifest file hashes/sizes as well as the metadata capability. Published pack roots retain the existing write protection; never convert into a published pack.
+
+```json
+{
+  "renderMetadata": 1,
+  "kind": "items",
+  "dependencies": [],
+  "records": [
+    { "graphic": "0x3EB4", "riderOffsetY": 0 },
+    { "graphic": "0x1234", "mount": { "mode": "explicit", "body": "0x00C8" } },
+    { "graphic": "0x1235", "mount": { "mode": "none" } },
+    { "graphic": "0x3E9B", "clear": ["mount", "riderOffsetY"] }
+  ]
+}
+```
+
+IDs accept decimal numbers or `0x` strings. Comments and trailing commas are accepted. All objects reject unknown/duplicate keys; row graphics must be unique within the authoring layer. Body/graphic IDs are u16, rider offsets are i8. `explicit` and `tileAnimId` require a body; `none` forbids one. Missing fields preserve built-in values, present fields replace them, and `clear` removes a built-in override so canonical/legacy fallback is visible. A field cannot be both cleared and set. Null and boolean values cannot stand in for numbers. Empty/no-op merged rows are omitted. Only the merged authoritative rows are shipped.
+
+Dependencies have the shape `{ "kind": "bodyContent", "id": 200, "sha256": "<64 hex digits>" }`; other reserved kinds are `artContent`, `profiles`, `mapRegion`. The reusable converter API accepts canonical digest providers; the CLI currently refuses these dependencies because later family owners have not yet supplied content binders. The default item mappings need none. A malformed digest, unknown kind, duplicate key or unresolved dependency fails preflight. Canonical merged JSON determines the source-set hash: UTF-8, two-space indentation, LF newlines and a final LF, with normalized hashes and sorted rows/dependencies. Authoring order, formatting, host line endings and local paths do not change binary identity.
+
+The client migration switch is `settings.json`'s `render_metadata` (default false, independent of graphics tiers). With it enabled, `RenderFactResolver` supplies the item mount-body selection to shared mobile selection and the real item lookup used by picking. A present item offset replaces the legacy per-item offset; the selected body's canonical `MountSeat` is then applied once: relative seats add their value, absolute seats use their value alone, including absolute zero. Seats are read before following a body alias. Missing fields keep legacy fallback independently; `none` suppresses the visual mount only. Gameplay mounted predicates and step pacing always use the canonical pre-metadata mount body. The boat/tiller `0x3E96` no-mount-draw guard remains independent of authored mappings. Picking retains the legacy tiller path unless enabled, admitted item facts exist for that graphic; absent or rejected tables cannot change pick eligibility.
+
+The visual item lookup reads canonical tiledata AnimID only when the selected mode uses it. Explicit/none rows need no such read, and the fixed legacy ethereal mappings preserve their early return even before an asset loader exists.
+
+Developer builds provide `MUOC_RENDER_METADATA_CHECK=1`: keyed body/seat comparisons against legacy behavior, including the selected mount and actual rider Y application in fresh shared emission, canonical equipment/state mounted flags, and admission-aware mount pick eligibility, bounded mismatch logging and a periodic summary with switch state. This emission seeds both renderer recordings; existing `MUOC_MOBILE_CACHE_CHECK` validates their replay geometry. Custom reviewed rows can intentionally differ from the compatibility reference. The checker and its environment reads are absent with `MuocDevTools=false`.
+
+Tests: `RenderItemJsonTests`, `RenderMetadataBuildTests`, and client-side `RenderMetadataFileTests` use synthetic inputs, an independent frozen legacy mount fixture, corrupt binaries and partial pack snapshots. `RenderMountMetadataTests`, `RenderMetadataFallbackTests`, `RenderMetadataSessionContractTests` and developer-only `RenderMetadataCheckTests` cover session admission, both switch states, custom selection and shared renderer/pick inputs, cache identity, mutation detection, and zero warm lookup/extract allocation. See [pack-format.md](pack-format.md#optional-rendering-metadata-v1) for binary layout and admission rules.
+
+## 10. Planned, not implemented
 
 - A source tree (images and tables as editable files) and a separate import step that writes it.
 - An incremental build that turns a source tree into a pack and keeps packing stable between builds.
@@ -316,3 +356,37 @@ Tests are in `tests/Uo.Converter.Tests/`. `LegacyImportTests.cs` covers client v
 - A shared source-tree reader library for the server and for editing tools.
 - Pack sections for skills, professions, world map images and the `Data/Client/*.txt` tables.
 - Moving more hard-coded client rules (mounts, chairs, equipment rules, field and foliage lists) into pack data.
+## Static and season render authoring (T03)
+
+`--export-render-metadata <directory>` exports `items.json`, `statics.json` and `seasons.json` without an install. `--render-metadata <directory>` supplies reviewed family inputs. `--only render-statics`, `--only render-seasons`, or a comma-separated selection of render-items/render-statics/render-seasons builds and verifies only those families without loading an install. All selected inputs/dependencies and the preserved manifest are validated before replacement. Other files and metadata descriptors are preserved. `--verify-only` checks inventory, schema, descriptors, dependencies, and supplied merged JSON against actual output. A custom input directory must contain each selected family's JSON. Full conversion writes both new families; verification admits their actual binary contents when no custom input is supplied.
+
+Both new files use `{ "renderMetadata": 1, "kind": "statics" | "seasons", "records": [...] }` with optional `dependencies` in the existing metadata dependency format. Comments, trailing commas, decimal integers and `0x` IDs are supported. Unknown/duplicate properties and keys, nulls, invalid enums, oversized files/arrays, invalid ranges and conflicting clear/explicit values fail. Record order does not affect output. Shard input overrides only present fields over converter compatibility seeds. No JSON is shipped in the binary pack or read by drawing code.
+
+Static records have `graphic`, optional `context` (`world` by default, or independent `effect`), and sparse fields:
+
+| Field | JSON value / meaning |
+|---|---|
+| classification | `none`, `cave`, `vegetation`, `rock`, `passableVegetation`, or comma-separated flags |
+| tree | `none`, `hatched`, `plain`, `impassableHatched`, `impassablePlain` |
+| field | `none`, `fire`, `paralyze`, `energy`, `poison`, `stone` (visual class only) |
+| fieldReplacement | `{ "graphic": 0, "hue": 0 }`; optional user visual replacement |
+| chair | `[direction1, direction2, direction3, direction4, y, mirrorY, drawBack]`; directions -1..7, offsets i8 |
+| lightEnabled | boolean, including explicit disable |
+| lightShape | 0..255; uses existing canonical light shapes |
+| lightColor | `{ "value": 0, "isHue": false }`; hue index or existing shader-color ID |
+| lightClass | `unlisted`, `radial`, `surface`; per-emitter exception, with shape classes still in lightclass.bin |
+| lightPoint | `[x,y]`, signed i16 pixels in untrimmed art, top-left origin, +X right/+Y down |
+| lightExtent | `[minZ,maxZ]`, signed i16 relative UO Z units, inclusive extent, min <= max |
+| facing | `none`, `x`, `y`, `both`; visual facing only |
+| cot | `default`, `eligible`, `exempt`; explicit authored override only |
+| clear | array of field names; reset to canonical drawn-art fallback |
+
+The compatibility vegetation seed uses `passableVegetation` (classification bit 8), preserving the legacy generator's condition without baking tiledata into metadata. T04 combines this policy with canonical drawn tiledata: it contributes vegetation only when IsImpassable is false. Explicit `vegetation` (bit 2) remains unconditional, including for impassable shard art; it must not be globally filtered by IsImpassable. If both bits are present, unconditional vegetation wins.
+
+The compatibility tree seed also preserves the legacy Impassable test: impassable entries select their hatched/plain stump; passable entries add vegetation. Explicit hatched/plain policies classify trees regardless of that flag. Vegetation from classification and tree policies combines by union. For overlapping candidate 0x12B6, passable art is vegetation and impassable art selects the plain tree stump without vegetation. Candidate 0x0C83 contributes vegetation only when passable, with no tree policy. CoT eligibility remains derived unless explicitly authored. Classifications and trees describe presentation, with no gameplay/collision changes.
+
+`StaticVisualFacts.Overlay` applies fields and clears atomically per field. `ResolveStatic` overlays original facts then drawn facts, skipping the second overlay for equal IDs. T09 later owns placement patches; the frozen default placement key selects none. T04 combines these authored facts with canonical drawn-art fallback and player options once for both renderers. Season replacement precedes player stump/field replacement; classification uses the final drawn identity with the documented overlay precedence.
+
+Season records have `kind` (`land`/`static`), `graphic` (original identity), `season` (spring=0/summer=1/fall=2/winter=3/desolation=4), optional `replacement`, optional `visible`, and optional `clear` containing `replacement`/`visible`. Zero is a valid explicit replacement; false is valid explicit visibility. Clear removes that field from the merged season row. Lookup never chains replacements. Legacy foliage hiding still depends on canonical foliage/movability and is not duplicated into a dense visibility seed. Future seasonal multipart membership uses group templates rather than adjacency; T03 emits no guessed groups.
+
+Compatibility defaults live in converter `RenderStaticSeed` and `RenderSeasonSeed`; independent pre-migration fixtures test all IDs in both namespaces through five seasons, chair rows and emitter mappings. No art-dependent point, extent, facing, CoT or light-class correction is seeded. Shader-color curve definitions and canonical shape classes retain their existing owners. Authored dependency declarations require canonical providers; the CLI currently refuses unresolved declarations rather than guessing signatures.

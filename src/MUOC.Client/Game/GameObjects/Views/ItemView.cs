@@ -288,7 +288,7 @@ namespace MUOC.Game.GameObjects
                     if (layer == Layer.Invalid)
                     {
                         // GetGraphicForAnimation for a corpse: its body (corpseBody), unless its layer reads as Mount
-                        graphic = corpseLayer == Layer.Mount ? GetGraphicForAnimation() : corpseBody;
+                        graphic = corpseLayer == Layer.Mount ? GetVisualGraphicForAnimation() : corpseBody;
                     }
                     else if (ishuman)
                     {

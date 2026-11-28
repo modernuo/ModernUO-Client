@@ -441,33 +441,27 @@ namespace MUOC.Game.GameObjects
             ProcessAnimation();
         }
 
+        // Gameplay readers retain the pre-render_metadata body, including lazy fixed ethereal mappings.
         public override ushort GetGraphicForAnimation()
+        {
+            if (Layer == Layer.Mount)
+            {
+                ushort graphic = Graphic;
+                return AnimationRules.MountBody(graphic,
+                    graphic is 0x3E9B or 0x3E9C or 0x3E9D ? (ushort)0 : ItemData.AnimID);
+            }
+
+            return IsCorpse ? Amount : Graphic;
+        }
+
+        internal ushort GetVisualGraphicForAnimation()
         {
             var graphic = Graphic;
 
             if (Layer == Layer.Mount)
             {
-                // ethereal unicorn
-                if (graphic == 0x3E9B || graphic == 0x3E9D)
-                {
-                    return 0x00C0;
-                }
-
-                // ethereal kirin
-                if (graphic == 0x3E9C)
-                {
-                    return 0x00BF;
-                }
-
-                if (Mounts.TryGet(graphic, out var mountInfo))
-                {
-                    graphic = mountInfo.Graphic;
-                }
-
-                if (ItemData.AnimID != 0)
-                {
-                    graphic = ItemData.AnimID;
-                }
+                var facts = RenderFactResolver.Current;
+                return facts.MountBody(graphic, facts.UsesMountAnimId(graphic) ? ItemData.AnimID : (ushort)0);
             }
             else if (IsCorpse)
             {
@@ -574,7 +568,7 @@ namespace MUOC.Game.GameObjects
 
             var dir = (byte)Layer;
             byte frameIndex = (byte)(AnimIndex + (ExecuteAnimation ? 1 : 0));
-            ushort id = GetGraphicForAnimation();
+            ushort id = GetVisualGraphicForAnimation();
             bool mirror = false;
             var animations = Client.Game.UO.Animations;
             animations.GetAnimDirection(ref dir, ref mirror);
@@ -597,7 +591,7 @@ namespace MUOC.Game.GameObjects
             if (LastAnimationChangeTime < Time.Ticks)
             {
                 byte frameIndex = (byte)(AnimIndex + (ExecuteAnimation ? 1 : 0));
-                ushort id = GetGraphicForAnimation();
+                ushort id = GetVisualGraphicForAnimation();
 
                 bool mirror = false;
 

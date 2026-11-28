@@ -131,6 +131,14 @@ These follow from the choices above and need no setting.
 
 A manifest without a `bodies` record belongs to a pack converted before `bodies.json` existed. It was built with the legacy rules, resolver policy 0: every `Bodyconv.def` column on, the last column wins, no conversion of bodies 9, 26 and 28, no sequences. `--verify-only` checks such a pack with those rules. Packs converted with the current converter record policy 1, even without a `bodies.json` file. A record with any other policy number is refused until the animations are rebuilt.
 
+## Optional mount-item metadata
+
+The converter now exports the legacy mount-item mappings with `--export-render-metadata <directory>` and compiles reviewed overrides through `--render-metadata <directory>` / `--only render-items`. These are sparse item facts in `render/items.bin`, separate from the existing canonical body `MountSeat`/`mountShift`. See [data-formats.md](data-formats.md#9-rendering-metadata-authoring).
+
+Default rows use nonzero tiledata AnimID before the table body, except ethereal unicorn items `0x3E9B`/`0x3E9D` and kirin `0x3E9C`, whose explicit bodies ignore AnimID. Unknown items, including `0x3E96`, remain absent and retain the legacy item-graphic/AnimID fallback. The client's separate `0x3E96` mount-draw suppression also remains in force; a later resolver must preserve it when metadata is absent. No body remapping is performed by this table.
+
+The per-item Y offset remains independent of body art selection. A relative body seat adds its value to the item's offset; an absolute seat uses its value alone, including absolute zero. Do not encode `mountShift`, animation centers or an automatically derived rider-seat anchor in item JSON. These are existing canonical facts or geometry. The T01 foundation adds no client consumer and changes no rendered output. Later pose metadata must bind reviewed rows to resolved drawn content after body/sequence choices; atlas-only repacking must preserve those content identities.
+
 ## Planned, not implemented
 
 - ModernUO reading the same `bodies.json`, so the `bodyTable.cfg` lines no longer need to be added by hand.

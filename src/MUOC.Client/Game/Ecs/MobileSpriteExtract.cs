@@ -35,6 +35,9 @@ namespace MUOC.Game
         private int _count;
         private int _offsetX, _offsetY;
         private int _objX;
+#if MUOC_DEVTOOLS
+        private uint _renderMetadataSerial;
+#endif
         private int _fiX, _fiY, _fiW, _fiH;
         private LightRequest[] _lights = new LightRequest[8];
         private int _lightCount;
@@ -244,6 +247,7 @@ namespace MUOC.Game
 #if MUOC_DEVTOOLS
             _objY = data.Get<Position>().Y;
             _objStill = rs.OffsetX == 0 && rs.OffsetY == 0;
+            _renderMetadataSerial = data.Get<Serial>().Value;
 #endif
             _fiX = _fiY = _fiW = _fiH = 0;
             ushort bodyHue = data.Get<Hue>().Value;
@@ -298,6 +302,9 @@ namespace MUOC.Game
             _human = (s.Flags & AnimStateFlags.Human) != 0;
             byte frame = s.Frame;
             int mountOffset = s.MountOffsetY;
+#if MUOC_DEVTOOLS
+            int mountGroundY = drawY;
+#endif
             ushort over = rs.OverrideHue;
 
             if ((s.Flags & AnimStateFlags.MountDrawn) != 0)
@@ -323,6 +330,9 @@ namespace MUOC.Game
                 Layer(s.Body, s.Group, s.Dir, frame, false, true, drawX, drawY, mirror, alpha, depth, mountOffset, over, 0, false, false, false, 0, charSitting, 0);
             }
 
+#if MUOC_DEVTOOLS
+            global::MUOC.Rendering.Diagnostics.RenderMetadataCheck.ObserveExtract(_renderMetadataSerial, in s, in eq, _anims, drawY - mountGroundY);
+#endif
             Layer(s.Body, s.Group, s.Dir, frame, false, false, drawX, drawY, mirror, alpha, depth, mountOffset, over, bodyHue, false, false, false, 0, charSitting, 0);
 
             int n = eq.Count;
