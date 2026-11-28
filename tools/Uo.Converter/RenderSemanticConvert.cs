@@ -32,6 +32,7 @@ public static class RenderSemanticConvert
     public static void ExportDefaults(string directory)
     {
         RenderMetadataConvert.ExportDefaults(directory);
+        ReplacingFile.WriteAllText(Path.Combine(directory, "clips.json"), RenderClipJson.Export(RenderClips.Empty));
         ReplacingFile.WriteAllText(Path.Combine(directory, "statics.json"), RenderStaticJson.Export(RenderStaticSeed.Statics()));
         ReplacingFile.WriteAllText(Path.Combine(directory, "seasons.json"), RenderSeasonJson.Export(RenderSeasonSeed.Seasons()));
     }

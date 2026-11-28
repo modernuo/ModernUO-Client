@@ -31,6 +31,9 @@ namespace ClassicUO.Assets
             RenderMetadataReason = reason;
             var poses = PackPoseMetadata.Load(root, manifest, out string poseReason);
             if (!ReferenceEquals(poses, RenderPoses.Empty)) RenderMetadata = new RenderMetadata(RenderMetadata.Items.ToArray(), poses);
+            var clips = PackClipMetadata.Load(root, manifest, out string clipReason);
+            if (!ReferenceEquals(clips, RenderClips.Empty)) RenderMetadata = new RenderMetadata(RenderMetadata, clips);
+            if (clipReason != null) Log.Warn($"Render metadata: clips disabled ({clipReason}); using legacy defaults");
             if (poseReason != null) Log.Warn($"Render metadata: poses disabled ({poseReason}); using legacy defaults");
             if (reason != null) Log.Warn($"Render metadata: items disabled ({reason}); using legacy defaults");
         }
