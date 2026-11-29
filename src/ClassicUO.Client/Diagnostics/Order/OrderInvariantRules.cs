@@ -34,11 +34,13 @@ internal static class OrderInvariantRules
             return effectDepth >= stripDepth;
         }
 
-        return (Key(effectDepth, effectX, effectRank) | 127u) >= Key(stripDepth, stripX, stripRank);
+        uint effect = GpuDepthKey.Promote(Key(effectDepth, effectX, effectRank));
+        uint strip = Key(stripDepth, stripX, stripRank);
+        return GpuDepthKey.On ? GpuDepthKey.Primary(effect) >= GpuDepthKey.Primary(strip) : effect >= strip;
     }
 
     private static uint Key(float depth, int x, int rank) =>
-        BakeJob.DepthKeyD((int)MathF.Round(depth * 100f) - 50, x, rank);
+        GpuDepthKey.FromD((int)MathF.Round(depth * 100f) - 50, x, rank);
 
     internal static OrderVerdict Evaluate(ReadOnlySpan<OrderStrip> strips, Rectangle bounds,
         float depth, int x, int rank, bool gpu)
@@ -86,7 +88,7 @@ internal static class OrderInvariantRules
     {
         // Compare the submitted key, including ordinary effect tie promotion. An intact
         // fallback may mark that same key explicitly without moving the rendered effect.
-        if (gpu ? (original.Ordered ? original.Key : original.Key | 127u) == (actual.Ordered ? actual.Key : actual.Key | 127u)
+        if (gpu ? (original.Ordered ? original.Key : GpuDepthKey.Promote(original.Key)) == (actual.Ordered ? actual.Key : GpuDepthKey.Promote(actual.Key))
             : original.Depth == actual.Depth) return 0;
         // A conflict deliberately discards other units' scenery envelopes. Its allowed move is
         // bounded by the chosen unit; zero-split still applies independently to every owner.
@@ -114,7 +116,7 @@ internal static class OrderInvariantRules
             // Compare only the outside gap to its nearest endpoint. Interior scenery changes
             // are the intended mobile correction, including when the original lies outside.
             // Match the submitted camera-relative key order, including a one-step uint wrap.
-            int actualOffset = unchecked((int)((actual.Ordered ? actual.Key : actual.Key | 127u) - camera));
+            int actualOffset = unchecked((int)((actual.Ordered ? actual.Key : GpuDepthKey.Promote(actual.Key)) - camera));
             var endpoint = gpu
                 ? new EffectOrderResult(0, actualOffset < minOffset ? minKey : maxKey, EffectOrderDecision.Adjusted)
                 : new EffectOrderResult(actual.Depth < min ? min : max, 0, EffectOrderDecision.Unchanged);

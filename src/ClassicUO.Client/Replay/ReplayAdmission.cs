@@ -378,6 +378,7 @@ internal static class ReplayAdmission
             S("gpu_art_starvation",s.GpuArtStarvation),
             S("gpu_force_point",s.GpuForcePoint),
             S("gpu_shadow_source_parity",s.GpuShadowSourceParity),
+            S("gpu_tie_order_explicit",s.GpuTieOrderExplicit),
             S("ui_gump_dirty",s.UiGumpDirty),
             S("text_quad_cache",s.TextQuadCache),
             S("skip_draw_when_minimized",s.SkipDrawWhenMinimized),

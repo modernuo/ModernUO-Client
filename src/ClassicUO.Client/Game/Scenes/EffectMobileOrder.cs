@@ -26,11 +26,11 @@ internal static class EffectMobileOrder
     [ThreadStatic] private static EffectConflictIndex _rawConflictIndex;
     internal static bool? OverrideForTests;
     internal static bool On => OverrideForTests ?? (Settings.GlobalSettings?.EffectMobileOrder == true);
-    internal static uint Key(float depth, int x, int rank) => BakeJob.DepthKeyD((int)MathF.Round(depth * 100f) - 50, x, rank);
+    internal static uint Key(float depth, int x, int rank) => ClassicUO.Game.Scenes.GpuDepthKey.FromD((int)MathF.Round(depth * 100f) - 50, x, rank);
 
-    internal static float Window(uint key, uint camera) => Math.Clamp(.5f - unchecked((int)(key - camera)) * Uo.Render.Renderer.DepthScale, 0f, 1f);
+    internal static float Window(uint key, uint camera) => GpuDepthKey.Window(key, camera);
     internal static bool Passes(EffectOrderResult effect, in EffectOrderPiece piece, bool gpu, uint camera) => gpu
-        ? Window(effect.Ordered ? effect.Key : effect.Key | 127u, camera) <= Window(Key(piece.Depth, piece.TileX, piece.Rank), camera)
+        ? Window(effect.Ordered ? effect.Key : GpuDepthKey.Promote(effect.Key), camera) <= Window(Key(piece.Depth, piece.TileX, piece.Rank), camera)
         : effect.Depth >= piece.Depth;
 
     internal static EffectOrderResult Resolve(Rectangle bounds, float depth, int x,
@@ -98,7 +98,7 @@ internal static class EffectMobileOrder
         // Only clamp the range validated for the active renderer; the unused range may be inverted.
         uint key = !gpu ? original.Key : keyHi == uint.MaxValue ? keyLo : keyLo == 0 ? keyHi : Math.Clamp(original.Key, keyLo, keyHi);
         float scalar = gpu ? depth : float.IsPositiveInfinity(hi) ? lo : float.IsNegativeInfinity(lo) ? hi : Math.Clamp(depth, lo, hi);
-        float adjusted = gpu ? (MathF.Round(depth * 100f) + unchecked((int)(key >> 7) - (int)(original.Key >> 7))) / 100f : scalar;
+        float adjusted = gpu ? (MathF.Round(depth * 100f) + (GpuDepthKey.Primary(key) - GpuDepthKey.Primary(original.Key))) / 100f : scalar;
         var result = new EffectOrderResult(adjusted, gpu ? key : Key(adjusted, x, 7), EffectOrderDecision.Adjusted);
         // Saturation can make the single key step ineffective. Never search farther outside the endpoint.
         cursor = 0;
@@ -125,7 +125,7 @@ internal static class EffectMobileOrder
                 if (bounds.Intersects(obstacle.Bounds) && Passes(endpoint, obstacle, gpu, camera) != Passes(result, obstacle, gpu, camera))
                     return original with { Decision = EffectOrderDecision.ClampBlocked };
         }
-        return result.Depth == original.Depth && result.Key == original.Key && (!gpu || (original.Key & 127u) == 127u) ? original : result;
+        return result.Depth == original.Depth && result.Key == original.Key && (!gpu || TieDepth.IsPromoted(original.Key, GpuDepthKey.On)) ? original : result;
 
     }
 
@@ -156,7 +156,7 @@ internal static class EffectMobileOrder
         }
         // Preserve the submitted GPU tie promotion when the original placement is intact.
         var legacy = original with { Decision = EffectOrderDecision.ConflictResolvedIntact, ChosenMobile = preferred };
-        var packed = legacy with { Key = original.Key | 127u };
+        var packed = legacy with { Key = GpuDepthKey.Promote(original.Key) };
         if (index.WholeAndSameSides(legacy, packed, camera, out blocker)) return gpu ? packed : legacy;
         for (int i = 0; i < count; i++)
         for (int side = 0; side < 2; side++)
@@ -174,7 +174,7 @@ internal static class EffectMobileOrder
         uint endKey = Key(packedEnd.Depth, packedEnd.TileX, packedEnd.Rank);
         float scalar = (MathF.Round(scalarEnd.Depth * 100f) + (front ? 1 : -1)) / 100f;
         uint packedKey = front ? unchecked(endKey + 1) : unchecked(endKey - 1);
-        int primaryStep = front ? (endKey & 127u) == 127u ? 1 : 0 : (endKey & 127u) == 0 ? -1 : 0;
+        int primaryStep = TieDepth.PrimaryStep(endKey, front ? 1 : -1, GpuDepthKey.On);
         var legacy = new EffectOrderResult(scalar, Key(scalar, x, 7), decision, range.Min.Owner);
         var packed = new EffectOrderResult((MathF.Round(packedEnd.Depth * 100f) + primaryStep) / 100f,
             packedKey, decision, range.Min.Owner);

@@ -1663,7 +1663,7 @@ public sealed partial class GpuLegacyDepthParityTests : IDisposable
         AssertOpaque(sprites[9], sprites[19], "cell44/rank9", 200, true);
     }
 
-    private Resolved[] BakeSameTileStatics(bool mixed = false, bool adjacent = false, bool twoTextures = false)
+    private Resolved[] BakeSameTileStatics(bool mixed = false, bool adjacent = false, bool twoTextures = false, int tileX = 100, int tileY = 100, bool duplicates = false)
     {
         // Exercise the actual baker's rank assignment; feeding rank=8 to DepthKeyD would miss the extraction path.
         var previous = BakeJob.Pack;
@@ -1697,14 +1697,17 @@ public sealed partial class GpuLegacyDepthParityTests : IDisposable
             BakeJob.Pack = pack;
             var statics = Enumerable.Range(0, adjacent ? 20 : 10).Select(i => new StaticCell
             {
-                Graphic = (ushort)(0x0E80 + i % 10), X = 4, Y = (byte)(4 + i / 10),
+                Graphic = (ushort)(0x0E80 + (duplicates ? 0 : i % 10)), X = (byte)(tileX & 7), Y = (byte)((tileY & 7) + i / 10),
                 Z = (sbyte)(-100 * (i / 10)), Hue = (ushort)(i % 10 + 1)
             }).ToArray();
             RegionFile.Write(path, new RegionHeader { BlocksW = 1, BlocksH = 1 }, new[] { new BlockData(new LandCell[64], statics) }, false);
-            var region = new Region { Rx = 12, Ry = 12, BlocksW = 1, BlocksH = 1, Data = File.ReadAllBytes(path) };
-            var job = new BakeJob { Bx = 12, By = 12 };
+            var region = new Region { Rx = tileX >> 3, Ry = tileY >> 3, BlocksW = 1, BlocksH = 1, Data = File.ReadAllBytes(path) };
+            var job = new BakeJob { Bx = tileX >> 3, By = tileY >> 3 };
+            // This comparison fixture deliberately records full facts even for compatibility shader cases.
+            job.SetTieMetadataEnabled(true);
             job.Regions[4] = region;
             job.Run();
+            _lastBakeTieData = job.TieData.AsSpan(0, job.Count).ToArray();
             Assert.Equal(adjacent ? 6 : 10, job.Count);
             Assert.Equal(mixed ? 1 : 0, job.TranslucentCount);
             if (mixed) Assert.Equal(8, job.Translucent[0]);
@@ -1713,10 +1716,10 @@ public sealed partial class GpuLegacyDepthParityTests : IDisposable
             {
                 int rank = (int)(job.Instances[i].PageHue >> 16);
                 Assert.InRange(rank, 0, 9);
-                int cell = (int)(job.Keys[i] >> 25), tile = (cell - 36) / 8;
+                int cell = (int)(job.Keys[i] >> 25), tile = (cell - ((tileY & 7) * 8 + (tileX & 7))) / 8;
                 Assert.Null(result[tile * 10 + rank]);
-                Assert.Equal(BakeJob.ObjectKey(cell, true, tile * -100, 0x0E80 + rank), job.Keys[i]);
-                result[tile * 10 + rank] = Item(tile == 0 ? $"rank{rank}" : $"cell44/rank{rank}", 100, 100 + tile, tile * -100, hue: (ushort)(rank + 1)) with
+                Assert.Equal(BakeJob.ObjectKey(cell, true, tile * -100, 0x0E80 + (duplicates ? 0 : rank)), job.Keys[i]);
+                result[tile * 10 + rank] = Item(tile == 0 ? $"rank{rank}" : $"cell44/rank{rank}", tileX, tileY + tile, tile * -100, hue: (ushort)(rank + 1)) with
                 {
                     Gpu = job.Instances[i], GpuOrdinal = i, LegacyOrdinal = tile * 10 + legacyOrdinals[rank]
                 };

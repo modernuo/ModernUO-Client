@@ -143,6 +143,7 @@ namespace ClassicUO.Game.Scenes
         /// <summary>E12: forgets the dynamic instances captured so far (the probe pass's).</summary>
         internal void ResetDynamic()
         {
+            if (_tieObjects != null) Array.Clear(_tieObjects, 0, _dynamicCount);
             _dynamicCount = 0;
 #if CUO_DEVTOOLS
             if (CotCheck) CotCheckDraws.Clear();
@@ -153,7 +154,11 @@ namespace ClassicUO.Game.Scenes
         /// <summary>Dynamic instances not drawn because a frame had more than WorldOptions.MaxDynamic (cumulative).</summary>
         public long DynamicDropped { get; private set; }
         private long _droppedAtBegin;
-        public bool FrameDropped => DynamicDropped != _droppedAtBegin || (_world?.OverridesDropped ?? 0) != 0 || (_world?.Chunks.OutOfGpuSpace ?? false);
+        internal bool TieFrameRejected => _world?.ExplicitTieOrder == true &&
+            (_world.TieFrameOutOfDomain != 0 || _world.TieFrameMissingReference != 0);
+
+        public bool FrameDropped => DynamicDropped != _droppedAtBegin || (_world?.OverridesDropped ?? 0) != 0 || (_world?.Chunks.OutOfGpuSpace ?? false)
+            || TieFrameRejected;
 
         /// <summary>Null when FNA3D is not on the SDL_GPU driver or the pack can't be opened (<paramref name="error"/> says
         /// why). There is no Legacy fallback: the caller reports the error and exits (GpuDeviceLost.FailWorldSetup).</summary>
@@ -350,6 +355,15 @@ namespace ClassicUO.Game.Scenes
         public void BeginFrame<TSubmission>() where TSubmission : struct
         {
             LateOpaqueFirst = false;
+            if (!GpuDepthKey.Collect) { _tieDynamic = null; _tieObjects = null; }
+            else if (_tieObjects != null) Array.Clear(_tieObjects, 0, _dynamicCount);
+            _tieOwner = 0;
+            TieStage = LegacyTieStage.Statics;
+            if (GpuDepthKey.ModelRefused && !_tieAdmissionLogged)
+            {
+                Log.Warn("[tiekey] explicit order refused: depth_model/land_surface_clip require a separate per-pixel winner-history contract; compatibility order remains active");
+                _tieAdmissionLogged = true;
+            }
             _droppedAtBegin = DynamicDropped;
             _dynamicCount = 0;
             _object = null;
@@ -532,6 +546,13 @@ namespace ClassicUO.Game.Scenes
 
         public bool DrawEffect(UltimaBatcher2D batcher, GameEffect effect, float depth)
         {
+            int start = _dynamicCount;
+            try { return DrawEffectCore(batcher, effect, depth); }
+            finally { StampTieObject(effect, start, _dynamicCount - start); }
+        }
+
+        private bool DrawEffectCore(UltimaBatcher2D batcher, GameEffect effect, float depth)
+        {
 #if CUO_DEVTOOLS
             if (GoldenCapture.Recording && !Probe)
             {
@@ -629,6 +650,14 @@ namespace ClassicUO.Game.Scenes
 #endif
 
         public bool DrawObject(UltimaBatcher2D batcher, GameObject obj, float depth, bool shadowOnly = false)
+        {
+            if (!GpuDepthKey.Collect || obj is GameEffect) return DrawObjectCore(batcher, obj, depth, shadowOnly);
+            int start = _dynamicCount;
+            try { return DrawObjectCore(batcher, obj, depth, shadowOnly); }
+            finally { StampTieObject(obj, start, _dynamicCount - start); }
+        }
+
+        private bool DrawObjectCore(UltimaBatcher2D batcher, GameObject obj, float depth, bool shadowOnly)
         {
             if (Probe)
             {
@@ -1053,10 +1082,10 @@ namespace ClassicUO.Game.Scenes
             inst.Whf = SpriteInstance.PackWhf(w, h, flags | (flip ? SpriteInstance.FlagMirror : 0));
             inst.Uv = (uint)(sp.X + (ix0 - sp.TrimX)) | ((uint)(sp.Y + (iy0 - sp.TrimY)) << 16);
             inst.PageHue = (uint)page | (hueRow << 16);
-            inst.Depth = BakeJob.DepthKeyD((int)MathF.Round(depth * 100f) - 50, _object.X, CaptureRank());
+            inst.Depth = ClassicUO.Game.Scenes.GpuDepthKey.FromD((int)MathF.Round(depth * 100f) - 50, _object.X, CaptureRank());
             if (hueMode == HueMode.Shadow)
             {
-                inst.Depth = BakeJob.ShadowDepthKey(inst.Depth);
+                inst.Depth = ClassicUO.Game.Scenes.GpuDepthKey.Shadow(inst.Depth);
             }
             inst.Light = 0;
             inst.Corners = palette;
@@ -1105,7 +1134,8 @@ namespace ClassicUO.Game.Scenes
             Span<int> locals = stackalloc int[1];
             var chunks = _world.Chunks;
             int count = chunks.FindObject(st.X, st.Y, true, st.Z, st.OriginalGraphic, out int slot, locals, StaticMatchOrdinal(st));
-            return count > 0 ? (int)(chunks.CpuInstances(slot)[locals[0]].Depth & 7) : RANK_ITEM;
+            return count > 0 ? GpuDepthKey.On ? chunks.TieDataAt((uint)(chunks.FirstInstance(slot) + locals[0])).Ordinal
+                : (int)(chunks.CpuInstances(slot)[locals[0]].Depth & 7) : RANK_ITEM;
         }
 
         internal static int StaticMatchOrdinal(Static st)
@@ -1150,7 +1180,11 @@ namespace ClassicUO.Game.Scenes
                 KeepBakedPageFixture();
 #endif
                 _world.RingPrefetch = Map.Map.RingPrefetch;
+                _world.ExplicitTieOrder = GpuDepthKey.On;
+                _world.TieOrderRequested = GpuDepthKey.Configured;
+                _world.LegacyTieSource = this;
                 _world.Prepare(in camera);
+                if (GpuDepthKey.Collect) _scene?.ApplyBakedTieReference(_world);
     #if CUO_DEVTOOLS
                 GoldenCapture.EndGpu(DynamicInstances);
     #endif
@@ -1169,9 +1203,27 @@ namespace ClassicUO.Game.Scenes
                     DynamicDropped += _dynamicCount - n;
                 }
 
+                GameObject tieObject = null;
+                uint tieBody = 0;
+                Span<int> tieOne = GpuDepthKey.Collect ? stackalloc int[1] : default;
                 for (int i = 0; i < n; i++)
                 {
                     dst[i] = _dynamic[_dynamicCount - 1 - i];
+                    if (GpuDepthKey.Collect)
+                    {
+                        int index = _dynamicCount - 1 - i;
+                        var metadata = _tieDynamic[index];
+                        var owner = _tieObjects[index];
+                        if (!ReferenceEquals(owner, tieObject))
+                        {
+                            tieObject = owner;
+                            tieBody = metadata.Owner;
+                            if (owner is Static st && _world.Chunks.FindObject(st.X, st.Y, true, st.Z, st.OriginalGraphic,
+                                out int slot, tieOne, StaticMatchOrdinal(st)) > 0)
+                                tieBody = checked((uint)(_world.Chunks.FirstInstance(slot) + tieOne[0]) + 1);
+                        }
+                        _world.DynamicTieBuffer[i] = metadata with { Owner = tieBody };
+                    }
                 }
 
                 if (typeof(TSubmission) == typeof(Uo.Render.LandSubmission))

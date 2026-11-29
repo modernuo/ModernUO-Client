@@ -191,7 +191,7 @@ internal static partial class DeviceFixture
     {
         var body = Bodies[i];
         _trace.WriteLine(string.Create(CultureInfo.InvariantCulture,
-            $"{_name},{_traceRenderer},{_traceFrame},{Stopwatch.GetTimestamp()},{i},{body.X},{body.Y},{body.Z},{body.PriorityZ},{body.CalculateDepthZ():R},{body.Hue},{body.AlphaHue},{(body.InChunkMesh ? 1 : 0)},{body.DrawnFrame},{_traceBodies[i]},{_traceShadows[i]},{_traceMesh[i]},{matches},{hidden},{(submitted ? 1 : 0)},{(_world.Player?.IsDead == false ? 1 : 0)},{(_transparentEffect ? "transparent" : "opaque")},{_traceBodyKey[i]},{_traceShadowKey[i]},{camera},{Math.Clamp(.5f - unchecked((int)(_traceBodyKey[i] - camera)) * Uo.Render.Renderer.DepthScale, 0f, 1f):R},{Math.Clamp(.5f - unchecked((int)(_traceShadowKey[i] - camera)) * Uo.Render.Renderer.DepthScale, 0f, 1f):R},{(_traceInTable[i] ? 1 : 0)},{(_traceIntersects[i] ? 1 : 0)}"));
+            $"{_name},{_traceRenderer},{_traceFrame},{Stopwatch.GetTimestamp()},{i},{body.X},{body.Y},{body.Z},{body.PriorityZ},{body.CalculateDepthZ():R},{body.Hue},{body.AlphaHue},{(body.InChunkMesh ? 1 : 0)},{body.DrawnFrame},{_traceBodies[i]},{_traceShadows[i]},{_traceMesh[i]},{matches},{hidden},{(submitted ? 1 : 0)},{(_world.Player?.IsDead == false ? 1 : 0)},{(_transparentEffect ? "transparent" : "opaque")},{_traceBodyKey[i]},{_traceShadowKey[i]},{camera},{GpuDepthKey.Window(_traceBodyKey[i], camera):R},{GpuDepthKey.Window(_traceShadowKey[i], camera):R},{(_traceInTable[i] ? 1 : 0)},{(_traceIntersects[i] ? 1 : 0)}"));
     }
 
     private static void CloseTraceFrame() => _traceRenderer = null;

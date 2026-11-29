@@ -137,8 +137,7 @@ namespace ClassicUO.Game.UI.Gumps
                         h = Client.Game.ClientBounds.Height - BORDER_WIDTH;
                     }
 
-                    _lastSize.X = w;
-                    _lastSize.Y = h;
+                    _lastSize = RenderGeometry.ClampViewportSize(new Point(w, h));
                 }
 
                 if (
@@ -237,20 +236,10 @@ namespace ClassicUO.Game.UI.Gumps
             return ResizeViewport(new Point(RenderGeometry.UiUnits(newSize.X, scale), RenderGeometry.UiUnits(newSize.Y, scale)));
         }
 
-        /// <summary>Sizes the viewport in UI units, at least 640x480; returns the size set.</summary>
+        /// <summary>Sizes the viewport in UI units within the supported range; returns the size set.</summary>
         public Point ResizeViewport(Point newSize)
         {
-            int targetWidth = 640;
-            int targetHeight = 480;
-            if (newSize.X < targetWidth)
-            {
-                newSize.X = targetWidth;
-            }
-
-            if (newSize.Y < targetHeight)
-            {
-                newSize.Y = targetHeight;
-            }
+            newSize = RenderGeometry.ClampViewportSize(newSize);
 
             _lastSize = _savedSize = newSize;
 
@@ -270,9 +259,10 @@ namespace ClassicUO.Game.UI.Gumps
             return newSize;
         }
 
-        /// <summary>Sets the viewport's size in UI units without the 640x480 floor (driver geometry checks).</summary>
+        /// <summary>Sets the viewport's size in logical UI units within the supported range.</summary>
         public void SetViewportSize(Point size)
         {
+            size = RenderGeometry.ClampViewportSize(size);
             _lastSize = _savedSize = size;
             _scene.Camera.Bounds.Width = size.X;
             _scene.Camera.Bounds.Height = size.Y;

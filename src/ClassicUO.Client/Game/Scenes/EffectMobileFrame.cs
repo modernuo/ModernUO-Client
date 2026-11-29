@@ -152,7 +152,7 @@ internal sealed class EffectMobileFrame
         foreach (ref readonly var entry in instances)
         {
             if (entry.Mode == HueMode.Shadow) continue;
-            float depth = (MathF.Round(anchor * 100) + unchecked((int)(entry.Depth >> 7) - (int)(EffectMobileOrder.Key(anchor, tileX, 7) >> 7))) / 100f;
+            float depth = (MathF.Round(anchor * 100) + (GpuDepthKey.Primary(entry.Depth) - GpuDepthKey.Primary(EffectMobileOrder.Key(anchor, tileX, 7)))) / 100f;
             int shear = (entry.Flags & SpriteInstance.FlagDeform) != 0 ? (sbyte)(entry.Corners >> 16) : 0;
             var bounds = new Rectangle(entry.X - offX + Math.Min(0, shear), entry.Y - offY,
                 entry.Width + Math.Abs(shear), entry.Height);
