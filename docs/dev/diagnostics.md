@@ -273,3 +273,34 @@ The entire checker is absent from `CuoDevTools=false` builds. Retire it with the
 fallback after default-on visual acceptance. Source-sampling parity remains covered by
 `CUO_GPU_SHADOW_SOURCE_CHECK` and its existing controls; numeric geometry tests are not
 device-pixel evidence. Land anchors, pass-state policy and projection remain unchanged.
+
+## Replay clock and publication scopes
+
+`ClassicUO.Replay.ReplayClock` is a developer-only boundary clock. Its version 1
+inventory contains game microseconds, atlas page milliseconds, GPU policy
+microseconds and a logical UTC journal calendar relative to the Unix epoch.
+Capture and replay latch all four domains before a callback. Update delta comes
+from consecutive recorded update boundaries; draw elapsed is recorded separately.
+Skipped-draw settle time uses the same whole-microsecond value as the recording.
+Invalid ranges are rejected before changing any clock domain.
+
+`ReplayClockSource`, `ReplayRenderClock`, and RandomHelper's explicit 32-byte
+little-endian state codec compile only with `CUO_DEVTOOLS`. The existing live
+clock paths remain active when no recording clock is installed. World-thread
+clock and RNG reads reject worker access. Disposal restores the previous game
+and atlas clock values and removes both adapters. RNG/world/profile ownership
+remains with the offline host and the eventual session controller.
+
+`ReplayMapSchedule` publishes a normalized segment's fixed footprint at facet
+activation, before dynamic placement. Exact sources publish at their recorded
+block boundaries. Renderer demand and `CUO_CHUNK_SYNC` cannot publish extra
+world blocks. Public world reads outside the footprint invalidate the scope;
+land stretching has a bounded private pack-height halo that creates no neighboring
+world chunks. CPU publication leaves art pending for the render host to prepare
+with logical time held. Unsupported publication kinds invalidate the scope.
+
+These scopes are foundation APIs. The replay session controller, activation
+switch/checker, complete reset audit, client-action timeline and prefix/token/digest
+integration are not yet implemented. No normal client startup installs these
+scopes, and their CPU tests do not certify a complete replay arm or device parity.
+The separate audit build command is in [the runbook](runbook.md#the-cuodevtools-property).
