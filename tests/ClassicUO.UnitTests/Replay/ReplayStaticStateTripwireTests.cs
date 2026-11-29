@@ -18,6 +18,21 @@ public sealed partial class ReplayStaticStateTripwireTests
     [ReplayPoolAuditFact]
     public void StaticStateTripwire() => ReplayCpuProbe.Run(typeof(ReplayStaticStateTripwireTests), nameof(Probe));
 
+    [ReplayPoolAuditFact]
+    public void StaticStateTripwireWithAuthoredGroupFacts() => ReplayCpuProbe.Run(typeof(ReplayStaticStateTripwireTests), nameof(ProbeAuthoredGroupFacts));
+
+    public static void ProbeAuthoredGroupFacts() => Probe(null, ReplayOfflineHostTests.ExerciseAuthoredGroupFacts);
+
+    [ReplayPoolAuditFact]
+    public void StaticStateTripwireWithWaveDiagnostics() => ReplayCpuProbe.Run(typeof(ReplayStaticStateTripwireTests), nameof(ProbeAuthoredGroupFacts),
+        ("CUO_RENDER_ANIMATION_PHASE_CHECK", "1"), ("CUO_RENDER_CAPABILITY_CHECK", "1"),
+        ("CUO_RENDER_CLIP_CHECK", "1"), ("CUO_RENDER_CORPSE_CHECK", "1"),
+        ("CUO_RENDER_EFFECT_ANCHOR_CHECK", "1"), ("CUO_RENDER_GROUP_CHECK", "1"),
+        ("CUO_RENDER_GROUP_ORDER_CHECK", "1"), ("CUO_RENDER_ITEM_VARIANT_CHECK", "1"),
+        ("CUO_RENDER_METADATA_CHECK", "1"), ("CUO_RENDER_PLACEMENT_CHECK", "1"),
+        ("CUO_RENDER_POSE_CHECK", "1"), ("CUO_RENDER_ROOF_CHECK", "1"),
+        ("CUO_RENDER_SHADOW_FACTS_CHECK", "1"), ("CUO_STATIC_METADATA_CHECK", "1"));
+
     [Fact]
     public void FingerprintDetectsBlowfishDeepMutation()
     {
@@ -80,7 +95,7 @@ public sealed partial class ReplayStaticStateTripwireTests
         finally { BufferPool.Return(live); }
     }
 
-    // Exact field names only. No namespace/type wildcards: every exception needs its own safety argument.
+    // Exact fields only (compiler caches resolved from reviewed source stores). No namespace/type wildcards.
     private static readonly Dictionary<string, AllowedStaticChange> Allowlist = BuildAllowlist();
 
     private static Dictionary<string, AllowedStaticChange> BuildAllowlist()
@@ -97,8 +112,15 @@ public sealed partial class ReplayStaticStateTripwireTests
         Add(typeof(Gen2Epoch), AllocatorEpoch, "Allocator trim signal: monotone and bounded by actual gen2 collection count; no gameplay payload.", "_value");
         Add(typeof(PoolStats), AppendOnlyRegistry, "Weak registry gains the explicitly listed per-thread pools; it owns no gameplay state or rented buffers.", "_stPools");
         Add(typeof(ClassicUO.Utility.ZlibInflater), ResetBeforeUse, "Thread-local decoder scratch: every TryDecompress starts with Reset, so no previous stream is observable.", "_decoder");
-        const string function = "Compiler-generated cached stateless function; lazy delegate identity cannot affect live session values.";
-        Add(typeof(ClassicUO.Ecs.WorldMirror).GetNestedType("<>c", BindingFlags.NonPublic), LazyInitOnly, function, "<>9__87_0");
+        const string function = "Compiler-generated cached stateless function; exact emitted target, singleton and initialized identity stay fixed.";
+        void Caches(IEnumerable<(FieldInfo Field, MethodInfo Target)> caches)
+        {
+            foreach (var cache in caches)
+                entries.Add(cache.Field.DeclaringType.Assembly.GetName().Name + ":" + cache.Field.DeclaringType.FullName + "." + cache.Field.Name,
+                    new AllowedStaticChange(cache.Field, cache.Target, function));
+        }
+        void Cached(Type owner, string method, int count, params Type[] arguments) => Caches(CachedStaticDelegate.Find(owner, method, count, arguments));
+        Cached(typeof(ClassicUO.Ecs.WorldMirror), "BuildContents", 1);
         var ecs = typeof(ClassicUO.Ecs.EcsRead).GetNestedType("Slot`1", BindingFlags.NonPublic);
         foreach (var component in new[]
         {
@@ -109,19 +131,25 @@ public sealed partial class ReplayStaticStateTripwireTests
             typeof(ClassicUO.Ecs.Position), typeof(ClassicUO.Ecs.Steps)
         }) Add(ecs.MakeGenericType(component), LazyInitOnly, "Only 0-to-schema StructIndex+1 initialization; every initialized index stays equal. ThreadStatic _found remains checked.", "Value");
         var replay = typeof(Uo.Replay.ReplayHeader).Assembly;
-        Add(replay.GetType("Uo.Replay.ReplayCanonicalJson+<>c", true), LazyInitOnly, function, "<>9__4_0");
-        Add(replay.GetType("Uo.Replay.ReplayJsonContext+<>O", true), LazyInitOnly, function, "<6>__ReplayPacketDefinitionCtorParamInit");
-        Add(replay.GetType("Uo.Replay.ReplayJsonContext+<>c", true), LazyInitOnly, function,
-            "<>9__133_0", "<>9__133_2", "<>9__134_0", "<>9__134_1", "<>9__134_2", "<>9__134_3",
-            "<>9__134_4", "<>9__134_5", "<>9__134_6", "<>9__134_7", "<>9__134_8", "<>9__134_9", "<>9__134_10", "<>9__134_11");
+        Cached(replay.GetType("Uo.Replay.ReplayCanonicalJson", true), "Write", 1);
+        Cached(replay.GetType("Uo.Replay.ReplayJsonContext", true), "Create_ReplayPacketDefinition", 3);
+        Cached(replay.GetType("Uo.Replay.ReplayJsonContext", true), "ReplayPacketDefinitionPropInit", 12);
         Add(replay.GetType("Uo.Replay.ReplayJsonContext", true), AppendOnlyJsonMetadata,
             "Generated JSON serialization/type metadata cache and immutable options; stateless accessors/constructors retain no header/world/session instance.", "<Default>k__BackingField");
         Add(typeof(ClassicUO.Resources.ResGeneral), LazyInitOnly, "Only null-to-expected catalog initialization; existing manager identity and all loaded catalog semantics stay fixed.", "resourceMan");
         Add(typeof(ClassicUO.Resources.ResErrorMessages), LazyInitOnly, "Only null-to-expected error catalog initialization; existing manager identity and all loaded catalog semantics stay fixed.", "resourceMan");
-        Add(typeof(ClassicUO.Utility.Cp1252).GetNestedType("<>c", BindingFlags.NonPublic), LazyInitOnly, function, "<>9__13_0");
-        Add(typeof(ClassicUO.Game.Managers.CommandManager).GetNestedType("<>c", BindingFlags.NonPublic), LazyInitOnly, function, "<>9__3_4");
-        Add(typeof(ClassicUO.Game.Scenes.GameScene).GetNestedType("<>c", BindingFlags.NonPublic), LazyInitOnly, function, "<>9__431_0");
-        Add(typeof(ClassicUO.Replay.ReplayOfflineHost).GetNestedType("<>c", BindingFlags.NonPublic), LazyInitOnly, function, "<>9__71_2", "<>9__71_4");
+        Cached(typeof(ClassicUO.Utility.Cp1252), "GetStringTable", 1);
+        Cached(typeof(ClassicUO.Game.Managers.CommandManager), "Initialize", 1);
+        Cached(typeof(ClassicUO.Game.Scenes.GameScene), "CreateSettleGate", 1);
+        Cached(typeof(ClassicUO.Replay.ReplayOfflineHost), "End", 2);
+        Cached(typeof(Uo.Pack.RenderPlacementSet), ".ctor", 6);
+        Cached(typeof(ClassicUO.Game.Map.RenderGroupIndex), ".ctor", 3);
+        Cached(typeof(ClassicUO.Game.Map.RenderGroupIndex), "LoadValidated", 1);
+        Cached(typeof(ClassicUO.Game.Map.RenderGroupSession), "For", 1);
+        Cached(typeof(Uo.Pack.RenderGroupTemplate), ".ctor", 1);
+        Cached(typeof(ClassicUO.Game.Map.RenderGroupIndex), "Empty", 1);
+        // Exactly the nested member-key selector in the reviewed constructor's group projection.
+        Caches(CachedStaticDelegate.Find(CachedStaticDelegate.Find(typeof(ClassicUO.Game.Map.RenderGroupIndex), ".ctor", 3)[2].Target, 1));
         var client = typeof(ClassicUO.Client).Assembly;
         var types = new[]
         {
@@ -132,7 +160,7 @@ public sealed partial class ReplayStaticStateTripwireTests
         {
             Add(typeof(STArrayPool<>).MakeGenericType(type), ThreadPoolStorage, pool, "t_current");
             if (type != typeof(byte))
-                Add(typeof(PoolStats).GetNestedType("<>c__3`1", BindingFlags.NonPublic).MakeGenericType(type), LazyInitOnly, function, "<>9__3_0");
+                Cached(typeof(PoolStats), "Register", 1, type);
         }
         return entries;
     }
@@ -162,7 +190,7 @@ public sealed partial class ReplayStaticStateTripwireTests
 
     public static void Probe() => Probe(null);
 
-    private static void Probe(Action afterCorpus)
+    private static void Probe(Action afterCorpus, Action duringReplay = null)
     {
         Assert.True(ClassicUO.FrameStats.On);
         Assert.True(PoolAudit.Enabled);
@@ -193,7 +221,7 @@ public sealed partial class ReplayStaticStateTripwireTests
         Assert.True(GC.TryStartNoGCRegion(64L << 20, disallowFullBlockingGC: true), "Cannot secure the bounded CPU rent-audit interval");
         try
         {
-            fixture.DriveStaticStateCorpus();
+            fixture.DriveStaticStateCorpus(duringReplay);
             afterCorpus?.Invoke();
             auditKeys = AuditKeys();
         }
@@ -202,7 +230,7 @@ public sealed partial class ReplayStaticStateTripwireTests
         Assert.Equal(rents, OutstandingRents(auditKeys));
         runtime.Verify();
         var after = fingerprint.Capture();
-        Assert.Empty(after.Keys.Except(before.Keys)); // New runtime generic owners may not enter through the allowlist.
+        RequireClassifiedChanges(after.Keys.Except(before.Keys), "New replay static fields"); // Even allowlisted runtime owners must exist before Begin.
         string root = Environment.GetEnvironmentVariable("CUO_REPLAY_PROBE_OUTPUT");
         File.WriteAllLines(Path.Combine(root, "before.tsv"), before.Select(p => p.Key + "\t" + p.Value));
         File.WriteAllLines(Path.Combine(root, "after.tsv"), after.Select(p => p.Key + "\t" + p.Value));
@@ -211,7 +239,7 @@ public sealed partial class ReplayStaticStateTripwireTests
         File.WriteAllLines(Path.Combine(root, "allowlist.tsv"), Allowlist.Select(p => p.Key + "\t" + p.Value));
         Console.WriteLine($"Static inventory: {before.Count} fields; changed: {changes.Length}");
         foreach (string name in changes) Console.WriteLine(name + (Allowlist.TryGetValue(name, out var why) ? " ALLOWED: " + why : " UNEXPECTED"));
-        Assert.DoesNotContain(changes, name => !Allowlist.ContainsKey(name));
+        RequireClassifiedChanges(changes.Where(name => !Allowlist.ContainsKey(name)), "Unclassified replay static changes");
         Assert.All(Allowlist, p => { Assert.True(before.ContainsKey(p.Key), "Stale allowlist entry: " + p.Key); Assert.False(string.IsNullOrWhiteSpace(p.Value.ToString())); });
         foreach (var check in allowedChecks)
         {
@@ -233,6 +261,23 @@ public sealed partial class ReplayStaticStateTripwireTests
         Assert.Equal(0, Uo.Buffers.PoolAudit.DoubleReturns);
         Assert.Equal(0, Uo.Buffers.PoolAudit.ForeignReturns);
         Assert.Equal(0, Uo.Buffers.PoolAudit.WrongThread);
+    }
+
+    private static void RequireClassifiedChanges(IEnumerable<string> fields, string message)
+    {
+        string[] names = fields.OrderBy(name => name, StringComparer.Ordinal).ToArray();
+        if (names.Length != 0)
+            throw new InvalidOperationException(message + ":\n" + string.Join("\n", names) + "\nClassify each field with its isolation policy; do not broaden a predicate.");
+    }
+
+    [ReplayPoolAuditFact]
+    public void TripwireNamesUnclassifiedStatic() => ReplayCpuProbe.Run(typeof(ReplayStaticStateTripwireTests), nameof(ProbeUnclassifiedStatic));
+
+    public static void ProbeUnclassifiedStatic()
+    {
+        var error = Assert.Throws<InvalidOperationException>(() => Probe(() => ClassicUO.Game.Scenes.LightEmitters.InvalidateRows()));
+        Assert.Contains("Unclassified replay static changes:", error.Message);
+        Assert.Contains("cuo:ClassicUO.Game.Scenes.LightEmitters.<Epoch>k__BackingField", error.Message);
     }
 
     [Fact]
