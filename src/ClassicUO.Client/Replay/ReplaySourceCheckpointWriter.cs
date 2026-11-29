@@ -4,6 +4,8 @@ using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Security.Cryptography;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using ClassicUO.Game.GameObjects;
 using ClassicUO.Game.Map;
 using Uo.Buffers;
@@ -26,7 +28,11 @@ internal sealed class ReplaySourceCheckpointWriter : IDisposable
     private readonly IncrementalHash[] _hashes=new IncrementalHash[10];
     private readonly HashSet<ReplayObjectIdentity> _identities;
     private readonly HashSet<ReplayObjectIdentity> _placements;
-    private EntityRecord[] _entities;
+    // Private unmanaged scratch uses the existing byte pool family: a new generic array type would spend
+    // another process-lifetime LargeBufferPool type slot and displace real renderer buffers. The native
+    // scratch layout is never serialized; canonical hash envelopes below still write every LE field explicitly.
+    private byte[] _entityStorage;
+    private Span<EntityRecord> EntityRecords => MemoryMarshal.Cast<byte, EntityRecord>(_entityStorage.AsSpan()).Slice(0, _capacity);
     private readonly int _capacity;
     private int _count,_mask;
     private bool _active,_tile,_emptyTiles;
@@ -35,14 +41,14 @@ internal sealed class ReplaySourceCheckpointWriter : IDisposable
     {
         if(maxEntities<1 || maxEntities>1048576)throw new ArgumentOutOfRangeException(nameof(maxEntities));
         _capacity=maxEntities;
-        _entities=BufferPool.Rent<EntityRecord>(maxEntities);
+        _entityStorage=BufferPool.Rent<byte>(checked(maxEntities * Unsafe.SizeOf<EntityRecord>()));
         _identities=new HashSet<ReplayObjectIdentity>(maxEntities);
         _placements=new HashSet<ReplayObjectIdentity>(maxEntities);
         for(int i=0;i<10;i++)_hashes[i]=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
     }
     public void Begin(ulong tileSequenceCounter)
     {
-        ReplayAdmission.Require(_entities!=null && !_active,"digest lifecycle");
+        ReplayAdmission.Require(_entityStorage!=null && !_active,"digest lifecycle");
         _active=true;_count=0;_mask=1;_tile=false;_emptyTiles=false;_identities.Clear();_placements.Clear();
         Span<byte> discard=stackalloc byte[32];
         Span<byte> prefix=stackalloc byte[8]; "CUOCHK1"u8.CopyTo(prefix);
@@ -53,7 +59,7 @@ internal sealed class ReplaySourceCheckpointWriter : IDisposable
         Span<byte> counter=stackalloc byte[8];BinaryPrimitives.WriteUInt64LittleEndian(counter,tileSequenceCounter);
         _hashes[1].AppendData(counter);
     }
-    private void Active()=>ReplayAdmission.Require(_active && _entities!=null,"digest outside frame");
+    private void Active()=>ReplayAdmission.Require(_active && _entityStorage!=null,"digest outside frame");
     public void Entity(ReplayObjectIdentity identity,ReadOnlySpan<byte> fullCanonicalSemanticState,ushort schema=1)
     {
         Active();
@@ -64,7 +70,7 @@ internal sealed class ReplaySourceCheckpointWriter : IDisposable
             ReplayAdmission.Require(identity.Serial != 0 && identity.Generation != 0, "missing serial spawn generation");
         ReplayAdmission.Require(_identities.Add(identity),"duplicate entity identity");
         Span<byte> hash=stackalloc byte[32];SHA256.HashData(fullCanonicalSemanticState,hash);
-        _entities[_count++]=new(){Identity=identity,Schema=schema,Length=(uint)fullCanonicalSemanticState.Length,Hash=ReplayHash.Read(hash)};
+        EntityRecords[_count++]=new(){Identity=identity,Schema=schema,Length=(uint)fullCanonicalSemanticState.Length,Hash=ReplayHash.Read(hash)};
     }
     public void Tile(uint facet,uint x,uint y)
     {
@@ -111,11 +117,11 @@ internal sealed class ReplaySourceCheckpointWriter : IDisposable
     {
         Active();ReplayAdmission.Require(_mask==1023,"missing input digest domain");
         foreach (var identity in _placements) ReplayAdmission.Require(_identities.Contains(identity), "placement missing from semantic inventory");
-        _entities.AsSpan(0,_count).Sort();
+        EntityRecords[.._count].Sort();
         Span<byte> entity=stackalloc byte[78];
         for(int i=0;i<_count;i++)
         {
-            ref var e=ref _entities[i];e.Identity.Encode(entity);
+            ref var e=ref EntityRecords[i];e.Identity.Encode(entity);
             BinaryPrimitives.WriteUInt16LittleEndian(entity[40..],e.Schema);BinaryPrimitives.WriteUInt32LittleEndian(entity[42..],e.Length);e.Hash.Write(entity[46..]);
             _hashes[0].AppendData(entity);
         }
@@ -127,8 +133,8 @@ internal sealed class ReplaySourceCheckpointWriter : IDisposable
     }
     public void Dispose()
     {
-        if(_entities==null)return;
-        BufferPool.Return(_entities);_entities=null;_identities.Clear();_placements.Clear();_active=false;
+        if(_entityStorage==null)return;
+        BufferPool.Return(_entityStorage);_entityStorage=null;_identities.Clear();_placements.Clear();_active=false;
         for(int i=0;i<10;i++)_hashes[i].Dispose();
     }
 }

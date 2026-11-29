@@ -49,4 +49,20 @@ public sealed class ReplayCheckpointHashTests
         Assert.Throws<InvalidDataException>(() => ReplayCheckpointHashes.Require(new ReplayStateHash(payload), 8, digest));
     }
 }
+
+[Collection(nameof(ClassicUO.UnitTests.Buffers.LargeBufferPoolCollection))]
+public sealed class ReplaySourceCheckpointBudgetTests
+{
+    [Fact]
+    public void SourceCheckpointDoesNotConsumeAnotherLargePoolTypeSlot()
+    {
+        // LargeBufferPool has a process-lifetime type budget that ResetForTesting cannot restore.
+        // Optional replay hashing must leave those slots available to real renderer array types.
+        byte[] bytes = Uo.Buffers.BufferPool.Rent<byte>(131072); Uo.Buffers.BufferPool.Return(bytes);
+        var count = typeof(Uo.Buffers.LargeBufferPool).GetField("_typeCount", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+        Assert.NotNull(count); int before = (int)count.GetValue(null);
+        using var writer = new ReplaySourceCheckpointWriter(65536);
+        Assert.Equal(before, (int)count.GetValue(null));
+    }
+}
 #endif
