@@ -369,7 +369,7 @@ public sealed unsafe partial class WorldRenderer : IDisposable
     /// loading or baking, and no page a visible sprite uses is missing. Unlike <see cref="Settled"/> it ignores the
     /// prefetch ring and page loads nothing visible waits for, so a host can hold its previous frame until this is true.
     /// Read after Render/Stream.</summary>
-    public bool VisibleReady => Chunks.MissingNear == 0 && Pages.MissingVisible == 0 && (AnimPages == null || AnimPages.MissingVisible == 0);
+    public bool VisibleReady => (!ExplicitTieOrder || TieFrameOutOfDomain == 0 && TieFrameMissingReference == 0) && Chunks.MissingNear == 0 && Pages.MissingVisible == 0 && (AnimPages == null || AnimPages.MissingVisible == 0);
 
     /// <summary>chunk_ring_prefetch (host setting): while the view moves, the static art pages of the baked chunks one chunk
     /// ring beyond it, on the side it moves to, are queued when no visible page waits (at most
@@ -797,8 +797,9 @@ public sealed unsafe partial class WorldRenderer : IDisposable
         // dynamic: page residency, translucent list, one more chunk-table entry for the reserved range
         DynamicDrawn = _dynCount;
         DynamicMissingArt = DynamicMissingAnim = DynamicMissingPixels = 0;
-        uint cameraDepth = BakeJob.CameraDepthKey((float)(_cy / 22.0));
+        uint cameraDepth = TieDepth.Camera((float)(_cy / 22.0), ExplicitTieOrder);
         bool geo = Pack.BakeGeo;
+        if (ExplicitTieOrder && (geo || LandClip)) throw new NotSupportedException("Explicit tie order requires the key depth model; GEO/LAND_SURFACE are not admitted");
         int ownBlend = 0;
         if (_dynCount > 0)
         {
@@ -825,7 +826,7 @@ public sealed unsafe partial class WorldRenderer : IDisposable
                 // translucent, or opaque with a circle-of-transparency ring to blend (the shader discards the rest)
                 if (!d.Translucent && !(cot && CotApplies(d) && InCotRect(d))) continue;
                 AddTrans(SortKey(d.Depth, _dynFirst + (uint)i));
-                if (TranslucentRunBlend(d.Blend, d.Mode, LateOpaqueFirst, d.Depth, cameraDepth, geo) != InstanceBlend.Normal) ownBlend++;
+                if (TranslucentRunBlendCore(d.Blend, d.Mode, LateOpaqueFirst, d.Depth, cameraDepth, geo, ExplicitTieOrder) != InstanceBlend.Normal) ownBlend++;
             }
             _table[chunkCount].First = _dynFirst;
             _table[chunkCount].Prefix = (uint)instances;
@@ -937,7 +938,7 @@ public sealed unsafe partial class WorldRenderer : IDisposable
             {
                 uint gi = _trans[i] - _dynFirst;
                 var b = gi < (uint)_dynCount
-                    ? TranslucentRunBlend(_dynamic[gi].Blend, _dynamic[gi].Mode, LateOpaqueFirst, _dynamic[gi].Depth, cameraDepth, geo)
+                    ? TranslucentRunBlendCore(_dynamic[gi].Blend, _dynamic[gi].Mode, LateOpaqueFirst, _dynamic[gi].Depth, cameraDepth, geo, ExplicitTieOrder)
                     : InstanceBlend.Normal;
                 if (runCount > 0 && _transRuns[runCount - 1].Blend == b) _transRuns[runCount - 1].Count++;
                 else _transRuns[runCount++] = new TransRun { Start = i, Count = 1, Blend = b };
@@ -980,7 +981,7 @@ public sealed unsafe partial class WorldRenderer : IDisposable
                 InvAtlas = 1f / Pack.PageSize,
                 FormatFlags = FormatFlagsOverride >= 0 ? (uint)FormatFlagsOverride : PageFormats.ShaderFlags(Pack.Format),
                 GrayTolerance = (GrayToleranceOverride >= 0 ? GrayToleranceOverride : PageFormats.Bc7GrayTolerance) / 255f,
-                DepthScale = Renderer.DepthScale,
+                DepthScale = ExplicitTieOrder ? TieDepth.Scale : Renderer.DepthScale,
                 LateOpaqueFirst = LateOpaqueFirst ? 1u : 0u,
                 MaxZ = _maxZ, MaxGroundZ = _maxGroundZ, ZFlags = _zFlags,
                 CotZ = _cotZ, CotCenterX = _cotX, CotCenterY = _cotY, CotRadius = _cotR, CotGradient = _cotGradient ? 1u : 0u,
@@ -998,6 +999,13 @@ public sealed unsafe partial class WorldRenderer : IDisposable
             input.LandSurfaceTarget = LandSurfaceTarget;
             input.LandClipHostReason = LandClipHostReason;
         }
+        bool tieWork = ExplicitTieOrder;
+#if CUO_DEVTOOLS
+        if (Diagnostics.TieOrderCheck.Enabled && (geo || LandClip))
+            Diagnostics.TieOrderCheck.RefuseModel(TieOrderRequested, geo, LandClip);
+        else tieWork |= Diagnostics.TieOrderCheck.Enabled;
+#endif
+        if (tieWork) BuildExplicitTieFrame(ref input);
         return input;
     }
 
@@ -1023,11 +1031,14 @@ public sealed unsafe partial class WorldRenderer : IDisposable
 
     // Preserve effect identity even when its colour factors match ordinary alpha: its depth comparison differs.
     static InstanceBlend TranslucentRunBlend(InstanceBlend blend, HueMode mode, bool opaqueFirst, uint depth, uint cameraDepth, bool geo)
+        => TranslucentRunBlendCore(blend, mode, opaqueFirst, depth, cameraDepth, geo, false);
+
+    static InstanceBlend TranslucentRunBlendCore(InstanceBlend blend, HueMode mode, bool opaqueFirst, uint depth, uint cameraDepth, bool geo, bool explicitOrder)
     {
         if (blend == InstanceBlend.Screen) return InstanceBlend.NormalOrdered;
         if (!opaqueFirst || mode == HueMode.Shadow || blend != InstanceBlend.Normal) return blend;
         // GEO has a different, per-pixel range. Its shader preserves strict wins at saturation and rejects endpoint ties.
-        if (geo) return InstanceBlend.NormalOrdered;
+        if (geo || explicitOrder) return InstanceBlend.NormalOrdered;
         // Match the shader's promoted test key before clamping. A clamp must not turn unequal
         // primary depths into an accepted alpha tie; saturated alpha keeps the strict pipeline.
         float testDepth = .5f - unchecked((int)((depth | 127u) - cameraDepth)) * Renderer.DepthScale;

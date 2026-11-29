@@ -38,6 +38,12 @@ public sealed unsafe partial class ChunkStore
     // 512k instances (19 MB; the 4K bench path, zoom 0.5 included, peaks below that) and doubles past it if ever needed.
     SpriteInstance[] _cpuInst;
     uint[] _cpuKeys;
+    BakedTieData[] _cpuTie;
+    readonly Dictionary<uint, long> _tieVersions = new();
+    long _tieSequence;
+    public ReadOnlySpan<uint> ObjectKeysForFirst(uint first, int count) => _cpuKeys.AsSpan((int)first, count);
+    public long TieVersion(uint first) => _tieVersions.TryGetValue(first, out long version) ? version : -1;
+    void FreeInstances(int first, int count) { _tieVersions.Remove((uint)first); Alloc.Free(first, count); }
     // Per chunk: the translucent pass's sort keys (WorldRenderer.SortKey) of its baked translucent instances, set at
     // upload; the arrays are kept per slot and only grow (no steady-state allocation).
     readonly ulong[][] _transKeys = new ulong[MaxSlots][];
@@ -134,7 +140,7 @@ public sealed unsafe partial class ChunkStore
 
     /// <summary>Replaces one live map block with keyed, pack-derived diagnostic instances. Removing it makes
     /// normal streaming load the immutable region again. Handles identify the injection, even after a slot is reused.</summary>
-    public int InjectDeviceMapChunk(SpriteInstance[] instances, uint[] keys, int count, int bx, int by)
+    public int InjectDeviceMapChunk(SpriteInstance[] instances, uint[] keys, int count, int bx, int by, BakedTieData[] tieData = null)
     {
         if (count <= 0 || count > instances.Length || count > keys.Length) throw new ArgumentOutOfRangeException(nameof(count));
         if ((uint)bx >= _pack.BlocksX || (uint)by >= _pack.BlocksY) throw new ArgumentOutOfRangeException(nameof(bx));
@@ -144,7 +150,7 @@ public sealed unsafe partial class ChunkStore
         int key = by * _pack.BlocksX + bx;
         if (_map.TryGetValue(key, out int previous))
         {
-            if (_state[previous] == State.Ready && _count[previous] != 0) Alloc.Free(_first[previous], _count[previous]);
+            if (_state[previous] == State.Ready && _count[previous] != 0) FreeInstances(_first[previous], _count[previous]);
             if (_state[previous] == State.Baked) ReturnJob(_job[previous]);
             _job[previous] = null;
             FreeSlot(previous);
@@ -153,6 +159,7 @@ public sealed unsafe partial class ChunkStore
         int slot = _freeSlots[_freeCount - 1];
         InjectDebugChunk(instances, count);
         keys.AsSpan(0, count).CopyTo(_job[slot].Keys);
+        if (tieData != null) tieData.AsSpan(0, count).CopyTo(_job[slot].TieData);
         _map.Remove(-1);
         _map[key] = slot;
         _key[slot] = key; _bx[slot] = bx; _by[slot] = by;
@@ -197,7 +204,7 @@ public sealed unsafe partial class ChunkStore
         _deviceMapChunks?.Remove(handle);
         if (!owns) return;
         if (slot == _deviceChunkSlot) { _deviceChunkSlot = -1; _deviceChunkVisible = false; }
-        if (_state[slot] == State.Ready && _count[slot] > 0) Alloc.Free(_first[slot], _count[slot]);
+        if (_state[slot] == State.Ready && _count[slot] > 0) FreeInstances(_first[slot], _count[slot]);
         if (_state[slot] == State.Baked) { ReturnJob(_job[slot]); _job[slot] = null; }
         FreeSlot(slot);
     }
@@ -222,6 +229,7 @@ public sealed unsafe partial class ChunkStore
         Alloc = new RangeAllocator(instanceCapacity);
         _cpuInst = new SpriteInstance[Math.Min(instanceCapacity, 1 << 19)];
         _cpuKeys = new uint[_cpuInst.Length];
+        _cpuTie = new BakedTieData[_cpuInst.Length];
         for (int i = MaxSlots - 1; i >= 0; i--) _freeSlots[_freeCount++] = i;
         for (int i = 0; i < MaxBakesInFlight; i++) _jobPool.Push(new BakeJob()); // pre-sized: no steady-state allocation
         BakeJob.Pack = pack;
@@ -263,7 +271,7 @@ public sealed unsafe partial class ChunkStore
             if (st == State.Ready) ReadyChunks++; else PendingChunks++;
             if (_lastNeeded[slot] >= frame - EvictAfterFrames || st == State.Baking) continue;
             if (_nowTicks - _lastNeededTicks[slot] < (long)(EvictAfterSeconds * System.Diagnostics.Stopwatch.Frequency)) continue;
-            if (st == State.Ready && _count[slot] > 0) Alloc.Free(_first[slot], _count[slot]);
+            if (st == State.Ready && _count[slot] > 0) FreeInstances(_first[slot], _count[slot]);
             if (st == State.Baked) { ReturnJob(_job[slot]); _job[slot] = null; }
             FreeSlot(slot);
         }
@@ -282,7 +290,7 @@ public sealed unsafe partial class ChunkStore
         {
             int slot = _active[i];
             var st = _state[slot];
-            if (st == State.Ready && _count[slot] > 0) Alloc.Free(_first[slot], _count[slot]);
+            if (st == State.Ready && _count[slot] > 0) FreeInstances(_first[slot], _count[slot]);
             if (st == State.Baked) ReturnJob(_job[slot]);
             _job[slot] = null;
             FreeSlot(slot);
@@ -459,7 +467,7 @@ public sealed unsafe partial class ChunkStore
 
     /// <summary>Debug: injects a hand-built instance list as one chunk (uploaded through the normal path).
     /// Used by --hue-sheet with map streaming disabled.</summary>
-    public void InjectDebugChunk(SpriteInstance[] instances, int count)
+    public void InjectDebugChunk(SpriteInstance[] instances, int count, BakedTieData[] tieData = null)
     {
         ChangeEpoch++;
         int slot = _freeSlots[--_freeCount];
@@ -470,6 +478,9 @@ public sealed unsafe partial class ChunkStore
         var job = _jobPool.Pop();
         if (job.Instances.Length < count) job.Instances = new SpriteInstance[count];
         if (job.Keys.Length < count) job.Keys = new uint[count];
+        if (job.TieData.Length < count) job.TieData = new BakedTieData[count];
+        Array.Clear(job.TieData, 0, count);
+        if (tieData != null) tieData.AsSpan(0, count).CopyTo(job.TieData);
         Array.Copy(instances, job.Instances, count);
         Array.Clear(job.Keys, 0, count);
         job.Count = count;
@@ -546,6 +557,7 @@ public sealed unsafe partial class ChunkStore
             }
             _uqHead = (_uqHead + 1) % MaxSlots; _uqCount--;
             _first[slot] = first;
+            _tieVersions[(uint)first] = ++_tieSequence;
             _count[slot] = n;
             _minX[slot] = job.MinX; _minY[slot] = job.MinY; _maxX[slot] = job.MaxX; _maxY[slot] = job.MaxY;
             int pc = job.PageCount;
@@ -578,9 +590,11 @@ public sealed unsafe partial class ChunkStore
                     int len = Math.Min(Alloc.Capacity, Math.Max(first + n, _cpuInst.Length * 2));
                     Array.Resize(ref _cpuInst, len);
                     Array.Resize(ref _cpuKeys, len);
+                    Array.Resize(ref _cpuTie, len);
                 }
                 job.Instances.AsSpan(0, n).CopyTo(_cpuInst.AsSpan(first));
                 job.Keys.AsSpan(0, n).CopyTo(_cpuKeys.AsSpan(first));
+                job.TieData.AsSpan(0, n).CopyTo(_cpuTie.AsSpan(first));
             }
             ReturnJob(job);
             uploaded++;
@@ -643,6 +657,8 @@ public sealed unsafe partial class ChunkStore
     public int FirstInstance(int slot) => _first[slot];
 
     /// <summary>The CPU mirror of the instance at a global index (a ready chunk's, from <see cref="TranslucentKeys"/>).</summary>
+    public ref readonly BakedTieData TieDataAt(uint gi) => ref _cpuTie[gi];
+
     public ref readonly SpriteInstance CpuInstanceAt(uint gi) => ref _cpuInst[gi];
 
     /// <summary>Translucent-pass sort keys of a ready chunk's baked translucent instances.</summary>

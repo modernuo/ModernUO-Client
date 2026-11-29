@@ -206,10 +206,10 @@ namespace ClassicUO.Game
             inst.Whf = SpriteInstance.PackWhf(sp.W, sp.H, flags);
             inst.Uv = (uint)sp.X | ((uint)sp.Y << 16);
             inst.PageHue = (uint)sp.Page | (hueRow << 16);
-            inst.Depth = BakeJob.DepthKeyD((int)MathF.Round(depth * 100f) - 50, objX, rank);
+            inst.Depth = ClassicUO.Game.Scenes.GpuDepthKey.FromD((int)MathF.Round(depth * 100f) - 50, objX, rank);
             if (hueMode == HueMode.Shadow)
             {
-                inst.Depth = BakeJob.ShadowDepthKey(inst.Depth);
+                inst.Depth = ClassicUO.Game.Scenes.GpuDepthKey.Shadow(inst.Depth);
             }
             inst.Light = 0;
             inst.Corners = 0;
@@ -347,10 +347,10 @@ namespace ClassicUO.Game
             inst.Whf = SpriteInstance.PackWhf(w, h, flags | (flip ? SpriteInstance.FlagMirror : 0));
             inst.Uv = (uint)(sp.X + (ix0 - sp.TrimX)) | ((uint)(sp.Y + (iy0 - sp.TrimY)) << 16);
             inst.PageHue = (uint)page | (hueRow << 16);
-            inst.Depth = BakeJob.DepthKeyD((int)MathF.Round(depth * 100f) - 50, objX, rank);
+            inst.Depth = ClassicUO.Game.Scenes.GpuDepthKey.FromD((int)MathF.Round(depth * 100f) - 50, objX, rank);
             if (hueMode == HueMode.Shadow)
             {
-                inst.Depth = BakeJob.ShadowDepthKey(inst.Depth);
+                inst.Depth = ClassicUO.Game.Scenes.GpuDepthKey.Shadow(inst.Depth);
             }
             inst.Light = 0;
             inst.Corners = palette;

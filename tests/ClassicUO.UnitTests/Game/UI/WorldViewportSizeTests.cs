@@ -1,4 +1,5 @@
 using ClassicUO.Game;
+using ClassicUO.Game.Managers;
 using ClassicUO.Game.Scenes;
 using ClassicUO.Game.UI.Gumps;
 using ClassicUO.UnitTests.Network.Packets;
@@ -24,21 +25,30 @@ public sealed class WorldViewportSizeTests
         var world = new World();
         var scene = new GameScene(world);
         scene.Camera.Bounds = new Rectangle(20, 30, 800, 600);
+        var previousChat = UIManager.SystemChat;
         var viewport = new WorldViewportGump(world, scene);
-        var requested = new Point(width, height);
-        var expected = new Point(expectedWidth, expectedHeight);
+        try
+        {
+            var requested = new Point(width, height);
+            var expected = new Point(expectedWidth, expectedHeight);
 
-        Assert.Equal(expected, viewport.ResizeViewport(requested));
-        Assert.Equal(expectedWidth, scene.Camera.Bounds.Width);
-        Assert.Equal(expectedHeight, scene.Camera.Bounds.Height);
-        Assert.Equal(20, scene.Camera.Bounds.X);
-        Assert.Equal(30, scene.Camera.Bounds.Y);
+            Assert.Equal(expected, viewport.ResizeViewport(requested));
+            Assert.Equal(expectedWidth, scene.Camera.Bounds.Width);
+            Assert.Equal(expectedHeight, scene.Camera.Bounds.Height);
+            Assert.Equal(20, scene.Camera.Bounds.X);
+            Assert.Equal(30, scene.Camera.Bounds.Y);
 
-        viewport.SetViewportSize(new Point(1024, 768));
-        viewport.SetViewportSize(requested);
-        Assert.Equal(expectedWidth, scene.Camera.Bounds.Width);
-        Assert.Equal(expectedHeight, scene.Camera.Bounds.Height);
-        Assert.Equal(expectedWidth + WorldViewportGump.BORDER_WIDTH * 2, viewport.Width);
-        Assert.Equal(expectedHeight + WorldViewportGump.BORDER_WIDTH * 2, viewport.Height);
+            viewport.SetViewportSize(new Point(1024, 768));
+            viewport.SetViewportSize(requested);
+            Assert.Equal(expectedWidth, scene.Camera.Bounds.Width);
+            Assert.Equal(expectedHeight, scene.Camera.Bounds.Height);
+            Assert.Equal(expectedWidth + WorldViewportGump.BORDER_WIDTH * 2, viewport.Width);
+            Assert.Equal(expectedHeight + WorldViewportGump.BORDER_WIDTH * 2, viewport.Height);
+        }
+        finally
+        {
+            viewport.Dispose();
+            UIManager.SystemChat = previousChat;
+        }
     }
 }

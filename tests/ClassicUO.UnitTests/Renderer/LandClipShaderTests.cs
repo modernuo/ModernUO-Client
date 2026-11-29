@@ -54,6 +54,8 @@ namespace ClassicUO.UnitTests.Renderer
         {
             string root = ClassicUO.UnitTests.Ecs.WriteSiteScanner.FindRepoRoot();
             string source = File.ReadAllText(Path.Combine(root, "src/Uo.Render/Shaders/sprite.hlsl")).Replace("\r", "");
+            Assert.Contains($"#define LEGACY_DEPTH_SECONDARY_MASK {TieDepth.LegacySecondaryMask}u", source);
+            source = source.Replace("testDepth |= LEGACY_DEPTH_SECONDARY_MASK;", "testDepth |= 127u;");
             string key = source.Split("uint testDepth = inst.depth;")[1].Split("float depth =")[0];
             Assert.Equal(@"
     if (Pass != 0 && !orderedEffect && mode != MODE_SHADOW && (blendLo != 0 || (lbits & LIGHT_ADDITIVE) != 0 || (LateOpaqueFirst != 0 && (flags & FLAG_ZTEST) == 0)))

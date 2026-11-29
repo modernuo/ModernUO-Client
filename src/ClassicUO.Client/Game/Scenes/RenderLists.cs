@@ -171,7 +171,7 @@ namespace ClassicUO.Game.Scenes
     /// The order is determined by the draw order, not by the insertion order.
     /// Implementation for sorting and processing is passed as delegates.
     /// </summary>
-    internal class RenderLists
+    internal partial class RenderLists
     {
         private readonly List<GameObject> _tiles = [];
         private readonly List<GameObject> _stretchedTiles = [];
@@ -189,6 +189,7 @@ namespace ClassicUO.Game.Scenes
 
         public void Clear()
         {
+            ClearTieReference();
             _tiles.Clear();
             _stretchedTiles.Clear();
             _statics.Clear();
@@ -597,17 +598,21 @@ namespace ClassicUO.Game.Scenes
             where TSubmission : struct
         {
             gpu.LateOpaqueFirst = HasWorldEffects(_effects, _transparentObjects);
+            gpu.TieStage = LegacyTieStage.Statics;
             int done = CaptureRenderList<TSubmission>(batcher, _statics, maxGroundZ, gpu, cached, true);
             CaptureStaticsIndex = -1;
 
-            return done + CaptureRenderList<TSubmission>(batcher, _animations, maxGroundZ, gpu, null, false) +
-                   CaptureRenderList<TSubmission>(batcher, _transparentObjects, maxGroundZ, gpu, null, false);
+            gpu.TieStage = LegacyTieStage.Animations;
+            done += CaptureRenderList<TSubmission>(batcher, _animations, maxGroundZ, gpu, null, false);
+            gpu.TieStage = LegacyTieStage.Transparent;
+            return done + CaptureRenderList<TSubmission>(batcher, _transparentObjects, maxGroundZ, gpu, null, false);
         }
 
         /// <summary>CUO_GPU_ITEM_CHECK (E12): <see cref="DrawDeferredRenderLists"/>' effects, captured only.</summary>
         internal int CaptureEffectsOnly<TSubmission>(UltimaBatcher2D batcher, sbyte maxGroundZ, GpuWorldRenderer gpu) where TSubmission : struct
         {
             int result = 0;
+            gpu.TieStage = LegacyTieStage.Effects;
 
             foreach (var obj in _effects)
             {
@@ -629,6 +634,7 @@ namespace ClassicUO.Game.Scenes
             long fxStamp = FrameStats.Stamp();
 
             FrameStats.Set(FrameCounter.Effects, _effects.Count);
+            gpu.TieStage = LegacyTieStage.Effects;
 
             foreach (var obj in _effects)
             {

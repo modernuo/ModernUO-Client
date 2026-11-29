@@ -50,8 +50,8 @@ internal sealed partial class GpuWorldRenderer
                 _parityStore.TryGetReadySlot(bx, by, out int oldSlot);
                 var original = _parityStore.CpuInstances(oldSlot);
                 var oldKeys = _parityStore.ObjectKeys(oldSlot);
-                var combined = new List<(SpriteInstance Sprite, uint Key, int Ordinal)>(original.Length + group.Count);
-                for (int i = 0; i < original.Length; i++) combined.Add((original[i], oldKeys[i], i));
+                var combined = new List<(SpriteInstance Sprite, uint Key, int Ordinal, BakedTieData Tie)>(original.Length + group.Count);
+                for (int i = 0; i < original.Length; i++) combined.Add((original[i], oldKeys[i], i, _parityStore.TieDataAt((uint)(_parityStore.FirstInstance(oldSlot) + i))));
                 foreach (var st in group)
                 {
                     int originalGraphic = st.OriginalGraphic;
@@ -77,33 +77,35 @@ internal sealed partial class GpuWorldRenderer
                         Whf = SpriteInstance.PackWhf(sp.W, sp.H, flags),
                         Uv = (uint)sp.X | (uint)sp.Y << 16,
                         PageHue = (uint)sp.Page | hueRow << 16,
-                        Depth = BakeJob.DepthKeyD((int)MathF.Round(st.CalculateDepthZ() * 100f), st.X, 0),
+                        Depth = TieDepth.Encode((int)MathF.Round(st.CalculateDepthZ() * 100f), st.X, 0, false),
                         Light = light,
                         Corners = BakeJob.ZInfo(g, st.Z, _pack.Statics, st.Z, false)
                     };
-                    combined.Add((sprite, BakeJob.ObjectKey((st.Y & 7) * 8 + (st.X & 7), true, st.Z, originalGraphic), combined.Count));
+                    combined.Add((sprite, BakeJob.ObjectKey((st.Y & 7) * 8 + (st.X & 7), true, st.Z, originalGraphic), combined.Count, new BakedTieData((int)MathF.Round(st.CalculateDepthZ() * 100f), st.X, st.Y, 0, StaticMatchOrdinal(st))));
                 }
                 combined.Sort(static (a, b) =>
                 {
                     int cell = (a.Key >> 25).CompareTo(b.Key >> 25);
                     if (cell != 0) return cell;
-                    int depth = (a.Sprite.Depth >> 7).CompareTo(b.Sprite.Depth >> 7);
+                    int depth = a.Tie.Primary.CompareTo(b.Tie.Primary);
                     return depth != 0 ? depth : a.Ordinal.CompareTo(b.Ordinal);
                 });
                 var sprites = new SpriteInstance[combined.Count];
                 var keys = new uint[combined.Count];
+                var ties = new BakedTieData[combined.Count];
                 int rank = 0;
                 for (int i = 0; i < combined.Count; i++)
                 {
                     var entry = combined[i];
                     bool same = i > 0 && entry.Key >> 25 == combined[i - 1].Key >> 25 &&
-                        entry.Sprite.Depth >> 7 == combined[i - 1].Sprite.Depth >> 7;
-                    rank = same ? Math.Min(rank + 1, 7) : 0;
+                        entry.Tie.Primary == combined[i - 1].Tie.Primary;
+                    rank = same ? rank + 1 : 0;
                     sprites[i] = entry.Sprite;
-                    sprites[i].Depth = (sprites[i].Depth & ~7u) | (uint)rank;
+                    sprites[i].Depth = TieDepth.Encode(entry.Tie.Primary, entry.Tie.TileX, rank, false);
+                    ties[i] = entry.Tie with { Ordinal = rank };
                     keys[i] = entry.Key;
                 }
-                _parityChunks.Add(_parityStore.InjectDeviceMapChunk(sprites, keys, sprites.Length, bx, by));
+                _parityChunks.Add(_parityStore.InjectDeviceMapChunk(sprites, keys, sprites.Length, bx, by, ties));
             }
         }
         catch { ClearParityMapFixture(); throw; }
@@ -145,7 +147,7 @@ internal sealed partial class GpuWorldRenderer
                 Whf = SpriteInstance.PackWhf(sprite.W, sprite.H, SpriteInstance.FlagZTest),
                 Uv = (uint)sprite.X | (uint)sprite.Y << 16,
                 PageHue = sprite.Page,
-                Depth = BakeJob.DepthKey(x, y, z, count & 7),
+                Depth = TieDepth.Encode((x + y) * 100 + 127 + z, x, count & TieDepth.LegacyRankMask, false),
                 Light = SpriteInstance.StaticTileBits(x, y),
                 Corners = (byte)(sbyte)z
             };

@@ -264,6 +264,7 @@ namespace ClassicUO.Game.Scenes
         {
             if (_gpuStaticShadows && RenderProfileGeometry.CastsClassicShadow(StaticRenderFacts.For(st).ShadowCaster, canonical))
             {
+                if (GpuDepthKey.Collect) _renderLists?.RecordTieMeshShadow(st);
                 _gpuStatics.Add(st);
                 _gpuStaticsShadowOnly.Add(true);
             }
@@ -385,6 +386,7 @@ namespace ClassicUO.Game.Scenes
         {
             FrameStats.Begin(FramePhase.WorldPrepare);
             bool requested = LandSurfaceClip.Requested;
+            using var tieFrame = GpuDepthKey.Frame(requested);
             bool landActive = false;
             if (requested || _landClipPrepared || gpu.LandFrameConfigured)
             {
@@ -422,7 +424,7 @@ namespace ClassicUO.Game.Scenes
         {
             long stamp = FrameStats.Stamp();
             var device = batcher.GraphicsDevice;
-            bool defer = Settings.GlobalSettings.GpuArtStarvation || typeof(TSubmission) == typeof(Uo.Render.LandSubmission);
+            bool defer = GpuDepthKey.On || Settings.GlobalSettings.GpuArtStarvation || typeof(TSubmission) == typeof(Uo.Render.LandSubmission);
             if (!defer) device.SetRenderTarget(hold ? null : renderTargets.WorldRenderTarget);
             else device.Viewport = new Viewport(0, 0, renderTargets.WorldRenderTarget.Width, renderTargets.WorldRenderTarget.Height);
             // the world target is preserved (the GPU pass already cleared it); FNA's world-space draws get a fresh depth buffer
@@ -501,6 +503,7 @@ namespace ClassicUO.Game.Scenes
 
             int CaptureObjects()
             {
+                _renderLists.BuildTieReference();
                 // dynamic sprites, in the legacy draw order: meshed multis, statics drawn by their view, then the lists
                 int count = 0;
 
@@ -541,6 +544,7 @@ namespace ClassicUO.Game.Scenes
             SpritePickTable.Commit();
 
             // the multi placement preview is depth-tested against the world, as in Legacy
+            gpu.TieStage = LegacyTieStage.Preview;
             if (
                 _multi != null
                 && _world.TargetManager.IsTargeting
@@ -599,6 +603,7 @@ namespace ClassicUO.Game.Scenes
                 CotGradientCheckHooks.End(gpu);
 #endif
             }
+            hold |= gpu.TieFrameRejected;
             if (defer)
             {
                 hold |= !rendered || gpu.World.Pages.ArtHeld || overlay == RecordingResult.Aborted;
@@ -659,7 +664,7 @@ namespace ClassicUO.Game.Scenes
         {
             if (!EffectMobileFrame.Needed) return 0;
             var center = Camera.GpuCenter(width, height);
-            return Uo.Render.BakeJob.CameraDepthKey((float)(WorldRenderer.SnapCenter(center.Y, height, center.Scale) / 22.0));
+            return GpuDepthKey.Camera((float)(WorldRenderer.SnapCenter(center.Y, height, center.Scale) / 22.0));
         }
 
         private WorldCamera GetGpuCamera(RenderTarget2D target)
