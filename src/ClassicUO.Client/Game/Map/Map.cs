@@ -196,13 +196,22 @@ namespace ClassicUO.Game.Map
 
             reach.Add(chunkX, chunkY);
             // CUO_CHUNK_SYNC=1: no queue drains, so a dependency loads now (as every chunk did before incremental loading)
-            Chunk chunk = GetChunk2(chunkX, chunkY, !Incremental);
+#if CUO_DEVTOOLS
+            bool demandLoad = !Incremental && Replay.ReplayMapSchedule.For(_world) == null;
+#else
+            bool demandLoad = !Incremental;
+#endif
+            Chunk chunk = GetChunk2(chunkX, chunkY, demandLoad);
 
             if (chunk == null)
             {
                 reach.Missing++;
 
-                if (Incremental)
+                if (Incremental
+#if CUO_DEVTOOLS
+                    && Replay.ReplayMapSchedule.For(_world) == null
+#endif
+                    )
                 {
                     _queue.Request(chunkX, chunkY, _frame, sticky: true);
                 }
@@ -233,6 +242,9 @@ namespace ClassicUO.Game.Map
         {
             if (block >= 0 && block < BlocksCount)
             {
+#if CUO_DEVTOOLS
+                Replay.ReplayMapSchedule.For(_world)?.RequireRead(Index, block / BlocksY, block % BlocksY);
+#endif
                 return _terrainChunks[block];
             }
 
@@ -250,6 +262,9 @@ namespace ClassicUO.Game.Map
 
             int chunkX = x >> 3, chunkY = y >> 3;
 
+#if CUO_DEVTOOLS
+            if (IsInMap(chunkX, chunkY)) Replay.ReplayMapSchedule.For(_world)?.RequireRead(Index, chunkX, chunkY);
+#endif
             return IsInMap(chunkX, chunkY) ? _terrainChunks[GetBlock(chunkX, chunkY)] : null;
         }
 
@@ -262,6 +277,9 @@ namespace ClassicUO.Game.Map
                 return null;
             }
 
+#if CUO_DEVTOOLS
+            Replay.ReplayMapSchedule.For(_world)?.RequireRead(Index, chunkX, chunkY);
+#endif
             Chunk chunk = _terrainChunks[GetBlock(chunkX, chunkY)];
 
             return chunk == null || chunk.IsDestroyed ? null : chunk;
@@ -289,6 +307,9 @@ namespace ClassicUO.Game.Map
                 return null;
             }
 
+#if CUO_DEVTOOLS
+            Replay.ReplayMapSchedule.For(_world)?.RequireRead(Index, chunkX, chunkY, load);
+#endif
             int block = GetBlock(chunkX, chunkY);
 
             ref Chunk chunk = ref _terrainChunks[block];
@@ -337,7 +358,12 @@ namespace ClassicUO.Game.Map
             chunk.Load(Index);
             _blockArtWait.Forget(ChunkKey(chunk.X, chunk.Y));
             _chunkArtWait.Forget(ChunkKey(chunk.X, chunk.Y));
+#if CUO_DEVTOOLS
+            // CPU publication cannot sample resource completion. T6 prepares this pending chunk with time held.
+            chunk.ArtPending = Replay.ReplayMapSchedule.For(_world) != null || ArtWait && RequestChunkArt(chunk) != ArtCheck.Ready;
+#else
             chunk.ArtPending = ArtWait && RequestChunkArt(chunk) != ArtCheck.Ready;
+#endif
 
             if (_parked.Remove(block, out var list))
             {
@@ -379,6 +405,16 @@ namespace ClassicUO.Game.Map
         /// </summary>
         public Chunk GetChunkForDraw(int chunkX, int chunkY)
         {
+#if CUO_DEVTOOLS
+            if (Replay.ReplayMapSchedule.For(_world) is { } schedule && IsInMap(chunkX, chunkY))
+            {
+                schedule.RequireRead(Index, chunkX, chunkY);
+                var resident = PeekChunkAt(chunkX, chunkY);
+                if (resident != null && !resident.ArtPending) return resident;
+                DrawPending++;
+                return null;
+            }
+#endif
             if (!Incremental)
             {
                 return GetChunk2(chunkX, chunkY, true);
@@ -420,7 +456,15 @@ namespace ClassicUO.Game.Map
         /// </summary>
         public bool Park(GameObject obj, int x, int y)
         {
-            if (!Incremental || x < 0 || y < 0)
+#if CUO_DEVTOOLS
+            if (x >= 0 && y >= 0 && IsInMap(x >> 3, y >> 3))
+                Replay.ReplayMapSchedule.For(_world)?.RequireRead(Index, x >> 3, y >> 3);
+#endif
+            bool canPark = Incremental;
+#if CUO_DEVTOOLS
+            canPark |= Replay.ReplayMapSchedule.For(_world) != null;
+#endif
+            if (!canPark || x < 0 || y < 0)
             {
                 return false;
             }
@@ -571,6 +615,9 @@ namespace ClassicUO.Game.Map
         /// </summary>
         public void UpdateLoading(int playerX, int playerY)
         {
+#if CUO_DEVTOOLS
+            if (Replay.ReplayMapSchedule.For(_world) is { } schedule) { schedule.RequireValid(); return; }
+#endif
             _frame++;
 
             if (!Incremental)
@@ -915,6 +962,18 @@ namespace ClassicUO.Game.Map
 
         public sbyte GetTileZ(int x, int y)
         {
+#if CUO_DEVTOOLS
+            if (x >= 0 && y >= 0 && IsInMap(x >> 3, y >> 3))
+                Replay.ReplayMapSchedule.For(_world)?.RequireRead(Index, x >> 3, y >> 3);
+#endif
+            return Client.Game.UO.FileManager.Maps.GetLandZ(Index, x, y);
+        }
+
+        internal sbyte SamplePackTerrainZ(int x, int y)
+        {
+#if CUO_DEVTOOLS
+            Replay.ReplayMapSchedule.For(_world)?.RequirePrivateTerrainSample(Index, x, y);
+#endif
             // MapLoader caches the last block, so ApplyStretch's 13 neighbour lookups per cell skip the lock and region lookup
             return Client.Game.UO.FileManager.Maps.GetLandZ(Index, x, y);
         }
@@ -1069,6 +1128,9 @@ namespace ClassicUO.Game.Map
 
         public bool TryGetBlock(int blockX, int blockY, out MapBlockData block)
         {
+#if CUO_DEVTOOLS
+            if (IsInMap(blockX, blockY)) Replay.ReplayMapSchedule.For(_world)?.RequireRead(Index, blockX, blockY);
+#endif
             return Client.Game.UO.FileManager.Maps.TryGetBlock(Index, blockX, blockY, out block);
         }
 
@@ -1089,6 +1151,9 @@ namespace ClassicUO.Game.Map
 
         public void ClearUnusedBlocks()
         {
+#if CUO_DEVTOOLS
+            if (Replay.ReplayMapSchedule.For(_world) is { } schedule) { schedule.RequireValid(); return; }
+#endif
             int count = 0;
             long ticks = Time.Ticks - Constants.CLEAR_TEXTURES_DELAY;
 

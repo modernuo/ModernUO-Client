@@ -275,6 +275,9 @@ namespace ClassicUO.Game
 
                         Client.Game.UO.FileManager.Maps.LoadMap(value);
                         Map = new Map.Map(this, value);
+#if CUO_DEVTOOLS
+                        Replay.ReplayMapSchedule.MapCreated(this);
+#endif
                         ClassicUO.Game.Map.MapWarmup.OnMapCreated(this);
 
                         // T1 (funnel part 9, the gate's last direct writes: a map change at login): the player re-placed on
@@ -286,6 +289,9 @@ namespace ClassicUO.Game
                     {
                         Client.Game.UO.FileManager.Maps.LoadMap(value);
                         Map = new Map.Map(this, value);
+#if CUO_DEVTOOLS
+                        Replay.ReplayMapSchedule.MapCreated(this);
+#endif
                         ClassicUO.Game.Map.MapWarmup.OnMapCreated(this);
                     }
 
