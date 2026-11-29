@@ -92,7 +92,11 @@ internal partial class GameScene
         }
     }
 
-    private static long ArtNowMs => (long)(System.Diagnostics.Stopwatch.GetTimestamp() * (1000.0 / System.Diagnostics.Stopwatch.Frequency));
+    private static long ArtNowMs =>
+#if CUO_DEVTOOLS
+        ReplayClockSource.Active ? ReplayClockSource.Milliseconds :
+#endif
+        (long)(System.Diagnostics.Stopwatch.GetTimestamp() * (1000.0 / System.Diagnostics.Stopwatch.Frequency));
 
     private void InvalidateRendererState()
     {
