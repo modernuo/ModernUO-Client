@@ -630,3 +630,20 @@ order and bias retain their existing policies. `GameScene` owns `_landSurface` a
 `_landClipActive` for Legacy; GPU receives `WorldRenderer.LandSurfaceTarget`, guarded by
 `Renderer.LandClipActive`, and exposes `Renderer.LandSurfaceCameraQ`. Consume only the completed
 image from the current world frame, never a held/failed candidate or an image bound for writing.
+
+
+### Replay session integration
+
+Developer sessions require `replay_schedule=true` in settings.json and a fully
+admitted T1 source/T2 manifest. Reset/Apply/Reach/CaptureInput/Dispose run on the
+mutation thread. Reach always reconstructs the prefix; portable seek checkpoint
+restoration belongs to T13. Use a fresh arm generation for every Reset.
+
+T6 supplies actual resource preparation and historical draw delegates, retains
+the epoch lease for worker publication, and checks RequireScoredFrame after Reach plus its
+native target receipt before capture. Resource preparation holds logical time
+fixed. Missing readiness is INCOMPLETE, never a successful comparison.
+`CUO_REPLAY_SCHEDULE_CHECK=1` enables scalar schedule cross-checking. Full replay
+verification also needs the existing `-p:CuoReplayPoolAudit=true` command above.
+T10 source checkpoints use CUOCHK1; renderer pair digests use frozen CUORID4.
+Current unsupported source classes and evidence are listed in the T4 report.
