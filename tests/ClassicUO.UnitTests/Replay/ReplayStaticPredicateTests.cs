@@ -15,9 +15,9 @@ public sealed partial class ReplayStaticStateTripwireTests
     [Fact]
     public void ColdDelegatePredicateRejectsMulticast()
     {
-        var owner = typeof(ClassicUO.Game.Managers.CommandManager).GetNestedType("<>c", BindingFlags.NonPublic);
-        var field = owner.GetField("<>9__3_4", BindingFlags.Static | BindingFlags.Public);
-        var rule = new AllowedStaticChange(owner, field.Name, AllowedStaticChange.Kind.LazyInitOnly, "test");
+        var cache = Assert.Single(CachedStaticDelegate.Find(typeof(ClassicUO.Game.Managers.CommandManager), "Initialize", 1));
+        var field = cache.Field;
+        var rule = new AllowedStaticChange(field, cache.Target, "test");
         object previous = field.GetValue(null);
         try
         {

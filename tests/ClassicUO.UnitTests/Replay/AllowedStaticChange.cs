@@ -383,7 +383,6 @@ internal sealed class AllowedStaticChange
         }
         else if (after is Delegate function)
         {
-            Assert.Single(function.GetInvocationList());
             Assert.Equal(Field.FieldType, function.GetType());
             Assert.Single(function.GetInvocationList());
             Assert.NotNull(_cachedTarget);
