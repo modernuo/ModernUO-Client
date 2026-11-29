@@ -410,3 +410,4 @@ semantic|Constructor/Prepare use ReplayRenderClock while active; BuildFrame over
 semantic|Constructor/Prepare use ReplayRenderClock while active; BuildFrame override duration is telemetry and does not control publication.|src/Uo.Render/WorldRenderer.cs|Prepare|RenderDiagnostics.Elapsed
 semantic|Constructor/Prepare use ReplayRenderClock while active; BuildFrame override duration is telemetry and does not control publication.|src/Uo.Render/WorldRenderer.cs|Prepare|Stopwatch.GetTimestamp
 semantic|Constructor/Prepare use ReplayRenderClock while active; BuildFrame override duration is telemetry and does not control publication.|src/Uo.Render/WorldRenderer.cs|WorldRenderer.ctor|Stopwatch.GetTimestamp
+semantic|Preserve the declared main stream across world epoch replacement before host teardown restores the exact prior live thread state.|src/ClassicUO.Client/Replay/ReplaySession.cs|BeginNextEpoch|ClassicUO.Utility.RandomHelper.ExportState

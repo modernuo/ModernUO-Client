@@ -841,7 +841,13 @@ namespace ClassicUO.Game.Scenes
 #if CUO_DEVTOOLS
             if (Replay.ReplaySession.Active?.World == _world) _snapAlphas = Replay.ReplaySession.Active.Visuals.Held;
 #endif
-            int fadeSteps = FadeSteps(Time.Ticks, ref _alphaTimer, Client.Game.DisplayCapActive || FadeTiming.TimeBased);
+#if CUO_DEVTOOLS
+            bool displayPacedAlpha = Replay.ReplaySession.Active is { } replaySession && replaySession.World == _world
+                ? Configuration.Settings.GlobalSettings.FadeTimeBased : Client.Game.DisplayCapActive || FadeTiming.TimeBased;
+#else
+            bool displayPacedAlpha = Client.Game.DisplayCapActive || FadeTiming.TimeBased;
+#endif
+            int fadeSteps = FadeSteps(Time.Ticks, ref _alphaTimer, displayPacedAlpha);
             _alphaStepSize = 25 * Math.Max(1, fadeSteps);
             _alphaChanged = fadeSteps != 0 || _snapAlphas;
 

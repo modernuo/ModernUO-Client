@@ -17,6 +17,9 @@ internal sealed partial class ReplaySemanticState
     private void WriteExtendedModels()
     {
         ReplayAdmission.Require(World.CustomHouseManager == null, "UNSUPPORTED_INPUT: local house customization model");
+        var held = Client.Game.UO.GameCursor.ItemHold;
+        ReplayAdmission.Require(!held.Enabled && !held.Dropped, "UNSUPPORTED_INPUT: held-item local action history has no registered typed action");
+        WriteHeldItem(held);
         var target = World.TargetManager;
         ReplayAdmission.Require(TargetCallback(target) == null, "UNSUPPORTED_INPUT: unregistered target delegate");
         _bytes.Bytes(TargetBuffer(target));
@@ -35,6 +38,36 @@ internal sealed partial class ReplaySemanticState
         WriteSerialList(BoatDue(World.BoatMovingManager.Steps)); WriteSerialList(BoatGone(World.BoatMovingManager.Steps));
         World.IdleCadence.WriteReplayState(_bytes);
         WriteWorldText(World.WorldTextManager);
+    }
+
+    private void WriteHeldItem(ItemHold held)
+    {
+        _bytes.Value(held.MouseOffset);
+        _bytes.Value(held.IsFixedPosition);
+        _bytes.Value(held.IgnoreFixedPosition);
+        _bytes.Value(held.FixedX);
+        _bytes.Value(held.FixedY);
+        _bytes.Value(held.OnGround);
+        _bytes.Value(held.X);
+        _bytes.Value(held.Y);
+        _bytes.Value(held.Z);
+        _bytes.Value(held.Container);
+        _bytes.Value(held.Serial);
+        _bytes.Value(held.Graphic);
+        _bytes.Value(held.DisplayedGraphic);
+        _bytes.Value(held.IsGumpTexture);
+        _bytes.Value(held.Hue);
+        _bytes.Value(held.Amount);
+        _bytes.Value(held.TotalAmount);
+        _bytes.Value(held.IsStackable);
+        _bytes.Value(held.IsPartialHue);
+        _bytes.Value(held.IsWearable);
+        _bytes.Value(held.HasAlpha);
+        _bytes.Value((byte)held.Layer);
+        _bytes.Value((byte)held.Flags);
+        _bytes.Value(held.Dropped);
+        _bytes.Value(held.UpdatedInWorld);
+        _bytes.Value(held.Enabled);
     }
 
     private void WriteSerialList(List<uint> serials)
@@ -97,6 +130,7 @@ internal sealed partial class ReplaySemanticState
 
     private static void ValidateModelCoverage()
     {
+        ReplaySemanticCoverage.RequireFields(typeof(ItemHold), "<Amount>k__BackingField:System.UInt16|<Container>k__BackingField:System.UInt32|<DisplayedGraphic>k__BackingField:System.UInt16|<Dropped>k__BackingField:System.Boolean|<Flags>k__BackingField:ClassicUO.Game.Data.Flags|<Graphic>k__BackingField:System.UInt16|<HasAlpha>k__BackingField:System.Boolean|<Hue>k__BackingField:System.UInt16|<IsGumpTexture>k__BackingField:System.Boolean|<IsPartialHue>k__BackingField:System.Boolean|<IsStackable>k__BackingField:System.Boolean|<IsWearable>k__BackingField:System.Boolean|<Layer>k__BackingField:ClassicUO.Game.Data.Layer|<OnGround>k__BackingField:System.Boolean|<Serial>k__BackingField:System.UInt32|<TotalAmount>k__BackingField:System.UInt16|<UpdatedInWorld>k__BackingField:System.Boolean|<X>k__BackingField:System.UInt16|<Y>k__BackingField:System.UInt16|<Z>k__BackingField:System.SByte|FixedX:System.Int32|FixedY:System.Int32|IgnoreFixedPosition:System.Boolean|IsFixedPosition:System.Boolean|MouseOffset:Microsoft.Xna.Framework.Point|_enabled:System.Boolean");
         ReplaySemanticCoverage.RequireFields(typeof(ActiveSpellIconsManager), "_activeIcons:System.Collections.Generic.HashSet`1[[System.UInt16, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]]");
         ReplaySemanticCoverage.RequireFields(typeof(MultiTargetInfo), "Hue:System.UInt16|Model:System.UInt16|XOff:System.UInt16|YOff:System.UInt16|ZOff:System.UInt16");
     }

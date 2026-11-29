@@ -287,6 +287,7 @@ public sealed partial class ReplaySessionTests
 
     private sealed record SessionRecording(ReplayHeader Header, byte[] Bytes, ReplayTimelineEntry[] Timeline, SnapshotSelector Selector)
     {
+        internal int ExpectedEffectFrame { get; init; }
         internal ReplayArmOptions Options(ulong generation) => new(
             new ReplaySceneManifest(Header, Selector.RecordingSha256, new[] { new ReplayMapBlock(0, 12, 15) }),
             new ReplayVariantPolicy("source", ReplayPlaybackMode.Exact, ReplayTier.Low, ReplayRenderer.Gpu,
@@ -296,12 +297,24 @@ public sealed partial class ReplaySessionTests
 
     // Independently capture a real T3 source world. The replay session never supplies its own expectations.
     private static SessionRecording Recording(bool ready = true, bool controls = false, bool update = false, bool skipped = true, bool normalized = false,
-        ulong frameEndTime = 1000, ulong initialFeatures = 0)
+        ulong frameEndTime = 1000, ulong initialFeatures = 0, string language = null, bool optionalDiagnostic = false,
+        bool badPostFrameCheckpoint = false, byte[] frame2Packet = null, bool timeBasedFade = true)
     {
         var header = HostHeader() with { Provenance = ReplayProvenance.Exact, CaptureMode = ReplayCaptureMode.FullClient };
         if (normalized) header = header with { Provenance = ReplayProvenance.Normalized, CaptureMode = ReplayCaptureMode.FullClient };
         header = header with { Bootstrap = header.Bootstrap with { Features = initialFeatures } };
+        if (language != null) header = header with { Language = language };
+        if (!skipped) header = header with { Settings = header.Settings.Select(v => v.Key == "fade_time_based" ? v with { Value = timeBasedFade ? "true" : "false" } : v).ToArray() };
+        if (frame2Packet != null)
+        {
+            var definition = new ReplayPacketDefinition(ReplayPacketDirection.Server, frame2Packet[0], new PacketsTable(PacketPipe.Version).GetPacketLength(frame2Packet[0]));
+            var definitions = header.PacketTable.Append(definition).ToArray();
+            header = header with { PacketTable = definitions, PacketTableSha256 = ReplayHeader.ComputePacketTableSha256(definitions) };
+        }
+        string previousLanguage = Settings.GlobalSettings.Language;
+        Settings.GlobalSettings.Language = header.Language;
         var outgoing = new List<byte[]>();
+        int expectedEffectFrame = 0;
         byte[] entry = new PacketBuilder(0x1B, false).U32(1).U32(0).U16(0x190)
             .U16(100).U16(120).U16(0).U8(3).Zero(19).Build();
         using (var clock = new ReplayClock(header, ReplayClockMode.Capture))
@@ -312,7 +325,14 @@ public sealed partial class ReplaySessionTests
             clock.Latch(1000);
             host.Dispatch(entry, 2);
             for (int i = 0; i < host.Effects.OutgoingCount; i++) outgoing.Add(host.Effects.Outgoing(i).ToArray());
+            if (frame2Packet != null)
+            {
+                clock.Latch(47000); host.Dispatch(frame2Packet, 100);
+                host.World.Effects.Update();
+                expectedEffectFrame = ClassicUO.Ecs.EcsRead.Get<ClassicUO.Ecs.EffectState>(host.World.Effects.Items.EcsEntity).AnimIndex;
+            }
         }
+        Settings.GlobalSettings.Language = previousLanguage;
         var table = new PacketsTable(PacketPipe.Version);
         var rows = header.PacketTable.Concat(outgoing.Select(p => p[0]).Distinct().Select(id =>
             new ReplayPacketDefinition(ReplayPacketDirection.Client, id, table.GetPacketLength(id), (byte)(table.GetPacketLength(id) < 0 ? 1 : 0)))).ToArray();
@@ -327,7 +347,7 @@ public sealed partial class ReplaySessionTests
         {
             void Add(ReplayEventKind kind, ReplayPhase phase, int size, ulong time = 1000)
             {
-                var e = new ReplayEvent(kind, ++sequence, time, frame, phase, payload.AsSpan(0, size));
+                var e = new ReplayEvent(kind, ++sequence, time, frame, phase, payload.AsSpan(0, size), optional: (ushort)kind >= 32768);
                 writer.Append(e); timeline.Add(ReplayTimelineEntry.Observe(e));
             }
             Add(ReplayEventKind.BeginWorld, ReplayPhase.BeforeUpdate, ReplayPayloads.World(payload, 1, initialFeatures, 0), 0);
@@ -335,6 +355,7 @@ public sealed partial class ReplaySessionTests
             for (int i = 0; i < outgoing.Count; i++)
                 Add(ReplayEventKind.OutgoingPacket, ReplayPhase.Packet, ReplayPayloads.OutgoingPacket(payload, (ulong)i + 1, 1000, 0, 2,
                     ReplayOutgoingDisposition.Suppressed, outgoing[i]));
+            if (optionalDiagnostic) Add((ReplayEventKind)32769, ReplayPhase.LocalInput, 0);
             if (controls)
             {
                 Add(ReplayEventKind.VisualControl, ReplayPhase.LocalInput, ReplayPayloads.VisualControl(payload, ReplayVisualKind.FreezeMobiles, 0, 0, 0, 1, 0));
@@ -353,18 +374,21 @@ public sealed partial class ReplaySessionTests
             {
                 frame = 2;
                 Add(ReplayEventKind.Update, ReplayPhase.BeforeUpdate, ReplayPayloads.Schedule(payload, new(47000, 47000, 1, 1, 37000, false)), 47000);
+                if (frame2Packet != null) Add(ReplayEventKind.ServerPacket, ReplayPhase.Packet, ReplayPayloads.ServerPacket(payload, 2, 47000, frame2Packet), 47000);
                 Add(ReplayEventKind.PresentationDecision, ReplayPhase.Draw, ReplayPayloads.Presentation(payload, ReplayPresentationKind.SemanticReady, 0, 0, 0), 47000);
                 Add(ReplayEventKind.PresentationDecision, ReplayPhase.Draw, ReplayPayloads.Presentation(payload, ReplayPresentationKind.SkippedDraw, 0, 0, 0), 47000);
                 Add(ReplayEventKind.DrawBoundary, ReplayPhase.Draw, ReplayPayloads.Schedule(payload, new(47000, 46000, 1, 2, 46000, true)), 47000);
                 Add(ReplayEventKind.FrameEnd, ReplayPhase.FrameEnd, 0, 47000);
             }
             endSequence = sequence;
+            if (badPostFrameCheckpoint)
+                Add(ReplayEventKind.StateCheckpointHash, ReplayPhase.FrameEnd, ReplayPayloads.StateHash(payload, frame, new byte[320]), update ? 47000UL : frameEndTime);
             Add(ReplayEventKind.EndWorld, ReplayPhase.FrameEnd, ReplayPayloads.World(payload, 1, 0, 0), update ? 47000UL : frameEndTime);
             writer.Complete();
         }
         byte[] bytes = stream.ToArray();
         string hash = Convert.ToHexStringLower(SHA256.HashData(bytes));
-        return new(header, bytes, timeline.ToArray(), new(hash, 1, frame, endSequence, "source", ReplayTier.Low, "base", ReplayFreezePolicy.None));
+        return new(header, bytes, timeline.ToArray(), new(hash, 1, frame, endSequence, "source", ReplayTier.Low, "base", ReplayFreezePolicy.None)) { ExpectedEffectFrame = expectedEffectFrame };
     }
 }
 #endif

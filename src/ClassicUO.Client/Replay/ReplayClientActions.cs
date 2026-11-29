@@ -42,7 +42,8 @@ internal sealed class ReplayClientActions
     internal ReplayRenderer Renderer { get; private set; }
     internal ReplayTier Tier { get; private set; }
     private Entity _hover;
-    internal Entity Hover => _hover != null && !_hover.IsDestroyed && World.Get(_hover.Serial) == _hover ? _hover : null;
+    private uint _hoverIncarnation;
+    internal Entity Hover => _hover != null && _hover.Incarnation == _hoverIncarnation && !_hover.IsDestroyed && World.Get(_hover.Serial) == _hover ? _hover : null;
     private World World => _host.World;
 
     internal ReplayClientActions(ReplayOfflineHost host, ReplayHeader header, ReplayGeometry geometry = null, ReplayTier tier = ReplayTier.Low)
@@ -190,7 +191,7 @@ internal sealed class ReplayClientActions
             case ReplayActionKind.Selection:
                 Entity selected = a.Subject == 0 ? null : World.Get(a.Subject);
                 ReplayAdmission.Require(a.Subject == 0 ? a.A == 0 : selected != null && GenerationOf(selected) == a.A, "selection spawn generation");
-                if (a.B == 0) SelectedObject.Object = _hover = selected;
+                if (a.B == 0) { SelectedObject.Object = _hover = selected; _hoverIncarnation = selected?.Incarnation ?? 0; }
                 else if (a.B == 1) SelectedObject.LastLeftDownObject = selected;
                 else if (a.B == 2) World.TargetManager.LastTargetInfo.SetEntity(a.Subject);
                 else throw new InvalidDataException("INVALID_INPUT: selection kind");

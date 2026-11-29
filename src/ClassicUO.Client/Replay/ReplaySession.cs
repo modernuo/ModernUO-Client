@@ -63,7 +63,7 @@ internal sealed class ReplaySession : IDisposable
     private int _cursor, _readerCursor;
     private IReplayArmParticipant _participant;
     private Dictionary<ulong, (SnapshotSelector Selector, ulong TimeUs)> _frameSelectors;
-    private bool _drawing;
+    private bool _drawing, _pendingUpdate, _selectionVerified;
     private ulong _generation, _cameraGeneration, _sequence, _frame, _time;
     private bool _begun, _drawn, _closed, _disposed;
     internal World World => _host?.World;
@@ -111,6 +111,10 @@ internal sealed class ReplaySession : IDisposable
             Arm = ReplayAdmission.Resolve(_header, options.Policy, options.Selector,
                 inheritedOverrides: overrides.Where(v => v.Key != "CUO_REPLAY_SCHEDULE_CHECK").ToArray());
             var settings = ReplayRuntimeSettings.Settings(Arm.Settings);
+            settings.Language = _header.Language;
+            string loadedLanguage = Client.Game.UO.FileManager.Clilocs.Language;
+            ReplayAdmission.Require(string.IsNullOrEmpty(loadedLanguage) || string.Equals(loadedLanguage, _header.Language, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(loadedLanguage, "enu", StringComparison.OrdinalIgnoreCase), "loaded cliloc language differs from source");
             var profile = ReplayRuntimeSettings.Profile(Arm.Profile);
             Arm.ValidateObserved(ReplayAdmission.CaptureSettings(settings), ReplayAdmission.CaptureProfile(profile));
             _payloadHashes = new ReplayHash[_timeline.Length];
@@ -123,10 +127,10 @@ internal sealed class ReplaySession : IDisposable
             _frameSelectors = new Dictionary<ulong, (SnapshotSelector, ulong)>();
             foreach (var boundary in _timeline)
                 if (boundary.Kind == ReplayEventKind.FrameEnd)
-                    _frameSelectors.Add(boundary.FrameId, (options.Selector with { FrameId = boundary.FrameId, LastSequence = boundary.Sequence }, boundary.TimeUs));
+                    _frameSelectors.Add(boundary.FrameId, (options.Selector with { Epoch = _reader.Index.Entries.First(v => v.Kind == ReplayIndexKind.Frame && v.Sequence == boundary.Sequence).Epoch, FrameId = boundary.FrameId, LastSequence = boundary.Sequence }, boundary.TimeUs));
             _scratch = new byte[1048576]; _inputPayload = new byte[1048576];
             _cursor = _readerCursor = 0; _sequence = _frame = 0; _time = _header.InitialTimeUs; _cameraGeneration = 1;
-            _begun = _drawn = _closed = false;
+            _begun = _drawn = _closed = _pendingUpdate = _selectionVerified = false;
             FrameToken = default;
             _reset = new ReplayResetAudit(settings);
             _clock = new ReplayClock(_header, ReplayClockMode.Replay);
@@ -135,7 +139,7 @@ internal sealed class ReplaySession : IDisposable
             _actions = new ReplayClientActions(_host, _header, Arm.Policy.Geometry, Arm.Policy.Tier);
             _visual = new ReplayVisualControls(World, _actions, Arm.Policy.Mode == ReplayPlaybackMode.Parity ? Arm.Policy.FreezePolicy : ReplayFreezePolicy.None);
             _checker = new ReplayScheduleCheck(_header.InitialTimeUs, Environment.GetEnvironmentVariable("CUO_REPLAY_SCHEDULE_CHECK") == "1", true);
-            _epoch = new ReplayEpoch(options.Selector.Epoch, Generation);
+            _epoch = new ReplayEpoch(_reader.Index.Entries.First(v => v.Kind == ReplayIndexKind.Frame).Epoch, Generation);
             _outgoing = new ReplayOutgoingAudit(_host, _epoch.Acquire());
             _maps = new ReplayMapSchedule(options.Manifest, World);
             Active = this;
@@ -160,6 +164,8 @@ internal sealed class ReplaySession : IDisposable
                 _inputPayload.AsSpan(0, source.Payload.Length), source.Schema, source.Optional);
             ValidateNext(committed);
             var e = Arm.Policy.Transform(committed, _scratch, _header.Settings);
+            if (_pendingUpdate && e.Phase >= ReplayPhase.LocalInput) FlushUpdate();
+            _selectionVerified = false;
             _clock.Latch(e.TimeUs);
             _maps.SetBoundary(e.Sequence);
             if (!_begun || e.FrameId != _frame)
@@ -176,7 +182,7 @@ internal sealed class ReplaySession : IDisposable
                         "unsupported bootstrap features/season/light");
                     _begun = true;
                     World.ClientLockedFeatures.SetFlags((LockedFeatureFlags)e.World.Features);
-                    World.MapIndex = _header.Bootstrap.Facet;
+                    if (_header.Provenance == ReplayProvenance.Normalized) World.MapIndex = _header.Bootstrap.Facet;
                     World.UpdateSeasonGraphics((Season)_header.Bootstrap.Season);
                     World.Light.RealOverall = World.Light.Overall = _header.Bootstrap.Light;
                     break;
@@ -187,7 +193,8 @@ internal sealed class ReplaySession : IDisposable
                 case ReplayEventKind.SemanticPublication: _maps.Apply(e); break;
                 case ReplayEventKind.Update:
                     _clock.Schedule(e.Kind, e.Schedule);
-                    Client.Game.GetScene<GameScene>().ReplayUpdate();
+                    ReplayAdmission.Require(!_pendingUpdate, "uncompleted previous update");
+                    _pendingUpdate = true;
                     break;
                 case ReplayEventKind.DrawBoundary:
                     _visual.RequireDraw(e.Schedule, _header.Provenance == ReplayProvenance.Exact);
@@ -199,6 +206,8 @@ internal sealed class ReplaySession : IDisposable
                     }
                     else
                     {
+                        ReplayAdmission.Require(_header.Provenance != ReplayProvenance.Exact || Settings.GlobalSettings.FadeTimeBased,
+                            "UNSUPPORTED_INPUT: exact alpha cadence requires a pinned time-based policy; source display pacing is not recorded");
                         ReplayAdmission.Require(_options.Draw != null && _options.Prepare != null, "historical draw requires a render host and resource preparer");
                         ReplayAdmission.Require(_frameSelectors.TryGetValue(e.FrameId, out var declaration), "draw without an admitted FrameEnd");
                         FrameToken = ReplayFrameToken.From(declaration.Selector, declaration.TimeUs, Generation, _cameraGeneration);
@@ -226,6 +235,11 @@ internal sealed class ReplaySession : IDisposable
                     break;
                 case ReplayEventKind.EndWorld:
                     _outgoing.RequireComplete();
+                    if (_cursor + 1 < _timeline.Length && _timeline[_cursor + 1].Kind == ReplayEventKind.BeginWorld)
+                    {
+                        BeginNextEpoch();
+                        break;
+                    }
                     Retire();
                     return;
                 case ReplayEventKind.ClientAction:
@@ -258,7 +272,9 @@ internal sealed class ReplaySession : IDisposable
                 case ReplayEventKind.CheckpointBegin:
                 case ReplayEventKind.CheckpointPart:
                 case ReplayEventKind.CheckpointEnd: break; // T1 validated the bundle; T13 may later accelerate this prefix.
-                default: throw new InvalidDataException("UNSUPPORTED_INPUT: event requires its semantic owner: " + e.Kind);
+                default:
+                    if (e.Optional && (ushort)e.Kind >= 32768) break;
+                    throw new InvalidDataException("UNSUPPORTED_INPUT: event requires its semantic owner: " + e.Kind);
             }
             _actions.ObserveWorld();
             _semantic.ObserveEffects();
@@ -266,6 +282,66 @@ internal sealed class ReplaySession : IDisposable
             _cursor++;
         }
         catch (Exception error) { Fail(error); }
+    }
+
+    private void FlushUpdate()
+    {
+        Client.Game.GetScene<GameScene>().ReplayUpdate();
+        _pendingUpdate = false;
+        _actions.ObserveWorld(); _semantic.ObserveEffects();
+    }
+
+    private static bool AttachedMetadata(ReplayEventKind kind) => kind is ReplayEventKind.StateCheckpointHash or
+        ReplayEventKind.SnapshotMarker or ReplayEventKind.CheckpointBegin or ReplayEventKind.CheckpointPart or ReplayEventKind.CheckpointEnd;
+
+    private void BeginNextEpoch()
+    {
+        var profile = ProfileManager.CurrentProfile;
+        var geometry = _actions.Geometry;
+        var tier = _actions.Tier;
+        var freeze = _visual.Freeze;
+        ulong tileSequence = ClassicUO.Game.Map.TileOrder.NextSeq;
+        Span<byte> state = stackalloc byte[32]; ClassicUO.Utility.RandomHelper.ExportState(state);
+        var streams = (ReplayRngStream[])_header.RngStreams.Clone();
+        // Preserve replay words before host teardown restores the exact prior live thread state.
+        for (int i = 0; i < streams.Length; i++)
+            if (streams[i].Id == 0) streams[i] = streams[i] with
+            {
+                S0 = BinaryPrimitives.ReadUInt64LittleEndian(state), S1 = BinaryPrimitives.ReadUInt64LittleEndian(state[8..]),
+                S2 = BinaryPrimitives.ReadUInt64LittleEndian(state[16..]), S3 = BinaryPrimitives.ReadUInt64LittleEndian(state[24..])
+            };
+        ulong nextEpoch = _reader.Index.Entries.First(v => v.Kind == ReplayIndexKind.Frame && v.Sequence > _sequence).Epoch;
+        RetireWorld();
+        _host = new ReplayOfflineHost(new World { WarmupDone = true }, profile);
+        _host.Begin(_header with { RngStreams = streams });
+        ClassicUO.Game.Map.TileOrder.NextSeq = tileSequence;
+        _actions = new ReplayClientActions(_host, _header, new(geometry.CameraX, geometry.CameraY, geometry.CameraZ,
+            geometry.Width, geometry.Height, geometry.ZoomBits, geometry.DpiBits), tier);
+        _visual = new ReplayVisualControls(World, _actions, freeze);
+        _epoch = new ReplayEpoch(nextEpoch, Generation);
+        _outgoing = new ReplayOutgoingAudit(_host, _epoch.Acquire());
+        _maps = new ReplayMapSchedule(_options.Manifest, World);
+        _semantic = new ReplaySemanticState(this, _options.CaptureSourceCheckpoints || _timeline.Any(e => e.Kind == ReplayEventKind.StateCheckpointHash));
+        _begun = _drawn = _closed = _pendingUpdate = _selectionVerified = false;
+        _cameraGeneration = _actions.CameraGeneration;
+        FrameToken = default;
+        _participant = _options.Participant; _participant?.Begin(this, _epoch.Acquire());
+    }
+
+    private void RetireWorld()
+    {
+        List<Exception> errors = null;
+        void Attempt(Action action) { try { action(); } catch (Exception error) { (errors ??= new()).Add(error); } }
+        Attempt(() => _epoch?.Dispose()); _epoch = null;
+        Attempt(() => _participant?.Retire()); _participant = null;
+        Attempt(() => _outgoing?.Dispose()); _outgoing = null;
+        Attempt(() => _semantic?.Dispose()); _semantic = null;
+        Attempt(() => _visual?.Dispose()); _visual = null;
+        Attempt(() => _maps?.Dispose()); _maps = null;
+        Attempt(() => _host?.Dispose()); _host = null;
+        _actions = null;
+        if (errors?.Count == 1) ExceptionDispatchInfo.Capture(errors[0]).Throw();
+        if (errors != null) throw new AggregateException("World epoch teardown failed", errors);
     }
 
     private void ValidateNext(in ReplayEvent e)
@@ -284,14 +360,15 @@ internal sealed class ReplaySession : IDisposable
         try
         {
             ReplayAdmission.Require(selector == _options.Selector, "selector differs from admitted source boundary");
+            if (_selectionVerified) return FrameToken;
             // Apply accepts caller-owned event views. Advance the immutable source reader past that verified prefix.
             while (_readerCursor < _cursor)
             {
                 ReplayAdmission.Require(_reader.ReadNext(out _), "prefix reader synchronization");
                 _readerCursor++;
             }
-            ReplayAdmission.Require(_sequence <= selector.LastSequence, "selector precedes applied prefix");
-            while (!_closed || _sequence != selector.LastSequence)
+            ReplayAdmission.Require(_sequence <= selector.LastSequence || _frame == selector.FrameId && _closed, "selector precedes applied prefix");
+            while (!_closed || _sequence < selector.LastSequence)
             {
                 ReplayAdmission.Require(_reader.ReadNext(out var e), "prefix ended before selector");
                 _readerCursor++;
@@ -299,7 +376,13 @@ internal sealed class ReplaySession : IDisposable
             }
             ReplayAdmission.Require(_begun && _drawn && _frame == selector.FrameId && _epoch.Id == selector.Epoch,
                 "selector is not a completed drawn frame");
-            FrameToken = ReplayFrameToken.From(selector, _time, Generation, _cameraGeneration);
+            while (_cursor < _timeline.Length && _timeline[_cursor].FrameId == selector.FrameId && AttachedMetadata(_timeline[_cursor].Kind))
+            {
+                ReplayAdmission.Require(_reader.ReadNext(out var attached), "missing attached frame metadata");
+                _readerCursor++; Apply(attached);
+            }
+            _selectionVerified = true;
+            FrameToken = ReplayFrameToken.From(selector, _frameSelectors[selector.FrameId].TimeUs, Generation, _cameraGeneration);
             return FrameToken;
         }
         catch (Exception error) { Fail(error); return default; }
@@ -308,8 +391,15 @@ internal sealed class ReplaySession : IDisposable
     internal void RequireFrame(in ReplayFrameToken token)
     {
         RequireActive();
-        ReplayAdmission.Require((_drawing || _closed) && token == FrameToken && token.SessionGeneration == Generation &&
-            token.CameraGeneration == _cameraGeneration && token.LastSequence == (_drawing ? _frameSelectors[_frame].Selector.LastSequence : _sequence), "stale frame token");
+        ReplayAdmission.Require((_drawing || _selectionVerified) && token == FrameToken && token.SessionGeneration == Generation &&
+            token.CameraGeneration == _cameraGeneration && token.LastSequence == _frameSelectors[_frame].Selector.LastSequence, "stale frame token");
+    }
+
+    // A logical frame token alone is not proof of a submitted device target. T6 also supplies its native receipt.
+    internal void RequireScoredFrame(in ReplayFrameToken token)
+    {
+        RequireFrame(token);
+        ReplayAdmission.Require(!_visual.Skipped && !_visual.Held && _visual.Ready, "skipped/held/unready frame is not a scoring anchor");
     }
 
     internal ReplayInputDigest CaptureInput()
@@ -328,6 +418,7 @@ internal sealed class ReplaySession : IDisposable
 
     internal void WriteVisualHistory(ReplayCanonicalBuffer bytes)
     {
+        bytes.Value(_pendingUpdate);
         _visual.WriteReplayState(bytes);
     }
 
@@ -358,16 +449,9 @@ internal sealed class ReplaySession : IDisposable
         List<Exception> errors = null;
         void Attempt(Action action) { try { action(); } catch (Exception error) { (errors ??= new()).Add(error); } }
         // Retire worker authority before any owner is detached or returned to a pool.
-        Attempt(() => _epoch?.Dispose()); _epoch = null;
         if (Active == this) Active = null;
-        Attempt(() => _participant?.Retire()); _participant = null;
-        Attempt(() => _outgoing?.Dispose()); _outgoing = null;
-        Attempt(() => _semantic?.Dispose()); _semantic = null;
-        Attempt(() => _visual?.Dispose()); _visual = null;
+        Attempt(RetireWorld);
         Attempt(() => _checker?.Summary()); _checker = null;
-        Attempt(() => _maps?.Dispose()); _maps = null;
-        Attempt(() => _host?.Dispose()); _host = null;
-        _actions = null;
         Attempt(() => _clock?.Dispose()); _clock = null;
         Attempt(() => _reset?.Dispose()); _reset = null;
         Attempt(() => _reader?.Dispose()); _reader = null;

@@ -107,7 +107,7 @@ internal sealed partial class ReplaySemanticState : IDisposable, IReplayIdentity
         }
         if (!tiles) { _writer.EmptyTiles(); _sourceWriter?.EmptyTiles(); }
         _bytes.Clear();
-        WriteGeometry(); WriteSelection(SelectedObject.Object); WriteSelection(SelectedObject.LastLeftDownObject);
+        WriteGeometry(); WriteSelection(Actions.Hover); WriteSelection(SelectedObject.Object); WriteSelection(SelectedObject.LastLeftDownObject);
         ReplayConfigurationCodec.WriteCommon(_bytes, Settings.GlobalSettings, ProfileManager.CurrentProfile);
         WriteJournalTabs(ProfileManager.CurrentProfile);
         _session.WriteVisualHistory(_bytes);
