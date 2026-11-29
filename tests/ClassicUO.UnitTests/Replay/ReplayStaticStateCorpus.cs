@@ -19,7 +19,7 @@ namespace ClassicUO.UnitTests.Replay;
 // Keep this corpus independent of Coverage: a policy addition must supply a real fixture here.
 public sealed partial class ReplayOfflineHostTests
 {
-    internal void DriveStaticStateCorpus()
+    internal void DriveStaticStateCorpus(Action beforeEnd = null)
     {
         byte[] ids = Enumerable.Range(0, 256).Select(i => (byte)i).Where(i => ReplayPacketPolicy.Coverage(i) != null).ToArray();
         var seen = new HashSet<byte>();
@@ -121,6 +121,7 @@ public sealed partial class ReplayOfflineHostTests
         Assert.Equal(ids, seen.OrderBy(i => i).ToArray());
         Assert.Equal(Enum.GetValues<ReplayCallbackId>().Where(i => i != ReplayCallbackId.None).OrderBy(i => i), callbacks.OrderBy(i => i));
         Console.WriteLine($"Corpus: {seen.Count} packet ids, {callbacks.Count} callbacks, {_host.PacketCount} dispatches, {_host.CallbackCount} callbacks executed");
+        beforeEnd?.Invoke();
         _host.End();
     }
 }

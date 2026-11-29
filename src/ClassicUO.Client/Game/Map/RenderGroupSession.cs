@@ -33,7 +33,12 @@ internal sealed class RenderGroupFacetFacts
 /// <summary>Immutable facts and revocation follow the world/pack session; residency and source objects remain map-local.</summary>
 internal sealed class RenderGroupSession
 {
+#if CUO_DEVTOOLS
+    // Replay installs a private registry so its world keys never enter the previous live registry.
+    private static ConditionalWeakTable<object, RenderGroupSession> Worlds = new();
+#else
     private static readonly ConditionalWeakTable<object, RenderGroupSession> Worlds = new();
+#endif
     private object _pack;
     private Dictionary<RenderMapBlockKey, RenderGroupBlockRevocation> _blocks = new();
     private Dictionary<ushort, RenderGroupFacetFacts> _facets = new();

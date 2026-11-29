@@ -58,9 +58,11 @@ public static class RenderMetadataFile
     public const int HeaderBytes = 96, MaxBytes = 64 * 1024 * 1024, MaxRows = 1_048_576;
     public const uint PolicyVersion = 1;
 
+    private static readonly Func<char, bool> _isHexDigit = Uri.IsHexDigit;
+
     public static void ValidateHash(string hash)
     {
-        if (hash == null || hash.Length != 64 || !hash.All(Uri.IsHexDigit))
+        if (hash == null || hash.Length != 64 || !hash.All(_isHexDigit))
             throw new InvalidDataException("render metadata: expected SHA-256");
     }
 

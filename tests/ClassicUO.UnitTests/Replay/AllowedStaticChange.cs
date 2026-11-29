@@ -26,6 +26,7 @@ internal sealed class AllowedStaticChange
     internal readonly FieldInfo Field;
     internal readonly Kind Predicate;
     private readonly string _reason;
+    private readonly MethodInfo _cachedTarget;
 
     internal AllowedStaticChange(Type owner, string name, Kind predicate, string reason)
     {
@@ -33,6 +34,12 @@ internal sealed class AllowedStaticChange
             ?? throw new InvalidOperationException("Missing allowed field: " + owner + "." + name);
         Predicate = predicate;
         _reason = reason;
+    }
+
+    internal AllowedStaticChange(FieldInfo field, MethodInfo cachedTarget, string reason)
+        : this(field.DeclaringType, field.Name, Kind.LazyInitOnly, reason)
+    {
+        _cachedTarget = cachedTarget;
     }
 
     public override string ToString() => Predicate + ": " + _reason;
@@ -377,12 +384,15 @@ internal sealed class AllowedStaticChange
         else if (after is Delegate function)
         {
             Assert.Equal(Field.FieldType, function.GetType());
-            string method = Field.Name.Contains("__") ? Field.Name[(Field.Name.IndexOf("__", StringComparison.Ordinal) + 2)..] : "";
-            Assert.True(function.Method.Name.EndsWith("b__" + method, StringComparison.Ordinal) || function.Method.Name == method,
-                "Unexpected cached function: " + function.Method);
+            Assert.Single(function.GetInvocationList());
+            Assert.NotNull(_cachedTarget);
+            Assert.Equal(_cachedTarget, function.Method);
             Assert.Equal(Field.DeclaringType.Assembly, function.Method.DeclaringType.Assembly);
             if (function.Target != null)
+            {
+                Assert.Empty(function.Target.GetType().GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic));
                 Assert.Same(Field.DeclaringType.GetField("<>9", BindingFlags.Static | BindingFlags.Public).GetValue(null), function.Target);
+            }
         }
         else
         {
