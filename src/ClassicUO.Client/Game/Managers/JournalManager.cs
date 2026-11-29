@@ -41,7 +41,11 @@ namespace ClassicUO.Game.Managers
                 isunicode = ProfileManager.CurrentProfile.OverrideAllFontsIsUnicode;
             }
 
-            DateTime timeNow = DateTime.Now;
+            DateTime timeNow =
+#if CUO_DEVTOOLS
+                ReplayClockSource.Active ? ReplayClockSource.CalendarNow :
+#endif
+                DateTime.Now;
 
             entry.Text = text;
             entry.Font = font;

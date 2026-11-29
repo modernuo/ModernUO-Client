@@ -89,7 +89,11 @@ public sealed unsafe partial class ChunkStore
     public void ReuseMaintenance(long frame)
     {
         _reuseFrame = frame;
+#if CUO_DEVTOOLS
+        _reuseTicks = ReplayRenderClock.Timestamp;
+#else
         _reuseTicks = System.Diagnostics.Stopwatch.GetTimestamp();
+#endif
         if ((frame & 63) == 0) EvictRegions(frame);
     }
 
@@ -174,7 +178,11 @@ public sealed unsafe partial class ChunkStore
         if (!ResolveDeviceChunk(handle, out int slot, out _))
             throw new InvalidOperationException("Diagnostic baked chunk was replaced or evicted");
         _lastNeeded[slot] = frame;
+#if CUO_DEVTOOLS
+        _lastNeededTicks[slot] = ReplayRenderClock.Timestamp;
+#else
         _lastNeededTicks[slot] = System.Diagnostics.Stopwatch.GetTimestamp();
+#endif
     }
 
     public bool DeviceChunkInfo(int handle, out int pages, out int instances, out uint first)
@@ -233,7 +241,11 @@ public sealed unsafe partial class ChunkStore
     /// <summary>Marks the chunks overlapping <paramref name="need"/> (world pixels) as needed, starting loads/bakes, and evicts stale ones.</summary>
     public void Update(long frame, in RectI view, in RectI need)
     {
+#if CUO_DEVTOOLS
+        _nowTicks = ReplayRenderClock.Timestamp;
+#else
         _nowTicks = System.Diagnostics.Stopwatch.GetTimestamp();
+#endif
         if (_reuseFrame > _lastMaintenanceFrame)
         {
             // On resumed motion, the old view's chunks were needed through the LAST reused frame.

@@ -801,6 +801,8 @@ namespace ClassicUO
         protected override void Update(GameTime gameTime)
         {
 #if CUO_DEVTOOLS
+            if (Replay.ReplayClock.Active?.Mode == Replay.ReplayClockMode.Replay)
+                throw new InvalidOperationException("Replay updates must use the recorded schedule");
             DevTools.TransitionTelemetry.Update();
             if (Diagnostics.On) Diagnostics.Update();
 #endif
