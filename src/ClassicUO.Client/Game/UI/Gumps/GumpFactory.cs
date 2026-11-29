@@ -29,6 +29,13 @@ namespace ClassicUO.Game.UI.Gumps
         /// <summary>0x24 with graphic 0xFFFF: the spellbook of <paramref name="book"/>, replacing the one open.</summary>
         public static SpellbookGump OpenSpellbook(World world, Item book)
         {
+#if CUO_DEVTOOLS
+            if (Replay.ReplayOfflineHost.Active is { } offline)
+            {
+                offline.Effects.OpenGump(book.Serial, 0xFFFF, 64, 64, "spellbook", Array.Empty<string>(), Replay.ReplayGumpKind.Spellbook);
+                return null;
+            }
+#endif
             UIManager.GetGump<SpellbookGump>(book.Serial)?.Dispose();
 
             SpellbookGump spellbookGump = new SpellbookGump(world, book);
@@ -47,6 +54,13 @@ namespace ClassicUO.Game.UI.Gumps
         /// <summary>0x24 with graphic 0x0030: the buy window of <paramref name="vendor"/>, listing its shop layers' contents.</summary>
         public static ShopGump OpenVendorShop(World world, Mobile vendor)
         {
+#if CUO_DEVTOOLS
+            if (Replay.ReplayOfflineHost.Active is { } offline)
+            {
+                offline.Effects.OpenGump(vendor.Serial, 0x30, 150, 5, "vendor", Array.Empty<string>(), Replay.ReplayGumpKind.Vendor);
+                return null;
+            }
+#endif
             UIManager.GetGump<ShopGump>(vendor.Serial)?.Dispose();
 
             ShopGump gump = new ShopGump(world, vendor.Serial, true, 150, 5);
@@ -103,6 +117,17 @@ namespace ClassicUO.Game.UI.Gumps
                 graphic = LargeContainerGraphic(graphic);
             }
 
+#if CUO_DEVTOOLS
+            if (Replay.ReplayOfflineHost.Active is { } offline)
+            {
+                graphic = ContainerGump.ResolveGraphic(world, item, graphic);
+                bool created = offline.Effects.OpenGump(item.Serial, graphic, 0, 0, "container", Array.Empty<string>(), Replay.ReplayGumpKind.Container);
+                if (graphic == ContainerGump.CORPSES_GUMP) ContainerGump.ConsumeManualCorpseOpen(world, item.Serial);
+                var data = world.ContainerManager.Get(graphic);
+                if (created && data.OpenSound != 0) Client.Game.Audio.PlaySound(data.OpenSound);
+                return null;
+            }
+#endif
             if (container != null)
             {
                 x = container.ScreenCoordinateX;
@@ -130,14 +155,21 @@ namespace ClassicUO.Game.UI.Gumps
             return gump;
         }
 
+        internal static bool ContainerGraphicAvailable(ushort graphic)
+        {
+#if CUO_DEVTOOLS
+            if (Replay.ReplayOfflineHost.Active != null) return Client.Game.UO.Gumps.TryGetSize(graphic, out _, out _);
+#endif
+            return Client.Game.UO.Gumps.GetGump(graphic).Texture != null;
+        }
+
         private static ushort LargeContainerGraphic(ushort graphic)
         {
-            var gumps = Client.Game.UO.Gumps;
 
             switch (graphic)
             {
                 case 0x0048:
-                    if (gumps.GetGump(0x06E8).Texture != null)
+                    if (ContainerGraphicAvailable(0x06E8))
                     {
                         graphic = 0x06E8;
                     }
@@ -145,7 +177,7 @@ namespace ClassicUO.Game.UI.Gumps
                     break;
 
                 case 0x0049:
-                    if (gumps.GetGump(0x9CDF).Texture != null)
+                    if (ContainerGraphicAvailable(0x9CDF))
                     {
                         graphic = 0x9CDF;
                     }
@@ -153,7 +185,7 @@ namespace ClassicUO.Game.UI.Gumps
                     break;
 
                 case 0x0051:
-                    if (gumps.GetGump(0x06E7).Texture != null)
+                    if (ContainerGraphicAvailable(0x06E7))
                     {
                         graphic = 0x06E7;
                     }
@@ -161,7 +193,7 @@ namespace ClassicUO.Game.UI.Gumps
                     break;
 
                 case 0x003E:
-                    if (gumps.GetGump(0x06E9).Texture != null)
+                    if (ContainerGraphicAvailable(0x06E9))
                     {
                         graphic = 0x06E9;
                     }
@@ -169,7 +201,7 @@ namespace ClassicUO.Game.UI.Gumps
                     break;
 
                 case 0x004D:
-                    if (gumps.GetGump(0x06EA).Texture != null)
+                    if (ContainerGraphicAvailable(0x06EA))
                     {
                         graphic = 0x06EA;
                     }
@@ -177,7 +209,7 @@ namespace ClassicUO.Game.UI.Gumps
                     break;
 
                 case 0x004E:
-                    if (gumps.GetGump(0x06E6).Texture != null)
+                    if (ContainerGraphicAvailable(0x06E6))
                     {
                         graphic = 0x06E6;
                     }
@@ -185,7 +217,7 @@ namespace ClassicUO.Game.UI.Gumps
                     break;
 
                 case 0x004F:
-                    if (gumps.GetGump(0x06E5).Texture != null)
+                    if (ContainerGraphicAvailable(0x06E5))
                     {
                         graphic = 0x06E5;
                     }
@@ -193,7 +225,7 @@ namespace ClassicUO.Game.UI.Gumps
                     break;
 
                 case 0x004A:
-                    if (gumps.GetGump(0x9CDD).Texture != null)
+                    if (ContainerGraphicAvailable(0x9CDD))
                     {
                         graphic = 0x9CDD;
                     }
@@ -201,7 +233,7 @@ namespace ClassicUO.Game.UI.Gumps
                     break;
 
                 case 0x0044:
-                    if (gumps.GetGump(0x9CE3).Texture != null)
+                    if (ContainerGraphicAvailable(0x9CE3))
                     {
                         graphic = 0x9CE3;
                     }

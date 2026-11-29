@@ -29,22 +29,22 @@ namespace ClassicUO.Game
     internal static class LookPrefetchCheck
     {
         private const int Tracked = 1024, Samples = 8192, SlowMs = 250;
-        private static readonly uint[] _serial = new uint[Tracked];
-        private static readonly LookPrefetch.Kind[] _kind = new LookPrefetch.Kind[Tracked];
-        private static readonly long[] _arrival = new long[Tracked];
-        private static readonly bool[] _polled = new bool[Tracked], _seenOff = new bool[Tracked];
-        private static readonly long[] _visible = new long[Tracked];
+        private static uint[] _serial = new uint[Tracked];
+        private static LookPrefetch.Kind[] _kind = new LookPrefetch.Kind[Tracked];
+        private static long[] _arrival = new long[Tracked];
+        private static bool[] _polled = new bool[Tracked], _seenOff = new bool[Tracked];
+        private static long[] _visible = new long[Tracked];
         // LookPrefetch.DrawSeq at the note: a mobile draw after it shows the noted look
-        private static readonly uint[] _arrivalSeq = new uint[Tracked];
+        private static uint[] _arrivalSeq = new uint[Tracked];
         // the last incomplete poll's missing part (LookPrefetch.LookComplete) and the incomplete polls, for the slow-look lines
-        private static readonly int[] _missing = new int[Tracked], _polls = new int[Tracked];
-        private static readonly ushort[] _missingBody = new ushort[Tracked];
+        private static int[] _missing = new int[Tracked], _polls = new int[Tracked];
+        private static ushort[] _missingBody = new ushort[Tracked];
         private static long _slowLogged;
         private static int _count;
 
-        private static readonly long[][] _lat = { new long[Samples], new long[Samples], new long[Samples] };
-        private static readonly int[] _latCount = new int[3];
-        private static readonly long[] _firstComplete = new long[3], _arrived = new long[3], _merged = new long[3], _complete = new long[3];
+        private static long[][] _lat = { new long[Samples], new long[Samples], new long[Samples] };
+        private static int[] _latCount = new int[3];
+        private static long[] _firstComplete = new long[3], _arrived = new long[3], _merged = new long[3], _complete = new long[3];
         private static long _incompleteFrames, _never, _undrawn, _gone, _offscreen, _overflow, _start, _waitDraws, _waitFrames;
         private static long _heldDraws, _heldFrames, _partialDraws, _partialFrames, _firstSightDraws, _firstSightFrames, _blankDraws, _blankFrames;
         private static bool _switch;
@@ -53,8 +53,8 @@ namespace ClassicUO.Game
         // decode missing; first-sight waits included; holds are not), whether or not a note preceded it, by cause: the look
         // of a note still loading (noted), a mobile never drawn complete (first_sight), or neither (UNCOVERED: no WorldWriter
         // operation noted the change; logged with its look and the last WorldWriter operation on it and its equipment)
-        private static readonly Dictionary<uint, (string Op, long At)> _lastOp = new Dictionary<uint, (string, long)>(4096);
-        private static readonly HashSet<uint> _everComplete = new HashSet<uint>(1024);
+        private static Dictionary<uint, (string Op, long At)> _lastOp = new Dictionary<uint, (string, long)>(4096);
+        private static HashSet<uint> _everComplete = new HashSet<uint>(1024);
         private static long _uncNoted, _uncFirstSight, _uncUncovered, _uncLogged, _uncFrames;
 
         /// <summary>WorldWriter.Admitted: <paramref name="op"/> on <paramref name="serial"/> (the detector's last operation).</summary>

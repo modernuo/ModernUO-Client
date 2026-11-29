@@ -64,7 +64,7 @@ namespace ClassicUO.Network
         public static long Packets, Reads, Writes, ReaderMismatches, WriterMismatches;
 
         // packets checked per id, and per 0xBF sub-command (coverage of the parity proof)
-        private static readonly long[] s_ids = new long[256], s_bf = new long[256];
+        private static long[] s_ids = new long[256], s_bf = new long[256];
 
         /// <summary>Tests: sees each mismatch line.</summary>
         internal static Action<string> MismatchObserver;

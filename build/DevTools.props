@@ -12,6 +12,16 @@
     <DefineConstants>$(DefineConstants);CUO_DEVTOOLS</DefineConstants>
   </PropertyGroup>
 
+  <!-- Shared rental tracking is a replay-gate build feature. Ordinary developer/client builds must
+       retain the base shared-pool path even in Tier0, before readonly flags can be folded. -->
+  <PropertyGroup Condition="'$(CuoDevTools)' == 'true' And '$(CuoReplayPoolAudit)' == 'true'">
+    <DefineConstants>$(DefineConstants);CUO_REPLAY_POOL_AUDIT</DefineConstants>
+    <BaseIntermediateOutputPath>obj\replay-audit\</BaseIntermediateOutputPath>
+    <BaseOutputPath>bin\replay-audit\</BaseOutputPath>
+    <CuoVariantSuffix>-replay-audit</CuoVariantSuffix>
+    <DefaultItemExcludes>$(DefaultItemExcludes);obj\**;bin\**</DefaultItemExcludes>
+  </PropertyGroup>
+
   <PropertyGroup Condition="'$(CuoDevTools)' != 'true'">
     <BaseIntermediateOutputPath>obj\nodev\</BaseIntermediateOutputPath>
     <BaseOutputPath>bin\nodev\</BaseOutputPath>

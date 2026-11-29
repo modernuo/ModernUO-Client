@@ -163,7 +163,7 @@ namespace ClassicUO.Game.Data
 
         private static byte[] _data = new byte[Stride * 16];
         private static int _count; // entries; id = index + 1
-        private static readonly Dictionary<ulong, int> _byHash = new Dictionary<ulong, int>();
+        private static Dictionary<ulong, int> _byHash = new Dictionary<ulong, int>();
         private static bool _fullLogged;
 
         public static int Count => _count;
@@ -503,7 +503,7 @@ namespace ClassicUO.Game.Data
         internal static Action<string> MismatchObserver;
 
         private const int MAX_LOGGED = 25;
-        private static readonly LayerDecision _fresh = new LayerDecision();
+        private static LayerDecision _fresh = new LayerDecision();
         private static long _logged;
         private static uint _summaryAt;
         private static long _summaryChecks = -1;

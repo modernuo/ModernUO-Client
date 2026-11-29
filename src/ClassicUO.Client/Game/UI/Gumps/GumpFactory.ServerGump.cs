@@ -118,6 +118,13 @@ namespace ClassicUO.Game.UI.Gumps
             string[] lines
         )
         {
+#if CUO_DEVTOOLS
+            if (Replay.ReplayOfflineHost.Active is { } offline)
+            {
+                offline.Effects.OpenGump(sender, gumpID, x, y, layout, lines);
+                return null;
+            }
+#endif
             if (GumpLayoutSwitch.Enabled)
             {
                 return OpenServerGumpV2(world, sender, gumpID, x, y, layout, lines);

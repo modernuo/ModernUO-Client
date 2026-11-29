@@ -365,6 +365,13 @@ namespace ClassicUO.Network
                 return;
             }
 
+#if CUO_DEVTOOLS
+            if (Replay.ReplayOfflineHost.Active is { } offline)
+            {
+                if (offline.Effects.OnContainedItem(item, containerSerial)) MarkContainerViewOpened(container);
+                return;
+            }
+#endif
             if (SerialHelper.IsMobile(containerSerial))
             {
                 Mobile m = world.FindMobile(containerSerial);
@@ -419,10 +426,7 @@ namespace ClassicUO.Network
         
                     if (gump != null)
                     {
-                        if (SerialHelper.IsItem(containerSerial))
-                        {
-                            ((Item)container).Opened = true;
-                        }
+                        MarkContainerViewOpened(container);
         
                         gump.RequestUpdateContents();
                     }
@@ -430,6 +434,11 @@ namespace ClassicUO.Network
             }
         
             UIManager.GetTradingGump(containerSerial)?.RequestUpdateContents();
+        }
+
+        private static void MarkContainerViewOpened(Entity container)
+        {
+            if (SerialHelper.IsItem(container.Serial)) ((Item)container).Opened = true;
         }
     }
 }

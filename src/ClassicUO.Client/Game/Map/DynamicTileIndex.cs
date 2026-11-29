@@ -226,7 +226,7 @@ namespace ClassicUO.Game.Map
             public const int MinSize = 4;
             private const int MaxPooled = 4096;
             public const long MaxPooledBytes = 4L << 20;
-            private static readonly Stack<Entry[]>[] s_pools = new Stack<Entry[]>[24];
+            private static Stack<Entry[]>[] s_pools = new Stack<Entry[]>[24];
             private static readonly int s_entryBytes = Unsafe.SizeOf<Entry>();
 
             /// <summary>Stats line ([objpools]): bytes pooled now and at most, rents that allocated, returns left out.</summary>

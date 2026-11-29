@@ -93,7 +93,11 @@ namespace ClassicUO.Network
             uint y = p.ReadUInt32();
             uint clen = p.ReadUInt32() - 4;
             int dlen = (int)p.ReadUInt32();
-            byte[] decData = System.Buffers.ArrayPool<byte>.Shared.Rent(dlen);
+#if CUO_DEVTOOLS
+            if (Replay.ReplayOfflineHost.Active != null && (dlen < 0 || dlen > 1048576))
+                throw new InvalidDataException("INVALID_INPUT: compressed gump layout size");
+#endif
+            byte[] decData = Uo.Buffers.BufferPool.Rent<byte>(dlen);
             string layout;
 
             try
@@ -101,22 +105,34 @@ namespace ClassicUO.Network
                 // A bad stream (wrong dlen from a misconfigured server) yields an empty layout; the gump opens empty.
                 if (ZlibInflater.TryDecompress(p.Buffer.Slice(p.Position, (int)clen), decData.AsSpan(0, dlen), out int inflated))
                 {
+#if CUO_DEVTOOLS
+                    if (Replay.ReplayOfflineHost.Active != null && inflated != dlen)
+                        throw new InvalidDataException("INVALID_INPUT: 0xDD layout inflation size");
+#endif
                     layout = Encoding.UTF8.GetString(decData.AsSpan(0, inflated));
                 }
                 else
                 {
+#if CUO_DEVTOOLS
+                    if (Replay.ReplayOfflineHost.Active != null)
+                        throw new InvalidDataException("INVALID_INPUT: 0xDD compressed layout");
+#endif
                     Log.Warn($"Compressed gump 0x{gumpID:X8}: bad layout stream (clen {clen}, dlen {dlen})");
                     layout = string.Empty;
                 }
             }
             finally
             {
-                System.Buffers.ArrayPool<byte>.Shared.Return(decData);
+                Uo.Buffers.BufferPool.Return(decData);
             }
 
             p.Skip((int)clen);
 
             uint linesNum = p.ReadUInt32();
+#if CUO_DEVTOOLS
+            if (Replay.ReplayOfflineHost.Active != null && linesNum > 65536)
+                throw new InvalidDataException("INVALID_INPUT: compressed gump line count");
+#endif
             string[] lines = new string[linesNum];
 
             try
@@ -125,12 +141,20 @@ namespace ClassicUO.Network
                 {
                     clen = p.ReadUInt32() - 4;
                     dlen = (int)p.ReadUInt32();
-                    decData = System.Buffers.ArrayPool<byte>.Shared.Rent(dlen);
+#if CUO_DEVTOOLS
+                    if (Replay.ReplayOfflineHost.Active != null && (dlen < 0 || dlen > 1048576 || linesNum > 65536))
+                        throw new InvalidDataException("INVALID_INPUT: compressed gump text size");
+#endif
+                    decData = Uo.Buffers.BufferPool.Rent<byte>(dlen);
 
                     try
                     {
                         if (!ZlibInflater.TryDecompress(p.Buffer.Slice(p.Position, (int)clen), decData.AsSpan(0, dlen), out int inflated))
                         {
+#if CUO_DEVTOOLS
+                            if (Replay.ReplayOfflineHost.Active != null)
+                                throw new InvalidDataException("INVALID_INPUT: 0xDD compressed text");
+#endif
                             // Same edge as the layout above: all lines read as empty.
                             Log.Warn($"Compressed gump 0x{gumpID:X8}: bad text-lines stream (clen {clen}, dlen {dlen})");
                             inflated = 0;
@@ -138,7 +162,13 @@ namespace ClassicUO.Network
 
                         p.Skip((int)clen);
 
+#if CUO_DEVTOOLS
+                        if (Replay.ReplayOfflineHost.Active != null && inflated != dlen)
+                            throw new InvalidDataException("INVALID_INPUT: 0xDD text inflation size");
+                        var reader = new NetReader(decData.AsSpan(0, inflated), Replay.ReplayOfflineHost.Active != null ? SpanBufferMode.New : SpanBuffers.Mode);
+#else
                         var reader = new NetReader(decData.AsSpan(0, inflated));
+#endif
 
                         for (int i = 0; i < linesNum; ++i)
                         {
@@ -159,9 +189,17 @@ namespace ClassicUO.Network
                             }
                             else
                             {
+#if CUO_DEVTOOLS
+                                if (Replay.ReplayOfflineHost.Active != null)
+                                    throw new InvalidDataException("INVALID_INPUT: 0xDD missing text line");
+#endif
                                 lines[i] = string.Empty;
                             }
                         }
+#if CUO_DEVTOOLS
+                        if (Replay.ReplayOfflineHost.Active != null && reader.Remaining != 0)
+                            throw new InvalidDataException("INVALID_INPUT: 0xDD text tail");
+#endif
 
 
                         //for (int i = 0, index = 0; i < linesNum && index < dlen; i++)
@@ -186,7 +224,7 @@ namespace ClassicUO.Network
                     }
                     finally
                     {
-                        System.Buffers.ArrayPool<byte>.Shared.Return(decData);
+                        Uo.Buffers.BufferPool.Return(decData);
                     }
                 }
 

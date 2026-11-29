@@ -116,6 +116,9 @@ namespace ClassicUO.Game.Scenes
         }
 
         public bool UpdateDrawPosition { get; set; }
+#if CUO_DEVTOOLS
+        internal void AttachReplayMessages() => _world.MessageManager.MessageReceived += ChatOnMessageReceived;
+#endif
         public bool DisconnectionRequested { get; set; }
         public bool UseLights =>
             ProfileManager.CurrentProfile != null
@@ -128,6 +131,13 @@ namespace ClassicUO.Game.Scenes
 
         public void DoubleClickDelayed(uint serial)
         {
+#if CUO_DEVTOOLS
+            if (Replay.ReplayOfflineHost.Active is { } offline)
+            {
+                offline.RegisterAutomatic(Uo.Replay.ReplayCallbackId.AutoOpen, serial);
+                return;
+            }
+#endif
             _useItemQueue.Add(serial);
         }
 
@@ -135,6 +145,17 @@ namespace ClassicUO.Game.Scenes
         {
             base.Load();
 
+#if CUO_DEVTOOLS
+            if (Replay.ReplayOfflineHost.Active != null)
+            {
+                _animatedStaticsManager = new AnimatedStaticsManager();
+                _animatedStaticsManager.Initialize();
+                _healthLinesManager = new HealthLinesManager(_world);
+                _world.Macros.Clear();
+                _world.CommandManager.Initialize();
+                return;
+            }
+#endif
             Client.Game.Window.AllowUserResizing = true;
 
             Camera.Zoom = ProfileManager.CurrentProfile.DefaultScale;
@@ -323,6 +344,24 @@ namespace ClassicUO.Game.Scenes
 
         public override void Unload()
         {
+#if CUO_DEVTOOLS
+            if (Replay.ReplayOfflineHost.Active != null)
+            {
+                try
+                {
+                    _useItemQueue.Clear();
+                    _world.MessageManager.MessageReceived -= ChatOnMessageReceived;
+                    _world.CommandManager.UnRegisterAll();
+                }
+                finally
+                {
+                    // The CPU scene rents this storage in its constructor, even without a draw pass.
+                    DisposeLegacyItemRuns();
+                    base.Unload();
+                }
+                return;
+            }
+#endif
 
             if (IsDestroyed)
             {

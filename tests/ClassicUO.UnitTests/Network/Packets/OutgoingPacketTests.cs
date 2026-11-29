@@ -64,6 +64,37 @@ namespace ClassicUO.UnitTests.Network.Packets
 
         private sealed record Case(string Name, Action<NetClient, World> Send, string Hex);
 
+        [Theory]
+        [InlineData(true, true)]
+        [InlineData(true, false)]
+        [InlineData(false, true)]
+        public void GumpResponseNullArraysKeepLiveException(bool nullSwitches, bool nullEntries)
+        {
+            var (client, socket) = Connected();
+            Assert.Throws<NullReferenceException>(() => client.Send_GumpResponse(1, 2, 3,
+                nullSwitches ? null : Array.Empty<uint>(),
+                nullEntries ? null : Array.Empty<Tuple<ushort, string>>()));
+            client.Flush();
+            Assert.Empty(socket.Bytes);
+        }
+
+        [Theory]
+        [InlineData(false, "B100170000000100000002000000030000000000000000")]
+        [InlineData(true, "B10021000000010000000200000003000000010000000500000001000700010041")]
+        public void GumpResponseArrayAndSpanKeepLiveBytes(bool populated, string hex)
+        {
+            var (client, socket) = Connected();
+            uint[] switches = populated ? new uint[] { 5 } : Array.Empty<uint>();
+            Tuple<ushort, string>[] entries = populated ? new[] { Tuple.Create((ushort)7, "A") } : Array.Empty<Tuple<ushort, string>>();
+            client.Send_GumpResponse(1, 2, 3, switches, entries);
+            client.Flush();
+            Assert.Equal(hex, Convert.ToHexString(socket.Bytes.ToArray()));
+            socket.Bytes.Clear();
+            client.Send_GumpResponse(1, 2, 3, switches.AsSpan(), entries.AsSpan());
+            client.Flush();
+            Assert.Equal(hex, Convert.ToHexString(socket.Bytes.ToArray()));
+        }
+
         private static Case C(string name, Action<NetClient, World> send, string hex = "") => new(name, send, hex);
 
         private static readonly string Long = new string('x', 240);
