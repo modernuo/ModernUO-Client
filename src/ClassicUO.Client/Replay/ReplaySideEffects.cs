@@ -59,6 +59,7 @@ internal sealed class ReplaySideEffects : IDisposable
         bytes.CopyTo(_bytes.AsSpan(_used));
         _entries[OutgoingCount++] = new AuditEntry(_used, bytes.Length, CauseSequence);
         _used += bytes.Length;
+        ReplayOutgoingAudit.Observe(this);
     }
 
     public ReadOnlySpan<byte> Outgoing(int index)
