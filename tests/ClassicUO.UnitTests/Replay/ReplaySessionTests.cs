@@ -64,7 +64,7 @@ public sealed partial class ReplaySessionTests
     }
 
     [Theory]
-    [InlineData(2, 12345, 1, 0x22)]
+    [InlineData(0, 12345, 1, 0x22)]
     [InlineData(1, 12346, 1, 0x22)]
     [InlineData(1, 12345, 2, 0x22)]
     [InlineData(1, 12345, 1, 0x23)]
@@ -103,6 +103,20 @@ public sealed partial class ReplaySessionTests
         return ReplayManifestTests.Header() with { WireVersion = new(7, 0, 13, 0), PacketTable = rows,
             PacketTableSha256 = ReplayHeader.ComputePacketTableSha256(rows), Clocks = ReplayClock.Inventory(),
             Bootstrap = new(1, 0, 0, 0, 0, true) };
+    }
+
+    [Fact]
+    public void OutgoingAuditPreservesPortableOrdinalsWithoutInventingOneBasedNumbering()
+    {
+        using var seam = new GameSeam(mapBlocks: 16);
+        using var clock = new ReplayClock(ReplayClockTests.Header(), ReplayClockMode.Replay);
+        using var host = new ReplayOfflineHost(new World { WarmupDone = true }); host.Begin(HostHeader());
+        using var epoch = new ReplayEpoch(1, 7); using var audit = new ReplayOutgoingAudit(host, epoch.Acquire());
+        host.BeginClientAction(1); NetClient.Socket.Send(new byte[] { 0x73, 0x22 });
+        Match(audit, new byte[] { 0x73, 0x22 }, 37, 0, 1);
+        host.BeginClientAction(2); NetClient.Socket.Send(new byte[] { 0x73, 0x23 });
+        Assert.Throws<InvalidDataException>(() => Match(audit, new byte[] { 0x73, 0x23 }, 36, 0, 2));
+        Match(audit, new byte[] { 0x73, 0x23 }, 38, 0, 2); audit.RequireComplete();
     }
 
     private static void Match(ReplayOutgoingAudit audit, byte[] packet, ulong ordinal, ulong time, ulong cause)

@@ -12,6 +12,7 @@ internal sealed class ReplayOutgoingAudit : IDisposable
     private readonly ReplayEpochLease _lease;
     private readonly ulong[] _enqueuedUs;
     private int _generated, _matched;
+    private ulong _lastOrdinal;
     private bool _disposed;
 
     internal ReplayOutgoingAudit(ReplayOfflineHost host, ReplayEpochLease lease, int capacity = 4096)
@@ -41,10 +42,10 @@ internal sealed class ReplayOutgoingAudit : IDisposable
         ReplayAdmission.Require(e.Kind == ReplayEventKind.OutgoingPacket && e.Payload.Length > 36 && _matched < _generated,
             "unexpected outgoing audit event");
         var expected = e.OutgoingPacket;
-        ReplayAdmission.Require(expected.Ordinal == (ulong)_matched + 1 && expected.EnqueuedUs == _enqueuedUs[_matched] &&
+        ReplayAdmission.Require(expected.Ordinal > _lastOrdinal && expected.EnqueuedUs == _enqueuedUs[_matched] &&
             expected.CauseSequence == _host.Effects.OutgoingCause(_matched) && expected.Bytes.SequenceEqual(_host.Effects.Outgoing(_matched)),
             "outgoing bytes/order/cause/enqueue time mismatch");
-        _matched++;
+        _lastOrdinal = expected.Ordinal; _matched++;
     }
 
     internal void RequireComplete()
