@@ -11316,3 +11316,21 @@ Accepted costs: no new ordinary client/shared-path runtime or retained-memory co
 - Final sequential Release gates through agentnice, 8 GiB dotnet heap cap and tiering ON: both client variants build (18/37 warnings, zero errors); full developer 14,268 passed / 0 failed / 26 skipped; full nondeveloper 12,762 passed / 0 failed / 16 skipped; audited Replay 493 passed / 0 failed / 0 skipped. Standard skips comprise six unavailable asset/pack/symlink cases, four opt-in performance cases, six parked GPU cases, plus ten audit-build facts in ordinary developer tests. No allocation/timing failure required an isolated rerun. The expanded checker-enabled tripwire inventories 8,905 fields with 51 allowed changes and zero unexpected fields. All 1,528 source/build hashes are unchanged across the final matrix; staged whitespace check passes.
 - Expected RED and intermediate harness failures remain recorded separately: a temporary CUO-prefixed output variable triggered inherited-override rejection and was removed. The preliminary full developer run passed before the authored-path follow-up; final counts above cover the final sources. No Class A/write-budget regeneration, clients, game servers, jobs, coordination locks, credentials, merge or push; no converter/NativeAOT/device/gameplay or timing claim. Worktree preserved for integration.
 - Accepted costs: cold replay adds an empty registry, reflected scalar snapshots and a private native SHA context only when hashing is reached (unmeasured transient memory/time); replay contexts are disposed. The single readonly framework function replaces the existing lazy binding and may initialize earlier, with no added function capacity after first validation. No new ordinary per-frame allocation path. Perf opportunities: none newly established.
+
+
+### 2026-11-29 - T4 replay session continuation
+
+Added approved default-false developer replay_schedule, isolated arm lifecycle,
+typed actions, outgoing audit, epoch leases and canonical input capture. Recovery
+policy deadlines use latched clocks; watchdog/resource latency remains real.
+Warm capture/camera allocation tests use AllocationAssert with tiered compilation
+enabled. This is not a speed or device claim. Cold fixed 65,536-entry scratch and
+writers retain approximately 25-30 MiB before source/world/art; optional CUOCHK1
+hashing adds another writer (approximately 12 MiB). These are capacity estimates,
+not measured RSS. Prepare compares two full input snapshots per historical draw;
+its cost is unbenchmarked. Native preparation/readback belongs to downstream tasks.
+
+The full-suite pool-budget regression found that a new generic checkpoint array
+would consume a ninth lifetime LargeBufferPool type slot. Source hashing now uses
+the existing byte-buffer family for private scratch; canonical encodings and the
+frozen T2 writer are unchanged. A focused resource-budget regression covers this.
