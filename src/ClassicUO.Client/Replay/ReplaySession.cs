@@ -399,7 +399,7 @@ internal sealed class ReplaySession : IDisposable
     internal void RequireScoredFrame(in ReplayFrameToken token)
     {
         RequireFrame(token);
-        ReplayAdmission.Require(!_visual.Skipped && !_visual.Held && _visual.Ready, "skipped/held/unready frame is not a scoring anchor");
+        ReplayAdmission.Require(_selectionVerified && !_visual.Skipped && !_visual.Held && _visual.Ready, "provisional/skipped/held/unready frame is not a scoring anchor");
     }
 
     internal ReplayInputDigest CaptureInput()

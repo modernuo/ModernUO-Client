@@ -234,5 +234,18 @@ public sealed partial class ReplaySessionTests
         public void Retire() { }
     }
 
+    [Fact]
+    public void ProvisionalDrawTokenCannotScoreBeforeReachValidatesTheBoundary()
+    {
+        using var fixture = new SessionFixture(); var source = Recording(skipped: false);
+        using var session = new ReplaySession(); bool drew = false;
+        session.Reset(source.Header, source.Options(1) with { Prepare = (_, _) => true, Draw = (owner, _) =>
+        {
+            drew = true; var provisional = owner.FrameToken; owner.RequireFrame(provisional);
+            Assert.Throws<InvalidDataException>(() => owner.RequireScoredFrame(provisional));
+        } });
+        var verified = session.Reach(source.Selector); Assert.True(drew); session.RequireScoredFrame(verified);
+    }
+
 }
 #endif
