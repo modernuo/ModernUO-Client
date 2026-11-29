@@ -801,8 +801,7 @@ namespace ClassicUO
         protected override void Update(GameTime gameTime)
         {
 #if CUO_DEVTOOLS
-            if (Replay.ReplayClock.Active?.Mode == Replay.ReplayClockMode.Replay)
-                throw new InvalidOperationException("Replay updates must use the recorded schedule");
+            Replay.ReplayClock.BeforeClientUpdate(gameTime);
             DevTools.TransitionTelemetry.Update();
             if (Diagnostics.On) Diagnostics.Update();
 #endif
@@ -836,12 +835,18 @@ namespace ClassicUO
                 Profiler.ExitContext(Profiler.ProfilerContext.OUT_OF_CONTEXT);
             }
 
-            Time.Ticks = (uint)gameTime.TotalGameTime.TotalMilliseconds;
+#if CUO_DEVTOOLS
+            if (!Time.UsesRecordingClock)
+#endif
+                Time.Ticks = (uint)gameTime.TotalGameTime.TotalMilliseconds;
 #if CUO_DEVTOOLS
             // net-rework parity harness (CUO_NET_CAPTURE / CUO_NET_REPLAY / CUO_NET_TRACE_OUT); a replay sets the frame clock
             if (Network.Harness.NetHarness.On) Network.Harness.NetHarness.Frame();
 #endif
-            Time.Delta = (float)gameTime.ElapsedGameTime.TotalSeconds;
+#if CUO_DEVTOOLS
+            if (!Time.UsesRecordingClock)
+#endif
+                Time.Delta = (float)gameTime.ElapsedGameTime.TotalSeconds;
 
             // the large buffer pool keeps free buffers up to its per-use caps (LargePoolCaps); General and Page ones idle for
             // 180 s go back to the GC, Region ones stay (one teleport's swap set)
@@ -853,7 +858,10 @@ namespace ClassicUO
 
             VisualDue.BeginUpdate();
             VisualDue.Tracking = LoopTiming.TracksVisualDue(_tickMode, _displayCapActive);
-            Time.Frame++;
+#if CUO_DEVTOOLS
+            if (!Time.UsesRecordingClock)
+#endif
+                Time.Frame++;
             _totalUpdates++;
             // art_container_prefetch: last frame's art upload/prefetch allowance ends here (Map.UpdateLoading grants the next)
             UO.Arts?.AdvanceFrame();
@@ -992,7 +1000,14 @@ namespace ClassicUO
                 _totalElapsed = 0;
                 _suppressedDraw = true;
                 SuppressDraw();
+#if CUO_DEVTOOLS
+                Replay.ReplayClock.BeforeClientDraw(gameTime, skipped: true);
+#endif
+#if CUO_DEVTOOLS
+                (Scene as GameScene)?.OnDrawSkipped(Replay.ReplayClock.SkippedDrawElapsedMilliseconds(gameTime));
+#else
                 (Scene as GameScene)?.OnDrawSkipped(gameTime.ElapsedGameTime.TotalMilliseconds);
+#endif
 
                 if (_tickMode == LoopMode.Legacy && !gameTime.IsRunningSlowly)
                 {
@@ -1190,6 +1205,9 @@ namespace ClassicUO
 
         protected override void Draw(GameTime gameTime)
         {
+#if CUO_DEVTOOLS
+            Replay.ReplayClock.BeforeClientDraw(gameTime);
+#endif
 #if CUO_DEVTOOLS
             DevTools.TransitionTelemetry.BeginDraw();
 #endif

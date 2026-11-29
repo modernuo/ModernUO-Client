@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: BSD-2-Clause
 #if CUO_DEVTOOLS
 using System;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using ClassicUO.Renderer.Animations;
 using ClassicUO.Utility;
+using Microsoft.Xna.Framework;
 using Uo.Replay;
 
 namespace ClassicUO.Replay;
@@ -27,6 +29,39 @@ internal sealed class ReplayClock : IDisposable
     public ulong DrawCount { get; private set; }
     public ulong SkippedDrawCount { get; private set; }
     public ulong LastDrawUs { get; private set; }
+    public ReplaySchedule LastSchedule { get; private set; }
+
+    internal static void BeforeClientUpdate(GameTime time)
+    {
+        if (Active is not { } clock) return;
+        if (clock.Mode != ReplayClockMode.Capture)
+            throw new InvalidOperationException("Replay updates must use the recorded schedule");
+        if (Network.Harness.NetHarness.On)
+            throw new InvalidOperationException("A recording clock cannot share the live network-harness clock");
+        ulong now = Microseconds(time.TotalGameTime), elapsed = Microseconds(time.ElapsedGameTime);
+        ReplayAdmission.Require(now >= clock._lastUpdateUs, "capture update time regression");
+        clock.Schedule(ReplayEventKind.Update, new(now, now - clock._lastUpdateUs, clock.UpdateCount + 1,
+            clock.DrawCount, elapsed, false));
+    }
+
+    internal static void BeforeClientDraw(GameTime time, bool skipped = false)
+    {
+        if (Active is not { } clock) return;
+        if (clock.Mode != ReplayClockMode.Capture)
+            throw new InvalidOperationException("Replay draws must use the recorded schedule");
+        ulong elapsed = Microseconds(time.ElapsedGameTime);
+        clock.Schedule(ReplayEventKind.DrawBoundary, new(Microseconds(time.TotalGameTime), elapsed,
+            clock.UpdateCount, clock.DrawCount + 1, elapsed, skipped));
+    }
+
+    internal static double SkippedDrawElapsedMilliseconds(GameTime time) =>
+        Active is { } clock ? clock.LastSchedule.ElapsedUs / 1000.0 : time.ElapsedGameTime.TotalMilliseconds;
+
+    private static ulong Microseconds(TimeSpan time)
+    {
+        ReplayAdmission.Require(time.Ticks >= 0, "negative callback time");
+        return (ulong)(time.Ticks / 10);
+    }
 
     // Calendar is logical UTC from the Unix epoch; it is never the installed machine's current date.
     public static ReplayClockDomain[] Inventory() => new[]
@@ -51,7 +86,7 @@ internal sealed class ReplayClock : IDisposable
     public void Latch(ulong timeUs)
     {
         RequireThread();
-        ReplayAdmission.Require(timeUs >= TimeUs && timeUs <= (ulong)(long.MaxValue / 10), "semantic time regression/overflow");
+        ValidateTime(timeUs);
         TimeUs = timeUs;
         ReplayClockSource.Latch(timeUs);
         Time.Ticks = unchecked((uint)(timeUs / 1000));
@@ -61,6 +96,7 @@ internal sealed class ReplayClock : IDisposable
     public void Schedule(ReplayEventKind kind, in ReplaySchedule schedule)
     {
         RequireThread();
+        ValidateTime(schedule.TicksUs);
         ReplayAdmission.Require(kind is ReplayEventKind.Update or ReplayEventKind.DrawBoundary && schedule.TicksUs >= TimeUs,
             "schedule boundary/time");
         if (kind == ReplayEventKind.Update)
@@ -85,6 +121,15 @@ internal sealed class ReplayClock : IDisposable
             LastDrawUs = schedule.TicksUs; DrawCount = schedule.DrawCount;
             if (schedule.Skipped) SkippedDrawCount++;
         }
+        LastSchedule = schedule;
+    }
+    private void ValidateTime(ulong timeUs)
+    {
+        // Validate every participating representation before publishing any part of the boundary.
+        ulong calendarMaximum = (ulong)((DateTime.MaxValue.Ticks - DateTime.UnixEpoch.Ticks) / 10);
+        UInt128 gpuTicks = (UInt128)timeUs * (ulong)Stopwatch.Frequency / 1000000;
+        ReplayAdmission.Require(timeUs >= TimeUs && timeUs <= calendarMaximum && gpuTicks <= (UInt128)long.MaxValue,
+            "semantic time regression/domain overflow");
     }
     private void RequireThread()
     {
