@@ -11,6 +11,15 @@ public static class ReplayRenderClock
     public static bool Active { get; private set; }
     private static int _thread;
     private static long _timestamp;
+    private static long _milliseconds;
+    public static long Milliseconds
+    {
+        get
+        {
+            if (_thread != Environment.CurrentManagedThreadId || !Active) throw new InvalidOperationException("Inactive/worker GPU semantic clock");
+            return _milliseconds;
+        }
+    }
     public static double DrawElapsedSeconds { get; private set; }
     public static long Timestamp
     {
@@ -26,13 +35,14 @@ public static class ReplayRenderClock
         int thread = Environment.CurrentManagedThreadId;
         if (Active && _thread != thread) throw new InvalidOperationException("GPU semantic clock on worker");
         _timestamp = checked((long)(((UInt128)timeUs * (ulong)Stopwatch.Frequency) / 1000000));
+        _milliseconds = checked((long)(timeUs / 1000));
         DrawElapsedSeconds = drawElapsedUs / 1000000.0;
         _thread = thread; Active = true;
     }
     public static void Clear()
     {
         if (Active && _thread != Environment.CurrentManagedThreadId) throw new InvalidOperationException("GPU semantic clock on worker");
-        Active = false; _thread = 0; _timestamp = 0; DrawElapsedSeconds = 0;
+        Active = false; _thread = 0; _timestamp = _milliseconds = 0; DrawElapsedSeconds = 0;
     }
 }
 #endif

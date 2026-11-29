@@ -26,6 +26,9 @@ public sealed class ReplayRecoveryClockTests
         Thread.Sleep(15);
         Assert.Equal(1234L, controller.GetValue(null));
         Assert.Equal(1234L, scene.GetValue(null));
+        var pages = typeof(Uo.Render.PageResidency).GetProperty("RecoveryClockMs", BindingFlags.Static | BindingFlags.NonPublic);
+        Assert.NotNull(pages);
+        Assert.Equal(1234L, pages.GetValue(null));
     }
 }
 #endif
