@@ -57,6 +57,14 @@ In that build the DevBench, those checkers and the environment overrides do noth
 
 The variant without dev tools builds into its own folders: `bin/Release-nodev` (or `bin/Debug-nodev`) for the client, `bin/nodev` and `obj/nodev` inside each project. The two variants never share an assembly. At startup the client compares its own setting with that of the `Uo.Render.dll` it loaded and stops with a "Mixed build" error if they differ.
 
+The replay static-state and rental gate (including `StaticStateTripwire`) requires a separate audit build. An ordinary test run skips seven audit tests with the reason `Replay pool gate requires -p:CuoReplayPoolAudit=true`. Run the complete replay gate explicitly:
+
+```
+dotnet test tests/ClassicUO.UnitTests -c Release -p:CuoDevTools=true -p:CuoReplayPoolAudit=true --filter FullyQualifiedName~Replay
+```
+
+The audit flag only enables shared-pool instrumentation with developer tools; ordinary client builds retain their pool paths.
+
 ### NativeAOT publish
 
 `ClassicUO.Client.csproj` sets `PublishAot` to true. A standalone executable:
