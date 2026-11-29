@@ -16,6 +16,7 @@ internal static class ReplaySettingClassifications
         new ReadOnlyDictionary<string, ReplaySettingClassification>(new Dictionary<string, ReplaySettingClassification>(StringComparer.Ordinal)
         {
             ["cot_gradient_shader"] = new(nameof(Settings.CotGradientShader), true, "Game/Scenes/GameSceneGpuPrepare.cs:321: Changes GpuWalkReason and which statics enter the object walk."),
+            ["replay_schedule"] = new(nameof(Settings.ReplaySchedule), true, "ReplaySession startup enablement only; excluded from the recorded settings inventory."),
             ["settings_version"] = new(nameof(Settings.SettingsVersion), true, "Configuration/Settings.cs:47: Selects migration defaults, including presentation cadence; conservatively binds configuration interpretation."),
             ["username"] = new(nameof(Settings.Username), true, "Game/Scenes/LoginScene.cs:85: Selects account and hence world/session state (excluded secret)."),
             ["password"] = new(nameof(Settings.Password), true, "Game/Scenes/LoginScene.cs:85: Authenticates the selected world session (excluded secret)."),

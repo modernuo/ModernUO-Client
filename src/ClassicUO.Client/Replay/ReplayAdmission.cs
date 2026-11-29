@@ -353,7 +353,7 @@ internal static class ReplayAdmission
     private static string Quote(string value) => value==null?"null":"\""+JsonEncodedText.Encode(value).ToString()+"\"";
     private static ReplaySetting S(string key,string value) => new(key,ReplayValueType.Text,Quote(value));
     private static ReplaySetting S(string key,Point? value) => new(key,ReplayValueType.Text,value.HasValue?FormattableString.Invariant($"[{value.Value.X},{value.Value.Y}]"):"null");
-    public static readonly IReadOnlyList<string> ExcludedSettings = Array.AsReadOnly(new[] { "username","password","ip","port","ignore_relay_ip","ultimaonlinedirectory","profilespath","clientversion","lang","lastservernum","last_server_name","saveaccount","autologin","reconnect","reconnect_time","pack","encryption","files_override" });
+    public static readonly IReadOnlyList<string> ExcludedSettings = Array.AsReadOnly(new[] { "username","password","ip","port","ignore_relay_ip","ultimaonlinedirectory","profilespath","clientversion","lang","lastservernum","last_server_name","saveaccount","autologin","reconnect","reconnect_time","pack","encryption","files_override","replay_schedule" });
     // Explicit v1 inventory: adding a client field requires a schema review, never a silently inherited default.
     public static ReplaySetting[] CaptureSettings(Settings s)
     {
