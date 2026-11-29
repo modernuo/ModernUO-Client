@@ -355,10 +355,11 @@ namespace ClassicUO.Game.Scenes
         public void BeginFrame<TSubmission>() where TSubmission : struct
         {
             LateOpaqueFirst = false;
-            if (_tieObjects != null) Array.Clear(_tieObjects, 0, _dynamicCount);
+            if (!GpuDepthKey.Collect) { _tieDynamic = null; _tieObjects = null; }
+            else if (_tieObjects != null) Array.Clear(_tieObjects, 0, _dynamicCount);
             _tieOwner = 0;
             TieStage = LegacyTieStage.Statics;
-            if (GpuDepthKey.Configured && !GpuDepthKey.On && !_tieAdmissionLogged)
+            if (GpuDepthKey.ModelRefused && !_tieAdmissionLogged)
             {
                 Log.Warn("[tiekey] explicit order refused: depth_model/land_surface_clip require a separate per-pixel winner-history contract; compatibility order remains active");
                 _tieAdmissionLogged = true;
@@ -1204,6 +1205,7 @@ namespace ClassicUO.Game.Scenes
 
                 GameObject tieObject = null;
                 uint tieBody = 0;
+                Span<int> tieOne = GpuDepthKey.Collect ? stackalloc int[1] : default;
                 for (int i = 0; i < n; i++)
                 {
                     dst[i] = _dynamic[_dynamicCount - 1 - i];
@@ -1217,8 +1219,8 @@ namespace ClassicUO.Game.Scenes
                             tieObject = owner;
                             tieBody = metadata.Owner;
                             if (owner is Static st && _world.Chunks.FindObject(st.X, st.Y, true, st.Z, st.OriginalGraphic,
-                                out int slot, _tieOne, StaticMatchOrdinal(st)) > 0)
-                                tieBody = checked((uint)(_world.Chunks.FirstInstance(slot) + _tieOne[0]) + 1);
+                                out int slot, tieOne, StaticMatchOrdinal(st)) > 0)
+                                tieBody = checked((uint)(_world.Chunks.FirstInstance(slot) + tieOne[0]) + 1);
                         }
                         _world.DynamicTieBuffer[i] = metadata with { Owner = tieBody };
                     }

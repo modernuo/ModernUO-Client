@@ -29,6 +29,7 @@ public sealed class TieFrameProductionTests(ITestOutputHelper output)
         {
             var pack = (PackSet)RuntimeHelpers.GetUninitializedObject(typeof(PackSet));
             var chunks = new ChunkStore(pack, null, 256);
+            chunks.SetTieMetadataEnabled(true);
             var sprites = new SpriteInstance[10];
             var facts = new BakedTieData[10];
             for (int i = 0; i < 10; i++)
@@ -39,6 +40,7 @@ public sealed class TieFrameProductionTests(ITestOutputHelper output)
             chunks.InjectDebugChunk(sprites, 10, facts);
             byte* mapped = stackalloc byte[4096]; uint offset = 0;
             Assert.Equal(1, chunks.StageUploads(mapped, ref offset, 4096, 1));
+            Assert.True(chunks.SetTieMetadataEnabled(true));
             var world = (WorldRenderer)RuntimeHelpers.GetUninitializedObject(typeof(WorldRenderer));
             void Set(string name, object value) => typeof(WorldRenderer).GetField(name, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(world, value);
             Set("Chunks", chunks); Set("_dynamic", new SpriteInstance[4]); Set("_dynFirst", 100u);

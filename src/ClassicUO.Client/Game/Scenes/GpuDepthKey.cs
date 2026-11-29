@@ -19,26 +19,37 @@ internal static class GpuDepthKey
     }
     [ThreadStatic] private static bool? _frameConfigured;
     [ThreadStatic] private static bool? _frameOn;
+    [ThreadStatic] private static bool _modelRefused;
+    internal static bool ModelRefused => _modelRefused;
     internal static bool Configured => _frameConfigured ?? Settings.GlobalSettings?.GpuTieOrderExplicit == true;
     // Geometric and land-surface models have independent per-pixel projections. Admission is explicit until their
     // winner-history contract is implemented; never decode a primary-only instance as a packed key in those models.
     internal static bool On => _frameOn ?? (Configured && !DepthModel.On && !LandSurfaceClip.Requested);
-    internal static FrameScope Frame(bool landRequested) => new(landRequested);
+    internal static FrameScope Frame(bool landRequested, WorldRenderer world = null) => new(landRequested, world);
     internal readonly struct FrameScope : IDisposable
     {
         private readonly bool? _previousConfigured, _previousOn;
-        internal FrameScope(bool landRequested)
+        private readonly bool _previousModelRefused;
+        internal FrameScope(bool landRequested, WorldRenderer world)
         {
             _previousConfigured = _frameConfigured;
             _previousOn = _frameOn;
+            _previousModelRefused = _modelRefused;
             bool configured = Settings.GlobalSettings?.GpuTieOrderExplicit == true;
             _frameConfigured = configured;
-            _frameOn = configured && !DepthModel.On && !landRequested;
+            bool requested = configured && !DepthModel.On && !landRequested;
+            _modelRefused = configured && !requested;
+            bool checker = false;
+#if CUO_DEVTOOLS
+            checker = Uo.Render.Diagnostics.TieOrderCheck.Enabled;
+#endif
+            _frameOn = world == null ? requested : world.PrepareTieMetadata(requested, checker);
         }
         public void Dispose()
         {
             _frameConfigured = _previousConfigured;
             _frameOn = _previousOn;
+            _modelRefused = _previousModelRefused;
         }
     }
     internal static uint FromD(int d, int x, int rank) => TieDepth.Encode(d, x, rank, On);

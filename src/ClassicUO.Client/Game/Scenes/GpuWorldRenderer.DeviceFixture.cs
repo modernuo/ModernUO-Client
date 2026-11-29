@@ -50,8 +50,14 @@ internal sealed partial class GpuWorldRenderer
                 _parityStore.TryGetReadySlot(bx, by, out int oldSlot);
                 var original = _parityStore.CpuInstances(oldSlot);
                 var oldKeys = _parityStore.ObjectKeys(oldSlot);
-                var combined = new List<(SpriteInstance Sprite, uint Key, int Ordinal, BakedTieData Tie)>(original.Length + group.Count);
-                for (int i = 0; i < original.Length; i++) combined.Add((original[i], oldKeys[i], i, _parityStore.TieDataAt((uint)(_parityStore.FirstInstance(oldSlot) + i))));
+                bool collect = GpuDepthKey.Collect && _parityStore.TieMetadataReady;
+                var facts = collect ? new List<BakedTieData>(original.Length + group.Count) : null;
+                var combined = new List<(SpriteInstance Sprite, uint Key, int Ordinal, int Primary)>(original.Length + group.Count);
+                for (int i = 0; i < original.Length; i++)
+                {
+                    combined.Add((original[i], oldKeys[i], i, TieDepth.Primary(original[i].Depth, false)));
+                    if (collect) facts.Add(_parityStore.TieDataAt((uint)(_parityStore.FirstInstance(oldSlot) + i)));
+                }
                 foreach (var st in group)
                 {
                     int originalGraphic = st.OriginalGraphic;
@@ -81,28 +87,30 @@ internal sealed partial class GpuWorldRenderer
                         Light = light,
                         Corners = BakeJob.ZInfo(g, st.Z, _pack.Statics, st.Z, false)
                     };
-                    combined.Add((sprite, BakeJob.ObjectKey((st.Y & 7) * 8 + (st.X & 7), true, st.Z, originalGraphic), combined.Count, new BakedTieData((int)MathF.Round(st.CalculateDepthZ() * 100f), st.X, st.Y, 0, StaticMatchOrdinal(st))));
+                    int primary = (int)MathF.Round(st.CalculateDepthZ() * 100f);
+                    combined.Add((sprite, BakeJob.ObjectKey((st.Y & 7) * 8 + (st.X & 7), true, st.Z, originalGraphic), combined.Count, primary));
+                    if (collect) facts.Add(new BakedTieData(primary, st.X, st.Y, 0, StaticMatchOrdinal(st)));
                 }
                 combined.Sort(static (a, b) =>
                 {
                     int cell = (a.Key >> 25).CompareTo(b.Key >> 25);
                     if (cell != 0) return cell;
-                    int depth = a.Tie.Primary.CompareTo(b.Tie.Primary);
+                    int depth = a.Primary.CompareTo(b.Primary);
                     return depth != 0 ? depth : a.Ordinal.CompareTo(b.Ordinal);
                 });
                 var sprites = new SpriteInstance[combined.Count];
                 var keys = new uint[combined.Count];
-                var ties = new BakedTieData[combined.Count];
+                var ties = collect ? new BakedTieData[combined.Count] : null;
                 int rank = 0;
                 for (int i = 0; i < combined.Count; i++)
                 {
                     var entry = combined[i];
                     bool same = i > 0 && entry.Key >> 25 == combined[i - 1].Key >> 25 &&
-                        entry.Tie.Primary == combined[i - 1].Tie.Primary;
+                        entry.Primary == combined[i - 1].Primary;
                     rank = same ? rank + 1 : 0;
                     sprites[i] = entry.Sprite;
-                    sprites[i].Depth = TieDepth.Encode(entry.Tie.Primary, entry.Tie.TileX, rank, false);
-                    ties[i] = entry.Tie with { Ordinal = rank };
+                    sprites[i].Depth = TieDepth.Encode(entry.Primary, bx * 8 + (int)(entry.Key >> 25 & 7), rank, false);
+                    if (collect) ties[i] = facts[entry.Ordinal] with { Ordinal = rank };
                     keys[i] = entry.Key;
                 }
                 _parityChunks.Add(_parityStore.InjectDeviceMapChunk(sprites, keys, sprites.Length, bx, by, ties));

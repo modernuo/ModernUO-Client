@@ -42,6 +42,9 @@ public class GpuLandRefusalFrameTests
         var world = RuntimeHelpers.GetUninitializedObject(worldType);
         Set(host, "_world", world);
         Set(world, "Renderer", RuntimeHelpers.GetUninitializedObject(rendererType));
+        // The real frame boundary now resolves tie metadata through the world's chunk store.
+        var pack = RuntimeHelpers.GetUninitializedObject(context.Gpu.GetType("Uo.Render.PackSet")!);
+        Set(world, "Chunks", Activator.CreateInstance(context.Gpu.GetType("Uo.Render.ChunkStore")!, new object?[] { pack, null, 256 }));
         Set(world, "LandClip", priorGpuFrame);
         Set(host, "<LandFrameConfigured>k__BackingField", priorGpuFrame);
         context.Client.GetType("ClassicUO.Game.Scenes.LandSurfaceClip")!.GetField("OverrideForTests", BindingFlags.Static | BindingFlags.NonPublic)!.SetValue(null, false);

@@ -55,7 +55,6 @@ internal sealed partial class GpuWorldRenderer : ILegacyTieSource
                 key with { Layer = i - start }, owner);
         }
     }
-    private readonly int[] _tieOne = new int[1];
 
     internal void StampCachedTieObject(GameObject obj, int start, int count) => StampTieObject(obj, start, count);
 

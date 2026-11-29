@@ -27,8 +27,28 @@ public sealed unsafe partial class WorldRenderer
     public int TieFrameOutOfDomain { get; private set; }
     public int TieFrameMissingReference { get; private set; }
 
+    /// <summary>Resolve metadata readiness before any dynamic emitter selects its depth encoding.</summary>
+    public bool PrepareTieMetadata(bool explicitRequested, bool checker)
+    {
+        bool collect = explicitRequested || checker;
+        bool ready = Chunks.SetTieMetadataEnabled(collect);
+        if (!collect)
+        {
+            _dynamicTie = null;
+            _tieMerge = null; _tieCache = null; _tieIndex = null; _tieFrameKeys = null;
+            _tieDynamics = []; _tieFrame = [];
+            TieFrameOutOfDomain = TieFrameMissingReference = 0;
+        }
+        return explicitRequested && ready;
+    }
+
     void BuildExplicitTieFrame(ref Renderer.FrameInput input)
     {
+        if (!Chunks.TieMetadataReady)
+        {
+            if (ExplicitTieOrder) input.StreamOnly = true;
+            return;
+        }
         _tieMerge ??= new(); _tieCache ??= new(); _tieIndex ??= new();
         _tieMerge.Begin(); _tieIndex.Clear();
         TieFrameOutOfDomain = TieFrameMissingReference = 0;

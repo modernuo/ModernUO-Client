@@ -1703,6 +1703,8 @@ public sealed partial class GpuLegacyDepthParityTests : IDisposable
             RegionFile.Write(path, new RegionHeader { BlocksW = 1, BlocksH = 1 }, new[] { new BlockData(new LandCell[64], statics) }, false);
             var region = new Region { Rx = tileX >> 3, Ry = tileY >> 3, BlocksW = 1, BlocksH = 1, Data = File.ReadAllBytes(path) };
             var job = new BakeJob { Bx = tileX >> 3, By = tileY >> 3 };
+            // This comparison fixture deliberately records full facts even for compatibility shader cases.
+            job.SetTieMetadataEnabled(true);
             job.Regions[4] = region;
             job.Run();
             _lastBakeTieData = job.TieData.AsSpan(0, job.Count).ToArray();

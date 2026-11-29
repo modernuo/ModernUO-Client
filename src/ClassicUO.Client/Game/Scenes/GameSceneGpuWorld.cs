@@ -386,7 +386,7 @@ namespace ClassicUO.Game.Scenes
         {
             FrameStats.Begin(FramePhase.WorldPrepare);
             bool requested = LandSurfaceClip.Requested;
-            using var tieFrame = GpuDepthKey.Frame(requested);
+            using var tieFrame = GpuDepthKey.Frame(requested, gpu.World);
             bool landActive = false;
             if (requested || _landClipPrepared || gpu.LandFrameConfigured)
             {

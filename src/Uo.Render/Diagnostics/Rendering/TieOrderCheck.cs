@@ -9,7 +9,7 @@ public static class TieOrderCheck
 {
     public static readonly bool Enabled = Environment.GetEnvironmentVariable("CUO_TIEKEY_CHECK") == "1";
     struct Winners { public TiePrimitive Reference, Actual; public uint ActualOrder; }
-    static readonly Dictionary<int, Winners> Groups = new();
+    static Dictionary<int, Winners> Groups;
     static long _frames, _observations, _mismatches, _nextSummary;
     public static long Mismatches => _mismatches;
     public static long Observations => _observations;
@@ -30,6 +30,7 @@ public static class TieOrderCheck
     public static int Compare(ReadOnlySpan<TiePrimitive> primitives, ReadOnlySpan<TieDraw> draws, bool explicitOrder, bool log = false)
     {
         if (primitives.Length != draws.Length) throw new ArgumentException("Tie checker roster differs from submitted list");
+        Groups ??= new();
         Groups.Clear();
         for (int i = 0; i < primitives.Length; i++)
         {
