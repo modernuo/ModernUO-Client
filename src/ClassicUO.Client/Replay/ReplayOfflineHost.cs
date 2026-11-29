@@ -260,6 +260,22 @@ internal sealed class ReplayOfflineHost : IDisposable
         Effects.CauseSequence = sequence;
     }
 
+    internal void WriteReplayState(ReplayCanonicalBuffer bytes)
+    {
+        RequireActive();
+        bytes.Value(_sequence); bytes.Value(_targetCause); bytes.Value(_targetCursor); bytes.Value(LoginCompleted);
+        int count = 0;
+        for (int i = 0; i < _callbackSlots; i++) if (_callbacks[i].Kind != ReplayCallbackId.None) count++;
+        bytes.Value(count);
+        for (int i = 0; i < _callbackSlots; i++)
+        {
+            var callback = _callbacks[i];
+            if (callback.Kind == ReplayCallbackId.None) continue;
+            bytes.Value((uint)callback.Kind); bytes.Value(callback.Subject); bytes.Value(callback.Cause);
+        }
+        Effects.WriteReplayState(bytes);
+    }
+
     internal void RequireActive()
     {
         RequireThread();

@@ -379,7 +379,11 @@ namespace ClassicUO.Game
             if (Player != null)
             {
                 // T5d: World.Update as ordered stages. The order of the side effects is the order the body had before.
-                RunStage(WorldStage.ChunkLoading);
+#if CUO_DEVTOOLS
+                // Replay publication is source-owned. T6 drains private resource demands while logical time is held.
+                if (Replay.ReplaySession.Active?.World != this)
+#endif
+                    RunStage(WorldStage.ChunkLoading);
                 RunStage(WorldStage.ObjectToRemove);
 
                 bool do_delete = _timeToDelete < Time.Ticks;

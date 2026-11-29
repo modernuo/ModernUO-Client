@@ -136,6 +136,13 @@ internal sealed class ReplayClock : IDisposable
         if (_disposed || Active != this) throw new ObjectDisposedException(nameof(ReplayClock));
         if (_thread != Environment.CurrentManagedThreadId) throw new InvalidOperationException("Replay clock requires the mutation thread");
     }
+    internal void WriteReplayState(ReplayCanonicalBuffer bytes)
+    {
+        RequireThread();
+        bytes.Value(TimeUs); bytes.Value(_lastUpdateUs); bytes.Value(_lastDeltaUs); bytes.Value(_drawElapsedUs);
+        bytes.Value(UpdateCount); bytes.Value(DrawCount); bytes.Value(SkippedDrawCount); bytes.Value(LastDrawUs);
+        bytes.Value(Time.Ticks); bytes.Value(Time.Frame); bytes.Value(Time.Delta);
+    }
     public void Dispose()
     {
         if (_disposed) return;

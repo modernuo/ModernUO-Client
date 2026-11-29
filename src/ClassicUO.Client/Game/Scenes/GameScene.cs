@@ -838,6 +838,9 @@ namespace ClassicUO.Game.Scenes
             // while the world settle gate holds the last frame nobody sees the fades: alphas jump to their targets, so the
             // first frame after the hold doesn't show statics of freshly loaded chunks fading in (they start at 0)
             _snapAlphas = _settle.Holding;
+#if CUO_DEVTOOLS
+            if (Replay.ReplaySession.Active?.World == _world) _snapAlphas = Replay.ReplaySession.Active.Visuals.Held;
+#endif
             int fadeSteps = FadeSteps(Time.Ticks, ref _alphaTimer, Client.Game.DisplayCapActive || FadeTiming.TimeBased);
             _alphaStepSize = 25 * Math.Max(1, fadeSteps);
             _alphaChanged = fadeSteps != 0 || _snapAlphas;
@@ -1218,6 +1221,9 @@ namespace ClassicUO.Game.Scenes
             if (typeof(TTraversal) == typeof(DiagnosticTraversal)) _renderLists.RouteDeviceEffects();
 #endif
             UpdateDrawPosition = false;
+#if CUO_DEVTOOLS
+            RestoreReplaySelection();
+#endif
         }
 
         // FrameStats detail mode: the floor cost of visiting every object of the walked tiles, with no work per object
@@ -1727,6 +1733,9 @@ namespace ClassicUO.Game.Scenes
                     hold = _settle.Begin(Time.Ticks, gpu.World, _world.MapIndex, (player.X - player.Y) * 22, (player.X + player.Y) * 22 - (player.Z << 2),
                         ReferenceEquals(target, _settleTarget), gpu.Rebakes);
                     _settleTarget = target;
+#if CUO_DEVTOOLS
+                    if (Replay.ReplaySession.Active?.World == _world) hold = Replay.ReplaySession.Active.Visuals.Held;
+#endif
                 }
 
                 FrameStats.WorldHeld = hold;
@@ -1855,6 +1864,9 @@ namespace ClassicUO.Game.Scenes
             else
             {
                 // the developer comparison mode (-worldrenderer legacy, DevBench world:legacy), never a fallback
+#if CUO_DEVTOOLS
+                bool replayHold = Replay.ReplaySession.Active?.World == _world && Replay.ReplaySession.Active.Visuals.Held;
+#endif
                 var survey = Client.Game.ArtFallbackActive ? Client.Game.ArtSurvey : null;
                 var previousCapture = batcher.Capture;
                 survey?.Begin();
@@ -1863,16 +1875,28 @@ namespace ClassicUO.Game.Scenes
                 {
                     DrawWorld(batcher, ref matrix, renderTargets);
 #if CUO_DEVTOOLS
-                    DevTools.TransitionTelemetry.WorldProduced(renderTargets);
+                    if (!replayHold) DevTools.TransitionTelemetry.WorldProduced(renderTargets);
 #endif
                 }
                 finally { batcher.Capture = previousCapture; }
                 // after the world draw: the lights its walk collected, at this frame's offset (FrameLights)
+#if CUO_DEVTOOLS
+                if (!replayHold)
+                {
+#endif
                 FrameStats.Begin(FramePhase.Lights);
                 PrepareLightsRendering(batcher, ref matrix, renderTargets);
                 FrameStats.End(FramePhase.Lights);
+#if CUO_DEVTOOLS
+                }
+#endif
                 _settle.OnOtherRenderer();
+#if CUO_DEVTOOLS
+                if (Replay.ReplaySession.Active?.World == _world) FrameStats.WorldHeld = replayHold;
+                FrameStats.WorldShown = !replayHold;
+#else
                 FrameStats.WorldShown = true;
+#endif
 
                 if (Map.MapWarmup.CollectPending)
                 {
@@ -1882,9 +1906,12 @@ namespace ClassicUO.Game.Scenes
 
                 _settleTarget = renderTargets.WorldRenderTarget;
                 renderTargets.WorldFade = 1f;
+#if CUO_DEVTOOLS
+                if (!replayHold)
+#endif
                 renderTargets.HasCompleteWorld = CompleteArtFrame(true);
 #if CUO_DEVTOOLS
-                DevTools.TransitionTelemetry.WorldLight(renderTargets, renderTargets.HasCompleteWorld, false);
+                DevTools.TransitionTelemetry.WorldLight(renderTargets, !replayHold && renderTargets.HasCompleteWorld, replayHold);
 #endif
                 if (renderTargets.HasCompleteWorld) renderTargets.WorldLoading = false;
                 SurveyArtRetry(batcher, renderTargets);
@@ -1894,6 +1921,14 @@ namespace ClassicUO.Game.Scenes
                 FrameStats.Set(FrameCounter.GpuDrawCalls, 0);
             }
 
+#if CUO_DEVTOOLS
+            if (Replay.ReplaySession.Active?.World == _world)
+            {
+                var history = Replay.ReplaySession.Active.Visuals;
+                history.RequireBackendOutcome(FrameStats.WorldHeld, renderTargets.HasCompleteWorld);
+                renderTargets.WorldFade = renderTargets.HasCompleteWorld ? history.FadeAt(Replay.ReplaySession.Active.Clock.TimeUs) : 0f;
+            }
+#endif
             batcher.GraphicsDevice.Viewport = r_viewport;
 #if CUO_DEVTOOLS
             LightFrameLog.OnWorldOffset(_offset.X, _offset.Y);
@@ -1918,7 +1953,11 @@ namespace ClassicUO.Game.Scenes
         private void DrawWorld<TSubmission>(UltimaBatcher2D batcher, ref Matrix matrix, RenderTargets renderTargets, bool requested)
             where TSubmission : struct
         {
-            batcher.GraphicsDevice.SetRenderTarget(renderTargets.WorldRenderTarget);
+            batcher.GraphicsDevice.SetRenderTarget(
+#if CUO_DEVTOOLS
+                Replay.ReplaySession.Active?.World == _world && Replay.ReplaySession.Active.Visuals.Held ? null :
+#endif
+                renderTargets.WorldRenderTarget);
 
             if (renderTargets.WorldRenderTarget.RenderTargetUsage == RenderTargetUsage.PreserveContents)
             {
