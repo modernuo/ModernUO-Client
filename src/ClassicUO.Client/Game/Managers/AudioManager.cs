@@ -29,6 +29,9 @@ namespace ClassicUO.Game.Managers
 
         public void Initialize()
         {
+#if CUO_DEVTOOLS
+            if (Replay.ReplayOfflineHost.Active is { } offline) { offline.Effects.Audio(); return; }
+#endif
             try
             {
                 // Probe for audio hardware. FNA rejects sample rates outside FAudio's supported range.
@@ -53,6 +56,9 @@ namespace ClassicUO.Game.Managers
 
         private void OnWindowDeactivated(object sender, EventArgs e)
         {
+#if CUO_DEVTOOLS
+            if (Replay.ReplayOfflineHost.Active is { } offline) { offline.Effects.Audio(); return; }
+#endif
             if (!_canReproduceAudio || ProfileManager.CurrentProfile == null || ProfileManager.CurrentProfile.ReproduceSoundsInBackground)
             {
                 return;
@@ -63,6 +69,9 @@ namespace ClassicUO.Game.Managers
 
         private void OnWindowActivated(object sender, EventArgs e)
         {
+#if CUO_DEVTOOLS
+            if (Replay.ReplayOfflineHost.Active is { } offline) { offline.Effects.Audio(); return; }
+#endif
             if (!_canReproduceAudio || ProfileManager.CurrentProfile == null || ProfileManager.CurrentProfile.ReproduceSoundsInBackground)
             {
                 return;
@@ -73,6 +82,9 @@ namespace ClassicUO.Game.Managers
 
         public void PlaySound(int index)
         {
+#if CUO_DEVTOOLS
+            if (Replay.ReplayOfflineHost.Active is { } offline) { offline.Effects.Audio(); return; }
+#endif
             Profile currentProfile = ProfileManager.CurrentProfile;
 
             if (!_canReproduceAudio || currentProfile == null)
@@ -133,6 +145,9 @@ namespace ClassicUO.Game.Managers
 
         public void PlaySoundWithDistance(World world, int index, int x, int y)
         {
+#if CUO_DEVTOOLS
+            if (Replay.ReplayOfflineHost.Active is { } offline) { offline.Effects.Audio(); return; }
+#endif
             if (!_canReproduceAudio || !world.InGame)
             {
                 return;
@@ -208,6 +223,9 @@ namespace ClassicUO.Game.Managers
 
         public void PlayMusic(int music, bool iswarmode = false, bool is_login = false)
         {
+#if CUO_DEVTOOLS
+            if (Replay.ReplayOfflineHost.Active is { } offline) { offline.Effects.Audio(); return; }
+#endif
             if (!_canReproduceAudio)
             {
                 return;
@@ -269,6 +287,9 @@ namespace ClassicUO.Game.Managers
 
         public void UpdateCurrentMusicVolume(bool isLogin = false)
         {
+#if CUO_DEVTOOLS
+            if (Replay.ReplayOfflineHost.Active is { } offline) { offline.Effects.Audio(); return; }
+#endif
             if (!_canReproduceAudio)
             {
                 return;
@@ -304,6 +325,9 @@ namespace ClassicUO.Game.Managers
 
         public void UpdateCurrentSoundsVolume()
         {
+#if CUO_DEVTOOLS
+            if (Replay.ReplayOfflineHost.Active is { } offline) { offline.Effects.Audio(); return; }
+#endif
             if (!_canReproduceAudio)
             {
                 return;
@@ -326,6 +350,9 @@ namespace ClassicUO.Game.Managers
 
         public void StopMusic()
         {
+#if CUO_DEVTOOLS
+            if (Replay.ReplayOfflineHost.Active is { } offline) { offline.Effects.Audio(); return; }
+#endif
             for (int i = 0; i < 2; i++)
             {
                 if (_currentMusic[i] != null)
@@ -339,11 +366,17 @@ namespace ClassicUO.Game.Managers
 
         public void StopWarMusic()
         {
+#if CUO_DEVTOOLS
+            if (Replay.ReplayOfflineHost.Active is { } offline) { offline.Effects.Audio(); return; }
+#endif
             PlayMusic(_currentMusicIndices[0]);
         }
 
         public void StopSounds()
         {
+#if CUO_DEVTOOLS
+            if (Replay.ReplayOfflineHost.Active is { } offline) { offline.Effects.Audio(); return; }
+#endif
             LinkedListNode<UOSound> first = _currentSounds.First;
 
             while (first != null)
@@ -360,6 +393,9 @@ namespace ClassicUO.Game.Managers
 
         public void Update()
         {
+#if CUO_DEVTOOLS
+            if (Replay.ReplayOfflineHost.Active is { } offline) { offline.Effects.Audio(); return; }
+#endif
             if (!_canReproduceAudio)
             {
                 return;
@@ -425,6 +461,9 @@ namespace ClassicUO.Game.Managers
 
         public UOMusic GetCurrentMusic()
         {
+#if CUO_DEVTOOLS
+            if (Replay.ReplayOfflineHost.Active != null) return null;
+#endif
             for (int i = 0; i < 2; i++)
             {
                 if (_currentMusic[i] != null && _currentMusic[i].IsPlaying(Time.Ticks))

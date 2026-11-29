@@ -95,6 +95,14 @@ namespace ClassicUO.Network
         public NetStatistics Statistics { get; }
         public EncryptionHelper? Encryption { get; private set; }
         public PacketsTable PacketsTable { get; private set; }
+#if CUO_DEVTOOLS
+        internal PacketsTable SetReplayPacketTable(PacketsTable table)
+        {
+            var previous = PacketsTable;
+            PacketsTable = table;
+            return previous;
+        }
+#endif
 
         public uint LocalIP
         {
@@ -279,6 +287,9 @@ namespace ClassicUO.Network
 
         public void Connect(string ip, ushort port)
         {
+#if CUO_DEVTOOLS
+            Replay.ReplayOfflineHost.Active?.BlockExternal("connect");
+#endif
             DisconnectReason = null;
             ResetProtocolState();
             ResetStatistics();
@@ -311,6 +322,9 @@ namespace ClassicUO.Network
 
         public void Disconnect()
         {
+#if CUO_DEVTOOLS
+            if (Replay.ReplayOfflineHost.Active != null) return;
+#endif
 #if CUO_DEVTOOLS
             if (Harness.NetCapture.On) Harness.NetCapture.Disconnect();
 #endif
@@ -769,6 +783,9 @@ namespace ClassicUO.Network
 
         public void Flush()
         {
+#if CUO_DEVTOOLS
+            if (Replay.ReplayOfflineHost.Active != null) return;
+#endif
             ProcessSend();
             ProcessSendExhausted();
 
@@ -780,6 +797,13 @@ namespace ClassicUO.Network
 
         public void Send(Span<byte> message, bool skipEncryption = false)
         {
+#if CUO_DEVTOOLS
+            if (Replay.ReplayOfflineHost.Active is { } offline)
+            {
+                offline.Effects.Send(message);
+                return;
+            }
+#endif
             // The connection this send belongs to, taken first, before the connection check (see _sendLock), so a sender
             // paused anywhere up to the lock cannot adopt a replacement connection.
             var epoch = Volatile.Read(ref _sendEpoch);

@@ -66,6 +66,34 @@ namespace ClassicUO.Assets
         /// callers that cache a string built from cliloc key it on this.</summary>
         public int Revision => Volatile.Read(ref _revision);
 
+#if CUO_DEVTOOLS
+        private bool _suppressReplayTrace;
+
+        public Action IsolateRuntimeCaches()
+        {
+            var previous = _state;
+            var checks = (_checkLookups, _checkMismatches, _checkLogAt);
+            bool suppressed = _suppressReplayTrace;
+            State CopyCatalog(State state) => state == null ? null : new State
+            {
+                Ours = state.Ours, Lang = state.Lang, Enu = state.Enu,
+                PackOverrides = state.PackOverrides, Language = state.Language,
+                Shadow = CopyCatalog(state.Shadow)
+            };
+            var isolated = CopyCatalog(previous);
+            Action restore = () =>
+            {
+                _state = previous;
+                (_checkLookups, _checkMismatches, _checkLogAt) = checks;
+                _suppressReplayTrace = suppressed;
+            };
+            _state = isolated;
+            _checkLookups = _checkMismatches = _checkLogAt = 0;
+            _suppressReplayTrace = true;
+            return restore;
+        }
+#endif
+
         public ClilocLoader(UOFileManager fileManager) : base(fileManager)
         {
         }
@@ -423,7 +451,7 @@ namespace ClassicUO.Assets
             var state = _state;
             bool found = Lookup(state, clilocNum, out text);
 #if CUO_DEVTOOLS
-            if (TracePath != null)
+            if (TracePath != null && !_suppressReplayTrace)
             {
                 TraceId(clilocNum);
             }
@@ -500,24 +528,37 @@ namespace ClassicUO.Assets
         internal (long Lookups, long Mismatches) CheckCounts => (Volatile.Read(ref _checkLookups), Volatile.Read(ref _checkMismatches));
 #endif
 
-        private static bool Lookup(State state, int clilocNum, out string text)
+        private bool LookupTable(ClilocTable table, int id, out string text)
+        {
+#if CUO_DEVTOOLS
+            if (_suppressReplayTrace)
+            {
+                int index = table.IndexOf(id);
+                text = index < 0 ? null : System.Text.Encoding.UTF8.GetString(table.Utf8At(index));
+                return index >= 0;
+            }
+#endif
+            return table.TryGetString(id, out text);
+        }
+
+        private bool Lookup(State state, int clilocNum, out string text)
         {
             if (state.Ours != null && state.Ours.TryGetValue(clilocNum, out text))
             {
                 return true;
             }
 
-            if (state.PackOverrides != null && state.PackOverrides.TryGetString(clilocNum, out text))
+            if (state.PackOverrides != null && LookupTable(state.PackOverrides, clilocNum, out text))
             {
                 return true;
             }
 
-            if (state.Lang != null && state.Lang.TryGetString(clilocNum, out text))
+            if (state.Lang != null && LookupTable(state.Lang, clilocNum, out text))
             {
                 return true;
             }
 
-            if (state.Enu != null && state.Enu.TryGetString(clilocNum, out text))
+            if (state.Enu != null && LookupTable(state.Enu, clilocNum, out text))
             {
                 return true;
             }

@@ -234,6 +234,10 @@ namespace ClassicUO.Game.GameObjects
             if (perc != HitsPercentage)
             {
                 HitsPercentage = perc;
+#if CUO_DEVTOOLS
+                // Offline packet dispatch owns the percentage model; device text is materialized by the UI host.
+                if (Replay.ReplayOfflineHost.Active != null) return;
+#endif
 
                 ref var rtext = ref _hitsPercText[perc % _hitsPercText.Length];
 

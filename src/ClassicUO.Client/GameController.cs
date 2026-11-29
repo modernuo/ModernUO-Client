@@ -500,6 +500,14 @@ namespace ClassicUO
 
         public void SetScene(Scene scene)
         {
+#if CUO_DEVTOOLS
+            if (scene == null && Replay.ReplayOfflineHost.Active != null)
+            {
+                try { Scene?.Dispose(); }
+                finally { Scene = null; }
+                return;
+            }
+#endif
             Scene?.Dispose();
             Scene = scene;
             Scene?.Load();

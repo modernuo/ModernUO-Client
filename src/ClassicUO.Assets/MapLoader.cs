@@ -24,8 +24,8 @@ namespace ClassicUO.Assets
 
         public static int MAPS_COUNT = 6;
 
-        private readonly Dictionary<long, LinkedListNode<RegionData>> _regions = new Dictionary<long, LinkedListNode<RegionData>>();
-        private readonly LinkedList<RegionData> _lru = new LinkedList<RegionData>();
+        private Dictionary<long, LinkedListNode<RegionData>> _regions = new Dictionary<long, LinkedListNode<RegionData>>();
+        private LinkedList<RegionData> _lru = new LinkedList<RegionData>();
         private readonly object _sync = new object();
         private FacetInfo[] _facets = Array.Empty<FacetInfo>();
 
@@ -33,7 +33,7 @@ namespace ClassicUO.Assets
         // them, under _sync, so the cache itself is only changed by callers of the lookups (the main thread). Entries
         // nobody adopts (the player turned away or changed facet) are dropped by PrunePendingLocked and on LoadMap, and
         // their buffers go back to the pool.
-        private readonly Dictionary<long, PendingLoad> _pending = new Dictionary<long, PendingLoad>();
+        private Dictionary<long, PendingLoad> _pending = new Dictionary<long, PendingLoad>();
 
         private readonly struct PendingLoad
         {
@@ -70,6 +70,50 @@ namespace ClassicUO.Assets
         public int[,] MapBlocksSize { get; private set; }
 
         public int[,] MapsDefaultSize { get; private set; }
+
+#if CUO_DEVTOOLS
+        // Callers own this scope on the mutation thread; no previous worker may overlap it.
+        public Action IsolateRuntimeCaches()
+        {
+            lock (_sync)
+            {
+                if (_pending.Count != 0) throw new InvalidOperationException("Replay requires an idle map loader");
+                var regions = _regions;
+                var lru = _lru;
+                var pending = _pending;
+                var zCache = _zCache;
+                var stats = (SyncLoads, PrefetchesStarted, PrefetchWaits, PendingDropped, PrefetchWaitTicks);
+                var replayRegions = new Dictionary<long, LinkedListNode<RegionData>>();
+                var replayLru = new LinkedList<RegionData>();
+                var replayPending = new Dictionary<long, PendingLoad>();
+                bool restored = false;
+                Action restore = () =>
+                {
+                    lock (_sync)
+                    {
+                        if (restored) return;
+                        try { ClearResources(); }
+                        finally
+                        {
+                            _regions = regions;
+                            _lru = lru;
+                            _pending = pending;
+                            _zCache = zCache;
+                            (SyncLoads, PrefetchesStarted, PrefetchWaits, PendingDropped, PrefetchWaitTicks) = stats;
+                            restored = true;
+                        }
+                    }
+                };
+                _regions = replayRegions;
+                _lru = replayLru;
+                _pending = replayPending;
+                _zCache = null;
+                SyncLoads = PrefetchesStarted = PrefetchWaits = PendingDropped = 0;
+                PrefetchWaitTicks = 0;
+                return restore;
+            }
+        }
+#endif
 
         public override void Load()
         {

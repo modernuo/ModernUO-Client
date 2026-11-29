@@ -61,14 +61,15 @@ namespace ClassicUO.Game
     /// </summary>
     internal static class MobileFadeCheck
     {
+        internal static object EmptyReplayStorage(object previous) => previous is Dictionary<uint, Track> ? new Dictionary<uint, Track>() : null;
         private struct Track
         {
             public long Created, FirstDraw;
             public bool Below;
         }
 
-        private static readonly Dictionary<uint, Track> _tracked = new Dictionary<uint, Track>(256);
-        private static readonly MsSamples _rampMs = new MsSamples();
+        private static Dictionary<uint, Track> _tracked = new Dictionary<uint, Track>(256);
+        private static MsSamples _rampMs = new MsSamples();
         private static long _created, _drawn, _firstBelow, _start;
 
         public static void Created(uint serial)

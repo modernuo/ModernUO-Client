@@ -25,6 +25,9 @@ namespace ClassicUO.Network
 {
     sealed partial class PacketHandlers
     {
+#if CUO_DEVTOOLS
+        internal static object EmptyReplayStorage(object previous) => previous is List<MegaClilocLine> ? new List<MegaClilocLine>() : null;
+#endif
         /// <summary>event_loop_idle_wait: OPL requests wait to be sent (SendMegaClilocRequests sends a share per Update).</summary>
         internal static bool OplPending(World world)
             => world.ClientFeatures.TooltipsEnabled
@@ -214,7 +217,7 @@ namespace ClassicUO.Network
 
         // Reused by MegaCliloc (main thread, not re-entrant): property lists for every new object in a crowded area
         // arrive at hundreds per second, and a new list per packet was one of the larger allocation sites there.
-        private static readonly List<MegaClilocLine> _megaClilocLines = new List<MegaClilocLine>();
+        private static List<MegaClilocLine> _megaClilocLines = new List<MegaClilocLine>();
 
         // All line texts of the packet being parsed live in one reused buffer (a string per line was garbage as soon as
         // the joined property text existed); only the name and the joined text become strings. A few KB per client.

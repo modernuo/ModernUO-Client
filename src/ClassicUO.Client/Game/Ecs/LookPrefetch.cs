@@ -148,7 +148,7 @@ namespace ClassicUO.Game
         }
 
         /// <summary>Mobile and Equip notes (drained first), Item notes.</summary>
-        internal static readonly NoteQueue Mobiles = new NoteQueue(MobileCapacity), Items = new NoteQueue(ItemCapacity);
+        internal static NoteQueue Mobiles = new NoteQueue(MobileCapacity), Items = new NoteQueue(ItemCapacity);
 
         /// <summary>Notes resolved, and asset requests made (total).</summary>
         public static long Resolved, Requested;
@@ -181,11 +181,11 @@ namespace ClassicUO.Game
 
 #if CUO_DEVTOOLS
         /// <summary>CUO_LOOK_PREFETCH_CHECK: hold durations and first-sight waits in ms (a wait of 0: complete at first sight).</summary>
-        internal static readonly MsSamples HoldMs = new MsSamples(), FirstSightMs = new MsSamples();
+        internal static MsSamples HoldMs = new MsSamples(), FirstSightMs = new MsSamples();
 
         /// <summary>CUO_LOOK_PREFETCH_CHECK: at each cap hit, the time since the draw before (a bound passes between two
         /// draws, so a wait overshoots its cap by up to that frame gap: a long frame, not a late bound).</summary>
-        internal static readonly MsSamples CapFrameGapMs = new MsSamples();
+        internal static MsSamples CapFrameGapMs = new MsSamples();
 
         private static void NoteCapGap(bool capped)
         {
