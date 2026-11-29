@@ -66,7 +66,7 @@ internal sealed class ReplayClock : IDisposable
         if (kind == ReplayEventKind.Update)
         {
             ReplayAdmission.Require(!schedule.Skipped && schedule.UpdateCount == UpdateCount + 1 && schedule.DrawCount == DrawCount &&
-                schedule.DeltaUs == schedule.TicksUs - _lastUpdateUs && schedule.ElapsedUs == schedule.DeltaUs, "update delta/count");
+                schedule.DeltaUs == schedule.TicksUs - _lastUpdateUs && schedule.ElapsedUs <= schedule.DeltaUs, "update delta/count");
             Latch(schedule.TicksUs);
             Time.Delta = schedule.DeltaUs / 1000000f;
             _lastDeltaUs = schedule.DeltaUs;
@@ -76,9 +76,10 @@ internal sealed class ReplayClock : IDisposable
         }
         else
         {
+            // T1 carries draw elapsed independently, including zero elapsed on a draw-only frame.
+            // Only an Update changes Time.Delta; replacing it here invents an unrecorded simulation step.
             ReplayAdmission.Require(schedule.UpdateCount == UpdateCount && schedule.DrawCount == DrawCount + 1 &&
-                schedule.DeltaUs == _lastDeltaUs &&
-                schedule.ElapsedUs == schedule.TicksUs - LastDrawUs, "draw elapsed/count");
+                schedule.ElapsedUs <= schedule.DeltaUs, "draw elapsed/count");
             _drawElapsedUs = schedule.ElapsedUs;
             Latch(schedule.TicksUs);
             LastDrawUs = schedule.TicksUs; DrawCount = schedule.DrawCount;

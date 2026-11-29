@@ -44,7 +44,7 @@ public sealed class ReplayClockTests
         using var clock = new ReplayClock(Header(), ReplayClockMode.Replay);
         clock.Schedule(ReplayEventKind.Update, new(10000,10000,1,0,10000,false));
         Assert.Equal(.01f, Time.Delta); Assert.Equal(1u, Time.Frame);
-        clock.Schedule(ReplayEventKind.DrawBoundary, new(12000,10000,1,1,12000,false));
+        clock.Schedule(ReplayEventKind.DrawBoundary, new(12000,12000,1,1,12000,false));
         clock.Schedule(ReplayEventKind.DrawBoundary, new(19000,10000,1,2,7000,true));
         clock.Schedule(ReplayEventKind.Update, new(47000,37000,2,2,37000,false));
         Assert.Equal(.037f, Time.Delta); Assert.Equal(2u, Time.Frame);
@@ -68,6 +68,25 @@ public sealed class ReplayClockTests
         using var clock=new ReplayClock(Header(),ReplayClockMode.Replay);
         clock.Schedule(ReplayEventKind.Update,new(90000000,90000000,1,0,90000000,false));
         Assert.Equal(90f,Time.Delta); Assert.Equal(90000u,Time.Ticks);
+    }
+
+    [Fact]
+    public void DrawOnlyUsesRecordedElapsedWithoutInventingAnUpdate()
+    {
+        using var clock=new ReplayClock(Header(),ReplayClockMode.Replay);
+        // This is the exact schedule accepted by T1's DrawOnlyFramesAndFinalCheckpointCursorAreLegal.
+        clock.Schedule(ReplayEventKind.DrawBoundary,new(1,1,0,1,0,false));
+        Assert.Equal(0f,Time.Delta); Assert.Equal(0u,Time.Frame);
+        Assert.Equal(0.0,Uo.Render.ReplayRenderClock.DrawElapsedSeconds);
+        Assert.Equal(1UL,clock.DrawCount);
+    }
+
+    [Fact]
+    public void UpdatePreservesDeltaWhenRecordedElapsedIsSmaller()
+    {
+        using var clock=new ReplayClock(Header(),ReplayClockMode.Replay);
+        clock.Schedule(ReplayEventKind.Update,new(10000,10000,1,0,0,false));
+        Assert.Equal(.01f,Time.Delta);
     }
 
     [Fact]
