@@ -449,7 +449,7 @@ namespace ClassicUO.Game
             inst.Whf = SpriteInstance.PackWhf(ix1 - ix0, iy1 - iy0, flags);
             inst.Uv = (uint)(sp.X + (ix0 - sp.TrimX)) | ((uint)(sp.Y + (iy0 - sp.TrimY)) << 16);
             inst.PageHue = (uint)sp.Page | (hueRow << 16);
-            inst.Depth = e.OrderedKey ?? BakeJob.DepthKeyD((int)MathF.Round(s.Depth * 100f) - 50, s.ObjX, s.Rank);
+            inst.Depth = e.OrderedKey ?? ClassicUO.Game.Scenes.GpuDepthKey.FromD((int)MathF.Round(s.Depth * 100f) - 50, s.ObjX, s.Rank);
             inst.Light = 0;
             inst.Corners = e.OrderedKey.HasValue ? SpriteInstance.EffectOrderedDepth : 0;
             inst.Mode = hueMode;

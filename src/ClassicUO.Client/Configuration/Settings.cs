@@ -149,6 +149,8 @@ namespace ClassicUO.Configuration
         // CUO_GPU_SHADOW_SOURCE_CHECK compares the old and new source mappings.
         [JsonPropertyName("gpu_shadow_source_parity")] public bool GpuShadowSourceParity { get; set; }
 
+        [JsonPropertyName("gpu_tie_order_explicit")] public bool GpuTieOrderExplicit { get; set; }
+
         /// <summary>-worldrenderer auto|gpu|legacy: this run only, never saved.</summary>
         [JsonIgnore] public static string WorldRendererOverride { get; set; }
 

@@ -119,6 +119,13 @@ namespace ClassicUO.Game.Scenes
 #if CUO_DEVTOOLS
         internal void AttachReplayMessages() => _world.MessageManager.MessageReceived += ChatOnMessageReceived;
 #endif
+        internal void ApplyProfileViewport(Profile profile)
+        {
+            Point size = RenderGeometry.ClampViewportSize(profile.GameWindowSize);
+            Camera.Bounds = new Rectangle(Math.Max(0, profile.GameWindowPosition.X),
+                Math.Max(0, profile.GameWindowPosition.Y), size.X, size.Y);
+        }
+
         public bool DisconnectionRequested { get; set; }
         public bool UseLights =>
             ProfileManager.CurrentProfile != null
@@ -159,10 +166,7 @@ namespace ClassicUO.Game.Scenes
             Client.Game.Window.AllowUserResizing = true;
 
             Camera.Zoom = ProfileManager.CurrentProfile.DefaultScale;
-            Camera.Bounds.X = Math.Max(0, ProfileManager.CurrentProfile.GameWindowPosition.X);
-            Camera.Bounds.Y = Math.Max(0, ProfileManager.CurrentProfile.GameWindowPosition.Y);
-            Camera.Bounds.Width = Math.Max(0, ProfileManager.CurrentProfile.GameWindowSize.X);
-            Camera.Bounds.Height = Math.Max(0, ProfileManager.CurrentProfile.GameWindowSize.Y);
+            ApplyProfileViewport(ProfileManager.CurrentProfile);
 
             Client.Game.UO.GameCursor.ItemHold.Clear();
 

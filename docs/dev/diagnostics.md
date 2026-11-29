@@ -273,3 +273,7 @@ The entire checker is absent from `CuoDevTools=false` builds. Retire it with the
 fallback after default-on visual acceptance. Source-sampling parity remains covered by
 `CUO_GPU_SHADOW_SOURCE_CHECK` and its existing controls; numeric geometry tests are not
 device-pixel evidence. Land anchors, pass-state policy and projection remain unchanged.
+
+## GPU equal-primary tie order
+
+`CUO_TIEKEY_CHECK=1` enables the temporary default-off `gpu_tie_order_explicit` order checker in developer builds. It compares opaque candidate precedence in both switch states with an independent comparison of Legacy stage/traversal/mesh/list fields. Mismatch lines identify instances, full X/ordinal, primary, packed key, order and expected Legacy key; periodic summaries include effective/requested state and domain/reference counts. GEO and LAND_SURFACE report incomplete coverage rather than a zero-mismatch pass. The checker does not read native winner pixels. Require readiness and zero domain/reference refusals before interpreting a comparison. Retire it with the packed compatibility key after default-on device acceptance. See [GPU tie order](gpu-tie-order.md).

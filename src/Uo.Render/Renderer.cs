@@ -509,7 +509,11 @@ public sealed unsafe partial class Renderer : IDisposable
 
     static bool UsesInclusiveDepth(bool translucent, bool effect) => translucent && effect;
 
-    IntPtr CreatePipeline(SDL_GPUTextureFormat format, bool translucent, SDL_GPUColorTargetBlendState? blend = null, bool geo = false, bool effect = false, bool landClip = false, int landPass = 0)
+    static SDL_GPUCompareOp DepthComparison(bool translucent, bool effect, bool explicitOrder)
+        => explicitOrder || UsesInclusiveDepth(translucent, effect)
+            ? SDL_GPUCompareOp.SDL_GPU_COMPAREOP_LESS_OR_EQUAL : SDL_GPUCompareOp.SDL_GPU_COMPAREOP_LESS;
+
+    IntPtr CreatePipeline(SDL_GPUTextureFormat format, bool translucent, SDL_GPUColorTargetBlendState? blend = null, bool geo = false, bool effect = false, bool landClip = false, int landPass = 0, bool tie = false)
     {
         var color = new SDL_GPUColorTargetDescription { format = format };
         if (blend.HasValue)
@@ -530,12 +534,16 @@ public sealed unsafe partial class Renderer : IDisposable
                 alpha_blend_op = SDL_GPUBlendOp.SDL_GPU_BLENDOP_ADD,
             };
         }
+        if (tie) EnsureTieShaders();
         if (geo) EnsureGeoShaders();
         if (landClip) EnsureLandShaders();
+        SDL_GPUColorTargetDescription* tieTargets = stackalloc SDL_GPUColorTargetDescription[2];
+        tieTargets[0] = color;
+        tieTargets[1] = new SDL_GPUColorTargetDescription { format = SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_R32_UINT };
         var ci = new SDL_GPUGraphicsPipelineCreateInfo
         {
-            vertex_shader = landClip ? (landPass == 2 ? _vsLandSurface : _vsLandClip) : geo ? _vsGeo : _vs,
-            fragment_shader = landClip ? (landPass == 2 ? _psLandSurface : landPass == 1 ? _ps : _psLandClip) : geo ? _psGeo : _ps,
+            vertex_shader = tie ? _vsTie : landClip ? (landPass == 2 ? _vsLandSurface : _vsLandClip) : geo ? _vsGeo : _vs,
+            fragment_shader = tie ? (translucent ? _psTieAlpha : _psTieOpaque) : landClip ? (landPass == 2 ? _psLandSurface : landPass == 1 ? _ps : _psLandClip) : geo ? _psGeo : _ps,
             primitive_type = SDL_GPUPrimitiveType.SDL_GPU_PRIMITIVETYPE_TRIANGLELIST,
             // Depth clip, not clamp: SDL maps enable_depth_clip=false to Vulkan depthClampEnable, which needs the depthClamp
             // feature, and FNA3D creates its device without it (VUID-VkPipelineRasterizationStateCreateInfo-depthClampEnable-00782).
@@ -547,14 +555,14 @@ public sealed unsafe partial class Renderer : IDisposable
             depth_stencil_state = new SDL_GPUDepthStencilState
             {
                 // Effects follow the world and accept its ties; ordinary alpha must not blend earlier baked ranks over later opaque ranks.
-                compare_op = UsesInclusiveDepth(translucent, effect) ? SDL_GPUCompareOp.SDL_GPU_COMPAREOP_LESS_OR_EQUAL : SDL_GPUCompareOp.SDL_GPU_COMPAREOP_LESS,
+                compare_op = DepthComparison(translucent, effect, tie),
                 enable_depth_test = true,
                 enable_depth_write = !translucent,
             },
             target_info = new SDL_GPUGraphicsPipelineTargetInfo
             {
-                color_target_descriptions = &color,
-                num_color_targets = 1,
+                color_target_descriptions = tie && !translucent ? tieTargets : &color,
+                num_color_targets = tie && !translucent ? 2u : 1u,
                 depth_stencil_format = SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_D32_FLOAT,
                 has_depth_stencil_target = true,
             },
@@ -655,6 +663,8 @@ public sealed unsafe partial class Renderer : IDisposable
 
     public struct FrameInput
     {
+        public TieDraw[] TieDraws;
+        public int TieOpaqueCount, TieAlphaCount;
         public ChunkStore Chunks;
         public PageResidency Pages;
         /// <summary>Indexed8 anim pages (null: none); its table is uploaded at <see cref="PackSet.AnimPageBase"/>.</summary>
@@ -785,6 +795,7 @@ public sealed unsafe partial class Renderer : IDisposable
     bool RenderPreparedFrame<TSubmission>(IntPtr cmd, IntPtr target, uint tw, uint th, SDL_GPUTextureFormat format, bool drawable, ref FrameInput f)
         where TSubmission : struct
     {
+        if (f.TieDraws == null) EnsureTieWinner(false, 0, 0);
         long diagUpload = RenderDiagnostics.Stamp();
         // ---- stage instance uploads + frame table into the frame transfer buffer
         uint tableBytes = (uint)(f.ChunkCount * sizeof(ChunkDraw));
@@ -895,6 +906,7 @@ public sealed unsafe partial class Renderer : IDisposable
             f.Pages.TableDirty = false;
         }
         else RenderDiagnostics.Add(DiagMetric.PageTableUploadSkips, 1);
+        if (f.TieDraws != null) UploadTieDraws(copy, in f);
         if (typeof(TSubmission) == typeof(LandSubmission)) UploadLandAnchors(copy, in f);
         SDL_EndGPUCopyPass(copy);
         RenderDiagnostics.Elapsed(DiagMetric.UploadTicks, diagUpload);
@@ -949,6 +961,7 @@ public sealed unsafe partial class Renderer : IDisposable
     {
         TargetW = tw; TargetH = th;
         EnsureDepth(tw, th);
+        EnsureTieWinner(f.TieDraws != null, tw, th);
         bool geo = f.Uniforms.DepthModel != 0;
         var (opaque, translucentPipe) = typeof(TSubmission) == typeof(LandSubmission) ? LandPipelines(format) : Pipelines(format, geo);
 
@@ -984,7 +997,8 @@ public sealed unsafe partial class Renderer : IDisposable
         if (typeof(TSubmission) != typeof(OrdinarySubmission)) LandSubmissionCheck.Begin(this, in f);
 #endif
         if (typeof(TSubmission) == typeof(LandSubmission)) DrawLandPasses(cmd, ref f, ref u, ref color, ref depth, vx, vy, vw, vh, tw, th, format);
-        DrawObjects<TSubmission>(cmd, ref f, ref u, ref color, ref depth, opaque, translucentPipe, format, geo, transCount, vx, vy, vw, vh);
+        if (f.TieDraws != null) DrawExplicitTieObjects(cmd, ref f, ref u, ref color, ref depth, format, vx, vy, vw, vh);
+        else DrawObjects<TSubmission>(cmd, ref f, ref u, ref color, ref depth, opaque, translucentPipe, format, geo, transCount, vx, vy, vw, vh);
 
 #if CUO_DEVTOOLS
         if (typeof(TSubmission) != typeof(OrdinarySubmission)) LandSubmissionCheck.End(this, in f);
@@ -1319,6 +1333,7 @@ public sealed unsafe partial class Renderer : IDisposable
         static void Smp(IntPtr d, IntPtr t) { if (t != IntPtr.Zero) SDL_ReleaseGPUSampler(d, t); }
         static void Pipe(IntPtr d, IntPtr p) { if (p != IntPtr.Zero) SDL_ReleaseGPUGraphicsPipeline(d, p); }
         static void Shd(IntPtr d, IntPtr p) { if (p != IntPtr.Zero) SDL_ReleaseGPUShader(d, p); }
+        DisposeTieOrder();
         DisposeLandClip();
         Tex(Device, _depth);
         Tex(Device, _offscreen);

@@ -89,6 +89,7 @@ namespace ClassicUO.Game
         // mobile_strip_order: recorded with the near rows split (MobileStripOrder)
         public bool Strip;
         public bool ShadowSourceParity;
+        public bool ExplicitTieOrder;
         public object EmitPoseOwner, LegacyPoseOwner;
         public DynamicSprite[] PosePickRecords = Array.Empty<DynamicSprite>();
         public object PosePickOwner;

@@ -115,6 +115,12 @@ StructuredBuffer<Instance> Instances  : register(t0, space0);
 StructuredBuffer<uint2>    FrameTable : register(t1, space0);
 StructuredBuffer<uint>     PageTable  : register(t2, space0); // logical page -> physical layer (0xFFFFFFFF = not resident)
 
+#ifdef TIE_ORDER
+struct TieEntry { uint instance; int primary; uint order; uint owner; };
+StructuredBuffer<TieEntry> TieEntries : register(t3, space0);
+cbuffer TieFrame : register(b1, space1) { uint TieBase; int TieCamera; uint TiePad0; uint TiePad1; };
+#endif
+
 #ifdef LAND_CLIP
 StructuredBuffer<float> LandAnchors : register(t3, space0);
 cbuffer LandFrame : register(b1, space1)
@@ -177,7 +183,12 @@ cbuffer Frame : register(b0, space1)
 // (u16 B5G5R5A1 entries, palette p entry i at byte (p*256 + i)*2). Storage buffers follow the sampled textures.
 [[vk::combinedImageSampler]] Texture2DArray<uint>   AnimIdx  : register(t2, space2);
 [[vk::combinedImageSampler]] SamplerState           AnimSmp  : register(s2, space2);
-#if defined(LAND_CLIP) && !defined(LAND_SURFACE)
+#if defined(TIE_ORDER) && !defined(TIE_OPAQUE)
+[[vk::combinedImageSampler]] Texture2D<uint> OpaqueWinner : register(t3, space2);
+[[vk::combinedImageSampler]] SamplerState WinnerSampler : register(s3, space2);
+ByteAddressBuffer Palettes : register(t4, space2);
+StructuredBuffer<TieEntry> WinnerEntries : register(t5, space2);
+#elif defined(LAND_CLIP) && !defined(LAND_SURFACE)
 [[vk::combinedImageSampler]] Texture2D<float> LandSurface : register(t3, space2);
 [[vk::combinedImageSampler]] SamplerState LandSampler : register(s3, space2);
 ByteAddressBuffer Palettes : register(t4, space2);
@@ -188,6 +199,9 @@ ByteAddressBuffer Palettes : register(t3, space2);
 struct VSOut
 {
     float4 pos : SV_Position;
+#ifdef TIE_ORDER
+    nointerpolation uint4 tie : TEXCOORD12; // order, owner, signed primary bits, late/shadow policy
+#endif
     float3 uvw : TEXCOORD0;
     nointerpolation uint2 hueFlags : TEXCOORD1; // x = hue row | palette id << 16, y = flags | mode << 12 | alpha << 16
     float  light : TEXCOORD2;
@@ -216,6 +230,10 @@ static const uint Corner[6] = { 0, 1, 2, 2, 1, 3 };
 static const float2 Diamond[4] = { float2(22, 0), float2(44, 22), float2(0, 22), float2(22, 44) };
 
 // Must match OverrideEntry.Hash in GpuTypes.cs.
+// Compatibility fields, mirrored by TieDepth; the explicit shader never decodes them.
+#define LEGACY_DEPTH_RANK_MASK 7u
+#define LEGACY_DEPTH_SECONDARY_MASK 127u
+
 uint OverrideHash(uint i)
 {
     i ^= i >> 16;
@@ -228,6 +246,9 @@ VSOut Collapsed()
 {
     VSOut o;
     o.pos = float4(-2, -2, 0, 1);
+#ifdef TIE_ORDER
+    o.tie = 0;
+#endif
 #ifdef LAND_CLIP
     o.landQ = -32768;
 #endif
@@ -284,6 +305,11 @@ uint CotModeOf(Instance inst, inout uint alpha, uint mode, uint blendLo, uint pa
 VSOut VSMain(uint vid : SV_VertexID, uint iid : SV_InstanceID)
 {
     uint gi;
+#ifdef TIE_ORDER
+    TieEntry tieEntry = TieEntries[TieBase + iid];
+    if (tieEntry.order == 0u) return Collapsed();
+    gi = tieEntry.instance;
+#else
     if (Pass != 0)
     {
         gi = FrameTable[TransBase + iid].x;
@@ -300,6 +326,7 @@ VSOut VSMain(uint vid : SV_VertexID, uint iid : SV_InstanceID)
         uint2 ce = FrameTable[lo];
         gi = ce.x + (iid - ce.y);
     }
+#endif
     Instance inst = Instances[gi];
 
     uint flags = inst.whf >> 24;
@@ -470,12 +497,12 @@ VSOut VSMain(uint vid : SV_VertexID, uint iid : SV_InstanceID)
             // each corner is a world point: its tile sum is exact, and the triangles are planar
             static const float CornerSum[4] = { 0, 1, 1, 2 };
             o.geoLin = (float)(inst.y - CamPx.y + 22) / 22.0 + CornerSum[c] + GeoOff - FLAT_DROP;
-            o.geoB.x = (z - 2) * GEO_ZBIAS + (inst.depth & 7u) * GEO_RANKBIAS;
+            o.geoB.x = (z - 2) * GEO_ZBIAS + (inst.depth & LEGACY_DEPTH_RANK_MASK) * GEO_RANKBIAS;
         }
         else if (zTest && zLand)
         {
             o.geoLin = (wc.y + 22.0 + 4.0 * z) / 22.0 + GeoOff - FLAT_DROP;
-            o.geoB.x = (z - 2) * GEO_ZBIAS + (inst.depth & 7u) * GEO_RANKBIAS;
+            o.geoB.x = (z - 2) * GEO_ZBIAS + (inst.depth & LEGACY_DEPTH_RANK_MASK) * GEO_RANKBIAS;
             // render-order-1: the floor's reference, the tile's north vertex (must match SpriteInstance.Tile: flat land's
             // tile is exact from its trimmed X/Y and z)
             int d = (inst.x + 33 >= 0 ? inst.x + 33 : inst.x + 33 - 21) / 22;
@@ -504,7 +531,7 @@ VSOut VSMain(uint vid : SV_VertexID, uint iid : SV_InstanceID)
             // wet_surface_depth: a wet flat drops WET_DROP instead of FLAT_DROP, with no floor
             bool wetFlat = flat && (DepthModel & DM_WET) != 0 && ((inst.corners >> 16) & Z_GEOWET) != 0;
             o.geoP = float4(wall ? GEO_WALL : wetFlat ? GEO_FLATWET : flat ? GEO_FLAT : GEO_BOX, nx, ny - 4.0 * height, sum);
-            o.geoB.x = (wall ? 0.02 : 0.0) + z * GEO_ZBIAS + (inst.depth & 7u) * GEO_RANKBIAS;
+            o.geoB.x = (wall ? 0.02 : 0.0) + z * GEO_ZBIAS + (inst.depth & LEGACY_DEPTH_RANK_MASK) * GEO_RANKBIAS;
             if (((inst.corners >> 16) & Z_GEOBURIED) != 0)
                 o.geoB.x -= FLAT_DROP;
         }
@@ -527,10 +554,20 @@ VSOut VSMain(uint vid : SV_VertexID, uint iid : SV_InstanceID)
     // Explicit mobile-order clamps retain their endpoint +/- one key, even within a primary lane.
     bool orderedEffect = !zTest && !lit && !indexed && (inst.light & LIGHT_GEOMOB) != LIGHT_GEOMOB && (flags & (FLAG_DEFORM | FLAG_STRETCH)) == 0
         && inst.corners == 0x80000000u;
+#ifdef TIE_ORDER
+    // Integer subtraction precedes float conversion, with strict interior admission and no endpoint saturation.
+    int relative = tieEntry.primary - TieCamera;
+    bool overflow = ((tieEntry.primary ^ TieCamera) < 0) && ((tieEntry.primary ^ relative) < 0);
+    if (overflow || relative <= -1048576 || relative >= 1048576) return Collapsed();
+    float depth = 0.5 - (float)relative * (1.0 / 2097152.0);
+    bool late = !orderedEffect && mode != MODE_SHADOW && (blendLo != 0 || (lbits & LIGHT_ADDITIVE) != 0 || (LateOpaqueFirst != 0 && !zTest));
+    o.tie = uint4(tieEntry.order, tieEntry.owner, asuint(tieEntry.primary), (late ? 1u : 0u) | (mode == MODE_SHADOW ? 2u : 0u));
+#else
     uint testDepth = inst.depth;
     if (Pass != 0 && !orderedEffect && mode != MODE_SHADOW && (blendLo != 0 || (lbits & LIGHT_ADDITIVE) != 0 || (LateOpaqueFirst != 0 && (flags & FLAG_ZTEST) == 0)))
-        testDepth |= 127u;
+        testDepth |= LEGACY_DEPTH_SECONDARY_MASK;
     float depth = 0.5 - (float)(int)(testDepth - CamDepth) * DepthScale;
+#endif
 
 #ifdef LAND_CLIP
     if (land)
@@ -943,3 +980,33 @@ float4 PSCotProbe(CotProbeOut i) : SV_Target0
     }
     return float4(GradientScalar(i.anchor, i.cot.xy, i.cot.z), i.cot.w, i.mask, 1);
 }
+
+#ifdef TIE_ORDER
+struct TieOpaqueOutput { float4 color : SV_Target0; uint winner : SV_Target1; };
+TieOpaqueOutput PSTieOpaque(VSOut i)
+{
+    TieOpaqueOutput o;
+    o.color = PSMain(i); // Identical discard/coverage and material path as the compatibility shader.
+    o.winner = i.tie.x;
+    return o;
+}
+#ifndef TIE_OPAQUE
+float4 PSTieAlpha(VSOut i) : SV_Target0
+{
+    uint id = OpaqueWinner.Load(int3(int2(i.pos.xy), 0));
+    if (id != 0u)
+    {
+        TieEntry winner = WinnerEntries[id - 1u];
+        int primary = asint(i.tie.z);
+        if (primary < winner.primary) discard;
+        if (primary == winner.primary)
+        {
+            bool shadow = (i.tie.w & 2u) != 0u;
+            if (shadow && i.tie.y == winner.owner) discard;
+            if ((i.tie.w & 1u) == 0u && i.tie.x <= id) discard;
+        }
+    }
+    return PSMain(i);
+}
+#endif
+#endif

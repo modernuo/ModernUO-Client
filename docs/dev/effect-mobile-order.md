@@ -10,6 +10,8 @@ An overlapping scenery candidate that changes its inclusive depth-test outcome i
 
 With option A composition, ordinary GPU effects promote their tested low key lane so equal-primary opaque ties blend over the body. An explicit mobile-order adjustment instead carries an effect-only `Corners` marker through GPU resolution, preserving the selected endpoint plus or minus one packed key. Unadjusted, blocked and conflicting effects keep option A's ordinary tie rule. The marker excludes other instance layouts and adds no instance bytes. The checker applies the same distinction. This mobile-specific anchor rule can therefore give the mobile equality while the switch-off option A control keeps effect/opaque equality.
 
+With `gpu_tie_order_explicit` effective, effect clamps use the shared `TieDepth` contract: a step is one canonical primary quantum, and late tie promotion is separate metadata rather than low packed bits. The order-preserving signed encoding keeps endpoint arithmetic valid through primary D=0. Ordinary alpha compares the saved opaque winner; an own-body shadow still loses equality. The explicit prototype currently refuses GEO and LAND_SURFACE combinations. See [GPU tie order](gpu-tie-order.md) for admission and remaining device gates.
+
 Effects retain existing submission order, blending and depth-read-only behavior. Lightning still uses the batcher's inclusive comparison in both worlds. The geometric `depth_model` path has its own ordering and does not activate this rule.
 
 ## Developer checker

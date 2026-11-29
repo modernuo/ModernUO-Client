@@ -76,6 +76,8 @@ Notes:
 
 `FrameUniforms` and the HLSL frame buffer share a 160-byte layout. The final `WorldModes` word stores option A in bit 0 and CoT Gradient in bit 1; their masked properties preserve the other mode. Regenerate both shader formats after changing that encoding.
 
+The default-off explicit tie prototype adds separate `sprite_vstie`, `sprite_pstieopaque` and `sprite_pstiealpha` variants in both formats. Its second vertex uniform and typed indirection/winner resources leave the compatibility variants unchanged. Logical world viewports clamp to 640x480 through 7680x4320 independently of the switch. See [GPU tie order](gpu-tie-order.md) for the depth/order contract and incomplete GEO/LAND_SURFACE/device coverage.
+
 The Gpu world renderer's shaders are compiled ahead of time and committed: `src/Uo.Render/Shaders/compiled/` holds DXIL (D3D12) and SPIR-V (Vulkan) for each shader variant, and `Uo.Render` embeds them. A normal build or NativeAOT publish needs no shader compiler and no Windows SDK. The client's Gpu path always runs on Vulkan, so it needs the SPIR-V files. A build without them runs `auto` on the Compatibility renderer and logs why; `gpu` exits with an error.
 
 You need DXC only when you change a shader source (`src/Uo.Render/Shaders/*.hlsl`) or the variant list (`ShaderVariant` items in `Uo.Render.csproj`). Two compilers are used:
@@ -280,6 +282,7 @@ Switches that became permanent are removed with their off path, override and che
 |---|---|---|
 | `world_renderer` | `auto` | World renderer: `auto`, `gpu`, `compatibility` (or `legacy`) |
 | `gpu_force_point` | `false` | The Gpu world samples with the point sampler at every scale instead of sharp-bilinear. A diagnostic for tile grid lines; logged in `[render-info]` |
+| `gpu_tie_order_explicit` | `false` | Primary-only depth with explicit Legacy tie precedence and an opaque-winner ID target. Key-model prototype; GEO/LAND_SURFACE combinations are refused. Checker `CUO_TIEKEY_CHECK=1` is developer-only. See [GPU tie order](gpu-tie-order.md). |
 | `depth_model` | `false` | Per-pixel geometric depth by shape class instead of one depth key per sprite, so feet and large bodies stop going through walls. Both renderers. Env `CUO_DEPTH_MODEL=1\|0`; checker `CUO_CLIP_ORDER_CHECK=1` |
 | `land_surface_clip` | `false` | Both renderers: cut all world sprites against triangulated land at the physical render anchor while retaining object keys and vertex depth. Foreground hills intentionally change above-land visibility. GEO, MSAA >1 and unsupported target formats report inactive without rewriting the preference. Env `CUO_LAND_SURFACE_CLIP=1\|0`; checker `CUO_LAND_CLIP_CHECK=1\|every\|N`. See the land surface section below. |
 | `wet_surface_depth` | `false` | A mobile under a water surface (a wet static above its Z on its tile) is drawn submerged. With `depth_model`, wet flats drop 0.1 tile sums instead of 1.5, so the waterline is at the true height; without it, the mobile's strips all take +1, so no feet float under the cut. Env `CUO_WET_SURFACE_DEPTH=1\|0`; checker `CUO_WET_DEPTH_CHECK=1` |
