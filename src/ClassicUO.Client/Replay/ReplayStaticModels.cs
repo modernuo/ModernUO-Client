@@ -5,6 +5,8 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
+using System.Runtime.ExceptionServices;
+using System.Security.Cryptography;
 using ClassicUO.Game;
 using ClassicUO.Game.Data;
 using ClassicUO.Game.GameObjects;
@@ -70,6 +72,12 @@ internal sealed class ReplayStaticModels : IDisposable
             Capture(typeof(OplSpreadCheck));
             Capture(typeof(OplDebounceCheck));
             Capture(typeof(LightEmitters));
+            Capture(typeof(Game.Map.RenderGroupSession));
+            Capture(typeof(Rendering.Diagnostics.RenderStaticMetadataCheck));
+            Capture(typeof(RenderDiagnostics.RenderGroupIndexCheck));
+            Capture(typeof(RenderDiagnostics.RenderPlacementPatchCheck));
+            Capture(typeof(Rendering.Diagnostics.RenderRoofMetadataCheck));
+            Capture(typeof(Uo.Pack.RenderPlacementSource));
             Capture(typeof(Loop.VisualDue));
             Capture(typeof(ClassicUO.Assets.MapLoader));
             ClassicUO.Assets.MapLoader.PrefetchEnabled = false;
@@ -97,21 +105,35 @@ internal sealed class ReplayStaticModels : IDisposable
                 continue;
             }
             _fields.Add((field, previous));
-            if (previous is Array array) field.SetValue(null, CloneArray(array));
-            else if (previous is LookPrefetch.NoteQueue notes)
-                field.SetValue(null, new LookPrefetch.NoteQueue(notes.Capacity));
-            else if (previous is LayerDecision) field.SetValue(null, new LayerDecision());
-            else if (previous is MsSamples) field.SetValue(null, new MsSamples());
-            else if (previous is IEnumerable && previous is not string)
-                field.SetValue(null, EmptyStorage(previous));
-            else if (previous is Delegate) field.SetValue(null, null);
-            else if (field.FieldType.IsValueType && !IsConfiguration(field)) field.SetValue(null, null);
-            else if (previous is Uo.Pack.LayerRules) { } // immutable loaded rule catalog
-            else if (previous != null && !field.FieldType.IsValueType && previous is not string)
+            try
             {
-                // Selection references are only meaningful in their owning world.
-                if (previous is BaseGameObject || previous is World || previous is Network.Harness.NetTrace || previous is ClassicUO.Utility.Logging.Logger) field.SetValue(null, null);
-                else throw new InvalidOperationException($"Replay has no isolation policy for {owner.FullName}.{field.Name}");
+                if (previous is Array array) field.SetValue(null, CloneArray(array));
+                else if (previous is LookPrefetch.NoteQueue notes)
+                    field.SetValue(null, new LookPrefetch.NoteQueue(notes.Capacity));
+                else if (previous is LayerDecision) field.SetValue(null, new LayerDecision());
+                else if (previous is MsSamples) field.SetValue(null, new MsSamples());
+                else if (previous is System.Runtime.CompilerServices.ConditionalWeakTable<object, RenderGroupSession>)
+                    field.SetValue(null, new System.Runtime.CompilerServices.ConditionalWeakTable<object, RenderGroupSession>());
+                else if (previous is IEnumerable && previous is not string)
+                    field.SetValue(null, EmptyStorage(previous));
+                else if (previous is Delegate) field.SetValue(null, null);
+                else if (field.FieldType.IsValueType && !IsConfiguration(field)) field.SetValue(null, null);
+                // This invalidation token belongs to _static. Reset it with the replay table, then restore
+                // the exact live token on every exit; borrowing it would mix live and replay cache state.
+                else if (owner == typeof(LightEmitters) && field.Name == "_metadataIdentity") field.SetValue(null, null);
+                else if (IsPlacementHasher(field)) field.SetValue(null, null);
+                else if (previous == null && (field.FieldType.IsArray || typeof(IEnumerable).IsAssignableFrom(field.FieldType) || typeof(Delegate).IsAssignableFrom(field.FieldType))) { }
+                else if (field.FieldType == typeof(Uo.Pack.LayerRules)) { } // immutable loaded rule catalog
+                else if (!field.FieldType.IsValueType && field.FieldType != typeof(string))
+                {
+                    // Selection references are only meaningful in their owning world.
+                    if (typeof(BaseGameObject).IsAssignableFrom(field.FieldType) || field.FieldType == typeof(World) || field.FieldType == typeof(Network.Harness.NetTrace) || field.FieldType == typeof(ClassicUO.Utility.Logging.Logger)) field.SetValue(null, null);
+                    else throw new InvalidOperationException($"Replay has no isolation policy for {owner.FullName}.{field.Name}");
+                }
+            }
+            catch (InvalidOperationException ex)
+            {
+                throw new InvalidOperationException($"Replay isolation policy failed for {owner.FullName}.{field.Name}: {ex.Message}", ex);
             }
         }
     }
@@ -119,6 +141,9 @@ internal sealed class ReplayStaticModels : IDisposable
     private static bool IsConfiguration(FieldInfo field) =>
         field.Name.Contains("Override", StringComparison.Ordinal) ||
         field.Name is "Enabled" or "Every" or "StepWindows" or "GpuEffectsIgnored" or "MAPS_COUNT" or "PrefetchEnabled";
+
+    private static bool IsPlacementHasher(FieldInfo field) =>
+        field.DeclaringType == typeof(Uo.Pack.RenderPlacementSource) && field.Name == "_hasher" && field.FieldType == typeof(IncrementalHash);
 
     private static object EmptyStorage(object previous) => previous switch
     {
@@ -167,11 +192,28 @@ internal sealed class ReplayStaticModels : IDisposable
             PacketHandlers.SwapReplayHandler(_dispatcher);
             _dispatcher = null;
         }
+        Exception hashFailure = null;
         for (int i = _fields.Count - 1; i >= 0; i--)
-            _fields[i].Field.SetValue(null, _fields[i].Previous);
+        {
+            var entry = _fields[i];
+            if (IsPlacementHasher(entry.Field))
+            {
+                // WriteHash resets only at the end. Never consume or dispose the live thread's
+                // previous pending hash; only the context created within this replay belongs to us.
+                object current = entry.Field.GetValue(null);
+                try
+                {
+                    if (!ReferenceEquals(current, entry.Previous)) (current as IncrementalHash)?.Dispose();
+                }
+                catch (Exception ex) { hashFailure = ex; }
+                finally { entry.Field.SetValue(null, entry.Previous); }
+            }
+            else entry.Field.SetValue(null, entry.Previous);
+        }
         _fields.Clear();
         _restoreFrameCounters?.Invoke();
         _restoreFrameCounters = null;
+        if (hashFailure != null) ExceptionDispatchInfo.Capture(hashFailure).Throw();
     }
 }
 #endif
