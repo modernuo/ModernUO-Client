@@ -38,7 +38,7 @@ namespace ClassicUO.Network
     /// nothing is pending. The rings and the entry table grow by doubling and are kept; draining allocates nothing. CUO_OPL_SPREAD_CHECK=1
     /// (developer builds, <see cref="OplSpreadCheck"/>) checks the sends against the requests.
     /// </summary>
-    internal sealed class OplRequestQueue
+    internal sealed partial class OplRequestQueue
     {
         public const int MaxPerPacket = 15;
         public const int NearBuckets = 18;

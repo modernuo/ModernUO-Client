@@ -31,6 +31,10 @@ namespace ClassicUO.Configuration
         // High-only Custom opt-in; default off until separate visual and budget acceptance.
         [JsonPropertyName("render_animation_phase")] public bool RenderAnimationPhase { get; set; }
 
+#if CUO_DEVTOOLS
+        [JsonPropertyName("replay_schedule")] public bool ReplaySchedule { get; set; }
+#endif
+
         public const string SETTINGS_FILENAME = "settings.json";
         public const int CurrentSettingsVersion = 1;
 

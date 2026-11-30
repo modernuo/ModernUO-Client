@@ -81,7 +81,13 @@ namespace ClassicUO.Renderer.Animations
         }
 
         /// <summary>The LRU clock: monotonic 64-bit milliseconds (Time.Ticks is a uint that wraps after ~49.7 days).</summary>
-        public static long MonotonicMs() => Environment.TickCount64;
+        public static long MonotonicMs()
+        {
+#if CUO_DEVTOOLS
+            if (Utility.ReplayClockSource.Active) return Utility.ReplayClockSource.Milliseconds;
+#endif
+            return Environment.TickCount64;
+        }
     }
 
     /// <summary>
