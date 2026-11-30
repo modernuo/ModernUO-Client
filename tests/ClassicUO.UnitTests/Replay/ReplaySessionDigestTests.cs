@@ -2,6 +2,10 @@
 using System;
 using System.IO;
 using System.Reflection;
+using System.Collections.Generic;
+using System.Threading;
+using ClassicUO.Renderer;
+using ClassicUO.Utility;
 using ClassicUO.Game.Data;
 using ClassicUO.Game.GameObjects;
 using ClassicUO.Network;
@@ -20,14 +24,38 @@ public sealed partial class ReplaySessionTests
     {
         using var fixture = new SessionFixture();
         fixture.InstallFootprint();
-        var recording = Recording(normalized: true);
+        var recording = DrawHistoryRecording();
         ReplayInputDigest? first = null;
         using var session = new ReplaySession();
         ulong generation = 0;
+        ReplayEpochLease previousLease = default;
+        FirstSightDecoder previousDecoder = null;
+        List<IThreadPoolWorkItem> pending = null;
+        List<uint> decoded = null;
         foreach (var renderer in new[] { ReplayRenderer.Legacy, ReplayRenderer.Gpu, ReplayRenderer.Gpu, ReplayRenderer.Legacy })
         {
             var options = recording.Options(++generation);
-            session.Reset(recording.Header, options with { Policy = options.Policy with { Mode = ReplayPlaybackMode.Parity, Renderer = renderer } });
+            var history = new WeatherHistoryParticipant();
+            session.Reset(recording.Header, options with
+            {
+                Policy = options.Policy with { Mode = ReplayPlaybackMode.Parity, Renderer = renderer },
+                Participant = history, Prepare = (_, _) => true,
+                Draw = (owner, _) => DrawHistoryWorld(owner.World)
+            });
+            var main = Assert.Single(recording.Header.RngStreams, v => v.Id == 0);
+            Assert.Equal(new RandomHelper.State(main.S0, main.S1, main.S2, main.S3), history.InitialRng);
+            if (previousDecoder != null)
+            {
+                // Complete real decoder jobs from the retired arm in a different order on alternating arms.
+                if ((generation & 1) == 0) pending.Reverse();
+                foreach (var work in pending) work.Execute();
+                Assert.Equal((generation & 1) == 0 ? new uint[] { 2, 1 } : new uint[] { 1, 2 }, decoded);
+                Console.WriteLine($"arm={generation} renderer={renderer} retired decoder completion order={string.Join(',', decoded)}");
+                var retired = previousLease;
+                Assert.Throws<ObjectDisposedException>(() => previousDecoder.Drain(long.MaxValue));
+                Assert.Throws<ObjectDisposedException>(() => retired.Publish(() => session.World.Player.Walker.LastStepRequestTime++));
+                previousDecoder.Cancel();
+            }
             session.Reach(recording.Selector);
             Assert.NotNull(session.World.Player.TileChunk);
             Assert.True(ClassicUO.Game.Map.TileOrder.NextSeq >= 65);
@@ -39,7 +67,39 @@ public sealed partial class ReplaySessionTests
             var digest = Capture(session);
             if (first.HasValue) Assert.True(first.Value.SameSemanticInput(digest));
             else first = digest;
+
+            // Dirty all reviewed histories before the next Reset, after saving the pre-draw comparison.
+            session.World.Writer.SetMobileBody(session.World.Player, 0x191, 7, Flags.None, true, true, Direction.East);
+            session.Clock.Latch(session.Clock.TimeUs + 100000);
+            session.World.Player.Walker.LastStepRequestTime += 17;
+            var cache = session.World.Player.FrameCache ??= ClassicUO.Game.MobileFrameCache.Rent();
+            cache.HoldSince = cache.FirstSightSince = Time.Ticks;
+            cache.HoldCapped = cache.FirstSightCapped = cache.EverComplete = true;
+            session.World.Weather.SimulateSkippedDraw();
+            session.Visuals.SkipDraw(100000);
+            for (int i = 0; i < (int)generation * 7; i++) RandomHelper.GetValue();
+            Assert.NotEqual(digest, session.CaptureInput());
+
+            previousLease = session.Lease;
+            var lease = previousLease;
+            pending = new List<IThreadPoolWorkItem>();
+            decoded = new List<uint>();
+            var completions = decoded;
+            previousDecoder = new FirstSightDecoder("replay-reset", 4, job =>
+            {
+                completions.Add(job.Index);
+                job.Width = job.Height = 1;
+                job.Pixels = Uo.Buffers.BufferPool.RentShared<uint>(1); job.Pixels[0] = job.Index;
+                return true;
+            }, job => lease.Publish(() => session.World.Player.Walker.LastStepRequestTime += job.Pixels[0]),
+                budget: new DecodeBudget(0, pending.Add));
+            previousDecoder.Request(1); previousDecoder.Request(2);
+            Assert.Equal(2, pending.Count);
         }
+        session.Dispose();
+        foreach (var work in pending) work.Execute();
+        Assert.Throws<ObjectDisposedException>(() => previousDecoder.Drain(long.MaxValue));
+        previousDecoder.Cancel();
     }
 
     [Fact]

@@ -41,15 +41,7 @@ public sealed class ReplayClockTests
     [Fact]
     public void DeltaAndDrawHistory()
     {
-        using var clock = new ReplayClock(Header(), ReplayClockMode.Replay);
-        clock.Schedule(ReplayEventKind.Update, new(10000,10000,1,0,10000,false));
-        Assert.Equal(.01f, Time.Delta); Assert.Equal(1u, Time.Frame);
-        clock.Schedule(ReplayEventKind.DrawBoundary, new(12000,12000,1,1,12000,false));
-        clock.Schedule(ReplayEventKind.DrawBoundary, new(19000,10000,1,2,7000,true));
-        clock.Schedule(ReplayEventKind.Update, new(47000,37000,2,2,37000,false));
-        Assert.Equal(.037f, Time.Delta); Assert.Equal(2u, Time.Frame);
-        Assert.Equal(2UL, clock.DrawCount); Assert.Equal(1UL, clock.SkippedDrawCount);
-        Assert.Equal(19000UL, clock.LastDrawUs);
+        ReplaySessionTests.CheckDeltaAndDrawHistory();
     }
 
     [Fact]
