@@ -57,6 +57,14 @@ In that build the DevBench, those checkers and the environment overrides do noth
 
 The variant without dev tools builds into its own folders: `bin/Release-nodev` (or `bin/Debug-nodev`) for the client, `bin/nodev` and `obj/nodev` inside each project. The two variants never share an assembly. At startup the client compares its own setting with that of the `Uo.Render.dll` it loaded and stops with a "Mixed build" error if they differ.
 
+The replay static-state and rental gate (including `StaticStateTripwire`) requires a separate audit build. An ordinary test run skips seven audit tests with the reason `Replay pool gate requires -p:CuoReplayPoolAudit=true`. Run the complete replay gate explicitly:
+
+```
+dotnet test tests/ClassicUO.UnitTests -c Release -p:CuoDevTools=true -p:CuoReplayPoolAudit=true --filter FullyQualifiedName~Replay
+```
+
+The audit flag only enables shared-pool instrumentation with developer tools; ordinary client builds retain their pool paths.
+
 ### NativeAOT publish
 
 `ClassicUO.Client.csproj` sets `PublishAot` to true. A standalone executable:
@@ -625,3 +633,20 @@ order and bias retain their existing policies. `GameScene` owns `_landSurface` a
 `_landClipActive` for Legacy; GPU receives `WorldRenderer.LandSurfaceTarget`, guarded by
 `Renderer.LandClipActive`, and exposes `Renderer.LandSurfaceCameraQ`. Consume only the completed
 image from the current world frame, never a held/failed candidate or an image bound for writing.
+
+
+### Replay session integration
+
+Developer sessions require `replay_schedule=true` in settings.json and a fully
+admitted T1 source/T2 manifest. Reset/Apply/Reach/CaptureInput/Dispose run on the
+mutation thread. Reach always reconstructs the prefix; portable seek checkpoint
+restoration belongs to T13. Use a fresh arm generation for every Reset.
+
+T6 supplies actual resource preparation and historical draw delegates, retains
+the epoch lease for worker publication, and checks RequireScoredFrame after Reach plus its
+native target receipt before capture. Resource preparation holds logical time
+fixed. Missing readiness is INCOMPLETE, never a successful comparison.
+`CUO_REPLAY_SCHEDULE_CHECK=1` enables scalar schedule cross-checking. Full replay
+verification also needs the existing `-p:CuoReplayPoolAudit=true` command above.
+T10 source checkpoints use CUOCHK1; renderer pair digests use frozen CUORID4.
+Current unsupported source classes and evidence are listed in the T4 report.
