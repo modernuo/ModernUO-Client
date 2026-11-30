@@ -37,8 +37,9 @@ public sealed class ReplayImportTests
     {
         using var input = new MemoryStream(transport);
         using var output = new MemoryStream();
+        var production = new ClassicUO.Network.PacketsTable((ClassicUO.Utility.ClientVersion)0x07006700);
         ReplayTransportImporter.Import(input, output, ReplayCaptureTests.Header(ReplayCaptureMode.Imported),
-            ReplayCaptureTests.Length, new ReplayClientTransportDecoder(), 1);
+            id => production.GetPacketLength(id), new ReplayClientTransportDecoder(), 1);
         return output.ToArray();
     }
 
@@ -103,6 +104,45 @@ public sealed class ReplayImportTests
         // Four zero symbols are 00 00 00 00; this byte has no Huffman terminal.
         Assert.Equal(4, decoder.Decode(0, output));
         Assert.False(decoder.Complete);
+    }
+
+    [Theory]
+    [InlineData(false)] [InlineData(true)]
+    public void GameConnectionLoginPrefixNeverEntersCanonicalOutput(bool compressed)
+    {
+        byte[] canary = System.Text.Encoding.ASCII.GetBytes("t10_account_password_prefix_canary");
+        byte[] Recording(bool prefix)
+        {
+            using var stream = new MemoryStream();
+            using (var writer = new CaptureWriter(stream, 0x07006700))
+            {
+                writer.Connect(1);
+                var packets = ReplayCaptureTests.Entry();
+                if (prefix)
+                {
+                    var list = new byte[3 + canary.Length]; list[0] = 0xA9;
+                    System.Buffers.Binary.BinaryPrimitives.WriteUInt16BigEndian(list.AsSpan(1), (ushort)list.Length);
+                    canary.CopyTo(list, 3);
+                    packets = list.Concat(new byte[] { 0xBD, 0, 3, 0xB9, 0, 0, 0, 0 }).Concat(packets).ToArray();
+                }
+                if (compressed) packets = NetDrainTests.HuffmanEncode(packets);
+                for (int i = 0; i < packets.Length; i++) writer.Inbound(1, 99, 12345, compressed, 3, packets.AsSpan(i, 1));
+                writer.Disconnect(1, 100, 12346);
+            }
+            return stream.ToArray();
+        }
+        byte[] clean = Import(Recording(false));
+        byte[] imported = Import(Recording(true));
+        Assert.Equal(clean, imported);
+        using var result = new MemoryStream(imported);
+        using var reader = ReplayReader.Open(result, new());
+        int count = 0;
+        while (reader.ReadNext(out var e))
+        {
+            Assert.True(e.Payload.IndexOf(canary) < 0);
+            if (e.Kind == ReplayEventKind.ServerPacket) { Assert.Equal(0x1B, e.ServerPacket.Bytes[0]); count++; }
+        }
+        Assert.Equal(1, count);
     }
 }
 #endif

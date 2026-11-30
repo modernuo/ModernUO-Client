@@ -33,7 +33,7 @@ internal static class ReplayTransportImporter
             Require(v.Major <= 255 && v.Minor <= 255 && v.Build <= 255 && v.Revision <= 255 &&
                 version == ((uint)v.Major << 24 | (uint)v.Minor << 16 | (uint)v.Build << 8 | v.Revision), "wire version mismatch");
             using var sink = new ReplayRecordingSink(output, ReplayNormalizedPacketSource.Metadata(header), lengths);
-            using var packets = new ReplayNormalizedPacketSource(sink, coldDrain: true);
+            using var packets = new ReplayNormalizedPacketSource(sink, coldDrain: true, prefixLengths: lengths);
             byte[] chunk = BufferPool.Rent<byte>(1048576);
             bool connected = false, disconnected = false, compressed = false;
             long budget = 0;
@@ -116,13 +116,15 @@ internal sealed class ReplayNormalizedPacketSource : IDisposable
     private readonly ReplayRecordingSink _sink;
     private readonly int[] _lengths = new int[256];
     private readonly bool _coldDrain;
+    private readonly Func<byte, int> _prefixLengths;
     private byte[] _packet;
     private int _used, _wanted;
+    private bool _discardPrefix;
     internal ulong Count { get; private set; }
     internal bool AtBoundary => _used == 0;
-    internal ReplayNormalizedPacketSource(ReplayRecordingSink sink, bool coldDrain = false)
+    internal ReplayNormalizedPacketSource(ReplayRecordingSink sink, bool coldDrain = false, Func<byte, int> prefixLengths = null)
     {
-        _sink = sink; _coldDrain = coldDrain; Array.Fill(_lengths, int.MinValue);
+        _sink = sink; _coldDrain = coldDrain; _prefixLengths = prefixLengths; Array.Fill(_lengths, int.MinValue);
         foreach (var row in sink.Header.PacketTable)
             if (row.Direction == ReplayPacketDirection.Server) _lengths[row.Id] = row.Length;
         _packet = BufferPool.Rent<byte>(65536);
@@ -134,7 +136,11 @@ internal sealed class ReplayNormalizedPacketSource : IDisposable
             if (_used == 0)
             {
                 _wanted = _lengths[value];
-                if (_wanted == int.MinValue || _wanted is 0 or < -1)
+                // The selected game connection still includes character selection/version traffic. Frame only
+                // these known pre-world families with the production table; never put their bytes in the sink.
+                _discardPrefix = Count == 0 && _prefixLengths != null && value is 0xA9 or 0x86 or 0xBD or 0xB9;
+                if (_discardPrefix) _wanted = _prefixLengths(value);
+                if (_wanted == int.MinValue || _wanted is 0 or < -1 or > 65535)
                     _sink.Invalidate("unknown/forbidden imported packet");
             }
             if (_used >= 65536) _sink.Invalidate("imported packet exceeds protocol bound");
@@ -144,7 +150,11 @@ internal sealed class ReplayNormalizedPacketSource : IDisposable
                 _wanted = BinaryPrimitives.ReadUInt16BigEndian(_packet.AsSpan(1));
                 if (_wanted < 3) _sink.Invalidate("invalid variable packet length");
             }
-            if (_used == _wanted) { Packet(_packet.AsSpan(0, _used)); _used = 0; }
+            if (_used == _wanted)
+            {
+                if (!_discardPrefix) Packet(_packet.AsSpan(0, _used));
+                _packet.AsSpan(0, _used).Clear(); _used = 0;
+            }
         }
     }
     internal void Packet(ReadOnlySpan<byte> packet)
