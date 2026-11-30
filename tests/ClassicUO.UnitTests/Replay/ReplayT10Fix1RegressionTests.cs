@@ -12,6 +12,57 @@ namespace ClassicUO.UnitTests.Replay;
 [Collection(nameof(ClassicUO.UnitTests.Network.SpanBuffersCollection))]
 public class ReplayT10Fix1RegressionTests
 {
+    [Theory]
+    [InlineData(false)] [InlineData(true)]
+    public void RealSuccessfulEnqueueMustBeCaptured(bool useRing)
+    {
+        using var seam = new ClassicUO.UnitTests.Network.Packets.GameSeam();
+        bool previous = ClassicUO.Configuration.Settings.GlobalSettings.ReplaySchedule;
+        var rings = ClassicUO.Network.NetRings.OnOverride;
+        ClassicUO.Configuration.Settings.GlobalSettings.ReplaySchedule = true;
+        ClassicUO.Network.NetRings.OnOverride = useRing;
+        var pair = ClassicUO.UnitTests.Network.Packets.OutgoingPacketTests.Connected();
+        try
+        {
+            var header = ReplayCaptureTests.Header() with { Clocks = ReplayClock.Inventory() };
+            using var output = new MemoryStream();
+            using var sink = new ReplayRecordingSink(output, header, ReplayCaptureTests.Length);
+            using var clock = new ReplayClock(header, ReplayClockMode.Capture);
+            using var scope = new ReplayCaptureScope(sink);
+            byte[] entry = ReplayCaptureTests.Entry();
+            ReplayCaptureScope.Received(entry.Length); ReplayCaptureScope.Dispatch(entry);
+            byte[] ping = new byte[] { 0x73, 19 };
+            pair.client.Send(ping); pair.client.Flush();
+            Assert.Equal(ping, pair.socket.Bytes.ToArray());
+            scope.Complete(); output.Position = 0;
+            using var reader = ReplayReader.Open(output, new());
+            int count = 0;
+            ulong cause = 0;
+            while (reader.ReadNext(out var e))
+            {
+                if (e.Kind == ReplayEventKind.ServerPacket) cause = e.Sequence;
+                if (e.Kind == ReplayEventKind.OutgoingPacket)
+                {
+                    Assert.NotEqual(0UL, cause);
+                    Assert.Equal(cause, e.OutgoingPacket.CauseSequence);
+                    Assert.Equal(ReplayOutgoingDisposition.Enqueued, e.OutgoingPacket.Disposition);
+                    Assert.Equal(pair.socket.Bytes.ToArray(), e.OutgoingPacket.Bytes.ToArray());
+                    Assert.Equal(ReplayPhase.Packet, e.Phase);
+                    count++;
+                }
+            }
+            Assert.Equal(1, count);
+        }
+        finally
+        {
+            pair.client.Disconnect();
+            pair.client.ReceiveRing?.Dispose();
+            ((ClassicUO.Network.NetRing)typeof(ClassicUO.Network.NetClient).GetField("_sendRing",
+                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).GetValue(pair.client))?.Dispose();
+            ClassicUO.Configuration.Settings.GlobalSettings.ReplaySchedule = previous;
+            ClassicUO.Network.NetRings.OnOverride = rings;
+        }
+    }
     public static System.Collections.Generic.IEnumerable<object[]> MetadataCanaries()
     {
         foreach (int mode in new[] { 0, 1, 2 })
