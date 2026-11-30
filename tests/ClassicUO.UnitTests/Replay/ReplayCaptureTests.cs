@@ -85,8 +85,10 @@ public sealed class ReplayCaptureTests
         var entry = Entry(); sink.Server(entry, 0, 0, 1); entry.AsSpan().Fill(0xCC);
         sink.EndFrame(0, 1); sink.Complete(0); output.Position = 0;
         using var reader = ReplayReader.Open(output, new());
+        var packets = new System.Collections.Generic.List<byte[]>();
         while (reader.ReadNext(out var e))
-            if (e.Kind == ReplayEventKind.ServerPacket) Assert.Equal(Entry(), e.ServerPacket.Bytes.ToArray());
+            if (e.Kind == ReplayEventKind.ServerPacket) packets.Add(e.ServerPacket.Bytes.ToArray());
+        Assert.Equal(Entry(), Assert.Single(packets));
     }
 
     [Theory]
