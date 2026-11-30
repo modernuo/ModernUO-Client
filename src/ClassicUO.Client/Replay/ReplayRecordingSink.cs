@@ -38,6 +38,7 @@ internal sealed class ReplayRecordingSink : IDisposable
             throw new InvalidDataException("UNSUPPORTED_INPUT: exact capture requires independent source-world observations");
         if (maxEvents is < 2 or > 1048576 || maxBytes is < 128 or > 268435456 || lengths == null)
             throw new ArgumentOutOfRangeException(nameof(maxEvents));
+        ValidateMetadata(header.Settings); ValidateMetadata(header.Profile);
         Array.Fill(_server, int.MinValue); Array.Fill(_client, int.MinValue);
         foreach (var row in header.PacketTable)
         {
@@ -67,6 +68,21 @@ internal sealed class ReplayRecordingSink : IDisposable
 
     private static bool Secret(byte id) => id is 0x00 or 0x5D or 0x80 or 0x83 or 0x86 or 0x8C or 0x91 or
         0xA0 or 0xA4 or 0xA8 or 0xA9 or 0xB3 or 0xCF or 0xEF or 0xF8;
+
+    private static void ValidateMetadata(ReplaySetting[] values)
+    {
+        if (values == null) throw new InvalidDataException("INVALID_INPUT: missing recording inventory");
+        foreach (var value in values)
+        {
+            if (value?.Key == null) throw new InvalidDataException("INVALID_INPUT: missing recording inventory key");
+            string key = value.Key.Replace("_", "").Replace("-", "").ToLowerInvariant();
+            if (key is "username" or "user" or "account" or "accountname" or "accounts" or "password" or "pass" or
+                "relaykey" or "authkey" or "sessionkey" or "encryptionkey" or "encryption" or "ip" or "port" or
+                "hostname" or "host" or "serveraddress" or "serverip" or "servername" or "lastservername" or
+                "lastservernum" or "saveaccount" or "autologin" or "ignorerelayip")
+                throw new InvalidDataException("UNSUPPORTED_INPUT: credential or connection metadata refused");
+        }
+    }
 
     private void Require(bool condition, string message)
     {

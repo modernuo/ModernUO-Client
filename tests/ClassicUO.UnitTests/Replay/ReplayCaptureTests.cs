@@ -243,5 +243,20 @@ public sealed class ReplayCaptureTests
         Assert.Throws<InvalidDataException>(() => sink.Outgoing(new byte[] { 2, 0, 1, 0x12, 0x34, 0x56, 0x78 }, 0, 1, ReplayPhase.Packet));
         Assert.Throws<InvalidDataException>(() => sink.Complete(0));
     }
+
+    [Theory]
+    [InlineData("username", false)] [InlineData("password", false)]
+    [InlineData("Username", true)] [InlineData("ServerName", true)]
+    [InlineData("relay_key", false)] [InlineData("encryption", false)]
+    public void CredentialAndConnectionMetadataRejectedBeforeHeader(string key, bool profile)
+    {
+        using var output = new MemoryStream();
+        var entry = new ReplaySetting(key, ReplayValueType.Text, "t10_private_metadata_canary");
+        var header = Header();
+        header = profile ? header with { Profile = header.Profile.Append(entry).ToArray() }
+            : header with { Settings = header.Settings.Append(entry).ToArray() };
+        Assert.Throws<InvalidDataException>(() => { using var sink = new ReplayRecordingSink(output, header, Length); });
+        Assert.Equal(0, output.Length);
+    }
 }
 #endif
