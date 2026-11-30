@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BSD-2-Clause
-#if CUO_DEVTOOLS || CUO_REPLAY_TOOL
+#if CUO_DEVTOOLS
 #nullable disable
 using System;
 using System.Buffers.Binary;
