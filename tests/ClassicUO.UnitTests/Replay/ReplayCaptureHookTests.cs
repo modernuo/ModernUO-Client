@@ -122,5 +122,37 @@ public sealed class ReplayCaptureHookTests
         }
         finally { world.Clear(); world.ReleasePools(); Settings.GlobalSettings.ReplaySchedule = before; }
     }
+    [Theory]
+    [InlineData(false)] [InlineData(true)]
+    public void TimerAndPostDrawOutgoingHaveValidNormalizedPhases(bool afterDraw)
+    {
+        using var seam = new GameSeam();
+        bool before = Settings.GlobalSettings.ReplaySchedule;
+        Settings.GlobalSettings.ReplaySchedule = true;
+        try
+        {
+            var header = ReplayCaptureTests.Header() with { Clocks = ReplayClock.Inventory() };
+            using var output = new MemoryStream();
+            using var sink = new ReplayRecordingSink(output, header, ReplayCaptureTests.Length);
+            using var clock = new ReplayClock(header, ReplayClockMode.Capture);
+            using var scope = new ReplayCaptureScope(sink);
+            var entry = ReplayCaptureTests.Entry(); ReplayCaptureScope.Received(entry.Length); ReplayCaptureScope.Dispatch(entry);
+            var time = new GameTime(TimeSpan.FromMilliseconds(1), TimeSpan.FromMilliseconds(1));
+            if (afterDraw) ReplayClock.BeforeClientDraw(time, skipped: true); else ReplayClock.BeforeClientUpdate(time);
+            ReplayCaptureScope.Outgoing(new byte[] { 0x73, 19 }, ReplayOutgoingDisposition.Suppressed);
+            scope.Complete(); output.Position = 0;
+            using var reader = ReplayReader.Open(output, new());
+            int count = 0;
+            while (reader.ReadNext(out var e))
+                if (e.Kind == ReplayEventKind.OutgoingPacket)
+                {
+                    Assert.Equal(ReplayPhase.AfterUpdate, e.Phase); Assert.Equal(2UL, e.FrameId);
+                    Assert.Equal(1000UL, e.TimeUs); Assert.Equal(2UL, e.OutgoingPacket.CauseSequence); count++;
+                }
+            Assert.Equal(1, count);
+        }
+        finally { Settings.GlobalSettings.ReplaySchedule = before; }
+    }
+
 }
 #endif

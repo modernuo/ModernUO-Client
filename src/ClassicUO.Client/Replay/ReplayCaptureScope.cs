@@ -74,7 +74,13 @@ internal sealed class ReplayCaptureScope : IDisposable
     internal static void Outgoing(ReadOnlySpan<byte> packet, ReplayOutgoingDisposition disposition)
     {
         var c = _active;
+        // Normalized collection preserves callbacks/counters, but a post-draw send needs a new logical frame:
+        // T1 has no outgoing Draw phase. Exact source frame identity remains deliberately unsupported.
+        if (c._phase == ReplayPhase.Draw)
+        { c._sink.EndFrame(c._lastTime, c._frame++); c._phase = ReplayPhase.AfterUpdate; }
+        else if (c._phase == ReplayPhase.BeforeUpdate) c._phase = ReplayPhase.AfterUpdate;
         c._sink.Outgoing(packet, c._clock.TimeUs, c._frame, c._phase, disposition);
+        c._lastTime = c._clock.TimeUs; c._open = true;
     }
 
     internal static void Abort() => _active._sink.Abort();
