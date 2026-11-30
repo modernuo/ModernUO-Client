@@ -17,7 +17,7 @@ namespace MUOC.Game.Map
         // instance-owned: two Worlds (or a World's old and new Map) never share chunk slots
         private readonly Chunk[] _terrainChunks;
         private bool _slotsReturned;
-        private static readonly bool[] _blockAccessList = new bool[0x1000];
+        private static bool[] _blockAccessList = new bool[0x1000];
         private readonly LinkedList<int> _usedIndices = new LinkedList<int>();
         private readonly World _world;
 
@@ -198,13 +198,22 @@ namespace MUOC.Game.Map
 
             reach.Add(chunkX, chunkY);
             // MUOC_CHUNK_SYNC=1: no queue drains, so a dependency loads now (as every chunk did before incremental loading)
-            Chunk chunk = GetChunk2(chunkX, chunkY, !Incremental);
+#if MUOC_DEVTOOLS
+            bool demandLoad = !Incremental && (!Replay.ReplayMapSchedule.IsActive || Replay.ReplayMapSchedule.For(_world) == null);
+#else
+            bool demandLoad = !Incremental;
+#endif
+            Chunk chunk = GetChunk2(chunkX, chunkY, demandLoad);
 
             if (chunk == null)
             {
                 reach.Missing++;
 
-                if (Incremental)
+                if (Incremental
+#if MUOC_DEVTOOLS
+                    && (!Replay.ReplayMapSchedule.IsActive || Replay.ReplayMapSchedule.For(_world) == null)
+#endif
+                    )
                 {
                     _queue.Request(chunkX, chunkY, _frame, sticky: true);
                 }
@@ -235,6 +244,9 @@ namespace MUOC.Game.Map
         {
             if (block >= 0 && block < BlocksCount)
             {
+#if MUOC_DEVTOOLS
+                if (Replay.ReplayMapSchedule.IsActive) Replay.ReplayMapSchedule.For(_world)?.RequireRead(Index, block / BlocksY, block % BlocksY);
+#endif
                 return _terrainChunks[block];
             }
 
@@ -252,6 +264,9 @@ namespace MUOC.Game.Map
 
             int chunkX = x >> 3, chunkY = y >> 3;
 
+#if MUOC_DEVTOOLS
+            if (Replay.ReplayMapSchedule.IsActive && IsInMap(chunkX, chunkY)) Replay.ReplayMapSchedule.For(_world)?.RequireRead(Index, chunkX, chunkY);
+#endif
             return IsInMap(chunkX, chunkY) ? _terrainChunks[GetBlock(chunkX, chunkY)] : null;
         }
 
@@ -264,6 +279,9 @@ namespace MUOC.Game.Map
                 return null;
             }
 
+#if MUOC_DEVTOOLS
+            if (Replay.ReplayMapSchedule.IsActive) Replay.ReplayMapSchedule.For(_world)?.RequireRead(Index, chunkX, chunkY);
+#endif
             Chunk chunk = _terrainChunks[GetBlock(chunkX, chunkY)];
 
             return chunk == null || chunk.IsDestroyed ? null : chunk;
@@ -291,6 +309,9 @@ namespace MUOC.Game.Map
                 return null;
             }
 
+#if MUOC_DEVTOOLS
+            if (Replay.ReplayMapSchedule.IsActive) Replay.ReplayMapSchedule.For(_world)?.RequireRead(Index, chunkX, chunkY, load);
+#endif
             int block = GetBlock(chunkX, chunkY);
 
             ref Chunk chunk = ref _terrainChunks[block];
@@ -339,7 +360,12 @@ namespace MUOC.Game.Map
             chunk.Load(Index);
             _blockArtWait.Forget(ChunkKey(chunk.X, chunk.Y));
             _chunkArtWait.Forget(ChunkKey(chunk.X, chunk.Y));
+#if MUOC_DEVTOOLS
+            // CPU publication cannot sample resource completion. T6 prepares this pending chunk with time held.
+            chunk.ArtPending = (Replay.ReplayMapSchedule.IsActive && Replay.ReplayMapSchedule.For(_world) != null) || ArtWait && RequestChunkArt(chunk) != ArtCheck.Ready;
+#else
             chunk.ArtPending = ArtWait && RequestChunkArt(chunk) != ArtCheck.Ready;
+#endif
 
             if (_parked.Remove(block, out var list))
             {
@@ -381,6 +407,16 @@ namespace MUOC.Game.Map
         /// </summary>
         public Chunk GetChunkForDraw(int chunkX, int chunkY)
         {
+#if MUOC_DEVTOOLS
+            if (Replay.ReplayMapSchedule.IsActive && Replay.ReplayMapSchedule.For(_world) is { } schedule && IsInMap(chunkX, chunkY))
+            {
+                schedule.RequireRead(Index, chunkX, chunkY);
+                var resident = PeekChunkAt(chunkX, chunkY);
+                if (resident != null && !resident.ArtPending) return resident;
+                DrawPending++;
+                return null;
+            }
+#endif
             if (!Incremental)
             {
                 return GetChunk2(chunkX, chunkY, true);
@@ -422,7 +458,15 @@ namespace MUOC.Game.Map
         /// </summary>
         public bool Park(GameObject obj, int x, int y)
         {
-            if (!Incremental || x < 0 || y < 0)
+#if MUOC_DEVTOOLS
+            if (Replay.ReplayMapSchedule.IsActive && x >= 0 && y >= 0 && IsInMap(x >> 3, y >> 3))
+                Replay.ReplayMapSchedule.For(_world)?.RequireRead(Index, x >> 3, y >> 3);
+#endif
+            bool canPark = Incremental;
+#if MUOC_DEVTOOLS
+            canPark |= (Replay.ReplayMapSchedule.IsActive && Replay.ReplayMapSchedule.For(_world) != null);
+#endif
+            if (!canPark || x < 0 || y < 0)
             {
                 return false;
             }
@@ -573,6 +617,9 @@ namespace MUOC.Game.Map
         /// </summary>
         public void UpdateLoading(int playerX, int playerY)
         {
+#if MUOC_DEVTOOLS
+            if (Replay.ReplayMapSchedule.IsActive && Replay.ReplayMapSchedule.For(_world) is { } schedule) { schedule.RequireValid(); return; }
+#endif
             _frame++;
 
             if (!Incremental)
@@ -917,6 +964,18 @@ namespace MUOC.Game.Map
 
         public sbyte GetTileZ(int x, int y)
         {
+#if MUOC_DEVTOOLS
+            if (Replay.ReplayMapSchedule.IsActive && x >= 0 && y >= 0 && IsInMap(x >> 3, y >> 3))
+                Replay.ReplayMapSchedule.For(_world)?.RequireRead(Index, x >> 3, y >> 3);
+#endif
+            return Client.Game.UO.FileManager.Maps.GetLandZ(Index, x, y);
+        }
+
+        internal sbyte SamplePackTerrainZ(int x, int y)
+        {
+#if MUOC_DEVTOOLS
+            if (Replay.ReplayMapSchedule.IsActive) Replay.ReplayMapSchedule.For(_world)?.RequirePrivateTerrainSample(Index, x, y);
+#endif
             // MapLoader caches the last block, so ApplyStretch's 13 neighbour lookups per cell skip the lock and region lookup
             return Client.Game.UO.FileManager.Maps.GetLandZ(Index, x, y);
         }
@@ -1071,6 +1130,9 @@ namespace MUOC.Game.Map
 
         public bool TryGetBlock(int blockX, int blockY, out MapBlockData block)
         {
+#if MUOC_DEVTOOLS
+            if (Replay.ReplayMapSchedule.IsActive && IsInMap(blockX, blockY)) Replay.ReplayMapSchedule.For(_world)?.RequireRead(Index, blockX, blockY);
+#endif
             return Client.Game.UO.FileManager.Maps.TryGetBlock(Index, blockX, blockY, out block);
         }
 
@@ -1091,6 +1153,9 @@ namespace MUOC.Game.Map
 
         public void ClearUnusedBlocks()
         {
+#if MUOC_DEVTOOLS
+            if (Replay.ReplayMapSchedule.IsActive && Replay.ReplayMapSchedule.For(_world) is { } schedule) { schedule.RequireValid(); return; }
+#endif
             int count = 0;
             long ticks = Time.Ticks - Constants.CLEAR_TEXTURES_DELAY;
 

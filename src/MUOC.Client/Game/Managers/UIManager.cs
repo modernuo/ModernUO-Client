@@ -268,16 +268,25 @@ namespace MUOC.Game.Managers
 
         public static void SavePosition(uint serverSerial, Point point)
         {
+#if MUOC_DEVTOOLS
+            if (Replay.ReplayOfflineHost.Active is { } offline) { offline.Effects.SavePosition(serverSerial, point); return; }
+#endif
             _gumpPositionCache[serverSerial] = point;
         }
 
         public static bool RemovePosition(uint serverSerial)
         {
+#if MUOC_DEVTOOLS
+            if (Replay.ReplayOfflineHost.Active is { } offline) return offline.Effects.RemovePosition(serverSerial);
+#endif
             return _gumpPositionCache.Remove(serverSerial);
         }
 
         public static bool GetGumpCachePosition(uint id, out Point pos)
         {
+#if MUOC_DEVTOOLS
+            if (Replay.ReplayOfflineHost.Active is { } offline) return offline.Effects.GetPosition(id, out pos);
+#endif
             return _gumpPositionCache.TryGetValue(id, out pos);
         }
 

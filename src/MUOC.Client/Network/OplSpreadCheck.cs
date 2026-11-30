@@ -17,6 +17,9 @@ namespace MUOC.Network
     /// </summary>
     internal static class OplSpreadCheck
     {
+#if MUOC_DEVTOOLS
+        internal static object EmptyReplayStorage(object previous) => previous is Dictionary<uint, State> ? new Dictionary<uint, State>() : null;
+#endif
         private const int MaxLogged = 200;
 
         private struct State
@@ -45,7 +48,7 @@ namespace MUOC.Network
 
         public static bool On => Override ?? s_on;
 
-        private static readonly Dictionary<uint, State> s_states = new Dictionary<uint, State>();
+        private static Dictionary<uint, State> s_states = new Dictionary<uint, State>();
         private static uint s_nextSummary;
         private static int s_logged;
 

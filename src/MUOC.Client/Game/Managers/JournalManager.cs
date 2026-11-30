@@ -17,7 +17,16 @@ namespace MUOC.Game.Managers
         private StreamWriter _fileWriter;
         private bool _writerHasException;
 
-        public static Deque<JournalEntry> Entries { get; } = new Deque<JournalEntry>(Constants.MAX_JOURNAL_HISTORY_COUNT);
+        public static Deque<JournalEntry> Entries { get; private set; } = new Deque<JournalEntry>(Constants.MAX_JOURNAL_HISTORY_COUNT);
+
+#if MUOC_DEVTOOLS
+        internal static Deque<JournalEntry> SwapReplayEntries(Deque<JournalEntry> entries)
+        {
+            var previous = Entries;
+            Entries = entries;
+            return previous;
+        }
+#endif
 
         public event EventHandler<JournalEntry> EntryAdded;
 
@@ -34,7 +43,11 @@ namespace MUOC.Game.Managers
                 isunicode = ProfileManager.CurrentProfile.OverrideAllFontsIsUnicode;
             }
 
-            DateTime timeNow = DateTime.Now;
+            DateTime timeNow =
+#if MUOC_DEVTOOLS
+                ReplayClockSource.Active ? ReplayClockSource.CalendarNow :
+#endif
+                DateTime.Now;
 
             entry.Text = text;
             entry.Font = font;
@@ -54,6 +67,13 @@ namespace MUOC.Game.Managers
             Entries.AddToBack(entry);
             EntryAdded.Raise(entry);
 
+#if MUOC_DEVTOOLS
+            if (Replay.ReplayOfflineHost.Active is { } offline)
+            {
+                offline.Effects.Persist();
+                return;
+            }
+#endif
             if (_fileWriter == null && !_writerHasException)
             {
                 CreateWriter();

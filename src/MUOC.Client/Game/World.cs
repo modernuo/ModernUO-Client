@@ -277,6 +277,9 @@ namespace MUOC.Game
 
                         Client.Game.UO.FileManager.Maps.LoadMap(value);
                         Map = new Map.Map(this, value);
+#if MUOC_DEVTOOLS
+                        if (Replay.ReplayMapSchedule.IsActive) Replay.ReplayMapSchedule.MapCreated(this);
+#endif
                         MUOC.Game.Map.MapWarmup.OnMapCreated(this);
 
                         // T1 (funnel part 9, the gate's last direct writes: a map change at login): the player re-placed on
@@ -288,6 +291,9 @@ namespace MUOC.Game
                     {
                         Client.Game.UO.FileManager.Maps.LoadMap(value);
                         Map = new Map.Map(this, value);
+#if MUOC_DEVTOOLS
+                        if (Replay.ReplayMapSchedule.IsActive) Replay.ReplayMapSchedule.MapCreated(this);
+#endif
                         MUOC.Game.Map.MapWarmup.OnMapCreated(this);
                     }
 
@@ -375,7 +381,11 @@ namespace MUOC.Game
             if (Player != null)
             {
                 // T5d: World.Update as ordered stages. The order of the side effects is the order the body had before.
-                RunStage(WorldStage.ChunkLoading);
+#if MUOC_DEVTOOLS
+                // Replay publication is source-owned. T6 drains private resource demands while logical time is held.
+                if (!MUOC.Utility.ReplayClockSource.Active || Replay.ReplaySession.Active?.World != this)
+#endif
+                    RunStage(WorldStage.ChunkLoading);
                 RunStage(WorldStage.ObjectToRemove);
 
                 bool do_delete = _timeToDelete < Time.Ticks;

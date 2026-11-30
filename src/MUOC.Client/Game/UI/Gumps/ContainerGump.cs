@@ -43,59 +43,14 @@ namespace MUOC.Game.UI.Gumps
                 return;
             }
 
-            Graphic = gumpid;
-
-            // New Backpack gumps. Client Version 7.0.53.1
-            if (
-                item == world.Player.FindItemByLayer(Layer.Backpack)
-                && Client.Game.UO.Version >= MUOC.Utility.ClientVersion.CV_705301
-                && ProfileManager.CurrentProfile != null
-            )
-            {
-                var gumps = Client.Game.UO.Gumps;
-
-                switch (ProfileManager.CurrentProfile.BackpackStyle)
-                {
-                    case 1:
-                        if (gumps.GetGump(0x775E).Texture != null)
-                        {
-                            Graphic = 0x775E; // Suede Backpack
-                        }
-
-                        break;
-                    case 2:
-                        if (gumps.GetGump(0x7760).Texture != null)
-                        {
-                            Graphic = 0x7760; // Polar Bear Backpack
-                        }
-
-                        break;
-                    case 3:
-                        if (gumps.GetGump(0x7762).Texture != null)
-                        {
-                            Graphic = 0x7762; // Ghoul Skin Backpack
-                        }
-
-                        break;
-                    default:
-                        if (gumps.GetGump(0x003C).Texture != null)
-                        {
-                            Graphic = 0x003C; // Default Backpack
-                        }
-
-                        break;
-                }
-            }
+            Graphic = ResolveGraphic(world, item, gumpid);
 
             BuildGump();
 
             if (Graphic == CORPSES_GUMP)
             {
-                if (world.PlayerState.ManualOpenedCorpses.Contains(LocalSerial))
-                {
-                    world.PlayerState.ManualOpenedCorpses.Remove(LocalSerial);
-                }
-                else if (
+                if (
+                    !ConsumeManualCorpseOpen(world, LocalSerial) &&
                     world.PlayerState.AutoOpenedCorpses.Contains(LocalSerial)
                     && ProfileManager.CurrentProfile != null
                     && ProfileManager.CurrentProfile.SkipEmptyCorpse
@@ -111,6 +66,56 @@ namespace MUOC.Game.UI.Gumps
                 Client.Game.Audio.PlaySound(_data.OpenSound);
             }
         }
+
+        internal static ushort ResolveGraphic(World world, Item item, ushort gumpid)
+        {
+            ushort graphic = gumpid;
+
+            // New Backpack gumps. Client Version 7.0.53.1
+            if (
+                item == world.Player.FindItemByLayer(Layer.Backpack)
+                && Client.Game.UO.Version >= MUOC.Utility.ClientVersion.CV_705301
+                && ProfileManager.CurrentProfile != null
+            )
+            {
+
+                switch (ProfileManager.CurrentProfile.BackpackStyle)
+                {
+                    case 1:
+                        if (GumpFactory.ContainerGraphicAvailable(0x775E))
+                        {
+                            graphic = 0x775E; // Suede Backpack
+                        }
+
+                        break;
+                    case 2:
+                        if (GumpFactory.ContainerGraphicAvailable(0x7760))
+                        {
+                            graphic = 0x7760; // Polar Bear Backpack
+                        }
+
+                        break;
+                    case 3:
+                        if (GumpFactory.ContainerGraphicAvailable(0x7762))
+                        {
+                            graphic = 0x7762; // Ghoul Skin Backpack
+                        }
+
+                        break;
+                    default:
+                        if (GumpFactory.ContainerGraphicAvailable(0x003C))
+                        {
+                            graphic = 0x003C; // Default Backpack
+                        }
+
+                        break;
+                }
+            }
+
+            return graphic;
+        }
+
+        internal static bool ConsumeManualCorpseOpen(World world, uint serial) => world.PlayerState.ManualOpenedCorpses.Remove(serial);
 
         public ushort Graphic { get; }
 
@@ -573,16 +578,19 @@ namespace MUOC.Game.UI.Gumps
             ContainerItemControls.AddItems(this, _itemControls, container, IsChessboard, IsBackgammonBoard, IsMinimized, GetScale());
         }
 
-        public void CheckItemControlPosition(Item item)
+        public void CheckItemControlPosition(Item item) =>
+            ClampItemControlPosition(World, item, _data, IsChessboard, IsBackgammonBoard, GetScale());
+
+        internal static void ClampItemControlPosition(World world, Item item, ContainerData data, bool isChessboard, bool isBackgammonBoard, float scale)
         {
-            Rectangle dataBounds = _data.Bounds;
+            Rectangle dataBounds = data.Bounds;
 
             int boundX = dataBounds.X;
             int boundY = dataBounds.Y;
             int boundWidth = dataBounds.Width;
-            int boundHeight = dataBounds.Height + (IsChessboard ? 20 : 0);
+            int boundHeight = dataBounds.Height + (isChessboard ? 20 : 0);
 
-            bool isGump = IsChessboard || IsBackgammonBoard;
+            bool isGump = isChessboard || isBackgammonBoard;
 
             // perf-6: the size without decoding the art
             if (ItemGump.TryGetSpriteSize(
@@ -591,15 +599,13 @@ namespace MUOC.Game.UI.Gumps
                     out int spriteWidth,
                     out int spriteHeight))
             {
-                float scale = GetScale();
-
                 boundWidth -= (int)(spriteWidth / scale);
                 boundHeight -= (int)(spriteHeight / scale);
             }
 
             // T1 (funnel part 8): the clamp computed here, written through the funnel (with the item's Sync)
             ClampToBounds(item.X, item.Y, boundX, boundY, boundWidth, boundHeight, out ushort x, out ushort y);
-            World.Writer.ClampContainerPosition(item, x, y);
+            world.Writer.ClampContainerPosition(item, x, y);
         }
 
         /// <summary>T1 (funnel part 8): <see cref="CheckItemControlPosition"/>'s clamp of an item position to the bounds.</summary>

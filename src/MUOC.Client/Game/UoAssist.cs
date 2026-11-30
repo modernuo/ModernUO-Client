@@ -21,11 +21,17 @@ namespace MUOC.Utility.Platforms
     {
         private readonly CustomWindow _customWindow;
         private readonly World _world;
+#if MUOC_DEVTOOLS
+        internal bool HasExternalWindow => _customWindow != null;
+#endif
 
         public UoAssist(World world)
         {
             _world = world;
 
+#if MUOC_DEVTOOLS
+            if (Replay.ReplayOfflineHost.Active != null) return;
+#endif
             if (Environment.OSVersion.Platform != PlatformID.Win32NT)
             {
                 Log.Warn("This OS does not support the UOAssist API");
@@ -44,31 +50,49 @@ namespace MUOC.Utility.Platforms
 
         public void SignalMapChanged(int newMap)
         {
+#if MUOC_DEVTOOLS
+            if (Replay.ReplayOfflineHost.Active != null) return;
+#endif
             _customWindow?.SignalMapChanged(newMap);
         }
 
         public void SignalMessage(string msg)
         {
+#if MUOC_DEVTOOLS
+            if (Replay.ReplayOfflineHost.Active != null) return;
+#endif
             _customWindow?.SignalMessage(msg);
         }
 
         public void SignalHits()
         {
+#if MUOC_DEVTOOLS
+            if (Replay.ReplayOfflineHost.Active != null) return;
+#endif
             _customWindow?.SignalHitsUpdate();
         }
 
         public void SignalStamina()
         {
+#if MUOC_DEVTOOLS
+            if (Replay.ReplayOfflineHost.Active != null) return;
+#endif
             _customWindow?.SignalStaminaUpdate();
         }
 
         public void SignalMana()
         {
+#if MUOC_DEVTOOLS
+            if (Replay.ReplayOfflineHost.Active != null) return;
+#endif
             _customWindow?.SignalManaUpdate();
         }
 
         public void SignalAddMulti(ushort graphic, ushort x, ushort y)
         {
+#if MUOC_DEVTOOLS
+            if (Replay.ReplayOfflineHost.Active != null) return;
+#endif
             _customWindow?.SignalAddMulti(graphic, x, y);
         }
 

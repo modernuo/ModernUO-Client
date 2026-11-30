@@ -1544,6 +1544,17 @@ namespace MUOC.Game.Scenes
 
             int tileOffX = _world.Player.X;
             int tileOffY = _world.Player.Y;
+#if MUOC_DEVTOOLS
+            if (MUOC.Utility.ReplayClockSource.Active && Replay.ReplaySession.Active?.World == _world)
+            {
+                var centre = ReplayCameraCenter();
+                tileOffX = centre.X; tileOffY = centre.Y;
+                winGameCenterY += (centre.Z - _world.Player.Z) << 2;
+                // Recorded absolute/anchored camera coordinates carry their own centre, without live player interpolation.
+                winGameCenterX += (int)playerOffset.X;
+                winGameCenterY += (int)(playerOffset.Y - playerOffset.Z);
+            }
+#endif
 
             int winDrawOffsetX = (tileOffX - tileOffY) * 22 - winGameCenterX;
             int winDrawOffsetY = (tileOffX + tileOffY) * 22 - winGameCenterY;

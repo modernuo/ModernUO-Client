@@ -94,7 +94,10 @@ namespace MUOC.Network
                             !string.IsNullOrEmpty(world.Player.Name) && oldName != world.Player.Name
                         )
                         {
-                            Client.Game.SetWindowTitle(world.Player.Name);
+#if MUOC_DEVTOOLS
+                            if (Replay.ReplayOfflineHost.Active == null)
+#endif
+                                Client.Game.SetWindowTitle(world.Player.Name);
                         }
 
                         ushort str = p.ReadUInt16();

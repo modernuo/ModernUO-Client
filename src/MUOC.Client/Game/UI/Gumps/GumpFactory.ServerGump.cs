@@ -120,6 +120,13 @@ namespace MUOC.Game.UI.Gumps
             string[] lines
         )
         {
+#if MUOC_DEVTOOLS
+            if (Replay.ReplayOfflineHost.Active is { } offline)
+            {
+                offline.Effects.OpenGump(sender, gumpID, x, y, layout, lines);
+                return null;
+            }
+#endif
             if (GumpLayoutSwitch.Enabled)
             {
                 return OpenServerGumpV2(world, sender, gumpID, x, y, layout, lines);

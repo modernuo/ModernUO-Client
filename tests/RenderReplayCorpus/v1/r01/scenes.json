@@ -1,0 +1,2134 @@
+{
+  "schema": 1,
+  "provenance": "Synthetic",
+  "executable": false,
+  "status": "declarations-only-awaiting-pack-binding-and-T4",
+  "packBinding": null,
+  "artRoles": {
+    "body": "Must bind immutable pack id, flags, season graphic, trimmed dimensions and art hash before installation",
+    "effect": "Must bind immutable pack id, dimensions, art hash and explicit frozen pose before installation"
+  },
+  "pixelPolicy": "Exact8",
+  "cases": [
+    {
+      "id": "r01/same-tile/opaque",
+      "bodies": [
+        {
+          "ordinal": 0,
+          "artRole": "body",
+          "x": 95,
+          "y": 97,
+          "z": 0,
+          "priorityOffset": 0,
+          "hue": 2,
+          "alpha": 255,
+          "material": "Opaque",
+          "route": "Normal",
+          "frame": 0,
+          "requiresGpuReplacement": false
+        },
+        {
+          "ordinal": 1,
+          "artRole": "body",
+          "x": 95,
+          "y": 97,
+          "z": 0,
+          "priorityOffset": 0,
+          "hue": 3,
+          "alpha": 255,
+          "material": "Opaque",
+          "route": "Normal",
+          "frame": 0,
+          "requiresGpuReplacement": false
+        }
+      ],
+      "effects": [
+        {
+          "ordinal": 0,
+          "artRole": "effect",
+          "x": 95,
+          "y": 97,
+          "z": -2,
+          "alpha": 255,
+          "frame": 0,
+          "blend": "ScreenMore",
+          "priorityAnchorOrdinal": 0
+        }
+      ],
+      "endpoints": [],
+      "freeze": "All",
+      "season": "Winter",
+      "shadows": true,
+      "staticShadows": true,
+      "cotEnabled": false,
+      "cotType": 0,
+      "cotRadius": 80,
+      "pairedDepthOffset": 0,
+      "requiresTrimmedOverlap": false,
+      "requiresUnpromotedKeys": false,
+      "bakeTranslucentAlpha": true
+    },
+    {
+      "id": "r01/same-tile/transparent",
+      "bodies": [
+        {
+          "ordinal": 0,
+          "artRole": "body",
+          "x": 95,
+          "y": 97,
+          "z": 0,
+          "priorityOffset": 0,
+          "hue": 2,
+          "alpha": 255,
+          "material": "Opaque",
+          "route": "Normal",
+          "frame": 0,
+          "requiresGpuReplacement": false
+        },
+        {
+          "ordinal": 1,
+          "artRole": "body",
+          "x": 95,
+          "y": 97,
+          "z": 0,
+          "priorityOffset": 0,
+          "hue": 3,
+          "alpha": 255,
+          "material": "Opaque",
+          "route": "Normal",
+          "frame": 0,
+          "requiresGpuReplacement": false
+        }
+      ],
+      "effects": [
+        {
+          "ordinal": 0,
+          "artRole": "effect",
+          "x": 95,
+          "y": 97,
+          "z": -2,
+          "alpha": 178,
+          "frame": 0,
+          "blend": "ScreenMore",
+          "priorityAnchorOrdinal": 0
+        }
+      ],
+      "endpoints": [],
+      "freeze": "All",
+      "season": "Winter",
+      "shadows": true,
+      "staticShadows": true,
+      "cotEnabled": false,
+      "cotType": 0,
+      "cotRadius": 80,
+      "pairedDepthOffset": 0,
+      "requiresTrimmedOverlap": false,
+      "requiresUnpromotedKeys": false,
+      "bakeTranslucentAlpha": true
+    },
+    {
+      "id": "r01/adjacent/opaque",
+      "bodies": [
+        {
+          "ordinal": 0,
+          "artRole": "body",
+          "x": 94,
+          "y": 98,
+          "z": 0,
+          "priorityOffset": 0,
+          "hue": 2,
+          "alpha": 255,
+          "material": "Opaque",
+          "route": "Normal",
+          "frame": 0,
+          "requiresGpuReplacement": false
+        },
+        {
+          "ordinal": 1,
+          "artRole": "body",
+          "x": 95,
+          "y": 97,
+          "z": 0,
+          "priorityOffset": 0,
+          "hue": 3,
+          "alpha": 255,
+          "material": "Opaque",
+          "route": "Normal",
+          "frame": 0,
+          "requiresGpuReplacement": false
+        }
+      ],
+      "effects": [
+        {
+          "ordinal": 0,
+          "artRole": "effect",
+          "x": 94,
+          "y": 98,
+          "z": -2,
+          "alpha": 255,
+          "frame": 0,
+          "blend": "ScreenMore",
+          "priorityAnchorOrdinal": 0
+        }
+      ],
+      "endpoints": [],
+      "freeze": "All",
+      "season": "Winter",
+      "shadows": true,
+      "staticShadows": true,
+      "cotEnabled": false,
+      "cotType": 0,
+      "cotRadius": 80,
+      "pairedDepthOffset": 0,
+      "requiresTrimmedOverlap": true,
+      "requiresUnpromotedKeys": false,
+      "bakeTranslucentAlpha": true
+    },
+    {
+      "id": "r01/adjacent/transparent",
+      "bodies": [
+        {
+          "ordinal": 0,
+          "artRole": "body",
+          "x": 94,
+          "y": 98,
+          "z": 0,
+          "priorityOffset": 0,
+          "hue": 2,
+          "alpha": 255,
+          "material": "Opaque",
+          "route": "Normal",
+          "frame": 0,
+          "requiresGpuReplacement": false
+        },
+        {
+          "ordinal": 1,
+          "artRole": "body",
+          "x": 95,
+          "y": 97,
+          "z": 0,
+          "priorityOffset": 0,
+          "hue": 3,
+          "alpha": 255,
+          "material": "Opaque",
+          "route": "Normal",
+          "frame": 0,
+          "requiresGpuReplacement": false
+        }
+      ],
+      "effects": [
+        {
+          "ordinal": 0,
+          "artRole": "effect",
+          "x": 94,
+          "y": 98,
+          "z": -2,
+          "alpha": 178,
+          "frame": 0,
+          "blend": "ScreenMore",
+          "priorityAnchorOrdinal": 0
+        }
+      ],
+      "endpoints": [],
+      "freeze": "All",
+      "season": "Winter",
+      "shadows": true,
+      "staticShadows": true,
+      "cotEnabled": false,
+      "cotType": 0,
+      "cotRadius": 80,
+      "pairedDepthOffset": 0,
+      "requiresTrimmedOverlap": true,
+      "requiresUnpromotedKeys": false,
+      "bakeTranslucentAlpha": true
+    },
+    {
+      "id": "r01/x-wrap/opaque",
+      "bodies": [
+        {
+          "ordinal": 0,
+          "artRole": "body",
+          "x": 95,
+          "y": 97,
+          "z": 0,
+          "priorityOffset": 0,
+          "hue": 2,
+          "alpha": 255,
+          "material": "Opaque",
+          "route": "Normal",
+          "frame": 0,
+          "requiresGpuReplacement": false
+        },
+        {
+          "ordinal": 1,
+          "artRole": "body",
+          "x": 96,
+          "y": 96,
+          "z": 0,
+          "priorityOffset": 0,
+          "hue": 3,
+          "alpha": 255,
+          "material": "Opaque",
+          "route": "Normal",
+          "frame": 0,
+          "requiresGpuReplacement": false
+        }
+      ],
+      "effects": [
+        {
+          "ordinal": 0,
+          "artRole": "effect",
+          "x": 93,
+          "y": 95,
+          "z": -2,
+          "alpha": 255,
+          "frame": 0,
+          "blend": "ScreenMore",
+          "priorityAnchorOrdinal": -1
+        }
+      ],
+      "endpoints": [],
+      "freeze": "All",
+      "season": "Winter",
+      "shadows": true,
+      "staticShadows": true,
+      "cotEnabled": false,
+      "cotType": 0,
+      "cotRadius": 80,
+      "pairedDepthOffset": 0,
+      "requiresTrimmedOverlap": true,
+      "requiresUnpromotedKeys": true,
+      "bakeTranslucentAlpha": true
+    },
+    {
+      "id": "r01/x-wrap/transparent",
+      "bodies": [
+        {
+          "ordinal": 0,
+          "artRole": "body",
+          "x": 95,
+          "y": 97,
+          "z": 0,
+          "priorityOffset": 0,
+          "hue": 2,
+          "alpha": 255,
+          "material": "Opaque",
+          "route": "Normal",
+          "frame": 0,
+          "requiresGpuReplacement": false
+        },
+        {
+          "ordinal": 1,
+          "artRole": "body",
+          "x": 96,
+          "y": 96,
+          "z": 0,
+          "priorityOffset": 0,
+          "hue": 3,
+          "alpha": 255,
+          "material": "Opaque",
+          "route": "Normal",
+          "frame": 0,
+          "requiresGpuReplacement": false
+        }
+      ],
+      "effects": [
+        {
+          "ordinal": 0,
+          "artRole": "effect",
+          "x": 93,
+          "y": 95,
+          "z": -2,
+          "alpha": 178,
+          "frame": 0,
+          "blend": "ScreenMore",
+          "priorityAnchorOrdinal": -1
+        }
+      ],
+      "endpoints": [],
+      "freeze": "All",
+      "season": "Winter",
+      "shadows": true,
+      "staticShadows": true,
+      "cotEnabled": false,
+      "cotType": 0,
+      "cotRadius": 80,
+      "pairedDepthOffset": 0,
+      "requiresTrimmedOverlap": true,
+      "requiresUnpromotedKeys": true,
+      "bakeTranslucentAlpha": true
+    },
+    {
+      "id": "r01/ranks/opaque",
+      "bodies": [
+        {
+          "ordinal": 0,
+          "artRole": "body",
+          "x": 95,
+          "y": 97,
+          "z": 0,
+          "priorityOffset": 0,
+          "hue": 2,
+          "alpha": 255,
+          "material": "Opaque",
+          "route": "Normal",
+          "frame": 0,
+          "requiresGpuReplacement": false
+        },
+        {
+          "ordinal": 1,
+          "artRole": "body",
+          "x": 95,
+          "y": 97,
+          "z": 0,
+          "priorityOffset": 0,
+          "hue": 3,
+          "alpha": 255,
+          "material": "Opaque",
+          "route": "Normal",
+          "frame": 0,
+          "requiresGpuReplacement": false
+        },
+        {
+          "ordinal": 2,
+          "artRole": "body",
+          "x": 95,
+          "y": 97,
+          "z": 0,
+          "priorityOffset": 0,
+          "hue": 4,
+          "alpha": 255,
+          "material": "Opaque",
+          "route": "Normal",
+          "frame": 0,
+          "requiresGpuReplacement": false
+        },
+        {
+          "ordinal": 3,
+          "artRole": "body",
+          "x": 95,
+          "y": 97,
+          "z": 0,
+          "priorityOffset": 0,
+          "hue": 5,
+          "alpha": 255,
+          "material": "Opaque",
+          "route": "Normal",
+          "frame": 0,
+          "requiresGpuReplacement": false
+        },
+        {
+          "ordinal": 4,
+          "artRole": "body",
+          "x": 95,
+          "y": 97,
+          "z": 0,
+          "priorityOffset": 0,
+          "hue": 6,
+          "alpha": 255,
+          "material": "Opaque",
+          "route": "Normal",
+          "frame": 0,
+          "requiresGpuReplacement": false
+        },
+        {
+          "ordinal": 5,
+          "artRole": "body",
+          "x": 95,
+          "y": 97,
+          "z": 0,
+          "priorityOffset": 0,
+          "hue": 7,
+          "alpha": 255,
+          "material": "Opaque",
+          "route": "Normal",
+          "frame": 0,
+          "requiresGpuReplacement": false
+        },
+        {
+          "ordinal": 6,
+          "artRole": "body",
+          "x": 95,
+          "y": 97,
+          "z": 0,
+          "priorityOffset": 0,
+          "hue": 8,
+          "alpha": 255,
+          "material": "Opaque",
+          "route": "Normal",
+          "frame": 0,
+          "requiresGpuReplacement": false
+        }
+      ],
+      "effects": [
+        {
+          "ordinal": 0,
+          "artRole": "effect",
+          "x": 95,
+          "y": 97,
+          "z": -2,
+          "alpha": 255,
+          "frame": 0,
+          "blend": "ScreenMore",
+          "priorityAnchorOrdinal": 0
+        }
+      ],
+      "endpoints": [],
+      "freeze": "All",
+      "season": "Winter",
+      "shadows": true,
+      "staticShadows": true,
+      "cotEnabled": false,
+      "cotType": 0,
+      "cotRadius": 80,
+      "pairedDepthOffset": 0,
+      "requiresTrimmedOverlap": false,
+      "requiresUnpromotedKeys": false,
+      "bakeTranslucentAlpha": true
+    },
+    {
+      "id": "r01/ranks/transparent",
+      "bodies": [
+        {
+          "ordinal": 0,
+          "artRole": "body",
+          "x": 95,
+          "y": 97,
+          "z": 0,
+          "priorityOffset": 0,
+          "hue": 2,
+          "alpha": 255,
+          "material": "Opaque",
+          "route": "Normal",
+          "frame": 0,
+          "requiresGpuReplacement": false
+        },
+        {
+          "ordinal": 1,
+          "artRole": "body",
+          "x": 95,
+          "y": 97,
+          "z": 0,
+          "priorityOffset": 0,
+          "hue": 3,
+          "alpha": 255,
+          "material": "Opaque",
+          "route": "Normal",
+          "frame": 0,
+          "requiresGpuReplacement": false
+        },
+        {
+          "ordinal": 2,
+          "artRole": "body",
+          "x": 95,
+          "y": 97,
+          "z": 0,
+          "priorityOffset": 0,
+          "hue": 4,
+          "alpha": 255,
+          "material": "Opaque",
+          "route": "Normal",
+          "frame": 0,
+          "requiresGpuReplacement": false
+        },
+        {
+          "ordinal": 3,
+          "artRole": "body",
+          "x": 95,
+          "y": 97,
+          "z": 0,
+          "priorityOffset": 0,
+          "hue": 5,
+          "alpha": 255,
+          "material": "Opaque",
+          "route": "Normal",
+          "frame": 0,
+          "requiresGpuReplacement": false
+        },
+        {
+          "ordinal": 4,
+          "artRole": "body",
+          "x": 95,
+          "y": 97,
+          "z": 0,
+          "priorityOffset": 0,
+          "hue": 6,
+          "alpha": 255,
+          "material": "Opaque",
+          "route": "Normal",
+          "frame": 0,
+          "requiresGpuReplacement": false
+        },
+        {
+          "ordinal": 5,
+          "artRole": "body",
+          "x": 95,
+          "y": 97,
+          "z": 0,
+          "priorityOffset": 0,
+          "hue": 7,
+          "alpha": 255,
+          "material": "Opaque",
+          "route": "Normal",
+          "frame": 0,
+          "requiresGpuReplacement": false
+        },
+        {
+          "ordinal": 6,
+          "artRole": "body",
+          "x": 95,
+          "y": 97,
+          "z": 0,
+          "priorityOffset": 0,
+          "hue": 8,
+          "alpha": 255,
+          "material": "Opaque",
+          "route": "Normal",
+          "frame": 0,
+          "requiresGpuReplacement": false
+        }
+      ],
+      "effects": [
+        {
+          "ordinal": 0,
+          "artRole": "effect",
+          "x": 95,
+          "y": 97,
+          "z": -2,
+          "alpha": 178,
+          "frame": 0,
+          "blend": "ScreenMore",
+          "priorityAnchorOrdinal": 0
+        }
+      ],
+      "endpoints": [],
+      "freeze": "All",
+      "season": "Winter",
+      "shadows": true,
+      "staticShadows": true,
+      "cotEnabled": false,
+      "cotType": 0,
+      "cotRadius": 80,
+      "pairedDepthOffset": 0,
+      "requiresTrimmedOverlap": false,
+      "requiresUnpromotedKeys": false,
+      "bakeTranslucentAlpha": true
+    },
+    {
+      "id": "r01/behind/opaque",
+      "bodies": [
+        {
+          "ordinal": 0,
+          "artRole": "body",
+          "x": 95,
+          "y": 97,
+          "z": 0,
+          "priorityOffset": 0,
+          "hue": 2,
+          "alpha": 255,
+          "material": "Opaque",
+          "route": "Normal",
+          "frame": 0,
+          "requiresGpuReplacement": false
+        },
+        {
+          "ordinal": 1,
+          "artRole": "body",
+          "x": 95,
+          "y": 97,
+          "z": -1,
+          "priorityOffset": -1,
+          "hue": 3,
+          "alpha": 255,
+          "material": "Opaque",
+          "route": "Normal",
+          "frame": 0,
+          "requiresGpuReplacement": false
+        }
+      ],
+      "effects": [
+        {
+          "ordinal": 0,
+          "artRole": "effect",
+          "x": 95,
+          "y": 97,
+          "z": -2,
+          "alpha": 255,
+          "frame": 0,
+          "blend": "ScreenMore",
+          "priorityAnchorOrdinal": 0
+        }
+      ],
+      "endpoints": [],
+      "freeze": "All",
+      "season": "Winter",
+      "shadows": true,
+      "staticShadows": true,
+      "cotEnabled": false,
+      "cotType": 0,
+      "cotRadius": 80,
+      "pairedDepthOffset": 0,
+      "requiresTrimmedOverlap": false,
+      "requiresUnpromotedKeys": false,
+      "bakeTranslucentAlpha": true
+    },
+    {
+      "id": "r01/behind/transparent",
+      "bodies": [
+        {
+          "ordinal": 0,
+          "artRole": "body",
+          "x": 95,
+          "y": 97,
+          "z": 0,
+          "priorityOffset": 0,
+          "hue": 2,
+          "alpha": 255,
+          "material": "Opaque",
+          "route": "Normal",
+          "frame": 0,
+          "requiresGpuReplacement": false
+        },
+        {
+          "ordinal": 1,
+          "artRole": "body",
+          "x": 95,
+          "y": 97,
+          "z": -1,
+          "priorityOffset": -1,
+          "hue": 3,
+          "alpha": 255,
+          "material": "Opaque",
+          "route": "Normal",
+          "frame": 0,
+          "requiresGpuReplacement": false
+        }
+      ],
+      "effects": [
+        {
+          "ordinal": 0,
+          "artRole": "effect",
+          "x": 95,
+          "y": 97,
+          "z": -2,
+          "alpha": 178,
+          "frame": 0,
+          "blend": "ScreenMore",
+          "priorityAnchorOrdinal": 0
+        }
+      ],
+      "endpoints": [],
+      "freeze": "All",
+      "season": "Winter",
+      "shadows": true,
+      "staticShadows": true,
+      "cotEnabled": false,
+      "cotType": 0,
+      "cotRadius": 80,
+      "pairedDepthOffset": 0,
+      "requiresTrimmedOverlap": false,
+      "requiresUnpromotedKeys": false,
+      "bakeTranslucentAlpha": true
+    },
+    {
+      "id": "r01/ahead/opaque",
+      "bodies": [
+        {
+          "ordinal": 0,
+          "artRole": "body",
+          "x": 95,
+          "y": 97,
+          "z": 0,
+          "priorityOffset": 0,
+          "hue": 2,
+          "alpha": 255,
+          "material": "Opaque",
+          "route": "Normal",
+          "frame": 0,
+          "requiresGpuReplacement": false
+        },
+        {
+          "ordinal": 1,
+          "artRole": "body",
+          "x": 95,
+          "y": 97,
+          "z": 1,
+          "priorityOffset": 1,
+          "hue": 3,
+          "alpha": 255,
+          "material": "Opaque",
+          "route": "Normal",
+          "frame": 0,
+          "requiresGpuReplacement": false
+        }
+      ],
+      "effects": [
+        {
+          "ordinal": 0,
+          "artRole": "effect",
+          "x": 95,
+          "y": 97,
+          "z": -2,
+          "alpha": 255,
+          "frame": 0,
+          "blend": "ScreenMore",
+          "priorityAnchorOrdinal": 0
+        }
+      ],
+      "endpoints": [],
+      "freeze": "All",
+      "season": "Winter",
+      "shadows": true,
+      "staticShadows": true,
+      "cotEnabled": false,
+      "cotType": 0,
+      "cotRadius": 80,
+      "pairedDepthOffset": 0,
+      "requiresTrimmedOverlap": false,
+      "requiresUnpromotedKeys": false,
+      "bakeTranslucentAlpha": true
+    },
+    {
+      "id": "r01/ahead/transparent",
+      "bodies": [
+        {
+          "ordinal": 0,
+          "artRole": "body",
+          "x": 95,
+          "y": 97,
+          "z": 0,
+          "priorityOffset": 0,
+          "hue": 2,
+          "alpha": 255,
+          "material": "Opaque",
+          "route": "Normal",
+          "frame": 0,
+          "requiresGpuReplacement": false
+        },
+        {
+          "ordinal": 1,
+          "artRole": "body",
+          "x": 95,
+          "y": 97,
+          "z": 1,
+          "priorityOffset": 1,
+          "hue": 3,
+          "alpha": 255,
+          "material": "Opaque",
+          "route": "Normal",
+          "frame": 0,
+          "requiresGpuReplacement": false
+        }
+      ],
+      "effects": [
+        {
+          "ordinal": 0,
+          "artRole": "effect",
+          "x": 95,
+          "y": 97,
+          "z": -2,
+          "alpha": 178,
+          "frame": 0,
+          "blend": "ScreenMore",
+          "priorityAnchorOrdinal": 0
+        }
+      ],
+      "endpoints": [],
+      "freeze": "All",
+      "season": "Winter",
+      "shadows": true,
+      "staticShadows": true,
+      "cotEnabled": false,
+      "cotType": 0,
+      "cotRadius": 80,
+      "pairedDepthOffset": 0,
+      "requiresTrimmedOverlap": false,
+      "requiresUnpromotedKeys": false,
+      "bakeTranslucentAlpha": true
+    },
+    {
+      "id": "r01/spectral/opaque",
+      "bodies": [
+        {
+          "ordinal": 0,
+          "artRole": "body",
+          "x": 95,
+          "y": 97,
+          "z": 0,
+          "priorityOffset": 0,
+          "hue": 2,
+          "alpha": 255,
+          "material": "Opaque",
+          "route": "Normal",
+          "frame": 0,
+          "requiresGpuReplacement": false
+        },
+        {
+          "ordinal": 1,
+          "artRole": "body",
+          "x": 95,
+          "y": 97,
+          "z": 0,
+          "priorityOffset": 0,
+          "hue": 16385,
+          "alpha": 255,
+          "material": "Spectral",
+          "route": "Dynamic",
+          "frame": 0,
+          "requiresGpuReplacement": true
+        }
+      ],
+      "effects": [
+        {
+          "ordinal": 0,
+          "artRole": "effect",
+          "x": 95,
+          "y": 97,
+          "z": -2,
+          "alpha": 255,
+          "frame": 0,
+          "blend": "ScreenMore",
+          "priorityAnchorOrdinal": 0
+        }
+      ],
+      "endpoints": [],
+      "freeze": "All",
+      "season": "Winter",
+      "shadows": true,
+      "staticShadows": true,
+      "cotEnabled": false,
+      "cotType": 0,
+      "cotRadius": 80,
+      "pairedDepthOffset": 0,
+      "requiresTrimmedOverlap": false,
+      "requiresUnpromotedKeys": false,
+      "bakeTranslucentAlpha": true
+    },
+    {
+      "id": "r01/spectral/transparent",
+      "bodies": [
+        {
+          "ordinal": 0,
+          "artRole": "body",
+          "x": 95,
+          "y": 97,
+          "z": 0,
+          "priorityOffset": 0,
+          "hue": 2,
+          "alpha": 255,
+          "material": "Opaque",
+          "route": "Normal",
+          "frame": 0,
+          "requiresGpuReplacement": false
+        },
+        {
+          "ordinal": 1,
+          "artRole": "body",
+          "x": 95,
+          "y": 97,
+          "z": 0,
+          "priorityOffset": 0,
+          "hue": 16385,
+          "alpha": 255,
+          "material": "Spectral",
+          "route": "Dynamic",
+          "frame": 0,
+          "requiresGpuReplacement": true
+        }
+      ],
+      "effects": [
+        {
+          "ordinal": 0,
+          "artRole": "effect",
+          "x": 95,
+          "y": 97,
+          "z": -2,
+          "alpha": 178,
+          "frame": 0,
+          "blend": "ScreenMore",
+          "priorityAnchorOrdinal": 0
+        }
+      ],
+      "endpoints": [],
+      "freeze": "All",
+      "season": "Winter",
+      "shadows": true,
+      "staticShadows": true,
+      "cotEnabled": false,
+      "cotType": 0,
+      "cotRadius": 80,
+      "pairedDepthOffset": 0,
+      "requiresTrimmedOverlap": false,
+      "requiresUnpromotedKeys": false,
+      "bakeTranslucentAlpha": true
+    },
+    {
+      "id": "r01/faded/opaque",
+      "bodies": [
+        {
+          "ordinal": 0,
+          "artRole": "body",
+          "x": 95,
+          "y": 97,
+          "z": 0,
+          "priorityOffset": 0,
+          "hue": 2,
+          "alpha": 255,
+          "material": "Opaque",
+          "route": "Normal",
+          "frame": 0,
+          "requiresGpuReplacement": false
+        },
+        {
+          "ordinal": 1,
+          "artRole": "body",
+          "x": 95,
+          "y": 97,
+          "z": 0,
+          "priorityOffset": 0,
+          "hue": 3,
+          "alpha": 178,
+          "material": "Alpha",
+          "route": "Dynamic",
+          "frame": 0,
+          "requiresGpuReplacement": true
+        }
+      ],
+      "effects": [
+        {
+          "ordinal": 0,
+          "artRole": "effect",
+          "x": 95,
+          "y": 97,
+          "z": -2,
+          "alpha": 255,
+          "frame": 0,
+          "blend": "ScreenMore",
+          "priorityAnchorOrdinal": 0
+        }
+      ],
+      "endpoints": [],
+      "freeze": "All",
+      "season": "Winter",
+      "shadows": true,
+      "staticShadows": true,
+      "cotEnabled": false,
+      "cotType": 0,
+      "cotRadius": 80,
+      "pairedDepthOffset": 0,
+      "requiresTrimmedOverlap": false,
+      "requiresUnpromotedKeys": false,
+      "bakeTranslucentAlpha": true
+    },
+    {
+      "id": "r01/faded/transparent",
+      "bodies": [
+        {
+          "ordinal": 0,
+          "artRole": "body",
+          "x": 95,
+          "y": 97,
+          "z": 0,
+          "priorityOffset": 0,
+          "hue": 2,
+          "alpha": 255,
+          "material": "Opaque",
+          "route": "Normal",
+          "frame": 0,
+          "requiresGpuReplacement": false
+        },
+        {
+          "ordinal": 1,
+          "artRole": "body",
+          "x": 95,
+          "y": 97,
+          "z": 0,
+          "priorityOffset": 0,
+          "hue": 3,
+          "alpha": 178,
+          "material": "Alpha",
+          "route": "Dynamic",
+          "frame": 0,
+          "requiresGpuReplacement": true
+        }
+      ],
+      "effects": [
+        {
+          "ordinal": 0,
+          "artRole": "effect",
+          "x": 95,
+          "y": 97,
+          "z": -2,
+          "alpha": 178,
+          "frame": 0,
+          "blend": "ScreenMore",
+          "priorityAnchorOrdinal": 0
+        }
+      ],
+      "endpoints": [],
+      "freeze": "All",
+      "season": "Winter",
+      "shadows": true,
+      "staticShadows": true,
+      "cotEnabled": false,
+      "cotType": 0,
+      "cotRadius": 80,
+      "pairedDepthOffset": 0,
+      "requiresTrimmedOverlap": false,
+      "requiresUnpromotedKeys": false,
+      "bakeTranslucentAlpha": true
+    },
+    {
+      "id": "r01/effects-off/opaque",
+      "bodies": [
+        {
+          "ordinal": 0,
+          "artRole": "body",
+          "x": 95,
+          "y": 97,
+          "z": 0,
+          "priorityOffset": 0,
+          "hue": 2,
+          "alpha": 255,
+          "material": "Opaque",
+          "route": "Normal",
+          "frame": 0,
+          "requiresGpuReplacement": false
+        },
+        {
+          "ordinal": 1,
+          "artRole": "body",
+          "x": 95,
+          "y": 97,
+          "z": 0,
+          "priorityOffset": 0,
+          "hue": 3,
+          "alpha": 255,
+          "material": "Opaque",
+          "route": "Normal",
+          "frame": 0,
+          "requiresGpuReplacement": false
+        }
+      ],
+      "effects": [],
+      "endpoints": [],
+      "freeze": "All",
+      "season": "Winter",
+      "shadows": true,
+      "staticShadows": true,
+      "cotEnabled": false,
+      "cotType": 0,
+      "cotRadius": 80,
+      "pairedDepthOffset": 0,
+      "requiresTrimmedOverlap": false,
+      "requiresUnpromotedKeys": false,
+      "bakeTranslucentAlpha": true
+    },
+    {
+      "id": "r01/effects-off/transparent",
+      "bodies": [
+        {
+          "ordinal": 0,
+          "artRole": "body",
+          "x": 95,
+          "y": 97,
+          "z": 0,
+          "priorityOffset": 0,
+          "hue": 2,
+          "alpha": 255,
+          "material": "Opaque",
+          "route": "Normal",
+          "frame": 0,
+          "requiresGpuReplacement": false
+        },
+        {
+          "ordinal": 1,
+          "artRole": "body",
+          "x": 95,
+          "y": 97,
+          "z": 0,
+          "priorityOffset": 0,
+          "hue": 3,
+          "alpha": 255,
+          "material": "Opaque",
+          "route": "Normal",
+          "frame": 0,
+          "requiresGpuReplacement": false
+        }
+      ],
+      "effects": [],
+      "endpoints": [],
+      "freeze": "All",
+      "season": "Winter",
+      "shadows": true,
+      "staticShadows": true,
+      "cotEnabled": false,
+      "cotType": 0,
+      "cotRadius": 80,
+      "pairedDepthOffset": 0,
+      "requiresTrimmedOverlap": false,
+      "requiresUnpromotedKeys": false,
+      "bakeTranslucentAlpha": true
+    },
+    {
+      "id": "r01/transparent-effect/opaque",
+      "bodies": [
+        {
+          "ordinal": 0,
+          "artRole": "body",
+          "x": 95,
+          "y": 97,
+          "z": 0,
+          "priorityOffset": 0,
+          "hue": 2,
+          "alpha": 255,
+          "material": "Opaque",
+          "route": "Normal",
+          "frame": 0,
+          "requiresGpuReplacement": false
+        },
+        {
+          "ordinal": 1,
+          "artRole": "body",
+          "x": 95,
+          "y": 97,
+          "z": 0,
+          "priorityOffset": 0,
+          "hue": 3,
+          "alpha": 255,
+          "material": "Opaque",
+          "route": "Normal",
+          "frame": 0,
+          "requiresGpuReplacement": false
+        }
+      ],
+      "effects": [
+        {
+          "ordinal": 0,
+          "artRole": "effect",
+          "x": 95,
+          "y": 97,
+          "z": -2,
+          "alpha": 255,
+          "frame": 0,
+          "blend": "ScreenMore",
+          "priorityAnchorOrdinal": 0
+        }
+      ],
+      "endpoints": [],
+      "freeze": "All",
+      "season": "Winter",
+      "shadows": true,
+      "staticShadows": true,
+      "cotEnabled": false,
+      "cotType": 0,
+      "cotRadius": 80,
+      "pairedDepthOffset": 0,
+      "requiresTrimmedOverlap": false,
+      "requiresUnpromotedKeys": false,
+      "bakeTranslucentAlpha": true
+    },
+    {
+      "id": "r01/transparent-effect/transparent",
+      "bodies": [
+        {
+          "ordinal": 0,
+          "artRole": "body",
+          "x": 95,
+          "y": 97,
+          "z": 0,
+          "priorityOffset": 0,
+          "hue": 2,
+          "alpha": 255,
+          "material": "Opaque",
+          "route": "Normal",
+          "frame": 0,
+          "requiresGpuReplacement": false
+        },
+        {
+          "ordinal": 1,
+          "artRole": "body",
+          "x": 95,
+          "y": 97,
+          "z": 0,
+          "priorityOffset": 0,
+          "hue": 3,
+          "alpha": 255,
+          "material": "Opaque",
+          "route": "Normal",
+          "frame": 0,
+          "requiresGpuReplacement": false
+        }
+      ],
+      "effects": [
+        {
+          "ordinal": 0,
+          "artRole": "effect",
+          "x": 95,
+          "y": 97,
+          "z": -2,
+          "alpha": 178,
+          "frame": 0,
+          "blend": "ScreenMore",
+          "priorityAnchorOrdinal": 0
+        }
+      ],
+      "endpoints": [],
+      "freeze": "All",
+      "season": "Winter",
+      "shadows": true,
+      "staticShadows": true,
+      "cotEnabled": false,
+      "cotType": 0,
+      "cotRadius": 80,
+      "pairedDepthOffset": 0,
+      "requiresTrimmedOverlap": false,
+      "requiresUnpromotedKeys": false,
+      "bakeTranslucentAlpha": true
+    },
+    {
+      "id": "r01/shadow-clamp-low/opaque",
+      "bodies": [
+        {
+          "ordinal": 0,
+          "artRole": "body",
+          "x": 95,
+          "y": 97,
+          "z": 0,
+          "priorityOffset": 0,
+          "hue": 2,
+          "alpha": 255,
+          "material": "Opaque",
+          "route": "Normal",
+          "frame": 0,
+          "requiresGpuReplacement": false
+        },
+        {
+          "ordinal": 1,
+          "artRole": "body",
+          "x": 95,
+          "y": 97,
+          "z": 0,
+          "priorityOffset": 0,
+          "hue": 3,
+          "alpha": 255,
+          "material": "Opaque",
+          "route": "Normal",
+          "frame": 0,
+          "requiresGpuReplacement": false
+        }
+      ],
+      "effects": [
+        {
+          "ordinal": 0,
+          "artRole": "effect",
+          "x": 95,
+          "y": 97,
+          "z": -2,
+          "alpha": 255,
+          "frame": 0,
+          "blend": "ScreenMore",
+          "priorityAnchorOrdinal": 0
+        }
+      ],
+      "endpoints": [
+        {
+          "evidenceId": "r01/shadow-clamp-low/opaque/gpu-endpoint",
+          "windowDepth": 1,
+          "gpuOnly": true,
+          "requiresOpaqueDepthWrite": true,
+          "requiresSharedBodyShadowMask": true
+        }
+      ],
+      "freeze": "All",
+      "season": "Winter",
+      "shadows": true,
+      "staticShadows": true,
+      "cotEnabled": false,
+      "cotType": 0,
+      "cotRadius": 80,
+      "pairedDepthOffset": 0,
+      "requiresTrimmedOverlap": false,
+      "requiresUnpromotedKeys": false,
+      "bakeTranslucentAlpha": true
+    },
+    {
+      "id": "r01/shadow-clamp-low/transparent",
+      "bodies": [
+        {
+          "ordinal": 0,
+          "artRole": "body",
+          "x": 95,
+          "y": 97,
+          "z": 0,
+          "priorityOffset": 0,
+          "hue": 2,
+          "alpha": 255,
+          "material": "Opaque",
+          "route": "Normal",
+          "frame": 0,
+          "requiresGpuReplacement": false
+        },
+        {
+          "ordinal": 1,
+          "artRole": "body",
+          "x": 95,
+          "y": 97,
+          "z": 0,
+          "priorityOffset": 0,
+          "hue": 3,
+          "alpha": 255,
+          "material": "Opaque",
+          "route": "Normal",
+          "frame": 0,
+          "requiresGpuReplacement": false
+        }
+      ],
+      "effects": [
+        {
+          "ordinal": 0,
+          "artRole": "effect",
+          "x": 95,
+          "y": 97,
+          "z": -2,
+          "alpha": 178,
+          "frame": 0,
+          "blend": "ScreenMore",
+          "priorityAnchorOrdinal": 0
+        }
+      ],
+      "endpoints": [
+        {
+          "evidenceId": "r01/shadow-clamp-low/transparent/gpu-endpoint",
+          "windowDepth": 1,
+          "gpuOnly": true,
+          "requiresOpaqueDepthWrite": true,
+          "requiresSharedBodyShadowMask": true
+        }
+      ],
+      "freeze": "All",
+      "season": "Winter",
+      "shadows": true,
+      "staticShadows": true,
+      "cotEnabled": false,
+      "cotType": 0,
+      "cotRadius": 80,
+      "pairedDepthOffset": 0,
+      "requiresTrimmedOverlap": false,
+      "requiresUnpromotedKeys": false,
+      "bakeTranslucentAlpha": true
+    },
+    {
+      "id": "r01/shadow-clamp-high/opaque",
+      "bodies": [
+        {
+          "ordinal": 0,
+          "artRole": "body",
+          "x": 95,
+          "y": 97,
+          "z": 0,
+          "priorityOffset": 0,
+          "hue": 2,
+          "alpha": 255,
+          "material": "Opaque",
+          "route": "Normal",
+          "frame": 0,
+          "requiresGpuReplacement": false
+        },
+        {
+          "ordinal": 1,
+          "artRole": "body",
+          "x": 95,
+          "y": 97,
+          "z": 0,
+          "priorityOffset": 0,
+          "hue": 3,
+          "alpha": 255,
+          "material": "Opaque",
+          "route": "Normal",
+          "frame": 0,
+          "requiresGpuReplacement": false
+        }
+      ],
+      "effects": [
+        {
+          "ordinal": 0,
+          "artRole": "effect",
+          "x": 95,
+          "y": 97,
+          "z": -2,
+          "alpha": 255,
+          "frame": 0,
+          "blend": "ScreenMore",
+          "priorityAnchorOrdinal": 0
+        }
+      ],
+      "endpoints": [
+        {
+          "evidenceId": "r01/shadow-clamp-high/opaque/gpu-endpoint",
+          "windowDepth": 0,
+          "gpuOnly": true,
+          "requiresOpaqueDepthWrite": true,
+          "requiresSharedBodyShadowMask": true
+        }
+      ],
+      "freeze": "All",
+      "season": "Winter",
+      "shadows": true,
+      "staticShadows": true,
+      "cotEnabled": false,
+      "cotType": 0,
+      "cotRadius": 80,
+      "pairedDepthOffset": 0,
+      "requiresTrimmedOverlap": false,
+      "requiresUnpromotedKeys": false,
+      "bakeTranslucentAlpha": true
+    },
+    {
+      "id": "r01/shadow-clamp-high/transparent",
+      "bodies": [
+        {
+          "ordinal": 0,
+          "artRole": "body",
+          "x": 95,
+          "y": 97,
+          "z": 0,
+          "priorityOffset": 0,
+          "hue": 2,
+          "alpha": 255,
+          "material": "Opaque",
+          "route": "Normal",
+          "frame": 0,
+          "requiresGpuReplacement": false
+        },
+        {
+          "ordinal": 1,
+          "artRole": "body",
+          "x": 95,
+          "y": 97,
+          "z": 0,
+          "priorityOffset": 0,
+          "hue": 3,
+          "alpha": 255,
+          "material": "Opaque",
+          "route": "Normal",
+          "frame": 0,
+          "requiresGpuReplacement": false
+        }
+      ],
+      "effects": [
+        {
+          "ordinal": 0,
+          "artRole": "effect",
+          "x": 95,
+          "y": 97,
+          "z": -2,
+          "alpha": 178,
+          "frame": 0,
+          "blend": "ScreenMore",
+          "priorityAnchorOrdinal": 0
+        }
+      ],
+      "endpoints": [
+        {
+          "evidenceId": "r01/shadow-clamp-high/transparent/gpu-endpoint",
+          "windowDepth": 0,
+          "gpuOnly": true,
+          "requiresOpaqueDepthWrite": true,
+          "requiresSharedBodyShadowMask": true
+        }
+      ],
+      "freeze": "All",
+      "season": "Winter",
+      "shadows": true,
+      "staticShadows": true,
+      "cotEnabled": false,
+      "cotType": 0,
+      "cotRadius": 80,
+      "pairedDepthOffset": 0,
+      "requiresTrimmedOverlap": false,
+      "requiresUnpromotedKeys": false,
+      "bakeTranslucentAlpha": true
+    },
+    {
+      "id": "r01/cot-opaque/opaque",
+      "bodies": [
+        {
+          "ordinal": 0,
+          "artRole": "body",
+          "x": 95,
+          "y": 97,
+          "z": 0,
+          "priorityOffset": 0,
+          "hue": 2,
+          "alpha": 255,
+          "material": "Opaque",
+          "route": "Normal",
+          "frame": 0,
+          "requiresGpuReplacement": false
+        },
+        {
+          "ordinal": 1,
+          "artRole": "body",
+          "x": 95,
+          "y": 97,
+          "z": 0,
+          "priorityOffset": 0,
+          "hue": 3,
+          "alpha": 255,
+          "material": "Opaque",
+          "route": "Normal",
+          "frame": 0,
+          "requiresGpuReplacement": false
+        }
+      ],
+      "effects": [
+        {
+          "ordinal": 0,
+          "artRole": "effect",
+          "x": 95,
+          "y": 97,
+          "z": -2,
+          "alpha": 255,
+          "frame": 0,
+          "blend": "ScreenMore",
+          "priorityAnchorOrdinal": 0
+        }
+      ],
+      "endpoints": [],
+      "freeze": "All",
+      "season": "Winter",
+      "shadows": true,
+      "staticShadows": true,
+      "cotEnabled": true,
+      "cotType": 0,
+      "cotRadius": 8,
+      "pairedDepthOffset": 0,
+      "requiresTrimmedOverlap": false,
+      "requiresUnpromotedKeys": false,
+      "bakeTranslucentAlpha": true
+    },
+    {
+      "id": "r01/cot-opaque/transparent",
+      "bodies": [
+        {
+          "ordinal": 0,
+          "artRole": "body",
+          "x": 95,
+          "y": 97,
+          "z": 0,
+          "priorityOffset": 0,
+          "hue": 2,
+          "alpha": 255,
+          "material": "Opaque",
+          "route": "Normal",
+          "frame": 0,
+          "requiresGpuReplacement": false
+        },
+        {
+          "ordinal": 1,
+          "artRole": "body",
+          "x": 95,
+          "y": 97,
+          "z": 0,
+          "priorityOffset": 0,
+          "hue": 3,
+          "alpha": 255,
+          "material": "Opaque",
+          "route": "Normal",
+          "frame": 0,
+          "requiresGpuReplacement": false
+        }
+      ],
+      "effects": [
+        {
+          "ordinal": 0,
+          "artRole": "effect",
+          "x": 95,
+          "y": 97,
+          "z": -2,
+          "alpha": 178,
+          "frame": 0,
+          "blend": "ScreenMore",
+          "priorityAnchorOrdinal": 0
+        }
+      ],
+      "endpoints": [],
+      "freeze": "All",
+      "season": "Winter",
+      "shadows": true,
+      "staticShadows": true,
+      "cotEnabled": true,
+      "cotType": 0,
+      "cotRadius": 8,
+      "pairedDepthOffset": 0,
+      "requiresTrimmedOverlap": false,
+      "requiresUnpromotedKeys": false,
+      "bakeTranslucentAlpha": true
+    },
+    {
+      "id": "r01/cot-hole/opaque",
+      "bodies": [
+        {
+          "ordinal": 0,
+          "artRole": "body",
+          "x": 95,
+          "y": 97,
+          "z": 0,
+          "priorityOffset": 0,
+          "hue": 2,
+          "alpha": 255,
+          "material": "Opaque",
+          "route": "Normal",
+          "frame": 0,
+          "requiresGpuReplacement": false
+        },
+        {
+          "ordinal": 1,
+          "artRole": "body",
+          "x": 95,
+          "y": 97,
+          "z": 0,
+          "priorityOffset": 0,
+          "hue": 3,
+          "alpha": 255,
+          "material": "Opaque",
+          "route": "Normal",
+          "frame": 0,
+          "requiresGpuReplacement": false
+        }
+      ],
+      "effects": [
+        {
+          "ordinal": 0,
+          "artRole": "effect",
+          "x": 95,
+          "y": 97,
+          "z": -2,
+          "alpha": 255,
+          "frame": 0,
+          "blend": "ScreenMore",
+          "priorityAnchorOrdinal": 0
+        }
+      ],
+      "endpoints": [],
+      "freeze": "All",
+      "season": "Winter",
+      "shadows": true,
+      "staticShadows": true,
+      "cotEnabled": true,
+      "cotType": 0,
+      "cotRadius": 400,
+      "pairedDepthOffset": 0,
+      "requiresTrimmedOverlap": false,
+      "requiresUnpromotedKeys": false,
+      "bakeTranslucentAlpha": true
+    },
+    {
+      "id": "r01/cot-hole/transparent",
+      "bodies": [
+        {
+          "ordinal": 0,
+          "artRole": "body",
+          "x": 95,
+          "y": 97,
+          "z": 0,
+          "priorityOffset": 0,
+          "hue": 2,
+          "alpha": 255,
+          "material": "Opaque",
+          "route": "Normal",
+          "frame": 0,
+          "requiresGpuReplacement": false
+        },
+        {
+          "ordinal": 1,
+          "artRole": "body",
+          "x": 95,
+          "y": 97,
+          "z": 0,
+          "priorityOffset": 0,
+          "hue": 3,
+          "alpha": 255,
+          "material": "Opaque",
+          "route": "Normal",
+          "frame": 0,
+          "requiresGpuReplacement": false
+        }
+      ],
+      "effects": [
+        {
+          "ordinal": 0,
+          "artRole": "effect",
+          "x": 95,
+          "y": 97,
+          "z": -2,
+          "alpha": 178,
+          "frame": 0,
+          "blend": "ScreenMore",
+          "priorityAnchorOrdinal": 0
+        }
+      ],
+      "endpoints": [],
+      "freeze": "All",
+      "season": "Winter",
+      "shadows": true,
+      "staticShadows": true,
+      "cotEnabled": true,
+      "cotType": 0,
+      "cotRadius": 400,
+      "pairedDepthOffset": 0,
+      "requiresTrimmedOverlap": false,
+      "requiresUnpromotedKeys": false,
+      "bakeTranslucentAlpha": true
+    },
+    {
+      "id": "r01/cot-faded-ring/opaque",
+      "bodies": [
+        {
+          "ordinal": 0,
+          "artRole": "body",
+          "x": 95,
+          "y": 97,
+          "z": 0,
+          "priorityOffset": 0,
+          "hue": 2,
+          "alpha": 255,
+          "material": "Opaque",
+          "route": "Normal",
+          "frame": 0,
+          "requiresGpuReplacement": false
+        },
+        {
+          "ordinal": 1,
+          "artRole": "body",
+          "x": 95,
+          "y": 97,
+          "z": 0,
+          "priorityOffset": 0,
+          "hue": 3,
+          "alpha": 255,
+          "material": "Opaque",
+          "route": "Normal",
+          "frame": 0,
+          "requiresGpuReplacement": false
+        }
+      ],
+      "effects": [
+        {
+          "ordinal": 0,
+          "artRole": "effect",
+          "x": 95,
+          "y": 97,
+          "z": -2,
+          "alpha": 255,
+          "frame": 0,
+          "blend": "ScreenMore",
+          "priorityAnchorOrdinal": 0
+        }
+      ],
+      "endpoints": [],
+      "freeze": "All",
+      "season": "Winter",
+      "shadows": true,
+      "staticShadows": true,
+      "cotEnabled": true,
+      "cotType": 0,
+      "cotRadius": 80,
+      "pairedDepthOffset": 0,
+      "requiresTrimmedOverlap": false,
+      "requiresUnpromotedKeys": false,
+      "bakeTranslucentAlpha": true
+    },
+    {
+      "id": "r01/cot-faded-ring/transparent",
+      "bodies": [
+        {
+          "ordinal": 0,
+          "artRole": "body",
+          "x": 95,
+          "y": 97,
+          "z": 0,
+          "priorityOffset": 0,
+          "hue": 2,
+          "alpha": 255,
+          "material": "Opaque",
+          "route": "Normal",
+          "frame": 0,
+          "requiresGpuReplacement": false
+        },
+        {
+          "ordinal": 1,
+          "artRole": "body",
+          "x": 95,
+          "y": 97,
+          "z": 0,
+          "priorityOffset": 0,
+          "hue": 3,
+          "alpha": 255,
+          "material": "Opaque",
+          "route": "Normal",
+          "frame": 0,
+          "requiresGpuReplacement": false
+        }
+      ],
+      "effects": [
+        {
+          "ordinal": 0,
+          "artRole": "effect",
+          "x": 95,
+          "y": 97,
+          "z": -2,
+          "alpha": 178,
+          "frame": 0,
+          "blend": "ScreenMore",
+          "priorityAnchorOrdinal": 0
+        }
+      ],
+      "endpoints": [],
+      "freeze": "All",
+      "season": "Winter",
+      "shadows": true,
+      "staticShadows": true,
+      "cotEnabled": true,
+      "cotType": 0,
+      "cotRadius": 80,
+      "pairedDepthOffset": 0,
+      "requiresTrimmedOverlap": false,
+      "requiresUnpromotedKeys": false,
+      "bakeTranslucentAlpha": true
+    },
+    {
+      "id": "r01/strict-meshed/opaque",
+      "bodies": [
+        {
+          "ordinal": 0,
+          "artRole": "body",
+          "x": 95,
+          "y": 97,
+          "z": 0,
+          "priorityOffset": 0,
+          "hue": 2,
+          "alpha": 255,
+          "material": "Opaque",
+          "route": "StrictMesh",
+          "frame": 0,
+          "requiresGpuReplacement": false
+        },
+        {
+          "ordinal": 1,
+          "artRole": "body",
+          "x": 95,
+          "y": 97,
+          "z": 0,
+          "priorityOffset": 0,
+          "hue": 3,
+          "alpha": 255,
+          "material": "Opaque",
+          "route": "StrictMesh",
+          "frame": 0,
+          "requiresGpuReplacement": false
+        }
+      ],
+      "effects": [
+        {
+          "ordinal": 0,
+          "artRole": "effect",
+          "x": 95,
+          "y": 97,
+          "z": -2,
+          "alpha": 255,
+          "frame": 0,
+          "blend": "ScreenMore",
+          "priorityAnchorOrdinal": 0
+        }
+      ],
+      "endpoints": [],
+      "freeze": "All",
+      "season": "Winter",
+      "shadows": true,
+      "staticShadows": true,
+      "cotEnabled": false,
+      "cotType": 0,
+      "cotRadius": 80,
+      "pairedDepthOffset": 0,
+      "requiresTrimmedOverlap": false,
+      "requiresUnpromotedKeys": false,
+      "bakeTranslucentAlpha": true
+    },
+    {
+      "id": "r01/strict-meshed/transparent",
+      "bodies": [
+        {
+          "ordinal": 0,
+          "artRole": "body",
+          "x": 95,
+          "y": 97,
+          "z": 0,
+          "priorityOffset": 0,
+          "hue": 2,
+          "alpha": 255,
+          "material": "Opaque",
+          "route": "StrictMesh",
+          "frame": 0,
+          "requiresGpuReplacement": false
+        },
+        {
+          "ordinal": 1,
+          "artRole": "body",
+          "x": 95,
+          "y": 97,
+          "z": 0,
+          "priorityOffset": 0,
+          "hue": 3,
+          "alpha": 255,
+          "material": "Opaque",
+          "route": "StrictMesh",
+          "frame": 0,
+          "requiresGpuReplacement": false
+        }
+      ],
+      "effects": [
+        {
+          "ordinal": 0,
+          "artRole": "effect",
+          "x": 95,
+          "y": 97,
+          "z": -2,
+          "alpha": 178,
+          "frame": 0,
+          "blend": "ScreenMore",
+          "priorityAnchorOrdinal": 0
+        }
+      ],
+      "endpoints": [],
+      "freeze": "All",
+      "season": "Winter",
+      "shadows": true,
+      "staticShadows": true,
+      "cotEnabled": false,
+      "cotType": 0,
+      "cotRadius": 80,
+      "pairedDepthOffset": 0,
+      "requiresTrimmedOverlap": false,
+      "requiresUnpromotedKeys": false,
+      "bakeTranslucentAlpha": true
+    },
+    {
+      "id": "r01/baked-alpha/opaque",
+      "bodies": [
+        {
+          "ordinal": 0,
+          "artRole": "body",
+          "x": 95,
+          "y": 97,
+          "z": 0,
+          "priorityOffset": 0,
+          "hue": 2,
+          "alpha": 255,
+          "material": "Alpha",
+          "route": "BakedAlpha",
+          "frame": 0,
+          "requiresGpuReplacement": false
+        },
+        {
+          "ordinal": 1,
+          "artRole": "body",
+          "x": 95,
+          "y": 97,
+          "z": 0,
+          "priorityOffset": 0,
+          "hue": 3,
+          "alpha": 178,
+          "material": "Alpha",
+          "route": "BakedAlpha",
+          "frame": 0,
+          "requiresGpuReplacement": false
+        }
+      ],
+      "effects": [
+        {
+          "ordinal": 0,
+          "artRole": "effect",
+          "x": 95,
+          "y": 97,
+          "z": -2,
+          "alpha": 255,
+          "frame": 0,
+          "blend": "ScreenMore",
+          "priorityAnchorOrdinal": 0
+        }
+      ],
+      "endpoints": [],
+      "freeze": "All",
+      "season": "Winter",
+      "shadows": true,
+      "staticShadows": true,
+      "cotEnabled": false,
+      "cotType": 0,
+      "cotRadius": 80,
+      "pairedDepthOffset": 0,
+      "requiresTrimmedOverlap": false,
+      "requiresUnpromotedKeys": false,
+      "bakeTranslucentAlpha": true
+    },
+    {
+      "id": "r01/baked-alpha/transparent",
+      "bodies": [
+        {
+          "ordinal": 0,
+          "artRole": "body",
+          "x": 95,
+          "y": 97,
+          "z": 0,
+          "priorityOffset": 0,
+          "hue": 2,
+          "alpha": 255,
+          "material": "Alpha",
+          "route": "BakedAlpha",
+          "frame": 0,
+          "requiresGpuReplacement": false
+        },
+        {
+          "ordinal": 1,
+          "artRole": "body",
+          "x": 95,
+          "y": 97,
+          "z": 0,
+          "priorityOffset": 0,
+          "hue": 3,
+          "alpha": 178,
+          "material": "Alpha",
+          "route": "BakedAlpha",
+          "frame": 0,
+          "requiresGpuReplacement": false
+        }
+      ],
+      "effects": [
+        {
+          "ordinal": 0,
+          "artRole": "effect",
+          "x": 95,
+          "y": 97,
+          "z": -2,
+          "alpha": 178,
+          "frame": 0,
+          "blend": "ScreenMore",
+          "priorityAnchorOrdinal": 0
+        }
+      ],
+      "endpoints": [],
+      "freeze": "All",
+      "season": "Winter",
+      "shadows": true,
+      "staticShadows": true,
+      "cotEnabled": false,
+      "cotType": 0,
+      "cotRadius": 80,
+      "pairedDepthOffset": 0,
+      "requiresTrimmedOverlap": false,
+      "requiresUnpromotedKeys": false,
+      "bakeTranslucentAlpha": true
+    }
+  ]
+}

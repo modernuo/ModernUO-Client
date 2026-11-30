@@ -147,9 +147,9 @@ namespace MUOC.Game.GameObjects
              * |_____|_____|
              */
             sbyte zTop = z;
-            sbyte zRight = map.GetTileZ(x + 1, y);
-            sbyte zLeft = map.GetTileZ(x, y + 1);
-            sbyte zBottom = map.GetTileZ(x + 1, y + 1);
+            sbyte zRight = map.SamplePackTerrainZ(x + 1, y);
+            sbyte zLeft = map.SamplePackTerrainZ(x, y + 1);
+            sbyte zBottom = map.SamplePackTerrainZ(x + 1, y + 1);
 
             YOffsets.Top = zTop * 4;
             YOffsets.Right = zRight * 4;
@@ -178,17 +178,17 @@ namespace MUOC.Game.GameObjects
              * |     | t13 | t23 |     |
              * |_____|_____|_____|_____|
              */
-            sbyte t10 = map.GetTileZ(x, y - 1);
-            sbyte t20 = map.GetTileZ(x + 1, y - 1);
-            sbyte t01 = map.GetTileZ(x - 1, y);
+            sbyte t10 = map.SamplePackTerrainZ(x, y - 1);
+            sbyte t20 = map.SamplePackTerrainZ(x + 1, y - 1);
+            sbyte t01 = map.SamplePackTerrainZ(x - 1, y);
             sbyte t21 = zRight;
-            sbyte t31 = map.GetTileZ(x + 2, y);
-            sbyte t02 = map.GetTileZ(x - 1, y + 1);
+            sbyte t31 = map.SamplePackTerrainZ(x + 2, y);
+            sbyte t02 = map.SamplePackTerrainZ(x - 1, y + 1);
             sbyte t12 = zLeft;
             sbyte t22 = zBottom;
-            sbyte t32 = map.GetTileZ(x + 2, y + 1);
-            sbyte t13 = map.GetTileZ(x, y + 2);
-            sbyte t23 = map.GetTileZ(x + 1, y + 2);
+            sbyte t32 = map.SamplePackTerrainZ(x + 2, y + 1);
+            sbyte t13 = map.SamplePackTerrainZ(x, y + 2);
+            sbyte t23 = map.SamplePackTerrainZ(x + 1, y + 2);
 
 
             IsStretched |= CalculateNormal(z, t10, t21, t12, t01, out NormalTop);

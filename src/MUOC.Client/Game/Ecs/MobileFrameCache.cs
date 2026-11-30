@@ -13,7 +13,7 @@ namespace MUOC.Game
     /// <summary>
     /// W5: what one mobile's <see cref="MobileAnimationSystem"/> selection and
     /// <see cref="MobileSpriteExtract"/> emission produced, reused while their inputs stay the same. Most mobiles change
-    /// animation frame every 80â€“100 ms, so at hundreds of frames per second nearly every frame repeats the last one.
+    /// animation frame every 80–100 ms, so at hundreds of frames per second nearly every frame repeats the last one.
     /// <list type="bullet">
     /// <item><b>Selection</b> is a function of the sampled state (<see cref="SelectKey"/>): flags, body, server action,
     /// facing, frame, the equipment version and, for the seat lookup, the tile (position, the chunk's content version,
@@ -125,6 +125,10 @@ namespace MUOC.Game
         // Picking follows the backend that actually drew, including replay of an older held look.
         public void ActivatePosePick(bool legacy)
         {
+#if MUOC_DEVTOOLS
+            if (MUOC.Utility.ReplayClockSource.Active)
+                ReplayPresentedLook = legacy ? ReplayLegacyLook : ReplayEmitLook;
+#endif
             ref readonly var look = ref (legacy ? ref LegacyPosePick : ref EmitPosePick);
             PosePickRecords = look.Records ?? Array.Empty<DynamicSprite>();
             PosePickOwner = look.Owner;
@@ -158,6 +162,9 @@ namespace MUOC.Game
         /// <summary>MUOC_LOOK_PREFETCH_CHECK: the Gpu recording was made with animation pages missing (1: a complete look
         /// existed before; 2: first sight); 0 once they are all resident.</summary>
         public byte EmitIncomplete;
+#if MUOC_DEVTOOLS
+        internal Replay.ReplayHash ReplayEmitLook, ReplayLegacyLook, ReplayPresentedLook;
+#endif
 
 #if MUOC_DEVTOOLS
         /// <summary>MUOC_LOOK_PREFETCH_CHECK: the frame (LookPrefetch.DrawSeq) of this mobile's last draw, and whether that
@@ -248,7 +255,7 @@ namespace MUOC.Game
         // arrays it grew to, instead of a new cache and its arrays per mobile (~0.3-0.5 MB per 15 s of walking through a crowd).
         // At most MAX_POOLED caches are kept, so about 32 * 2 KB per client.
         private const int MAX_POOLED = 32;
-        private static readonly System.Collections.Generic.Stack<MobileFrameCache> _pool = new System.Collections.Generic.Stack<MobileFrameCache>();
+        private static System.Collections.Generic.Stack<MobileFrameCache> _pool = new System.Collections.Generic.Stack<MobileFrameCache>();
 
         /// <summary>Stats line ([objpools]): caches pooled now, rents that allocated, returns left out (pool full).</summary>
         public static int PoolCount => _pool.Count;
@@ -351,6 +358,13 @@ namespace MUOC.Game
 #if MUOC_DEVTOOLS
             CheckDrawSeq = 0;
             CheckDrawComplete = false;
+            if (MUOC.Utility.ReplayClockSource.Active)
+            {
+                HoldCapped = EverComplete = FirstSightCapped = false;
+                FirstSightSince = 0;
+                CheckDrawHeld = false;
+                ReplayEmitLook = ReplayLegacyLook = ReplayPresentedLook = default;
+            }
 #endif
             Pack = null;
             EmitPoseOwner = LegacyPoseOwner = PosePickOwner = null;

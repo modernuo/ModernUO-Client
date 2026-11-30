@@ -97,6 +97,14 @@ namespace MUOC.Network
         public NetStatistics Statistics { get; }
         public EncryptionHelper? Encryption { get; private set; }
         public PacketsTable PacketsTable { get; private set; }
+#if MUOC_DEVTOOLS
+        internal PacketsTable SetReplayPacketTable(PacketsTable table)
+        {
+            var previous = PacketsTable;
+            PacketsTable = table;
+            return previous;
+        }
+#endif
 
         public uint LocalIP
         {
@@ -281,6 +289,9 @@ namespace MUOC.Network
 
         public void Connect(string ip, ushort port)
         {
+#if MUOC_DEVTOOLS
+            Replay.ReplayOfflineHost.Active?.BlockExternal("connect");
+#endif
             DisconnectReason = null;
             ResetProtocolState();
             ResetStatistics();
@@ -313,6 +324,9 @@ namespace MUOC.Network
 
         public void Disconnect()
         {
+#if MUOC_DEVTOOLS
+            if (Replay.ReplayOfflineHost.Active != null) return;
+#endif
 #if MUOC_DEVTOOLS
             if (Harness.NetCapture.On) Harness.NetCapture.Disconnect();
 #endif
@@ -449,6 +463,7 @@ namespace MUOC.Network
         private void EnqueueLocked(Span<byte> message, bool skipEncryption)
         {
 #if MUOC_DEVTOOLS
+            if (Replay.ReplayCaptureScope.On) Replay.ReplayCaptureScope.Outgoing(message, Uo.Replay.ReplayOutgoingDisposition.Enqueued);
             if (Diagnostics.On)
             {
                 _diagQueued += message.Length;
@@ -474,6 +489,9 @@ namespace MUOC.Network
             {
                 if (!EnqueueRingLocked(message))
                 {
+#if MUOC_DEVTOOLS
+                    if (Replay.ReplayCaptureScope.On) Replay.ReplayCaptureScope.Abort();
+#endif
                     return;
                 }
             }
@@ -732,12 +750,18 @@ namespace MUOC.Network
                 if (_recvRing != null)
                 {
                     decoded = DecodeIntoRing(span);
+#if MUOC_DEVTOOLS
+                    if (Replay.ReplayCaptureScope.On) Replay.ReplayCaptureScope.Received(decoded);
+#endif
 
                     return decoded >= 0;
                 }
 
                 data = DecompressBuffer(segment);
                 decoded = data.Count;
+#if MUOC_DEVTOOLS
+                if (Replay.ReplayCaptureScope.On) Replay.ReplayCaptureScope.Received(decoded);
+#endif
 
                 return true;
             }
@@ -771,6 +795,9 @@ namespace MUOC.Network
 
         public void Flush()
         {
+#if MUOC_DEVTOOLS
+            if (Replay.ReplayOfflineHost.Active != null) return;
+#endif
             ProcessSend();
             ProcessSendExhausted();
 
@@ -782,6 +809,13 @@ namespace MUOC.Network
 
         public void Send(Span<byte> message, bool skipEncryption = false)
         {
+#if MUOC_DEVTOOLS
+            if (Replay.ReplayOfflineHost.Active is { } offline)
+            {
+                offline.Effects.Send(message);
+                return;
+            }
+#endif
             // The connection this send belongs to, taken first, before the connection check (see _sendLock), so a sender
             // paused anywhere up to the lock cannot adopt a replacement connection.
             var epoch = Volatile.Read(ref _sendEpoch);

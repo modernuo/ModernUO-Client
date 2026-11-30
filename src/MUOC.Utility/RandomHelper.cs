@@ -3,6 +3,9 @@
 // Copyright (c) 2026, ModernUO Development Team
 
 using System;
+#if MUOC_DEVTOOLS
+using System.Buffers.Binary;
+#endif
 
 namespace MUOC.Utility
 {
@@ -23,6 +26,11 @@ namespace MUOC.Utility
         {
             internal ulong S0, S1, S2, S3;
 
+            public State(ulong s0, ulong s1, ulong s2, ulong s3)
+            {
+                S0 = s0; S1 = s1; S2 = s2; S3 = s3;
+            }
+
             public readonly bool Equals(State other) => S0 == other.S0 && S1 == other.S1 && S2 == other.S2 && S3 == other.S3;
             public override readonly bool Equals(object obj) => obj is State s && Equals(s);
             public override readonly int GetHashCode() => HashCode.Combine(S0, S1, S2, S3);
@@ -37,6 +45,9 @@ namespace MUOC.Utility
         {
             get
             {
+#if MUOC_DEVTOOLS
+                if (ReplayClockSource.Active) ReplayClockSource.RequireThread();
+#endif
                 ref State s = ref _state;
 
                 if ((s.S0 | s.S1 | s.S2 | s.S3) == 0)
@@ -70,6 +81,29 @@ namespace MUOC.Utility
         /// <summary>Puts the calling thread's generator back to <paramref name="state"/> (from <see cref="Save"/> on this
         /// thread).</summary>
         public static void Restore(in State state) => Current = state;
+
+#if MUOC_DEVTOOLS
+        // The replay wire state is four explicit LE words, independent of struct layout and runtime seeding.
+        public static void ExportState(Span<byte> destination)
+        {
+            if (destination.Length != 32) throw new ArgumentException("RNG state requires 32 bytes", nameof(destination));
+            ref State state = ref Current;
+            BinaryPrimitives.WriteUInt64LittleEndian(destination, state.S0);
+            BinaryPrimitives.WriteUInt64LittleEndian(destination[8..], state.S1);
+            BinaryPrimitives.WriteUInt64LittleEndian(destination[16..], state.S2);
+            BinaryPrimitives.WriteUInt64LittleEndian(destination[24..], state.S3);
+        }
+
+        public static void ImportState(ReadOnlySpan<byte> source)
+        {
+            if (source.Length != 32) throw new ArgumentException("RNG state requires 32 bytes", nameof(source));
+            var state = new State(BinaryPrimitives.ReadUInt64LittleEndian(source), BinaryPrimitives.ReadUInt64LittleEndian(source[8..]),
+                BinaryPrimitives.ReadUInt64LittleEndian(source[16..]), BinaryPrimitives.ReadUInt64LittleEndian(source[24..]));
+            if ((state.S0 | state.S1 | state.S2 | state.S3) == 0) throw new ArgumentException("Zero RNG state", nameof(source));
+            if (ReplayClockSource.Active) ReplayClockSource.RequireThread();
+            _state = state;
+        }
+#endif
 
         private static ulong NextUInt64()
         {

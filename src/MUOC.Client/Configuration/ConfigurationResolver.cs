@@ -17,6 +17,9 @@ namespace MUOC.Configuration
     {
         public static T Load<T>(string file, JsonTypeInfo<T> ctx) where T : class
         {
+#if MUOC_DEVTOOLS
+            Replay.ReplayOfflineHost.Active?.BlockExternal("configuration load");
+#endif
             if (!File.Exists(file))
             {
                 Log.Warn(file + " not found.");
@@ -48,6 +51,13 @@ namespace MUOC.Configuration
 
         public static void Save<T>(T obj, string file, JsonTypeInfo<T> ctx) where T : class
         {
+#if MUOC_DEVTOOLS
+            if (Replay.ReplayOfflineHost.Active is { } offline)
+            {
+                offline.Effects.Persist();
+                return;
+            }
+#endif
             // Written to a temp file and renamed over the target, so concurrent instances (and a reader) never see a partial file.
             // Two instances saving the same file is last-writer-wins. The catch covers a rename that still fails after retries.
             try

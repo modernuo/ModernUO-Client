@@ -97,6 +97,10 @@ namespace MUOC.Game.Map
         /// <summary>WorldWriter.PlaceInContainer: <paramref name="item"/> went into <paramref name="container"/>.</summary>
         public static void RequestContained(Item item, Entity container)
         {
+#if MUOC_DEVTOOLS
+            if (Replay.ReplayOfflineHost.Active != null) return;
+#endif
+
             if (!Enabled || item == null || !(container is Item box) || !box.Opened || !Shown(item, box.IsCorpse))
             {
                 return;

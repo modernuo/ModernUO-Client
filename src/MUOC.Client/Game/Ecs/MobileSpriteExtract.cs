@@ -37,6 +37,14 @@ namespace MUOC.Game
 
         private void StorePosePick(MobileFrameCache cache, int baseX, int baseY, bool legacy, bool empty = false)
         {
+#if MUOC_DEVTOOLS
+            if (MUOC.Utility.ReplayClockSource.Active)
+            {
+                var identity = global::MUOC.Replay.ReplayMobileLook.Capture(_sel.AsSpan(0, empty ? 0 : _selCount), _selKind, _selAdd, baseX, baseY);
+                if (legacy) cache.ReplayLegacyLook = identity;
+                else cache.ReplayEmitLook = identity;
+            }
+#endif
             ref var look = ref (legacy ? ref cache.LegacyPosePick : ref cache.EmitPosePick);
             look.Valid = !_poseResolver.Metadata.Poses.Records.IsEmpty || _chairHasFacts;
             look.Authored = _poseGeometryUsed;
@@ -1192,6 +1200,9 @@ namespace MUOC.Game
             // A later neutral switch transition can hold these canonical records against an authored request.
             _capturePoseRecords = !_poseResolver.Metadata.Poses.Records.IsEmpty ||
                 MobilePose.HasChairGeometry(_poseResolver.WithEnabled(true), in s, ChairGraphicForSelection);
+#if MUOC_DEVTOOLS
+            if (MUOC.Utility.ReplayClockSource.Active) _capturePoseRecords = true;
+#endif
             if (_capturePoseRecords) _selCount = 0;
 
             try

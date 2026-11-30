@@ -83,7 +83,11 @@ namespace MUOC.Game.Managers
 
         public unsafe void Process()
         {
-            if (_staticInfos.Length == 0 || _processTime >= Time.Ticks || AnimFreeze.On)
+            bool frozen = AnimFreeze.On;
+#if MUOC_DEVTOOLS
+            if (MUOC.Utility.ReplayClockSource.Active && Replay.ReplayVisualControls.Active is { } controls) frozen = controls.StaticsFrozen;
+#endif
+            if (_staticInfos.Length == 0 || _processTime >= Time.Ticks || frozen)
             {
                 return;
             }
@@ -156,5 +160,16 @@ namespace MUOC.Game.Managers
             public byte AnimIndex;
             public bool IsField;
         }
+
+#if MUOC_DEVTOOLS
+        internal void WriteReplayState(Replay.ReplayCanonicalBuffer bytes)
+        {
+            bytes.Value(_processTime); bytes.Value(_staticInfos.Length);
+            foreach (var info in _staticInfos)
+            {
+                bytes.Value(info.Index); bytes.Value(info.Time); bytes.Value(info.AnimIndex); bytes.Value(info.IsField);
+            }
+        }
+#endif
     }
 }

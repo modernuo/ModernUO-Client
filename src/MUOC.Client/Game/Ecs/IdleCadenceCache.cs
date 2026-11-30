@@ -18,7 +18,7 @@ namespace MUOC.Game
     /// <see cref="HighWater"/> (most entries younger than <see cref="ExpiryMs"/> seen at a write) and
     /// <see cref="UnexpiredOverwrites"/>.
     /// </summary>
-    internal sealed class IdleCadenceCache
+    internal sealed partial class IdleCadenceCache
     {
         public const int Capacity = 4096;
         public const int ExpiryMs = 60000;

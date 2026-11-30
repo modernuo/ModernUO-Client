@@ -1,5 +1,6 @@
 ﻿// SPDX-License-Identifier: BSD-2-Clause
 // Copyright (c) 2025, andreakarasho
+// Copyright (c) 2026, ModernUO Development Team
 
 using System;
 using System.IO;
@@ -15,6 +16,14 @@ namespace MUOC.Configuration
         public static string ProfilePath { get; private set; }
 
         private static string _rootPath;
+#if MUOC_DEVTOOLS
+        internal static void InstallReplayProfile(Profile profile, GlobalProfile global, string path)
+        {
+            CurrentProfile = profile;
+            GlobalProfile = global;
+            ProfilePath = path;
+        }
+#endif
         private static string RootPath
         {
             get
@@ -37,6 +46,9 @@ namespace MUOC.Configuration
 
         public static void Load(string servername, string username, string charactername)
         {
+#if MUOC_DEVTOOLS
+            Replay.ReplayOfflineHost.Active?.BlockExternal("profile/credential lookup");
+#endif
             GlobalProfile = ConfigurationResolver.Load<GlobalProfile>(Path.Combine(RootPath, "globalprofile.json"), ProfileJsonContext.DefaultToUse.GlobalProfile) ?? new GlobalProfile();
 
             string path = FileSystemHelper.CreateFolderIfNotExists(RootPath, username, servername, charactername);

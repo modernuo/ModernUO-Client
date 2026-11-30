@@ -11,5 +11,10 @@ namespace MUOC
 
         /// <summary>Update calls so far: a key for values taken once per frame.</summary>
         public static uint Frame;
+
+#if MUOC_DEVTOOLS
+        // The installed recording boundary owns these fields throughout a callback, in capture as well as replay.
+        internal static bool UsesRecordingClock => Utility.ReplayClockSource.Active;
+#endif
     }
 }

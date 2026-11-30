@@ -31,6 +31,9 @@ namespace MUOC.Game.Managers
 
         public void Initialize()
         {
+#if MUOC_DEVTOOLS
+            if (Replay.ReplayOfflineHost.Active is { } offline) { offline.Effects.Audio(); return; }
+#endif
             try
             {
                 // Probe for audio hardware. FNA rejects sample rates outside FAudio's supported range.
@@ -55,6 +58,9 @@ namespace MUOC.Game.Managers
 
         private void OnWindowDeactivated(object sender, EventArgs e)
         {
+#if MUOC_DEVTOOLS
+            if (Replay.ReplayOfflineHost.Active is { } offline) { offline.Effects.Audio(); return; }
+#endif
             if (!_canReproduceAudio || ProfileManager.CurrentProfile == null || ProfileManager.CurrentProfile.ReproduceSoundsInBackground)
             {
                 return;
@@ -65,6 +71,9 @@ namespace MUOC.Game.Managers
 
         private void OnWindowActivated(object sender, EventArgs e)
         {
+#if MUOC_DEVTOOLS
+            if (Replay.ReplayOfflineHost.Active is { } offline) { offline.Effects.Audio(); return; }
+#endif
             if (!_canReproduceAudio || ProfileManager.CurrentProfile == null || ProfileManager.CurrentProfile.ReproduceSoundsInBackground)
             {
                 return;
@@ -75,6 +84,9 @@ namespace MUOC.Game.Managers
 
         public void PlaySound(int index)
         {
+#if MUOC_DEVTOOLS
+            if (Replay.ReplayOfflineHost.Active is { } offline) { offline.Effects.Audio(); return; }
+#endif
             Profile currentProfile = ProfileManager.CurrentProfile;
 
             if (!_canReproduceAudio || currentProfile == null)
@@ -135,6 +147,9 @@ namespace MUOC.Game.Managers
 
         public void PlaySoundWithDistance(World world, int index, int x, int y)
         {
+#if MUOC_DEVTOOLS
+            if (Replay.ReplayOfflineHost.Active is { } offline) { offline.Effects.Audio(); return; }
+#endif
             if (!_canReproduceAudio || !world.InGame)
             {
                 return;
@@ -210,6 +225,9 @@ namespace MUOC.Game.Managers
 
         public void PlayMusic(int music, bool iswarmode = false, bool is_login = false)
         {
+#if MUOC_DEVTOOLS
+            if (Replay.ReplayOfflineHost.Active is { } offline) { offline.Effects.Audio(); return; }
+#endif
             if (!_canReproduceAudio)
             {
                 return;
@@ -271,6 +289,9 @@ namespace MUOC.Game.Managers
 
         public void UpdateCurrentMusicVolume(bool isLogin = false)
         {
+#if MUOC_DEVTOOLS
+            if (Replay.ReplayOfflineHost.Active is { } offline) { offline.Effects.Audio(); return; }
+#endif
             if (!_canReproduceAudio)
             {
                 return;
@@ -306,6 +327,9 @@ namespace MUOC.Game.Managers
 
         public void UpdateCurrentSoundsVolume()
         {
+#if MUOC_DEVTOOLS
+            if (Replay.ReplayOfflineHost.Active is { } offline) { offline.Effects.Audio(); return; }
+#endif
             if (!_canReproduceAudio)
             {
                 return;
@@ -328,6 +352,9 @@ namespace MUOC.Game.Managers
 
         public void StopMusic()
         {
+#if MUOC_DEVTOOLS
+            if (Replay.ReplayOfflineHost.Active is { } offline) { offline.Effects.Audio(); return; }
+#endif
             for (int i = 0; i < 2; i++)
             {
                 if (_currentMusic[i] != null)
@@ -341,11 +368,17 @@ namespace MUOC.Game.Managers
 
         public void StopWarMusic()
         {
+#if MUOC_DEVTOOLS
+            if (Replay.ReplayOfflineHost.Active is { } offline) { offline.Effects.Audio(); return; }
+#endif
             PlayMusic(_currentMusicIndices[0]);
         }
 
         public void StopSounds()
         {
+#if MUOC_DEVTOOLS
+            if (Replay.ReplayOfflineHost.Active is { } offline) { offline.Effects.Audio(); return; }
+#endif
             LinkedListNode<UOSound> first = _currentSounds.First;
 
             while (first != null)
@@ -362,6 +395,9 @@ namespace MUOC.Game.Managers
 
         public void Update()
         {
+#if MUOC_DEVTOOLS
+            if (Replay.ReplayOfflineHost.Active is { } offline) { offline.Effects.Audio(); return; }
+#endif
             if (!_canReproduceAudio)
             {
                 return;
@@ -427,6 +463,9 @@ namespace MUOC.Game.Managers
 
         public UOMusic GetCurrentMusic()
         {
+#if MUOC_DEVTOOLS
+            if (Replay.ReplayOfflineHost.Active != null) return null;
+#endif
             for (int i = 0; i < 2; i++)
             {
                 if (_currentMusic[i] != null && _currentMusic[i].IsPlaying(Time.Ticks))
