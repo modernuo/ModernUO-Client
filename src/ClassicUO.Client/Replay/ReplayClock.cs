@@ -42,6 +42,7 @@ internal sealed class ReplayClock : IDisposable
         ReplayAdmission.Require(now >= clock._lastUpdateUs, "capture update time regression");
         clock.Schedule(ReplayEventKind.Update, new(now, now - clock._lastUpdateUs, clock.UpdateCount + 1,
             clock.DrawCount, elapsed, false));
+        if (ReplayCaptureScope.On) ReplayCaptureScope.Boundary(ReplayEventKind.Update, clock.LastSchedule);
     }
 
     internal static void BeforeClientDraw(GameTime time, bool skipped = false)
@@ -52,6 +53,7 @@ internal sealed class ReplayClock : IDisposable
         ulong elapsed = Microseconds(time.ElapsedGameTime);
         clock.Schedule(ReplayEventKind.DrawBoundary, new(Microseconds(time.TotalGameTime), elapsed,
             clock.UpdateCount, clock.DrawCount + 1, elapsed, skipped));
+        if (ReplayCaptureScope.On) ReplayCaptureScope.Boundary(ReplayEventKind.DrawBoundary, clock.LastSchedule);
     }
 
     internal static double SkippedDrawElapsedMilliseconds(GameTime time) =>

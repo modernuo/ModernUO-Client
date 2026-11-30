@@ -8,6 +8,9 @@ internal static class Program
 {
     private static int Main(string[] args)
     {
+#if CUO_DEVTOOLS
+        if (args.Length > 0 && args[0] is "replay-record" or "replay-import") return ReplayRecordCommand.Run(args);
+#endif
         var o = Options.Parse(args);
         if (o == null)
         {

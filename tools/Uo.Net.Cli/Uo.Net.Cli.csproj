@@ -11,5 +11,12 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\Uo.Net\Uo.Net.csproj" />
+    <ProjectReference Include="..\..\src\Uo.Replay\Uo.Replay.csproj" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(CuoDevTools)' == 'true'">
+    <Compile Include="../../src/ClassicUO.Client/Replay/ReplayRecordingSink.cs" Link="Replay/ReplayRecordingSink.cs" />
+    <Compile Include="../../src/ClassicUO.Client/Replay/ReplayTransportImporter.cs" Link="Replay/ReplayTransportImporter.cs" />
+    <Compile Include="../../src/ClassicUO.Client/Replay/ReplayClientTransportDecoder.cs" Link="Replay/ReplayClientTransportDecoder.cs" />
+    <Compile Include="../../src/ClassicUO.Client/Network/Huffman.cs" Link="Replay/Huffman.cs" />
   </ItemGroup>
 </Project>

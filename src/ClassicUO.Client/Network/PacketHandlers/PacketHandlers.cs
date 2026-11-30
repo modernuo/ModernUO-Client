@@ -429,6 +429,10 @@ namespace ClassicUO.Network
             if (data.IsEmpty)
                 return true;
 
+#if CUO_DEVTOOLS
+            if (Replay.ReplayCaptureScope.On) Replay.ReplayCaptureScope.Dispatch(data);
+#endif
+
             var bufferReader = _handlers[data[0]];
 
             if (bufferReader != null)
@@ -455,6 +459,9 @@ namespace ClassicUO.Network
                 }
                 catch (Exception e)
                 {
+#if CUO_DEVTOOLS
+                    if (Replay.ReplayCaptureScope.On) Replay.ReplayCaptureScope.Abort();
+#endif
                     Log.Error($"[net] packet 0x{data[0]:X2} length {data.Length} failed: {e.GetType().Name}: {e.Message}; bytes {HexDump(data)}{Environment.NewLine}{e.StackTrace}");
                     socket.ProtocolError($"Invalid packet 0x{data[0]:X2} ({data.Length} bytes) from the server");
 
@@ -476,6 +483,7 @@ namespace ClassicUO.Network
         // Only ReplayOfflineHost admits complete original packets. Both live framing routes use this same body.
         internal void DispatchDecoded(World world, ReadOnlySpan<byte> data, int offset)
         {
+            if (Replay.ReplayCaptureScope.On) Replay.ReplayCaptureScope.Dispatch(data);
             if (this != Handler || _handlers[data[0]] == null)
                 throw new InvalidDataException($"UNSUPPORTED_INPUT: unregistered production handler 0x{data[0]:X2}");
             var trace = Trace;

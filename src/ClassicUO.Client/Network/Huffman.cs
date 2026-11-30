@@ -269,6 +269,10 @@ namespace ClassicUO.Network
         private int _bitNum = 8;
         private int _value, _mask, _treePos;
 
+#if CUO_DEVTOOLS
+        internal static ReadOnlySpan<int> ReplayDecodingTree => _decTree;
+#endif
+
         public void Reset()
         {
             _bitNum = 8;

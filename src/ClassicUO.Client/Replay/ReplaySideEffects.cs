@@ -53,6 +53,7 @@ internal sealed class ReplaySideEffects : IDisposable
         if (ReplayOfflineHost.Active.IsEnding) return;
         ReplayOfflineHost.Active.RequireActive();
         if (bytes.IsEmpty) return;
+        if (ReplayCaptureScope.On) ReplayCaptureScope.Outgoing(bytes, ReplayOutgoingDisposition.Suppressed);
         ReplayPacketPolicy.ValidateOutgoing(bytes);
         if (OutgoingCount == _maxEntries || bytes.Length > _maxBytes - _used)
             throw new InvalidDataException("INCOMPLETE: replay outgoing audit overflow");

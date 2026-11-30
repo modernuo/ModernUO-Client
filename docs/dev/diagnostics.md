@@ -352,3 +352,58 @@ Source checkpoint bookkeeping rents the existing pooled byte-buffer family.
 Its private unmanaged scratch layout is never serialized; canonical records still
 write explicit little-endian fields. This preserves LargeBufferPool's finite
 process-lifetime element-type budget for renderer arrays.
+
+## Normalized recording and transport import
+
+`ReplayRecordingSink`, `ReplayCaptureScope`, and the offline import/record commands
+are developer tools under `CUO_DEVTOOLS`. Source hook activation requires the
+existing default-off `replay_schedule` control and an exclusive capture-mode
+`ReplayClock`. Ordinary hooks perform one static flag check while inactive; the
+shipping variant contains neither the hooks nor these recording types. No new
+ECS ownership path or settings inventory entry is introduced.
+
+The sink copies decoded packet spans and typed observations into bounded storage.
+The defaults are 4,096 queued events and 4 MiB of payload storage, plus reusable
+encoding scratch. Serialization, compression and stream writes occur only at an
+explicit cold `Drain` or `Complete` boundary. Source receive timestamps use an
+8,192-entry bounded timeline and identify the last contributing decoded slice.
+Overflow, unknown framing, missing clean game entry and forbidden traffic make
+the recording incomplete. Disposal never finalizes a file. Active recording is
+fail-stop: unsupported traffic or overflow may interrupt an opted-in test
+session. Successful completion detaches source hooks; dispose the scope, sink
+and caller-owned clock on their mutation thread.
+
+Account/login/relay packets, credential/connection metadata fields and fast-walk
+key material are refused before copying or header output. A clean `0x1B` prefix
+must match the anonymous bootstrap serial. Outgoing observations copy bytes
+before encryption and retain their causal input sequence; failed send-ring
+admission invalidates capture. Normalized timer sends use `AfterUpdate`.
+Post-draw sends start a new logical frame without inventing an update or draw.
+These boundaries do not establish historical source-frame identity.
+
+The CLI commands read files only; neither command connects to a shard:
+
+```text
+Uo.Net.Cli replay-record --metadata identity.cuoreplay --input packets.bin --output new.cuoreplay
+Uo.Net.Cli replay-import --metadata identity.cuoreplay --input transport.netc --connection 1 --output new.cuoreplay
+```
+
+The metadata template is a finalized T1 container; only its validated header is
+used. `packets.bin` contains little-endian 32-bit packet lengths followed by
+complete decoded packet bytes. Import requires an explicit game connection from
+`CUONETC1`, complete framing/disconnection and a terminated Huffman stream.
+Known pre-world character-list, version and feature packets are framed using the
+production table and discarded before clean entry. Its original outgoing and
+login/relay records never enter the output. In-packet
+compressed house data stays opaque. The existing transport codec is unchanged.
+Both adapters pin a fixed 16,000-us packet/update schedule, no draws and normalized
+provenance, including when called directly. The Uo.Net tap also captures packets
+its world sink does not handle. Callers supply supported local actions explicitly;
+encrypted headless input is unsupported.
+
+Exact activation is refused. Independent live-world CUOCHK1 observations,
+automatic live local-action/publication/fade coverage, checkpoint cadence and
+exact record/replay identity are not implemented here. Supplied typed observation
+bytes are not an independently captured source oracle. Normalized inputs still
+need complete downstream source/manifest admission and a declared canonical
+source run before use as scored corpus evidence.
