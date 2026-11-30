@@ -8,6 +8,7 @@ using Xunit;
 
 namespace ClassicUO.UnitTests.Ecs;
 
+[Collection("LookPrefetch")]
 public partial class DynamicSpriteTests
 {
     [Fact]
