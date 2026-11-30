@@ -132,7 +132,7 @@ internal sealed class ReplaySession : IDisposable
             _cursor = _readerCursor = 0; _sequence = _frame = 0; _time = _header.InitialTimeUs; _cameraGeneration = 1;
             _begun = _drawn = _closed = _pendingUpdate = _selectionVerified = false;
             FrameToken = default;
-            _reset = new ReplayResetAudit(settings);
+            _reset = new ReplayResetAudit(settings, profile);
             _clock = new ReplayClock(_header, ReplayClockMode.Replay);
             _host = new ReplayOfflineHost(new World { WarmupDone = true }, profile);
             _host.Begin(_header);

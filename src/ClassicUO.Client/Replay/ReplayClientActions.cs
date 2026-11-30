@@ -212,7 +212,14 @@ internal sealed class ReplayClientActions
                     _ => throw new InvalidDataException("UNSUPPORTED_INPUT: setting/profile type")
                 };
                 if (a.Kind == ReplayActionKind.Setting) ReplayRuntimeSettings.Apply(Settings.GlobalSettings, definition with { Value = value });
-                else ReplayRuntimeSettings.Apply(ProfileManager.CurrentProfile, definition with { Value = value });
+                else
+                {
+                    var profile = ProfileManager.CurrentProfile;
+                    ReplayRuntimeSettings.Apply(profile, definition with { Value = value });
+                    // These effective statics are installed by GameScene.Load and changed by OptionsGump.
+                    if (definition.Key == nameof(Profile.FastRotation)) MovementSpeed.FastRotation = profile.FastRotation;
+                    else if (definition.Key == nameof(Profile.ContainersScale)) UIManager.ContainerScale = profile.ContainersScale / 100f;
+                }
                 scene.UpdateDrawPosition = true;
                 break;
             case ReplayActionKind.Feature:

@@ -18,6 +18,7 @@ internal sealed class ReplayResetAudit : IDisposable
     internal const ushort InventoryVersion = 1;
     private readonly Settings _previousSettings = Settings.GlobalSettings;
     private readonly bool _previousAnimationFreeze = AnimFreeze.On, _previousEffectsFreeze = AnimFreeze.Effects;
+    private readonly bool _previousFastRotation = Game.Data.MovementSpeed.FastRotation;
     private readonly ArtLoader _art;
     private readonly ArtEntry[] _previousEntries;
     private readonly MutableStatics _sceneState, _animationState;
@@ -59,7 +60,7 @@ internal sealed class ReplayResetAudit : IDisposable
         }
     }
 
-    internal ReplayResetAudit(Settings settings)
+    internal ReplayResetAudit(Settings settings, Profile profile)
     {
         _sceneState = new MutableStatics(typeof(GameScene), "GpuItemCheckActive|_alphaMoved|_alphaStepSize|_bareWalkSink|_foliages|_gpuAlphaSteps|_gpuItemBuildTotal|_gpuItemFallbackTotal|_gpuStaticData|_gpuStaticFacts|_gpuStaticRemap|_snapAlphas|_walkPickTests");
         _animationState = new MutableStatics(typeof(AnimFrameCount), "CheckOverride|Checks|GpuWorld|MismatchObserver|Mismatches|OnOverride|TableReads|_announced|_logAt");
@@ -73,6 +74,7 @@ internal sealed class ReplayResetAudit : IDisposable
         Entries(_art) = entries;
         Settings.GlobalSettings = settings;
         AnimFreeze.On = AnimFreeze.Effects = false;
+        Game.Data.MovementSpeed.FastRotation = profile.FastRotation;
     }
 
     [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_entries")]
@@ -91,6 +93,7 @@ internal sealed class ReplayResetAudit : IDisposable
     internal static void RequireInventory()
     {
         RequireStaticFields(typeof(ReplaySession), "<Active>k__BackingField:ClassicUO.Replay.ReplaySession|_nextIdentity:System.Int64");
+        RequireStaticFields(typeof(Game.Data.MovementSpeed), "FastRotation:System.Boolean");
         RequireStaticFields(typeof(ReplayClock), "<Active>k__BackingField:ClassicUO.Replay.ReplayClock");
         RequireStaticFields(typeof(ReplayMapSchedule), "_active:ClassicUO.Replay.ReplayMapSchedule");
         RequireStaticFields(typeof(ReplayVisualControls), "<Active>k__BackingField:ClassicUO.Replay.ReplayVisualControls");
@@ -116,6 +119,7 @@ internal sealed class ReplayResetAudit : IDisposable
         Settings.GlobalSettings = _previousSettings;
         AnimFreeze.On = _previousAnimationFreeze;
         AnimFreeze.Effects = _previousEffectsFreeze;
+        Game.Data.MovementSpeed.FastRotation = _previousFastRotation;
         _disposed = true;
     }
 }
