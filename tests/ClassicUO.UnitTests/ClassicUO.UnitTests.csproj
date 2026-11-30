@@ -48,6 +48,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Uo.Replay\Uo.Replay.csproj" />
+    <ProjectReference Include="..\..\tools\Uo.Net\Uo.Net.csproj" />
+    <Compile Include="../../tools/Uo.Net.Cli/ReplayRecordCommand.cs" Link="Replay/ReplayRecordCommand.cs" />
     <ProjectReference Include="..\..\src\ClassicUO.Client\ClassicUO.Client.csproj" />
     <ProjectReference Include="..\..\external\FNA\lib\SDL3-CS\SDL3\SDL3.Core.csproj" Aliases="sdl3core" />
     <!-- The converter's frozen pre-pack loaders, under an extern alias (their types share the client's names): the audio

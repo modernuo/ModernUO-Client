@@ -32,7 +32,7 @@ internal static class ReplayTransportImporter
             Require(v.Major <= 255 && v.Minor <= 255 && v.Build <= 255 && v.Revision <= 255 &&
                 version == ((uint)v.Major << 24 | (uint)v.Minor << 16 | (uint)v.Build << 8 | v.Revision), "wire version mismatch");
             using var sink = new ReplayRecordingSink(output, header, lengths);
-            using var packets = new ReplayNormalizedPacketSource(sink);
+            using var packets = new ReplayNormalizedPacketSource(sink, coldDrain: true);
             byte[] chunk = BufferPool.Rent<byte>(1048576);
             bool connected = false, disconnected = false, compressed = false;
             long budget = 0;
@@ -42,6 +42,7 @@ internal static class ReplayTransportImporter
                 while (true)
                 {
                     int kind = input.ReadByte(); if (kind < 0) break;
+                    Require((budget += 13) <= 268435456, "transport record budget");
                     int conn = source.ReadInt32(); source.ReadUInt32(); source.ReadUInt32();
                     bool selected = conn == connectionId;
                     Require(conn >= 0 && kind is >= 1 and <= 4, "record kind/connection");
@@ -109,13 +110,14 @@ internal sealed class ReplayNormalizedPacketSource : IDisposable
 {
     private readonly ReplayRecordingSink _sink;
     private readonly int[] _lengths = new int[256];
+    private readonly bool _coldDrain;
     private byte[] _packet;
     private int _used, _wanted;
     internal ulong Count { get; private set; }
     internal bool AtBoundary => _used == 0;
-    internal ReplayNormalizedPacketSource(ReplayRecordingSink sink)
+    internal ReplayNormalizedPacketSource(ReplayRecordingSink sink, bool coldDrain = false)
     {
-        _sink = sink; Array.Fill(_lengths, int.MinValue);
+        _sink = sink; _coldDrain = coldDrain; Array.Fill(_lengths, int.MinValue);
         foreach (var row in sink.Header.PacketTable)
             if (row.Direction == ReplayPacketDirection.Server) _lengths[row.Id] = row.Length;
         _packet = BufferPool.Rent<byte>(65536);
@@ -142,13 +144,16 @@ internal sealed class ReplayNormalizedPacketSource : IDisposable
     }
     internal void Packet(ReadOnlySpan<byte> packet)
     {
+        if (Count > 0) _sink.EndFrame(checked(_sink.Header.InitialTimeUs + (Count - 1) * 16000), Count);
+        if (_coldDrain) _sink.Drain();
         ulong time = checked(_sink.Header.InitialTimeUs + Count * 16000), frame = Count + 1;
         _sink.Schedule(ReplayEventKind.Update, new(time, Count == 0 ? 0UL : 16000UL, frame, 0, 0, false), frame);
-        _sink.Server(packet, time, time, frame); _sink.EndFrame(time, frame); Count++;
+        _sink.Server(packet, time, time, frame); Count++;
     }
     internal void Complete()
     {
         if (!AtBoundary || Count == 0) _sink.Invalidate("incomplete normalized source");
+        _sink.EndFrame(checked(_sink.Header.InitialTimeUs + (Count - 1) * 16000), Count);
         _sink.Complete(checked(_sink.Header.InitialTimeUs + (Count - 1) * 16000));
     }
     public void Dispose()
