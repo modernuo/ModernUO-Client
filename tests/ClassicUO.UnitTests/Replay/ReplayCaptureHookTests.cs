@@ -39,10 +39,15 @@ public sealed class ReplayCaptureHookTests
         try
         {
             Settings.GlobalSettings.ReplaySchedule = false;
+            var header = ReplayCaptureTests.Header() with { Clocks = ReplayClock.Inventory() };
             using var output = new MemoryStream();
-            using var sink = new ReplayRecordingSink(output, ReplayCaptureTests.Header(), ReplayCaptureTests.Length);
-            Assert.Throws<InvalidOperationException>(() => new ReplayCaptureScope(sink));
+            using var sink = new ReplayRecordingSink(output, header, ReplayCaptureTests.Length);
+            using var clock = new ReplayClock(header, ReplayClockMode.Capture);
+            Assert.Throws<InvalidOperationException>(() => { using var scope = new ReplayCaptureScope(sink); });
             Assert.False(ReplayCaptureScope.On);
+            Settings.GlobalSettings.ReplaySchedule = true;
+            using var enabled = new ReplayCaptureScope(sink);
+            Assert.True(ReplayCaptureScope.On);
         }
         finally { Settings.GlobalSettings.ReplaySchedule = before; }
     }
