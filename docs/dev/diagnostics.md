@@ -391,8 +391,10 @@ Uo.Net.Cli replay-import --metadata identity.cuoreplay --input transport.netc --
 The metadata template is a finalized T1 container; only its validated header is
 used. `packets.bin` contains little-endian 32-bit packet lengths followed by
 complete decoded packet bytes. Import requires an explicit game connection from
-`CUONETC1`, complete framing/disconnection and a terminated Huffman stream. Its
-original outgoing and login/relay records never enter the output. In-packet
+`CUONETC1`, complete framing/disconnection and a terminated Huffman stream.
+Known pre-world character-list, version and feature packets are framed using the
+production table and discarded before clean entry. Its original outgoing and
+login/relay records never enter the output. In-packet
 compressed house data stays opaque. The existing transport codec is unchanged.
 Both adapters pin a fixed 16,000-us packet/update schedule, no draws and normalized
 provenance, including when called directly. The Uo.Net tap also captures packets
