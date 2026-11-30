@@ -175,5 +175,73 @@ public sealed class ReplayCaptureTests
             Header() with { Provenance = ReplayProvenance.Exact }, Length));
         Assert.Equal(0, output.Length);
     }
+
+    [Fact]
+    public void WindowViewportBytesAreCopied()
+    {
+        using var output = new MemoryStream();
+        using var sink = new ReplayRecordingSink(output, Header(), Length);
+        sink.Server(Entry(), 0, 0, 1);
+        byte[] viewport = new byte[16];
+        BinaryPrimitives.WriteUInt32LittleEndian(viewport.AsSpan(8), 2048);
+        BinaryPrimitives.WriteUInt32LittleEndian(viewport.AsSpan(12), 1536);
+        sink.Action(new(ReplayActionKind.Window, ReplayActionOrigin.User, 0, 0, 0x3f800000, 0, 1024, 768, 2048, 1536), 0, 1, viewport);
+        viewport.AsSpan().Fill(0xAA); sink.EndFrame(0, 1); sink.Complete(0); output.Position = 0;
+        using var reader = ReplayReader.Open(output, new());
+        int count = 0;
+        while (reader.ReadNext(out var e))
+            if (e.Kind == ReplayEventKind.ClientAction)
+            { Assert.Equal(2048u, BinaryPrimitives.ReadUInt32LittleEndian(e.ClientActionData[8..])); count++; }
+        Assert.Equal(1, count);
+    }
+
+    [Fact]
+    public void SemanticPublicationAndFadeObservationCaptured()
+    {
+        using var output = new MemoryStream();
+        using var sink = new ReplayRecordingSink(output, Header(), Length);
+        ulong cause = sink.Server(Entry(), 0, 0, 1);
+        byte[] payload = new byte[328];
+        byte[] hash = Enumerable.Repeat((byte)0x19, 32).ToArray();
+        int n = ReplayPayloads.Publication(payload, cause, 1, 0, 2, 3, 4, ReplayPublicationKind.PublishBlock, hash);
+        sink.Observation(ReplayEventKind.SemanticPublication, 0, 1, ReplayPhase.Packet, payload.AsSpan(0, n));
+        n = ReplayPayloads.Presentation(payload, ReplayPresentationKind.FadeStart, 0, cause, 6400);
+        sink.Observation(ReplayEventKind.PresentationDecision, 0, 1, ReplayPhase.LocalInput, payload.AsSpan(0, n));
+        sink.EndFrame(0, 1);
+        n = ReplayPayloads.StateHash(payload, 1, new byte[320]);
+        sink.Observation(ReplayEventKind.StateCheckpointHash, 0, 1, ReplayPhase.FrameEnd, payload.AsSpan(0, n));
+        payload.AsSpan().Fill(0xCC); sink.Complete(0); output.Position = 0;
+        using var reader = ReplayReader.Open(output, new());
+        int count = 0;
+        while (reader.ReadNext(out var e))
+        {
+            if (e.Kind == ReplayEventKind.SemanticPublication) { Assert.Equal(hash, e.Publication.ContentSha256.ToArray()); count++; }
+            if (e.Kind == ReplayEventKind.PresentationDecision) { Assert.Equal(6400UL, e.Presentation.DurationUs); count++; }
+            if (e.Kind == ReplayEventKind.StateCheckpointHash) { Assert.Equal(new byte[320], e.Payload[8..].ToArray()); count++; }
+        }
+        Assert.Equal(3, count);
+    }
+
+    [Fact]
+    public void CaptureCopiesAllocateNothingAndPerformNoIo()
+    {
+        using var output = new MemoryStream();
+        using var sink = new ReplayRecordingSink(output, Header(), Length, maxEvents: 8192);
+        sink.Server(Entry(), 0, 0, 1);
+        byte[] ping = new byte[] { 0x73, 9 };
+        long headerBytes = output.Length;
+        AllocationAssert.Zero(() => sink.Server(ping, 0, 0, 1));
+        Assert.Equal(headerBytes, output.Length);
+    }
+
+    [Fact]
+    public void MovementKeyNeverEntersRecording()
+    {
+        using var output = new MemoryStream();
+        using var sink = new ReplayRecordingSink(output, Header(), Length);
+        sink.Server(Entry(), 0, 0, 1);
+        Assert.Throws<InvalidDataException>(() => sink.Outgoing(new byte[] { 2, 0, 1, 0x12, 0x34, 0x56, 0x78 }, 0, 1, ReplayPhase.Packet));
+        Assert.Throws<InvalidDataException>(() => sink.Complete(0));
+    }
 }
 #endif

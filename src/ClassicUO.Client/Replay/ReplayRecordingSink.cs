@@ -76,6 +76,7 @@ internal sealed class ReplayRecordingSink : IDisposable
     }
 
     internal void Invalidate(string reason) { Require(false, reason); }
+    internal void Abort() => _failed = true;
 
     private void Current()
     {
@@ -128,11 +129,12 @@ internal sealed class ReplayRecordingSink : IDisposable
         return _cause = Add(ReplayEventKind.ClientAction, timeUs, frame, ReplayPhase.LocalInput, _scratch.AsSpan(0, n));
     }
 
-    internal void Outgoing(ReadOnlySpan<byte> packet, ulong timeUs, ulong frame, ReplayPhase phase)
+    internal void Outgoing(ReadOnlySpan<byte> packet, ulong timeUs, ulong frame, ReplayPhase phase,
+        ReplayOutgoingDisposition disposition = ReplayOutgoingDisposition.Enqueued)
     {
         Packet(packet, true); Require(_entered && _cause != 0, "outgoing without causal input");
         int n = ReplayPayloads.OutgoingPacket(_scratch, ++_outgoing, timeUs, 0, _cause,
-            ReplayOutgoingDisposition.Enqueued, packet);
+            disposition, packet);
         Add(ReplayEventKind.OutgoingPacket, timeUs, frame, phase, _scratch.AsSpan(0, n));
     }
 

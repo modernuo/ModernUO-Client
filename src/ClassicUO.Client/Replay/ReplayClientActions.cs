@@ -97,6 +97,7 @@ internal sealed class ReplayClientActions
 
     internal void Apply(in ReplayEvent e)
     {
+        if (ReplayCaptureScope.On) ReplayCaptureScope.LocalAction(e);
         _host.RequireActive();
         ReplayAdmission.Require(e.Kind == ReplayEventKind.ClientAction && e.Payload.Length >= 56, "typed client action required");
         var a = e.ClientAction;

@@ -461,6 +461,7 @@ namespace ClassicUO.Network
         private void EnqueueLocked(Span<byte> message, bool skipEncryption)
         {
 #if CUO_DEVTOOLS
+            if (Replay.ReplayCaptureScope.On) Replay.ReplayCaptureScope.Outgoing(message, Uo.Replay.ReplayOutgoingDisposition.Enqueued);
             if (Diagnostics.On)
             {
                 _diagQueued += message.Length;
@@ -744,12 +745,18 @@ namespace ClassicUO.Network
                 if (_recvRing != null)
                 {
                     decoded = DecodeIntoRing(span);
+#if CUO_DEVTOOLS
+                    if (Replay.ReplayCaptureScope.On) Replay.ReplayCaptureScope.Received(decoded);
+#endif
 
                     return decoded >= 0;
                 }
 
                 data = DecompressBuffer(segment);
                 decoded = data.Count;
+#if CUO_DEVTOOLS
+                if (Replay.ReplayCaptureScope.On) Replay.ReplayCaptureScope.Received(decoded);
+#endif
 
                 return true;
             }
