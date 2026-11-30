@@ -1,6 +1,9 @@
 ﻿// SPDX-License-Identifier: BSD-2-Clause
 
 using System;
+#if CUO_DEVTOOLS
+using System.Buffers.Binary;
+#endif
 
 namespace ClassicUO.Utility
 {
@@ -40,6 +43,9 @@ namespace ClassicUO.Utility
         {
             get
             {
+#if CUO_DEVTOOLS
+                if (ReplayClockSource.Active) ReplayClockSource.RequireThread();
+#endif
                 ref State s = ref _state;
 
                 if ((s.S0 | s.S1 | s.S2 | s.S3) == 0)
@@ -73,6 +79,29 @@ namespace ClassicUO.Utility
         /// <summary>Puts the calling thread's generator back to <paramref name="state"/> (from <see cref="Save"/> on this
         /// thread).</summary>
         public static void Restore(in State state) => Current = state;
+
+#if CUO_DEVTOOLS
+        // The replay wire state is four explicit LE words, independent of struct layout and runtime seeding.
+        public static void ExportState(Span<byte> destination)
+        {
+            if (destination.Length != 32) throw new ArgumentException("RNG state requires 32 bytes", nameof(destination));
+            ref State state = ref Current;
+            BinaryPrimitives.WriteUInt64LittleEndian(destination, state.S0);
+            BinaryPrimitives.WriteUInt64LittleEndian(destination[8..], state.S1);
+            BinaryPrimitives.WriteUInt64LittleEndian(destination[16..], state.S2);
+            BinaryPrimitives.WriteUInt64LittleEndian(destination[24..], state.S3);
+        }
+
+        public static void ImportState(ReadOnlySpan<byte> source)
+        {
+            if (source.Length != 32) throw new ArgumentException("RNG state requires 32 bytes", nameof(source));
+            var state = new State(BinaryPrimitives.ReadUInt64LittleEndian(source), BinaryPrimitives.ReadUInt64LittleEndian(source[8..]),
+                BinaryPrimitives.ReadUInt64LittleEndian(source[16..]), BinaryPrimitives.ReadUInt64LittleEndian(source[24..]));
+            if ((state.S0 | state.S1 | state.S2 | state.S3) == 0) throw new ArgumentException("Zero RNG state", nameof(source));
+            if (ReplayClockSource.Active) ReplayClockSource.RequireThread();
+            _state = state;
+        }
+#endif
 
         private static ulong NextUInt64()
         {

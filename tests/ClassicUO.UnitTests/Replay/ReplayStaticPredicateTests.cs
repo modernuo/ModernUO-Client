@@ -12,6 +12,27 @@ namespace ClassicUO.UnitTests.Replay;
 
 public sealed partial class ReplayStaticStateTripwireTests
 {
+    [Fact]
+    public void ColdDelegatePredicateRejectsMulticast()
+    {
+        var cache = Assert.Single(CachedStaticDelegate.Find(typeof(ClassicUO.Game.Managers.CommandManager), "Initialize", 1));
+        var field = cache.Field;
+        var rule = new AllowedStaticChange(field, cache.Target, "test");
+        object previous = field.GetValue(null);
+        try
+        {
+            field.SetValue(null, null);
+            var check = rule.Capture();
+            new ClassicUO.Game.Managers.CommandManager(null).Initialize();
+            var legitimate = (Delegate)field.GetValue(null);
+            Assert.NotNull(legitimate);
+            check();
+            field.SetValue(null, Delegate.Combine(legitimate, legitimate));
+            Assert.ThrowsAny<Exception>(check);
+        }
+        finally { field.SetValue(null, previous); }
+    }
+
     [ReplayPoolAuditFact]
     public void TripwireRejectsReplacingInitializedCatalog() => ReplayCpuProbe.Run(typeof(ReplayStaticStateTripwireTests), nameof(ProbeCatalogReplacement));
 

@@ -17,7 +17,7 @@ namespace ClassicUO.Network
     /// drop it; their slots stay in the list and are skipped when they come up (a slot is live only with the
     /// request's sequence number, so a request made again keeps its new place). CUO_OPL_DEBOUNCE_CHECK=1 counts the result.
     /// </summary>
-    internal sealed class OplRequestList
+    internal sealed partial class OplRequestList
     {
         private struct Entry
         {

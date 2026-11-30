@@ -59,6 +59,7 @@ internal sealed class ReplaySideEffects : IDisposable
         bytes.CopyTo(_bytes.AsSpan(_used));
         _entries[OutgoingCount++] = new AuditEntry(_used, bytes.Length, CauseSequence);
         _used += bytes.Length;
+        ReplayOutgoingAudit.Observe(this);
     }
 
     public ReadOnlySpan<byte> Outgoing(int index)
@@ -76,6 +77,20 @@ internal sealed class ReplaySideEffects : IDisposable
 
     internal void Audio() { ReplayOfflineHost.Active.RequireActive(); AudioCount++; }
     internal void Persist() { ReplayOfflineHost.Active.RequireActive(); PersistenceCount++; }
+
+    internal void WriteReplayState(ReplayCanonicalBuffer bytes)
+    {
+        bytes.Value(CauseSequence); bytes.Value(_gumpCount);
+        for (int i = 0; i < _gumpCount; i++)
+        {
+            var gump = _gumps[i];
+            bytes.Value(gump.Sender); bytes.Value(gump.Id); bytes.Value(gump.X); bytes.Value(gump.Y); bytes.Value(gump.Layout);
+            bytes.Value(gump.Lines?.Length ?? -1); if (gump.Lines != null) foreach (string line in gump.Lines) bytes.Value(line);
+            bytes.Value(gump.Cause); bytes.Value((byte)gump.Kind); bytes.Value(gump.CanMove);
+        }
+        bytes.Value(_positionCount);
+        for (int i = 0; i < _positionCount; i++) { bytes.Value(_positions[i].Id); bytes.Value(_positions[i].Value); }
+    }
 
     internal bool OpenGump(uint sender, uint id, int x, int y, string layout, string[] lines, ReplayGumpKind kind = ReplayGumpKind.Server)
     {

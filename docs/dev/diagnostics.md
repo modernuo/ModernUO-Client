@@ -277,3 +277,78 @@ device-pixel evidence. Land anchors, pass-state policy and projection remain unc
 ## GPU equal-primary tie order
 
 `CUO_TIEKEY_CHECK=1` enables the temporary default-off `gpu_tie_order_explicit` order checker in developer builds. It compares opaque candidate precedence in both switch states with an independent comparison of Legacy stage/traversal/mesh/list fields. Mismatch lines identify instances, full X/ordinal, primary, packed key, order and expected Legacy key; periodic summaries include effective/requested state and domain/reference counts. GEO and LAND_SURFACE report incomplete coverage rather than a zero-mismatch pass. The checker does not read native winner pixels. Require readiness and zero domain/reference refusals before interpreting a comparison. Retire it with the packed compatibility key after default-on device acceptance. See [GPU tie order](gpu-tie-order.md).
+
+## Replay clock and publication scopes
+
+`ClassicUO.Replay.ReplayClock` is a developer-only boundary clock. Its version 1
+inventory contains game microseconds, atlas page milliseconds, GPU policy
+microseconds and a logical UTC journal calendar relative to the Unix epoch.
+Capture and replay latch all four domains before a callback. Update delta comes
+from consecutive recorded update boundaries; draw elapsed is recorded separately.
+Skipped-draw settle time uses the same whole-microsecond value as the recording.
+Invalid ranges are rejected before changing any clock domain.
+
+`ReplayClockSource`, `ReplayRenderClock`, and RandomHelper's explicit 32-byte
+little-endian state codec compile only with `CUO_DEVTOOLS`. The existing live
+clock paths remain active when no recording clock is installed. World-thread
+clock and RNG reads reject worker access. Disposal restores the previous game
+and atlas clock values and removes both adapters. RNG/world/profile ownership
+is composed by ReplaySession using the offline host.
+
+`ReplayMapSchedule` publishes a normalized segment's fixed footprint at facet
+activation, before dynamic placement. Exact sources publish at their recorded
+block boundaries. Renderer demand and `CUO_CHUNK_SYNC` cannot publish extra
+world blocks. Public world reads outside the footprint invalidate the scope;
+land stretching has a bounded private pack-height halo that creates no neighboring
+world chunks. CPU publication leaves art pending for the render host to prepare
+with logical time held. Unsupported publication kinds invalidate the scope.
+
+`ReplaySession` requires developer-only `replay_schedule=true` (default false).
+The startup control is excluded from captured settings; it does not change T2's
+header inventory or portable wire schema. Reset admits an immutable source and
+its complete timeline before installing isolated settings/profile/world owners.
+Typed actions execute once; outgoing audit events compare actual suppressed
+bytes, cause, order and logical enqueue time. They never execute an action.
+
+`CUO_REPLAY_SCHEDULE_CHECK=1` enables the independent scalar clock checker in
+`ReplayScheduleCheck.cs`. It reports at most 16 individual mismatches, summarizes
+every 256 events and at teardown, and fails a mismatched arm. The control,
+checker and session implementation are absent from `CuoDevTools=false` builds.
+Retire the checker with the replay scheduler after its proving period. Clock/RNG
+site inventory tests scan both sides of conditional branches and reject additions
+without a reviewed semantic/resource/telemetry/excluded disposition.
+
+Reset revokes epoch leases before returning any world owner to a pool. T6 worker
+completion must publish through the current lease on the mutation thread.
+Reset also pins the recorded profile's effective movement policy; profile actions
+update FastRotation and container scale, and disposal restores their prior values.
+Mobile look-hold and first-sight timers, cap/completion flags, retained-look
+eligibility and presented sprite identities belong to the semantic digest.
+Exact playback retains backend availability for renderer actions; parity uses
+its pinned renderer. Prepare must preserve this history as well as world state.
+T6 supplies Prepare and Draw delegates: Prepare holds semantic time fixed and must
+leave the canonical input digest unchanged; false readiness ends the arm as
+INCOMPLETE. Historical draws require both delegates. Reach validates the selected
+frame and attached checkpoint metadata. RequireFrame checks logical identity;
+RequireScoredFrame additionally requires completed Reach validation and rejects
+skipped, held or unready frames. T6 must
+also verify its submitted native target receipt before readback.
+
+CaptureInput uses frozen T2 CUORID4 pair identity and the actual world, tile walk,
+configuration, visual, queue, prediction, timer and RNG records. Optional source
+checkpoint capture uses T4 CUOCHK1 over those same records without the final file
+SHA/selector seed, avoiding a self-referential embedded recording hash. T10 must
+author independent expectations; replay output cannot become its own reference.
+Portable checkpoint bundles are validated and replayed through; T13 restoration
+is deferred. Map entry/patch/custom-house publication kinds remain unsupported.
+Exact non-skipped draws currently require fade_time_based=true: effective source
+display pacing is absent from the frozen recording contract. Held-item local
+lift/drop history likewise has no registered typed action and fails explicitly.
+CPU tests establish neither native readiness nor device pixel parity. See the
+T4 report for current acceptance limits and the separate audit command in
+[the runbook](runbook.md#the-cuodevtools-property).
+
+Source checkpoint bookkeeping rents the existing pooled byte-buffer family.
+Its private unmanaged scratch layout is never serialized; canonical records still
+write explicit little-endian fields. This preserves LargeBufferPool's finite
+process-lifetime element-type budget for renderer arrays.

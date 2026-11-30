@@ -149,7 +149,11 @@ public sealed partial class ReplayStaticStateTripwireTests
         Cached(typeof(Uo.Pack.RenderGroupTemplate), ".ctor", 1);
         Cached(typeof(ClassicUO.Game.Map.RenderGroupIndex), "Empty", 1);
         // Exactly the nested member-key selector in the reviewed constructor's group projection.
-        Caches(CachedStaticDelegate.Find(CachedStaticDelegate.Find(typeof(ClassicUO.Game.Map.RenderGroupIndex), ".ctor", 3)[2].Target, 1));
+        var groupProjection = CachedStaticDelegate.Find(typeof(ClassicUO.Game.Map.RenderGroupIndex), ".ctor", 3)
+            .Single(cache => cache.Target.ReturnType == typeof(Uo.Pack.RenderPlacementRecord[]) &&
+                cache.Target.GetParameters().Select(p => p.ParameterType)
+                    .SequenceEqual(new[] { typeof(IGrouping<uint, Uo.Pack.RenderPlacementRecord>) }));
+        Caches(CachedStaticDelegate.Find(groupProjection.Target, 1));
         var client = typeof(ClassicUO.Client).Assembly;
         var types = new[]
         {

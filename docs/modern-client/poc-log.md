@@ -11316,3 +11316,31 @@ Accepted costs: no new ordinary client/shared-path runtime or retained-memory co
 - Final sequential Release gates through agentnice, 8 GiB dotnet heap cap and tiering ON: both client variants build (18/37 warnings, zero errors); full developer 14,268 passed / 0 failed / 26 skipped; full nondeveloper 12,762 passed / 0 failed / 16 skipped; audited Replay 493 passed / 0 failed / 0 skipped. Standard skips comprise six unavailable asset/pack/symlink cases, four opt-in performance cases, six parked GPU cases, plus ten audit-build facts in ordinary developer tests. No allocation/timing failure required an isolated rerun. The expanded checker-enabled tripwire inventories 8,905 fields with 51 allowed changes and zero unexpected fields. All 1,528 source/build hashes are unchanged across the final matrix; staged whitespace check passes.
 - Expected RED and intermediate harness failures remain recorded separately: a temporary CUO-prefixed output variable triggered inherited-override rejection and was removed. The preliminary full developer run passed before the authored-path follow-up; final counts above cover the final sources. No Class A/write-budget regeneration, clients, game servers, jobs, coordination locks, credentials, merge or push; no converter/NativeAOT/device/gameplay or timing claim. Worktree preserved for integration.
 - Accepted costs: cold replay adds an empty registry, reflected scalar snapshots and a private native SHA context only when hashing is reached (unmeasured transient memory/time); replay contexts are disposed. The single readonly framework function replaces the existing lazy binding and may initialize earlier, with no added function capacity after first validation. No new ordinary per-frame allocation path. Perf opportunities: none newly established.
+
+
+### 2026-11-29 - T4 replay session continuation
+
+Added approved default-false developer replay_schedule, isolated arm lifecycle,
+typed actions, outgoing audit, epoch leases and canonical input capture. Recovery
+policy deadlines use latched clocks; watchdog/resource latency remains real.
+Warm capture/camera allocation tests use AllocationAssert with tiered compilation
+enabled. This is not a speed or device claim. Cold fixed 65,536-entry scratch and
+writers retain approximately 25-30 MiB before source/world/art; optional CUOCHK1
+hashing adds another writer (approximately 12 MiB). These are capacity estimates,
+not measured RSS. Prepare compares two full input snapshots per historical draw;
+its cost is unbenchmarked. Native preparation/readback belongs to downstream tasks.
+
+The full-suite pool-budget regression found that a new generic checkpoint array
+would consume a ninth lifetime LargeBufferPool type slot. Source hashing now uses
+the existing byte-buffer family for private scratch; canonical encodings and the
+frozen T2 writer are unchanged. A focused resource-budget regression covers this.
+
+
+## 2026-11-29 — Replay T4 fix round 1
+
+- Base `4b8e746f2`, branch `bg/replay-t4`; production through `fec7881be`, final test isolation `44ee8a023`. No merge/push. Effective FastRotation is pinned from the recorded profile and restored on teardown; profile actions also update FastRotation and ContainerScale. GameScene.Load audit found no additional mutable profile-derived movement static; the existing T3 owner already handles container-scale reset/restoration.
+- Mobile semantic history now includes hold/first-sight timers, caps/completion, retained eligibility and neutral presented-look identities. Exact mode preserves backend availability; pinned parity normalizes equivalent looks. Prepare rejects history mutation and retained-cache invalidation. Active cache reset clears replay history; inactive cache reset keeps the prior behavior. The original reviewer probes are committed unchanged as regressions.
+- DeltaAndDrawHistory now compares a real five-frame world/session against a direct schedule for timers, weather/wind, RNG and fade. Reversed arms dirty pose/RNG/draw/cache state and vary real decoder completion order with retired-lease rejection. Disconnection runs fail for skipped-world simulation, skipped-fade history, epoch retirement, RNG installation and actual neutral selection capture. All mutations were restored; final focused verification 115/0/0.
+- Seven sequential agentnice gates, 8 GiB heap cap and tiering ON: both client variants build; unit dev 14407/0/26, nodev 12763/0/16; pool-audit Replay 632/0/0; converter dev 432/0/1, nodev 432/0/1. Counts are passed/failed/skipped. Fresh live dev and nodev comparisons each have zero differences over 5,546 packet invocations, 56,752 ordered calls, 56 F7 invocations and 135 UI rows. Test-only helpers are removed from source and normal binaries; source receipts stayed unchanged across all seven gates.
+- Accepted developer costs: one static active-bool check per listed shared site before any ownership/schedule work; all sites are enumerated in the external T4 report. Three 32-byte hash fields add 96 bytes of payload per mobile cache (about 0.092 MiB per 1,000 mobiles, plus at most 0.003 MiB in the existing 32-cache pool). Hashing uses 288 bytes of stack scratch and the existing selection storage; warmed allocation checks pass. No timing/RSS/native alloc-frame benefit is claimed. Functional hooks and new hash fields compile out of nodev. No new global pool or cap.
+- Evidence: external `measure/replay-t4-fix1/`; full findings, red receipts, gate/live counts, frozen-API audit, accepted costs and prior source/device limits are appended as “Fix round 1” in external `plans/dual-render-gate/t4-report.md`. CPU correctness and bounded live packet/UI equivalence do not establish native pixels or broader deferred source support. Perf opportunities: none newly measured; preserve history/Prepare completeness when measuring T6 preparation.

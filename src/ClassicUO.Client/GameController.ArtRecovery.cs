@@ -20,7 +20,11 @@ internal unsafe partial class GameController
     internal ArtRetrySurvey ArtSurvey { get; private set; }
     internal ArtRetryPolicy ArtRetry { get; } = new();
     private bool _pendingArtRetry;
-    private static long ArtClockMs => (long)(System.Diagnostics.Stopwatch.GetTimestamp() * (1000.0 / System.Diagnostics.Stopwatch.Frequency));
+    private static long ArtClockMs =>
+#if CUO_DEVTOOLS
+        ClassicUO.Utility.ReplayClockSource.Active ? ClassicUO.Utility.ReplayClockSource.Milliseconds :
+#endif
+        (long)(System.Diagnostics.Stopwatch.GetTimestamp() * (1000.0 / System.Diagnostics.Stopwatch.Frequency));
 
     internal void RequestArtRetry() => _pendingArtRetry = ArtFallbackActive && !ArtRetryActive && Settings.GlobalSettings.GpuArtStarvation;
 

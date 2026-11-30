@@ -241,7 +241,11 @@ public sealed unsafe partial class WorldRenderer : IDisposable
             _ovTable = new OverrideEntry[Math.Max(1, renderer.OverrideSlots)];
             _ovUsed = new int[_ovTable.Length];
             _pending = new PendingOverrideQueue(renderer.OverrideSlots / 2);
+#if CUO_DEVTOOLS
+            _lastTicks = ReplayRenderClock.Timestamp;
+#else
             _lastTicks = Stopwatch.GetTimestamp();
+#endif
         }
         catch
         {
@@ -291,8 +295,13 @@ public sealed unsafe partial class WorldRenderer : IDisposable
     /// <summary>Streaming and the visible chunk list for this camera. Call once per frame before <see cref="Render()"/>.</summary>
     public void Prepare(in WorldCamera cam)
     {
+#if CUO_DEVTOOLS
+        long now = ReplayRenderClock.Timestamp;
+        double dt = ReplayRenderClock.Active ? ReplayRenderClock.DrawElapsedSeconds : Math.Min(0.1, (now - _lastTicks) / (double)Stopwatch.Frequency);
+#else
         long now = Stopwatch.GetTimestamp();
         double dt = Math.Min(0.1, (now - _lastTicks) / (double)Stopwatch.Frequency);
+#endif
         _lastTicks = now;
         Frame++;
         _cam = cam;

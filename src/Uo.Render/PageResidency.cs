@@ -585,14 +585,19 @@ public sealed unsafe partial class PageResidency
         if (Allowance != null)
         {
             int missing = Demand.Missing(Table);
-            ArtHeld = _artRecovery.Observe(true, shortage, missing, plan.Reason,
-                (long)(System.Diagnostics.Stopwatch.GetTimestamp() * (1000.0 / System.Diagnostics.Stopwatch.Frequency)));
+            ArtHeld = _artRecovery.Observe(true, shortage, missing, plan.Reason, RecoveryClockMs);
             var reason = _artRecovery.Reason;
             ArtOutcome = new(reason != ArtFallbackReason.None ? ArtCapacityState.FallbackRequired : grew ? ArtCapacityState.Grew
                 : missing != 0 ? ArtCapacityState.Loading : ArtCapacityState.Ready, reason, Demand.Count, missing, Layers,
                 plan.TargetLayers, checked(Demand.Count * ChainBytes), VramBytes + _retiringBytes, _retiringBytes);
         }
     }
+
+    internal static long RecoveryClockMs =>
+#if CUO_DEVTOOLS
+        ReplayRenderClock.Active ? ReplayRenderClock.Milliseconds :
+#endif
+        (long)(System.Diagnostics.Stopwatch.GetTimestamp() * (1000.0 / System.Diagnostics.Stopwatch.Frequency));
 
     /// <summary>Loaded pages this upload pass will place: the loaded, successful slots, within what is left of the budget.</summary>
     int BatchUploads()
