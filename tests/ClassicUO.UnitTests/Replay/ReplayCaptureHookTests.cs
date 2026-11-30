@@ -2,6 +2,8 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Net;
+using System.Reflection;
 using ClassicUO.Configuration;
 using ClassicUO.Game;
 using ClassicUO.Network;
@@ -18,6 +20,17 @@ namespace ClassicUO.UnitTests.Replay;
 [Collection(nameof(SpanBuffersCollection))]
 public sealed class ReplayCaptureHookTests
 {
+    private sealed class SendSocket : ClassicUO.Network.Socket.SocketWrapper
+    {
+        public override bool IsConnected => true;
+        public override EndPoint LocalEndPoint => null;
+        public override void Connect(Uri uri) => throw new InvalidOperationException("No connection in recorder tests");
+        public override void Send(byte[] buffer, int offset, int count) { }
+        public override int Read(byte[] buffer) => 0;
+        public override void Disconnect() { }
+        public override void Dispose() { }
+    }
+
     [Fact]
     public void DefaultOffSwitchRefusesCaptureActivation()
     {
@@ -122,6 +135,7 @@ public sealed class ReplayCaptureHookTests
         }
         finally { world.Clear(); world.ReleasePools(); Settings.GlobalSettings.ReplaySchedule = before; }
     }
+
     [Theory]
     [InlineData(false)] [InlineData(true)]
     public void TimerAndPostDrawOutgoingHaveValidNormalizedPhases(bool afterDraw)
@@ -152,6 +166,43 @@ public sealed class ReplayCaptureHookTests
             Assert.Equal(1, count);
         }
         finally { Settings.GlobalSettings.ReplaySchedule = before; }
+    }
+
+    [Fact]
+    public void FailedSendRingAdmissionCannotFinalizeEnqueuedAudit()
+    {
+        using var seam = new GameSeam();
+        bool before = Settings.GlobalSettings.ReplaySchedule;
+        bool? rings = NetRings.OnOverride;
+        NetClient client = null;
+        try
+        {
+            Settings.GlobalSettings.ReplaySchedule = true; NetRings.OnOverride = true;
+            client = new NetClient(); client.Load(PacketPipe.Version, ClassicUO.Network.Encryption.EncryptionType.NONE);
+            client.AttachSocket(new SendSocket());
+            const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Instance;
+            Assert.NotNull(typeof(NetClient).GetField("_sendRing", flags).GetValue(client));
+            typeof(NetClient).GetField("_sendExhausted", flags).SetValue(client, true);
+            var header = ReplayCaptureTests.Header() with { Clocks = ReplayClock.Inventory() };
+            using var output = new MemoryStream();
+            using var sink = new ReplayRecordingSink(output, header, ReplayCaptureTests.Length);
+            using var clock = new ReplayClock(header, ReplayClockMode.Capture);
+            using var scope = new ReplayCaptureScope(sink);
+            var entry = ReplayCaptureTests.Entry(); ReplayCaptureScope.Received(entry.Length); ReplayCaptureScope.Dispatch(entry);
+            client.Send(new byte[] { 0x73, 19 });
+            Assert.Throws<InvalidDataException>(() => scope.Complete());
+            output.Position = 0; Assert.Throws<InvalidDataException>(() => ReplayReader.Open(output, new()));
+        }
+        finally
+        {
+            client?.Disconnect();
+            if (client != null)
+            {
+                client.ReceiveRing?.Dispose();
+                ((NetRing)typeof(NetClient).GetField("_sendRing", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(client))?.Dispose();
+            }
+            NetRings.OnOverride = rings; Settings.GlobalSettings.ReplaySchedule = before;
+        }
     }
 
 }

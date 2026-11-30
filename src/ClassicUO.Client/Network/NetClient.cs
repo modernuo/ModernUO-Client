@@ -487,6 +487,9 @@ namespace ClassicUO.Network
             {
                 if (!EnqueueRingLocked(message))
                 {
+#if CUO_DEVTOOLS
+                    if (Replay.ReplayCaptureScope.On) Replay.ReplayCaptureScope.Abort();
+#endif
                     return;
                 }
             }
