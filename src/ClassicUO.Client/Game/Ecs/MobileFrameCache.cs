@@ -127,6 +127,10 @@ namespace ClassicUO.Game
         // Picking follows the backend that actually drew, including replay of an older held look.
         public void ActivatePosePick(bool legacy)
         {
+#if CUO_DEVTOOLS
+            if (ClassicUO.Utility.ReplayClockSource.Active)
+                ReplayPresentedLook = legacy ? ReplayLegacyLook : ReplayEmitLook;
+#endif
             ref readonly var look = ref (legacy ? ref LegacyPosePick : ref EmitPosePick);
             PosePickRecords = look.Records ?? Array.Empty<DynamicSprite>();
             PosePickOwner = look.Owner;
@@ -160,6 +164,9 @@ namespace ClassicUO.Game
         /// <summary>CUO_LOOK_PREFETCH_CHECK: the Gpu recording was made with animation pages missing (1: a complete look
         /// existed before; 2: first sight); 0 once they are all resident.</summary>
         public byte EmitIncomplete;
+#if CUO_DEVTOOLS
+        internal Replay.ReplayHash ReplayEmitLook, ReplayLegacyLook, ReplayPresentedLook;
+#endif
 
 #if CUO_DEVTOOLS
         /// <summary>CUO_LOOK_PREFETCH_CHECK: the frame (LookPrefetch.DrawSeq) of this mobile's last draw, and whether that
@@ -353,6 +360,13 @@ namespace ClassicUO.Game
 #if CUO_DEVTOOLS
             CheckDrawSeq = 0;
             CheckDrawComplete = false;
+            if (ClassicUO.Utility.ReplayClockSource.Active)
+            {
+                HoldCapped = EverComplete = FirstSightCapped = false;
+                FirstSightSince = 0;
+                CheckDrawHeld = false;
+                ReplayEmitLook = ReplayLegacyLook = ReplayPresentedLook = default;
+            }
 #endif
             Pack = null;
             EmitPoseOwner = LegacyPoseOwner = PosePickOwner = null;

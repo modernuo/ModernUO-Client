@@ -170,7 +170,11 @@ internal sealed partial class ReplaySemanticState : IDisposable, IReplayIdentity
             ReplayComponentCodec.Write(_bytes, record);
             ReplayScalarCodec.Write(_bytes, entity);
             if (entity is Item item) ReplayScalarCodec.Write(_bytes, item);
-            if (entity is Mobile mobile) ReplayScalarCodec.Write(_bytes, mobile);
+            if (entity is Mobile mobile)
+            {
+                ReplayScalarCodec.Write(_bytes, mobile);
+                ReplayMobileLook.Write(_bytes, mobile.FrameCache, _session.Arm.Policy.Mode == ReplayPlaybackMode.Parity);
+            }
             if (entity is PlayerMobile player)
             {
                 ReplayScalarCodec.Write(_bytes, player);
@@ -207,6 +211,7 @@ internal sealed partial class ReplaySemanticState : IDisposable, IReplayIdentity
         if (obj is Mobile pose)
         {
             _bytes.Value(pose.Offset); _bytes.Value(pose.AnimIndex); _bytes.Value((byte)pose.Direction);
+            ReplayMobileLook.Write(_bytes, pose.FrameCache, _session.Arm.Policy.Mode == ReplayPlaybackMode.Parity);
         }
         State(ReplayDigestKind.PoseVisual, 1, _bytes.Written);
     }
