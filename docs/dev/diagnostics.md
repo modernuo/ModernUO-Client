@@ -315,8 +315,14 @@ site inventory tests scan both sides of conditional branches and reject addition
 without a reviewed semantic/resource/telemetry/excluded disposition.
 
 Reset revokes epoch leases before returning any world owner to a pool. T6 worker
-completion must publish through the current lease on the mutation thread. T6
-supplies Prepare and Draw delegates: Prepare holds semantic time fixed and must
+completion must publish through the current lease on the mutation thread.
+Reset also pins the recorded profile's effective movement policy; profile actions
+update FastRotation and container scale, and disposal restores their prior values.
+Mobile look-hold and first-sight timers, cap/completion flags, retained-look
+eligibility and presented sprite identities belong to the semantic digest.
+Exact playback retains backend availability for renderer actions; parity uses
+its pinned renderer. Prepare must preserve this history as well as world state.
+T6 supplies Prepare and Draw delegates: Prepare holds semantic time fixed and must
 leave the canonical input digest unchanged; false readiness ends the arm as
 INCOMPLETE. Historical draws require both delegates. Reach validates the selected
 frame and attached checkpoint metadata. RequireFrame checks logical identity;
