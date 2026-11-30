@@ -19,7 +19,7 @@ internal sealed class ReplayHeadlessTapAdapter : IDisposable
         if (encrypted || header.Provenance != ReplayProvenance.Normalized || header.CaptureMode != ReplayCaptureMode.Headless)
             throw new InvalidDataException("UNSUPPORTED_INPUT: headless recording requires an unencrypted normalized source");
         var lengths = Lengths(header);
-        _sink = new ReplayRecordingSink(output, header, id => lengths[id]);
+        _sink = new ReplayRecordingSink(output, ReplayNormalizedPacketSource.Metadata(header), id => lengths[id]);
         try { _source = new ReplayNormalizedPacketSource(_sink); }
         catch { _sink.Dispose(); throw; }
     }

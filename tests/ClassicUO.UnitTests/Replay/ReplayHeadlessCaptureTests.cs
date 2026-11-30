@@ -32,6 +32,9 @@ public sealed class ReplayHeadlessCaptureTests
         dispatch(ReplayCaptureTests.Entry()); dispatch(sound);
         adapter.Complete(); output.Position = 0;
         using var reader = ReplayReader.Open(output, new());
+        Assert.Equal("normalized-16000us-v1", reader.Header.UpdatePolicy);
+        Assert.Equal("none", reader.Header.DrawPolicy);
+        Assert.Equal("normalized-decoded-prefix-v1", reader.Header.InputPolicy);
         int count = 0;
         while (reader.ReadNext(out var e))
             if (e.Kind == ReplayEventKind.ServerPacket && e.ServerPacket.Bytes[0] == 0x54)

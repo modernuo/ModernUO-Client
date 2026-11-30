@@ -53,6 +53,9 @@ public sealed class ReplayImportTests
         using var reader = ReplayReader.Open(input, new());
         Assert.Equal(ReplayProvenance.Normalized, reader.Header.Provenance);
         Assert.Equal(ReplayCaptureMode.Imported, reader.Header.CaptureMode);
+        Assert.Equal("normalized-16000us-v1", reader.Header.UpdatePolicy);
+        Assert.Equal("none", reader.Header.DrawPolicy);
+        Assert.Equal("normalized-decoded-prefix-v1", reader.Header.InputPolicy);
         int packets = 0;
         while (reader.ReadNext(out var e))
         {

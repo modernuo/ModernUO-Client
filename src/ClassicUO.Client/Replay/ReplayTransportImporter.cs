@@ -31,7 +31,7 @@ internal static class ReplayTransportImporter
             var v = header.WireVersion;
             Require(v.Major <= 255 && v.Minor <= 255 && v.Build <= 255 && v.Revision <= 255 &&
                 version == ((uint)v.Major << 24 | (uint)v.Minor << 16 | (uint)v.Build << 8 | v.Revision), "wire version mismatch");
-            using var sink = new ReplayRecordingSink(output, header, lengths);
+            using var sink = new ReplayRecordingSink(output, ReplayNormalizedPacketSource.Metadata(header), lengths);
             using var packets = new ReplayNormalizedPacketSource(sink, coldDrain: true);
             byte[] chunk = BufferPool.Rent<byte>(1048576);
             bool connected = false, disconnected = false, compressed = false;
@@ -108,6 +108,10 @@ internal static class ReplayTransportImporter
 // A canonical packet ordinal supplies time and update cadence; historical socket frames/ticks are intentionally not claimed.
 internal sealed class ReplayNormalizedPacketSource : IDisposable
 {
+    internal static ReplayHeader Metadata(ReplayHeader header) => header with
+    {
+        UpdatePolicy = "normalized-16000us-v1", DrawPolicy = "none", InputPolicy = "normalized-decoded-prefix-v1"
+    };
     private readonly ReplayRecordingSink _sink;
     private readonly int[] _lengths = new int[256];
     private readonly bool _coldDrain;
