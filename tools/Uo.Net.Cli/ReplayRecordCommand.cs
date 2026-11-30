@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: BSD-2-Clause
 #if CUO_DEVTOOLS
+#nullable enable
 using System;
 using System.IO;
 using System.Globalization;
@@ -55,7 +56,7 @@ internal static class ReplayRecordCommand
     internal static int Run(string[] args)
     {
         if (args.Length == 0 || args[0] is not ("replay-record" or "replay-import")) return 2;
-        string metadata = null, input = null, output = null;
+        string? metadata = null, input = null, output = null;
         int connection = -1;
         for (int i = 1; i < args.Length; i++)
         {
