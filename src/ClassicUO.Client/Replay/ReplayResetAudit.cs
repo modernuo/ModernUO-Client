@@ -95,10 +95,10 @@ internal sealed class ReplayResetAudit : IDisposable
         RequireStaticFields(typeof(ReplaySession), "<Active>k__BackingField:ClassicUO.Replay.ReplaySession|_nextIdentity:System.Int64");
         RequireStaticFields(typeof(Game.Data.MovementSpeed), "FastRotation:System.Boolean");
         RequireStaticFields(typeof(ReplayClock), "<Active>k__BackingField:ClassicUO.Replay.ReplayClock");
-        RequireStaticFields(typeof(ReplayMapSchedule), "_active:ClassicUO.Replay.ReplayMapSchedule");
+        RequireStaticFields(typeof(ReplayMapSchedule), "<IsActive>k__BackingField:System.Boolean|_active:ClassicUO.Replay.ReplayMapSchedule");
         RequireStaticFields(typeof(ReplayVisualControls), "<Active>k__BackingField:ClassicUO.Replay.ReplayVisualControls");
         RequireStaticFields(typeof(ReplayOutgoingAudit), "_active:ClassicUO.Replay.ReplayOutgoingAudit");
-        RequireStaticFields(typeof(ClassicUO.Utility.ReplayClockSource), "<OwnerThread>k__BackingField:System.Int32|<TimeUs>k__BackingField:System.UInt64");
+        RequireStaticFields(typeof(ClassicUO.Utility.ReplayClockSource), "<Active>k__BackingField:System.Boolean|<OwnerThread>k__BackingField:System.Int32|<TimeUs>k__BackingField:System.UInt64");
         RequireStaticFields(typeof(Uo.Render.ReplayRenderClock), "<Active>k__BackingField:System.Boolean|<DrawElapsedSeconds>k__BackingField:System.Double|_milliseconds:System.Int64|_thread:System.Int32|_timestamp:System.Int64");
     }
 

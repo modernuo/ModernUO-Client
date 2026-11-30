@@ -12,7 +12,7 @@ namespace ClassicUO
 
 #if CUO_DEVTOOLS
         // The installed recording boundary owns these fields throughout a callback, in capture as well as replay.
-        internal static bool UsesRecordingClock => Replay.ReplayClock.Active != null;
+        internal static bool UsesRecordingClock => Utility.ReplayClockSource.Active;
 #endif
     }
 }

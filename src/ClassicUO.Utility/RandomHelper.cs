@@ -44,7 +44,7 @@ namespace ClassicUO.Utility
             get
             {
 #if CUO_DEVTOOLS
-                ReplayClockSource.RequireThread();
+                if (ReplayClockSource.Active) ReplayClockSource.RequireThread();
 #endif
                 ref State s = ref _state;
 
@@ -98,7 +98,7 @@ namespace ClassicUO.Utility
             var state = new State(BinaryPrimitives.ReadUInt64LittleEndian(source), BinaryPrimitives.ReadUInt64LittleEndian(source[8..]),
                 BinaryPrimitives.ReadUInt64LittleEndian(source[16..]), BinaryPrimitives.ReadUInt64LittleEndian(source[24..]));
             if ((state.S0 | state.S1 | state.S2 | state.S3) == 0) throw new ArgumentException("Zero RNG state", nameof(source));
-            ReplayClockSource.RequireThread();
+            if (ReplayClockSource.Active) ReplayClockSource.RequireThread();
             _state = state;
         }
 #endif

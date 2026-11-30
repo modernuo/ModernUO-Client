@@ -9,7 +9,7 @@ internal partial class GameScene
 {
     internal (int X, int Y, int Z) ReplayCameraCenter()
     {
-        var actions = ReplaySession.Active?.World == _world ? ReplaySession.Active.Actions : null;
+        var actions = ClassicUO.Utility.ReplayClockSource.Active && ReplaySession.Active?.World == _world ? ReplaySession.Active.Actions : null;
         if (actions == null) return (_world.Player.X, _world.Player.Y, _world.Player.Z);
         var geometry = actions.Geometry;
         if (actions.CameraAnchor == 0) return (geometry.CameraX, geometry.CameraY, geometry.CameraZ);
@@ -21,7 +21,7 @@ internal partial class GameScene
 
     internal void RestoreReplaySelection()
     {
-        if (ReplaySession.Active?.World == _world) SelectedObject.Object = ReplaySession.Active.Actions.Hover;
+        if (ClassicUO.Utility.ReplayClockSource.Active && ReplaySession.Active?.World == _world) SelectedObject.Object = ReplaySession.Active.Actions.Hover;
     }
 
     // The input pump, macros and delayed action timers belong to the recorded action timeline.

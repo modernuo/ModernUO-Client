@@ -14,6 +14,7 @@ namespace ClassicUO.Replay;
 internal sealed class ReplayMapSchedule : IDisposable
 {
     private static ReplayMapSchedule _active;
+    internal static bool IsActive { get; private set; }
     private readonly int _thread=Environment.CurrentManagedThreadId;
     private readonly ReplaySceneManifest _manifest;
     private readonly bool _exact;
@@ -42,7 +43,7 @@ internal sealed class ReplayMapSchedule : IDisposable
         _exact=manifest.Header.Provenance==ReplayProvenance.Exact;
         _footprint=manifest.PublicationFootprint(ReplayRenderer.Legacy);
         _published=new(_footprint.Count); _order=new(_footprint.Count); PublishedBlocks=_order.AsReadOnly();
-        _active=this;
+        _active=this; IsActive=true;
     }
     internal static ReplayMapSchedule For(World world)=>_active?._world==world ? _active : null;
     public void SetBoundary(ulong sequence)
@@ -148,7 +149,7 @@ internal sealed class ReplayMapSchedule : IDisposable
     {
         if(_disposed) return;
         if(_thread!=Environment.CurrentManagedThreadId) throw new InvalidOperationException("Map retirement requires the mutation thread");
-        if(ReferenceEquals(_active,this)) _active=null;
+        if(ReferenceEquals(_active,this)) { _active=null; IsActive=false; }
         _world=null; _published.Clear(); _order.Clear(); _disposed=true;
     }
 }

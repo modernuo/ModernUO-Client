@@ -83,7 +83,7 @@ namespace ClassicUO.Game.Managers
         {
             bool frozen = AnimFreeze.On;
 #if CUO_DEVTOOLS
-            if (Replay.ReplayVisualControls.Active is { } controls) frozen = controls.StaticsFrozen;
+            if (ClassicUO.Utility.ReplayClockSource.Active && Replay.ReplayVisualControls.Active is { } controls) frozen = controls.StaticsFrozen;
 #endif
             if (_staticInfos.Length == 0 || _processTime >= Time.Ticks || frozen)
             {

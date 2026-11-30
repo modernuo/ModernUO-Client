@@ -839,10 +839,10 @@ namespace ClassicUO.Game.Scenes
             // first frame after the hold doesn't show statics of freshly loaded chunks fading in (they start at 0)
             _snapAlphas = _settle.Holding;
 #if CUO_DEVTOOLS
-            if (Replay.ReplaySession.Active?.World == _world) _snapAlphas = Replay.ReplaySession.Active.Visuals.Held;
+            if (ClassicUO.Utility.ReplayClockSource.Active && Replay.ReplaySession.Active?.World == _world) _snapAlphas = Replay.ReplaySession.Active.Visuals.Held;
 #endif
 #if CUO_DEVTOOLS
-            bool displayPacedAlpha = Replay.ReplaySession.Active is { } replaySession && replaySession.World == _world
+            bool displayPacedAlpha = ClassicUO.Utility.ReplayClockSource.Active && Replay.ReplaySession.Active is { } replaySession && replaySession.World == _world
                 ? Configuration.Settings.GlobalSettings.FadeTimeBased : Client.Game.DisplayCapActive || FadeTiming.TimeBased;
 #else
             bool displayPacedAlpha = Client.Game.DisplayCapActive || FadeTiming.TimeBased;
@@ -1740,7 +1740,7 @@ namespace ClassicUO.Game.Scenes
                         ReferenceEquals(target, _settleTarget), gpu.Rebakes);
                     _settleTarget = target;
 #if CUO_DEVTOOLS
-                    if (Replay.ReplaySession.Active?.World == _world) hold = Replay.ReplaySession.Active.Visuals.Held;
+                    if (ClassicUO.Utility.ReplayClockSource.Active && Replay.ReplaySession.Active?.World == _world) hold = Replay.ReplaySession.Active.Visuals.Held;
 #endif
                 }
 
@@ -1871,7 +1871,7 @@ namespace ClassicUO.Game.Scenes
             {
                 // the developer comparison mode (-worldrenderer legacy, DevBench world:legacy), never a fallback
 #if CUO_DEVTOOLS
-                bool replayHold = Replay.ReplaySession.Active?.World == _world && Replay.ReplaySession.Active.Visuals.Held;
+                bool replayHold = ClassicUO.Utility.ReplayClockSource.Active && Replay.ReplaySession.Active?.World == _world && Replay.ReplaySession.Active.Visuals.Held;
 #endif
                 var survey = Client.Game.ArtFallbackActive ? Client.Game.ArtSurvey : null;
                 var previousCapture = batcher.Capture;
@@ -1898,7 +1898,7 @@ namespace ClassicUO.Game.Scenes
 #endif
                 _settle.OnOtherRenderer();
 #if CUO_DEVTOOLS
-                if (Replay.ReplaySession.Active?.World == _world) FrameStats.WorldHeld = replayHold;
+                if (ClassicUO.Utility.ReplayClockSource.Active && Replay.ReplaySession.Active?.World == _world) FrameStats.WorldHeld = replayHold;
                 FrameStats.WorldShown = !replayHold;
 #else
                 FrameStats.WorldShown = true;
@@ -1928,7 +1928,7 @@ namespace ClassicUO.Game.Scenes
             }
 
 #if CUO_DEVTOOLS
-            if (Replay.ReplaySession.Active?.World == _world)
+            if (ClassicUO.Utility.ReplayClockSource.Active && Replay.ReplaySession.Active?.World == _world)
             {
                 var history = Replay.ReplaySession.Active.Visuals;
                 history.RequireBackendOutcome(FrameStats.WorldHeld, renderTargets.HasCompleteWorld);
@@ -1961,7 +1961,7 @@ namespace ClassicUO.Game.Scenes
         {
             batcher.GraphicsDevice.SetRenderTarget(
 #if CUO_DEVTOOLS
-                Replay.ReplaySession.Active?.World == _world && Replay.ReplaySession.Active.Visuals.Held ? null :
+                ClassicUO.Utility.ReplayClockSource.Active && Replay.ReplaySession.Active?.World == _world && Replay.ReplaySession.Active.Visuals.Held ? null :
 #endif
                 renderTargets.WorldRenderTarget);
 

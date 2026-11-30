@@ -9,7 +9,7 @@ public static class ReplayClockSource
 {
     public static int OwnerThread { get; private set; }
     public static ulong TimeUs { get; private set; }
-    public static bool Active => OwnerThread != 0;
+    public static bool Active { get; private set; }
     public static long Milliseconds
     {
         get { RequireThread(); return checked((long)(TimeUs / 1000)); }
@@ -22,9 +22,10 @@ public static class ReplayClockSource
     {
         if (Active) throw new InvalidOperationException("A semantic clock is already installed");
         OwnerThread = Environment.CurrentManagedThreadId;
+        Active = true;
     }
     public static void Latch(ulong timeUs) { RequireThread(); TimeUs = timeUs; }
-    public static void Remove() { RequireThread(); TimeUs = 0; OwnerThread = 0; }
+    public static void Remove() { RequireThread(); TimeUs = 0; OwnerThread = 0; Active = false; }
     public static void RequireThread()
     {
         if (Active && OwnerThread != Environment.CurrentManagedThreadId)

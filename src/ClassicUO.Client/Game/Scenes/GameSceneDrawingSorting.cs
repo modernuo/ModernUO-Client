@@ -1543,7 +1543,7 @@ namespace ClassicUO.Game.Scenes
             int tileOffX = _world.Player.X;
             int tileOffY = _world.Player.Y;
 #if CUO_DEVTOOLS
-            if (Replay.ReplaySession.Active?.World == _world)
+            if (ClassicUO.Utility.ReplayClockSource.Active && Replay.ReplaySession.Active?.World == _world)
             {
                 var centre = ReplayCameraCenter();
                 tileOffX = centre.X; tileOffY = centre.Y;

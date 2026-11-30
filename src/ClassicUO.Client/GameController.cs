@@ -801,7 +801,7 @@ namespace ClassicUO
         protected override void Update(GameTime gameTime)
         {
 #if CUO_DEVTOOLS
-            Replay.ReplayClock.BeforeClientUpdate(gameTime);
+            if (Time.UsesRecordingClock) Replay.ReplayClock.BeforeClientUpdate(gameTime);
             DevTools.TransitionTelemetry.Update();
             if (Diagnostics.On) Diagnostics.Update();
 #endif
@@ -1001,13 +1001,14 @@ namespace ClassicUO
                 _suppressedDraw = true;
                 SuppressDraw();
 #if CUO_DEVTOOLS
-                Replay.ReplayClock.BeforeClientDraw(gameTime, skipped: true);
+                if (Time.UsesRecordingClock)
+                {
+                    Replay.ReplayClock.BeforeClientDraw(gameTime, skipped: true);
+                    (Scene as GameScene)?.OnDrawSkipped(Replay.ReplayClock.SkippedDrawElapsedMilliseconds(gameTime));
+                }
+                else
 #endif
-#if CUO_DEVTOOLS
-                (Scene as GameScene)?.OnDrawSkipped(Replay.ReplayClock.SkippedDrawElapsedMilliseconds(gameTime));
-#else
                 (Scene as GameScene)?.OnDrawSkipped(gameTime.ElapsedGameTime.TotalMilliseconds);
-#endif
 
                 if (_tickMode == LoopMode.Legacy && !gameTime.IsRunningSlowly)
                 {
@@ -1206,7 +1207,7 @@ namespace ClassicUO
         protected override void Draw(GameTime gameTime)
         {
 #if CUO_DEVTOOLS
-            Replay.ReplayClock.BeforeClientDraw(gameTime);
+            if (Time.UsesRecordingClock) Replay.ReplayClock.BeforeClientDraw(gameTime);
 #endif
 #if CUO_DEVTOOLS
             DevTools.TransitionTelemetry.BeginDraw();
