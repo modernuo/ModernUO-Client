@@ -89,6 +89,7 @@ internal sealed class ReplayCaptureScope : IDisposable
     {
         if (_count != 0 || !_open) _sink.Invalidate("incomplete receive stream/frame");
         _sink.EndFrame(_clock.TimeUs, _frame); _sink.Complete(_clock.TimeUs); _complete = true;
+        On = false; _active = null;
     }
 
     public void Dispose()

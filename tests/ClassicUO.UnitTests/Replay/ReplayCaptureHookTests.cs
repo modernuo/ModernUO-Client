@@ -205,5 +205,25 @@ public sealed class ReplayCaptureHookTests
         }
     }
 
+    [Fact]
+    public void CompletionDetachesCaptureHooks()
+    {
+        using var seam = new GameSeam();
+        bool before = Settings.GlobalSettings.ReplaySchedule;
+        Settings.GlobalSettings.ReplaySchedule = true;
+        try
+        {
+            var header = ReplayCaptureTests.Header() with { Clocks = ReplayClock.Inventory() };
+            using var output = new MemoryStream();
+            using var sink = new ReplayRecordingSink(output, header, ReplayCaptureTests.Length);
+            using var clock = new ReplayClock(header, ReplayClockMode.Capture);
+            using var scope = new ReplayCaptureScope(sink);
+            var entry = ReplayCaptureTests.Entry(); ReplayCaptureScope.Received(entry.Length); ReplayCaptureScope.Dispatch(entry);
+            scope.Complete();
+            Assert.False(ReplayCaptureScope.On);
+        }
+        finally { Settings.GlobalSettings.ReplaySchedule = before; }
+    }
+
 }
 #endif
