@@ -252,8 +252,15 @@ namespace MUOC.Game.Scenes
 
         /// <summary>End of the GPU world frame: whether everything the view needs was drawable (no chunk pending, no page
         /// missing).</summary>
-        public void End(bool visibleReady)
+        public void End(bool visibleReady, bool publicationHeld = false)
         {
+            if (publicationHeld && !_holding)
+            {
+                _holding = true;
+                Stats.Held++;
+                if (!_haveFrame) Stats.HeldBlack++;
+                _fade = _haveFrame ? 1f : 0f;
+            }
             if (_holding)
             {
                 _readySeen |= visibleReady;

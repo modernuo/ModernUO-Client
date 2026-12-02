@@ -421,7 +421,7 @@ namespace MUOC.Game.Scenes
         {
             long stamp = FrameStats.Stamp();
             var device = batcher.GraphicsDevice;
-            bool defer = GpuDepthKey.On || Settings.GlobalSettings.GpuArtStarvation || typeof(TSubmission) == typeof(Uo.Render.LandSubmission);
+            bool defer = LandReady || GpuDepthKey.On || Settings.GlobalSettings.GpuArtStarvation || typeof(TSubmission) == typeof(Uo.Render.LandSubmission);
             if (!defer) device.SetRenderTarget(hold ? null : renderTargets.WorldRenderTarget);
             else device.Viewport = new Viewport(0, 0, renderTargets.WorldRenderTarget.Width, renderTargets.WorldRenderTarget.Height);
             // the world target is preserved (the GPU pass already cleared it); FNA's world-space draws get a fresh depth buffer
@@ -455,6 +455,9 @@ namespace MUOC.Game.Scenes
             {
                 FillGameObjectList();
             }
+
+            _landReadyHeld = KeepWorldUntilChunksReady();
+            hold |= _landReadyHeld;
 
             GpuItemCheckLists();
             // the fill moved the draw offset: the matrix snaps the world origin for it (Camera.SetWorldOffset)
