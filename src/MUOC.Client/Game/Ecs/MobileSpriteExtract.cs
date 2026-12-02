@@ -1144,7 +1144,7 @@ namespace MUOC.Game
             int baseX = posX + rs.OffsetX, baseY = posY + rs.OffsetY;
 
             if (cache.EmitValid && PoseCacheMatches(cache, false, in data) && cache.EmitSelectGen == cache.SelectGen && cache.Alpha == rs.Alpha && cache.OverrideHue == rs.OverrideHue &&
-                cache.BodyHue == bodyHue && ReferenceEquals(cache.Pack, _pack) && cache.Geo == _geo && cache.Strip == _strip && cache.ShadowSourceParity == GpuShadowSource.On
+                cache.BodyHue == bodyHue && ReferenceEquals(cache.Pack, _pack) && cache.Geo == _geo && cache.Strip == _strip && cache.ShadowSourceParity == GpuShadowSource.On && cache.ExplicitTieOrder == MUOC.Game.Scenes.GpuDepthKey.On
 #if MUOC_DEVTOOLS
                 && !Scenes.ClipDump.Active // clip-1: the dump reads the layers as Layer draws them
                 && !Scenes.ClipOrderCheck.Armed // clip-2: so does the order check
@@ -1223,7 +1223,7 @@ namespace MUOC.Game
 
                 if (missing != 0)
                 {
-                    bool previous = cache.EmitValid && PoseCacheMatches(cache, false, in data) && cache.Count != 0 && ReferenceEquals(cache.Pack, _pack) && cache.Geo == _geo && cache.Strip == _strip && cache.ShadowSourceParity == GpuShadowSource.On;
+                    bool previous = cache.EmitValid && PoseCacheMatches(cache, false, in data) && cache.Count != 0 && ReferenceEquals(cache.Pack, _pack) && cache.Geo == _geo && cache.Strip == _strip && cache.ShadowSourceParity == GpuShadowSource.On && cache.ExplicitTieOrder == MUOC.Game.Scenes.GpuDepthKey.On;
 
                     if (previous && HoldLook(cache))
                     {
@@ -1316,6 +1316,7 @@ namespace MUOC.Game
             cache.Geo = _geo;
             cache.Strip = _strip;
             cache.ShadowSourceParity = GpuShadowSource.On;
+            cache.ExplicitTieOrder = MUOC.Game.Scenes.GpuDepthKey.On;
             cache.EmitValid = true;
         }
 
@@ -1532,10 +1533,10 @@ namespace MUOC.Game
                 inst = entry.Instance;
                 inst.X += dx;
                 inst.Y += dy;
-                inst.Depth = BakeJob.DepthKeyD((int)MathF.Round(DepthOf(depth, entry.Kind, entry.Add) * 100f) - 50, objX, RANK_MOBILE);
+                inst.Depth = MUOC.Game.Scenes.GpuDepthKey.FromD((int)MathF.Round(DepthOf(depth, entry.Kind, entry.Add) * 100f) - 50, objX, RANK_MOBILE);
                 if (inst.Mode == HueMode.Shadow)
                 {
-                    inst.Depth = BakeJob.ShadowDepthKey(inst.Depth);
+                    inst.Depth = MUOC.Game.Scenes.GpuDepthKey.Shadow(inst.Depth);
                 }
 
                 // clip-2: the recorded layers carry the z of their record; a z change also changes the depth, so it lands here

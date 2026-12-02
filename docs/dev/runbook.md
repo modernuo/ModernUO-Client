@@ -84,6 +84,8 @@ Notes:
 
 `FrameUniforms` and the HLSL frame buffer share a 160-byte layout. The final `WorldModes` word stores option A in bit 0 and CoT Gradient in bit 1; their masked properties preserve the other mode. Regenerate both shader formats after changing that encoding.
 
+The default-off explicit tie prototype adds separate `sprite_vstie`, `sprite_pstieopaque` and `sprite_pstiealpha` variants in both formats. Its second vertex uniform and typed indirection/winner resources leave the compatibility variants unchanged. Logical world viewports clamp to 640x480 through 7680x4320 independently of the switch. See [GPU tie order](gpu-tie-order.md) for the depth/order contract and incomplete GEO/LAND_SURFACE/device coverage.
+
 The Gpu world renderer's shaders are compiled ahead of time and committed: `src/Uo.Render/Shaders/compiled/` holds DXIL (D3D12) and SPIR-V (Vulkan) for each shader variant, and `Uo.Render` embeds them. A normal build or NativeAOT publish needs no shader compiler and no Windows SDK. The client's Gpu path always runs on Vulkan, so it needs the SPIR-V files. A build without them runs `auto` on the Compatibility renderer and logs why; `gpu` exits with an error.
 
 You need DXC only when you change a shader source (`src/Uo.Render/Shaders/*.hlsl`) or the variant list (`ShaderVariant` items in `Uo.Render.csproj`). Two compilers are used:

@@ -49,6 +49,7 @@ internal static class ReplaySettingClassifications
             ["gpu_art_starvation"] = new(nameof(Settings.GpuArtStarvation), true, "Game/Scenes/GameSceneGpuWorld.cs:428: Changes deferred art submission/recovery availability and potentially drawn objects."),
             ["gpu_force_point"] = new(nameof(Settings.GpuForcePoint), false, "GameControllerRenderInfo.cs:33; ../Uo.Render/Renderer.cs:977,1182: Selects point versus sharp bilinear sampling of the same sprites."),
             ["gpu_shadow_source_parity"] = new(nameof(Settings.GpuShadowSourceParity), true, "Game/Ecs/MobileSpriteExtract.cs:928,999,1085: Changes emit-cache reuse and missing-page previous-look/first-sight visibility and hold timing."),
+            ["gpu_tie_order_explicit"] = new(nameof(Settings.GpuTieOrderExplicit), true, "Game/Scenes/GpuWorldRenderer.TieOrder.cs and ../Uo.Render/WorldRenderer.TieOrder.cs: Changes emission-cache encoding, ordered submission readiness and rejected-frame hold timing."),
             ["ui_gump_dirty"] = new(nameof(Settings.UiGumpDirty), false, "Game/Managers/UIManager.cs:396: Replays cached draw commands for unchanged gumps instead of rebuilding quads."),
             ["text_quad_cache"] = new(nameof(Settings.TextQuadCache), false, "Game/GameObjects/RenderedText.cs:622: Reuses text quads instead of regenerating the same glyph draws."),
             ["skip_draw_when_minimized"] = new(nameof(Settings.SkipDrawWhenMinimized), true, "GameController.cs:1165: Skips entire draw/traversal frames when minimized."),

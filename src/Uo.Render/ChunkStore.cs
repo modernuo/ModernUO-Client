@@ -38,6 +38,50 @@ public sealed unsafe partial class ChunkStore
     // 512k instances (19 MB; the 4K bench path, zoom 0.5 included, peaks below that) and doubles past it if ever needed.
     SpriteInstance[] _cpuInst;
     uint[] _cpuKeys;
+    BakedTieData[] _cpuTie;
+    Dictionary<uint, long> _tieVersions;
+    bool _tieMetadataEnabled, _tieRebuilding, _tieDemandSeen;
+    long _tieSequence;
+    public ReadOnlySpan<uint> ObjectKeysForFirst(uint first, int count) => _cpuKeys.AsSpan((int)first, count);
+    public long TieVersion(uint first) => _tieVersions != null && _tieVersions.TryGetValue(first, out long version) ? version : -1;
+    void FreeInstances(int first, int count) { _tieVersions?.Remove((uint)first); Alloc.Free(first, count); }
+
+    public bool TieMetadataReady => _tieMetadataEnabled && !_tieRebuilding;
+
+    /// <summary>Sample before frame emission. Activation rebakes old chunks; that entire frame keeps compatibility
+    /// encoding until every replacement has uploaded. Workers retain their dispatch mode until completion.</summary>
+    public bool SetTieMetadataEnabled(bool enabled)
+    {
+        if (enabled != _tieMetadataEnabled)
+        {
+            if (enabled)
+            {
+                EvictAll();
+                _uqHead = _uqCount = 0;
+                _cpuTie = new BakedTieData[_cpuInst.Length];
+                _tieVersions = new(MaxSlots);
+                _tieMetadataEnabled = _tieRebuilding = true;
+                return false;
+            }
+            _tieMetadataEnabled = _tieRebuilding = false;
+            _cpuTie = null;
+            _tieVersions = null;
+            foreach (var job in _jobPool) job.SetTieMetadataEnabled(false);
+            for (int i = 0; i < _activeCount; i++)
+            {
+                int slot = _active[i];
+                if (_state[slot] == State.Baked) _job[slot].SetTieMetadataEnabled(false);
+            }
+        }
+        if (_tieRebuilding)
+        {
+            if (!_tieDemandSeen || BakesInFlight != 0) return false;
+            for (int i = 0; i < _activeCount; i++)
+                if (_state[_active[i]] != State.Ready) return false;
+            _tieRebuilding = false;
+        }
+        return TieMetadataReady;
+    }
     // Per chunk: the translucent pass's sort keys (WorldRenderer.SortKey) of its baked translucent instances, set at
     // upload; the arrays are kept per slot and only grow (no steady-state allocation).
     readonly ulong[][] _transKeys = new ulong[MaxSlots][];
@@ -138,7 +182,7 @@ public sealed unsafe partial class ChunkStore
 
     /// <summary>Replaces one live map block with keyed, pack-derived diagnostic instances. Removing it makes
     /// normal streaming load the immutable region again. Handles identify the injection, even after a slot is reused.</summary>
-    public int InjectDeviceMapChunk(SpriteInstance[] instances, uint[] keys, int count, int bx, int by)
+    public int InjectDeviceMapChunk(SpriteInstance[] instances, uint[] keys, int count, int bx, int by, BakedTieData[] tieData = null)
     {
         if (count <= 0 || count > instances.Length || count > keys.Length) throw new ArgumentOutOfRangeException(nameof(count));
         if ((uint)bx >= _pack.BlocksX || (uint)by >= _pack.BlocksY) throw new ArgumentOutOfRangeException(nameof(bx));
@@ -148,7 +192,7 @@ public sealed unsafe partial class ChunkStore
         int key = by * _pack.BlocksX + bx;
         if (_map.TryGetValue(key, out int previous))
         {
-            if (_state[previous] == State.Ready && _count[previous] != 0) Alloc.Free(_first[previous], _count[previous]);
+            if (_state[previous] == State.Ready && _count[previous] != 0) FreeInstances(_first[previous], _count[previous]);
             if (_state[previous] == State.Baked) ReturnJob(_job[previous]);
             _job[previous] = null;
             FreeSlot(previous);
@@ -157,6 +201,7 @@ public sealed unsafe partial class ChunkStore
         int slot = _freeSlots[_freeCount - 1];
         InjectDebugChunk(instances, count);
         keys.AsSpan(0, count).CopyTo(_job[slot].Keys);
+        if (_tieMetadataEnabled && tieData != null) tieData.AsSpan(0, count).CopyTo(_job[slot].TieData);
         _map.Remove(-1);
         _map[key] = slot;
         _key[slot] = key; _bx[slot] = bx; _by[slot] = by;
@@ -205,7 +250,7 @@ public sealed unsafe partial class ChunkStore
         _deviceMapChunks?.Remove(handle);
         if (!owns) return;
         if (slot == _deviceChunkSlot) { _deviceChunkSlot = -1; _deviceChunkVisible = false; }
-        if (_state[slot] == State.Ready && _count[slot] > 0) Alloc.Free(_first[slot], _count[slot]);
+        if (_state[slot] == State.Ready && _count[slot] > 0) FreeInstances(_first[slot], _count[slot]);
         if (_state[slot] == State.Baked) { ReturnJob(_job[slot]); _job[slot] = null; }
         FreeSlot(slot);
     }
@@ -262,6 +307,7 @@ public sealed unsafe partial class ChunkStore
         // Visible chunks first so they win the in-flight bake budget, then the prefetch ring.
         MarkRange(frame, view);
         MarkRange(frame, need);
+        _tieDemandSeen = true;
 
         // evict stale chunks
         PendingChunks = 0; ReadyChunks = 0;
@@ -275,7 +321,7 @@ public sealed unsafe partial class ChunkStore
             if (st == State.Ready) ReadyChunks++; else PendingChunks++;
             if (_lastNeeded[slot] >= frame - EvictAfterFrames || st == State.Baking) continue;
             if (_nowTicks - _lastNeededTicks[slot] < (long)(EvictAfterSeconds * System.Diagnostics.Stopwatch.Frequency)) continue;
-            if (st == State.Ready && _count[slot] > 0) Alloc.Free(_first[slot], _count[slot]);
+            if (st == State.Ready && _count[slot] > 0) FreeInstances(_first[slot], _count[slot]);
             if (st == State.Baked) { ReturnJob(_job[slot]); _job[slot] = null; }
             FreeSlot(slot);
         }
@@ -287,6 +333,8 @@ public sealed unsafe partial class ChunkStore
     /// bake inputs, e.g. <see cref="PackSet.LandRemap"/>. Bakes in flight are discarded when they finish.</summary>
     public void EvictAll()
     {
+        _tieDemandSeen = false;
+        _tieRebuilding |= _tieMetadataEnabled;
         ChangeEpoch++;
         EvictAllCount++;
         CanReuseMaintenance = false;
@@ -294,7 +342,7 @@ public sealed unsafe partial class ChunkStore
         {
             int slot = _active[i];
             var st = _state[slot];
-            if (st == State.Ready && _count[slot] > 0) Alloc.Free(_first[slot], _count[slot]);
+            if (st == State.Ready && _count[slot] > 0) FreeInstances(_first[slot], _count[slot]);
             if (st == State.Baked) ReturnJob(_job[slot]);
             _job[slot] = null;
             FreeSlot(slot);
@@ -402,6 +450,7 @@ public sealed unsafe partial class ChunkStore
         if (!ready) return;
 
         var job = _jobPool.Count > 0 ? _jobPool.Pop() : new BakeJob();
+        job.SetTieMetadataEnabled(_tieMetadataEnabled);
         Array.Clear(job.Regions);
         job.Rx0 = rx - 1; job.Ry0 = ry - 1;
         for (int dy = dy0; dy <= dy1; dy++)
@@ -471,8 +520,9 @@ public sealed unsafe partial class ChunkStore
 
     /// <summary>Debug: injects a hand-built instance list as one chunk (uploaded through the normal path).
     /// Used by --hue-sheet with map streaming disabled.</summary>
-    public void InjectDebugChunk(SpriteInstance[] instances, int count)
+    public void InjectDebugChunk(SpriteInstance[] instances, int count, BakedTieData[] tieData = null)
     {
+        _tieDemandSeen = true; // Explicit debug demand, uploaded through the same readiness boundary.
         ChangeEpoch++;
         int slot = _freeSlots[--_freeCount];
         _map[-1] = slot;
@@ -482,6 +532,13 @@ public sealed unsafe partial class ChunkStore
         var job = _jobPool.Pop();
         if (job.Instances.Length < count) job.Instances = new SpriteInstance[count];
         if (job.Keys.Length < count) job.Keys = new uint[count];
+        job.SetTieMetadataEnabled(_tieMetadataEnabled);
+        if (_tieMetadataEnabled)
+        {
+            if (job.TieData == null || job.TieData.Length < count) job.TieData = new BakedTieData[Math.Max(count, 256)];
+            Array.Clear(job.TieData, 0, count);
+            if (tieData != null) tieData.AsSpan(0, count).CopyTo(job.TieData);
+        }
         Array.Copy(instances, job.Instances, count);
         Array.Clear(job.Keys, 0, count);
         job.Count = count;
@@ -518,6 +575,7 @@ public sealed unsafe partial class ChunkStore
         Array.Clear(job.Regions);
         int slot = job.Slot;
         if (_state[slot] != State.Baking || _job[slot] != job) { ReturnJob(job); return; }
+        if (!_tieMetadataEnabled) job.SetTieMetadataEnabled(false);
         _state[slot] = State.Baked;
         _uploadQueue[(_uqHead + _uqCount) % MaxSlots] = slot;
         _uqCount++;
@@ -525,6 +583,7 @@ public sealed unsafe partial class ChunkStore
 
     void ReturnJob(BakeJob job)
     {
+        if (!_tieMetadataEnabled) job.SetTieMetadataEnabled(false);
         job.TrimGrown();
         _jobPool.Push(job);
     }
@@ -558,6 +617,7 @@ public sealed unsafe partial class ChunkStore
             }
             _uqHead = (_uqHead + 1) % MaxSlots; _uqCount--;
             _first[slot] = first;
+            if (_tieMetadataEnabled && n > 0) _tieVersions[(uint)first] = ++_tieSequence;
             _count[slot] = n;
             _minX[slot] = job.MinX; _minY[slot] = job.MinY; _maxX[slot] = job.MaxX; _maxY[slot] = job.MaxY;
             int pc = job.PageCount;
@@ -590,9 +650,11 @@ public sealed unsafe partial class ChunkStore
                     int len = Math.Min(Alloc.Capacity, Math.Max(first + n, _cpuInst.Length * 2));
                     Array.Resize(ref _cpuInst, len);
                     Array.Resize(ref _cpuKeys, len);
+                    if (_tieMetadataEnabled) Array.Resize(ref _cpuTie, len);
                 }
                 job.Instances.AsSpan(0, n).CopyTo(_cpuInst.AsSpan(first));
                 job.Keys.AsSpan(0, n).CopyTo(_cpuKeys.AsSpan(first));
+                if (_tieMetadataEnabled) job.TieData.AsSpan(0, n).CopyTo(_cpuTie.AsSpan(first));
             }
             ReturnJob(job);
             uploaded++;
@@ -655,6 +717,8 @@ public sealed unsafe partial class ChunkStore
     public int FirstInstance(int slot) => _first[slot];
 
     /// <summary>The CPU mirror of the instance at a global index (a ready chunk's, from <see cref="TranslucentKeys"/>).</summary>
+    public ref readonly BakedTieData TieDataAt(uint gi) => ref _cpuTie[gi];
+
     public ref readonly SpriteInstance CpuInstanceAt(uint gi) => ref _cpuInst[gi];
 
     /// <summary>Translucent-pass sort keys of a ready chunk's baked translucent instances.</summary>

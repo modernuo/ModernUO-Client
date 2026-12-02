@@ -121,6 +121,8 @@ namespace MUOC.Game.Map
         public readonly MeshLayer Statics = new();
 
         public bool IsDirty = true;
+        public long TieRevision { get; private set; }
+        private static long _tieRevisionSequence;
 
         /// <summary>clip-4: built with depth_model on (the vertices carry the geometric shapes, LegacyGeo); a flip rebuilds.</summary>
         public bool BuiltGeo;
@@ -169,6 +171,7 @@ namespace MUOC.Game.Map
         {
             Land.Reset();
             Statics.Reset();
+            TieRevision = ++_tieRevisionSequence;
             IsDirty = false;
             BuiltGeo = _geo = Scenes.DepthModel.On;
             BuiltWet = _wet = Scenes.WetSurfaceDepth.On;

@@ -20,6 +20,23 @@ public sealed class BakeJob : Job
     public SpriteInstance[] Instances = new SpriteInstance[256];
     /// <summary>Per instance: which map object it draws (<see cref="ObjectKey"/>); instances are in ascending cell order.</summary>
     public uint[] Keys = new uint[256];
+    public BakedTieData[] TieData;
+    public bool CollectTieData { get; private set; }
+    BakedTieData _currentTie;
+    Dictionary<uint, int> _tieMatches;
+
+    // Main thread, before dispatch or after completion: never change a running worker's inputs.
+    public void SetTieMetadataEnabled(bool enabled)
+    {
+        if (enabled == CollectTieData) return;
+        CollectTieData = enabled;
+        if (!enabled)
+        {
+            TieData = null;
+            _tieMatches = null;
+            _currentTie = default;
+        }
+    }
     public int Count;
     public int MinX, MinY, MaxX, MaxY;
     public ushort[] Pages = new ushort[ChunkStore.MaxPagesPerChunk];
@@ -43,6 +60,7 @@ public sealed class BakeJob : Job
         {
             Instances = new SpriteInstance[256];
             Keys = new uint[256];
+            if (TieData != null) TieData = new BakedTieData[256];
             _keys = new long[256];
             TrimmedJobs++;
         }
@@ -91,6 +109,11 @@ public sealed class BakeJob : Job
     public override void Run()
     {
         Count = 0;
+        if (CollectTieData)
+        {
+            _tieMatches ??= new();
+            _tieMatches.Clear();
+        }
         PageCount = 0;
         PagesOverflow = false;
         TranslucentCount = 0;
@@ -111,6 +134,8 @@ public sealed class BakeJob : Job
         if (_keys.Length < need) _keys = new long[need * 2];
         if (Instances.Length < need) Instances = new SpriteInstance[need * 2];
         if (Keys.Length < Instances.Length) Keys = new uint[Instances.Length];
+        if (CollectTieData && (TieData == null || TieData.Length < Instances.Length))
+            TieData = new BakedTieData[Instances.Length];
 
         var sprites = Pack.Sprites;
         var landData = Pack.Land;
@@ -189,6 +214,14 @@ public sealed class BakeJob : Job
             int tx = baseTx + (cell & 7), ty = baseTy + (cell >> 3);
             int sx = (tx - ty) * 22 - 22;           // ClassicUO UpdateRealScreenPosition without camera offset
             uint depth = DepthKey(tx, ty, pz, rank);
+            if (CollectTieData)
+            {
+                uint objectKey = idx < 64 ? ObjectKey(cell, false, land[idx].Z, land[idx].TileId & 0x3FFF)
+                    : ObjectKey(cell, true, statics[idx - 64].Z, statics[idx - 64].Graphic);
+                _tieMatches.TryGetValue(objectKey, out int match);
+                _tieMatches[objectKey] = match + 1;
+                _currentTie = new((tx + ty) * 100 + 127 + pz, tx, ty, rank, match);
+            }
 
             if (idx < 64)
             {
@@ -303,6 +336,7 @@ public sealed class BakeJob : Job
 
     void Emit(int x, int y, in SpriteEntry sp, int page, uint hueRow, uint flags, uint depth, uint light, uint corners)
     {
+        if (CollectTieData) TieData[Count] = _currentTie;
         ref var inst = ref Instances[Count++];
         inst.X = x;
         inst.Y = y;

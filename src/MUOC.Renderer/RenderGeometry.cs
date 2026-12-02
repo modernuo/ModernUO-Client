@@ -23,6 +23,13 @@ namespace MUOC.Renderer
     /// </summary>
     public readonly struct RenderGeometry : IEquatable<RenderGeometry>
     {
+        /// <summary>Largest supported world viewport, in logical UI units.</summary>
+        public static readonly Point MaximumViewportSize = new Point(7680, 4320);
+
+        public static Point ClampViewportSize(Point size) => new Point(
+            Math.Clamp(size.X, 640, MaximumViewportSize.X),
+            Math.Clamp(size.Y, 480, MaximumViewportSize.Y));
+
         public readonly int WindowWidth, WindowHeight;
         public readonly int BackBufferWidth, BackBufferHeight;
         /// <summary>The requested UI scale (display scale x screen scale).</summary>

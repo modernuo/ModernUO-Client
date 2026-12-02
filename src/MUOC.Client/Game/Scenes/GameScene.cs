@@ -121,6 +121,13 @@ namespace MUOC.Game.Scenes
 #if MUOC_DEVTOOLS
         internal void AttachReplayMessages() => _world.MessageManager.MessageReceived += ChatOnMessageReceived;
 #endif
+        internal void ApplyProfileViewport(Profile profile)
+        {
+            Point size = RenderGeometry.ClampViewportSize(profile.GameWindowSize);
+            Camera.Bounds = new Rectangle(Math.Max(0, profile.GameWindowPosition.X),
+                Math.Max(0, profile.GameWindowPosition.Y), size.X, size.Y);
+        }
+
         public bool DisconnectionRequested { get; set; }
         public bool UseLights =>
             ProfileManager.CurrentProfile != null
@@ -161,10 +168,7 @@ namespace MUOC.Game.Scenes
             Client.Game.Window.AllowUserResizing = true;
 
             Camera.Zoom = ProfileManager.CurrentProfile.DefaultScale;
-            Camera.Bounds.X = Math.Max(0, ProfileManager.CurrentProfile.GameWindowPosition.X);
-            Camera.Bounds.Y = Math.Max(0, ProfileManager.CurrentProfile.GameWindowPosition.Y);
-            Camera.Bounds.Width = Math.Max(0, ProfileManager.CurrentProfile.GameWindowSize.X);
-            Camera.Bounds.Height = Math.Max(0, ProfileManager.CurrentProfile.GameWindowSize.Y);
+            ApplyProfileViewport(ProfileManager.CurrentProfile);
 
             Client.Game.UO.GameCursor.ItemHold.Clear();
 
@@ -1733,11 +1737,17 @@ namespace MUOC.Game.Scenes
 
                 if (ready)
                 {
+                    gpu.ApplyBakeInputs(_world.Season);
+                    GpuUpdateStaticSeason(gpu);
+                }
+                // Activation can evict every baked chunk. Do it before the settle decision, and keep the
+                // same encoding snapshot through every emitter and the native world submission.
+                using var tieFrame = GpuDepthKey.Frame(LandSurfaceClip.Requested, ready ? gpu.World : null);
+                if (ready)
+                {
                     // the player's world pixel, which a teleport moves in Update: the draw offset (the camera) only follows
                     // during this frame's list fill, after the hold decision
                     var player = _world.Player;
-                    gpu.ApplyBakeInputs(_world.Season);
-                    GpuUpdateStaticSeason(gpu);
                     hold = _settle.Begin(Time.Ticks, gpu.World, _world.MapIndex, (player.X - player.Y) * 22, (player.X + player.Y) * 22 - (player.Z << 2),
                         ReferenceEquals(target, _settleTarget), gpu.Rebakes);
                     _settleTarget = target;

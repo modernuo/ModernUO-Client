@@ -208,7 +208,7 @@ namespace MUOC.Game.Scenes
 
         private bool _gpuItemCacheOn, _gpuItemCheckNow;
         private int _gpuItemGeneration;
-        private bool _gpuItemKeyGray, _gpuItemKeyRange, _gpuItemKeyGeo, _gpuItemKeyMetadata;
+        private bool _gpuItemKeyGray, _gpuItemKeyRange, _gpuItemKeyGeo, _gpuItemKeyMetadata, _gpuItemKeyTie;
         // pa-gpusig (GpuItemGen): the prepare pass count, the player's range key this pass
         private uint _gpuItemPrepPass;
         private ulong _gpuItemRangeKey;
@@ -255,10 +255,11 @@ namespace MUOC.Game.Scenes
             bool geo = DepthModel.On;
 
             bool metadata = Settings.GlobalSettings.RenderMetadata;
-            if (gray != _gpuItemKeyGray || range != _gpuItemKeyRange || geo != _gpuItemKeyGeo || metadata != _gpuItemKeyMetadata ||
+            if (GpuDepthKey.On != _gpuItemKeyTie || gray != _gpuItemKeyGray || range != _gpuItemKeyRange || geo != _gpuItemKeyGeo || metadata != _gpuItemKeyMetadata ||
                 !ReferenceEquals(world, _gpuItemKeyWorld) || !ReferenceEquals(world?.Pack, _gpuItemKeyPack))
             {
                 _gpuItemKeyGeo = geo;
+                _gpuItemKeyTie = GpuDepthKey.On;
                 _gpuItemKeyMetadata = metadata;
                 _gpuItemGeneration++;
                 _gpuItemKeyGray = gray;
@@ -857,7 +858,14 @@ namespace MUOC.Game.Scenes
                 }
 #endif
                 int anchorStart = typeof(TSubmission) == typeof(Uo.Render.LandSubmission) ? gpu.DynamicInstances.Length : 0;
+                int tieStart = gpu.DynamicInstances.Length;
                 gpu.AppendDynamic(new ReadOnlySpan<SpriteInstance>(cache.Instances, start, last.InstStart + last.InstCount - start));
+                if (GpuDepthKey.Collect)
+                    for (int i = run.EntryStart; i < run.EntryEnd; i++)
+                    {
+                        ref var entry = ref cache.Entries[i];
+                        gpu.StampCachedTieObject(entry.Item, tieStart + entry.InstStart - start, entry.InstCount);
+                    }
                 if (typeof(TSubmission) == typeof(Uo.Render.LandSubmission))
                     for (int i = run.EntryStart; i < run.EntryEnd; i++)
                     {
