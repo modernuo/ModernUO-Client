@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using ClassicUO.Configuration;
 using ClassicUO.Game;
 using ClassicUO.Game.GameObjects;
 using ClassicUO.Game.Map;
@@ -14,8 +15,14 @@ using MapT = ClassicUO.Game.Map.Map;
 namespace ClassicUO.UnitTests.Game.Scenes;
 
 [Collection(nameof(DepthModelSwitchCollection))]
-public sealed class TieReferenceDemandTests
+public sealed class TieReferenceDemandTests : System.IDisposable
 {
+    private readonly Settings _previousSettings = Settings.GlobalSettings;
+
+    public TieReferenceDemandTests() => Settings.GlobalSettings = new Settings { GpuTieOrderExplicit = true };
+
+    public void Dispose() => Settings.GlobalSettings = _previousSettings;
+
     sealed class DeviceService(GraphicsDevice device) : IGraphicsDeviceService
     {
         public GraphicsDevice GraphicsDevice => device;
