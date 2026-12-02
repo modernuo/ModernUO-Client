@@ -15,7 +15,10 @@ internal sealed class LandReadyCheck
     private readonly bool _on;
     private readonly Action<string> _log;
     private int _referencePending;
-    private long _decisions, _lookups, _holds;
+    private long _decisions, _lookups, _holds, _capReleases;
+    private object _owner;
+    private bool _pendingEpisode, _capExpired;
+    private uint _pendingSince;
     internal long Mismatches { get; private set; }
 
     internal LandReadyCheck(bool on, Action<string> log) { _on = on; _log = log; }
@@ -30,7 +33,8 @@ internal sealed class LandReadyCheck
                 Map.Incremental || Replay.ReplayMapSchedule.IsActive && Replay.ReplayMapSchedule.For(world) != null);
     }
     [Conditional("CUO_DEVTOOLS")]
-    internal static void Decision(bool enabled, int pending, bool held, uint frame) => Session.ObserveDecision(enabled, pending, held, frame);
+    internal static void Decision(bool enabled, int pending, bool held, uint frame, uint now, bool capRelease, object owner)
+        => Session.ObserveDecision(enabled, pending, held, frame, now, capRelease, owner);
 
     internal void BeginFrame() { _referencePending = 0; }
 
@@ -52,15 +56,31 @@ internal sealed class LandReadyCheck
             Mismatch($"lookup chunk={x},{y} resident={resident != null} ready={ready} returned={actual != null}");
     }
 
-    internal void ObserveDecision(bool enabled, int pending, bool held, uint frame)
+    internal void ObserveDecision(bool enabled, int pending, bool held, uint frame, uint now = 0, bool capRelease = false, object owner = null)
     {
         if (!_on) return;
+        if (!ReferenceEquals(owner, _owner))
+        {
+            _owner = owner;
+            _pendingEpisode = _capExpired = false;
+        }
+        bool referenceDemand = enabled && _referencePending != 0;
+        bool expectedRelease = false;
+        if (!referenceDemand) _pendingEpisode = _capExpired = false;
+        else
+        {
+            if (!_pendingEpisode) { _pendingEpisode = true; _pendingSince = now; }
+            // Independent shadow clock and literal budget, never trust the production expiry flag.
+            if (!_capExpired && unchecked(now - _pendingSince) >= 250)
+                _capExpired = expectedRelease = true;
+        }
         _decisions++;
         if (held) _holds++;
-        if (pending != _referencePending || held != (enabled && _referencePending != 0))
-            Mismatch($"decision frame={frame} switch={enabled} pending={pending} referencePending={_referencePending} held={held}");
-        if (_decisions == 1 || (_decisions & 255) == 0)
-            _log($"[land-ready-check] summary switch={enabled} frame={frame} decisions={_decisions} lookups={_lookups} holds={_holds} mismatches={Mismatches}");
+        if (capRelease) _capReleases++;
+        if (pending != _referencePending || held != (referenceDemand && !_capExpired) || capRelease != expectedRelease)
+            Mismatch($"decision frame={frame} switch={enabled} pending={pending} referencePending={_referencePending} held={held} capRelease={capRelease} expectedRelease={expectedRelease}");
+        if (capRelease || _decisions == 1 || (_decisions & 255) == 0)
+            _log($"[land-ready-check] summary switch={enabled} frame={frame} decisions={_decisions} lookups={_lookups} holds={_holds} cap_releases={_capReleases} mismatches={Mismatches}");
     }
 
     private void Mismatch(string detail)

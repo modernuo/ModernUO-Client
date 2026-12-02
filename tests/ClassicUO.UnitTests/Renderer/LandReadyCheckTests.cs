@@ -12,6 +12,30 @@ namespace ClassicUO.UnitTests.Renderer;
 [Collection("AnimationRolls")]
 public sealed class LandReadyCheckTests
 {
+    [Fact]
+    public void CapReleaseIsCountedOnceAndExpiredHoldsAreRejected()
+    {
+        var lines = new List<string>();
+        var check = new LandReadyCheck(true, lines.Add);
+        void Frame(uint now, bool held, bool release = false)
+        {
+            check.BeginFrame();
+            check.ObserveResident(1, 1, null, null, true);
+            check.ObserveDecision(true, 1, held, now, now, release);
+        }
+        Frame(100, true);
+        Frame(349, true);
+        Frame(350, false, true);
+        Assert.Equal(0, check.Mismatches);
+        Assert.Contains(lines, l => l.Contains("cap_releases=1") && l.Contains("mismatches=0"));
+        Frame(366, false);
+        Assert.Equal(0, check.Mismatches);
+        Frame(382, true); // an expired episode may not restart its hold
+        Assert.Equal(1, check.Mismatches);
+        Frame(398, false, true); // or count expiry on every pending frame
+        Assert.Equal(2, check.Mismatches);
+    }
+
     [Theory]
     [InlineData(false, false)]
     [InlineData(false, true)]

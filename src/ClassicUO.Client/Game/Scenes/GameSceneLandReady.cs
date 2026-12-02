@@ -9,6 +9,11 @@ namespace ClassicUO.Game.Scenes;
 internal partial class GameScene
 {
     private bool _landReadyHeld;
+    private bool _landReadyPending, _landReadyCapped;
+    private uint _landReadyPendingSince;
+    // Keep input responsive even when movement continually outruns CPU loading. Teleports use the same
+    // short budget; WorldSettleGate independently bounds native GPU discontinuities at 1500 ms.
+    internal const uint LandReadyHoldMs = 250;
     private static bool LandReady => Settings.GlobalSettings?.LandReady == true;
 
     internal static bool SnapPublicationAlphas(bool previousLandHold, bool settleHold, bool replay, bool replayHold)
@@ -37,9 +42,34 @@ internal partial class GameScene
     private bool KeepWorldUntilChunksReady()
     {
         bool enabled = LandReady;
-        bool hold = enabled && _world.Map.DrawPending != 0;
+        bool pending = enabled && _world.Map.DrawPending != 0;
 #if CUO_DEVTOOLS
-        ClassicUO.Rendering.Diagnostics.LandReadyCheck.Decision(enabled, _world.Map.DrawPending, hold, _drawFrame);
+        bool capRelease = false;
+#endif
+        if (!pending)
+        {
+            _landReadyPending = _landReadyCapped = false;
+        }
+        else
+        {
+            if (!_landReadyPending)
+            {
+                _landReadyPending = true;
+                _landReadyPendingSince = Time.Ticks;
+            }
+            // Latch expiry until demand drains. Restarting on publication would produce repeated freezes.
+            if (!_landReadyCapped && unchecked(Time.Ticks - _landReadyPendingSince) >= LandReadyHoldMs)
+            {
+                _landReadyCapped = true;
+#if CUO_DEVTOOLS
+                capRelease = true;
+#endif
+                FrameStats.Inc(FrameCounter.LandReadyCapReleases);
+            }
+        }
+        bool hold = pending && !_landReadyCapped;
+#if CUO_DEVTOOLS
+        ClassicUO.Rendering.Diagnostics.LandReadyCheck.Decision(enabled, _world.Map.DrawPending, hold, _drawFrame, Time.Ticks, capRelease, this);
 #endif
         if (hold)
         {

@@ -68,6 +68,54 @@ public sealed class LandReadyPublicationTests
         }
     }
 
+    [Theory]
+    [InlineData(1000u)]
+    [InlineData(4294967200u)]
+    public void ContinuousPendingReleasesAt250MsAndDoesNotRearmUntilReady(uint start)
+    {
+        using var context = new PublicationContext();
+        var client = context.Client;
+        var sceneType = client.GetType(typeof(GameScene).FullName)!;
+        var settingsType = client.GetType("ClassicUO.Configuration.Settings")!;
+        settingsType.GetField("GlobalSettings")!.SetValue(null,
+            JsonSerializer.Deserialize("{\"land_ready\":true}", settingsType));
+        var scene = RuntimeHelpers.GetUninitializedObject(sceneType);
+        var world = RuntimeHelpers.GetUninitializedObject(client.GetType("ClassicUO.Game.World")!);
+        var map = RuntimeHelpers.GetUninitializedObject(client.GetType("ClassicUO.Game.Map.Map")!);
+        Set(world, "<Map>k__BackingField", map);
+        Set(scene, "_world", world);
+        var ticks = client.GetType("ClassicUO.Time")!.GetField("Ticks")!;
+        var keep = sceneType.GetMethod("KeepWorldUntilChunksReady", BindingFlags.NonPublic | BindingFlags.Instance)!
+            .CreateDelegate<Func<bool>>(scene);
+        bool Frame(uint elapsed, int pending)
+        {
+            ticks.SetValue(null, unchecked(start + elapsed));
+            Set(map, "DrawPending", pending);
+            return keep();
+        }
+        Assert.True(Frame(0, 27));
+        Assert.True(Frame(249, 1)); // draining/replaced demand must not refresh the start
+        var draw = sceneType.GetMethods(BindingFlags.Instance | BindingFlags.NonPublic)
+            .Single(m => m.Name == "DrawWorld" && m.IsGenericMethodDefinition)
+            .MakeGenericMethod(typeof(Uo.Render.OrdinarySubmission));
+        object[] args = { null, Matrix.Identity, null, false };
+        Assert.Null(Record.Exception(() => draw.Invoke(scene, args)));
+        Assert.False(Frame(250, 28));
+        // The real Legacy publication boundary must now reach the target, even with pending chunks.
+        var released = Assert.IsType<TargetInvocationException>(Record.Exception(() => draw.Invoke(scene, args)));
+        Assert.IsType<NullReferenceException>(released.InnerException);
+        Assert.False(Frame(266, 1));
+        Assert.False(Frame(10000, 32)); // a stalled loader cannot restart the freeze
+        Assert.False(Frame(10001, 0));
+        Assert.True(Frame(10002, 1));
+        Assert.False(Frame(10252, 1));
+        var settings = settingsType.GetField("GlobalSettings")!.GetValue(null)!;
+        settingsType.GetProperty("LandReady")!.SetValue(settings, false);
+        Assert.False(Frame(10253, 1));
+        settingsType.GetProperty("LandReady")!.SetValue(settings, true);
+        Assert.True(Frame(10254, 1)); // disabling clears the expired episode
+    }
+
     private static void Set(object instance, string name, object value) => instance.GetType()
         .GetField(name, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(instance, value);
 
