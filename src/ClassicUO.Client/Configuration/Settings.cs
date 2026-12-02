@@ -239,6 +239,10 @@ namespace ClassicUO.Configuration
         // CUO_CHUNK_RING_PREFETCH=1|0 overrides it in developer builds. Default off.
         [JsonPropertyName("chunk_ring_prefetch")] public bool ChunkRingPrefetch { get; set; }
 
+        // Keep the last world/light pair while this frame's draw requests still await CPU chunk publication.
+        // Default off until land_ready correctness and allocation acceptance.
+        [JsonPropertyName("land_ready")] public bool LandReady { get; set; }
+
         // gpu-popin-2: the WorldWriter operations that place a mobile or item, change a body, graphic or hue, or equip,
         // request the new look's assets on packet arrival (LookPrefetch: the animation direction the draw will use, then
         // the action's other directions on Gpu; mount and equipment; an item's art), at most 16 objects an Update, objects

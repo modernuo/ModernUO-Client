@@ -36,6 +36,7 @@ internal static class ReplayConfigurationCodec
         bytes.Value("event_loop_idle_max_wait_ms"); bytes.Value(s.EventLoopIdleMaxWaitMs);
         bytes.Value("asset_ready_wake"); bytes.Value(s.AssetReadyWake);
         bytes.Value("chunk_ring_prefetch"); bytes.Value(s.ChunkRingPrefetch);
+        bytes.Value("land_ready"); bytes.Value(s.LandReady);
         bytes.Value("asset_prefetch_on_packet"); bytes.Value(s.AssetPrefetchOnPacket);
         bytes.Value("mobile_fade_in"); bytes.Value(s.MobileFadeIn);
         bytes.Value("item_fade_in"); bytes.Value(s.ItemFadeIn);

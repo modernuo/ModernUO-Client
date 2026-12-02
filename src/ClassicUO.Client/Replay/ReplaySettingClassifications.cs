@@ -64,6 +64,7 @@ internal static class ReplaySettingClassifications
             ["event_loop_idle_max_wait_ms"] = new(nameof(Settings.EventLoopIdleMaxWaitMs), true, "GameController.cs:260: Changes idle update deadlines and time sampling."),
             ["asset_ready_wake"] = new(nameof(Settings.AssetReadyWake), true, "Loop/AssetWake.cs:39: Changes asset-ready wake timing and frame availability."),
             ["chunk_ring_prefetch"] = new(nameof(Settings.ChunkRingPrefetch), true, "Game/Map/Map.cs:474: Changes chunk prefetch traversal and asset availability."),
+            ["land_ready"] = new(nameof(Settings.LandReady), true, "Game/Scenes/GameSceneLandReady.cs: Changes CPU chunk publication holds and release alpha snapping."),
             ["asset_prefetch_on_packet"] = new(nameof(Settings.AssetPrefetchOnPacket), true, "Game/Ecs/LookPrefetch.cs:77: Changes packet-driven asset request traversal/availability."),
             ["mobile_fade_in"] = new(nameof(Settings.MobileFadeIn), true, "Game/Ecs/MobileFadeIn.cs:40: Changes mobile alpha state over time and visibility."),
             ["item_fade_in"] = new(nameof(Settings.ItemFadeIn), true, "Game/Ecs/ItemFadeIn.cs:32: Changes item AlphaHue state and visibility on spawn."),

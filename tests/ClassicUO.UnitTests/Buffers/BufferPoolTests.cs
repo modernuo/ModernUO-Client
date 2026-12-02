@@ -1,6 +1,7 @@
 using System;
 using System.Buffers;
 using System.Threading;
+using System.Runtime.Loader;
 using System.Threading.Tasks;
 using Uo.Buffers;
 using Xunit;
@@ -191,23 +192,31 @@ namespace ClassicUO.UnitTests.Buffers
         [Fact]
         public void AdditionalElementTypesRemainPooled()
         {
-            // Exercise reusable production types together, without spending lifetime slots on test-only wrappers.
-            Reuses<byte>();
-            Reuses<uint>();
-            Reuses<Uo.Render.SpriteInstance>();
-            Reuses<ClassicUO.Game.Scenes.LegacyItemCache.Entry>();
-            Reuses<ClassicUO.Game.Scenes.LegacyItemCache.TextureRun>();
+            // Type slots are a lifetime limit, unaffected by ResetForTesting. Other fixtures may already own all eight.
+            var context = new AssemblyLoadContext("large-buffer-production-types", isCollectible: true);
+            try
+            {
+                Type pool = context.LoadFromAssemblyPath(typeof(BufferPool).Assembly.Location).GetType(typeof(BufferPool).FullName!)!;
+                Reuses<byte>(pool);
+                Reuses<uint>(pool);
+                Reuses<Uo.Render.SpriteInstance>(pool);
+                Reuses<ClassicUO.Game.Scenes.LegacyItemCache.Entry>(pool);
+                Reuses<ClassicUO.Game.Scenes.LegacyItemCache.TextureRun>(pool);
+            }
+            finally { context.Unload(); }
         }
 
-        private static void Reuses<T>() where T : struct
+        private static void Reuses<T>(Type pool) where T : struct
         {
             int length = 1;
             while ((long)length * System.Runtime.CompilerServices.Unsafe.SizeOf<T>() <= BufferPool.SmallMaxBytes) length *= 2;
-            var first = BufferPool.Rent<T>(length);
-            BufferPool.Return(first);
-            var second = BufferPool.Rent<T>(length);
+            var rent = pool.GetMethod(nameof(BufferPool.Rent))!.MakeGenericMethod(typeof(T)).CreateDelegate<Func<int, T[]>>();
+            var giveBack = pool.GetMethod(nameof(BufferPool.Return))!.MakeGenericMethod(typeof(T)).CreateDelegate<Action<T[], bool>>();
+            var first = rent(length);
+            giveBack(first, false);
+            var second = rent(length);
             Assert.Same(first, second);
-            BufferPool.Return(second);
+            giveBack(second, false);
         }
 
         [Fact]

@@ -337,6 +337,7 @@ namespace ClassicUO
         ArtLiveKiB,
         ArtRetiringKiB,
         ArtAllowanceKiB,
+        LandReadyCapReleases,
         Count
     }
 
@@ -422,7 +423,7 @@ namespace ClassicUO
             "emitter_rebuilds", "emitter_overflows", "emitter_visited_bytes",
             "chunk_light_chunks", "chunk_light_tiles", "chunk_light_objects", "gpu_settle_chunks", "gpu_settle_tiles", "gpu_settle_objects", "gpu_mask_tiles", "gpu_mask_objects",
             "leg_resident_items", "leg_resident_sprites", "leg_resident_runs", "leg_resident_slices", "leg_resident_upload_bytes",
-            "art_required_pages", "art_required_kib", "art_live_kib", "art_retiring_kib", "art_allowance_kib" };
+            "art_required_pages", "art_required_kib", "art_live_kib", "art_retiring_kib", "art_allowance_kib", "land_ready_cap_releases" };
 #if CUO_DEVTOOLS
         private static readonly DevTools.Diagnostics.Rendering.ArtDemandWindow _artWindow = new();
 
