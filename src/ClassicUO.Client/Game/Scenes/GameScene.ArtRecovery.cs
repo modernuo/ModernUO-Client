@@ -175,11 +175,14 @@ internal partial class GameScene
             UpdateDrawPosition = true;
             DrawWorld(batcher, ref matrix, targets);
 #if CUO_DEVTOOLS
-            DevTools.TransitionTelemetry.WorldProduced(targets);
+            if (!_landReadyHeld) DevTools.TransitionTelemetry.WorldProduced(targets);
 #endif
-            FrameStats.Begin(FramePhase.Lights);
-            PrepareLightsRendering(batcher, ref matrix, targets);
-            FrameStats.End(FramePhase.Lights);
+            if (!_landReadyHeld)
+            {
+                FrameStats.Begin(FramePhase.Lights);
+                PrepareLightsRendering(batcher, ref matrix, targets);
+                FrameStats.End(FramePhase.Lights);
+            }
             complete = CompleteArtFrame(!WorldFrameReadiness.Incomplete);
 #if CUO_DEVTOOLS
             if (complete && !_deviceCompatibilityReleased)
