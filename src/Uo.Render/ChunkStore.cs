@@ -40,7 +40,7 @@ public sealed unsafe partial class ChunkStore
     uint[] _cpuKeys;
     BakedTieData[] _cpuTie;
     Dictionary<uint, long> _tieVersions;
-    bool _tieMetadataEnabled, _tieRebuilding;
+    bool _tieMetadataEnabled, _tieRebuilding, _tieDemandSeen;
     long _tieSequence;
     public ReadOnlySpan<uint> ObjectKeysForFirst(uint first, int count) => _cpuKeys.AsSpan((int)first, count);
     public long TieVersion(uint first) => _tieVersions != null && _tieVersions.TryGetValue(first, out long version) ? version : -1;
@@ -75,7 +75,7 @@ public sealed unsafe partial class ChunkStore
         }
         if (_tieRebuilding)
         {
-            if (BakesInFlight != 0) return false;
+            if (!_tieDemandSeen || BakesInFlight != 0) return false;
             for (int i = 0; i < _activeCount; i++)
                 if (_state[_active[i]] != State.Ready) return false;
             _tieRebuilding = false;
@@ -307,6 +307,7 @@ public sealed unsafe partial class ChunkStore
         // Visible chunks first so they win the in-flight bake budget, then the prefetch ring.
         MarkRange(frame, view);
         MarkRange(frame, need);
+        _tieDemandSeen = true;
 
         // evict stale chunks
         PendingChunks = 0; ReadyChunks = 0;
@@ -332,6 +333,8 @@ public sealed unsafe partial class ChunkStore
     /// bake inputs, e.g. <see cref="PackSet.LandRemap"/>. Bakes in flight are discarded when they finish.</summary>
     public void EvictAll()
     {
+        _tieDemandSeen = false;
+        _tieRebuilding |= _tieMetadataEnabled;
         ChangeEpoch++;
         EvictAllCount++;
         CanReuseMaintenance = false;
@@ -519,6 +522,7 @@ public sealed unsafe partial class ChunkStore
     /// Used by --hue-sheet with map streaming disabled.</summary>
     public void InjectDebugChunk(SpriteInstance[] instances, int count, BakedTieData[] tieData = null)
     {
+        _tieDemandSeen = true; // Explicit debug demand, uploaded through the same readiness boundary.
         ChangeEpoch++;
         int slot = _freeSlots[--_freeCount];
         _map[-1] = slot;

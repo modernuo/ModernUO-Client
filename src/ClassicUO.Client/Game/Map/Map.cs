@@ -443,6 +443,23 @@ namespace ClassicUO.Game.Map
             return null;
         }
 
+        /// <summary>The explicit GPU roster may need Legacy keys outside the ordinary CPU walk. Its source
+        /// needs a published mesh as well as loaded art, including after a season or geometry change.</summary>
+        internal Chunk GetChunkForTieReference(int chunkX, int chunkY)
+        {
+            var chunk = GetChunkForDraw(chunkX, chunkY);
+            if (chunk == null || !chunk.Mesh.IsDirty) return chunk;
+            // The synchronous diagnostic mode bypasses UpdateLoading, so it also owns this build now.
+            if (!Incremental)
+            {
+                BuildMeshQueued(chunk);
+                if (!chunk.Mesh.IsDirty) return chunk;
+            }
+            _queue.Request(chunkX, chunkY, _frame);
+            DrawPending++;
+            return null;
+        }
+
         /// <summary>
         /// Chunks the draw walk asked for since the caller last reset it that are not loaded yet (queued for UpdateLoading).
         /// GameScene resets it before its walk; while it is not 0 the visible area is not ready (WorldSettleGate).
@@ -848,7 +865,9 @@ namespace ClassicUO.Game.Map
             {
                 if (!chunk.ArtPending)
                 {
-                    return ChunkLoadResult.Done;
+                    if (!chunk.Mesh.IsDirty) return ChunkLoadResult.Done;
+                    BuildMeshQueued(chunk);
+                    return chunk.Mesh.IsDirty ? ChunkLoadResult.NotReady : ChunkLoadResult.Loaded;
                 }
 
                 // loaded by game logic before its art was there: draw it once the art is uploaded
