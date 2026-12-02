@@ -78,7 +78,9 @@ internal sealed partial class GameScene
     {
         key = default;
         if (!data.Present) return false;
-        var chunk = _world.Map?.GetChunk(data.TileX, data.TileY, false);
+        // The GPU table includes art-margin chunks beyond the CPU walk. Demand their independent
+        // Legacy source through the budgeted loader; peeking alone leaves explicit frames rejected forever.
+        var chunk = _world.Map?.GetChunkForDraw(data.TileX >> 3, data.TileY >> 3);
         if (chunk == null || chunk.Mesh.IsDirty) return false;
         bool isStatic = (objectKey & (1u << 24)) != 0;
         int z = (sbyte)(objectKey >> 16), graphic = (ushort)objectKey, match = 0;
