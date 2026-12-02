@@ -2,6 +2,7 @@ using System.Linq;
 using System.Runtime.CompilerServices;
 using ClassicUO.Game.Scenes;
 using Mono.Cecil;
+using Mono.Cecil.Cil;
 using Uo.Render;
 using Xunit;
 
@@ -24,6 +25,11 @@ public sealed class TieReadyAdmissionTests
         var settle = Assert.Single(calls.Where(m => m.DeclaringType.Name == "WorldSettleGate" && m.Name == "Begin"));
         Assert.True(calls.IndexOf(activation) < calls.IndexOf(rebakes));
         Assert.True(calls.IndexOf(rebakes) < calls.IndexOf(settle));
+        var end = Assert.Single(draw.Body.Instructions.Where(i => i.Operand is MethodReference m &&
+            m.DeclaringType.Name == "WorldSettleGate" && m.Name == "End"));
+        Assert.Equal(OpCodes.Ldfld, end.Previous.OpCode);
+        Assert.Equal("_landReadyHeld", Assert.IsAssignableFrom<FieldReference>(end.Previous.Operand).Name);
+        Assert.Equal(OpCodes.Ldarg_0, end.Previous.Previous.OpCode);
         var gpuDraw = scene.Methods.Single(m => m.Name == "DrawWorldGpu" && !m.HasGenericParameters);
         Assert.DoesNotContain(gpuDraw.Body.Instructions, i => i.Operand is MethodReference m &&
             m.DeclaringType.Name == "GpuDepthKey" && m.Name == "Frame");

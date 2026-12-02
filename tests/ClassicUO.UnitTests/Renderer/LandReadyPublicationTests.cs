@@ -12,10 +12,12 @@ using ClassicUO.UnitTests.TestSupport;
 using Microsoft.Xna.Framework;
 using Mono.Cecil;
 using Mono.Cecil.Cil;
+using Uo.Render;
 using Xunit;
 
 namespace ClassicUO.UnitTests.Renderer;
 
+[Collection(nameof(ClassicUO.UnitTests.Game.Scenes.DepthModelSwitchCollection))]
 public sealed class LandReadyPublicationTests
 {
     private delegate void DrawFrame(UltimaBatcher2D batcher, ref Matrix matrix, RenderTargets targets, bool requested);
@@ -25,6 +27,99 @@ public sealed class LandReadyPublicationTests
     {
         Assert.False(new Settings().LandReady);
         Assert.True(JsonSerializer.Deserialize<Settings>("{\"land_ready\":true}")!.LandReady);
+    }
+
+    // A land cap must not release a tie rebake's settle episode, and metadata readiness must not
+    // bypass a pending CPU publication. Exercise both gates with the same frame encoding snapshot.
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void TieRebakeAndLandPublicationKeepIndependentAdmissionAndTimeouts(bool tie, bool land)
+    {
+        using var context = new PublicationContext();
+        var client = context.Client;
+        var sceneType = client.GetType(typeof(GameScene).FullName)!;
+        var settingsType = client.GetType(typeof(Settings).FullName)!;
+        settingsType.GetField("GlobalSettings")!.SetValue(null, JsonSerializer.Deserialize(
+            $"{{\"gpu_tie_order_explicit\":{tie.ToString().ToLowerInvariant()},\"land_ready\":{land.ToString().ToLowerInvariant()}}}", settingsType));
+        var scene = RuntimeHelpers.GetUninitializedObject(sceneType);
+        var world = RuntimeHelpers.GetUninitializedObject(client.GetType("ClassicUO.Game.World")!);
+        var map = RuntimeHelpers.GetUninitializedObject(client.GetType("ClassicUO.Game.Map.Map")!);
+        Set(world, "<Map>k__BackingField", map);
+        Set(scene, "_world", world);
+        var ticks = client.GetType("ClassicUO.Time")!.GetField("Ticks")!;
+        var keep = sceneType.GetMethod("KeepWorldUntilChunksReady", BindingFlags.NonPublic | BindingFlags.Instance)!
+            .CreateDelegate<Func<bool>>(scene);
+        var depthKey = client.GetType(typeof(GpuDepthKey).FullName)!;
+        var frame = depthKey.GetMethod("Frame", BindingFlags.NonPublic | BindingFlags.Static)!;
+        var on = depthKey.GetProperty("On", BindingFlags.NonPublic | BindingFlags.Static)!;
+        var previousPack = BakeJob.Pack;
+        try
+        {
+            var pack = (PackSet)RuntimeHelpers.GetUninitializedObject(typeof(PackSet));
+            var chunks = new ChunkStore(pack, new WorkerPool(0), 256);
+            var gpu = (WorldRenderer)RuntimeHelpers.GetUninitializedObject(typeof(WorldRenderer));
+            Set(gpu, "Chunks", chunks);
+            var settle = new WorldSettleGate();
+            Assert.True(settle.Begin(0, gpu, 0, 0, 0, true, chunks.EvictAllCount));
+            settle.End(true);
+            Assert.False(settle.Begin(16, gpu, 0, 0, 0, true, chunks.EvictAllCount));
+            settle.End(true);
+            long presented = settle.Stats.Presented;
+
+            bool LandHold(uint now, int pending)
+            {
+                ticks.SetValue(null, now);
+                Set(map, "DrawPending", pending);
+                return keep();
+            }
+            IDisposable Encoding() => (IDisposable)frame.Invoke(null, new object[] { false, gpu })!;
+            bool Explicit() => (bool)on.GetValue(null)!;
+
+            using (Encoding())
+            {
+                Assert.False(Explicit()); // activation has evicted metadata before settle samples rebakes
+                Assert.Equal(tie, settle.Begin(32, gpu, 0, 0, 0, true, chunks.EvictAllCount));
+                Assert.Equal(land, LandHold(32, 1));
+                settle.End(false, land);
+                Assert.Equal(tie || land, settle.Holding);
+                Assert.Equal(presented + (tie || land ? 0 : 1), settle.Stats.Presented);
+                var empty = new RectI(0, 0, 0, 0);
+                chunks.Update(1, empty, empty);
+                Assert.False(Explicit()); // a completed demand does not change encoding midway through a frame
+            }
+            using (Encoding())
+            {
+                Assert.Equal(tie, Explicit());
+                Assert.Equal(tie, settle.Begin(281, gpu, 0, 0, 0, true, chunks.EvictAllCount));
+                Assert.Equal(land, LandHold(281, 1));
+                settle.End(false, land);
+            }
+            using (Encoding())
+            {
+                Assert.Equal(tie, Explicit());
+                Assert.Equal(tie, settle.Begin(282, gpu, 0, 0, 0, true, chunks.EvictAllCount));
+                Assert.False(LandHold(282, 1)); // 250 ms land cap does not cancel the GPU settle episode
+                settle.End(false);
+                Assert.Equal(tie, settle.Holding);
+                Assert.False(settle.Begin(1532, gpu, 0, 0, 0, true, chunks.EvictAllCount));
+                Assert.False(LandHold(1532, 1)); // expiry stays latched while demand remains
+                settle.End(false);
+                Assert.Equal(tie ? 1 : 0, settle.Stats.Timeouts);
+                Assert.False(LandHold(1548, 0));
+                Assert.False(settle.Begin(1548, gpu, 0, 0, 0, true, chunks.EvictAllCount));
+                settle.End(true);
+                presented = settle.Stats.Presented;
+                Assert.False(settle.Begin(1564, gpu, 0, 0, 0, true, chunks.EvictAllCount));
+                Assert.Equal(land, LandHold(1564, 1)); // ready GPU metadata cannot bypass a new CPU hold
+                settle.End(false, land);
+                Assert.Equal(land, settle.Holding);
+                Assert.Equal(presented + (land ? 0 : 1), settle.Stats.Presented);
+            }
+        }
+        finally { BakeJob.Pack = previousPack; }
     }
 
     // A missing demanded chunk must be discovered before binding/clearing the preserved world target.
