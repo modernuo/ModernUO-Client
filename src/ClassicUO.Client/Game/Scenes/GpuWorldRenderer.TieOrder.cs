@@ -78,7 +78,11 @@ internal sealed partial class GameScene
     {
         key = default;
         if (!data.Present) return false;
-        var chunk = _world.Map?.GetChunk(data.TileX, data.TileY, false);
+        // Only configured B-on frames may demand art-margin sources. Checker-only resolution must
+        // retain the base lookup: extra DrawPending work would prolong a B-off presentation hold.
+        var chunk = GpuDepthKey.Configured
+            ? _world.Map?.GetChunkForTieReference(data.TileX >> 3, data.TileY >> 3)
+            : _world.Map?.GetChunk(data.TileX, data.TileY, false);
         if (chunk == null || chunk.Mesh.IsDirty) return false;
         bool isStatic = (objectKey & (1u << 24)) != 0;
         int z = (sbyte)(objectKey >> 16), graphic = (ushort)objectKey, match = 0;
