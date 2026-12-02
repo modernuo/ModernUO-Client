@@ -11,8 +11,11 @@ public static class TieOrderCheck
     struct Winners { public TiePrimitive Reference, Actual; public uint ActualOrder; }
     static Dictionary<int, Winners> Groups;
     static long _frames, _observations, _mismatches, _nextSummary;
+    static long _equalKeyMismatches;
+    static TieCheckAccounting _accounting;
     public static long Mismatches => _mismatches;
     public static long Observations => _observations;
+    public static long EqualKeyMismatches => _equalKeyMismatches;
 
     // Deliberately independent of LegacyTieKey.CompareTo and the production heap's comparator.
     static bool Later(in LegacyTieKey a, in LegacyTieKey b)
@@ -55,8 +58,10 @@ public static class TieOrderCheck
             var winners = pair.Value;
             if (winners.Reference.Instance == winners.Actual.Instance) continue;
             mismatches++; _mismatches++;
+            bool equalKey = winners.Reference.Key == winners.Actual.Key;
+            if (equalKey) _equalKeyMismatches++;
             if (log && _mismatches <= 32)
-                Console.Error.WriteLine($"[tiekey-check] switch={explicitOrder} D={pair.Key} object={winners.Actual.Instance} expected_object={winners.Reference.Instance} observed_X={winners.Actual.TileX} expected_X={winners.Reference.TileX} observed_ordinal={winners.Actual.TileOrdinal} expected_ordinal={winners.Reference.TileOrdinal} actual_key={winners.Actual.Key} legacy_key={winners.Reference.Key} packed={winners.Actual.CompatibilityDepth} order={winners.ActualOrder}");
+                Console.Error.WriteLine($"[tiekey-check] switch={explicitOrder} D={pair.Key} object={winners.Actual.Instance} expected_object={winners.Reference.Instance} observed_X={winners.Actual.TileX} expected_X={winners.Reference.TileX} observed_ordinal={winners.Actual.TileOrdinal} expected_ordinal={winners.Reference.TileOrdinal} actual_key={winners.Actual.Key} legacy_key={winners.Reference.Key} packed={winners.Actual.CompatibilityDepth} order={winners.ActualOrder} key_relation={(equalKey ? "equal" : "different")}");
         }
         return mismatches;
     }
@@ -77,11 +82,13 @@ public static class TieOrderCheck
     {
         if (!Enabled) return;
         _frames++;
-        Compare(primitives, draws, explicitOrder, true);
+        long before = _observations, beforeEqual = _equalKeyMismatches;
+        int mismatches = Compare(primitives, draws, explicitOrder, true);
+        _accounting.Record(requested, explicitOrder, _observations - before, mismatches, _equalKeyMismatches - beforeEqual);
         long now = Environment.TickCount64;
         if (now < _nextSummary) return;
         _nextSummary = now + 5000;
-        Console.Error.WriteLine($"[tiekey-check] summary switch={explicitOrder} requested={requested} frames={_frames} observations={_observations} mismatches={_mismatches} out_of_domain={outOfDomain} missing_reference={missingReference}");
+        Console.Error.WriteLine($"[tiekey-check] summary switch={explicitOrder} requested={requested} frames={_frames} observations={_observations} mismatches={_mismatches} out_of_domain={outOfDomain} missing_reference={missingReference} equal_key_identities={_equalKeyMismatches} off={_accounting.Off} transition={_accounting.Transition} effective_on={_accounting.EffectiveOn} interval_mode={_accounting.Category} interval={_accounting.Interval}");
     }
 }
 #endif
