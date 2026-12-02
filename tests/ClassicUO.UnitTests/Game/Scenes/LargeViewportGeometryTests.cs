@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Reflection;
 using ClassicUO.Configuration;
 using ClassicUO.Game;
+using ClassicUO.Game.GameObjects;
+using ClassicUO.Game.Map;
 using ClassicUO.Game.Scenes;
 using ClassicUO.UnitTests.Network.Packets;
 using Microsoft.Xna.Framework;
@@ -95,5 +97,55 @@ public sealed class LargeViewportGeometryTests
                 previous = depth;
             }
         }
+    }
+
+    [Theory]
+    [InlineData(3840, 2160, 1.5f, false)]
+    [InlineData(3840, 2160, 1.5f, true)]
+    [InlineData(7680, 4320, 2.5f, false)]
+    [InlineData(7680, 4320, 2.5f, true)]
+    public void CachedCornerLandReenteringTheFillUsesTheCurrentCamera(int width, int height, float zoom, bool farCorner)
+    {
+        using var seam = new GameSeam();
+        var world = new World(); world.CreatePlayer(1);
+        world.Player.X = 1430; world.Player.Y = 1690;
+        var scene = new GameScene(world);
+        scene.Camera.Bounds = new Rectangle(0, 0, width, height);
+        scene.Camera.Zoom = zoom;
+        typeof(GameScene).GetMethod("GetViewPort", Private)!.Invoke(scene, null);
+        Point offset = (Point)typeof(GameScene).GetField("_offset", Private)!.GetValue(scene)!;
+        Point p = scene.Camera.ScreenToWorld(farCorner ? new Point(width - 12, height - 12) : new Point(12, 12));
+        int tx = (int)Math.Floor((p.X + offset.X + p.Y + offset.Y + 44) / 44.0);
+        int ty = (int)Math.Floor((p.Y + offset.Y - p.X - offset.X) / 44.0);
+        var chunk = Chunk.Create(world, tx >> 3, ty >> 3);
+        var land = Land.Create(world, 197);
+        land.X = (ushort)tx; land.Y = (ushort)ty; land.Z = 0;
+        land.AllowedToDraw = true;
+        chunk.AddGameObject(land, tx & 7, ty & 7);
+        land.InChunkMesh = true; land.MeshSpriteIndex = 0; land.AlphaHue = 255;
+        chunk.Mesh.Land.Count = 1;
+        int previousWidth = width == 3840 ? 7680 : 3840;
+        int previousHeight = width == 3840 ? 4320 : 2160;
+        land.UpdateRealScreenPosition((1430 - 1690) * 22 - previousWidth / 2,
+            (1430 + 1690) * 22 - previousHeight / 2);
+        land.ScreenPositionGen = 1;
+        Set("_screenPositionGen", 2); Set("_drawFrame", 532u);
+        Set("_maxZ", 127); Set("_maxGroundZ", (sbyte)127);
+        typeof(GameScene).GetMethod("BeginMeshHueFrame", Private)!.Invoke(scene, null);
+        scene.UpdateDrawPosition = false;
+        var fill = typeof(GameScene).GetMethod("AddFillTileToRenderList", Private)!
+            .MakeGenericMethod(typeof(NormalTraversal));
+        fill.Invoke(scene, [land, false, chunk, true, true, false]);
+        chunk.Mesh.Land.BuildVisibleIndices();
+        int entering = chunk.Mesh.Land.VisibleSpriteCount;
+        chunk.Mesh.Land.ResetVisibility();
+        fill.Invoke(scene, [land, false, chunk, true, false, false]);
+        chunk.Mesh.Land.BuildVisibleIndices();
+        Assert.Equal(2, land.ScreenPositionGen);
+        Assert.Equal(new Point((tx - ty) * 22 - offset.X - 22, (tx + ty) * 22 - offset.Y - 22), land.RealScreenPosition);
+        Assert.Equal(1, entering);
+        Assert.Equal(1, chunk.Mesh.Land.VisibleSpriteCount);
+        Assert.Equal(532u, land.DrawnFrame);
+        void Set(string name, object value) => typeof(GameScene).GetField(name, Private)!.SetValue(scene, value);
     }
 }
