@@ -146,7 +146,7 @@ internal sealed class ReplayRecordingSink : IDisposable
         "gpu_tie_order_explicit" or "ui_gump_dirty" or "text_quad_cache" or
         "skip_draw_when_minimized" or "throttle_update_when_inactive" or "present_at_display_rate" or
         "vsync_present_on_change" or "motion_above_display_rate" or "vsync_mailbox" or
-        "event_loop_idle_wait" or "asset_ready_wake" or "chunk_ring_prefetch" or
+        "event_loop_idle_wait" or "asset_ready_wake" or "chunk_ring_prefetch" or "land_ready" or
         "asset_prefetch_on_packet" or "mobile_fade_in" or "item_fade_in" or
         "fade_time_based" or "idle_on_spawn" or "view_margin" or
         "chunk_light_cache" or "view_margin_cull" or "view_margin_walk" or

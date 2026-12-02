@@ -841,9 +841,10 @@ namespace ClassicUO.Game.Scenes
             BeginMeshHueFrame();
             // while the world settle gate holds the last frame nobody sees the fades: alphas jump to their targets, so the
             // first frame after the hold doesn't show statics of freshly loaded chunks fading in (they start at 0)
-            _snapAlphas = _settle.Holding;
+            _snapAlphas = SnapPublicationAlphas(LandReady && _landReadyHeld, _settle.Holding, false, false);
 #if CUO_DEVTOOLS
-            if (ClassicUO.Utility.ReplayClockSource.Active && Replay.ReplaySession.Active?.World == _world) _snapAlphas = Replay.ReplaySession.Active.Visuals.Held;
+            if (ClassicUO.Utility.ReplayClockSource.Active && Replay.ReplaySession.Active?.World == _world)
+                _snapAlphas = SnapPublicationAlphas(LandReady && _landReadyHeld, false, true, Replay.ReplaySession.Active.Visuals.Held);
 #endif
 #if CUO_DEVTOOLS
             bool displayPacedAlpha = ClassicUO.Utility.ReplayClockSource.Active && Replay.ReplaySession.Active is { } replaySession && replaySession.World == _world
@@ -953,6 +954,9 @@ namespace ClassicUO.Game.Scenes
             (var maxChunkX, var maxChunkY) = (maxX >> 3, maxY >> 3);
             long loopStart = FrameStats.AddSince(FramePhase.PrepSetup, setupStart);
             map.DrawPending = 0;
+#if CUO_DEVTOOLS
+            ClassicUO.Rendering.Diagnostics.LandReadyCheck.Begin(map);
+#endif
 
             if (Map.Map.RingPrefetch)
             {
@@ -980,6 +984,9 @@ namespace ClassicUO.Game.Scenes
                 for (var chunkY = minChunkY; chunkY <= maxChunkY; chunkY++)
                 {
                     var chunk = map.GetChunkForDraw(chunkX, chunkY); // unloaded chunks are queued (Map.UpdateLoading)
+#if CUO_DEVTOOLS
+                    ClassicUO.Rendering.Diagnostics.LandReadyCheck.Lookup(_world, chunkX, chunkY, chunk);
+#endif
                     if (chunk == null || chunk.IsDestroyed)
                         continue;
 
@@ -1761,7 +1768,7 @@ namespace ClassicUO.Game.Scenes
                     // ready = the world pass has everything near its view, and the client has loaded every chunk its walk
                     // visited (a chunk still in the ChunkLoadQueue has no dynamic objects or overrides yet)
                     bool visibleReady = gpu.VisibleReady && _world.Map.DrawPending == 0;
-                    _settle.End(visibleReady);
+                    _settle.End(visibleReady, _landReadyHeld);
                     // asset_ready_wake: a held or partial frame is followed by one as soon as a load it waits for completes
                     var gw = gpu.World;
                     // asset_prefetch_on_packet: a mobile kept its previous look, or drew nothing at first sight, while its pages load
@@ -1885,43 +1892,44 @@ namespace ClassicUO.Game.Scenes
                 {
                     DrawWorld(batcher, ref matrix, renderTargets);
 #if CUO_DEVTOOLS
-                    if (!replayHold) DevTools.TransitionTelemetry.WorldProduced(renderTargets);
+                    if (!replayHold && !_landReadyHeld) DevTools.TransitionTelemetry.WorldProduced(renderTargets);
 #endif
                 }
                 finally { batcher.Capture = previousCapture; }
                 // after the world draw: the lights its walk collected, at this frame's offset (FrameLights)
+                bool held = _landReadyHeld;
 #if CUO_DEVTOOLS
-                if (!replayHold)
-                {
+                held |= replayHold;
 #endif
+                if (!held)
+                {
                 FrameStats.Begin(FramePhase.Lights);
                 PrepareLightsRendering(batcher, ref matrix, renderTargets);
                 FrameStats.End(FramePhase.Lights);
-#if CUO_DEVTOOLS
                 }
-#endif
                 _settle.OnOtherRenderer();
-#if CUO_DEVTOOLS
-                if (ClassicUO.Utility.ReplayClockSource.Active && Replay.ReplaySession.Active?.World == _world) FrameStats.WorldHeld = replayHold;
-                FrameStats.WorldShown = !replayHold;
-#else
-                FrameStats.WorldShown = true;
-#endif
+                FrameStats.WorldHeld = held;
+                FrameStats.WorldShown = !held;
 
                 if (Map.MapWarmup.CollectPending)
                 {
                     // no settle hold in Legacy: the first world frame is the login transition (MapWarmup)
-                    Map.MapWarmup.OnWorldFrame(false, false, true, true, 0);
+                    Map.MapWarmup.OnWorldFrame(false, held, !held, true, 0);
                 }
 
                 _settleTarget = renderTargets.WorldRenderTarget;
-                renderTargets.WorldFade = 1f;
+                if (!held)
+                {
+                    renderTargets.WorldFade = 1f;
+                    renderTargets.HasCompleteWorld = CompleteArtFrame(true);
+                }
+                else if (!renderTargets.HasCompleteWorld)
+                {
+                    renderTargets.WorldFade = 0f;
+                    renderTargets.WorldLoading = true;
+                }
 #if CUO_DEVTOOLS
-                if (!replayHold)
-#endif
-                renderTargets.HasCompleteWorld = CompleteArtFrame(true);
-#if CUO_DEVTOOLS
-                DevTools.TransitionTelemetry.WorldLight(renderTargets, !replayHold && renderTargets.HasCompleteWorld, replayHold);
+                DevTools.TransitionTelemetry.WorldLight(renderTargets, !held && renderTargets.HasCompleteWorld, held);
 #endif
                 if (renderTargets.HasCompleteWorld) renderTargets.WorldLoading = false;
                 SurveyArtRetry(batcher, renderTargets);
@@ -1939,6 +1947,7 @@ namespace ClassicUO.Game.Scenes
                 renderTargets.WorldFade = renderTargets.HasCompleteWorld ? history.FadeAt(Replay.ReplaySession.Active.Clock.TimeUs) : 0f;
             }
 #endif
+            PreserveCompleteWorld(renderTargets, LandReady, FrameStats.WorldHeld);
             batcher.GraphicsDevice.Viewport = r_viewport;
 #if CUO_DEVTOOLS
             LightFrameLog.OnWorldOffset(_offset.X, _offset.Y);
@@ -1963,17 +1972,8 @@ namespace ClassicUO.Game.Scenes
         private void DrawWorld<TSubmission>(UltimaBatcher2D batcher, ref Matrix matrix, RenderTargets renderTargets, bool requested)
             where TSubmission : struct
         {
-            batcher.GraphicsDevice.SetRenderTarget(
-#if CUO_DEVTOOLS
-                ClassicUO.Utility.ReplayClockSource.Active && Replay.ReplaySession.Active?.World == _world && Replay.ReplaySession.Active.Visuals.Held ? null :
-#endif
-                renderTargets.WorldRenderTarget);
-
-            if (renderTargets.WorldRenderTarget.RenderTargetUsage == RenderTargetUsage.PreserveContents)
-            {
-                // a GPU-mode target (the GPU pass is unavailable for this map): binding it no longer clears it
-                batcher.GraphicsDevice.Clear(ClearOptions.Target | ClearOptions.DepthBuffer | ClearOptions.Stencil, Color.Black, 1f, 0);
-            }
+            bool prepareBeforeBind = LandReady;
+            if (!prepareBeforeBind) BindLegacyWorldTarget(batcher, renderTargets);
 
             SelectedObject.Object = null;
             Profiler.EnterContext(Profiler.ProfilerContext.RENDER_FRAME_WORLD_PREPARE);
@@ -1983,6 +1983,14 @@ namespace ClassicUO.Game.Scenes
                 SelectedObject.Object = null;
                 FillGameObjectList<TSubmission>(batcher, legacyFallback: true);
             }
+            _landReadyHeld = KeepWorldUntilChunksReady();
+            if (_landReadyHeld)
+            {
+                Profiler.ExitContext(Profiler.ProfilerContext.RENDER_FRAME_WORLD_PREPARE);
+                FrameStats.End(FramePhase.WorldPrepare);
+                return;
+            }
+            if (prepareBeforeBind) BindLegacyWorldTarget(batcher, renderTargets);
             // the fill moved the draw offset: the matrix snaps the world origin for it (Camera.SetWorldOffset)
             matrix = Camera.ViewTransformMatrix;
 

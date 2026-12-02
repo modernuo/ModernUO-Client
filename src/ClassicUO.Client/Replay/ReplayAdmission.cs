@@ -392,6 +392,7 @@ internal static class ReplayAdmission
             S("event_loop_idle_max_wait_ms",s.EventLoopIdleMaxWaitMs),
             S("asset_ready_wake",s.AssetReadyWake),
             S("chunk_ring_prefetch",s.ChunkRingPrefetch),
+            S("land_ready",s.LandReady),
             S("asset_prefetch_on_packet",s.AssetPrefetchOnPacket),
             S("mobile_fade_in",s.MobileFadeIn),
             S("item_fade_in",s.ItemFadeIn),
