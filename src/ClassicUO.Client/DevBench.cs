@@ -11,7 +11,7 @@ namespace ClassicUO
 {
     // Opt-in measurement script, driven by environment variables:
     //   CUO_BENCH_GO="x y"  once in game, [go there, zoom 1, then measure
-    //   CUO_FRAMESTATS=1    uncap the frame rate, force inactive throttling off, log per-phase timings every 5 s (FrameStats)
+    //   CUO_FRAMESTATS=1    force inactive throttling off, log per-phase timings every 5 s (FrameStats); the FPS cap is the session's (-fps 0 uncaps)
     //   CUO_BENCH_PLAN="name:x y:zoom;name:travel;name:walk;name:bodies;name:ltravel;name:glide;say:text;vsync:on|off"  measure each entry for CUO_BENCH_WINDOWS (default 3) windows, then quit
     //     bodies: swap the player to a new body every 50 ms; equip: the player's first equipped item takes a new wearable
     //     look every 500 ms (local; pop-in counters [popin], CUO_POPIN_SHOTS=dir[|pairs]); ltravel: client-only teleports between towns every 2 s;
