@@ -185,6 +185,12 @@ namespace ClassicUO.Configuration
         // computed differently, frames are only held and sizes capped. Default off until a live display-change bench check.
         [JsonPropertyName("display_change_guard")] public bool DisplayChangeGuard { get; set; }
 
+        // A lost GPU device (driver reset) no longer exits the client (0xDEAD): nothing is drawn, presented or uploaded, and the
+        // network, world updates, audio and input keep running so the character stays logged in; the window title says so and
+        // closing the window logs out (GpuDeviceLost, DeviceLostRule). Step B0 of the device recovery design; a recreation
+        // (B1/B2) comes later. Not an ECS path, so no CUO_*_CHECK checker. Default off until a live check with a simulated loss.
+        [JsonPropertyName("device_lost_survive")] public bool DeviceLostSurvive { get; set; }
+
         // An inactive (ReduceFPSWhenInactive) or minimized client sleeps 12 ms instead of 1 ms on frames that skip draw, so its
         // Update, input poll and packet drain run about 80 times a second instead of up to 1,000. A packet waits at most one
         // sleep. Not measured yet, so default off.

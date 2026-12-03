@@ -192,6 +192,14 @@ namespace ClassicUO.Game.UI.Gumps
                 return;
             }
 
+            if (ClassicUO.Renderer.GpuSuspend.Active)
+            {
+                // device_lost_survive: no texture on the lost device; not recorded, so a later load tries again
+                ClassicUO.Renderer.GpuSuspend.NoteSkipped();
+
+                return;
+            }
+
             try
             {
                 using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);

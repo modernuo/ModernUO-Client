@@ -416,7 +416,7 @@ namespace ClassicUO.Renderer.Animations
             spriteInfo.Texture = _atlas.AddSprite(pixels, frame.Sprite.OrigW, frame.Sprite.OrigH, out spriteInfo.UV);
             PackSpriteMap.Register(spriteInfo.Texture, spriteInfo.UV, PackSpriteMap.AnimFrame | index);
 
-            if (_lru != null && spriteInfo.Texture.Tag is AtlasPage page)
+            if (_lru != null && spriteInfo.Texture?.Tag is AtlasPage page)
             {
                 uint key = DirKey(body, action, dir);
 

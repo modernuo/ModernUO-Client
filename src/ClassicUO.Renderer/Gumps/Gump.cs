@@ -115,8 +115,9 @@ namespace ClassicUO.Renderer.Gumps
         /// </summary>
         public bool Request(uint idx)
         {
+            // device_lost_survive: handled (see Art.Request)
             if (idx >= _spriteInfos.Length || _spriteInfos[idx].Texture != null || !AsyncRequests || !_gumpsLoader.CanDecodeOnWorker
-                || _decoder.IsFailed(idx) || _gumpsLoader.PixelCount(idx) == 0)
+                || _decoder.IsFailed(idx) || _gumpsLoader.PixelCount(idx) == 0 || GpuSuspend.Active)
             {
                 return true;
             }

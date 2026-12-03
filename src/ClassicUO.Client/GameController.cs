@@ -444,6 +444,13 @@ namespace ClassicUO
                 return; // a controller from CreateForTests has no window
             }
 
+            if (_surviveTitle != null)
+            {
+                Window.Title = _surviveTitle; // device_lost_survive: the title is the only thing still shown
+
+                return;
+            }
+
             // dev builds say so in the title, so nobody mistakes Compatibility frames for the Gpu renderer's
 #if CUO_DEVTOOLS
             string legacy = _titleShowsLegacy ? " [Compatibility renderer]" : "";
@@ -471,6 +478,7 @@ namespace ClassicUO
 
         private string _windowTitle;
         private bool _titleShowsLegacy;
+        private string _surviveTitle;
 
         /// <summary>
         /// Test seam (see Client.UseForTests): a controller without a window, graphics device or game loop; its constructor is
@@ -568,7 +576,7 @@ namespace ClassicUO
         {
             Settings.GlobalSettings.VSync = value;
 
-            if (GraphicManager.SynchronizeWithVerticalRetrace != value)
+            if (GraphicManager.SynchronizeWithVerticalRetrace != value && !GpuDeviceLost.Surviving)
             {
                 GraphicManager.SynchronizeWithVerticalRetrace = value;
                 GraphicManager.ApplyChanges();
@@ -794,6 +802,11 @@ namespace ClassicUO
                 return;
             }
 
+            if (GpuDeviceLost.Surviving)
+            {
+                return; // a backbuffer reset stalls on the lost device
+            }
+
             GraphicManager.PreferredBackBufferWidth = Client.Game.Window.ClientBounds.Width;
             GraphicManager.PreferredBackBufferHeight = Client.Game.Window.ClientBounds.Height;
             GraphicManager.ApplyChanges();
@@ -848,6 +861,12 @@ namespace ClassicUO
 #endif
             RenderInfoCheck();
             DisplayGuardUpdate();
+            bool surviving = GpuDeviceLost.Surviving;
+
+            if (surviving)
+            {
+                SurviveUpdate();
+            }
 
             if (_windowSizeDirty)
             {
@@ -912,8 +931,12 @@ namespace ClassicUO
             // replays, Legacy chunk meshes, Map's art waits) or IsDisposed (RenderedText's quad runs, recorded UI passes).
             long atlasNowMs = ClassicUO.Renderer.Animations.AtlasPageClock.MonotonicMs();
             bool atlasUnfocused = FocusRule.IsInactive(IsActive, FocusRule.Automation, FocusRule.ForceInactive);
-            UO.Animations?.Tick(atlasNowMs, atlasUnfocused);
-            AtlasLruSetup.Tick(UO, atlasNowMs, atlasUnfocused);
+            if (!surviving)
+            {
+                // device_lost_survive: no page evictions (texture disposals) on the lost device; nothing new is uploaded
+                UO.Animations?.Tick(atlasNowMs, atlasUnfocused);
+                AtlasLruSetup.Tick(UO, atlasNowMs, atlasUnfocused);
+            }
 
             // the renderer can be switched at runtime (-worldrenderer command, DevBench world:legacy)
             if (_titleShowsLegacy == Settings.GlobalSettings.UseGpuWorldRenderer)
@@ -1014,18 +1037,23 @@ namespace ClassicUO
                 && (ProfileManager.CurrentProfile.ReduceFPSWhenInactive || FocusRule.ForceInactive);
             double x = PresentModeRule.CapInterval(_intervalFixedUpdate[inactive ? 1 : 0], _presentMode, _displayHz);
             _suppressedDraw = false;
-            bool minimized = IsMinimizedForDrawSkip() || DisplayGuardHold();
+            // device_lost_survive: nothing can be drawn, so every frame takes the minimized path (no prepare, draw or present)
+            bool minimized = surviving || IsMinimizedForDrawSkip() || DisplayGuardHold();
             _tickInterval = x;
             _tickDrawSkipped = minimized;
             bool displayDue = DisplayDrawDue(inactive, minimized);
             // present on change (evloop-2, baked in after quiet-1115) runs wherever the event loop and the display-rate cap both
             // run; an fps cap, an inactive or minimized window, the legacy loop and vsync on (unless vsync_present_on_change or
             // mailbox mode) keep their own cadence below
-            _presentOnChange = _tickMode == LoopMode.Event && _displayCapActive;
+            _presentOnChange = _tickMode == LoopMode.Event && _displayCapActive && !surviving;
 
             if (_presentOnChange)
             {
                 displayDue = PresentOnChangeDue();
+            }
+            else if (surviving)
+            {
+                displayDue = false;
             }
 
             _displayDrawDue = displayDue;
@@ -1033,7 +1061,7 @@ namespace ClassicUO
 
             // throttle_update_when_inactive: an inactive or minimized client's frames that skip draw sleep longer, so Update (and
             // the packet drain at its start) runs every ~12 ms instead of every ~1 ms; a packet waits at most one such sleep
-            int idleSleepMs = (inactive || minimized) && Settings.GlobalSettings.ThrottleUpdateWhenInactive ? 12 : 1;
+            int idleSleepMs = DeviceLostRule.IdleSleepMs(surviving, inactive || minimized, Settings.GlobalSettings.ThrottleUpdateWhenInactive);
 
             if (minimized)
             {
@@ -1248,6 +1276,11 @@ namespace ClassicUO
 
         protected override void Draw(GameTime gameTime)
         {
+            if (GpuDeviceLost.Surviving)
+            {
+                GpuDeviceLost.NoteDrawWhileSurviving(); // BeginDraw refuses while surviving; counted for the live check
+            }
+
 #if CUO_DEVTOOLS
             if (Time.UsesRecordingClock) Replay.ReplayClock.BeforeClientDraw(gameTime);
 #endif
@@ -1482,7 +1515,8 @@ namespace ClassicUO
         protected override bool BeginDraw()
         {
             // display_change_guard: also a redraw on a window-exposed event while the display set changes
-            return !_suppressedDraw && !(DisplayGuardOn && _displaySettle.HoldsPresents) && base.BeginDraw();
+            // device_lost_survive: never on the lost device (a window-exposed redraw would draw too)
+            return !_suppressedDraw && !GpuDeviceLost.Surviving && !(DisplayGuardOn && _displaySettle.HoldsPresents) && base.BeginDraw();
         }
 
         private void WindowOnClientSizeChanged(object sender, EventArgs e)
@@ -1555,6 +1589,11 @@ namespace ClassicUO
             if (LoopStats.On)
             {
                 LoopStats.NoteInputEvent(sdlEvent->type, sdlEvent->common.timestamp);
+            }
+
+            if (DeviceLostRule.DropsEvent(GpuDeviceLost.Surviving, sdlEvent->type))
+            {
+                return false; // FNA would reset the back buffer or the device on the lost device
             }
 
             if (DisplayGuardEvent(sdlEvent, out bool keepEvent))
@@ -1875,13 +1914,58 @@ namespace ClassicUO
 #if CUO_DEVTOOLS
             if (Diagnostics.On) Diagnostics.Stop();
 #endif
-            Scene?.Dispose();
+            if (GpuDeviceLost.Surviving)
+            {
+                try
+                {
+                    Scene?.Dispose(); // logout; a throw here must not skip ExitAfterSurvive below
+                }
+                catch (Exception ex)
+                {
+                    Log.Error($"Scene dispose after the GPU device was lost failed: {ex}");
+                }
+            }
+            else
+            {
+                Scene?.Dispose();
+            }
+
             Log.Info($"[pack] decodes: {Uo.Pack.PackDecodeCounts.Summary()}");
 
             Volatile.Write(ref NetClient.SendQueuedWake, null); // a captured wake after this is a no-op (Wake checks disposal)
             _waiter?.Dispose();
 
             base.OnExiting(sender, args);
+
+            if (DeviceLostRule.SkipsGpuTeardown(GpuDeviceLost.Surviving))
+            {
+                // device_lost_survive: the scene logged out above; save the settings and exit before UnloadContent and the
+                // device dispose, which may wait on the lost device
+                GpuDeviceLost.ExitAfterSurvive();
+            }
+        }
+
+        // device_lost_survive, once per Update: the window title tells the user (nothing else can be shown)
+        private void SurviveUpdate()
+        {
+            string title = GpuDeviceLost.SurviveUpdate(NetClient.Socket?.IsConnected ?? false);
+
+            if (title != null)
+            {
+                bool first = _surviveTitle == null;
+                _surviveTitle = title;
+
+                if (Window != null)
+                {
+                    Window.Title = title;
+
+                    if (first)
+                    {
+                        // a taskbar flash; SDL has no non-blocking notification, and a message box would block the loop
+                        SDL_FlashWindow(Window.Handle, SDL_FlashOperation.SDL_FLASH_UNTIL_FOCUSED);
+                    }
+                }
+            }
         }
 
         // The saves of OnExiting and UnloadContent, without the GPU teardown (see GpuDeviceLost)
@@ -1896,6 +1980,12 @@ namespace ClassicUO
                 Log.Error($"Scene dispose after the GPU device was lost failed: {ex}");
             }
 
+            SaveSettingsOnDeviceLost();
+        }
+
+        // UnloadContent's saves (window position, settings), without its texture disposal
+        internal void SaveSettingsOnDeviceLost()
+        {
             SDL_GetWindowBordersSize(Window.Handle, out int top, out int left, out _, out _);
 
             Settings.GlobalSettings.WindowPosition = new Point(
@@ -1962,6 +2052,13 @@ namespace ClassicUO
 
         internal void TakeScreenshot()
         {
+            if (GpuDeviceLost.Surviving)
+            {
+                Log.Warn("Screenshot skipped: the GPU device is lost"); // reading the back buffer waits on the lost device
+
+                return;
+            }
+
             string screenshotsFolder = FileSystemHelper.CreateFolderIfNotExists(
                 CUOEnviroment.ExecutablePath,
                 "Data",

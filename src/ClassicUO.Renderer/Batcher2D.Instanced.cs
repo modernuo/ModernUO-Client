@@ -414,6 +414,8 @@ namespace ClassicUO.Renderer
                 );
             }
 
+            GpuSuspend.NoteBufferUpload();
+
             _instanceBufferPosition = offset + count;
 
             if (CollectFrameStats)

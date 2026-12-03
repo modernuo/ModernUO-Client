@@ -77,6 +77,17 @@ namespace ClassicUO.Renderer
 
             var index = _textureList.Count - 1;
 
+            if (GpuSuspend.Active)
+            {
+                // device_lost_survive: no upload and no new page on the lost device. With a page the sprite counts as loaded
+                // (nothing draws it) until a recreation resets the atlas (GpuSuspend.Epoch); an atlas with no page yet
+                // returns null, which every caller treats as not loaded
+                pr = Rectangle.Empty;
+                GpuSuspend.NoteSkipped();
+
+                return index >= 0 ? _textureList[index] : null;
+            }
+
             if (index < 0)
             {
                 index = 0;

@@ -95,8 +95,10 @@ namespace ClassicUO.Renderer.Arts
         {
             // a sprite the worker could not decode counts as ready: the request was speculative, and a real lookup decodes
             // (or fails) on the spot exactly as before
+            // device_lost_survive: nothing is uploaded (an empty atlas leaves Texture null), so a request would decode again
+            // every Update; it counts as handled
             if (idx >= _spriteInfos.Length || _spriteInfos[idx].Texture != null || !AsyncFirstSight || !_artLoader.Exists((int)idx)
-                || _decoder.IsFailed(idx))
+                || _decoder.IsFailed(idx) || GpuSuspend.Active)
             {
                 return true;
             }
@@ -163,7 +165,7 @@ namespace ClassicUO.Renderer.Arts
         /// </summary>
         public int Prefetch(ReadOnlySpan<uint> artIds, int timeoutMs)
         {
-            if (!AsyncFirstSight)
+            if (!AsyncFirstSight || GpuSuspend.Active) // device_lost_survive: no uploads, so nothing to wait for
             {
                 return 0;
             }
