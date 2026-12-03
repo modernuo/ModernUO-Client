@@ -9,8 +9,8 @@ using static SDL3.SDL;
 
 namespace ClassicUO
 {
-    // display_change_guard (DisplayChangeGuard.cs): sizes clamped to the window's display, presents held while there is nothing
-    // to present to, and back-buffer resets deferred until the display set settles. With the switch off nothing here runs.
+    // display_change_guard (DisplayChangeGuard.cs): explicit sizes clamped to the window's display, presents held while there is
+    // nothing to present to, and back-buffer resets deferred until the displays settle. With the switch off nothing here runs.
     internal unsafe partial class GameController
     {
         private readonly DisplaySettle _displaySettle = new DisplaySettle();
@@ -18,6 +18,7 @@ namespace ClassicUO
         private long _displayOutputRecheckMs;
         private volatile bool _displayApplyDue;
         private volatile bool _displayScaleDeferred, _displayAdapterDeferred;
+        private int _displayScaleFromWidth, _displayScaleFromHeight;
         private bool _displayHolding;
 
         private static bool DisplayGuardOn => Settings.GlobalSettings.DisplayChangeGuard;
@@ -34,7 +35,12 @@ namespace ClassicUO
             }
 
             uint type = sdlEvent->type;
-            DisplayEventAction action = DisplaySettle.Classify(true, type, _displaySettle.DeferResize(true, _displayApplyDue));
+            // SDL raises the scale event at startup (before _displayScale is set) and when the effective scale is unchanged;
+            // ApplyDisplayScaleChange ignores those, so they are not a change
+            bool scaleChanged = type != (uint)SDL_EventType.SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED
+                || (_displayScale != 0 && _displayScale != DpiScale);
+            DisplayEventAction action = DisplaySettle.Classify(true, type, _displaySettle.DeferResize(true, _displayApplyDue),
+                _displaySettle.PassThrough, scaleChanged);
 
             if (action == DisplayEventAction.NotHandled)
             {
@@ -49,20 +55,42 @@ namespace ClassicUO
                 return true;
             }
 
+            long now = Environment.TickCount64;
+
+            if (action == DisplayEventAction.PassThrough)
+            {
+                _displaySettle.NoteChange(now, displaySet: true);
+
+                return false; // the usual handling
+            }
+
             if (type == (uint)SDL_EventType.SDL_EVENT_WINDOW_DISPLAY_CHANGED)
             {
                 _displayAdapterDeferred = true;
-                _displayScaleDeferred = true;
+                DeferDisplayScaleChange();
             }
             else if (type == (uint)SDL_EventType.SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED)
             {
-                _displayScaleDeferred = true;
+                DeferDisplayScaleChange();
             }
 
-            _displaySettle.NoteChange(Environment.TickCount64);
-            keep = action == DisplayEventAction.ChangeKeep;
+            _displaySettle.NoteChange(now, displaySet: action == DisplayEventAction.DisplaySet);
+            keep = action != DisplayEventAction.WindowDrop;
 
             return true;
+        }
+
+        // the DPI rescale reads the client size when the first scale event of a change arrives, as it did when it ran from the
+        // event, not after the OS may have resized the window for the new DPI
+        private void DeferDisplayScaleChange()
+        {
+            if (!_displayScaleDeferred)
+            {
+                Rectangle bounds = Window.ClientBounds;
+                _displayScaleFromWidth = bounds.Width;
+                _displayScaleFromHeight = bounds.Height;
+                _displayScaleDeferred = true;
+            }
         }
 
         /// <summary>Start of Update: settles a display change and applies what it held once the window has an output.</summary>
@@ -70,13 +98,16 @@ namespace ClassicUO
         {
             if (!DisplayGuardOn)
             {
-                if (_displaySettle.Changing || _displayApplyDue || _displayHolding)
+                if (_displaySettle.Changing || _displaySettle.PassThrough || _displayApplyDue || _displayHolding
+                    || _displayAdapterDeferred || _displayScaleDeferred || _displaySettle.HasPending)
                 {
-                    // turned off during a change: drop what it held and sync the back buffer to the window as usual
-                    _displaySettle.Reset();
-                    _displayApplyDue = _displayHolding = _displayAdapterDeferred = _displayScaleDeferred = false;
+                    // turned off during a change: apply what it held now (FNA never saw the window display change, so the
+                    // adapter reset and the DPI rescale would otherwise be lost), then size as usual
+                    Log.Info("[display] display_change_guard turned off during a display change: applying what it held");
+                    _displayApplyDue = _displayHolding = false;
                     _displayHasOutput = true;
-                    _windowSizeDirty = true;
+                    ApplyHeldDisplayWork();
+                    _displaySettle.Reset();
                 }
 
                 return;
@@ -84,21 +115,44 @@ namespace ClassicUO
 
             long now = Environment.TickCount64;
 
-            if (_displaySettle.Poll(now))
+            switch (_displaySettle.Poll(now))
             {
-                int changes = _displaySettle.TakeChanges();
-                RefreshDisplayOutput(now);
-                _displayApplyDue = true;
-                Log.Info($"[display] display set stable for {DisplaySettle.SettleMs} ms after {changes} change(s); window output {(_displayHasOutput ? "present" : "missing: presents stay held")}");
-            }
-            else if (!_displayHasOutput && !_displaySettle.Changing && now >= _displayOutputRecheckMs)
-            {
-                RefreshDisplayOutput(now);
-
-                if (_displayHasOutput)
+                case DisplaySettleStep.Settled:
                 {
-                    Log.Info("[display] the window has an output again");
+                    int changes = _displaySettle.TakeChanges();
+                    RefreshDisplayOutput(now);
+                    _displayApplyDue = true;
+                    Log.Info($"[display] displays stable after {changes} change(s); window output {(_displayHasOutput ? "present" : "missing: presents stay held")}");
+
+                    break;
                 }
+                case DisplaySettleStep.Capped:
+                {
+                    int changes = _displaySettle.TakeChanges();
+                    RefreshDisplayOutput(now);
+                    _displayApplyDue = true;
+                    Log.Warn($"[display] display events kept arriving for {DisplaySettle.MaxHoldMs} ms ({changes} change(s)): applying what was held and presenting; display events get the usual handling until they stop for {DisplaySettle.SettleMs} ms (window output {(_displayHasOutput ? "present" : "missing")})");
+
+                    break;
+                }
+                case DisplaySettleStep.Quiet:
+                    _displaySettle.TakeChanges();
+                    Log.Info($"[display] display events stopped for {DisplaySettle.SettleMs} ms: display changes are held again");
+
+                    break;
+
+                default:
+                    if (!_displayHasOutput && !_displaySettle.Changing && now >= _displayOutputRecheckMs)
+                    {
+                        RefreshDisplayOutput(now);
+
+                        if (_displayHasOutput)
+                        {
+                            Log.Info("[display] the window has an output again");
+                        }
+                    }
+
+                    break;
             }
 
             if (!_displayApplyDue || _displaySettle.Changing || !_displayHasOutput)
@@ -107,25 +161,39 @@ namespace ClassicUO
             }
 
             _displayApplyDue = false;
+            ApplyHeldDisplayWork();
+        }
+
+        // What a change held, in the order base ran it from the events: the DPI rescale, then the explicit resize, then the
+        // back buffer synced to the window (the OS may have moved or resized it meanwhile), and the adapter reset last so it
+        // resets once with the final, already clamped size.
+        private void ApplyHeldDisplayWork()
+        {
+            if (_displayScaleDeferred)
+            {
+                _displayScaleDeferred = false;
+                ApplyDisplayScaleChange(_displayScaleFromWidth, _displayScaleFromHeight);
+            }
+
+            if (_displaySettle.TakePending(out int width, out int height, out bool viaClientSize))
+            {
+                if (viaClientSize)
+                {
+                    WindowOnClientSizeChanged(width, height, explicitSize: true);
+                }
+                else
+                {
+                    SetWindowSize(width, height);
+                }
+            }
+
+            SyncBackBufferToWindow();
 
             if (_displayAdapterDeferred)
             {
                 _displayAdapterDeferred = false;
                 ResetAdapterForWindowDisplay();
             }
-
-            if (_displayScaleDeferred)
-            {
-                _displayScaleDeferred = false;
-                ApplyDisplayScaleChange();
-            }
-
-            if (_displaySettle.TakePending(out int width, out int height))
-            {
-                WindowOnClientSizeChanged(width, height);
-            }
-
-            _windowSizeDirty = true; // the window may have been moved or resized by the OS meanwhile
         }
 
         private void RefreshDisplayOutput(long now)
@@ -201,9 +269,9 @@ namespace ClassicUO
             }
         }
 
-        /// <summary>The window's display limit for a back buffer of <paramref name="width"/> x <paramref name="height"/>
-        /// (DisplaySizeLimit); true when it clamped. No display: unchanged.</summary>
-        private bool ClampToWindowDisplay(ref int width, ref int height, bool log)
+        /// <summary>The window's display limit for an explicit back-buffer size of <paramref name="width"/> x
+        /// <paramref name="height"/> (DisplaySizeLimit), logged; true when it clamped. No display: unchanged.</summary>
+        private bool ClampToWindowDisplay(ref int width, ref int height)
         {
             IntPtr window = Window.Handle;
             uint display = SDL_GetDisplayForWindow(window);
@@ -244,10 +312,7 @@ namespace ClassicUO
                 return false;
             }
 
-            if (log)
-            {
-                Log.Warn($"[display] window size {w}x{h} exceeds display {display} ({(frameless ? "bounds" : "usable bounds")} {(frameless ? full : usable).Width}x{(frameless ? full : usable).Height}, limit {limit.X}x{limit.Y}): clamped to {width}x{height}");
-            }
+            Log.Warn($"[display] window size {w}x{h} exceeds display {display} ({(frameless ? "bounds" : "usable bounds")} {(frameless ? full : usable).Width}x{(frameless ? full : usable).Height}, limit {limit.X}x{limit.Y}): clamped to {width}x{height}");
 
             return true;
         }

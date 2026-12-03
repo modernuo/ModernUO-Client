@@ -179,9 +179,9 @@ namespace ClassicUO.Configuration
         [JsonPropertyName("skip_draw_when_minimized")] public bool SkipDrawWhenMinimized { get; set; } = true;
 
         // Display changes (screens unplugged or turned off, mode, scale or orientation changes, the window moving display):
-        // window and back-buffer sizes are clamped to the window's display, presents are held while the window has no usable
-        // output or is minimized, occluded or hidden, and back-buffer resets wait until the display set has been stable for
-        // DisplaySettle.SettleMs (GameControllerDisplayGuard.cs). Not an ECS path, so no CUO_*_CHECK checker: nothing old is
+        // explicit window sizes are clamped to the window's display, presents are held while the display set changes or the
+        // window has no usable output or is minimized, occluded or hidden, and back-buffer resets wait until the displays
+        // settle (DisplaySettle, GameControllerDisplayGuard.cs). Not an ECS path, so no CUO_*_CHECK checker: nothing old is
         // computed differently, frames are only held and sizes capped. Default off until a live display-change bench check.
         [JsonPropertyName("display_change_guard")] public bool DisplayChangeGuard { get; set; }
 
