@@ -278,7 +278,11 @@ namespace ClassicUO.Game.Scenes
         {
             private readonly DynamicVertexBuffer _buffer;
             public BufferUpload(DynamicVertexBuffer buffer) => _buffer = buffer;
-            public void Write(IntPtr data, int bytes) => _buffer.SetDataPointerEXT(0, data, bytes, SetDataOptions.Discard);
+            public void Write(IntPtr data, int bytes)
+            {
+                _buffer.SetDataPointerEXT(0, data, bytes, SetDataOptions.Discard);
+                ClassicUO.Renderer.GpuSuspend.NoteBufferUpload();
+            }
         }
 
         private void ReleaseBuffer()

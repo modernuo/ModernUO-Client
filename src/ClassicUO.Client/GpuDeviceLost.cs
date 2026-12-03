@@ -63,6 +63,7 @@ namespace ClassicUO
 
         private static long _surviveStart, _nextStatus;
         private static int _uploadEpochAtLoss;
+        private static long _bufferUploadsAtLoss;
         private static long _drawsWhileSurviving;
         private static bool? _titleConnected;
 
@@ -198,6 +199,7 @@ namespace ClassicUO
             _surviveStart = Stopwatch.GetTimestamp();
             _nextStatus = _surviveStart + StatusIntervalTicks();
             _uploadEpochAtLoss = ClassicUO.Renderer.TextureUploads.Epoch;
+            _bufferUploadsAtLoss = ClassicUO.Renderer.GpuSuspend.BufferUploads;
             _drawsWhileSurviving = 0;
             _titleConnected = null;
         }
@@ -272,6 +274,7 @@ namespace ClassicUO
             using var p = Process.GetCurrentProcess();
             Log.Warn($"[device-lost] surviving {(now - _surviveStart) / Stopwatch.Frequency} s: connected {connected}, private bytes {p.PrivateMemorySize64 >> 20} MiB, " +
                 $"managed {GC.GetTotalMemory(false) >> 20} MiB, draws {_drawsWhileSurviving}, texture uploads {ClassicUO.Renderer.TextureUploads.Epoch - _uploadEpochAtLoss}, " +
+                $"buffer uploads {ClassicUO.Renderer.GpuSuspend.BufferUploads - _bufferUploadsAtLoss}, " +
                 $"uploads skipped {ClassicUO.Renderer.GpuSuspend.SkippedUploads}");
         }
 

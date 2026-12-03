@@ -55,7 +55,7 @@ namespace ClassicUO
             Settings.GlobalSettings.VsyncMailbox = value;
             ApplyMailboxHint();
 
-            if (GraphicManager.SynchronizeWithVerticalRetrace && !GpuDeviceLost.IsLost)
+            if (GraphicManager.SynchronizeWithVerticalRetrace && !GpuDeviceLost.Surviving)
             {
                 GraphicsDevice.Reset();
             }

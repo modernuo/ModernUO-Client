@@ -576,7 +576,7 @@ namespace ClassicUO
         {
             Settings.GlobalSettings.VSync = value;
 
-            if (GraphicManager.SynchronizeWithVerticalRetrace != value && !GpuDeviceLost.IsLost)
+            if (GraphicManager.SynchronizeWithVerticalRetrace != value && !GpuDeviceLost.Surviving)
             {
                 GraphicManager.SynchronizeWithVerticalRetrace = value;
                 GraphicManager.ApplyChanges();
@@ -802,7 +802,7 @@ namespace ClassicUO
                 return;
             }
 
-            if (GpuDeviceLost.IsLost)
+            if (GpuDeviceLost.Surviving)
             {
                 return; // a backbuffer reset stalls on the lost device
             }
@@ -1038,7 +1038,7 @@ namespace ClassicUO
             double x = PresentModeRule.CapInterval(_intervalFixedUpdate[inactive ? 1 : 0], _presentMode, _displayHz);
             _suppressedDraw = false;
             // device_lost_survive: nothing can be drawn, so every frame takes the minimized path (no prepare, draw or present)
-            bool minimized = DeviceLostRule.SkipsDraw(surviving, !surviving && IsMinimizedForDrawSkip(), !surviving && DisplayGuardHold());
+            bool minimized = surviving || IsMinimizedForDrawSkip() || DisplayGuardHold();
             _tickInterval = x;
             _tickDrawSkipped = minimized;
             bool displayDue = DisplayDrawDue(inactive, minimized);
@@ -1914,7 +1914,22 @@ namespace ClassicUO
 #if CUO_DEVTOOLS
             if (Diagnostics.On) Diagnostics.Stop();
 #endif
-            Scene?.Dispose();
+            if (GpuDeviceLost.Surviving)
+            {
+                try
+                {
+                    Scene?.Dispose(); // logout; a throw here must not skip ExitAfterSurvive below
+                }
+                catch (Exception ex)
+                {
+                    Log.Error($"Scene dispose after the GPU device was lost failed: {ex}");
+                }
+            }
+            else
+            {
+                Scene?.Dispose();
+            }
+
             Log.Info($"[pack] decodes: {Uo.Pack.PackDecodeCounts.Summary()}");
 
             Volatile.Write(ref NetClient.SendQueuedWake, null); // a captured wake after this is a no-op (Wake checks disposal)
@@ -2037,7 +2052,7 @@ namespace ClassicUO
 
         internal void TakeScreenshot()
         {
-            if (GpuDeviceLost.IsLost)
+            if (GpuDeviceLost.Surviving)
             {
                 Log.Warn("Screenshot skipped: the GPU device is lost"); // reading the back buffer waits on the lost device
 

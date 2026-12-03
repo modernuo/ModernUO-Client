@@ -58,8 +58,11 @@ namespace ClassicUO
         public static bool DropsEvent(bool surviving, uint type)
             => surviving && (type == (uint)SDL_EventType.SDL_EVENT_WINDOW_RESIZED || type == (uint)SDL_EventType.SDL_EVENT_WINDOW_DISPLAY_CHANGED);
 
-        /// <summary>Update skips draw (as for a minimized window) while surviving, whatever skip_draw_when_minimized says.</summary>
-        public static bool SkipsDraw(bool surviving, bool minimized, bool displayHold) => surviving || minimized || displayHold;
+        /// <summary>
+        /// A server disconnect with reconnect on: while surviving the client stays disconnected (the title says so) instead of
+        /// logging in again invisibly and building a new scene on the lost device.
+        /// </summary>
+        public static bool AutoReconnects(bool reconnectSetting, bool surviving) => reconnectSetting && !surviving;
 
         /// <summary>Legacy loop sleep on a frame that skips draw.</summary>
         public static int IdleSleepMs(bool surviving, bool inactiveOrMinimized, bool throttle)

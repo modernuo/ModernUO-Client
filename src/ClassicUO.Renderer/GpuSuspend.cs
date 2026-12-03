@@ -13,7 +13,7 @@ namespace ClassicUO.Renderer
     /// </summary>
     public static class GpuSuspend
     {
-        private static int _active;
+        private static int _active, _epoch;
         private static long _skippedUploads;
 
         public static bool Active => Volatile.Read(ref _active) != 0;
@@ -21,11 +21,30 @@ namespace ClassicUO.Renderer
         /// <summary>Uploads skipped since the device was lost (the live check expects it to grow while texture uploads stay flat).</summary>
         public static long SkippedUploads => Interlocked.Read(ref _skippedUploads);
 
-        public static void Enter() => Volatile.Write(ref _active, 1);
+        /// <summary>
+        /// Counts the suspensions (one per lost device). B2 contract: a sprite, glyph or size cached while
+        /// <see cref="Active"/> (an empty atlas rectangle, a null texture) belongs to that epoch's suspension and must be
+        /// rebuilt after a recreation, not drawn.
+        /// </summary>
+        public static int Epoch => Volatile.Read(ref _epoch);
+
+        public static void Enter()
+        {
+            Interlocked.Increment(ref _epoch);
+            Volatile.Write(ref _active, 1);
+        }
 
         /// <summary>B1/B2 hook: a recreated device draws again.</summary>
         public static void Exit() => Volatile.Write(ref _active, 0);
 
         public static void NoteSkipped() => Interlocked.Increment(ref _skippedUploads);
+
+        private static long _bufferUploads;
+
+        /// <summary>Vertex, index and instance buffer uploads so far (main thread; never reset). The device_lost_survive status
+        /// line reports the growth since the loss, which must stay 0.</summary>
+        public static long BufferUploads => Volatile.Read(ref _bufferUploads);
+
+        public static void NoteBufferUpload() => _bufferUploads++;
     }
 }

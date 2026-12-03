@@ -67,14 +67,12 @@ namespace ClassicUO.UnitTests
         }
 
         [Theory]
-        [InlineData(false, false)]
-        [InlineData(true, false)]
-        [InlineData(false, true)]
-        [InlineData(true, true)]
-        public void SkipsDraw_OffIsTheMinimizedOrHeldDecision_OnAlways(bool minimized, bool hold)
+        [InlineData(false)]
+        [InlineData(true)]
+        public void AutoReconnects_OffAsTheSetting_NeverWhileSurviving(bool reconnect)
         {
-            DeviceLostRule.SkipsDraw(false, minimized, hold).Should().Be(minimized || hold);
-            DeviceLostRule.SkipsDraw(true, minimized, hold).Should().BeTrue();
+            DeviceLostRule.AutoReconnects(reconnect, false).Should().Be(reconnect);
+            DeviceLostRule.AutoReconnects(reconnect, true).Should().BeFalse();
         }
 
         [Theory]
@@ -184,6 +182,49 @@ namespace ClassicUO.UnitTests
                 GpuDeviceLost.OnDeviceRecreated();
 
                 GpuDeviceLost.IsLost.Should().BeTrue(); // nothing to resume: the client exits at the end of the frame
+            });
+        }
+
+        [Fact]
+        public void Report_SwitchOn_StartsANewSuspendEpoch()
+        {
+            WithSwitch(true, () =>
+            {
+                int before = GpuSuspend.Epoch;
+                GpuDeviceLost.Report("test", "VK_ERROR_DEVICE_LOST");
+
+                GpuSuspend.Epoch.Should().Be(before + 1);
+            });
+        }
+
+        [Fact]
+        public void Report_SwitchOff_KeepsTheSuspendEpoch()
+        {
+            WithSwitch(false, () =>
+            {
+                int before = GpuSuspend.Epoch;
+                GpuDeviceLost.Report("test", "VK_ERROR_DEVICE_LOST");
+
+                GpuSuspend.Epoch.Should().Be(before);
+            });
+        }
+
+        [Fact]
+        public void AddSprite_WhileSuspended_EmptyAtlasCreatesNoPage()
+        {
+            WithSwitch(true, () =>
+            {
+                GpuDeviceLost.Report("test", "VK_ERROR_DEVICE_LOST");
+                long skipped = GpuSuspend.SkippedUploads;
+                // no GraphicsDevice: creating a page would throw
+                var atlas = new TextureAtlas(null, 64, 64, Microsoft.Xna.Framework.Graphics.SurfaceFormat.Color);
+
+                var texture = atlas.AddSprite(new uint[16], 4, 4, out var uv);
+
+                texture.Should().BeNull();
+                uv.Should().Be(Microsoft.Xna.Framework.Rectangle.Empty);
+                atlas.TexturesCount.Should().Be(0);
+                GpuSuspend.SkippedUploads.Should().Be(skipped + 1);
             });
         }
 
