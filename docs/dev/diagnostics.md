@@ -115,6 +115,67 @@ The seated consumer supports three vertical (X=0), increasing waist/knees/feet b
 Unsupported profiles refuse the whole pose family at startup. Seated slice profiles and physical corpse polygons
 retain their existing admission refusals. Numeric geometry and checker results do not substitute for device captures.
 
+## Logical order invariant
+
+`CUO_ORDER_CHECK=1` now also samples logical objects through the contained
+`Diagnostics/Order/OrderLogical*` checker. The existing effect/mobile checker and
+its aliases (`CUO_EFFECT_MOBILE_CHECK`, `CUO_EFFECT_SPLIT_DETECT`) remain; the aliases
+also enable the logical sampler. This is a LONG-LIVED invariant, not a rendering
+switch. It does not change draw order, visibility, asset admission or world state.
+
+The logical sampler observes Legacy sprite calls with `IReadOnlySpriteCapture`,
+resident item records, GPU instances, and submitted chunk geometry. GPU collection
+finishes at the submission receipt before overrides and visibility inputs are
+cleared. A held/upload-only/aborted frame cannot count as submitted evidence.
+Independent source depth recipes are compared with actual GPU keys, reversed
+dynamic submission, and explicit submitted primary/order IDs. Legacy-only samples
+project GPU keys; unavailable baked GPU ties are reported incomplete.
+
+Logical membership prefers active, source-valid `render_metadata` plus
+`render_group_metadata` bindings. Otherwise it uses existing `House.Components`,
+same-tile item stacks, adjacent same-original-graphic/same-Z map statics, and a
+mobile's complete submitted body/mount/equipment unit. Wide art keeps its complete
+rectangle. Once two logical rectangles overlap, all their parts are compared.
+`MultiTileStatics`, `MultiComponents`, `ItemStacks`, `EquipmentLayers` and
+`MobileStrips` have separate counters. The equipment category includes body-only
+mobiles; its count alone does not establish a worn-layer/mount fixture.
+
+`[order-logical-summary]` reports raw CPU/GPU splits, named allowances, parity and
+incomplete pairs per renderer/category. Totals are explicitly labeled cumulative
+across switch changes; use fresh processes for state comparisons. Summary
+`window_*` deltas let stable post-warmup
+samples be assessed separately from initial holds; `window_mixed_switches=true`
+refuses attribution to the current settings. An allowance
+never removes a raw split or parity count. `mobile_wall_order` requires a one-key
+cap/raise recipe matching the exact partner graphic/position; `mobile_strip_order`
+requires the near-strip recipe and a mobile one diagonal ahead. Near-band evidence
+must come from a retained compatibility recording and both units' standard strip
+depths; authored/wall-clamped ambiguous recipes do not qualify. A setting alone
+does not waive a split. Details include logical identities, serials, graphics,
+positions, witness depths/keys and worn-layer identities.
+
+The sampler runs at most every 200 ms. Each sample retains at most 256 identity
+nodes/4096 parts, checks at most 32768 object pairs/65536 part pairs, and caps
+membership/reference scans (including near-recipe evidence) at 4096 and each mesh pass at 8192 visits. Explicit
+submission lookup is capped at 65536 records. Only one detail per sample and 64
+per process is formatted; summaries run every two seconds. The checker OFF path
+allocates nothing per frame; cold enabled storage and bounded log formatting are
+diagnostic costs. Samples favor dynamic capture order and rotate the starting
+chunk. These are sampled checks, not exhaustive scene admission.
+
+`[order-logical-budget]` exposes skipped samples, unsupported models, incomplete
+frames, dropped nodes/parts, missing observations, unbound multi pieces, and
+authored/house membership counts. Nonzero drops/missing/unsupported/incomplete
+evidence prevents a clean-coverage conclusion for that sample/window; cumulative
+startup history stays visible. Geometric depth and land-surface
+clipping currently report unsupported samples. Ambiguous alpha/CoT/effect ties,
+unavailable source recipes (including GPU corpses), FNA-only GPU fallback and
+lightning, placement previews, and unvisited submitted chunks report incomplete coverage. Rectangles
+do not establish opaque-pixel overlap or native pixels. The older effect/mobile
+preparation/reference work retains its existing cost; these budgets describe the
+new logical sampler. See the [O1 report](../../plans/order-o1/checker-ext-report.md)
+for tests, limits and the coordinator's live recipe.
+
 ## Containment
 
 `CUO_RENDER_PLACEMENT_CHECK=1` checks the default-off `render_metadata` placement lookup against a
