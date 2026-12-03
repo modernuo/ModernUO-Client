@@ -69,6 +69,22 @@ namespace ClassicUO.Loop
         }
 
         /// <summary>
+        /// The manual FPS cap's frame interval (ms) for an already clamped rate: 0 uncapped, the minimum rate as UO's 12.5 FPS.
+        /// It depends on the rate only, so FrameStats (CUO_FRAMESTATS=1) and CUO_DIAG measure the pacing a player gets; an
+        /// uncapped measurement asks for fps 0.
+        /// </summary>
+        public static float FrameDelayMs(int rate)
+        {
+            if (rate <= 0)
+            {
+                return 0;
+            }
+
+            // The "real" UO framerate is 12.5. Treat "12" as "12.5" to match.
+            return rate == Game.Constants.MIN_FPS ? 80 : 1000.0f / rate;
+        }
+
+        /// <summary>
         /// Milliseconds until the next draw is due, measured from now: the interval less the accumulated time and the time since
         /// that accumulation was taken (the Update start). <see cref="double.PositiveInfinity"/> when no draw is due (minimized)
         /// and 0 when uncapped.
