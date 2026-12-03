@@ -608,21 +608,7 @@ namespace ClassicUO
                 rate = Constants.MAX_FPS;
             }
 
-            float frameDelay;
-
-            if (rate == 0 || (DevBench.FrameStats && !Diagnostics.On))
-            {
-                frameDelay = 0;
-            }
-            else if (rate == Constants.MIN_FPS)
-            {
-                // The "real" UO framerate is 12.5. Treat "12" as "12.5" to match.
-                frameDelay = 80;
-            }
-            else
-            {
-                frameDelay = 1000.0f / rate;
-            }
+            float frameDelay = LoopTiming.FrameDelayMs(rate);
 
             FrameDelay[0] = FrameDelay[1] = (uint)frameDelay;
             FrameDelay[1] = FrameDelay[1] >> 1;
