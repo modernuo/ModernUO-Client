@@ -468,7 +468,7 @@ namespace ClassicUO.Game.Scenes
                 e = SocketError.ConnectionReset;
             }
 
-            if (Settings.GlobalSettings.Reconnect)
+            if (DeviceLostRule.AutoReconnects(Settings.GlobalSettings.Reconnect, GpuDeviceLost.Surviving))
             {
                 _forceStopScene = true;
             }

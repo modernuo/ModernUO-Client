@@ -350,6 +350,8 @@ namespace ClassicUO.Renderer
                 );
             }
 
+            GpuSuspend.NoteBufferUpload();
+
             if (UltimaBatcher2D.CollectFrameStats)
             {
                 UltimaBatcher2D.FrameMeshBuildBytes += Count * PositionNormalTextureColor4.SIZE_IN_BYTES;
@@ -462,6 +464,8 @@ namespace ClassicUO.Renderer
                 );
             }
 
+            GpuSuspend.NoteBufferUpload();
+
             if (UltimaBatcher2D.CollectFrameStats)
             {
                 UltimaBatcher2D.FrameMeshIndexBytes += VisibleSpriteCount * 6 * sizeof(short);
@@ -488,6 +492,8 @@ namespace ClassicUO.Renderer
                     SetDataOptions.Discard
                 );
             }
+
+            GpuSuspend.NoteBufferUpload();
 
             if (UltimaBatcher2D.CollectFrameStats)
             {

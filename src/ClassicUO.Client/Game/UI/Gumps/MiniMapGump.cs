@@ -58,6 +58,11 @@ namespace ClassicUO.Game.UI.Gumps
 
         private void CreateMap()
         {
+            if (ClassicUO.Renderer.GpuSuspend.Active)
+            {
+                return; // device_lost_survive: reads the gump texture back from the lost device
+            }
+
             ref readonly var gumpInfo = ref Client.Game.UO.Gumps.GetGump(
                 _useLargeMap ? BIG_MAP_GRAPHIC : SMALL_MAP_GRAPHIC
             );
@@ -84,6 +89,11 @@ namespace ClassicUO.Game.UI.Gumps
         // so a per-gump recording (ui_gump_dirty) can treat it as a live node without side effects.
         public override void Update()
         {
+            if (ClassicUO.Renderer.GpuSuspend.Active)
+            {
+                return; // device_lost_survive: no map texture rewrites (or read-backs) on the lost device
+            }
+
             ref readonly var gumpInfo = ref Client.Game.UO.Gumps.GetGump(_useLargeMap ? BIG_MAP_GRAPHIC : SMALL_MAP_GRAPHIC);
 
             if (gumpInfo.Texture == null)
