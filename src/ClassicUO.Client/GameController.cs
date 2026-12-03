@@ -642,20 +642,46 @@ namespace ClassicUO
             }
             */
 
+            ApplyBackBufferSize(ref width, ref height, explicitSize: true);
+        }
+
+        // SetWindowSize; false when nothing was applied. display_change_guard (DisplaySettle.DecideResize): an explicit size is
+        // clamped to the window's display, or held while the displays change and applied at the settle; a size taken from the
+        // window is applied as it is, or left to the settle's sync. The sizes are the ones applied.
+        private bool ApplyBackBufferSize(ref int width, ref int height, bool explicitSize, bool viaClientSize = false)
+        {
             if (GpuDeviceLost.IsLost)
             {
-                return; // a backbuffer reset stalls on the lost device
+                return false; // a backbuffer reset stalls on the lost device
             }
 
             if (width <= 0 || height <= 0)
             {
-                return; // FNA throws on a zero backbuffer; see WindowOnClientSizeChanged
+                return false; // FNA throws on a zero backbuffer; see WindowOnClientSizeChanged
+            }
+
+            switch (_displaySettle.DecideResize(DisplayGuardOn, _displayApplyDue, explicitSize))
+            {
+                case ResizeAction.Hold:
+                    _displaySettle.SetPending(width, height, viaClientSize);
+
+                    return false;
+
+                case ResizeAction.LeaveToSync:
+                    return false;
+
+                case ResizeAction.ApplyClamped:
+                    ClampToWindowDisplay(ref width, ref height);
+
+                    break;
             }
 
             GraphicManager.PreferredBackBufferWidth = width;
             GraphicManager.PreferredBackBufferHeight = height;
             GraphicManager.ApplyChanges();
             RefreshGeometry();
+
+            return true;
         }
 
         // The windowed state before going borderless at runtime, restored when the border comes back.
@@ -737,7 +763,11 @@ namespace ClassicUO
                 return;
             }
 
-            SetWindowSize(width, height);
+            // off: the viewport is resized even when the reset was skipped (a lost device), as before the guard
+            if (!DisplaySettle.CallerContinues(DisplayGuardOn, ApplyBackBufferSize(ref width, ref height, explicitSize: false)))
+            {
+                return;
+            }
 
             WorldViewportGump viewport = UIManager.GetGump<WorldViewportGump>();
 
@@ -752,6 +782,17 @@ namespace ClassicUO
         public void MaximizeWindow()
         {
             SDL_MaximizeWindow(Window.Handle);
+
+            if (DisplayGuardOn)
+            {
+                // display_change_guard: the window's own (maximized) size, so not clamped; held for the settle's sync while
+                // the displays change
+                int width = Client.Game.Window.ClientBounds.Width;
+                int height = Client.Game.Window.ClientBounds.Height;
+                ApplyBackBufferSize(ref width, ref height, explicitSize: false);
+
+                return;
+            }
 
             GraphicManager.PreferredBackBufferWidth = Client.Game.Window.ClientBounds.Width;
             GraphicManager.PreferredBackBufferHeight = Client.Game.Window.ClientBounds.Height;
@@ -806,6 +847,7 @@ namespace ClassicUO
             if (Diagnostics.On) Diagnostics.Update();
 #endif
             RenderInfoCheck();
+            DisplayGuardUpdate();
 
             if (_windowSizeDirty)
             {
@@ -972,7 +1014,7 @@ namespace ClassicUO
                 && (ProfileManager.CurrentProfile.ReduceFPSWhenInactive || FocusRule.ForceInactive);
             double x = PresentModeRule.CapInterval(_intervalFixedUpdate[inactive ? 1 : 0], _presentMode, _displayHz);
             _suppressedDraw = false;
-            bool minimized = IsMinimizedForDrawSkip();
+            bool minimized = IsMinimizedForDrawSkip() || DisplayGuardHold();
             _tickInterval = x;
             _tickDrawSkipped = minimized;
             bool displayDue = DisplayDrawDue(inactive, minimized);
@@ -1439,7 +1481,8 @@ namespace ClassicUO
 
         protected override bool BeginDraw()
         {
-            return !_suppressedDraw && base.BeginDraw();
+            // display_change_guard: also a redraw on a window-exposed event while the display set changes
+            return !_suppressedDraw && !(DisplayGuardOn && _displaySettle.HoldsPresents) && base.BeginDraw();
         }
 
         private void WindowOnClientSizeChanged(object sender, EventArgs e)
@@ -1450,7 +1493,8 @@ namespace ClassicUO
             WindowOnClientSizeChanged(width, height);
         }
 
-        private void WindowOnClientSizeChanged(int width, int height)
+        // explicitSize: a size the client computed (the DPI rescale), clamped by display_change_guard; otherwise the window's own
+        private void WindowOnClientSizeChanged(int width, int height, bool explicitSize = false)
         {
             // A display being removed or turned off can report a zero client size (seen with a display-scale change
             // while the monitor went away); FNA rejects a zero backbuffer, so keep the current one until a real size arrives.
@@ -1461,13 +1505,25 @@ namespace ClassicUO
                 return;
             }
 
-            if (!IsWindowMaximized() && Window.AllowUserResizing)
+            bool guardOn = DisplayGuardOn;
+
+            if (!guardOn)
             {
-                if (ProfileManager.CurrentProfile != null)
-                    ProfileManager.CurrentProfile.WindowClientBounds = new Point(width, height);
+                SaveWindowClientBounds(width, height);
             }
 
-            SetWindowSize(width, height);
+            bool applied = ApplyBackBufferSize(ref width, ref height, explicitSize, viaClientSize: true);
+
+            if (guardOn && applied)
+            {
+                SaveWindowClientBounds(width, height); // display_change_guard: the size applied (clamped), not the one asked for
+            }
+
+            // off: the viewport is resized even when the reset was skipped (a lost device), as before the guard
+            if (!DisplaySettle.CallerContinues(guardOn, applied))
+            {
+                return;
+            }
 
             WorldViewportGump viewport = UIManager.GetGump<WorldViewportGump>();
 
@@ -1476,6 +1532,15 @@ namespace ClassicUO
                 viewport.ResizeGameWindow(new Point(width, height));
                 viewport.X = -5;
                 viewport.Y = -5;
+            }
+        }
+
+        private void SaveWindowClientBounds(int width, int height)
+        {
+            if (!IsWindowMaximized() && Window.AllowUserResizing)
+            {
+                if (ProfileManager.CurrentProfile != null)
+                    ProfileManager.CurrentProfile.WindowClientBounds = new Point(width, height);
             }
         }
 
@@ -1490,6 +1555,11 @@ namespace ClassicUO
             if (LoopStats.On)
             {
                 LoopStats.NoteInputEvent(sdlEvent->type, sdlEvent->common.timestamp);
+            }
+
+            if (DisplayGuardEvent(sdlEvent, out bool keepEvent))
+            {
+                return keepEvent;
             }
 
             switch ((SDL_EventType)sdlEvent->type)
@@ -1762,35 +1832,42 @@ namespace ClassicUO
                 }
                 case SDL_EventType.SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED:
                 case SDL_EventType.SDL_EVENT_WINDOW_DISPLAY_CHANGED:
-                {
-                    // when starting scaled, SDL will raise the scale changed event before the window has properly loaded and the previous scale set
-                    if (_displayScale != 0 && _displayScale != DpiScale)
-                    {
-                        // The effective DPI scale has changed. SDL handles the window content automatically
-                        // but we need to make sure to resize the window properly
-                        // This is especially important when the window size is restricted, for example
-                        // in the LoginScene
-                        WindowOnClientSizeChanged(
-                            Client.Game.ScaleWithDpi(Window.ClientBounds.Width, previousDpi: _displayScale),
-                            Client.Game.ScaleWithDpi(Window.ClientBounds.Height, previousDpi: _displayScale)
-                        );
+                    ApplyDisplayScaleChange(Window.ClientBounds.Width, Window.ClientBounds.Height);
 
-                        SDL_GetWindowMinimumSize(Client.Game.Window.Handle, out int previousMinWidth, out int previousMinHeight);
-
-                        SDL_SetWindowMinimumSize(
-                            Client.Game.Window.Handle,
-                            Client.Game.ScaleWithDpi(previousMinWidth, previousDpi: _displayScale),
-                            Client.Game.ScaleWithDpi(previousMinHeight, previousDpi: _displayScale)
-                        );
-
-                        _displayScale = DpiScale;
-                        RefreshGeometry();
-                    }
                     break;
-                }
             }
 
             return true;
+        }
+
+        // the effective DPI scale may have changed (the window display or its scale changed); display_change_guard runs it at the
+        // settle instead of from the event, on the client size read at the event
+        private void ApplyDisplayScaleChange(int clientWidth, int clientHeight)
+        {
+            // when starting scaled, SDL will raise the scale changed event before the window has properly loaded and the previous scale set
+            if (_displayScale != 0 && _displayScale != DpiScale)
+            {
+                // The effective DPI scale has changed. SDL handles the window content automatically
+                // but we need to make sure to resize the window properly
+                // This is especially important when the window size is restricted, for example
+                // in the LoginScene
+                WindowOnClientSizeChanged(
+                    Client.Game.ScaleWithDpi(clientWidth, previousDpi: _displayScale),
+                    Client.Game.ScaleWithDpi(clientHeight, previousDpi: _displayScale),
+                    explicitSize: true
+                );
+
+                SDL_GetWindowMinimumSize(Client.Game.Window.Handle, out int previousMinWidth, out int previousMinHeight);
+
+                SDL_SetWindowMinimumSize(
+                    Client.Game.Window.Handle,
+                    Client.Game.ScaleWithDpi(previousMinWidth, previousDpi: _displayScale),
+                    Client.Game.ScaleWithDpi(previousMinHeight, previousDpi: _displayScale)
+                );
+
+                _displayScale = DpiScale;
+                RefreshGeometry();
+            }
         }
 
         protected override void OnExiting(object sender, EventArgs args)
