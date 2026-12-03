@@ -64,6 +64,12 @@ namespace ClassicUO
         /// </summary>
         public static bool AutoReconnects(bool reconnectSetting, bool surviving) => reconnectSetting && !surviving;
 
+        /// <summary>
+        /// The server finished a login (0x55): while surviving no GameScene is built on the lost device; the client
+        /// disconnects instead and the title says so. Off: as before.
+        /// </summary>
+        public static bool StartsGameScene(bool surviving) => !surviving;
+
         /// <summary>Legacy loop sleep on a frame that skips draw.</summary>
         public static int IdleSleepMs(bool surviving, bool inactiveOrMinimized, bool throttle)
             => surviving ? SurviveSleepMs : inactiveOrMinimized && throttle ? 12 : 1;

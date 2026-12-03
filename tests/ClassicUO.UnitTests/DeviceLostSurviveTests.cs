@@ -75,6 +75,13 @@ namespace ClassicUO.UnitTests
             DeviceLostRule.AutoReconnects(reconnect, true).Should().BeFalse();
         }
 
+        [Fact]
+        public void StartsGameScene_OffAsBefore_NeverWhileSurviving()
+        {
+            DeviceLostRule.StartsGameScene(false).Should().BeTrue();
+            DeviceLostRule.StartsGameScene(true).Should().BeFalse();
+        }
+
         [Theory]
         [InlineData(false, false, 1)]
         [InlineData(false, true, 1)]
@@ -225,6 +232,23 @@ namespace ClassicUO.UnitTests
                 uv.Should().Be(Microsoft.Xna.Framework.Rectangle.Empty);
                 atlas.TexturesCount.Should().Be(0);
                 GpuSuspend.SkippedUploads.Should().Be(skipped + 1);
+            });
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void NoteBufferUpload_CountsOnlyWhileSuspended(bool survive)
+        {
+            WithSwitch(survive, () =>
+            {
+                long before = GpuSuspend.BufferUploads;
+                GpuSuspend.NoteBufferUpload();
+                GpuSuspend.BufferUploads.Should().Be(before); // live device: the off path counts nothing
+
+                GpuDeviceLost.Report("test", "VK_ERROR_DEVICE_LOST");
+                GpuSuspend.NoteBufferUpload();
+                GpuSuspend.BufferUploads.Should().Be(survive ? before + 1 : before);
             });
         }
 

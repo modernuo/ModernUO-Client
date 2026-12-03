@@ -110,6 +110,14 @@ namespace ClassicUO.Network
                 return;
             }
 #endif
+            if (world.Player != null && Client.Game.Scene is LoginScene && !DeviceLostRule.StartsGameScene(GpuDeviceLost.Surviving))
+            {
+                Log.Warn("[device-lost] login completed while the GPU device is lost: disconnecting instead of entering the world");
+                NetClient.Socket.Disconnect();
+
+                return;
+            }
+
             if (world.Player != null && Client.Game.Scene is LoginScene)
             {
                 var scene = new GameScene(world);

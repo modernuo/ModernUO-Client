@@ -41,10 +41,16 @@ namespace ClassicUO.Renderer
 
         private static long _bufferUploads;
 
-        /// <summary>Vertex, index and instance buffer uploads so far (main thread; never reset). The device_lost_survive status
-        /// line reports the growth since the loss, which must stay 0.</summary>
+        /// <summary>Vertex, index and instance buffer uploads while <see cref="Active"/> (main thread; never reset). The
+        /// device_lost_survive status line reports it; it must stay 0. Not counted while the device is live.</summary>
         public static long BufferUploads => Volatile.Read(ref _bufferUploads);
 
-        public static void NoteBufferUpload() => _bufferUploads++;
+        public static void NoteBufferUpload()
+        {
+            if (Active)
+            {
+                _bufferUploads++;
+            }
+        }
     }
 }
