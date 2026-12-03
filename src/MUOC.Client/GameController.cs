@@ -36,6 +36,7 @@ namespace MUOC
         private bool _ignoreNextTextInput;
         private readonly float[] _intervalFixedUpdate = new float[2];
         private double _totalElapsed, _currentFpsTime;
+        private long _drawStartTs;
         private uint _totalFrames;
         private UltimaBatcher2D _uoSpriteBatch;
         private RenderTargets _renderTargets = new();
@@ -60,6 +61,8 @@ namespace MUOC
 
             GraphicManager.PreferredDepthStencilFormat = DepthFormat.Depth24Stencil8;
             GraphicManager.SynchronizeWithVerticalRetrace = Settings.GlobalSettings.VSync;
+            // before Run creates the device: FNA3D reads it there
+            ApplyMailboxHint();
 
             Window.ClientSizeChanged += WindowOnClientSizeChanged;
             Window.AllowUserResizing = true;
@@ -336,7 +339,11 @@ namespace MUOC
             SetRefreshRate(Settings.GlobalSettings.FPS);
 
             _uoSpriteBatch = new UltimaBatcher2D(GraphicsDevice);
-            GraphicsDevice.DeviceReset += (_, _) => _uiCache.Invalidate();
+            GraphicsDevice.DeviceReset += (_, _) =>
+            {
+                _uiCache.Invalidate();
+                RefreshPresentMode();
+            };
 
             _filter = HandleSdlEvent;
             SDL_SetEventFilter(_filter, IntPtr.Zero);
@@ -353,6 +360,8 @@ namespace MUOC
             base.LoadContent();
 
             _gpuDevice = GpuInterop.GetDevice(GraphicsDevice);
+            RefreshPresentMode();
+            Log.Info($"present mode {_presentMode} (vsync {GraphicManager.SynchronizeWithVerticalRetrace}, vsync_mailbox {Settings.GlobalSettings.VsyncMailbox})");
             Log.Info($"SDL3 {GpuInterop.GetSdlRevision()}");
             Log.Trace(_gpuDevice != IntPtr.Zero
                 ? $"SDL_GPU device 0x{_gpuDevice:X}: driver={GpuInterop.GetDriverName(_gpuDevice)} shaders={GpuInterop.GetShaderFormats(_gpuDevice)}"
@@ -536,21 +545,7 @@ namespace MUOC
                 rate = Constants.MAX_FPS;
             }
 
-            float frameDelay;
-
-            if (rate == 0 || (DevBench.FrameStats && !Diagnostics.On))
-            {
-                frameDelay = 0;
-            }
-            else if (rate == Constants.MIN_FPS)
-            {
-                // The "real" UO framerate is 12.5. Treat "12" as "12.5" to match.
-                frameDelay = 80;
-            }
-            else
-            {
-                frameDelay = 1000.0f / rate;
-            }
+            float frameDelay = LoopTiming.FrameDelayMs(rate);
 
             FrameDelay[0] = FrameDelay[1] = (uint)frameDelay;
             FrameDelay[1] = FrameDelay[1] >> 1;
@@ -848,6 +843,7 @@ namespace MUOC
             {
                 CUOEnviroment.CurrentRefreshRate = (uint)(_totalFrames * 1000.0 / _currentFpsTime);
                 CUOEnviroment.CurrentLoopRate = (uint)(_totalUpdates * 1000.0 / _currentFpsTime);
+                CUOEnviroment.ShownRefreshRate = FpsDisplay.Shown(CUOEnviroment.CurrentRefreshRate, _displayCapActive, _displayHz, Settings.GlobalSettings.FPS);
 
                 _totalFrames = 0;
                 _totalUpdates = 0;
@@ -858,15 +854,15 @@ namespace MUOC
             bool inactive = FocusRule.IsInactive(IsActive, FocusRule.Automation, FocusRule.ForceInactive)
                 && ProfileManager.CurrentProfile != null
                 && (ProfileManager.CurrentProfile.ReduceFPSWhenInactive || FocusRule.ForceInactive);
-            double x = _intervalFixedUpdate[inactive ? 1 : 0];
+            double x = PresentModeRule.CapInterval(_intervalFixedUpdate[inactive ? 1 : 0], _presentMode, _displayHz);
             _suppressedDraw = false;
             bool minimized = IsMinimizedForDrawSkip();
             _tickInterval = x;
             _tickDrawSkipped = minimized;
             bool displayDue = DisplayDrawDue(inactive, minimized);
             // present on change (evloop-2, baked in after quiet-1115) runs wherever the event loop and the display-rate cap both
-            // run; an fps cap, an inactive or minimized window, the legacy loop and vsync on (unless vsync_present_on_change)
-            // keep their own cadence below
+            // run; an fps cap, an inactive or minimized window, the legacy loop and vsync on (unless vsync_present_on_change or
+            // mailbox mode) keep their own cadence below
             _presentOnChange = _tickMode == LoopMode.Event && _displayCapActive;
 
             if (_presentOnChange)
@@ -947,7 +943,7 @@ namespace MUOC
             {
                 bool vsync = GraphicManager.SynchronizeWithVerticalRetrace;
                 bool engaged = _presentOnChange && vsync;
-                VsyncPresentCheck.Update(Stopwatch.GetTimestamp(), Settings.GlobalSettings.VsyncPresentOnChange, vsync, engaged, _displayHz, _displayPeriod);
+                VsyncPresentCheck.Update(Stopwatch.GetTimestamp(), Settings.GlobalSettings.VsyncPresentOnChange, vsync, _presentMode == PresentModeKind.Mailbox, engaged, _displayHz, _displayPeriod);
                 // engaged, the old vsync path drew every tick (it is engaged only when not minimized)
                 VsyncPresentCheck.Decision(engaged || !_suppressedDraw, !_suppressedDraw, displayDue);
             }
@@ -1086,6 +1082,7 @@ namespace MUOC
 
         protected override void Draw(GameTime gameTime)
         {
+            _drawStartTs = Stopwatch.GetTimestamp();
             if (LoopStats.On) LoopStats.NoteDraw();
             BeginPresentedChange();
             VisualDue.BeginDraw();
@@ -1212,6 +1209,8 @@ namespace MUOC
 
         protected override void EndDraw()
         {
+            // the frame build time (Draw to Present, without the present) for the debug overlay's possible frames/s
+            CUOEnviroment.LastFrameBuildMs = (Stopwatch.GetTimestamp() - _drawStartTs) * 1000.0 / Stopwatch.Frequency;
 #if MUOC_DEVTOOLS
             long presentStart = VsyncPresentCheck.On ? Stopwatch.GetTimestamp() : 0;
 #endif

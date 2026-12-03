@@ -24,13 +24,51 @@ namespace MUOC
         internal ulong PresentedFrameCount { get; private set; }
 #endif
 
+        // ---- vsync_mailbox ----
+        private PresentModeKind _presentMode;
+        internal PresentModeKind PresentMode => _presentMode;
+
+        /// <summary>Sets the hint FNA3D reads at device creation and at every backbuffer reset from vsync_mailbox.</summary>
+        internal static void ApplyMailboxHint() => SDL_SetHint(PresentModeRule.MailboxHint, Settings.GlobalSettings.VsyncMailbox ? "1" : "0");
+
+        /// <summary>Recomputes the present mode after the device is created or reset, on the inputs FNA3D used.</summary>
+        private void RefreshPresentMode()
+        {
+            var interval = GraphicsDevice.PresentationParameters.PresentationInterval;
+            bool vsync = interval == Microsoft.Xna.Framework.Graphics.PresentInterval.One || interval == Microsoft.Xna.Framework.Graphics.PresentInterval.Default;
+            bool sdlGpu = _gpuDevice != IntPtr.Zero;
+            bool hint = sdlGpu && vsync && SDL_GetHintBoolean(PresentModeRule.MailboxHint, false);
+            _presentMode = PresentModeRule.Choose(vsync, sdlGpu, hint,
+                hint && SDL_WindowSupportsGPUPresentMode(_gpuDevice, Window.Handle, SDL_GPUPresentMode.SDL_GPU_PRESENTMODE_MAILBOX),
+                sdlGpu && !vsync && SDL_WindowSupportsGPUPresentMode(_gpuDevice, Window.Handle, SDL_GPUPresentMode.SDL_GPU_PRESENTMODE_IMMEDIATE));
+        }
+
+        /// <summary>vsync_mailbox at run time (the session driver): a backbuffer reset makes FNA3D read the hint again.</summary>
+        internal void SetVsyncMailbox(bool value)
+        {
+            if (Settings.GlobalSettings.VsyncMailbox == value)
+            {
+                return;
+            }
+
+            Settings.GlobalSettings.VsyncMailbox = value;
+            ApplyMailboxHint();
+
+            if (GraphicManager.SynchronizeWithVerticalRetrace)
+            {
+                GraphicsDevice.Reset();
+            }
+        }
+
         private bool DisplayDrawDue(bool inactive, bool minimized)
         {
             bool observe = false;
 #if MUOC_DEVTOOLS
             observe = PresentCapCheck.On;
 #endif
-            if (!Settings.GlobalSettings.PresentAtDisplayRate && !observe)
+            bool mailbox = _presentMode == PresentModeKind.Mailbox;
+
+            if (!Settings.GlobalSettings.PresentAtDisplayRate && !mailbox && !observe)
             {
                 _displayCapActive = false;
                 _displaySchedule = default;
@@ -55,22 +93,24 @@ namespace MUOC
             }
 
             // vsync_present_on_change needs the event loop: the legacy loop does not wait on skipped frames, so with vsync it
-            // would spin instead of blocking in Present
+            // would spin instead of blocking in Present. Mailbox runs the schedule on both loops, as vsync off does: its Present
+            // never blocked, so the legacy loop spins on skipped frames either way (2ff7d0fb2)
             _displayCapActive = !minimized && _displayPeriod > 0 && DisplayRateSchedule.Enabled(
                 Settings.GlobalSettings.PresentAtDisplayRate, Settings.GlobalSettings.FPS,
-                GraphicManager.SynchronizeWithVerticalRetrace, inactive,
+                GraphicManager.SynchronizeWithVerticalRetrace, mailbox, inactive,
                 Settings.GlobalSettings.VsyncPresentOnChange && _tickMode == LoopMode.Event);
             bool due = _displaySchedule.Due(now, _displayCapActive ? _displayPeriod : 0);
 #if MUOC_DEVTOOLS
             if (PresentCapCheck.On)
-                PresentCapCheck.Update(now, Settings.GlobalSettings.PresentAtDisplayRate, _displayCapActive, _displayHz, _displayPeriod);
+                PresentCapCheck.Update(now, Settings.GlobalSettings.PresentAtDisplayRate, _displayCapActive, _displayHz, _displayPeriod,
+                    Settings.GlobalSettings.MotionAboveDisplayRate && _presentMode != PresentModeKind.Vsync ? LoopTiming.MotionRateMultiple : 1);
 #endif
             return due;
         }
 
         // ---- present-on-change (evloop-2) ----
         private bool _presentOnChange; // this tick: event loop and display-rate cap active
-        private bool _changePending, _continuous;
+        private bool _changePending, _continuous, _drewMotion;
         private long _lastDrawTs, _pendingNetTs, _drawnNetTs, _motionSeen, _partialReadTs;
 
         // ---- the next visual change (evloop-4, baked in after quiet-1115) ----
@@ -90,10 +130,15 @@ namespace MUOC
             return LoopTiming.MsUntilTick(next != long.MaxValue, next, Time.Ticks, Stopwatch.GetElapsedTime(_updateStartTs).TotalMilliseconds);
         }
 
-        private double DisplayIntervalMs => _displayPeriod * 1000.0 / Stopwatch.Frequency;
+        // motion_above_display_rate: the period while something moves (this Update's motion or the last drawn frame's, so the
+        // wait after a motion frame is planned on it) and the present does not block
+        private long PresentPeriod => LoopTiming.PresentPeriod(_displayPeriod, Settings.GlobalSettings.MotionAboveDisplayRate,
+            _presentMode != PresentModeKind.Vsync, _continuous || _drewMotion);
 
-        // The rate limit runs from the last draw start, not the present end: anchored on the present, every frame would add
-        // its own draw time to the interval (busy GPU frames fell to ~50/s in bench-000791).
+        private double DisplayIntervalMs => PresentPeriod * 1000.0 / Stopwatch.Frequency;
+
+        // The rate limit runs from the last draw start (or its deadline: LoopTiming.PresentAnchor), not the present end: anchored on
+        // the present, every frame would add its own draw time to the interval (busy GPU frames fell to ~50/s when measured).
         private double MsSinceLastPresent(long now)
             => _lastDrawTs == 0 ? double.PositiveInfinity : (now - _lastDrawTs) * 1000.0 / Stopwatch.Frequency;
 
@@ -172,13 +217,22 @@ namespace MUOC
             => LoopTiming.MsUntilPresent(_changePending, MsSinceLastPresent(Stopwatch.GetTimestamp()), DisplayIntervalMs, MsUntilVisualDue());
 
         // Draw start: what changed so far is in this frame; later changes stay pending for the next one. A frame drawn during
-        // motion or effects keeps the next one due one interval later (the motion advances in Update, after the wait).
+        // motion or effects keeps the next one due one interval later (the motion advances in Update, after the wait). The
+        // interval runs from this draw's deadline when it was drawn soon after it (LoopTiming.PresentAnchor), so continuous
+        // motion presents at the display rate.
         private void BeginPresentedChange()
         {
 #if MUOC_DEVTOOLS
             if (VsyncPresentCheck.On) VsyncPresentCheck.Draw(_continuous);
 #endif
-            _lastDrawTs = Stopwatch.GetTimestamp();
+            long now = Stopwatch.GetTimestamp();
+            long period = _presentOnChange ? PresentPeriod : 0;
+#if MUOC_DEVTOOLS
+            if (MotionRateCheck.On && _presentOnChange)
+                MotionRateCheck.Draw(now, _lastDrawTs, period, _displayPeriod, Settings.GlobalSettings.MotionAboveDisplayRate, _presentMode, _displayHz);
+#endif
+            _lastDrawTs = LoopTiming.PresentAnchor(_lastDrawTs, now, period);
+            _drewMotion = _continuous;
             _drawnNetTs = _pendingNetTs;
             _pendingNetTs = 0;
             _changePending = _continuous;

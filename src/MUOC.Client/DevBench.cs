@@ -11,7 +11,7 @@ namespace MUOC
 {
     // Opt-in measurement script, driven by environment variables:
     //   MUOC_BENCH_GO="x y"  once in game, [go there, zoom 1, then measure
-    //   MUOC_FRAMESTATS=1    uncap the frame rate, force inactive throttling off, log per-phase timings every 5 s (FrameStats)
+    //   MUOC_FRAMESTATS=1    force inactive throttling off, log per-phase timings every 5 s (FrameStats); the FPS cap is the session's (-fps 0 uncaps)
     //   MUOC_BENCH_PLAN="name:x y:zoom;name:travel;name:walk;name:bodies;name:ltravel;name:glide;say:text;vsync:on|off"  measure each entry for MUOC_BENCH_WINDOWS (default 3) windows, then quit
     //     bodies: swap the player to a new body every 50 ms; ltravel: client-only teleports between towns every 2 s;
     //     glide: client-only travel east from Britain at 25 tiles/s (ltravel/glide need no staff account)
@@ -1808,7 +1808,7 @@ namespace MUOC
                     if (_plan[_planIndex].StartsWith("vsync:"))
                     {
                         game.SetVSync(_plan[_planIndex] == "vsync:on");
-                        Log.Info($"[bench] vsync {game.GraphicManager.SynchronizeWithVerticalRetrace}, present interval {game.GraphicsDevice.PresentationParameters.PresentationInterval}");
+                        Log.Info($"[bench] vsync {game.GraphicManager.SynchronizeWithVerticalRetrace}, present interval {game.GraphicsDevice.PresentationParameters.PresentationInterval}, present mode {game.PresentMode}");
                         _planIndex++;
                         _stepAt = now + sec * 2;
 

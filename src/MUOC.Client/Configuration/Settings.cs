@@ -78,7 +78,8 @@ namespace MUOC.Configuration
         // 0 = uncapped
         [JsonPropertyName("fps")] public int FPS { get; set; } = 0;
 
-        [JsonPropertyName("vsync")] public bool VSync { get; set; }
+        // On for a new settings.json (owner, 2026-11-19); a saved "vsync": false is kept.
+        [JsonPropertyName("vsync")] public bool VSync { get; set; } = true;
 
         [JsonPropertyName("screen_scale")] public float ScreenScale { get; set; } = 1f;
 
@@ -150,8 +151,24 @@ namespace MUOC.Configuration
 
         // vsync-poc: with vsync on (fps 0, window active, event loop) the display-rate schedule and present on change run as
         // for vsync off: unchanged frames skip Draw and Present and the loop waits for the next change instead of blocking in
-        // Present every vblank. Off: vsync draws every tick. MUOC_VSYNC_PRESENT_CHECK logs the presents it skips.
-        [JsonPropertyName("vsync_present_on_change")] public bool VsyncPresentOnChange { get; set; }
+        // Present every vblank. Off: vsync draws every tick. MUOC_VSYNC_PRESENT_CHECK logs the presents it skips. Default on after
+        // a quiet-machine timing pass (quiet idle CPU 55-90 -> 9-19 ms/s, ping RTT p50 5.9 -> 0.12 ms, both renderers).
+        [JsonPropertyName("vsync_present_on_change")] public bool VsyncPresentOnChange { get; set; } = true;
+
+        // motion_above_display_rate: with present on change and a present that does not wait for the vblank (vsync off, or
+        // vsync_mailbox), frames while something moves present at three times the display rate. Presenting exactly at the
+        // display rate without the vblank, the frame that lands near a refresh's scanout is shown twice or skipped depending on
+        // a fraction of a millisecond of wake jitter; with the drift between the client's clock and the panel this comes and
+        // goes as judder while walking (FramePacingSimulationTests). An idle screen still presents on change. Costs up to three
+        // times the draws while moving. MUOC_MOTION_RATE_CHECK logs the extra draws against the display-rate decision. Default off.
+        [JsonPropertyName("motion_above_display_rate")] public bool MotionAboveDisplayRate { get; set; }
+
+        // vsync-mailbox: vsync on presents in mailbox mode where FNA3D's SDL_GPU driver and the window support it (no tearing,
+        // no queued frames; Present does not block), else in normal vsync. In mailbox mode the display-rate schedule and present
+        // on change run as for vsync off. The Options menu shows the mode in force. Was default on after a quiet-machine timing pass (idle CPU 68-90 -> 9-22 ms/s, walking 70-84 -> 25-37, ping RTT p50 5.9-7.5 -> 0.12 ms, both renderers).
+        // Default off since 2026-11-22 (owner): mailbox at the display rate judders as presents drift against scanout (bg/frame-pacing
+        // simulation); FIFO with present on change and the deadline fix measured similar idle CPU. Mailbox stays opt-in.
+        [JsonPropertyName("vsync_mailbox")] public bool VsyncMailbox { get; set; } = false;
 
         // The event loop (GameController.EventLoopWait; Windows, and Linux with event_loop_linux) waits between frames for the socket, window messages, a wake
         // or the next deadline. This is its longest wait without an Update, for timers the loop does not track (macros,
@@ -162,8 +179,9 @@ namespace MUOC.Configuration
         // driver waits, the ping; input held, a macro, pending decodes and OPL requests keep the cadence above) and, when none
         // of it polls, waits until the next known deadline, at most event_loop_idle_max_wait_ms, instead of at most
         // event_loop_max_wait_ms. Out of game the cadence above stays. MUOC_LOOP_IDLE_CHECK reports deadlines served late. Off:
-        // unchanged.
-        [JsonPropertyName("event_loop_idle_wait")] public bool EventLoopIdleWait { get; set; }
+        // unchanged. Default on after a quiet-machine timing pass (quiet idle loops/s 63 -> 7, CPU about halved on Gpu; ping
+        // unchanged within ~20 us; busy and walking unchanged).
+        [JsonPropertyName("event_loop_idle_wait")] public bool EventLoopIdleWait { get; set; } = true;
 
         [JsonPropertyName("event_loop_idle_max_wait_ms")] public int EventLoopIdleMaxWaitMs { get; set; } = 250;
 

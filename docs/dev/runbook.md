@@ -280,7 +280,7 @@ DevBench variables are in the next section.
 
 | Variable | Purpose |
 |---|---|
-| `MUOC_FRAMESTATS=1` | Uncapped frame rate, per-phase timings (update, world prepare, world draw, draw, present) every 5 s |
+| `MUOC_FRAMESTATS=1` | Per-phase timings (update, world prepare, world draw, draw, present) every 5 s. The frame rate keeps the session's cap, as with FrameStats off; measure uncapped with `-fps 0` |
 | `MUOC_BENCH_PLAN="entry;entry;..."` | Measure each entry for `MUOC_BENCH_WINDOWS` windows of 5 s (default 3), then quit |
 | `MUOC_BENCH_SIZE=WxH` | Client area size |
 | `MUOC_BENCH_SHOTS=<dir>` | Plan entries save the world render target (and UI) as PNGs |
