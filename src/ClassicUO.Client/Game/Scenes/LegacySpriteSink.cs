@@ -66,6 +66,11 @@ namespace ClassicUO.Game.Scenes
 
         internal static bool Draw<TSubmission>(UltimaBatcher2D batcher, GameObject obj, float depth) where TSubmission : struct
         {
+#if CUO_DEVTOOLS
+            ClassicUO.OrderDiagnostics.OrderLogicalFrameCheck.EnterLegacy(batcher, obj);
+            try
+            {
+#endif
             // items first: most of the list, and Item is sealed (one type compare)
             if (obj is Item)
             {
@@ -94,6 +99,10 @@ namespace ClassicUO.Game.Scenes
             batcher.EndGeo();
 
             return drawn;
+#if CUO_DEVTOOLS
+            }
+            finally { ClassicUO.OrderDiagnostics.OrderLogicalFrameCheck.ExitLegacy(batcher); }
+#endif
         }
 
         // how many render-list entries ahead DrawWorldRenderList prefetches an object's own memory, then an item's mirror node,

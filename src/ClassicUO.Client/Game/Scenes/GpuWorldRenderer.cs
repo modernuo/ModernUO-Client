@@ -577,6 +577,9 @@ namespace ClassicUO.Game.Scenes
 
             if (extract.HasLightning)
             {
+#if CUO_DEVTOOLS
+                ClassicUO.OrderDiagnostics.OrderLogicalFrameCheck.GpuUnsupported(Probe);
+#endif
                 if (!Probe)
                 {
                     try
@@ -596,7 +599,13 @@ namespace ClassicUO.Game.Scenes
             if (extract.HasSprite)
             {
                 var tables = new GpuSpriteTables(_pack);
+#if CUO_DEVTOOLS
+                int orderStart = _dynamicCount;
+#endif
                 GpuEffectResolve.Resolve(in tables, in extract.Sprite, _offsetX, _offsetY, ref _dynamic, ref _dynamicCount);
+#if CUO_DEVTOOLS
+                ClassicUO.OrderDiagnostics.OrderLogicalFrameCheck.GpuEffect(effect, _dynamic.AsSpan(orderStart, _dynamicCount - orderStart), orderStart, Probe);
+#endif
             }
 
             if (extract.Light)
@@ -702,6 +711,7 @@ namespace ClassicUO.Game.Scenes
             {
 #if CUO_DEVTOOLS
                 if (CotCheck && !shadowOnly) CotCheckDraws[obj] = (cotCheckStart, _dynamicCount);
+                ClassicUO.OrderDiagnostics.OrderLogicalFrameCheck.GpuObject(obj, _dynamic.AsSpan(cotCheckStart, _dynamicCount - cotCheckStart), _offsetX, _offsetY, Probe, cotCheckStart, depth);
 #endif
                 batcher.Capture = null;
                 _object = null;
@@ -737,6 +747,9 @@ namespace ClassicUO.Game.Scenes
             }
 
             AppendDynamic(got);
+#if CUO_DEVTOOLS
+            ClassicUO.OrderDiagnostics.OrderLogicalFrameCheck.GpuObject(item, got, _offsetX, _offsetY, Probe, _dynamicCount - got.Length, depth);
+#endif
 
             return drawn;
         }
@@ -863,6 +876,9 @@ namespace ClassicUO.Game.Scenes
             }
 
             AppendDynamic(extract.Instances);
+#if CUO_DEVTOOLS
+            ClassicUO.OrderDiagnostics.OrderLogicalFrameCheck.GpuObject(mobile, extract.Instances, _offsetX, _offsetY, Probe, _dynamicCount - extract.Instances.Length, depth);
+#endif
 
             return true;
         }
@@ -921,6 +937,9 @@ namespace ClassicUO.Game.Scenes
         // A sprite the world pass can't draw: false = the batcher draws it (the probe pass drops it instead).
         private bool Fallback(Texture2D texture, Vector2 position, Rectangle source, Vector3 hue, bool flip, float depth, SpriteCaptureMode mode)
         {
+#if CUO_DEVTOOLS
+            ClassicUO.OrderDiagnostics.OrderLogicalFrameCheck.GpuUnsupported(Probe);
+#endif
             CaptureFallbacks++;
 
             if (RecordFallbacks)

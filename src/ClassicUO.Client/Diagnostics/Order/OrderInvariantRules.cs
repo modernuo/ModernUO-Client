@@ -8,14 +8,13 @@ using Uo.Render;
 
 namespace ClassicUO.OrderDiagnostics;
 
-internal enum OrderCategory : byte { MobileStrips, MultiTileStatics, ItemStacks, EquipmentLayers }
+internal enum OrderCategory : byte { MobileStrips, MultiTileStatics, ItemStacks, EquipmentLayers, MultiComponents }
 internal enum OrderPartner : byte { Effect, Item, Mobile, Static }
 internal enum OrderVerdict : byte { Disjoint, Uniform, Split }
 
 internal readonly record struct OrderStrip(Rectangle Bounds, float Depth, int TileX, int Rank);
 
-// Phase 1 supplies MobileStrips x Effect. Other category/partner implementations must supply
-// their actual submitted pieces through this interface; no inferred pieces or global exemptions.
+// Phase 1 effect rules remain independent of the bounded logical-scene collector.
 internal interface IOrderInvariantPair
 {
     OrderCategory Category { get; }
@@ -130,6 +129,6 @@ internal static class OrderInvariantRules
     internal static bool IsAllowed(OrderCategory category, OrderPartner partner, string rule) =>
         category == OrderCategory.MobileStrips && partner == OrderPartner.Static && rule == "mobile_wall_order";
 
-    // TODO: multi-tile statics/multis, item stacks, equipment layers and non-effect mobile partners.
+    // Whole-scene categories and non-effect partners use OrderLogicalRules and OrderLogicalScene.
 }
 #endif

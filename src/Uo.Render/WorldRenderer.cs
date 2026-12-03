@@ -1133,6 +1133,7 @@ public sealed unsafe partial class WorldRenderer : IDisposable
 #if CUO_DEVTOOLS
         CotSubmissionCheck.Observe(this, in fi, ok);
         DeviceSubmission?.Invoke(this, ok && !fi.StreamOnly && !fi.Hold && !Pages.ArtHeld);
+        OrderSnapshotCheck.Observe(this, in fi, ok);
 #endif
         for (int i = 0; i < _ovUsedCount; i++) _ovTable[_ovUsed[i]] = default;
         _ovUsedCount = 0;

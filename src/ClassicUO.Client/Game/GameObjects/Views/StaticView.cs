@@ -41,6 +41,11 @@ namespace ClassicUO.Game.GameObjects
 
         internal bool DrawParts(UltimaBatcher2D batcher, int posX, int posY, float depth, bool drawShadow, bool drawSprite)
         {
+#if CUO_DEVTOOLS
+            ClassicUO.OrderDiagnostics.OrderLogicalFrameCheck.EnterLegacy(batcher, this);
+            try
+            {
+#endif
             if (Map.MapObjectRecycler.Check && InRecycler)
             {
                 Map.MapObjectRecycler.Touched(this, Map.MapObjectRecycler.Site.StaticDraw);
@@ -84,6 +89,10 @@ namespace ClassicUO.Game.GameObjects
             );
 
             return true;
+#if CUO_DEVTOOLS
+            }
+            finally { ClassicUO.OrderDiagnostics.OrderLogicalFrameCheck.ExitLegacy(batcher); }
+#endif
         }
 
         private void GetDrawHue(out ushort hue, out bool partial)

@@ -246,6 +246,7 @@ namespace ClassicUO.Game.Scenes
                     if (light) AddLight(entry.Item, entry.Item, lightX, lightY);
 #if CUO_DEVTOOLS
                     LegacyItemCheckResident(cache, i, insertAt);
+                    ClassicUO.OrderDiagnostics.OrderLogicalFrameCheck.LegacyResident(cache, i, _offset.X, _offset.Y);
 #endif
                     for (int s = entry.First; s < entry.First + entry.Count; s++)
                     {

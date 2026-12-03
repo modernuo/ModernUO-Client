@@ -42,6 +42,11 @@ namespace ClassicUO.Game.Scenes
 
         internal static bool DrawLegacy<TSubmission>(UltimaBatcher2D batcher, GameEffect e, float depth) where TSubmission : struct
         {
+#if CUO_DEVTOOLS
+            ClassicUO.OrderDiagnostics.OrderLogicalFrameCheck.EnterLegacy(batcher, e);
+            try
+            {
+#endif
             if (!RenderEmitterInput.Gather(e, out EffectSpriteInput input))
             {
                 return false;
@@ -95,6 +100,10 @@ namespace ClassicUO.Game.Scenes
             }
 
             return drawn;
+#if CUO_DEVTOOLS
+            }
+            finally { ClassicUO.OrderDiagnostics.OrderLogicalFrameCheck.ExitLegacy(batcher); }
+#endif
         }
 
         /// <summary>
