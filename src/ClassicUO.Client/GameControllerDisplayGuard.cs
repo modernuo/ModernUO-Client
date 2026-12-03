@@ -98,7 +98,7 @@ namespace ClassicUO
         {
             if (!DisplayGuardOn)
             {
-                if (_displaySettle.Changing || _displaySettle.PassThrough || _displayApplyDue || _displayHolding
+                if (_displaySettle.Changing || _displaySettle.PassThrough || _displayApplyDue
                     || _displayAdapterDeferred || _displayScaleDeferred || _displaySettle.HasPending)
                 {
                     // turned off during a change: apply what it held now (FNA never saw the window display change, so the
@@ -108,6 +108,12 @@ namespace ClassicUO
                     _displayHasOutput = true;
                     ApplyHeldDisplayWork();
                     _displaySettle.Reset();
+                }
+                else if (_displayHolding || !_displayHasOutput)
+                {
+                    // only held for the window state or a missing output: nothing was deferred, presents just resume
+                    _displayHolding = false;
+                    _displayHasOutput = true;
                 }
 
                 return;

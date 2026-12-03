@@ -68,7 +68,8 @@ namespace ClassicUO
     /// or its effective scale changing, with the display set itself unchanged, starts a window change: it settles after
     /// <see cref="WindowSettleMs"/> and does not hold presents. While either lasts, explicit resize requests are kept (the last
     /// one wins) and applied once at the settle. A change that keeps being extended is cut off <see cref="MaxHoldMs"/> after
-    /// its first event (a flapping TV, KVM or driver); display events are then handled as without the guard until they stop
+    /// its first event (a flapping TV, KVM or driver); a change that starts less than <see cref="SettleMs"/> after the previous
+    /// one settled continues its run for the cap, so events spaced just over the settle period are cut off too; display events are then handled as without the guard until they stop
     /// for <see cref="SettleMs"/>. Presents are also held while the window has no usable output or is minimized, occluded or
     /// hidden. 2026-12-03: a GPU client resized to more than the desktop right after both screens were unplugged lost its
     /// Vulkan device (VK_ERROR_DEVICE_LOST); resetting into an output that is still changing is the suspected trigger.
@@ -81,6 +82,7 @@ namespace ClassicUO
         public const int MaxHoldMs = 8000;
 
         private long _lastChangeMs, _firstChangeMs;
+        private long _lastSettleMs = long.MinValue / 2;
         private int _changing, _displaySet, _passThrough;
         private int _changes;
         private int _pendingWidth, _pendingHeight;
@@ -118,7 +120,12 @@ namespace ClassicUO
 
             if (Volatile.Read(ref _changing) == 0)
             {
-                Volatile.Write(ref _firstChangeMs, nowMs);
+                // a change right after the last settle is the same flapping run: the cap keeps counting from its start
+                if (nowMs - Volatile.Read(ref _lastSettleMs) >= SettleMs)
+                {
+                    Volatile.Write(ref _firstChangeMs, nowMs);
+                }
+
                 Interlocked.Exchange(ref _changing, 1);
             }
         }
@@ -171,6 +178,8 @@ namespace ClassicUO
                 return DisplaySettleStep.None;
             }
 
+            Volatile.Write(ref _lastSettleMs, capped ? long.MinValue / 2 : nowMs); // after a cap, pass-through ends the run
+
             return capped ? DisplaySettleStep.Capped : DisplaySettleStep.Settled;
         }
 
@@ -204,6 +213,7 @@ namespace ClassicUO
             Interlocked.Exchange(ref _changing, 0);
             Interlocked.Exchange(ref _displaySet, 0);
             Interlocked.Exchange(ref _passThrough, 0);
+            Volatile.Write(ref _lastSettleMs, long.MinValue / 2);
             _pendingWidth = _pendingHeight = 0;
             _pendingViaClientSize = false;
             Interlocked.Exchange(ref _changes, 0);

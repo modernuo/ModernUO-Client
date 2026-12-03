@@ -208,6 +208,61 @@ namespace ClassicUO.UnitTests
             settle.Poll(20_000 + DisplaySettle.MaxHoldMs).Should().Be(DisplaySettleStep.Capped);
         }
 
+        // R1: one event every 1.6 s settles each change before the next starts; the cap still counts from the run's start
+        [Fact]
+        public void Settle_EventsJustOverTheSettlePeriod_AreStillCapped()
+        {
+            var settle = new DisplaySettle();
+            const int Spacing = DisplaySettle.SettleMs + 100;
+            DisplaySettleStep last = DisplaySettleStep.None;
+            long t;
+
+            for (t = 0; t <= DisplaySettle.MaxHoldMs + Spacing && last != DisplaySettleStep.Capped; t += 50)
+            {
+                if (t % Spacing == 0)
+                {
+                    settle.NoteChange(t, displaySet: true);
+                }
+
+                last = settle.Poll(t);
+            }
+
+            last.Should().Be(DisplaySettleStep.Capped);
+            (t - 50).Should().BeLessThan(DisplaySettle.MaxHoldMs + Spacing);
+            settle.PassThrough.Should().BeTrue();
+            settle.HoldsPresents.Should().BeFalse();
+        }
+
+        // R1: a change after a real quiet gap (at least SettleMs since the last settle) gets a fresh cap
+        [Fact]
+        public void Settle_ANewChangeAfterAQuietGap_GetsAFreshCap()
+        {
+            var settle = new DisplaySettle();
+            settle.NoteChange(0, displaySet: true);
+            settle.NoteChange(6000, displaySet: true);
+            settle.Poll(6000 + DisplaySettle.SettleMs).Should().Be(DisplaySettleStep.Settled);
+
+            long start = 6000 + 2 * DisplaySettle.SettleMs; // quiet for SettleMs after the settle
+            settle.NoteChange(start, displaySet: true);
+            settle.NoteChange(start + DisplaySettle.MaxHoldMs - 1, displaySet: true);
+            settle.Poll(start + DisplaySettle.MaxHoldMs - 1).Should().Be(DisplaySettleStep.None);
+            settle.Poll(start + DisplaySettle.MaxHoldMs).Should().Be(DisplaySettleStep.Capped);
+        }
+
+        // R1: just under that gap the run goes on, so the cap comes from the earlier change's start
+        [Fact]
+        public void Settle_AChangeRightAfterASettle_ContinuesTheRunForTheCap()
+        {
+            var settle = new DisplaySettle();
+            settle.NoteChange(0, displaySet: true);
+            settle.NoteChange(6000, displaySet: true);
+            settle.Poll(6000 + DisplaySettle.SettleMs).Should().Be(DisplaySettleStep.Settled);
+
+            long next = 6000 + 2 * DisplaySettle.SettleMs - 1;
+            settle.NoteChange(next, displaySet: true);
+            settle.Poll(next + 1).Should().Be(DisplaySettleStep.Capped); // 0 + MaxHoldMs is already past
+        }
+
         [Fact]
         public void Settle_KeepsTheLastResizeRequest()
         {
