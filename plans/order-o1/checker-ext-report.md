@@ -326,3 +326,38 @@ was run. The full live recipe remains a coordinator handoff; headless synthetic
 geometry does not certify native pixels, equipment assets or omitted city regions.
 
 All 22 new fix regressions passed in the full dev suite, without skips. Full-suite TRX and build/test log copies are retained beside the private review. The nodev warning total includes a cold dependency rebuild; no guard or write-budget exceptions were added.
+
+## Fix round 2
+
+External unexpected CPU/GPU splits and parity, plus intra-unit parity, retain
+witnessed failures even when another observation is missing or the unit is
+truncated. Completeness still qualifies coverage and claims of a clean pair.
+Regressions reproduce the reviewer's three-row partial-split probe, external
+partial parity, truncated intra parity and two real End/summary windows with
+nonzero failure deltas and zero complete coverage.
+
+All 15 logical Conditional hooks now inline a static readonly enabled check and
+delegate enabled work to non-inlined cold bodies. All 31 production hook lines
+also guard argument evaluation. With the control and both aliases unset,
+optimized OffCalls collapses from eight checker calls/218 bytes to a one-byte
+ret, including the five additional hook paths now covered by the probe. The
+warmed zero-allocation assertion passes for both unset and explicit-zero controls.
+This is code-generation evidence, not a timing measurement. Enabled work/storage
+bounds are unchanged; the clock inventory only renames the existing cold owners.
+
+The L2 regression uses a comparable disjoint part with conflicting CPU/GPU
+orders inside intersecting union bounds. It requires parity zero and retains
+the separate unknown-part control. A headless evaluator transplant from
+07884fc43 fails the same parity-zero assertion; the current evaluator passes.
+
+Targeted checks: 135 passed, zero failed/skipped, including normal release guard
+and clock-site audits. Full dev suite: 14843 passed, 26 skipped, 14869 total,
+zero failed. Full nodev suite: 13008 passed, 16 skipped, 13024 total, zero failed.
+Both client variants build with zero errors. All commands use agentnice.py and
+the 8-GiB GC hard limit; validation is sequential. All 33 release diagnostics
+checks pass in each full suite. No wall-clock failure required a rerun.
+Artifacts and the finding-by-finding response are beside the
+private rereview under order-o1-fix-2. A read-only source review found no new
+actionable issues. No client, benchmark, push or merge was run.
+
+Code commit: 17451125b. Documentation is committed separately.

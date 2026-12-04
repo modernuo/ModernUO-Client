@@ -134,9 +134,11 @@ observed submitted parts, not equipment asset or opaque-pixel completeness.
 `[order-logical-summary]` reports raw splits, named allowances, complete and
 incomplete external pairs, plus `intra_pairs`, `intra_parity` and
 `intra_incomplete`. `window_complete_pairs` and `window_intra_complete` are the
-usable evidence for a stable settings window. Unexpected-split and parity deltas
-use complete comparisons; incomplete raw splits remain visible. Intra-unit pairs
-check relative parity, never demand a uniform order within one unit. The
+usable coverage evidence for a stable settings window. Completeness gates claims
+of a clean pair. Unexpected-split and parity counters, including window deltas,
+retain failures witnessed by valid comparable parts even when another part is
+missing or the unit is truncated. Intra-unit pairs check relative parity, never
+demand a uniform order within one unit. The
 `parity_scope=tie-only` label on **Legacy** summaries means GPU primaries were
 synthesized from the observed CPU depth: these are tie/rank checks. Only **GPU**
 `parity_scope=cross-renderer` compares independently reconstructed CPU depths to
@@ -165,9 +167,12 @@ Sampling runs at most every 200 ms, with 256 nodes/4096 parts, 32768 pair visits
 and reference visits, 8192 visits per mesh pass and 65536 explicit tie lookups.
 Dynamic capture order is retained and the starting chunk rotates. One detail per
 sample (64/process) and six summary lines every two seconds bound log formatting.
-Cold enabled storage is lazy; disabled hooks allocate nothing and nodev removes
-hooks and argument evaluation. Legacy observation uses one-line Conditional
-enter/exit hooks; `Begin`/`Abort` restores a capture after an interrupted draw.
+Cold enabled storage is lazy. One-line production hooks guard argument evaluation
+with the read-once static enabled flag. Conditional entry points inline that same
+flag test and put enabled work in non-inlined cold bodies. Disabled hooks allocate
+nothing; nodev removes the hooks and argument evaluation. Legacy observation uses
+one-line Conditional enter/exit hooks; `Begin`/`Abort` restores a capture after an
+interrupted draw.
 
 GEO and land-surface clipping remain unsupported scalar models. Ambiguous
 alpha/CoT/effect ties, GPU corpse recipes, FNA fallback, lightning and placement
