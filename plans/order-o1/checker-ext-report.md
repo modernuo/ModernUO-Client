@@ -1,7 +1,8 @@
 # Order O1 checker extension
 
 Owner order: 2026-12-03. Base: `wave/w1202` / `a259b65c1`. Branch: `bg/order-o1`.
-Code commit: `d077994fd03a1a3c93375caa3cffa54c6c2ac161`.
+Initial code commit: `d077994fd03a1a3c93375caa3cffa54c6c2ac161`.
+Fix round 1 code commit: `54e3fcd7d` (see validation below).
 
 The extension observes real submitted parts for all four requested categories in
 the scalar key depth model on GPU and Legacy. Rendering is unchanged. This is a
@@ -13,21 +14,25 @@ No client, RF/bench job, push or merge was run for this order.
 
 | Category | Logical identity and real parts | Synthetic evidence |
 |---|---|---|
-| Multi-tile statics / wide art | Admitted placement group first; otherwise adjacent same-original-graphic/same-Z map statics. Full retained quad/instance rectangles include wide art. | Split and allowance with rules OFF/ON; joins retain both ends; metadata OFF/ON and revocation. |
-| Multi components | Active explicit binding when available; otherwise exact existing `House.Components` membership, including boats. Unknown components remain individual and increment `multi_unbound`. | Distinct graphics/positions in one house group; unrelated overlapping component stays separate; category split/allowance OFF/ON. |
-| Item stacks | All submitted items on one X/Y tile, including amount duplicates and different Z. Both ordinary draws and resident GPU/Legacy item caches are observed. | Split/allowance OFF/ON; same tile versus neighboring tile identity; real GPU effect partner of a synthetic stack. |
-| Mobile equipment + mount | One reference identity for the entire submitted mobile, body, mount and worn layers. Cached depth recipes remain independent of GPU keys. | Split/allowance OFF/ON; duplicate serial instances stay distinct; corrupted GPU key differs from independent CPU recipe; real cap evidence matches only the named source. |
+| Multi-tile statics / wide art | Individual placement components, retaining admitted group provenance; no adjacency merge. Full retained quad/instance rectangles include wide art. | Split and allowance with rules OFF/ON; component independence and overlapping-part comparisons; metadata OFF/ON and revocation. |
+| Multi components | Component identity within an admitted group or exact existing `House.Components` provenance, including boats. Unknown components remain individual and increment `multi_unbound`. | Distinct components retain the house serial but remain independently ordered; unrelated overlapping component stays separate; category split/allowance OFF/ON. |
+| Item stacks | Submitted items on one X/Y/Z tile, including amount duplicates; different heights stay independent. Both ordinary draws and resident GPU/Legacy item caches are observed. | Split/allowance OFF/ON; X/Y/Z identity, packed/explicit intra-stack tie reversals; real GPU effect partner and End submission controls. |
+| Mobile equipment + mount | One reference identity for the entire submitted mobile, body, mount and worn layers. Cached depth recipes remain independent of GPU keys. | Intra-part parity catches reversed packed/explicit order and collected mobile depth recipes through End; body-only single-part controls contribute no equipment count. External mobile/cap checks remain under MobileStrips. |
 
 `MobileStrips` continues as a separate category; the richer existing effect/mobile
 checker retains its splits, conflict, crossing, per-mount and pose counters.
-Two logical units qualify when their union screen rectangles intersect. The
-oracle compares their whole units, including a part outside the immediate
-intersection, matching the retained whole-mobile invariant.
+Two logical units qualify when their union screen rectangles intersect; only
+intersecting part pairs affect splits/parity. House/boat and repeated scenery
+components may legally draw on opposite sides of a mobile. The intra-unit pass
+checks relative CPU/GPU parity within stacks and mobiles under the same budgets.
 
 Legacy CPU precedence comes from the actual mesh index and prepared list stages,
 including transparent-opaque splitting and cached item walk positions. GPU
 precedence uses packed keys and the actual baked-first/reversed-dynamic submission.
-Explicit order uses actual submitted `TieDraw.Primary` **and** `Order`; it does not
+Legacy-frame GPU primary depth is synthesized from CPU depth: its summaries are
+labeled `parity_scope=tie-only`, so Legacy parity is not cross-renderer evidence.
+GPU frames independently reconstruct the CPU recipe and use
+`parity_scope=cross-renderer`. Explicit order uses actual submitted `TieDraw.Primary` **and** `Order`; it does not
 copy the CPU answer. Capacity-truncated sources and unavailable references cannot
 be accepted as clean. The GPU receipt runs before override/Z/CoT cleanup and
 rejects held, upload-only and aborted presentation.
@@ -58,15 +63,14 @@ existing effect rules retain their own richer evidence.
   The world house-placement preview is explicitly unsupported on both paths;
   UI/gumps, weather, shadows and selection overlays are outside these object pairs.
 - Source-bound map groups work when already admitted/resident. This does not add
-  the missing live-multi metadata attachment consumer. House membership is the
-  existing fallback. Unmatched submitted art-margin chunks and unbound components
+  the missing live-multi metadata attachment consumer. House membership supplies fallback provenance, with per-component order units. Unmatched submitted art-margin chunks and unbound components
   increment missing/incomplete coverage rather than disappearing silently.
 - Server-created `Static` fixtures are client `Item`s, not map `Static`s. The seam
   catalogue therefore exercises wide item partners/ties as well as ambient map
   scenery; its fixture name alone does not prove multi-tile map-static membership.
-- Equipment category counts include body-only mobiles. Worn/mount identities are
-  included in bounded flagged details, but counts alone do not certify a complete
-  equipment asset fixture. The catalogue's current mount driver sets **South only**
+- Equipment counters now describe intra-mobile overlapping-part comparisons; a
+  single-part body-only mobile contributes none. Worn/mount identities remain in
+  bounded details, and submitted-part parity does not certify asset completeness. The catalogue's current mount driver sets **South only**
   despite its eight-facing description. The recipe below expands that pose sweep.
 - Sampler admission favors dynamic capture order and rotates the first chunk.
   Dropped nodes/parts, pair limits, missing observations and unsupported samples
@@ -76,16 +80,18 @@ existing effect rules retain their own richer evidence.
 Remaining live acceptance belongs to the coordinator: witnessed map-static,
 house/boat, pile and worn/mount subjects; positive category/membership evidence;
 fresh-process switch comparisons; expected OFF splits; zero unexpected ON splits
-and parity in fully computable post-warmup windows. Unsupported/incomplete windows need a scoped
-disposition or follow-up implementation, never a zero-count pass.
+and parity on complete observed pairs in stable post-warmup windows. Partial samples retain
+that evidence, with missing causes and incomplete pairs separately scoped; absent
+coverage never becomes a zero-count scene pass.
 
 ## Cost and containment
 
 All new diagnostic files, fields, environment access and snapshot APIs compile
 only under `CUO_DEVTOOLS`. Production observation hooks are one-line static void
 calls marked `[Conditional("CUO_DEVTOOLS")]` inside matching compile guards.
-Legacy forwarding implements `IReadOnlySpriteCapture`, balances nested hooks and
-preserves the existing consuming observer. No renderer switch or pack format was
+Legacy forwarding implements `IReadOnlySpriteCapture`, balances one-line nested
+enter/exit hooks and restores capture in Begin/Abort after exceptions. It preserves
+the existing consuming observer and adds no diagnostic exception region. No renderer switch or pack format was
 added. Clock inventory classifies three sampling/report reads as telemetry.
 
 The checker OFF path performs no per-frame allocation. Synthetic allocation
@@ -96,11 +102,11 @@ dictionaries. This is a storage estimate, not a live heap measurement.
 
 New sample budgets, at most five samples/second:
 
-- 256 identity nodes, 4096 parts; joining statics does not recycle identity slots.
+- 256 component/stack/mobile identity nodes, 4096 parts.
 - 4096 house/component membership visits and 4096 list/rank/recipe reference visits;
   at most 4096 new source identities.
 - 8192 object visits and 8192 mesh-instance visits; at most 8192 chunk prefixes.
-- 32768 candidate object pairs and 65536 part-pair comparisons; explicit submitted
+- 32768 pair visits shared by external and intra-unit passes and 65536 part visits; explicit submitted
   order lookup inspects at most another 65536 tie records.
 - One detail per sample, at most 64/process; five category summaries plus a budget
   line every two seconds. Log formatting is a bounded enabled-only allocation.
@@ -228,7 +234,7 @@ encrypted settings. Preserve binary/pack/driver hashes and the entire log/status
 | `order-seam-wide`, `order-chunk-stack` | `MultiTileStatics` pairs plus witnessed ambient map-static groups/wide art; fixture-created wide items are separate item evidence. |
 | `water-boat` | `MultiComponents` pairs and positive `house_members`, admitted owned boat/multi roster. |
 | `order-item-pile` | `ItemStacks` pairs with the intended same-tile items actually present. |
-| `order-mount-horse`, `order-mount-warthog` | Mobile/Equipment pairs for each expanded facing; actual mount/worn graphics, no missing assets. |
+| `order-mount-horse`, `order-mount-warthog` | Mobile external pairs and complete EquipmentLayers intra-part comparisons for each expanded facing; actual mount/worn graphics, no missing assets. |
 | `effect-rainbow` | Actual effect, mobile/scenery/stack overlaps; check both the retained `[order-check-*]` and new logical counters. |
 
 Both PowerShell blocks were parsed and all seven number-only drivers were prepared
@@ -239,10 +245,84 @@ Read `[order-logical-summary]` and `[order-logical-budget]` together. Compare fr
 OFF/ON processes, preserve raw split/allowed/parity values, and require relevant
 positive pair/membership evidence. After warmup require `window_samples>0`,
 `window_mixed_switches=false`, zero `window_incomplete_frames` and
-`window_unsupported_samples`, positive category `window_pairs`, and zero
+`window_unsupported_samples`. Require positive relevant `window_complete_pairs`
+and, for stacks/equipment, `window_intra_complete`, with zero
 `window_unexpected_cpu`, `window_unexpected_gpu`, `window_parity` and
-`window_incomplete_pairs`. Preserve cumulative startup holds/drops as history;
-never reinterpret incomplete samples as passes. Details use category bits
-1=MobileStrips, 2=MultiTileStatics, 4=ItemStacks, 8=EquipmentLayers, 16=MultiComponents.
+`window_intra_parity` on that complete evidence. Equipment has intra-unit
+coverage rather than duplicated MobileStrips external counts. Legacy parity is
+**tie-only**; use GPU summaries for cross-renderer evidence.
+
+`window_partial_samples`, `window_incomplete_pairs` and `window_intra_incomplete`
+may be positive in cities/zoomed-out views without discarding complete pairs.
+Inspect `missing_by_cause` (last sample) and `window_missing_by_cause` (renderer
+window), plus capacities and membership counts. Reference/rank/recipe/mesh/tie
+budgets, unavailable CPU recipe/reference, preview/fallback, capture ownership, missing effects/scaled geometry,
+unmatched/duplicate/unavailable/unvisited mesh sources, submission, object/part
+capacity and membership/unbound multi are separate causes. Missing submission or
+truncated known units taint their own pairs. Omitted objects are outside complete
+observed evidence, and require a scoped disposition or another sample; never
+certify the whole scene from partial coverage. Preserve startup holds/drops as
+history. Details use category bits 1=MobileStrips, 2=MultiTileStatics, 4=ItemStacks,
+8=EquipmentLayers (intra-mobile), 16=MultiComponents.
 Investigate only flagged cases with captures. These runs are correctness runs;
 do not interpret their duration as a rendering benchmark.
+
+
+## Fix round 1
+
+H1/L2: compare intersecting parts only; house/boat and authored scenery retain
+component identities, repeated wall/floor adjacency merging is removed, and
+item stacks include Z. Metadata/house provenance remains observable without
+imposing whole-building uniformity. Regression probes run ordinary inside-house,
+on-boat, repeated-wall and floor/table-item scenes through real Begin/observation/
+End on both renderers and require zero unexpected CPU/GPU splits and parity.
+
+M1: a separate intra-unit pass compares the relative CPU tie/depth and actual GPU
+order of overlapping stack and mobile parts. It shares the existing budgets,
+reports complete/incomplete/parity counts separately, and preserves the two
+witness parts in details. EquipmentLayers no longer duplicates external
+MobileStrips counts; a single observed body part yields no equipment comparisons.
+Tests reverse stack ties in both encodings and mobile layer primaries through
+GpuObject/End, with passing controls using the retained CPU depth recipes.
+
+M2/L3/L6: one-line Conditional enter/exit hooks replace diagnostic try/finally
+wrappers, including normal early returns. Enabled state remembers the batcher;
+Begin/Abort restores its previous capture if an exception skipped Exit. Entry/exit
+use inlineable read-once OFF gates. Effect references reset on Begin/Abort and
+completed Legacy effects; Exit accepts null/inactive state after an enabled sample.
+Tests inspect draw-method exception regions and exercise capture recovery,
+within-frame/cross-frame stale effects and null Exit with retained state.
+
+M3/L5: tests drive End with populated Legacy/GPU state, visible mesh indices,
+retained GPU instances/object keys, item caches and actual explicit TieDraws.
+They cover missing ties/submission, unmatched mesh sources, duplicate bake-map
+keys and repeated-key ordinals with wobble copies. Duplicate mapping uses TryAdd
+and counts DuplicateMesh instead of throwing. The unsafe adjacency JoinStatic
+path was removed; component independence is exercised through real collection.
+L4 has a part-cap/partless-join regression, including off-origin geometry.
+
+M4: incomplete status belongs to affected pairs. Complete external and intra-unit
+counts remain available alongside missing observations. Submitted partial
+samples are distinct from aborted frames; last-sample and renderer-window missing
+counts name their causes, including capacity and membership budgets. Tests prove
+that unrelated complete pairs and intra-stack comparisons survive partial data.
+L1: every Legacy category summary says parity_scope=tie-only; only GPU frames
+claim cross-renderer parity. N1: fixed storage, capped dictionaries/scans and log
+rate limits remain. N2: public diagnostic/runbook links now point to durable dev
+docs and describe the private report by name without a plans path.
+
+Sequential validation uses agentnice.py, DOTNET_GCHeapHardLimit=0x200000000 and
+-m:1 -nr:false -p:UseSharedCompilation=false, with the release guard enabled:
+
+| Command | Fix round 1 result |
+|---|---|
+| Client build, CuoDevTools=true | 0 errors; 13 warnings |
+| Full ClassicUO.UnitTests, CuoDevTools=true | 14834 passed, 26 skipped, 14860 total; 0 failed |
+| Client build, CuoDevTools=false | 0 errors; 37 warnings (including rebuilt dependencies) |
+| Full ClassicUO.UnitTests, CuoDevTools=false | 13008 passed, 16 skipped, 13024 total; 0 failed |
+
+Code and documentation are separate commits. No client, benchmark, push or merge
+was run. The full live recipe remains a coordinator handoff; headless synthetic
+geometry does not certify native pixels, equipment assets or omitted city regions.
+
+All 22 new fix regressions passed in the full dev suite, without skips. Full-suite TRX and build/test log copies are retained beside the private review. The nodev warning total includes a cold dependency rebuild; no guard or write-budget exceptions were added.

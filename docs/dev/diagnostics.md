@@ -117,64 +117,65 @@ retain their existing admission refusals. Numeric geometry and checker results d
 
 ## Logical order invariant
 
-`CUO_ORDER_CHECK=1` now also samples logical objects through the contained
-`Diagnostics/Order/OrderLogical*` checker. The existing effect/mobile checker and
-its aliases (`CUO_EFFECT_MOBILE_CHECK`, `CUO_EFFECT_SPLIT_DETECT`) remain; the aliases
-also enable the logical sampler. This is a LONG-LIVED invariant, not a rendering
-switch. It does not change draw order, visibility, asset admission or world state.
+`CUO_ORDER_CHECK=1` samples submitted geometry in the scalar depth model through
+`Diagnostics/Order/OrderLogical*`. The older effect/mobile checker and aliases
+remain enabled. The sampler compares overlapping part rectangles only. Map
+statics and house/boat pieces retain component identities (including their
+admitted authored group or house provenance); adjacent repeated graphics are
+independent. A sliced wide component remains one unit. Item stacks share X/Y/Z,
+so a floor item and a table item cannot become one cross-height unit.
 
-The logical sampler observes Legacy sprite calls with `IReadOnlySpriteCapture`,
-resident item records, GPU instances, and submitted chunk geometry. GPU collection
-finishes at the submission receipt before overrides and visibility inputs are
-cleared. A held/upload-only/aborted frame cannot count as submitted evidence.
-Independent source depth recipes are compared with actual GPU keys, reversed
-dynamic submission, and explicit submitted primary/order IDs. Legacy-only samples
-project GPU keys; unavailable baked GPU ties are reported incomplete.
+`MobileStrips` counts external mobile relations. `ItemStacks` also checks CPU/GPU
+parity between overlapping parts within a stack. `EquipmentLayers` reports the
+intra-mobile pass, comparing body/mount/worn parts against each other; body-only
+single-part mobiles contribute no equipment comparisons. These counters describe
+observed submitted parts, not equipment asset or opaque-pixel completeness.
 
-Logical membership prefers active, source-valid `render_metadata` plus
-`render_group_metadata` bindings. Otherwise it uses existing `House.Components`,
-same-tile item stacks, adjacent same-original-graphic/same-Z map statics, and a
-mobile's complete submitted body/mount/equipment unit. Wide art keeps its complete
-rectangle. Once two logical rectangles overlap, all their parts are compared.
-`MultiTileStatics`, `MultiComponents`, `ItemStacks`, `EquipmentLayers` and
-`MobileStrips` have separate counters. The equipment category includes body-only
-mobiles; its count alone does not establish a worn-layer/mount fixture.
+`[order-logical-summary]` reports raw splits, named allowances, complete and
+incomplete external pairs, plus `intra_pairs`, `intra_parity` and
+`intra_incomplete`. `window_complete_pairs` and `window_intra_complete` are the
+usable evidence for a stable settings window. Unexpected-split and parity deltas
+use complete comparisons; incomplete raw splits remain visible. Intra-unit pairs
+check relative parity, never demand a uniform order within one unit. The
+`parity_scope=tie-only` label on **Legacy** summaries means GPU primaries were
+synthesized from the observed CPU depth: these are tie/rank checks. Only **GPU**
+`parity_scope=cross-renderer` compares independently reconstructed CPU depths to
+actual submitted GPU keys/explicit primary and order.
 
-`[order-logical-summary]` reports raw CPU/GPU splits, named allowances, parity and
-incomplete pairs per renderer/category. Totals are explicitly labeled cumulative
-across switch changes; use fresh processes for state comparisons. Summary
-`window_*` deltas let stable post-warmup
-samples be assessed separately from initial holds; `window_mixed_switches=true`
-refuses attribution to the current settings. An allowance
-never removes a raw split or parity count. `mobile_wall_order` requires a one-key
-cap/raise recipe matching the exact partner graphic/position; `mobile_strip_order`
-requires the near-strip recipe and a mobile one diagonal ahead. Near-band evidence
-must come from a retained compatibility recording and both units' standard strip
-depths; authored/wall-clamped ambiguous recipes do not qualify. A setting alone
-does not waive a split. Details include logical identities, serials, graphics,
-positions, witness depths/keys and worn-layer identities.
+Totals span switch changes; use fresh processes and refuse settings attribution
+when `window_mixed_switches=true`. `mobile_wall_order` requires the actual
+cap/raise recipe for the exact partner graphic/position. `mobile_strip_order`
+requires retained compatibility near-strip evidence, standard strip depths and a
+mobile one diagonal ahead. Settings alone never waive a split. Details preserve
+logical/source identities, witness depths/keys, switches and equipment identities.
 
-The sampler runs at most every 200 ms. Each sample retains at most 256 identity
-nodes/4096 parts, checks at most 32768 object pairs/65536 part pairs, and caps
-membership/reference scans (including near-recipe evidence) at 4096 and each mesh pass at 8192 visits. Explicit
-submission lookup is capped at 65536 records. Only one detail per sample and 64
-per process is formatted; summaries run every two seconds. The checker OFF path
-allocates nothing per frame; cold enabled storage and bounded log formatting are
-diagnostic costs. Samples favor dynamic capture order and rotate the starting
-chunk. These are sampled checks, not exhaustive scene admission.
+`[order-logical-budget]` separates aborted/unsubmitted frames
+(`window_incomplete_frames`) from submitted samples with partial coverage
+(`window_partial_samples`). Missing observations do not invalidate unrelated
+complete pairs. Missing submission/tie data and rejected parts mark their own
+pairs incomplete. Missing counts are reported by cause for the last sample and
+per-renderer window: reference/rank/recipe budgets, preview, unsupported fallback,
+capture ownership, CPU recipe/reference, effect reference, scaled geometry, mesh budget/source/duplicate,
+unavailable/unvisited chunk, submission/tie lookup, object/part capacity and
+membership/unbound multi. These describe omitted coverage; a complete observed
+pair does not certify an unobserved object or the whole scene.
 
-`[order-logical-budget]` exposes skipped samples, unsupported models, incomplete
-frames, dropped nodes/parts, missing observations, unbound multi pieces, and
-authored/house membership counts. Nonzero drops/missing/unsupported/incomplete
-evidence prevents a clean-coverage conclusion for that sample/window; cumulative
-startup history stays visible. Geometric depth and land-surface
-clipping currently report unsupported samples. Ambiguous alpha/CoT/effect ties,
-unavailable source recipes (including GPU corpses), FNA-only GPU fallback and
-lightning, placement previews, and unvisited submitted chunks report incomplete coverage. Rectangles
-do not establish opaque-pixel overlap or native pixels. The older effect/mobile
-preparation/reference work retains its existing cost; these budgets describe the
-new logical sampler. See the [O1 report](../../plans/order-o1/checker-ext-report.md)
-for tests, limits and the coordinator's live recipe.
+Sampling runs at most every 200 ms, with 256 nodes/4096 parts, 32768 pair visits
+(shared by external and intra-unit passes), 65536 part visits, 4096 membership
+and reference visits, 8192 visits per mesh pass and 65536 explicit tie lookups.
+Dynamic capture order is retained and the starting chunk rotates. One detail per
+sample (64/process) and six summary lines every two seconds bound log formatting.
+Cold enabled storage is lazy; disabled hooks allocate nothing and nodev removes
+hooks and argument evaluation. Legacy observation uses one-line Conditional
+enter/exit hooks; `Begin`/`Abort` restores a capture after an interrupted draw.
+
+GEO and land-surface clipping remain unsupported scalar models. Ambiguous
+alpha/CoT/effect ties, GPU corpse recipes, FNA fallback, lightning and placement
+previews report missing/incomplete coverage. Rectangles include transparent pixels
+and do not establish native pixels. Correctness work requires positive complete
+pair counts for witnessed subjects, zero unexpected/parity on those pairs, and a
+separate disposition of each omitted cause. The private O1 checker extension
+report records verification, limitations and the coordinator's live scenario recipe.
 
 ## Containment
 
