@@ -10,6 +10,40 @@ namespace ClassicUO.UnitTests.Buffers;
 [Collection(nameof(LargeBufferPoolCollection))]
 public class PageReserveTopupTests
 {
+    [Fact]
+    public void Prefill_Does_Not_Count_As_Demand_And_Balances_Accounting()
+    {
+        LargeBufferPool.ResetForTesting();
+        try
+        {
+            var borrowed = LargeBufferPool.Rent<byte>(1 << 20, LargeUse.Page);
+            var before = LargeBufferPool.StatsOf(LargeUse.Page);
+            var classesBefore = new List<(long Bytes, long Hits, long Misses)>();
+            LargeBufferPool.CopyClassCounters(classesBefore);
+            Assert.Equal(5, LargeBufferPool.Prefill<byte>(1 << 20, 5, LargeUse.Page));
+            var after = LargeBufferPool.StatsOf(LargeUse.Page);
+            Assert.Equal(1, LargeBufferPool.Rents);
+            Assert.Equal(1, LargeBufferPool.Misses);
+            Assert.Equal(before.Rents, after.Rents);
+            Assert.Equal(before.Misses, after.Misses);
+            Assert.Equal(before.OutCount, after.OutCount);
+            Assert.Equal(before.OutBytes, after.OutBytes);
+            Assert.Equal(1L << 20, LargeBufferPool.OutstandingBytes);
+            Assert.Equal(6L << 20, LargeBufferPool.AllocatedBytes);
+            Assert.Equal(6L << 20, after.AllocatedBytes);
+            Assert.Equal(5L << 20, after.FreeBytes);
+            Assert.Equal(5, LargeBufferPool.Prefilled);
+            Assert.Contains(" prefilled=5", PoolStats.Format());
+            var classesAfter = new List<(long Bytes, long Hits, long Misses)>();
+            LargeBufferPool.CopyClassCounters(classesAfter);
+            Assert.Equal(classesBefore, classesAfter);
+            LargeBufferPool.Return(borrowed, LargeUse.Page);
+            Assert.Equal(0, LargeBufferPool.OutstandingBytes);
+            Assert.Equal(0, LargeBufferPool.StatsOf(LargeUse.Page).OutCount);
+        }
+        finally { LargeBufferPool.ResetForTesting(); }
+    }
+
     [Theory]
     [InlineData(false, 0)]
     [InlineData(true, 6)]

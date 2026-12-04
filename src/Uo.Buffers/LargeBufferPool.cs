@@ -82,7 +82,7 @@ public static class LargeBufferPool
     private static readonly long[] _useEvicted = new long[UseCount];
 
     /// <summary>Counters (written under the lock; reads for stats may be torn by one update).</summary>
-    public static long Rents, Hits, Misses, AllocatedBytes, Returns, Dropped, Evicted, OutstandingBytes, HighWaterBytes;
+    public static long Rents, Hits, Misses, Prefilled, AllocatedBytes, Returns, Dropped, Evicted, OutstandingBytes, HighWaterBytes;
 
     public static long RetainedBytes => Volatile.Read(ref _retainedBytes);
 
@@ -293,14 +293,10 @@ public static class LargeBufferPool
             while (_useFreeCount[u] < Math.Min(targetCount, _capCount[u]) &&
                 bytes <= _capBytes[u] - _useFreeBytes[u] && _count[index] < MaxPerClass)
             {
-                Rents++;
-                Misses++;
-                _useRents[u]++;
-                _useMisses[u]++;
-                _classMisses[cls]++;
                 // Hold the cap check and return under the same lock: prefill never evicts a concurrent return.
                 T[] fresh = Allocate<T>(length, elem, u);
                 Return(fresh, use);
+                Prefilled++;
                 added++;
             }
 
@@ -498,7 +494,7 @@ public static class LargeBufferPool
         lock (_lock)
         {
             Trim();
-            Rents = Hits = Misses = AllocatedBytes = Returns = Dropped = Evicted = OutstandingBytes = HighWaterBytes = 0;
+            Rents = Hits = Misses = Prefilled = AllocatedBytes = Returns = Dropped = Evicted = OutstandingBytes = HighWaterBytes = 0;
             Array.Clear(_classHits);
             Array.Clear(_classMisses);
             Array.Clear(_useFreeHigh);
