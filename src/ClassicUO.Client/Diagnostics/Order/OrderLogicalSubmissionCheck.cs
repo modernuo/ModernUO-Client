@@ -58,12 +58,12 @@ internal static partial class OrderLogicalFrameCheck
             int visits = 0;
             foreach (ref readonly var draw in s.Gpu.OrderCheckTies)
             {
-                if (++visits > OrderLogicalScene.PartBudget) { s.Missing++; break; }
+                if (++visits > OrderLogicalScene.PartBudget) { Miss(OrderMissing.TieBudget); break; }
                 if (s.SubmittedOrders.ContainsKey(draw.Instance)) s.SubmittedOrders[draw.Instance] = draw;
             }
         }
-        s.Missing += s.Scene.ApplyGpuSubmission(captured, s.Gpu.DynamicDrawn, s.Gpu.OrderCheckDynamicFirst,
-            s.Gpu.Instances, s.SubmittedOrders, s.Explicit);
+        Miss(OrderMissing.Submission, s.Scene.ApplyGpuSubmission(captured, s.Gpu.DynamicDrawn, s.Gpu.OrderCheckDynamicFirst,
+            s.Gpu.Instances, s.SubmittedOrders, s.Explicit));
     }
 
     [Conditional("CUO_DEVTOOLS")]
@@ -71,7 +71,7 @@ internal static partial class OrderLogicalFrameCheck
     {
         if (!_active) return;
         _state.EffectValid = !lightning;
-        if (lightning) { _state.Missing++; return; }
+        if (lightning) { Miss(OrderMissing.Effect); return; }
         var cpu = gpu ? opposite : actual;
         var device = gpu ? actual : opposite;
         _state.EffectCpuDepth = cpu.Depth;
@@ -83,7 +83,7 @@ internal static partial class OrderLogicalFrameCheck
     internal static void GpuEffect(GameEffect effect, ReadOnlySpan<SpriteInstance> instances, int source, bool probe)
     {
         if (!_active || _state.Gpu == null || probe) return;
-        if (instances.IsEmpty) { _state.Missing++; return; }
+        if (instances.IsEmpty || !_state.EffectValid) { Miss(OrderMissing.Effect); return; }
         for (int i = 0; i < instances.Length && i < OrderLogicalScene.MaxParts; i++)
         {
             ref readonly var p = ref instances[i];
@@ -98,7 +98,7 @@ internal static partial class OrderLogicalFrameCheck
     [Conditional("CUO_DEVTOOLS")]
     internal static void GpuUnsupported(bool probe = false)
     {
-        if (_active && !probe) _state.Missing++;
+        if (_active && !probe) Miss(OrderMissing.Unsupported);
     }
 }
 #endif

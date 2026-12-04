@@ -13,7 +13,8 @@ internal readonly record struct OrderObjectInfo(uint Serial, int Graphic, int X,
 
 internal struct OrderCategoryCounts
 {
-    internal long Pairs, SplitCpu, SplitGpu, Allowed, Parity, Incomplete, UnexpectedCpu, UnexpectedGpu;
+    internal long Pairs, CompletePairs, SplitCpu, SplitGpu, Allowed, Parity, Incomplete, UnexpectedCpu, UnexpectedGpu;
+    internal long IntraPairs, IntraComplete, IntraParity, IntraIncomplete;
 }
 
 internal sealed class OrderLogicalScene
@@ -67,6 +68,11 @@ internal sealed class OrderLogicalScene
         unit.Bounds = unit.Count++ == 0 ? part.Bounds : Rectangle.Union(unit.Bounds, part.Bounds);
     }
 
+    internal void MarkIncomplete(OrderIdentity id)
+    {
+        if (_lookup.TryGetValue(id, out int index)) _units[Root(index)].Incomplete = true;
+    }
+
     internal void Join(OrderIdentity a, OrderIdentity b)
     {
         if (!_lookup.TryGetValue(a, out int ai) || !_lookup.TryGetValue(b, out int bi)) return;
@@ -76,9 +82,9 @@ internal sealed class OrderLogicalScene
         if (left.Tail >= 0) _next[left.Tail] = right.Head;
         else left.Head = right.Head;
         if (right.Tail >= 0) left.Tail = right.Tail;
+        if (right.Count != 0) left.Bounds = left.Count == 0 ? right.Bounds : Rectangle.Union(left.Bounds, right.Bounds);
         left.Count += right.Count;
         left.Categories |= right.Categories;
-        left.Bounds = Rectangle.Union(left.Bounds, right.Bounds);
         left.Incomplete |= right.Incomplete;
         right.Parent = ai;
     }
@@ -95,15 +101,16 @@ internal sealed class OrderLogicalScene
         for (int i = 0; i < _unitCount; i++)
         {
             ref readonly var a = ref _units[i];
-            if (a.Parent != i) continue;
+            if (a.Parent != i || a.Count == 0) continue;
             Copy(a.Head, _left);
+            AnalyzeWithin(a, camera, explicitTie);
             for (int j = i + 1; j < _unitCount; j++)
             {
                 if (PairVisits >= PairBudget || PartVisits >= PartBudget) return;
                 PairVisits++;
                 ref readonly var b = ref _units[j];
                 int categories = a.Categories | b.Categories;
-                if (b.Parent != j || categories == 0 || !a.Bounds.Intersects(b.Bounds)) continue;
+                if (b.Parent != j || b.Count == 0 || categories == 0 || !a.Bounds.Intersects(b.Bounds)) continue;
                 Copy(b.Head, _right);
                 int probes = (int)Math.Min((long)a.Count * b.Count, PartBudget - PartVisits);
                 var result = OrderLogicalRules.Evaluate(_left.AsSpan(0, a.Count), _right.AsSpan(0, b.Count), camera, explicitTie, enabled, probes);
@@ -116,12 +123,13 @@ internal sealed class OrderLogicalScene
                     if ((categories & (1 << category)) == 0) continue;
                     ref var count = ref Counts[category];
                     count.Pairs++;
+                    count.CompletePairs += !result.Incomplete ? 1 : 0;
                     count.SplitCpu += result.Cpu == OrderVerdict.Split ? 1 : 0;
                     count.SplitGpu += result.Gpu == OrderVerdict.Split ? 1 : 0;
                     count.Allowed += result.Allowed ? 1 : 0;
-                    count.UnexpectedCpu += result.Cpu == OrderVerdict.Split && !result.Allowed ? 1 : 0;
-                    count.UnexpectedGpu += result.Gpu == OrderVerdict.Split && !result.Allowed ? 1 : 0;
-                    count.Parity += result.Parity ? 1 : 0;
+                    count.UnexpectedCpu += result.Cpu == OrderVerdict.Split && !result.Allowed && !result.Incomplete ? 1 : 0;
+                    count.UnexpectedGpu += result.Gpu == OrderVerdict.Split && !result.Allowed && !result.Incomplete ? 1 : 0;
+                    count.Parity += result.Parity && !result.Incomplete ? 1 : 0;
                     count.Incomplete += result.Incomplete ? 1 : 0;
                 }
                 if (FlagCategories == 0 && (result.Cpu == OrderVerdict.Split || result.Gpu == OrderVerdict.Split || result.Parity || result.Incomplete))
@@ -132,6 +140,35 @@ internal sealed class OrderLogicalScene
                     _changedA = result.ChangeA >= 0 ? _left[result.ChangeA] : default;
                     _changedB = result.ChangeB >= 0 ? _right[result.ChangeB] : default;
                 }
+            }
+        }
+    }
+
+    private void AnalyzeWithin(in Unit unit, uint camera, bool explicitTie)
+    {
+        int category = (unit.Categories & (1 << (int)OrderCategory.MobileStrips)) != 0
+            ? (int)OrderCategory.EquipmentLayers : (int)OrderCategory.ItemStacks;
+        if (category == (int)OrderCategory.ItemStacks && (unit.Categories & (1 << category)) == 0) return;
+        for (int i = 0; i < unit.Count; i++)
+        for (int j = i + 1; j < unit.Count; j++)
+        {
+            if (PairVisits >= PairBudget || PartVisits >= PartBudget) return;
+            PairVisits++; PartVisits++;
+            if (!_left[i].Bounds.Intersects(_left[j].Bounds)) continue;
+            var result = OrderLogicalRules.Evaluate(_left.AsSpan(i, 1), _left.AsSpan(j, 1), camera, explicitTie, 0);
+            bool incomplete = unit.Incomplete || result.Incomplete;
+            ref var count = ref Counts[category];
+            count.IntraPairs++;
+            count.IntraComplete += incomplete ? 0 : 1;
+            count.IntraIncomplete += incomplete ? 1 : 0;
+            count.IntraParity += !incomplete && result.Parity ? 1 : 0;
+            if (incomplete) IncompletePairs++;
+            if (FlagCategories == 0 && (result.Parity || incomplete))
+            {
+                LastFlag = result with { Incomplete = incomplete };
+                FlagA = FlagB = unit.Info; FlagIdentityA = FlagIdentityB = unit.Id;
+                FlagCategories = 1 << category;
+                _witnessA = _changedA = _left[i]; _witnessB = _changedB = _left[j];
             }
         }
     }
@@ -175,7 +212,7 @@ internal sealed class OrderLogicalScene
             uint key = p.GpuKey;
             if (explicitTie)
             {
-                if (!orders.TryGetValue(id, out var draw) || draw.Order == 0) missing++;
+                if (!orders.TryGetValue(id, out var draw) || draw.Order == 0) { missing++; p = p with { Comparable = false }; }
                 else { order = draw.Order; key = TieDepth.Encode(draw.Primary, 0, 0, true); }
             }
             _parts[i] = p with { GpuSequence = sequence, GpuOrder = order, GpuKey = key };

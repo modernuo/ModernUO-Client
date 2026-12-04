@@ -61,7 +61,7 @@ internal static partial class OrderLogicalFrameCheck
             : cache.LegacyValid && !cache.LegacyPoseAuthored ? cache.LegacyCount : 0;
         for (int i = 0; i < count; i++)
         {
-            if (++_state.Visits > OrderLogicalObjects.ObjectBudget) { _state.Missing++; break; }
+            if (++_state.Visits > OrderLogicalObjects.ObjectBudget) { Miss(OrderMissing.RecipeBudget); break; }
             byte kind = gpu ? cache.Entries[i].Kind : cache.LegacyEntries[i].Kind;
             float add = gpu ? cache.Entries[i].Add : cache.LegacyEntries[i].Add;
             if (kind == 1 && Math.Abs(add - MobileStripOrder.NearAdd) < .004f) { found = true; break; }

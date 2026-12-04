@@ -43,8 +43,6 @@ namespace ClassicUO.Game.GameObjects
         {
 #if CUO_DEVTOOLS
             ClassicUO.OrderDiagnostics.OrderLogicalFrameCheck.EnterLegacy(batcher, this);
-            try
-            {
 #endif
             if (Map.MapObjectRecycler.Check && InRecycler)
             {
@@ -53,6 +51,9 @@ namespace ClassicUO.Game.GameObjects
 
             if (!AllowedToDraw || IsDestroyed)
             {
+#if CUO_DEVTOOLS
+                ClassicUO.OrderDiagnostics.OrderLogicalFrameCheck.ExitLegacy(batcher);
+#endif
                 return false;
             }
 
@@ -88,11 +89,10 @@ namespace ClassicUO.Game.GameObjects
                 shadowFacts
             );
 
-            return true;
 #if CUO_DEVTOOLS
-            }
-            finally { ClassicUO.OrderDiagnostics.OrderLogicalFrameCheck.ExitLegacy(batcher); }
+            ClassicUO.OrderDiagnostics.OrderLogicalFrameCheck.ExitLegacy(batcher);
 #endif
+            return true;
         }
 
         private void GetDrawHue(out ushort hue, out bool partial)

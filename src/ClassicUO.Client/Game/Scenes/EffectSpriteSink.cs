@@ -44,11 +44,12 @@ namespace ClassicUO.Game.Scenes
         {
 #if CUO_DEVTOOLS
             ClassicUO.OrderDiagnostics.OrderLogicalFrameCheck.EnterLegacy(batcher, e);
-            try
-            {
 #endif
             if (!RenderEmitterInput.Gather(e, out EffectSpriteInput input))
             {
+#if CUO_DEVTOOLS
+                ClassicUO.OrderDiagnostics.OrderLogicalFrameCheck.ExitLegacy(batcher);
+#endif
                 return false;
             }
 
@@ -59,6 +60,9 @@ namespace ClassicUO.Game.Scenes
             {
                 NoteMissingArt(input.AnimGraphic);
 
+#if CUO_DEVTOOLS
+                ClassicUO.OrderDiagnostics.OrderLogicalFrameCheck.ExitLegacy(batcher);
+#endif
                 return false;
             }
 
@@ -66,6 +70,9 @@ namespace ClassicUO.Game.Scenes
             {
                 DrawLightning<TSubmission>(batcher, in _extract.Lightning);
 
+#if CUO_DEVTOOLS
+                ClassicUO.OrderDiagnostics.OrderLogicalFrameCheck.ExitLegacy(batcher);
+#endif
                 return drawn;
             }
 
@@ -99,11 +106,10 @@ namespace ClassicUO.Game.Scenes
                 Client.Game.GetScene<GameScene>()?.AddEffectLight(e, input.Source, _extract.LightX, _extract.LightY, _extract.AuthoredLightPoint);
             }
 
-            return drawn;
 #if CUO_DEVTOOLS
-            }
-            finally { ClassicUO.OrderDiagnostics.OrderLogicalFrameCheck.ExitLegacy(batcher); }
+            ClassicUO.OrderDiagnostics.OrderLogicalFrameCheck.ExitLegacy(batcher);
 #endif
+            return drawn;
         }
 
         /// <summary>

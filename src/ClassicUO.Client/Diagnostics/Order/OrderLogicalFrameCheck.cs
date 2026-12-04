@@ -16,6 +16,8 @@ using Uo.Render;
 
 namespace ClassicUO.OrderDiagnostics;
 
+internal enum OrderMissing { ReferenceBudget, Preview, Unsupported, Capture, RankBudget, Effect, Scaled, MeshBudget, MeshSource, DuplicateMesh, ChunkUnavailable, UnvisitedChunk, Submission, TieBudget, RecipeBudget, CpuRecipe, CpuReference, ObjectCapacity, PartCapacity, MembershipBudget, MultiUnbound, PairBudget, PartBudget, Count }
+
 internal static partial class OrderLogicalFrameCheck
 {
     private sealed class State
@@ -27,14 +29,16 @@ internal static partial class OrderLogicalFrameCheck
         internal readonly Dictionary<uint, TieDraw> SubmittedOrders = new(OrderLogicalScene.MaxParts);
         internal readonly Dictionary<uint, uint> ChunkPrefixes = new(MeshBudget);
         internal readonly Dictionary<Mobile, bool> NearStrips = new(OrderLogicalObjects.ObjectBudget, ReferenceEqualityComparer.Instance);
-        internal readonly long[] WindowSamples = new long[2], WindowIncomplete = new long[2], WindowUnsupported = new long[2];
+        internal readonly long[] WindowSamples = new long[2], WindowIncomplete = new long[2], WindowPartial = new long[2], WindowUnsupported = new long[2];
         internal readonly int[] WindowSwitches = new int[2];
         internal readonly bool[] WindowMixed = new bool[2];
         internal readonly LegacyCapture Capture = new();
         internal World World;
         internal List<Chunk> Chunks;
         internal WorldRenderer Gpu;
-        internal int OffX, OffY, Visits, Missing, Layers, MaxZ, MaxGroundZ;
+        internal int OffX, OffY, Visits, Layers, MaxZ, MaxGroundZ;
+        internal readonly long[] Missing = new long[(int)OrderMissing.Count];
+        internal readonly long[][] WindowMissing = [new long[(int)OrderMissing.Count], new long[(int)OrderMissing.Count]];
         internal uint Camera;
         internal uint EffectGpuKey;
         internal float EffectCpuDepth;
@@ -61,7 +65,7 @@ internal static partial class OrderLogicalFrameCheck
         var s = _state;
         s.Scene = gpu == null ? s.LegacyScene : s.GpuScene;
         s.World = world; s.Chunks = chunks; s.Gpu = gpu; s.Camera = camera;
-        s.OffX = offX; s.OffY = offY; s.Visits = s.Missing = s.Layers = 0; s.Sequence = 0;
+        s.OffX = offX; s.OffY = offY; s.Visits = s.Layers = 0; Array.Clear(s.Missing); ResetEffect(); s.Sequence = 0;
         s.Explicit = GpuDepthKey.On; s.Land = land;
         s.MaxZ = maxZ; s.MaxGroundZ = maxGroundZ; s.NoRoofs = noRoofs;
         _samples++;
@@ -96,7 +100,7 @@ internal static partial class OrderLogicalFrameCheck
         var s = _state;
         for (int i = 0; i < list.Count; i++)
         {
-            if (++s.Visits > OrderLogicalObjects.ObjectBudget) { s.Missing++; return; }
+            if (++s.Visits > OrderLogicalObjects.ObjectBudget) { Miss(OrderMissing.ReferenceBudget); return; }
             var obj = list[i];
             if (owner?.IsMeshShadowOnly(obj) == true) continue;
             int effective = stage == LegacyTieStage.Transparent && split
@@ -124,17 +128,22 @@ internal static partial class OrderLogicalFrameCheck
     private static void Add(GameObject obj, Rectangle bounds, float cpuDepth, uint gpuKey, int layer, bool comparable = true, int gpuSource = -1, bool baked = false, long gpuSequence = 0, bool opaque = true)
     {
         var s = _state;
-        if (s.Scene.PartCount >= OrderLogicalScene.MaxParts) { s.Scene.DroppedParts++; return; }
         if (!s.Objects.Resolve(obj, s.Scene, out var id, out int categories)) return;
         var info = Info(obj);
         var tie = CpuTie(obj, layer, out bool known);
+        if (!known) Miss(OrderMissing.CpuReference);
         // Effects already have a richer retained checker. A generic pair must preserve its ordered key.
         var part = new OrderPart(bounds, cpuDepth, gpuKey, tie, baked ? gpuSequence : long.MaxValue - s.Sequence++, comparable && known,
             obj is GameEffect, Source: info, Mobile: obj is Mobile, GpuSource: gpuSource, Baked: baked,
             Opaque: opaque, PackedTieKnown: !baked || s.Gpu != null);
         part = Proof(obj, part);
         s.Scene.Add(id, categories, info, part);
-        s.Objects.JoinStatic(obj, id, s.Scene);
+    }
+
+    private static void Truncated(GameObject obj)
+    {
+        if (_state.Objects.Resolve(obj, _state.Scene, out var id, out _)) _state.Scene.MarkIncomplete(id);
+        _state.Scene.DroppedParts++;
     }
 
     private static OrderObjectInfo Info(GameObject obj) => new(obj is Entity e ? e.Serial : 0, obj.Graphic, obj.X, obj.Y, obj.Z);
@@ -143,13 +152,14 @@ internal static partial class OrderLogicalFrameCheck
     internal static void GpuObject(GameObject obj, ReadOnlySpan<SpriteInstance> instances, int offX, int offY, bool probe, int source = -1, float baseDepth = float.NaN)
     {
         if (!_active || _state.Gpu == null || probe) return;
-        if (obj is Item { Serial: 0 }) { _state.Missing++; return; }
+        if (obj is Item { Serial: 0 }) { Miss(OrderMissing.Preview); return; }
         for (int index = 0; index < instances.Length; index++)
         {
             ref readonly var instance = ref instances[index];
-            if (_state.Scene.PartCount >= OrderLogicalScene.MaxParts) { _state.Scene.DroppedParts++; break; }
+            if (_state.Scene.PartCount >= OrderLogicalScene.MaxParts) { Truncated(obj); break; }
             if (instance.Mode == HueMode.Shadow || instance.Alpha == 0) continue;
             float depth = CpuDepth(obj, index, instances.Length, baseDepth);
+            if (!float.IsFinite(depth)) Miss(OrderMissing.CpuRecipe);
             uint key = obj is GameEffect && !instance.HasEffectOrderedDepth ? GpuDepthKey.Promote(instance.Depth) : instance.Depth;
             int shear = (instance.Flags & SpriteInstance.FlagDeform) != 0 ? (sbyte)(instance.Corners >> 16) : 0;
             Add(obj, new(instance.X - offX + Math.Min(0, shear), instance.Y - offY,
@@ -169,19 +179,22 @@ internal static partial class OrderLogicalFrameCheck
             if (s.Gpu != null)
                 foreach (ref readonly var chunk in s.Gpu.OrderCheckChunks)
                 {
-                    if (s.ChunkPrefixes.Count == MeshBudget) { s.Missing++; break; }
+                    if (s.ChunkPrefixes.Count == MeshBudget) { Miss(OrderMissing.MeshBudget); break; }
                     s.ChunkPrefixes[chunk.First] = chunk.Prefix;
                 }
             CollectMeshes();
-            s.Missing += s.ChunkPrefixes.Count;
+            Miss(OrderMissing.UnvisitedChunk, s.ChunkPrefixes.Count);
             if (s.Gpu != null) UpdateSubmission(captured);
             s.Scene.Analyze(s.Camera, s.Explicit, (MobileWallOrder.On ? OrderAllowance.MobileWall : 0)
                 | (MobileStripOrder.On ? OrderAllowance.MobileStrip : 0));
-            bool incomplete = s.Missing != 0 || s.Objects.Dropped != 0 || s.Objects.MissingMulti != 0
-                || s.Scene.IncompletePairs != 0
-                || s.Scene.DroppedObjects != 0 || s.Scene.DroppedParts != 0
-                || s.Scene.PairVisits >= OrderLogicalScene.PairBudget || s.Scene.PartVisits >= OrderLogicalScene.PartBudget;
-            if (incomplete) { _incompleteFrames++; s.WindowIncomplete[s.Gpu == null ? 0 : 1]++; }
+            Miss(OrderMissing.ObjectCapacity, s.Scene.DroppedObjects);
+            Miss(OrderMissing.PartCapacity, s.Scene.DroppedParts);
+            Miss(OrderMissing.MembershipBudget, s.Objects.Dropped);
+            Miss(OrderMissing.MultiUnbound, s.Objects.MissingMulti);
+            if (s.Scene.PairVisits >= OrderLogicalScene.PairBudget) Miss(OrderMissing.PairBudget);
+            if (s.Scene.PartVisits >= OrderLogicalScene.PartBudget) Miss(OrderMissing.PartBudget);
+            bool partial = HasMissing(s.Missing) || s.Scene.IncompletePairs != 0;
+            if (partial) s.WindowPartial[s.Gpu == null ? 0 : 1]++;
             if (s.Scene.FlagCategories != 0 && _logicalDetails++ < 64)
             {
                 var r = s.Scene.LastFlag;
@@ -206,16 +219,17 @@ internal static partial class OrderLogicalFrameCheck
         _nextLogicalSummary = now + 2000;
         var s = _state;
         int renderer = s.Gpu == null ? 0 : 1;
-        Log.Info($"[order-logical-budget] renderer={(s.Gpu == null ? "Legacy" : "Gpu")} sample_ms=200 samples={_samples} skipped_frames={_skippedFrames} unsupported_model_samples={_unsupported} incomplete_frames={_incompleteFrames} window_samples={s.WindowSamples[renderer]} window_incomplete_frames={s.WindowIncomplete[renderer]} window_unsupported_samples={s.WindowUnsupported[renderer]} window_mixed_switches={s.WindowMixed[renderer]} objects={s.Scene.UnitCount}/{OrderLogicalScene.MaxObjects} parts={s.Scene.PartCount}/{OrderLogicalScene.MaxParts} pair_visits={s.Scene.PairVisits}/{OrderLogicalScene.PairBudget} part_visits={s.Scene.PartVisits}/{OrderLogicalScene.PartBudget} dropped_objects={s.Scene.DroppedObjects} dropped_parts={s.Scene.DroppedParts} missing={s.Missing} membership_dropped={s.Objects.Dropped} multi_unbound={s.Objects.MissingMulti} authored_members={s.Objects.Authored} house_members={s.Objects.HouseMembers} {Switches()}");
+        Log.Info($"[order-logical-budget] renderer={(s.Gpu == null ? "Legacy" : "Gpu")} sample_ms=200 samples={_samples} skipped_frames={_skippedFrames} unsupported_model_samples={_unsupported} incomplete_frames={_incompleteFrames} window_samples={s.WindowSamples[renderer]} window_incomplete_frames={s.WindowIncomplete[renderer]} window_partial_samples={s.WindowPartial[renderer]} window_unsupported_samples={s.WindowUnsupported[renderer]} window_mixed_switches={s.WindowMixed[renderer]} objects={s.Scene.UnitCount}/{OrderLogicalScene.MaxObjects} parts={s.Scene.PartCount}/{OrderLogicalScene.MaxParts} pair_visits={s.Scene.PairVisits}/{OrderLogicalScene.PairBudget} part_visits={s.Scene.PartVisits}/{OrderLogicalScene.PartBudget} dropped_objects={s.Scene.DroppedObjects} dropped_parts={s.Scene.DroppedParts} missing_by_cause={MissingText(s.Missing)} window_missing_by_cause={MissingText(s.WindowMissing[renderer])} membership_dropped={s.Objects.Dropped} multi_unbound={s.Objects.MissingMulti} authored_members={s.Objects.Authored} house_members={s.Objects.HouseMembers} {Switches()}");
         for (int i = 0; i < s.Scene.Counts.Length; i++)
         {
             ref readonly var c = ref s.Scene.Counts[i];
             var previous = s.Scene.ReportedCounts[i];
-            Log.Info($"[order-logical-summary] renderer={(s.Gpu == null ? "Legacy" : "Gpu")} category={(OrderCategory)i} cumulative_mixed_switch_history=true pairs={c.Pairs} split_cpu={c.SplitCpu} split_gpu={c.SplitGpu} allowed={c.Allowed} parity={c.Parity} incomplete={c.Incomplete} window_pairs={c.Pairs - previous.Pairs} window_unexpected_cpu={c.UnexpectedCpu - previous.UnexpectedCpu} window_unexpected_gpu={c.UnexpectedGpu - previous.UnexpectedGpu} window_parity={c.Parity - previous.Parity} window_incomplete_pairs={c.Incomplete - previous.Incomplete} {Switches()}");
+            Log.Info($"[order-logical-summary] renderer={(s.Gpu == null ? "Legacy" : "Gpu")} category={(OrderCategory)i} parity_scope={ParityScope(s.Gpu != null)} cumulative_mixed_switch_history=true pairs={c.Pairs} split_cpu={c.SplitCpu} split_gpu={c.SplitGpu} allowed={c.Allowed} parity={c.Parity} incomplete={c.Incomplete} complete_pairs={c.CompletePairs} intra_pairs={c.IntraPairs} intra_parity={c.IntraParity} intra_incomplete={c.IntraIncomplete} window_complete_pairs={c.CompletePairs - previous.CompletePairs} window_intra_complete={c.IntraComplete - previous.IntraComplete} window_intra_parity={c.IntraParity - previous.IntraParity} window_intra_incomplete={c.IntraIncomplete - previous.IntraIncomplete} window_pairs={c.Pairs - previous.Pairs} window_unexpected_cpu={c.UnexpectedCpu - previous.UnexpectedCpu} window_unexpected_gpu={c.UnexpectedGpu - previous.UnexpectedGpu} window_parity={c.Parity - previous.Parity} window_incomplete_pairs={c.Incomplete - previous.Incomplete} {Switches()}");
             s.Scene.ReportedCounts[i] = c;
         }
-        s.WindowSamples[renderer] = s.WindowIncomplete[renderer] = s.WindowUnsupported[renderer] = 0;
+        s.WindowSamples[renderer] = s.WindowIncomplete[renderer] = s.WindowPartial[renderer] = s.WindowUnsupported[renderer] = 0;
         s.WindowMixed[renderer] = false;
+        Array.Clear(s.WindowMissing[renderer]);
     }
 
     [Conditional("CUO_DEVTOOLS")]
@@ -223,11 +237,43 @@ internal static partial class OrderLogicalFrameCheck
     {
         _active = false;
         if (_state == null) return;
+        RestoreCapture(); ResetEffect();
         _state.Scene.Clear(); _state.Objects.Clear(); _state.References.Clear();
         _state.SubmittedOrders.Clear(); _state.ChunkPrefixes.Clear();
         _state.NearStrips.Clear();
         Release();
     }
+    private static void Miss(OrderMissing cause, int count = 1)
+    {
+        _state.Missing[(int)cause] += count;
+        _state.WindowMissing[_state.Gpu == null ? 0 : 1][(int)cause] += count;
+    }
+
+    internal static string ParityScope(bool gpu) => gpu ? "cross-renderer" : "tie-only";
+
+    private static bool HasMissing(long[] counts)
+    {
+        foreach (long count in counts) if (count != 0) return true;
+        return false;
+    }
+
+    private static string MissingText(long[] counts)
+    {
+        var text = new System.Text.StringBuilder(256);
+        for (int i = 0; i < counts.Length; i++)
+        {
+            if (i != 0) text.Append(',');
+            text.Append((OrderMissing)i).Append(':').Append(counts[i]);
+        }
+        return text.ToString();
+    }
+
+    private static void ResetEffect()
+    {
+        _state.EffectValid = false; _state.EffectBounds = default;
+        _state.EffectGpuKey = 0; _state.EffectCpuDepth = float.NaN;
+    }
+
     private static void Release()
     {
         if (_state.Gpu != null) _state.Gpu.OrderCheckSubmission = null;

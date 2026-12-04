@@ -20,7 +20,7 @@ public class OrderLogicalIdentityTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void ExistingHouseMembershipGroupsDifferentPiecesWithoutSpatialInference(bool metadata)
+    public void ExistingHouseMembershipKeepsComponentsIndependentlyOrdered(bool metadata)
     {
         var previous = Settings.GlobalSettings;
         try
@@ -38,10 +38,12 @@ public class OrderLogicalIdentityTests
             Assert.True(objects.Resolve(a, scene, out var first, out int category));
             Assert.True(objects.Resolve(b, scene, out var second, out _));
             Assert.True(objects.Resolve(unrelated, scene, out var third, out _));
-            Assert.Equal(first, second);
+            Assert.NotEqual(first, second);
             Assert.NotEqual(first, third);
             Assert.Equal(1 << (int)OrderCategory.MultiComponents, category);
             Assert.Equal(1, objects.MissingMulti);
+            Assert.Equal(2, objects.HouseMembers);
+            Assert.Equal(first.Id, second.Id);
             objects.Clear();
         }
         finally { Settings.GlobalSettings = previous; }
@@ -65,13 +67,16 @@ public class OrderLogicalIdentityTests
             objects.Resolve(a, scene, out var first, out int category);
             objects.Resolve(b, scene, out var second, out _);
             objects.Resolve(c, scene, out var third, out _);
-            Assert.Equal(first, second); Assert.NotEqual(first, third);
+            Assert.NotEqual(first, second); Assert.NotEqual(first, third);
+            var sameHeight = Item.Create(world, 0x40000004); sameHeight.X = 10; sameHeight.Y = 10;
+            objects.Resolve(sameHeight, scene, out var fourth, out _);
+            Assert.Equal(first, fourth);
             Assert.Equal(1 << (int)OrderCategory.ItemStacks, category);
             var m1 = new Mobile(world, 1); var m2 = new Mobile(world, 1);
             objects.Resolve(m1, scene, out first, out category);
             objects.Resolve(m2, scene, out second, out _);
             Assert.NotEqual(first, second);
-            Assert.Equal((1 << (int)OrderCategory.MobileStrips) | (1 << (int)OrderCategory.EquipmentLayers), category);
+            Assert.Equal(1 << (int)OrderCategory.MobileStrips, category);
         }
         finally { Settings.GlobalSettings = previous; }
     }
@@ -79,7 +84,7 @@ public class OrderLogicalIdentityTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void AdmittedMetadataOverridesAdjacencyAndRevocationRestoresFallback(bool enabled)
+    public void AdmittedMetadataPreservesComponentsAndRevocationRestoresFallback(bool enabled)
     {
         var previous = Settings.GlobalSettings;
         var world = new World();
@@ -102,7 +107,8 @@ public class OrderLogicalIdentityTests
             var objects = new OrderLogicalObjects(); var scene = new OrderLogicalScene();
             objects.Begin(world);
             objects.Resolve(a, scene, out var first, out _); objects.Resolve(b, scene, out var second, out _);
-            Assert.Equal(enabled, first == second);
+            Assert.NotEqual(first, second);
+            Assert.Equal(enabled ? (byte)1 : (byte)5, first.Kind);
             index.ReplaceBlock(ka.Block);
             objects.Clear(); objects.Begin(world);
             objects.Resolve(a, scene, out first, out _); objects.Resolve(b, scene, out second, out _);

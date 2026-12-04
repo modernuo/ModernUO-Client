@@ -36,7 +36,7 @@ internal static partial class OrderLogicalFrameCheck
                 for (int cell = 0; cell < 64; cell++)
                 for (var obj = TileWalk.Begin(chunk, cell, out var walk); obj != null; obj = walk.Next())
                 {
-                    if (++visits > MeshBudget) { s.Missing++; return; }
+                    if (++visits > MeshBudget) { Miss(OrderMissing.MeshBudget); return; }
                     if (s.Gpu == null)
                     {
                         if (obj.InChunkMesh && obj.MeshSpriteIndex >= 0)
@@ -48,7 +48,7 @@ internal static partial class OrderLogicalFrameCheck
                             obj is Static st ? st.OriginalGraphic : obj.Graphic);
                         _matches.TryGetValue(key, out int ordinal);
                         _matches[key] = ordinal + 1;
-                        _bakedObjects.Add((chunk, key, ordinal), obj);
+                        if (!_bakedObjects.TryAdd((chunk, key, ordinal), obj)) Miss(OrderMissing.DuplicateMesh);
                     }
                 }
                 if (s.Gpu == null)
@@ -57,7 +57,7 @@ internal static partial class OrderLogicalFrameCheck
                     LegacyMesh(chunk, chunk.Mesh.Statics, ref sprites);
                 }
                 else GpuMesh(chunk, ref sprites);
-                if (sprites >= MeshBudget) { s.Missing++; return; }
+                if (sprites >= MeshBudget) { Miss(OrderMissing.MeshBudget); return; }
             }
         }
         finally
@@ -75,7 +75,7 @@ internal static partial class OrderLogicalFrameCheck
         {
             if (++visits > MeshBudget) return;
             int index = (ushort)indices[i] / 4;
-            if (!_meshObjects.TryGetValue((layer, index), out var obj)) { _state.Missing++; continue; }
+            if (!_meshObjects.TryGetValue((layer, index), out var obj)) { Miss(OrderMissing.MeshSource); continue; }
             ref readonly var q = ref layer.Vertices[index];
             float left = Math.Min(Math.Min(q.Position0.X, q.Position1.X), Math.Min(q.Position2.X, q.Position3.X));
             float top = Math.Min(Math.Min(q.Position0.Y, q.Position1.Y), Math.Min(q.Position2.Y, q.Position3.Y));
@@ -90,7 +90,7 @@ internal static partial class OrderLogicalFrameCheck
     {
         var s = _state;
         var store = s.Gpu.Chunks;
-        if (!store.TryGetReadySlot(chunk.X, chunk.Y, out int slot)) { s.Missing++; return; }
+        if (!store.TryGetReadySlot(chunk.X, chunk.Y, out int slot)) { Miss(OrderMissing.ChunkUnavailable); return; }
         var instances = store.CpuInstances(slot);
         var keys = store.ObjectKeys(slot);
         _matches.Clear();
@@ -110,7 +110,7 @@ internal static partial class OrderLogicalFrameCheck
             uint gi = (uint)(store.FirstInstance(slot) + i);
             uint overlay = s.Gpu.DeviceOverride(gi, out bool found);
             if (found && (overlay >> 8 & OverrideEntry.Hidden) != 0) continue;
-            if (!_bakedObjects.TryGetValue((chunk, key, ordinal), out var obj)) { s.Missing++; continue; }
+            if (!_bakedObjects.TryGetValue((chunk, key, ordinal), out var obj)) { Miss(OrderMissing.MeshSource); continue; }
             if (!obj.AllowedToDraw || obj.IsDestroyed || obj.AlphaHue == 0) continue;
             if (s.Gpu.ZHidden(in p, found && (overlay >> 8 & OverrideEntry.ForceShow) != 0)) continue;
             if (!s.Gpu.DeviceIntersectsView(in p)) continue;

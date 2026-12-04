@@ -51,8 +51,8 @@ public class OrderLogicalObservationTests
             var scene = Scene();
             scene.ApplyGpuSubmission(4, 4, 100, 0, new Dictionary<uint, TieDraw>(), false);
             scene.Analyze(0, false, enabled ? OrderAllowance.MobileStrip : 0);
-            Assert.Equal(1, scene.Counts[(int)OrderCategory.EquipmentLayers].SplitCpu);
-            Assert.Equal(enabled ? 1 : 0, scene.Counts[(int)OrderCategory.EquipmentLayers].Allowed);
+            Assert.Equal(1, scene.Counts[(int)OrderCategory.MobileStrips].SplitCpu);
+            Assert.Equal(enabled ? 1 : 0, scene.Counts[(int)OrderCategory.MobileStrips].Allowed);
         }
         finally { OrderLogicalFrameCheck.Abort(); }
     }
@@ -149,8 +149,8 @@ public class OrderLogicalObservationTests
             var scene = Scene();
             scene.ApplyGpuSubmission(3, 3, 100, 0, new Dictionary<uint, TieDraw>(), false);
             scene.Analyze(0, false, enabled ? OrderAllowance.MobileWall : 0);
-            Assert.Equal(1, scene.Counts[(int)OrderCategory.EquipmentLayers].SplitCpu);
-            Assert.Equal(enabled ? 1 : 0, scene.Counts[(int)OrderCategory.EquipmentLayers].Allowed);
+            Assert.Equal(1, scene.Counts[(int)OrderCategory.MobileStrips].SplitCpu);
+            Assert.Equal(enabled ? 1 : 0, scene.Counts[(int)OrderCategory.MobileStrips].Allowed);
             Assert.Equal(enabled ? OrderAllowance.MobileWall : OrderAllowance.None, scene.LastFlag.Rule);
         }
         finally { OrderLogicalFrameCheck.Abort(); }
@@ -182,7 +182,7 @@ public class OrderLogicalObservationTests
             Assert.Equal(202, scene.Parts[1].CpuDepth);
             Assert.Equal(0, scene.ApplyGpuSubmission(3, 3, 100, 0, new Dictionary<uint, TieDraw>(), false));
             scene.Analyze(0, false, 0);
-            ref readonly var counts = ref scene.Counts[(int)OrderCategory.EquipmentLayers];
+            ref readonly var counts = ref scene.Counts[(int)OrderCategory.MobileStrips];
             Assert.Equal(1, counts.SplitCpu);
             Assert.Equal(0, counts.SplitGpu);
             Assert.Equal(1, counts.Parity);

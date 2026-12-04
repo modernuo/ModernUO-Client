@@ -15,7 +15,6 @@ internal sealed class OrderLogicalObjects
     internal const int ObjectBudget = 4096;
     private readonly Dictionary<GameObject, OrderIdentity> _identities = new(ObjectBudget, ReferenceEqualityComparer.Instance);
     private readonly Dictionary<Multi, uint> _houses = new(ObjectBudget);
-    private readonly Dictionary<OrderIdentity, OrderIdentity> _statics = new(ObjectBudget);
     private int _visits;
     internal int MissingMulti, Dropped, Authored, HouseMembers;
 
@@ -38,7 +37,7 @@ internal sealed class OrderLogicalObjects
     {
         categories = obj switch
         {
-            Mobile => (1 << (int)OrderCategory.MobileStrips) | (1 << (int)OrderCategory.EquipmentLayers),
+            Mobile => 1 << (int)OrderCategory.MobileStrips,
             Item => 1 << (int)OrderCategory.ItemStacks,
             Multi => 1 << (int)OrderCategory.MultiComponents,
             Static => 1 << (int)OrderCategory.MultiTileStatics,
@@ -49,15 +48,15 @@ internal sealed class OrderLogicalObjects
         bool metadata = Settings.GlobalSettings?.RenderMetadata == true && Settings.GlobalSettings.RenderGroupMetadata;
         if (metadata && obj.World.Map?.RenderGroups?.TryResolveObject(obj, out var binding) == true)
         {
-            id = new(1, ((ulong)binding.Group.Facet << 32) | binding.Group.Id, binding.Group.IsMulti ? 1 : 0);
+            id = new(1, ((ulong)binding.Group.Facet << 32) | binding.Group.Id, obj.X, obj.Y, obj.Z, obj is Static source ? source.OriginalGraphic : obj.Graphic);
             if (binding.Group.IsMulti) categories = 1 << (int)OrderCategory.MultiComponents;
         }
         else if (obj is Multi multi)
         {
-            if (_houses.TryGetValue(multi, out uint serial)) id = new(2, serial);
+            if (_houses.TryGetValue(multi, out uint serial)) id = new(2, serial, obj.X, obj.Y, obj.Z, obj.Graphic);
             else { MissingMulti++; id = new(6, (ulong)_visits); }
         }
-        else if (obj is Item) id = new(3, 0, obj.X, obj.Y);
+        else if (obj is Item) id = new(3, 0, obj.X, obj.Y, obj.Z);
         else if (obj is Static st) id = StaticIdentity(st.OriginalGraphic, obj.X, obj.Y, obj.Z);
         else id = new(6, (ulong)_visits);
         _identities.Add(obj, id);
@@ -66,23 +65,10 @@ internal sealed class OrderLogicalObjects
         return true;
     }
 
-    internal void JoinStatic(GameObject obj, OrderIdentity id, OrderLogicalScene scene)
-    {
-        if (id.Kind != 5 || obj is not Static st) return;
-        // No cross-Z or cross-graphic merge. Explicit membership always wins over adjacency.
-        _statics.TryAdd(id, id);
-        for (int dx = -1; dx <= 1; dx++)
-        for (int dy = -1; dy <= 1; dy++)
-        {
-            var neighbor = StaticIdentity(st.OriginalGraphic, obj.X + dx, obj.Y + dy, obj.Z);
-            if (_statics.ContainsKey(neighbor)) scene.Join(id, neighbor);
-        }
-    }
-
     internal static OrderIdentity StaticIdentity(int graphic, int x, int y, int z) => new(5, 0, x, y, z, graphic);
     internal void Clear()
     {
-        _identities.Clear(); _houses.Clear(); _statics.Clear();
+        _identities.Clear(); _houses.Clear();
         _visits = MissingMulti = Dropped = Authored = HouseMembers = 0;
     }
 }

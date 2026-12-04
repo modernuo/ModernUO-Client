@@ -79,12 +79,12 @@ public class OrderLogicalTests
     }
 
     [Fact]
-    public void LogicalPairChecksWholeUnitAndTouchingLogicalEdgesDoNotOverlap()
+    public void LogicalPairChecksOnlyOverlappingPartsAndTouchingEdgesDoNotOverlap()
     {
         var distant = Part(202) with { Bounds = new Rectangle(30, 0, 20, 20) };
         var result = OrderLogicalRules.Evaluate([Part(200), distant], [Part(201)], 0, false, 0);
-        Assert.Equal(OrderVerdict.Split, result.Cpu);
-        Assert.Equal(OrderVerdict.Split, result.Gpu);
+        Assert.Equal(OrderVerdict.Uniform, result.Cpu);
+        Assert.Equal(OrderVerdict.Uniform, result.Gpu);
         Assert.Equal(2, result.Comparisons);
         Assert.Equal(OrderVerdict.Disjoint, OrderLogicalRules.Evaluate([distant], [Part(201)], 0, false, 0).Cpu);
     }

@@ -1,5 +1,5 @@
 #if CUO_DEVTOOLS
-// Checks whole logical objects against Legacy CPU and GPU key/tie order; CUO_ORDER_CHECK=1.
+// Checks overlapping parts of logical objects against Legacy CPU and GPU key/tie order; CUO_ORDER_CHECK=1.
 // Lifetime: LONG-LIVED; retained rectangle/order invariant, no rendering changes.
 using System;
 using Microsoft.Xna.Framework;
@@ -40,10 +40,9 @@ internal static class OrderLogicalRules
         for (int bi = 0; bi < b.Length; bi++)
         {
             ref readonly var left = ref a[ai]; ref readonly var right = ref b[bi];
-            // Once the logical rectangles overlap, compare the WHOLE units, as the
-            // retained mobile/effect invariant does even if only an upper strip overlaps.
             if (budget-- <= 0) return Result(true);
             visits++;
+            if (!left.Bounds.Intersects(right.Bounds)) continue;
             if (!left.Comparable || !right.Comparable) { incomplete = true; continue; }
             int c = left.CpuDepth.CompareTo(right.CpuDepth);
             if (c == 0) c = left.CpuTie.CompareTo(right.CpuTie);
