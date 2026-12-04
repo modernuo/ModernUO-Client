@@ -15,6 +15,7 @@ internal static class ReplaySettingClassifications
     internal static readonly IReadOnlyDictionary<string, ReplaySettingClassification> Entries =
         new ReadOnlyDictionary<string, ReplaySettingClassification>(new Dictionary<string, ReplaySettingClassification>(StringComparer.Ordinal)
         {
+            ["mobile_frame_cache_128"] = new(nameof(Settings.MobileFrameCache128), false, "Game/Ecs/MobileFrameCache.cs: Retains additional reset caches; selection/emission inputs and results do not change."),
             ["cot_gradient_shader"] = new(nameof(Settings.CotGradientShader), true, "Game/Scenes/GameSceneGpuPrepare.cs:321: Changes GpuWalkReason and which statics enter the object walk."),
             ["replay_schedule"] = new(nameof(Settings.ReplaySchedule), true, "ReplaySession startup enablement only; excluded from the recorded settings inventory."),
             ["settings_version"] = new(nameof(Settings.SettingsVersion), true, "Configuration/Settings.cs:47: Selects migration defaults, including presentation cadence; conservatively binds configuration interpretation."),

@@ -1014,6 +1014,7 @@ namespace ClassicUO
                     Game.WornCache.PoolCount, Game.WornCache.PoolMax, Game.WornCache.PoolMisses, Game.WornCache.PoolDropped,
                     Game.Map.DynamicTileIndex.EntryPool.PooledBytes / 1048576.0, Game.Map.DynamicTileIndex.EntryPool.MaxPooledBytes / 1048576.0,
                     Game.Map.DynamicTileIndex.EntryPool.HighWaterBytes / 1048576.0, Game.Map.DynamicTileIndex.EntryPool.Misses, Game.Map.DynamicTileIndex.EntryPool.Dropped));
+                Game.MobileFrameCache.LogRetention();
                 _sessionAfterReport = true;
             }
 

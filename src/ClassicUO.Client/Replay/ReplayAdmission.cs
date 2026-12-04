@@ -360,6 +360,7 @@ internal static class ReplayAdmission
         Require(string.IsNullOrEmpty(s.OverrideFile),"loose files_override forbidden");
         return new ReplaySetting[]
         {
+            S("mobile_frame_cache_128",s.MobileFrameCache128),
             S("cot_gradient_shader",s.CotGradientShader),
             S("settings_version",s.SettingsVersion),
             S("fps",s.FPS),
