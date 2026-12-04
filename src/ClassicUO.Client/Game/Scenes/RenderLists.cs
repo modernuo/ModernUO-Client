@@ -352,7 +352,7 @@ namespace ClassicUO.Game.Scenes
 #if CUO_DEVTOOLS
             DeviceFixture.BeginLegacy();
             DeviceFixture.BeginLegacyTrace(Time.Ticks, offsetX, offsetY);
-            ClassicUO.OrderDiagnostics.OrderLogicalFrameCheck.ReferenceLists(_statics, _animations, _effects, _transparentObjects, this);
+            if (ClassicUO.OrderDiagnostics.OrderInvariantCheck.On) ClassicUO.OrderDiagnostics.OrderLogicalFrameCheck.ReferenceLists(_statics, _animations, _effects, _transparentObjects, this);
 #endif
             int result = 0;
 #if CUO_DEVTOOLS

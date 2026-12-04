@@ -96,7 +96,7 @@ public class OrderLogicalFixTests
     }
 
     [Fact]
-    public void DisjointPartsCannotCreateParityOrSplitsInsideUnionBounds()
+    public void UnknownDisjointPartDoesNotMakeOverlappingEvidenceIncomplete()
     {
         var a = Part(200); var b = Part(201);
         var invisible = Part(202) with { Bounds = new(0, 0, 10, 10), GpuKey = a.GpuKey, Comparable = false };
@@ -109,6 +109,121 @@ public class OrderLogicalFixTests
         scene.Add(new(6, 1), 1, default, a); scene.Add(new(6, 1), 1, default, invisible);
         scene.Analyze(0, false, 0);
         Assert.Equal(0, scene.Counts[3].IntraPairs);
+    }
+
+    [Fact]
+    public void ComparableDisjointPartCannotCreateInvisibleParityInsideIntersectingUnionBounds()
+    {
+        var a = Part(200); var b = Part(201);
+        var invisible = Part(202) with { Bounds = new(0, 0, 10, 10), GpuKey = a.GpuKey };
+        Assert.True(invisible.Comparable);
+        Assert.True(Rectangle.Union(a.Bounds, invisible.Bounds).Intersects(b.Bounds));
+        Assert.True(OrderLogicalRules.Evaluate([invisible with { Bounds = a.Bounds }], [b], 0, false, 0).Parity);
+        var result = OrderLogicalRules.Evaluate([a, invisible], [b], 0, false, 0);
+        Assert.False(result.Parity);
+        Assert.Equal(OrderVerdict.Uniform, result.Cpu);
+        Assert.Equal(OrderVerdict.Uniform, result.Gpu);
+        Assert.False(result.Incomplete);
+    }
+
+    [Theory]
+    [InlineData(false, false, 1, 0)]
+    [InlineData(true, true, 1, 2)]
+    [InlineData(true, false, 0, 1)]
+    public void PartialSplitProbeTablePreservesWitnessedFailures(bool unknown, bool separate, int complete, int incomplete)
+    {
+        var scene = new OrderLogicalScene();
+        scene.Add(new(6, 1), 2, default, Part(200));
+        scene.Add(new(6, 1), 2, default, Part(202));
+        scene.Add(new(6, 2), 2, default, Part(201));
+        if (unknown) scene.Add(new(6, separate ? 3u : 1u), 2, default, Part(203) with { Comparable = false });
+        scene.Analyze(0, false, 0);
+        var c = scene.Counts[1];
+        Assert.Equal(1, c.SplitCpu); Assert.Equal(1, c.SplitGpu);
+        Assert.Equal(1, c.UnexpectedCpu); Assert.Equal(1, c.UnexpectedGpu);
+        Assert.Equal(complete, c.CompletePairs); Assert.Equal(incomplete, c.Incomplete);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PartialExternalPairPreservesWitnessedParity(bool truncated)
+    {
+        var scene = new OrderLogicalScene();
+        scene.Add(new(6, 1), 2, default, Part(200) with { GpuKey = Part(202).GpuKey });
+        scene.Add(new(6, 2), 2, default, Part(201));
+        if (truncated) scene.MarkIncomplete(new(6, 1));
+        else scene.Add(new(6, 1), 2, default, Part(203) with { Comparable = false });
+        scene.Analyze(0, false, 0);
+        Assert.Equal(1, scene.Counts[1].Parity);
+        Assert.Equal(0, scene.Counts[1].CompletePairs);
+        Assert.Equal(1, scene.Counts[1].Incomplete);
+    }
+
+    [Fact]
+    public void TruncatedUnitPreservesKnownIntraParity()
+    {
+        var scene = new OrderLogicalScene();
+        scene.Add(new(6, 1), 4, default, Part(201, 0) with { GpuSequence = 0 });
+        scene.Add(new(6, 1), 4, default, Part(201, 1) with { GpuSequence = 1 });
+        scene.MarkIncomplete(new(6, 1));
+        scene.Analyze(0, false, 0);
+        Assert.Equal(1, scene.Counts[2].IntraParity);
+        Assert.Equal(0, scene.Counts[2].IntraComplete);
+        Assert.Equal(1, scene.Counts[2].IntraIncomplete);
+    }
+
+    [Fact]
+    public void EndReportsPartialWitnessesInWindowDeltas() => ReplayCpuProbe.Run(
+        typeof(OrderLogicalFixTests), nameof(PartialWindowProbe), ("CUO_ORDER_CHECK", "1"));
+
+    public static void PartialWindowProbe()
+    {
+        using var output = new System.IO.StringWriter();
+        var original = Console.Out;
+        ClassicUO.Utility.Logging.Log.Start(ClassicUO.Utility.Logging.LogTypes.Info);
+        Console.SetOut(output);
+        try
+        {
+            var world = new World();
+            for (int sample = 0; sample < 2; sample++)
+            {
+                Begin(world, []); var scene = Scene;
+                scene.Add(new(6, 1), 2, default, Part(200));
+                scene.Add(new(6, 1), 2, default, Part(202));
+                scene.Add(new(6, 1), 2, default, Part(203) with { GpuKey = Part(200).GpuKey });
+                scene.Add(new(6, 1), 2, default, Part(203) with { Comparable = false });
+                scene.Add(new(6, 2), 2, default, Part(201));
+                scene.Add(new(6, 3), 4, default, Part(201, 0) with { GpuSequence = 0, Bounds = new(300, 300, 30, 30) });
+                scene.Add(new(6, 3), 4, default, Part(201, 1) with { GpuSequence = 1, Bounds = new(300, 300, 30, 30) });
+                scene.MarkIncomplete(new(6, 3));
+                StaticSet("_nextLogicalSummary", 0L);
+                OrderLogicalFrameCheck.End();
+                Assert.Equal(sample + 1, scene.ReportedCounts[1].UnexpectedCpu);
+                Assert.Equal(sample + 1, scene.ReportedCounts[1].UnexpectedGpu);
+                Assert.Equal(sample + 1, scene.ReportedCounts[1].Parity);
+                Assert.Equal(sample + 1, scene.ReportedCounts[2].IntraParity);
+            }
+        }
+        finally
+        {
+            Console.SetOut(original);
+            ClassicUO.Utility.Logging.Log.Stop();
+            OrderLogicalFrameCheck.Abort();
+        }
+        var lines = output.ToString().Split('\n');
+        var external = lines.Where(line => line.Contains("category=MultiTileStatics ")).ToArray();
+        Assert.Equal(2, external.Length);
+        Assert.All(external, line =>
+        {
+            Assert.Contains("window_unexpected_cpu=1 ", line);
+            Assert.Contains("window_unexpected_gpu=1 ", line);
+            Assert.Contains("window_parity=1 ", line);
+            Assert.Contains("window_complete_pairs=0 ", line);
+        });
+        var intra = lines.Where(line => line.Contains("category=ItemStacks ")).ToArray();
+        Assert.Equal(2, intra.Length);
+        Assert.All(intra, line => Assert.Contains("window_intra_parity=1 ", line));
     }
 
     [Fact]

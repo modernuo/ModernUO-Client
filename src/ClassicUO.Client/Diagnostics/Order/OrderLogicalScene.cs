@@ -127,9 +127,10 @@ internal sealed class OrderLogicalScene
                     count.SplitCpu += result.Cpu == OrderVerdict.Split ? 1 : 0;
                     count.SplitGpu += result.Gpu == OrderVerdict.Split ? 1 : 0;
                     count.Allowed += result.Allowed ? 1 : 0;
-                    count.UnexpectedCpu += result.Cpu == OrderVerdict.Split && !result.Allowed && !result.Incomplete ? 1 : 0;
-                    count.UnexpectedGpu += result.Gpu == OrderVerdict.Split && !result.Allowed && !result.Incomplete ? 1 : 0;
-                    count.Parity += result.Parity && !result.Incomplete ? 1 : 0;
+                    // Missing coverage cannot undo a failure witnessed by comparable parts.
+                    count.UnexpectedCpu += result.Cpu == OrderVerdict.Split && !result.Allowed ? 1 : 0;
+                    count.UnexpectedGpu += result.Gpu == OrderVerdict.Split && !result.Allowed ? 1 : 0;
+                    count.Parity += result.Parity ? 1 : 0;
                     count.Incomplete += result.Incomplete ? 1 : 0;
                 }
                 if (FlagCategories == 0 && (result.Cpu == OrderVerdict.Split || result.Gpu == OrderVerdict.Split || result.Parity || result.Incomplete))
@@ -161,7 +162,7 @@ internal sealed class OrderLogicalScene
             count.IntraPairs++;
             count.IntraComplete += incomplete ? 0 : 1;
             count.IntraIncomplete += incomplete ? 1 : 0;
-            count.IntraParity += !incomplete && result.Parity ? 1 : 0;
+            count.IntraParity += result.Parity ? 1 : 0;
             if (incomplete) IncompletePairs++;
             if (FlagCategories == 0 && (result.Parity || incomplete))
             {

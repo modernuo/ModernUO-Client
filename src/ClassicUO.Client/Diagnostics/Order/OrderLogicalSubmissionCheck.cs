@@ -3,6 +3,7 @@
 // Lifetime: LONG-LIVED; snapshots are read-only and capped, never manufacture an opposite-renderer answer.
 using System;
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using ClassicUO.Game;
 using ClassicUO.Game.Data;
 using ClassicUO.Game.Managers;
@@ -16,7 +17,14 @@ namespace ClassicUO.OrderDiagnostics;
 internal static partial class OrderLogicalFrameCheck
 {
     [Conditional("CUO_DEVTOOLS")]
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static void ReadyGpu(int captured, bool presentable)
+    {
+        if (OrderInvariantCheck.On) ReadyGpuCold(captured, presentable);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void ReadyGpuCold(int captured, bool presentable)
     {
         if (!_active) return;
         _state.Captured = captured; _state.Presentable = presentable;
@@ -28,7 +36,14 @@ internal static partial class OrderLogicalFrameCheck
     }
 
     [Conditional("CUO_DEVTOOLS")]
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static void GpuWithoutReceipt()
+    {
+        if (OrderInvariantCheck.On) GpuWithoutReceiptCold();
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void GpuWithoutReceiptCold()
     {
         if (_active && _state.Gpu != null) End(false);
     }
@@ -67,7 +82,14 @@ internal static partial class OrderLogicalFrameCheck
     }
 
     [Conditional("CUO_DEVTOOLS")]
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static void EffectReference(bool gpu, Rectangle bounds, EffectOrderResult actual, EffectOrderResult opposite, bool lightning)
+    {
+        if (OrderInvariantCheck.On) EffectReferenceCold(gpu, bounds, actual, opposite, lightning);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void EffectReferenceCold(bool gpu, Rectangle bounds, EffectOrderResult actual, EffectOrderResult opposite, bool lightning)
     {
         if (!_active) return;
         _state.EffectValid = !lightning;
@@ -80,7 +102,14 @@ internal static partial class OrderLogicalFrameCheck
     }
 
     [Conditional("CUO_DEVTOOLS")]
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static void GpuEffect(GameEffect effect, ReadOnlySpan<SpriteInstance> instances, int source, bool probe)
+    {
+        if (OrderInvariantCheck.On) GpuEffectCold(effect, instances, source, probe);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void GpuEffectCold(GameEffect effect, ReadOnlySpan<SpriteInstance> instances, int source, bool probe)
     {
         if (!_active || _state.Gpu == null || probe) return;
         if (instances.IsEmpty || !_state.EffectValid) { Miss(OrderMissing.Effect); return; }
@@ -96,7 +125,14 @@ internal static partial class OrderLogicalFrameCheck
     }
 
     [Conditional("CUO_DEVTOOLS")]
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static void GpuUnsupported(bool probe = false)
+    {
+        if (OrderInvariantCheck.On) GpuUnsupportedCold(probe);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void GpuUnsupportedCold(bool probe = false)
     {
         if (_active && !probe) Miss(OrderMissing.Unsupported);
     }

@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using ClassicUO.Configuration;
 using ClassicUO.Game;
 using ClassicUO.Game.GameObjects;
@@ -54,9 +55,15 @@ internal static partial class OrderLogicalFrameCheck
     private static int _logicalDetails, _chunkCursor;
 
     [Conditional("CUO_DEVTOOLS")]
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static void Begin(World world, List<Chunk> chunks, int offX, int offY, WorldRenderer gpu, uint camera, bool land, int maxZ, int maxGroundZ, bool noRoofs)
     {
-        if (!OrderInvariantCheck.On) return;
+        if (OrderInvariantCheck.On) BeginCold(world, chunks, offX, offY, gpu, camera, land, maxZ, maxGroundZ, noRoofs);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void BeginCold(World world, List<Chunk> chunks, int offX, int offY, WorldRenderer gpu, uint camera, bool land, int maxZ, int maxGroundZ, bool noRoofs)
+    {
         Abort();
         long now = Environment.TickCount64;
         if (now < _nextSample) { _skippedFrames++; return; }
@@ -82,7 +89,15 @@ internal static partial class OrderLogicalFrameCheck
     }
 
     [Conditional("CUO_DEVTOOLS")]
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static void ReferenceLists(List<GameObject> statics, List<GameObject> animations,
+        List<GameObject> effects, List<GameObject> transparent, RenderLists owner = null)
+    {
+        if (OrderInvariantCheck.On) ReferenceListsCold(statics, animations, effects, transparent, owner);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void ReferenceListsCold(List<GameObject> statics, List<GameObject> animations,
         List<GameObject> effects, List<GameObject> transparent, RenderLists owner = null)
     {
         if (!_active) return;
@@ -149,7 +164,14 @@ internal static partial class OrderLogicalFrameCheck
     private static OrderObjectInfo Info(GameObject obj) => new(obj is Entity e ? e.Serial : 0, obj.Graphic, obj.X, obj.Y, obj.Z);
 
     [Conditional("CUO_DEVTOOLS")]
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static void GpuObject(GameObject obj, ReadOnlySpan<SpriteInstance> instances, int offX, int offY, bool probe, int source = -1, float baseDepth = float.NaN)
+    {
+        if (OrderInvariantCheck.On) GpuObjectCold(obj, instances, offX, offY, probe, source, baseDepth);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void GpuObjectCold(GameObject obj, ReadOnlySpan<SpriteInstance> instances, int offX, int offY, bool probe, int source = -1, float baseDepth = float.NaN)
     {
         if (!_active || _state.Gpu == null || probe) return;
         if (obj is Item { Serial: 0 }) { Miss(OrderMissing.Preview); return; }
@@ -169,7 +191,14 @@ internal static partial class OrderLogicalFrameCheck
     }
 
     [Conditional("CUO_DEVTOOLS")]
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static void End(bool submitted = true, int captured = 0)
+    {
+        if (OrderInvariantCheck.On) EndCold(submitted, captured);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void EndCold(bool submitted = true, int captured = 0)
     {
         if (!_active) return;
         var s = _state;
@@ -233,7 +262,14 @@ internal static partial class OrderLogicalFrameCheck
     }
 
     [Conditional("CUO_DEVTOOLS")]
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static void Abort()
+    {
+        if (OrderInvariantCheck.On) AbortCold();
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void AbortCold()
     {
         _active = false;
         if (_state == null) return;

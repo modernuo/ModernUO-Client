@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using ClassicUO.Configuration;
 using ClassicUO.Game;
 using ClassicUO.Game.GameObjects;
@@ -121,10 +122,12 @@ public class OrderLogicalIdentityTests
         }
     }
 
-    [Fact]
-    public void DisabledHooksAllocateNothingAndDoNotTouchTheirArguments() => ReplayCpuProbe.Run(
-        typeof(OrderLogicalIdentityTests), nameof(OffProbe), ("CUO_ORDER_CHECK", "0"),
-        ("CUO_EFFECT_MOBILE_CHECK", "0"), ("CUO_EFFECT_SPLIT_DETECT", "0"));
+    [Theory]
+    [InlineData(null)]
+    [InlineData("0")]
+    public void DisabledHooksAllocateNothingAndDoNotTouchTheirArguments(string control) => ReplayCpuProbe.Run(
+        typeof(OrderLogicalIdentityTests), nameof(OffProbe), ("CUO_ORDER_CHECK", control),
+        ("CUO_EFFECT_MOBILE_CHECK", control), ("CUO_EFFECT_SPLIT_DETECT", control));
 
     public static void OffProbe()
     {
@@ -135,6 +138,7 @@ public class OrderLogicalIdentityTests
         Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
     }
 
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private static void OffCalls()
     {
         OrderLogicalFrameCheck.Begin(null, null, 0, 0, null, 0, false, 0, 0, false);
@@ -145,6 +149,11 @@ public class OrderLogicalIdentityTests
         OrderLogicalFrameCheck.LegacyUnsupported();
         OrderLogicalFrameCheck.EnterLegacy(null, null);
         OrderLogicalFrameCheck.ExitLegacy(null);
+        OrderLogicalFrameCheck.ReadyGpu(0, false);
+        OrderLogicalFrameCheck.GpuWithoutReceipt();
+        OrderLogicalFrameCheck.EffectReference(false, default, default, default, false);
+        OrderLogicalFrameCheck.GpuEffect(null, default, 0, false);
+        OrderLogicalFrameCheck.GpuUnsupported();
         OrderLogicalFrameCheck.End();
         OrderLogicalFrameCheck.Abort();
     }

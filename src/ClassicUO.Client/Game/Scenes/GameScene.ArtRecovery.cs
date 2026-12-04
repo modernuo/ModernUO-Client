@@ -119,7 +119,7 @@ internal partial class GameScene
         _renderLists.Clear();
         EffectMobileFrame.End();
 #if CUO_DEVTOOLS
-        ClassicUO.OrderDiagnostics.OrderLogicalFrameCheck.Abort();
+        if (ClassicUO.OrderDiagnostics.OrderInvariantCheck.On) ClassicUO.OrderDiagnostics.OrderLogicalFrameCheck.Abort();
 #endif
         _legacyItemRuns.Clear();
         _legacyGeneration++;

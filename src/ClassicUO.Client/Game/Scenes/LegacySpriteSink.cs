@@ -67,14 +67,14 @@ namespace ClassicUO.Game.Scenes
         internal static bool Draw<TSubmission>(UltimaBatcher2D batcher, GameObject obj, float depth) where TSubmission : struct
         {
 #if CUO_DEVTOOLS
-            ClassicUO.OrderDiagnostics.OrderLogicalFrameCheck.EnterLegacy(batcher, obj);
+            if (ClassicUO.OrderDiagnostics.OrderInvariantCheck.On) ClassicUO.OrderDiagnostics.OrderLogicalFrameCheck.EnterLegacy(batcher, obj);
 #endif
             // items first: most of the list, and Item is sealed (one type compare)
             if (obj is Item)
             {
                 bool itemDrawn = DrawItem(batcher, Unsafe.As<Item>(obj), depth);
 #if CUO_DEVTOOLS
-                ClassicUO.OrderDiagnostics.OrderLogicalFrameCheck.ExitLegacy(batcher);
+                if (ClassicUO.OrderDiagnostics.OrderInvariantCheck.On) ClassicUO.OrderDiagnostics.OrderLogicalFrameCheck.ExitLegacy(batcher);
 #endif
                 return itemDrawn;
             }
@@ -83,7 +83,7 @@ namespace ClassicUO.Game.Scenes
             {
                 bool mobileDrawn = DrawMobileOrSkip<TSubmission>(batcher, Unsafe.As<Mobile>(obj), depth);
 #if CUO_DEVTOOLS
-                ClassicUO.OrderDiagnostics.OrderLogicalFrameCheck.ExitLegacy(batcher);
+                if (ClassicUO.OrderDiagnostics.OrderInvariantCheck.On) ClassicUO.OrderDiagnostics.OrderLogicalFrameCheck.ExitLegacy(batcher);
 #endif
                 return mobileDrawn;
             }
@@ -93,7 +93,7 @@ namespace ClassicUO.Game.Scenes
             {
                 bool effectDrawn = EffectSpriteSink.DrawLegacy<TSubmission>(batcher, Unsafe.As<GameEffect>(obj), depth);
 #if CUO_DEVTOOLS
-                ClassicUO.OrderDiagnostics.OrderLogicalFrameCheck.ExitLegacy(batcher);
+                if (ClassicUO.OrderDiagnostics.OrderInvariantCheck.On) ClassicUO.OrderDiagnostics.OrderLogicalFrameCheck.ExitLegacy(batcher);
 #endif
                 return effectDrawn;
             }
@@ -102,7 +102,7 @@ namespace ClassicUO.Game.Scenes
             {
                 bool viewDrawn = obj.Draw(batcher, obj.RealScreenPosition.X, obj.RealScreenPosition.Y, depth);
 #if CUO_DEVTOOLS
-                ClassicUO.OrderDiagnostics.OrderLogicalFrameCheck.ExitLegacy(batcher);
+                if (ClassicUO.OrderDiagnostics.OrderInvariantCheck.On) ClassicUO.OrderDiagnostics.OrderLogicalFrameCheck.ExitLegacy(batcher);
 #endif
                 return viewDrawn;
             }
@@ -113,7 +113,7 @@ namespace ClassicUO.Game.Scenes
             batcher.EndGeo();
 
 #if CUO_DEVTOOLS
-            ClassicUO.OrderDiagnostics.OrderLogicalFrameCheck.ExitLegacy(batcher);
+            if (ClassicUO.OrderDiagnostics.OrderInvariantCheck.On) ClassicUO.OrderDiagnostics.OrderLogicalFrameCheck.ExitLegacy(batcher);
 #endif
             return drawn;
         }

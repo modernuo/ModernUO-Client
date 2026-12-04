@@ -42,7 +42,7 @@ namespace ClassicUO.Game.GameObjects
         internal bool DrawParts(UltimaBatcher2D batcher, int posX, int posY, float depth, bool drawShadow, bool drawSprite)
         {
 #if CUO_DEVTOOLS
-            ClassicUO.OrderDiagnostics.OrderLogicalFrameCheck.EnterLegacy(batcher, this);
+            if (ClassicUO.OrderDiagnostics.OrderInvariantCheck.On) ClassicUO.OrderDiagnostics.OrderLogicalFrameCheck.EnterLegacy(batcher, this);
 #endif
             if (Map.MapObjectRecycler.Check && InRecycler)
             {
@@ -52,7 +52,7 @@ namespace ClassicUO.Game.GameObjects
             if (!AllowedToDraw || IsDestroyed)
             {
 #if CUO_DEVTOOLS
-                ClassicUO.OrderDiagnostics.OrderLogicalFrameCheck.ExitLegacy(batcher);
+                if (ClassicUO.OrderDiagnostics.OrderInvariantCheck.On) ClassicUO.OrderDiagnostics.OrderLogicalFrameCheck.ExitLegacy(batcher);
 #endif
                 return false;
             }
@@ -90,7 +90,7 @@ namespace ClassicUO.Game.GameObjects
             );
 
 #if CUO_DEVTOOLS
-            ClassicUO.OrderDiagnostics.OrderLogicalFrameCheck.ExitLegacy(batcher);
+            if (ClassicUO.OrderDiagnostics.OrderInvariantCheck.On) ClassicUO.OrderDiagnostics.OrderLogicalFrameCheck.ExitLegacy(batcher);
 #endif
             return true;
         }

@@ -18,7 +18,14 @@ internal static partial class OrderLogicalFrameCheck
     internal static bool IsOpaque(Vector3 hue) => hue.Z == 1 && (int)hue.Y != ShaderHueTranslator.SHADER_SPECTRAL;
 
     [Conditional("CUO_DEVTOOLS")]
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static void LegacyUnsupported()
+    {
+        if (OrderInvariantCheck.On) LegacyUnsupportedCold();
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void LegacyUnsupportedCold()
     {
         if (_active && _state.Gpu == null) Miss(OrderMissing.Unsupported);
     }
@@ -26,7 +33,13 @@ internal static partial class OrderLogicalFrameCheck
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static void EnterLegacy(UltimaBatcher2D batcher, GameObject obj)
     {
-        if (!OrderInvariantCheck.On || !_active || _state.Gpu != null) return;
+        if (OrderInvariantCheck.On) EnterLegacyCold(batcher, obj);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void EnterLegacyCold(UltimaBatcher2D batcher, GameObject obj)
+    {
+        if (!_active || _state.Gpu != null) return;
         var capture = _state.Capture;
         if (ReferenceEquals(batcher.Capture, capture)) { capture.Nesting++; return; }
         if (capture.Object != null) { Miss(OrderMissing.Capture); return; }
@@ -41,7 +54,13 @@ internal static partial class OrderLogicalFrameCheck
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static void ExitLegacy(UltimaBatcher2D batcher)
     {
-        if (!OrderInvariantCheck.On || !_active || batcher == null || !ReferenceEquals(batcher.Capture, _state.Capture)) return;
+        if (OrderInvariantCheck.On) ExitLegacyCold(batcher);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void ExitLegacyCold(UltimaBatcher2D batcher)
+    {
+        if (!_active || batcher == null || !ReferenceEquals(batcher.Capture, _state.Capture)) return;
         if (--_state.Capture.Nesting != 0) return;
         RestoreCapture();
     }
@@ -83,7 +102,14 @@ internal static partial class OrderLogicalFrameCheck
     }
 
     [Conditional("CUO_DEVTOOLS")]
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static void LegacyResident(LegacyItemCache cache, int index, int offX, int offY)
+    {
+        if (OrderInvariantCheck.On) LegacyResidentCold(cache, index, offX, offY);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void LegacyResidentCold(LegacyItemCache cache, int index, int offX, int offY)
     {
         if (!_active || _state.Gpu != null) return;
         ref readonly var entry = ref cache.Entries[index];
@@ -97,7 +123,14 @@ internal static partial class OrderLogicalFrameCheck
     }
 
     [Conditional("CUO_DEVTOOLS")]
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static void GpuCachedItems(GpuItemCache cache, int start, int end, int offX, int offY, bool probe, int source = -1)
+    {
+        if (OrderInvariantCheck.On) GpuCachedItemsCold(cache, start, end, offX, offY, probe, source);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void GpuCachedItemsCold(GpuItemCache cache, int start, int end, int offX, int offY, bool probe, int source = -1)
     {
         if (!_active || _state.Gpu == null || probe) return;
         for (int i = start; i < end; i++)

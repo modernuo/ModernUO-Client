@@ -506,7 +506,7 @@ namespace ClassicUO.Game.Scenes
             int CaptureObjects()
             {
 #if CUO_DEVTOOLS
-                ClassicUO.OrderDiagnostics.OrderLogicalFrameCheck.Begin(_world, _visibleChunks, _offset.X, _offset.Y, gpu.World, EffectOrderCameraKey(target.Width, target.Height), requested, _maxZ, _maxGroundZ, _noDrawRoofs);
+                if (ClassicUO.OrderDiagnostics.OrderInvariantCheck.On) ClassicUO.OrderDiagnostics.OrderLogicalFrameCheck.Begin(_world, _visibleChunks, _offset.X, _offset.Y, gpu.World, EffectOrderCameraKey(target.Width, target.Height), requested, _maxZ, _maxGroundZ, _noDrawRoofs);
 #endif
                 _renderLists.BuildTieReference();
                 // dynamic sprites, in the legacy draw order: meshed multis, statics drawn by their view, then the lists
@@ -599,7 +599,7 @@ namespace ClassicUO.Game.Scenes
             var gpuCam = GetGpuCamera(target);
 #if CUO_DEVTOOLS
             CotGradientCheckHooks.Begin(this, gpu, matrix, gpuCam, hold || overlay == RecordingResult.Aborted);
-            ClassicUO.OrderDiagnostics.OrderLogicalFrameCheck.ReadyGpu(gpu.DynamicInstances.Length, !hold && overlay != RecordingResult.Aborted);
+            if (ClassicUO.OrderDiagnostics.OrderInvariantCheck.On) ClassicUO.OrderDiagnostics.OrderLogicalFrameCheck.ReadyGpu(gpu.DynamicInstances.Length, !hold && overlay != RecordingResult.Aborted);
 #endif
             bool rendered;
             try { rendered = gpu.Render<TSubmission>(target, gpuCam, requested, hold || overlay == RecordingResult.Aborted); }
@@ -607,7 +607,7 @@ namespace ClassicUO.Game.Scenes
             {
 #if CUO_DEVTOOLS
                 CotGradientCheckHooks.End(gpu);
-                ClassicUO.OrderDiagnostics.OrderLogicalFrameCheck.GpuWithoutReceipt();
+                if (ClassicUO.OrderDiagnostics.OrderInvariantCheck.On) ClassicUO.OrderDiagnostics.OrderLogicalFrameCheck.GpuWithoutReceipt();
 #endif
             }
             hold |= gpu.TieFrameRejected;

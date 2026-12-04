@@ -2076,7 +2076,7 @@ namespace ClassicUO.Game.Scenes
             }
 
 #if CUO_DEVTOOLS
-            ClassicUO.OrderDiagnostics.OrderLogicalFrameCheck.Begin(_world, _visibleChunks, _offset.X, _offset.Y, null, EffectOrderCameraKey(batcher.GraphicsDevice.Viewport.Width, batcher.GraphicsDevice.Viewport.Height), requested, _maxZ, _maxGroundZ, _noDrawRoofs);
+            if (ClassicUO.OrderDiagnostics.OrderInvariantCheck.On) ClassicUO.OrderDiagnostics.OrderLogicalFrameCheck.Begin(_world, _visibleChunks, _offset.X, _offset.Y, null, EffectOrderCameraKey(batcher.GraphicsDevice.Viewport.Width, batcher.GraphicsDevice.Viewport.Height), requested, _maxZ, _maxGroundZ, _noDrawRoofs);
 #endif
             if (EffectMobileFrame.Needed)
                 _renderLists.PrepareEffectMobileOrder(_visibleChunks, _maxGroundZ, _offset.X, _offset.Y, null,
@@ -2102,7 +2102,7 @@ namespace ClassicUO.Game.Scenes
             )
             {
 #if CUO_DEVTOOLS
-                ClassicUO.OrderDiagnostics.OrderLogicalFrameCheck.LegacyUnsupported();
+                if (ClassicUO.OrderDiagnostics.OrderInvariantCheck.On) ClassicUO.OrderDiagnostics.OrderLogicalFrameCheck.LegacyUnsupported();
 #endif
                 if (typeof(TSubmission) == typeof(Uo.Render.LandSubmission)) LegacySpriteSink.DrawPreviewLand(batcher, _multi, _multi.CalculateDepthZ());
 #if CUO_DEVTOOLS
@@ -2111,7 +2111,7 @@ namespace ClassicUO.Game.Scenes
                 else LegacySpriteSink.DrawPreview(batcher, _multi, _multi.CalculateDepthZ());
             }
 #if CUO_DEVTOOLS
-            ClassicUO.OrderDiagnostics.OrderLogicalFrameCheck.End();
+            if (ClassicUO.OrderDiagnostics.OrderInvariantCheck.On) ClassicUO.OrderDiagnostics.OrderLogicalFrameCheck.End();
 #endif
 
             void DrawTail()
