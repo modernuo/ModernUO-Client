@@ -86,8 +86,11 @@ namespace ClassicUO
                 Environment.SetEnvironmentVariable("SDL_GPU_DRIVER", "vulkan");
             }
 
-            Log.Trace($"[renderer] world_renderer {mode.ToString().ToLowerInvariant()} ({_source}); FNA3D driver {(userDriver ?? _pre.Fna3dDriver ?? "default order")}" +
-                (_pre.Probed ? $"; SDL_GPU vulkan probe: {(_pre.GpuCandidate ? "ok" : _pre.Reason)}" : ""));
+            if (Log.IsEnabled(LogTypes.Trace))
+            {
+                Log.Trace($"[renderer] world_renderer {mode.ToString().ToLowerInvariant()} ({_source}); FNA3D driver {(userDriver ?? _pre.Fna3dDriver ?? "default order")}" +
+                    (_pre.Probed ? $"; SDL_GPU vulkan probe: {(_pre.GpuCandidate ? "ok" : _pre.Reason)}" : ""));
+            }
         }
 
         /// <summary>Decides Gpu or Legacy for the session and logs it. With Gpu, <paramref name="createWorld"/> has created the

@@ -461,7 +461,7 @@ namespace ClassicUO.UnitTests.Ecs
             // ReadCacheMemory's layout-based figures: a WornCache object, and its items array
             // published to a static so optimized JIT cannot elide or stack-allocate the non-escaping objects
             WornCache c = null;
-            long instanceBytes = AllocationAssert.AtMost(80, () =>
+            long instanceBytes = AllocationAssert.AtMost(88, () =>
             {
                 c = new WornCache();
                 _escapedCache = c;
@@ -470,7 +470,7 @@ namespace ClassicUO.UnitTests.Ecs
                 () => c.Items = new Item[WornLayers.COUNT]);
             _escapedCache = null;
 
-            instanceBytes.Should().Be(80, "T3b: + the LayerDecision reference");
+            instanceBytes.Should().Be(88, "includes the separate spare array reference");
             arrayBytes.Should().Be(24 + 8 * WornLayers.COUNT);
         }
 

@@ -8,6 +8,8 @@ namespace ClassicUO.Utility.Logging
     {
         private static Logger _logger;
 
+        public static bool IsEnabled(LogTypes type) => _logger?.IsEnabled(type) == true;
+
         public static void Start(LogTypes logTypes, LogFile logFile = null)
         {
             _logger = _logger ?? new Logger
@@ -50,6 +52,15 @@ namespace ClassicUO.Utility.Logging
         public static void Trace(string text)
         {
             _logger?.Message(LogTypes.Trace, text);
+        }
+
+        public static void Trace(ref TraceMessageHandler message)
+        {
+            if (message.Enabled)
+            {
+                string text = message.ToStringAndClear();
+                _logger?.Message(LogTypes.Trace, text);
+            }
         }
 
         public static void Warn(string text)
