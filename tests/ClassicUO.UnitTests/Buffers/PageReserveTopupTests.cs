@@ -1,4 +1,6 @@
 using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
 using ClassicUO.Configuration;
 using ClassicUO.Game;
 using ClassicUO.UnitTests.TestSupport;
@@ -10,6 +12,87 @@ namespace ClassicUO.UnitTests.Buffers;
 [Collection(nameof(LargeBufferPoolCollection))]
 public class PageReserveTopupTests
 {
+    [Theory]
+    [InlineData(0)] // A concurrent return reaches the target before the count cap.
+    [InlineData(1)] // The byte cap is disabled during allocation.
+    [InlineData(2)] // The count cap is disabled during allocation.
+    [InlineData(3)] // A rent stays outstanding while prefill is admitted.
+    [InlineData(4)] // A different-sized return fills the byte cap before the target.
+    public async Task Prefill_Allows_Concurrent_Rent_And_Rechecks_Reserve(int mode)
+    {
+        LargeBufferPool.ResetForTesting();
+        using var releaseAllocation = new ManualResetEventSlim();
+        var allocationStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task<int> prefill = null;
+        Task concurrent = null;
+        byte[] borrowed = null;
+        byte[] returned = null;
+        try
+        {
+            LargeBufferPool.SetCaps(LargeUse.Page, 2 << 20, 2);
+            prefill = Task.Run(() => LargeBufferPool.Prefill<byte>(1 << 20, mode == 4 ? 2 : 1, LargeUse.Page, length =>
+            {
+                byte[] fresh = GC.AllocateUninitializedArray<byte>(length);
+                allocationStarted.SetResult();
+                if (!releaseAllocation.Wait(TimeSpan.FromSeconds(30)))
+                    throw new TimeoutException("Prefill allocation was not released.");
+                return fresh;
+            }));
+            await allocationStarted.Task.WaitAsync(TimeSpan.FromSeconds(30));
+            concurrent = Task.Run(() =>
+            {
+                borrowed = LargeBufferPool.Rent<byte>(mode == 4 ? 2 << 20 : 1 << 20, LargeUse.Page);
+                if (mode != 3)
+                {
+                    returned = borrowed;
+                    LargeBufferPool.Return(borrowed, LargeUse.Page);
+                    borrowed = null;
+                }
+                if (mode == 1) LargeBufferPool.SetCaps(LargeUse.Page, 0, 2);
+                if (mode == 2) LargeBufferPool.SetCaps(LargeUse.Page, 2 << 20, 0);
+            });
+            // Must finish while the allocator is paused, independently of allocation speed.
+            await concurrent.WaitAsync(TimeSpan.FromSeconds(30));
+            var before = LargeBufferPool.StatsOf(LargeUse.Page);
+            releaseAllocation.Set();
+            Assert.Equal(mode == 3 ? 1 : 0, await prefill.WaitAsync(TimeSpan.FromSeconds(30)));
+            var after = LargeBufferPool.StatsOf(LargeUse.Page);
+            Assert.Equal(mode == 3 ? 1 : 0, LargeBufferPool.Prefilled);
+            Assert.Equal(before.Rents, after.Rents);
+            Assert.Equal(before.Misses, after.Misses);
+            Assert.Equal(1, LargeBufferPool.Rents);
+            Assert.Equal(1, LargeBufferPool.Misses);
+            Assert.Equal(before.OutCount, after.OutCount);
+            Assert.Equal(before.OutBytes, after.OutBytes);
+            Assert.Equal(before.OutBytes, LargeBufferPool.OutstandingBytes);
+            Assert.Equal(mode == 4 ? 3L << 20 : 2L << 20, after.AllocatedBytes);
+            Assert.Equal(after.AllocatedBytes, LargeBufferPool.AllocatedBytes);
+            Assert.Equal(before.Evicted, after.Evicted);
+            Assert.Equal(mode == 3 ? 0 : 1, after.Dropped - before.Dropped);
+            Assert.Equal(before.FreeCount + (mode == 3 ? 1 : 0), after.FreeCount);
+            Assert.Equal(before.FreeBytes + (mode == 3 ? 1L << 20 : 0), after.FreeBytes);
+            if (mode == 0 || mode == 4)
+            {
+                borrowed = LargeBufferPool.Rent<byte>(returned.Length, LargeUse.Page);
+                Assert.Same(returned, borrowed);
+            }
+        }
+        finally
+        {
+            releaseAllocation.Set();
+            try
+            {
+                if (concurrent != null) await concurrent.WaitAsync(TimeSpan.FromSeconds(30));
+                if (prefill != null) await prefill.WaitAsync(TimeSpan.FromSeconds(30));
+            }
+            finally
+            {
+                if (borrowed != null) LargeBufferPool.Return(borrowed, LargeUse.Page);
+                LargeBufferPool.ResetForTesting();
+            }
+        }
+    }
+
     [Fact]
     public void Prefill_Does_Not_Count_As_Demand_And_Balances_Accounting()
     {

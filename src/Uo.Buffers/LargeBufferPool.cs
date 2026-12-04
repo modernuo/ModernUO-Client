@@ -252,9 +252,9 @@ public static class LargeBufferPool
         return Allocate<T>(length, elem, u);
     }
 
-    private static T[] Allocate<T>(int length, int elem, int u)
+    private static T[] Allocate<T>(int length, int elem, int u, Func<int, T[]> allocate = null)
     {
-        T[] fresh = GC.AllocateUninitializedArray<T>(length);
+        T[] fresh = allocate is null ? GC.AllocateUninitializedArray<T>(length) : allocate(length);
 
         lock (_lock)
         {
@@ -272,6 +272,9 @@ public static class LargeBufferPool
     /// <summary>Fills unused reserve space with this size class, without evicting existing free buffers or changing caps.
     /// The target counts all free buffers of the use, including other sizes/types. Returns the number added.</summary>
     public static int Prefill<T>(int minimumLength, int targetCount, LargeUse use)
+        => Prefill<T>(minimumLength, targetCount, use, null);
+
+    internal static int Prefill<T>(int minimumLength, int targetCount, LargeUse use, Func<int, T[]> allocate)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(minimumLength);
         ArgumentOutOfRangeException.ThrowIfNegative(targetCount);
@@ -286,26 +289,40 @@ public static class LargeBufferPool
         // Return requires a whole size class; do not allocate an array that cannot be retained.
         if ((long)length * elem != bytes) return 0;
 
-        lock (_lock)
+        int added = 0;
+        int index = u * SlotsPerUse + slot * ClassCount + cls;
+        // Concurrent renters may drain the reserve; keep a top-up's work bounded even then.
+        while (added < Math.Min(targetCount, MaxPerClass))
         {
-            int added = 0;
-            int index = u * SlotsPerUse + slot * ClassCount + cls;
-            while (_useFreeCount[u] < Math.Min(targetCount, _capCount[u]) &&
-                bytes <= _capBytes[u] - _useFreeBytes[u] && _count[index] < MaxPerClass)
+            lock (_lock)
             {
-                // Hold the cap check and return under the same lock: prefill never evicts a concurrent return.
-                T[] fresh = Allocate<T>(length, elem, u);
-                Return(fresh, use);
+                if (!CanPrefillLocked(u, index, bytes, targetCount)) break;
+            }
+
+            T[] fresh = Allocate<T>(length, elem, u, allocate);
+            lock (_lock)
+            {
+                // A return, another prefill or a cap change may have filled the reserve during allocation.
+                bool retain = CanPrefillLocked(u, index, bytes, targetCount);
+                Return(fresh, use, retain);
+                if (!retain) break;
                 Prefilled++;
                 added++;
             }
-
-            return added;
         }
+
+        return added;
     }
+
+    private static bool CanPrefillLocked(int u, int index, long bytes, int targetCount)
+        => _useFreeCount[u] < Math.Min(targetCount, _capCount[u]) &&
+            bytes <= _capBytes[u] - _useFreeBytes[u] && _count[index] < MaxPerClass;
 
     /// <summary>Returns a rented array into the free buffers of <paramref name="use"/> (the use it was rented for).</summary>
     public static void Return<T>(T[] array, LargeUse use = LargeUse.General)
+        => Return(array, use, true);
+
+    private static void Return<T>(T[] array, LargeUse use, bool retain)
     {
         if (array is null)
         {
@@ -328,7 +345,7 @@ public static class LargeBufferPool
             _useOutBytes[u] -= bytes;
             _useOutCount[u]--;
 
-            if (cls < 0 || slot < 0 || ClassBytes(cls) != bytes || bytes > _capBytes[u] || _capCount[u] == 0)
+            if (!retain || cls < 0 || slot < 0 || ClassBytes(cls) != bytes || bytes > _capBytes[u] || _capCount[u] == 0)
             {
                 Dropped++;
                 _useDropped[u]++;
