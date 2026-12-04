@@ -71,6 +71,7 @@ namespace ClassicUO.Game.Map
             long before = GC.GetAllocatedBytesForCurrentThread();
             int chunks = Chunk.Prefill(world, Chunks, StaticsMeshCapacity);
             world.MapRecycler.Prefill(world, Chunks * MapObjectRecycler.MaxLands / Constants.PREDICTABLE_CHUNKS, Chunks * StaticsPerChunk, Time.Ticks);
+            LargePoolCaps.TopUpPageReserve();
             double ms = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
 
             Log.Info(string.Format(CultureInfo.InvariantCulture, "[warmup] pools filled in {0:0.0} ms: {1} chunks (statics mesh {2}), {3} lands, {4} statics, {5:0.0} MB",

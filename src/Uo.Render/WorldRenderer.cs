@@ -1174,7 +1174,8 @@ public sealed unsafe partial class WorldRenderer : IDisposable
     /// <summary>Growth steps so far, all arrays (a host logs when it changes).</summary>
     public int GrowthEvents => Pages.Growth.Count + (AnimPages?.Growth.Count ?? 0) + Renderer.InstanceGrowth.Count;
 
-    /// <summary>One line: the arrays' sizes and growth steps (count, last/max/total main-thread ms).</summary>
+    /// <summary>One line: the arrays' sizes and growth steps (count, last/max/total main-thread ms).
+    /// Allocates diagnostic text; the host checks its log level before calling.</summary>
     public string GrowthSummary()
     {
         static string One(string name, int size, int max, in GrowthStats g)

@@ -723,7 +723,7 @@ namespace ClassicUO
                 _lastEnd = now;
                 _count = 0;
                 _allocThread = GC.GetAllocatedBytesForCurrentThread();
-                _allocTotalStart = GC.GetTotalAllocatedBytes();
+                _allocTotalStart = GC.GetTotalAllocatedBytes(precise: true);
                 _allocSelfWindow = 0;
                 _gc0 = GC.CollectionCount(0);
                 _gcSeen = _gc0; // the [gc] lines and the window's gc counts start at the same frame
@@ -1014,6 +1014,7 @@ namespace ClassicUO
                     Game.WornCache.PoolCount, Game.WornCache.PoolMax, Game.WornCache.PoolMisses, Game.WornCache.PoolDropped,
                     Game.Map.DynamicTileIndex.EntryPool.PooledBytes / 1048576.0, Game.Map.DynamicTileIndex.EntryPool.MaxPooledBytes / 1048576.0,
                     Game.Map.DynamicTileIndex.EntryPool.HighWaterBytes / 1048576.0, Game.Map.DynamicTileIndex.EntryPool.Misses, Game.Map.DynamicTileIndex.EntryPool.Dropped));
+                Game.MobileFrameCache.LogRetention();
                 _sessionAfterReport = true;
             }
 
@@ -1149,32 +1150,35 @@ namespace ClassicUO
         }
 
         // The slow frames since the last flush as text; runs in the window report, a summary, a session end and at process exit
-        private static void FlushSlowFrames(string scope)
+        private static long FlushSlowFrames(string scope)
         {
+            long totalBeforeFlush = GC.GetTotalAllocatedBytes(precise: true);
             var sb = new StringBuilder(1024);
 
             if (SlowFrameStats.Flush(sb, scope))
             {
                 Log.Info(sb.ToString());
             }
+
+            return totalBeforeFlush;
         }
 
         private static bool _exitHooked;
 
         private static void Report(long now)
         {
+            int gc0 = GC.CollectionCount(0) - _gc0, gc1 = GC.CollectionCount(1) - _gc1, gc2 = GC.CollectionCount(2) - _gc2;
+            double pauseMs = (GC.GetTotalPauseDuration() - _pauseStart).TotalMilliseconds;
+            // Both endpoints use the precise all-thread counter; formatting/flush bytes belong to the report.
+            long allocTotal = FlushSlowFrames("window") - _allocTotalStart - _allocSelfWindow;
             if (!_exitHooked)
             {
                 _exitHooked = true;
                 AppDomain.CurrentDomain.ProcessExit += (_, _) => FlushSlowFrames("exit");
             }
 
-            FlushSlowFrames("window");
             _sessionAfterReport = true;
             double seconds = (now - _windowStart) / (double)Stopwatch.Frequency;
-            long allocTotal = GC.GetTotalAllocatedBytes() - _allocTotalStart - _allocSelfWindow;
-            int gc0 = GC.CollectionCount(0) - _gc0, gc1 = GC.CollectionCount(1) - _gc1, gc2 = GC.CollectionCount(2) - _gc2;
-            double pauseMs = (GC.GetTotalPauseDuration() - _pauseStart).TotalMilliseconds;
             int n = _count;
             _windowIndex++;
 
@@ -1291,30 +1295,17 @@ namespace ClassicUO
 
             string Top(int frame)
             {
-                var top = new StringBuilder();
-
                 if (!On || n == 0)
                 {
                     return "";
                 }
 
-                for (int k = 0; k < 3; k++)
+                Span<int> selected = stackalloc int[3];
+                SelectTopPhases(_phase, frame, selected);
+                var top = new StringBuilder();
+                for (int k = 0; k < selected.Length; k++)
                 {
-                    int best = -1;
-
-                    for (int p = 0; p < (int)FramePhase.Frame; p++)
-                    {
-                        if (p == (int)FramePhase.Update || p == (int)FramePhase.Draw || p == (int)FramePhase.SceneUpdate || top.ToString().Contains(_phaseKeys[p] + "="))
-                        {
-                            continue;
-                        }
-
-                        if (best < 0 || _phase[p][frame] > _phase[best][frame])
-                        {
-                            best = p;
-                        }
-                    }
-
+                    int best = selected[k];
                     top.Append(inv, $"{(k > 0 ? " " : "")}{_phaseKeys[best]}={_phase[best][frame]:0.00}");
                 }
 
@@ -1383,6 +1374,28 @@ namespace ClassicUO
 #if CUO_DEVTOOLS
             WindowReported?.Invoke(_tag, seconds);
 #endif
+        }
+
+        internal static void SelectTopPhases(float[][] phases, int frame, Span<int> selected)
+        {
+            for (int k = 0; k < selected.Length; k++)
+            {
+                int best = -1;
+                for (int p = 0; p < (int)FramePhase.Frame; p++)
+                {
+                    if (p == (int)FramePhase.Update || p == (int)FramePhase.Draw || p == (int)FramePhase.SceneUpdate || selected[..k].Contains(p))
+                    {
+                        continue;
+                    }
+
+                    if (best < 0 || phases[p][frame] > phases[best][frame])
+                    {
+                        best = p;
+                    }
+                }
+
+                selected[k] = best;
+            }
         }
 
         private static int CountControls(Control c)

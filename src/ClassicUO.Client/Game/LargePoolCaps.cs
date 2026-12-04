@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 using ClassicUO.Assets;
+using ClassicUO.Configuration;
 using ClassicUO.Renderer;
+using ClassicUO.Utility.Logging;
 using Uo.Buffers;
 using Uo.Render;
 
@@ -14,6 +16,18 @@ namespace ClassicUO.Game
     /// </summary>
     internal static class LargePoolCaps
     {
+        internal static void TopUpPageReserve()
+        {
+            if (!Settings.GlobalSettings.PageReserveTopup) return;
+
+            int added = LargeBufferPool.Prefill<byte>(Uo.Pack.ChunkedFile.DefaultChunkBytes,
+                PageLanes * PageDecodesPerLane, LargeUse.Page);
+            if (added > 0 && Log.IsEnabled(LogTypes.Info))
+            {
+                var stats = LargeBufferPool.StatsOf(LargeUse.Page);
+                Log.Info($"[bufpools] page_reserve_topup: added {added} buffers, retained {stats.FreeBytes} bytes / {stats.FreeCount} buffers (caps {stats.CapBytes} bytes / {stats.CapCount})");
+            }
+        }
         /// <summary>Region caches: Uo.Render ChunkStore (GPU world) and the client's MapLoader.</summary>
         public const int RegionCaches = 2;
 

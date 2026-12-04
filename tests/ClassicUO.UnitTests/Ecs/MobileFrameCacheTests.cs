@@ -59,8 +59,9 @@ namespace ClassicUO.UnitTests.Ecs
             Assert.Equal(0UL, c.Version);
             Assert.Equal(0L, c.Writes);
             Assert.Null(c.Layers);
-            Assert.Equal(3, c.Items.Length);
-            Assert.All(c.Items, i => Assert.Null(i));
+            Assert.Null(c.Items);
+            Assert.True(c.HasItemStorage);
+            Assert.All(c.RequireItems(), i => Assert.Null(i));
         }
 
         [Fact]

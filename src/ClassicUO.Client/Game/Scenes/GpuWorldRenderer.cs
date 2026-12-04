@@ -1282,14 +1282,20 @@ namespace ClassicUO.Game.Scenes
                 if (_world.Renderer.TranslucentGrowths != _loggedGrowths)
                 {
                     _loggedGrowths = _world.Renderer.TranslucentGrowths;
-                    Log.Info($"GPU world: translucent list grown to {_world.Renderer.MaxTranslucent} entries");
+                    if (Log.IsEnabled(LogTypes.Info))
+                    {
+                        Log.Info($"GPU world: translucent list grown to {_world.Renderer.MaxTranslucent} entries");
+                    }
                 }
 
                 if (_world.GrowthEvents != _loggedArrayGrowths)
                 {
                     // grow on demand (CUO_GPU_GROW): one line per step, with the step's main-thread time
                     _loggedArrayGrowths = _world.GrowthEvents;
-                    Log.Info($"GPU world: grown at frame {_world.Frame}: {_world.GrowthSummary()}");
+                    if (Log.IsEnabled(LogTypes.Info))
+                    {
+                        Log.Info($"GPU world: grown at frame {_world.Frame}: {_world.GrowthSummary()}");
+                    }
                 }
 
                 if (BakeJob.TileMismatches != _loggedTileMismatches)
@@ -1310,13 +1316,16 @@ namespace ClassicUO.Game.Scenes
                 {
                     _nextStatsLog = Time.Ticks + 5000;
                     var w = _world;
-                    Log.Trace(
-                        $"GPU world: {w.ChunkCount} chunks, {w.Instances} baked + {w.DynamicDrawn} dynamic instances, {w.Renderer.DrawCalls} draws; overrides {w.OverridesApplied} applied, " +
-                        $"{w.OverridesMissed} missed, {w.OverridesDropped} dropped; dynamic dropped {DynamicDropped}; translucent {w.TranslucentCount} (baked {w.BakedTranslucentCount}, cot ring {w.CotRingCount}); capture fallbacks {CaptureFallbacks}; " +
-                        $"pages {w.Pages.ResidentCount}/{w.Pages.Layers} resident, {w.Pages.MissingVisible} missing, {w.Pages.TotalUploads} uploads, {w.Pages.Evictions} evictions" +
-                        (w.AnimPages != null ? $"; anim pages {w.AnimPages.ResidentCount}/{w.AnimPages.Layers}, {w.AnimPages.MissingVisible} missing, {w.AnimPages.TotalUploads} uploads, {w.AnimPages.Evictions} evictions" : "") +
-                        $"; chunks ready {w.Chunks.ReadyChunks} pending {w.Chunks.PendingChunks} missing near view {w.Chunks.MissingNear}; settled {w.Settled}, visible ready {w.VisibleReady}" +
-                        $"; instances used {w.Chunks.Alloc.Used}/{w.Chunks.Alloc.Capacity}" + StagingDetail(w));
+                    if (Log.IsEnabled(LogTypes.Trace))
+                    {
+                        Log.Trace(
+                            $"GPU world: {w.ChunkCount} chunks, {w.Instances} baked + {w.DynamicDrawn} dynamic instances, {w.Renderer.DrawCalls} draws; overrides {w.OverridesApplied} applied, " +
+                            $"{w.OverridesMissed} missed, {w.OverridesDropped} dropped; dynamic dropped {DynamicDropped}; translucent {w.TranslucentCount} (baked {w.BakedTranslucentCount}, cot ring {w.CotRingCount}); capture fallbacks {CaptureFallbacks}; " +
+                            $"pages {w.Pages.ResidentCount}/{w.Pages.Layers} resident, {w.Pages.MissingVisible} missing, {w.Pages.TotalUploads} uploads, {w.Pages.Evictions} evictions" +
+                            (w.AnimPages != null ? $"; anim pages {w.AnimPages.ResidentCount}/{w.AnimPages.Layers}, {w.AnimPages.MissingVisible} missing, {w.AnimPages.TotalUploads} uploads, {w.AnimPages.Evictions} evictions" : "") +
+                            $"; chunks ready {w.Chunks.ReadyChunks} pending {w.Chunks.PendingChunks} missing near view {w.Chunks.MissingNear}; settled {w.Settled}, visible ready {w.VisibleReady}" +
+                            $"; instances used {w.Chunks.Alloc.Used}/{w.Chunks.Alloc.Capacity}" + StagingDetail(w));
+                    }
                 }
 
                 return ok;

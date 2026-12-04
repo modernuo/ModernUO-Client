@@ -25,6 +25,8 @@ namespace ClassicUO.Configuration
 
     internal sealed class Settings : IJsonOnDeserializing
     {
+        [JsonPropertyName("mobile_frame_cache_128")] public bool MobileFrameCache128 { get; set; }
+        [JsonPropertyName("page_reserve_topup")] public bool PageReserveTopup { get; set; }
         [JsonPropertyName("render_group_metadata")] public bool RenderGroupMetadata { get; set; }
         [JsonPropertyName("cot_gradient_shader")] public bool CotGradientShader { get; set; } = false;
         [JsonPropertyName("render_metadata")] public bool RenderMetadata { get; set; }

@@ -69,6 +69,7 @@ public static class PoolStats
         sb.Append("large rents=").Append(LargeBufferPool.Rents)
           .Append(" hits=").Append(LargeBufferPool.Hits)
           .Append(" miss=").Append(LargeBufferPool.Misses)
+          .Append(" prefilled=").Append(LargeBufferPool.Prefilled)
           .Append(" allocMB=").Append(Mb(LargeBufferPool.AllocatedBytes))
           .Append(" outMB=").Append(Mb(LargeBufferPool.OutstandingBytes))
           .Append(" hwMB=").Append(Mb(LargeBufferPool.HighWaterBytes))

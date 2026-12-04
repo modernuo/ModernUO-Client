@@ -299,7 +299,8 @@ namespace ClassicUO.Renderer.Sounds
                     return null;
                 }
 
-                long t0 = Stopwatch.GetTimestamp();
+                bool trace = Log.IsEnabled(LogTypes.Trace);
+                long t0 = trace ? Stopwatch.GetTimestamp() : 0;
 
                 // read at most the admitted size: a source that grew since its size was taken is not read (no allocation
                 // beyond the cap) and not played this time; the loader remembers the new size for the next request
@@ -329,7 +330,10 @@ namespace ClassicUO.Renderer.Sounds
                     pcm = new Pcm { Data = data, Name = name };
                     _byKey[got] = pcm;
                     Bytes += data.Length;
-                    Log.Trace($"sound {id} ({name}): first read {Stopwatch.GetElapsedTime(t0).TotalMilliseconds:0.000} ms, {data.Length} bytes");
+                    if (trace)
+                    {
+                        Log.Trace($"sound {id} ({name}): first read {Stopwatch.GetElapsedTime(t0).TotalMilliseconds:0.000} ms, {data.Length} bytes");
+                    }
                 }
 
                 key = got;
