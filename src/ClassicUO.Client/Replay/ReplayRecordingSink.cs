@@ -141,6 +141,7 @@ internal sealed class ReplayRecordingSink : IDisposable
     private static MetadataShape SettingsShape(string key) => key switch
     {
         "mobile_frame_cache_128" => MetadataShape.Boolean,
+        "page_reserve_topup" => MetadataShape.Boolean,
         "cot_gradient_shader" or "vsync" or "is_win_maximized" or
         "login_music" or "fixed_time_step" or "run_mouse_in_separate_thread" or
         "gpu_art_starvation" or "gpu_force_point" or "gpu_shadow_source_parity" or

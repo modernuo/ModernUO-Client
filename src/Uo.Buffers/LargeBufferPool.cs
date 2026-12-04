@@ -249,6 +249,11 @@ public static class LargeBufferPool
         }
 
         int length = cls >= 0 ? (int)(ClassBytes(cls) / elem) : minimumLength;
+        return Allocate<T>(length, elem, u);
+    }
+
+    private static T[] Allocate<T>(int length, int elem, int u)
+    {
         T[] fresh = GC.AllocateUninitializedArray<T>(length);
 
         lock (_lock)
@@ -262,6 +267,45 @@ public static class LargeBufferPool
 #endif
 
         return fresh;
+    }
+
+    /// <summary>Fills unused reserve space with this size class, without evicting existing free buffers or changing caps.
+    /// The target counts all free buffers of the use, including other sizes/types. Returns the number added.</summary>
+    public static int Prefill<T>(int minimumLength, int targetCount, LargeUse use)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(minimumLength);
+        ArgumentOutOfRangeException.ThrowIfNegative(targetCount);
+        int elem = Unsafe.SizeOf<T>();
+        int cls = ClassOf((long)minimumLength * elem);
+        int slot = TypeSlot<T>.Index;
+        if (cls < 0 || slot < 0) return 0;
+
+        int u = (int)use;
+        long bytes = ClassBytes(cls);
+        int length = (int)(bytes / elem);
+        // Return requires a whole size class; do not allocate an array that cannot be retained.
+        if ((long)length * elem != bytes) return 0;
+
+        lock (_lock)
+        {
+            int added = 0;
+            int index = u * SlotsPerUse + slot * ClassCount + cls;
+            while (_useFreeCount[u] < Math.Min(targetCount, _capCount[u]) &&
+                bytes <= _capBytes[u] - _useFreeBytes[u] && _count[index] < MaxPerClass)
+            {
+                Rents++;
+                Misses++;
+                _useRents[u]++;
+                _useMisses[u]++;
+                _classMisses[cls]++;
+                // Hold the cap check and return under the same lock: prefill never evicts a concurrent return.
+                T[] fresh = Allocate<T>(length, elem, u);
+                Return(fresh, use);
+                added++;
+            }
+
+            return added;
+        }
     }
 
     /// <summary>Returns a rented array into the free buffers of <paramref name="use"/> (the use it was rented for).</summary>

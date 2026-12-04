@@ -13,6 +13,8 @@ public class ReplayCacheSettingTests
     [Theory]
     [InlineData("mobile_frame_cache_128", false)]
     [InlineData("mobile_frame_cache_128", true)]
+    [InlineData("page_reserve_topup", false)]
+    [InlineData("page_reserve_topup", true)]
     public void Pure_Cache_Settings_Roundtrip_Through_Admission_And_Recording_Without_Changing_Common_State(string key, bool enabled)
     {
         var setting = new ReplaySetting(key, ReplayValueType.Boolean, enabled ? "true" : "false");

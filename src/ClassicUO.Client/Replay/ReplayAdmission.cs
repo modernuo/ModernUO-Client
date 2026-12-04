@@ -361,6 +361,7 @@ internal static class ReplayAdmission
         return new ReplaySetting[]
         {
             S("mobile_frame_cache_128",s.MobileFrameCache128),
+            S("page_reserve_topup",s.PageReserveTopup),
             S("cot_gradient_shader",s.CotGradientShader),
             S("settings_version",s.SettingsVersion),
             S("fps",s.FPS),
