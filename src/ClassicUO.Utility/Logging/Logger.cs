@@ -40,6 +40,8 @@ namespace ClassicUO.Utility.Logging
         // No volatile support for properties, let's use a private backing field.
         public LogTypes LogTypes { get; set; }
 
+        public bool IsEnabled(LogTypes type) => _isLogging && (LogTypes & type) == type;
+
         public void Start(LogFile logFile = null)
         {
             _isLogging = true;
