@@ -139,7 +139,7 @@ namespace ClassicUO.Game.Managers
                 sound.Y = -1;
                 sound.CalculateByDistance = false;
 
-                _currentSounds.AddLast(sound);
+                sound.AddToPlaying(_currentSounds);
             }
         }
 
@@ -209,7 +209,7 @@ namespace ClassicUO.Game.Managers
                 sound.Y = y;
                 sound.CalculateByDistance = true;
 
-                _currentSounds.AddLast(sound);
+                sound.AddToPlaying(_currentSounds);
             }
         }
 
