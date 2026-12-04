@@ -24,6 +24,9 @@ internal partial class RenderLists
 
     internal void BuildTieReference()
     {
+#if CUO_DEVTOOLS
+        if (ClassicUO.OrderDiagnostics.OrderInvariantCheck.On) ClassicUO.OrderDiagnostics.OrderLogicalFrameCheck.ReferenceLists(_statics, _animations, _effects, _transparentObjects, this);
+#endif
         if (!GpuDepthKey.Collect) return;
         _tieReference ??= new(ReferenceEqualityComparer.Instance);
         _tieReference.Clear();

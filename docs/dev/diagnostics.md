@@ -115,6 +115,73 @@ The seated consumer supports three vertical (X=0), increasing waist/knees/feet b
 Unsupported profiles refuse the whole pose family at startup. Seated slice profiles and physical corpse polygons
 retain their existing admission refusals. Numeric geometry and checker results do not substitute for device captures.
 
+## Logical order invariant
+
+`CUO_ORDER_CHECK=1` samples submitted geometry in the scalar depth model through
+`Diagnostics/Order/OrderLogical*`. The older effect/mobile checker and aliases
+remain enabled. The sampler compares overlapping part rectangles only. Map
+statics and house/boat pieces retain component identities (including their
+admitted authored group or house provenance); adjacent repeated graphics are
+independent. A sliced wide component remains one unit. Item stacks share X/Y/Z,
+so a floor item and a table item cannot become one cross-height unit.
+
+`MobileStrips` counts external mobile relations. `ItemStacks` also checks CPU/GPU
+parity between overlapping parts within a stack. `EquipmentLayers` reports the
+intra-mobile pass, comparing body/mount/worn parts against each other; body-only
+single-part mobiles contribute no equipment comparisons. These counters describe
+observed submitted parts, not equipment asset or opaque-pixel completeness.
+
+`[order-logical-summary]` reports raw splits, named allowances, complete and
+incomplete external pairs, plus `intra_pairs`, `intra_parity` and
+`intra_incomplete`. `window_complete_pairs` and `window_intra_complete` are the
+usable coverage evidence for a stable settings window. Completeness gates claims
+of a clean pair. Unexpected-split and parity counters, including window deltas,
+retain failures witnessed by valid comparable parts even when another part is
+missing or the unit is truncated. Intra-unit pairs check relative parity, never
+demand a uniform order within one unit. The
+`parity_scope=tie-only` label on **Legacy** summaries means GPU primaries were
+synthesized from the observed CPU depth: these are tie/rank checks. Only **GPU**
+`parity_scope=cross-renderer` compares independently reconstructed CPU depths to
+actual submitted GPU keys/explicit primary and order.
+
+Totals span switch changes; use fresh processes and refuse settings attribution
+when `window_mixed_switches=true`. `mobile_wall_order` requires the actual
+cap/raise recipe for the exact partner graphic/position. `mobile_strip_order`
+requires retained compatibility near-strip evidence, standard strip depths and a
+mobile one diagonal ahead. Settings alone never waive a split. Details preserve
+logical/source identities, witness depths/keys, switches and equipment identities.
+
+`[order-logical-budget]` separates aborted/unsubmitted frames
+(`window_incomplete_frames`) from submitted samples with partial coverage
+(`window_partial_samples`). Missing observations do not invalidate unrelated
+complete pairs. Missing submission/tie data and rejected parts mark their own
+pairs incomplete. Missing counts are reported by cause for the last sample and
+per-renderer window: reference/rank/recipe budgets, preview, unsupported fallback,
+capture ownership, CPU recipe/reference, effect reference, scaled geometry, mesh budget/source/duplicate,
+unavailable/unvisited chunk, submission/tie lookup, object/part capacity and
+membership/unbound multi. These describe omitted coverage; a complete observed
+pair does not certify an unobserved object or the whole scene.
+
+Sampling runs at most every 200 ms, with 256 nodes/4096 parts, 32768 pair visits
+(shared by external and intra-unit passes), 65536 part visits, 4096 membership
+and reference visits, 8192 visits per mesh pass and 65536 explicit tie lookups.
+Dynamic capture order is retained and the starting chunk rotates. One detail per
+sample (64/process) and six summary lines every two seconds bound log formatting.
+Cold enabled storage is lazy. One-line production hooks guard argument evaluation
+with the read-once static enabled flag. Conditional entry points inline that same
+flag test and put enabled work in non-inlined cold bodies. Disabled hooks allocate
+nothing; nodev removes the hooks and argument evaluation. Legacy observation uses
+one-line Conditional enter/exit hooks; `Begin`/`Abort` restores a capture after an
+interrupted draw.
+
+GEO and land-surface clipping remain unsupported scalar models. Ambiguous
+alpha/CoT/effect ties, GPU corpse recipes, FNA fallback, lightning and placement
+previews report missing/incomplete coverage. Rectangles include transparent pixels
+and do not establish native pixels. Correctness work requires positive complete
+pair counts for witnessed subjects, zero unexpected/parity on those pairs, and a
+separate disposition of each omitted cause. The private O1 checker extension
+report records verification, limitations and the coordinator's live scenario recipe.
+
 ## Containment
 
 `CUO_RENDER_PLACEMENT_CHECK=1` checks the default-off `render_metadata` placement lookup against a

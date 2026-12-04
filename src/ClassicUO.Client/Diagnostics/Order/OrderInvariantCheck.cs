@@ -1,7 +1,8 @@
 #if CUO_DEVTOOLS
 // Checks mobile-strip/effect splits, outside-endpoint scenery crossings and renderer verdict parity.
+// OrderLogicalFrameCheck extends CUO_ORDER_CHECK to scenery, stacks and complete mobile units.
 // Controls (read once): CUO_ORDER_CHECK / CUO_EFFECT_MOBILE_CHECK / CUO_EFFECT_SPLIT_DETECT=1.
-// Lifetime: LONG-LIVED; retained submitted-geometry invariants. Other categories await real pieces.
+// Lifetime: LONG-LIVED; retained submitted-geometry invariants.
 using System;
 using System.Diagnostics;
 using System.Text;
@@ -54,6 +55,7 @@ internal static partial class OrderInvariantCheck
         // A disjoint effect has no invariant pair and needs no opposite-renderer resolve.
         var opposite = strips.IsEmpty ? result : frame.Resolve(bounds, originalDepth, input.X,
             enabled, lightning ? false : !gpu, input.OrderOwner, effectAnchor);
+        OrderLogicalFrameCheck.EffectReference(gpu, bounds, result, opposite, lightning);
         var original = new EffectOrderResult(originalDepth, EffectMobileOrder.Key(originalDepth, input.X, 7), EffectOrderDecision.Unchanged);
         // A nearest result's scenery envelope belongs to the chosen owner for EVERY observed
         // mobile. Reuse that identical crossing count instead of rescanning scenery U times.
@@ -161,7 +163,7 @@ internal static partial class OrderInvariantCheck
             result.Decision == EffectOrderDecision.ConflictImpossible ? "conflict_impossible" : "uniform_effect_order", text.ToString());
     }
 
-    // Future categories must name the specific intended split; an allow-list never suppresses counts.
+    // Named allowances never suppress raw split counts.
     internal static void Report(OrderCategory category, OrderPartner partner, string rule, string detail) =>
         Log.Info($"[order-check-flag] category={category} partner={partner} rule={rule} allowed={OrderInvariantRules.IsAllowed(category, partner, rule)} {detail}");
 }

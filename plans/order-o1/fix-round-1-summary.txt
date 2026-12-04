@@ -1,0 +1,5 @@
+Fix round 1: H1, M1-M4, L1-L6 and N2 addressed; code 54e3fcd7d.
+Overlap-only component/Z-stack checks plus intra-stack/mobile parity; legal Legacy/GPU scenes stay clean.
+Partial samples retain complete pairs and report missing causes; Legacy parity is explicitly tie-only.
+Validation via agentnice and 8-GiB heap: dev 14834 passed, 26 skipped, 14860 total; 0 failed; nodev 13008 passed, 16 skipped, 13024 total; 0 failed; both client builds pass.
+Separate code/docs commits; review response and live handoff updated; no client/bench run, push or merge.
