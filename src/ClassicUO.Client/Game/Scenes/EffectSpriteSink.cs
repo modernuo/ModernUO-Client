@@ -42,8 +42,14 @@ namespace ClassicUO.Game.Scenes
 
         internal static bool DrawLegacy<TSubmission>(UltimaBatcher2D batcher, GameEffect e, float depth) where TSubmission : struct
         {
+#if CUO_DEVTOOLS
+            if (ClassicUO.OrderDiagnostics.OrderInvariantCheck.On) ClassicUO.OrderDiagnostics.OrderLogicalFrameCheck.EnterLegacy(batcher, e);
+#endif
             if (!RenderEmitterInput.Gather(e, out EffectSpriteInput input))
             {
+#if CUO_DEVTOOLS
+                if (ClassicUO.OrderDiagnostics.OrderInvariantCheck.On) ClassicUO.OrderDiagnostics.OrderLogicalFrameCheck.ExitLegacy(batcher);
+#endif
                 return false;
             }
 
@@ -54,6 +60,9 @@ namespace ClassicUO.Game.Scenes
             {
                 NoteMissingArt(input.AnimGraphic);
 
+#if CUO_DEVTOOLS
+                if (ClassicUO.OrderDiagnostics.OrderInvariantCheck.On) ClassicUO.OrderDiagnostics.OrderLogicalFrameCheck.ExitLegacy(batcher);
+#endif
                 return false;
             }
 
@@ -61,6 +70,9 @@ namespace ClassicUO.Game.Scenes
             {
                 DrawLightning<TSubmission>(batcher, in _extract.Lightning);
 
+#if CUO_DEVTOOLS
+                if (ClassicUO.OrderDiagnostics.OrderInvariantCheck.On) ClassicUO.OrderDiagnostics.OrderLogicalFrameCheck.ExitLegacy(batcher);
+#endif
                 return drawn;
             }
 
@@ -94,6 +106,9 @@ namespace ClassicUO.Game.Scenes
                 Client.Game.GetScene<GameScene>()?.AddEffectLight(e, input.Source, _extract.LightX, _extract.LightY, _extract.AuthoredLightPoint);
             }
 
+#if CUO_DEVTOOLS
+            if (ClassicUO.OrderDiagnostics.OrderInvariantCheck.On) ClassicUO.OrderDiagnostics.OrderLogicalFrameCheck.ExitLegacy(batcher);
+#endif
             return drawn;
         }
 

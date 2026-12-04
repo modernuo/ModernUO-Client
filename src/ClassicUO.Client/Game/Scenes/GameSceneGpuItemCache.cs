@@ -849,6 +849,7 @@ namespace ClassicUO.Game.Scenes
                 ref GpuItemCache.Entry last = ref cache.Entries[run.EntryEnd - 1];
                 int start = first.InstStart;
 #if CUO_DEVTOOLS
+                if (ClassicUO.OrderDiagnostics.OrderInvariantCheck.On) ClassicUO.OrderDiagnostics.OrderLogicalFrameCheck.GpuCachedItems(cache, run.EntryStart, run.EntryEnd, _offset.X, _offset.Y, gpu.Probe, gpu.DynamicInstances.Length);
                 if (GoldenCapture.Recording)
                 {
                     int at = gpu.DynamicInstances.Length;

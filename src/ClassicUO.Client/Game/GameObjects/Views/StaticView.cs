@@ -41,6 +41,9 @@ namespace ClassicUO.Game.GameObjects
 
         internal bool DrawParts(UltimaBatcher2D batcher, int posX, int posY, float depth, bool drawShadow, bool drawSprite)
         {
+#if CUO_DEVTOOLS
+            if (ClassicUO.OrderDiagnostics.OrderInvariantCheck.On) ClassicUO.OrderDiagnostics.OrderLogicalFrameCheck.EnterLegacy(batcher, this);
+#endif
             if (Map.MapObjectRecycler.Check && InRecycler)
             {
                 Map.MapObjectRecycler.Touched(this, Map.MapObjectRecycler.Site.StaticDraw);
@@ -48,6 +51,9 @@ namespace ClassicUO.Game.GameObjects
 
             if (!AllowedToDraw || IsDestroyed)
             {
+#if CUO_DEVTOOLS
+                if (ClassicUO.OrderDiagnostics.OrderInvariantCheck.On) ClassicUO.OrderDiagnostics.OrderLogicalFrameCheck.ExitLegacy(batcher);
+#endif
                 return false;
             }
 
@@ -83,6 +89,9 @@ namespace ClassicUO.Game.GameObjects
                 shadowFacts
             );
 
+#if CUO_DEVTOOLS
+            if (ClassicUO.OrderDiagnostics.OrderInvariantCheck.On) ClassicUO.OrderDiagnostics.OrderLogicalFrameCheck.ExitLegacy(batcher);
+#endif
             return true;
         }
 
