@@ -64,26 +64,45 @@ namespace MUOC.Game.Scenes
 
         internal static bool Draw<TSubmission>(UltimaBatcher2D batcher, GameObject obj, float depth) where TSubmission : struct
         {
+#if MUOC_DEVTOOLS
+            if (MUOC.OrderDiagnostics.OrderInvariantCheck.On) MUOC.OrderDiagnostics.OrderLogicalFrameCheck.EnterLegacy(batcher, obj);
+#endif
             // items first: most of the list, and Item is sealed (one type compare)
             if (obj is Item)
             {
-                return DrawItem(batcher, Unsafe.As<Item>(obj), depth);
+                bool itemDrawn = DrawItem(batcher, Unsafe.As<Item>(obj), depth);
+#if MUOC_DEVTOOLS
+                if (MUOC.OrderDiagnostics.OrderInvariantCheck.On) MUOC.OrderDiagnostics.OrderLogicalFrameCheck.ExitLegacy(batcher);
+#endif
+                return itemDrawn;
             }
 
             if (obj is Mobile)
             {
-                return DrawMobileOrSkip<TSubmission>(batcher, Unsafe.As<Mobile>(obj), depth);
+                bool mobileDrawn = DrawMobileOrSkip<TSubmission>(batcher, Unsafe.As<Mobile>(obj), depth);
+#if MUOC_DEVTOOLS
+                if (MUOC.OrderDiagnostics.OrderInvariantCheck.On) MUOC.OrderDiagnostics.OrderLogicalFrameCheck.ExitLegacy(batcher);
+#endif
+                return mobileDrawn;
             }
 
             // a translucent effect fades into the transparent list (GameScene's ProcessAlpha)
             if (obj is GameEffect)
             {
-                return EffectSpriteSink.DrawLegacy<TSubmission>(batcher, Unsafe.As<GameEffect>(obj), depth);
+                bool effectDrawn = EffectSpriteSink.DrawLegacy<TSubmission>(batcher, Unsafe.As<GameEffect>(obj), depth);
+#if MUOC_DEVTOOLS
+                if (MUOC.OrderDiagnostics.OrderInvariantCheck.On) MUOC.OrderDiagnostics.OrderLogicalFrameCheck.ExitLegacy(batcher);
+#endif
+                return effectDrawn;
             }
 
             if (!batcher.GeoDepthOn)
             {
-                return obj.Draw(batcher, obj.RealScreenPosition.X, obj.RealScreenPosition.Y, depth);
+                bool viewDrawn = obj.Draw(batcher, obj.RealScreenPosition.X, obj.RealScreenPosition.Y, depth);
+#if MUOC_DEVTOOLS
+                if (MUOC.OrderDiagnostics.OrderInvariantCheck.On) MUOC.OrderDiagnostics.OrderLogicalFrameCheck.ExitLegacy(batcher);
+#endif
+                return viewDrawn;
             }
 
             // clip-4: statics and multis out of the chunk mesh (trees, foliage, animated art) with their shapes
@@ -91,6 +110,9 @@ namespace MUOC.Game.Scenes
             bool drawn = obj.Draw(batcher, obj.RealScreenPosition.X, obj.RealScreenPosition.Y, depth);
             batcher.EndGeo();
 
+#if MUOC_DEVTOOLS
+            if (MUOC.OrderDiagnostics.OrderInvariantCheck.On) MUOC.OrderDiagnostics.OrderLogicalFrameCheck.ExitLegacy(batcher);
+#endif
             return drawn;
         }
 

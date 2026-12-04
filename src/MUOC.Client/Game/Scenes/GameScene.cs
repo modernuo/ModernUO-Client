@@ -2077,6 +2077,9 @@ namespace MUOC.Game.Scenes
                 batcher.SetGeoDepth(true, LegacyGeo.CamSum(_offset.Y + (batcher.GraphicsDevice.Viewport.Height >> 1)));
             }
 
+#if MUOC_DEVTOOLS
+            if (MUOC.OrderDiagnostics.OrderInvariantCheck.On) MUOC.OrderDiagnostics.OrderLogicalFrameCheck.Begin(_world, _visibleChunks, _offset.X, _offset.Y, null, EffectOrderCameraKey(batcher.GraphicsDevice.Viewport.Width, batcher.GraphicsDevice.Viewport.Height), requested, _maxZ, _maxGroundZ, _noDrawRoofs);
+#endif
             if (EffectMobileFrame.Needed)
                 _renderLists.PrepareEffectMobileOrder(_visibleChunks, _maxGroundZ, _offset.X, _offset.Y, null,
                     EffectOrderCameraKey(batcher.GraphicsDevice.Viewport.Width, batcher.GraphicsDevice.Viewport.Height));
@@ -2100,12 +2103,18 @@ namespace MUOC.Game.Scenes
                 && _world.TargetManager.TargetingState == CursorTarget.MultiPlacement
             )
             {
+#if MUOC_DEVTOOLS
+                if (MUOC.OrderDiagnostics.OrderInvariantCheck.On) MUOC.OrderDiagnostics.OrderLogicalFrameCheck.LegacyUnsupported();
+#endif
                 if (typeof(TSubmission) == typeof(Uo.Render.LandSubmission)) LegacySpriteSink.DrawPreviewLand(batcher, _multi, _multi.CalculateDepthZ());
 #if MUOC_DEVTOOLS
                 else if (typeof(TSubmission) == typeof(Uo.Render.CheckedSubmission)) LegacySpriteSink.DrawPreviewChecked(batcher, _multi, _multi.CalculateDepthZ());
 #endif
                 else LegacySpriteSink.DrawPreview(batcher, _multi, _multi.CalculateDepthZ());
             }
+#if MUOC_DEVTOOLS
+            if (MUOC.OrderDiagnostics.OrderInvariantCheck.On) MUOC.OrderDiagnostics.OrderLogicalFrameCheck.End();
+#endif
 
             void DrawTail()
             {

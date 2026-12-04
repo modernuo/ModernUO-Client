@@ -40,8 +40,14 @@ namespace MUOC.Game.Scenes
 
         internal static bool DrawLegacy<TSubmission>(UltimaBatcher2D batcher, GameEffect e, float depth) where TSubmission : struct
         {
+#if MUOC_DEVTOOLS
+            if (MUOC.OrderDiagnostics.OrderInvariantCheck.On) MUOC.OrderDiagnostics.OrderLogicalFrameCheck.EnterLegacy(batcher, e);
+#endif
             if (!RenderEmitterInput.Gather(e, out EffectSpriteInput input))
             {
+#if MUOC_DEVTOOLS
+                if (MUOC.OrderDiagnostics.OrderInvariantCheck.On) MUOC.OrderDiagnostics.OrderLogicalFrameCheck.ExitLegacy(batcher);
+#endif
                 return false;
             }
 
@@ -52,6 +58,9 @@ namespace MUOC.Game.Scenes
             {
                 NoteMissingArt(input.AnimGraphic);
 
+#if MUOC_DEVTOOLS
+                if (MUOC.OrderDiagnostics.OrderInvariantCheck.On) MUOC.OrderDiagnostics.OrderLogicalFrameCheck.ExitLegacy(batcher);
+#endif
                 return false;
             }
 
@@ -59,6 +68,9 @@ namespace MUOC.Game.Scenes
             {
                 DrawLightning<TSubmission>(batcher, in _extract.Lightning);
 
+#if MUOC_DEVTOOLS
+                if (MUOC.OrderDiagnostics.OrderInvariantCheck.On) MUOC.OrderDiagnostics.OrderLogicalFrameCheck.ExitLegacy(batcher);
+#endif
                 return drawn;
             }
 
@@ -92,6 +104,9 @@ namespace MUOC.Game.Scenes
                 Client.Game.GetScene<GameScene>()?.AddEffectLight(e, input.Source, _extract.LightX, _extract.LightY, _extract.AuthoredLightPoint);
             }
 
+#if MUOC_DEVTOOLS
+            if (MUOC.OrderDiagnostics.OrderInvariantCheck.On) MUOC.OrderDiagnostics.OrderLogicalFrameCheck.ExitLegacy(batcher);
+#endif
             return drawn;
         }
 

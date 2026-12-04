@@ -355,6 +355,7 @@ namespace MUOC.Game.Scenes
 #if MUOC_DEVTOOLS
             DeviceFixture.BeginLegacy();
             DeviceFixture.BeginLegacyTrace(Time.Ticks, offsetX, offsetY);
+            if (MUOC.OrderDiagnostics.OrderInvariantCheck.On) MUOC.OrderDiagnostics.OrderLogicalFrameCheck.ReferenceLists(_statics, _animations, _effects, _transparentObjects, this);
 #endif
             int result = 0;
 #if MUOC_DEVTOOLS

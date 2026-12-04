@@ -118,6 +118,9 @@ internal partial class GameScene
         _gpuMeshMultis.Clear(); _gpuStatics.Clear(); _gpuStaticsShadowOnly.Clear(); _gpuFoliage.Clear();
         _renderLists.Clear();
         EffectMobileFrame.End();
+#if MUOC_DEVTOOLS
+        if (MUOC.OrderDiagnostics.OrderInvariantCheck.On) MUOC.OrderDiagnostics.OrderLogicalFrameCheck.Abort();
+#endif
         _legacyItemRuns.Clear();
         _legacyGeneration++;
         _legacyItemsOn = false;

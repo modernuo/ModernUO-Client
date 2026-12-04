@@ -43,6 +43,9 @@ namespace MUOC.Game.GameObjects
 
         internal bool DrawParts(UltimaBatcher2D batcher, int posX, int posY, float depth, bool drawShadow, bool drawSprite)
         {
+#if MUOC_DEVTOOLS
+            if (MUOC.OrderDiagnostics.OrderInvariantCheck.On) MUOC.OrderDiagnostics.OrderLogicalFrameCheck.EnterLegacy(batcher, this);
+#endif
             if (Map.MapObjectRecycler.Check && InRecycler)
             {
                 Map.MapObjectRecycler.Touched(this, Map.MapObjectRecycler.Site.StaticDraw);
@@ -50,6 +53,9 @@ namespace MUOC.Game.GameObjects
 
             if (!AllowedToDraw || IsDestroyed)
             {
+#if MUOC_DEVTOOLS
+                if (MUOC.OrderDiagnostics.OrderInvariantCheck.On) MUOC.OrderDiagnostics.OrderLogicalFrameCheck.ExitLegacy(batcher);
+#endif
                 return false;
             }
 
@@ -85,6 +91,9 @@ namespace MUOC.Game.GameObjects
                 shadowFacts
             );
 
+#if MUOC_DEVTOOLS
+            if (MUOC.OrderDiagnostics.OrderInvariantCheck.On) MUOC.OrderDiagnostics.OrderLogicalFrameCheck.ExitLegacy(batcher);
+#endif
             return true;
         }
 

@@ -245,6 +245,7 @@ namespace MUOC.Game.Scenes
                     if (light) AddLight(entry.Item, entry.Item, lightX, lightY);
 #if MUOC_DEVTOOLS
                     LegacyItemCheckResident(cache, i, insertAt);
+                    if (MUOC.OrderDiagnostics.OrderInvariantCheck.On) MUOC.OrderDiagnostics.OrderLogicalFrameCheck.LegacyResident(cache, i, _offset.X, _offset.Y);
 #endif
                     for (int s = entry.First; s < entry.First + entry.Count; s++)
                     {
