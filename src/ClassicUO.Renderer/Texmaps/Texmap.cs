@@ -70,7 +70,7 @@ namespace ClassicUO.Renderer.Texmaps
         /// </summary>
         public bool Request(uint idx)
         {
-            // device_lost_survive: handled (see Art.Request)
+            // lost GPU device: handled (see Art.Request)
             if (idx >= _spriteInfos.Length || _spriteInfos[idx].Texture != null || !Arts.Art.AsyncFirstSight || !_texmapsLoader.Exists((int)idx)
                 || _decoder.IsFailed(idx) || GpuSuspend.Active)
             {

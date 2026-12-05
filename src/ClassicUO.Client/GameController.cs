@@ -449,7 +449,7 @@ namespace ClassicUO
 
             if (_surviveTitle != null)
             {
-                Window.Title = _surviveTitle; // device_lost_survive: the title is the only thing still shown
+                Window.Title = _surviveTitle; // a lost GPU device: the title is the only thing still shown
 
                 return;
             }
@@ -906,7 +906,7 @@ namespace ClassicUO
             bool atlasUnfocused = FocusRule.IsInactive(IsActive, FocusRule.Automation, FocusRule.ForceInactive);
             if (!surviving)
             {
-                // device_lost_survive: no page evictions (texture disposals) on the lost device; nothing new is uploaded
+                // a lost GPU device: no page evictions (texture disposals); nothing new is uploaded
                 UO.Animations?.Tick(atlasNowMs, atlasUnfocused);
                 AtlasLruSetup.Tick(UO, atlasNowMs, atlasUnfocused);
             }
@@ -1010,7 +1010,7 @@ namespace ClassicUO
                 && (ProfileManager.CurrentProfile.ReduceFPSWhenInactive || FocusRule.ForceInactive);
             double x = PresentModeRule.CapInterval(_intervalFixedUpdate[inactive ? 1 : 0], _presentMode, _displayHz);
             _suppressedDraw = false;
-            // device_lost_survive: nothing can be drawn, so every frame takes the minimized path (no prepare, draw or present)
+            // a lost GPU device: nothing can be drawn, so every frame takes the minimized path (no prepare, draw or present)
             bool minimized = surviving || IsMinimizedForDrawSkip() || DisplayGuardHold();
             _tickInterval = x;
             _tickDrawSkipped = minimized;
@@ -1487,8 +1487,8 @@ namespace ClassicUO
 
         protected override bool BeginDraw()
         {
-            // display change guard: also a redraw on a window-exposed event while the display set changes
-            // device_lost_survive: never on the lost device (a window-exposed redraw would draw too)
+            // display change guard: also a redraw on a window-exposed event while the display set changes; never on a lost
+            // device (a window-exposed redraw would draw too)
             return !_suppressedDraw && !GpuDeviceLost.Surviving && !_displaySettle.HoldsPresents && base.BeginDraw();
         }
 
@@ -1899,13 +1899,13 @@ namespace ClassicUO
 
             if (DeviceLostRule.SkipsGpuTeardown(GpuDeviceLost.Surviving))
             {
-                // device_lost_survive: the scene logged out above; save the settings and exit before UnloadContent and the
+                // a lost GPU device: the scene logged out above; save the settings and exit before UnloadContent and the
                 // device dispose, which may wait on the lost device
                 GpuDeviceLost.ExitAfterSurvive();
             }
         }
 
-        // device_lost_survive, once per Update: the window title tells the user (nothing else can be shown)
+        // A lost GPU device, once per Update: the window title tells the user (nothing else can be shown)
         private void SurviveUpdate()
         {
             string title = GpuDeviceLost.SurviveUpdate(NetClient.Socket?.IsConnected ?? false);

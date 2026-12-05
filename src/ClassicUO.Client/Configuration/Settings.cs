@@ -180,12 +180,6 @@ namespace ClassicUO.Configuration
         // Default on (owner decision): a minimized window shows nothing, and several clients run at once.
         [JsonPropertyName("skip_draw_when_minimized")] public bool SkipDrawWhenMinimized { get; set; } = true;
 
-        // A lost GPU device (driver reset) no longer exits the client (0xDEAD): nothing is drawn, presented or uploaded, and the
-        // network, world updates, audio and input keep running so the character stays logged in; the window title says so and
-        // closing the window logs out (GpuDeviceLost, DeviceLostRule). Step B0 of the device recovery design; a recreation
-        // (B1/B2) comes later. Not an ECS path, so no CUO_*_CHECK checker. Default off until a live check with a simulated loss.
-        [JsonPropertyName("device_lost_survive")] public bool DeviceLostSurvive { get; set; }
-
         // An inactive (ReduceFPSWhenInactive) or minimized client sleeps 12 ms instead of 1 ms on frames that skip draw, so its
         // Update, input poll and packet drain run about 80 times a second instead of up to 1,000. A packet waits at most one
         // sleep. Not measured yet, so default off.

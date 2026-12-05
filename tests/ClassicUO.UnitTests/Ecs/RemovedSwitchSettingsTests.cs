@@ -61,7 +61,8 @@ namespace ClassicUO.UnitTests.Ecs
             "walk_chunk_z",
             "anim_async_turn",
             // baked in 2026-12-05 (block E)
-            "display_change_guard"
+            "display_change_guard",
+            "device_lost_survive"
         };
 
         [Fact]

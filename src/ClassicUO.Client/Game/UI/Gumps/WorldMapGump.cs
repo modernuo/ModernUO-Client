@@ -295,7 +295,7 @@ namespace ClassicUO.Game.UI.Gumps
                 WorldMapIdleCheck.BeforeUpdate(this, World, IdleLoopEnabled);
             }
 #endif
-            // device_lost_survive: a finished map image stays in its slot (no texture on the lost device)
+            // lost GPU device: a finished map image stays in its slot (no texture on the lost device)
             WorldMapImage image = ClassicUO.Renderer.GpuSuspend.Active ? null : _mapImages.Take();
 
             if (image != null)

@@ -30,7 +30,7 @@ namespace ClassicUO.Renderer.MultiMaps
 
             if (GpuSuspend.Active)
             {
-                // device_lost_survive: the map gump opens without its texture (nothing is drawn)
+                // lost GPU device: the map gump opens without its texture (nothing is drawn)
                 GpuSuspend.NoteSkipped();
 
                 return default;

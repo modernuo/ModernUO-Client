@@ -5,7 +5,7 @@ using System.Threading;
 namespace ClassicUO.Renderer
 {
     /// <summary>
-    /// device_lost_survive: the GPU device is lost and the session continues without drawing. Texture uploads that can run
+    /// The GPU device is lost and the session continues without drawing. Texture uploads that can run
     /// outside a draw (atlas sprites from lookups and first-sight drains, the multi map, the minimap) are skipped while this is
     /// set: on a lost SDL_GPU device every upload waits in a command buffer that can never be submitted, and FNA3D's flush of
     /// a full upload buffer leaks it. Nothing reads the textures until a device recreation (B1/B2), which rebuilds every atlas
@@ -42,7 +42,7 @@ namespace ClassicUO.Renderer
         private static long _bufferUploads;
 
         /// <summary>Vertex, index and instance buffer uploads while <see cref="Active"/> (main thread; never reset). The
-        /// device_lost_survive status line reports it; it must stay 0. Not counted while the device is live.</summary>
+        /// [device-lost] status line reports it; it must stay 0. Not counted while the device is live.</summary>
         public static long BufferUploads => Volatile.Read(ref _bufferUploads);
 
         public static void NoteBufferUpload()

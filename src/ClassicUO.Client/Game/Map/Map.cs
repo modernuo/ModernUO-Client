@@ -921,7 +921,7 @@ namespace ClassicUO.Game.Map
         // time is marked fresh by the Gpu prepare whether or not it built the mesh itself.
         private void BuildMeshQueued(Chunk chunk)
         {
-            // device_lost_survive: no vertex buffers on the lost device; the mesh stays dirty for the draw walk after a recreation
+            // lost GPU device: no vertex buffers on the lost device; the mesh stays dirty for the draw walk after a recreation
             if (chunk.Mesh.IsDirty && Client.Game.GraphicsDevice != null && !ClassicUO.Renderer.GpuSuspend.Active)
             {
                 long t0 = Stopwatch.GetTimestamp();

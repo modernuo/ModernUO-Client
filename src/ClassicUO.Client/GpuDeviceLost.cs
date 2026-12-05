@@ -6,7 +6,6 @@ using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
-using ClassicUO.Configuration;
 using ClassicUO.Utility.Logging;
 using SDL3;
 
@@ -15,10 +14,11 @@ namespace ClassicUO
     // A driver reset (TDR) loses the GPU device. SDL_GPU can't recover from that, and its Vulkan backend leaks every
     // failed submit (the command buffer and everything it references), so a client that keeps drawing runs away on
     // memory within seconds. FNA3D's SDL_GPU driver ignores failed submits and swapchain acquires, so the only signal
-    // is SDL's error text. On the first sign of a lost device we stop drawing, save what a normal exit saves and exit
-    // with ExitCode. With device_lost_survive on (DeviceLostRule) the session continues instead: nothing is drawn, presented
-    // or uploaded, and network, world updates, audio and input keep running until the user closes the window. Recreating
-    // the device (B1/B2) would resume drawing through OnDeviceRecreated.
+    // is SDL's error text. On the first sign of a lost device the session continues without the GPU (DeviceLostRule):
+    // nothing is drawn, presented or uploaded, and network, world updates, audio and input keep running until the user
+    // closes the window. An FNA3D error on the lost device can't be survived (FNA throws from its error callback): we save
+    // what a normal exit saves and exit with ExitCode. Recreating the device (B1/B2) would resume drawing through
+    // OnDeviceRecreated.
     internal static unsafe partial class GpuDeviceLost
     {
         /// <summary>Process exit code after a lost GPU device (tools/fps-test/run-fps-test.ps1 recognises it).</summary>
@@ -46,10 +46,7 @@ namespace ClassicUO
 
         public static bool WorldSetupFailed => _worldSetupError != null;
 
-        // CUO_DEVICE_LOST_NOEXIT=1: keep running after the loss and log frames and private bytes (to study SDL's leak)
-        private static readonly bool _noExit = Environment.GetEnvironmentVariable("CUO_DEVICE_LOST_NOEXIT") == "1";
         private static bool _shuttingDown;
-        private static long _lostFrames, _lostStart, _nextDiag;
 
         // CUO_SIMULATE_DEVICE_LOST=<seconds>: that long after the first present, put Vulkan's device-lost error text into
         // SDL_GetError, as a failed submit does. Tests this handler without a real driver reset (which needs admin).
@@ -58,7 +55,7 @@ namespace ClassicUO
 
         public static bool IsLost { get; private set; }
 
-        /// <summary>device_lost_survive: the device is lost and the session continues without drawing.</summary>
+        /// <summary>The device is lost and the session continues without drawing.</summary>
         public static bool Surviving { get; private set; }
 
         private static long _surviveStart, _nextStatus;
@@ -79,7 +76,7 @@ namespace ClassicUO
             text.IndexOf("DEVICE_RESET"u8) >= 0;
 
         /// <summary>Call after every present: FNA3D drops a failed submit silently, but SDL leaves the reason in SDL_GetError.
-        /// Exits the process if the device is lost.</summary>
+        /// A lost device enters the survive state.</summary>
         public static void AfterPresent()
         {
             if (_worldSetupError != null && !IsLost)
@@ -119,19 +116,10 @@ namespace ClassicUO
                 Report("present", Encoding.UTF8.GetString(text));
             }
 
-            if (Surviving)
+            if (!Surviving)
             {
-                return;
+                Shutdown(); // lost without surviving: only an FNA3D error does that, and it is already shutting down
             }
-
-            if (_noExit)
-            {
-                LogLeak();
-
-                return;
-            }
-
-            Shutdown();
         }
 
         private static void SimulateLoss()
@@ -150,25 +138,7 @@ namespace ClassicUO
             }
         }
 
-        private static void LogLeak()
-        {
-            long now = Stopwatch.GetTimestamp();
-
-            if (_lostFrames++ == 0)
-            {
-                _lostStart = now;
-            }
-
-            if (now >= _nextDiag)
-            {
-                _nextDiag = now + Stopwatch.Frequency / 4;
-                using var p = Process.GetCurrentProcess();
-                Log.Warn($"[device-lost] {_lostFrames} frames in {(now - _lostStart) * 1000 / Stopwatch.Frequency} ms since the loss; private bytes {p.PrivateMemorySize64 >> 20} MiB");
-            }
-        }
-
-        /// <summary>Marks the device lost and logs why; the process exits at the end of the frame, or with device_lost_survive
-        /// the session continues without drawing.</summary>
+        /// <summary>Marks the device lost and logs why; the session continues without drawing.</summary>
         public static void Report(string where, string sdlError)
         {
             if (IsLost)
@@ -177,16 +147,8 @@ namespace ClassicUO
             }
 
             IsLost = true;
-
-            if (DeviceLostRule.OnLoss(Settings.GlobalSettings?.DeviceLostSurvive ?? false, _noExit) == DeviceLostAction.Survive)
-            {
-                Log.Error($"GPU device lost ({where}): {sdlError}. The graphics driver reset; device_lost_survive: ClassicUO stops drawing and stays connected. Close the window to log out.");
-                EnterSurvive();
-
-                return;
-            }
-
-            Log.Error($"GPU device lost ({where}): {sdlError}. The graphics driver reset; ClassicUO stops drawing and exits with code 0x{ExitCode:X}.");
+            Log.Error($"GPU device lost ({where}): {sdlError}. The graphics driver reset; ClassicUO stops drawing and stays connected. Close the window to log out.");
+            EnterSurvive();
         }
 
         // No GPU call from here on: no teardown of the dead device either (it may hang). GameController skips draw and
@@ -324,20 +286,10 @@ namespace ClassicUO
                 return;
             }
 
-            bool surviveSwitch = Surviving || (Settings.GlobalSettings?.DeviceLostSurvive ?? false);
-
-            if (DeviceLostRule.OnFnaError(surviveSwitch, _noExit) == DeviceLostAction.KeepDrawing)
-            {
-                return;
-            }
-
             if (IsLost || IsDeviceLostText(Encoding.UTF8.GetBytes(message)))
             {
-                if (surviveSwitch)
-                {
-                    // FNA throws from its native callback after this returns (fail-fast), so this loss can't be survived
-                    Log.Error("[device-lost] FNA3D failed on the lost device; FNA throws after its error callback, so ClassicUO saves and exits instead of surviving.");
-                }
+                // FNA throws from its native callback after this returns (fail-fast), so this loss can't be survived
+                Log.Error("[device-lost] FNA3D failed on the lost device; FNA throws after its error callback, so ClassicUO saves and exits instead of surviving.");
 
                 if (!IsLost)
                 {

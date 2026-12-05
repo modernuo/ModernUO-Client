@@ -56,7 +56,6 @@ internal static class ReplaySettingClassifications
             ["ui_gump_dirty"] = new(nameof(Settings.UiGumpDirty), false, "Game/Managers/UIManager.cs:396: Replays cached draw commands for unchanged gumps instead of rebuilding quads."),
             ["text_quad_cache"] = new(nameof(Settings.TextQuadCache), false, "Game/GameObjects/RenderedText.cs:622: Reuses text quads instead of regenerating the same glyph draws."),
             ["skip_draw_when_minimized"] = new(nameof(Settings.SkipDrawWhenMinimized), true, "GameController.cs:1165: Skips entire draw/traversal frames when minimized."),
-            ["device_lost_survive"] = new(nameof(Settings.DeviceLostSurvive), true, "GpuDeviceLost.cs, GameController.cs: After a lost GPU device, skips every draw and present and changes the update sleep instead of exiting."),
             ["throttle_update_when_inactive"] = new(nameof(Settings.ThrottleUpdateWhenInactive), true, "GameController.cs:976: Changes update sleep and simulation time cadence."),
             ["present_at_display_rate"] = new(nameof(Settings.PresentAtDisplayRate), true, "GameControllerPresentCap.cs:100: Changes draw deadlines and time sampled by frame preparation."),
             ["vsync_present_on_change"] = new(nameof(Settings.VsyncPresentOnChange), true, "GameControllerPresentCap.cs:102: Changes event-loop presentation deadlines and frame cadence."),

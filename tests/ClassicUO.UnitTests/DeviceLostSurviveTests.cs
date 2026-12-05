@@ -1,4 +1,3 @@
-using ClassicUO.Configuration;
 using ClassicUO.Renderer;
 using FluentAssertions;
 using Xunit;
@@ -6,37 +5,9 @@ using static SDL3.SDL;
 
 namespace ClassicUO.UnitTests
 {
-    // device_lost_survive: what the client does after a lost GPU device (DeviceLostRule), each rule with the switch off (exit
-    // 0xDEAD, as before) and on (keep the session, draw nothing).
+    // What the client does after a lost GPU device (DeviceLostRule): keep the session, draw nothing.
     public class DeviceLostSurviveTests
     {
-        [Fact]
-        public void Setting_DefaultsOff()
-        {
-            new Settings().DeviceLostSurvive.Should().BeFalse();
-        }
-
-        [Theory]
-        [InlineData(false, false, DeviceLostAction.Exit)]
-        [InlineData(false, true, DeviceLostAction.KeepDrawing)]
-        [InlineData(true, false, DeviceLostAction.Survive)]
-        [InlineData(true, true, DeviceLostAction.Survive)]
-        public void OnLoss_SwitchOffExits_OnSurvives(bool survive, bool noExit, DeviceLostAction expected)
-        {
-            DeviceLostRule.OnLoss(survive, noExit).Should().Be(expected);
-        }
-
-        [Theory]
-        [InlineData(false, false, DeviceLostAction.Exit)]
-        [InlineData(false, true, DeviceLostAction.KeepDrawing)]
-        [InlineData(true, false, DeviceLostAction.Exit)]
-        [InlineData(true, true, DeviceLostAction.Exit)]
-        public void OnFnaError_ExitsUnlessNoExitWithTheSwitchOff(bool survive, bool noExit, DeviceLostAction expected)
-        {
-            // FNA throws after its error callback, so a surviving client can only save and exit
-            DeviceLostRule.OnFnaError(survive, noExit).Should().Be(expected);
-        }
-
         [Fact]
         public void Title_SaysWhetherTheSessionIsConnected()
         {
@@ -76,7 +47,7 @@ namespace ClassicUO.UnitTests
         }
 
         [Fact]
-        public void StartsGameScene_OffAsBefore_NeverWhileSurviving()
+        public void StartsGameScene_OnALiveDevice_NeverWhileSurviving()
         {
             DeviceLostRule.StartsGameScene(false).Should().BeTrue();
             DeviceLostRule.StartsGameScene(true).Should().BeFalse();
@@ -87,9 +58,9 @@ namespace ClassicUO.UnitTests
         [InlineData(false, true, 1)]
         [InlineData(true, false, 1)]
         [InlineData(true, true, 12)]
-        public void IdleSleepMs_OffAsBefore_OnTheSurviveSleep(bool inactiveOrMinimized, bool throttle, int expectedOff)
+        public void IdleSleepMs_LiveAsThrottled_SurvivingTheSurviveSleep(bool inactiveOrMinimized, bool throttle, int expectedLive)
         {
-            DeviceLostRule.IdleSleepMs(false, inactiveOrMinimized, throttle).Should().Be(expectedOff);
+            DeviceLostRule.IdleSleepMs(false, inactiveOrMinimized, throttle).Should().Be(expectedLive);
             DeviceLostRule.IdleSleepMs(true, inactiveOrMinimized, throttle).Should().Be(DeviceLostRule.SurviveSleepMs);
             DeviceLostRule.SurviveSleepMs.Should().BeGreaterThan(1); // no busy spin
         }
@@ -109,10 +80,8 @@ namespace ClassicUO.UnitTests
     [Collection(nameof(DeviceLostStateCollection))]
     public class DeviceLostStateTests
     {
-        private static void WithSwitch(bool survive, System.Action test)
+        private static void WithLiveDevice(System.Action test)
         {
-            Settings saved = Settings.GlobalSettings;
-            Settings.GlobalSettings = new Settings { DeviceLostSurvive = survive };
             GpuDeviceLost.ResetForTests();
 
             try
@@ -122,27 +91,13 @@ namespace ClassicUO.UnitTests
             finally
             {
                 GpuDeviceLost.ResetForTests();
-                Settings.GlobalSettings = saved;
             }
         }
 
         [Fact]
-        public void Report_SwitchOff_MarksLostWithoutSurviving()
+        public void Report_EntersSurviveAndSuspendsUploads()
         {
-            WithSwitch(false, () =>
-            {
-                GpuDeviceLost.Report("test", "VK_ERROR_DEVICE_LOST");
-
-                GpuDeviceLost.IsLost.Should().BeTrue();
-                GpuDeviceLost.Surviving.Should().BeFalse();
-                GpuSuspend.Active.Should().BeFalse();
-            });
-        }
-
-        [Fact]
-        public void Report_SwitchOn_EntersSurviveAndSuspendsUploads()
-        {
-            WithSwitch(true, () =>
+            WithLiveDevice(() =>
             {
                 GpuDeviceLost.Report("test", "VK_ERROR_DEVICE_LOST");
 
@@ -155,7 +110,7 @@ namespace ClassicUO.UnitTests
         [Fact]
         public void SurviveUpdate_SetsTheTitleOnlyWhenTheConnectionStateChanges()
         {
-            WithSwitch(true, () =>
+            WithLiveDevice(() =>
             {
                 GpuDeviceLost.Report("test", "VK_ERROR_DEVICE_LOST");
 
@@ -169,7 +124,7 @@ namespace ClassicUO.UnitTests
         [Fact]
         public void OnDeviceRecreated_ResumesDrawingAndUploads()
         {
-            WithSwitch(true, () =>
+            WithLiveDevice(() =>
             {
                 GpuDeviceLost.Report("test", "VK_ERROR_DEVICE_LOST");
                 GpuDeviceLost.OnDeviceRecreated();
@@ -181,21 +136,9 @@ namespace ClassicUO.UnitTests
         }
 
         [Fact]
-        public void OnDeviceRecreated_SwitchOff_LeavesTheExitPathAlone()
+        public void Report_StartsANewSuspendEpoch()
         {
-            WithSwitch(false, () =>
-            {
-                GpuDeviceLost.Report("test", "VK_ERROR_DEVICE_LOST");
-                GpuDeviceLost.OnDeviceRecreated();
-
-                GpuDeviceLost.IsLost.Should().BeTrue(); // nothing to resume: the client exits at the end of the frame
-            });
-        }
-
-        [Fact]
-        public void Report_SwitchOn_StartsANewSuspendEpoch()
-        {
-            WithSwitch(true, () =>
+            WithLiveDevice(() =>
             {
                 int before = GpuSuspend.Epoch;
                 GpuDeviceLost.Report("test", "VK_ERROR_DEVICE_LOST");
@@ -205,21 +148,9 @@ namespace ClassicUO.UnitTests
         }
 
         [Fact]
-        public void Report_SwitchOff_KeepsTheSuspendEpoch()
-        {
-            WithSwitch(false, () =>
-            {
-                int before = GpuSuspend.Epoch;
-                GpuDeviceLost.Report("test", "VK_ERROR_DEVICE_LOST");
-
-                GpuSuspend.Epoch.Should().Be(before);
-            });
-        }
-
-        [Fact]
         public void AddSprite_WhileSuspended_EmptyAtlasCreatesNoPage()
         {
-            WithSwitch(true, () =>
+            WithLiveDevice(() =>
             {
                 GpuDeviceLost.Report("test", "VK_ERROR_DEVICE_LOST");
                 long skipped = GpuSuspend.SkippedUploads;
@@ -235,27 +166,25 @@ namespace ClassicUO.UnitTests
             });
         }
 
-        [Theory]
-        [InlineData(false)]
-        [InlineData(true)]
-        public void NoteBufferUpload_CountsOnlyWhileSuspended(bool survive)
+        [Fact]
+        public void NoteBufferUpload_CountsOnlyWhileSuspended()
         {
-            WithSwitch(survive, () =>
+            WithLiveDevice(() =>
             {
                 long before = GpuSuspend.BufferUploads;
                 GpuSuspend.NoteBufferUpload();
-                GpuSuspend.BufferUploads.Should().Be(before); // live device: the off path counts nothing
+                GpuSuspend.BufferUploads.Should().Be(before); // live device: nothing counted
 
                 GpuDeviceLost.Report("test", "VK_ERROR_DEVICE_LOST");
                 GpuSuspend.NoteBufferUpload();
-                GpuSuspend.BufferUploads.Should().Be(survive ? before + 1 : before);
+                GpuSuspend.BufferUploads.Should().Be(before + 1);
             });
         }
 
         [Fact]
         public void Report_SecondLossIsIgnored()
         {
-            WithSwitch(true, () =>
+            WithLiveDevice(() =>
             {
                 GpuDeviceLost.Report("first", "VK_ERROR_DEVICE_LOST");
                 GpuDeviceLost.Report("second", "VK_ERROR_DEVICE_LOST");
