@@ -47,13 +47,17 @@ namespace ClassicUO.UnitTests
         }
 
         [Theory]
-        [InlineData(false, false, false)]
-        [InlineData(false, true, false)]
-        [InlineData(true, false, false)]
-        [InlineData(true, true, true)]
-        public void EndsBenchRun_OnlyABenchRunOnALostDevice(bool surviving, bool benchAutomation, bool ends)
+        [InlineData(false, false, false, false, (int)AutomatedRunEnd.None)]
+        [InlineData(false, true, true, true, (int)AutomatedRunEnd.None)]
+        [InlineData(true, false, false, false, (int)AutomatedRunEnd.None)]
+        [InlineData(true, true, false, false, (int)AutomatedRunEnd.Bench)]
+        [InlineData(true, false, true, false, (int)AutomatedRunEnd.SessionDriver)]
+        [InlineData(true, false, false, true, (int)AutomatedRunEnd.NetReplay)]
+        [InlineData(true, true, true, true, (int)AutomatedRunEnd.Bench)]
+        [InlineData(true, false, true, true, (int)AutomatedRunEnd.SessionDriver)]
+        public void EndsAutomatedRun_AnyAutomationOnALostDevice_InteractivePlaySurvives(bool surviving, bool bench, bool sessionDriver, bool netReplay, int end)
         {
-            DeviceLostRule.EndsBenchRun(surviving, benchAutomation).Should().Be(ends);
+            DeviceLostRule.EndsAutomatedRun(surviving, bench, sessionDriver, netReplay).Should().Be((AutomatedRunEnd)end);
         }
 
         [Fact]
