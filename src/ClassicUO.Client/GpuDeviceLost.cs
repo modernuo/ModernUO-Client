@@ -22,7 +22,7 @@ namespace ClassicUO
     internal static unsafe partial class GpuDeviceLost
     {
         /// <summary>Process exit code after a lost GPU device (tools/fps-test/run-fps-test.ps1 recognises it): an FNA3D error on the lost
-        /// device, or any loss during a DevBench run (DeviceLostRule.EndsBenchRun).</summary>
+        /// device, or any loss during an automated run: DevBench, -ecsdriver or CUO_NET_REPLAY (DeviceLostRule.EndsAutomatedRun).</summary>
         public const int ExitCode = 0xDEAD;
 
         /// <summary>Process exit code when the GPU world renderer can't be set up (no SDL_GPU device, the pack can't be

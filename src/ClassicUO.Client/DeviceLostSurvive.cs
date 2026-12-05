@@ -55,10 +55,32 @@ namespace ClassicUO
         public static bool SkipsGpuTeardown(bool surviving) => surviving;
 
         /// <summary>
-        /// A bench run (DevBench plan, go, spots, ui, pick or relog; dev builds only) ends on a lost device with
-        /// GpuDeviceLost.ExitCode, as before survive was baked in: the harnesses (run-fps-test.ps1, gpu-fault-repro) detect
-        /// a loss by that exit code, and a surviving client would measure frames that draw nothing or hang to the timeout.
+        /// An automated run (dev builds only) ends on a lost device with GpuDeviceLost.ExitCode instead of surviving; only
+        /// interactive play survives. The harnesses detect a loss by that exit code, and a surviving client would measure or
+        /// shoot frames that draw nothing, or hang to the harness timeout (bench2-000186: a -ecsdriver scene). A bench run
+        /// (DevBench plan, go, spots, ui, pick or relog; CUO_FRAMESTATS alone is normal play) is named first, then a -ecsdriver
+        /// script, then a CUO_NET_REPLAY replay.
         /// </summary>
-        public static bool EndsBenchRun(bool surviving, bool benchAutomation) => surviving && benchAutomation;
+        public static AutomatedRunEnd EndsAutomatedRun(bool surviving, bool benchAutomation, bool sessionDriver, bool netReplay)
+        {
+            if (!surviving)
+            {
+                return AutomatedRunEnd.None;
+            }
+
+            return benchAutomation ? AutomatedRunEnd.Bench
+                : sessionDriver ? AutomatedRunEnd.SessionDriver
+                : netReplay ? AutomatedRunEnd.NetReplay
+                : AutomatedRunEnd.None;
+        }
+    }
+
+    /// <summary>The automated run a lost device ends (DeviceLostRule.EndsAutomatedRun); None: the session survives.</summary>
+    internal enum AutomatedRunEnd
+    {
+        None,
+        Bench,
+        SessionDriver,
+        NetReplay
     }
 }
