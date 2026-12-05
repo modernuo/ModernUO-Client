@@ -53,5 +53,12 @@ namespace ClassicUO
         /// <summary>Window close while surviving: save and exit without the GPU teardown (UnloadContent's UO.Unload and the
         /// device dispose may wait on the lost device). Exit code 0, a normal logout.</summary>
         public static bool SkipsGpuTeardown(bool surviving) => surviving;
+
+        /// <summary>
+        /// A bench run (DevBench plan, go, spots, ui, pick or relog; dev builds only) ends on a lost device with
+        /// GpuDeviceLost.ExitCode, as before survive was baked in: the harnesses (run-fps-test.ps1, gpu-fault-repro) detect
+        /// a loss by that exit code, and a surviving client would measure frames that draw nothing or hang to the timeout.
+        /// </summary>
+        public static bool EndsBenchRun(bool surviving, bool benchAutomation) => surviving && benchAutomation;
     }
 }

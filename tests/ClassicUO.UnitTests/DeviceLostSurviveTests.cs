@@ -46,6 +46,16 @@ namespace ClassicUO.UnitTests
             DeviceLostRule.AutoReconnects(reconnect, true).Should().BeFalse();
         }
 
+        [Theory]
+        [InlineData(false, false, false)]
+        [InlineData(false, true, false)]
+        [InlineData(true, false, false)]
+        [InlineData(true, true, true)]
+        public void EndsBenchRun_OnlyABenchRunOnALostDevice(bool surviving, bool benchAutomation, bool ends)
+        {
+            DeviceLostRule.EndsBenchRun(surviving, benchAutomation).Should().Be(ends);
+        }
+
         [Fact]
         public void StartsGameScene_OnALiveDevice_NeverWhileSurviving()
         {
