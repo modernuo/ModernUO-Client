@@ -47,7 +47,7 @@ These switches are **not** on `poc/modern-client`. They live on `poc/gpu-pagefau
 | `CUO_GPU_REINIT=<ms>` | Stress (needs `CUO_GPU_WATCH=1`): in game, every `<ms>` drops the GPU world pass (atlases) and the world RT so both are recreated, as at login. About 2 atlas defrags per 40-s run on the baseline, versus about 0.3 per normal run. **It shows black or half-built frames by design** (the world and its RT are gone; the 2026-10-25 "tile corruption" recording of a sabc3 run was this). It caused no faults in 28 runs, so it is not a useful fault amplifier. |
 | `CUO_DIAG_OFF=A,B,C` | Turns off the Tier 0 app mitigations (A: one world-RT usage per session; B: atlas tail filler; C: world-pass creation after present) |
 | `CUO_DIAG_SWITCHSHOTS=<dir>`, `CUO_DIAG_SHOTFRAMES=1,2,4,…` | World-RT shots at these frame offsets after every switch to the Gpu renderer, plus a per-frame `[gpuwatch] swN+d` line (instances, chunks, uploads, missing pages). Each shot stalls the GPU for about 200 ms |
-| `CUO_SIMULATE_DEVICE_LOST=<s>`, `CUO_DEVICE_LOST_NOEXIT=1` | Device-loss handler tests (no GPU reset). |
+| `CUO_SIMULATE_DEVICE_LOST=<s>` | Device-loss handler tests (no GPU reset; the loss enters the survive state). |
 
 ## Decoding dumps
 

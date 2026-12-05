@@ -59,7 +59,10 @@ namespace ClassicUO.UnitTests.Ecs
             "light_occlusion_surface_only",
             // baked in after quiet-1123
             "walk_chunk_z",
-            "anim_async_turn"
+            "anim_async_turn",
+            // baked in 2026-12-05 (block E)
+            "display_change_guard",
+            "device_lost_survive"
         };
 
         [Fact]

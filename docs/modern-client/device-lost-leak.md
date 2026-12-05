@@ -55,10 +55,10 @@ Two separate problems. Sources are pinned to the versions we ship: SDL 3.4.19 (`
 
 ### Not reproduced deliberately
 
-The plan was one forced TDR per mode with `CUO_DEVICE_LOST_NOEXIT=1`, sampling private bytes and taking a mid-runaway minidump. It was blocked because `dxcap -forcetdr` needs admin: "DXCap: force TDR failed: Please run as administrator." The finding above rests on the code paths, the owner's original numbers and the two SDL warnings.
+The plan was one forced TDR per mode with `CUO_DEVICE_LOST_NOEXIT=1` (since removed), sampling private bytes and taking a mid-runaway minidump. It was blocked because `dxcap -forcetdr` needs admin: "DXCap: force TDR failed: Please run as administrator." The finding above rests on the code paths, the owner's original numbers and the two SDL warnings.
 
-The tooling is ready if the owner runs dxcap elevated:
-- `CUO_DEVICE_LOST_NOEXIT=1` logs frames and private bytes every 250 ms after the loss.
+The tooling was ready for an elevated dxcap run:
+- `CUO_DEVICE_LOST_NOEXIT=1` logged frames and private bytes every 250 ms after the loss. It was removed on 2026-12-05 when device_lost_survive was baked in; a lost device now enters the survive state, which logs a `[device-lost]` status line (`CUO_DEVICE_LOST_STATUS_MS`).
 - The scratch harness takes a VirtualQueryEx region histogram and a minidump when the process is 2 GiB over its pre-TDR size, then terminates it.
 
 ### What ClassicUO does now

@@ -1,4 +1,3 @@
-using ClassicUO.Configuration;
 using FluentAssertions;
 using Microsoft.Xna.Framework;
 using Xunit;
@@ -6,20 +5,14 @@ using static SDL3.SDL;
 
 namespace ClassicUO.UnitTests
 {
-    // display_change_guard: back-buffer sizes clamped to the window's display (DisplaySizeLimit) and presents/resizes held while
-    // the display set changes (DisplaySettle). Each switch-dependent rule is checked with the switch off (no effect) and on.
+    // Display change guard: back-buffer sizes clamped to the window's display (DisplaySizeLimit) and presents/resizes held while
+    // the display set changes (DisplaySettle).
     public class DisplayChangeGuardTests
     {
         // the 2026-12-03 repro: only a 2560x1440 virtual display left, a 960x720 window asked for 3840x2160
         private static readonly Rectangle Virtual = new(0, 0, 2560, 1440);
         private static readonly Rectangle VirtualUsable = new(0, 0, 2560, 1400); // less a 40 px taskbar
         private const int Borders = 16, Caption = 39; // left + right, top + bottom
-
-        [Fact]
-        public void Setting_DefaultsOff()
-        {
-            new Settings().DisplayChangeGuard.Should().BeFalse();
-        }
 
         [Fact]
         public void Limit_BorderedWindow_IsTheUsableAreaLessTheBorders()
@@ -137,8 +130,8 @@ namespace ClassicUO.UnitTests
 
             settle.Changing.Should().BeTrue();
             settle.HoldsPresents.Should().BeFalse();
-            settle.HoldPresent(true, true, false, false, false, false).Should().BeFalse();
-            settle.DeferResize(true, applyDue: false).Should().BeTrue(); // the reset still waits
+            settle.HoldPresent(true, false, false, false, false).Should().BeFalse();
+            settle.DeferResize(applyDue: false).Should().BeTrue(); // the reset still waits
             settle.Poll(1000 + DisplaySettle.WindowSettleMs - 1).Should().Be(DisplaySettleStep.None);
             settle.Poll(1000 + DisplaySettle.WindowSettleMs).Should().Be(DisplaySettleStep.Settled);
         }
@@ -178,8 +171,8 @@ namespace ClassicUO.UnitTests
             settle.Changing.Should().BeFalse();
             settle.HoldsPresents.Should().BeFalse();
             settle.PassThrough.Should().BeTrue();
-            settle.HoldPresent(true, true, false, false, false, false).Should().BeFalse();
-            settle.DeferResize(true, applyDue: false).Should().BeFalse();
+            settle.HoldPresent(true, false, false, false, false).Should().BeFalse();
+            settle.DeferResize(applyDue: false).Should().BeFalse();
 
             // still flapping: noted, but no new hold
             settle.NoteChange(t + 1000, displaySet: true);
@@ -278,47 +271,27 @@ namespace ClassicUO.UnitTests
         }
 
         [Fact]
-        public void Reset_DropsTheChangeThePassThroughAndTheHeldResize()
-        {
-            var settle = new DisplaySettle();
-            settle.NoteChange(0, displaySet: true);
-            settle.NoteChange(DisplaySettle.MaxHoldMs, displaySet: true);
-            settle.Poll(DisplaySettle.MaxHoldMs).Should().Be(DisplaySettleStep.Capped);
-            settle.NoteChange(DisplaySettle.MaxHoldMs + 1, displaySet: true);
-            settle.SetPending(3840, 2160, viaClientSize: false);
-
-            settle.Reset();
-
-            settle.Changing.Should().BeFalse();
-            settle.PassThrough.Should().BeFalse();
-            settle.HasPending.Should().BeFalse();
-            settle.Changes.Should().Be(0);
-        }
-
-        [Theory]
-        [InlineData(false)]
-        [InlineData(true)]
-        public void DeferResize_OnlyWithTheSwitchOn(bool guardOn)
+        public void DeferResize_WhileChangingOrAnApplyIsDue()
         {
             var settle = new DisplaySettle();
 
-            settle.DeferResize(guardOn, applyDue: false).Should().BeFalse();
-            settle.DeferResize(guardOn, applyDue: true).Should().Be(guardOn); // settled, but no output yet
+            settle.DeferResize(applyDue: false).Should().BeFalse();
+            settle.DeferResize(applyDue: true).Should().BeTrue(); // settled, but no output yet
 
             settle.NoteChange(0, displaySet: true);
-            settle.DeferResize(guardOn, applyDue: false).Should().Be(guardOn);
+            settle.DeferResize(applyDue: false).Should().BeTrue();
         }
 
         // M1: only explicit sizes are clamped or held; the window's own size is applied as it is, or left to the settle's sync
         [Theory]
-        // changing, applyDue, explicitSize, expected with the switch on
+        // changing, applyDue, explicitSize, expected
         [InlineData(false, false, true, (int)ResizeAction.ApplyClamped)]
         [InlineData(false, false, false, (int)ResizeAction.Apply)]
         [InlineData(true, false, true, (int)ResizeAction.Hold)]
         [InlineData(true, false, false, (int)ResizeAction.LeaveToSync)]
         [InlineData(false, true, true, (int)ResizeAction.Hold)]
         [InlineData(false, true, false, (int)ResizeAction.LeaveToSync)]
-        public void DecideResize_PerSwitchState(bool changing, bool applyDue, bool explicitSize, int expectedOn)
+        public void DecideResize(bool changing, bool applyDue, bool explicitSize, int expected)
         {
             var settle = new DisplaySettle();
 
@@ -327,8 +300,7 @@ namespace ClassicUO.UnitTests
                 settle.NoteChange(0, displaySet: true);
             }
 
-            settle.DecideResize(false, applyDue, explicitSize).Should().Be(ResizeAction.Apply);
-            settle.DecideResize(true, applyDue, explicitSize).Should().Be((ResizeAction)expectedOn);
+            settle.DecideResize(applyDue, explicitSize).Should().Be((ResizeAction)expected);
         }
 
         // M1: the settle that follows the screens going off must not shrink a window the OS holds above the new display
@@ -339,22 +311,11 @@ namespace ClassicUO.UnitTests
             settle.NoteChange(0, displaySet: true);
             settle.Poll(DisplaySettle.SettleMs).Should().Be(DisplaySettleStep.Settled);
 
-            settle.DecideResize(true, applyDue: false, explicitSize: false).Should().Be(ResizeAction.Apply);
-        }
-
-        // L1: with the switch off a caller resizes the viewport even when the reset was skipped (a lost device), as before
-        [Theory]
-        [InlineData(false, false, true)]
-        [InlineData(false, true, true)]
-        [InlineData(true, false, false)]
-        [InlineData(true, true, true)]
-        public void CallerContinues_OffAlwaysAsBase(bool guardOn, bool applied, bool expected)
-        {
-            DisplaySettle.CallerContinues(guardOn, applied).Should().Be(expected);
+            settle.DecideResize(applyDue: false, explicitSize: false).Should().Be(ResizeAction.Apply);
         }
 
         [Theory]
-        // hasOutput, changing, minimized, occluded, hidden, automation, expected (with the switch on)
+        // hasOutput, changing, minimized, occluded, hidden, automation, expected
         [InlineData(false, true, false, false, false, false, true)]
         [InlineData(false, false, false, false, false, false, true)]
         [InlineData(true, false, false, false, false, false, false)]
@@ -365,8 +326,8 @@ namespace ClassicUO.UnitTests
         [InlineData(true, false, true, true, true, true, false)] // automation ignores the window flags
         [InlineData(false, false, false, false, false, true, true)] // but not a missing output
         [InlineData(true, true, false, false, false, true, true)] // nor a changing display set
-        public void HoldPresent_PerSwitchState(bool hasOutput, bool changing, bool minimized, bool occluded, bool hidden, bool automation,
-            bool expectedOn)
+        public void HoldPresent(bool hasOutput, bool changing, bool minimized, bool occluded, bool hidden, bool automation,
+            bool expected)
         {
             var settle = new DisplaySettle();
 
@@ -375,8 +336,7 @@ namespace ClassicUO.UnitTests
                 settle.NoteChange(0, displaySet: true);
             }
 
-            settle.HoldPresent(false, hasOutput, minimized, occluded, hidden, automation).Should().BeFalse();
-            settle.HoldPresent(true, hasOutput, minimized, occluded, hidden, automation).Should().Be(expectedOn);
+            settle.HoldPresent(hasOutput, minimized, occluded, hidden, automation).Should().Be(expected);
         }
 
         [Theory]
@@ -395,10 +355,9 @@ namespace ClassicUO.UnitTests
         [InlineData(SDL_EventType.SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED, true, (int)DisplayEventAction.NotHandled)]
         [InlineData(SDL_EventType.SDL_EVENT_WINDOW_EXPOSED, true, (int)DisplayEventAction.NotHandled)]
         [InlineData(SDL_EventType.SDL_EVENT_KEY_DOWN, true, (int)DisplayEventAction.NotHandled)]
-        public void Classify_PerSwitchState(SDL_EventType type, bool deferring, int expectedOn)
+        public void Classify(SDL_EventType type, bool deferring, int expected)
         {
-            DisplaySettle.Classify(false, (uint)type, deferring, false, true).Should().Be(DisplayEventAction.NotHandled);
-            DisplaySettle.Classify(true, (uint)type, deferring, false, true).Should().Be((DisplayEventAction)expectedOn);
+            DisplaySettle.Classify((uint)type, deferring, false, true).Should().Be((DisplayEventAction)expected);
         }
 
         // L6: the scale event SDL raises at startup, or with the effective scale unchanged, is not a change
@@ -407,8 +366,7 @@ namespace ClassicUO.UnitTests
         {
             uint type = (uint)SDL_EventType.SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED;
 
-            DisplaySettle.Classify(false, type, false, false, false).Should().Be(DisplayEventAction.NotHandled);
-            DisplaySettle.Classify(true, type, false, false, false).Should().Be(DisplayEventAction.NotHandled);
+            DisplaySettle.Classify(type, false, false, false).Should().Be(DisplayEventAction.NotHandled);
         }
 
         // M2: after a capped hold, display changes get the usual handling (FNA sees them) but are still noted
@@ -418,10 +376,9 @@ namespace ClassicUO.UnitTests
         [InlineData(SDL_EventType.SDL_EVENT_WINDOW_DISPLAY_CHANGED, (int)DisplayEventAction.PassThrough)]
         [InlineData(SDL_EventType.SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED, (int)DisplayEventAction.PassThrough)]
         [InlineData(SDL_EventType.SDL_EVENT_WINDOW_RESIZED, (int)DisplayEventAction.NotHandled)]
-        public void Classify_InPassThrough(SDL_EventType type, int expectedOn)
+        public void Classify_InPassThrough(SDL_EventType type, int expected)
         {
-            DisplaySettle.Classify(false, (uint)type, false, true, true).Should().Be(DisplayEventAction.NotHandled);
-            DisplaySettle.Classify(true, (uint)type, false, true, true).Should().Be((DisplayEventAction)expectedOn);
+            DisplaySettle.Classify((uint)type, false, true, true).Should().Be((DisplayEventAction)expected);
         }
     }
 }

@@ -194,7 +194,7 @@ namespace ClassicUO.Game.UI.Gumps
 
             if (ClassicUO.Renderer.GpuSuspend.Active)
             {
-                // device_lost_survive: no texture on the lost device; not recorded, so a later load tries again
+                // lost GPU device: no texture on the lost device; not recorded, so a later load tries again
                 ClassicUO.Renderer.GpuSuspend.NoteSkipped();
 
                 return;

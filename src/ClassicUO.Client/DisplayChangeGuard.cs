@@ -8,7 +8,7 @@ using static SDL3.SDL;
 namespace ClassicUO
 {
     /// <summary>
-    /// display_change_guard: the largest back buffer the window's display can show. A bordered window's client area is held
+    /// Display change guard: the largest back buffer the window's display can show. A bordered window's client area is held
     /// to the display's usable bounds less the window borders (the size a maximized window gets); a borderless or fullscreen
     /// window to the whole display. Sizes are in back-buffer pixels: SDL display bounds are in desktop units, scaled by the
     /// window's pixel density. The limit never drops below the window's minimum size, which SDL enforces anyway: a smaller
@@ -62,14 +62,14 @@ namespace ClassicUO
     }
 
     /// <summary>
-    /// display_change_guard: holds back-buffer resets (and presents, for a display-set change) while the displays change. A
+    /// Display change guard: holds back-buffer resets (and presents, for a display-set change) while the displays change. A
     /// display added, removed, moved, re-moded or re-scaled starts (or extends) a display-set change: it settles
     /// <see cref="SettleMs"/> after the last event, and presents are held while it lasts. The window moving to another display
     /// or its effective scale changing, with the display set itself unchanged, starts a window change: it settles after
     /// <see cref="WindowSettleMs"/> and does not hold presents. While either lasts, explicit resize requests are kept (the last
     /// one wins) and applied once at the settle. A change that keeps being extended is cut off <see cref="MaxHoldMs"/> after
     /// its first event (a flapping TV, KVM or driver); a change that starts less than <see cref="SettleMs"/> after the previous
-    /// one settled continues its run for the cap, so events spaced just over the settle period are cut off too; display events are then handled as without the guard until they stop
+    /// one settled continues its run for the cap, so events spaced just over the settle period are cut off too; display events then get FNA's usual handling until they stop
     /// for <see cref="SettleMs"/>. Presents are also held while the window has no usable output or is minimized, occluded or
     /// hidden. 2026-12-03: a GPU client resized to more than the desktop right after both screens were unplugged lost its
     /// Vulkan device (VK_ERROR_DEVICE_LOST); resetting into an output that is still changing is the suspected trigger.
@@ -206,45 +206,27 @@ namespace ClassicUO
             return width > 0 && height > 0;
         }
 
-        /// <summary>Ends the change and the pass-through and drops the held resize (the switch was turned off; the caller takes
-        /// the held resize first).</summary>
-        public void Reset()
-        {
-            Interlocked.Exchange(ref _changing, 0);
-            Interlocked.Exchange(ref _displaySet, 0);
-            Interlocked.Exchange(ref _passThrough, 0);
-            Volatile.Write(ref _lastSettleMs, long.MinValue / 2);
-            _pendingWidth = _pendingHeight = 0;
-            _pendingViaClientSize = false;
-            Interlocked.Exchange(ref _changes, 0);
-        }
-
         /// <summary>Whether this frame must not present. <paramref name="automation"/> (a DevBench or driver session) ignores
         /// the window state flags, as FocusRule does for focus, but not a display-set change or a missing output. A window-only
-        /// change (a drag to another monitor) does not hold. Off: never.</summary>
-        public bool HoldPresent(bool guardOn, bool hasOutput, bool minimized, bool occluded, bool hidden, bool automation)
+        /// change (a drag to another monitor) does not hold.</summary>
+        public bool HoldPresent(bool hasOutput, bool minimized, bool occluded, bool hidden, bool automation)
         {
-            return guardOn && (HoldsPresents || !hasOutput || (!automation && (minimized || occluded || hidden)));
+            return HoldsPresents || !hasOutput || (!automation && (minimized || occluded || hidden));
         }
 
         /// <summary>Whether a resize must wait for the settle: a change is in progress, or it settled but what it held is not
-        /// applied yet (no output). Off: never.</summary>
-        public bool DeferResize(bool guardOn, bool applyDue) => guardOn && (Changing || applyDue);
+        /// applied yet (no output).</summary>
+        public bool DeferResize(bool applyDue) => Changing || applyDue;
 
         /// <summary>What a back-buffer resize does. An explicit size (SetWindowSize, the DevBench and driver winsize, the DPI
         /// rescale) is clamped to the window's display, or held for the settle. A size taken from the window itself (an OS or
         /// user resize, the settle sync, maximize, borderless) is applied as it is: the swapchain follows the window, so a
         /// smaller back buffer protects nothing, and pushing it to the window would shrink a window the OS holds (one spanning
         /// monitors, or one left on a small virtual display while the screens are off); while deferred it is left to the
-        /// settle's sync. Off: always <see cref="ResizeAction.Apply"/>.</summary>
-        public ResizeAction DecideResize(bool guardOn, bool applyDue, bool explicitSize)
+        /// settle's sync.</summary>
+        public ResizeAction DecideResize(bool applyDue, bool explicitSize)
         {
-            if (!guardOn)
-            {
-                return ResizeAction.Apply;
-            }
-
-            if (DeferResize(true, applyDue))
+            if (DeferResize(applyDue))
             {
                 return explicitSize ? ResizeAction.Hold : ResizeAction.LeaveToSync;
             }
@@ -252,22 +234,13 @@ namespace ClassicUO
             return explicitSize ? ResizeAction.ApplyClamped : ResizeAction.Apply;
         }
 
-        /// <summary>Whether a resize caller goes on to resize the full-size viewport after <see cref="ResizeAction"/> applied
-        /// nothing. Off: always, as before the guard (a reset skipped on a lost device still resized the viewport).</summary>
-        public static bool CallerContinues(bool guardOn, bool applied) => applied || !guardOn;
-
         /// <summary>What the SDL event filter does with an event. The guard starts a display-set change on display events, and a
         /// window change on the window changing display or effective scale (<paramref name="scaleChanged"/>: SDL also raises
         /// the scale event at startup and when nothing changed). It keeps FNA from resetting into a changing output: it drops
         /// the window display-changed event, and a resize while resizes are deferred. In pass-through (<see cref="MaxHoldMs"/>
-        /// reached) display events are only noted. Off: <see cref="DisplayEventAction.NotHandled"/>.</summary>
-        public static DisplayEventAction Classify(bool guardOn, uint type, bool deferringResizes, bool passThrough, bool scaleChanged)
+        /// reached) display events are only noted.</summary>
+        public static DisplayEventAction Classify(uint type, bool deferringResizes, bool passThrough, bool scaleChanged)
         {
-            if (!guardOn)
-            {
-                return DisplayEventAction.NotHandled;
-            }
-
             if (type >= (uint)SDL_EventType.SDL_EVENT_DISPLAY_FIRST && type <= (uint)SDL_EventType.SDL_EVENT_DISPLAY_LAST)
             {
                 // FNA only refreshes its adapter list for these (GraphicsAdapter.AdaptersChanged), no reset
@@ -309,7 +282,7 @@ namespace ClassicUO
 
     internal enum DisplayEventAction
     {
-        /// <summary>The usual handling (the switch is off, or the event is not a display change).</summary>
+        /// <summary>The usual handling (the event is not a display change).</summary>
         NotHandled,
         /// <summary>A display change after a capped hold: noted for the quiet period, then the usual handling.</summary>
         PassThrough,

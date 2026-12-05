@@ -35,7 +35,7 @@ These are dev-only too, but they're inert unless an environment variable or a pl
 
 - `FrameStats` (the phase timers stay compiled, but off: `On` is false without DevBench).
 - The parity and checker hooks: `CUO_ECS_PARITY`, `CUO_GPU_ITEM_CHECK`, `CUO_PREP_CHECK`, `CUO_W5_CHECK`, `CUO_MOBILE_CACHE_CHECK`, `-ecscheck` (`-ecsdriver` is guarded since E11: `EcsSessionDriver`, its switch and `WorldEcs`'s attach path). **Owner (2026-10-30): keep `-ecscheck` in every build during the PoC; for release, compile it out of Release builds (behind `CUO_DEVTOOLS` or a Release-only symbol).**
-- The test switches: `CUO_SIMULATE_DEVICE_LOST`, `CUO_DEVICE_LOST_NOEXIT`, `CUO_RENDERER_PROBE_FAIL`, `CUO_RENDERER_LEGACY_DRIVER`, `CUO_WORLD_HOLD*`, `CUO_WORLD_SETTLE_LOG`.
+- The test switches: `CUO_SIMULATE_DEVICE_LOST`, `CUO_RENDERER_PROBE_FAIL`, `CUO_RENDERER_LEGACY_DRIVER`, `CUO_WORLD_HOLD*`, `CUO_WORLD_SETTLE_LOG`.
 - `GameController.DebugRecreateGpuWorld` (only DevBench calls it).
 - Chat commands that flip renderer options for A/B runs (`-gpuskip`, `-itemcache`, …). They don't switch the renderer, but they aren't player settings either.
 

@@ -384,8 +384,6 @@ internal static class ReplayAdmission
             S("ui_gump_dirty",s.UiGumpDirty),
             S("text_quad_cache",s.TextQuadCache),
             S("skip_draw_when_minimized",s.SkipDrawWhenMinimized),
-            S("display_change_guard",s.DisplayChangeGuard),
-            S("device_lost_survive",s.DeviceLostSurvive),
             S("throttle_update_when_inactive",s.ThrottleUpdateWhenInactive),
             S("present_at_display_rate",s.PresentAtDisplayRate),
             S("vsync_present_on_change",s.VsyncPresentOnChange),
