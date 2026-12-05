@@ -1118,6 +1118,10 @@ namespace ClassicUO
             UO.GameCursor?.Update();
             Audio?.Update();
 
+#if CUO_DEVTOOLS
+            DevBench.EndAutomatedRunOnDeviceLost();
+#endif
+
             if (DevBench.Enabled)
             {
                 DevBench.Update(this);
