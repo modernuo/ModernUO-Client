@@ -449,7 +449,7 @@ namespace ClassicUO
 
             if (_surviveTitle != null)
             {
-                Window.Title = _surviveTitle; // device_lost_survive: the title is the only thing still shown
+                Window.Title = _surviveTitle; // a lost GPU device: the title is the only thing still shown
 
                 return;
             }
@@ -642,7 +642,7 @@ namespace ClassicUO
             ApplyBackBufferSize(ref width, ref height, explicitSize: true);
         }
 
-        // SetWindowSize; false when nothing was applied. display_change_guard (DisplaySettle.DecideResize): an explicit size is
+        // SetWindowSize; false when nothing was applied. Display change guard (DisplaySettle.DecideResize): an explicit size is
         // clamped to the window's display, or held while the displays change and applied at the settle; a size taken from the
         // window is applied as it is, or left to the settle's sync. The sizes are the ones applied.
         private bool ApplyBackBufferSize(ref int width, ref int height, bool explicitSize, bool viaClientSize = false)
@@ -657,7 +657,7 @@ namespace ClassicUO
                 return false; // FNA throws on a zero backbuffer; see WindowOnClientSizeChanged
             }
 
-            switch (_displaySettle.DecideResize(DisplayGuardOn, _displayApplyDue, explicitSize))
+            switch (_displaySettle.DecideResize(_displayApplyDue, explicitSize))
             {
                 case ResizeAction.Hold:
                     _displaySettle.SetPending(width, height, viaClientSize);
@@ -760,8 +760,7 @@ namespace ClassicUO
                 return;
             }
 
-            // off: the viewport is resized even when the reset was skipped (a lost device), as before the guard
-            if (!DisplaySettle.CallerContinues(DisplayGuardOn, ApplyBackBufferSize(ref width, ref height, explicitSize: false)))
+            if (!ApplyBackBufferSize(ref width, ref height, explicitSize: false))
             {
                 return;
             }
@@ -780,26 +779,11 @@ namespace ClassicUO
         {
             SDL_MaximizeWindow(Window.Handle);
 
-            if (DisplayGuardOn)
-            {
-                // display_change_guard: the window's own (maximized) size, so not clamped; held for the settle's sync while
-                // the displays change
-                int width = Client.Game.Window.ClientBounds.Width;
-                int height = Client.Game.Window.ClientBounds.Height;
-                ApplyBackBufferSize(ref width, ref height, explicitSize: false);
-
-                return;
-            }
-
-            if (GpuDeviceLost.Surviving)
-            {
-                return; // a backbuffer reset stalls on the lost device
-            }
-
-            GraphicManager.PreferredBackBufferWidth = Client.Game.Window.ClientBounds.Width;
-            GraphicManager.PreferredBackBufferHeight = Client.Game.Window.ClientBounds.Height;
-            GraphicManager.ApplyChanges();
-            RefreshGeometry();
+            // the window's own (maximized) size, so not clamped; held for the settle's sync while the displays change, and
+            // not applied on a lost device
+            int width = Client.Game.Window.ClientBounds.Width;
+            int height = Client.Game.Window.ClientBounds.Height;
+            ApplyBackBufferSize(ref width, ref height, explicitSize: false);
         }
 
         public bool IsWindowMaximized()
@@ -922,7 +906,7 @@ namespace ClassicUO
             bool atlasUnfocused = FocusRule.IsInactive(IsActive, FocusRule.Automation, FocusRule.ForceInactive);
             if (!surviving)
             {
-                // device_lost_survive: no page evictions (texture disposals) on the lost device; nothing new is uploaded
+                // a lost GPU device: no page evictions (texture disposals); nothing new is uploaded
                 UO.Animations?.Tick(atlasNowMs, atlasUnfocused);
                 AtlasLruSetup.Tick(UO, atlasNowMs, atlasUnfocused);
             }
@@ -1026,7 +1010,7 @@ namespace ClassicUO
                 && (ProfileManager.CurrentProfile.ReduceFPSWhenInactive || FocusRule.ForceInactive);
             double x = PresentModeRule.CapInterval(_intervalFixedUpdate[inactive ? 1 : 0], _presentMode, _displayHz);
             _suppressedDraw = false;
-            // device_lost_survive: nothing can be drawn, so every frame takes the minimized path (no prepare, draw or present)
+            // a lost GPU device: nothing can be drawn, so every frame takes the minimized path (no prepare, draw or present)
             bool minimized = surviving || IsMinimizedForDrawSkip() || DisplayGuardHold();
             _tickInterval = x;
             _tickDrawSkipped = minimized;
@@ -1503,9 +1487,9 @@ namespace ClassicUO
 
         protected override bool BeginDraw()
         {
-            // display_change_guard: also a redraw on a window-exposed event while the display set changes
-            // device_lost_survive: never on the lost device (a window-exposed redraw would draw too)
-            return !_suppressedDraw && !GpuDeviceLost.Surviving && !(DisplayGuardOn && _displaySettle.HoldsPresents) && base.BeginDraw();
+            // display change guard: also a redraw on a window-exposed event while the display set changes; never on a lost
+            // device (a window-exposed redraw would draw too)
+            return !_suppressedDraw && !GpuDeviceLost.Surviving && !_displaySettle.HoldsPresents && base.BeginDraw();
         }
 
         private void WindowOnClientSizeChanged(object sender, EventArgs e)
@@ -1516,7 +1500,7 @@ namespace ClassicUO
             WindowOnClientSizeChanged(width, height);
         }
 
-        // explicitSize: a size the client computed (the DPI rescale), clamped by display_change_guard; otherwise the window's own
+        // explicitSize: a size the client computed (the DPI rescale), clamped to the window's display; otherwise the window's own
         private void WindowOnClientSizeChanged(int width, int height, bool explicitSize = false)
         {
             // A display being removed or turned off can report a zero client size (seen with a display-scale change
@@ -1528,25 +1512,12 @@ namespace ClassicUO
                 return;
             }
 
-            bool guardOn = DisplayGuardOn;
-
-            if (!guardOn)
-            {
-                SaveWindowClientBounds(width, height);
-            }
-
-            bool applied = ApplyBackBufferSize(ref width, ref height, explicitSize, viaClientSize: true);
-
-            if (guardOn && applied)
-            {
-                SaveWindowClientBounds(width, height); // display_change_guard: the size applied (clamped), not the one asked for
-            }
-
-            // off: the viewport is resized even when the reset was skipped (a lost device), as before the guard
-            if (!DisplaySettle.CallerContinues(guardOn, applied))
+            if (!ApplyBackBufferSize(ref width, ref height, explicitSize, viaClientSize: true))
             {
                 return;
             }
+
+            SaveWindowClientBounds(width, height); // the size applied (clamped), not the one asked for
 
             WorldViewportGump viewport = UIManager.GetGump<WorldViewportGump>();
 
@@ -1868,8 +1839,8 @@ namespace ClassicUO
             return true;
         }
 
-        // the effective DPI scale may have changed (the window display or its scale changed); display_change_guard runs it at the
-        // settle instead of from the event, on the client size read at the event
+        // the effective DPI scale may have changed (the window display or its scale changed); the display change guard runs it at
+        // the settle instead of from the event, on the client size read at the event (from the event only in pass-through)
         private void ApplyDisplayScaleChange(int clientWidth, int clientHeight)
         {
             // when starting scaled, SDL will raise the scale changed event before the window has properly loaded and the previous scale set
@@ -1928,13 +1899,13 @@ namespace ClassicUO
 
             if (DeviceLostRule.SkipsGpuTeardown(GpuDeviceLost.Surviving))
             {
-                // device_lost_survive: the scene logged out above; save the settings and exit before UnloadContent and the
+                // a lost GPU device: the scene logged out above; save the settings and exit before UnloadContent and the
                 // device dispose, which may wait on the lost device
                 GpuDeviceLost.ExitAfterSurvive();
             }
         }
 
-        // device_lost_survive, once per Update: the window title tells the user (nothing else can be shown)
+        // A lost GPU device, once per Update: the window title tells the user (nothing else can be shown)
         private void SurviveUpdate()
         {
             string title = GpuDeviceLost.SurviveUpdate(NetClient.Socket?.IsConnected ?? false);

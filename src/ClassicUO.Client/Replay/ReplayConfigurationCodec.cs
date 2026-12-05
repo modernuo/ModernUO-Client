@@ -26,8 +26,6 @@ internal static class ReplayConfigurationCodec
         bytes.Value("ui_gump_dirty"); bytes.Value(s.UiGumpDirty);
         bytes.Value("text_quad_cache"); bytes.Value(s.TextQuadCache);
         bytes.Value("skip_draw_when_minimized"); bytes.Value(s.SkipDrawWhenMinimized);
-        bytes.Value("display_change_guard"); bytes.Value(s.DisplayChangeGuard);
-        bytes.Value("device_lost_survive"); bytes.Value(s.DeviceLostSurvive);
         bytes.Value("throttle_update_when_inactive"); bytes.Value(s.ThrottleUpdateWhenInactive);
         bytes.Value("present_at_display_rate"); bytes.Value(s.PresentAtDisplayRate);
         bytes.Value("vsync_present_on_change"); bytes.Value(s.VsyncPresentOnChange);

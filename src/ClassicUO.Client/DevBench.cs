@@ -329,8 +329,19 @@ namespace ClassicUO
 
         public static bool Enabled => (FrameStats && !Diagnostics.On) || _go != null || _spots != null || _ui || _plan != null || _pick || _relog != null;
 
+        // a bench run, not just CUO_FRAMESTATS during normal play
+        private static bool Automated => _go != null || _spots != null || _ui || _plan != null || _pick || _relog != null;
+
         public static void Update(GameController game)
         {
+            if (DeviceLostRule.EndsBenchRun(GpuDeviceLost.Surviving, Automated))
+            {
+                Log.Error($"[bench] GPU device lost (survive): the bench run ends with exit code 0x{GpuDeviceLost.ExitCode:X} instead of measuring frames that draw nothing.");
+                GpuDeviceLost.Shutdown();
+
+                return;
+            }
+
             long now = Stopwatch.GetTimestamp();
 
             if (Configuration.ProfileManager.CurrentProfile is { } profile)

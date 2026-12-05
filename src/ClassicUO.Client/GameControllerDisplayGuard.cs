@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 using System;
-using ClassicUO.Configuration;
 using ClassicUO.Utility.Logging;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
@@ -9,8 +8,8 @@ using static SDL3.SDL;
 
 namespace ClassicUO
 {
-    // display_change_guard (DisplayChangeGuard.cs): explicit sizes clamped to the window's display, presents held while there is
-    // nothing to present to, and back-buffer resets deferred until the displays settle. With the switch off nothing here runs.
+    // Display change guard (DisplayChangeGuard.cs): explicit sizes clamped to the window's display, presents held while there is
+    // nothing to present to, and back-buffer resets deferred until the displays settle.
     internal unsafe partial class GameController
     {
         private readonly DisplaySettle _displaySettle = new DisplaySettle();
@@ -21,25 +20,17 @@ namespace ClassicUO
         private int _displayScaleFromWidth, _displayScaleFromHeight;
         private bool _displayHolding;
 
-        private static bool DisplayGuardOn => Settings.GlobalSettings.DisplayChangeGuard;
-
         /// <summary>Event filter part. True when the guard handled the event; <paramref name="keep"/> false drops it before FNA
         /// sees it (DisplaySettle.Classify).</summary>
         private bool DisplayGuardEvent(SDL_Event* sdlEvent, out bool keep)
         {
             keep = true;
-
-            if (!DisplayGuardOn)
-            {
-                return false;
-            }
-
             uint type = sdlEvent->type;
             // SDL raises the scale event at startup (before _displayScale is set) and when the effective scale is unchanged;
             // ApplyDisplayScaleChange ignores those, so they are not a change
             bool scaleChanged = type != (uint)SDL_EventType.SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED
                 || (_displayScale != 0 && _displayScale != DpiScale);
-            DisplayEventAction action = DisplaySettle.Classify(true, type, _displaySettle.DeferResize(true, _displayApplyDue),
+            DisplayEventAction action = DisplaySettle.Classify(type, _displaySettle.DeferResize(_displayApplyDue),
                 _displaySettle.PassThrough, scaleChanged);
 
             if (action == DisplayEventAction.NotHandled)
@@ -96,29 +87,6 @@ namespace ClassicUO
         /// <summary>Start of Update: settles a display change and applies what it held once the window has an output.</summary>
         private void DisplayGuardUpdate()
         {
-            if (!DisplayGuardOn)
-            {
-                if (_displaySettle.Changing || _displaySettle.PassThrough || _displayApplyDue
-                    || _displayAdapterDeferred || _displayScaleDeferred || _displaySettle.HasPending)
-                {
-                    // turned off during a change: apply what it held now (FNA never saw the window display change, so the
-                    // adapter reset and the DPI rescale would otherwise be lost), then size as usual
-                    Log.Info("[display] display_change_guard turned off during a display change: applying what it held");
-                    _displayApplyDue = _displayHolding = false;
-                    _displayHasOutput = true;
-                    ApplyHeldDisplayWork();
-                    _displaySettle.Reset();
-                }
-                else if (_displayHolding || !_displayHasOutput)
-                {
-                    // only held for the window state or a missing output: nothing was deferred, presents just resume
-                    _displayHolding = false;
-                    _displayHasOutput = true;
-                }
-
-                return;
-            }
-
             long now = Environment.TickCount64;
 
             switch (_displaySettle.Poll(now))
@@ -212,16 +180,11 @@ namespace ClassicUO
         /// <summary>Whether this frame must not present (Update treats it as a minimized window). Logs each change of state.</summary>
         private bool DisplayGuardHold()
         {
-            if (!DisplayGuardOn)
-            {
-                return false;
-            }
-
             var flags = (SDL_WindowFlags)SDL_GetWindowFlags(Window.Handle);
             bool minimized = (flags & SDL_WindowFlags.SDL_WINDOW_MINIMIZED) != 0;
             bool occluded = (flags & SDL_WindowFlags.SDL_WINDOW_OCCLUDED) != 0;
             bool hidden = (flags & SDL_WindowFlags.SDL_WINDOW_HIDDEN) != 0;
-            bool hold = _displaySettle.HoldPresent(true, _displayHasOutput, minimized, occluded, hidden, FocusRule.Automation);
+            bool hold = _displaySettle.HoldPresent(_displayHasOutput, minimized, occluded, hidden, FocusRule.Automation);
 
             if (hold != _displayHolding)
             {

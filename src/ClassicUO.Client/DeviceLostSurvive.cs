@@ -4,24 +4,12 @@ using static SDL3.SDL;
 
 namespace ClassicUO
 {
-    public enum DeviceLostAction
-    {
-        /// <summary>Save what a normal exit saves and exit with GpuDeviceLost.ExitCode (0xDEAD).</summary>
-        Exit,
-
-        /// <summary>CUO_DEVICE_LOST_NOEXIT=1 (switch off): keep drawing on the dead device and log the leak.</summary>
-        KeepDrawing,
-
-        /// <summary>device_lost_survive: stop every GPU submission, keep the session (network, world, audio, input) running.</summary>
-        Survive
-    }
-
     /// <summary>
-    /// device_lost_survive: the decisions GpuDeviceLost and GameController take after a lost GPU device, without SDL or FNA so
-    /// they can be tested. Survive is step B0 of the recovery design (program-1201 gpu-device-recovery-design.md): the
-    /// session stays logged in with nothing drawn; a later device recreation (B1/B2) resumes drawing through
-    /// GpuDeviceLost.OnDeviceRecreated. Not an ECS path, so no CUO_*_CHECK checker: with the switch off the client exits as
-    /// before.
+    /// The decisions GpuDeviceLost and GameController take after a lost GPU device, without SDL or FNA so they can be tested.
+    /// Surviving is step B0 of the recovery design (program-1201 gpu-device-recovery-design.md): every GPU submission stops
+    /// and the session (network, world, audio, input) stays logged in with nothing drawn; a later device recreation (B1/B2)
+    /// resumes drawing through GpuDeviceLost.OnDeviceRecreated. An FNA3D error on the lost device still saves and exits
+    /// with GpuDeviceLost.ExitCode (0xDEAD): FNA throws from its error callback.
     /// </summary>
     internal static class DeviceLostRule
     {
@@ -35,18 +23,6 @@ namespace ClassicUO
         public const string ConnectedTitle = "Graphics device lost: still connected, close the window to log out";
 
         public const string DisconnectedTitle = "Graphics device lost: disconnected, close the window to exit";
-
-        /// <summary>A lost device was detected (present, GPU world submit, copy retirement, art recovery, tie order).</summary>
-        public static DeviceLostAction OnLoss(bool surviveSwitch, bool noExit)
-            => surviveSwitch ? DeviceLostAction.Survive : noExit ? DeviceLostAction.KeepDrawing : DeviceLostAction.Exit;
-
-        /// <summary>
-        /// FNA3D logged an error (FNALoggerEXT.LogError) that names a lost device, or any error once the device is lost. FNA
-        /// throws from the native callback after the hook returns, which ends the process (NativeAOT fail-fast), so surviving is
-        /// not possible here: the client saves and exits. CUO_DEVICE_LOST_NOEXIT keeps its old behaviour (the hook returns).
-        /// </summary>
-        public static DeviceLostAction OnFnaError(bool surviveSwitch, bool noExit)
-            => noExit && !surviveSwitch ? DeviceLostAction.KeepDrawing : DeviceLostAction.Exit;
 
         /// <summary>Window title while surviving (the only thing the user can still see).</summary>
         public static string Title(bool connected) => connected ? ConnectedTitle : DisconnectedTitle;
@@ -66,7 +42,7 @@ namespace ClassicUO
 
         /// <summary>
         /// The server finished a login (0x55): while surviving no GameScene is built on the lost device; the client
-        /// disconnects instead and the title says so. Off: as before.
+        /// disconnects instead and the title says so.
         /// </summary>
         public static bool StartsGameScene(bool surviving) => !surviving;
 
@@ -77,5 +53,12 @@ namespace ClassicUO
         /// <summary>Window close while surviving: save and exit without the GPU teardown (UnloadContent's UO.Unload and the
         /// device dispose may wait on the lost device). Exit code 0, a normal logout.</summary>
         public static bool SkipsGpuTeardown(bool surviving) => surviving;
+
+        /// <summary>
+        /// A bench run (DevBench plan, go, spots, ui, pick or relog; dev builds only) ends on a lost device with
+        /// GpuDeviceLost.ExitCode, as before survive was baked in: the harnesses (run-fps-test.ps1, gpu-fault-repro) detect
+        /// a loss by that exit code, and a surviving client would measure frames that draw nothing or hang to the timeout.
+        /// </summary>
+        public static bool EndsBenchRun(bool surviving, bool benchAutomation) => surviving && benchAutomation;
     }
 }
