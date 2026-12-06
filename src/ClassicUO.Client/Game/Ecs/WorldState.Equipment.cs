@@ -66,12 +66,14 @@ namespace ClassicUO.Game
         public LayerDecision Layers;
 
         // Mobile.Destroy returns the cache and the next mobile read takes it (with its Item array), instead of a WornCache and an
-        // Item[] per mobile coming into range. At most 32 kept, each with at most one active or cleared spare array.
+        // Item[] per mobile coming into range. At most 512 kept, as MobileFrameCache (32 overflowed in busy scenes: prog1201
+        // C10), each with at most one active or cleared spare array (~340 bytes per kept cache with its array; Reset drops
+        // the LayerDecision).
         private static System.Collections.Generic.Stack<WornCache> _pool = new System.Collections.Generic.Stack<WornCache>();
 
         /// <summary>Stats line ([objpools]): caches pooled now, rents that allocated, returns left out (pool full).</summary>
         public static int PoolCount => _pool.Count;
-        public const int PoolMax = 32;
+        public const int PoolMax = 512;
         public static long PoolMisses, PoolDropped;
 
         internal static WornCache Rent()
