@@ -108,6 +108,103 @@ namespace ClassicUO.UnitTests
             }
         }
 
+        // FnaErrorHook installed as Client.Run installs it; FNA3D's callback is entered through its native entry point
+        private static void WithFnaErrorHook(System.Action test)
+        {
+            WithLiveDevice(() =>
+            {
+                FnaErrorHook.Install(GpuDeviceLost.RecordFnaLoss);
+
+                try
+                {
+                    test();
+                }
+                finally
+                {
+                    FnaErrorHook.UninstallForTests();
+                }
+            });
+        }
+
+        private const string D3D11MapRemoved = "Could not map vertex buffer for writing! Error Code: The GPU will not respond to more commands, most likely because of an invalid command passed by the calling application. (0x887A0006)";
+
+        [Fact]
+        public void FnaCallbackLoss_ReturnsToFna3dAndIsOnlyRecorded()
+        {
+            WithFnaErrorHook(() =>
+            {
+                FnaErrorHook.Installed.Should().BeTrue();
+                ClassicUO.UnitTests.Renderer.FnaErrorHookTests.InvokeNative(D3D11MapRemoved);
+
+                GpuDeviceLost.FnaLossPending.Should().BeTrue();
+                GpuDeviceLost.IsLost.Should().BeFalse();
+                GpuDeviceLost.Surviving.Should().BeFalse();
+                GpuSuspend.Active.Should().BeFalse();
+            });
+        }
+
+        [Fact]
+        public void FnaCallbackLoss_EntersSurviveAtTheSafePoint()
+        {
+            WithFnaErrorHook(() =>
+            {
+                int epoch = GpuSuspend.Epoch;
+                ClassicUO.UnitTests.Renderer.FnaErrorHookTests.InvokeNative(D3D11MapRemoved);
+                ClassicUO.UnitTests.Renderer.FnaErrorHookTests.InvokeNative("Could not map index buffer for writing! Error Code: 0x887A0005");
+
+                GpuDeviceLost.TakePendingFnaLoss().Should().BeTrue();
+
+                GpuDeviceLost.FnaLossPending.Should().BeFalse();
+                GpuDeviceLost.IsLost.Should().BeTrue();
+                GpuDeviceLost.Surviving.Should().BeTrue();
+                GpuSuspend.Active.Should().BeTrue();
+                GpuSuspend.Epoch.Should().Be(epoch + 1);
+                GpuDeviceLost.TakePendingFnaLoss().Should().BeFalse(); // the second message was dropped, not queued
+            });
+        }
+
+        [Fact]
+        public void FnaCallbackLoss_WhileSurviving_IsRecordedAndIgnored()
+        {
+            WithFnaErrorHook(() =>
+            {
+                GpuDeviceLost.Report("test", "VK_ERROR_DEVICE_LOST");
+                int epoch = GpuSuspend.Epoch;
+                ClassicUO.UnitTests.Renderer.FnaErrorHookTests.InvokeNative(D3D11MapRemoved);
+
+                GpuDeviceLost.TakePendingFnaLoss().Should().BeTrue();
+                GpuSuspend.Epoch.Should().Be(epoch);
+                GpuDeviceLost.FnaLossPending.Should().BeFalse();
+            });
+        }
+
+        [Fact]
+        public void TakePendingFnaLoss_NothingRecorded_DoesNothing()
+        {
+            WithLiveDevice(() =>
+            {
+                GpuDeviceLost.TakePendingFnaLoss().Should().BeFalse();
+                GpuDeviceLost.IsLost.Should().BeFalse();
+                GpuDeviceLost.Surviving.Should().BeFalse();
+            });
+        }
+
+        [Fact]
+        public void FnaCallbackLoss_InsideAnAllocationScope_IsRecordedToo()
+        {
+            WithFnaErrorHook(() =>
+            {
+                using (FnaResourceAllocation.Begin())
+                {
+                    ClassicUO.UnitTests.Renderer.FnaErrorHookTests.InvokeNative(D3D11MapRemoved);
+                    FnaResourceAllocation.Error.Should().BeNull();
+                }
+
+                GpuDeviceLost.FnaLossPending.Should().BeTrue();
+                FnaErrorHook.Error.Should().NotBe(System.IntPtr.Zero);
+            });
+        }
+
         [Fact]
         public void Report_EntersSurviveAndSuspendsUploads()
         {
