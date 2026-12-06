@@ -29,6 +29,7 @@ internal sealed class EffectMobileFrame
     private MobileSpriteExtract _extract;
     private ItemSpriteExtract _items;
     private SpriteInstance[] _seated = Array.Empty<SpriteInstance>();
+    private Map.Map _map;
     internal bool Gpu;
     internal uint CameraKey;
     internal int Generation;
@@ -52,6 +53,7 @@ internal sealed class EffectMobileFrame
     {
         Array.Clear(_mobiles, 0, _mobileCount);
         _stripCount = _sceneryCount = _mobileCount = 0;
+        _map = null;
         Gpu = gpu;
         CameraKey = cameraKey;
         Generation++;
@@ -66,6 +68,7 @@ internal sealed class EffectMobileFrame
         // Snapshots retain capacity, not mobiles (and their world), after the draw completes.
         Array.Clear(frame._mobiles, 0, frame._mobileCount);
         frame._mobileCount = 0;
+        frame._map = null;
     }
 
     private static void Add<T>(ref T[] buffer, ref int count, T value)
@@ -108,6 +111,7 @@ internal sealed class EffectMobileFrame
         var data = ReadAnimation(mobile, entity);
         var anims = Client.Game.UO.FileManager.Animations;
         Add(ref _mobiles, ref _mobileCount, mobile);
+        _map = mobile.World.Map;
         if (gpuRenderer != null)
         {
             gpuRenderer.CollectMobileOrder(mobile, entity, in data, depth, this);
@@ -123,16 +127,16 @@ internal sealed class EffectMobileFrame
         if (!replay.IsEmpty)
         {
             CollectLegacy(replay, mobile.RealScreenPosition.X + rs.OffsetX, mobile.RealScreenPosition.Y + rs.OffsetY,
-                unchecked((int)mobile.Serial), mobile.X, depth, screenAnchor);
+                unchecked((int)mobile.Serial), mobile.X, depth, screenAnchor, mobile.X + mobile.Y);
         }
         else
         {
-            Collect(_extract.Selected, anims.PackFrames, unchecked((int)mobile.Serial), depth + 1f, screenAnchor);
+            Collect(_extract.Selected, anims.PackFrames, unchecked((int)mobile.Serial), depth + 1f, screenAnchor, mobile.X + mobile.Y);
         }
     }
 
     internal void CollectLegacy(ReadOnlySpan<MobileFrameCache.LegacyEntry> entries, int x, int y, int owner, int tileX, float depth,
-        Point? screenAnchor = null)
+        Point? screenAnchor = null, int tileSum = EffectMobileOrder.NoTileSum)
     {
         foreach (ref readonly var entry in entries)
         {
@@ -142,12 +146,12 @@ internal sealed class EffectMobileFrame
             bounds.Offset(x, y);
             Add(ref _strips, ref _stripCount, new EffectOrderPiece(bounds,
                 MobileSpriteExtract.DepthOf(depth, entry.Kind, entry.Add), tileX, 7, owner, depth + 1,
-                screenAnchor ?? new Point(x + 22, y + 19)));
+                screenAnchor ?? new Point(x + 22, y + 19), tileSum));
         }
     }
 
     internal void CollectGpu(ReadOnlySpan<SpriteInstance> instances, int offX, int offY, int owner, int tileX, float anchor,
-        Point screenAnchor = default)
+        Point screenAnchor = default, int tileSum = EffectMobileOrder.NoTileSum)
     {
         foreach (ref readonly var entry in instances)
         {
@@ -156,12 +160,12 @@ internal sealed class EffectMobileFrame
             int shear = (entry.Flags & SpriteInstance.FlagDeform) != 0 ? (sbyte)(entry.Corners >> 16) : 0;
             var bounds = new Rectangle(entry.X - offX + Math.Min(0, shear), entry.Y - offY,
                 entry.Width + Math.Abs(shear), entry.Height);
-            Add(ref _strips, ref _stripCount, new EffectOrderPiece(bounds, depth, tileX, 7, owner, anchor, screenAnchor));
+            Add(ref _strips, ref _stripCount, new EffectOrderPiece(bounds, depth, tileX, 7, owner, anchor, screenAnchor, tileSum));
         }
     }
 
     internal void Collect(ReadOnlySpan<DynamicSprite> sprites, AnimFrameEntry[] frames, int owner, float anchor,
-        Point screenAnchor = default)
+        Point screenAnchor = default, int tileSum = EffectMobileOrder.NoTileSum)
     {
         foreach (ref readonly var s in sprites)
         {
@@ -182,7 +186,7 @@ internal sealed class EffectMobileFrame
                         int shear = (section.Flags & SpriteInstance.FlagDeform) != 0 ? (sbyte)(section.Corners >> 16) : 0;
                         var bounds = new Rectangle(section.X + Math.Min(0, shear), section.Y,
                             section.Width + Math.Abs(shear), section.Height);
-                        Add(ref _strips, ref _stripCount, new EffectOrderPiece(bounds, s.Depth, s.ObjX, s.Rank, owner, anchor, screenAnchor));
+                        Add(ref _strips, ref _stripCount, new EffectOrderPiece(bounds, s.Depth, s.ObjX, s.Rank, owner, anchor, screenAnchor, tileSum));
                     }
                     continue;
                 }
@@ -193,13 +197,13 @@ internal sealed class EffectMobileFrame
                 bool shifted = s.SitMod.X != 0 || s.SitMod.Y != 0;
                 var seated = new Rectangle(s.X - (shifted && s.Flipped ? 8 : 0), s.Y,
                     sp.OrigW + (shifted ? 8 : 0), (int)MathF.Ceiling(sp.OrigH * bottom));
-                Add(ref _strips, ref _stripCount, new EffectOrderPiece(seated, s.Depth, s.ObjX, s.Rank, owner, anchor, screenAnchor));
+                Add(ref _strips, ref _stripCount, new EffectOrderPiece(seated, s.Depth, s.ObjX, s.Rank, owner, anchor, screenAnchor, tileSum));
                 continue;
             }
             var rect = RenderProfileGeometry.VisibleBounds(in sp, s.X, s.Y - s.SrcY, s.Flipped,
                 s.SrcX, s.SrcY, s.SrcW == 0 ? sp.OrigW : s.SrcW, s.SrcH);
             if (rect.IsEmpty) continue;
-            Add(ref _strips, ref _stripCount, new EffectOrderPiece(rect, s.Depth, s.ObjX, s.Rank, owner, anchor, screenAnchor));
+            Add(ref _strips, ref _stripCount, new EffectOrderPiece(rect, s.Depth, s.ObjX, s.Rank, owner, anchor, screenAnchor, tileSum));
         }
     }
 
@@ -255,15 +259,54 @@ internal sealed class EffectMobileFrame
         }
     }
 
-    internal EffectOrderResult Apply(Rectangle bounds, float depth, int x, int anchoredOwner = 0, Point effectAnchor = default) =>
-        Resolve(bounds, depth, x, EffectMobileOrder.On, Gpu, anchoredOwner, effectAnchor);
+    internal EffectOrderResult Apply(Rectangle bounds, float depth, int x, int anchoredOwner = 0, Point effectAnchor = default,
+        int y = NoTile) =>
+        Resolve(bounds, depth, x, EffectMobileOrder.On, Gpu, anchoredOwner, effectAnchor, y);
+
+    internal const int NoTile = int.MinValue;
 
     internal EffectOrderResult Resolve(Rectangle bounds, float depth, int x, bool enabled, bool gpu,
-        int anchoredOwner = 0, Point effectAnchor = default)
+        int anchoredOwner = 0, Point effectAnchor = default, int y = NoTile)
     {
         if (!enabled) return EffectMobileOrder.Resolve(bounds, depth, x, default, default, false, gpu, CameraKey);
         Query(bounds, out var strips, out var scenery);
-        return EffectMobileOrder.Resolve(bounds, depth, x, strips, scenery, true, gpu, CameraKey, anchoredOwner, effectAnchor, _orderQuery.ConflictIndex);
+        var result = EffectMobileOrder.Resolve(bounds, depth, x, strips, scenery, true, gpu, CameraKey, anchoredOwner, effectAnchor,
+            _orderQuery.ConflictIndex, y == NoTile ? EffectMobileOrder.NoTileSum : x + y);
+        // Land floor: an adjustment never lowers an effect through the land of its own tile or
+        // the tiles one diagonal ahead (the V cut). Both renderers keep the original depth.
+        if (result.Ordered && y != NoTile && LandCrossing(x, y, depth, result.Depth) != 0)
+            return EffectMobileOrder.Resolve(bounds, depth, x, default, default, false, gpu, CameraKey)
+                with { Decision = EffectOrderDecision.LandFloorBlocked, ChosenMobile = result.ChosenMobile };
+        return result;
+    }
+
+    internal Func<int, int, float> LandDepthForTests;
+
+    // The lands an adjusted effect passed before and fails after: its own tile and the two tiles
+    // one diagonal ahead. Only a lowering move can cross; raising moves return 0 at once.
+    internal int LandCrossing(int x, int y, float original, float adjusted)
+    {
+        float from = MathF.Round(original * 100f), to = MathF.Round(adjusted * 100f);
+        if (to >= from) return 0;
+        int crossings = 0;
+        for (int i = 0; i < 3; i++)
+        {
+            float land = LandDepth(x + (i == 1 ? 1 : 0), y + (i == 2 ? 1 : 0));
+            if (float.IsNaN(land)) continue;
+            float l = MathF.Round(land * 100f);
+            if (from >= l && to < l) crossings++;
+        }
+        return crossings;
+    }
+
+    private float LandDepth(int x, int y)
+    {
+        if (LandDepthForTests != null) return LandDepthForTests(x, y);
+        if (_map == null) return float.NaN;
+        for (var obj = _map.GetTile(x, y, false); obj != null; obj = obj.TNext)
+            if (obj is Land land && !land.IsDestroyed)
+                return land.CalculateDepthZ() + .5f;
+        return float.NaN;
     }
 
     internal void Query(Rectangle bounds, out ReadOnlySpan<EffectOrderPiece> strips, out ReadOnlySpan<EffectOrderPiece> scenery)

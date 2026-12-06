@@ -72,7 +72,7 @@ internal sealed class OrderPoseAccumulator
         bool resolvedSplit = split && decision is EffectOrderDecision.ConflictResolvedByNearest or EffectOrderDecision.ConflictResolvedIntact;
         c.ResolvedSplit += resolvedSplit ? 1 : 0;
         if (resolvedSplit) Errors++;
-        c.Blocked += decision == EffectOrderDecision.ClampBlocked ? 1 : 0;
+        c.Blocked += decision is EffectOrderDecision.ClampBlocked or EffectOrderDecision.LandFloorBlocked ? 1 : 0;
         c.Split += split ? 1 : 0;
         c.Crossings += crossings;
         c.Parity += parity ? 1 : 0;

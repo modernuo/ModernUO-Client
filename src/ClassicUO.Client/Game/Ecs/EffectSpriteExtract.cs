@@ -251,7 +251,7 @@ namespace ClassicUO.Game
                     var bounds = new Rectangle(posX - (w >> 1), posY - h, w, h);
                     // Lightning remains a batcher gump on both worlds, with the batcher's inclusive tie.
                     var result = OrderFrame.Resolve(bounds, _lightning.Depth, i.X,
-                        EffectMobileOrder.On, false, i.OrderOwner, new Point(posX, posY));
+                        EffectMobileOrder.On, false, i.OrderOwner, new Point(posX, posY), i.Y);
                     _lightning.Depth = result.Depth;
 #if CUO_DEVTOOLS
                     ClassicUO.OrderDiagnostics.OrderInvariantCheck.Observe(OrderFrame, bounds, depth + .5f, result, in i, new Point(posX, posY), lightning: true);
@@ -373,7 +373,7 @@ namespace ClassicUO.Game
                 var bounds = authored ? RenderProfileGeometry.EffectVisibleBounds(in sp, top, rotation)
                     : Bounds(_sprite.Sprite.X, _sprite.Sprite.Y, ow, oh, rotation);
                 var anchor = new Point(x + 22, y + 22);
-                var result = OrderFrame.Apply(bounds, _sprite.Sprite.Depth, objX, input.OrderOwner, anchor);
+                var result = OrderFrame.Apply(bounds, _sprite.Sprite.Depth, objX, input.OrderOwner, anchor, input.Y);
                 _sprite.Sprite.Depth = result.Depth;
                 if (OrderFrame.Gpu && result.Ordered) _sprite.OrderedKey = result.Key;
 #if CUO_DEVTOOLS

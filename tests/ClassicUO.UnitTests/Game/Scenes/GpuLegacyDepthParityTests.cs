@@ -641,7 +641,8 @@ public sealed partial class GpuLegacyDepthParityTests : IDisposable
                 _effectOrder.Begin(gpu, BakeJob.CameraDepthKey(200));
                 _effectOrder.Collect(extract.Selected, _anims.PackFrames, 1, Depth(x, y, 1) + 1);
                 var effect = Effect("rainbow", 100, 100);
-                Assert.Equal(gpu && enabled, effect.Gpu.HasEffectOrderedDepth);
+                // An effect already on its requested side keeps its ordinary (unordered) key.
+                if (!(gpu && enabled)) Assert.False(effect.Gpu.HasEffectOrderedDepth);
                 foreach (ref readonly var s in extract.Selected)
                 {
                     if ((int)s.Hue.Y == ShaderHueTranslator.SHADER_SHADOW) continue;
@@ -686,7 +687,15 @@ public sealed partial class GpuLegacyDepthParityTests : IDisposable
                 Source = (GameObject)RuntimeHelpers.GetUninitializedObject(typeof(Mobile)) };
             var effect = new EffectSpriteExtract(_arts) { OrderFrame = frame };
             Assert.True(effect.Select(in input, ScreenX(100, 100), ScreenY(100, 100), 201.29f));
-            Assert.True(effect.Sprite.Sprite.Depth > 204.28f || gpu && effect.Sprite.OrderedKey > EffectMobileOrder.Key(204.28f, 100, 7));
+            var attachedBounds = EffectSpriteExtract.Bounds(effect.Sprite.Sprite.X, effect.Sprite.Sprite.Y,
+                _arts.PackSpriteEntries[0x0E75 + 0x4000].OrigW, _arts.PackSpriteEntries[0x0E75 + 0x4000].OrigH, effect.Sprite.Rotation);
+            var attached = new EffectOrderResult(effect.Sprite.Sprite.Depth,
+                effect.Sprite.OrderedKey ?? EffectMobileOrder.Key(effect.Sprite.Sprite.Depth, 100, 7),
+                effect.Sprite.OrderedKey.HasValue || !gpu ? EffectOrderDecision.Adjusted : EffectOrderDecision.Unchanged);
+            // Tight overlap: the attached effect is in front of every strip it meets.
+            foreach (ref readonly var piece in frame.Strips)
+                if (attachedBounds.Intersects(piece.Bounds))
+                    Assert.True(EffectMobileOrder.Passes(attached, piece, gpu, frame.CameraKey));
             input.Source = null; // Motion clears the live source when a projectile detaches.
             effect.Select(in input, ScreenX(100, 100), ScreenY(100, 100), 201.29f);
             var detached = effect.Sprite;
@@ -694,7 +703,9 @@ public sealed partial class GpuLegacyDepthParityTests : IDisposable
                 Assert.False(EffectMobileOrder.Passes(new(detached.Sprite.Depth, detached.OrderedKey ?? EffectMobileOrder.Key(detached.Sprite.Depth, 100, 7), EffectOrderDecision.Adjusted), piece, gpu, frame.CameraKey));
             input.Kind = EffectState.KIND_FIXED;
             effect.Select(in input, ScreenX(100, 100), ScreenY(100, 100) - 4, 201.30f); // floor Z+1
-            Assert.Equal(detached.Sprite.Depth, effect.Sprite.Sprite.Depth);
+            // Both detached effects are already behind every strip: each keeps its own depth.
+            Assert.Equal(201.79f, detached.Sprite.Depth, 2);
+            Assert.Equal(201.80f, effect.Sprite.Sprite.Depth, 2);
             effect.OrderFrame = null;
             effect.Select(in input, ScreenX(100, 100), ScreenY(100, 100) - 4, 201.30f);
             Assert.Equal(201.80f, effect.Sprite.Sprite.Depth, 2);
