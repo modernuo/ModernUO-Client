@@ -18,15 +18,18 @@ public sealed unsafe partial class Renderer
         if (_psTieAlpha == IntPtr.Zero) _psTieAlpha = CreateShader("sprite_pstiealpha", "PSTieAlpha", SDL_GPUShaderStage.SDL_GPU_SHADERSTAGE_FRAGMENT, 4, 2, 0);
     }
 
-    void EnsureTieWinner(bool enabled, uint width, uint height)
+    // The tie-order resources are created mid-frame. A failed create or map (VK_ERROR_DEVICE_LOST after a driver
+    // reset, or a refused allocation) returns false and the frame fails as a failed submit does (FailTieFrame), so
+    // GpuWorldRenderer reports it to GpuDeviceLost instead of an exception escaping the frame.
+    bool EnsureTieWinner(bool enabled, uint width, uint height)
     {
         if (!enabled)
         {
             if (_tieWinner != IntPtr.Zero) SDL_ReleaseGPUTexture(Device, _tieWinner);
             _tieWinner = IntPtr.Zero; _tieWidth = _tieHeight = 0;
-            return;
+            return true;
         }
-        if (_tieWinner != IntPtr.Zero && _tieWidth == width && _tieHeight == height) return;
+        if (_tieWinner != IntPtr.Zero && _tieWidth == width && _tieHeight == height) return true;
         if (_tieWinner != IntPtr.Zero) SDL_ReleaseGPUTexture(Device, _tieWinner);
         _tieWinner = IntPtr.Zero; _tieWidth = _tieHeight = 0;
         _tieWinner = CreateNamedTexture(Device, new SDL_GPUTextureCreateInfo
@@ -36,28 +39,40 @@ public sealed unsafe partial class Renderer
             usage = SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_SAMPLER,
             width = width, height = height, layer_count_or_depth = 1, num_levels = 1,
         }, $"Uo.Render opaque winner {width}x{height}");
-        if (_tieWinner == IntPtr.Zero) throw new InvalidOperationException("opaque winner target unsupported or allocation refused: " + SDL_GetError());
+        if (_tieWinner == IntPtr.Zero) return false;
         _tieWidth = width; _tieHeight = height;
+        return true;
     }
 
-    void UploadTieDraws(IntPtr copy, in FrameInput frame)
+    /// <summary>Ends a frame whose tie-order resources could not be created: submits what is recorded (as an undrawable
+    /// frame does) and counts it in <see cref="SubmitFailures"/> with the create's error.</summary>
+    bool FailTieFrame(IntPtr cmd)
+    {
+        string error = "explicit tie order: " + SDL_GetError();
+        SubmitFrame(cmd);
+        SubmitFailures++;
+        LastSubmitError = error;
+        return false;
+    }
+
+    bool UploadTieDraws(IntPtr copy, in FrameInput frame)
     {
         int count = checked(frame.TieOpaqueCount + frame.TieAlphaCount);
         uint bytes = checked((uint)count * (uint)sizeof(TieDraw));
-        if (bytes == 0) return;
+        if (bytes == 0) return true;
         if (_tieCapacity < bytes)
         {
             uint capacity = System.Numerics.BitOperations.RoundUpToPowerOf2(bytes);
-            IntPtr nextBuffer = CreateBuffer(capacity, "explicit tie indirection");
-            IntPtr nextTransfer;
-            try { nextTransfer = CreateTransfer(capacity, true); }
-            catch { SDL_ReleaseGPUBuffer(Device, nextBuffer); throw; }
+            IntPtr nextBuffer = TryCreateBuffer(capacity, "explicit tie indirection");
+            if (nextBuffer == IntPtr.Zero) return false;
+            IntPtr nextTransfer = TryCreateTransfer(capacity, true);
+            if (nextTransfer == IntPtr.Zero) { SDL_ReleaseGPUBuffer(Device, nextBuffer); return false; }
             if (_tieBuffer != IntPtr.Zero) SDL_ReleaseGPUBuffer(Device, _tieBuffer);
             if (_tieTransfer != IntPtr.Zero) SDL_ReleaseGPUTransferBuffer(Device, _tieTransfer);
             _tieBuffer = nextBuffer; _tieTransfer = nextTransfer; _tieCapacity = capacity;
         }
         void* mapped = (void*)SDL_MapGPUTransferBuffer(Device, _tieTransfer, true);
-        if (mapped == null) throw new InvalidOperationException("map explicit tie indirection: " + SDL_GetError());
+        if (mapped == null) return false;
         fixed (TieDraw* source = frame.TieDraws) Buffer.MemoryCopy(source, mapped, bytes, bytes);
         SDL_UnmapGPUTransferBuffer(Device, _tieTransfer);
         var src = new SDL_GPUTransferBufferLocation { transfer_buffer = _tieTransfer };
@@ -65,6 +80,7 @@ public sealed unsafe partial class Renderer
         SDL_UploadToGPUBuffer(copy, in src, in dst, true);
         RenderDiagnostics.Add(DiagMetric.BufferUploadBytes, bytes);
         RenderDiagnostics.Add(DiagMetric.BufferUploadCalls, 1);
+        return true;
     }
 
     IntPtr TiePipeline(SDL_GPUTextureFormat format, InstanceBlend blend, bool opaque)

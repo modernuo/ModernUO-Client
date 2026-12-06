@@ -297,7 +297,8 @@ namespace MUOC.Game.UI.Gumps
                 WorldMapIdleCheck.BeforeUpdate(this, World, IdleLoopEnabled);
             }
 #endif
-            WorldMapImage image = _mapImages.Take();
+            // lost GPU device: a finished map image stays in its slot (no texture on the lost device)
+            WorldMapImage image = MUOC.Renderer.GpuSuspend.Active ? null : _mapImages.Take();
 
             if (image != null)
             {

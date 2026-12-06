@@ -388,23 +388,34 @@ public sealed unsafe partial class Renderer : IDisposable
 
     IntPtr CreateBuffer(uint size, string name)
     {
+        var b = TryCreateBuffer(size, name);
+        if (b == IntPtr.Zero) throw new Exception($"buffer {name}: " + SDL_GetError());
+        return b;
+    }
+
+    IntPtr TryCreateBuffer(uint size, string name)
+    {
         var ci = new SDL_GPUBufferCreateInfo { usage = SDL_GPUBufferUsageFlags.SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ, size = size };
         var b = SDL_CreateGPUBuffer(Device, in ci);
-        if (b == IntPtr.Zero) throw new Exception($"buffer {name}: " + SDL_GetError());
-        SDL_SetGPUBufferName(Device, b, name);
+        if (b != IntPtr.Zero) SDL_SetGPUBufferName(Device, b, name);
         return b;
     }
 
     IntPtr CreateTransfer(uint size, bool upload)
+    {
+        var t = TryCreateTransfer(size, upload);
+        if (t == IntPtr.Zero) throw new Exception("transfer buffer: " + SDL_GetError());
+        return t;
+    }
+
+    IntPtr TryCreateTransfer(uint size, bool upload)
     {
         var ci = new SDL_GPUTransferBufferCreateInfo
         {
             usage = upload ? SDL_GPUTransferBufferUsage.SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD : SDL_GPUTransferBufferUsage.SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD,
             size = size,
         };
-        var t = SDL_CreateGPUTransferBuffer(Device, in ci);
-        if (t == IntPtr.Zero) throw new Exception("transfer buffer: " + SDL_GetError());
-        return t;
+        return SDL_CreateGPUTransferBuffer(Device, in ci);
     }
 
     IntPtr CreateSampler(SDL_GPUFilter filter, SDL_GPUSamplerMipmapMode mip, float maxLod)
@@ -795,7 +806,7 @@ public sealed unsafe partial class Renderer : IDisposable
     bool RenderPreparedFrame<TSubmission>(IntPtr cmd, IntPtr target, uint tw, uint th, SDL_GPUTextureFormat format, bool drawable, ref FrameInput f)
         where TSubmission : struct
     {
-        if (f.TieDraws == null) EnsureTieWinner(false, 0, 0);
+        if (f.TieDraws == null) EnsureTieWinner(false, 0, 0); // releasing never fails
         long diagUpload = RenderDiagnostics.Stamp();
         // ---- stage instance uploads + frame table into the frame transfer buffer
         uint tableBytes = (uint)(f.ChunkCount * sizeof(ChunkDraw));
@@ -906,7 +917,11 @@ public sealed unsafe partial class Renderer : IDisposable
             f.Pages.TableDirty = false;
         }
         else RenderDiagnostics.Add(DiagMetric.PageTableUploadSkips, 1);
-        if (f.TieDraws != null) UploadTieDraws(copy, in f);
+        if (f.TieDraws != null && !UploadTieDraws(copy, in f))
+        {
+            SDL_EndGPUCopyPass(copy);
+            return FailTieFrame(cmd);
+        }
         if (typeof(TSubmission) == typeof(LandSubmission)) UploadLandAnchors(copy, in f);
         SDL_EndGPUCopyPass(copy);
         RenderDiagnostics.Elapsed(DiagMetric.UploadTicks, diagUpload);
@@ -961,7 +976,7 @@ public sealed unsafe partial class Renderer : IDisposable
     {
         TargetW = tw; TargetH = th;
         EnsureDepth(tw, th);
-        EnsureTieWinner(f.TieDraws != null, tw, th);
+        if (!EnsureTieWinner(f.TieDraws != null, tw, th)) return FailTieFrame(cmd);
         bool geo = f.Uniforms.DepthModel != 0;
         var (opaque, translucentPipe) = typeof(TSubmission) == typeof(LandSubmission) ? LandPipelines(format) : Pipelines(format, geo);
 

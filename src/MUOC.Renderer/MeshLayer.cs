@@ -352,6 +352,8 @@ namespace MUOC.Renderer
                 );
             }
 
+            GpuSuspend.NoteBufferUpload();
+
             if (UltimaBatcher2D.CollectFrameStats)
             {
                 UltimaBatcher2D.FrameMeshBuildBytes += Count * PositionNormalTextureColor4.SIZE_IN_BYTES;
@@ -464,6 +466,8 @@ namespace MUOC.Renderer
                 );
             }
 
+            GpuSuspend.NoteBufferUpload();
+
             if (UltimaBatcher2D.CollectFrameStats)
             {
                 UltimaBatcher2D.FrameMeshIndexBytes += VisibleSpriteCount * 6 * sizeof(short);
@@ -490,6 +494,8 @@ namespace MUOC.Renderer
                     SetDataOptions.Discard
                 );
             }
+
+            GpuSuspend.NoteBufferUpload();
 
             if (UltimaBatcher2D.CollectFrameStats)
             {

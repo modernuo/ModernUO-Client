@@ -54,7 +54,7 @@ namespace MUOC
             Settings.GlobalSettings.VsyncMailbox = value;
             ApplyMailboxHint();
 
-            if (GraphicManager.SynchronizeWithVerticalRetrace)
+            if (GraphicManager.SynchronizeWithVerticalRetrace && !GpuDeviceLost.Surviving)
             {
                 GraphicsDevice.Reset();
             }

@@ -446,6 +446,13 @@ namespace MUOC
                 return; // a controller from CreateForTests has no window
             }
 
+            if (_surviveTitle != null)
+            {
+                Window.Title = _surviveTitle; // a lost GPU device: the title is the only thing still shown
+
+                return;
+            }
+
             // dev builds say so in the title, so nobody mistakes Compatibility frames for the Gpu renderer's
 #if MUOC_DEVTOOLS
             string legacy = _titleShowsLegacy ? " [Compatibility renderer]" : "";
@@ -473,6 +480,7 @@ namespace MUOC
 
         private string _windowTitle;
         private bool _titleShowsLegacy;
+        private string _surviveTitle;
 
         /// <summary>
         /// Test seam (see Client.UseForTests): a controller without a window, graphics device or game loop; its constructor is
@@ -570,7 +578,7 @@ namespace MUOC
         {
             Settings.GlobalSettings.VSync = value;
 
-            if (GraphicManager.SynchronizeWithVerticalRetrace != value)
+            if (GraphicManager.SynchronizeWithVerticalRetrace != value && !GpuDeviceLost.Surviving)
             {
                 GraphicManager.SynchronizeWithVerticalRetrace = value;
                 GraphicManager.ApplyChanges();
@@ -630,20 +638,46 @@ namespace MUOC
             }
             */
 
-            if (GpuDeviceLost.IsLost)
+            ApplyBackBufferSize(ref width, ref height, explicitSize: true);
+        }
+
+        // SetWindowSize; false when nothing was applied. Display change guard (DisplaySettle.DecideResize): an explicit size is
+        // clamped to the window's display, or held while the displays change and applied at the settle; a size taken from the
+        // window is applied as it is, or left to the settle's sync. The sizes are the ones applied.
+        private bool ApplyBackBufferSize(ref int width, ref int height, bool explicitSize, bool viaClientSize = false)
+        {
+            if (GpuDeviceLost.IsLost || GpuDeviceLost.FnaLossPending)
             {
-                return; // a backbuffer reset stalls on the lost device
+                return false; // a backbuffer reset stalls on the lost device
             }
 
             if (width <= 0 || height <= 0)
             {
-                return; // FNA throws on a zero backbuffer; see WindowOnClientSizeChanged
+                return false; // FNA throws on a zero backbuffer; see WindowOnClientSizeChanged
+            }
+
+            switch (_displaySettle.DecideResize(_displayApplyDue, explicitSize))
+            {
+                case ResizeAction.Hold:
+                    _displaySettle.SetPending(width, height, viaClientSize);
+
+                    return false;
+
+                case ResizeAction.LeaveToSync:
+                    return false;
+
+                case ResizeAction.ApplyClamped:
+                    ClampToWindowDisplay(ref width, ref height);
+
+                    break;
             }
 
             GraphicManager.PreferredBackBufferWidth = width;
             GraphicManager.PreferredBackBufferHeight = height;
             GraphicManager.ApplyChanges();
             RefreshGeometry();
+
+            return true;
         }
 
         // The windowed state before going borderless at runtime, restored when the border comes back.
@@ -725,7 +759,10 @@ namespace MUOC
                 return;
             }
 
-            SetWindowSize(width, height);
+            if (!ApplyBackBufferSize(ref width, ref height, explicitSize: false))
+            {
+                return;
+            }
 
             WorldViewportGump viewport = UIManager.GetGump<WorldViewportGump>();
 
@@ -741,10 +778,11 @@ namespace MUOC
         {
             SDL_MaximizeWindow(Window.Handle);
 
-            GraphicManager.PreferredBackBufferWidth = Client.Game.Window.ClientBounds.Width;
-            GraphicManager.PreferredBackBufferHeight = Client.Game.Window.ClientBounds.Height;
-            GraphicManager.ApplyChanges();
-            RefreshGeometry();
+            // the window's own (maximized) size, so not clamped; held for the settle's sync while the displays change, and
+            // not applied on a lost device
+            int width = Client.Game.Window.ClientBounds.Width;
+            int height = Client.Game.Window.ClientBounds.Height;
+            ApplyBackBufferSize(ref width, ref height, explicitSize: false);
         }
 
         public bool IsWindowMaximized()
@@ -794,6 +832,14 @@ namespace MUOC
             if (Diagnostics.On) Diagnostics.Update();
 #endif
             RenderInfoCheck();
+            DisplayGuardUpdate();
+            GpuDeviceLost.TakePendingFnaLoss();
+            bool surviving = GpuDeviceLost.Surviving;
+
+            if (surviving)
+            {
+                SurviveUpdate();
+            }
 
             if (_windowSizeDirty)
             {
@@ -858,8 +904,12 @@ namespace MUOC
             // replays, Legacy chunk meshes, Map's art waits) or IsDisposed (RenderedText's quad runs, recorded UI passes).
             long atlasNowMs = MUOC.Renderer.Animations.AtlasPageClock.MonotonicMs();
             bool atlasUnfocused = FocusRule.IsInactive(IsActive, FocusRule.Automation, FocusRule.ForceInactive);
-            UO.Animations?.Tick(atlasNowMs, atlasUnfocused);
-            AtlasLruSetup.Tick(UO, atlasNowMs, atlasUnfocused);
+            if (!surviving)
+            {
+                // a lost GPU device: no page evictions (texture disposals); nothing new is uploaded
+                UO.Animations?.Tick(atlasNowMs, atlasUnfocused);
+                AtlasLruSetup.Tick(UO, atlasNowMs, atlasUnfocused);
+            }
 
             // the renderer can be switched at runtime (-worldrenderer command, DevBench world:legacy)
             if (_titleShowsLegacy == Settings.GlobalSettings.UseGpuWorldRenderer)
@@ -960,18 +1010,23 @@ namespace MUOC
                 && (ProfileManager.CurrentProfile.ReduceFPSWhenInactive || FocusRule.ForceInactive);
             double x = PresentModeRule.CapInterval(_intervalFixedUpdate[inactive ? 1 : 0], _presentMode, _displayHz);
             _suppressedDraw = false;
-            bool minimized = IsMinimizedForDrawSkip();
+            // a lost GPU device: nothing can be drawn, so every frame takes the minimized path (no prepare, draw or present)
+            bool minimized = surviving || IsMinimizedForDrawSkip() || DisplayGuardHold();
             _tickInterval = x;
             _tickDrawSkipped = minimized;
             bool displayDue = DisplayDrawDue(inactive, minimized);
             // present on change (evloop-2, baked in after quiet-1115) runs wherever the event loop and the display-rate cap both
             // run; an fps cap, an inactive or minimized window, the legacy loop and vsync on (unless vsync_present_on_change or
             // mailbox mode) keep their own cadence below
-            _presentOnChange = _tickMode == LoopMode.Event && _displayCapActive;
+            _presentOnChange = _tickMode == LoopMode.Event && _displayCapActive && !surviving;
 
             if (_presentOnChange)
             {
                 displayDue = PresentOnChangeDue();
+            }
+            else if (surviving)
+            {
+                displayDue = false;
             }
 
             _displayDrawDue = displayDue;
@@ -979,7 +1034,7 @@ namespace MUOC
 
             // throttle_update_when_inactive: an inactive or minimized client's frames that skip draw sleep longer, so Update (and
             // the packet drain at its start) runs every ~12 ms instead of every ~1 ms; a packet waits at most one such sleep
-            int idleSleepMs = (inactive || minimized) && Settings.GlobalSettings.ThrottleUpdateWhenInactive ? 12 : 1;
+            int idleSleepMs = DeviceLostRule.IdleSleepMs(surviving, inactive || minimized, Settings.GlobalSettings.ThrottleUpdateWhenInactive);
 
             if (minimized)
             {
@@ -1062,6 +1117,10 @@ namespace MUOC
 #endif
             UO.GameCursor?.Update();
             Audio?.Update();
+
+#if MUOC_DEVTOOLS
+            DevBench.EndAutomatedRunOnDeviceLost();
+#endif
 
             if (DevBench.Enabled)
             {
@@ -1194,6 +1253,11 @@ namespace MUOC
 
         protected override void Draw(GameTime gameTime)
         {
+            if (GpuDeviceLost.Surviving)
+            {
+                GpuDeviceLost.NoteDrawWhileSurviving(); // BeginDraw refuses while surviving; counted for the live check
+            }
+
 #if MUOC_DEVTOOLS
             if (Time.UsesRecordingClock) Replay.ReplayClock.BeforeClientDraw(gameTime);
 #endif
@@ -1427,7 +1491,9 @@ namespace MUOC
 
         protected override bool BeginDraw()
         {
-            return !_suppressedDraw && base.BeginDraw();
+            // display change guard: also a redraw on a window-exposed event while the display set changes; never on a lost
+            // device (a window-exposed redraw would draw too)
+            return !_suppressedDraw && !GpuDeviceLost.Surviving && !_displaySettle.HoldsPresents && base.BeginDraw();
         }
 
         private void WindowOnClientSizeChanged(object sender, EventArgs e)
@@ -1438,7 +1504,8 @@ namespace MUOC
             WindowOnClientSizeChanged(width, height);
         }
 
-        private void WindowOnClientSizeChanged(int width, int height)
+        // explicitSize: a size the client computed (the DPI rescale), clamped to the window's display; otherwise the window's own
+        private void WindowOnClientSizeChanged(int width, int height, bool explicitSize = false)
         {
             // A display being removed or turned off can report a zero client size (seen with a display-scale change
             // while the monitor went away); FNA rejects a zero backbuffer, so keep the current one until a real size arrives.
@@ -1449,13 +1516,12 @@ namespace MUOC
                 return;
             }
 
-            if (!IsWindowMaximized() && Window.AllowUserResizing)
+            if (!ApplyBackBufferSize(ref width, ref height, explicitSize, viaClientSize: true))
             {
-                if (ProfileManager.CurrentProfile != null)
-                    ProfileManager.CurrentProfile.WindowClientBounds = new Point(width, height);
+                return;
             }
 
-            SetWindowSize(width, height);
+            SaveWindowClientBounds(width, height); // the size applied (clamped), not the one asked for
 
             WorldViewportGump viewport = UIManager.GetGump<WorldViewportGump>();
 
@@ -1464,6 +1530,15 @@ namespace MUOC
                 viewport.ResizeGameWindow(new Point(width, height));
                 viewport.X = -5;
                 viewport.Y = -5;
+            }
+        }
+
+        private void SaveWindowClientBounds(int width, int height)
+        {
+            if (!IsWindowMaximized() && Window.AllowUserResizing)
+            {
+                if (ProfileManager.CurrentProfile != null)
+                    ProfileManager.CurrentProfile.WindowClientBounds = new Point(width, height);
             }
         }
 
@@ -1478,6 +1553,16 @@ namespace MUOC
             if (LoopStats.On)
             {
                 LoopStats.NoteInputEvent(sdlEvent->type, sdlEvent->common.timestamp);
+            }
+
+            if (DeviceLostRule.DropsEvent(GpuDeviceLost.Surviving, sdlEvent->type))
+            {
+                return false; // FNA would reset the back buffer or the device on the lost device
+            }
+
+            if (DisplayGuardEvent(sdlEvent, out bool keepEvent))
+            {
+                return keepEvent;
             }
 
             switch ((SDL_EventType)sdlEvent->type)
@@ -1750,35 +1835,42 @@ namespace MUOC
                 }
                 case SDL_EventType.SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED:
                 case SDL_EventType.SDL_EVENT_WINDOW_DISPLAY_CHANGED:
-                {
-                    // when starting scaled, SDL will raise the scale changed event before the window has properly loaded and the previous scale set
-                    if (_displayScale != 0 && _displayScale != DpiScale)
-                    {
-                        // The effective DPI scale has changed. SDL handles the window content automatically
-                        // but we need to make sure to resize the window properly
-                        // This is especially important when the window size is restricted, for example
-                        // in the LoginScene
-                        WindowOnClientSizeChanged(
-                            Client.Game.ScaleWithDpi(Window.ClientBounds.Width, previousDpi: _displayScale),
-                            Client.Game.ScaleWithDpi(Window.ClientBounds.Height, previousDpi: _displayScale)
-                        );
+                    ApplyDisplayScaleChange(Window.ClientBounds.Width, Window.ClientBounds.Height);
 
-                        SDL_GetWindowMinimumSize(Client.Game.Window.Handle, out int previousMinWidth, out int previousMinHeight);
-
-                        SDL_SetWindowMinimumSize(
-                            Client.Game.Window.Handle,
-                            Client.Game.ScaleWithDpi(previousMinWidth, previousDpi: _displayScale),
-                            Client.Game.ScaleWithDpi(previousMinHeight, previousDpi: _displayScale)
-                        );
-
-                        _displayScale = DpiScale;
-                        RefreshGeometry();
-                    }
                     break;
-                }
             }
 
             return true;
+        }
+
+        // the effective DPI scale may have changed (the window display or its scale changed); the display change guard runs it at
+        // the settle instead of from the event, on the client size read at the event (from the event only in pass-through)
+        private void ApplyDisplayScaleChange(int clientWidth, int clientHeight)
+        {
+            // when starting scaled, SDL will raise the scale changed event before the window has properly loaded and the previous scale set
+            if (_displayScale != 0 && _displayScale != DpiScale)
+            {
+                // The effective DPI scale has changed. SDL handles the window content automatically
+                // but we need to make sure to resize the window properly
+                // This is especially important when the window size is restricted, for example
+                // in the LoginScene
+                WindowOnClientSizeChanged(
+                    Client.Game.ScaleWithDpi(clientWidth, previousDpi: _displayScale),
+                    Client.Game.ScaleWithDpi(clientHeight, previousDpi: _displayScale),
+                    explicitSize: true
+                );
+
+                SDL_GetWindowMinimumSize(Client.Game.Window.Handle, out int previousMinWidth, out int previousMinHeight);
+
+                SDL_SetWindowMinimumSize(
+                    Client.Game.Window.Handle,
+                    Client.Game.ScaleWithDpi(previousMinWidth, previousDpi: _displayScale),
+                    Client.Game.ScaleWithDpi(previousMinHeight, previousDpi: _displayScale)
+                );
+
+                _displayScale = DpiScale;
+                RefreshGeometry();
+            }
         }
 
         protected override void OnExiting(object sender, EventArgs args)
@@ -1786,13 +1878,58 @@ namespace MUOC
 #if MUOC_DEVTOOLS
             if (Diagnostics.On) Diagnostics.Stop();
 #endif
-            Scene?.Dispose();
+            if (GpuDeviceLost.Surviving)
+            {
+                try
+                {
+                    Scene?.Dispose(); // logout; a throw here must not skip ExitAfterSurvive below
+                }
+                catch (Exception ex)
+                {
+                    Log.Error($"Scene dispose after the GPU device was lost failed: {ex}");
+                }
+            }
+            else
+            {
+                Scene?.Dispose();
+            }
+
             Log.Info($"[pack] decodes: {Uo.Pack.PackDecodeCounts.Summary()}");
 
             Volatile.Write(ref NetClient.SendQueuedWake, null); // a captured wake after this is a no-op (Wake checks disposal)
             _waiter?.Dispose();
 
             base.OnExiting(sender, args);
+
+            if (DeviceLostRule.SkipsGpuTeardown(GpuDeviceLost.Surviving))
+            {
+                // a lost GPU device: the scene logged out above; save the settings and exit before UnloadContent and the
+                // device dispose, which may wait on the lost device
+                GpuDeviceLost.ExitAfterSurvive();
+            }
+        }
+
+        // A lost GPU device, once per Update: the window title tells the user (nothing else can be shown)
+        private void SurviveUpdate()
+        {
+            string title = GpuDeviceLost.SurviveUpdate(NetClient.Socket?.IsConnected ?? false);
+
+            if (title != null)
+            {
+                bool first = _surviveTitle == null;
+                _surviveTitle = title;
+
+                if (Window != null)
+                {
+                    Window.Title = title;
+
+                    if (first)
+                    {
+                        // a taskbar flash; SDL has no non-blocking notification, and a message box would block the loop
+                        SDL_FlashWindow(Window.Handle, SDL_FlashOperation.SDL_FLASH_UNTIL_FOCUSED);
+                    }
+                }
+            }
         }
 
         // The saves of OnExiting and UnloadContent, without the GPU teardown (see GpuDeviceLost)
@@ -1807,6 +1944,12 @@ namespace MUOC
                 Log.Error($"Scene dispose after the GPU device was lost failed: {ex}");
             }
 
+            SaveSettingsOnDeviceLost();
+        }
+
+        // UnloadContent's saves (window position, settings), without its texture disposal
+        internal void SaveSettingsOnDeviceLost()
+        {
             SDL_GetWindowBordersSize(Window.Handle, out int top, out int left, out _, out _);
 
             Settings.GlobalSettings.WindowPosition = new Point(
@@ -1873,6 +2016,13 @@ namespace MUOC
 
         internal void TakeScreenshot()
         {
+            if (GpuDeviceLost.Surviving)
+            {
+                Log.Warn("Screenshot skipped: the GPU device is lost"); // reading the back buffer waits on the lost device
+
+                return;
+            }
+
             string screenshotsFolder = FileSystemHelper.CreateFolderIfNotExists(
                 CUOEnviroment.ExecutablePath,
                 "Data",

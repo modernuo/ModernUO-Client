@@ -138,7 +138,7 @@ namespace MUOC.Game.Scenes
                 _lastLoginStep = CurrentLoginStep;
             }
 
-            if (Reconnect && (CurrentLoginStep == LoginSteps.PopUpMessage || CurrentLoginStep == LoginSteps.Main) && !NetClient.Socket.IsConnected)
+            if (Reconnect && DeviceLostRule.AutoReconnects(true, GpuDeviceLost.Surviving) && (CurrentLoginStep == LoginSteps.PopUpMessage || CurrentLoginStep == LoginSteps.Main) && !NetClient.Socket.IsConnected)
             {
                 if (_reconnectTime < Time.Ticks)
                 {
@@ -549,7 +549,7 @@ namespace MUOC.Game.Scenes
                 Characters = null;
                 DisposeAllServerEntries();
 
-                if (Settings.GlobalSettings.Reconnect)
+                if (DeviceLostRule.AutoReconnects(Settings.GlobalSettings.Reconnect, GpuDeviceLost.Surviving))
                 {
                     Reconnect = true;
 

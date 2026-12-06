@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading;
 using MUOC.Utility.Logging;
 using SDL3;
 
@@ -12,12 +13,17 @@ namespace MUOC
     // A driver reset (TDR) loses the GPU device. SDL_GPU can't recover from that, and its Vulkan backend leaks every
     // failed submit (the command buffer and everything it references), so a client that keeps drawing runs away on
     // memory within seconds. FNA3D's SDL_GPU driver ignores failed submits and swapchain acquires, so the only signal
-    // is SDL's error text. On the first sign of a lost device we stop drawing, save what a normal exit saves and exit
-    // with ExitCode. Recreating the device instead is possible in principle, but every texture would have to be
-    // reloaded.
+    // is SDL's error text. On the first sign of a lost device the session continues without the GPU (DeviceLostRule):
+    // nothing is drawn, presented or uploaded, and network, world updates, audio and input keep running until the user
+    // closes the window. FNA3D errors go through MUOC.Renderer.FnaErrorHook: a loss reported by a call that returns
+    // cleanly (D3D11's buffer and texture Maps) is recorded there and survived from the next safe point (TakePendingFnaLoss);
+    // any other FNA3D error on the lost device can't be survived (FNA throws from its error callback, and SDL_GPU's failed
+    // fence submit is followed by a wait on the NULL fence): we save what a normal exit saves and exit with ExitCode.
+    // Recreating the device (B1/B2) would resume drawing through OnDeviceRecreated.
     internal static unsafe partial class GpuDeviceLost
     {
-        /// <summary>Process exit code after a lost GPU device (tools/fps-test/run-fps-test.ps1 recognises it).</summary>
+        /// <summary>Process exit code after a lost GPU device (tools/fps-test/run-fps-test.ps1 recognises it): an FNA3D error on the lost
+        /// device, or any loss during an automated run: DevBench, -ecsdriver or MUOC_NET_REPLAY (DeviceLostRule.EndsAutomatedRun).</summary>
         public const int ExitCode = 0xDEAD;
 
         /// <summary>Process exit code when the GPU world renderer can't be set up (no SDL_GPU device, the pack can't be
@@ -42,17 +48,26 @@ namespace MUOC
 
         public static bool WorldSetupFailed => _worldSetupError != null;
 
-        // MUOC_DEVICE_LOST_NOEXIT=1: keep running after the loss and log frames and private bytes (to study SDL's leak)
-        private static readonly bool _noExit = Environment.GetEnvironmentVariable("MUOC_DEVICE_LOST_NOEXIT") == "1";
         private static bool _shuttingDown;
-        private static long _lostFrames, _lostStart, _nextDiag;
 
         // MUOC_SIMULATE_DEVICE_LOST=<seconds>: that long after the first present, put Vulkan's device-lost error text into
         // SDL_GetError, as a failed submit does. Tests this handler without a real driver reset (which needs admin).
         private static readonly double _simulateAfter = double.TryParse(Environment.GetEnvironmentVariable("MUOC_SIMULATE_DEVICE_LOST"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double s) ? s : 0;
         private static long _simulateAt;
 
+        // FnaErrorHook's survivable loss, recorded inside the native callback and acted on at the next safe point
+        private static string _pendingFnaLoss;
+
         public static bool IsLost { get; private set; }
+
+        /// <summary>The device is lost and the session continues without drawing.</summary>
+        public static bool Surviving { get; private set; }
+
+        private static long _surviveStart, _nextStatus;
+        private static int _uploadEpochAtLoss;
+        private static long _bufferUploadsAtLoss;
+        private static long _drawsWhileSurviving;
+        private static bool? _titleConnected;
 
         [LibraryImport("SDL3")]
         [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
@@ -66,7 +81,7 @@ namespace MUOC
             text.IndexOf("DEVICE_RESET"u8) >= 0;
 
         /// <summary>Call after every present: FNA3D drops a failed submit silently, but SDL leaves the reason in SDL_GetError.
-        /// Exits the process if the device is lost.</summary>
+        /// A lost device enters the survive state.</summary>
         public static void AfterPresent()
         {
             if (_worldSetupError != null && !IsLost)
@@ -77,9 +92,19 @@ namespace MUOC
                 return;
             }
 
+            if (Surviving)
+            {
+                return; // a present raced the loss report in the same frame; nothing else is presented
+            }
+
             if (_simulateAfter > 0)
             {
                 SimulateLoss();
+            }
+
+            if (TakePendingFnaLoss())
+            {
+                return;
             }
 
             if (!IsLost)
@@ -101,14 +126,10 @@ namespace MUOC
                 Report("present", Encoding.UTF8.GetString(text));
             }
 
-            if (_noExit)
+            if (!Surviving)
             {
-                LogLeak();
-
-                return;
+                Shutdown(); // lost without surviving: only an FNA3D error does that, and it is already shutting down
             }
-
-            Shutdown();
         }
 
         private static void SimulateLoss()
@@ -123,28 +144,87 @@ namespace MUOC
             {
                 _simulateAt = -1;
                 Log.Warn("MUOC_SIMULATE_DEVICE_LOST: simulating a lost GPU device");
+#if MUOC_DEVTOOLS
+                if (SimulateFnaCallbackLoss())
+                {
+                    return;
+                }
+#endif
                 SDL.SDL_SetError("vkQueueSubmit VK_ERROR_DEVICE_LOST (simulated)");
             }
         }
 
-        private static void LogLeak()
+#if MUOC_DEVTOOLS
+        // MUOC_SIMULATE_DEVICE_LOST_VIA=fna3d-d3d11 | fna3d-sdlgpu: the simulated loss arrives through FNA3D's error callback
+        // instead of SDL_GetError: FnaErrorHook's installed callback is called through its native entry point with the text
+        // FNA3D's D3D11 driver logs for a failed vertex buffer Map (survived from the next safe point) or SDL_GPU's driver logs
+        // for a failed fence submit (save and exit 0xDEAD). FNA3D itself can't be made to log it without a real driver reset.
+        private static bool SimulateFnaCallbackLoss()
         {
-            long now = Stopwatch.GetTimestamp();
-
-            if (_lostFrames++ == 0)
+            string via = Environment.GetEnvironmentVariable("MUOC_SIMULATE_DEVICE_LOST_VIA");
+            string message = via switch
             {
-                _lostStart = now;
+                "fna3d-d3d11" => "Could not map vertex buffer for writing! Error Code: The GPU device instance has been suspended. Use GetDeviceRemovedReason to determine the appropriate action. (0x887A0005)",
+                "fna3d-sdlgpu" => MUOC.Renderer.FnaErrorHook.SdlGpuSubmitFailed + "vkQueueSubmit VK_ERROR_DEVICE_LOST (simulated)",
+                _ => null
+            };
+
+            if (message == null)
+            {
+                return false;
             }
 
-            if (now >= _nextDiag)
+            if (!MUOC.Renderer.FnaErrorHook.Installed)
             {
-                _nextDiag = now + Stopwatch.Frequency / 4;
-                using var p = Process.GetCurrentProcess();
-                Log.Warn($"[device-lost] {_lostFrames} frames in {(now - _lostStart) * 1000 / Stopwatch.Frequency} ms since the loss; private bytes {p.PrivateMemorySize64 >> 20} MiB");
+                Log.Error($"MUOC_SIMULATE_DEVICE_LOST_VIA={via}: the FNA3D error hook is not installed");
+                return false;
             }
+
+            Log.Warn($"MUOC_SIMULATE_DEVICE_LOST_VIA={via}: FNA3D error callback (simulated): \"{message}\"");
+            byte[] utf8 = Encoding.UTF8.GetBytes(message + "\0");
+
+            fixed (byte* p = utf8)
+            {
+                ((delegate* unmanaged[Cdecl]<IntPtr, void>)MUOC.Renderer.FnaErrorHook.Error)((IntPtr)p);
+            }
+
+            return true;
+        }
+#endif
+
+        /// <summary>
+        /// FnaErrorHook's survivable-loss handler. Runs inside FNA3D's native error callback on the thread of the failing call,
+        /// so it only records the first message; <see cref="TakePendingFnaLoss"/> acts on it at the next safe point.
+        /// </summary>
+        internal static void RecordFnaLoss(string message) => Interlocked.CompareExchange(ref _pendingFnaLoss, message, null);
+
+        /// <summary>FnaErrorHook recorded a lost device that no safe point has taken yet.</summary>
+        public static bool FnaLossPending => Volatile.Read(ref _pendingFnaLoss) != null;
+
+        /// <summary>
+        /// Safe point (start of Update, after a present): a loss FnaErrorHook recorded enters the survive state as a lost
+        /// device found after a present does. True when the session now survives.
+        /// </summary>
+        public static bool TakePendingFnaLoss()
+        {
+            if (Volatile.Read(ref _pendingFnaLoss) == null)
+            {
+                return false;
+            }
+
+            string message = Interlocked.Exchange(ref _pendingFnaLoss, null);
+
+            if (message == null || _shuttingDown)
+            {
+                return false;
+            }
+
+            Report("FNA3D", message);
+
+            return Surviving;
         }
 
-        /// <summary>Marks the device lost and logs why; the process exits at the end of the frame.</summary>
+        /// <summary>Marks the device lost and logs why; the session continues without drawing.</summary>
         public static void Report(string where, string sdlError)
         {
             if (IsLost)
@@ -153,23 +233,159 @@ namespace MUOC
             }
 
             IsLost = true;
-            Log.Error($"GPU device lost ({where}): {sdlError}. The graphics driver reset; the client stops drawing and exits with code 0x{ExitCode:X}.");
+            Log.Error($"GPU device lost ({where}): {sdlError}. The graphics driver reset; the client stops drawing and stays connected. Close the window to log out.");
+            EnterSurvive();
         }
 
-        /// <summary>FNALoggerEXT.LogError hook. FNA throws from the native callback after this returns, which NativeAOT turns
-        /// into a fail-fast, so for a lost device this exits instead of returning.</summary>
-        public static void OnFnaError(string message)
+        // No GPU call from here on: no teardown of the dead device either (it may hang). GameController skips draw and
+        // present, the texture uploads that run outside a draw check MUOC.Renderer.GpuSuspend, and closing the window
+        // exits without the device dispose (ExitAfterSurvive).
+        private static void EnterSurvive()
         {
-            Log.Error($"FNA: {message}");
+            Surviving = true;
+            MUOC.Renderer.GpuSuspend.Enter();
+            _surviveStart = Stopwatch.GetTimestamp();
+            _nextStatus = _surviveStart + StatusIntervalTicks();
+            _uploadEpochAtLoss = MUOC.Renderer.TextureUploads.Epoch;
+            _bufferUploadsAtLoss = MUOC.Renderer.GpuSuspend.BufferUploads;
+            _drawsWhileSurviving = 0;
+            _titleConnected = null;
+        }
 
-            if (_shuttingDown || _noExit)
+        /// <summary>
+        /// B1/B2 hook (not called yet): a recreated device and rebuilt GPU resources resume drawing. Clears the survive state
+        /// and the upload gate; the caller restores the window title (GameController.SetWindowTitle) and draws the next frame.
+        /// </summary>
+        internal static void OnDeviceRecreated()
+        {
+            if (!Surviving)
             {
                 return;
             }
 
-            if (IsLost || IsDeviceLostText(Encoding.UTF8.GetBytes(message)))
+            Log.Info($"[device-lost] device recreated after {(Stopwatch.GetTimestamp() - _surviveStart) / Stopwatch.Frequency} s: drawing resumes");
+            Surviving = false;
+            IsLost = false;
+            MUOC.Renderer.GpuSuspend.Exit();
+            _titleConnected = null;
+        }
+
+        /// <summary>Tests only: back to a live device (the state is process-wide).</summary>
+        internal static void ResetForTests()
+        {
+            Volatile.Write(ref _pendingFnaLoss, null);
+            IsLost = false;
+            Surviving = false;
+            MUOC.Renderer.GpuSuspend.Exit();
+            _titleConnected = null;
+            _drawsWhileSurviving = 0;
+        }
+
+        /// <summary>Counts a Draw that ran while surviving (the live check expects none).</summary>
+        internal static void NoteDrawWhileSurviving() => _drawsWhileSurviving++;
+
+        /// <summary>
+        /// Once per Update while surviving: the window title says the device is lost and whether the session is still
+        /// connected (the title is set only when that changes), and a status line is logged every
+        /// <see cref="DeviceLostRule.StatusIntervalMs"/>. Returns the title to show when it changed, else null.
+        /// </summary>
+        internal static string SurviveUpdate(bool connected)
+        {
+            string title = null;
+
+            if (_titleConnected != connected)
             {
-                Report("FNA3D", message);
+                bool first = _titleConnected == null;
+                _titleConnected = connected;
+                title = DeviceLostRule.Title(connected);
+                Log.Warn($"[device-lost] {title}");
+
+                if (first)
+                {
+                    LogStatus(connected);
+                }
+            }
+
+            long now = Stopwatch.GetTimestamp();
+
+            if (now >= _nextStatus)
+            {
+                _nextStatus = now + StatusIntervalTicks();
+                LogStatus(connected);
+            }
+
+            return title;
+        }
+
+        private static void LogStatus(bool connected)
+        {
+            long now = Stopwatch.GetTimestamp();
+            using var p = Process.GetCurrentProcess();
+            Log.Warn($"[device-lost] surviving {(now - _surviveStart) / Stopwatch.Frequency} s: connected {connected}, private bytes {p.PrivateMemorySize64 >> 20} MiB, " +
+                $"managed {GC.GetTotalMemory(false) >> 20} MiB, draws {_drawsWhileSurviving}, texture uploads {MUOC.Renderer.TextureUploads.Epoch - _uploadEpochAtLoss}, " +
+                $"buffer uploads {MUOC.Renderer.GpuSuspend.BufferUploads - _bufferUploadsAtLoss}, " +
+                $"uploads skipped {MUOC.Renderer.GpuSuspend.SkippedUploads}");
+        }
+
+        private static long StatusIntervalTicks()
+        {
+            long ms = DeviceLostRule.StatusIntervalMs;
+#if MUOC_DEVTOOLS
+            // MUOC_DEVICE_LOST_STATUS_MS: a shorter status interval for the live survive check (with MUOC_SIMULATE_DEVICE_LOST)
+            if (long.TryParse(Environment.GetEnvironmentVariable("MUOC_DEVICE_LOST_STATUS_MS"), out long env) && env > 0)
+            {
+                ms = env;
+            }
+#endif
+            return ms * Stopwatch.Frequency / 1000;
+        }
+
+        /// <summary>
+        /// Window close while surviving (GameController.OnExiting, after the scene logged out): saves what UnloadContent saves
+        /// and exits with code 0, without UnloadContent's texture disposal and the device dispose, which may wait on the lost
+        /// device.
+        /// </summary>
+        internal static void ExitAfterSurvive()
+        {
+            _shuttingDown = true;
+
+            try
+            {
+                Client.Game?.SaveSettingsOnDeviceLost();
+            }
+            catch (Exception ex)
+            {
+                Log.Error($"Saving settings after the GPU device was lost failed: {ex}");
+            }
+
+            Log.Warn($"[device-lost] window closed after {(Stopwatch.GetTimestamp() - _surviveStart) / Stopwatch.Frequency} s without drawing: logged out, exiting without the GPU teardown.");
+            Environment.Exit(0);
+        }
+
+        /// <summary>FNALoggerEXT.LogError hook, for every FNA3D error FnaErrorHook does not survive. FNA throws from the native
+        /// callback after this returns, which NativeAOT turns into a fail-fast, so for a lost device this exits instead of
+        /// returning.</summary>
+        public static void OnFnaError(string message)
+        {
+            Log.Error($"FNA: {message}");
+
+            if (_shuttingDown)
+            {
+                return;
+            }
+
+            if (IsLost || FnaLossPending || IsDeviceLostText(Encoding.UTF8.GetBytes(message)))
+            {
+                // FNA throws from its native callback after this returns (fail-fast), so this loss can't be survived
+                Log.Error("[device-lost] FNA3D failed on the lost device; FNA throws after its error callback, so the client saves and exits instead of surviving.");
+
+                if (!IsLost)
+                {
+                    IsLost = true;
+                    Volatile.Write(ref _pendingFnaLoss, null);
+                    Log.Error($"GPU device lost (FNA3D): {message}. The graphics driver reset; the client stops drawing and exits with code 0x{ExitCode:X}.");
+                }
+
                 Shutdown();
             }
         }

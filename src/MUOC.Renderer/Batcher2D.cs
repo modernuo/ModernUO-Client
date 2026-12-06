@@ -1841,6 +1841,8 @@ namespace MUOC.Renderer
                 );
             }
 
+            GpuSuspend.NoteBufferUpload();
+
             _currentBufferPosition = offset + count;
 
             if (InstanceCheck)

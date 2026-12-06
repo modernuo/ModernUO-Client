@@ -60,6 +60,11 @@ namespace MUOC.Game.UI.Gumps
 
         private void CreateMap()
         {
+            if (MUOC.Renderer.GpuSuspend.Active)
+            {
+                return; // lost GPU device: reads the gump texture back from the lost device
+            }
+
             ref readonly var gumpInfo = ref Client.Game.UO.Gumps.GetGump(
                 _useLargeMap ? BIG_MAP_GRAPHIC : SMALL_MAP_GRAPHIC
             );
@@ -86,6 +91,11 @@ namespace MUOC.Game.UI.Gumps
         // so a per-gump recording (ui_gump_dirty) can treat it as a live node without side effects.
         public override void Update()
         {
+            if (MUOC.Renderer.GpuSuspend.Active)
+            {
+                return; // lost GPU device: no map texture rewrites (or read-backs) on the lost device
+            }
+
             ref readonly var gumpInfo = ref Client.Game.UO.Gumps.GetGump(_useLargeMap ? BIG_MAP_GRAPHIC : SMALL_MAP_GRAPHIC);
 
             if (gumpInfo.Texture == null)

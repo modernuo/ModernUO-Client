@@ -329,6 +329,39 @@ namespace MUOC
 
         public static bool Enabled => (FrameStats && !Diagnostics.On) || _go != null || _spots != null || _ui || _plan != null || _pick || _relog != null;
 
+        // a bench run, not just MUOC_FRAMESTATS during normal play
+        private static bool Automated => _go != null || _spots != null || _ui || _plan != null || _pick || _relog != null;
+
+        /// <summary>
+        /// GameController.Update, every frame (dev builds; a release build has no automation, so it survives): an automated run
+        /// ends on a lost device with GpuDeviceLost.ExitCode (DeviceLostRule.EndsAutomatedRun), without a message box.
+        /// </summary>
+        [Conditional("MUOC_DEVTOOLS")]
+        public static void EndAutomatedRunOnDeviceLost()
+        {
+            if (!GpuDeviceLost.Surviving)
+            {
+                return;
+            }
+
+            string line = DeviceLostRule.EndsAutomatedRun(true, Automated, FocusRule.DriverSession, Network.Harness.NetReplay.Active) switch
+            {
+                AutomatedRunEnd.Bench => $"[bench] GPU device lost (survive): the bench run ends with exit code 0x{GpuDeviceLost.ExitCode:X} instead of measuring frames that draw nothing.",
+                AutomatedRunEnd.SessionDriver => $"[driver] GPU device lost (survive): the scripted session ends with exit code 0x{GpuDeviceLost.ExitCode:X} instead of running on frames that draw nothing.",
+                AutomatedRunEnd.NetReplay => $"[replay] GPU device lost (survive): the net replay ends with exit code 0x{GpuDeviceLost.ExitCode:X}.",
+                _ => null
+            };
+
+            if (line == null)
+            {
+                return;
+            }
+
+            Log.Error(line);
+            CUOEnviroment.NoMessageBox = true;
+            GpuDeviceLost.Shutdown();
+        }
+
         public static void Update(GameController game)
         {
             long now = Stopwatch.GetTimestamp();

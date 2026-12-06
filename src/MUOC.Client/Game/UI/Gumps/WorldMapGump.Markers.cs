@@ -194,6 +194,14 @@ namespace MUOC.Game.UI.Gumps
                 return;
             }
 
+            if (MUOC.Renderer.GpuSuspend.Active)
+            {
+                // lost GPU device: no texture on the lost device; not recorded, so a later load tries again
+                MUOC.Renderer.GpuSuspend.NoteSkipped();
+
+                return;
+            }
+
             try
             {
                 using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);

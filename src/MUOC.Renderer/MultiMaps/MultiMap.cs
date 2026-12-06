@@ -32,6 +32,14 @@ namespace MUOC.Renderer.MultiMaps
             if (multiMapInfo.Pixels.IsEmpty)
                 return default;
 
+            if (GpuSuspend.Active)
+            {
+                // lost GPU device: the map gump opens without its texture (nothing is drawn)
+                GpuSuspend.NoteSkipped();
+
+                return default;
+            }
+
             var texture = new Texture2D(_device, multiMapInfo.Width, multiMapInfo.Height, false, SurfaceFormat.Color);
             unsafe
             {
