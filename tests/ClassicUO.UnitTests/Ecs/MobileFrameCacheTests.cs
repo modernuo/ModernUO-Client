@@ -94,7 +94,7 @@ namespace ClassicUO.UnitTests.Ecs
             }
 
             Assert.Equal(512, framesKept);
-            Assert.Equal(WornCache.PoolMax, wornKept);
+            Assert.Equal(512, wornKept);
 
             // a kept cache comes back reset and is one of those returned
             MobileFrameCache again = MobileFrameCache.Rent();
