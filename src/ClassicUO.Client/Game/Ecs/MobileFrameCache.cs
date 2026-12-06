@@ -2,7 +2,6 @@
 
 using System;
 using System.Runtime.CompilerServices;
-using ClassicUO.Configuration;
 using ClassicUO.Utility.Logging;
 using ClassicUO.Ecs;
 using ClassicUO.Game.Map;
@@ -259,8 +258,9 @@ namespace ClassicUO.Game
 
         // A mobile leaving range returns its cache (Mobile.Destroy) and the next mobile coming into range takes it, with the
         // arrays it grew to, instead of a new cache and its arrays per mobile (~0.3-0.5 MB per 15 s of walking through a crowd).
-        // mobile_frame_cache_128 retains up to 128 instead of 32; backing arrays keep their grown capacities.
-        private const int DefaultPoolMax = 32;
+        // Up to 512 kept: 32 overflowed in busy scenes (prog1201 C10) and big shards show ~500 mobiles on screen, so the pool
+        // covers a leave-500/enter-500 swing. Backing arrays keep their grown capacities.
+        public const int PoolMax = 512;
         private static System.Collections.Generic.Stack<MobileFrameCache> _pool = new System.Collections.Generic.Stack<MobileFrameCache>();
 
         /// <summary>Stats line ([objpools]): caches pooled now, rents that allocated, returns left out (pool full).</summary>
@@ -288,8 +288,7 @@ namespace ClassicUO.Game
         private static long ArrayBytes<T>(T[] array) => array == null || array.Length == 0 ? 0 :
             (24L + (long)Unsafe.SizeOf<T>() * array.Length + 7) & ~7L;
 
-        internal static void LogRetention() => Log.Trace($"[mobile-frame-cache] mobile_frame_cache_128={Settings.GlobalSettings.MobileFrameCache128} retained {PoolCount}/{PoolMax}, estimated retained backing arrays {EstimatedRetainedArrayBytes} bytes (excludes cache objects, pool storage and other graphs)");
-        public static int PoolMax => Settings.GlobalSettings.MobileFrameCache128 ? 128 : DefaultPoolMax;
+        internal static void LogRetention() => Log.Trace($"[mobile-frame-cache] retained {PoolCount}/{PoolMax}, estimated retained backing arrays {EstimatedRetainedArrayBytes} bytes (excludes cache objects, pool storage and other graphs)");
         public static long PoolMisses, PoolDropped;
 
         internal static MobileFrameCache Rent()
@@ -298,7 +297,6 @@ namespace ClassicUO.Game
 
             lock (_pool)
             {
-                TrimPoolLocked();
                 if (_pool.Count != 0)
                 {
                     c = _pool.Pop();
@@ -355,7 +353,6 @@ namespace ClassicUO.Game
 
             lock (_pool)
             {
-                TrimPoolLocked();
                 if (_pool.Count < PoolMax)
                 {
 #if CUO_DEVTOOLS
@@ -369,18 +366,6 @@ namespace ClassicUO.Game
 
             Drop(cache);
             return false;
-        }
-
-        private static void TrimPoolLocked()
-        {
-            while (_pool.Count > PoolMax)
-            {
-                var cache = _pool.Pop();
-#if CUO_DEVTOOLS
-                cache.InPool = false;
-#endif
-                Drop(cache);
-            }
         }
 
         private static void Drop(MobileFrameCache cache)
