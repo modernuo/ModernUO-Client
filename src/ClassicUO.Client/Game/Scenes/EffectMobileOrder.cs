@@ -7,11 +7,11 @@ using Uo.Render;
 namespace ClassicUO.Game.Scenes;
 
 internal readonly record struct EffectOrderPiece(Rectangle Bounds, float Depth, int TileX, int Rank, int Owner, float Anchor,
-    Point ScreenAnchor = default);
+    Point ScreenAnchor = default, int TileSum = EffectMobileOrder.NoTileSum);
 internal enum EffectOrderDecision : byte
 {
     Unchanged, Adjusted, MultiMobileConflict, ClampBlocked, ConflictResolvedByNearest,
-    ConflictResolvedIntact, ConflictImpossible
+    ConflictResolvedIntact, ConflictImpossible, LandFloorBlocked
 }
 internal readonly record struct EffectOrderResult(float Depth, uint Key, EffectOrderDecision Decision,
     int ChosenMobile = 0, int BlockingMobile = 0)
@@ -27,15 +27,24 @@ internal static class EffectMobileOrder
     internal static bool? OverrideForTests;
     internal static bool On => OverrideForTests ?? (Settings.GlobalSettings?.EffectMobileOrder == true);
     internal static uint Key(float depth, int x, int rank) => ClassicUO.Game.Scenes.GpuDepthKey.FromD((int)MathF.Round(depth * 100f) - 50, x, rank);
+    internal const int NoTileSum = int.MinValue;
 
     internal static float Window(uint key, uint camera) => GpuDepthKey.Window(key, camera);
     internal static bool Passes(EffectOrderResult effect, in EffectOrderPiece piece, bool gpu, uint camera) => gpu
         ? Window(effect.Ordered ? effect.Key : GpuDepthKey.Promote(effect.Key), camera) <= Window(Key(piece.Depth, piece.TileX, piece.Rank), camera)
         : effect.Depth >= piece.Depth;
 
+    // The requested side. A known tile diagonal decides (an effect a diagonal ahead of the
+    // mobile's tile is in front even mid-step); the same diagonal compares depth with the anchor.
+    internal static bool Front(float depth, in EffectOrderPiece strip, int effectTileSum) =>
+        effectTileSum != NoTileSum && strip.TileSum != NoTileSum && effectTileSum != strip.TileSum
+            ? effectTileSum > strip.TileSum
+            : MathF.Round(depth * 100f) > MathF.Round(strip.Anchor * 100f);
+
     internal static EffectOrderResult Resolve(Rectangle bounds, float depth, int x,
         ReadOnlySpan<EffectOrderPiece> strips, ReadOnlySpan<EffectOrderPiece> scenery, bool enabled, bool gpu, uint camera,
-        int anchoredOwner = 0, Point effectAnchor = default, EffectConflictIndex conflictIndex = null)
+        int anchoredOwner = 0, Point effectAnchor = default, EffectConflictIndex conflictIndex = null,
+        int effectTileSum = NoTileSum)
     {
         var original = new EffectOrderResult(depth, Key(depth, x, 7), EffectOrderDecision.Unchanged);
         if (!enabled) return original;
@@ -52,10 +61,26 @@ internal static class EffectMobileOrder
         if (firstOwner == 0) return original;
         int cursor = 0;
         ReadOnlySpan<EffectOrderPiece> unit;
+        if (!multiple)
+        {
+            // effect_mobile_order: only strips whose bounds meet the effect constrain it, and an
+            // effect already on its requested side of each of them keeps its submitted depth.
+            bool intact = true;
+            while (intact && !(unit = NextRelevantUnit(strips, ref cursor, firstOwner, false, bounds)).IsEmpty)
+            foreach (ref readonly var strip in unit)
+                if (bounds.Intersects(strip.Bounds) && Passes(original, strip, gpu, camera) != Front(depth, strip, effectTileSum))
+                {
+                    intact = false;
+                    break;
+                }
+            if (intact) return original;
+            cursor = 0;
+        }
         while (!(unit = NextRelevantUnit(strips, ref cursor, firstOwner, multiple, bounds)).IsEmpty)
         foreach (ref readonly var strip in unit)
         {
-            bool front = MathF.Round(depth * 100f) > MathF.Round(strip.Anchor * 100f);
+            if (!multiple && !bounds.Intersects(strip.Bounds)) continue;
+            bool front = Front(depth, strip, effectTileSum);
             uint endpoint = Key(strip.Depth, strip.TileX, strip.Rank);
             if (front)
             {
@@ -105,7 +130,8 @@ internal static class EffectMobileOrder
         while (!(unit = NextRelevantUnit(strips, ref cursor, firstOwner, multiple, bounds)).IsEmpty)
         foreach (ref readonly var strip in unit)
         {
-            bool front = MathF.Round(depth * 100f) > MathF.Round(strip.Anchor * 100f);
+            if (!multiple && !bounds.Intersects(strip.Bounds)) continue;
+            bool front = Front(depth, strip, effectTileSum);
             if (Passes(result, strip, gpu, camera) != front || gpu && front && Window(result.Key, camera) >= Window(Key(strip.Depth, strip.TileX, strip.Rank), camera))
                 return original with { Decision = EffectOrderDecision.ClampBlocked };
         }
@@ -115,7 +141,8 @@ internal static class EffectMobileOrder
         {
             // The coordinator permits exactly one quantum past either endpoint. Any scenery
             // winner changed inside that tiny gap blocks the move; bounds are conservative.
-            bool behind = MathF.Round(depth * 100f) <= MathF.Round(strip.Anchor * 100f);
+            if (!multiple && !bounds.Intersects(strip.Bounds)) continue;
+            bool behind = !Front(depth, strip, effectTileSum);
             uint stripKey = Key(strip.Depth, strip.TileX, strip.Rank);
             bool endpointMatch = gpu ? behind ? stripKey == keyHi + 1 : stripKey + 1 == keyLo
                 : MathF.Abs(strip.Depth - (behind ? hi + .01f : lo - .01f)) < .001f;

@@ -39,9 +39,9 @@ public sealed class TieEffectPrimaryTests
         finally { Settings.GlobalSettings = prior; DepthModel.OverrideForTests = priorGeo; LandSurfaceClip.OverrideForTests = priorLand; }
     }
     [Theory]
-    [InlineData(0.49f, 0f, 1f, 0.50f)]
-    [InlineData(0.50f, 1f, 0.25f, 0.49f)]
-    [InlineData(200f, 199f, 201f, 200.01f)]
+    [InlineData(0.49f, 0f, 0.3f, 0.50f)]
+    [InlineData(0.50f, 1f, 0.75f, 0.49f)]
+    [InlineData(200f, 199f, 199.5f, 200.01f)]
     [InlineData(200f, 202f, 201f, 199.99f)]
     public void ExplicitEffectClampKeepsOnePrimaryStepAcrossZero(float stripDepth, float anchor, float depth, float expected)
     {
