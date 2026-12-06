@@ -6,6 +6,7 @@ using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading;
 using ClassicUO.Utility.Logging;
 using SDL3;
 
@@ -16,9 +17,11 @@ namespace ClassicUO
     // memory within seconds. FNA3D's SDL_GPU driver ignores failed submits and swapchain acquires, so the only signal
     // is SDL's error text. On the first sign of a lost device the session continues without the GPU (DeviceLostRule):
     // nothing is drawn, presented or uploaded, and network, world updates, audio and input keep running until the user
-    // closes the window. An FNA3D error on the lost device can't be survived (FNA throws from its error callback): we save
-    // what a normal exit saves and exit with ExitCode. Recreating the device (B1/B2) would resume drawing through
-    // OnDeviceRecreated.
+    // closes the window. FNA3D errors go through ClassicUO.Renderer.FnaErrorHook: a loss reported by a call that returns
+    // cleanly (D3D11's buffer and texture Maps) is recorded there and survived from the next safe point (TakePendingFnaLoss);
+    // any other FNA3D error on the lost device can't be survived (FNA throws from its error callback, and SDL_GPU's failed
+    // fence submit is followed by a wait on the NULL fence): we save what a normal exit saves and exit with ExitCode.
+    // Recreating the device (B1/B2) would resume drawing through OnDeviceRecreated.
     internal static unsafe partial class GpuDeviceLost
     {
         /// <summary>Process exit code after a lost GPU device (tools/fps-test/run-fps-test.ps1 recognises it): an FNA3D error on the lost
@@ -53,6 +56,9 @@ namespace ClassicUO
         // SDL_GetError, as a failed submit does. Tests this handler without a real driver reset (which needs admin).
         private static readonly double _simulateAfter = double.TryParse(Environment.GetEnvironmentVariable("CUO_SIMULATE_DEVICE_LOST"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double s) ? s : 0;
         private static long _simulateAt;
+
+        // FnaErrorHook's survivable loss, recorded inside the native callback and acted on at the next safe point
+        private static string _pendingFnaLoss;
 
         public static bool IsLost { get; private set; }
 
@@ -98,6 +104,11 @@ namespace ClassicUO
                 SimulateLoss();
             }
 
+            if (TakePendingFnaLoss())
+            {
+                return;
+            }
+
             if (!IsLost)
             {
                 byte* error = SDL_GetError();
@@ -135,8 +146,84 @@ namespace ClassicUO
             {
                 _simulateAt = -1;
                 Log.Warn("CUO_SIMULATE_DEVICE_LOST: simulating a lost GPU device");
+#if CUO_DEVTOOLS
+                if (SimulateFnaCallbackLoss())
+                {
+                    return;
+                }
+#endif
                 SDL.SDL_SetError("vkQueueSubmit VK_ERROR_DEVICE_LOST (simulated)");
             }
+        }
+
+#if CUO_DEVTOOLS
+        // CUO_SIMULATE_DEVICE_LOST_VIA=fna3d-d3d11 | fna3d-sdlgpu: the simulated loss arrives through FNA3D's error callback
+        // instead of SDL_GetError: FnaErrorHook's installed callback is called through its native entry point with the text
+        // FNA3D's D3D11 driver logs for a failed vertex buffer Map (survived from the next safe point) or SDL_GPU's driver logs
+        // for a failed fence submit (save and exit 0xDEAD). FNA3D itself can't be made to log it without a real driver reset.
+        private static bool SimulateFnaCallbackLoss()
+        {
+            string via = Environment.GetEnvironmentVariable("CUO_SIMULATE_DEVICE_LOST_VIA");
+            string message = via switch
+            {
+                "fna3d-d3d11" => "Could not map vertex buffer for writing! Error Code: The GPU device instance has been suspended. Use GetDeviceRemovedReason to determine the appropriate action. (0x887A0005)",
+                "fna3d-sdlgpu" => ClassicUO.Renderer.FnaErrorHook.SdlGpuSubmitFailed + "vkQueueSubmit VK_ERROR_DEVICE_LOST (simulated)",
+                _ => null
+            };
+
+            if (message == null)
+            {
+                return false;
+            }
+
+            if (!ClassicUO.Renderer.FnaErrorHook.Installed)
+            {
+                Log.Error($"CUO_SIMULATE_DEVICE_LOST_VIA={via}: the FNA3D error hook is not installed");
+                return false;
+            }
+
+            Log.Warn($"CUO_SIMULATE_DEVICE_LOST_VIA={via}: FNA3D error callback (simulated): \"{message}\"");
+            byte[] utf8 = Encoding.UTF8.GetBytes(message + "\0");
+
+            fixed (byte* p = utf8)
+            {
+                ((delegate* unmanaged[Cdecl]<IntPtr, void>)ClassicUO.Renderer.FnaErrorHook.Error)((IntPtr)p);
+            }
+
+            return true;
+        }
+#endif
+
+        /// <summary>
+        /// FnaErrorHook's survivable-loss handler. Runs inside FNA3D's native error callback on the thread of the failing call,
+        /// so it only records the first message; <see cref="TakePendingFnaLoss"/> acts on it at the next safe point.
+        /// </summary>
+        internal static void RecordFnaLoss(string message) => Interlocked.CompareExchange(ref _pendingFnaLoss, message, null);
+
+        /// <summary>FnaErrorHook recorded a lost device that no safe point has taken yet.</summary>
+        public static bool FnaLossPending => Volatile.Read(ref _pendingFnaLoss) != null;
+
+        /// <summary>
+        /// Safe point (start of Update, after a present): a loss FnaErrorHook recorded enters the survive state as a lost
+        /// device found after a present does. True when the session now survives.
+        /// </summary>
+        public static bool TakePendingFnaLoss()
+        {
+            if (Volatile.Read(ref _pendingFnaLoss) == null)
+            {
+                return false;
+            }
+
+            string message = Interlocked.Exchange(ref _pendingFnaLoss, null);
+
+            if (message == null || _shuttingDown)
+            {
+                return false;
+            }
+
+            Report("FNA3D", message);
+
+            return Surviving;
         }
 
         /// <summary>Marks the device lost and logs why; the session continues without drawing.</summary>
@@ -188,6 +275,7 @@ namespace ClassicUO
         /// <summary>Tests only: back to a live device (the state is process-wide).</summary>
         internal static void ResetForTests()
         {
+            Volatile.Write(ref _pendingFnaLoss, null);
             IsLost = false;
             Surviving = false;
             ClassicUO.Renderer.GpuSuspend.Exit();
@@ -276,8 +364,9 @@ namespace ClassicUO
             Environment.Exit(0);
         }
 
-        /// <summary>FNALoggerEXT.LogError hook. FNA throws from the native callback after this returns, which NativeAOT turns
-        /// into a fail-fast, so for a lost device this exits instead of returning.</summary>
+        /// <summary>FNALoggerEXT.LogError hook, for every FNA3D error FnaErrorHook does not survive. FNA throws from the native
+        /// callback after this returns, which NativeAOT turns into a fail-fast, so for a lost device this exits instead of
+        /// returning.</summary>
         public static void OnFnaError(string message)
         {
             Log.Error($"FNA: {message}");
@@ -287,7 +376,7 @@ namespace ClassicUO
                 return;
             }
 
-            if (IsLost || IsDeviceLostText(Encoding.UTF8.GetBytes(message)))
+            if (IsLost || FnaLossPending || IsDeviceLostText(Encoding.UTF8.GetBytes(message)))
             {
                 // FNA throws from its native callback after this returns (fail-fast), so this loss can't be survived
                 Log.Error("[device-lost] FNA3D failed on the lost device; FNA throws after its error callback, so ClassicUO saves and exits instead of surviving.");
@@ -295,6 +384,7 @@ namespace ClassicUO
                 if (!IsLost)
                 {
                     IsLost = true;
+                    Volatile.Write(ref _pendingFnaLoss, null);
                     Log.Error($"GPU device lost (FNA3D): {message}. The graphics driver reset; ClassicUO stops drawing and exits with code 0x{ExitCode:X}.");
                 }
 

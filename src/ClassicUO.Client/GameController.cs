@@ -647,7 +647,7 @@ namespace ClassicUO
         // window is applied as it is, or left to the settle's sync. The sizes are the ones applied.
         private bool ApplyBackBufferSize(ref int width, ref int height, bool explicitSize, bool viaClientSize = false)
         {
-            if (GpuDeviceLost.IsLost)
+            if (GpuDeviceLost.IsLost || GpuDeviceLost.FnaLossPending)
             {
                 return false; // a backbuffer reset stalls on the lost device
             }
@@ -834,6 +834,7 @@ namespace ClassicUO
 #endif
             RenderInfoCheck();
             DisplayGuardUpdate();
+            GpuDeviceLost.TakePendingFnaLoss();
             bool surviving = GpuDeviceLost.Surviving;
 
             if (surviving)

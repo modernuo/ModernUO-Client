@@ -1,9 +1,6 @@
 using System;
-using System.Diagnostics.CodeAnalysis;
-using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
-using Microsoft.Xna.Framework;
 
 namespace ClassicUO.Renderer;
 
@@ -26,16 +23,11 @@ internal static unsafe partial class FnaResourceAllocation
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     private static partial IntPtr SdlError();
 
-    [DynamicDependency(DynamicallyAccessedMemberTypes.NonPublicFields, typeof(FNALoggerEXT))]
     internal static Scope Begin()
     {
         if (_active) throw new InvalidOperationException("nested native allocation scope");
-        if (_error == IntPtr.Zero)
-        {
-            static IntPtr Callback(string name) => Marshal.GetFunctionPointerForDelegate((Delegate)typeof(FNALoggerEXT)
-                .GetField(name, BindingFlags.NonPublic | BindingFlags.Static).GetValue(null));
-            _info = Callback("LogInfoFunc"); _warn = Callback("LogWarnFunc"); _error = Callback("LogErrorFunc");
-        }
+        // restored on Dispose: FNA's callbacks, or the client's FnaErrorHook once installed
+        _info = FnaErrorHook.Info; _warn = FnaErrorHook.Warn; _error = FnaErrorHook.Error;
         Error = null;
         Hook(_info, _warn, (IntPtr)(delegate* unmanaged[Cdecl]<IntPtr, void>)&CaptureError);
         _active = true;
@@ -86,7 +78,8 @@ internal static unsafe partial class FnaResourceAllocation
             Error = message;
             return;
         }
-        // Preserve FNA's original callback, including the client's fatal device-loss handling, for every other error.
-        ((delegate* unmanaged[Cdecl]<IntPtr, void>)_error)(raw);
+        // Every other error as outside the scope: FnaErrorHook's survivable device loss, else FNA's callback (the client's
+        // fatal device-loss handling, then FNA's throw).
+        FnaErrorHook.Dispatch(raw, message);
     }
 }
