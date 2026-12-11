@@ -516,6 +516,12 @@ namespace ClassicUO.Configuration
         // Default off.
         [JsonPropertyName("step_pace_slow")] public bool StepPaceSlow { get; set; }
 
+        // mobile_reentry_step: a mobile removed (range sweep or 0x1D) less than ReentryStep.WINDOW_MS ago that comes back one
+        // tile from where it was is created on that old tile and walks the step in, instead of appearing on the new tile
+        // (Game/Ecs/ReentryStep). CUO_REENTRY_STEP=1|0 overrides it and CUO_REENTRY_STEP_CHECK=1 logs every return with the
+        // old placement and the new, in developer builds. Default off.
+        [JsonPropertyName("mobile_reentry_step")] public bool MobileReentryStep { get; set; }
+
         // span_reader (net-rework step 2): packets are read with ModernUO's SpanReader and built with its SpanWriter instead of
         // StackDataReader / StackDataWriter (Network/NetReader, NetWriter, SpanBuffers). A packet a handler reads past its end
         // then ends the connection, logged with its bytes. Read once at startup (CUO_SPAN_READER=1|0 overrides it and

@@ -286,6 +286,18 @@ namespace ClassicUO.Game.GameObjects
             }
         }
 
+        /// <summary>mobile_reentry_step: the learned step pace, read when the mobile leaves and restored when it returns.</summary>
+        internal ClassicUO.Ecs.StepCadence StepCadence =>
+            TrySteps(out Friflo.Engine.ECS.Entity e) ? ClassicUO.Ecs.EcsRead.Get<ClassicUO.Ecs.Steps>(e).Cadence : default;
+
+        internal void RestoreStepCadence(in ClassicUO.Ecs.StepCadence cadence)
+        {
+            if (TrySteps(out Friflo.Engine.ECS.Entity e))
+            {
+                ClassicUO.Ecs.EcsRead.Get<ClassicUO.Ecs.Steps>(e).Cadence = cadence;
+            }
+        }
+
         internal void SetLastStepTime(uint time)
         {
             FunnelCheck.Write(this, FunnelField.LastStepTime);

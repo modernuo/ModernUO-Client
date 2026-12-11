@@ -85,6 +85,7 @@ internal static class ReplayConfigurationCodec
         bytes.Value("effect_mobile_order"); bytes.Value(s.EffectMobileOrder);
         bytes.Value("step_drain"); bytes.Value(s.StepDrain);
         bytes.Value("step_pace_slow"); bytes.Value(s.StepPaceSlow);
+        bytes.Value("mobile_reentry_step"); bytes.Value(s.MobileReentryStep);
         bytes.Value("span_reader"); bytes.Value(s.SpanReader);
         bytes.Value("net_ring"); bytes.Value(s.NetRing);
         bytes.Value("text_string_cache"); bytes.Value(s.TextStringCache);

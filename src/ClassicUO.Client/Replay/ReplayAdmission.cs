@@ -442,6 +442,7 @@ internal static class ReplayAdmission
             S("effect_mobile_order",s.EffectMobileOrder),
             S("step_drain",s.StepDrain),
             S("step_pace_slow",s.StepPaceSlow),
+            S("mobile_reentry_step",s.MobileReentryStep),
             S("span_reader",s.SpanReader),
             S("net_ring",s.NetRing),
             S("text_string_cache",s.TextStringCache),
