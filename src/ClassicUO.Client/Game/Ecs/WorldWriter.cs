@@ -1419,6 +1419,13 @@ namespace ClassicUO.Game
                     mobile.PlanStep(x, y, z, cleanedDir, isRun, endX, endY, endZ, endDir, out step);
                     reset = !step.Accepted;
                     moved = endX != x || endY != y;
+
+#if CUO_DEVTOOLS
+                    if (StepDrain.SlowCheck && !created && moved && step.Changes && step.StartsWalk)
+                    {
+                        StepDrain.NoteWalkStart((int)(Time.Ticks - mobile.LastStepTime), step.SetsAnimation);
+                    }
+#endif
                 }
             }
 

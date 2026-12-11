@@ -479,7 +479,28 @@ namespace ClassicUO.Game
             MobileInputs inp = row.Get<MobileInputs>();
             EquipmentSlots eq = row.Get<EquipmentSlots>();
             AnimAdvanceOutcome outcome = AnimationAdvanceRules.Advance(ref t, in inp, in eq, mob.Serial, in source, dir, out int frame, out long due);
+
+            // step_pace_slow: a slowed step's walk frames are spaced to its duration (StepDrain.WalkFrameDelay)
+            if (outcome == AnimAdvanceOutcome.Advanced && !t.FromServer && StepDrain.SlowOn)
+            {
+                due = SlowWalkDue(mob, in row.Get<ClassicUO.Ecs.Steps>(), due);
+                t.AnimDue = due;
+            }
+
             world.Writer.AdvanceAnimationFromEcs(mob, in t, outcome == AnimAdvanceOutcome.Remove, frame, due);
+        }
+
+        private static long SlowWalkDue(Mobile mob, in ClassicUO.Ecs.Steps s, long due)
+        {
+            if (s.Count == 0 || s.FrontDuration == 0)
+            {
+                return due;
+            }
+
+            int table = MovementSpeed.TimeToCompleteMovement(s.Ring[s.Head].Run, StepSystem.Mounted(mob));
+            long now = Time.Ticks;
+
+            return now + StepDrain.WalkFrameDelay((int)(due - now), s.FrontDuration, table);
         }
 
         private static void Decline(Mobile mob, string why)

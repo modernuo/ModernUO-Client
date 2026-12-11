@@ -113,6 +113,7 @@ internal static class ReplaySettingClassifications
             ["mobile_strip_order"] = new(nameof(Settings.MobileStripOrder), true, "Game/Ecs/MobileSpriteExtract.cs:628: Changes extracted mobile strip depth records and visibility/order."),
             ["effect_mobile_order"] = new(nameof(Settings.EffectMobileOrder), true, "Game/Scenes/EffectMobileOrder.cs:28: Changes effect conflict traversal and object depth/visibility decisions."),
             ["step_drain"] = new(nameof(Settings.StepDrain), true, "Game/Ecs/StepDrain.cs:82: Changes mobile step duration, backlog and position interpolation state."),
+            ["step_pace_slow"] = new(nameof(Settings.StepPaceSlow), true, "Game/Ecs/StepDrain.cs: Changes slow mobile step duration and walk frame timing."),
             ["span_reader"] = new(nameof(Settings.SpanReader), true, "Network/SpanBuffers.cs:40: Changes semantic packet decode path/error handling before world state."),
             ["net_ring"] = new(nameof(Settings.NetRing), true, "Network/NetRings.cs:29: Changes packet framing, receive/send scheduling and disconnect policy."),
             ["text_string_cache"] = new(nameof(Settings.TextStringCache), true, "Game/TextStringCache.cs:42: Selects semantic packet text decode path before UI/object content is determined."),

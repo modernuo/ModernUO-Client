@@ -369,7 +369,14 @@ namespace ClassicUO.Game
                 return s.FrontDuration;
             }
 
-            int duration = StepDrain.Duration(in s, front.Run, mounted, ticks, out bool drained);
+            int duration = StepDrain.Duration(in s, front.Run, mounted, ticks, StepDrain.SlowOn, out bool drained);
+
+#if CUO_DEVTOOLS
+            if (StepDrain.SlowCheck && StepDrain.On)
+            {
+                StepDrain.CompareSlow(mob.Serial, in s, front.Run, mounted, ticks, duration);
+            }
+#endif
 
             if (StepDrain.On)
             {

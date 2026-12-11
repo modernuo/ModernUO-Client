@@ -135,5 +135,31 @@ namespace ClassicUO.UnitTests.Game
             StepDrain.NextStepTime(1000, 200, 1300, 16).Should().Be(1284u);
             StepDrain.NextStepTime(1000, 200, 1200, 16).Should().Be(1200u);
         }
+    
+        // step_pace_slow: a pace clearly slower than the table is used, up to SLOW_MAX_MS; off: never longer than the table
+        [InlineData(400, 600, 0, 0, false, 400)]
+        [InlineData(400, 600, 0, 0, true, 600)]
+        [InlineData(400, 440, 0, 0, true, 400)]
+        [InlineData(400, 1500, 0, 0, true, 1000)]
+        [InlineData(400, 0, 0, 0, true, 400)]
+        [InlineData(400, 200, 0, 0, true, 200)]
+        // a backlog still drains
+        [InlineData(400, 600, 1, 0, true, 450)]
+        [Theory]
+        public void The_Slow_Front_Duration(int table, int cadence, int behind, int since, bool slow, int expected)
+        {
+            StepDrain.Duration(table, cadence, behind, since, slow, out _).Should().Be(expected);
+        }
+
+        [InlineData(80, 400, 400, 80)]
+        [InlineData(80, 200, 400, 80)]
+        [InlineData(80, 600, 400, 120)]
+        [InlineData(80, 1000, 400, 200)]
+        [InlineData(80, 2000, 400, 200)]
+        [Theory]
+        public void The_Slow_Walk_Frame_Delay(int delay, int duration, int table, int expected)
+        {
+            StepDrain.WalkFrameDelay(delay, duration, table).Should().Be(expected);
+        }
     }
 }

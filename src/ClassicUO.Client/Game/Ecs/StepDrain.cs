@@ -48,8 +48,19 @@ namespace ClassicUO.Game
         // a step with a move queued behind it, while late, lasts this share of its pace
         public const int DRAIN_PCT = 75;
 
+        // step_pace_slow: a learned pace above this share of the table is slower than the table (jitter around a table pace
+        // stays the table), and a step never lasts longer than SLOW_MAX_MS (a longer gap is a pause, RESET_GAP_MS)
+        public const int SLOW_PCT = 115;
+        public const int SLOW_MAX_MS = RESET_GAP_MS;
+
+        // step_pace_slow: a slowed step's walk frames are at most this share of CHARACTER_ANIMATION_DELAY apart
+        public const int SLOW_FRAME_MAX_PCT = 250;
+
         /// <summary>Tests: the switch (null: the setting, or CUO_STEP_DRAIN in developer builds).</summary>
         internal static bool? OverrideForTests;
+
+        /// <summary>Tests: step_pace_slow (null: the setting, or CUO_STEP_PACE_SLOW in developer builds).</summary>
+        internal static bool? SlowOverrideForTests;
 
 #if CUO_DEVTOOLS
         private static readonly bool? s_env = Environment.GetEnvironmentVariable("CUO_STEP_DRAIN") switch
@@ -59,10 +70,44 @@ namespace ClassicUO.Game
             _ => null
         };
 
+        private static readonly bool? s_slowEnv = Environment.GetEnvironmentVariable("CUO_STEP_PACE_SLOW") switch
+        {
+            "1" => true,
+            "0" => false,
+            _ => null
+        };
+
         public static bool Check = Environment.GetEnvironmentVariable("CUO_STEP_DRAIN_CHECK") == "1";
+        public static bool SlowCheck = Environment.GetEnvironmentVariable("CUO_STEP_PACE_SLOW_CHECK") == "1";
 #else
         public const bool Check = false;
+        public const bool SlowCheck = false;
 #endif
+
+        /// <summary>step_pace_slow: only with step_drain on (the pace it uses is step_drain's).</summary>
+        public static bool SlowOn
+        {
+            get
+            {
+                if (!On)
+                {
+                    return false;
+                }
+
+                if (SlowOverrideForTests.HasValue)
+                {
+                    return SlowOverrideForTests.Value;
+                }
+
+#if CUO_DEVTOOLS
+                if (s_slowEnv.HasValue)
+                {
+                    return s_slowEnv.Value;
+                }
+#endif
+                return Settings.GlobalSettings != null && Settings.GlobalSettings.StepPaceSlow;
+            }
+        }
 
         public static bool On
         {
@@ -205,13 +250,25 @@ namespace ClassicUO.Game
         /// least half a step late: the newest move arrived <paramref name="sinceLastMove"/> ms ago and the render reaches it
         /// <paramref name="movesBehind"/> steps after this one.
         /// </summary>
-        public static int Duration(int table, int cadence, int movesBehind, int sinceLastMove, out bool drained)
+        public static int Duration(int table, int cadence, int movesBehind, int sinceLastMove, out bool drained) =>
+            Duration(table, cadence, movesBehind, sinceLastMove, false, out drained);
+
+        /// <summary>
+        /// <see cref="Duration(int, int, int, int, out bool)"/>; with <paramref name="slow"/> (step_pace_slow) a pace above
+        /// <see cref="SLOW_PCT"/>% of the table is used too, up to <see cref="SLOW_MAX_MS"/>: the step ends about when the
+        /// next move is due, so a slow walker keeps walking instead of standing between moves. The drain still applies.
+        /// </summary>
+        public static int Duration(int table, int cadence, int movesBehind, int sinceLastMove, bool slow, out bool drained)
         {
             int d = table;
 
             if (cadence > 0 && cadence * 100 < table * SNAP_PCT)
             {
                 d = cadence;
+            }
+            else if (slow && cadence * 100 > table * SLOW_PCT)
+            {
+                d = Math.Min(cadence, SLOW_MAX_MS);
             }
 
             d = Math.Max(MIN_MS, d);
@@ -228,13 +285,31 @@ namespace ClassicUO.Game
         }
 
         /// <summary>The front step's duration from its record (the mount is the ECS's, as the step timing reads it).</summary>
-        public static int Duration(in StepsComponent s, bool run, bool mounted, uint ticks, out bool drained)
+        public static int Duration(in StepsComponent s, bool run, bool mounted, uint ticks, bool slow, out bool drained)
         {
             int table = MovementSpeed.TimeToCompleteMovement(run, mounted);
             int cadence = s.Cadence.Mode == Mode(run, mounted) ? Cadence(in s.Cadence) : 0;
             int since = s.Cadence.Mode != 0 ? Math.Max(0, (int)(ticks - s.Cadence.LastMove)) : 0;
 
-            return Duration(table, cadence, MovesBehind(in s), since, out drained);
+            return Duration(table, cadence, MovesBehind(in s), since, slow, out drained);
+        }
+
+        /// <summary>
+        /// step_pace_slow: the walk frame delay for a step that lasts <paramref name="duration"/> ms where the table is
+        /// <paramref name="table"/>: <paramref name="delay"/> stretched by duration / table (at most
+        /// <see cref="SLOW_FRAME_MAX_PCT"/>%), so the legs keep pace with a slowed step. Unchanged for a step no slower than
+        /// the table.
+        /// </summary>
+        public static int WalkFrameDelay(int delay, int duration, int table)
+        {
+            if (duration <= table || table <= 0)
+            {
+                return delay;
+            }
+
+            int pct = Math.Min(duration * 100 / table, SLOW_FRAME_MAX_PCT);
+
+            return delay * pct / 100;
         }
 
         /// <summary>When the step after a paced one starts: where it was due, at most one frame back.</summary>
@@ -282,6 +357,69 @@ namespace ClassicUO.Game
             }
         }
 #endif
+
+        // ---- CUO_STEP_PACE_SLOW_CHECK: the old and new duration of each step, and the walk restarts a viewer
+        // sees, in either switch state (a mid-walk start is a move whose mobile moved less than RESET_GAP_MS before)
+
+        public static long SlowSteps, SlowDiffs, MidWalkStarts, MidWalkRestarts, MidWalkSinceStartMs;
+
+#if CUO_DEVTOOLS
+        private static long _nextSlowSummary;
+
+        /// <summary>The front step's duration was fixed at <paramref name="duration"/>: log the other path's when it differs.</summary>
+        public static void CompareSlow(uint serial, in StepsComponent s, bool run, bool mounted, uint ticks, int duration)
+        {
+            int other = Duration(in s, run, mounted, ticks, !SlowOn, out _);
+            SlowSteps++;
+
+            if (other != duration)
+            {
+                SlowDiffs++;
+
+                if (SlowDiffs <= 20)
+                {
+                    int table = MovementSpeed.TimeToCompleteMovement(run, mounted);
+                    int cadence = s.Cadence.Mode == Mode(run, mounted) ? Cadence(in s.Cadence) : 0;
+                    int oldMs = SlowOn ? other : duration, newMs = SlowOn ? duration : other;
+                    Log.Info($"[step-pace-slow-check] 0x{serial:X8} run {run} mounted {mounted}: table {table} ms, pace {cadence} ms | old {oldMs} ms | new {newMs} ms");
+                }
+            }
+
+            SlowSummaryWhenDue();
+        }
+
+        /// <summary>A move started a walk (empty queue) <paramref name="gap"/> ms after the previous walk started; restart: SetAnimation(0xFF).</summary>
+        public static void NoteWalkStart(int gap, bool restart)
+        {
+            if (gap < 0 || gap >= RESET_GAP_MS)
+            {
+                return;
+            }
+
+            MidWalkStarts++;
+            MidWalkSinceStartMs += gap;
+
+            if (restart)
+            {
+                MidWalkRestarts++;
+            }
+
+            SlowSummaryWhenDue();
+        }
+
+        private static void SlowSummaryWhenDue()
+        {
+            if (Time.Ticks >= _nextSlowSummary)
+            {
+                _nextSlowSummary = Time.Ticks + 5000;
+                Log.Info(SlowSummary());
+            }
+        }
+#endif
+
+        public static string SlowSummary() =>
+            $"[step-pace-slow-check] step_drain {(On ? "on" : "off")} step_pace_slow {(SlowOn ? "on" : "off")}: steps {SlowSteps}, durations different {SlowDiffs}; " +
+            $"mid-walk starts {MidWalkStarts}, walk restarts {MidWalkRestarts}, mean time since the previous walk start {(MidWalkStarts == 0 ? 0 : MidWalkSinceStartMs / MidWalkStarts)} ms";
 
         public static string Summary() =>
 #if CUO_DEVTOOLS

@@ -38,6 +38,9 @@ namespace ClassicUO.UnitTests.Ecs
             public readonly List<uint> Arrivals = new List<uint>();
             public readonly List<uint> Completions = new List<uint>();
             public int Rejected, MaxQueueBefore, LagAtLastArrival;
+            // frames with an empty queue between the first start and the last arrival, and the stand gaps longer than the
+            // walking window (each restarts the walk at frame 0)
+            public int IdleMs, LongGaps;
             public uint FirstStart;
 
             public int DrainedCount => Steps.Count(s => s.Drained);
@@ -114,7 +117,7 @@ namespace ClassicUO.UnitTests.Ecs
             int next = 0, lastX = m.X, lastY = m.Y;
             StepEntry recorded = default;
             bool haveRecorded = false;
-            int movesSent = 0;
+            int movesSent = 0, gap = 0;
             uint lastArrival = packets.Where(q => !q.TurnOnly).Max(q => q.Time);
 
             while (frame <= end)
@@ -152,6 +155,24 @@ namespace ClassicUO.UnitTests.Ecs
                 long drained0 = StepDrain.Drained;
                 world.StepSystem.TryRun(world, m, frame, FRAME_DELAY, out _).Should().BeTrue();
 
+                if (r.Arrivals.Count > 0 && frame < lastArrival)
+                {
+                    if (m.Steps.Count == 0)
+                    {
+                        r.IdleMs += FRAME_DELAY;
+                        gap += FRAME_DELAY;
+                    }
+                    else
+                    {
+                        if (gap > Constants.WALKING_DELAY)
+                        {
+                            r.LongGaps++;
+                        }
+
+                        gap = 0;
+                    }
+                }
+
                 if (m.X != lastX || m.Y != lastY)
                 {
                     r.Completions.Add(frame);
@@ -185,10 +206,11 @@ namespace ClassicUO.UnitTests.Ecs
             return r;
         }
 
-        private DrainResult Drain(bool on, bool mounted, List<DrainPacket> packets, string name)
+        private DrainResult Drain(bool on, bool mounted, List<DrainPacket> packets, string name, bool slow = false)
         {
             Mobile.FrameDelayOverride = FRAME_DELAY;
             StepDrain.OverrideForTests = on;
+            StepDrain.SlowOverrideForTests = slow;
 
             try
             {
@@ -196,13 +218,14 @@ namespace ClassicUO.UnitTests.Ecs
                 world.Writer.ThrowOnViolation = true;
                 DrainResult r = RunDrain(world, m, packets);
                 m.Steps.Count.Should().Be(0, "every step is rendered after the tail");
-                _output.WriteLine($"{name} step_drain {(on ? "on" : "off")}: {r.Arrivals.Count} moves, rejected {r.Rejected}, max queue before a packet {r.MaxQueueBefore}, lag at the last arrival {r.LagAtLastArrival}, durations fixed {r.Steps.Count}: drained {r.DrainedCount} ({r.DrainedShare:P0}), min {(r.Steps.Count > 0 ? r.Steps.Min(s => s.Duration) : 0)} ms, median {(r.Steps.Count > 0 ? r.Steps.OrderBy(s => s.Duration).ElementAt(r.Steps.Count / 2).Duration : 0)} ms");
+                _output.WriteLine($"{name} step_drain {(on ? "on" : "off")} step_pace_slow {(slow ? "on" : "off")}: {r.Arrivals.Count} moves, idle {r.IdleMs} ms, long gaps {r.LongGaps}, rejected {r.Rejected}, max queue before a packet {r.MaxQueueBefore}, lag at the last arrival {r.LagAtLastArrival}, durations fixed {r.Steps.Count}: drained {r.DrainedCount} ({r.DrainedShare:P0}), min {(r.Steps.Count > 0 ? r.Steps.Min(s => s.Duration) : 0)} ms, median {(r.Steps.Count > 0 ? r.Steps.OrderBy(s => s.Duration).ElementAt(r.Steps.Count / 2).Duration : 0)} ms");
 
                 return r;
             }
             finally
             {
                 StepDrain.OverrideForTests = null;
+                StepDrain.SlowOverrideForTests = null;
                 Mobile.FrameDelayOverride = null;
             }
         }
