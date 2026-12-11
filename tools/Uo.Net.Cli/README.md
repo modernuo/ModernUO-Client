@@ -30,6 +30,7 @@ dotnet run -c Release --project tools\Uo.Net.Cli -- --runs 3
 | `--go "x y [z]"`, `--no-go` | `1495 1629` | Sends the `[go` admin command as unicode speech (needs staff) |
 | `--pattern`, `--steps` | `"E5 S5 N5 W5"`, `20` | Walk path: direction plus count. The default goes out and back, so it ends where it started. |
 | `--run` | off | Run instead of walk (200 ms between steps instead of 400 ms) |
+| `--interval` | table | Milliseconds between steps, to walk slower than the table (a slow NPC's pace) |
 | `--stay` | `30` | Seconds to stay connected; the client pings every 10 s |
 | `--runs` | `1` | Repeat the whole flow |
 | `--recv-chunk N` | 16384 | Cap on bytes per socket read. `1` tests Huffman and packet reassembly. |

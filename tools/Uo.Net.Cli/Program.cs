@@ -113,7 +113,8 @@ internal static class Program
         while (plan.Count > o.Steps) plan.RemoveAt(plan.Count - 1);
 
         var start = (sink.PlayerX, sink.PlayerY);
-        var interval = o.Run ? 200 : 400; // ModernUO movement.delay.walkFoot/runFoot (turns are free)
+        // ModernUO movement.delay.walkFoot/runFoot (turns are free); --interval walks slower, like a slow NPC
+        var interval = o.Interval > 0 ? o.Interval : o.Run ? 200 : 400;
         sink.ResetMoveStats();
         var allocBefore = GC.GetAllocatedBytesForCurrentThread();
         var packetsBefore = client.PacketsReceived;
@@ -223,6 +224,7 @@ internal sealed class Options
     public int StaySeconds = 30;
     public int Runs = 1;
     public bool Run;
+    public int Interval;
     public int RecvChunk = 16 * 1024;
     public bool LogPackets;
     public bool Verbose;
@@ -230,7 +232,7 @@ internal sealed class Options
 
     public const string Usage =
         "Uo.Net.Cli [--host 127.0.0.1] [--port 2593] [--user U --pass P | env UO_USER/UO_PASS]\n" +
-        "           [--char NAME] [--new-char NAME] [--go \"x y [z]\" | --no-go] [--steps 20] [--pattern \"E5 S5 N5 W5\"] [--run]\n" +
+        "           [--char NAME] [--new-char NAME] [--go \"x y [z]\" | --no-go] [--steps 20] [--pattern \"E5 S5 N5 W5\"] [--run] [--interval ms]\n" +
         "           [--stay 30] [--runs 1] [--client-version 7.0.103.0] [--recv-chunk N] [--log-packets] [--verbose]";
 
     public static Options? Parse(string[] args)
@@ -259,6 +261,7 @@ internal sealed class Options
                 case "--stay": o.StaySeconds = int.Parse(Next(), CultureInfo.InvariantCulture); break;
                 case "--runs": o.Runs = int.Parse(Next(), CultureInfo.InvariantCulture); break;
                 case "--run": o.Run = true; break;
+                case "--interval": o.Interval = int.Parse(Next(), CultureInfo.InvariantCulture); break;
                 case "--recv-chunk": o.RecvChunk = int.Parse(Next(), CultureInfo.InvariantCulture); break;
                 case "--client-version": o.ClientVersion = Next(); break;
                 case "--log-packets": o.LogPackets = true; break;
