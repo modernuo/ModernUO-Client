@@ -63,6 +63,63 @@ namespace ClassicUO.Utility.Logging
             }
         }
 
+        private const int MaxWarnKeysPerSite = 128;
+        private const int WarnSites = 8;
+        private static readonly System.Collections.Generic.HashSet<uint>[] _warned = new System.Collections.Generic.HashSet<uint>[WarnSites];
+        private static readonly int[] _warnSuppressed = new int[WarnSites];
+
+        /// <summary>
+        /// For a warning a packet can repeat every time: true the first time a (site, key) pair is seen, so the caller formats
+        /// and logs the line once per key. Each site (0-7) has its own budget of <see cref="MaxWarnKeysPerSite"/> keys, so one
+        /// flooding site cannot silence the others; past it the site's warnings are only counted (<see cref="WarnSuppressed"/>).
+        /// </summary>
+        public static bool FirstWarn(int site, uint key)
+        {
+            var set = _warned[site];
+
+            if (set == null)
+            {
+                System.Threading.Interlocked.CompareExchange(ref _warned[site], new System.Collections.Generic.HashSet<uint>(), null);
+                set = _warned[site];
+            }
+
+            lock (set)
+            {
+                if (set.Contains(key))
+                {
+                    return false;
+                }
+
+                if (set.Count >= MaxWarnKeysPerSite)
+                {
+                    _warnSuppressed[site]++;
+
+                    return false;
+                }
+
+                set.Add(key);
+
+                return true;
+            }
+        }
+
+        /// <summary>Warnings of <paramref name="site"/> dropped because its key budget was spent.</summary>
+        public static int WarnSuppressed(int site) => _warnSuppressed[site];
+
+        internal static void ResetWarnOnce(int site)
+        {
+            var set = _warned[site];
+
+            if (set != null)
+            {
+                lock (set)
+                {
+                    set.Clear();
+                    _warnSuppressed[site] = 0;
+                }
+            }
+        }
+
         public static void Warn(string text)
         {
             _logger?.Message(LogTypes.Warning, text);

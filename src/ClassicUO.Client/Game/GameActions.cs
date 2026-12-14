@@ -224,7 +224,7 @@ namespace ClassicUO.Game
                 return false;
             }
 
-            world.PlayerState.ManualOpenedCorpses.Add(serial);
+            PlayerState.AddCapped(world.PlayerState.ManualOpenedCorpses, serial);
             DoubleClick(world, serial);
 
             return true;

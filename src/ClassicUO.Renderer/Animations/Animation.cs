@@ -522,10 +522,30 @@ namespace ClassicUO.Renderer.Animations
                     {
                         EvictPage(_lruVictims[k], nowMs);
                     }
+
+                    PruneEvicted(_evictedAt, nowMs, _lru.ThrashWindowMs);
                 }
             }
 
             LogLru(nowMs);
+        }
+
+        // same rule as AtlasPageLru.PruneEvicted: an entry evicted longer ago than the thrash window can't make a thrash
+        // reload, so it is forgotten (bounds the map for a session that keeps meeting new bodies)
+        internal static void PruneEvicted(Dictionary<uint, long> evictedAt, long nowMs, long thrashWindowMs)
+        {
+            if (evictedAt.Count < 1024)
+            {
+                return;
+            }
+
+            foreach (var pair in evictedAt)
+            {
+                if (nowMs - pair.Value >= thrashWindowMs)
+                {
+                    evictedAt.Remove(pair.Key);
+                }
+            }
         }
 
         private void EvictPage(int index, long nowMs)
