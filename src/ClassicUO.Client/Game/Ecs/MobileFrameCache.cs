@@ -96,11 +96,16 @@ namespace ClassicUO.Game
         public bool ShadowSourceParity;
         public bool ExplicitTieOrder;
         public object EmitPoseOwner, LegacyPoseOwner;
-        public DynamicSprite[] PosePickRecords = Array.Empty<DynamicSprite>();
-        public object PosePickOwner;
-        public int PosePickCount;
-        public bool PosePickValid, PosePickAuthored;
-        internal PoseAnchorPoints PresentedAnchors;
+        // the look picking reads (ActivatePosePick): Legacy's when set, else the Gpu one; only StorePosePick changes a look
+        // and it activates it right after, so selecting the look reads what a copy taken at activation would hold
+        private bool _posePickLegacy;
+        private ref PosePickLook PresentedPick => ref (_posePickLegacy ? ref LegacyPosePick : ref EmitPosePick);
+        public DynamicSprite[] PosePickRecords => PresentedPick.Records ?? Array.Empty<DynamicSprite>();
+        public object PosePickOwner => PresentedPick.Owner;
+        public int PosePickCount => PresentedPick.Count;
+        public bool PosePickValid => PresentedPick.Valid;
+        public bool PosePickAuthored => PresentedPick.Authored;
+        internal ref readonly PoseAnchorPoints PresentedAnchors => ref PresentedPick.Anchors;
         internal int ChairGraphic = -1;
         // HasFacts describes the recorded look with poses enabled; Authored describes what was actually drawn.
         public bool EmitPoseHasFacts, LegacyPoseHasFacts, EmitPoseAuthored, LegacyPoseAuthored;
@@ -137,13 +142,7 @@ namespace ClassicUO.Game
             if (ClassicUO.Utility.ReplayClockSource.Active)
                 ReplayPresentedLook = legacy ? ReplayLegacyLook : ReplayEmitLook;
 #endif
-            ref readonly var look = ref (legacy ? ref LegacyPosePick : ref EmitPosePick);
-            PosePickRecords = look.Records ?? Array.Empty<DynamicSprite>();
-            PosePickOwner = look.Owner;
-            PosePickCount = look.Count;
-            PosePickValid = look.Valid;
-            PosePickAuthored = look.Authored;
-            PresentedAnchors = look.Anchors;
+            _posePickLegacy = legacy;
         }
         public Entry[] Entries = new Entry[8];
         public int Count;
@@ -376,7 +375,6 @@ namespace ClassicUO.Game
             PoolDropped++;
             cache.EmitPosePick.Release();
             cache.LegacyPosePick.Release();
-            cache.PosePickRecords = Array.Empty<DynamicSprite>();
         }
 
         // What a rented cache must look like: nothing valid, nothing counted, no references to the previous mobile.
@@ -404,15 +402,12 @@ namespace ClassicUO.Game
             }
 #endif
             Pack = null;
-            EmitPoseOwner = LegacyPoseOwner = PosePickOwner = null;
-            PosePickCount = 0;
-            PosePickValid = PosePickAuthored = false;
-            PresentedAnchors = default;
+            EmitPoseOwner = LegacyPoseOwner = null;
+            _posePickLegacy = false;
             ChairGraphic = -1;
             EmitPoseHasFacts = LegacyPoseHasFacts = EmitPoseAuthored = LegacyPoseAuthored = false;
             EmitPosePick.Reset();
             LegacyPosePick.Reset();
-            PosePickRecords = Array.Empty<DynamicSprite>();
             LegacySource = null;
             Key = default;
             Selected = default;

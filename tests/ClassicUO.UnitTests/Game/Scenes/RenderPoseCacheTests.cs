@@ -57,7 +57,7 @@ public class RenderPoseCacheTests
         var extract = new MobileSpriteExtract(anims) { PoseResolverForTests = new RenderFactResolver(new RenderMetadata(Array.Empty<RenderItemRecord>(), poses), true) };
         var pages = new Residency(); extract.PageResidency = pages;
         var cache = new MobileFrameCache { SelectGen = 1 };
-        var field = typeof(MobileFrameCache).GetField("PosePickRecords");
+        var field = typeof(MobileFrameCache).GetProperty("PosePickRecords");
         Assert.NotNull(field);
         LookPrefetch.TicksForTests = 1000;
         try
