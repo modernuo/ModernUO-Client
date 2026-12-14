@@ -322,8 +322,102 @@ namespace ClassicUO.UnitTests.Ecs
                 }
                 else
                 {
-                    m.Steps.Count.Should().BeLessThan(Constants.MAX_STEP_COUNT, "the queue was reset");
+                    // the reset to the last packet: straight, the sixth move; with turns, the fourth (the fifth then queues)
+                    var at = path[turns ? 3 : Constants.MAX_STEP_COUNT];
+                    ((int)m.X, (int)m.Y, m.Direction).Should().Be((at.Item1, at.Item2, at.Item3), "the reset");
+                    m.Steps.Count.Should().Be(turns ? 2 : 0);
                 }
+            }
+            finally
+            {
+                StepDrain.OverrideForTests = null;
+            }
+        }
+
+        // at a full queue (five straight moves east, the queue ending at 1005 facing East): a turn-only packet at the queue's
+        // end completes the front step and queues the turn (the mobile on 1001 facing East); a duplicate of the queue's end
+        // changes nothing with the switch on (off resets to it)
+        [Theory]
+        [InlineData(false, false)]
+        [InlineData(true, false)]
+        [InlineData(false, true)]
+        [InlineData(true, true)]
+        public void StepDrain_A_Turn_Or_Duplicate_At_A_Full_Queue(bool on, bool duplicate)
+        {
+            StepDrain.OverrideForTests = on;
+
+            try
+            {
+                World world = DrainWorld(false, out Mobile m);
+                world.Writer.ThrowOnViolation = true;
+                Time.Ticks = NOW + 1000;
+                FaceEast(world, m);
+                long skips = StepDrain.FullSkips;
+                var path = new List<(int, int, Direction)>();
+
+                for (int k = 1; k <= Constants.MAX_STEP_COUNT; k++)
+                {
+                    path.Add((1000 + k, 1000, Direction.East));
+                }
+
+                int end = 1000 + Constants.MAX_STEP_COUNT;
+                path.Add((end, 1000, duplicate ? Direction.East : Direction.Down));
+                Burst(world, m, path.ToArray());
+                ShouldStandConsistent(world, m);
+
+                if (!on)
+                {
+                    ((int)m.X, (int)m.Y, m.Direction).Should().Be((end, 1000, duplicate ? Direction.East : Direction.Down), "the reset");
+                    m.Steps.Count.Should().Be(0);
+                }
+                else if (duplicate)
+                {
+                    StepDrain.FullSkips.Should().Be(skips);
+                    ((int)m.X, (int)m.Y, m.Direction).Should().Be((1000, 1000, Direction.East), "nothing completed");
+                    m.Steps.Count.Should().Be(Constants.MAX_STEP_COUNT);
+                    (m.Steps.Back().X, m.Steps.Back().Direction).Should().Be((end, (byte)Direction.East));
+                }
+                else
+                {
+                    StepDrain.FullSkips.Should().Be(skips + 1);
+                    ((int)m.X, (int)m.Y, m.Direction).Should().Be((1001, 1000, Direction.East), "the first move completed");
+                    m.Steps.Count.Should().Be(Constants.MAX_STEP_COUNT);
+                    (m.Steps.Back().X, m.Steps.Back().Direction).Should().Be((end, (byte)Direction.Down), "the turn queued");
+                }
+            }
+            finally
+            {
+                StepDrain.OverrideForTests = null;
+            }
+        }
+
+        // a packet on the queue's end tile at another z (a jump, not a step) at a full queue: the reset with the switch on
+        [Fact]
+        public void StepDrain_A_Z_Jump_At_A_Full_Queue_Resets()
+        {
+            StepDrain.OverrideForTests = true;
+
+            try
+            {
+                World world = DrainWorld(false, out Mobile m);
+                world.Writer.ThrowOnViolation = true;
+                Time.Ticks = NOW + 1000;
+                FaceEast(world, m);
+                long skips = StepDrain.FullSkips;
+
+                for (int k = 1; k <= Constants.MAX_STEP_COUNT; k++)
+                {
+                    Burst(world, m, (1000 + k, 1000, Direction.East));
+                }
+
+                Time.Ticks += 30;
+                world.Writer.UpsertMobile(m, MOB, 0x190, 0, (ushort)(1000 + Constants.MAX_STEP_COUNT), 1000, 20, Direction.East, 0x83EA, ClassicUO.Game.Data.Flags.None, out _, out WorldWriter.Placement pl);
+                world.Writer.PlaceMobile(pl);
+                ShouldStandConsistent(world, m);
+
+                StepDrain.FullSkips.Should().Be(skips);
+                m.Steps.Count.Should().Be(0);
+                ((int)m.X, (int)m.Z).Should().Be((1000 + Constants.MAX_STEP_COUNT, 20));
             }
             finally
             {

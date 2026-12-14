@@ -1444,11 +1444,17 @@ namespace ClassicUO.Game
 
                     mobile.PlanStep(x, y, z, cleanedDir, isRun, endX, endY, endZ, endDir, out step);
 
-                    if (!step.Accepted && StepDrain.On && Math.Abs(x - endX) <= 1 && Math.Abs(y - endY) <= 1)
+                    if (!step.Accepted && StepDrain.On && x == endX && y == endY && z == endZ && cleanedDir == endDir)
+                    {
+                        // step_drain: a duplicate of the queue's end at a full queue changes nothing (no skip, no reset)
+                        step.Accepted = true;
+                    }
+                    else if (!step.Accepted && StepDrain.On && Math.Abs(x - endX) <= 1 && Math.Abs(y - endY) <= 1 && (x != endX || y != endY || z == endZ))
                     {
                         // step_drain: a move next to the queue's end at a full queue completes front entries at once (the
                         // mobile stands on the last one's tile) until its planned entries fit, instead of the reset to the
-                        // packet's position; a turn entry costs no movement. A teleport or a non-adjacent move keeps the reset
+                        // packet's position; a turn entry costs no movement. A teleport, a non-adjacent move or a z-only jump keeps
+                        // the reset
                         int skipping = mobile.Steps.Count - (Constants.MAX_STEP_COUNT - 1);
                         mobile.PlanStep(x, y, z, cleanedDir, isRun, endX, endY, endZ, endDir, mobile.Steps.Count - skipping, out step);
 
