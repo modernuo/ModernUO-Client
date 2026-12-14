@@ -200,6 +200,18 @@ namespace ClassicUO.UnitTests.Renderer
 #endif
 
         [Fact]
+        public void The_switch_is_on_by_default_and_a_saved_off_round_trips()
+        {
+            var ctx = ClassicUO.Configuration.SettingsJsonContext.RealDefault.Settings;
+            new ClassicUO.Configuration.Settings().AtlasLru.Should().BeTrue();
+            System.Text.Json.JsonSerializer.Deserialize("{}", ctx).AtlasLru.Should().BeTrue();
+
+            string json = System.Text.Json.JsonSerializer.Serialize(new ClassicUO.Configuration.Settings { AtlasLru = false }, ctx);
+            json.Should().Contain("\"atlas_lru\": false");
+            System.Text.Json.JsonSerializer.Deserialize(json, ctx).AtlasLru.Should().BeFalse();
+        }
+
+        [Fact]
         public void The_switch_off_makes_no_policy()
         {
             AtlasLruSetup.Create(false, "art", 64L << 20).Should().BeNull();
