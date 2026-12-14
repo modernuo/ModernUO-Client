@@ -26,6 +26,8 @@ namespace ClassicUO.UnitTests.Ecs
         private static Mobile SweepAndReturn(World world, int backX, int backY, uint after, bool remove = false)
         {
             Time.Ticks = 100_000;
+            // the player (the range centre) 18 tiles west: the mobile leaves at the edge of range
+            world.RangeSize = new Microsoft.Xna.Framework.Point(1000 - 18, 1000);
             Mobile m = Spawn(world, NEWMOB, 0x12);
 
             if (remove)
@@ -119,7 +121,7 @@ namespace ClassicUO.UnitTests.Ecs
                 world.Reentry.TryTake(NEWMOB, 0x12, Time.Ticks, out _).Should().BeFalse();
             });
         }
-    
+
         [Theory]
         [InlineData(true)]
         [InlineData(false)]
@@ -156,5 +158,134 @@ namespace ClassicUO.UnitTests.Ecs
                 StepDrain.OverrideForTests = null;
             }
         }
+
+        // a hide, a mount or a death next to the player: the reveal or dismount one tile on appears as before
+        [Theory]
+        [InlineData(0)]
+        [InlineData(15)]
+        public void Reentry_Near_The_Player_Is_Not_Remembered(int fromPlayer)
+        {
+            WithReentry(true, () =>
+            {
+                World world = BuildPlayer(out _);
+                Time.Ticks = 100_000;
+                world.RangeSize = new Microsoft.Xna.Framework.Point(1000 - fromPlayer, 1000);
+                world.Writer.RemoveMobile(Spawn(world, NEWMOB, 0x12));
+                world.Reentry.TryTake(NEWMOB, 0x12, Time.Ticks, out _).Should().BeFalse();
+
+                Time.Ticks += 300;
+                Mobile back = Spawn(world, NEWMOB, 0x12, 1001, 1000);
+                back.X.Should().Be(1001);
+                back.Steps.Count.Should().Be(0);
+            });
+        }
+
+        // the edge is the smaller of the client's view range and the server's update range, less the margin
+        [Theory]
+        [InlineData(24, 16)]
+        [InlineData(18, 16)]
+        [InlineData(10, 8)]
+        public void Reentry_Edge_Distance(int viewRange, int edge)
+        {
+            ReentryStep.EdgeDistance(viewRange).Should().Be(edge);
+        }
+
+        [Theory]
+        [InlineData(15, false)]
+        [InlineData(16, true)]
+        [InlineData(19, true)]
+        public void Reentry_Is_Remembered_From_The_Edge_On(int fromPlayer, bool remembered)
+        {
+            WithReentry(true, () =>
+            {
+                World world = BuildPlayer(out _);
+                world.ClientViewRange = 18;
+                Time.Ticks = 100_000;
+                world.RangeSize = new Microsoft.Xna.Framework.Point(1000 - fromPlayer, 1000);
+                world.Writer.SweepMobile(Spawn(world, NEWMOB, 0x12));
+                world.Reentry.TryTake(NEWMOB, 0x12, Time.Ticks, out _).Should().Be(remembered);
+            });
+        }
+
+        [Fact]
+        public void Reentry_Is_Forgotten_When_The_World_Clears()
+        {
+            WithReentry(true, () =>
+            {
+                World world = BuildPlayer(out _);
+                Time.Ticks = 100_000;
+                world.Writer.SweepMobile(Spawn(world, NEWMOB, 0x12));
+                world.Reentry.Clear();
+                world.Reentry.TryTake(NEWMOB, 0x12, Time.Ticks, out _).Should().BeFalse();
+            });
+        }
+
+#if CUO_DEVTOOLS
+        // CUO_REENTRY_STEP_CHECK with the switch off: removals are remembered and each return logs the old placement next to
+        // the new, but the mobile appears on the packet's tile as before
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void Reentry_Check_Logs_The_Old_And_New_Placement_Without_Changing_It(bool on)
+        {
+            var lines = new System.Collections.Generic.List<string>();
+            MovementDiagnostics.ReentryStepCheck.On = true;
+            MovementDiagnostics.ReentryStepCheck.Sink = lines.Add;
+            MovementDiagnostics.ReentryStepCheck.Reset();
+
+            try
+            {
+                WithReentry(on, () =>
+                {
+                    World world = BuildPlayer(out _);
+                    Mobile back = SweepAndReturn(world, 1001, 1000, 600);
+
+                    back.X.Should().Be(on ? (ushort)1000 : (ushort)1001);
+                    (back.Steps.Count > 0).Should().Be(on);
+                });
+
+                MovementDiagnostics.ReentryStepCheck.Removals.Should().Be(1);
+                MovementDiagnostics.ReentryStepCheck.Returns.Should().Be(1);
+                MovementDiagnostics.ReentryStepCheck.Stepped.Should().Be(1);
+                lines.Should().Contain(l => l.Contains("removed at 1000,1000, 18 tiles from the player"));
+                lines.Should().Contain(l => l.Contains("was at 1000,1000 | old: appears at 1001,1000 | new: created at 1000,1000 and steps to 1001,1000"));
+                lines.Should().Contain(l => l.Contains($"mobile_reentry_step {(on ? "on" : "off")}"));
+                MovementDiagnostics.ReentryStepCheck.Summary().Should().Contain("returns within 2000 ms 1 (one tile away, placement different 1; same tile 0; farther 0)");
+            }
+            finally
+            {
+                MovementDiagnostics.ReentryStepCheck.On = false;
+                MovementDiagnostics.ReentryStepCheck.Sink = null;
+                MovementDiagnostics.ReentryStepCheck.Reset();
+            }
+        }
+
+        [Fact]
+        public void Reentry_Check_Counts_Same_Tile_And_Farther_Returns()
+        {
+            MovementDiagnostics.ReentryStepCheck.On = true;
+            MovementDiagnostics.ReentryStepCheck.Sink = _ => { };
+            MovementDiagnostics.ReentryStepCheck.Reset();
+
+            try
+            {
+                WithReentry(false, () =>
+                {
+                    SweepAndReturn(BuildPlayer(out _), 1000, 1000, 600);
+                    SweepAndReturn(BuildPlayer(out _), 1003, 1000, 600);
+                });
+
+                MovementDiagnostics.ReentryStepCheck.Same.Should().Be(1);
+                MovementDiagnostics.ReentryStepCheck.Far.Should().Be(1);
+                MovementDiagnostics.ReentryStepCheck.Stepped.Should().Be(0);
+            }
+            finally
+            {
+                MovementDiagnostics.ReentryStepCheck.On = false;
+                MovementDiagnostics.ReentryStepCheck.Sink = null;
+                MovementDiagnostics.ReentryStepCheck.Reset();
+            }
+        }
+#endif
     }
 }

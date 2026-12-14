@@ -1400,18 +1400,12 @@ namespace ClassicUO.Game
                 && _world.Reentry.TryTake(serial, (ushort)(bodyGraphic & 0x3FFF), Time.Ticks, out back))
             {
                 returned = ReentryStep.On;
-                int distance = ReentryStep.Distance(in back, x, y);
-                bool adjacent = distance == 1;
-                ReentryStep.Note(distance);
 
 #if CUO_DEVTOOLS
-                if (ReentryStep.Check)
-                {
-                    ReentryStep.Compare(serial, in back, x, y, Time.Ticks);
-                }
+                MovementDiagnostics.ReentryStepCheck.Returned(serial, in back, x, y, Time.Ticks);
 #endif
 
-                if (adjacent && ReentryStep.On)
+                if (returned && ReentryStep.Distance(in back, x, y) == 1)
                 {
                     x0 = back.X;
                     y0 = back.Y;
@@ -1419,6 +1413,7 @@ namespace ClassicUO.Game
                     dir0 = (Direction)back.Direction & Direction.Up;
                 }
             }
+
             Direction cleanedDir = direction & Direction.Up;
             bool isRun = (direction & Direction.Running) != 0;
             bool reset = false;
@@ -1993,15 +1988,28 @@ namespace ClassicUO.Game
             }
         }
 
-        // mobile_reentry_step: a mobile that is removed or leaves range remembers its end position (ReentryCache), the tile the
-        // server last put it on, for a return one tile away
+        // mobile_reentry_step: a mobile that is removed or leaves range at the edge of range remembers its end position
+        // (ReentryCache), the tile the server last put it on, for a return one tile away
         private void SaveReentry(Mobile mobile)
         {
-            if (ReentryStep.Learning && !ReferenceEquals(mobile, _world.Player))
+            if (!ReentryStep.Learning || ReferenceEquals(mobile, _world.Player))
             {
-                mobile.GetEndPosition(out int x, out int y, out sbyte z, out Direction dir);
-                _world.Reentry.Save(mobile.Serial, mobile.Graphic, x, y, z, (byte)dir, mobile.StepCadence, Time.Ticks);
+                return;
             }
+
+            mobile.GetEndPosition(out int x, out int y, out sbyte z, out Direction dir);
+            int distance = Math.Max(Math.Abs(x - _world.RangeSize.X), Math.Abs(y - _world.RangeSize.Y));
+
+            if (distance < ReentryStep.EdgeDistance(_world.ClientViewRange))
+            {
+                return;
+            }
+
+            _world.Reentry.Save(mobile.Serial, mobile.Graphic, x, y, z, (byte)dir, mobile.StepCadence, Time.Ticks);
+
+#if CUO_DEVTOOLS
+            MovementDiagnostics.ReentryStepCheck.Removed(mobile.Serial, x, y, distance, Time.Ticks);
+#endif
         }
 
         // idle_on_spawn off: a mobile that is removed or leaves range keeps its idle cadence (IdleCadenceCache); never written while in view
