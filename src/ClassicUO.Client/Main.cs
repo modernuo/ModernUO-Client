@@ -82,8 +82,6 @@ namespace ClassicUO
                 sb.AppendLine();
 
                 Log.Panic(e.ExceptionObject.ToString());
-                // the writer thread may not get to the queued lines before the process dies
-                Log.SwitchToSynchronous();
                 string path = Path.Combine(CUOEnviroment.ExecutablePath, "Logs");
 
                 if (!Directory.Exists(path))
@@ -93,6 +91,10 @@ namespace ClassicUO
                 {
                     crashfile.Write(sb.ToString());
                 }
+
+                // after crash.txt, which must not wait on a stalled console: the writer may not get to the queued lines
+                // before the process dies
+                Log.SwitchToSynchronous();
             };
 #endif
             ReadSettingsFromArgs(args);
