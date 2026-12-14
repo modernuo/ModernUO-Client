@@ -2,6 +2,7 @@
 
 using System;
 using System.IO;
+using System.Threading;
 using ClassicUO.Configuration;
 using ClassicUO.Game.Data;
 using ClassicUO.Utility;
@@ -12,7 +13,12 @@ namespace ClassicUO.Game.Managers
 {
     internal sealed class JournalManager
     {
+        private const int FlushDelayMs = 1000;
+
+        private readonly object _writeLock = new object();
         private StreamWriter _fileWriter;
+        private Timer _flushTimer;
+        private bool _flushPending;
         private bool _writerHasException;
 
         public static Deque<JournalEntry> Entries { get; private set; } = new Deque<JournalEntry>(Constants.MAX_JOURNAL_HISTORY_COUNT);
@@ -77,6 +83,11 @@ namespace ClassicUO.Game.Managers
                 CreateWriter();
             }
 
+            if (_fileWriter == null)
+            {
+                return;
+            }
+
             bool saveSerial = ProfileManager.GlobalProfile != null && ProfileManager.GlobalProfile.JournalFileWithSerial;
             string serialText = saveSerial && serial.HasValue ? $"<0x{serial.Value:X8}> " : string.Empty;
 
@@ -87,7 +98,39 @@ namespace ClassicUO.Game.Managers
                 output = $"[{timeNow:G}]  {serialText}{text}";
             }
 
-            _fileWriter?.WriteLine(output);
+            lock (_writeLock)
+            {
+                if (_fileWriter == null)
+                {
+                    return;
+                }
+
+                _fileWriter.WriteLine(output);
+
+                if (!_flushPending)
+                {
+                    _flushPending = true;
+                    _flushTimer ??= new Timer(static state => ((JournalManager) state).FlushNow(), this, Timeout.Infinite, Timeout.Infinite);
+                    _flushTimer.Change(FlushDelayMs, Timeout.Infinite);
+                }
+            }
+        }
+
+        private void FlushNow()
+        {
+            lock (_writeLock)
+            {
+                _flushPending = false;
+
+                try
+                {
+                    _fileWriter?.Flush();
+                }
+                catch (IOException)
+                {
+                    // disk full or file gone: the next write reports it
+                }
+            }
         }
 
         private void CreateWriter()
@@ -128,7 +171,8 @@ namespace ClassicUO.Game.Managers
 
                     _fileWriter = new StreamWriter(File.Open(Path.Combine(path, $"{DateTime.Now:yyyy_MM_dd_HH_mm_ss}_{Environment.ProcessId}_journal.txt"), FileMode.Create, FileAccess.Write, FileShare.Read))
                     {
-                        AutoFlush = true
+                        // flushed by a timer (FlushDelayMs after the first unflushed line) and on CloseWriter, not per message
+                        AutoFlush = false
                     };
                 }
                 catch (Exception ex)
@@ -142,9 +186,15 @@ namespace ClassicUO.Game.Managers
 
         public void CloseWriter()
         {
-            _fileWriter?.Flush();
-            _fileWriter?.Dispose();
-            _fileWriter = null;
+            lock (_writeLock)
+            {
+                _flushTimer?.Dispose();
+                _flushTimer = null;
+                _flushPending = false;
+                _fileWriter?.Flush();
+                _fileWriter?.Dispose();
+                _fileWriter = null;
+            }
         }
 
         public void Clear()
