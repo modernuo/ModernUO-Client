@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BSD-2-Clause
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using ClassicUO.Configuration;
 using ClassicUO.Ecs;
 using ClassicUO.Game.GameObjects;
@@ -22,6 +23,11 @@ internal sealed class EffectMobileFrame
     private EffectOrderPiece[] _strips = Array.Empty<EffectOrderPiece>(), _scenery = Array.Empty<EffectOrderPiece>();
     private Mobile[] _mobiles = Array.Empty<Mobile>();
     private int _stripCount, _sceneryCount, _mobileCount;
+    // Membership of _mobiles: a mobile is in the list when its EffectOrderStamp equals _stamp.
+    // Stamps come from one process-wide counter and are renewed at Begin and End, so a stale or
+    // never-set stamp (0) cannot match. Replaces a linear scan per added and drawn mobile.
+    private static int s_lastStamp;
+    private int _stamp = NextStamp();
     private readonly EffectOrderQuery _orderQuery = new();
     private int _queryGeneration = -1, _queryStripCount = -1, _querySceneryCount = -1;
     private float[] _boundaryDepths = Array.Empty<float>();
@@ -54,6 +60,7 @@ internal sealed class EffectMobileFrame
         Array.Clear(_mobiles, 0, _mobileCount);
         _stripCount = _sceneryCount = _mobileCount = 0;
         _map = null;
+        _stamp = NextStamp();
         Gpu = gpu;
         CameraKey = cameraKey;
         Generation++;
@@ -68,7 +75,22 @@ internal sealed class EffectMobileFrame
         // Snapshots retain capacity, not mobiles (and their world), after the draw completes.
         Array.Clear(frame._mobiles, 0, frame._mobileCount);
         frame._mobileCount = 0;
+        frame._stamp = NextStamp();
         frame._map = null;
+    }
+
+    private static int NextStamp()
+    {
+        int stamp = Interlocked.Increment(ref s_lastStamp);
+        return stamp != 0 ? stamp : Interlocked.Increment(ref s_lastStamp);
+    }
+
+    internal bool Contains(Mobile mobile) => mobile.EffectOrderStamp == _stamp;
+
+    internal void Track(Mobile mobile)
+    {
+        Add(ref _mobiles, ref _mobileCount, mobile);
+        mobile.EffectOrderStamp = _stamp;
     }
 
     private static void Add<T>(ref T[] buffer, ref int count, T value)
@@ -86,9 +108,7 @@ internal sealed class EffectMobileFrame
     // Identity belongs to this active draw only; another mobile with the same serial is not prepared.
     internal bool IsPrepared(Mobile mobile)
     {
-        if (!ReferenceEquals(Current, this)) return false;
-        foreach (var seen in Mobiles) if (ReferenceEquals(seen, mobile)) return true;
-        return false;
+        return ReferenceEquals(Current, this) && Contains(mobile);
     }
 
     // Preparation and both draw sinks share one update boundary. Read the row afresh because
@@ -106,11 +126,11 @@ internal sealed class EffectMobileFrame
 
     internal void AddMobile(Mobile mobile, float depth, GpuWorldRenderer gpuRenderer)
     {
-        foreach (var seen in Mobiles) if (ReferenceEquals(seen, mobile)) return;
+        if (Contains(mobile)) return;
         if (mobile.IsDestroyed || !mobile.AllowedToDraw || !MobileEntityLookup.TryGet(mobile, out var entity)) return;
         var data = ReadAnimation(mobile, entity);
         var anims = Client.Game.UO.FileManager.Animations;
-        Add(ref _mobiles, ref _mobileCount, mobile);
+        Track(mobile);
         _map = mobile.World.Map;
         if (gpuRenderer != null)
         {

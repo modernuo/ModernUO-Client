@@ -124,6 +124,9 @@ namespace ClassicUO.Game.GameObjects
         /// death re-key), kept by the table, so <c>MobileTable.Holds</c> answers without a lookup.</summary>
         internal uint TableKey;
 
+        /// <summary>EffectMobileFrame's membership stamp: equal to the active frame's stamp when this mobile is in its list.</summary>
+        internal int EffectOrderStamp;
+
         // T9 S8c: the PlayerMobile's timer start (its due time now, an idle delay drawn) is written when its record is created
         // (WorldEcs.InitCreatedMobile), the record being the timer's only copy
         public Mobile(World world, uint serial) : base(world, serial) { }
