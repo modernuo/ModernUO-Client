@@ -67,7 +67,9 @@ namespace ClassicUO.Game
         // short samples where twice the jitter reaches the snap margin (30% of the table: running or mounted, about 1 in
         // 150 such stalls at 250%, none at 200%). On foot (table 400) twice that jitter stays inside the margin, so the
         // limit is FAST_LEAD_WIDE_PCT (1000 ms, RESET_GAP_MS): a ModernUO NPC wanders one tile on a quarter of its
-        // 400-500 ms AI ticks, so the last wander move before a charge is often two ticks back (800-1000 ms).
+        // 400-500 ms AI ticks, so the last wander move before a charge is often two ticks back (800-1000 ms). The on-foot
+        // result (no short stall fires) holds for arrival jitter up to FAST_JITTER_MS; above it (wifi-class, +-80-120 ms)
+        // about 0.3-1.2% of stalls of 1.8-3 table steps fire, one or two steps at a short pace: an accepted cost.
         // A held run is armed from FAST_LEAD_PCT in every mode (StepCadence.Held).
         public const int FAST_SAMPLES = 3;
         public const int FAST_MARGIN_MS = 30;
