@@ -1419,7 +1419,8 @@ namespace ClassicUO.Game
             bool reset = false;
             Mobile.StepPlan step = default;
             bool moved = false;
-            bool skipFront = false;
+            int skipCount = 0;
+            bool skipMoved = false;
             Mobile.Step skip = default;
 
             if (!player)
@@ -1443,17 +1444,24 @@ namespace ClassicUO.Game
 
                     mobile.PlanStep(x, y, z, cleanedDir, isRun, endX, endY, endZ, endDir, out step);
 
-                    if (!step.Accepted && StepDrain.On && mobile.Steps.Count > 0)
+                    if (!step.Accepted && StepDrain.On && Math.Abs(x - endX) <= 1 && Math.Abs(y - endY) <= 1)
                     {
-                        // step_drain: a move at a full queue completes the front step at once (the mobile stands on its
-                        // tile) and queues behind the rest, instead of the reset to the packet's position
-                        skip = mobile.Steps.Front();
-                        skipFront = true;
-                        x0 = (ushort)skip.X;
-                        y0 = (ushort)skip.Y;
-                        z0 = skip.Z;
-                        dir0 = (Direction)skip.Direction;
-                        mobile.PlanStep(x, y, z, cleanedDir, isRun, endX, endY, endZ, endDir, mobile.Steps.Count - 1, out step);
+                        // step_drain: a move next to the queue's end at a full queue completes front entries at once (the
+                        // mobile stands on the last one's tile) until its planned entries fit, instead of the reset to the
+                        // packet's position; a turn entry costs no movement. A teleport or a non-adjacent move keeps the reset
+                        int skipping = mobile.Steps.Count - (Constants.MAX_STEP_COUNT - 1);
+                        mobile.PlanStep(x, y, z, cleanedDir, isRun, endX, endY, endZ, endDir, mobile.Steps.Count - skipping, out step);
+
+                        if (step.Accepted)
+                        {
+                            skipCount = skipping;
+                            skip = mobile.Steps[skipCount - 1];
+                            x0 = (ushort)skip.X;
+                            y0 = (ushort)skip.Y;
+                            z0 = skip.Z;
+                            dir0 = (Direction)skip.Direction;
+                            skipMoved = skip.X != mobile.X || skip.Y != mobile.Y;
+                        }
                     }
 
                     reset = !step.Accepted;
@@ -1520,7 +1528,7 @@ namespace ClassicUO.Game
                     }
                 }
 
-                if (created || reset)
+                if (created || reset || skipCount != 0)
                 {
                     mobile.DirectionCommitted(directionBefore);
                     mobile.X = v.X;
@@ -1528,16 +1536,24 @@ namespace ClassicUO.Game
                     mobile.Z = v.Z;
                 }
 
-                if (skipFront)
+                if (skipCount != 0)
                 {
-                    mobile.DirectionCommitted(directionBefore);
-                    mobile.X = v.X;
-                    mobile.Y = v.Y;
-                    mobile.Z = v.Z;
+                    // step_drain's full-queue skip, as CompleteStep for each completed entry
                     mobile.IsRunning = skip.Run;
                     mobile.SetOffset(0, 0, 0);
-                    mobile.RemoveFirstStep();
-                    mobile.SetLastStepTime(Time.Ticks);
+
+                    for (int k = 0; k < skipCount; k++)
+                    {
+                        mobile.RemoveFirstStep();
+                    }
+
+                    mobile.CalculateRandomIdleTime();
+
+                    if (skipMoved)
+                    {
+                        mobile.SetLastStepTime(Time.Ticks);
+                    }
+
                     StepDrain.FullSkips++;
                 }
 

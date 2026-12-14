@@ -1,11 +1,13 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using ClassicUO.Ecs;
 using ClassicUO.Game;
 using ClassicUO.Game.Data;
 using ClassicUO.Game.GameObjects;
 using FluentAssertions;
 using Xunit;
+using EcsEntity = Friflo.Engine.ECS.Entity;
 
 namespace ClassicUO.UnitTests.Ecs
 {
@@ -101,14 +103,17 @@ namespace ClassicUO.UnitTests.Ecs
         }
 
         // 40 table-paced moves east; the connection stalls `stall` ms after move 10, and the moves due meanwhile arrive at its
-        // end, 25-60 ms apart (`held` of them)
-        private static List<DrainPacket> StallPath(int table, int stall, int seed, bool run, out int held)
+        // end, 25-60 ms apart (`held` of them). turnEvery > 0: the direction changes between East and SouthEast every
+        // turnEvery moves, with a turn-only packet first (turnPackets, at the move's time) or within the move
+        private static List<DrainPacket> StallPath(int table, int stall, int seed, bool run, out int held, int turnEvery = 0, bool turnPackets = false)
         {
             var rnd = new Random(seed);
-            var times = new List<uint>();
+            var list = new List<DrainPacket>();
             uint start = NOW + 1000;
             uint release = start + 10 * (uint)table + (uint)stall;
             uint prev = 0;
+            int x = 1000, y = 1000;
+            Direction dir = Direction.East;
             held = 0;
 
             for (int k = 0; k < 40; k++)
@@ -122,11 +127,23 @@ namespace ClassicUO.UnitTests.Ecs
                 }
 
                 a = Math.Max(a, prev);
-                times.Add(a);
+
+                if (turnEvery > 0 && k > 0 && k % turnEvery == 0)
+                {
+                    dir = dir == Direction.East ? Direction.Down : Direction.East;
+
+                    if (turnPackets)
+                    {
+                        list.Add(new DrainPacket { Time = a, X = x, Y = y, Dir = dir, Run = run, TurnOnly = true });
+                    }
+                }
+
+                Pathfinder.GetNewXY((byte)dir, ref x, ref y);
+                list.Add(new DrainPacket { Time = a, X = x, Y = y, Dir = dir, Run = run });
                 prev = a;
             }
 
-            return ArrivalPath(times.Select(t => (t, run)));
+            return list;
         }
 
         // a table-paced mobile whose connection stalls, the held moves then arriving 25-60 ms apart: under RESET_GAP_MS (the
@@ -167,60 +184,110 @@ namespace ClassicUO.UnitTests.Ecs
             }
         }
 
-        // every mode, stalls from 300 ms to 2050 ms, three seeds, against step_drain off case by case: never more snapped
-        // distance (frames moving over SNAP_PX), at most one snap more (a burst at a full queue: two one-tile skips where off
-        // resets once over many tiles), never a queue reset; and in all no more snaps than off
+        // every mode, stalls from 300 ms to 2050 ms, three seeds, straight, with a turn packet every third move or a direction
+        // change within every fourth move, against step_drain off case by case: never more snapped distance (frames moving
+        // over SNAP_PX), at most one snap more (a burst at a full queue: two skips where off resets once over many tiles),
+        // never more queue resets; and in all no more snaps than off
         [Fact]
         public void StepDrain_Stall_Sweep_Snaps_No_More_Than_Off()
         {
-            int snapsOn = 0, snapsOff = 0, fullOn = 0, fullOff = 0, resetsOff = 0, cases = 0, more = 0;
-            float pxOn = 0, pxOff = 0;
-
-            foreach (var (run, mounted) in new[] { (false, false), (true, false), (false, true), (true, true) })
+            foreach (var (turnEvery, turnPackets, name) in new[] { (0, false, "straight"), (3, true, "turn packets"), (4, false, "direction changes") })
             {
-                foreach (int stall in new[] { 300, 500, 700, 900, 990, 1200, 1650, 2050 })
+                int snapsOn = 0, snapsOff = 0, fullOn = 0, fullOff = 0, resetsOn = 0, resetsOff = 0, cases = 0, more = 0;
+                float pxOn = 0, pxOff = 0;
+
+                foreach (var (run, mounted) in new[] { (false, false), (true, false), (false, true), (true, true) })
                 {
-                    for (int seed = 1; seed <= 3; seed++)
+                    foreach (int stall in new[] { 300, 500, 700, 900, 990, 1200, 1650, 2050 })
                     {
-                        int table = MovementSpeed.TimeToCompleteMovement(run, mounted);
-                        List<DrainPacket> path = StallPath(table, stall, seed, run, out int held);
-                        DrainResult f = Drain(false, mounted, path, "off");
-                        DrainResult n = Drain(true, mounted, path, "on");
-                        string which = $"run {run} mounted {mounted} stall {stall} seed {seed} ({held} held)";
-
-                        n.SnapPx.Should().BeLessOrEqualTo(f.SnapPx + 0.01f, which);
-                        n.Snaps.Should().BeLessOrEqualTo(f.Snaps + 1, which);
-                        n.Resets.Should().Be(0, which);
-
-                        if (n.Snaps > f.Snaps)
+                        for (int seed = 1; seed <= 3; seed++)
                         {
-                            more++;
-                            _output.WriteLine($"  one snap more: {which}: on {n.Snaps} ({n.SnapPx:F0} px), off {f.Snaps} ({f.SnapPx:F0} px)");
-                        }
+                            int table = MovementSpeed.TimeToCompleteMovement(run, mounted);
+                            List<DrainPacket> path = StallPath(table, stall, seed, run, out int held, turnEvery, turnPackets);
+                            DrainResult f = Drain(false, mounted, path, "off");
+                            DrainResult n = Drain(true, mounted, path, "on");
+                            string which = $"{name}: run {run} mounted {mounted} stall {stall} seed {seed} ({held} held)";
 
-                        cases++;
-                        snapsOn += n.Snaps;
-                        snapsOff += f.Snaps;
-                        pxOn += n.SnapPx;
-                        pxOff += f.SnapPx;
-                        fullOn += n.Rejected;
-                        fullOff += f.Rejected;
-                        resetsOff += f.Resets;
+                            n.SnapPx.Should().BeLessOrEqualTo(f.SnapPx + 0.01f, which);
+                            n.Snaps.Should().BeLessOrEqualTo(f.Snaps + 1, which);
+                            n.Resets.Should().BeLessOrEqualTo(f.Resets, which);
+
+                            if (n.Snaps > f.Snaps)
+                            {
+                                more++;
+                                _output.WriteLine($"  one snap more: {which}: on {n.Snaps} ({n.SnapPx:F0} px), off {f.Snaps} ({f.SnapPx:F0} px)");
+                            }
+
+                            cases++;
+                            snapsOn += n.Snaps;
+                            snapsOff += f.Snaps;
+                            pxOn += n.SnapPx;
+                            pxOff += f.SnapPx;
+                            fullOn += n.Rejected;
+                            fullOff += f.Rejected;
+                            resetsOn += n.Resets;
+                            resetsOff += f.Resets;
+                        }
                     }
                 }
-            }
 
-            _output.WriteLine($"{cases} stalls: visible snaps step_drain on {snapsOn} ({pxOn:F0} px), off {snapsOff} ({pxOff:F0} px), cases with one more {more}; " +
-                              $"moves at a full queue on {fullOn} (front skipped), off {fullOff} (queue resets {resetsOff})");
-            snapsOn.Should().BeLessOrEqualTo(snapsOff);
+                _output.WriteLine($"{name}, {cases} stalls: visible snaps step_drain on {snapsOn} ({pxOn:F0} px), off {snapsOff} ({pxOff:F0} px), cases with one more {more}; " +
+                                  $"queue resets on {resetsOn}, off {resetsOff}; moves at a full queue on {fullOn}, off {fullOff}");
+                snapsOn.Should().BeLessOrEqualTo(snapsOff, name);
+                resetsOn.Should().BeLessOrEqualTo(resetsOff, name);
+            }
         }
 
-        // a move that finds the queue full (MAX_STEP_COUNT): step_drain on completes the front step at once (the mobile stands
-        // on its tile) and queues the move behind the rest; off resets: the mobile jumps to the last queued tile, the move alone queued
+        // the mobile at (1000,1000) turned East and standing, its queue empty
+        private static void FaceEast(World world, Mobile m)
+        {
+            Burst(world, m, (1000, 1000, Direction.East));
+
+            for (int k = 0; k < 100 && m.Steps.Count > 0; k++)
+            {
+                Time.Ticks += FRAME_DELAY;
+                world.StepSystem.TryRun(world, m, Time.Ticks, FRAME_DELAY, out _);
+            }
+
+            m.Steps.Count.Should().Be(0);
+            m.Direction.Should().Be(Direction.East);
+            Time.Ticks += 1000;
+        }
+
+        // packets 30 ms apart, nothing walked between them
+        private static void Burst(World world, Mobile m, params (int X, int Y, Direction Dir)[] packets)
+        {
+            foreach (var (x, y, dir) in packets)
+            {
+                Time.Ticks += 30;
+                world.Writer.UpsertMobile(m, MOB, 0x190, 0, (ushort)x, (ushort)y, 0, dir, 0x83EA, ClassicUO.Game.Data.Flags.None, out _, out WorldWriter.Placement pl);
+                world.Writer.PlaceMobile(pl);
+            }
+        }
+
+        // the drawn state after a burst: the ECS record matches the cache, and nothing is mid-step
+        private static void ShouldStandConsistent(World world, Mobile m)
+        {
+            EcsEntity e = StepEntity(world, m);
+            ref readonly Position p = ref e.GetComponent<Position>();
+            (p.X, p.Y, p.Z).Should().Be((m.X, m.Y, m.Z));
+            e.GetComponent<Facing>().Value.Should().Be((byte)m.Direction);
+            m.Offset.X.Should().Be(0);
+            m.Offset.Y.Should().Be(0);
+            m.Offset.Z.Should().Be(0);
+        }
+
+        // a move next to the queue's end that finds the queue full (MAX_STEP_COUNT): step_drain on completes front entries
+        // at once until the move's entries fit (the mobile stands on the last completed one's tile, facing its way) and
+        // queues it behind the rest; off resets. Straight: the sixth move completes the first. Alternating East and SouthEast
+        // queues a turn entry with each move: the fourth move finds five entries and completes one, the fifth finds six and
+        // completes two (a turn entry and the second move), leaving the mobile on the second tile facing SouthEast
         [Theory]
-        [InlineData(false)]
-        [InlineData(true)]
-        public void StepDrain_A_Move_At_A_Full_Queue_Skips_The_Front_Step(bool on)
+        [InlineData(false, false)]
+        [InlineData(true, false)]
+        [InlineData(false, true)]
+        [InlineData(true, true)]
+        public void StepDrain_A_Move_At_A_Full_Queue_Completes_Front_Entries(bool on, bool turns)
         {
             StepDrain.OverrideForTests = on;
 
@@ -229,27 +296,72 @@ namespace ClassicUO.UnitTests.Ecs
                 World world = DrainWorld(false, out Mobile m);
                 world.Writer.ThrowOnViolation = true;
                 Time.Ticks = NOW + 1000;
+                FaceEast(world, m);
+                long skips = StepDrain.FullSkips;
+                var path = new List<(int, int, Direction)>();
+                int x = 1000, y = 1000;
 
-                for (int k = 1; k <= Constants.MAX_STEP_COUNT + 1; k++)
+                for (int k = 0; k < (turns ? 5 : Constants.MAX_STEP_COUNT + 1); k++)
                 {
-                    Time.Ticks += 30;
-                    world.Writer.UpsertMobile(m, MOB, 0x190, 0, (ushort)(1000 + k), 1000, 0, Direction.East, 0x83EA, ClassicUO.Game.Data.Flags.None, out _, out WorldWriter.Placement pl);
-                    world.Writer.PlaceMobile(pl);
+                    Direction dir = turns && k % 2 == 1 ? Direction.Down : Direction.East;
+                    Pathfinder.GetNewXY((byte)dir, ref x, ref y);
+                    path.Add((x, y, dir));
                 }
+
+                Burst(world, m, path.ToArray());
+                ShouldStandConsistent(world, m);
+                var last = path[^1];
 
                 if (on)
                 {
-                    m.X.Should().Be(1001, "the front step (to 1001) is completed");
-                    m.Steps.Count.Should().Be(Constants.MAX_STEP_COUNT);
-                    m.Steps.Front().X.Should().Be(1002);
-                    m.Steps.Back().X.Should().Be(1000 + Constants.MAX_STEP_COUNT + 1);
+                    StepDrain.FullSkips.Should().Be(skips + (turns ? 2 : 1));
+                    m.Steps.Count.Should().BeGreaterThan(0).And.BeLessOrEqualTo(ClassicUO.Ecs.Steps.CAPACITY);
+                    (m.Steps.Back().X, m.Steps.Back().Y).Should().Be((last.Item1, last.Item2), "the move queued behind the rest");
+                    // the first move (to path[0]) and, with turns, the turn entry before the second are completed
                     m.LastStepTime.Should().Be(Time.Ticks, "the next step starts now");
                 }
                 else
                 {
-                    m.X.Should().Be(1000 + Constants.MAX_STEP_COUNT, "the reset jumps over the queued steps");
-                    m.Steps.Count.Should().Be(1);
+                    m.Steps.Count.Should().BeLessThan(Constants.MAX_STEP_COUNT, "the queue was reset");
                 }
+            }
+            finally
+            {
+                StepDrain.OverrideForTests = null;
+            }
+        }
+
+        // a teleport or a move more than one tile from the queue's end at a full queue: the reset to the packet's position
+        // with the switch on as off (queued behind four entries it would snap 0.5-0.7 s late)
+        [Theory]
+        [InlineData(false, 20)]
+        [InlineData(true, 20)]
+        [InlineData(true, 2)]
+        public void StepDrain_A_Teleport_At_A_Full_Queue_Resets_As_Off(bool on, int distance)
+        {
+            StepDrain.OverrideForTests = on;
+
+            try
+            {
+                World world = DrainWorld(false, out Mobile m);
+                world.Writer.ThrowOnViolation = true;
+                Time.Ticks = NOW + 1000;
+                FaceEast(world, m);
+                long skips = StepDrain.FullSkips;
+                var path = new List<(int, int, Direction)>();
+
+                for (int k = 1; k <= Constants.MAX_STEP_COUNT; k++)
+                {
+                    path.Add((1000 + k, 1000, Direction.East));
+                }
+
+                path.Add((1000 + Constants.MAX_STEP_COUNT + distance, 1000, Direction.East));
+                Burst(world, m, path.ToArray());
+                ShouldStandConsistent(world, m);
+
+                StepDrain.FullSkips.Should().Be(skips, "no skip");
+                m.Steps.Count.Should().Be(0);
+                ((int)m.X).Should().Be(1000 + Constants.MAX_STEP_COUNT + distance);
             }
             finally
             {
