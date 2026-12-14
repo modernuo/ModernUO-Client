@@ -2626,7 +2626,7 @@ namespace ClassicUO.Game
         /// step_drain: fixes the front step's duration (StepDrain) the first time the step system runs it; the queue's
         /// removal of the step clears it. Admission as <see cref="InterpolateStep"/>.
         /// </summary>
-        public void FixStepDuration(Mobile mobile, ushort duration)
+        public void FixStepDuration(Mobile mobile, ushort duration, bool stretched = false)
         {
             if (!PerFrameStepAdmitted(mobile, nameof(FixStepDuration)))
             {
@@ -2635,7 +2635,25 @@ namespace ClassicUO.Game
 
             using (Open(mobile, null))
             {
-                mobile.SetFrontDuration(duration);
+                mobile.SetFrontDuration(duration, stretched);
+            }
+        }
+
+        /// <summary>
+        /// step_pace_slow: a stretched front step judged after a move queued behind it (StepDrain.CutStretched): its new
+        /// duration and start (both unchanged for jitter), no longer stretched, so it is judged once.
+        /// </summary>
+        public void RetimeStretchedStep(Mobile mobile, ushort duration, uint start)
+        {
+            if (!PerFrameStepAdmitted(mobile, nameof(RetimeStretchedStep)))
+            {
+                return;
+            }
+
+            using (Open(mobile, null))
+            {
+                mobile.SetFrontDuration(duration, false);
+                mobile.SetLastStepTime(start);
             }
         }
 

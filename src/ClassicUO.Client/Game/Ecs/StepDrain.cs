@@ -292,9 +292,14 @@ namespace ClassicUO.Game
         /// up to <see cref="SLOW_MAX_MS"/>: the step ends about when the next move is due, so a slow walker keeps walking
         /// instead of standing between moves. A step with a move queued behind it is never stretched.
         /// </summary>
-        public static int Duration(int table, int cadence, int movesBehind, int sinceLastMove, int slowPace, out bool drained)
+        public static int Duration(int table, int cadence, int movesBehind, int sinceLastMove, int slowPace, out bool drained) =>
+            Duration(table, cadence, movesBehind, sinceLastMove, slowPace, out drained, out _);
+
+        /// <summary>The front step's duration; <paramref name="stretched"/>: from the slow pace (step_pace_slow).</summary>
+        public static int Duration(int table, int cadence, int movesBehind, int sinceLastMove, int slowPace, out bool drained, out bool stretched)
         {
             int d = table;
+            stretched = false;
 
             if (cadence > 0 && cadence * 100 < table * SNAP_PCT)
             {
@@ -303,6 +308,7 @@ namespace ClassicUO.Game
             else if (movesBehind == 0 && slowPace * 100 > table * SLOW_PCT)
             {
                 d = Math.Min(slowPace, SLOW_MAX_MS);
+                stretched = true;
             }
 
             d = Math.Max(MIN_MS, d);
@@ -319,30 +325,84 @@ namespace ClassicUO.Game
         }
 
         /// <summary>The front step's duration from its record (the mount is the ECS's, as the step timing reads it).</summary>
-        public static int Duration(in StepsComponent s, bool run, bool mounted, uint ticks, bool slow, out bool drained)
+        public static int Duration(in StepsComponent s, bool run, bool mounted, uint ticks, bool slow, out bool drained) =>
+            Duration(in s, run, mounted, ticks, slow, out drained, out _);
+
+        public static int Duration(in StepsComponent s, bool run, bool mounted, uint ticks, bool slow, out bool drained, out bool stretched)
         {
             int table = MovementSpeed.TimeToCompleteMovement(run, mounted);
             int cadence = s.Cadence.Mode == Mode(run, mounted) ? Cadence(in s.Cadence) : 0;
             int since = s.Cadence.Mode != 0 ? Math.Max(0, (int)(ticks - s.Cadence.LastMove)) : 0;
             int slowPace = slow && s.Cadence.Mode == Mode(run, mounted) ? SlowPace(in s.Cadence) : 0;
 
-            return Duration(table, cadence, MovesBehind(in s), since, slowPace, out drained);
+            return Duration(table, cadence, MovesBehind(in s), since, slowPace, out drained, out stretched);
+        }
+
+        /// <summary>The steady band of a pace (<see cref="SlowPace"/>): within it an interval is jitter, not a speed-up.</summary>
+        public static int SteadyTolerance(int pace) => Math.Max(pace * STEADY_PCT / 100, STEADY_MIN_MS);
+
+        /// <summary>
+        /// step_pace_slow: what to do with a stretched front step (<c>Steps.FrontStretched</c>) once a move queues behind it,
+        /// judged once (the caller clears the flag):
+        /// <list type="bullet">
+        /// <item><see cref="StretchCut.JitterSkip"/>: the newest move kept the pace: its interval (the newest sample, in the
+        /// step's mode) is within the steady band (<see cref="SteadyTolerance"/>) of the step's duration. A median pace has
+        /// half its moves a little early; the step ends soon anyway and keeps its duration and start (NextStepTime's clamp
+        /// takes the small delay).</item>
+        /// <item><see cref="StretchCut.Cut"/>: a real early move (a shorter interval, a burst, a new run/mount mode): the
+        /// rest of the tile takes <c>finish</c> = min(remaining, max(the switch-off duration - elapsed,
+        /// <see cref="CatchUp"/>)) ms. The position is elapsed / duration of the tile (StepRules), so the walked share is
+        /// kept: <paramref name="duration"/> = finish * duration / remaining and <paramref name="start"/> = now + finish -
+        /// that, which ends the step at now + finish without a jump. The lag stays about one partial step.</item>
+        /// </list>
+        /// <see cref="StretchCut.None"/> for an unstretched step or with nothing queued.
+        /// </summary>
+        public static StretchCut CutStretched(in StepsComponent s, bool run, bool mounted, uint ticks, out int duration, out uint start)
+        {
+            duration = s.FrontDuration;
+            start = s.LastStepTime;
+
+            if (!s.FrontStretched || s.FrontDuration == 0 || MovesBehind(in s) == 0)
+            {
+                return StretchCut.None;
+            }
+
+            ref readonly StepCadence c = ref s.Cadence;
+
+            if (c.Count > 0 && c.Anchor == c.LastMove && c.Mode == Mode(run, mounted))
+            {
+                int newest = c.Samples[(c.Next - 1 + StepCadence.SAMPLES) % StepCadence.SAMPLES];
+
+                if (s.FrontDuration - newest <= SteadyTolerance(s.FrontDuration))
+                {
+                    return StretchCut.JitterSkip;
+                }
+            }
+
+            int elapsed = Math.Clamp((int)(ticks - s.LastStepTime), 0, s.FrontDuration);
+            int remaining = s.FrontDuration - elapsed;
+
+            if (remaining == 0)
+            {
+                // the step ends in this frame anyway
+                return StretchCut.JitterSkip;
+            }
+
+            int off = Duration(in s, run, mounted, ticks, false, out _);
+            int finish = Math.Min(remaining, Math.Max(off - elapsed, CatchUp(run, mounted)));
+            duration = Math.Max(1, (int)((long)finish * s.FrontDuration / remaining));
+            start = ticks + (uint)finish - (uint)duration;
+
+            return StretchCut.Cut;
         }
 
         /// <summary>
-        /// step_pace_slow: a running step that was stretched (longer than the table, which only a slow pace gives) and now
-        /// has a move queued behind it: the duration the rule without step_pace_slow gives it (the table, or drained), so
-        /// an early move costs at most the part of one step already walked. 0: keep the fixed duration.
+        /// step_pace_slow: the time a cut stretched step takes for the rest of its tile, at most: the share of the table a
+        /// drain takes off a step ((100 - <see cref="DRAIN_PCT"/>) %: 100 ms walking, 50 ms running). Half a tile left at the
+        /// cut (the common speed-up case) is then walked at twice the table speed, a run's pace for a walker: quick but
+        /// visible, about 8 % of a tile per 60 Hz frame against a walk's 4 %; never a jump.
         /// </summary>
-        public static int CutStretched(in StepsComponent s, bool run, bool mounted, uint ticks)
-        {
-            if (s.FrontDuration <= MovementSpeed.TimeToCompleteMovement(run, mounted) || MovesBehind(in s) == 0)
-            {
-                return 0;
-            }
-
-            return Duration(in s, run, mounted, ticks, false, out _);
-        }
+        public static int CatchUp(bool run, bool mounted) => MovementSpeed.TimeToCompleteMovement(run, mounted) * (100 - DRAIN_PCT) / 100;
 
         /// <summary>
         /// step_pace_slow: the walk frame delay for a step that lasts <paramref name="duration"/> ms where the table is
@@ -372,7 +432,7 @@ namespace ClassicUO.Game
 
         // ---- counters (the summary) and CUO_STEP_DRAIN_CHECK
 
-        public static long Fixed, Drained, Learned;
+        public static long Fixed, Drained, Learned, Cut;
 
 #if CUO_DEVTOOLS
         public static long CheckFrames, CheckDiffs;
@@ -414,6 +474,14 @@ namespace ClassicUO.Game
 #else
             $"[step-drain] step_drain {(On ? "on" : "off")}: " +
 #endif
-            $"durations fixed {Fixed} (learned faster than the table {Learned}, drained {Drained})";
+            $"durations fixed {Fixed} (learned faster than the table {Learned}, drained {Drained}, stretched steps cut {Cut})";
+    }
+
+    /// <summary>step_pace_slow: <see cref="StepDrain.CutStretched"/>'s decision.</summary>
+    internal enum StretchCut : byte
+    {
+        None,
+        JitterSkip,
+        Cut
     }
 }

@@ -44,6 +44,8 @@ namespace ClassicUO.UnitTests.Ecs
             // frames with an empty queue between the first start and the last arrival, and the stand gaps longer than the
             // walking window (each restarts the walk at frame 0)
             public int IdleMs, LongGaps;
+            // the largest screen displacement (pixels) of the drawn position between two frames while walking
+            public float MaxFrameAdvance;
             public uint FirstStart;
 
             public int DrainedCount => Steps.Count(s => s.Drained);
@@ -121,6 +123,7 @@ namespace ClassicUO.UnitTests.Ecs
             StepEntry recorded = default;
             bool haveRecorded = false;
             int movesSent = 0, gap = 0;
+            float lastSx = float.NaN, lastSy = 0;
             uint lastArrival = packets.Where(q => !q.TurnOnly).Max(q => q.Time);
 
             while (frame <= end)
@@ -177,6 +180,16 @@ namespace ClassicUO.UnitTests.Ecs
                         gap = 0;
                     }
                 }
+
+                float sx = (m.X - m.Y) * 22 + m.Offset.X, sy = (m.X + m.Y) * 22 + m.Offset.Y;
+
+                if (r.Arrivals.Count > 0 && !float.IsNaN(lastSx))
+                {
+                    r.MaxFrameAdvance = Math.Max(r.MaxFrameAdvance, MathF.Sqrt((sx - lastSx) * (sx - lastSx) + (sy - lastSy) * (sy - lastSy)));
+                }
+
+                lastSx = sx;
+                lastSy = sy;
 
                 if (m.X != lastX || m.Y != lastY)
                 {

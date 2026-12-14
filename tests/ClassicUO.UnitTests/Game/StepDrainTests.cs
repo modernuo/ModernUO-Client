@@ -197,5 +197,73 @@ namespace ClassicUO.UnitTests.Game
         {
             StepDrain.WalkFrameDelay(delay, duration, table).Should().Be(expected);
         }
+
+        // step_pace_slow: CutStretched on a hand-made record (walking, unmounted: table 400 ms, CatchUp 100 ms); the queued
+        // move arrived at `at` after an interval of `newest` ms (0: no sample, e.g. a burst or a new mode)
+        private static ClassicUO.Ecs.Steps Front(ushort duration, bool stretched, bool queued, uint start, uint at, int newest)
+        {
+            var s = new ClassicUO.Ecs.Steps { Count = (byte)(queued ? 2 : 1), LastStepTime = start, FrontDuration = duration, FrontStretched = stretched };
+            s.Ring[0] = new StepEntry { X = 1001, Y = 1000, Direction = 2 };
+            s.Ring[1] = new StepEntry { X = 1002, Y = 1000, Direction = 2 };
+            s.Cadence.LastMove = at;
+
+            if (newest > 0)
+            {
+                s.Cadence = Samples(newest, newest, newest, newest, newest, newest, newest, newest);
+                s.Cadence.Anchor = at;
+                s.Cadence.LastMove = at;
+            }
+
+            return s;
+        }
+
+        [Fact]
+        public void An_Unstretched_Step_With_A_Move_Queued_Is_Not_Cut()
+        {
+            // mounted mid-step: 400 ms is longer than the mounted walk's 200 ms table, but the step was never stretched
+            ClassicUO.Ecs.Steps s = Front(400, false, true, 1000, 1100, 100);
+            StepDrain.CutStretched(in s, false, true, 1100, out int d, out uint start).Should().Be(StretchCut.None);
+            d.Should().Be(400);
+            start.Should().Be(1000u);
+        }
+
+        [Fact]
+        public void A_Stretched_Step_With_Nothing_Queued_Is_Not_Cut()
+        {
+            ClassicUO.Ecs.Steps s = Front(650, true, false, 1000, 1000, 650);
+            StepDrain.CutStretched(in s, false, false, 1300, out _, out _).Should().Be(StretchCut.None);
+        }
+
+        [Theory]
+        // 400 ms into an 800 ms step, the move after 400 ms: half the tile left, walked in CatchUp (100 ms): a 200 ms step
+        // from 1300, so at 1400 it is still half walked, and it ends at 1500
+        [InlineData(800, 1400, 400, 200, 1300u)]
+        // 50 ms in, a burst (no sample): the switch-off duration (the drained table, 300 ms) bounds the end: 250 ms more
+        [InlineData(800, 1050, 0, 266, 1034u)]
+        // 600 ms into a 650 ms step, the move after 450 ms (200 ms short): 50 ms left, all of it; nothing changes
+        [InlineData(650, 1600, 450, 650, 1000u)]
+        public void A_Stretched_Step_With_An_Early_Move_Catches_Up_Without_A_Jump(int duration, uint at, int newest, int expected, uint expectedStart)
+        {
+            ClassicUO.Ecs.Steps s = Front((ushort)duration, true, true, 1000, at, newest);
+            StepDrain.CutStretched(in s, false, false, at, out int d, out uint start).Should().Be(StretchCut.Cut);
+            d.Should().Be(expected);
+            start.Should().Be(expectedStart);
+
+            // the walked share is unchanged, the end is now + finish
+            ((double)(at - start) / d).Should().BeApproximately((double)(at - 1000) / duration, 0.01);
+        }
+
+        [Theory]
+        [InlineData(650, 600)]    // 50 ms short
+        [InlineData(650, 550)]    // 100 ms short: the edge of the band (max(12 % of 650, 100 ms))
+        [InlineData(1000, 880)]   // 120 ms short: within 12 % of 1000
+        [InlineData(650, 700)]    // late
+        public void A_Stretched_Step_With_A_Jitter_Early_Move_Keeps_Its_Timing(int duration, int newest)
+        {
+            ClassicUO.Ecs.Steps s = Front((ushort)duration, true, true, 1000, 1000 + (uint)newest, newest);
+            StepDrain.CutStretched(in s, false, false, 1000 + (uint)newest, out int d, out uint start).Should().Be(StretchCut.JitterSkip);
+            d.Should().Be(duration);
+            start.Should().Be(1000u);
+        }
     }
 }

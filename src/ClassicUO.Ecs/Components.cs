@@ -549,6 +549,9 @@ namespace ClassicUO.Ecs
         // step_drain: the front step's duration in ms, fixed the first time it runs and cleared when it leaves the front
         // (0: not fixed, the old per-frame timing); the arrival pace it is learned from
         public ushort FrontDuration;
+        // step_pace_slow: the front step's duration came from a steady slow pace and no early move has been judged yet
+        // (StepDrain.CutStretched); cleared with FrontDuration
+        public bool FrontStretched;
         public StepCadence Cadence;
     }
 

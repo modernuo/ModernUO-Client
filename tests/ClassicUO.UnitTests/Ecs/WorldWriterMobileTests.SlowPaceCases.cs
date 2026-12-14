@@ -63,14 +63,12 @@ namespace ClassicUO.UnitTests.Ecs
             Report("on", on);
 
             on.Steps.Take(wander).Should().Contain(s => s.Duration == 650, "the wander is stretched");
-            on.Lags[wander].Should().BeLessOrEqualTo(off.Lags[wander] + 1, "at most one partial step behind at the first charge move");
-
-            for (int k = wander + 1; k < on.Lags.Count; k++)
+            for (int k = wander; k < on.Lags.Count; k++)
             {
-                on.Lags[k].Should().BeLessOrEqualTo(off.Lags[k], "move {0}: recovered at once", k);
+                on.Lags[k].Should().BeLessOrEqualTo(off.Lags[k] + 1, "move {0}: at most one partial step behind slow-off", k);
             }
 
-            on.LagAtLastArrival.Should().Be(off.LagAtLastArrival);
+            on.LagAtLastArrival.Should().BeLessOrEqualTo(off.LagAtLastArrival + 1);
             on.MaxQueueBefore.Should().BeLessOrEqualTo(off.MaxQueueBefore);
             on.Rejected.Should().Be(0);
         }
@@ -86,14 +84,14 @@ namespace ClassicUO.UnitTests.Ecs
             Report("off", off);
             Report("on", on);
 
-            on.Lags[slow].Should().BeLessOrEqualTo(off.Lags[slow] + 1);
-
-            for (int k = slow + 1; k < on.Lags.Count; k++)
+            // the cut step walks its last part in CatchUp instead of ending at once: at most one partial step more than
+            // slow-off at any arrival, and the queue never longer
+            for (int k = slow; k < on.Lags.Count; k++)
             {
-                on.Lags[k].Should().BeLessOrEqualTo(off.Lags[k], "move {0}", k);
+                on.Lags[k].Should().BeLessOrEqualTo(off.Lags[k] + 1, "move {0}", k);
             }
 
-            on.LagAtLastArrival.Should().Be(off.LagAtLastArrival);
+            on.LagAtLastArrival.Should().BeLessOrEqualTo(off.LagAtLastArrival + 1);
             on.MaxQueueBefore.Should().Be(off.MaxQueueBefore);
         }
 
@@ -110,10 +108,11 @@ namespace ClassicUO.UnitTests.Ecs
             try
             {
                 Drain(true, false, path, "speed-up", slow: true);
-                // the first early move cuts the running 800 ms step to the drained table time; a steady move that lands a frame
-                // before its step ends is cut too, which only ends that step in this frame
-                MovementDiagnostics.StepPaceSlowCheck.Cuts.Should().BeGreaterThan(0);
-                lines.Should().Contain(l => l.Contains("stretched step cut from 800 ms to 300 ms"));
+                // the first early move (400 ms into the 800 ms step) leaves 100 ms (CatchUp) for the rest of the tile: a 200 ms
+                // step that is half walked; the steady moves before it are jitter and keep their timing
+                MovementDiagnostics.StepPaceSlowCheck.EarlyCuts.Should().Be(1);
+                MovementDiagnostics.StepPaceSlowCheck.JitterSkips.Should().BeGreaterThan(0);
+                lines.Should().Contain(l => l.Contains("early move: stretched step cut from 800 ms to 2"));
             }
             finally
             {
@@ -252,6 +251,54 @@ namespace ClassicUO.UnitTests.Ecs
                 StepDrain.OverrideForTests = null;
                 StepDrain.SlowOverrideForTests = null;
             }
+        }
+
+#if CUO_DEVTOOLS
+        // a steady walker (650 ms, +-30 ms arrival jitter): its early arrivals are jitter, so (almost) no step is cut, and the
+        // drawn position never moves further in one frame than a table-paced walker's does
+        [Theory]
+        [InlineData(1)]
+        [InlineData(2)]
+        [InlineData(3)]
+        public void StepPaceSlow_Steady_Walker_Is_Not_Cut_And_Never_Jumps(int seed)
+        {
+            List<DrainPacket> path = DrainPath(seed, 40, _ => 650, 30, run: false, turnEvery: 0, turnPackets: false, start: NOW + 1000);
+            DrainResult table = Drain(true, false, DrainPath(seed, 40, _ => MovementSpeed.STEP_DELAY_WALK, 0, run: false, turnEvery: 0, turnPackets: false, start: NOW + 1000), "table walker", slow: false);
+            MovementDiagnostics.StepPaceSlowCheck.On = true;
+            MovementDiagnostics.StepPaceSlowCheck.Sink = _ => { };
+            MovementDiagnostics.StepPaceSlowCheck.Reset();
+
+            try
+            {
+                DrainResult on = Drain(true, false, path, "steady 650", slow: true);
+                long cuts = MovementDiagnostics.StepPaceSlowCheck.EarlyCuts, skips = MovementDiagnostics.StepPaceSlowCheck.JitterSkips;
+                _output.WriteLine($"seed {seed}: judged {cuts + skips} (each would have been cut before), early-move cuts {cuts}, jitter kept {skips}; " +
+                                  $"max frame advance {on.MaxFrameAdvance:F2} px, table walker {table.MaxFrameAdvance:F2} px");
+
+                on.Steps.Should().Contain(s => s.Duration > MovementSpeed.STEP_DELAY_WALK, "the walk is stretched");
+                cuts.Should().BeLessOrEqualTo(1);
+                on.MaxFrameAdvance.Should().BeLessOrEqualTo(table.MaxFrameAdvance + 0.01f);
+            }
+            finally
+            {
+                MovementDiagnostics.StepPaceSlowCheck.On = false;
+                MovementDiagnostics.StepPaceSlowCheck.Sink = null;
+                MovementDiagnostics.StepPaceSlowCheck.Reset();
+            }
+        }
+#endif
+
+        // a real early move never teleports: the rest of the tile takes at least CatchUp, so no frame moves further than
+        // twice the table walk's frame advance (the catch-up is a run's pace)
+        [Fact]
+        public void StepPaceSlow_Early_Move_Catches_Up_Without_A_Jump()
+        {
+            List<DrainPacket> path = GapPath(Enumerable.Range(0, 20).Select(k => k < 10 ? 800 : 400));
+            DrainResult table = Drain(true, false, GapPath(Enumerable.Range(0, 20).Select(_ => MovementSpeed.STEP_DELAY_WALK)), "table walker", slow: false);
+            DrainResult on = Drain(true, false, path, "speed-up", slow: true);
+            _output.WriteLine($"max frame advance {on.MaxFrameAdvance:F2} px, table walker {table.MaxFrameAdvance:F2} px");
+
+            on.MaxFrameAdvance.Should().BeLessOrEqualTo(table.MaxFrameAdvance * 2 + 0.01f);
         }
     }
 }

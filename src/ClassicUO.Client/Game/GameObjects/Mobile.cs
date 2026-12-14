@@ -242,6 +242,7 @@ namespace ClassicUO.Game.GameObjects
 
             s.Ring[--s.Count] = default;
             s.FrontDuration = 0;
+            s.FrontStretched = false;
             WorldEcs.WriteClock(this, e);
         }
 
@@ -265,15 +266,18 @@ namespace ClassicUO.Game.GameObjects
             s.Head = 0;
             s.Count = 0;
             s.FrontDuration = 0;
+            s.FrontStretched = false;
             WorldEcs.WriteClock(this, e);
         }
 
-        /// <summary>step_drain: the front step's fixed duration (WorldWriter.FixStepDuration).</summary>
-        internal void SetFrontDuration(ushort duration)
+        /// <summary>step_drain: the front step's fixed duration, and whether step_pace_slow stretched it (WorldWriter.FixStepDuration).</summary>
+        internal void SetFrontDuration(ushort duration, bool stretched)
         {
             if (TrySteps(out Friflo.Engine.ECS.Entity e))
             {
-                ClassicUO.Ecs.EcsRead.Get<ClassicUO.Ecs.Steps>(e).FrontDuration = duration;
+                ref ClassicUO.Ecs.Steps s = ref ClassicUO.Ecs.EcsRead.Get<ClassicUO.Ecs.Steps>(e);
+                s.FrontDuration = duration;
+                s.FrontStretched = stretched;
             }
         }
 

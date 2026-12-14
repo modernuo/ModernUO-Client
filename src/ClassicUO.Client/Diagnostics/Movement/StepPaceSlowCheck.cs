@@ -1,6 +1,6 @@
 #if CUO_DEVTOOLS
 // Checks step_pace_slow (with step_drain on): the duration each front step gets against the other switch state's, the
-// stretched steps cut short by an early move, and the walk restarts a viewer sees (moves that start a walk less than StepDrain.RESET_GAP_MS after the previous one).
+// stretched steps an early move cut short or a jittery one left alone, and the walk restarts a viewer sees (moves that start a walk less than StepDrain.RESET_GAP_MS after the previous one).
 // Control (read once): CUO_STEP_PACE_SLOW_CHECK=1.
 // Lifetime: TEMPORARY; delete with the step_pace_slow switch once it has been default on for a while.
 using System;
@@ -19,7 +19,7 @@ internal static class StepPaceSlowCheck
     /// <summary>Tests: where the lines go (null: the log).</summary>
     internal static Action<string> Sink;
 
-    internal static long Steps, Diffs, Cuts, WalkStarts, WalkRestarts, WalkStartGapMs;
+    internal static long Steps, Diffs, EarlyCuts, JitterSkips, WalkStarts, WalkRestarts, WalkStartGapMs;
     private static uint _nextSummary;
     private static bool _summaryArmed;
 
@@ -54,18 +54,28 @@ internal static class StepPaceSlowCheck
         SummaryWhenDue(ticks);
     }
 
-    /// <summary>A stretched step of <paramref name="from"/> ms was cut to <paramref name="to"/> ms: a move queued behind it.</summary>
+    /// <summary>
+    /// A stretched step of <paramref name="from"/> ms with a move queued behind it was judged: an early move cut it to
+    /// <paramref name="to"/> ms, or the move was jitter and the step kept its duration.
+    /// </summary>
     [Conditional("CUO_DEVTOOLS")]
-    internal static void Cut(uint serial, int from, int to, uint ticks)
+    internal static void Judged(uint serial, StretchCut cut, int from, int to, uint ticks)
     {
         if (!On)
         {
             return;
         }
 
-        if (++Cuts <= 20)
+        if (cut == StretchCut.Cut)
         {
-            Write($"[step-pace-slow-check] 0x{serial:X8} stretched step cut from {from} ms to {to} ms: a move queued behind it");
+            if (++EarlyCuts <= 20)
+            {
+                Write($"[step-pace-slow-check] 0x{serial:X8} early move: stretched step cut from {from} ms to {to} ms");
+            }
+        }
+        else
+        {
+            JitterSkips++;
         }
 
         SummaryWhenDue(ticks);
@@ -95,12 +105,12 @@ internal static class StepPaceSlowCheck
     }
 
     internal static string Summary() =>
-        $"[step-pace-slow-check] step_drain {(StepDrain.On ? "on" : "off")} step_pace_slow {(StepDrain.SlowOn ? "on" : "off")}: steps {Steps}, durations different {Diffs}, stretched steps cut {Cuts}; " +
+        $"[step-pace-slow-check] step_drain {(StepDrain.On ? "on" : "off")} step_pace_slow {(StepDrain.SlowOn ? "on" : "off")}: steps {Steps}, durations different {Diffs}, stretched steps cut by an early move {EarlyCuts}, jitter kept {JitterSkips}; " +
         $"mid-walk starts {WalkStarts}, walk restarts {WalkRestarts}, mean time since the previous walk start {(WalkStarts == 0 ? 0 : WalkStartGapMs / WalkStarts)} ms";
 
     internal static void Reset()
     {
-        Steps = Diffs = Cuts = WalkStarts = WalkRestarts = WalkStartGapMs = 0;
+        Steps = Diffs = EarlyCuts = JitterSkips = WalkStarts = WalkRestarts = WalkStartGapMs = 0;
         _nextSummary = 0;
         _summaryArmed = false;
     }
