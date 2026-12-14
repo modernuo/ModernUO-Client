@@ -52,6 +52,8 @@ namespace ClassicUO.Game.Scenes
         private float _cotRadiusSq;
         private Vector2 _cotPlayerScreenPos;
         private bool _cotGradientMode;
+        // cot_gradient_mesh_outside (Legacy only): meshed pieces outside the Gradient circle keep the chunk mesh
+        private bool _cotMeshOutside;
 
         private readonly RenderLists _renderLists = new();
         // bumped on every camera move (UpdateDrawPosition); a walked object whose GameObject.ScreenPositionGen equals it
@@ -1133,12 +1135,25 @@ namespace ClassicUO.Game.Scenes
 
                     // Gradient CoT: set alpha on CPU and route to transparent list
                     // so depth buffer doesn't block mobiles underneath.
+                    bool meshCircle = meshCot;
                     if (meshCot && _cotGradientMode && !GpuGradientActive)
                     {
-                        obj.AlphaHue = GetGradientCotAlpha(obj);
-                        if (obj.AlphaHue > 0)
-                            PushToRenderQueue(obj, true, meshAllowSelection);
-                        continue;
+                        byte gradientAlpha = GetGradientCotAlpha(obj);
+#if CUO_DEVTOOLS
+                        CotMeshOutsideCheck.Route(this, obj, gradientAlpha, _cotMeshOutside && gradientAlpha == 0xFF);
+#endif
+                        obj.AlphaHue = gradientAlpha;
+                        if (!_cotMeshOutside || gradientAlpha != 0xFF)
+                        {
+                            if (obj.AlphaHue > 0)
+                                PushToRenderQueue(obj, true, meshAllowSelection);
+                            continue;
+                        }
+
+                        // cot_gradient_mesh_outside: opaque, so the mesh draws it as with the circle off; picking keeps the
+                        // transparent list's ground-Z rule
+                        meshCircle = false;
+                        meshAllowSelection &= obj.Z <= _maxGroundZ;
                     }
 
                     if (UseAuthoredShadowView(obj)) _renderLists.AddMeshShadow((Static)obj);
@@ -1152,8 +1167,11 @@ namespace ClassicUO.Game.Scenes
                     else if (!(meshCulled = MarginCulled(obj, mesh.Statics)))
                     {
                         FramePhase bucket = detail ? DetailEnter(FramePhase.WalkOverride) : default;
-                        mesh.Statics.SetVisible(obj.MeshSpriteIndex, obj.AlphaHue, meshCot);
+                        mesh.Statics.SetVisible(obj.MeshSpriteIndex, obj.AlphaHue, meshCircle);
                         ApplyMeshHue(obj, mesh.Statics);
+#if CUO_DEVTOOLS
+                        CotMeshOutsideCheck.Meshed(this, obj, mesh.Statics, meshCircle != meshCot);
+#endif
 
                         if (detail)
                         {

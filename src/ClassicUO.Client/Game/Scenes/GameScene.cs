@@ -868,11 +868,13 @@ namespace ClassicUO.Game.Scenes
                 _cotRadiusSq = r * r;
                 _cotPlayerScreenPos = _world.Player.GetScreenPosition();
                 _cotGradientMode = ProfileManager.CurrentProfile.CircleOfTransparencyType == 1;
+                _cotMeshOutside = _cotGradientMode && _gpuWorld == null && Configuration.Settings.GlobalSettings.CotGradientMeshOutside;
             }
             else
             {
                 _cotRadiusSq = 0;
                 _cotGradientMode = false;
+                _cotMeshOutside = false;
             }
 
             FoliageIndex++;
