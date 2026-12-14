@@ -20,14 +20,18 @@ namespace ClassicUO.Game.GameObjects
         protected GameEffect(World world, EffectManager manager, ushort graphic, ushort hue, int duration, byte speed) : base(world)
         {
             _manager = manager;
+            InitBase(graphic, hue, duration, speed);
+        }
 
+        // the constructor's body, also run on a pooled effect after ResetForReuse (effect_pool)
+        private protected void InitBase(ushort graphic, ushort hue, int duration, byte speed)
+        {
             CreatedGraphic = graphic;
             CreatedHue = hue;
-            AllowedToDraw = CanBeDrawn(world, graphic);
+            AllowedToDraw = CanBeDrawn(World, graphic);
             AlphaHue = 0xFF;
             AnimDataFrame = Client.Game?.UO?.FileManager?.AnimData?.CalculateCurrentGraphic(graphic) ?? default;
             IsEnabled = true;
-
 
             speed *= 10;
 
@@ -61,7 +65,7 @@ namespace ClassicUO.Game.GameObjects
 
         /// <summary>T9 S9: the constructor's graphic and hue, for <see cref="EffectSystem.Register"/> only: from then on the
         /// effect's Graphic and Hue are its state's (0 before it registers and once it is destroyed).</summary>
-        internal readonly ushort CreatedGraphic, CreatedHue;
+        internal ushort CreatedGraphic, CreatedHue;
 
         public bool CanCreateExplosionEffect;
         public AnimDataFrame AnimDataFrame;
@@ -111,7 +115,7 @@ namespace ClassicUO.Game.GameObjects
         /// <summary>The explosion at the target (the motion step passes the target it resolved).</summary>
         internal void CreateExplosionAt(ushort targetX, ushort targetY, sbyte targetZ)
         {
-            FixedEffect effect = new FixedEffect(World, _manager, 0x36CB, Hue, 400, 0);
+            FixedEffect effect = _manager.NewFixed(0x36CB, Hue, 400, 0);
             effect.Blend = Blend;
             effect.SetSource(targetX, targetY, targetZ);
 
@@ -180,14 +184,52 @@ namespace ClassicUO.Game.GameObjects
             TargetZ = z;
         }
 
+        /// <summary>Listed in <see cref="EffectPool"/> (retired, waiting to be reused).</summary>
+        internal bool InEffectPool;
+
         public override void Destroy()
         {
+            bool wasDestroyed = IsDestroyed;
+
             _manager?.Remove(this);
             EffectSystem.Unregister(this);
 
             Source = null;
             Target = null;
             base.Destroy();
+
+            if (!wasDestroyed)
+            {
+                _manager?.Retire(this);
+            }
+        }
+
+        /// <summary>Puts every instance field back to a new effect's state before the constructor's body runs again
+        /// (effect_pool; <see cref="EffectPool"/>). The manager and the world never change. A reflection unit test fails when a
+        /// new field is not reset here or in the subclass.</summary>
+        public override void ResetForReuse()
+        {
+            base.ResetForReuse();
+            Next = null;
+            Previous = null;
+            CreatedGraphic = 0;
+            CreatedHue = 0;
+            CanCreateExplosionEffect = false;
+            AnimDataFrame = default;
+            Blend = default;
+            Duration = -1;
+            IntervalInMs = 0;
+            IsEnabled = false;
+            EcsEntity = default;
+            Source = null;
+            Target = null;
+            TargetX = 0;
+            TargetY = 0;
+            TargetZ = 0;
+            InEffectPool = false;
+            AnchorMotion = default;
+            AnchorResolverForTests = null;
+            AnchorAnimationsForTests = null;
         }
     }
 }

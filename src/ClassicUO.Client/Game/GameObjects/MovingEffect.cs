@@ -27,6 +27,27 @@ namespace ClassicUO.Game.GameObjects
             byte speed
         ) : base(world, manager, graphic, hue, 0, speed)
         {
+            Setup(src, trg, xSource, ySource, zSource, xTarget, yTarget, zTarget, fixedDir, speed);
+        }
+
+        /// <summary>A pooled effect set up as the constructor would (effect_pool).</summary>
+        internal void Reuse(uint src, uint trg, ushort xSource, ushort ySource, sbyte zSource, ushort xTarget, ushort yTarget,
+            sbyte zTarget, ushort graphic, ushort hue, bool fixedDir, byte speed)
+        {
+            ResetForReuse();
+            InitBase(graphic, hue, 0, speed);
+            Setup(src, trg, xSource, ySource, zSource, xTarget, yTarget, zTarget, fixedDir, speed);
+        }
+
+        public override void ResetForReuse()
+        {
+            base.ResetForReuse();
+            FixedDir = false;
+        }
+
+        private void Setup(uint src, uint trg, ushort xSource, ushort ySource, sbyte zSource, ushort xTarget, ushort yTarget,
+            sbyte zTarget, bool fixedDir, byte speed)
+        {
             FixedDir = fixedDir;
 
             // we override interval time with speed
@@ -58,7 +79,7 @@ namespace ClassicUO.Game.GameObjects
             }
         }
 
-        public readonly bool FixedDir;
+        public bool FixedDir;
 
         /// <summary>Moving effects want a +22 to the X: the state's offset when the effect registers.</summary>
         internal const float START_OFFSET_X = 22;

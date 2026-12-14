@@ -537,6 +537,11 @@ namespace ClassicUO.Configuration
         // Default off.
         [JsonPropertyName("step_pace_slow")] public bool StepPaceSlow { get; set; }
 
+        // effect_pool: the effects a world drops (duration, arrival, range, clear) are reused for the next effect packets
+        // instead of allocating one per packet (EffectPool; 2 s quarantine, 256 per kind). CUO_EFFECT_POOL=1|0 overrides it in
+        // developer builds. Default off.
+        [JsonPropertyName("effect_pool")] public bool EffectPool { get; set; }
+
         // cot_gradient_mesh_outside: under Legacy with the Gradient circle of transparency, a meshed static or multi piece
         // outside the circle (gradient alpha 255) stays an opaque chunk-mesh sprite instead of going to the per-object
         // transparent list, so that list holds the pieces inside the circle, not every CoT-eligible wall in view.
