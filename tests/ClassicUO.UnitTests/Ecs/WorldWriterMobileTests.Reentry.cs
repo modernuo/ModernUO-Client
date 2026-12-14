@@ -167,6 +167,46 @@ namespace ClassicUO.UnitTests.Ecs
             }
         }
 
+        // step_drain's held run (a stall, then short samples) is carried through a reentry, its window moved with the samples
+        [Fact]
+        public void Reentry_Carries_A_Held_Run()
+        {
+            StepDrain.OverrideForTests = true;
+
+            try
+            {
+                WithReentry(true, () =>
+                {
+                    World world = BuildPlayer(out _);
+                    Time.Ticks = 100_000;
+                    Mobile m = Spawn(world, NEWMOB, 0x12);
+                    int x = 1000;
+
+                    // walking (table 400): five moves at 400 ms, a 900 ms stall (over FAST_LEAD_PCT), two held moves 40 ms apart
+                    foreach (int gap in new[] { 400, 400, 400, 400, 400, 900, 40, 40 })
+                    {
+                        Time.Ticks += (uint)gap;
+                        m.ClearSteps();
+                        world.Writer.UpsertMobile(m, NEWMOB, 0x12, 0, (ushort)++x, 1000, 0, Direction.East, 0, ClassicUO.Game.Data.Flags.None, out _, out WorldWriter.Placement pl);
+                        world.Writer.PlaceMobile(pl);
+                    }
+
+                    ClassicUO.Ecs.StepCadence before = m.StepCadence;
+                    before.Held.Should().Be(3);
+                    world.Writer.SweepMobile(m);
+                    Time.Ticks += 1500;
+                    Mobile back = Spawn(world, NEWMOB, 0x12, (ushort)(x + 1), 1000);
+
+                    back.StepCadence.Held.Should().Be(before.Held);
+                    (back.StepCadence.HeldUntil - back.StepCadence.LastMove).Should().Be(before.HeldUntil - before.LastMove);
+                });
+            }
+            finally
+            {
+                StepDrain.OverrideForTests = null;
+            }
+        }
+
         // a hide, a mount or a death next to the player: the reveal or dismount one tile on appears as before
         [Theory]
         [InlineData(0)]

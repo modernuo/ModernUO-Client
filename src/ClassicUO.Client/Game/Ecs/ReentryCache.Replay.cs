@@ -36,6 +36,12 @@ internal sealed partial class ReentryCache
                 bytes.Value(e.Cadence.Count); bytes.Value(e.Cadence.Next); bytes.Value(e.Cadence.Mode); bytes.Value(e.Cadence.TurnSinceMove);
                 bytes.Value(e.Cadence.Anchor); bytes.Value(e.Cadence.LastMove);
 
+                if (e.Cadence.Held != 0)
+                {
+                    bytes.Value(e.Cadence.Held);
+                    bytes.Value(e.Cadence.HeldUntil);
+                }
+
                 for (int k = 0; k < ClassicUO.Ecs.StepCadence.SAMPLES; k++)
                 {
                     bytes.Value(e.Cadence.Samples[k]);

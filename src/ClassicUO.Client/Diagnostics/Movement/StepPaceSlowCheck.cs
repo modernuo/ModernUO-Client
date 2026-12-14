@@ -44,7 +44,7 @@ internal static class StepPaceSlowCheck
             {
                 int table = MovementSpeed.TimeToCompleteMovement(run, mounted);
                 bool mode = s.Cadence.Mode == StepDrain.Mode(run, mounted);
-                int cadence = mode ? StepDrain.Cadence(in s.Cadence) : 0;
+                int cadence = mode ? StepDrain.Pace(in s.Cadence, table) : 0;
                 int steady = mode ? StepDrain.SlowPace(in s.Cadence) : 0;
                 int oldMs = slow ? other : duration, newMs = slow ? duration : other;
                 Write($"[step-pace-slow-check] 0x{serial:X8} run {run} mounted {mounted}: table {table} ms, pace {cadence} ms, steady pace {steady} ms | old {oldMs} ms | new {newMs} ms");

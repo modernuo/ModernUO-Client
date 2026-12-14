@@ -48,6 +48,40 @@ namespace ClassicUO.Game
         // a step with a move queued behind it, while late, lasts this share of its pace
         public const int DRAIN_PCT = 75;
 
+        // a backlog: with k >= BACKLOG_MOVES moves queued behind it a late step lasts 1/k of its pace (half with two, as the
+        // switch-off timing's "mounted when queued" guess with one), and a fixed front step is judged again (CutBacklog)
+        public const int BACKLOG_MOVES = 2;
+
+        // the speed-up fast path (FastPace), at any learned pace before it: the newest FAST_SAMPLES samples all below the snap
+        // pace (SNAP_PCT of the table) and their mean at least FAST_MARGIN_MS below it; and the run of short samples they end
+        // starts after a sample no longer than FAST_LEAD_PCT of the table (none: 0, Cadence decides).
+        // Jitter: three back-to-back samples span at least 3P - 2J for a pace P and arrival jitter J, so a walker held to the
+        // table P qualifies only with J over 0.45 P + 1.5 FAST_MARGIN_MS: 225 ms walking, 135 ms running or mounted, 90 ms
+        // mounted and running.
+        // Stalls: the moves held by a stall arrive together at its end, the first one closing a sample as long as the stall
+        // and the others giving short ones. Three short ones in a row need three held moves (two held moves and the next
+        // on-time one give two), so a stall longer than three table steps: its sample is over FAST_LEAD_PCT of the table and
+        // starts the run, whatever the mode and however many moves it holds. A stall over RESET_GAP_MS restarts the samples,
+        // so its run of held moves has no sample before it. The lead limit (FastLeadPct) is two table steps, not three, for
+        // the margin: with arrival jitter up to FAST_JITTER_MS a stall of 2-2.5 steps and its catch-up can still give three
+        // short samples where twice the jitter reaches the snap margin (30% of the table: running or mounted, about 1 in
+        // 150 such stalls at 250%, none at 200%). On foot (table 400) twice that jitter stays inside the margin, so the
+        // limit is FAST_LEAD_WIDE_PCT (1000 ms, RESET_GAP_MS): a ModernUO NPC wanders one tile on a quarter of its
+        // 400-500 ms AI ticks, so the last wander move before a charge is often two ticks back (800-1000 ms). The on-foot
+        // result (no short stall fires) holds for arrival jitter up to FAST_JITTER_MS; above it (wifi-class, +-80-120 ms)
+        // about 0.3-1.2% of stalls of 1.8-3 table steps fire, one or two steps at a short pace: an accepted cost.
+        // A held run is armed from FAST_LEAD_PCT in every mode (StepCadence.Held).
+        public const int FAST_SAMPLES = 3;
+        public const int FAST_MARGIN_MS = 30;
+        public const int FAST_LEAD_PCT = 200;
+        public const int FAST_LEAD_WIDE_PCT = 250;
+        public const int FAST_JITTER_MS = 60;
+
+        /// <summary>The longest lead sample (% of the table) before the fast path's run: <see cref="FAST_LEAD_WIDE_PCT"/> where
+        /// twice <see cref="FAST_JITTER_MS"/> fits inside the snap margin (on foot), else <see cref="FAST_LEAD_PCT"/>.</summary>
+        public static int FastLeadPct(int table) =>
+            table * (100 - SNAP_PCT) >= 2 * FAST_JITTER_MS * 100 ? FAST_LEAD_WIDE_PCT : FAST_LEAD_PCT;
+
         // step_pace_slow: a learned pace above this share of the table is slower than the table (jitter around a table pace
         // stays the table), and a step never lasts longer than SLOW_MAX_MS (a longer gap is a pause, RESET_GAP_MS)
         public const int SLOW_PCT = 115;
@@ -147,8 +181,18 @@ namespace ClassicUO.Game
         /// a player's step after a turn go at once) or within <see cref="BURST_MS"/> of the anchor (one server tick) is
         /// folded: no sample, the anchor stays, so the next sample spans it as if it were no move. The samples are thus
         /// back-to-back spans: their mean is the anchors' span over their count, which arrival jitter cannot shorten by more
-        /// than twice the jitter over the count, and which a folded move only lengthens. A pause or a new run/mount mode
-        /// restarts the samples.
+        /// than twice the jitter over the count, and which a folded move only lengthens. A move after a turn whose sample is
+        /// at or above the snap pace is not folded: an early step after a turn only shortens a sample, and this one is no
+        /// faster than the snap (an NPC's turn packet before a wander move would otherwise join it to the wander's long
+        /// gap, making a lead the fast path refuses). A pause or a new run/mount mode restarts the samples.
+        /// <para>
+        /// Held moves: after a stall (a pause, or a sample over <see cref="FAST_LEAD_PCT"/>% of the table) the moves the
+        /// connection held arrive together and their samples say nothing of the pace. The sample at or above the snap pace
+        /// that closes that run of short samples first removes the run's samples, so the pace after the run is the one
+        /// before the stall (held moves are not folded further: a fold would join two of them into one sample at the pace
+        /// and close the run early). A real charge after a pause still learns from its run as it goes (<see cref="Cadence"/>),
+        /// and drops it only once it slows to the pace again.
+        /// </para>
         /// </summary>
         public static void NoteArrival(ref StepCadence c, uint now, bool moved, bool run, bool mounted)
         {
@@ -163,16 +207,41 @@ namespace ClassicUO.Game
             int pause = (int)(now - c.LastMove);
             int gap = (int)(now - c.Anchor);
 
+            int table = MovementSpeed.TimeToCompleteMovement(run, mounted);
+
             if (c.Mode != mode || pause < 0 || pause > RESET_GAP_MS || gap < 0)
             {
+                bool stall = c.Mode == mode && pause > 0;
                 c.Samples = default;
                 c.Count = 0;
                 c.Next = 0;
                 c.Mode = mode;
                 c.Anchor = now;
+                c.Held = (byte)(stall ? 1 : 0);
+                c.HeldUntil = stall ? now + (uint)(Math.Min(pause, RESET_GAP_MS) + table) : 0;
             }
-            else if (gap >= BURST_MS && !c.TurnSinceMove)
+            else if (gap >= BURST_MS && (!c.TurnSinceMove || gap * 100 >= table * SNAP_PCT))
             {
+                if (c.Held != 0)
+                {
+                    if (gap * 100 >= table * SNAP_PCT)
+                    {
+                        DropNewest(ref c, c.Held - 1);
+                        c.Held = 0;
+                        c.HeldUntil = 0;
+                    }
+                    else if ((int)(now - c.HeldUntil) > 0)
+                    {
+                        // longer than the stall's held run can last: real pace (a chase after a pause), kept
+                        c.Held = 0;
+                        c.HeldUntil = 0;
+                    }
+                    else
+                    {
+                        c.Held = (byte)Math.Min(c.Held + 1, byte.MaxValue);
+                    }
+                }
+
                 c.Anchor = now;
                 c.Samples[c.Next] = (ushort)Math.Min(gap, ushort.MaxValue);
                 c.Next = (byte)((c.Next + 1) % StepCadence.SAMPLES);
@@ -181,10 +250,42 @@ namespace ClassicUO.Game
                 {
                     c.Count++;
                 }
+
+                if (gap * 100 > table * FAST_LEAD_PCT)
+                {
+                    c.Held = 1;
+                    c.HeldUntil = now + (uint)(Math.Min(gap, RESET_GAP_MS) + table);
+                }
             }
 
             c.LastMove = now;
             c.TurnSinceMove = false;
+        }
+
+        // the n newest samples out of the ring (a held run closed): the older ones stay where they are
+        private static void DropNewest(ref StepCadence c, int n)
+        {
+            if (n <= 0)
+            {
+                return;
+            }
+
+            if (n >= c.Count)
+            {
+                c.Samples = default;
+                c.Count = 0;
+                c.Next = 0;
+
+                return;
+            }
+
+            for (int k = 0; k < n; k++)
+            {
+                c.Next = (byte)((c.Next - 1 + StepCadence.SAMPLES) % StepCadence.SAMPLES);
+                c.Samples[c.Next] = 0;
+            }
+
+            c.Count = (byte)(c.Count - n);
         }
 
         /// <summary>
@@ -203,9 +304,10 @@ namespace ClassicUO.Game
 
             int sum = 0;
 
+            // the n newest slots back from Next (after a held run's drop the used slots need not start at 0)
             for (int i = 0; i < n; i++)
             {
-                sum += c.Samples[i];
+                sum += c.Samples[(c.Next - 1 - i + StepCadence.SAMPLES) % StepCadence.SAMPLES];
             }
 
             int m = Math.Min(n, RECENT);
@@ -230,6 +332,63 @@ namespace ClassicUO.Game
             }
 
             return Math.Max(sum / n, v[m * 3 / 4]);
+        }
+
+        /// <summary>
+        /// The speed-up fast path: the slowest of the newest <see cref="FAST_SAMPLES"/> samples when all of them are below
+        /// <see cref="SNAP_PCT"/>% of <paramref name="table"/>, their mean is at least <see cref="FAST_MARGIN_MS"/> below that,
+        /// and the newest sample at or above the snap pace before them (the one the run of short samples starts after) is at
+        /// most <see cref="FAST_LEAD_PCT"/>% of the table; else 0, also when every sample is short (<see cref="Cadence"/>
+        /// decides then). A mobile that charges (ModernUO's passive to active AI speed) uses its new pace from the third short
+        /// interval, where <see cref="Cadence"/>'s mean of eight lags four or more moves behind; a stall's held moves never
+        /// qualify (the stall's own sample starts their run).
+        /// </summary>
+        public static int FastPace(in StepCadence c, int table)
+        {
+            if (c.Count <= FAST_SAMPLES)
+            {
+                return 0;
+            }
+
+            int snap = table * SNAP_PCT;
+            int slowest = 0, sum = 0;
+
+            for (int k = 0; k < FAST_SAMPLES; k++)
+            {
+                int v = c.Samples[(c.Next - 1 - k + StepCadence.SAMPLES) % StepCadence.SAMPLES];
+                slowest = Math.Max(slowest, v);
+                sum += v;
+            }
+
+            if (slowest * 100 >= snap || sum * 100 >= (snap - FAST_MARGIN_MS * 100) * FAST_SAMPLES)
+            {
+                return 0;
+            }
+
+            for (int k = FAST_SAMPLES; k < c.Count; k++)
+            {
+                int v = c.Samples[(c.Next - 1 - k + StepCadence.SAMPLES) % StepCadence.SAMPLES];
+
+                if (v * 100 >= snap)
+                {
+                    return v * 100 <= table * FastLeadPct(table) ? slowest : 0;
+                }
+            }
+
+            return 0;
+        }
+
+        /// <summary>The pace a step uses: <see cref="Cadence"/>, or <see cref="FastPace"/> when that is faster (0: none).</summary>
+        public static int Pace(in StepCadence c, int table) => Pace(in c, table, out _);
+
+        /// <summary><see cref="Pace(in StepCadence, int)"/>; <paramref name="fast"/>: the fast path's pace was used.</summary>
+        public static int Pace(in StepCadence c, int table, out bool fast)
+        {
+            int cadence = Cadence(in c);
+            int f = FastPace(in c, table);
+            fast = f > 0 && (cadence == 0 || f < cadence);
+
+            return fast ? f : cadence;
         }
 
         /// <summary>
@@ -277,10 +436,10 @@ namespace ClassicUO.Game
         }
 
         /// <summary>
-        /// The front step's duration: the table time for its run/mount mode, or the learned pace when that is clearly
-        /// faster (below <see cref="SNAP_PCT"/>% of the table); never longer than the table, never below
-        /// <see cref="MIN_MS"/>. Drained to <see cref="DRAIN_PCT"/>% when a move is queued behind it and the render is at
-        /// least half a step late: the newest move arrived <paramref name="sinceLastMove"/> ms ago and the render reaches it
+        /// The front step's duration: the table time for its run/mount mode, or the learned pace (<see cref="Pace"/>) when
+        /// that is clearly faster (below <see cref="SNAP_PCT"/>% of the table); never longer than the table, never below
+        /// <see cref="MIN_MS"/>. Drained (<see cref="DrainPct"/>: <see cref="DRAIN_PCT"/>%, 1 / the moves behind with
+        /// <see cref="BACKLOG_MOVES"/> or more) when a move is queued behind it and the render is at least half a step late: the newest move arrived <paramref name="sinceLastMove"/> ms ago and the render reaches it
         /// <paramref name="movesBehind"/> steps after this one.
         /// </summary>
         public static int Duration(int table, int cadence, int movesBehind, int sinceLastMove, out bool drained) =>
@@ -318,22 +477,81 @@ namespace ClassicUO.Game
 
             if (drained)
             {
-                d = Math.Max(MIN_MS, d * DRAIN_PCT / 100);
+                d = Math.Max(MIN_MS, d * DrainPct(movesBehind) / 100);
             }
 
             return d;
+        }
+
+        /// <summary>
+        /// The share of its pace a late step lasts with <paramref name="movesBehind"/> moves queued behind it:
+        /// <see cref="DRAIN_PCT"/>, or 1 / <paramref name="movesBehind"/> from <see cref="BACKLOG_MOVES"/> on.
+        /// </summary>
+        public static int DrainPct(int movesBehind) => movesBehind >= BACKLOG_MOVES ? 100 / movesBehind : DRAIN_PCT;
+
+        /// <summary>
+        /// A fixed front step once <see cref="BACKLOG_MOVES"/> moves queue behind it (the held moves of a stall arrive while
+        /// it runs): its duration is judged again with the moves now behind it, and when that is shorter the rest of the
+        /// tile is walked at the new pace. That pace (<see cref="DrainPct"/>: 1/k of a pace no slower than the table) is at
+        /// least twice the table speed, the <see cref="CatchUp"/> speed, so a near-full queue needs no further clamp. A move
+        /// that still finds the queue full completes front entries at once when it is queued (WorldWriter's UpsertMobile)
+        /// instead of the switch-off reset to its position. <paramref name="duration"/> is the new one and
+        /// <paramref name="start"/> moves so the walked share of the tile is kept: the position never jumps. False: no
+        /// change.
+        /// </summary>
+        public static bool CutBacklog(in StepsComponent s, bool run, bool mounted, uint ticks, out int duration, out uint start)
+        {
+            duration = s.FrontDuration;
+            start = s.LastStepTime;
+
+            if (s.FrontDuration == 0 || MovesBehind(in s) < BACKLOG_MOVES)
+            {
+                return false;
+            }
+
+            int elapsed = Math.Clamp((int)(ticks - s.LastStepTime), 0, s.FrontDuration);
+            int remaining = s.FrontDuration - elapsed;
+
+            if (remaining <= 0)
+            {
+                return false;
+            }
+
+            int d = Duration(in s, run, mounted, ticks, false, out _);
+            int finish = d < s.FrontDuration ? (int)((long)remaining * d / s.FrontDuration) : remaining;
+
+            if (finish >= remaining)
+            {
+                return false;
+            }
+
+            duration = Math.Max(1, (int)((long)finish * s.FrontDuration / remaining));
+            start = ticks + (uint)finish - (uint)duration;
+
+            return true;
         }
 
         /// <summary>The front step's duration from its record (the mount is the ECS's, as the step timing reads it).</summary>
         public static int Duration(in StepsComponent s, bool run, bool mounted, uint ticks, bool slow, out bool drained) =>
             Duration(in s, run, mounted, ticks, slow, out drained, out _);
 
-        public static int Duration(in StepsComponent s, bool run, bool mounted, uint ticks, bool slow, out bool drained, out bool stretched)
+        public static int Duration(in StepsComponent s, bool run, bool mounted, uint ticks, bool slow, out bool drained, out bool stretched) =>
+            Duration(in s, run, mounted, ticks, slow, out drained, out stretched, out _);
+
+        /// <summary>The front step's duration from its record; <paramref name="fast"/>: it is the fast path's pace (<see cref="FastPace"/>).</summary>
+        public static int Duration(in StepsComponent s, bool run, bool mounted, uint ticks, bool slow, out bool drained, out bool stretched, out bool fast)
         {
             int table = MovementSpeed.TimeToCompleteMovement(run, mounted);
-            int cadence = s.Cadence.Mode == Mode(run, mounted) ? Cadence(in s.Cadence) : 0;
+            bool mode = s.Cadence.Mode == Mode(run, mounted);
+            int cadence = 0;
+            fast = false;
+
+            if (mode)
+            {
+                cadence = Pace(in s.Cadence, table, out fast);
+            }
             int since = s.Cadence.Mode != 0 ? Math.Max(0, (int)(ticks - s.Cadence.LastMove)) : 0;
-            int slowPace = slow && s.Cadence.Mode == Mode(run, mounted) ? SlowPace(in s.Cadence) : 0;
+            int slowPace = slow && mode ? SlowPace(in s.Cadence) : 0;
 
             return Duration(table, cadence, MovesBehind(in s), since, slowPace, out drained, out stretched);
         }
@@ -438,14 +656,14 @@ namespace ClassicUO.Game
 
         // ---- counters (the summary) and CUO_STEP_DRAIN_CHECK
 
-        public static long Fixed, Drained, Learned, Cut;
+        public static long Fixed, Drained, Learned, Cut, FastUsed, BacklogCut, FullSkips;
 
 #if CUO_DEVTOOLS
         public static long CheckFrames, CheckDiffs;
         private static long _nextSummary;
 
         /// <summary>CUO_STEP_DRAIN_CHECK: the old decision next to the new one on the same input, every frame.</summary>
-        public static void Compare(uint serial, in StepInput inp, int duration, uint ticks, int frameDelay)
+        public static void Compare(uint serial, in StepInput inp, in StepCadence cadence, int duration, uint ticks, int frameDelay)
         {
             StepInput old = inp;
             old.Duration = 0;
@@ -462,7 +680,9 @@ namespace ClassicUO.Game
                 if (CheckDiffs <= 20)
                 {
                     int table = MovementSpeed.TimeToCompleteMovement(inp.Front.Run, inp.Mounted);
-                    Log.Info($"[step-drain-check] 0x{serial:X8} run {inp.Front.Run} mounted {inp.Mounted} queued {inp.Count} delay {(int)(ticks - inp.LastStepTime)}: table {table} ms, new {duration} ms | old {a} | new {b}");
+                    bool mode = cadence.Mode == Mode(inp.Front.Run, inp.Mounted);
+                    int pace = mode ? Cadence(in cadence) : 0, fast = mode ? FastPace(in cadence, table) : 0;
+                    Log.Info($"[step-drain-check] 0x{serial:X8} run {inp.Front.Run} mounted {inp.Mounted} queued {inp.Count} delay {(int)(ticks - inp.LastStepTime)}: table {table} ms, pace {pace} ms, fast {fast} ms, new {duration} ms | old {a} | new {b}");
                 }
             }
 
@@ -480,7 +700,7 @@ namespace ClassicUO.Game
 #else
             $"[step-drain] step_drain {(On ? "on" : "off")}: " +
 #endif
-            $"durations fixed {Fixed} (learned faster than the table {Learned}, drained {Drained}, stretched steps cut {Cut})";
+            $"durations fixed {Fixed} (learned faster than the table {Learned}, speed-up fast path {FastUsed}, drained {Drained}, stretched steps cut {Cut}, backlog cuts {BacklogCut}, full-queue skips {FullSkips})";
     }
 
     /// <summary>step_pace_slow: <see cref="StepDrain.CutStretched"/>'s decision.</summary>
