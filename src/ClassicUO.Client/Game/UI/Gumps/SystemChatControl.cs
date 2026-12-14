@@ -816,9 +816,22 @@ namespace ClassicUO.Game.UI.Gumps
             return true;
         }
 
+        private const int MAX_HISTORY = 200;
+
+        // static and shared by every chat control for the whole session: the oldest entry goes at the cap
+        internal static void AddToHistory<T>(List<T> history, T entry, int max = MAX_HISTORY)
+        {
+            if (history.Count >= max)
+            {
+                history.RemoveRange(0, history.Count - max + 1);
+            }
+
+            history.Add(entry);
+        }
+
         private void HandleMessageSend(string text, ChatMode sentMode)
         {
-            _messageHistory.Add(new Tuple<ChatMode, string>(Mode, text));
+            AddToHistory(_messageHistory, new Tuple<ChatMode, string>(Mode, text));
             _messageHistoryIndex = _messageHistory.Count;
 
 
