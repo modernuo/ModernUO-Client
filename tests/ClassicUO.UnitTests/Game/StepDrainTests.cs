@@ -312,11 +312,13 @@ namespace ClassicUO.UnitTests.Game
             // running (table 200): eight samples at 200, a 900 ms stall (over FAST_LEAD_PCT), four held moves 40 ms apart
             StepCadence c = Arrive(true, false, 200, 200, 200, 200, 200, 200, 200, 200, 900, 40, 40, 40, 40);
             c.Held.Should().Be(5, "four short samples since the stall");
-            // the newest sample at the pace closes the run: its four samples go, the pace is the one before the stall
+            // the newest sample at the pace closes the run: its four samples go, the pace is the one before the stall. The ring
+            // had wrapped (thirteen samples): the four left are 200, 200, 200 and the 900 ms stall, then the new 200; the mean
+            // sums those slots back from Next, (4 * 200 + 900) / 5
             c = Arrive(true, false, 200, 200, 200, 200, 200, 200, 200, 200, 900, 40, 40, 40, 40, 200);
             c.Held.Should().Be(0);
             c.Count.Should().Be(StepCadence.SAMPLES - 4 + 1);
-            StepDrain.Cadence(in c).Should().BeGreaterOrEqualTo(200);
+            StepDrain.Cadence(in c).Should().Be(340);
 
             // a run longer than the ring empties it
             c = Arrive(true, true, 100, 100, 100, 100, 100, 100, 900, 40, 40, 40, 40, 40, 40, 40, 40, 40, 100);

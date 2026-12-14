@@ -278,9 +278,10 @@ namespace ClassicUO.Game
 
             int sum = 0;
 
+            // the n newest slots back from Next (after a held run's drop the used slots need not start at 0)
             for (int i = 0; i < n; i++)
             {
-                sum += c.Samples[i];
+                sum += c.Samples[(c.Next - 1 - i + StepCadence.SAMPLES) % StepCadence.SAMPLES];
             }
 
             int m = Math.Min(n, RECENT);
