@@ -206,12 +206,13 @@ namespace ClassicUO.Utility.Logging
                     return true;
                 }
 
-                _stopping = true;
-            }
+                // the writer cannot join itself; return before _stopping is set so it keeps draining
+                if (thread == Thread.CurrentThread)
+                {
+                    return false;
+                }
 
-            if (thread == Thread.CurrentThread)
-            {
-                return false;
+                _stopping = true;
             }
 
             _wake.Set();

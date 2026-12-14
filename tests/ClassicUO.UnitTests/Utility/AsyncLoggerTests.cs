@@ -221,7 +221,15 @@ public class AsyncLoggerTests
                 }
 
                 logger.Message(LogTypes.Info, "wake");
-                Assert.True(logger.Flush(2000), $"line {i} was left in the queue by a parked writer");
+
+                // wait on the sink, not Flush: Flush sets the wake event itself and would hide a lost wakeup
+                long deadline = Environment.TickCount64 + 2000;
+
+                while (Interlocked.Read(ref sink.Count) < i + 1)
+                {
+                    Assert.True(Environment.TickCount64 < deadline, $"line {i} was left in the queue by a parked writer");
+                    Thread.Yield();
+                }
             }
 
             Assert.Equal(20000, Interlocked.Read(ref sink.Count));
