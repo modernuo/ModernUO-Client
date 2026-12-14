@@ -862,20 +862,7 @@ namespace ClassicUO.Game.Scenes
                 _alphaMoved = false;
             }
 
-            if (ProfileManager.CurrentProfile.UseCircleOfTransparency)
-            {
-                float r = ProfileManager.CurrentProfile.CircleOfTransparencyRadius;
-                _cotRadiusSq = r * r;
-                _cotPlayerScreenPos = _world.Player.GetScreenPosition();
-                _cotGradientMode = ProfileManager.CurrentProfile.CircleOfTransparencyType == 1;
-                _cotMeshOutside = _cotGradientMode && _gpuWorld == null && Configuration.Settings.GlobalSettings.CotGradientMeshOutside;
-            }
-            else
-            {
-                _cotRadiusSq = 0;
-                _cotGradientMode = false;
-                _cotMeshOutside = false;
-            }
+            BeginCotFrame();
 
             FoliageIndex++;
 
@@ -1223,6 +1210,7 @@ namespace ClassicUO.Game.Scenes
 
 #if CUO_DEVTOOLS
             CotGradientCheckHooks.EndFill(this);
+            CotMeshOutsideCheck.EndFill(this);
 #endif
             long textStart = FrameStats.AddSince(FramePhase.PrepFoliageFinish, foliageStart);
             FlushWalkCounters();

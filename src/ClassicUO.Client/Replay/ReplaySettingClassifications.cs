@@ -115,7 +115,7 @@ internal static class ReplaySettingClassifications
             ["pick_drawn_order"] = new(nameof(Settings.PickDrawnOrder), true, "Game/Scenes/PickDrawnOrder.cs:99: Changes which object under the cursor is selected (hover, click and target)."),
             ["step_drain"] = new(nameof(Settings.StepDrain), true, "Game/Ecs/StepDrain.cs:82: Changes mobile step duration, backlog and position interpolation state."),
             ["step_pace_slow"] = new(nameof(Settings.StepPaceSlow), true, "Game/Ecs/StepDrain.cs:86: Changes slow mobile step duration and walk frame timing."),
-            ["cot_gradient_mesh_outside"] = new(nameof(Settings.CotGradientMeshOutside), true, "Game/Scenes/GameSceneDrawingSorting.cs:1136: Changes which meshed statics enter the transparent list and the chunk-mesh visible set."),
+            ["cot_gradient_mesh_outside"] = new(nameof(Settings.CotGradientMeshOutside), true, "Game/Scenes/GameSceneDrawingSorting.cs:67 (read per frame), :1160 (routing): Changes which meshed statics enter the transparent list and the chunk-mesh visible set."),
             ["mobile_reentry_step"] = new(nameof(Settings.MobileReentryStep), true, "Game/Ecs/ReentryStep.cs:35: Changes the creation position and step queue of a mobile that returns to range."),
             ["span_reader"] = new(nameof(Settings.SpanReader), true, "Network/SpanBuffers.cs:40: Changes semantic packet decode path/error handling before world state."),
             ["net_ring"] = new(nameof(Settings.NetRing), true, "Network/NetRings.cs:29: Changes packet framing, receive/send scheduling and disconnect policy."),

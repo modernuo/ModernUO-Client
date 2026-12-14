@@ -55,6 +55,25 @@ namespace ClassicUO.Game.Scenes
         // cot_gradient_mesh_outside (Legacy only): meshed pieces outside the Gradient circle keep the chunk mesh
         private bool _cotMeshOutside;
 
+        // The frame's circle of transparency inputs, read once before the walk.
+        private void BeginCotFrame()
+        {
+            if (ProfileManager.CurrentProfile.UseCircleOfTransparency)
+            {
+                float r = ProfileManager.CurrentProfile.CircleOfTransparencyRadius;
+                _cotRadiusSq = r * r;
+                _cotPlayerScreenPos = _world.Player.GetScreenPosition();
+                _cotGradientMode = ProfileManager.CurrentProfile.CircleOfTransparencyType == 1;
+                _cotMeshOutside = _cotGradientMode && _gpuWorld == null && Settings.GlobalSettings.CotGradientMeshOutside;
+            }
+            else
+            {
+                _cotRadiusSq = 0;
+                _cotGradientMode = false;
+                _cotMeshOutside = false;
+            }
+        }
+
         private readonly RenderLists _renderLists = new();
         // bumped on every camera move (UpdateDrawPosition); a walked object whose GameObject.ScreenPositionGen equals it
         // was positioned with the current offset
@@ -547,9 +566,11 @@ namespace ClassicUO.Game.Scenes
             }
 #endif
 
-            // If in chunk mesh, mark visible instead of adding to render list
+            // If in chunk mesh, mark visible instead of adding to render list. Unreachable for meshed objects: the walk's
+            // InChunkMesh fast path handles them all (cot_gradient_mesh_outside is applied there only).
             if (obj.InChunkMesh && obj.MeshSpriteIndex >= 0)
             {
+                System.Diagnostics.Debug.Assert(false, "meshed object in ProcessStaticLikeTail");
                 bool cot = ProfileManager.CurrentProfile.UseCircleOfTransparency
                     && obj.TransparentTest(_world.Player.Z + 5);
 
@@ -1140,7 +1161,7 @@ namespace ClassicUO.Game.Scenes
                     {
                         byte gradientAlpha = GetGradientCotAlpha(obj);
 #if CUO_DEVTOOLS
-                        CotMeshOutsideCheck.Route(this, obj, gradientAlpha, _cotMeshOutside && gradientAlpha == 0xFF);
+                        CotMeshOutsideCheck.Route(this, obj);
 #endif
                         obj.AlphaHue = gradientAlpha;
                         if (!_cotMeshOutside || gradientAlpha != 0xFF)
@@ -1169,9 +1190,6 @@ namespace ClassicUO.Game.Scenes
                         FramePhase bucket = detail ? DetailEnter(FramePhase.WalkOverride) : default;
                         mesh.Statics.SetVisible(obj.MeshSpriteIndex, obj.AlphaHue, meshCircle);
                         ApplyMeshHue(obj, mesh.Statics);
-#if CUO_DEVTOOLS
-                        CotMeshOutsideCheck.Meshed(this, obj, mesh.Statics, meshCircle != meshCot);
-#endif
 
                         if (detail)
                         {

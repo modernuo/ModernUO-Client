@@ -32,8 +32,8 @@ public class CotMeshOutsideTests
     private sealed class Grid : IDisposable
     {
         // 5 x 5 chunks of 8 x 8 tiles, one wall (height 20, Z 0) per tile; the player stands on the middle tile at Z 0
-        private const int CHUNKS = 5, ORIGIN = 800;
-        private readonly Network.Packets.GameSeam _seam = new();
+        private const int CHUNKS = 5, ORIGIN = 16;
+        public readonly Network.Packets.GameSeam Seam = new();
         private readonly Profile _profile = ProfileManager.CurrentProfile;
         private readonly (bool use, int type, int radius) _previous;
         private readonly bool _previousSwitch = Settings.GlobalSettings.CotGradientMeshOutside;
@@ -46,7 +46,7 @@ public class CotMeshOutsideTests
         private uint _frame = 100;
         private Point _offset;
 
-        public Grid(int radius, bool on)
+        public Grid(int radius, bool on, TileFlag flags = TileFlag.None)
         {
             _previous = (_profile.UseCircleOfTransparency, _profile.CircleOfTransparencyType, _profile.CircleOfTransparencyRadius);
             _profile.UseCircleOfTransparency = true;
@@ -56,12 +56,16 @@ public class CotMeshOutsideTests
             var world = new World(); world.CreatePlayer(1);
             int centre = ORIGIN + CHUNKS * 4;
             world.Player.X = (ushort)centre; world.Player.Y = (ushort)centre; world.Player.Z = 0;
-            _seam.Game.UO.FileManager.TileData.StaticData[1] = new StaticTiles { Height = 20 };
+            Seam.Game.UO.FileManager.TileData.StaticData[1] = new StaticTiles { Height = 20, Flags = flags };
             var previousTiles = Chunk.StaticTileData;
+            // a map holding the grid's chunks: the checker finds a piece's chunk through it (Map.PeekChunk)
+            var map = new Map(world, 0, 8, 8);
+            typeof(World).GetField("<Map>k__BackingField", Fields)!.SetValue(world, map);
+            var slots = (Chunk[])typeof(Map).GetField("_terrainChunks", Fields)!.GetValue(map)!;
 
             try
             {
-                Chunk.StaticTileData = _seam.Game.UO.FileManager.TileData.StaticData;
+                Chunk.StaticTileData = Seam.Game.UO.FileManager.TileData.StaticData;
 
                 for (int cx = 0; cx < CHUNKS; cx++)
                 for (int cy = 0; cy < CHUNKS; cy++)
@@ -75,6 +79,7 @@ public class CotMeshOutsideTests
                         v.Hue0.Z = v.Hue1.Z = v.Hue2.Z = v.Hue3.Z = 1f;
                     }
                     Chunks.Add(chunk);
+                    slots[((ORIGIN >> 3) + cx) * 8 + (ORIGIN >> 3) + cy] = chunk;
 
                     for (int t = 0; t < 64; t++)
                     {
@@ -99,9 +104,10 @@ public class CotMeshOutsideTests
             Set("_alphaChanged", false);
             Set("_meshHueEpoch", new MeshHueEpoch());
             Set("_renderLists", _lists);
-            Set("_cotGradientMode", true);
-            Set("_cotRadiusSq", (float)(radius * radius));
-            Set("_cotMeshOutside", on);
+            // the production derivation of the frame's CoT inputs (Legacy: no _gpuWorld)
+            typeof(GameScene).GetMethod("BeginCotFrame", Fields)!.Invoke(Scene, null);
+            Assert.True((bool)typeof(GameScene).GetField("_cotGradientMode", Fields)!.GetValue(Scene)!);
+            Assert.Equal(on, (bool)typeof(GameScene).GetField("_cotMeshOutside", Fields)!.GetValue(Scene)!);
             typeof(GameScene).GetMethod("BeginMeshHueFrame", Fields)!.Invoke(Scene, null);
             _walk = typeof(GameScene).GetMethod("AddTileToRenderListCore", Fields)!.MakeGenericMethod(typeof(NormalTraversal))
                 .CreateDelegate<Walk>();
@@ -143,6 +149,9 @@ public class CotMeshOutsideTests
             {
                 _walk(Scene, Statics[c * 64 + t], false, 150, Chunks[c], false, false, false, false);
             }
+#if CUO_DEVTOOLS
+            GameScene.CotMeshOutsideCheck.EndFill(Scene);
+#endif
 
             int meshed = 0;
 
@@ -167,6 +176,25 @@ public class CotMeshOutsideTests
             }
         }
 
+        public List<GameObject> Transparent => (List<GameObject>)_transparent.GetValue(_lists)!;
+
+        public int ChunkOf(Static st) => Statics.IndexOf(st) / 64;
+
+        // one piece's tile walk, as the frame does it, returning the walk's pick tests for it
+        public int PickTests(Static st)
+        {
+            var tests = typeof(GameScene).GetField("_walkPickTests", BindingFlags.Static | BindingFlags.NonPublic)!;
+            Set("_drawFrame", ++_frame);
+            _lists.Clear();
+            Chunks[ChunkOf(st)].Mesh.Statics.ResetVisibility();
+            int before = (int)tests.GetValue(null)!;
+            _walk(Scene, st, false, 150, Chunks[ChunkOf(st)], false, false, false, false);
+            return (int)tests.GetValue(null)! - before;
+        }
+
+        // a piece outside every tested radius
+        public Static Outer => Statics.Find(s => s.RealScreenPosition.X == 0 && s.RealScreenPosition.Y == 7 * 44)!;
+
         public ulong VisibleMask(int chunk) => ((ulong[])typeof(MeshLayer).GetField("_visBits", Fields)!
             .GetValue(Chunks[chunk].Mesh.Statics)!)[0];
 
@@ -190,7 +218,7 @@ public class CotMeshOutsideTests
         {
             (_profile.UseCircleOfTransparency, _profile.CircleOfTransparencyType, _profile.CircleOfTransparencyRadius) = _previous;
             Settings.GlobalSettings.CotGradientMeshOutside = _previousSwitch;
-            _seam.Dispose();
+            Seam.Dispose();
         }
     }
 
@@ -294,19 +322,21 @@ public class CotMeshOutsideTests
             Assert.True(GameScene.CotMeshOutsideCheck.Mismatches == 0, lines.Count > 0 ? lines[0] : "");
             Assert.True(GameScene.CotMeshOutsideCheck.Routes > 0);
             Assert.True(GameScene.CotMeshOutsideCheck.Outside > 0);
-            Assert.Equal(on ? GameScene.CotMeshOutsideCheck.Outside : 0, GameScene.CotMeshOutsideCheck.Moved);
             Assert.Empty(lines);
 
-            // a wall inside the circle reported as kept on the mesh, and a kept wall left translucent, are both mismatches
-            var inner = grid.Statics.Find(s => s.RealScreenPosition.X == 0 && s.RealScreenPosition.Y == 44)
-                        ?? grid.Statics.Find(s => Math.Abs(s.RealScreenPosition.X) < 50 && Math.Abs(s.RealScreenPosition.Y) < 50)!;
-            GameScene.CotMeshOutsideCheck.Route(grid.Scene, inner, 0xFF, true);
-            inner.AlphaHue = 0xFF;
-            grid.Chunks[0].Mesh.Statics.Vertices[inner.MeshSpriteIndex].Hue0.Z = 1.5f;
-            GameScene.CotMeshOutsideCheck.Meshed(grid.Scene, inner, grid.Chunks[0].Mesh.Statics, true);
-            Assert.Equal(2, GameScene.CotMeshOutsideCheck.Mismatches);
-            Assert.Equal(2, lines.Count);
-            Assert.All(lines, l => Assert.Contains($"switch {on}", l));
+            Assert.Equal(on ? GameScene.CotMeshOutsideCheck.Outside - GameScene.CotMeshOutsideCheck.Culled : 0, GameScene.CotMeshOutsideCheck.Kept);
+            // the grid has one wall per tile: no equal-depth neighbours drawn this frame
+            Assert.Equal(0, GameScene.CotMeshOutsideCheck.TieNeighbours);
+
+            // an inside wall kept on the mesh (an observable result the old path never produced) is a mismatch
+            var inner = grid.Statics.Find(s => s.RealScreenPosition.X == 0 && s.RealScreenPosition.Y == 0)!;
+            var layer = grid.Chunks[grid.ChunkOf(inner)].Mesh.Statics;
+            GameScene.CotMeshOutsideCheck.Route(grid.Scene, inner);
+            layer.SetVisible(inner.MeshSpriteIndex, 0xFF);
+            GameScene.CotMeshOutsideCheck.EndFill(grid.Scene);
+            Assert.Equal(1, GameScene.CotMeshOutsideCheck.Mismatches);
+            Assert.Single(lines);
+            Assert.Contains($"switch {on}", lines[0]);
         }
         finally
         {
@@ -316,6 +346,140 @@ public class CotMeshOutsideTests
         }
     }
 #endif
+
+#if CUO_DEVTOOLS
+    [Fact]
+    public void CheckerCountsEqualDepthNeighboursOfKeptPieces()
+    {
+        var lines = new List<string>();
+        bool previous = GameScene.CotMeshOutsideCheck.On;
+        GameScene.CotMeshOutsideCheck.Reset();
+        GameScene.CotMeshOutsideCheck.Sink = lines.Add;
+        GameScene.CotMeshOutsideCheck.On = true;
+
+        try
+        {
+            using var grid = new Grid(100, true);
+            var outer = grid.Outer;
+            grid.Frame();
+            GameScene.CotMeshOutsideCheck.Reset();
+            // a second wall on the kept wall's tile at the same Z, drawn this frame from the CPU list: the same depth key
+            var world = (World)typeof(GameScene).GetField("_world", Fields)!.GetValue(grid.Scene)!;
+            var twin = Static.Create(world, 1, 0, 0);
+            twin.X = outer.X; twin.Y = outer.Y; twin.Z = outer.Z;
+            var previousTiles = Chunk.StaticTileData;
+            try
+            {
+                Chunk.StaticTileData = grid.Seam.Game.UO.FileManager.TileData.StaticData;
+                grid.Chunks[grid.ChunkOf(outer)].AddGameObject(twin, outer.X & 7, outer.Y & 7);
+            }
+            finally { Chunk.StaticTileData = previousTiles; }
+            twin.DrawnFrame = (uint)typeof(GameScene).GetField("_drawFrame", Fields)!.GetValue(grid.Scene)!;
+            GameScene.CotMeshOutsideCheck.Route(grid.Scene, outer);
+            GameScene.CotMeshOutsideCheck.EndFill(grid.Scene);
+            Assert.Equal(0, GameScene.CotMeshOutsideCheck.Mismatches);
+            Assert.Equal(1, GameScene.CotMeshOutsideCheck.TieNeighbours);
+            Assert.Equal(1, GameScene.CotMeshOutsideCheck.TieOther);
+            Assert.Contains(lines, l => l.Contains("tie risk"));
+        }
+        finally
+        {
+            GameScene.CotMeshOutsideCheck.On = previous;
+            GameScene.CotMeshOutsideCheck.Sink = null;
+            GameScene.CotMeshOutsideCheck.Reset();
+        }
+    }
+#endif
+
+    // tiledata Translucent walls: CalculateAlpha steps them toward 178, then Gradient sets 255 outside the circle; the old path
+    // queued them at 255, the switch draws them from the mesh at vertex alpha 1
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TranslucentOutsidePiecesDrawOpaqueInBothStates(bool on)
+    {
+        var step = typeof(GameScene).GetField("_alphaStepSize", BindingFlags.Static | BindingFlags.NonPublic)!;
+        var snap = typeof(GameScene).GetField("_snapAlphas", BindingFlags.Static | BindingFlags.NonPublic)!;
+        object oldStep = step.GetValue(null)!, oldSnap = snap.GetValue(null)!;
+
+        try
+        {
+            step.SetValue(null, 25); snap.SetValue(null, false);
+            using var grid = new Grid(100, on, TileFlag.Translucent);
+            grid.Set("_alphaChanged", true);
+            grid.Frame();
+            var outer = grid.Outer;
+            var layer = grid.Chunks[grid.ChunkOf(outer)].Mesh.Statics;
+            Assert.Equal(0xFF, outer.AlphaHue);
+            Assert.Equal(on, layer.IsVisible(outer.MeshSpriteIndex));
+            Assert.Equal(!on, grid.Transparent.Contains(outer));
+            Assert.Equal(1f, layer.Vertices[outer.MeshSpriteIndex].Hue0.Z);
+        }
+        finally { step.SetValue(null, oldStep); snap.SetValue(null, oldSnap); }
+    }
+
+    // Picking of an outside piece: the transparent list's gate (Z at most the max ground Z, mouse outside the circle) holds
+    // in both switch states.
+    [Theory]
+    [InlineData(false, true, false, 1)]
+    [InlineData(true, true, false, 1)]
+    [InlineData(false, false, false, 0)]
+    [InlineData(true, false, false, 0)]
+    [InlineData(false, true, true, 0)]
+    [InlineData(true, true, true, 0)]
+    public void OutsidePiecePickingKeepsTheOldGate(bool on, bool underGroundZ, bool mouseInCircle, int expected)
+    {
+        var pickSkip = typeof(GameScene).Assembly.GetType("ClassicUO.Game.Scenes.PickSkip")!.GetField("Off")!;
+        object oldSkip = pickSkip.GetValue(null)!;
+        var oldMouse = SelectedObject.TranslatedMousePositionByViewport;
+
+        try
+        {
+            pickSkip.SetValue(null, false);
+            using var grid = new Grid(100, on);
+            grid.Set("_maxGroundZ", underGroundZ ? (sbyte)127 : (sbyte)-1);
+            SelectedObject.TranslatedMousePositionByViewport = mouseInCircle ? new Point(0, -44) : new Point(3000, 3000);
+            Assert.Equal(expected, grid.PickTests(grid.Outer));
+        }
+        finally
+        {
+            pickSkip.SetValue(null, oldSkip);
+            SelectedObject.TranslatedMousePositionByViewport = oldMouse;
+        }
+    }
+
+    // The frame's derivation: only Legacy (no _gpuWorld) with Gradient CoT and the setting on keeps outside pieces on the mesh.
+    [Theory]
+    [InlineData(true, 1, false, true, true)]
+    [InlineData(true, 1, true, true, false)]
+    [InlineData(true, 1, false, false, false)]
+    [InlineData(true, 0, false, true, false)]
+    [InlineData(false, 1, false, true, false)]
+    public void FrameFlagFollowsRendererModeAndSetting(bool circle, int type, bool gpu, bool setting, bool expected)
+    {
+        using var seam = new Network.Packets.GameSeam();
+        var profile = ProfileManager.CurrentProfile;
+        var old = (profile.UseCircleOfTransparency, profile.CircleOfTransparencyType);
+        bool previous = Settings.GlobalSettings.CotGradientMeshOutside;
+
+        try
+        {
+            profile.UseCircleOfTransparency = circle;
+            profile.CircleOfTransparencyType = type;
+            Settings.GlobalSettings.CotGradientMeshOutside = setting;
+            var world = new World(); world.CreatePlayer(1);
+            var scene = (GameScene)RuntimeHelpers.GetUninitializedObject(typeof(GameScene));
+            typeof(GameScene).GetField("_world", Fields)!.SetValue(scene, world);
+            if (gpu) typeof(GameScene).GetField("_gpuWorld", Fields)!.SetValue(scene, RuntimeHelpers.GetUninitializedObject(typeof(GpuWorldRenderer)));
+            typeof(GameScene).GetMethod("BeginCotFrame", Fields)!.Invoke(scene, null);
+            Assert.Equal(expected, (bool)typeof(GameScene).GetField("_cotMeshOutside", Fields)!.GetValue(scene)!);
+        }
+        finally
+        {
+            (profile.UseCircleOfTransparency, profile.CircleOfTransparencyType) = old;
+            Settings.GlobalSettings.CotGradientMeshOutside = previous;
+        }
+    }
 
     // Suspect 1 (Gpu): CPU Gradient turns the baked-object skip off (a full walk every frame); cot_gradient_shader keeps it.
     [Theory]

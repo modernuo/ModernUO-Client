@@ -2278,9 +2278,13 @@ namespace ClassicUO
                     {
                         string[] cotArgs = _plan[_planIndex].Split(':');
                         cotProfile.UseCircleOfTransparency = cotArgs[1] == "on";
-                        if (cotArgs.Length > 2) cotProfile.CircleOfTransparencyType = cotArgs[2] == "gradient" ? 1 : 0;
+                        if (cotArgs.Length > 2)
+                        {
+                            if (cotArgs[2] is "full" or "gradient") cotProfile.CircleOfTransparencyType = cotArgs[2] == "gradient" ? 1 : 0;
+                            else Log.Warn($"[bench] {_plan[_planIndex]}: unknown circle of transparency type '{cotArgs[2]}' (full|gradient); type kept");
+                        }
                         if (cotArgs.Length > 3 && int.TryParse(cotArgs[3], out int cotRadius))
-                            cotProfile.CircleOfTransparencyRadius = Math.Clamp(cotRadius, 0, Constants.MAX_CIRCLE_OF_TRANSPARENCY_RADIUS);
+                            cotProfile.CircleOfTransparencyRadius = Math.Clamp(cotRadius, Constants.MIN_CIRCLE_OF_TRANSPARENCY_RADIUS, Constants.MAX_CIRCLE_OF_TRANSPARENCY_RADIUS);
                         Log.Info($"[bench] circle of transparency {cotProfile.UseCircleOfTransparency} (type {cotProfile.CircleOfTransparencyType}, radius {cotProfile.CircleOfTransparencyRadius})");
                         _planIndex++;
                         _stepAt = now + sec;
