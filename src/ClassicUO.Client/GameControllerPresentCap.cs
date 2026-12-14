@@ -131,7 +131,7 @@ namespace ClassicUO
         // worker decode (art, texmap, gump; animation directions on the Legacy world) is still pending at its end (Legacy draws
         // those as nothing). On the Gpu world the Legacy directions decoding are frame counts and picking masks, never drawn
         // (its mobiles wait on anim pages, CauseAnimPages): counted, they made every body change incomplete until drained,
-        // and the directions the upload budget deferred sent no completion (bench-000973: 80 fallbacks in the bodies step).
+        // and the directions the upload budget deferred sent no completion (a bodies step then fell back to waiting out its timeout).
         private void EndAssetFrame()
         {
             int pending = (UO.Arts?.PendingDecodes ?? 0) + (UO.Texmaps?.PendingDecodes ?? 0) + (UO.Gumps?.PendingDecodes ?? 0);
@@ -174,7 +174,7 @@ namespace ClassicUO
         private double DisplayIntervalMs => PresentPeriod * 1000.0 / Stopwatch.Frequency;
 
         // The rate limit runs from the last draw start (or its deadline: LoopTiming.PresentAnchor), not the present end: anchored on
-        // the present, every frame would add its own draw time to the interval (busy GPU frames fell to ~50/s in bench-000791).
+        // the present, every frame would add its own draw time to the interval (busy GPU frames fell to ~50/s when measured).
         private double MsSinceLastPresent(long now)
             => _lastDrawTs == 0 ? double.PositiveInfinity : (now - _lastDrawTs) * 1000.0 / Stopwatch.Frequency;
 

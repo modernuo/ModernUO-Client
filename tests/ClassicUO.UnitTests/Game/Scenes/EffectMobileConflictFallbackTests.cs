@@ -22,7 +22,7 @@ public class EffectMobileConflictFallbackTests
     [InlineData(true)]
     public void CapturedBatchNextPairFallsBackToNextMobileWithoutSplitting(bool gpu)
     {
-        // bench-001650, 01:55:28, lines 2078/2080: all logged strips, including misses.
+        // Logged strips from a recorded run: all of them, including misses.
         // Rectangles were not logged; preserve overlap flags. Draw anchors are relative tile
         // projections from the logged effect (1226,1727,0); attachment explicitly pins preference.
         EffectOrderPiece[] pieces =

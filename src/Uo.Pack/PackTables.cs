@@ -5,7 +5,7 @@ using System.Text;
 namespace Uo.Pack;
 
 // Format 1.0 completeness tables: the data ClassicUO still read from MUL/UOP besides pages and regions. See "Tile data" and
-// "Game data tables" in docs/modern-client/pack-format.md.
+// "Game data tables" in docs/dev/pack-format.md.
 
 public static class TableConst
 {

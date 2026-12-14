@@ -1,5 +1,5 @@
-# Direct writes to world-state (A) fields allowed per file, counted by WriteSiteBudgetTests (regex scanner, see
-# docs/modern-client/ecs-state-census.md, "Scanner limits"). Format: <file>|<field>|<count>. The count may only go down;
+# Direct writes to world-state (A) fields allowed per file, counted by WriteSiteBudgetTests (regex scanner,
+# approximate in both directions). Format: <file>|<field>|<count>. The count may only go down;
 # regenerate with CUO_WRITE_BUDGET_REGEN=1 dotnet test --filter WriteSiteBudgetTests after removing writes.
 src/ClassicUO.Client/DevBench.cs|X|1
 src/ClassicUO.Client/DevBench.cs|Y|1

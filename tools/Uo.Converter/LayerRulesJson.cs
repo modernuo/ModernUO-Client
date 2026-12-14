@@ -9,7 +9,7 @@ namespace Uo.Converter;
 public sealed class LayerRulesJsonException(string message) : Exception(message);
 
 /// <summary>
-/// T3b: the layering rules as text (docs/modern-client/layer-rules.md): <c>--layer-rules rules.json</c> writes
+/// T3b: the layering rules as text (docs/dev/layer-rules.md): <c>--layer-rules rules.json</c> writes
 /// layerrules.bin from it, <c>--export-layer-rules rules.json</c> writes the built-in rules (<see cref="LayerRulesDefault"/>)
 /// so a shard starts from today's rules. The JSON maps one to one onto the binary file: rules, their conditions and ranges
 /// keep their order, so the default round-trips byte for byte. Names for layers, kinds, ops, flags and body groups; numbers

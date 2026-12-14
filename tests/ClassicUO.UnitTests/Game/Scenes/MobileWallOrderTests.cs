@@ -290,7 +290,7 @@ namespace ClassicUO.UnitTests.Game.Scenes
         public void WallLineThroughTheMobilesTileIsNotInFront()
         {
             // the mobile in a doorway of a wall line along x (pieces 0x0034, left-half art, faces on Y = y + 1): the pieces on
-            // (1, 0) and (2, 0) continue the line past its own tile's front edge (Felucca 1448 1653, bench-001056 door_on)
+            // (1, 0) and (2, 0) continue the line past its own tile's front edge (Felucca 1448 1653, seen at a door)
             var map = Studio(false, false, false);
             Add(map, South, MX + 1, MY, Z);
             Add(map, South, MX + 2, MY, Z);

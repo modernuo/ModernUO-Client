@@ -23,7 +23,7 @@ public sealed record BodyExtra(int Id, int FileIndex, ushort Graphic, sbyte? Mou
 
 /// <summary>
 /// The shard admin's body import choices (bodies.json, --body-choices). The pack holds exactly the body set these
-/// choices resolve to; the client does no body remapping at run time. See docs/modern-client/bodies.md.
+/// choices resolve to; the client does no body remapping at run time. See docs/dev/bodies.md.
 /// </summary>
 public sealed partial class BodyChoices
 {
@@ -280,8 +280,7 @@ public sealed class BodyPlan
 
     /// <summary>
     /// 7.x Bodyconv.def turns these three back with all -1 lines ("reverts the Daemon back to the original style"), yet
-    /// the OSI client still draws the anim2 art unless old animations are forced (owner, 2026-10-31; survey
-    /// cuo-poc-state/surveys/bodies.md §6). They are remodels with their original column-1 targets.
+    /// the OSI client still draws the anim2 art unless old animations are forced (owner, 2026-10-31). They are remodels with their original column-1 targets.
     /// </summary>
     public static readonly IReadOnlyDictionary<int, ushort> RevertedLbrRemodels = new Dictionary<int, ushort> { [9] = 7, [26] = 24, [28] = 5 };
 

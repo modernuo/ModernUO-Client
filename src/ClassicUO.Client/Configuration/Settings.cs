@@ -191,7 +191,7 @@ namespace ClassicUO.Configuration
         // vsync-poc: with vsync on (fps 0, window active, event loop) the display-rate schedule and present on change run as
         // for vsync off: unchanged frames skip Draw and Present and the loop waits for the next change instead of blocking in
         // Present every vblank. Off: vsync draws every tick. CUO_VSYNC_PRESENT_CHECK logs the presents it skips. Default on after
-        // quiet-1119 (bench-000921/922: quiet idle CPU 55-90 -> 9-19 ms/s, ping RTT p50 5.9 -> 0.12 ms, both renderers).
+        // a quiet-machine timing pass (quiet idle CPU 55-90 -> 9-19 ms/s, ping RTT p50 5.9 -> 0.12 ms, both renderers).
         [JsonPropertyName("vsync_present_on_change")] public bool VsyncPresentOnChange { get; set; } = true;
 
         // motion_above_display_rate: with present on change and a present that does not wait for the vblank (vsync off, or
@@ -204,8 +204,7 @@ namespace ClassicUO.Configuration
 
         // vsync-mailbox: vsync on presents in mailbox mode where FNA3D's SDL_GPU driver and the window support it (no tearing,
         // no queued frames; Present does not block), else in normal vsync. In mailbox mode the display-rate schedule and present
-        // on change run as for vsync off. The Options menu shows the mode in force. Was default on after quiet-1119 (bench-000919/920:
-        // idle CPU 68-90 -> 9-22 ms/s, walking 70-84 -> 25-37, ping RTT p50 5.9-7.5 -> 0.12 ms, both renderers).
+        // on change run as for vsync off. The Options menu shows the mode in force. Was default on after a quiet-machine timing pass (idle CPU 68-90 -> 9-22 ms/s, walking 70-84 -> 25-37, ping RTT p50 5.9-7.5 -> 0.12 ms, both renderers).
         // Default off since 2026-11-22 (owner): mailbox at the display rate judders as presents drift against scanout (bg/frame-pacing
         // simulation); FIFO with present on change and the deadline fix measured similar idle CPU. Mailbox stays opt-in.
         [JsonPropertyName("vsync_mailbox")] public bool VsyncMailbox { get; set; } = false;
@@ -219,7 +218,7 @@ namespace ClassicUO.Configuration
         // driver waits, the ping; input held, a macro, pending decodes and OPL requests keep the cadence above) and, when none
         // of it polls, waits until the next known deadline, at most event_loop_idle_max_wait_ms, instead of at most
         // event_loop_max_wait_ms. Out of game the cadence above stays. CUO_LOOP_IDLE_CHECK reports deadlines served late. Off:
-        // unchanged. Default on after quiet-1119 (bench-000923/924: quiet idle loops/s 63 -> 7, CPU about halved on Gpu; ping
+        // unchanged. Default on after a quiet-machine timing pass (quiet idle loops/s 63 -> 7, CPU about halved on Gpu; ping
         // unchanged within ~20 us; busy and walking unchanged).
         [JsonPropertyName("event_loop_idle_wait")] public bool EventLoopIdleWait { get; set; } = true;
 

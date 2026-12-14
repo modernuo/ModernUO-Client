@@ -19,7 +19,7 @@ using FrozenGumps = frozen::ClassicUO.Assets.GumpsLoader;
 
 namespace ClassicUO.UnitTests.Assets
 {
-    // Gumps in the pack (pack-format.md "Gumps", poc-log "Gumps in the pack"): the client's GumpsLoader must give exactly
+    // Gumps in the pack (docs/dev/pack-format.md, "Gumps"): the client's GumpsLoader must give exactly
     // what the frozen MUL/UOP GumpsLoader (tools/ClassicUO.Assets.Mul) gives, for every gump id: presence, size, RGBA
     // pixels, the gump.def hue.
     //

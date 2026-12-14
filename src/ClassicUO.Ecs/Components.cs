@@ -503,7 +503,7 @@ namespace ClassicUO.Ecs
         /// <summary>
         /// evloop-4 (visual-due tracking): the frame count of the action the last advance stepped (0 = not known: no
         /// advance since the action was set). <see cref="FrameCount"/> holds it only for a server action; a normal action's
-        /// frames cycle with FrameCount 0, so the next frame was not scheduled (a mismatch found in bench-000827).
+        /// frames cycle with FrameCount 0, so the next frame was not scheduled (found by a mismatch check).
         /// Read only by <see cref="MobileClockRules.NextVisualTick"/>.
         /// </summary>
         public byte ActionFrames;
@@ -795,7 +795,7 @@ namespace ClassicUO.Ecs
 
         /// <summary>
         /// Every component and tag type the schema registers (tests: each IComponent/ITag type of this assembly must be here;
-        /// an unregistered one throws "IComponent type not found" at its first use in a client, bench-000095).
+        /// an unregistered one throws "IComponent type not found" at its first use in a client, which crashed every client at login once).
         /// </summary>
         public static IReadOnlyList<Type> RegisteredTypes
         {

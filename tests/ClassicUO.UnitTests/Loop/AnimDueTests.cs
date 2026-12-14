@@ -154,7 +154,7 @@ namespace ClassicUO.UnitTests.Loop
         public void A_Normal_Action_Keeps_Its_Frame_Count_For_The_Due_Time()
         {
             // a normal action's frames cycle with FrameCount 0 (only a server action stores it); the advance records the
-            // action's frame count so the next frame is scheduled (bench-000827: a standing mobile's frames were missed)
+            // action's frame count so the next frame is scheduled (a standing mobile's frames were missed)
             var t = new AnimationTimer { Group = 4, ExecuteAnimation = true };
             ClassicUO.Game.AnimationTiming.Advance(ref t, 6, out _);
             t.FrameCount.Should().Be(0);

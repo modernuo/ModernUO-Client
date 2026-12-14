@@ -487,7 +487,7 @@ namespace ClassicUO.UnitTests.Assets
             Client(Dir("empty2"), null).HasPackSounds.Should().BeFalse();
         }
 
-        // ------------------------------------------------------------------ what reaches FNA (bench-000049)
+        // ------------------------------------------------------------------ what reaches FNA
 
         // UOSound's buffer as Sound.Play hands it to DynamicSoundEffectInstance.SubmitBuffer(array, offset, count).
         private sealed class Probe : UOSound
@@ -502,7 +502,7 @@ namespace ClassicUO.UnitTests.Assets
         [Fact]
         public void A_Real_Shaped_Record_Reaches_FNA_As_Exactly_Its_Pcm()
         {
-            // bench-000049's crash: sound 299 "feet12a.wav" (an 11-byte name, so PCM + name is odd), 17,980 bytes of PCM.
+            // A past crash: sound 299 "feet12a.wav" (an 11-byte name, so PCM + name is odd), 17,980 bytes of PCM.
             // The client handed FNA the record's whole array (PCM then name) with count = PCM; FNA checks the array's
             // length against the block alignment and threw.
             string uo = Dir("uo");

@@ -16,7 +16,7 @@ using Xunit;
 
 namespace ClassicUO.UnitTests.Assets
 {
-    // Fixes from the Codex audit of the tiledata single-source change (poc-log "Tile data single source", Codex audit).
+    // Fixes from the Codex audit of the tiledata single-source change.
     public class TileDataAuditTests
     {
         // ---- P1: untrusted name references cannot make the reader decode huge strings
@@ -137,7 +137,7 @@ namespace ClassicUO.UnitTests.Assets
 
             string repo = ClassicUO.UnitTests.Ecs.WriteSiteScanner.FindRepoRoot();
             string obj = Path.DirectorySeparatorChar + "obj" + Path.DirectorySeparatorChar;
-            // research/Uo.Client is only on poc/modern-client (the clean branch leaves research/ out)
+            // the prototype client folder is not part of every checkout
             var hits = new[] { Path.Combine(repo, "src"), Path.Combine(repo, "research", "Uo.Client") }
                 .Where(Directory.Exists)
                 .SelectMany(d => Directory.GetFiles(d, "*.cs", SearchOption.AllDirectories))
@@ -245,7 +245,7 @@ namespace ClassicUO.UnitTests.Assets
 
             // RenderExtract uses it for every ground item
             string repo = ClassicUO.UnitTests.Ecs.WriteSiteScanner.FindRepoRoot();
-            // RenderExtract is the prototype's (research/Uo.Client, only on poc/modern-client)
+            // RenderExtract is the prototype's (not part of every checkout)
             string extract = Path.Combine(repo, "research", "Uo.Client", "RenderExtract.cs");
             if (File.Exists(extract))
             {

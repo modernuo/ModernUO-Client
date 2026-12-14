@@ -15,7 +15,7 @@ using Xunit;
 
 namespace ClassicUO.UnitTests.Assets
 {
-    // The text-in-pack audit (poc-log "Text in the pack: audit fixes, overrides, block-compressed cliloc"): records the
+    // The text-in-pack audit: records the
     // pack accepts must render, invalid store topology and oversized files are refused before allocation, a pack without
     // its text or gump files is refused, a corrupt pack language serves nothing, reloads publish only complete states, the
     // cliloc overrides, and the retired block-compressed layout is rejected. All synthetic: no client data needed.

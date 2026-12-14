@@ -125,7 +125,7 @@ for (int i = 0; i < args.Length; i++)
 uoPath = Path.GetFullPath(uoPath);
 
 // Read-only reports (--gump-report, --audio-report) load the client files, print and return before anything is created,
-// cleared or written: no debug folder, no ClearPreviousOutput, no body plan (docs/modern-client/bodies.md, entry paths).
+// cleared or written: no debug folder, no ClearPreviousOutput, no body plan (docs/dev/bodies.md, entry paths).
 bool readOnlyReport = gumpReport || audioReport != null;
 if (outDir.Length == 0)
 {
@@ -194,7 +194,7 @@ catch (InvalidOperationException e)
     return 1;
 }
 
-// bodies.json: the shard's body set, chosen once at import (docs/modern-client/bodies.md). It is read and resolved
+// bodies.json: the shard's body set, chosen once at import (docs/dev/bodies.md). It is read and resolved
 // before any output is cleared or written, so a missing file or a bad choice leaves the previous pack untouched.
 BodyChoices? bodyChoices = null;
 if (convert && bodyChoicesArg != null && (only == null ? anims : only.Contains("anims")))
@@ -232,7 +232,7 @@ try
 catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException)
 { Console.Error.WriteLine(e.Message); return 1; }
 
-// T3b: the layering rules from JSON (docs/modern-client/layer-rules.md), read and checked before anything is cleared or
+// T3b: the layering rules from JSON (docs/dev/layer-rules.md), read and checked before anything is cleared or
 // written, so a typo leaves the previous pack as it was. Also read for --verify-only (verify compares the pack's
 // layerrules.bin with it instead of the built-in rules).
 LayerRules? layerRules = null;

@@ -314,7 +314,7 @@ namespace ClassicUO
             {
                 // present-on-change: every net or input wake (and a failed wait) counts as a change (conservative). A Wake is a
                 // queued send (NetClient.SendQueuedWake): it changes nothing on screen, and counting it drew a frame right after
-                // every ping, so the reply landed during that Draw and waited a whole interval (bench-000791).
+                // every ping, so the reply landed during that Draw and waited a whole interval.
                 _changePending = true;
             }
 
@@ -1068,7 +1068,7 @@ namespace ClassicUO
                     SuppressDraw();
 
                     // the event loop waits in EventLoopWait. The legacy loop spins here on purpose (owner, 2026-11-19): a 1 ms
-                    // sleep raised its ping RTT p50 from 0.14 to 3.0 ms (bench-000905); the CPU fix is the event loop's
+                    // sleep raised its ping RTT p50 from 0.14 to 3.0 ms; the CPU fix is the event loop's
                     // wait on every OS, not a sleep
                 }
             }

@@ -75,7 +75,7 @@ public static class AudioConvert
                 continue;
             }
             // exactly what the client hands to FNA: SoundsLoader.TryGetSound's decode (AudioConst.ReadSound), whose whole
-            // array UOSound submits (FNA's SubmitBuffer checks the array's length, not just the count: bench-000049)
+            // array UOSound submits (FNA's SubmitBuffer checks the array's length, not just the count)
             byte[] pcm = AudioConst.ReadSound(store, rec, out string packName);
             if (AudioConst.SubmitError(pcm, 0, pcm.Length) is { } submit)
             {

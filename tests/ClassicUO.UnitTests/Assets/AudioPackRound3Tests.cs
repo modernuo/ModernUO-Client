@@ -21,7 +21,7 @@ using SoundCache = ClassicUO.Renderer.Sounds.SoundCache;
 
 namespace ClassicUO.UnitTests.Assets
 {
-    // Codex round 3 on the audio pack (poc-log "Audio pack: Codex round 3"): one test per finding, on synthetic data.
+    // Third audit round on the audio pack: one test per finding, on synthetic data.
     public sealed partial class AudioPackTests
     {
         // a pack of the given PCM entries (ids 0..n-1), and a client on it whose Sounds folder is returned

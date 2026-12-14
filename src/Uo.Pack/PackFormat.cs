@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 
 namespace Uo.Pack;
 
-// Binary layouts for pack format 1.0. See docs/modern-client/pack-format.md.
+// Binary layouts for pack format 1.0. See docs/dev/pack-format.md.
 // All structs are blittable and read/written with MemoryMarshal — no per-element parsing.
 
 public static class PackConst
@@ -197,7 +197,7 @@ public static class TileDraw
     public static bool MultiItem(TilePackFlags f) => (f & TilePackFlags.NoDrawAsMulti) == 0;
 }
 
-// ---- v1 animations (anim/anim.bin, anim/animdata.bin). See "v1 animations" in docs/modern-client/pack-format-v0.md.
+// ---- v1 animations (anim/anim.bin, anim/animdata.bin). See "Animations" in docs/dev/pack-format.md.
 
 public static class AnimConst
 {
@@ -369,7 +369,7 @@ public sealed class RenderMetadataDescriptor
     public List<RenderMetadataDependency> Dependencies { get; set; } = new();
 }
 
-/// <summary>Manifest record of the body import choices (docs/modern-client/bodies.md), for diagnostics and --verify-only.</summary>
+/// <summary>Manifest record of the body import choices (docs/dev/bodies.md), for diagnostics and --verify-only.</summary>
 public sealed class BodyChoicesRecord
 {
     /// <summary>The converter's body resolver policy (Uo.Converter.BodyChoices.CurrentPolicy); 0 never appears in a record.</summary>

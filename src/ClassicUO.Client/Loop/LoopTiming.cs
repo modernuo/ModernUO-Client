@@ -257,8 +257,7 @@ namespace ClassicUO.Loop
         /// <summary>
         /// present-on-change: the ping's game-time deadline is a timer of its own. Without it the Update that crosses the
         /// deadline is the one after the longest wait, i.e. the one that draws at the next display interval, so the reply
-        /// arrived during that Draw and was read after Present (busy Legacy ping 2.6 ms against 0.4 ms with the grid,
-        /// bench-000801/000805). Waking at the deadline sends the ping from an Update that does not draw; the reply then ends
+        /// arrived during that Draw and was read after Present (busy Legacy ping 2.6 ms against 0.4 ms with the grid). Waking at the deadline sends the ping from an Update that does not draw; the reply then ends
         /// the wait as a net wake. Infinity when the switch is off, no ping is scheduled, or the deadline had already passed at
         /// the Update start (the scene did not service it, e.g. not in game: waking for it would spin).
         /// </summary>
@@ -274,7 +273,7 @@ namespace ClassicUO.Loop
         /// <summary>
         /// present-on-change: whether a due ping is held until right after the next Present instead of sent now. The ping timer
         /// and the present grid drift slowly against each other, so a ping sent just before a draw had its reply wait out the
-        /// Draw and Present on the single-threaded loop (~40% of pings, in streaks, bench-000843); the spin loop never did,
+        /// Draw and Present on the single-threaded loop (~40% of pings, in streaks); the spin loop never did,
         /// since it sends from the Update right after a present. Held when this iteration draws or the next present is within
         /// <see cref="PingHoldLeadMs"/>, and never longer than <see cref="PingHoldMaxMs"/> past the deadline.
         /// </summary>
