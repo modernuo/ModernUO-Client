@@ -64,6 +64,7 @@ public class LargePoolTypeRegistrationTests(ITestOutputHelper output)
         Assert.Equal(0, pool.Counter(nameof(LargeBufferPool.Dropped)));
         Assert.Equal(0, pool.Counter(nameof(LargeBufferPool.Evicted)));
         Assert.Equal(0, pool.Counter(nameof(LargeBufferPool.OutstandingBytes)));
+        Assert.Equal(0, pool.RefusedTypes);
         Assert.True(pool.RetainedBytes > (long)types.Length * BufferPool.SmallMaxBytes);
         output.WriteLine($"Retained payload for one array per type: {pool.RetainedBytes} bytes");
     }
@@ -72,16 +73,25 @@ public class LargePoolTypeRegistrationTests(ITestOutputHelper output)
     public void Fresh_pool_retains_the_budgeted_element_types_and_drops_the_next()
     {
         using var pool = new IsolatedLargePool();
+        var warnings = new System.Collections.Generic.List<string>();
+        pool.CaptureWarnings(warnings);
         // Test-only wrappers spend registrations only in this isolated assembly: Probe<byte>, Probe<Probe<byte>>, ...
         int budget = LargeBufferPool.MaxTypes;
         Type argument = typeof(byte);
         for (int i = 0; i < budget; i++)
             pool.RoundTrip(argument = typeof(Probe<>).MakeGenericType(argument));
 
+        Assert.Empty(warnings);
+        Assert.Equal(0, pool.RefusedTypes);
         pool.RoundTrip(typeof(Guid), retained: false);
+        pool.RoundTrip(typeof(Guid), retained: false);
+        // one warning naming the refused type, however often it rents
+        Assert.Equal(1, pool.RefusedTypes);
+        Assert.Single(warnings);
+        Assert.Contains(typeof(Guid).FullName!, warnings[0]);
         Assert.Equal(budget, pool.Counter(nameof(LargeBufferPool.Hits)));
-        Assert.Equal(budget + 2, pool.Counter(nameof(LargeBufferPool.Misses)));
-        Assert.Equal(2, pool.Counter(nameof(LargeBufferPool.Dropped)));
+        Assert.Equal(budget + 4, pool.Counter(nameof(LargeBufferPool.Misses)));
+        Assert.Equal(4, pool.Counter(nameof(LargeBufferPool.Dropped)));
         Assert.Equal(0, pool.Counter(nameof(LargeBufferPool.Evicted)));
         Assert.Equal(0, pool.Counter(nameof(LargeBufferPool.OutstandingBytes)));
     }

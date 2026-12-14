@@ -129,6 +129,7 @@ namespace ClassicUO
             Animations = new Renderer.Animations.Animations(FileManager.Animations, game.GraphicsDevice);
             ClassicUO.Game.AnimAtlasLruSetup.Enable(Animations);
             Arts = new Renderer.Arts.Art(FileManager.Arts, FileManager.Hues, game.GraphicsDevice);
+            Uo.Buffers.LargeBufferPool.Warn = static s => Log.Warn(s);
 #if CUO_DEVTOOLS
             Uo.Buffers.PoolAudit.Log = static s => Log.Warn(s);
 #endif

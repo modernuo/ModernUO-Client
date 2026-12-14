@@ -90,6 +90,13 @@ public static class LargeBufferPool
 
     public static long RetainedBytes => Volatile.Read(ref _retainedBytes);
 
+    /// <summary>Element types refused a slot because <see cref="MaxTypes"/> were already registered: their rents are
+    /// never pooled. Each is reported once through <see cref="Warn"/> when it first reaches the pool.</summary>
+    public static int RefusedTypes => Math.Max(0, Volatile.Read(ref _typeCount) - MaxTypes);
+
+    /// <summary>Where the one-time over-budget warning goes (the client points it at its logger). Default: stderr.</summary>
+    public static Action<string> Warn = static s => Console.Error.WriteLine(s);
+
     /// <summary>The sum of the uses' byte caps: the most free memory the pool can keep.</summary>
     public static long BudgetBytes
     {
@@ -544,6 +551,8 @@ public static class LargeBufferPool
 
             if (i >= MaxTypes)
             {
+                // once per type (static initialisation), never per rent
+                Warn?.Invoke($"[large-pool] type budget full ({MaxTypes}): {typeof(T).FullName} rents without pooling; raise LargeBufferPool.MaxTypes");
                 return -1;
             }
 
