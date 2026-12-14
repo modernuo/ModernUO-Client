@@ -91,7 +91,7 @@ Listed in order of application: each row runs on the output of the rows above it
 | 13 | Key encoding | equal primary D | `Game/Scenes/GpuDepthKey.cs` `GpuDepthKey.FromD`; `src/Uo.Render/ChunkBaker.cs` `BakeJob.DepthKeyD`; `src/Uo.Render/TieOrder.cs` `TieDepth` | compatibility always; explicit with `gpu_tie_order_explicit` | GPU |
 | 14 | Land surface | land against any sprite, per pixel, independent of the key | `Game/Scenes/LandSurfaceClip.cs` `Anchor`, `ShadowCasterAnchor`; `src/Uo.Render/LandSurface.cs` `AnchorQ`, `Visible` | `land_surface_clip` | GPU; Legacy only on the SDLGPU backend |
 | 15 | Geometric depth | replaces the key with per-pixel depth by shape class | `Game/Scenes/DepthModel.cs`; `src/Uo.Render/Shaders/sprite.hlsl` `PSMainGeo` | `depth_model` (stopped, keep off) | both |
-| 16 | Picking | which object under the cursor is selected | `GameSceneDrawingSorting.cs` `PushToRenderQueue`, `ProcessStaticLikeTail` (`CalculateDepthZ() >= prev`) | always | both |
+| 16 | Picking | which object under the cursor is selected | `GameSceneDrawingSorting.cs` `PushToRenderQueue`, `ProcessStaticLikeTail`, `TrySelectObject` through `Game/Scenes/PickDrawnOrder.cs` `Takes`: bare `CalculateDepthZ() >= prev` off; on, the drawn depth at the cursor (`DrawnDepth`, `AtPoint`) from the mobile and item extracts' select records (`MobileSpriteExtract.SelectForPick`), `EffectMobileFrame.MultiDraw` for multi pieces, `+ 0.5` for land and statics | `pick_drawn_order` | both |
 
 Order inside the mobile extract (rows 7-10): `AnimationRules.Strips` splits the layer; `StripAdd` returns 0 when submerged (row 8 wins, row 9 is skipped); otherwise `WallRule` raises the add over stairs (`FloorAdd`) and then caps it (`CapAdd`). For strip 0, `OverheadRows` may split the strip under a piece overhead. For strips `i >= 1`, `mobile_strip_order` computes the near rows' add as `StripAdd(i, ..., NearAdd)`, so the wall rule caps the near add too. The extract records `Kind` and `Add` per instance in `MobileFrameCache`; replays apply the current base depth to them (`MobileSpriteExtract.RebuildAbs`).
 
@@ -195,8 +195,8 @@ Places where two rules compute the same concept differently:
 7. Tie lane. Legacy breaks equal depth by walk order (chunk X, then cell x), so tile x = 16 beats x = 15; the compatibility key compares `x & 15`, so x = 15 beats x = 16 at a 16-tile boundary. Mobiles use their logical `Position.X` for the lane while their D uses the depth tile.
 8. One quantum. Legacy `0.01`; GPU primary D; effect order on the compatibility key ±1 packed key.
 9. Land key position is hard-coded in `NearAdd`, `OverheadMinAdd`, `SideMinAdd` and `ShadowMinAdd` rather than read from the land rule.
-10. `CUO_CLIP_ORDER_CHECK` (`ClipOrderCheck.Layer`) recomputes strip adds with `StripAdd(i)` only: it does not see the near-row split or the overhead split, so with `mobile_strip_order` on its "drawn" keys differ from the drawn ones.
-11. Picking compares `CalculateDepthZ()` without the per-type offsets, so it can choose a different object than the one drawn in front (a mobile's `+ 1` strips vs a static's `+ 0.5`).
+10. Fixed: `CUO_CLIP_ORDER_CHECK` (`ClipOrderCheck.Layer`) reads the rows and adds the mobile extract emitted for each layer (`MobileSpriteExtract.Write` collects them), so near rows, the overhead split, authored slices and the seated record (on the rows its sections draw; columns are the frame's, without the sections' 8 px shift) are checked as drawn. Before, it recomputed `StripAdd(i)` per strip. The check still arms only outside selects (`!_selectOnly`, unchanged): the Legacy draw goes through `SelectOrder` (a select), so it samples only Gpu frames.
+11. Fixed with `pick_drawn_order` on (default off): picking compares the drawn depth at the cursor from the same extract records the draw makes (`PickDrawnOrder`; the walk's current winner keeps its depth); off, it still compares bare `CalculateDepthZ()`, so it can choose a different object than the one drawn in front (a mobile's `+ 1` strips vs a static's `+ 0.5`). Not mirrored: GPU equal-key ties (compatibility lane bits and ranks, explicit stages); `effect_mobile_order` moves (effects are never picked); `land_surface_clip` (sprite pixels hidden under land are still picked); `depth_model` per-pixel depth (stopped, off); the Legacy look hold (`SelectOrder` replays a held previous look or waits at first sight while `SelectForPick` selects the current look, so for those frames the pick reads the new look's strips). The pick's selects also feed developer checkers that observe selects (`RenderPoseCheck`, `MobileWallOrder.Check` and the like), so their counts include them.
 
 ## Known interactions and conflicts
 
@@ -224,6 +224,7 @@ Places where two rules compute the same concept differently:
 | `CUO_TIEKEY_CHECK=1` | GPU tie precedence against Legacy order fields |
 | `CUO_MOBILE_WALL_ORDER_CHECK=1`, `CUO_MOBILE_WALL_ORDER_CACHE_CHECK=1` | strips the wall rule moves; kept scans against a fresh scan |
 | `CUO_MOBILE_STRIP_CHECK=1` | near-row adds against the old add |
+| `CUO_PICK_ORDER_CHECK=1` | final picks of the bare-key and drawn-depth chains, once per walk |
 | `CUO_WET_DEPTH_CHECK=1` | mobiles under a wet surface and the rule each got |
 | `CUO_CLIP_ORDER_CHECK=1` | key order vs geometric order around standing mobiles |
 | `CUO_LAND_CLIP_CHECK` | land clip submission and batch state |
