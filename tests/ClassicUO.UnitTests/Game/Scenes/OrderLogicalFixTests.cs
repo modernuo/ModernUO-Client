@@ -207,6 +207,7 @@ public class OrderLogicalFixTests
         }
         finally
         {
+            ClassicUO.Utility.Logging.Log.Flush();
             Console.SetOut(original);
             ClassicUO.Utility.Logging.Log.Stop();
             OrderLogicalFrameCheck.Abort();

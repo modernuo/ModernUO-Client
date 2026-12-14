@@ -89,8 +89,12 @@ namespace ClassicUO
 
                 using (LogFile crashfile = new LogFile(path, "crash.txt"))
                 {
-                    crashfile.WriteAsync(sb.ToString()).RunSynchronously();
+                    crashfile.Write(sb.ToString());
                 }
+
+                // after crash.txt, which must not wait on a stalled console: the writer may not get to the queued lines
+                // before the process dies
+                Log.SwitchToSynchronous();
             };
 #endif
             ReadSettingsFromArgs(args);

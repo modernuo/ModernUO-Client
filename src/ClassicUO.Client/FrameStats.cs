@@ -709,11 +709,15 @@ namespace ClassicUO
                 return;
             }
 #endif
+#if CUO_DEVTOOLS
             // the timeline's slow-frame line allocates once per frame over 8 ms: instrumentation, not the game's
             long selfFrom = GC.GetAllocatedBytesForCurrentThread();
             SessionTick(now);
             long self = GC.GetAllocatedBytesForCurrentThread() - selfFrom;
             _allocSelfWindow += self;
+#else
+            const long self = 0;
+#endif
 
             if (!_recording)
             {
@@ -862,6 +866,7 @@ namespace ClassicUO
         /// (not played). Reset when the session ends (logout or disconnect).</summary>
         public static bool WorldShown;
 
+#if CUO_DEVTOOLS
         // Session timeline (CUO_FRAMESTATS=1), independent of the plan's windows: every collection and every frame over 8 ms
         // from the first in-game frame on, marked login, held (the world was held this frame) or play, and summaries at +40 s
         // and +60 s. The login warm-up collections happen before the first plan window, where the [gc] lines don't look.
@@ -879,14 +884,24 @@ namespace ClassicUO
         // frame). With present-on-change an idle frame follows a long wait on purpose; counted, every such frame was a "slow
         // frame" and its log line allocated on every present (evloop-4 alloc-g/alloc-l, switch on)
         private static long _sessionWaitTicks;
+#endif
 
         /// <summary>The loop waited <paramref name="ticks"/> (Stopwatch) for the next present, wake or timer.</summary>
-        public static void NoteLoopWait(long ticks) => _sessionWaitTicks += ticks;
+        [Conditional("CUO_DEVTOOLS")]
+        public static void NoteLoopWait(long ticks)
+        {
+#if CUO_DEVTOOLS
+            _sessionWaitTicks += ticks;
+#endif
+        }
 
         /// <summary>A frame's time for the session timeline: the present-to-present interval without the loop's waits.</summary>
         internal static double BusyFrameMs(long intervalTicks, long waitTicks, long frequency)
             => Math.Max(0, intervalTicks - waitTicks) * 1000.0 / frequency;
 
+#if CUO_DEVTOOLS
+        // The session timeline's log lines ([gcs] per collection and summaries, [bufpools], [objpools]) are dev tooling:
+        // compiled out of nodev builds, where DevBench.FrameStats is always false and this never ran.
         // the baseline for the next frame: everything up to the end of this one
         private static void SessionBaseline()
         {
@@ -1066,6 +1081,7 @@ namespace ClassicUO
             _poolX = x;
             _poolY = y;
         }
+#endif
 
         // one line per garbage collection seen at the end of a recorded frame: what kind, how long, what it kept
         private static void LogGc(long frameTicks)
@@ -1190,7 +1206,9 @@ namespace ClassicUO
                 AppDomain.CurrentDomain.ProcessExit += (_, _) => FlushSlowFrames("exit");
             }
 
+#if CUO_DEVTOOLS
             _sessionAfterReport = true;
+#endif
             double seconds = (now - _windowStart) / (double)Stopwatch.Frequency;
             int n = _count;
             _windowIndex++;
