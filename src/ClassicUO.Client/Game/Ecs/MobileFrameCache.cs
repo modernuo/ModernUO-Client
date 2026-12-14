@@ -170,7 +170,35 @@ namespace ClassicUO.Game
         /// existed before; 2: first sight); 0 once they are all resident.</summary>
         public byte EmitIncomplete;
 #if CUO_DEVTOOLS
-        internal Replay.ReplayHash ReplayEmitLook, ReplayLegacyLook, ReplayPresentedLook;
+        // the replay look identities, boxed on the first write while a replay runs (ReplayClockSource.Active): live play
+        // leaves them default, so a cache does not carry their 96 bytes
+        private sealed class ReplayLooks
+        {
+            public Replay.ReplayHash Emit, Legacy, Presented;
+        }
+
+        private ReplayLooks _replayLooks;
+
+        private ReplayLooks ReplayLooksFor(in Replay.ReplayHash value) =>
+            _replayLooks ?? (value == default ? null : _replayLooks = new ReplayLooks());
+
+        internal Replay.ReplayHash ReplayEmitLook
+        {
+            get => _replayLooks?.Emit ?? default;
+            set { var r = ReplayLooksFor(value); if (r != null) r.Emit = value; }
+        }
+
+        internal Replay.ReplayHash ReplayLegacyLook
+        {
+            get => _replayLooks?.Legacy ?? default;
+            set { var r = ReplayLooksFor(value); if (r != null) r.Legacy = value; }
+        }
+
+        internal Replay.ReplayHash ReplayPresentedLook
+        {
+            get => _replayLooks?.Presented ?? default;
+            set { var r = ReplayLooksFor(value); if (r != null) r.Presented = value; }
+        }
 #endif
 
 #if CUO_DEVTOOLS
