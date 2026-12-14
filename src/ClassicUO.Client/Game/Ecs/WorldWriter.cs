@@ -1499,9 +1499,17 @@ namespace ClassicUO.Game
                     {
                         // the time out of range is no pause: the samples resume from this arrival (it adds none, a burst)
                         ClassicUO.Ecs.StepCadence cadence = back.Cadence;
+
+                        if (cadence.Held != 0)
+                        {
+                            // a held run's window moves with the samples (the time away is no pause)
+                            cadence.HeldUntil += Time.Ticks - cadence.LastMove;
+                        }
+
                         cadence.LastMove = Time.Ticks;
                         cadence.Anchor = Time.Ticks;
                         cadence.TurnSinceMove = false;
+
                         mobile.RestoreStepCadence(in cadence);
                     }
 

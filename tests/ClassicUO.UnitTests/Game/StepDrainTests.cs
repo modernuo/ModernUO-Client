@@ -326,6 +326,68 @@ namespace ClassicUO.UnitTests.Game
             StepDrain.Cadence(in c).Should().Be(0);
         }
 
+        // a chase after an idle pause (the reviewer's cases): a run of short samples still going RESET_GAP_MS + the table
+        // after the pause is real pace, so one slower interval later no longer drops it. Against the same arrivals with no
+        // pause before them (no held run), the chase loses at most its first second
+        [Theory]
+        [InlineData(false, false, 200, 0)]
+        [InlineData(false, false, 200, 30)]
+        [InlineData(true, false, 100, 30)]
+        [InlineData(true, false, 100, 50)]
+        [InlineData(true, true, 55, 30)]
+        [InlineData(false, false, 250, 30)]
+        public void A_Chase_After_A_Pause_Keeps_Its_Pace(bool run, bool mounted, int pace, int jitter)
+        {
+            int table = MovementSpeed.TimeToCompleteMovement(run, mounted);
+            int held = 0, plain = 0;
+
+            for (int seed = 0; seed < 300; seed++)
+            {
+                foreach (bool pause in new[] { true, false })
+                {
+                    var r = new Random(seed);
+                    StepCadence c = default;
+
+                    if (pause)
+                    {
+                        StepDrain.NoteArrival(ref c, 100000, true, run, mounted);
+                    }
+
+                    uint x = 101500, prev = 0, first = 0;
+
+                    for (int k = 0; k < 80; k++)
+                    {
+                        uint a = (uint)Math.Max(prev + 1, x + k * pace + r.Next(-jitter, jitter + 1));
+                        StepDrain.NoteArrival(ref c, a, true, run, mounted);
+                        prev = a;
+                        first = k == 0 ? a : first;
+                        int p = StepDrain.Pace(in c, table);
+                        bool atTable = !(p > 0 && p * 100 < table * StepDrain.SNAP_PCT);
+
+                        if (k >= 10 && atTable)
+                        {
+                            if (pause)
+                            {
+                                held++;
+                            }
+                            else
+                            {
+                                plain++;
+                            }
+                        }
+
+                        if (pause && a - first > StepDrain.RESET_GAP_MS + table)
+                        {
+                            c.Held.Should().BeLessOrEqualTo(1, "the chase is real pace after the window");
+                        }
+                    }
+                }
+            }
+
+            _output.WriteLine($"run {run} mounted {mounted} pace {pace} jitter {jitter}: arrivals at the table from the 10th, after a pause {held}, without {plain}");
+            held.Should().BeLessOrEqualTo(plain + 300 * 12, "at most the first second of each chase");
+        }
+
         [Fact]
         public void A_Pause_Arms_The_Held_Run_But_A_Real_Charge_Still_Learns()
         {

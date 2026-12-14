@@ -1,3 +1,4 @@
+using System;
 using ClassicUO.Game;
 using FluentAssertions;
 using Xunit;
@@ -134,6 +135,29 @@ namespace ClassicUO.UnitTests.Ecs
             bytes.Clear();
             c.WriteReplayState(bytes);
             bytes.Written.Length.Should().Be(0, "a consumed entry leaves the state");
+        }
+
+        // step_drain's held run (StepCadence.Held, HeldUntil) is written only when set: a cadence without one writes the bytes
+        // it wrote before the field existed
+        [Fact]
+        public void Replay_State_Writes_The_Held_Run_Only_When_Set()
+        {
+            var plain = new ReentryCache();
+            var held = new ReentryCache();
+            ClassicUO.Ecs.StepCadence c = default;
+            c.Mode = 1;
+            plain.Save(7, 0x12, 1000, 1000, 5, 2, c, 10_000);
+            c.Held = 3;
+            c.HeldUntil = 11_000;
+            held.Save(7, 0x12, 1000, 1000, 5, 2, c, 10_000);
+
+            var a = new ClassicUO.Replay.ReplayCanonicalBuffer(4096);
+            var b = new ClassicUO.Replay.ReplayCanonicalBuffer(4096);
+            plain.WriteReplayState(a);
+            held.WriteReplayState(b);
+
+            b.Written.Length.Should().Be(a.Written.Length + 5, "Held (1 byte) and HeldUntil (4)");
+            b.Written.Slice(0, a.Written.Length - 8 * 2).SequenceEqual(a.Written.Slice(0, a.Written.Length - 8 * 2)).Should().BeTrue();
         }
 
         [Fact]

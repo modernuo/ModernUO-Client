@@ -193,30 +193,38 @@ namespace ClassicUO.Game
             int pause = (int)(now - c.LastMove);
             int gap = (int)(now - c.Anchor);
 
+            int table = MovementSpeed.TimeToCompleteMovement(run, mounted);
+
             if (c.Mode != mode || pause < 0 || pause > RESET_GAP_MS || gap < 0)
             {
-                bool stall = c.Mode == mode;
+                bool stall = c.Mode == mode && pause > 0;
                 c.Samples = default;
                 c.Count = 0;
                 c.Next = 0;
                 c.Mode = mode;
                 c.Anchor = now;
                 c.Held = (byte)(stall ? 1 : 0);
+                c.HeldUntil = stall ? now + (uint)(Math.Min(pause, RESET_GAP_MS) + table) : 0;
             }
             else if (gap >= BURST_MS && !c.TurnSinceMove)
             {
-                int table = MovementSpeed.TimeToCompleteMovement(run, mounted);
-
                 if (c.Held != 0)
                 {
-                    if (gap * 100 < table * SNAP_PCT)
-                    {
-                        c.Held = (byte)Math.Min(c.Held + 1, StepCadence.SAMPLES + 1);
-                    }
-                    else
+                    if (gap * 100 >= table * SNAP_PCT)
                     {
                         DropNewest(ref c, c.Held - 1);
                         c.Held = 0;
+                        c.HeldUntil = 0;
+                    }
+                    else if ((int)(now - c.HeldUntil) > 0)
+                    {
+                        // longer than the stall's held run can last: real pace (a chase after a pause), kept
+                        c.Held = 0;
+                        c.HeldUntil = 0;
+                    }
+                    else
+                    {
+                        c.Held = (byte)Math.Min(c.Held + 1, byte.MaxValue);
                     }
                 }
 
@@ -232,6 +240,7 @@ namespace ClassicUO.Game
                 if (gap * 100 > table * FAST_LEAD_PCT)
                 {
                     c.Held = 1;
+                    c.HeldUntil = now + (uint)(gap + table);
                 }
             }
 

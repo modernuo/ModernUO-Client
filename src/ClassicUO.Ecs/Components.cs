@@ -567,7 +567,7 @@ namespace ClassicUO.Ecs
     /// of the last sampled move (<see cref="Anchor"/>) and of the last move, whether a turn-only packet came after it, and
     /// the run/mount mode the samples were learned in (0: none yet). <see cref="Held"/>: after a stall (0: none; 1: a stall,
     /// no short sample since; n + 1: the n newest samples are short ones since the stall, its held moves until a sample at
-    /// the pace closes the run).
+    /// the pace closes the run; <see cref="HeldUntil"/>: when a run still going is real pace).
     /// Written only by WorldWriter's step operations (<c>Mobile.NoteStepArrival</c>).
     /// </summary>
     public struct StepCadence
@@ -577,7 +577,7 @@ namespace ClassicUO.Ecs
         public StepIntervals Samples;
         public byte Count, Next, Mode, Held;
         public bool TurnSinceMove;
-        public uint Anchor, LastMove;
+        public uint Anchor, LastMove, HeldUntil;
     }
 
     /// <summary>Per-frame view context of a mobile: overriding hue (highlight, notoriety, out of range...), alpha, step offset.</summary>
