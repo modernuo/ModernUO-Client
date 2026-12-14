@@ -4,7 +4,7 @@
     external/x64/SDL3.dll, with external/x64/SDL3.version recording the fork commit.
 
 .DESCRIPTION
-    See docs/modern-client/sdl-fork.md. Needs CMake and the Visual Studio C++ tools (found with vswhere).
+    Builds SDL from the modernuo fork submodule. Needs CMake and the Visual Studio C++ tools (found with vswhere).
     The build folder is outside the repo (default %TEMP%\cuo-sdl-build) and is replaced.
     Commit the DLL and SDL3.version together with the submodule pointer, so normal builds need no C toolchain.
 

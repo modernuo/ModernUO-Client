@@ -5,7 +5,7 @@ using Uo.Pack;
 namespace Uo.Converter;
 
 /// <summary>
-/// Animation storage investigation (docs/modern-client/pack-format-v0.md, "Animation storage investigation"):
+/// Animation storage investigation (a one-off investigation; the chosen layout is in docs/dev/pack-format.md, "Animations"):
 /// chunked zstd sizes and decode latency, per-creature page footprints, Indexed8 losslessness, and a CPU reference
 /// of the manual bilinear filter an Indexed8 shader would use.
 /// </summary>

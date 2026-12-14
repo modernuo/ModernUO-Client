@@ -4,7 +4,7 @@
     external/x64/FNA3D.dll, with external/x64/FNA3D.version recording the fork commit.
 
 .DESCRIPTION
-    See docs/modern-client/fna-fork.md. Needs CMake and the Visual Studio C++ tools (found with vswhere).
+    Builds FNA3D from the modernuo fork submodule. Needs CMake and the Visual Studio C++ tools (found with vswhere).
     Links against our SDL fork: headers from external/SDL, SDL3.lib from the SDL build folder (built with
     tools\sdl\build-sdl.ps1 -NoCopy when it is missing). The CRT is linked statically, so the DLL imports only
     SDL3.dll and KERNEL32.dll. The build folder is outside the repo (default %TEMP%\cuo-fna3d-build) and is replaced.

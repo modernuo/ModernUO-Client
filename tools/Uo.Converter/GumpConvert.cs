@@ -6,7 +6,7 @@ using Uo.Pack;
 namespace Uo.Converter;
 
 /// <summary>
-/// gumps/gumps.bin (docs/modern-client/pack-format.md, "Gumps"): every gump id the client's GumpsLoader resolves,
+/// gumps/gumps.bin (docs/dev/pack-format.md, "Gumps"): every gump id the client's GumpsLoader resolves,
 /// with gump.def aliases and loose Gumps/*.gump files already applied. One record per distinct image (canonical RLE,
 /// <see cref="GumpCodec"/>), compressed on its own; ids map to records, gump.def hues ride on the slot.
 /// </summary>
