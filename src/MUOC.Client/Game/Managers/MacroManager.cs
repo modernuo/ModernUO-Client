@@ -5,7 +5,6 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Linq;
 using System.Text;
 using System.Xml;
 using MUOC.Configuration;
@@ -25,6 +24,7 @@ namespace MUOC.Game.Managers
     internal sealed class MacroManager : LinkedObject
     {
         public static readonly string[] MacroNames = Enum.GetNames(typeof(MacroType));
+        private readonly List<Gump> _gumpSnapshot = new List<Gump>();
         private readonly uint[] _itemsInHand = new uint[2];
         private MacroObject _lastMacro;
         private long _nextTimer;
@@ -1211,7 +1211,23 @@ namespace MUOC.Game.Managers
 
                 case MacroType.CloseGump:
 
-                    UIManager.Gumps.Where(s => !(s is TopBarGump) && !(s is BuffGump) && !(s is WorldViewportGump)).ToList().ForEach(s => s.Dispose());
+                    // a snapshot first, as the ToList() it replaces: Dispose may touch the gump list
+                    _gumpSnapshot.Clear();
+
+                    foreach (Gump gump in UIManager.Gumps)
+                    {
+                        if (!(gump is TopBarGump) && !(gump is BuffGump) && !(gump is WorldViewportGump))
+                        {
+                            _gumpSnapshot.Add(gump);
+                        }
+                    }
+
+                    for (int gi = 0; gi < _gumpSnapshot.Count; gi++)
+                    {
+                        _gumpSnapshot[gi].Dispose();
+                    }
+
+                    _gumpSnapshot.Clear();
 
                     break;
 
@@ -1742,11 +1758,9 @@ namespace MUOC.Game.Managers
                 case MacroType.CloseAllHealthBars:
 
                     //Includes HealthBarGump/HealthBarGumpCustom
-                    IEnumerable<BaseHealthBarGump> healthBarGumps = UIManager.Gumps.OfType<BaseHealthBarGump>();
-
-                    foreach (BaseHealthBarGump healthbar in healthBarGumps)
+                    foreach (Gump gump in UIManager.Gumps)
                     {
-                        if (UIManager.AnchorManager[healthbar] == null && healthbar.LocalSerial != _world.Player)
+                        if (gump is BaseHealthBarGump healthbar && UIManager.AnchorManager[healthbar] == null && healthbar.LocalSerial != _world.Player)
                         {
                             healthbar.Dispose();
                         }
@@ -1755,11 +1769,9 @@ namespace MUOC.Game.Managers
                     break;
 
                 case MacroType.CloseInactiveHealthBars:
-                    IEnumerable<BaseHealthBarGump> inactiveHealthBarGumps = UIManager.Gumps.OfType<BaseHealthBarGump>().Where(hb => hb.IsInactive);
-
-                    foreach (var healthbar in inactiveHealthBarGumps)
+                    foreach (Gump gump in UIManager.Gumps)
                     {
-                        if (healthbar.LocalSerial == _world.Player) continue;
+                        if (!(gump is BaseHealthBarGump healthbar) || !healthbar.IsInactive || healthbar.LocalSerial == _world.Player) continue;
 
                         if (UIManager.AnchorManager[healthbar] != null)
                         {
@@ -1774,20 +1786,22 @@ namespace MUOC.Game.Managers
                     var gridLootType = ProfileManager.CurrentProfile?.GridLootType; // 0 = none, 1 = only grid, 2 = both
                     if (gridLootType == 0 || gridLootType == 2)
                     {
-                        IEnumerable<ContainerGump> containerGumps = UIManager.Gumps.OfType<ContainerGump>().Where(cg => cg.Graphic == ContainerGump.CORPSES_GUMP);
-
-                        foreach (var containerGump in containerGumps)
+                        foreach (Gump gump in UIManager.Gumps)
                         {
-                            containerGump.Dispose();
+                            if (gump is ContainerGump containerGump && containerGump.Graphic == ContainerGump.CORPSES_GUMP)
+                            {
+                                containerGump.Dispose();
+                            }
                         }
                     }
                     if (gridLootType == 1 || gridLootType == 2)
                     {
-                        IEnumerable<GridLootGump> gridLootGumps = UIManager.Gumps.OfType<GridLootGump>();
-
-                        foreach (var gridLootGump in gridLootGumps)
+                        foreach (Gump gump in UIManager.Gumps)
                         {
-                            gridLootGump.Dispose();
+                            if (gump is GridLootGump gridLootGump)
+                            {
+                                gridLootGump.Dispose();
+                            }
                         }
                     }
                     break;

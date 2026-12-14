@@ -361,7 +361,10 @@ namespace MUOC.Network
 
             if (container == null)
             {
-                Log.Warn($"No container ({containerSerial}) found");
+                if (Log.FirstWarn(2, containerSerial))
+                {
+                    Log.Warn($"No container ({containerSerial}) found");
+                }
 
                 //container = world.GetOrCreateItem(containerSerial);
                 return;

@@ -340,7 +340,10 @@ namespace MUOC.Network
             {
                 if (SerialHelper.IsMobile(serial))
                 {
-                    Log.Warn("Searching a mobile into World.Items from MegaCliloc packet");
+                    if (Log.FirstWarn(3, serial))
+                    {
+                        Log.Warn("Searching a mobile into World.Items from MegaCliloc packet");
+                    }
                 }
 
                 entity = world.FindItem(serial);

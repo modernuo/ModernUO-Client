@@ -229,7 +229,11 @@ namespace MUOC.Game.GameObjects
                 }
                 else
                 {
-                    Log.Warn($"Could not update abilities ${weapon.Graphic} \"${weapon.Name}\" has no GraphicToAbilitiesMap[graphic] data");
+                    // once per weapon graphic: this runs on every equipment change
+                    if (Log.FirstWarn(1, weapon.Graphic))
+                    {
+                        Log.Warn($"Could not update abilities ${weapon.Graphic} \"${weapon.Name}\" has no GraphicToAbilitiesMap[graphic] data");
+                    }
                 }
             }
 
@@ -327,7 +331,7 @@ namespace MUOC.Game.GameObjects
 
         private void AutoOpenCorpse(Item item)
         {
-            World.PlayerState.AutoOpenedCorpses.Add(item.Serial);
+            PlayerState.AddCapped(World.PlayerState.AutoOpenedCorpses, item.Serial);
 
             if (CorpseOpenSink != null)
             {
