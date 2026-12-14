@@ -74,6 +74,27 @@ namespace ClassicUO.UnitTests.Ecs
         }
 
         [Fact]
+        public void A_Freed_Slot_Is_Reused_Before_The_Oldest_Entry_Is_Overwritten()
+        {
+            var c = new ReentryCache();
+
+            for (uint s = 1; s <= ReentryCache.Capacity; s++)
+            {
+                Save(c, s, 10_000 + s);
+            }
+
+            c.TryTake(100, 0x12, 10_500, out _).Should().BeTrue();
+            Save(c, 1000, 10_600);
+            c.TryTake(1, 0x12, 10_600, out _).Should().BeTrue("the freed slot took the new entry, the oldest stays");
+
+            Save(c, 1001, 10_700);
+            Save(c, 1002, 10_700);
+            c.TryTake(2, 0x12, 10_700, out _).Should().BeFalse("1001 took the slot freed by taking 1; 1002 found none free and overwrote the oldest, serial 2");
+            c.TryTake(1000, 0x12, 10_700, out _).Should().BeTrue();
+            c.TryTake(1002, 0x12, 10_700, out _).Should().BeTrue();
+        }
+
+        [Fact]
         public void Serial_Zero_And_Clear()
         {
             var c = new ReentryCache();

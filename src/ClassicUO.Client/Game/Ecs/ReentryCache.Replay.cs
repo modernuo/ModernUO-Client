@@ -23,7 +23,7 @@ internal sealed partial class ReentryCache
             return;
         }
 
-        bytes.Value(count); bytes.Value(_next);
+        bytes.Value(count);
 
         for (int i = 0; i < Capacity; i++)
         {

@@ -78,9 +78,9 @@ namespace ClassicUO.Game
     /// mobile_reentry_step: the end position of mobiles that were removed, for <see cref="ReentryStep.WINDOW_MS"/>. Written
     /// only at a removal at the edge of range (WorldWriter.RemoveMobile and SweepMobile), read when a mobile is created; a
     /// hit consumes its entry.
-    /// A ring of <see cref="Capacity"/> entries (12 KiB per World, no allocation after construction) scanned linearly: only
-    /// removals and creations touch it, never a frame. The oldest entry is overwritten when the ring is full. Cleared with
-    /// the world (map change, login, world clear). Main thread.
+    /// <see cref="Capacity"/> entries (12 KiB per World, no allocation after construction) scanned linearly: only removals
+    /// and creations touch it, never a frame. A save takes the serial's own entry, else a free slot (never used, or freed by
+    /// a take), else overwrites the oldest entry. Cleared with the world (map change, login, world clear). Main thread.
     /// </summary>
     internal sealed partial class ReentryCache
     {
@@ -99,7 +99,6 @@ namespace ClassicUO.Game
         }
 
         private readonly Entry[] _entries = new Entry[Capacity];
-        private int _next;
 
         public void Save(uint serial, ushort body, int x, int y, sbyte z, byte direction, in ClassicUO.Ecs.StepCadence cadence, uint now)
         {
@@ -108,22 +107,38 @@ namespace ClassicUO.Game
                 return;
             }
 
-            int slot = -1;
+            // the serial's own entry, else a free slot, else the oldest entry
+            int slot = -1, free = -1, oldest = 0;
+            uint oldestAge = 0;
 
             for (int i = 0; i < Capacity; i++)
             {
-                if (_entries[i].Serial == serial)
+                ref readonly Entry e = ref _entries[i];
+
+                if (e.Serial == serial)
                 {
                     slot = i;
 
                     break;
                 }
+
+                if (e.Serial == 0)
+                {
+                    if (free < 0)
+                    {
+                        free = i;
+                    }
+                }
+                else if (now - e.Time > oldestAge)
+                {
+                    oldestAge = now - e.Time;
+                    oldest = i;
+                }
             }
 
             if (slot < 0)
             {
-                slot = _next;
-                _next = (_next + 1) % Capacity;
+                slot = free >= 0 ? free : oldest;
             }
 
             _entries[slot] = new Entry { Serial = serial, Time = now, Body = body, X = (ushort)x, Y = (ushort)y, Z = z, Direction = direction, Cadence = cadence };
@@ -166,7 +181,6 @@ namespace ClassicUO.Game
         public void Clear()
         {
             Array.Clear(_entries);
-            _next = 0;
         }
     }
 }
