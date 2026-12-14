@@ -38,7 +38,8 @@ internal sealed class ReplayStaticModels : IDisposable
             typeof(RandomHelper).GetField("_state", BindingFlags.Static | BindingFlags.NonPublic)
                 .SetValue(null, new RandomHelper.State(rng.S0, rng.S1, rng.S2, rng.S3));
             Capture(typeof(Game.UI.Gumps.GumpLayout));
-            Capture(typeof(ClassicUO.Utility.Logging.Log));
+            // the warn-once set is log hygiene shared with the live session, not replayed world state
+            Capture(typeof(ClassicUO.Utility.Logging.Log), "_warned");
             Capture(typeof(PacketHandlers), "<Handler>k__BackingField");
             Capture(typeof(TileOrder));
             Capture(typeof(Game.Map.Map));
