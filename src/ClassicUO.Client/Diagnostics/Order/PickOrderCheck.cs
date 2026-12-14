@@ -5,7 +5,6 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.Runtime.CompilerServices;
 using ClassicUO.Game;
 using ClassicUO.Game.GameObjects;
 using ClassicUO.Game.Scenes;
@@ -35,7 +34,8 @@ internal static class PickOrderCheck
     private static long _frames, _picks, _mismatchFrames, _chainErrors;
     private static int _logged;
     private static long _nextSummary;
-    private static readonly HashSet<long> _pairs = new HashSet<long>();
+    // keyed by the objects (bounded): a hash collision cannot hide a pair
+    private static readonly HashSet<(GameObject Bare, GameObject Drawn)> _pairs = new HashSet<(GameObject, GameObject)>();
 
     internal static long Frames => _frames;
     internal static long Picks => _picks;
@@ -108,10 +108,8 @@ internal static class PickOrderCheck
         if (!ReferenceEquals(_old, _drawn))
         {
             _mismatchFrames++;
-            long pair = (long)RuntimeHelpers.GetHashCode(_old) << 32 | (uint)RuntimeHelpers.GetHashCode(_drawn);
-
             // one line per (bare, drawn) pair: a conflict that stays under the cursor is logged once
-            if (_pairs.Count < MAX_PAIRS && _pairs.Add(pair) && _logged++ < MAX_LOGGED)
+            if (_pairs.Count < MAX_PAIRS && _pairs.Add((_old, _drawn)) && _logged++ < MAX_LOGGED)
             {
                 Point mouse = SelectedObject.TranslatedMousePositionByViewport;
                 Log.Warn($"[pick-order] MISMATCH bare key picks {Describe(_old)} (key {_old.CalculateDepthZ():0.00}, drawn {PickDrawnOrder.DrawnDepth(_old, mouse):0.00}), " +

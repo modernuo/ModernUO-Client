@@ -98,6 +98,26 @@ namespace ClassicUO.UnitTests.Game.Scenes
                 PickOrderCheck.Summary(switchOn));
         }
 
+        // a selection changed outside the pick chain (here before the walk ends) is not the switch's pick: a CHAIN error
+        [Fact]
+        public void Selection_Off_The_Chain_Is_A_Chain_Error()
+        {
+            PickDrawnOrder.OverrideForTests = false;
+            Static near = NewStatic(50, 60), ahead = NewStatic(51, 60), other = NewStatic(52, 60);
+
+            SelectedObject.Object = null;
+            PickDrawnOrder.BeginWalk();
+            PickDrawnOrder.Pick(near);
+            PickDrawnOrder.Pick(ahead);
+            SelectedObject.Object = other;
+            PickDrawnOrder.EndWalk();
+
+            Assert.Equal(1, PickOrderCheck.ChainErrors);
+            Assert.Equal(0, PickOrderCheck.MismatchFrames);
+            Assert.Equal(1, PickOrderCheck.Logged);
+            Assert.EndsWith("chain errors 1", PickOrderCheck.Summary(false));
+        }
+
         [Fact]
         public void Check_Off_Counts_Nothing()
         {
