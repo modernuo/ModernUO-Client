@@ -2,6 +2,7 @@
 // Copyright (c) 2025, andreakarasho
 // Copyright (c) 2026, ModernUO Development Team
 
+using System;
 using System.Diagnostics;
 
 namespace MUOC.Utility.Logging
@@ -9,6 +10,7 @@ namespace MUOC.Utility.Logging
     public class Log
     {
         private static Logger _logger;
+        private static bool _exitHooked;
 
         public static bool IsEnabled(LogTypes type) => _logger?.IsEnabled(type) == true;
 
@@ -20,7 +22,25 @@ namespace MUOC.Utility.Logging
             };
 
             _logger.Start(logFile);
+
+            if (!_exitHooked)
+            {
+                _exitHooked = true;
+                // queued lines are written before exit, and lines from later exit handlers are written as they come
+                AppDomain.CurrentDomain.ProcessExit += (_, _) => _logger?.SwitchToSynchronous(1000);
+            }
         }
+
+        /// <summary>Lines dropped because the log queue was full.</summary>
+        public static long Dropped => _logger?.Dropped ?? 0;
+
+        /// <summary>Waits (up to the timeout) until every line logged before the call is written.</summary>
+        public static bool Flush(int timeoutMs = 2000) => _logger?.Flush(timeoutMs) ?? true;
+
+        /// <summary>
+        /// For crash and exit paths: writes the queued lines, then writes every later line on its caller's thread.
+        /// </summary>
+        public static bool SwitchToSynchronous(int timeoutMs = 2000) => _logger?.SwitchToSynchronous(timeoutMs) ?? true;
 
         public static void Stop()
         {

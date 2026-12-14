@@ -139,6 +139,7 @@ public class EffectMobileOrderPerformanceTests(ITestOutputHelper output)
         finally
         {
             EffectMobileFrame.End();
+            Log.Flush();
             Log.Pause();
             Console.SetOut(console);
             EffectMobileOrder.OverrideForTests = previous;
@@ -154,7 +155,7 @@ public class EffectMobileOrderPerformanceTests(ITestOutputHelper output)
         TextWriter console = Console.Out;
         var sink = new CountingWriter();
         EffectMobileOrder.OverrideForTests = true;
-        // Exercise the real synchronous logger, timestamp and formatting, without terminal/disk latency.
+        // Exercise the real logger, timestamp and formatting (written by its thread), without terminal/disk latency.
         Console.SetOut(sink);
         Log.Start(LogTypes.Info);
         Log.Resume(LogTypes.Info);
@@ -203,12 +204,14 @@ public class EffectMobileOrderPerformanceTests(ITestOutputHelper output)
                 Measure("checker-added", Checker, context);
 #endif
                 if (includeFrozen) Measure("frozen-54145fe6f", Frozen, context);
+                Log.Flush();
                 output.WriteLine($"{context} checksum={checksum} log-characters={sink.Characters}");
                 sink.Characters = 0;
             }
         }
         finally
         {
+            Log.Flush();
             Log.Pause();
             Console.SetOut(console);
             EffectMobileOrder.OverrideForTests = previous;

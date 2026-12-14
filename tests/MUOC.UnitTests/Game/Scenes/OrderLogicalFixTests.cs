@@ -207,6 +207,7 @@ public class OrderLogicalFixTests
         }
         finally
         {
+            MUOC.Utility.Logging.Log.Flush();
             Console.SetOut(original);
             MUOC.Utility.Logging.Log.Stop();
             OrderLogicalFrameCheck.Abort();

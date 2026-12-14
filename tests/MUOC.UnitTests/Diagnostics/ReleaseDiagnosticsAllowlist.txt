@@ -22,7 +22,7 @@ muoc.dll|type|MUOC.FrameCounter
 muoc.dll|type|MUOC.FramePhase
 muoc.dll|type|MUOC.FrameStats
 muoc.dll|type|MUOC.FrameStats+<>c
-muoc.dll|type|MUOC.FrameStats+<>c__DisplayClass98_0
+muoc.dll|type|MUOC.FrameStats+<>c__DisplayClass72_0
 muoc.dll|type|MUOC.Game.AnimFreeze
 muoc.dll|type|MUOC.Game.FunnelCheck
 muoc.dll|type|MUOC.Game.FunnelCheck+DevScope
