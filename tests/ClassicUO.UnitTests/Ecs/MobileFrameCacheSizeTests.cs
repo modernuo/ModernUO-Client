@@ -32,7 +32,9 @@ public class MobileFrameCacheSizeTests(ITestOutputHelper output)
         long fresh = Measure(() => new MobileFrameCache());
         output.WriteLine($"MobileFrameCache object {obj} B, fresh cache with its initial arrays {fresh} B");
         Assert.True(obj <= ObjectBudget, $"MobileFrameCache is {obj} B, budget {ObjectBudget} B");
-        // a fresh cache allocates only Entries[8] next to the object: the wall inputs, replay looks and lights come later
-        Assert.Equal(obj + 24 + 8 * Unsafe.SizeOf<MobileFrameCache.Entry>(), fresh);
+        // a fresh cache allocates only Entries[8] next to the object: the wall inputs, replay looks and lights come later.
+        // Tolerant of array header and alignment details, but any second array (a two-light array alone is 56 B) fails.
+        long entriesPayload = 8L * Unsafe.SizeOf<MobileFrameCache.Entry>();
+        Assert.InRange(fresh - obj, entriesPayload, entriesPayload + 48);
     }
 }

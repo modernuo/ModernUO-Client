@@ -1,9 +1,12 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Runtime.InteropServices;
 using ClassicUO.Assets;
 using ClassicUO.Ecs;
 using ClassicUO.Game;
+using ClassicUO.Game.Data;
+using ClassicUO.Game.Scenes;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using Uo.Pack;
@@ -114,5 +117,103 @@ namespace ClassicUO.UnitTests.Ecs
             Assert.Equal(fresh.H, recycled.H);
             Assert.Equal(CacheIdentityGolden, fresh.H);
         }
+
+        // The pose-pick members are views of the activated look (ActivatePosePick): they must show what a copy taken at
+        // activation held, for either look, after both were stored with different records.
+        private readonly record struct PickView(DynamicSprite[] Records, object Owner, int Count, bool Valid, bool Authored, PoseAnchorPoints Anchors);
+
+        private static PickView ViewOf(MobileFrameCache c) =>
+            new(c.PosePickRecords.Take(c.PosePickCount).ToArray(), c.PosePickOwner, c.PosePickCount, c.PosePickValid, c.PosePickAuthored, c.PresentedAnchors);
+
+        private static void AssertView(PickView want, PickView got, string name)
+        {
+            Assert.Equal(want.Records, got.Records);
+            Assert.Same(want.Owner, got.Owner);
+            Assert.True((want.Count, want.Valid, want.Authored) == (got.Count, got.Valid, got.Authored), name);
+            Assert.Equal((object)want.Anchors, got.Anchors);
+        }
+
+        // Emit records the Gpu look, then a turned Legacy draw records the other one; returns the cache and both views.
+        private static (MobileFrameCache Cache, PickView Gpu, PickView Legacy) TwoPoseLooks()
+        {
+            var (anims, tables) = AnimFixture(47);
+            var atlas = new FakeAtlas(anims, Array.Empty<SpriteEntry>());
+            EcsEntity e = MobileCase(new WorldMirror(), "plain");
+            var poses = new RenderPoses(new[] { new RenderPoseRecord(400, PoseKind.Live, null, null, null, 0, null,
+                new PoseVisualFacts(PoseVisualFields.Ground, 0, Ground: new RenderPoint(0, 0))) }, RenderProfiles.Empty);
+            var resolver = new RenderFactResolver(new RenderMetadata(Array.Empty<RenderItemRecord>(), poses), true);
+            var extract = new MobileSpriteExtract(anims) { PoseResolverForTests = resolver };
+            var cache = new MobileFrameCache { SelectGen = 1 };
+            extract.Begin(in tables, 0, 0);
+            extract.Emit(e, 600, 400, 812.25f, cache);
+            PickView gpu = ViewOf(cache);
+            ref var s = ref e.GetComponent<AnimationState>();
+            s.Dir = 3; s.Facing = 3; cache.SelectGen++;
+            DrawLegacyCalls(extract, atlas, e, 640, 380, 812.25f, cache);
+            PickView legacy = ViewOf(cache);
+            Assert.True(gpu.Valid && legacy.Valid);
+            Assert.NotEmpty(gpu.Records); Assert.NotEmpty(legacy.Records);
+            Assert.NotEqual(gpu.Records[0].Dir, legacy.Records[0].Dir);
+            Assert.Same(resolver.Identity, gpu.Owner);
+            return (cache, gpu, legacy);
+        }
+
+        [Fact]
+        public void Pose_Pick_Views_Follow_The_Activated_Look_And_Reset_Shows_None()
+        {
+            LookPrefetch.TicksForTests = 1000;
+            try
+            {
+                var (cache, gpu, legacy) = TwoPoseLooks();
+                cache.ActivatePosePick(false); AssertView(gpu, ViewOf(cache), "gpu");
+                cache.ActivatePosePick(true); AssertView(legacy, ViewOf(cache), "legacy");
+                cache.ActivatePosePick(false); AssertView(gpu, ViewOf(cache), "gpu again");
+
+                // the looks keep their rented records for the next store, but an invalid look shows none
+                cache.Reset();
+                Assert.Empty(cache.PosePickRecords);
+                Assert.Equal(0, cache.PosePickCount);
+                Assert.False(cache.PosePickValid);
+                Assert.False(cache.PosePickAuthored);
+                Assert.Null(cache.PosePickOwner);
+                cache.ActivatePosePick(true);
+                Assert.Empty(cache.PosePickRecords);
+            }
+            finally { LookPrefetch.TicksForTests = null; }
+        }
+
+#if CUO_DEVTOOLS
+        // The replay look identities live in a box created on the first non-default write: live play never creates it,
+        // and under an active replay clock the presented identity follows ActivatePosePick like the copy it replaced.
+        [Fact]
+        public void Replay_Looks_Are_Written_Under_Replay_And_Follow_Activation()
+        {
+            var idle = new MobileFrameCache { ReplayEmitLook = default, ReplayPresentedLook = default };
+            Assert.Equal(default, idle.ReplayEmitLook);
+            Assert.Equal(default, idle.ReplayLegacyLook);
+            Assert.Equal(default, idle.ReplayPresentedLook);
+
+            using var clock = new ClassicUO.Replay.ReplayClock(ClassicUO.UnitTests.Replay.ReplayClockTests.Header(), ClassicUO.Replay.ReplayClockMode.Replay);
+            LookPrefetch.TicksForTests = 1000;
+            try
+            {
+                var (cache, _, _) = TwoPoseLooks();
+                var emit = cache.ReplayEmitLook;
+                var legacy = cache.ReplayLegacyLook;
+                Assert.NotEqual(default, emit);
+                Assert.NotEqual(default, legacy);
+                Assert.NotEqual(emit, legacy);
+                Assert.Equal(legacy, cache.ReplayPresentedLook);
+                cache.ActivatePosePick(false); Assert.Equal(emit, cache.ReplayPresentedLook);
+                cache.ActivatePosePick(true); Assert.Equal(legacy, cache.ReplayPresentedLook);
+
+                cache.Reset();
+                Assert.Equal(default, cache.ReplayEmitLook);
+                Assert.Equal(default, cache.ReplayLegacyLook);
+                Assert.Equal(default, cache.ReplayPresentedLook);
+            }
+            finally { LookPrefetch.TicksForTests = null; }
+        }
+#endif
     }
 }

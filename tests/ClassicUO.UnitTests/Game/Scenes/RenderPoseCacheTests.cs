@@ -57,19 +57,19 @@ public class RenderPoseCacheTests
         var extract = new MobileSpriteExtract(anims) { PoseResolverForTests = new RenderFactResolver(new RenderMetadata(Array.Empty<RenderItemRecord>(), poses), true) };
         var pages = new Residency(); extract.PageResidency = pages;
         var cache = new MobileFrameCache { SelectGen = 1 };
-        var field = typeof(MobileFrameCache).GetProperty("PosePickRecords");
-        Assert.NotNull(field);
+        var recordsProperty = typeof(MobileFrameCache).GetProperty("PosePickRecords");
+        Assert.NotNull(recordsProperty);
         LookPrefetch.TicksForTests = 1000;
         try
         {
             extract.Begin(in tables, 0, 0); extract.Emit(entity, 600, 400, 812.25f, cache);
-            var before = ((DynamicSprite[])field.GetValue(cache)).ToArray();
+            var before = ((DynamicSprite[])recordsProperty.GetValue(cache)).ToArray();
             Assert.Contains(before, r => r.Body == 400);
             entity.GetComponent<AnimationState>().Dir = 3;
             entity.GetComponent<AnimationState>().Facing = 3;
             cache.SelectGen++; pages.Missing = true;
             extract.Begin(in tables, 0, 0); extract.Emit(entity, 600, 400, 812.25f, cache);
-            var held = (DynamicSprite[])field.GetValue(cache);
+            var held = (DynamicSprite[])recordsProperty.GetValue(cache);
             Assert.Equal(before[0].Id, held[0].Id);
             Assert.Equal(before[0].Dir, held[0].Dir);
         }
