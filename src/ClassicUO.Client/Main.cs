@@ -82,6 +82,8 @@ namespace ClassicUO
                 sb.AppendLine();
 
                 Log.Panic(e.ExceptionObject.ToString());
+                // the writer thread may not get to the queued lines before the process dies
+                Log.SwitchToSynchronous();
                 string path = Path.Combine(CUOEnviroment.ExecutablePath, "Logs");
 
                 if (!Directory.Exists(path))
