@@ -93,3 +93,5 @@ line (item pool, chunk pool, land and static recycler, mobile frame and worn cac
 bytes against the cap, misses and drops).
 
 The tile index entry arrays (`DynamicTileIndex.EntryPool`) keep at most 4 MiB in all.
+
+The effect pool (`EffectPool`, switch `effect_pool`, default off) keeps destroyed `GameEffect` objects for the next effect packets: one FIFO per kind (moving, drag, lightning, fixed), at most 256 each (about 380 B per effect, about 0.4 MB when all four are full; extra effects are left to the collector). An effect is handed out again only after 2 s in the queue, so per-frame render lists have dropped it. `ResetForReuse` and the kind's `Reuse` put every field back to a new effect's state and bump `Incarnation`; replay effect ordinals are keyed by it. With the switch off nothing is retired.
