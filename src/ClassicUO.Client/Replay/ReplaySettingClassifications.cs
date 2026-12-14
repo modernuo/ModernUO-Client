@@ -112,7 +112,7 @@ internal static class ReplaySettingClassifications
             ["mobile_wall_order"] = new(nameof(Settings.MobileWallOrder), true, "Game/Ecs/MobileAnimationSystem.cs:173: Scans nearby walls and changes cached mobile strip state/visibility."),
             ["mobile_strip_order"] = new(nameof(Settings.MobileStripOrder), true, "Game/Ecs/MobileSpriteExtract.cs:628: Changes extracted mobile strip depth records and visibility/order."),
             ["effect_mobile_order"] = new(nameof(Settings.EffectMobileOrder), true, "Game/Scenes/EffectMobileOrder.cs:28: Changes effect conflict traversal and object depth/visibility decisions."),
-            ["pick_drawn_order"] = new(nameof(Settings.PickDrawnOrder), true, "Game/Scenes/PickDrawnOrder.cs:63: Changes which object under the cursor is selected (hover, click and target)."),
+            ["pick_drawn_order"] = new(nameof(Settings.PickDrawnOrder), true, "Game/Scenes/PickDrawnOrder.cs:99: Changes which object under the cursor is selected (hover, click and target)."),
             ["step_drain"] = new(nameof(Settings.StepDrain), true, "Game/Ecs/StepDrain.cs:82: Changes mobile step duration, backlog and position interpolation state."),
             ["span_reader"] = new(nameof(Settings.SpanReader), true, "Network/SpanBuffers.cs:40: Changes semantic packet decode path/error handling before world state."),
             ["net_ring"] = new(nameof(Settings.NetRing), true, "Network/NetRings.cs:29: Changes packet framing, receive/send scheduling and disconnect policy."),

@@ -67,7 +67,7 @@ namespace ClassicUO.UnitTests.Game.Scenes
                 {
                     int w = anims.PackFrames[s.Id].Sprite.OrigW;
                     var mouse = new Point(s.X + w / 2, s.Y + s.SrcH / 2);
-                    float mobileDrawn = PickDrawnOrder.AtPoint(records, anims.PackFrames, mouse, -1f, false);
+                    float mobileDrawn = PickDrawnOrder.AtPoint(records, anims, mouse, -1f, false);
                     Assert.Equal(s.Depth, mobileDrawn);
 
                     // the static is later in the walk: it takes the selection only when drawn at least as near
@@ -92,7 +92,7 @@ namespace ClassicUO.UnitTests.Game.Scenes
         }
 
         [Fact]
-        public void AtPoint_Takes_The_Nearest_Record_Under_The_Point_And_Falls_Back()
+        public void AtPoint_Falls_Back_When_No_Record_Is_Under_The_Point()
         {
             (AnimationsLoader anims, GpuSpriteTables tables) = DynamicSpriteTests.AnimFixture(1);
             var extract = new MobileSpriteExtract(anims);
@@ -101,10 +101,9 @@ namespace ClassicUO.UnitTests.Game.Scenes
             extract.Select(e, 600, 400, 300f);
             DynamicSprite[] records = extract.Selected.ToArray();
 
-            Assert.Equal(-7f, PickDrawnOrder.AtPoint(System.ReadOnlySpan<DynamicSprite>.Empty, anims.PackFrames, Point.Zero, -7f, false));
-            // far from every record: the largest record depth
-            float max = records.Where(r => (int)r.Hue.Y != ShaderHueTranslator.SHADER_SHADOW).Max(r => r.Depth);
-            Assert.Equal(max, PickDrawnOrder.AtPoint(records, anims.PackFrames, new Point(-5000, -5000), -7f, false));
+            Assert.Equal(-7f, PickDrawnOrder.AtPoint(System.ReadOnlySpan<DynamicSprite>.Empty, anims, Point.Zero, -7f, false));
+            // far from every record: the fallback (the base depth), not the nearest record
+            Assert.Equal(-7f, PickDrawnOrder.AtPoint(records, anims, new Point(-5000, -5000), -7f, false));
         }
 
         // a transparent custom-house piece draws 0.01 under a static on its tile with the same base key (MultiView.Draw), but
@@ -126,6 +125,7 @@ namespace ClassicUO.UnitTests.Game.Scenes
                 Assert.True(PickDrawnOrder.Takes(st, piece));
 
                 PickDrawnOrder.OverrideForTests = true;
+                PickDrawnOrder.BeginWalk();
                 Assert.False(PickDrawnOrder.Takes(piece, st), "switch on: the static drawn in front stays picked");
                 Assert.True(PickDrawnOrder.Takes(st, piece));
 
@@ -137,6 +137,7 @@ namespace ClassicUO.UnitTests.Game.Scenes
             finally
             {
                 PickDrawnOrder.OverrideForTests = null;
+                PickDrawnOrder.BeginWalk();
             }
         }
     }

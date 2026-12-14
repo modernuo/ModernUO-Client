@@ -23,7 +23,9 @@ namespace ClassicUO.Game.Scenes
     /// ones); a multi piece's from <see cref="EffectMobileFrame.MultiDraw"/> (its transparent - 0.01); land and statics
     /// + 0.5 (LandView, View.DrawStatic, ChunkMesh). Equal depths keep the walk's later object, as Legacy's LessEqual does.
     /// Switch <c>pick_drawn_order</c> (default off); <c>CUO_PICK_DRAWN_ORDER=1|0</c> overrides it and
-    /// <c>CUO_PICK_ORDER_CHECK=1</c> computes both picks and logs those that differ (developer builds).
+    /// <c>CUO_PICK_ORDER_CHECK=1</c> runs both pick chains through the walk and logs the frames whose final picks differ
+    /// (developer builds). The walk's current winner keeps its drawn depth (<see cref="BeginWalk"/> clears it), so each hit
+    /// computes only its own.
     /// </summary>
     internal static class PickDrawnOrder
     {
@@ -58,15 +60,45 @@ namespace ClassicUO.Game.Scenes
             }
         }
 
+        /// <summary>A hit under the cursor in the walk: it takes the selection when there is none yet or <see cref="Takes"/>.</summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static void Pick(GameObject obj)
+        {
+            if (SelectedObject.Object is GameObject prev)
+            {
+                if (Takes(obj, prev))
+                {
+                    SelectedObject.Object = obj;
+                }
+            }
+            else
+            {
+                SelectedObject.Object = obj;
+            }
+#if CUO_DEVTOOLS
+            ClassicUO.OrderDiagnostics.PickOrderCheck.Hit(obj);
+#endif
+        }
+
+        /// <summary>Start of a walk (GameScene.FillGameObjectListCore): the winner's kept depth is forgotten.</summary>
+        public static void BeginWalk()
+        {
+            _winner = null;
+#if CUO_DEVTOOLS
+            ClassicUO.OrderDiagnostics.PickOrderCheck.BeginWalk();
+#endif
+        }
+
+#if CUO_DEVTOOLS
+        /// <summary>End of a walk (GameScene.FlushWalkCounters): the checker compares the two chains' final picks.</summary>
+        public static void EndWalk() => ClassicUO.OrderDiagnostics.PickOrderCheck.EndWalk(SelectedObject.Object as GameObject, On);
+#endif
+
         /// <summary>Whether <paramref name="obj"/>, hit after <paramref name="prev"/> in the walk, takes the selection.</summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static bool Takes(GameObject obj, GameObject prev)
         {
-#if CUO_DEVTOOLS
-            if (On || ClassicUO.OrderDiagnostics.PickOrderCheck.On)
-#else
             if (On)
-#endif
             {
                 return TakesDrawn(obj, prev);
             }
@@ -74,20 +106,21 @@ namespace ClassicUO.Game.Scenes
             return obj.CalculateDepthZ() >= prev.CalculateDepthZ();
         }
 
+        // the walk's current winner and its drawn depth at the cursor (pick_drawn_order): a later hit computes only its own
+        private static GameObject _winner;
+        private static float _winnerDepth;
+
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static bool TakesDrawn(GameObject obj, GameObject prev)
         {
             Point mouse = SelectedObject.TranslatedMousePositionByViewport;
-            float objDrawn = DrawnDepth(obj, mouse), prevDrawn = DrawnDepth(prev, mouse);
-            bool drawn = objDrawn >= prevDrawn;
-#if CUO_DEVTOOLS
-            bool old = obj.CalculateDepthZ() >= prev.CalculateDepthZ();
-            ClassicUO.OrderDiagnostics.PickOrderCheck.Observe(obj, prev, old, drawn, objDrawn, prevDrawn, On);
+            float prevDrawn = ReferenceEquals(prev, _winner) ? _winnerDepth : DrawnDepth(prev, mouse);
+            float objDrawn = DrawnDepth(obj, mouse);
+            bool takes = objDrawn >= prevDrawn;
+            _winner = takes ? obj : prev;
+            _winnerDepth = takes ? objDrawn : prevDrawn;
 
-            return On ? drawn : old;
-#else
-            return drawn;
-#endif
+            return takes;
         }
 
         private static MobileSpriteExtract _mobiles;
@@ -109,9 +142,8 @@ namespace ClassicUO.Game.Scenes
                 {
                     RenderEmitterInput.Gather(item, out ItemSpriteInput input);
                     AnimationsLoader anims = Client.Game.UO.FileManager.Animations;
-                    _items.Select(in input, LegacySpriteSink.HasPackAnims(anims), item.RealScreenPosition.X, item.RealScreenPosition.Y, depth);
 
-                    return AtPoint(_items.Selected, anims.PackFrames, mouse, ArtDepth(depth), true);
+                    return ItemDepth(_items, in input, LegacySpriteSink.HasPackAnims(anims), anims, item.RealScreenPosition.X, item.RealScreenPosition.Y, depth, mouse);
                 }
 
                 case Multi multi:
@@ -130,11 +162,27 @@ namespace ClassicUO.Game.Scenes
         /// <summary>Land, statics and art: the draw's + 0.5 on the base key.</summary>
         internal static float ArtDepth(float depth) => depth + 0.5f;
 
+        /// <summary>An item's drawn depth under <paramref name="mouse"/> from <paramref name="extract"/>'s select (art: its one
+        /// depth; a corpse: its strips); none under the point: the base depth.</summary>
+        internal static float ItemDepth(ItemSpriteExtract extract, in ItemSpriteInput input, bool hasAnims, AnimationsLoader anims, int x, int y, float depth, Point mouse)
+        {
+            extract.Select(in input, hasAnims, x, y, depth);
+
+            return AtPoint(extract.Selected, anims, mouse, depth, true);
+        }
+
         private static float MobileDepth(Mobile mobile, float depth, Point mouse)
         {
             if (mobile.IsDestroyed || !MobileEntityLookup.TryGet(mobile, out Friflo.Engine.ECS.Entity e))
             {
-                return MobileSpriteExtract.DepthOf(depth, 1, 0f);
+                return depth;
+            }
+
+            EcsRow data = EcsRead.Row(e);
+
+            if (!data.Has<AnimationState>() || !data.Has<EquipmentSlots>() || !data.Has<MobileRenderState>())
+            {
+                return depth;
             }
 
             AnimationsLoader anims = Client.Game.UO.FileManager.Animations;
@@ -145,27 +193,21 @@ namespace ClassicUO.Game.Scenes
                 _mobiles = new MobileSpriteExtract(anims);
             }
 
-            EcsRow data = EcsRead.Row(e);
-
-            if (!data.Has<AnimationState>() || !data.Has<EquipmentSlots>())
-            {
-                return MobileSpriteExtract.DepthOf(depth, 1, 0f);
-            }
-
             ReadOnlySpan<DynamicSprite> records = _mobiles.SelectForPick(e, in data, mobile.RealScreenPosition.X, mobile.RealScreenPosition.Y, depth, mobile.FrameCache);
 
-            return AtPoint(records, anims.PackFrames, mouse, MobileSpriteExtract.DepthOf(depth, 1, 0f), true);
+            return AtPoint(records, anims, mouse, depth, true);
         }
 
         /// <summary>
         /// The deepest-drawn (largest) depth of the non-shadow <paramref name="records"/> under <paramref name="mouse"/>: an
-        /// animation record whose source pixel there is opaque (<paramref name="pixels"/>; tests pass false and take the
-        /// record's rows and columns alone), else any animation record whose rows and columns hold the point, else any art
-        /// record (an art item's records are one depth), else the largest record depth, else <paramref name="fallback"/>.
+        /// animation record whose source pixel there is opaque (<paramref name="pixels"/>; a corpse's body through Corpse.def
+        /// as RenderCorpsePicking resolves it), else any animation record whose drawn rows and columns hold the point (seated
+        /// records by their sections), else any art record (an art item's records are one depth), else <paramref name="fallback"/>.
         /// </summary>
-        internal static float AtPoint(ReadOnlySpan<DynamicSprite> records, AnimFrameEntry[] frames, Point mouse, float fallback, bool pixels)
+        internal static float AtPoint(ReadOnlySpan<DynamicSprite> records, AnimationsLoader anims, Point mouse, float fallback, bool pixels)
         {
-            float opaque = float.NegativeInfinity, covering = float.NegativeInfinity, any = float.NegativeInfinity;
+            float opaque = float.NegativeInfinity, covering = float.NegativeInfinity;
+            AnimFrameEntry[] frames = anims?.PackFrames;
 
             foreach (ref readonly DynamicSprite s in records)
             {
@@ -173,8 +215,6 @@ namespace ClassicUO.Game.Scenes
                 {
                     continue;
                 }
-
-                any = Math.Max(any, s.Depth);
 
                 if (s.Kind != DynamicSpriteKind.Animation)
                 {
@@ -190,29 +230,32 @@ namespace ClassicUO.Game.Scenes
 
                 ref readonly AnimFrameEntry frame = ref frames[s.Id];
                 int w = frame.Sprite.OrigW;
+                RenderPoint p = default;
+                bool hit = false;
 
                 if ((s.Flags & DynamicSpriteFlags.Sitted) != 0)
                 {
-                    // the seated sections move the rows: the frame's box at its anchor holds the point
-                    if (mouse.X >= s.X && mouse.X < s.X + w && mouse.Y >= s.Y - s.SrcY && mouse.Y < s.Y - s.SrcY + frame.Sprite.OrigH)
+                    for (int section = 0; section < 3 && !hit; section++)
                     {
-                        covering = Math.Max(covering, s.Depth);
+                        hit = RenderProfileGeometry.TrySeatedPixel(w, frame.Sprite.OrigH, s.X, s.Y, s.Flipped, s.SitMod, section,
+                            new RenderPoint(mouse.X, mouse.Y), out p);
                     }
-
-                    continue;
+                }
+                else
+                {
+                    p = RenderPosePicking.SourcePoint(s, w, mouse.X, mouse.Y);
+                    int width = s.SrcW == 0 ? w : s.SrcW;
+                    hit = p.X >= s.SrcX && p.X < s.SrcX + width && p.Y >= s.SrcY && p.Y < s.SrcY + s.SrcH;
                 }
 
-                RenderPoint p = RenderPosePicking.SourcePoint(s, w, mouse.X, mouse.Y);
-                int width = s.SrcW == 0 ? w : s.SrcW;
-
-                if (p.X < s.SrcX || p.X >= s.SrcX + width || p.Y < s.SrcY || p.Y >= s.SrcY + s.SrcH)
+                if (!hit)
                 {
                     continue;
                 }
 
                 covering = Math.Max(covering, s.Depth);
 
-                if (pixels && s.Depth > opaque && Client.Game.UO.Animations.PixelCheck(s.Body, s.Group, s.Dir, false, s.Frame, p.X, p.Y))
+                if (pixels && s.Depth > opaque && Opaque(in s, anims, p))
                 {
                     opaque = s.Depth;
                 }
@@ -223,12 +266,20 @@ namespace ClassicUO.Game.Scenes
                 return opaque;
             }
 
-            if (covering != float.NegativeInfinity)
+            return covering != float.NegativeInfinity ? covering : fallback;
+        }
+
+        private static bool Opaque(in DynamicSprite s, AnimationsLoader anims, RenderPoint p)
+        {
+            if ((s.Flags & DynamicSpriteFlags.Corpse) != 0)
             {
-                return covering;
+                // PixelCheck's fallback is Body.def; the corpse drew the Corpse.def art (RenderCorpsePicking.TryPick)
+                ushort body = anims.ResolveBody(s.Body, true, out _);
+
+                return Client.Game.UO.Animations.PixelCheckResolved(body, s.Group, s.Dir, s.Frame, p.X, p.Y);
             }
 
-            return any != float.NegativeInfinity ? any : fallback;
+            return Client.Game.UO.Animations.PixelCheck(s.Body, s.Group, s.Dir, false, s.Frame, p.X, p.Y);
         }
     }
 }

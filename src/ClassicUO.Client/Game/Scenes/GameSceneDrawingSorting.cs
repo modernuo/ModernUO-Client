@@ -581,13 +581,7 @@ namespace ClassicUO.Game.Scenes
 
                 if (!culled && allowSelection && !(cot && IsMouseInsideCotCircle()) && obj.AllowedToDraw && CheckMouseSelectionTimed(obj))
                 {
-                    if (SelectedObject.Object is GameObject prev)
-                    {
-                        if (PickDrawnOrder.Takes(obj, prev))
-                            SelectedObject.Object = obj;
-                    }
-                    else
-                        SelectedObject.Object = obj;
+                    PickDrawnOrder.Pick(obj);
                 }
                 return 0;
             }
@@ -759,6 +753,9 @@ namespace ClassicUO.Game.Scenes
             _walkObjects = 0;
             _walkCullY = 0;
             _walkPickTests = 0;
+#if CUO_DEVTOOLS
+            PickDrawnOrder.EndWalk();
+#endif
             FlushMarginCull();
             FlushMarginWalk();
             FlushMarginBody();
@@ -820,13 +817,7 @@ namespace ClassicUO.Game.Scenes
         {
             if (allowSelection && obj.AllowedToDraw && CheckMouseSelectionTimed(obj))
             {
-                if (SelectedObject.Object is GameObject prev)
-                {
-                    if (PickDrawnOrder.Takes(obj, prev))
-                        SelectedObject.Object = obj;
-                }
-                else
-                    SelectedObject.Object = obj;
+                PickDrawnOrder.Pick(obj);
             }
         }
 
@@ -871,17 +862,7 @@ namespace ClassicUO.Game.Scenes
                 && CheckMouseSelectionTimed(obj)
             )
             {
-                if (SelectedObject.Object is GameObject prev)
-                {
-                    if (PickDrawnOrder.Takes(obj, prev))
-                    {
-                        SelectedObject.Object = obj;
-                    }
-                }
-                else
-                {
-                    SelectedObject.Object = obj;
-                }
+                PickDrawnOrder.Pick(obj);
             }
 
             obj.DrawnFrame = _drawFrame;
