@@ -83,6 +83,7 @@ internal static class ReplayConfigurationCodec
         bytes.Value("mobile_wall_order"); bytes.Value(s.MobileWallOrder);
         bytes.Value("mobile_strip_order"); bytes.Value(s.MobileStripOrder);
         bytes.Value("effect_mobile_order"); bytes.Value(s.EffectMobileOrder);
+        bytes.Value("pick_drawn_order"); bytes.Value(s.PickDrawnOrder);
         bytes.Value("step_drain"); bytes.Value(s.StepDrain);
         bytes.Value("span_reader"); bytes.Value(s.SpanReader);
         bytes.Value("net_ring"); bytes.Value(s.NetRing);
