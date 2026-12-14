@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: BSD-2-Clause
+﻿// SPDX-License-Identifier: BSD-2-Clause
 
 using ClassicUO.Assets;
 using ClassicUO.Game.Data;
@@ -38,8 +38,7 @@ namespace ClassicUO.Game
         public IReadOnlyDictionary<BuffIconType, BuffIcon> BuffIcons => _buffIcons;
 
         /// <summary>
-        /// Corpses auto-open has opened (<c>PlayerMobile.OpenCorpsesInRange</c>). A serial reused by a new corpse stays in
-        /// the set until logout, as it did on PlayerMobile.
+        /// Corpses auto-open has opened (<c>PlayerMobile.OpenCorpsesInRange</c>). The server's delete of the item (WorldWriter.RemoveWorldItem) removes the serial.
         /// </summary>
         public readonly HashSet<uint> AutoOpenedCorpses = new HashSet<uint>();
         /// <summary>Corpses opened by the player (<c>GameActions.OpenCorpse</c>) whose gump has not opened yet.</summary>

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: BSD-2-Clause
+﻿// SPDX-License-Identifier: BSD-2-Clause
 
 using System;
 using System.Collections.Generic;
@@ -577,6 +577,10 @@ namespace ClassicUO.Game
             uint serial = item.Serial;
             NoteWornLeaving(item);
             CancelSubtreePlacements(item);
+
+            // the server's delete ends a corpse's auto-open memory; the sets would otherwise grow for the whole session
+            _world.PlayerState.AutoOpenedCorpses.Remove(serial);
+            _world.PlayerState.ManualOpenedCorpses.Remove(serial);
 
             using (Open(item, null))
             {
