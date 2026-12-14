@@ -48,6 +48,65 @@ namespace ClassicUO.UnitTests.Game
         }
 
         [Fact]
+        public void Three_Short_Intervals_After_A_Slow_Pace_Take_The_Fast_Path()
+        {
+            const int table = MovementSpeed.STEP_DELAY_WALK;
+
+            // the mean of eight still says 650; the newest three say 200 (the slowest of them)
+            StepDrain.FastPace(Learn(650, 650, 650, 650, 650, 200, 210), table).Should().Be(0, "two short intervals are not a charge");
+            StepDrain.FastPace(Learn(650, 650, 650, 650, 650, 200, 210, 190), table).Should().Be(210);
+            StepDrain.Cadence(Learn(650, 650, 650, 650, 650, 200, 210, 190)).Should().Be(650);
+            StepDrain.Pace(Learn(650, 650, 650, 650, 650, 200, 210, 190), table).Should().Be(210);
+
+            // every sample below the snap pace (280 ms walking), their mean FAST_MARGIN_MS below it (250 ms)
+            int snap = table * StepDrain.SNAP_PCT / 100;
+            int edge = snap - StepDrain.FAST_MARGIN_MS;
+            StepDrain.FastPace(Learn(650, 650, 650, edge - 1, edge - 1, edge - 1), table).Should().Be(edge - 1);
+            StepDrain.FastPace(Learn(650, 650, 650, edge, edge, edge), table).Should().Be(0, "the mean is not below the margin");
+            StepDrain.FastPace(Learn(650, 650, 650, 180, snap - 1, 180), table).Should().Be(snap - 1, "a charge's own jitter keeps it");
+            StepDrain.FastPace(Learn(650, 650, 650, 100, snap, 100), table).Should().Be(0, "a sample at the snap pace ends it");
+
+            // a slower newest interval ends it
+            StepDrain.FastPace(Learn(650, 650, 650, 200, 200, 200, 400), table).Should().Be(0);
+        }
+
+        [Fact]
+        public void The_Fast_Path_Needs_An_Older_Sample()
+        {
+            // three short samples right after a restart (a stall over RESET_GAP_MS, then held moves) are not a charge
+            StepDrain.FastPace(Learn(100, 100, 100), MovementSpeed.STEP_DELAY_WALK).Should().Be(0);
+            StepDrain.FastPace(Learn(100, 100, 100, 100), MovementSpeed.STEP_DELAY_WALK).Should().Be(100);
+        }
+
+        [Theory]
+        [InlineData(false, false, 100)]
+        [InlineData(true, false, 100)]
+        [InlineData(false, true, 100)]
+        [InlineData(true, true, 60)]
+        public void Arrival_Jitter_Around_The_Table_Never_Takes_The_Fast_Path(bool run, bool mounted, int jitter)
+        {
+            // FAST_SAMPLES back-to-back samples span at least 3 P - 2 J: all of them below the snap pace less the margin needs
+            // J over 0.45 P + 1.5 FAST_MARGIN_MS
+            int table = MovementSpeed.TimeToCompleteMovement(run, mounted);
+            var rnd = new Random(run ? 3 : 1);
+
+            for (int walk = 0; walk < 200; walk++)
+            {
+                StepCadence c = default;
+                uint nominal = 100000, prev = 0;
+
+                for (int k = 0; k < 40; k++)
+                {
+                    nominal += (uint)table;
+                    uint t = (uint)Math.Max((long)prev, nominal + rnd.Next(-jitter, jitter + 1));
+                    StepDrain.NoteArrival(ref c, t, true, run, mounted);
+                    prev = t;
+                    StepDrain.FastPace(in c, table).Should().Be(0);
+                }
+            }
+        }
+
+        [Fact]
         public void Same_Tick_Bursts_And_Turn_Adjacent_Intervals_Are_Not_Samples()
         {
             StepCadence c = Learn(100, 100, 100, 100, 100);

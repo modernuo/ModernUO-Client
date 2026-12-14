@@ -48,6 +48,16 @@ namespace ClassicUO.Game
         // a step with a move queued behind it, while late, lasts this share of its pace
         public const int DRAIN_PCT = 75;
 
+        // the speed-up fast path (FastPace): the newest FAST_SAMPLES samples all below the snap pace (SNAP_PCT of the table),
+        // their mean at least FAST_MARGIN_MS below it, with an older sample before them. Three back-to-back samples span at
+        // least 3P - 2J for a pace P and arrival jitter J, so a walker held to the table P qualifies only with J over
+        // 0.45 P + 1.5 FAST_MARGIN_MS: 225 ms walking, 135 ms running or mounted, 90 ms mounted and running. A stall either
+        // lies inside one sample (a long one; after it the held moves and the catch-up give at most two short ones) or,
+        // longer than RESET_GAP_MS, restarts the samples, and the older sample keeps a restarted burst out. The per-sample
+        // bound is the snap pace, not the margin, so a charge's own jitter does not drop it back to the table for a step.
+        public const int FAST_SAMPLES = 3;
+        public const int FAST_MARGIN_MS = 30;
+
         // step_pace_slow: a learned pace above this share of the table is slower than the table (jitter around a table pace
         // stays the table), and a step never lasts longer than SLOW_MAX_MS (a longer gap is a pause, RESET_GAP_MS)
         public const int SLOW_PCT = 115;
@@ -233,6 +243,42 @@ namespace ClassicUO.Game
         }
 
         /// <summary>
+        /// The speed-up fast path: the slowest of the newest <see cref="FAST_SAMPLES"/> samples when all of them are below
+        /// <see cref="SNAP_PCT"/>% of <paramref name="table"/>, their mean at least <see cref="FAST_MARGIN_MS"/> below that,
+        /// and an older sample comes before them; else 0. A mobile that learned a slow pace and charges (ModernUO's passive
+        /// to active AI speed) uses its new pace from the third short interval, where <see cref="Cadence"/>'s mean of eight
+        /// lags four or more moves behind.
+        /// </summary>
+        public static int FastPace(in StepCadence c, int table)
+        {
+            if (c.Count <= FAST_SAMPLES)
+            {
+                return 0;
+            }
+
+            int snap = table * SNAP_PCT;
+            int slowest = 0, sum = 0;
+
+            for (int k = 0; k < FAST_SAMPLES; k++)
+            {
+                int v = c.Samples[(c.Next - 1 - k + StepCadence.SAMPLES) % StepCadence.SAMPLES];
+                slowest = Math.Max(slowest, v);
+                sum += v;
+            }
+
+            return slowest * 100 < snap && sum * 100 < (snap - FAST_MARGIN_MS * 100) * FAST_SAMPLES ? slowest : 0;
+        }
+
+        /// <summary>The pace a step uses: <see cref="Cadence"/>, or <see cref="FastPace"/> when that is faster (0: none).</summary>
+        public static int Pace(in StepCadence c, int table)
+        {
+            int cadence = Cadence(in c);
+            int fast = FastPace(in c, table);
+
+            return fast > 0 && (cadence == 0 || fast < cadence) ? fast : cadence;
+        }
+
+        /// <summary>
         /// step_pace_slow: the median of the <see cref="StepCadence.SAMPLES"/> samples when they are all learned and steady
         /// (their spread within <see cref="STEADY_PCT"/>% of the median or within <see cref="STEADY_MIN_MS"/>), else 0. The
         /// median of a steady set, not <see cref="Cadence"/>, whose upper quartile and mean lean towards a stall.
@@ -277,8 +323,8 @@ namespace ClassicUO.Game
         }
 
         /// <summary>
-        /// The front step's duration: the table time for its run/mount mode, or the learned pace when that is clearly
-        /// faster (below <see cref="SNAP_PCT"/>% of the table); never longer than the table, never below
+        /// The front step's duration: the table time for its run/mount mode, or the learned pace (<see cref="Pace"/>) when
+        /// that is clearly faster (below <see cref="SNAP_PCT"/>% of the table); never longer than the table, never below
         /// <see cref="MIN_MS"/>. Drained to <see cref="DRAIN_PCT"/>% when a move is queued behind it and the render is at
         /// least half a step late: the newest move arrived <paramref name="sinceLastMove"/> ms ago and the render reaches it
         /// <paramref name="movesBehind"/> steps after this one.
@@ -331,7 +377,7 @@ namespace ClassicUO.Game
         public static int Duration(in StepsComponent s, bool run, bool mounted, uint ticks, bool slow, out bool drained, out bool stretched)
         {
             int table = MovementSpeed.TimeToCompleteMovement(run, mounted);
-            int cadence = s.Cadence.Mode == Mode(run, mounted) ? Cadence(in s.Cadence) : 0;
+            int cadence = s.Cadence.Mode == Mode(run, mounted) ? Pace(in s.Cadence, table) : 0;
             int since = s.Cadence.Mode != 0 ? Math.Max(0, (int)(ticks - s.Cadence.LastMove)) : 0;
             int slowPace = slow && s.Cadence.Mode == Mode(run, mounted) ? SlowPace(in s.Cadence) : 0;
 

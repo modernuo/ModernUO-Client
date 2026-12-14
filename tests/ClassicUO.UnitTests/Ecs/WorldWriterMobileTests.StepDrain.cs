@@ -37,9 +37,10 @@ namespace ClassicUO.UnitTests.Ecs
             public readonly List<(int Duration, bool Drained, bool Run, bool Mounted)> Steps = new List<(int, bool, bool, bool)>();
             public readonly List<uint> Arrivals = new List<uint>();
             public readonly List<uint> Completions = new List<uint>();
-            // at each move's arrival: the moves not yet rendered, and the learned pace and steady pace after it
+            // at each move's arrival: the moves not yet rendered, and the learned pace, steady pace and speed-up fast pace
+            // (for the move's mode) after it
             public readonly List<int> Lags = new List<int>();
-            public readonly List<(int Cadence, int Steady)> Paces = new List<(int, int)>();
+            public readonly List<(int Cadence, int Steady, int Fast)> Paces = new List<(int, int, int)>();
             public int Rejected, MaxQueueBefore, LagAtLastArrival;
             // frames with an empty queue between the first start and the last arrival, and the stand gaps longer than the
             // walking window (each restarts the walk at frame 0)
@@ -150,7 +151,8 @@ namespace ClassicUO.UnitTests.Ecs
                         movesSent++;
                         r.Arrivals.Add(q.Time);
                         r.Lags.Add(movesSent - r.Completions.Count);
-                        r.Paces.Add((StepDrain.Cadence(m.StepCadence), StepDrain.SlowPace(m.StepCadence)));
+                        r.Paces.Add((StepDrain.Cadence(m.StepCadence), StepDrain.SlowPace(m.StepCadence),
+                                     StepDrain.FastPace(m.StepCadence, MovementSpeed.TimeToCompleteMovement(q.Run, StepSystem.Mounted(m)))));
 
                         if (r.Arrivals.Count == 1 && m.Steps.Count > 0)
                         {
