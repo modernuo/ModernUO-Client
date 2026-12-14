@@ -124,9 +124,9 @@ public class EffectMobileOrderQueryTests
     }
 
     [Theory]
-    [InlineData(false, 204.01f, 2643367u)]
-    [InlineData(true, 204f, 2643240u)]
-    public void RepeatedOwnerFrameEqualsRawIncludingLaterDisjointExtremum(bool gpu, float depth, uint key)
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RepeatedOwnerFrameEqualsRawIgnoringLaterDisjointExtremum(bool gpu)
     {
         var bounds = new Rectangle(0, 0, 80, 140);
         var outside = new Rectangle(1000, 1000, 10, 10);
@@ -140,7 +140,9 @@ public class EffectMobileOrderQueryTests
         try
         {
             Install(frame, gpu, 0, strips, []);
-            var expected = new EffectOrderResult(depth, key, EffectOrderDecision.Adjusted);
+            // Tight overlap: the owner's disjoint 204 strip does not constrain the effect, which is
+            // already in front of the 200 strip it meets.
+            var expected = new EffectOrderResult(201, EffectMobileOrder.Key(201, 100, 7), EffectOrderDecision.Unchanged);
             Assert.Equal(expected, EffectMobileOrder.Resolve(bounds, 201, 100, strips, [], true, gpu, 0));
             Assert.Equal(expected, frame.Resolve(bounds, 201, 100, true, gpu));
             // Repeated-run fallback and query rebuilds must retain warmed storage.

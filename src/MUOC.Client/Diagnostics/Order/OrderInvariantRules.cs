@@ -56,14 +56,18 @@ internal static class OrderInvariantRules
         return seen ? OrderVerdict.Uniform : OrderVerdict.Disjoint;
     }
 
+    // tight: only strips whose bounds meet the effect can show a split (effect_mobile_order's
+    // tight overlap); otherwise every strip of the unit counts (split_unit, the earlier rule).
     internal static OrderVerdict Evaluate(ReadOnlySpan<EffectOrderPiece> strips, int owner,
-        Rectangle bounds, EffectOrderResult effect, bool gpu, uint camera)
+        Rectangle bounds, EffectOrderResult effect, bool gpu, uint camera, bool tight = false)
     {
         bool seen = false, previous = false, overlaps = false, split = false;
         foreach (ref readonly var strip in strips)
         {
             if (strip.Owner != owner) continue;
-            overlaps |= bounds.Intersects(strip.Bounds);
+            bool meets = bounds.Intersects(strip.Bounds);
+            overlaps |= meets;
+            if (tight && !meets) continue;
             bool current = EffectMobileOrder.Passes(effect, strip, gpu, camera);
             split |= seen && current != previous;
             previous = current;
@@ -91,15 +95,20 @@ internal static class OrderInvariantRules
             : original.Depth == actual.Depth) return 0;
         // A conflict deliberately discards other units' scenery envelopes. Its allowed move is
         // bounded by the chosen unit; zero-split still applies independently to every owner.
-        if (actual.ChosenMobile != 0) owner = actual.ChosenMobile;
         float min = float.PositiveInfinity, max = float.NegativeInfinity;
         uint minKey = uint.MaxValue, maxKey = 0;
         int minOffset = int.MaxValue, maxOffset = int.MinValue;
         bool overlaps = false;
+        // A single-unit move is bounded by the strips meeting the effect; a conflict by the
+        // chosen whole unit.
+        bool tight = actual.ChosenMobile == 0;
+        if (actual.ChosenMobile != 0) owner = actual.ChosenMobile;
         foreach (ref readonly var strip in strips)
         {
             if (strip.Owner != owner) continue;
-            overlaps |= bounds.Intersects(strip.Bounds);
+            bool meets = bounds.Intersects(strip.Bounds);
+            overlaps |= meets;
+            if (tight && !meets) continue;
             min = Math.Min(min, strip.Depth);
             max = Math.Max(max, strip.Depth);
             uint key = EffectMobileOrder.Key(strip.Depth, strip.TileX, strip.Rank);

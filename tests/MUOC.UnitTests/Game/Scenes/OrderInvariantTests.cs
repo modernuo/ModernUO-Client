@@ -163,7 +163,7 @@ public class OrderInvariantTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void SceneryGapUsesWholeUnitEvenWhenOnlyUpperStripOverlaps(bool gpu)
+    public void SceneryGapUsesOnlyTheStripsMeetingTheEffect(bool gpu)
     {
         var bounds = new Rectangle(0, 0, 20, 20);
         EffectOrderPiece[] pieces =
@@ -174,7 +174,9 @@ public class OrderInvariantTests
         EffectOrderPiece[] scenery = [new(bounds, 201, 100, 7, 0, 0)];
         var old = new EffectOrderResult(201.5f, EffectMobileOrder.Key(201.5f, 100, 7), EffectOrderDecision.Unchanged);
         var front = new EffectOrderResult(202.01f, EffectMobileOrder.Key(202, 100, 7) + 1, EffectOrderDecision.Adjusted);
-        Assert.Equal(0, OrderInvariantRules.Crossings(pieces, scenery, 1, bounds, old, front, gpu, 0));
+        // Tight overlap: the lower strip does not meet the effect, so the move is bounded by the
+        // upper strip (200) and scenery at 201 lies outside that gap.
+        Assert.Equal(1, OrderInvariantRules.Crossings(pieces, scenery, 1, bounds, old, front, gpu, 0));
     }
 }
 #endif

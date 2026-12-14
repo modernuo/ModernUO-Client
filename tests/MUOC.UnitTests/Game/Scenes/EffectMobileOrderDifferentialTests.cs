@@ -59,6 +59,18 @@ public class EffectMobileOrderDifferentialTests(ITestOutputHelper output)
                     AssertContiguousOwners(strips);
                     var expected = Oracle.Resolve(layout.Bounds, layout.Depth, layout.TileX,
                         strips.Select(Old).ToArray(), scenery.Select(Old).ToArray(), enabled, gpu, layout.Camera);
+                    // Tight overlap (effect-mobile-land): one meeting owner is constrained only by the
+                    // strips meeting the effect, and an effect already on its requested side of all of
+                    // them keeps its submitted depth. The frozen resolver over those strips is the oracle.
+                    var meeting = strips.Where(p => layout.Bounds.Intersects(p.Bounds)).ToArray();
+                    if (enabled && meeting.Length != 0 && meeting.All(p => p.Owner == meeting[0].Owner))
+                    {
+                        var original = Oracle.Resolve(layout.Bounds, layout.Depth, layout.TileX, [], [], false, gpu, layout.Camera);
+                        bool intactNow = meeting.All(p => Oracle.Passes(original, Old(p), gpu, layout.Camera)
+                            == MathF.Round(layout.Depth * 100f) > MathF.Round(p.Anchor * 100f));
+                        expected = intactNow ? original : Oracle.Resolve(layout.Bounds, layout.Depth, layout.TileX,
+                            meeting.Select(Old).ToArray(), scenery.Select(Old).ToArray(), true, gpu, layout.Camera);
+                    }
                     if (gpu && enabled && permutation == 0)
                     {
                         float window = Oracle.Window(expected.Key, layout.Camera);

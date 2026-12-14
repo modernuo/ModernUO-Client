@@ -813,7 +813,7 @@ namespace MUOC.Game.Scenes
             MobileSpriteExtract.GeoAnchor(in data.Get<MUOC.Ecs.AnimationState>(), in data.Get<MUOC.Ecs.MobileRenderState>(),
                 mobile.RealScreenPosition.X, mobile.RealScreenPosition.Y, out int ax, out int ay);
             frame.CollectGpu(extract.Instances, _offsetX, _offsetY, unchecked((int)mobile.Serial), mobile.X, depth + 1f,
-                new Point(ax, ay));
+                new Point(ax, ay), mobile.X + mobile.Y);
         }
 
         private bool DrawMobileEcs(UltimaBatcher2D batcher, Mobile mobile, float depth)

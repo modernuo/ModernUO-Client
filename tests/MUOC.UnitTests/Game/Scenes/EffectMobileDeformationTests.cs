@@ -23,7 +23,7 @@ public class EffectMobileDeformationTests
         frame.CollectGpu([instance], 37, -12, 1, 100, 202.28f);
         Assert.Equal(new Rectangle(left, 200, 48, 20), frame.Strips[0].Bounds);
         var edge = new Rectangle(shear < 0 ? 92 : 140, 200, 8, 10);
-        Assert.Equal(EffectOrderDecision.Adjusted, EffectMobileOrder.Resolve(edge, 201.79f, 100,
+        Assert.Equal(EffectOrderDecision.Adjusted, EffectMobileOrder.Resolve(edge, 202.28f, 100,
             frame.Strips, [], true, true, 0).Decision);
     }
 
@@ -42,7 +42,7 @@ public class EffectMobileDeformationTests
         frame.Collect([sprite], frames, 1, 202.28f);
         var edge = new Rectangle(edgeX, 205, 8, 10);
         Assert.Contains(frame.Strips.ToArray(), piece => piece.Bounds.Intersects(edge));
-        Assert.Equal(EffectOrderDecision.Adjusted, EffectMobileOrder.Resolve(edge, 201.79f, 100,
+        Assert.Equal(EffectOrderDecision.Adjusted, EffectMobileOrder.Resolve(edge, 202.28f, 100,
             frame.Strips, [], true, false, 0).Decision);
     }
 }

@@ -257,8 +257,9 @@ public class EffectMobileOrderTests
     [Fact]
     public void GpuFrontCorrectsTileTieAndSaturatedBehindIsBlocked()
     {
-        EffectOrderPiece[] strips = [Piece(200.28f, x: 111), Piece(202.28f, x: 111)];
-        var front = EffectMobileOrder.Resolve(Bounds, 203, 96, strips, [], true, true, 0);
+        // A diagonal ahead (tile sums 201 > 200) requests the front from inside the envelope.
+        EffectOrderPiece[] strips = [Piece(200.28f, x: 111) with { TileSum = 200 }, Piece(202.28f, x: 111) with { TileSum = 200 }];
+        var front = EffectMobileOrder.Resolve(Bounds, 201, 96, strips, [], true, true, 0, effectTileSum: 201);
         Assert.Equal(EffectMobileOrder.Key(202.28f, 111, 7) + 1, front.Key);
         Assert.All(strips, s => Assert.True(EffectMobileOrder.Passes(front, s, true, 0)));
         var blocked = EffectMobileOrder.Resolve(Bounds, 201.79f, 100, strips, [], true, true, uint.MaxValue / 2);
@@ -269,11 +270,12 @@ public class EffectMobileOrderTests
     public void FrontQuantumCannotCrossSceneryTie()
     {
         EffectOrderPiece[] strips = [Piece(200.28f), Piece(202.28f)];
-        var front = EffectMobileOrder.Resolve(Bounds, 203, 100, strips, [], true, false, 0);
+        strips = [strips[0] with { TileSum = 200 }, strips[1] with { TileSum = 200 }];
+        var front = EffectMobileOrder.Resolve(Bounds, 201, 100, strips, [], true, false, 0, effectTileSum: 201);
         Assert.Equal(202.29f, front.Depth);
-        var blocked = EffectMobileOrder.Resolve(Bounds, 203, 100, strips, [Piece(202.29f, 0)], true, false, 0);
+        var blocked = EffectMobileOrder.Resolve(Bounds, 201, 100, strips, [Piece(202.29f, 0)], true, false, 0, effectTileSum: 201);
         Assert.Equal(EffectOrderDecision.ClampBlocked, blocked.Decision);
-        Assert.Equal(203, blocked.Depth);
+        Assert.Equal(201, blocked.Depth);
     }
 
     [Theory]
