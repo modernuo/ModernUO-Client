@@ -48,10 +48,9 @@ namespace ClassicUO.Game
         // a step with a move queued behind it, while late, lasts this share of its pace
         public const int DRAIN_PCT = 75;
 
-        // a backlog: with this many moves queued behind it a late step lasts BACKLOG_PCT of its pace (the switch-off timing's
-        // "mounted when queued" guess halves it with one), and a fixed front step is judged again (CutBacklog)
+        // a backlog: with k >= BACKLOG_MOVES moves queued behind it a late step lasts 1/k of its pace (half with two, as the
+        // switch-off timing's "mounted when queued" guess with one), and a fixed front step is judged again (CutBacklog)
         public const int BACKLOG_MOVES = 2;
-        public const int BACKLOG_PCT = 50;
 
         // the speed-up fast path (FastPace), at any learned pace before it: the newest FAST_SAMPLES samples all below the snap
         // pace (SNAP_PCT of the table) and their mean at least FAST_MARGIN_MS below it; and the run of short samples they end
@@ -412,7 +411,7 @@ namespace ClassicUO.Game
         /// <summary>
         /// The front step's duration: the table time for its run/mount mode, or the learned pace (<see cref="Pace"/>) when
         /// that is clearly faster (below <see cref="SNAP_PCT"/>% of the table); never longer than the table, never below
-        /// <see cref="MIN_MS"/>. Drained (<see cref="DrainPct"/>: <see cref="DRAIN_PCT"/>%, <see cref="BACKLOG_PCT"/>% with
+        /// <see cref="MIN_MS"/>. Drained (<see cref="DrainPct"/>: <see cref="DRAIN_PCT"/>%, 1 / the moves behind with
         /// <see cref="BACKLOG_MOVES"/> or more) when a move is queued behind it and the render is at least half a step late: the newest move arrived <paramref name="sinceLastMove"/> ms ago and the render reaches it
         /// <paramref name="movesBehind"/> steps after this one.
         /// </summary>
@@ -459,21 +458,21 @@ namespace ClassicUO.Game
 
         /// <summary>
         /// The share of its pace a late step lasts with <paramref name="movesBehind"/> moves queued behind it:
-        /// <see cref="DRAIN_PCT"/>, or <see cref="BACKLOG_PCT"/> from <see cref="BACKLOG_MOVES"/> on.
+        /// <see cref="DRAIN_PCT"/>, or 1 / <paramref name="movesBehind"/> from <see cref="BACKLOG_MOVES"/> on.
         /// </summary>
-        public static int DrainPct(int movesBehind) => movesBehind >= BACKLOG_MOVES ? BACKLOG_PCT : DRAIN_PCT;
+        public static int DrainPct(int movesBehind) => movesBehind >= BACKLOG_MOVES ? 100 / movesBehind : DRAIN_PCT;
 
         /// <summary>
         /// A fixed front step once <see cref="BACKLOG_MOVES"/> moves queue behind it (the held moves of a stall arrive while
         /// it runs): its duration is judged again with the moves now behind it, and when that is shorter the rest of the
-        /// tile is walked at the new pace. With <see cref="Constants.MAX_STEP_COUNT"/> - 1 entries queued the step ends
-        /// within <paramref name="frameDelay"/>, with the queue full at once, so the next move is queued instead of
-        /// resetting the mobile to it (the queue-full reset the switch-off timing avoids by its "mounted when queued"
-        /// guess). <paramref name="duration"/> is the new one and <paramref name="start"/> moves so the walked share of
-        /// the tile is kept: the position never jumps back, only forward to the tile's end for a full queue. False: no
+        /// tile is walked at the new pace. With <see cref="Constants.MAX_STEP_COUNT"/> - 1 entries queued the rest of the
+        /// tile takes at most <see cref="CatchUp"/> (twice the table speed), so the queue empties before it fills where it
+        /// can. A move that still finds the queue full completes the front step at once when it is queued (WorldWriter's
+        /// UpsertMobile) instead of the switch-off reset to its position. <paramref name="duration"/> is the new one and
+        /// <paramref name="start"/> moves so the walked share of the tile is kept: the position never jumps. False: no
         /// change.
         /// </summary>
-        public static bool CutBacklog(in StepsComponent s, bool run, bool mounted, uint ticks, int frameDelay, out int duration, out uint start)
+        public static bool CutBacklog(in StepsComponent s, bool run, bool mounted, uint ticks, out int duration, out uint start)
         {
             duration = s.FrontDuration;
             start = s.LastStepTime;
@@ -496,7 +495,7 @@ namespace ClassicUO.Game
 
             if (s.Count >= Constants.MAX_STEP_COUNT - 1)
             {
-                finish = Math.Min(finish, s.Count >= Constants.MAX_STEP_COUNT ? 0 : Math.Max(1, frameDelay));
+                finish = Math.Min(finish, CatchUp(MovementSpeed.TimeToCompleteMovement(run, mounted), remaining, s.FrontDuration));
             }
 
             if (finish >= remaining)
@@ -635,7 +634,7 @@ namespace ClassicUO.Game
 
         // ---- counters (the summary) and CUO_STEP_DRAIN_CHECK
 
-        public static long Fixed, Drained, Learned, Cut, FastUsed, BacklogCut;
+        public static long Fixed, Drained, Learned, Cut, FastUsed, BacklogCut, FullSkips;
 
 #if CUO_DEVTOOLS
         public static long CheckFrames, CheckDiffs;
@@ -679,7 +678,7 @@ namespace ClassicUO.Game
 #else
             $"[step-drain] step_drain {(On ? "on" : "off")}: " +
 #endif
-            $"durations fixed {Fixed} (learned faster than the table {Learned}, speed-up fast path {FastUsed}, drained {Drained}, stretched steps cut {Cut}, backlog cuts {BacklogCut})";
+            $"durations fixed {Fixed} (learned faster than the table {Learned}, speed-up fast path {FastUsed}, drained {Drained}, stretched steps cut {Cut}, backlog cuts {BacklogCut}, full-queue skips {FullSkips})";
     }
 
     /// <summary>step_pace_slow: <see cref="StepDrain.CutStretched"/>'s decision.</summary>

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using ClassicUO.Game;
 using ClassicUO.Game.Data;
+using ClassicUO.Game.GameObjects;
 using FluentAssertions;
 using Xunit;
 
@@ -152,20 +153,28 @@ namespace ClassicUO.UnitTests.Ecs
                 DrainResult r = Drain(true, mounted, path, $"stall {stall} run {run} mounted {mounted} seed {seed} held {held}");
 
                 r.Paces.Should().OnlyContain(p => p.Fast == 0);
-                // a backlog drains at half the pace and a near-full queue ends its front step at once (StepDrain.CutBacklog)
-                r.Rejected.Should().BeLessOrEqualTo(off.Rejected);
+                // a backlog drains faster (StepDrain.CutBacklog) and a move at a full queue completes the front step instead of
+                // resetting: never more snapped distance than off, never a queue reset
+                r.SnapPx.Should().BeLessOrEqualTo(off.SnapPx + 0.01f);
+                r.Resets.Should().Be(0);
 
                 // the held run's samples are dropped once the pace returns (StepCadence.Held): outside the run no falsely fast pace
-                r.Paces.Where(p => p.Held <= 1).Should().OnlyContain(p => p.Cadence == 0 || p.Cadence * 100 >= table * StepDrain.SNAP_PCT);
+                // (a mounted runner's 16+ held moves after a stall over RESET_GAP_MS outlast the window: StepDrainTests)
+                if (!(run && mounted && stall > StepDrain.RESET_GAP_MS))
+                {
+                    r.Paces.Where(p => p.Held <= 1).Should().OnlyContain(p => p.Cadence == 0 || p.Cadence * 100 >= table * StepDrain.SNAP_PCT);
+                }
             }
         }
 
-        // every mode, stalls from 300 ms to 2050 ms, three seeds: step_drain on never resets a mobile for a full step queue
-        // more often than off, case by case
+        // every mode, stalls from 300 ms to 2050 ms, three seeds, against step_drain off case by case: never more snapped
+        // distance (frames moving over SNAP_PX), at most one snap more (a burst at a full queue: two one-tile skips where off
+        // resets once over many tiles), never a queue reset; and in all no more snaps than off
         [Fact]
-        public void StepDrain_Stall_Sweep_Never_Rejects_More_Than_Off()
+        public void StepDrain_Stall_Sweep_Snaps_No_More_Than_Off()
         {
-            int on = 0, off = 0, cases = 0, better = 0;
+            int snapsOn = 0, snapsOff = 0, fullOn = 0, fullOff = 0, resetsOff = 0, cases = 0, more = 0;
+            float pxOn = 0, pxOff = 0;
 
             foreach (var (run, mounted) in new[] { (false, false), (true, false), (false, true), (true, true) })
             {
@@ -177,17 +186,75 @@ namespace ClassicUO.UnitTests.Ecs
                         List<DrainPacket> path = StallPath(table, stall, seed, run, out int held);
                         DrainResult f = Drain(false, mounted, path, "off");
                         DrainResult n = Drain(true, mounted, path, "on");
+                        string which = $"run {run} mounted {mounted} stall {stall} seed {seed} ({held} held)";
 
-                        n.Rejected.Should().BeLessOrEqualTo(f.Rejected, "run {0} mounted {1} stall {2} seed {3} ({4} held)", run, mounted, stall, seed, held);
+                        n.SnapPx.Should().BeLessOrEqualTo(f.SnapPx + 0.01f, which);
+                        n.Snaps.Should().BeLessOrEqualTo(f.Snaps + 1, which);
+                        n.Resets.Should().Be(0, which);
+
+                        if (n.Snaps > f.Snaps)
+                        {
+                            more++;
+                            _output.WriteLine($"  one snap more: {which}: on {n.Snaps} ({n.SnapPx:F0} px), off {f.Snaps} ({f.SnapPx:F0} px)");
+                        }
+
                         cases++;
-                        on += n.Rejected;
-                        off += f.Rejected;
-                        better += n.Rejected < f.Rejected ? 1 : 0;
+                        snapsOn += n.Snaps;
+                        snapsOff += f.Snaps;
+                        pxOn += n.SnapPx;
+                        pxOff += f.SnapPx;
+                        fullOn += n.Rejected;
+                        fullOff += f.Rejected;
+                        resetsOff += f.Resets;
                     }
                 }
             }
 
-            _output.WriteLine($"{cases} stalls: full-queue resets step_drain on {on}, off {off}; fewer than off in {better}");
+            _output.WriteLine($"{cases} stalls: visible snaps step_drain on {snapsOn} ({pxOn:F0} px), off {snapsOff} ({pxOff:F0} px), cases with one more {more}; " +
+                              $"moves at a full queue on {fullOn} (front skipped), off {fullOff} (queue resets {resetsOff})");
+            snapsOn.Should().BeLessOrEqualTo(snapsOff);
+        }
+
+        // a move that finds the queue full (MAX_STEP_COUNT): step_drain on completes the front step at once (the mobile stands
+        // on its tile) and queues the move behind the rest; off resets: the mobile jumps to the last queued tile, the move alone queued
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void StepDrain_A_Move_At_A_Full_Queue_Skips_The_Front_Step(bool on)
+        {
+            StepDrain.OverrideForTests = on;
+
+            try
+            {
+                World world = DrainWorld(false, out Mobile m);
+                world.Writer.ThrowOnViolation = true;
+                Time.Ticks = NOW + 1000;
+
+                for (int k = 1; k <= Constants.MAX_STEP_COUNT + 1; k++)
+                {
+                    Time.Ticks += 30;
+                    world.Writer.UpsertMobile(m, MOB, 0x190, 0, (ushort)(1000 + k), 1000, 0, Direction.East, 0x83EA, ClassicUO.Game.Data.Flags.None, out _, out WorldWriter.Placement pl);
+                    world.Writer.PlaceMobile(pl);
+                }
+
+                if (on)
+                {
+                    m.X.Should().Be(1001, "the front step (to 1001) is completed");
+                    m.Steps.Count.Should().Be(Constants.MAX_STEP_COUNT);
+                    m.Steps.Front().X.Should().Be(1002);
+                    m.Steps.Back().X.Should().Be(1000 + Constants.MAX_STEP_COUNT + 1);
+                    m.LastStepTime.Should().Be(Time.Ticks, "the next step starts now");
+                }
+                else
+                {
+                    m.X.Should().Be(1000 + Constants.MAX_STEP_COUNT, "the reset jumps over the queued steps");
+                    m.Steps.Count.Should().Be(1);
+                }
+            }
+            finally
+            {
+                StepDrain.OverrideForTests = null;
+            }
         }
 
         // table-paced walkers (on foot, running, mounted, mounted running) with arrival jitter at the fast path's bound

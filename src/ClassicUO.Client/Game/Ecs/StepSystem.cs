@@ -300,9 +300,9 @@ namespace ClassicUO.Game
 
             if (StepDrain.Learning && !inp.IsPlayer && (inp.X != front.X || inp.Y != front.Y))
             {
-                paced = Pace(world, mob, in row.Get<StepsComponent>(), in front, inp.Mounted, ticks, frameDelay);
+                paced = Pace(world, mob, in row.Get<StepsComponent>(), in front, inp.Mounted, ticks);
 
-                // step_pace_slow: a cut stretched step has a new start (WorldWriter.RetimeStretchedStep)
+                // a cut stretched step or a backlog cut has a new start (WorldWriter.RetimeFrontStep)
                 inp.LastStepTime = EcsRead.Get<StepsComponent>(e).LastStepTime;
             }
 
@@ -365,7 +365,7 @@ namespace ClassicUO.Game
 
         // step_drain: the front step's duration, fixed the first time it runs (through the funnel; with the switch off only
         // the checker computes it, every frame, and nothing is written)
-        private static int Pace(World world, Mobile mob, in StepsComponent s, in StepEntry front, bool mounted, uint ticks, int frameDelay)
+        private static int Pace(World world, Mobile mob, in StepsComponent s, in StepEntry front, bool mounted, uint ticks)
         {
             if (s.FrontDuration != 0)
             {
@@ -382,10 +382,10 @@ namespace ClassicUO.Game
 
                 if (cut == StretchCut.None)
                 {
-                    if (StepDrain.On && StepDrain.CutBacklog(in s, front.Run, mounted, ticks, frameDelay, out d, out start))
+                    if (StepDrain.On && StepDrain.CutBacklog(in s, front.Run, mounted, ticks, out d, out start))
                     {
                         StepDrain.BacklogCut++;
-                        world.Writer.RetimeStretchedStep(mob, (ushort)d, start);
+                        world.Writer.RetimeFrontStep(mob, (ushort)d, start);
 
                         return d;
                     }
@@ -402,7 +402,7 @@ namespace ClassicUO.Game
                     StepDrain.Cut++;
                 }
 
-                world.Writer.RetimeStretchedStep(mob, (ushort)d, start);
+                world.Writer.RetimeFrontStep(mob, (ushort)d, start);
 
                 return d;
             }

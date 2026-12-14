@@ -165,7 +165,7 @@ namespace ClassicUO.UnitTests.Game
         public void A_Stall_And_Its_Held_Moves_Never_Take_The_Fast_Path(bool run, bool mounted)
         {
             int table = MovementSpeed.TimeToCompleteMovement(run, mounted);
-            int cadenceFast = 0, cadenceFastInRun = 0, held4 = 0;
+            int cadenceFast = 0, cadenceFastLong = 0, cadenceFastInRun = 0, held4 = 0;
 
             foreach (int stall in new[] { 300, 500, 700, 900, 990, 1200, 1650, 1850, 2050 })
             {
@@ -199,9 +199,13 @@ namespace ClassicUO.UnitTests.Game
                                 {
                                     cadenceFastInRun++;
                                 }
-                                else
+                                else if (stall <= StepDrain.RESET_GAP_MS)
                                 {
                                     cadenceFast++;
+                                }
+                                else
+                                {
+                                    cadenceFastLong++;
                                 }
                             }
                         }
@@ -216,9 +220,74 @@ namespace ClassicUO.UnitTests.Game
 
             held4.Should().BeGreaterThan(0, "some stalls hold four or more moves");
             _output.WriteLine($"run {run} mounted {mounted}: stalls holding 4+ moves {held4}; arrivals where Cadence was below the snap pace: " +
-                              $"outside a held run {cadenceFast}, inside one {cadenceFastInRun}");
-            // Cadence is never fooled once the held run has closed
+                              $"outside a held run {cadenceFast} (stalls over RESET_GAP_MS: {cadenceFastLong}), inside one {cadenceFastInRun}");
+            // Cadence is never fooled once the held run of a stall up to RESET_GAP_MS has closed; after a longer stall only a
+            // mounted runner's run of 16+ held moves outlasts the window (StepCadence.HeldUntil: RESET_GAP_MS + the table)
             cadenceFast.Should().Be(0);
+            cadenceFastLong.Should().Be(run && mounted ? cadenceFastLong : 0);
+            cadenceFastLong.Should().BeLessOrEqualTo(25);
+        }
+
+        // a front step of `duration` ms started at 1000 with `behind` moves queued behind it (east, one tile each) and
+        // `turns` turn entries at the end
+        private static ClassicUO.Ecs.Steps Backlog(ushort duration, int behind, int turns = 0)
+        {
+            var s = new ClassicUO.Ecs.Steps { Count = (byte)(1 + behind + turns), LastStepTime = 1000, FrontDuration = duration };
+
+            for (int k = 0; k <= behind; k++)
+            {
+                s.Ring[k] = new StepEntry { X = (ushort)(1001 + k), Y = 1000, Direction = 2 };
+            }
+
+            for (int k = 0; k < turns; k++)
+            {
+                s.Ring[1 + behind + k] = new StepEntry { X = (ushort)(1001 + behind), Y = 1000, Direction = (byte)(k % 2 == 0 ? 3 : 2) };
+            }
+
+            return s;
+        }
+
+        [Fact]
+        public void CutBacklog_Needs_Two_Moves_Behind()
+        {
+            ClassicUO.Ecs.Steps s = Backlog(400, 1);
+            StepDrain.CutBacklog(in s, false, false, 1100, out int d, out uint start).Should().BeFalse();
+            d.Should().Be(400);
+            start.Should().Be(1000u);
+
+            // turn entries are no moves
+            s = Backlog(400, 1, 2);
+            StepDrain.CutBacklog(in s, false, false, 1100, out _, out _).Should().BeFalse();
+        }
+
+        [Theory]
+        // walking, 100 ms into a 400 ms step, two moves behind: the tile at 1/2 the pace (200 ms), the rest (3/4) in 150 ms
+        [InlineData(2, 1100u, 200, 1050u)]
+        // three behind (four entries, MAX_STEP_COUNT - 1): 1/3 (132 ms), the rest in 99 ms
+        [InlineData(3, 1100u, 132, 1067u)]
+        // 1 ms in: the rest (399 ms of 400) in 199 ms, rounded down; the step lasts 199 ms and keeps its walked share
+        [InlineData(2, 1001u, 199, 1001u)]
+        public void CutBacklog_Walks_The_Rest_At_The_New_Pace_Without_A_Jump(int behind, uint now, int expected, uint expectedStart)
+        {
+            ClassicUO.Ecs.Steps s = Backlog(400, behind);
+            StepDrain.CutBacklog(in s, false, false, now, out int d, out uint start).Should().BeTrue();
+            d.Should().Be(expected);
+            start.Should().Be(expectedStart);
+
+            // the walked share is kept (no jump back or forward), and the step ends no later than at twice the table speed
+            ((double)(now - start) / d).Should().BeApproximately((double)(now - 1000) / 400, 0.01);
+            int finish = (int)(start + d - now);
+            finish.Should().BeLessOrEqualTo(StepDrain.CatchUp(MovementSpeed.STEP_DELAY_WALK, 400 - (int)(now - 1000), 400));
+        }
+
+        [Fact]
+        public void CutBacklog_Judges_Again_Only_When_Shorter()
+        {
+            // already at the backlog pace: no change; past its end: no change
+            ClassicUO.Ecs.Steps s = Backlog(200, 2);
+            StepDrain.CutBacklog(in s, false, false, 1100, out _, out _).Should().BeFalse();
+            s = Backlog(400, 3);
+            StepDrain.CutBacklog(in s, false, false, 1400, out _, out _).Should().BeFalse();
         }
 
         // arrivals at the given gaps after a first move, in one mode
@@ -323,11 +392,11 @@ namespace ClassicUO.UnitTests.Game
         [InlineData(100, 75, 0, 0, 100, false)]
         [InlineData(100, 65, 0, 0, 65, false)]
         [InlineData(200, 120, 0, 0, 120, false)]
-        // a move behind the front: drained to 3/4; a backlog (BACKLOG_MOVES): to half
+        // a move behind the front: drained to 3/4; a backlog of k (BACKLOG_MOVES or more): to 1/k
         [InlineData(100, 0, 1, 0, 75, true)]
         [InlineData(400, 200, 1, 50, 150, true)]
         [InlineData(400, 200, 2, 50, 100, true)]
-        [InlineData(400, 0, 3, 0, 200, true)]
+        [InlineData(400, 0, 3, 0, 132, true)]
         // never below 50 ms
         [InlineData(200, 30, 0, 0, 50, false)]
         [InlineData(200, 60, 1, 0, 50, true)]

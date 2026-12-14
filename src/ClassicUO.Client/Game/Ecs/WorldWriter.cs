@@ -1419,6 +1419,8 @@ namespace ClassicUO.Game
             bool reset = false;
             Mobile.StepPlan step = default;
             bool moved = false;
+            bool skipFront = false;
+            Mobile.Step skip = default;
 
             if (!player)
             {
@@ -1440,6 +1442,20 @@ namespace ClassicUO.Game
                     }
 
                     mobile.PlanStep(x, y, z, cleanedDir, isRun, endX, endY, endZ, endDir, out step);
+
+                    if (!step.Accepted && StepDrain.On && mobile.Steps.Count > 0)
+                    {
+                        // step_drain: a move at a full queue completes the front step at once (the mobile stands on its
+                        // tile) and queues behind the rest, instead of the reset to the packet's position
+                        skip = mobile.Steps.Front();
+                        skipFront = true;
+                        x0 = (ushort)skip.X;
+                        y0 = (ushort)skip.Y;
+                        z0 = skip.Z;
+                        dir0 = (Direction)skip.Direction;
+                        mobile.PlanStep(x, y, z, cleanedDir, isRun, endX, endY, endZ, endDir, mobile.Steps.Count - 1, out step);
+                    }
+
                     reset = !step.Accepted;
                     moved = endX != x || endY != y;
 
@@ -1502,6 +1518,19 @@ namespace ClassicUO.Game
                     mobile.X = v.X;
                     mobile.Y = v.Y;
                     mobile.Z = v.Z;
+                }
+
+                if (skipFront)
+                {
+                    mobile.DirectionCommitted(directionBefore);
+                    mobile.X = v.X;
+                    mobile.Y = v.Y;
+                    mobile.Z = v.Z;
+                    mobile.IsRunning = skip.Run;
+                    mobile.SetOffset(0, 0, 0);
+                    mobile.RemoveFirstStep();
+                    mobile.SetLastStepTime(Time.Ticks);
+                    StepDrain.FullSkips++;
                 }
 
                 if (reset)
@@ -2640,12 +2669,14 @@ namespace ClassicUO.Game
         }
 
         /// <summary>
-        /// step_pace_slow: a stretched front step judged after a move queued behind it (StepDrain.CutStretched): its new
-        /// duration and start (both unchanged for jitter), no longer stretched, so it is judged once.
+        /// step_drain: a fixed front step judged again, with its new duration and start (no longer stretched): a stretched
+        /// step after a move queued behind it (step_pace_slow, StepDrain.CutStretched; once, both unchanged for jitter), or a
+        /// step with a backlog queued behind it (StepDrain.CutBacklog). The start moves with the duration so the walked share
+        /// of the tile is kept.
         /// </summary>
-        public void RetimeStretchedStep(Mobile mobile, ushort duration, uint start)
+        public void RetimeFrontStep(Mobile mobile, ushort duration, uint start)
         {
-            if (!PerFrameStepAdmitted(mobile, nameof(RetimeStretchedStep)))
+            if (!PerFrameStepAdmitted(mobile, nameof(RetimeFrontStep)))
             {
                 return;
             }

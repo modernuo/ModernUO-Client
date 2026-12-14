@@ -41,7 +41,12 @@ namespace ClassicUO.UnitTests.Ecs
             // move's mode) and held-run state (StepCadence.Held) after it
             public readonly List<int> Lags = new List<int>();
             public readonly List<(int Cadence, int Steady, int Fast, int Held)> Paces = new List<(int, int, int, int)>();
-            public int Rejected, MaxQueueBefore, LagAtLastArrival;
+            // Rejected: moves that found the queue full, each a visible snap (switch off: the reset to the move's position;
+            // step_drain on: the front step completed at once); Resets: those that cleared the queue (the switch-off reset)
+            public int Rejected, Resets, MaxQueueBefore, LagAtLastArrival;
+            // frames whose drawn position moved more than SNAP_PX: a visible snap (a reset, or a skipped step's rest)
+            public int Snaps;
+            public float SnapPx;
             // durations fixed from the speed-up fast path (StepDrain.FastUsed; a shared counter: only "more than 0" is exact)
             public int FastSteps;
             // frames with an empty queue between the first start and the last arrival, and the stand gaps longer than the
@@ -115,6 +120,10 @@ namespace ClassicUO.UnitTests.Ecs
             return world;
         }
 
+        // a visible snap: the drawn position moves more than twice the fastest walk's frame advance in one frame (a 50 ms step,
+        // StepDrain.MIN_MS, moves a tile's 31-44 px screen step in about three 16 ms frames: up to 14 px a frame)
+        private const float SNAP_PX = 28;
+
         private static DrainResult RunDrain(World world, Mobile m, List<DrainPacket> packets, uint tail = 3000)
         {
             var r = new DrainResult();
@@ -147,6 +156,11 @@ namespace ClassicUO.UnitTests.Ecs
                     Direction d = q.Dir | (q.Run ? Direction.Running : 0);
                     world.Writer.UpsertMobile(m, MOB, 0x190, 0, (ushort)q.X, (ushort)q.Y, 0, d, 0x83EA, ClassicUO.Game.Data.Flags.None, out _, out WorldWriter.Placement pl);
                     world.Writer.PlaceMobile(pl);
+
+                    if (before >= Constants.MAX_STEP_COUNT && m.Steps.Count == 0)
+                    {
+                        r.Resets++;
+                    }
 
                     if (!q.TurnOnly)
                     {
@@ -190,7 +204,14 @@ namespace ClassicUO.UnitTests.Ecs
 
                 if (r.Arrivals.Count > 0 && !float.IsNaN(lastSx))
                 {
-                    r.MaxFrameAdvance = Math.Max(r.MaxFrameAdvance, MathF.Sqrt((sx - lastSx) * (sx - lastSx) + (sy - lastSy) * (sy - lastSy)));
+                    float advance = MathF.Sqrt((sx - lastSx) * (sx - lastSx) + (sy - lastSy) * (sy - lastSy));
+                    r.MaxFrameAdvance = Math.Max(r.MaxFrameAdvance, advance);
+
+                    if (advance > SNAP_PX)
+                    {
+                        r.Snaps++;
+                        r.SnapPx += advance;
+                    }
                 }
 
                 lastSx = sx;
