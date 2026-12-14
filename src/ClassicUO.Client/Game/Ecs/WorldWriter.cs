@@ -1449,10 +1449,7 @@ namespace ClassicUO.Game
                     moved = endX != x || endY != y;
 
 #if CUO_DEVTOOLS
-                    if (StepDrain.SlowCheck && !created && moved && step.Changes && step.StartsWalk)
-                    {
-                        StepDrain.NoteWalkStart((int)(Time.Ticks - mobile.LastStepTime), step.SetsAnimation);
-                    }
+                    MovementDiagnostics.StepPaceSlowCheck.Planned(!created && moved && step.Changes && step.StartsWalk, step.SetsAnimation, (int)(Time.Ticks - mobile.LastStepTime), Time.Ticks);
 #endif
                 }
             }

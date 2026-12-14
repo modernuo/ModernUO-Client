@@ -78,10 +78,8 @@ namespace ClassicUO.Game
         };
 
         public static bool Check = Environment.GetEnvironmentVariable("CUO_STEP_DRAIN_CHECK") == "1";
-        public static bool SlowCheck = Environment.GetEnvironmentVariable("CUO_STEP_PACE_SLOW_CHECK") == "1";
 #else
         public const bool Check = false;
-        public const bool SlowCheck = false;
 #endif
 
         /// <summary>step_pace_slow: only with step_drain on (the pace it uses is step_drain's).</summary>
@@ -357,69 +355,6 @@ namespace ClassicUO.Game
             }
         }
 #endif
-
-        // ---- CUO_STEP_PACE_SLOW_CHECK: the old and new duration of each step, and the walk restarts a viewer
-        // sees, in either switch state (a mid-walk start is a move whose mobile moved less than RESET_GAP_MS before)
-
-        public static long SlowSteps, SlowDiffs, MidWalkStarts, MidWalkRestarts, MidWalkSinceStartMs;
-
-#if CUO_DEVTOOLS
-        private static long _nextSlowSummary;
-
-        /// <summary>The front step's duration was fixed at <paramref name="duration"/>: log the other path's when it differs.</summary>
-        public static void CompareSlow(uint serial, in StepsComponent s, bool run, bool mounted, uint ticks, int duration)
-        {
-            int other = Duration(in s, run, mounted, ticks, !SlowOn, out _);
-            SlowSteps++;
-
-            if (other != duration)
-            {
-                SlowDiffs++;
-
-                if (SlowDiffs <= 20)
-                {
-                    int table = MovementSpeed.TimeToCompleteMovement(run, mounted);
-                    int cadence = s.Cadence.Mode == Mode(run, mounted) ? Cadence(in s.Cadence) : 0;
-                    int oldMs = SlowOn ? other : duration, newMs = SlowOn ? duration : other;
-                    Log.Info($"[step-pace-slow-check] 0x{serial:X8} run {run} mounted {mounted}: table {table} ms, pace {cadence} ms | old {oldMs} ms | new {newMs} ms");
-                }
-            }
-
-            SlowSummaryWhenDue();
-        }
-
-        /// <summary>A move started a walk (empty queue) <paramref name="gap"/> ms after the previous walk started; restart: SetAnimation(0xFF).</summary>
-        public static void NoteWalkStart(int gap, bool restart)
-        {
-            if (gap < 0 || gap >= RESET_GAP_MS)
-            {
-                return;
-            }
-
-            MidWalkStarts++;
-            MidWalkSinceStartMs += gap;
-
-            if (restart)
-            {
-                MidWalkRestarts++;
-            }
-
-            SlowSummaryWhenDue();
-        }
-
-        private static void SlowSummaryWhenDue()
-        {
-            if (Time.Ticks >= _nextSlowSummary)
-            {
-                _nextSlowSummary = Time.Ticks + 5000;
-                Log.Info(SlowSummary());
-            }
-        }
-#endif
-
-        public static string SlowSummary() =>
-            $"[step-pace-slow-check] step_drain {(On ? "on" : "off")} step_pace_slow {(SlowOn ? "on" : "off")}: steps {SlowSteps}, durations different {SlowDiffs}; " +
-            $"mid-walk starts {MidWalkStarts}, walk restarts {MidWalkRestarts}, mean time since the previous walk start {(MidWalkStarts == 0 ? 0 : MidWalkSinceStartMs / MidWalkStarts)} ms";
 
         public static string Summary() =>
 #if CUO_DEVTOOLS

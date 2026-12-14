@@ -65,5 +65,77 @@ namespace ClassicUO.UnitTests.Ecs
                 StepDrain.SlowOverrideForTests = null;
             }
         }
+
+        // step_drain off: step_pace_slow changes nothing, whatever its setting
+        [Fact]
+        public void StepPaceSlow_Off_Without_Step_Drain_Is_The_Old_Timing()
+        {
+            List<DrainPacket> path = DrainPath(5, 30, _ => 650, 30, run: false, turnEvery: 5, turnPackets: false, start: NOW + 1000);
+            DrainResult plain = Drain(false, false, path, "pace 650", slow: false);
+            DrainResult slow = Drain(false, false, path, "pace 650", slow: true);
+
+            slow.Completions.Should().Equal(plain.Completions);
+            slow.IdleMs.Should().Be(plain.IdleMs);
+        }
+
+#if CUO_DEVTOOLS
+        // CUO_STEP_PACE_SLOW_CHECK: each fixed step's duration against the other switch state's, in both states, without
+        // changing the timing
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void StepPaceSlow_Check_Logs_The_Old_And_New_Duration(bool slow)
+        {
+            var lines = new List<string>();
+            List<DrainPacket> path = DrainPath(6, 30, _ => 650, 0, run: false, turnEvery: 5, turnPackets: false, start: NOW + 1000);
+            DrainResult unchecked_ = Drain(true, false, path, "pace 650", slow: slow);
+            MovementDiagnostics.StepPaceSlowCheck.On = true;
+            MovementDiagnostics.StepPaceSlowCheck.Sink = lines.Add;
+            MovementDiagnostics.StepPaceSlowCheck.Reset();
+
+            try
+            {
+                DrainResult r = Drain(true, false, path, "pace 650", slow: slow);
+
+                r.Completions.Should().Equal(unchecked_.Completions, "the checker only observes");
+                MovementDiagnostics.StepPaceSlowCheck.Steps.Should().BeGreaterThan(0);
+                MovementDiagnostics.StepPaceSlowCheck.Diffs.Should().BeGreaterThan(0);
+                lines.Should().Contain(l => l.Contains("table 400 ms, pace 650 ms | old 400 ms | new 650 ms"));
+                lines.Should().Contain(l => l.Contains($"step_drain on step_pace_slow {(slow ? "on" : "off")}"));
+
+                if (!slow)
+                {
+                    MovementDiagnostics.StepPaceSlowCheck.WalkRestarts.Should().BeGreaterThan(0, "the old timing stands between moves");
+                }
+            }
+            finally
+            {
+                MovementDiagnostics.StepPaceSlowCheck.On = false;
+                MovementDiagnostics.StepPaceSlowCheck.Sink = null;
+                MovementDiagnostics.StepPaceSlowCheck.Reset();
+            }
+        }
+
+        [Fact]
+        public void StepPaceSlow_Check_Is_Silent_Without_Step_Drain()
+        {
+            List<DrainPacket> path = DrainPath(7, 20, _ => 650, 30, run: false, turnEvery: 5, turnPackets: false, start: NOW + 1000);
+            MovementDiagnostics.StepPaceSlowCheck.On = true;
+            MovementDiagnostics.StepPaceSlowCheck.Sink = _ => { };
+            MovementDiagnostics.StepPaceSlowCheck.Reset();
+
+            try
+            {
+                Drain(false, false, path, "pace 650", slow: true);
+                MovementDiagnostics.StepPaceSlowCheck.Steps.Should().Be(0);
+            }
+            finally
+            {
+                MovementDiagnostics.StepPaceSlowCheck.On = false;
+                MovementDiagnostics.StepPaceSlowCheck.Sink = null;
+                MovementDiagnostics.StepPaceSlowCheck.Reset();
+            }
+        }
+#endif
     }
 }
