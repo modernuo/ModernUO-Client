@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: BSD-2-Clause
+﻿// SPDX-License-Identifier: BSD-2-Clause
 
 using ClassicUO.Assets;
 using ClassicUO.Configuration;
@@ -227,7 +227,11 @@ namespace ClassicUO.Game.GameObjects
                 }
                 else
                 {
-                    Log.Warn($"Could not update abilities ${weapon.Graphic} \"${weapon.Name}\" has no GraphicToAbilitiesMap[graphic] data");
+                    // once per weapon graphic: this runs on every equipment change
+                    if (Log.FirstWarn(1, weapon.Graphic))
+                    {
+                        Log.Warn($"Could not update abilities ${weapon.Graphic} \"${weapon.Name}\" has no GraphicToAbilitiesMap[graphic] data");
+                    }
                 }
             }
 

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: BSD-2-Clause
+﻿// SPDX-License-Identifier: BSD-2-Clause
 
 using ClassicUO.Assets;
 using ClassicUO.Configuration;
@@ -338,7 +338,10 @@ namespace ClassicUO.Network
             {
                 if (SerialHelper.IsMobile(serial))
                 {
-                    Log.Warn("Searching a mobile into World.Items from MegaCliloc packet");
+                    if (Log.FirstWarn(3, serial))
+                    {
+                        Log.Warn("Searching a mobile into World.Items from MegaCliloc packet");
+                    }
                 }
 
                 entity = world.FindItem(serial);

@@ -63,6 +63,29 @@ namespace ClassicUO.Utility.Logging
             }
         }
 
+        private const int MaxWarnKeys = 512;
+        private static readonly System.Collections.Generic.HashSet<ulong> _warned = new System.Collections.Generic.HashSet<ulong>();
+
+        /// <summary>
+        /// For a warning a packet can repeat every time: true the first time a (site, key) pair is seen, so the caller formats
+        /// and logs the line once per key. The set is bounded; past <see cref="MaxWarnKeys"/> keys new ones stay silent.
+        /// </summary>
+        public static bool FirstWarn(int site, uint key)
+        {
+            lock (_warned)
+            {
+                return _warned.Count < MaxWarnKeys && _warned.Add(((ulong)(uint)site << 32) | key);
+            }
+        }
+
+        internal static void ResetWarnOnce()
+        {
+            lock (_warned)
+            {
+                _warned.Clear();
+            }
+        }
+
         public static void Warn(string text)
         {
             _logger?.Message(LogTypes.Warning, text);
