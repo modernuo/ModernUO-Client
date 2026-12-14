@@ -1021,7 +1021,7 @@ namespace ClassicUO.Game
 
             if (_clipLayer && kind == 1)
             {
-                ClipRow(srcY, srcH, add);
+                ClipRow(srcY, sitted ? SeatedRows(srcH, sitMod) : srcH, add);
             }
 #endif
             // clip-2: only with depth_model on, so the default path's records and instances stay as before the switch existed
@@ -1114,6 +1114,30 @@ namespace ClassicUO.Game
         private int _clipX, _clipY, _clipW, _clipH, _clipCount;
         private (int Y, int H)[] _clipRows = new (int, int)[Scenes.ClipOrderCheck.MaxStrips];
         private float[] _clipAdds = new float[Scenes.ClipOrderCheck.MaxStrips];
+
+        // the frame rows the seated sections are drawn on (RenderProfileGeometry.TrySeatedPixel's destination rows: waist,
+        // knees and feet scaled by the sit deformation); columns keep the frame's, without the sections' 8 px shift
+        private static int SeatedRows(int h, Vector3 mod)
+        {
+            float rows = 0;
+
+            if (mod.X > 0)
+            {
+                rows = h * mod.X;
+            }
+
+            if (mod.Y > 0)
+            {
+                rows = Math.Max(rows, h * mod.Y);
+            }
+
+            if (mod.Z > 0)
+            {
+                rows = Math.Max(rows, h * mod.Z);
+            }
+
+            return rows > 0 ? Math.Min(h, (int)MathF.Ceiling(rows - .5f)) : h;
+        }
 
         private void ClipRow(int srcY, int srcH, float add)
         {

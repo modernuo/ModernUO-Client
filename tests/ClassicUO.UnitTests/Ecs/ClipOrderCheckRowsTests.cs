@@ -8,6 +8,7 @@ using ClassicUO.Ecs;
 using ClassicUO.Game;
 using ClassicUO.Game.Scenes;
 using ClassicUO.Renderer;
+using Uo.Pack;
 using Uo.Render;
 using Xunit;
 using EcsEntity = Friflo.Engine.ECS.Entity;
@@ -26,10 +27,34 @@ namespace ClassicUO.UnitTests.Ecs
     {
         private const float Base = 812.25f;
 
+        // a seated record is drawn on the rows of its sections (RenderProfileGeometry.TrySeatedPixel: waist, knees, feet)
+        private static int SeatedRows(int h, Microsoft.Xna.Framework.Vector3 mod)
+        {
+            int rows = 0;
+
+            for (int y = 0; y < h; y++)
+            {
+                for (int section = 0; section < 3; section++)
+                {
+                    for (int x = -16; x < 64; x++)
+                    {
+                        if (RenderProfileGeometry.TrySeatedPixel(48, h, 0, 0, false, mod, section, new RenderPoint(x, y), out _))
+                        {
+                            rows = y + 1;
+                        }
+                    }
+                }
+            }
+
+            return rows;
+        }
+
         [Theory]
-        [InlineData(false)]
-        [InlineData(true)]
-        public void Checker_Sees_The_Emitted_Adds(bool stripOrder)
+        [InlineData(false, "equipped")]
+        [InlineData(true, "equipped")]
+        [InlineData(false, "sitting")]
+        [InlineData(true, "sitting")]
+        public void Checker_Sees_The_Emitted_Adds(bool stripOrder, string name)
         {
             int nearRows = 0;
 
@@ -37,7 +62,7 @@ namespace ClassicUO.UnitTests.Ecs
             {
                 (AnimationsLoader anims, GpuSpriteTables tables) = DynamicSpriteTests.AnimFixture(seed);
                 var extract = new MobileSpriteExtract(anims);
-                EcsEntity e = DynamicSpriteTests.MobileCase(new WorldMirror(), "equipped");
+                EcsEntity e = DynamicSpriteTests.MobileCase(new WorldMirror(), name);
 
                 // the drawn records: (rows, depth) of every non-shadow record
                 extract.Begin(in tables, 0, 0);
@@ -45,7 +70,7 @@ namespace ClassicUO.UnitTests.Ecs
                 extract.Select(e, 600, 400, Base);
                 var drawn = extract.Selected.ToArray()
                     .Where(s => (int)s.Hue.Y != ShaderHueTranslator.SHADER_SHADOW)
-                    .Select(s => (s.SrcY, s.SrcH, s.Depth)).OrderBy(r => r).ToList();
+                    .Select(s => (s.SrcY, (s.Flags & DynamicSpriteFlags.Sitted) != 0 ? SeatedRows(s.SrcH, s.SitMod) : s.SrcH, s.Depth)).OrderBy(r => r).ToList();
 
                 var seen = new List<(int, int, float)>();
                 ClipOrderCheck.LayerForTests = (rows, adds) =>
@@ -74,7 +99,7 @@ namespace ClassicUO.UnitTests.Ecs
                 nearRows += seen.Count(r => r.Item3 == Base + 1f + MobileStripOrder.NearAdd);
             }
 
-            if (stripOrder)
+            if (stripOrder && name != "sitting")
             {
                 Assert.True(nearRows > 0, "no near rows: the fixture does not exercise mobile_strip_order");
             }
