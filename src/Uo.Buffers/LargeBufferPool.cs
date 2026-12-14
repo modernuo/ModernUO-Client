@@ -48,10 +48,11 @@ public static class LargeBufferPool
     public const long DefaultIdleMs = 180_000;
     private const int MaxPerClass = 32;
     // Covers the runtime inventory: pixel/codec buffers, renderer-owned entry and texture-run arrays, growable ref
-    // collections and optional measurement paths. LargePoolTypeRegistrationTests exercises every eligible type together
-    // in both registration orders. A type registered after the limit rents but drops every return, regardless of the
-    // free-byte budget.
-    private const int MaxTypes = 11;
+    // collections, switch-gated paths (land_surface_clip anchors, effect_mobile_order strips), the Legacy item cache and
+    // run list, the CUO_DEVTOOLS checkers that grow past 64 KiB, and headroom. LargePoolTypeRegistrationTests exercises
+    // every eligible type together in both registration orders. A type registered after the limit rents but drops every
+    // return, regardless of the free-byte budget. Each type costs ~2.5 KB of slot tables.
+    internal const int MaxTypes = 24;
     public const int UseCount = 3;
 
     private static readonly int MinLog2 = BitOperations.Log2((uint)MinClassBytes);
@@ -88,6 +89,13 @@ public static class LargeBufferPool
     public static long Rents, Hits, Misses, Prefilled, AllocatedBytes, Returns, Dropped, Evicted, OutstandingBytes, HighWaterBytes;
 
     public static long RetainedBytes => Volatile.Read(ref _retainedBytes);
+
+    /// <summary>Element types refused a slot because <see cref="MaxTypes"/> were already registered: their rents are
+    /// never pooled. Each is reported once through <see cref="Warn"/> when it first reaches the pool.</summary>
+    public static int RefusedTypes => Math.Max(0, Volatile.Read(ref _typeCount) - MaxTypes);
+
+    /// <summary>Where the one-time over-budget warning goes (the client points it at its logger). Default: stderr.</summary>
+    public static Action<string> Warn = static s => Console.Error.WriteLine(s);
 
     /// <summary>The sum of the uses' byte caps: the most free memory the pool can keep.</summary>
     public static long BudgetBytes
@@ -543,6 +551,8 @@ public static class LargeBufferPool
 
             if (i >= MaxTypes)
             {
+                // once per type (static initialisation), never per rent
+                Warn?.Invoke($"[large-pool] type budget full ({MaxTypes}): {typeof(T).FullName} rents without pooling; raise LargeBufferPool.MaxTypes");
                 return -1;
             }
 

@@ -446,13 +446,20 @@ namespace ClassicUO.Game.Scenes
                 cache.Wall = Scan.Empty;
             }
 
-            cache.WallCache.Valid = false;
-            cache.WallCache.ClipOwner = null;
-            cache.WallCache.ClipEnabled = false;
+            // never scanned: nothing kept, and no box to allocate
+            if (!cache.HasWallCache)
+            {
+                return;
+            }
+
+            ref ScanCache c = ref cache.WallCache;
+            c.Valid = false;
+            c.ClipOwner = null;
+            c.ClipEnabled = false;
 
             for (int i = 0; i < 9; i++)
             {
-                cache.WallCache.Chunks[i].Chunk = null;
+                c.Chunks[i].Chunk = null;
             }
         }
 
