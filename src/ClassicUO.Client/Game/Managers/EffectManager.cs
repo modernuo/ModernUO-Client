@@ -3,6 +3,7 @@
 using System;
 using ClassicUO.Game.Data;
 using ClassicUO.Game.GameObjects;
+using ClassicUO.Utility;
 using ClassicUO.Utility.Logging;
 
 namespace ClassicUO.Game.Managers
@@ -26,6 +27,52 @@ namespace ClassicUO.Game.Managers
         public EffectManager(World world)
         {
             _world = world;
+        }
+
+        // effect_pool: created on first use, so a world with the switch off carries none
+        private EffectPool _pool;
+
+        internal EffectPool PoolIfCreated => _pool;
+
+        /// <summary><see cref="GameEffect.Destroy"/>: the effect is unlinked and unregistered; with effect_pool on it waits in the pool.</summary>
+        internal void Retire(GameEffect effect)
+        {
+            if (EffectPool.Enabled)
+            {
+                (_pool ??= new EffectPool()).Retire(effect, Time.Ticks);
+            }
+        }
+
+        private T Rent<T>(int kind) where T : GameEffect => EffectPool.Enabled && _pool != null ? (T)_pool.Take(kind, Time.Ticks) : null;
+
+        internal FixedEffect NewFixed(ushort graphic, ushort hue, int duration, byte speed)
+        {
+            FixedEffect e = Rent<FixedEffect>(EffectPool.Fixed);
+
+            if (e == null)
+            {
+                return new FixedEffect(_world, this, graphic, hue, duration, speed);
+            }
+
+            e.Reuse(graphic, hue, duration, speed);
+
+            return e;
+        }
+
+        private FixedEffect NewFixed(bool bySerial, uint source, ushort x, ushort y, sbyte z, ushort graphic, ushort hue, int duration)
+        {
+            FixedEffect e = Rent<FixedEffect>(EffectPool.Fixed);
+
+            if (e == null)
+            {
+                return bySerial
+                    ? new FixedEffect(_world, this, source, x, y, z, graphic, hue, duration, 0)
+                    : new FixedEffect(_world, this, x, y, z, graphic, hue, duration, 0);
+            }
+
+            e.Reuse(bySerial, source, x, y, z, graphic, hue, duration, 0);
+
+            return e;
         }
 
         // the motion step: the player's position for this pass (MovingEffect's path is relative to it), resolved at the
@@ -134,28 +181,20 @@ namespace ClassicUO.Game.Managers
                         speed++;
                     }
 
-                    effect = new MovingEffect
-                    (
-                        _world,
-                        this,
-                        source,
-                        target,
-                        srcX,
-                        srcY,
-                        srcZ,
-                        targetX,
-                        targetY,
-                        targetZ,
-                        graphic,
-                        hue,
-                        fixedDir,
-                        duration,
-                        speed
-                    )
+                    MovingEffect moving = Rent<MovingEffect>(EffectPool.Moving);
+
+                    if (moving == null)
                     {
-                        Blend = blendmode,
-                        CanCreateExplosionEffect = doesExplode
-                    };
+                        moving = new MovingEffect(_world, this, source, target, srcX, srcY, srcZ, targetX, targetY, targetZ, graphic, hue, fixedDir, duration, speed);
+                    }
+                    else
+                    {
+                        moving.Reuse(source, target, srcX, srcY, srcZ, targetX, targetY, targetZ, graphic, hue, fixedDir, speed);
+                    }
+
+                    moving.Blend = blendmode;
+                    moving.CanCreateExplosionEffect = doesExplode;
+                    effect = moving;
 
                     break;
 
@@ -171,41 +210,36 @@ namespace ClassicUO.Game.Managers
                         speed++;
                     }
 
-                    effect = new DragEffect
-                    (
-                        _world,
-                        this,
-                        source,
-                        target,
-                        srcX,
-                        srcY,
-                        srcZ,
-                        targetX,
-                        targetY,
-                        targetZ,
-                        graphic,
-                        hue,
-                        duration,
-                        speed
-                    )
+                    DragEffect drag = Rent<DragEffect>(EffectPool.Drag);
+
+                    if (drag == null)
                     {
-                        Blend = blendmode,
-                        CanCreateExplosionEffect = doesExplode
-                    };
+                        drag = new DragEffect(_world, this, source, target, srcX, srcY, srcZ, targetX, targetY, targetZ, graphic, hue, duration, speed);
+                    }
+                    else
+                    {
+                        drag.Reuse(source, target, srcX, srcY, srcZ, targetX, targetY, targetZ, graphic, hue, duration, speed);
+                    }
+
+                    drag.Blend = blendmode;
+                    drag.CanCreateExplosionEffect = doesExplode;
+                    effect = drag;
 
                     break;
 
                 case GraphicEffectType.Lightning:
-                    effect = new LightningEffect
-                    (
-                        _world,
-                        this,
-                        source,
-                        srcX,
-                        srcY,
-                        srcZ,
-                        hue
-                    );
+                    LightningEffect lightning = Rent<LightningEffect>(EffectPool.Lightning);
+
+                    if (lightning == null)
+                    {
+                        lightning = new LightningEffect(_world, this, source, srcX, srcY, srcZ, hue);
+                    }
+                    else
+                    {
+                        lightning.Reuse(source, srcX, srcY, srcZ, hue);
+                    }
+
+                    effect = lightning;
 
                     break;
 
@@ -216,21 +250,9 @@ namespace ClassicUO.Game.Managers
                         return;
                     }
 
-                    effect = new FixedEffect
-                    (
-                        _world,
-                        this,
-                        srcX,
-                        srcY,
-                        srcZ,
-                        graphic,
-                        hue,
-                        duration,
-                        0 //speed [use 50ms]
-                    )
-                    {
-                        Blend = blendmode
-                    };
+                    FixedEffect fixedXyz = NewFixed(false, 0, srcX, srcY, srcZ, graphic, hue, duration);
+                    fixedXyz.Blend = blendmode;
+                    effect = fixedXyz;
 
                     break;
 
@@ -241,22 +263,9 @@ namespace ClassicUO.Game.Managers
                         return;
                     }
 
-                    effect = new FixedEffect
-                    (
-                        _world,
-                        this,
-                        source,
-                        srcX,
-                        srcY,
-                        srcZ,
-                        graphic,
-                        hue,
-                        duration,
-                        0 //speed [use 50ms]
-                    )
-                    {
-                        Blend = blendmode
-                    };
+                    FixedEffect fixedFrom = NewFixed(true, source, srcX, srcY, srcZ, graphic, hue, duration);
+                    fixedFrom.Blend = blendmode;
+                    effect = fixedFrom;
 
                     break;
 
