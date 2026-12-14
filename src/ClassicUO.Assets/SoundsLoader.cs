@@ -10,7 +10,7 @@ using Uo.Pack;
 namespace ClassicUO.Assets
 {
     /// <summary>
-    /// Sound effects and music from the pack (docs/modern-client/pack-format.md, "Audio"): audio/sounds.bin holds every
+    /// Sound effects and music from the pack (docs/dev/pack-format.md, "Audio"): audio/sounds.bin holds every
     /// sound as raw 22,050 Hz mono 16-bit PCM (one positional read on first play, no decode), audio/music.bin every
     /// music id's original MP3 bytes and loop flag (streamed to dr_mp3 on the music worker). sound.mul,
     /// soundLegacyMUL.uop, Sound.def, Config.txt and the loose Music MP3s are the converter's input and are no longer
@@ -183,7 +183,7 @@ namespace ClassicUO.Assets
         /// <summary>
         /// The PCM of a sound (22,050 Hz mono 16-bit) and its name: a loose Sounds/&lt;id&gt;.wav first, else the pack's
         /// record. <paramref name="data"/> is an array of exactly the PCM, in whole samples: FNA's SubmitBuffer checks the
-        /// whole array's length, so a record's trailing name must not share it (bench-000049 crashed on that). A sound
+        /// whole array's length, so a record's trailing name must not share it (a record's name inside the array made FNA reject the sound). A sound
         /// that fails the check is logged once and left out; it never reaches FNA.
         /// </summary>
         public bool TryGetSound(int sound, out byte[] data, out string name) => TryGetSound(sound, out data, out name, out _);

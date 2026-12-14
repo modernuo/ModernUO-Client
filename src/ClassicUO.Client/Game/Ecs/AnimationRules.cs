@@ -78,7 +78,7 @@ namespace ClassicUO.Game
         /// to the Mounts table's per-item offset (default packs: the table value exactly; other art changes move the rider
         /// by the mount-height difference). A mount body drawn as a Body.def stand-in it doesn't draw by default has an
         /// absolute seat, the stand-in's own offset, for listed and unlisted items alike (t2a: skeletal mount 793 as horse
-        /// 200 and unicorn 122 as horse 228 sit at 0, also on unlisted item 0x007A). See docs/modern-client/bodies.md.
+        /// 200 and unicorn 122 as horse 228 sit at 0, also on unlisted item 0x007A). See docs/dev/bodies.md.
         /// The result is an int (-256..254), never clamped.
         /// </summary>
         public static int MountOffsetY(ushort itemGraphic, Uo.Pack.MountSeat seat) => RenderFactResolver.Current.MountOffsetY(itemGraphic, seat);

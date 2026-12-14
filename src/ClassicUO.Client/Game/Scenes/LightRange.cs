@@ -41,7 +41,7 @@ namespace ClassicUO.Game.Scenes
 
         public static bool Enabled => OverrideForTests ?? _env ?? (Settings.GlobalSettings?.LightRange ?? false);
 
-        /// <summary>The lights kept with no light_budget setting. bench-001041 (light 05, 1920x1080): the Moonglow bank holds
+        /// <summary>The lights kept with no light_budget setting. Measured at 1920x1080: the Moonglow bank holds
         /// about 90 per pass with chunk_lights, the classic walk offered 132 there at zoom 2.5, Britain's 1495 1629 about 10; the
         /// budget binds only in denser spots than those, well above the classic 100.</summary>
         public const int DefaultBudget = 256;

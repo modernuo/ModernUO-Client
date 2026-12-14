@@ -160,7 +160,7 @@ namespace ClassicUO.Game.Scenes
         /// <see cref="ItemSpriteInput.ReadRecord(Item, Assets.StaticTiles[], ref ItemSpriteInput, out ushort)"/> reads of the
         /// item <see cref="ROW_AHEAD"/> ahead. The record is in the ECS's per-component arrays, one cache line each, which the
         /// item draw otherwise waits on (the large scene's ~25k items per frame). Prefetches only: a stale handle costs a
-        /// wasted fetch, never a wrong read. (A tiledata stage was tried and cost more than it saved: bench-000527.)
+        /// wasted fetch, never a wrong read. (A tiledata stage was tried and cost more than it saved; measured.)
         /// </summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         internal static void Prefetch(ReadOnlySpan<GameObject> list, int i) => Prefetch(list, i, _ahead);

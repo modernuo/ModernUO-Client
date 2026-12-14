@@ -1014,8 +1014,8 @@ namespace ClassicUO.Game.Map
 
         /// <summary>
         /// Where GetMapZ's and CalculateNearZ's forward scans start. On a tile with land: Tiles[x, y], the land, as they always
-        /// did, so objects sorted before the land stay out of them (legacy behaviour, kept on purpose; see the poc-log T6a
-        /// entry for the proposed separate switch). On a landless tile Tiles[x, y] is the first object placed there and can be
+        /// did, so objects sorted before the land stay out of them (legacy behaviour, kept on purpose; a separate switch for the
+        /// corrected scan is a possible later change). On a landless tile Tiles[x, y] is the first object placed there and can be
         /// an interior node, which hid everything before it: there the scan starts at the head (T6a re-audit).
         /// </summary>
         internal static GameObject ScanStart(Chunk chunk, int cellX, int cellY)

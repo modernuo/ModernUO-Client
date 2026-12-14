@@ -13,7 +13,7 @@ using Uo.Buffers;
 namespace ClassicUO.Assets
 {
     /// <summary>
-    /// The converted asset pack (docs/modern-client/pack-format.md). It is the only runtime source for art, texmaps,
+    /// The converted asset pack (docs/dev/pack-format.md). It is the only runtime source for art, texmaps,
     /// maps, tiledata, hues, radarcol, animations, animdata, multis, lights and tileart appearances.
     /// </summary>
     public sealed class PackAssets : IDisposable

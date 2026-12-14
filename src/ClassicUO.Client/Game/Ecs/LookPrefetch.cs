@@ -40,7 +40,7 @@ namespace ClassicUO.Game
             Count
         }
 
-        // Sizes (gpu-popin round 6). The large scene's crowd arrival (cw:lswalk, p5 bench-000999/001000) noted ~5.0k Mobile,
+        // Sizes (gpu-popin round 6). The large scene's crowd arrival (a recorded walk through the large scene) noted ~5.0k Mobile,
         // ~3.0k Equip and 29.2k Item looks within a few Updates; the old single queue (256, 16 per Update) dropped ~29.9k
         // of them. The queues hold that burst with headroom: 16384 mobile notes (2x the 8k burst) and 32768 item notes
         // (1.1x the 29.2k burst, drained meanwhile), 5 B each: 240 KiB per client, allocated once.

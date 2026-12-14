@@ -4,7 +4,7 @@ using System.Text;
 
 namespace Uo.Pack;
 
-// text/cliloc.bin (docs/modern-client/pack-format.md, "text/cliloc.bin"): a record store with one record per language
+// text/cliloc.bin (docs/dev/pack-format.md, "text/cliloc.bin"): a record store with one record per language
 // and at most one record of the shard's own strings (Clilocs.txt folded in by the converter). Every record holds a
 // ClilocTable payload: sorted ids, string ends, and the UTF-8 strings as one blob (the record itself may be
 // compressed whole, --cliloc-compress). A block-compressed layout (meta2 bit 8) was tried and dropped (owner, 2026-10-31);
