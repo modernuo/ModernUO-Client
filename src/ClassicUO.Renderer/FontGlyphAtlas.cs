@@ -84,6 +84,11 @@ namespace ClassicUO.Renderer
             long baseKey = MakeKey(font, character, isUnicode, hasBorder, isSolid, isItalic);
             var key = (baseKey, color);
 
+            if (_coloredCache.Count >= MaxColoredEntries)
+            {
+                TrimColored();
+            }
+
             ref var entry = ref CollectionsMarshal.GetValueRefOrAddDefault(_coloredCache, key, out bool exists);
 
             if (!exists)
@@ -153,6 +158,27 @@ namespace ClassicUO.Renderer
         public int CachedGlyphs => _cache.Count;
 
         public int CachedColoredGlyphs => _coloredCache.Count;
+
+        /// <summary>Hard cap on _coloredCache, independent of atlas_lru (M2 HTML text adds an entry per glyph and colour).</summary>
+        internal int MaxColoredEntries = 32768;
+
+        // Atlas space is page-granular (only atlas_lru frees whole pages), so the cap can only drop the dictionary entries:
+        // the pixels of a dropped glyph stay on their page until atlas_lru frees it, and a glyph looked up again is baked
+        // into new space. That bounds the dictionary, not the atlas; callers hold entries by value, so they stay valid.
+        internal void TrimColored()
+        {
+            _coloredCache.Clear();
+        }
+
+        internal void AddColoredForTest(long baseKey, uint color, GlyphAtlasEntry entry)
+        {
+            if (_coloredCache.Count >= MaxColoredEntries)
+            {
+                TrimColored();
+            }
+
+            _coloredCache[(baseKey, color)] = entry;
+        }
 
         /// <summary>atlas_lru on: call before the first glyph renders.</summary>
         public void EnableLru(AtlasLruPolicy policy)
