@@ -37,10 +37,18 @@ namespace ClassicUO.UnitTests.Ecs
             public readonly List<(int Duration, bool Drained, bool Run, bool Mounted)> Steps = new List<(int, bool, bool, bool)>();
             public readonly List<uint> Arrivals = new List<uint>();
             public readonly List<uint> Completions = new List<uint>();
-            // at each move's arrival: the moves not yet rendered, and the learned pace and steady pace after it
+            // at each move's arrival: the moves not yet rendered, and the learned pace, steady pace, speed-up fast pace (for the
+            // move's mode) and held-run state (StepCadence.Held) after it
             public readonly List<int> Lags = new List<int>();
-            public readonly List<(int Cadence, int Steady)> Paces = new List<(int, int)>();
-            public int Rejected, MaxQueueBefore, LagAtLastArrival;
+            public readonly List<(int Cadence, int Steady, int Fast, int Held)> Paces = new List<(int, int, int, int)>();
+            // Rejected: moves that found the queue full, each a visible snap (switch off: the reset to the move's position;
+            // step_drain on: the front step completed at once); Resets: those that cleared the queue (the switch-off reset)
+            public int Rejected, Resets, MaxQueueBefore, LagAtLastArrival;
+            // frames whose drawn position moved more than SNAP_PX: a visible snap (a reset, or a skipped step's rest)
+            public int Snaps;
+            public float SnapPx;
+            // durations fixed from the speed-up fast path (StepDrain.FastUsed; a shared counter: only "more than 0" is exact)
+            public int FastSteps;
             // frames with an empty queue between the first start and the last arrival, and the stand gaps longer than the
             // walking window (each restarts the walk at frame 0)
             public int IdleMs, LongGaps;
@@ -112,6 +120,10 @@ namespace ClassicUO.UnitTests.Ecs
             return world;
         }
 
+        // a visible snap: the drawn position moves more than twice the fastest walk's frame advance in one frame (a 50 ms step,
+        // StepDrain.MIN_MS, moves a tile's 31-44 px screen step in about three 16 ms frames: up to 14 px a frame)
+        private const float SNAP_PX = 28;
+
         private static DrainResult RunDrain(World world, Mobile m, List<DrainPacket> packets, uint tail = 3000)
         {
             var r = new DrainResult();
@@ -145,12 +157,18 @@ namespace ClassicUO.UnitTests.Ecs
                     world.Writer.UpsertMobile(m, MOB, 0x190, 0, (ushort)q.X, (ushort)q.Y, 0, d, 0x83EA, ClassicUO.Game.Data.Flags.None, out _, out WorldWriter.Placement pl);
                     world.Writer.PlaceMobile(pl);
 
+                    if (before >= Constants.MAX_STEP_COUNT && m.Steps.Count == 0)
+                    {
+                        r.Resets++;
+                    }
+
                     if (!q.TurnOnly)
                     {
                         movesSent++;
                         r.Arrivals.Add(q.Time);
                         r.Lags.Add(movesSent - r.Completions.Count);
-                        r.Paces.Add((StepDrain.Cadence(m.StepCadence), StepDrain.SlowPace(m.StepCadence)));
+                        r.Paces.Add((StepDrain.Cadence(m.StepCadence), StepDrain.SlowPace(m.StepCadence),
+                                     StepDrain.FastPace(m.StepCadence, MovementSpeed.TimeToCompleteMovement(q.Run, StepSystem.Mounted(m))), m.StepCadence.Held));
 
                         if (r.Arrivals.Count == 1 && m.Steps.Count > 0)
                         {
@@ -160,8 +178,9 @@ namespace ClassicUO.UnitTests.Ecs
                 }
 
                 Time.Ticks = frame;
-                long drained0 = StepDrain.Drained;
+                long drained0 = StepDrain.Drained, fast0 = StepDrain.FastUsed;
                 world.StepSystem.TryRun(world, m, frame, FRAME_DELAY, out _).Should().BeTrue();
+                r.FastSteps += (int)(StepDrain.FastUsed - fast0);
 
                 if (r.Arrivals.Count > 0 && frame < lastArrival)
                 {
@@ -185,7 +204,14 @@ namespace ClassicUO.UnitTests.Ecs
 
                 if (r.Arrivals.Count > 0 && !float.IsNaN(lastSx))
                 {
-                    r.MaxFrameAdvance = Math.Max(r.MaxFrameAdvance, MathF.Sqrt((sx - lastSx) * (sx - lastSx) + (sy - lastSy) * (sy - lastSy)));
+                    float advance = MathF.Sqrt((sx - lastSx) * (sx - lastSx) + (sy - lastSy) * (sy - lastSy));
+                    r.MaxFrameAdvance = Math.Max(r.MaxFrameAdvance, advance);
+
+                    if (advance > SNAP_PX)
+                    {
+                        r.Snaps++;
+                        r.SnapPx += advance;
+                    }
                 }
 
                 lastSx = sx;

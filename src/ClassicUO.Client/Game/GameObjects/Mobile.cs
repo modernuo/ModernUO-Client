@@ -649,11 +649,16 @@ namespace ClassicUO.Game.GameObjects
         /// as UpdateGameObject's creation branch did, passes the position it computed for an empty queue). Reads the queue's
         /// length, LastStepTime and Time.Ticks; writes nothing.
         /// </summary>
-        internal void PlanStep(int x, int y, sbyte z, Direction direction, bool run, int endX, int endY, sbyte endZ, Direction endDir, out StepPlan plan)
+        internal void PlanStep(int x, int y, sbyte z, Direction direction, bool run, int endX, int endY, sbyte endZ, Direction endDir, out StepPlan plan) =>
+            PlanStep(x, y, z, direction, run, endX, endY, endZ, endDir, Steps.Count, out plan);
+
+        /// <summary><see cref="PlanStep(int, int, sbyte, Direction, bool, int, int, sbyte, Direction, out StepPlan)"/> for a queue
+        /// of <paramref name="queued"/> steps (step_drain: the queue after its front step is skipped).</summary>
+        internal void PlanStep(int x, int y, sbyte z, Direction direction, bool run, int endX, int endY, sbyte endZ, Direction endDir, int queued, out StepPlan plan)
         {
             plan = default;
 
-            if (Steps.Count >= Constants.MAX_STEP_COUNT)
+            if (queued >= Constants.MAX_STEP_COUNT)
             {
                 return;
             }
@@ -667,7 +672,7 @@ namespace ClassicUO.Game.GameObjects
 
             plan.Changes = true;
 
-            if (Steps.Count == 0)
+            if (queued == 0)
             {
                 plan.StartsWalk = true;
                 plan.SetsAnimation = !IsWalking;

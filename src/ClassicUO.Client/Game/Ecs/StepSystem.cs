@@ -302,14 +302,14 @@ namespace ClassicUO.Game
             {
                 paced = Pace(world, mob, in row.Get<StepsComponent>(), in front, inp.Mounted, ticks);
 
-                // step_pace_slow: a cut stretched step has a new start (WorldWriter.RetimeStretchedStep)
+                // a cut stretched step or a backlog cut has a new start (WorldWriter.RetimeFrontStep)
                 inp.LastStepTime = EcsRead.Get<StepsComponent>(e).LastStepTime;
             }
 
 #if CUO_DEVTOOLS
             if (StepDrain.Check && paced > 0)
             {
-                StepDrain.Compare(mob.Serial, in inp, paced, ticks, frameDelay);
+                StepDrain.Compare(mob.Serial, in inp, in EcsRead.Get<StepsComponent>(e).Cadence, paced, ticks, frameDelay);
             }
 #endif
 
@@ -382,6 +382,14 @@ namespace ClassicUO.Game
 
                 if (cut == StretchCut.None)
                 {
+                    if (StepDrain.On && StepDrain.CutBacklog(in s, front.Run, mounted, ticks, out d, out start))
+                    {
+                        StepDrain.BacklogCut++;
+                        world.Writer.RetimeFrontStep(mob, (ushort)d, start);
+
+                        return d;
+                    }
+
                     return s.FrontDuration;
                 }
 
@@ -394,12 +402,12 @@ namespace ClassicUO.Game
                     StepDrain.Cut++;
                 }
 
-                world.Writer.RetimeStretchedStep(mob, (ushort)d, start);
+                world.Writer.RetimeFrontStep(mob, (ushort)d, start);
 
                 return d;
             }
 
-            int duration = StepDrain.Duration(in s, front.Run, mounted, ticks, StepDrain.SlowOn, out bool drained, out bool stretched);
+            int duration = StepDrain.Duration(in s, front.Run, mounted, ticks, StepDrain.SlowOn, out bool drained, out bool stretched, out bool fast);
 
 #if CUO_DEVTOOLS
             MovementDiagnostics.StepPaceSlowCheck.Fixed(mob.Serial, in s, front.Run, mounted, ticks, duration);
@@ -408,6 +416,11 @@ namespace ClassicUO.Game
             if (StepDrain.On)
             {
                 StepDrain.Fixed++;
+
+                if (fast)
+                {
+                    StepDrain.FastUsed++;
+                }
 
                 if (drained)
                 {

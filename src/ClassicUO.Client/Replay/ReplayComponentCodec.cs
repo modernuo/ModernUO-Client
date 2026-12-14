@@ -357,6 +357,12 @@ internal static class ReplayComponentCodec
         b.Value(v.TurnSinceMove);
         b.Value(v.Anchor);
         b.Value(v.LastMove);
+
+        if (v.Held != 0)
+        {
+            b.Value(v.Held);
+            b.Value(v.HeldUntil);
+        }
     }
     private static void Write(ReplayCanonicalBuffer b, in ClassicUO.Ecs.StepIntervals v)
     {
@@ -436,7 +442,7 @@ internal static class ReplayComponentCodec
         ReplaySemanticCoverage.RequireFields(typeof(ClassicUO.Ecs.Position), "X:System.UInt16|Y:System.UInt16|Z:System.SByte");
         ReplaySemanticCoverage.RequireFields(typeof(ClassicUO.Ecs.Serial), "Value:System.UInt32");
         ReplaySemanticCoverage.RequireFields(typeof(ClassicUO.Ecs.SpellbookContent), "Spells:System.UInt64");
-        ReplaySemanticCoverage.RequireFields(typeof(ClassicUO.Ecs.StepCadence), "Anchor:System.UInt32|Count:System.Byte|LastMove:System.UInt32|Mode:System.Byte|Next:System.Byte|Samples:ClassicUO.Ecs.StepIntervals|TurnSinceMove:System.Boolean");
+        ReplaySemanticCoverage.RequireFields(typeof(ClassicUO.Ecs.StepCadence), "Anchor:System.UInt32|Count:System.Byte|Held:System.Byte|HeldUntil:System.UInt32|LastMove:System.UInt32|Mode:System.Byte|Next:System.Byte|Samples:ClassicUO.Ecs.StepIntervals|TurnSinceMove:System.Boolean");
         ReplaySemanticCoverage.RequireFields(typeof(ClassicUO.Ecs.StepEntry), "Direction:System.Byte|Run:System.Boolean|X:System.Int32|Y:System.Int32|Z:System.SByte");
         ReplaySemanticCoverage.RequireFields(typeof(ClassicUO.Ecs.StepIntervals), "_e:System.UInt16");
         ReplaySemanticCoverage.RequireFields(typeof(ClassicUO.Ecs.StepRing), "_e:ClassicUO.Ecs.StepEntry");

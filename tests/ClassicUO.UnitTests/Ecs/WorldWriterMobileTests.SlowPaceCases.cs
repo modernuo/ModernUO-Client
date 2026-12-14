@@ -46,7 +46,7 @@ namespace ClassicUO.UnitTests.Ecs
         {
             _output.WriteLine($"{name}: lags [{string.Join(",", r.Lags)}] max queue {r.MaxQueueBefore} lag at last {r.LagAtLastArrival}");
             _output.WriteLine($"  durations [{string.Join(",", r.Steps.Select(s => s.Drained ? s.Duration + "d" : s.Duration.ToString()))}]");
-            _output.WriteLine($"  pace/steady [{string.Join(",", r.Paces.Select(p => p.Cadence + "/" + p.Steady))}]");
+            _output.WriteLine($"  pace/steady/fast [{string.Join(",", r.Paces.Select(p => p.Cadence + "/" + p.Steady + "/" + p.Fast))}]");
         }
 
         // an NPC wanders at 650 ms a tile, then charges at 200 ms (walking, or with the Running bit as ModernUO sends it)
@@ -216,6 +216,7 @@ namespace ClassicUO.UnitTests.Ecs
                 // never stretched; the learned pace never snaps below the table (a falsely fast pace)
                 r.Steps.Should().OnlyContain(s => s.Duration <= MovementSpeed.STEP_DELAY_WALK);
                 r.Paces.Should().OnlyContain(p => p.Cadence == 0 || p.Cadence * 100 >= MovementSpeed.STEP_DELAY_WALK * StepDrain.SNAP_PCT);
+                r.Paces.Should().OnlyContain(p => p.Fast == 0, "the speed-up fast path never takes a bad connection for a charge");
                 r.Steps.Where(s => !s.Drained).Should().OnlyContain(s => s.Duration == MovementSpeed.STEP_DELAY_WALK, "a shorter step is only a drained backlog");
                 r.Rejected.Should().Be(0);
             }
