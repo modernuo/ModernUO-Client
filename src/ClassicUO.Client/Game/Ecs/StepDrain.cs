@@ -62,13 +62,23 @@ namespace ClassicUO.Game
         // and the others giving short ones. Three short ones in a row need three held moves (two held moves and the next
         // on-time one give two), so a stall longer than three table steps: its sample is over FAST_LEAD_PCT of the table and
         // starts the run, whatever the mode and however many moves it holds. A stall over RESET_GAP_MS restarts the samples,
-        // so its run of held moves has no sample before it. FAST_LEAD_PCT is two table steps, not three, for the margin:
-        // with +-40-60 ms arrival jitter a stall of 2-2.5 steps and its catch-up could still give three short samples (at
-        // 250 % about 1 in 150 such stalls running, none at 200 %). A wander slower than two table steps (800 ms walking)
-        // before a charge leaves it to Cadence. The same sample length starts a held run (StepCadence.Held).
+        // so its run of held moves has no sample before it. The lead limit (FastLeadPct) is two table steps, not three, for
+        // the margin: with arrival jitter up to FAST_JITTER_MS a stall of 2-2.5 steps and its catch-up can still give three
+        // short samples where twice the jitter reaches the snap margin (30% of the table: running or mounted, about 1 in
+        // 150 such stalls at 250%, none at 200%). On foot (table 400) twice that jitter stays inside the margin, so the
+        // limit is FAST_LEAD_WIDE_PCT (1000 ms, RESET_GAP_MS): a ModernUO NPC wanders one tile on a quarter of its
+        // 400-500 ms AI ticks, so the last wander move before a charge is often two ticks back (800-1000 ms).
+        // A held run is armed from FAST_LEAD_PCT in every mode (StepCadence.Held).
         public const int FAST_SAMPLES = 3;
         public const int FAST_MARGIN_MS = 30;
         public const int FAST_LEAD_PCT = 200;
+        public const int FAST_LEAD_WIDE_PCT = 250;
+        public const int FAST_JITTER_MS = 60;
+
+        /// <summary>The longest lead sample (% of the table) before the fast path's run: <see cref="FAST_LEAD_WIDE_PCT"/> where
+        /// twice <see cref="FAST_JITTER_MS"/> fits inside the snap margin (on foot), else <see cref="FAST_LEAD_PCT"/>.</summary>
+        public static int FastLeadPct(int table) =>
+            table * (100 - SNAP_PCT) >= 2 * FAST_JITTER_MS * 100 ? FAST_LEAD_WIDE_PCT : FAST_LEAD_PCT;
 
         // step_pace_slow: a learned pace above this share of the table is slower than the table (jitter around a table pace
         // stays the table), and a step never lasts longer than SLOW_MAX_MS (a longer gap is a pause, RESET_GAP_MS)
@@ -169,8 +179,10 @@ namespace ClassicUO.Game
         /// a player's step after a turn go at once) or within <see cref="BURST_MS"/> of the anchor (one server tick) is
         /// folded: no sample, the anchor stays, so the next sample spans it as if it were no move. The samples are thus
         /// back-to-back spans: their mean is the anchors' span over their count, which arrival jitter cannot shorten by more
-        /// than twice the jitter over the count, and which a folded move only lengthens. A pause or a new run/mount mode
-        /// restarts the samples.
+        /// than twice the jitter over the count, and which a folded move only lengthens. A move after a turn whose sample is
+        /// at or above the snap pace is not folded: an early step after a turn only shortens a sample, and this one is no
+        /// faster than the snap (an NPC's turn packet before a wander move would otherwise join it to the wander's long
+        /// gap, making a lead the fast path refuses). A pause or a new run/mount mode restarts the samples.
         /// <para>
         /// Held moves: after a stall (a pause, or a sample over <see cref="FAST_LEAD_PCT"/>% of the table) the moves the
         /// connection held arrive together and their samples say nothing of the pace. The sample at or above the snap pace
@@ -206,7 +218,7 @@ namespace ClassicUO.Game
                 c.Held = (byte)(stall ? 1 : 0);
                 c.HeldUntil = stall ? now + (uint)(Math.Min(pause, RESET_GAP_MS) + table) : 0;
             }
-            else if (gap >= BURST_MS && !c.TurnSinceMove)
+            else if (gap >= BURST_MS && (!c.TurnSinceMove || gap * 100 >= table * SNAP_PCT))
             {
                 if (c.Held != 0)
                 {
@@ -357,7 +369,7 @@ namespace ClassicUO.Game
 
                 if (v * 100 >= snap)
                 {
-                    return v * 100 <= table * FAST_LEAD_PCT ? slowest : 0;
+                    return v * 100 <= table * FastLeadPct(table) ? slowest : 0;
                 }
             }
 

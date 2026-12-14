@@ -328,7 +328,7 @@ namespace ClassicUO.UnitTests.Game
 
         // a chase after an idle pause (the reviewer's cases): a run of short samples still going RESET_GAP_MS + the table
         // after the pause is real pace, so one slower interval later no longer drops it. Against the same arrivals with no
-        // pause before them (no held run), the chase loses at most its first second
+        // pause before them (no held run), the chase has on average at most one more arrival at the table
         [Theory]
         [InlineData(false, false, 200, 0)]
         [InlineData(false, false, 200, 30)]
@@ -385,7 +385,7 @@ namespace ClassicUO.UnitTests.Game
             }
 
             _output.WriteLine($"run {run} mounted {mounted} pace {pace} jitter {jitter}: arrivals at the table from the 10th, after a pause {held}, without {plain}");
-            held.Should().BeLessOrEqualTo(plain + 300 * 12, "at most the first second of each chase");
+            held.Should().BeLessOrEqualTo(plain + 300, "on average at most one arrival per chase more");
         }
 
         [Fact]
