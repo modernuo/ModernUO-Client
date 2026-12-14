@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
+using System;
+using System.IO;
 using System.Linq;
 using ClassicUO.Assets;
 using ClassicUO.Ecs;
@@ -139,6 +141,68 @@ namespace ClassicUO.UnitTests.Game.Scenes
                 PickDrawnOrder.OverrideForTests = null;
                 PickDrawnOrder.BeginWalk();
             }
+        }
+
+        // the walk's winner keeps its drawn depth for one walk and one cursor position: a piece that turned opaque since is
+        // compared by its new depth after BeginWalk or a cursor move
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void Winner_Depth_Is_Forgotten_Across_Walks_And_Cursor_Moves(bool byWalk)
+        {
+            var world = new World();
+            Static behind = NewStatic(world, 49, 60, 5, 6);
+            var winner = new Multi(world) { Graphic = 0x0090, X = 50, Y = 60, Z = 5, State = CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_TRANSPARENT };
+            winner.PriorityZ = 6;
+            var later = new Multi(world) { Graphic = 0x0091, X = 50, Y = 60, Z = 5, State = CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_TRANSPARENT };
+            later.PriorityZ = 6;
+
+            try
+            {
+                PickDrawnOrder.OverrideForTests = true;
+                SelectedObject.TranslatedMousePositionByViewport = new Point(10, 10);
+                PickDrawnOrder.BeginWalk();
+                Assert.True(PickDrawnOrder.Takes(winner, behind));
+                // within the walk and at the same cursor, the kept depth (transparent, base + 0.49) still stands
+                winner.State = 0;
+                Assert.True(PickDrawnOrder.Takes(later, winner), "the kept depth is used within one walk");
+
+                winner.State = CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_TRANSPARENT;
+                PickDrawnOrder.BeginWalk();
+                Assert.True(PickDrawnOrder.Takes(winner, behind));
+                winner.State = 0;
+
+                if (byWalk)
+                {
+                    PickDrawnOrder.BeginWalk();
+                }
+                else
+                {
+                    SelectedObject.TranslatedMousePositionByViewport = new Point(11, 10);
+                }
+
+                // the opaque piece (base + 0.5) is now in front of the transparent one (base + 0.49)
+                Assert.False(PickDrawnOrder.Takes(later, winner));
+            }
+            finally
+            {
+                PickDrawnOrder.OverrideForTests = null;
+                PickDrawnOrder.BeginWalk();
+                SelectedObject.TranslatedMousePositionByViewport = Point.Zero;
+            }
+        }
+
+        // GameScene starts every walk with BeginWalk, so a winner never outlives its walk
+        [Fact]
+        public void GameScene_Fill_Begins_The_Pick_Walk()
+        {
+            string root = WriteSiteScanner.FindRepoRoot();
+            string code = File.ReadAllText(Path.Combine(root, "src", "ClassicUO.Client", "Game", "Scenes", "GameScene.cs"));
+            int start = code.IndexOf("private void FillGameObjectListCore<", StringComparison.Ordinal);
+            Assert.True(start >= 0);
+            int end = code.IndexOf("if (!_world.InGame)", start, StringComparison.Ordinal);
+            Assert.True(end > start);
+            Assert.Contains("PickDrawnOrder.BeginWalk();", code.Substring(start, end - start));
         }
     }
 }

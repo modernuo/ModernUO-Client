@@ -114,6 +114,30 @@ namespace ClassicUO.UnitTests.Game.Scenes
             Assert.Equal(m.CalculateDepthZ(), PickDrawnOrder.DrawnDepth(m, Point.Zero));
         }
 
+        // mirrored with an AnimationState (the lookup finds it) but without a component the select reads: the base depth
+        [Theory]
+        [InlineData("equipment")]
+        [InlineData("render")]
+        [InlineData("animation")]
+        public void Mobile_Entity_Missing_A_Component_Takes_The_Base_Depth(string missing)
+        {
+            var world = new World();
+            (Mobile m, EcsEntity e) = NewMobile(world, "plain");
+            float depth = m.CalculateDepthZ();
+            DynamicSprite lower = Records(e, depth).First(r => r.Depth == MobileSpriteExtract.DepthOf(depth, 1, 2f));
+            Point mouse = Inside(in lower);
+            Assert.Equal(lower.Depth, PickDrawnOrder.DrawnDepth(m, mouse));
+
+            switch (missing)
+            {
+                case "equipment": e.RemoveComponent<EquipmentSlots>(); break;
+                case "render": e.RemoveComponent<MobileRenderState>(); break;
+                default: e.RemoveComponent<AnimationState>(); break;
+            }
+
+            Assert.Equal(depth, PickDrawnOrder.DrawnDepth(m, mouse));
+        }
+
         // a static with height one diagonal ahead: bare keys pick it over the whole mobile; drawn, the lower strip (base + 3)
         // is in front of it and the upper strip (base + 1) behind
         [Fact]
@@ -204,6 +228,14 @@ namespace ClassicUO.UnitTests.Game.Scenes
             Assert.True(foundHit, "no section row");
             Assert.Equal(seated.Depth, PickDrawnOrder.AtPoint(new[] { seated }, _anims, hit, -1f, false));
             Assert.Equal(seated.Depth, PickDrawnOrder.DrawnDepth(m, hit));
+
+            // the section's own source pixel decides opacity: an opaque seated layer wins over a nearer transparent one
+            DynamicSprite nearer = seated;
+            nearer.Body = HORSE;
+            nearer.Depth += 5f;
+            SetMask(seated.Body, in seated, true);
+            SetMask(HORSE, in nearer, false);
+            Assert.Equal(seated.Depth, PickDrawnOrder.AtPoint(new[] { seated, nearer }, _anims, hit, -1f, true));
 
             if (foundMiss)
             {

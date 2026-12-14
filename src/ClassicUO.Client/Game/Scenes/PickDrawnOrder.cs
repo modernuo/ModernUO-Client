@@ -106,19 +106,22 @@ namespace ClassicUO.Game.Scenes
             return obj.CalculateDepthZ() >= prev.CalculateDepthZ();
         }
 
-        // the walk's current winner and its drawn depth at the cursor (pick_drawn_order): a later hit computes only its own
+        // the walk's current winner and its drawn depth at the cursor (pick_drawn_order): a later hit computes only its own;
+        // kept for one walk (BeginWalk) and one cursor position
         private static GameObject _winner;
         private static float _winnerDepth;
+        private static Point _winnerMouse;
 
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static bool TakesDrawn(GameObject obj, GameObject prev)
         {
             Point mouse = SelectedObject.TranslatedMousePositionByViewport;
-            float prevDrawn = ReferenceEquals(prev, _winner) ? _winnerDepth : DrawnDepth(prev, mouse);
+            float prevDrawn = ReferenceEquals(prev, _winner) && mouse == _winnerMouse ? _winnerDepth : DrawnDepth(prev, mouse);
             float objDrawn = DrawnDepth(obj, mouse);
             bool takes = objDrawn >= prevDrawn;
             _winner = takes ? obj : prev;
             _winnerDepth = takes ? objDrawn : prevDrawn;
+            _winnerMouse = mouse;
 
             return takes;
         }
@@ -230,25 +233,32 @@ namespace ClassicUO.Game.Scenes
 
                 ref readonly AnimFrameEntry frame = ref frames[s.Id];
                 int w = frame.Sprite.OrigW;
-                RenderPoint p = default;
-                bool hit = false;
-
                 if ((s.Flags & DynamicSpriteFlags.Sitted) != 0)
                 {
-                    for (int section = 0; section < 3 && !hit; section++)
+                    // every section holding the point, each with its own source pixel (RenderPosePicking.TryPick)
+                    for (int section = 0; section < 3; section++)
                     {
-                        hit = RenderProfileGeometry.TrySeatedPixel(w, frame.Sprite.OrigH, s.X, s.Y, s.Flipped, s.SitMod, section,
-                            new RenderPoint(mouse.X, mouse.Y), out p);
+                        if (!RenderProfileGeometry.TrySeatedPixel(w, frame.Sprite.OrigH, s.X, s.Y, s.Flipped, s.SitMod, section,
+                                new RenderPoint(mouse.X, mouse.Y), out RenderPoint sp))
+                        {
+                            continue;
+                        }
+
+                        covering = Math.Max(covering, s.Depth);
+
+                        if (pixels && s.Depth > opaque && Opaque(in s, anims, sp))
+                        {
+                            opaque = s.Depth;
+                        }
                     }
-                }
-                else
-                {
-                    p = RenderPosePicking.SourcePoint(s, w, mouse.X, mouse.Y);
-                    int width = s.SrcW == 0 ? w : s.SrcW;
-                    hit = p.X >= s.SrcX && p.X < s.SrcX + width && p.Y >= s.SrcY && p.Y < s.SrcY + s.SrcH;
+
+                    continue;
                 }
 
-                if (!hit)
+                RenderPoint p = RenderPosePicking.SourcePoint(s, w, mouse.X, mouse.Y);
+                int width = s.SrcW == 0 ? w : s.SrcW;
+
+                if (p.X < s.SrcX || p.X >= s.SrcX + width || p.Y < s.SrcY || p.Y >= s.SrcY + s.SrcH)
                 {
                     continue;
                 }
