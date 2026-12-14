@@ -206,6 +206,9 @@ namespace MUOC.Renderer
             MarkVertexDirty();
         }
 
+        /// <summary>Whether sprite <paramref name="index"/> was marked visible since the last <see cref="ResetVisibility"/>.</summary>
+        public bool IsVisible(int index) => (_visBits[index >> 6] & (1UL << index)) != 0;
+
         /// <summary>
         /// Resets vertex alphas back to fully opaque for sprites that were modified.
         /// Only touches indices tracked by SetVisible, avoiding a full scan.

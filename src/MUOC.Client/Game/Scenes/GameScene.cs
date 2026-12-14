@@ -864,18 +864,7 @@ namespace MUOC.Game.Scenes
                 _alphaMoved = false;
             }
 
-            if (ProfileManager.CurrentProfile.UseCircleOfTransparency)
-            {
-                float r = ProfileManager.CurrentProfile.CircleOfTransparencyRadius;
-                _cotRadiusSq = r * r;
-                _cotPlayerScreenPos = _world.Player.GetScreenPosition();
-                _cotGradientMode = ProfileManager.CurrentProfile.CircleOfTransparencyType == 1;
-            }
-            else
-            {
-                _cotRadiusSq = 0;
-                _cotGradientMode = false;
-            }
+            BeginCotFrame();
 
             FoliageIndex++;
 
@@ -1223,6 +1212,7 @@ namespace MUOC.Game.Scenes
 
 #if MUOC_DEVTOOLS
             CotGradientCheckHooks.EndFill(this);
+            CotMeshOutsideCheck.EndFill(this);
 #endif
             long textStart = FrameStats.AddSince(FramePhase.PrepFoliageFinish, foliageStart);
             FlushWalkCounters();
