@@ -85,6 +85,7 @@ internal sealed class EffectMobileFrame
         return stamp != 0 ? stamp : Interlocked.Increment(ref s_lastStamp);
     }
 
+    // The stamp lives on the mobile, so membership holds for one frame instance at a time; production uses only Shared.
     internal bool Contains(Mobile mobile) => mobile.EffectOrderStamp == _stamp;
 
     internal void Track(Mobile mobile)

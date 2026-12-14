@@ -261,7 +261,8 @@ namespace ClassicUO.Renderer
         /// <summary>
         /// Applies the pending <see cref="ResetAlpha"/>: sprites tracked before it and not written since go to alpha 1. The
         /// vertex buffer is marked for upload only when a value changes. Call after the frame's SetVisible calls; earlier is
-        /// also correct, but then rewritten sprites count as changes.
+        /// also correct, but then rewritten sprites count as changes. Layers are no longer re-uploaded every frame, so every
+        /// vertex write after the build must call MarkVertexDirty or the GPU copy stays stale.
         /// </summary>
         public void CommitAlpha()
         {
