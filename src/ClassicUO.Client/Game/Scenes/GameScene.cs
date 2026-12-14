@@ -818,6 +818,7 @@ namespace ClassicUO.Game.Scenes
 
             _foliageCount = 0;
             _drawFrame++;
+            PickDrawnOrder.BeginWalk();
 #if CUO_DEVTOOLS
             _legacyItemCheck?.Deactivate();
 #endif

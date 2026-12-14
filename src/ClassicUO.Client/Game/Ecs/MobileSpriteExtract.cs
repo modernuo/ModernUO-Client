@@ -277,6 +277,20 @@ namespace ClassicUO.Game
             return default;
         }
 
+        /// <summary>pick_drawn_order (PickDrawnOrder): the records the draw makes for this mobile, selected with its frame
+        /// cache's chair, submerged and wall-scan inputs as <see cref="SelectOrder"/> and the cached Emit take them; no atlas
+        /// test, so the Gpu world's mobiles select too.</summary>
+        internal ReadOnlySpan<DynamicSprite> SelectForPick(EcsEntity e, in EcsRow data, int x, int y, float depth, MobileFrameCache cache)
+        {
+            BeginSelect();
+            ChairGraphicForSelection = cache?.ChairGraphic ?? -1;
+            _submerged = cache != null && cache.Submerged;
+            _wall = cache?.Wall ?? Scenes.MobileWallOrder.Scan.Empty;
+            Select(e, in data, x, y, depth);
+
+            return Selected;
+        }
+
         /// <summary>The tables and draw offset of the last Begin (for resolving <see cref="Selected"/>).</summary>
         internal ref readonly GpuSpriteTables Tables => ref _tables;
 
@@ -583,6 +597,13 @@ namespace ClassicUO.Game
             LayerCore(id, group, dir, frameIndex, isEquip, isShadow, x, y, mirror, alpha, depth, mountOffset,
                 overrideHue, layerHue, isMount, isItem, itemPartial, convColor, charSitting, lightItem);
 #if CUO_DEVTOOLS
+            if (_clipLayer)
+            {
+                _clipLayer = false;
+                Scenes.ClipOrderCheck.Layer(_objX, _objY, _objZ, _clipBody, _geoAnchorX, _geoAnchorY, _clipX, _clipY, _clipW, _clipH, depth,
+                    new ReadOnlySpan<(int Y, int H)>(_clipRows, 0, _clipCount), new ReadOnlySpan<float>(_clipAdds, 0, _clipCount));
+            }
+
             global::ClassicUO.Rendering.Diagnostics.RenderPoseCheck.EndLayer(_anims, in _poseResolver, id, group, dir, frameIndex, isEquip, isShadow, x, y, mirror, depth, mountOffset, charSitting, _poseFacing, _poseKind, _geoAnchorY, _strip, _submerged, _wall.Count != 0, _atlas);
 #endif
         }
@@ -686,17 +707,15 @@ namespace ClassicUO.Game
 
             if (Scenes.ClipOrderCheck.Armed && !isShadow && _objStill && !_selectOnly)
             {
-                // the strips' adds as drawn below (mobile_wall_order caps them), so the check's key order is the drawn one
-                Span<(int Y, int H)> cs = stackalloc (int, int)[Scenes.ClipOrderCheck.MaxStrips];
-                Span<float> adds = stackalloc float[Scenes.ClipOrderCheck.MaxStrips];
-                int cn = Math.Min(AnimationRules.Strips(h, fe.CenterY, mountOffset, cs), cs.Length);
-
-                for (int i = 0; i < cn; i++)
-                {
-                    adds[i] = StripAdd(i, x, w, depth);
-                }
-
-                Scenes.ClipOrderCheck.Layer(_objX, _objY, _objZ, id, _geoAnchorX, _geoAnchorY, x, y, w, h, fe.CenterY, mountOffset, depth, adds.Slice(0, cn));
+                // CUO_CLIP_ORDER_CHECK: Write collects this layer's emitted rows and adds (near rows, the overhead split, slices
+                // and the seated record included); Layer hands them to the check once the layer is written
+                _clipLayer = true;
+                _clipCount = 0;
+                _clipBody = id;
+                _clipX = x;
+                _clipY = y;
+                _clipW = w;
+                _clipH = h;
             }
 #endif
 
@@ -999,6 +1018,11 @@ namespace ClassicUO.Game
 
 #if CUO_DEVTOOLS
             global::ClassicUO.Rendering.Diagnostics.RenderPoseCheck.Record(in sprite);
+
+            if (_clipLayer && kind == 1)
+            {
+                ClipRow(srcY, sitted ? SeatedRows(srcH, sitMod) : srcH, add);
+            }
 #endif
             // clip-2: only with depth_model on, so the default path's records and instances stay as before the switch existed
             if (_geo)
@@ -1083,6 +1107,49 @@ namespace ClassicUO.Game
         // CUO_CLIP_ORDER_CHECK: the mobile's tile y and whether it stands still (ClipOrderCheck.Layer)
         private int _objY;
         private bool _objStill;
+
+        // CUO_CLIP_ORDER_CHECK: the armed layer's frame and the rows (relative to the frame's top) and adds Write emitted for it
+        private bool _clipLayer;
+        private ushort _clipBody;
+        private int _clipX, _clipY, _clipW, _clipH, _clipCount;
+        private (int Y, int H)[] _clipRows = new (int, int)[Scenes.ClipOrderCheck.MaxStrips];
+        private float[] _clipAdds = new float[Scenes.ClipOrderCheck.MaxStrips];
+
+        // the frame rows the seated sections are drawn on (RenderProfileGeometry.TrySeatedPixel's destination rows: waist,
+        // knees and feet scaled by the sit deformation); columns keep the frame's, without the sections' 8 px shift
+        private static int SeatedRows(int h, Vector3 mod)
+        {
+            float rows = 0;
+
+            if (mod.X > 0)
+            {
+                rows = h * mod.X;
+            }
+
+            if (mod.Y > 0)
+            {
+                rows = Math.Max(rows, h * mod.Y);
+            }
+
+            if (mod.Z > 0)
+            {
+                rows = Math.Max(rows, h * mod.Z);
+            }
+
+            return rows > 0 ? Math.Min(h, (int)MathF.Ceiling(rows - .5f)) : h;
+        }
+
+        private void ClipRow(int srcY, int srcH, float add)
+        {
+            if (_clipCount == _clipRows.Length)
+            {
+                Array.Resize(ref _clipRows, _clipRows.Length * 2);
+                Array.Resize(ref _clipAdds, _clipRows.Length);
+            }
+
+            _clipRows[_clipCount] = (srcY, srcH);
+            _clipAdds[_clipCount++] = add;
+        }
 #endif
         private ushort _selBody;
         private byte _selGroup, _selDir, _selFrame;
