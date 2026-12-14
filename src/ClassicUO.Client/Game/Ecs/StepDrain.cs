@@ -62,10 +62,13 @@ namespace ClassicUO.Game
         // and the others giving short ones. Three short ones in a row need three held moves (two held moves and the next
         // on-time one give two), so a stall longer than three table steps: its sample is over FAST_LEAD_PCT of the table and
         // starts the run, whatever the mode and however many moves it holds. A stall over RESET_GAP_MS restarts the samples,
-        // so its run of held moves has no sample before it.
+        // so its run of held moves has no sample before it. FAST_LEAD_PCT is two table steps, not three, for the margin:
+        // with +-40-60 ms arrival jitter a stall of 2-2.5 steps and its catch-up could still give three short samples (at
+        // 250 % about 1 in 150 such stalls running, none at 200 %). A wander slower than two table steps (800 ms walking)
+        // before a charge leaves it to Cadence. The same sample length starts a held run (StepCadence.Held).
         public const int FAST_SAMPLES = 3;
         public const int FAST_MARGIN_MS = 30;
-        public const int FAST_LEAD_PCT = 250;
+        public const int FAST_LEAD_PCT = 200;
 
         // step_pace_slow: a learned pace above this share of the table is slower than the table (jitter around a table pace
         // stays the table), and a step never lasts longer than SLOW_MAX_MS (a longer gap is a pause, RESET_GAP_MS)
