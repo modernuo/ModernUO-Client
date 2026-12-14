@@ -46,11 +46,11 @@ public class CotMeshOutsideTests
         private uint _frame = 100;
         private Point _offset;
 
-        public Grid(int radius, bool on, TileFlag flags = TileFlag.None)
+        public Grid(int radius, bool on, TileFlag flags = TileFlag.None, int type = 1)
         {
             _previous = (_profile.UseCircleOfTransparency, _profile.CircleOfTransparencyType, _profile.CircleOfTransparencyRadius);
             _profile.UseCircleOfTransparency = true;
-            _profile.CircleOfTransparencyType = 1;
+            _profile.CircleOfTransparencyType = type;
             _profile.CircleOfTransparencyRadius = radius;
             Settings.GlobalSettings.CotGradientMeshOutside = on;
             var world = new World(); world.CreatePlayer(1);
@@ -106,8 +106,8 @@ public class CotMeshOutsideTests
             Set("_renderLists", _lists);
             // the production derivation of the frame's CoT inputs (Legacy: no _gpuWorld)
             typeof(GameScene).GetMethod("BeginCotFrame", Fields)!.Invoke(Scene, null);
-            Assert.True((bool)typeof(GameScene).GetField("_cotGradientMode", Fields)!.GetValue(Scene)!);
-            Assert.Equal(on, (bool)typeof(GameScene).GetField("_cotMeshOutside", Fields)!.GetValue(Scene)!);
+            Assert.Equal(type == 1, (bool)typeof(GameScene).GetField("_cotGradientMode", Fields)!.GetValue(Scene)!);
+            Assert.Equal(on && type == 1, (bool)typeof(GameScene).GetField("_cotMeshOutside", Fields)!.GetValue(Scene)!);
             typeof(GameScene).GetMethod("BeginMeshHueFrame", Fields)!.Invoke(Scene, null);
             _walk = typeof(GameScene).GetMethod("AddTileToRenderListCore", Fields)!.MakeGenericMethod(typeof(NormalTraversal))
                 .CreateDelegate<Walk>();
@@ -148,6 +148,12 @@ public class CotMeshOutsideTests
             for (int t = 0; t < 64; t++)
             {
                 _walk(Scene, Statics[c * 64 + t], false, 150, Chunks[c], false, false, false, false);
+            }
+
+            // as the fill does after its chunk loop (MeshLayer.CommitAlpha)
+            foreach (var chunk in Chunks)
+            {
+                chunk.Mesh.Statics.CommitAlpha();
             }
 #if CUO_DEVTOOLS
             GameScene.CotMeshOutsideCheck.EndFill(Scene);
@@ -210,6 +216,19 @@ public class CotMeshOutsideTests
             }
 
             return n;
+        }
+
+        // the vertex bytes the frame's FlushAlphaChanges would upload, over all chunks
+        public int TakeAlphaUploads()
+        {
+            int bytes = 0;
+
+            foreach (var chunk in Chunks)
+            {
+                bytes += chunk.Mesh.Statics.TakeAlphaUploadForTests();
+            }
+
+            return bytes;
         }
 
         public void Set(string name, object value) => typeof(GameScene).GetField(name, Fields)!.SetValue(Scene, value);
@@ -514,5 +533,54 @@ public class CotMeshOutsideTests
             Settings.GlobalSettings.CotGradientShader = previous;
             (profile.UseCircleOfTransparency, profile.CircleOfTransparencyType) = old;
         }
+    }
+
+    // Full CoT (type 0) flags every eligible meshed static with the circle alpha each frame; the shader applies the circle
+    // around the player, so the flags depend on the player's Z, not on where the circle is. A standing or walking player
+    // re-uploads nothing after the first frame; a Z change re-uploads once.
+    [Fact]
+    public void FullCotUploadsAlphaOnlyWhenFlagsChange()
+    {
+        using var grid = new Grid(100, false, type: 0);
+        var world = (World)typeof(GameScene).GetField("_world", Fields)!.GetValue(grid.Scene)!;
+        int full = 0;
+
+        foreach (var chunk in grid.Chunks)
+        {
+            full += chunk.Mesh.Statics.Count * UltimaBatcher2D.PositionNormalTextureColor4.SIZE_IN_BYTES;
+        }
+
+        grid.Frame();
+        int first = grid.TakeAlphaUploads();
+        Assert.Equal(full, first);
+        var flagged = grid.Chunks[0].Mesh.Statics.Vertices[0].Hue0.Z;
+        Assert.True(flagged > 1f);
+
+        int standing = 0, walking = 0;
+
+        for (int i = 0; i < 5; i++)
+        {
+            grid.Frame();
+            standing += grid.TakeAlphaUploads();
+        }
+
+        for (int step = 1; step <= 5; step++)
+        {
+            grid.MoveCentre(step);
+            grid.Frame();
+            walking += grid.TakeAlphaUploads();
+        }
+
+        _out.WriteLine($"alpha upload bytes: first {first}, standing 5 frames {standing}, walking 5 steps {walking}");
+        Assert.Equal(0, standing);
+        Assert.Equal(0, walking);
+
+        // above the walls: no piece is eligible, every flag goes back to 1 once
+        world.Player.Z = 60;
+        grid.Frame();
+        Assert.Equal(full, grid.TakeAlphaUploads());
+        Assert.Equal(1f, grid.Chunks[0].Mesh.Statics.Vertices[0].Hue0.Z);
+        grid.Frame();
+        Assert.Equal(0, grid.TakeAlphaUploads());
     }
 }

@@ -46,9 +46,17 @@ namespace ClassicUO.Renderer
         private ulong[] _visBits = new ulong[INITIAL_CAPACITY / 64];
         private ulong[] _prevVisBits = new ulong[INITIAL_CAPACITY / 64];
 
-        // Track which sprite indices had alpha modified (avoids full scan in ResetAlpha)
+        // Sprite alpha tracking. ResetAlpha defers its reset to CommitAlpha, which runs after the frame's SetVisible calls:
+        // a sprite written again with the alpha it already holds is not a change, so a standing frame (Full CoT writes the
+        // circle flag on every eligible sprite) re-uploads nothing. _alphaDirtyIndices: sprites whose alpha may differ from
+        // 1 as of the last commit; _alphaWrittenIndices: this frame's first writes (one each, _alphaWrittenBits). Both lists
+        // hold no duplicates.
         private int[] _alphaDirtyIndices = new int[16];
         private int _alphaDirtyCount;
+        private int[] _alphaWrittenIndices = new int[16];
+        private int _alphaWrittenCount;
+        private ulong[] _alphaWrittenBits = new ulong[INITIAL_CAPACITY / 64];
+        private bool _alphaResetPending;
 
         // mesh_hue_on_change: per sprite, the key (caller's hue epoch and object hue) its vertex hue was last set from; 0 =
         // unknown (built, or set without a key, like the highlight). The caller skips SetHue while the key matches.
@@ -58,7 +66,8 @@ namespace ClassicUO.Renderer
         public long HeldBytes =>
             (long)Vertices.Length * PositionNormalTextureColor4.SIZE_IN_BYTES + (long)Textures.Length * IntPtr.Size
             + _visibleIndexData.Length * sizeof(short) + _hueKeys.Length * sizeof(long)
-            + (_visBits.Length + _prevVisBits.Length) * sizeof(ulong) + _alphaDirtyIndices.Length * sizeof(int)
+            + (_visBits.Length + _prevVisBits.Length + _alphaWrittenBits.Length) * sizeof(ulong)
+            + (_alphaDirtyIndices.Length + _alphaWrittenIndices.Length) * sizeof(int)
             + VisibleRuns.Length * (IntPtr.Size + 2 * sizeof(int));
 
         /// <summary>Bytes of this layer's GPU vertex buffer ([gcs] pools line).</summary>
@@ -80,6 +89,7 @@ namespace ClassicUO.Renderer
             Array.Resize(ref Textures, newSize);
             Array.Resize(ref _hueKeys, newSize);
             Array.Resize(ref _visBits, (newSize + 63) >> 6);
+            Array.Resize(ref _alphaWrittenBits, (newSize + 63) >> 6);
         }
 
         /// <summary>
@@ -134,10 +144,13 @@ namespace ClassicUO.Renderer
             (_visibleIndexData, set.IndexData) = (set.IndexData, _visibleIndexData);
             (VertexBuffer, set.VertexBuffer) = (set.VertexBuffer, VertexBuffer);
 
+            if (_alphaWrittenBits.Length < _visBits.Length)
+                _alphaWrittenBits = new ulong[_visBits.Length];
+
             // the new arrays hold no sprites this layer knows of: the next BuildVisibleIndices rebuilds
             _visibilityDirty = true;
             _alphaDirty = false;
-            _alphaDirtyCount = 0;
+            ClearAlphaTracking();
 
             pool.Return(set);
         }
@@ -192,41 +205,114 @@ namespace ClassicUO.Renderer
             }
 
             ref var v = ref Vertices[index];
-            v.Hue0.Z = alpha;
-            v.Hue1.Z = alpha;
-            v.Hue2.Z = alpha;
-            v.Hue3.Z = alpha;
 
-            if (_alphaDirtyCount >= _alphaDirtyIndices.Length)
-                Array.Resize(ref _alphaDirtyIndices, _alphaDirtyIndices.Length * 2);
-            _alphaDirtyIndices[_alphaDirtyCount++] = index;
+            if (v.Hue0.Z != alpha || v.Hue1.Z != alpha || v.Hue2.Z != alpha || v.Hue3.Z != alpha)
+            {
+                v.Hue0.Z = alpha;
+                v.Hue1.Z = alpha;
+                v.Hue2.Z = alpha;
+                v.Hue3.Z = alpha;
+                MarkVertexDirty();
+            }
 
-            MarkVertexDirty();
+            ref ulong word = ref _alphaWrittenBits[index >> 6];
+            ulong bit = 1UL << index;
+
+            if ((word & bit) == 0)
+            {
+                word |= bit;
+                Append(ref _alphaWrittenIndices, ref _alphaWrittenCount, index);
+            }
+        }
+
+        private static void Append(ref int[] list, ref int count, int index)
+        {
+            if (count >= list.Length)
+                Array.Resize(ref list, list.Length * 2);
+            list[count++] = index;
         }
 
         /// <summary>Whether sprite <paramref name="index"/> was marked visible since the last <see cref="ResetVisibility"/>.</summary>
         public bool IsVisible(int index) => (_visBits[index >> 6] & (1UL << index)) != 0;
 
         /// <summary>
-        /// Resets vertex alphas back to fully opaque for sprites that were modified.
-        /// Only touches indices tracked by SetVisible, avoiding a full scan.
+        /// Starts a frame's alphas: every sprite SetVisible modified goes back to fully opaque unless this frame's SetVisible
+        /// writes it again. The reset is applied by <see cref="CommitAlpha"/> (or the next ResetAlpha or
+        /// <see cref="FlushAlphaChanges"/>), so the vertices hold the same values at every upload as an immediate reset.
         /// </summary>
         public void ResetAlpha()
         {
-            if (_alphaDirtyCount == 0)
+            if (_alphaResetPending)
+            {
+                CommitAlpha();
+            }
+            else
+            {
+                // writes made without a pending reset (after a commit) join the tracked sprites; they are disjoint from them
+                for (int i = 0; i < _alphaWrittenCount; i++)
+                    Append(ref _alphaDirtyIndices, ref _alphaDirtyCount, _alphaWrittenIndices[i]);
+                _alphaWrittenCount = 0;
+            }
+
+            Array.Clear(_alphaWrittenBits, 0, Math.Min(_alphaWrittenBits.Length, (Count + 63) >> 6));
+            _alphaResetPending = _alphaDirtyCount != 0;
+        }
+
+        /// <summary>
+        /// Applies the pending <see cref="ResetAlpha"/>: sprites tracked before it and not written since go to alpha 1. The
+        /// vertex buffer is marked for upload only when a value changes. Call after the frame's SetVisible calls; earlier is
+        /// also correct, but then rewritten sprites count as changes.
+        /// </summary>
+        public void CommitAlpha()
+        {
+            if (!_alphaResetPending)
                 return;
+
+            _alphaResetPending = false;
+            ulong[] bits = _alphaWrittenBits;
 
             for (int i = 0; i < _alphaDirtyCount; i++)
             {
-                ref var v = ref Vertices[_alphaDirtyIndices[i]];
-                v.Hue0.Z = 1f;
-                v.Hue1.Z = 1f;
-                v.Hue2.Z = 1f;
-                v.Hue3.Z = 1f;
+                int index = _alphaDirtyIndices[i];
+
+                if ((bits[index >> 6] & (1UL << index)) != 0)
+                    continue;
+
+                ref var v = ref Vertices[index];
+
+                if (v.Hue0.Z != 1f || v.Hue1.Z != 1f || v.Hue2.Z != 1f || v.Hue3.Z != 1f)
+                {
+                    v.Hue0.Z = 1f;
+                    v.Hue1.Z = 1f;
+                    v.Hue2.Z = 1f;
+                    v.Hue3.Z = 1f;
+                    MarkVertexDirty();
+                }
             }
 
-            _alphaDirty = true;
+            (_alphaDirtyIndices, _alphaWrittenIndices) = (_alphaWrittenIndices, _alphaDirtyIndices);
+            _alphaDirtyCount = _alphaWrittenCount;
+            _alphaWrittenCount = 0;
+        }
+
+        /// <summary>Bytes the next <see cref="FlushAlphaChanges"/> uploads, given a vertex buffer (0 when nothing changed).</summary>
+        internal int PendingAlphaBytes => _alphaDirty && Count != 0 ? Count * PositionNormalTextureColor4.SIZE_IN_BYTES : 0;
+
+        /// <summary>Tests without a device: what <see cref="FlushAlphaChanges"/> does, without the upload.</summary>
+        internal int TakeAlphaUploadForTests()
+        {
+            CommitAlpha();
+            int bytes = PendingAlphaBytes;
+            _alphaDirty = false;
+            return bytes;
+        }
+
+        private void ClearAlphaTracking()
+        {
             _alphaDirtyCount = 0;
+            _alphaWrittenCount = 0;
+            _alphaResetPending = false;
+            Array.Clear(_alphaWrittenBits);
         }
 
         /// <summary>
@@ -481,6 +567,8 @@ namespace ClassicUO.Renderer
         /// </summary>
         public unsafe void FlushAlphaChanges()
         {
+            CommitAlpha();
+
             if (!_alphaDirty || Count == 0 || VertexBuffer == null || VertexBuffer.IsDisposed)
                 return;
 
@@ -512,7 +600,7 @@ namespace ClassicUO.Renderer
             VisibleRunCount = 0;
             _visibilityDirty = true;
             _alphaDirty = false;
-            _alphaDirtyCount = 0;
+            ClearAlphaTracking();
         }
 
         /// <summary>
@@ -526,7 +614,7 @@ namespace ClassicUO.Renderer
             VisibleRunCount = 0;
             _visibilityDirty = true;
             _alphaDirty = false;
-            _alphaDirtyCount = 0;
+            ClearAlphaTracking();
 
             // Clear texture references so they can be GC'd if atlas rebuilds
             if (Textures.Length > 0)
