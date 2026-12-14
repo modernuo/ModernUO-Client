@@ -300,7 +300,7 @@ namespace ClassicUO.Game
 
             if (StepDrain.Learning && !inp.IsPlayer && (inp.X != front.X || inp.Y != front.Y))
             {
-                paced = Pace(world, mob, in row.Get<StepsComponent>(), in front, inp.Mounted, ticks);
+                paced = Pace(world, mob, in row.Get<StepsComponent>(), in front, inp.Mounted, ticks, frameDelay);
 
                 // step_pace_slow: a cut stretched step has a new start (WorldWriter.RetimeStretchedStep)
                 inp.LastStepTime = EcsRead.Get<StepsComponent>(e).LastStepTime;
@@ -365,7 +365,7 @@ namespace ClassicUO.Game
 
         // step_drain: the front step's duration, fixed the first time it runs (through the funnel; with the switch off only
         // the checker computes it, every frame, and nothing is written)
-        private static int Pace(World world, Mobile mob, in StepsComponent s, in StepEntry front, bool mounted, uint ticks)
+        private static int Pace(World world, Mobile mob, in StepsComponent s, in StepEntry front, bool mounted, uint ticks, int frameDelay)
         {
             if (s.FrontDuration != 0)
             {
@@ -382,6 +382,14 @@ namespace ClassicUO.Game
 
                 if (cut == StretchCut.None)
                 {
+                    if (StepDrain.On && StepDrain.CutBacklog(in s, front.Run, mounted, ticks, frameDelay, out d, out start))
+                    {
+                        StepDrain.BacklogCut++;
+                        world.Writer.RetimeStretchedStep(mob, (ushort)d, start);
+
+                        return d;
+                    }
+
                     return s.FrontDuration;
                 }
 

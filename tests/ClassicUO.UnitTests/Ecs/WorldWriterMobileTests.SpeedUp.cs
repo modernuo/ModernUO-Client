@@ -99,6 +99,35 @@ namespace ClassicUO.UnitTests.Ecs
             on.Steps.Where(s => !s.Drained).Should().OnlyContain(s => s.Duration >= MovementSpeed.STEP_DELAY_WALK);
         }
 
+        // 40 table-paced moves east; the connection stalls `stall` ms after move 10, and the moves due meanwhile arrive at its
+        // end, 25-60 ms apart (`held` of them)
+        private static List<DrainPacket> StallPath(int table, int stall, int seed, bool run, out int held)
+        {
+            var rnd = new Random(seed);
+            var times = new List<uint>();
+            uint start = NOW + 1000;
+            uint release = start + 10 * (uint)table + (uint)stall;
+            uint prev = 0;
+            held = 0;
+
+            for (int k = 0; k < 40; k++)
+            {
+                uint a = start + (uint)(k * table);
+
+                if (k > 10 && a < release)
+                {
+                    a = Math.Max(release, prev + (uint)rnd.Next(25, 61));
+                    held++;
+                }
+
+                a = Math.Max(a, prev);
+                times.Add(a);
+                prev = a;
+            }
+
+            return ArrivalPath(times.Select(t => (t, run)));
+        }
+
         // a table-paced mobile whose connection stalls, the held moves then arriving 25-60 ms apart: under RESET_GAP_MS (the
         // stall's own sample starts the held run; a running or mounted mobile holds 3-9 moves) or over it (the samples
         // restart, then 4+ held moves): no fast pace, and every undrained step keeps the table
@@ -118,44 +147,47 @@ namespace ClassicUO.UnitTests.Ecs
 
             for (int seed = 1; seed <= 3; seed++)
             {
-                var rnd = new Random(seed);
-                var times = new List<uint>();
-                uint start = NOW + 1000;
-                uint release = start + 10 * (uint)table + (uint)stall;
-                uint prev = 0;
-                int held = 0;
-
-                for (int k = 0; k < 40; k++)
-                {
-                    uint a = start + (uint)(k * table);
-
-                    if (k > 10 && a < release)
-                    {
-                        a = Math.Max(release, prev + (uint)rnd.Next(25, 61));
-                        held++;
-                    }
-
-                    a = Math.Max(a, prev);
-                    times.Add(a);
-                    prev = a;
-                }
-
-                List<DrainPacket> path = ArrivalPath(times.Select(t => (t, run)));
+                List<DrainPacket> path = StallPath(table, stall, seed, run, out int held);
                 DrainResult off = Drain(false, mounted, path, $"stall {stall} run {run} mounted {mounted} seed {seed} held {held}");
                 DrainResult r = Drain(true, mounted, path, $"stall {stall} run {run} mounted {mounted} seed {seed} held {held}");
 
                 r.Paces.Should().OnlyContain(p => p.Fast == 0);
-                // with no fast pace the steps are the Cadence-only rule's; that rule drains a long held run slower than the
-                // switch-off guess and can overflow the step queue once (MAX_STEP_COUNT) where off does not
-                _output.WriteLine($"  rejected: step_drain on {r.Rejected}, off {off.Rejected}");
-                r.Rejected.Should().BeLessOrEqualTo(off.Rejected + 1);
+                // a backlog drains at half the pace and a near-full queue ends its front step at once (StepDrain.CutBacklog)
+                r.Rejected.Should().BeLessOrEqualTo(off.Rejected);
 
-                if (held < 4)
+                // the held run's samples are dropped once the pace returns (StepCadence.Held): outside the run no falsely fast pace
+                r.Paces.Where(p => p.Held <= 1).Should().OnlyContain(p => p.Cadence == 0 || p.Cadence * 100 >= table * StepDrain.SNAP_PCT);
+            }
+        }
+
+        // every mode, stalls from 300 ms to 2050 ms, three seeds: step_drain on never resets a mobile for a full step queue
+        // more often than off, case by case
+        [Fact]
+        public void StepDrain_Stall_Sweep_Never_Rejects_More_Than_Off()
+        {
+            int on = 0, off = 0, cases = 0, better = 0;
+
+            foreach (var (run, mounted) in new[] { (false, false), (true, false), (false, true), (true, true) })
+            {
+                foreach (int stall in new[] { 300, 500, 700, 900, 990, 1200, 1650, 2050 })
                 {
-                    // a longer held run fools Cadence itself (all eight samples short): before this change, not changed by it
-                    r.Steps.Where(s => !s.Drained).Should().OnlyContain(s => s.Duration >= table - 2);
+                    for (int seed = 1; seed <= 3; seed++)
+                    {
+                        int table = MovementSpeed.TimeToCompleteMovement(run, mounted);
+                        List<DrainPacket> path = StallPath(table, stall, seed, run, out int held);
+                        DrainResult f = Drain(false, mounted, path, "off");
+                        DrainResult n = Drain(true, mounted, path, "on");
+
+                        n.Rejected.Should().BeLessOrEqualTo(f.Rejected, "run {0} mounted {1} stall {2} seed {3} ({4} held)", run, mounted, stall, seed, held);
+                        cases++;
+                        on += n.Rejected;
+                        off += f.Rejected;
+                        better += n.Rejected < f.Rejected ? 1 : 0;
+                    }
                 }
             }
+
+            _output.WriteLine($"{cases} stalls: full-queue resets step_drain on {on}, off {off}; fewer than off in {better}");
         }
 
         // table-paced walkers (on foot, running, mounted, mounted running) with arrival jitter at the fast path's bound

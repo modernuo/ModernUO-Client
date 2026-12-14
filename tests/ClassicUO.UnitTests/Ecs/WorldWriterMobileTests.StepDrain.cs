@@ -37,10 +37,10 @@ namespace ClassicUO.UnitTests.Ecs
             public readonly List<(int Duration, bool Drained, bool Run, bool Mounted)> Steps = new List<(int, bool, bool, bool)>();
             public readonly List<uint> Arrivals = new List<uint>();
             public readonly List<uint> Completions = new List<uint>();
-            // at each move's arrival: the moves not yet rendered, and the learned pace, steady pace and speed-up fast pace
-            // (for the move's mode) after it
+            // at each move's arrival: the moves not yet rendered, and the learned pace, steady pace, speed-up fast pace (for the
+            // move's mode) and held-run state (StepCadence.Held) after it
             public readonly List<int> Lags = new List<int>();
-            public readonly List<(int Cadence, int Steady, int Fast)> Paces = new List<(int, int, int)>();
+            public readonly List<(int Cadence, int Steady, int Fast, int Held)> Paces = new List<(int, int, int, int)>();
             public int Rejected, MaxQueueBefore, LagAtLastArrival;
             // durations fixed from the speed-up fast path (StepDrain.FastUsed; a shared counter: only "more than 0" is exact)
             public int FastSteps;
@@ -154,7 +154,7 @@ namespace ClassicUO.UnitTests.Ecs
                         r.Arrivals.Add(q.Time);
                         r.Lags.Add(movesSent - r.Completions.Count);
                         r.Paces.Add((StepDrain.Cadence(m.StepCadence), StepDrain.SlowPace(m.StepCadence),
-                                     StepDrain.FastPace(m.StepCadence, MovementSpeed.TimeToCompleteMovement(q.Run, StepSystem.Mounted(m)))));
+                                     StepDrain.FastPace(m.StepCadence, MovementSpeed.TimeToCompleteMovement(q.Run, StepSystem.Mounted(m))), m.StepCadence.Held));
 
                         if (r.Arrivals.Count == 1 && m.Steps.Count > 0)
                         {

@@ -165,7 +165,7 @@ namespace ClassicUO.UnitTests.Game
         public void A_Stall_And_Its_Held_Moves_Never_Take_The_Fast_Path(bool run, bool mounted)
         {
             int table = MovementSpeed.TimeToCompleteMovement(run, mounted);
-            int cadenceFast = 0, held4 = 0;
+            int cadenceFast = 0, cadenceFastInRun = 0, held4 = 0;
 
             foreach (int stall in new[] { 300, 500, 700, 900, 990, 1200, 1650, 1850, 2050 })
             {
@@ -195,7 +195,14 @@ namespace ClassicUO.UnitTests.Game
 
                             if (StepDrain.Cadence(in c) is int p && p > 0 && p * 100 < table * StepDrain.SNAP_PCT)
                             {
-                                cadenceFast++;
+                                if (c.Held > 1)
+                                {
+                                    cadenceFastInRun++;
+                                }
+                                else
+                                {
+                                    cadenceFast++;
+                                }
                             }
                         }
 
@@ -208,8 +215,65 @@ namespace ClassicUO.UnitTests.Game
             }
 
             held4.Should().BeGreaterThan(0, "some stalls hold four or more moves");
-            // Cadence alone (before the fast path) is fooled by a long held run in places: reported, not changed here
-            _output.WriteLine($"run {run} mounted {mounted}: stalls holding 4+ moves {held4}; arrivals where Cadence was below the snap pace {cadenceFast}");
+            _output.WriteLine($"run {run} mounted {mounted}: stalls holding 4+ moves {held4}; arrivals where Cadence was below the snap pace: " +
+                              $"outside a held run {cadenceFast}, inside one {cadenceFastInRun}");
+            // Cadence is never fooled once the held run has closed
+            cadenceFast.Should().Be(0);
+        }
+
+        // arrivals at the given gaps after a first move, in one mode
+        private static StepCadence Arrive(bool run, bool mounted, params int[] gaps)
+        {
+            StepCadence c = default;
+            uint t = 1000;
+            StepDrain.NoteArrival(ref c, t, true, run, mounted);
+
+            foreach (int g in gaps)
+            {
+                t += (uint)g;
+                StepDrain.NoteArrival(ref c, t, true, run, mounted);
+            }
+
+            return c;
+        }
+
+        [Fact]
+        public void A_Held_Run_After_A_Stall_Is_Dropped_When_The_Pace_Returns()
+        {
+            // running (table 200): eight samples at 200, a 900 ms stall (over FAST_LEAD_PCT), four held moves 40 ms apart
+            StepCadence c = Arrive(true, false, 200, 200, 200, 200, 200, 200, 200, 200, 900, 40, 40, 40, 40);
+            c.Held.Should().Be(5, "four short samples since the stall");
+            // the newest sample at the pace closes the run: its four samples go, the pace is the one before the stall
+            c = Arrive(true, false, 200, 200, 200, 200, 200, 200, 200, 200, 900, 40, 40, 40, 40, 200);
+            c.Held.Should().Be(0);
+            c.Count.Should().Be(StepCadence.SAMPLES - 4 + 1);
+            StepDrain.Cadence(in c).Should().BeGreaterOrEqualTo(200);
+
+            // a run longer than the ring empties it
+            c = Arrive(true, true, 100, 100, 100, 100, 100, 100, 900, 40, 40, 40, 40, 40, 40, 40, 40, 40, 100);
+            c.Count.Should().Be(1);
+            StepDrain.Cadence(in c).Should().Be(0);
+        }
+
+        [Fact]
+        public void A_Pause_Arms_The_Held_Run_But_A_Real_Charge_Still_Learns()
+        {
+            StepCadence c = Arrive(false, false, 650, 650, 650);
+            StepDrain.NoteArrival(ref c, c.LastMove + 1500, true, false, false);
+            c.Held.Should().Be(1, "a pause is a stall");
+
+            // a charge at 200 ms after the pause: learned from the fifth sample on, as before
+            for (int k = 0; k < 5; k++)
+            {
+                StepDrain.NoteArrival(ref c, c.LastMove + 200, true, false, false);
+            }
+
+            StepDrain.Cadence(in c).Should().Be(200);
+
+            // a new run/mount mode is no stall
+            c = Arrive(false, false, 400, 400);
+            StepDrain.NoteArrival(ref c, c.LastMove + 200, true, true, false);
+            c.Held.Should().Be(0);
         }
 
         [Fact]
@@ -259,9 +323,11 @@ namespace ClassicUO.UnitTests.Game
         [InlineData(100, 75, 0, 0, 100, false)]
         [InlineData(100, 65, 0, 0, 65, false)]
         [InlineData(200, 120, 0, 0, 120, false)]
-        // a move behind the front: drained to 3/4
+        // a move behind the front: drained to 3/4; a backlog (BACKLOG_MOVES): to half
         [InlineData(100, 0, 1, 0, 75, true)]
-        [InlineData(400, 200, 2, 50, 150, true)]
+        [InlineData(400, 200, 1, 50, 150, true)]
+        [InlineData(400, 200, 2, 50, 100, true)]
+        [InlineData(400, 0, 3, 0, 200, true)]
         // never below 50 ms
         [InlineData(200, 30, 0, 0, 50, false)]
         [InlineData(200, 60, 1, 0, 50, true)]
