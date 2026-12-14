@@ -276,7 +276,7 @@ namespace ClassicUO.UnitTests.Ecs
                                   $"max frame advance {on.MaxFrameAdvance:F2} px, table walker {table.MaxFrameAdvance:F2} px");
 
                 on.Steps.Should().Contain(s => s.Duration > MovementSpeed.STEP_DELAY_WALK, "the walk is stretched");
-                cuts.Should().BeLessOrEqualTo(1);
+                cuts.Should().Be(0);
                 on.MaxFrameAdvance.Should().BeLessOrEqualTo(table.MaxFrameAdvance + 0.01f);
             }
             finally

@@ -240,8 +240,6 @@ namespace ClassicUO.UnitTests.Game
         [InlineData(800, 1400, 400, 200, 1300u)]
         // 50 ms in, a burst (no sample): the switch-off duration (the drained table, 300 ms) bounds the end: 250 ms more
         [InlineData(800, 1050, 0, 266, 1034u)]
-        // 600 ms into a 650 ms step, the move after 450 ms (200 ms short): 50 ms left, all of it; nothing changes
-        [InlineData(650, 1600, 450, 650, 1000u)]
         public void A_Stretched_Step_With_An_Early_Move_Catches_Up_Without_A_Jump(int duration, uint at, int newest, int expected, uint expectedStart)
         {
             ClassicUO.Ecs.Steps s = Front((ushort)duration, true, true, 1000, at, newest);
@@ -251,6 +249,40 @@ namespace ClassicUO.UnitTests.Game
 
             // the walked share is unchanged, the end is now + finish
             ((double)(at - start) / d).Should().BeApproximately((double)(at - 1000) / duration, 0.01);
+        }
+
+        // nothing to shorten: at the step's end or past it; not a cut and not jitter, judged again next frame
+        [Theory]
+        [InlineData(1650u)]
+        [InlineData(1700u)]
+        public void A_Stretched_Step_With_Nothing_Left_To_Shorten_Is_Not_Judged(uint at)
+        {
+            ClassicUO.Ecs.Steps s = Front(650, true, true, 1000, at, 450);
+            StepDrain.CutStretched(in s, false, false, at, out int d, out uint start).Should().Be(StretchCut.None);
+            d.Should().Be(650);
+            start.Should().Be(1000u);
+        }
+
+        // the catch-up is a speed: a long stretched step cut just past (switch-off end - the old fixed 100 / 25 ms) walks
+        // the rest at no more than twice the table speed, on foot (table 400) and mounted running (table 100)
+        [Theory]
+        [InlineData(false, false, 1000, 210)]
+        [InlineData(false, false, 1000, 260)]
+        [InlineData(true, true, 400, 51)]
+        [InlineData(true, true, 1000, 60)]
+        public void A_Cut_Stretched_Step_Walks_The_Rest_At_Most_Twice_The_Table_Speed(bool run, bool mounted, int duration, int elapsed)
+        {
+            int table = MovementSpeed.TimeToCompleteMovement(run, mounted);
+            uint at = 1000 + (uint)elapsed;
+            ClassicUO.Ecs.Steps s = Front((ushort)duration, true, true, 1000, at, 0);
+            s.Cadence.Mode = StepDrain.Mode(run, mounted);
+            StepDrain.CutStretched(in s, run, mounted, at, out int d, out uint start).Should().Be(StretchCut.Cut);
+
+            int finish = (int)(start + d - at);
+            double share = (duration - elapsed) / (double)duration;
+            double perFrame = share / finish * 16, tablePerFrame = 16.0 / table;
+            perFrame.Should().BeLessOrEqualTo(tablePerFrame * StepDrain.CATCHUP_SPEED + 1e-9);
+            ((double)(at - start) / d).Should().BeApproximately((double)elapsed / duration, 0.01, "the walked share is kept");
         }
 
         [Theory]

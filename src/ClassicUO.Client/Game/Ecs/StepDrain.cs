@@ -382,14 +382,15 @@ namespace ClassicUO.Game
             int elapsed = Math.Clamp((int)(ticks - s.LastStepTime), 0, s.FrontDuration);
             int remaining = s.FrontDuration - elapsed;
 
-            if (remaining == 0)
+            int off = Duration(in s, run, mounted, ticks, false, out _);
+            int finish = Math.Min(remaining, Math.Max(off - elapsed, CatchUp(MovementSpeed.TimeToCompleteMovement(run, mounted), remaining, s.FrontDuration)));
+
+            if (finish == remaining)
             {
-                // the step ends in this frame anyway
-                return StretchCut.JitterSkip;
+                // nothing to shorten (the step ends now, or no sooner than it would): judged again next frame
+                return StretchCut.None;
             }
 
-            int off = Duration(in s, run, mounted, ticks, false, out _);
-            int finish = Math.Min(remaining, Math.Max(off - elapsed, CatchUp(run, mounted)));
             duration = Math.Max(1, (int)((long)finish * s.FrontDuration / remaining));
             start = ticks + (uint)finish - (uint)duration;
 
@@ -397,12 +398,17 @@ namespace ClassicUO.Game
         }
 
         /// <summary>
-        /// step_pace_slow: the time a cut stretched step takes for the rest of its tile, at most: the share of the table a
-        /// drain takes off a step ((100 - <see cref="DRAIN_PCT"/>) %: 100 ms walking, 50 ms running). Half a tile left at the
-        /// cut (the common speed-up case) is then walked at twice the table speed, a run's pace for a walker: quick but
-        /// visible, about 8 % of a tile per 60 Hz frame against a walk's 4 %; never a jump.
+        /// step_pace_slow: the shortest time a cut stretched step may take for the rest of its tile: that share of the tile
+        /// (<paramref name="remaining"/> of <paramref name="duration"/> ms) at <see cref="CATCHUP_SPEED"/> times the table
+        /// speed (<paramref name="table"/> ms a tile), rounded up. A speed, not a time, so a long stretched step or a mounted
+        /// run never snaps: at most twice a table walker's distance per frame (8 % of a tile per 60 Hz frame walking, a run's
+        /// pace). Half a tile left of an 800 ms step on foot: 100 ms.
         /// </summary>
-        public static int CatchUp(bool run, bool mounted) => MovementSpeed.TimeToCompleteMovement(run, mounted) * (100 - DRAIN_PCT) / 100;
+        public static int CatchUp(int table, int remaining, int duration) =>
+            duration <= 0 ? 0 : (int)(((long)remaining * table + (long)CATCHUP_SPEED * duration - 1) / ((long)CATCHUP_SPEED * duration));
+
+        // step_pace_slow: a cut stretched step walks the rest of its tile at most this many times the table speed
+        public const int CATCHUP_SPEED = 2;
 
         /// <summary>
         /// step_pace_slow: the walk frame delay for a step that lasts <paramref name="duration"/> ms where the table is
