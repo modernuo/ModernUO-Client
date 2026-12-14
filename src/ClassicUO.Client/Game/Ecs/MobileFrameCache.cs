@@ -100,7 +100,8 @@ namespace ClassicUO.Game
         // and it activates it right after, so selecting the look reads what a copy taken at activation would hold
         private bool _posePickLegacy;
         private ref PosePickLook PresentedPick => ref (_posePickLegacy ? ref LegacyPosePick : ref EmitPosePick);
-        public DynamicSprite[] PosePickRecords => PresentedPick.Records ?? Array.Empty<DynamicSprite>();
+        // an invalid look (never stored, or Reset) shows no records, not the rented array it keeps for the next store
+        public DynamicSprite[] PosePickRecords => PresentedPick.Valid ? PresentedPick.Records ?? Array.Empty<DynamicSprite>() : Array.Empty<DynamicSprite>();
         public object PosePickOwner => PresentedPick.Owner;
         public int PosePickCount => PresentedPick.Count;
         public bool PosePickValid => PresentedPick.Valid;
