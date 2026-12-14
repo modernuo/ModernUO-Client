@@ -27,12 +27,11 @@ internal sealed partial class ReplaySemanticState : IDisposable, IReplayIdentity
     private ReplayInputDigest _sourceDigest;
     private readonly ReplayCanonicalBuffer _bytes = new();
     private readonly HashSet<GameObject> _seen = new(Capacity, ReferenceEqualityComparer.Instance);
-    private readonly Dictionary<GameEffect, uint> _effectOrdinals = new(Capacity, ReferenceEqualityComparer.Instance);
+    private readonly ReplayEffectOrdinals _effects = new(Capacity);
     private readonly uint[] _keys = new uint[Capacity];
     private readonly IReadOnlyList<ReplayMapBlock> _footprint;
     private readonly string[] _journalKeys = new string[Capacity];
     private readonly Comparison<string> _compareJournalNames = StringComparer.Ordinal.Compare;
-    private uint _nextEffect;
     private World World => _session.World;
     private ReplayMapSchedule Maps => _session.Maps;
     private ReplayClientActions Actions => _session.Actions;
@@ -149,9 +148,7 @@ internal sealed partial class ReplaySemanticState : IDisposable, IReplayIdentity
         for (var effect = World.Effects.Items; effect != null; effect = effect.Next)
         {
             ReplayAdmission.Require(++count <= Capacity, "effect list overflow/cycle");
-            if (_effectOrdinals.ContainsKey(effect)) continue;
-            ReplayAdmission.Require(_effectOrdinals.Count < Capacity, "effect identity capacity");
-            _effectOrdinals.Add(effect, checked(++_nextEffect));
+            _effects.Observe(effect);
         }
     }
 
@@ -223,8 +220,7 @@ internal sealed partial class ReplaySemanticState : IDisposable, IReplayIdentity
             return new(entity is Mobile ? ReplayObjectKind.Mobile : ReplayObjectKind.Item, entity.Serial, Actions.GenerationOf(entity), facet, 0, 0, 0, 0, 0);
         if (obj is GameEffect effect)
         {
-            ReplayAdmission.Require(_effectOrdinals.TryGetValue(effect, out uint ordinal), "unregistered effect identity");
-            return new(ReplayObjectKind.Effect, 0, 0, facet, 0, 0, 0, 0, ordinal);
+            return new(ReplayObjectKind.Effect, 0, 0, facet, 0, 0, 0, 0, _effects.Resolve(effect));
         }
         uint bx = (uint)obj.X / 8, by = (uint)obj.Y / 8;
         if (obj is Multi multi)
@@ -318,7 +314,7 @@ internal sealed partial class ReplaySemanticState : IDisposable, IReplayIdentity
         PacketHandlers.Handler.WriteReplayState(_bytes, _keys);
         World.Map.WriteReplayState(_bytes, this, _keys);
         _bytes.Value(World.TextOwners.Count); foreach (var owner in World.TextOwners) { _bytes.Value(owner.Serial); _bytes.Value(Actions.GenerationOf(owner)); }
-        _bytes.Value(_nextEffect);
+        _bytes.Value(_effects.Next);
         WriteExtendedModels();
         _session.WriteHostState(_bytes);
     }
@@ -403,6 +399,6 @@ internal sealed partial class ReplaySemanticState : IDisposable, IReplayIdentity
     [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_sum")] private static extern ref double AverageSum(AverageOverTime average);
     [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_values")] private static extern ref Queue<(uint Timestamp, double Value)> AverageValues(AverageOverTime average);
 
-    public void Dispose() { _writer.Dispose(); _sourceWriter?.Dispose(); _seen.Clear(); _effectOrdinals.Clear(); _bytes.Actions = null; }
+    public void Dispose() { _writer.Dispose(); _sourceWriter?.Dispose(); _seen.Clear(); _effects.Clear(); _bytes.Actions = null; }
 }
 #endif

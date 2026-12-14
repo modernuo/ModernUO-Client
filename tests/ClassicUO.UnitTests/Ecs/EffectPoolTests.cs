@@ -409,5 +409,54 @@ namespace ClassicUO.UnitTests.Ecs
             // fills every kind's quarantine (the explosion-less kinds each retire one per round)
             AllocationAssert.Zero(One, setup: () => { for (int i = 0; i < 4; i++) One(); });
         }
+
+#if CUO_DEVTOOLS
+        // the replay digest names an effect by its ordinal: a pooled run and an unpooled run must hand out the same ones
+        private static (List<uint> Ordinals, uint Next) ReplayOrdinals(bool pooled)
+        {
+            World w = Build();
+            EffectPool.OverrideForTests = pooled;
+            var ordinals = new ClassicUO.Replay.ReplayEffectOrdinals(1024);
+            var seen = new List<uint>();
+
+            void Observe()
+            {
+                foreach (GameEffect f in Live(w))
+                {
+                    ordinals.Observe(f);
+                    seen.Add(ordinals.Resolve(f));
+                }
+            }
+
+            for (int round = 0; round < 3; round++)
+            {
+                for (int i = 0; i < s_types.Length; i++)
+                {
+                    Create(w, s_types[i], SRC, TRG, (ushort)(0x36D4 + i), 0, 1000 + i);
+                }
+
+                Observe();
+                w.Effects.Clear();
+                Time.Ticks += EffectPool.QuarantineMs + 1;
+            }
+
+            if (pooled)
+            {
+                w.Effects.PoolIfCreated.Reused.Should().BeGreaterThan(0, "the scenario must reuse objects");
+            }
+
+            return (seen, ordinals.Next);
+        }
+
+        [Fact]
+        public void The_Replay_Effect_Ordinals_Are_The_Same_With_The_Pool_On_And_Off()
+        {
+            var off = ReplayOrdinals(false);
+            var on = ReplayOrdinals(true);
+
+            on.Ordinals.Should().Equal(off.Ordinals);
+            on.Next.Should().Be(off.Next);
+        }
+#endif
     }
 }

@@ -19,7 +19,7 @@ namespace ClassicUO.Game
     /// every instance field; a reflection unit test fails when one is left out) and bumps <see cref="GameObject.Incarnation"/>.
     ///
     /// Each kind keeps at most <see cref="MaxPerKind"/> effects (the rest are left to the collector): four kinds at about 400 B
-    /// per effect is about 0.4 MB when all are full. The switch, the pool and the checker are per
+    /// per effect is about 0.4 MB when all are full. The pool is per
     /// <see cref="Managers.EffectManager"/>, so a new world starts empty.
     /// </summary>
     internal sealed class EffectPool
@@ -37,7 +37,7 @@ namespace ClassicUO.Game
 
         private readonly Queue<Entry>[] _queues = new Queue<Entry>[Kinds];
 
-        /// <summary>Session counts (the tests and the checker's summary): retired, handed out again, left out (kind full).</summary>
+        /// <summary>Session counts (the tests): retired, handed out again, left out (kind full).</summary>
         public long Retired, Reused, Overflow;
 
 #if CUO_DEVTOOLS
@@ -53,18 +53,20 @@ namespace ClassicUO.Game
 #endif
 
         /// <summary>Tests: the switch (null: the setting).</summary>
-        internal static bool? OverrideForTests;
+        [ThreadStatic] internal static bool? OverrideForTests;
 
         public static bool Enabled => OverrideForTests ?? _env ?? Settings.GlobalSettings?.EffectPool == true;
 
         public int Count(int kind) => _queues[kind]?.Count ?? 0;
 
+        /// <summary>The kind's queue index, -1 for a subclass the pool does not know (never retired).</summary>
         public static int KindOf(GameEffect effect) => effect switch
         {
             MovingEffect => Moving,
             DragEffect => Drag,
             LightningEffect => Lightning,
-            _ => Fixed
+            FixedEffect => Fixed,
+            _ => -1
         };
 
         /// <summary>A destroyed effect goes into its kind's quarantine (a full kind leaves it to the collector).</summary>
@@ -75,7 +77,14 @@ namespace ClassicUO.Game
                 return;
             }
 
-            Queue<Entry> q = _queues[KindOf(effect)] ??= new Queue<Entry>(MaxPerKind);
+            int kind = KindOf(effect);
+
+            if (kind < 0)
+            {
+                return;
+            }
+
+            Queue<Entry> q = _queues[kind] ??= new Queue<Entry>(MaxPerKind);
 
             if (q.Count >= MaxPerKind)
             {
