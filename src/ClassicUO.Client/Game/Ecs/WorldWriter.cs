@@ -1391,6 +1391,29 @@ namespace ClassicUO.Game
             Direction dir0 = created ? direction & Direction.Up : mobile.Direction;
 
             bool player = _world.Player != null && serial == _world.Player.Serial;
+
+            // mobile_reentry_step: a mobile that left lately and returns one tile away starts where it was and walks in
+            bool returned = false;
+            ReentryCache.Entry back = default;
+
+            if (created && !player && ReentryStep.Learning
+                && _world.Reentry.TryTake(serial, (ushort)(bodyGraphic & 0x3FFF), Time.Ticks, out back))
+            {
+                returned = ReentryStep.On;
+
+#if CUO_DEVTOOLS
+                MovementDiagnostics.ReentryStepCheck.Returned(serial, in back, x, y, Time.Ticks);
+#endif
+
+                if (returned && ReentryStep.Distance(in back, x, y) == 1)
+                {
+                    x0 = back.X;
+                    y0 = back.Y;
+                    z0 = back.Z;
+                    dir0 = (Direction)back.Direction & Direction.Up;
+                }
+            }
+
             Direction cleanedDir = direction & Direction.Up;
             bool isRun = (direction & Direction.Running) != 0;
             bool reset = false;
@@ -1419,6 +1442,10 @@ namespace ClassicUO.Game
                     mobile.PlanStep(x, y, z, cleanedDir, isRun, endX, endY, endZ, endDir, out step);
                     reset = !step.Accepted;
                     moved = endX != x || endY != y;
+
+#if CUO_DEVTOOLS
+                    MovementDiagnostics.StepPaceSlowCheck.Planned(!created && moved && step.Changes && step.StartsWalk, step.SetsAnimation, (int)(Time.Ticks - mobile.LastStepTime), Time.Ticks);
+#endif
                 }
             }
 
@@ -1450,6 +1477,16 @@ namespace ClassicUO.Game
                         && _world.IdleCadence.TryRestore(serial, v.Graphic, Time.Ticks, out long idleDue))
                     {
                         e.GetComponent<ClassicUO.Ecs.AnimationTimer>().IdleDue = idleDue;
+                    }
+
+                    if (returned)
+                    {
+                        // the time out of range is no pause: the samples resume from this arrival (it adds none, a burst)
+                        ClassicUO.Ecs.StepCadence cadence = back.Cadence;
+                        cadence.LastMove = Time.Ticks;
+                        cadence.Anchor = Time.Ticks;
+                        cadence.TurnSinceMove = false;
+                        mobile.RestoreStepCadence(in cadence);
                     }
 
                     if (body)
@@ -1950,9 +1987,34 @@ namespace ClassicUO.Game
                 }
 #endif
 
+                SaveReentry(mobile);
                 SaveIdleCadence(mobile);
                 _world.RemoveMobile(serial, true);
             }
+        }
+
+        // mobile_reentry_step: a mobile that is removed or leaves range at the edge of range remembers its end position
+        // (ReentryCache), the tile the server last put it on, for a return one tile away
+        private void SaveReentry(Mobile mobile)
+        {
+            if (!ReentryStep.Learning || ReferenceEquals(mobile, _world.Player))
+            {
+                return;
+            }
+
+            mobile.GetEndPosition(out int x, out int y, out sbyte z, out Direction dir);
+            int distance = Math.Max(Math.Abs(x - _world.RangeSize.X), Math.Abs(y - _world.RangeSize.Y));
+
+            if (distance < ReentryStep.EdgeDistance(_world.ClientViewRange))
+            {
+                return;
+            }
+
+            _world.Reentry.Save(mobile.Serial, mobile.Graphic, x, y, z, (byte)dir, mobile.StepCadence, Time.Ticks);
+
+#if CUO_DEVTOOLS
+            MovementDiagnostics.ReentryStepCheck.Removed(mobile.Serial, x, y, distance, Time.Ticks);
+#endif
         }
 
         // idle_on_spawn off: a mobile that is removed or leaves range keeps its idle cadence (IdleCadenceCache); never written while in view
@@ -2005,6 +2067,7 @@ namespace ClassicUO.Game
                 }
 #endif
 
+                SaveReentry(mobile);
                 SaveIdleCadence(mobile);
                 _world.RemoveMobile(mobile.Serial);
             }
@@ -2563,7 +2626,7 @@ namespace ClassicUO.Game
         /// step_drain: fixes the front step's duration (StepDrain) the first time the step system runs it; the queue's
         /// removal of the step clears it. Admission as <see cref="InterpolateStep"/>.
         /// </summary>
-        public void FixStepDuration(Mobile mobile, ushort duration)
+        public void FixStepDuration(Mobile mobile, ushort duration, bool stretched = false)
         {
             if (!PerFrameStepAdmitted(mobile, nameof(FixStepDuration)))
             {
@@ -2572,7 +2635,25 @@ namespace ClassicUO.Game
 
             using (Open(mobile, null))
             {
-                mobile.SetFrontDuration(duration);
+                mobile.SetFrontDuration(duration, stretched);
+            }
+        }
+
+        /// <summary>
+        /// step_pace_slow: a stretched front step judged after a move queued behind it (StepDrain.CutStretched): its new
+        /// duration and start (both unchanged for jitter), no longer stretched, so it is judged once.
+        /// </summary>
+        public void RetimeStretchedStep(Mobile mobile, ushort duration, uint start)
+        {
+            if (!PerFrameStepAdmitted(mobile, nameof(RetimeStretchedStep)))
+            {
+                return;
+            }
+
+            using (Open(mobile, null))
+            {
+                mobile.SetFrontDuration(duration, false);
+                mobile.SetLastStepTime(start);
             }
         }
 
@@ -3668,6 +3749,7 @@ namespace ClassicUO.Game
             }
 
             _world.IdleCadence.Clear();
+            _world.Reentry.Clear();
 
             _placements.Clear();
 
@@ -3791,6 +3873,7 @@ namespace ClassicUO.Game
             }
 
             _world.IdleCadence.Clear();
+            _world.Reentry.Clear();
 
             using (Open(null, null))
             {
@@ -3820,6 +3903,7 @@ namespace ClassicUO.Game
             }
 
             _world.IdleCadence.Clear();
+            _world.Reentry.Clear();
 
             _placements.Clear();
 

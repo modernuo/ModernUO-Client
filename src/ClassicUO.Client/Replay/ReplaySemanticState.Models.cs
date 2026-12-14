@@ -37,6 +37,7 @@ internal sealed partial class ReplaySemanticState
         foreach (var boat in boats) { _bytes.Value(boat.Key); ReplayComponentCodec.Write(_bytes, boat.Value); }
         WriteSerialList(BoatDue(World.BoatMovingManager.Steps)); WriteSerialList(BoatGone(World.BoatMovingManager.Steps));
         World.IdleCadence.WriteReplayState(_bytes);
+        World.Reentry.WriteReplayState(_bytes);
         WriteWorldText(World.WorldTextManager);
     }
 

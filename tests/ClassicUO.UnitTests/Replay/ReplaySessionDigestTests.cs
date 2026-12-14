@@ -178,6 +178,7 @@ public sealed partial class ReplaySessionTests
     [InlineData("target-buffer")]
     [InlineData("boat-order")]
     [InlineData("idle-history")]
+    [InlineData("reentry-history")]
     [InlineData("spell-icons")]
     [InlineData("world-text")]
     [InlineData("parked-order")]
@@ -205,6 +206,7 @@ public sealed partial class ReplaySessionTests
             case "target-buffer": ((byte[])typeof(ClassicUO.Game.Managers.TargetManager).GetField("_lastDataBuffer", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(session.World.TargetManager))[7] = 17; break;
             case "boat-order": session.World.BoatMovingManager.Steps.Track(0x40000200); break;
             case "idle-history": session.World.IdleCadence.Save(0x200, 0x190, 12345, Time.Ticks); break;
+            case "reentry-history": session.World.Reentry.Save(0x200, 0x190, 100, 120, 0, 0, default, Time.Ticks); break;
             case "spell-icons": session.World.ActiveSpellIcons.Add(7); break;
             case "world-text": session.World.WorldTextManager.AddMessage(new TextObject(session.World) { Time = 12345, Hue = 7, Owner = session.World.Player }); break;
             case "parked-order":

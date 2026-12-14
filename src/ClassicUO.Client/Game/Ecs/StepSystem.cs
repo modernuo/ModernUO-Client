@@ -301,6 +301,9 @@ namespace ClassicUO.Game
             if (StepDrain.Learning && !inp.IsPlayer && (inp.X != front.X || inp.Y != front.Y))
             {
                 paced = Pace(world, mob, in row.Get<StepsComponent>(), in front, inp.Mounted, ticks);
+
+                // step_pace_slow: a cut stretched step has a new start (WorldWriter.RetimeStretchedStep)
+                inp.LastStepTime = EcsRead.Get<StepsComponent>(e).LastStepTime;
             }
 
 #if CUO_DEVTOOLS
@@ -366,10 +369,41 @@ namespace ClassicUO.Game
         {
             if (s.FrontDuration != 0)
             {
-                return s.FrontDuration;
+                // step_pace_slow: a stretched step with a move queued behind it is judged once: jitter keeps its timing, an
+                // early move walks the rest of the tile quickly (StepDrain.CutStretched)
+                StretchCut cut = StretchCut.None;
+                int d = s.FrontDuration;
+                uint start = s.LastStepTime;
+
+                if (StepDrain.SlowOn)
+                {
+                    cut = StepDrain.CutStretched(in s, front.Run, mounted, ticks, out d, out start);
+                }
+
+                if (cut == StretchCut.None)
+                {
+                    return s.FrontDuration;
+                }
+
+#if CUO_DEVTOOLS
+                MovementDiagnostics.StepPaceSlowCheck.Judged(mob.Serial, cut, s.FrontDuration, d, ticks);
+#endif
+
+                if (cut == StretchCut.Cut)
+                {
+                    StepDrain.Cut++;
+                }
+
+                world.Writer.RetimeStretchedStep(mob, (ushort)d, start);
+
+                return d;
             }
 
-            int duration = StepDrain.Duration(in s, front.Run, mounted, ticks, out bool drained);
+            int duration = StepDrain.Duration(in s, front.Run, mounted, ticks, StepDrain.SlowOn, out bool drained, out bool stretched);
+
+#if CUO_DEVTOOLS
+            MovementDiagnostics.StepPaceSlowCheck.Fixed(mob.Serial, in s, front.Run, mounted, ticks, duration);
+#endif
 
             if (StepDrain.On)
             {
@@ -384,7 +418,7 @@ namespace ClassicUO.Game
                     StepDrain.Learned++;
                 }
 
-                world.Writer.FixStepDuration(mob, (ushort)duration);
+                world.Writer.FixStepDuration(mob, (ushort)duration, stretched);
             }
 
             return duration;
