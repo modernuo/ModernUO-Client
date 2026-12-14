@@ -126,9 +126,10 @@ namespace ClassicUO.Game.Managers
                 {
                     _fileWriter?.Flush();
                 }
-                catch (IOException)
+                catch (Exception)
                 {
-                    // disk full or file gone: the next write reports it
+                    // runs on a timer thread: nothing may escape it. Disk full or file gone: the next write reports it.
+                    // Up to FlushDelayMs of lines are lost if the process is killed hard before the flush.
                 }
             }
         }
