@@ -379,7 +379,9 @@ namespace ClassicUO.Game.Scenes
                 result += DrawMeshLayer<TSubmission>(batcher, chunk.Mesh.Land);
             batcher.ResetWorldOffset();
 
-            // legacy_instanced_sprites: the lists from here are the world (the mesh layers draw from GPU buffers); the finally clears it
+            // legacy_instanced_sprites: the lists from here are the world (the mesh layers draw from GPU buffers); the finally clears it.
+            // legacy_flush_lazy / legacy_small_flush act only on instance flushes, so they stay set for the rest of the frame.
+            LegacyFlush.Apply(batcher);
             batcher.InstancedSprites = LegacyInstancedSprites.RequestFor(true);
 
             try
