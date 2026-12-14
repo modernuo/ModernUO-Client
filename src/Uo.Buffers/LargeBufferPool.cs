@@ -48,10 +48,11 @@ public static class LargeBufferPool
     public const long DefaultIdleMs = 180_000;
     private const int MaxPerClass = 32;
     // Covers the runtime inventory: pixel/codec buffers, renderer-owned entry and texture-run arrays, growable ref
-    // collections and optional measurement paths. LargePoolTypeRegistrationTests exercises every eligible type together
-    // in both registration orders. A type registered after the limit rents but drops every return, regardless of the
-    // free-byte budget.
-    private const int MaxTypes = 11;
+    // collections, switch-gated paths (land_surface_clip anchors, effect_mobile_order strips), the Legacy item cache and
+    // run list, the CUO_DEVTOOLS checkers that grow past 64 KiB, and headroom. LargePoolTypeRegistrationTests exercises
+    // every eligible type together in both registration orders. A type registered after the limit rents but drops every
+    // return, regardless of the free-byte budget. Each type costs ~2.5 KB of slot tables.
+    internal const int MaxTypes = 24;
     public const int UseCount = 3;
 
     private static readonly int MinLog2 = BitOperations.Log2((uint)MinClassBytes);
