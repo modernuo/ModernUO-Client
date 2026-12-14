@@ -338,6 +338,14 @@ internal static class ReplayComponentCodec
         b.Value(v.OffsetY);
         b.Value(v.OffsetZ);
         b.Value(v.FrontDuration);
+
+        // step_pace_slow: written only when set (never with the switch off), so recordings made without it keep their bytes.
+        // This encoding is write-only and only feeds the digest, so it needs no presence marker (nothing reads it back).
+        if (v.FrontStretched)
+        {
+            b.Value(v.FrontStretched);
+        }
+
         Write(b, v.Cadence);
     }
     private static void Write(ReplayCanonicalBuffer b, in ClassicUO.Ecs.StepCadence v)
@@ -432,7 +440,7 @@ internal static class ReplayComponentCodec
         ReplaySemanticCoverage.RequireFields(typeof(ClassicUO.Ecs.StepEntry), "Direction:System.Byte|Run:System.Boolean|X:System.Int32|Y:System.Int32|Z:System.SByte");
         ReplaySemanticCoverage.RequireFields(typeof(ClassicUO.Ecs.StepIntervals), "_e:System.UInt16");
         ReplaySemanticCoverage.RequireFields(typeof(ClassicUO.Ecs.StepRing), "_e:ClassicUO.Ecs.StepEntry");
-        ReplaySemanticCoverage.RequireFields(typeof(ClassicUO.Ecs.Steps), "Cadence:ClassicUO.Ecs.StepCadence|Count:System.Byte|FrontDuration:System.UInt16|Head:System.Byte|LastStepTime:System.UInt32|OffsetX:System.Single|OffsetY:System.Single|OffsetZ:System.Single|Ring:ClassicUO.Ecs.StepRing");
+        ReplaySemanticCoverage.RequireFields(typeof(ClassicUO.Ecs.Steps), "Cadence:ClassicUO.Ecs.StepCadence|Count:System.Byte|FrontDuration:System.UInt16|FrontStretched:System.Boolean|Head:System.Byte|LastStepTime:System.UInt32|OffsetX:System.Single|OffsetY:System.Single|OffsetZ:System.Single|Ring:ClassicUO.Ecs.StepRing");
         ReplaySemanticCoverage.RequireFields(typeof(ClassicUO.Ecs.Vitals), "Hits:System.UInt16|HitsMax:System.UInt16|Mana:System.UInt16|ManaMax:System.UInt16|Stamina:System.UInt16|StaminaMax:System.UInt16");
         ReplaySemanticCoverage.RequireFields(typeof(ClassicUO.Ecs.WornCountArray), "_e:System.Byte");
         ReplaySemanticCoverage.RequireFields(typeof(ClassicUO.Ecs.WornLayerArray), "_e:System.UInt32");

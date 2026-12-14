@@ -59,6 +59,7 @@ namespace ClassicUO.Game
             Writer = new WorldWriter(this);
             AsyncTurn = new AnimAsyncTurn(this);
             IdleCadence = new IdleCadenceCache();
+            Reentry = new ReentryCache();
         }
 
         public WorldEcs Ecs { get; }
@@ -74,6 +75,9 @@ namespace ClassicUO.Game
 
         /// <summary>idle_on_spawn off: the idle due times of mobiles that left (IdleCadenceCache).</summary>
         internal IdleCadenceCache IdleCadence { get; }
+
+        /// <summary>mobile_reentry_step: where mobiles that left were (ReentryCache).</summary>
+        internal ReentryCache Reentry { get; }
 
         public Point RangeSize;
 

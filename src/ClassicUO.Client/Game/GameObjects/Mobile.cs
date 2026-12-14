@@ -242,6 +242,7 @@ namespace ClassicUO.Game.GameObjects
 
             s.Ring[--s.Count] = default;
             s.FrontDuration = 0;
+            s.FrontStretched = false;
             WorldEcs.WriteClock(this, e);
         }
 
@@ -265,15 +266,18 @@ namespace ClassicUO.Game.GameObjects
             s.Head = 0;
             s.Count = 0;
             s.FrontDuration = 0;
+            s.FrontStretched = false;
             WorldEcs.WriteClock(this, e);
         }
 
-        /// <summary>step_drain: the front step's fixed duration (WorldWriter.FixStepDuration).</summary>
-        internal void SetFrontDuration(ushort duration)
+        /// <summary>step_drain: the front step's fixed duration, and whether step_pace_slow stretched it (WorldWriter.FixStepDuration).</summary>
+        internal void SetFrontDuration(ushort duration, bool stretched)
         {
             if (TrySteps(out Friflo.Engine.ECS.Entity e))
             {
-                ClassicUO.Ecs.EcsRead.Get<ClassicUO.Ecs.Steps>(e).FrontDuration = duration;
+                ref ClassicUO.Ecs.Steps s = ref ClassicUO.Ecs.EcsRead.Get<ClassicUO.Ecs.Steps>(e);
+                s.FrontDuration = duration;
+                s.FrontStretched = stretched;
             }
         }
 
@@ -283,6 +287,18 @@ namespace ClassicUO.Game.GameObjects
             if (TrySteps(out Friflo.Engine.ECS.Entity e))
             {
                 StepDrain.NoteArrival(ref ClassicUO.Ecs.EcsRead.Get<ClassicUO.Ecs.Steps>(e).Cadence, now, moved, run, mounted);
+            }
+        }
+
+        /// <summary>mobile_reentry_step: the learned step pace, read when the mobile leaves and restored when it returns.</summary>
+        internal ClassicUO.Ecs.StepCadence StepCadence =>
+            TrySteps(out Friflo.Engine.ECS.Entity e) ? ClassicUO.Ecs.EcsRead.Get<ClassicUO.Ecs.Steps>(e).Cadence : default;
+
+        internal void RestoreStepCadence(in ClassicUO.Ecs.StepCadence cadence)
+        {
+            if (TrySteps(out Friflo.Engine.ECS.Entity e))
+            {
+                ClassicUO.Ecs.EcsRead.Get<ClassicUO.Ecs.Steps>(e).Cadence = cadence;
             }
         }
 
