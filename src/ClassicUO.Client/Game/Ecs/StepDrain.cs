@@ -240,7 +240,7 @@ namespace ClassicUO.Game
                 if (gap * 100 > table * FAST_LEAD_PCT)
                 {
                     c.Held = 1;
-                    c.HeldUntil = now + (uint)(gap + table);
+                    c.HeldUntil = now + (uint)(Math.Min(gap, RESET_GAP_MS) + table);
                 }
             }
 
@@ -478,10 +478,10 @@ namespace ClassicUO.Game
         /// <summary>
         /// A fixed front step once <see cref="BACKLOG_MOVES"/> moves queue behind it (the held moves of a stall arrive while
         /// it runs): its duration is judged again with the moves now behind it, and when that is shorter the rest of the
-        /// tile is walked at the new pace. With <see cref="Constants.MAX_STEP_COUNT"/> - 1 entries queued the rest of the
-        /// tile takes at most <see cref="CatchUp"/> (twice the table speed), so the queue empties before it fills where it
-        /// can. A move that still finds the queue full completes the front step at once when it is queued (WorldWriter's
-        /// UpsertMobile) instead of the switch-off reset to its position. <paramref name="duration"/> is the new one and
+        /// tile is walked at the new pace. That pace (<see cref="DrainPct"/>: 1/k of a pace no slower than the table) is at
+        /// least twice the table speed, the <see cref="CatchUp"/> speed, so a near-full queue needs no further clamp. A move
+        /// that still finds the queue full completes front entries at once when it is queued (WorldWriter's UpsertMobile)
+        /// instead of the switch-off reset to its position. <paramref name="duration"/> is the new one and
         /// <paramref name="start"/> moves so the walked share of the tile is kept: the position never jumps. False: no
         /// change.
         /// </summary>
@@ -505,11 +505,6 @@ namespace ClassicUO.Game
 
             int d = Duration(in s, run, mounted, ticks, false, out _);
             int finish = d < s.FrontDuration ? (int)((long)remaining * d / s.FrontDuration) : remaining;
-
-            if (s.Count >= Constants.MAX_STEP_COUNT - 1)
-            {
-                finish = Math.Min(finish, CatchUp(MovementSpeed.TimeToCompleteMovement(run, mounted), remaining, s.FrontDuration));
-            }
 
             if (finish >= remaining)
             {
