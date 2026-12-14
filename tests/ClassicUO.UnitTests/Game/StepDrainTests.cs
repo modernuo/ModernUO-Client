@@ -4,12 +4,20 @@ using ClassicUO.Game;
 using ClassicUO.Game.Data;
 using FluentAssertions;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace ClassicUO.UnitTests.Game
 {
     // step_drain's pure rules: the learned pace (StepDrain.NoteArrival, Cadence) and the front step's duration
     public class StepDrainTests
     {
+        private readonly ITestOutputHelper _output;
+
+        public StepDrainTests(ITestOutputHelper output)
+        {
+            _output = output;
+        }
+
         private static StepCadence Learn(params int[] intervals)
         {
             StepCadence c = default;
@@ -71,39 +79,137 @@ namespace ClassicUO.UnitTests.Game
         }
 
         [Fact]
-        public void The_Fast_Path_Needs_An_Older_Sample()
+        public void The_Fast_Path_Needs_A_Lead_Sample_No_Longer_Than_FAST_LEAD_PCT()
         {
-            // three short samples right after a restart (a stall over RESET_GAP_MS, then held moves) are not a charge
-            StepDrain.FastPace(Learn(100, 100, 100), MovementSpeed.STEP_DELAY_WALK).Should().Be(0);
-            StepDrain.FastPace(Learn(100, 100, 100, 100), MovementSpeed.STEP_DELAY_WALK).Should().Be(100);
+            const int table = MovementSpeed.STEP_DELAY_RUN;
+            int lead = table * StepDrain.FAST_LEAD_PCT / 100;
+
+            // every sample short (a restart, then held moves): no sample starts the run, Cadence decides
+            StepDrain.FastPace(Learn(100, 100, 100), table).Should().Be(0);
+            StepDrain.FastPace(Learn(100, 100, 100, 100, 100, 100), table).Should().Be(0);
+
+            // the sample before the run of short ones: a pace (fires) or a stall (does not), however long the run
+            StepDrain.FastPace(Learn(lead, 100, 100, 100), table).Should().Be(100);
+            StepDrain.FastPace(Learn(lead + 1, 100, 100, 100), table).Should().Be(0);
+            StepDrain.FastPace(Learn(200, lead + 1, 100, 100, 100, 100, 100), table).Should().Be(0);
+            StepDrain.FastPace(Learn(lead + 1, 100, 200, 100, 100, 100), table).Should().Be(100, "a pace sample after the stall starts a new run");
         }
 
-        [Theory]
-        [InlineData(false, false, 100)]
-        [InlineData(true, false, 100)]
-        [InlineData(false, true, 100)]
-        [InlineData(true, true, 60)]
-        public void Arrival_Jitter_Around_The_Table_Never_Takes_The_Fast_Path(bool run, bool mounted, int jitter)
-        {
-            // FAST_SAMPLES back-to-back samples span at least 3 P - 2 J: all of them below the snap pace less the margin needs
-            // J over 0.45 P + 1.5 FAST_MARGIN_MS
-            int table = MovementSpeed.TimeToCompleteMovement(run, mounted);
-            var rnd = new Random(run ? 3 : 1);
+        // the jitter bound of the fast path: J over 0.45 P + 1.5 FAST_MARGIN_MS (StepDrain.FAST_SAMPLES)
+        public static int JitterBound(int table) => (table * 45 + 150 * StepDrain.FAST_MARGIN_MS) / 100;
 
-            for (int walk = 0; walk < 200; walk++)
+        // arrivals of a walker held to the table, +-jitter each, no turns (every move a sample unless it folds)
+        private static int JitterFires(bool run, bool mounted, int jitter, int walks, int seed)
+        {
+            int table = MovementSpeed.TimeToCompleteMovement(run, mounted);
+            var rnd = new Random(seed);
+            int fires = 0;
+
+            for (int walk = 0; walk < walks; walk++)
             {
                 StepCadence c = default;
                 uint nominal = 100000, prev = 0;
 
-                for (int k = 0; k < 40; k++)
+                for (int k = 0; k < 60; k++)
                 {
                     nominal += (uint)table;
                     uint t = (uint)Math.Max((long)prev, nominal + rnd.Next(-jitter, jitter + 1));
                     StepDrain.NoteArrival(ref c, t, true, run, mounted);
                     prev = t;
-                    StepDrain.FastPace(in c, table).Should().Be(0);
+
+                    if (StepDrain.FastPace(in c, table) > 0)
+                    {
+                        fires++;
+                    }
                 }
             }
+
+            return fires;
+        }
+
+        [Theory]
+        [InlineData(false, false)]
+        [InlineData(true, false)]
+        [InlineData(false, true)]
+        [InlineData(true, true)]
+        public void Arrival_Jitter_Up_To_The_Bound_Never_Takes_The_Fast_Path(bool run, bool mounted)
+        {
+            int bound = JitterBound(MovementSpeed.TimeToCompleteMovement(run, mounted));
+            JitterFires(run, mounted, bound, 500, 1).Should().Be(0, "J = {0} ms is at the bound", bound);
+            JitterFires(run, mounted, bound - 10, 500, 2).Should().Be(0);
+        }
+
+        // over the bound the fast path can fire: how often (per arrival) at 1.25 and 1.5 times it
+        [Theory]
+        [InlineData(false, false)]
+        [InlineData(true, false)]
+        [InlineData(false, true)]
+        [InlineData(true, true)]
+        public void Arrival_Jitter_Over_The_Bound_Can_Take_The_Fast_Path(bool run, bool mounted)
+        {
+            int bound = JitterBound(MovementSpeed.TimeToCompleteMovement(run, mounted));
+            int at125 = JitterFires(run, mounted, bound * 5 / 4, 500, 3);
+            int at150 = JitterFires(run, mounted, bound * 3 / 2, 500, 4);
+            _output.WriteLine($"run {run} mounted {mounted}: bound {bound} ms; fires per 30000 arrivals at {bound * 5 / 4} ms {at125}, at {bound * 3 / 2} ms {at150}");
+
+            at150.Should().BeGreaterThan(0, "the bound is the real edge, not a loose one");
+        }
+
+        // a walker held to the table whose connection stalls (under or over RESET_GAP_MS), the held moves then arriving
+        // 25-60 ms apart: the stall's sample (or the restart) starts their run, so the fast path never fires in any mode
+        [Theory]
+        [InlineData(false, false)]
+        [InlineData(true, false)]
+        [InlineData(false, true)]
+        [InlineData(true, true)]
+        public void A_Stall_And_Its_Held_Moves_Never_Take_The_Fast_Path(bool run, bool mounted)
+        {
+            int table = MovementSpeed.TimeToCompleteMovement(run, mounted);
+            int cadenceFast = 0, held4 = 0;
+
+            foreach (int stall in new[] { 300, 500, 700, 900, 990, 1200, 1650, 1850, 2050 })
+            {
+                foreach (int spacing in new[] { 25, 26, 30, 40, 60 })
+                {
+                    foreach (int jitter in new[] { 0, 20 })
+                    {
+                        var rnd = new Random(stall + spacing + jitter);
+                        StepCadence c = default;
+                        uint start = 100000, release = start + 10 * (uint)table + (uint)stall, prev = 0;
+                        int heldCount = 0;
+
+                        for (int k = 0; k < 40; k++)
+                        {
+                            uint t = start + (uint)(k * table + rnd.Next(-jitter, jitter + 1));
+
+                            if (k > 10 && t < release)
+                            {
+                                t = release + (uint)(heldCount++ * spacing);
+                            }
+
+                            t = Math.Max(t, prev);
+                            StepDrain.NoteArrival(ref c, t, true, run, mounted);
+                            prev = t;
+
+                            StepDrain.FastPace(in c, table).Should().Be(0, "stall {0} ms, held moves {1} ms apart, jitter {2}", stall, spacing, jitter);
+
+                            if (StepDrain.Cadence(in c) is int p && p > 0 && p * 100 < table * StepDrain.SNAP_PCT)
+                            {
+                                cadenceFast++;
+                            }
+                        }
+
+                        if (heldCount >= 4)
+                        {
+                            held4++;
+                        }
+                    }
+                }
+            }
+
+            held4.Should().BeGreaterThan(0, "some stalls hold four or more moves");
+            // Cadence alone (before the fast path) is fooled by a long held run in places: reported, not changed here
+            _output.WriteLine($"run {run} mounted {mounted}: stalls holding 4+ moves {held4}; arrivals where Cadence was below the snap pace {cadenceFast}");
         }
 
         [Fact]

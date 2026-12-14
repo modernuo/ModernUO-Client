@@ -42,6 +42,8 @@ namespace ClassicUO.UnitTests.Ecs
             public readonly List<int> Lags = new List<int>();
             public readonly List<(int Cadence, int Steady, int Fast)> Paces = new List<(int, int, int)>();
             public int Rejected, MaxQueueBefore, LagAtLastArrival;
+            // durations fixed from the speed-up fast path (StepDrain.FastUsed; a shared counter: only "more than 0" is exact)
+            public int FastSteps;
             // frames with an empty queue between the first start and the last arrival, and the stand gaps longer than the
             // walking window (each restarts the walk at frame 0)
             public int IdleMs, LongGaps;
@@ -162,8 +164,9 @@ namespace ClassicUO.UnitTests.Ecs
                 }
 
                 Time.Ticks = frame;
-                long drained0 = StepDrain.Drained;
+                long drained0 = StepDrain.Drained, fast0 = StepDrain.FastUsed;
                 world.StepSystem.TryRun(world, m, frame, FRAME_DELAY, out _).Should().BeTrue();
+                r.FastSteps += (int)(StepDrain.FastUsed - fast0);
 
                 if (r.Arrivals.Count > 0 && frame < lastArrival)
                 {

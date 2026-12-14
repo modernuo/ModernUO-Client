@@ -309,7 +309,7 @@ namespace ClassicUO.Game
 #if CUO_DEVTOOLS
             if (StepDrain.Check && paced > 0)
             {
-                StepDrain.Compare(mob.Serial, in inp, paced, ticks, frameDelay);
+                StepDrain.Compare(mob.Serial, in inp, in EcsRead.Get<StepsComponent>(e).Cadence, paced, ticks, frameDelay);
             }
 #endif
 
@@ -399,7 +399,7 @@ namespace ClassicUO.Game
                 return d;
             }
 
-            int duration = StepDrain.Duration(in s, front.Run, mounted, ticks, StepDrain.SlowOn, out bool drained, out bool stretched);
+            int duration = StepDrain.Duration(in s, front.Run, mounted, ticks, StepDrain.SlowOn, out bool drained, out bool stretched, out bool fast);
 
 #if CUO_DEVTOOLS
             MovementDiagnostics.StepPaceSlowCheck.Fixed(mob.Serial, in s, front.Run, mounted, ticks, duration);
@@ -408,6 +408,11 @@ namespace ClassicUO.Game
             if (StepDrain.On)
             {
                 StepDrain.Fixed++;
+
+                if (fast)
+                {
+                    StepDrain.FastUsed++;
+                }
 
                 if (drained)
                 {
