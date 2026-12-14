@@ -339,7 +339,8 @@ internal static class ReplayComponentCodec
         b.Value(v.OffsetZ);
         b.Value(v.FrontDuration);
 
-        // step_pace_slow: written only when set (never with the switch off), so recordings made without it keep their bytes
+        // step_pace_slow: written only when set (never with the switch off), so recordings made without it keep their bytes.
+        // This encoding is write-only and only feeds the digest, so it needs no presence marker (nothing reads it back).
         if (v.FrontStretched)
         {
             b.Value(v.FrontStretched);
