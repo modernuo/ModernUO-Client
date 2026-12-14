@@ -18,7 +18,7 @@ using SoundCache = ClassicUO.Renderer.Sounds.SoundCache;
 
 namespace ClassicUO.UnitTests.Assets
 {
-    // Codex round 2 on the audio pack (poc-log "Audio pack: Codex round 2"): one test per finding, on synthetic data.
+    // Second audit round on the audio pack: one test per finding, on synthetic data.
     public sealed partial class AudioPackTests
     {
         // ------------------------------------------------------------------ 1. BufferNeeded subscriptions
@@ -256,7 +256,7 @@ namespace ClassicUO.UnitTests.Assets
             Sound.LimitPlaying(playing, bigLoud, 8, 1000).Should().Be(1, "dropping silent s3 (100) leaves 300 + 700");
             playing.Should().NotContain(s[3]);
 
-            Sound.MaxPlayingSounds.Should().Be(256, "the count cap only guards against pathological shards (poc-log)");
+            Sound.MaxPlayingSounds.Should().Be(256, "the count cap only guards against pathological shards");
         }
 
         // ------------------------------------------------------------------ 5. converter: one PCM copy per archive entry

@@ -13,7 +13,7 @@ using Xunit.Abstractions;
 
 namespace ClassicUO.UnitTests.Ecs
 {
-    // T0b (docs/modern-client/ecs-transition-plan.md): a budget on direct writes to the world-state ("A") fields of
+    // T0b: a budget on direct writes to the world-state ("A") fields of
     // GameObject/Entity/Item/Mobile outside the funnel (WorldWriter). The count may only go down. T9 S11: every class-A field
     // but the ones in WriteSiteScanner.AFields is record-only (get-only, no backing field; ClassAMemberTests pins that), so a
     // write to it does not compile and the scanner looks only at the members that still have a setter: the position cache
@@ -21,7 +21,7 @@ namespace ClassicUO.UnitTests.Ecs
     // IsMulti, and the Mobile's step-queue methods.
     //
     // The scanner reads the C# sources under src/ClassicUO.Client; it is a regex scanner without a compiler, so it is
-    // approximate in both directions (see docs/modern-client/ecs-state-census.md, "Scanner limits"). Its job is to be stable
+    // approximate in both directions. Its job is to be stable
     // and to fail when somebody adds a write. If it fails on a write that is not a world-object write (a UI control with a
     // field called X), or a write that is moved from one file to another, regenerate the allowlist (CUO_WRITE_BUDGET_REGEN=1)
     // and say why in the commit.
@@ -1490,7 +1490,7 @@ namespace ClassicUO.UnitTests.Ecs
         {
             var sb = new StringBuilder();
             sb.Append("# Direct writes to world-state (A) fields allowed per file, counted by WriteSiteBudgetTests (regex scanner, see\n");
-            sb.Append("# docs/modern-client/ecs-state-census.md, \"Scanner limits\"). Format: <file>|<field>|<count>. The count may only go down;\n");
+            sb.Append("# approximate in both directions). Format: <file>|<field>|<count>. The count may only go down;\n");
             sb.Append("# regenerate with CUO_WRITE_BUDGET_REGEN=1 dotnet test --filter WriteSiteBudgetTests after removing writes.\n");
 
             foreach (KeyValuePair<string, int> kv in counts.OrderBy(k => k.Key, StringComparer.Ordinal))

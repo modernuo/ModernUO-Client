@@ -20,7 +20,7 @@ using FrozenFiles = frozen::ClassicUO.Assets.UOFileManager;
 
 namespace ClassicUO.UnitTests.Assets
 {
-    // The Codex audit of the audio pack (poc-log "Sounds and music in the pack", "Codex audit and dispositions"): one
+    // Findings from an audit of the audio pack: one
     // test per finding, on synthetic data.
     public sealed partial class AudioPackTests
     {

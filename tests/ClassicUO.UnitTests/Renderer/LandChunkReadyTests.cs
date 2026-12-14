@@ -18,7 +18,7 @@ public sealed class LandChunkReadyTests
     private const BindingFlags Fields = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
     private delegate void Fill(GameObject first, bool handles, Chunk chunk, bool full, bool zForce, bool merge);
 
-    // bench-001737: draw 799 drops chunk (171,224), draw 868 drops (171,223).
+    // A recorded run: draw 799 drops chunk (171,224), draw 868 drops (171,223).
     // Restoring skipBaked: !full || zForce reproduces the empty land layer with all 64 objects still resident.
     [Theory]
     [InlineData(224, true)]

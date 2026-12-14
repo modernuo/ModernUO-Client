@@ -7,7 +7,7 @@ namespace ClassicUO.UnitTests.Game.Scenes
     /// emitter lists.</summary>
     public sealed class ChunkLightsTests
     {
-        // owner 2026-11-22 (bench-001039): under the gradient circle of transparency the walk's meshed-static branch sets the
+        // owner 2026-11-22: under the gradient circle of transparency the walk's meshed-static branch sets the
         // alpha, queues the static (PushToRenderQueue marks it drawn) and continues before any light add, so a walk-side
         // light left the Moonglow bank's lit windows dark. The light pass takes every drawn emitter from the chunk lists,
         // whichever walk branch drew it.

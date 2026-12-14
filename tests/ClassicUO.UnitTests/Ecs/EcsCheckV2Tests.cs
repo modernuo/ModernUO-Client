@@ -155,7 +155,7 @@ namespace ClassicUO.UnitTests.Ecs
 
         // ---- the Codex audit of part 9
 
-        // P1 (bench-000095: every client crashed at login with "IComponent type not found: MobileNotoriety"): NativeAOT's
+        // P1 (every client once crashed at login with "IComponent type not found: MobileNotoriety"): NativeAOT's
         // schema has only what EcsSchema registers, so every component and tag type of ClassicUO.Ecs must be registered. A
         // test process may build Friflo's reflection schema first and so never sees the gap; this compares the lists.
         [Fact]

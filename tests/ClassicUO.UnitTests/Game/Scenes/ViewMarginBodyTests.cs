@@ -259,7 +259,7 @@ namespace ClassicUO.UnitTests.Game.Scenes
             Assert.Equal(0UL, ViewMargin.BodyTiles(0, ulong.MaxValue, ulong.MaxValue, ulong.MaxValue));
         }
 
-        // bodyreach.py (cuo-poc-state/measure/vm-walk), the untrimmed reach over every direction record, reimplemented
+        // The untrimmed reach over every direction record, reimplemented
         private static (int Side, int Up, int Down) BodyReachPy(AnimBodyEntry[] bodies, AnimDirEntry[] dirs, AnimFrameEntry[] frames, int b)
         {
             int side = 0, up = 0, down = 0;

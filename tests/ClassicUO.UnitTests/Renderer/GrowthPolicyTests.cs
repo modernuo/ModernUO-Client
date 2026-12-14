@@ -91,7 +91,7 @@ namespace ClassicUO.UnitTests.Renderer
         [Fact]
         public void Steps_from_the_start_sizes_to_the_ceilings()
         {
-            // art starts at its ceiling (0 steps: every login filled a 12-layer start by frame 15, bench-000035),
+            // art starts at its ceiling (0 steps: every login filled a 12-layer start by frame 15),
             // anim 32 -> 64 -> 128 -> 256 (3 steps; ceiling 256 since gpu-popin round 6), instances 256k -> 2M (3 steps)
             Steps(GrowthPolicy.ArtLayersStart, GrowthPolicy.ArtLayersMax).Should().Be(0);
             Steps(GrowthPolicy.AnimLayersStart, GrowthPolicy.AnimLayersMax).Should().Be(3);

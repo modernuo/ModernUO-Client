@@ -81,7 +81,7 @@ public class CotRasterCoverageTests
         Assert.False(CotSelectionCheck.Visible(instance, true, 5, 5, 1, 10, 10));
     }
 
-    // bench-001669/art-check-0:402,404,406 and art-check-1:6802.
+    // Cases taken from recorded art-check mismatch lines.
     [Theory]
     [InlineData(-3718, 67339, 27, 39, -2947.499983794987, 68727.49896962197)]
     [InlineData(-3349, 67339, 27, 39, -2947.499983794987, 68727.49896962197)]
