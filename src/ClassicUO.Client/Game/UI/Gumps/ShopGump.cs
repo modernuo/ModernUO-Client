@@ -450,7 +450,7 @@ namespace ClassicUO.Game.UI.Gumps
 
             if (_playerGoldLabel != null)
             {
-                _playerGoldLabel.Text = World.PlayerState.Gold.ToString();
+                _playerGoldLabel.SetNumber(World.PlayerState.Gold);
             }
 
             base.Update();
