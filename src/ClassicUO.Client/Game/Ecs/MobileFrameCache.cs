@@ -229,7 +229,8 @@ namespace ClassicUO.Game
         public float AbsDepth;
 
         public Rectangle FrameInfo;
-        public MobileSpriteExtract.LightRequest[] Lights = new MobileSpriteExtract.LightRequest[2];
+        // sized on the first recorded light (MobileSpriteExtract): most mobiles carry none
+        public MobileSpriteExtract.LightRequest[] Lights = Array.Empty<MobileSpriteExtract.LightRequest>();
         public int LightCount;
 
         /// <summary>
