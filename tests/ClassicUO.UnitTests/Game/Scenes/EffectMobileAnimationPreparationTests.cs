@@ -1,4 +1,3 @@
-using System.Reflection;
 using System.Runtime.CompilerServices;
 using ClassicUO.Assets;
 using ClassicUO.Ecs;
@@ -26,13 +25,7 @@ public class EffectMobileAnimationPreparationTests
 
     // Install the completed preparation's identity without loading art/native graphics. Draw uses
     // the actual production animation-read helper and the selected ECS row, including uncached rolls.
-    private static void Prepared(EffectMobileFrame frame, Mobile mobile)
-    {
-        typeof(EffectMobileFrame).GetField("_mobiles", BindingFlags.NonPublic | BindingFlags.Instance)!
-            .SetValue(frame, new[] { mobile });
-        typeof(EffectMobileFrame).GetField("_mobileCount", BindingFlags.NonPublic | BindingFlags.Instance)!
-            .SetValue(frame, 1);
-    }
+    private static void Prepared(EffectMobileFrame frame, Mobile mobile) => frame.Track(mobile);
 
     [Theory]
     [InlineData(false)]

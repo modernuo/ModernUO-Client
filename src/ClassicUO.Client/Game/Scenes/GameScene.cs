@@ -1164,6 +1164,17 @@ namespace ClassicUO.Game.Scenes
 
             FrameStats.AddSince(FramePhase.FillLoop, fillStart);
 
+            // the frame's SetVisible calls are done: apply the deferred alpha resets, so a sprite written with the alpha it
+            // already held does not re-upload its layer (MeshLayer.CommitAlpha)
+            if (_gpuWorld == null)
+            {
+                foreach (var visible in _visibleChunks)
+                {
+                    visible.Mesh.Land.CommitAlpha();
+                    visible.Mesh.Statics.CommitAlpha();
+                }
+            }
+
             if (FrameStats.On)
             {
                 if (!chunkStamps)
