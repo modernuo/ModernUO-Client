@@ -1389,11 +1389,37 @@ namespace MUOC.Game
             Direction dir0 = created ? direction & Direction.Up : mobile.Direction;
 
             bool player = _world.Player != null && serial == _world.Player.Serial;
+
+            // mobile_reentry_step: a mobile that left lately and returns one tile away starts where it was and walks in
+            bool returned = false;
+            ReentryCache.Entry back = default;
+
+            if (created && !player && ReentryStep.Learning
+                && _world.Reentry.TryTake(serial, (ushort)(bodyGraphic & 0x3FFF), Time.Ticks, out back))
+            {
+                returned = ReentryStep.On;
+
+#if MUOC_DEVTOOLS
+                MovementDiagnostics.ReentryStepCheck.Returned(serial, in back, x, y, Time.Ticks);
+#endif
+
+                if (returned && ReentryStep.Distance(in back, x, y) == 1)
+                {
+                    x0 = back.X;
+                    y0 = back.Y;
+                    z0 = back.Z;
+                    dir0 = (Direction)back.Direction & Direction.Up;
+                }
+            }
+
             Direction cleanedDir = direction & Direction.Up;
             bool isRun = (direction & Direction.Running) != 0;
             bool reset = false;
             Mobile.StepPlan step = default;
             bool moved = false;
+            int skipCount = 0;
+            bool skipMoved = false;
+            Mobile.Step skip = default;
 
             if (!player)
             {
@@ -1415,8 +1441,39 @@ namespace MUOC.Game
                     }
 
                     mobile.PlanStep(x, y, z, cleanedDir, isRun, endX, endY, endZ, endDir, out step);
+
+                    if (!step.Accepted && StepDrain.On && x == endX && y == endY && z == endZ && cleanedDir == endDir)
+                    {
+                        // step_drain: a duplicate of the queue's end at a full queue changes nothing (no skip, no reset)
+                        step.Accepted = true;
+                    }
+                    else if (!step.Accepted && StepDrain.On && Math.Abs(x - endX) <= 1 && Math.Abs(y - endY) <= 1 && (x != endX || y != endY || z == endZ))
+                    {
+                        // step_drain: a move next to the queue's end at a full queue completes front entries at once (the
+                        // mobile stands on the last one's tile) until its planned entries fit, instead of the reset to the
+                        // packet's position; a turn entry costs no movement. A teleport, a non-adjacent move or a z-only jump keeps
+                        // the reset
+                        int skipping = mobile.Steps.Count - (Constants.MAX_STEP_COUNT - 1);
+                        mobile.PlanStep(x, y, z, cleanedDir, isRun, endX, endY, endZ, endDir, mobile.Steps.Count - skipping, out step);
+
+                        if (step.Accepted)
+                        {
+                            skipCount = skipping;
+                            skip = mobile.Steps[skipCount - 1];
+                            x0 = (ushort)skip.X;
+                            y0 = (ushort)skip.Y;
+                            z0 = skip.Z;
+                            dir0 = (Direction)skip.Direction;
+                            skipMoved = skip.X != mobile.X || skip.Y != mobile.Y;
+                        }
+                    }
+
                     reset = !step.Accepted;
                     moved = endX != x || endY != y;
+
+#if MUOC_DEVTOOLS
+                    MovementDiagnostics.StepPaceSlowCheck.Planned(!created && moved && step.Changes && step.StartsWalk, step.SetsAnimation, (int)(Time.Ticks - mobile.LastStepTime), Time.Ticks);
+#endif
                 }
             }
 
@@ -1450,6 +1507,24 @@ namespace MUOC.Game
                         e.GetComponent<MUOC.Ecs.AnimationTimer>().IdleDue = idleDue;
                     }
 
+                    if (returned)
+                    {
+                        // the time out of range is no pause: the samples resume from this arrival (it adds none, a burst)
+                        MUOC.Ecs.StepCadence cadence = back.Cadence;
+
+                        if (cadence.Held != 0)
+                        {
+                            // a held run's window moves with the samples (the time away is no pause)
+                            cadence.HeldUntil += Time.Ticks - cadence.LastMove;
+                        }
+
+                        cadence.LastMove = Time.Ticks;
+                        cadence.Anchor = Time.Ticks;
+                        cadence.TurnSinceMove = false;
+
+                        mobile.RestoreStepCadence(in cadence);
+                    }
+
                     if (body)
                     {
                         _world.Ecs.CommitMobileBit(mobile, MUOC.Ecs.MobileTraitBits.Female, isFemale); // ecs_small_fields
@@ -1457,12 +1532,33 @@ namespace MUOC.Game
                     }
                 }
 
-                if (created || reset)
+                if (created || reset || skipCount != 0)
                 {
                     mobile.DirectionCommitted(directionBefore);
                     mobile.X = v.X;
                     mobile.Y = v.Y;
                     mobile.Z = v.Z;
+                }
+
+                if (skipCount != 0)
+                {
+                    // step_drain's full-queue skip, as CompleteStep for each completed entry
+                    mobile.IsRunning = skip.Run;
+                    mobile.SetOffset(0, 0, 0);
+
+                    for (int k = 0; k < skipCount; k++)
+                    {
+                        mobile.RemoveFirstStep();
+                    }
+
+                    mobile.CalculateRandomIdleTime();
+
+                    if (skipMoved)
+                    {
+                        mobile.SetLastStepTime(Time.Ticks);
+                    }
+
+                    StepDrain.FullSkips++;
                 }
 
                 if (reset)
@@ -1948,9 +2044,34 @@ namespace MUOC.Game
                 }
 #endif
 
+                SaveReentry(mobile);
                 SaveIdleCadence(mobile);
                 _world.RemoveMobile(serial, true);
             }
+        }
+
+        // mobile_reentry_step: a mobile that is removed or leaves range at the edge of range remembers its end position
+        // (ReentryCache), the tile the server last put it on, for a return one tile away
+        private void SaveReentry(Mobile mobile)
+        {
+            if (!ReentryStep.Learning || ReferenceEquals(mobile, _world.Player))
+            {
+                return;
+            }
+
+            mobile.GetEndPosition(out int x, out int y, out sbyte z, out Direction dir);
+            int distance = Math.Max(Math.Abs(x - _world.RangeSize.X), Math.Abs(y - _world.RangeSize.Y));
+
+            if (distance < ReentryStep.EdgeDistance(_world.ClientViewRange))
+            {
+                return;
+            }
+
+            _world.Reentry.Save(mobile.Serial, mobile.Graphic, x, y, z, (byte)dir, mobile.StepCadence, Time.Ticks);
+
+#if MUOC_DEVTOOLS
+            MovementDiagnostics.ReentryStepCheck.Removed(mobile.Serial, x, y, distance, Time.Ticks);
+#endif
         }
 
         // idle_on_spawn off: a mobile that is removed or leaves range keeps its idle cadence (IdleCadenceCache); never written while in view
@@ -2003,6 +2124,7 @@ namespace MUOC.Game
                 }
 #endif
 
+                SaveReentry(mobile);
                 SaveIdleCadence(mobile);
                 _world.RemoveMobile(mobile.Serial);
             }
@@ -2561,7 +2683,7 @@ namespace MUOC.Game
         /// step_drain: fixes the front step's duration (StepDrain) the first time the step system runs it; the queue's
         /// removal of the step clears it. Admission as <see cref="InterpolateStep"/>.
         /// </summary>
-        public void FixStepDuration(Mobile mobile, ushort duration)
+        public void FixStepDuration(Mobile mobile, ushort duration, bool stretched = false)
         {
             if (!PerFrameStepAdmitted(mobile, nameof(FixStepDuration)))
             {
@@ -2570,7 +2692,27 @@ namespace MUOC.Game
 
             using (Open(mobile, null))
             {
-                mobile.SetFrontDuration(duration);
+                mobile.SetFrontDuration(duration, stretched);
+            }
+        }
+
+        /// <summary>
+        /// step_drain: a fixed front step judged again, with its new duration and start (no longer stretched): a stretched
+        /// step after a move queued behind it (step_pace_slow, StepDrain.CutStretched; once, both unchanged for jitter), or a
+        /// step with a backlog queued behind it (StepDrain.CutBacklog). The start moves with the duration so the walked share
+        /// of the tile is kept.
+        /// </summary>
+        public void RetimeFrontStep(Mobile mobile, ushort duration, uint start)
+        {
+            if (!PerFrameStepAdmitted(mobile, nameof(RetimeFrontStep)))
+            {
+                return;
+            }
+
+            using (Open(mobile, null))
+            {
+                mobile.SetFrontDuration(duration, false);
+                mobile.SetLastStepTime(start);
             }
         }
 
@@ -3666,6 +3808,7 @@ namespace MUOC.Game
             }
 
             _world.IdleCadence.Clear();
+            _world.Reentry.Clear();
 
             _placements.Clear();
 
@@ -3789,6 +3932,7 @@ namespace MUOC.Game
             }
 
             _world.IdleCadence.Clear();
+            _world.Reentry.Clear();
 
             using (Open(null, null))
             {
@@ -3818,6 +3962,7 @@ namespace MUOC.Game
             }
 
             _world.IdleCadence.Clear();
+            _world.Reentry.Clear();
 
             _placements.Clear();
 

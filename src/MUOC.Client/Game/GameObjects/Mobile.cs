@@ -244,6 +244,7 @@ namespace MUOC.Game.GameObjects
 
             s.Ring[--s.Count] = default;
             s.FrontDuration = 0;
+            s.FrontStretched = false;
             WorldEcs.WriteClock(this, e);
         }
 
@@ -267,15 +268,18 @@ namespace MUOC.Game.GameObjects
             s.Head = 0;
             s.Count = 0;
             s.FrontDuration = 0;
+            s.FrontStretched = false;
             WorldEcs.WriteClock(this, e);
         }
 
-        /// <summary>step_drain: the front step's fixed duration (WorldWriter.FixStepDuration).</summary>
-        internal void SetFrontDuration(ushort duration)
+        /// <summary>step_drain: the front step's fixed duration, and whether step_pace_slow stretched it (WorldWriter.FixStepDuration).</summary>
+        internal void SetFrontDuration(ushort duration, bool stretched)
         {
             if (TrySteps(out Friflo.Engine.ECS.Entity e))
             {
-                MUOC.Ecs.EcsRead.Get<MUOC.Ecs.Steps>(e).FrontDuration = duration;
+                ref MUOC.Ecs.Steps s = ref MUOC.Ecs.EcsRead.Get<MUOC.Ecs.Steps>(e);
+                s.FrontDuration = duration;
+                s.FrontStretched = stretched;
             }
         }
 
@@ -285,6 +289,18 @@ namespace MUOC.Game.GameObjects
             if (TrySteps(out Friflo.Engine.ECS.Entity e))
             {
                 StepDrain.NoteArrival(ref MUOC.Ecs.EcsRead.Get<MUOC.Ecs.Steps>(e).Cadence, now, moved, run, mounted);
+            }
+        }
+
+        /// <summary>mobile_reentry_step: the learned step pace, read when the mobile leaves and restored when it returns.</summary>
+        internal MUOC.Ecs.StepCadence StepCadence =>
+            TrySteps(out Friflo.Engine.ECS.Entity e) ? MUOC.Ecs.EcsRead.Get<MUOC.Ecs.Steps>(e).Cadence : default;
+
+        internal void RestoreStepCadence(in MUOC.Ecs.StepCadence cadence)
+        {
+            if (TrySteps(out Friflo.Engine.ECS.Entity e))
+            {
+                MUOC.Ecs.EcsRead.Get<MUOC.Ecs.Steps>(e).Cadence = cadence;
             }
         }
 
@@ -632,11 +648,16 @@ namespace MUOC.Game.GameObjects
         /// as UpdateGameObject's creation branch did, passes the position it computed for an empty queue). Reads the queue's
         /// length, LastStepTime and Time.Ticks; writes nothing.
         /// </summary>
-        internal void PlanStep(int x, int y, sbyte z, Direction direction, bool run, int endX, int endY, sbyte endZ, Direction endDir, out StepPlan plan)
+        internal void PlanStep(int x, int y, sbyte z, Direction direction, bool run, int endX, int endY, sbyte endZ, Direction endDir, out StepPlan plan) =>
+            PlanStep(x, y, z, direction, run, endX, endY, endZ, endDir, Steps.Count, out plan);
+
+        /// <summary><see cref="PlanStep(int, int, sbyte, Direction, bool, int, int, sbyte, Direction, out StepPlan)"/> for a queue
+        /// of <paramref name="queued"/> steps (step_drain: the queue after its front step is skipped).</summary>
+        internal void PlanStep(int x, int y, sbyte z, Direction direction, bool run, int endX, int endY, sbyte endZ, Direction endDir, int queued, out StepPlan plan)
         {
             plan = default;
 
-            if (Steps.Count >= Constants.MAX_STEP_COUNT)
+            if (queued >= Constants.MAX_STEP_COUNT)
             {
                 return;
             }
@@ -650,7 +671,7 @@ namespace MUOC.Game.GameObjects
 
             plan.Changes = true;
 
-            if (Steps.Count == 0)
+            if (queued == 0)
             {
                 plan.StartsWalk = true;
                 plan.SetsAnimation = !IsWalking;

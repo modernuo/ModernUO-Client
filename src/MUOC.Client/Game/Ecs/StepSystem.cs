@@ -303,12 +303,15 @@ namespace MUOC.Game
             if (StepDrain.Learning && !inp.IsPlayer && (inp.X != front.X || inp.Y != front.Y))
             {
                 paced = Pace(world, mob, in row.Get<StepsComponent>(), in front, inp.Mounted, ticks);
+
+                // a cut stretched step or a backlog cut has a new start (WorldWriter.RetimeFrontStep)
+                inp.LastStepTime = EcsRead.Get<StepsComponent>(e).LastStepTime;
             }
 
 #if MUOC_DEVTOOLS
             if (StepDrain.Check && paced > 0)
             {
-                StepDrain.Compare(mob.Serial, in inp, paced, ticks, frameDelay);
+                StepDrain.Compare(mob.Serial, in inp, in EcsRead.Get<StepsComponent>(e).Cadence, paced, ticks, frameDelay);
             }
 #endif
 
@@ -368,14 +371,58 @@ namespace MUOC.Game
         {
             if (s.FrontDuration != 0)
             {
-                return s.FrontDuration;
+                // step_pace_slow: a stretched step with a move queued behind it is judged once: jitter keeps its timing, an
+                // early move walks the rest of the tile quickly (StepDrain.CutStretched)
+                StretchCut cut = StretchCut.None;
+                int d = s.FrontDuration;
+                uint start = s.LastStepTime;
+
+                if (StepDrain.SlowOn)
+                {
+                    cut = StepDrain.CutStretched(in s, front.Run, mounted, ticks, out d, out start);
+                }
+
+                if (cut == StretchCut.None)
+                {
+                    if (StepDrain.On && StepDrain.CutBacklog(in s, front.Run, mounted, ticks, out d, out start))
+                    {
+                        StepDrain.BacklogCut++;
+                        world.Writer.RetimeFrontStep(mob, (ushort)d, start);
+
+                        return d;
+                    }
+
+                    return s.FrontDuration;
+                }
+
+#if MUOC_DEVTOOLS
+                MovementDiagnostics.StepPaceSlowCheck.Judged(mob.Serial, cut, s.FrontDuration, d, ticks);
+#endif
+
+                if (cut == StretchCut.Cut)
+                {
+                    StepDrain.Cut++;
+                }
+
+                world.Writer.RetimeFrontStep(mob, (ushort)d, start);
+
+                return d;
             }
 
-            int duration = StepDrain.Duration(in s, front.Run, mounted, ticks, out bool drained);
+            int duration = StepDrain.Duration(in s, front.Run, mounted, ticks, StepDrain.SlowOn, out bool drained, out bool stretched, out bool fast);
+
+#if MUOC_DEVTOOLS
+            MovementDiagnostics.StepPaceSlowCheck.Fixed(mob.Serial, in s, front.Run, mounted, ticks, duration);
+#endif
 
             if (StepDrain.On)
             {
                 StepDrain.Fixed++;
+
+                if (fast)
+                {
+                    StepDrain.FastUsed++;
+                }
 
                 if (drained)
                 {
@@ -386,7 +433,7 @@ namespace MUOC.Game
                     StepDrain.Learned++;
                 }
 
-                world.Writer.FixStepDuration(mob, (ushort)duration);
+                world.Writer.FixStepDuration(mob, (ushort)duration, stretched);
             }
 
             return duration;

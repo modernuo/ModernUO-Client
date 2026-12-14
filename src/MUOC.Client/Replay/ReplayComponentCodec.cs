@@ -337,6 +337,14 @@ internal static class ReplayComponentCodec
         b.Value(v.OffsetY);
         b.Value(v.OffsetZ);
         b.Value(v.FrontDuration);
+
+        // step_pace_slow: written only when set (never with the switch off), so recordings made without it keep their bytes.
+        // This encoding is write-only and only feeds the digest, so it needs no presence marker (nothing reads it back).
+        if (v.FrontStretched)
+        {
+            b.Value(v.FrontStretched);
+        }
+
         Write(b, v.Cadence);
     }
     private static void Write(ReplayCanonicalBuffer b, in MUOC.Ecs.StepCadence v)
@@ -348,6 +356,12 @@ internal static class ReplayComponentCodec
         b.Value(v.TurnSinceMove);
         b.Value(v.Anchor);
         b.Value(v.LastMove);
+
+        if (v.Held != 0)
+        {
+            b.Value(v.Held);
+            b.Value(v.HeldUntil);
+        }
     }
     private static void Write(ReplayCanonicalBuffer b, in MUOC.Ecs.StepIntervals v)
     {
@@ -427,11 +441,11 @@ internal static class ReplayComponentCodec
         ReplaySemanticCoverage.RequireFields(typeof(MUOC.Ecs.Position), "X:System.UInt16|Y:System.UInt16|Z:System.SByte");
         ReplaySemanticCoverage.RequireFields(typeof(MUOC.Ecs.Serial), "Value:System.UInt32");
         ReplaySemanticCoverage.RequireFields(typeof(MUOC.Ecs.SpellbookContent), "Spells:System.UInt64");
-        ReplaySemanticCoverage.RequireFields(typeof(MUOC.Ecs.StepCadence), "Anchor:System.UInt32|Count:System.Byte|LastMove:System.UInt32|Mode:System.Byte|Next:System.Byte|Samples:MUOC.Ecs.StepIntervals|TurnSinceMove:System.Boolean");
+        ReplaySemanticCoverage.RequireFields(typeof(MUOC.Ecs.StepCadence), "Anchor:System.UInt32|Count:System.Byte|Held:System.Byte|HeldUntil:System.UInt32|LastMove:System.UInt32|Mode:System.Byte|Next:System.Byte|Samples:MUOC.Ecs.StepIntervals|TurnSinceMove:System.Boolean");
         ReplaySemanticCoverage.RequireFields(typeof(MUOC.Ecs.StepEntry), "Direction:System.Byte|Run:System.Boolean|X:System.Int32|Y:System.Int32|Z:System.SByte");
         ReplaySemanticCoverage.RequireFields(typeof(MUOC.Ecs.StepIntervals), "_e:System.UInt16");
         ReplaySemanticCoverage.RequireFields(typeof(MUOC.Ecs.StepRing), "_e:MUOC.Ecs.StepEntry");
-        ReplaySemanticCoverage.RequireFields(typeof(MUOC.Ecs.Steps), "Cadence:MUOC.Ecs.StepCadence|Count:System.Byte|FrontDuration:System.UInt16|Head:System.Byte|LastStepTime:System.UInt32|OffsetX:System.Single|OffsetY:System.Single|OffsetZ:System.Single|Ring:MUOC.Ecs.StepRing");
+        ReplaySemanticCoverage.RequireFields(typeof(MUOC.Ecs.Steps), "Cadence:MUOC.Ecs.StepCadence|Count:System.Byte|FrontDuration:System.UInt16|FrontStretched:System.Boolean|Head:System.Byte|LastStepTime:System.UInt32|OffsetX:System.Single|OffsetY:System.Single|OffsetZ:System.Single|Ring:MUOC.Ecs.StepRing");
         ReplaySemanticCoverage.RequireFields(typeof(MUOC.Ecs.Vitals), "Hits:System.UInt16|HitsMax:System.UInt16|Mana:System.UInt16|ManaMax:System.UInt16|Stamina:System.UInt16|StaminaMax:System.UInt16");
         ReplaySemanticCoverage.RequireFields(typeof(MUOC.Ecs.WornCountArray), "_e:System.Byte");
         ReplaySemanticCoverage.RequireFields(typeof(MUOC.Ecs.WornLayerArray), "_e:System.UInt32");

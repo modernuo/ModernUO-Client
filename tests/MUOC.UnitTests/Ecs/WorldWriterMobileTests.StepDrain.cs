@@ -37,7 +37,23 @@ namespace MUOC.UnitTests.Ecs
             public readonly List<(int Duration, bool Drained, bool Run, bool Mounted)> Steps = new List<(int, bool, bool, bool)>();
             public readonly List<uint> Arrivals = new List<uint>();
             public readonly List<uint> Completions = new List<uint>();
-            public int Rejected, MaxQueueBefore, LagAtLastArrival;
+            // at each move's arrival: the moves not yet rendered, and the learned pace, steady pace, speed-up fast pace (for the
+            // move's mode) and held-run state (StepCadence.Held) after it
+            public readonly List<int> Lags = new List<int>();
+            public readonly List<(int Cadence, int Steady, int Fast, int Held)> Paces = new List<(int, int, int, int)>();
+            // Rejected: moves that found the queue full, each a visible snap (switch off: the reset to the move's position;
+            // step_drain on: the front step completed at once); Resets: those that cleared the queue (the switch-off reset)
+            public int Rejected, Resets, MaxQueueBefore, LagAtLastArrival;
+            // frames whose drawn position moved more than SNAP_PX: a visible snap (a reset, or a skipped step's rest)
+            public int Snaps;
+            public float SnapPx;
+            // durations fixed from the speed-up fast path (StepDrain.FastUsed; a shared counter: only "more than 0" is exact)
+            public int FastSteps;
+            // frames with an empty queue between the first start and the last arrival, and the stand gaps longer than the
+            // walking window (each restarts the walk at frame 0)
+            public int IdleMs, LongGaps;
+            // the largest screen displacement (pixels) of the drawn position between two frames while walking
+            public float MaxFrameAdvance;
             public uint FirstStart;
 
             public int DrainedCount => Steps.Count(s => s.Drained);
@@ -104,6 +120,10 @@ namespace MUOC.UnitTests.Ecs
             return world;
         }
 
+        // a visible snap: the drawn position moves more than twice the fastest walk's frame advance in one frame (a 50 ms step,
+        // StepDrain.MIN_MS, moves a tile's 31-44 px screen step in about three 16 ms frames: up to 14 px a frame)
+        private const float SNAP_PX = 28;
+
         private static DrainResult RunDrain(World world, Mobile m, List<DrainPacket> packets, uint tail = 3000)
         {
             var r = new DrainResult();
@@ -114,7 +134,8 @@ namespace MUOC.UnitTests.Ecs
             int next = 0, lastX = m.X, lastY = m.Y;
             StepEntry recorded = default;
             bool haveRecorded = false;
-            int movesSent = 0;
+            int movesSent = 0, gap = 0;
+            float lastSx = float.NaN, lastSy = 0;
             uint lastArrival = packets.Where(q => !q.TurnOnly).Max(q => q.Time);
 
             while (frame <= end)
@@ -136,10 +157,18 @@ namespace MUOC.UnitTests.Ecs
                     world.Writer.UpsertMobile(m, MOB, 0x190, 0, (ushort)q.X, (ushort)q.Y, 0, d, 0x83EA, MUOC.Game.Data.Flags.None, out _, out WorldWriter.Placement pl);
                     world.Writer.PlaceMobile(pl);
 
+                    if (before >= Constants.MAX_STEP_COUNT && m.Steps.Count == 0)
+                    {
+                        r.Resets++;
+                    }
+
                     if (!q.TurnOnly)
                     {
                         movesSent++;
                         r.Arrivals.Add(q.Time);
+                        r.Lags.Add(movesSent - r.Completions.Count);
+                        r.Paces.Add((StepDrain.Cadence(m.StepCadence), StepDrain.SlowPace(m.StepCadence),
+                                     StepDrain.FastPace(m.StepCadence, MovementSpeed.TimeToCompleteMovement(q.Run, StepSystem.Mounted(m))), m.StepCadence.Held));
 
                         if (r.Arrivals.Count == 1 && m.Steps.Count > 0)
                         {
@@ -149,8 +178,44 @@ namespace MUOC.UnitTests.Ecs
                 }
 
                 Time.Ticks = frame;
-                long drained0 = StepDrain.Drained;
+                long drained0 = StepDrain.Drained, fast0 = StepDrain.FastUsed;
                 world.StepSystem.TryRun(world, m, frame, FRAME_DELAY, out _).Should().BeTrue();
+                r.FastSteps += (int)(StepDrain.FastUsed - fast0);
+
+                if (r.Arrivals.Count > 0 && frame < lastArrival)
+                {
+                    if (m.Steps.Count == 0)
+                    {
+                        r.IdleMs += FRAME_DELAY;
+                        gap += FRAME_DELAY;
+                    }
+                    else
+                    {
+                        if (gap > Constants.WALKING_DELAY)
+                        {
+                            r.LongGaps++;
+                        }
+
+                        gap = 0;
+                    }
+                }
+
+                float sx = (m.X - m.Y) * 22 + m.Offset.X, sy = (m.X + m.Y) * 22 + m.Offset.Y;
+
+                if (r.Arrivals.Count > 0 && !float.IsNaN(lastSx))
+                {
+                    float advance = MathF.Sqrt((sx - lastSx) * (sx - lastSx) + (sy - lastSy) * (sy - lastSy));
+                    r.MaxFrameAdvance = Math.Max(r.MaxFrameAdvance, advance);
+
+                    if (advance > SNAP_PX)
+                    {
+                        r.Snaps++;
+                        r.SnapPx += advance;
+                    }
+                }
+
+                lastSx = sx;
+                lastSy = sy;
 
                 if (m.X != lastX || m.Y != lastY)
                 {
@@ -185,10 +250,11 @@ namespace MUOC.UnitTests.Ecs
             return r;
         }
 
-        private DrainResult Drain(bool on, bool mounted, List<DrainPacket> packets, string name)
+        private DrainResult Drain(bool on, bool mounted, List<DrainPacket> packets, string name, bool slow = false)
         {
             Mobile.FrameDelayOverride = FRAME_DELAY;
             StepDrain.OverrideForTests = on;
+            StepDrain.SlowOverrideForTests = slow;
 
             try
             {
@@ -196,13 +262,14 @@ namespace MUOC.UnitTests.Ecs
                 world.Writer.ThrowOnViolation = true;
                 DrainResult r = RunDrain(world, m, packets);
                 m.Steps.Count.Should().Be(0, "every step is rendered after the tail");
-                _output.WriteLine($"{name} step_drain {(on ? "on" : "off")}: {r.Arrivals.Count} moves, rejected {r.Rejected}, max queue before a packet {r.MaxQueueBefore}, lag at the last arrival {r.LagAtLastArrival}, durations fixed {r.Steps.Count}: drained {r.DrainedCount} ({r.DrainedShare:P0}), min {(r.Steps.Count > 0 ? r.Steps.Min(s => s.Duration) : 0)} ms, median {(r.Steps.Count > 0 ? r.Steps.OrderBy(s => s.Duration).ElementAt(r.Steps.Count / 2).Duration : 0)} ms");
+                _output.WriteLine($"{name} step_drain {(on ? "on" : "off")} step_pace_slow {(slow ? "on" : "off")}: {r.Arrivals.Count} moves, idle {r.IdleMs} ms, long gaps {r.LongGaps}, rejected {r.Rejected}, max queue before a packet {r.MaxQueueBefore}, lag at the last arrival {r.LagAtLastArrival}, durations fixed {r.Steps.Count}: drained {r.DrainedCount} ({r.DrainedShare:P0}), min {(r.Steps.Count > 0 ? r.Steps.Min(s => s.Duration) : 0)} ms, median {(r.Steps.Count > 0 ? r.Steps.OrderBy(s => s.Duration).ElementAt(r.Steps.Count / 2).Duration : 0)} ms");
 
                 return r;
             }
             finally
             {
                 StepDrain.OverrideForTests = null;
+                StepDrain.SlowOverrideForTests = null;
                 Mobile.FrameDelayOverride = null;
             }
         }
