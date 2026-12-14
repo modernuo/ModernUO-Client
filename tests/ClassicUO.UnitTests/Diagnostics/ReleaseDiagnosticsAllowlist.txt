@@ -22,7 +22,7 @@ cuo.dll|type|ClassicUO.FrameCounter
 cuo.dll|type|ClassicUO.FramePhase
 cuo.dll|type|ClassicUO.FrameStats
 cuo.dll|type|ClassicUO.FrameStats+<>c
-cuo.dll|type|ClassicUO.FrameStats+<>c__DisplayClass98_0
+cuo.dll|type|ClassicUO.FrameStats+<>c__DisplayClass91_0
 cuo.dll|type|ClassicUO.Game.AnimFreeze
 cuo.dll|type|ClassicUO.Game.FunnelCheck
 cuo.dll|type|ClassicUO.Game.FunnelCheck+DevScope

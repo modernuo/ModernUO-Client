@@ -709,11 +709,15 @@ namespace ClassicUO
                 return;
             }
 #endif
+#if CUO_DEVTOOLS
             // the timeline's slow-frame line allocates once per frame over 8 ms: instrumentation, not the game's
             long selfFrom = GC.GetAllocatedBytesForCurrentThread();
             SessionTick(now);
             long self = GC.GetAllocatedBytesForCurrentThread() - selfFrom;
             _allocSelfWindow += self;
+#else
+            const long self = 0;
+#endif
 
             if (!_recording)
             {
@@ -887,6 +891,9 @@ namespace ClassicUO
         internal static double BusyFrameMs(long intervalTicks, long waitTicks, long frequency)
             => Math.Max(0, intervalTicks - waitTicks) * 1000.0 / frequency;
 
+#if CUO_DEVTOOLS
+        // The session timeline's log lines ([gcs] per collection and summaries, [bufpools], [objpools]) are dev tooling:
+        // compiled out of nodev builds, where DevBench.FrameStats is always false and this never ran.
         // the baseline for the next frame: everything up to the end of this one
         private static void SessionBaseline()
         {
@@ -1066,6 +1073,7 @@ namespace ClassicUO
             _poolX = x;
             _poolY = y;
         }
+#endif
 
         // one line per garbage collection seen at the end of a recorded frame: what kind, how long, what it kept
         private static void LogGc(long frameTicks)
