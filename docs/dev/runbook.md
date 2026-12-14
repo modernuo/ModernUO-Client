@@ -369,7 +369,7 @@ Switches that became permanent are removed with their off path, override and che
 | Key | Default | Meaning |
 |---|---|---|
 | `anim_atlas_lru` | `false` | The Legacy animation atlas (RGBA8 pages, 64 MiB each) frees its least recently used pages above a byte budget. The budget grows a page on thrash while memory allows and shrinks after minutes without (sooner when unfocused); evicted directions load again on use. Off: the atlas only grows. Read once. Env `CUO_ANIM_LRU=1\|0` and the `CUO_ANIM_LRU_*` sizes; checker `CUO_ANIM_LRU_CHECK=1` |
-| `atlas_lru` | `false` | The Art, Gump, Texmap, Light and font glyph atlases free their least recently used pages above a budget per atlas, with the policy of `anim_atlas_lru`; evicted sprites load again on use, and the glyph caches drop the entries of a freed page. Off: the atlases only grow. Read once. Env `CUO_ATLAS_LRU=1\|0` and the `CUO_ATLAS_LRU_*` sizes; checker `CUO_ATLAS_LRU_CHECK=1` |
+| `atlas_lru` | `true` | The Art, Gump, Texmap, Light and font glyph atlases free their least recently used pages above a budget per atlas, with the policy of `anim_atlas_lru`; evicted sprites load again on use, and the glyph caches drop the entries of a freed page. Off: the atlases only grow (default on since 2026-12-14). Read once. Env `CUO_ATLAS_LRU=1\|0` and the `CUO_ATLAS_LRU_*` sizes; checker `CUO_ATLAS_LRU_CHECK=1` |
 
 ### Server gumps and text
 
