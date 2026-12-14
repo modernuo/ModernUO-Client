@@ -768,6 +768,32 @@ namespace ClassicUO.UnitTests.Game.Scenes
             a.Equals(b).Should().BeFalse("a wall appearing re-records the strips");
         }
 
+        // frame-cache-shrink: the scan inputs live in a box created on the first scan. With the rule off a cache never
+        // gets one; a scan with the rule on creates it, and Reset (MobileFrameCache.Return) keeps the box for the next
+        // mobile but drops what it held.
+        [Fact]
+        public void ScanInputsAreBoxedOnFirstScanAndResetKeepsTheBoxInvalid()
+        {
+            DepthModel.OverrideForTests = false;
+            var cache = new MobileFrameCache();
+            MobileWallOrder.OverrideForTests = false;
+            MobileWallOrder.Resolve(Studio(), 1, MX, MY, Z, Vector3.Zero, cache, false).Should().BeSameAs(MobileWallOrder.Scan.Empty);
+            cache.HasWallCache.Should().BeFalse("the rule is off: no scan, no box");
+
+            MobileWallOrder.OverrideForTests = true;
+            cache.Wall = MobileWallOrder.Resolve(Studio(), 1, MX, MY, Z, Vector3.Zero, cache, false);
+            cache.HasWallCache.Should().BeTrue();
+            cache.WallCache.Valid.Should().BeTrue();
+            cache.Wall.Should().NotBeSameAs(MobileWallOrder.Scan.Empty);
+
+            cache.Reset();
+            cache.HasWallCache.Should().BeTrue("the box stays with the pooled cache");
+            cache.WallCache.Valid.Should().BeFalse();
+            cache.WallCache.ClipOwner.Should().BeNull();
+            for (int i = 0; i < 9; i++) cache.WallCache.Chunks[i].Chunk.Should().BeNull();
+            cache.Wall.Should().BeSameAs(MobileWallOrder.Scan.Empty);
+        }
+
         // ---- the scan cache and the chunks' cap summaries ----
 
         private static MobileWallOrder.Scan Reference(TileMap map, int x, int y, int z, Vector3 offset, bool shadow, bool rule = true)
