@@ -1222,6 +1222,13 @@ namespace MUOC.Game
 
                     return false;
 
+                // pickdrawn on|off: pick_drawn_order (PickDrawnOrder; MUOC_PICK_DRAWN_ORDER overrides it)
+                case "pickdrawn" when args.Length > 0:
+                    Settings.GlobalSettings.PickDrawnOrder = args[0] == "on";
+                    Log.Info($"[ECS] driver: pick_drawn_order {Settings.GlobalSettings.PickDrawnOrder} (effective {PickDrawnOrder.On})");
+
+                    return false;
+
                 // wetdepth on|off: wet_surface_depth (WetSurfaceDepth; MUOC_WET_SURFACE_DEPTH overrides it)
                 case "wetdepth" when args.Length > 0:
                     Settings.GlobalSettings.WetSurfaceDepth = args[0] == "on";

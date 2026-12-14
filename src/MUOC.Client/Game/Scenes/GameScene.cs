@@ -820,6 +820,7 @@ namespace MUOC.Game.Scenes
 
             _foliageCount = 0;
             _drawFrame++;
+            PickDrawnOrder.BeginWalk();
 #if MUOC_DEVTOOLS
             _legacyItemCheck?.Deactivate();
 #endif

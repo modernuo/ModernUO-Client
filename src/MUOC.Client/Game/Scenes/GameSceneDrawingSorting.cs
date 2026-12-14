@@ -583,13 +583,7 @@ namespace MUOC.Game.Scenes
 
                 if (!culled && allowSelection && !(cot && IsMouseInsideCotCircle()) && obj.AllowedToDraw && CheckMouseSelectionTimed(obj))
                 {
-                    if (SelectedObject.Object is GameObject prev)
-                    {
-                        if (obj.CalculateDepthZ() >= prev.CalculateDepthZ())
-                            SelectedObject.Object = obj;
-                    }
-                    else
-                        SelectedObject.Object = obj;
+                    PickDrawnOrder.Pick(obj);
                 }
                 return 0;
             }
@@ -761,6 +755,9 @@ namespace MUOC.Game.Scenes
             _walkObjects = 0;
             _walkCullY = 0;
             _walkPickTests = 0;
+#if MUOC_DEVTOOLS
+            PickDrawnOrder.EndWalk();
+#endif
             FlushMarginCull();
             FlushMarginWalk();
             FlushMarginBody();
@@ -822,13 +819,7 @@ namespace MUOC.Game.Scenes
         {
             if (allowSelection && obj.AllowedToDraw && CheckMouseSelectionTimed(obj))
             {
-                if (SelectedObject.Object is GameObject prev)
-                {
-                    if (obj.CalculateDepthZ() >= prev.CalculateDepthZ())
-                        SelectedObject.Object = obj;
-                }
-                else
-                    SelectedObject.Object = obj;
+                PickDrawnOrder.Pick(obj);
             }
         }
 
@@ -873,17 +864,7 @@ namespace MUOC.Game.Scenes
                 && CheckMouseSelectionTimed(obj)
             )
             {
-                if (SelectedObject.Object is GameObject prev)
-                {
-                    if (obj.CalculateDepthZ() >= prev.CalculateDepthZ())
-                    {
-                        SelectedObject.Object = obj;
-                    }
-                }
-                else
-                {
-                    SelectedObject.Object = obj;
-                }
+                PickDrawnOrder.Pick(obj);
             }
 
             obj.DrawnFrame = _drawFrame;
