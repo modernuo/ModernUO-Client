@@ -1,3 +1,4 @@
+using System;
 using ClassicUO.Ecs;
 using ClassicUO.Game;
 using ClassicUO.Game.Data;
@@ -136,19 +137,54 @@ namespace ClassicUO.UnitTests.Game
             StepDrain.NextStepTime(1000, 200, 1200, 16).Should().Be(1200u);
         }
     
-        // step_pace_slow: a pace clearly slower than the table is used, up to SLOW_MAX_MS; off: never longer than the table
-        [InlineData(400, 600, 0, 0, false, 400)]
-        [InlineData(400, 600, 0, 0, true, 600)]
-        [InlineData(400, 440, 0, 0, true, 400)]
-        [InlineData(400, 1500, 0, 0, true, 1000)]
-        [InlineData(400, 0, 0, 0, true, 400)]
-        [InlineData(400, 200, 0, 0, true, 200)]
-        // a backlog still drains
-        [InlineData(400, 600, 1, 0, true, 450)]
+        // step_pace_slow: a steady pace clearly slower than the table is used, up to SLOW_MAX_MS, only with nothing queued
+        // behind the step; without one (0: not steady) never longer than the table, whatever the cadence
+        [InlineData(400, 600, 0, 0, 0, 400)]
+        [InlineData(400, 600, 0, 0, 600, 600)]
+        [InlineData(400, 440, 0, 0, 440, 400)]
+        [InlineData(400, 1500, 0, 0, 1500, 1000)]
+        [InlineData(400, 0, 0, 0, 0, 400)]
+        [InlineData(400, 200, 0, 0, 200, 200)]
+        // a move queued behind: not stretched, drained as without the switch (the reviewer's 450 ms case is 300 ms)
+        [InlineData(400, 600, 1, 0, 600, 300)]
         [Theory]
-        public void The_Slow_Front_Duration(int table, int cadence, int behind, int since, bool slow, int expected)
+        public void The_Slow_Front_Duration(int table, int cadence, int behind, int since, int slowPace, int expected)
         {
-            StepDrain.Duration(table, cadence, behind, since, slow, out _).Should().Be(expected);
+            StepDrain.Duration(table, cadence, behind, since, slowPace, out _).Should().Be(expected);
+        }
+
+        private static StepCadence Samples(params int[] gaps)
+        {
+            var c = new StepCadence { Mode = 1 };
+
+            foreach (int g in gaps)
+            {
+                c.Samples[c.Next] = (ushort)g;
+                c.Next = (byte)((c.Next + 1) % StepCadence.SAMPLES);
+                c.Count = (byte)Math.Min(c.Count + 1, StepCadence.SAMPLES);
+            }
+
+            return c;
+        }
+
+        // step_pace_slow: the steady-pace rule over all eight samples; an AI timer's intervals qualify, a tap-walker's or one
+        // stall's do not
+        [Theory]
+        [InlineData(new[] { 650, 650, 650, 650, 650, 650, 650, 650 }, 650)]
+        [InlineData(new[] { 620, 690, 640, 660, 700, 650, 630, 680 }, 660)]   // +-40 ms: spread 80
+        [InlineData(new[] { 590, 710, 640, 660, 700, 650, 610, 680 }, 0)]     // spread 120: over the floor and 12 % of 660
+        [InlineData(new[] { 420, 520, 450, 480, 500, 470, 440, 490 }, 480)]   // +-50 ms: spread 100, the floor
+        [InlineData(new[] { 420, 530, 450, 480, 500, 470, 440, 490 }, 0)]     // spread 110: over the floor and 12 % of 480
+        [InlineData(new[] { 860, 960, 880, 900, 965, 910, 870, 930 }, 910)]   // spread 105 within 12 % of 910 (109)
+        [InlineData(new[] { 650, 650, 650, 650, 650, 650, 650 }, 0)]          // seven: not all learned yet
+        [InlineData(new[] { 520, 910, 640, 780, 1000, 700, 860, 590 }, 0)]    // tap-walker
+        [InlineData(new[] { 400, 400, 400, 400, 400, 400, 400, 900 }, 0)]     // one stall
+        [InlineData(new[] { 900, 650, 650, 650, 650, 650, 650, 650, 650 }, 650)] // the stall left the eight samples
+        [InlineData(new[] { 300, 500, 380, 470, 420, 350, 450, 400 }, 0)]     // +-100 ms jitter around a table pace
+        public void The_Steady_Slow_Pace(int[] gaps, int expected)
+        {
+            StepCadence c = Samples(gaps);
+            StepDrain.SlowPace(in c).Should().Be(expected);
         }
 
         [InlineData(80, 400, 400, 80)]

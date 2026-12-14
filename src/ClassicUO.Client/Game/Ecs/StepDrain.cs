@@ -56,6 +56,16 @@ namespace ClassicUO.Game
         // step_pace_slow: a slowed step's walk frames are at most this share of CHARACTER_ANIMATION_DELAY apart
         public const int SLOW_FRAME_MAX_PCT = 250;
 
+        // step_pace_slow: only a steady pace is stretched: all StepCadence.SAMPLES samples lie within STEADY_PCT % of their
+        // median, or within STEADY_MIN_MS. An NPC moves on its AI timer, so its intervals differ only by server tick and
+        // network jitter: with +-30 ms on each arrival (+-60 ms per interval) 94 % of eight-sample windows qualify at any pace
+        // from 460 ms (the slowest stretched walk) to 800 ms; the floor covers the short paces, the share the long ones. A
+        // player tapping a walk with gaps of 500-1000 ms qualifies in about one window in 8000 (five samples within 20 %, the
+        // first try, in one of 30, which stretched a 30-move tap walk in two of three seeds). One network stall keeps the pace
+        // unsteady until it leaves the eight samples.
+        public const int STEADY_PCT = 12;
+        public const int STEADY_MIN_MS = 100;
+
         /// <summary>Tests: the switch (null: the setting, or CUO_STEP_DRAIN in developer builds).</summary>
         internal static bool? OverrideForTests;
 
@@ -222,6 +232,31 @@ namespace ClassicUO.Game
             return Math.Max(sum / n, v[m * 3 / 4]);
         }
 
+        /// <summary>
+        /// step_pace_slow: the median of the <see cref="StepCadence.SAMPLES"/> samples when they are all learned and steady
+        /// (their spread within <see cref="STEADY_PCT"/>% of the median or within <see cref="STEADY_MIN_MS"/>), else 0. The
+        /// median of a steady set, not <see cref="Cadence"/>, whose upper quartile and mean lean towards a stall.
+        /// </summary>
+        public static int SlowPace(in StepCadence c)
+        {
+            if (c.Count < StepCadence.SAMPLES)
+            {
+                return 0;
+            }
+
+            Span<ushort> v = stackalloc ushort[StepCadence.SAMPLES];
+
+            for (int k = 0; k < StepCadence.SAMPLES; k++)
+            {
+                v[k] = c.Samples[k];
+            }
+
+            v.Sort();
+            int median = v[StepCadence.SAMPLES / 2];
+
+            return v[StepCadence.SAMPLES - 1] - v[0] <= Math.Max(median * STEADY_PCT / 100, STEADY_MIN_MS) ? median : 0;
+        }
+
         /// <summary>The moves queued behind the front step (a turn in place takes no time).</summary>
         public static int MovesBehind(in StepsComponent s)
         {
@@ -249,14 +284,15 @@ namespace ClassicUO.Game
         /// <paramref name="movesBehind"/> steps after this one.
         /// </summary>
         public static int Duration(int table, int cadence, int movesBehind, int sinceLastMove, out bool drained) =>
-            Duration(table, cadence, movesBehind, sinceLastMove, false, out drained);
+            Duration(table, cadence, movesBehind, sinceLastMove, 0, out drained);
 
         /// <summary>
-        /// <see cref="Duration(int, int, int, int, out bool)"/>; with <paramref name="slow"/> (step_pace_slow) a pace above
-        /// <see cref="SLOW_PCT"/>% of the table is used too, up to <see cref="SLOW_MAX_MS"/>: the step ends about when the
-        /// next move is due, so a slow walker keeps walking instead of standing between moves. The drain still applies.
+        /// <see cref="Duration(int, int, int, int, out bool)"/>; step_pace_slow: with nothing queued behind the step, a steady
+        /// <paramref name="slowPace"/> (<see cref="SlowPace"/>, 0: none) above <see cref="SLOW_PCT"/>% of the table is used,
+        /// up to <see cref="SLOW_MAX_MS"/>: the step ends about when the next move is due, so a slow walker keeps walking
+        /// instead of standing between moves. A step with a move queued behind it is never stretched.
         /// </summary>
-        public static int Duration(int table, int cadence, int movesBehind, int sinceLastMove, bool slow, out bool drained)
+        public static int Duration(int table, int cadence, int movesBehind, int sinceLastMove, int slowPace, out bool drained)
         {
             int d = table;
 
@@ -264,9 +300,9 @@ namespace ClassicUO.Game
             {
                 d = cadence;
             }
-            else if (slow && cadence * 100 > table * SLOW_PCT)
+            else if (movesBehind == 0 && slowPace * 100 > table * SLOW_PCT)
             {
-                d = Math.Min(cadence, SLOW_MAX_MS);
+                d = Math.Min(slowPace, SLOW_MAX_MS);
             }
 
             d = Math.Max(MIN_MS, d);
@@ -288,8 +324,24 @@ namespace ClassicUO.Game
             int table = MovementSpeed.TimeToCompleteMovement(run, mounted);
             int cadence = s.Cadence.Mode == Mode(run, mounted) ? Cadence(in s.Cadence) : 0;
             int since = s.Cadence.Mode != 0 ? Math.Max(0, (int)(ticks - s.Cadence.LastMove)) : 0;
+            int slowPace = slow && s.Cadence.Mode == Mode(run, mounted) ? SlowPace(in s.Cadence) : 0;
 
-            return Duration(table, cadence, MovesBehind(in s), since, slow, out drained);
+            return Duration(table, cadence, MovesBehind(in s), since, slowPace, out drained);
+        }
+
+        /// <summary>
+        /// step_pace_slow: a running step that was stretched (longer than the table, which only a slow pace gives) and now
+        /// has a move queued behind it: the duration the rule without step_pace_slow gives it (the table, or drained), so
+        /// an early move costs at most the part of one step already walked. 0: keep the fixed duration.
+        /// </summary>
+        public static int CutStretched(in StepsComponent s, bool run, bool mounted, uint ticks)
+        {
+            if (s.FrontDuration <= MovementSpeed.TimeToCompleteMovement(run, mounted) || MovesBehind(in s) == 0)
+            {
+                return 0;
+            }
+
+            return Duration(in s, run, mounted, ticks, false, out _);
         }
 
         /// <summary>

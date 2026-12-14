@@ -1,6 +1,6 @@
 #if CUO_DEVTOOLS
-// Checks step_pace_slow (with step_drain on): the duration each front step gets against the other switch state's, and the
-// walk restarts a viewer sees (moves that start a walk less than StepDrain.RESET_GAP_MS after the previous one).
+// Checks step_pace_slow (with step_drain on): the duration each front step gets against the other switch state's, the
+// stretched steps cut short by an early move, and the walk restarts a viewer sees (moves that start a walk less than StepDrain.RESET_GAP_MS after the previous one).
 // Control (read once): CUO_STEP_PACE_SLOW_CHECK=1.
 // Lifetime: TEMPORARY; delete with the step_pace_slow switch once it has been default on for a while.
 using System;
@@ -19,8 +19,9 @@ internal static class StepPaceSlowCheck
     /// <summary>Tests: where the lines go (null: the log).</summary>
     internal static Action<string> Sink;
 
-    internal static long Steps, Diffs, WalkStarts, WalkRestarts, WalkStartGapMs;
+    internal static long Steps, Diffs, Cuts, WalkStarts, WalkRestarts, WalkStartGapMs;
     private static uint _nextSummary;
+    private static bool _summaryArmed;
 
     /// <summary>The front step's duration was fixed at <paramref name="duration"/>: log the other switch state's when it differs.</summary>
     [Conditional("CUO_DEVTOOLS")]
@@ -42,10 +43,29 @@ internal static class StepPaceSlowCheck
             if (Diffs <= 20)
             {
                 int table = MovementSpeed.TimeToCompleteMovement(run, mounted);
-                int cadence = s.Cadence.Mode == StepDrain.Mode(run, mounted) ? StepDrain.Cadence(in s.Cadence) : 0;
+                bool mode = s.Cadence.Mode == StepDrain.Mode(run, mounted);
+                int cadence = mode ? StepDrain.Cadence(in s.Cadence) : 0;
+                int steady = mode ? StepDrain.SlowPace(in s.Cadence) : 0;
                 int oldMs = slow ? other : duration, newMs = slow ? duration : other;
-                Write($"[step-pace-slow-check] 0x{serial:X8} run {run} mounted {mounted}: table {table} ms, pace {cadence} ms | old {oldMs} ms | new {newMs} ms");
+                Write($"[step-pace-slow-check] 0x{serial:X8} run {run} mounted {mounted}: table {table} ms, pace {cadence} ms, steady pace {steady} ms | old {oldMs} ms | new {newMs} ms");
             }
+        }
+
+        SummaryWhenDue(ticks);
+    }
+
+    /// <summary>A stretched step of <paramref name="from"/> ms was cut to <paramref name="to"/> ms: a move queued behind it.</summary>
+    [Conditional("CUO_DEVTOOLS")]
+    internal static void Cut(uint serial, int from, int to, uint ticks)
+    {
+        if (!On)
+        {
+            return;
+        }
+
+        if (++Cuts <= 20)
+        {
+            Write($"[step-pace-slow-check] 0x{serial:X8} stretched step cut from {from} ms to {to} ms: a move queued behind it");
         }
 
         SummaryWhenDue(ticks);
@@ -75,19 +95,22 @@ internal static class StepPaceSlowCheck
     }
 
     internal static string Summary() =>
-        $"[step-pace-slow-check] step_drain {(StepDrain.On ? "on" : "off")} step_pace_slow {(StepDrain.SlowOn ? "on" : "off")}: steps {Steps}, durations different {Diffs}; " +
+        $"[step-pace-slow-check] step_drain {(StepDrain.On ? "on" : "off")} step_pace_slow {(StepDrain.SlowOn ? "on" : "off")}: steps {Steps}, durations different {Diffs}, stretched steps cut {Cuts}; " +
         $"mid-walk starts {WalkStarts}, walk restarts {WalkRestarts}, mean time since the previous walk start {(WalkStarts == 0 ? 0 : WalkStartGapMs / WalkStarts)} ms";
 
     internal static void Reset()
     {
-        Steps = Diffs = WalkStarts = WalkRestarts = WalkStartGapMs = 0;
+        Steps = Diffs = Cuts = WalkStarts = WalkRestarts = WalkStartGapMs = 0;
         _nextSummary = 0;
+        _summaryArmed = false;
     }
 
     private static void SummaryWhenDue(uint ticks)
     {
-        if (ticks >= _nextSummary)
+        // wrap-safe: the tick count is a uint
+        if (!_summaryArmed || (int)(ticks - _nextSummary) >= 0)
         {
+            _summaryArmed = true;
             _nextSummary = ticks + 5000;
             Write(Summary());
         }

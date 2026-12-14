@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using ClassicUO.Game;
 using ClassicUO.Game.Data;
+using ClassicUO.Game.GameObjects;
 using FluentAssertions;
 using Xunit;
 
@@ -27,8 +28,8 @@ namespace ClassicUO.UnitTests.Ecs
 
             // off: every move finishes at the table time and stands for the rest of the pace
             off.LongGaps.Should().BeGreaterThan(path.Count / 3);
-            // on: once the pace is learned, no stand gap restarts the walk
-            on.LongGaps.Should().BeLessOrEqualTo(StepDrain.LEARN_SAMPLES + 1);
+            // on: once the pace is learned and steady (all eight samples), no stand gap restarts the walk
+            on.LongGaps.Should().BeLessOrEqualTo(ClassicUO.Ecs.StepCadence.SAMPLES + 1);
             on.IdleMs.Should().BeLessThan(off.IdleMs / 3);
             on.Rejected.Should().Be(0);
             on.LagAtLastArrival.Should().BeLessOrEqualTo(2);
@@ -78,6 +79,65 @@ namespace ClassicUO.UnitTests.Ecs
             slow.IdleMs.Should().Be(plain.IdleMs);
         }
 
+        // step_pace_slow: the animation advance spaces the walk frames of a stretched step (800 ms, table 400) twice as far
+        // apart (MobileAnimationAdvanceSystem.SlowWalkDue); with the switch off they keep the table spacing
+        [Fact]
+        public void StepPaceSlow_Stretched_Step_Spaces_Its_Walk_Frames()
+        {
+            int Gap(bool slow)
+            {
+                World world = BuildT5b(T5bStart.Standing, out uint serial);
+                Mobile.FrameDelayOverride = 16;
+                StepDrain.OverrideForTests = true;
+                StepDrain.SlowOverrideForTests = slow;
+
+                try
+                {
+                    world.Writer.ThrowOnViolation = true;
+                    Mobile m = world.Mobiles.Get(serial);
+                    FakeAdvanceSource src = T5bDataOf(T5bData.People);
+                    m.EnqueueStep(1001, 1000, 0, Direction.East, false);
+                    world.Ecs.Mirror.TryGetEntity(serial, out Friflo.Engine.ECS.Entity e).Should().BeTrue();
+
+                    // the first frame fixes the table duration; the step is then taken as a stretched one
+                    Time.Ticks += 16;
+                    NewUpdateNoSteps(world, m, src).Should().BeTrue();
+                    world.Writer.FixStepDuration(m, 800);
+                    e.GetComponent<ClassicUO.Ecs.Steps>().FrontDuration.Should().Be(800);
+                    long due = e.GetComponent<ClassicUO.Ecs.AnimationTimer>().AnimDue;
+
+                    for (int i = 0; i < 40; i++)
+                    {
+                        Time.Ticks += 16;
+                        NewUpdateNoSteps(world, m, src).Should().BeTrue();
+                        long now = e.GetComponent<ClassicUO.Ecs.AnimationTimer>().AnimDue;
+
+                        if (now != due)
+                        {
+                            return (int)(now - Time.Ticks);
+                        }
+
+                        due = now;
+                    }
+
+                    return -1;
+                }
+                finally
+                {
+                    Mobile.FrameDelayOverride = null;
+                    StepDrain.OverrideForTests = null;
+                    StepDrain.SlowOverrideForTests = null;
+                }
+            }
+
+            int off = Gap(false), on = Gap(true);
+            _output.WriteLine($"walk frame gap: off {off} ms, on {on} ms");
+
+            off.Should().BeGreaterThan(0);
+            on.Should().Be(StepDrain.WalkFrameDelay(off, 800, MovementSpeed.STEP_DELAY_WALK));
+            on.Should().Be(off * 2);
+        }
+
 #if CUO_DEVTOOLS
         // CUO_STEP_PACE_SLOW_CHECK: each fixed step's duration against the other switch state's, in both states, without
         // changing the timing
@@ -100,7 +160,7 @@ namespace ClassicUO.UnitTests.Ecs
                 r.Completions.Should().Equal(unchecked_.Completions, "the checker only observes");
                 MovementDiagnostics.StepPaceSlowCheck.Steps.Should().BeGreaterThan(0);
                 MovementDiagnostics.StepPaceSlowCheck.Diffs.Should().BeGreaterThan(0);
-                lines.Should().Contain(l => l.Contains("table 400 ms, pace 650 ms | old 400 ms | new 650 ms"));
+                lines.Should().Contain(l => l.Contains("table 400 ms, pace 650 ms, steady pace 650 ms | old 400 ms | new 650 ms"));
                 lines.Should().Contain(l => l.Contains($"step_drain on step_pace_slow {(slow ? "on" : "off")}"));
 
                 if (!slow)

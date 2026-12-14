@@ -366,7 +366,20 @@ namespace ClassicUO.Game
         {
             if (s.FrontDuration != 0)
             {
-                return s.FrontDuration;
+                // step_pace_slow: a stretched step ends by the old rule once a move queues behind it
+                int cut = StepDrain.SlowOn ? StepDrain.CutStretched(in s, front.Run, mounted, ticks) : 0;
+
+                if (cut == 0)
+                {
+                    return s.FrontDuration;
+                }
+
+#if CUO_DEVTOOLS
+                MovementDiagnostics.StepPaceSlowCheck.Cut(mob.Serial, s.FrontDuration, cut, ticks);
+#endif
+                world.Writer.FixStepDuration(mob, (ushort)cut);
+
+                return cut;
             }
 
             int duration = StepDrain.Duration(in s, front.Run, mounted, ticks, StepDrain.SlowOn, out bool drained);
