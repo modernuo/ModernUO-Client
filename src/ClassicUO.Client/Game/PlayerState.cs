@@ -38,11 +38,37 @@ namespace ClassicUO.Game
         public IReadOnlyDictionary<BuffIconType, BuffIcon> BuffIcons => _buffIcons;
 
         /// <summary>
-        /// Corpses auto-open has opened (<c>PlayerMobile.OpenCorpsesInRange</c>). The server's delete of the item (WorldWriter.RemoveWorldItem) removes the serial.
+        /// Corpses auto-open has opened (<c>PlayerMobile.OpenCorpsesInRange</c>). A serial reused by a new corpse stays in
+        /// the set until logout, as it did on PlayerMobile. The server's 0x1D also fires on map change and item moves, so
+        /// a delete does not clear it (a looted corpse would re-open after a facet round trip); <see cref="AddCapped"/>
+        /// bounds it instead, dropping the oldest past <see cref="MaxOpenedCorpses"/>.
         /// </summary>
         public readonly HashSet<uint> AutoOpenedCorpses = new HashSet<uint>();
-        /// <summary>Corpses opened by the player (<c>GameActions.OpenCorpse</c>) whose gump has not opened yet.</summary>
         public readonly HashSet<uint> ManualOpenedCorpses = new HashSet<uint>();
+
+        public const int MaxOpenedCorpses = 2048;
+
+        /// <summary>
+        /// Adds to one of the opened-corpse sets. At the cap the oldest quarter goes: a HashSet enumerates in insertion order
+        /// only until a removal frees a slot that a later add reuses, so the survivors are re-added in order after a Clear
+        /// (once per cap/4 adds, a few KB, never per frame; the set is never removed from before logout otherwise).
+        /// </summary>
+        public static void AddCapped(HashSet<uint> set, uint serial, int max = MaxOpenedCorpses)
+        {
+            if (set.Count >= max && !set.Contains(serial))
+            {
+                uint[] all = new uint[set.Count];
+                set.CopyTo(all);
+                set.Clear();
+
+                for (int i = Math.Max(1, max / 4); i < all.Length; i++)
+                {
+                    set.Add(all[i]);
+                }
+            }
+
+            set.Add(serial);
+        }
 
         public readonly Ability[] Abilities = [Ability.Invalid, Ability.Invalid];
         public ref Ability PrimaryAbility => ref Abilities[0];

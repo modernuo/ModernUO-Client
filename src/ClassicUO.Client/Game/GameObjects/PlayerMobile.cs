@@ -329,7 +329,7 @@ namespace ClassicUO.Game.GameObjects
 
         private void AutoOpenCorpse(Item item)
         {
-            World.PlayerState.AutoOpenedCorpses.Add(item.Serial);
+            PlayerState.AddCapped(World.PlayerState.AutoOpenedCorpses, item.Serial);
 
             if (CorpseOpenSink != null)
             {

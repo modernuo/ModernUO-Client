@@ -578,10 +578,6 @@ namespace ClassicUO.Game
             NoteWornLeaving(item);
             CancelSubtreePlacements(item);
 
-            // the server's delete ends a corpse's auto-open memory; the sets would otherwise grow for the whole session
-            _world.PlayerState.AutoOpenedCorpses.Remove(serial);
-            _world.PlayerState.ManualOpenedCorpses.Remove(serial);
-
             using (Open(item, null))
             {
 #if CUO_DEVTOOLS
