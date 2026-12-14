@@ -19,6 +19,7 @@ internal static class ReentryStepCheck
 
     internal static long Removals, Returns, Stepped, Same, Far;
     private static uint _nextSummary;
+    private static bool _summaryArmed;
 
     /// <summary>A mobile was removed <paramref name="distance"/> tiles from the player and remembered at <paramref name="x"/>,<paramref name="y"/>.</summary>
     [Conditional("CUO_DEVTOOLS")]
@@ -80,12 +81,15 @@ internal static class ReentryStepCheck
     {
         Removals = Returns = Stepped = Same = Far = 0;
         _nextSummary = 0;
+        _summaryArmed = false;
     }
 
     private static void SummaryWhenDue(uint ticks)
     {
-        if (ticks >= _nextSummary)
+        // wrap-safe: the tick count is a uint
+        if (!_summaryArmed || (int)(ticks - _nextSummary) >= 0)
         {
+            _summaryArmed = true;
             _nextSummary = ticks + 5000;
             Write(Summary());
         }
