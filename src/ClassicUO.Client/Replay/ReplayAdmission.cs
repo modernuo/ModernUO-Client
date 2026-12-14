@@ -415,6 +415,8 @@ internal static class ReplayAdmission
             S("light_batch",s.LightBatch),
             S("legacy_instanced_sprites",s.LegacyInstancedSprites),
             S("legacy_chunk_items",s.LegacyChunkItems),
+            S("legacy_flush_lazy",s.LegacyFlushLazy),
+            S("legacy_small_flush",s.LegacySmallFlush),
             S("render_metadata",s.RenderMetadata),
             S("render_animation_phase",s.RenderAnimationPhase),
             S("render_group_metadata",s.RenderGroupMetadata),

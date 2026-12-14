@@ -57,6 +57,8 @@ internal static class ReplayConfigurationCodec
         bytes.Value("light_budget"); bytes.Value(s.LightBudget);
         bytes.Value("light_batch"); bytes.Value(s.LightBatch);
         bytes.Value("legacy_instanced_sprites"); bytes.Value(s.LegacyInstancedSprites);
+        bytes.Value("legacy_flush_lazy"); bytes.Value(s.LegacyFlushLazy);
+        bytes.Value("legacy_small_flush"); bytes.Value(s.LegacySmallFlush);
         // Phase B is compared separately by frozen CUOARM; only its actual effects enter common input.
         bytes.Value("render_metadata"); bytes.Value(s.RenderMetadata);
         bytes.Value("render_animation_phase"); bytes.Value(s.RenderAnimationPhase);

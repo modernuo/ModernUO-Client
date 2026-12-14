@@ -1678,6 +1678,7 @@ namespace ClassicUO.Game.Scenes
 
 #if CUO_DEVTOOLS
             LegacyInstancedSprites.Summary();
+            LegacyFlush.Summary();
 #endif
 
             if (CheckDeathScreen(batcher))

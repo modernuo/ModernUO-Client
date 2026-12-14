@@ -62,6 +62,14 @@ namespace ClassicUO.Renderer.Effects
             CurrentTechnique = _technique;
         }
 
+        /// <summary>The technique <see cref="Pass"/> belongs to (what a quad, mesh or direct draw needs applied).</summary>
+        public EffectTechnique SelectedTechnique => _technique;
+
+        public EffectTechnique InstancedTechnique => _instancedTechnique;
+
+        /// <summary>legacy_small_flush: the selected technique has the instanced technique's pixel shader (PixelShader_Hue).</summary>
+        public bool HueSelected => _technique == _hueTechnique;
+
         public EffectParameter MatrixTransform { get; }
         public EffectParameter WorldMatrix { get; }
         public EffectParameter Viewport { get; }

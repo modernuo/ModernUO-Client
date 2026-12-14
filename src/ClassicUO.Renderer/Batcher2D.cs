@@ -174,6 +174,7 @@ namespace ClassicUO.Renderer
             FrameUploadCalls = FrameUploadBytes = 0;
             FrameUploadSprites = FrameMeshBuildBytes = FrameMeshAlphaBytes = FrameMeshIndexBytes = 0;
             FrameInstancedSprites = FrameQuadSprites = FramePathSwitches = FrameInstanceBytes = 0;
+            FramePassApplies = FrameTechniqueSets = FrameStreamBinds = FrameSmallFlushes = FrameSmallFlushSprites = 0;
             Array.Clear(FrameSpriteSplit);
             Array.Clear(FrameObjectSplit);
             FrameGpuTicks = 0;
@@ -225,14 +226,12 @@ namespace ClassicUO.Renderer
 
         private void ApplyEffect()
         {
-            if (!_effectDirty)
+            if (!NeedsNormalApply(_effectDirty, _instancedApplied))
             {
                 return;
             }
 
-            _basicUOEffect.Pass.Apply();
-            _effectDirty = false;
-            EffectApplies++;
+            ApplyNormalPass();
         }
 
         /// <summary>Basic effect Pass.Apply() calls since start (DevBench reports them per plan entry).</summary>
@@ -1075,6 +1074,9 @@ namespace ClassicUO.Renderer
             _customEffect = customEffect;
             _transformMatrix = transform_matrix;
             _effectDirty = true;
+#if CUO_DEVTOOLS
+            LegacyFlushCheck.Invalidate(this);
+#endif
         }
 
         public void End()
@@ -1452,6 +1454,9 @@ namespace ClassicUO.Renderer
             }
             else
             {
+#if CUO_DEVTOOLS
+                LegacyFlushCheck.Draw(this, false);
+#endif
                 GraphicsDevice.DrawIndexedPrimitives(
                     PrimitiveType.TriangleList,
                     0,
@@ -1497,7 +1502,7 @@ namespace ClassicUO.Renderer
             }
 
             ApplyEffect();
-            GraphicsDevice.SetVertexBuffer(_vertexBuffer);
+            BindQuadStream();
             GraphicsDevice.Indices = _indexBuffer;
         }
 
@@ -1505,7 +1510,7 @@ namespace ClassicUO.Renderer
         {
             ApplyDeviceStates();
             GraphicsDevice.Indices = _indexBuffer;
-            GraphicsDevice.SetVertexBuffer(_vertexBuffer);
+            BindQuadStream();
             ApplyEffect();
         }
 
@@ -1583,6 +1588,11 @@ namespace ClassicUO.Renderer
         private void FlushQueue()
         {
             // at most one queue holds sprites (a path change flushes), so drawing the instances first keeps the order
+            if (_numInstances != 0 && SmallFlushOn())
+            {
+                InstancesToQuads();
+            }
+
             FlushInstances();
 
             if (_suppress)
@@ -1705,6 +1715,9 @@ namespace ClassicUO.Renderer
             }
             else
             {
+#if CUO_DEVTOOLS
+                LegacyFlushCheck.Draw(this, false);
+#endif
                 GraphicsDevice.DrawIndexedPrimitives
                 (
                     PrimitiveType.TriangleList,

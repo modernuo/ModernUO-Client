@@ -145,6 +145,7 @@ namespace ClassicUO.Renderer
             LandBatchCheck.Mesh(texture, startIndex, primitiveCount, numVertices);
             LandBatchCheck.Bound(this, texture, "mesh");
             LandQueueCheck.MeshBound(this);
+            LegacyFlushCheck.Draw(this, false);
 #endif
 
             if (_customEffect != null)
@@ -304,8 +305,7 @@ namespace ClassicUO.Renderer
 
             ApplyDeviceStates();
             GraphicsDevice.Indices = _indexBuffer;
-            _basicUOEffect.ApplyInstanced();
-            EffectApplies++;
+            BeginInstancedPass();
 
             _instanceBindings[0] = new VertexBufferBinding(_cornerBuffer, 0, 0);
 
@@ -346,10 +346,7 @@ namespace ClassicUO.Renderer
             Array.Clear(_instanceTextures, 0, _numInstances);
             _numInstances = 0;
 
-            _basicUOEffect.RestoreTechnique();
-            _effectDirty = true;
-            ApplyEffect();
-            GraphicsDevice.SetVertexBuffer(_vertexBuffer);
+            EndInstancedPass();
 
             if (CollectFrameStats)
             {
@@ -369,8 +366,15 @@ namespace ClassicUO.Renderer
 
             _instanceBindings[1] = new VertexBufferBinding(_instanceBuffer, firstInstance, 1);
             GraphicsDevice.SetVertexBuffers(_instanceBindings);
+
+            if (CollectFrameStats)
+            {
+                FrameStreamBinds++;
+            }
+
             LandBatchCheck.Bound(this, texture, "instance");
             LandQueueCheck.Bound(this);
+            LegacyFlushCheck.Draw(this, true);
             GraphicsDevice.DrawInstancedPrimitives(PrimitiveType.TriangleList, 0, 0, 4, 0, 2, count);
         }
 
@@ -392,35 +396,23 @@ namespace ClassicUO.Renderer
                 _worldOffsetActive = true;
                 _appliedWorldIdentity = false;
                 _basicUOEffect.WorldMatrix.SetValue(Matrix.CreateTranslation(-offsetX, -offsetY, 0));
-                _basicUOEffect.ApplyInstanced();
-                EffectApplies++;
+                _effectDirty = true;
+                BeginInstancedPass();
                 UsePage(texture);
                 GraphicsDevice.Textures[0] = texture;
                 GraphicsDevice.Indices = _indexBuffer;
                 _instanceBindings[0] = new VertexBufferBinding(_cornerBuffer, 0, 0);
                 _instanceBindings[1] = new VertexBufferBinding(buffer, first, 1);
                 GraphicsDevice.SetVertexBuffers(_instanceBindings);
+                if (CollectFrameStats) FrameStreamBinds++;
                 LandBatchCheck.Bound(this, texture, "instance");
+                LegacyFlushCheck.Draw(this, true);
                 GraphicsDevice.DrawInstancedPrimitives(PrimitiveType.TriangleList, 0, 0, 4, 0, 2, count);
                 if (CollectFrameStats) FrameDrawCalls++;
             }
             finally
             {
-                _worldOffsetActive = false;
-                _appliedWorldIdentity = true;
-                _effectDirty = true;
-                _instanceBindings[1] = default;
-                try
-                {
-                    _basicUOEffect.WorldMatrix.SetValue(Matrix.Identity);
-                    _basicUOEffect.RestoreTechnique();
-                    ApplyEffect();
-                }
-                finally
-                {
-                    GraphicsDevice.SetVertexBuffer(_vertexBuffer);
-                    GraphicsDevice.Indices = _indexBuffer;
-                }
+                EndResidentPass();
             }
         }
 #endif

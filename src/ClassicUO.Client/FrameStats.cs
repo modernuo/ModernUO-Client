@@ -338,6 +338,13 @@ namespace ClassicUO
         ArtRetiringKiB,
         ArtAllowanceKiB,
         LandReadyCapReleases,
+        // legacy_flush_lazy / legacy_small_flush: basic effect pass applies, technique sets around instance draws, vertex stream
+        // binds by the batcher, and the instance flushes (and sprites) sent to the quad path
+        LegPassApplies,
+        LegTechniqueSets,
+        LegStreamBinds,
+        LegSmallFlushes,
+        LegSmallFlushSprites,
         Count
     }
 
@@ -423,7 +430,8 @@ namespace ClassicUO
             "emitter_rebuilds", "emitter_overflows", "emitter_visited_bytes",
             "chunk_light_chunks", "chunk_light_tiles", "chunk_light_objects", "gpu_settle_chunks", "gpu_settle_tiles", "gpu_settle_objects", "gpu_mask_tiles", "gpu_mask_objects",
             "leg_resident_items", "leg_resident_sprites", "leg_resident_runs", "leg_resident_slices", "leg_resident_upload_bytes",
-            "art_required_pages", "art_required_kib", "art_live_kib", "art_retiring_kib", "art_allowance_kib", "land_ready_cap_releases" };
+            "art_required_pages", "art_required_kib", "art_live_kib", "art_retiring_kib", "art_allowance_kib", "land_ready_cap_releases",
+            "leg_pass_applies", "leg_technique_sets", "leg_stream_binds", "leg_small_flushes", "leg_small_flush_sprites" };
 #if CUO_DEVTOOLS
         private static readonly DevTools.Diagnostics.Rendering.ArtDemandWindow _artWindow = new();
 
@@ -826,6 +834,11 @@ namespace ClassicUO
             _cur[(int)FrameCounter.LegQuadSprites] = UltimaBatcher2D.FrameQuadSprites;
             _cur[(int)FrameCounter.LegPathSwitches] = UltimaBatcher2D.FramePathSwitches;
             _cur[(int)FrameCounter.LegInstBytes] = UltimaBatcher2D.FrameInstanceBytes;
+            _cur[(int)FrameCounter.LegPassApplies] = UltimaBatcher2D.FramePassApplies;
+            _cur[(int)FrameCounter.LegTechniqueSets] = UltimaBatcher2D.FrameTechniqueSets;
+            _cur[(int)FrameCounter.LegStreamBinds] = UltimaBatcher2D.FrameStreamBinds;
+            _cur[(int)FrameCounter.LegSmallFlushes] = UltimaBatcher2D.FrameSmallFlushes;
+            _cur[(int)FrameCounter.LegSmallFlushSprites] = UltimaBatcher2D.FrameSmallFlushSprites;
             _cur[(int)FrameCounter.MeshBuildBytes] = UltimaBatcher2D.FrameMeshBuildBytes;
             _cur[(int)FrameCounter.MeshAlphaBytes] = UltimaBatcher2D.FrameMeshAlphaBytes;
             _cur[(int)FrameCounter.MeshIndexBytes] = UltimaBatcher2D.FrameMeshIndexBytes;

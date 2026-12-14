@@ -154,7 +154,7 @@ internal sealed class ReplayRecordingSink : IDisposable
         "view_margin_body" or "light_occlusion" or "light_occlusion_cache" or
         "light_occlusion_bake" or "light_occlusion_bake_world_phase" or "light_alpha_fade" or
         "light_range" or "light_batch" or "legacy_instanced_sprites" or
-        "legacy_chunk_items" or "render_metadata" or "render_animation_phase" or
+        "legacy_chunk_items" or "legacy_flush_lazy" or "render_metadata" or "render_animation_phase" or
         "render_group_metadata" or "worldmap_idle_loop" or "event_loop_linux" or
         "event_loop_macos" or "art_container_prefetch" or "gump_decode_budget" or
         "gump_layout_v2" or "gump_layout_cache" or "gump_resend_patch" or
@@ -174,7 +174,7 @@ internal sealed class ReplayRecordingSink : IDisposable
         "renderer" => MetadataShape.LegacyRenderer,
         "fps" or "settings_version" or "login_music_volume" or
         "event_loop_max_wait_ms" or "event_loop_idle_max_wait_ms" or "light_range_tiles" or
-        "light_budget" or "opl_request_budget" => MetadataShape.NonnegativeInteger,
+        "light_budget" or "opl_request_budget" or "legacy_small_flush" => MetadataShape.NonnegativeInteger,
         "window_size" => MetadataShape.Size,
         _ => MetadataShape.Unsupported
     };
