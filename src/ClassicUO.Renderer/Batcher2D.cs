@@ -174,6 +174,7 @@ namespace ClassicUO.Renderer
             FrameUploadCalls = FrameUploadBytes = 0;
             FrameUploadSprites = FrameMeshBuildBytes = FrameMeshAlphaBytes = FrameMeshIndexBytes = 0;
             FrameInstancedSprites = FrameQuadSprites = FramePathSwitches = FrameInstanceBytes = 0;
+            FramePassApplies = FrameTechniqueSets = FrameStreamBinds = FrameSmallFlushes = FrameSmallFlushSprites = 0;
             Array.Clear(FrameSpriteSplit);
             Array.Clear(FrameObjectSplit);
             FrameGpuTicks = 0;
@@ -197,7 +198,7 @@ namespace ClassicUO.Renderer
             if (f != _brightlight)
             {
                 _brightlight = f;
-                _basicUOEffect.Brighlight.SetValue(f);
+                DevBrightlight(f);
                 _effectDirty = true;
             }
         }
@@ -207,7 +208,7 @@ namespace ClassicUO.Renderer
             if (radius != _circleRadius)
             {
                 _circleRadius = radius;
-                _basicUOEffect.CircleOfTransparencyRadius.SetValue(radius);
+                DevRadius(radius);
                 _effectDirty = true;
             }
         }
@@ -225,14 +226,12 @@ namespace ClassicUO.Renderer
 
         private void ApplyEffect()
         {
-            if (!_effectDirty)
+            if (!NeedsNormalApply(_effectDirty, _instancedApplied))
             {
                 return;
             }
 
-            _basicUOEffect.Pass.Apply();
-            _effectDirty = false;
-            EffectApplies++;
+            ApplyNormalPass();
         }
 
         /// <summary>Basic effect Pass.Apply() calls since start (DevBench reports them per plan entry).</summary>
@@ -1075,6 +1074,9 @@ namespace ClassicUO.Renderer
             _customEffect = customEffect;
             _transformMatrix = transform_matrix;
             _effectDirty = true;
+#if CUO_DEVTOOLS
+            LegacyFlushCheck.Invalidate(this);
+#endif
         }
 
         public void End()
@@ -1430,36 +1432,25 @@ namespace ClassicUO.Renderer
             long t0 = CollectFrameStats ? Stopwatch.GetTimestamp() : 0;
 
             UsePage(texture);
-            GraphicsDevice.Textures[0] = texture;
+            DevTexture(texture);
             ApplyEffect();
 
             if (_customEffect != null)
             {
                 foreach (EffectPass pass in _customEffect.CurrentTechnique.Passes)
                 {
-                    pass.Apply();
-                    GraphicsDevice.DrawIndexedPrimitives(
-                        PrimitiveType.TriangleList,
-                        0,
-                        0,
-                        numVertices,
-                        startIndex,
-                        primitiveCount
-                    );
+                    DevCustomPass(pass);
+                    DevDrawIndexed(0, numVertices, startIndex, primitiveCount);
                 }
 
                 _effectDirty = true;
             }
             else
             {
-                GraphicsDevice.DrawIndexedPrimitives(
-                    PrimitiveType.TriangleList,
-                    0,
-                    0,
-                    numVertices,
-                    startIndex,
-                    primitiveCount
-                );
+#if CUO_DEVTOOLS
+                LegacyFlushCheck.BeforeDraw(this, LegacyFlushCheck.Direct, null);
+#endif
+                DevDrawIndexed(0, numVertices, startIndex, primitiveCount);
             }
 
             if (CollectFrameStats)
@@ -1476,7 +1467,7 @@ namespace ClassicUO.Renderer
             Flush();
             ApplyStates();
             _worldOffsetActive = true;
-            _basicUOEffect.WorldMatrix.SetValue(Matrix.CreateTranslation(-offsetX, -offsetY, 0));
+            DevWorld(Matrix.CreateTranslation(-offsetX, -offsetY, 0));
             _appliedWorldIdentity = false;
             _effectDirty = true;
             ApplyEffect();
@@ -1491,34 +1482,28 @@ namespace ClassicUO.Renderer
 
             if (!_appliedWorldIdentity)
             {
-                _basicUOEffect.WorldMatrix.SetValue(Matrix.Identity);
+                DevWorld(Matrix.Identity);
                 _appliedWorldIdentity = true;
                 _effectDirty = true;
             }
 
             ApplyEffect();
-            GraphicsDevice.SetVertexBuffer(_vertexBuffer);
-            GraphicsDevice.Indices = _indexBuffer;
+            BindQuadStream();
+            DevIndices(_indexBuffer);
         }
 
         private void ApplyStates()
         {
             ApplyDeviceStates();
-            GraphicsDevice.Indices = _indexBuffer;
-            GraphicsDevice.SetVertexBuffer(_vertexBuffer);
+            DevIndices(_indexBuffer);
+            BindQuadStream();
             ApplyEffect();
         }
 
         // ApplyStates without the buffers and the effect pass: the instance path binds its own streams and technique
         private void ApplyDeviceStates()
         {
-            GraphicsDevice.BlendState = _blendState;
-            GraphicsDevice.DepthStencilState = _stencil;
-            GraphicsDevice.RasterizerState = _rasterizerState;
-            GraphicsDevice.SamplerStates[0] = _sampler;
-            GraphicsDevice.SamplerStates[1] = SamplerState.PointClamp;
-            GraphicsDevice.SamplerStates[2] = SamplerState.PointClamp;
-            GraphicsDevice.SamplerStates[3] = SamplerState.PointClamp;
+            DevStates();
 
             Viewport viewport = GraphicsDevice.Viewport;
 
@@ -1543,14 +1528,13 @@ namespace ClassicUO.Renderer
                 //Matrix halfPixelOffset = Matrix.CreateTranslation(-0.5f, -0.5f, 0);
                 //Matrix.Multiply(ref halfPixelOffset, ref matrix, out matrix);
 
-                _basicUOEffect.Viewport.SetValue(new Vector2(viewport.Width, viewport.Height));
-                _basicUOEffect.MatrixTransform.SetValue(matrix);
+                DevProjection(new Vector2(viewport.Width, viewport.Height), in matrix);
                 _effectDirty = true;
             }
 
             if (!_worldOffsetActive && !_appliedWorldIdentity)
             {
-                _basicUOEffect.WorldMatrix.SetValue(Matrix.Identity);
+                DevWorld(Matrix.Identity);
                 _appliedWorldIdentity = true;
                 _effectDirty = true;
             }
@@ -1583,6 +1567,11 @@ namespace ClassicUO.Renderer
         private void FlushQueue()
         {
             // at most one queue holds sprites (a path change flushes), so drawing the instances first keeps the order
+            if (_numInstances != 0 && SmallFlushOn())
+            {
+                InstancesToQuads();
+            }
+
             FlushInstances();
 
             if (_suppress)
@@ -1683,37 +1672,24 @@ namespace ClassicUO.Renderer
             }
 
             UsePage(texture);
-            GraphicsDevice.Textures[0] = texture;
+            DevTexture(texture);
 
             if (_customEffect != null)
             {
                 foreach (EffectPass pass in _customEffect.CurrentTechnique.Passes)
                 {
-                    pass.Apply();
-                    GraphicsDevice.DrawIndexedPrimitives
-                    (
-                        PrimitiveType.TriangleList,
-                        baseSprite << 2,
-                        0,
-                        batchSize << 2,
-                        0,
-                        batchSize << 1
-                    );
+                    DevCustomPass(pass);
+                    DevDrawIndexed(baseSprite << 2, batchSize << 2, 0, batchSize << 1);
                 }
 
                 _effectDirty = true;
             }
             else
             {
-                GraphicsDevice.DrawIndexedPrimitives
-                (
-                    PrimitiveType.TriangleList,
-                    baseSprite << 2,
-                    0,
-                    batchSize << 2,
-                    0,
-                    batchSize << 1
-                );
+#if CUO_DEVTOOLS
+                LegacyFlushCheck.BeforeDraw(this, LegacyFlushCheck.Quad, null);
+#endif
+                DevDrawIndexed(baseSprite << 2, batchSize << 2, 0, batchSize << 1);
             }
         }
 
@@ -1828,15 +1804,22 @@ namespace ClassicUO.Renderer
                 hint = SetDataOptions.NoOverwrite;
             }
 
-            fixed (PositionNormalTextureColor4* p = &vertices[start])
+            if (DeviceSeam != null)
             {
-                _vertexBuffer.SetDataPointerEXT
-                (
-                    offset * PositionNormalTextureColor4.SIZE_IN_BYTES,
-                    (IntPtr)p,
-                    count * PositionNormalTextureColor4.SIZE_IN_BYTES,
-                    hint
-                );
+                DeviceSeam.BufferData(_vertexBuffer, offset * PositionNormalTextureColor4.SIZE_IN_BYTES, count * PositionNormalTextureColor4.SIZE_IN_BYTES, hint);
+            }
+            else
+            {
+                fixed (PositionNormalTextureColor4* p = &vertices[start])
+                {
+                    _vertexBuffer.SetDataPointerEXT
+                    (
+                        offset * PositionNormalTextureColor4.SIZE_IN_BYTES,
+                        (IntPtr)p,
+                        count * PositionNormalTextureColor4.SIZE_IN_BYTES,
+                        hint
+                    );
+                }
             }
 
             GpuSuspend.NoteBufferUpload();

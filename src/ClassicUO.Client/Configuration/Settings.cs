@@ -376,6 +376,22 @@ namespace ClassicUO.Configuration
         [JsonPropertyName("legacy_instanced_sprites")] public bool LegacyInstancedSprites { get; set; }
         [JsonPropertyName("legacy_chunk_items")] public bool LegacyChunkItems { get; set; }
 
+        // Legacy renderer, instance flushes (LegacyFlush, Batcher2D.LazyPass.cs). legacy_flush_lazy: the instanced technique stays
+        // applied after an instance flush until a quad, mesh or direct draw needs the other one, so back-to-back instance flushes
+        // skip the restore, the re-apply and the quad stream bind. legacy_small_flush: an instance flush of at most this many
+        // sprites, drawn while the normal technique is applied, goes up as the same quads instead (0: off). Same draws and
+        // pixels. CUO_LEGACY_FLUSH_CHECK=1 checks the applied pass at every draw; CUO_LEGACY_FLUSH_LAZY=1|0 and
+        // CUO_LEGACY_SMALL_FLUSH=<n> override the settings in developer builds. Default off.
+        [JsonPropertyName("legacy_flush_lazy")] public bool LegacyFlushLazy { get; set; }
+        // clamped on load and on every write, so the replay inventory's non-negative shape holds whatever the file says
+        [JsonPropertyName("legacy_small_flush")] public int LegacySmallFlush
+        {
+            get => _legacySmallFlush;
+            set => _legacySmallFlush = ClassicUO.Game.Scenes.LegacyFlush.Clamp(value);
+        }
+
+        private int _legacySmallFlush;
+
         // worldmap-audit P-1: with the world map open, the event loop polls at event_loop_max_wait_ms only while a map image
         // loads (task running or image not yet uploaded); otherwise the gump's work is deadlines (the 250 ms party/guild
         // query, the 1 s stale-entity prune) and packets and input wake it as before. Off: an open map keeps the loop at the

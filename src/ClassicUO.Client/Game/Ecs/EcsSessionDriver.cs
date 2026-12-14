@@ -1202,6 +1202,20 @@ namespace ClassicUO.Game
 
                     return false;
 
+                // legacyflush on|off: legacy_flush_lazy (LegacyFlush; CUO_LEGACY_FLUSH_LAZY overrides it)
+                case "legacyflush" when args.Length > 0:
+                    Settings.GlobalSettings.LegacyFlushLazy = args[0] == "on";
+                    Log.Info($"[ECS] driver: legacy_flush_lazy {Settings.GlobalSettings.LegacyFlushLazy} (effective {LegacyFlush.Lazy})");
+
+                    return false;
+
+                // smallflush <n>: legacy_small_flush (LegacyFlush; 0 off; CUO_LEGACY_SMALL_FLUSH overrides it)
+                case "smallflush" when args.Length > 0 && int.TryParse(args[0], out int smallFlush):
+                    Settings.GlobalSettings.LegacySmallFlush = LegacyFlush.Clamp(smallFlush);
+                    Log.Info($"[ECS] driver: legacy_small_flush {Settings.GlobalSettings.LegacySmallFlush} (effective {LegacyFlush.SmallFlush})");
+
+                    return false;
+
                 // shadows on|off: the profile's mobile shadows (mobile_wall_order round 2: a capture without them isolates the
                 // shadow's pixels)
                 case "shadows" when args.Length > 0 && ProfileManager.CurrentProfile is { } shadowProfile:

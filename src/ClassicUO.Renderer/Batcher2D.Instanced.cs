@@ -307,7 +307,7 @@ namespace ClassicUO.Renderer
 
         // Draws the instance queue: one upload per MAX_SPRITES, one DrawInstancedPrimitives per run of equal textures. The
         // states are the quad path's (ApplyDeviceStates); only the technique differs, and the normal pass and the quad vertex
-        // buffer are bound again afterwards, so a direct draw that follows finds the device as a quad flush leaves it.
+        // buffer are bound again afterwards (legacy_flush_lazy: by the next draw that needs them, EndInstancedPass).
         private void FlushInstances()
         {
             if (_numInstances == 0)
@@ -318,9 +318,8 @@ namespace ClassicUO.Renderer
             long t0 = CollectFrameStats ? Stopwatch.GetTimestamp() : 0;
 
             ApplyDeviceStates();
-            GraphicsDevice.Indices = _indexBuffer;
-            _basicUOEffect.ApplyInstanced();
-            EffectApplies++;
+            DevIndices(_indexBuffer);
+            BeginInstancedPass();
 
             _instanceBindings[0] = new VertexBufferBinding(_cornerBuffer, 0, 0);
 
@@ -360,10 +359,7 @@ namespace ClassicUO.Renderer
             Array.Clear(_instanceTextures, 0, _numInstances);
             _numInstances = 0;
 
-            _basicUOEffect.RestoreTechnique();
-            _effectDirty = true;
-            ApplyEffect();
-            GraphicsDevice.SetVertexBuffer(_vertexBuffer);
+            EndInstancedPass();
 
             if (CollectFrameStats)
             {
@@ -380,11 +376,19 @@ namespace ClassicUO.Renderer
             }
 
             UsePage(texture);
-            GraphicsDevice.Textures[0] = texture;
+            DevTexture(texture);
 
             _instanceBindings[1] = new VertexBufferBinding(_instanceBuffer, firstInstance, 1);
-            GraphicsDevice.SetVertexBuffers(_instanceBindings);
-            GraphicsDevice.DrawInstancedPrimitives(PrimitiveType.TriangleList, 0, 0, 4, 0, 2, count);
+            DevStreams(_instanceBindings);
+
+            if (CollectFrameStats)
+            {
+                FrameStreamBinds++;
+            }
+#if CUO_DEVTOOLS
+            LegacyFlushCheck.BeforeDraw(this, LegacyFlushCheck.Instance, _instanceBuffer);
+#endif
+            DevDrawInstanced(count);
         }
 
         private int UpdateInstanceBuffer(int start, int count)
@@ -403,15 +407,22 @@ namespace ClassicUO.Renderer
                 hint = SetDataOptions.NoOverwrite;
             }
 
-            fixed (LegacySpriteInstance* p = &_instanceInfo[start])
+            if (DeviceSeam != null)
             {
-                _instanceBuffer.SetDataPointerEXT
-                (
-                    offset * LegacySpriteInstance.SIZE_IN_BYTES,
-                    (IntPtr)p,
-                    count * LegacySpriteInstance.SIZE_IN_BYTES,
-                    hint
-                );
+                DeviceSeam.BufferData(_instanceBuffer, offset * LegacySpriteInstance.SIZE_IN_BYTES, count * LegacySpriteInstance.SIZE_IN_BYTES, hint);
+            }
+            else
+            {
+                fixed (LegacySpriteInstance* p = &_instanceInfo[start])
+                {
+                    _instanceBuffer.SetDataPointerEXT
+                    (
+                        offset * LegacySpriteInstance.SIZE_IN_BYTES,
+                        (IntPtr)p,
+                        count * LegacySpriteInstance.SIZE_IN_BYTES,
+                        hint
+                    );
+                }
             }
 
             GpuSuspend.NoteBufferUpload();
