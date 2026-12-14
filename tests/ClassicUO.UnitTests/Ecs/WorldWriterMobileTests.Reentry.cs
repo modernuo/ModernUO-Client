@@ -122,10 +122,12 @@ namespace ClassicUO.UnitTests.Ecs
             });
         }
 
+        // the time out of range is no pause: a return up to the end of the window keeps the pace and the next move samples on
         [Theory]
-        [InlineData(true)]
-        [InlineData(false)]
-        public void Reentry_Keeps_The_Learned_Step_Pace_With_The_Switch_On(bool on)
+        [InlineData(true, 650u)]
+        [InlineData(true, 1500u)]
+        [InlineData(false, 650u)]
+        public void Reentry_Keeps_The_Learned_Step_Pace_With_The_Switch_On(bool on, uint away)
         {
             StepDrain.OverrideForTests = true;
 
@@ -147,10 +149,16 @@ namespace ClassicUO.UnitTests.Ecs
 
                     StepDrain.Cadence(m.StepCadence).Should().Be(650);
                     world.Writer.SweepMobile(m);
-                    Time.Ticks += 650;
+                    Time.Ticks += away;
                     Mobile back = Spawn(world, NEWMOB, 0x12, 1008, 1000);
 
                     StepDrain.Cadence(back.StepCadence).Should().Be(on ? 650 : 0);
+                    back.StepCadence.LastMove.Should().Be(on ? Time.Ticks : back.StepCadence.LastMove);
+
+                    Time.Ticks += 650;
+                    world.Writer.UpsertMobile(back, NEWMOB, 0x12, 0, 1009, 1000, 0, Direction.East, 0, ClassicUO.Game.Data.Flags.None, out _, out WorldWriter.Placement next);
+                    world.Writer.PlaceMobile(next);
+                    StepDrain.Cadence(back.StepCadence).Should().Be(on ? 650 : 0, "the move after the return samples 650 ms, no pause");
                 });
             }
             finally
