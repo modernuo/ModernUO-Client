@@ -45,23 +45,6 @@ namespace ClassicUO.Renderer
             return effectDirty || instancedApplied;
         }
 
-        /// <summary>Before an instance draw: whether to apply the instanced pass; with the switch on, it is then the applied one.</summary>
-        internal static bool InstancedBegin(bool lazy, ref bool instancedApplied, ref bool effectDirty)
-        {
-            if (!NeedsInstancedApply(lazy, instancedApplied, effectDirty))
-            {
-                return false;
-            }
-
-            if (lazy)
-            {
-                instancedApplied = true;
-                effectDirty = false;
-            }
-
-            return true;
-        }
-
         /// <summary>After an instance draw: whether to set the selected technique back now (the caller then applies its pass,
         /// which <paramref name="effectDirty"/> asks for). With the switch on and the instanced pass applied, it stays.</summary>
         internal static bool InstancedEnd(bool lazy, ref bool instancedApplied, ref bool effectDirty)
@@ -73,23 +56,6 @@ namespace ClassicUO.Renderer
 
             instancedApplied = false;
             effectDirty = true;
-
-            return true;
-        }
-
-        /// <summary>Before a draw with the selected technique: whether to apply its pass, and in <paramref name="restore"/>
-        /// whether to set the technique back first (the deferred restore of legacy_flush_lazy).</summary>
-        internal static bool NormalBegin(ref bool instancedApplied, ref bool effectDirty, out bool restore)
-        {
-            restore = instancedApplied;
-
-            if (!NeedsNormalApply(effectDirty, instancedApplied))
-            {
-                return false;
-            }
-
-            instancedApplied = false;
-            effectDirty = false;
 
             return true;
         }
@@ -108,13 +74,20 @@ namespace ClassicUO.Renderer
         // Before an instance draw: binds HueInstancedTechnique with the current parameters unless legacy_flush_lazy finds it applied.
         private void BeginInstancedPass()
         {
-            if (!InstancedBegin(LazyTechniqueRestore, ref _instancedApplied, ref _effectDirty))
+            if (!NeedsInstancedApply(LazyTechniqueRestore, _instancedApplied, _effectDirty))
             {
                 return;
             }
 
-            _basicUOEffect.ApplyInstanced();
+            DevApplyInstanced();
             EffectApplies++;
+
+            // legacy_flush_lazy: committed only once the apply succeeded, so a failed apply is never taken for an applied pass
+            if (LazyTechniqueRestore)
+            {
+                _instancedApplied = true;
+                _effectDirty = false;
+            }
 
             if (CollectFrameStats)
             {
@@ -135,7 +108,7 @@ namespace ClassicUO.Renderer
                 return;
             }
 
-            _basicUOEffect.RestoreTechnique();
+            DevRestoreTechnique();
 
             if (CollectFrameStats)
             {
@@ -150,11 +123,10 @@ namespace ClassicUO.Renderer
         [MethodImpl(MethodImplOptions.NoInlining)]
         private void ApplyNormalPass()
         {
-            NormalBegin(ref _instancedApplied, ref _effectDirty, out bool restore);
-
-            if (restore)
+            if (_instancedApplied)
             {
-                _basicUOEffect.RestoreTechnique();
+                DevRestoreTechnique();
+                _instancedApplied = false;
 
                 if (CollectFrameStats)
                 {
@@ -162,7 +134,8 @@ namespace ClassicUO.Renderer
                 }
             }
 
-            _basicUOEffect.Pass.Apply();
+            DevApplyPass();
+            _effectDirty = false;
             EffectApplies++;
 
             if (CollectFrameStats)
@@ -177,7 +150,7 @@ namespace ClassicUO.Renderer
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private void BindQuadStream()
         {
-            GraphicsDevice.SetVertexBuffer(_vertexBuffer);
+            DevStream(_vertexBuffer);
 
             if (CollectFrameStats)
             {
@@ -214,7 +187,7 @@ namespace ClassicUO.Renderer
         private bool SmallFlushOn()
         {
             return TakesSmallFlush(Math.Min(SmallFlushInstances, _vertexInfo.Length), _numInstances, _numSprites, _instancedApplied,
-                _basicUOEffect.HueSelected, _geoOn, _customEffect != null, _recordPass != null, _suppress);
+                DevHueSelected, _geoOn, _customEffect != null, _recordPass != null, _suppress);
         }
     }
 }

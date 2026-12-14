@@ -318,7 +318,7 @@ namespace ClassicUO.Renderer
             long t0 = CollectFrameStats ? Stopwatch.GetTimestamp() : 0;
 
             ApplyDeviceStates();
-            GraphicsDevice.Indices = _indexBuffer;
+            DevIndices(_indexBuffer);
             BeginInstancedPass();
 
             _instanceBindings[0] = new VertexBufferBinding(_cornerBuffer, 0, 0);
@@ -376,19 +376,19 @@ namespace ClassicUO.Renderer
             }
 
             UsePage(texture);
-            GraphicsDevice.Textures[0] = texture;
+            DevTexture(texture);
 
             _instanceBindings[1] = new VertexBufferBinding(_instanceBuffer, firstInstance, 1);
-            GraphicsDevice.SetVertexBuffers(_instanceBindings);
+            DevStreams(_instanceBindings);
 
             if (CollectFrameStats)
             {
                 FrameStreamBinds++;
             }
 #if CUO_DEVTOOLS
-            LegacyFlushCheck.Draw(this, true);
+            LegacyFlushCheck.BeforeDraw(this, LegacyFlushCheck.Instance, _instanceBuffer);
 #endif
-            GraphicsDevice.DrawInstancedPrimitives(PrimitiveType.TriangleList, 0, 0, 4, 0, 2, count);
+            DevDrawInstanced(count);
         }
 
         private int UpdateInstanceBuffer(int start, int count)
@@ -407,15 +407,22 @@ namespace ClassicUO.Renderer
                 hint = SetDataOptions.NoOverwrite;
             }
 
-            fixed (LegacySpriteInstance* p = &_instanceInfo[start])
+            if (DeviceSeam != null)
             {
-                _instanceBuffer.SetDataPointerEXT
-                (
-                    offset * LegacySpriteInstance.SIZE_IN_BYTES,
-                    (IntPtr)p,
-                    count * LegacySpriteInstance.SIZE_IN_BYTES,
-                    hint
-                );
+                DeviceSeam.BufferData(_instanceBuffer, offset * LegacySpriteInstance.SIZE_IN_BYTES, count * LegacySpriteInstance.SIZE_IN_BYTES, hint);
+            }
+            else
+            {
+                fixed (LegacySpriteInstance* p = &_instanceInfo[start])
+                {
+                    _instanceBuffer.SetDataPointerEXT
+                    (
+                        offset * LegacySpriteInstance.SIZE_IN_BYTES,
+                        (IntPtr)p,
+                        count * LegacySpriteInstance.SIZE_IN_BYTES,
+                        hint
+                    );
+                }
             }
 
             GpuSuspend.NoteBufferUpload();

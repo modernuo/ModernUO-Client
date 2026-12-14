@@ -1,7 +1,10 @@
 #if CUO_DEVTOOLS
 // Checks legacy_flush_lazy and legacy_small_flush (Batcher2D.LazyPass.cs): at every draw with the basic effect, the pass last
 // applied must be the one the draw needs (the selected technique for quad, mesh and direct draws, HueInstancedTechnique for
-// instance draws), applied by this batcher since its Begin, with the parameter values the effect holds now. This is the state
+// instance draws), applied by this batcher since its Begin, with the parameter values the effect holds now; and the streams
+// the batcher bound last must be the ones the draw reads (quad: the quad vertex buffer alone; instance and resident: the
+// corner buffer and that instance buffer; direct and mesh draws read their caller's buffers, so the streams are unknown
+// until the batcher binds again). Effects applied outside the batcher are seen only through Begin. This is the state
 // the eager path (both switches off) gives every draw; the summary prints the switch states, so a run with them off is the
 // baseline. A small flush must draw with HueTechnique (the instanced pass's pixel shader). CUO_LEGACY_FLUSH_CHECK=1.
 // Lifetime: TEMPORARY; delete with the legacy_flush_lazy and legacy_small_flush switches once they have been default on for a while.
@@ -38,12 +41,18 @@ public sealed partial class UltimaBatcher2D
         private static Effect _paramsOf;
         private static int _lines;
         private static long _frames;
+        private static object _streamOwner;
+        private static VertexBuffer _stream0, _stream1;
+
+        internal const int Quad = 0, Instance = 1, Direct = 2;
 
         internal static long Draws, InstanceDraws, Mismatches, SmallFlushes, SmallFlushSprites, SmallFlushMismatches;
 
         internal static void Reset()
         {
             _applied = default;
+            _streamOwner = null;
+            _stream0 = _stream1 = null;
             _paramsOf = null;
             _geoCam = _landQ = null;
             _lines = 0;
@@ -63,18 +72,44 @@ public sealed partial class UltimaBatcher2D
         {
             if (!On) return;
             _applied.Owner = null;
+            _streamOwner = null;
         }
 
         [Conditional("CUO_DEVTOOLS")]
-        internal static void Draw(UltimaBatcher2D batcher, bool instanced)
+        internal static void StreamsBound(UltimaBatcher2D batcher, VertexBuffer stream0, VertexBuffer stream1)
+        {
+            if (!On) return;
+            _streamOwner = batcher;
+            _stream0 = stream0;
+            _stream1 = stream1;
+        }
+
+        /// <summary>Before a draw: <paramref name="kind"/> is <see cref="Quad"/>, <see cref="Instance"/> (with its instance
+        /// buffer) or <see cref="Direct"/>.</summary>
+        [Conditional("CUO_DEVTOOLS")]
+        internal static void BeforeDraw(UltimaBatcher2D batcher, int kind, VertexBuffer instances)
         {
             if (!On || batcher._customEffect != null) return;
             Draws++;
+            bool instanced = kind == Instance;
             if (instanced) InstanceDraws++;
             Snapshot now = Take(batcher);
             now.Technique = instanced ? batcher._basicUOEffect.InstancedTechnique : batcher._basicUOEffect.SelectedTechnique;
             string diff = Diff(in _applied, in now);
-            if (diff != null) Mismatch($"{(instanced ? "instance" : "quad")} draw: {diff}", batcher);
+            string streams = kind == Direct ? null : instanced
+                ? StreamDiff(_streamOwner, _stream0, _stream1, batcher, batcher._cornerBuffer, instances)
+                : StreamDiff(_streamOwner, _stream0, _stream1, batcher, batcher._vertexBuffer, null);
+            if (kind == Direct) _streamOwner = null;
+            if (diff != null || streams != null)
+                Mismatch($"{(kind == Quad ? "quad" : instanced ? "instance" : "direct")} draw: {diff}{(diff != null && streams != null ? "; " : "")}{streams}", batcher);
+        }
+
+        /// <summary>Null when the streams the batcher bound last are the expected ones; otherwise what differs.</summary>
+        internal static string StreamDiff(object owner, object stream0, object stream1, object batcher, object expected0, object expected1)
+        {
+            if (!ReferenceEquals(owner, batcher)) return "streams not bound by this batcher since its Begin or the last direct draw";
+            if (ReferenceEquals(stream0, expected0) && ReferenceEquals(stream1, expected1)) return null;
+            return $"streams bound {stream0?.GetHashCode()}/{stream1?.GetHashCode()}, expected {expected0?.GetHashCode()}/{expected1?.GetHashCode()}";
         }
 
         [Conditional("CUO_DEVTOOLS")]

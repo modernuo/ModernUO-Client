@@ -383,7 +383,14 @@ namespace ClassicUO.Configuration
         // pixels. CUO_LEGACY_FLUSH_CHECK=1 checks the applied pass at every draw; CUO_LEGACY_FLUSH_LAZY=1|0 and
         // CUO_LEGACY_SMALL_FLUSH=<n> override the settings in developer builds. Default off.
         [JsonPropertyName("legacy_flush_lazy")] public bool LegacyFlushLazy { get; set; }
-        [JsonPropertyName("legacy_small_flush")] public int LegacySmallFlush { get; set; }
+        // clamped on load and on every write, so the replay inventory's non-negative shape holds whatever the file says
+        [JsonPropertyName("legacy_small_flush")] public int LegacySmallFlush
+        {
+            get => _legacySmallFlush;
+            set => _legacySmallFlush = ClassicUO.Game.Scenes.LegacyFlush.Clamp(value);
+        }
+
+        private int _legacySmallFlush;
 
         // worldmap-audit P-1: with the world map open, the event loop polls at event_loop_max_wait_ms only while a map image
         // loads (task running or image not yet uploaded); otherwise the gump's work is deadlines (the 250 ms party/guild

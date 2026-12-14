@@ -32,20 +32,20 @@ namespace ClassicUO.Renderer
                 ApplyDeviceStates();
                 _worldOffsetActive = true;
                 _appliedWorldIdentity = false;
-                _basicUOEffect.WorldMatrix.SetValue(Matrix.CreateTranslation(-offsetX, -offsetY, 0));
+                DevWorld(Matrix.CreateTranslation(-offsetX, -offsetY, 0));
                 _effectDirty = true;
                 BeginInstancedPass();
                 UsePage(texture);
-                GraphicsDevice.Textures[0] = texture;
-                GraphicsDevice.Indices = _indexBuffer;
+                DevTexture(texture);
+                DevIndices(_indexBuffer);
                 _instanceBindings[0] = new VertexBufferBinding(_cornerBuffer, 0, 0);
                 _instanceBindings[1] = new VertexBufferBinding(buffer, first, 1);
-                GraphicsDevice.SetVertexBuffers(_instanceBindings);
+                DevStreams(_instanceBindings);
                 if (CollectFrameStats) FrameStreamBinds++;
 #if CUO_DEVTOOLS
-                LegacyFlushCheck.Draw(this, true);
+                LegacyFlushCheck.BeforeDraw(this, LegacyFlushCheck.Instance, buffer);
 #endif
-                GraphicsDevice.DrawInstancedPrimitives(PrimitiveType.TriangleList, 0, 0, 4, 0, 2, count);
+                DevDrawInstanced(count);
                 if (CollectFrameStats) FrameDrawCalls++;
             }
             finally
@@ -54,8 +54,9 @@ namespace ClassicUO.Renderer
             }
         }
 
-        // After a resident draw: the identity world matrix, then (legacy_flush_lazy off, or the instanced apply failed) the
-        // selected technique and its pass; the quad stream and index buffer are bound again in both switch states, so no
+        // After a resident draw: the identity world matrix (which asks for a new apply), then, with legacy_flush_lazy off or
+        // when the instanced apply did not complete, the selected technique and its pass at once; with it on the instanced
+        // pass stays applied (InstancedEnd). The quad stream and index buffer are bound again in both switch states, so no
         // chunk's instance buffer stays bound.
         private void EndResidentPass()
         {
@@ -65,11 +66,11 @@ namespace ClassicUO.Renderer
             _instanceBindings[1] = default;
             try
             {
-                _basicUOEffect.WorldMatrix.SetValue(Matrix.Identity);
+                DevWorld(Matrix.Identity);
 
                 if (InstancedEnd(LazyTechniqueRestore, ref _instancedApplied, ref _effectDirty))
                 {
-                    _basicUOEffect.RestoreTechnique();
+                    DevRestoreTechnique();
                     if (CollectFrameStats) FrameTechniqueSets++;
                     ApplyEffect();
                 }
@@ -77,7 +78,7 @@ namespace ClassicUO.Renderer
             finally
             {
                 BindQuadStream();
-                GraphicsDevice.Indices = _indexBuffer;
+                DevIndices(_indexBuffer);
             }
         }
     }

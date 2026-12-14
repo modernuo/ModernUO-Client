@@ -424,7 +424,7 @@ namespace ClassicUO.Renderer
             {
                 if (vertexBuffers.Length > 0)
                 {
-                    GraphicsDevice.SetVertexBuffers(vertexBuffers);
+                    DevStreams(vertexBuffers);
                 }
 
                 GraphicsDevice.Indices = indices;
