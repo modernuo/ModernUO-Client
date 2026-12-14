@@ -79,7 +79,9 @@ namespace MUOC.Renderer
             }
 
             UsePage(texture);
-            GraphicsDevice.Textures[0] = texture;
+            // inline, not DevTexture: LandDrawCorruptionTests stubs the device calls of this method's own body
+            if (DeviceSeam != null) DeviceSeam.Texture(texture);
+            else GraphicsDevice.Textures[0] = texture;
 #if MUOC_DEVTOOLS
             LandBatchCheck.Bound(this, texture, "quad");
             LandQueueCheck.Bound(this);
@@ -89,7 +91,7 @@ namespace MUOC.Renderer
             {
                 foreach (EffectPass pass in _customEffect.CurrentTechnique.Passes)
                 {
-                    pass.Apply();
+                    DevCustomPass(pass);
                     DrawLandQuad
                     (
                         texture,
@@ -125,7 +127,15 @@ namespace MUOC.Renderer
         {
 #if MUOC_DEVTOOLS
             LandBatchCheck.Draw(texture, primitiveType, baseVertex, minVertexIndex, numVertices, startIndex, primitiveCount);
+            LegacyFlushCheck.BeforeDraw(this, LegacyFlushCheck.Quad, null);
 #endif
+            if (DeviceSeam != null)
+            {
+                DeviceSeam.DrawIndexed(baseVertex, numVertices, startIndex, primitiveCount);
+
+                return;
+            }
+
             GraphicsDevice.DrawIndexedPrimitives(primitiveType, baseVertex, minVertexIndex, numVertices, startIndex, primitiveCount);
         }
 
@@ -137,41 +147,28 @@ namespace MUOC.Renderer
             long t0 = CollectFrameStats ? Stopwatch.GetTimestamp() : 0;
 
             UsePage(texture);
-            GraphicsDevice.Textures[0] = texture;
+            DevTexture(texture);
             ApplyEffect();
 #if MUOC_DEVTOOLS
             LandBatchCheck.Mesh(texture, startIndex, primitiveCount, numVertices);
             LandBatchCheck.Bound(this, texture, "mesh");
             LandQueueCheck.MeshBound(this);
+            LegacyFlushCheck.BeforeDraw(this, LegacyFlushCheck.Direct, null);
 #endif
 
             if (_customEffect != null)
             {
                 foreach (EffectPass pass in _customEffect.CurrentTechnique.Passes)
                 {
-                    pass.Apply();
-                    GraphicsDevice.DrawIndexedPrimitives(
-                        PrimitiveType.TriangleList,
-                        0,
-                        0,
-                        numVertices,
-                        startIndex,
-                        primitiveCount
-                    );
+                    DevCustomPass(pass);
+                    DevDrawIndexed(0, numVertices, startIndex, primitiveCount);
                 }
 
                 _effectDirty = true;
             }
             else
             {
-                GraphicsDevice.DrawIndexedPrimitives(
-                    PrimitiveType.TriangleList,
-                    0,
-                    0,
-                    numVertices,
-                    startIndex,
-                    primitiveCount
-                );
+                DevDrawIndexed(0, numVertices, startIndex, primitiveCount);
             }
 
             if (CollectFrameStats)
@@ -301,9 +298,8 @@ namespace MUOC.Renderer
             long t0 = CollectFrameStats ? Stopwatch.GetTimestamp() : 0;
 
             ApplyDeviceStates();
-            GraphicsDevice.Indices = _indexBuffer;
-            _basicUOEffect.ApplyInstanced();
-            EffectApplies++;
+            DevIndices(_indexBuffer);
+            BeginInstancedPass();
 
             _instanceBindings[0] = new VertexBufferBinding(_cornerBuffer, 0, 0);
 
@@ -344,10 +340,7 @@ namespace MUOC.Renderer
             Array.Clear(_instanceTextures, 0, _numInstances);
             _numInstances = 0;
 
-            _basicUOEffect.RestoreTechnique();
-            _effectDirty = true;
-            ApplyEffect();
-            GraphicsDevice.SetVertexBuffer(_vertexBuffer);
+            EndInstancedPass();
 
             if (CollectFrameStats)
             {
@@ -363,13 +356,20 @@ namespace MUOC.Renderer
             }
 
             UsePage(texture);
-            GraphicsDevice.Textures[0] = texture;
+            DevTexture(texture);
 
             _instanceBindings[1] = new VertexBufferBinding(_instanceBuffer, firstInstance, 1);
-            GraphicsDevice.SetVertexBuffers(_instanceBindings);
+            DevStreams(_instanceBindings);
+
+            if (CollectFrameStats)
+            {
+                FrameStreamBinds++;
+            }
+
             LandBatchCheck.Bound(this, texture, "instance");
             LandQueueCheck.Bound(this);
-            GraphicsDevice.DrawInstancedPrimitives(PrimitiveType.TriangleList, 0, 0, 4, 0, 2, count);
+            LegacyFlushCheck.BeforeDraw(this, LegacyFlushCheck.Instance, _instanceBuffer);
+            DevDrawInstanced(count);
         }
 
         public void DrawResidentInstancesChecked(DynamicVertexBuffer buffer, Texture2D texture, int first, int count, int offsetX, int offsetY)
@@ -389,36 +389,24 @@ namespace MUOC.Renderer
                 ApplyDeviceStates();
                 _worldOffsetActive = true;
                 _appliedWorldIdentity = false;
-                _basicUOEffect.WorldMatrix.SetValue(Matrix.CreateTranslation(-offsetX, -offsetY, 0));
-                _basicUOEffect.ApplyInstanced();
-                EffectApplies++;
+                DevWorld(Matrix.CreateTranslation(-offsetX, -offsetY, 0));
+                _effectDirty = true;
+                BeginInstancedPass();
                 UsePage(texture);
-                GraphicsDevice.Textures[0] = texture;
-                GraphicsDevice.Indices = _indexBuffer;
+                DevTexture(texture);
+                DevIndices(_indexBuffer);
                 _instanceBindings[0] = new VertexBufferBinding(_cornerBuffer, 0, 0);
                 _instanceBindings[1] = new VertexBufferBinding(buffer, first, 1);
-                GraphicsDevice.SetVertexBuffers(_instanceBindings);
+                DevStreams(_instanceBindings);
+                if (CollectFrameStats) FrameStreamBinds++;
                 LandBatchCheck.Bound(this, texture, "instance");
-                GraphicsDevice.DrawInstancedPrimitives(PrimitiveType.TriangleList, 0, 0, 4, 0, 2, count);
+                LegacyFlushCheck.BeforeDraw(this, LegacyFlushCheck.Instance, buffer);
+                DevDrawInstanced(count);
                 if (CollectFrameStats) FrameDrawCalls++;
             }
             finally
             {
-                _worldOffsetActive = false;
-                _appliedWorldIdentity = true;
-                _effectDirty = true;
-                _instanceBindings[1] = default;
-                try
-                {
-                    _basicUOEffect.WorldMatrix.SetValue(Matrix.Identity);
-                    _basicUOEffect.RestoreTechnique();
-                    ApplyEffect();
-                }
-                finally
-                {
-                    GraphicsDevice.SetVertexBuffer(_vertexBuffer);
-                    GraphicsDevice.Indices = _indexBuffer;
-                }
+                EndResidentPass();
             }
         }
 #endif

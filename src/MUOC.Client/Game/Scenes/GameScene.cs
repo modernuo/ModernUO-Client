@@ -1681,6 +1681,7 @@ namespace MUOC.Game.Scenes
 
 #if MUOC_DEVTOOLS
             LegacyInstancedSprites.Summary();
+            LegacyFlush.Summary();
 #endif
 
             if (CheckDeathScreen(batcher))
