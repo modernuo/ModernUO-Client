@@ -1345,6 +1345,7 @@ namespace MUOC.Renderer
 
             long t0 = CollectFrameStats ? Stopwatch.GetTimestamp() : 0;
 
+            UsePage(texture);
             GraphicsDevice.Textures[0] = texture;
             ApplyEffect();
 
@@ -1566,6 +1567,20 @@ namespace MUOC.Renderer
             }
         }
 
+        // anim_atlas_lru / atlas_lru: a draw call marks its atlas page used (one type test per draw call, not per sprite);
+        // MUOC_ATLAS_LRU_CHECK: no draw names a freed page
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private static void UsePage(Texture texture)
+        {
+            Animations.AtlasPageClock.Touch(texture);
+#if MUOC_DEVTOOLS
+            if (AtlasPageLru.Check)
+            {
+                AtlasPageLru.CheckUse(texture, "batch");
+            }
+#endif
+        }
+
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private void InternalDraw(Texture texture, int baseSprite, int batchSize)
         {
@@ -1574,6 +1589,7 @@ namespace MUOC.Renderer
                 FrameDrawCalls++;
             }
 
+            UsePage(texture);
             GraphicsDevice.Textures[0] = texture;
 
             if (_customEffect != null)

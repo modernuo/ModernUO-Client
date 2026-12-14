@@ -234,6 +234,13 @@ namespace MUOC.Configuration
         // Default off: the atlas only grows.
         [JsonPropertyName("anim_atlas_lru")] public bool AnimAtlasLru { get; set; }
 
+        // atlas-lru: the Art, Gump, Texmap, Light and font glyph atlases free their least recently used pages above a
+        // budget per atlas, with anim_atlas_lru's policy (AtlasLruSetup); evicted sprites load again on use, and the glyph
+        // caches drop the entries of a freed page (bounds the coloured-glyph cache). Read once at startup (MUOC_ATLAS_LRU=1|0
+        // and the MUOC_ATLAS_LRU_* sizes override it in developer builds; MUOC_ATLAS_LRU_CHECK=1 checks reloads and draws).
+        // Default on (owner, 2026-12-14): off, the atlases only grow for the whole session.
+        [JsonPropertyName("atlas_lru")] public bool AtlasLru { get; set; } = true;
+
         // opl-spread: property-list requests (0xD6) leave at this many serials per second from a queue ordered hovered/gump
         // first, then by distance from the player (OplRequestQueue), and requests for removed objects are dropped. 0 = off:
         // one list, 15 per frame. Read once at startup (MUOC_OPL_REQUEST_BUDGET=<n> overrides it in developer builds;

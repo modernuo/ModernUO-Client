@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using MUOC.Renderer.Animations;
 using MUOC.Utility.Logging;
 
@@ -37,7 +37,7 @@ namespace MUOC.Game
         }
 
         /// <summary>The policy for pages of <paramref name="pageBytes"/>, or null when the switch is off.</summary>
-        public static AnimAtlasLruPolicy Create(bool on, long pageBytes)
+        public static AtlasLruPolicy Create(bool on, long pageBytes)
         {
             if (!on)
             {
@@ -56,7 +56,7 @@ namespace MUOC.Game
             shrinkS = Env("MUOC_ANIM_LRU_SHRINK_S", (int)shrinkS);
             shrinkUnfocusedS = Env("MUOC_ANIM_LRU_SHRINK_UNFOCUSED_S", (int)shrinkUnfocusedS);
 #endif
-            var policy = new AnimAtlasLruPolicy(Pages(budgetMb, pageBytes), Pages(floorMb, pageBytes), Pages(ceilingMb, pageBytes))
+            var policy = new AtlasLruPolicy(Pages(budgetMb, pageBytes), Pages(floorMb, pageBytes), Pages(ceilingMb, pageBytes))
             {
                 MinAgeMs = minAgeS * 1000,
                 ThrashWindowMs = thrashS * 1000,
@@ -87,13 +87,15 @@ namespace MUOC.Game
                   $"page {animations.AtlasPageBytes >> 20} MiB, min age {policy.MinAgeMs / 1000} s, thrash window {policy.ThrashWindowMs / 1000} s");
         }
 
-        // a thrash reload grows the budget only while the GC sees memory headroom: the load below its high-memory threshold
-        // and at least 1 GiB available (allocates a GCMemoryInfo: only asked on a thrash reload that could grow)
-        private static bool MemoryAllowsGrowth()
+        // a thrash reload grows the budget only while the machine has at least 1 GiB below the GC's high-memory threshold.
+        // Both numbers are physical memory; TotalAvailableMemoryBytes is not: under GCHeapHardLimit it is the heap limit,
+        // which atlas pages (native) don't count against, and comparing it with the machine load refused every grow.
+        // Allocates a GCMemoryInfo: only asked on a thrash reload that could grow.
+        internal static bool MemoryAllowsGrowth()
         {
             var info = GC.GetGCMemoryInfo();
 
-            return info.MemoryLoadBytes < info.HighMemoryLoadThresholdBytes && info.TotalAvailableMemoryBytes - info.MemoryLoadBytes > 1L << 30;
+            return info.HighMemoryLoadThresholdBytes - info.MemoryLoadBytes > 1L << 30;
         }
 
 #if MUOC_DEVTOOLS
