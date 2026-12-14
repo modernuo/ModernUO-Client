@@ -47,7 +47,7 @@ namespace ClassicUO.Game
                     case "0": return false;
                 }
 #endif
-                return Configuration.Settings.GlobalSettings?.AtlasLru ?? false;
+                return Configuration.Settings.GlobalSettings?.AtlasLru ?? true;
             }
         }
 

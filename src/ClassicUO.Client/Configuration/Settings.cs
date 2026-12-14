@@ -469,8 +469,8 @@ namespace ClassicUO.Configuration
         // budget per atlas, with anim_atlas_lru's policy (AtlasLruSetup); evicted sprites load again on use, and the glyph
         // caches drop the entries of a freed page (bounds the coloured-glyph cache). Read once at startup (CUO_ATLAS_LRU=1|0
         // and the CUO_ATLAS_LRU_* sizes override it in developer builds; CUO_ATLAS_LRU_CHECK=1 checks reloads and draws).
-        // Default off: the atlases only grow.
-        [JsonPropertyName("atlas_lru")] public bool AtlasLru { get; set; }
+        // Default on (owner, 2026-12-14): off, the atlases only grow for the whole session.
+        [JsonPropertyName("atlas_lru")] public bool AtlasLru { get; set; } = true;
 
         // shared-tables: cliloc tables are read in place from read-only memory every instance shares (SharedTableCache):
         // a raw record straight from the pack file, a compressed one from a per-user cache file it is decompressed into
