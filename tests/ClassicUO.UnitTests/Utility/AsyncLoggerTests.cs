@@ -169,7 +169,7 @@ public class AsyncLoggerTests
         }
 
         sink.Gate.Set();
-        logger.Stop();
+        Assert.True(logger.Stop());
         Assert.Equal(1001, sink.Snapshot().Length);
         Assert.Equal("queued 999", sink.Snapshot()[^1]);
         Assert.False(logger.IsEnabled(LogTypes.Info));
@@ -200,6 +200,70 @@ public class AsyncLoggerTests
         }
         finally
         {
+            logger.Stop();
+        }
+    }
+
+    [Fact]
+    public void A_Line_Logged_To_An_Idle_Writer_Always_Wakes_It()
+    {
+        var sink = new CountingSink();
+        var logger = Started(sink, 64);
+
+        try
+        {
+            for (int i = 0; i < 20000; i++)
+            {
+                // let the writer park on the empty queue, so the next line has to wake it
+                if ((i & 63) == 0)
+                {
+                    Thread.Sleep(0);
+                }
+
+                logger.Message(LogTypes.Info, "wake");
+                Assert.True(logger.Flush(2000), $"line {i} was left in the queue by a parked writer");
+            }
+
+            Assert.Equal(20000, Interlocked.Read(ref sink.Count));
+        }
+        finally
+        {
+            logger.Stop();
+        }
+    }
+
+    [Fact]
+    public void A_Timed_Out_Stop_Or_Switch_Leaves_The_Writer_Running()
+    {
+        var sink = new RecordingSink { Gate = new ManualResetEventSlim(false) };
+        var logger = Started(sink, 64);
+
+        try
+        {
+            logger.Message(LogTypes.Info, "stuck");
+            Assert.True(sink.Entered.Wait(5000));
+            Assert.False(logger.SwitchToSynchronous(50));
+            Assert.False(logger.IsSynchronous);
+
+            logger.Message(LogTypes.Info, "after switch");
+            sink.Gate.Set();
+            Assert.True(logger.Flush(5000));
+            Assert.Equal(new[] { "stuck", "after switch" }, sink.Snapshot());
+
+            sink.Gate.Reset();
+            sink.Entered.Reset();
+            logger.Message(LogTypes.Info, "stuck again");
+            Assert.True(sink.Entered.Wait(5000));
+            Assert.False(logger.Stop());
+            sink.Gate.Set();
+            logger.Start();
+            logger.Message(LogTypes.Info, "after stop");
+            Assert.True(logger.Flush(5000));
+            Assert.Equal("after stop", sink.Snapshot()[^1]);
+        }
+        finally
+        {
+            sink.Gate.Set();
             logger.Stop();
         }
     }

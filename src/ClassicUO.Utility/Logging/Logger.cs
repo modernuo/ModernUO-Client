@@ -1,4 +1,4 @@
-﻿﻿// SPDX-License-Identifier: BSD-2-Clause
+﻿// SPDX-License-Identifier: BSD-2-Clause
 
 using System;
 using System.Diagnostics;
@@ -28,6 +28,7 @@ namespace ClassicUO.Utility.Logging
         private long _dropped;
         private long _droppedReported;
         private long _written;
+        private bool _writerExited;
         private Thread _thread;
 
         public Logger() : this(new ConsoleLogSink(), DEFAULT_CAPACITY)
@@ -70,11 +71,15 @@ namespace ClassicUO.Utility.Logging
             }
         }
 
-        /// <summary>Stops logging; lines already queued are written first (up to 2 s).</summary>
-        public void Stop()
+        /// <summary>
+        /// Stops logging; lines already queued are written first (up to 2 s). False when the writer did not finish in time
+        /// (a stalled console): it then keeps running and writes the rest when the console frees up.
+        /// </summary>
+        public bool Stop()
         {
             _isLogging = false;
-            StopWriter(2000);
+
+            return StopWriter(2000);
         }
 
         public void Message(LogTypes logType, string text)
@@ -163,7 +168,7 @@ namespace ClassicUO.Utility.Logging
         /// <summary>
         /// Flushes, stops the writer and from then on writes every line on the caller's thread: for process exit and crash
         /// handlers, so lines logged after them (other exit handlers) are not left in a queue nobody drains. False when the
-        /// writer did not finish in time (a stalled console); logging then stays asynchronous.
+        /// writer did not finish in time (a stalled console); logging then stays asynchronous and the writer keeps running.
         /// </summary>
         public bool SwitchToSynchronous(int timeoutMs)
         {
@@ -210,17 +215,23 @@ namespace ClassicUO.Utility.Logging
             }
 
             _wake.Set();
-
-            if (!thread.Join(timeoutMs))
-            {
-                return false;
-            }
+            bool joined = thread.Join(timeoutMs);
 
             lock (_syncObject)
             {
+                if (!joined && !_writerExited)
+                {
+                    // the writer is stuck in the sink: let it carry on as the async writer instead of leaving a logger
+                    // that queues lines nobody drains
+                    _stopping = false;
+
+                    return false;
+                }
+
                 if (_thread == thread)
                 {
                     _thread = null;
+                    _writerExited = false;
                 }
             }
 
@@ -255,6 +266,11 @@ namespace ClassicUO.Utility.Logging
 
                 return;
             }
+
+            // the slot is published with a release store; without a full fence the loads of _synchronous and _parked below
+            // can pass it (x64 store buffer, ARM64), and the writer could park on a non-empty queue or a racing
+            // SwitchToSynchronous could miss the line
+            Interlocked.MemoryBarrier();
 
             if (_synchronous)
             {
@@ -301,9 +317,15 @@ namespace ClassicUO.Utility.Logging
 
                 if (_stopping)
                 {
-                    if (_queue.IsEmpty)
+                    // decided under the lock so a timed-out StopWriter either sees the exit or keeps this writer running
+                    lock (_syncObject)
                     {
-                        return;
+                        if (_stopping && _queue.IsEmpty)
+                        {
+                            _writerExited = true;
+
+                            return;
+                        }
                     }
 
                     continue;
