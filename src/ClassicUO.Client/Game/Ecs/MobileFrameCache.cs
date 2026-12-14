@@ -72,7 +72,10 @@ namespace ClassicUO.Game
         // mobile_wall_order: this frame's scan (Scenes.MobileWallOrder.Resolve; its version is part of the select key) and the
         // inputs it was made from; MobileSpriteExtract caps the strips with it
         public Scenes.MobileWallOrder.Scan Wall = Scenes.MobileWallOrder.Scan.Empty;
-        public Scenes.MobileWallOrder.ScanCache WallCache;
+        // boxed on the first scan: with mobile_wall_order off (the default) a cache does not carry the ~184-byte inputs
+        private StrongBox<Scenes.MobileWallOrder.ScanCache> _wallCache;
+        public ref Scenes.MobileWallOrder.ScanCache WallCache => ref (_wallCache ??= new StrongBox<Scenes.MobileWallOrder.ScanCache>()).Value;
+        public bool HasWallCache => _wallCache != null;
 
         // selection
         public bool SelectValid;
