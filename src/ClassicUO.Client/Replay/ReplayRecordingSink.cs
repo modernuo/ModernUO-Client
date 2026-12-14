@@ -163,6 +163,7 @@ internal sealed class ReplayRecordingSink : IDisposable
         "walk_maxz_continue" or "depth_model" or "land_surface_clip" or
         "wet_surface_depth" or "mobile_wall_order" or "mobile_strip_order" or
         "effect_mobile_order" or "pick_drawn_order" or "step_drain" or "step_pace_slow" or
+        "cot_gradient_mesh_outside" or
         "mobile_reentry_step" or "span_reader" or
         "net_ring" or "text_string_cache" => MetadataShape.Boolean,
         "screen_scale" => MetadataShape.Scale,

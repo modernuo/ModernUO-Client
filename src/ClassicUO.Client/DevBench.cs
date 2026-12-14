@@ -48,7 +48,7 @@ namespace ClassicUO
     //   plan entry effects:N:graphic[:blend[:radius[:z[:f|m|l]]]] spawns N client-side effects (fixed endless, moving, lightning) round the player, effects:0 removes every effect; name:lsreinit is reinit in the large-scale scene
     //   pickscan:CxR:pick_records hovers a C x R grid of the game view and compares picking from the T7b extract's records
     //   (SpritePickTable) off and on (both renderers); pickscan:CxR without it (the baked-object skipping off and on) is skipped;
-    //   cot:on|off switches the circle of transparency
+    //   cot:on|off switches the circle of transparency; cot:on:full|gradient[:radius] also sets its type and radius
     //   altlights:on|off switches the alternative lights option; lightframes:N logs N consecutive frames of the light pass
     //   and reads back the light target and the composited world ([light-frames], LightFrameLog; never measure with it);
     //   CUO_LIGHT_FRAMES=N does the same for the first N frames of every measured scene (walk, travel, ...)
@@ -2276,7 +2276,15 @@ namespace ClassicUO
 
                     if (_plan[_planIndex].StartsWith("cot:") && Configuration.ProfileManager.CurrentProfile is { } cotProfile)
                     {
-                        cotProfile.UseCircleOfTransparency = _plan[_planIndex] == "cot:on";
+                        string[] cotArgs = _plan[_planIndex].Split(':');
+                        cotProfile.UseCircleOfTransparency = cotArgs[1] == "on";
+                        if (cotArgs.Length > 2)
+                        {
+                            if (cotArgs[2] is "full" or "gradient") cotProfile.CircleOfTransparencyType = cotArgs[2] == "gradient" ? 1 : 0;
+                            else Log.Warn($"[bench] {_plan[_planIndex]}: unknown circle of transparency type '{cotArgs[2]}' (full|gradient); type kept");
+                        }
+                        if (cotArgs.Length > 3 && int.TryParse(cotArgs[3], out int cotRadius))
+                            cotProfile.CircleOfTransparencyRadius = Math.Clamp(cotRadius, Constants.MIN_CIRCLE_OF_TRANSPARENCY_RADIUS, Constants.MAX_CIRCLE_OF_TRANSPARENCY_RADIUS);
                         Log.Info($"[bench] circle of transparency {cotProfile.UseCircleOfTransparency} (type {cotProfile.CircleOfTransparencyType}, radius {cotProfile.CircleOfTransparencyRadius})");
                         _planIndex++;
                         _stepAt = now + sec;

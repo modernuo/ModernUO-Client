@@ -521,6 +521,12 @@ namespace ClassicUO.Configuration
         // Default off.
         [JsonPropertyName("step_pace_slow")] public bool StepPaceSlow { get; set; }
 
+        // cot_gradient_mesh_outside: under Legacy with the Gradient circle of transparency, a meshed static or multi piece
+        // outside the circle (gradient alpha 255) stays an opaque chunk-mesh sprite instead of going to the per-object
+        // transparent list, so that list holds the pieces inside the circle, not every CoT-eligible wall in view.
+        // CUO_COT_MESH_OUTSIDE_CHECK=1 compares each routing with the old path's alpha, in developer builds. Default off.
+        [JsonPropertyName("cot_gradient_mesh_outside")] public bool CotGradientMeshOutside { get; set; }
+
         // mobile_reentry_step: a mobile removed at the edge of range (range sweep or 0x1D) less than ReentryStep.WINDOW_MS ago
         // that comes back one tile from where it was is created on that old tile and walks the step in, instead of appearing
         // on the new tile (Game/Ecs/ReentryStep). CUO_REENTRY_STEP=1|0 overrides it and CUO_REENTRY_STEP_CHECK=1 logs every

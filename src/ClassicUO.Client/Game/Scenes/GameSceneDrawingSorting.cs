@@ -52,6 +52,27 @@ namespace ClassicUO.Game.Scenes
         private float _cotRadiusSq;
         private Vector2 _cotPlayerScreenPos;
         private bool _cotGradientMode;
+        // cot_gradient_mesh_outside (Legacy only): meshed pieces outside the Gradient circle keep the chunk mesh
+        private bool _cotMeshOutside;
+
+        // The frame's circle of transparency inputs, read once before the walk.
+        private void BeginCotFrame()
+        {
+            if (ProfileManager.CurrentProfile.UseCircleOfTransparency)
+            {
+                float r = ProfileManager.CurrentProfile.CircleOfTransparencyRadius;
+                _cotRadiusSq = r * r;
+                _cotPlayerScreenPos = _world.Player.GetScreenPosition();
+                _cotGradientMode = ProfileManager.CurrentProfile.CircleOfTransparencyType == 1;
+                _cotMeshOutside = _cotGradientMode && _gpuWorld == null && Settings.GlobalSettings.CotGradientMeshOutside;
+            }
+            else
+            {
+                _cotRadiusSq = 0;
+                _cotGradientMode = false;
+                _cotMeshOutside = false;
+            }
+        }
 
         private readonly RenderLists _renderLists = new();
         // bumped on every camera move (UpdateDrawPosition); a walked object whose GameObject.ScreenPositionGen equals it
@@ -545,9 +566,11 @@ namespace ClassicUO.Game.Scenes
             }
 #endif
 
-            // If in chunk mesh, mark visible instead of adding to render list
+            // If in chunk mesh, mark visible instead of adding to render list. Unreachable for meshed objects: the walk's
+            // InChunkMesh fast path handles them all (cot_gradient_mesh_outside is applied there only).
             if (obj.InChunkMesh && obj.MeshSpriteIndex >= 0)
             {
+                System.Diagnostics.Debug.Assert(false, "meshed object in ProcessStaticLikeTail");
                 bool cot = ProfileManager.CurrentProfile.UseCircleOfTransparency
                     && obj.TransparentTest(_world.Player.Z + 5);
 
@@ -1133,12 +1156,25 @@ namespace ClassicUO.Game.Scenes
 
                     // Gradient CoT: set alpha on CPU and route to transparent list
                     // so depth buffer doesn't block mobiles underneath.
+                    bool meshCircle = meshCot;
                     if (meshCot && _cotGradientMode && !GpuGradientActive)
                     {
-                        obj.AlphaHue = GetGradientCotAlpha(obj);
-                        if (obj.AlphaHue > 0)
-                            PushToRenderQueue(obj, true, meshAllowSelection);
-                        continue;
+                        byte gradientAlpha = GetGradientCotAlpha(obj);
+#if CUO_DEVTOOLS
+                        CotMeshOutsideCheck.Route(this, obj);
+#endif
+                        obj.AlphaHue = gradientAlpha;
+                        if (!_cotMeshOutside || gradientAlpha != 0xFF)
+                        {
+                            if (obj.AlphaHue > 0)
+                                PushToRenderQueue(obj, true, meshAllowSelection);
+                            continue;
+                        }
+
+                        // cot_gradient_mesh_outside: opaque, so the mesh draws it as with the circle off; picking keeps the
+                        // transparent list's ground-Z rule
+                        meshCircle = false;
+                        meshAllowSelection &= obj.Z <= _maxGroundZ;
                     }
 
                     if (UseAuthoredShadowView(obj)) _renderLists.AddMeshShadow((Static)obj);
@@ -1152,7 +1188,7 @@ namespace ClassicUO.Game.Scenes
                     else if (!(meshCulled = MarginCulled(obj, mesh.Statics)))
                     {
                         FramePhase bucket = detail ? DetailEnter(FramePhase.WalkOverride) : default;
-                        mesh.Statics.SetVisible(obj.MeshSpriteIndex, obj.AlphaHue, meshCot);
+                        mesh.Statics.SetVisible(obj.MeshSpriteIndex, obj.AlphaHue, meshCircle);
                         ApplyMeshHue(obj, mesh.Statics);
 
                         if (detail)

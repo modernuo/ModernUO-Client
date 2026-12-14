@@ -86,6 +86,7 @@ internal static class ReplayConfigurationCodec
         bytes.Value("pick_drawn_order"); bytes.Value(s.PickDrawnOrder);
         bytes.Value("step_drain"); bytes.Value(s.StepDrain);
         bytes.Value("step_pace_slow"); bytes.Value(s.StepPaceSlow);
+        bytes.Value("cot_gradient_mesh_outside"); bytes.Value(s.CotGradientMeshOutside);
         bytes.Value("mobile_reentry_step"); bytes.Value(s.MobileReentryStep);
         bytes.Value("span_reader"); bytes.Value(s.SpanReader);
         bytes.Value("net_ring"); bytes.Value(s.NetRing);
