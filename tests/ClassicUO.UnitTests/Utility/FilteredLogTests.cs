@@ -47,6 +47,7 @@ public class FilteredLogTests
             int Argument() => ++calls;
             Log.Trace($"value {Argument(),4:000} {"text",-6} {12.5:0.0}");
             Assert.Equal(1, calls);
+            Assert.True(Log.Flush());
             Assert.Contains("value  001 text   12.5", output.ToString());
             Log.Resume(LogTypes.Info | LogTypes.Warning);
             Assert.True(Log.IsEnabled(LogTypes.Info));
