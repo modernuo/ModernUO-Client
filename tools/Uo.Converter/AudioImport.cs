@@ -11,7 +11,7 @@ using Uo.Pack;
 namespace Uo.Converter;
 
 /// <summary>
-/// audio/sounds.bin and audio/music.bin (docs/modern-client/pack-format.md, "Audio"). Reads a client folder the way
+/// audio/sounds.bin and audio/music.bin (docs/dev/pack-format.md, "Audio"). Reads a client folder the way
 /// ClassicUO's SoundsLoader did (soundLegacyMUL.uop on UOP installations, else sound.mul + soundidx.mul; Sound.def
 /// aliases; loose Sounds/&lt;id&gt;.wav files; Music/Digital/Config.txt or the built-in table for old clients) and writes
 /// what the client resolved. Depends only on ClassicUO.IO and Uo.Pack, so the unit tests compile it in and run it

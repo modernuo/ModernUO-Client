@@ -252,7 +252,7 @@ public class EffectMobileConflictTests
     [InlineData(true)]
     public void CapturedMount016SplitChoosesNearestNpcOrAttachedRider(bool gpu)
     {
-        // bench-001613/mount-016-legacy:13019-13020: actual overlapping strips, M and E.
+        // Actual overlapping strips from a recorded run, M and E.
         // Bounds were not logged, so use one shared overlap rectangle; anchors are the recorded
         // tile projections relative to effect=(1228,1721,0), with no inferred offscreen strips.
         EffectOrderPiece[] pieces =

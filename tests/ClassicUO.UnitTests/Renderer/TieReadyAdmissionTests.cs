@@ -11,7 +11,7 @@ namespace ClassicUO.UnitTests.Renderer;
 [Collection(nameof(ClassicUO.UnitTests.Game.Scenes.DepthModelSwitchCollection))]
 public sealed class TieReadyAdmissionTests
 {
-    // Catch moving activation back below the settle decision (bench-001749 frame621).
+    // Catch moving activation back below the settle decision.
     // Inspect the compiled host boundary: running its device setup would require a native window.
     [Fact]
     public void HostActivatesMetadataBeforeSamplingRebakesAndNeverResamplesInTheDraw()

@@ -7,7 +7,7 @@ using Uo.Pack;
 namespace Uo.Converter;
 
 /// <summary>
-/// Gump storage investigation (--gump-report; docs/modern-client/pack-format.md, "Gumps"): sizes of the candidate
+/// Gump storage investigation (--gump-report; docs/dev/pack-format.md, "Gumps"): sizes of the candidate
 /// encodings over every gump, and per-gump decode latency of each against the client's own MUL/UOP decode.
 /// </summary>
 public static class GumpExperiments

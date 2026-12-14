@@ -4,7 +4,7 @@ using System.Text;
 
 namespace Uo.Pack;
 
-// Text in the pack (docs/modern-client/pack-format.md, "Text: fonts, cliloc, speech"):
+// Text in the pack (docs/dev/pack-format.md, "Text: fonts, cliloc, speech"):
 //
 //   text/fonts.bin     ASCII fonts (fonts.mul): a record store, one record per font
 //   text/unifont.bin   unicode fonts (unifont*.mul): a record store, one record per 256-character page of a font

@@ -4,7 +4,7 @@ using Uo.Buffers;
 
 namespace Uo.Pack;
 
-// Record stores (docs/modern-client/pack-format.md, "Record stores"): content that is read one item at a time and is
+// Record stores (docs/dev/pack-format.md, "Record stores"): content that is read one item at a time and is
 // not sampled by the GPU from pack pages (gumps first; sounds, fonts and the other "not in the pack" types follow the
 // same layout). One file per content type, read by offset through one handle kept open:
 //

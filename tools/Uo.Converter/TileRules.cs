@@ -7,7 +7,7 @@ namespace Uo.Converter;
 /// <summary>
 /// ClassicUO's former hard-coded draw rules, applied once at conversion and stored as <see cref="TilePackFlags"/> in
 /// tiledata.bin. This is the only code that knows them: clients and the renderer read the flags (<see cref="TileDraw"/>),
-/// so a shard admin can hide or show a tile by editing the file. See "NoDraw flags" in docs/modern-client/pack-format.md.
+/// so a shard admin can hide or show a tile by editing the file. See "NoDraw flags" in docs/dev/pack-format.md.
 /// Verify checks the result against an independent copy of the old client code (Verify.CheckNoDraw).
 /// </summary>
 public static class TileRules

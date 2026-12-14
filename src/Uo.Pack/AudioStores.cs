@@ -3,7 +3,7 @@ using System.Text;
 
 namespace Uo.Pack;
 
-// Sounds and music in the pack (docs/modern-client/pack-format.md, "Audio"):
+// Sounds and music in the pack (docs/dev/pack-format.md, "Audio"):
 //
 //   audio/sounds.bin   sound effects: a record store, one record per distinct sound, raw 16-bit PCM (no decode at play)
 //   audio/music.bin    music: a record store, one record per distinct MP3 file, the original bytes (decoded by dr_mp3)

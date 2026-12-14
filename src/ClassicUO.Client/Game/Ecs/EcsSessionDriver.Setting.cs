@@ -9,7 +9,7 @@ using ClassicUO.Utility.Logging;
 namespace ClassicUO.Game
 {
     // setting <json key> [value]: writes one settings.json key of Settings.GlobalSettings for this session (never saved), so
-    // the switch matrix (cuo-poc-state measure/matrix) can run arms that differ only in live switches in one process.
+    // the switch matrix (an external switch-matrix harness) can run arms that differ only in live switches in one process.
     // Without a value it logs the current one. Bools take on|off|true|false. Only the property is written: a switch whose
     // value is latched at startup or login (switches.tsv lifetime) keeps its latched value, and a CUO_* override of the
     // switch still wins over the setting in the switch's Enabled getter. DevBench's set:<key>=<value> plan entry calls it too, so

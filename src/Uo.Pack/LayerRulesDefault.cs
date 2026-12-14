@@ -3,7 +3,7 @@ namespace Uo.Pack;
 /// <summary>
 /// T3b: ClassicUO's hard-coded layering rules (PaperdollOrder.Build/ApplyDirectionCloak, MobileView.IsCovered,
 /// FixGargoyleEquipments) as data: the one source of the default <c>layerrules.bin</c>. The converter writes it; a client
-/// whose pack has no layerrules.bin uses the same <see cref="Create"/>. Inventory: cuo-poc-state handoffs/t3-layering.md.
+/// whose pack has no layerrules.bin uses the same <see cref="Create"/>.
 /// </summary>
 public static class LayerRulesDefault
 {

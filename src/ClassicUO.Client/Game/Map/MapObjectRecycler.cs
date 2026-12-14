@@ -11,7 +11,7 @@ namespace ClassicUO.Game.Map
     /// <summary>
     /// Reuses the <see cref="Land"/> and <see cref="Static"/> objects of evicted chunks for later chunk loads, so a chunk load
     /// allocates (almost) nothing. Before this every load allocated about 25 KB of objects that all survived, and the gen0/gen1
-    /// collections that promoted them paused 3-7 ms inside a chunk load (poc-log "Chunk loads without allocation").
+    /// collections that promoted them paused 3-7 ms inside a chunk load.
     ///
     /// Lifetime invariants (a recycled object that something still holds would draw or pick the wrong tile):
     /// <list type="number">
@@ -22,7 +22,7 @@ namespace ClassicUO.Game.Map
     /// <see cref="QuarantineMs"/> before <see cref="TakeLand"/>/<see cref="TakeStatic"/> hand it out (FIFO, oldest first).</item>
     /// <item>The cross-frame holders that can hold a Land/Static are scrubbed when it is retired (SelectedObject.Object and
     /// LastLeftDownObject, <see cref="Chunk.Destroy"/>). Everything else that sees land and statics finds them through the tile
-    /// lists every frame, or keeps per-frame lists read only up to their count (see the holder audit in the poc-log).
+    /// lists every frame, or keeps per-frame lists read only up to their count.
     /// InspectorGump keeps one and compares <see cref="GameObject.Incarnation"/>.</item>
     /// <item>Reuse starts from the constructor's state: <see cref="GameObject.ResetForReuse"/> resets every instance field
     /// (a reflection unit test fails when a new field is not reset), then Land.Create/Static.Create run as for a new object.</item>

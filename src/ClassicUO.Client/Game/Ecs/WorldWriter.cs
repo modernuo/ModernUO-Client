@@ -2239,7 +2239,7 @@ namespace ClassicUO.Game
         /// rejected (no pre-T1 path), except the detached <c>World.Player</c>, written as before T1.
         /// <para>Not converted: the per-frame animation (<c>Mobile.Update</c>: <c>SetIdleAnimation</c>, <c>ProcessAnimation</c>),
         /// which runs <c>ProcessSteps</c> (its step completion is an operation) and removes finished corpse mobiles inside
-        /// it: see the poc-log, "T1 funnel, part 6".</para>
+        /// it.</para>
         /// </summary>
         public void AnimateMobile(Mobile mobile, byte id, byte interval = 0, byte frameCount = 0, ushort repeatCount = 0, bool repeat = false, bool forward = false, bool fromServer = false, int frame = -1, bool hold = false)
         {

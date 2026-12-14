@@ -66,7 +66,7 @@ namespace ClassicUO.UnitTests.Game.Scenes
             var rng = new Random(6);
             const int count = 40, width = 64;
             int[][] lights = Enumerable.Range(0, count).Select(_ => Enumerable.Range(0, width).Select(_ => rng.Next(0, 120)).ToArray()).ToArray();
-            // about half the lights occluded (bench-001041: 49-54 % at the Moonglow bank and Britain)
+            // about half the lights occluded (measured: 49-54 % at the Moonglow bank and Britain)
             bool[][] masked = Enumerable.Range(0, count)
                 .Select(_ => rng.Next(2) == 0 ? null : Enumerable.Range(0, width).Select(_ => rng.Next(3) == 0).ToArray()).ToArray();
 

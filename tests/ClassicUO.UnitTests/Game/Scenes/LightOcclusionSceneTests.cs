@@ -489,7 +489,7 @@ namespace ClassicUO.UnitTests.Game.Scenes
             _output.WriteLine($"fountain lamp: round 3 masked {Round3Count(pack, lamp, scene, 10)}, now {hidden.Count}: {string.Join(", ", hidden)}");
             Assert.True(Round3Count(pack, lamp, scene, 10) > 10);
             // the fountain's corner piece shares the lamp's tile (z 11): drawn over the post but at its depth, it stands with
-            // the lamp (bench-001032 showed it as a dark wedge on the lit fountain)
+            // the lamp (seen as a dark wedge on the lit fountain)
             Assert.Empty(hidden);
             AssertWindowsKeepTheirWallLine(pack, scene, "fountain");
         }
@@ -564,7 +564,7 @@ namespace ClassicUO.UnitTests.Game.Scenes
             // x + 1, y + 1 of a lamp post 10 Z up, although the candle does not cover the post's light point; a wall piece
             // there, 20 Z up, both drops it and covers it. The rejection stays under light_occlusion until the occluder rule
             // hides glow over intervening faces (without it the lit windows under the Moonglow house's eave glowed over
-            // the roof, bench-001035): this records where the two rules part
+            // the roof): this records where the two rules part
             PackArt pack = PackArt.Get();
             Obj lamp = new Obj(800, 800, 0, 0x0B20);
             var candle = new List<Obj> { lamp, new Obj(801, 801, 10, 0x0B1A) };

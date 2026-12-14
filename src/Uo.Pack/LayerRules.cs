@@ -4,7 +4,7 @@ namespace Uo.Pack;
 
 // T3b (ecs-transition-plan.md, T3 "Equipment layering as data"): the worn-layer draw order and covering rules as data
 // (layerrules.bin, magic LAYR). Layers are the client's Layer byte values (0x01 OneHanded .. 0x18 Legs). See
-// docs/modern-client/pack-format.md, "layerrules.bin", for the format and the evaluation rules.
+// docs/dev/pack-format.md, "layerrules.bin", for the format and the evaluation rules.
 
 public static class LayerRulesConst
 {

@@ -3,7 +3,7 @@ using System.Buffers.Binary;
 namespace Uo.Pack;
 
 /// <summary>
-/// The gump record payload (docs/modern-client/pack-format.md, "Gumps"), one of two layouts (StoreRecord.Meta2):
+/// The gump record payload (docs/dev/pack-format.md, "Gumps"), one of two layouts (StoreRecord.Meta2):
 /// <see cref="LayoutTexels"/>, w·h B5G5R5A1 texels (0 = transparent, else bit 15 set and bits 0-14 the colour), or
 /// <see cref="LayoutRle"/>, run-length rows of the same texels:
 /// <code>

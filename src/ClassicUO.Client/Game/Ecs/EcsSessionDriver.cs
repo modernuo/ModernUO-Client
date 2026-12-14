@@ -1752,7 +1752,7 @@ namespace ClassicUO.Game
         {
             foreach (Item it in world.Items.Values)
             {
-                // RootContainer is the top container's serial (bench-000098: a reference comparison never matched, so the
+                // RootContainer is the top container's serial (not the Item object: a reference comparison never matched, so the
                 // cleanup's target mine found nothing)
                 if (it.Graphic == graphic && !it.IsDestroyed && it.RootContainer == player.Serial)
                 {

@@ -7,7 +7,7 @@ using Uo.Pack;
 namespace Uo.Converter;
 
 /// <summary>
-/// text/ (docs/modern-client/pack-format.md, "Text: fonts, cliloc, speech"): ASCII and unicode fonts, cliloc in every
+/// text/ (docs/dev/pack-format.md, "Text: fonts, cliloc, speech"): ASCII and unicode fonts, cliloc in every
 /// language the client folder has, and speech.mul's keywords, read through the frozen loaders in
 /// tools/ClassicUO.Assets.Mul so the pack holds exactly what the client resolved.
 /// </summary>

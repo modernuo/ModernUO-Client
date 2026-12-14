@@ -10,7 +10,7 @@ using ClassicUO.Utility.Logging;
 
 namespace ClassicUO
 {
-    // CUO_MEM_LOG=<seconds>: a background thread logs the GC heap every <seconds> (docs/modern-client/memory-footprint.md).
+    // CUO_MEM_LOG=<seconds>: a background thread logs the GC heap every <seconds>.
     // Pairs with an external sampler that reads the process's private working set and commit; this side adds what only the
     // runtime knows (GC heap size, committed, fragmentation). Dev builds only; unset, nothing starts and nothing is checked
     // per frame.

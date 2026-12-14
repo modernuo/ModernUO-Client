@@ -769,7 +769,7 @@ namespace ClassicUO.Game.Scenes
 
         // CUO_PREP_CHECK: a kept RealScreenPosition must equal a fresh one. Out of line: with this string formatting in
         // AddTileToRenderList's body NativeAOT zeroed 432 bytes of stack and spilled the walk's locals on each of its
-        // ~92,000 calls a frame at the 4K zoom-out, 0.4 ms of Legacy world prepare (poc-log 2026-10-26)
+        // ~92,000 calls a frame at the 4K zoom-out, 0.4 ms of Legacy world prepare
         [MethodImpl(MethodImplOptions.NoInlining)]
         private void PrepCheckKeptPosition(GameObject obj)
         {
@@ -924,7 +924,7 @@ namespace ClassicUO.Game.Scenes
             // FrameStats call per object: the objects counter is a field, the baked/unmeshed/dynamic split and the walk buckets
             // are detail mode only (out of line), and the flags are read once per call (under NativeAOT, and in JIT code
             // compiled before FrameStats was initialised, a static readonly flag is a load at every use, not a constant).
-            // W0's per-object Inc/Enter calls cost Legacy 0.3-0.55 ms of world prepare there (poc-log 2026-10-25).
+            // W0's per-object Inc/Enter calls cost Legacy 0.3-0.55 ms of world prepare.
             bool detail = FrameStats.Detail;
             bool prepCheck = PrepCheck.On;
 

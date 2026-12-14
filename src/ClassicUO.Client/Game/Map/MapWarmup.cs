@@ -11,8 +11,7 @@ namespace ClassicUO.Game.Map
     /// Login warm-up: moves the allocation and the garbage collections of the first minute after login out of gameplay frames.
     /// Before this, the chunk pool and the map object recycler started empty, so the first teleports allocated about 150 chunks,
     /// their mesh arrays and about 6 MB of land and statics; that cost 2-3 gen1 collections in the first 40 s and, about 30 s
-    /// later, a compacting gen1 that promoted the warm-up (18-19 MB, 7-7.5 ms) into whatever frame was playing (poc-log
-    /// "Login warm-up collections").
+    /// later, a compacting gen1 that promoted the warm-up (18-19 MB, 7-7.5 ms) into whatever frame was playing).
     /// <list type="bullet">
     /// <item>When the first map is created (login, before the first world frame), <see cref="OnMapCreated"/> fills the chunk pool
     /// (<see cref="Chunk.Prefill"/>, statics mesh layers pre-sized) and the recycler (<see cref="MapObjectRecycler.Prefill"/>).</item>

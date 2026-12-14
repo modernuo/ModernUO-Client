@@ -16,7 +16,7 @@ using FrozenFiles = frozen::ClassicUO.Assets.UOFileManager;
 
 namespace ClassicUO.UnitTests.Assets
 {
-    // Text in the pack (pack-format.md "Text: fonts, cliloc, speech", poc-log "Text in the pack"): the client's loaders
+    // Text in the pack (docs/dev/pack-format.md "Text: fonts, cliloc, speech"): the client's loaders
     // must give exactly what the frozen MUL loaders (tools/ClassicUO.Assets.Mul) give, for every glyph of every font,
     // every cliloc id of every language and every speech entry.
     //

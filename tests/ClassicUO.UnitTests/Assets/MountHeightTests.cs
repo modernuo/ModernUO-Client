@@ -293,8 +293,8 @@ namespace ClassicUO.UnitTests.Assets
             }
 
             // Uo.Client: the rider offset is RiderOffset (table + the original mount body's shift), taken before the alias
-            // is followed, and used for the body and every equipment layer. The prototype is only on poc/modern-client (the clean
-            // branch leaves research/ out), so this part runs where it exists.
+            // is followed, and used for the body and every equipment layer. The prototype is not part of every checkout, so this
+            // part runs only where it exists.
             if (File.Exists(Path.Combine(root, "research/Uo.Client/Animation.cs")))
             {
                 string poc = Read("research/Uo.Client/Animation.cs");
