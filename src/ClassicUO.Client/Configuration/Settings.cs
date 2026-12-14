@@ -503,6 +503,12 @@ namespace ClassicUO.Configuration
         [JsonPropertyName("mobile_strip_order")] public bool MobileStripOrder { get; set; }
         [JsonPropertyName("effect_mobile_order")] public bool EffectMobileOrder { get; set; }
 
+        // Of two objects under the cursor, the one drawn in front is selected: they are compared by their drawn depth there
+        // (a mobile's and an item's strips and adds from their extract's records, the + 0.5 of land, statics and art) instead
+        // of the bare base key. Game/Scenes/PickDrawnOrder. CUO_PICK_DRAWN_ORDER=1|0 overrides it and CUO_PICK_ORDER_CHECK=1
+        // logs the picks the two compares choose differently, in developer builds. Default off.
+        [JsonPropertyName("pick_drawn_order")] public bool PickDrawnOrder { get; set; }
+
         // step_drain: a non-local mobile's step lasts its learned server pace (never longer than the table time; faster
         // only when the pace is clearly faster), with a bounded drain of a real backlog, instead of the table time and the
         // "mounted when steps are queued" guess (Game/Ecs/StepDrain). CUO_STEP_DRAIN=1|0 overrides it and

@@ -583,7 +583,7 @@ namespace ClassicUO.Game.Scenes
                 {
                     if (SelectedObject.Object is GameObject prev)
                     {
-                        if (obj.CalculateDepthZ() >= prev.CalculateDepthZ())
+                        if (PickDrawnOrder.Takes(obj, prev))
                             SelectedObject.Object = obj;
                     }
                     else
@@ -822,7 +822,7 @@ namespace ClassicUO.Game.Scenes
             {
                 if (SelectedObject.Object is GameObject prev)
                 {
-                    if (obj.CalculateDepthZ() >= prev.CalculateDepthZ())
+                    if (PickDrawnOrder.Takes(obj, prev))
                         SelectedObject.Object = obj;
                 }
                 else
@@ -873,7 +873,7 @@ namespace ClassicUO.Game.Scenes
             {
                 if (SelectedObject.Object is GameObject prev)
                 {
-                    if (obj.CalculateDepthZ() >= prev.CalculateDepthZ())
+                    if (PickDrawnOrder.Takes(obj, prev))
                     {
                         SelectedObject.Object = obj;
                     }

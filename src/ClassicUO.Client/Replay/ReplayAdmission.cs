@@ -440,6 +440,7 @@ internal static class ReplayAdmission
             S("mobile_wall_order",s.MobileWallOrder),
             S("mobile_strip_order",s.MobileStripOrder),
             S("effect_mobile_order",s.EffectMobileOrder),
+            S("pick_drawn_order",s.PickDrawnOrder),
             S("step_drain",s.StepDrain),
             S("span_reader",s.SpanReader),
             S("net_ring",s.NetRing),

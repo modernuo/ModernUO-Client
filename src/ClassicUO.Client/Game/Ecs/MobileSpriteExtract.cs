@@ -277,6 +277,20 @@ namespace ClassicUO.Game
             return default;
         }
 
+        /// <summary>pick_drawn_order (PickDrawnOrder): the records the draw makes for this mobile, selected with its frame
+        /// cache's chair, submerged and wall-scan inputs as <see cref="SelectOrder"/> and the cached Emit take them; no atlas
+        /// test, so the Gpu world's mobiles select too.</summary>
+        internal ReadOnlySpan<DynamicSprite> SelectForPick(EcsEntity e, in EcsRow data, int x, int y, float depth, MobileFrameCache cache)
+        {
+            BeginSelect();
+            ChairGraphicForSelection = cache?.ChairGraphic ?? -1;
+            _submerged = cache != null && cache.Submerged;
+            _wall = cache?.Wall ?? Scenes.MobileWallOrder.Scan.Empty;
+            Select(e, in data, x, y, depth);
+
+            return Selected;
+        }
+
         /// <summary>The tables and draw offset of the last Begin (for resolving <see cref="Selected"/>).</summary>
         internal ref readonly GpuSpriteTables Tables => ref _tables;
 
