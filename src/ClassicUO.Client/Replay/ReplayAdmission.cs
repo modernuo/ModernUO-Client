@@ -445,6 +445,7 @@ internal static class ReplayAdmission
             S("pick_drawn_order",s.PickDrawnOrder),
             S("step_drain",s.StepDrain),
             S("step_pace_slow",s.StepPaceSlow),
+            S("effect_pool",s.EffectPool),
             S("cot_gradient_mesh_outside",s.CotGradientMeshOutside),
             S("mobile_reentry_step",s.MobileReentryStep),
             S("span_reader",s.SpanReader),

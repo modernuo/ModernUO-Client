@@ -29,6 +29,31 @@ namespace ClassicUO.Game.GameObjects
             SetSource(sourceX, sourceY, sourceZ);
         }
 
+        /// <summary>A pooled effect set up as the constructor would (effect_pool); a source serial of 0 with
+        /// <paramref name="bySerial"/> false is the ground-point form.</summary>
+        internal void Reuse(bool bySerial, uint sourceSerial, ushort sourceX, ushort sourceY, sbyte sourceZ, ushort graphic,
+            ushort hue, int duration, byte speed)
+        {
+            ResetForReuse();
+            InitBase(graphic, hue, duration, speed);
+
+            if (bySerial)
+            {
+                SetSourceBySerial(sourceSerial, sourceX, sourceY, sourceZ);
+            }
+            else
+            {
+                SetSource(sourceX, sourceY, sourceZ);
+            }
+        }
+
+        /// <summary>The Reuse form for the explosion's constructor (no source yet; the caller sets it).</summary>
+        internal void Reuse(ushort graphic, ushort hue, int duration, byte speed)
+        {
+            ResetForReuse();
+            InitBase(graphic, hue, duration, speed);
+        }
+
         public FixedEffect
         (
             World world,
@@ -42,6 +67,11 @@ namespace ClassicUO.Game.GameObjects
             int duration,
             byte speed
         ) : this(world, manager, graphic, hue, duration, speed)
+        {
+            SetSourceBySerial(sourceSerial, sourceX, sourceY, sourceZ);
+        }
+
+        private void SetSourceBySerial(uint sourceSerial, ushort sourceX, ushort sourceY, sbyte sourceZ)
         {
             Entity source = World.Get(sourceSerial);
 
