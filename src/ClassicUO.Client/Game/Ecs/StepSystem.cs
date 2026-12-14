@@ -371,7 +371,14 @@ namespace ClassicUO.Game
             {
                 // step_pace_slow: a stretched step with a move queued behind it is judged once: jitter keeps its timing, an
                 // early move walks the rest of the tile quickly (StepDrain.CutStretched)
-                StretchCut cut = StepDrain.CutStretched(in s, front.Run, mounted, ticks, out int d, out uint start);
+                StretchCut cut = StretchCut.None;
+                int d = s.FrontDuration;
+                uint start = s.LastStepTime;
+
+                if (StepDrain.SlowOn)
+                {
+                    cut = StepDrain.CutStretched(in s, front.Run, mounted, ticks, out d, out start);
+                }
 
                 if (cut == StretchCut.None)
                 {
