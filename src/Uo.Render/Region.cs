@@ -17,23 +17,41 @@ public sealed class Region
 
     static readonly int HeaderSize = Unsafe.SizeOf<FileHeader>() + Unsafe.SizeOf<RegionHeader>();
 
-    public void Parse(string path)
+    public void Parse(string path) => Parse(path, null);
+
+    /// <summary>Region (rx, ry) of <paramref name="pack"/>'s facet, composed when the facet is an overlay.</summary>
+    public void Parse(PackSet pack, int rx, int ry)
     {
-        if (!File.Exists(path)) { Data = null; BlocksW = BlocksH = 0; return; }
-        // Chunked zstd (one chunk) after the FileHeader. Decompressed here, on the worker, into the logical
-        // Kind-0 file so block offsets stay file-relative. The file and the logical bytes are pooled rents (both
-        // LOH-sized): the file is returned here, the logical buffer when the region is evicted (ReleaseData).
-        byte[] bytes = null;
-        using (var handle = File.OpenHandle(path))
+        pack.RegionSource(rx, ry, out var path, out var basePath);
+        Parse(path, basePath);
+    }
+
+    /// <summary>Reads <paramref name="path"/>; with <paramref name="basePath"/> it is an overlay region (pack revision
+    /// 1.7), which must exist, composed with its base region into one self-contained buffer
+    /// (<see cref="FacetOverlay.ComposeInto"/>), so the bake reads it as any other region.</summary>
+    public void Parse(string path, string basePath)
+    {
+        if (!File.Exists(path))
         {
-            int size = (int)RandomAccess.GetLength(handle);
-            var file = BufferPool.Rent<byte>(size);
+            if (basePath != null) throw new InvalidDataException($"{path}: overlay region missing; convert the pack again");
+            Data = null; BlocksW = BlocksH = 0; return;
+        }
+        byte[] bytes = null;
+        int length = ReadLogical(path, ref bytes);
+        if (basePath != null)
+        {
+            byte[] baseBytes = null, composed = null;
             try
             {
-                RandomAccess.Read(handle, file.AsSpan(0, size), 0);
-                RegionFile.DecompressInto(file.AsSpan(0, size), ref bytes, pooled: true);
+                int baseLength = ReadLogical(basePath, ref baseBytes);
+                FacetOverlay.ComposeInto(bytes.AsSpan(0, length), baseBytes.AsSpan(0, baseLength), ref composed, pooled: true);
             }
-            finally { BufferPool.Return(file); }
+            finally
+            {
+                BufferPool.ReturnShared(bytes, LargeUse.Region);
+                if (baseBytes != null) BufferPool.ReturnShared(baseBytes, LargeUse.Region);
+            }
+            bytes = composed;
         }
         var fh = MemoryMarshal.Read<FileHeader>(bytes);
         if (fh.Magic != PackConst.MagicRegion) throw new InvalidDataException($"{path}: bad magic");
@@ -41,6 +59,22 @@ public sealed class Region
         BlocksW = rh.BlocksW;
         BlocksH = rh.BlocksH;
         Data = bytes;
+    }
+
+    // Chunked zstd (one chunk) after the FileHeader. Decompressed here, on the worker, into the logical Kind-0 file so
+    // block offsets stay file-relative. The file and the logical bytes are pooled rents (both LOH-sized): the file is
+    // returned here, the logical buffer when the region is evicted (ReleaseData).
+    static int ReadLogical(string path, ref byte[] bytes)
+    {
+        using var handle = File.OpenHandle(path);
+        int size = (int)RandomAccess.GetLength(handle);
+        var file = BufferPool.Rent<byte>(size);
+        try
+        {
+            RandomAccess.Read(handle, file.AsSpan(0, size), 0);
+            return RegionFile.DecompressInto(file.AsSpan(0, size), ref bytes, pooled: true);
+        }
+        finally { BufferPool.Return(file); }
     }
 
     /// <summary>Returns <see cref="Data"/> to the pool. Main thread, only for a region no bake job pins.</summary>
@@ -71,5 +105,7 @@ public sealed class RegionJob : Job
 {
     public Region Region;
     public string Path;
-    public override void Run() => Region.Parse(Path);
+    /// <summary>The base facet's region for an overlay region (<see cref="PackSet.RegionSource"/>), else null.</summary>
+    public string BasePath;
+    public override void Run() => Region.Parse(Path, BasePath);
 }
