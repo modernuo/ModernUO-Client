@@ -113,9 +113,15 @@ for (int i = 0; i < args.Length; i++)
         }
         case "--facets": ConvertOptions.Facets = args[++i].Split(',').Select(int.Parse).ToHashSet(); break;
         case "--regions": ConvertOptions.MaxRegions = int.Parse(args[++i]); break;
+        case "--facet-base":
+        {
+            var spec = args[++i];
+            ConvertOptions.FacetBases = spec == "none" ? new() : spec.Split(',').Select(p => p.Split('=')).ToDictionary(p => int.Parse(p[0]), p => int.Parse(p[1]));
+            break;
+        }
         case "--bench-bc7": Bench.Bc7(args[++i]); return 0;
         default:
-            Console.WriteLine("usage: Uo.Converter [--uo <client dir>] --out <pack dir> [--client-version x.y.z.w | --cuo-settings <settings.json>] [--debug <png dir>] [--packs-root <published packs root>] [--format b5g5r5a1|rgba8|bc7] [--bc7-quality fast|balanced|bestquality] [--bc7-refine-db 28] [--raw-regions] [--raw-pages|--compress-pages] [--zstd-level 19] [--zstd-checksum] [--chunk-bytes n] [--page-size 2048] [--anim-page-size 1024] [--anim-format indexed8|page] [--indexed-mips none|b16] [--threads n] [--pages a-b] [--facets 0,1] [--regions n] [--no-maps] [--no-map-diffs] [--no-anims] [--no-gumps] [--no-fonts] [--no-cliloc] [--no-speech] [--no-sounds] [--no-music] [--raw-gumps] [--raw-text] [--text-small n] [--cliloc-compress] [--cliloc-skip ext,ext] [--no-cliloc-overrides] [--cliloc-overrides <Clilocs.txt>] [--gump-small n] [--gump-def <file>] [--gump-report] [--audio-report <pack>] [--only art,tex,hues,tiledata,data,gumps,fonts,cliloc,speech,sounds,music,skills,multimap,stringdict,loose,lightclass,maps,anims,render-items,render-statics,render-seasons,render-groups,render-placements,render-placement-patches,render-poses,render-profiles,render-clips] [--render-metadata <directory>] [--export-render-metadata <directory>] [--draft-render-metadata <new-directory> --bodies <ids> --pack <pack>] [--export-render-visual-defaults <directory> --pack <pack> --bodies <ids>] [--anims-only] [--body-choices bodies.json] [--layer-rules rules.json] [--export-layer-rules rules.json] [--light-classes classes.json] [--export-light-classes classes.json] [--bodies 400,0xC8] [--verify-only]");
+            Console.WriteLine("usage: Uo.Converter [--uo <client dir>] --out <pack dir> [--client-version x.y.z.w | --cuo-settings <settings.json>] [--debug <png dir>] [--packs-root <published packs root>] [--format b5g5r5a1|rgba8|bc7] [--bc7-quality fast|balanced|bestquality] [--bc7-refine-db 28] [--raw-regions] [--raw-pages|--compress-pages] [--zstd-level 19] [--zstd-checksum] [--chunk-bytes n] [--page-size 2048] [--anim-page-size 1024] [--anim-format indexed8|page] [--indexed-mips none|b16] [--threads n] [--pages a-b] [--facets 0,1] [--facet-base 1=0|none] [--regions n] [--no-maps] [--no-map-diffs] [--no-anims] [--no-gumps] [--no-fonts] [--no-cliloc] [--no-speech] [--no-sounds] [--no-music] [--raw-gumps] [--raw-text] [--text-small n] [--cliloc-compress] [--cliloc-skip ext,ext] [--no-cliloc-overrides] [--cliloc-overrides <Clilocs.txt>] [--gump-small n] [--gump-def <file>] [--gump-report] [--audio-report <pack>] [--only art,tex,hues,tiledata,data,gumps,fonts,cliloc,speech,sounds,music,skills,multimap,stringdict,loose,lightclass,maps,anims,render-items,render-statics,render-seasons,render-groups,render-placements,render-placement-patches,render-poses,render-profiles,render-clips] [--render-metadata <directory>] [--export-render-metadata <directory>] [--draft-render-metadata <new-directory> --bodies <ids> --pack <pack>] [--export-render-visual-defaults <directory> --pack <pack> --bodies <ids>] [--anims-only] [--body-choices bodies.json] [--layer-rules rules.json] [--export-layer-rules rules.json] [--light-classes classes.json] [--export-light-classes classes.json] [--bodies 400,0xC8] [--verify-only]");
             return 1;
     }
 }
@@ -438,12 +444,18 @@ if (convert)
 
     if (Want("maps"))
     {
-        foreach (var f in MapConvert.AvailableFacets(fm))
+        var available = MapConvert.AvailableFacets(fm).ToList();
+        Dictionary<int, int> bases;
+        try { bases = MapConvert.Bases(fm, available); }
+        catch (InvalidOperationException e) { Console.Error.WriteLine(e.Message); return 1; }
+        foreach (var f in MapConvert.InWriteOrder(available, bases))
         {
-            var s = Stage($"map facet {f}", () => MapConvert.Facet(fm, f, outDir));
+            int? b = bases.TryGetValue(f, out var bf) ? bf : null;
+            var s = Stage($"map facet {f}", () => MapConvert.Facet(fm, f, outDir, b));
             stats[$"map{f}"] = s;
             facets.Add(FacetFileIo.Read(Path.Combine(outDir, "map", f.ToString())));
         }
+        facets.Sort((a, c) => a.Index.CompareTo(c.Index));
     }
 
     Stage("manifest", () =>

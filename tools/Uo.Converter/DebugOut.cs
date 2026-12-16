@@ -137,6 +137,9 @@ public static class DebugOut
         if (Directory.Exists(fdir) && ConvertOptions.MaxRegions == int.MaxValue)
         {
             var fi = FacetFileIo.Read(fdir);
+            var known = new List<FacetInfo> { fi };
+            if (fi.Base is int b) known.Add(FacetFileIo.Read(Path.Combine(outDir, "map", b.ToString())));
+            var facetRegions = new FacetRegions(outDir, known);
             var radar = fm.Hues.RadarCol;
             var full = new uint[fi.Width * fi.Height];
             var zbuf = new sbyte[fi.Width * fi.Height];
@@ -144,7 +147,7 @@ public static class DebugOut
             Parallel.For(0, rxc * ryc, ConvertOptions.Par, r =>
             {
                 int rx = r % rxc, ry = r / rxc;
-                var (h, blocks) = RegionFile.Read(PackConst.RegionPath(fdir, rx, ry));
+                var (h, blocks) = facetRegions.Read(0, rx, ry);
                 for (int by = 0; by < h.BlocksH; by++)
                     for (int bx = 0; bx < h.BlocksW; bx++)
                     {
