@@ -890,7 +890,7 @@ public sealed class LegacyImportTests : IDisposable
             {
                 Verify.Reset();
                 Verify.CheckMaps(fm, _out, manifest, verifyStats);
-                Verify.Failures.Should().NotContain(f => f.Contains("facet 1") && !f.Contains("source"), string.Join("; ", Verify.Failures));
+                Verify.Failures.Should().OnlyContain(f => f.Contains("source"), string.Join("; ", Verify.Failures));
             });
 
             // a listed region that has a file, and an own region without one, fail
@@ -929,6 +929,36 @@ public sealed class LegacyImportTests : IDisposable
             MapConvert.Bases(fm, [1]).Should().BeEmpty("the default needs both facets");
         }
         finally { ConvertOptions.FacetBases = old; }
+    }
+
+    [Fact]
+    public void Rewriting_A_Base_Facet_Without_Its_On_Disk_Overlay_Is_Refused()
+    {
+        var d1 = Path.Combine(_out, "map", "1");
+        Directory.CreateDirectory(d1);
+        FacetFileIo.Write(d1, new FacetInfo { Index = 1, Width = 64, Height = 64, BlocksX = 8, BlocksY = 8, RegionBlocks = PackConst.RegionBlocks, Base = 0 });
+        FluentActions.Invoking(() => MapConvert.CheckOnDiskOverlays(_out, [0])).Should().Throw<InvalidOperationException>().WithMessage("*facet 1*overlay on facet 0*--facets*");
+        FluentActions.Invoking(() => MapConvert.CheckOnDiskOverlays(_out, [0, 1])).Should().NotThrow();
+        FluentActions.Invoking(() => MapConvert.CheckOnDiskOverlays(_out, [2])).Should().NotThrow();
+    }
+
+    [Fact]
+    public void Regions_Limit_Drops_The_Default_Base_And_Refuses_An_Explicit_One()
+    {
+        Write("map0.mul", Block(3, 0));
+        var fm = new UOFileManager(Cv("4.0.11c"), _uo);
+        ClientLoad.ApplyLegacyMapRules(fm);
+        int oldMax = ConvertOptions.MaxRegions;
+        var oldBases = ConvertOptions.FacetBases;
+        try
+        {
+            ConvertOptions.MaxRegions = 3;
+            ConvertOptions.FacetBases = null;
+            MapConvert.Bases(fm, [0, 1]).Should().BeEmpty();
+            ConvertOptions.FacetBases = new() { [1] = 0 };
+            FluentActions.Invoking(() => MapConvert.Bases(fm, [0, 1])).Should().Throw<InvalidOperationException>().WithMessage("*--regions*");
+        }
+        finally { ConvertOptions.MaxRegions = oldMax; ConvertOptions.FacetBases = oldBases; }
     }
 
     // finding 7: a tiledata size that fits both layouts proves nothing

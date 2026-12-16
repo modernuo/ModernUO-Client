@@ -29,7 +29,10 @@ public static class MapConvert
     public static Dictionary<int, int> Bases(UOFileManager fm, IReadOnlyCollection<int> facets)
     {
         bool SameSize(int a, int b) => fm.Maps.MapsDefaultSize[a, 0] == fm.Maps.MapsDefaultSize[b, 0] && fm.Maps.MapsDefaultSize[a, 1] == fm.Maps.MapsDefaultSize[b, 1];
-        var bases = ConvertOptions.FacetBases ?? (facets.Contains(0) && facets.Contains(1) && SameSize(0, 1) ? new() { [1] = 0 } : new());
+        // a partial conversion (--regions n) leaves regions without a file; an overlay would list none of them as inherited
+        bool partial = ConvertOptions.MaxRegions != int.MaxValue;
+        if (partial && ConvertOptions.FacetBases is { Count: > 0 }) throw new InvalidOperationException("--facet-base cannot be combined with --regions: a partial conversion has regions with no file");
+        var bases = ConvertOptions.FacetBases ?? (!partial && facets.Contains(0) && facets.Contains(1) && SameSize(0, 1) ? new() { [1] = 0 } : new());
         foreach (var (overlay, b) in bases)
         {
             string? problem = !facets.Contains(overlay) ? "the overlay facet is not converted in this run"
@@ -41,6 +44,23 @@ public static class MapConvert
             if (problem != null) throw new InvalidOperationException($"--facet-base {overlay}={b}: {problem}");
         }
         return bases;
+    }
+
+    /// <summary>
+    /// Refuses a run that rewrites a base facet while an overlay facet already in <paramref name="outDir"/> names it as base
+    /// and is not in the run: the overlay would inherit from the new base, with stale inherited markers.
+    /// </summary>
+    public static void CheckOnDiskOverlays(string outDir, IReadOnlyCollection<int> facets)
+    {
+        var mapDir = Path.Combine(outDir, "map");
+        if (!Directory.Exists(mapDir)) return;
+        foreach (var d in Directory.EnumerateDirectories(mapDir))
+        {
+            if (!int.TryParse(Path.GetFileName(d), out int overlay) || facets.Contains(overlay) || !File.Exists(Path.Combine(d, "facet.json"))) continue;
+            var info = FacetFileIo.Read(d);
+            if (info.Base is int b && facets.Contains(b))
+                throw new InvalidOperationException($"facet {overlay} in {outDir} is an overlay on facet {b}, which this run rewrites; add {overlay} to --facets (or convert both facets) so the overlay is written again");
+        }
     }
 
     /// <summary>Base facets first, so every overlay's base is on disk when the overlay is written.</summary>

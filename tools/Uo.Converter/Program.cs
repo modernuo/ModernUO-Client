@@ -446,7 +446,7 @@ if (convert)
     {
         var available = MapConvert.AvailableFacets(fm).ToList();
         Dictionary<int, int> bases;
-        try { bases = MapConvert.Bases(fm, available); }
+        try { bases = MapConvert.Bases(fm, available); MapConvert.CheckOnDiskOverlays(outDir, available); }
         catch (InvalidOperationException e) { Console.Error.WriteLine(e.Message); return 1; }
         foreach (var f in MapConvert.InWriteOrder(available, bases))
         {
