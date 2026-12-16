@@ -28,7 +28,9 @@ Rules:
    - `Region` (logical region buffers, rented with `RentShared(n, LargeUse.Region)` by `RegionFile.DecompressInto(pooled)`,
      returned by `Region.ReleaseData` and `MapLoader`): one teleport's swap, 2 caches x 4 regions (each cache's loaded area
      spans at most 2 x 2 regions of 512 tiles) = 8 buffers, at most 32 MiB. A region rent may take a free buffer up to two
-     classes larger. Both caches load before they evict, so these are the buffers the next teleport reuses.
+     classes larger. Both caches load before they evict, so these are the buffers the next teleport reuses. Loading an
+     overlay facet's region (pack revision 1.7) rents two more for the moment of the load (the overlay's logical bytes,
+     about 140 KiB on average for Trammel, and the base region's) and returns both once the composed region is built.
    - `Page` (PackPages chunk buffers): 3 lanes x 2 decodes in flight = 6 chunks (6 MiB).
 
    `TrimIdle(180 s)` runs every 5 s from `GameController.Update` and drops idle `General` and `Page` buffers; `Region` buffers
