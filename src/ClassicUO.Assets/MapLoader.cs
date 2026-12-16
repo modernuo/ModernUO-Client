@@ -28,6 +28,9 @@ namespace ClassicUO.Assets
         private LinkedList<RegionData> _lru = new LinkedList<RegionData>();
         private readonly object _sync = new object();
         private FacetInfo[] _facets = Array.Empty<FacetInfo>();
+        // facet overlays (pack revision 1.7), by facet index: the regions that are wholly the base facet's (no file). Such
+        // a region is looked up, cached and prefetched under the base facet's key, so both facets share it.
+        private bool[][] _inherited = Array.Empty<bool[]>();
 
         // regions being decoded on the thread pool (PrefetchRegion); adopted into the cache by the next lookup that needs
         // them, under _sync, so the cache itself is only changed by callers of the lookups (the main thread). Entries
@@ -129,14 +132,20 @@ namespace ClassicUO.Assets
                 throw new FileNotFoundException("The asset pack has no maps.");
             }
 
+            // refuses an overlay facet that breaks the base rules (pack revision 1.7)
+            FacetOverlay.Validate(FileManager.Pack.Manifest.Facets);
+            RequireOverlayRegionFiles(FileManager.Pack.Manifest);
+
             MAPS_COUNT = Math.Max(count, 2);
             _facets = new FacetInfo[MAPS_COUNT];
+            _inherited = new bool[MAPS_COUNT][];
             MapsDefaultSize = new int[MAPS_COUNT, 2];
             MapBlocksSize = new int[MAPS_COUNT, 2];
 
             foreach (var f in FileManager.Pack.Manifest.Facets)
             {
                 _facets[f.Index] = f;
+                _inherited[f.Index] = FacetOverlay.InheritedMask(f);
             }
 
             // a client without map1 draws Trammel from map0, as ClassicUO did with the MUL files
@@ -187,10 +196,11 @@ namespace ClassicUO.Assets
             lock (_sync)
             {
                 long facetKey = HasMap(map) ? _facets[map].Index : -1;
+                long baseKey = HasMap(map) && _facets[map].Base is int b ? b : -1;
 
                 foreach (var kv in _pending)
                 {
-                    if ((kv.Key >> 40) != facetKey)
+                    if ((kv.Key >> 40) != facetKey && (kv.Key >> 40) != baseKey)
                     {
                         DropPendingLocked(kv.Key, kv.Value.Task);
                     }
@@ -369,7 +379,7 @@ namespace ClassicUO.Assets
                 {
                     for (int ry = ry0; ry <= ry1; ry++)
                     {
-                        long key = RegionKey(facet, rx, ry);
+                        long key = RegionKey(Owner(facet, rx, ry), rx, ry);
 
                         if (_regions.ContainsKey(key))
                         {
@@ -427,9 +437,25 @@ namespace ClassicUO.Assets
 
         private static long RegionKey(FacetInfo facet, int rx, int ry) => ((long)facet.Index << 40) | ((long)rx << 20) | (uint)ry;
 
+        // the facet whose region (rx, ry) is read: an overlay's base for a wholly inherited region, else the facet itself
+        private FacetInfo Owner(FacetInfo facet, int rx, int ry)
+        {
+            var mask = _inherited[facet.Index];
+
+            if (mask == null)
+            {
+                return facet;
+            }
+
+            int i = ry * FacetOverlay.RegionsX(facet) + rx;
+
+            return (uint)i < (uint)mask.Length && mask[i] ? _facets[facet.Base.Value] : facet;
+        }
+
         // under _sync
         private void StartPrefetch(FacetInfo facet, int rx, int ry)
         {
+            facet = Owner(facet, rx, ry);
             long key = RegionKey(facet, rx, ry);
 
             if (_regions.ContainsKey(key) || _pending.ContainsKey(key))
@@ -523,7 +549,7 @@ namespace ClassicUO.Assets
 
         public RegionData ReadRegion(int map, int rx, int ry)
         {
-            return HasMap(map) ? LoadRegion(_facets[map], rx, ry) : null;
+            return HasMap(map) ? LoadRegion(Owner(_facets[map], rx, ry), rx, ry) : null;
         }
 
         /// <summary>Returns the buffer of a region from <see cref="ReadRegion"/> to the pool; the region is unusable after.</summary>
@@ -538,7 +564,8 @@ namespace ClassicUO.Assets
 
         public int RegionBlocks(int map) => HasMap(map) ? _facets[map].RegionBlocks : PackConst.RegionBlocks;
 
-        /// <summary>A hash of the facet's region files, from the pack manifest.</summary>
+        /// <summary>A hash of the facet's region files, from the pack manifest; an overlay facet's include its base
+        /// facet's (pack revision 1.7), so a cached world map image changes when the base does.</summary>
         public string GetFacetHash(int map)
         {
             if (!HasMap(map))
@@ -547,17 +574,66 @@ namespace ClassicUO.Assets
             }
 
             var prefix = $"map/{_facets[map].Index}/";
+            var basePrefix = _facets[map].Base is int b ? $"map/{b}/" : null;
             var sb = new StringBuilder();
 
             foreach (var f in FileManager.Pack.Manifest.Files)
             {
-                if (f.Path.StartsWith(prefix, StringComparison.Ordinal))
+                if (f.Path.StartsWith(prefix, StringComparison.Ordinal) || (basePrefix != null && f.Path.StartsWith(basePrefix, StringComparison.Ordinal)))
                 {
                     sb.Append(f.Path).Append(f.Sha256);
                 }
             }
 
             return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(sb.ToString())))[..32].ToLowerInvariant();
+        }
+
+        // Refuses at open an overlay whose own region files, or the base region files they compose over, are not in the
+        // manifest, so a bad pack fails here and not on the main thread mid-walk (LoadRegion stays as the backstop).
+        private static void RequireOverlayRegionFiles(Manifest manifest)
+        {
+            HashSet<string> paths = null;
+
+            foreach (var f in manifest.Facets)
+            {
+                if (f.Base is not int b)
+                {
+                    continue;
+                }
+
+                if (paths == null)
+                {
+                    paths = new HashSet<string>(manifest.Files.Count, StringComparer.Ordinal);
+
+                    foreach (var file in manifest.Files)
+                    {
+                        paths.Add(file.Path);
+                    }
+                }
+
+                for (int ry = 0; ry < FacetOverlay.RegionsY(f); ry++)
+                {
+                    for (int rx = 0; rx < FacetOverlay.RegionsX(f); rx++)
+                    {
+                        if (FacetOverlay.IsInherited(f, rx, ry))
+                        {
+                            continue;
+                        }
+
+                        string own = $"map/{f.Index}/r_{rx}_{ry}.bin", basePath = $"map/{b}/r_{rx}_{ry}.bin";
+
+                        if (!paths.Contains(own))
+                        {
+                            throw new InvalidDataException($"map facet {f.Index}: {own} is missing and region {rx},{ry} is not listed in inheritedRegions; convert the pack again");
+                        }
+
+                        if (!paths.Contains(basePath))
+                        {
+                            throw new InvalidDataException($"map facet {f.Index}: {basePath} (the base region of {own}) is missing; convert the pack again");
+                        }
+                    }
+                }
+            }
         }
 
         public override void ClearResources()
@@ -588,6 +664,7 @@ namespace ClassicUO.Assets
         // under _sync
         private RegionData GetRegion(FacetInfo facet, int rx, int ry)
         {
+            facet = Owner(facet, rx, ry);
             long key = RegionKey(facet, rx, ry);
 
             if (_regions.TryGetValue(key, out var node))
@@ -642,19 +719,72 @@ namespace ClassicUO.Assets
         // thread at eviction
         private static void ReturnBuffer(byte[] buffer) => BufferPool.ReturnShared(buffer, LargeUse.Region);
 
-        // thread-safe: called by lookups and by prefetch tasks
+        private string RegionPath(FacetInfo facet, int rx, int ry) => PackConst.RegionPath(FileManager.Pack.PathOf(Path.Combine("map", facet.Index.ToString())), rx, ry);
+
+        // thread-safe: called by lookups and by prefetch tasks. facet is the Owner of the region.
         private RegionData LoadRegion(FacetInfo facet, int rx, int ry)
         {
             long key = RegionKey(facet, rx, ry);
-            var path = PackConst.RegionPath(FileManager.Pack.PathOf(Path.Combine("map", facet.Index.ToString())), rx, ry);
+            var path = RegionPath(facet, rx, ry);
 
             if (!File.Exists(path))
             {
+                if (facet.Base != null)
+                {
+                    throw new InvalidDataException($"map/{facet.Index}/r_{rx}_{ry}.bin is missing and not listed in inheritedRegions; convert the pack again");
+                }
+
                 return new RegionData(key, null, 0);
             }
 
-            // the compressed file goes into a pooled buffer and decodes straight into a pooled logical buffer: no
-            // File.ReadAllBytes, MemoryStream or ToArray copies (those were about 3.9 MB of garbage per region)
+            byte[] logical = null;
+            int length = ReadLogical(path, ref logical);
+
+            if (facet.Base is not int b)
+            {
+                return new RegionData(key, logical, length);
+            }
+
+            // an overlay region: composed with the base facet's region into one self-contained pooled buffer, so the
+            // lookups read it as any other region. The overlay and base buffers go back to the pool here.
+            byte[] baseLogical = null, composed = null;
+
+            try
+            {
+                var basePath = RegionPath(_facets[b], rx, ry);
+
+                if (!File.Exists(basePath))
+                {
+                    throw new InvalidDataException($"map/{b}/r_{rx}_{ry}.bin (the base of map/{facet.Index}) is missing; convert the pack again");
+                }
+
+                int baseLength = ReadLogical(basePath, ref baseLogical);
+                int n = FacetOverlay.ComposeInto(logical.AsSpan(0, length), baseLogical.AsSpan(0, baseLength), ref composed, pooled: true);
+                var region = new RegionData(key, composed, n);
+                composed = null;
+
+                return region;
+            }
+            finally
+            {
+                ReturnBuffer(logical);
+
+                if (baseLogical != null)
+                {
+                    ReturnBuffer(baseLogical);
+                }
+
+                if (composed != null)
+                {
+                    ReturnBuffer(composed);
+                }
+            }
+        }
+
+        // the compressed file goes into a pooled buffer and decodes straight into a pooled logical buffer: no
+        // File.ReadAllBytes, MemoryStream or ToArray copies (those were about 3.9 MB of garbage per region)
+        private static int ReadLogical(string path, ref byte[] logical)
+        {
             using var fh = File.OpenHandle(path);
             int size = (int)RandomAccess.GetLength(fh);
             var file = BufferPool.Rent<byte>(size);
@@ -662,10 +792,8 @@ namespace ClassicUO.Assets
             try
             {
                 RandomAccess.Read(fh, file.AsSpan(0, size), 0);
-                byte[] logical = null;
-                int length = RegionFile.DecompressInto(file.AsSpan(0, size), ref logical, pooled: true);
 
-                return new RegionData(key, logical, length);
+                return RegionFile.DecompressInto(file.AsSpan(0, size), ref logical, pooled: true);
             }
             finally
             {
@@ -716,7 +844,10 @@ namespace ClassicUO.Assets
                     return 0;
                 }
 
-                return (int)MemoryMarshal.Read<uint>(_logical.AsSpan(BlockTableOffset + (y * _header.BlocksW + x) * 4));
+                // compared as uint: a corrupt 0xFFFFFFFF (or any offset with no whole block behind it) reads as no block
+                uint offset = MemoryMarshal.Read<uint>(_logical.AsSpan(BlockTableOffset + (y * _header.BlocksW + x) * 4));
+
+                return offset > (uint)_length || _length - (int)offset < PackConst.CellsPerBlock * 4 + 4 ? 0 : (int)offset;
             }
 
             /// <summary>Land z of cell <paramref name="cell"/> (y * 8 + x) of the block at <paramref name="offset"/>.</summary>

@@ -236,7 +236,7 @@ public static unsafe class Program
         Region Reg(int tx, int ty)
         {
             int rx = (tx >> 3) / rb, ry = (ty >> 3) / rb, key = ry * 4096 + rx;
-            if (!cache.TryGetValue(key, out var r)) { r = new Region { Rx = rx, Ry = ry }; r.Parse(Uo.Pack.PackConst.RegionPath(pack.FacetDir, rx, ry)); cache[key] = r; }
+            if (!cache.TryGetValue(key, out var r)) { r = new Region { Rx = rx, Ry = ry }; r.Parse(pack, rx, ry); cache[key] = r; }
             return r;
         }
         for (int ty = y0 - radius; ty <= y0 + radius; ty++)
@@ -272,7 +272,7 @@ public static unsafe class Program
         Region Reg(int rx, int ry)
         {
             int key = ry * 4096 + rx;
-            if (!regions.TryGetValue(key, out var reg)) { reg = new Region { Rx = rx, Ry = ry, Loaded = true }; reg.Parse(Uo.Pack.PackConst.RegionPath(pack.FacetDir, rx, ry)); regions[key] = reg; }
+            if (!regions.TryGetValue(key, out var reg)) { reg = new Region { Rx = rx, Ry = ry, Loaded = true }; reg.Parse(pack, rx, ry); regions[key] = reg; }
             return reg;
         }
         var all = new List<(SpriteInstance I, int Chunk)>();
