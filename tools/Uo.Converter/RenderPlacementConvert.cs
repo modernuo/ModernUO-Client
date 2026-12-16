@@ -160,6 +160,7 @@ public static class RenderPlacementConvert
         private (ushort Facet, ushort X, ushort Y)? _key;
         private RegionHeader _header;
         private BlockData[] _blocks = [];
+        private FacetRegions? _regions;
         internal FacetInfo ValidateFacet(ushort index)
         {
             // Unlike MapLoader's legacy facet-1 display alias, authored identity always names a real converted facet.
@@ -178,9 +179,10 @@ public static class RenderPlacementConvert
             var region = (key.Facet, (ushort)(key.X / PackConst.RegionBlocks), (ushort)(key.Y / PackConst.RegionBlocks));
             if (_key != region)
             {
-                string path = PackConst.RegionPath(Path.Combine(pack, "map", key.Facet.ToString(System.Globalization.CultureInfo.InvariantCulture)), region.Item2, region.Item3);
-                if (!File.Exists(path)) throw new InvalidDataException("render placements: missing map region");
-                (_header, _blocks) = RegionFile.Read(path); _key = region;
+                // composed: an overlay facet's inherited blocks are its base's (FacetOverlay), so block hashes see the facet as drawn
+                _regions ??= new FacetRegions(pack, manifest.Facets);
+                if (!File.Exists(_regions.SourcePath(key.Facet, region.Item2, region.Item3))) throw new InvalidDataException("render placements: missing map region");
+                (_header, _blocks) = _regions.Read(key.Facet, region.Item2, region.Item3); _key = region;
                 if (_header.Facet != key.Facet || _header.Rx != region.Item2 || _header.Ry != region.Item3) throw new InvalidDataException("render placements: region identity");
             }
             int x = key.X % PackConst.RegionBlocks, y = key.Y % PackConst.RegionBlocks;

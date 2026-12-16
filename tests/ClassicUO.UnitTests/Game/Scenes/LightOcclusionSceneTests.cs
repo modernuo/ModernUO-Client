@@ -620,7 +620,8 @@ namespace ClassicUO.UnitTests.Game.Scenes
         // the pack's map statics of facet f in x0..x1, y0..y1 (all Z)
         private static List<Obj> MapStatics(int facet, int x0, int y0, int x1, int y1)
         {
-            string dir = Path.Combine(TileDrawOracleTests.PackDir(), "map", facet.ToString());
+            // composed: an overlay facet's inherited blocks are its base's (pack revision 1.7)
+            var facetRegions = FacetRegions.Open(TileDrawOracleTests.PackDir());
             var regions = new Dictionary<(int, int), (RegionHeader Header, BlockData[] Blocks)>();
             var list = new List<Obj>();
 
@@ -632,7 +633,7 @@ namespace ClassicUO.UnitTests.Game.Scenes
 
                     if (!regions.TryGetValue(key, out var region))
                     {
-                        regions[key] = region = RegionFile.Read(Path.Combine(dir, $"r_{key.Item1}_{key.Item2}.bin"));
+                        regions[key] = region = facetRegions.Read(facet, key.Item1, key.Item2);
                     }
 
                     BlockData block = region.Blocks[(by % 64) * region.Header.BlocksW + bx % 64];

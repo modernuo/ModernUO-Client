@@ -217,8 +217,15 @@ public readonly struct BlockData
 {
     public readonly LandCell[] Land;
     public readonly StaticCell[] Statics;
+    /// <summary>An overlay facet's block that is the base facet's same block (offset <see cref="FacetOverlay.InheritOffset"/>).
+    /// Has no cells of its own, so it is also <see cref="IsEmpty"/>; <see cref="FacetRegions"/> resolves it.</summary>
+    public readonly bool IsInherited;
 
-    public BlockData(LandCell[] land, StaticCell[] statics) { Land = land; Statics = statics; }
+    public BlockData(LandCell[] land, StaticCell[] statics) { Land = land; Statics = statics; IsInherited = false; }
+    private BlockData(bool inherited) { Land = null!; Statics = null!; IsInherited = inherited; }
+
+    /// <summary>The marker an overlay region writes for a block it takes from its base facet.</summary>
+    public static BlockData Inherit => new(true);
     public bool IsEmpty => Land == null;
 }
 
@@ -264,6 +271,7 @@ public static class RegionFile
         for (int i = 0; i < n; i++)
         {
             var b = blocks[i];
+            if (b.IsInherited) { offsets[i] = FacetOverlay.InheritOffset; continue; }
             if (b.IsEmpty) continue;
             offsets[i] = (uint)fs.Position;
             StructIo.WriteSpan<LandCell>(fs, b.Land);
@@ -327,6 +335,8 @@ public static class RegionFile
         return total;
     }
 
+    internal static void EnsureBuffer(ref byte[] buffer, int size, bool pooled) => Ensure(ref buffer, size, 0, pooled);
+
     static void Ensure(ref byte[] buffer, int size, int keep, bool pooled)
     {
         if (buffer != null && buffer.Length >= size) return;
@@ -350,6 +360,7 @@ public static class RegionFile
         for (int i = 0; i < n; i++)
         {
             if (offsets[i] == 0) continue;
+            if (offsets[i] == FacetOverlay.InheritOffset) { blocks[i] = BlockData.Inherit; continue; }
             ms.Position = offsets[i];
             var land = new LandCell[PackConst.CellsPerBlock];
             StructIo.ReadSpan<LandCell>(ms, land);

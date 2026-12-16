@@ -481,13 +481,11 @@ public sealed unsafe partial class ChunkStore
         _regionList[_regionCount++] = reg;
         var job = _regionJobPool.Count > 0 ? _regionJobPool.Pop() : new RegionJob();
         job.Region = reg;
-        job.Path = RegionPath(rx, ry);
+        // Region paths are created once per region load (rare), not per frame.
+        _pack.RegionSource(rx, ry, out job.Path, out job.BasePath);
         _workers.Enqueue(job, high: false);
         return reg;
     }
-
-    // Region paths are created once per region load (rare), not per frame.
-    string RegionPath(int rx, int ry) => Uo.Pack.PackConst.RegionPath(_pack.FacetDir, rx, ry);
 
     void EvictRegions(long frame)
     {

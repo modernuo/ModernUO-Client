@@ -336,6 +336,14 @@ public sealed class FacetInfo
     public int BlocksX { get; set; }
     public int BlocksY { get; set; }
     public int RegionBlocks { get; set; } = PackConst.RegionBlocks;
+    /// <summary>Revision 1.7 facet overlay: the facet whose blocks this one inherits (<see cref="FacetOverlay"/>), or null
+    /// for a self-contained facet.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public int? Base { get; set; }
+    /// <summary>Regions of an overlay facet with no file of their own ([rx, ry] pairs sorted by rx, then ry): every block
+    /// is the base facet's. Null or empty when no region is fully inherited.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public List<int[]>? InheritedRegions { get; set; }
 }
 
 public sealed class ManifestFile

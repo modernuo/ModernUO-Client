@@ -834,6 +834,133 @@ public sealed class LegacyImportTests : IDisposable
         blocks[2 * PackConst.RegionBlocks].Land[0].TileId.Should().Be(0x66, "mapdif1 on top"); // block 2 = (x 0, y 2)
     }
 
+    // Facet overlays (pack revision 1.7): Trammel written as an overlay on Felucca reads, composed, exactly as the
+    // self-contained conversion; an identical region gets no file and is listed; verify checks the composed blocks.
+    [Fact]
+    public void Trammel_Overlay_On_Felucca_Composes_To_The_Self_Contained_Facet_And_Verifies()
+    {
+        int bh = 4096 / 8, bw = 2 * PackConst.RegionBlocks; // two regions of columns; mapdif1 changes one block of the first
+        var map0 = new byte[bw * bh * 196];
+        for (int b = 0; b < bw * bh; b++) Block(3, 0).CopyTo(map0, b * 196);
+        Write("map0.mul", map0);
+        Write("mapdifl1.mul", Ints(2));
+        Write("mapdif1.mul", Block(0x66, 1));
+        var fm = new UOFileManager(Cv("4.0.11c"), _uo);
+        ClientLoad.ApplyLegacyMapRules(fm);
+        MapConvert.Bases(fm, [0, 1]).Should().Equal(new Dictionary<int, int> { [1] = 0 });
+        MapConvert.InWriteOrder([1, 0, 2], new Dictionary<int, int> { [1] = 0 }).Should().Equal(0, 2, 1);
+
+        string self = Path.Combine(_dir, "self"), d0 = Path.Combine(_out, "map", "0"), d1 = Path.Combine(_out, "map", "1");
+        int oldMax = ConvertOptions.MaxRegions;
+        ConvertOptions.MaxRegions = 2;
+        try
+        {
+            MapConvert.Facet(fm, 0, _out);
+            MapConvert.Facet(fm, 1, self);
+            // a region file left from an earlier self-contained run must not survive as a region the overlay inherits
+            Directory.CreateDirectory(d1);
+            File.Copy(PackConst.RegionPath(Path.Combine(self, "map", "1"), 1, 0), PackConst.RegionPath(d1, 1, 0));
+            var stats = MapConvert.Facet(fm, 1, _out, baseFacet: 0);
+
+            var f0 = FacetFileIo.Read(d0);
+            var f1 = FacetFileIo.Read(d1);
+            f1.Base.Should().Be(0);
+            f1.InheritedRegions.Should().ContainSingle().Which.Should().Equal(1, 0);
+            File.Exists(PackConst.RegionPath(d1, 1, 0)).Should().BeFalse("a wholly inherited region has no file");
+            File.Exists(PackConst.RegionPath(d1, 0, 0)).Should().BeTrue();
+            f0.Base.Should().BeNull();
+
+            var (_, raw) = RegionFile.Read(PackConst.RegionPath(d1, 0, 0));
+            raw.Count(b => !b.IsInherited).Should().Be(1, "only mapdif1's block differs from Felucca");
+            raw[2 * PackConst.RegionBlocks].Land[0].TileId.Should().Be(0x66);
+
+            var regions = new FacetRegions(_out, [f0, f1]);
+            for (int rx = 0; rx < 2; rx++)
+            {
+                var (h, composed) = regions.Read(1, rx, 0);
+                var (sh, expected) = RegionFile.Read(PackConst.RegionPath(Path.Combine(self, "map", "1"), rx, 0));
+                h.Should().Be(sh);
+                for (int i = 0; i < expected.Length; i++)
+                    MapConvert.SameBlock(in composed[i], in expected[i]).Should().BeTrue($"region {rx} block {i}");
+            }
+
+            var manifest = new Manifest { Facets = [f0, f1] };
+            var verifyStats = new Dictionary<string, object> { ["map1"] = stats };
+            WithFacets([0, 1], () =>
+            {
+                Verify.Reset();
+                Verify.CheckMaps(fm, _out, manifest, verifyStats);
+                Verify.Failures.Should().OnlyContain(f => f.Contains("source"), string.Join("; ", Verify.Failures));
+            });
+
+            // a listed region that has a file, and an own region without one, fail
+            File.Copy(PackConst.RegionPath(Path.Combine(self, "map", "1"), 1, 0), PackConst.RegionPath(d1, 1, 0));
+            File.Move(PackConst.RegionPath(d1, 0, 0), Path.Combine(_dir, "moved.bin"));
+            WithFacets([0, 1], () =>
+            {
+                Verify.Reset();
+                Verify.CheckMaps(fm, _out, manifest, verifyStats);
+                Verify.Failures.Should().Contain(f => f.Contains("region 1,0: listed in inheritedRegions but has a file"));
+                Verify.Failures.Should().Contain(f => f.Contains("region 0,0: no file and not listed in inheritedRegions"));
+            });
+        }
+        finally { ConvertOptions.MaxRegions = oldMax; }
+    }
+
+    [Fact]
+    public void Facet_Base_Pairs_That_Break_The_Base_Rules_Are_Refused()
+    {
+        Write("map0.mul", Block(3, 0));
+        var fm = new UOFileManager(Cv("4.0.11c"), _uo);
+        var old = ConvertOptions.FacetBases;
+        try
+        {
+            ConvertOptions.FacetBases = new() { [1] = 1 };
+            FluentActions.Invoking(() => MapConvert.Bases(fm, [0, 1])).Should().Throw<InvalidOperationException>().WithMessage("*own base*");
+            ConvertOptions.FacetBases = new() { [1] = 0, [0] = 2 };
+            FluentActions.Invoking(() => MapConvert.Bases(fm, [0, 1, 2])).Should().Throw<InvalidOperationException>();
+            ConvertOptions.FacetBases = new() { [1] = 0 };
+            FluentActions.Invoking(() => MapConvert.Bases(fm, [1])).Should().Throw<InvalidOperationException>().WithMessage("*not converted*");
+            ConvertOptions.FacetBases = new() { [2] = 0 };
+            FluentActions.Invoking(() => MapConvert.Bases(fm, [0, 2])).Should().Throw<InvalidOperationException>().WithMessage("*size*");
+            ConvertOptions.FacetBases = new();
+            MapConvert.Bases(fm, [0, 1]).Should().BeEmpty("--facet-base none");
+            ConvertOptions.FacetBases = null;
+            MapConvert.Bases(fm, [1]).Should().BeEmpty("the default needs both facets");
+        }
+        finally { ConvertOptions.FacetBases = old; }
+    }
+
+    [Fact]
+    public void Rewriting_A_Base_Facet_Without_Its_On_Disk_Overlay_Is_Refused()
+    {
+        var d1 = Path.Combine(_out, "map", "1");
+        Directory.CreateDirectory(d1);
+        FacetFileIo.Write(d1, new FacetInfo { Index = 1, Width = 64, Height = 64, BlocksX = 8, BlocksY = 8, RegionBlocks = PackConst.RegionBlocks, Base = 0 });
+        FluentActions.Invoking(() => MapConvert.CheckOnDiskOverlays(_out, [0])).Should().Throw<InvalidOperationException>().WithMessage("*facet 1*overlay on facet 0*--facets*");
+        FluentActions.Invoking(() => MapConvert.CheckOnDiskOverlays(_out, [0, 1])).Should().NotThrow();
+        FluentActions.Invoking(() => MapConvert.CheckOnDiskOverlays(_out, [2])).Should().NotThrow();
+    }
+
+    [Fact]
+    public void Regions_Limit_Drops_The_Default_Base_And_Refuses_An_Explicit_One()
+    {
+        Write("map0.mul", Block(3, 0));
+        var fm = new UOFileManager(Cv("4.0.11c"), _uo);
+        ClientLoad.ApplyLegacyMapRules(fm);
+        int oldMax = ConvertOptions.MaxRegions;
+        var oldBases = ConvertOptions.FacetBases;
+        try
+        {
+            ConvertOptions.MaxRegions = 3;
+            ConvertOptions.FacetBases = null;
+            MapConvert.Bases(fm, [0, 1]).Should().BeEmpty();
+            ConvertOptions.FacetBases = new() { [1] = 0 };
+            FluentActions.Invoking(() => MapConvert.Bases(fm, [0, 1])).Should().Throw<InvalidOperationException>().WithMessage("*--regions*");
+        }
+        finally { ConvertOptions.MaxRegions = oldMax; ConvertOptions.FacetBases = oldBases; }
+    }
+
     // finding 7: a tiledata size that fits both layouts proves nothing
 
     [Fact]
