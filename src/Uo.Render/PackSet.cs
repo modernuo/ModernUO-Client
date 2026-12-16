@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Uo.Pack;
 
 namespace Uo.Render;
@@ -91,6 +90,17 @@ public sealed class PackSet
     public readonly int Facet;
     public readonly string FacetDir;
     public readonly int MapWidth, MapHeight, BlocksX, BlocksY, RegionBlocks;
+    /// <summary>The facet's facet.json. With a <see cref="FacetInfo.Base"/> it is an overlay (pack revision 1.7):
+    /// <see cref="RegionSource"/> names the files a region is composed from.</summary>
+    public readonly FacetInfo FacetInfo;
+    /// <summary>The base facet's directory for an overlay facet, else null.</summary>
+    public readonly string BaseFacetDir;
+
+    /// <summary>The files region (rx, ry) is read from: <paramref name="path"/> alone for a self-contained facet or a
+    /// region wholly inherited from the base (then the base's file); for an overlay region, its own file composed over
+    /// <paramref name="basePath"/>'s (<see cref="FacetOverlay.ComposeInto"/>).</summary>
+    public void RegionSource(int rx, int ry, out string path, out string basePath)
+        => FacetOverlay.RegionSource(FacetInfo, FacetDir, BaseFacetDir, rx, ry, out path, out basePath);
 
     /// <param name="animRoot">Pack (or its anim/ directory) to take animations from; null = this pack's own.</param>
     public PackSet(string root, int facet, string animRoot = null) : this(root, facet, animRoot, null) { }
@@ -174,7 +184,7 @@ public sealed class PackSet
             }
         }
 
-        (Facet, FacetDir, MapWidth, MapHeight, BlocksX, BlocksY, RegionBlocks) = ReadFacet(root, facet);
+        (Facet, FacetDir, MapWidth, MapHeight, BlocksX, BlocksY, RegionBlocks, FacetInfo, BaseFacetDir) = ReadFacet(root, facet);
     }
 
     /// <summary>The same pack (all tables shared) on another facet.</summary>
@@ -191,23 +201,28 @@ public sealed class PackSet
         AnimIndexed = o.AnimIndexed; AnimPagePaths = o.AnimPagePaths; AnimFormat = o.AnimFormat; AnimPageSize = o.AnimPageSize;
         AnimPageMips = o.AnimPageMips; FramePalette = o.FramePalette;
         PalettePath = o.PalettePath; PaletteCount = o.PaletteCount; PaletteOffset = o.PaletteOffset;
-        (Facet, FacetDir, MapWidth, MapHeight, BlocksX, BlocksY, RegionBlocks) = ReadFacet(Root, facet);
+        (Facet, FacetDir, MapWidth, MapHeight, BlocksX, BlocksY, RegionBlocks, FacetInfo, BaseFacetDir) = ReadFacet(Root, facet);
     }
 
-    static (int, string, int, int, int, int, int) ReadFacet(string root, int facet)
+    static (int, string, int, int, int, int, int, FacetInfo, string) ReadFacet(string root, int facet)
     {
-        var dir = Path.Combine(root, "map", facet.ToString());
-        using var doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(dir, "facet.json")));
-        var r = doc.RootElement;
-        return (facet, dir, Get(r, "width"), Get(r, "height"), Get(r, "blocksX"), Get(r, "blocksY"), Get(r, "regionBlocks", PackConst.RegionBlocks));
-    }
-
-    static int Get(JsonElement e, string name, int? fallback = null)
-    {
-        foreach (var p in e.EnumerateObject())
-            if (string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase))
-                return p.Value.GetInt32();
-        return fallback ?? throw new InvalidDataException($"facet.json: missing {name}");
+        var dir = FacetOverlay.FacetDir(root, facet);
+        var f = FacetFileIo.Read(dir);
+        if (f.Width <= 0 || f.Height <= 0 || f.BlocksX <= 0 || f.BlocksY <= 0) throw new InvalidDataException($"{dir}/facet.json: missing or invalid size");
+        string baseDir = null;
+        if (f.Base is int b)
+        {
+            // the base rules (FacetOverlay) and every region an overlay must hold, checked here because region loads run
+            // on workers, where a missing file would only blank the region
+            baseDir = FacetOverlay.FacetDir(root, b);
+            FacetOverlay.Validate([f, FacetFileIo.Read(baseDir)]);
+            for (int ry = 0; ry < FacetOverlay.RegionsY(f); ry++)
+                for (int rx = 0; rx < FacetOverlay.RegionsX(f); rx++)
+                    if (!File.Exists(PackConst.RegionPath(FacetOverlay.IsInherited(f, rx, ry) ? baseDir : dir, rx, ry)))
+                        throw new InvalidDataException($"map facet {facet}: region {rx},{ry} has no file (own or inherited); convert the pack again");
+        }
+        else FacetOverlay.Validate([f]);
+        return (facet, dir, f.Width, f.Height, f.BlocksX, f.BlocksY, f.RegionBlocks, f, baseDir);
     }
 
     static int CountPages(string dir)

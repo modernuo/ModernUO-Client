@@ -237,7 +237,21 @@ public static class Verify
             Console.WriteLine($"  facets expected from the source files: {string.Join(", ", expected.Values.Select(e => $"{e.Facet} {e.Width}x{e.Height} ({Path.GetFileName(e.MapPath)})"))}");
         }
 
-        foreach (var facet in Want("maps") ? manifest.Facets : [])
+        // Facet overlays (revision 1.7): the base rules, then every block is compared composed (the base's block where
+        // the overlay inherits it), so the oracle check below covers overlays exactly as self-contained facets.
+        FacetRegions? regions = null;
+        if (Want("maps"))
+        {
+            bool rulesOk = true;
+            foreach (var f in manifest.Facets)
+            {
+                var problem = FacetOverlay.Problem(f, manifest.Facets);
+                if (problem != null) { Fail($"facet {f.Index}: {problem}"); rulesOk = false; }
+            }
+            if (rulesOk) regions = new FacetRegions(outDir, manifest.Facets);
+        }
+
+        foreach (var facet in Want("maps") && regions != null ? manifest.Facets : [])
         {
             // The manifest's index names the facet (and its directory): the expected size and the source the blocks are
             // compared with are chosen by it, never by facet.json, so a facet directory copied under another index (with its
@@ -248,6 +262,8 @@ public static class Verify
             if (fi.Index != index) { Fail($"facet {index}: facet.json says facet {fi.Index}, the manifest and directory say {index}"); continue; }
             if (fi.BlocksX * 8 != fi.Width || fi.BlocksY * 8 != fi.Height) Fail($"facet {index} dims");
             if (fi.Width != facet.Width || fi.Height != facet.Height) Fail($"facet {index}: facet.json {fi.Width}x{fi.Height}, manifest {facet.Width}x{facet.Height}");
+            if (fi.Base != facet.Base || !SameRegions(fi.InheritedRegions, facet.InheritedRegions))
+                Fail($"facet {index}: facet.json base/inheritedRegions differ from the manifest's");
             bool sizeOk = true;
             if (expected.TryGetValue(index, out var want) && (want.Width != fi.Width || want.Height != fi.Height))
             {
@@ -260,10 +276,15 @@ public static class Verify
             var oracle = sizeOk && want != null && want.Problem == null ? MulMapOracle.TryOpen(fm, index, want.Width / 8, want.Height / 8) : null;
             int nreg = Math.Min(rxc * ryc, ConvertOptions.MaxRegions);
             bool partial = nreg != rxc * ryc;
+            int ownFiles = 0;
             Parallel.For(0, nreg, ConvertOptions.Par, r =>
             {
                 int rx = r % rxc, ry = r / rxc;
-                var (h, b) = RegionFile.Read(PackConst.RegionPath(dir, rx, ry));
+                bool listed = FacetOverlay.IsInherited(facet, rx, ry), exists = File.Exists(PackConst.RegionPath(dir, rx, ry));
+                if (exists) Interlocked.Increment(ref ownFiles);
+                if (listed && exists) Fail($"facet {index} region {rx},{ry}: listed in inheritedRegions but has a file");
+                if (!listed && !exists) { Fail($"facet {index} region {rx},{ry}: no file{(facet.Base != null ? " and not listed in inheritedRegions" : "")}"); return; }
+                var (h, b) = regions!.Read(index, rx, ry);
                 if (h.Facet != index || h.Rx != rx || h.Ry != ry) Fail($"region header {index} {rx},{ry}");
                 if (h.BlocksW != Math.Min(fi.RegionBlocks, fi.BlocksX - rx * fi.RegionBlocks) || h.BlocksH != Math.Min(fi.RegionBlocks, fi.BlocksY - ry * fi.RegionBlocks))
                     Fail($"region size {index} {rx},{ry}");
@@ -292,7 +313,8 @@ public static class Verify
             });
             if (!partial && blocks != (long)fi.BlocksX * fi.BlocksY) Fail($"facet {index}: {blocks} blocks, expected {fi.BlocksX * fi.BlocksY}");
             if (stats.TryGetValue($"map{index}", out var o) && o is MapConvert.Stats ms && ms.Statics != st) Fail($"facet {index} statics {st} != {ms.Statics}");
-            Console.WriteLine($"  facet {index}: {fi.Width}x{fi.Height}, {nreg}/{rxc * ryc} regions, {blocks} blocks, {st} statics");
+            Console.WriteLine($"  facet {index}: {fi.Width}x{fi.Height}, {nreg}/{rxc * ryc} regions, {blocks} blocks, {st} statics" +
+                              (facet.Base != null ? $"; overlay on facet {facet.Base}: {ownFiles} region files, {facet.InheritedRegions?.Count ?? 0} wholly inherited" : ""));
             if (oracle != null)
             {
                 if (oracleBad != 0) Fail($"facet {index}: {oracleBad} of {oracleChecked} blocks differ from the MUL files + diffs");
@@ -301,6 +323,14 @@ public static class Verify
         }
 
         return State.Errors - before;
+    }
+
+    private static bool SameRegions(List<int[]>? a, List<int[]>? b)
+    {
+        if ((a?.Count ?? 0) != (b?.Count ?? 0)) return false;
+        for (int i = 0; i < (a?.Count ?? 0); i++)
+            if (!a![i].AsSpan().SequenceEqual(b![i])) return false;
+        return true;
     }
 
     private static void CheckAtlas(UOFileManager fm, string dir, string table, bool tex, StaticTileData[] statics)

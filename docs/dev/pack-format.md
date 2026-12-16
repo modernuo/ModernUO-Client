@@ -4,7 +4,7 @@ This document specifies the asset pack that the ModernUO client loads instead of
 
 For every content type described here, the client reads only the pack. MUL and UOP stay only for the content listed in "Not in the pack". The client never reads a patch format. `verdata.mul` is not imported: shard owners merge it into the base files before converting. The converter merges the legacy map patches (`mapdif*`, `mapdifl*`, `stadif*`, `stadifi*`, `stadifl*`) into the maps at import. The `map*x`, `statics*x` and `staidx*x` files are not read; a shard that wants them renames them to the regular names before converting.
 
-The format version is 1. `FileHeader.version` and the manifest `version` are both 1. The tile data layout (magic `TILE`) was introduced in revision 1.1, `skills.bin` in revision 1.2, and zstd in place of Brotli in revision 1.6. Revisions are marked by required files and codecs, not by the version number: a client accepts only packs that contain a `TILE` `tiledata.bin` and a `skills.bin`, and refuses any Brotli file or record (see "Compression").
+The format version is 1. `FileHeader.version` and the manifest `version` are both 1. The tile data layout (magic `TILE`) was introduced in revision 1.1, `skills.bin` in revision 1.2, zstd in place of Brotli in revision 1.6, and facet overlays (a facet stored as the blocks that differ from a base facet, see "Facet overlays") in revision 1.7. Revisions are marked by features (required files, codecs, optional fields), not by the version number, which stays 1: a client accepts only packs that contain a `TILE` `tiledata.bin` and a `skills.bin`, refuses any Brotli file or record (see "Compression"), and reads a facet's `base` field when it is present. A client from before revision 1.7 does not understand overlay facets; no such client was released.
 
 ## Optional rendering metadata v1
 
@@ -101,8 +101,8 @@ The client admits the item family once when opening `PackAssets`, including when
     animdata.bin           animated static art (ANDT)
     page_NNNN.bin          atlas pages (PPAK)
   map/<facet>/
-    facet.json             facet size and region grid
-    r_<rx>_<ry>.bin        map region (UORG)
+    facet.json             facet size and region grid; for an overlay facet its base and wholly inherited regions
+    r_<rx>_<ry>.bin        map region (UORG); an overlay facet has none for its inherited regions
   gumps/
     gumps.bin              gump images, sizes and gump.def aliases: a record store (GUMP)
   text/
@@ -262,7 +262,27 @@ The mip chain follows: level 0 (side `s`), level 1 (`s/2`), and so on, back to b
 
 ### `map/<facet>/facet.json`
 
-`{ "index", "width", "height", "blocksX", "blocksY", "regionBlocks" }`: facet size in cells and in 8x8-cell blocks, and the region side in blocks (64). Only facets with a map file on disk are converted. The same records appear in the manifest's `facets` array.
+`{ "index", "width", "height", "blocksX", "blocksY", "regionBlocks", "base", "inheritedRegions" }`: facet size in cells and in 8x8-cell blocks, and the region side in blocks (64). Only facets with a map file on disk are converted. The same records appear in the manifest's `facets` array (the client reads the manifest's; the GPU renderer and the converter read `facet.json`, and verify checks that both agree).
+
+`base` and `inheritedRegions` (revision 1.7) are present only on an overlay facet and left out otherwise (`Uo.Pack.FacetInfo`):
+
+- `base`: the index of the facet this one is stored as an overlay on. Absent: the facet is self-contained.
+- `inheritedRegions`: `[[rx, ry], ...]`, sorted by rx, then ry, no repeats, each inside the facet's region grid: the regions whose every block is the base facet's. They have no region file.
+
+### Facet overlays (revision 1.7)
+
+Trammel (facet 1) is Felucca (facet 0) with some blocks changed: on a stock 7.0.x install 92.3% of its 8x8 blocks are identical and 14 of its 112 regions have no differing block. The converter stores such a facet as an overlay: a block is stored in the overlay only when it differs from the base facet's same block, and a region with no differing block has no file at all. `map/1` shrinks from about 20 MB to 2.6 MB.
+
+Base rules (`Uo.Pack.FacetOverlay.Validate`): the base facet is in the pack, is not the overlay itself, has no `base` of its own (no chains), and has the same `width`, `height`, `blocksX`, `blocksY` and `regionBlocks`. `inheritedRegions` is sorted and in range, and only an overlay has one. The client (`MapLoader.Load`) and the GPU renderer (`PackSet`) refuse a pack that breaks a rule with a "convert the pack again" error when it opens; the GPU renderer also refuses an overlay facet with a region that has neither its own file nor an `inheritedRegions` entry.
+
+Reading an overlay facet's region (rx, ry):
+
+- Listed in `inheritedRegions`: the base facet's region (rx, ry), as it is. The client caches and prefetches it under the base facet's key, so a session that visits both facets holds it once.
+- Not listed: the overlay's own `r_<rx>_<ry>.bin` must exist. A missing file is a corrupt pack (an error), never an empty region. Its block offsets are read as below and composed with the base's region (rx, ry).
+
+Every reader composes the same way (`FacetOverlay.ComposeInto` on logical region bytes for the client's `MapLoader` and the GPU renderer's `Region`, `FacetRegions` for the converter and tests): the result is a self-contained logical region with the overlay's header, byte-identical to the region a self-contained conversion of the facet writes. Render placement guards hash the composed block, so they stay valid. Placements stay per facet.
+
+The converter chooses each facet's base: `1=0` when facets 0 and 1 both convert and have the same size, else none; `--facet-base 1=0[,a=b]` sets the pairs and `--facet-base none` writes every facet self-contained. Base facets are written first. A block is inherited only when its land cells and statics are byte-identical to the base's block (both empty counts as identical). Whole blocks are the unit: a block that differs in land only still stores its statics.
 
 ### Regions (`r_<rx>_<ry>.bin`)
 
@@ -271,15 +291,17 @@ A region holds up to 64x64 blocks (512x512 cells). Edge regions are smaller.
 Logical payload:
 
 1. `RegionHeader` (12 bytes): facet, rx, ry, blocksW, blocksH, reserved (all u16).
-2. `u32 blockOffset[blocksW*blocksH]`, row-major (`by*blocksW + bx`). Each is a byte offset from the start of the logical file, including the 16-byte FileHeader; 0 = empty block.
+2. `u32 blockOffset[blocksW*blocksH]`, row-major (`by*blocksW + bx`). Each is a byte offset from the start of the logical file, including the 16-byte FileHeader; 0 = empty block. In an overlay facet's region (revision 1.7) `0xFFFFFFFF` (`FacetOverlay.InheritOffset`) means "the base facet's same block"; 0 still means empty, so an overlay can blank a base block. A self-contained facet never holds `0xFFFFFFFF`.
 3. Block records:
    - `LandCell[64]`, row-major `y*8 + x`: tileId u16 (`& 0x3FFF` applied), z i8, pad u8;
    - staticCount u16, pad u16;
    - `StaticCell[staticCount]`: graphic u16, x u8, y u8 (0..7), z i8, pad u8, hue u16.
 
+An overlay region file has the same layout and header as any other; its header's `facet` is the overlay's index.
+
 Statics with graphic 0 or 0xFFFF, or x or y above 7, are dropped (as ClassicUO's `Chunk.Load` does). For Kind 3, the simplest reader rebuilds the logical file (header plus decoded payload) and parses it as Kind 0 (`RegionFile.Parse`, `RegionFile.Decompress`).
 
-The data is semantic: the renderer bakes per-chunk instance buffers on worker threads, and walkability and collision stay available for client-side prediction. An UltimaLive update replaces one block record in memory and re-bakes that chunk.
+The data is semantic: the renderer bakes per-chunk instance buffers on worker threads, and walkability and collision stay available for client-side prediction. An UltimaLive update replaces one block record in memory and re-bakes that chunk. A wholly inherited region of an overlay facet is the base facet's cache entry, shared by both facets, so a block replace for an overlay facet must copy the region first and key the copy under the overlay facet; writing into the shared entry would change the base facet too.
 
 ## Tile data
 
@@ -675,7 +697,9 @@ camelCase JSON, read case-insensitively (`Uo.Pack.Manifest`):
   "sourcePath": "",
   "sourceClientVersion": "7.0.103.0",
   "created": "<UTC timestamp>",
-  "facets": [ { "index": 0, "width": 7168, "height": 4096, "blocksX": 896, "blocksY": 512, "regionBlocks": 64 } ],
+  "facets": [ { "index": 0, "width": 7168, "height": 4096, "blocksX": 896, "blocksY": 512, "regionBlocks": 64 },
+              { "index": 1, "width": 7168, "height": 4096, "blocksX": 896, "blocksY": 512, "regionBlocks": 64,
+                "base": 0, "inheritedRegions": [ [0, 5], [0, 6] ] } ],
   "files": [ { "path": "art/page_0000.bin", "size": 123, "sha256": "..." } ],
   "bodies": { "policy": 1, "preset": "aos", "forceOldAnimations": false, "additions": "standins", "sequences": "none", "remodels": [], "extras": [], "source": "default", "sha256": "" }
 }
@@ -709,7 +733,7 @@ New body-choice records use hash-only provenance: `bodies.source` is `"sha256"` 
 - Stages: `--only art,tex,hues,tiledata,data,layers,lightclass,gumps,fonts,cliloc,speech,sounds,music,skills,multimap,stringdict,loose,maps,anims` (into an existing pack), `--no-maps`, `--no-anims`, `--no-gumps`, `--no-fonts`, `--no-cliloc`, `--no-speech`, `--no-sounds`, `--no-music`, `--verify-only`. `hues` writes `hues_raw.bin` and `radarcol.bin` (and deletes a stale `hues.bin`); `tiledata` writes `tiledata.bin` (and deletes a stale `tiledata_ext.bin`); `data` writes multis, lights, tileart and equipconv; `layers` writes `layerrules.bin`; `lightclass` writes `lightclass.bin`; `fonts` writes `text/fonts.bin` and `text/unifont.bin`; `sounds` and `music` write the audio stores; `skills` writes `skills.bin` and `skillgrp.bin`; `multimap`, `stringdict` and `loose` write the files of their names; `animdata.bin` belongs to `anims`.
 - **Outputs are replaced, never written in place.** Every pack file the converter writes goes to a temp file in the same folder (`.<name>.<guid>.replacing.tmp`), which is then moved over the target (`Uo.Pack.ReplacingFile`). Replacing the directory entry breaks a hard link instead of writing through it, so a test pack built by hard-linking a published pack's files and then converting `--only <stages>` leaves the published files untouched. A failed write deletes its temp file and leaves the target as it was; the manifest skips leftover temp files.
 - **Published packs are refused as output.** The converter and the pack tools refuse an output folder that is, lies under, or contains a published-packs root (`Uo.Pack.PublishedPacks`). Roots are a built-in default root, the `UO_PACKS_ROOTS` environment variable (`;`-separated), every `--packs-root <dir>` argument, and any ancestor folder holding a `CURRENT` file that names one of its subfolders. Paths are compared in canonical form (symlinks, junctions and drive aliases collapse to one path). When the relationship cannot be established, the write is refused. `--verify-only` only reads, so it may verify a published pack.
-- **No recursive deletes.** A full conversion deletes only the files the previous output's `manifest.json` lists (plus crashed-writer temp files beside them and the manifest itself); a non-empty `--out` without a manifest is refused. `--only anims` deletes the `*.bin` files directly in `anim/`.
+- **No recursive deletes.** A full conversion deletes only the files the previous output's `manifest.json` lists (plus crashed-writer temp files beside them and the manifest itself); a non-empty `--out` without a manifest is refused. `--only anims` deletes the `*.bin` files directly in `anim/`. Converting a facet deletes the `r_*.bin` files directly in its `map/<f>/` (so none survives as a region an overlay would inherit).
 - **`--verify-only --only hues`** (and a full verify) fails a pack without `hues_raw.bin`. Likewise `--only sounds` and `--only music` (and a full verify, unless converted with `--no-sounds` or `--no-music`) fail a pack without the matching audio store: the client has no other source.
 
 **Verification.** Every conversion ends with a verify step that reads the pack back with the `Uo.Pack` readers and compares against ClassicUO's own loaders:
@@ -730,7 +754,7 @@ Approximate, from one stock install; they vary with the install.
 | Art (31 pages + sprites.bin) | about 62 MiB (331 MiB as raw pages) |
 | Texmaps (4 pages) | about 15 MiB |
 | Animations (about 2,630 pages + tables) | about 645 MiB (2.6 GiB as raw pages) |
-| Maps (6 facets, 297 regions) | about 50 MiB (350 MiB raw) |
+| Maps (6 facets, 297 regions; 283 files with Trammel as an overlay, revision 1.7) | about 33 MiB (about 50 MiB before 1.7) |
 | `tiledata.bin` | about 2.4 MiB |
 | `hues_raw.bin`, `radarcol.bin` | about 0.3 MiB and 0.2 MiB |
 | Gumps | about 37 MiB |

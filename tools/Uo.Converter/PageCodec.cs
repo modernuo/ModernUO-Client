@@ -23,6 +23,7 @@ public static class ConvertOptions
         public (int Lo, int Hi) Pages { get; init; } = (0, int.MaxValue);
         public int MaxRegions { get; init; } = int.MaxValue;
         public HashSet<int>? Facets { get; init; }
+        public Dictionary<int, int>? FacetBases { get; init; }
         public bool ChunkedPages { get; init; } = true;
         public int ChunkBytes { get; init; } = ChunkedFile.DefaultChunkBytes;
         public int PageSize { get; init; } = PackConst.PageSize;
@@ -54,6 +55,9 @@ public static class ConvertOptions
     public static int MaxRegions { get => State.MaxRegions; set => Current.Value = State with { MaxRegions = value }; }
     /// <summary>--facets 0,2: only these facets (null = all).</summary>
     public static HashSet<int>? Facets { get => State.Facets; set => Current.Value = State with { Facets = value }; }
+    /// <summary>--facet-base 1=0[,3=2] or none: overlay facet -> base facet (MapConvert.Bases). Null = the default (1=0
+    /// when both convert and their sizes match); empty = every facet self-contained.</summary>
+    public static Dictionary<int, int>? FacetBases { get => State.FacetBases; set => Current.Value = State with { FacetBases = value }; }
     /// <summary>Packed rect alignment (incl. gutter). 4 for BC formats so no 4x4 block straddles two sprites at mip0.</summary>
     public static int Align => Format == PackPixelFormat.Bc7 ? 4 : 1;
     /// <summary>Pages are chunked zstd (--chunk-bytes per chunk) unless --raw-pages.</summary>
