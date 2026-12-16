@@ -563,7 +563,8 @@ namespace ClassicUO.Assets
 
         public int RegionBlocks(int map) => HasMap(map) ? _facets[map].RegionBlocks : PackConst.RegionBlocks;
 
-        /// <summary>A hash of the facet's region files, from the pack manifest.</summary>
+        /// <summary>A hash of the facet's region files, from the pack manifest; an overlay facet's include its base
+        /// facet's (pack revision 1.7), so a cached world map image changes when the base does.</summary>
         public string GetFacetHash(int map)
         {
             if (!HasMap(map))
@@ -572,11 +573,12 @@ namespace ClassicUO.Assets
             }
 
             var prefix = $"map/{_facets[map].Index}/";
+            var basePrefix = _facets[map].Base is int b ? $"map/{b}/" : null;
             var sb = new StringBuilder();
 
             foreach (var f in FileManager.Pack.Manifest.Files)
             {
-                if (f.Path.StartsWith(prefix, StringComparison.Ordinal))
+                if (f.Path.StartsWith(prefix, StringComparison.Ordinal) || (basePrefix != null && f.Path.StartsWith(basePrefix, StringComparison.Ordinal)))
                 {
                     sb.Append(f.Path).Append(f.Sha256);
                 }
