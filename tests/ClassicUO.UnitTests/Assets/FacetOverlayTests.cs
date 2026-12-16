@@ -85,11 +85,29 @@ namespace ClassicUO.UnitTests.Assets
             WriteRegion(1, 2, (bx, by) => Own(bx, by) ? Block(2, bx, by, 3) : BlockData.Inherit, compress: false);
 
             var manifest = new Manifest { Facets = [Info(0), Info(1, 0, [[1, 0]])] };
-            ManifestFileIo.Write(Path.Combine(_pack, "manifest.json"), manifest);
+            WriteManifest(manifest);
             FacetFileIo.Write(FacetOverlay.FacetDir(_pack, 0), manifest.Facets[0]);
             FacetFileIo.Write(FacetOverlay.FacetDir(_pack, 1), manifest.Facets[1]);
 
             return manifest;
+        }
+
+        // lists the region files on disk, as the converter's manifest stage does, except those <paramref name="without"/> names
+        private void WriteManifest(Manifest manifest, params string[] without)
+        {
+            manifest.Files.Clear();
+
+            foreach (var path in Directory.EnumerateFiles(Path.Combine(_pack, "map"), "r_*.bin", SearchOption.AllDirectories))
+            {
+                var rel = Path.GetRelativePath(_pack, path).Replace('\\', '/');
+
+                if (!without.Contains(rel))
+                {
+                    manifest.Files.Add(new ManifestFile { Path = rel, Size = new FileInfo(path).Length, Sha256 = "" });
+                }
+            }
+
+            ManifestFileIo.Write(Path.Combine(_pack, "manifest.json"), manifest);
         }
 
         // what facet 1 must read as
@@ -176,6 +194,69 @@ namespace ClassicUO.UnitTests.Assets
             parse.Should().Throw<InvalidDataException>();
         }
 
+        [Fact]
+        public void MapLoader_Refuses_At_Open_An_Overlay_Whose_Region_Files_Are_Not_In_The_Manifest()
+        {
+            var manifest = BuildPack();
+            WriteManifest(manifest, "map/1/r_2_0.bin");
+            var open = () => OpenMaps();
+            open.Should().Throw<InvalidDataException>().WithMessage("*map/1/r_2_0.bin*convert the pack again*");
+
+            WriteManifest(manifest, "map/0/r_0_0.bin");
+            open.Should().Throw<InvalidDataException>().WithMessage("*map/0/r_0_0.bin*base region*convert the pack again");
+
+            WriteManifest(manifest);
+            open.Should().NotThrow();
+        }
+
+        [Fact]
+        public void MapLoader_Reads_An_Out_Of_Range_Block_Offset_As_No_Block()
+        {
+            WriteRegion(0, 0, (bx, by) => Block(1, bx, by), compress: false);
+            var manifest = new Manifest { Facets = [Info(0)] };
+            FacetFileIo.Write(FacetOverlay.FacetDir(_pack, 0), manifest.Facets[0]);
+            WriteManifest(manifest);
+            var path = PackConst.RegionPath(FacetOverlay.FacetDir(_pack, 0), 0, 0);
+            var bytes = File.ReadAllBytes(path);
+            int table = StructIo.SizeOf<FileHeader>() + StructIo.SizeOf<RegionHeader>();
+            BitConverter.GetBytes(0xFFFFFFFFu).CopyTo(bytes, table);
+            BitConverter.GetBytes((uint)bytes.Length - 8).CopyTo(bytes, table + 4); // no whole block fits behind it
+            File.WriteAllBytes(path, bytes);
+
+            var maps = OpenMaps().Maps;
+            maps.TryGetBlock(0, 0, 0, out _).Should().BeFalse();
+            maps.GetLandZ(0, 0, 0).Should().Be((sbyte)-125);
+            maps.TryGetBlock(0, 1, 0, out _).Should().BeFalse();
+            maps.TryGetBlock(0, 2, 0, out _).Should().BeTrue("the next block is intact");
+        }
+
+        private static void ReadFacet(string root, int facet)
+        {
+            var read = typeof(PackSet).GetMethod("ReadFacet", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+
+            try { read.Invoke(null, [root, facet]); }
+            catch (System.Reflection.TargetInvocationException e) { System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(e.InnerException).Throw(); }
+        }
+
+        [Fact]
+        public void PackSet_ReadFacet_Refuses_A_Bad_Overlay()
+        {
+            BuildPack();
+            ReadFacet(_pack, 1); // a good overlay reads
+
+            File.Delete(PackConst.RegionPath(FacetOverlay.FacetDir(_pack, 1), 2, 0));
+            var missing = () => ReadFacet(_pack, 1);
+            missing.Should().Throw<InvalidDataException>().WithMessage("*region 2,0 has no file*convert the pack again");
+
+            BuildPack();
+            var f1 = Info(1, 0, [[1, 0]]);
+            f1.Width += 8;
+            f1.BlocksX++;
+            FacetFileIo.Write(FacetOverlay.FacetDir(_pack, 1), f1);
+            var size = () => ReadFacet(_pack, 1);
+            size.Should().Throw<InvalidDataException>().WithMessage("*differs from base facet 0*convert the pack again");
+        }
+
         [Theory]
         [InlineData("self")]
         [InlineData("chain")]
@@ -255,7 +336,9 @@ namespace ClassicUO.UnitTests.Assets
                     block.Statics.ToArray().Should().Equal(expected.Statics, $"block {bx},{by}");
                 }
 
-                // land z across the edge, as the stretch reads it
+                // land z of the neighbouring block's first cell (x + 8), as the stretch reads across the block edge
+                var next = bx + 1 < BlocksX ? Expected(bx + 1, by) : default;
+                maps.GetLandZ(1, (bx + 1) * 8, by * 8).Should().Be(next.IsEmpty ? (sbyte)-125 : next.Land[0].Z, $"neighbour of block {bx},{by}");
                 maps.GetLandZ(1, bx * 8 + 7, by * 8).Should().Be(expected.IsEmpty ? (sbyte)-125 : expected.Land[7].Z);
                 maps.TryGetBlock(0, bx, by, out var baseBlock).Should().BeTrue();
                 baseBlock.Land[0].TileId.Should().Be((ushort)(1000 + bx), "the base facet is unchanged");

@@ -134,6 +134,7 @@ namespace ClassicUO.Assets
 
             // refuses an overlay facet that breaks the base rules (pack revision 1.7)
             FacetOverlay.Validate(FileManager.Pack.Manifest.Facets);
+            RequireOverlayRegionFiles(FileManager.Pack.Manifest);
 
             MAPS_COUNT = Math.Max(count, 2);
             _facets = new FacetInfo[MAPS_COUNT];
@@ -587,6 +588,54 @@ namespace ClassicUO.Assets
             return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(sb.ToString())))[..32].ToLowerInvariant();
         }
 
+        // Refuses at open an overlay whose own region files, or the base region files they compose over, are not in the
+        // manifest, so a bad pack fails here and not on the main thread mid-walk (LoadRegion stays as the backstop).
+        private static void RequireOverlayRegionFiles(Manifest manifest)
+        {
+            HashSet<string> paths = null;
+
+            foreach (var f in manifest.Facets)
+            {
+                if (f.Base is not int b)
+                {
+                    continue;
+                }
+
+                if (paths == null)
+                {
+                    paths = new HashSet<string>(manifest.Files.Count, StringComparer.Ordinal);
+
+                    foreach (var file in manifest.Files)
+                    {
+                        paths.Add(file.Path);
+                    }
+                }
+
+                for (int ry = 0; ry < FacetOverlay.RegionsY(f); ry++)
+                {
+                    for (int rx = 0; rx < FacetOverlay.RegionsX(f); rx++)
+                    {
+                        if (FacetOverlay.IsInherited(f, rx, ry))
+                        {
+                            continue;
+                        }
+
+                        string own = $"map/{f.Index}/r_{rx}_{ry}.bin", basePath = $"map/{b}/r_{rx}_{ry}.bin";
+
+                        if (!paths.Contains(own))
+                        {
+                            throw new InvalidDataException($"map facet {f.Index}: {own} is missing and region {rx},{ry} is not listed in inheritedRegions; convert the pack again");
+                        }
+
+                        if (!paths.Contains(basePath))
+                        {
+                            throw new InvalidDataException($"map facet {f.Index}: {basePath} (the base region of {own}) is missing; convert the pack again");
+                        }
+                    }
+                }
+            }
+        }
+
         public override void ClearResources()
         {
             lock (_sync)
@@ -795,7 +844,10 @@ namespace ClassicUO.Assets
                     return 0;
                 }
 
-                return (int)MemoryMarshal.Read<uint>(_logical.AsSpan(BlockTableOffset + (y * _header.BlocksW + x) * 4));
+                // compared as uint: a corrupt 0xFFFFFFFF (or any offset with no whole block behind it) reads as no block
+                uint offset = MemoryMarshal.Read<uint>(_logical.AsSpan(BlockTableOffset + (y * _header.BlocksW + x) * 4));
+
+                return offset > (uint)_length || _length - (int)offset < PackConst.CellsPerBlock * 4 + 4 ? 0 : (int)offset;
             }
 
             /// <summary>Land z of cell <paramref name="cell"/> (y * 8 + x) of the block at <paramref name="offset"/>.</summary>
