@@ -123,6 +123,7 @@ Other arguments (the full list is the usage line the converter prints on an unkn
 | Argument | Meaning |
 |---|---|
 | `--only <a,b,...>` | Convert only these sections into an existing `--out` and keep everything else |
+| `--facet-base 1=0[,a=b]` or `none` | Overlay facet = base facet pairs (pack-format.md, "Facet overlays"). Default: `1=0` when facets 0 and 1 both convert with the same size. `none` writes every facet self-contained |
 | `--no-maps`, `--no-anims`, `--no-gumps`, `--no-fonts`, `--no-cliloc`, `--no-speech`, `--no-sounds`, `--no-music` | Skip one section in a full run |
 | `--body-choices <bodies.json>` | The shard's body set, read when anims are converted (see [bodies.md](bodies.md)) |
 | `--bodies 400,0xC8` | Convert only these body ids (debugging) |
