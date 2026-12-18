@@ -160,8 +160,9 @@ public sealed class LegacyImportTests : IDisposable
 
     private const string LandName = "grass", StaticName = "barrel";
 
-    /// <summary>tiledata.mul with 512 land groups and <paramref name="staticGroups"/> static groups; land 5 and static
-    /// 100 carry distinctive values (flag bit 31, and bit 40 in the 64-bit layout).</summary>
+    /// <summary>tiledata.mul with 512 land groups and <paramref name="staticGroups"/> static groups; lands 0, 5 and 32
+    /// and static 100 carry distinctive values (flag bit 31, and bit 40 in the 64-bit layout). The 64-bit layout has no
+    /// group header before land 0: its first land header follows land 0, as in real 7.0.9+ files.</summary>
     private static byte[] TileData(bool old, int staticGroups)
     {
         using var ms = new MemoryStream();
@@ -179,16 +180,17 @@ public sealed class LegacyImportTests : IDisposable
             w.Write(b);
         }
 
-        for (int g = 0; g < 512; g++)
+        for (int i = 0; i < 512 * 32; i++)
         {
-            w.Write(0u);
-            for (int j = 0; j < 32; j++)
+            if (old ? (i & 0x1F) == 0 : i == 1 || (i > 1 && (i & 0x1F) == 0))
             {
-                bool hit = g * 32 + j == 5;
-                Flags(hit ? (old ? 0x8000_0040ul : 0x100_8000_0040ul) : 0);
-                w.Write((ushort)(hit ? 0x1234 : 0));
-                Name(hit ? LandName : "");
+                w.Write(0u);
             }
+
+            bool hit = i is 0 or 5 or 32;
+            Flags(hit ? (old ? 0x8000_0040ul : 0x100_8000_0040ul) + (ulong)i : 0);
+            w.Write((ushort)(hit ? 0x1234 + i : 0));
+            Name(hit ? LandName + i : "");
         }
 
         for (int g = 0; g < staticGroups; g++)
@@ -232,10 +234,16 @@ public sealed class LegacyImportTests : IDisposable
         statics.Length.Should().Be(PackConst.StaticTileCount);
         string Name(uint off, ushort len) => Encoding.UTF8.GetString(names, (int)off, len);
 
-        land[5].Flags.Should().Be(old ? 0x8000_0040ul : 0x100_8000_0040ul);
-        land[5].TexId.Should().Be(0x1234);
-        Name(land[5].NameOffset, land[5].NameLength).Should().Be(LandName);
+        foreach (var i in new[] { 0, 5, 32 })
+        {
+            land[i].Flags.Should().Be((old ? 0x8000_0040ul : 0x100_8000_0040ul) + (ulong)i, $"land {i} flags");
+            land[i].TexId.Should().Be((ushort)(0x1234 + i), $"land {i} texture");
+            Name(land[i].NameOffset, land[i].NameLength).Should().Be(LandName + i);
+        }
+
+        land[1].Flags.Should().Be(0);
         land[6].Flags.Should().Be(0);
+        land[33].Flags.Should().Be(0);
 
         var s = statics[100];
         s.Flags.Should().Be(old ? 0x8000_0001ul : 0x100_8000_0001ul);
