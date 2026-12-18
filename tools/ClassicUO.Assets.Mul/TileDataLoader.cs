@@ -36,19 +36,20 @@ namespace ClassicUO.Assets
 
             Span<byte> buf = stackalloc byte[20];
 
-            for (var i = 0; i < 512; ++i)
+            for (var i = 0; i < 512 * 32; ++i)
             {
-                var header = tileData.ReadUInt32();
-
-                for (var j = 0; j < 32; ++j)
+                // 7.0.9+ files have no group header before land 0: the first one follows it (the RunUO/UOFiddler rule).
+                if (isOld ? (i & 0x1F) == 0 : i == 1 || (i > 1 && (i & 0x1F) == 0))
                 {
-                    var flags = isOld ? tileData.ReadUInt32() : tileData.ReadUInt64();
-                    var id = tileData.ReadUInt16();
-                    tileData.Read(buf);
-                    var name = Encoding.UTF8.GetString(buf).Trim('\0');
-
-                    landTiles.Add(new LandTiles(flags, id, name));
+                    tileData.ReadUInt32();
                 }
+
+                var flags = isOld ? tileData.ReadUInt32() : tileData.ReadUInt64();
+                var id = tileData.ReadUInt16();
+                tileData.Read(buf);
+                var name = Encoding.UTF8.GetString(buf).Trim('\0');
+
+                landTiles.Add(new LandTiles(flags, id, name));
             }
 
             var tsize = isOld ? Unsafe.SizeOf<StaticGroupOld>() : Unsafe.SizeOf<StaticGroupNew>();
