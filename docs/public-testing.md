@@ -1,0 +1,181 @@
+# Public Testing
+
+This is the one page for public testers of the ModernUO client. It is a living document: it changes with every test build, and the change log at the end says what changed. When a switch is promoted to the default or removed, it moves out of the test tables.
+
+The client ships new rendering, timing and network code behind switches in `settings.json`. Most are off by default until enough players have tried them. This page lists the switches worth testing, what each one changes, where to look and what counts as a failure.
+
+The full developer reference (every key, its checker and its environment override) is the "Settings switches" section of [dev/runbook.md](dev/runbook.md).
+
+## How to change a switch
+
+1. **Close the client.** It writes `settings.json` back when it exits, so changes made while it runs are lost.
+2. Open `settings.json` next to `cuo.exe` (or the file you pass with `-settings <file>`).
+3. Add or change the key, for example `"mobile_wall_order": true,`. Keys the file does not have yet can be added anywhere inside the outer `{ }`.
+4. Start the client and test.
+5. To compare, close the client, set the key to `false` and test the same spot again.
+
+Tips:
+
+- **Keep a copy** of your working `settings.json`. A file that fails to load is copied to `settings.json.bak`.
+- **Graphics quality presets rewrite some switches.** Picking Low, Medium or High under Options > Video sets `light_range`, `light_occlusion`, `light_batch`, `view_margin` and `view_margin_walk`, and turns `render_animation_phase` off. Options then shows "Custom" if you changed any of them by hand. Don't pick a preset in the middle of a test.
+- **Change one thing at a time**, or a block of related switches together as listed below.
+- **Which renderer you are on matters.** Options > Video shows the active renderer (GPU or Compatibility). You can force one with `"world_renderer": "gpu"` or `"compatibility"`, or for one run with `-worldrenderer gpu` on the command line. Several switches only act on one renderer.
+
+## What to report
+
+For each switch you tested, send:
+
+- The switch name, **on or off**, and the result: works, broken, or no difference seen.
+- The renderer (GPU or Compatibility), resolution and zoom.
+- The place: facet and coordinates (type `[where` in game on a ModernUO shard), and which way you were facing.
+- A screenshot or short clip of anything wrong, ideally the same spot with the switch on and off.
+- For crashes, freezes or disconnects: the newest files in the `Logs` folder next to `cuo.exe`.
+
+## Switches to test
+
+### Drawing order: feet, walls, effects
+
+Problems these fix: feet or hooves showing on the front of a wall, a horse's legs showing through a player standing in front of it, spell effects cutting through a body halfway.
+
+| Switch | What it changes | Where to look |
+|---|---|---|
+| `mobile_wall_order` | A mobile's lower body (feet, robe hem, hooves, a large creature's legs) is drawn behind a wall, door or tall static in front of it. | Walk along house walls, through doorways, up and down stairs; large creatures (dragons, ogres) next to walls. Fail: feet drawn over the wall's front face, or a body cut off where nothing is in front of it. |
+| `mobile_strip_order` | The bottom of a mobile no longer draws over a mobile standing one tile in front of it. | Stand south or east of a horse or a pack animal; crowds at banks. Fail: legs showing through the person in front, or feet disappearing into the floor. |
+| `effect_mobile_order` | A spell or field effect is drawn either completely in front of or completely behind a mobile, mount and rider included. | Cast fields, explosions and summons around mounted players and creatures. Fail: an effect slicing a body in two. |
+| `pick_drawn_order` | Clicking where two objects overlap picks the one you can see in front. | Click a mobile standing in front of a wall or tree. Fail: the click picks the object behind. |
+| `walk_maxz_continue` | Objects below a tall object on the same tile are no longer dropped when you are under a roof or in a multi-level building. | Inside houses with upper floors, dungeons with layered tiles. Fail: missing floor pieces or items. |
+| `wet_surface_depth` | A mobile standing in water is drawn submerged, without floating feet. | Shallow water, swamps, fountains. |
+
+These four are alternatives and **must not be combined**, so test them one at a time with the others off:
+
+| Switch | Notes |
+|---|---|
+| `depth_model` | Per-pixel depth. Development of this one has stopped. Leave it off unless asked. `mobile_wall_order`, `mobile_strip_order` and `effect_mobile_order` need it off. |
+| `land_surface_clip` | Every sprite is cut against the ground surface, so hills in front hide what is behind them. Both renderers. Not with MSAA. |
+| `gpu_tie_order_explicit` | GPU renderer only. A different way to settle objects that tie in depth. Refused while `land_surface_clip` is on. |
+
+### Edges of the screen
+
+| Switch | What it changes | Where to look |
+|---|---|---|
+| `view_margin` | Trees, roofs and tall statics just outside the screen edge are drawn whole instead of popping in. On in the High preset. | Walk through forests and towns and watch the screen edges. Fail: art popping in at the edges with it on, or missing objects. |
+| `view_margin_walk` | With `view_margin`: a cheaper way to do the same. Should look identical. | As above, and watch the frame rate in dense forests. |
+| `view_margin_cull` | With `view_margin`, Compatibility renderer: skips off-screen ground and statics. Should look identical. | As above. |
+| `view_margin_body` | With `view_margin`: large creatures are drawn from further out, humans less. | Large creatures walking in from the screen edge. Fail: a creature popping in late. |
+
+### Lights
+
+| Switch | What it changes | Where to look |
+|---|---|---|
+| `light_occlusion` | A lit window's glow on a far wall no longer shines through the wall in front of it. Lamps, candles and torches are not affected. On in the Medium preset. | Towns at night (Options: turn off the light level override), rows of houses with lit windows. |
+| `light_batch` | With `light_occlusion`: faster drawing of the same lights. Should look identical. | As above. |
+| `light_alpha_fade` | Window glows fade with their wall when the circle of transparency or a roof fade hides the wall, so no glows float in the air. | Night, inside houses, circle of transparency on. |
+| `light_range` | Lights far from your character fade out, and at most `light_budget` (default 256) lights are drawn. On in the Low preset. | Zoomed out at night in a large city. Fail: lights near you vanishing or flickering. |
+| `chunk_light_cache` | A faster light search. Should look identical. | Night, walking between areas. Fail: lights missing after a season change or a long walk. |
+
+### Movement and animation
+
+| Switch | What it changes | Where to look |
+|---|---|---|
+| `step_drain` | Other players and creatures walk at the pace the server actually sends them, instead of a fixed table speed with stop-start jerks. | Follow other players walking and running, mounted and on foot; busy areas with lag spikes. Fail: mobiles jumping, sliding or moving at the wrong speed. |
+| `step_pace_slow` | With `step_drain`: slow walkers (pets, NPCs on slow shards) walk smoothly instead of walk-stop-walk. | Pets following you, escorted NPCs. |
+| `mobile_reentry_step` | A mobile that steps out of range and right back in walks the step instead of popping in. | Stand at the edge of your view range near someone walking along it. |
+| `mobile_fade_in` | New mobiles fade in from invisible (the classic behaviour). Off (default) they appear at once, which avoids the horse flashing when someone dismounts. | Mount and dismount; mobiles walking into view. |
+| `item_fade_in` | The same for items placed on the ground. | Dropping items, corpses appearing. |
+| `idle_on_spawn` | A new mobile plays its first idle animation at once (classic behaviour). Off (default) idles are spread out, so a crowd does not fidget in sync. | Entering a town with many NPCs. |
+
+### Circle of transparency
+
+Turn on Options > Circle of Transparency, type **Gradient**, before testing these.
+
+| Switch | Renderer | What it changes |
+|---|---|---|
+| `cot_gradient_shader` | GPU | The gradient is computed on the graphics card. Should look the same as the Compatibility renderer's gradient. |
+| `cot_gradient_mesh_outside` | Compatibility | Walls outside the circle are drawn the fast way. Should look identical; watch walls at the circle's edge. |
+
+### GPU renderer
+
+| Switch | What it changes |
+|---|---|
+| `gpu_shadow_source_parity` | Shadows are placed exactly as the Compatibility renderer places them. Compare shadows of mobiles and trees between the two renderers. |
+| `gpu_art_starvation` | When the GPU runs out of room for art, the client grows it, falls back to Compatibility if it can't, and returns to GPU later. Watch for missing art, long freezes or a renderer switch message in very art-heavy areas (large cities, house-dense areas, zoomed out). |
+| `anim_frame_count_tables` | Frame counts for animations come from the pack instead of a decoded cache. Fail: animations playing the wrong number of frames. |
+
+### Compatibility renderer
+
+| Switch | What it changes |
+|---|---|
+| `legacy_instanced_sprites` | Sends sprites to the graphics card in a smaller format. Should look identical and run faster. |
+| `legacy_flush_lazy`, `legacy_small_flush` | With `legacy_instanced_sprites`: fewer graphics state changes (`legacy_small_flush` takes a number, try `32`). Should look identical. |
+| `legacy_chunk_items` | With `legacy_instanced_sprites`: items that stay put are reused between frames. Fail: items not updating when moved, picked up or recoloured. |
+
+### Pack render data
+
+These have an effect only with a pack that contains a `render` folder. If yours has none, skip them.
+
+| Switch | What it changes |
+|---|---|
+| `render_metadata` | Uses the pack's hand-tuned placement, clipping, pose and shadow data for specific art. |
+| `render_group_metadata` | Uses the pack's grouping of house and building pieces for drawing order. |
+| `render_animation_phase` | Experimental. Needs the High preset and `render_metadata`. Picking any preset turns it off again. |
+
+### Loading and pop-in
+
+| Switch | What it changes | Where to look |
+|---|---|---|
+| `asset_ready_wake` | A sprite that was still loading appears the moment it is ready instead of on the next frame. | Teleports, recalls, fast running. Fail: art stuck missing. |
+| `chunk_ring_prefetch` | The map ahead of you loads before you reach it. | Run or ride fast across open land. Fail: black or missing ground at the edge. |
+| `asset_prefetch_on_packet` | Creatures, equipment and items start loading when the server announces them. | Mobiles entering view, changing equipment. |
+| `art_container_prefetch` | Container and paperdoll item art loads in the background. | Open large bags and bank boxes. Fail: icons missing or late. |
+| `land_ready` | Keeps the last complete picture for up to 250 ms instead of showing ground with holes while it loads. | Recalls and gates. Fail: a frozen picture for longer than a moment. |
+
+### Server gumps
+
+| Switch | What it changes | Where to look |
+|---|---|---|
+| `gump_layout_v2` | A new, faster reader for server gumps. | Every server gump you use: crafting, vendors, house menus, quest and shard-specific gumps. Fail: a gump that looks different, has missing parts or wrong text. |
+| `gump_layout_cache` | With `gump_layout_v2`: gumps the server sends again open faster. | Crafting menus used repeatedly. |
+| `gump_resend_patch` | With `gump_layout_v2`: when the server refreshes an open gump, what you typed, checkboxes and scroll position are kept. | Crafting menus, gumps with text entries that refresh. Fail: a gump not updating or a stale value. |
+
+### Frame pacing: smooth motion without tearing
+
+Test these as a pair, only if walking or moving effects look uneven (a small hitch now and then that comes and goes) with your current vsync setting.
+
+| Switch | What it changes |
+|---|---|
+| `vsync_mailbox` | With vsync on: the newest finished frame is shown at each refresh, so there is no tearing and the client never waits on the screen. Without `motion_above_display_rate` it can show a frame twice or skip one as the client's clock drifts against the monitor's, which looks like a hitch every few seconds while moving. Works only where the graphics driver supports it, otherwise normal vsync is used; Options > Video shows the vsync mode in force. |
+| `motion_above_display_rate` | While something moves (walking, projectiles, effects, weather), frames are drawn at three times the refresh rate, so a fresh frame is always ready for the next refresh. Acts with vsync off or with `vsync_mailbox`; ignored with normal vsync. A still screen still draws only when something changes. |
+
+Compare three setups on the same walk (for example a straight run through a town, then a fight with projectiles):
+
+1. Default: `"vsync": true`, both switches `false`.
+2. `"vsync": true, "vsync_mailbox": true, "motion_above_display_rate": true`.
+3. `"vsync": false, "motion_above_display_rate": true`.
+
+Report for each: does walking look smooth or does it hitch, any tearing, and CPU and GPU use while walking and while standing still (Task Manager is fine). Say which monitor you have, its refresh rate, and whether G-Sync or FreeSync is on. The extra frames cost CPU and GPU while things move, so the usage numbers matter as much as the smoothness.
+
+### Frame loop, network and memory
+
+These should change nothing you can see. Report crashes, disconnects, stutter, input lag or memory growth.
+
+| Switch | What it changes |
+|---|---|
+| `net_ring` | A new way of receiving and sending network data. Watch for disconnects and lag. |
+| `opl_request_budget` | A number. Item property requests are spread out at this many per second, nearest and hovered first. Try `30`. Fail: tooltips slow to appear. |
+| `throttle_update_when_inactive` | A minimized or background client uses less CPU. |
+| `worldmap_idle_loop` | Less CPU with the world map open. |
+| `event_loop_linux` | Linux only: a more efficient main loop. Check that input, sound and the network stay responsive. |
+| `event_loop_macos` | macOS only: the same as `event_loop_linux`. |
+| `anim_atlas_lru` | Compatibility renderer: animation memory is freed when unused. Watch memory over a long session and animations that briefly vanish. |
+| `shared_cliloc` | Several clients on one machine share their text tables. |
+| `gump_decode_budget` | Limits memory used while many large gumps load at once. |
+| `effect_pool`, `text_quad_cache`, `ui_gump_dirty`, `item_prep_rows`, `item_pick_early_reject` | Internal speed-ups. Should look identical. `ui_gump_dirty`: watch for gumps or the cursor not updating. |
+
+## Already on by default
+
+These are on for everyone. Turn one off only if you suspect it is causing a problem, and report it if turning it off helps: `atlas_lru`, `span_reader`, `text_string_cache`, `present_at_display_rate`, `vsync_present_on_change`, `event_loop_idle_wait`, `skip_draw_when_minimized`, `fade_time_based`, `light_occlusion_cache`, `light_occlusion_bake`, `light_occlusion_bake_world_phase`.
+
+## Change log
+
+- **2026-12-20:** First version. Removed `fixed_time_step` (never read) and `page_reserve_topup` (measured, kept off); a `settings.json` that still has them loads normally.
+- **2026-12-20:** Added the frame pacing pair (`vsync_mailbox` + `motion_above_display_rate`).
