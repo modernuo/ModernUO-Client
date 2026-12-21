@@ -67,7 +67,7 @@ namespace ClassicUO
             Window.Title = $"ClassicUO - {CUOEnviroment.Version}";
             IsMouseVisible = Settings.GlobalSettings.RunMouseInASeparateThread;
 
-            IsFixedTimeStep = false; // Settings.GlobalSettings.FixedTimeStep;
+            IsFixedTimeStep = false;
             TargetElapsedTime = TimeSpan.FromMilliseconds(1000.0 / 250.0);
         }
 

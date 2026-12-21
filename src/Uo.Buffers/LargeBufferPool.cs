@@ -86,7 +86,7 @@ public static class LargeBufferPool
     private static readonly long[] _useEvicted = new long[UseCount];
 
     /// <summary>Counters (written under the lock; reads for stats may be torn by one update).</summary>
-    public static long Rents, Hits, Misses, Prefilled, AllocatedBytes, Returns, Dropped, Evicted, OutstandingBytes, HighWaterBytes;
+    public static long Rents, Hits, Misses, AllocatedBytes, Returns, Dropped, Evicted, OutstandingBytes, HighWaterBytes;
 
     public static long RetainedBytes => Volatile.Read(ref _retainedBytes);
 
@@ -260,12 +260,7 @@ public static class LargeBufferPool
         }
 
         int length = cls >= 0 ? (int)(ClassBytes(cls) / elem) : minimumLength;
-        return Allocate<T>(length, elem, u);
-    }
-
-    private static T[] Allocate<T>(int length, int elem, int u, Func<int, T[]> allocate = null)
-    {
-        T[] fresh = allocate is null ? GC.AllocateUninitializedArray<T>(length) : allocate(length);
+        T[] fresh = GC.AllocateUninitializedArray<T>(length);
 
         lock (_lock)
         {
@@ -280,60 +275,8 @@ public static class LargeBufferPool
         return fresh;
     }
 
-    /// <summary>Fills unused reserve space with this size class, without evicting existing free buffers or changing caps.
-    /// The target counts all free buffers of the use, including other sizes/types. Returns the number added.</summary>
-    public static int Prefill<T>(int minimumLength, int targetCount, LargeUse use)
-        => Prefill<T>(minimumLength, targetCount, use, null);
-
-    internal static int Prefill<T>(int minimumLength, int targetCount, LargeUse use, Func<int, T[]> allocate)
-    {
-        ArgumentOutOfRangeException.ThrowIfNegative(minimumLength);
-        ArgumentOutOfRangeException.ThrowIfNegative(targetCount);
-        int elem = Unsafe.SizeOf<T>();
-        int cls = ClassOf((long)minimumLength * elem);
-        int slot = TypeSlot<T>.Index;
-        if (cls < 0 || slot < 0) return 0;
-
-        int u = (int)use;
-        long bytes = ClassBytes(cls);
-        int length = (int)(bytes / elem);
-        // Prefill only exact class sizes, so the reserve accounting below matches the bytes Return retains.
-        if ((long)length * elem != bytes) return 0;
-
-        int added = 0;
-        int index = u * SlotsPerUse + slot * ClassCount + cls;
-        // Concurrent renters may drain the reserve; keep a top-up's work bounded even then.
-        while (added < Math.Min(targetCount, MaxPerClass))
-        {
-            lock (_lock)
-            {
-                if (!CanPrefillLocked(u, index, bytes, targetCount)) break;
-            }
-
-            T[] fresh = Allocate<T>(length, elem, u, allocate);
-            lock (_lock)
-            {
-                // A return, another prefill or a cap change may have filled the reserve during allocation.
-                bool retain = CanPrefillLocked(u, index, bytes, targetCount);
-                Return(fresh, use, retain);
-                if (!retain) break;
-                Prefilled++;
-                added++;
-            }
-        }
-
-        return added;
-    }
-
-    private static bool CanPrefillLocked(int u, int index, long bytes, int targetCount)
-        => _useFreeCount[u] < Math.Min(targetCount, _capCount[u]) &&
-            bytes <= _capBytes[u] - _useFreeBytes[u] && _count[index] < MaxPerClass;
-
     /// <summary>Returns a rented array into the free buffers of <paramref name="use"/> (the use it was rented for).</summary>
     public static void Return<T>(T[] array, LargeUse use = LargeUse.General)
-        => Return(array, use, true);
-
-    private static void Return<T>(T[] array, LargeUse use, bool retain)
     {
         if (array is null)
         {
@@ -357,7 +300,7 @@ public static class LargeBufferPool
             _useOutCount[u]--;
 
             // Struct sizes need not divide a byte class exactly; Rent rounds down to whole elements.
-            if (!retain || cls < 0 || slot < 0 || bytes == 0 || ClassBytes(cls) / elem != array.Length || bytes > _capBytes[u] || _capCount[u] == 0)
+            if (cls < 0 || slot < 0 || bytes == 0 || ClassBytes(cls) / elem != array.Length || bytes > _capBytes[u] || _capCount[u] == 0)
             {
                 Dropped++;
                 _useDropped[u]++;
@@ -523,7 +466,7 @@ public static class LargeBufferPool
         lock (_lock)
         {
             Trim();
-            Rents = Hits = Misses = Prefilled = AllocatedBytes = Returns = Dropped = Evicted = OutstandingBytes = HighWaterBytes = 0;
+            Rents = Hits = Misses = AllocatedBytes = Returns = Dropped = Evicted = OutstandingBytes = HighWaterBytes = 0;
             Array.Clear(_classHits);
             Array.Clear(_classMisses);
             Array.Clear(_useFreeHigh);

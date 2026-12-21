@@ -64,7 +64,10 @@ namespace ClassicUO.UnitTests.Ecs
             "display_change_guard",
             "device_lost_survive",
             // baked in 2026-12-06 (prog1201 C10)
-            "mobile_frame_cache_128"
+            "mobile_frame_cache_128",
+            // removed 2026-12-20: never read (fixed_time_step), measured and kept off (page_reserve_topup, prog1201 C9)
+            "fixed_time_step",
+            "page_reserve_topup"
         };
 
         [Fact]
