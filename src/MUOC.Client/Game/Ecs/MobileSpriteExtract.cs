@@ -1293,7 +1293,7 @@ namespace MUOC.Game
 
             if (cache.Lights.Length < ln)
             {
-                Array.Resize(ref cache.Lights, ln);
+                Array.Resize(ref cache.Lights, Math.Max(ln, 2));
             }
 
             for (int i = 0; i < ln; i++)

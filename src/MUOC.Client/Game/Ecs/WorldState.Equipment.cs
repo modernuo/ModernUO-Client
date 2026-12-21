@@ -35,17 +35,43 @@ namespace MUOC.Game
         public long Writes;
         public WornHeld Held;
         public Item[] Items;
+        private Item[] _spareItems;
+
+        internal bool HasItemStorage => Items != null || _spareItems != null;
+
+        internal void ClearItems()
+        {
+            if (Items != null)
+            {
+                Array.Clear(Items);
+                _spareItems = Items;
+                Items = null;
+            }
+        }
+
+        internal Item[] RequireItems()
+        {
+            if (Items == null)
+            {
+                Items = _spareItems ?? new Item[WornLayers.COUNT];
+                _spareItems = null;
+            }
+
+            return Items;
+        }
 
         /// <summary>T3b: the cached world layering answer (null until first used).</summary>
         public LayerDecision Layers;
 
         // Mobile.Destroy returns the cache and the next mobile read takes it (with its Item array), instead of a WornCache and an
-        // Item[] per mobile coming into range. At most 32 kept: about 32 * (80 B + 1.5 KB) per client.
+        // Item[] per mobile coming into range. At most 512 kept, as MobileFrameCache (32 overflowed in busy scenes: prog1201
+        // C10), each with at most one active or cleared spare array (~340 bytes per kept cache with its array; Reset drops
+        // the LayerDecision).
         private static System.Collections.Generic.Stack<WornCache> _pool = new System.Collections.Generic.Stack<WornCache>();
 
         /// <summary>Stats line ([objpools]): caches pooled now, rents that allocated, returns left out (pool full).</summary>
         public static int PoolCount => _pool.Count;
-        public const int PoolMax = 32;
+        public const int PoolMax = 512;
         public static long PoolMisses, PoolDropped;
 
         internal static WornCache Rent()
@@ -120,10 +146,7 @@ namespace MUOC.Game
             Held = WornHeld.Unknown;
             Layers = null;
 
-            if (Items != null)
-            {
-                Array.Clear(Items);
-            }
+            ClearItems();
         }
     }
 
@@ -412,7 +435,7 @@ namespace MUOC.Game
                 if (!_world.Holds(mobile))
                 {
                     c.Held = WornHeld.NotHeld;
-                    c.Items = null;
+                    c.ClearItems();
                 }
                 else if (mirror.TryGetEntity(mobile.Serial, out EcsEntity e) && e.HasComponent<EquipmentSlots>())
                 {
@@ -422,7 +445,7 @@ namespace MUOC.Game
                 else
                 {
                     c.Held = WornHeld.NoRecord;
-                    c.Items = null;
+                    c.ClearItems();
                 }
             }
 
@@ -438,11 +461,11 @@ namespace MUOC.Game
 
                     if (serials.IndexOfAnyExcept(0u) < 0)
                     {
-                        c.Items = null;
+                        c.ClearItems();
                     }
                     else
                     {
-                        Item[] items = c.Items ??= new Item[WornLayers.COUNT];
+                        Item[] items = c.RequireItems();
 
                         for (int i = 0; i < serials.Length; i++)
                         {
@@ -504,11 +527,11 @@ namespace MUOC.Game
         /// <summary>Cache refreshes (a mirror change since the mobile's last read) and fills (its items re-read).</summary>
         public long CacheRefreshes, CacheFills;
 
-        /// <summary>The read caches of the mobiles World holds (layout-based: <see cref="WornCache"/> 80 B, its items array
+        /// <summary>The read caches of the mobiles World holds (layout-based: <see cref="WornCache"/> 88 B, its items array
         /// 24 + 8 B per tracked layer = 256 B).</summary>
         public (int Caches, int WithItems, long Bytes) ReadCacheMemory()
         {
-            int caches = 0, withItems = 0, withLayers = 0;
+            int caches = 0, withItems = 0, withStorage = 0, withLayers = 0;
 
             foreach (Mobile m in _world.Mobiles.Values)
             {
@@ -521,6 +544,11 @@ namespace MUOC.Game
                         withItems++;
                     }
 
+                    if (m.EquipCache.HasItemStorage)
+                    {
+                        withStorage++;
+                    }
+
                     if (m.EquipCache.Layers != null)
                     {
                         withLayers++;
@@ -528,7 +556,7 @@ namespace MUOC.Game
                 }
             }
 
-            return (caches, withItems, caches * 80L + withItems * (24L + 8 * WornLayers.COUNT) + withLayers * (long)LayerDecision.Bytes);
+            return (caches, withItems, caches * 88L + withStorage * (24L + 8 * WornLayers.COUNT) + withLayers * (long)LayerDecision.Bytes);
         }
 
         /// <summary>Memory of WornLayers (layout-based: the component per mobile record; see <see cref="WorldMirror.WornLayersBytes"/>).</summary>

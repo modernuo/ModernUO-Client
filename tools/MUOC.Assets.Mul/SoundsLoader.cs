@@ -471,7 +471,10 @@ namespace MUOC.Assets
                     Log.Warn($"Ambiguous File reference for {name}. More than one file found with different spellings.");
                 }
 
-                Log.Debug($"Loading music:\t\t{fileList[0]}");
+                if (Log.IsEnabled(LogTypes.Debug))
+                {
+                    Log.Debug($"Loading music:\t\t{fileList[0]}");
+                }
 
                 return Path.GetFileName(fileList[0]);
             }

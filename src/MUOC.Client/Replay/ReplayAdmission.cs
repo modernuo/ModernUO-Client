@@ -370,7 +370,6 @@ internal static class ReplayAdmission
             S("is_win_maximized",s.IsWindowMaximized),
             S("login_music",s.LoginMusic),
             S("login_music_volume",s.LoginMusicVolume),
-            S("fixed_time_step",s.FixedTimeStep),
             S("run_mouse_in_separate_thread",s.RunMouseInASeparateThread),
             S("force_driver",s.ForceDriver),
             new("world_renderer",ReplayValueType.Text,s.WorldRendererSetting),

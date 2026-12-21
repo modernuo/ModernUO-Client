@@ -140,7 +140,7 @@ internal sealed class ReplayRecordingSink : IDisposable
     private static MetadataShape SettingsShape(string key) => key switch
     {
         "cot_gradient_shader" or "vsync" or "is_win_maximized" or
-        "login_music" or "fixed_time_step" or "run_mouse_in_separate_thread" or
+        "login_music" or "run_mouse_in_separate_thread" or
         "gpu_art_starvation" or "gpu_force_point" or "gpu_shadow_source_parity" or
         "gpu_tie_order_explicit" or "ui_gump_dirty" or "text_quad_cache" or
         "skip_draw_when_minimized" or "throttle_update_when_inactive" or "present_at_display_rate" or

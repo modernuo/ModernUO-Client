@@ -353,11 +353,6 @@ namespace MUOC
 
                         break;
 
-                    case "fixed_time_step":
-                        Settings.GlobalSettings.FixedTimeStep = bool.Parse(value);
-
-                        break;
-
                     case "skiploginscreen":
                         CUOEnviroment.SkipLoginScreen = true;
 

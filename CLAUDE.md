@@ -73,7 +73,7 @@ A performance claim needs a paired comparison: a base build and a new build from
 
 ### Docs and commits
 
-Code commits do not touch docs. Changes under `docs/dev/` go in their own commits. Keep commits focused: one change per commit, a message that says what and why.
+Code commits do not touch docs. Changes under `docs/dev/` go in their own commits. A settings switch that is added, changes default, is baked in or is removed also updates [docs/public-testing.md](docs/public-testing.md), the living guide for public testers, and adds a line to its change log. Keep commits focused: one change per commit, a message that says what and why.
 
 ## Style
 

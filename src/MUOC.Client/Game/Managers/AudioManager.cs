@@ -141,7 +141,7 @@ namespace MUOC.Game.Managers
                 sound.Y = -1;
                 sound.CalculateByDistance = false;
 
-                _currentSounds.AddLast(sound);
+                sound.AddToPlaying(_currentSounds);
             }
         }
 
@@ -211,7 +211,7 @@ namespace MUOC.Game.Managers
                 sound.Y = y;
                 sound.CalculateByDistance = true;
 
-                _currentSounds.AddLast(sound);
+                sound.AddToPlaying(_currentSounds);
             }
         }
 

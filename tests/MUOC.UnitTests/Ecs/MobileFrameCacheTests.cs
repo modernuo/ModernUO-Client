@@ -59,8 +59,9 @@ namespace MUOC.UnitTests.Ecs
             Assert.Equal(0UL, c.Version);
             Assert.Equal(0L, c.Writes);
             Assert.Null(c.Layers);
-            Assert.Equal(3, c.Items.Length);
-            Assert.All(c.Items, i => Assert.Null(i));
+            Assert.Null(c.Items);
+            Assert.True(c.HasItemStorage);
+            Assert.All(c.RequireItems(), i => Assert.Null(i));
         }
 
         [Fact]
@@ -69,10 +70,14 @@ namespace MUOC.UnitTests.Ecs
             var frames = new System.Collections.Generic.List<MobileFrameCache>();
             var worn = new System.Collections.Generic.List<WornCache>();
 
-            // empty both pools (nothing else runs in parallel with this collection)
-            for (int i = 0; i < 64; i++)
+            // empty both pools (nothing else runs in parallel with this collection), then return more than each cap
+            for (int i = 0; i < MobileFrameCache.PoolMax * 2; i++)
             {
                 frames.Add(MobileFrameCache.Rent());
+            }
+
+            for (int i = 0; i < WornCache.PoolMax * 2; i++)
+            {
                 worn.Add(WornCache.Rent());
             }
 
@@ -88,8 +93,8 @@ namespace MUOC.UnitTests.Ecs
                 wornKept += WornCache.Return(c) ? 1 : 0;
             }
 
-            Assert.Equal(32, framesKept);
-            Assert.Equal(32, wornKept);
+            Assert.Equal(512, framesKept);
+            Assert.Equal(512, wornKept);
 
             // a kept cache comes back reset and is one of those returned
             MobileFrameCache again = MobileFrameCache.Rent();

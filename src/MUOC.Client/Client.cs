@@ -131,11 +131,13 @@ namespace MUOC
             Animations = new Renderer.Animations.Animations(FileManager.Animations, game.GraphicsDevice);
             MUOC.Game.AnimAtlasLruSetup.Enable(Animations);
             Arts = new Renderer.Arts.Art(FileManager.Arts, FileManager.Hues, game.GraphicsDevice);
+            Uo.Buffers.LargeBufferPool.Warn = static s => Log.Warn(s);
 #if MUOC_DEVTOOLS
             Uo.Buffers.PoolAudit.Log = static s => Log.Warn(s);
 #endif
             Gumps = new Renderer.Gumps.Gump(FileManager.Gumps, game.GraphicsDevice, GumpDecodeBudgetEnabled());
             var poolCaps = MUOC.Game.LargePoolCaps.Apply(GumpDecodeBudgetEnabled());
+            MobileFrameCache.LogRetention();
             Log.Trace($"[bufpools] caps: general {poolCaps.GeneralBytes >> 20} MiB ({poolCaps.ScratchThreads} scratch threads), region {poolCaps.RegionCount} buffers / {poolCaps.RegionBytes >> 20} MiB, page {poolCaps.PageCount} chunks / {poolCaps.PageBytes >> 20} MiB");
             Texmaps = new Renderer.Texmaps.Texmap(FileManager.Texmaps, game.GraphicsDevice);
             Lights = new Renderer.Lights.Light(FileManager.Lights, game.GraphicsDevice);

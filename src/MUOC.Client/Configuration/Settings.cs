@@ -127,8 +127,6 @@ namespace MUOC.Configuration
 
         [JsonPropertyName("login_music_volume")] public int LoginMusicVolume { get; set; } = 70;
 
-        [JsonPropertyName("fixed_time_step")] public bool FixedTimeStep { get; set; } = true;
-
         [JsonPropertyName("run_mouse_in_separate_thread")]
         public bool RunMouseInASeparateThread { get; set; } = true;
 

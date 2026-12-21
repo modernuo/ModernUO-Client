@@ -1,5 +1,6 @@
 ﻿// SPDX-License-Identifier: BSD-2-Clause
 // Copyright (c) 2025, andreakarasho
+// Copyright (c) 2026, ModernUO Development Team
 
 using System.Diagnostics;
 
@@ -8,6 +9,8 @@ namespace MUOC.Utility.Logging
     public class Log
     {
         private static Logger _logger;
+
+        public static bool IsEnabled(LogTypes type) => _logger?.IsEnabled(type) == true;
 
         public static void Start(LogTypes logTypes, LogFile logFile = null)
         {
@@ -51,6 +54,15 @@ namespace MUOC.Utility.Logging
         public static void Trace(string text)
         {
             _logger?.Message(LogTypes.Trace, text);
+        }
+
+        public static void Trace(ref TraceMessageHandler message)
+        {
+            if (message.Enabled)
+            {
+                string text = message.ToStringAndClear();
+                _logger?.Message(LogTypes.Trace, text);
+            }
         }
 
         public static void Warn(string text)

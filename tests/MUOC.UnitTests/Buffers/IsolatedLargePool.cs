@@ -24,6 +24,11 @@ internal sealed class IsolatedLargePool : IDisposable
 
     internal long Counter(string name) => (long)_pool.GetField(name)!.GetValue(null)!;
 
+    internal int RefusedTypes => (int)_pool.GetProperty(nameof(LargeBufferPool.RefusedTypes))!.GetValue(null)!;
+
+    internal void CaptureWarnings(System.Collections.Generic.List<string> into) =>
+        _pool.GetField(nameof(LargeBufferPool.Warn))!.SetValue(null, (Action<string>)into.Add);
+
     internal long RetainedBytes => (long)_pool.GetProperty(nameof(LargeBufferPool.RetainedBytes))!.GetValue(null)!;
 
     private object General => Enum.ToObject(_pool.Assembly.GetType(typeof(LargeUse).FullName!)!, 0);

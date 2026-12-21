@@ -1,4 +1,6 @@
 using System;
+using System.Runtime.CompilerServices;
+using MUOC.Utility.Logging;
 using MUOC.Ecs;
 using MUOC.Game.Map;
 using MUOC.Renderer;
@@ -68,7 +70,10 @@ namespace MUOC.Game
         // mobile_wall_order: this frame's scan (Scenes.MobileWallOrder.Resolve; its version is part of the select key) and the
         // inputs it was made from; MobileSpriteExtract caps the strips with it
         public Scenes.MobileWallOrder.Scan Wall = Scenes.MobileWallOrder.Scan.Empty;
-        public Scenes.MobileWallOrder.ScanCache WallCache;
+        // boxed on the first scan: with mobile_wall_order off (the default) a cache does not carry the ~184-byte inputs
+        private StrongBox<Scenes.MobileWallOrder.ScanCache> _wallCache;
+        public ref Scenes.MobileWallOrder.ScanCache WallCache => ref (_wallCache ??= new StrongBox<Scenes.MobileWallOrder.ScanCache>()).Value;
+        public bool HasWallCache => _wallCache != null;
 
         // selection
         public bool SelectValid;
@@ -89,11 +94,17 @@ namespace MUOC.Game
         public bool ShadowSourceParity;
         public bool ExplicitTieOrder;
         public object EmitPoseOwner, LegacyPoseOwner;
-        public DynamicSprite[] PosePickRecords = Array.Empty<DynamicSprite>();
-        public object PosePickOwner;
-        public int PosePickCount;
-        public bool PosePickValid, PosePickAuthored;
-        internal PoseAnchorPoints PresentedAnchors;
+        // the look picking reads (ActivatePosePick): Legacy's when set, else the Gpu one; only StorePosePick changes a look
+        // and it activates it right after, so selecting the look reads what a copy taken at activation would hold
+        private bool _posePickLegacy;
+        private ref PosePickLook PresentedPick => ref (_posePickLegacy ? ref LegacyPosePick : ref EmitPosePick);
+        // an invalid look (never stored, or Reset) shows no records, not the rented array it keeps for the next store
+        public DynamicSprite[] PosePickRecords => PresentedPick.Valid ? PresentedPick.Records ?? Array.Empty<DynamicSprite>() : Array.Empty<DynamicSprite>();
+        public object PosePickOwner => PresentedPick.Owner;
+        public int PosePickCount => PresentedPick.Count;
+        public bool PosePickValid => PresentedPick.Valid;
+        public bool PosePickAuthored => PresentedPick.Authored;
+        internal ref readonly PoseAnchorPoints PresentedAnchors => ref PresentedPick.Anchors;
         internal int ChairGraphic = -1;
         // HasFacts describes the recorded look with poses enabled; Authored describes what was actually drawn.
         public bool EmitPoseHasFacts, LegacyPoseHasFacts, EmitPoseAuthored, LegacyPoseAuthored;
@@ -130,13 +141,7 @@ namespace MUOC.Game
             if (MUOC.Utility.ReplayClockSource.Active)
                 ReplayPresentedLook = legacy ? ReplayLegacyLook : ReplayEmitLook;
 #endif
-            ref readonly var look = ref (legacy ? ref LegacyPosePick : ref EmitPosePick);
-            PosePickRecords = look.Records ?? Array.Empty<DynamicSprite>();
-            PosePickOwner = look.Owner;
-            PosePickCount = look.Count;
-            PosePickValid = look.Valid;
-            PosePickAuthored = look.Authored;
-            PresentedAnchors = look.Anchors;
+            _posePickLegacy = legacy;
         }
         public Entry[] Entries = new Entry[8];
         public int Count;
@@ -164,7 +169,35 @@ namespace MUOC.Game
         /// existed before; 2: first sight); 0 once they are all resident.</summary>
         public byte EmitIncomplete;
 #if MUOC_DEVTOOLS
-        internal Replay.ReplayHash ReplayEmitLook, ReplayLegacyLook, ReplayPresentedLook;
+        // the replay look identities, boxed on the first write while a replay runs (ReplayClockSource.Active): live play
+        // leaves them default, so a cache does not carry their 96 bytes
+        private sealed class ReplayLooks
+        {
+            public Replay.ReplayHash Emit, Legacy, Presented;
+        }
+
+        private ReplayLooks _replayLooks;
+
+        private ReplayLooks ReplayLooksFor(in Replay.ReplayHash value) =>
+            _replayLooks ?? (value == default ? null : _replayLooks = new ReplayLooks());
+
+        internal Replay.ReplayHash ReplayEmitLook
+        {
+            get => _replayLooks?.Emit ?? default;
+            set { var r = ReplayLooksFor(value); if (r != null) r.Emit = value; }
+        }
+
+        internal Replay.ReplayHash ReplayLegacyLook
+        {
+            get => _replayLooks?.Legacy ?? default;
+            set { var r = ReplayLooksFor(value); if (r != null) r.Legacy = value; }
+        }
+
+        internal Replay.ReplayHash ReplayPresentedLook
+        {
+            get => _replayLooks?.Presented ?? default;
+            set { var r = ReplayLooksFor(value); if (r != null) r.Presented = value; }
+        }
 #endif
 
 #if MUOC_DEVTOOLS
@@ -195,7 +228,8 @@ namespace MUOC.Game
         public float AbsDepth;
 
         public Rectangle FrameInfo;
-        public MobileSpriteExtract.LightRequest[] Lights = new MobileSpriteExtract.LightRequest[2];
+        // sized on the first recorded light (MobileSpriteExtract): most mobiles carry none
+        public MobileSpriteExtract.LightRequest[] Lights = Array.Empty<MobileSpriteExtract.LightRequest>();
         public int LightCount;
 
         /// <summary>
@@ -254,13 +288,37 @@ namespace MUOC.Game
 
         // A mobile leaving range returns its cache (Mobile.Destroy) and the next mobile coming into range takes it, with the
         // arrays it grew to, instead of a new cache and its arrays per mobile (~0.3-0.5 MB per 15 s of walking through a crowd).
-        // At most MAX_POOLED caches are kept, so about 32 * 2 KB per client.
-        private const int MAX_POOLED = 32;
+        // Up to 512 kept: 32 overflowed in busy scenes (prog1201 C10) and big shards show ~500 mobiles on screen, so the pool
+        // covers a leave-500/enter-500 swing. Backing arrays keep their grown capacities.
+        public const int PoolMax = 512;
         private static System.Collections.Generic.Stack<MobileFrameCache> _pool = new System.Collections.Generic.Stack<MobileFrameCache>();
 
         /// <summary>Stats line ([objpools]): caches pooled now, rents that allocated, returns left out (pool full).</summary>
         public static int PoolCount => _pool.Count;
-        public const int PoolMax = MAX_POOLED;
+        // Partial owned-memory estimate: array headers/aligned payloads, excluding cache objects, pool storage and other graphs.
+        internal static long EstimatedRetainedArrayBytes
+        {
+            get
+            {
+                lock (_pool)
+                {
+                    long bytes = 0;
+                    foreach (var cache in _pool)
+                    {
+                        bytes += ArrayBytes(cache.Entries) + ArrayBytes(cache.Lights) + ArrayBytes(cache.Abs) +
+                            ArrayBytes(cache.LegacyEntries) + ArrayBytes(cache.LegacyLights) +
+                            ArrayBytes(cache.EmitPosePick.Records) + ArrayBytes(cache.LegacyPosePick.Records);
+                    }
+
+                    return bytes;
+                }
+            }
+        }
+
+        private static long ArrayBytes<T>(T[] array) => array == null || array.Length == 0 ? 0 :
+            (24L + (long)Unsafe.SizeOf<T>() * array.Length + 7) & ~7L;
+
+        internal static void LogRetention() => Log.Trace($"[mobile-frame-cache] retained {PoolCount}/{PoolMax}, estimated retained backing arrays {EstimatedRetainedArrayBytes} bytes (excludes cache objects, pool storage and other graphs)");
         public static long PoolMisses, PoolDropped;
 
         internal static MobileFrameCache Rent()
@@ -325,7 +383,7 @@ namespace MUOC.Game
 
             lock (_pool)
             {
-                if (_pool.Count < MAX_POOLED)
+                if (_pool.Count < PoolMax)
                 {
 #if MUOC_DEVTOOLS
                     cache.InPool = true;
@@ -336,11 +394,15 @@ namespace MUOC.Game
                 }
             }
 
+            Drop(cache);
+            return false;
+        }
+
+        private static void Drop(MobileFrameCache cache)
+        {
             PoolDropped++;
             cache.EmitPosePick.Release();
             cache.LegacyPosePick.Release();
-            cache.PosePickRecords = Array.Empty<DynamicSprite>();
-            return false;
         }
 
         // What a rented cache must look like: nothing valid, nothing counted, no references to the previous mobile.
@@ -368,15 +430,12 @@ namespace MUOC.Game
             }
 #endif
             Pack = null;
-            EmitPoseOwner = LegacyPoseOwner = PosePickOwner = null;
-            PosePickCount = 0;
-            PosePickValid = PosePickAuthored = false;
-            PresentedAnchors = default;
+            EmitPoseOwner = LegacyPoseOwner = null;
+            _posePickLegacy = false;
             ChairGraphic = -1;
             EmitPoseHasFacts = LegacyPoseHasFacts = EmitPoseAuthored = LegacyPoseAuthored = false;
             EmitPosePick.Reset();
             LegacyPosePick.Reset();
-            PosePickRecords = Array.Empty<DynamicSprite>();
             LegacySource = null;
             Key = default;
             Selected = default;

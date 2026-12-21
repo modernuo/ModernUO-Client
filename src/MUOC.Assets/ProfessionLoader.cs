@@ -96,7 +96,10 @@ namespace MUOC.Assets
                 }
             }
 
-            Log.Trace(file.Exists ? $"Professions: {Professions.Count} from {file.FullName}" : $"Professions: no {file.FullName}");
+            if (Log.IsEnabled(LogTypes.Trace))
+            {
+                Log.Trace(file.Exists ? $"Professions: {Professions.Count} from {file.FullName}" : $"Professions: no {file.FullName}");
+            }
 
             Professions[new ProfessionInfo(FileManager.Version)
             {
