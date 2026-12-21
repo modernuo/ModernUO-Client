@@ -15,7 +15,6 @@ internal static class ReplaySettingClassifications
     internal static readonly IReadOnlyDictionary<string, ReplaySettingClassification> Entries =
         new ReadOnlyDictionary<string, ReplaySettingClassification>(new Dictionary<string, ReplaySettingClassification>(StringComparer.Ordinal)
         {
-            ["page_reserve_topup"] = new(nameof(Settings.PageReserveTopup), false, "Game/LargePoolCaps.cs: Prefills unused free Page reserve within existing caps; decoded assets and admission policy do not change."),
             ["cot_gradient_shader"] = new(nameof(Settings.CotGradientShader), true, "Game/Scenes/GameSceneGpuPrepare.cs:321: Changes GpuWalkReason and which statics enter the object walk."),
             ["replay_schedule"] = new(nameof(Settings.ReplaySchedule), true, "ReplaySession startup enablement only; excluded from the recorded settings inventory."),
             ["settings_version"] = new(nameof(Settings.SettingsVersion), true, "Configuration/Settings.cs:47: Selects migration defaults, including presentation cadence; conservatively binds configuration interpretation."),
@@ -43,7 +42,6 @@ internal static class ReplaySettingClassifications
             ["reconnect_time"] = new(nameof(Settings.ReconnectTime), true, "Game/Scenes/LoginScene.cs:152: Changes reconnect timing and world lifetime."),
             ["login_music"] = new(nameof(Settings.LoginMusic), false, "Game/Managers/AudioManager.cs:225: Changes login audio volume only; no world or traversal effect."),
             ["login_music_volume"] = new(nameof(Settings.LoginMusicVolume), false, "Game/Managers/AudioManager.cs:225: Changes login audio gain only; no world or traversal effect."),
-            ["fixed_time_step"] = new(nameof(Settings.FixedTimeStep), true, "GameController.cs:70: Currently unused (fixed false); reserved simulation timing control, conservatively input-changing."),
             ["run_mouse_in_separate_thread"] = new(nameof(Settings.RunMouseInASeparateThread), false, "Game/GameCursor.cs:200: Selects SDL cursor versus drawn cursor representation of the same input."),
             ["force_driver"] = new(nameof(Settings.ForceDriver), true, "RendererStartup.cs:60-108: Backend selection under auto reaches renderer-specific world traversal/preparation."),
             ["pack"] = new(nameof(Settings.PackDirectory), true, "AssetSource.cs:19: Selects semantic asset content; excluded path is bound through pack hashes."),
