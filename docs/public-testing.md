@@ -137,6 +137,23 @@ These have an effect only with a pack that contains a `render` folder. If yours 
 | `gump_layout_cache` | With `gump_layout_v2`: gumps the server sends again open faster. | Crafting menus used repeatedly. |
 | `gump_resend_patch` | With `gump_layout_v2`: when the server refreshes an open gump, what you typed, checkboxes and scroll position are kept. | Crafting menus, gumps with text entries that refresh. Fail: a gump not updating or a stale value. |
 
+### Frame pacing: smooth motion without tearing
+
+Test these as a pair, only if walking or moving effects look uneven (a small hitch now and then that comes and goes) with your current vsync setting.
+
+| Switch | What it changes |
+|---|---|
+| `vsync_mailbox` | With vsync on: the newest finished frame is shown at each refresh, so there is no tearing and the client never waits on the screen. Without `motion_above_display_rate` it can show a frame twice or skip one as the client's clock drifts against the monitor's, which looks like a hitch every few seconds while moving. Works only where the graphics driver supports it, otherwise normal vsync is used; Options > Video shows the vsync mode in force. |
+| `motion_above_display_rate` | While something moves (walking, projectiles, effects, weather), frames are drawn at three times the refresh rate, so a fresh frame is always ready for the next refresh. Acts with vsync off or with `vsync_mailbox`; ignored with normal vsync. A still screen still draws only when something changes. |
+
+Compare three setups on the same walk (for example a straight run through a town, then a fight with projectiles):
+
+1. Default: `"vsync": true`, both switches `false`.
+2. `"vsync": true, "vsync_mailbox": true, "motion_above_display_rate": true`.
+3. `"vsync": false, "motion_above_display_rate": true`.
+
+Report for each: does walking look smooth or does it hitch, any tearing, and CPU and GPU use while walking and while standing still (Task Manager is fine). Say which monitor you have, its refresh rate, and whether G-Sync or FreeSync is on. The extra frames cost CPU and GPU while things move, so the usage numbers matter as much as the smoothness.
+
 ### Frame loop, network and memory
 
 These should change nothing you can see. Report crashes, disconnects, stutter, input lag or memory growth.
@@ -147,7 +164,6 @@ These should change nothing you can see. Report crashes, disconnects, stutter, i
 | `opl_request_budget` | A number. Item property requests are spread out at this many per second, nearest and hovered first. Try `30`. Fail: tooltips slow to appear. |
 | `throttle_update_when_inactive` | A minimized or background client uses less CPU. |
 | `worldmap_idle_loop` | Less CPU with the world map open. |
-| `motion_above_display_rate` | With vsync off: smoother walking on some monitors, at the cost of more frames drawn. |
 | `event_loop_linux` | Linux only: a more efficient main loop. Check that input, sound and the network stay responsive. |
 | `event_loop_macos` | macOS only: the same as `event_loop_linux`. |
 | `anim_atlas_lru` | Compatibility renderer: animation memory is freed when unused. Watch memory over a long session and animations that briefly vanish. |
@@ -162,3 +178,4 @@ These are on for everyone. Turn one off only if you suspect it is causing a prob
 ## Change log
 
 - **2026-12-20:** First version. Removed `fixed_time_step` (never read) and `page_reserve_topup` (measured, kept off); a `settings.json` that still has them loads normally.
+- **2026-12-20:** Added the frame pacing pair (`vsync_mailbox` + `motion_above_display_rate`).
