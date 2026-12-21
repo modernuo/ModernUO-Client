@@ -18,7 +18,6 @@ internal static class ReplayConfigurationCodec
         bytes.Value("is_win_maximized"); bytes.Value(s.IsWindowMaximized);
         bytes.Value("login_music"); bytes.Value(s.LoginMusic);
         bytes.Value("login_music_volume"); bytes.Value(s.LoginMusicVolume);
-        bytes.Value("fixed_time_step"); bytes.Value(s.FixedTimeStep);
         bytes.Value("run_mouse_in_separate_thread"); bytes.Value(s.RunMouseInASeparateThread);
         bytes.Value("force_driver"); bytes.Value(s.ForceDriver);
         bytes.Value("gpu_art_starvation"); bytes.Value(s.GpuArtStarvation);

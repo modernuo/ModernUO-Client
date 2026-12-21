@@ -25,7 +25,6 @@ namespace ClassicUO.Configuration
 
     internal sealed class Settings : IJsonOnDeserializing
     {
-        [JsonPropertyName("page_reserve_topup")] public bool PageReserveTopup { get; set; }
         [JsonPropertyName("render_group_metadata")] public bool RenderGroupMetadata { get; set; }
         [JsonPropertyName("cot_gradient_shader")] public bool CotGradientShader { get; set; } = false;
         [JsonPropertyName("render_metadata")] public bool RenderMetadata { get; set; }
@@ -125,9 +124,6 @@ namespace ClassicUO.Configuration
         [JsonPropertyName("login_music")] public bool LoginMusic { get; set; } = true;
 
         [JsonPropertyName("login_music_volume")] public int LoginMusicVolume { get; set; } = 70;
-
-        // not read: GameController runs with IsFixedTimeStep = false; only the -fixed_time_step argument writes the key
-        [JsonPropertyName("fixed_time_step")] public bool FixedTimeStep { get; set; } = true;
 
         [JsonPropertyName("run_mouse_in_separate_thread")]
         public bool RunMouseInASeparateThread { get; set; } = true;
