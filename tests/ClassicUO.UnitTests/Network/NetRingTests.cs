@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using ClassicUO.Network;
 using FluentAssertions;
 using Xunit;
@@ -14,6 +15,41 @@ namespace ClassicUO.UnitTests.Network
     public sealed class NetRingTests : IDisposable
     {
         public void Dispose() => NetRing.ForceLegacyWindowsPath = null;
+
+        // An arm64 Mac is where this can fail: a mode passed in a register leaves the callee reading an arbitrary one.
+        [MacFact]
+        public void Mac_Shared_Memory_Object_Is_Owner_Only()
+        {
+            string name = $"/cuot{Environment.ProcessId:X}";
+            int fd = NetRing.CreateShm(name);
+            fd.Should().BeGreaterThanOrEqualTo(0, $"errno {Marshal.GetLastPInvokeError()}");
+
+            try
+            {
+                // the 64-bit inode struct stat: st_mode is the 16 bits after the 32-bit st_dev
+                var stat = new byte[256];
+                int result = RuntimeInformation.ProcessArchitecture == Architecture.Arm64 ? fstat(fd, stat) : fstat_x64(fd, stat);
+                result.Should().Be(0);
+                (BitConverter.ToUInt16(stat, 4) & 0x1FF).Should().Be(0x180, "the mode is 0600");
+            }
+            finally
+            {
+                close(fd);
+                shm_unlink(name);
+            }
+        }
+
+        [DllImport("libc", SetLastError = true)]
+        private static extern int fstat(int fd, byte[] buf);
+
+        [DllImport("libc", EntryPoint = "fstat$INODE64", SetLastError = true)]
+        private static extern int fstat_x64(int fd, byte[] buf);
+
+        [DllImport("libc")]
+        private static extern int close(int fd);
+
+        [DllImport("libc")]
+        private static extern int shm_unlink([MarshalAs(UnmanagedType.LPUTF8Str)] string name);
 
         public static TheoryData<bool?> Paths() => OperatingSystem.IsWindows() ? new TheoryData<bool?> { false, true } : new TheoryData<bool?> { null };
 
