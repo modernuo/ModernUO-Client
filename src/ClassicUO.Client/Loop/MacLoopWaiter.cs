@@ -167,6 +167,9 @@ namespace ClassicUO.Loop
 
             _disposed = true;
 
+            // the guard must not be read before the flag is visible: Wake raises the guard (a full fence), then reads the flag
+            Interlocked.MemoryBarrier();
+
             // Drain in-flight Wake() calls before closing the kqueue fd.
             SpinWait spin = default;
 
