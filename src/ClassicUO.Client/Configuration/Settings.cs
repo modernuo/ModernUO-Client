@@ -26,7 +26,7 @@ namespace ClassicUO.Configuration
     internal sealed class Settings : IJsonOnDeserializing
     {
         [JsonPropertyName("render_group_metadata")] public bool RenderGroupMetadata { get; set; }
-        [JsonPropertyName("cot_gradient_shader")] public bool CotGradientShader { get; set; } = false;
+        [JsonPropertyName("cot_gradient_shader")] public bool CotGradientShader { get; set; } = true;
         [JsonPropertyName("render_metadata")] public bool RenderMetadata { get; set; }
         // High-only Custom opt-in; default off until separate visual and budget acceptance.
         [JsonPropertyName("render_animation_phase")] public bool RenderAnimationPhase { get; set; }
@@ -36,7 +36,7 @@ namespace ClassicUO.Configuration
 #endif
 
         public const string SETTINGS_FILENAME = "settings.json";
-        public const int CurrentSettingsVersion = 1;
+        public const int CurrentSettingsVersion = 2;
 
         [JsonPropertyName("settings_version")] public int SettingsVersion { get; set; } = CurrentSettingsVersion;
 
@@ -60,8 +60,22 @@ namespace ClassicUO.Configuration
             if (SettingsVersion >= CurrentSettingsVersion)
                 return false;
 
-            // Before version 1 this hidden switch was saved as false by default. Apply the owner's new default once.
-            PresentAtDisplayRate = true;
+            // Every file is saved with all its keys, so a switch that was off by default is stored as false. Each step applies
+            // the new defaults once; a later explicit choice is kept.
+            if (SettingsVersion < 1)
+            {
+                PresentAtDisplayRate = true;
+            }
+
+            if (SettingsVersion < 2)
+            {
+                CotGradientShader = true;
+                CotGradientMeshOutside = true;
+                EffectPool = true;
+                LegacyInstancedSprites = true;
+                LegacyFlushLazy = true;
+            }
+
             SettingsVersion = CurrentSettingsVersion;
             return true;
         }
@@ -368,8 +382,8 @@ namespace ClassicUO.Configuration
 
         // Legacy renderer: world pass sprites (RenderLists' world lists, with the world pass's own text and gumps) go up as 44-byte instances
         // expanded in the vertex shader instead of 192-byte quads; the UI pass stays on quads. Pixel-identical by construction. CUO_LEGACY_INSTANCED_CHECK=1 builds
-        // the quad beside every instance and compares the bytes; CUO_LEGACY_INSTANCED=1|0 overrides the setting in developer builds.
-        [JsonPropertyName("legacy_instanced_sprites")] public bool LegacyInstancedSprites { get; set; }
+        // the quad beside every instance and compares the bytes; CUO_LEGACY_INSTANCED=1|0 overrides the setting in developer builds. Default on.
+        [JsonPropertyName("legacy_instanced_sprites")] public bool LegacyInstancedSprites { get; set; } = true;
         [JsonPropertyName("legacy_chunk_items")] public bool LegacyChunkItems { get; set; }
 
         // Legacy renderer, instance flushes (LegacyFlush, Batcher2D.LazyPass.cs). legacy_flush_lazy: the instanced technique stays
@@ -377,8 +391,8 @@ namespace ClassicUO.Configuration
         // skip the restore, the re-apply and the quad stream bind. legacy_small_flush: an instance flush of at most this many
         // sprites, drawn while the normal technique is applied, goes up as the same quads instead (0: off). Same draws and
         // pixels. CUO_LEGACY_FLUSH_CHECK=1 checks the applied pass at every draw; CUO_LEGACY_FLUSH_LAZY=1|0 and
-        // CUO_LEGACY_SMALL_FLUSH=<n> override the settings in developer builds. Default off.
-        [JsonPropertyName("legacy_flush_lazy")] public bool LegacyFlushLazy { get; set; }
+        // CUO_LEGACY_SMALL_FLUSH=<n> override the settings in developer builds. Default on, 0.
+        [JsonPropertyName("legacy_flush_lazy")] public bool LegacyFlushLazy { get; set; } = true;
         // clamped on load and on every write, so the replay inventory's non-negative shape holds whatever the file says
         [JsonPropertyName("legacy_small_flush")] public int LegacySmallFlush
         {
@@ -535,14 +549,14 @@ namespace ClassicUO.Configuration
 
         // effect_pool: the effects a world drops (duration, arrival, range, clear) are reused for the next effect packets
         // instead of allocating one per packet (EffectPool; 2 s quarantine, 256 per kind). CUO_EFFECT_POOL=1|0 overrides it in
-        // developer builds. Default off.
-        [JsonPropertyName("effect_pool")] public bool EffectPool { get; set; }
+        // developer builds. Default on.
+        [JsonPropertyName("effect_pool")] public bool EffectPool { get; set; } = true;
 
         // cot_gradient_mesh_outside: under Legacy with the Gradient circle of transparency, a meshed static or multi piece
         // outside the circle (gradient alpha 255) stays an opaque chunk-mesh sprite instead of going to the per-object
         // transparent list, so that list holds the pieces inside the circle, not every CoT-eligible wall in view.
-        // CUO_COT_MESH_OUTSIDE_CHECK=1 compares each routing with the old path's alpha, in developer builds. Default off.
-        [JsonPropertyName("cot_gradient_mesh_outside")] public bool CotGradientMeshOutside { get; set; }
+        // CUO_COT_MESH_OUTSIDE_CHECK=1 compares each routing with the old path's alpha, in developer builds. Default on.
+        [JsonPropertyName("cot_gradient_mesh_outside")] public bool CotGradientMeshOutside { get; set; } = true;
 
         // mobile_reentry_step: a mobile removed at the edge of range (range sweep or 0x1D) less than ReentryStep.WINDOW_MS ago
         // that comes back one tile from where it was is created on that old tile and walks the step in, instead of appearing

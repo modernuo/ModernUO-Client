@@ -8,7 +8,7 @@ using ClassicUO.Utility.Logging;
 namespace ClassicUO.Game.Scenes
 {
     /// <summary>
-    /// legacy_instanced_sprites (default off). The Legacy renderer's world sprites (the render lists of
+    /// legacy_instanced_sprites (default on). The Legacy renderer's world sprites (the render lists of
     /// <see cref="RenderLists"/>) go up as 44-byte <c>LegacySpriteInstance</c>s that the vertex shader expands into the quad the
     /// old path builds on the CPU, instead of 192-byte quads; the world pass includes its own text and gumps, and the UI pass stays on quads. Calls the
     /// instance cannot reproduce exactly (rotation, origin, geo mode, a capture) keep the quad path. No device instancing: quads.

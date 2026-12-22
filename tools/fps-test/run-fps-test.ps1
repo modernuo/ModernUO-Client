@@ -184,7 +184,7 @@ $settingsPath = Join-Path $work 'settings.json'
 $settings = [ordered]@{
     username = $Username; password = (Protect-Password $password)
     ip = $Server; port = $Port; ultimaonlinedirectory = $UoPath; clientversion = $ClientVersion; lastservernum = 1
-    settings_version = 1; present_at_display_rate = $false
+    settings_version = 2; present_at_display_rate = $false
     fps = 0; vsync = $false; is_win_maximized = $false; saveaccount = $false; autologin = $true; login_music = $false
     plugins = @(); pack = $Pack; world_renderer = 'gpu'
 }

@@ -661,19 +661,19 @@ namespace ClassicUO.UnitTests.Renderer
         }
 
         [Fact]
-        public void Switches_Default_Off_And_Old_Settings_Load()
+        public void Lazy_Defaults_On_Small_Flush_Off_And_Old_Settings_Load()
         {
-            new Settings().LegacyFlushLazy.Should().BeFalse();
+            new Settings().LegacyFlushLazy.Should().BeTrue();
             new Settings().LegacySmallFlush.Should().Be(0);
-            LegacyFlush.Lazy.Should().BeFalse();
+            LegacyFlush.Lazy.Should().BeTrue();
             LegacyFlush.SmallFlush.Should().Be(0);
 
             var parsed = System.Text.Json.JsonSerializer.Deserialize("{}", SettingsJsonContext.RealDefault.Settings);
-            parsed.LegacyFlushLazy.Should().BeFalse();
+            parsed.LegacyFlushLazy.Should().BeTrue();
             parsed.LegacySmallFlush.Should().Be(0);
 
-            parsed = System.Text.Json.JsonSerializer.Deserialize("{\"legacy_flush_lazy\":true,\"legacy_small_flush\":12}", SettingsJsonContext.RealDefault.Settings);
-            parsed.LegacyFlushLazy.Should().BeTrue();
+            parsed = System.Text.Json.JsonSerializer.Deserialize("{\"legacy_flush_lazy\":false,\"legacy_small_flush\":12}", SettingsJsonContext.RealDefault.Settings);
+            parsed.LegacyFlushLazy.Should().BeFalse();
             parsed.LegacySmallFlush.Should().Be(12);
         }
 

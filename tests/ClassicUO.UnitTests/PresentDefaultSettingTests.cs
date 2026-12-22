@@ -18,7 +18,7 @@ public class PresentDefaultSettingTests
         {
             Assert.True(Load(path).PresentAtDisplayRate);
             var saved = JsonNode.Parse(File.ReadAllText(path));
-            Assert.Equal(1, saved["settings_version"].GetValue<int>());
+            Assert.Equal(Settings.CurrentSettingsVersion, saved["settings_version"].GetValue<int>());
             saved["present_at_display_rate"] = false;
             File.WriteAllText(path, saved.ToJsonString());
             Assert.False(Load(path).PresentAtDisplayRate);
@@ -27,10 +27,10 @@ public class PresentDefaultSettingTests
     }
 
     [Theory]
-    [InlineData(1, false)]
-    [InlineData(1, true)]
-    [InlineData(2, false)]
-    [InlineData(2, true)]
+    [InlineData(Settings.CurrentSettingsVersion, false)]
+    [InlineData(Settings.CurrentSettingsVersion, true)]
+    [InlineData(Settings.CurrentSettingsVersion + 1, false)]
+    [InlineData(Settings.CurrentSettingsVersion + 1, true)]
     public void VersionedChoiceIsKeptWithoutRewriting(int version, bool on)
     {
         string json = $"{{\"settings_version\":{version},\"present_at_display_rate\":{on.ToString().ToLowerInvariant()}}}";
@@ -48,6 +48,26 @@ public class PresentDefaultSettingTests
         {
             ConfigurationResolver.Save(new Settings { PresentAtDisplayRate = false }, path, SettingsJsonContext.RealDefault.Settings);
             Assert.False(Load(path).PresentAtDisplayRate);
+        });
+    }
+
+    private const string Version1Off = "{\"settings_version\":1,\"present_at_display_rate\":false,\"cot_gradient_shader\":false," +
+        "\"cot_gradient_mesh_outside\":false,\"effect_pool\":false,\"legacy_instanced_sprites\":false,\"legacy_flush_lazy\":false}";
+
+    [Fact]
+    public void Version1FileGetsTheRenderDefaultsOnceAndKeepsItsOtherChoices()
+    {
+        WithFile(Version1Off, path =>
+        {
+            var s = Load(path);
+            Assert.True(s.CotGradientShader && s.CotGradientMeshOutside && s.EffectPool && s.LegacyInstancedSprites && s.LegacyFlushLazy);
+            // the version 1 step does not run again
+            Assert.False(s.PresentAtDisplayRate);
+
+            // turned off after the migration: stays off
+            File.WriteAllText(path, Version1Off.Replace("\"settings_version\":1", $"\"settings_version\":{Settings.CurrentSettingsVersion}"));
+            s = Load(path);
+            Assert.False(s.CotGradientShader || s.CotGradientMeshOutside || s.EffectPool || s.LegacyInstancedSprites || s.LegacyFlushLazy);
         });
     }
 

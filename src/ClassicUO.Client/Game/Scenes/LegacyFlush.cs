@@ -7,7 +7,7 @@ using ClassicUO.Renderer;
 namespace ClassicUO.Game.Scenes
 {
     /// <summary>
-    /// legacy_flush_lazy and legacy_small_flush (both default off): how the Legacy batcher ends an instance flush
+    /// legacy_flush_lazy and legacy_small_flush (default on and 0): how the Legacy batcher ends an instance flush
     /// (Batcher2D.LazyPass.cs). Lazy: the instanced technique stays applied until a draw needs the other one. Small flush: an
     /// instance flush of at most that many sprites goes up as the same quads. CUO_LEGACY_FLUSH_LAZY=1|0 and
     /// CUO_LEGACY_SMALL_FLUSH=&lt;n&gt; override the settings in developer builds; CUO_LEGACY_FLUSH_CHECK=1 is the checker.

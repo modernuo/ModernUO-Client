@@ -310,7 +310,7 @@ class Client:
             # These keys always win over any caller profile values.
             settings.update(username=account['user'],password=encrypt_password(self.password,os.environ.get('COMPUTERNAME','')),
                             pack=str(pack),saveaccount=False,autologin=True,login_music=False,plugins=[],
-                            settings_version=1,fps=0,vsync=False,present_at_display_rate=not timing,
+                            settings_version=2,fps=0,vsync=False,present_at_display_rate=not timing,
                             event_loop_idle_wait=not timing,world_renderer=arm.get('renderer','gpu'))
             settings.update(arm.get('settings',{}))
             need(settings['present_at_display_rate'] is (not timing) and
