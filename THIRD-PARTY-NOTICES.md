@@ -83,3 +83,33 @@ libraries are prebuilt SDL 3.4.19. It includes:
   [licenses/SDL-bundled-code-LICENSE](licenses/SDL-bundled-code-LICENSE);
 - in the Linux library, code generated from the Wayland protocol descriptions:
   [licenses/SDL-wayland-protocols-LICENSE](licenses/SDL-wayland-protocols-LICENSE).
+
+## .NET runtime libraries and NativeAOT runtime (MIT)
+
+A published client has the .NET runtime compiled into it: `Microsoft.NETCore.App.Runtime.NativeAOT.<rid>` 11.0.1
+(https://github.com/dotnet/dotnet, commit d203efbcc95e). Copyright (c) .NET Foundation and Contributors, MIT License:
+[licenses/dotnet-MIT-LICENSE](licenses/dotnet-MIT-LICENSE). The notices for the code the runtime itself includes:
+[licenses/dotnet-runtime-THIRD-PARTY-NOTICES](licenses/dotnet-runtime-THIRD-PARTY-NOTICES).
+
+## CommunityToolkit.HighPerformance (MIT)
+
+NuGet package `CommunityToolkit.HighPerformance` 8.4.0 (https://github.com/CommunityToolkit/dotnet, commit 638b41dad30d),
+used by BCnEncoder.Net. Copyright (c) .NET Foundation and Contributors, MIT License:
+[licenses/CommunityToolkit-LICENSE](licenses/CommunityToolkit-LICENSE), with the toolkit's own notices in
+[licenses/CommunityToolkit-ThirdPartyNotices](licenses/CommunityToolkit-ThirdPartyNotices).
+
+## BCnEncoder.Net (MIT OR Unlicense)
+
+NuGet package `BCnEncoder.Net` 2.3.0 by Nominom (https://github.com/Nominom/BCnEncoder.NET, commit 74eda8a33075), used here
+under the Unlicense, which asks for no notice. The package declares no copyright line.
+
+## Friflo.Engine.ECS (MIT)
+
+NuGet package `Friflo.Engine.ECS` 4.0.0-preview.2 (https://github.com/friflo/Friflo.Engine.ECS, commit f0341fc4430a).
+Copyright line as the package declares it: Ullrich Praetz. MIT License.
+
+## Friflo.Json (LGPL-3.0-only)
+
+NuGet packages `Friflo.Json.Fliox`, `Friflo.Json.Fliox.Annotation` and `Friflo.Json.Burst`, all 1.0.4
+(https://github.com/friflo/Friflo.Json.Fliox, commit 6ac89217ad3e), used by Friflo.Engine.ECS. Copyright line as the
+packages declare it: Ullrich Praetz. GNU Lesser General Public License, version 3 only.
