@@ -23,7 +23,6 @@ namespace ClassicUO.Renderer
         void ApplyPass();
         void ApplyInstanced();
         void RestoreTechnique();
-        void CustomPass(EffectPass pass);
         void BufferData(VertexBuffer buffer, int offsetBytes, int bytes, SetDataOptions hint);
         void DrawIndexed(int baseVertex, int numVertices, int startIndex, int primitiveCount);
         void DrawInstanced(int instances);
@@ -98,13 +97,6 @@ namespace ClassicUO.Renderer
         {
             if (DeviceSeam != null) DeviceSeam.DrawInstanced(instances);
             else GraphicsDevice.DrawInstancedPrimitives(PrimitiveType.TriangleList, 0, 0, 4, 0, 2, instances);
-        }
-
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private void DevCustomPass(EffectPass pass)
-        {
-            if (DeviceSeam != null) DeviceSeam.CustomPass(pass);
-            else pass.Apply();
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]

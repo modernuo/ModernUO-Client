@@ -61,17 +61,16 @@ namespace ClassicUO.UnitTests.Renderer
         [Fact]
         public void NoInstancingMeansQuadOnly()
         {
-            for (int bits = 0; bits < 64; bits++)
+            for (int bits = 0; bits < 32; bits++)
             {
                 UltimaBatcher2D.ChoosePath
                 (
                     requested: (bits & 1) != 0,
                     supported: false,
                     geo: (bits & 2) != 0,
-                    customEffect: (bits & 4) != 0,
-                    recording: (bits & 8) != 0,
-                    suppressed: (bits & 16) != 0,
-                    capture: (bits & 32) != 0
+                    recording: (bits & 4) != 0,
+                    suppressed: (bits & 8) != 0,
+                    capture: (bits & 16) != 0
                 ).Should().Be(PathKind.Quad);
             }
         }
@@ -96,13 +95,12 @@ namespace ClassicUO.UnitTests.Renderer
         [Fact]
         public void InstancePathOnlyWhenRequestedSupportedAndPlain()
         {
-            UltimaBatcher2D.ChoosePath(true, true, false, false, false, false, false).Should().Be(PathKind.Instance);
-            UltimaBatcher2D.ChoosePath(false, true, false, false, false, false, false).Should().Be(PathKind.Quad);
-            UltimaBatcher2D.ChoosePath(true, true, true, false, false, false, false).Should().Be(PathKind.Quad);
-            UltimaBatcher2D.ChoosePath(true, true, false, true, false, false, false).Should().Be(PathKind.Quad);
-            UltimaBatcher2D.ChoosePath(true, true, false, false, true, false, false).Should().Be(PathKind.Quad);
-            UltimaBatcher2D.ChoosePath(true, true, false, false, false, true, false).Should().Be(PathKind.Quad);
-            UltimaBatcher2D.ChoosePath(true, true, false, false, false, false, true).Should().Be(PathKind.Quad);
+            UltimaBatcher2D.ChoosePath(true, true, false, false, false, false).Should().Be(PathKind.Instance);
+            UltimaBatcher2D.ChoosePath(false, true, false, false, false, false).Should().Be(PathKind.Quad);
+            UltimaBatcher2D.ChoosePath(true, true, true, false, false, false).Should().Be(PathKind.Quad);
+            UltimaBatcher2D.ChoosePath(true, true, false, true, false, false).Should().Be(PathKind.Quad);
+            UltimaBatcher2D.ChoosePath(true, true, false, false, true, false).Should().Be(PathKind.Quad);
+            UltimaBatcher2D.ChoosePath(true, true, false, false, false, true).Should().Be(PathKind.Quad);
         }
     }
 }

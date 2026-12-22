@@ -4545,15 +4545,6 @@ namespace ClassicUO.Resources {
         }
         
         /// <summary>
-        ///   Looks up a localized string similar to Use xBR effect [BETA].
-        /// </summary>
-        public static string UseXBREffectBETA {
-            get {
-                return ResourceManager.GetString("UseXBREffectBETA", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   Looks up a localized string similar to Video.
         /// </summary>
         public static string Video {

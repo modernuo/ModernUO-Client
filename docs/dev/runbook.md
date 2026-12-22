@@ -485,7 +485,7 @@ FrameStats records both flags so measurement scripts can reject frozen timing wi
 | `CUO_NET_CAP_BYTES=<n>`, `CUO_NET_CAP_PACKETS=<n>`, `CUO_NET_CAP_MS=<ms>` | Override the per-frame network drain caps (bytes read, packets handled, time) for measurements. `CUO_NET_CAP_BYTES=1` reads one 4 KB slice per frame, as before the drain loop |
 | `CUO_IGNORE_FOCUS=1` | Dev. Count the window as focused whatever its real state, so the inactive and minimized throttles do not apply (as in an automated run) |
 | `CUO_NET_TRACE=1` | Track per-frame network parse cost |
-| `CUO_LOOP_STATS=1`, `CUO_LOOP_STATS_SEC=<s>` | Dev. Log a `[loop]` line (mode, ticks, draws, waits, wake reasons, late waits, process CPU ms/s) every 5 s or `<s>` |
+| `CUO_LOOP_STATS=1`, `CUO_LOOP_STATS_SEC=<s>` | Dev. Log a `[loop]` line (mode, ticks, draws, waits, wake reasons, late waits, process CPU ms/s, latencies; `input_present` is the time from an input event to the end of the present of the first frame after it was handled) every 5 s or `<s>` |
 
 ### Assets, prefetch and cache
 

@@ -63,12 +63,12 @@ namespace ClassicUO.Renderer
         /// <summary>
         /// legacy_small_flush: the pending instances go up as quads when there are at most <paramref name="threshold"/> of them,
         /// no quads are queued, the selected technique is applied (no technique switch is saved otherwise) and is HueTechnique,
-        /// and nothing patches, records, drops or redraws the quads (geo, a custom effect, a recording, suppression).
+        /// and nothing patches, records or drops the quads (geo, a recording, suppression).
         /// </summary>
-        internal static bool TakesSmallFlush(int threshold, int instances, int quads, bool instancedApplied, bool hueSelected, bool geo, bool customEffect, bool recording, bool suppressed)
+        internal static bool TakesSmallFlush(int threshold, int instances, int quads, bool instancedApplied, bool hueSelected, bool geo, bool recording, bool suppressed)
         {
             return threshold > 0 && instances > 0 && instances <= threshold && quads == 0 && !instancedApplied &&
-                   hueSelected && !geo && !customEffect && !recording && !suppressed;
+                   hueSelected && !geo && !recording && !suppressed;
         }
 
         // Before an instance draw: binds HueInstancedTechnique with the current parameters unless legacy_flush_lazy finds it applied.
@@ -187,7 +187,7 @@ namespace ClassicUO.Renderer
         private bool SmallFlushOn()
         {
             return TakesSmallFlush(Math.Min(SmallFlushInstances, _vertexInfo.Length), _numInstances, _numSprites, _instancedApplied,
-                DevHueSelected, _geoOn, _customEffect != null, _recordPass != null, _suppress);
+                DevHueSelected, _geoOn, _recordPass != null, _suppress);
         }
     }
 }

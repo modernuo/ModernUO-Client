@@ -89,38 +89,16 @@ namespace ClassicUO.Renderer
             LandQueueCheck.Bound(this);
 #endif
 
-            if (_customEffect != null)
-            {
-                foreach (EffectPass pass in _customEffect.CurrentTechnique.Passes)
-                {
-                    DevCustomPass(pass);
-                    DrawLandQuad
-                    (
-                        texture,
-                        PrimitiveType.TriangleList,
-                        baseSprite << 2,
-                        0,
-                        batchSize << 2,
-                        0,
-                        batchSize << 1
-                    );
-                }
-
-                _effectDirty = true;
-            }
-            else
-            {
-                DrawLandQuad
-                (
-                    texture,
-                    PrimitiveType.TriangleList,
-                    baseSprite << 2,
-                    0,
-                    batchSize << 2,
-                    0,
-                    batchSize << 1
-                );
-            }
+            DrawLandQuad
+            (
+                texture,
+                PrimitiveType.TriangleList,
+                baseSprite << 2,
+                0,
+                batchSize << 2,
+                0,
+                batchSize << 1
+            );
         }
 
         [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
@@ -158,20 +136,7 @@ namespace ClassicUO.Renderer
             LegacyFlushCheck.BeforeDraw(this, LegacyFlushCheck.Direct, null);
 #endif
 
-            if (_customEffect != null)
-            {
-                foreach (EffectPass pass in _customEffect.CurrentTechnique.Passes)
-                {
-                    DevCustomPass(pass);
-                    DevDrawIndexed(0, numVertices, startIndex, primitiveCount);
-                }
-
-                _effectDirty = true;
-            }
-            else
-            {
-                DevDrawIndexed(0, numVertices, startIndex, primitiveCount);
-            }
+            DevDrawIndexed(0, numVertices, startIndex, primitiveCount);
 
             if (CollectFrameStats)
             {
