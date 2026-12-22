@@ -247,7 +247,9 @@ namespace ClassicUO.UnitTests.Ecs
                 y.AnimIndex.Should().Be(x.AnimIndex, why);
                 y.UsedLayer.Should().Be(x.UsedLayer, why);
                 y.AllowedToDraw.Should().Be(x.AllowedToDraw, why);
-                b.OPL.Contains(x.Serial).Should().Be(a.OPL.Contains(x.Serial), why + " OPL");
+                // not Contains: for an absent entry it adds a request to the client's one request list (PacketHandlers.Handler),
+                // which test classes running beside this one remove from
+                (b.OPL.TryGetRevision(x.Serial, out uint actualOpl), actualOpl).Should().Be((a.OPL.TryGetRevision(x.Serial, out uint expectedOpl), expectedOpl), why + " OPL");
                 Children(y).Should().Equal(Children(x), why + " child list");
                 Serials(b.Ecs.Mirror.GetContents(x.Serial)).Should().Equal(Serials(a.Ecs.Mirror.GetContents(x.Serial)), why + " contents index");
             }

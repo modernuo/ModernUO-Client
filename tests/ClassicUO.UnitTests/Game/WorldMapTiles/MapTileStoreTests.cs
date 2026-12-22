@@ -458,36 +458,41 @@ namespace ClassicUO.UnitTests.Game.WorldMapTiles
             long end = Stopwatch.GetTimestamp() + 2 * Stopwatch.Frequency;
             int rounds = 0, uploads = 0;
 
-            while (Stopwatch.GetTimestamp() < end)
+            string log = Logged(() =>
             {
-                rounds++;
-                var textures = new FakeTextures(true);
-                var store = new MapTileStore(new FakeBuilder(t => { opened.Add(t); t.Steps = 3; t.Spin = true; }), textures, () => { }, 8 << 19, pool);
-                store.Reset(0, false);
-                var keys = new MapTileKey[6];
-
-                for (int i = 0, n = random.Next(1, 60); i < n; i++)
+                while (Stopwatch.GetTimestamp() < end)
                 {
-                    for (int k = 0; k < keys.Length; k++)
+                    rounds++;
+                    var textures = new FakeTextures(true);
+                    var store = new MapTileStore(new FakeBuilder(t => { opened.Add(t); t.Steps = 3; t.Spin = true; }), textures, () => { }, 8 << 19, pool);
+                    store.Reset(0, false);
+                    var keys = new MapTileKey[6];
+
+                    for (int i = 0, n = random.Next(1, 60); i < n; i++)
                     {
-                        keys[k] = new MapTileKey(opened[^1].Facet, (sbyte)(random.Next(3) switch { 0 => 0, 1 => 1, _ => 3 }), (short)random.Next(12), 0, opened[^1].Gargoyle);
+                        for (int k = 0; k < keys.Length; k++)
+                        {
+                            keys[k] = new MapTileKey(opened[^1].Facet, (sbyte)(random.Next(3) switch { 0 => 0, 1 => 1, _ => 3 }), (short)random.Next(12), 0, opened[^1].Gargoyle);
+                        }
+
+                        store.Request(keys, default, random.Next(7), random.Next(1, 9));
+                        Thread.SpinWait(random.Next(2000));
+                        uploads += store.UploadReady();
+
+                        if (random.Next(6) == 0)
+                        {
+                            store.Reset(random.Next(3), random.Next(2) == 0);
+                        }
                     }
 
-                    store.Request(keys, default, random.Next(7), random.Next(1, 9));
-                    Thread.SpinWait(random.Next(2000));
-                    uploads += store.UploadReady();
-
-                    if (random.Next(6) == 0)
-                    {
-                        store.Reset(random.Next(3), random.Next(2) == 0);
-                    }
+                    store.Dispose();
+                    textures.Released.Should().Be(textures.Created);
                 }
 
-                store.Dispose();
-                textures.Released.Should().Be(textures.Created);
-            }
+                SpinWait.SpinUntil(() => pool.Outstanding == 0 && opened.All(t => t.Closed), 5000);
+            });
 
-            SpinWait.SpinUntil(() => pool.Outstanding == 0 && opened.All(t => t.Closed), 5000);
+            log.Should().NotContain("a tile worker failed", "the worker loop catches and logs what a test would otherwise see").And.NotContain("could not be built");
             pool.Outstanding.Should().Be(0);
             pool.BadReturns.Should().Be(0);
             opened.Should().OnlyContain(t => t.Closed && !t.UsedAfterClose);
