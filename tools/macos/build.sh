@@ -5,9 +5,9 @@
 #   check    the Mac, the tools and the submodules; prints the versions to record
 #   natives  cuo_mp3, the MP3 decoder (the other libraries are committed in external/osx)
 #   build    Release client with dev tools (bin/Release) and without (bin/Release-nodev)
-#   test     both test projects; prints their totals
 #   publish  NativeAOT osx-arm64, without dev tools like a release, into bin/publish-osx-arm64
 #   verify   the published files: architecture, signature, libraries
+#   test     both test projects; prints their totals. Last, so that a failed test still leaves a client
 # The guide is docs/dev/macos.md. Written for the bash 3.2 that macOS ships.
 set -euo pipefail
 
@@ -106,13 +106,13 @@ verify() {
 [ $# -gt 0 ] || set -- all
 for step in "$@"; do
   case "$step" in
-    all) check; natives; build; run_tests; publish_client; verify ;;
+    all) check; natives; build; publish_client; verify; run_tests ;;
     check) check ;;
     natives) natives ;;
     build) build ;;
     test) run_tests ;;
     publish) publish_client ;;
     verify) verify ;;
-    *) die "unknown step '$step' (check, natives, build, test, publish, verify, all)" ;;
+    *) die "unknown step '$step' (check, natives, build, publish, verify, test, all)" ;;
   esac
 done
