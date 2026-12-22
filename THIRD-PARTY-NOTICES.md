@@ -30,3 +30,50 @@ Contributors, MIT License: [licenses/dotnet-MIT-LICENSE](licenses/dotnet-MIT-LIC
 The event-loop waiters in `src/ClassicUO.Client/Loop/` (`LoopWin32.cs`, `LoopLinux.cs`, `LoopMacOS.cs` and their waiters)
 and the double-mapped network ring `src/ClassicUO.Client/Network/NetRing.cs` (from `IORingBuffer`) adapt code from
 IORingGroup: [licenses/IORingGroup-LICENSE](licenses/IORingGroup-LICENSE).
+
+## FNA (Ms-PL)
+
+`external/FNA` (https://github.com/modernuo/FNA), a fork of https://github.com/FNA-XNA/FNA, 26.10. FNA - Copyright
+2009-2024 Ethan Lee and the MonoGame Team, Microsoft Public License: [licenses/FNA-LICENSE](licenses/FNA-LICENSE).
+It includes:
+
+- code from the Mono.Xna project, Copyright 2006 The Mono.Xna Team, MIT License:
+  [licenses/MonoXna-LICENSE](licenses/MonoXna-LICENSE);
+- `LzxDecoder.cs`, derived from libmspack, Copyright 2003-2004 Stuart Caie and 2011 Ali Scissons, dual licensed
+  LGPL 2.1 or Ms-PL: [licenses/lzxdecoder-LICENSE](licenses/lzxdecoder-LICENSE);
+- the C# bindings under `external/FNA/lib/`, all under the zlib license: SDL2# and Theorafile# (Copyright (c) Ethan
+  Lee), SDL3-CS (Copyright (c) 2024 Colin Jackson), FAudio's C# wrapper (Copyright (c) 2018-2024 Ethan Lee) and
+  dav1dfile (Copyright (c) 2023 Evan Hemsley).
+
+## FNA3D (zlib)
+
+The FNA3D native library, source in `external/FNA/lib/FNA3D` (https://github.com/modernuo/FNA3D). Copyright (c)
+2020-2024 Ethan Lee, zlib license: `external/FNA/lib/FNA3D/LICENSE`. Compiled into it:
+
+- MojoShader, Copyright (c) 2008-2025 Ryan C. Gordon, zlib license: `external/FNA/lib/FNA3D/MojoShader/LICENSE.txt`;
+- the SPIR-V headers, Copyright (c) 2014-2016 The Khronos Group Inc., under the permissive notice at the top of
+  `external/FNA/lib/FNA3D/MojoShader/spirv/spirv.h`;
+- stb_image and stb_image_write by Sean Barrett, public domain or MIT License;
+- miniz by Rich Geldreich, public domain (unlicense).
+
+## FAudio (zlib)
+
+The FAudio native library, source in `external/FNA/lib/FAudio`. Copyright (c) 2011-2024 Ethan Lee, Luigi Auriemma, and
+the MonoGame Team, zlib license: `external/FNA/lib/FAudio/LICENSE`. Compiled into it:
+
+- stb and stb_vorbis by Sean Barrett, public domain or MIT License;
+- the QOA decoder, Copyright (c) 2024 Ethan Lee (zlib license), from the original by Dominic Szablewski, Copyright (c)
+  2024, MIT License: `external/FNA/lib/FAudio/src/qoa_decoder.h`.
+
+## SDL (zlib)
+
+The SDL3 native library, source in `external/SDL` (https://github.com/modernuo/SDL). Copyright (C) 1997-2026 Sam
+Lantinga, zlib license: `external/SDL/LICENSE.txt`. It includes:
+
+- HIDAPI, Copyright (c) 2010 Alan Ott, Signal 11 Software, used under its BSD-style license:
+  [licenses/SDL-hidapi-LICENSE](licenses/SDL-hidapi-LICENSE);
+- yuv2rgb, Copyright (c) 2016 Adrien Descamps, BSD-3-Clause:
+  [licenses/SDL-yuv2rgb-LICENSE](licenses/SDL-yuv2rgb-LICENSE);
+- math routines in `external/SDL/src/libm`, Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved.
+  Developed at SunPro, a Sun Microsystems, Inc. business. Permission to use, copy, modify, and distribute this software
+  is freely granted, provided that this notice is preserved.
