@@ -233,6 +233,36 @@ public class AllocationAssertTests
         GC.KeepAlive(escaped);
     }
 
+    [Fact]
+    public void BytesAccompanyingACollectionAreMeasuredAgain()
+    {
+        int batches = 0;
+        object escaped = null;
+        AllocationAssert.Zero(() =>
+        {
+            if (++batches is 1 or 2 or 5)
+            {
+                escaped = new object();
+                GC.Collect(0);
+            }
+        }, attempts: 1, pauseMilliseconds: 0);
+        Assert.InRange(batches, 10, 47);
+        GC.KeepAlive(escaped);
+    }
+
+    [Fact]
+    public void AnAllocationInEveryBatchFailsAlsoWithACollectionInEachOne()
+    {
+        object escaped = null;
+        var error = Assert.ThrowsAny<XunitException>(() => AllocationAssert.Zero(() =>
+        {
+            escaped = new object();
+            GC.Collect(0);
+        }, pauseMilliseconds: 0));
+        Assert.Contains("collections in batches over the bound", error.Message);
+        GC.KeepAlive(escaped);
+    }
+
     [Theory]
     [InlineData(-1)]
     [InlineData(0)]
@@ -316,10 +346,12 @@ public class AllocationAssertTests
             methods = FreshMethods(60);
             index = batches = compiled = completed = 0;
             long expectedBytes = allocate ? 24 : 0;
+            TimeSpan paused = GC.GetTotalPauseDuration();
             long bytes = AllocationAssert.AtMost(expectedBytes, batch, attempts: 1, pauseMilliseconds: 0);
             Assert.Equal(expectedBytes, bytes);
-            Assert.Equal(7, batches);
-            Assert.Equal(7, compiled);
+            // Only a collection (another test's) repeats a batch, never the other thread's JIT.
+            Assert.InRange(batches, 7, GC.GetTotalPauseDuration() == paused ? 7 : 47);
+            Assert.Equal(batches, compiled);
         }
         finally
         {
