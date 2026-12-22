@@ -71,6 +71,13 @@ namespace ClassicUO.Game.UI.Gumps
                 }
             }
 
+            // Someone in view who is not an ally, a criminal guild mate for one: nothing renews his entry, so it would show him
+            // where he was until it is removed.
+            if (showMobiles && p.InView && !p.Ally)
+            {
+                return MapLabelDraws.Mobile;
+            }
+
             if (p.GuildEntry)
             {
                 return MapLabelDraws.Guild;

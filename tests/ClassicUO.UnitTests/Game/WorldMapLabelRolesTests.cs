@@ -141,6 +141,27 @@ namespace ClassicUO.UnitTests.Game
             }
         }
 
+        // Nobody but an ally in view has his entry renewed: for the others it stays behind for 2 to 3 seconds, at the old place.
+        [Fact]
+        public void An_Entry_Left_Behind_Changes_Nothing_For_Someone_In_View()
+        {
+            foreach ((MapPerson p, bool showParty, bool showMobiles) in Everyone())
+            {
+                if (!p.InView || p.Ally || !showMobiles)
+                {
+                    continue;
+                }
+
+                MapPerson gone = p with { HasEntry = false, GuildEntry = false };
+
+                foreach (MapNameStyle style in NewStyles)
+                {
+                    WorldMapLabelRoles.DrawnBy(style, in p, showParty, showMobiles)
+                        .Should().Be(WorldMapLabelRoles.DrawnBy(style, in gone, showParty, showMobiles), $"{style}: {p}, party {showParty}");
+                }
+            }
+        }
+
         [Theory]
         // self, known, in view, ally, party, entry, guild entry; show party, show mobiles
         [InlineData("self, guild, no party", "1111011", true, true, "Own", "Guild, Own")]
@@ -155,6 +176,12 @@ namespace ClassicUO.UnitTests.Game
         [InlineData("guild in view", "0111011", true, true, "Guild", "Guild")]
         [InlineData("guild far, still known", "0101011", true, true, "Guild", "MobileEntry, Guild")]
         [InlineData("guild far, mobiles hidden", "0000011", true, false, "Guild", "Guild")]
+        [InlineData("guild in view, criminal", "0110011", true, true, "Mobile", "Mobile, Guild")]
+        [InlineData("the same, entry gone", "0110000", true, true, "Mobile", "Mobile")]
+        [InlineData("the same, mobiles hidden", "0110011", true, false, "Guild", "Guild")]
+        [InlineData("both, in view, criminal", "0110111", true, true, "Party", "Mobile, Party")]
+        [InlineData("the same, entry gone", "0110100", true, true, "Party", "Mobile, Party")]
+        [InlineData("guild far, criminal", "0100011", true, true, "Guild", "Mobile, Guild")]
         [InlineData("stranger", "0110000", true, true, "Mobile", "Mobile")]
         [InlineData("stranger, mobiles hidden", "0110000", true, false, "None", "None")]
         public void Names_The_Loop(string who, string bits, bool showParty, bool showMobiles, string now, string classic)
