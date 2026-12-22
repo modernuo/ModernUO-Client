@@ -215,6 +215,56 @@ namespace ClassicUO.UnitTests.Game.WorldMapTiles
             worst.Should().BeLessThan(0.5f);
         }
 
+        // What the gump draws: the batcher's quad from Place. Neighbours must have the same corners, bit for bit.
+        [Fact]
+        public void Placed_Quads_Match_The_Corners_And_Neighbours_Share_Theirs()
+        {
+            float worst = 0;
+            int apart = 0;
+
+            foreach (Point size in Sizes)
+            foreach (float zoom in Zooms)
+            foreach (bool rotated in new[] { false, true })
+            foreach (Point center in new[] { new Point(1495, 1629), new Point(10, 4000), new Point(7001, 77) })
+            {
+                MapView view = View(size, center, zoom, rotated, Britannia);
+
+                for (int level = -3; level <= 3; level++)
+                {
+                    int span = Span(level);
+
+                    for (int dy = -2; dy <= 2; dy++)
+                    for (int dx = -2; dx <= 2; dx++)
+                    {
+                        int x = center.X / span + dx, y = center.Y / span + dy;
+                        Vector3[] tile = Quad(view, level, x, y), right = Quad(view, level, x + 1, y), below = Quad(view, level, x, y + 1);
+
+                        apart += tile[1] == right[0] && tile[3] == right[2] && tile[2] == below[0] && tile[3] == below[1] ? 0 : 1;
+                        worst = Math.Max(worst, Vector2.Distance(new Vector2(tile[0].X, tile[0].Y), MapTileView.Corner(view, level, x, y)));
+                        worst = Math.Max(worst, Vector2.Distance(new Vector2(tile[3].X, tile[3].Y), MapTileView.Corner(view, level, x + 1, y + 1)));
+                    }
+                }
+            }
+
+            apart.Should().Be(0);
+            worst.Should().BeLessThan(0.02f);
+        }
+
+        // UltimaBatcher2D.Draw(texture, position, null, color, rotation, origin, scale, ...) on a 512 x 512 texture.
+        private static Vector3[] Quad(in MapView view, int level, int x, int y)
+        {
+            MapTileView.Place(view, level, x, y, out Vector2 pivot, out Vector2 origin, out float scale);
+            float rotation = view.Rotated ? MathHelper.ToRadians(45) : 0f;
+            UltimaBatcher2D.PositionNormalTextureColor4 quad = default;
+            UltimaBatcher2D.BuildQuad
+            (
+                ref quad, 0, 0, 1, 1, pivot.X, pivot.Y, scale * 512, scale * 512, Vector3.Zero,
+                origin.X / 1f / 512f, origin.Y / 1f / 512f, (float)Math.Sin(rotation), (float)Math.Cos(rotation), 0, 0
+            );
+
+            return new[] { quad.Position0, quad.Position1, quad.Position2, quad.Position3 };
+        }
+
         private static int Span(int level) => level < 0 ? 512 >> -level : 512 << level;
 
         private static MapView View(Point gump, Point center, float zoom, bool rotated, Point facet) =>

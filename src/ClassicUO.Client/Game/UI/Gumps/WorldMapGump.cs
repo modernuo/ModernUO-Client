@@ -7,6 +7,7 @@ using ClassicUO.Game.GameObjects;
 using ClassicUO.Game.Managers;
 using ClassicUO.Game.Scenes;
 using ClassicUO.Game.UI.Controls;
+using ClassicUO.Game.UI.Gumps.WorldMapTiles;
 using ClassicUO.Input;
 using ClassicUO.IO;
 using ClassicUO.Loop;
@@ -117,7 +118,11 @@ namespace ClassicUO.Game.UI.Gumps
             _map = new Map.FacetView(World.Map.Index);
             LoadSettings();
 
-            GameActions.Print(World, ResGumps.WorldMapLoading, 0x35);
+            if (!TilesEnabled)
+            {
+                GameActions.Print(World, ResGumps.WorldMapLoading, 0x35);
+            }
+
             ChangeMap(World.MapIndex);
             OnResize();
 
@@ -319,6 +324,14 @@ namespace ClassicUO.Game.UI.Gumps
             if (_map.Index != World.MapIndex && !_freeView)
                 ChangeMap(World.MapIndex);
 
+            if (_tiles != null)
+            {
+                UpdateTiles();
+            }
+#if CUO_DEVTOOLS
+            MapTilesCheck.Summary(_tiles != null);
+#endif
+
             World.WMapManager.RequestServerPartyGuildInfo();
 #if CUO_DEVTOOLS
             if (WorldMapIdleCheck.On)
@@ -394,7 +407,7 @@ namespace ClassicUO.Game.UI.Gumps
             WorldMapGump gump = UIManager.GetGump<WorldMapGump>();
             WorldMapEntityManager entities = world.WMapManager;
 
-            NoteLoopDue(true, gump == null || gump.LoadPending, entities.Enabled, entities.NextQueryTick, entities.Entities.Count != 0, entities.NextPruneTick);
+            NoteLoopDue(true, gump == null || gump.LoadPending || gump.TileReady, entities.Enabled, entities.NextQueryTick, entities.Entities.Count != 0, entities.NextPruneTick);
         }
 
         /// <summary>
@@ -429,6 +442,15 @@ namespace ClassicUO.Game.UI.Gumps
 
             // the old facet's image is wrong for the new one; Update uploads the new image when the task posts it
             _mapTexture.Release();
+
+            if (TilesEnabled)
+            {
+                ShowTiles(index);
+
+                return;
+            }
+
+            CloseTiles();
 
             // read on the game thread: LoadMap runs on a task, and the race is ECS storage
             bool gargoyle = GameObject.PlayerIsGargoyle(World);
@@ -466,6 +488,7 @@ namespace ClassicUO.Game.UI.Gumps
             // a load still running finds the handover closed and drops its image
             _mapImages.Close();
             _mapTexture.Dispose();
+            CloseTiles();
 
             base.Dispose();
 

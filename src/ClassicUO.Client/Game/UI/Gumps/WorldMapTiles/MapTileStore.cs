@@ -1,0 +1,606 @@
+// SPDX-License-Identifier: BSD-2-Clause
+
+using System;
+using System.Buffers;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using System.Threading;
+using ClassicUO.Utility.Logging;
+using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Graphics;
+using Uo.Buffers;
+
+namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
+{
+    /// <summary>What one <see cref="IMapFacetTiles.Build"/> call left in the pixels.</summary>
+    internal enum MapTileStep
+    {
+        /// <summary>Nothing to show; call again.</summary>
+        None,
+
+        /// <summary>The part of the tile that is ready; call again for more.</summary>
+        Picture,
+
+        /// <summary>The finished tile.</summary>
+        Finished
+    }
+
+    internal interface IMapTileBuilder
+    {
+        /// <summary>Game thread: starts on a facet as a race sees it. The store disposes the result, on any thread, once
+        /// the last <see cref="IMapFacetTiles.Build"/> has returned.</summary>
+        IMapFacetTiles Open(int facet, bool gargoyle);
+    }
+
+    /// <summary>The pixels of one facet's tiles, for one race.</summary>
+    internal interface IMapFacetTiles : IDisposable
+    {
+        /// <summary>One bounded piece of work on a tile (at most one region composed). Runs on a worker, two at once at most
+        /// and never two on one tile. <paramref name="center"/> is the cell to start from. <paramref name="pixels"/> takes
+        /// 512 x 512 RGBA8 pixels, 0 outside the facet; without <paramref name="wantPicture"/> only a finished tile is
+        /// worth writing.</summary>
+        MapTileStep Build(in MapTileKey key, Point center, bool wantPicture, Span<uint> pixels);
+    }
+
+    /// <summary>The tile textures. Game thread only.</summary>
+    internal interface IMapTileTextures
+    {
+        /// <summary>The textures are RGB565, else RGBA8.</summary>
+        bool Is16Bit { get; }
+
+        Texture2D Create();
+
+        /// <summary>Fills the whole texture from the start of <paramref name="pixels"/>.</summary>
+        void Write(Texture2D texture, uint[] pixels);
+
+        void Release(Texture2D texture);
+    }
+
+    /// <summary>
+    /// The world map's tiles: at most two thread pool workers build the ones asked for, the game thread writes them into
+    /// textures, and the least recently shown ones make room under a cap.
+    /// <para>Hand-over: everything the workers share is under <c>_sync</c>, which is never held while a tile is built or a
+    /// texture is written. A worker owns the pixels it builds into until it posts them on the tile's <c>Ready</c> field; the
+    /// game thread takes them from there and returns them to the pool. <see cref="Reset"/> and <see cref="Dispose"/> mark
+    /// the old tiles dropped, so a late result goes back to the pool instead, and the facet's builder is disposed by
+    /// whoever leaves it last. Textures, <c>Used</c> and <c>_tiles</c> belong to the game thread.</para>
+    /// </summary>
+    internal sealed class MapTileStore : IDisposable
+    {
+        public const int TilePixels = 512;
+
+        private const int Area = TilePixels * TilePixels;
+        private const int MaxWorkers = 2;
+
+        /// <summary>Built pictures waiting for the game thread, 1 MB each; the workers stop there.</summary>
+        private const int MaxReady = 4;
+
+        private const int CoarsestLevel = 3;
+
+        private sealed class Tile
+        {
+            public MapTileKey Key;
+
+            // game thread
+            public Texture2D Texture;
+            public long Used;
+
+            // written by the game thread under _sync
+            public bool Wanted, Dropped;
+
+            // under _sync
+            public bool Busy, Finished;
+            public uint[] Ready;
+        }
+
+        private sealed class Session
+        {
+            public IMapFacetTiles Tiles;
+            public int Users; // the store, and each worker inside Build
+        }
+
+        private sealed class Worker : IThreadPoolWorkItem
+        {
+            private readonly MapTileStore _store;
+            public bool Running; // under _sync
+
+            public Worker(MapTileStore store) => _store = store;
+
+            public void Execute() => _store.Work(this);
+        }
+
+        private readonly object _sync = new object();
+        private readonly IMapTileBuilder _builder;
+        private readonly IMapTileTextures _textures;
+        private readonly Action _wake;
+        private readonly ArrayPool<uint> _pool;
+        private readonly Action<IThreadPoolWorkItem> _start;
+        private readonly int _capTiles;
+
+        private readonly Worker[] _workers = new Worker[MaxWorkers];
+        private readonly Queue<Tile> _ready = new Queue<Tile>(MaxReady + MaxWorkers);
+        private Tile[] _wanted;
+        private int _wantedCount, _busy;
+        private Session _session;
+        private Point _center;
+
+        private readonly Dictionary<MapTileKey, Tile> _tiles;
+        private readonly Stack<Tile> _spareTiles = new Stack<Tile>();
+        private readonly Stack<Texture2D> _spareTextures = new Stack<Texture2D>();
+        private MapTileKey[] _keys;
+        private int _textureCount;
+        private long _clock;
+        private bool _uploadFailed;
+        private MapView _fitView;
+        private int _fitFrom, _fitLevel;
+
+        /// <param name="wake">Called on a worker when a built tile starts to wait for <see cref="UploadReady"/>.</param>
+        /// <param name="pool">Pixel buffers that cross threads; null: the client's pool.</param>
+        /// <param name="start">Runs a worker; null: the thread pool.</param>
+        public MapTileStore(IMapTileBuilder builder, IMapTileTextures textures, Action wake, long capBytes = 32 << 20,
+            ArrayPool<uint> pool = null, Action<IThreadPoolWorkItem> start = null)
+        {
+            _builder = builder;
+            _textures = textures;
+            _wake = wake;
+            _pool = pool ?? SharedFamilyPool<uint>.Instance;
+            _start = start ?? (static worker => ThreadPool.UnsafeQueueUserWorkItem(worker, false));
+            _capTiles = (int) Math.Max(1, capBytes / (Area * (textures.Is16Bit ? sizeof(ushort) : sizeof(uint))));
+            _wanted = new Tile[_capTiles];
+            _keys = new MapTileKey[_capTiles];
+            _tiles = new Dictionary<MapTileKey, Tile>(_capTiles + MaxReady + MaxWorkers);
+
+            for (int i = 0; i < _workers.Length; i++)
+            {
+                _workers[i] = new Worker(this);
+            }
+        }
+
+        /// <summary>A built tile waits for <see cref="UploadReady"/>.</summary>
+        public bool HasReady
+        {
+            get
+            {
+                lock (_sync)
+                {
+                    return _ready.Count != 0;
+                }
+            }
+        }
+
+        /// <summary>Drops every tile and starts on a facet as a race sees it.</summary>
+        public void Reset(int facet, bool gargoyle) => Replace(_builder.Open(facet, gargoyle));
+
+        public void Dispose()
+        {
+            Replace(null);
+
+            while (_spareTextures.TryPop(out Texture2D texture))
+            {
+                _textures.Release(texture);
+            }
+
+            _textureCount = 0;
+        }
+
+        /// <summary>The level to draw a view at: <paramref name="level"/>, or the first coarser one whose tiles fit under the
+        /// cap together with the coarsest ones, which are drawn underneath. The number of tiles on screen changes while
+        /// panning, so a view that did not fit once stays coarser until its zoom, turn, size or facet changes.</summary>
+        public int FitLevel(in MapView view, int level)
+        {
+            MapView shape = view with { Center = default, Area = new Rectangle(0, 0, view.Area.Width, view.Area.Height) };
+
+            if (shape != _fitView || level != _fitFrom)
+            {
+                _fitView = shape;
+                _fitFrom = _fitLevel = level;
+            }
+
+            while (_fitLevel < CoarsestLevel
+                   && MapTileView.Count(view, _fitLevel) + MapTileView.Count(view, CoarsestLevel) > _capTiles)
+            {
+                _fitLevel++;
+            }
+
+            return _fitLevel;
+        }
+
+        /// <summary>Replaces the list of tiles to have, most wanted first; those past the cap are left out. Tiles that no
+        /// worker started and that are not in it are forgotten. <paramref name="center"/> is the cell a coarse tile is
+        /// filled in from.</summary>
+        public void Request(ReadOnlySpan<MapTileKey> visible, Point center = default)
+        {
+            if (_session == null)
+            {
+                return;
+            }
+
+            visible = visible.Slice(0, Math.Min(visible.Length, _capTiles));
+
+            if (visible.SequenceEqual(_keys.AsSpan(0, _wantedCount)))
+            {
+                if (center != _center)
+                {
+                    lock (_sync)
+                    {
+                        _center = center;
+                    }
+                }
+
+                return;
+            }
+
+            _clock++;
+
+            lock (_sync)
+            {
+                _center = center;
+
+                for (int i = 0; i < _wantedCount; i++)
+                {
+                    _wanted[i].Wanted = false;
+                    _wanted[i].Used = _clock;
+                }
+
+                for (int i = 0; i < visible.Length; i++)
+                {
+                    if (!_tiles.TryGetValue(visible[i], out Tile tile))
+                    {
+                        tile = _spareTiles.TryPop(out Tile spare) ? spare : new Tile();
+                        tile.Key = visible[i];
+                        _tiles.Add(tile.Key, tile);
+                    }
+
+                    tile.Wanted = true;
+                    _wanted[i] = tile;
+                }
+
+                _wantedCount = visible.Length;
+                visible.CopyTo(_keys);
+
+                foreach (KeyValuePair<MapTileKey, Tile> entry in _tiles)
+                {
+                    ForgetIfEmpty(entry.Value);
+                }
+            }
+
+            StartWorkers();
+        }
+
+        /// <summary>Writes up to <paramref name="max"/> built tiles into textures and returns how many it wrote.</summary>
+        public int UploadReady(int max = 2)
+        {
+            int uploaded = 0;
+            bool taken = false;
+
+            while (uploaded < max)
+            {
+                Tile tile;
+                uint[] pixels;
+                bool finished;
+
+                lock (_sync)
+                {
+                    if (!_ready.TryDequeue(out tile))
+                    {
+                        break;
+                    }
+
+                    pixels = tile.Ready;
+                    tile.Ready = null;
+                    finished = tile.Finished;
+                }
+
+                taken = true;
+
+                try
+                {
+                    // half a picture of a tile that went off screen is not worth a texture
+                    if ((tile.Wanted || finished) && Write(tile, pixels))
+                    {
+                        uploaded++;
+                    }
+                }
+                finally
+                {
+                    _pool.Return(pixels);
+                }
+
+                lock (_sync)
+                {
+                    ForgetIfEmpty(tile);
+                }
+            }
+
+            if (taken)
+            {
+                StartWorkers();
+            }
+
+            return uploaded;
+        }
+
+        /// <summary>The tile's texture, if one was uploaded; a coarse tile may still be filling in.</summary>
+        public bool TryGet(in MapTileKey key, out Texture2D texture)
+        {
+            texture = _tiles.TryGetValue(key, out Tile tile) ? tile.Texture : null;
+
+            return texture != null;
+        }
+
+        /// <summary>RGBA8 to RGB565 in place, each channel to the nearest value: the result is the first half of
+        /// <paramref name="pixels"/>.</summary>
+        internal static void ToBgr565(Span<uint> pixels)
+        {
+            Span<ushort> packed = MemoryMarshal.Cast<uint, ushort>(pixels);
+
+            for (int i = 0; i < pixels.Length; i++)
+            {
+                uint pixel = pixels[i];
+                // round(v * 31 / 255) and round(v * 63 / 255) for every byte
+                uint r = ((pixel & 0xFF) * 249 + 1014) >> 11;
+                uint g = (((pixel >> 8) & 0xFF) * 253 + 505) >> 10;
+                uint b = (((pixel >> 16) & 0xFF) * 249 + 1014) >> 11;
+                packed[i] = (ushort) (r << 11 | g << 5 | b);
+            }
+        }
+
+        private void Replace(IMapFacetTiles tiles)
+        {
+            IMapFacetTiles closed;
+
+            lock (_sync)
+            {
+                foreach (KeyValuePair<MapTileKey, Tile> entry in _tiles)
+                {
+                    Tile tile = entry.Value;
+                    tile.Dropped = true;
+
+                    if (tile.Ready != null)
+                    {
+                        _pool.Return(tile.Ready);
+                        tile.Ready = null;
+                    }
+
+                    if (tile.Texture != null)
+                    {
+                        _spareTextures.Push(tile.Texture);
+                        tile.Texture = null;
+                    }
+                }
+
+                _ready.Clear();
+                Array.Clear(_wanted);
+                _wantedCount = 0;
+                closed = Leave(_session);
+                _session = tiles == null ? null : new Session { Tiles = tiles, Users = 1 };
+            }
+
+            _tiles.Clear();
+            closed?.Dispose();
+        }
+
+        /// <summary>Under _sync: one user less; returns what the caller must dispose after the lock.</summary>
+        private static IMapFacetTiles Leave(Session session) => session != null && --session.Users == 0 ? session.Tiles : null;
+
+        /// <summary>Under _sync, game thread: forgets a tile that is not wanted and holds nothing.</summary>
+        private void ForgetIfEmpty(Tile tile)
+        {
+            if (!tile.Wanted && !tile.Busy && tile.Ready == null && tile.Texture == null && _tiles.Remove(tile.Key))
+            {
+                tile.Finished = false;
+                _spareTiles.Push(tile);
+            }
+        }
+
+        private bool Write(Tile tile, uint[] pixels)
+        {
+            Texture2D texture = tile.Texture;
+
+            try
+            {
+                texture ??= TakeTexture();
+
+                if (texture == null)
+                {
+                    return false;
+                }
+
+                _textures.Write(texture, pixels);
+                tile.Texture = texture;
+
+                return true;
+            }
+            catch (Exception ex)
+            {
+                // the map shows what is underneath
+                if (texture != null)
+                {
+                    tile.Texture = null;
+                    _textureCount--;
+                    _textures.Release(texture);
+                }
+
+                if (!_uploadFailed)
+                {
+                    _uploadFailed = true;
+                    Log.Error($"world map: a tile could not be uploaded: {ex}");
+                }
+
+                return false;
+            }
+        }
+
+        /// <summary>A free texture, a new one while the cap allows it, or that of the tile hidden for longest.</summary>
+        private Texture2D TakeTexture()
+        {
+            if (_spareTextures.TryPop(out Texture2D spare))
+            {
+                return spare;
+            }
+
+            if (_textureCount < _capTiles)
+            {
+                Texture2D created = _textures.Create();
+                _textureCount++;
+
+                return created;
+            }
+
+            Tile oldest = null;
+
+            foreach (KeyValuePair<MapTileKey, Tile> entry in _tiles)
+            {
+                Tile tile = entry.Value;
+
+                if (!tile.Wanted && tile.Texture != null && (oldest == null || tile.Used < oldest.Used))
+                {
+                    oldest = tile;
+                }
+            }
+
+            if (oldest == null)
+            {
+                return null;
+            }
+
+            Texture2D texture = oldest.Texture;
+            oldest.Texture = null;
+
+            lock (_sync)
+            {
+                ForgetIfEmpty(oldest);
+            }
+
+            return texture;
+        }
+
+        private void StartWorkers()
+        {
+            foreach (Worker worker in _workers)
+            {
+                lock (_sync)
+                {
+                    if (worker.Running || Next() == null)
+                    {
+                        continue;
+                    }
+
+                    worker.Running = true;
+                }
+
+                _start(worker);
+            }
+        }
+
+        /// <summary>Under _sync: the most wanted tile with work left that no worker is on.</summary>
+        private Tile Next()
+        {
+            for (int i = 0; i < _wantedCount; i++)
+            {
+                Tile tile = _wanted[i];
+
+                // a tile that already waits for its upload replaces its own picture, so it takes no more room
+                if (!tile.Finished && !tile.Busy && (tile.Ready != null || _ready.Count + _busy < MaxReady))
+                {
+                    return tile;
+                }
+            }
+
+            return null;
+        }
+
+        private void Work(Worker worker)
+        {
+            while (true)
+            {
+                Tile tile;
+                MapTileKey key;
+                Session session;
+                Point center;
+                bool wantPicture;
+
+                lock (_sync)
+                {
+                    tile = Next();
+
+                    if (tile == null)
+                    {
+                        worker.Running = false;
+
+                        return;
+                    }
+
+                    tile.Busy = true;
+                    _busy++;
+                    key = tile.Key;
+                    center = _center;
+                    wantPicture = tile.Ready == null;
+                    session = _session;
+                    session.Users++;
+                }
+
+                uint[] pixels = null;
+                MapTileStep step;
+
+                try
+                {
+                    pixels = _pool.Rent(Area);
+                    step = session.Tiles.Build(key, center, wantPicture, pixels.AsSpan(0, Area));
+                }
+                catch (Exception ex)
+                {
+                    Log.Error($"world map: tile {key} could not be built: {ex}");
+                    pixels?.AsSpan(0, Area).Fill(0xFF000000);
+                    step = MapTileStep.Finished;
+                }
+
+                if (step != MapTileStep.None && pixels != null && _textures.Is16Bit)
+                {
+                    ToBgr565(pixels.AsSpan(0, Area));
+                }
+
+                uint[] unused = pixels;
+                IMapFacetTiles closed;
+                bool wake = false;
+
+                lock (_sync)
+                {
+                    tile.Busy = false;
+                    _busy--;
+
+                    if (!tile.Dropped && step != MapTileStep.None)
+                    {
+                        tile.Finished = step == MapTileStep.Finished;
+
+                        if (pixels != null)
+                        {
+                            unused = tile.Ready;
+                            tile.Ready = pixels;
+
+                            if (unused == null)
+                            {
+                                _ready.Enqueue(tile);
+                                wake = _ready.Count == 1;
+                            }
+                        }
+                    }
+
+                    closed = Leave(session);
+                }
+
+                if (unused != null)
+                {
+                    _pool.Return(unused);
+                }
+
+                closed?.Dispose();
+
+                if (wake)
+                {
+                    _wake();
+                }
+            }
+        }
+    }
+}

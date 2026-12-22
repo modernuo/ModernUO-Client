@@ -84,6 +84,21 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
             return projection.ToScreen(x * span, y * span);
         }
 
+        /// <summary>The same place as <see cref="Corner"/>, as the batcher's rotated draw takes it: the tile's pixel
+        /// <paramref name="origin"/> lies at <paramref name="pivot"/>, and the tile is scaled and turned about it. Pivot,
+        /// scale and turn are the same for all tiles of a level, and origins are whole fractions that floats hold exactly, so
+        /// neighbours compute their shared corners from equal numbers and meet without a gap or an overlap.</summary>
+        public static void Place(in MapView view, int level, int x, int y, out Vector2 pivot, out Vector2 origin, out float scale)
+        {
+            Projection projection = new Projection(view);
+            int span = Span(level);
+            float cellsPerPixel = span / (float) TilePixels;
+
+            pivot = projection.Pivot;
+            origin = new Vector2((projection.Middle.X - x * span) / cellsPerPixel, (projection.Middle.Y - y * span) / cellsPerPixel);
+            scale = projection.Scale * cellsPerPixel;
+        }
+
         /// <summary>Cells a tile covers a side.</summary>
         private static int Span(int level) => level < 0 ? TilePixels >> -level : TilePixels << level;
 
@@ -179,8 +194,9 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
         /// an odd source square puts the centre cell half a cell off the middle.</summary>
         private readonly struct Projection
         {
-            private readonly Vector2 _pivot;
-            private readonly float _scale, _sine, _cosine;
+            public readonly Vector2 Pivot;
+            public readonly float Scale;
+            private readonly float _sine, _cosine;
 
             /// <summary>The cell at the middle of the map's rectangle.</summary>
             public readonly Vector2 Middle;
@@ -193,8 +209,8 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
                 int cells = (int) (size / view.Zoom);
                 float shift = cells * 0.5f - (cells >> 1);
 
-                _pivot = new Vector2(view.Area.X + (width >> 1), view.Area.Y + (height >> 1));
-                _scale = size / (float) cells;
+                Pivot = new Vector2(view.Area.X + (width >> 1), view.Area.Y + (height >> 1));
+                Scale = size / (float) cells;
                 _sine = view.Rotated ? _sin : 0f;
                 _cosine = view.Rotated ? _cos : 1f;
                 Middle = new Vector2(view.Center.X + shift, view.Center.Y + shift);
@@ -202,18 +218,18 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
 
             public Vector2 ToScreen(int cellX, int cellY)
             {
-                float x = (cellX - Middle.X) * _scale;
-                float y = (cellY - Middle.Y) * _scale;
+                float x = (cellX - Middle.X) * Scale;
+                float y = (cellY - Middle.Y) * Scale;
 
-                return new Vector2(_pivot.X + _cosine * x - _sine * y, _pivot.Y + _sine * x + _cosine * y);
+                return new Vector2(Pivot.X + _cosine * x - _sine * y, Pivot.Y + _sine * x + _cosine * y);
             }
 
             public Vector2 ToCell(float screenX, float screenY)
             {
-                float x = screenX - _pivot.X;
-                float y = screenY - _pivot.Y;
+                float x = screenX - Pivot.X;
+                float y = screenY - Pivot.Y;
 
-                return new Vector2(Middle.X + (_cosine * x + _sine * y) / _scale, Middle.Y + (_cosine * y - _sine * x) / _scale);
+                return new Vector2(Middle.X + (_cosine * x + _sine * y) / Scale, Middle.Y + (_cosine * y - _sine * x) / Scale);
             }
         }
     }

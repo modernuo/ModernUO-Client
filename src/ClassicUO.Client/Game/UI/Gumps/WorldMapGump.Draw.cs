@@ -250,7 +250,27 @@ namespace ClassicUO.Game.UI.Gumps
                 layerDepth
             );
 
-            if (_mapLoading == 1)
+            if (_tiles != null)
+            {
+                if (batcher.ClipBegin(gX, gY, gWidth, gHeight))
+                {
+                    DrawTiles(batcher, new Rectangle(gX, gY, gWidth, gHeight), hueVector, layerDepth);
+
+                    DrawAll
+                    (
+                        batcher,
+                        new Rectangle(centerX - size_zoom_half, centerY - size_zoom_half, size_zoom, size_zoom),
+                        gX,
+                        gY,
+                        halfWidth,
+                        halfHeight,
+                        layerDepth
+                    );
+
+                    batcher.ClipEnd();
+                }
+            }
+            else if (_mapLoading == 1)
             {
                 if (batcher.ClipBegin(gX, gY, gWidth, gHeight))
                 {
