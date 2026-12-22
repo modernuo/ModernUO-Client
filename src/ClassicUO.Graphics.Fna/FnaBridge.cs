@@ -17,7 +17,7 @@ namespace ClassicUO.Graphics.Fna
         /// A target the client still makes with FNA, as a texture to draw. The same object for the life of the target (it is
         /// kept in the target's Tag), because runs and recorded passes compare textures by reference.
         /// </summary>
-        public static GfxTexture Wrap(Texture2D target) =>
+        public static GfxTexture Wrap(RenderTarget2D target) =>
             target == null ? null : (GfxTexture)(target.Tag ??= new FnaTexture(target));
     }
 }

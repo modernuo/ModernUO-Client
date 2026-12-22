@@ -45,7 +45,7 @@ namespace ClassicUO.Game.Scenes
         private SpriteInstance[] _dynamic = new SpriteInstance[4096];
         private int _dynamicCount;
         private float[] _landAnchors;
-        internal Texture2D LandSurfaceTarget;
+        internal RenderTarget2D LandSurfaceTarget;
         internal string LandClipHostReason;
         private GameObject _object;
         // clip-2: depth_model at BeginFrame; captured multis and statics carry the shape bits only then
@@ -338,7 +338,7 @@ namespace ClassicUO.Game.Scenes
 
         internal bool LandFrameConfigured { get; private set; }
 
-        internal void SetLandFrame(bool requested, Texture2D landSurface, string hostReason)
+        internal void SetLandFrame(bool requested, RenderTarget2D landSurface, string hostReason)
         {
             if (LandFrameConfigured != requested) LandFrameConfigured = requested;
             if (landSurface != null)

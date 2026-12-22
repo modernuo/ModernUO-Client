@@ -55,6 +55,27 @@ namespace ClassicUO.UnitTests.Graphics
             Assert.Equal(Budget.OrderBy(p => p.Key, StringComparer.Ordinal), found.OrderBy(p => p.Key, StringComparer.Ordinal));
         }
 
+        // our textures come from GfxDevice; the client's FNA types that are left are render targets
+        [Fact]
+        public void Only_The_Fna_Project_Makes_Textures_Of_Fna()
+        {
+            string src = Source();
+            var made = new List<string>();
+
+            foreach (string project in new[] { "ClassicUO.Client", "ClassicUO.Renderer" })
+            {
+                foreach (string file in Directory.EnumerateFiles(Path.Combine(src, project), "*.cs", SearchOption.AllDirectories))
+                {
+                    if (Regex.IsMatch(File.ReadAllText(file), @"\bnew\s+([\w.]+\.)?Texture2D\s*\(|\bTexture2D\s*\.\s*FromStream\b"))
+                    {
+                        made.Add(Path.GetRelativePath(src, file));
+                    }
+                }
+            }
+
+            Assert.Empty(made);
+        }
+
         private static string Source()
         {
             for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir != null; dir = dir.Parent)

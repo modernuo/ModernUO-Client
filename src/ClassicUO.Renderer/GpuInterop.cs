@@ -135,8 +135,8 @@ namespace ClassicUO.Renderer
             return props == 0 ? null : Marshal.PtrToStringUTF8(SDL_GetStringProperty(props, "SDL.gpu.device.name", IntPtr.Zero));
         }
 
-        /// <summary>The SDL_GPUTexture* behind a Texture2D or RenderTarget2D. Re-fetch it every frame: render targets are recreated on resize.</summary>
-        public static IntPtr GetTexture(Texture texture)
+        /// <summary>The SDL_GPUTexture* behind a render target. Re-fetch it every frame: render targets are recreated on resize.</summary>
+        public static IntPtr GetTexture(RenderTarget2D texture)
         {
             if (texture == null || texture.IsDisposed)
             {
