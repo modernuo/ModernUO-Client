@@ -16,7 +16,7 @@ namespace ClassicUO.Game.UI.Gumps
         internal static int ZoomIndexOf(float zoom) => Array.IndexOf(_zooms, zoom);
 
         internal string DriverView => FormattableString.Invariant(
-            $"tiles {(_tiles != null ? "on" : "off")}, facet {_map.Index}, {Width}x{Height}, zoom {Zoom}, flip {(_flipMap ? "on" : "off")}, center {_center.X},{_center.Y}");
+            $"tiles {(_tiles != null ? "on" : "off")}, facet {_map.Index}, {Width}x{Height}, zoom {Zoom}, flip {(_flipMap ? "on" : "off")}, names {_nameStyle}, center {_center.X},{_center.Y}");
 
         /// <summary>The race the tiles are built for; the whole-facet image does not tell.</summary>
         internal string DriverGargoyle => _tiles == null ? "unknown" : _tiles.Gargoyle ? "yes" : "no";
@@ -33,6 +33,8 @@ namespace ClassicUO.Game.UI.Gumps
         internal void DriverZoom(int index) => _zoomIndex = index;
 
         internal void DriverFlip(bool on) => _flipMap = on;
+
+        internal void DriverNameStyle(MapNameStyle style) => SetNameStyle(style);
 
         internal void DriverCenter(int x, int y)
         {

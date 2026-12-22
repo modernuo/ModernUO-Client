@@ -1259,6 +1259,21 @@ Min. Skill: {1}</value>
   <data name="NamesHealthbars" xml:space="preserve">
     <value>Names &amp; Healthbars</value>
   </data>
+  <data name="MapNameStyle" xml:space="preserve">
+    <value>Name style</value>
+  </data>
+  <data name="MapNameStylePlate" xml:space="preserve">
+    <value>Dark plate</value>
+  </data>
+  <data name="MapNameStyleOutline" xml:space="preserve">
+    <value>Outline</value>
+  </data>
+  <data name="MapNameStylePlateAndOutline" xml:space="preserve">
+    <value>Plate and outline</value>
+  </data>
+  <data name="MapNameStyleClassic" xml:space="preserve">
+    <value>Classic</value>
+  </data>
   <data name="WorldMapLoaded" xml:space="preserve">
     <value>WorldMap loaded!</value>
   </data>

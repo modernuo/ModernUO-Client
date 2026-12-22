@@ -314,6 +314,8 @@ namespace ClassicUO.Configuration
         public bool WorldMapShowPlayerBar { get; set; } = true;
         public bool WorldMapShowGroupName { get; set; } = true;
         public bool WorldMapShowGroupBar { get; set; } = true;
+        // MapNameStyle; any other number counts as Plate
+        public int WorldMapNameStyle { get; set; }
         public bool WorldMapShowMarkers { get; set; } = true;
         public bool WorldMapShowMarkersNames { get; set; } = true;
         public bool WorldMapShowMarkerIcons { get; set; } = true;

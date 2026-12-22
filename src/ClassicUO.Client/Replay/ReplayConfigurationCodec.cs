@@ -303,6 +303,7 @@ internal static class ReplayConfigurationCodec
         bytes.Value("WorldMapShowPlayerBar"); bytes.Value(p.WorldMapShowPlayerBar);
         bytes.Value("WorldMapShowGroupName"); bytes.Value(p.WorldMapShowGroupName);
         bytes.Value("WorldMapShowGroupBar"); bytes.Value(p.WorldMapShowGroupBar);
+        bytes.Value("WorldMapNameStyle"); bytes.Value(p.WorldMapNameStyle);
         bytes.Value("WorldMapShowMarkers"); bytes.Value(p.WorldMapShowMarkers);
         bytes.Value("WorldMapShowMarkersNames"); bytes.Value(p.WorldMapShowMarkersNames);
         bytes.Value("WorldMapShowMarkerIcons"); bytes.Value(p.WorldMapShowMarkerIcons);

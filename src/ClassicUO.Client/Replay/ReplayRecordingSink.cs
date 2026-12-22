@@ -241,7 +241,7 @@ internal sealed class ReplayRecordingSink : IDisposable
         "CounterBarHighlightAmount" or "CounterBarCellSize" or "ShowSkillsChangedDeltaValue" or
         "TerrainShadowsLevel" or "AuraUnderFeetType" or "GridLootType" or
         "WorldMapWidth" or "WorldMapHeight" or "WorldMapFont" or
-        "WorldMapZoomIndex" => MetadataShape.Integer,
+        "WorldMapZoomIndex" or "WorldMapNameStyle" => MetadataShape.Integer,
         "ChatFont" or "TooltipFont" or "LightLevel" or
         "ContainersScale" => MetadataShape.Byte,
         "SpeechHue" or "WhisperHue" or "EmoteHue" or

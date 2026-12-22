@@ -32,6 +32,10 @@ public class EcsSessionDriverMapTests
             Parse("center 4000 1629").Should().Be(new Command(Verb.Center, 4000, 1629));
             Parse("flip on").Should().Be(new Command(Verb.Flip, 1));
             Parse("flip off").Should().Be(new Command(Verb.Flip));
+            Parse("style plate").Should().Be(new Command(Verb.Style, (int) MapNameStyle.Plate));
+            Parse("style outline").Should().Be(new Command(Verb.Style, (int) MapNameStyle.Outline));
+            Parse("style both").Should().Be(new Command(Verb.Style, (int) MapNameStyle.PlateAndOutline));
+            Parse("style classic").Should().Be(new Command(Verb.Style, (int) MapNameStyle.Classic));
             Parse("facet 4").Should().Be(new Command(Verb.Facet, 4));
             Parse("drag -1200 0 120").Should().Be(new Command(Verb.Drag, -1200, 0, 120));
             Parse("wait").Should().Be(new Command(Verb.Wait, Seconds: 60));
@@ -54,6 +58,9 @@ public class EcsSessionDriverMapTests
     [InlineData("center a 2")]
     [InlineData("flip")]
     [InlineData("flip 1")]
+    [InlineData("style")]
+    [InlineData("style 1")]
+    [InlineData("style other")]
     [InlineData("facet -1")]
     [InlineData("drag 10 10")]
     [InlineData("drag 10 10 0")]

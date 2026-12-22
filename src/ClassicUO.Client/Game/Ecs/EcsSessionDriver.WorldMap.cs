@@ -18,6 +18,7 @@ namespace ClassicUO.Game
     //   map zoom <z>                  one of the gump's zoom levels
     //   map center <x> <y>            free view: no longer follows the player
     //   map flip on|off               the 45 degree turn
+    //   map style plate|outline|both|classic   how names, health bars and markers are drawn
     //   map facet <n>                 another facet, in free view
     //   map drag <dx> <dy> <frames>   moves the centre by that many cells, evenly over that many drawn frames, as the mouse would
     //   map wait [seconds]            goes on when every wanted tile (or the whole-facet image) is uploaded, or after the
@@ -31,12 +32,13 @@ namespace ClassicUO.Game
             Zoom,
             Center,
             Flip,
+            Style,
             Facet,
             Drag,
             Wait
         }
 
-        /// <summary><see cref="X"/> also holds the zoom table's index, the facet, and 1 for flip on.</summary>
+        /// <summary><see cref="X"/> also holds the zoom table's index, the facet, the MapNameStyle, and 1 for flip on.</summary>
         internal readonly record struct MapCommand(MapVerb Verb, int X = 0, int Y = 0, int Frames = 0, double Seconds = 0);
 
         private const double MapWaitSeconds = 60;
@@ -75,6 +77,9 @@ namespace ClassicUO.Game
                 case "flip" when args.Length == 2 && args[1] is "on" or "off":
                     command = new MapCommand(MapVerb.Flip, args[1] == "on" ? 1 : 0);
                     return true;
+                case "style" when args.Length == 2 && NameStyleOf(args[1]) is { } style:
+                    command = new MapCommand(MapVerb.Style, (int) style);
+                    return true;
                 case "facet" when args.Length == 2 && Int(args[1], out int facet) && facet >= 0:
                     command = new MapCommand(MapVerb.Facet, facet);
                     return true;
@@ -91,6 +96,15 @@ namespace ClassicUO.Game
                 default:
                     return false;
             }
+
+            static MapNameStyle? NameStyleOf(string text) => text switch
+            {
+                "plate" => MapNameStyle.Plate,
+                "outline" => MapNameStyle.Outline,
+                "both" => MapNameStyle.PlateAndOutline,
+                "classic" => MapNameStyle.Classic,
+                _ => null
+            };
 
             static bool Int(string text, out int value) =>
                 int.TryParse(text, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out value);
@@ -111,7 +125,7 @@ namespace ClassicUO.Game
 
             if (!TryParseMap(args, out MapCommand map))
             {
-                const string message = "DRIVER_MAP_INVALID: expected map size <w> <h> | zoom <one of the map's levels> | center <x> <y> | flip on|off | facet <n> | drag <dx> <dy> <frames> | wait [seconds]";
+                const string message = "DRIVER_MAP_INVALID: expected map size <w> <h> | zoom <one of the map's levels> | center <x> <y> | flip on|off | style plate|outline|both|classic | facet <n> | drag <dx> <dy> <frames> | wait [seconds]";
                 Log.Error(message);
 
                 throw new ArgumentException(message);
@@ -156,6 +170,9 @@ namespace ClassicUO.Game
                     break;
                 case MapVerb.Flip:
                     gump.DriverFlip(map.X != 0);
+                    break;
+                case MapVerb.Style:
+                    gump.DriverNameStyle((MapNameStyle) map.X);
                     break;
                 case MapVerb.Facet when !gump.DriverFacet(map.X):
                     Log.Error($"[ECS] driver: map: no facet {map.X}");

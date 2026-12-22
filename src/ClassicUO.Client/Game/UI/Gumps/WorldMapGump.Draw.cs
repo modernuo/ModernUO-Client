@@ -437,6 +437,11 @@ namespace ClassicUO.Game.UI.Gumps
                 );
             }
 
+            // A character can be both a mobile and a group member. Classic draws it twice, as it always did; two dark plates on
+            // top of each other would be darker than one, so the other styles leave it to the later loop.
+            bool once = _nameStyle != MapNameStyle.Classic;
+            bool playerInParty = false;
+
             if (_showMobiles)
             {
                 foreach (Mobile mob in World.Mobiles.Values)
@@ -474,7 +479,7 @@ namespace ClassicUO.Game.UI.Gumps
                                     wme.Name = mob.Name;
                                 }
                             }
-                            else
+                            else if (!once || !_showPartyMembers || !World.Party.Contains(mob.Serial))
                             {
                                 DrawMobile
                                 (
@@ -497,7 +502,7 @@ namespace ClassicUO.Game.UI.Gumps
                         {
                             WMapEntity wme = World.WMapManager.GetEntity(mob.Serial);
 
-                            if (wme != null && wme.IsGuild)
+                            if (wme != null && wme.IsGuild && (!once || World.Party.Contains(mob.Serial)))
                             {
                                 DrawWMEntity
                                 (
@@ -556,6 +561,13 @@ namespace ClassicUO.Game.UI.Gumps
                                 }
                             }
 
+                            if (once && mob == World.Player)
+                            {
+                                playerInParty = true;
+
+                                continue;
+                            }
+
                             DrawMobile
                             (
                                 batcher,
@@ -606,10 +618,9 @@ namespace ClassicUO.Game.UI.Gumps
                 Zoom,
                 Color.White,
                 layerDepth,
-                _showPlayerName,
-                false,
-                _showPlayerBar
-                
+                _showPlayerName || playerInParty && _showGroupName,
+                playerInParty && !_showPlayerName,
+                _showPlayerBar || playerInParty && _showGroupBar
             );
 
             if (ShouldDrawGrid())
@@ -680,15 +691,49 @@ namespace ClassicUO.Game.UI.Gumps
             bool drawHpBar = false
         )
         {
-            Vector3 hueVector = ShaderHueTranslator.GetHueVector(0);
+            bool named = drawName && !string.IsNullOrEmpty(mobile.Name);
 
-            int sx = mobile.X - _center.X;
-            int sy = mobile.Y - _center.Y;
+            DrawLabel
+            (
+                batcher,
+                mobile.X,
+                mobile.Y,
+                x,
+                y,
+                width,
+                height,
+                zoom,
+                layerDepth,
+                new MapLabel
+                (
+                    color,
+                    mobile == World.Player,
+                    named ? mobile.Name : null,
+                    !named ? (ushort) 0 : isparty ? (ushort) 0x0034 : Notoriety.GetHue(mobile.NotorietyFlag),
+                    drawHpBar,
+                    drawHpBar ? WorldMapLabels.HitsPercent(mobile.Hits, mobile.HitsMax) : 0
+                )
+            );
+        }
 
+        private void DrawLabel
+        (
+            UltimaBatcher2D batcher,
+            int worldX,
+            int worldY,
+            int x,
+            int y,
+            int width,
+            int height,
+            float zoom,
+            float layerDepth,
+            in MapLabel label
+        )
+        {
             Point rot = RotatePoint
             (
-                sx,
-                sy,
+                worldX - _center.X,
+                worldY - _center.Y,
                 zoom,
                 1,
                 _flipMap ? 45f : 0f
@@ -707,118 +752,37 @@ namespace ClassicUO.Game.UI.Gumps
             rot.X += x + width;
             rot.Y += y + height;
 
-            const int DOT_SIZE = 4;
-            const int DOT_SIZE_HALF = DOT_SIZE >> 1;
+            var window = new Rectangle(x, y, Width - 8, Height - 8);
+            var canvas = new LabelCanvas(batcher, layerDepth, _nameStyle == MapNameStyle.Classic ? null : WorldMapLabelSheet.GetTexture(batcher.GraphicsDevice));
 
-            if (rot.X < x)
+            WorldMapLabels.Draw(ref canvas, _nameStyle, WorldMapLabels.ClampAnchor(rot, window), window, in label, _nameSizes);
+        }
+
+        private readonly struct LabelCanvas : IMapLabelCanvas
+        {
+            private readonly UltimaBatcher2D _batcher;
+            private readonly float _layerDepth;
+            private readonly Texture2D _sheet;
+
+            public LabelCanvas(UltimaBatcher2D batcher, float layerDepth, Texture2D sheet)
             {
-                rot.X = x;
+                _batcher = batcher;
+                _layerDepth = layerDepth;
+                _sheet = sheet;
             }
 
-            if (rot.X > x + Width - 8 - DOT_SIZE)
-            {
-                rot.X = x + Width - 8 - DOT_SIZE;
-            }
+            private static SpriteFont Font(MapLabelFont font) => font == MapLabelFont.Bold ? Fonts.Bold : Fonts.Regular;
 
-            if (rot.Y < y)
-            {
-                rot.Y = y;
-            }
+            public Vector2 Measure(MapLabelFont font, string text) => Font(font).MeasureString(text);
 
-            if (rot.Y > y + Height - 8 - DOT_SIZE)
-            {
-                rot.Y = y + Height - 8 - DOT_SIZE;
-            }
+            public void Fill(Color color, Rectangle dest) =>
+                _batcher.Draw(SolidColorTextureCache.GetTexture(color), dest, ShaderHueTranslator.GetHueVector(0), _layerDepth);
 
-            batcher.Draw
-            (
-                SolidColorTextureCache.GetTexture(color),
-                new Rectangle
-                (
-                    rot.X - DOT_SIZE_HALF,
-                    rot.Y - DOT_SIZE_HALF,
-                    DOT_SIZE,
-                    DOT_SIZE
-                ),
-                hueVector,
-                layerDepth
-            );
+            public void Sprite(Rectangle source, Rectangle dest, float alpha) =>
+                _batcher.Draw(_sheet, dest, source, ShaderHueTranslator.GetHueVector(0, false, alpha), _layerDepth);
 
-            if (drawName && !string.IsNullOrEmpty(mobile.Name))
-            {
-                Vector2 size = Fonts.Regular.MeasureString(mobile.Name);
-
-                if (rot.X + size.X / 2 > x + Width - 8)
-                {
-                    rot.X = x + Width - 8 - (int) (size.X / 2);
-                }
-                else if (rot.X - size.X / 2 < x)
-                {
-                    rot.X = x + (int) (size.X / 2);
-                }
-
-                if (rot.Y + size.Y > y + Height)
-                {
-                    rot.Y = y + Height - (int) size.Y;
-                }
-                else if (rot.Y - size.Y < y)
-                {
-                    rot.Y = y + (int) size.Y;
-                }
-
-                int xx = (int) (rot.X - size.X / 2);
-                int yy = (int) (rot.Y - size.Y);
-
-                hueVector.X = 0;
-                hueVector.Y = 1;
-
-                batcher.DrawString
-                (
-                    Fonts.Regular,
-                    mobile.Name,
-                    xx + 1,
-                    yy + 1,
-                    hueVector,
-                    layerDepth
-                );
-
-                hueVector.X = isparty ? 0x0034 : Notoriety.GetHue(mobile.NotorietyFlag);
-                hueVector.Y = 1;
-                hueVector.Z = 1;
-
-                batcher.DrawString
-                (
-                    Fonts.Regular,
-                    mobile.Name,
-                    xx,
-                    yy,
-                    hueVector,
-                    layerDepth
-                );
-            }
-
-            if (drawHpBar)
-            {
-                int ww = mobile.HitsMax;
-
-                if (ww > 0)
-                {
-                    ww = mobile.Hits * 100 / ww;
-
-                    if (ww > 100)
-                    {
-                        ww = 100;
-                    }
-                    else if (ww < 1)
-                    {
-                        ww = 0;
-                    }
-                }
-
-                rot.Y += DOT_SIZE + 1;
-
-                DrawHpBar(batcher, rot.X, rot.Y, ww, layerDepth);
-            }
+            public void Text(MapLabelFont font, string text, int x, int y, Vector3 hue) =>
+                _batcher.DrawString(Font(font), text, x, y, hue, _layerDepth);
         }
 
         private bool DrawMarker
@@ -1191,8 +1155,6 @@ namespace ClassicUO.Game.UI.Gumps
             float layerDepth
         )
         {
-            Vector3 hueVector = ShaderHueTranslator.GetHueVector(0);
-
             ushort uohue;
             Color color;
 
@@ -1213,196 +1175,26 @@ namespace ClassicUO.Game.UI.Gumps
                 color = Color.DarkGray;
             }
 
-            int sx = entity.X - _center.X;
-            int sy = entity.Y - _center.Y;
-
-            Point rot = RotatePoint
+            DrawLabel
             (
-                sx,
-                sy,
+                batcher,
+                entity.X,
+                entity.Y,
+                x,
+                y,
+                width,
+                height,
                 zoom,
-                1,
-                _flipMap ? 45f : 0f
-            );
-
-            AdjustPosition
-            (
-                rot.X,
-                rot.Y,
-                width - 4,
-                height - 4,
-                out rot.X,
-                out rot.Y
-            );
-
-            rot.X += x + width;
-            rot.Y += y + height;
-
-            const int DOT_SIZE = 4;
-            const int DOT_SIZE_HALF = DOT_SIZE >> 1;
-
-            if (rot.X < x)
-            {
-                rot.X = x;
-            }
-
-            if (rot.X > x + Width - 8 - DOT_SIZE)
-            {
-                rot.X = x + Width - 8 - DOT_SIZE;
-            }
-
-            if (rot.Y < y)
-            {
-                rot.Y = y;
-            }
-
-            if (rot.Y > y + Height - 8 - DOT_SIZE)
-            {
-                rot.Y = y + Height - 8 - DOT_SIZE;
-            }
-
-            batcher.Draw
-            (
-                SolidColorTextureCache.GetTexture(color),
-                new Rectangle
+                layerDepth,
+                new MapLabel
                 (
-                    rot.X - DOT_SIZE_HALF,
-                    rot.Y - DOT_SIZE_HALF,
-                    DOT_SIZE,
-                    DOT_SIZE
-                ),
-                hueVector,
-                layerDepth
-            );
-
-            if (_showGroupName)
-            {
-                string name = entity.Name ?? ResGumps.OutOfRange;
-                Vector2 size = Fonts.Regular.MeasureString(entity.Name ?? name);
-
-                if (rot.X + size.X / 2 > x + Width - 8)
-                {
-                    rot.X = x + Width - 8 - (int) (size.X / 2);
-                }
-                else if (rot.X - size.X / 2 < x)
-                {
-                    rot.X = x + (int) (size.X / 2);
-                }
-
-                if (rot.Y + size.Y > y + Height)
-                {
-                    rot.Y = y + Height - (int) size.Y;
-                }
-                else if (rot.Y - size.Y < y)
-                {
-                    rot.Y = y + (int) size.Y;
-                }
-
-                int xx = (int) (rot.X - size.X / 2);
-                int yy = (int) (rot.Y - size.Y);
-
-                hueVector.X = 0;
-                hueVector.Y = 1;
-
-                batcher.DrawString
-                (
-                    Fonts.Regular,
-                    name,
-                    xx + 1,
-                    yy + 1,
-                    hueVector,
-                    layerDepth
-                );
-
-                hueVector = new Vector3(uohue, 1f, 1f);
-
-                batcher.DrawString
-                (
-                    Fonts.Regular,
-                    name,
-                    xx,
-                    yy,
-                    hueVector,
-                    layerDepth
-                );
-            }
-
-            if (_showGroupBar)
-            {
-                rot.Y += DOT_SIZE + 1;
-                DrawHpBar(batcher, rot.X, rot.Y, entity.HP, layerDepth);
-            }
-        }
-
-        private void DrawHpBar(UltimaBatcher2D batcher, int x, int y, int hp, float layerDepth)
-        {
-            Vector3 hueVector = ShaderHueTranslator.GetHueVector(0);
-
-            const int BAR_MAX_WIDTH = 25;
-            const int BAR_MAX_WIDTH_HALF = BAR_MAX_WIDTH / 2;
-
-            const int BAR_MAX_HEIGHT = 3;
-            const int BAR_MAX_HEIGHT_HALF = BAR_MAX_HEIGHT / 2;
-
-
-            batcher.Draw
-            (
-                SolidColorTextureCache.GetTexture(Color.Black),
-                new Rectangle
-                (
-                    x - BAR_MAX_WIDTH_HALF - 1,
-                    y - BAR_MAX_HEIGHT_HALF - 1,
-                    BAR_MAX_WIDTH + 2,
-                    BAR_MAX_HEIGHT + 2
-                ),
-                hueVector,
-                layerDepth
-            );
-
-            batcher.Draw
-            (
-                SolidColorTextureCache.GetTexture(Color.Red),
-                new Rectangle
-                (
-                    x - BAR_MAX_WIDTH_HALF,
-                    y - BAR_MAX_HEIGHT_HALF,
-                    BAR_MAX_WIDTH,
-                    BAR_MAX_HEIGHT
-                ),
-                hueVector,
-                layerDepth
-            );
-
-            int max = 100;
-            int current = hp;
-
-            if (max > 0)
-            {
-                max = current * 100 / max;
-
-                if (max > 100)
-                {
-                    max = 100;
-                }
-
-                if (max > 1)
-                {
-                    max = BAR_MAX_WIDTH * max / 100;
-                }
-            }
-
-            batcher.Draw
-            (
-                SolidColorTextureCache.GetTexture(Color.CornflowerBlue),
-                new Rectangle
-                (
-                    x - BAR_MAX_WIDTH_HALF,
-                    y - BAR_MAX_HEIGHT_HALF,
-                    max,
-                    BAR_MAX_HEIGHT
-                ),
-                hueVector,
-                layerDepth
+                    color,
+                    false,
+                    _showGroupName ? entity.Name ?? ResGumps.OutOfRange : null,
+                    uohue,
+                    _showGroupBar,
+                    entity.HP
+                )
             );
         }
     }
