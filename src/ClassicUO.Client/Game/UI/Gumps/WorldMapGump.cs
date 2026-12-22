@@ -444,7 +444,7 @@ namespace ClassicUO.Game.UI.Gumps
             // the old facet's image is wrong for the new one; Update uploads the new image when the task posts it
             _mapTexture.Release();
 
-            if (TilesEnabled)
+            if (TilesEnabled && MapTileBuilder.CanBuild(Client.Game.UO.FileManager.Maps, index))
             {
                 ShowTiles(index);
 

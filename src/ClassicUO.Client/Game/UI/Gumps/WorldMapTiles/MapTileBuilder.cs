@@ -60,6 +60,20 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
 
         public IMapFacetTiles Open(int facet, bool gargoyle) => new MapFacetTiles(_regions, _palette, _pool, _ground, facet, gargoyle);
 
+        /// <summary>Tiles are made of whole regions of 64 blocks a side, which is what the converter writes. Logs when a facet
+        /// has others: it needs the whole-facet image.</summary>
+        internal static bool CanBuild(MapLoader maps, int facet)
+        {
+            if (maps.RegionBlocks(facet) == PackConst.RegionBlocks)
+            {
+                return true;
+            }
+
+            Log.Warn($"world map: map {facet} has regions of {maps.RegionBlocks(facet)} blocks, tiles need {PackConst.RegionBlocks}; it shows as one image");
+
+            return false;
+        }
+
         /// <summary>The colours and draw flags of the loaded pack.</summary>
         public static MapPalette PaletteOf(UOFileManager files)
         {
@@ -152,7 +166,7 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
         }
 
 #if CUO_DEVTOOLS
-        /// <summary>The averages and edge heights it keeps, and the ground textures' thumbnails.</summary>
+        /// <summary>The averages and edge heights it keeps, the ground textures' thumbnails and their reader's chunks.</summary>
         internal long HeldBytes
         {
             get

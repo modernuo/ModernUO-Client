@@ -507,6 +507,38 @@ namespace ClassicUO.UnitTests.Game.WorldMapTiles
         }
     }
 
+    [Collection("CachePool")] // reads the global log
+    public class MapTileFacetTests
+    {
+        [Fact]
+        public void A_Facet_With_Other_Regions_Is_Refused_With_One_Log_Line()
+        {
+            string root = Path.Combine(Path.GetTempPath(), "cuo-map-tiles", Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(root);
+
+            try
+            {
+                using var pack = PackAssets.OpenForTests(root);
+                pack.Manifest.Facets.Add(new FacetInfo { Index = 0, Width = 1024, Height = 1024, BlocksX = 128, BlocksY = 128 });
+                pack.Manifest.Facets.Add(new FacetInfo { Index = 2, Width = 1024, Height = 1024, BlocksX = 128, BlocksY = 128, RegionBlocks = 32 });
+                var files = new UOFileManager(ClientVersion.CV_70130, root, pack);
+                files.Maps.Load();
+                bool usual = false, other = true;
+
+                MapTileStoreTests.Logged(() => usual = MapTileBuilder.CanBuild(files.Maps, 0)).Should().NotContain("world map");
+                string log = MapTileStoreTests.Logged(() => other = MapTileBuilder.CanBuild(files.Maps, 2));
+
+                usual.Should().BeTrue();
+                other.Should().BeFalse();
+                log.Split('\n').Count(l => l.Contains("world map: map 2")).Should().Be(1);
+            }
+            finally
+            {
+                Directory.Delete(root, true);
+            }
+        }
+    }
+
     // Tiles through the real builder from a real pack, against today's image. Pack: see TileDrawOracleTests.
     public class MapTilePackTests
     {
@@ -574,6 +606,18 @@ namespace ClassicUO.UnitTests.Game.WorldMapTiles
             }
 
             regions.Out.Should().Be(0);
+        }
+
+        [TileDataPackFact]
+        public void Colour_Tables_Are_Built_Once_For_The_Loaded_Files()
+        {
+            using var pack = PackAssets.Open(TileDrawOracleTests.PackDir());
+            UOFileManager files = Load(pack);
+            MapPalette first = WorldMapGump.PaletteOf(files);
+
+            WorldMapGump.PaletteOf(files).StaticFlags.Should().BeSameAs(first.StaticFlags);
+            WorldMapGump.PaletteOf(files).LandFlags.Should().BeSameAs(first.LandFlags);
+            WorldMapGump.PaletteOf(Load(pack)).StaticFlags.Should().NotBeSameAs(first.StaticFlags);
         }
 
         [TileDataPackFact]
@@ -789,7 +833,7 @@ namespace ClassicUO.UnitTests.Game.WorldMapTiles
             throw new InvalidOperationException($"{key} never finished");
         }
 
-        private static UOFileManager Load(PackAssets pack)
+        internal static UOFileManager Load(PackAssets pack)
         {
             ClientVersionHelper.IsClientVersionValid(pack.Manifest.SourceClientVersion, out var version).Should().BeTrue();
             var files = new UOFileManager(version, Path.GetTempPath(), pack);

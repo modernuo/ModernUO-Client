@@ -9,6 +9,7 @@ using ClassicUO.Loop;
 using ClassicUO.Renderer;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
+using Uo.Pack.WorldMap;
 
 namespace ClassicUO.Game.UI.Gumps
 {
@@ -49,24 +50,22 @@ namespace ClassicUO.Game.UI.Gumps
         /// next one needs a draw, and a minimised window has none.</summary>
         private bool TileReady => _tiles != null && _tiles.Waiting(AssetWake.Draws, GpuSuspend.Active);
 
-        // the averaged land textures, for the process: made as tiles need them, by whichever map
+        // for the process, built when a map first shows tiles: the colour tables, and the averaged land textures, which are
+        // made as tiles need them, by whichever map. Game thread only.
+        private static UOFileManager _tileFiles;
+        private static MapPalette _palette;
         private static MapGround _ground;
-        private static UOFileManager _groundFiles;
 
-        private static MapGround GroundOf(UOFileManager files)
+        internal static MapPalette PaletteOf(UOFileManager files)
         {
-            if (!GroundTexturesEnabled)
+            if (_tileFiles != files)
             {
-                return null;
+                _palette = MapTileBuilder.PaletteOf(files);
+                _ground = null;
+                _tileFiles = files;
             }
 
-            if (_groundFiles != files)
-            {
-                _ground = MapGround.Of(files, new GroundThumbnails(new PackGroundTextures(files)));
-                _groundFiles = files;
-            }
-
-            return _ground;
+            return _palette;
         }
 
         private void ShowTiles(int index)
@@ -79,13 +78,14 @@ namespace ClassicUO.Game.UI.Gumps
 
             if (_tiles == null)
             {
-                MapGround ground = GroundOf(files);
+                MapPalette palette = PaletteOf(files);
+                MapGround ground = GroundTexturesEnabled ? _ground ??= MapGround.Of(files, new GroundThumbnails(new PackGroundTextures(files))) : null;
 
                 _tiles = new MapTileLayer
                 (
                     new MapTileStore
                     (
-                        new MapTileBuilder(regions, MapTileBuilder.PaletteOf(files), ground: ground),
+                        new MapTileBuilder(regions, palette, ground: ground),
                         new MapTileTextures(Client.Game.GraphicsDevice),
                         AssetWake.SignalChange
                     ),
