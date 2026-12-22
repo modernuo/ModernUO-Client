@@ -119,6 +119,7 @@ These have an effect only with a pack that contains a `render` folder. If yours 
 | `art_container_prefetch` | Container and paperdoll item art loads in the background. | Open large bags and bank boxes. Fail: icons missing or late. |
 | `land_ready` | Keeps the last complete picture for up to 250 ms instead of showing ground with holes while it loads. | Recalls and gates. Fail: a frozen picture for longer than a moment. |
 | `world_map_tiles` | The world map opens at once and loads only the part you look at, with much less memory. Zoomed out it is smoother than before; at normal size it should look the same. Takes effect when the map is opened again. | Drag the map around at every zoom, turned and straight. Fail: lines between squares, black squares that stay, stutter while dragging. |
+| `world_map_ground_textures` | On by default, but only does something together with `world_map_tiles`. Zoomed in to 2 or closer, the ground on the world map shows its real textures (cobblestones, grass, sand) instead of plain squares. Buildings and other objects keep plain colours. Takes effect when the map is opened again. | Zoom in on towns, forests and coasts, turned and straight, and drag around. Fail: wrong ground, lines between squares, plain squares that never turn into ground, stutter while dragging. |
 
 ### Server gumps
 
@@ -175,3 +176,4 @@ The two `cot_` switches act on Options > Circle of Transparency, type **Gradient
 - **2026-12-21:** On by default: `cot_gradient_shader`, `cot_gradient_mesh_outside`, `effect_pool`, `legacy_instanced_sprites`, `legacy_flush_lazy`. An existing `settings.json` is switched over once, the first time the new build starts; if you turn one off after that, it stays off.
 - **2026-12-21:** `vsync_mailbox` times frames to the monitor's refresh. `present_rate_multiple` replaces `motion_above_display_rate` (use `3` for the old behaviour).
 - **2026-12-21:** Added `world_map_tiles`.
+- **2026-12-22:** Added `world_map_ground_textures`, on by default; it needs `world_map_tiles`.
