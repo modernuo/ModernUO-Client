@@ -11468,3 +11468,10 @@ Base wave/w1127 a3699eb14; bg/land-ready production4f93d4fcb, test isolationee60
 - Tests: new EffectMobileLandTests (12 cases); old snapping expectations rewritten (differential oracle now = frozen resolver over the met strips unless already intact). Dev full suite 11,356 passed / 0 failed / 16 skipped.
 - Jobs (bench lane, kbatman2): F8 GPU/Legacy bench-001984/1985, alloc GPU/Legacy bench-001986/1987 (base = manual-1206 AOT 5f2c03fc1, new = cuo-builds/effect-land AOT 43cb0e11b). Results: pending at hand-off.
 - Memory: none added (no pools/buffers). Cost: one extra pass over the met unit's strips per overlapping effect; three tile lookups per lowering adjustment.
+
+## 2026-12-21 remove-mono: Mono support, ecs-bench and the Uo.Client prototype deleted
+
+- Branch `cleanup/remove-mono`, base `e846e672d`.
+- `tools/monokickstart` (24 files, 54.6 MB) and `PlatformHelper.IsMonoRuntime` removed. Linux and macOS publishes no longer get the Mono hosts, class libraries, config or the `ClassicUO` script; `DllMap`/`FNA.dll.config` stay (read by .NET code).
+- `research/ecs-bench` and `research/Uo.Client` removed, with `GroundItemDraw`, `Region.Parse(string)` and the prototype-only test parts. The prototype (movement prediction, fake server, prediction tests) is last held by `e846e672d`.
+- Verification: client Release builds 0 errors in both variants; ClassicUO.UnitTests dev 15,330 passed / 0 failed / 26 skipped, nodev 13,461 / 0 / 16. No client run. Memory and frame-time cost: none.

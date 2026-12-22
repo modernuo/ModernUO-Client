@@ -59,7 +59,7 @@ namespace ClassicUO.Game
             return g;
         }
 
-        // Item.GetGraphicForAnimation for an item on Layer.Mount (shared with the converter and Uo.Client)
+        // Item.GetGraphicForAnimation for an item on Layer.Mount (shared with the converter)
         public static ushort MountBody(ushort itemGraphic, ushort animId) => Uo.Pack.MountTable.MountBody(itemGraphic, animId);
 
         public static ushort VisualMountBody(ushort itemGraphic, ushort animId) => RenderFactResolver.Current.MountBody(itemGraphic, animId);
@@ -73,7 +73,7 @@ namespace ClassicUO.Game
         public static sbyte MountOffsetY(ushort itemGraphic) => Uo.Pack.MountTable.OffsetY(itemGraphic);
 
         /// <summary>
-        /// The rider offset every renderer uses (Gpu, Legacy draw and pick, Uo.Client): the pack's seat for the mount body
+        /// The rider offset every renderer uses (Gpu, Legacy draw and pick): the pack's seat for the mount body
         /// (<see cref="Renderer.Animations.Animation.GetMountSeat"/>) applied to the item. Relative seats add their shift
         /// to the Mounts table's per-item offset (default packs: the table value exactly; other art changes move the rider
         /// by the mount-height difference). A mount body drawn as a Body.def stand-in it doesn't draw by default has an

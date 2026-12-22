@@ -6,7 +6,7 @@ internal static class Mounts
 {
     private static readonly Dictionary<ushort, MountInfo> _mounts = new();
 
-    // One table for the client, the PoC client and the converter (rider shifts): Uo.Pack.MountTable.
+    // One table for the client and the converter (rider shifts): Uo.Pack.MountTable.
     static Mounts()
     {
         foreach (var (item, body, offsetY) in Uo.Pack.MountTable.Entries)
