@@ -129,20 +129,20 @@ These have an effect only with a pack that contains a `render` folder. If yours 
 
 ### Frame pacing: smooth motion without tearing
 
-Test these as a pair, only if walking or moving effects look uneven (a small hitch now and then that comes and goes) with your current vsync setting.
+Test these only if walking or moving effects look uneven (a small hitch now and then that comes and goes) with your current vsync setting.
 
 | Switch | What it changes |
 |---|---|
-| `vsync_mailbox` | With vsync on: the newest finished frame is shown at each refresh, so there is no tearing and the client never waits on the screen. Without `motion_above_display_rate` it can show a frame twice or skip one as the client's clock drifts against the monitor's, which looks like a hitch every few seconds while moving. Works only where the graphics driver supports it, otherwise normal vsync is used; Options > Video shows the vsync mode in force. |
-| `motion_above_display_rate` | While something moves (walking, projectiles, effects, weather), frames are drawn at three times the refresh rate, so a fresh frame is always ready for the next refresh. Acts with vsync off or with `vsync_mailbox`; ignored with normal vsync. A still screen still draws only when something changes. |
+| `vsync_mailbox` | With vsync on: the newest finished frame is shown at each refresh, so there is no tearing and the client never waits on the screen. On Windows each frame is timed to the monitor's refresh, so motion should be even. Works only where the graphics driver supports it, otherwise normal vsync is used; Options > Video shows the vsync mode in force. |
+| `present_rate_multiple` | A number, 1 to 4 (default 1). While something moves (walking, projectiles, effects), this many frames are drawn per monitor refresh. Acts with `vsync_mailbox` or with vsync off; ignored with normal vsync. Costs that many times the CPU and GPU work while things move. Try it only if `vsync_mailbox` alone still hitches. |
 
-Compare three setups on the same walk (for example a straight run through a town, then a fight with projectiles):
+Compare on the same walk (for example a straight run through a town, then a fight with projectiles):
 
-1. Default: `"vsync": true`, both switches `false`.
-2. `"vsync": true, "vsync_mailbox": true, "motion_above_display_rate": true`.
-3. `"vsync": false, "motion_above_display_rate": true`.
+1. Default: `"vsync": true`, `"vsync_mailbox": false`.
+2. `"vsync": true, "vsync_mailbox": true`.
+3. Only if 2 hitches: the same with `"present_rate_multiple": 3`.
 
-Report for each: does walking look smooth or does it hitch, any tearing, and CPU and GPU use while walking and while standing still (Task Manager is fine). Say which monitor you have, its refresh rate, and whether G-Sync or FreeSync is on. The extra frames cost CPU and GPU while things move, so the usage numbers matter as much as the smoothness.
+Report for each: does walking look smooth or does it hitch, any tearing, and CPU and GPU use while walking and while standing still (Task Manager is fine). Say which monitors you have, the refresh rate of each, and whether G-Sync or FreeSync is on. Monitors at different refresh rates are especially useful to hear about.
 
 ### Frame loop, network and memory
 
@@ -172,3 +172,4 @@ The two `cot_` switches act on Options > Circle of Transparency, type **Gradient
 - **2026-12-20:** First version. Removed `fixed_time_step` (never read) and `page_reserve_topup` (measured, kept off); a `settings.json` that still has them loads normally.
 - **2026-12-20:** Added the frame pacing pair (`vsync_mailbox` + `motion_above_display_rate`).
 - **2026-12-21:** On by default: `cot_gradient_shader`, `cot_gradient_mesh_outside`, `effect_pool`, `legacy_instanced_sprites`, `legacy_flush_lazy`. An existing `settings.json` is switched over once, the first time the new build starts; if you turn one off after that, it stays off.
+- **2026-12-21:** `vsync_mailbox` times frames to the monitor's refresh. `present_rate_multiple` replaces `motion_above_display_rate` (use `3` for the old behaviour).
