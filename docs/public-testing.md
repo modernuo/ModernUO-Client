@@ -84,15 +84,6 @@ These four are alternatives and **must not be combined**, so test them one at a 
 | `item_fade_in` | The same for items placed on the ground. | Dropping items, corpses appearing. |
 | `idle_on_spawn` | A new mobile plays its first idle animation at once (classic behaviour). Off (default) idles are spread out, so a crowd does not fidget in sync. | Entering a town with many NPCs. |
 
-### Circle of transparency
-
-Turn on Options > Circle of Transparency, type **Gradient**, before testing these.
-
-| Switch | Renderer | What it changes |
-|---|---|---|
-| `cot_gradient_shader` | GPU | The gradient is computed on the graphics card. Should look the same as the Compatibility renderer's gradient. |
-| `cot_gradient_mesh_outside` | Compatibility | Walls outside the circle are drawn the fast way. Should look identical; watch walls at the circle's edge. |
-
 ### GPU renderer
 
 | Switch | What it changes |
@@ -105,9 +96,8 @@ Turn on Options > Circle of Transparency, type **Gradient**, before testing thes
 
 | Switch | What it changes |
 |---|---|
-| `legacy_instanced_sprites` | Sends sprites to the graphics card in a smaller format. Should look identical and run faster. |
-| `legacy_flush_lazy`, `legacy_small_flush` | With `legacy_instanced_sprites`: fewer graphics state changes (`legacy_small_flush` takes a number, try `32`). Should look identical. |
-| `legacy_chunk_items` | With `legacy_instanced_sprites`: items that stay put are reused between frames. Fail: items not updating when moved, picked up or recoloured. |
+| `legacy_small_flush` | Takes a number, try `32` (`0`, the default, is off): very small sprite batches are sent the old way. Should look identical. |
+| `legacy_chunk_items` | Items that stay put are reused between frames. Fail: items not updating when moved, picked up or recoloured. |
 
 ### Pack render data
 
@@ -169,13 +159,16 @@ These should change nothing you can see. Report crashes, disconnects, stutter, i
 | `anim_atlas_lru` | Compatibility renderer: animation memory is freed when unused. Watch memory over a long session and animations that briefly vanish. |
 | `shared_cliloc` | Several clients on one machine share their text tables. |
 | `gump_decode_budget` | Limits memory used while many large gumps load at once. |
-| `effect_pool`, `text_quad_cache`, `ui_gump_dirty`, `item_prep_rows`, `item_pick_early_reject` | Internal speed-ups. Should look identical. `ui_gump_dirty`: watch for gumps or the cursor not updating. |
+| `text_quad_cache`, `ui_gump_dirty`, `item_prep_rows`, `item_pick_early_reject` | Internal speed-ups. Should look identical. `ui_gump_dirty`: watch for gumps or the cursor not updating. |
 
 ## Already on by default
 
-These are on for everyone. Turn one off only if you suspect it is causing a problem, and report it if turning it off helps: `atlas_lru`, `span_reader`, `text_string_cache`, `present_at_display_rate`, `vsync_present_on_change`, `event_loop_idle_wait`, `skip_draw_when_minimized`, `fade_time_based`, `light_occlusion_cache`, `light_occlusion_bake`, `light_occlusion_bake_world_phase`.
+These are on for everyone. Turn one off only if you suspect it is causing a problem, and report it if turning it off helps: `atlas_lru`, `span_reader`, `text_string_cache`, `present_at_display_rate`, `vsync_present_on_change`, `event_loop_idle_wait`, `skip_draw_when_minimized`, `fade_time_based`, `light_occlusion_cache`, `light_occlusion_bake`, `light_occlusion_bake_world_phase`, `cot_gradient_shader`, `cot_gradient_mesh_outside`, `effect_pool`, `legacy_instanced_sprites`, `legacy_flush_lazy`.
+
+The two `cot_` switches act on Options > Circle of Transparency, type **Gradient**: watch the walls at the circle's edge. With `effect_pool`, watch for a spell effect with the wrong colour or target.
 
 ## Change log
 
 - **2026-12-20:** First version. Removed `fixed_time_step` (never read) and `page_reserve_topup` (measured, kept off); a `settings.json` that still has them loads normally.
 - **2026-12-20:** Added the frame pacing pair (`vsync_mailbox` + `motion_above_display_rate`).
+- **2026-12-21:** On by default: `cot_gradient_shader`, `cot_gradient_mesh_outside`, `effect_pool`, `legacy_instanced_sprites`, `legacy_flush_lazy`. An existing `settings.json` is switched over once, the first time the new build starts; if you turn one off after that, it stays off.
