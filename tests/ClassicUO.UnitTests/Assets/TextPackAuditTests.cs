@@ -731,8 +731,22 @@ namespace ClassicUO.UnitTests.Assets
         [Fact]
         public void GetUOFilePath_Resolves_Alternative_Casing_Under_A_Relative_Base()
         {
-            string dir = Path.Combine(_tmp, "UO");
+            // under the current directory: the temp folder can be on another drive, and then no relative path reaches it
+            string dir = Path.Combine(Directory.GetCurrentDirectory(), "cuo-textaudit-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(dir);
+
+            try
+            {
+                CheckRelativeBase(dir);
+            }
+            finally
+            {
+                Directory.Delete(dir, true);
+            }
+        }
+
+        private static void CheckRelativeBase(string dir)
+        {
             WriteClilocFile(Path.Combine(dir, "CLILOC.ENU"), (1, "one"));
             WriteClilocFile(Path.Combine(dir, "Cliloc.DEU"), (1, "eins"));
 
