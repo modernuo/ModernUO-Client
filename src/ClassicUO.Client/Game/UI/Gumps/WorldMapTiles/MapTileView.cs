@@ -5,8 +5,9 @@ using Microsoft.Xna.Framework;
 
 namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
 {
-    /// <summary>One 512 x 512 world map tile. A level L of 0 to 3 has 1 &lt;&lt; L cells per pixel; level -3 has 8 pixels
-    /// per cell. X and Y count tiles from the facet's top-left cell.</summary>
+    /// <summary>One 512 x 512 world map tile. A level L of 0 to 3 has 1 &lt;&lt; L cells per pixel. The detail levels -1,
+    /// -2 and -3 have 2, 4 and 8 pixels per cell, so their tiles cover 256, 128 and 64 cells a side. X and Y count tiles
+    /// from the facet's top-left cell.</summary>
     internal readonly record struct MapTileKey(int Facet, sbyte Level, short X, short Y, bool Gargoyle);
 
     /// <summary>What the world map shows: the facet and its size in cells, the cell at the centre, the rectangle of the
@@ -27,6 +28,9 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
         private static readonly float _sin = (float) Math.Sin(MathHelper.ToRadians(45));
         private static readonly float _cos = (float) Math.Cos(MathHelper.ToRadians(45));
 
+        /// <summary>The level to draw at <paramref name="zoom"/> pixels per cell. With ground textures, a zoom of 2 or more
+        /// takes the detail level with at least that many pixels per cell, and no finer: finer tiles would be too many to
+        /// keep.</summary>
         public static int LevelFor(float zoom, bool groundTextures)
         {
             if (zoom <= 0.125f)
@@ -44,7 +48,17 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
                 return 1;
             }
 
-            return zoom >= 2f && groundTextures ? -3 : 0;
+            if (zoom < 2f || !groundTextures)
+            {
+                return 0;
+            }
+
+            if (zoom <= 2f)
+            {
+                return -1;
+            }
+
+            return zoom <= 4f ? -2 : -3;
         }
 
         /// <summary>Writes the tiles on screen into <paramref name="result"/>, nearest the centre first, and returns how

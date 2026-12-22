@@ -18,18 +18,38 @@ namespace ClassicUO.UnitTests.Game.WorldMapTiles
 
         private static readonly Point Britannia = new(7168, 4096);
 
-        [Theory, InlineData(0.125f, 3), InlineData(0.25f, 2), InlineData(0.5f, 1), InlineData(0.75f, 0), InlineData(1f, 0), InlineData(1.5f, 0)]
-        public void Level_For_Zoom(float zoom, int level)
+        [Theory]
+        [InlineData(0.125f, 3, 3), InlineData(0.25f, 2, 2), InlineData(0.5f, 1, 1), InlineData(0.75f, 0, 0), InlineData(1f, 0, 0)]
+        [InlineData(1.5f, 0, 0), InlineData(2f, 0, -1), InlineData(4f, 0, -2), InlineData(6f, 0, -3), InlineData(8f, 0, -3)]
+        public void Level_For_Zoom(float zoom, int flat, int textured)
         {
-            MapTileView.LevelFor(zoom, false).Should().Be(level);
-            MapTileView.LevelFor(zoom, true).Should().Be(level);
+            MapTileView.LevelFor(zoom, false).Should().Be(flat);
+            MapTileView.LevelFor(zoom, true).Should().Be(textured);
         }
 
-        [Theory, InlineData(2f), InlineData(4f), InlineData(6f), InlineData(8f)]
-        public void Zoomed_In_Uses_Ground_Textures_When_On(float zoom)
+        [Fact]
+        public void No_View_Needs_More_Than_60_Tiles_At_2560x1440()
         {
-            MapTileView.LevelFor(zoom, true).Should().Be(-3);
-            MapTileView.LevelFor(zoom, false).Should().Be(0);
+            var size = new Point(2560, 1440);
+            var facet = new Point(200000, 200000); // wider than any view, so only the view limits the count
+            int most = 0;
+
+            foreach (float zoom in Zooms)
+            foreach (bool rotated in new[] { false, true })
+            foreach (bool textures in new[] { false, true })
+            {
+                int level = MapTileView.LevelFor(zoom, textures);
+                int step = Span(level) / 16;
+
+                for (int y = 0; y < 16; y++)
+                for (int x = 0; x < 16; x++)
+                {
+                    MapView view = View(size, new Point(65536 + x * step, 65536 + y * step), zoom, rotated, facet);
+                    most = Math.Max(most, MapTileView.Count(view, level));
+                }
+            }
+
+            most.Should().BeLessThanOrEqualTo(60, "60 tiles of 512 KB are 30 MB");
         }
 
         [Fact]
@@ -178,7 +198,7 @@ namespace ClassicUO.UnitTests.Game.WorldMapTiles
                 MapView view = View(size, center, zoom, rotated, Britannia);
                 var old = new OldDraw(view);
 
-                foreach (int level in new[] { -3, 0, 1, 2, 3 })
+                foreach (int level in new[] { MapTileView.LevelFor(zoom, false), MapTileView.LevelFor(zoom, true) })
                 {
                     int span = Span(level);
 
@@ -195,7 +215,7 @@ namespace ClassicUO.UnitTests.Game.WorldMapTiles
             worst.Should().BeLessThan(0.5f);
         }
 
-        private static int Span(int level) => level == -3 ? 64 : 512 << level;
+        private static int Span(int level) => level < 0 ? 512 >> -level : 512 << level;
 
         private static MapView View(Point gump, Point center, float zoom, bool rotated, Point facet) =>
             new(1, true, facet, center, new Rectangle(37 + 4, 53 + 4, gump.X - 8, gump.Y - 8), zoom, rotated);
