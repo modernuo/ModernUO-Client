@@ -282,8 +282,8 @@ namespace ClassicUO.Renderer.Gumps
         public void CancelPending() => _decoder.Cancel();
 
         // Worker thread: touches only the loader's pack store and size table (immutable after Load, reads thread-safe),
-        // the hue table (immutable) and the buffer pools, plus the job.
-        private bool DecodeOnWorker(FirstSightDecoder.Job job)
+        // the hue table (immutable) and the buffer pools, plus the job. Internal for the tests.
+        internal bool DecodeOnWorker(FirstSightDecoder.Job job)
         {
             int count = _gumpsLoader.PixelCount(job.Index);
 
