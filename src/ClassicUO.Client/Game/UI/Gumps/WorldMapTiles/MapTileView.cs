@@ -63,13 +63,13 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
 
         /// <summary>Writes the tiles on screen into <paramref name="result"/>, nearest the centre first, and returns how
         /// many it wrote. A span that is too small gets the nearest ones; <see cref="Count"/> gives the size that holds
-        /// them all.</summary>
-        public static int Collect(in MapView view, int level, Span<MapTileKey> result) => Walk(view, level, result, out _);
+        /// them all. <paramref name="ring"/> adds the tiles within that many tile widths around the screen.</summary>
+        public static int Collect(in MapView view, int level, Span<MapTileKey> result, int ring = 0) => Walk(view, level, ring, result, out _);
 
-        /// <summary>How many tiles are on screen.</summary>
-        public static int Count(in MapView view, int level)
+        /// <summary>How many tiles are on screen, or within <paramref name="ring"/> tile widths of it.</summary>
+        public static int Count(in MapView view, int level, int ring = 0)
         {
-            Walk(view, level, Span<MapTileKey>.Empty, out int visible);
+            Walk(view, level, ring, Span<MapTileKey>.Empty, out int visible);
 
             return visible;
         }
@@ -102,17 +102,18 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
         /// <summary>Cells a tile covers a side.</summary>
         private static int Span(int level) => level < 0 ? TilePixels >> -level : TilePixels << level;
 
-        private static int Walk(in MapView view, int level, Span<MapTileKey> result, out int visible)
+        private static int Walk(in MapView view, int level, int ring, Span<MapTileKey> result, out int visible)
         {
             visible = 0;
 
             Projection projection = new Projection(view);
             int span = Span(level);
 
-            float left = view.Area.Left - Slack;
-            float top = view.Area.Top - Slack;
-            float right = view.Area.Right + Slack;
-            float bottom = view.Area.Bottom + Slack;
+            float margin = Slack + ring * span * projection.Scale;
+            float left = view.Area.Left - margin;
+            float top = view.Area.Top - margin;
+            float right = view.Area.Right + margin;
+            float bottom = view.Area.Bottom + margin;
 
             // The tiles under the box, in cells, around the map's rectangle.
             Vector2 a = projection.ToCell(left, top);

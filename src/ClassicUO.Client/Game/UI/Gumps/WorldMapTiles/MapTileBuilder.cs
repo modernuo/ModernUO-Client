@@ -73,8 +73,10 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
 
     /// <summary>
     /// One facet's tiles for one race. A 1:1 tile is one region (512 cells a side). A coarser tile is put together from the
-    /// averages of its regions, with those around it for the sharpening's margin, one new region per call; until it is
-    /// complete it shows the averages it has. The averages of 4 and 8 cells per pixel are kept for the whole facet
+    /// averages of its regions, with those around it for the sharpening's margin, one new region per call. Until it is
+    /// complete it shows its own regions unsharpened: a tile of the coarsest level those that are there, the others only once
+    /// they are all there, because a hole would cover the coarsest tile drawn underneath. The averages of 4 and 8 cells per
+    /// pixel are kept for the whole facet
     /// (9.2 MB for Felucca), those of 2 for the <see cref="MaxFine"/> regions used last (16 MB at most).
     /// Two workers may be in <see cref="Build"/> at once: the kept averages and heights are read and written under
     /// <c>_sync</c>, regions are composed outside it.
@@ -84,6 +86,7 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
         private const int Cells = PackConst.RegionBlocks * 8;
         private const int BlockSize = 8;
         private const int MaxFine = 64;
+        private const int CoarsestLevel = 3;
 
         /// <summary>A region's cells with one column to the west and one row to the south, where the shade looks.</summary>
         private const int PlaneStride = Cells + 1;
@@ -109,6 +112,7 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
         private readonly bool[] _hasCoarse, _claimed, _failed;
         private readonly uint[][] _fine;
         private readonly long[] _fineUsed;
+        private readonly long[] _arrived; // when its averages came, on _clock
         private int _fineCount;
         private long _clock;
 
@@ -133,9 +137,10 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
             _failed = new bool[count];
             _fine = new uint[count][];
             _fineUsed = new long[count];
+            _arrived = new long[count];
         }
 
-        public MapTileStep Build(in MapTileKey key, Point center, bool wantPicture, Span<uint> pixels)
+        public MapTileStep Build(in MapTileKey key, Point center, bool wantPicture, ref long shown, Span<uint> pixels)
         {
             if (key.Level < 0)
             {
@@ -144,7 +149,7 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
 
             if (key.Level > 0)
             {
-                return BuildAveraged(key, center, wantPicture, pixels);
+                return BuildAveraged(key, center, wantPicture, ref shown, pixels);
             }
 
             Compose(key.X, key.Y, pixels);
@@ -166,7 +171,7 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
             }
         }
 
-        private MapTileStep BuildAveraged(in MapTileKey key, Point center, bool wantPicture, Span<uint> pixels)
+        private MapTileStep BuildAveraged(in MapTileKey key, Point center, bool wantPicture, ref long shown, Span<uint> pixels)
         {
             int level = key.Level;
             Rectangle facet = new Rectangle(0, 0, _across, _down);
@@ -220,15 +225,44 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
                 }
             }
 
-            // a region of the margin changes nothing yet
-            if (!wantPicture || region < 0 || !own.Contains(region % _across, region / _across))
+            if (!wantPicture)
             {
                 return MapTileStep.None;
             }
 
+            long newest = Newest(own, out bool all);
+
+            if (newest <= shown || !all && level != CoarsestLevel)
+            {
+                return MapTileStep.None;
+            }
+
+            // averages that come from here on are for the next picture
+            shown = newest;
             CopyAverages(level, corner.X, corner.Y, MapTileStore.TilePixels, own, pixels, false);
 
             return MapTileStep.Picture;
+        }
+
+        /// <summary>When the last of the regions' averages came (0: there are none), and whether every region has some.</summary>
+        private long Newest(in Rectangle regions, out bool all)
+        {
+            long newest = 0;
+            all = true;
+
+            lock (_sync)
+            {
+                for (int y = regions.Top; y < regions.Bottom; y++)
+                {
+                    for (int x = regions.Left; x < regions.Right; x++)
+                    {
+                        newest = Math.Max(newest, _arrived[y * _across + x]);
+                        all &= _hasCoarse[y * _across + x];
+                    }
+                }
+            }
+
+            return newest;
         }
 
         /// <summary>Takes the next region a tile needs, its own before those around it; -1 when it has them all.</summary>
@@ -330,6 +364,7 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
                         Put(quarter, quarterSide, _quarter, region);
                         Put(eighth, eighthSide, _eighth, region);
                         _hasCoarse[region] = true;
+                        _arrived[region] = ++_clock;
                     }
 
                     if (half != null && _fine[region] == null)
@@ -340,7 +375,7 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
                         }
 
                         _fine[region] = half;
-                        _fineUsed[region] = ++_clock;
+                        _fineUsed[region] = _arrived[region] = ++_clock;
                         _fineCount++;
                         half = null;
                     }

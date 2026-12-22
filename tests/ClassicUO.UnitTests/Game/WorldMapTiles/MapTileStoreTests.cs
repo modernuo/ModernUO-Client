@@ -267,6 +267,28 @@ namespace ClassicUO.UnitTests.Game.WorldMapTiles
             rig.Pool.Outstanding.Should().Be(0);
         }
 
+        // The builder gives a picture only when it has something new, so it must know when the last one never got on screen.
+        [Fact]
+        public void A_Lost_Picture_Is_Asked_For_Again()
+        {
+            using var rig = new Rig();
+            MapTileKey key = Key(0, 0) with { Level = 3 };
+            rig.Tiles.Steps = 4;
+            rig.Tiles.During = _ =>
+            {
+                rig.Tiles.During = null;
+                rig.Store.Request([]); // off screen while its first picture is built
+            };
+            rig.Store.Request([key]);
+            rig.RunWorkers();
+            rig.Store.UploadReady().Should().Be(0, "half a picture that nobody sees");
+            rig.Tiles.Shown.Should().Equal(0);
+
+            rig.Store.Request([key]);
+            rig.RunWorkers();
+            rig.Tiles.Shown.Should().Equal(0, 0, 2, 3);
+        }
+
         [Fact]
         public void Without_16_Bit_Textures_The_Pixels_Stay_Whole_And_Half_As_Many_Fit()
         {
@@ -362,7 +384,7 @@ namespace ClassicUO.UnitTests.Game.WorldMapTiles
                         keys[k] = new MapTileKey(opened[^1].Facet, (sbyte)random.Next(2), (short)random.Next(12), 0, opened[^1].Gargoyle);
                     }
 
-                    store.Request(keys);
+                    store.Request(keys, default, random.Next(7), random.Next(1, 9));
                     Thread.SpinWait(random.Next(2000));
                     uploads += store.UploadReady();
 
@@ -422,7 +444,7 @@ namespace ClassicUO.UnitTests.Game.WorldMapTiles
             return one[0] & 0xFFFF;
         }
 
-        private sealed class Rig : IDisposable
+        internal sealed class Rig : IDisposable
         {
             private readonly Queue<IThreadPoolWorkItem> _started = new();
             private FakeTiles _tiles;
@@ -464,7 +486,7 @@ namespace ClassicUO.UnitTests.Game.WorldMapTiles
             public void Dispose() => Store.Dispose();
         }
 
-        private sealed class FakeBuilder : IMapTileBuilder
+        internal sealed class FakeBuilder : IMapTileBuilder
         {
             private readonly Action<FakeTiles> _opened;
 
@@ -479,7 +501,7 @@ namespace ClassicUO.UnitTests.Game.WorldMapTiles
             }
         }
 
-        private sealed class FakeTiles : IMapFacetTiles
+        internal sealed class FakeTiles : IMapFacetTiles
         {
             private readonly Dictionary<MapTileKey, int> _done = new();
             private int _inside;
@@ -488,11 +510,12 @@ namespace ClassicUO.UnitTests.Game.WorldMapTiles
             public bool Gargoyle, Spin;
             public volatile bool Closed, UsedAfterClose;
             public Action<MapTileKey> During;
+            public readonly List<long> Shown = new();
             public readonly List<MapTileKey> Built = new(4096);
 
             public static uint Color(MapTileKey key) => 0xFF000000u | (uint)(key.X * 9 & 0xFF) << 8 | (uint)(key.Y * 17 & 0xFF);
 
-            public MapTileStep Build(in MapTileKey key, Point center, bool wantPicture, Span<uint> pixels)
+            public MapTileStep Build(in MapTileKey key, Point center, bool wantPicture, ref long shown, Span<uint> pixels)
             {
                 int inside = Interlocked.Increment(ref _inside);
                 UsedAfterClose |= Closed;
@@ -510,6 +533,13 @@ namespace ClassicUO.UnitTests.Game.WorldMapTiles
                     _done.TryGetValue(key, out steps);
                     _done[key] = ++steps;
                     PicturesAsked += wantPicture ? 1 : 0;
+
+                    if (Steps > 1 && !Spin)
+                    {
+                        Shown.Add(shown);
+                    }
+
+                    shown = steps;
                 }
 
                 try
@@ -539,7 +569,7 @@ namespace ClassicUO.UnitTests.Game.WorldMapTiles
             }
         }
 
-        private sealed class FakeTextures : IMapTileTextures
+        internal sealed class FakeTextures : IMapTileTextures
         {
             public int Created, Released, Writes;
             public readonly Dictionary<Texture2D, uint> FirstPixel = new();

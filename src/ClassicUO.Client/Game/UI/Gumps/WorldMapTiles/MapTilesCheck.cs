@@ -2,9 +2,9 @@
 #if CUO_DEVTOOLS
 // world_map_tiles: CUO_WORLD_MAP_TILES_CHECK=1 also builds the old whole-facet image (WorldMapGump.BuildMapPixels, straight
 // from the pack, not from the PNG cache) and compares every 1:1 tile with it as the tile is built, before the rounding to 16
-// bits. The one intended difference is counted apart (nodraw): on land that is never drawn a static wins whatever its height,
-// which can also change the shade of the cell north-east of it. Other differences are logged and counted as mismatches. The
-// first tile of a facet waits for the old image (a second or more; about 150 MB while the checker runs). A summary with the
+// bits. The one intended difference is counted apart (nodraw): on land that is never drawn a drawable static wins whatever its
+// height, which can also change the shade of the cell north-east of it. Other differences are logged and counted as
+// mismatches. The first tile of a facet waits for the old image (a second or more; about 150 MB while the checker runs). A summary with the
 // switch state goes out at most every 5 s, when there is something new.
 using System;
 using System.Diagnostics;
@@ -20,13 +20,14 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
 
         private const int MaxLogs = 50;
 
-        /// <summary>The old image of a facet for one race, and the cells whose land is never drawn (heights array reused).</summary>
+        /// <summary>The old image of a facet for one race, and the cells where a drawable static stands on land that is never
+        /// drawn (heights array reused).</summary>
         internal sealed class OldImage
         {
             public int Facet, Width, Height;
             public bool Gargoyle;
             public uint[] Pixels;
-            public sbyte[] HiddenLand;
+            public sbyte[] StaticOnHiddenLand;
 
             public int At(int x, int y) => (y + 1) * (Width + 2) + x + 1;
         }
@@ -95,9 +96,9 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
             };
 
             old.Pixels = new uint[(old.Width + 2) * (old.Height + 2)];
-            old.HiddenLand = new sbyte[old.Pixels.Length];
-            WorldMapGump.BuildMapPixels(maps, files.Hues, facet, gargoyle, old.Pixels, old.HiddenLand);
-            Array.Clear(old.HiddenLand);
+            old.StaticOnHiddenLand = new sbyte[old.Pixels.Length];
+            WorldMapGump.BuildMapPixels(maps, files.Hues, facet, gargoyle, old.Pixels, old.StaticOnHiddenLand);
+            Array.Clear(old.StaticOnHiddenLand);
 
             int regionBlocks = maps.RegionBlocks(facet);
 
@@ -115,10 +116,14 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
 
                             if (region.TryGetBlock(bx, by, out MapBlockData data))
                             {
-                                for (int i = 0; i < data.Land.Length; i++)
+                                foreach (ref readonly StaticCell s in data.Statics)
                                 {
-                                    bool drawn = TileDraw.Land(files.TileData.LandData[data.Land[i].TileId].PackFlags);
-                                    old.HiddenLand[old.At((rx * regionBlocks + bx) * 8 + (i & 7), (ry * regionBlocks + by) * 8 + (i >> 3))] = (sbyte) (drawn ? 0 : 1);
+                                    if (s.X < 8 && s.Y < 8 && s.Graphic < files.TileData.StaticData.Length
+                                        && TileDraw.Static(files.TileData.StaticData[s.Graphic].PackFlags, gargoyle)
+                                        && !TileDraw.Land(files.TileData.LandData[data.Land[s.Y * 8 + s.X].TileId].PackFlags))
+                                    {
+                                        old.StaticOnHiddenLand[old.At((rx * regionBlocks + bx) * 8 + s.X, (ry * regionBlocks + by) * 8 + s.Y)] = 1;
+                                    }
                                 }
                             }
                         }
@@ -155,7 +160,7 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
                         continue;
                     }
 
-                    if (inside && (old.HiddenLand[at] != 0 || old.HiddenLand[at + old.Width + 1] != 0))
+                    if (inside && (old.StaticOnHiddenLand[at] != 0 || old.StaticOnHiddenLand[at + old.Width + 1] != 0))
                     {
                         noDraw++;
 

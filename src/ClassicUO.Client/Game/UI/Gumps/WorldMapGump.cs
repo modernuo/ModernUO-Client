@@ -355,6 +355,7 @@ namespace ClassicUO.Game.UI.Gumps
             hash.Add(_mapTexture.Texture == null ? 0 : System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(_mapTexture.Texture));
             hash.Add(Volatile.Read(ref _mapLoading));
             hash.Add(_mapImages.HasPending);
+            hash.Add(_tiles?.DrawnState ?? 0);
             hash.Add(World.WMapManager.Entities.Count);
 
             foreach (WMapEntity e in World.WMapManager.Entities.Values)

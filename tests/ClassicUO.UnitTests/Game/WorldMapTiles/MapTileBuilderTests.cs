@@ -76,7 +76,8 @@ namespace ClassicUO.UnitTests.Game.WorldMapTiles
             var pixels = new uint[Side * Side];
             var center = new Point(5 * 512 + 100, 2 * 512 + 100);
 
-            rig.Tiles.Build(key, center, true, pixels).Should().Be(MapTileStep.Picture);
+            long shown = 0;
+            rig.Tiles.Build(key, center, true, ref shown, pixels).Should().Be(MapTileStep.Picture);
 
             for (int ry = 0; ry < 4; ry++)
             for (int rx = 0; rx < 8; rx++)
@@ -87,6 +88,54 @@ namespace ClassicUO.UnitTests.Game.WorldMapTiles
             pixels[(2 * 64 + 10) * Side + 5 * 64 + 10].Should().Be(map.Mean((5 * 64 + 10) * 8, (2 * 64 + 10) * 8, 8), "averaged, not sharpened yet");
         }
 
+        // Regions composed while an earlier picture still waited (wantPicture false) must show with the next one asked for,
+        // also when that call adds only a region of the margin.
+        [Fact]
+        public void Regions_Built_While_A_Picture_Waited_Show_In_The_Next_One()
+        {
+            var map = new FakeRegions(7168, 4096);
+            using var rig = new Rig(map);
+            var key = new MapTileKey(0, 2, 1, 0, false); // 16 regions of its own, 8 + 4 around them
+            var pixels = new uint[Side * Side];
+            var center = new Point(2048 + 700, 700);
+            long shown = 0;
+
+            for (int i = 0; i < 16; i++)
+            {
+                rig.Tiles.Build(key, center, false, ref shown, pixels).Should().Be(MapTileStep.None);
+            }
+
+            rig.Tiles.Build(key, center, true, ref shown, pixels).Should().Be(MapTileStep.Picture, "its own regions are all there");
+            Different(pixels, (x, y) => map.Mean(2048 + x * 4, y * 4, 4)).Should().Be(0);
+            rig.Tiles.Build(key, center, true, ref shown, pixels).Should().Be(MapTileStep.None, "that picture is still right");
+        }
+
+        // The coarsest tiles lie underneath: a tile with holes would cover them, black in RGB565.
+        [Theory, InlineData(1), InlineData(2)]
+        public void Unfinished_Tile_Never_Has_Holes(int level)
+        {
+            var map = new FakeRegions(7168, 4096);
+            using var rig = new Rig(map);
+            var key = new MapTileKey(0, (sbyte)level, 1, 1, false);
+            var pixels = new uint[Side * Side];
+            int pictures = 0;
+            long shown = 0;
+            MapTileStep step;
+
+            do
+            {
+                step = rig.Tiles.Build(key, new Point(1500, 1500), true, ref shown, pixels);
+
+                if (step != MapTileStep.None)
+                {
+                    pictures++;
+                    pixels.Should().NotContain(0u, $"picture {pictures}");
+                }
+            } while (step != MapTileStep.Finished);
+
+            pictures.Should().BeGreaterThan(1, "it shows something before its margin is there");
+        }
+
         [Fact]
         public void Half_Size_Tile_Shows_Coarser_Averages_Until_Its_Own_Are_There()
         {
@@ -95,7 +144,8 @@ namespace ClassicUO.UnitTests.Game.WorldMapTiles
             rig.Finish(new MapTileKey(0, 3, 0, 0, false));
             var pixels = new uint[Side * Side];
 
-            rig.Tiles.Build(new MapTileKey(0, 1, 0, 0, false), new Point(100, 100), true, pixels).Should().Be(MapTileStep.Picture);
+            long shown = 0;
+            rig.Tiles.Build(new MapTileKey(0, 1, 0, 0, false), new Point(100, 100), true, ref shown, pixels).Should().Be(MapTileStep.Picture);
 
             pixels[10 * Side + 10].Should().Be(map.Mean(20, 20, 2));
             pixels[300 * Side + 300].Should().Be(map.Mean(600, 600, 4), "region 1,1 has only its coarser averages");
@@ -342,7 +392,7 @@ namespace ClassicUO.UnitTests.Game.WorldMapTiles
                     GameObject.TestStaticData = null;
                 }
 
-                bool[] hidden = HiddenLand(files, facet, size);
+                bool[] hidden = HiddenLand(files, facet, size, true);
                 using IMapFacetTiles tiles = new MapTileBuilder(regions, MapTileBuilder.PaletteOf(files)).Open(facet, gargoyle);
                 int lastX = (size.X - 1) / Side, lastY = (size.Y - 1) / Side;
                 int noDraw = 0, mismatches = 0;
@@ -456,9 +506,24 @@ namespace ClassicUO.UnitTests.Game.WorldMapTiles
                 MapTilesCheck.Compare(key, tile, old, out int cells, out _, out int mismatches);
                 (cells, mismatches).Should().Be((Side * Side, 0));
 
-                int changed = Enumerable.Range(0, tile.Length).First(i => old.HiddenLand[old.At(Side + i % Side, Side + i / Side)] == 0
-                    && old.HiddenLand[old.At(Side + i % Side - 1, Side + i / Side + 1)] == 0);
+                int changed = Enumerable.Range(0, tile.Length).First(i => old.StaticOnHiddenLand[old.At(Side + i % Side, Side + i / Side)] == 0
+                    && old.StaticOnHiddenLand[old.At(Side + i % Side - 1, Side + i / Side + 1)] == 0);
                 tile[changed] ^= 1;
+                MapTilesCheck.Compare(key, tile, old, out _, out _, out mismatches);
+                mismatches.Should().Be(1);
+                tile[changed] ^= 1;
+
+                // Felucca has bare hidden land: a wrong colour there is no intended difference
+                Point size = new Point(files.Maps.MapsDefaultSize[0, 0], files.Maps.MapsDefaultSize[0, 1]);
+                old = MapTilesCheck.Build(files, 0, false);
+                bool[] hidden = HiddenLand(files, 0, size, false);
+                int bare = Enumerable.Range(0, hidden.Length - size.X - 2).First(i => hidden[i] && old.StaticOnHiddenLand[i] == 0
+                    && old.StaticOnHiddenLand[i + size.X + 1] == 0);
+                int x = bare % (size.X + 2) - 1, y = bare / (size.X + 2) - 1;
+                key = new MapTileKey(0, 0, (short)(x / Side), (short)(y / Side), false);
+                using IMapFacetTiles felucca = new MapTileBuilder(new PackMapRegions(files.Maps), MapTileBuilder.PaletteOf(files)).Open(0, false);
+                tile = Finish(felucca, key);
+                tile[y % Side * Side + x % Side] ^= 1;
                 MapTilesCheck.Compare(key, tile, old, out _, out _, out mismatches);
                 mismatches.Should().Be(1);
             }
@@ -472,10 +537,11 @@ namespace ClassicUO.UnitTests.Game.WorldMapTiles
         internal static uint[] Finish(IMapFacetTiles tiles, MapTileKey key, bool wantPicture = false)
         {
             var pixels = new uint[Side * Side];
+            long shown = 0;
 
             for (int i = 0; i < 1000; i++)
             {
-                if (tiles.Build(key, default, wantPicture, pixels) == MapTileStep.Finished)
+                if (tiles.Build(key, default, wantPicture, ref shown, pixels) == MapTileStep.Finished)
                 {
                     return pixels;
                 }
@@ -495,7 +561,8 @@ namespace ClassicUO.UnitTests.Game.WorldMapTiles
             return files;
         }
 
-        private static bool[] HiddenLand(UOFileManager files, int facet, Point size)
+        // Cells of land that is never drawn, or only those with a static on them.
+        private static bool[] HiddenLand(UOFileManager files, int facet, Point size, bool withStatic)
         {
             var hidden = new bool[(size.X + 2) * (size.Y + 2)];
 
@@ -509,10 +576,18 @@ namespace ClassicUO.UnitTests.Game.WorldMapTiles
                 {
                     if (region.TryGetBlock(bx, by, out var block))
                     {
+                        var covered = new HashSet<int>();
+
+                        foreach (StaticCell s in block.Statics)
+                        {
+                            covered.Add(s.Y * 8 + s.X);
+                        }
+
                         for (int i = 0; i < 64; i++)
                         {
                             int x = rx * Side + bx * 8 + i % 8, y = ry * Side + by * 8 + i / 8;
-                            hidden[(y + 1) * (size.X + 2) + x + 1] = !TileDraw.Land(files.TileData.LandData[block.Land[i].TileId].PackFlags);
+                            hidden[(y + 1) * (size.X + 2) + x + 1] = (!withStatic || covered.Contains(i))
+                                && !TileDraw.Land(files.TileData.LandData[block.Land[i].TileId].PackFlags);
                         }
                     }
                 }

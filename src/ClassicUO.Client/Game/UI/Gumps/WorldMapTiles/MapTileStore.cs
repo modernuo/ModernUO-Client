@@ -38,8 +38,9 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
         /// <summary>One bounded piece of work on a tile (at most one region composed). Runs on a worker, two at once at most
         /// and never two on one tile. <paramref name="center"/> is the cell to start from. <paramref name="pixels"/> takes
         /// 512 x 512 RGBA8 pixels, 0 outside the facet; without <paramref name="wantPicture"/> only a finished tile is
-        /// worth writing.</summary>
-        MapTileStep Build(in MapTileKey key, Point center, bool wantPicture, Span<uint> pixels);
+        /// worth writing. <paramref name="shown"/> is the builder's note of what the tile's last picture held; the store
+        /// keeps it for the tile and sets it to 0 when that picture is gone.</summary>
+        MapTileStep Build(in MapTileKey key, Point center, bool wantPicture, ref long shown, Span<uint> pixels);
     }
 
     /// <summary>The tile textures. Game thread only.</summary>
@@ -58,7 +59,7 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
 
     /// <summary>
     /// The world map's tiles: at most two thread pool workers build the ones asked for, the game thread writes them into
-    /// textures, and the least recently shown ones make room under a cap.
+    /// textures, and the least recently wanted ones make room under a limit.
     /// <para>Hand-over: everything the workers share is under <c>_sync</c>, which is never held while a tile is built or a
     /// texture is written. A worker owns the pixels it builds into until it posts them on the tile's <c>Ready</c> field; the
     /// game thread takes them from there and returns them to the pool. <see cref="Reset"/> and <see cref="Dispose"/> mark
@@ -75,6 +76,10 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
         /// <summary>Built pictures waiting for the game thread, 1 MB each; the workers stop there.</summary>
         private const int MaxReady = 4;
 
+        /// <summary>Of <see cref="MaxReady"/>, the places only urgent tiles may take, so that the others never stop the
+        /// workers.</summary>
+        private const int UrgentReady = 2;
+
         private const int CoarsestLevel = 3;
 
         private sealed class Tile
@@ -87,9 +92,12 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
 
             // written by the game thread under _sync
             public bool Wanted, Dropped;
+            public int Order; // in the wanted list
+            public bool PictureLost;
 
             // under _sync
             public bool Busy, Finished;
+            public long Shown;
             public uint[] Ready;
         }
 
@@ -118,9 +126,9 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
         private readonly int _capTiles;
 
         private readonly Worker[] _workers = new Worker[MaxWorkers];
-        private readonly Queue<Tile> _ready = new Queue<Tile>(MaxReady + MaxWorkers);
+        private readonly List<Tile> _ready = new List<Tile>(MaxReady + MaxWorkers);
         private Tile[] _wanted;
-        private int _wantedCount, _busy;
+        private int _wantedCount, _urgent, _busy;
         private Session _session;
         private Point _center;
 
@@ -128,7 +136,7 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
         private readonly Stack<Tile> _spareTiles = new Stack<Tile>();
         private readonly Stack<Texture2D> _spareTextures = new Stack<Texture2D>();
         private MapTileKey[] _keys;
-        private int _textureCount;
+        private int _textureCount, _limit;
         private long _clock;
         private bool _uploadFailed;
         private MapView _fitView;
@@ -146,6 +154,7 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
             _pool = pool ?? SharedFamilyPool<uint>.Instance;
             _start = start ?? (static worker => ThreadPool.UnsafeQueueUserWorkItem(worker, false));
             _capTiles = (int) Math.Max(1, capBytes / (Area * (textures.Is16Bit ? sizeof(ushort) : sizeof(uint))));
+            _limit = _capTiles;
             _wanted = new Tile[_capTiles];
             _keys = new MapTileKey[_capTiles];
             _tiles = new Dictionary<MapTileKey, Tile>(_capTiles + MaxReady + MaxWorkers);
@@ -155,6 +164,12 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
                 _workers[i] = new Worker(this);
             }
         }
+
+        /// <summary>The most tiles the cap has room for.</summary>
+        public int CapTiles => _capTiles;
+
+        /// <summary>Pictures written so far (game thread; wraps).</summary>
+        public int Writes { get; private set; }
 
         /// <summary>A built tile waits for <see cref="UploadReady"/>.</summary>
         public bool HasReady
@@ -183,6 +198,16 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
             _textureCount = 0;
         }
 
+        /// <summary>How many of the coarsest tiles stay loaded: the whole facet's, or on a facet where they would take more
+        /// than an eighth of the cap those on screen.</summary>
+        public int CoarseCount(in MapView view)
+        {
+            const int span = TilePixels << CoarsestLevel;
+            long facet = (long) ((view.FacetSize.X + span - 1) / span) * ((view.FacetSize.Y + span - 1) / span);
+
+            return facet <= _capTiles / 8 ? (int) facet : MapTileView.Count(view, CoarsestLevel);
+        }
+
         /// <summary>The level to draw a view at: <paramref name="level"/>, or the first coarser one whose tiles fit under the
         /// cap together with the coarsest ones, which are drawn underneath. The number of tiles on screen changes while
         /// panning, so a view that did not fit once stays coarser until its zoom, turn, size or facet changes.</summary>
@@ -196,8 +221,7 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
                 _fitFrom = _fitLevel = level;
             }
 
-            while (_fitLevel < CoarsestLevel
-                   && MapTileView.Count(view, _fitLevel) + MapTileView.Count(view, CoarsestLevel) > _capTiles)
+            while (_fitLevel < CoarsestLevel && MapTileView.Count(view, _fitLevel) + CoarseCount(view) > _capTiles)
             {
                 _fitLevel++;
             }
@@ -205,19 +229,23 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
             return _fitLevel;
         }
 
-        /// <summary>Replaces the list of tiles to have, most wanted first; those past the cap are left out. Tiles that no
-        /// worker started and that are not in it are forgotten. <paramref name="center"/> is the cell a coarse tile is
-        /// filled in from.</summary>
-        public void Request(ReadOnlySpan<MapTileKey> visible, Point center = default)
+        /// <summary>Replaces the list of tiles to have, most wanted first. Tiles that no worker started and that are not in it
+        /// are forgotten. <paramref name="center"/> is the cell a coarse tile is filled in from. The first
+        /// <paramref name="urgent"/> (default: all) are those on screen: they never wait for the others.
+        /// <paramref name="limit"/> (default, and at most: the cap) is how many tiles to keep, wanted and hidden together;
+        /// wanted ones past it are left out, and <see cref="UploadReady"/> releases what is over it.</summary>
+        public void Request(ReadOnlySpan<MapTileKey> visible, Point center = default, int urgent = int.MaxValue, int limit = int.MaxValue)
         {
             if (_session == null)
             {
                 return;
             }
 
-            visible = visible.Slice(0, Math.Min(visible.Length, _capTiles));
+            _limit = Math.Clamp(limit, 1, _capTiles);
+            visible = visible.Slice(0, Math.Min(visible.Length, _limit));
+            urgent = Math.Min(urgent, visible.Length);
 
-            if (visible.SequenceEqual(_keys.AsSpan(0, _wantedCount)))
+            if (urgent == _urgent && visible.SequenceEqual(_keys.AsSpan(0, _wantedCount)))
             {
                 if (center != _center)
                 {
@@ -252,10 +280,12 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
                     }
 
                     tile.Wanted = true;
+                    tile.Order = i;
                     _wanted[i] = tile;
                 }
 
                 _wantedCount = visible.Length;
+                _urgent = urgent;
                 visible.CopyTo(_keys);
 
                 foreach (KeyValuePair<MapTileKey, Tile> entry in _tiles)
@@ -267,9 +297,17 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
             StartWorkers();
         }
 
-        /// <summary>Writes up to <paramref name="max"/> built tiles into textures and returns how many it wrote.</summary>
+        /// <summary>Writes up to <paramref name="max"/> built tiles into textures, the most wanted first, and returns how many
+        /// it wrote. Not between queueing a tile's draw and the batcher's flush: textures over the limit are released
+        /// here.</summary>
         public int UploadReady(int max = 2)
         {
+            while (_textureCount > _limit && (_spareTextures.TryPop(out Texture2D texture) || (texture = TakeFromHidden()) != null))
+            {
+                _textureCount--;
+                _textures.Release(texture);
+            }
+
             int uploaded = 0;
             bool taken = false;
 
@@ -281,7 +319,9 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
 
                 lock (_sync)
                 {
-                    if (!_ready.TryDequeue(out tile))
+                    tile = TakeReady();
+
+                    if (tile == null)
                     {
                         break;
                     }
@@ -299,6 +339,10 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
                     if ((tile.Wanted || finished) && Write(tile, pixels))
                     {
                         uploaded++;
+                    }
+                    else
+                    {
+                        LosePicture(tile);
                     }
                 }
                 finally
@@ -383,12 +427,46 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
         /// <summary>Under _sync: one user less; returns what the caller must dispose after the lock.</summary>
         private static IMapFacetTiles Leave(Session session) => session != null && --session.Users == 0 ? session.Tiles : null;
 
+        /// <summary>Under _sync: takes the most wanted tile that waits, hidden ones last; null when none does.</summary>
+        private Tile TakeReady()
+        {
+            int best = -1;
+
+            for (int i = 0; i < _ready.Count; i++)
+            {
+                if (best < 0 || _ready[i].Wanted && (!_ready[best].Wanted || _ready[i].Order < _ready[best].Order))
+                {
+                    best = i;
+                }
+            }
+
+            if (best < 0)
+            {
+                return null;
+            }
+
+            Tile tile = _ready[best];
+            _ready.RemoveAt(best);
+
+            return tile;
+        }
+
+        /// <summary>The tile's last picture is not on screen: the builder must give it again.</summary>
+        private void LosePicture(Tile tile)
+        {
+            lock (_sync)
+            {
+                tile.PictureLost = true;
+            }
+        }
+
         /// <summary>Under _sync, game thread: forgets a tile that is not wanted and holds nothing.</summary>
         private void ForgetIfEmpty(Tile tile)
         {
             if (!tile.Wanted && !tile.Busy && tile.Ready == null && tile.Texture == null && _tiles.Remove(tile.Key))
             {
-                tile.Finished = false;
+                tile.Finished = tile.PictureLost = false;
+                tile.Shown = 0;
                 _spareTiles.Push(tile);
             }
         }
@@ -408,6 +486,7 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
 
                 _textures.Write(texture, pixels);
                 tile.Texture = texture;
+                Writes++;
 
                 return true;
             }
@@ -431,7 +510,7 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
             }
         }
 
-        /// <summary>A free texture, a new one while the cap allows it, or that of the tile hidden for longest.</summary>
+        /// <summary>A free texture, a new one while the limit allows it, or that of the tile hidden for longest.</summary>
         private Texture2D TakeTexture()
         {
             if (_spareTextures.TryPop(out Texture2D spare))
@@ -439,7 +518,7 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
                 return spare;
             }
 
-            if (_textureCount < _capTiles)
+            if (_textureCount < _limit)
             {
                 Texture2D created = _textures.Create();
                 _textureCount++;
@@ -447,6 +526,13 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
                 return created;
             }
 
+            return TakeFromHidden();
+        }
+
+        /// <summary>The texture of the tile hidden for longest, which loses it; null when every tile with one is
+        /// wanted.</summary>
+        private Texture2D TakeFromHidden()
+        {
             Tile oldest = null;
 
             foreach (KeyValuePair<MapTileKey, Tile> entry in _tiles)
@@ -469,6 +555,7 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
 
             lock (_sync)
             {
+                oldest.PictureLost = true;
                 ForgetIfEmpty(oldest);
             }
 
@@ -500,8 +587,10 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
             {
                 Tile tile = _wanted[i];
 
+                int room = i < _urgent ? MaxReady : MaxReady - UrgentReady;
+
                 // a tile that already waits for its upload replaces its own picture, so it takes no more room
-                if (!tile.Finished && !tile.Busy && (tile.Ready != null || _ready.Count + _busy < MaxReady))
+                if (!tile.Finished && !tile.Busy && (tile.Ready != null || _ready.Count + _busy < room))
                 {
                     return tile;
                 }
@@ -519,6 +608,7 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
                 Session session;
                 Point center;
                 bool wantPicture;
+                long shown;
 
                 lock (_sync)
                 {
@@ -536,6 +626,8 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
                     key = tile.Key;
                     center = _center;
                     wantPicture = tile.Ready == null;
+                    shown = tile.PictureLost ? 0 : tile.Shown;
+                    tile.PictureLost = false;
                     session = _session;
                     session.Users++;
                 }
@@ -546,7 +638,7 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
                 try
                 {
                     pixels = _pool.Rent(Area);
-                    step = session.Tiles.Build(key, center, wantPicture, pixels.AsSpan(0, Area));
+                    step = session.Tiles.Build(key, center, wantPicture, ref shown, pixels.AsSpan(0, Area));
                 }
                 catch (Exception ex)
                 {
@@ -568,6 +660,7 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
                 {
                     tile.Busy = false;
                     _busy--;
+                    tile.Shown = shown;
 
                     if (!tile.Dropped && step != MapTileStep.None)
                     {
@@ -580,7 +673,7 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
 
                             if (unused == null)
                             {
-                                _ready.Enqueue(tile);
+                                _ready.Add(tile);
                                 wake = _ready.Count == 1;
                             }
                         }

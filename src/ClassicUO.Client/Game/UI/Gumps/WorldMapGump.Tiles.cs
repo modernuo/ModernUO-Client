@@ -15,16 +15,10 @@ namespace ClassicUO.Game.UI.Gumps
     // world_map_tiles: the map's picture from tiles (MapTileStore) instead of one texture of the whole facet
     internal partial class WorldMapGump
     {
-        private const int CoarsestTileLevel = 3;
-
         private static readonly float _tileTurn = MathHelper.ToRadians(45);
 
         // null: this map uses the whole-facet texture
-        private MapTileStore _tiles;
-        private Point _tileFacetSize;
-        private bool _tileGargoyle;
-        private MapTileKey[] _tileKeys = Array.Empty<MapTileKey>();
-        private int _lastUploadDraw = -1;
+        private MapTileLayer _tiles;
 
 #if CUO_DEVTOOLS
         // the gates' override of world_map_tiles (CUO_WORLD_MAP_TILES=1|0)
@@ -41,8 +35,9 @@ namespace ClassicUO.Game.UI.Gumps
         internal static bool TilesEnabled => _tilesEnv ?? Settings.GlobalSettings.WorldMapTiles;
 
         /// <summary>A built tile waits for its upload. <see cref="NoteLoopDue(World)"/> then keeps the wait short, for the
-        /// loops that do not present on change: they do not read the change the tile noted.</summary>
-        private bool TileReady => _tiles is { HasReady: true } && !GpuSuspend.Active;
+        /// loops that do not present on change: they do not read the change the tile noted. Not after this draw's upload: the
+        /// next one needs a draw, and a minimised window has none.</summary>
+        private bool TileReady => _tiles != null && _tiles.Waiting(AssetWake.Draws, GpuSuspend.Active);
 
         private void ShowTiles(int index)
         {
@@ -52,16 +47,17 @@ namespace ClassicUO.Game.UI.Gumps
             // an image load of the old path may still run (the switch was changed since the map opened)
             _mapImages.Request();
 
-            _tiles ??= new MapTileStore
+            _tiles ??= new MapTileLayer
             (
-                new MapTileBuilder(regions, MapTileBuilder.PaletteOf(files)),
-                new MapTileTextures(Client.Game.GraphicsDevice),
-                AssetWake.SignalChange
+                new MapTileStore
+                (
+                    new MapTileBuilder(regions, MapTileBuilder.PaletteOf(files)),
+                    new MapTileTextures(Client.Game.GraphicsDevice),
+                    AssetWake.SignalChange
+                )
             );
 
-            _tileFacetSize = regions.FacetSize(index);
-            _tileGargoyle = GameObject.PlayerIsGargoyle(World);
-            _tiles.Reset(index, _tileGargoyle);
+            _tiles.Show(index, regions.FacetSize(index), GameObject.PlayerIsGargoyle(World));
             AssetWake.NoteChange(); // the next draw asks for the tiles
         }
 
@@ -74,42 +70,20 @@ namespace ClassicUO.Game.UI.Gumps
         private void UpdateTiles()
         {
             // the race is ECS storage: read here, on the game thread
-            if (World.InGame && GameObject.PlayerIsGargoyle(World) != _tileGargoyle)
-            {
-                _tileGargoyle = !_tileGargoyle;
-                _tiles.Reset(_map.Index, _tileGargoyle);
-                AssetWake.NoteChange();
-            }
+            bool gargoyle = World.InGame ? GameObject.PlayerIsGargoyle(World) : _tiles.Gargoyle;
 
-            // several Updates can run between two frames; the upload limit is per frame. Lost GPU device: tiles wait.
-            if (_lastUploadDraw != AssetWake.Draws && !GpuSuspend.Active && _tiles.UploadReady() != 0)
+            if (_tiles.Update(gargoyle, AssetWake.Draws, GpuSuspend.Active))
             {
-                _lastUploadDraw = AssetWake.Draws;
                 AssetWake.NoteChange();
             }
         }
 
         private void DrawTiles(UltimaBatcher2D batcher, in Rectangle area, Vector3 hue, float layerDepth)
         {
-            if (_tileFacetSize.X <= 0 || _tileFacetSize.Y <= 0)
+            if (!_tiles.Choose(_center, area, Zoom, _flipMap, out MapView view))
             {
                 return;
             }
-
-            MapView view = new MapView(_map.Index, _tileGargoyle, _tileFacetSize, _center, area, Zoom, _flipMap);
-            int level = _tiles.FitLevel(view, MapTileView.LevelFor(Zoom, false));
-            int count = MapTileView.Count(view, level);
-            int coarse = level == CoarsestTileLevel ? 0 : MapTileView.Count(view, CoarsestTileLevel);
-
-            if (_tileKeys.Length < count + coarse)
-            {
-                _tileKeys = new MapTileKey[Math.Max(count + coarse, 2 * _tileKeys.Length)];
-            }
-
-            Span<MapTileKey> keys = _tileKeys.AsSpan(0, count + coarse);
-            MapTileView.Collect(view, level, keys.Slice(0, count));
-            MapTileView.Collect(view, CoarsestTileLevel, keys.Slice(count));
-            _tiles.Request(keys, _center);
 
             // built after this frame's upload, or over its limit: the next frame takes it
             if (_tiles.HasReady)
@@ -117,9 +91,8 @@ namespace ClassicUO.Game.UI.Gumps
                 AssetWake.NoteChange();
             }
 
-            // the coarse tiles underneath show wherever a tile is not there yet
-            DrawTiles(batcher, view, keys.Slice(count), hue, layerDepth);
-            DrawTiles(batcher, view, keys.Slice(0, count), hue, layerDepth);
+            DrawTiles(batcher, view, _tiles.Under, hue, layerDepth);
+            DrawTiles(batcher, view, _tiles.Over, hue, layerDepth);
         }
 
         private void DrawTiles(UltimaBatcher2D batcher, in MapView view, ReadOnlySpan<MapTileKey> keys, Vector3 hue, float layerDepth)

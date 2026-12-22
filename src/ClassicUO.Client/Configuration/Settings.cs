@@ -419,8 +419,9 @@ namespace ClassicUO.Configuration
 
         // world_map_tiles: the world map is drawn from 512 x 512 tiles built in the background for the part on screen
         // (MapTileStore), instead of one texture of the whole facet from a PNG cache. Zoomed out it shows averaged, gently
-        // sharpened levels. At most 32 MB of textures. Read when the map opens or changes facet; CUO_WORLD_MAP_TILES=1|0
-        // overrides it in developer builds, CUO_WORLD_MAP_TILES_CHECK=1 compares each 1:1 tile with the old image.
+        // sharpened levels. Textures: at most 16 MB up to a 1000 x 800 map, growing to 32 MB at 2560 x 1440. Read when the
+        // map opens or changes facet; CUO_WORLD_MAP_TILES=1|0 overrides it in developer builds,
+        // CUO_WORLD_MAP_TILES_CHECK=1 compares each 1:1 tile with the old image.
         // Default off.
         [JsonPropertyName("world_map_tiles")] public bool WorldMapTiles { get; set; }
 
