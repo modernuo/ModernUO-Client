@@ -97,7 +97,8 @@ verify() {
   for f in "$publish/cuo" "$publish"/*.dylib; do
     lipo "$f" -verify_arch arm64 || die "$(basename "$f") has no arm64 code"
     # Apple silicon kills a process that loads unsigned or changed code
-    codesign --verify "$f" || die "$(basename "$f") has no valid signature (ad hoc is enough: codesign --force -s - <file>)"
+    # arm64 only: the x86_64 half of the committed universal libraries is unsigned, and the default checks every half
+    codesign --verify -a arm64 "$f" || die "$(basename "$f") has no valid signature (ad hoc is enough: codesign --force -s - <file>)"
   done
   echo "ok: $publish"
 }
