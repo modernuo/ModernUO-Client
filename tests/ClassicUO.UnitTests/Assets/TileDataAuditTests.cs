@@ -137,10 +137,7 @@ namespace ClassicUO.UnitTests.Assets
 
             string repo = ClassicUO.UnitTests.Ecs.WriteSiteScanner.FindRepoRoot();
             string obj = Path.DirectorySeparatorChar + "obj" + Path.DirectorySeparatorChar;
-            // the prototype client folder is not part of every checkout
-            var hits = new[] { Path.Combine(repo, "src"), Path.Combine(repo, "research", "Uo.Client") }
-                .Where(Directory.Exists)
-                .SelectMany(d => Directory.GetFiles(d, "*.cs", SearchOption.AllDirectories))
+            var hits = Directory.GetFiles(Path.Combine(repo, "src"), "*.cs", SearchOption.AllDirectories)
                 .Where(f => !f.Contains(obj))
                 .Where(f => File.ReadAllText(f).Contains("0x0F65", StringComparison.OrdinalIgnoreCase))
                 .Select(f => Path.GetRelativePath(repo, f))
@@ -219,37 +216,6 @@ namespace ClassicUO.UnitTests.Assets
             finally
             {
                 GameObject.TestStaticData = saved;
-            }
-        }
-
-        // ---- poc client ground items (Uo.Client RenderExtract): the pack's flags, the player's race, and the corpse
-
-        [Fact]
-        public void Poc_Ground_Items_Follow_The_Draw_Flags_With_Race_And_The_Corpse_Exception()
-        {
-            var statics = new StaticTileData[0x10000];
-            statics[0x1000].PackFlags = TilePackFlags.NoDraw;
-            statics[0x5683].PackFlags = TilePackFlags.NoDrawUnlessGargoyle;
-            statics[GroundItemDraw.CorpseGraphic].PackFlags = TilePackFlags.NoDraw;
-
-            GroundItemDraw.Drawn(statics, 0x0EED, false).Should().BeTrue();
-            GroundItemDraw.Drawn(statics, 0x1000, true).Should().BeFalse();
-            GroundItemDraw.Drawn(statics, 0x5683, false).Should().BeFalse();
-            GroundItemDraw.Drawn(statics, 0x5683, true).Should().BeTrue();
-            GroundItemDraw.Drawn(statics, GroundItemDraw.CorpseGraphic, false).Should().BeTrue(); // Item: IsCorpse || CanBeDrawn
-            GroundItemDraw.Drawn(new StaticTileData[16], 16, false).Should().BeFalse();
-
-            GroundItemDraw.IsGargoyleBody(0x029A).Should().BeTrue();
-            GroundItemDraw.IsGargoyleBody(0x029B).Should().BeTrue();
-            GroundItemDraw.IsGargoyleBody(0x0190).Should().BeFalse();
-
-            // RenderExtract uses it for every ground item
-            string repo = ClassicUO.UnitTests.Ecs.WriteSiteScanner.FindRepoRoot();
-            // RenderExtract is the prototype's (not part of every checkout)
-            string extract = Path.Combine(repo, "research", "Uo.Client", "RenderExtract.cs");
-            if (File.Exists(extract))
-            {
-                File.ReadAllText(extract).Should().Contain("GroundItemDraw.Drawn(staticData, g, gargoyle)");
             }
         }
     }

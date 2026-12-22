@@ -17,8 +17,6 @@ public sealed class Region
 
     static readonly int HeaderSize = Unsafe.SizeOf<FileHeader>() + Unsafe.SizeOf<RegionHeader>();
 
-    public void Parse(string path) => Parse(path, null);
-
     /// <summary>Region (rx, ry) of <paramref name="pack"/>'s facet, composed when the facet is an overlay.</summary>
     public void Parse(PackSet pack, int rx, int ry)
     {
