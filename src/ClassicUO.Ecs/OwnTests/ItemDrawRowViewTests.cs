@@ -23,12 +23,16 @@ namespace ClassicUO.UnitTests.Ecs
             ref ItemDrawRow row = ref ClassicUO.Ecs.Own.RecordStore.Get<ItemDrawRow>(r);
             Assert.Equal((2, 3, 4, 5, -6, 8, 9, 10, 0), (row.Graphic, row.Hue, row.X, row.Y, row.Z, row.Flags, row.Amount, row.Layer, row.Bits));
 
+            // a tag change is a structural change: the ref is taken again
             ClassicUO.Ecs.Own.RecordStore.Tag<OnGround>(r);
+            row = ref ClassicUO.Ecs.Own.RecordStore.Get<ItemDrawRow>(r);
             Assert.Equal(ItemDrawRow.ON_GROUND, row.Bits);
             ClassicUO.Ecs.Own.RecordStore.Tag<MultiTag>(r);
             ClassicUO.Ecs.Own.RecordStore.Tag<ItemActive>(r);
+            row = ref ClassicUO.Ecs.Own.RecordStore.Get<ItemDrawRow>(r);
             Assert.Equal(ItemDrawRow.ON_GROUND | ItemDrawRow.MULTI, row.Bits);
             ClassicUO.Ecs.Own.RecordStore.Untag<OnGround>(r);
+            row = ref ClassicUO.Ecs.Own.RecordStore.Get<ItemDrawRow>(r);
             Assert.Equal(ItemDrawRow.MULTI, row.Bits);
 
             row.Graphic = 20;
