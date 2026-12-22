@@ -213,12 +213,12 @@ namespace ClassicUO.Renderer
 
         /// <summary>
         /// The path a sprite call may take: instances only when requested and supported, and not where the quad's vertices are
-        /// patched, recorded, dropped or drawn with another effect (geo mode, a recording, suppression, a custom effect, a capture).
+        /// patched, recorded or dropped (geo mode, a recording, suppression, a capture).
         /// </summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        internal static PathKind ChoosePath(bool requested, bool supported, bool geo, bool customEffect, bool recording, bool suppressed, bool capture)
+        internal static PathKind ChoosePath(bool requested, bool supported, bool geo, bool recording, bool suppressed, bool capture)
         {
-            return requested && supported && !geo && !customEffect && !recording && !suppressed && !capture ? PathKind.Instance : PathKind.Quad;
+            return requested && supported && !geo && !recording && !suppressed && !capture ? PathKind.Instance : PathKind.Quad;
         }
 
         /// <summary>The end of the run of equal textures that starts at <paramref name="start"/>: one draw call each.</summary>
@@ -250,7 +250,7 @@ namespace ClassicUO.Renderer
         private bool InstancePathOn
         {
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
-            get => ChoosePath(InstancedSprites, SupportsInstancing, _geoOn, _customEffect != null, _recordPass != null, _suppress, CaptureRequiresQuads(Capture)) == PathKind.Instance;
+            get => ChoosePath(InstancedSprites, SupportsInstancing, _geoOn, _recordPass != null, _suppress, CaptureRequiresQuads(Capture)) == PathKind.Instance;
         }
 
         internal static bool CaptureRequiresQuads(ISpriteCapture capture) => capture != null && capture is not IReadOnlySpriteCapture;

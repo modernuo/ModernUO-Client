@@ -69,9 +69,11 @@
     <Folder Include="Properties\" />
   </ItemGroup>
 
-  <!-- Third-party license texts for code copied into this project (BSD-3: binaries must carry the notice). They go
-       next to the executable in licenses\ for every build and publish. -->
+  <!-- Third-party notices and license texts, for code copied into this project and for the libraries shipped with it
+       (BSD-3: binaries must carry the notice). THIRD-PARTY-NOTICES.md goes next to the executable and the texts in
+       licenses\, for every build and publish. -->
   <ItemGroup>
+    <None Include="..\..\THIRD-PARTY-NOTICES.md" Link="THIRD-PARTY-NOTICES.md" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <None Include="..\..\licenses\*" Link="licenses\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
@@ -155,7 +157,6 @@
 
   <Target Name="CopyExternalDeps_publish" AfterTargets="Publish">
     <ItemGroup>
-      <MonockickstartPath Include="$(ProjectDir)..\..\tools\monokickstart\*.*" />
       <!-- Without the cuo_mp3 shared library when NativeAOT linked it statically. -->
       <DataFiles_x64_publish Include="@(DataFiles_x64)" Condition="'$(CuoMp3Static)' != 'true' or '%(Filename)' != 'cuo_mp3'" />
       <DataFiles_lib64_publish Include="@(DataFiles_lib64)" Condition="'$(CuoMp3Static)' != 'true' or '%(Filename)' != 'libcuo_mp3'" />
@@ -166,8 +167,6 @@
     <Copy SourceFiles="@(DataFiles_lib64_publish)" DestinationFolder="$(PublishDir)" SkipUnchangedFiles="true" Condition="'$(_IsLinux)' == 'true'" />
     <Copy SourceFiles="@(DataFiles_osx_publish)" DestinationFolder="$(PublishDir)" SkipUnchangedFiles="true" Condition="'$(_IsMacOS)' == 'true'" />
     <Copy SourceFiles="@(DataFiles_vulkan)" DestinationFolder="$(PublishDir)\vulkan\icd.d\" SkipUnchangedFiles="true" Condition="'$(_IsMacOS)' == 'true'" />
-
-    <Copy SourceFiles="@(MonockickstartPath)" DestinationFolder="$(PublishDir)\" SkipUnchangedFiles="true" Condition="'$(_IsLinux)' == 'true' Or '$(_IsMacOS)' == 'true'" />
 
   </Target>
 

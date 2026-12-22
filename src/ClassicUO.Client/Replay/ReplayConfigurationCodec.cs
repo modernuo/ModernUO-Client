@@ -28,7 +28,7 @@ internal static class ReplayConfigurationCodec
         bytes.Value("throttle_update_when_inactive"); bytes.Value(s.ThrottleUpdateWhenInactive);
         bytes.Value("present_at_display_rate"); bytes.Value(s.PresentAtDisplayRate);
         bytes.Value("vsync_present_on_change"); bytes.Value(s.VsyncPresentOnChange);
-        bytes.Value("motion_above_display_rate"); bytes.Value(s.MotionAboveDisplayRate);
+        bytes.Value("present_rate_multiple"); bytes.Value(s.PresentRateMultiple);
         bytes.Value("vsync_mailbox"); bytes.Value(s.VsyncMailbox);
         bytes.Value("event_loop_max_wait_ms"); bytes.Value(s.EventLoopMaxWaitMs);
         bytes.Value("event_loop_idle_wait"); bytes.Value(s.EventLoopIdleWait);

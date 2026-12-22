@@ -396,9 +396,6 @@ namespace ClassicUO
             var bytes = Loader.GetBackgroundImage().ToArray();
             using var ms = new MemoryStream(bytes);
             _renderTargets.InitializeBackground(Texture2D.FromStream(GraphicsDevice, ms));
-#if false
-            SetScene(new MainScene(this));
-#else
             UO.Load(this);
             // the startup renderer decision: with Gpu possible, the world pass is created now, before login; if that
             // fails, auto uses Legacy for the session and forced gpu exits (0xDEAF)
@@ -407,7 +404,6 @@ namespace ClassicUO
             Settings.GlobalSettings.Encryption = (byte) NetClient.Socket.Load(UO.FileManager.Version, (EncryptionType) Settings.GlobalSettings.Encryption);
 
             SetScene(new LoginScene(UO.World));
-#endif
             SetWindowPositionBySettings();
             LogDisplayAndAdapter();
         }
@@ -1157,6 +1153,12 @@ namespace ClassicUO
             if (Diagnostics.On) Diagnostics.UpdateEnd();
 #endif
 
+            // no frame for this Update's input; otherwise it waits for the next frame
+            if (LoopStats.On && LoopTiming.DropsPendingInput(_tickDrawSkipped, _presentOnChange, _suppressedDraw, _changePending))
+            {
+                LoopStats.NoteInputUnseen();
+            }
+
             if (_tickMode == LoopMode.Event && _suppressedDraw)
             {
                 EventLoopWait();
@@ -1403,6 +1405,11 @@ namespace ClassicUO
             if (Scene is Game.Scenes.GameScene geomScene)
             {
                 Game.Scenes.GeometryProbe.AfterComposite(this, _renderTargets, geomScene.Camera.Bounds, geomScene.Camera.Zoom);
+            }
+            if (DevTools.Diagnostics.Rendering.PresentMarker.On)
+            {
+                DevTools.Diagnostics.Rendering.PresentMarker.Draw(_uoSpriteBatch, (uint)PresentedFrameCount, Time.Ticks, (int)_presentMode,
+                    _mailboxSweep ? _finishStep : Settings.GlobalSettings.PresentRateMultiple, _refreshLocked, _drewMotion);
             }
             Game.Scenes.FrameBurst.AfterComposite(GraphicsDevice, _renderTargets, GraphicManager.PreferredBackBufferWidth, GraphicManager.PreferredBackBufferHeight);
 #endif

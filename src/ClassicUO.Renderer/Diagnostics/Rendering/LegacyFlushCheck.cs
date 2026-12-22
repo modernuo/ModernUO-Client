@@ -89,7 +89,7 @@ public sealed partial class UltimaBatcher2D
         [Conditional("CUO_DEVTOOLS")]
         internal static void BeforeDraw(UltimaBatcher2D batcher, int kind, VertexBuffer instances)
         {
-            if (!On || batcher._customEffect != null) return;
+            if (!On) return;
             Draws++;
             bool instanced = kind == Instance;
             if (instanced) InstanceDraws++;
@@ -118,9 +118,9 @@ public sealed partial class UltimaBatcher2D
             if (!On) return;
             SmallFlushes++;
             SmallFlushSprites += count;
-            if (batcher._basicUOEffect.HueSelected && batcher._customEffect == null && !batcher._geoOn && batcher._numSprites == 0) return;
+            if (batcher._basicUOEffect.HueSelected && !batcher._geoOn && batcher._numSprites == 0) return;
             SmallFlushMismatches++;
-            Mismatch($"small flush of {count}: technique {batcher._basicUOEffect.SelectedTechnique?.Name}, custom effect {batcher._customEffect != null}, " +
+            Mismatch($"small flush of {count}: technique {batcher._basicUOEffect.SelectedTechnique?.Name}, " +
                      $"geo {batcher._geoOn}, quads queued {batcher._numSprites}", batcher);
         }
 

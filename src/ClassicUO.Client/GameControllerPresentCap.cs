@@ -104,14 +104,14 @@ namespace ClassicUO
 #if CUO_DEVTOOLS
             if (PresentCapCheck.On)
                 PresentCapCheck.Update(now, Settings.GlobalSettings.PresentAtDisplayRate, _displayCapActive, _displayHz, _displayPeriod,
-                    Settings.GlobalSettings.MotionAboveDisplayRate && _presentMode != PresentModeKind.Vsync ? LoopTiming.MotionRateMultiple : 1);
+                    _presentMode != PresentModeKind.Vsync ? Settings.GlobalSettings.PresentRateMultiple : 1);
 #endif
             return due;
         }
 
         // ---- present-on-change (evloop-2) ----
         private bool _presentOnChange; // this tick: event loop and display-rate cap active
-        private bool _changePending, _continuous, _drewMotion;
+        private bool _changePending, _continuous, _moving, _drewMotion;
         private long _lastDrawTs, _pendingNetTs, _drawnNetTs, _motionSeen, _partialReadTs;
 
         // ---- the next visual change (evloop-4, baked in after quiet-1115) ----
@@ -166,10 +166,41 @@ namespace ClassicUO
             return LoopTiming.MsUntilTick(next != long.MaxValue, next, Time.Ticks, Stopwatch.GetElapsedTime(_updateStartTs).TotalMilliseconds);
         }
 
-        // motion_above_display_rate: the period while something moves (this Update's motion or the last drawn frame's, so the
+        // present_rate_multiple: the period while something moves (this Update's motion or the last drawn frame's, so the
         // wait after a motion frame is planned on it) and the present does not block
-        private long PresentPeriod => LoopTiming.PresentPeriod(_displayPeriod, Settings.GlobalSettings.MotionAboveDisplayRate,
-            _presentMode != PresentModeKind.Vsync, _continuous || _drewMotion);
+        private long PresentPeriod => LoopTiming.PresentPeriod(_displayPeriod, Settings.GlobalSettings.PresentRateMultiple,
+            _presentMode != PresentModeKind.Vsync, _moving || _drewMotion);
+
+        // vsync_mailbox: whether the last frame's successor is timed to the monitor's refresh (RefreshLock)
+        private bool _refreshLocked;
+        private double _buildTicks;
+#if CUO_DEVTOOLS
+        private static readonly bool _mailboxLock = Environment.GetEnvironmentVariable("CUO_MAILBOX_LOCK") != "0";
+        // CUO_MAILBOX_LOCK=sweep: a new finish point (0, 1/8 .. 7/8) every second, to find where frames miss their refresh
+        private static readonly bool _mailboxSweep = Environment.GetEnvironmentVariable("CUO_MAILBOX_LOCK") == "sweep";
+        private int _finishStep;
+#else
+        private const bool _mailboxLock = true;
+#endif
+
+        // Moves the anchor so that the next frame is due when it has to start to be ready for its refresh.
+        private void LockToRefresh(long now, long period)
+        {
+            _refreshLocked = _mailboxLock && _presentOnChange && _presentMode == PresentModeKind.Mailbox && period > 0 && RefreshClock.Update(now, _displayPeriod);
+
+            if (!_refreshLocked)
+            {
+                return;
+            }
+
+            _buildTicks = RefreshLock.SmoothBuild(_buildTicks, CUOEnviroment.LastFrameBuildMs * Stopwatch.Frequency / 1000.0);
+            long step = RefreshClock.Period / Math.Max(1, _displayPeriod / period);
+            double finish = RefreshLock.FinishPoint;
+#if CUO_DEVTOOLS
+            if (_mailboxSweep) finish = (_finishStep = (int)(now / Stopwatch.Frequency % 8)) / 8.0;
+#endif
+            _lastDrawTs = RefreshLock.NextStart(now, RefreshClock.VBlank, step, (long)_buildTicks, finish) - period;
+        }
 
         private double DisplayIntervalMs => PresentPeriod * 1000.0 / Stopwatch.Frequency;
 
@@ -221,12 +252,14 @@ namespace ClassicUO
             if (motion != _motionSeen)
             {
                 _motionSeen = motion;
-                _changePending = _continuous = true;
+                _changePending = _continuous = _moving = true;
             }
 
             if (VisualDue.Continuous != VisualSource.None)
             {
                 _changePending = _continuous = true;
+                // rain or snow alone does not raise the present rate
+                _moving |= (VisualDue.Continuous & ~VisualSource.Weather) != 0;
             }
 
             if (AssetWake.ChangeDue)
@@ -270,12 +303,15 @@ namespace ClassicUO
             long period = _presentOnChange ? PresentPeriod : 0;
 #if CUO_DEVTOOLS
             if (MotionRateCheck.On && _presentOnChange)
-                MotionRateCheck.Draw(now, _lastDrawTs, period, _displayPeriod, Settings.GlobalSettings.MotionAboveDisplayRate, _presentMode, _displayHz);
+                MotionRateCheck.Draw(now, _lastDrawTs, period, _displayPeriod, Settings.GlobalSettings.PresentRateMultiple, _presentMode, _displayHz);
 #endif
             _lastDrawTs = LoopTiming.PresentAnchor(_lastDrawTs, now, period);
-            _drewMotion = _continuous;
+            LockToRefresh(now, period);
+            _drewMotion = _moving;
+            _moving = false;
             _drawnNetTs = _pendingNetTs;
             _pendingNetTs = 0;
+            if (LoopStats.On) LoopStats.NoteInputDraw();
             _changePending = _continuous;
             _continuous = false;
         }
@@ -293,6 +329,8 @@ namespace ClassicUO
 
                 _drawnNetTs = 0;
             }
+
+            if (LoopStats.On) LoopStats.NoteInputPresent(SDL_GetTicksNS());
         }
 
         // present-on-change: a non-blocking drain and dispatch outside Update, right after Present and before the wait (never

@@ -11,7 +11,7 @@
     <!-- win-x64 on Windows; elsewhere the build machine's architecture, or the RuntimeIdentifier given -->
     <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == '' and $([MSBuild]::IsOSPlatform('Windows'))">win-x64</RuntimeIdentifier>
     <PlatformTarget Condition="$(RuntimeIdentifier.EndsWith('-x64'))">x64</PlatformTarget>
-    <!-- Class library: the renderer, streaming and pack tables. Uo.Render.App (benches, screenshots) and Uo.Client are the exes. -->
+    <!-- Class library: the renderer, streaming and pack tables. Uo.Render.App (benches, screenshots) is the exe. -->
     <!-- Shader compilers, used only by the opt-in regenerate (-p:CompileShaders=true). DXIL: the Windows SDK dxc.
          SPIR-V: an official DXC release (v1.9.2609; the SDK dxc has no SPIR-V backend). -->
     <Dxc Condition="'$(Dxc)' == ''">C:\Program Files (x86)\Windows Kits\10\bin\10.0.26100.0\x64\dxc.exe</Dxc>

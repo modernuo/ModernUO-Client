@@ -24,7 +24,8 @@ namespace ClassicUO
         private double _riHz;
         private int _riFps;
         private LoopMode _riLoop;
-        private bool _riCap, _riMotionFast;
+        private bool _riCap, _riLocked;
+        private int _riRateMultiple;
 
         private void RenderInfoCheck()
         {
@@ -55,13 +56,13 @@ namespace ClassicUO
             float zoom = Scene?.Camera.Zoom ?? 0f;
             float gpuScale = _gpuWorld != null && zoom > 0f ? 1f / zoom : 0f;
             int fps = Settings.GlobalSettings.FPS;
-            bool motionFast = Settings.GlobalSettings.MotionAboveDisplayRate;
+            int rateMultiple = Settings.GlobalSettings.PresentRateMultiple;
 
             if (_renderInfoLogged && winW == _riWinW && winH == _riWinH && pixW == _riPixW && pixH == _riPixH && pp.BackBufferWidth == _riBackW &&
                 pp.BackBufferHeight == _riBackH && targetW == _riTargetW && targetH == _riTargetH && displayScale == _riDisplayScale &&
                 screenScale == _riScreenScale && zoom == _riZoom && gpuScale == _riGpuScale && forcePoint == _riForcePoint &&
                 _presentMode == _riPresent && _displayHz == _riHz && fps == _riFps && _tickMode == _riLoop && _displayCapActive == _riCap &&
-                motionFast == _riMotionFast)
+                rateMultiple == _riRateMultiple && _refreshLocked == _riLocked)
             {
                 return;
             }
@@ -69,7 +70,7 @@ namespace ClassicUO
             _renderInfoLogged = true;
             (_riWinW, _riWinH, _riPixW, _riPixH, _riBackW, _riBackH, _riTargetW, _riTargetH) = (winW, winH, pixW, pixH, pp.BackBufferWidth, pp.BackBufferHeight, targetW, targetH);
             (_riDisplayScale, _riScreenScale, _riZoom, _riGpuScale, _riForcePoint) = (displayScale, screenScale, zoom, gpuScale, forcePoint);
-            (_riPresent, _riHz, _riFps, _riLoop, _riCap, _riMotionFast) = (_presentMode, _displayHz, fps, _tickMode, _displayCapActive, motionFast);
+            (_riPresent, _riHz, _riFps, _riLoop, _riCap, _riRateMultiple, _riLocked) = (_presentMode, _displayHz, fps, _tickMode, _displayCapActive, rateMultiple, _refreshLocked);
 
             // the Gpu world's pixel path (Uo.Render WorldRenderer/Renderer): scale < 0.999 trilinear (SampleTile for flat
             // tiles), else sharp-bilinear (texel-centre snap, point-sampled coverage for flat tiles); force_point: point sampler
@@ -82,7 +83,7 @@ namespace ClassicUO
                 $"gpu_world_scale={gpuScale:0.####} gpu_path={path} " +
                 $"present={_presentMode} vsync={GraphicManager.SynchronizeWithVerticalRetrace} refresh_hz={_displayHz:0.###} fps_limit={fps} loop={_tickMode} " +
                 $"present_at_display_rate={Settings.GlobalSettings.PresentAtDisplayRate} present_cap_active={_displayCapActive} " +
-                $"vsync_present_on_change={Settings.GlobalSettings.VsyncPresentOnChange} motion_above_display_rate={motionFast}");
+                $"vsync_present_on_change={Settings.GlobalSettings.VsyncPresentOnChange} present_rate_multiple={rateMultiple} refresh_locked={_refreshLocked}");
         }
     }
 }

@@ -20,6 +20,29 @@ namespace ClassicUO.UnitTests.Loop
         // ---- mode decision (fallbacks) ----
 
         [Theory]
+        [InlineData(false, false, false, false, false)]
+        [InlineData(false, false, false, true, false)]
+        [InlineData(false, false, true, false, false)]
+        [InlineData(false, false, true, true, false)]
+        [InlineData(false, true, false, false, false)]
+        [InlineData(false, true, false, true, false)]
+        [InlineData(false, true, true, false, true)]
+        [InlineData(false, true, true, true, false)]
+        [InlineData(true, false, false, false, true)]
+        [InlineData(true, false, false, true, true)]
+        [InlineData(true, false, true, false, true)]
+        [InlineData(true, false, true, true, true)]
+        [InlineData(true, true, false, false, true)]
+        [InlineData(true, true, false, true, true)]
+        [InlineData(true, true, true, false, true)]
+        [InlineData(true, true, true, true, true)]
+        public void Input_Is_Dropped_Only_When_No_Frame_Can_Show_It(bool tickDrawSkipped, bool presentOnChange, bool suppressedDraw,
+            bool changePending, bool dropped)
+        {
+            LoopTiming.DropsPendingInput(tickDrawSkipped, presentOnChange, suppressedDraw, changePending).Should().Be(dropped);
+        }
+
+        [Theory]
         [InlineData(false, true, false, 0)] // no waiter for this OS (or event_loop_linux off)
         [InlineData(true, false, false, 0)] // waiter missing or its probe failed
         [InlineData(true, true, true, 0)] // late-wake backoff in force

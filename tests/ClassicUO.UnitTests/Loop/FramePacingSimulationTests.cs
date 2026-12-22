@@ -24,6 +24,7 @@ namespace ClassicUO.UnitTests.Loop
         {
             PresentOnChangeDrawStart, // before the fix: the rate limit runs from the draw start
             PresentOnChangeAnchored, // LoopTiming.PresentAnchor
+            RefreshLocked, // vsync_mailbox: RefreshLock.NextStart (vsync false: the newest finished frame at each scanout, as in mailbox mode)
             FpsCap // fps > 0: LoopTiming.DrawDue's accumulator
         }
 
@@ -92,7 +93,13 @@ namespace ClassicUO.UnitTests.Loop
 
                 if (due)
                 {
-                    anchor = path == Path.PresentOnChangeAnchored ? LoopTiming.PresentAnchor(anchor, t, period) : t;
+                    anchor = path switch
+                    {
+                        Path.PresentOnChangeAnchored => LoopTiming.PresentAnchor(anchor, t, period),
+                        // the panel samples at the middle line (below), so that is the vblank here; DWM's time is ~100 us early
+                        Path.RefreshLocked => RefreshLock.NextStart(t, (long)(phase + panelUs / 2) - 100, (long)Math.Round(panelUs), (long)drawUs, RefreshLock.FinishPoint) - period,
+                        _ => t
+                    };
                     t += (long)Jit(drawUs);
 
                     if (vsync)
@@ -315,39 +322,62 @@ namespace ClassicUO.UnitTests.Loop
             }
         }
 
-        // motion_above_display_rate off: the display period in every case (the behaviour before the switch)
+        // present_rate_multiple 1: the display period in every case
         [Theory]
         [InlineData(true, true)]
         [InlineData(true, false)]
         [InlineData(false, true)]
         [InlineData(false, false)]
-        public void PresentPeriod_Switch_Off_Keeps_The_Display_Period(bool nonBlocking, bool motion)
+        public void PresentPeriod_At_One_Keeps_The_Display_Period(bool nonBlocking, bool motion)
         {
-            LoopTiming.PresentPeriod(13_889, false, nonBlocking, motion).Should().Be(13_889);
+            LoopTiming.PresentPeriod(13_889, 1, nonBlocking, motion).Should().Be(13_889);
         }
 
         [Fact]
-        public void PresentPeriod_Switch_On_Divides_Only_Motion_Without_A_Blocking_Present()
+        public void PresentPeriod_Multiple_Divides_Only_Motion_Without_A_Blocking_Present()
         {
-            LoopTiming.PresentPeriod(13_889, true, true, true).Should().Be(13_889 / LoopTiming.MotionRateMultiple);
-            LoopTiming.PresentPeriod(13_889, true, false, true).Should().Be(13_889, "FIFO vsync paces itself");
-            LoopTiming.PresentPeriod(13_889, true, true, false).Should().Be(13_889, "an idle screen presents on change");
-            LoopTiming.PresentPeriod(0, true, true, true).Should().Be(0, "no display rate");
+            LoopTiming.PresentPeriod(13_889, 3, true, true).Should().Be(13_889 / 3);
+            LoopTiming.PresentPeriod(13_889, 2, true, true).Should().Be(13_889 / 2);
+            LoopTiming.PresentPeriod(13_889, 3, false, true).Should().Be(13_889, "FIFO vsync paces itself");
+            LoopTiming.PresentPeriod(13_889, 3, true, false).Should().Be(13_889, "an idle screen presents on change");
+            LoopTiming.PresentPeriod(0, 3, true, true).Should().Be(0, "no display rate");
         }
 
-        // switch on (three presents per display interval while moving, vsync off): no phase of the panel against the client's
-        // clock shows a frame twice or skips one; at the display rate (switch off) some phases do
+        // vsync_mailbox at one frame per refresh: locked to the refresh no phase repeats or skips; on its own clock some do
+        [Theory]
+        [InlineData(72.0, 71.928, 3000)]
+        [InlineData(143.86, 143.8945, 700)]
+        [InlineData(143.86, 143.8945, 2500)]
+        public void Refresh_Lock_Shows_Every_Frame_Once(double detectedHz, double panelHz, double drawUs)
+        {
+            double worstFree = 0, worstLocked = 0;
+
+            for (int seed = 100; seed < 120; seed++)
+            {
+                var free = Run(Path.PresentOnChangeAnchored, detectedHz, panelHz, false, 0, 100, drawUs, 300, seed, 20);
+                var locked = Run(Path.RefreshLocked, detectedHz, panelHz, false, 0, 100, drawUs, 300, seed, 20);
+                worstFree = Math.Max(worstFree, free.RepeatPercent + free.SkipPercent);
+                worstLocked = Math.Max(worstLocked, locked.RepeatPercent + locked.SkipPercent);
+                locked.FramesPerSec.Should().BeApproximately(panelHz, 0.5);
+            }
+
+            worstLocked.Should().BeLessThan(0.1);
+            worstFree.Should().BeGreaterThan(1);
+        }
+
+        // present_rate_multiple 3 (vsync off): no phase of the panel against the client's
+        // clock shows a frame twice or skips one; at 1 some phases do
         [Theory]
         [InlineData(72.0)]
         [InlineData(71.928)]
-        public void Motion_Above_Display_Rate_Has_No_Bad_Phase_With_Vsync_Off(double panelHz)
+        public void Three_Presents_Per_Refresh_Have_No_Bad_Phase_With_Vsync_Off(double panelHz)
         {
             double worstOff = 0, worstOn = 0;
 
             for (int seed = 100; seed < 120; seed++)
             {
                 var off = Run(Path.PresentOnChangeAnchored, 72, panelHz, false, 0, 300, 3000, 300, seed, 20);
-                var on = Run(Path.PresentOnChangeAnchored, 72, panelHz, false, 0, 300, 3000, 300, seed, 20, LoopTiming.MotionRateMultiple);
+                var on = Run(Path.PresentOnChangeAnchored, 72, panelHz, false, 0, 300, 3000, 300, seed, 20, 3);
                 worstOff = Math.Max(worstOff, off.RepeatPercent + off.SkipPercent);
                 worstOn = Math.Max(worstOn, on.RepeatPercent + on.SkipPercent);
             }

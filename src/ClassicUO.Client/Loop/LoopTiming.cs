@@ -142,16 +142,16 @@ namespace ClassicUO.Loop
             return now - deadline < period / 2 ? deadline : now;
         }
 
-        /// <summary>motion_above_display_rate: how many presents per display interval while something moves.</summary>
-        public const int MotionRateMultiple = 3;
+        /// <summary>The highest present_rate_multiple.</summary>
+        public const int MaxPresentRateMultiple = 4;
 
         /// <summary>
-        /// Present on change: the rate limit's period (ticks). motion_above_display_rate (<paramref name="on"/>) divides the
-        /// display period by <see cref="MotionRateMultiple"/> while something moves (<paramref name="motion"/>) and the present
+        /// Present on change: the rate limit's period (ticks). present_rate_multiple (<paramref name="multiple"/>) divides the
+        /// display period while something moves (<paramref name="motion"/>) and the present
         /// does not wait for the vblank (<paramref name="nonBlocking"/>: vsync off or mailbox); otherwise the display period.
         /// </summary>
-        public static long PresentPeriod(long displayPeriod, bool on, bool nonBlocking, bool motion)
-            => on && nonBlocking && motion && displayPeriod > 0 ? Math.Max(1, displayPeriod / MotionRateMultiple) : displayPeriod;
+        public static long PresentPeriod(long displayPeriod, int multiple, bool nonBlocking, bool motion)
+            => multiple > 1 && nonBlocking && motion && displayPeriod > 0 ? Math.Max(1, displayPeriod / multiple) : displayPeriod;
 
         /// <summary>Present on change: the longest time between two presents (owner default ~1 s).</summary>
         public const double AnimDueSafetyNetMs = 1000;
@@ -202,6 +202,13 @@ namespace ClassicUO.Loop
 
             return true;
         }
+
+        /// <summary>
+        /// LoopStats input-to-present: whether this Update's input can show in no frame, because the tick skips drawing
+        /// (minimized, held or a lost device) or present on change has nothing pending. Every other mode draws at its cadence.
+        /// </summary>
+        public static bool DropsPendingInput(bool tickDrawSkipped, bool presentOnChange, bool suppressedDraw, bool changePending)
+            => tickDrawSkipped || (presentOnChange && suppressedDraw && !changePending);
 
         /// <summary>Present on change: whether this iteration draws (within <see cref="DrawSlackMs"/> of the deadline).</summary>
         public static bool PresentDue(bool changePending, double msSinceLastPresent, double intervalMs, double msUntilVisualDue)

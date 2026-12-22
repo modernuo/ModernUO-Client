@@ -87,23 +87,12 @@ namespace ClassicUO.UnitTests.Renderer
                 Add("restore");
             }
 
-            public void CustomPass(EffectPass pass)
-            {
-                _applied = 'C';
-                Add("custom");
-            }
-
             public void BufferData(VertexBuffer buffer, int offsetBytes, int bytes, SetDataOptions hint) => Add("data:" + N(buffer));
 
             public void DrawIndexed(int baseVertex, int numVertices, int startIndex, int primitiveCount)
             {
                 Draws++;
                 Add($"draw:{baseVertex},{numVertices},{startIndex},{primitiveCount}");
-
-                if (_applied == 'C')
-                {
-                    return;
-                }
 
                 _applied.Should().Be('N', "a quad, mesh or direct draw needs the selected technique applied");
                 _committed.Should().Be(_version, "the parameters must be committed by the last apply");
@@ -151,7 +140,6 @@ namespace ClassicUO.UnitTests.Renderer
             public void ApplyPass() { }
             public void ApplyInstanced() { }
             public void RestoreTechnique() { }
-            public void CustomPass(EffectPass pass) { }
             public void BufferData(VertexBuffer buffer, int offsetBytes, int bytes, SetDataOptions hint) { }
             public void DrawIndexed(int baseVertex, int numVertices, int startIndex, int primitiveCount) { }
             public void DrawInstanced(int instances) { }
@@ -377,26 +365,6 @@ namespace ClassicUO.UnitTests.Renderer
         }
 
         [Fact]
-        public void Off_CustomEffect_Is_The_Old_Order()
-        {
-            var f = new Fixture();
-            var effect = Fake<Effect>();
-            var technique = Fake<EffectTechnique>();
-            var passes = (EffectPassCollection)Activator.CreateInstance(typeof(EffectPassCollection), BindingFlags.Instance | BindingFlags.NonPublic, null,
-                new object[] { new List<EffectPass> { Fake<EffectPass>(), Fake<EffectPass>() } }, null)!;
-            typeof(EffectTechnique).GetField("<Passes>k__BackingField", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(technique, passes);
-            typeof(Effect).GetField("INTERNAL_currentTechnique", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(effect, technique);
-
-            f.Batcher.Begin(effect, Matrix.Identity);
-            f.Quads(f.A);
-            f.Flush();
-            f.Take().Should().Equal("states", "indices:idx", "stream:vb", "pass", "data:vb", "texture:a", "custom", "draw:0,4,0,2", "custom", "draw:0,4,0,2");
-            f.Quads(f.A);
-            f.Flush();
-            f.Take().Should().Equal("states", "indices:idx", "stream:vb", "pass", "data:vb", "texture:a", "custom", "draw:4,4,0,2", "custom", "draw:4,4,0,2");
-        }
-
-        [Fact]
         public void Off_RecordingReplay_Is_The_Old_Order()
         {
             var f = new Fixture();
@@ -617,17 +585,16 @@ namespace ClassicUO.UnitTests.Renderer
         [Fact]
         public void Small_Flush_Conditions()
         {
-            UltimaBatcher2D.TakesSmallFlush(8, 8, 0, false, true, false, false, false, false).Should().BeTrue();
-            UltimaBatcher2D.TakesSmallFlush(0, 1, 0, false, true, false, false, false, false).Should().BeFalse("0 is off");
-            UltimaBatcher2D.TakesSmallFlush(8, 9, 0, false, true, false, false, false, false).Should().BeFalse("over the threshold");
-            UltimaBatcher2D.TakesSmallFlush(8, 0, 0, false, true, false, false, false, false).Should().BeFalse("nothing pending");
-            UltimaBatcher2D.TakesSmallFlush(8, 2, 1, false, true, false, false, false, false).Should().BeFalse("quads queued");
-            UltimaBatcher2D.TakesSmallFlush(8, 2, 0, true, true, false, false, false, false).Should().BeFalse("instanced pass applied: no switch saved");
-            UltimaBatcher2D.TakesSmallFlush(8, 2, 0, false, false, false, false, false, false).Should().BeFalse("land clip/geo technique: another pixel shader");
-            UltimaBatcher2D.TakesSmallFlush(8, 2, 0, false, true, true, false, false, false).Should().BeFalse("geo");
-            UltimaBatcher2D.TakesSmallFlush(8, 2, 0, false, true, false, true, false, false).Should().BeFalse("custom effect");
-            UltimaBatcher2D.TakesSmallFlush(8, 2, 0, false, true, false, false, true, false).Should().BeFalse("recording");
-            UltimaBatcher2D.TakesSmallFlush(8, 2, 0, false, true, false, false, false, true).Should().BeFalse("suppressed");
+            UltimaBatcher2D.TakesSmallFlush(8, 8, 0, false, true, false, false, false).Should().BeTrue();
+            UltimaBatcher2D.TakesSmallFlush(0, 1, 0, false, true, false, false, false).Should().BeFalse("0 is off");
+            UltimaBatcher2D.TakesSmallFlush(8, 9, 0, false, true, false, false, false).Should().BeFalse("over the threshold");
+            UltimaBatcher2D.TakesSmallFlush(8, 0, 0, false, true, false, false, false).Should().BeFalse("nothing pending");
+            UltimaBatcher2D.TakesSmallFlush(8, 2, 1, false, true, false, false, false).Should().BeFalse("quads queued");
+            UltimaBatcher2D.TakesSmallFlush(8, 2, 0, true, true, false, false, false).Should().BeFalse("instanced pass applied: no switch saved");
+            UltimaBatcher2D.TakesSmallFlush(8, 2, 0, false, false, false, false, false).Should().BeFalse("land clip/geo technique: another pixel shader");
+            UltimaBatcher2D.TakesSmallFlush(8, 2, 0, false, true, true, false, false).Should().BeFalse("geo");
+            UltimaBatcher2D.TakesSmallFlush(8, 2, 0, false, true, false, true, false).Should().BeFalse("recording");
+            UltimaBatcher2D.TakesSmallFlush(8, 2, 0, false, true, false, false, true).Should().BeFalse("suppressed");
         }
 
         // ---- allocations, settings ----

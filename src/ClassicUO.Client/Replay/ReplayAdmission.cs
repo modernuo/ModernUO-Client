@@ -384,7 +384,7 @@ internal static class ReplayAdmission
             S("throttle_update_when_inactive",s.ThrottleUpdateWhenInactive),
             S("present_at_display_rate",s.PresentAtDisplayRate),
             S("vsync_present_on_change",s.VsyncPresentOnChange),
-            S("motion_above_display_rate",s.MotionAboveDisplayRate),
+            S("present_rate_multiple",s.PresentRateMultiple),
             S("vsync_mailbox",s.VsyncMailbox),
             S("event_loop_max_wait_ms",s.EventLoopMaxWaitMs),
             S("event_loop_idle_wait",s.EventLoopIdleWait),
