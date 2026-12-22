@@ -288,6 +288,16 @@ semantic|Capture callback schedule input is converted once to microseconds; repl
 semantic|Capture callback schedule input is converted once to microseconds; replay callbacks use the recorded schedule and never poll GameTime.|src/ClassicUO.Client/Replay/ReplayClock.cs|SkippedDrawElapsedMilliseconds|time.ElapsedGameTime
 semantic|Exports declared RandomHelper state without advancing it; all snapshots remain mutation-thread owned.|src/ClassicUO.Client/Replay/ReplaySemanticState.cs|Capture|RandomHelper.ExportState
 semantic|Imports only validated declared RNG reset stream zero; no wall random source is used.|src/ClassicUO.Client/Replay/ReplaySession.cs|Apply|ClassicUO.Utility.RandomHelper.ImportState
+excluded|Tests and manual benchmarks of the record library, compiled only into the unit tests; never part of a client build.|src/ClassicUO.Ecs/FrifloTests/EcsReadCostBench.cs|Build|newRandom(seed)
+excluded|Tests and manual benchmarks of the record library, compiled only into the unit tests; never part of a client build.|src/ClassicUO.Ecs/FrifloTests/EcsReadCostBench.cs|Measure|DateTime.Now
+excluded|Tests and manual benchmarks of the record library, compiled only into the unit tests; never part of a client build.|src/ClassicUO.Ecs/FrifloTests/EcsReadCostBench.cs|Pass|Stopwatch.GetTimestamp
+excluded|Tests and manual benchmarks of the record library, compiled only into the unit tests; never part of a client build.|src/ClassicUO.Ecs/FrifloTests/EcsReadCostBench.cs|Pass|Stopwatch.GetTimestamp
+excluded|Tests and manual benchmarks of the record library, compiled only into the unit tests; never part of a client build.|src/ClassicUO.Ecs/FrifloTests/EcsReadTests.cs|Reads_Match_GetComponent_Over_Mixed_Archetypes|newRandom(5)
+excluded|Tests and manual benchmarks of the record library, compiled only into the unit tests; never part of a client build.|src/ClassicUO.Ecs/FrifloTests/GatherCostBench.cs|Build|newRandom(seed)
+excluded|Tests and manual benchmarks of the record library, compiled only into the unit tests; never part of a client build.|src/ClassicUO.Ecs/FrifloTests/GatherCostBench.cs|Measure|DateTime.Now
+excluded|Tests and manual benchmarks of the record library, compiled only into the unit tests; never part of a client build.|src/ClassicUO.Ecs/FrifloTests/GatherCostBench.cs|Pass|Stopwatch.GetTimestamp
+excluded|Tests and manual benchmarks of the record library, compiled only into the unit tests; never part of a client build.|src/ClassicUO.Ecs/FrifloTests/GatherCostBench.cs|Pass|Stopwatch.GetTimestamp
+excluded|Tests and manual benchmarks of the record library, compiled only into the unit tests; never part of a client build.|src/ClassicUO.Ecs/FrifloTests/GatherCostBench.cs|Run|newRandom(11)
 resource|Audio pump/refill timing only; ReplayOfflineHost sinks playback before any audio device/stream is created.|src/ClassicUO.IO/Audio/MusicStream.cs|MusicStream.ctor|Stopwatch.GetTimestamp
 resource|Audio pump/refill timing only; ReplayOfflineHost sinks playback before any audio device/stream is created.|src/ClassicUO.IO/Audio/MusicStream.cs|Pump|Stopwatch.GetElapsedTime
 resource|Audio pump/refill timing only; ReplayOfflineHost sinks playback before any audio device/stream is created.|src/ClassicUO.IO/Audio/MusicStream.cs|Pump|Stopwatch.GetTimestamp

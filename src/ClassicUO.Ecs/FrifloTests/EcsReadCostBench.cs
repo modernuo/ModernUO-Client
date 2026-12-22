@@ -190,6 +190,75 @@ namespace ClassicUO.UnitTests.Ecs
             return s;
         }
 
+        // the seam (Records) over the same reads: each must cost what the call it forwards to costs
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static ulong SeamGet1(Entity[] es)
+        {
+            ulong s = 0;
+
+            for (int i = 0; i < es.Length; i++)
+            {
+                s += Records.Get<Hue>(es[i]).Value;
+            }
+
+            return s;
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static ulong SeamGetCold1(Entity[] es)
+        {
+            ulong s = 0;
+
+            for (int i = 0; i < es.Length; i++)
+            {
+                s += Records.GetCold<Hue>(es[i]).Value;
+            }
+
+            return s;
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static ulong SeamTryGet1(Entity[] es)
+        {
+            ulong s = 0;
+
+            for (int i = 0; i < es.Length; i++)
+            {
+                s += Records.TryGet(es[i], out Hue h) ? h.Value : 1u;
+            }
+
+            return s;
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static ulong SeamRow5(Entity[] es)
+        {
+            ulong s = 0;
+
+            for (int i = 0; i < es.Length; i++)
+            {
+                EcsRow r = Records.Row(es[i]);
+                s += r.Get<Serial>().Value ^ r.Get<Graphic>().Value ^ r.Get<Hue>().Value ^ r.Get<Position>().X ^
+                     r.Get<ClassicUO.Ecs.Flags>().Value;
+            }
+
+            return s;
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static ulong SeamTags(Entity[] es)
+        {
+            ulong s = 0;
+
+            for (int i = 0; i < es.Length; i++)
+            {
+                EcsRow r = Records.Row(es[i]);
+                s += r.Get<Hue>().Value ^ (r.HasTag<OnGround>() ? 1u : 0u) ^ (r.HasTag<MultiTag>() ? 2u : 0u);
+            }
+
+            return s;
+        }
+
         private static Entity[] Build(EntityStore store, int n, int seed)
         {
             var rnd = new Random(seed);
@@ -256,6 +325,8 @@ namespace ClassicUO.UnitTests.Ecs
                 ("Data.Get x1", DataGet1), ("EcsRead.Get x1", HelperGet1), ("EcsRead.TryGet x1", HelperTryGet1),
                 ("GetComponent x5", GetComponent5), ("Data.Get x5", DataGet5), ("EcsRead.Get x5", HelperGet5),
                 ("EcsRead.Row x5", HelperRow5), ("Data + 2 tags", DataTags), ("EcsRead.Row + 2 tags", HelperTags),
+                ("Records.GetCold x1", SeamGetCold1), ("Records.Get x1", SeamGet1), ("Records.TryGet x1", SeamTryGet1),
+                ("Records.Row x5", SeamRow5), ("Records.Row + 2 tags", SeamTags),
             };
 
             var sb = new StringBuilder();
@@ -286,6 +357,11 @@ namespace ClassicUO.UnitTests.Ecs
                 Assert.Equal(expect5, HelperGet5(es));
                 Assert.Equal(expect5, HelperRow5(es));
                 Assert.Equal(DataTags(es), HelperTags(es));
+                Assert.Equal(expect1, SeamGet1(es));
+                Assert.Equal(expect1, SeamGetCold1(es));
+                Assert.Equal(TryGetComponent1(es), SeamTryGet1(es));
+                Assert.Equal(expect5, SeamRow5(es));
+                Assert.Equal(DataTags(es), SeamTags(es));
 
                 int passes = Math.Max(1, 100_000 / n);
                 int rounds = 201;

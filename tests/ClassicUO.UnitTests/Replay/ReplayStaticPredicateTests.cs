@@ -5,7 +5,6 @@ using System.Linq;
 using System.Reflection;
 using System.Resources;
 using ClassicUO.Resources;
-using Friflo.Engine.ECS;
 using Xunit;
 
 namespace ClassicUO.UnitTests.Replay;
@@ -64,9 +63,9 @@ public sealed partial class ReplayStaticStateTripwireTests
 
     public static void ProbeSchemaCorruption()
     {
-        var store = new EntityStore();
-        var entity = store.CreateEntity(new ClassicUO.Ecs.Position());
-        ClassicUO.Ecs.EcsRead.Get<ClassicUO.Ecs.Position>(entity);
+        var store = Records.CreateStore();
+        var entity = Records.Create(store, new ClassicUO.Ecs.Position());
+        Records.Get<ClassicUO.Ecs.Position>(entity);
         var slot = typeof(ClassicUO.Ecs.EcsRead).GetNestedType("Slot`1", BindingFlags.NonPublic)
             .MakeGenericType(typeof(ClassicUO.Ecs.Position)).GetField("Value");
         int previous = (int)slot.GetValue(null);
@@ -75,10 +74,10 @@ public sealed partial class ReplayStaticStateTripwireTests
         {
             var error = Assert.Throws<InvalidOperationException>(() => Probe(() => slot.SetValue(null, int.MaxValue)));
             Assert.Contains("Allowlist predicate failed: ClassicUO.Ecs:ClassicUO.Ecs.EcsRead+Slot", error.Message);
-            Assert.Throws<IndexOutOfRangeException>(() => { ClassicUO.Ecs.EcsRead.Get<ClassicUO.Ecs.Position>(entity); });
+            Assert.Throws<IndexOutOfRangeException>(() => { Records.Get<ClassicUO.Ecs.Position>(entity); });
         }
         finally { slot.SetValue(null, previous); }
-        ClassicUO.Ecs.EcsRead.Get<ClassicUO.Ecs.Position>(entity);
+        Records.Get<ClassicUO.Ecs.Position>(entity);
     }
 
     [ReplayPoolAuditFact]
@@ -136,7 +135,7 @@ public sealed partial class ReplayStaticStateTripwireTests
             check();
             rule.Field.SetValue(null, int.MaxValue);
             Assert.ThrowsAny<Exception>(check);
-            int expected = EntityStore.GetEntitySchema().GetComponentType<ClassicUO.Ecs.Position>().StructIndex + 1;
+            int expected = Ecs.RecordLibrary.SlotOf(typeof(ClassicUO.Ecs.Position));
             rule.Field.SetValue(null, expected);
             check();
             var initializedCheck = rule.Capture();

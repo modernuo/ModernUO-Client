@@ -6,7 +6,6 @@ using ClassicUO.Ecs;
 using ClassicUO.Game.Data;
 using ClassicUO.Game.GameObjects;
 using Uo.Pack;
-using EcsEntity = Friflo.Engine.ECS.Entity;
 
 namespace ClassicUO.Game
 {
@@ -31,7 +30,7 @@ namespace ClassicUO.Game
     /// </summary>
     internal sealed class WornCache
     {
-        public EcsEntity Entity;
+        public Record Entity;
         public uint Serial, Epoch;
         public ulong Version;
         public long Writes;
@@ -439,7 +438,7 @@ namespace ClassicUO.Game
                     c.Held = WornHeld.NotHeld;
                     c.ClearItems();
                 }
-                else if (mirror.TryGetEntity(mobile.Serial, out EcsEntity e) && e.HasComponent<EquipmentSlots>())
+                else if (mirror.TryGetEntity(mobile.Serial, out Record e) && Records.Has<EquipmentSlots>(e))
                 {
                     c.Held = WornHeld.Record;
                     c.Entity = e;
@@ -453,7 +452,7 @@ namespace ClassicUO.Game
 
             if (c.Held == WornHeld.Record)
             {
-                ref WornLayers w = ref c.Entity.GetComponent<EquipmentSlots>().Worn;
+                ref WornLayers w = ref Records.GetCold<EquipmentSlots>(c.Entity).Worn;
 
                 if (w.Version != c.Version || c.Version == 0)
                 {

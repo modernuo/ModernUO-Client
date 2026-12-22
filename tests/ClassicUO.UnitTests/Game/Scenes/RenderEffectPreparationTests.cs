@@ -90,7 +90,7 @@ public class RenderEffectPreparationTests
     {
         var (anims, tables) = AnimFixture(23);
         var entity = MobileCase(new WorldMirror(), "plain");
-        ref var state = ref entity.GetComponent<AnimationState>();
+        ref var state = ref Records.GetCold<AnimationState>(entity);
         state.Flags |= AnimStateFlags.Sitting | AnimStateFlags.CharSitting;
         var profile = new RenderProfile(1, landmarks: new[] { new RenderPoint(0, 5), new RenderPoint(0, 12), new RenderPoint(0, 35) });
         var poses = new RenderPoses(new[] { new RenderPoseRecord(state.Body, PoseKind.Seated, null, null, null, 0, null,
@@ -115,13 +115,13 @@ public class RenderEffectPreparationTests
         var (arts, _) = ArtFixture();
         var (anims, tables) = AnimFixture(23);
         var entity = MobileCase(new WorldMirror(), "plain");
-        ref var state = ref entity.GetComponent<AnimationState>();
+        ref var state = ref Records.GetCold<AnimationState>(entity);
         state.Flags |= AnimStateFlags.Sitting | AnimStateFlags.CharSitting;
         var profile = new RenderProfile(1, landmarks: new[] { new RenderPoint(0, 5), new RenderPoint(0, 12), new RenderPoint(0, 35) });
         var poses = new RenderPoses(new[] { new RenderPoseRecord(state.Body, PoseKind.Seated, null, null, null, 0, null,
             new PoseVisualFacts(PoseVisualFields.LandmarkProfile | PoseVisualFields.LaunchMain | PoseVisualFields.Light, 0, LaunchMain: new(3, 8), Light: new(4, 9), LandmarkProfile: 1)) }, new RenderProfiles(new[] { profile }));
-        entity.GetComponent<EquipmentSlots>().LightCount = 1;
-        entity.GetComponent<EquipmentSlots>().LightItems[0] = 0x40000010;
+        Records.GetCold<EquipmentSlots>(entity).LightCount = 1;
+        Records.GetCold<EquipmentSlots>(entity).LightItems[0] = 0x40000010;
         var resolver = new RenderFactResolver(new RenderMetadata(Array.Empty<RenderItemRecord>(), poses), enabled);
         var effectResolver = new RenderFactResolver(new RenderMetadata(Array.Empty<RenderItemRecord>(), new[] {
             new RenderStaticRecord(0x0E75, RenderContext.Effect, new StaticVisualFacts {
@@ -137,7 +137,7 @@ public class RenderEffectPreparationTests
             mobile.Begin(in tables, 0, 0); mobile.Select(entity, 600, 400, 812.25f);
             preparation.Collect(mobile.Selected, tables.AnimFrames, 1, 812.25f);
             for (int j = 0; j < 1024; j++) effect.Select(in input, 700, 300, 1);
-            var animation = entity.GetComponent<AnimationState>(); var render = entity.GetComponent<MobileRenderState>();
+            var animation = Records.GetCold<AnimationState>(entity); var render = Records.GetCold<MobileRenderState>(entity);
             MobilePose.TryAnchor(anims, in resolver, in animation, in render, PoseVisualFields.LaunchMain, out _);
             EffectMobileFrame.End();
         });

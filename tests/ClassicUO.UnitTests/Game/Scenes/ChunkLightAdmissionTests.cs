@@ -223,8 +223,8 @@ namespace ClassicUO.UnitTests.Game.Scenes
                 if (frame == 4) held = _world.Writer.Equip(0x40002001, 10, Layer.OneHanded, source.Serial, 0, out _, out _);
                 Assert.True(_world.Ecs.Mirror.TryGetEntity(source.Serial, out var entity));
                 var state = new AnimationState { Flags = AnimStateFlags.Visible };
-                entity.AddComponent(state);
-                entity.AddComponent(new MobileRenderState { Alpha = 255, OffsetX = 3, OffsetY = 7 });
+                Records.Set(entity, state);
+                Records.Set(entity, new MobileRenderState { Alpha = 255, OffsetX = 3, OffsetY = 7 });
                 _world.Ecs.Animation.Rebuild(entity, in state, source);
                 extract.BeginSelect();
                 extract.Select(entity, (int)frame * 22, 100, 0);

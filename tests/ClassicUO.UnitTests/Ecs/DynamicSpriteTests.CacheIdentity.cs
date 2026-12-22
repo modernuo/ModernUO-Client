@@ -12,7 +12,6 @@ using Microsoft.Xna.Framework.Graphics;
 using Uo.Pack;
 using Uo.Render;
 using Xunit;
-using EcsEntity = Friflo.Engine.ECS.Entity;
 
 namespace ClassicUO.UnitTests.Ecs
 {
@@ -76,7 +75,7 @@ namespace ClassicUO.UnitTests.Ecs
         {
             (AnimationsLoader anims, GpuSpriteTables tables) = AnimFixture(5);
             var atlas = new FakeAtlas(anims, Array.Empty<SpriteEntry>());
-            EcsEntity e = MobileCase(new WorldMirror(), name);
+            Record e = MobileCase(new WorldMirror(), name);
             var extract = new MobileSpriteExtract(anims);
             var textures = new Dictionary<Texture2D, int>(ReferenceEqualityComparer.Instance);
             var h = new Fnv { H = 14695981039346656037UL };
@@ -85,7 +84,7 @@ namespace ClassicUO.UnitTests.Ecs
 
             foreach ((int x, int y, float depth, short ox) in s_identityFrames)
             {
-                e.GetComponent<MobileRenderState>().OffsetX = ox;
+                Records.GetCold<MobileRenderState>(e).OffsetX = ox;
                 extract.Begin(in tables, 37, -12);
                 extract.Emit(e, x, y, depth, cache);
                 DigestGpu(ref h, extract);
@@ -138,7 +137,7 @@ namespace ClassicUO.UnitTests.Ecs
         {
             var (anims, tables) = AnimFixture(47);
             var atlas = new FakeAtlas(anims, Array.Empty<SpriteEntry>());
-            EcsEntity e = MobileCase(new WorldMirror(), "plain");
+            Record e = MobileCase(new WorldMirror(), "plain");
             var poses = new RenderPoses(new[] { new RenderPoseRecord(400, PoseKind.Live, null, null, null, 0, null,
                 new PoseVisualFacts(PoseVisualFields.Ground, 0, Ground: new RenderPoint(0, 0))) }, RenderProfiles.Empty);
             var resolver = new RenderFactResolver(new RenderMetadata(Array.Empty<RenderItemRecord>(), poses), true);
@@ -147,7 +146,7 @@ namespace ClassicUO.UnitTests.Ecs
             extract.Begin(in tables, 0, 0);
             extract.Emit(e, 600, 400, 812.25f, cache);
             PickView gpu = ViewOf(cache);
-            ref var s = ref e.GetComponent<AnimationState>();
+            ref var s = ref Records.GetCold<AnimationState>(e);
             s.Dir = 3; s.Facing = 3; cache.SelectGen++;
             DrawLegacyCalls(extract, atlas, e, 640, 380, 812.25f, cache);
             PickView legacy = ViewOf(cache);

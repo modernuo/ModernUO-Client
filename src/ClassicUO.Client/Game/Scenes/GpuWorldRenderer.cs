@@ -804,7 +804,7 @@ namespace ClassicUO.Game.Scenes
             _dynamicCount += got.Length;
         }
 
-        internal void CollectMobileOrder(Mobile mobile, Friflo.Engine.ECS.Entity entity, in ClassicUO.Ecs.EcsRow data,
+        internal void CollectMobileOrder(Mobile mobile, Record entity, in ClassicUO.Ecs.EcsRow data,
             float depth, EffectMobileFrame frame)
         {
             var extract = mobile.World.Ecs.MobileExtract;
@@ -829,7 +829,7 @@ namespace ClassicUO.Game.Scenes
             WorldEcs ecs = world.Ecs;
 
             // E5 (MobileEntityLookup, shared with the Legacy sink): no record, not drawn (T9 S8a)
-            if (!MobileEntityLookup.TryGet(mobile, out Friflo.Engine.ECS.Entity e))
+            if (!MobileEntityLookup.TryGet(mobile, out Record e))
             {
                 LegacySpriteSink.NoteMobileWithoutRecord(mobile);
 

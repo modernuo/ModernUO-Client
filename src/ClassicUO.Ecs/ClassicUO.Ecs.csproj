@@ -11,7 +11,14 @@
     </AssemblyAttribute>
   </ItemGroup>
 
+  <!-- Tests of the Friflo layer itself: they live with it and compile in ClassicUO.UnitTests -->
   <ItemGroup>
+    <Compile Remove="FrifloTests\**" />
+  </ItemGroup>
+
+  <Import Project="..\..\build\Records.props" />
+
+  <ItemGroup Condition="'$(CuoRecordStore)' != 'own'">
     <PackageReference Include="Friflo.Engine.ECS" Version="4.0.0-preview.2" />
   </ItemGroup>
 

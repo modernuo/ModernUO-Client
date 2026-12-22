@@ -182,7 +182,7 @@ internal sealed partial class ReplaySemanticState : IDisposable, IReplayIdentity
         }
         else if (obj is GameEffect effect)
         {
-            ReplayAdmission.Require(!effect.EcsEntity.IsNull, "effect without authoritative state");
+            ReplayAdmission.Require(!Records.IsNull(effect.EcsEntity), "effect without authoritative state");
             ReplayComponentCodec.Write(_bytes, effect.EcsEntity);
             ReplayScalarCodec.Write(_bytes, effect);
             if (effect is FixedEffect fixedEffect) ReplayScalarCodec.Write(_bytes, fixedEffect);

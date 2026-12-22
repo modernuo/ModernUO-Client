@@ -106,7 +106,7 @@ public sealed partial class ReplayOfflineHostTests : IDisposable
                 if (fault is 2 or 4) clear.SetValue(_world, null);
                 if (fault is 3 or 4) queueField.SetValue(scene, null);
             }
-            var error = Record.Exception(() => _host.End());
+            var error = Xunit.Record.Exception(() => _host.End());
             if (fault is 2 or 3 or 4) Assert.NotNull(error); else Assert.Null(error);
             Assert.Same(counters,field.GetValue(null));
             Assert.Equal(seeded,counters);
@@ -768,7 +768,7 @@ public sealed partial class ReplayOfflineHostTests : IDisposable
         try
         {
             _host = new ReplayOfflineHost(_world);
-            var rejection = Record.Exception(() => _host.Begin(Header(0x1B, 0x55, 0x65)));
+            var rejection = Xunit.Record.Exception(() => _host.Begin(Header(0x1B, 0x55, 0x65)));
             if (rejection == null)
             {
                 _world.MapIndex = 0;
@@ -806,7 +806,7 @@ public sealed partial class ReplayOfflineHostTests : IDisposable
             Assert.NotSame(previousJournal, ClassicUO.Game.Managers.JournalManager.Entries);
             Assert.NotSame(previousRequests, PacketHandlers.OldRequests);
             if (failClear) clearField.SetValue(_world, null);
-            var error = Record.Exception(() => _host.End());
+            var error = Xunit.Record.Exception(() => _host.End());
             if (failClear) Assert.IsType<NullReferenceException>(error);
             else Assert.Null(error);
             Assert.Same(previousJournal, ClassicUO.Game.Managers.JournalManager.Entries);

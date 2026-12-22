@@ -17,14 +17,14 @@ namespace ClassicUO.Game
         /// deletion makes all mobiles repeat one dictionary lookup. False: not mirrored with an AnimationState (the cache is
         /// cleared). The caller checks IsDestroyed / AllowedToDraw first.
         /// </summary>
-        public static bool TryGet(Mobile mobile, out Friflo.Engine.ECS.Entity e)
+        public static bool TryGet(Mobile mobile, out Record e)
         {
             WorldMirror mirror = mobile.World.Ecs.Mirror;
             e = mobile.EcsEntity;
 
             if (mobile.EcsEntitySerial != mobile.Serial || mobile.EcsEntityEpoch != mirror.Epoch)
             {
-                if (!mirror.TryGetEntity(mobile.Serial, out e) || !e.HasComponent<AnimationState>())
+                if (!mirror.TryGetEntity(mobile.Serial, out e) || !Records.Has<AnimationState>(e))
                 {
                     mobile.EcsEntity = default;
                     mobile.EcsEntitySerial = 0;

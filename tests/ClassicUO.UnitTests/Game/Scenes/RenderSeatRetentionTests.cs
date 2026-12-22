@@ -14,7 +14,6 @@ using Uo.Pack;
 using Uo.Render;
 using Xunit;
 using ClassicUO.UnitTests.TestSupport;
-using Entity = Friflo.Engine.ECS.Entity;
 
 namespace ClassicUO.UnitTests.Game.Scenes;
 
@@ -151,12 +150,12 @@ public class RenderSeatRetentionTests
         }
     }
 
-    private static List<LegacyDraw> Draw(MobileSpriteExtract ex, Atlas at, Entity e, MobileFrameCache cache)
+    private static List<LegacyDraw> Draw(MobileSpriteExtract ex, Atlas at, Record e, MobileFrameCache cache)
     {
         var b = (UltimaBatcher2D)RuntimeHelpers.GetUninitializedObject(typeof(UltimaBatcher2D));
         var rec = new Recorder();
         b.Capture = rec;
-        var row = EcsRead.Row(e);
+        var row = Records.Row(e);
         ex.DrawLegacy(b, at, e, in row, in row.Get<AnimationState>(), in row.Get<MobileRenderState>(), 600, 400, 812.25f, cache);
         return rec.Calls;
     }
@@ -171,10 +170,10 @@ public class RenderSeatRetentionTests
         var at = new Atlas(a);
         var mirror = new WorldMirror();
         var e = mirror.UpsertMobile(256, 400, 0, 1000, 1200, 0, 2, 0, false);
-        e.AddComponent(new AnimationState { Body = 400, Group = 4, Dir = 2, Facing = 2, Frame = 0, Flags = AnimStateFlags.Visible | AnimStateFlags.Human | AnimStateFlags.Sitting | AnimStateFlags.CharSitting });
-        e.AddComponent(new MobileRenderState { Alpha = 255 });
-        e.AddComponent(new EquipmentSlots());
-        ref var eq = ref e.GetComponent<EquipmentSlots>();
+        Records.Set(e, new AnimationState { Body = 400, Group = 4, Dir = 2, Facing = 2, Frame = 0, Flags = AnimStateFlags.Visible | AnimStateFlags.Human | AnimStateFlags.Sitting | AnimStateFlags.CharSitting });
+        Records.Set(e, new MobileRenderState { Alpha = 255 });
+        Records.Set(e, new EquipmentSlots());
+        ref var eq = ref Records.GetCold<EquipmentSlots>(e);
         eq.Count = 1;
         eq.Slots[0] = new EquipSlot
         {
@@ -230,10 +229,10 @@ public class RenderSeatRetentionTests
         var at = new Atlas(a);
         var mirror = new WorldMirror();
         var e = mirror.UpsertMobile(256, 400, 0, 1000, 1200, 0, 2, 0, false);
-        e.AddComponent(new AnimationState { Body = 400, Group = 4, Dir = 2, Facing = 2, Frame = 0, Flags = AnimStateFlags.Visible | AnimStateFlags.Human | AnimStateFlags.Sitting | AnimStateFlags.CharSitting });
-        e.AddComponent(new MobileRenderState { Alpha = 255 });
-        e.AddComponent(new EquipmentSlots());
-        ref var eq = ref e.GetComponent<EquipmentSlots>();
+        Records.Set(e, new AnimationState { Body = 400, Group = 4, Dir = 2, Facing = 2, Frame = 0, Flags = AnimStateFlags.Visible | AnimStateFlags.Human | AnimStateFlags.Sitting | AnimStateFlags.CharSitting });
+        Records.Set(e, new MobileRenderState { Alpha = 255 });
+        Records.Set(e, new EquipmentSlots());
+        ref var eq = ref Records.GetCold<EquipmentSlots>(e);
         eq.Count = 1;
         eq.Slots[0] = new EquipSlot
         {

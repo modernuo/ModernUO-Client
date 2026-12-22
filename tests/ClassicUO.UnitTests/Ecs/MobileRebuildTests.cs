@@ -5,9 +5,7 @@ using ClassicUO.Game;
 using ClassicUO.Game.Data;
 using ClassicUO.Game.GameObjects;
 using FluentAssertions;
-using Friflo.Engine.ECS;
 using Xunit;
-using Entity = Friflo.Engine.ECS.Entity;
 using Item = ClassicUO.Game.GameObjects.Item;
 using Mobile = ClassicUO.Game.GameObjects.Mobile;
 
@@ -47,7 +45,7 @@ namespace ClassicUO.UnitTests.Ecs
         private void Tile(ushort graphic, ushort animId, TileFlag flags = 0) =>
             _tiles[graphic] = new StaticTiles((ulong)flags, 0, 0, 0, animId, 0, 0, 0, "");
 
-        private static WorldMirror NewMirror(out Entity mobile, ushort body = HUMAN)
+        private static WorldMirror NewMirror(out Record mobile, ushort body = HUMAN)
         {
             var mirror = new WorldMirror();
             mobile = mirror.UpsertMobile(MOBILE, body, 0, 10, 10, 0, 0, 0, false);
@@ -58,13 +56,13 @@ namespace ClassicUO.UnitTests.Ecs
         private static void Wear(WorldMirror m, uint item, Layer layer, ushort graphic, ushort hue = 0) =>
             m.UpsertItem(item, graphic, hue, 0, 0, 0, 0, 0, 1, MOBILE, (byte)layer, false, attach: true);
 
-        private EquipmentSlots Run(WorldMirror mirror, Entity mobile, AnimStateFlags flags = AnimStateFlags.None, Mobile owner = null, bool cv7000 = true)
+        private EquipmentSlots Run(WorldMirror mirror, Record mobile, AnimStateFlags flags = AnimStateFlags.None, Mobile owner = null, bool cv7000 = true)
         {
             var sys = new MobileAnimationSystem(mirror);
             var s = new AnimationState { Flags = flags };
             sys.Rebuild(mobile, in s, owner, _tiles, _conv, cv7000);
 
-            return mobile.GetComponent<EquipmentSlots>();
+            return Records.GetCold<EquipmentSlots>(mobile);
         }
 
         private static List<Layer> Layers(in EquipmentSlots eq)
@@ -84,7 +82,7 @@ namespace ClassicUO.UnitTests.Ecs
         {
             // T3a (the equipment-order stamp): a layer's first item is the lowest child-order stamp (the child list's order),
             // whatever order the mirror's equipment index holds them in; an item never attached (an orphan) is not worn
-            WorldMirror mirror = NewMirror(out Entity mobile);
+            WorldMirror mirror = NewMirror(out Record mobile);
             Wear(mirror, 0x4000_0001, Layer.Shirt, SHIRT);
             Wear(mirror, 0x4000_0002, Layer.Shirt, SHOES);
             mirror.UpsertItem(0x4000_0003, HELM, 0, 0, 0, 0, 0, 0, 1, MOBILE, (byte)Layer.Helmet, false);
@@ -109,7 +107,7 @@ namespace ClassicUO.UnitTests.Ecs
         }
 
         // the per-frame dispatch (MobileAnimationSystem.Update): TakeDirty, then a rebuild only when the record was dirty
-        private bool Dispatch(WorldMirror mirror, Entity mobile)
+        private bool Dispatch(WorldMirror mirror, Record mobile)
         {
             if (!MobileAnimationSystem.TakeDirty(mobile))
             {
@@ -140,11 +138,11 @@ namespace ClassicUO.UnitTests.Ecs
         {
             // Codex audit P2 (#1): StampChild (the old re-key's re-link, the vendor sort) and DetachChild (the re-key's displaced
             // mobile) change WornLayers; an already-built, clean record must be rebuilt through the normal dirty dispatch
-            WorldMirror mirror = NewMirror(out Entity mobile);
+            WorldMirror mirror = NewMirror(out Record mobile);
             Wear(mirror, 0x4000_0001, Layer.Shirt, SHIRT);
             Wear(mirror, 0x4000_0002, Layer.Shirt, SHOES);
             Dispatch(mirror, mobile).Should().BeTrue("a new record starts dirty");
-            SlotItems(mobile.GetComponent<EquipmentSlots>()).Should().Equal(0x4000_0001u);
+            SlotItems(Records.GetCold<EquipmentSlots>(mobile)).Should().Equal(0x4000_0001u);
             Dispatch(mirror, mobile).Should().BeFalse("built and clean");
 
             if (detach)
@@ -158,7 +156,7 @@ namespace ClassicUO.UnitTests.Ecs
 
             mirror.Worn(MOBILE, (byte)Layer.Shirt).Should().Be(0x4000_0002);
             Dispatch(mirror, mobile).Should().BeTrue("the worn selection changed");
-            SlotItems(mobile.GetComponent<EquipmentSlots>()).Should().Equal(0x4000_0002u);
+            SlotItems(Records.GetCold<EquipmentSlots>(mobile)).Should().Equal(0x4000_0002u);
 
             // the last one detached: nothing worn, and the slots follow
             mirror.DetachChild(0x4000_0002);
@@ -166,19 +164,19 @@ namespace ClassicUO.UnitTests.Ecs
             if (detach)
             {
                 Dispatch(mirror, mobile).Should().BeTrue();
-                SlotItems(mobile.GetComponent<EquipmentSlots>()).Should().BeEmpty();
+                SlotItems(Records.GetCold<EquipmentSlots>(mobile)).Should().BeEmpty();
             }
             else
             {
                 Dispatch(mirror, mobile).Should().BeTrue();
-                SlotItems(mobile.GetComponent<EquipmentSlots>()).Should().Equal(new[] { 0x4000_0001u }, "the re-stamped one is still attached");
+                SlotItems(Records.GetCold<EquipmentSlots>(mobile)).Should().Equal(new[] { 0x4000_0001u }, "the re-stamped one is still attached");
             }
         }
 
         [Fact]
         public void Nothing_Worn_Gives_An_Empty_Versioned_Set()
         {
-            WorldMirror mirror = NewMirror(out Entity mobile);
+            WorldMirror mirror = NewMirror(out Record mobile);
             EquipmentSlots a = Run(mirror, mobile);
 
             a.Count.Should().Be(0);
@@ -194,7 +192,7 @@ namespace ClassicUO.UnitTests.Ecs
         [Fact]
         public void A_Worn_Shirt_Becomes_A_Slot_With_Its_Item_Draw_Body_And_Hue()
         {
-            WorldMirror mirror = NewMirror(out Entity mobile);
+            WorldMirror mirror = NewMirror(out Record mobile);
             Wear(mirror, 0x4000_0001, Layer.Shirt, SHIRT, 0x22);
 
             EquipmentSlots eq = Run(mirror, mobile);
@@ -214,7 +212,7 @@ namespace ClassicUO.UnitTests.Ecs
         [Fact]
         public void A_Partial_Hue_Item_Carries_The_Partial_Bit()
         {
-            WorldMirror mirror = NewMirror(out Entity mobile);
+            WorldMirror mirror = NewMirror(out Record mobile);
             Wear(mirror, 0x4000_0001, Layer.Pants, PANTS);
 
             Run(mirror, mobile).Slots[0].Bits.Should().Be(EquipSlotBits.PartialHue);
@@ -223,7 +221,7 @@ namespace ClassicUO.UnitTests.Ecs
         [Fact]
         public void An_Item_Without_An_Equip_AnimId_Is_Not_Drawn_And_Is_Not_A_Light()
         {
-            WorldMirror mirror = NewMirror(out Entity mobile);
+            WorldMirror mirror = NewMirror(out Record mobile);
             Wear(mirror, 0x4000_0001, Layer.Shirt, BARE);
 
             EquipmentSlots eq = Run(mirror, mobile);
@@ -235,7 +233,7 @@ namespace ClassicUO.UnitTests.Ecs
         [Fact]
         public void A_Light_Without_An_AnimId_On_A_Human_Is_Lit_But_Not_Drawn()
         {
-            WorldMirror mirror = NewMirror(out Entity mobile);
+            WorldMirror mirror = NewMirror(out Record mobile);
             Wear(mirror, 0x4000_0001, Layer.Waist, LAMP);
 
             EquipmentSlots eq = Run(mirror, mobile);
@@ -248,7 +246,7 @@ namespace ClassicUO.UnitTests.Ecs
         [Fact]
         public void A_Light_With_An_AnimId_On_A_Human_Is_Drawn_With_The_Light_Bit()
         {
-            WorldMirror mirror = NewMirror(out Entity mobile);
+            WorldMirror mirror = NewMirror(out Record mobile);
             Wear(mirror, 0x4000_0001, Layer.OneHanded, TORCH);
 
             EquipmentSlots eq = Run(mirror, mobile);
@@ -262,7 +260,7 @@ namespace ClassicUO.UnitTests.Ecs
         [Fact]
         public void Every_Light_Only_Item_Of_A_Human_Is_Kept()
         {
-            WorldMirror mirror = NewMirror(out Entity mobile);
+            WorldMirror mirror = NewMirror(out Record mobile);
             Layer[] layers = { Layer.Waist, Layer.Ring, Layer.Necklace, Layer.Bracelet, Layer.Earrings, Layer.Talisman };
             uint serial = 0x4000_0001;
 
@@ -290,7 +288,7 @@ namespace ClassicUO.UnitTests.Ecs
         [Fact]
         public void A_Light_Only_Item_Records_The_Drawn_Slots_Before_It()
         {
-            WorldMirror mirror = NewMirror(out Entity mobile);
+            WorldMirror mirror = NewMirror(out Record mobile);
             Wear(mirror, 0x4000_0001, Layer.Shirt, SHIRT);
             Wear(mirror, 0x4000_0002, Layer.Waist, LAMP);
             Wear(mirror, 0x4000_0003, Layer.Legs, PANTS);
@@ -309,7 +307,7 @@ namespace ClassicUO.UnitTests.Ecs
         [Fact]
         public void Every_Light_On_A_Non_Human_Body_Is_Kept()
         {
-            WorldMirror mirror = NewMirror(out Entity mobile, HORSE);
+            WorldMirror mirror = NewMirror(out Record mobile, HORSE);
             Layer[] layers = { Layer.OneHanded, Layer.TwoHanded, Layer.Waist, Layer.Ring, Layer.Necklace, Layer.Bracelet, Layer.Earrings };
             uint serial = 0x4000_0001;
 
@@ -328,7 +326,7 @@ namespace ClassicUO.UnitTests.Ecs
         [Fact]
         public void A_Non_Human_Body_Draws_No_Equipment_But_Lights_Its_Light_Items()
         {
-            WorldMirror mirror = NewMirror(out Entity mobile, HORSE);
+            WorldMirror mirror = NewMirror(out Record mobile, HORSE);
             Wear(mirror, 0x4000_0001, Layer.Shirt, SHIRT);
             Wear(mirror, 0x4000_0002, Layer.OneHanded, TORCH);
 
@@ -343,7 +341,7 @@ namespace ClassicUO.UnitTests.Ecs
         [Fact]
         public void The_Human_State_Flag_Draws_Equipment_On_A_Body_That_Is_Not_In_The_Human_Ranges()
         {
-            WorldMirror mirror = NewMirror(out Entity mobile, HORSE);
+            WorldMirror mirror = NewMirror(out Record mobile, HORSE);
             Wear(mirror, 0x4000_0001, Layer.Shirt, SHIRT);
 
             Run(mirror, mobile, AnimStateFlags.Human).Count.Should().Be(1);
@@ -352,14 +350,14 @@ namespace ClassicUO.UnitTests.Ecs
         [Fact]
         public void A_Dead_Mobile_Does_Not_Draw_Hair_Or_Beard()
         {
-            WorldMirror alive = NewMirror(out Entity mobile);
+            WorldMirror alive = NewMirror(out Record mobile);
             Wear(alive, 0x4000_0001, Layer.Hair, HAIR);
             Wear(alive, 0x4000_0002, Layer.Beard, HAIR);
             Wear(alive, 0x4000_0003, Layer.Shirt, SHIRT);
 
             Layers(Run(alive, mobile)).Should().Contain(new[] { Layer.Hair, Layer.Beard, Layer.Shirt });
 
-            WorldMirror dead = NewMirror(out Entity ghost);
+            WorldMirror dead = NewMirror(out Record ghost);
             Wear(dead, 0x4000_0001, Layer.Hair, HAIR);
             Wear(dead, 0x4000_0002, Layer.Beard, HAIR);
             Wear(dead, 0x4000_0003, Layer.Shirt, SHIRT);
@@ -370,7 +368,7 @@ namespace ClassicUO.UnitTests.Ecs
         [Fact]
         public void A_Ghost_Body_Counts_As_Dead_Without_The_State_Flag()
         {
-            WorldMirror mirror = NewMirror(out Entity mobile, 0x0192);
+            WorldMirror mirror = NewMirror(out Record mobile, 0x0192);
             Wear(mirror, 0x4000_0001, Layer.Hair, HAIR);
 
             Run(mirror, mobile).Count.Should().Be(0);
@@ -379,13 +377,13 @@ namespace ClassicUO.UnitTests.Ecs
         [Fact]
         public void Shoes_Under_Leg_Armour_Are_Covered()
         {
-            WorldMirror mirror = NewMirror(out Entity mobile);
+            WorldMirror mirror = NewMirror(out Record mobile);
             Wear(mirror, 0x4000_0001, Layer.Shoes, SHOES);
             Wear(mirror, 0x4000_0002, Layer.Legs, LEGS);
 
             Layers(Run(mirror, mobile)).Should().Equal(Layer.Legs);
 
-            WorldMirror bare = NewMirror(out Entity other);
+            WorldMirror bare = NewMirror(out Record other);
             Wear(bare, 0x4000_0001, Layer.Shoes, SHOES);
 
             Layers(Run(bare, other)).Should().Equal(Layer.Shoes);
@@ -394,7 +392,7 @@ namespace ClassicUO.UnitTests.Ecs
         [Fact]
         public void A_Covered_Light_Is_Skipped_Before_The_Light_Test()
         {
-            WorldMirror mirror = NewMirror(out Entity mobile);
+            WorldMirror mirror = NewMirror(out Record mobile);
             Wear(mirror, 0x4000_0001, Layer.Shoes, LAMP);
             Wear(mirror, 0x4000_0002, Layer.Legs, LEGS);
 
@@ -407,7 +405,7 @@ namespace ClassicUO.UnitTests.Ecs
         [Fact]
         public void Hands_Are_Read_From_The_Hand_Layers_Whether_Or_Not_They_Are_Drawn()
         {
-            WorldMirror mirror = NewMirror(out Entity mobile);
+            WorldMirror mirror = NewMirror(out Record mobile);
             Wear(mirror, 0x4000_0001, Layer.OneHanded, SWORD);
             Wear(mirror, 0x4000_0002, Layer.TwoHanded, TORCH);
 
@@ -420,7 +418,7 @@ namespace ClassicUO.UnitTests.Ecs
         [Fact]
         public void A_Hand_Item_Without_An_AnimId_Is_Still_Present_With_AnimId_Zero()
         {
-            WorldMirror mirror = NewMirror(out Entity mobile);
+            WorldMirror mirror = NewMirror(out Record mobile);
             Wear(mirror, 0x4000_0001, Layer.TwoHanded, LAMP);
 
             EquipmentSlots eq = Run(mirror, mobile);
@@ -434,7 +432,7 @@ namespace ClassicUO.UnitTests.Ecs
         public void The_Equipment_Conversion_Table_Of_The_Body_Remaps_The_Draw_Body_And_Colour()
         {
             _conv[HUMAN] = new Dictionary<ushort, EquipConvData> { [0x0101] = new EquipConvData(0x0777, 0, 0x0042) };
-            WorldMirror mirror = NewMirror(out Entity mobile);
+            WorldMirror mirror = NewMirror(out Record mobile);
             Wear(mirror, 0x4000_0001, Layer.Shirt, SHIRT);
             Wear(mirror, 0x4000_0002, Layer.Pants, PANTS);
 
@@ -466,11 +464,11 @@ namespace ClassicUO.UnitTests.Ecs
         {
             _tiles[SHIRT].AnimID = 0x01D5; // robe, remapped for gargoyles
 
-            WorldMirror mirror = NewMirror(out Entity mobile, 666);
+            WorldMirror mirror = NewMirror(out Record mobile, 666);
             Wear(mirror, 0x4000_0001, Layer.Shirt, SHIRT);
             Run(mirror, mobile, AnimStateFlags.Human, cv7000: true).Slots[0].DrawBody.Should().Be(0x0156);
 
-            WorldMirror old = NewMirror(out Entity oldMobile, 666);
+            WorldMirror old = NewMirror(out Record oldMobile, 666);
             Wear(old, 0x4000_0001, Layer.Shirt, SHIRT);
             Run(old, oldMobile, AnimStateFlags.Human, cv7000: false).Slots[0].DrawBody.Should().Be(0x01D5);
         }
@@ -478,12 +476,12 @@ namespace ClassicUO.UnitTests.Ecs
         [Fact]
         public void The_Cloak_Anchor_Is_The_Helmets_Place_In_The_Order_Whether_Or_Not_A_Helmet_Is_Worn()
         {
-            WorldMirror noHelm = NewMirror(out Entity a);
+            WorldMirror noHelm = NewMirror(out Record a);
             Wear(noHelm, 0x4000_0001, Layer.Cloak, CLOAK);
             Wear(noHelm, 0x4000_0002, Layer.OneHanded, SWORD);
             EquipmentSlots without = Run(noHelm, a);
 
-            WorldMirror withHelm = NewMirror(out Entity b);
+            WorldMirror withHelm = NewMirror(out Record b);
             Wear(withHelm, 0x4000_0001, Layer.Cloak, CLOAK);
             Wear(withHelm, 0x4000_0002, Layer.OneHanded, SWORD);
             Wear(withHelm, 0x4000_0003, Layer.Helmet, HELM);
@@ -535,7 +533,7 @@ namespace ClassicUO.UnitTests.Ecs
         [Fact]
         public void Without_The_Mobile_The_Mirror_Mount_Item_Decides_Mounted()
         {
-            WorldMirror mirror = NewMirror(out Entity mobile);
+            WorldMirror mirror = NewMirror(out Record mobile);
             Wear(mirror, 0x4000_0001, Layer.Mount, MOUNT);
 
             EquipmentSlots eq = Run(mirror, mobile);
@@ -550,14 +548,14 @@ namespace ClassicUO.UnitTests.Ecs
         [Fact]
         public void A_Boat_Tiller_Or_A_Mount_Without_A_Body_Is_Not_Mounted()
         {
-            WorldMirror tiller = NewMirror(out Entity a);
+            WorldMirror tiller = NewMirror(out Record a);
             Wear(tiller, 0x4000_0001, Layer.Mount, TILLER);
             EquipmentSlots t = Run(tiller, a);
             t.Mounted.Should().BeFalse();
             t.MountItem.Should().Be(0x4000_0001, "the item is still recorded");
 
             _tiles[MOUNT].AnimID = 0xFFFF;
-            WorldMirror nobody = NewMirror(out Entity b);
+            WorldMirror nobody = NewMirror(out Record b);
             Wear(nobody, 0x4000_0001, Layer.Mount, MOUNT);
             Run(nobody, b).Mounted.Should().BeFalse();
         }
@@ -574,11 +572,11 @@ namespace ClassicUO.UnitTests.Ecs
             owner.Preview.Wear(mount);
 
             // the mirror holds no mount (not yet synced): the Mobile decides
-            WorldMirror mirror = NewMirror(out Entity mobile);
+            WorldMirror mirror = NewMirror(out Record mobile);
             Run(mirror, mobile, owner: owner).Mounted.Should().BeTrue();
 
             // the other way round: the mirror holds a mount the Mobile doesn't wear (an orphan that outlived it)
-            WorldMirror orphan = NewMirror(out Entity ghost);
+            WorldMirror orphan = NewMirror(out Record ghost);
             Wear(orphan, 0x4000_0009, Layer.Mount, MOUNT);
             var bare = new Mobile(world, MOBILE + 1);
             EquipmentSlots eq = Run(orphan, ghost, owner: bare);

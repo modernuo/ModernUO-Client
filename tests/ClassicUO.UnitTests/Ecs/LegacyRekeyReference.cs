@@ -2,7 +2,6 @@ using System.Linq;
 using ClassicUO.Ecs;
 using ClassicUO.Game;
 using ClassicUO.Game.GameObjects;
-using EcsEntity = Friflo.Engine.ECS.Entity;
 
 namespace ClassicUO.UnitTests.Ecs
 {
@@ -44,52 +43,52 @@ namespace ClassicUO.UnitTests.Ecs
             // the Mobile keeps IsFlipped across the re-key; so must the persistent mirror bit
             AnimStateFlags keep = 0;
 
-            if (ecs.Mirror.TryGetEntity(oldSerial, out EcsEntity old) && old.HasComponent<AnimationState>())
+            if (ecs.Mirror.TryGetEntity(oldSerial, out Record old) && Records.Has<AnimationState>(old))
             {
-                keep = old.GetComponent<AnimationState>().Flags & AnimStateFlags.Mirror;
+                keep = Records.GetCold<AnimationState>(old).Flags & AnimStateFlags.Mirror;
             }
 
             ecs.Mirror.TryGetExtras(oldSerial, out MirrorExtras extras);
 
             // T9 S8c: the Mobile's timer and walk queue moved with the instance (its fields, which Sync pushed into the new
             // record); they live in the record now, so the reference carries them as the fields did
-            EcsEntity oldMobile = default;
+            Record oldMobile = default;
             bool motion = entity is Mobile && ecs.Mirror.TryGetEntity(oldSerial, true, out oldMobile)
-                && oldMobile.HasComponent<AnimationTimer>() && oldMobile.HasComponent<Steps>();
-            AnimationTimer timer = motion ? oldMobile.GetComponent<AnimationTimer>() : AnimationTimer.MobileDefault;
-            Steps steps = motion ? oldMobile.GetComponent<Steps>() : default;
+                && Records.Has<AnimationTimer>(oldMobile) && Records.Has<Steps>(oldMobile);
+            AnimationTimer timer = motion ? Records.GetCold<AnimationTimer>(oldMobile) : AnimationTimer.MobileDefault;
+            Steps steps = motion ? Records.GetCold<Steps>(oldMobile) : default;
 
             // T9 S9: likewise the graphic and hue (the instance's fields before; the Sync below reads the getters, which
             // find no record under the new serial yet)
             ushort graphic = 0, hue = 0;
 
-            if (ecs.Mirror.TryGetEntity(oldSerial, entity is Mobile, out EcsEntity source))
+            if (ecs.Mirror.TryGetEntity(oldSerial, entity is Mobile, out Record source))
             {
-                graphic = source.GetComponent<Graphic>().Value;
-                hue = source.GetComponent<Hue>().Value;
+                graphic = Records.GetCold<Graphic>(source).Value;
+                hue = Records.GetCold<Hue>(source).Value;
             }
 
             ecs.Mirror.Remove(oldSerial);
             ecs.Sync(entity);
 
-            if (!entity.IsDestroyed && ecs.Mirror.TryGetEntity(entity.Serial, entity is Mobile, out EcsEntity written))
+            if (!entity.IsDestroyed && ecs.Mirror.TryGetEntity(entity.Serial, entity is Mobile, out Record written))
             {
-                written.GetComponent<Graphic>().Value = graphic;
-                written.GetComponent<Hue>().Value = hue;
+                Records.GetCold<Graphic>(written).Value = graphic;
+                Records.GetCold<Hue>(written).Value = hue;
 
-                if (written.HasComponent<ItemDrawRow>())
+                if (Records.Has<ItemDrawRow>(written))
                 {
-                    ref ItemDrawRow row = ref written.GetComponent<ItemDrawRow>();
+                    ref ItemDrawRow row = ref Records.GetCold<ItemDrawRow>(written);
                     row.Graphic = graphic;
                     row.Hue = hue;
                 }
             }
 
 
-            if (entity is Mobile moved && !entity.IsDestroyed && ecs.Mirror.TryGetEntity(entity.Serial, true, out EcsEntity fresh))
+            if (entity is Mobile moved && !entity.IsDestroyed && ecs.Mirror.TryGetEntity(entity.Serial, true, out Record fresh))
             {
-                fresh.GetComponent<AnimationTimer>() = timer;
-                fresh.GetComponent<Steps>() = steps;
+                Records.GetCold<AnimationTimer>(fresh) = timer;
+                Records.GetCold<Steps>(fresh) = steps;
                 WorldEcs.WriteClock(moved, fresh);
 
                 // the old Sync computed the inputs from the fields, queue included
@@ -101,9 +100,9 @@ namespace ClassicUO.UnitTests.Ecs
                 ecs.Mirror.CarryMobileExtras(in extras, entity.Serial);
             }
 
-            if (keep != 0 && ecs.Mirror.TryGetEntity(entity.Serial, out EcsEntity rekeyed) && rekeyed.HasComponent<AnimationState>())
+            if (keep != 0 && ecs.Mirror.TryGetEntity(entity.Serial, out Record rekeyed) && Records.Has<AnimationState>(rekeyed))
             {
-                rekeyed.GetComponent<AnimationState>().Flags |= keep;
+                Records.GetCold<AnimationState>(rekeyed).Flags |= keep;
             }
 
             // each child's Sync takes its new Container (a new parent: detached); the children are re-stamped in their order

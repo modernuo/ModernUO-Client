@@ -6,7 +6,6 @@ using ClassicUO.Game.Managers;
 using FluentAssertions;
 using Microsoft.Xna.Framework;
 using Xunit;
-using EcsEntity = Friflo.Engine.ECS.Entity;
 
 namespace ClassicUO.UnitTests.Ecs
 {
@@ -26,14 +25,14 @@ namespace ClassicUO.UnitTests.Ecs
                     continue;
                 }
 
-                world.Ecs.Mirror.TryGetEntity(serial, false, out EcsEntity e).Should().BeTrue();
-                bool has = e.TryGetComponent(out ItemOffset c);
+                world.Ecs.Mirror.TryGetEntity(serial, false, out Record e).Should().BeTrue();
+                bool has = Records.TryGetCold(e, out ItemOffset c);
                 Vector3 value = has ? new Vector3(c.X, c.Y, c.Z) : Vector3.Zero;
 
                 it.ItemOffsetHeld.Should().Be(has, $"0x{serial:X8}: the flag follows the component ({because})");
                 ItemOffsets.Read(it).Should().Be(value, $"0x{serial:X8} read ({because})");
                 it.ScreenOffset.Should().Be(value, $"0x{serial:X8} screen offset ({because})");
-                ItemOffsets.ReadRow(it, true, EcsRead.Row(e)).Should().Be(value, $"0x{serial:X8} row read ({because})");
+                ItemOffsets.ReadRow(it, true, Records.Row(e)).Should().Be(value, $"0x{serial:X8} row read ({because})");
             }
         }
 

@@ -180,7 +180,7 @@ namespace ClassicUO.Game.Scenes
 
             if (node != 0 && (uint)j < (uint)list.Length && list[j] is Item far && far.EcsEntityHeld)
             {
-                EcsRead.PrefetchNode(far.EcsEntity);
+                Records.PrefetchNode(far.EcsEntity);
             }
 
             j = i + row;
@@ -188,7 +188,7 @@ namespace ClassicUO.Game.Scenes
             if (row != 0 && (uint)j < (uint)list.Length && list[j] is Item near && near.EcsEntityHeld)
             {
                 // the one packed row Gather reads
-                EcsRead.PrefetchRow<ClassicUO.Ecs.ItemDrawRow>(near.EcsEntity);
+                Records.PrefetchRow<ClassicUO.Ecs.ItemDrawRow>(near.EcsEntity);
             }
         }
 
@@ -218,7 +218,7 @@ namespace ClassicUO.Game.Scenes
         }
 
         internal static nint HandleOffset(Entity entity) =>
-            Unsafe.ByteOffset(ref Unsafe.As<RawObject>(entity).Data, ref Unsafe.As<Friflo.Engine.ECS.Entity, byte>(ref entity.EcsEntity));
+            Unsafe.ByteOffset(ref Unsafe.As<RawObject>(entity).Data, ref Unsafe.As<Record, byte>(ref entity.EcsEntity));
 
         private sealed class RawObject
         {
@@ -227,7 +227,7 @@ namespace ClassicUO.Game.Scenes
 
         private static bool DrawMobileOrSkip<TSubmission>(UltimaBatcher2D batcher, Mobile mobile, float depth) where TSubmission : struct
         {
-            if (!TryMobileEntity(mobile, out Friflo.Engine.ECS.Entity e))
+            if (!TryMobileEntity(mobile, out Record e))
             {
                 if (!mobile.IsDestroyed && mobile.AllowedToDraw)
                 {
@@ -319,7 +319,7 @@ namespace ClassicUO.Game.Scenes
         }
 
         // E5 (shared with GpuWorldRenderer.DrawMobileEcs): false = not mirrored with an AnimationState, or not drawn
-        private static bool TryMobileEntity(Mobile mobile, out Friflo.Engine.ECS.Entity e)
+        private static bool TryMobileEntity(Mobile mobile, out Record e)
         {
             if (mobile.IsDestroyed || !mobile.AllowedToDraw)
             {
@@ -331,7 +331,7 @@ namespace ClassicUO.Game.Scenes
             return MobileEntityLookup.TryGet(mobile, out e);
         }
 
-        private static bool DrawMobile<TSubmission>(UltimaBatcher2D batcher, Mobile mobile, Friflo.Engine.ECS.Entity e, float depth) where TSubmission : struct
+        private static bool DrawMobile<TSubmission>(UltimaBatcher2D batcher, Mobile mobile, Record e, float depth) where TSubmission : struct
         {
             World world = mobile.World;
             WorldEcs ecs = world.Ecs;

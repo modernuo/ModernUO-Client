@@ -9,7 +9,6 @@ using ClassicUO.Game.Data;
 using ClassicUO.Game.GameObjects;
 using FluentAssertions;
 using Xunit;
-using EcsEntity = Friflo.Engine.ECS.Entity;
 
 namespace ClassicUO.UnitTests.Ecs
 {
@@ -145,12 +144,12 @@ namespace ClassicUO.UnitTests.Ecs
 
         private static bool SlotsMounted(World world, Mobile m)
         {
-            world.Ecs.Mirror.TryGetEntity(m.Serial, out EcsEntity e).Should().BeTrue();
+            world.Ecs.Mirror.TryGetEntity(m.Serial, out Record e).Should().BeTrue();
             var sys = new MobileAnimationSystem(world.Ecs.Mirror);
             var s = new AnimationState();
             sys.Rebuild(e, in s, m, _tiles, new Dictionary<ushort, Dictionary<ushort, EquipConvData>>(), true);
 
-            return e.GetComponent<EquipmentSlots>().Mounted;
+            return Records.GetCold<EquipmentSlots>(e).Mounted;
         }
 
         [Fact]
@@ -439,8 +438,8 @@ namespace ClassicUO.UnitTests.Ecs
             World world = WorldStateContentsTests.Build();
             Mobile m = world.Mobiles.Get(MOB);
             m.FindItemByLayer(Layer.Helmet).Serial.Should().Be(HELM);
-            world.Ecs.Mirror.TryGetEntity(MOB, out EcsEntity e).Should().BeTrue();
-            ulong cached = e.GetComponent<EquipmentSlots>().Worn.Version;
+            world.Ecs.Mirror.TryGetEntity(MOB, out Record e).Should().BeTrue();
+            ulong cached = Records.GetCold<EquipmentSlots>(e).Worn.Version;
 
             // the next slot write on this mobile takes 2^32 + cached
             world.Ecs.Mirror.WornWrites = (1L << 32) + (long)cached - 1;
@@ -448,7 +447,7 @@ namespace ClassicUO.UnitTests.Ecs
             // one slot write and no removal (the mirror's detach; the list is not the subject here)
             world.Ecs.Mirror.DetachChild(HELM);
             world.Ecs.Mirror.Epoch.Should().Be(epoch, "no removal: only the version can tell");
-            e.GetComponent<EquipmentSlots>().Worn.Version.Should().Be((1UL << 32) + cached);
+            Records.GetCold<EquipmentSlots>(e).Worn.Version.Should().Be((1UL << 32) + cached);
 
             m.FindItemByLayer(Layer.Helmet).Should().BeNull("the ECS's helmet left, not the cached one");
         }

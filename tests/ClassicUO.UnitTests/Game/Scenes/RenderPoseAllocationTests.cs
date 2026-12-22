@@ -21,8 +21,8 @@ public class RenderPoseAllocationTests
         var (anims, tables) = AnimFixture(35);
         var world = new WorldMirror();
         var entity = MobileCase(world, "mounted");
-        entity.GetComponent<AnimationState>().MountOffsetY = (short)(enabled ? 17 : 0);
-        var state = entity.GetComponent<AnimationState>();
+        Records.GetCold<AnimationState>(entity).MountOffsetY = (short)(enabled ? 17 : 0);
+        var state = Records.GetCold<AnimationState>(entity);
         MobileSpriteExtract.TryGetFrames(anims, state.Body, state.Group, state.Dir, false, false, out uint first, out int count, out _);
         var frame = tables.AnimFrames[first + Math.Min(state.Frame, count - 1)];
         int w = frame.Sprite.OrigW, h = frame.Sprite.OrigH;

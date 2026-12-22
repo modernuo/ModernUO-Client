@@ -162,7 +162,7 @@ namespace ClassicUO.UnitTests.Ecs
         public void Every_Component_And_Tag_Type_Is_Registered_In_The_Schema()
         {
             Type[] kinds = typeof(WorldMirror).Assembly.GetTypes()
-                .Where(t => t.IsValueType && (typeof(Friflo.Engine.ECS.IComponent).IsAssignableFrom(t) || typeof(Friflo.Engine.ECS.ITag).IsAssignableFrom(t)))
+                .Where(t => t.IsValueType && (typeof(IRecordData).IsAssignableFrom(t) || typeof(IRecordTag).IsAssignableFrom(t)))
                 .ToArray();
 
             kinds.Should().Contain(new[] { typeof(EntityName), typeof(Vitals), typeof(MobileNotoriety), typeof(ItemPrice), typeof(ItemData) });
@@ -332,7 +332,7 @@ namespace ClassicUO.UnitTests.Ecs
 
             // the attached children (a nonzero stamp), by stamp
             return mirror.GetContents(parent).Concat(mirror.GetEquipment(parent))
-                .Select(e => e.GetComponent<ClassicUO.Ecs.Serial>().Value)
+                .Select(e => Records.GetCold<ClassicUO.Ecs.Serial>(e).Value)
                 .Select(s => { mirror.TryGetExtras(s, out MirrorExtras x); return (s, x.ChildStamp); })
                 .Where(t => t.ChildStamp != 0)
                 .OrderBy(t => t.ChildStamp)

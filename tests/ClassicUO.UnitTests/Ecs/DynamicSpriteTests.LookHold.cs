@@ -7,7 +7,6 @@ using Microsoft.Xna.Framework;
 using Uo.Pack;
 using Uo.Render;
 using Xunit;
-using EcsEntity = Friflo.Engine.ECS.Entity;
 
 namespace ClassicUO.UnitTests.Ecs
 {
@@ -57,7 +56,7 @@ namespace ClassicUO.UnitTests.Ecs
                 var e = MobileCase(new WorldMirror(), "equipped");
                 var extract = new MobileSpriteExtract(anims);
                 var cache = new MobileFrameCache { SelectValid = true, SelectGen = 1 };
-                var row = EcsRead.Row(e);
+                var row = Records.Row(e);
                 Assert.True(extract.SelectOrder(e, in row, 600, 400, 812.25f, cache, atlas).IsEmpty);
                 if (on) Assert.Empty(extract.Selected.ToArray());
                 else Assert.NotEmpty(extract.Selected.ToArray());
@@ -78,10 +77,10 @@ namespace ClassicUO.UnitTests.Ecs
         }
 
         // the new look: the mobile turned to a direction it never drew (its selection changed)
-        private static void Turn(EcsEntity e, MobileFrameCache cache)
+        private static void Turn(Record e, MobileFrameCache cache)
         {
-            e.GetComponent<AnimationState>().Dir = 3;
-            e.GetComponent<AnimationState>().Facing = 3;
+            Records.GetCold<AnimationState>(e).Dir = 3;
+            Records.GetCold<AnimationState>(e).Facing = 3;
             cache.SelectGen++;
         }
 
@@ -94,7 +93,7 @@ namespace ClassicUO.UnitTests.Ecs
             {
                 (AnimationsLoader anims, _) = AnimFixture(5);
                 var atlas = new FakeAtlas(anims, Array.Empty<SpriteEntry>());
-                EcsEntity e = MobileCase(new WorldMirror(), "equipped");
+                Record e = MobileCase(new WorldMirror(), "equipped");
                 var extract = new MobileSpriteExtract(anims);
                 var cache = new MobileFrameCache { SelectValid = true, SelectGen = 1 };
 
@@ -127,7 +126,7 @@ namespace ClassicUO.UnitTests.Ecs
             {
                 (AnimationsLoader anims, _) = AnimFixture(5);
                 var atlas = new FakeAtlas(anims, Array.Empty<SpriteEntry>()) { PendingBody = HUMAN };
-                EcsEntity e = MobileCase(new WorldMirror(), "equipped");
+                Record e = MobileCase(new WorldMirror(), "equipped");
                 var extract = new MobileSpriteExtract(anims);
                 var cache = new MobileFrameCache { SelectValid = true, SelectGen = 1 };
 
@@ -159,7 +158,7 @@ namespace ClassicUO.UnitTests.Ecs
             {
                 (AnimationsLoader anims, _) = AnimFixture(5);
                 var atlas = new FakeAtlas(anims, Array.Empty<SpriteEntry>()) { PendingBody = HUMAN };
-                EcsEntity e = MobileCase(new WorldMirror(), "equipped");
+                Record e = MobileCase(new WorldMirror(), "equipped");
                 var extract = new MobileSpriteExtract(anims);
                 var cache = new MobileFrameCache { SelectValid = true, SelectGen = 1 };
 
@@ -204,16 +203,16 @@ namespace ClassicUO.UnitTests.Ecs
             });
         }
 
-        private static SpriteInstance[] EmitCached(MobileSpriteExtract x, in GpuSpriteTables t, EcsEntity e, MobileFrameCache c)
+        private static SpriteInstance[] EmitCached(MobileSpriteExtract x, in GpuSpriteTables t, Record e, MobileFrameCache c)
         {
             x.Begin(in t, 37, -12);
-            EcsRow data = EcsRead.Row(e);
+            EcsRow data = Records.Row(e);
             x.Emit(e, data, in data.Get<AnimationState>(), in data.Get<MobileRenderState>(), 600, 400, 812.25f, c);
 
             return x.Instances.ToArray();
         }
 
-        private static SpriteInstance[] EmitFresh(MobileSpriteExtract x, in GpuSpriteTables t, EcsEntity e)
+        private static SpriteInstance[] EmitFresh(MobileSpriteExtract x, in GpuSpriteTables t, Record e)
         {
             x.Begin(in t, 37, -12);
             x.Emit(e, 600, 400, 812.25f);
@@ -241,7 +240,7 @@ namespace ClassicUO.UnitTests.Ecs
             WithHold(on, () =>
             {
                 (AnimationsLoader anims, GpuSpriteTables tables) = AnimFixture(5);
-                EcsEntity e = MobileCase(new WorldMirror(), "equipped");
+                Record e = MobileCase(new WorldMirror(), "equipped");
                 var extract = new MobileSpriteExtract(anims);
                 var pages = new FakeResidency();
                 extract.PageResidency = pages;
@@ -272,7 +271,7 @@ namespace ClassicUO.UnitTests.Ecs
             WithHold(true, () =>
             {
                 (AnimationsLoader anims, GpuSpriteTables tables) = AnimFixture(5);
-                EcsEntity e = MobileCase(new WorldMirror(), "plain");
+                Record e = MobileCase(new WorldMirror(), "plain");
                 var extract = new MobileSpriteExtract(anims);
                 var pages = new FakeResidency();
                 extract.PageResidency = pages;
@@ -297,7 +296,7 @@ namespace ClassicUO.UnitTests.Ecs
             WithHold(on, () =>
             {
                 (AnimationsLoader anims, GpuSpriteTables tables) = AnimFixture(5);
-                EcsEntity e = MobileCase(new WorldMirror(), "equipped");
+                Record e = MobileCase(new WorldMirror(), "equipped");
                 var extract = new MobileSpriteExtract(anims);
                 var pages = new FakeResidency { AllMissing = true };
                 extract.PageResidency = pages;

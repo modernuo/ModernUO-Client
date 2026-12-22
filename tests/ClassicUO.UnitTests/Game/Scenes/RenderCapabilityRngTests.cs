@@ -71,7 +71,7 @@ public sealed partial class RenderMetadataFallbackTests
             world.Writer.AnimateMobile(mobile, 6, fromServer: true);
             Assert.True(world.Ecs.Mirror.TryGetEntity(mobile.Serial, out var e));
             world.Ecs.Animation.Update(world, mobile, e);
-            Assert.Equal(1, e.GetComponent<EquipmentSlots>().Count);
+            Assert.Equal(1, Records.GetCold<EquipmentSlots>(e).Count);
             RandomHelper.Restore(random);
             mobile.FrameCache.SelectValid = false;
             uint rolls = AnimationGroupRules.RandomRolls;
@@ -94,7 +94,7 @@ public sealed partial class RenderMetadataFallbackTests
             RandomHelper.Restore(actual);
             Assert.Equal(expectedIdle, Mobile.NextIdleDue());
             Assert.False(mobile.FrameCache.SelectValid);
-            var equipment = e.GetComponent<EquipmentSlots>();
+            var equipment = Records.GetCold<EquipmentSlots>(e);
             Assert.Equal(1, equipment.CanonicalCount);
             Assert.Equal(500, equipment.CanonicalBodies[0]);
             Assert.Equal(0x40001234u, equipment.Worn.Serials[(int)Layer.Shirt - 1]);
@@ -170,7 +170,7 @@ public sealed partial class RenderMetadataFallbackTests
                 world.Ecs.Animation.Update(world,mobile,e);
                 uint expectedRolls = AnimationGroupRules.RandomRolls - rolls;
                 var expected = RandomHelper.Save();
-                var canonical = e.GetComponent<EquipmentSlots>();
+                var canonical = Records.GetCold<EquipmentSlots>(e);
                 bool cacheValid = mobile.FrameCache.SelectValid;
                 Settings.GlobalSettings.RenderMetadata = true;
                 RandomHelper.Restore(random);
@@ -179,7 +179,7 @@ public sealed partial class RenderMetadataFallbackTests
                 Assert.True(expected.Equals(RandomHelper.Save()), $"RNG body={body} kind={kind} target={target} mount={mounted} action={action}");
                 Assert.Equal(expectedRolls, AnimationGroupRules.RandomRolls - rolls);
                 if (!cacheValid) Assert.False(mobile.FrameCache.SelectValid);
-                var visual = e.GetComponent<EquipmentSlots>();
+                var visual = Records.GetCold<EquipmentSlots>(e);
                 Assert.Equal(canonical.Hand1.AnimId, visual.Hand1.AnimId);
                 Assert.Equal(canonical.Mounted, visual.Mounted);
                 Assert.Equal(canonical.Worn.Serials[(int)Layer.Shirt - 1], visual.Worn.Serials[(int)Layer.Shirt - 1]);

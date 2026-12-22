@@ -38,7 +38,7 @@ public sealed partial class ReplaySessionTests
         var lease = epoch.Acquire();
         int publications = 0;
         Exception error = null;
-        var worker = new Thread(() => { error = Record.Exception(() => lease.Publish(() => publications++)); });
+        var worker = new Thread(() => { error = Xunit.Record.Exception(() => lease.Publish(() => publications++)); });
         worker.Start(); worker.Join();
         Assert.IsType<InvalidOperationException>(error);
         Assert.Equal(0, publications);

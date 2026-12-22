@@ -35,7 +35,7 @@ namespace ClassicUO.Game
         /// T9 slice 3 (WorldEcs' commit guard, <c>Entity.FindScalarEntity</c>): the record under <paramref name="serial"/> when
         /// it stands for this live instance (the record's handle is the instance).
         /// </summary>
-        internal bool TryGetLiveRecord(Entity e, uint serial, out Friflo.Engine.ECS.Entity record)
+        internal bool TryGetLiveRecord(Entity e, uint serial, out Record record)
         {
             if (e.IsDestroyed)
             {

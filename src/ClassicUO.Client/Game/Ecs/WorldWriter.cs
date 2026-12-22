@@ -5,7 +5,6 @@ using System.Collections.Generic;
 using ClassicUO.Game.Data;
 using ClassicUO.Game.GameObjects;
 using ClassicUO.Utility.Logging;
-using EcsEntity = Friflo.Engine.ECS.Entity;
 
 namespace ClassicUO.Game
 {
@@ -1498,15 +1497,15 @@ namespace ClassicUO.Game
             using (Open(mobile, mobile))
             {
                 // 3. write: the ECS, then the cache from v in the old order
-                EcsEntity e = _world.Ecs.CommitMobile(mobile, in v);
+                Record e = _world.Ecs.CommitMobile(mobile, in v);
 
                 if (created)
                 {
                     // idle_on_spawn off: the cadence of the same serial and body that left range lately
-                    if (!IdleOnSpawn.Enabled && !e.IsNull && !player && e.HasComponent<ClassicUO.Ecs.AnimationTimer>()
+                    if (!IdleOnSpawn.Enabled && !Records.IsNull(e) && !player && Records.Has<ClassicUO.Ecs.AnimationTimer>(e)
                         && _world.IdleCadence.TryRestore(serial, v.Graphic, Time.Ticks, out long idleDue))
                     {
-                        e.GetComponent<ClassicUO.Ecs.AnimationTimer>().IdleDue = idleDue;
+                        Records.GetCold<ClassicUO.Ecs.AnimationTimer>(e).IdleDue = idleDue;
                     }
 
                     if (returned)
@@ -1720,7 +1719,7 @@ namespace ClassicUO.Game
 
             using (Open(mobile, detached ? null : mobile))
             {
-                EcsEntity e = _world.Ecs.CommitMobile(mobile, in v);
+                Record e = _world.Ecs.CommitMobile(mobile, in v);
 
                 if (body)
                 {
@@ -1774,7 +1773,7 @@ namespace ClassicUO.Game
             // their pushes and Syncs, and the tile's Sync, publish as before T1
             using (Open(mobile, null))
             {
-                EcsEntity e = _world.Ecs.CommitMobile(mobile, in v);
+                Record e = _world.Ecs.CommitMobile(mobile, in v);
                 mobile.SetInWorldTile(v.X, v.Y, v.Z);
                 _world.Ecs.CommitMobileInputs(mobile, e);
             }
@@ -1820,7 +1819,7 @@ namespace ClassicUO.Game
 
             using (Open(mobile, detached ? null : mobile))
             {
-                EcsEntity e = _world.Ecs.CommitMobile(mobile, in v);
+                Record e = _world.Ecs.CommitMobile(mobile, in v);
 
                 if (body)
                 {
@@ -1871,7 +1870,7 @@ namespace ClassicUO.Game
 
             using (Open(mobile, null))
             {
-                EcsEntity e = _world.Ecs.CommitMobile(mobile, in v);
+                Record e = _world.Ecs.CommitMobile(mobile, in v);
                 mobile.DirectionCommitted(directionBefore);
                 _world.Ecs.CommitMobileInputs(mobile, e);
             }
@@ -1964,7 +1963,7 @@ namespace ClassicUO.Game
 
             using (Open(mobile, fold ? mobile : null))
             {
-                EcsEntity e = _world.Ecs.CommitMobile(mobile, in v);
+                Record e = _world.Ecs.CommitMobile(mobile, in v);
 
                 mobile.X = v.X;
                 mobile.Y = v.Y;
@@ -2340,7 +2339,7 @@ namespace ClassicUO.Game
 
             using (Open(mobile, detached ? null : mobile))
             {
-                EcsEntity e = _world.Ecs.CommitMobile(mobile, in v);
+                Record e = _world.Ecs.CommitMobile(mobile, in v);
 
                 if (setSAPoison)
                 {
@@ -2494,9 +2493,9 @@ namespace ClassicUO.Game
             {
                 boat.LastStepTime = time;
 
-                if (BoatStepSystem.TryBoatSteps(boat, out EcsEntity e))
+                if (BoatStepSystem.TryBoatSteps(boat, out Record e))
                 {
-                    e.GetComponent<ClassicUO.Ecs.BoatSteps>().LastStepTime = time;
+                    Records.GetCold<ClassicUO.Ecs.BoatSteps>(e).LastStepTime = time;
                 }
             }
         }
@@ -2520,7 +2519,7 @@ namespace ClassicUO.Game
             // the stepping order is the old AddStep's, which keyed the boat before it looked at anything else
             _world.BoatMovingManager.Steps.Track(boat.Serial);
 
-            if (!boat.TryScalarEntity(out EcsEntity e))
+            if (!boat.TryScalarEntity(out Record e))
             {
                 return;
             }
@@ -2530,12 +2529,12 @@ namespace ClassicUO.Game
                 // a boat recreated under its serial queues onto the steps its removed record left (BoatStepSystem.Park)
                 _world.BoatMovingManager.Steps.Restore(boat, e);
 
-                if (!e.HasComponent<ClassicUO.Ecs.BoatSteps>())
+                if (!Records.Has<ClassicUO.Ecs.BoatSteps>(e))
                 {
-                    e.AddComponent(new ClassicUO.Ecs.BoatSteps());
+                    Records.Set(e, new ClassicUO.Ecs.BoatSteps());
                 }
 
-                ref ClassicUO.Ecs.BoatSteps s = ref e.GetComponent<ClassicUO.Ecs.BoatSteps>();
+                ref ClassicUO.Ecs.BoatSteps s = ref Records.GetCold<ClassicUO.Ecs.BoatSteps>(e);
                 bool empty = s.Count == 0;
 
                 while (s.Count > 5)
@@ -2580,7 +2579,7 @@ namespace ClassicUO.Game
                 return;
             }
 
-            if (!boat.TryScalarEntity(out EcsEntity e))
+            if (!boat.TryScalarEntity(out Record e))
             {
                 return;
             }
@@ -2589,12 +2588,12 @@ namespace ClassicUO.Game
             {
                 _world.BoatMovingManager.Steps.Restore(boat, e);
 
-                if (!e.HasComponent<ClassicUO.Ecs.BoatSteps>())
+                if (!Records.Has<ClassicUO.Ecs.BoatSteps>(e))
                 {
-                    e.AddComponent(new ClassicUO.Ecs.BoatSteps());
+                    Records.Set(e, new ClassicUO.Ecs.BoatSteps());
                 }
 
-                BoatStepRules.SetPassenger(ref e.GetComponent<ClassicUO.Ecs.BoatSteps>(), passenger, x, y, z);
+                BoatStepRules.SetPassenger(ref Records.GetCold<ClassicUO.Ecs.BoatSteps>(e), passenger, x, y, z);
             }
         }
 
@@ -2611,8 +2610,8 @@ namespace ClassicUO.Game
                 return;
             }
 
-            if (!boat.TryScalarEntity(out EcsEntity e) ||
-                (!e.HasComponent<ClassicUO.Ecs.BoatSteps>() && !_world.BoatMovingManager.Steps.TryParked(boat.Serial, out _)))
+            if (!boat.TryScalarEntity(out Record e) ||
+                (!Records.Has<ClassicUO.Ecs.BoatSteps>(e) && !_world.BoatMovingManager.Steps.TryParked(boat.Serial, out _)))
             {
                 return;
             }
@@ -2620,7 +2619,7 @@ namespace ClassicUO.Game
             using (Open(boat, null))
             {
                 _world.BoatMovingManager.Steps.Restore(boat, e);
-                ref ClassicUO.Ecs.BoatSteps s = ref e.GetComponent<ClassicUO.Ecs.BoatSteps>();
+                ref ClassicUO.Ecs.BoatSteps s = ref Records.GetCold<ClassicUO.Ecs.BoatSteps>(e);
                 s.PassengerCount = 0;
 
                 if (steps)
@@ -3141,7 +3140,7 @@ namespace ClassicUO.Game
         /// computed <see cref="MobileState"/>, the mirror bit carried over), then each child's <see cref="WorldEcs.CommitItem"/>
         /// with the new Container; then the cache writes in the old order (out of the table, each child's Container, into the
         /// table, the Serial); then the derived inputs and clock from the getters
-        /// (<see cref="WorldEcs.CommitMobileInputs(Mobile, EcsEntity)"/>, as every mobile operation). The mirror ends as
+        /// (<see cref="WorldEcs.CommitMobileInputs(Mobile, Record)"/>, as every mobile operation). The mirror ends as
         /// <c>OnSerialChanged</c> left it, and nothing reads the serial or a Container back from the cache (T4 needs this). In
         /// a scope that owns the mobile and its subtree, not folded.
         /// </summary>
@@ -3241,7 +3240,7 @@ namespace ClassicUO.Game
                     _rekeyChildStates.Add(found != null ? CurrentState(found) : default);
                 }
 
-                EcsEntity e = _world.Ecs.CommitRekey(mobile, oldSerial, in v);
+                Record e = _world.Ecs.CommitRekey(mobile, oldSerial, in v);
 
                 // (the children keep their order under the new parent: each is re-stamped in it, attached)
                 for (int ci = 0; ci < _rekeyChildren.Count; ci++)
@@ -3775,7 +3774,7 @@ namespace ClassicUO.Game
 
         // T9 S5: the traits the preview's record holds (the record is their only copy); none before its first commit
         private static ClassicUO.Ecs.MobileTraits RecordTraits(Mobile mobile) =>
-            mobile.TryRecord(out EcsEntity e) && ClassicUO.Ecs.EcsRead.TryGet(e, out ClassicUO.Ecs.MobileTraits t) ? t : default;
+            mobile.TryRecord(out Record e) && Records.TryGet(e, out ClassicUO.Ecs.MobileTraits t) ? t : default;
 
         // a preview is an object of this World that the World does not hold (the gumps build it with new PlayerMobile and
         // Item.Create and never add it); a held object is a caller bug, rejected (no pre-T1 path: the gumps have none)

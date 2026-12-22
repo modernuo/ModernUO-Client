@@ -68,5 +68,12 @@
     <Using Include="System.Linq" />
   </ItemGroup>
 
+  <Import Project="../../build/Records.props" />
+
+  <!-- The tests of the library behind the seam and what other tests need to know of its insides -->
+  <ItemGroup Condition="'$(CuoRecordStore)' != 'own'">
+    <Compile Include="../../src/ClassicUO.Ecs/FrifloTests/*.cs" Link="Ecs/FrifloTests/%(Filename)%(Extension)" />
+  </ItemGroup>
+
   <Import Project="../../build/PrepareReleaseDiagnosticsGuard.targets" />
 </Project>

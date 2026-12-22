@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
+#if !CUO_OWN_RECORDS
 using System;
 using System.Runtime.CompilerServices;
 using Friflo.Engine.ECS;
@@ -45,7 +46,7 @@ namespace ClassicUO.Ecs
     /// grow component arrays), exactly like Friflo's own <c>ref</c>s and <c>EntityData</c>. Read again after one.
     /// </para>
     /// </remarks>
-    public static class EcsRead
+    internal static class EcsRead
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static ref T Get<T>(Entity e) where T : struct, IComponent
@@ -588,11 +589,14 @@ namespace ClassicUO.Ecs
         public bool IsNull => _archetype == null;
 
         /// <summary>The entity's id, as <c>EntityData.Id</c>.</summary>
-        public int Id => _id;
+        internal int Id => _id;
 
-        public Archetype Archetype => _archetype;
+        internal Archetype Archetype => _archetype;
 
-        public ref readonly Tags Tags => ref _archetype.Tags;
+        internal ref readonly Tags Tags => ref _archetype.Tags;
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public bool HasTag<T>() where T : struct, IRecordTag => _archetype.Tags.Has<T>();
 
         // the row exists only after EcsRead.Row, which set the heap map offset; a component type's slot may still be 0
 
@@ -659,3 +663,4 @@ namespace ClassicUO.Ecs
         }
     }
 }
+#endif

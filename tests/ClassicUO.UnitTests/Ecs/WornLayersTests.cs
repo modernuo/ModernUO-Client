@@ -246,24 +246,24 @@ namespace ClassicUO.UnitTests.Ecs
         public void A_Mobile_Record_Has_The_Components_It_Had_And_Its_Layers()
         {
             var mirror = new WorldMirror();
-            Friflo.Engine.ECS.Entity e = mirror.UpsertMobile(MOB, 0x190, 0x21, 3, 4, 5, 6, 7, true);
+            Record e = mirror.UpsertMobile(MOB, 0x190, 0x21, 3, 4, 5, 6, 7, true);
 
-            e.GetComponent<Serial>().Value.Should().Be(MOB);
-            e.GetComponent<Graphic>().Value.Should().Be(0x190);
-            e.GetComponent<Hue>().Value.Should().Be(0x21);
-            e.GetComponent<Position>().X.Should().Be(3);
-            e.GetComponent<Position>().Y.Should().Be(4);
-            e.GetComponent<Position>().Z.Should().Be(5);
-            e.GetComponent<Facing>().Value.Should().Be(6);
-            e.GetComponent<ClassicUO.Ecs.Flags>().Value.Should().Be(7);
-            e.GetComponent<AnimationState>().ServerGroup.Should().Be(0xFF);
-            e.GetComponent<MobileRenderState>().Alpha.Should().Be(0xFF);
-            e.HasComponent<EquipmentSlots>().Should().BeTrue();
-            e.HasComponent<MobileInputs>().Should().BeTrue();
-            e.Tags.Has<MobileTag>().Should().BeTrue();
-            e.Tags.Has<PlayerTag>().Should().BeTrue();
-            e.Tags.Has<EquipmentDirty>().Should().BeTrue();
-            mirror.UpsertMobile(0x0000_1001, 0x190, 0, 0, 0, 0, 0, 0, false).Tags.Has<PlayerTag>().Should().BeFalse();
+            Records.GetCold<Serial>(e).Value.Should().Be(MOB);
+            Records.GetCold<Graphic>(e).Value.Should().Be(0x190);
+            Records.GetCold<Hue>(e).Value.Should().Be(0x21);
+            Records.GetCold<Position>(e).X.Should().Be(3);
+            Records.GetCold<Position>(e).Y.Should().Be(4);
+            Records.GetCold<Position>(e).Z.Should().Be(5);
+            Records.GetCold<Facing>(e).Value.Should().Be(6);
+            Records.GetCold<ClassicUO.Ecs.Flags>(e).Value.Should().Be(7);
+            Records.GetCold<AnimationState>(e).ServerGroup.Should().Be(0xFF);
+            Records.GetCold<MobileRenderState>(e).Alpha.Should().Be(0xFF);
+            Records.Has<EquipmentSlots>(e).Should().BeTrue();
+            Records.Has<MobileInputs>(e).Should().BeTrue();
+            Records.HasTag<MobileTag>(e).Should().BeTrue();
+            Records.HasTag<PlayerTag>(e).Should().BeTrue();
+            Records.HasTag<EquipmentDirty>(e).Should().BeTrue();
+            Records.HasTag<PlayerTag>(mirror.UpsertMobile(0x0000_1001, 0x190, 0, 0, 0, 0, 0, 0, false)).Should().BeFalse();
             mirror.WornLayersBytes.Should().Be(2 * 160, "4 B serials and 1 B counts per layer, an 8 B version, aligned");
             System.Runtime.CompilerServices.Unsafe.SizeOf<WornLayers>().Should().Be(160);
             System.Runtime.CompilerServices.Unsafe.SizeOf<EquipmentSlots>().Should().Be(952, "WornLayers, light-only items, overflow evaluator inputs and canonical equipment selection bodies");
@@ -276,11 +276,11 @@ namespace ClassicUO.UnitTests.Ecs
             ulong best = ulong.MaxValue;
             int n = 0;
 
-            foreach (Friflo.Engine.ECS.Entity c in mirror.GetEquipment(mobile))
+            foreach (Record c in mirror.GetEquipment(mobile))
             {
-                ulong stamp = c.GetComponent<ItemData>().Stamp;
+                ulong stamp = Records.GetCold<ItemData>(c).Stamp;
 
-                if (c.GetComponent<EquippedOn>().Layer != layer || stamp == 0)
+                if (Records.GetCold<EquippedOn>(c).Layer != layer || stamp == 0)
                 {
                     continue;
                 }
@@ -290,7 +290,7 @@ namespace ClassicUO.UnitTests.Ecs
                 if (stamp < best)
                 {
                     best = stamp;
-                    first = c.GetComponent<Serial>().Value;
+                    first = Records.GetCold<Serial>(c).Value;
                 }
             }
 
@@ -358,15 +358,15 @@ namespace ClassicUO.UnitTests.Ecs
         {
             // Codex audit P3 (#6): the version was the write counter truncated to 32 bits
             var mirror = new WorldMirror();
-            Friflo.Engine.ECS.Entity e = mirror.UpsertMobile(MOB, 0x190, 0, 1, 1, 0, 0, 0, false);
+            Record e = mirror.UpsertMobile(MOB, 0x190, 0, 1, 1, 0, 0, 0, false);
             mirror.WornWrites = uint.MaxValue - 1;
 
             mirror.UpsertItem(HELM, 0x1408, 0, 1, 1, 0, 0, 0, 1, MOB, (byte)Layer.Helmet, false, attach: true);
-            e.GetComponent<EquipmentSlots>().Worn.Version.Should().Be(uint.MaxValue);
+            Records.GetCold<EquipmentSlots>(e).Worn.Version.Should().Be(uint.MaxValue);
             mirror.UpsertItem(SHIRT, 0x1517, 0, 1, 1, 0, 0, 0, 1, MOB, (byte)Layer.Shirt, false, attach: true);
-            e.GetComponent<EquipmentSlots>().Worn.Version.Should().Be((ulong)uint.MaxValue + 1, "not 0");
+            Records.GetCold<EquipmentSlots>(e).Worn.Version.Should().Be((ulong)uint.MaxValue + 1, "not 0");
             mirror.Remove(HELM);
-            e.GetComponent<EquipmentSlots>().Worn.Version.Should().Be((ulong)uint.MaxValue + 2);
+            Records.GetCold<EquipmentSlots>(e).Worn.Version.Should().Be((ulong)uint.MaxValue + 2);
         }
     }
 }

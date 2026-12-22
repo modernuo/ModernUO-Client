@@ -177,10 +177,10 @@ namespace ClassicUO.UnitTests.Game.Scenes
             Item it = world.GetOrCreateItem(ITEM0);
             it.TestSetGraphic(0x0200);
             world.Ecs.Sync(it);
-            it.TryScalarEntity(out Friflo.Engine.ECS.Entity e).Should().BeTrue();
+            it.TryScalarEntity(out Record e).Should().BeTrue();
 
             // a row the mirror did not write (the case the checker exists for)
-            ClassicUO.Ecs.EcsRead.Get<ClassicUO.Ecs.ItemDrawRow>(e).Graphic = Item.CORPSE_GRAPHIC;
+            Records.Get<ClassicUO.Ecs.ItemDrawRow>(e).Graphic = Item.CORPSE_GRAPHIC;
 
             ushort g = ItemPrep.Read(it, _tiles, false, out bool locked);
             ItemPrep.Compare(it, _tiles, g, locked);

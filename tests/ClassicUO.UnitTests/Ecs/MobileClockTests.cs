@@ -4,9 +4,7 @@ using ClassicUO.Game;
 using ClassicUO.Game.Data;
 using ClassicUO.Game.GameObjects;
 using FluentAssertions;
-using Friflo.Engine.ECS;
 using Xunit;
-using EcsEntity = Friflo.Engine.ECS.Entity;
 
 namespace ClassicUO.UnitTests.Ecs
 {
@@ -47,15 +45,15 @@ namespace ClassicUO.UnitTests.Ecs
 
             foreach (uint s in serials)
             {
-                mirror.UpsertMobile(s, 0x190, 0, 10, 10, 0, 0, 0, false).AddComponent(new MobileClock());
+                Records.Set(mirror.UpsertMobile(s, 0x190, 0, 10, 10, 0, 0, 0, false), new MobileClock());
             }
 
             mirror.UpsertItem(0x4000_0001, 0x0EED, 0, 10, 10, 0, 0, 0, 1, WorldMirror.NO_CONTAINER, 0, false);
 
             void Set(uint serial, MobileClock c)
             {
-                mirror.TryGetEntity(serial, out EcsEntity e).Should().BeTrue();
-                e.GetComponent<MobileClock>() = c;
+                mirror.TryGetEntity(serial, out Record e).Should().BeTrue();
+                Records.GetCold<MobileClock>(e) = c;
             }
 
             Set(0x10, Clock(2000, 3000));
@@ -70,8 +68,8 @@ namespace ClassicUO.UnitTests.Ecs
             system.Scanned.Should().Be(5);
 
             // a tag change (the mirror's dirty tag) moves entities between archetypes; all are still scanned once
-            mirror.TryGetEntity(0x10, out EcsEntity moved);
-            moved.RemoveTag<EquipmentDirty>();
+            mirror.TryGetEntity(0x10, out Record moved);
+            Records.RemoveTag<EquipmentDirty>(moved);
             due.Clear();
             system.CollectDue(2500, due);
             due.Should().BeEquivalentTo(serials, "0x10's frame timer (2000) expired at 2500");
@@ -89,9 +87,9 @@ namespace ClassicUO.UnitTests.Ecs
         {
             var mirror = new WorldMirror();
             var system = new MobileClockSystem(mirror.Store);
-            EcsEntity e = mirror.UpsertMobile(0x30, 0x190, 0, 1, 1, 0, 0, 0, false);
-            e.AddComponent(Clock(1080, 40000));
-            e.AddComponent(new AnimationTimer { ActionFrames = 5, ExecuteAnimation = true });
+            Record e = mirror.UpsertMobile(0x30, 0x190, 0, 1, 1, 0, 0, 0, false);
+            Records.Set(e, Clock(1080, 40000));
+            Records.Set(e, new AnimationTimer { ActionFrames = 5, ExecuteAnimation = true });
 
             var due = new List<uint>();
             system.CollectDue(1000, due);
@@ -108,8 +106,8 @@ namespace ClassicUO.UnitTests.Ecs
         {
             var mirror = new WorldMirror();
             var system = new MobileClockSystem(mirror.Store);
-            mirror.UpsertMobile(0x20, 0x190, 0, 1, 1, 0, 0, 0, false).AddComponent(new MobileClock());
-            mirror.UpsertMobile(0x21, 0x190, 0, 1, 1, 0, 0, 0, false).AddComponent(new MobileClock());
+            Records.Set(mirror.UpsertMobile(0x20, 0x190, 0, 1, 1, 0, 0, 0, false), new MobileClock());
+            Records.Set(mirror.UpsertMobile(0x21, 0x190, 0, 1, 1, 0, 0, 0, false), new MobileClock());
             mirror.Remove(0x20);
 
             var due = new List<uint>();
@@ -119,9 +117,9 @@ namespace ClassicUO.UnitTests.Ecs
 
         private static MobileClock Pushed(World world, uint serial)
         {
-            world.Ecs.Mirror.TryGetEntity(serial, out EcsEntity e).Should().BeTrue();
+            world.Ecs.Mirror.TryGetEntity(serial, out Record e).Should().BeTrue();
 
-            return e.GetComponent<MobileClock>();
+            return Records.GetCold<MobileClock>(e);
         }
 
         private static void ShouldMatchMobile(World world, Mobile m)
@@ -241,12 +239,12 @@ namespace ClassicUO.UnitTests.Ecs
             Mobile m = world.GetOrCreateMobile(SERIAL);
             m.TestSetGraphic(0x190);
             world.Ecs.Sync(m);
-            world.Ecs.Mirror.TryGetEntity(SERIAL, out EcsEntity e).Should().BeTrue();
+            world.Ecs.Mirror.TryGetEntity(SERIAL, out Record e).Should().BeTrue();
 
             // T9 S8c: no switch and no first update: a mobile record has them from its creation, with a new mobile's timer
-            e.HasComponent<MobileClock>().Should().BeTrue();
-            e.HasComponent<Steps>().Should().BeTrue();
-            MobileAnimationAdvanceSystem.Same(e.GetComponent<AnimationTimer>(), AnimationTimer.MobileDefault).Should().BeTrue();
+            Records.Has<MobileClock>(e).Should().BeTrue();
+            Records.Has<Steps>(e).Should().BeTrue();
+            MobileAnimationAdvanceSystem.Same(Records.GetCold<AnimationTimer>(e), AnimationTimer.MobileDefault).Should().BeTrue();
 
             m.SetAnimation(3);
             m.EnqueueStep(101, 100, 0, Direction.East, false);
@@ -279,9 +277,9 @@ namespace ClassicUO.UnitTests.Ecs
 
             foreach (Mobile m in oracle != null ? (IEnumerable<Mobile>)oracle.Values : world.Mobiles.Values)
             {
-                world.Ecs.Mirror.TryGetEntity(m.Serial, out EcsEntity e).Should().BeTrue();
+                world.Ecs.Mirror.TryGetEntity(m.Serial, out Record e).Should().BeTrue();
 
-                if (MobileClockRules.IsDue(e.GetComponent<MobileClock>(), now))
+                if (MobileClockRules.IsDue(Records.GetCold<MobileClock>(e), now))
                 {
                     list.Add(m.Serial);
                 }
@@ -317,9 +315,9 @@ namespace ClassicUO.UnitTests.Ecs
                 {
                     uint s = (uint)rng.Next(1, 80);
 
-                    if (world.Ecs.Mirror.TryGetEntity(s, out EcsEntity e))
+                    if (world.Ecs.Mirror.TryGetEntity(s, out Record e))
                     {
-                        if (e.Tags.Has<EquipmentDirty>()) e.RemoveTag<EquipmentDirty>(); else e.AddTag<EquipmentDirty>();
+                        if (Records.HasTag<EquipmentDirty>(e)) Records.RemoveTag<EquipmentDirty>(e); else Records.AddTag<EquipmentDirty>(e);
                     }
                 }
 
@@ -344,8 +342,8 @@ namespace ClassicUO.UnitTests.Ecs
                 // random clocks: some due, some not
                 foreach (Mobile m in world.Mobiles.Values)
                 {
-                    world.Ecs.Mirror.TryGetEntity(m.Serial, out EcsEntity e);
-                    e.GetComponent<MobileClock>() = Clock(rng.Next(0, 2) == 0 ? 0 : 1000, 1000, rng.Next(8) == 0 ? MobileClockFlags.Stepping : MobileClockFlags.None);
+                    world.Ecs.Mirror.TryGetEntity(m.Serial, out Record e);
+                    Records.GetCold<MobileClock>(e) = Clock(rng.Next(0, 2) == 0 ? 0 : 1000, 1000, rng.Next(8) == 0 ? MobileClockFlags.Stepping : MobileClockFlags.None);
                 }
 
                 DueInMobilesOrder(world, 500).Should().Equal(Expected(world, 500, oracle), "round " + round);
@@ -362,16 +360,16 @@ namespace ClassicUO.UnitTests.Ecs
                 Mobile m = world.GetOrCreateMobile(s);
                 m.TestSetGraphic(0x190);
                 world.Ecs.Sync(m);
-                world.Ecs.Mirror.TryGetEntity(s, out EcsEntity e);
-                e.GetComponent<MobileClock>() = Clock(0, 0, MobileClockFlags.Stepping);
+                world.Ecs.Mirror.TryGetEntity(s, out Record e);
+                Records.GetCold<MobileClock>(e) = Clock(0, 0, MobileClockFlags.Stepping);
             }
 
             DueInMobilesOrder(world, 5).Should().Equal(10u, 11u, 12u);
 
             // the first mobile's tag changes (equipment arrives, then the slots are rebuilt): its entity moves to another
             // archetype, after the others in the scan, but not in the dictionary
-            world.Ecs.Mirror.TryGetEntity(10, out EcsEntity first);
-            first.RemoveTag<EquipmentDirty>();
+            world.Ecs.Mirror.TryGetEntity(10, out Record first);
+            Records.RemoveTag<EquipmentDirty>(first);
 
             var scan = new List<uint>();
             world.Ecs.Clock.CollectDue(5, scan);

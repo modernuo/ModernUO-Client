@@ -9,7 +9,6 @@ using System.Text.Json.Serialization;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using System.Runtime.CompilerServices;
-using Friflo.Engine.ECS;
 using Xunit;
 
 namespace ClassicUO.UnitTests.Replay;
@@ -346,10 +345,7 @@ internal sealed class AllowedStaticChange
         {
             if (index == 0) return;
             Type component = Field.DeclaringType.GetGenericArguments().Single();
-            var schema = EntityStore.GetEntitySchema();
-            object type = schema.GetType().GetMethods().Single(m => m.Name == "GetComponentType" && m.IsGenericMethod && m.GetParameters().Length == 0)
-                .MakeGenericMethod(component).Invoke(schema, null);
-            int expected = (int)Get(type, "StructIndex") + 1;
+            int expected = Ecs.RecordLibrary.SlotOf(component);
             Assert.Equal(expected, index); // all 14 admitted components use plain heaps
         }
         else if (after is ResourceManager manager)

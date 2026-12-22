@@ -189,7 +189,7 @@ internal sealed class StaticStateFingerprint
                 pending.Push((type.GetProperty("Value").GetValue(obj), "AsyncLocal.Value"));
             // Friflo stores default EntityScripts views in unused backing slots. They have no
             // elements, but their enumerator dereferences null; every backing field is still walked.
-            IEnumerable elements = obj is Friflo.Engine.ECS.EntityScripts scripts && scripts.Equals(default(Friflo.Engine.ECS.EntityScripts))
+            IEnumerable elements = Ecs.RecordLibrary.IsEmptyView(obj)
                 ? Array.Empty<object>() : obj as IEnumerable;
             if (elements != null)
             {

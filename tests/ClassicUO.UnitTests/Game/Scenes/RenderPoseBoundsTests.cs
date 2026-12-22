@@ -22,14 +22,14 @@ public class RenderPoseBoundsTests
         var (anims, tables) = AnimFixture(23);
         var world = new WorldMirror();
         var e = MobileCase(world, "mounted");
-        ref var state = ref e.GetComponent<AnimationState>();
+        ref var state = ref Records.GetCold<AnimationState>(e);
         state.Facing = (byte)facing;
         var (stored, mirrored) = AnimConst.MapDirection((byte)facing);
         state.Dir = stored;
         if (mirrored) state.Flags |= AnimStateFlags.Mirror; else state.Flags &= ~AnimStateFlags.Mirror;
-        ref var render = ref e.GetComponent<MobileRenderState>();
+        ref var render = ref Records.GetCold<MobileRenderState>(e);
         render.OffsetX = 7; render.OffsetY = -11;
-        ref var equipment = ref e.GetComponent<EquipmentSlots>();
+        ref var equipment = ref Records.GetCold<EquipmentSlots>(e);
         equipment.Count = 1;
         equipment.Slots[0] = new EquipSlot { Item = 0x40000010, DrawBody = ROBE, Layer = 22, Group = 0xFF };
         state.Frame = 250; // mount and rider counts differ; each clamps independently.

@@ -4,7 +4,6 @@ using ClassicUO.Game.Data;
 using ClassicUO.Game.GameObjects;
 using FluentAssertions;
 using Xunit;
-using EcsEntity = Friflo.Engine.ECS.Entity;
 using Flags = ClassicUO.Game.Data.Flags;
 
 namespace ClassicUO.UnitTests.Ecs
@@ -23,8 +22,8 @@ namespace ClassicUO.UnitTests.Ecs
 
             Item ground = world.Writer.UpsertWorldItem(GROUND, 0x0EED, 0, 1, 1002, 1000, 0, Direction.East, 0, Flags.Hidden | Flags.Movable, 0, out _, out _);
             (ground.Direction, ground.Flags, ground.IsHidden).Should().Be((Direction.East, Flags.Hidden | Flags.Movable, true));
-            world.Ecs.Mirror.TryGetEntity(GROUND, out EcsEntity e).Should().BeTrue();
-            (e.GetComponent<Facing>().Value, e.GetComponent<ClassicUO.Ecs.Flags>().Value).Should().Be(((byte)Direction.East, (byte)(Flags.Hidden | Flags.Movable)));
+            world.Ecs.Mirror.TryGetEntity(GROUND, out Record e).Should().BeTrue();
+            (Records.GetCold<Facing>(e).Value, Records.GetCold<ClassicUO.Ecs.Flags>(e).Value).Should().Be(((byte)Direction.East, (byte)(Flags.Hidden | Flags.Movable)));
 
             world.Writer.UpsertWorldItem(GROUND, 0x0EED, 0, 1, 1002, 1000, 0, Direction.South, 0, Flags.None, 0, out _, out _);
             (ground.Direction, ground.Flags, ground.IsHidden).Should().Be((Direction.South, Flags.None, false));
@@ -32,8 +31,8 @@ namespace ClassicUO.UnitTests.Ecs
             Mobile m = world.Mobiles.Get(MOB);
             world.Writer.SetMobileDirection(m, Direction.Left);
             m.Direction.Should().Be(Direction.Left);
-            world.Ecs.Mirror.TryGetEntity(MOB, out EcsEntity me).Should().BeTrue();
-            me.GetComponent<Facing>().Value.Should().Be((byte)Direction.Left);
+            world.Ecs.Mirror.TryGetEntity(MOB, out Record me).Should().BeTrue();
+            Records.GetCold<Facing>(me).Value.Should().Be((byte)Direction.Left);
             world.Writer.Violations.Should().Be(0);
         }
 

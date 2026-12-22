@@ -10,8 +10,6 @@ using ClassicUO.Ecs;
 using ClassicUO.Game.Data;
 using ClassicUO.Game.GameObjects;
 using ClassicUO.Utility;
-using Friflo.Engine.ECS;
-using EcsEntity = Friflo.Engine.ECS.Entity;
 
 namespace ClassicUO.Game
 {
@@ -30,13 +28,13 @@ namespace ClassicUO.Game
         private const int N = PaperdollOrder.N;
 
         private readonly WorldMirror _mirror;
-        private readonly ArchetypeQuery _dirty;
-        private readonly List<EcsEntity> _dirtyScratch = new List<EcsEntity>(64);
+        private readonly RecordQueries _queries;
+        private readonly List<Record> _dirtyScratch = new List<Record>(64);
 
         public MobileAnimationSystem(WorldMirror mirror)
         {
             _mirror = mirror;
-            _dirty = mirror.Store.Query().AllComponents(ComponentTypes.Get<EquipmentSlots>()).AllTags(Tags.Get<EquipmentDirty>());
+            _queries = new RecordQueries(mirror.Store);
         }
 
         public int Rebuilds { get; private set; }
@@ -57,7 +55,7 @@ namespace ClassicUO.Game
         /// <summary>Samples, rebuilds if dirty and selects for one mobile. False when it isn't mirrored.</summary>
         public bool Update(World world, Mobile m)
         {
-            if (m.IsDestroyed || !_mirror.TryGetEntity(m.Serial, out EcsEntity e) || !e.HasComponent<AnimationState>())
+            if (m.IsDestroyed || !_mirror.TryGetEntity(m.Serial, out Record e) || !Records.Has<AnimationState>(e))
             {
                 return false;
             }
@@ -69,23 +67,23 @@ namespace ClassicUO.Game
 
         /// <summary><see cref="Update(World, Mobile)"/> for the mobile's mirror entity <paramref name="e"/>, already looked
         /// up by the caller (it must have an <see cref="AnimationState"/>).</summary>
-        public void Update(World world, Mobile m, EcsEntity e)
+        public void Update(World world, Mobile m, Record e)
         {
             bool dirty = TakeDirty(e);
-            EcsRow data = EcsRead.Row(e);
+            EcsRow data = Records.Row(e);
             UpdateInPlace(world, m, e, data, dirty, ref data.Get<AnimationState>(), ref data.Get<MobileRenderState>());
         }
 
         /// <summary>
         /// E5: step one of the in-place update. Removes the <see cref="EquipmentDirty"/> tag and says whether it was set.
         /// This must come before the caller takes component refs: removing the tag moves the entity to another archetype,
-        /// which invalidates every ref taken earlier (<see cref="Update(World, Mobile, EcsEntity)"/> used copies for that).
+        /// which invalidates every ref taken earlier (<see cref="Update(World, Mobile, Record)"/> used copies for that).
         /// </summary>
-        public static bool TakeDirty(EcsEntity e)
+        public static bool TakeDirty(Record e)
         {
-            if (e.Tags.Has<EquipmentDirty>())
+            if (Records.HasTag<EquipmentDirty>(e))
             {
-                e.RemoveTag<EquipmentDirty>();
+                Records.RemoveTag<EquipmentDirty>(e);
 
                 return true;
             }
@@ -93,15 +91,15 @@ namespace ClassicUO.Game
             return false;
         }
 
-        /// <summary><see cref="TakeDirty(EcsEntity)"/> with the tags read from <paramref name="row"/>, <paramref name="e"/>'s
+        /// <summary><see cref="TakeDirty(Record)"/> with the tags read from <paramref name="row"/>, <paramref name="e"/>'s
         /// record already read by the caller: no entity lookup when the tag is clear. After a true return the row and every
         /// ref taken from it are stale (the entity moved): read the row again.</summary>
         [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-        public static bool TakeDirty(EcsEntity e, in EcsRow row)
+        public static bool TakeDirty(Record e, in EcsRow row)
         {
-            if (row.Tags.Has<EquipmentDirty>())
+            if (row.HasTag<EquipmentDirty>())
             {
-                e.RemoveTag<EquipmentDirty>();
+                Records.RemoveTag<EquipmentDirty>(e);
 
                 return true;
             }
@@ -113,13 +111,13 @@ namespace ClassicUO.Game
         private static readonly MobileInputs _noInputs;
 
         /// <summary>
-        /// E5: <see cref="Update(World, Mobile, EcsEntity)"/> working on the entity's own <see cref="AnimationState"/> and
+        /// E5: <see cref="Update(World, Mobile, Record)"/> working on the entity's own <see cref="AnimationState"/> and
         /// <see cref="MobileRenderState"/> (<paramref name="s"/>, <paramref name="rs"/>, taken after
         /// <see cref="TakeDirty"/>; <paramref name="dirty"/> is its result) instead of copies, so the caller can pass them
         /// on to the extract without more lookups. Nothing in here changes the entity's archetype, so <paramref name="data"/>
         /// (<paramref name="e"/>'s record, read once by the caller after TakeDirty; perf-11) stays valid throughout.
         /// </summary>
-        public void UpdateInPlace(World world, Mobile m, EcsEntity e, in EcsRow data, bool dirty, ref AnimationState s, ref MobileRenderState rs)
+        public void UpdateInPlace(World world, Mobile m, Record e, in EcsRow data, bool dirty, ref AnimationState s, ref MobileRenderState rs)
         {
             var facts = RenderFactResolver.Current;
             if (m.FrameCache != null && (!ReferenceEquals(m.FrameCache.Key.MetadataIdentity, facts.Identity)
@@ -280,15 +278,15 @@ namespace ClassicUO.Game
         {
             _dirtyScratch.Clear();
 
-            foreach (EcsEntity e in _dirty.Entities)
+            foreach (Record e in _queries.DirtyEquipment())
             {
                 _dirtyScratch.Add(e);
             }
 
-            foreach (EcsEntity e in _dirtyScratch)
+            foreach (Record e in _dirtyScratch)
             {
-                e.RemoveTag<EquipmentDirty>();
-                Rebuild(e, EcsRead.Get<AnimationState>(e));
+                Records.RemoveTag<EquipmentDirty>(e);
+                Rebuild(e, Records.Get<AnimationState>(e));
             }
         }
 
@@ -395,7 +393,7 @@ namespace ClassicUO.Game
 #if CUO_DEVTOOLS
         /// <summary>Populates the frozen draw state after the advance system has rebuilt dirty slots. Leaves timers,
         /// rendering caches and randomness for the normal draw, which can observe later target/profile changes.</summary>
-        internal void PrepareFrozen(Mobile m, EcsEntity e, in EcsRow data)
+        internal void PrepareFrozen(Mobile m, Record e, in EcsRow data)
         {
             ref readonly MobileInputs inp = ref data.Get<MobileInputs>();
             ref readonly AnimationTimer t = ref data.Get<AnimationTimer>();
@@ -523,11 +521,11 @@ namespace ClassicUO.Game
         public static long BenchLegacyTicks, BenchPushedTicks, BenchSamples, BenchSeatLegacyTicks, BenchSeatPushedTicks, BenchSeats;
         private static bool _benchFlip;
 
-        private static void BenchSample(World world, Mobile m, EcsEntity e, in AnimationState s0, in MobileRenderState rs0)
+        private static void BenchSample(World world, Mobile m, Record e, in AnimationState s0, in MobileRenderState rs0)
         {
             const int N = 8;
-            MobileInputs inp = EcsRead.Get<MobileInputs>(e);
-            bool mounted = EcsRead.Get<EquipmentSlots>(e).Mounted;
+            MobileInputs inp = Records.Get<MobileInputs>(e);
+            bool mounted = Records.Get<EquipmentSlots>(e).Mounted;
             AnimStateFlags sink = 0;
             _benchFlip = !_benchFlip;
 
@@ -547,7 +545,7 @@ namespace ClassicUO.Game
                     }
                     else
                     {
-                        SamplePushed(world, m, in inp, EcsRead.Row(e), ref s, ref rs);
+                        SamplePushed(world, m, in inp, Records.Row(e), ref s, ref rs);
 
                         if (mounted)
                         {
@@ -588,14 +586,14 @@ namespace ClassicUO.Game
         private static uint ClockFromInputs(in MobileInputs i) => (uint)i.Body + i.Facing + i.LastStepTime + i.Notoriety;
 
         [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
-        private static uint ClockFromLookup(EcsEntity e)
+        private static uint ClockFromLookup(Record e)
         {
-            ref MobileInputs i = ref EcsRead.Get<MobileInputs>(e);
+            ref MobileInputs i = ref Records.Get<MobileInputs>(e);
 
             return (uint)i.Body + i.Facing + i.LastStepTime + i.Notoriety;
         }
 
-        private static void BenchClockReads(Mobile m, EcsEntity e, in MobileInputs inp)
+        private static void BenchClockReads(Mobile m, Record e, in MobileInputs inp)
         {
             const int N = 32;
             uint sink = 0;
@@ -683,23 +681,23 @@ namespace ClassicUO.Game
         /// Rebuilds <see cref="EquipmentSlots"/> from the mirror: the equipment by layer, the PaperdollOrder paint order,
         /// then MobileView's per-layer skips (dead hair, covered layers, items without an equip AnimID) and drawn bodies.
         /// </summary>
-        public void Rebuild(EcsEntity mobile, in AnimationState s, Mobile owner = null) =>
+        public void Rebuild(Record mobile, in AnimationState s, Mobile owner = null) =>
             Rebuild(mobile, in s, owner, Client.Game.UO.FileManager.TileData.StaticData,
                 Client.Game.UO.FileManager.Animations.EquipConversions, Client.Game.UO.Version >= ClientVersion.CV_7000);
 
         /// <summary>Rebuild with its data sources given (tiledata, the equipconv table, the client's 7.0.0.0 gate): the seam the
         /// unit tests use in place of the loaded client files; used only when equipment changes, never per frame.</summary>
-        internal void Rebuild(EcsEntity mobile, in AnimationState s, Mobile owner, StaticTiles[] tiles,
+        internal void Rebuild(Record mobile, in AnimationState s, Mobile owner, StaticTiles[] tiles,
             IReadOnlyDictionary<ushort, Dictionary<ushort, EquipConvData>> equipConversions, bool cv7000)
         {
             Rebuilds++;
-            ref EquipmentSlots eq = ref EcsRead.Get<EquipmentSlots>(mobile);
+            ref EquipmentSlots eq = ref Records.Get<EquipmentSlots>(mobile);
             WornLayers kept = eq.Worn; // T3a: the mirror's state, not derived here
             eq = default;
             eq.Worn = kept;
             eq.Version = ++_equipVersions;
 
-            ushort body = EcsRead.Get<Graphic>(mobile).Value;
+            ushort body = Records.Get<Graphic>(mobile).Value;
             Span<ushort> gfx = stackalloc ushort[N];
             Span<ushort> anim = stackalloc ushort[N];
             Span<ushort> hue = stackalloc ushort[N];
@@ -720,19 +718,19 @@ namespace ClassicUO.Game
             {
                 uint wornSerial = worn.Serials[layer - 1];
 
-                if (wornSerial == 0 || !_mirror.TryGetEntity(wornSerial, out EcsEntity item))
+                if (wornSerial == 0 || !_mirror.TryGetEntity(wornSerial, out Record item))
                 {
                     continue;
                 }
 
-                ushort g = EcsRead.Get<Graphic>(item).Value;
+                ushort g = Records.Get<Graphic>(item).Value;
 
                 if (layer == (int)Layer.Mount)
                 {
                     eq.MountItem = wornSerial;
                     eq.MountGraphic = g;
                     eq.MountAnimId = g < tiles.Length ? tiles[g].AnimID : (ushort)0;
-                    eq.MountHue = EcsRead.Get<Hue>(item).Value;
+                    eq.MountHue = Records.Get<Hue>(item).Value;
 
                     continue;
                 }
@@ -740,8 +738,8 @@ namespace ClassicUO.Game
                 present[layer] = true;
                 gfx[layer] = g;
                 anim[layer] = g < tiles.Length ? tiles[g].AnimID : (ushort)0;
-                hue[layer] = EcsRead.Get<Hue>(item).Value;
-                serial[layer] = EcsRead.Get<Serial>(item).Value;
+                hue[layer] = Records.Get<Hue>(item).Value;
+                serial[layer] = Records.Get<Serial>(item).Value;
             }
 
             // Mobile.IsMounted from the mobile's own equipment list, not the mirror's index: the index is keyed by the item's

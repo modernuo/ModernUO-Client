@@ -8,7 +8,6 @@ using ClassicUO.Game.GameObjects;
 using FluentAssertions;
 using Xunit;
 using Flags = ClassicUO.Game.Data.Flags;
-using EcsEntity = Friflo.Engine.ECS.Entity;
 
 namespace ClassicUO.UnitTests.Ecs
 {

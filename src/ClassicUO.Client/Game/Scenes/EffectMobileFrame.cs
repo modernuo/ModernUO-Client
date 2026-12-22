@@ -114,12 +114,12 @@ internal sealed class EffectMobileFrame
 
     // Preparation and both draw sinks share one update boundary. Read the row afresh because
     // another mobile's dirty-tag removal may have moved component storage since preparation.
-    internal static EcsRow ReadAnimation(Mobile mobile, Friflo.Engine.ECS.Entity entity)
+    internal static EcsRow ReadAnimation(Mobile mobile, Record entity)
     {
-        var data = EcsRead.Row(entity);
+        var data = Records.Row(entity);
         if (Current?.IsPrepared(mobile) == true) return data;
         bool dirty = MobileAnimationSystem.TakeDirty(entity, in data);
-        if (dirty) data = EcsRead.Row(entity);
+        if (dirty) data = Records.Row(entity);
         mobile.World.Ecs.Animation.UpdateInPlace(mobile.World, mobile, entity, in data, dirty,
             ref data.Get<AnimationState>(), ref data.Get<MobileRenderState>());
         return data;

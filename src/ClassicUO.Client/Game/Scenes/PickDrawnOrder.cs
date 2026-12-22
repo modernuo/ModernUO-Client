@@ -176,12 +176,12 @@ namespace ClassicUO.Game.Scenes
 
         private static float MobileDepth(Mobile mobile, float depth, Point mouse)
         {
-            if (mobile.IsDestroyed || !MobileEntityLookup.TryGet(mobile, out Friflo.Engine.ECS.Entity e))
+            if (mobile.IsDestroyed || !MobileEntityLookup.TryGet(mobile, out Record e))
             {
                 return depth;
             }
 
-            EcsRow data = EcsRead.Row(e);
+            EcsRow data = Records.Row(e);
 
             if (!data.Has<AnimationState>() || !data.Has<EquipmentSlots>() || !data.Has<MobileRenderState>())
             {

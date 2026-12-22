@@ -10,4 +10,9 @@
     <CuoVariantSuffix>-release-guard</CuoVariantSuffix>
     <DefaultItemExcludes>$(DefaultItemExcludes);obj/**;bin/**</DefaultItemExcludes>
   </PropertyGroup>
+  <PropertyGroup Condition="'$(CuoRecordStore)' == 'own'">
+    <BaseIntermediateOutputPath>obj/release-guard-own/</BaseIntermediateOutputPath>
+    <BaseOutputPath>bin/release-guard-own/</BaseOutputPath>
+    <CuoVariantSuffix>-release-guard-own</CuoVariantSuffix>
+  </PropertyGroup>
 </Project>

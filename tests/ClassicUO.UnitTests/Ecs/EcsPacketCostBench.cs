@@ -766,7 +766,7 @@ namespace ClassicUO.UnitTests.Ecs
             // decision refills: the outfit changes every time), "mixed" (every 50th decision a mobile's outfit changes and
             // the mirror sees a mark: 2 % misses, and the decisions after a mark take the Look read until they catch up).
             var mirror = new WorldMirror();
-            var records = new Friflo.Engine.ECS.Entity[n];
+            var records = new Record[n];
             var versions = new ulong[n];
             var tables = new LayerTables[n];
             var decisions = new LayerDecision[n];
@@ -775,7 +775,7 @@ namespace ClassicUO.UnitTests.Ecs
             {
                 records[m] = mirror.UpsertMobile(0x0000_5000 + (uint)m, bodies[m & 7], 0, 10, 10, 0, 0, 0, false);
                 mirror.UpsertItem(0x4100_0000 + (uint)m, 0x1517, 0, 0, 0, 0, 0, 0, 1, 0x0000_5000 + (uint)m, (byte)Layer.Shirt, false, attach: true);
-                versions[m] = records[m].GetComponent<EquipmentSlots>().Worn.Version;
+                versions[m] = Records.GetCold<EquipmentSlots>(records[m]).Worn.Version;
                 decisions[m] = new LayerDecision();
 
                 for (int l = 0; l < N; l++)

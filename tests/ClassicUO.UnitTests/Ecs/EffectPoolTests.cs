@@ -260,7 +260,7 @@ namespace ClassicUO.UnitTests.Ecs
                 }
 
                 object v = f.GetValue(e);
-                s.Add($"{f.Name}={(v is GameObject or Friflo.Engine.ECS.Entity ? "obj" : v)}");
+                s.Add($"{f.Name}={(v is GameObject or Record ? "obj" : v)}");
             }
 
             s.Add($"graphic={e.Graphic} hue={e.Hue} x={e.X} y={e.Y} z={e.Z} moving={e.IsMoving}");

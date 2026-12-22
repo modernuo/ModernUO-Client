@@ -2,7 +2,7 @@
 
 using System;
 using System.Collections.Generic;
-using Friflo.Engine.ECS;
+using System.Runtime.CompilerServices;
 
 namespace ClassicUO.Ecs
 {
@@ -24,21 +24,11 @@ namespace ClassicUO.Ecs
     /// </summary>
     public sealed class RangeSweepSystem
     {
-        private readonly ArchetypeQuery _mobiles;
-        private readonly ArchetypeQuery _items;
-        private readonly ArchetypeQuery _inputs;
-        private readonly ArchetypeQuery _wornItems;
-        private readonly ArchetypeQuery _containedItems;
+        private readonly RecordQueries _queries;
 
-        public RangeSweepSystem(EntityStore store)
+        public RangeSweepSystem(RecordStore store)
         {
-            _mobiles = store.Query().AllComponents(ComponentTypes.Get<Serial, Position, MobileClock>()).AllTags(Tags.Get<MobileTag>());
-            _items = store.Query().AllComponents(ComponentTypes.Get<Serial, Position>()).AllTags(Tags.Get<ItemTag, OnGround>());
-            // Item.OnGround is "the container serial is not valid": a dying mobile's equipment is re-keyed to 0x80000000 | serial
-            // and stays EquippedOn without the OnGround tag, but the legacy sweep still treats it as a ground item
-            _wornItems = store.Query().AllComponents(ComponentTypes.Get<Serial, Position, EquippedOn>()).AllTags(Tags.Get<ItemTag>());
-            _containedItems = store.Query().AllComponents(ComponentTypes.Get<Serial, Position, ContainedIn>()).AllTags(Tags.Get<ItemTag>());
-            _inputs = store.Query().AllComponents(ComponentTypes.Get<Serial, MobileInputs>()).AllTags(Tags.Get<MobileTag>());
+            _queries = new RecordQueries(store);
         }
 
         /// <summary>ClassicUO's <c>SerialHelper.IsValid</c>: a container serial that names a real mobile or item. Anything else (0, or the 0x80000000 | serial of a dying mobile) puts the item on the ground.</summary>
@@ -54,140 +44,102 @@ namespace ClassicUO.Ecs
         /// </summary>
         public void CollectMobiles(int cx, int cy, int range, uint player, List<uint> beyond, List<uint> stepping)
         {
-            int scanned = 0;
+            var visitor = new MobileVisitor { X = cx, Y = cy, Range = range, Player = player, Beyond = beyond, Stepping = stepping };
 
-            foreach (Archetype arch in _mobiles.Archetypes)
+            Scanned = _queries.SweepMobiles(ref visitor);
+        }
+
+        private struct MobileVisitor : IRecordVisitor<Serial, Position, MobileClock>
+        {
+            public int X, Y, Range;
+            public uint Player;
+            public List<uint> Beyond, Stepping;
+
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public void Visit(in Serial id, in Position position, in MobileClock clock)
             {
-                int n = arch.Count;
+                uint serial = id.Value;
 
-                if (n == 0)
+                if (serial == Player)
                 {
-                    continue;
+                    return;
                 }
 
-                ReadOnlySpan<Serial> serials = arch.Components<Serial>();
-                ReadOnlySpan<Position> positions = arch.Components<Position>();
-                ReadOnlySpan<MobileClock> clocks = arch.Components<MobileClock>();
-                scanned += n;
-
-                for (int i = 0; i < n; i++)
+                if ((clock.Flags & MobileClockFlags.Stepping) != 0)
                 {
-                    uint serial = serials[i].Value;
-
-                    if (serial == player)
-                    {
-                        continue;
-                    }
-
-                    if ((clocks[i].Flags & MobileClockFlags.Stepping) != 0)
-                    {
-                        stepping.Add(serial);
-                    }
-                    else if (RangeSweepRules.Beyond(positions[i].X, positions[i].Y, cx, cy, range))
-                    {
-                        beyond.Add(serial);
-                    }
+                    Stepping.Add(serial);
+                }
+                else if (RangeSweepRules.Beyond(position.X, position.Y, X, Y, Range))
+                {
+                    Beyond.Add(serial);
                 }
             }
-
-            Scanned = scanned;
         }
 
         /// <summary>Ground items (legacy <c>OnGround</c>: no valid container serial) beyond <paramref name="range"/> by their position go to <paramref name="beyond"/>.</summary>
         public void CollectItems(int cx, int cy, int range, List<uint> beyond)
         {
-            int scanned = 0;
+            var visitor = new ItemVisitor { X = cx, Y = cy, Range = range, Beyond = beyond };
 
-            foreach (Archetype arch in _items.Archetypes)
+            Scanned = _queries.SweepGroundItems(ref visitor);
+
+            // Item.OnGround is "the container serial is not valid": a dying mobile's equipment is re-keyed to 0x80000000 | serial
+            // and stays EquippedOn without the OnGround tag, but the legacy sweep still treats it as a ground item
+            _queries.SweepWornItems(ref visitor);
+            _queries.SweepContainedItems(ref visitor);
+        }
+
+        private struct ItemVisitor : IRecordVisitor<Serial, Position>, IParentedItemVisitor<EquippedOn>, IParentedItemVisitor<ContainedIn>
+        {
+            public int X, Y, Range;
+            public List<uint> Beyond;
+
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public void Visit(in Serial serial, in Position position)
             {
-                int n = arch.Count;
-
-                if (n == 0)
+                if (RangeSweepRules.Beyond(position.X, position.Y, X, Y, Range))
                 {
-                    continue;
-                }
-
-                ReadOnlySpan<Serial> serials = arch.Components<Serial>();
-                ReadOnlySpan<Position> positions = arch.Components<Position>();
-                scanned += n;
-
-                for (int i = 0; i < n; i++)
-                {
-                    if (RangeSweepRules.Beyond(positions[i].X, positions[i].Y, cx, cy, range))
-                    {
-                        beyond.Add(serials[i].Value);
-                    }
+                    Beyond.Add(serial.Value);
                 }
             }
 
-            foreach (Archetype arch in _wornItems.Archetypes)
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public void Visit(in Serial serial, in Position position, in EquippedOn parent, bool onGround)
             {
-                int n = arch.Count;
-
-                if (n == 0)
+                if (!IsValidSerial(parent.Parent) && !onGround)
                 {
-                    continue;
-                }
-
-                ReadOnlySpan<Serial> serials = arch.Components<Serial>();
-                ReadOnlySpan<Position> positions = arch.Components<Position>();
-                ReadOnlySpan<EquippedOn> parents = arch.Components<EquippedOn>();
-
-                for (int i = 0; i < n; i++)
-                {
-                    if (!IsValidSerial(parents[i].Parent) && !arch.Tags.Has<OnGround>() && RangeSweepRules.Beyond(positions[i].X, positions[i].Y, cx, cy, range))
-                    {
-                        beyond.Add(serials[i].Value);
-                    }
+                    Visit(in serial, in position);
                 }
             }
 
-            foreach (Archetype arch in _containedItems.Archetypes)
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public void Visit(in Serial serial, in Position position, in ContainedIn parent, bool onGround)
             {
-                int n = arch.Count;
-
-                if (n == 0)
+                if (!IsValidSerial(parent.Parent) && !onGround)
                 {
-                    continue;
-                }
-
-                ReadOnlySpan<Serial> serials = arch.Components<Serial>();
-                ReadOnlySpan<Position> positions = arch.Components<Position>();
-                ReadOnlySpan<ContainedIn> parents = arch.Components<ContainedIn>();
-
-                for (int i = 0; i < n; i++)
-                {
-                    if (!IsValidSerial(parents[i].Parent) && !arch.Tags.Has<OnGround>() && RangeSweepRules.Beyond(positions[i].X, positions[i].Y, cx, cy, range))
-                    {
-                        beyond.Add(serials[i].Value);
-                    }
+                    Visit(in serial, in position);
                 }
             }
-
-            Scanned = scanned;
         }
 
         /// <summary>The world-map pass's first half: mobiles whose pushed notoriety is <paramref name="ally"/>.</summary>
         public void CollectAllies(byte ally, List<uint> allies)
         {
-            foreach (Archetype arch in _inputs.Archetypes)
+            var visitor = new AllyVisitor { Ally = ally, Allies = allies };
+            _queries.SweepInputs(ref visitor);
+        }
+
+        private struct AllyVisitor : IRecordVisitor<Serial, MobileInputs>
+        {
+            public byte Ally;
+            public List<uint> Allies;
+
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public void Visit(in Serial serial, in MobileInputs inputs)
             {
-                int n = arch.Count;
-
-                if (n == 0)
+                if (inputs.Notoriety == Ally)
                 {
-                    continue;
-                }
-
-                ReadOnlySpan<Serial> serials = arch.Components<Serial>();
-                ReadOnlySpan<MobileInputs> inputs = arch.Components<MobileInputs>();
-
-                for (int i = 0; i < n; i++)
-                {
-                    if (inputs[i].Notoriety == ally)
-                    {
-                        allies.Add(serials[i].Value);
-                    }
+                    Allies.Add(serial.Value);
                 }
             }
         }

@@ -1,0 +1,26 @@
+<Project>
+  <!-- The record handle and store types behind the seam (src/ClassicUO.Ecs/Records.cs), as global usings: CuoRecordStore
+       (DevTools.props) picks whose they are. Imported by every project that uses records. Outside ClassicUO.Ecs the types
+       are opaque: no member of theirs is used, only Records and RecordQueries (SeamTests). -->
+  <ItemGroup Condition="'$(CuoRecordStore)' != 'own'">
+    <Using Include="Friflo.Engine.ECS.Entity" Alias="Record" />
+    <Using Include="Friflo.Engine.ECS.Entities" Alias="RecordSet" />
+    <Using Include="Friflo.Engine.ECS.EntityStore" Alias="RecordStore" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(CuoRecordStore)' == 'own'">
+    <Using Include="ClassicUO.Ecs.Record" Alias="Record" />
+    <Using Include="ClassicUO.Ecs.RecordSet" Alias="RecordSet" />
+    <Using Include="ClassicUO.Ecs.RecordStore" Alias="RecordStore" />
+  </ItemGroup>
+
+  <!-- Many files cannot import ClassicUO.Ecs: its Serial, Graphic, Hue and Flags are also the client's names. -->
+  <ItemGroup>
+    <Using Include="ClassicUO.Ecs.Records" Alias="Records" />
+  </ItemGroup>
+
+  <!-- The tests' asset suites mean Uo.Pack's RecordStore. -->
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'ClassicUO.UnitTests'">
+    <Using Remove="Friflo.Engine.ECS.EntityStore;ClassicUO.Ecs.RecordStore" />
+  </ItemGroup>
+</Project>

@@ -45,12 +45,12 @@ namespace ClassicUO.UnitTests.Ecs
         {
             var found = new List<(ulong Stamp, uint Serial)>();
 
-            foreach (Friflo.Engine.ECS.Entity e in world.Ecs.Mirror.GetContents(parent))
+            foreach (Record e in world.Ecs.Mirror.GetContents(parent))
             {
                 Add(e);
             }
 
-            foreach (Friflo.Engine.ECS.Entity e in world.Ecs.Mirror.GetEquipment(parent))
+            foreach (Record e in world.Ecs.Mirror.GetEquipment(parent))
             {
                 Add(e);
             }
@@ -59,10 +59,10 @@ namespace ClassicUO.UnitTests.Ecs
 
             return found.Select(f => f.Serial).ToList();
 
-            void Add(Friflo.Engine.ECS.Entity e)
+            void Add(Record e)
             {
-                ulong stamp = e.GetComponent<ItemData>().Stamp;
-                uint serial = e.GetComponent<Serial>().Value;
+                ulong stamp = Records.GetCold<ItemData>(e).Stamp;
+                uint serial = Records.GetCold<Serial>(e).Value;
 
                 if (stamp != 0 && world.Items.Get(serial) != null)
                 {

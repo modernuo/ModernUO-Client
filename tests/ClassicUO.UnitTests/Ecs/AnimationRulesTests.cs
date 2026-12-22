@@ -418,27 +418,27 @@ namespace ClassicUO.UnitTests.Ecs
 
             mirror.UpsertMobile(MOBILE, 0x190, 0, 10, 10, 0, 0, 0, false);
             mirror.TryGetEntity(MOBILE, out var m).Should().BeTrue();
-            m.Tags.Has<EquipmentDirty>().Should().BeTrue("new mobiles start dirty");
-            m.HasComponent<AnimationState>().Should().BeTrue();
-            m.RemoveTag<EquipmentDirty>();
+            Records.HasTag<EquipmentDirty>(m).Should().BeTrue("new mobiles start dirty");
+            Records.Has<AnimationState>(m).Should().BeTrue();
+            Records.RemoveTag<EquipmentDirty>(m);
 
             mirror.UpsertItem(SHIRT, 0x1517, 0, 0, 0, 0, 0, 0, 1, MOBILE, (byte)Layer.Shirt, false);
-            m.Tags.Has<EquipmentDirty>().Should().BeTrue("equip");
-            m.RemoveTag<EquipmentDirty>();
+            Records.HasTag<EquipmentDirty>(m).Should().BeTrue("equip");
+            Records.RemoveTag<EquipmentDirty>(m);
 
             mirror.UpsertItem(SHIRT, 0x1517, 0x21, 0, 0, 0, 0, 0, 1, MOBILE, (byte)Layer.Shirt, false);
-            m.Tags.Has<EquipmentDirty>().Should().BeTrue("hue change of a worn item");
-            m.RemoveTag<EquipmentDirty>();
+            Records.HasTag<EquipmentDirty>(m).Should().BeTrue("hue change of a worn item");
+            Records.RemoveTag<EquipmentDirty>(m);
 
             mirror.UpsertMobile(MOBILE, 0x190, 0, 11, 10, 0, 0, 0, false);
-            m.Tags.Has<EquipmentDirty>().Should().BeFalse("moving doesn't touch the slots");
+            Records.HasTag<EquipmentDirty>(m).Should().BeFalse("moving doesn't touch the slots");
 
             mirror.UpsertMobile(MOBILE, 0x191, 0, 11, 10, 0, 0, 0, false);
-            m.Tags.Has<EquipmentDirty>().Should().BeTrue("body change");
-            m.RemoveTag<EquipmentDirty>();
+            Records.HasTag<EquipmentDirty>(m).Should().BeTrue("body change");
+            Records.RemoveTag<EquipmentDirty>(m);
 
             mirror.Remove(SHIRT);
-            m.Tags.Has<EquipmentDirty>().Should().BeTrue("unequip by removal");
+            Records.HasTag<EquipmentDirty>(m).Should().BeTrue("unequip by removal");
         }
     }
 }

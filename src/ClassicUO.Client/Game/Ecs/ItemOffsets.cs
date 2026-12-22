@@ -3,7 +3,6 @@
 using System.Runtime.CompilerServices;
 using ClassicUO.Game.GameObjects;
 using Microsoft.Xna.Framework;
-using EcsEntity = Friflo.Engine.ECS.Entity;
 
 namespace ClassicUO.Game
 {
@@ -28,7 +27,7 @@ namespace ClassicUO.Game
         /// </summary>
         internal static void Push(World world, Entity entity, Vector3 offset)
         {
-            if (entity is not Item item || !item.TryScalarEntity(out EcsEntity e))
+            if (entity is not Item item || !item.TryScalarEntity(out Record e))
             {
                 return;
             }
@@ -36,11 +35,11 @@ namespace ClassicUO.Game
             ClassicUO.Ecs.WorldMirror mirror = world.Ecs.Mirror;
             item.ItemOffsetHeld = offset != Vector3.Zero;
 
-            if (e.HasComponent<ClassicUO.Ecs.ItemOffset>())
+            if (Records.Has<ClassicUO.Ecs.ItemOffset>(e))
             {
                 if (offset == Vector3.Zero)
                 {
-                    e.RemoveComponent<ClassicUO.Ecs.ItemOffset>();
+                    Records.Remove<ClassicUO.Ecs.ItemOffset>(e);
                     mirror.ItemOffsetCount--;
                     // pa-gpusig: the Gpu item cache holds only items without an offset; a passenger is not the operation's
                     // subject, so its chunk is told here
@@ -49,14 +48,14 @@ namespace ClassicUO.Game
                     return;
                 }
 
-                ref ClassicUO.Ecs.ItemOffset c = ref e.GetComponent<ClassicUO.Ecs.ItemOffset>();
+                ref ClassicUO.Ecs.ItemOffset c = ref Records.GetCold<ClassicUO.Ecs.ItemOffset>(e);
                 c.X = offset.X;
                 c.Y = offset.Y;
                 c.Z = offset.Z;
             }
             else if (offset != Vector3.Zero)
             {
-                e.AddComponent(new ClassicUO.Ecs.ItemOffset { X = offset.X, Y = offset.Y, Z = offset.Z });
+                Records.Set(e, new ClassicUO.Ecs.ItemOffset { X = offset.X, Y = offset.Y, Z = offset.Z });
                 mirror.ItemOffsetCount++;
                 ClassicUO.Game.Scenes.GpuItemGen.Touch(item);
             }
@@ -78,7 +77,7 @@ namespace ClassicUO.Game
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static Vector3 ReadRecord(Item item)
         {
-            return item.TryScalarEntity(out EcsEntity e) && ClassicUO.Ecs.EcsRead.TryGet(e, out ClassicUO.Ecs.ItemOffset c)
+            return item.TryScalarEntity(out Record e) && Records.TryGet(e, out ClassicUO.Ecs.ItemOffset c)
                 ? new Vector3(c.X, c.Y, c.Z)
                 : default;
         }

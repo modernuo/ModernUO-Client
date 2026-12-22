@@ -6,7 +6,6 @@ using ClassicUO.Game.Managers;
 using FluentAssertions;
 using Microsoft.Xna.Framework;
 using Xunit;
-using EcsEntity = Friflo.Engine.ECS.Entity;
 
 namespace ClassicUO.UnitTests.Ecs
 {
@@ -29,7 +28,7 @@ namespace ClassicUO.UnitTests.Ecs
         {
             c = default;
 
-            return world.Ecs.Mirror.TryGetEntity(serial, false, out EcsEntity e) && e.TryGetComponent(out c);
+            return world.Ecs.Mirror.TryGetEntity(serial, false, out Record e) && Records.TryGetCold(e, out c);
         }
 
         // every item of the boat: a component exactly when the offset is not zero, the readers (Read, the extract's ReadRow,
@@ -49,8 +48,8 @@ namespace ClassicUO.UnitTests.Ecs
                     continue;
                 }
 
-                world.Ecs.Mirror.TryGetEntity(serial, false, out EcsEntity e).Should().BeTrue($"0x{serial:X8} has a record ({because})");
-                bool has = e.TryGetComponent(out ItemOffset c);
+                world.Ecs.Mirror.TryGetEntity(serial, false, out Record e).Should().BeTrue($"0x{serial:X8} has a record ({because})");
+                bool has = Records.TryGetCold(e, out ItemOffset c);
                 Vector3 value = new Vector3(c.X, c.Y, c.Z);
 
                 if (has)
@@ -63,14 +62,14 @@ namespace ClassicUO.UnitTests.Ecs
                 it.ScreenOffset.Should().Be(value, $"0x{serial:X8} screen offset ({because})");
 
                 // the item extract's Gather: the component from the row ReadRecord holds
-                ItemOffsets.ReadRow(true, EcsRead.Row(e)).Should().Be(value, $"0x{serial:X8} row read ({because})");
+                ItemOffsets.ReadRow(true, Records.Row(e)).Should().Be(value, $"0x{serial:X8} row read ({because})");
             }
 
             world.Ecs.Mirror.ItemOffsetCount.Should().Be(components, because);
 
             // a mobile passenger's offset is its Steps component (T6c) and the Mobile's, never an ItemOffset
-            world.Ecs.Mirror.TryGetEntity(MOB, true, out EcsEntity m).Should().BeTrue();
-            m.HasComponent<ItemOffset>().Should().BeFalse(because);
+            world.Ecs.Mirror.TryGetEntity(MOB, true, out Record m).Should().BeTrue();
+            Records.Has<ItemOffset>(m).Should().BeFalse(because);
         }
 
         private static void Frame(World world, uint ticks)
@@ -167,8 +166,8 @@ namespace ClassicUO.UnitTests.Ecs
             world.Writer.ResetBoatOffset(bag);
             world.Writer.MoveBoatPassenger(bag, 1001, 1000, 0);
             TryItemOffset(world, BAG, out _).Should().BeFalse("a zero offset never adds the component");
-            world.Ecs.Mirror.TryGetEntity(MOB, true, out EcsEntity e).Should().BeTrue();
-            e.HasComponent<ItemOffset>().Should().BeFalse();
+            world.Ecs.Mirror.TryGetEntity(MOB, true, out Record e).Should().BeTrue();
+            Records.Has<ItemOffset>(e).Should().BeFalse();
             world.Ecs.Mirror.ItemOffsetCount.Should().Be(0);
 
             world.Writer.FollowBoat(bag, new Vector3(-2, 1, 0));

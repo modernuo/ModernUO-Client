@@ -278,7 +278,7 @@ public class LandInactivePathTests
         // The synthetic device cannot submit a draw. Failure occurs after the segment state is selected.
         var submit = typeof(UltimaBatcher2D).GetMethod("SubmitLandBatchRecording", BindingFlags.Instance | BindingFlags.NonPublic)!
             .CreateDelegate<Action<RecordedPass>>(batcher);
-        Assert.NotNull(Record.Exception(() => { if (owned) batcher.EndLandBatch(true, true); else submit(record); }));
+        Assert.NotNull(Xunit.Record.Exception(() => { if (owned) batcher.EndLandBatch(true, true); else submit(record); }));
         Assert.Same(BlendState.AlphaBlend, Get("_blendState"));
         Assert.Same(DepthStencilState.Default, Get("_stencil"));
         Assert.Same(SamplerState.PointClamp, Get("_sampler"));

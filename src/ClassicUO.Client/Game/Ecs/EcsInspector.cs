@@ -8,7 +8,6 @@ using System.Text;
 using ClassicUO.Ecs;
 using ClassicUO.Game.GameObjects;
 using ClassicUO.Utility.Logging;
-using EcsEntity = Friflo.Engine.ECS.Entity;
 
 namespace ClassicUO.Game
 {
@@ -29,8 +28,8 @@ namespace ClassicUO.Game
             }
 
             Entity legacy = world.Get(serial);
-            bool found = world.Ecs.Mirror.TryGetEntity(serial, out EcsEntity e);
-            Log.Info($"[ecsdump] ===== 0x{serial:X8} ({what}) legacy={(legacy == null ? "none" : legacy is Mobile ? "Mobile" : "Item")}{(legacy != null && legacy.IsDestroyed ? " (destroyed)" : string.Empty)} ecs={(found ? "entity " + e.Id : "none")}");
+            bool found = world.Ecs.Mirror.TryGetEntity(serial, out Record e);
+            Log.Info($"[ecsdump] ===== 0x{serial:X8} ({what}) legacy={(legacy == null ? "none" : legacy is Mobile ? "Mobile" : "Item")}{(legacy != null && legacy.IsDestroyed ? " (destroyed)" : string.Empty)} ecs={(found ? "entity " + Records.Id(e) : "none")}");
 
             if (legacy != null)
             {
@@ -42,30 +41,30 @@ namespace ClassicUO.Game
                 return;
             }
 
-            ref readonly Ecs.Serial s = ref e.GetComponent<Ecs.Serial>();
-            ref readonly Position p = ref e.GetComponent<Position>();
+            ref readonly Ecs.Serial s = ref Records.GetCold<Ecs.Serial>(e);
+            ref readonly Position p = ref Records.GetCold<Position>(e);
             var sb = new StringBuilder();
-            sb.Append(CultureInfo.InvariantCulture, $"ecs: Serial=0x{s.Value:X8} Graphic=0x{e.GetComponent<Ecs.Graphic>().Value:X4} Hue=0x{e.GetComponent<Ecs.Hue>().Value:X4} Position=({p.X},{p.Y},{p.Z}) Facing={e.GetComponent<Facing>().Value} Flags=0x{e.GetComponent<Ecs.Flags>().Value:X2}");
+            sb.Append(CultureInfo.InvariantCulture, $"ecs: Serial=0x{s.Value:X8} Graphic=0x{Records.GetCold<Ecs.Graphic>(e).Value:X4} Hue=0x{Records.GetCold<Ecs.Hue>(e).Value:X4} Position=({p.X},{p.Y},{p.Z}) Facing={Records.GetCold<Facing>(e).Value} Flags=0x{Records.GetCold<Ecs.Flags>(e).Value:X2}");
 
-            if (e.TryGetComponent(out ItemData itemData))
+            if (Records.TryGetCold(e, out ItemData itemData))
             {
                 sb.Append(CultureInfo.InvariantCulture, $" Amount={itemData.Amount} Layer={itemData.Layer} ChildStamp={itemData.Stamp}");
             }
 
-            if (e.TryGetComponent(out EquippedOn worn))
+            if (Records.TryGetCold(e, out EquippedOn worn))
             {
                 sb.Append(CultureInfo.InvariantCulture, $" EquippedOn(parent=0x{worn.Parent:X8} layer={worn.Layer})");
             }
 
-            if (e.TryGetComponent(out ContainedIn inside))
+            if (Records.TryGetCold(e, out ContainedIn inside))
             {
                 sb.Append(CultureInfo.InvariantCulture, $" ContainedIn(0x{inside.Parent:X8})");
             }
 
-            sb.Append(" tags=[").Append(e.Tags.ToString()).Append(']');
+            sb.Append(" tags=[").Append(Records.TagsText(e)).Append(']');
             Log.Info($"[ecsdump] {sb}");
 
-            if (e.HasComponent<MobileInputs>())
+            if (Records.Has<MobileInputs>(e))
             {
                 DumpMobile(world, serial, e, legacy as Mobile);
             }
@@ -88,16 +87,16 @@ namespace ClassicUO.Game
             return string.Empty;
         }
 
-        private static string Join(Friflo.Engine.ECS.Entities entities)
+        private static string Join(RecordSet entities)
         {
             var sb = new StringBuilder();
 
-            foreach (EcsEntity c in entities)
+            foreach (Record c in entities)
             {
-                ref readonly Position p = ref c.GetComponent<Position>();
-                sb.Append(CultureInfo.InvariantCulture, $" 0x{c.GetComponent<Ecs.Serial>().Value:X8}(g=0x{c.GetComponent<Ecs.Graphic>().Value:X4}");
+                ref readonly Position p = ref Records.GetCold<Position>(c);
+                sb.Append(CultureInfo.InvariantCulture, $" 0x{Records.GetCold<Ecs.Serial>(c).Value:X8}(g=0x{Records.GetCold<Ecs.Graphic>(c).Value:X4}");
 
-                if (c.TryGetComponent(out EquippedOn w))
+                if (Records.TryGetCold(c, out EquippedOn w))
                 {
                     sb.Append(CultureInfo.InvariantCulture, $" layer={w.Layer}");
                 }
@@ -108,9 +107,9 @@ namespace ClassicUO.Game
             return sb.Length == 0 ? "none" : sb.ToString();
         }
 
-        private static void DumpMobile(World world, uint serial, EcsEntity e, Mobile mobile)
+        private static void DumpMobile(World world, uint serial, Record e, Mobile mobile)
         {
-            ref readonly MobileInputs pushed = ref e.GetComponent<MobileInputs>();
+            ref readonly MobileInputs pushed = ref Records.GetCold<MobileInputs>(e);
             Log.Info($"[ecsdump] MobileInputs (pushed): flags={pushed.Flags} body=0x{pushed.Body:X4} facing={pushed.Facing} noto={pushed.Notoriety} hueBits={pushed.HueBits} lastStep={pushed.LastStepTime} walkDelay={pushed.WalkingDelay} pushes={pushed.Pushes}");
 
             if (mobile != null)
@@ -124,7 +123,7 @@ namespace ClassicUO.Game
                 Log.Info($"[ecsdump] MobileInputs (computed from the Mobile now): flags={fresh.Flags} body=0x{fresh.Body:X4} facing={fresh.Facing} noto={fresh.Notoriety} hueBits={fresh.HueBits} lastStep={fresh.LastStepTime} walkDelay={fresh.WalkingDelay} -> {(same ? "same as pushed" : "DIFFERENT from pushed")}");
             }
 
-            ref readonly AnimationState a = ref e.GetComponent<AnimationState>();
+            ref readonly AnimationState a = ref Records.GetCold<AnimationState>(e);
             Log.Info
             (
                 $"[ecsdump] AnimationState: flags={a.Flags} body=0x{a.Body:X4} serverGroup={a.ServerGroup} facing={a.Facing} dir={a.Dir} group={a.Group} frame={a.Frame} " +
@@ -136,13 +135,13 @@ namespace ClassicUO.Game
                 Log.Info($"[ecsdump] legacy animation: body=0x{mobile.GetGraphicForAnimation():X4} animIndex={mobile.AnimIndex} group={Mobile.GetGroupForAnimation(mobile, a.Body, true)} mounted={mobile.IsMounted} lastChange={mobile.LastAnimationChangeTime}");
             }
 
-            ref readonly MobileRenderState r = ref e.GetComponent<MobileRenderState>();
+            ref readonly MobileRenderState r = ref Records.GetCold<MobileRenderState>(e);
             Log.Info($"[ecsdump] MobileRenderState: overrideHue=0x{r.OverrideHue:X4} alpha={r.Alpha} offset=({r.OffsetX},{r.OffsetY})");
 
-            ref readonly EquipmentSlots eq = ref e.GetComponent<EquipmentSlots>();
+            ref readonly EquipmentSlots eq = ref Records.GetCold<EquipmentSlots>(e);
             Log.Info
             (
-                $"[ecsdump] EquipmentSlots: count={eq.Count} cloakAnchor={eq.CloakAnchor} version={eq.Version} dirty={e.Tags.Has<EquipmentDirty>()} mounted={eq.Mounted} " +
+                $"[ecsdump] EquipmentSlots: count={eq.Count} cloakAnchor={eq.CloakAnchor} version={eq.Version} dirty={Records.HasTag<EquipmentDirty>(e)} mounted={eq.Mounted} " +
                 $"mount=0x{eq.MountItem:X8}(g=0x{eq.MountGraphic:X4} anim=0x{eq.MountAnimId:X4} hue=0x{eq.MountHue:X4}) hand1(present={eq.Hand1.Present} light={eq.Hand1.IsLight} anim=0x{eq.Hand1.AnimId:X4}) " +
                 $"hand2(present={eq.Hand2.Present} light={eq.Hand2.IsLight} anim=0x{eq.Hand2.AnimId:X4}) lightItems={eq.LightCount}"
             );

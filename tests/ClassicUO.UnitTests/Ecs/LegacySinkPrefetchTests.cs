@@ -55,8 +55,8 @@ namespace ClassicUO.UnitTests.Ecs
 
             // a held handle whose record is gone: the prefetch still takes it (EcsEntityHeld is not rechecked)
             Item stale = items[1];
-            Assert.True(stale.TryScalarEntity(out Friflo.Engine.ECS.Entity staleEntity));
-            staleEntity.DeleteEntity();
+            Assert.True(stale.TryScalarEntity(out Record staleEntity));
+            Records.Delete(staleEntity);
 
             ReadOnlySpan<GameObject> span = list.ToArray();
 
@@ -67,7 +67,7 @@ namespace ClassicUO.UnitTests.Ecs
 
             foreach (GameObject obj in list)
             {
-                if (obj is not Item it || ReferenceEquals(it, stale) || !it.TryScalarEntity(out Friflo.Engine.ECS.Entity e))
+                if (obj is not Item it || ReferenceEquals(it, stale) || !it.TryScalarEntity(out Record e))
                 {
                     continue;
                 }
@@ -79,9 +79,9 @@ namespace ClassicUO.UnitTests.Ecs
                     continue;
                 }
 
-                Assert.Equal((ushort)(0x0100 + n), ClassicUO.Ecs.EcsRead.Get<ClassicUO.Ecs.Graphic>(e).Value);
-                Assert.Equal((ushort)(n * 3), ClassicUO.Ecs.EcsRead.Get<ClassicUO.Ecs.Hue>(e).Value);
-                Assert.Equal((ushort)(1400 + n), ClassicUO.Ecs.EcsRead.Get<ClassicUO.Ecs.Position>(e).X);
+                Assert.Equal((ushort)(0x0100 + n), Records.Get<ClassicUO.Ecs.Graphic>(e).Value);
+                Assert.Equal((ushort)(n * 3), Records.Get<ClassicUO.Ecs.Hue>(e).Value);
+                Assert.Equal((ushort)(1400 + n), Records.Get<ClassicUO.Ecs.Position>(e).X);
             }
         }
 

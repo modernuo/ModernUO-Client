@@ -40,7 +40,7 @@
           Inputs="@(_GuardInput);$(_GuardState)inputs.txt;$(_GuardState)sdk.txt"
           Outputs="$(_GuardState)complete.stamp;@(_GuardMissingOutput)">
     <PropertyGroup>
-      <_GuardProperties>-p:CuoDevTools=false -p:DirectoryBuildPropsPath=&quot;$(_GuardRoot)build/ReleaseDiagnosticsGuard.props&quot; -p:CustomAfterMicrosoftCommonTargets=&quot;$(_GuardRoot)build/ReleaseDiagnosticsGuard.targets&quot; -p:ReleaseDiagnosticsGuardDir=&quot;$(_GuardStage)&quot;</_GuardProperties>
+      <_GuardProperties>-p:CuoDevTools=false -p:CuoRecordStore=$(CuoRecordStore) -p:DirectoryBuildPropsPath=&quot;$(_GuardRoot)build/ReleaseDiagnosticsGuard.props&quot; -p:CustomAfterMicrosoftCommonTargets=&quot;$(_GuardRoot)build/ReleaseDiagnosticsGuard.targets&quot; -p:ReleaseDiagnosticsGuardDir=&quot;$(_GuardStage)&quot;</_GuardProperties>
     </PropertyGroup>
     <Exec Command="dotnet restore -p:Configuration=Release &quot;$(_GuardRoot)src/ClassicUO.Client/ClassicUO.Client.csproj&quot; $(_GuardProperties)" WorkingDirectory="$(_GuardRoot)" />
     <Exec Command="dotnet build &quot;$(_GuardRoot)src/ClassicUO.Client/ClassicUO.Client.csproj&quot; -c Release --no-restore $(_GuardProperties)" WorkingDirectory="$(_GuardRoot)" />
