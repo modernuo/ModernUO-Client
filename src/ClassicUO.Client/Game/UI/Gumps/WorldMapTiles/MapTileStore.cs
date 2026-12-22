@@ -50,7 +50,8 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
         /// of the 1:1 ones among them to those tiles.</summary>
         void Expect(ReadOnlySpan<MapTileKey> onScreen);
 
-        /// <summary>The tile failed and is not built again: its region is no longer left to it.</summary>
+        /// <summary>The tile failed and is not built again before the next <see cref="Expect"/>: until then its region is no
+        /// longer left to it.</summary>
         void GiveUp(in MapTileKey key);
     }
 
@@ -76,6 +77,11 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
     /// game thread takes them from there and returns them to the pool. <see cref="Reset"/> and <see cref="Dispose"/> mark
     /// the old tiles dropped, so a late result goes back to the pool instead, and the facet's builder is disposed by
     /// whoever leaves it last. Textures, <c>Used</c> and <c>_tiles</c> belong to the game thread.</para>
+    /// <para>Turns: a worker does one <see cref="IMapFacetTiles.Build"/> and then queues itself again, so work that others
+    /// queued meanwhile (the region prefetch the game thread may be waiting for) runs in between.</para>
+    /// <para>Failures: a tile that could not be built keeps the picture it has, if any, and one that could not be written has
+    /// none, so the coarser tile underneath shows. Either is left alone until a request with another list of tiles:
+    /// a view that stands still never tries it again, and a moving one at most once for each time its tiles change.</para>
     /// </summary>
     internal sealed class MapTileStore : IDisposable
     {
@@ -108,6 +114,7 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
 
             // under _sync
             public bool Busy, Finished, Later;
+            public bool Failed; // no more builds until the next changed request
             public long Shown;
             public uint[] Ready;
         }
@@ -155,7 +162,7 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
         private int _textureCount, _limit;
         private long _clock;
         private bool _uploadFailed;
-        private bool _workerFailed; // under _sync
+        private bool _workerFailed, _buildFailed; // under _sync
         private MapView _fitView;
         private int _fitFrom, _fitLevel;
 
@@ -338,6 +345,7 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
                     }
 
                     tile.Wanted = true;
+                    tile.Failed = false;
                     tile.Order = i;
                     _wanted[i] = tile;
 
@@ -404,13 +412,15 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
                 try
                 {
                     // half a picture of a tile that went off screen is not worth a texture
-                    if ((tile.Wanted || finished) && Write(tile, pixels))
+                    bool worthIt = tile.Wanted || finished;
+
+                    if (worthIt && Write(tile, pixels))
                     {
                         uploaded++;
                     }
                     else
                     {
-                        LosePicture(tile);
+                        LosePicture(tile, worthIt);
                     }
                 }
                 finally
@@ -520,12 +530,19 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
             return tile;
         }
 
-        /// <summary>The tile's last picture is not on screen: the builder must give it again.</summary>
-        private void LosePicture(Tile tile)
+        /// <summary>The tile's last picture is not on screen: the builder must give it again. After a failed upload not before
+        /// the next changed request, and then also when the tile was finished.</summary>
+        private void LosePicture(Tile tile, bool failed)
         {
             lock (_sync)
             {
                 tile.PictureLost = true;
+
+                if (failed)
+                {
+                    tile.Failed = true;
+                    tile.Finished = false;
+                }
             }
         }
 
@@ -534,7 +551,7 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
         {
             if (!tile.Wanted && !tile.Busy && tile.Ready == null && tile.Texture == null && _tiles.Remove(tile.Key))
             {
-                tile.Finished = tile.PictureLost = tile.Later = false;
+                tile.Finished = tile.PictureLost = tile.Later = tile.Failed = false;
                 tile.Shown = 0;
                 _spareTiles.Push(tile);
             }
@@ -655,7 +672,11 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
         {
             try
             {
-                Work(worker);
+                if (Work(worker))
+                {
+                    // Running stays set. From here on the worker may be on another thread.
+                    _start(worker);
+                }
             }
             catch (Exception ex)
             {
@@ -709,12 +730,13 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
             }
         }
 
-        /// <summary>Under _sync: tiles on screen that are not of the coarsest level are not all built.</summary>
+        /// <summary>Under _sync: tiles on screen that are not of the coarsest level are not all built, failed ones
+        /// aside.</summary>
         private bool FineMissing()
         {
             for (int i = 0; i < _urgent; i++)
             {
-                if (_wanted[i].Key.Level != CoarsestLevel && !_wanted[i].Finished)
+                if (_wanted[i].Key.Level != CoarsestLevel && !_wanted[i].Finished && !_wanted[i].Failed)
                 {
                     return true;
                 }
@@ -733,7 +755,7 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
             {
                 Tile tile = _wanted[i];
 
-                if (tile.Later || skipCoarse && tile.Key.Level == CoarsestLevel)
+                if (tile.Later || tile.Failed || skipCoarse && tile.Key.Level == CoarsestLevel)
                 {
                     continue;
                 }
@@ -750,123 +772,139 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
             return null;
         }
 
-        private void Work(Worker worker)
+        /// <summary>One build of the most wanted tile. False when there is nothing to do: the worker has stopped.</summary>
+        private bool Work(Worker worker)
         {
-            while (true)
+            Tile tile;
+            MapTileKey key;
+            Session session;
+            Point center;
+            bool wantPicture;
+            long shown, before;
+            int steps;
+
+            lock (_sync)
             {
-                Tile tile;
-                MapTileKey key;
-                Session session;
-                Point center;
-                bool wantPicture;
-                long shown;
-                int steps;
+                tile = Next();
 
-                lock (_sync)
+                if (tile == null)
                 {
-                    tile = Next();
+                    worker.Running = false;
 
-                    if (tile == null)
-                    {
-                        worker.Running = false;
-
-                        return;
-                    }
-
-                    tile.Busy = true;
-                    _busy++;
-                    key = tile.Key;
-                    _coarseBusy += key.Level == CoarsestLevel ? 1 : 0;
-                    steps = _steps;
-                    center = _center;
-                    wantPicture = tile.Ready == null;
-                    shown = tile.PictureLost ? 0 : tile.Shown;
-                    tile.PictureLost = false;
-                    session = _session;
-                    session.Users++;
-                    worker.Tile = tile;
-                    worker.Session = session;
+                    return false;
                 }
 
-                uint[] pixels = null;
-                MapTileStep step;
-                bool failed = false;
-
-                try
-                {
-                    pixels = _pool.Rent(Area);
-                    step = session.Tiles.Build(key, center, wantPicture, ref shown, pixels.AsSpan(0, Area));
-                }
-                catch (Exception ex)
-                {
-                    Log.Error($"world map: tile {key} could not be built: {ex}");
-                    pixels?.AsSpan(0, Area).Fill(0xFF000000);
-                    step = MapTileStep.Finished;
-                    failed = true;
-                }
-
-                if (step >= MapTileStep.Picture && pixels != null && _textures.Is16Bit)
-                {
-                    ToBgr565(pixels.AsSpan(0, Area));
-                }
-
-                uint[] unused = pixels;
-                IMapFacetTiles closed;
-                bool wake = false;
-
-                lock (_sync)
-                {
-                    EndBuild(worker);
-                    tile.Shown = shown;
-
-                    if (failed)
-                    {
-                        session.Tiles.GiveUp(key);
-                    }
-
-                    if (step != MapTileStep.Later)
-                    {
-                        EndLater();
-                    }
-                    else if (steps == _steps)
-                    {
-                        // else what it waits for may have come meanwhile
-                        tile.Later = true;
-                    }
-
-                    if (!tile.Dropped && step >= MapTileStep.Picture)
-                    {
-                        tile.Finished = step == MapTileStep.Finished;
-
-                        if (pixels != null)
-                        {
-                            unused = tile.Ready;
-                            tile.Ready = pixels;
-
-                            if (unused == null)
-                            {
-                                _ready.Add(tile);
-                                wake = _ready.Count == 1;
-                            }
-                        }
-                    }
-
-                    closed = Leave(session);
-                    worker.Session = null;
-                }
-
-                if (unused != null)
-                {
-                    _pool.Return(unused);
-                }
-
-                closed?.Dispose();
-
-                if (wake)
-                {
-                    _wake();
-                }
+                tile.Busy = true;
+                _busy++;
+                key = tile.Key;
+                _coarseBusy += key.Level == CoarsestLevel ? 1 : 0;
+                steps = _steps;
+                center = _center;
+                wantPicture = tile.Ready == null;
+                shown = before = tile.PictureLost ? 0 : tile.Shown;
+                tile.PictureLost = false;
+                session = _session;
+                session.Users++;
+                worker.Tile = tile;
+                worker.Session = session;
             }
+
+            uint[] pixels = null;
+            MapTileStep step;
+            bool failed = false;
+
+            try
+            {
+                pixels = _pool.Rent(Area);
+                step = session.Tiles.Build(key, center, wantPicture, ref shown, pixels.AsSpan(0, Area));
+            }
+            catch (Exception ex)
+            {
+                NoteBuildFailed(key, ex);
+                step = MapTileStep.None;
+                failed = true;
+            }
+
+            if (step >= MapTileStep.Picture && _textures.Is16Bit)
+            {
+                ToBgr565(pixels.AsSpan(0, Area));
+            }
+
+            uint[] unused = pixels;
+            IMapFacetTiles closed;
+            bool wake = false;
+
+            lock (_sync)
+            {
+                EndBuild(worker);
+
+                if (failed)
+                {
+                    // whatever the build noted, it gave no picture
+                    tile.Shown = before;
+                    tile.Failed = true;
+                    session.Tiles.GiveUp(key);
+                }
+                else
+                {
+                    tile.Shown = shown;
+                }
+
+                if (step != MapTileStep.Later)
+                {
+                    EndLater();
+                }
+                else if (steps == _steps)
+                {
+                    // else what it waits for may have come meanwhile
+                    tile.Later = true;
+                }
+
+                if (!tile.Dropped && step >= MapTileStep.Picture)
+                {
+                    tile.Finished = step == MapTileStep.Finished;
+                    unused = tile.Ready;
+                    tile.Ready = pixels;
+
+                    if (unused == null)
+                    {
+                        _ready.Add(tile);
+                        wake = _ready.Count == 1;
+                    }
+                }
+
+                closed = Leave(session);
+                worker.Session = null;
+            }
+
+            if (unused != null)
+            {
+                _pool.Return(unused);
+            }
+
+            closed?.Dispose();
+
+            if (wake)
+            {
+                _wake();
+            }
+
+            return true;
+        }
+
+        private void NoteBuildFailed(in MapTileKey key, Exception ex)
+        {
+            lock (_sync)
+            {
+                if (_buildFailed)
+                {
+                    return;
+                }
+
+                _buildFailed = true;
+            }
+
+            Log.Error($"world map: tile {key} could not be built (later ones are not logged): {ex}");
         }
     }
 

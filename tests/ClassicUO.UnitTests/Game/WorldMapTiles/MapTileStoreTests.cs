@@ -312,19 +312,173 @@ namespace ClassicUO.UnitTests.Game.WorldMapTiles
             levels.Last().Should().Be(1);
         }
 
-        [Fact]
-        public void Failed_Region_Gives_A_Dark_Tile_And_One_Log_Line()
+        // One pool thread that takes work in the order it was queued: the least a machine can have.
+        [Theory]
+        [InlineData(0, 1)]
+        [InlineData(3, 6)] // a coarse tile takes many builds, one region each
+        public void Other_Queued_Work_Gets_A_Turn_Between_Two_Builds(int level, int steps)
         {
             using var rig = new Rig();
-            rig.Tiles.During = _ => throw new InvalidDataException("broken region");
-            string log = Logged(() => rig.Show(Key(5, 6)));
+            var order = new List<string>();
+            rig.Tiles.Steps = steps;
+            rig.Tiles.During = _ =>
+            {
+                if (order.Count == 0)
+                {
+                    rig.Queue(() => order.Add("other"));
+                }
 
-            rig.Store.TryGet(Key(5, 6), out Texture2D texture).Should().BeTrue();
-            rig.Textures.FirstPixel[texture].Should().Be(0, "black");
+                order.Add("build");
+            };
+            rig.Store.Request(Row(steps == 1 ? 4 : 1).Select(k => k with { Level = (sbyte)level }).ToArray());
+            rig.RunWorkers();
+
+            order.Count(o => o == "build").Should().BeGreaterThanOrEqualTo(4);
+            order.IndexOf("other").Should().BeInRange(1, 2, "each worker was queued before it at most once");
+        }
+
+        // It never covers the coarser tile underneath. A view that stands still asks for the same tiles in every frame, and
+        // that must not build it over and over: only a changed request tries again.
+        [Fact]
+        public void A_Tile_That_Cannot_Be_Built_Stays_Away_Until_A_Changed_Request()
+        {
+            using var rig = new Rig();
+            MapTileKey under = Key(0, 0) with { Level = 3 }, broken = Key(5, 6);
+            bool failing = true;
+            rig.Tiles.During = key =>
+            {
+                if (failing && key == broken)
+                {
+                    throw new InvalidDataException("broken region");
+                }
+            };
+            int Tries() => rig.Tiles.Built.Count(k => k == broken);
+
+            string log = Logged(() =>
+            {
+                for (int frame = 0; frame < 20; frame++)
+                {
+                    rig.Show(under, broken);
+                }
+
+                Tries().Should().Be(1);
+                rig.Has(broken).Should().BeFalse("black would hide the tile underneath");
+                rig.Has(under).Should().BeTrue();
+
+                for (int frame = 0; frame < 20; frame++)
+                {
+                    rig.Show(under, broken, Key(6, 6));
+                }
+
+                Tries().Should().Be(2);
+            });
+
             log.Split('\n').Count(l => l.Contains("broken region")).Should().Be(1);
+            rig.Pool.Outstanding.Should().Be(0);
 
-            rig.Show(Key(5, 6));
-            rig.Tiles.Built.Should().HaveCount(1, "it is not tried again");
+            failing = false;
+            rig.Show(under, broken);
+            rig.Has(broken).Should().BeTrue();
+            Tries().Should().Be(3);
+        }
+
+        [Fact]
+        public void A_Coarse_Tile_That_Fails_Halfway_Keeps_Its_Picture_And_Goes_On_Later()
+        {
+            using var rig = new Rig();
+            MapTileKey key = Key(0, 0) with { Level = 3 };
+            rig.Tiles.Steps = 4;
+            rig.Tiles.During = _ =>
+            {
+                if (rig.Tiles.Built.Count == 3)
+                {
+                    throw new InvalidDataException("broken region");
+                }
+            };
+            Logged(() => rig.Show(key));
+
+            rig.Has(key).Should().BeTrue("its first picture is right");
+            rig.Textures.Writes.Should().Be(1);
+            rig.Tiles.Built.Should().HaveCount(3);
+
+            rig.Show(key, Key(1, 0));
+            rig.Tiles.Shown.Take(4).Should().Equal([0, 1, 2, 2], "the failed build left no note of a picture");
+            rig.Tiles.Built.Count(k => k == key).Should().Be(4);
+            rig.Pool.Outstanding.Should().Be(0);
+        }
+
+        [Fact]
+        public void A_Failed_Tile_On_Screen_Does_Not_Keep_The_Second_Worker_Off_The_Coarse_Ones()
+        {
+            using var rig = new Rig();
+            MapTileKey left = Key(0, 0) with { Level = 3 }, right = left with { X = 1 };
+            int inside = 0, most = 0;
+            rig.Tiles.During = key =>
+            {
+                if (key.Level == 0)
+                {
+                    throw new InvalidDataException("broken region");
+                }
+
+                most = Math.Max(most, ++inside);
+                rig.RunWorkers();
+                inside--;
+            };
+            Logged(() => rig.Show(left, right, Key(0, 0)));
+
+            most.Should().Be(2);
+        }
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void A_Tile_Without_A_Texture_Is_Tried_Again_After_A_Changed_Request(bool create)
+        {
+            using var rig = new Rig();
+            MapTileKey under = Key(0, 0) with { Level = 3 }, tile = Key(5, 6);
+            rig.Show(under);
+            (create ? ref rig.Textures.FailCreate : ref rig.Textures.FailWrite) = true;
+
+            string log = Logged(() =>
+            {
+                for (int frame = 0; frame < 20; frame++)
+                {
+                    rig.Show(under, tile);
+                }
+            });
+
+            rig.Has(tile).Should().BeFalse();
+            rig.Has(under).Should().BeTrue();
+            rig.Textures.Failures.Should().Be(1, "not in every frame");
+            rig.Tiles.Built.Count(k => k == tile).Should().Be(1);
+            log.Split('\n').Count(l => l.Contains("could not be uploaded")).Should().Be(1);
+
+            rig.Textures.FailCreate = rig.Textures.FailWrite = false;
+            rig.Show(under, tile, Key(6, 6));
+            rig.Has(tile).Should().BeTrue();
+            rig.Pool.Outstanding.Should().Be(0);
+            rig.Store.Dispose();
+            rig.Textures.Released.Should().Be(rig.Textures.Created);
+        }
+
+        // Each step of it would bring another picture to fail with.
+        [Fact]
+        public void A_Coarse_Tile_Without_A_Texture_Is_Not_Built_On()
+        {
+            using var rig = new Rig();
+            MapTileKey key = Key(0, 0) with { Level = 3 };
+            rig.Tiles.Steps = 50;
+            rig.Tiles.During = _ => rig.Store.UploadReady();
+            rig.Textures.FailWrite = true;
+            Logged(() => rig.Show(key));
+
+            rig.Textures.Failures.Should().Be(1);
+            rig.Tiles.Built.Should().HaveCount(2, "the build that ran meanwhile was the last");
+
+            rig.Textures.FailWrite = false;
+            rig.Show(key, Key(1, 0));
+            rig.Has(key).Should().BeTrue();
+            rig.Tiles.Built.Count(k => k == key).Should().Be(50);
             rig.Pool.Outstanding.Should().Be(0);
         }
 
@@ -557,6 +711,14 @@ namespace ClassicUO.UnitTests.Game.WorldMapTiles
                 Store.Reset(0, false);
             }
 
+            /// <summary>Other work for the same pool thread.</summary>
+            public void Queue(Action work) => _started.Enqueue(new OtherWork(work));
+
+            private sealed class OtherWork(Action work) : IThreadPoolWorkItem
+            {
+                public void Execute() => work();
+            }
+
             public void RunWorkers()
             {
                 while (_started.TryDequeue(out IThreadPoolWorkItem worker))
@@ -669,7 +831,8 @@ namespace ClassicUO.UnitTests.Game.WorldMapTiles
 
         internal sealed class FakeTextures : IMapTileTextures
         {
-            public int Created, Released, Writes;
+            public int Created, Released, Writes, Failures;
+            public bool FailCreate, FailWrite;
             public readonly Dictionary<Texture2D, uint> FirstPixel = new();
 
             public FakeTextures(bool is16Bit) => Is16Bit = is16Bit;
@@ -678,6 +841,7 @@ namespace ClassicUO.UnitTests.Game.WorldMapTiles
 
             public Texture2D Create()
             {
+                FailIf(FailCreate);
                 Created++;
                 var texture = (Texture2D)RuntimeHelpers.GetUninitializedObject(typeof(Texture2D));
                 GC.SuppressFinalize(texture);
@@ -687,11 +851,22 @@ namespace ClassicUO.UnitTests.Game.WorldMapTiles
 
             public void Write(Texture2D texture, uint[] pixels)
             {
+                FailIf(FailWrite);
                 Writes++;
                 FirstPixel[texture] = Is16Bit ? pixels[0] & 0xFFFF : pixels[0];
             }
 
             public void Release(Texture2D texture) => Released++;
+
+            private void FailIf(bool failing)
+            {
+                if (failing)
+                {
+                    Failures++;
+
+                    throw new InvalidOperationException("no texture");
+                }
+            }
         }
     }
 
