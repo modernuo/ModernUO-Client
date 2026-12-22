@@ -30,6 +30,16 @@
     <DefaultItemExcludes>$(DefaultItemExcludes);obj\**;bin\**</DefaultItemExcludes>
   </PropertyGroup>
 
+  <!-- Tests of the own record store only: every structural change moves its arrays and spoils the old ones
+       (ClassicUO.Ecs/RecordStore.Stress.cs). Works with either CuoRecordStore; folders of its own ("stress"). -->
+  <PropertyGroup Condition="'$(CuoRecordStress)' == 'true'">
+    <DefineConstants>$(DefineConstants);CUO_RECORD_STRESS</DefineConstants>
+    <BaseIntermediateOutputPath>obj\stress$(CuoVariantSuffix)\</BaseIntermediateOutputPath>
+    <BaseOutputPath>bin\stress$(CuoVariantSuffix)\</BaseOutputPath>
+    <CuoVariantSuffix>$(CuoVariantSuffix)-stress</CuoVariantSuffix>
+    <DefaultItemExcludes>$(DefaultItemExcludes);obj\**;bin\**</DefaultItemExcludes>
+  </PropertyGroup>
+
   <!-- The record store behind ClassicUO.Ecs's seam (Records.cs): friflo (Friflo.Engine.ECS, the default) or own
        (CUO_OWN_RECORDS, used only inside ClassicUO.Ecs). The own store adds "-own" to each variant above, so the two stores
        never share an assembly and the friflo variants keep their folders. -->

@@ -20,35 +20,47 @@ namespace ClassicUO.UnitTests.Ecs
     {
         private const int RUNS = 200, OPERATIONS = 2000, CHECK_EVERY = 500;
 
+        // The seeds above RUNS build large worlds: past the first 1,024 slots and 64 mobile blocks, with more than 1,024 items
+        // on the ground and many children per parent. The odd seeds below keep small worlds but start from FEW_SLOTS and
+        // FEW_BLOCKS, so that they cross every growth from there on.
+        private const int LARGE_RUNS = 6, LARGE_OPERATIONS = 10000, LARGE_CHECK_EVERY = 5000, FEW_SLOTS = 2, FEW_BLOCKS = 1;
+
         private enum Kind
         {
-            Create, CreateItem, CreateMobile, CreateEntry, CreateEffect, Delete, Set, SetParent, SetThree, Remove, RemoveParent, AddTag, RemoveTag, WriteRef, DeleteMany
+            Create, CreateItem, CreateMobile, CreateEntry, CreateEffect, Delete, Set, SetParent, SetThree, Remove, RemoveParent, AddTag, RemoveTag, WriteRef, DeleteMany, Ground
         }
 
         private readonly record struct Op(Kind Kind, int A, int B, int C);
 
         // how often each operation comes, in Kind's order
-        private static readonly int[] _weights = { 4, 14, 6, 3, 3, 14, 30, 16, 2, 14, 6, 20, 16, 6, 1 };
+        private static readonly int[] _weights = { 4, 14, 6, 3, 3, 14, 30, 16, 2, 14, 6, 20, 16, 6, 1, 0 };
+        private static readonly int[] _largeWeights = { 1, 45, 8, 1, 1, 8, 10, 16, 1, 4, 4, 4, 2, 3, 0, 90 };
 
         private static List<Op> Generate(int seed)
         {
             var random = new Random(seed);
-            var kinds = _weights.SelectMany((w, i) => Enumerable.Repeat((Kind)i, w)).ToArray();
+            var kinds = (seed > RUNS ? _largeWeights : _weights).SelectMany((w, i) => Enumerable.Repeat((Kind)i, w)).ToArray();
 
-            return Enumerable.Range(0, OPERATIONS).Select(_ => new Op(kinds[random.Next(kinds.Length)], random.Next(), random.Next(), random.Next(1 << 20))).ToList();
+            return Enumerable.Range(0, seed > RUNS ? LARGE_OPERATIONS : OPERATIONS).Select(_ => new Op(kinds[random.Next(kinds.Length)], random.Next(), random.Next(), random.Next(1 << 20))).ToList();
         }
 
         private sealed class Pair
         {
             private readonly Friflo.Engine.ECS.EntityStore _theirs = Records.CreateStore();
-            private readonly OwnStore _ours = new OwnStore();
+            private readonly OwnStore _ours;
             private readonly RecordQueries _queries;
             private readonly List<(Record Theirs, OwnRecord Ours)> _live = new(), _dead = new();
 
-            public Pair()
+            public Pair(bool few)
             {
+                _ours = few ? new OwnStore(FEW_SLOTS, FEW_BLOCKS) : new OwnStore();
                 _queries = new RecordQueries(_theirs);
             }
+
+            /// <summary>The most seen at a comparison.</summary>
+            public Reached Most { get; private set; }
+
+            public (int Slots, int Blocks) Capacity => (_ours.SlotCapacity, _ours.BlockCapacityForTests);
 
             public void Run(in Op op)
             {
@@ -118,6 +130,11 @@ namespace ClassicUO.UnitTests.Ecs
                         TagKind tag = TagKind.All[op.B % TagKind.All.Length];
                         tag.ChangeSeam(theirs, op.Kind == Kind.AddTag);
                         tag.ChangeOwn(ours, op.Kind == Kind.AddTag);
+                        break;
+
+                    case Kind.Ground:
+                        Records.AddTag<OnGround>(theirs);
+                        OwnStore.Tag<OnGround>(ours);
                         break;
 
                     case Kind.WriteRef:
@@ -222,17 +239,23 @@ namespace ClassicUO.UnitTests.Ecs
                     }
                 }
 
+                int children = 0;
+
                 // the children in order, also of parents without any
                 for (uint parent = 0; parent < 10; parent++)
                 {
                     Assert.Equal(Records.WornBy(_theirs, parent).Select(Records.Id), _ours.WornBy(parent).Select(r => r.Slot));
                     Assert.Equal(Records.ContainedBy(_theirs, parent).Select(Records.Id), _ours.ContainedBy(parent).Select(r => r.Slot));
                     Assert.Equal(Records.WornBy(_theirs, parent).Count, _ours.WornBy(parent).Count);
+                    children = Math.Max(children, Math.Max(_ours.WornBy(parent).Count, _ours.ContainedBy(parent).Count));
                 }
 
                 Visits("ground sprites", (ref VisitLog l) => _queries.GroundItemSprites(ref l), (ref VisitLog l) => _ours.GroundItemSprites(ref l));
                 Visits("mobile sprites", (ref VisitLog l) => _queries.MobileSprites(ref l), (ref VisitLog l) => _ours.MobileSprites(ref l));
                 Visits("mobiles", (ref VisitLog l) => Counted(ref l, _queries.SweepMobiles(ref l)), (ref VisitLog l) => Counted(ref l, _ours.SweepMobiles(ref l)));
+                var ground = new VisitLog { Lines = new List<string>() };
+                Most = new Reached(Math.Max(Most.Live, _live.Count), Math.Max(Most.Ground, _ours.SweepGroundItems(ref ground)), Math.Max(Most.Children, children));
+
                 Visits("ground", (ref VisitLog l) => Counted(ref l, _queries.SweepGroundItems(ref l)), (ref VisitLog l) => Counted(ref l, _ours.SweepGroundItems(ref l)));
                 Visits("worn", (ref VisitLog l) => _queries.SweepWornItems(ref l), (ref VisitLog l) => _ours.SweepWornItems(ref l));
                 Visits("contained", (ref VisitLog l) => _queries.SweepContainedItems(ref l), (ref VisitLog l) => _ours.SweepContainedItems(ref l));
@@ -270,12 +293,18 @@ namespace ClassicUO.UnitTests.Ecs
             }
         }
 
+        private readonly record struct Reached(int Live, int Ground, int Children);
+
         // null when the stores agree
-        private static Exception Try(List<Op> ops, int checkEvery = CHECK_EVERY)
+        private static Exception Try(List<Op> ops, int seed) => Try(ops, seed, out _);
+
+        private static Exception Try(List<Op> ops, int seed, out Pair pair)
         {
+            int checkEvery = seed > RUNS ? LARGE_CHECK_EVERY : CHECK_EVERY;
+            pair = new Pair(seed <= RUNS && (seed & 1) != 0);
+
             try
             {
-                var pair = new Pair();
 
                 for (int i = 0; i < ops.Count; i++)
                 {
@@ -297,11 +326,14 @@ namespace ClassicUO.UnitTests.Ecs
             }
         }
 
-        // Leaves out every piece that is not needed for a failure, from halves down to single operations.
+        // Leaves out every piece that is not needed for a failure, from halves down to single operations; the single ones again
+        // until none can go. Any failure counts, so the last one may be another than the first: Check prints both.
         private static List<Op> Shrink(List<Op> ops, Func<List<Op>, bool> fails)
         {
-            for (int piece = ops.Count / 2; piece > 0; piece /= 2)
+            for (int piece = Math.Max(1, ops.Count / 2); ; piece = Math.Max(1, piece / 2))
             {
+                int before = ops.Count;
+
                 for (int at = 0; at < ops.Count;)
                 {
                     List<Op> less = ops.Take(at).Concat(ops.Skip(at + piece)).ToList();
@@ -315,23 +347,26 @@ namespace ClassicUO.UnitTests.Ecs
                         at += piece;
                     }
                 }
-            }
 
-            return ops;
+                if (piece == 1 && ops.Count == before)
+                {
+                    return ops;
+                }
+            }
         }
 
-        private static void Check(int seed)
+        private static Pair Check(int seed)
         {
             List<Op> ops = Generate(seed);
-            Exception failure = Try(ops);
+            Exception failure = Try(ops, seed, out Pair pair);
 
             if (failure == null)
             {
-                return;
+                return pair;
             }
 
-            List<Op> few = Shrink(ops, o => Try(o) != null);
-            var text = new StringBuilder($"seed {seed}: {failure.Message}\n{few.Count} operations are enough: {Try(few)?.Message}\n");
+            List<Op> few = Shrink(ops, o => Try(o, seed) != null);
+            var text = new StringBuilder($"seed {seed}: {failure.Message}\n{few.Count} operations are enough: {Try(few, seed)?.Message}\n");
 
             foreach (Op op in few)
             {
@@ -346,6 +381,8 @@ namespace ClassicUO.UnitTests.Ecs
             }
 
             Assert.Fail(text.ToString());
+
+            return pair;
         }
 
         [Fact]
@@ -361,7 +398,17 @@ namespace ClassicUO.UnitTests.Ecs
 
             for (int seed = 1; seed <= RUNS; seed++)
             {
-                Check(seed);
+                Pair pair = Check(seed);
+
+                // the arrays grew at least three times
+                Assert.True((seed & 1) == 0 || pair.Capacity.Slots >= FEW_SLOTS * 8 && pair.Capacity.Blocks >= FEW_BLOCKS * 8, $"seed {seed}: {pair.Capacity}");
+            }
+
+            for (int seed = RUNS + 1; seed <= RUNS + LARGE_RUNS; seed++)
+            {
+                Pair pair = Check(seed);
+                Assert.True(pair.Most is { Live: >= 1500, Ground: > 1024, Children: >= 17 } && pair.Capacity is { Slots: > 1024, Blocks: > 64 },
+                    $"seed {seed} stays too small: {pair.Most}, {pair.Capacity}");
             }
         }
 
@@ -371,6 +418,10 @@ namespace ClassicUO.UnitTests.Ecs
             List<Op> ops = Generate(1);
             List<Op> few = Shrink(ops, o => o.Any(x => x.Kind == Kind.SetThree) && o.Any(x => x.Kind == Kind.DeleteMany));
             Assert.Equal(new[] { Kind.SetThree, Kind.DeleteMany }.Order(), few.Select(x => x.Kind).Order());
+
+            // one that can only go after a later one went: a single pass would keep it
+            List<Op> last = Shrink(ops.Take(3).ToList(), o => o.Count == 3 || o.SequenceEqual(ops.Take(2)) || o.SequenceEqual(new[] { ops[1] }));
+            Assert.Equal(new[] { ops[1] }, last);
         }
     }
 }

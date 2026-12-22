@@ -138,7 +138,7 @@ namespace ClassicUO.Ecs.Own
     /// A component few records have: dense values, and an index by record id (4 bytes per slot, made at the first use). A
     /// removal moves the last value into the hole.
     /// </summary>
-    internal sealed class SparseSet<T> where T : struct
+    internal sealed partial class SparseSet<T> where T : struct
     {
         private T[] _values = Array.Empty<T>();
         private int[] _slots = Array.Empty<int>(), _index = Array.Empty<int>();

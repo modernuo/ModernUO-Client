@@ -12,7 +12,7 @@ namespace ClassicUO.Ecs.Own
     /// parent need not exist. A parent's children are one piece of a shared array, which moves to a piece of twice the size
     /// when it is full; freed pieces are used again, so a steady world allocates nothing.
     /// </summary>
-    internal sealed class ParentIndex<T> where T : struct
+    internal sealed partial class ParentIndex<T> where T : struct
     {
         private const int FIRST_PIECE = 4, NONE = -1;
 
@@ -76,6 +76,9 @@ namespace ClassicUO.Ecs.Own
             _entries[id].Link = value;
         }
 
+        // RecordStore.Stress.cs; nothing in a normal build
+        partial void StressChildrenChanged(int group);
+
         private void Add(int id, uint parent)
         {
             if (!_groupOf.TryGetValue(parent, out int index))
@@ -113,6 +116,7 @@ namespace ClassicUO.Ecs.Own
 
             _entries[id].At = group.Count;
             _children[group.Start + group.Count++] = id;
+            StressChildrenChanged(index);
         }
 
         /// <summary>Takes the record out of its parent's children, in the library's way, so that both stores list the children
@@ -122,6 +126,7 @@ namespace ClassicUO.Ecs.Own
         {
             int index = _groupOf[parent];
             ref Group group = ref _groups[index];
+            StressChildrenChanged(index);
             int at = _entries[id].At;
             int count = --group.Count;
             Span<int> children = new Span<int>(_children, group.Start, count + 1);
@@ -150,7 +155,12 @@ namespace ClassicUO.Ecs.Own
         }
 
         public RecordSet Children(RecordStore store, uint parent) =>
-            _groupOf.TryGetValue(parent, out int index) ? new RecordSet(store, _children, _groups[index].Start, _groups[index].Count) : default;
+            _groupOf.TryGetValue(parent, out int index)
+                ? new RecordSet(store, _children, _groups[index].Start, _groups[index].Count)
+#if CUO_RECORD_STRESS
+                    { Changes = ChangesOf(index), ChangesAtCall = ChangesOf(index).Count }
+#endif
+                : default;
 
         /// <summary>The groups to walk for all linked records; a free group is empty.</summary>
         public int GroupCount => _groupCount;

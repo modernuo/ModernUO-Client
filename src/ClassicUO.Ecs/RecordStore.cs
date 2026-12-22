@@ -36,21 +36,21 @@ namespace ClassicUO.Ecs.Own
     {
         private const int FIRST_SLOTS = 1024, FIRST_BLOCKS = 64;
 
-        private Slot[] _slots = new Slot[FIRST_SLOTS];
+        private Slot[] _slots;
 
         // the highest id used so far, and the most recently freed one (0: none; Slot.Block has the next)
         private int _lastId, _free;
 
         // the mobile blocks 0 .. _blocks - 1; index i of each array is one block
         private int _blocks;
-        internal MobileRow[] Mobiles = new MobileRow[FIRST_BLOCKS];
-        internal ClockRow[] Clocks = new ClockRow[FIRST_BLOCKS];
-        internal AnimationTimer[] Timers = new AnimationTimer[FIRST_BLOCKS];
-        internal Steps[] StepQueues = new Steps[FIRST_BLOCKS];
-        internal EquipmentSlots[] Equipment = new EquipmentSlots[FIRST_BLOCKS];
+        internal MobileRow[] Mobiles;
+        internal ClockRow[] Clocks;
+        internal AnimationTimer[] Timers;
+        internal Steps[] StepQueues;
+        internal EquipmentSlots[] Equipment;
 
-        internal readonly ParentIndex<EquippedOn> Worn = new ParentIndex<EquippedOn>(FIRST_SLOTS);
-        internal readonly ParentIndex<ContainedIn> Contained = new ParentIndex<ContainedIn>(FIRST_SLOTS);
+        internal readonly ParentIndex<EquippedOn> Worn;
+        internal readonly ParentIndex<ContainedIn> Contained;
 
         internal readonly SparseSet<EntityName> Names = new SparseSet<EntityName>();
         internal readonly SparseSet<Vitals> Vitals = new SparseSet<Vitals>();
@@ -63,18 +63,45 @@ namespace ClassicUO.Ecs.Own
         internal readonly SparseSet<EffectState> Effects = new SparseSet<EffectState>();
 
 #if !CUO_OWN_RECORDS
-        internal ItemDrawRow[] DrawRows = new ItemDrawRow[FIRST_SLOTS];
+        internal ItemDrawRow[] DrawRows;
 #endif
 
         // the records that meet Bit.GROUND, and each one's place in the list, by id
-        private int[] _ground = new int[FIRST_SLOTS], _groundAt = new int[FIRST_SLOTS];
+        private int[] _ground, _groundAt;
         private int _groundCount;
 
         // the records that meet Bit.DIRTY, and each one's place in the list, by block
-        private int[] _dirty = new int[FIRST_BLOCKS], _dirtyAt = new int[FIRST_BLOCKS];
+        private int[] _dirty, _dirtyAt;
         private int _dirtyCount;
 
+        public RecordStore() : this(FIRST_SLOTS, FIRST_BLOCKS) { }
+
+        /// <summary>Tests: other first capacities (2 at least), so that few records make the arrays grow.</summary>
+        internal RecordStore(int slots, int blocks)
+        {
+            _slots = new Slot[slots];
+            Mobiles = new MobileRow[blocks];
+            Clocks = new ClockRow[blocks];
+            Timers = new AnimationTimer[blocks];
+            StepQueues = new Steps[blocks];
+            Equipment = new EquipmentSlots[blocks];
+            Worn = new ParentIndex<EquippedOn>(slots);
+            Contained = new ParentIndex<ContainedIn>(slots);
+            _ground = new int[slots];
+            _groundAt = new int[slots];
+            _dirty = new int[blocks];
+            _dirtyAt = new int[blocks];
+#if !CUO_OWN_RECORDS
+            DrawRows = new ItemDrawRow[slots];
+#endif
+        }
+
         internal int SlotCapacity => _slots.Length;
+
+        internal int BlockCapacityForTests => Mobiles.Length;
+
+        // RecordStore.Stress.cs: after every structural change; nothing in a normal build
+        partial void StressStructuralChange();
 
         /// <summary>The living records.</summary>
         public int Count { get; private set; }
@@ -227,6 +254,7 @@ namespace ClassicUO.Ecs.Own
                 T.Attach(store, ref slot, id);
                 Write(store, ref slot, id, in value);
                 store.ChangeBits(ref slot, id, T.Bit, slot.Bits | T.Bit);
+                store.StressStructuralChange();
             }
             else
             {
@@ -296,6 +324,8 @@ namespace ClassicUO.Ecs.Own
             {
                 T.Detach(store, ref slot, id);
             }
+
+            store.StressStructuralChange();
         }
 
         /// <summary>Adds the tag; nothing happens when the record has it.</summary>
@@ -307,6 +337,7 @@ namespace ClassicUO.Ecs.Own
             {
                 record.Store.CheckNoLoop();
                 record.Store.ChangeBits(ref slot, record.Slot, T.Bit, slot.Bits | T.Bit);
+                record.Store.StressStructuralChange();
             }
         }
 
@@ -319,6 +350,7 @@ namespace ClassicUO.Ecs.Own
             {
                 record.Store.CheckNoLoop();
                 record.Store.ChangeBits(ref slot, record.Slot, T.Bit, slot.Bits & ~T.Bit);
+                record.Store.StressStructuralChange();
             }
         }
 
@@ -409,6 +441,14 @@ namespace ClassicUO.Ecs.Own
         /// <summary>A record without components.</summary>
         public Record Create()
         {
+            Record record = NewRecord();
+            StressStructuralChange();
+
+            return record;
+        }
+
+        private Record NewRecord()
+        {
             CheckNoLoop();
             int id = _free;
 
@@ -442,7 +482,7 @@ namespace ClassicUO.Ecs.Own
         /// <summary>A record with one component.</summary>
         public Record Create<T>(in T value) where T : struct, IStoredData
         {
-            Record record = Create();
+            Record record = NewRecord();
             Set(record, in value);
 
             return record;
@@ -451,7 +491,7 @@ namespace ClassicUO.Ecs.Own
         /// <summary>An item's record, tagged <see cref="ItemTag"/>, with a draw row.</summary>
         public Record CreateItem(in Serial serial, in Graphic graphic, in Hue hue, in Position position, in Facing facing, in Flags flags, in ItemData data, in ItemDrawRow row)
         {
-            Record record = Create();
+            Record record = NewRecord();
             ref Slot slot = ref _slots[record.Slot];
             WriteCommon(ref slot, in serial, in graphic, in hue, in position, in facing, in flags);
             slot.Item = data;
@@ -460,6 +500,7 @@ namespace ClassicUO.Ecs.Own
 #endif
             // no list to keep: without OnGround the record meets no query's condition
             slot.Bits = Bit.SPRITE | Bit.ItemData | Bit.ItemDrawRow | Bit.Item;
+            StressStructuralChange();
 
             return record;
         }
@@ -472,7 +513,7 @@ namespace ClassicUO.Ecs.Own
             in AnimationState animation, in MobileRenderState render, in EquipmentSlots equipment, in MobileInputs inputs, bool isPlayer
         )
         {
-            Record record = Create();
+            Record record = NewRecord();
             ref Slot slot = ref _slots[record.Slot];
             WriteCommon(ref slot, in serial, in graphic, in hue, in position, in facing, in flags);
             NeedBlock(ref slot, record.Slot);
@@ -485,6 +526,7 @@ namespace ClassicUO.Ecs.Own
             slot.Bits = Bit.SPRITE | Bit.AnimationState | Bit.MobileRenderState | Bit.EquipmentSlots | Bit.MobileInputs | Bit.Mobile | Bit.EquipmentDirty
                 | (isPlayer ? Bit.Player : 0);
             AddDirty(record.Slot, slot.Block);
+            StressStructuralChange();
 
             return record;
         }
@@ -508,6 +550,7 @@ namespace ClassicUO.Ecs.Own
             store.CheckNoLoop();
             store.Release(ref slot, record.Slot);
             store.Free(ref slot, record.Slot);
+            store.StressStructuralChange();
         }
 
         // Takes the record out of every list and gives its places back.
@@ -617,6 +660,7 @@ namespace ClassicUO.Ecs.Own
             Boats.Clear();
             ActiveEntries.Clear();
             Effects.Clear();
+            StressStructuralChange();
         }
 
         /// <summary>Tests only: moves the record to a generation (odd) and returns its new handle, so that the end of a

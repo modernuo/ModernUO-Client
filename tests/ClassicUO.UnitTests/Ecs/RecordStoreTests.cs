@@ -309,6 +309,9 @@ namespace ClassicUO.UnitTests.Ecs
         [Fact]
         public void Tags_Are_Added_And_Removed_One_By_One()
         {
+            Assert.Equal(typeof(WorldMirror).Assembly.GetTypes().Where(t => t.IsValueType && typeof(IRecordTag).IsAssignableFrom(t)).Select(t => t.Name).Order(),
+                TagKind.All.Select(k => k.Type.Name).Order());
+
             var store = new RecordStore();
             Record r = store.Create(), other = store.Create();
             int count = 0;
@@ -324,6 +327,7 @@ namespace ClassicUO.UnitTests.Ecs
                 Assert.Equal((0, 0), (RecordStore.ComponentCount(r), RecordStore.TagCount(other)));
             }
 
+            Assert.All(TagKind.All, t => Assert.Contains("#" + t.Type.Name, RecordStore.TagsText(r)));
             Assert.Equal("Tags: [#MobileTag, #ItemTag, #PlayerTag, #OnGround, #MultiTag, #EquipmentDirty, #ItemActive]", RecordStore.TagsText(r));
 
             foreach (TagKind tag in TagKind.All)
@@ -551,6 +555,75 @@ namespace ClassicUO.UnitTests.Ecs
             Assert.Equal((0, 0, 0), (store.ActiveEntryCount, store.EffectCount, store.ItemActiveCount));
         }
 
+        // more items on the ground than the store's first 1,024 slots
+        [Fact]
+        public void The_Ground_Sweep_Finds_Every_Item_Of_A_Large_World()
+        {
+            var store = new RecordStore();
+            var live = new List<Record>();
+            var onGround = new Dictionary<uint, Record>();
+
+            void Check()
+            {
+                var log = new VisitLog { Lines = new List<string>() };
+                Assert.Equal(onGround.Count, store.SweepGroundItems(ref log));
+                log.Lines.Sort(StringComparer.Ordinal);
+                Assert.Equal(onGround.Keys.Select(s => $"{s} 3,4,5").Order(StringComparer.Ordinal), log.Lines);
+                Assert.Equal(onGround.Count, Visits(l => store.GroundItemSprites(ref l)).Count);
+            }
+
+            void Ground(uint serial)
+            {
+                Record r = Item(store, serial, true);
+                live.Add(r);
+                onGround.Add(serial, r);
+            }
+
+            Check();
+
+            for (uint i = 0; i < 3000; i++)
+            {
+                Ground(i);
+            }
+
+            Check();
+
+            for (int i = 0; i < live.Count; i++)
+            {
+                if (i % 3 == 0)
+                {
+                    onGround.Remove(SerialOf(live[i]));
+                    RecordStore.Delete(live[i]);
+                }
+                else if (i % 5 == 0)
+                {
+                    onGround.Remove(SerialOf(live[i]));
+                    RecordStore.Untag<OnGround>(live[i]);
+                }
+            }
+
+            Check();
+
+            // the freed slots and new ones; and back on the ground
+            for (uint i = 3000; i < 6000; i++)
+            {
+                Ground(i);
+            }
+
+            foreach (Record r in live.Where(r => !RecordStore.IsNull(r) && !RecordStore.Tagged<OnGround>(r)))
+            {
+                RecordStore.Tag<OnGround>(r);
+                onGround.Add(SerialOf(r), r);
+            }
+
+            Check();
+            store.Clear();
+            onGround.Clear();
+            Check();
+            Ground(9000);
+            Check();
+        }
+
         [Fact]
         public void Active_Entries_Are_Written_By_Ref_And_Keep_Their_Order()
         {
@@ -639,6 +712,31 @@ namespace ClassicUO.UnitTests.Ecs
             public readonly void Visit(in Serial a, in Position b, in MobileClock c) => Change();
         }
 
+#if CUO_RECORD_STRESS
+        [Fact]
+        public void The_Stress_Build_Spoils_Refs_And_Child_Sets_Kept_Over_A_Change()
+        {
+            var store = new RecordStore();
+            Record r = Item(store, 1), m = Mobile(store, 2);
+            RecordStore.Set(r, new ItemPrice { Value = 5 });
+            RecordStore.Set(r, new EquippedOn { Parent = 2 });
+            ClassicUO.Ecs.Own.RecordSet worn = store.WornBy(2);
+            ref Hue hue = ref RecordStore.Get<Hue>(r);
+            ref ItemPrice price = ref RecordStore.Get<ItemPrice>(r);
+            ref MobileInputs inputs = ref RecordStore.Get<MobileInputs>(m);
+            ref EquippedOn link = ref RecordStore.Get<EquippedOn>(r);
+
+            Record other = store.Create();
+            Assert.Equal((0xFFFF, uint.MaxValue, uint.MaxValue, uint.MaxValue), (hue.Value, price.Value, inputs.Pushes, link.Parent));
+            Assert.Equal((2, 5u, 2u, 2u), (RecordStore.Get<Hue>(r).Value, RecordStore.Get<ItemPrice>(r).Value, RecordStore.Get<MobileInputs>(m).Pushes, RecordStore.Get<EquippedOn>(r).Parent));
+
+            // another record's create leaves the children alone, another child does not
+            Assert.Equal(new uint[] { 1 }, Children(worn));
+            RecordStore.Set(other, new EquippedOn { Parent = 2 });
+            Assert.Throws<InvalidOperationException>(() => worn.ToArray());
+        }
+#endif
+
         // ---- layout and allocations
 
         // Columns.Bytes and Unsafe.As in RecordStore.At rest on these
@@ -666,6 +764,7 @@ namespace ClassicUO.UnitTests.Ecs
             Assert.Equal(48, taken.Count);
         }
 
+#if !CUO_RECORD_STRESS // that build makes new arrays at every change
         [Fact]
         public void Nothing_Is_Allocated_After_The_Warm_Up()
         {
@@ -733,6 +832,7 @@ namespace ClassicUO.UnitTests.Ecs
 
             Assert.NotEqual(0u, sum);
         }
+#endif
 
         private struct Counter : IRecordVisitor<Serial, Position, MobileClock>, IRecordVisitor<Serial, Position>, IParentedItemVisitor<ContainedIn>, IMobileClockVisitor
         {

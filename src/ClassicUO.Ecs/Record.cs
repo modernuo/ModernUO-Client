@@ -110,7 +110,15 @@ namespace ClassicUO.Ecs.Own
 
         public int Count { get; }
 
+#if CUO_RECORD_STRESS
+        internal ChildChanges Changes { get; init; }
+
+        internal int ChangesAtCall { get; init; }
+
+        public Enumerator GetEnumerator() => new Enumerator(_store, _slots, _start, Count) { Set = this };
+#else
         public Enumerator GetEnumerator() => new Enumerator(_store, _slots, _start, Count);
+#endif
 
         IEnumerator<Record> IEnumerable<Record>.GetEnumerator() => GetEnumerator();
 
@@ -136,7 +144,21 @@ namespace ClassicUO.Ecs.Own
 
             readonly object IEnumerator.Current => Current;
 
+#if CUO_RECORD_STRESS
+            internal RecordSet Set { get; init; }
+
+            public bool MoveNext()
+            {
+                if (Set.Changes != null && Set.Changes.Count != Set.ChangesAtCall)
+                {
+                    throw new InvalidOperationException("The parent's children changed after the RecordSet was taken.");
+                }
+
+                return ++_at < _end;
+            }
+#else
             public bool MoveNext() => ++_at < _end;
+#endif
 
             public void Reset() => _at = _start - 1;
 
