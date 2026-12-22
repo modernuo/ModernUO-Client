@@ -1,7 +1,8 @@
-using System.IO;
 using ClassicUO.Assets;
+using ClassicUO.Game.GameObjects;
+using ClassicUO.Game.UI.Gumps;
+using ClassicUO.Game.UI.Gumps.WorldMapTiles;
 using ClassicUO.UnitTests.Assets;
-using ClassicUO.Utility;
 using FluentAssertions;
 using Uo.Pack;
 using Uo.Pack.WorldMap;
@@ -199,8 +200,8 @@ namespace ClassicUO.UnitTests.Game.WorldMapTiles
         }
     }
 
-    // Every cell of real facets against the world map image as WorldMapGump.LoadMap builds it (kept below as the oracle).
-    // The one intended difference: land that is never drawn no longer hides a static below it. Pack: see TileDrawOracleTests.
+    // Every cell of real facets against the old world map image. The one intended difference: land that is never drawn no
+    // longer hides a static below it. Pack: see TileDrawOracleTests.
     public class MapCellComposerPackTests
     {
         private readonly ITestOutputHelper _output;
@@ -210,45 +211,42 @@ namespace ClassicUO.UnitTests.Game.WorldMapTiles
         [TileDataPackFact]
         public void Composed_Cells_Match_The_Old_Image_Except_Where_Hidden_Land_Met_A_Static()
         {
-            string dir = TileDrawOracleTests.PackDir();
-            using var pack = PackAssets.Open(dir);
-            ClientVersionHelper.IsClientVersionValid(pack.Manifest.SourceClientVersion, out var version).Should().BeTrue();
-            var files = new UOFileManager(version, Path.GetTempPath(), pack);
-            files.TileData.Load();
-            files.Hues.Load();
-            files.Maps.Load();
-
-            var hues = files.Hues;
-            var palette = new MapPalette(
-                hues.RadarCol,
-                hue => hues.GetColor16(16384, hue),
-                files.TileData.LandData.Select(t => (ushort)t.PackFlags).ToArray(),
-                files.TileData.StaticData.Select(t => (ushort)t.PackFlags).ToArray());
-
+            using var pack = PackAssets.Open(TileDrawOracleTests.PackDir());
+            UOFileManager files = MapTilePackTests.Load(pack);
+            MapPalette palette = MapTileBuilder.PaletteOf(files);
             var small = pack.Manifest.Facets.Where(f => f.Index > 1).OrderBy(f => f.Width * f.Height).First();
+            GameObject.TestStaticData = files.TileData.StaticData;
 
-            foreach (int map in new[] { 0, 1, small.Index })
+            try
             {
-                CompareFacet(files, palette, map);
+                foreach (int map in new[] { 0, 1, small.Index })
+                {
+                    CompareFacet(files, palette, map);
+                }
+            }
+            finally
+            {
+                GameObject.TestStaticData = null;
             }
         }
 
         private void CompareFacet(UOFileManager files, in MapPalette palette, int map)
         {
             var maps = files.Maps;
-            var hues = files.Hues;
-            var staticData = files.TileData.StaticData;
             int width = maps.MapsDefaultSize[map, 0], height = maps.MapsDefaultSize[map, 1];
             int blocksX = maps.MapBlocksSize[map, 0], blocksY = maps.MapBlocksSize[map, 1];
             int regionBlocks = maps.RegionBlocks(map);
             int cells = blocksX * 8 * blocksY * 8, stride = blocksX * 8;
 
-            var oldColors = new uint[cells];
-            var oldZ = new sbyte[cells];
+            // both with a border of one cell
+            var old = new uint[(width + 2) * (height + 2)];
+            var oldZ = new sbyte[old.Length];
+            WorldMapGump.BuildMapPixels(maps, files.Hues, map, false, old, oldZ);
+
             var colors = new ushort[cells];
             var heights = new sbyte[cells];
             var staticWon = new bool[cells];
-            var met = new bool[cells]; // never-drawn land with a drawable static on it
+            var met = new StaticCell?[cells]; // on never-drawn land, the drawable static that must win: the highest, the last of equals
 
             for (int rx = 0; rx * regionBlocks < blocksX; ++rx)
             {
@@ -256,54 +254,28 @@ namespace ClassicUO.UnitTests.Game.WorldMapTiles
                 {
                     var region = maps.ReadRegion(map, rx, ry);
 
-                    if (region == null)
+                    for (int i = 0; region != null && i < region.BlocksW * region.BlocksH; i++)
                     {
-                        continue;
-                    }
+                        int lx = i % region.BlocksW, ly = i / region.BlocksW;
 
-                    for (int lx = 0; lx < region.BlocksW; ++lx)
-                    {
-                        for (int ly = 0; ly < region.BlocksH; ++ly)
+                        if (!region.TryGetBlock(lx, ly, out var block))
                         {
-                            if (!region.TryGetBlock(lx, ly, out var block))
+                            continue;
+                        }
+
+                        int origin = (ry * regionBlocks + ly) * 8 * stride + (rx * regionBlocks + lx) * 8;
+
+                        MapCellComposer.ComposeBlock(block.Land, block.Statics, palette, false,
+                            colors.AsSpan(origin), heights.AsSpan(origin), stride, staticWon.AsSpan(origin));
+
+                        foreach (ref readonly StaticCell sb in block.Statics)
+                        {
+                            int at = origin + sb.Y * stride + sb.X;
+
+                            if (GameObject.CanBeDrawn(sb.Graphic, false) && !(met[at] is { } best && best.Z > sb.Z)
+                                && !TileDraw.Land(files.TileData.LandData[block.Land[sb.Y * 8 + sb.X].TileId].PackFlags))
                             {
-                                continue;
-                            }
-
-                            int origin = (ry * regionBlocks + ly) * 8 * stride + (rx * regionBlocks + lx) * 8;
-
-                            MapCellComposer.ComposeBlock(block.Land, block.Statics, palette, false,
-                                colors.AsSpan(origin), heights.AsSpan(origin), stride, staticWon.AsSpan(origin));
-
-                            for (int i = 0; i < 64; i++)
-                            {
-                                int at = origin + (i >> 3) * stride + (i & 7);
-                                ushort color = (ushort)(0x8000 | hues.GetRadarColorData(block.Land[i].TileId));
-                                oldColors[at] = HuesHelper.Color16To32(color) | 0xFF_00_00_00;
-                                oldZ[at] = block.Land[i].Z;
-                            }
-
-                            foreach (ref readonly var sb in block.Statics)
-                            {
-                                if (sb.Graphic >= staticData.Length || !TileDraw.Static(staticData[sb.Graphic].PackFlags, false))
-                                {
-                                    continue;
-                                }
-
-                                int at = origin + sb.Y * stride + sb.X;
-                                var land = block.Land[sb.Y * 8 + sb.X].TileId;
-
-                                if (!TileDraw.Land(files.TileData.LandData[land].PackFlags))
-                                {
-                                    met[at] = true;
-                                }
-
-                                if (sb.Z >= oldZ[at])
-                                {
-                                    var color = (ushort)(0x8000 | (sb.Hue != 0 ? hues.GetColor16(16384, sb.Hue) : hues.GetRadarColorData(sb.Graphic + 0x4000)));
-                                    oldColors[at] = HuesHelper.Color16To32(color) | 0xFF_00_00_00;
-                                    oldZ[at] = sb.Z;
-                                }
+                                met[at] = sb;
                             }
                         }
                     }
@@ -312,76 +284,49 @@ namespace ClassicUO.UnitTests.Game.WorldMapTiles
                 }
             }
 
-            int metCells = 0, differed = 0, shadedDiffered = 0, unexpected = 0;
+            int metCells = 0, differed = 0, unexpected = 0;
 
             for (int y = 0; y < height; y++)
             {
                 for (int x = 0; x < width; x++)
                 {
-                    int at = y * stride + x, sw = at + stride - 1;
-                    bool same = oldZ[at] == heights[at]
-                                && oldColors[at] == (colors[at] == 0 ? 0 : MapCellComposer.Shade(colors[at], 0, 0));
+                    int at = y * stride + x, sw = at + stride - 1, oldAt = (y + 1) * (width + 2) + x + 1;
 
                     // the old image leaves its outer ring unshaded
                     bool shaded = x > 0 && y > 0 && x < width - 1 && y < height - 1;
-                    uint old = shaded ? OldShade(oldColors[at], oldZ[at], oldZ[sw]) : oldColors[at];
                     uint now = colors[at] == 0 ? 0 : MapCellComposer.Shade(colors[at], heights[at], shaded ? heights[sw] : heights[at]);
+                    differed += now == old[oldAt] ? 0 : 1;
+                    string wrong = null;
 
-                    if (met[at])
+                    if (met[at] is { } winner)
                     {
                         metCells++;
-                        differed += same ? 0 : 1;
+                        int color = 0x8000 | (winner.Hue != 0 ? files.Hues.GetColor16(16384, winner.Hue) : files.Hues.GetRadarColorData(winner.Graphic + 0x4000));
 
-                        if (!staticWon[at] && unexpected++ < 10)
+                        if (!staticWon[at] || heights[at] != winner.Z || colors[at] != color)
                         {
-                            _output.WriteLine($"map {map} ({x},{y}): no static won on hidden land");
+                            wrong = $"static {winner.Graphic:X4} at {winner.Z} did not win on hidden land";
                         }
                     }
-                    else if (!same && unexpected++ < 10)
+                    else if (heights[at] != oldZ[oldAt])
                     {
-                        _output.WriteLine($"map {map} ({x},{y}): colour or height differs");
+                        wrong = $"height {oldZ[oldAt]} became {heights[at]}";
+                    }
+                    // a changed height also changes the shade of the cell north-east of it
+                    else if (now != old[oldAt] && !(shaded && met[sw] != null))
+                    {
+                        wrong = $"pixel {old[oldAt]:X8} became {now:X8}";
                     }
 
-                    if (old != now)
+                    if (wrong != null && unexpected++ < 10)
                     {
-                        shadedDiffered++;
-
-                        // a changed height also changes the shade of the cell north-east of it
-                        if (!met[at] && !(shaded && met[sw]) && unexpected++ < 10)
-                        {
-                            _output.WriteLine($"map {map} ({x},{y}): shaded pixel {old:X8} became {now:X8}");
-                        }
+                        _output.WriteLine($"map {map} ({x},{y}): {wrong}");
                     }
                 }
             }
 
-            _output.WriteLine($"map {map} {width}x{height}: {metCells} cells where hidden land met a static, {differed} differ in colour or height, " +
-                              $"{shadedDiffered} shaded pixels differ, {unexpected} unexpected");
+            _output.WriteLine($"map {map} {width}x{height}: {metCells} cells where hidden land met a static, {differed} pixels differ, {unexpected} unexpected");
             unexpected.Should().Be(0);
-        }
-
-        // WorldMapGump.LoadMap's shading pass, one pixel
-        private static uint OldShade(uint cc, sbyte z0, sbyte z1)
-        {
-            const float MAG_0 = 80f / 100f;
-            const float MAG_1 = 100f / 80f;
-
-            byte r = (byte)(cc & 0xFF);
-            byte g = (byte)((cc >> 8) & 0xFF);
-            byte b = (byte)((cc >> 16) & 0xFF);
-            byte a = (byte)((cc >> 24) & 0xFF);
-
-            if (z0 == z1 || cc == 0 || (r == 0 && g == 0 && b == 0))
-            {
-                return cc;
-            }
-
-            float mag = z0 < z1 ? MAG_0 : MAG_1;
-            r = (byte)Math.Min(0xFF, r * mag);
-            g = (byte)Math.Min(0xFF, g * mag);
-            b = (byte)Math.Min(0xFF, b * mag);
-
-            return (uint)(r | (g << 8) | (b << 16) | (a << 24));
         }
     }
 }

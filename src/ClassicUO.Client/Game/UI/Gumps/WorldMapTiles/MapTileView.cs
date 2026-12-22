@@ -75,7 +75,8 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
         }
 
         /// <summary>The screen position of the top-left corner of tile (x, y); (x + 1, y + 1) gives its bottom-right one.
-        /// It is the full tile's corner also where the facet ends inside the tile.</summary>
+        /// It is the full tile's corner also where the facet ends inside the tile. For the tests, which hold
+        /// <see cref="Place"/> to it.</summary>
         public static Vector2 Corner(in MapView view, int level, int x, int y)
         {
             Projection projection = new Projection(view);
