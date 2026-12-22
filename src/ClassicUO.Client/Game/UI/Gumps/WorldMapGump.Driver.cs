@@ -18,6 +18,9 @@ namespace ClassicUO.Game.UI.Gumps
         internal string DriverView => FormattableString.Invariant(
             $"tiles {(_tiles != null ? "on" : "off")}, facet {_map.Index}, {Width}x{Height}, zoom {Zoom}, flip {(_flipMap ? "on" : "off")}, center {_center.X},{_center.Y}");
 
+        /// <summary>The race the tiles are built for; the whole-facet image does not tell.</summary>
+        internal string DriverGargoyle => _tiles == null ? "unknown" : _tiles.Gargoyle ? "yes" : "no";
+
         internal void DriverResize(int width, int height)
         {
             // now and not in the next Update: the next draw shows it

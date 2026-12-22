@@ -268,7 +268,7 @@ namespace ClassicUO.Game
             const double mb = 1 << 20;
             MapDrawState state = gump.DriverState();
             string line = FormattableString.Invariant(
-                $"[ECS] driver: map wait {(late ? "TIMEOUT" : "done")}: first picture {Ms(_mapFirst)}, visible {Ms(_mapVisible)}, everything {Ms(_mapAll)}; tiles {state.Tiles}, textures {state.TextureBytes / mb:F1} MB, other map {state.OtherBytes / mb:F1} MB; {gump.DriverView}");
+                $"[ECS] driver: map wait {(late ? "TIMEOUT" : "done")}: first picture {Ms(_mapFirst)}, visible {Ms(_mapVisible)}, everything {Ms(_mapAll)}; tiles {state.Tiles}, textures {state.TextureBytes / mb:F1} MB, other map {state.OtherBytes / mb:F1} MB; built for a gargoyle: {gump.DriverGargoyle}; {gump.DriverView}");
 
             if (late)
             {
