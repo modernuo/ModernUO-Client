@@ -72,7 +72,7 @@ public sealed unsafe partial class UltimaBatcher2D
             if (!On) return;
             var device = batcher.GraphicsDevice;
             string expected = (_surface == null && !_recording) || _colorOnly ? "HueTechnique" : _recording ? "LandSurfaceTechnique" : "HueLandClipTechnique";
-            if (batcher._customEffect == null && !batcher._geoOn &&
+            if (!batcher._geoOn &&
                 batcher._basicUOEffect.CurrentTechnique.Name != expected && path != "instance")
                 Mismatch($"path={path} technique={batcher._basicUOEffect.CurrentTechnique.Name}/{expected}");
             if (!ReferenceEquals(device.Textures[0], texture) ||

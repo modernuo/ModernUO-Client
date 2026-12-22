@@ -315,6 +315,7 @@ namespace MUOC
             _moving = false;
             _drawnNetTs = _pendingNetTs;
             _pendingNetTs = 0;
+            if (LoopStats.On) LoopStats.NoteInputDraw();
             _changePending = _continuous;
             _continuous = false;
         }
@@ -332,6 +333,8 @@ namespace MUOC
 
                 _drawnNetTs = 0;
             }
+
+            if (LoopStats.On) LoopStats.NoteInputPresent(SDL_GetTicksNS());
         }
 
         // present-on-change: a non-blocking drain and dispatch outside Update, right after Present and before the wait (never

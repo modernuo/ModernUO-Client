@@ -258,7 +258,7 @@ namespace MUOC.Game.Scenes
             }
 
             EnsureOcclusionStates();
-            batcher.Begin(null, bm);
+            batcher.Begin(bm);
             batcher.SetStencil(_occWrite[_lkStencilRef]);
             batcher.SetBlendState(_noColorBlend);
 
@@ -331,7 +331,7 @@ namespace MUOC.Game.Scenes
         private void DrawBakedLights(UltimaBatcher2D batcher, ref Matrix matrix)
         {
             batcher.End();
-            batcher.Begin(null, Matrix.Identity);
+            batcher.Begin(Matrix.Identity);
             batcher.SetBlendState(_lkDrawBlend);
             Vector3 hue = Vector3.UnitZ;
 
@@ -341,7 +341,7 @@ namespace MUOC.Game.Scenes
             }
 
             batcher.End();
-            batcher.Begin(null, matrix);
+            batcher.Begin(matrix);
             BeginLightOcclusionBatch(batcher);
             batcher.SetBlendState(BlendState.Additive);
         }

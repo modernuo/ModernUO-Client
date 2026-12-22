@@ -151,7 +151,6 @@ public class LandInactivePathTests
     [InlineData("batch", "UltimaBatcher2D", "End")]
     [InlineData("batch", "UltimaBatcher2D", "AddSprite")]
     [InlineData("batch", "UltimaBatcher2D", "PushSprite")]
-    [InlineData("batch", "UltimaBatcher2D", "CopyBatchSprite")]
     [InlineData("batch", "UltimaBatcher2D", "DrawRange")]
     [InlineData("batch", "UltimaBatcher2D", "InternalDraw")]
     [InlineData("batch", "UltimaBatcher2D", "DrawDirectIndexed")]

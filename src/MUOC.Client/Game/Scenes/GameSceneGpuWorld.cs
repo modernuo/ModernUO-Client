@@ -494,7 +494,7 @@ namespace MUOC.Game.Scenes
 
             batcher.SetSampler(SamplerState.PointClamp);
             if (defer) batcher.BeginDeferredWorld(_worldOverlay);
-            batcher.Begin(null, matrix);
+            batcher.Begin(matrix);
             batcher.SetBrightlight(ProfileManager.CurrentProfile.TerrainShadowsLevel * 0.1f);
             batcher.SetCircleOfTransparencyRadius(0f);
             batcher.SetStencil(DepthStencilState.Default);

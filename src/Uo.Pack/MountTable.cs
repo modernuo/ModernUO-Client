@@ -2,7 +2,7 @@ namespace Uo.Pack;
 
 /// <summary>
 /// ClassicUO's <c>Mounts</c> table (mount item graphic -> mount body, rider y offset) and <c>Item.GetGraphicForAnimation</c>
-/// for a mount-layer item. One copy shared by the client (Mounts, AnimationRules), the PoC client (Uo.Client) and the
+/// for a mount-layer item. One copy shared by the client (Mounts, AnimationRules) and the
 /// converter, which needs the per-item offsets to compute a pack's rider shifts (<see cref="AnimBodyEntry.MountShift"/>).
 /// The offsets were set for the default (aos) art.
 /// </summary>

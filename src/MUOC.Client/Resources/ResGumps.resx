@@ -492,9 +492,6 @@
   <data name="AnimatedWaterEffect" xml:space="preserve">
     <value>Animated water effect</value>
   </data>
-  <data name="UseXBREffectBETA" xml:space="preserve">
-    <value>Use xBR effect [BETA]</value>
-  </data>
   <data name="HideChatGradient" xml:space="preserve">
     <value>Hide chat gradient</value>
   </data>
