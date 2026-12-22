@@ -615,7 +615,8 @@ namespace ClassicUO.Ecs
         /// <summary>Adds the component or overwrites it. Overwriting is not a structural change.</summary>
         public static void Set<T>(Record record, in T value) where T : struct, IRecordData => RecordStore.Set(record, in value);
 
-        /// <summary>Adds or overwrites three components.</summary>
+        /// <summary>Adds or overwrites three components, one after the other: inside a query loop, where a new component is
+        /// refused, those before it are written.</summary>
         public static void Set<T1, T2, T3>(Record record, in T1 a, in T2 b, in T3 c)
             where T1 : struct, IRecordData where T2 : struct, IRecordData where T3 : struct, IRecordData
         {

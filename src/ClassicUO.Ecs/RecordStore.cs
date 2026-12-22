@@ -458,12 +458,15 @@ namespace ClassicUO.Ecs.Own
             }
             else
             {
-                id = ++_lastId;
+                id = _lastId + 1;
 
                 if (id == _slots.Length)
                 {
                     GrowSlots();
                 }
+
+                // only now: a growth that runs out of memory leaves the store as it was
+                _lastId = id;
             }
 
             ref Slot slot = ref _slots[id];
@@ -675,13 +678,14 @@ namespace ClassicUO.Ecs.Own
         private void GrowSlots()
         {
             int capacity = _slots.Length * 2;
-            Array.Resize(ref _slots, capacity);
             Array.Resize(ref _groundAt, capacity);
             Worn.GrowSlots(capacity);
             Contained.GrowSlots(capacity);
 #if !CUO_OWN_RECORDS
             Array.Resize(ref DrawRows, capacity);
 #endif
+            // last: its length says that the others have grown
+            Array.Resize(ref _slots, capacity);
         }
 
         // ---- the mobile blocks
@@ -696,13 +700,14 @@ namespace ClassicUO.Ecs.Own
             if (_blocks == Mobiles.Length)
             {
                 int capacity = _blocks * 2;
-                Array.Resize(ref Mobiles, capacity);
                 Array.Resize(ref Clocks, capacity);
                 Array.Resize(ref Timers, capacity);
                 Array.Resize(ref StepQueues, capacity);
                 Array.Resize(ref Equipment, capacity);
                 Array.Resize(ref _dirty, capacity);
                 Array.Resize(ref _dirtyAt, capacity);
+                // last: its length says that the others have grown
+                Array.Resize(ref Mobiles, capacity);
             }
 
             slot.Block = _blocks++;

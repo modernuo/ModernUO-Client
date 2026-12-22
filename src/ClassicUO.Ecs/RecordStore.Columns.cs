@@ -130,6 +130,8 @@ namespace ClassicUO.Ecs.Own
 
     internal static class Columns
     {
+        /// <summary>The first byte of a T. Name the type at the call (<c>Bytes&lt;Hue&gt;(ref slot.Hue)</c>): then the compiler
+        /// refuses a field of another type.</summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static ref byte Bytes<T>(ref T value) => ref Unsafe.As<T, byte>(ref value);
     }
@@ -214,7 +216,7 @@ namespace ClassicUO.Ecs
         static ulong IStoredData.Bit => Bit.Serial;
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        static ref byte IStoredData.Locate(Own.RecordStore store, ref Slot slot, int id) => ref Columns.Bytes(ref slot.Serial);
+        static ref byte IStoredData.Locate(Own.RecordStore store, ref Slot slot, int id) => ref Columns.Bytes<Serial>(ref slot.Serial);
     }
 
     public partial struct Graphic : IStoredData
@@ -222,7 +224,7 @@ namespace ClassicUO.Ecs
         static ulong IStoredData.Bit => Bit.Graphic;
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        static ref byte IStoredData.Locate(Own.RecordStore store, ref Slot slot, int id) => ref Columns.Bytes(ref slot.Graphic);
+        static ref byte IStoredData.Locate(Own.RecordStore store, ref Slot slot, int id) => ref Columns.Bytes<Graphic>(ref slot.Graphic);
     }
 
     public partial struct Hue : IStoredData
@@ -230,7 +232,7 @@ namespace ClassicUO.Ecs
         static ulong IStoredData.Bit => Bit.Hue;
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        static ref byte IStoredData.Locate(Own.RecordStore store, ref Slot slot, int id) => ref Columns.Bytes(ref slot.Hue);
+        static ref byte IStoredData.Locate(Own.RecordStore store, ref Slot slot, int id) => ref Columns.Bytes<Hue>(ref slot.Hue);
     }
 
     public partial struct Position : IStoredData
@@ -238,7 +240,7 @@ namespace ClassicUO.Ecs
         static ulong IStoredData.Bit => Bit.Position;
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        static ref byte IStoredData.Locate(Own.RecordStore store, ref Slot slot, int id) => ref Columns.Bytes(ref slot.Position);
+        static ref byte IStoredData.Locate(Own.RecordStore store, ref Slot slot, int id) => ref Columns.Bytes<Position>(ref slot.Position);
     }
 
     public partial struct Facing : IStoredData
@@ -246,7 +248,7 @@ namespace ClassicUO.Ecs
         static ulong IStoredData.Bit => Bit.Facing;
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        static ref byte IStoredData.Locate(Own.RecordStore store, ref Slot slot, int id) => ref Columns.Bytes(ref slot.Facing);
+        static ref byte IStoredData.Locate(Own.RecordStore store, ref Slot slot, int id) => ref Columns.Bytes<Facing>(ref slot.Facing);
     }
 
     public partial struct Flags : IStoredData
@@ -254,7 +256,7 @@ namespace ClassicUO.Ecs
         static ulong IStoredData.Bit => Bit.Flags;
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        static ref byte IStoredData.Locate(Own.RecordStore store, ref Slot slot, int id) => ref Columns.Bytes(ref slot.Flags);
+        static ref byte IStoredData.Locate(Own.RecordStore store, ref Slot slot, int id) => ref Columns.Bytes<Flags>(ref slot.Flags);
     }
 
     public partial struct ItemData : IStoredData
@@ -262,7 +264,7 @@ namespace ClassicUO.Ecs
         static ulong IStoredData.Bit => Bit.ItemData;
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        static ref byte IStoredData.Locate(Own.RecordStore store, ref Slot slot, int id) => ref Columns.Bytes(ref slot.Item);
+        static ref byte IStoredData.Locate(Own.RecordStore store, ref Slot slot, int id) => ref Columns.Bytes<ItemData>(ref slot.Item);
     }
 
     public partial struct ItemDrawRow : IStoredData
@@ -272,10 +274,10 @@ namespace ClassicUO.Ecs
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         static ref byte IStoredData.Locate(Own.RecordStore store, ref Slot slot, int id) =>
 #if CUO_OWN_RECORDS
-            ref Columns.Bytes(ref slot.DrawRow);
+            ref Columns.Bytes<ItemDrawRow>(ref slot.DrawRow);
 #else
             // the friflo build keeps this type's packed 14 bytes, which cannot be a view of the slot
-            ref Columns.Bytes(ref store.DrawRows[id]);
+            ref Columns.Bytes<ItemDrawRow>(ref store.DrawRows[id]);
 #endif
     }
 
@@ -286,7 +288,7 @@ namespace ClassicUO.Ecs
         static ulong IStoredData.Bit => Bit.EquippedOn;
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        static ref byte IStoredData.Locate(Own.RecordStore store, ref Slot slot, int id) => ref Columns.Bytes(ref store.Worn.At(id));
+        static ref byte IStoredData.Locate(Own.RecordStore store, ref Slot slot, int id) => ref Columns.Bytes<EquippedOn>(ref store.Worn.At(id));
     }
 
     public partial struct ContainedIn : IStoredData
@@ -294,7 +296,7 @@ namespace ClassicUO.Ecs
         static ulong IStoredData.Bit => Bit.ContainedIn;
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        static ref byte IStoredData.Locate(Own.RecordStore store, ref Slot slot, int id) => ref Columns.Bytes(ref store.Contained.At(id));
+        static ref byte IStoredData.Locate(Own.RecordStore store, ref Slot slot, int id) => ref Columns.Bytes<ContainedIn>(ref store.Contained.At(id));
     }
 
     // ---- in sparse sets
@@ -304,7 +306,7 @@ namespace ClassicUO.Ecs
         static ulong IStoredData.Bit => Bit.EntityName;
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        static ref byte IStoredData.Locate(Own.RecordStore store, ref Slot slot, int id) => ref Columns.Bytes(ref store.Names.At(id));
+        static ref byte IStoredData.Locate(Own.RecordStore store, ref Slot slot, int id) => ref Columns.Bytes<EntityName>(ref store.Names.At(id));
 
         static void IStoredData.Attach(Own.RecordStore store, ref Slot slot, int id) => store.Names.Add(id, store.SlotCapacity);
 
@@ -316,7 +318,7 @@ namespace ClassicUO.Ecs
         static ulong IStoredData.Bit => Bit.Vitals;
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        static ref byte IStoredData.Locate(Own.RecordStore store, ref Slot slot, int id) => ref Columns.Bytes(ref store.Vitals.At(id));
+        static ref byte IStoredData.Locate(Own.RecordStore store, ref Slot slot, int id) => ref Columns.Bytes<Vitals>(ref store.Vitals.At(id));
 
         static void IStoredData.Attach(Own.RecordStore store, ref Slot slot, int id) => store.Vitals.Add(id, store.SlotCapacity);
 
@@ -328,7 +330,7 @@ namespace ClassicUO.Ecs
         static ulong IStoredData.Bit => Bit.ItemPrice;
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        static ref byte IStoredData.Locate(Own.RecordStore store, ref Slot slot, int id) => ref Columns.Bytes(ref store.Prices.At(id));
+        static ref byte IStoredData.Locate(Own.RecordStore store, ref Slot slot, int id) => ref Columns.Bytes<ItemPrice>(ref store.Prices.At(id));
 
         static void IStoredData.Attach(Own.RecordStore store, ref Slot slot, int id) => store.Prices.Add(id, store.SlotCapacity);
 
@@ -340,7 +342,7 @@ namespace ClassicUO.Ecs
         static ulong IStoredData.Bit => Bit.ItemTraits;
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        static ref byte IStoredData.Locate(Own.RecordStore store, ref Slot slot, int id) => ref Columns.Bytes(ref store.ItemTraits.At(id));
+        static ref byte IStoredData.Locate(Own.RecordStore store, ref Slot slot, int id) => ref Columns.Bytes<ItemTraits>(ref store.ItemTraits.At(id));
 
         static void IStoredData.Attach(Own.RecordStore store, ref Slot slot, int id) => store.ItemTraits.Add(id, store.SlotCapacity);
 
@@ -352,7 +354,7 @@ namespace ClassicUO.Ecs
         static ulong IStoredData.Bit => Bit.SpellbookContent;
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        static ref byte IStoredData.Locate(Own.RecordStore store, ref Slot slot, int id) => ref Columns.Bytes(ref store.Spellbooks.At(id));
+        static ref byte IStoredData.Locate(Own.RecordStore store, ref Slot slot, int id) => ref Columns.Bytes<SpellbookContent>(ref store.Spellbooks.At(id));
 
         static void IStoredData.Attach(Own.RecordStore store, ref Slot slot, int id) => store.Spellbooks.Add(id, store.SlotCapacity);
 
@@ -364,7 +366,7 @@ namespace ClassicUO.Ecs
         static ulong IStoredData.Bit => Bit.ItemOffset;
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        static ref byte IStoredData.Locate(Own.RecordStore store, ref Slot slot, int id) => ref Columns.Bytes(ref store.Offsets.At(id));
+        static ref byte IStoredData.Locate(Own.RecordStore store, ref Slot slot, int id) => ref Columns.Bytes<ItemOffset>(ref store.Offsets.At(id));
 
         static void IStoredData.Attach(Own.RecordStore store, ref Slot slot, int id) => store.Offsets.Add(id, store.SlotCapacity);
 
@@ -376,7 +378,7 @@ namespace ClassicUO.Ecs
         static ulong IStoredData.Bit => Bit.BoatSteps;
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        static ref byte IStoredData.Locate(Own.RecordStore store, ref Slot slot, int id) => ref Columns.Bytes(ref store.Boats.At(id));
+        static ref byte IStoredData.Locate(Own.RecordStore store, ref Slot slot, int id) => ref Columns.Bytes<BoatSteps>(ref store.Boats.At(id));
 
         static void IStoredData.Attach(Own.RecordStore store, ref Slot slot, int id) => store.Boats.Add(id, store.SlotCapacity);
 
@@ -388,7 +390,7 @@ namespace ClassicUO.Ecs
         static ulong IStoredData.Bit => Bit.ActiveItemEntry;
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        static ref byte IStoredData.Locate(Own.RecordStore store, ref Slot slot, int id) => ref Columns.Bytes(ref store.ActiveEntries.At(id));
+        static ref byte IStoredData.Locate(Own.RecordStore store, ref Slot slot, int id) => ref Columns.Bytes<ActiveItemEntry>(ref store.ActiveEntries.At(id));
 
         static void IStoredData.Attach(Own.RecordStore store, ref Slot slot, int id) => store.ActiveEntries.Add(id, store.SlotCapacity);
 
@@ -400,7 +402,7 @@ namespace ClassicUO.Ecs
         static ulong IStoredData.Bit => Bit.EffectState;
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        static ref byte IStoredData.Locate(Own.RecordStore store, ref Slot slot, int id) => ref Columns.Bytes(ref store.Effects.At(id));
+        static ref byte IStoredData.Locate(Own.RecordStore store, ref Slot slot, int id) => ref Columns.Bytes<EffectState>(ref store.Effects.At(id));
 
         static void IStoredData.Attach(Own.RecordStore store, ref Slot slot, int id) => store.Effects.Add(id, store.SlotCapacity);
 
@@ -414,7 +416,7 @@ namespace ClassicUO.Ecs
         static ulong IStoredData.Bit => Bit.AnimationState;
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        static ref byte IStoredData.Locate(Own.RecordStore store, ref Slot slot, int id) => ref Columns.Bytes(ref store.Mobiles[slot.Block].Animation);
+        static ref byte IStoredData.Locate(Own.RecordStore store, ref Slot slot, int id) => ref Columns.Bytes<AnimationState>(ref store.Mobiles[slot.Block].Animation);
 
         static void IStoredData.Attach(Own.RecordStore store, ref Slot slot, int id) => store.NeedBlock(ref slot, id);
     }
@@ -424,7 +426,7 @@ namespace ClassicUO.Ecs
         static ulong IStoredData.Bit => Bit.MobileInputs;
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        static ref byte IStoredData.Locate(Own.RecordStore store, ref Slot slot, int id) => ref Columns.Bytes(ref store.Mobiles[slot.Block].Inputs);
+        static ref byte IStoredData.Locate(Own.RecordStore store, ref Slot slot, int id) => ref Columns.Bytes<MobileInputs>(ref store.Mobiles[slot.Block].Inputs);
 
         static void IStoredData.Attach(Own.RecordStore store, ref Slot slot, int id) => store.NeedBlock(ref slot, id);
     }
@@ -434,7 +436,7 @@ namespace ClassicUO.Ecs
         static ulong IStoredData.Bit => Bit.MobileRenderState;
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        static ref byte IStoredData.Locate(Own.RecordStore store, ref Slot slot, int id) => ref Columns.Bytes(ref store.Mobiles[slot.Block].Render);
+        static ref byte IStoredData.Locate(Own.RecordStore store, ref Slot slot, int id) => ref Columns.Bytes<MobileRenderState>(ref store.Mobiles[slot.Block].Render);
 
         static void IStoredData.Attach(Own.RecordStore store, ref Slot slot, int id) => store.NeedBlock(ref slot, id);
     }
@@ -444,7 +446,7 @@ namespace ClassicUO.Ecs
         static ulong IStoredData.Bit => Bit.MobileTraits;
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        static ref byte IStoredData.Locate(Own.RecordStore store, ref Slot slot, int id) => ref Columns.Bytes(ref store.Mobiles[slot.Block].Traits);
+        static ref byte IStoredData.Locate(Own.RecordStore store, ref Slot slot, int id) => ref Columns.Bytes<MobileTraits>(ref store.Mobiles[slot.Block].Traits);
 
         static void IStoredData.Attach(Own.RecordStore store, ref Slot slot, int id) => store.NeedBlock(ref slot, id);
     }
@@ -454,7 +456,7 @@ namespace ClassicUO.Ecs
         static ulong IStoredData.Bit => Bit.MobileNotoriety;
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        static ref byte IStoredData.Locate(Own.RecordStore store, ref Slot slot, int id) => ref Columns.Bytes(ref store.Mobiles[slot.Block].Notoriety);
+        static ref byte IStoredData.Locate(Own.RecordStore store, ref Slot slot, int id) => ref Columns.Bytes<MobileNotoriety>(ref store.Mobiles[slot.Block].Notoriety);
 
         static void IStoredData.Attach(Own.RecordStore store, ref Slot slot, int id) => store.NeedBlock(ref slot, id);
     }
@@ -464,7 +466,7 @@ namespace ClassicUO.Ecs
         static ulong IStoredData.Bit => Bit.MobileClock;
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        static ref byte IStoredData.Locate(Own.RecordStore store, ref Slot slot, int id) => ref Columns.Bytes(ref store.Clocks[slot.Block].Clock);
+        static ref byte IStoredData.Locate(Own.RecordStore store, ref Slot slot, int id) => ref Columns.Bytes<MobileClock>(ref store.Clocks[slot.Block].Clock);
 
         static void IStoredData.Attach(Own.RecordStore store, ref Slot slot, int id) => store.NeedBlock(ref slot, id);
     }
@@ -474,7 +476,7 @@ namespace ClassicUO.Ecs
         static ulong IStoredData.Bit => Bit.AnimationTimer;
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        static ref byte IStoredData.Locate(Own.RecordStore store, ref Slot slot, int id) => ref Columns.Bytes(ref store.Timers[slot.Block]);
+        static ref byte IStoredData.Locate(Own.RecordStore store, ref Slot slot, int id) => ref Columns.Bytes<AnimationTimer>(ref store.Timers[slot.Block]);
 
         static void IStoredData.Attach(Own.RecordStore store, ref Slot slot, int id) => store.NeedBlock(ref slot, id);
     }
@@ -484,7 +486,7 @@ namespace ClassicUO.Ecs
         static ulong IStoredData.Bit => Bit.Steps;
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        static ref byte IStoredData.Locate(Own.RecordStore store, ref Slot slot, int id) => ref Columns.Bytes(ref store.StepQueues[slot.Block]);
+        static ref byte IStoredData.Locate(Own.RecordStore store, ref Slot slot, int id) => ref Columns.Bytes<Steps>(ref store.StepQueues[slot.Block]);
 
         static void IStoredData.Attach(Own.RecordStore store, ref Slot slot, int id) => store.NeedBlock(ref slot, id);
     }
@@ -494,7 +496,7 @@ namespace ClassicUO.Ecs
         static ulong IStoredData.Bit => Bit.EquipmentSlots;
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        static ref byte IStoredData.Locate(Own.RecordStore store, ref Slot slot, int id) => ref Columns.Bytes(ref store.Equipment[slot.Block]);
+        static ref byte IStoredData.Locate(Own.RecordStore store, ref Slot slot, int id) => ref Columns.Bytes<EquipmentSlots>(ref store.Equipment[slot.Block]);
 
         static void IStoredData.Attach(Own.RecordStore store, ref Slot slot, int id) => store.NeedBlock(ref slot, id);
     }
