@@ -217,8 +217,8 @@ namespace ClassicUO.Loop
                 return;
             }
 
-            // FNA's assembly maps "SDL3" to the bundled libSDL3.0.dylib (DllMap); SDL3-CS has no SDL_WaitEventTimeoutNS
-            if (!NativeLibrary.TryLoad("SDL3", typeof(SDL).Assembly, null, out nint sdl)
+            // by file name: TryLoad doesn't go through the import resolvers DllMap sets. SDL3-CS has no SDL_WaitEventTimeoutNS
+            if (!NativeLibrary.TryLoad(DllMap.FileName("SDL3", macOS: true), typeof(SDL).Assembly, null, out nint sdl)
                 || !NativeLibrary.TryGetExport(sdl, "SDL_WaitEventTimeoutNS", out nint wait))
             {
                 Log.Warn("event loop: SDL_WaitEventTimeoutNS not found; using the legacy loop");

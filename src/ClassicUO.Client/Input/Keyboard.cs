@@ -1,5 +1,6 @@
 ﻿// SPDX-License-Identifier: BSD-2-Clause
 
+using System;
 using SDL3;
 
 namespace ClassicUO.Input
@@ -15,6 +16,10 @@ namespace ClassicUO.Input
         public static bool Shift { get; private set; }
         public static bool Ctrl { get; private set; }
 
+
+        // macOS: Cmd is the shortcut key (Cmd+C, Cmd+V), so it counts as Ctrl
+        internal static bool IsCtrl(SDL.SDL_Keymod mod, bool macOS) =>
+            (mod & (macOS ? SDL.SDL_Keymod.SDL_KMOD_CTRL | SDL.SDL_Keymod.SDL_KMOD_GUI : SDL.SDL_Keymod.SDL_KMOD_CTRL)) != SDL.SDL_Keymod.SDL_KMOD_NONE;
 
         //public static bool IsKeyPressed(SDL.SDL_Keycode code)
         //{
@@ -40,7 +45,7 @@ namespace ClassicUO.Input
 
             Shift = (e.mod & SDL.SDL_Keymod.SDL_KMOD_SHIFT) != SDL.SDL_Keymod.SDL_KMOD_NONE;
             Alt = (e.mod & SDL.SDL_Keymod.SDL_KMOD_ALT) != SDL.SDL_Keymod.SDL_KMOD_NONE;
-            Ctrl = (e.mod & SDL.SDL_Keymod.SDL_KMOD_CTRL) != SDL.SDL_Keymod.SDL_KMOD_NONE;
+            Ctrl = IsCtrl(e.mod, OperatingSystem.IsMacOS());
 
             _code = SDL.SDL_Keycode.SDLK_UNKNOWN;
         }
@@ -57,7 +62,7 @@ namespace ClassicUO.Input
 
             Shift = (e.mod & SDL.SDL_Keymod.SDL_KMOD_SHIFT) != SDL.SDL_Keymod.SDL_KMOD_NONE;
             Alt = (e.mod & SDL.SDL_Keymod.SDL_KMOD_ALT) != SDL.SDL_Keymod.SDL_KMOD_NONE;
-            Ctrl = (e.mod & SDL.SDL_Keymod.SDL_KMOD_CTRL) != SDL.SDL_Keymod.SDL_KMOD_NONE;
+            Ctrl = IsCtrl(e.mod, OperatingSystem.IsMacOS());
 
             if ((SDL.SDL_Keycode)e.key != SDL.SDL_Keycode.SDLK_UNKNOWN)
             {

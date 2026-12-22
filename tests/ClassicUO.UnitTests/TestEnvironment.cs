@@ -22,6 +22,10 @@ namespace ClassicUO.UnitTests
             Friflo.Engine.ECS.EntityStore.GetEntitySchema();
         }
 
+        // Linux and macOS: the tests' P/Invokes find libSDL3, libFNA3D and libFAudio the way the client's do (no-op on Windows)
+        [ModuleInitializer]
+        internal static void MapNativeLibraries() => DllMap.Init();
+
         // The client gets a 1 ms system timer from SDL's native init; the test host does not, so on Windows every short
         // Thread.Sleep or timed wait rounds up to the 15.6 ms default tick and the timing-sensitive tests (DecodeBudgetTests,
         // FirstSightDecoderTests, ChunkLoadingTests) go flaky under load. The period lasts until the process exits.
