@@ -7,10 +7,10 @@ using ClassicUO.Utility.Logging;
 namespace ClassicUO.Loop
 {
     /// <summary>
-    /// CUO_MOTION_RATE_CHECK=1: motion_above_display_rate. At each present-on-change draw it runs the display-rate decision
+    /// CUO_MOTION_RATE_CHECK=1: present_rate_multiple. At each present-on-change draw it runs the display-rate decision
     /// (the display period from the same anchor) beside the one in force and counts the draws only the motion rate made
     /// (extra), the draws closer than half the period in force to the previous one (too_close: PresentAnchor never allows
-    /// it), and, with the switch off, any extra draw. A [motion-rate-check] line every 5 s gives the switch, present mode,
+    /// it), and, at 1, any extra draw. A [motion-rate-check] line every 5 s gives the multiple, present mode,
     /// refresh, draws/s, motion draws/s and the interval spread.
     /// </summary>
     internal static class MotionRateCheck
@@ -18,7 +18,7 @@ namespace ClassicUO.Loop
         public static readonly bool On = Environment.GetEnvironmentVariable("CUO_MOTION_RATE_CHECK") == "1";
 
         private static long _start, _last, _draws, _motion, _extra, _tooClose, _mismatches, _minGap = long.MaxValue, _maxGap;
-        private static bool _switch;
+        private static int _multiple;
         private static PresentModeKind _mode;
         private static double _hz;
 
@@ -28,12 +28,12 @@ namespace ClassicUO.Loop
         public static bool DisplayRateDue(long now, long anchor, long displayPeriod, long frequency)
             => anchor == 0 || (now - anchor) * 1000.0 / frequency >= displayPeriod * 1000.0 / frequency - LoopTiming.DrawSlackMs;
 
-        public static void Draw(long now, long anchor, long period, long displayPeriod, bool on, PresentModeKind mode, double hz)
+        public static void Draw(long now, long anchor, long period, long displayPeriod, int multiple, PresentModeKind mode, double hz)
         {
-            if (_start == 0 || on != _switch || mode != _mode || hz != _hz)
+            if (_start == 0 || multiple != _multiple || mode != _mode || hz != _hz)
             {
                 Reset(now);
-                _switch = on;
+                _multiple = multiple;
                 _mode = mode;
                 _hz = hz;
             }
@@ -50,10 +50,10 @@ namespace ClassicUO.Loop
             {
                 _extra++;
 
-                if (!on || !motion)
+                if (multiple == 1 || !motion)
                 {
                     _mismatches++;
-                    Log.Warn($"[motion-rate-check] draw the display-rate decision would skip: switch={on} motion={motion} since_anchor_ms={(now - anchor) * 1000.0 / Stopwatch.Frequency:F3} period_ms={period * 1000.0 / Stopwatch.Frequency:F3}");
+                    Log.Warn($"[motion-rate-check] draw the display-rate decision would skip: multiple={multiple} motion={motion} since_anchor_ms={(now - anchor) * 1000.0 / Stopwatch.Frequency:F3} period_ms={period * 1000.0 / Stopwatch.Frequency:F3}");
                 }
             }
 
@@ -77,7 +77,7 @@ namespace ClassicUO.Loop
                 double sec = (now - _start) / (double)Stopwatch.Frequency;
                 double f = 1000.0 / Stopwatch.Frequency;
                 Log.Info(FormattableString.Invariant(
-                    $"[motion-rate-check] switch={_switch} present={_mode} refresh_hz={_hz:F3} sec={sec:F1} draws/s={_draws / sec:F1} motion_draws/s={_motion / sec:F1} extra={_extra} too_close={_tooClose} gap_ms min/max={(_minGap == long.MaxValue ? 0 : _minGap * f):F2}/{_maxGap * f:F2} mismatches={_mismatches}"));
+                    $"[motion-rate-check] multiple={_multiple} present={_mode} refresh_hz={_hz:F3} sec={sec:F1} draws/s={_draws / sec:F1} motion_draws/s={_motion / sec:F1} extra={_extra} too_close={_tooClose} gap_ms min/max={(_minGap == long.MaxValue ? 0 : _minGap * f):F2}/{_maxGap * f:F2} mismatches={_mismatches}"));
                 long mismatches = _mismatches;
                 Reset(now);
                 _mismatches = mismatches;

@@ -56,7 +56,7 @@ internal static class ReplaySettingClassifications
             ["throttle_update_when_inactive"] = new(nameof(Settings.ThrottleUpdateWhenInactive), true, "GameController.cs:976: Changes update sleep and simulation time cadence."),
             ["present_at_display_rate"] = new(nameof(Settings.PresentAtDisplayRate), true, "GameControllerPresentCap.cs:100: Changes draw deadlines and time sampled by frame preparation."),
             ["vsync_present_on_change"] = new(nameof(Settings.VsyncPresentOnChange), true, "GameControllerPresentCap.cs:102: Changes event-loop presentation deadlines and frame cadence."),
-            ["motion_above_display_rate"] = new(nameof(Settings.MotionAboveDisplayRate), true, "GameControllerPresentCap.cs:171: Changes motion draw deadlines and animation/time sampling."),
+            ["present_rate_multiple"] = new(nameof(Settings.PresentRateMultiple), true, "GameControllerPresentCap.cs:171: Changes motion draw deadlines and animation/time sampling."),
             ["vsync_mailbox"] = new(nameof(Settings.VsyncMailbox), true, "GameControllerPresentCap.cs:72: Changes blocking/presentation cadence and loop scheduling."),
             ["event_loop_max_wait_ms"] = new(nameof(Settings.EventLoopMaxWaitMs), true, "GameController.cs:251: Changes maximum update wait and input/time cadence."),
             ["event_loop_idle_wait"] = new(nameof(Settings.EventLoopIdleWait), true, "GameController.cs:253: Changes update wake scheduling and time sampling."),

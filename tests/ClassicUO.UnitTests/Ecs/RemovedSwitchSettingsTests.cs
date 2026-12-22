@@ -67,7 +67,9 @@ namespace ClassicUO.UnitTests.Ecs
             "mobile_frame_cache_128",
             // removed 2026-12-20: never read (fixed_time_step), measured and kept off (page_reserve_topup, prog1201 C9)
             "fixed_time_step",
-            "page_reserve_topup"
+            "page_reserve_topup",
+            // replaced by present_rate_multiple (2026-12-21)
+            "motion_above_display_rate"
         };
 
         [Fact]
