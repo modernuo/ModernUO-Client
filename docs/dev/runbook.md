@@ -577,6 +577,7 @@ Go-to and teleport entries need an account with staff access on the shard.
 | `map zoom <z>` | One of 0.125, 0.25, 0.5, 0.75, 1, 1.5, 2, 4, 6, 8 |
 | `map center <x> <y>` | Centres on a cell, in free view |
 | `map flip on\|off` | The 45-degree turn |
+| `map style plate\|outline\|both\|classic` | How names, health bars and markers are drawn (the menu's Name style; `both` is plate and outline) |
 | `map facet <n>` | Shows another facet, in free view |
 | `map drag <dx> <dy> <frames>` | Moves the centre by that many cells, evenly over that many drawn frames, in whole screen pixels as a mouse drag does (at zoom 0.125 a pixel is 8 cells) |
 | `map wait [seconds]` | Goes on when every wanted tile is built and uploaded (switch off: when the facet's image is), or after the timeout (60 s) |
@@ -587,7 +588,7 @@ Go-to and teleport entries need an account with staff access on the shard.
 - `tiles`: tiles with a texture. `textures`: their memory, or the image's. `other map`: kept averages, edge heights and pixel buffers, the averaged land textures and the chunks their page reader keeps (up to 4 MB, given back when the map closes or changes facet); the map loader's own caches and the free buffers in the pools are not counted.
 - `built for a gargoyle`: `yes` or `no`, the race the tiles were built for; `unknown` for the whole-facet image.
 
-A wrong command ends the script with an error. A missing facet or a closed map is logged as an error and the script goes on. As with changes made by hand, the size, zoom, turn and free view are kept in the profile. `shot <name>` needs `CUO_BENCH_SHOTS=<dir>`; the map is in `<name>_gpu_ui.png`.
+A wrong command ends the script with an error. A missing facet or a closed map is logged as an error and the script goes on. As with changes made by hand, the size, zoom, turn, name style and free view are kept in the profile. `shot <name>` needs `CUO_BENCH_SHOTS=<dir>`; the map is in `<name>_gpu_ui.png`.
 
 ```
 open worldmap
