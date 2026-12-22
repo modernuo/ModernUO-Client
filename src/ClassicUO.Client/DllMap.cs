@@ -40,6 +40,16 @@ namespace ClassicUO
             Map(typeof(sdl3core::SDL3.SDL).Assembly);
         }
 
+        /// <summary>
+        /// Loads a library for function pointers. NativeLibrary.Load by itself does not go through the resolvers set here.
+        /// </summary>
+        internal static IntPtr Open(string library, Assembly assembly)
+        {
+            IntPtr handle = CUOEnviroment.IsUnix ? Load(library, assembly, null) : IntPtr.Zero;
+
+            return handle != IntPtr.Zero ? handle : NativeLibrary.Load(library, assembly, null);
+        }
+
         /// <summary>The bundled file of an imported library, or the name itself when it isn't one of ours.</summary>
         internal static string FileName(string library, bool macOS) => library switch
         {

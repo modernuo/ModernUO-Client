@@ -186,8 +186,8 @@ namespace ClassicUO.Game.UI.Gumps
         /// <summary>
         /// FNA3D's image reader (stb_image, the one Texture2D.FromStream uses), called directly: FNA's public
         /// Texture2D.TextureDataFromStreamEXT copies the pixels into a managed array, which for the facet image is a
-        /// ~118 MB large-object allocation left to the GC. The library is loaded through FNA's assembly so its DllMap
-        /// (FNA.dll.config on Linux and macOS) resolves the name, as it does for FNA's own calls.
+        /// ~118 MB large-object allocation left to the GC. Loaded with <see cref="DllMap.Open"/>: NativeLibrary.Load does
+        /// not apply FNA's name mapping, so the bare name finds no file on Linux and macOS.
         /// </summary>
         private static class Fna3d
         {
@@ -201,7 +201,7 @@ namespace ClassicUO.Game.UI.Gumps
 
             static Fna3d()
             {
-                IntPtr lib = NativeLibrary.Load("FNA3D", typeof(Texture2D).Assembly, null);
+                IntPtr lib = DllMap.Open("FNA3D", typeof(Texture2D).Assembly);
                 _load = (delegate* unmanaged[Cdecl]<
                     delegate* unmanaged[Cdecl]<IntPtr, IntPtr, int, int>,
                     delegate* unmanaged[Cdecl]<IntPtr, int, void>,
