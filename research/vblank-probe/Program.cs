@@ -29,6 +29,7 @@ unsafe class Program
 
     static void Main(string[] args)
     {
+        if (args.Length > 0 && args[0] == "shown") { Shown.Run(args.Length > 1 ? double.Parse(args[1]) : 10); return; }
         double seconds = args.Length > 0 ? double.Parse(args[0]) : 10;
         var iid = new Guid("770aae78-f26f-4dba-a829-253c83d1b387");
         Marshal.ThrowExceptionForHR(CreateDXGIFactory1(iid, out IntPtr factory));
