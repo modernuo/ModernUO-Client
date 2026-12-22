@@ -1,0 +1,62 @@
+name: macOS
+
+# Native Apple silicon client: build, tests, NativeAOT publish. Start it by hand from the Actions tab; the push trigger
+# is there because GitHub lists a manual workflow only once it is on the default branch or has run.
+on:
+  workflow_dispatch: {}
+  push:
+    branches: [macos-support]
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: 1
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: 1
+
+jobs:
+  osx-arm64:
+    runs-on: macos-15 # arm64 (the Intel image is macos-15-intel)
+    timeout-minutes: 90
+
+    steps:
+    - uses: actions/checkout@v5
+      with:
+        submodules: recursive
+        persist-credentials: false
+
+    - name: Setup dotnet
+      uses: actions/setup-dotnet@v5
+      with:
+        dotnet-version: 11.0.x
+
+    - name: Check tools
+      run: bash tools/macos/build.sh check
+
+    - name: Build cuo_mp3
+      run: bash tools/macos/build.sh natives
+
+    - name: Build (with and without dev tools)
+      run: bash tools/macos/build.sh build
+
+    # tests that need a UO install or a pack skip: neither is ever on a runner
+    - name: Test
+      run: bash tools/macos/build.sh test
+
+    # published even when a test failed, so the failure can be looked at on a Mac
+    - name: Publish (NativeAOT)
+      if: ${{ !cancelled() }}
+      run: bash tools/macos/build.sh publish verify
+
+    # an uploaded folder loses its executable bits, so the artifact holds a tar
+    - name: Pack
+      if: ${{ !cancelled() }}
+      run: tar -czf cuo-osx-arm64.tar.gz -C bin publish-osx-arm64
+
+    - uses: actions/upload-artifact@v4
+      if: ${{ !cancelled() }}
+      with:
+        name: cuo-osx-arm64
+        path: cuo-osx-arm64.tar.gz
+        if-no-files-found: error
+        retention-days: 7

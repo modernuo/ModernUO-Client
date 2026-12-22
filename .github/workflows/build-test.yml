@@ -42,6 +42,15 @@ jobs:
         dotnet-version: 11.0.x
         include-prerelease: false
 
+    # the MP3 decoder is committed for Windows only; the build fails (CUOMP3) without it
+    - name: Build cuo_mp3 (Linux)
+      if: runner.os == 'Linux'
+      run: bash src/native/cuo_mp3/build-linux.sh
+
+    - name: Build cuo_mp3 (macOS)
+      if: runner.os == 'macOS'
+      run: bash src/native/cuo_mp3/build-macos.sh
+
     - name: Restore
       run: dotnet restore
 
