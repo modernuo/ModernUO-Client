@@ -1,6 +1,7 @@
 ﻿using ClassicUO.Game.Managers;
 using ClassicUO.Game.Scenes;
 using ClassicUO.Game.UI.Controls;
+using ClassicUO.Graphics;
 using ClassicUO.Renderer;
 using ClassicUO.Resources;
 using ClassicUO.Utility;
@@ -324,9 +325,9 @@ namespace ClassicUO.Game.UI.Gumps
 
         internal class DrawTexture : Control
         {
-            public Texture2D Texture;
+            public GfxTexture Texture;
 
-            public DrawTexture(Texture2D texture)
+            public DrawTexture(GfxTexture texture)
             {
                 Texture = texture;
                 Width = Height = 15;
@@ -336,7 +337,7 @@ namespace ClassicUO.Game.UI.Gumps
             {
                 float layerDepth = layerDepthRef;
                 Vector3 hueVector = ShaderHueTranslator.GetHueVector(0);
-                renderLists.AddGumpNoAtlas(GumpCommand.SpriteStretched(Graphics.Fna.FnaBridge.Wrap(Texture), new Rectangle(x, y + 7, Width, Height), hueVector, layerDepth));
+                renderLists.AddGumpNoAtlas(GumpCommand.SpriteStretched(Texture, new Rectangle(x, y + 7, Width, Height), hueVector, layerDepth));
                 return true;
             }
         }

@@ -25,11 +25,7 @@ namespace ClassicUO.UnitTests.Graphics
             // the hue and light tables, bound once at startup
             ["ClassicUO.Client/Client.cs"] = 2,
             // draws of a target, until the targets change (task 5)
-            ["ClassicUO.Renderer/Batcher2D.Targets.cs"] = 2,
-            // the world map, until its textures change
-            ["ClassicUO.Client/Game/UI/Gumps/MarkersManagerGump.cs"] = 1,
-            ["ClassicUO.Client/Game/UI/Gumps/WorldMapGump.Draw.cs"] = 2,
-            ["ClassicUO.Client/Game/UI/Gumps/WorldMapGump.Tiles.cs"] = 1
+            ["ClassicUO.Renderer/Batcher2D.Targets.cs"] = 2
         };
 
         [Fact]

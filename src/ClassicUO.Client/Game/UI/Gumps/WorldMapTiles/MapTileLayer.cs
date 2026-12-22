@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 using System;
+using ClassicUO.Graphics;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 
@@ -219,7 +220,7 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
         /// <summary>Tiles wait for the next frame's uploads.</summary>
         public bool HasReady => _store.HasReady;
 
-        public bool TryGet(in MapTileKey key, out Texture2D texture) => _store.TryGet(key, out texture);
+        public bool TryGet(in MapTileKey key, out GfxTexture texture) => _store.TryGet(key, out texture);
 
 #if CUO_DEVTOOLS
         internal MapDrawState State() => _store.State();

@@ -4,6 +4,7 @@ using System;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading;
+using ClassicUO.Graphics;
 using ClassicUO.Graphics.Fna;
 using Microsoft.Xna.Framework.Graphics;
 
@@ -11,8 +12,8 @@ namespace ClassicUO.Game.UI.Gumps
 {
     /// <summary>
     /// A world map image in native memory owned by this object and freed by <see cref="Dispose"/>, rows top to bottom:
-    /// RGBA8 (<see cref="SurfaceFormat.Color"/>, R first) decoded by stb_image (<see cref="DecodePng"/>) or adopted from
-    /// the build (<see cref="AdoptNativeMemory"/>), or 16-bit <see cref="SurfaceFormat.Bgra5551"/> made from either by
+    /// RGBA8 (<see cref="GfxFormat.Rgba8"/>, R first) decoded by stb_image (<see cref="DecodePng"/>) or adopted from
+    /// the build (<see cref="AdoptNativeMemory"/>), or 16-bit <see cref="GfxFormat.Bgra5551"/> made from either by
     /// <see cref="ConvertToBgra5551"/>. The load task makes it and the game thread uploads and disposes it
     /// (<see cref="WorldMapGump.MapImageHandover{T}"/>).
     /// </summary>
@@ -21,7 +22,7 @@ namespace ClassicUO.Game.UI.Gumps
         private IntPtr _pixels;
         private readonly bool _nativeMemory;
 
-        private WorldMapImage(int width, int height, IntPtr pixels, bool nativeMemory, SurfaceFormat format = SurfaceFormat.Color)
+        private WorldMapImage(int width, int height, IntPtr pixels, bool nativeMemory, GfxFormat format = GfxFormat.Rgba8)
         {
             Width = width;
             Height = height;
@@ -46,7 +47,7 @@ namespace ClassicUO.Game.UI.Gumps
         {
             using (source)
             {
-                if (source.Format != SurfaceFormat.Color)
+                if (source.Format != GfxFormat.Rgba8)
                 {
                     throw new InvalidOperationException($"not an RGBA8 image: {source.Format}");
                 }
@@ -58,7 +59,7 @@ namespace ClassicUO.Game.UI.Gumps
                 {
                     Rgba8ToBgra5551(source.Span, new Span<ushort>(dst, count));
 
-                    return new WorldMapImage(source.Width, source.Height, (IntPtr)dst, nativeMemory: true, SurfaceFormat.Bgra5551);
+                    return new WorldMapImage(source.Width, source.Height, (IntPtr)dst, nativeMemory: true, GfxFormat.Bgra5551);
                 }
                 catch
                 {
@@ -92,10 +93,10 @@ namespace ClassicUO.Game.UI.Gumps
             }
         }
 
-        /// <summary>RGBA8 (<see cref="SurfaceFormat.Color"/>) or <see cref="SurfaceFormat.Bgra5551"/>.</summary>
-        public SurfaceFormat Format { get; }
+        /// <summary>RGBA8 (<see cref="GfxFormat.Rgba8"/>) or <see cref="GfxFormat.Bgra5551"/>.</summary>
+        public GfxFormat Format { get; }
 
-        public int BytesPerPixel => Format == SurfaceFormat.Bgra5551 ? 2 : 4;
+        public int BytesPerPixel => Format == GfxFormat.Bgra5551 ? 2 : 4;
 
         /// <summary>
         /// Takes ownership of a <see cref="NativeMemory"/> buffer of width*height RGBA pixels (the freshly built map, which

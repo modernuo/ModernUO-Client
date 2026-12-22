@@ -313,7 +313,7 @@ namespace ClassicUO.Game.UI.Gumps
 
                     batcher.Draw
                     (
-                        Graphics.Fna.FnaBridge.Wrap(mapTexture),
+                        mapTexture,
                         destRect,
                         srcRect,
                         hueVector,
@@ -902,7 +902,7 @@ namespace ClassicUO.Game.UI.Gumps
             }
             else
             {
-                batcher.Draw(Graphics.Fna.FnaBridge.Wrap(marker.MarkerIcon), new Vector2(rot.X - (marker.MarkerIcon.Width >> 1), rot.Y - (marker.MarkerIcon.Height >> 1)), hueVector, layerDepth);
+                batcher.Draw(marker.MarkerIcon, new Vector2(rot.X - (marker.MarkerIcon.Width >> 1), rot.Y - (marker.MarkerIcon.Height >> 1)), hueVector, layerDepth);
 
                 if (!showMarkerName)
                 {

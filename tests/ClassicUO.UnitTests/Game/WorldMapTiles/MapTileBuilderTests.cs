@@ -9,6 +9,7 @@ using ClassicUO.Assets;
 using ClassicUO.Game.GameObjects;
 using ClassicUO.Game.UI.Gumps;
 using ClassicUO.Game.UI.Gumps.WorldMapTiles;
+using ClassicUO.Graphics;
 using ClassicUO.Renderer;
 using ClassicUO.UnitTests.Assets;
 using ClassicUO.Utility;
@@ -310,7 +311,7 @@ namespace ClassicUO.UnitTests.Game.WorldMapTiles
                 } while (store.UploadReady() != 0);
             }).Should().Contain("no buffer");
 
-            store.TryGet(coarse, out Texture2D texture).Should().BeTrue();
+            store.TryGet(coarse, out GfxTexture texture).Should().BeTrue();
             textures.FirstPixel[texture].Should().NotBe(0u, "the coarse tile has the region too");
         }
 
