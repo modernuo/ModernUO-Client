@@ -42,6 +42,9 @@ namespace ClassicUO.UnitTests.Ecs
             }.Select(component => slot.MakeGenericType(component));
         }
 
+        /// <summary>This build's store is the reference: it may write the files both builds are checked against.</summary>
+        public static bool IsReference => true;
+
         /// <summary>The next record created gets the id and the revision of <paramref name="stale"/>, whose record was the last one
         /// deleted: the library's revision has 16 bits, so it creates and deletes under the id (the store takes the last freed id
         /// first) until it wraps.</summary>

@@ -604,7 +604,7 @@ namespace ClassicUO.Game
                 WorldEcs.ClockScanned += Ecs.Clock.Scanned;
             }
 
-            // the due list follows archetype order, which equipment tags reshuffle; the legacy loop's order decides tile lists,
+            // the due list follows the record store's own order, which removals reshuffle; the legacy loop's order decides tile lists,
             // picking ties and which footstep wins, so the due mobiles run in Mobiles.Values order
             _dueObjects.Clear();
 

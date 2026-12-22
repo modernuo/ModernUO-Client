@@ -15,6 +15,9 @@ namespace ClassicUO.UnitTests.Ecs
 
         public static IEnumerable<Type> ReadSlots() => Array.Empty<Type>();
 
+        /// <summary>This build's store is the reference: it may write the files both builds are checked against.</summary>
+        public static bool IsReference => false;
+
         /// <summary>The next record created gets the id and the generation of <paramref name="stale"/>, whose record was the last one
         /// deleted. The store itself never gives a generation again (it retires the slot), so the generation is set back: what
         /// the callers do with a handle that is valid for another record stays covered.</summary>

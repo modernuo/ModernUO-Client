@@ -19,6 +19,7 @@ using ClassicUO.Replay;
 using ClassicUO.UnitTests.Network;
 using ClassicUO.UnitTests.Network.Packets;
 using ClassicUO.UnitTests.Replay;
+using Uo.Pack;
 using Uo.Replay;
 using Xunit;
 using GameEntity = ClassicUO.Game.GameObjects.Entity;
@@ -31,8 +32,8 @@ namespace ClassicUO.UnitTests.Ecs
     /// scene's hashes are chained into one, and <c>MirrorParity.txt</c> has the chain of each scene. The same file has to pass
     /// in the friflo build and in the own build.
     /// <para>
-    /// CUO_PARITY_REGEN=1 writes the file anew: after a change of the state on purpose, in one build; the other one must then
-    /// pass. To find a difference, run both builds with the same CUO_PARITY_DUMP=folder: each writes there what every step
+    /// CUO_PARITY_REGEN=1 writes the file anew, after a change of the state on purpose, and only in the library's build, which is
+    /// the reference; both builds must then pass without it. To find a difference, run both builds with the same CUO_PARITY_DUMP=folder: each writes there what every step
     /// changed, and the one that finds the other's dump fails with the first packet after which the states differ, the
     /// records and the components (as the bytes ReplayComponentCodec writes) of each side.
     /// </para>
@@ -45,23 +46,26 @@ namespace ClassicUO.UnitTests.Ecs
         [Fact]
         public void A_Difference_Names_The_Packet_The_Record_And_The_Component() => InItsOwnProcess(nameof(ProbeDifference));
 
-        // what other tests leave in the client's statics must not reach the state that is hashed
+        // what other tests leave in the client's statics must not reach the state that is hashed; and a chunk loads at its first
+        // use, not within a time budget
         private static void InItsOwnProcess(string probe) => ReplayCpuProbe.Run(typeof(MirrorParityTests), probe,
-            ("CUO_REPO_ROOT", WriteSiteScanner.FindRepoRoot()), ("CUO_PARITY_DUMP", DumpFolder is { } folder ? Path.GetFullPath(folder) : null));
+            ("CUO_CHUNK_SYNC", "1"), ("CUO_REPO_ROOT", WriteSiteScanner.FindRepoRoot()), ("CUO_PARITY_DUMP", DumpFolder is { } folder ? Path.GetFullPath(folder) : null));
 
         public static void ProbeParity()
         {
+            bool regenerate = Environment.GetEnvironmentVariable("CUO_PARITY_REGEN") == "1";
+            Assert.True(!regenerate || RecordLibrary.IsReference, "the library's build writes the file (CuoRecordStore=friflo); this build is checked against it");
             string path = Path.Combine(WriteSiteScanner.FindRepoRoot(), "tests", "ClassicUO.UnitTests", "Ecs", "MirrorParity.txt");
-            var unseen = new HashSet<string>(DataKind.All.Select(k => k.Type.Name).Concat(TagKind.All.Select(t => t.Type.Name)));
+            var coverage = new Coverage();
             var lines = new List<string>();
 
             foreach ((string name, Action<Session> play) in new (string, Action<Session>)[]
             {
                 ("login", s => Login(s, Session.PLAYER)), ("walk", Walk), ("containers", Containers), ("equipment", Equipment), ("death", Death),
-                ("map change", MapChange), ("relogin", Relogin), ("effects and boats", EffectsAndBoats), ("mixed traffic", MixedTraffic)
+                ("map change", MapChange), ("relogin", Relogin), ("picking up", PickingUp), ("drawn state", DrawnState), ("effects and boats", EffectsAndBoats), ("mixed traffic", MixedTraffic)
             })
             {
-                using var session = new Session(name, unseen);
+                using var session = new Session(name, coverage);
                 play(session);
                 lines.Add(session.Result());
             }
@@ -73,13 +77,12 @@ namespace ClassicUO.UnitTests.Ecs
                 Assert.True(difference == null, difference);
             }
 
-            Assert.True(unseen.Count == 0, "no scene has a record with " + string.Join(", ", unseen));
+            coverage.Check();
 
-            if (Environment.GetEnvironmentVariable("CUO_PARITY_REGEN") == "1")
+            if (regenerate)
             {
                 File.WriteAllLines(path, lines);
-
-                return;
+                Assert.Fail($"{path} is written: run again without CUO_PARITY_REGEN");
             }
 
             Assert.True(File.ReadAllLines(path).SequenceEqual(lines), $"the states are not those of {path}:{Environment.NewLine}" +
@@ -99,7 +102,7 @@ namespace ClassicUO.UnitTests.Ecs
             {
                 foreach (string side in new[] { Records.HandleTypeName, "other" })
                 {
-                    using var session = new Session("small", new HashSet<string>(), Path.Combine(folder, side));
+                    using var session = new Session("small", new Coverage(), Path.Combine(folder, side));
                     Login(session, Session.PLAYER);
                     session.Send(Item(ITEM, 0x0F00, X, Y, 0, 1, 0, 0));
                     session.Send(Item(ITEM, 0x0F00, X, Y, 0, 1, side == "other" ? 0x21 : 0x22, 0));
@@ -110,9 +113,9 @@ namespace ClassicUO.UnitTests.Ecs
                 Assert.Contains("0xF3", difference);
                 Assert.Contains($"0x{ITEM:X8}", difference);
                 Assert.DoesNotContain($"0x{ITEM + 1:X8}", difference);
-                Assert.Contains("Hue=2100", difference);
-                Assert.Contains("Hue=2200", difference);
-                Assert.DoesNotContain("Position=", difference);
+                // this build's side is 0x22 (its packet differs too, on the line of the step); the component's first byte
+                Assert.Contains("Hue[0] 22 <> 21", difference);
+                Assert.DoesNotContain("Position", difference);
 
                 File.Copy(Path.Combine(folder, "other", "small.txt"), Path.Combine(folder, Records.HandleTypeName, "small.txt"), true);
                 Assert.Null(FirstDifference(folder));
@@ -139,6 +142,8 @@ namespace ClassicUO.UnitTests.Ecs
                         continue;
                     }
 
+                    // what each side has now; a dump has only the changes
+                    Dictionary<string, string> state = new Dictionary<string, string>(), otherState = new Dictionary<string, string>();
                     using IEnumerator<List<string>> a = Steps(file).GetEnumerator(), b = Steps(counterpart).GetEnumerator();
 
                     while (true)
@@ -152,10 +157,13 @@ namespace ClassicUO.UnitTests.Ecs
 
                         List<string> here = more ? a.Current : new List<string> { "(ended)" }, there = moreThere ? b.Current : new List<string> { "(ended)" };
 
+                        Apply(state, here);
+                        Apply(otherState, there);
+
                         if (!here.SequenceEqual(there))
                         {
                             return $"{Path.GetFileNameWithoutExtension(file)}: the states differ after step {here[0]}{Environment.NewLine}" +
-                                string.Join(Environment.NewLine, Differences(here, there, Path.GetFileName(own), Path.GetFileName(other)).Take(20));
+                                string.Join(Environment.NewLine, Differences(here, there, state, otherState, Path.GetFileName(own), Path.GetFileName(other)).Take(20));
                         }
                     }
                 }
@@ -190,32 +198,60 @@ namespace ClassicUO.UnitTests.Ecs
             }
         }
 
-        private static IEnumerable<string> Differences(List<string> here, List<string> there, string own, string other)
+        private static void Apply(Dictionary<string, string> state, List<string> step)
+        {
+            foreach (string line in step.Skip(1))
+            {
+                state[line[..line.IndexOf(':')]] = line[(line.IndexOf(':') + 2)..];
+            }
+        }
+
+        private static IEnumerable<string> Differences(List<string> here, List<string> there, Dictionary<string, string> state, Dictionary<string, string> otherState, string own, string other)
         {
             if (here[0] != there[0])
             {
                 yield return $"  the step: {own} {here[0]} | {other} {there[0]}";
             }
 
-            Dictionary<string, string> a = here.Skip(1).ToDictionary(l => l[..l.IndexOf(':')], l => l[(l.IndexOf(':') + 1)..]);
-            Dictionary<string, string> b = there.Skip(1).ToDictionary(l => l[..l.IndexOf(':')], l => l[(l.IndexOf(':') + 1)..]);
-
-            foreach (string key in a.Keys.Union(b.Keys))
+            foreach (string key in here.Concat(there).Where(l => l[0] == ' ').Select(l => l[..l.IndexOf(':')]).Distinct())
             {
-                string x = a.GetValueOrDefault(key, " (not changed by this step)"), y = b.GetValueOrDefault(key, " (not changed by this step)");
+                string x = state.GetValueOrDefault(key, "(none)"), y = otherState.GetValueOrDefault(key, "(none)");
 
                 if (x != y)
                 {
-                    string[] xs = x.Split('|'), ys = y.Split('|');
-                    yield return $"{key}: {own}{string.Join("|", xs.Except(ys))} <> {other}{string.Join("|", ys.Except(xs))}";
+                    string[] xs = x.Split(" | "), ys = y.Split(" | ");
+                    string[] onlyHere = xs.Except(ys).ToArray(), onlyThere = ys.Except(xs).ToArray();
+                    IEnumerable<string> parts = onlyHere.Select(p => (Here: p, There: onlyThere.FirstOrDefault(q => q[..(q.IndexOf('=') + 1)] == p[..(p.IndexOf('=') + 1)] && q.Length == p.Length)))
+                        .Where(p => p.There != null).Select(p => Bytes(p.Here, p.There));
+                    string[] named = parts.ToArray();
+                    yield return $"{key}: {own} <> {other}: " + (named.Length == onlyHere.Length && named.Length == onlyThere.Length
+                        ? string.Join("; ", named)
+                        : string.Join(" | ", onlyHere) + " <> " + string.Join(" | ", onlyThere));
                 }
             }
         }
 
+        // the bytes that differ of two values as long as each other: name[offset] here <> there
+        private static string Bytes(string here, string there)
+        {
+            int start = here.IndexOf('=') + 1;
+            var parts = new List<string>();
+
+            for (int i = start; i < here.Length; i += 2)
+            {
+                if (string.CompareOrdinal(here, i, there, i, 2) != 0)
+                {
+                    parts.Add($"[{(i - start) / 2}] {here.Substring(i, 2)} <> {there.Substring(i, 2)}");
+                }
+            }
+
+            return here[..Math.Max(0, start - 1)] + string.Join(", ", parts.Take(8)) + (parts.Count > 8 ? $" and {parts.Count - 8} more bytes" : null);
+        }
+
         // ---- the scenes
 
-        private const uint MOB = 0x0000_0100, ITEM = 0x4000_0100, BAG = 0x4000_0010, CORPSE = 0x4000_0050;
-        private const ushort BAG_GRAPHIC = 0x0E75, SWORD = 0x13B9, SHIRT = 0x1517, BOOK = 0x0EFA, LIGHT = 0x0A28, BOAT = 0x4000;
+        private const uint DYING = 0x8000_0000, MOB = 0x0000_0100, ITEM = 0x4000_0100, BAG = 0x4000_0010, CORPSE = 0x4000_0050;
+        private const ushort BAG_GRAPHIC = 0x0E75, SWORD = 0x13B9, SHIRT = 0x1517, BOOK = 0x0EFA, LIGHT = 0x0A28, BOAT = 0x4000, LAMP = 0x0A22, MOUNT = 0x3EB4, CHAIR = 0x0B2C, HORSE = 0xC8;
         private const int X = 60, Y = 100;
 
         private static void Login(Session s, uint player)
@@ -234,6 +270,9 @@ namespace ClassicUO.UnitTests.Ecs
             s.Send(new PacketBuilder(0xBF, true).U16(0x26).U8(2));
             s.Frames(4);
             s.Send(new PacketBuilder(0x72, false).U8(0).U8(0).U8(0x32).U8(0));
+            Assert.Equal(player, s.World.Player.Serial);
+            Assert.Equal(3, s.Mirror.GetEquipment(player).Count);
+            Assert.Equal(80, s.World.Player.Hits);
         }
 
         // 5,000 items on the ground around the player, who then walks: the sweep takes the columns left behind, and new items,
@@ -282,7 +321,8 @@ namespace ClassicUO.UnitTests.Ecs
             }
 
             Assert.InRange(s.World.Ecs.Mirror.ItemCount, 4000, 6000);
-            Assert.True(s.World.Ecs.Mirror.TryGetEntity(ITEM, out _) == false, "the sweep took the first column");
+            Assert.False(s.Has(ITEM), "the sweep took the first column");
+            s.AssertItemsReused();
         }
 
         private static void Containers(Session s)
@@ -321,9 +361,14 @@ namespace ClassicUO.UnitTests.Ecs
             // the bag's items sent again, fewer and in another order; the bag itself moves, then goes with what is in it
             s.Send(Contents(inner, new uint[] { 8, 0, 16, 4 }.Select(i => (ITEM + i, (ushort)(0xF00 + i), 9))));
             s.Send(Contained(inner, BAG_GRAPHIC, 1, BAG));
+            // (moving it dropped them)
+            s.Send(Contents(inner, new uint[] { 8, 0, 16, 4 }.Select(i => (ITEM + i, (ushort)(0xF00 + i), 9))));
             s.Send(new PacketBuilder(0x1D, false).U32(ITEM + 16));
             s.Frames(2);
+            Assert.Equal(3, s.Mirror.GetContents(inner).Count);
             s.Send(new PacketBuilder(0x1D, false).U32(inner));
+            Assert.False(s.Has(inner));
+            Assert.Equal(0, s.Mirror.GetContents(inner).Count);
             s.Send(new PacketBuilder(0x24, false).U32(chest).U16(0x3C).U16(0));
             s.Frames(2);
 
@@ -331,6 +376,8 @@ namespace ClassicUO.UnitTests.Ecs
             s.Send(Contained(book, BOOK, 1, BAG));
             s.Send(new PacketBuilder(0xBF, true).U16(0x1B).U16(1).U32(book).U16(BOOK).U16(1).Bytes(0xFF, 1, 0, 0x80, 7, 0, 0, 0));
             s.Send(new PacketBuilder(0xBF, true).U16(0x1B).U16(1).U32(book).U16(BOOK).U16(1).Bytes(1, 1, 0, 0, 0, 0, 0, 0));
+
+            Assert.True(s.Mirror.TryGetEntity(book, out Record spells) && Records.Has<SpellbookContent>(spells));
 
             // a vendor's stock with prices; one that sorts it (0x2AF8) and one that does not
             for (uint v = 0; v < 2; v++)
@@ -346,6 +393,7 @@ namespace ClassicUO.UnitTests.Ecs
                 }
 
                 s.Send(prices);
+                Assert.True(s.Mirror.TryGetEntity(ITEM + 0x100 + v * 0x10, out Record sold) && Records.Has<ItemPrice>(sold));
             }
 
             s.Frames(3);
@@ -378,7 +426,10 @@ namespace ClassicUO.UnitTests.Ecs
                 s.Frames(1);
             }
 
+            Assert.True(s.Mirror.GetEquipment(MOB + 2).Count > 0);
             s.Send(new PacketBuilder(0x1D, false).U32(MOB + 2));
+            Assert.False(s.Has(MOB + 2));
+            Assert.Equal(0, s.Mirror.GetEquipment(MOB + 2).Count);
             s.Send(new PacketBuilder(0x78, true).U32(Session.PLAYER).U16(0x190).U16(X).U16(Y).U8(0).U8(3).U16(0).U8(0).U8(1).U32(0));
             s.Frames(3);
         }
@@ -401,6 +452,7 @@ namespace ClassicUO.UnitTests.Ecs
                 s.Send(MobileMove(mob, 0x190, X + (int)m, Y + 2, 4));
                 s.Frames(1);
                 s.Send(new PacketBuilder(0xAF, false).U32(mob).U32(corpse).U32(m % 2));
+                Assert.True(s.Has(mob | DYING) && !s.Has(mob), "the record moved to the dying serial");
                 s.Send(Item(corpse, 0x2006, X + (int)m, Y + 2, 0, 0x190, 0, 0));
                 s.Send(Contents(corpse, Outfit(m, 6).Select(o => (o.Item1, o.Item2, 1))));
 
@@ -418,9 +470,11 @@ namespace ClassicUO.UnitTests.Ecs
                 }
 
                 s.Frames(4, 90);
+                Assert.True(s.Has(mob | DYING), "the death lasts several frames");
             }
 
             s.Frames(30, 90);
+            Assert.DoesNotContain(s.Mirror.Serials, serial => serial > DYING && serial < DYING + 0x1000);
 
             for (uint m = 0; m < 4; m++)
             {
@@ -464,6 +518,7 @@ namespace ClassicUO.UnitTests.Ecs
             Surroundings(s, 0);
             s.Frames(2);
             s.Do("logout", w => w.Clear());
+            Assert.Equal(0, s.Mirror.Count);
             Login(s, Session.PLAYER + 1);
             Surroundings(s, 3);
             s.Frames(2);
@@ -487,6 +542,10 @@ namespace ClassicUO.UnitTests.Ecs
                 s.Send(Effect(type, 0, 0));
             }
 
+            // a hue and a blend mode; up a slope; an item dragged from one mobile to another
+            s.Send(new PacketBuilder(0xC0, false).U8(0).U32(MOB).U32(0).U16(0x36D4).U16(X).U16(Y).I8(0).U16(X + 5).U16(Y + 5).I8(20).U8(5).U8(10).U16(0).U8(0).U8(1).U32(0x44).U32(3));
+            s.Send(new PacketBuilder(0x23, false).U16(0x0F10).U8(0).U16(0).U16(1).U32(MOB).U16(X).U16(Y).I8(0).U32(MOB + 1).U16(X + 2).U16(Y).I8(5));
+            Assert.True(new RecordQueries(s.Mirror.Store).EffectCount >= 8);
             s.Send(new PacketBuilder(0x6E, false).U32(MOB).U16(9).U16(5).U16(1).U8(0).U8(0).U8(1));
             s.Frames(3, 60);
             s.Send(MobileMove(MOB + 1, 0x191, X + 3, Y, 2));
@@ -506,10 +565,11 @@ namespace ClassicUO.UnitTests.Ecs
                 for (uint b = 0; b < 2; b++)
                 {
                     int x = X + 5 + (int)b * 10 + step;
-                    s.Send(new PacketBuilder(0xF6, true).U32(CORPSE + b).U8(4).U8(2).U8(2).U16(x).U16(Y).U16(0).U16(2)
+                    s.Send(new PacketBuilder(0xF6, true).U32(CORPSE + b).U8(4).U8(2).U8(2).U16(x).U16(Y).U16(step * 3).U16(2)
                         .U32(ITEM + 10 + b).U16(x + 1).U16(Y).U16(1).U32(MOB + 1).U16(x + 1).U16(Y + 1).U16(1));
                 }
 
+                Assert.True(s.Mirror.TryGetEntity(CORPSE, out Record boat) && Records.Has<BoatSteps>(boat));
                 // GameScene.Update runs the boats, not World.Update
                 s.Do("boats", w => w.BoatMovingManager.Update());
                 s.Frames(1, 70);
@@ -534,6 +594,7 @@ namespace ClassicUO.UnitTests.Ecs
             uint Thing() => ITEM + (uint)random.Next(ITEMS);
             int Near() => random.Next(-8, 9);
             Layer Worn() => (Layer)random.Next(1, 0x1A);
+            int dying = 0, wornLeft = 0, contentsLeft = 0;
 
             for (int i = 0; i < 3000; i++)
             {
@@ -585,7 +646,11 @@ namespace ClassicUO.UnitTests.Ecs
                         break;
 
                     case 16:
-                        s.Send(new PacketBuilder(0x1D, false).U32(random.Next(4) switch { 0 => mob, 1 => Bag(), _ => thing }));
+                        uint gone = random.Next(4) switch { 0 => mob, 1 => Bag(), _ => thing };
+                        bool wore = s.Mirror.GetEquipment(gone).Count > 0, held = s.Mirror.GetContents(gone).Count > 0;
+                        s.Send(new PacketBuilder(0x1D, false).U32(gone));
+                        wornLeft += wore && !s.Has(gone) ? 1 : 0;
+                        contentsLeft += held && !s.Has(gone) ? 1 : 0;
 
                         break;
 
@@ -602,6 +667,7 @@ namespace ClassicUO.UnitTests.Ecs
                     case 19:
                         uint corpse = CORPSE + (uint)random.Next(4);
                         s.Send(new PacketBuilder(0xAF, false).U32(mob).U32(corpse).U32(0));
+                        dying += s.Has(mob | DYING) ? 1 : 0;
                         s.Send(Item(corpse, 0x2006, X + Near(), Y + Near(), 0, 0x190, 0, 0));
 
                         break;
@@ -627,6 +693,174 @@ namespace ClassicUO.UnitTests.Ecs
                         break;
                 }
             }
+
+            Assert.True(dying > 10 && wornLeft > 5 && contentsLeft > 5, $"{dying} deaths, {wornLeft} wearers and {contentsLeft} containers deleted with their items");
+            s.AssertItemsReused();
+        }
+
+        // the client lifts an item: it leaves the world at the next frame (World.ObjectToRemove), and the server places or
+        // refuses it
+        private static void PickingUp(Session s)
+        {
+            Login(s, Session.PLAYER);
+            uint chest = BAG + 0x20;
+            s.Send(Item(chest, BAG_GRAPHIC, X + 1, Y, 0, 1, 0, 0));
+            s.Send(Contents(chest, Enumerable.Range(0, 6).Select(i => (ITEM + (uint)i, (ushort)(0xF00 + i), 1))));
+            s.Send(Item(ITEM + 10, 0x0F20, X, Y + 1, 0, 1, 0x21, 0));
+
+            void Lift(uint serial)
+            {
+                s.Do($"pick up 0x{serial:X8}", w => Assert.True(GameActions.PickUp(w, serial, 0, 0, 1)));
+                Assert.Equal(serial, s.World.ObjectToRemove);
+                Assert.True(s.Has(serial));
+            }
+
+            void Removed(uint serial)
+            {
+                s.Frames(1);
+                Assert.False(s.Has(serial));
+                Assert.Equal(0u, s.World.ObjectToRemove);
+            }
+
+            // out of the chest into the backpack, from the ground onto the player
+            Lift(ITEM + 1);
+            Removed(ITEM + 1);
+            Assert.Equal(5, s.Mirror.GetContents(chest).Count);
+            s.Send(Contained(ITEM + 1, 0xF01, 1, BAG));
+            s.Send(new PacketBuilder(0x29, false));
+            Assert.True(s.Has(ITEM + 1));
+            Lift(ITEM + 10);
+            Removed(ITEM + 10);
+            s.Send(Equip(ITEM + 10, 0x0F20, Layer.Ring, Session.PLAYER, 0x21));
+            s.Send(new PacketBuilder(0x29, false));
+            // refused after the removal: from the hand, out of the chest
+            Lift(BAG + 2);
+            Removed(BAG + 2);
+            s.Send(new PacketBuilder(0x27, false).U8(5));
+            Assert.True(s.Has(BAG + 2));
+            Lift(ITEM + 2);
+            Removed(ITEM + 2);
+            s.Send(new PacketBuilder(0x27, false).U8(5));
+            // refused before it: the item never leaves
+            Lift(ITEM + 3);
+            s.Send(new PacketBuilder(0x27, false).U8(5));
+            s.Frames(1);
+            Assert.True(s.Has(ITEM + 3));
+            // the container itself goes with what is in it; and one the server deletes first
+            Lift(chest);
+            Removed(chest);
+            Assert.Equal(0, s.Mirror.GetContents(chest).Count);
+            s.Send(new PacketBuilder(0x29, false));
+            Lift(ITEM + 1);
+            s.Send(new PacketBuilder(0x1D, false).U32(ITEM + 1));
+            Removed(ITEM + 1);
+            s.Frames(2);
+        }
+
+        // what the draw path keeps in the records: equipment slots, the selected animation and the render state, for bodies of
+        // every kind, moving, riding, sitting, hidden, at war, dead
+        private static void DrawnState(Session s)
+        {
+            Login(s, Session.PLAYER);
+            uint worn = ITEM;
+            s.Do("learned step paces", _ => StepDrain.OverrideForTests = StepDrain.SlowOverrideForTests = true);
+            // an item that can be damaged, and a corpse that fell the other way
+            s.Send(Item(CORPSE + 1, 0x0F30, X, Y, 0, 1, 0, 0, type: 3));
+            s.Send(Item(CORPSE + 2, 0x2006, X + 1, Y, 0, 0x190, 0, 0, direction: 0x83));
+
+            (uint, ushort, Layer, int)[] Dressed(int seed, bool rides, bool lamp)
+            {
+                var all = new List<(uint, ushort, Layer, int)>();
+
+                foreach (Layer layer in Enum.GetValues<Layer>().Distinct().Where(l => l >= Layer.OneHanded && l <= Layer.Legs && l != Layer.Backpack))
+                {
+                    ushort graphic = lamp && layer == Layer.TwoHanded ? (seed % 4 == 1 ? LAMP : LIGHT) : (ushort)(0x1500 + ((int)layer + seed) % 16);
+                    all.Add((worn++, graphic, layer, ((int)layer + seed) % 3 * 0x21));
+                }
+
+                if (rides)
+                {
+                    all.Add((worn++, MOUNT, Layer.Mount, 0x44));
+                }
+
+                return all.ToArray();
+            }
+
+            s.Send(Item(CORPSE, CHAIR, X + 6, Y + 2, 0, 1, 0, 0));
+            (int Flags, int Body)[] kinds = { (0, 0x190), (0x02, 0x191), (0x80, 0x190), (0x40, 0x190), (0x04, 0x190), (0x01, 0x191), (0, 0x190), (0, 0x29A), (0x02, 0x29B), (0, HORSE), (0, 0x192) };
+
+            for (int m = 0; m < kinds.Length; m++)
+            {
+                s.Send(MobileWith(kinds[m].Flags, MOB + (uint)m, kinds[m].Body, X + m, Y + 2, Dressed(m, m % 4 == 0 && m != 8, m % 2 == 1)));
+            }
+
+            s.Frames(3, 60);
+            Assert.True(Slots(MOB).Count > 10 && Slots(MOB).Mounted);
+            Assert.True((Drawn(MOB).Flags & AnimStateFlags.MountDrawn) != 0 && Drawn(MOB).MountBody == HORSE);
+            Assert.True((Drawn(MOB + 6).Flags & AnimStateFlags.Sitting) != 0, "sits on the chair");
+
+            // they walk, one by one step or two in a frame, and turn
+            for (int step = 1; step <= 6; step++)
+            {
+                for (int m = 0; m < kinds.Length; m++)
+                {
+                    s.Send(MobileMove(MOB + (uint)m, kinds[m].Body, X + m + (m % 2 == 0 ? step : 0), Y + 2 + (m % 2 == 0 ? 0 : step), (m % 2 == 0 ? 2 : 4) | (m % 3 == 0 ? 0x80 : 0)));
+                }
+
+                s.Frames(step % 3 + 1, 70);
+            }
+
+            Assert.True((Drawn(MOB + 1).Flags & AnimStateFlags.Walking) != 0);
+
+            // a steady walk uphill, slower than the table: the pace is learned and the steps last as long
+            for (int step = 1; step <= 14; step++)
+            {
+                s.Send(new PacketBuilder(0x77, false).U32(MOB + 6).U16(0x190).U16(X + 12 - step).U16(Y + 2).I8(step * 2).U8(6).U16(0x83EA).U8(0).U8(1));
+                s.Frames(6, 90);
+
+                if (step == 5)
+                {
+                    // follows the walker, between the tiles too
+                    s.Send(Effect(3, MOB + 6, 0));
+                }
+            }
+
+            Assert.True(s.Mirror.TryGetEntity(MOB + 6, out Record walker) && Records.GetCold<Steps>(walker).Cadence.Count > 0);
+
+            // the server's animations, forward, backward and repeated; the mount and a glove go; one dies
+            for (uint m = 0; m < 4; m++)
+            {
+                s.Send(new PacketBuilder(0x6E, false).U32(MOB + m).U16(9 + (int)m).U16(5).U16(1 + (int)m).U8((int)m % 2).U8((int)m / 2).U8((int)m));
+            }
+
+            s.Frames(5, 90);
+            uint mount = Slots(MOB).MountItem;
+            s.Send(new PacketBuilder(0x1D, false).U32(mount));
+            s.Send(new PacketBuilder(0x1D, false).U32(Slots(MOB + 1).Slots[3].Item));
+            s.Send(new PacketBuilder(0xAF, false).U32(MOB + 3).U32(0).U32(0));
+            s.Frames(6, 90);
+            Assert.False(Slots(MOB).Mounted);
+            s.Send(MobileMove(MOB + 1, 0x192, X + 1, Y + 8, 4));
+            // one held at a frame
+            s.Send(new PacketBuilder(0xBF, true).U16(0x2B).U16((int)MOB + 5).U8(4).U8(2));
+            s.Frames(2);
+            // the visual facts of the bodies, which keep the selection by the original rules beside the drawn one; and the shared
+            // table of drawing orders is full and has none of them, so that an outfit keeps its order in the record
+            s.Do("render metadata", _ =>
+            {
+                Settings.GlobalSettings.RenderMetadata = true;
+                typeof(EquipDirOrders).GetField("_count", BindingFlags.Static | BindingFlags.NonPublic).SetValue(null, (int)ushort.MaxValue);
+                ((Dictionary<ulong, int>)typeof(EquipDirOrders).GetField("_byHash", BindingFlags.Static | BindingFlags.NonPublic).GetValue(null)).Clear();
+            });
+            s.Send(MobileWith(0, MOB + 7, 0x29A, X + 7, Y + 8, Dressed(1, false, false)));
+            s.Send(MobileWith(0, MOB + 6, 0x190, X + 8, Y + 8, Dressed(2, false, true)));
+            s.Frames(3);
+            Assert.True(Slots(MOB + 7).CanonicalCount > 0);
+            // idle long enough to fidget
+            s.Frames(12, 4000);
+
+            EquipmentSlots Slots(uint serial) => s.Mirror.TryGetEntity(serial, out Record e) ? Records.GetCold<EquipmentSlots>(e) : default;
+            AnimationState Drawn(uint serial) => s.Mirror.TryGetEntity(serial, out Record e) ? Records.GetCold<AnimationState>(e) : default;
         }
 
         // ---- the packets
@@ -650,9 +884,12 @@ namespace ClassicUO.UnitTests.Ecs
             return group;
         }
 
-        private static PacketBuilder Mobile(uint serial, int body, int x, int y, params (uint Serial, ushort Graphic, Layer Layer, int Hue)[] worn)
+        private static PacketBuilder Mobile(uint serial, int body, int x, int y, params (uint Serial, ushort Graphic, Layer Layer, int Hue)[] worn) =>
+            MobileWith(0, serial, body, x, y, worn);
+
+        private static PacketBuilder MobileWith(int flags, uint serial, int body, int x, int y, params (uint Serial, ushort Graphic, Layer Layer, int Hue)[] worn)
         {
-            var p = new PacketBuilder(0x78, true).U32(serial).U16(body).U16(x).U16(y).I8(0).U8(1).U16(0x83EA).U8(0).U8(1 + (int)(serial % 3));
+            var p = new PacketBuilder(0x78, true).U32(serial).U16(body).U16(x).U16(y).I8(0).U8(1).U16(0x83EA).U8(flags).U8(1 + (int)(serial % 3));
 
             foreach ((uint item, ushort graphic, Layer layer, int hue) in worn)
             {
@@ -699,7 +936,9 @@ namespace ClassicUO.UnitTests.Ecs
             public const uint PLAYER = 1;
 
             private readonly string _scene;
-            private readonly HashSet<string> _unseen;
+            private readonly Coverage _coverage;
+            private readonly HashSet<uint> _parents = new HashSet<uint>();
+            private readonly Dictionary<string, int> _covered = new Dictionary<string, int>();
             private readonly uint _ticks = Time.Ticks;
             private readonly float _delta = Time.Delta;
             private readonly int? _frameDelay = ClassicUO.Game.GameObjects.Mobile.FrameDelayOverride;
@@ -715,6 +954,7 @@ namespace ClassicUO.UnitTests.Ecs
             private byte[] _chain = Array.Empty<byte>();
             private ulong _sequence;
             private int _step;
+
             private uint _nextDelete;
             private readonly Action<World, WorldStage, bool> _runStage =
                 typeof(World).GetMethod("RunStage", BindingFlags.Instance | BindingFlags.NonPublic).CreateDelegate<Action<World, WorldStage, bool>>();
@@ -723,16 +963,42 @@ namespace ClassicUO.UnitTests.Ecs
 
             public bool LoginCompleted => _host.LoginCompleted;
 
-            public Session(string scene, HashSet<string> unseen, string dump = null)
+            public WorldMirror Mirror => World.Ecs.Mirror;
+
+            public bool Has(uint serial) => Mirror.TryGetEntity(serial, out _);
+
+            public void AssertItemsReused() => Assert.True(World.ItemPoolIfCreated?.Reused > 0, "the item pool handed no item out again");
+
+            public Session(string scene, Coverage coverage, string dump = null)
             {
                 _scene = scene;
-                _unseen = unseen;
+                _coverage = coverage;
                 Settings.GlobalSettings = new Settings();
                 _seam = new GameSeam(mapBlocks: 32, facets: 2);
                 StaticTiles[] statics = _seam.Game.UO.FileManager.TileData.StaticData;
                 ClassicUO.Game.Map.Chunk.StaticTileData = statics;
                 statics[LIGHT] = new StaticTiles((ulong)TileFlag.LightSource, 1, 0, 0, 0, 0, 0, 1, "light");
                 statics[BAG_GRAPHIC] = new StaticTiles((ulong)TileFlag.Container, 1, 0, 0, 0, 0, 0, 1, "bag");
+                statics[LAMP] = new StaticTiles((ulong)TileFlag.LightSource, 1, 0, 0, 599, 0, 0, 1, "lamp");
+                statics[MOUNT] = new StaticTiles(0, 1, 0, 0, HORSE, 0, 0, 1, "horse");
+                statics[SWORD] = new StaticTiles(0, 1, 0, 0, 598, 0, 0, 1, "sword");
+
+                for (int i = 0; i < 16; i++)
+                {
+                    statics[0x1500 + i] = new StaticTiles((ulong)(i % 3 == 0 ? TileFlag.PartialHue : 0), 1, 0, 0, (ushort)(500 + i), 0, 0, 1, "clothes");
+                }
+
+                PackAssets pack = _seam.Game.UO.FileManager.Pack;
+                var poses = new RenderPoses(new[] { 0x29A, 0x190 }.Select(body => new RenderPoseRecord((ushort)body, PoseKind.Live, null, null, null, 0, null,
+                    new(PoseVisualFields.VisualBodyKind, 0, VisualBodyKind: VisualBodyKind.Human))).ToArray(), RenderProfiles.Empty);
+                typeof(PackAssets).GetField("<RenderMetadata>k__BackingField", BindingFlags.Instance | BindingFlags.NonPublic)
+                    .SetValue(pack, new RenderMetadata(Array.Empty<RenderItemRecord>(), poses));
+                SetAnimations(_seam.Game.UO.FileManager.Animations);
+                // the frame counts from those tables, as with the Gpu renderer: the other one decodes and uploads the frames
+                ChairTable.Table[CHAIR] = new AnimationsLoader.SittingInfoData(CHAIR, 2, 4, 6, 0, 5, 6, false);
+                AnimFrameCount.OnOverride = true;
+                AnimFrameCount.GpuWorld = true;
+                coverage.TakeCreationValues();
                 Time.Ticks = 100_000;
                 Time.Delta = 0.05f;
                 ClassicUO.Game.GameObjects.Mobile.FrameDelayOverride = 16;
@@ -759,6 +1025,35 @@ namespace ClassicUO.UnitTests.Ecs
                 }
             }
 
+            private static void SetAnimations(AnimationsLoader loader)
+            {
+                var bodies = new AnimBodyEntry[0x1000];
+                var directions = new List<AnimDirEntry>();
+                int frames = 0;
+
+                for (int body = 0; body < bodies.Length; body++)
+                {
+                    bodies[body].AliasBody = bodies[body].CorpseBody = AnimConst.NoBody;
+                }
+
+                foreach (int body in new[] { 0x190, 0x191, 0x192, 0x29A, 0x29B, HORSE }.Concat(Enumerable.Range(500, 16)))
+                {
+                    bodies[body].Type = body == HORSE ? AnimType.Animal : body is 0x29A or 0x29B ? AnimType.Equipment : AnimType.Human;
+                    bodies[body].FirstDir = (uint)directions.Count;
+                    bodies[body].ActionCount = 80;
+
+                    for (int i = 0; i < 80 * AnimConst.Directions; i++)
+                    {
+                        // no two neighbours have the same count
+                        int count = 3 + i % 7;
+                        directions.Add(new AnimDirEntry { FirstFrame = (uint)frames, FrameCount = (ushort)count });
+                        frames += count;
+                    }
+                }
+
+                loader.SetTablesForTests(bodies, directions.ToArray(), new AnimFrameEntry[frames]);
+            }
+
             public void Send(PacketBuilder packet) => Send(packet.Build());
 
             public void Send(byte[] packet)
@@ -776,10 +1071,22 @@ namespace ClassicUO.UnitTests.Ecs
                 {
                     Time.Ticks += milliseconds;
                     Do("frame", Update);
+                    Do("draw", Draw);
                 }
             }
 
-            // World.Update without its first stage: that loads chunks and uploads their art, for which this client has no device
+            // what the renderer does to the records of the mobiles in view: the fade-in, then the sampling and selection
+            private static void Draw(World world)
+            {
+                foreach (Mobile mobile in world.Mobiles.Values)
+                {
+                    mobile.AlphaHue = (byte)Math.Min(0xFF, mobile.AlphaHue + 60);
+                    world.Ecs.Animation.Update(world, mobile);
+                }
+            }
+
+            // World.Update without its first stage: that prefetches art and animation frames into atlases, for which this client has
+            // no device
             private void Update(World world)
             {
                 bool delete = _nextDelete < Time.Ticks;
@@ -868,6 +1175,11 @@ namespace ClassicUO.UnitTests.Ecs
                 {
                     hash.AppendData(_bytes.Written);
 
+                    if (!Records.IsNull(record))
+                    {
+                        See(what, record);
+                    }
+
                     if (_steps != null)
                     {
                         Dump(what, Records.IsNull(record) ? null : () => Describe(record));
@@ -887,9 +1199,6 @@ namespace ClassicUO.UnitTests.Ecs
                 _bytes.Value(mirror.WornWrites);
                 Add("counts");
 
-                var parents = new List<uint>();
-                var known = new HashSet<uint>();
-
                 foreach (uint serial in mirror.Serials)
                 {
                     Assert.True(mirror.TryGetEntity(serial, out Record record));
@@ -899,11 +1208,10 @@ namespace ClassicUO.UnitTests.Ecs
                     _bytes.Value(handle != null && ReferenceEquals(handle, World.Get(serial)));
                     ReplayComponentCodec.Write(_bytes, record);
                     Add($"0x{serial:X8}", record);
-                    See(record);
 
-                    if (mirror.ParentOf(serial) is var parent && parent != WorldMirror.NO_CONTAINER && known.Add(parent))
+                    if (mirror.ParentOf(serial) is var parent && parent != WorldMirror.NO_CONTAINER)
                     {
-                        parents.Add(parent);
+                        _parents.Add(parent);
                     }
                 }
 
@@ -915,12 +1223,18 @@ namespace ClassicUO.UnitTests.Ecs
                     _bytes.Clear();
                 }
 
-                foreach (uint parent in parents)
+                // every record, and every serial that was a parent at any step before: a store that kept a child too long shows
+                foreach (uint parent in mirror.Serials.Concat(_parents.Where(p => !mirror.TryGetEntity(p, out _))))
                 {
-                    _bytes.Value(parent);
-                    Children(mirror.GetEquipment(parent));
-                    Children(mirror.GetContents(parent));
-                    Add($"children of 0x{parent:X8}");
+                    RecordSet equipment = mirror.GetEquipment(parent), contents = mirror.GetContents(parent);
+
+                    if (equipment.Count != 0 || contents.Count != 0)
+                    {
+                        _bytes.Value(parent);
+                        Children(equipment);
+                        Children(contents);
+                        Add($"children of 0x{parent:X8}");
+                    }
                 }
 
                 int effects = 0;
@@ -929,14 +1243,12 @@ namespace ClassicUO.UnitTests.Ecs
                 {
                     ReplayComponentCodec.Write(_bytes, effect.EcsEntity);
                     Add($"effect {effects++}", effect.EcsEntity);
-                    See(effect.EcsEntity);
                 }
 
                 foreach (Item item in World.ActiveItems)
                 {
                     ReplayComponentCodec.Write(_bytes, World.ActiveItemEntryOf(item));
                     Add($"active item 0x{item.Serial:X8}", World.ActiveItemEntryOf(item));
-                    See(World.ActiveItemEntryOf(item));
                 }
 
                 Queries(mirror);
@@ -1019,27 +1331,17 @@ namespace ClassicUO.UnitTests.Ecs
                 serials.Clear();
             }
 
-            private void See(Record record)
+            // only a record whose bytes changed can add to the coverage
+            private void See(string what, Record record)
             {
-                if (_unseen.Count == 0)
-                {
-                    return;
-                }
+                var hash = new HashCode();
+                hash.AddBytes(_bytes.Written);
+                int code = hash.ToHashCode();
 
-                foreach (DataKind kind in DataKind.All)
+                if (!_covered.TryGetValue(what, out int last) || last != code)
                 {
-                    if (_unseen.Contains(kind.Type.Name) && kind.ReadSeam(record) != null)
-                    {
-                        _unseen.Remove(kind.Type.Name);
-                    }
-                }
-
-                foreach (TagKind tag in TagKind.All)
-                {
-                    if (_unseen.Contains(tag.Type.Name) && tag.OnSeam(record))
-                    {
-                        _unseen.Remove(tag.Type.Name);
-                    }
+                    _covered[what] = code;
+                    _coverage.See(record);
                 }
             }
 
@@ -1053,12 +1355,115 @@ namespace ClassicUO.UnitTests.Ecs
                 }
                 finally
                 {
+                    ChairTable.Table.Remove(CHAIR);
+                    StepDrain.OverrideForTests = StepDrain.SlowOverrideForTests = null;
+                    AnimFrameCount.OnOverride = null;
+                    AnimFrameCount.GpuWorld = false;
                     ClassicUO.Game.Map.Chunk.StaticTileData = _statics;
                     _seam.Dispose();
                     Settings.GlobalSettings = _settings;
                     Time.Ticks = _ticks;
                     Time.Delta = _delta;
                     ClassicUO.Game.GameObjects.Mobile.FrameDelayOverride = _frameDelay;
+                }
+            }
+        }
+
+        /// <summary>Whether the scenes reach every tag and every field of every component: a field counts when some record had a
+        /// value in it that no record has at creation, so a store that lost or mixed it up changes the hash.</summary>
+        private sealed class Coverage
+        {
+            // fields no scene reaches, each with its reason
+            private static readonly Dictionary<string, string> NotReached = new Dictionary<string, string>
+            {
+                ["Steps.Head"] = "the client writes only 0: Mobile.RemoveFirstStep shifts the ring",
+                ["MobileInputs.WalkingDelay"] = "one of two constants, and both are 150",
+            };
+
+            private delegate bool Same(object a, object b);
+
+            private readonly List<(DataKind Kind, FieldInfo Field, Same Same)> _fields = new List<(DataKind, FieldInfo, Same)>();
+            private readonly HashSet<string> _tags = new HashSet<string>(TagKind.All.Select(t => t.Type.Name));
+            private Dictionary<Type, List<object>> _creation;
+
+            public Coverage()
+            {
+                foreach (DataKind kind in DataKind.All)
+                {
+                    foreach (FieldInfo field in kind.Type.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
+                    {
+                        Same same = field.FieldType.IsValueType
+                            ? typeof(Coverage).GetMethod(nameof(SameValue), BindingFlags.Static | BindingFlags.NonPublic).MakeGenericMethod(field.FieldType).CreateDelegate<Same>()
+                            : Equals;
+                        _fields.Add((kind, field, same));
+                    }
+                }
+            }
+
+            // inline arrays have no Equals: their bytes
+            private static bool SameValue<T>(object a, object b) where T : struct
+            {
+                if (System.Runtime.CompilerServices.RuntimeHelpers.IsReferenceOrContainsReferences<T>())
+                {
+                    return Equals(a, b);
+                }
+
+                T x = (T)a, y = (T)b;
+
+                return MemoryMarshal.CreateReadOnlySpan(ref System.Runtime.CompilerServices.Unsafe.As<T, byte>(ref x), System.Runtime.CompilerServices.Unsafe.SizeOf<T>())
+                    .SequenceEqual(MemoryMarshal.CreateReadOnlySpan(ref System.Runtime.CompilerServices.Unsafe.As<T, byte>(ref y), System.Runtime.CompilerServices.Unsafe.SizeOf<T>()));
+            }
+
+            /// <summary>Per component: what a mobile and an item without any packet have; all zeros when neither has it.</summary>
+            public void TakeCreationValues()
+            {
+                if (_creation != null)
+                {
+                    return;
+                }
+
+                var world = new World();
+                Mobile mobile = world.GetOrCreateMobile(0x7000);
+                world.Ecs.Sync(mobile);
+                Item item = world.GetOrCreateItem(0x4000_7000);
+                world.Ecs.Sync(item);
+                Assert.True(world.Ecs.Mirror.TryGetEntity(mobile.Serial, out Record m) & world.Ecs.Mirror.TryGetEntity(item.Serial, out Record i));
+                _creation = DataKind.All.ToDictionary(k => k.Type, k => new[] { k.SeamValue(m), k.SeamValue(i) }.Where(v => v != null).DefaultIfEmpty(Activator.CreateInstance(k.Type)).ToList());
+            }
+
+            public void See(Record record)
+            {
+                foreach (IGrouping<DataKind, (DataKind Kind, FieldInfo Field, Same Same)> component in _fields.GroupBy(f => f.Kind).ToArray())
+                {
+                    if (component.Key.SeamValue(record) is { } value)
+                    {
+                        List<object> creation = _creation[component.Key.Type];
+
+                        foreach ((DataKind kind, FieldInfo field, Same same) in component)
+                        {
+                            object now = field.GetValue(value);
+
+                            if (creation.All(c => !same(now, field.GetValue(c))))
+                            {
+                                _fields.RemoveAll(f => f.Field == field);
+                            }
+                        }
+                    }
+                }
+
+                _tags.RemoveWhere(t => TagKind.All.Single(k => k.Type.Name == t).OnSeam(record));
+            }
+
+            public void Check()
+            {
+                Assert.True(_tags.Count == 0, "no scene has a record with " + string.Join(", ", _tags));
+                string[] missing = _fields.Select(f => $"{f.Kind.Type.Name}.{f.Field.Name}").ToArray();
+                Assert.True(missing.ToHashSet().SetEquals(NotReached.Keys),
+                    "only creation values in: " + string.Join(", ", missing.Except(NotReached.Keys)) + "; reached, so take off the list: " + string.Join(", ", NotReached.Keys.Except(missing)));
+
+                foreach (DataKind kind in DataKind.All)
+                {
+                    Assert.True(_fields.Count(f => f.Kind == kind) < kind.Type.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic).Length, "nothing in " + kind.Type.Name);
                 }
             }
         }

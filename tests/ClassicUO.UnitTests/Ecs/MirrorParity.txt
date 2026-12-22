@@ -1,9 +1,11 @@
-login: 12 steps, ee586f17ac15275ce9663d5145891cd1
-walk: 733 steps, 5975e4b526901e0a7877a0454410c54a
-containers: 72 steps, f716099a59a2ef9f3f3c0290e2e4b152
-equipment: 78 steps, cfe2b990d5176bd5c55e4766e675e5ce
-death: 116 steps, 677e8b25a8e0da5f8dcedbc8d1cae2c6
-map change: 155 steps, 3b672888a1cd6979955cded702cac583
-relogin: 170 steps, eefaf90dcd8e0278baf0641bcae6c117
-effects and boats: 126 steps, f0f6f57a35a4e0b6f320ac50a9c74759
-mixed traffic: 3143 steps, 1b382c6f6ebe3feea2ae67c2e5aa8989
+login: 16 steps, 60b06b99d0a352399b8b6ce5e519ae19
+walk: 859 steps, 4ab37dc6673fd968bbe670b83e541558
+containers: 84 steps, 4c1a16d02491ec55c5aa8b777acdab6c
+equipment: 92 steps, 3fc784f7a2168e658f26ec299bd17918
+death: 174 steps, 26dfdf2612aaa21a5e60a3353a3f06c8
+map change: 169 steps, a2b8e0c7de551c8dd91c4dd77fe61509
+relogin: 188 steps, 33f9510652b0655c1a7235ca91af502e
+picking up: 53 steps, 2b7e89dbdc850d35d57ee612b4031d34
+drawn state: 378 steps, 84d76c2a8b0dc829cfaf9b25657d097e
+effects and boats: 157 steps, 16390891e12d261cdd517045d663060d
+mixed traffic: 3381 steps, e42cc42f1b60d6edf971843de337f4c7
