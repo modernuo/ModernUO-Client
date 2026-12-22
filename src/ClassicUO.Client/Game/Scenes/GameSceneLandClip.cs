@@ -114,7 +114,7 @@ namespace ClassicUO.Game.Scenes
 #if CUO_DEVTOOLS
                 UltimaBatcher2D.LandQueueCheck.Surface();
 #endif
-                batcher.Begin(null, Camera.ViewTransformMatrix);
+                batcher.Begin(Camera.ViewTransformMatrix);
                 batcher.SetStencil(DepthStencilState.Default);
                 batcher.SetBlendState(BlendState.Opaque);
                 batcher.SetLandClip(null, _offset.Y / 22f, recording: true);
@@ -135,7 +135,7 @@ namespace ClassicUO.Game.Scenes
 #if CUO_DEVTOOLS
                     UltimaBatcher2D.LandQueueCheck.Objects();
 #endif
-                    batcher.Begin(null, Camera.ViewTransformMatrix);
+                    batcher.Begin(Camera.ViewTransformMatrix);
                     batcher.SetLandClip(_landSurface, _offset.Y / 22f);
                 }
             }

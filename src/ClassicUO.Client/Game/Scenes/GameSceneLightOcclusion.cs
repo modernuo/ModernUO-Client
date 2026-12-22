@@ -369,7 +369,7 @@ namespace ClassicUO.Game.Scenes
                 // every reference used: clear the stencil and start over
                 batcher.End();
                 batcher.GraphicsDevice.Clear(ClearOptions.Stencil, Vector4.Zero, 0f, 0);
-                batcher.Begin(null, matrix);
+                batcher.Begin(matrix);
                 BeginLightOcclusionBatch(batcher);
                 _stencilRef = 1;
             }

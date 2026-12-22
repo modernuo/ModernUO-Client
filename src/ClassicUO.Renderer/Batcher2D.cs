@@ -22,8 +22,6 @@ namespace ClassicUO.Renderer
         private BlendState _blendState;
         private int _currentBufferPosition;
 
-        private Effect _customEffect;
-
         private readonly IndexBuffer _indexBuffer;
         private int _numSprites;
         private readonly RasterizerState _rasterizerState;
@@ -216,8 +214,7 @@ namespace ClassicUO.Renderer
         // The basic effect's parameters as last committed with Pass.Apply(). FNA3D keeps the committed values in
         // MojoShader's register file and pushes them again whenever it rebinds the pipeline (new render pass or
         // command buffer), so Apply() is only needed when a parameter changed or another effect was applied since.
-        // Other effects are applied outside Begin/End (SpriteBatch, plugins) or by a custom effect pass, so Begin()
-        // and custom-effect draws invalidate.
+        // Other effects are applied outside Begin/End (SpriteBatch), so Begin() invalidates.
         private bool _effectDirty = true;
         private int _appliedViewportW = -1, _appliedViewportH = -1;
         private Matrix _appliedTransform;
@@ -1042,28 +1039,16 @@ namespace ClassicUO.Renderer
 
         public void Begin()
         {
-            Begin(null, Matrix.Identity);
+            Begin(Matrix.Identity);
         }
 
-        public void Begin(Effect effect)
-        {
-            Begin(effect, Matrix.Identity);
-        }
-
-        public void Begin(Effect customEffect, Matrix transform_matrix)
+        public void Begin(Matrix transform_matrix)
         {
             EnsureNotStarted();
 
             if (_recordPass != null)
             {
-                if (customEffect != null)
-                {
-                    AbortRecording();
-                }
-                else
-                {
-                    _recBegun = true;
-                }
+                _recBegun = true;
             }
 
             _started = true;
@@ -1071,7 +1056,6 @@ namespace ClassicUO.Renderer
             TextureSwitches = 0;
             FlushesDone = 0;
 
-            _customEffect = customEffect;
             _transformMatrix = transform_matrix;
             _effectDirty = true;
 #if CUO_DEVTOOLS
@@ -1090,7 +1074,6 @@ namespace ClassicUO.Renderer
             }
 
             _started = false;
-            _customEffect = null;
         }
 
         internal static void ShadowGeometry(Vector2 position, Rectangle sourceRect, out float width, out float height, out float translatedY, out float topLeftX, out float topRightX)
@@ -1328,87 +1311,6 @@ namespace ClassicUO.Renderer
             return true;
         }
 
-        public void DrawBatch(PositionNormalTextureColor4[] vertices, Texture2D[] textures, sbyte[] zValues, int count, int offsetX, int offsetY, sbyte maxGroundZ)
-        {
-            if (count == 0)
-                return;
-
-            EnsureBatchCapacity(count);
-
-            for (int i = 0; i < count; i++)
-            {
-                if (zValues[i] > maxGroundZ)
-                    continue;
-
-                CopyBatchSprite(vertices, textures, i, offsetX, offsetY);
-            }
-        }
-
-        public void DrawBatch(PositionNormalTextureColor4[] vertices, Texture2D[] textures, bool[] visible, int count, int offsetX, int offsetY)
-        {
-            if (count == 0)
-                return;
-
-            EnsureBatchCapacity(count);
-
-            for (int i = 0; i < count; i++)
-            {
-                if (!visible[i])
-                    continue;
-
-                CopyBatchSprite(vertices, textures, i, offsetX, offsetY);
-            }
-        }
-
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private void EnsureBatchCapacity(int count)
-        {
-            EnsureQuadPath();
-
-            while (_numSprites + count >= _vertexInfo.Length)
-            {
-                int newMax = _vertexInfo.Length + MAX_SPRITES;
-                Array.Resize(ref _vertexInfo, newMax);
-                Array.Resize(ref _textureInfo, newMax);
-            }
-        }
-
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private void CopyBatchSprite(PositionNormalTextureColor4[] vertices, Texture2D[] textures, int i, int offsetX, int offsetY)
-        {
-            var tex = textures[i];
-            if (tex == null || tex.IsDisposed)
-                return;
-
-            ref var dst = ref _vertexInfo[_numSprites];
-            dst = vertices[i];
-
-            if (!_worldOffsetActive)
-            {
-                dst.Position0.X -= offsetX;
-                dst.Position0.Y -= offsetY;
-                dst.Position1.X -= offsetX;
-                dst.Position1.Y -= offsetY;
-                dst.Position2.X -= offsetX;
-                dst.Position2.Y -= offsetY;
-                dst.Position3.X -= offsetX;
-                dst.Position3.Y -= offsetY;
-            }
-
-            _textureInfo[_numSprites] = tex;
-            _numSprites++;
-#if CUO_DEVTOOLS
-            GeneratedSprites++;
-#endif
-        }
-
-        public void DirectDraw(Texture2D texture, int spriteStart, int spriteCount)
-        {
-            AbortRecordingIfActive();
-            if (_deferWorld) return;
-            InternalDraw(texture, spriteStart, spriteCount);
-        }
-
         public DynamicIndexBuffer GetDynamicIndexBuffer(int requiredIndices)
         {
             if (_dynamicIndexBuffer == null || _dynamicIndexBuffer.IndexCount < requiredIndices)
@@ -1435,23 +1337,10 @@ namespace ClassicUO.Renderer
             DevTexture(texture);
             ApplyEffect();
 
-            if (_customEffect != null)
-            {
-                foreach (EffectPass pass in _customEffect.CurrentTechnique.Passes)
-                {
-                    DevCustomPass(pass);
-                    DevDrawIndexed(0, numVertices, startIndex, primitiveCount);
-                }
-
-                _effectDirty = true;
-            }
-            else
-            {
 #if CUO_DEVTOOLS
-                LegacyFlushCheck.BeforeDraw(this, LegacyFlushCheck.Direct, null);
+            LegacyFlushCheck.BeforeDraw(this, LegacyFlushCheck.Direct, null);
 #endif
-                DevDrawIndexed(0, numVertices, startIndex, primitiveCount);
-            }
+            DevDrawIndexed(0, numVertices, startIndex, primitiveCount);
 
             if (CollectFrameStats)
             {
@@ -1674,23 +1563,10 @@ namespace ClassicUO.Renderer
             UsePage(texture);
             DevTexture(texture);
 
-            if (_customEffect != null)
-            {
-                foreach (EffectPass pass in _customEffect.CurrentTechnique.Passes)
-                {
-                    DevCustomPass(pass);
-                    DevDrawIndexed(baseSprite << 2, batchSize << 2, 0, batchSize << 1);
-                }
-
-                _effectDirty = true;
-            }
-            else
-            {
 #if CUO_DEVTOOLS
-                LegacyFlushCheck.BeforeDraw(this, LegacyFlushCheck.Quad, null);
+            LegacyFlushCheck.BeforeDraw(this, LegacyFlushCheck.Quad, null);
 #endif
-                DevDrawIndexed(baseSprite << 2, batchSize << 2, 0, batchSize << 1);
-            }
+            DevDrawIndexed(baseSprite << 2, batchSize << 2, 0, batchSize << 1);
         }
 
         public bool ClipBegin(int x, int y, int width, int height)
@@ -1923,8 +1799,5 @@ namespace ClassicUO.Renderer
     {
         [FileEmbed.FileEmbed("shaders/IsometricWorld.fxc")]
         public static partial ReadOnlySpan<byte> GetUOShader();
-
-        [FileEmbed.FileEmbed("shaders/xBR.fxc")]
-        public static partial ReadOnlySpan<byte> GetXBRShader();
     }
 }
