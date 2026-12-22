@@ -15,17 +15,17 @@ namespace ClassicUO.UnitTests.Game.Scenes
             System.Text.Json.JsonSerializer.Deserialize(json, SettingsJsonContext.RealDefault.Settings);
 
         [Fact]
-        public void SwitchDefaultsOff()
+        public void SwitchDefaultsOn()
         {
-            new Settings().LegacyInstancedSprites.Should().BeFalse();
-            LegacyInstancedSprites.Enabled.Should().BeFalse();
+            new Settings().LegacyInstancedSprites.Should().BeTrue();
+            LegacyInstancedSprites.Enabled.Should().BeTrue();
         }
 
         [Fact]
         public void OldSettingsFileWithoutKeyLoads()
         {
-            Parse("{}").LegacyInstancedSprites.Should().BeFalse();
-            Parse("{\"legacy_instanced_sprites\":true}").LegacyInstancedSprites.Should().BeTrue();
+            Parse("{}").LegacyInstancedSprites.Should().BeTrue();
+            Parse("{\"legacy_instanced_sprites\":false}").LegacyInstancedSprites.Should().BeFalse();
         }
 
         [Theory]
