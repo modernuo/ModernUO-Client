@@ -38,7 +38,7 @@ namespace ClassicUO.UnitTests.Ecs
     /// records and the components (as the bytes ReplayComponentCodec writes) of each side.
     /// </para>
     /// </summary>
-    public sealed class MirrorParityTests
+    public sealed partial class MirrorParityTests
     {
         [Fact]
         public void Every_Packet_Leaves_The_Same_World_In_Both_Stores() => InItsOwnProcess(nameof(ProbeParity));
@@ -250,9 +250,9 @@ namespace ClassicUO.UnitTests.Ecs
 
         // ---- the scenes
 
-        private const uint DYING = 0x8000_0000, MOB = 0x0000_0100, ITEM = 0x4000_0100, BAG = 0x4000_0010, CORPSE = 0x4000_0050;
-        private const ushort BAG_GRAPHIC = 0x0E75, SWORD = 0x13B9, SHIRT = 0x1517, BOOK = 0x0EFA, LIGHT = 0x0A28, BOAT = 0x4000, LAMP = 0x0A22, MOUNT = 0x3EB4, CHAIR = 0x0B2C, HORSE = 0xC8;
-        private const int X = 60, Y = 100;
+        internal const uint DYING = 0x8000_0000, MOB = 0x0000_0100, ITEM = 0x4000_0100, BAG = 0x4000_0010, CORPSE = 0x4000_0050;
+        internal const ushort BAG_GRAPHIC = 0x0E75, SWORD = 0x13B9, SHIRT = 0x1517, BOOK = 0x0EFA, LIGHT = 0x0A28, BOAT = 0x4000, LAMP = 0x0A22, MOUNT = 0x3EB4, CHAIR = 0x0B2C, HORSE = 0xC8;
+        internal const int X = 60, Y = 100;
 
         private static void Login(Session s, uint player)
         {
@@ -434,7 +434,7 @@ namespace ClassicUO.UnitTests.Ecs
             s.Frames(3);
         }
 
-        private static (uint, ushort, Layer, int)[] Outfit(uint mobile, int items) => Enumerable.Range(0, items)
+        internal static (uint, ushort, Layer, int)[] Outfit(uint mobile, int items) => Enumerable.Range(0, items)
             .Select(i => (ITEM + mobile * 0x10 + (uint)i, (ushort)(0x1500 + i), (Layer)(3 + i), i % 2 * (0x10 + (int)mobile))).ToArray();
 
         // a mobile dies: its record moves to serial | 0x80000000 with what it wears, a corpse takes the items, and the serial
@@ -850,7 +850,7 @@ namespace ClassicUO.UnitTests.Ecs
             s.Do("render metadata", _ =>
             {
                 Settings.GlobalSettings.RenderMetadata = true;
-                Session.SetDirectionOrders(ushort.MaxValue);
+                Assets.SetDirectionOrders(ushort.MaxValue);
             });
             s.Send(MobileWith(0, MOB + 7, 0x29A, X + 7, Y + 8, Dressed(1, false, false)));
             s.Send(MobileWith(0, MOB + 6, 0x190, X + 8, Y + 8, Dressed(2, false, true)));
@@ -863,15 +863,15 @@ namespace ClassicUO.UnitTests.Ecs
             AnimationState Drawn(uint serial) => s.Mirror.TryGetEntity(serial, out Record e) ? Records.GetCold<AnimationState>(e) : default;
         }
 
-        // ---- the packets
+        // ---- the packets (ReplayAcrossStoresTests sends them too)
 
-        private static PacketBuilder PlayerAt(uint player, int x, int y) =>
+        internal static PacketBuilder PlayerAt(uint player, int x, int y) =>
             new PacketBuilder(0x20, false).U32(player).U16(0x190).U8(0).U16(0).U8(0).U16(x).U16(y).U16(0).U8(2).I8(0);
 
-        private static byte[] Item(uint serial, ushort graphic, int x, int y, int z, int amount, int hue, int flags, int direction = 0, int type = 0) =>
+        internal static byte[] Item(uint serial, ushort graphic, int x, int y, int z, int amount, int hue, int flags, int direction = 0, int type = 0) =>
             new PacketBuilder(0xF3, false).U16(1).U8(type).U32(serial).U16(graphic).U8(0).U16(amount).U16(amount).U16(x).U16(y).I8(z).U8(direction).U16(hue).U8(flags).U16(0).Build();
 
-        private static PacketBuilder Group(IEnumerable<byte[]> items)
+        internal static PacketBuilder Group(IEnumerable<byte[]> items)
         {
             byte[][] all = items.ToArray();
             var group = new PacketBuilder(0xF7, true).U16(all.Length);
@@ -884,10 +884,10 @@ namespace ClassicUO.UnitTests.Ecs
             return group;
         }
 
-        private static PacketBuilder Mobile(uint serial, int body, int x, int y, params (uint Serial, ushort Graphic, Layer Layer, int Hue)[] worn) =>
+        internal static PacketBuilder Mobile(uint serial, int body, int x, int y, params (uint Serial, ushort Graphic, Layer Layer, int Hue)[] worn) =>
             MobileWith(0, serial, body, x, y, worn);
 
-        private static PacketBuilder MobileWith(int flags, uint serial, int body, int x, int y, params (uint Serial, ushort Graphic, Layer Layer, int Hue)[] worn)
+        internal static PacketBuilder MobileWith(int flags, uint serial, int body, int x, int y, params (uint Serial, ushort Graphic, Layer Layer, int Hue)[] worn)
         {
             var p = new PacketBuilder(0x78, true).U32(serial).U16(body).U16(x).U16(y).I8(0).U8(1).U16(0x83EA).U8(flags).U8(1 + (int)(serial % 3));
 
@@ -904,16 +904,16 @@ namespace ClassicUO.UnitTests.Ecs
             return p.U32(0);
         }
 
-        private static PacketBuilder MobileMove(uint serial, int body, int x, int y, int direction) =>
+        internal static PacketBuilder MobileMove(uint serial, int body, int x, int y, int direction) =>
             new PacketBuilder(0x77, false).U32(serial).U16(body).U16(x).U16(y).I8(0).U8(direction).U16(0x83EA).U8(0).U8(1);
 
-        private static PacketBuilder Equip(uint serial, int graphic, Layer layer, uint wearer, int hue) =>
+        internal static PacketBuilder Equip(uint serial, int graphic, Layer layer, uint wearer, int hue) =>
             new PacketBuilder(0x2E, false).U32(serial).U16(graphic).U8(0).U8((int)layer).U32(wearer).U16(hue);
 
-        private static PacketBuilder Contained(uint serial, int graphic, int amount, uint container) =>
+        internal static PacketBuilder Contained(uint serial, int graphic, int amount, uint container) =>
             new PacketBuilder(0x25, false).U32(serial).U16(graphic).U8(0).U16(amount).U16(12).U16(13).U8(0).U32(container).U16(2);
 
-        private static PacketBuilder Contents(uint container, IEnumerable<(uint Serial, ushort Graphic, int Amount)> items)
+        internal static PacketBuilder Contents(uint container, IEnumerable<(uint Serial, ushort Graphic, int Amount)> items)
         {
             var all = items.ToArray();
             var p = new PacketBuilder(0x3C, true).U16(all.Length);
@@ -926,53 +926,37 @@ namespace ClassicUO.UnitTests.Ecs
             return p;
         }
 
-        private static PacketBuilder Effect(int type, uint source, uint target) =>
+        internal static PacketBuilder Effect(int type, uint source, uint target) =>
             new PacketBuilder(0x70, false).U8(type).U32(source).U32(target).U16(0x36D4).U16(X).U16(Y).I8(0).U16(X + 5).U16(Y + 5).I8(0).U8(5).U8(10).U16(0).U8(0).U8(1);
 
         // ---- a client without a window, and its state
 
-        private sealed class Session : IDisposable
+        // what the renderer does to the records of the mobiles in view (here: of all): the fade-in, then the sampling and
+        // selection, then the mirror bit
+        internal static void DrawMobiles(World world)
         {
-            public const uint PLAYER = 1;
+            foreach (Mobile mobile in world.Mobiles.Values)
+            {
+                mobile.AlphaHue = (byte)Math.Min(0xFF, mobile.AlphaHue + 60);
+                world.Ecs.Animation.Update(world, mobile);
 
-            private readonly string _scene;
-            private readonly Coverage _coverage;
-            private readonly HashSet<uint> _parents = new HashSet<uint>();
-            private readonly Dictionary<string, int> _covered = new Dictionary<string, int>();
-            private readonly uint _ticks = Time.Ticks;
-            private readonly float _delta = Time.Delta;
-            private readonly int? _frameDelay = ClassicUO.Game.GameObjects.Mobile.FrameDelayOverride;
+                // both renderers keep the mirror bit in the object, and the next sample starts from it
+                if (world.Ecs.Mirror.TryGetEntity(mobile.Serial, out Record drawn))
+                {
+                    mobile.ViewFlipped = (Records.GetCold<AnimationState>(drawn).Flags & AnimStateFlags.Mirror) != 0;
+                }
+            }
+        }
+
+        /// <summary>What the client would read from a pack: tiles, animations, a chair, visual facts of two bodies.</summary>
+        internal sealed class Assets : IDisposable
+        {
             private readonly Settings _settings = Settings.GlobalSettings;
             private readonly StaticTiles[] _statics = ClassicUO.Game.Map.Chunk.StaticTileData;
             private readonly GameSeam _seam;
-            private readonly ReplayOfflineHost _host;
-            private readonly PacketsTable _lengths = new PacketsTable(PacketPipe.Version);
-            private readonly ReplayCanonicalBuffer _bytes = new ReplayCanonicalBuffer(1 << 16), _part = new ReplayCanonicalBuffer(1 << 16);
-            private readonly TextWriter _steps;
-            private readonly Dictionary<string, byte[]> _dumped = new Dictionary<string, byte[]>();
-            private readonly HashSet<string> _present = new HashSet<string>();
-            private byte[] _chain = Array.Empty<byte>();
-            private ulong _sequence;
-            private int _step;
 
-            private uint _nextDelete;
-            private readonly Action<World, WorldStage, bool> _runStage =
-                typeof(World).GetMethod("RunStage", BindingFlags.Instance | BindingFlags.NonPublic).CreateDelegate<Action<World, WorldStage, bool>>();
-
-            public World World { get; } = new World { WarmupDone = true };
-
-            public bool LoginCompleted => _host.LoginCompleted;
-
-            public WorldMirror Mirror => World.Ecs.Mirror;
-
-            public bool Has(uint serial) => Mirror.TryGetEntity(serial, out _);
-
-            public void AssertItemsReused() => Assert.True(World.ItemPoolIfCreated?.Reused > 0, "the item pool handed no item out again");
-
-            public Session(string scene, Coverage coverage, string dump = null)
+            public Assets()
             {
-                _scene = scene;
-                _coverage = coverage;
                 Settings.GlobalSettings = new Settings();
                 _seam = new GameSeam(mapBlocks: 32, facets: 2);
                 StaticTiles[] statics = _seam.Game.UO.FileManager.TileData.StaticData;
@@ -999,31 +983,6 @@ namespace ClassicUO.UnitTests.Ecs
                 AnimFrameCount.OnOverride = true;
                 AnimFrameCount.GpuWorld = true;
                 SetDirectionOrders(0);
-                Time.Delta = 0.05f;
-                coverage.TakeCreationValues();
-                Time.Ticks = 100_000;
-                ClassicUO.Game.GameObjects.Mobile.FrameDelayOverride = 16;
-
-                var definitions = new[] { new ReplayPacketDefinition(ReplayPacketDirection.Server, 0x1B, _lengths.GetPacketLength(0x1B)) };
-                ReplayHeader header = ReplayFormatTests.Header() with
-                {
-                    WireVersion = new(7, 0, 13, 0), PacketTable = definitions, PacketTableSha256 = ReplayHeader.ComputePacketTableSha256(definitions),
-                    Bootstrap = new(PLAYER, 0, 0, 0, 0, true)
-                };
-
-                // the host cuts the client off from the network, the sound, the gumps and the disk; the packets go past its
-                // policy, which is about what a recording may hold
-                _host = new ReplayOfflineHost(World, new Profile(), 1 << 18, 1 << 24);
-                _host.Begin(header);
-                _bytes.Actions = _part.Actions = new ReplayClientActions(_host, header);
-
-                dump ??= DumpFolder is { } folder ? Path.Combine(folder, Records.HandleTypeName) : null;
-
-                if (dump != null)
-                {
-                    Directory.CreateDirectory(dump);
-                    _steps = File.CreateText(Path.Combine(dump, scene + ".txt"));
-                }
             }
 
             /// <summary>The shared table of drawing orders without an entry, and how many it says it has: every scene starts with 0, so
@@ -1066,6 +1025,86 @@ namespace ClassicUO.UnitTests.Ecs
                 loader.SetTablesForTests(bodies, directions.ToArray(), new AnimFrameEntry[frames]);
             }
 
+            public void Dispose()
+            {
+                ChairTable.Table.Remove(CHAIR);
+                SetDirectionOrders(0);
+                AnimFrameCount.OnOverride = null;
+                AnimFrameCount.GpuWorld = false;
+                ClassicUO.Game.Map.Chunk.StaticTileData = _statics;
+                _seam.Dispose();
+                Settings.GlobalSettings = _settings;
+            }
+        }
+
+        private sealed class Session : IDisposable
+        {
+            public const uint PLAYER = 1;
+
+            private readonly string _scene;
+            private readonly Coverage _coverage;
+            private readonly HashSet<uint> _parents = new HashSet<uint>();
+            private readonly Dictionary<string, int> _covered = new Dictionary<string, int>();
+            private readonly uint _ticks = Time.Ticks;
+            private readonly float _delta = Time.Delta;
+            private readonly int? _frameDelay = ClassicUO.Game.GameObjects.Mobile.FrameDelayOverride;
+            private readonly Assets _assets;
+            private readonly ReplayOfflineHost _host;
+            private readonly PacketsTable _lengths = new PacketsTable(PacketPipe.Version);
+            private readonly ReplayCanonicalBuffer _bytes = new ReplayCanonicalBuffer(1 << 16), _part = new ReplayCanonicalBuffer(1 << 16);
+            private readonly TextWriter _steps;
+            private readonly Dictionary<string, byte[]> _dumped = new Dictionary<string, byte[]>();
+            private readonly HashSet<string> _present = new HashSet<string>();
+            private byte[] _chain = Array.Empty<byte>();
+            private ulong _sequence;
+            private int _step;
+
+            private uint _nextDelete;
+            private readonly Action<World, WorldStage, bool> _runStage =
+                typeof(World).GetMethod("RunStage", BindingFlags.Instance | BindingFlags.NonPublic).CreateDelegate<Action<World, WorldStage, bool>>();
+
+            public World World { get; } = new World { WarmupDone = true };
+
+            public bool LoginCompleted => _host.LoginCompleted;
+
+            public WorldMirror Mirror => World.Ecs.Mirror;
+
+            public bool Has(uint serial) => Mirror.TryGetEntity(serial, out _);
+
+            public void AssertItemsReused() => Assert.True(World.ItemPoolIfCreated?.Reused > 0, "the item pool handed no item out again");
+
+            public Session(string scene, Coverage coverage, string dump = null)
+            {
+                _scene = scene;
+                _coverage = coverage;
+                _assets = new Assets();
+                Time.Delta = 0.05f;
+                coverage.TakeCreationValues();
+                Time.Ticks = 100_000;
+                ClassicUO.Game.GameObjects.Mobile.FrameDelayOverride = 16;
+
+                var definitions = new[] { new ReplayPacketDefinition(ReplayPacketDirection.Server, 0x1B, _lengths.GetPacketLength(0x1B)) };
+                ReplayHeader header = ReplayFormatTests.Header() with
+                {
+                    WireVersion = new(7, 0, 13, 0), PacketTable = definitions, PacketTableSha256 = ReplayHeader.ComputePacketTableSha256(definitions),
+                    Bootstrap = new(PLAYER, 0, 0, 0, 0, true)
+                };
+
+                // the host cuts the client off from the network, the sound, the gumps and the disk; the packets go past its
+                // policy, which is about what a recording may hold
+                _host = new ReplayOfflineHost(World, new Profile(), 1 << 18, 1 << 24);
+                _host.Begin(header);
+                _bytes.Actions = _part.Actions = new ReplayClientActions(_host, header);
+
+                dump ??= DumpFolder is { } folder ? Path.Combine(folder, Records.HandleTypeName) : null;
+
+                if (dump != null)
+                {
+                    Directory.CreateDirectory(dump);
+                    _steps = File.CreateText(Path.Combine(dump, scene + ".txt"));
+                }
+            }
+
             public void Send(PacketBuilder packet) => Send(packet.Build());
 
             public void Send(byte[] packet)
@@ -1083,24 +1122,7 @@ namespace ClassicUO.UnitTests.Ecs
                 {
                     Time.Ticks += milliseconds;
                     Do("frame", Update);
-                    Do("draw", Draw);
-                }
-            }
-
-            // what the renderer does to the records of the mobiles in view (here: of all): the fade-in, then the sampling and
-            // selection, then the mirror bit
-            private static void Draw(World world)
-            {
-                foreach (Mobile mobile in world.Mobiles.Values)
-                {
-                    mobile.AlphaHue = (byte)Math.Min(0xFF, mobile.AlphaHue + 60);
-                    world.Ecs.Animation.Update(world, mobile);
-
-                    // both renderers keep the mirror bit in the object, and the next sample starts from it
-                    if (world.Ecs.Mirror.TryGetEntity(mobile.Serial, out Record drawn))
-                    {
-                        mobile.ViewFlipped = (Records.GetCold<AnimationState>(drawn).Flags & AnimStateFlags.Mirror) != 0;
-                    }
+                    Do("draw", DrawMobiles);
                 }
             }
 
@@ -1374,14 +1396,8 @@ namespace ClassicUO.UnitTests.Ecs
                 }
                 finally
                 {
-                    ChairTable.Table.Remove(CHAIR);
-                    SetDirectionOrders(0);
                     StepDrain.OverrideForTests = StepDrain.SlowOverrideForTests = null;
-                    AnimFrameCount.OnOverride = null;
-                    AnimFrameCount.GpuWorld = false;
-                    ClassicUO.Game.Map.Chunk.StaticTileData = _statics;
-                    _seam.Dispose();
-                    Settings.GlobalSettings = _settings;
+                    _assets.Dispose();
                     Time.Ticks = _ticks;
                     Time.Delta = _delta;
                     ClassicUO.Game.GameObjects.Mobile.FrameDelayOverride = _frameDelay;
