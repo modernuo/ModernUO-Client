@@ -16,7 +16,7 @@ namespace ClassicUO.UnitTests.Game.Scenes
     // IsMulti, ItemData, IsLocked) give, for every kind of item, after updates, and without a record. CUO_ITEM_PREP_CHECK
     // counts a disagreement.
     [Collection(nameof(ItemPrepTests))]
-    public sealed class ItemPrepTests : IDisposable
+    public sealed partial class ItemPrepTests : IDisposable
     {
         private const uint ITEM0 = 0x4000_0000;
 
@@ -169,26 +169,32 @@ namespace ClassicUO.UnitTests.Game.Scenes
             ItemPrep.Mismatches.Should().Be(0);
         }
 
+        // what the checker proves with every store: the fill used the values of this item, as it is now (that the row and the
+        // getters can disagree at all is the library's: FrifloTests/ItemPrepTests.Rows.cs)
         [Fact]
-        public void The_Checker_Counts_A_Row_That_Disagrees_With_The_Getters()
+        public void The_Checker_Counts_Used_Values_That_Are_Not_The_Items()
         {
             var world = new World();
             _tiles = Tiles();
             Item it = world.GetOrCreateItem(ITEM0);
             it.TestSetGraphic(0x0200);
             world.Ecs.Sync(it);
-            it.TryScalarEntity(out Record e).Should().BeTrue();
 
-            // a row the mirror did not write (the case the checker exists for)
-            Records.Get<ClassicUO.Ecs.ItemDrawRow>(e).Graphic = Item.CORPSE_GRAPHIC;
+            foreach (bool rows in new[] { false, true })
+            {
+                ItemPrep.ResetForTests();
+                ushort g = ItemPrep.Read(it, _tiles, rows, out bool locked);
+                ItemPrep.Compare(it, _tiles, g, locked);
+                ItemPrep.Mismatches.Should().Be(0);
+                ItemPrep.Compare(it, _tiles, g, !locked);
+                ItemPrep.Mismatches.Should().Be(1);
 
-            ushort g = ItemPrep.Read(it, _tiles, false, out bool locked);
-            ItemPrep.Compare(it, _tiles, g, locked);
-            ItemPrep.Mismatches.Should().Be(1, "the row read disagrees, the used (getter) read does not");
-
-            g = ItemPrep.Read(it, _tiles, true, out locked);
-            ItemPrep.Compare(it, _tiles, g, locked);
-            ItemPrep.Mismatches.Should().Be(3, "with the switch on both the used and the row read disagree");
+                // the item changed after the read
+                it.TestSetGraphic(Item.CORPSE_GRAPHIC);
+                ItemPrep.Compare(it, _tiles, g, locked);
+                ItemPrep.Mismatches.Should().Be(2);
+                it.TestSetGraphic(0x0200);
+            }
         }
 #endif
     }

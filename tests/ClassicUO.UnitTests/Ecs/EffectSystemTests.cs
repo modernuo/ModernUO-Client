@@ -850,23 +850,14 @@ namespace ClassicUO.UnitTests.Ecs
 
         private const uint OTHER = 0x0000_0400;
 
-        // Friflo's handle revision is 16 bits: deletes and creates the stale handle's id (the store reuses the last freed id
-        // first) until the next entity created there gets the stale handle's id and revision
-        private static void WrapTo(World w, Record stale)
+        // a mobile whose record is not the first one under its id: RecordLibrary.WrapTo needs an earlier generation to go back to
+        private static void AddReusedMobile(World w, uint serial, ushort x, ushort y)
         {
-            for (int k = 0; k < 70_000; k++)
-            {
-                Record t = Records.Create(w.Ecs.Mirror.Store);
-                bool last = Records.Id(t) == Records.Id(stale) && ((Records.Generation(t) + 1) & 0xFFFF) == (Records.Generation(stale) & 0xFFFF);
-                Records.Delete(t);
-
-                if (last)
-                {
-                    return;
-                }
-            }
-
-            throw new InvalidOperationException("the stale handle's id was not reused");
+            Record first = Records.Create(w.Ecs.Mirror.Store);
+            Records.Delete(first);
+            AddMobile(w, serial, x, y);
+            w.Ecs.Mirror.TryGetEntity(serial, out Record e).Should().BeTrue();
+            Records.Id(e).Should().Be(Records.Id(first));
         }
 
         // Codex audit (ecs-effects-own) P3: a record removed without a hook, its id then reused until the revision wraps, and a
@@ -882,7 +873,7 @@ namespace ClassicUO.UnitTests.Ecs
 
             foreach (World w in Worlds)
             {
-                AddMobile(w, TARGET, 1012, 1009);
+                AddReusedMobile(w, TARGET, 1012, 1009);
                 Create(w, GraphicEffectType.Moving, 0, TARGET, 0x36D4, 1001, 1001, 0, 0, speed: 1, duration: 0, explodes: true);
             }
 
@@ -892,7 +883,7 @@ namespace ClassicUO.UnitTests.Ecs
                 {
                     w.Ecs.Mirror.TryGetEntity(TARGET, out var stale).Should().BeTrue();
                     w.Ecs.Mirror.Remove(TARGET); // no hook sees it
-                    WrapTo(w, stale);
+                    RecordLibrary.WrapTo(w.Ecs.Mirror.Store, stale);
 
                     if (itemUnderTheSerial)
                     {
@@ -919,7 +910,7 @@ namespace ClassicUO.UnitTests.Ecs
 
             foreach (World w in Worlds)
             {
-                AddMobile(w, TARGET, 1012, 1009);
+                AddReusedMobile(w, TARGET, 1012, 1009);
                 Create(w, GraphicEffectType.Moving, 0, TARGET, 0x36D4, 1001, 1001, 0, 0, speed: 1, duration: 0, explodes: true);
             }
 
@@ -934,7 +925,7 @@ namespace ClassicUO.UnitTests.Ecs
                 }
                 else if (i == 4)
                 {
-                    WrapTo(w, stale[w]);
+                    RecordLibrary.WrapTo(w.Ecs.Mirror.Store, stale[w]);
 
                     AddMobile(w, OTHER, 1003, 1012);
                 }

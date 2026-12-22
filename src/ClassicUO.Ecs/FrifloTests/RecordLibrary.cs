@@ -42,6 +42,26 @@ namespace ClassicUO.UnitTests.Ecs
             }.Select(component => slot.MakeGenericType(component));
         }
 
+        /// <summary>The next record created gets the id and the revision of <paramref name="stale"/>, whose record was the last one
+        /// deleted: the library's revision has 16 bits, so it creates and deletes under the id (the store takes the last freed id
+        /// first) until it wraps.</summary>
+        public static void WrapTo(EntityStore store, Entity stale)
+        {
+            for (int k = 0; k < 70_000; k++)
+            {
+                Entity t = store.CreateEntity();
+                bool last = t.Id == stale.Id && ((t.Revision + 1) & 0xFFFF) == (stale.Revision & 0xFFFF);
+                t.DeleteEntity();
+
+                if (last)
+                {
+                    return;
+                }
+            }
+
+            throw new InvalidOperationException("the stale handle's id was not reused");
+        }
+
         /// <summary>A default view the library keeps in unused backing slots: enumerating it dereferences null.</summary>
         public static object EmptyView => default(EntityScripts);
 

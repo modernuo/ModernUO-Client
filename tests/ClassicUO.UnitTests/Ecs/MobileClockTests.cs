@@ -351,7 +351,7 @@ namespace ClassicUO.UnitTests.Ecs
         }
 
         [Fact]
-        public void Two_Mobiles_Arriving_In_The_Same_Frame_Keep_The_Dictionarys_Order_After_A_Tag_Move()
+        public void Mobiles_Arriving_In_The_Same_Frame_Keep_The_Dictionarys_Order_After_A_Tag_Change_And_A_Removal()
         {
             var world = new World();
 
@@ -366,15 +366,27 @@ namespace ClassicUO.UnitTests.Ecs
 
             DueInMobilesOrder(world, 5).Should().Equal(10u, 11u, 12u);
 
-            // the first mobile's tag changes (equipment arrives, then the slots are rebuilt): its entity moves to another
-            // archetype, after the others in the scan, but not in the dictionary
+            // the first mobile's tag changes (equipment arrives, then the slots are rebuilt): a store may move its record, which
+            // says nothing about the dictionary
             world.Ecs.Mirror.TryGetEntity(10, out Record first);
             Records.RemoveTag<EquipmentDirty>(first);
+            DueInMobilesOrder(world, 5).Should().Equal(10u, 11u, 12u);
+
+            // another one leaves and a new one takes its place in the dictionary, but not in the scan: both stores move their
+            // last record into the hole
+            world.Mobiles.Remove(11);
+            world.Ecs.Mirror.Remove(11);
+            Mobile late = world.GetOrCreateMobile(13);
+            late.TestSetGraphic(0x190);
+            world.Ecs.Sync(late);
+            world.Ecs.Mirror.TryGetEntity(13, out Record added);
+            Records.GetCold<MobileClock>(added) = Clock(0, 0, MobileClockFlags.Stepping);
 
             var scan = new List<uint>();
             world.Ecs.Clock.CollectDue(5, scan);
-            scan.Should().NotEqual(new uint[] { 10, 11, 12 }, "the scan order follows the archetypes");
-            DueInMobilesOrder(world, 5).Should().Equal(10u, 11u, 12u);
+            scan.Should().BeEquivalentTo(new uint[] { 10, 12, 13 });
+            scan.Should().NotEqual(new uint[] { 10, 13, 12 }, "the scan has the store's order, so this test shows that the caller sorts");
+            DueInMobilesOrder(world, 5).Should().Equal(10u, 13u, 12u);
         }
     }
 }
