@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using ClassicUO.Graphics;
 using ClassicUO.Renderer;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
@@ -30,7 +31,7 @@ public class SpriteFragmentTests
         Set(batcher, "_recordPass", new RecordedPass());
         Set(batcher, "_recSegments", new List<RecordedSegment>());
         Set(batcher, "_vertexInfo", new UltimaBatcher2D.PositionNormalTextureColor4[16]);
-        Set(batcher, "_textureInfo", new Texture2D[16]);
+        Set(batcher, "_textureInfo", new GfxTexture[16]);
         Set(batcher, "_transformMatrix", Matrix.Identity);
         return batcher;
     }

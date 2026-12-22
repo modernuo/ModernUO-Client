@@ -1,8 +1,9 @@
 using System;
 using System.Runtime.CompilerServices;
+using ClassicUO.Graphics;
 using ClassicUO.Renderer;
 using FluentAssertions;
-using Microsoft.Xna.Framework.Graphics;
+using ClassicUO.UnitTests.Graphics;
 using Xunit;
 using PathKind = ClassicUO.Renderer.UltimaBatcher2D.PathKind;
 
@@ -12,7 +13,7 @@ namespace ClassicUO.UnitTests.Renderer
     // an instance run splits on texture changes (the quad path's draw calls), and which calls may take the instance path.
     public class BatcherInstanceQueueTests
     {
-        private static Texture2D FakeTexture() => (Texture2D)RuntimeHelpers.GetUninitializedObject(typeof(Texture2D));
+        private static GfxTexture FakeTexture() => TestTexture.New();
 
         [Fact]
         public void PathSwitchFlushes()
@@ -36,12 +37,12 @@ namespace ClassicUO.UnitTests.Renderer
         [Fact]
         public void RunsSplitOnTextureChange()
         {
-            Texture2D a = FakeTexture();
-            Texture2D b = FakeTexture();
+            GfxTexture a = FakeTexture();
+            GfxTexture b = FakeTexture();
 
             UltimaBatcher2D.CountRuns(new[] { a, a, b, a }).Should().Be(3);
             UltimaBatcher2D.CountRuns(new[] { a }).Should().Be(1);
-            UltimaBatcher2D.CountRuns(ReadOnlySpan<Texture2D>.Empty).Should().Be(0);
+            UltimaBatcher2D.CountRuns(ReadOnlySpan<GfxTexture>.Empty).Should().Be(0);
             UltimaBatcher2D.CountRuns(new[] { a, a, a }).Should().Be(1);
             UltimaBatcher2D.CountRuns(new[] { a, b, a, b }).Should().Be(4);
         }
@@ -49,9 +50,9 @@ namespace ClassicUO.UnitTests.Renderer
         [Fact]
         public void RunEndsAtTheNextTexture()
         {
-            Texture2D a = FakeTexture();
-            Texture2D b = FakeTexture();
-            Texture2D[] textures = { a, a, b, a };
+            GfxTexture a = FakeTexture();
+            GfxTexture b = FakeTexture();
+            GfxTexture[] textures = { a, a, b, a };
 
             UltimaBatcher2D.RunEnd(textures, 0).Should().Be(2);
             UltimaBatcher2D.RunEnd(textures, 2).Should().Be(3);

@@ -5,8 +5,10 @@ using System.Linq;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using ClassicUO.Game.Scenes;
+using ClassicUO.Graphics;
 using ClassicUO.Renderer;
 using ClassicUO.Renderer.Diagnostics.Rendering;
+using ClassicUO.UnitTests.Graphics;
 using Microsoft.Xna.Framework.Graphics;
 using Mono.Cecil;
 using Mono.Cecil.Cil;
@@ -60,10 +62,10 @@ public class LandSubmissionTests
     [Fact]
     public void LegacyReferenceRejectsReorderedTexturesAndMissingDraws()
     {
-        var a = (Texture2D)RuntimeHelpers.GetUninitializedObject(typeof(Texture2D));
-        var b = (Texture2D)RuntimeHelpers.GetUninitializedObject(typeof(Texture2D));
+        var a = TestTexture.New();
+        var b = TestTexture.New();
         var reference = new LandBatchReference();
-        string Draw(Texture texture, int first, int count) => reference.Draw(texture, PrimitiveType.TriangleList, first * 4, 0, count * 4, 0, count * 2);
+        string Draw(GfxTexture texture, int first, int count) => reference.Draw(texture, PrimitiveType.TriangleList, first * 4, 0, count * 4, 0, count * 2);
         reference.Begin(new[] { a, a, b, a }, 0, 4, 3);
         Assert.Null(reference.Upload(0, 17, 3));
         Assert.Null(Draw(a, 17, 2));
@@ -80,8 +82,8 @@ public class LandSubmissionTests
     [Fact]
     public void QuadDrawRangeMapsNonzeroSourceSlicesAcrossUploadSplitsAndRingWrap()
     {
-        var a = (Texture2D)RuntimeHelpers.GetUninitializedObject(typeof(Texture2D));
-        var b = (Texture2D)RuntimeHelpers.GetUninitializedObject(typeof(Texture2D));
+        var a = TestTexture.New();
+        var b = TestTexture.New();
         var reference = new LandBatchReference();
         reference.Begin(new[] { a, b, a, a, b, b }, 1, 5, 3);
         Assert.Null(reference.Upload(1, 9, 3));
@@ -104,7 +106,7 @@ public class LandSubmissionTests
     [InlineData(PrimitiveType.TriangleList, 36, 0, 4, 0, 1)]
     public void QuadReferenceRejectsEveryChangedNativeRangeArgument(PrimitiveType primitive, int first, int min, int vertices, int index, int triangles)
     {
-        var reference = new LandBatchReference(); reference.Begin(new Texture2D[1], 0, 1, 3);
+        var reference = new LandBatchReference(); reference.Begin(new GfxTexture[1], 0, 1, 3);
         Assert.Null(reference.Upload(0, 9, 1));
         Assert.NotNull(reference.Draw(null!, primitive, first, min, vertices, index, triangles));
     }
@@ -194,7 +196,7 @@ public class LandSubmissionTests
     [Fact]
     public void ActiveObjectPhaseRequiresClipTechniqueAndTheCompletedSurface()
     {
-        var surface = (Texture2D)RuntimeHelpers.GetUninitializedObject(typeof(Texture2D));
+        var surface = FakeFnaDevice.Fake<Microsoft.Xna.Framework.Graphics.Texture2D>();
         Assert.True(UltimaBatcher2D.LandQueueCheck.MatchesPhase(0, "HueInstancedTechnique", null!, null!));
         Assert.False(UltimaBatcher2D.LandQueueCheck.MatchesPhase(2, "HueInstancedTechnique", surface, surface));
         Assert.True(UltimaBatcher2D.LandQueueCheck.MatchesPhase(2, "HueLandClipTechnique", surface, surface));

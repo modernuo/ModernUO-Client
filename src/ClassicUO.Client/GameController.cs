@@ -7,6 +7,8 @@ using ClassicUO.Game.GameObjects;
 using ClassicUO.Game.Managers;
 using ClassicUO.Game.Scenes;
 using ClassicUO.Game.UI.Gumps;
+using ClassicUO.Graphics;
+using ClassicUO.Graphics.Fna;
 using ClassicUO.Input;
 using ClassicUO.Loop;
 using ClassicUO.Network;
@@ -75,6 +77,9 @@ namespace ClassicUO
         public AudioManager Audio { get; private set; }
         public UltimaOnline UO { get; private set; } = new UltimaOnline();
         public GraphicsDeviceManager GraphicManager { get; }
+
+        /// <summary>The device of our textures; the rest of the drawing still uses GraphicsDevice (phase 1 of the FNA removal).</summary>
+        internal GfxDevice Gfx { get; private set; }
 
         public Rectangle ClientBounds
         {
@@ -351,6 +356,7 @@ namespace ClassicUO
             SetRefreshRate(Settings.GlobalSettings.FPS);
 
             _uoSpriteBatch = new UltimaBatcher2D(GraphicsDevice);
+            Gfx = new FnaGfxDevice(GraphicsDevice, Renderer.Resources.GetUOShader().ToArray(), GpuInterop.SupportsHardwareInstancing(GraphicsDevice));
             GraphicsDevice.DeviceReset += (_, _) =>
             {
                 _uiCache.Invalidate();
@@ -394,13 +400,13 @@ namespace ClassicUO
                 _gpuDevice, SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_B5G6R5_UNORM, SDL_GPUTextureType.SDL_GPU_TEXTURETYPE_2D,
                 SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_SAMPLER);
 
-            Fonts.Initialize(GraphicsDevice);
-            SolidColorTextureCache.Initialize(GraphicsDevice);
+            Fonts.Initialize(Gfx);
+            SolidColorTextureCache.Initialize(Gfx);
             Audio = new AudioManager();
 
             var bytes = Loader.GetBackgroundImage().ToArray();
             using var ms = new MemoryStream(bytes);
-            _renderTargets.InitializeBackground(Texture2D.FromStream(GraphicsDevice, ms));
+            _renderTargets.InitializeBackground(FnaImage.LoadTexture(Gfx, ms));
             UO.Load(this);
             // the startup renderer decision: with Gpu possible, the world pass is created now, before login; if that
             // fails, auto uses Legacy for the session and forced gpu exits (0xDEAF)

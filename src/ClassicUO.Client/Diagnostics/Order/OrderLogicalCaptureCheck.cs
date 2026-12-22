@@ -6,6 +6,7 @@ using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using ClassicUO.Game.GameObjects;
 using ClassicUO.Game.Scenes;
+using ClassicUO.Graphics;
 using ClassicUO.Renderer;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
@@ -148,7 +149,7 @@ internal static partial class OrderLogicalFrameCheck
         internal ISpriteCapture Previous;
         internal GameObject Object;
         internal int Layer, Nesting;
-        public bool Draw(Texture2D texture, Vector2 position, Rectangle source, Vector3 hue, bool flip, bool scaled, float depth, SpriteCaptureMode mode)
+        public bool Draw(GfxTexture texture, Vector2 position, Rectangle source, Vector3 hue, bool flip, bool scaled, float depth, SpriteCaptureMode mode)
         {
             if (_active && Object != null && mode != SpriteCaptureMode.Shadow && hue.Z > 0)
             {
@@ -160,7 +161,7 @@ internal static partial class OrderLogicalFrameCheck
             return Previous?.Draw(texture, position, source, hue, flip, scaled, depth, mode) ?? false;
         }
 
-        public bool DrawRotated(Texture2D texture, Vector2 position, Rectangle source, Vector3 hue, float rotation, float depth)
+        public bool DrawRotated(GfxTexture texture, Vector2 position, Rectangle source, Vector3 hue, float rotation, float depth)
         {
             // The axis-aligned enclosure is conservative; exact effect key decisions stay in OrderInvariantCheck.
             float c = MathF.Cos(rotation), s = MathF.Sin(rotation);
@@ -174,7 +175,7 @@ internal static partial class OrderLogicalFrameCheck
             return Previous?.DrawRotated(texture, position, source, hue, rotation, depth) ?? false;
         }
 
-        public bool DrawSitted(Texture2D texture, Vector2 position, Rectangle source, Vector3 mod, Vector3 hue, bool flip, float depth)
+        public bool DrawSitted(GfxTexture texture, Vector2 position, Rectangle source, Vector3 mod, Vector3 hue, bool flip, float depth)
         {
             if (_active && Object != null)
                 LegacyPart(Object, new((int)position.X - (flip ? 8 : 0), (int)position.Y,

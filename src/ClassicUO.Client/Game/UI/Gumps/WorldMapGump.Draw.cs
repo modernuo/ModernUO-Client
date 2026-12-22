@@ -7,6 +7,7 @@ using ClassicUO.Game.GameObjects;
 using ClassicUO.Game.Managers;
 using ClassicUO.Game.Scenes;
 using ClassicUO.Game.UI.Controls;
+using ClassicUO.Graphics;
 using ClassicUO.Input;
 using ClassicUO.IO;
 using ClassicUO.Network.Encryption;
@@ -312,7 +313,7 @@ namespace ClassicUO.Game.UI.Gumps
 
                     batcher.Draw
                     (
-                        mapTexture,
+                        Graphics.Fna.FnaBridge.Wrap(mapTexture),
                         destRect,
                         srcRect,
                         hueVector,
@@ -901,7 +902,7 @@ namespace ClassicUO.Game.UI.Gumps
             }
             else
             {
-                batcher.Draw(marker.MarkerIcon, new Vector2(rot.X - (marker.MarkerIcon.Width >> 1), rot.Y - (marker.MarkerIcon.Height >> 1)), hueVector, layerDepth);
+                batcher.Draw(Graphics.Fna.FnaBridge.Wrap(marker.MarkerIcon), new Vector2(rot.X - (marker.MarkerIcon.Width >> 1), rot.Y - (marker.MarkerIcon.Height >> 1)), hueVector, layerDepth);
 
                 if (!showMarkerName)
                 {
@@ -1072,7 +1073,7 @@ namespace ClassicUO.Game.UI.Gumps
 
             Vector3 hueVector = ShaderHueTranslator.GetHueVector(0);
 
-            Texture2D texture = SolidColorTextureCache.GetTexture(Color.DarkGray);
+            GfxTexture texture = SolidColorTextureCache.GetTexture(Color.DarkGray);
 
             batcher.Draw
             (
@@ -1129,7 +1130,7 @@ namespace ClassicUO.Game.UI.Gumps
         )
         {
             Vector3 hueVector = ShaderHueTranslator.GetHueVector(0);
-            Texture2D texture = SolidColorTextureCache.GetTexture(zone.Color);
+            GfxTexture texture = SolidColorTextureCache.GetTexture(zone.Color);
 
             for (int i = 0, j = 1; i < zone.Vertices.Count; i++, j++)
             {
@@ -1156,7 +1157,7 @@ namespace ClassicUO.Game.UI.Gumps
         {
             const int GRID_SKIP = 8;
             Vector3 hueVector = ShaderHueTranslator.GetHueVector(0);
-            Texture2D colorTexture = SolidColorTextureCache.GetTexture(_semiTransparentWhiteForGrid);
+            GfxTexture colorTexture = SolidColorTextureCache.GetTexture(_semiTransparentWhiteForGrid);
 
             batcher.SetBlendState(BlendState.Additive);
 

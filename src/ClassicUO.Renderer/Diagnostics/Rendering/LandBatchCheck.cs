@@ -5,6 +5,8 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using Microsoft.Xna.Framework.Graphics;
+using ClassicUO.Graphics;
+using ClassicUO.Graphics.Fna;
 using ClassicUO.Utility.Logging;
 
 namespace ClassicUO.Renderer;
@@ -33,7 +35,7 @@ public sealed unsafe partial class UltimaBatcher2D
         }
 
         [Conditional("CUO_DEVTOOLS")]
-        internal static void BeginRange(Texture2D[] textures, int start, int count)
+        internal static void BeginRange(GfxTexture[] textures, int start, int count)
         {
             if (!On) return;
             (Reference ??= new()).Begin(textures, start, count, MAX_SPRITES);
@@ -49,7 +51,7 @@ public sealed unsafe partial class UltimaBatcher2D
         }
 
         [Conditional("CUO_DEVTOOLS")]
-        internal static void Draw(Texture texture, PrimitiveType primitiveType, int baseVertex, int minVertexIndex,
+        internal static void Draw(GfxTexture texture, PrimitiveType primitiveType, int baseVertex, int minVertexIndex,
             int numVertices, int startIndex, int primitiveCount)
         {
             if (!On) return;
@@ -67,19 +69,20 @@ public sealed unsafe partial class UltimaBatcher2D
         }
 
         [Conditional("CUO_DEVTOOLS")]
-        internal static void Bound(UltimaBatcher2D batcher, Texture texture, string path)
+        internal static void Bound(UltimaBatcher2D batcher, GfxTexture texture, string path)
         {
             if (!On) return;
             var device = batcher.GraphicsDevice;
+            Texture native = FnaBridge.Native(texture); // phase 1 bridge
             string expected = (_surface == null && !_recording) || _colorOnly ? "HueTechnique" : _recording ? "LandSurfaceTechnique" : "HueLandClipTechnique";
             if (!batcher._geoOn &&
                 batcher._basicUOEffect.CurrentTechnique.Name != expected && path != "instance")
                 Mismatch($"path={path} technique={batcher._basicUOEffect.CurrentTechnique.Name}/{expected}");
-            if (!ReferenceEquals(device.Textures[0], texture) ||
+            if (!ReferenceEquals(device.Textures[0], native) ||
                 !ReferenceEquals(device.BlendState, batcher._blendState) ||
                 !ReferenceEquals(device.DepthStencilState, batcher._stencil) ||
                 (_surface != null && !_recording && !_colorOnly && !ReferenceEquals(device.Textures[3], _surface)))
-                Mismatch($"path={path} texture={texture?.GetHashCode()} bound={device.Textures[0]?.GetHashCode()} depth={device.DepthStencilState?.DepthBufferFunction}/{batcher._stencil?.DepthBufferFunction} write={device.DepthStencilState?.DepthBufferWriteEnable}/{batcher._stencil?.DepthBufferWriteEnable} blend={device.BlendState?.GetHashCode()}/{batcher._blendState?.GetHashCode()} surface={device.Textures[3]?.GetHashCode()}/{_surface?.GetHashCode()}");
+                Mismatch($"path={path} texture={native?.GetHashCode()} bound={device.Textures[0]?.GetHashCode()} depth={device.DepthStencilState?.DepthBufferFunction}/{batcher._stencil?.DepthBufferFunction} write={device.DepthStencilState?.DepthBufferWriteEnable}/{batcher._stencil?.DepthBufferWriteEnable} blend={device.BlendState?.GetHashCode()}/{batcher._blendState?.GetHashCode()} surface={device.Textures[3]?.GetHashCode()}/{_surface?.GetHashCode()}");
         }
 
         [Conditional("CUO_DEVTOOLS")]
@@ -90,7 +93,7 @@ public sealed unsafe partial class UltimaBatcher2D
         }
 
         [Conditional("CUO_DEVTOOLS")]
-        internal static void Mesh(Texture texture, int firstIndex, int triangles, int vertices)
+        internal static void Mesh(GfxTexture texture, int firstIndex, int triangles, int vertices)
         {
             if (!On) return;
             string error = MeshReference?.Draw(texture, firstIndex, triangles, vertices);
@@ -121,10 +124,10 @@ public sealed unsafe partial class UltimaBatcher2D
 
 internal sealed class LandBatchReference
 {
-    readonly List<(Texture Texture, int Source, int Count)> _commands = new();
+    readonly List<(GfxTexture Texture, int Source, int Count)> _commands = new();
     int _next, _end, _batchLimit, _nextUpload, _uploadSource, _uploadDestination, _uploadCount;
     internal bool Complete => _next == _commands.Count && _nextUpload == _end;
-    internal void Begin(Texture2D[] textures, int start, int count, int batchLimit)
+    internal void Begin(GfxTexture[] textures, int start, int count, int batchLimit)
     {
         _commands.Clear();
         _next = 0;
@@ -154,7 +157,7 @@ internal sealed class LandBatchReference
         _uploadCount = count;
         return difference;
     }
-    internal string Draw(Texture texture, PrimitiveType primitiveType, int baseVertex, int minVertexIndex,
+    internal string Draw(GfxTexture texture, PrimitiveType primitiveType, int baseVertex, int minVertexIndex,
         int numVertices, int startIndex, int primitiveCount)
     {
         int ordinal = _next++;
@@ -180,7 +183,7 @@ internal sealed class LandMeshReference
         _runs.Clear(); _next = 0; _vertices = vertices;
         foreach (var run in runs) _runs.Add(run);
     }
-    internal string Draw(Texture texture, int firstIndex, int triangles, int vertices)
+    internal string Draw(GfxTexture texture, int firstIndex, int triangles, int vertices)
     {
         if (_next >= _runs.Count) { _next++; return "extra mesh draw"; }
         var expected = _runs[_next++];

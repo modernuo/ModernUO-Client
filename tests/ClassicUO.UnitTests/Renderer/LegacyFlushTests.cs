@@ -5,7 +5,10 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using ClassicUO.Configuration;
 using ClassicUO.Game.Scenes;
+using ClassicUO.Graphics;
+using ClassicUO.Graphics.Fna;
 using ClassicUO.Renderer;
+using ClassicUO.UnitTests.Graphics;
 using ClassicUO.UnitTests.TestSupport;
 using FluentAssertions;
 using Microsoft.Xna.Framework;
@@ -62,7 +65,7 @@ namespace ClassicUO.UnitTests.Renderer
                 Add($"streams:{N(b[0].VertexBuffer)}+{N(b[1].VertexBuffer)}@{b[1].VertexOffset}");
             }
 
-            public void Texture(Texture texture) => Add("texture:" + N(texture));
+            public void Texture(GfxTexture texture) => Add("texture:" + N(texture));
 
             public void ApplyPass()
             {
@@ -136,7 +139,7 @@ namespace ClassicUO.UnitTests.Renderer
             public void Indices(IndexBuffer buffer) { }
             public void Stream(VertexBuffer buffer) { }
             public void Streams(VertexBufferBinding[] bindings) { }
-            public void Texture(Texture texture) { }
+            public void Texture(GfxTexture texture) { }
             public void ApplyPass() { }
             public void ApplyInstanced() { }
             public void RestoreTechnique() { }
@@ -157,18 +160,22 @@ namespace ClassicUO.UnitTests.Renderer
         {
             public readonly UltimaBatcher2D Batcher = (UltimaBatcher2D)RuntimeHelpers.GetUninitializedObject(B);
             public readonly Recorder Rec = new();
-            public readonly Texture2D A = Fake<Texture2D>(), Bt = Fake<Texture2D>();
+            public readonly GfxTexture A, Bt;
             public readonly DynamicVertexBuffer Vb = Fake<DynamicVertexBuffer>(), Inst = Fake<DynamicVertexBuffer>(), Res = Fake<DynamicVertexBuffer>();
             public readonly VertexBuffer Corner = Fake<VertexBuffer>(), Mesh = Fake<VertexBuffer>();
             public readonly IndexBuffer Idx = Fake<IndexBuffer>();
             public readonly GraphicsDevice Device = Fake<GraphicsDevice>();
-            public readonly Texture2D[] InstanceTextures = new Texture2D[UltimaBatcher2D.MAX_SPRITES];
-            public readonly Texture2D[] QuadTextures = new Texture2D[UltimaBatcher2D.MAX_SPRITES];
+            public readonly GfxTexture[] InstanceTextures = new GfxTexture[UltimaBatcher2D.MAX_SPRITES];
+            public readonly GfxTexture[] QuadTextures = new GfxTexture[UltimaBatcher2D.MAX_SPRITES];
             public readonly Action Flush;
 
             public Fixture(bool lazy = false, int small = 0)
             {
                 Batcher.DeviceSeam = Rec;
+                // the resident draws ask FNA's texture for its device (phase 1 bridge)
+                var gfx = new FnaGfxDevice(new FakeFnaDevice(), false);
+                A = gfx.CreateTexture(64, 64, GfxFormat.Rgba8);
+                Bt = gfx.CreateTexture(64, 64, GfxFormat.Rgba8);
                 Set("<GraphicsDevice>k__BackingField", Device);
                 Set("_vertexBuffer", Vb);
                 Set("_indexBuffer", Idx);
@@ -206,8 +213,8 @@ namespace ClassicUO.UnitTests.Renderer
 
                 FieldInfo device = typeof(GraphicsResource).GetField("graphicsDevice", BindingFlags.Instance | BindingFlags.NonPublic)!;
                 device.SetValue(Res, Device);
-                device.SetValue(A, Device);
-                device.SetValue(Bt, Device);
+                device.SetValue(FnaBridge.Native(A), Device);
+                device.SetValue(FnaBridge.Native(Bt), Device);
                 typeof(VertexBuffer).GetField("<VertexDeclaration>k__BackingField", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(Res, LegacySpriteInstance.VertexDeclaration);
                 FieldInfo count = typeof(VertexBuffer).GetField("<VertexCount>k__BackingField", BindingFlags.Instance | BindingFlags.NonPublic)!;
                 count.SetValue(Res, 64);
@@ -220,21 +227,21 @@ namespace ClassicUO.UnitTests.Renderer
 
             public T Get<T>(string name) => (T)B.GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(Batcher)!;
 
-            public void Instances(params Texture2D[] textures)
+            public void Instances(params GfxTexture[] textures)
             {
                 ref int n = ref NumInstances(Batcher);
 
-                foreach (Texture2D t in textures)
+                foreach (GfxTexture t in textures)
                 {
                     InstanceTextures[n++] = t;
                 }
             }
 
-            public void Quads(params Texture2D[] textures)
+            public void Quads(params GfxTexture[] textures)
             {
                 ref int n = ref NumSprites(Batcher);
 
-                foreach (Texture2D t in textures)
+                foreach (GfxTexture t in textures)
                 {
                     QuadTextures[n++] = t;
                 }
@@ -486,7 +493,7 @@ namespace ClassicUO.UnitTests.Renderer
 
             for (int i = 0; i < 400; i++)
             {
-                Texture2D t = random.Next(2) == 0 ? f.A : f.Bt;
+                GfxTexture t = random.Next(2) == 0 ? f.A : f.Bt;
 
                 switch (random.Next(12))
                 {
@@ -609,8 +616,8 @@ namespace ClassicUO.UnitTests.Renderer
             f.Batcher.DeviceSeam = new NullSeam();
             f.Batcher.Begin();
             UltimaBatcher2D batcher = f.Batcher;
-            Texture2D[] textures = f.InstanceTextures;
-            Texture2D a = f.A, b = f.Bt;
+            GfxTexture[] textures = f.InstanceTextures;
+            GfxTexture a = f.A, b = f.Bt;
             Action flush = f.Flush;
 
             AllocationAssert.Zero(() =>

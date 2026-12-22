@@ -7,6 +7,7 @@ using ClassicUO.Configuration;
 using ClassicUO.Game.Data;
 using ClassicUO.Game.GameObjects;
 using ClassicUO.Game.Managers;
+using ClassicUO.Graphics;
 using ClassicUO.IO;
 using ClassicUO.Renderer;
 using Microsoft.Xna.Framework;
@@ -21,14 +22,14 @@ namespace ClassicUO.Game.Map
     /// </summary>
     internal struct TextureBucketTracker
     {
-        private Texture2D[] _textures;
+        private GfxTexture[] _textures;
         private int[] _counts;
         private int[] _cursors;
         private int _bucketCount;
 
         public TextureBucketTracker(int initialCapacity)
         {
-            _textures = new Texture2D[initialCapacity];
+            _textures = new GfxTexture[initialCapacity];
             _counts = new int[initialCapacity];
             _cursors = new int[initialCapacity];
             _bucketCount = 0;
@@ -44,7 +45,7 @@ namespace ClassicUO.Game.Map
         /// <summary>
         /// Registers a texture during pass 1 (counting phase).
         /// </summary>
-        public void Count(Texture2D texture)
+        public void Count(GfxTexture texture)
         {
             for (int i = 0; i < _bucketCount; i++)
             {
@@ -100,7 +101,7 @@ namespace ClassicUO.Game.Map
         /// Returns the next write index for this texture and advances its cursor.
         /// </summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public int GetNextIndex(Texture2D texture)
+        public int GetNextIndex(GfxTexture texture)
         {
             for (int i = 0; i < _bucketCount; i++)
             {
@@ -281,7 +282,7 @@ namespace ClassicUO.Game.Map
             if (_animatedWaterEffect && land.TileData.IsWet)
                 return;
 
-            Texture2D texture;
+            GfxTexture texture;
             if (land.IsStretched)
             {
                 ref readonly var texmapInfo = ref Client.Game.UO.Texmaps.GetTexmap(
@@ -537,7 +538,7 @@ namespace ClassicUO.Game.Map
 
         private void WriteStretchedLand(
             int index,
-            Texture2D texture, Rectangle sourceRect,
+            GfxTexture texture, Rectangle sourceRect,
             int posX, int posY,
             ref YOffsets yOffsets,
             ref Vector3 normalTop, ref Vector3 normalRight,

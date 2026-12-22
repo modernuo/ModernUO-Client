@@ -320,6 +320,16 @@ namespace ClassicUO.UnitTests.Graphics
         }
 
         [Theory, MemberData(nameof(Devices))]
+        public void The_Bounds_Of_A_Texture_Are_Its_Whole_Area(string kind)
+        {
+            GfxDevice device = Make(kind);
+            GfxTexture texture = device.CreateTexture(16, 8, GfxFormat.Rgba8);
+
+            Assert.Equal(new Rectangle(0, 0, 16, 8), texture.Bounds);
+            device.Update(texture, texture.Bounds, new byte[16 * 8 * 4]);
+        }
+
+        [Theory, MemberData(nameof(Devices))]
         public void A_Texture_Carries_Its_Owners_Data(string kind)
         {
             var s = new Scene(kind);

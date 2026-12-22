@@ -7,6 +7,7 @@ using ClassicUO.Configuration;
 using ClassicUO.Game.Data;
 using ClassicUO.Game.GameObjects;
 using ClassicUO.Game.Map;
+using ClassicUO.Graphics;
 using ClassicUO.Renderer;
 using ClassicUO.Utility.Logging;
 using Microsoft.Xna.Framework;
@@ -26,7 +27,7 @@ namespace ClassicUO.Game.Scenes
 
         private struct LightOccluder
         {
-            public Texture2D Texture;
+            public GfxTexture Texture;
             public Rectangle UV;
             public int DrawX, DrawY;
             // drawn with the circle of transparency (IsometricWorld.fx discards the circle, as in the world draw)
@@ -721,7 +722,7 @@ namespace ClassicUO.Game.Scenes
             }
         }
 
-        private void AddOccluder(int i, Texture2D texture, Rectangle uv, int x, int y, bool cot, byte alpha, uint art)
+        private void AddOccluder(int i, GfxTexture texture, Rectangle uv, int x, int y, bool cot, byte alpha, uint art)
         {
             if (i == _occluders.Length)
             {

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 using System;
+using Microsoft.Xna.Framework;
 
 namespace ClassicUO.Graphics
 {
@@ -20,6 +21,10 @@ namespace ClassicUO.Graphics
         // not abstract, because every sprite reads them
         public int Width { get; }
         public int Height { get; }
+
+        /// <summary>All of it, from (0, 0).</summary>
+        public Rectangle Bounds => new Rectangle(0, 0, Width, Height);
+
         public abstract GfxFormat Format { get; }
         public abstract bool IsDisposed { get; }
 

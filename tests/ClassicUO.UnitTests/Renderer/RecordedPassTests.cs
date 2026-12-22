@@ -150,7 +150,7 @@ namespace ClassicUO.UnitTests.Renderer
     // place, like the minimap's atlas slot, would otherwise leave a stale cached UI).
     public class TextureUploadSitesTests
     {
-        private static readonly Regex Upload = new(@"([A-Za-z_][A-Za-z0-9_\[\]\.]*)\??\.(SetData|SetDataPointerEXT)\s*[<(]", RegexOptions.Compiled);
+        private static readonly Regex Upload = new(@"([A-Za-z_][A-Za-z0-9_\[\]\.]*)\??\.(SetData|SetDataPointerEXT)\s*[<(]|\b(?:Gfx|_device|device)\.Update\(", RegexOptions.Compiled);
 
         private static string FindSrc()
         {

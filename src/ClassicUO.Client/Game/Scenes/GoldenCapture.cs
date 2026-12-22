@@ -8,10 +8,10 @@ using System.IO;
 using System.Text;
 using ClassicUO.Game.Data;
 using ClassicUO.Game.GameObjects;
+using ClassicUO.Graphics;
 using ClassicUO.Renderer;
 using ClassicUO.Utility.Logging;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 using Uo.Render;
 
 namespace ClassicUO.Game.Scenes
@@ -402,7 +402,7 @@ namespace ClassicUO.Game.Scenes
 
         // ---- the Legacy recorder: every call goes on to the batcher
 
-        private bool Record(Texture2D texture, Vector2 position, Rectangle source, Vector3 hue, bool flip, float depth, SpriteCaptureMode mode, Vector3 mod,
+        private bool Record(GfxTexture texture, Vector2 position, Rectangle source, Vector3 hue, bool flip, float depth, SpriteCaptureMode mode, Vector3 mod,
             bool rotated = false, float rotation = 0f)
         {
             if (source.Width <= 0 || source.Height <= 0)
@@ -431,13 +431,13 @@ namespace ClassicUO.Game.Scenes
             return false;
         }
 
-        bool ISpriteCapture.Draw(Texture2D texture, Vector2 position, Rectangle source, Vector3 hue, bool flip, bool scaled, float depth, SpriteCaptureMode mode) =>
+        bool ISpriteCapture.Draw(GfxTexture texture, Vector2 position, Rectangle source, Vector3 hue, bool flip, bool scaled, float depth, SpriteCaptureMode mode) =>
             Record(texture, position, source, hue, flip, depth, mode, default);
 
-        bool ISpriteCapture.DrawRotated(Texture2D texture, Vector2 position, Rectangle source, Vector3 hue, float rotation, float depth) =>
+        bool ISpriteCapture.DrawRotated(GfxTexture texture, Vector2 position, Rectangle source, Vector3 hue, float rotation, float depth) =>
             Record(texture, position, source, hue, false, depth, SpriteCaptureMode.Normal, default, true, rotation);
 
-        bool ISpriteCapture.DrawSitted(Texture2D texture, Vector2 position, Rectangle source, Vector3 mod, Vector3 hue, bool flip, float depth) =>
+        bool ISpriteCapture.DrawSitted(GfxTexture texture, Vector2 position, Rectangle source, Vector3 mod, Vector3 hue, bool flip, float depth) =>
             Record(texture, position, source, hue, flip, depth, SpriteCaptureMode.Sitted, mod);
     }
 }

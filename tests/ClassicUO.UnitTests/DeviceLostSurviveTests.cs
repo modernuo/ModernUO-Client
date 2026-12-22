@@ -1,3 +1,4 @@
+using ClassicUO.Graphics;
 using ClassicUO.Renderer;
 using FluentAssertions;
 using Xunit;
@@ -266,7 +267,7 @@ namespace ClassicUO.UnitTests
                 GpuDeviceLost.Report("test", "VK_ERROR_DEVICE_LOST");
                 long skipped = GpuSuspend.SkippedUploads;
                 // no GraphicsDevice: creating a page would throw
-                var atlas = new TextureAtlas(null, 64, 64, Microsoft.Xna.Framework.Graphics.SurfaceFormat.Color);
+                var atlas = new TextureAtlas(null, 64, 64, GfxFormat.Rgba8);
 
                 var texture = atlas.AddSprite(new uint[16], 4, 4, out var uv);
 

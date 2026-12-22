@@ -139,7 +139,7 @@ namespace ClassicUO.Game.UI.Gumps
                 if (_tiles.TryGet(key, out Texture2D texture))
                 {
                     MapTileView.Place(view, key.Level, key.X, key.Y, out Vector2 pivot, out Vector2 origin, out float scale);
-                    batcher.Draw(texture, pivot, null, hue, view.Rotated ? _tileTurn : 0f, origin, scale, SpriteEffects.None, layerDepth);
+                    batcher.Draw(Graphics.Fna.FnaBridge.Wrap(texture), pivot, null, hue, view.Rotated ? _tileTurn : 0f, origin, scale, SpriteEffects.None, layerDepth);
                 }
             }
         }

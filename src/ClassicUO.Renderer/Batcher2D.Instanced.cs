@@ -3,6 +3,7 @@
 using System;
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
+using ClassicUO.Graphics;
 using ClassicUO.Utility.Logging;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
@@ -29,7 +30,7 @@ namespace ClassicUO.Renderer
         );
 
         private LegacySpriteInstance[] _instanceInfo;
-        private Texture2D[] _instanceTextures;
+        private GfxTexture[] _instanceTextures;
         private int _numInstances;
         private int _instanceBufferPosition;
         private DynamicVertexBuffer _instanceBuffer;
@@ -176,7 +177,7 @@ namespace ClassicUO.Renderer
             }
 
             _instanceInfo = new LegacySpriteInstance[MAX_SPRITES];
-            _instanceTextures = new Texture2D[MAX_SPRITES];
+            _instanceTextures = new GfxTexture[MAX_SPRITES];
             _instanceBuffer = new DynamicVertexBuffer(GraphicsDevice, LegacySpriteInstance.VertexDeclaration, MAX_SPRITES, BufferUsage.WriteOnly);
 
             // the corners in the static index buffer's order (_cornerOffsetX/Y, GenerateIndexArray)
@@ -222,9 +223,9 @@ namespace ClassicUO.Renderer
         }
 
         /// <summary>The end of the run of equal textures that starts at <paramref name="start"/>: one draw call each.</summary>
-        internal static int RunEnd(ReadOnlySpan<Texture2D> textures, int start)
+        internal static int RunEnd(ReadOnlySpan<GfxTexture> textures, int start)
         {
-            Texture2D texture = textures[start];
+            GfxTexture texture = textures[start];
             int end = start + 1;
 
             while (end < textures.Length && textures[end] == texture)
@@ -235,7 +236,7 @@ namespace ClassicUO.Renderer
             return end;
         }
 
-        internal static int CountRuns(ReadOnlySpan<Texture2D> textures)
+        internal static int CountRuns(ReadOnlySpan<GfxTexture> textures)
         {
             int runs = 0;
 
@@ -281,7 +282,7 @@ namespace ClassicUO.Renderer
             Flush();
         }
 
-        private void QueueInstance(Texture2D texture, in LegacySpriteInstance instance)
+        private void QueueInstance(GfxTexture texture, in LegacySpriteInstance instance)
         {
             EnsureStarted();
 
@@ -337,7 +338,7 @@ namespace ClassicUO.Renderer
 
                 int batchSize = Math.Min(remaining, MAX_SPRITES);
                 int baseOff = UpdateInstanceBuffer(arrayOffset, batchSize);
-                ReadOnlySpan<Texture2D> textures = _instanceTextures.AsSpan(arrayOffset, batchSize);
+                ReadOnlySpan<GfxTexture> textures = _instanceTextures.AsSpan(arrayOffset, batchSize);
 
                 for (int start = 0; start < batchSize;)
                 {
@@ -368,7 +369,7 @@ namespace ClassicUO.Renderer
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private void DrawInstances(Texture2D texture, int firstInstance, int count)
+        private void DrawInstances(GfxTexture texture, int firstInstance, int count)
         {
             if (CollectFrameStats)
             {

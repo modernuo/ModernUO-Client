@@ -2,18 +2,18 @@
 
 using ClassicUO.Assets;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using ClassicUO.Graphics;
 using ClassicUO.Renderer.Animations;
 
 namespace ClassicUO.Renderer
 {
     public struct GlyphAtlasEntry
     {
-        public Texture2D Texture;
+        public GfxTexture Texture;
         public Rectangle UV;
         public int BearingX;
         public int BearingY;
@@ -33,11 +33,11 @@ namespace ClassicUO.Renderer
         private readonly TextureAtlas _atlas;
         private readonly FontsLoader _fontsLoader;
 
-        public FontGlyphAtlas(FontsLoader fontsLoader, GraphicsDevice device)
+        public FontGlyphAtlas(FontsLoader fontsLoader, GfxDevice device)
         {
             _fontsLoader = fontsLoader;
             int page = TextureAtlas.PageSize(2048, 512);
-            _atlas = new TextureAtlas(device, page, page, SurfaceFormat.Color);
+            _atlas = new TextureAtlas(device, page, page, GfxFormat.Rgba8);
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -167,7 +167,7 @@ namespace ClassicUO.Renderer
         // the glyphs on a page about to be freed render again on their next lookup. Entries are keyed by font/char/style
         // (and colour), not by page, so both caches are walked: only when a page is freed. Coloured entries without a
         // texture (blank glyphs) go too: they cost no atlas space, but one per colour would otherwise stay forever.
-        private void DropPage(Texture2D page, List<uint> keys)
+        private void DropPage(GfxTexture page, List<uint> keys)
         {
             foreach (var pair in _cache)
             {

@@ -1,4 +1,5 @@
 ﻿using ClassicUO.Assets;
+using ClassicUO.Graphics;
 using ClassicUO.Utility;
 using ClassicUO.Utility.Logging;
 using Microsoft.Xna.Framework;
@@ -20,18 +21,18 @@ namespace ClassicUO.Renderer.Arts
         private readonly ArtLoader _artLoader;
         private readonly HuesLoader _huesLoader;
 
-        public Art(ArtLoader artLoader, HuesLoader huesLoader, GraphicsDevice device)
+        public Art(ArtLoader artLoader, HuesLoader huesLoader, GfxDevice device)
             : this(artLoader, huesLoader, device, artLoader.Count)
         {
         }
 
         /// <summary>Test seam: room for <paramref name="count"/> sprites whatever the loader holds (see <see cref="SetResidentForTests"/>).</summary>
-        internal Art(ArtLoader artLoader, HuesLoader huesLoader, GraphicsDevice device, int count)
+        internal Art(ArtLoader artLoader, HuesLoader huesLoader, GfxDevice device, int count)
         {
             _artLoader = artLoader;
             _huesLoader = huesLoader;
             int page = TextureAtlas.PageSize(4096, 1024);
-            _atlas = new TextureAtlas(device, page, page, SurfaceFormat.Color);
+            _atlas = new TextureAtlas(device, page, page, GfxFormat.Rgba8);
             _spriteInfos = new SpriteInfo[count];
             _realArtBounds = new Rectangle[_spriteInfos.Length];
             _picker = new PixelPicker(_spriteInfos.Length);
@@ -329,7 +330,7 @@ namespace ClassicUO.Renderer.Arts
         /// Test seam: static art <paramref name="graphic"/> as if it were in the atlas already, <paramref name="width"/> x
         /// <paramref name="height"/> on <paramref name="texture"/> (a texture without a device). Size lookups and GetArt then find it without a decode.
         /// </summary>
-        internal void SetResidentForTests(uint graphic, Texture2D texture, int width, int height)
+        internal void SetResidentForTests(uint graphic, GfxTexture texture, int width, int height)
         {
             ref var spriteInfo = ref _spriteInfos[graphic + 0x4000];
             spriteInfo.Texture = texture;
@@ -612,7 +613,7 @@ namespace ClassicUO.Renderer.Arts
         public void TickLru(long nowMs, bool unfocused) => _lru?.Tick(nowMs, unfocused);
 
         // the entries on a page about to be freed load again on their next lookup (synchronously, or through a request)
-        private void DropPage(Texture2D page, System.Collections.Generic.List<uint> keys)
+        private void DropPage(GfxTexture page, System.Collections.Generic.List<uint> keys)
         {
             if (keys == null)
             {

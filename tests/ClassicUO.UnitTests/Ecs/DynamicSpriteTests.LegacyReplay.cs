@@ -3,9 +3,9 @@ using System.Runtime.CompilerServices;
 using ClassicUO.Assets;
 using ClassicUO.Ecs;
 using ClassicUO.Game;
+using ClassicUO.Graphics;
 using ClassicUO.Renderer;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 using Uo.Pack;
 using Xunit;
 using EcsEntity = Friflo.Engine.ECS.Entity;
@@ -20,16 +20,16 @@ namespace ClassicUO.UnitTests.Ecs
         {
             public readonly List<LegacyDraw> Calls = new List<LegacyDraw>();
 
-            public bool Draw(Texture2D texture, Vector2 position, Rectangle source, Vector3 hue, bool flip, bool scaled, float depth, SpriteCaptureMode mode)
+            public bool Draw(GfxTexture texture, Vector2 position, Rectangle source, Vector3 hue, bool flip, bool scaled, float depth, SpriteCaptureMode mode)
             {
                 Calls.Add(new LegacyDraw { Texture = texture, Position = position, Source = source, Hue = hue, Depth = depth, Flip = flip, Mode = mode });
 
                 return true;
             }
 
-            public bool DrawRotated(Texture2D texture, Vector2 position, Rectangle source, Vector3 hue, float rotation, float depth) => true;
+            public bool DrawRotated(GfxTexture texture, Vector2 position, Rectangle source, Vector3 hue, float rotation, float depth) => true;
 
-            public bool DrawSitted(Texture2D texture, Vector2 position, Rectangle source, Vector3 mod, Vector3 hue, bool flip, float depth)
+            public bool DrawSitted(GfxTexture texture, Vector2 position, Rectangle source, Vector3 mod, Vector3 hue, bool flip, float depth)
             {
                 Calls.Add(new LegacyDraw
                 {

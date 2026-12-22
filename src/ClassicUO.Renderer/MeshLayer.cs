@@ -3,6 +3,7 @@
 using System;
 using BitOperations = System.Numerics.BitOperations;
 using System.Runtime.CompilerServices;
+using ClassicUO.Graphics;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using static ClassicUO.Renderer.UltimaBatcher2D;
@@ -11,7 +12,7 @@ namespace ClassicUO.Renderer
 {
     public struct TextureRun
     {
-        public Texture2D Texture;
+        public GfxTexture Texture;
         public int Start;
         public int Count;
     }
@@ -27,7 +28,7 @@ namespace ClassicUO.Renderer
 
         // Sprite data (parallel arrays, must be in texture-sorted order)
         public PositionNormalTextureColor4[] Vertices = new PositionNormalTextureColor4[INITIAL_CAPACITY];
-        public Texture2D[] Textures = new Texture2D[INITIAL_CAPACITY];
+        public GfxTexture[] Textures = new GfxTexture[INITIAL_CAPACITY];
         public int Count;
 
         // GPU vertex buffer
@@ -378,7 +379,7 @@ namespace ClassicUO.Renderer
         /// Writes a quad at a specific index from a texture atlas source rectangle.
         /// Does not modify Count — caller is responsible for setting Count after all writes.
         /// </summary>
-        public void WriteQuadAt(int index, Texture2D texture, Rectangle sourceRect, int posX, int posY,
+        public void WriteQuadAt(int index, GfxTexture texture, Rectangle sourceRect, int posX, int posY,
             Vector3 hue, float depth, float uvInset = 0f)
         {
             ref var vertex = ref Vertices[index];
@@ -481,8 +482,8 @@ namespace ClassicUO.Renderer
                 _visibleIndexData = new short[maxIndices];
 
             short[] indexData = _visibleIndexData;
-            Texture2D[] textures = Textures;
-            Texture2D curTexture = null;
+            GfxTexture[] textures = Textures;
+            GfxTexture curTexture = null;
             int runStart = 0;
             int indexPos = 0;
 
@@ -522,7 +523,7 @@ namespace ClassicUO.Renderer
             return VisibleSpriteCount > 0;
         }
 
-        private void AddRun(Texture2D texture, int runStart)
+        private void AddRun(GfxTexture texture, int runStart)
         {
             if (VisibleRunCount >= VisibleRuns.Length)
                 Array.Resize(ref VisibleRuns, VisibleRuns.Length * 2);

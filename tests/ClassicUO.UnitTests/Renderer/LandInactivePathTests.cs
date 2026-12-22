@@ -3,6 +3,8 @@ using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Collections.Generic;
+using ClassicUO.Graphics;
+using ClassicUO.UnitTests.Graphics;
 using ClassicUO.UnitTests.TestSupport;
 using ClassicUO.Game.Scenes;
 using ClassicUO.Renderer;
@@ -117,9 +119,9 @@ public class LandInactivePathTests
 
     private sealed class QuadCapture : ISpriteCapture
     {
-        public bool Draw(Texture2D texture, Vector2 position, Rectangle source, Vector3 hue, bool flip, bool scaled, float depth, SpriteCaptureMode mode) => false;
-        public bool DrawRotated(Texture2D texture, Vector2 position, Rectangle source, Vector3 hue, float rotation, float depth) => false;
-        public bool DrawSitted(Texture2D texture, Vector2 position, Rectangle source, Vector3 mod, Vector3 hue, bool flip, float depth) => false;
+        public bool Draw(GfxTexture texture, Vector2 position, Rectangle source, Vector3 hue, bool flip, bool scaled, float depth, SpriteCaptureMode mode) => false;
+        public bool DrawRotated(GfxTexture texture, Vector2 position, Rectangle source, Vector3 hue, float rotation, float depth) => false;
+        public bool DrawSitted(GfxTexture texture, Vector2 position, Rectangle source, Vector3 mod, Vector3 hue, bool flip, float depth) => false;
     }
 
     [Fact]
@@ -221,11 +223,9 @@ public class LandInactivePathTests
         Set("_rasterizerState", new RasterizerState());
         Set("_recordPass", record); Set("_recSegments", new List<RecordedSegment>());
         Set("_landClip", true); Set("_landMark", -1); Set("_geoMark", -1);
-        Set("_vertexInfo", vertices); Set("_textureInfo", new Texture2D[4]);
+        Set("_vertexInfo", vertices); Set("_textureInfo", new GfxTexture[4]);
         Set("_started", true);
-        var texture = (Texture2D)RuntimeHelpers.GetUninitializedObject(typeof(Texture2D));
-        typeof(Texture2D).GetProperty("Width")!.SetValue(texture, 64);
-        typeof(Texture2D).GetProperty("Height")!.SetValue(texture, 64);
+        var texture = TestTexture.New(64, 64);
         var heights = new UltimaBatcher2D.YOffsets();
         var normal = Vector3.UnitZ;
         Assert.False(batcher.BeginLandBatch()); // Preserve the GPU's existing deferred recorder.
@@ -271,7 +271,7 @@ public class LandInactivePathTests
         Set("_recordPass", owned ? record : null!); Set("_recSegments", segments);
         Set("_numSprites", 1); Set("_recSegmentStart", 1);
         Set("_vertexInfo", new UltimaBatcher2D.PositionNormalTextureColor4[1]);
-        Set("_textureInfo", new Texture2D[1]);
+        Set("_textureInfo", new GfxTexture[1]);
         Set("_blendState", BlendState.AlphaBlend); Set("_stencil", DepthStencilState.Default);
         Set("_sampler", SamplerState.PointClamp); Set("_transformMatrix", Matrix.Identity);
         Set("_brightlight", float.NaN); Set("_circleRadius", float.NaN);

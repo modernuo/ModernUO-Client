@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
+using ClassicUO.Graphics;
 using ClassicUO.Renderer.Effects;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
@@ -32,7 +33,7 @@ namespace ClassicUO.Renderer
         private readonly DynamicVertexBuffer _vertexBuffer;
         private DynamicIndexBuffer _dynamicIndexBuffer;
         private readonly BasicUOEffect _basicUOEffect;
-        private Texture2D[] _textureInfo;
+        private GfxTexture[] _textureInfo;
         private PositionNormalTextureColor4[] _vertexInfo;
 
 
@@ -40,7 +41,7 @@ namespace ClassicUO.Renderer
         {
             GraphicsDevice = device;
 
-            _textureInfo = new Texture2D[MAX_SPRITES];
+            _textureInfo = new GfxTexture[MAX_SPRITES];
             _vertexInfo = new PositionNormalTextureColor4[MAX_SPRITES];
             _vertexBuffer = new DynamicVertexBuffer(GraphicsDevice, PositionNormalTextureColor4.VertexDeclaration, MAX_VERTICES, BufferUsage.WriteOnly);
             _indexBuffer = new IndexBuffer(GraphicsDevice, IndexElementSize.SixteenBits, MAX_INDICES, BufferUsage.WriteOnly);
@@ -253,7 +254,7 @@ namespace ClassicUO.Renderer
             // each glyph goes through Draw, which picks its path and grows the queue
             EnsureStarted();
 
-            Texture2D textureValue = spriteFont.Texture;
+            GfxTexture textureValue = spriteFont.Texture;
             List<Rectangle> glyphData = spriteFont.GlyphData;
             List<Rectangle> croppingData = spriteFont.CroppingData;
             List<Vector3> kerning = spriteFont.Kerning;
@@ -355,7 +356,7 @@ namespace ClassicUO.Renderer
 
         public void DrawStretchedLand
         (
-            Texture2D texture,
+            GfxTexture texture,
             Vector2 position,
             Rectangle sourceRect,
             ref YOffsets yOffsets,
@@ -420,7 +421,7 @@ namespace ClassicUO.Renderer
             PushSprite(texture);
         }
 
-        public void DrawShadow(Texture2D texture, Vector2 position, Rectangle sourceRect, bool flip, float depth)
+        public void DrawShadow(GfxTexture texture, Vector2 position, Rectangle sourceRect, bool flip, float depth)
         {
             if (Capture != null && Capture.Draw(texture, position, sourceRect, new Vector3(0, ShaderHueTranslator.SHADER_SHADOW, 1f), flip, false, depth, SpriteCaptureMode.Shadow))
             {
@@ -452,7 +453,7 @@ namespace ClassicUO.Renderer
 
         public void DrawCharacterSitted
         (
-            Texture2D texture,
+            GfxTexture texture,
             Vector2 position,
             Rectangle sourceRect,
             Vector3 mod,
@@ -512,7 +513,7 @@ namespace ClassicUO.Renderer
         }
 
         private void DrawSittedSection(
-            Texture2D texture,
+            GfxTexture texture,
             ref Rectangle sourceRect,
             ref Vector3 hue,
             bool flip,
@@ -572,7 +573,7 @@ namespace ClassicUO.Renderer
 
         public void DrawTiled
         (
-            Texture2D texture,
+            GfxTexture texture,
             Rectangle destinationRectangle,
             Rectangle sourceRectangle,
             Vector3 hue,
@@ -615,7 +616,7 @@ namespace ClassicUO.Renderer
 
         public bool DrawRectangle
         (
-            Texture2D texture,
+            GfxTexture texture,
             int x,
             int y,
             int width,
@@ -649,7 +650,7 @@ namespace ClassicUO.Renderer
 
         public void DrawLine
         (
-            Texture2D texture,
+            GfxTexture texture,
             Vector2 start,
             Vector2 end,
             Vector3 color,
@@ -679,7 +680,7 @@ namespace ClassicUO.Renderer
 
         public void Draw
         (
-            Texture2D texture,
+            GfxTexture texture,
             Vector2 position,
             Vector3 color,
             float depth
@@ -690,7 +691,7 @@ namespace ClassicUO.Renderer
 
         public void Draw
         (
-            Texture2D texture,
+            GfxTexture texture,
             Vector2 position,
             Rectangle? sourceRectangle,
             Vector3 color,
@@ -727,7 +728,7 @@ namespace ClassicUO.Renderer
 
         public void Draw
         (
-            Texture2D texture,
+            GfxTexture texture,
             Vector2 position,
             Rectangle? sourceRectangle,
             Vector3 color,
@@ -788,7 +789,7 @@ namespace ClassicUO.Renderer
 
         public void Draw
         (
-            Texture2D texture,
+            GfxTexture texture,
             Vector2 position,
             Rectangle? sourceRectangle,
             Vector3 color,
@@ -846,7 +847,7 @@ namespace ClassicUO.Renderer
 
         public void Draw
         (
-            Texture2D texture,
+            GfxTexture texture,
             Rectangle destinationRectangle,
             Vector3 color,
             float layerDepth
@@ -874,7 +875,7 @@ namespace ClassicUO.Renderer
 
         public void Draw
         (
-            Texture2D texture,
+            GfxTexture texture,
             Rectangle destinationRectangle,
             Rectangle? sourceRectangle,
             Vector3 color,
@@ -918,7 +919,7 @@ namespace ClassicUO.Renderer
 
         public void Draw
         (
-            Texture2D texture,
+            GfxTexture texture,
             Rectangle destinationRectangle,
             Rectangle? sourceRectangle,
             Vector3 color,
@@ -976,7 +977,7 @@ namespace ClassicUO.Renderer
 
         private void AddSprite
         (
-            Texture2D texture,
+            GfxTexture texture,
             float sourceX,
             float sourceY,
             float sourceW,
@@ -1301,7 +1302,7 @@ namespace ClassicUO.Renderer
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private bool PushSprite(Texture2D texture)
+        private bool PushSprite(GfxTexture texture)
         {
             if (texture == null || texture.IsDisposed)
             {
@@ -1332,7 +1333,7 @@ namespace ClassicUO.Renderer
             return _dynamicIndexBuffer;
         }
 
-        public void DrawDirectIndexed(Texture2D texture, int startIndex, int primitiveCount, int numVertices)
+        public void DrawDirectIndexed(GfxTexture texture, int startIndex, int primitiveCount, int numVertices)
         {
             AbortRecordingIfActive();
             if (_deferWorld) return;
@@ -1494,7 +1495,7 @@ namespace ClassicUO.Renderer
 
         // Applies the states and draws sprites [start, start + count) of the arrays: one vertex upload per MAX_SPRITES,
         // one draw call per run of equal textures. Flush() draws the queue with it; a recorded pass (B8) draws its segments.
-        private void DrawRange(PositionNormalTextureColor4[] vertices, Texture2D[] textures, int start, int count)
+        private void DrawRange(PositionNormalTextureColor4[] vertices, GfxTexture[] textures, int start, int count)
         {
             long t0 = CollectFrameStats ? Stopwatch.GetTimestamp() : 0;
 
@@ -1517,11 +1518,11 @@ namespace ClassicUO.Renderer
                 int baseOff = UpdateVertexBuffer(vertices, arrayOffset, batchSize);
                 int offset = 0;
 
-                Texture2D curTexture = textures[arrayOffset];
+                GfxTexture curTexture = textures[arrayOffset];
 
                 for (int i = 1; i < batchSize; ++i)
                 {
-                    Texture2D tex = textures[arrayOffset + i];
+                    GfxTexture tex = textures[arrayOffset + i];
 
                     if (tex != curTexture)
                     {
@@ -1547,7 +1548,7 @@ namespace ClassicUO.Renderer
         // anim_atlas_lru / atlas_lru: a draw call marks its atlas page used (one type test per draw call, not per sprite);
         // CUO_ATLAS_LRU_CHECK: no draw names a freed page
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private static void UsePage(Texture texture)
+        private static void UsePage(GfxTexture texture)
         {
             Animations.AtlasPageClock.Touch(texture);
 #if CUO_DEVTOOLS
@@ -1559,7 +1560,7 @@ namespace ClassicUO.Renderer
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private void InternalDraw(Texture texture, int baseSprite, int batchSize)
+        private void InternalDraw(GfxTexture texture, int baseSprite, int batchSize)
         {
             if (CollectFrameStats)
             {

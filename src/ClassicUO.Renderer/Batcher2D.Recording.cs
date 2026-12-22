@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
+using ClassicUO.Graphics;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using System;
@@ -27,7 +28,7 @@ namespace ClassicUO.Renderer
     public sealed class RecordedPass
     {
         internal UltimaBatcher2D.PositionNormalTextureColor4[] Vertices = new UltimaBatcher2D.PositionNormalTextureColor4[UltimaBatcher2D.MAX_SPRITES];
-        internal Texture2D[] Textures = new Texture2D[UltimaBatcher2D.MAX_SPRITES];
+        internal GfxTexture[] Textures = new GfxTexture[UltimaBatcher2D.MAX_SPRITES];
         internal List<RecordedSegment> Segments = new();
         internal int SpriteCount;
         internal bool Valid;
@@ -277,7 +278,7 @@ namespace ClassicUO.Renderer
         {
             int n = _numSprites;
 
-            return pass.Valid && pass.SpriteCount == n && RecordedPass.RecordingsEqual<Texture2D>(
+            return pass.Valid && pass.SpriteCount == n && RecordedPass.RecordingsEqual<GfxTexture>(
                 _recSegments, pass.Segments,
                 _vertexInfo.AsSpan(0, n), pass.Vertices.AsSpan(0, n),
                 _textureInfo.AsSpan(0, n), pass.Textures.AsSpan(0, n)
@@ -314,7 +315,7 @@ namespace ClassicUO.Renderer
             _recSegmentStart = _numSprites;
         }
 
-        private void Replay(List<RecordedSegment> segments, PositionNormalTextureColor4[] vertices, Texture2D[] textures, int fromSegment)
+        private void Replay(List<RecordedSegment> segments, PositionNormalTextureColor4[] vertices, GfxTexture[] textures, int fromSegment)
         {
             if (fromSegment >= segments.Count)
             {

@@ -6,6 +6,8 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using ClassicUO.Graphics;
+using ClassicUO.UnitTests.Graphics;
 using ClassicUO.UnitTests.TestSupport;
 using ClassicUO.Assets;
 using ClassicUO.Configuration;
@@ -842,7 +844,7 @@ public sealed partial class GpuLegacyDepthParityTests : IDisposable
         typeof(UltimaBatcher2D).GetField("_vertexInfo", BindingFlags.NonPublic | BindingFlags.Instance)!
             .SetValue(batcher, new UltimaBatcher2D.PositionNormalTextureColor4[UltimaBatcher2D.MAX_SPRITES]);
         typeof(UltimaBatcher2D).GetField("_textureInfo", BindingFlags.NonPublic | BindingFlags.Instance)!
-            .SetValue(batcher, new Texture2D[UltimaBatcher2D.MAX_SPRITES]);
+            .SetValue(batcher, new GfxTexture[UltimaBatcher2D.MAX_SPRITES]);
         StencilField.SetValue(batcher, DepthStencilState.Default);
         if (failFlush)
         {
@@ -898,10 +900,10 @@ public sealed partial class GpuLegacyDepthParityTests : IDisposable
             }
             return !QueueSprite;
         }
-        public bool Draw(Texture2D t, Vector2 p, Rectangle s, Vector3 h, bool f, bool scaled, float d, SpriteCaptureMode m)
+        public bool Draw(GfxTexture t, Vector2 p, Rectangle s, Vector3 h, bool f, bool scaled, float d, SpriteCaptureMode m)
             => Capture(d, m, h, p);
-        public bool DrawRotated(Texture2D t, Vector2 p, Rectangle s, Vector3 h, float r, float d) => Capture(d, SpriteCaptureMode.Normal, h, p);
-        public bool DrawSitted(Texture2D t, Vector2 p, Rectangle s, Vector3 mod, Vector3 h, bool f, float d) => Capture(d, SpriteCaptureMode.Normal, h, p);
+        public bool DrawRotated(GfxTexture t, Vector2 p, Rectangle s, Vector3 h, float r, float d) => Capture(d, SpriteCaptureMode.Normal, h, p);
+        public bool DrawSitted(GfxTexture t, Vector2 p, Rectangle s, Vector3 mod, Vector3 h, bool f, float d) => Capture(d, SpriteCaptureMode.Normal, h, p);
     }
 
     private sealed class DepthMarker(DepthCapture capture) : GameObject(null)
@@ -1366,7 +1368,7 @@ public sealed partial class GpuLegacyDepthParityTests : IDisposable
         var gpu = (GpuWorldRenderer)RuntimeHelpers.GetUninitializedObject(typeof(GpuWorldRenderer));
         foreach (var (name, value) in new (string, object)[] { ("_pack", pack), ("_scene", new GameScene(world)), ("_object", obj), ("_dynamic", new SpriteInstance[2]) })
             typeof(GpuWorldRenderer).GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(gpu, value);
-        var texture = (Texture2D)RuntimeHelpers.GetUninitializedObject(typeof(Texture2D));
+        var texture = TestTexture.New();
         var rect = new Rectangle(0, 0, 44, 44);
         PackSpriteMap.Register(texture, rect, 0);
         try
@@ -1695,8 +1697,8 @@ public sealed partial class GpuLegacyDepthParityTests : IDisposable
                 if (mixed && i == 8) data[0x0E80 + i].Flags = TileFlags.Translucent;
             }
             // Use ChunkMesh's real first-seen texture buckets, with device-free texture identities.
-            var textureA = (Texture2D)RuntimeHelpers.GetUninitializedObject(typeof(Texture2D));
-            var textureB = (Texture2D)RuntimeHelpers.GetUninitializedObject(typeof(Texture2D));
+            var textureA = TestTexture.New();
+            var textureB = TestTexture.New();
             var textures = Enumerable.Range(0, 10).Select(i => twoTextures && i == 7 ? textureB : textureA).ToArray();
             var buckets = new TextureBucketTracker(2);
             foreach (var texture in textures) buckets.Count(texture);

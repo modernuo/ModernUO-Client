@@ -1,8 +1,9 @@
 using System;
 using System.Runtime.CompilerServices;
+using ClassicUO.Graphics;
 using ClassicUO.Renderer;
 using FluentAssertions;
-using Microsoft.Xna.Framework.Graphics;
+using ClassicUO.UnitTests.Graphics;
 using Xunit;
 
 namespace ClassicUO.UnitTests.Renderer
@@ -14,21 +15,20 @@ namespace ClassicUO.UnitTests.Renderer
     [Collection(nameof(MeshVisibilityCollection))]
     public sealed class MeshVisibilityTests
     {
-        private static Texture2D[] Textures(int n)
+        private static GfxTexture[] Textures(int n)
         {
-            var t = new Texture2D[n];
+            var t = new GfxTexture[n];
 
             for (int i = 0; i < n; i++)
             {
                 // identity only: never drawn, never disposed
-                t[i] = (Texture2D)RuntimeHelpers.GetUninitializedObject(typeof(Texture2D));
-                GC.SuppressFinalize(t[i]);
+                t[i] = TestTexture.New();
             }
 
             return t;
         }
 
-        private static void Fill(MeshLayer layer, int count, Texture2D[] textures)
+        private static void Fill(MeshLayer layer, int count, GfxTexture[] textures)
         {
             layer.Reset();
             layer.EnsureCapacity(count);
@@ -60,7 +60,7 @@ namespace ClassicUO.UnitTests.Renderer
         private static void ShouldMatch(MeshLayer layer, bool[] visible, int count)
         {
             var indices = new System.Collections.Generic.List<short>();
-            var runs = new System.Collections.Generic.List<(Texture2D Texture, int Start, int Count)>();
+            var runs = new System.Collections.Generic.List<(GfxTexture Texture, int Start, int Count)>();
             int sprites = 0;
 
             for (int i = 0; i < count; i++)
@@ -70,7 +70,7 @@ namespace ClassicUO.UnitTests.Renderer
                     continue;
                 }
 
-                Texture2D tex = layer.Textures[i];
+                GfxTexture tex = layer.Textures[i];
 
                 if (runs.Count == 0 || !ReferenceEquals(runs[^1].Texture, tex))
                 {

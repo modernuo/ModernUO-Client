@@ -5,8 +5,8 @@ using ClassicUO.Game.Data;
 using ClassicUO.Game.Managers;
 using ClassicUO.Game.Scenes;
 using ClassicUO.Game.UI.Controls;
+using ClassicUO.Graphics;
 using ClassicUO.Renderer;
-using Microsoft.Xna.Framework.Graphics;
 using Microsoft.Xna.Framework;
 using System.Collections.Generic;
 using System.Linq;
@@ -193,7 +193,7 @@ namespace ClassicUO.Game.UI.Gumps
             {
                 Vector3 hueVector = ShaderHueTranslator.GetHueVector(_warningLinesHue);
 
-                Texture2D white = SolidColorTextureCache.GetTexture(Color.White);
+                GfxTexture white = SolidColorTextureCache.GetTexture(Color.White);
 
                 renderLists.AddGumpNoAtlas(GumpCommand.SpriteStretched(white, new Rectangle(_data.ScreenCoordinateX, _data.ScreenCoordinateY, _data.Width, 2), hueVector, layerDepth));
                 renderLists.AddGumpNoAtlas(GumpCommand.SpriteStretched(white, new Rectangle(_data.ScreenCoordinateX, _data.ScreenCoordinateY + Parent.Height - 2, _data.Width, 2), hueVector, layerDepth));

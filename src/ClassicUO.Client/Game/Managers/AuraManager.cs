@@ -1,11 +1,13 @@
 ﻿// SPDX-License-Identifier: BSD-2-Clause
 
 using ClassicUO.Configuration;
+using ClassicUO.Graphics;
 using ClassicUO.Input;
 using ClassicUO.Renderer;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using System;
+using System.Runtime.InteropServices;
 
 namespace ClassicUO.Game.Managers
 {
@@ -22,7 +24,7 @@ namespace ClassicUO.Game.Managers
             }
         );
 
-        private Texture2D _texture;
+        private GfxTexture _texture;
         private readonly int _radius;
 
         public Aura(int radius)
@@ -44,8 +46,8 @@ namespace ClassicUO.Game.Managers
                 var data = GenerateBlendedCircleColors(_radius);
 
                 _texture?.Dispose();
-                _texture = new Texture2D(batcher.GraphicsDevice, w, h, false, SurfaceFormat.Color);
-                _texture.SetData(data);
+                _texture = Client.Game.Gfx.CreateTexture(w, h, GfxFormat.Rgba8);
+                Client.Game.Gfx.Update(_texture, _texture.Bounds, MemoryMarshal.AsBytes<Color>(data));
                 ClassicUO.Renderer.TextureUploads.Changed();
             }
 

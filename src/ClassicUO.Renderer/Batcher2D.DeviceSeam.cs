@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 using System.Runtime.CompilerServices;
+using ClassicUO.Graphics;
+using ClassicUO.Graphics.Fna;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 
@@ -19,7 +21,7 @@ namespace ClassicUO.Renderer
         void Indices(IndexBuffer buffer);
         void Stream(VertexBuffer buffer);
         void Streams(VertexBufferBinding[] bindings);
-        void Texture(Texture texture);
+        void Texture(GfxTexture texture);
         void ApplyPass();
         void ApplyInstanced();
         void RestoreTechnique();
@@ -79,10 +81,10 @@ namespace ClassicUO.Renderer
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private void DevTexture(Texture texture)
+        private void DevTexture(GfxTexture texture)
         {
             if (DeviceSeam != null) DeviceSeam.Texture(texture);
-            else GraphicsDevice.Textures[0] = texture;
+            else GraphicsDevice.Textures[0] = FnaBridge.Native(texture); // phase 1 bridge
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]

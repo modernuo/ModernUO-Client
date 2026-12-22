@@ -336,7 +336,7 @@ namespace ClassicUO.Game.UI.Gumps
             {
                 float layerDepth = layerDepthRef;
                 Vector3 hueVector = ShaderHueTranslator.GetHueVector(0);
-                renderLists.AddGumpNoAtlas(GumpCommand.SpriteStretched(Texture, new Rectangle(x, y + 7, Width, Height), hueVector, layerDepth));
+                renderLists.AddGumpNoAtlas(GumpCommand.SpriteStretched(Graphics.Fna.FnaBridge.Wrap(Texture), new Rectangle(x, y + 7, Width, Height), hueVector, layerDepth));
                 return true;
             }
         }

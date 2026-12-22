@@ -247,8 +247,9 @@ namespace ClassicUO.UnitTests.Game
                 .SelectMany(MiniMapDrawGuardTests.CalledMethods)
                 .ToList();
 
-            called.Should().Contain("Texture2D.SetDataPointerEXT", "the scan sees texture calls");
-            called.Should().NotContain(n => n.StartsWith("Texture2D.GetData", StringComparison.Ordinal));
+            called.Should().Contain("GfxDevice.Update", "the scan sees texture calls");
+            called.Should().NotContain("GfxDevice.ReadPixels");
+            called.Should().NotContain(n => n.StartsWith("Texture2D.", StringComparison.Ordinal));
         }
     }
 

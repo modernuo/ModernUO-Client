@@ -2,12 +2,12 @@
 
 using System;
 using System.Runtime.CompilerServices;
+using ClassicUO.Graphics;
 using ClassicUO.Utility.Logging;
 using ClassicUO.Ecs;
 using ClassicUO.Game.Map;
 using ClassicUO.Renderer;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 using Uo.Pack;
 using Uo.Render;
 using Uo.Buffers;
@@ -259,7 +259,7 @@ namespace ClassicUO.Game
         /// replay its position is (origin + X, origin + Y) and its depth MobileSpriteExtract.DepthOf(baseDepth, Kind, Add).</summary>
         public struct LegacyEntry
         {
-            public Texture2D Texture;
+            public GfxTexture Texture;
             public Rectangle Source;
             // Null preserves the frozen absent-profile rectangle; empty means a transparent authored slice.
             public Rectangle? PoseOrderBounds;

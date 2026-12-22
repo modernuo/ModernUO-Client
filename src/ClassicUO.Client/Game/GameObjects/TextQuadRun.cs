@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-2-Clause
+using ClassicUO.Graphics;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 
 namespace ClassicUO.Game
 {
@@ -13,7 +13,7 @@ namespace ClassicUO.Game
     // Relative, unscaled geometry: projection must keep the legacy path's two separate truncations.
     internal struct TextQuadRun
     {
-        internal Texture2D Texture;
+        internal GfxTexture Texture;
         internal Rectangle UV;
         internal int X, Y, Width, Height;
         internal bool Underline;

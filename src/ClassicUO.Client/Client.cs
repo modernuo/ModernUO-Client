@@ -126,22 +126,22 @@ namespace ClassicUO
             game.GraphicsDevice.Textures[1] = hueSamplers[0];
             game.GraphicsDevice.Textures[2] = hueSamplers[1];
 
-            Animations = new Renderer.Animations.Animations(FileManager.Animations, game.GraphicsDevice);
+            Animations = new Renderer.Animations.Animations(FileManager.Animations, game.Gfx);
             ClassicUO.Game.AnimAtlasLruSetup.Enable(Animations);
-            Arts = new Renderer.Arts.Art(FileManager.Arts, FileManager.Hues, game.GraphicsDevice);
+            Arts = new Renderer.Arts.Art(FileManager.Arts, FileManager.Hues, game.Gfx);
             Uo.Buffers.LargeBufferPool.Warn = static s => Log.Warn(s);
 #if CUO_DEVTOOLS
             Uo.Buffers.PoolAudit.Log = static s => Log.Warn(s);
 #endif
-            Gumps = new Renderer.Gumps.Gump(FileManager.Gumps, game.GraphicsDevice, GumpDecodeBudgetEnabled());
+            Gumps = new Renderer.Gumps.Gump(FileManager.Gumps, game.Gfx, GumpDecodeBudgetEnabled());
             var poolCaps = ClassicUO.Game.LargePoolCaps.Apply(GumpDecodeBudgetEnabled());
             MobileFrameCache.LogRetention();
             Log.Trace($"[bufpools] caps: general {poolCaps.GeneralBytes >> 20} MiB ({poolCaps.ScratchThreads} scratch threads), region {poolCaps.RegionCount} buffers / {poolCaps.RegionBytes >> 20} MiB, page {poolCaps.PageCount} chunks / {poolCaps.PageBytes >> 20} MiB");
-            Texmaps = new Renderer.Texmaps.Texmap(FileManager.Texmaps, game.GraphicsDevice);
-            Lights = new Renderer.Lights.Light(FileManager.Lights, game.GraphicsDevice);
-            MultiMaps = new Renderer.MultiMaps.MultiMap(FileManager.MultiMaps, game.GraphicsDevice);
+            Texmaps = new Renderer.Texmaps.Texmap(FileManager.Texmaps, game.Gfx);
+            Lights = new Renderer.Lights.Light(FileManager.Lights, game.Gfx);
+            MultiMaps = new Renderer.MultiMaps.MultiMap(FileManager.MultiMaps, game.Gfx);
             Sounds = new Renderer.Sounds.Sound(FileManager.Sounds);
-            FontGlyphAtlas = new Renderer.FontGlyphAtlas(FileManager.Fonts, game.GraphicsDevice);
+            FontGlyphAtlas = new Renderer.FontGlyphAtlas(FileManager.Fonts, game.Gfx);
             ClassicUO.Game.AtlasLruSetup.Enable(this);
             ClassicUO.Game.TextStringCache.Enable();
 

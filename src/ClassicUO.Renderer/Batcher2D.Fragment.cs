@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: BSD-2-Clause
+using ClassicUO.Graphics;
 using Microsoft.Xna.Framework.Graphics;
 using System;
 using System.Collections.Generic;
@@ -9,7 +10,7 @@ namespace ClassicUO.Renderer
     public sealed class SpriteFragment
     {
         internal UltimaBatcher2D.PositionNormalTextureColor4[] Vertices = Array.Empty<UltimaBatcher2D.PositionNormalTextureColor4>();
-        internal Texture2D[] Textures = Array.Empty<Texture2D>();
+        internal GfxTexture[] Textures = Array.Empty<GfxTexture>();
         internal readonly List<RecordedSegment> Segments = new();
         internal RecordedSegment Environment, EndEnvironment;
         public int Count { get; internal set; }
@@ -23,7 +24,7 @@ namespace ClassicUO.Renderer
         }
         public bool SameAs(SpriteFragment other) => Valid && other.Valid && Count == other.Count &&
             EndEnvironment.SameAs(other.EndEnvironment) &&
-            RecordedPass.RecordingsEqual<Texture2D>(Segments, other.Segments, Vertices.AsSpan(0, Count),
+            RecordedPass.RecordingsEqual<GfxTexture>(Segments, other.Segments, Vertices.AsSpan(0, Count),
                 other.Vertices.AsSpan(0, other.Count), Textures.AsSpan(0, Count), other.Textures.AsSpan(0, other.Count));
     }
 

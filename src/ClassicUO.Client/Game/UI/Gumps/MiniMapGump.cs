@@ -5,12 +5,13 @@ using ClassicUO.Game.Data;
 using ClassicUO.Game.GameObjects;
 using ClassicUO.Game.Map;
 using ClassicUO.Game.Scenes;
+using ClassicUO.Graphics;
 using ClassicUO.Input;
 using ClassicUO.Renderer;
 using ClassicUO.Utility;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 using System;
+using System.Runtime.InteropServices;
 using System.Xml;
 
 namespace ClassicUO.Game.UI.Gumps
@@ -207,7 +208,7 @@ namespace ClassicUO.Game.UI.Gumps
                 int w = Width >> 1;
                 int h = Height >> 1;
 
-                Texture2D mobilesTextureDot = SolidColorTextureCache.GetTexture(Color.Red);
+                GfxTexture mobilesTextureDot = SolidColorTextureCache.GetTexture(Color.Red);
 
                 foreach (Mobile mob in World.Mobiles.Values)
                 {
@@ -265,7 +266,7 @@ namespace ClassicUO.Game.UI.Gumps
         }
 
         private unsafe void CreateMiniMapTexture(
-            Texture2D texture,
+            GfxTexture texture,
             Rectangle bounds,
             bool force = false
         )
@@ -448,11 +449,8 @@ namespace ClassicUO.Game.UI.Gumps
                 }
             }
 
-            fixed (uint* ptr = data)
-            {
-                texture.SetDataPointerEXT(0, bounds, (IntPtr)ptr, data.Length * sizeof(uint));
-                ClassicUO.Renderer.TextureUploads.Changed();
-            }
+            Client.Game.Gfx.Update(texture, bounds, MemoryMarshal.AsBytes<uint>(data));
+            ClassicUO.Renderer.TextureUploads.Changed();
         }
 
         private unsafe void CreatePixels(

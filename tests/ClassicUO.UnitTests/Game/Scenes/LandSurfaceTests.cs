@@ -2,8 +2,10 @@ using Uo.Render;
 using Xunit;
 using System;
 using System.Runtime.InteropServices;
+using ClassicUO.Graphics;
 using ClassicUO.Renderer;
 using ClassicUO.Game.Scenes;
+using ClassicUO.UnitTests.Graphics;
 
 namespace ClassicUO.UnitTests.Game.Scenes
 {
@@ -100,11 +102,9 @@ namespace ClassicUO.UnitTests.Game.Scenes
             void Set(string name, object value) => typeof(UltimaBatcher2D).GetField(name,
                 System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.SetValue(batcher, value);
             Set("_vertexInfo", vertices);
-            Set("_textureInfo", new Microsoft.Xna.Framework.Graphics.Texture2D[vertices.Length]);
+            Set("_textureInfo", new GfxTexture[vertices.Length]);
             Set("_landClip", true); Set("_landMark", -1); Set("_geoMark", -1);
-            var texture = (Microsoft.Xna.Framework.Graphics.Texture2D)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(Microsoft.Xna.Framework.Graphics.Texture2D));
-            typeof(Microsoft.Xna.Framework.Graphics.Texture2D).GetProperty("Width")!.SetValue(texture, 64);
-            typeof(Microsoft.Xna.Framework.Graphics.Texture2D).GetProperty("Height")!.SetValue(texture, 64);
+            var texture = TestTexture.New(64, 64);
             var heights = new UltimaBatcher2D.YOffsets { Top = 0, Right = 8, Left = -8, Bottom = 0 };
             var normal = Microsoft.Xna.Framework.Vector3.UnitZ;
             batcher.BeginLandTile(200, 0, 0, true);

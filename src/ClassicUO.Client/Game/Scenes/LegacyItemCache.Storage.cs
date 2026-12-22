@@ -2,6 +2,7 @@
 using System;
 using System.Runtime.InteropServices;
 using ClassicUO.Game.GameObjects;
+using ClassicUO.Graphics;
 using ClassicUO.Renderer;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
@@ -17,7 +18,7 @@ namespace ClassicUO.Game.Scenes
 
         internal struct TextureRun
         {
-            public Texture2D Texture;
+            public GfxTexture Texture;
             public int First, Count;
         }
 
@@ -152,7 +153,7 @@ namespace ClassicUO.Game.Scenes
         private static bool TryBuild(in LegacyDraw draw, out LegacySpriteInstance instance)
         {
             instance = default;
-            Texture2D texture = draw.Texture;
+            GfxTexture texture = draw.Texture;
             if (texture == null || texture.IsDisposed || texture.Width <= 0 || texture.Height <= 0 ||
                 draw.Mode != SpriteCaptureMode.Normal || draw.Rotated || draw.Flip ||
                 !Exact(draw.Position.X) || !Exact(draw.Position.Y) ||
@@ -219,7 +220,7 @@ namespace ClassicUO.Game.Scenes
             return _texturesLive;
         }
 
-        public Texture2D TextureAt(int instance)
+        public GfxTexture TextureAt(int instance)
         {
             int low = 0, high = RunCount - 1;
             while (low <= high)

@@ -6,6 +6,7 @@ using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Threading;
 using ClassicUO.Assets;
+using ClassicUO.Graphics;
 using ClassicUO.Utility.Logging;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
@@ -22,7 +23,7 @@ namespace ClassicUO.Renderer.Animations
 
         private SpriteInfo[][][][] _cache;
 
-        public Animations(AnimationsLoader animationLoader, GraphicsDevice device)
+        public Animations(AnimationsLoader animationLoader, GfxDevice device)
         {
             _animationLoader = animationLoader;
             int page = 4096;
@@ -33,7 +34,7 @@ namespace ClassicUO.Renderer.Animations
                 page = p;
             }
 #endif
-            _atlas = new TextureAtlas(device, page, page, SurfaceFormat.Color);
+            _atlas = new TextureAtlas(device, page, page, GfxFormat.Rgba8);
             _cache = new SpriteInfo[animationLoader.BodyCount][][][];
             _queue = new DecodeQueue<DirectionJob>(DecodeBudget.Shared, job => job.Buffers.ReturnAll());
             _retire = Retire;
@@ -550,7 +551,7 @@ namespace ClassicUO.Renderer.Animations
 
         private void EvictPage(int index, long nowMs)
         {
-            Texture2D texture = _atlas.GetPage(index);
+            GfxTexture texture = _atlas.GetPage(index);
 
             if (texture.Tag is AtlasPage page)
             {
@@ -586,7 +587,7 @@ namespace ClassicUO.Renderer.Animations
             TextureUploads.Changed();
         }
 
-        private static bool UsesTexture(SpriteInfo[] sprites, Texture2D texture)
+        private static bool UsesTexture(SpriteInfo[] sprites, GfxTexture texture)
         {
             for (int i = 0; i < sprites.Length; i++)
             {
@@ -675,7 +676,7 @@ namespace ClassicUO.Renderer.Animations
         }
 
         /// <summary>CUO_ANIM_LRU_CHECK: a texture about to be drawn must not be a freed atlas page.</summary>
-        public static void LruCheckUse(Texture2D texture, string where)
+        public static void LruCheckUse(GfxTexture texture, string where)
         {
             if (texture == null)
             {

@@ -7,6 +7,9 @@ using System.Runtime.CompilerServices;
 using System.Runtime.Loader;
 using ClassicUO.Renderer;
 using ClassicUO.Game.Scenes;
+using ClassicUO.Graphics;
+using ClassicUO.Graphics.Fna;
+using ClassicUO.UnitTests.Graphics;
 using Microsoft.Xna.Framework.Graphics;
 using Mono.Cecil;
 using Mono.Cecil.Cil;
@@ -201,9 +204,9 @@ public class LandDrawCorruptionTests
             var check = type.GetNestedType("LandBatchCheck", BindingFlags.NonPublic)!;
             var batcher = RuntimeHelpers.GetUninitializedObject(type);
             // The fake native layer accepts a null device, but the batcher property must exist.
-            var a = (Texture2D)RuntimeHelpers.GetUninitializedObject(typeof(Texture2D));
-            var b = (Texture2D)RuntimeHelpers.GetUninitializedObject(typeof(Texture2D));
-            GC.SuppressFinalize(a); GC.SuppressFinalize(b);
+            using var gfx = new FnaGfxDevice(new FakeFnaDevice(), false); // the draw asks for FNA's texture (phase 1 bridge)
+            GfxTexture a = gfx.CreateTexture(64, 64, GfxFormat.Rgba8);
+            GfxTexture b = gfx.CreateTexture(64, 64, GfxFormat.Rgba8);
             var vertex = type.GetNestedType("PositionNormalTextureColor4")!;
             type.GetMethod("DrawRangeLand", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(batcher,
                 new object[] { Array.CreateInstance(vertex, 4), new[] { a, a, a, b }, 2, 2 });

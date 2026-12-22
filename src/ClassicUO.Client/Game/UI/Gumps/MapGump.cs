@@ -3,11 +3,11 @@
 using ClassicUO.Game.Managers;
 using ClassicUO.Game.Scenes;
 using ClassicUO.Game.UI.Controls;
+using ClassicUO.Graphics;
 using ClassicUO.Input;
 using ClassicUO.Network;
 using ClassicUO.Renderer;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 using System;
 using System.Collections.Generic;
 
@@ -20,7 +20,7 @@ namespace ClassicUO.Game.UI.Gumps
         private PinControl _currentPin;
         private Point _lastPoint;
         private HitBox _hit;
-        private Texture2D _mapTexture;
+        private GfxTexture _mapTexture;
 
         private uint _pinTimer;
 
@@ -68,7 +68,7 @@ namespace ClassicUO.Game.UI.Gumps
 
         public int PlotState { get; private set; }
 
-        public void SetMapTexture(Texture2D texture)
+        public void SetMapTexture(GfxTexture texture)
         {
             _mapTexture?.Dispose();
             _mapTexture = texture;

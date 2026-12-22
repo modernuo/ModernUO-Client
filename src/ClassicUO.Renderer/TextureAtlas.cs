@@ -1,8 +1,9 @@
 ﻿using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
+using ClassicUO.Graphics;
 using StbRectPackSharp;
 using System;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 
 namespace ClassicUO.Renderer
 {
@@ -11,7 +12,7 @@ namespace ClassicUO.Renderer
     {
         int TexturesCount { get; }
 
-        Texture2D GetPage(int index);
+        GfxTexture GetPage(int index);
 
         void RemovePage(int index);
     }
@@ -20,19 +21,19 @@ namespace ClassicUO.Renderer
     {
         private readonly int _width,
             _height;
-        private readonly SurfaceFormat _format;
-        private readonly GraphicsDevice _device;
-        private readonly List<Texture2D> _textureList;
+        private readonly GfxFormat _format;
+        private readonly GfxDevice _device;
+        private readonly List<GfxTexture> _textureList;
         private Packer _packer;
 
-        public TextureAtlas(GraphicsDevice device, int width, int height, SurfaceFormat format)
+        public TextureAtlas(GfxDevice device, int width, int height, GfxFormat format)
         {
             _device = device;
             _width = width;
             _height = height;
             _format = format;
 
-            _textureList = new List<Texture2D>();
+            _textureList = new List<GfxTexture>();
         }
 
         public int TexturesCount => _textureList.Count;
@@ -42,7 +43,7 @@ namespace ClassicUO.Renderer
 
         public long PageBytes => (long)_width * _height * 4;
 
-        public Texture2D GetPage(int index) => _textureList[index];
+        public GfxTexture GetPage(int index) => _textureList[index];
 
         private int _pageSerial;
 
@@ -57,12 +58,12 @@ namespace ClassicUO.Renderer
                 throw new ArgumentOutOfRangeException(nameof(index), $"page {index} of {_textureList.Count} can't be removed (the last page is open)");
             }
 
-            Texture2D texture = _textureList[index];
+            GfxTexture texture = _textureList[index];
             _textureList.RemoveAt(index);
             texture.Dispose();
         }
 
-        public unsafe Texture2D AddSprite(
+        public GfxTexture AddSprite(
             ReadOnlySpan<uint> pixels,
             int width,
             int height,
@@ -91,12 +92,12 @@ namespace ClassicUO.Renderer
             if (index < 0)
             {
                 index = 0;
-                CreateNewTexture2D();
+                CreateNewTexture();
             }
 
             if (!_packer.PackRect(width, height, out pr))
             {
-                CreateNewTexture2D();
+                CreateNewTexture();
                 index = _textureList.Count - 1;
 
                 if (!_packer.PackRect(width, height, out pr))
@@ -105,21 +106,18 @@ namespace ClassicUO.Renderer
                 }
             }
 
-            Texture2D texture = _textureList[index];
+            GfxTexture texture = _textureList[index];
 
-            fixed (uint* src = pixels)
-            {
-                texture.SetDataPointerEXT(0, pr, (IntPtr)src, sizeof(uint) * width * height);
-                TextureUploads.Changed();
-            }
+            _device.Update(texture, pr, MemoryMarshal.AsBytes(pixels.Slice(0, width * height)));
+            TextureUploads.Changed();
 
             return texture;
         }
 
-        private void CreateNewTexture2D()
+        private void CreateNewTexture()
         {
             Utility.Logging.Log.Trace($"creating texture: {_width}x{_height} {_format}");
-            Texture2D texture = new Texture2D(_device, _width, _height, false, _format);
+            GfxTexture texture = _device.CreateTexture(_width, _height, _format);
 
             if (TrackPages)
             {
@@ -149,7 +147,7 @@ namespace ClassicUO.Renderer
 
         public void Dispose()
         {
-            foreach (Texture2D texture in _textureList)
+            foreach (GfxTexture texture in _textureList)
             {
                 if (!texture.IsDisposed)
                 {

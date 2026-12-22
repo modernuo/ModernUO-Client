@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
+using ClassicUO.Graphics;
 using Microsoft.Xna.Framework.Graphics;
 using static ClassicUO.Renderer.UltimaBatcher2D;
 
@@ -108,7 +109,7 @@ namespace ClassicUO.Renderer
         internal sealed class Set
         {
             public PositionNormalTextureColor4[] Vertices;
-            public Texture2D[] Textures;
+            public GfxTexture[] Textures;
             public long[] HueKeys;
             public ulong[] VisBits;
             public ulong[] PrevVisBits;
@@ -124,7 +125,7 @@ namespace ClassicUO.Renderer
                 return new Set
                 {
                     Vertices = new PositionNormalTextureColor4[size],
-                    Textures = new Texture2D[size],
+                    Textures = new GfxTexture[size],
                     HueKeys = new long[size],
                     VisBits = new ulong[words],
                     PrevVisBits = new ulong[words],

@@ -3,6 +3,7 @@ using System;
 using ClassicUO.Configuration;
 using ClassicUO.Game.GameObjects;
 using ClassicUO.Game.Map;
+using ClassicUO.Graphics;
 using ClassicUO.Renderer;
 using Microsoft.Xna.Framework.Graphics;
 
@@ -175,7 +176,7 @@ namespace ClassicUO.Game.Scenes
             return true;
         }
 
-        private void DrawLegacyResidentSlice<TSubmission>(UltimaBatcher2D batcher, LegacyItemCache cache, Texture2D texture,
+        private void DrawLegacyResidentSlice<TSubmission>(UltimaBatcher2D batcher, LegacyItemCache cache, GfxTexture texture,
             int first, int count, int offsetX, int offsetY, int insertAt) where TSubmission : struct
         {
 #if CUO_DEVTOOLS
@@ -204,7 +205,7 @@ namespace ClassicUO.Game.Scenes
                 var cache = run.Cache;
                 // Split for late selection/atlas fallback at the exact item position, never regroup by texture.
                 int first = -1, end = -1;
-                Texture2D texture = null;
+                GfxTexture texture = null;
                 bool resourcesLive = cache.ResourcesLive();
                 for (int i = run.EntryStart; i <= run.EntryEnd; i++)
                 {
@@ -250,7 +251,7 @@ namespace ClassicUO.Game.Scenes
 #endif
                     for (int s = entry.First; s < entry.First + entry.Count; s++)
                     {
-                        Texture2D next = cache.TextureAt(s);
+                        GfxTexture next = cache.TextureAt(s);
                         if (first >= 0 && (!ReferenceEquals(next, texture) || s != end))
                         {
                             DrawLegacyResidentSlice<TSubmission>(batcher, cache, texture, first, end - first, _offset.X, _offset.Y, insertAt);

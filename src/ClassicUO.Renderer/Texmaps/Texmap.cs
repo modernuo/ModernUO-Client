@@ -2,6 +2,7 @@
 using System.Buffers;
 using System.Diagnostics;
 using ClassicUO.Assets;
+using ClassicUO.Graphics;
 using Microsoft.Xna.Framework.Graphics;
 using Uo.Buffers;
 
@@ -14,11 +15,11 @@ namespace ClassicUO.Renderer.Texmaps
         private readonly TexmapsLoader _texmapsLoader;
         private readonly FirstSightDecoder _decoder;
 
-        public Texmap(TexmapsLoader texmapsLoader, GraphicsDevice device)
+        public Texmap(TexmapsLoader texmapsLoader, GfxDevice device)
         {
             _texmapsLoader = texmapsLoader;
             int page = TextureAtlas.PageSize(2048, 512);
-            _atlas = new TextureAtlas(device, page, page, SurfaceFormat.Color);
+            _atlas = new TextureAtlas(device, page, page, GfxFormat.Rgba8);
             _spriteInfos = new SpriteInfo[texmapsLoader.Count];
             _decoder = new FirstSightDecoder("texmap", _spriteInfos.Length, DecodeOnWorker, UploadDecoded,
                 idx => _texmapsLoader.Exists((int)idx) ? DecodeBudget.PooledBytes(_texmapsLoader.PackSpriteEntries[idx].OrigW * _texmapsLoader.PackSpriteEntries[idx].OrigH) : 0L);
@@ -150,7 +151,7 @@ namespace ClassicUO.Renderer.Texmaps
         public void TickLru(long nowMs, bool unfocused) => _lru?.Tick(nowMs, unfocused);
 
         // the entries on a page about to be freed load again on their next lookup
-        private void DropPage(Texture2D page, System.Collections.Generic.List<uint> keys)
+        private void DropPage(GfxTexture page, System.Collections.Generic.List<uint> keys)
         {
             if (keys == null)
             {

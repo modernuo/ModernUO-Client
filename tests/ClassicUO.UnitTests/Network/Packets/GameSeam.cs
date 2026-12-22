@@ -3,6 +3,8 @@ using System.IO;
 using ClassicUO.Assets;
 using ClassicUO.Configuration;
 using ClassicUO.Game;
+using ClassicUO.Graphics;
+using ClassicUO.UnitTests.Graphics;
 using FluentAssertions;
 
 namespace ClassicUO.UnitTests.Network.Packets
@@ -130,14 +132,7 @@ namespace ClassicUO.UnitTests.Network.Packets
         }
 
         /// <summary>A texture object that is never drawn or uploaded (no device): what a control holds when it takes one at construction.</summary>
-        public static Microsoft.Xna.Framework.Graphics.Texture2D TextureWithoutDevice()
-        {
-            var t = (Microsoft.Xna.Framework.Graphics.Texture2D)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(
-                typeof(Microsoft.Xna.Framework.Graphics.Texture2D));
-            GC.SuppressFinalize(t); // it owns no native texture
-
-            return t;
-        }
+        public static GfxTexture TextureWithoutDevice() => TestTexture.New();
 
         /// <summary>Gump <paramref name="graphic"/> as if it were in the atlas, <paramref name="width"/> x <paramref name="height"/>.</summary>
         public void Resident(ushort graphic, int width, int height) =>

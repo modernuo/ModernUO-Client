@@ -9,6 +9,7 @@ using ClassicUO.Configuration;
 using ClassicUO.Game.Data;
 using ClassicUO.Game.GameObjects;
 using ClassicUO.Game.Managers;
+using ClassicUO.Graphics;
 using ClassicUO.Renderer;
 using ClassicUO.Utility.Logging;
 using Microsoft.Xna.Framework;
@@ -119,7 +120,7 @@ namespace ClassicUO.Game.Scenes
 
         /// <summary>E12: a sprite the capture couldn't map (FNA draws it, or the probe drops it), as the view asked for it:
         /// the whole request, including which draw asked (<see cref="FallbackKind"/>).</summary>
-        internal readonly record struct FallbackDraw(GameObject Obj, Texture2D Texture, Vector2 Position, Rectangle Source, Vector3 Hue, bool Flip,
+        internal readonly record struct FallbackDraw(GameObject Obj, GfxTexture Texture, Vector2 Position, Rectangle Source, Vector3 Hue, bool Flip,
                                                      float Depth, SpriteCaptureMode Mode, FallbackKind Kind);
 
         /// <summary>E12: the draw call behind a <see cref="FallbackDraw"/>. (The seated and rotated draws were the mobile and
@@ -883,7 +884,7 @@ namespace ClassicUO.Game.Scenes
             return true;
         }
 
-        public bool Draw(Texture2D texture, Vector2 position, Rectangle source, Vector3 hue, bool flip, bool scaled, float depth, SpriteCaptureMode mode)
+        public bool Draw(GfxTexture texture, Vector2 position, Rectangle source, Vector3 hue, bool flip, bool scaled, float depth, SpriteCaptureMode mode)
         {
             if (_object == null)
             {
@@ -930,12 +931,12 @@ namespace ClassicUO.Game.Scenes
 
         // The seated (MobileView) and rotated (GameEffectView) draws were the deleted dynamic views'; the captured statics and
         // multis make neither. False: the batcher draws it.
-        public bool DrawSitted(Texture2D texture, Vector2 position, Rectangle source, Vector3 mod, Vector3 hue, bool flip, float depth) => false;
+        public bool DrawSitted(GfxTexture texture, Vector2 position, Rectangle source, Vector3 mod, Vector3 hue, bool flip, float depth) => false;
 
-        public bool DrawRotated(Texture2D texture, Vector2 position, Rectangle source, Vector3 hue, float rotation, float depth) => false;
+        public bool DrawRotated(GfxTexture texture, Vector2 position, Rectangle source, Vector3 hue, float rotation, float depth) => false;
 
         // A sprite the world pass can't draw: false = the batcher draws it (the probe pass drops it instead).
-        private bool Fallback(Texture2D texture, Vector2 position, Rectangle source, Vector3 hue, bool flip, float depth, SpriteCaptureMode mode)
+        private bool Fallback(GfxTexture texture, Vector2 position, Rectangle source, Vector3 hue, bool flip, float depth, SpriteCaptureMode mode)
         {
 #if CUO_DEVTOOLS
             if (ClassicUO.OrderDiagnostics.OrderInvariantCheck.On) ClassicUO.OrderDiagnostics.OrderLogicalFrameCheck.GpuUnsupported(Probe);
@@ -957,7 +958,7 @@ namespace ClassicUO.Game.Scenes
             return false;
         }
 
-        private bool Emit(Texture2D texture, Vector2 position, Rectangle source, Vector3 hue, bool flip, float depth, SpriteCaptureMode mode)
+        private bool Emit(GfxTexture texture, Vector2 position, Rectangle source, Vector3 hue, bool flip, float depth, SpriteCaptureMode mode)
         {
             // anim_atlas_lru / atlas_lru: the Gpu world draws from the pack pages, but the client atlas page this sprite was
             // looked up in stays in use while the object is drawn (its sizes and the pick masks come from it)

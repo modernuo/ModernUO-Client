@@ -5,6 +5,7 @@ using System;
 using System.Diagnostics;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
+using ClassicUO.Graphics;
 using ClassicUO.Renderer.Diagnostics.Rendering;
 using ClassicUO.Utility.Logging;
 using Uo.Buffers;
@@ -100,17 +101,17 @@ public sealed unsafe partial class UltimaBatcher2D
         {
             internal UltimaBatcher2D Owner;
             internal ISpriteCapture Next;
-            public bool Draw(Texture2D texture, Vector2 position, Rectangle source, Vector3 hue, bool flip, bool scaled, float depth, SpriteCaptureMode mode)
+            public bool Draw(GfxTexture texture, Vector2 position, Rectangle source, Vector3 hue, bool flip, bool scaled, float depth, SpriteCaptureMode mode)
             {
                 Flush(Owner);
                 return Next?.Draw(texture, position, source, hue, flip, scaled, depth, mode) ?? false;
             }
-            public bool DrawRotated(Texture2D texture, Vector2 position, Rectangle source, Vector3 hue, float rotation, float depth)
+            public bool DrawRotated(GfxTexture texture, Vector2 position, Rectangle source, Vector3 hue, float rotation, float depth)
             {
                 Flush(Owner);
                 return Next?.DrawRotated(texture, position, source, hue, rotation, depth) ?? false;
             }
-            public bool DrawSitted(Texture2D texture, Vector2 position, Rectangle source, Vector3 mod, Vector3 hue, bool flip, float depth)
+            public bool DrawSitted(GfxTexture texture, Vector2 position, Rectangle source, Vector3 mod, Vector3 hue, bool flip, float depth)
             {
                 Flush(Owner);
                 return Next?.DrawSitted(texture, position, source, mod, hue, flip, depth) ?? false;
@@ -180,7 +181,7 @@ public sealed unsafe partial class UltimaBatcher2D
         }
 
         [Conditional("CUO_DEVTOOLS")]
-        internal static void InstanceQueued(UltimaBatcher2D batcher, in LegacySpriteInstance instance, Texture texture)
+        internal static void InstanceQueued(UltimaBatcher2D batcher, in LegacySpriteInstance instance, GfxTexture texture)
         {
             if (!On || !ReferenceEquals(_owner, batcher)) return;
             PositionNormalTextureColor4 vertex = default;
@@ -211,7 +212,7 @@ public sealed unsafe partial class UltimaBatcher2D
         }
 
         [Conditional("CUO_DEVTOOLS")]
-        internal static void Upload(UltimaBatcher2D batcher, PositionNormalTextureColor4[] vertices, Texture2D[] textures, int start, int count)
+        internal static void Upload(UltimaBatcher2D batcher, PositionNormalTextureColor4[] vertices, GfxTexture[] textures, int start, int count)
         {
             if (!On || !ReferenceEquals(_owner, batcher)) return;
             for (int i = start; i < start + count; i++)
@@ -268,7 +269,7 @@ internal sealed class LandQuadReference
     struct Snapshot
     {
         internal UltimaBatcher2D.PositionNormalTextureColor4 Vertex;
-        internal Texture Texture;
+        internal GfxTexture Texture;
         internal DepthStencilState Depth;
         internal BlendState Blend;
         internal string Identity;
@@ -282,7 +283,7 @@ internal sealed class LandQuadReference
         if (_sprites != null) BufferPool.Return(_sprites, clearArray: true);
         _sprites = null; Count = Consumed = 0;
     }
-    internal void Add(UltimaBatcher2D.PositionNormalTextureColor4 vertex, Texture texture, DepthStencilState depth, BlendState blend, string identity)
+    internal void Add(UltimaBatcher2D.PositionNormalTextureColor4 vertex, GfxTexture texture, DepthStencilState depth, BlendState blend, string identity)
     {
         if (_sprites == null || Count == _sprites.Length)
         {
@@ -292,7 +293,7 @@ internal sealed class LandQuadReference
         }
         _sprites[Count++] = new() { Vertex = vertex, Texture = texture, Depth = depth, Blend = blend, Identity = identity };
     }
-    internal string Submit(UltimaBatcher2D.PositionNormalTextureColor4 vertex, Texture texture, DepthStencilState depth, BlendState blend)
+    internal string Submit(UltimaBatcher2D.PositionNormalTextureColor4 vertex, GfxTexture texture, DepthStencilState depth, BlendState blend)
     {
         if (Consumed >= Count) { Consumed++; return "extra upload"; }
         ref var expected = ref _sprites[Consumed++];

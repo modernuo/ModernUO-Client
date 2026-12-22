@@ -1,4 +1,5 @@
 ﻿using Microsoft.Xna.Framework;
+using ClassicUO.Graphics;
 using Microsoft.Xna.Framework.Graphics;
 using System;
 
@@ -37,7 +38,7 @@ namespace ClassicUO.Renderer
         private Func<Vector3> _lightsHue;
         private Func<BlendState> _lightsBlendState;
 
-        private Texture2D _background;
+        private GfxTexture _background;
         private SamplerState _defaultSamplerState;
 
         public RenderTarget2D UiRenderTarget { get => _uiRenderTarget; }
@@ -246,7 +247,7 @@ namespace ClassicUO.Renderer
             _candidateOnly = WorldLoading = false;
         }
 
-        public void InitializeBackground(Texture2D background)
+        public void InitializeBackground(GfxTexture background)
         {
             _background = background ?? throw new ArgumentNullException(nameof(background));
         }
