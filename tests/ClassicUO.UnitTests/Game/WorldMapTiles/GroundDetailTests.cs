@@ -168,7 +168,30 @@ namespace ClassicUO.UnitTests.Game.WorldMapTiles
             log.Split("could not be read").Should().HaveCount(2);
             Cell(tile, 4, 4, 4).Should().OnlyContain(p => p == MapCellComposer.Shade(Rig.Radar(Grass), 0, 0));
             rig.Textures.Reads.Should().Be(2, "it is not tried again");
+
+            // the map closes or changes facet: the next tiles read it again
+            rig.Textures.Broken = false;
+            rig.Ground.Rest();
+            tile = rig.Finish(Key(-2, 1, 1));
+            rig.Textures.Reads.Should().Be(4);
+            Cell(tile, 4, 4, 4)[0].Should().Be(Textures.Mean(11, 4, 0, 0));
+            rig.Ground.Rest();
+            rig.Finish(Key(-2, 1, 1));
+            rig.Textures.Reads.Should().Be(4, "those that could be read stay");
+            rig.Textures.Awake = true; // no read since the last Rest, and the rig looks for one
         }
+
+#if CUO_DEVTOOLS
+        [Fact]
+        public void Held_Bytes_Include_What_The_Texture_Reader_Keeps()
+        {
+            var map = new Map(1024, 1024) { Land = (_, _) => (Grass, 0) };
+            using var rig = new Rig(map);
+            long before = ((MapFacetTiles)rig.Tiles).HeldBytes;
+            rig.Textures.HeldBytes = 3 << 20;
+            (((MapFacetTiles)rig.Tiles).HeldBytes - before).Should().Be(3 << 20);
+        }
+#endif
 
         [Fact]
         public void A_Region_That_Cannot_Be_Read_Is_Dark()
@@ -359,6 +382,7 @@ namespace ClassicUO.UnitTests.Game.WorldMapTiles
             public volatile bool Awake, Broken;
             public int Reads => _reads;
             public int Count => 500;
+            public long HeldBytes { get; set; }
 
             // two sizes, as in the client's data, and some ids without a texture
             public Point Size(int id) => id % 14 == 0 ? Point.Zero : new Point(id % 2 == 0 ? 64 : 128, id % 2 == 0 ? 64 : 128);

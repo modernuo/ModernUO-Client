@@ -27,6 +27,9 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
         /// <summary>RGBA8, one row after the other.</summary>
         void Read(int id, Span<uint> pixels);
 
+        /// <summary>Kept for the next reads.</summary>
+        long HeldBytes { get; }
+
         /// <summary>No reads for a while: gives back what was kept for the next ones.</summary>
         void Rest();
     }
@@ -52,9 +55,10 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
 
         public int Count => _textures.Count;
 
+        /// <summary>For the tests.</summary>
         internal int DecodedChunks => _pages.DecodedChunks;
 
-        internal long HeldBytes => _pages.CachedBytes;
+        public long HeldBytes => _pages.CachedBytes;
 
         public Point Size(int id) => _textures.Exists(id) ? new Point(_textures.PackSpriteEntries[id].OrigW, _textures.PackSpriteEntries[id].OrigH) : Point.Zero;
 
@@ -79,8 +83,8 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
     {
         private const int Pixels = 2 * 2 + 4 * 4 + 8 * 8;
 
-        /// <summary>A texture that does not exist or could not be read.</summary>
-        private static readonly uint[] _none = new uint[0];
+        /// <summary>A texture that does not exist; one that could not be read, until <see cref="Rest"/>.</summary>
+        private static readonly uint[] _none = new uint[0], _unread = new uint[0];
 
         private readonly IGroundTextures _textures;
         private readonly uint[][] _byId;
@@ -95,7 +99,8 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
         /// <summary>Thumbnails kept.</summary>
         public int Made => Volatile.Read(ref _made);
 
-        public long HeldBytes => _byId.LongLength * IntPtr.Size + Made * (long) Pixels * sizeof(uint);
+        /// <summary>The thumbnails, and what the reader keeps.</summary>
+        public long HeldBytes => _byId.LongLength * IntPtr.Size + Made * (long) Pixels * sizeof(uint) + _textures.HeldBytes;
 
         /// <summary>The texture's <paramref name="side"/> x <paramref name="side"/> pixels (2, 4 or 8), or an empty span when
         /// it has none or <see cref="Load"/> was not asked for it.</summary>
@@ -165,7 +170,22 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
             }
         }
 
-        public void Rest() => _textures.Rest();
+        /// <summary>A map closed or changed facet: the reader gives back what it kept, and textures that could not be read get
+        /// another try.</summary>
+        public void Rest()
+        {
+            _textures.Rest();
+            Volatile.Write(ref _failed, 0);
+
+            for (int i = 0; i < _byId.Length; i++)
+            {
+                if (Volatile.Read(ref _byId[i]) == _unread)
+                {
+                    // another map's worker may have made it meanwhile
+                    Interlocked.CompareExchange(ref _byId[i], null, _unread);
+                }
+            }
+        }
 
         private uint[] Make(int id)
         {
@@ -197,7 +217,7 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
                     Log.Error($"world map: land texture {id} could not be read, its ground shows the radar colour: {ex}");
                 }
 
-                return _none;
+                return _unread;
             }
             finally
             {
