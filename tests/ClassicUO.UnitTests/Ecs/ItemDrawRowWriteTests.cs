@@ -46,6 +46,14 @@ namespace ClassicUO.UnitTests.Ecs
         [InlineData("ref var r = ref data.Get<ItemDrawRow>(); r.Bits++;", true)]
         [InlineData("ref var r = ref data.Get<ItemDrawRow>(); Records.TryGet(e, out r);", true)]
         [InlineData("Records.TryGet(e, out Records.Get<ItemDrawRow>(e));", true)]
+        [InlineData("Interlocked.Or(ref Records.Get<ItemDrawRow>(e).Bits, 1);", true)]
+        [InlineData("ref ItemDrawRow r = ref Records.Get<ItemDrawRow>(e); Set(ref r.Bits);", true)]
+        [InlineData("ref ItemDrawRow r = ref Records.Get<ItemDrawRow>(e); ref byte b = ref r.Bits; b = 1;", true)]
+        [InlineData("ref ItemDrawRow r = ref Records.Get<ItemDrawRow>(e); (r, n) = (row, 1);", true)]
+        [InlineData("ref ItemDrawRow r = ref Records.Get<ItemDrawRow>(e); (n, (r.Bits, m)) = (1, (2, 3));", true)]
+        [InlineData("(Records.Get<ItemDrawRow>(e), n) = (row, 1);", true)]
+        [InlineData("ref ItemDrawRow r = ref Records.Get<ItemDrawRow>(e); (r.Hue, n) = (1, 2); Set(ref r.Hue); Use(in r.Bits); Set(ref r);", false)]
+        [InlineData("ref ItemDrawRow r = ref Records.Get<ItemDrawRow>(e); (n, m) = (r.Bits, 1);", false)]
         [InlineData("ref ItemDrawRow r = ref Records.Get<ItemDrawRow>(e); r.Hue = 1;", false)]
         [InlineData("ref ItemDrawRow r = ref Records.Get<ItemDrawRow>(e); r = ref Records.Get<ItemDrawRow>(f);", false)]
         [InlineData("Records.Get<ItemDrawRow>(e).Graphic = 1;", false)]
@@ -72,26 +80,31 @@ namespace ClassicUO.UnitTests.Ecs
 
             foreach (SyntaxNode node in root.DescendantNodes())
             {
-                ExpressionSyntax written = node switch
-                {
-                    AssignmentExpressionSyntax a when a.Right is not RefExpressionSyntax => a.Left,
-                    PrefixUnaryExpressionSyntax p when p.IsKind(SyntaxKind.PreIncrementExpression) || p.IsKind(SyntaxKind.PreDecrementExpression) => p.Operand,
-                    PostfixUnaryExpressionSyntax p when p.IsKind(SyntaxKind.PostIncrementExpression) || p.IsKind(SyntaxKind.PostDecrementExpression) => p.Operand,
-                    ArgumentSyntax g when g.RefKindKeyword.IsKind(SyntaxKind.OutKeyword) => g.Expression,
-                    _ => null
-                };
-
-                if (written is MemberAccessExpressionSyntax { Name.Identifier.ValueText: "Bits" } m)
-                {
-                    written = m.Expression;
-                }
-
-                if (written != null && IsRowRef(written))
+                if (Written(node).Any(IsRowOrBits))
                 {
                     yield return $"{node.GetLocation().GetLineSpan().StartLinePosition.Line + 1} {node}";
                 }
             }
         }
+
+        // what the node writes, or hands out by a ref that can write; a whole row passed by ref is looked at where the
+        // parameter is
+        private static IEnumerable<ExpressionSyntax> Written(SyntaxNode node) => node switch
+        {
+            AssignmentExpressionSyntax a when a.Right is not RefExpressionSyntax => Targets(a.Left),
+            PrefixUnaryExpressionSyntax p when p.IsKind(SyntaxKind.PreIncrementExpression) || p.IsKind(SyntaxKind.PreDecrementExpression) => new[] { p.Operand },
+            PostfixUnaryExpressionSyntax p when p.IsKind(SyntaxKind.PostIncrementExpression) || p.IsKind(SyntaxKind.PostDecrementExpression) => new[] { p.Operand },
+            ArgumentSyntax g when g.RefKindKeyword.IsKind(SyntaxKind.OutKeyword) || g.RefKindKeyword.IsKind(SyntaxKind.RefKeyword) && IsBits(g.Expression) => new[] { g.Expression },
+            RefExpressionSyntax r when IsBits(r.Expression) => new[] { r.Expression },
+            _ => Array.Empty<ExpressionSyntax>()
+        };
+
+        private static IEnumerable<ExpressionSyntax> Targets(ExpressionSyntax left) =>
+            left is TupleExpressionSyntax tuple ? tuple.Arguments.SelectMany(a => Targets(a.Expression)) : new[] { left };
+
+        private static bool IsBits(ExpressionSyntax expression) => expression is MemberAccessExpressionSyntax { Name.Identifier.ValueText: "Bits" };
+
+        private static bool IsRowOrBits(ExpressionSyntax written) => IsRowRef(IsBits(written) ? ((MemberAccessExpressionSyntax)written).Expression : written);
 
         // a Get<ItemDrawRow>(...), or the name of a ref local or a ref parameter of the type in the same member
         private static bool IsRowRef(ExpressionSyntax expression)

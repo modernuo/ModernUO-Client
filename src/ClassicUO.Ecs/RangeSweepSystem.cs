@@ -20,7 +20,8 @@ namespace ClassicUO.Ecs
     /// caller removes through the funnel afterwards (a removal destroys entities, so scan and removals are separate phases).
     /// A mobile with queued steps is not decided here (<c>GameObject.Distance</c> uses the last step's tile, which the ECS does
     /// not hold): it is appended to <c>stepping</c> and the caller applies <see cref="RangeSweepRules.Beyond"/> to that tile.
-    /// The lists follow archetype order; the caller puts them into table order. Zero allocation after warm-up.
+    /// The order of the lists is the store's own and says nothing (<see cref="RecordQueries"/>): the caller sorts them into table
+    /// order or asks only what they contain. Zero allocation after warm-up.
     /// </summary>
     public sealed class RangeSweepSystem
     {

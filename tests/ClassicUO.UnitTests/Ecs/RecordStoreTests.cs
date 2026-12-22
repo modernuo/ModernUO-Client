@@ -734,6 +734,18 @@ namespace ClassicUO.UnitTests.Ecs
             Assert.Equal(new uint[] { 1 }, Children(worn));
             RecordStore.Set(other, new EquippedOn { Parent = 2 });
             Assert.Throws<InvalidOperationException>(() => worn.ToArray());
+
+            // nor does a clear, also when the same parent gets as many children again
+            worn = store.WornBy(2);
+            store.Clear();
+            Assert.Throws<InvalidOperationException>(() => worn.ToArray());
+
+            for (uint serial = 1; serial <= 2; serial++)
+            {
+                RecordStore.Set(Item(store, serial), new EquippedOn { Parent = 2 });
+            }
+
+            Assert.Throws<InvalidOperationException>(() => worn.ToArray());
         }
 #endif
 

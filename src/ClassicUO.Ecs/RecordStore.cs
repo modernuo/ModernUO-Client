@@ -77,7 +77,8 @@ namespace ClassicUO.Ecs.Own
 
         public RecordStore() : this(FIRST_SLOTS, FIRST_BLOCKS) { }
 
-        /// <summary>Tests: other first capacities (2 at least), so that few records make the arrays grow.</summary>
+        /// <summary>Tests: other first capacities (slots: 2 at least, as id 0 is never a record; blocks: 1 at least), so
+        /// that few records make the arrays grow.</summary>
         internal RecordStore(int slots, int blocks)
         {
             _slots = new Slot[slots];

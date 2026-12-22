@@ -79,6 +79,8 @@ namespace ClassicUO.Ecs.Own
         // RecordStore.Stress.cs; nothing in a normal build
         partial void StressChildrenChanged(int group);
 
+        partial void StressAllChildrenChanged();
+
         private void Add(int id, uint parent)
         {
             if (!_groupOf.TryGetValue(parent, out int index))
@@ -172,6 +174,7 @@ namespace ClassicUO.Ecs.Own
 
         public void Clear()
         {
+            StressAllChildrenChanged();
             _groupOf.Clear();
             _groupCount = _childrenUsed = 0;
             _freeGroup = NONE;

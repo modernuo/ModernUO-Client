@@ -58,4 +58,9 @@
   <Target Name="CheckCuoRecordStore" BeforeTargets="PrepareForBuild" Condition="'$(CuoRecordStore)' != 'friflo' And '$(CuoRecordStore)' != 'own'">
     <Error Text="CuoRecordStore is '$(CuoRecordStore)': use friflo or own." />
   </Target>
+
+  <!-- Another value would give the normal build, whose passing tests look like a clean stress run. -->
+  <Target Name="CheckCuoRecordStress" BeforeTargets="PrepareForBuild" Condition="'$(CuoRecordStress)' != '' And '$(CuoRecordStress)' != 'true' And '$(CuoRecordStress)' != 'false'">
+    <Error Text="CuoRecordStress is '$(CuoRecordStress)': use true or false." />
+  </Target>
 </Project>

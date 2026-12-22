@@ -83,6 +83,14 @@ namespace ClassicUO.Ecs.Own
         }
 
         partial void StressChildrenChanged(int group) => ChangesOf(group).Count++;
+
+        partial void StressAllChildrenChanged()
+        {
+            for (int group = 0; group < _groupCount; group++)
+            {
+                StressChildrenChanged(group);
+            }
+        }
     }
 }
 #endif
