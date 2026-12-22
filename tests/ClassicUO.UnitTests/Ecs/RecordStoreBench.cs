@@ -157,6 +157,23 @@ namespace ClassicUO.UnitTests.Ecs
             return s;
         }
 
+        // what the health lines read of a mobile
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static ulong Hits(Record[] r)
+        {
+            ulong s = 0;
+            for (int i = 0; i < r.Length; i++) s += Records.TryGet(r[i], out Vitals v) ? v.Hits : 1u;
+            return s;
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static ulong Hits(OwnRecord[] r)
+        {
+            ulong s = 0;
+            for (int i = 0; i < r.Length; i++) s += OwnStore.TryGet(r[i], out Vitals v) ? v.Hits : 1u;
+            return s;
+        }
+
         // what the mobile systems read
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static ulong MobileRow(Record[] r)
@@ -256,6 +273,10 @@ namespace ClassicUO.UnitTests.Ecs
 
         private static void Pair(StringBuilder sb, string name, int n, int operations, Action theirs, Action ours)
         {
+            // the first calls compile the arms: in the probe they would make the samples a few of the timer's 100 ns steps long
+            theirs();
+            ours();
+
             // about 50 us a sample, so that the timer's resolution does not matter
             long probe = Stopwatch.GetTimestamp();
             for (int w = 0; w < 10; w++) { theirs(); ours(); }
@@ -353,7 +374,18 @@ namespace ClassicUO.UnitTests.Ecs
                 Pair(sb, "row + 2 tags", n, n, () => sink += Tags(theirs), () => sink += Tags(ours));
                 Pair(sb, "tryget, rare component", n, n, () => sink += Rare(theirs), () => sink += Rare(ours));
 
-                void Scan(string name) => Pair(sb, name, n, n,
+                // the same records in a sequence too long for the branch predictor to learn which one has it
+                int[] picks = Enumerable.Range(0, 100_000).Select(_ => random.Next(n)).ToArray();
+                Record[] theirPicks = picks.Select(i => theirs[i]).ToArray();
+                OwnRecord[] ourPicks = picks.Select(i => ours[i]).ToArray();
+                Pair(sb, "tryget, rare, no repeating order", n, picks.Length, () => sink += Rare(theirPicks), () => sink += Rare(ourPicks));
+
+                Record[] theirPriced = theirs.Where(r => Records.Has<ItemPrice>(r)).ToArray(), theirBare = theirs.Where(r => !Records.Has<ItemPrice>(r)).ToArray();
+                OwnRecord[] ourPriced = ours.Where(r => OwnStore.Has<ItemPrice>(r)).ToArray(), ourBare = ours.Where(r => !OwnStore.Has<ItemPrice>(r)).ToArray();
+                Pair(sb, "tryget, rare, all have it", n, theirPriced.Length, () => sink += Rare(theirPriced), () => sink += Rare(ourPriced));
+                Pair(sb, "tryget, rare, none has it", n, theirBare.Length, () => sink += Rare(theirBare), () => sink += Rare(ourBare));
+
+                void Scan(string name, int visits = 0) => Pair(sb, name, n, visits == 0 ? n : visits,
                     () => { var v = new Near(); queries.SweepGroundItems(ref v); sink += v.Sum; }, () => { var v = new Near(); ourStore.SweepGroundItems(ref v); sink += v.Sum; });
 
                 Scan("scan, ground items");
@@ -361,7 +393,7 @@ namespace ClassicUO.UnitTests.Ecs
                 Pair(sb, "tag on + off", n, n, () => TagChange(theirs), () => TagChange(ours));
                 Pair(sb, "ground -> bag -> ground", n, n, () => Pickup(theirs), () => Pickup(ours));
 
-                // after the pickups in shuffled order the own store's list is in random slot order: its worst case
+                // after the pickups in shuffled order: neither store may depend on the order of arrival
                 Scan("scan, after every item moved");
 
                 Record[] theirBag = theirs.Take(1000).ToArray();
@@ -379,6 +411,22 @@ namespace ClassicUO.UnitTests.Ecs
                         for (int i = 0; i < 100; i++) ourBag[i] = ourStore.CreateItem(default, default, default, default, default, default, default, default);
                         for (int i = 0; i < 100; i++) OwnStore.Delete(ourBag[i]);
                     });
+
+                // few of the slots on the ground
+                int left = 0;
+
+                for (int i = 0; i < n; i++)
+                {
+                    if (Records.IsNull(theirs[i]) || i % 50 == 49 && ++left > 0)
+                    {
+                        continue;
+                    }
+
+                    Records.RemoveTag<OnGround>(theirs[i]);
+                    OwnStore.Untag<OnGround>(ours[i]);
+                }
+
+                Scan("scan, 1 in 50 on the ground", left);
             }
 
             foreach (int n in new[] { 500, 2000 })
@@ -450,6 +498,14 @@ namespace ClassicUO.UnitTests.Ecs
             Pair(sb, "mobile: delete + create", n, 50,
                 () => { for (int i = 0; i < 50; i++) { Records.Delete(theirs[i]); theirs[i] = Theirs(i); } },
                 () => { for (int i = 0; i < 50; i++) { OwnStore.Delete(ours[i]); ours[i] = Ours(i); } });
+
+            for (int i = 0; i < n; i++)
+            {
+                Records.Set(theirs[i], new Vitals { Hits = 5 });
+                OwnStore.Set(ours[i], new Vitals { Hits = 5 });
+            }
+
+            Pair(sb, "mobile: tryget vitals", n, n, () => s += Hits(theirs), () => s += Hits(ours));
             sink += s;
         }
     }
