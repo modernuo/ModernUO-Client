@@ -69,7 +69,7 @@ namespace ClassicUO
                 userDriver = null;
             }
 
-            _pre = RendererSelection.BeforeDevice(mode, userDriver, ProbeDevice, LegacyDriver, global::Uo.Render.Renderer.SpirvShadersEmbedded);
+            _pre = RendererSelection.BeforeDevice(mode, userDriver, ProbeDevice, LegacyDriver, global::Uo.Render.Renderer.SpirvShadersEmbedded, OperatingSystem.IsMacOS());
 
             if (userDriver != null)
             {
@@ -105,7 +105,7 @@ namespace ClassicUO
             PostDeviceDecision post = RendererSelection.AfterDevice(_pre, sdlDriver, () =>
                 _simulateFail == "world" ? "simulated (CUO_RENDERER_PROBE_FAIL=world)" : createWorld());
 
-            string deviceText = sdlDriver != null ? $"SDL_GPU {sdlDriver}, {adapter ?? "unknown adapter"}" : $"FNA3D {fna3d}";
+            string deviceText = RendererSelection.DeviceText(sdlDriver, adapter, fna3d, OperatingSystem.IsMacOS());
             string mode = _pre.Mode.ToString().ToLowerInvariant();
 
             Settings.GlobalSettings.WorldRenderer = post.Outcome == RendererOutcome.Gpu ? "gpu" : "legacy";

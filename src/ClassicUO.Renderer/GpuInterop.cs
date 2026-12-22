@@ -138,7 +138,9 @@ namespace ClassicUO.Renderer
         /// <summary>The SDL_GPUTexture* behind a Texture2D or RenderTarget2D. Re-fetch it every frame: render targets are recreated on resize.</summary>
         public static IntPtr GetTexture(Texture texture)
         {
-            if (texture == null || texture.IsDisposed)
+            // no SDL_GPU device: FNA3D is on another driver, or it lacks our patch (the macOS and Linux binaries), and then it has
+            // no FNA3D_SDLGPU_GetTextureEXT to call
+            if (texture == null || texture.IsDisposed || GetDevice(texture.GraphicsDevice) == IntPtr.Zero)
             {
                 return IntPtr.Zero;
             }
