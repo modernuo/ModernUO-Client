@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using ClassicUO.Assets;
 using ClassicUO.Game.GameObjects;
 using ClassicUO.Utility;
@@ -334,6 +335,20 @@ namespace ClassicUO.UnitTests.Assets
             }
 
             return false;
+        }
+    }
+
+    /// <summary>A fact that is skipped when the test pack (<see cref="TileDrawOracleTests.PackDir"/>) lacks a file.</summary>
+    public sealed class PackFilesFactAttribute : FactAttribute
+    {
+        public PackFilesFactAttribute(params string[] files)
+        {
+            var missing = files.Select(f => Path.Combine(TileDrawOracleTests.PackDir(), f)).FirstOrDefault(p => !File.Exists(p));
+
+            if (missing != null)
+            {
+                Skip = $"integration data not on this machine: {missing}";
+            }
         }
     }
 
