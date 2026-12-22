@@ -1,0 +1,333 @@
+// SPDX-License-Identifier: BSD-2-Clause
+
+using System;
+using ClassicUO.Graphics;
+using ClassicUO.Graphics.Fna;
+using Microsoft.Xna.Framework;
+using Xunit;
+
+namespace ClassicUO.UnitTests.Graphics
+{
+    // What every GfxDevice refuses, on each device the tests use: code that passes on the recording device must not throw on
+    // the real one.
+    public sealed class GfxContractTests
+    {
+        public static readonly TheoryData<string> Devices = new() { "fna", "recording" };
+
+        private static GfxDevice Make(string kind, bool instancing = true) =>
+            kind == "fna" ? new FnaGfxDevice(new FakeFnaDevice(), instancing) : new RecordingGfxDevice(instancing);
+
+        private static void Kill(IDisposable resource)
+        {
+            if (resource is IFnaTexture texture) FakeFnaDevice.MarkDisposed(texture.Native);
+            if (resource is FnaBuffer { Vertices: { } vertices }) FakeFnaDevice.MarkDisposed(vertices);
+            if (resource is FnaBuffer { Indices: { } indices }) FakeFnaDevice.MarkDisposed(indices);
+            resource.Dispose();
+        }
+
+        private sealed class Scene
+        {
+            public readonly GfxDevice Device;
+            public readonly GfxTexture Texture;
+            public readonly GfxBuffer Vertices, Indices, Instances;
+            public readonly GfxTarget Target;
+
+            public Scene(string kind, bool instancing = true)
+            {
+                Device = Make(kind, instancing);
+                Texture = Device.CreateTexture(16, 8, GfxFormat.Rgba8);
+                Vertices = Device.CreateBuffer(GfxBufferKind.QuadVertices, 48 * 8, true);
+                Indices = Device.CreateBuffer(GfxBufferKind.Indices16, 24, true);
+                Instances = Device.CreateBuffer(GfxBufferKind.SpriteInstances, 44 * 4, true);
+                Target = Device.CreateTarget(32, 32, GfxFormat.Rgba8, GfxDepthBuffer.DepthStencil, true);
+            }
+
+            public Scene Set(string skip = null, GfxProgram program = GfxProgram.Hue)
+            {
+                Device.ForgetState();
+                if (skip != "clip") Device.SetScissor(GfxClip.None, default);
+                if (skip != "pipeline") Device.SetPipeline(program, GfxBlend.AlphaBlend, GfxDepth.Off, 0);
+                if (skip != "uniforms") Device.SetUniforms(default);
+
+                for (int slot = 0; slot < 4; slot++)
+                {
+                    if (skip != slot.ToString()) Device.Bind(slot, Texture, GfxSampler.PointClamp);
+                }
+
+                return this;
+            }
+
+            public void Draw(int first = 0, int count = 6) => Device.DrawIndexed(Vertices, Indices, first, count);
+            public void DrawInstanced(int first = 0, int count = 1) => Device.DrawInstanced(Instances, first, count);
+        }
+
+        [Theory]
+        [InlineData("clip")]
+        [InlineData("pipeline")]
+        [InlineData("uniforms")]
+        [InlineData("0")]
+        [InlineData("1")]
+        [InlineData("2")]
+        [InlineData("3")]
+        public void A_Draw_Without_All_Of_Its_State_Throws(string missing)
+        {
+            foreach (string kind in new[] { "fna", "recording" })
+            {
+                Scene s = new Scene(kind).Set(program: GfxProgram.LandClip);
+                s.Draw();
+                s.Set(missing, GfxProgram.LandClip);
+                Assert.Throws<InvalidOperationException>(() => s.Draw());
+            }
+        }
+
+        [Theory, MemberData(nameof(Devices))]
+        public void Program_And_Buffers_Must_Fit_The_Draw(string kind)
+        {
+            Scene s = new Scene(kind).Set();
+            Assert.Throws<InvalidOperationException>(() => s.DrawInstanced());
+            Assert.Throws<ArgumentException>(() => s.Device.DrawIndexed(s.Instances, s.Indices, 0, 6));
+            Assert.Throws<ArgumentException>(() => s.Device.DrawIndexed(s.Vertices, s.Vertices, 0, 6));
+            s.Set(program: GfxProgram.HueInstanced);
+            Assert.Throws<InvalidOperationException>(() => s.Draw());
+            Assert.Throws<ArgumentException>(() => s.Device.DrawInstanced(s.Vertices, 0, 1));
+        }
+
+        [Theory, MemberData(nameof(Devices))]
+        public void A_Draw_Must_Draw_Something_That_Is_In_Its_Buffers(string kind)
+        {
+            Scene s = new Scene(kind).Set();
+            s.Draw(6, 6);
+            Assert.Throws<ArgumentOutOfRangeException>(() => s.Draw(0, 0));
+            Assert.Throws<ArgumentOutOfRangeException>(() => s.Draw(0, -6));
+            Assert.Throws<ArgumentOutOfRangeException>(() => s.Draw(-6, 6));
+            Assert.Throws<ArgumentOutOfRangeException>(() => s.Draw(6, 12));
+            Assert.Throws<ArgumentOutOfRangeException>(() => s.Draw(int.MaxValue, 6));
+            Assert.Throws<ArgumentOutOfRangeException>(() => s.Draw(0, 7));
+
+            s.Set(program: GfxProgram.HueInstanced).DrawInstanced(3, 1);
+            Assert.Throws<ArgumentOutOfRangeException>(() => s.DrawInstanced(0, 0));
+            Assert.Throws<ArgumentOutOfRangeException>(() => s.DrawInstanced(-1, 1));
+            Assert.Throws<ArgumentOutOfRangeException>(() => s.DrawInstanced(3, 2));
+            Assert.Throws<ArgumentOutOfRangeException>(() => s.DrawInstanced(int.MaxValue, 1));
+        }
+
+        [Theory, MemberData(nameof(Devices))]
+        public void No_Instances_On_A_Device_Without_Instancing(string kind)
+        {
+            Scene s = new Scene(kind, false).Set(program: GfxProgram.HueInstanced);
+            Assert.False(s.Device.SupportsInstancing);
+            Assert.Throws<InvalidOperationException>(() => s.DrawInstanced());
+        }
+
+        [Theory, MemberData(nameof(Devices))]
+        public void Disposed_Resources_Are_Refused(string kind)
+        {
+            Scene s = new Scene(kind).Set();
+            GfxTexture texture = s.Device.CreateTexture(4, 4, GfxFormat.Rgba8);
+            Kill(texture);
+            Kill(s.Target);
+            Kill(s.Vertices);
+            Kill(s.Instances);
+            Assert.Throws<ObjectDisposedException>(() => s.Device.Bind(0, texture, GfxSampler.PointClamp));
+            Assert.Throws<ObjectDisposedException>(() => s.Device.Update(texture, new Rectangle(0, 0, 1, 1), new byte[4]));
+            Assert.Throws<ObjectDisposedException>(() => s.Device.Write(s.Vertices, 0, new byte[4], GfxWrite.Append));
+            Assert.Throws<ObjectDisposedException>(() => s.Device.BeginPass(s.Target, GfxLoad.Clear, GfxLoad.Clear, default));
+            Assert.Throws<ObjectDisposedException>(() => s.Draw());
+            Assert.False(s.Device.ReadPixels(s.Target, new Rectangle(0, 0, 1, 1), new byte[4]));
+            s.Set(program: GfxProgram.HueInstanced);
+            Assert.Throws<ObjectDisposedException>(() => s.DrawInstanced());
+        }
+
+        [Theory, MemberData(nameof(Devices))]
+        public void The_Current_Target_Cannot_Be_Disposed(string kind)
+        {
+            var s = new Scene(kind);
+            s.Device.BeginPass(s.Target, GfxLoad.Clear, GfxLoad.Clear, default);
+            Assert.Throws<InvalidOperationException>(s.Target.Dispose);
+            Assert.False(s.Target.IsDisposed);
+            s.Device.BeginPass(null, GfxLoad.Clear, GfxLoad.Clear, default);
+            Kill(s.Target);
+            Assert.True(s.Target.IsDisposed);
+        }
+
+        [Theory, MemberData(nameof(Devices))]
+        public void Contents_That_Were_Lost_Cannot_Be_Kept(string kind)
+        {
+            GfxDevice device = Make(kind);
+            GfxTarget target = device.CreateTarget(8, 8, GfxFormat.Rgba8, GfxDepthBuffer.DepthStencil, false);
+
+            foreach ((GfxLoad colour, GfxLoad depth) in new[] { (GfxLoad.Keep, GfxLoad.Keep), (GfxLoad.Keep, GfxLoad.Clear), (GfxLoad.Clear, GfxLoad.Keep) })
+            {
+                Assert.Throws<InvalidOperationException>(() => device.BeginPass(target, colour, depth, default));
+            }
+
+            device.BeginPass(target, GfxLoad.Clear, GfxLoad.Clear, default);
+            device.BeginPass(target, GfxLoad.Keep, GfxLoad.Keep, default);
+            Assert.Throws<InvalidOperationException>(() => device.BeginPass(null, GfxLoad.Keep, GfxLoad.Keep, default));
+            device.BeginPass(device.CreateTarget(8, 8, GfxFormat.Rgba8, GfxDepthBuffer.None, false), GfxLoad.Clear, GfxLoad.Keep, default);
+        }
+
+        [Theory, MemberData(nameof(Devices))]
+        public void Stencil_References_Are_Bytes(string kind)
+        {
+            GfxDevice device = Make(kind);
+            device.SetPipeline(GfxProgram.Hue, GfxBlend.AlphaBlend, GfxDepth.StencilWrite, 255);
+            Assert.Throws<ArgumentOutOfRangeException>(() => device.SetPipeline(GfxProgram.Hue, GfxBlend.AlphaBlend, GfxDepth.StencilWrite, 256));
+            Assert.Throws<ArgumentOutOfRangeException>(() => device.SetPipeline(GfxProgram.Hue, GfxBlend.AlphaBlend, GfxDepth.StencilWrite, -1));
+        }
+
+        [Theory, MemberData(nameof(Devices))]
+        public void Clip_And_Viewport_Are_Not_Negative(string kind)
+        {
+            GfxDevice device = Make(kind);
+            device.SetScissor(GfxClip.Rect, new Rectangle(0, 0, 0, 0));
+
+            foreach (var rect in new[] { new Rectangle(-1, 0, 4, 4), new Rectangle(0, -1, 4, 4), new Rectangle(0, 0, -1, 4), new Rectangle(0, 0, 4, -1) })
+            {
+                Assert.Throws<ArgumentOutOfRangeException>(() => device.SetScissor(GfxClip.Rect, rect));
+                Assert.Throws<ArgumentOutOfRangeException>(() => device.SetViewport(rect));
+                device.SetScissor(GfxClip.None, rect);
+            }
+
+            Assert.Throws<ArgumentOutOfRangeException>(() => device.SetViewport(new Rectangle(0, 0, 0, 4)));
+        }
+
+        [Theory, MemberData(nameof(Devices))]
+        public void Resources_Need_A_Real_Format_And_Size(string kind)
+        {
+            GfxDevice device = Make(kind);
+            Assert.Throws<ArgumentException>(() => device.CreateTexture(1, 1, GfxFormat.BackBuffer));
+            Assert.Throws<ArgumentOutOfRangeException>(() => device.CreateTexture(0, 1, GfxFormat.Rgba8));
+            Assert.Throws<ArgumentOutOfRangeException>(() => device.CreateTarget(1, 0, GfxFormat.Rgba8, GfxDepthBuffer.None, true));
+            Assert.Throws<ArgumentException>(() => device.CreateBuffer(GfxBufferKind.QuadVertices, 50, true));
+            Assert.Throws<ArgumentException>(() => device.CreateBuffer(GfxBufferKind.SpriteInstances, 48, true));
+            Assert.Throws<ArgumentException>(() => device.CreateBuffer(GfxBufferKind.Indices16, 3, true));
+            Assert.Throws<ArgumentException>(() => device.CreateBuffer(GfxBufferKind.Indices16, 0, true));
+        }
+
+        [Theory, MemberData(nameof(Devices))]
+        public void Updates_Stay_Inside_The_Texture_And_The_Data(string kind)
+        {
+            var s = new Scene(kind);
+            s.Device.Update(s.Texture, new Rectangle(13, 4, 3, 4), new byte[48]);
+            s.Device.Update(s.Texture, new Rectangle(16, 8, 0, 0), default);
+
+            foreach (var rect in new[] { new Rectangle(14, 0, 3, 1), new Rectangle(0, 8, 1, 1), new Rectangle(-1, 0, 1, 1), new Rectangle(0, 0, -1, 1) })
+            {
+                Assert.Throws<ArgumentOutOfRangeException>(() => s.Device.Update(s.Texture, rect, new byte[64]));
+            }
+
+            Assert.Throws<ArgumentException>(() => s.Device.Update(s.Texture, new Rectangle(13, 4, 3, 4), new byte[47]));
+        }
+
+        [Theory, MemberData(nameof(Devices))]
+        public void Reads_Stay_Inside_The_Target_And_The_Span(string kind)
+        {
+            var s = new Scene(kind);
+
+            foreach (GfxTarget target in new[] { s.Target, null })
+            {
+                Assert.True(s.Device.ReadPixels(target, new Rectangle(1, 1, 2, 2), new byte[16]));
+                Assert.True(s.Device.ReadPixels(target, new Rectangle(1, 1, 0, 2), default));
+                Assert.Throws<ArgumentException>(() => s.Device.ReadPixels(target, new Rectangle(1, 1, 2, 2), new byte[15]));
+                Assert.Throws<ArgumentOutOfRangeException>(() => s.Device.ReadPixels(target, new Rectangle(799, 0, 2, 1), new byte[16]));
+                Assert.Throws<ArgumentOutOfRangeException>(() => s.Device.ReadPixels(target, new Rectangle(0, -1, 2, 1), new byte[16]));
+            }
+        }
+
+        [Theory, MemberData(nameof(Devices))]
+        public void Writes_Stay_Inside_The_Buffer(string kind)
+        {
+            var s = new Scene(kind);
+            s.Device.Write(s.Indices, 12, new byte[12], GfxWrite.Append);
+            Assert.Throws<ArgumentOutOfRangeException>(() => s.Device.Write(s.Indices, 14, new byte[12], GfxWrite.Append));
+            Assert.Throws<ArgumentOutOfRangeException>(() => s.Device.Write(s.Indices, -2, new byte[2], GfxWrite.Append));
+        }
+
+        // it is written before its first draw; a second write could change draws already issued
+        [Theory, MemberData(nameof(Devices))]
+        public void A_Static_Buffer_Is_Written_Once(string kind)
+        {
+            GfxDevice device = Make(kind);
+            GfxBuffer buffer = device.CreateBuffer(GfxBufferKind.Indices16, 12, false);
+            device.Write(buffer, 0, default, GfxWrite.Discard);
+            device.Write(buffer, 0, new byte[12], GfxWrite.Discard);
+            Assert.Throws<InvalidOperationException>(() => device.Write(buffer, 0, new byte[12], GfxWrite.Discard));
+        }
+
+        [Theory, MemberData(nameof(Devices))]
+        public void The_Current_Target_Cannot_Be_Sampled(string kind)
+        {
+            Scene s = new Scene(kind).Set();
+            GfxTarget other = s.Device.CreateTarget(8, 8, GfxFormat.Rgba8, GfxDepthBuffer.None, true);
+            s.Device.BeginPass(s.Target, GfxLoad.Clear, GfxLoad.Clear, default);
+            s.Device.Bind(0, s.Target, GfxSampler.PointClamp);
+            Assert.Throws<InvalidOperationException>(() => s.Draw());
+
+            // it may stay bound over a pass that does not draw with it
+            s.Device.BeginPass(other, GfxLoad.Clear, GfxLoad.Clear, default);
+            s.Draw();
+            s.Device.BeginPass(s.Target, GfxLoad.Keep, GfxLoad.Keep, default);
+            Assert.Throws<InvalidOperationException>(() => s.Draw());
+            s.Device.Bind(0, s.Texture, GfxSampler.PointClamp);
+            s.Draw();
+        }
+
+        [Theory, MemberData(nameof(Devices))]
+        public void A_New_Viewport_Needs_The_Clip_Again(string kind)
+        {
+            Scene s = new Scene(kind).Set();
+            s.Device.SetViewport(new Rectangle(0, 0, 8, 8));
+            s.Draw();
+            s.Device.SetScissor(GfxClip.Rect, new Rectangle(0, 0, 4, 4));
+            s.Device.SetViewport(new Rectangle(0, 0, 16, 16));
+            Assert.Throws<InvalidOperationException>(() => s.Draw());
+            s.Device.SetScissor(GfxClip.Rect, new Rectangle(0, 0, 4, 4));
+            s.Draw();
+        }
+
+        [Theory, MemberData(nameof(Devices))]
+        public void A_Target_That_Cannot_Be_Made_Is_Null(string kind)
+        {
+            GfxDevice device = Make(kind);
+            Assert.Null(device.CreateTarget(device.MaxTextureSize + 1, 8, GfxFormat.Rgba8, GfxDepthBuffer.None, true));
+            Assert.False(device.Supports(GfxFormat.Bgr565, true));
+            Assert.Null(device.CreateTarget(8, 8, GfxFormat.Bgr565, GfxDepthBuffer.None, true));
+
+            var fna = new FakeFnaDevice();
+            device = kind == "fna" ? new FnaGfxDevice(fna, true) : new RecordingGfxDevice();
+            GfxTarget current = device.CreateTarget(8, 8, GfxFormat.Rgba8, GfxDepthBuffer.None, true);
+            device.BeginPass(current, GfxLoad.Clear, GfxLoad.Clear, default);
+            fna.FailTargets = true;
+            if (device is RecordingGfxDevice recording) recording.FailTargets = true;
+            Assert.Null(device.CreateTarget(9, 9, GfxFormat.BackBuffer, GfxDepthBuffer.DepthStencil, false));
+            Assert.Equal(new Rectangle(0, 0, 8, 8), device.TargetBounds);
+        }
+
+        [Theory, MemberData(nameof(Devices))]
+        public void Limits_And_Formats_Can_Be_Asked(string kind)
+        {
+            GfxDevice device = Make(kind);
+            Assert.True(device.MaxTextureSize >= 2048);
+            Assert.True(device.Supports(GfxFormat.Rgba8, false) && device.Supports(GfxFormat.Rgba8, true));
+            Assert.True(device.Supports(GfxFormat.BackBuffer, true) && !device.Supports(GfxFormat.BackBuffer, false));
+            Assert.Throws<ArgumentOutOfRangeException>(() => device.CreateTexture(1, device.MaxTextureSize + 1, GfxFormat.Rgba8));
+
+            var small = new RecordingGfxDevice { MaxSize = 2048 };
+            small.NoTextures.Add(GfxFormat.Bgra5551);
+            Assert.Throws<ArgumentException>(() => small.CreateTexture(1, 1, GfxFormat.Bgra5551));
+            Assert.Throws<ArgumentOutOfRangeException>(() => small.CreateTexture(4096, 1, GfxFormat.Rgba8));
+        }
+
+        [Theory, MemberData(nameof(Devices))]
+        public void A_Texture_Carries_Its_Owners_Data(string kind)
+        {
+            var s = new Scene(kind);
+            var page = new object();
+            Assert.Null(s.Texture.Tag);
+            s.Texture.Tag = s.Target.Tag = page;
+            Assert.Same(page, s.Texture.Tag);
+            Assert.Same(page, s.Target.Tag);
+        }
+    }
+}

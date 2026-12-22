@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 using System;
-using System.Diagnostics.CodeAnalysis;
 using System.Runtime.InteropServices;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
@@ -11,40 +10,43 @@ namespace ClassicUO.Graphics.Fna
     /// <summary>
     /// The interface on FNA. It remembers the pipeline, the uniforms, the textures and the buffers it set and skips what is set
     /// already; target, viewport and scissor are not remembered, they always go to FNA. Whoever uses the GraphicsDevice next to
-    /// this object must have <see cref="ForgetState"/> called before this object is used again. A reset of the device forgets by
-    /// itself.
+    /// this object must have <see cref="GfxDevice.ForgetState"/> called before this object is used again; a build with devtools
+    /// checks that at every draw (FnaStateCheck.cs). A reset of the device forgets by itself.
     /// </summary>
-    public sealed unsafe class FnaGfxDevice : GfxDevice
+    public sealed unsafe partial class FnaGfxDevice : GfxDevice
     {
-        private const int KnownClip = 1, KnownPipeline = 2, KnownUniforms = 4, KnownSlot0 = 8;
-        private const int NeedsHue = KnownClip | KnownPipeline | KnownUniforms | KnownSlot0 | KnownSlot0 << 1 | KnownSlot0 << 2;
-        private const int NeedsLandClip = NeedsHue | KnownSlot0 << 3;
         private const int None = -1;
+
+        // While parts of the client upload textures next to this object, slot 0 goes to FNA on every draw: such an upload
+        // changes OpenGL's unit 0 and nothing can see it (_slot0Lost knows only this object's own). When the last one is gone
+        // (phase 1, task 7 or 8) set this to false, and the slot is sent only when it changed or was lost.
+        internal bool SendSlot0AtEveryDraw = true;
 
         private readonly IFnaDevice _device;
         private readonly RasterizerState _rasterizer = FnaStates.NewRasterizer();
-        private readonly FnaBuffer _corners, _cornerIndices;
+        private readonly VertexBuffer _corners;
+        private readonly IndexBuffer _cornerIndices;
         private readonly VertexBufferBinding[] _instanceStreams = new VertexBufferBinding[2];
 
-        // a bit is set while the device is known to hold the value below it; cleared before a change, so a failed call leaves
-        // the value unknown
-        private int _known;
+        private bool _clipped;
         private GfxProgram _program;
         private GfxBlend _blend;
         private GfxDepth _depth;
         private int _stencilRef;
         private GfxUniforms _uniforms;
-        private readonly GfxTexture[] _textures = new GfxTexture[TextureSlots];
         private readonly GfxSampler[] _samplers = new GfxSampler[TextureSlots];
+        private int _sentSlots; // bit per slot bound since the last forget
 
-        // FNA3D's OpenGL driver binds a texture to unit 0 to create, write or read it (BindTexture in FNA3D_Driver_OpenGL.c) and
-        // FNA is not told. Slot 0 is then sent again by the next Bind or draw.
+        // Slot 0 has to be sent by the next draw: Bind leaves it to the draw, and FNA3D's OpenGL driver binds a texture to
+        // unit 0 to create, write or read it (BindTexture in FNA3D_Driver_OpenGL.c) without FNA being told.
         private bool _slot0Lost;
 
         private int _technique = None; // the effect's current technique: only this object changes it, so it is never forgotten
         private int _applied = None;   // the program whose pass is applied with the current uniforms
 
-        private FnaBuffer _vertices, _indices, _instances;
+        private FnaBuffer _vertices, _instances;
+        private FnaBuffer _indices;    // null while the quad of the instances is bound
+        private bool _indicesKnown;
         private int _firstInstance;
 
         /// <param name="effect">The compiled IsometricWorld effect.</param>
@@ -53,25 +55,37 @@ namespace ClassicUO.Graphics.Fna
         {
         }
 
-        internal FnaGfxDevice(IFnaDevice device, bool supportsInstancing)
+        internal FnaGfxDevice(IFnaDevice device, bool supportsInstancing) : base(supportsInstancing)
         {
             _device = device;
             _device.Reset += ForgetState;
-            SupportsInstancing = supportsInstancing;
 
             if (supportsInstancing)
             {
                 ReadOnlySpan<Vector2> corners = FnaStates.Corners;
-                int bytes = corners.Length * sizeof(Vector2);
-                _corners = new FnaBuffer(GfxBufferKind.QuadVertices, bytes, corners.Length, false, _device.CreateVertexBuffer(FnaStates.Corner, corners.Length, false), null);
-                Write(_corners, 0, MemoryMarshal.AsBytes(corners), GfxWrite.Discard);
                 ReadOnlySpan<short> indices = FnaStates.CornerIndices;
-                _cornerIndices = (FnaBuffer)CreateBuffer(GfxBufferKind.Indices16, indices.Length * sizeof(short), false);
-                Write(_cornerIndices, 0, MemoryMarshal.AsBytes(indices), GfxWrite.Discard);
+                _corners = _device.CreateVertexBuffer(FnaStates.Corner, corners.Length, false);
+                _cornerIndices = _device.CreateIndexBuffer(indices.Length, false);
+
+                fixed (Vector2* c = corners)
+                {
+                    _device.WriteVertices(_corners, 0, (IntPtr)c, corners.Length * sizeof(Vector2), SetDataOptions.None);
+                }
+
+                fixed (short* i = indices)
+                {
+                    _device.WriteIndices(_cornerIndices, 0, (IntPtr)i, indices.Length * sizeof(short), SetDataOptions.None);
+                }
             }
         }
 
-        public override bool SupportsInstancing { get; }
+        /// <summary>FNA3D does not tell its limit. This is that of Direct3D 11 hardware and the desktop drivers; a device with a
+        /// smaller one fails when the texture is made, as it does without this object.</summary>
+        public override int MaxTextureSize => 16384;
+
+        // FNA makes a colour target instead for a format it cannot render to (Texture2D's constructor)
+        public override bool Supports(GfxFormat format, bool target) =>
+            target ? format is GfxFormat.Rgba8 or GfxFormat.R32F or GfxFormat.BackBuffer : format != GfxFormat.BackBuffer;
 
         public override Rectangle TargetBounds
         {
@@ -84,83 +98,54 @@ namespace ClassicUO.Graphics.Fna
         }
 
         public override Rectangle Viewport => _device.Viewport.Bounds;
+        protected override Rectangle BackBufferBounds => _device.BackBufferBounds;
+        protected override GfxFormat BackBufferFormat => FnaStates.Format(_device.BackBufferFormat);
+        protected override bool BackBufferPreserves => _device.BackBufferPreserves;
+        protected override bool IsCurrent(GfxTarget target) => _device.Target == ((FnaTarget)target)?.Target;
 
         // ---- resources ----
 
-        public override GfxTexture CreateTexture(int width, int height, GfxFormat format)
+        protected override GfxTexture CreateTextureCore(int width, int height, GfxFormat format)
         {
-            SurfaceFormat native = FnaStates.Format(format);
             _slot0Lost = true;
 
-            return new FnaTexture(_device.CreateTexture(width, height, native));
+            return new FnaTexture(_device.CreateTexture(width, height, FnaStates.Format(format)));
         }
 
-        public override GfxTarget CreateTarget(int width, int height, GfxFormat format, GfxDepthBuffer depth, bool preserve)
+        protected override GfxTarget CreateTargetCore(int width, int height, GfxFormat format, GfxDepthBuffer depth, bool preserve)
         {
             bool likeBackBuffer = format == GfxFormat.BackBuffer;
             SurfaceFormat native = likeBackBuffer ? _device.BackBufferFormat : FnaStates.Format(format);
             DepthFormat depthFormat = depth == GfxDepthBuffer.None ? DepthFormat.None : depth == GfxDepthBuffer.Depth ? DepthFormat.Depth24 : DepthFormat.Depth24Stencil8;
             _slot0Lost = true;
+            RenderTarget2D target = _device.CreateTarget(width, height, native, depthFormat, likeBackBuffer ? _device.BackBufferSampleCount : 0,
+                preserve ? RenderTargetUsage.PreserveContents : RenderTargetUsage.DiscardContents);
 
-            return new FnaTarget(_device.CreateTarget(width, height, native, depthFormat, likeBackBuffer ? _device.BackBufferSampleCount : 0,
-                preserve ? RenderTargetUsage.PreserveContents : RenderTargetUsage.DiscardContents));
+            return target == null ? null : new FnaTarget(_device, target);
         }
 
-        public override void Update(GfxTexture texture, in Rectangle rect, ReadOnlySpan<byte> data)
+        protected override void UpdateCore(GfxTexture texture, in Rectangle rect, ReadOnlySpan<byte> data)
         {
-            // FNA checks none of this for a pointer upload: it would read past the data or use a freed texture
-            ObjectDisposedException.ThrowIf(texture.IsDisposed, texture);
-            int bytes = CheckedSize(texture.Width, texture.Height, texture.Format, rect);
-
-            if (data.Length < bytes)
-            {
-                throw new ArgumentException("The data is smaller than the rectangle", nameof(data));
-            }
-
-            if (bytes == 0)
-            {
-                return;
-            }
-
             _slot0Lost = true;
 
             fixed (byte* p = data)
             {
-                _device.WriteTexture(((IFnaTexture)texture).Native, rect, (IntPtr)p, bytes);
+                _device.WriteTexture(((IFnaTexture)texture).Native, rect, (IntPtr)p, data.Length);
             }
         }
 
-        public override GfxBuffer CreateBuffer(GfxBufferKind kind, int bytes, bool dynamic)
+        protected override GfxBuffer CreateBufferCore(GfxBufferKind kind, int bytes, bool dynamic)
         {
-            VertexDeclaration declaration = kind == GfxBufferKind.Indices16 ? null : kind == GfxBufferKind.QuadVertices ? FnaStates.QuadVertex : FnaStates.SpriteInstance;
-            int size = declaration?.VertexStride ?? sizeof(short);
+            int count = bytes / GfxBuffer.ElementSize(kind);
 
-            if (bytes % size != 0)
-            {
-                throw new ArgumentException("The size is not a whole number of elements", nameof(bytes));
-            }
-
-            int count = bytes / size;
-
-            return new FnaBuffer(kind, bytes, count, dynamic,
-                declaration == null ? null : _device.CreateVertexBuffer(declaration, count, dynamic),
-                declaration == null ? _device.CreateIndexBuffer(count, dynamic) : null);
+            return kind == GfxBufferKind.Indices16
+                ? new FnaBuffer(kind, bytes, dynamic, null, _device.CreateIndexBuffer(count, dynamic))
+                : new FnaBuffer(kind, bytes, dynamic, _device.CreateVertexBuffer(kind == GfxBufferKind.QuadVertices ? FnaStates.QuadVertex : FnaStates.SpriteInstance, count, dynamic), null);
         }
 
-        public override void Write(GfxBuffer buffer, int offset, ReadOnlySpan<byte> data, GfxWrite mode)
+        protected override void WriteCore(GfxBuffer buffer, int offset, ReadOnlySpan<byte> data, GfxWrite mode)
         {
             var native = (FnaBuffer)buffer;
-            ObjectDisposedException.ThrowIf(native.IsDisposed, native);
-
-            if (offset < 0 || data.Length > native.SizeInBytes - offset)
-            {
-                throw new ArgumentOutOfRangeException(nameof(offset));
-            }
-
-            if (data.IsEmpty)
-            {
-                return;
-            }
 
             // a static buffer is written as FNA's SetData does
             SetDataOptions options = !native.Dynamic ? SetDataOptions.None : mode == GfxWrite.Append ? SetDataOptions.NoOverwrite : SetDataOptions.Discard;
@@ -180,22 +165,14 @@ namespace ClassicUO.Graphics.Fna
 
         // ---- passes ----
 
-        public override void BeginPass(GfxTarget target, GfxLoad colour, GfxLoad depthStencil, in GfxClear clear)
+        protected override void BeginPassCore(GfxTarget target, GfxLoad colour, GfxLoad depthStencil, in GfxClear clear, bool current)
         {
-            RenderTarget2D native = ((FnaTarget)target)?.Target;
-            bool current = native == _device.Target;
-
-            // FNA clears a target that does not preserve its contents when it is bound (GraphicsDevice.SetRenderTargets), but
-            // does nothing when it is bound already
-            if (!current && !(target?.Preserves ?? _device.BackBufferPreserves) &&
-                (colour == GfxLoad.Keep || depthStencil == GfxLoad.Keep && target?.DepthBuffer != GfxDepthBuffer.None))
-            {
-                throw new InvalidOperationException("The target does not preserve its contents: they cannot be kept");
-            }
-
             // before the change of target, because that is where FNA applies the raster state (GraphicsDevice.SetRenderTargets)
-            SetScissor(GfxClip.None, default);
-            _device.SetTarget(native);
+            SetScissorCore(GfxClip.None, default);
+
+            // FNA clears a target that does not preserve its contents when it is bound, and resets viewport and scissor; for the
+            // target that is bound already it does neither
+            _device.SetTarget(((FnaTarget)target)?.Target);
 
             if (current)
             {
@@ -218,51 +195,40 @@ namespace ClassicUO.Graphics.Fna
 
             if (parts != 0)
             {
-                Clear(parts, clear);
+                ClearCore(parts, clear);
             }
         }
 
-        public override void Clear(GfxClearParts parts, in GfxClear clear)
-        {
-            // the same bits; FNA drops the parts the target does not have
+        // the same bits; FNA drops the parts the target does not have
+        protected override void ClearCore(GfxClearParts parts, in GfxClear clear) =>
             _device.Clear((ClearOptions)parts, clear.Colour, clear.Depth, clear.Stencil);
-        }
 
-        public override void SetViewport(in Rectangle rect) => _device.SetViewport(rect);
+        protected override void SetViewportCore(in Rectangle rect) => _device.SetViewport(rect);
 
-        public override void SetScissor(GfxClip clip, in Rectangle rect)
+        protected override void SetScissorCore(GfxClip clip, in Rectangle rect)
         {
-            _known &= ~KnownClip;
+            _clipped = clip == GfxClip.Rect;
 
-            if (clip == GfxClip.Rect)
+            if (_clipped)
             {
                 _device.SetScissor(rect);
             }
 
             // FNA reads the raster state on every draw (GraphicsDevice.ApplyState), so the bound object may change
-            _rasterizer.ScissorTestEnable = clip == GfxClip.Rect;
+            _rasterizer.ScissorTestEnable = _clipped;
             _device.SetRasterizer(_rasterizer);
-            _known |= KnownClip;
         }
 
         // ---- draw state ----
 
-        public override void SetPipeline(GfxProgram program, GfxBlend blend, GfxDepth depth, int stencilRef)
+        protected override void SetPipelineCore(GfxProgram program, GfxBlend blend, GfxDepth depth, int stencilRef, bool known)
         {
             if (!FnaStates.UsesStencil(depth))
             {
                 stencilRef = 0;
             }
 
-            bool known = (_known & KnownPipeline) != 0;
             _program = program;
-
-            if (known && blend == _blend && depth == _depth && stencilRef == _stencilRef)
-            {
-                return;
-            }
-
-            _known &= ~KnownPipeline;
 
             if (!known || blend != _blend)
             {
@@ -276,14 +242,10 @@ namespace ClassicUO.Graphics.Fna
                 _depth = depth;
                 _stencilRef = stencilRef;
             }
-
-            _known |= KnownPipeline;
         }
 
-        public override void SetUniforms(in GfxUniforms uniforms)
+        protected override void SetUniformsCore(in GfxUniforms uniforms, bool known)
         {
-            bool known = (_known & KnownUniforms) != 0;
-
             if (known && Same(uniforms, _uniforms))
             {
                 return;
@@ -303,44 +265,26 @@ namespace ClassicUO.Graphics.Fna
                 if (!Same(uniforms.LandCameraQ, _uniforms.LandCameraQ)) changed |= FnaUniforms.LandCameraQ;
             }
 
-            _known &= ~KnownUniforms;
             _applied = None;
             _device.SetUniforms(uniforms, changed);
             _uniforms = uniforms;
-            _known |= KnownUniforms;
         }
 
         // by bytes: a NaN equals itself
         private static bool Same<T>(in T a, in T b) where T : unmanaged =>
             MemoryMarshal.AsBytes(new ReadOnlySpan<T>(in a)).SequenceEqual(MemoryMarshal.AsBytes(new ReadOnlySpan<T>(in b)));
 
-        public override void Bind(int slot, GfxTexture texture, GfxSampler sampler)
+        protected override void BindCore(int slot, GfxTexture texture, GfxSampler sampler, bool sameTexture, bool known)
         {
-            int bit = KnownSlot0 << slot;
-            bool known = (_known & bit) != 0;
-            bool lost = slot == 0 && _slot0Lost;
-            bool sameTexture = known && texture == _textures[slot] && !lost;
-
-            if (texture != null)
-            {
-                ObjectDisposedException.ThrowIf(texture.IsDisposed, texture);
-            }
-
-            if (sameTexture && sampler == _samplers[slot])
-            {
-                return;
-            }
-
-            _known &= ~bit;
-
             if (!sameTexture)
             {
-                _device.SetTexture(slot, ((IFnaTexture)texture)?.Native);
-                _textures[slot] = texture;
-
-                if (lost)
+                if (slot == 0)
                 {
-                    _slot0Lost = false;
+                    _slot0Lost = true;
+                }
+                else
+                {
+                    _device.SetTexture(slot, ((IFnaTexture)texture)?.Native);
                 }
             }
 
@@ -350,80 +294,72 @@ namespace ClassicUO.Graphics.Fna
                 _samplers[slot] = sampler;
             }
 
-            _known |= bit;
+            _sentSlots |= 1 << slot;
         }
 
         // ---- draws ----
 
-        public override void DrawIndexed(GfxBuffer vertices, GfxBuffer indices, int firstIndex, int indexCount)
+        protected override void DrawIndexedCore(GfxBuffer vertices, GfxBuffer indices, int firstIndex, int indexCount)
         {
-            FnaBuffer v = Checked(vertices, GfxBufferKind.QuadVertices), i = Checked(indices, GfxBufferKind.Indices16);
-            BeforeDraw(false);
+            FnaBuffer v = (FnaBuffer)vertices, i = (FnaBuffer)indices;
+            BeforeDraw();
 
             if (_vertices != v)
             {
-                _instances = null;
+                _vertices = _instances = null;
                 _device.SetVertices(v.Vertices);
                 _vertices = v;
             }
 
-            SetIndices(i);
+            if (_indices != i)
+            {
+                _indices = null;
+                _indicesKnown = false;
+                _device.SetIndices(i.Indices);
+                _indices = i;
+                _indicesKnown = true;
+            }
+
+            CheckHeldState(false);
 
             // The vertex count is a hint for OpenGL (glDrawRangeElements), where it must cover the indices; the other drivers
             // do not use it. The client passed the vertices of the run.
             _device.Draw(v.Count, firstIndex, indexCount / 3);
         }
 
-        public override void DrawInstanced(GfxBuffer instances, int firstInstance, int count)
+        protected override void DrawInstancedCore(GfxBuffer instances, int firstInstance, int count)
         {
-            FnaBuffer n = Checked(instances, GfxBufferKind.SpriteInstances);
-            BeforeDraw(true);
+            var n = (FnaBuffer)instances;
+            BeforeDraw();
 
             if (_instances != n || _firstInstance != firstInstance)
             {
                 _vertices = _instances = null;
-                _instanceStreams[0] = new VertexBufferBinding(_corners.Vertices, 0, 0);
+                _instanceStreams[0] = new VertexBufferBinding(_corners, 0, 0);
                 _instanceStreams[1] = new VertexBufferBinding(n.Vertices, firstInstance, 1);
                 _device.SetVertices(_instanceStreams);
                 _instances = n;
                 _firstInstance = firstInstance;
             }
 
-            SetIndices(_cornerIndices);
+            if (!_indicesKnown || _indices != null)
+            {
+                _indices = null;
+                _indicesKnown = false;
+                _device.SetIndices(_cornerIndices);
+                _indicesKnown = true;
+            }
+
+            CheckHeldState(true);
             _device.DrawInstanced(count);
         }
 
-        private void SetIndices(FnaBuffer indices)
+        private void BeforeDraw()
         {
-            if (_indices != indices)
+            if (SendSlot0AtEveryDraw || _slot0Lost)
             {
-                _device.SetIndices(indices.Indices);
-                _indices = indices;
-            }
-        }
-
-        private void BeforeDraw(bool instanced)
-        {
-            int needs = _program == GfxProgram.LandClip ? NeedsLandClip : NeedsHue;
-
-            if ((_known & needs) != needs)
-            {
-                ThrowNotSet(needs & ~_known);
-            }
-
-            if (_program == GfxProgram.HueInstanced != instanced)
-            {
-                throw new InvalidOperationException($"{_program} cannot draw this");
-            }
-
-            if (_slot0Lost)
-            {
-                // FNA has already unbound a texture that was disposed
-                if (_textures[0] is not { IsDisposed: true })
-                {
-                    _device.SetTexture(0, ((IFnaTexture)_textures[0])?.Native);
-                }
-
+                // null for a texture that was disposed: FNA has unbound it, but an upload may have bound another since
+                _device.SetTexture(0, Bound(0) is { IsDisposed: false } texture ? ((IFnaTexture)texture).Native : null);
                 _slot0Lost = false;
             }
 
@@ -442,52 +378,18 @@ namespace ClassicUO.Graphics.Fna
             }
         }
 
-        private static FnaBuffer Checked(GfxBuffer buffer, GfxBufferKind kind)
-        {
-            var native = (FnaBuffer)buffer;
-            ObjectDisposedException.ThrowIf(native.IsDisposed, native);
-
-            if (native.Kind != kind)
-            {
-                throw new ArgumentException($"The draw needs {kind}, not {native.Kind}");
-            }
-
-            return native;
-        }
-
-        [DoesNotReturn]
-        private static void ThrowNotSet(int missing) => throw new InvalidOperationException(
-            "Not set since the device was made or forgot its state:" +
-            ((missing & KnownClip) != 0 ? " clip" : "") + ((missing & KnownPipeline) != 0 ? " pipeline" : "") + ((missing & KnownUniforms) != 0 ? " uniforms" : "") +
-            (missing >= KnownSlot0 ? $" textures (slot bits {missing / KnownSlot0})" : ""));
+        // no body, and so no call, in a build without devtools
+        partial void CheckHeldState(bool instanced);
 
         // ---- the rest ----
 
-        public override bool ReadPixels(GfxTarget target, in Rectangle rect, Span<byte> into)
+        protected override void ReadPixelsCore(GfxTarget target, in Rectangle rect, Span<byte> into)
         {
-            if (target is { IsDisposed: true })
-            {
-                return false;
-            }
-
-            Rectangle bounds = target == null ? _device.BackBufferBounds : new Rectangle(0, 0, target.Width, target.Height);
-            int bytes = CheckedSize(bounds.Width, bounds.Height, target?.Format ?? FnaStates.Format(_device.BackBufferFormat), rect);
-
-            if (into.Length < bytes)
-            {
-                throw new ArgumentException("The span is smaller than the rectangle", nameof(into));
-            }
-
-            if (bytes == 0)
-            {
-                return true;
-            }
-
             _slot0Lost = true;
 
             if (target == null)
             {
-                var pixels = new byte[bytes];
+                var pixels = new byte[into.Length];
                 _device.ReadBackBuffer(rect, pixels);
                 pixels.CopyTo(into);
             }
@@ -495,20 +397,18 @@ namespace ClassicUO.Graphics.Fna
             {
                 fixed (byte* p = into)
                 {
-                    _device.ReadTarget(((FnaTarget)target).Target, rect, (IntPtr)p, bytes);
+                    _device.ReadTarget(((FnaTarget)target).Target, rect, (IntPtr)p, into.Length);
                 }
             }
-
-            return true;
         }
 
-        public override void ForgetState()
+        protected override void ForgetStateCore()
         {
-            _known = 0;
             _applied = None;
-            _slot0Lost = false;
+            _slot0Lost = true;
+            _sentSlots = 0;
             _vertices = _indices = _instances = null;
-            Array.Clear(_textures);
+            _indicesKnown = false;
         }
 
         public override void Dispose()
@@ -518,16 +418,6 @@ namespace ClassicUO.Graphics.Fna
             _corners?.Dispose();
             _cornerIndices?.Dispose();
             _device.Dispose();
-        }
-
-        private static int CheckedSize(int width, int height, GfxFormat format, in Rectangle rect)
-        {
-            if (rect.X < 0 || rect.Y < 0 || rect.Width < 0 || rect.Height < 0 || rect.Width > width - rect.X || rect.Height > height - rect.Y)
-            {
-                throw new ArgumentOutOfRangeException(nameof(rect), "The rectangle is not inside the texture");
-            }
-
-            return checked(rect.Width * rect.Height * (format is GfxFormat.Bgr565 or GfxFormat.Bgra5551 ? 2 : 4));
         }
     }
 }

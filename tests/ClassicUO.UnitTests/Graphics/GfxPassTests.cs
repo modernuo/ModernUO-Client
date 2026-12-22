@@ -71,19 +71,12 @@ namespace ClassicUO.UnitTests.Graphics
             GfxTarget target = Target(false);
             Assert.Throws<InvalidOperationException>(() => Pass(target, colour, depthStencil));
             Assert.Empty(_fna.Take());
-
-            var recording = new RecordingGfxDevice();
-            GfxTarget recorded = recording.CreateTarget(64, 64, GfxFormat.Rgba8, GfxDepthBuffer.DepthStencil, false);
-            Assert.Throws<InvalidOperationException>(() => recording.BeginPass(recorded, colour, depthStencil, Values));
         }
 
         [Fact]
         public void Keep_Of_A_Depth_Buffer_That_Is_Not_There_Is_Nothing_To_Lose()
         {
             Pass(Target(false, GfxDepthBuffer.None), GfxLoad.Clear, GfxLoad.Keep);
-
-            var recording = new RecordingGfxDevice();
-            recording.BeginPass(recording.CreateTarget(8, 8, GfxFormat.Rgba8, GfxDepthBuffer.None, false), GfxLoad.Clear, GfxLoad.Keep, Values);
         }
 
         // FNA returns early for the bound target: no reset and no clear of its own

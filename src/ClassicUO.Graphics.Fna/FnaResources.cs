@@ -20,20 +20,23 @@ namespace ClassicUO.Graphics.Fna
         public override int Height => _texture.Height;
         public override GfxFormat Format => FnaStates.Format(_texture.Format);
         public override bool IsDisposed => _texture.IsDisposed;
-        public override void Dispose() => _texture.Dispose();
+        protected override void DisposeCore() => _texture.Dispose();
     }
 
     internal sealed class FnaTarget : GfxTarget, IFnaTexture
     {
         public readonly RenderTarget2D Target;
+        private readonly IFnaDevice _device;
 
-        public FnaTarget(RenderTarget2D target) => Target = target;
+        public FnaTarget(IFnaDevice device, RenderTarget2D target)
+        {
+            _device = device;
+            Target = target;
+        }
 
         public Texture2D Native => Target;
         public override int Width => Target.Width;
         public override int Height => Target.Height;
-
-        // FNA makes a colour target if it cannot render to the format asked for (Texture2D's constructor)
         public override GfxFormat Format => FnaStates.Format(Target.Format);
 
         public override GfxDepthBuffer DepthBuffer =>
@@ -44,33 +47,22 @@ namespace ClassicUO.Graphics.Fna
         public override bool Preserves => Target.RenderTargetUsage != RenderTargetUsage.DiscardContents;
         public override int SampleCount => Target.MultiSampleCount;
         public override bool IsDisposed => Target.IsDisposed;
-        public override void Dispose() => Target.Dispose();
+        protected override bool IsCurrentTarget => _device.Target == Target;
+        protected override void DisposeCore() => Target.Dispose();
     }
 
     internal sealed class FnaBuffer : GfxBuffer
     {
         public readonly VertexBuffer Vertices;
         public readonly IndexBuffer Indices;
-        public readonly bool Dynamic;
 
-        /// <summary>Vertices, instances or indices.</summary>
-        public readonly int Count;
-
-        public FnaBuffer(GfxBufferKind kind, int bytes, int count, bool dynamic, VertexBuffer vertices, IndexBuffer indices)
+        public FnaBuffer(GfxBufferKind kind, int bytes, bool dynamic, VertexBuffer vertices, IndexBuffer indices) : base(kind, bytes, dynamic)
         {
-            Kind = kind;
-            SizeInBytes = bytes;
-            Count = count;
-            Dynamic = dynamic;
             Vertices = vertices;
             Indices = indices;
         }
 
-        public override GfxBufferKind Kind { get; }
-        public override int SizeInBytes { get; }
-        public override bool IsDisposed => Vertices?.IsDisposed ?? Indices.IsDisposed;
-
-        public override void Dispose()
+        protected override void DisposeCore()
         {
             Vertices?.Dispose();
             Indices?.Dispose();

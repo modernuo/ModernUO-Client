@@ -38,6 +38,23 @@ namespace ClassicUO.UnitTests.Graphics
         public RasterizerState Rasterizer;
         public readonly Texture[] Textures = new Texture[16];
         public readonly SamplerState[] Samplers = new SamplerState[16];
+        public IndexBuffer Indices;
+        public VertexBufferBinding[] Streams = Array.Empty<VertexBufferBinding>();
+
+#if CUO_DEVTOOLS
+        BlendState IFnaDevice.HeldBlend => Blend;
+        DepthStencilState IFnaDevice.HeldDepthStencil => DepthStencil;
+        RasterizerState IFnaDevice.HeldRasterizer => Rasterizer;
+        Texture IFnaDevice.HeldTexture(int slot) => Textures[slot] is { IsDisposed: true } ? null : Textures[slot]; // FNA unbinds it
+        SamplerState IFnaDevice.HeldSampler(int slot) => Samplers[slot];
+        IndexBuffer IFnaDevice.HeldIndices => Indices;
+        int IFnaDevice.HeldStreams => Streams.Length;
+        VertexBufferBinding IFnaDevice.HeldStream(int stream) => Streams[stream];
+#endif
+
+        /// <summary>The next targets cannot be made.</summary>
+        public bool FailTargets;
+        private readonly VertexBufferBinding[] _one = new VertexBufferBinding[1];
 
         public string[] Take()
         {
@@ -89,6 +106,12 @@ namespace ClassicUO.UnitTests.Graphics
         public RenderTarget2D CreateTarget(int width, int height, SurfaceFormat format, DepthFormat depth, int samples, RenderTargetUsage usage)
         {
             Add($"new target {width}x{height} {format} {depth} {samples} {usage}");
+
+            if (FailTargets)
+            {
+                return null;
+            }
+
             var target = Fake<RenderTarget2D>();
             Size(target, width, height, format);
             Put(target, typeof(RenderTarget2D), "DepthStencilFormat", depth);
@@ -188,9 +211,25 @@ namespace ClassicUO.UnitTests.Graphics
         public void SetTechnique(GfxProgram program) => Add($"technique {program}");
         public void SetUniforms(in GfxUniforms uniforms, FnaUniforms changed) => Add($"uniforms {changed}");
         public void ApplyPass() => Add("apply");
-        public void SetIndices(IndexBuffer buffer) => Add("indices");
-        public void SetVertices(VertexBuffer buffer) => Add("stream");
-        public void SetVertices(VertexBufferBinding[] buffers) => Add($"streams {buffers[0].InstanceFrequency}@{buffers[0].VertexOffset} {buffers[1].InstanceFrequency}@{buffers[1].VertexOffset}");
+        public void SetIndices(IndexBuffer buffer)
+        {
+            Add("indices");
+            Indices = buffer;
+        }
+
+        public void SetVertices(VertexBuffer buffer)
+        {
+            Add("stream");
+            _one[0] = new VertexBufferBinding(buffer);
+            Streams = _one;
+        }
+
+        public void SetVertices(VertexBufferBinding[] buffers)
+        {
+            Add($"streams {buffers[0].InstanceFrequency}@{buffers[0].VertexOffset} {buffers[1].InstanceFrequency}@{buffers[1].VertexOffset}");
+            Streams = buffers;
+        }
+
         public void Draw(int vertices, int firstIndex, int triangles) => Add($"draw {vertices} {firstIndex} {triangles}");
         public void DrawInstanced(int instances) => Add($"draw instances {instances}");
         public void ReadTarget(RenderTarget2D target, in Rectangle rect, IntPtr into, int bytes) => Add($"read {R(rect)} {bytes}");

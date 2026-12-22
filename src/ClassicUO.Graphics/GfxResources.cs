@@ -6,15 +6,54 @@ namespace ClassicUO.Graphics
 {
     public abstract class GfxTexture : IDisposable
     {
+        private protected GfxTexture(bool isTarget) => IsTarget = isTarget;
+
+        protected GfxTexture()
+        {
+        }
+
+        // a field, because Bind asks for every texture
+        internal readonly bool IsTarget;
+
         public abstract int Width { get; }
         public abstract int Height { get; }
         public abstract GfxFormat Format { get; }
         public abstract bool IsDisposed { get; }
-        public abstract void Dispose();
+
+        /// <summary>
+        /// The owner's data, not used here. The atlases keep the page a texture belongs to in it: the page clock is told of the
+        /// texture of every draw and has nothing else to find the page with but a lookup per draw.
+        /// </summary>
+        public object Tag { get; set; }
+
+        /// <summary>A texture that is bound to a slot is unbound.</summary>
+        /// <exception cref="InvalidOperationException">It is the current target: begin a pass on another one first.</exception>
+        public void Dispose()
+        {
+            if (IsDisposed)
+            {
+                return;
+            }
+
+            if (IsCurrentTarget)
+            {
+                throw new InvalidOperationException("The current target cannot be disposed");
+            }
+
+            DisposeCore();
+        }
+
+        protected virtual bool IsCurrentTarget => false;
+
+        protected abstract void DisposeCore();
     }
 
     public abstract class GfxTarget : GfxTexture
     {
+        protected GfxTarget() : base(true)
+        {
+        }
+
         public abstract GfxDepthBuffer DepthBuffer { get; }
 
         /// <summary>The contents outlive a change of target. If not, a pass may not <see cref="GfxLoad.Keep"/> them.</summary>
@@ -22,13 +61,42 @@ namespace ClassicUO.Graphics
 
         /// <summary>0 without multisampling.</summary>
         public abstract int SampleCount { get; }
+
+        protected abstract override bool IsCurrentTarget { get; }
     }
 
+    // its values are fields and not abstract, because every draw checks them
     public abstract class GfxBuffer : IDisposable
     {
-        public abstract GfxBufferKind Kind { get; }
-        public abstract int SizeInBytes { get; }
-        public abstract bool IsDisposed { get; }
-        public abstract void Dispose();
+        internal bool Written;
+
+        protected GfxBuffer(GfxBufferKind kind, int bytes, bool dynamic)
+        {
+            Kind = kind;
+            SizeInBytes = bytes;
+            Count = bytes / ElementSize(kind);
+            Dynamic = dynamic;
+        }
+
+        public GfxBufferKind Kind { get; }
+        public int SizeInBytes { get; }
+
+        /// <summary>Vertices, instances or indices.</summary>
+        public int Count { get; }
+        public bool Dynamic { get; }
+        public bool IsDisposed { get; private set; }
+
+        public void Dispose()
+        {
+            if (!IsDisposed)
+            {
+                IsDisposed = true;
+                DisposeCore();
+            }
+        }
+
+        protected abstract void DisposeCore();
+
+        public static int ElementSize(GfxBufferKind kind) => kind == GfxBufferKind.QuadVertices ? 48 : kind == GfxBufferKind.SpriteInstances ? 44 : 2;
     }
 }

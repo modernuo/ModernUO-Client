@@ -2,6 +2,7 @@
 
 using System;
 using System.Linq;
+using System.Reflection;
 using ClassicUO.Graphics;
 using ClassicUO.Graphics.Fna;
 using ClassicUO.UnitTests.TestSupport;
@@ -27,6 +28,7 @@ namespace ClassicUO.UnitTests.Graphics
             _quads = _device.CreateBuffer(GfxBufferKind.QuadVertices, 48 * 40, true);
             _instances = _device.CreateBuffer(GfxBufferKind.SpriteInstances, 44 * 10, true);
             _indices = _device.CreateBuffer(GfxBufferKind.Indices16, 120, false);
+            _device.SendSlot0AtEveryDraw = false; // the calls of the cache alone; Slot_0_Is_Sent_By_The_Draw has both
             _fna.Take();
         }
 
@@ -72,19 +74,45 @@ namespace ClassicUO.UnitTests.Graphics
         [Fact]
         public void The_Same_Bind_Again_Costs_No_Fna_Call()
         {
-            _device.Bind(0, _a, GfxSampler.PointClamp);
-            Assert.Equal(new[] { "texture 0", "sampler 0" }, _fna.Take());
+            _device.Bind(1, _a, GfxSampler.PointClamp);
+            Assert.Equal(new[] { "texture 1", "sampler 1" }, _fna.Take());
+            _device.Bind(1, _a, GfxSampler.PointClamp);
+            Assert.Empty(_fna.Take());
+
+            _device.Bind(1, _a, GfxSampler.LinearClamp);
+            Assert.Equal(new[] { "sampler 1" }, _fna.Take());
+            _device.Bind(1, _b, GfxSampler.LinearClamp);
+            Assert.Equal(new[] { "texture 1" }, _fna.Take());
+            _device.Bind(1, null, GfxSampler.LinearClamp);
+            Assert.Equal(new[] { "texture 1 null" }, _fna.Take());
+            _device.Bind(1, null, GfxSampler.LinearClamp);
+            Assert.Empty(_fna.Take());
+        }
+
+        // the draw sends slot 0: always while other code uploads next to the device, later only when needed
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void Slot_0_Is_Sent_By_The_Draw(bool always)
+        {
+            _device.SendSlot0AtEveryDraw = always;
+            SetAll();
+            Draw();
+            _fna.Take();
+
             _device.Bind(0, _a, GfxSampler.PointClamp);
             Assert.Empty(_fna.Take());
+            Draw();
+            Assert.Equal(always ? new[] { "texture 0", "draw 40 6 4" } : new[] { "draw 40 6 4" }, _fna.Take());
 
             _device.Bind(0, _a, GfxSampler.LinearClamp);
             Assert.Equal(new[] { "sampler 0" }, _fna.Take());
             _device.Bind(0, _b, GfxSampler.LinearClamp);
-            Assert.Equal(new[] { "texture 0" }, _fna.Take());
-            _device.Bind(0, null, GfxSampler.LinearClamp);
-            Assert.Equal(new[] { "texture 0 null" }, _fna.Take());
-            _device.Bind(0, null, GfxSampler.LinearClamp);
             Assert.Empty(_fna.Take());
+            Draw();
+            Assert.Equal(new[] { "texture 0", "draw 40 6 4" }, _fna.Take());
+            Assert.Same(((IFnaTexture)_b).Native, _fna.Textures[0]);
+            Assert.True(new FnaGfxDevice(new FakeFnaDevice(), true).SendSlot0AtEveryDraw);
         }
 
         [Fact]
@@ -120,7 +148,7 @@ namespace ClassicUO.UnitTests.Graphics
             SetAll();
             _fna.Take();
             Draw();
-            Assert.Equal(new[] { "technique Hue", "apply", "stream", "indices", "draw 40 6 4" }, _fna.Take());
+            Assert.Equal(new[] { "texture 0", "technique Hue", "apply", "stream", "indices", "draw 40 6 4" }, _fna.Take());
             Draw();
             Assert.Equal(new[] { "draw 40 6 4" }, _fna.Take());
 
@@ -142,7 +170,7 @@ namespace ClassicUO.UnitTests.Graphics
             SetAll(GfxProgram.HueInstanced);
             _fna.Take();
             _device.DrawInstanced(_instances, 3, 5);
-            Assert.Equal(new[] { "technique HueInstanced", "apply", "streams 0@0 1@3", "indices", "draw instances 5" }, _fna.Take());
+            Assert.Equal(new[] { "texture 0", "technique HueInstanced", "apply", "streams 0@0 1@3", "indices", "draw instances 5" }, _fna.Take());
             _device.DrawInstanced(_instances, 3, 2);
             Assert.Equal(new[] { "draw instances 2" }, _fna.Take());
             _device.DrawInstanced(_instances, 4, 2);
@@ -167,10 +195,10 @@ namespace ClassicUO.UnitTests.Graphics
             SetAll();
             Assert.Equal(new[]
             {
-                "raster open", "blend", "depth", "uniforms All", "texture 0", "sampler 0", "texture 1", "sampler 1", "texture 2", "sampler 2"
+                "raster open", "blend", "depth", "uniforms All", "sampler 0", "texture 1", "sampler 1", "texture 2", "sampler 2"
             }, _fna.Take());
             Draw();
-            Assert.Equal(new[] { "apply", "stream", "indices", "draw 40 6 4" }, _fna.Take());
+            Assert.Equal(new[] { "texture 0", "apply", "stream", "indices", "draw 40 6 4" }, _fna.Take());
         }
 
         [Fact]
@@ -210,11 +238,6 @@ namespace ClassicUO.UnitTests.Graphics
 
             Touch();
             _device.Bind(0, _a, GfxSampler.PointClamp);
-            Assert.Equal(new[] { "texture 0" }, _fna.Take());
-            Draw();
-            Assert.Equal(new[] { "draw 40 6 4" }, _fna.Take());
-
-            Touch();
             Draw();
             Assert.Equal(new[] { "texture 0", "draw 40 6 4" }, _fna.Take());
 
@@ -223,81 +246,92 @@ namespace ClassicUO.UnitTests.Graphics
             Assert.Empty(_fna.Take());
         }
 
+        // FNA has sent the null already, but the upload bound another texture to OpenGL's unit 0
         [Fact]
-        public void A_Texture_Disposed_While_Bound_Is_Not_Sent_Again()
+        public void A_Texture_Disposed_While_Bound_Leaves_Its_Slot_Empty()
         {
             SetAll();
             Dispose(_a);
             _device.Update(_b, new Rectangle(0, 0, 1, 1), new byte[4]);
             _fna.Take();
-            Draw(); // FNA unbound it (TextureCollection.RemoveDisposedTexture)
-            Assert.DoesNotContain("texture 0", _fna.Take());
-            Assert.Throws<ObjectDisposedException>(() => _device.Bind(0, _a, GfxSampler.PointClamp));
+            Draw();
+            Assert.Contains("texture 0 null", _fna.Take());
+            Assert.Null(_fna.Textures[0]);
         }
 
         [Fact]
-        public void Disposed_Resources_Throw_Before_Any_Call()
+        public void A_Refused_Call_Makes_No_Fna_Call()
         {
             SetAll();
-            Dispose(_b);
-            FakeFnaDevice.MarkDisposed(((FnaBuffer)_quads).Vertices);
-            FakeFnaDevice.MarkDisposed(((FnaBuffer)_instances).Vertices);
             _fna.Take();
-            Assert.Throws<ObjectDisposedException>(() => _device.Bind(0, _b, GfxSampler.PointClamp));
-            Assert.Throws<ObjectDisposedException>(() => _device.Update(_b, new Rectangle(0, 0, 1, 1), new byte[4]));
-            Assert.Throws<ObjectDisposedException>(() => _device.Write(_quads, 0, new byte[4], GfxWrite.Append));
-            Assert.Throws<ObjectDisposedException>(Draw);
+            Assert.ThrowsAny<ArgumentException>(() => _device.DrawIndexed(_quads, _indices, 0, 0));
+            Assert.ThrowsAny<ArgumentException>(() => _device.SetScissor(GfxClip.Rect, new Rectangle(-1, 0, 1, 1)));
+            Assert.ThrowsAny<ArgumentException>(() => _device.SetPipeline(GfxProgram.Hue, GfxBlend.Opaque, GfxDepth.Off, 256));
             Assert.Empty(_fna.Take());
+            Draw();
         }
 
-        // ---- the contract of a draw, the same for both devices ----
+        // ---- the check of FNA's state (FnaStateCheck.cs) ----
 
+#if CUO_DEVTOOLS
         [Theory]
-        [InlineData("clip")]
-        [InlineData("pipeline")]
-        [InlineData("uniforms")]
-        [InlineData("0")]
-        [InlineData("1")]
-        [InlineData("2")]
-        [InlineData("3")]
-        public void A_Draw_Without_All_Of_Its_State_Throws(string missing)
+        [InlineData("blend")]
+        [InlineData("depth-stencil")]
+        [InlineData("rasterizer")]
+        [InlineData("scissor test")]
+        [InlineData("texture 1")]
+        [InlineData("sampler 0")]
+        [InlineData("sampler 2")]
+        [InlineData("index buffer")]
+        [InlineData("vertex buffer")]
+        [InlineData("number of vertex buffers")]
+        [InlineData("instance buffer")]
+        public void State_Changed_From_Outside_Without_A_Forget_Throws_With_Its_Name(string what)
         {
-            foreach (GfxDevice device in new GfxDevice[] { _device, new RecordingGfxDevice() })
+            bool instanced = what == "instance buffer";
+            VertexBuffer other = _fna.CreateVertexBuffer(FnaStates.QuadVertex, 4, false);
+            SetAll(instanced ? GfxProgram.HueInstanced : GfxProgram.Hue);
+            void DrawIt()
             {
-                GfxTexture texture = device.CreateTexture(1, 1, GfxFormat.Rgba8);
-                GfxBuffer vertices = device.CreateBuffer(GfxBufferKind.QuadVertices, 192, true);
-                GfxBuffer indices = device.CreateBuffer(GfxBufferKind.Indices16, 12, true);
-
-                void Set(string skip)
-                {
-                    device.ForgetState();
-                    if (skip != "clip") device.SetScissor(GfxClip.None, default);
-                    if (skip != "pipeline") device.SetPipeline(GfxProgram.LandClip, GfxBlend.AlphaBlend, GfxDepth.Off, 0);
-                    if (skip != "uniforms") device.SetUniforms(default);
-
-                    for (int slot = 0; slot < 4; slot++)
-                    {
-                        if (skip != slot.ToString()) device.Bind(slot, texture, GfxSampler.PointClamp);
-                    }
-                }
-
-                Set(null);
-                device.DrawIndexed(vertices, indices, 0, 6);
-                Set(missing);
-                Assert.Throws<InvalidOperationException>(() => device.DrawIndexed(vertices, indices, 0, 6));
+                if (instanced) _device.DrawInstanced(_instances, 0, 1); else Draw();
             }
+            DrawIt();
+
+            switch (what)
+            {
+                case "blend": _fna.SetBlend(BlendState.Additive); break;
+                case "depth-stencil": _fna.SetDepthStencil(DepthStencilState.None); break;
+                case "rasterizer": _fna.SetRasterizer(FnaStates.NewRasterizer()); break;
+                case "scissor test": _fna.Rasterizer.ScissorTestEnable = true; break; // the old batcher's EnableScissorTest
+                case "texture 1": _fna.SetTexture(1, ((IFnaTexture)_b).Native); break;
+                case "sampler 0": _fna.SetSampler(0, SamplerState.LinearWrap); break;
+                case "sampler 2": _fna.SetSampler(2, SamplerState.LinearWrap); break;
+                case "index buffer": _fna.SetIndices(FakeFnaDevice.Fake<IndexBuffer>()); break;
+                case "vertex buffer": _fna.SetVertices(other); break;
+                case "number of vertex buffers": _fna.SetVertices(new VertexBufferBinding[2]); break;
+                case "instance buffer": _fna.SetVertices(new[] { _fna.Streams[0], new VertexBufferBinding(other, 0, 1) }); break;
+            }
+
+            var error = Assert.Throws<InvalidOperationException>(DrawIt);
+            Assert.Contains($"FNA's {what}", error.Message);
+
+            _device.ForgetState();
+            SetAll(instanced ? GfxProgram.HueInstanced : GfxProgram.Hue);
+            DrawIt();
         }
+#endif
 
         [Fact]
-        public void Program_And_Buffers_Must_Fit_The_Draw()
+        public void The_State_Check_Is_Only_In_Builds_With_Devtools()
         {
-            SetAll();
-            Assert.Throws<InvalidOperationException>(() => _device.DrawInstanced(_instances, 0, 1));
-            Assert.Throws<ArgumentException>(() => _device.DrawIndexed(_instances, _indices, 0, 6));
-            Assert.Throws<ArgumentException>(() => _device.DrawIndexed(_quads, _quads, 0, 6));
-            SetAll(GfxProgram.HueInstanced);
-            Assert.Throws<InvalidOperationException>(Draw);
-            Assert.Throws<ArgumentException>(() => _device.DrawInstanced(_quads, 0, 1));
+            const BindingFlags All = BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
+            string[] names = typeof(FnaGfxDevice).GetMethods(All).Concat(typeof(IFnaDevice).GetMethods(All)).Concat(typeof(FnaDevice).GetMethods(All))
+                .Select(m => m.Name).Where(n => n.Contains("Held")).ToArray();
+#if CUO_DEVTOOLS
+            Assert.NotEmpty(names);
+#else
+            Assert.Empty(names);
+#endif
         }
 
         // ---- resources ----
@@ -307,7 +341,7 @@ namespace ClassicUO.UnitTests.Graphics
         {
             var fna = new FakeFnaDevice();
             var device = new FnaGfxDevice(fna, true);
-            Assert.Equal(new[] { "new vertices 4x8 static", "write vertices 0+32 None", "new indices 6 static", "write indices 0+12 None" }, fna.Take());
+            Assert.Equal(new[] { "new vertices 4x8 static", "new indices 6 static", "write vertices 0+32 None", "write indices 0+12 None" }, fna.Take());
             Assert.True(device.SupportsInstancing);
 
             device = new FnaGfxDevice(fna, false);
@@ -344,7 +378,6 @@ namespace ClassicUO.UnitTests.Graphics
             Assert.Equal((GfxFormat.Rgba8, true, 0), (bake.Format, bake.Preserves, bake.SampleCount));
             Assert.Equal((GfxFormat.R32F, GfxDepthBuffer.Depth), (land.Format, land.DepthBuffer));
             Assert.Equal(GfxDepthBuffer.None, gpuLand.DepthBuffer);
-            Assert.Throws<ArgumentException>(() => _device.CreateTexture(1, 1, GfxFormat.BackBuffer));
         }
 
         [Fact]
@@ -354,7 +387,6 @@ namespace ClassicUO.UnitTests.Graphics
             _device.CreateBuffer(GfxBufferKind.SpriteInstances, 88, true);
             GfxBuffer dynamic = _device.CreateBuffer(GfxBufferKind.Indices16, 12, true);
             Assert.Equal(new[] { "new vertices 4x48 dynamic", "new vertices 2x44 dynamic", "new indices 6 dynamic" }, _fna.Take());
-            Assert.Throws<ArgumentException>(() => _device.CreateBuffer(GfxBufferKind.QuadVertices, 50, true));
 
             _device.Write(_quads, 48, new byte[96], GfxWrite.Append);
             _device.Write(_quads, 0, new byte[96], GfxWrite.Discard);
@@ -365,26 +397,30 @@ namespace ClassicUO.UnitTests.Graphics
             {
                 "write vertices 48+96 NoOverwrite", "write vertices 0+96 Discard", "write indices 0+12 Discard", "write indices 0+120 None"
             }, _fna.Take());
-            Assert.Throws<ArgumentOutOfRangeException>(() => _device.Write(dynamic, 4, new byte[12], GfxWrite.Discard));
-            Assert.Throws<ArgumentOutOfRangeException>(() => _device.Write(dynamic, -4, new byte[4], GfxWrite.Discard));
         }
 
         [Fact]
-        public void Updates_And_Reads_Check_Their_Sizes()
+        public void Updates_And_Reads()
         {
             _device.Update(_a, new Rectangle(1, 2, 3, 4), new byte[48]);
             Assert.Equal(new[] { "write texture 1,2,3,4 48" }, _fna.Take());
-            Assert.Throws<ArgumentException>(() => _device.Update(_a, new Rectangle(1, 2, 3, 4), new byte[47]));
-            Assert.Throws<ArgumentOutOfRangeException>(() => _device.Update(_a, new Rectangle(14, 0, 3, 1), new byte[12]));
-
             GfxTarget target = _device.CreateTarget(8, 8, GfxFormat.Rgba8, GfxDepthBuffer.None, true);
             _fna.Take();
             Assert.True(_device.ReadPixels(target, new Rectangle(1, 1, 2, 2), new byte[16]));
             Assert.True(_device.ReadPixels(null, new Rectangle(0, 0, 2, 2), new byte[16]));
             Assert.Equal(new[] { "read 1,1,2,2 16", "read back 0,0,2,2 16" }, _fna.Take());
-            Assert.Throws<ArgumentException>(() => _device.ReadPixels(target, new Rectangle(1, 1, 2, 2), new byte[15]));
-            Dispose(target);
-            Assert.False(_device.ReadPixels(target, new Rectangle(1, 1, 2, 2), new byte[16]));
+        }
+
+        // the resolve happens when another target is bound
+        [Fact]
+        public void A_Multisampled_Target_Is_Read_When_It_Is_Not_Current()
+        {
+            _fna.BackBufferSampleCount = 4;
+            GfxTarget target = _device.CreateTarget(8, 8, GfxFormat.BackBuffer, GfxDepthBuffer.None, true);
+            _device.BeginPass(target, GfxLoad.Clear, GfxLoad.Clear, default);
+            Assert.Throws<InvalidOperationException>(() => _device.ReadPixels(target, new Rectangle(0, 0, 1, 1), new byte[4]));
+            _device.BeginPass(null, GfxLoad.Clear, GfxLoad.Clear, default);
+            Assert.True(_device.ReadPixels(target, new Rectangle(0, 0, 1, 1), new byte[4]));
         }
 
         [Fact]

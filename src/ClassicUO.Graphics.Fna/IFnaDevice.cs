@@ -38,6 +38,8 @@ namespace ClassicUO.Graphics.Fna
         Viewport Viewport { get; }
 
         Texture2D CreateTexture(int width, int height, SurfaceFormat format);
+
+        /// <summary>Null when a part of it could not be made (FNA itself returns a target without native handles).</summary>
         RenderTarget2D CreateTarget(int width, int height, SurfaceFormat format, DepthFormat depth, int samples, RenderTargetUsage usage);
         VertexBuffer CreateVertexBuffer(VertexDeclaration declaration, int vertices, bool dynamic);
         IndexBuffer CreateIndexBuffer(int indices, bool dynamic);
@@ -67,5 +69,17 @@ namespace ClassicUO.Graphics.Fna
 
         void ReadTarget(RenderTarget2D target, in Rectangle rect, IntPtr into, int bytes);
         void ReadBackBuffer(in Rectangle rect, byte[] into);
+
+#if CUO_DEVTOOLS
+        // what FNA holds, for the check before a draw (FnaStateCheck.cs)
+        BlendState HeldBlend { get; }
+        DepthStencilState HeldDepthStencil { get; }
+        RasterizerState HeldRasterizer { get; }
+        Texture HeldTexture(int slot);
+        SamplerState HeldSampler(int slot);
+        IndexBuffer HeldIndices { get; }
+        int HeldStreams { get; }
+        VertexBufferBinding HeldStream(int stream);
+#endif
     }
 }

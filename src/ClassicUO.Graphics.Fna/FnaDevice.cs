@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 using System;
+using System.Runtime.CompilerServices;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 
@@ -65,8 +66,32 @@ namespace ClassicUO.Graphics.Fna
 
         public Texture2D CreateTexture(int width, int height, SurfaceFormat format) => new Texture2D(_device, width, height, false, format);
 
-        public RenderTarget2D CreateTarget(int width, int height, SurfaceFormat format, DepthFormat depth, int samples, RenderTargetUsage usage) =>
-            new RenderTarget2D(_device, width, height, false, format, depth, samples, usage);
+        // FNA3D logs an error for a part it cannot make and returns no handle, and FNA keeps that. Its error callback throws
+        // unless the caller replaced it (the client's FnaResourceAllocation; it moves in here with the targets, task 5).
+        public RenderTarget2D CreateTarget(int width, int height, SurfaceFormat format, DepthFormat depth, int samples, RenderTargetUsage usage)
+        {
+            var target = new RenderTarget2D(_device, width, height, false, format, depth, samples, usage);
+
+            if (target.Format == format && NativeTexture(target) != IntPtr.Zero &&
+                (target.DepthStencilFormat == DepthFormat.None || NativeDepth(target) != IntPtr.Zero) &&
+                (target.MultiSampleCount == 0 || NativeMultisample(target) != IntPtr.Zero))
+            {
+                return target;
+            }
+
+            target.Dispose();
+
+            return null;
+        }
+
+        [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "texture")]
+        private static extern ref IntPtr NativeTexture(Texture texture);
+
+        [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "glDepthStencilBuffer")]
+        private static extern ref IntPtr NativeDepth(RenderTarget2D target);
+
+        [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "glColorBuffer")]
+        private static extern ref IntPtr NativeMultisample(RenderTarget2D target);
 
         public VertexBuffer CreateVertexBuffer(VertexDeclaration declaration, int vertices, bool dynamic) => dynamic
             ? new DynamicVertexBuffer(_device, declaration, vertices, BufferUsage.WriteOnly)
@@ -122,6 +147,24 @@ namespace ClassicUO.Graphics.Fna
 
         public void ReadTarget(RenderTarget2D target, in Rectangle rect, IntPtr into, int bytes) => target.GetDataPointerEXT(0, rect, into, bytes);
         public void ReadBackBuffer(in Rectangle rect, byte[] into) => _device.GetBackBufferData(rect, into, 0, into.Length);
+
+#if CUO_DEVTOOLS
+        public BlendState HeldBlend => _device.BlendState;
+        public DepthStencilState HeldDepthStencil => _device.DepthStencilState;
+        public RasterizerState HeldRasterizer => _device.RasterizerState;
+        public Texture HeldTexture(int slot) => _device.Textures[slot];
+        public SamplerState HeldSampler(int slot) => _device.SamplerStates[slot];
+        public IndexBuffer HeldIndices => _device.Indices;
+        public int HeldStreams => StreamCount(_device);
+        public VertexBufferBinding HeldStream(int stream) => Streams(_device)[stream];
+
+        // GetVertexBuffers makes an array per call
+        [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "vertexBufferCount")]
+        private static extern ref int StreamCount(GraphicsDevice device);
+
+        [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "vertexBufferBindings")]
+        private static extern ref VertexBufferBinding[] Streams(GraphicsDevice device);
+#endif
 
         public void Dispose()
         {
