@@ -23,7 +23,8 @@ namespace ClassicUO.UnitTests.Ecs
         };
 
         // the library's members on a handle, a store or a query. The handle is an alias of the library's type, so these
-        // compile without naming the library; the own store's handle has none of them.
+        // compile without naming the library; the own store's handle has none of them. Query, Revision, Chunks and Components
+        // are left out: other code has members of those names.
         private static readonly HashSet<string> _members = new HashSet<string>
         {
             "GetComponent", "TryGetComponent", "HasComponent", "AddComponent", "RemoveComponent", "AddTag", "RemoveTag",

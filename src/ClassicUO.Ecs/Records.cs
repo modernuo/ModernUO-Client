@@ -158,7 +158,8 @@ namespace ClassicUO.Ecs
 
         // ---- writes
 
-        /// <summary>Adds the component or overwrites it. Overwriting is not a structural change.</summary>
+        /// <summary>Adds the component or overwrites it. Overwriting is not a structural change, but inside a foreach over a query
+        /// the library refuses it too.</summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static void Set<T>(Entity record, in T value) where T : struct, IRecordData => record.AddComponent(in value);
 
