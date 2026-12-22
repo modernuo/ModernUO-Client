@@ -2,13 +2,15 @@
 
 using System;
 using System.Diagnostics.CodeAnalysis;
+using System.Numerics;
 using System.Runtime.CompilerServices;
 
 namespace ClassicUO.Ecs.Own
 {
     public sealed partial class RecordStore
     {
-        // ---- queries. The order is that of the lists: arrival, but a removal moves the last into the hole.
+        // ---- queries. The order: ground items by id; the others as their lists are, by arrival, but a removal moves the last
+        // into the hole.
 
         // running foreach loops and visitor scans
         private int _loops;
@@ -37,9 +39,12 @@ namespace ClassicUO.Ecs.Own
             {
                 visitor.Reserve(_groundCount);
 
-                foreach (int id in new ReadOnlySpan<int>(_ground, 0, _groundCount))
+                for (int word = 0; word < _ground.Length; word++)
                 {
-                    VisitSprite(ref _slots[id], Bit.SPRITE, ref visitor);
+                    for (ulong bits = _ground[word]; bits != 0; bits &= bits - 1)
+                    {
+                        VisitSprite(ref _slots[word * 64 + BitOperations.TrailingZeroCount(bits)], Bit.SPRITE, ref visitor);
+                    }
                 }
             }
             finally
@@ -117,11 +122,28 @@ namespace ClassicUO.Ecs.Own
             try
             {
                 Slot[] slots = _slots;
+                ulong[] ground = _ground;
 
-                foreach (int id in new ReadOnlySpan<int>(_ground, 0, _groundCount))
+                for (int word = 0; word < ground.Length; word++)
                 {
-                    ref Slot s = ref slots[id];
-                    visitor.Visit(in s.Serial, in s.Position);
+                    ulong bits = ground[word];
+
+                    if (bits == ulong.MaxValue)
+                    {
+                        // 64 neighbours: no bit to look for, and one bounds check
+                        foreach (ref Slot s in new Span<Slot>(slots, word * 64, 64))
+                        {
+                            visitor.Visit(in s.Serial, in s.Position);
+                        }
+
+                        continue;
+                    }
+
+                    for (; bits != 0; bits &= bits - 1)
+                    {
+                        ref Slot s = ref slots[word * 64 + BitOperations.TrailingZeroCount(bits)];
+                        visitor.Visit(in s.Serial, in s.Position);
+                    }
                 }
             }
             finally

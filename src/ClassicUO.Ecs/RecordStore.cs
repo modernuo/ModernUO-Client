@@ -20,7 +20,7 @@ namespace ClassicUO.Ecs.Own
     /// moves the last block into the hole);</item>
     /// <item>what few records have: <see cref="SparseSet{T}"/>.</item>
     /// </list>
-    /// The queries walk lists of the matching records, never the free or the other slots.
+    /// The queries walk lists or a bitmap of the matching records, never the free or the other slots.
     /// <para>
     /// Validity of refs and rows: until the next structural change, which is a create, a delete, or a component or tag added
     /// or removed. Any of them may grow an array or move a block. A ref kept over a growth points into the old array: it
@@ -66,8 +66,9 @@ namespace ClassicUO.Ecs.Own
         internal ItemDrawRow[] DrawRows;
 #endif
 
-        // the records that meet Bit.GROUND, and each one's place in the list, by id
-        private int[] _ground, _groundAt;
+        // the records that meet Bit.GROUND: one bit per id, so that the sweep reads the slots in the order of memory however
+        // the items came to the ground
+        private ulong[] _ground;
         private int _groundCount;
 
         // the records that meet Bit.DIRTY, and each one's place in the list, by block
@@ -87,8 +88,7 @@ namespace ClassicUO.Ecs.Own
             Equipment = new EquipmentSlots[blocks];
             Worn = new ParentIndex<EquippedOn>(slots);
             Contained = new ParentIndex<ContainedIn>(slots);
-            _ground = new int[slots];
-            _groundAt = new int[slots];
+            _ground = new ulong[GroundWords(slots)];
             _dirty = new int[blocks];
             _dirtyAt = new int[blocks];
 #if !CUO_OWN_RECORDS
@@ -402,23 +402,21 @@ namespace ClassicUO.Ecs.Own
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private static bool Meets(ulong bits, ulong condition) => (bits & condition) == condition;
 
+        // the bits 0 .. slots - 1
+        private static int GroundWords(int slots) => (slots + 63) / 64;
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private void AddGround(int id)
         {
-            if (_groundCount == _ground.Length)
-            {
-                Array.Resize(ref _ground, _groundCount * 2);
-            }
-
-            _groundAt[id] = _groundCount;
-            _ground[_groundCount++] = id;
+            _ground[id >> 6] |= 1UL << id;
+            _groundCount++;
         }
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private void RemoveGround(int id)
         {
-            int at = _groundAt[id];
-            int moved = _ground[--_groundCount];
-            _ground[at] = moved;
-            _groundAt[moved] = at;
+            _ground[id >> 6] &= ~(1UL << id);
+            _groundCount--;
         }
 
         private void AddDirty(int id, int block)
@@ -634,6 +632,7 @@ namespace ClassicUO.Ecs.Own
         public void Clear()
         {
             CheckNoLoop();
+            Array.Clear(_ground);
             _free = 0;
 
             for (int id = _lastId; id > 0; id--)
@@ -678,7 +677,7 @@ namespace ClassicUO.Ecs.Own
         private void GrowSlots()
         {
             int capacity = _slots.Length * 2;
-            Array.Resize(ref _groundAt, capacity);
+            Array.Resize(ref _ground, GroundWords(capacity));
             Worn.GrowSlots(capacity);
             Contained.GrowSlots(capacity);
 #if !CUO_OWN_RECORDS
