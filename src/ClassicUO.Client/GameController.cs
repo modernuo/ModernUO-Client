@@ -1153,9 +1153,8 @@ namespace ClassicUO
             if (Diagnostics.On) Diagnostics.UpdateEnd();
 #endif
 
-            // no frame for this Update's input: nothing can be shown (_tickDrawSkipped: minimized, held or a lost device), or
-            // present on change has nothing pending. Every other mode draws at its cadence, so the input waits for that frame.
-            if (LoopStats.On && (_tickDrawSkipped || (_presentOnChange && _suppressedDraw && !_changePending)))
+            // no frame for this Update's input; otherwise it waits for the next frame
+            if (LoopStats.On && LoopTiming.DropsPendingInput(_tickDrawSkipped, _presentOnChange, _suppressedDraw, _changePending))
             {
                 LoopStats.NoteInputUnseen();
             }
