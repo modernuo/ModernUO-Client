@@ -24,6 +24,9 @@ namespace ClassicUO.UnitTests.Ecs
         public abstract void RemoveSeam(Record record);
         public abstract object ReadSeam(Record record);
 
+        /// <summary>The whole component, boxed; null when the record has none.</summary>
+        public abstract object SeamValue(Record record);
+
         public static readonly DataKind[] All =
         {
             Of(s => new Serial { Value = (uint)s }, v => v.Value),
@@ -127,6 +130,8 @@ namespace ClassicUO.UnitTests.Ecs
             public override void RemoveSeam(Record record) => Records.Remove<T>(record);
 
             public override object ReadSeam(Record record) => Records.TryGetCold(record, out T value) ? _key(value) : null;
+
+            public override object SeamValue(Record record) => Records.TryGetCold(record, out T value) ? value : null;
         }
     }
 
