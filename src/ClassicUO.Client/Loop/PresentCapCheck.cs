@@ -30,7 +30,7 @@ namespace ClassicUO.Loop
             _updates++;
             if (now - _start < Stopwatch.Frequency * 5) return;
             double seconds = (now - _start) / (double)Stopwatch.Frequency;
-            bool over = active && OverRate(_presents, seconds, hz * rateMultiple); // motion_above_display_rate: up to MotionRateMultiple x
+            bool over = active && OverRate(_presents, seconds, hz * rateMultiple); // present_rate_multiple
             Log.Info(FormattableString.Invariant($"[present-cap-check] switch={on} active={active} refresh_hz={hz:F3} sec={seconds:F3} draws/s={_draws / seconds:F1} presents/s={_presents / seconds:F1} updates/s={_updates / seconds:F1} old_draws={_oldDraws} avoided={_oldDraws - _draws} max_gap_ms={_maxGap * 1000.0 / Stopwatch.Frequency:F3} period_ms={period * 1000.0 / Stopwatch.Frequency:F3} late={_late} over_rate={over} invalid={_invalid} mismatches={_invalid + (over ? 1 : 0)}"));
             _start = now;
             _updates = _draws = _presents = _oldDraws = _maxGap = _late = _invalid = 0;

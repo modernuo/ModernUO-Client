@@ -204,20 +204,27 @@ namespace ClassicUO.Configuration
         // a quiet-machine timing pass (quiet idle CPU 55-90 -> 9-19 ms/s, ping RTT p50 5.9 -> 0.12 ms, both renderers).
         [JsonPropertyName("vsync_present_on_change")] public bool VsyncPresentOnChange { get; set; } = true;
 
-        // motion_above_display_rate: with present on change and a present that does not wait for the vblank (vsync off, or
-        // vsync_mailbox), frames while something moves present at three times the display rate. Presenting exactly at the
-        // display rate without the vblank, the frame that lands near a refresh's scanout is shown twice or skipped depending on
-        // a fraction of a millisecond of wake jitter; with the drift between the client's clock and the panel this comes and
-        // goes as judder while walking (FramePacingSimulationTests). An idle screen still presents on change. Costs up to three
-        // times the draws while moving. CUO_MOTION_RATE_CHECK logs the extra draws against the display-rate decision. Default off.
-        [JsonPropertyName("motion_above_display_rate")] public bool MotionAboveDisplayRate { get; set; }
-
-        // vsync-mailbox: vsync on presents in mailbox mode where FNA3D's SDL_GPU driver and the window support it (no tearing,
-        // no queued frames; Present does not block), else in normal vsync. In mailbox mode the display-rate schedule and present
-        // on change run as for vsync off. The Options menu shows the mode in force. Was default on after a quiet-machine timing pass (idle CPU 68-90 -> 9-22 ms/s, walking 70-84 -> 25-37, ping RTT p50 5.9-7.5 -> 0.12 ms, both renderers).
-        // Default off since 2026-11-22 (owner): mailbox at the display rate judders as presents drift against scanout (bg/frame-pacing
-        // simulation); FIFO with present on change and the deadline fix measured similar idle CPU. Mailbox stays opt-in.
+        // vsync_mailbox: vsync on presents in mailbox mode where FNA3D's SDL_GPU driver and the window support it (no tearing, no
+        // queued frames; Present does not block), else in normal vsync. The display-rate schedule and present on change run as
+        // for vsync off, and frames start at a fixed point of the monitor's refresh (RefreshLock), because presents that only
+        // match the refresh rate drift against the scanout and show a frame twice or skip one. Where the refresh time is not
+        // known (not Windows, monitors at different rates) the schedule runs unlocked. The Options menu shows the mode in
+        // force. CUO_MAILBOX_LOCK=0 turns the lock off and CUO_PRESENT_MARKER=1 marks frames for research/vblank-probe in
+        // developer builds. Default off; meant for the high graphics tiers.
         [JsonPropertyName("vsync_mailbox")] public bool VsyncMailbox { get; set; } = false;
+
+        // present_rate_multiple: presents per monitor refresh while something moves, where Present does not wait for the vblank
+        // (vsync_mailbox, or vsync off). Above 1, more frames than the monitor shows are drawn so that a fresh one is always
+        // ready; whole numbers only, a fraction would show uneven steps. Weather alone does not count as motion, and a still
+        // screen presents on change. CUO_MOTION_RATE_CHECK logs the extra draws. 1 to 4, default 1. Replaced
+        // motion_above_display_rate (3).
+        [JsonPropertyName("present_rate_multiple")] public int PresentRateMultiple
+        {
+            get => _presentRateMultiple;
+            set => _presentRateMultiple = Math.Clamp(value, 1, ClassicUO.Loop.LoopTiming.MaxPresentRateMultiple);
+        }
+
+        private int _presentRateMultiple = 1;
 
         // The event loop (GameController.EventLoopWait; Windows, and Linux with event_loop_linux) waits between frames for the socket, window messages, a wake
         // or the next deadline. This is its longest wait without an Update, for timers the loop does not track (macros,

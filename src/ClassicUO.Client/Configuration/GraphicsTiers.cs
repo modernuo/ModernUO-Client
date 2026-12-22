@@ -16,7 +16,7 @@ namespace ClassicUO.Configuration
     /// Options "Graphics quality" preset and DevBench's set:quality=low|medium|high both apply it, and the quiet pass measures the
     /// presets as arms. Tier features are permanent player settings, not temporary ECS switches: when a row's key is baked in
     /// and removed from <see cref="Settings"/>, delete its row (GraphicsTiersTests fails until then).
-    /// Rows are the ledger's decided tiers only; features whose tier is TBD (motion_above_display_rate, compat mipmaps,
+    /// Rows are the ledger's decided tiers only; features whose tier is TBD (present_rate_multiple, compat mipmaps,
     /// light_alpha_fade) are left out and so are not touched by a preset.
     /// </summary>
     internal static class GraphicsTiers
