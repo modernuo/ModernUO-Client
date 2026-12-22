@@ -13,8 +13,8 @@ namespace ClassicUO.Renderer
 {
     public sealed unsafe partial class UltimaBatcher2D : IDisposable
     {
-        private static readonly float[] _cornerOffsetX = new float[] { 0.0f, 1.0f, 0.0f, 1.0f };
-        private static readonly float[] _cornerOffsetY = new float[] { 0.0f, 0.0f, 1.0f, 1.0f };
+        internal static readonly float[] _cornerOffsetX = new float[] { 0.0f, 1.0f, 0.0f, 1.0f };
+        internal static readonly float[] _cornerOffsetY = new float[] { 0.0f, 0.0f, 1.0f, 1.0f };
 
         internal const int MAX_SPRITES = 0x800;
         private const int MAX_VERTICES = MAX_SPRITES * 4;
@@ -48,15 +48,7 @@ namespace ClassicUO.Renderer
 
             _blendState = BlendState.AlphaBlend;
             _sampler = SamplerState.PointClamp;
-            _rasterizerState = new RasterizerState
-            {
-                CullMode = CullMode.CullCounterClockwiseFace,
-                FillMode = FillMode.Solid,
-                DepthBias = 0,
-                MultiSampleAntiAlias = true,
-                ScissorTestEnable = true,
-                SlopeScaleDepthBias = 0,
-            };
+            _rasterizerState = NewRasterizerState();
 
             _stencil = Stencil;
 
@@ -72,7 +64,19 @@ namespace ClassicUO.Renderer
         public Point AppliedProjectionSize => new Point(_appliedViewportW, _appliedViewportH);
 
 
-        private DepthStencilState Stencil { get; } = new DepthStencilState
+        internal static RasterizerState NewRasterizerState() => new RasterizerState
+        {
+            CullMode = CullMode.CullCounterClockwiseFace,
+            FillMode = FillMode.Solid,
+            DepthBias = 0,
+            MultiSampleAntiAlias = true,
+            ScissorTestEnable = true,
+            SlopeScaleDepthBias = 0,
+        };
+
+        private DepthStencilState Stencil { get; } = NewStencilOff();
+
+        internal static DepthStencilState NewStencilOff() => new DepthStencilState
         {
             StencilEnable = false,
             DepthBufferEnable = false,
@@ -1720,7 +1724,7 @@ namespace ClassicUO.Renderer
             return offset;
         }
 
-        private static short[] GenerateIndexArray()
+        internal static short[] GenerateIndexArray()
         {
             short[] result = new short[MAX_INDICES];
 

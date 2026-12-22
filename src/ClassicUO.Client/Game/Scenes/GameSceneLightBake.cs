@@ -25,7 +25,7 @@ namespace ClassicUO.Game.Scenes
         private bool _lkUse, _lkClear;
         // FrameStats lo_rebakes_s
         private LightBakeRate _lkRebakeRate;
-        private BlendState _lkBakeBlend, _lkDrawBlend;
+        internal BlendState _lkBakeBlend, _lkDrawBlend;
 
         // before the light target is bound: every masked surface glow whose bake is current is flagged for the atlas draw; a new
         // or changed one is baked (up to LightOcclusionBake.BakesPerPass)
@@ -222,6 +222,13 @@ namespace ClassicUO.Game.Scenes
                 RenderTargetUsage.PreserveContents);
             Log.Info($"[light-occlusion-bake] atlas {size}x{size} Color + Depth24Stencil8 ({size * size * 8 / (1024 * 1024)} MB)");
 
+            EnsureLightBakeBlends();
+
+            return true;
+        }
+
+        internal void EnsureLightBakeBlends()
+        {
             if (_lkBakeBlend == null)
             {
                 // the bake: the light's contribution as the light target's Additive blend adds it (colour x alpha), alpha kept
@@ -241,8 +248,6 @@ namespace ClassicUO.Game.Scenes
                     AlphaDestinationBlend = Blend.One
                 };
             }
-
-            return true;
         }
 
         // one masked light into its slot: the light pass's matrix moved by whole pixels (shiftX, shiftY), so the light and its

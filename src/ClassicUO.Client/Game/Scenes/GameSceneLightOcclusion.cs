@@ -66,8 +66,8 @@ namespace ClassicUO.Game.Scenes
         // light's occluders for the frame, one after the other)
         private int _occBase;
         // one write and one test state per stencil reference (1..255), made on first use and kept with the scene
-        private DepthStencilState[] _occWrite, _occTest;
-        private BlendState _noColorBlend;
+        internal DepthStencilState[] _occWrite, _occTest;
+        internal BlendState _noColorBlend;
         // FrameStats: the light pass's occluder search and masked-draw time (Stopwatch ticks), lights drawn masked and their
         // occluder sprites
         private long _loSearchTicks, _loMaskTicks;
@@ -411,7 +411,7 @@ namespace ClassicUO.Game.Scenes
             }
         }
 
-        private void EnsureOcclusionStates()
+        internal void EnsureOcclusionStates()
         {
             if (_occWrite != null)
             {

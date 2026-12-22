@@ -11,7 +11,7 @@ namespace ClassicUO.Game.Managers
 {
     sealed class Aura : IDisposable
     {
-        private static readonly Lazy<BlendState> _blend = new Lazy<BlendState>
+        internal static readonly Lazy<BlendState> _blend = new Lazy<BlendState>
         (
             () => new BlendState
             {

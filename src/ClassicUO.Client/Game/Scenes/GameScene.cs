@@ -25,22 +25,26 @@ namespace ClassicUO.Game.Scenes
     internal partial class GameScene : Scene
     {
         // the light composite's blend states and hues, created once (they used to be allocated every frame)
-        private static readonly BlendState _darknessBlendState = new BlendState
+        // (the states have a class of their own: the scene's static fields need a running client, and a test reads these two)
+        internal static class LightCompositeBlends
         {
-            ColorSourceBlend = Blend.Zero,
-            ColorDestinationBlend = Blend.SourceColor,
-            ColorBlendFunction = BlendFunction.Add
-        };
+            internal static readonly BlendState Darkness = new BlendState
+            {
+                ColorSourceBlend = Blend.Zero,
+                ColorDestinationBlend = Blend.SourceColor,
+                ColorBlendFunction = BlendFunction.Add
+            };
 
-        private static readonly BlendState _altLightsBlendState = new BlendState
-        {
-            ColorSourceBlend = Blend.DestinationColor,
-            ColorDestinationBlend = Blend.One,
-            ColorBlendFunction = BlendFunction.Add
-        };
+            internal static readonly BlendState AltLights = new BlendState
+            {
+                ColorSourceBlend = Blend.DestinationColor,
+                ColorDestinationBlend = Blend.One,
+                ColorBlendFunction = BlendFunction.Add
+            };
+        }
 
-        private static readonly Func<BlendState> _darknessBlend = () => _darknessBlendState;
-        private static readonly Func<BlendState> _altLightsBlend = () => _altLightsBlendState;
+        private static readonly Func<BlendState> _darknessBlend = () => LightCompositeBlends.Darkness;
+        private static readonly Func<BlendState> _altLightsBlend = () => LightCompositeBlends.AltLights;
         private static readonly Func<BlendState> _noLightsBlend = () => null;
         private static readonly Func<Vector3> _lightsHue = () => new Vector3(0f, 0f, 1f);
         private static readonly Func<Vector3> _altLightsHue = () => new Vector3(0f, 0f, 0.5f);
