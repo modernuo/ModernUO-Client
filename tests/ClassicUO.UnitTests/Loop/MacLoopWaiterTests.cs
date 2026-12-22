@@ -123,14 +123,9 @@ namespace ClassicUO.UnitTests.Loop
             }
         }
 
-        [Fact]
+        [MacFact]
         public void MacKqueue_Wake_Is_Latched_Until_Polled_Once()
         {
-            if (!OperatingSystem.IsMacOS())
-            {
-                return;
-            }
-
             using var kq = new MacKqueue();
             kq.Valid.Should().BeTrue();
 
@@ -150,14 +145,9 @@ namespace ClassicUO.UnitTests.Loop
             wake.Should().BeFalse("EV_CLEAR: retrieved once");
         }
 
-        [Fact]
+        [MacFact]
         public void MacKqueue_Socket_Is_Level_Triggered_Until_Drained_And_Reports_A_Peer_Close()
         {
-            if (!OperatingSystem.IsMacOS())
-            {
-                return;
-            }
-
             var listener = new TcpListener(IPAddress.Loopback, 0);
             listener.Start();
             var client = new NetClient();

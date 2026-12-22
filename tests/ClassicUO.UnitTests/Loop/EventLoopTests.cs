@@ -374,14 +374,9 @@ namespace ClassicUO.UnitTests.Loop
 
         // ---- the Linux waiter (epoll; runs on Linux only, without SDL) ----
 
-        [Fact]
+        [LinuxFact]
         public void Linux_Waiter_Wake_Is_Sticky_ClearWake_Drops_It_And_The_Timer_Fires()
         {
-            if (!OperatingSystem.IsLinux())
-            {
-                return;
-            }
-
             using var w = new LinuxEpollLoopWaiter(0, sdl: false);
             w.Ready.Should().BeTrue();
             w.HighResolution.Should().BeTrue("timerfd exists on every supported kernel");
@@ -412,14 +407,9 @@ namespace ClassicUO.UnitTests.Loop
             t.Join();
         }
 
-        [Fact]
+        [LinuxFact]
         public void Linux_Waiter_Wakes_On_Socket_Data_Once_Per_Arm_And_On_Close()
         {
-            if (!OperatingSystem.IsLinux())
-            {
-                return;
-            }
-
             var listener = new TcpListener(IPAddress.Loopback, 0);
             listener.Start();
             var client = new NetClient();
@@ -502,14 +492,9 @@ namespace ClassicUO.UnitTests.Loop
 
         // ---- the Windows waiter ----
 
-        [Fact]
+        [WindowsFact]
         public void Win32_Waiter_Wake_Is_Sticky_And_The_Timer_Fires()
         {
-            if (!OperatingSystem.IsWindows())
-            {
-                return;
-            }
-
             using var w = new Win32LoopWaiter();
             w.HighResolution.Should().BeTrue("Windows 10 1803+ has high-resolution waitable timers");
 
@@ -536,14 +521,9 @@ namespace ClassicUO.UnitTests.Loop
             t.Join();
         }
 
-        [Fact]
+        [WindowsFact]
         public void Win32_Waiter_Wakes_On_Socket_Data_And_The_Socket_Still_Reads_And_Sends()
         {
-            if (!OperatingSystem.IsWindows())
-            {
-                return;
-            }
-
             var listener = new TcpListener(IPAddress.Loopback, 0);
             listener.Start();
             var client = new NetClient();

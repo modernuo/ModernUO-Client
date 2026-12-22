@@ -58,13 +58,9 @@ namespace ClassicUO.UnitTests.Utility
             AtomicFile.Replace("unused", 200, new AtomicFile.RetryClock(), new AtomicFile.RetrySleeper(), new NoOpMove());
         }
 
-        [Fact]
+        [WindowsFact]
         public void Windows_replace_allocates_nothing_for_absolute_paths()
         {
-            if (!OperatingSystem.IsWindows())
-            {
-                return;
-            }
             string target = P("allocation.json"), temp = P("allocation.tmp");
             byte[] data = { 42 };
             File.WriteAllBytes(target, new byte[] { 1 });
@@ -80,16 +76,11 @@ namespace ClassicUO.UnitTests.Utility
             File.Exists(temp).Should().BeFalse();
         }
 
-        [Theory]
+        [WindowsTheory]
         [InlineData(false)]
         [InlineData(true)]
         public void A_shared_reader_keeps_its_old_file_and_new_readers_open_the_replacement(bool longPath)
         {
-            if (!OperatingSystem.IsWindows())
-            {
-                return;
-            }
-
             string name = longPath
                 ? string.Join("/", Enumerable.Repeat(new string('d', 80), 4)) + "/\u03bb-profile.json"
                 : "profile.json";
@@ -104,16 +95,11 @@ namespace ClassicUO.UnitTests.Utility
             Directory.GetFiles(Path.GetDirectoryName(path)).Should().ContainSingle();
         }
 
-        [Theory]
+        [WindowsTheory]
         [InlineData(false)]
         [InlineData(true)]
         public void OpenRead_retries_a_known_file_during_replacement_even_when_the_name_probe_fails(bool denied)
         {
-            if (!OperatingSystem.IsWindows())
-            {
-                return;
-            }
-
             string path = P("replacing.json");
             File.WriteAllText(path, "old");
             var time = new RetryTime();
@@ -139,13 +125,9 @@ namespace ClassicUO.UnitTests.Utility
             time.Attempts.Should().Equal(0L, 10L, 20L);
         }
 
-        [Fact]
+        [WindowsFact]
         public void OpenRead_stops_if_the_budget_expires_while_classifying_an_error()
         {
-            if (!OperatingSystem.IsWindows())
-            {
-                return;
-            }
             var time = new RetryTime();
             var error = new IOException("sharing", unchecked((int)0x80070020));
             int clockReads = 0, attempts = 0;
@@ -160,17 +142,13 @@ namespace ClassicUO.UnitTests.Utility
             attempts.Should().Be(1);
         }
 
-        [Theory]
+        [WindowsTheory]
         [InlineData(false, false)]
         [InlineData(false, true)]
         [InlineData(true, false)]
         [InlineData(true, true)]
         public void OpenRead_makes_one_immediate_reopen_after_expiry_with_existence_evidence(bool directoryWitness, bool denied)
         {
-            if (!OperatingSystem.IsWindows())
-            {
-                return;
-            }
             string path = P("expired-existing.json");
             File.WriteAllText(path, "complete");
             var time = new RetryTime();
@@ -193,15 +171,11 @@ namespace ClassicUO.UnitTests.Utility
             time.Sleeps.Should().BeEmpty();
         }
 
-        [Theory]
+        [WindowsTheory]
         [InlineData(false)]
         [InlineData(true)]
         public void OpenRead_does_not_retry_again_if_the_final_immediate_reopen_fails(bool denied)
         {
-            if (!OperatingSystem.IsWindows())
-            {
-                return;
-            }
             string path = P("expired-still-replacing.json");
             File.WriteAllText(path, "complete");
             var time = new RetryTime();
@@ -242,15 +216,11 @@ namespace ClassicUO.UnitTests.Utility
             time.Sleeps.Should().BeEmpty();
         }
 
-        [Theory]
+        [WindowsTheory]
         [InlineData(false)]
         [InlineData(true)]
         public void OpenRead_counts_a_reopen_after_an_oversleep_as_the_final_attempt(bool denied)
         {
-            if (!OperatingSystem.IsWindows())
-            {
-                return;
-            }
             string path = P("overslept-existing.json");
             File.WriteAllText(path, "complete");
             var time = new RetryTime { Oversleep = 250 };
@@ -266,15 +236,11 @@ namespace ClassicUO.UnitTests.Utility
             time.Sleeps.Should().Equal(5);
         }
 
-        [Theory]
+        [WindowsTheory]
         [InlineData(false)]
         [InlineData(true)]
         public void OpenRead_uses_a_directory_entry_when_attribute_queries_miss_an_existing_file(bool differentCase)
         {
-            if (!OperatingSystem.IsWindows())
-            {
-                return;
-            }
             string path = P("directory-witness.json");
             File.WriteAllText(path, "complete");
             if (differentCase)
@@ -439,14 +405,10 @@ namespace ClassicUO.UnitTests.Utility
             Directory.GetFiles(_dir).Should().BeEmpty();
         }
 
-        [Fact]
+        // only Windows refuses a rename over an open file
+        [WindowsFact]
         public void A_contested_replace_gives_up_within_the_small_game_thread_budget()
         {
-            if (!OperatingSystem.IsWindows())
-            {
-                return; // only Windows refuses a rename over an open file
-            }
-
             string path = P("profile.json");
             AtomicFile.WriteAllText(path, "one");
 
@@ -469,7 +431,7 @@ namespace ClassicUO.UnitTests.Utility
             File.ReadAllText(path).Should().Be("one");
         }
 
-        [Theory]
+        [WindowsTheory]
         [InlineData(30, new[] { 20, 10 }, new long[] { 0, 20, 30 })]
         [InlineData(75, new[] { 20, 40, 15 }, new long[] { 0, 20, 60, 75 })]
         [InlineData(200, new[] { 20, 40, 60, 80 }, new long[] { 0, 20, 60, 120, 200 })]
@@ -477,10 +439,6 @@ namespace ClassicUO.UnitTests.Utility
             new long[] { 0, 20, 60, 120, 200, 300, 400, 500, 600, 700, 800, 900, 1000 })]
         public void The_retry_sleeps_never_run_past_the_wait_budget(int budgetMs, int[] sleeps, long[] attempts)
         {
-            if (!OperatingSystem.IsWindows())
-            {
-                return;
-            }
             var time = new RetryTime();
             var sharingViolation = new IOException("sharing violation", unchecked((int)0x80070020));
             Action act = () => Replace(P("profile.json"), budgetMs, () => time.Elapsed, time.Sleep, () =>
@@ -496,13 +454,9 @@ namespace ClassicUO.UnitTests.Utility
             time.Attempts.Should().OnlyContain(t => t <= budgetMs);
         }
 
-        [Fact]
+        [WindowsFact]
         public void A_sleeper_that_overshoots_the_budget_gets_no_more_sleeps()
         {
-            if (!OperatingSystem.IsWindows())
-            {
-                return;
-            }
             var time = new RetryTime { Oversleep = 250 };
             var sharingViolation = new IOException("sharing violation", unchecked((int)0x80070020));
             Action act = () => Replace(P("profile.json"), 75, () => time.Elapsed, time.Sleep, () =>
@@ -517,13 +471,9 @@ namespace ClassicUO.UnitTests.Utility
             time.Attempts.Should().Equal(0L, 270L);
         }
 
-        [Fact]
+        [WindowsFact]
         public void Rename_attempt_time_counts_toward_the_sleep_budget()
         {
-            if (!OperatingSystem.IsWindows())
-            {
-                return;
-            }
             var time = new RetryTime();
             var sharingViolation = new IOException("sharing violation", unchecked((int)0x80070020));
             Action act = () => Replace(P("profile.json"), 75, () => time.Elapsed, time.Sleep, () =>
@@ -615,14 +565,9 @@ namespace ClassicUO.UnitTests.Utility
                 });
         }
 
-        [Fact]
+        [WindowsFact]
         public void A_zero_budget_tries_the_rename_once()
         {
-            if (!OperatingSystem.IsWindows())
-            {
-                return;
-            }
-
             string path = P("profile.json");
             AtomicFile.WriteAllText(path, "one");
 
@@ -639,14 +584,10 @@ namespace ClassicUO.UnitTests.Utility
             File.ReadAllText(path).Should().Be("one");
         }
 
-        [Fact]
+        // an exclusive lock only blocks readers on Windows
+        [WindowsFact]
         public void OpenRead_retries_a_sharing_violation_only_for_its_budget_and_a_missing_file_at_once()
         {
-            if (!OperatingSystem.IsWindows())
-            {
-                return; // an exclusive lock only blocks readers on Windows
-            }
-
             string path = P("locked.xml");
             File.WriteAllText(path, "x");
 
@@ -671,14 +612,10 @@ namespace ClassicUO.UnitTests.Utility
             missing.Attempts.Should().Equal(0L);
         }
 
-        [Fact]
+        // elsewhere a rename over a read-only file succeeds
+        [WindowsFact]
         public void A_read_only_target_fails_at_once_instead_of_retrying()
         {
-            if (!OperatingSystem.IsWindows())
-            {
-                return; // elsewhere a rename over a read-only file succeeds
-            }
-
             string path = P("settings.json");
             AtomicFile.WriteAllText(path, "one");
             File.SetAttributes(path, FileAttributes.ReadOnly);

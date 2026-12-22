@@ -109,11 +109,10 @@ namespace ClassicUO.UnitTests.Assets
             PublishedPacks.FindProtectedRoot(Path.Combine(_dir, "scratch", "pack"), none).Should().BeNull();
         }
 
-        [Fact]
+        // junctions are Windows-only; the symlink test covers other systems
+        [WindowsFact]
         public void A_Junction_That_Resolves_Into_A_Published_Root_Is_Refused()
         {
-            if (!OperatingSystem.IsWindows()) return; // junctions are Windows-only; the symlink test covers other systems
-
             string root = Path.Combine(_dir, "uo-packs");
             Directory.CreateDirectory(Path.Combine(root, "classic-1.0", "art"));
             string link = Path.Combine(_dir, "scratch-junction");
@@ -211,11 +210,10 @@ namespace ClassicUO.UnitTests.Assets
             File.Exists(Path.Combine(_dir, "outside.bin")).Should().BeTrue();
         }
 
-        [Fact]
+        // junctions are Windows-only
+        [WindowsFact]
         public void R2_2_A_Junction_Inside_An_Accepted_Output_Cannot_Reach_A_Published_Pack()
         {
-            if (!OperatingSystem.IsWindows()) return; // junctions are Windows-only
-
             DetectedRoot(out string publishedArt);
             string outDir = Path.Combine(_dir, "scratch");
             Directory.CreateDirectory(outDir);
@@ -288,11 +286,10 @@ namespace ClassicUO.UnitTests.Assets
             }
         }
 
-        [Fact]
+        // the aliases are Windows path forms
+        [WindowsFact]
         public void R2_5_Path_Aliases_Of_A_Protected_Root_Are_Refused()
         {
-            if (!OperatingSystem.IsWindows()) return; // the aliases are Windows path forms
-
             string root = Path.Combine(_dir, "uo-packs");
             string version = Path.Combine(root, "classic-1.0");
             Directory.CreateDirectory(Path.Combine(version, "art"));
@@ -342,11 +339,10 @@ namespace ClassicUO.UnitTests.Assets
             PublishedPacks.FindProtectedRoot(_dir, new[] { volumeRoot }).Should().Be(volumeRoot);
         }
 
-        [Fact]
+        // POSIX rename replaces an open file
+        [WindowsFact]
         public void R2_7_A_Failed_Commit_Keeps_The_Target_Leaves_No_Temp_File_And_Reports_The_Error()
         {
-            if (!OperatingSystem.IsWindows()) return; // POSIX rename replaces an open file
-
             string target = Path.Combine(_dir, "page_0000.bin");
             File.WriteAllBytes(target, new byte[] { 1, 2 });
             Exception caught;
@@ -360,11 +356,9 @@ namespace ClassicUO.UnitTests.Assets
             Directory.GetFiles(_dir).Should().ContainSingle("the temp file is removed after the failed move");
         }
 
-        [Fact]
+        [WindowsFact]
         public void R2_A_Junction_Loop_Fails_Closed()
         {
-            if (!OperatingSystem.IsWindows()) return;
-
             string a = Path.Combine(_dir, "loop-a"), b = Path.Combine(_dir, "loop-b");
             Junctions.Create(a, b);
             Junctions.Create(b, a);

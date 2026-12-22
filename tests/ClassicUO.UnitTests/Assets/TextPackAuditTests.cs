@@ -497,14 +497,10 @@ namespace ClassicUO.UnitTests.Assets
             fresh.LanguageTable.Should().BeNull();
         }
 
-        [Fact]
+        // an exclusive open makes the file unreadable only where sharing is enforced
+        [WindowsFact]
         public void Reload_With_An_Unreadable_Clilocs_Txt_Keeps_The_Old_Overrides()
         {
-            if (!OperatingSystem.IsWindows())
-            {
-                return; // an exclusive open makes the file unreadable only where sharing is enforced
-            }
-
             var pack = WriteClilocStore("cliloc.bin", Lang("enu", Table((1, "one"), (2, "two"))));
             File.WriteAllText(P(ClilocOverrides.FileName), "2 ours" + Environment.NewLine);
             var c = Cliloc(pack);
