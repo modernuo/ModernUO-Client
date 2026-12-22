@@ -280,7 +280,6 @@ public class LandSubmissionTests
         Assert.NotEmpty(methods);
         int expected = owner == "RecordLandSurface" && hook == "SetLandClip" ? 2 :
             owner == "DrawObjects" && hook == "DrawFramePrimitives" ? 3 :
-            owner == "InternalDrawLand" && hook == "DrawLandQuad" ? 2 :
             owner == "InternalDrawLand" && hook == "Bound" ? 2 :
             owner == "RenderFrame" && hook == "SelectLandFrame" ? 2 :
             owner == "DrawInstancesChecked" && hook == "Bound" ? 2 : 1;

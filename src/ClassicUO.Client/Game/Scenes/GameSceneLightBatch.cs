@@ -44,7 +44,7 @@ namespace ClassicUO.Game.Scenes
         {
             // light_occlusion: the stencil the occluders of each light are written to (LightOcclusion)
             BeginLightOcclusion(batcher.GraphicsDevice);
-            batcher.Begin(null, matrix);
+            batcher.Begin(matrix);
             BeginLightOcclusionBatch(batcher);
             batcher.SetBlendState(BlendState.Additive);
 

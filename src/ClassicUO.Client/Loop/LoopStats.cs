@@ -54,6 +54,8 @@ namespace ClassicUO.Loop
         // on the socket); 0 = data was seen since, so the next drain with data is not a new arrival
         private static long _netEmptySince;
         private static ulong _pendingInputNs;
+        // the oldest input an Update handled and no frame has taken yet, and the one in the frame not yet presented
+        private static ulong _handledInputNs, _drawnInputNs;
         private static long _lastPresent;
 
         /// <summary>Readiness to the start of the drain that read it (wait or poll latency).</summary>
@@ -79,6 +81,9 @@ namespace ClassicUO.Loop
 
         /// <summary>A drain that read bytes to the end of the next present that shows them (every loop mode).</summary>
         public static readonly LatencyHistogram NetToPresent = new LatencyHistogram();
+
+        /// <summary>SDL input event timestamp to the end of the present of the first frame after it was handled.</summary>
+        public static readonly LatencyHistogram InputToPresent = new LatencyHistogram();
 
         private static long _wakeAt;
         private static WakeReason _wakeReason;
@@ -189,6 +194,7 @@ namespace ClassicUO.Loop
                     Input.AddNs(nowNs - _pendingInputNs);
                 }
 
+                _handledInputNs = Oldest(_handledInputNs, _pendingInputNs);
                 _pendingInputNs = 0;
             }
 
@@ -223,6 +229,33 @@ namespace ClassicUO.Loop
             }
         }
 
+        /// <summary>The Update ended and asked for no frame: nothing will show the handled input, so it is dropped.</summary>
+        public static void NoteInputUnseen() => _handledInputNs = _drawnInputNs = 0;
+
+        /// <summary>
+        /// A frame that will be presented starts and takes over the handled input. A frame that never reached its present
+        /// keeps its input, so this one carries it.
+        /// </summary>
+        public static void NoteInputDraw()
+        {
+            _drawnInputNs = Oldest(_drawnInputNs, _handledInputNs);
+            _handledInputNs = 0;
+        }
+
+        /// <summary>That frame is presented at <paramref name="nowNs"/> (SDL nanoseconds).</summary>
+        public static void NoteInputPresent(ulong nowNs)
+        {
+            if (_drawnInputNs != 0 && nowNs > _drawnInputNs)
+            {
+                InputToPresent.AddNs(nowNs - _drawnInputNs);
+            }
+
+            _drawnInputNs = 0;
+        }
+
+        // 0 is none
+        private static ulong Oldest(ulong a, ulong b) => a == 0 || (b != 0 && b < a) ? b : a;
+
         private static void Report(long now)
         {
             double sec = (double)(now - _periodStart) / Stopwatch.Frequency;
@@ -256,6 +289,7 @@ namespace ClassicUO.Loop
             NetWakeToUpdate.Append(sb, " net_wake");
             InputWakeToUpdate.Append(sb, " input_wake");
             NetToPresent.Append(sb, " net_present");
+            InputToPresent.Append(sb, " input_present");
 #if CUO_DEVTOOLS
             if (Diagnostics.On) Diagnostics.Loop(sb.ToString());
             else
@@ -272,6 +306,7 @@ namespace ClassicUO.Loop
             NetWakeToUpdate.Clear();
             InputWakeToUpdate.Clear();
             NetToPresent.Clear();
+            InputToPresent.Clear();
             _periodStart = now;
             _cpuStart = cpu;
         }
@@ -292,6 +327,8 @@ namespace ClassicUO.Loop
         private long _n, _sumUs, _maxUs;
 
         public long Count => _n;
+
+        public long MaxUs => _maxUs;
 
         public void Add(long stopwatchTicks) => AddUs(stopwatchTicks * 1_000_000 / Stopwatch.Frequency);
 

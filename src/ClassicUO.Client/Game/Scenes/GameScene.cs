@@ -2048,7 +2048,7 @@ namespace ClassicUO.Game.Scenes
             Profiler.EnterContext(Profiler.ProfilerContext.RENDER_FRAME_WORLD);
             batcher.SetSampler(SamplerState.PointClamp);
 
-            batcher.Begin(null, matrix);
+            batcher.Begin(matrix);
 #if CUO_DEVTOOLS
             if (typeof(TSubmission) != typeof(Uo.Render.OrdinarySubmission))
                 UltimaBatcher2D.LandQueueCheck.Begin(batcher, typeof(TSubmission) == typeof(Uo.Render.LandSubmission), _landSurface, DepthModel.On);

@@ -396,9 +396,6 @@ namespace ClassicUO
             var bytes = Loader.GetBackgroundImage().ToArray();
             using var ms = new MemoryStream(bytes);
             _renderTargets.InitializeBackground(Texture2D.FromStream(GraphicsDevice, ms));
-#if false
-            SetScene(new MainScene(this));
-#else
             UO.Load(this);
             // the startup renderer decision: with Gpu possible, the world pass is created now, before login; if that
             // fails, auto uses Legacy for the session and forced gpu exits (0xDEAF)
@@ -407,7 +404,6 @@ namespace ClassicUO
             Settings.GlobalSettings.Encryption = (byte) NetClient.Socket.Load(UO.FileManager.Version, (EncryptionType) Settings.GlobalSettings.Encryption);
 
             SetScene(new LoginScene(UO.World));
-#endif
             SetWindowPositionBySettings();
             LogDisplayAndAdapter();
         }
@@ -1156,6 +1152,12 @@ namespace ClassicUO
 #if CUO_DEVTOOLS
             if (Diagnostics.On) Diagnostics.UpdateEnd();
 #endif
+
+            // no frame for this Update's input; otherwise it waits for the next frame
+            if (LoopStats.On && LoopTiming.DropsPendingInput(_tickDrawSkipped, _presentOnChange, _suppressedDraw, _changePending))
+            {
+                LoopStats.NoteInputUnseen();
+            }
 
             if (_tickMode == LoopMode.Event && _suppressedDraw)
             {

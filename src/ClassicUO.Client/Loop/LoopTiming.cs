@@ -203,6 +203,13 @@ namespace ClassicUO.Loop
             return true;
         }
 
+        /// <summary>
+        /// LoopStats input-to-present: whether this Update's input can show in no frame, because the tick skips drawing
+        /// (minimized, held or a lost device) or present on change has nothing pending. Every other mode draws at its cadence.
+        /// </summary>
+        public static bool DropsPendingInput(bool tickDrawSkipped, bool presentOnChange, bool suppressedDraw, bool changePending)
+            => tickDrawSkipped || (presentOnChange && suppressedDraw && !changePending);
+
         /// <summary>Present on change: whether this iteration draws (within <see cref="DrawSlackMs"/> of the deadline).</summary>
         public static bool PresentDue(bool changePending, double msSinceLastPresent, double intervalMs, double msUntilVisualDue)
             => MsUntilPresent(changePending, msSinceLastPresent, intervalMs, msUntilVisualDue) <= DrawSlackMs;
