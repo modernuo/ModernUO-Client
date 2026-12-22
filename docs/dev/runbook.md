@@ -566,6 +566,40 @@ CUO_FRAMESTATS=1 CUO_BENCH_PLAN="vsync:off;world:gpu;spot:1495 1629:1" CUO_BENCH
 
 Go-to and teleport entries need an account with staff access on the shard.
 
+### Session driver: world map commands
+
+`-ecsdriver <file>` plays a script, one command per line, once the client is in game (`EcsSessionDriver`, `CuoDevTools=true` only). These commands photograph and time the world map, with `world_map_tiles` on or off (the switch, or `CUO_WORLD_MAP_TILES=1|0`). They act on the open map, so run `open worldmap` first.
+
+| Command | Effect |
+|---|---|
+| `map size <w> <h>` | The gump's size, its border of 4 pixels on each side included (at least 100 x 100) |
+| `map zoom <z>` | One of 0.125, 0.25, 0.5, 0.75, 1, 1.5, 2, 4, 6, 8 |
+| `map center <x> <y>` | Centres on a cell, in free view |
+| `map flip on\|off` | The 45-degree turn |
+| `map facet <n>` | Shows another facet, in free view |
+| `map drag <dx> <dy> <frames>` | Moves the centre by that many cells, evenly over that many drawn frames, in whole screen pixels as a mouse drag does (at zoom 0.125 a pixel is 8 cells) |
+| `map wait [seconds]` | Goes on when every wanted tile is built and uploaded (switch off: when the facet's image is), or after the timeout (60 s) |
+
+`map wait` logs one line, `map wait done` or `map wait TIMEOUT`. Its times count from the last `open worldmap` or `map` command that changed the view, for a drag from its last step, and are read about every 4 ms after the first draw of the new view:
+
+- `first picture`: a tile on screen has a texture. `visible`: every tile on screen is finished and uploaded, the coarse ones underneath included. `everything`: the other coarse tiles and the ring around the screen too. The whole-facet image has all three at once.
+- `tiles`: tiles with a texture. `textures`: their memory, or the image's. `other map`: kept averages, edge heights and pixel buffers; the map loader's own caches are not counted.
+
+A wrong command ends the script with an error. A missing facet or a closed map is logged as an error and the script goes on. As with changes made by hand, the size, zoom, turn and free view are kept in the profile. `shot <name>` needs `CUO_BENCH_SHOTS=<dir>`; the map is in `<name>_gpu_ui.png`.
+
+```
+open worldmap
+map size 1000 800
+map flip off
+map zoom 1
+map center 4000 1629
+map wait 30
+shot felucca-4000
+map drag 1200 0 120
+map wait
+quit
+```
+
 ## Perf gate expectations
 
 - Compare a base build and a new build made from the same tip: the base is the commit the change started from, and the new build adds only the change. Never compare builds from different bases.
