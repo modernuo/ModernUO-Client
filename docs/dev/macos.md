@@ -24,12 +24,12 @@ This guide writes `<repo>` for the checkout, `<pack>` for the pack folder, and `
 |---|---|
 | Apple's command line tools | `xcode-select --install` |
 | .NET 11 SDK, **Arm64** | The macOS Arm64 installer from <https://dotnet.microsoft.com/download>. `global.json` pins the version |
-| CMake 3.16 or later | `brew install cmake` |
+| CMake 3.16 or later | With [Homebrew](https://brew.sh): `brew install cmake`. Without it: the macOS installer from <https://cmake.org/download/>, then `export PATH="/Applications/CMake.app/Contents/bin:$PATH"` in the terminal (or in `~/.zprofile`) |
 
 The NativeAOT publish needs several GB of memory. On an 8 GB Mac, close other programs first.
 
 ```
-git clone --recursive -b <branch> <repository-url> <repo>
+git clone --recursive -b macos-support https://github.com/modernuo/ModernUO-Client.git <repo>
 ```
 
 In an existing checkout: `git submodule update --init --recursive`.
@@ -41,12 +41,14 @@ cd <repo>
 bash tools/macos/build.sh
 ```
 
-This checks the tools, builds the MP3 decoder, builds the client with and without dev tools, runs both test projects, publishes the NativeAOT client and checks the result. It stops at the first failure and says what is wrong. Run one step at a time with `bash tools/macos/build.sh <step>`; the steps are `check`, `natives`, `build`, `test`, `publish` and `verify`.
+This checks the tools, builds the MP3 decoder, builds the client with and without dev tools, publishes the NativeAOT client, checks the result and runs both test projects. It stops at the first failure and says what is wrong. Run one step at a time with `bash tools/macos/build.sh <step>`; the steps are `check`, `natives`, `build`, `publish`, `verify` and `test`.
+
+The tests run last, so when they fail the client is already published and checked. The script still exits with an error: record the failures, then go on with [Run](#run). To build only the client, without the tests: `bash tools/macos/build.sh check natives publish verify`.
 
 | Output | What it is |
 |---|---|
 | `bin/publish-osx-arm64/cuo` | The NativeAOT client, without dev tools. **Test this one** |
-| `bin/Release/cuo` | The JIT build with dev tools, for diagnosis. It needs the .NET runtime |
+| `bin/Release/net11.0/cuo` | The JIT build with dev tools, for diagnosis. It needs the .NET runtime |
 | `external/osx/libcuo_mp3.dylib`, `external/osx-static/libcuo_mp3.a` | The MP3 decoder. Do not commit them |
 
 Publishing again renames the previous publish folder to `bin/publish-osx-arm64.<time>`. Copy your `settings.json` and `Data` folder from there, and delete old folders yourself.
@@ -56,7 +58,7 @@ Publishing again renames the previous publish folder to `bin/publish-osx-arm64.<
 The workflow `macOS` (`.github/workflows/macos.yml`) runs the same steps on an Apple silicon runner. It starts on a push to `macos-support`, or by hand: **Actions > macOS > Run workflow**, choose the branch. GitHub shows it in the list once it has run once or is on the default branch. From a terminal:
 
 ```
-gh workflow run macos.yml --ref <branch>
+gh workflow run macos.yml --ref macos-support
 gh run list --workflow macos.yml
 gh run download <run-id> -n cuo-osx-arm64
 ```
@@ -71,7 +73,7 @@ xattr -dr com.apple.quarantine .
 
 - **Quarantine**: macOS marks files that a browser downloaded and refuses to run them, because the build is not notarised. The `xattr` line removes the mark. Only do this for a build whose run you know.
 - **Executable bit**: if `./cuo` reports "permission denied", run `chmod +x cuo`.
-- **Signature**: Apple silicon kills a program without a valid signature ("Killed: 9"). The build signs ad hoc. Check with `codesign --verify --verbose cuo`; repair with `codesign --force -s - cuo` (the same for a `.dylib`).
+- **Signature**: Apple silicon kills a program without a valid signature ("Killed: 9"). The build signs ad hoc. Check with `codesign --verify -a arm64 --verbose cuo` (`-a arm64` because the unused Intel half of a universal `.dylib` is not signed); repair with `codesign --force -s - cuo` (the same for a `.dylib`).
 
 ## Run
 
@@ -145,6 +147,7 @@ Report the failing step, the exact command, the last 50 lines of its output, and
 | Symptom | Likely cause |
 |---|---|
 | `error CUOMP3` | The MP3 decoder is not built: `bash tools/macos/build.sh natives` |
+| Tests fail at the end of the build | The client is already in `bin/publish-osx-arm64`: record the failures and test it |
 | `Killed: 9` at once | A missing or stale signature: see **Signature** above |
 | `DllNotFoundException` for `FNA3D`, `SDL3` or `FAudio` | The `.dylib` files are not next to `cuo`. If they are there, run with `DYLD_PRINT_LIBRARIES=1` and record what was loaded |
 | `Library not loaded: @rpath/libSDL3.0.dylib` | Record it. To go on, start with `DYLD_LIBRARY_PATH="$PWD" ./cuo ...` |

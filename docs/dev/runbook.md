@@ -32,7 +32,7 @@ dotnet build <repo>/src/ClassicUO.Client/ClassicUO.Client.csproj -c Release
 dotnet build <repo>/src/ClassicUO.Client/ClassicUO.Client.csproj -c Debug
 ```
 
-Output goes to `<repo>/bin/Release/` and `<repo>/bin/Debug/`. The executable is `cuo`.
+Output goes to `<repo>/bin/Release/net11.0/` and `<repo>/bin/Debug/net11.0/`. The executable is `cuo`.
 
 ### The `CuoDevTools` property
 
