@@ -34,30 +34,55 @@ namespace ClassicUO.UnitTests.Replay
     /// A build has one store (CuoRecordStore), so recordings cross through a folder: with CUO_REPLAY_EXCHANGE=folder the test writes
     /// this build's recording there, asks that every other recording in it has the same bytes, and plays it. Run the friflo
     /// build, the own build and the friflo build again with the same, first empty folder: both directions are then played
-    /// (played.txt there lists them). Without the variable a build plays its own recording. No recording is committed: its
+    /// (played.txt there lists them). CUO_REPLAY_EXCHANGE_REQUIRED=1, for the second and the third run, fails a run that played no
+    /// other recording. Without the folder a build plays its own recording. No recording is committed: its
     /// header lists every setting, so each new setting would make a committed one unusable.
+    /// </para>
+    /// <para>
+    /// ReplayAcrossStores.txt has one hash of every frame's records and SemanticWorld digest, so that an ordinary run of either
+    /// build notices a difference too. The settings are in none of the two (they are in the DrawInput digest and the header).
+    /// CUO_PARITY_REGEN=1 writes it as it does MirrorParity.txt: after a change on purpose, in the friflo build only.
     /// </para>
     /// </summary>
     public sealed class ReplayAcrossStoresTests
     {
         private const uint PLAYER = 1;
-        private const string EXCHANGE = "CUO_REPLAY_EXCHANGE", EXTENSION = ".cuoreplay";
+        private const string EXCHANGE = "CUO_REPLAY_EXCHANGE", REQUIRED = "CUO_REPLAY_EXCHANGE_REQUIRED", EXTENSION = ".cuoreplay";
 
         [Fact]
         public void Every_Frame_Of_A_Recording_Has_The_Same_State_In_Both_Stores() => ReplayCpuProbe.Run(typeof(ReplayAcrossStoresTests), nameof(ProbeRecordings),
-            (EXCHANGE, Environment.GetEnvironmentVariable(EXCHANGE) is { Length: > 0 } folder ? Path.GetFullPath(folder) : null));
+            ("CUO_REPO_ROOT", WriteSiteScanner.FindRepoRoot()), (EXCHANGE, Environment.GetEnvironmentVariable(EXCHANGE) is { Length: > 0 } folder ? Path.GetFullPath(folder) : null));
 
         [Fact]
         public void A_Different_State_Names_The_Frame_And_The_Record() => ReplayCpuProbe.Run(typeof(ReplayAcrossStoresTests), nameof(ProbeDifference));
 
         public static void ProbeRecordings()
         {
+            // read before the client: it clears these variables
             string folder = Environment.GetEnvironmentVariable(EXCHANGE);
+            bool required = Environment.GetEnvironmentVariable(REQUIRED) == "1", regenerate = Environment.GetEnvironmentVariable("CUO_PARITY_REGEN") == "1";
+            string path = Path.Combine(WriteSiteScanner.FindRepoRoot(), "tests", "ClassicUO.UnitTests", "Replay", "ReplayAcrossStores.txt");
+            Assert.True(!required || folder != null, $"{REQUIRED} needs the folder in {EXCHANGE}");
+            Assert.True(!regenerate || RecordLibrary.IsReference, "the library's build writes the file (CuoRecordStore=friflo); this build is checked against it");
             using var client = new HeadlessClient();
             Recording recording = Record();
 
             Play(recording, "this build's recording");
+            Exchange(recording, folder, required);
 
+            if (regenerate)
+            {
+                File.WriteAllLines(path, new[] { recording.Hash() });
+                Assert.Fail($"{path} is written: run again without CUO_PARITY_REGEN");
+            }
+
+            string expected = File.ReadAllText(path).Trim();
+            Assert.True(expected == recording.Hash(), $"the frames are not those of {path}: {recording.Hash()}, not {expected}. Run the friflo build and the own build with the same " +
+                $"{EXCHANGE}=folder to see the first frame that differs");
+        }
+
+        private static void Exchange(Recording recording, string folder, bool required)
+        {
             if (folder == null)
             {
                 return;
@@ -65,6 +90,7 @@ namespace ClassicUO.UnitTests.Replay
 
             Directory.CreateDirectory(folder);
             recording.Write(Path.Combine(folder, Records.HandleTypeName + EXTENSION));
+            int played = 0;
 
             foreach (string file in Directory.GetFiles(folder, "*" + EXTENSION).Where(f => Path.GetFileNameWithoutExtension(f) != Records.HandleTypeName))
             {
@@ -72,8 +98,11 @@ namespace ClassicUO.UnitTests.Replay
                 Recording other = Recording.Read(file);
                 Play(other, name);
                 Assert.True(recording.Bytes.AsSpan().SequenceEqual(other.Bytes), $"{name} has other bytes than this build's: {FirstDifference(recording, other)}");
+                played++;
                 File.AppendAllText(Path.Combine(folder, "played.txt"), $"{Records.HandleTypeName} played {name}: {other.Worlds.Count} frames, {other.Bytes.Length} bytes, sha256 {Convert.ToHexStringLower(SHA256.HashData(other.Bytes))}\n");
             }
+
+            Assert.True(!required || played > 0, $"{folder} has no recording of another build: nothing was compared");
         }
 
         public static void ProbeDifference()
@@ -141,7 +170,7 @@ namespace ClassicUO.UnitTests.Replay
                 s.Frame(45, skipped: step % 4 == 0);
             }
 
-            // effects: of a mobile and an item, of a mobile and the ground, of nothing; one follows a walker, one loses its source
+            // effects: of a mobile and an item, of a mobile and the ground, of nothing; one follows a walker
             for (int type = 0; type <= 3; type++)
             {
                 s.Frame(40, Effect(type, MOB, ITEM + 0x103), Effect(type, ITEM + 0x104, MOB + 1), Effect(type, 0, 0));
@@ -151,8 +180,14 @@ namespace ClassicUO.UnitTests.Replay
             s.Act(new ReplayAction(ReplayActionKind.LocalEffect, ReplayActionOrigin.User, 0, 0, MOB + 2, 3, 0x36D4, 500_000, 5, 0x21), 24, X, Y, 0, X + 2, Y + 2, 0);
             s.Act(new ReplayAction(ReplayActionKind.Selection, ReplayActionOrigin.User, 0, 0, MOB + 2, 0, s.GenerationOf(MOB + 2), 0, 0, 0));
             s.Act(new ReplayAction(ReplayActionKind.Camera, ReplayActionOrigin.User, 0, 0, PLAYER, 0, X, Y, 0, 2));
-            s.Frame(40, new PacketBuilder(0x6E, false).U32(MOB + 1).U16(9).U16(5).U16(2).U8(0).U8(0).U8(1));
-            s.Frame(60, new PacketBuilder(0x1D, false).U32(ITEM + 0x103), MobileMove(MOB, 0x190, X + 9, Y + 2, 2));
+            s.Frame(40, new PacketBuilder(0x6E, false).U32(MOB + 1).U16(9).U16(5).U16(2).U8(0).U8(0).U8(1),
+                Effect(0, MOB + 1, ITEM + 0x103), Effect(1, ITEM + 0x104, 0));
+            Assert.False(s.HasEffect(EffectState.END_SOURCE_GONE) || s.HasEffect(EffectState.END_TARGET_GONE));
+
+            // a moving effect loses its target and lightning its source, and both go on (the other kinds end with their source)
+            s.Frame(60, new PacketBuilder(0x1D, false).U32(ITEM + 0x103), new PacketBuilder(0x1D, false).U32(ITEM + 0x104), MobileMove(MOB, 0x190, X + 9, Y + 2, 2));
+            Assert.True(s.HasEffect(EffectState.END_SOURCE_GONE), "no live effect lost its source");
+            Assert.True(s.HasEffect(EffectState.END_TARGET_GONE), "no live effect lost its target");
 
             for (int i = 0; i < 8; i++)
             {
@@ -211,6 +246,7 @@ namespace ClassicUO.UnitTests.Replay
         // The session is driven once and gives the events; then ReplaySession plays them to give the hash of every frame, the
         // only place that computes it, and the recording is written with the hashes. The hash is of a replay, so each frame's
         // records are also kept from the world that was driven, and every replay is compared with those too.
+        // Only those have the order of a parent's children: the hash accepts a world where it differs.
         private static Recording Record()
         {
             ReplayHeader header = Header(ServerIds.Select(id => (ReplayPacketDirection.Server, id)));
@@ -306,6 +342,21 @@ namespace ClassicUO.UnitTests.Replay
             {
                 File.WriteAllBytes(file, Bytes);
                 File.WriteAllLines(Path.ChangeExtension(file, ".worlds"), Worlds);
+            }
+
+            /// <summary>One hash of what every frame's records and SemanticWorld digest are.</summary>
+            public string Hash()
+            {
+                using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+                int frames = 0;
+
+                foreach (Event e in Open().Events.Where(e => e.Kind == ReplayEventKind.StateCheckpointHash))
+                {
+                    hash.AppendData(System.Text.Encoding.ASCII.GetBytes(Worlds[frames++]));
+                    hash.AppendData(e.Payload, 8 + (int)ReplayDigestKind.SemanticWorld * 32, 32);
+                }
+
+                return $"{frames} frames, {Convert.ToHexStringLower(hash.GetHashAndReset().AsSpan(0, 16))}";
             }
 
             public static Recording Read(string file) => new Recording(File.ReadAllBytes(file), File.ReadAllLines(Path.ChangeExtension(file, ".worlds")));
@@ -533,6 +584,20 @@ namespace ClassicUO.UnitTests.Replay
                 Add(ReplayEventKind.BeginWorld, ReplayPhase.BeforeUpdate, ReplayPayloads.World(_payload, 1, 0, 0));
                 World.MapIndex = 0;
                 World.UpdateSeasonGraphics(0);
+            }
+
+            /// <summary>A live effect has the flag in its <see cref="EffectState.Ends"/>.</summary>
+            public bool HasEffect(byte end)
+            {
+                for (GameEffect effect = World.Effects.Items; effect != null; effect = (GameEffect)effect.Next)
+                {
+                    if (!effect.IsDestroyed && (Records.Get<EffectState>(effect.EcsEntity).Ends & end) != 0)
+                    {
+                        return true;
+                    }
+                }
+
+                return false;
             }
 
             public long GenerationOf(uint serial) => (long)_actions.GenerationOf(World.Get(serial));

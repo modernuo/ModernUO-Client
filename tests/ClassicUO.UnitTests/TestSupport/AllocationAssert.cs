@@ -119,6 +119,9 @@ internal static class AllocationAssert
         // bytes are the unused rest of this thread's 8 KB allocation buffer is inferred from their number, not proven.
         // What stays hidden: up to COLLECTION_NOISE bytes over the bound that are allocated in some batches only, and only in
         // batches with a pause. An allocation in every batch, one without a pause and a larger one all count.
+        // The bytes come per collection, the limit is per batch: a long batch that meets three or more collections can pass the
+        // limit and count without allocating. A failure where few of the judged batches exceed the bound, each by up to
+        // 8 KB per collection, can be that; it was not observed.
         long compiledBefore = JitInfo.GetCompiledMethodCount(currentThread: true);
         TimeSpan pausedBefore = GC.GetTotalPauseDuration();
         long total = 0;

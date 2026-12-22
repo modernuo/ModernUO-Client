@@ -16,7 +16,9 @@ namespace ClassicUO.UnitTests.Ecs
     public partial class MirrorParityTests
     {
         [Fact]
-        public void The_Inspector_Shows_A_Record_The_Same_Way_In_Both_Stores()
+        public void The_Inspector_Shows_A_Record_The_Same_Way_In_Both_Stores() => InItsOwnProcess(nameof(ProbeInspector));
+
+        public static void ProbeInspector()
         {
             const uint CHEST = ITEM + 0x100;
             using var s = new Session("inspector", new Coverage());
