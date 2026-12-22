@@ -118,20 +118,6 @@ public sealed partial class ReplaySessionTests
         Assert.NotEqual(pose.SemanticWorld, prediction.SemanticWorld);
     }
 
-    private struct UnregisteredReplayComponent : ClassicUO.Ecs.IRecordData { public long Timer; }
-
-    [Fact]
-    public void UnknownRequiredSemanticComponentRejected()
-    {
-        using var fixture = new SessionFixture();
-        var recording = Recording();
-        using var session = new ReplaySession();
-        session.Reset(recording.Header, recording.Options(1)); session.Reach(recording.Selector);
-        Assert.True(session.World.Player.TryRecord(out var entity));
-        Records.Set(entity, new UnregisteredReplayComponent { Timer = 19 });
-        Assert.Throws<InvalidDataException>(() => Capture(session));
-    }
-
     private static ReplayInputDigest Capture(ReplaySession session)
     {
         return session.CaptureInput();

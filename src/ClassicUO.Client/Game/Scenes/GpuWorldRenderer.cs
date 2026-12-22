@@ -804,7 +804,7 @@ namespace ClassicUO.Game.Scenes
             _dynamicCount += got.Length;
         }
 
-        internal void CollectMobileOrder(Mobile mobile, Record entity, in ClassicUO.Ecs.EcsRow data,
+        internal void CollectMobileOrder(Mobile mobile, Record entity, in EcsRow data,
             float depth, EffectMobileFrame frame)
         {
             var extract = mobile.World.Ecs.MobileExtract;
@@ -841,7 +841,7 @@ namespace ClassicUO.Game.Scenes
 
             // Reuse the effect prepass's sampled animation for this exact mobile in the active
             // draw; uncached random actions must not be selected again after collecting strips.
-            ClassicUO.Ecs.EcsRow data = EffectMobileFrame.ReadAnimation(mobile, e);
+            EcsRow data = EffectMobileFrame.ReadAnimation(mobile, e);
             ref ClassicUO.Ecs.AnimationState state = ref data.Get<ClassicUO.Ecs.AnimationState>();
             ref ClassicUO.Ecs.MobileRenderState render = ref data.Get<ClassicUO.Ecs.MobileRenderState>();
 

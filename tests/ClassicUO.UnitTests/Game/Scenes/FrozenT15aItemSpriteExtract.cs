@@ -153,7 +153,7 @@ namespace ClassicUO.Game
 
             World world = item.World;
             ref readonly GatherFrame f = ref TakeFrame(world, ProfileManager.CurrentProfile);
-            bool record = ReadRecord(item, f.StaticData, ref i, out ushort y, out ClassicUO.Ecs.EcsRow data);
+            bool record = ReadRecord(item, f.StaticData, ref i, out ushort y, out EcsRow data);
 
             i.AllowedToDraw = item.AllowedToDraw;
 
@@ -205,7 +205,7 @@ namespace ClassicUO.Game
 
         /// <summary><see cref="ReadRecord(Item, StaticTiles[], ref FrozenItemSpriteInput, out ushort)"/>, also giving the record's row
         /// (default without a record) for the reads that follow it (the ItemOffset component). True: the item has a record.</summary>
-        internal static bool ReadRecord(Item item, StaticTiles[] staticData, ref FrozenItemSpriteInput i, out ushort y, out ClassicUO.Ecs.EcsRow data)
+        internal static bool ReadRecord(Item item, StaticTiles[] staticData, ref FrozenItemSpriteInput i, out ushort y, out EcsRow data)
         {
             bool record = item.TryScalarEntity(out Record e);
             data = record ? Records.Row(e) : default;

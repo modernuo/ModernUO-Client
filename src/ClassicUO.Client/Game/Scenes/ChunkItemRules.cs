@@ -65,7 +65,7 @@ namespace ClassicUO.Game.Scenes
 
             if (item.TryRecord(out Record rec))
             {
-                ClassicUO.Ecs.EcsRow row = Records.Row(rec);
+                EcsRow row = Records.Row(rec);
                 graphic = row.Get<ClassicUO.Ecs.Graphic>().Value;
                 hue = row.Get<ClassicUO.Ecs.Hue>().Value;
                 amount = row.Get<ClassicUO.Ecs.ItemData>().Amount;

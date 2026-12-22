@@ -6,12 +6,14 @@
     <Using Include="Friflo.Engine.ECS.Entity" Alias="Record" />
     <Using Include="Friflo.Engine.ECS.Entities" Alias="RecordSet" />
     <Using Include="Friflo.Engine.ECS.EntityStore" Alias="RecordStore" />
+    <Using Include="ClassicUO.Ecs.EcsRow" Alias="EcsRow" />
   </ItemGroup>
 
   <ItemGroup Condition="'$(CuoRecordStore)' == 'own'">
-    <Using Include="ClassicUO.Ecs.Record" Alias="Record" />
-    <Using Include="ClassicUO.Ecs.RecordSet" Alias="RecordSet" />
-    <Using Include="ClassicUO.Ecs.RecordStore" Alias="RecordStore" />
+    <Using Include="ClassicUO.Ecs.Own.Record" Alias="Record" />
+    <Using Include="ClassicUO.Ecs.Own.RecordSet" Alias="RecordSet" />
+    <Using Include="ClassicUO.Ecs.Own.RecordStore" Alias="RecordStore" />
+    <Using Include="ClassicUO.Ecs.Own.EcsRow" Alias="EcsRow" />
   </ItemGroup>
 
   <!-- Many files cannot import ClassicUO.Ecs: its Serial, Graphic, Hue and Flags are also the client's names. -->
@@ -21,6 +23,6 @@
 
   <!-- The tests' asset suites mean Uo.Pack's RecordStore. -->
   <ItemGroup Condition="'$(MSBuildProjectName)' == 'ClassicUO.UnitTests'">
-    <Using Remove="Friflo.Engine.ECS.EntityStore;ClassicUO.Ecs.RecordStore" />
+    <Using Remove="Friflo.Engine.ECS.EntityStore;ClassicUO.Ecs.Own.RecordStore" />
   </ItemGroup>
 </Project>

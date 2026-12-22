@@ -333,7 +333,7 @@ namespace ClassicUO.UnitTests.Ecs
 
             for (int pass = 0; pass < 2; pass++)
             {
-                ClassicUO.Ecs.EcsRow data = Records.Row(e);
+                EcsRow data = Records.Row(e);
                 extract.Begin(in tables, 37, -12);
                 extract.Emit(e, data, in data.Get<AnimationState>(), in data.Get<MobileRenderState>(), 600, 400, 812.25f, cache);
                 SpriteInstance[] got = extract.Instances.ToArray();

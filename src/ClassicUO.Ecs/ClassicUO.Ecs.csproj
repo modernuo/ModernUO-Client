@@ -11,9 +11,9 @@
     </AssemblyAttribute>
   </ItemGroup>
 
-  <!-- Tests of the Friflo layer itself: they live with it and compile in ClassicUO.UnitTests -->
+  <!-- What the tests know of the insides of each store: it lives here and compiles in ClassicUO.UnitTests -->
   <ItemGroup>
-    <Compile Remove="FrifloTests\**" />
+    <Compile Remove="FrifloTests\**;OwnTests\**" />
   </ItemGroup>
 
   <Import Project="..\..\build\Records.props" />

@@ -401,6 +401,8 @@ namespace ClassicUO.Ecs
                 }
             }
 
+#if !CUO_OWN_RECORDS
+            // (in the own store the row is a view of the record, tags included: nothing to write)
             // legacy-sprites-fix: the packed draw row, from the values just written (after the tag changes, which move the
             // entity)
             ref ItemDrawRow row = ref Records.GetCold<ItemDrawRow>(e);
@@ -413,6 +415,7 @@ namespace ClassicUO.Ecs
             row.Amount = amount;
             row.Layer = layer;
             row.Bits = (byte)((Records.HasTag<OnGround>(e) ? ItemDrawRow.ON_GROUND : 0) | (isMulti ? ItemDrawRow.MULTI : 0));
+#endif
         }
 
         public bool Remove(uint serial)

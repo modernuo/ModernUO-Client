@@ -11,7 +11,7 @@ namespace ClassicUO.Game
     /// <see cref="ClassicUO.Ecs.ItemOffset"/> component is its only home (T9 S7 deleted the Item's copy and
     /// CUO_ITEM_OFFSET_CHECK). <see cref="Push"/> is called by WorldWriter's boat operations; <see cref="Read"/> serves every
     /// reader (<see cref="GameObject.ScreenOffset"/>: depth, text, picking; the item extract's Gather through
-    /// <see cref="ReadRow(Item, bool, in ClassicUO.Ecs.EcsRow)"/>). A mobile passenger's offset is in its Steps component (T6c)
+    /// <see cref="ReadRow(Item, bool, in EcsRow)"/>). A mobile passenger's offset is in its Steps component (T6c)
     /// and on the Mobile; a boat's multi components are not world objects and keep theirs on the Multi. An item without a
     /// record (the house placement preview) has none: no operation writes one.
     /// perf-17 (baked in after quiet-1115): <see cref="Push"/> also sets <see cref="Item.ItemOffsetHeld"/> (the offset it
@@ -86,17 +86,17 @@ namespace ClassicUO.Game
         /// <see cref="Read"/> for a reader that already holds the item's record row: the component from
         /// <paramref name="row"/>. <paramref name="record"/>: false = no record (the placement preview): zero.
         /// </summary>
-        internal static Vector3 ReadRow(bool record, in ClassicUO.Ecs.EcsRow row)
+        internal static Vector3 ReadRow(bool record, in EcsRow row)
         {
             return record && row.TryGet(out ClassicUO.Ecs.ItemOffset c) ? new Vector3(c.X, c.Y, c.Z) : default;
         }
 
         /// <summary>
-        /// The item extract's Gather: <see cref="ReadRow(bool, in ClassicUO.Ecs.EcsRow)"/>, without the row lookup for an
+        /// The item extract's Gather: <see cref="ReadRow(bool, in EcsRow)"/>, without the row lookup for an
         /// item whose flag is clear.
         /// </summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        internal static Vector3 ReadRow(Item item, bool record, in ClassicUO.Ecs.EcsRow row)
+        internal static Vector3 ReadRow(Item item, bool record, in EcsRow row)
             => item.ItemOffsetHeld ? ReadRow(record, in row) : default;
     }
 }

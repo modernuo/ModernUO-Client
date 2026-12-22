@@ -32,7 +32,7 @@ namespace ClassicUO.UnitTests.Ecs
         private static void ReadFromComponents(Item item, StaticTiles[] staticData, ref ItemSpriteInput i, out ushort y)
         {
             Assert.True(item.TryScalarEntity(out Record e));
-            ClassicUO.Ecs.EcsRow data = Records.Row(e);
+            EcsRow data = Records.Row(e);
             i.Serial = item.Serial;
             i.Graphic = data.Get<ClassicUO.Ecs.Graphic>().Value;
             i.Hue = data.Get<ClassicUO.Ecs.Hue>().Value;

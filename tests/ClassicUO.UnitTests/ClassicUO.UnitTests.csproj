@@ -74,6 +74,11 @@
   <ItemGroup Condition="'$(CuoRecordStore)' != 'own'">
     <Compile Include="../../src/ClassicUO.Ecs/FrifloTests/*.cs" Link="Ecs/FrifloTests/%(Filename)%(Extension)" />
   </ItemGroup>
+  <ItemGroup Condition="'$(CuoRecordStore)' == 'own'">
+    <Compile Include="../../src/ClassicUO.Ecs/OwnTests/*.cs" Link="Ecs/OwnTests/%(Filename)%(Extension)" />
+    <!-- the own store against the library: only where the seam is the library's -->
+    <Compile Remove="Ecs/RecordStoreModelTests.cs;Ecs/RecordStoreBench.cs" />
+  </ItemGroup>
 
   <Import Project="../../build/PrepareReleaseDiagnosticsGuard.targets" />
 </Project>
