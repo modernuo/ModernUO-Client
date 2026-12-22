@@ -24,6 +24,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Threading;
 using static SDL3.SDL;
 
@@ -2022,12 +2023,9 @@ namespace ClassicUO
             var colors = new Color[bw * bh];
             GraphicsDevice.GetBackBufferData(colors);
 
-            using (var screen = new Texture2D(GraphicsDevice, bw, bh, false, SurfaceFormat.Color))
             using (FileStream fileStream = File.Create(Path.ChangeExtension(path, null) + "_screen.png"))
             {
-                screen.SetData(colors);
-                ClassicUO.Renderer.TextureUploads.Changed();
-                screen.SaveAsPng(fileStream, bw, bh);
+                FnaImage.SavePng(fileStream, bw, bh, MemoryMarshal.AsBytes<Color>(colors));
             }
 
             Log.Info($"World render target saved: {path}");
@@ -2054,26 +2052,14 @@ namespace ClassicUO
                 $"screenshot_{DateTime.Now:yyyy-MM-dd_hh-mm-ss}_{Environment.ProcessId}.png"
             );
 
-            Color[] colors = new Color[
-                GraphicManager.PreferredBackBufferWidth * GraphicManager.PreferredBackBufferHeight
-            ];
+            int width = GraphicManager.PreferredBackBufferWidth, height = GraphicManager.PreferredBackBufferHeight;
+            Color[] colors = new Color[width * height];
 
             GraphicsDevice.GetBackBufferData(colors);
 
-            using (
-                Texture2D texture = new Texture2D(
-                    GraphicsDevice,
-                    GraphicManager.PreferredBackBufferWidth,
-                    GraphicManager.PreferredBackBufferHeight,
-                    false,
-                    SurfaceFormat.Color
-                )
-            )
             using (FileStream fileStream = File.Create(path))
             {
-                texture.SetData(colors);
-                ClassicUO.Renderer.TextureUploads.Changed();
-                texture.SaveAsPng(fileStream, texture.Width, texture.Height);
+                FnaImage.SavePng(fileStream, width, height, MemoryMarshal.AsBytes<Color>(colors));
                 string message = string.Format(ResGeneral.ScreenshotStoredIn0, path);
 
                 if (

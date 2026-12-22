@@ -145,11 +145,8 @@ internal static class TransitionTelemetry
         int width = device.PresentationParameters.BackBufferWidth, height = device.PresentationParameters.BackBufferHeight;
         if (width > 0 && height > 0)
         {
-            using var screen = new Microsoft.Xna.Framework.Graphics.Texture2D(device, width, height);
-            screen.SetData(colors);
-            TextureUploads.Changed();
             using var stream = new FileStream(Path.Combine(CaptureDirectory, $"{id:D6}-screen.png"), FileMode.CreateNew);
-            screen.SaveAsPng(stream, width, height);
+            ClassicUO.Graphics.Fna.FnaImage.SavePng(stream, width, height, System.Runtime.InteropServices.MemoryMarshal.AsBytes<Microsoft.Xna.Framework.Color>(colors));
         }
         _captures++;
         _captureStatus = "captured";
