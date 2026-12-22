@@ -25,6 +25,7 @@ jobs:
   build:
     runs-on: ${{ matrix.os }}
     strategy:
+      fail-fast: false
       matrix:
        os: [ macos-15-intel, ubuntu-latest, windows-latest ]
 
@@ -54,8 +55,9 @@ jobs:
     - name: Restore
       run: dotnet restore
 
+    # Release is the project's gate: some tests rely on optimised IL and JIT and on Debug-only asserts being absent
     - name: Build
-      run: dotnet build
+      run: dotnet build -c Release
 
     - name: Test
-      run: dotnet test
+      run: dotnet test -c Release
