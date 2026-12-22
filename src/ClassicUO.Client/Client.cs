@@ -4,15 +4,16 @@ using ClassicUO.Assets;
 using ClassicUO.Configuration;
 using ClassicUO.Game;
 using ClassicUO.Game.Data;
+using ClassicUO.Graphics;
 using ClassicUO.IO;
 using ClassicUO.Resources;
 using ClassicUO.Utility;
 using ClassicUO.Utility.Logging;
-using Microsoft.Xna.Framework.Graphics;
 using SDL3;
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.InteropServices;
 
 namespace ClassicUO
 {
@@ -83,7 +84,7 @@ namespace ClassicUO
             FontGlyphAtlas = new Renderer.FontGlyphAtlas(FileManager.Fonts, null);
         }
 
-        public unsafe void Load(GameController game)
+        public void Load(GameController game)
         {
             LoadUOFiles();
 
@@ -92,39 +93,26 @@ namespace ClassicUO
             const int LIGHTS_TEXTURE_WIDTH = 32;
             const int LIGHTS_TEXTURE_HEIGHT = 63;
 
-            var hueSamplers = new Texture2D[2];
-            hueSamplers[0] = new Texture2D(game.GraphicsDevice, TEXTURE_WIDTH, TEXTURE_HEIGHT);
-            hueSamplers[1] = new Texture2D(game.GraphicsDevice, LIGHTS_TEXTURE_WIDTH, LIGHTS_TEXTURE_HEIGHT);
+            var hueSamplers = new GfxTexture[2];
+            hueSamplers[0] = game.Gfx.CreateTexture(TEXTURE_WIDTH, TEXTURE_HEIGHT, GfxFormat.Rgba8);
+            hueSamplers[1] = game.Gfx.CreateTexture(LIGHTS_TEXTURE_WIDTH, LIGHTS_TEXTURE_HEIGHT, GfxFormat.Rgba8);
 
             var buffer = new uint[Math.Max(
                 LIGHTS_TEXTURE_WIDTH * LIGHTS_TEXTURE_HEIGHT,
                 TEXTURE_WIDTH * TEXTURE_HEIGHT
             )];
 
-            fixed (uint* ptr = buffer)
-            {
-                FileManager.Hues.CreateShaderColors(buffer);
+            FileManager.Hues.CreateShaderColors(buffer);
+            game.Gfx.Update(hueSamplers[0], hueSamplers[0].Bounds, MemoryMarshal.AsBytes<uint>(buffer));
+            ClassicUO.Renderer.TextureUploads.Changed();
 
-                hueSamplers[0].SetDataPointerEXT(
-                    0,
-                    null,
-                    (IntPtr)ptr,
-                    TEXTURE_WIDTH * TEXTURE_HEIGHT * sizeof(uint)
-                );
-                ClassicUO.Renderer.TextureUploads.Changed();
+            // the smaller table reuses the buffer; Update reads only as much as the rectangle holds
+            LightColors.CreateLightTextures(buffer, LIGHTS_TEXTURE_HEIGHT);
+            game.Gfx.Update(hueSamplers[1], hueSamplers[1].Bounds, MemoryMarshal.AsBytes<uint>(buffer));
+            ClassicUO.Renderer.TextureUploads.Changed();
 
-                LightColors.CreateLightTextures(buffer, LIGHTS_TEXTURE_HEIGHT);
-                hueSamplers[1].SetDataPointerEXT(
-                    0,
-                    null,
-                    (IntPtr)ptr,
-                    LIGHTS_TEXTURE_WIDTH * LIGHTS_TEXTURE_HEIGHT * sizeof(uint)
-                );
-                ClassicUO.Renderer.TextureUploads.Changed();
-            }
-
-            game.GraphicsDevice.Textures[1] = hueSamplers[0];
-            game.GraphicsDevice.Textures[2] = hueSamplers[1];
+            game.GraphicsDevice.Textures[1] = Graphics.Fna.FnaBridge.Native(hueSamplers[0]); // phase 1 bridge
+            game.GraphicsDevice.Textures[2] = Graphics.Fna.FnaBridge.Native(hueSamplers[1]); // phase 1 bridge
 
             Animations = new Renderer.Animations.Animations(FileManager.Animations, game.Gfx);
             ClassicUO.Game.AnimAtlasLruSetup.Enable(Animations);

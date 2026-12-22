@@ -22,6 +22,8 @@ namespace ClassicUO.UnitTests.Graphics
             ["ClassicUO.Renderer/Batcher2D.LandSubmission.cs"] = 2,
             ["ClassicUO.Renderer/Batcher2D.Resident.cs"] = 1,
             ["ClassicUO.Renderer/Diagnostics/Rendering/LandBatchCheck.cs"] = 1,
+            // the hue and light tables, bound once at startup
+            ["ClassicUO.Client/Client.cs"] = 2,
             // draws of a target, until the targets change (task 5)
             ["ClassicUO.Renderer/Batcher2D.Targets.cs"] = 2,
             // the world map, until its textures change
