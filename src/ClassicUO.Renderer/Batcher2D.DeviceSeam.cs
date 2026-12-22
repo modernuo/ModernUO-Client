@@ -17,7 +17,10 @@ namespace ClassicUO.Renderer
     {
         bool HueSelected { get; }
         void States(BlendState blend, DepthStencilState stencil, RasterizerState rasterizer, SamplerState sampler);
-        void Parameter(string name);
+        void World(in Matrix value);
+        void Projection(Vector2 viewport, in Matrix transform);
+        void Brightlight(float value);
+        void Radius(float value);
         void Indices(IndexBuffer buffer);
         void Stream(VertexBuffer buffer);
         void Streams(VertexBufferBinding[] bindings);
@@ -127,7 +130,7 @@ namespace ClassicUO.Renderer
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private void DevWorld(in Matrix value)
         {
-            if (DeviceSeam != null) DeviceSeam.Parameter("WorldMatrix");
+            if (DeviceSeam != null) DeviceSeam.World(in value);
             else _basicUOEffect.WorldMatrix.SetValue(value);
         }
 
@@ -135,8 +138,7 @@ namespace ClassicUO.Renderer
         {
             if (DeviceSeam != null)
             {
-                DeviceSeam.Parameter("Viewport");
-                DeviceSeam.Parameter("MatrixTransform");
+                DeviceSeam.Projection(viewport, in transform);
 
                 return;
             }
@@ -147,13 +149,13 @@ namespace ClassicUO.Renderer
 
         private void DevBrightlight(float value)
         {
-            if (DeviceSeam != null) DeviceSeam.Parameter("Brightlight");
+            if (DeviceSeam != null) DeviceSeam.Brightlight(value);
             else _basicUOEffect.Brighlight.SetValue(value);
         }
 
         private void DevRadius(float value)
         {
-            if (DeviceSeam != null) DeviceSeam.Parameter("CircleOfTransparencyRadius");
+            if (DeviceSeam != null) DeviceSeam.Radius(value);
             else _basicUOEffect.CircleOfTransparencyRadius.SetValue(value);
         }
     }

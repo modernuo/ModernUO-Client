@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Runtime.InteropServices;
 using ClassicUO.Graphics;
 using Microsoft.Xna.Framework;
 
@@ -18,6 +19,13 @@ namespace ClassicUO.UnitTests.Graphics
         public readonly List<string> Calls = new();
         public readonly Dictionary<object, string> Names = new(ReferenceEqualityComparer.Instance);
         public bool Record = true;
+
+        /// <summary>
+        /// The buffer writes and the draws alone, each draw with everything it uses, however the calls before it set that. Two
+        /// callers with equal lists draw the same.
+        /// </summary>
+        public readonly List<string> Seen = new();
+        public bool RecordSeen;
         public bool PreserveBackBuffer;
         public int MaxSize = 16384;
         public readonly HashSet<GfxFormat> NoTextures = new(), NoTargets = new() { GfxFormat.Bgr565, GfxFormat.Bgra5551 };
@@ -59,6 +67,38 @@ namespace ClassicUO.UnitTests.Graphics
 
             return calls;
         }
+
+        public List<string> TakeSeen()
+        {
+            var seen = new List<string>(Seen);
+            Seen.Clear();
+
+            return seen;
+        }
+
+        private void See(string draw)
+        {
+            string textures = $"{N(Textures[0])},{Samplers[0]}";
+
+            if (Program == GfxProgram.LandClip)
+            {
+                textures += $" land:{N(Textures[3])}";
+            }
+
+            Vector3 world = Uniforms.WorldMatrix.Translation;
+            var text = new System.Text.StringBuilder(string.Create(CultureInfo.InvariantCulture, $"{draw} {Program} {Blend} {Depth}{(StencilRef == 0 ? "" : ":" + StencilRef)} {textures}"));
+            if (world != Vector3.Zero) text.Append(CultureInfo.InvariantCulture, $" world:{world.X},{world.Y}");
+            if (Uniforms.Brightlight != 0) text.Append(CultureInfo.InvariantCulture, $" light:{Uniforms.Brightlight}");
+            if (Uniforms.CircleOfTransparencyRadius != 0) text.Append(CultureInfo.InvariantCulture, $" radius:{Uniforms.CircleOfTransparencyRadius}");
+            if (Uniforms.GeoCam != 0) text.Append(CultureInfo.InvariantCulture, $" geo:{Uniforms.GeoCam}");
+            if (Uniforms.LandCameraQ != 0) text.Append(CultureInfo.InvariantCulture, $" q:{Uniforms.LandCameraQ}");
+            if (Clip == GfxClip.Rect) text.Append(" clip:" + R(Scissor));
+            if (LongSeen) text.Append(" bytes:").Append(Convert.ToHexString(MemoryMarshal.AsBytes(new ReadOnlySpan<GfxUniforms>(in Uniforms))));
+            Seen.Add(text.ToString());
+        }
+
+        /// <summary><see cref="Seen"/> also has the bytes of the uniforms.</summary>
+        public bool LongSeen;
 
         private string N(object o) => o == null ? "null" : Names.TryGetValue(o, out string name) ? name : "?";
 
@@ -117,6 +157,7 @@ namespace ClassicUO.UnitTests.Graphics
         protected override void WriteCore(GfxBuffer buffer, int offset, ReadOnlySpan<byte> data, GfxWrite mode)
         {
             if (Record) Calls.Add($"write:{N(buffer)}@{offset}+{data.Length},{mode}");
+            if (RecordSeen) Seen.Add($"write:{N(buffer)}@{offset}+{data.Length},{mode}");
             data.CopyTo(((Buffer)buffer).Data.AsSpan(offset));
         }
 
@@ -157,9 +198,27 @@ namespace ClassicUO.UnitTests.Graphics
 
         protected override void SetUniformsCore(in GfxUniforms uniforms, bool known)
         {
-            if (Record) Calls.Add("uniforms");
+            if (Record) Calls.Add("uniforms:" + (known ? Changed(Uniforms, uniforms) : "all"));
             Uniforms = uniforms;
         }
+
+        // by bytes, as the real backend compares
+        private static string Changed(in GfxUniforms a, in GfxUniforms b)
+        {
+            var names = new List<string>();
+            if (!Same(a.MatrixTransform, b.MatrixTransform)) names.Add(nameof(GfxUniforms.MatrixTransform));
+            if (!Same(a.WorldMatrix, b.WorldMatrix)) names.Add(nameof(GfxUniforms.WorldMatrix));
+            if (!Same(a.ViewportSize, b.ViewportSize)) names.Add(nameof(GfxUniforms.ViewportSize));
+            if (!Same(a.Brightlight, b.Brightlight)) names.Add(nameof(GfxUniforms.Brightlight));
+            if (!Same(a.CircleOfTransparencyRadius, b.CircleOfTransparencyRadius)) names.Add(nameof(GfxUniforms.CircleOfTransparencyRadius));
+            if (!Same(a.GeoCam, b.GeoCam)) names.Add(nameof(GfxUniforms.GeoCam));
+            if (!Same(a.LandCameraQ, b.LandCameraQ)) names.Add(nameof(GfxUniforms.LandCameraQ));
+
+            return names.Count == 0 ? "none" : string.Join(',', names);
+        }
+
+        private static bool Same<T>(in T a, in T b) where T : unmanaged =>
+            MemoryMarshal.AsBytes(new ReadOnlySpan<T>(in a)).SequenceEqual(MemoryMarshal.AsBytes(new ReadOnlySpan<T>(in b)));
 
         protected override void BindCore(int slot, GfxTexture texture, GfxSampler sampler, bool sameTexture, bool known)
         {
@@ -172,12 +231,14 @@ namespace ClassicUO.UnitTests.Graphics
         {
             Draws++;
             if (Record) Calls.Add($"draw:{N(vertices)}+{N(indices)}@{firstIndex}+{indexCount}");
+            if (RecordSeen) See($"draw:{N(vertices)}+{N(indices)}@{firstIndex}+{indexCount}");
         }
 
         protected override void DrawInstancedCore(GfxBuffer instances, int firstInstance, int count)
         {
             Draws++;
             if (Record) Calls.Add($"instances:{N(instances)}@{firstInstance}+{count}");
+            if (RecordSeen) See($"instances:{N(instances)}@{firstInstance}+{count}");
         }
 
         protected override void ReadPixelsCore(GfxTarget target, in Rectangle rect, Span<byte> into)
