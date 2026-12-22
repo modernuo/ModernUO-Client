@@ -214,7 +214,9 @@ namespace ClassicUO.Renderer
         // The basic effect's parameters as last committed with Pass.Apply(). FNA3D keeps the committed values in
         // MojoShader's register file and pushes them again whenever it rebinds the pipeline (new render pass or
         // command buffer), so Apply() is only needed when a parameter changed or another effect was applied since.
-        // Other effects are applied outside Begin/End (SpriteBatch), so Begin() invalidates.
+        // No other effect is applied on this device today (Uo.Render draws through SDL_GPU with its own pipelines) and
+        // every parameter or technique change marks itself. Begin() still invalidates, so a batch never draws with a pass
+        // something else applied between batches; recorded segments replay the same invalidation (AfterBegin).
         private bool _effectDirty = true;
         private int _appliedViewportW = -1, _appliedViewportH = -1;
         private Matrix _appliedTransform;
