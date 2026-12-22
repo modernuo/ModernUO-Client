@@ -6,17 +6,20 @@ namespace ClassicUO.Graphics
 {
     public abstract class GfxTexture : IDisposable
     {
-        private protected GfxTexture(bool isTarget) => IsTarget = isTarget;
+        private protected GfxTexture(int width, int height, bool isTarget) : this(width, height) => IsTarget = isTarget;
 
-        protected GfxTexture()
+        protected GfxTexture(int width, int height)
         {
+            Width = width;
+            Height = height;
         }
 
         // a field, because Bind asks for every texture
         internal readonly bool IsTarget;
 
-        public abstract int Width { get; }
-        public abstract int Height { get; }
+        // not abstract, because every sprite reads them
+        public int Width { get; }
+        public int Height { get; }
         public abstract GfxFormat Format { get; }
         public abstract bool IsDisposed { get; }
 
@@ -50,7 +53,7 @@ namespace ClassicUO.Graphics
 
     public abstract class GfxTarget : GfxTexture
     {
-        protected GfxTarget() : base(true)
+        protected GfxTarget(int width, int height) : base(width, height, true)
         {
         }
 

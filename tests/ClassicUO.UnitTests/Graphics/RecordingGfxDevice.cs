@@ -225,18 +225,12 @@ namespace ClassicUO.UnitTests.Graphics
         internal sealed class Texture : GfxTexture, IPixels
         {
             private bool _disposed;
+            private byte[] _pixels;
 
-            public Texture(int width, int height, GfxFormat format)
-            {
-                Width = width;
-                Height = height;
-                Format = format;
-                Pixels = new byte[width * height * PixelSize(format)];
-            }
+            public Texture(int width, int height, GfxFormat format) : base(width, height) => Format = format;
 
-            public byte[] Pixels { get; }
-            public override int Width { get; }
-            public override int Height { get; }
+            // made when used: many tests only need the size or the identity of a texture
+            public byte[] Pixels => _pixels ??= new byte[Width * Height * PixelSize(Format)];
             public override GfxFormat Format { get; }
             public override bool IsDisposed => _disposed;
             protected override void DisposeCore() => _disposed = true;
@@ -248,11 +242,9 @@ namespace ClassicUO.UnitTests.Graphics
 
             private readonly RecordingGfxDevice _device;
 
-            public RenderTarget(RecordingGfxDevice device, int width, int height, GfxFormat format, GfxDepthBuffer depth, bool preserve)
+            public RenderTarget(RecordingGfxDevice device, int width, int height, GfxFormat format, GfxDepthBuffer depth, bool preserve) : base(width, height)
             {
                 _device = device;
-                Width = width;
-                Height = height;
                 Format = format;
                 DepthBuffer = depth;
                 Preserves = preserve;
@@ -260,8 +252,6 @@ namespace ClassicUO.UnitTests.Graphics
             }
 
             public byte[] Pixels { get; }
-            public override int Width { get; }
-            public override int Height { get; }
             public override GfxFormat Format { get; }
             public override GfxDepthBuffer DepthBuffer { get; }
             public override bool Preserves { get; }

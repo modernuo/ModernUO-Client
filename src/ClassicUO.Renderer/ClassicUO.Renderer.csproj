@@ -7,6 +7,8 @@
   <ItemGroup>
     <ProjectReference Include="..\ClassicUO.Utility\ClassicUO.Utility.csproj" />
     <ProjectReference Include="..\ClassicUO.Assets\ClassicUO.Assets.csproj" />
+    <ProjectReference Include="..\ClassicUO.Graphics\ClassicUO.Graphics.csproj" />
+    <ProjectReference Include="..\ClassicUO.Graphics.Fna\ClassicUO.Graphics.Fna.csproj" />
     <ProjectReference Include="..\..\external\FNA\FNA.Core.csproj" />
   </ItemGroup>
 

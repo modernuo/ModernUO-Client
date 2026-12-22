@@ -2,9 +2,9 @@
 
 using System;
 using System.IO;
-using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Threading;
+using ClassicUO.Graphics.Fna;
 using Microsoft.Xna.Framework.Graphics;
 
 namespace ClassicUO.Game.UI.Gumps
@@ -131,7 +131,7 @@ namespace ClassicUO.Game.UI.Gumps
             }
             else
             {
-                Fna3d.ImageFree(pixels);
+                FnaImage.Free(pixels);
             }
         }
 
@@ -156,109 +156,21 @@ namespace ClassicUO.Game.UI.Gumps
 
             stream.Seek(start, SeekOrigin.Begin);
 
-            GCHandle handle = GCHandle.Alloc(stream);
+            IntPtr pixels = FnaImage.Decode(stream, out int width, out int height, out int len);
 
-            try
+            if (pixels == IntPtr.Zero)
             {
-                int width = 0, height = 0, len = 0;
-                IntPtr pixels = Fna3d.ImageLoad(GCHandle.ToIntPtr(handle), &width, &height, &len);
-
-                if (pixels == IntPtr.Zero)
-                {
-                    throw new InvalidDataException("stb_image could not decode the PNG");
-                }
-
-                if (width <= 0 || height <= 0 || len != width * height * 4)
-                {
-                    Fna3d.ImageFree(pixels);
-
-                    throw new InvalidDataException($"stb_image returned {width}x{height}, {len} bytes");
-                }
-
-                return new WorldMapImage(width, height, pixels, nativeMemory: false);
-            }
-            finally
-            {
-                handle.Free();
-            }
-        }
-
-        /// <summary>
-        /// FNA3D's image reader (stb_image, the one Texture2D.FromStream uses), called directly: FNA's public
-        /// Texture2D.TextureDataFromStreamEXT copies the pixels into a managed array, which for the facet image is a
-        /// ~118 MB large-object allocation left to the GC. The library is loaded through FNA's assembly so its DllMap
-        /// (FNA.dll.config on Linux and macOS) resolves the name, as it does for FNA's own calls.
-        /// </summary>
-        private static class Fna3d
-        {
-            private static readonly delegate* unmanaged[Cdecl]<
-                delegate* unmanaged[Cdecl]<IntPtr, IntPtr, int, int>,
-                delegate* unmanaged[Cdecl]<IntPtr, int, void>,
-                delegate* unmanaged[Cdecl]<IntPtr, int>,
-                IntPtr, int*, int*, int*, int, int, byte, IntPtr> _load;
-
-            private static readonly delegate* unmanaged[Cdecl]<IntPtr, void> _free;
-
-            static Fna3d()
-            {
-                IntPtr lib = NativeLibrary.Load("FNA3D", typeof(Texture2D).Assembly, null);
-                _load = (delegate* unmanaged[Cdecl]<
-                    delegate* unmanaged[Cdecl]<IntPtr, IntPtr, int, int>,
-                    delegate* unmanaged[Cdecl]<IntPtr, int, void>,
-                    delegate* unmanaged[Cdecl]<IntPtr, int>,
-                    IntPtr, int*, int*, int*, int, int, byte, IntPtr>)NativeLibrary.GetExport(lib, "FNA3D_Image_Load");
-                _free = (delegate* unmanaged[Cdecl]<IntPtr, void>)NativeLibrary.GetExport(lib, "FNA3D_Image_Free");
+                throw new InvalidDataException("stb_image could not decode the PNG");
             }
 
-            public static IntPtr ImageLoad(IntPtr context, int* width, int* height, int* len) =>
-                _load(&Read, &Skip, &Eof, context, width, height, len, -1, -1, 0);
-
-            public static void ImageFree(IntPtr pixels) => _free(pixels);
-
-            // the callbacks run on the decoding thread inside native code: an exception must not escape them, so a stream
-            // error reads as the end of the data and stb_image fails the decode
-            [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-            private static int Read(IntPtr context, IntPtr data, int size)
+            if (width <= 0 || height <= 0 || len != width * height * 4)
             {
-                try
-                {
-                    var stream = (Stream)GCHandle.FromIntPtr(context).Target;
+                FnaImage.Free(pixels);
 
-                    return stream.Read(new Span<byte>((void*)data, size));
-                }
-                catch
-                {
-                    return 0;
-                }
+                throw new InvalidDataException($"stb_image returned {width}x{height}, {len} bytes");
             }
 
-            [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-            private static void Skip(IntPtr context, int n)
-            {
-                try
-                {
-                    var stream = (Stream)GCHandle.FromIntPtr(context).Target;
-                    stream.Seek(n, SeekOrigin.Current);
-                }
-                catch
-                {
-                }
-            }
-
-            [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-            private static int Eof(IntPtr context)
-            {
-                try
-                {
-                    var stream = (Stream)GCHandle.FromIntPtr(context).Target;
-
-                    return stream.Position >= stream.Length ? 1 : 0;
-                }
-                catch
-                {
-                    return 1;
-                }
-            }
+            return new WorldMapImage(width, height, pixels, nativeMemory: false);
         }
     }
 }

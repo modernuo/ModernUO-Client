@@ -13,11 +13,9 @@ namespace ClassicUO.Graphics.Fna
     {
         private readonly Texture2D _texture;
 
-        public FnaTexture(Texture2D texture) => _texture = texture;
+        public FnaTexture(Texture2D texture) : base(texture.Width, texture.Height) => _texture = texture;
 
         public Texture2D Native => _texture;
-        public override int Width => _texture.Width;
-        public override int Height => _texture.Height;
         public override GfxFormat Format => FnaStates.Format(_texture.Format);
         public override bool IsDisposed => _texture.IsDisposed;
         protected override void DisposeCore() => _texture.Dispose();
@@ -28,15 +26,13 @@ namespace ClassicUO.Graphics.Fna
         public readonly RenderTarget2D Target;
         private readonly IFnaDevice _device;
 
-        public FnaTarget(IFnaDevice device, RenderTarget2D target)
+        public FnaTarget(IFnaDevice device, RenderTarget2D target) : base(target.Width, target.Height)
         {
             _device = device;
             Target = target;
         }
 
         public Texture2D Native => Target;
-        public override int Width => Target.Width;
-        public override int Height => Target.Height;
         public override GfxFormat Format => FnaStates.Format(Target.Format);
 
         public override GfxDepthBuffer DepthBuffer =>
