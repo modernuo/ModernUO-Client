@@ -4,7 +4,7 @@
 # Steps, in the order "all" runs them:
 #   check    the Mac, the tools and the submodules; prints the versions to record
 #   natives  cuo_mp3, the MP3 decoder (the other libraries are committed in external/osx)
-#   build    Release client with dev tools (bin/Release) and without (bin/Release-nodev)
+#   build    Release client with dev tools (bin/Release/net11.0) and without (bin/Release-nodev/net11.0)
 #   publish  NativeAOT osx-arm64, without dev tools like a release, into bin/publish-osx-arm64
 #   verify   the published files: architecture, signature, libraries
 #   test     both test projects; prints their totals. Last, so that a failed test still leaves a client
@@ -28,7 +28,7 @@ check() {
   local missing=0
   need() { echo "  missing: $1" >&2; missing=1; }
   xcrun --find clang >/dev/null 2>&1 || need "Apple's command line tools: xcode-select --install"
-  command -v cmake >/dev/null 2>&1 || need "cmake: brew install cmake"
+  command -v cmake >/dev/null 2>&1 || need "cmake: see Prerequisites in docs/dev/macos.md"
   if ! command -v dotnet >/dev/null 2>&1; then
     need ".NET 11 SDK for macOS Arm64: https://dotnet.microsoft.com/download"
   elif ! (cd "$root" && dotnet --version >/dev/null 2>&1); then
