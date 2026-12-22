@@ -437,11 +437,7 @@ namespace ClassicUO.Game.UI.Gumps
                 );
             }
 
-            // A character can be both a mobile and a group member. Classic draws it twice, as it always did; two dark plates on
-            // top of each other would be darker than one, so the other styles leave it to the later loop.
-            bool once = _nameStyle != MapNameStyle.Classic;
-            bool playerInParty = false;
-
+            // A character can be a mobile, a guild mate and a party member at once: WorldMapLabelRoles says which loop draws it.
             if (_showMobiles)
             {
                 foreach (Mobile mob in World.Mobiles.Values)
@@ -451,7 +447,17 @@ namespace ClassicUO.Game.UI.Gumps
                         continue;
                     }
 
-                    if (mob.NotorietyFlag != NotorietyFlag.Ally)
+                    WMapEntity wme = World.WMapManager.GetEntity(mob.Serial);
+                    MapPerson person = PersonOf(mob.Serial, mob, wme);
+
+                    if (person.Ally && person.InView && wme != null && string.IsNullOrEmpty(wme.Name) && !string.IsNullOrEmpty(mob.Name))
+                    {
+                        wme.Name = mob.Name;
+                    }
+
+                    MapLabelDraws draws = DrawnBy(in person);
+
+                    if ((draws & MapLabelDraws.Mobile) != 0)
                     {
                         DrawMobile
                         (
@@ -462,68 +468,42 @@ namespace ClassicUO.Game.UI.Gumps
                             halfWidth,
                             halfHeight,
                             Zoom,
-                            Color.Red,
-                            layerDepth
+                            person.Ally ? Color.Lime : Color.Red,
+                            layerDepth,
+                            person.Ally,
+                            WorldMapLabelRoles.PARTY_HUE,
+                            person.Ally && _showGroupBar
                         );
                     }
-                    else
+
+                    if ((draws & MapLabelDraws.MobileEntry) != 0)
                     {
-                        if (mob != null && mob.Distance <= World.ClientViewRange)
-                        {
-                            WMapEntity wme = World.WMapManager.GetEntity(mob);
-
-                            if (wme != null)
-                            {
-                                if (string.IsNullOrEmpty(wme.Name) && !string.IsNullOrEmpty(mob.Name))
-                                {
-                                    wme.Name = mob.Name;
-                                }
-                            }
-                            else if (!once || !_showPartyMembers || !World.Party.Contains(mob.Serial))
-                            {
-                                DrawMobile
-                                (
-                                    batcher,
-                                    mob,
-                                    gX,
-                                    gY,
-                                    halfWidth,
-                                    halfHeight,
-                                    Zoom,
-                                    Color.Lime,
-                                    layerDepth,
-                                    true,
-                                    true,
-                                    _showGroupBar
-                                );
-                            }
-                        }
-                        else
-                        {
-                            WMapEntity wme = World.WMapManager.GetEntity(mob.Serial);
-
-                            if (wme != null && wme.IsGuild && (!once || World.Party.Contains(mob.Serial)))
-                            {
-                                DrawWMEntity
-                                (
-                                    batcher,
-                                    wme,
-                                    gX,
-                                    gY,
-                                    halfWidth,
-                                    halfHeight,
-                                    Zoom,
-                                    layerDepth
-                                );
-                            }
-                        }
+                        DrawWMEntity
+                        (
+                            batcher,
+                            wme,
+                            gX,
+                            gY,
+                            halfWidth,
+                            halfHeight,
+                            Zoom,
+                            layerDepth,
+                            true
+                        );
                     }
                 }
             }
 
             foreach (WMapEntity wme in World.WMapManager.Entities.Values)
             {
-                if (wme.IsGuild && !World.Party.Contains(wme.Serial))
+                if (!wme.IsGuild)
+                {
+                    continue;
+                }
+
+                MapPerson person = PersonOf(wme.Serial, World.FindMobile(wme.Serial), wme);
+
+                if ((DrawnBy(in person) & MapLabelDraws.Guild) != 0)
                 {
                     DrawWMEntity
                     (
@@ -534,7 +514,8 @@ namespace ClassicUO.Game.UI.Gumps
                         halfWidth,
                         halfHeight,
                         Zoom,
-                        layerDepth
+                        layerDepth,
+                        true
                     );
                 }
             }
@@ -548,26 +529,18 @@ namespace ClassicUO.Game.UI.Gumps
                     if (partyMember != null && SerialHelper.IsValid(partyMember.Serial))
                     {
                         Mobile mob = World.FindMobile(partyMember.Serial);
+                        WMapEntity wme = World.WMapManager.GetEntity(partyMember.Serial);
+                        MapPerson person = PersonOf(partyMember.Serial, mob, wme);
 
-                        if (mob != null && mob.Distance <= World.ClientViewRange)
+                        if (person.InView && wme != null && string.IsNullOrEmpty(wme.Name) && !string.IsNullOrEmpty(partyMember.Name))
                         {
-                            WMapEntity wme = World.WMapManager.GetEntity(mob);
+                            wme.Name = partyMember.Name;
+                        }
 
-                            if (wme != null)
-                            {
-                                if (string.IsNullOrEmpty(wme.Name) && !string.IsNullOrEmpty(partyMember.Name))
-                                {
-                                    wme.Name = partyMember.Name;
-                                }
-                            }
+                        MapLabelDraws draws = DrawnBy(in person);
 
-                            if (once && mob == World.Player)
-                            {
-                                playerInParty = true;
-
-                                continue;
-                            }
-
+                        if ((draws & MapLabelDraws.Party) != 0)
+                        {
                             DrawMobile
                             (
                                 batcher,
@@ -580,32 +553,45 @@ namespace ClassicUO.Game.UI.Gumps
                                 Color.Yellow,
                                 layerDepth,
                                 _showGroupName,
-                                true,
+                                WorldMapLabelRoles.PARTY_HUE,
                                 _showGroupBar
                             );
                         }
-                        else
-                        {
-                            WMapEntity wme = World.WMapManager.GetEntity(partyMember.Serial);
 
-                            if (wme != null && !wme.IsGuild)
-                            {
-                                DrawWMEntity
-                                (
-                                    batcher,
-                                    wme,
-                                    gX,
-                                    gY,
-                                    halfWidth,
-                                    halfHeight,
-                                    Zoom,
-                                    layerDepth
-                                );
-                            }
+                        if ((draws & MapLabelDraws.PartyEntry) != 0)
+                        {
+                            DrawWMEntity
+                            (
+                                batcher,
+                                wme,
+                                gX,
+                                gY,
+                                halfWidth,
+                                halfHeight,
+                                Zoom,
+                                layerDepth,
+                                false
+                            );
                         }
                     }
                 }
             }
+
+            MapPerson self = PersonOf(World.Player.Serial, World.Player, World.WMapManager.GetEntity(World.Player.Serial));
+
+            WorldMapLabelRoles.Own
+            (
+                _nameStyle,
+                in self,
+                _showPartyMembers,
+                _showPlayerName,
+                _showPlayerBar,
+                _showGroupName,
+                _showGroupBar,
+                out bool ownName,
+                out bool ownBar,
+                out ushort ownHue
+            );
 
             DrawMobile
             (
@@ -618,9 +604,9 @@ namespace ClassicUO.Game.UI.Gumps
                 Zoom,
                 Color.White,
                 layerDepth,
-                _showPlayerName || playerInParty && _showGroupName,
-                playerInParty && !_showPlayerName,
-                _showPlayerBar || playerInParty && _showGroupBar
+                ownName,
+                ownHue,
+                ownBar
             );
 
             if (ShouldDrawGrid())
@@ -675,6 +661,20 @@ namespace ClassicUO.Game.UI.Gumps
             }
         }
 
+        private MapPerson PersonOf(uint serial, Mobile mob, WMapEntity entry) => new MapPerson
+        (
+            serial == World.Player.Serial,
+            mob != null,
+            mob != null && mob.Distance <= World.ClientViewRange,
+            mob != null && mob.NotorietyFlag == NotorietyFlag.Ally,
+            World.Party.Contains(serial),
+            entry != null,
+            entry != null && entry.IsGuild
+        );
+
+        private MapLabelDraws DrawnBy(in MapPerson person) => WorldMapLabelRoles.DrawnBy(_nameStyle, in person, _showPartyMembers, _showMobiles);
+
+        /// <param name="groupHue">The name's hue, or 0 for the notoriety's.</param>
         private void DrawMobile
         (
             UltimaBatcher2D batcher,
@@ -687,10 +687,11 @@ namespace ClassicUO.Game.UI.Gumps
             Color color,
             float layerDepth,
             bool drawName = false,
-            bool isparty = false,
+            ushort groupHue = 0,
             bool drawHpBar = false
         )
         {
+            drawHpBar = WorldMapLabelRoles.ShowsBar(_nameStyle, drawHpBar, mobile.HitsMax > 0);
             bool named = drawName && !string.IsNullOrEmpty(mobile.Name);
 
             DrawLabel
@@ -709,7 +710,7 @@ namespace ClassicUO.Game.UI.Gumps
                     color,
                     mobile == World.Player,
                     named ? mobile.Name : null,
-                    !named ? (ushort) 0 : isparty ? (ushort) 0x0034 : Notoriety.GetHue(mobile.NotorietyFlag),
+                    !named ? (ushort) 0 : groupHue != 0 ? groupHue : Notoriety.GetHue(mobile.NotorietyFlag),
                     drawHpBar,
                     drawHpBar ? WorldMapLabels.HitsPercent(mobile.Hits, mobile.HitsMax) : 0
                 )
@@ -1152,20 +1153,21 @@ namespace ClassicUO.Game.UI.Gumps
             int width,
             int height,
             float zoom,
-            float layerDepth
+            float layerDepth,
+            bool guild
         )
         {
             ushort uohue;
             Color color;
 
-            if (entity.IsGuild)
+            if (guild)
             {
-                uohue = 0x0044;
+                uohue = WorldMapLabelRoles.GUILD_HUE;
                 color = Color.LimeGreen;
             }
             else
             {
-                uohue = 0x0034;
+                uohue = WorldMapLabelRoles.PARTY_HUE;
                 color = Color.Yellow;
             }
 
@@ -1174,6 +1176,8 @@ namespace ClassicUO.Game.UI.Gumps
                 uohue = 992;
                 color = Color.DarkGray;
             }
+
+            int health = entity.Health;
 
             DrawLabel
             (
@@ -1192,8 +1196,8 @@ namespace ClassicUO.Game.UI.Gumps
                     false,
                     _showGroupName ? entity.Name ?? ResGumps.OutOfRange : null,
                     uohue,
-                    _showGroupBar,
-                    entity.HP
+                    WorldMapLabelRoles.ShowsBar(_nameStyle, _showGroupBar, health != WMapEntity.HEALTH_UNKNOWN),
+                    _nameStyle == MapNameStyle.Classic ? entity.HP : health
                 )
             );
         }

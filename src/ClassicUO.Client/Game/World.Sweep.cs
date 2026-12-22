@@ -201,7 +201,7 @@ namespace ClassicUO.Game
         private void MapCall(Mobile mob, bool guild)
         {
             MapCallObserver?.Invoke(Call(mob, MapIndex, guild));
-            WMapManager.AddOrUpdate(mob.Serial, mob.X, mob.Y, MathHelper.PercetangeOf(mob.Hits, mob.HitsMax), MapIndex, guild, mob.Name);
+            WMapManager.AddOrUpdate(mob.Serial, mob.X, mob.Y, MathHelper.PercetangeOf(mob.Hits, mob.HitsMax), MapIndex, guild, mob.Name, healthKnown: mob.HitsMax > 0);
         }
 
         // the mobile loop's world-map pass: the system's picks (allies from MobileInputs, then the party list) in table order
