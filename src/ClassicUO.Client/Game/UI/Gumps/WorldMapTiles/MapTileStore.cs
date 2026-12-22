@@ -49,6 +49,9 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
         /// <summary>Game thread: the unfinished tiles on screen, which will be built soon. A coarse tile leaves the regions
         /// of the 1:1 ones among them to those tiles.</summary>
         void Expect(ReadOnlySpan<MapTileKey> onScreen);
+
+        /// <summary>The tile failed and is not built again: its region is no longer left to it.</summary>
+        void GiveUp(in MapTileKey key);
     }
 
     /// <summary>The tile textures. Game thread only.</summary>
@@ -120,9 +123,13 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
             private readonly MapTileStore _store;
             public bool Running; // under _sync
 
+            // what it is on, under _sync
+            public Tile Tile;
+            public Session Session;
+
             public Worker(MapTileStore store) => _store = store;
 
-            public void Execute() => _store.Work(this);
+            public void Execute() => _store.Run(this);
         }
 
         private readonly object _sync = new object();
@@ -148,6 +155,7 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
         private int _textureCount, _limit;
         private long _clock;
         private bool _uploadFailed;
+        private bool _workerFailed; // under _sync
         private MapView _fitView;
         private int _fitFrom, _fitLevel;
 
@@ -347,12 +355,9 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
                 {
                     ForgetIfEmpty(entry.Value);
                 }
-            }
 
-            _session.Tiles.Expect(_expected.AsSpan(0, expected));
-
-            lock (_sync)
-            {
+                // in the same lock as the tiles were read, or one that fails meanwhile would be expected for good
+                _session.Tiles.Expect(_expected.AsSpan(0, expected));
                 EndLater();
             }
 
@@ -478,7 +483,8 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
 
                 _ready.Clear();
                 Array.Clear(_wanted);
-                _wantedCount = 0;
+                _wantedCount = _urgent = 0;
+                // _busy and _coarseBusy stay: they count workers, and each takes itself off when its build ends
                 closed = Leave(_session);
                 _session = tiles == null ? null : new Session { Tiles = tiles, Users = 1 };
             }
@@ -643,6 +649,55 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
             }
         }
 
+        /// <summary>On a pool thread: nothing may leave it, or the process ends. A worker that fails outside a build stops, and
+        /// the next request or upload starts it again.</summary>
+        private void Run(Worker worker)
+        {
+            try
+            {
+                Work(worker);
+            }
+            catch (Exception ex)
+            {
+                IMapFacetTiles closed = null;
+                bool first;
+
+                lock (_sync)
+                {
+                    if (worker.Tile != null)
+                    {
+                        EndBuild(worker);
+                    }
+
+                    if (worker.Session != null)
+                    {
+                        closed = Leave(worker.Session);
+                        worker.Session = null;
+                    }
+
+                    worker.Running = false;
+                    first = !_workerFailed;
+                    _workerFailed = true;
+                }
+
+                if (first)
+                {
+                    Log.Error($"world map: a tile worker failed: {ex}");
+                }
+
+                closed?.Dispose();
+            }
+        }
+
+        /// <summary>Under _sync: the worker is no longer on its tile.</summary>
+        private void EndBuild(Worker worker)
+        {
+            _busy--;
+            _coarseBusy -= worker.Tile.Key.Level == CoarsestLevel ? 1 : 0;
+            worker.Tile.Busy = false;
+            worker.Tile = null;
+        }
+
         /// <summary>Under _sync: something was built, so tiles that waited for it are tried again.</summary>
         private void EndLater()
         {
@@ -729,10 +784,13 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
                     tile.PictureLost = false;
                     session = _session;
                     session.Users++;
+                    worker.Tile = tile;
+                    worker.Session = session;
                 }
 
                 uint[] pixels = null;
                 MapTileStep step;
+                bool failed = false;
 
                 try
                 {
@@ -744,6 +802,7 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
                     Log.Error($"world map: tile {key} could not be built: {ex}");
                     pixels?.AsSpan(0, Area).Fill(0xFF000000);
                     step = MapTileStep.Finished;
+                    failed = true;
                 }
 
                 if (step >= MapTileStep.Picture && pixels != null && _textures.Is16Bit)
@@ -757,10 +816,13 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
 
                 lock (_sync)
                 {
-                    tile.Busy = false;
-                    _busy--;
-                    _coarseBusy -= key.Level == CoarsestLevel ? 1 : 0;
+                    EndBuild(worker);
                     tile.Shown = shown;
+
+                    if (failed)
+                    {
+                        session.Tiles.GiveUp(key);
+                    }
 
                     if (step != MapTileStep.Later)
                     {
@@ -790,6 +852,7 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
                     }
 
                     closed = Leave(session);
+                    worker.Session = null;
                 }
 
                 if (unused != null)

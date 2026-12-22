@@ -237,6 +237,17 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
             }
         }
 
+        public void GiveUp(in MapTileKey key)
+        {
+            if (key.Level == 0)
+            {
+                lock (_sync)
+                {
+                    _expected[key.Y * _across + key.X] = false;
+                }
+            }
+        }
+
         public void Dispose()
         {
             _pool.Return(ref _quarter);

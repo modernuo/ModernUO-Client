@@ -153,6 +153,95 @@ namespace ClassicUO.UnitTests.Game.WorldMapTiles
             rig.Tiles.Built.Should().HaveCount(4);
         }
 
+        // One worker inside a coarse tile, the other inside a 1:1 tile and first to look for more work: the state while a view
+        // loads. The second worker runs inside the first one's build.
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void Closing_While_One_Worker_Is_On_A_Coarse_Tile_Leaves_The_Other_Nothing(bool dispose)
+        {
+            using var rig = new Rig();
+            MapTileKey coarse = new(0, 3, 0, 0, false);
+            FakeTiles old = rig.Tiles;
+            var order = new List<int>();
+            old.During = key =>
+            {
+                order.Add(key.Level);
+
+                if (key.Level == 3)
+                {
+                    rig.RunWorkers();
+                    order.Add(-3);
+                }
+                else if (dispose)
+                {
+                    rig.Store.Dispose();
+                }
+                else
+                {
+                    rig.Store.Reset(1, true);
+                }
+            };
+            string log = Logged(() =>
+            {
+                rig.Store.Request([coarse, Key(0, 0), Key(1, 0)], default, 3);
+                rig.RunWorkers();
+            });
+
+            order.Should().Equal([3, 0, -3], "the second worker ends inside the first one's build");
+            log.Should().NotContain("world map");
+            old.Closed.Should().BeTrue();
+            old.UsedAfterClose.Should().BeFalse();
+            rig.Pool.Outstanding.Should().Be(0);
+
+            if (!dispose)
+            {
+                // both workers are free again
+                MapTileKey[] next = [coarse with { Facet = 1, Gargoyle = true }, .. Row(3).Select(k => k with { Facet = 1, Gargoyle = true })];
+                int inside = 0, most = 0;
+                rig.Tiles.During = _ =>
+                {
+                    most = Math.Max(most, ++inside);
+                    rig.RunWorkers();
+                    inside--;
+                };
+                rig.Show(next);
+                next.Should().OnlyContain(k => rig.Has(k));
+                most.Should().Be(2);
+            }
+        }
+
+        [Fact]
+        public void A_Worker_That_Fails_Outside_A_Build_Stops_Is_Logged_Once_And_Is_Started_Again()
+        {
+            var started = new Queue<IThreadPoolWorkItem>();
+            var pool = new TrackingPool();
+            var textures = new FakeTextures(true);
+            using var store = new MapTileStore(new FakeBuilder(_ => { }), textures, () => throw new InvalidOperationException("no wake"), 8 << 19, pool, started.Enqueue);
+            store.Reset(0, false);
+            MapTileKey[] keys = Row(6);
+            int runs = 0;
+            string log = Logged(() =>
+            {
+                store.Request(keys);
+
+                do
+                {
+                    while (started.TryDequeue(out IThreadPoolWorkItem worker))
+                    {
+                        worker.Execute();
+                        (++runs).Should().BeLessThan(50);
+                    }
+                } while (store.UploadReady() != 0);
+            });
+
+            log.Split('\n').Count(l => l.Contains("no wake")).Should().Be(1);
+            keys.All(k => store.TryGet(k, out Texture2D _)).Should().BeTrue();
+            store.Dispose();
+            pool.Outstanding.Should().Be(0);
+            pool.BadReturns.Should().Be(0);
+        }
+
         [Fact]
         public void Over_The_Cap_The_Least_Recently_Used_Hidden_Tile_Goes()
         {
@@ -381,7 +470,7 @@ namespace ClassicUO.UnitTests.Game.WorldMapTiles
                 {
                     for (int k = 0; k < keys.Length; k++)
                     {
-                        keys[k] = new MapTileKey(opened[^1].Facet, (sbyte)random.Next(2), (short)random.Next(12), 0, opened[^1].Gargoyle);
+                        keys[k] = new MapTileKey(opened[^1].Facet, (sbyte)(random.Next(3) switch { 0 => 0, 1 => 1, _ => 3 }), (short)random.Next(12), 0, opened[^1].Gargoyle);
                     }
 
                     store.Request(keys, default, random.Next(7), random.Next(1, 9));
@@ -563,6 +652,8 @@ namespace ClassicUO.UnitTests.Game.WorldMapTiles
             }
 
             public void Expect(ReadOnlySpan<MapTileKey> onScreen) => UsedAfterClose |= Closed;
+
+            public void GiveUp(in MapTileKey key) => UsedAfterClose |= Closed;
 
             public void Dispose()
             {

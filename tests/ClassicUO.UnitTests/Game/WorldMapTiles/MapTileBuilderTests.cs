@@ -1,4 +1,5 @@
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -13,6 +14,7 @@ using ClassicUO.UnitTests.Assets;
 using ClassicUO.Utility;
 using FluentAssertions;
 using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Graphics;
 using Uo.Buffers;
 using Uo.Pack;
 using Uo.Pack.WorldMap;
@@ -272,6 +274,68 @@ namespace ClassicUO.UnitTests.Game.WorldMapTiles
             }
 
             map.Out.Should().Be(0);
+        }
+
+        // Out of memory for a 1:1 tile's buffer: its region is not left out of the coarse tile, whatever is asked for meanwhile.
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void A_Tile_Without_A_Buffer_Gives_Its_Region_Back(bool requestMeanwhile)
+        {
+            var map = new FakeRegions(1024, 512);
+            var started = new Queue<System.Threading.IThreadPoolWorkItem>();
+            var textures = new MapTileStoreTests.FakeTextures(false);
+            var pool = new NoFirstBuffer();
+            var builder = new MapTileBuilder(map, new MapPalette(new ushort[0x8000], static h => h, new ushort[0x4000], new ushort[0x4000]));
+            using var store = new MapTileStore(builder, textures, static () => { }, 32 << 20, pool, started.Enqueue);
+            store.Reset(0, false);
+            MapTileKey tile = new(0, 0, 0, 0, false), coarse = tile with { Level = 3 };
+            pool.Failing = () =>
+            {
+                if (requestMeanwhile)
+                {
+                    store.Request([tile, coarse, tile with { X = 1 }], default, 2);
+                }
+            };
+            MapTileStoreTests.Logged(() =>
+            {
+                store.Request([tile, coarse], default, 2);
+
+                do
+                {
+                    while (started.TryDequeue(out System.Threading.IThreadPoolWorkItem worker))
+                    {
+                        worker.Execute();
+                    }
+                } while (store.UploadReady() != 0);
+            }).Should().Contain("no buffer");
+
+            store.TryGet(coarse, out Texture2D texture).Should().BeTrue();
+            textures.FirstPixel[texture].Should().NotBe(0u, "the coarse tile has the region too");
+        }
+
+        private sealed class NoFirstBuffer : ArrayPool<uint>
+        {
+            public Action Failing;
+
+            public override uint[] Rent(int minimumLength)
+            {
+                Action failing = Failing;
+                Failing = null;
+
+                if (failing != null)
+                {
+                    failing();
+
+                    throw new OutOfMemoryException("no buffer");
+                }
+
+                return new uint[minimumLength];
+            }
+
+            public override void Return(uint[] array, bool clearArray = false)
+            {
+            }
         }
 
         // The real store, builder and thread pool: tiles that wait for each other's regions must all come in the end.
