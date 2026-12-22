@@ -180,6 +180,40 @@ namespace ClassicUO.UnitTests.Game.WorldMapTiles
             rig.Layers.Over.ToArray().Concat(rig.Layers.Under.ToArray()).Count(k => rig.Has(k)).Should().Be(before + 2, "both uploads of the frame");
         }
 
+#if CUO_DEVTOOLS
+        // map wait of the session driver
+        [Fact]
+        public void State_Tells_When_The_First_The_Visible_And_All_Tiles_Are_There()
+        {
+            using var layer = new Layer();
+            layer.Layers.State().Visible.Should().BeFalse("nothing is asked for yet");
+            layer.Layers.Choose(new Point(4000, 1629), new Rectangle(4, 4, 1000, 800), 1f, false, out _);
+            MapDrawState state = layer.Layers.State();
+            (state.First || state.Visible || state.All).Should().BeFalse();
+
+            bool first = false, visible = false;
+            int draw = 0;
+
+            for (; draw < 1000 && !state.All; draw++)
+            {
+                layer.Store.RunWorkers();
+                layer.Layers.Update(false, draw, false);
+                state = layer.Layers.State();
+                (state.First || !first).Should().BeTrue();
+                (state.Visible || !visible).Should().BeTrue();
+                (state.First || !state.Visible).Should().BeTrue();
+                (state.Visible || !state.All).Should().BeTrue();
+                first = state.First;
+                visible = state.Visible;
+            }
+
+            state.All.Should().BeTrue();
+            layer.Layers.HasReady.Should().BeFalse();
+            state.TextureBytes.Should().Be(state.Tiles * 512L * 512 * 2);
+            state.OtherBytes.Should().Be(0, "the fake builder keeps nothing and no buffer is out");
+        }
+#endif
+
         // Two coarse tiles on screen, none of the view's: one worker fills in the coarse ones, the other builds the view's from
         // the centre, and only then joins it.
         [Fact]

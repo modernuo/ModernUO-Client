@@ -208,6 +208,45 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
             _textureCount = 0;
         }
 
+#if CUO_DEVTOOLS
+        /// <summary>Game thread: how far the last <see cref="Request"/> has come, and the memory held.</summary>
+        internal MapDrawState State()
+        {
+            var state = new MapDrawState();
+
+            lock (_sync)
+            {
+                state.Visible = state.All = _wantedCount != 0;
+
+                for (int i = 0; i < _wantedCount; i++)
+                {
+                    Tile tile = _wanted[i];
+                    bool done = tile.Finished && tile.Ready == null && tile.Texture != null;
+                    state.All &= done;
+
+                    if (i < _urgent)
+                    {
+                        state.First |= tile.Texture != null;
+                        state.Visible &= done;
+                    }
+                }
+
+                // pictures that wait and those being made
+                state.OtherBytes = (_ready.Count + _busy) * (long) Area * sizeof(uint);
+            }
+
+            foreach (KeyValuePair<MapTileKey, Tile> entry in _tiles)
+            {
+                state.Tiles += entry.Value.Texture != null ? 1 : 0;
+            }
+
+            state.TextureBytes = _textureCount * (long) Area * (_textures.Is16Bit ? sizeof(ushort) : sizeof(uint));
+            state.OtherBytes += (_session?.Tiles as MapFacetTiles)?.HeldBytes ?? 0;
+
+            return state;
+        }
+#endif
+
         /// <summary>How many of the coarsest tiles stay loaded: the whole facet's, or on a facet where they would take more
         /// than an eighth of the cap those on screen.</summary>
         public int CoarseCount(in MapView view)
@@ -767,4 +806,22 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
             }
         }
     }
+
+#if CUO_DEVTOOLS
+    /// <summary>What the session driver's <c>map wait</c> waits for and logs.</summary>
+    internal struct MapDrawState
+    {
+        /// <summary>A tile on screen has a picture; every tile on screen is built and uploaded; every tile asked for is.
+        /// The whole-facet image has all three at once.</summary>
+        public bool First, Visible, All;
+
+        /// <summary>Tiles with a texture.</summary>
+        public int Tiles;
+
+        /// <summary>Kept averages, heights at region edges and pixel buffers; not the map loader's own caches.</summary>
+        public long OtherBytes;
+
+        public long TextureBytes;
+    }
+#endif
 }

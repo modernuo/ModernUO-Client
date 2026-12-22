@@ -144,41 +144,48 @@ namespace ClassicUO.Game.UI.Gumps
                     return;
                 }
 
-                _scroll = RotatePoint
-                (
-                    _scroll.X,
-                    _scroll.Y,
-                    1f / Zoom,
-                    -1,
-                    _flipMap ? 45f : 0f
-                );
-
-                _center.X = _lastScroll.X - _scroll.X;
-                _center.Y = _lastScroll.Y - _scroll.Y;
-
-                if (_center.X < 0)
-                {
-                    _center.X = 0;
-                }
-
-                if (_center.Y < 0)
-                {
-                    _center.Y = 0;
-                }
-
-                if (_center.X > Client.Game.UO.FileManager.Maps.MapsDefaultSize[_map.Index, 0])
-                {
-                    _center.X = Client.Game.UO.FileManager.Maps.MapsDefaultSize[_map.Index, 0];
-                }
-
-                if (_center.Y > Client.Game.UO.FileManager.Maps.MapsDefaultSize[_map.Index, 1])
-                {
-                    _center.Y = Client.Game.UO.FileManager.Maps.MapsDefaultSize[_map.Index, 1];
-                }
+                ScrollCenter();
             }
             else
             {
                 base.OnMouseOver(x, y);
+            }
+        }
+
+        /// <summary>Moves the centre by <see cref="_scroll"/>, the screen pixels the map was dragged since
+        /// <see cref="_lastScroll"/> was taken.</summary>
+        private void ScrollCenter()
+        {
+            _scroll = RotatePoint
+            (
+                _scroll.X,
+                _scroll.Y,
+                1f / Zoom,
+                -1,
+                _flipMap ? 45f : 0f
+            );
+
+            _center.X = _lastScroll.X - _scroll.X;
+            _center.Y = _lastScroll.Y - _scroll.Y;
+
+            if (_center.X < 0)
+            {
+                _center.X = 0;
+            }
+
+            if (_center.Y < 0)
+            {
+                _center.Y = 0;
+            }
+
+            if (_center.X > Client.Game.UO.FileManager.Maps.MapsDefaultSize[_map.Index, 0])
+            {
+                _center.X = Client.Game.UO.FileManager.Maps.MapsDefaultSize[_map.Index, 0];
+            }
+
+            if (_center.Y > Client.Game.UO.FileManager.Maps.MapsDefaultSize[_map.Index, 1])
+            {
+                _center.Y = Client.Game.UO.FileManager.Maps.MapsDefaultSize[_map.Index, 1];
             }
         }
 

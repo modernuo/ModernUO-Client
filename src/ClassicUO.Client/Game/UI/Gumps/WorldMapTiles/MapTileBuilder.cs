@@ -147,6 +147,32 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
             _arrived = new long[count];
         }
 
+#if CUO_DEVTOOLS
+        /// <summary>The averages and edge heights it keeps.</summary>
+        internal long HeldBytes
+        {
+            get
+            {
+                lock (_sync)
+                {
+                    long bytes = ((_quarter?.LongLength ?? 0) + (_eighth?.LongLength ?? 0)) * sizeof(uint);
+
+                    foreach (uint[] fine in _fine)
+                    {
+                        bytes += (fine?.LongLength ?? 0) * sizeof(uint);
+                    }
+
+                    foreach (sbyte[] edge in _edges)
+                    {
+                        bytes += edge?.LongLength ?? 0;
+                    }
+
+                    return bytes;
+                }
+            }
+        }
+#endif
+
         public MapTileStep Build(in MapTileKey key, Point center, bool wantPicture, ref long shown, Span<uint> pixels)
         {
             if (key.Level < 0)

@@ -186,6 +186,10 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
 
         public bool TryGet(in MapTileKey key, out Texture2D texture) => _store.TryGet(key, out texture);
 
+#if CUO_DEVTOOLS
+        internal MapDrawState State() => _store.State();
+#endif
+
         public void Dispose() => _store.Dispose();
     }
 }
