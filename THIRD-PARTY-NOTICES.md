@@ -116,5 +116,5 @@ only: [licenses/Friflo.Json.Fliox-LICENSE](licenses/Friflo.Json.Fliox-LICENSE), 
 License, version 3: [licenses/GPL-3.0-LICENSE](licenses/GPL-3.0-LICENSE).
 
 The library is used unmodified, under the LGPL-3.0, and is compiled into the executable. Its source is at
-https://github.com/friflo/Friflo.Json.Fliox, commit 6ac89217ad3e. The client's own source and build instructions are
-public, so it can be rebuilt with a changed version of the library.
+https://github.com/friflo/Friflo.Json.Fliox, commit 6ac89217ad3e. The client's own source and build instructions are at
+https://github.com/modernuo/ModernUO-Client, so it can be rebuilt with a changed version of the library.
