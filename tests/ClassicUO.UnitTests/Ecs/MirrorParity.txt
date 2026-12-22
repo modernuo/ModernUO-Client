@@ -1,11 +1,11 @@
 login: 16 steps, 60b06b99d0a352399b8b6ce5e519ae19
 walk: 859 steps, 4ab37dc6673fd968bbe670b83e541558
 containers: 84 steps, 4c1a16d02491ec55c5aa8b777acdab6c
-equipment: 92 steps, 3fc784f7a2168e658f26ec299bd17918
-death: 174 steps, 26dfdf2612aaa21a5e60a3353a3f06c8
-map change: 169 steps, a2b8e0c7de551c8dd91c4dd77fe61509
-relogin: 188 steps, 33f9510652b0655c1a7235ca91af502e
+equipment: 92 steps, 8bf5c2705b9857c9279e4c4206209d78
+death: 174 steps, f2c6c83c434a608786584f6199e424fc
+map change: 169 steps, ba6f4acabb624336af4671b9867185d6
+relogin: 188 steps, 3b68234a1705bbce207e2269ee159897
 picking up: 53 steps, 2b7e89dbdc850d35d57ee612b4031d34
-drawn state: 378 steps, 84d76c2a8b0dc829cfaf9b25657d097e
-effects and boats: 157 steps, 16390891e12d261cdd517045d663060d
-mixed traffic: 3381 steps, e42cc42f1b60d6edf971843de337f4c7
+drawn state: 378 steps, aab0fef9b0aacb870336e4d962c942f6
+effects and boats: 157 steps, 2b41847930ebed720c85d5a274f605a7
+mixed traffic: 3381 steps, 496ddcf980e7fb1f7524dce66eaf9def

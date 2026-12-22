@@ -8,6 +8,9 @@ namespace ClassicUO.UnitTests.TestSupport;
 
 internal static class AllocationAssert
 {
+    /// <summary>What a collection may add to a batch at most: the unused rest of an 8 KB allocation buffer, and that twice.</summary>
+    internal const long COLLECTION_NOISE = 2 * 8192;
+
     public delegate void Batch<T>(ref T state) where T : allows ref struct;
 
     public static void Zero(Action batch, Action setup = null, int attempts = 40, int pauseMilliseconds = 50,
@@ -88,8 +91,9 @@ internal static class AllocationAssert
         while (true)
         {
             var measured = Measure(ref state, batch, setup, operationsPerBatch, perCallSetup);
-            // A collection can only add to the count (see Measure), so a batch within the bound is good with one too.
-            if (!measured.JitNoisy && (!measured.Collected || measured.Bytes <= maximumBytes)) return measured.Bytes;
+            // A collection can only add to the count (see Measure), so a batch within the bound is good with one too; and it adds
+            // little, so a batch far over the bound allocated.
+            if (!measured.JitNoisy && (!measured.Collected || measured.Bytes <= maximumBytes || measured.Bytes - maximumBytes > COLLECTION_NOISE)) return measured.Bytes;
             if (!measured.JitNoisy) gcNoisy++;
             else if (judging) judgeJitNoisy++;
             else settleJitNoisy++;
@@ -110,9 +114,11 @@ internal static class AllocationAssert
     {
         setup?.Invoke(ref state);
         // JIT imports can allocate on the calling thread; background Tier1 compilation cannot contribute to this
-        // thread's allocation counter. A collection can: one that other threads' allocations trigger may count the unused
-        // rest of this thread's 8 KB allocation buffer as allocated (.NET 11: a loop that allocates nothing reads up to
-        // 8,176 bytes across it, and keeps them). The pause time says so; GC.CollectionCount does not move in those batches.
+        // thread's allocation counter. A collection can: with other threads allocating, a loop that allocates nothing read up to
+        // 8,176 bytes (.NET 11), and the total pause time moved in each of those batches; GC.CollectionCount did not. That these
+        // bytes are the unused rest of this thread's 8 KB allocation buffer is inferred from their number, not proven.
+        // What stays hidden: up to COLLECTION_NOISE bytes over the bound that are allocated in some batches only, and only in
+        // batches with a pause. An allocation in every batch, one without a pause and a larger one all count.
         long compiledBefore = JitInfo.GetCompiledMethodCount(currentThread: true);
         TimeSpan pausedBefore = GC.GetTotalPauseDuration();
         long total = 0;

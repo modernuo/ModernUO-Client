@@ -774,7 +774,7 @@ namespace ClassicUO.UnitTests.Ecs
 
                 foreach (Layer layer in Enum.GetValues<Layer>().Distinct().Where(l => l >= Layer.OneHanded && l <= Layer.Legs && l != Layer.Backpack))
                 {
-                    ushort graphic = lamp && layer == Layer.TwoHanded ? (seed % 4 == 1 ? LAMP : LIGHT) : (ushort)(0x1500 + ((int)layer + seed) % 16);
+                    ushort graphic = lamp && (layer == Layer.TwoHanded || layer == Layer.OneHanded && seed == 3) ? (seed % 4 == 1 ? LAMP : LIGHT) : (ushort)(0x1500 + ((int)layer + seed) % 16);
                     all.Add((worn++, graphic, layer, ((int)layer + seed) % 3 * 0x21));
                 }
 
@@ -798,6 +798,7 @@ namespace ClassicUO.UnitTests.Ecs
             Assert.True(Slots(MOB).Count > 10 && Slots(MOB).Mounted);
             Assert.True((Drawn(MOB).Flags & AnimStateFlags.MountDrawn) != 0 && Drawn(MOB).MountBody == HORSE);
             Assert.True((Drawn(MOB + 6).Flags & AnimStateFlags.Sitting) != 0, "sits on the chair");
+            Assert.Contains(Enumerable.Range(0, Slots(MOB).Count), i => Slots(MOB).Slots[i] is { ConvColor: 0x35 } slot && (slot.Bits & EquipSlotBits.Converted) != 0);
 
             // they walk, one by one step or two in a frame, and turn
             for (int step = 1; step <= 6; step++)
@@ -849,8 +850,7 @@ namespace ClassicUO.UnitTests.Ecs
             s.Do("render metadata", _ =>
             {
                 Settings.GlobalSettings.RenderMetadata = true;
-                typeof(EquipDirOrders).GetField("_count", BindingFlags.Static | BindingFlags.NonPublic).SetValue(null, (int)ushort.MaxValue);
-                ((Dictionary<ulong, int>)typeof(EquipDirOrders).GetField("_byHash", BindingFlags.Static | BindingFlags.NonPublic).GetValue(null)).Clear();
+                Session.SetDirectionOrders(ushort.MaxValue);
             });
             s.Send(MobileWith(0, MOB + 7, 0x29A, X + 7, Y + 8, Dressed(1, false, false)));
             s.Send(MobileWith(0, MOB + 6, 0x190, X + 8, Y + 8, Dressed(2, false, true)));
@@ -998,9 +998,10 @@ namespace ClassicUO.UnitTests.Ecs
                 ChairTable.Table[CHAIR] = new AnimationsLoader.SittingInfoData(CHAIR, 2, 4, 6, 0, 5, 6, false);
                 AnimFrameCount.OnOverride = true;
                 AnimFrameCount.GpuWorld = true;
+                SetDirectionOrders(0);
+                Time.Delta = 0.05f;
                 coverage.TakeCreationValues();
                 Time.Ticks = 100_000;
-                Time.Delta = 0.05f;
                 ClassicUO.Game.GameObjects.Mobile.FrameDelayOverride = 16;
 
                 var definitions = new[] { new ReplayPacketDefinition(ReplayPacketDirection.Server, 0x1B, _lengths.GetPacketLength(0x1B)) };
@@ -1025,8 +1026,19 @@ namespace ClassicUO.UnitTests.Ecs
                 }
             }
 
+            /// <summary>The shared table of drawing orders without an entry, and how many it says it has: every scene starts with 0, so
+            /// that its hash does not depend on the scenes before it.</summary>
+            public static void SetDirectionOrders(int count)
+            {
+                typeof(EquipDirOrders).GetField("_count", BindingFlags.Static | BindingFlags.NonPublic).SetValue(null, count);
+                ((Dictionary<ulong, int>)typeof(EquipDirOrders).GetField("_byHash", BindingFlags.Static | BindingFlags.NonPublic).GetValue(null)).Clear();
+            }
+
             private static void SetAnimations(AnimationsLoader loader)
             {
+                // a human's piece of clothing that is drawn with another body and in the conversion's own color
+                var conversions = (Dictionary<ushort, Dictionary<ushort, EquipConvData>>)loader.EquipConversions;
+                conversions[0x190] = new Dictionary<ushort, EquipConvData> { [501] = new EquipConvData(502, 502, 0x35) };
                 var bodies = new AnimBodyEntry[0x1000];
                 var directions = new List<AnimDirEntry>();
                 int frames = 0;
@@ -1075,13 +1087,20 @@ namespace ClassicUO.UnitTests.Ecs
                 }
             }
 
-            // what the renderer does to the records of the mobiles in view: the fade-in, then the sampling and selection
+            // what the renderer does to the records of the mobiles in view (here: of all): the fade-in, then the sampling and
+            // selection, then the mirror bit
             private static void Draw(World world)
             {
                 foreach (Mobile mobile in world.Mobiles.Values)
                 {
                     mobile.AlphaHue = (byte)Math.Min(0xFF, mobile.AlphaHue + 60);
                     world.Ecs.Animation.Update(world, mobile);
+
+                    // both renderers keep the mirror bit in the object, and the next sample starts from it
+                    if (world.Ecs.Mirror.TryGetEntity(mobile.Serial, out Record drawn))
+                    {
+                        mobile.ViewFlipped = (Records.GetCold<AnimationState>(drawn).Flags & AnimStateFlags.Mirror) != 0;
+                    }
                 }
             }
 
@@ -1356,6 +1375,7 @@ namespace ClassicUO.UnitTests.Ecs
                 finally
                 {
                     ChairTable.Table.Remove(CHAIR);
+                    SetDirectionOrders(0);
                     StepDrain.OverrideForTests = StepDrain.SlowOverrideForTests = null;
                     AnimFrameCount.OnOverride = null;
                     AnimFrameCount.GpuWorld = false;
@@ -1369,8 +1389,13 @@ namespace ClassicUO.UnitTests.Ecs
             }
         }
 
-        /// <summary>Whether the scenes reach every tag and every field of every component: a field counts when some record had a
-        /// value in it that no record has at creation, so a store that lost or mixed it up changes the hash.</summary>
+        /// <summary>
+        /// Whether the scenes reach every tag and every field of every component, down to the fields of nested structs and the
+        /// elements of inline arrays (one element is enough). A field counts when some record had a value in it that no record has
+        /// at creation. A field whose creation value depends on the clock or on a random draw counts only when it changed in a
+        /// record that is still the same one. So a store that lost the value changes the hash; a store that mixed up two records
+        /// with equal values does not.
+        /// </summary>
         private sealed class Coverage
         {
             // fields no scene reaches, each with its reason
@@ -1380,41 +1405,90 @@ namespace ClassicUO.UnitTests.Ecs
                 ["MobileInputs.WalkingDelay"] = "one of two constants, and both are 150",
             };
 
-            private delegate bool Same(object a, object b);
+            // set by the scenes, but the codec leaves it out, so the hash says nothing about it
+            private static readonly Dictionary<string, string> NotHashed = new Dictionary<string, string>
+            {
+                ["ActiveItemEntry.Handle"] = "an index into the World's table of objects, which differs from run to run",
+            };
 
-            private readonly List<(DataKind Kind, FieldInfo Field, Same Same)> _fields = new List<(DataKind, FieldInfo, Same)>();
+            private sealed record Leaf(DataKind Kind, string Name, FieldInfo[] Path);
+
+            private readonly List<Leaf> _fields = new List<Leaf>();
             private readonly HashSet<string> _tags = new HashSet<string>(TagKind.All.Select(t => t.Type.Name));
-            private Dictionary<Type, List<object>> _creation;
+            private readonly Dictionary<(Record, string), object> _first = new Dictionary<(Record, string), object>();
+            private Dictionary<string, HashSet<object>> _creation;
+            private HashSet<string> _drawn;
 
             public Coverage()
             {
                 foreach (DataKind kind in DataKind.All)
                 {
-                    foreach (FieldInfo field in kind.Type.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
+                    AddLeaves(kind, kind.Type, kind.Type.Name, Array.Empty<FieldInfo>());
+                }
+
+                Assert.True(NotHashed.Keys.All(n => _fields.RemoveAll(f => f.Name == n) == 1));
+            }
+
+            private void AddLeaves(DataKind kind, Type type, string name, FieldInfo[] path)
+            {
+                foreach (FieldInfo field in type.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
+                {
+                    bool element = InlineLength(type) > 0;
+                    string fieldName = element ? name + "[]" : name + "." + field.Name;
+                    FieldInfo[] fieldPath = path.Append(field).ToArray();
+                    Type of = field.FieldType;
+
+                    if (of.IsValueType && !of.IsPrimitive && !of.IsEnum && of != typeof(Record))
                     {
-                        Same same = field.FieldType.IsValueType
-                            ? typeof(Coverage).GetMethod(nameof(SameValue), BindingFlags.Static | BindingFlags.NonPublic).MakeGenericMethod(field.FieldType).CreateDelegate<Same>()
-                            : Equals;
-                        _fields.Add((kind, field, same));
+                        AddLeaves(kind, of, fieldName, fieldPath);
+                    }
+                    else
+                    {
+                        _fields.Add(new Leaf(kind, fieldName, fieldPath));
                     }
                 }
             }
 
-            // inline arrays have no Equals: their bytes
-            private static bool SameValue<T>(object a, object b) where T : struct
+            private static int InlineLength(Type type) => type.GetCustomAttribute<System.Runtime.CompilerServices.InlineArrayAttribute>()?.Length ?? 0;
+
+            private static object[] Elements<TArray, TElement>(object array) where TArray : struct
             {
-                if (System.Runtime.CompilerServices.RuntimeHelpers.IsReferenceOrContainsReferences<T>())
+                var copy = (TArray)array;
+                var elements = new object[InlineLength(typeof(TArray))];
+
+                for (int i = 0; i < elements.Length; i++)
                 {
-                    return Equals(a, b);
+                    elements[i] = System.Runtime.CompilerServices.Unsafe.Add(ref System.Runtime.CompilerServices.Unsafe.As<TArray, TElement>(ref copy), i);
                 }
 
-                T x = (T)a, y = (T)b;
-
-                return MemoryMarshal.CreateReadOnlySpan(ref System.Runtime.CompilerServices.Unsafe.As<T, byte>(ref x), System.Runtime.CompilerServices.Unsafe.SizeOf<T>())
-                    .SequenceEqual(MemoryMarshal.CreateReadOnlySpan(ref System.Runtime.CompilerServices.Unsafe.As<T, byte>(ref y), System.Runtime.CompilerServices.Unsafe.SizeOf<T>()));
+                return elements;
             }
 
-            /// <summary>Per component: what a mobile and an item without any packet have; all zeros when neither has it.</summary>
+            // the field's values in a component: one, or one per element of the arrays on the way to it
+            private static IEnumerable<object> Values(object holder, FieldInfo[] path)
+            {
+                IEnumerable<object> values = new[] { holder };
+
+                foreach (FieldInfo field in path)
+                {
+                    Type type = field.DeclaringType;
+
+                    if (InlineLength(type) > 0)
+                    {
+                        var elements = typeof(Coverage).GetMethod(nameof(Elements), BindingFlags.Static | BindingFlags.NonPublic).MakeGenericMethod(type, field.FieldType).CreateDelegate<Func<object, object[]>>();
+                        values = values.SelectMany(elements);
+                    }
+                    else
+                    {
+                        values = values.Select(field.GetValue);
+                    }
+                }
+
+                return values;
+            }
+
+            /// <summary>What a mobile, the player and an item have without any packet, and the timer of a new corpse, at two times; 0 or null where none of them has
+            /// the component. The fields that differ between the two times are the drawn ones.</summary>
             public void TakeCreationValues()
             {
                 if (_creation != null)
@@ -1422,30 +1496,62 @@ namespace ClassicUO.UnitTests.Ecs
                     return;
                 }
 
-                var world = new World();
-                Mobile mobile = world.GetOrCreateMobile(0x7000);
-                world.Ecs.Sync(mobile);
-                Item item = world.GetOrCreateItem(0x4000_7000);
-                world.Ecs.Sync(item);
-                Assert.True(world.Ecs.Mirror.TryGetEntity(mobile.Serial, out Record m) & world.Ecs.Mirror.TryGetEntity(item.Serial, out Record i));
-                _creation = DataKind.All.ToDictionary(k => k.Type, k => new[] { k.SeamValue(m), k.SeamValue(i) }.Where(v => v != null).DefaultIfEmpty(Activator.CreateInstance(k.Type)).ToList());
+                _creation = _fields.ToDictionary(f => f.Name, _ => new HashSet<object>());
+                _drawn = new HashSet<string>();
+
+                foreach (uint now in new uint[] { 1_000_000, 100_000 })
+                {
+                    Time.Ticks = now;
+                    var world = new World();
+                    Mobile mobile = world.GetOrCreateMobile(0x7000);
+                    world.Ecs.Sync(mobile);
+                    // (its timer starts at the clock, where that of another mobile starts at 0)
+                    world.CreatePlayer(0x7001, Array.Empty<SkillEntry>());
+                    Item item = world.GetOrCreateItem(0x4000_7000);
+                    world.Ecs.Sync(item);
+                    world.Ecs.ItemAnimTimerEnabled = true;
+                    Item corpse = world.Writer.UpsertWorldItem(0x4000_7001, 0x2006, 0, 0x190, X, Y, 0, Direction.North, 0, ClassicUO.Game.Data.Flags.None, 0, out _, out _);
+                    Record[] records = new GameEntity[] { mobile, item, world.Player, corpse }.Select(o => world.Ecs.Mirror.TryGetEntity(o.Serial, out Record r) ? r : default).ToArray();
+                    Assert.DoesNotContain(records, r => Records.IsNull(r));
+                    Assert.True(Records.Has<AnimationTimer>(records[3]), "a corpse has a timer");
+
+                    foreach (Leaf field in _fields)
+                    {
+                        // of the corpse only the timer: its other values came with a packet
+                        IEnumerable<Record> from = field.Kind.Type == typeof(AnimationTimer) ? records : records.Take(3);
+                        object[] values = from.Select(field.Kind.SeamValue).Where(v => v != null).DefaultIfEmpty(Activator.CreateInstance(field.Kind.Type)).SelectMany(v => Values(v, field.Path)).ToArray();
+
+                        if (_creation[field.Name].Count != 0 && !_creation[field.Name].SetEquals(values))
+                        {
+                            _drawn.Add(field.Name);
+                        }
+
+                        _creation[field.Name].UnionWith(values);
+                    }
+                }
+
+                Assert.Superset(new HashSet<string> { "AnimationTimer.AnimDue", "AnimationTimer.IdleDue" }, _drawn);
             }
 
             public void See(Record record)
             {
-                foreach (IGrouping<DataKind, (DataKind Kind, FieldInfo Field, Same Same)> component in _fields.GroupBy(f => f.Kind).ToArray())
+                foreach (IGrouping<DataKind, Leaf> component in _fields.GroupBy(f => f.Kind).ToArray())
                 {
                     if (component.Key.SeamValue(record) is { } value)
                     {
-                        List<object> creation = _creation[component.Key.Type];
-
-                        foreach ((DataKind kind, FieldInfo field, Same same) in component)
+                        foreach (Leaf field in component)
                         {
-                            object now = field.GetValue(value);
+                            object[] now = Values(value, field.Path).ToArray();
+                            bool reached = now.Any(v => !_creation[field.Name].Contains(v));
 
-                            if (creation.All(c => !same(now, field.GetValue(c))))
+                            if (_drawn.Contains(field.Name))
                             {
-                                _fields.RemoveAll(f => f.Field == field);
+                                reached = _first.TryGetValue((record, field.Name), out object first) ? !now[0].Equals(first) : !_first.TryAdd((record, field.Name), now[0]);
+                            }
+
+                            if (reached)
+                            {
+                                _fields.Remove(field);
                             }
                         }
                     }
@@ -1457,14 +1563,9 @@ namespace ClassicUO.UnitTests.Ecs
             public void Check()
             {
                 Assert.True(_tags.Count == 0, "no scene has a record with " + string.Join(", ", _tags));
-                string[] missing = _fields.Select(f => $"{f.Kind.Type.Name}.{f.Field.Name}").ToArray();
+                string[] missing = _fields.Select(f => f.Name).ToArray();
                 Assert.True(missing.ToHashSet().SetEquals(NotReached.Keys),
                     "only creation values in: " + string.Join(", ", missing.Except(NotReached.Keys)) + "; reached, so take off the list: " + string.Join(", ", NotReached.Keys.Except(missing)));
-
-                foreach (DataKind kind in DataKind.All)
-                {
-                    Assert.True(_fields.Count(f => f.Kind == kind) < kind.Type.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic).Length, "nothing in " + kind.Type.Name);
-                }
             }
         }
     }

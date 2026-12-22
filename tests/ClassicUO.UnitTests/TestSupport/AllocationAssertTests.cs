@@ -251,6 +251,24 @@ public class AllocationAssertTests
     }
 
     [Fact]
+    public void ALargeAllocationCountsAlsoWhenACollectionAccompaniesIt()
+    {
+        int batches = 0;
+        object escaped = null;
+        var error = Assert.ThrowsAny<XunitException>(() => AllocationAssert.Zero(() =>
+        {
+            if (++batches % 3 == 0)
+            {
+                escaped = new byte[AllocationAssert.COLLECTION_NOISE + 1];
+                GC.Collect(0);
+            }
+        }, pauseMilliseconds: 0));
+        Assert.Contains("exceeded=2/6", error.Message);
+        Assert.Contains("GC-noisy: 0", error.Message);
+        GC.KeepAlive(escaped);
+    }
+
+    [Fact]
     public void AnAllocationInEveryBatchFailsAlsoWithACollectionInEachOne()
     {
         object escaped = null;
