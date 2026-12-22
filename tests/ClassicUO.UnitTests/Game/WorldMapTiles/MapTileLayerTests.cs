@@ -180,6 +180,54 @@ namespace ClassicUO.UnitTests.Game.WorldMapTiles
             rig.Layers.Over.ToArray().Concat(rig.Layers.Under.ToArray()).Count(k => rig.Has(k)).Should().Be(before + 2, "both uploads of the frame");
         }
 
+        // Two coarse tiles on screen, none of the view's: one worker fills in the coarse ones, the other builds the view's from
+        // the centre, and only then joins it.
+        [Fact]
+        public void One_Worker_At_Most_On_Coarse_Tiles_While_Tiles_On_Screen_Are_Missing()
+        {
+            using var rig = new Layer();
+            var started = new List<MapTileKey>();
+            rig.Store.Tiles.During = key =>
+            {
+                started.Add(key);
+
+                if (started.Count == 1)
+                {
+                    rig.Store.RunWorkers(); // the second worker, while the first is in its tile
+                }
+
+                rig.Update(); // makes room for the next picture
+            };
+            rig.Layers.Choose(new Point(4000, 1629), Area(Small), 1f, false, out _);
+            rig.Store.RunWorkers();
+
+            MapTileKey[] coarse = rig.Layers.Under.ToArray(), view = rig.Layers.Over.ToArray();
+            coarse.Should().HaveCount(2);
+            view.Length.Should().BeGreaterThan(3);
+            started.Take(2 + view.Length).Should().Equal(view.Prepend(coarse[0]).Append(coarse[1]));
+        }
+
+        [Fact]
+        public void Both_Workers_Build_Coarse_Tiles_When_The_View_Is_Coarse()
+        {
+            using var rig = new Layer();
+            var started = new List<MapTileKey>();
+            rig.Store.Tiles.During = key =>
+            {
+                started.Add(key);
+
+                if (started.Count == 1)
+                {
+                    rig.Store.RunWorkers();
+                    started.Should().HaveCount(2, "the second worker does not wait for the first");
+                }
+            };
+            rig.Layers.Choose(new Point(4000, 1629), Area(Small), 0.125f, false, out _);
+            rig.Store.RunWorkers();
+
+            started.Should().Equal(rig.Layers.Over.ToArray()).And.HaveCount(2);
+        }
+
         [Fact]
         public void Uploads_Once_Per_Draw_And_Keeps_The_Loop_Awake_Only_For_That()
         {

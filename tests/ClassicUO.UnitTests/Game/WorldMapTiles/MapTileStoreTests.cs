@@ -562,6 +562,8 @@ namespace ClassicUO.UnitTests.Game.WorldMapTiles
                 }
             }
 
+            public void Expect(ReadOnlySpan<MapTileKey> onScreen) => UsedAfterClose |= Closed;
+
             public void Dispose()
             {
                 UsedAfterClose |= Closed || Volatile.Read(ref _inside) != 0;

@@ -110,6 +110,54 @@ namespace ClassicUO.UnitTests.Game.WorldMapTiles
             rig.Tiles.Build(key, center, true, ref shown, pixels).Should().Be(MapTileStep.None, "that picture is still right");
         }
 
+        // Both workers start at the centre of the view. The coarse tile takes the averages the 1:1 tiles leave behind.
+        [Fact]
+        public void Coarse_Tile_Leaves_The_Regions_Of_Tiles_On_Screen_To_Them()
+        {
+            var map = new FakeRegions(1536, 512);
+            using var rig = new Rig(map);
+            var coarse = new MapTileKey(0, 3, 0, 0, false);
+            MapTileKey left = new(0, 0, 0, 0, false), middle = left with { X = 1 };
+            var pixels = new uint[Side * Side];
+            long shown = 0;
+            rig.Tiles.Expect(new[] { left, middle });
+
+            // only region 2 is left for it
+            rig.Tiles.Build(coarse, default, true, ref shown, pixels).Should().Be(MapTileStep.Picture);
+            pixels[32 * Side + 160].Should().NotBe(0u);
+            pixels[32 * Side + 32].Should().Be(0u);
+            int reads = map.Reads;
+            rig.Tiles.Build(coarse, default, true, ref shown, pixels).Should().Be(MapTileStep.Later);
+            map.Reads.Should().Be(reads);
+
+            rig.Finish(left);
+            rig.Tiles.Build(coarse, default, true, ref shown, pixels).Should().Be(MapTileStep.Picture, "what it got from the 1:1 tile");
+            rig.Finish(middle);
+            reads = map.Reads;
+            rig.Tiles.Build(coarse, default, true, ref shown, pixels).Should().Be(MapTileStep.Finished);
+            map.Reads.Should().Be(reads);
+
+            // off screen again: nobody else will build it
+            using var second = new Rig(map);
+            shown = 0;
+            second.Tiles.Expect(new[] { left, middle });
+            second.Tiles.Expect(default);
+            second.Finish(coarse);
+        }
+
+        [Fact]
+        public void Regions_Composed_For_A_Coarse_Tile_Serve_Half_Size_Tiles_On_Screen()
+        {
+            var map = new FakeRegions(1024, 1024);
+            using var rig = new Rig(map);
+            var half = new MapTileKey(0, 1, 0, 0, false);
+            rig.Tiles.Expect(new[] { half });
+            rig.Finish(new MapTileKey(0, 3, 0, 0, false));
+            int reads = map.Reads;
+            rig.Finish(half);
+            map.Reads.Should().Be(reads);
+        }
+
         // The coarsest tiles lie underneath: a tile with holes would cover them, black in RGB565.
         [Theory, InlineData(1), InlineData(2)]
         public void Unfinished_Tile_Never_Has_Holes(int level)
@@ -224,6 +272,40 @@ namespace ClassicUO.UnitTests.Game.WorldMapTiles
             }
 
             map.Out.Should().Be(0);
+        }
+
+        // The real store, builder and thread pool: tiles that wait for each other's regions must all come in the end.
+        [Fact]
+        public void Every_Wanted_Tile_Comes_Whatever_The_Workers_Wait_For()
+        {
+            var size = new Point(1536, 1024);
+            var map = new FakeRegions(size.X, size.Y);
+            var radar = new ushort[0x8000];
+            var builder = new MapTileBuilder(map, new MapPalette(radar, static h => h, new ushort[0x4000], new ushort[0x4000]));
+            using var layer = new MapTileLayer(new MapTileStore(builder, new MapTileStoreTests.FakeTextures(true), static () => { }));
+            int draw = 0;
+
+            for (int round = 0; round < 12; round++)
+            {
+                layer.Show(0, size, round % 2 == 0);
+                float zoom = round % 3 == 0 ? 0.5f : round % 3 == 1 ? 1f : 0.25f;
+                var center = new Point(300 + round * 80, 500);
+                bool all = System.Threading.SpinWait.SpinUntil(() =>
+                {
+                    layer.Choose(center, new Rectangle(4, 4, 592, 592), zoom, false, out _);
+                    layer.Update(layer.Gargoyle, ++draw, false);
+                    bool there = layer.TryGet(new MapTileKey(0, 3, 0, 0, layer.Gargoyle), out _);
+
+                    foreach (MapTileKey key in layer.Over)
+                    {
+                        there &= layer.TryGet(key, out _);
+                    }
+
+                    return there;
+                }, 20000);
+
+                all.Should().BeTrue($"round {round}");
+            }
         }
 
         private static int Different(uint[] tile, Func<int, int, uint> expected)
@@ -541,9 +623,16 @@ namespace ClassicUO.UnitTests.Game.WorldMapTiles
 
             for (int i = 0; i < 1000; i++)
             {
-                if (tiles.Build(key, default, wantPicture, ref shown, pixels) == MapTileStep.Finished)
+                MapTileStep step = tiles.Build(key, default, wantPicture, ref shown, pixels);
+
+                if (step == MapTileStep.Finished)
                 {
                     return pixels;
+                }
+
+                if (step == MapTileStep.Later)
+                {
+                    System.Threading.Thread.Sleep(5); // the other worker has it
                 }
             }
 
