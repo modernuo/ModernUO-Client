@@ -472,7 +472,7 @@ namespace ClassicUO.UnitTests.Game.WorldMapTiles
                     {
                         for (int k = 0; k < keys.Length; k++)
                         {
-                            keys[k] = new MapTileKey(opened[^1].Facet, (sbyte)(random.Next(3) switch { 0 => 0, 1 => 1, _ => 3 }), (short)random.Next(12), 0, opened[^1].Gargoyle);
+                            keys[k] = new MapTileKey(opened[^1].Facet, (sbyte)(random.Next(4) switch { 0 => 0, 1 => 1, 2 => 3, _ => random.Next(-3, 0) }), (short)random.Next(12), 0, opened[^1].Gargoyle);
                         }
 
                         store.Request(keys, default, random.Next(7), random.Next(1, 9));

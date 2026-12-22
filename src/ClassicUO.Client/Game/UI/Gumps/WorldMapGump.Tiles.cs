@@ -28,16 +28,46 @@ namespace ClassicUO.Game.UI.Gumps
             "0" => false,
             _ => null
         };
+
+        // of world_map_ground_textures (CUO_WORLD_MAP_GROUND_TEXTURES=1|0)
+        private static readonly bool? _groundEnv = Environment.GetEnvironmentVariable("CUO_WORLD_MAP_GROUND_TEXTURES") switch
+        {
+            "1" => true,
+            "0" => false,
+            _ => null
+        };
 #else
-        private static readonly bool? _tilesEnv = null;
+        private static readonly bool? _tilesEnv = null, _groundEnv = null;
 #endif
 
         internal static bool TilesEnabled => _tilesEnv ?? Settings.GlobalSettings.WorldMapTiles;
+
+        private static bool GroundTexturesEnabled => _groundEnv ?? Settings.GlobalSettings.WorldMapGroundTextures;
 
         /// <summary>A built tile waits for its upload. <see cref="NoteLoopDue(World)"/> then keeps the wait short, for the
         /// loops that do not present on change: they do not read the change the tile noted. Not after this draw's upload: the
         /// next one needs a draw, and a minimised window has none.</summary>
         private bool TileReady => _tiles != null && _tiles.Waiting(AssetWake.Draws, GpuSuspend.Active);
+
+        // the averaged land textures, for the process: made as tiles need them, by whichever map
+        private static MapGround _ground;
+        private static UOFileManager _groundFiles;
+
+        private static MapGround GroundOf(UOFileManager files)
+        {
+            if (!GroundTexturesEnabled)
+            {
+                return null;
+            }
+
+            if (_groundFiles != files)
+            {
+                _ground = MapGround.Of(files, new GroundThumbnails(new PackGroundTextures(files)));
+                _groundFiles = files;
+            }
+
+            return _ground;
+        }
 
         private void ShowTiles(int index)
         {
@@ -47,15 +77,21 @@ namespace ClassicUO.Game.UI.Gumps
             // an image load of the old path may still run (the switch was changed since the map opened)
             _mapImages.Request();
 
-            _tiles ??= new MapTileLayer
-            (
-                new MapTileStore
+            if (_tiles == null)
+            {
+                MapGround ground = GroundOf(files);
+
+                _tiles = new MapTileLayer
                 (
-                    new MapTileBuilder(regions, MapTileBuilder.PaletteOf(files)),
-                    new MapTileTextures(Client.Game.GraphicsDevice),
-                    AssetWake.SignalChange
-                )
-            );
+                    new MapTileStore
+                    (
+                        new MapTileBuilder(regions, MapTileBuilder.PaletteOf(files), ground: ground),
+                        new MapTileTextures(Client.Game.GraphicsDevice),
+                        AssetWake.SignalChange
+                    ),
+                    ground != null
+                );
+            }
 
             _tiles.Show(index, regions.FacetSize(index), GameObject.PlayerIsGargoyle(World));
             AssetWake.NoteChange(); // the next draw asks for the tiles
@@ -92,6 +128,7 @@ namespace ClassicUO.Game.UI.Gumps
             }
 
             DrawTiles(batcher, view, _tiles.Under, hue, layerDepth);
+            DrawTiles(batcher, view, _tiles.Between, hue, layerDepth);
             DrawTiles(batcher, view, _tiles.Over, hue, layerDepth);
         }
 

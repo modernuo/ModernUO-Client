@@ -18,17 +18,26 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
         private const int LargeArea = 2560 * 1440;
 
         private readonly MapTileStore _store;
+        private readonly bool _groundTextures;
         private int _facet;
         private Point _facetSize;
         private MapTileKey[] _keys = Array.Empty<MapTileKey>();
         private MapTileKey[] _around = Array.Empty<MapTileKey>();
+        private MapTileKey[] _between = Array.Empty<MapTileKey>();
         private int _under, _over, _count;
+        private int _betweenCount, _overAt;
+        private bool _betweenFits;
         private MapView _view, _shape;
         private bool _chosen;
         private int _mostNeeded;
         private int _lastUploadDraw = -1;
 
-        public MapTileLayer(MapTileStore store) => _store = store;
+        /// <param name="groundTextures">The store's builder makes the detail levels.</param>
+        public MapTileLayer(MapTileStore store, bool groundTextures = false)
+        {
+            _store = store;
+            _groundTextures = groundTextures;
+        }
 
         /// <summary>The race the tiles are built for.</summary>
         public bool Gargoyle { get; private set; }
@@ -37,7 +46,11 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
         /// yet. Empty when the view itself is at that level.</summary>
         public ReadOnlySpan<MapTileKey> Under => _keys.AsSpan(0, _under);
 
-        public ReadOnlySpan<MapTileKey> Over => _keys.AsSpan(_under, _over);
+        /// <summary>Under a detail level, the 1:1 tiles on screen, drawn second: enlarged, they show until the detail tiles
+        /// are there.</summary>
+        public ReadOnlySpan<MapTileKey> Between => _between.AsSpan(0, _betweenCount);
+
+        public ReadOnlySpan<MapTileKey> Over => _keys.AsSpan(_overAt, _over);
 
         /// <summary>Changes with the picture the tiles give of one view.</summary>
         public int DrawnState => HashCode.Combine(_facet, Gargoyle, _store.Writes);
@@ -48,7 +61,7 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
             _facet = facet;
             _facetSize = facetSize;
             Gargoyle = gargoyle;
-            _under = _over = _count = 0;
+            _under = _over = _count = _betweenCount = _overAt = 0;
             _chosen = false;
             _store.Reset(facet, gargoyle);
         }
@@ -78,9 +91,9 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
         public bool Waiting(int draw, bool suspended) => _lastUploadDraw != draw && !suspended && _store.HasReady;
 
         /// <summary>Asks for the tiles of a view and fills <see cref="Under"/> and <see cref="Over"/>. False when the pack
-        /// has no such facet. In this order: the coarsest tiles on screen, the tiles of the view's level on screen, the
-        /// facet's other coarsest tiles (they stay loaded, so ground never comes in black), and one ring of tiles around the
-        /// screen.</summary>
+        /// has no such facet. In this order: the coarsest tiles on screen, under a detail level the few 1:1 tiles on screen
+        /// (if there is room for them), the tiles of the view's level on screen, the facet's other coarsest tiles (they stay
+        /// loaded, so ground never comes in black), and one ring of tiles around the screen.</summary>
         public bool Choose(Point center, in Rectangle area, float zoom, bool rotated, out MapView view)
         {
             view = new MapView(_facet, Gargoyle, _facetSize, center, area, zoom, rotated);
@@ -98,18 +111,31 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
             _view = view;
             _chosen = true;
 
-            int level = _store.FitLevel(view, MapTileView.LevelFor(zoom, false));
+            int level = _store.FitLevel(view, MapTileView.LevelFor(zoom, _groundTextures));
             int around = MapTileView.Count(view, level, 1);
             int coarse = _store.CoarseCount(view);
             _over = MapTileView.Count(view, level);
             _under = level == CoarsestLevel ? 0 : MapTileView.Count(view, CoarsestLevel);
+            NoteShape(view);
+            _betweenCount = level < 0 ? MapTileView.Count(view, 0) : 0;
+            _betweenFits &= _betweenCount + _over + coarse <= Room(view);
 
-            Grow(ref _keys, _under + _over + coarse + around);
+            Grow(ref _keys, _under + _betweenCount + _over + coarse + around);
+            Grow(ref _between, _betweenCount);
             Grow(ref _around, around);
 
             MapTileView.Collect(view, CoarsestLevel, _keys.AsSpan(0, _under));
-            MapTileView.Collect(view, level, _keys.AsSpan(_under, _over));
-            _count = _under + _over;
+            MapTileView.Collect(view, 0, _between.AsSpan(0, _betweenCount));
+            _overAt = _under;
+
+            if (_betweenFits)
+            {
+                Between.CopyTo(_keys.AsSpan(_under));
+                _overAt += _betweenCount;
+            }
+
+            MapTileView.Collect(view, level, _keys.AsSpan(_overAt, _over));
+            _count = _overAt + _over;
             int onScreen = _count;
 
             if (coarse > (level == CoarsestLevel ? _over : _under))
@@ -135,21 +161,30 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
         /// zoom, turn, size or facet changes: a pan makes no textures only to release them again.</summary>
         private int Limit(in MapView view, int loaded)
         {
+            _mostNeeded = Math.Max(_mostNeeded, _count);
+
+            return Math.Max(loaded, Math.Min(Room(view), _mostNeeded + Math.Max(4, _mostNeeded / 4)));
+        }
+
+        /// <summary>What is remembered while panning starts over with another zoom, turn, size or facet.</summary>
+        private void NoteShape(in MapView view)
+        {
             MapView shape = view with { Center = default, Area = new Rectangle(0, 0, view.Area.Width, view.Area.Height) };
 
             if (shape != _shape)
             {
                 _shape = shape;
                 _mostNeeded = 0;
+                _betweenFits = true;
             }
+        }
 
-            _mostNeeded = Math.Max(_mostNeeded, _count);
-
-            int cap = _store.CapTiles;
+        /// <summary>The share of the cap that the map's size on screen gives, in tiles.</summary>
+        private int Room(in MapView view)
+        {
             double share = Math.Clamp((view.Area.Width * (double) view.Area.Height - SmallArea) / (LargeArea - SmallArea), 0, 1);
-            int room = (int) (cap * (0.5 + 0.5 * share));
 
-            return Math.Max(loaded, Math.Min(room, _mostNeeded + Math.Max(4, _mostNeeded / 4)));
+            return (int) (_store.CapTiles * (0.5 + 0.5 * share));
         }
 
         private void AddOtherCoarse()

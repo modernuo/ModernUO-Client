@@ -92,6 +92,7 @@ internal static class ReplaySettingClassifications
             ["render_group_metadata"] = new(nameof(Settings.RenderGroupMetadata), true, "Game/Map/RenderGroupMap.cs:12: Enables placement group binding and map block lifecycle reads."),
             ["worldmap_idle_loop"] = new(nameof(Settings.WorldMapIdleLoop), true, "Game/UI/Gumps/WorldMapGump.cs:381: Changes map update deadlines/entity pruning cadence."),
             ["world_map_tiles"] = new(nameof(Settings.WorldMapTiles), false, "Game/UI/Gumps/WorldMapGump.Tiles.cs: Draws the world map gump's picture from tiles instead of one texture; reads map regions, no world state."),
+            ["world_map_ground_textures"] = new(nameof(Settings.WorldMapGroundTextures), false, "Game/UI/Gumps/WorldMapTiles/GroundDetail.cs: Land textures in the zoomed-in world map tiles; reads the pack, no world state."),
             ["event_loop_linux"] = new(nameof(Settings.EventLoopLinux), true, "GameController.cs:150: Selects Linux update wake scheduling and input/time cadence."),
             ["event_loop_macos"] = new(nameof(Settings.EventLoopMacOS), true, "GameController.cs:133: Selects macOS update wake scheduling and input/time cadence."),
             ["art_container_prefetch"] = new(nameof(Settings.ArtContainerPrefetch), true, "Game/Map/ContentsArt.cs:62: Changes container asset request traversal and readiness before control construction."),

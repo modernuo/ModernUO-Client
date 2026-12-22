@@ -425,6 +425,12 @@ namespace ClassicUO.Configuration
         // Default off.
         [JsonPropertyName("world_map_tiles")] public bool WorldMapTiles { get; set; }
 
+        // world_map_ground_textures: with world_map_tiles, a zoom of 2 or more shows the land's own textures, 2 to 8 pixels a
+        // cell (GroundDetail), instead of enlarged cells of one colour; statics keep their one colour. Averaged textures stay
+        // in memory: 336 bytes for each land texture seen, about 1 MB for all of them. Read when the map opens;
+        // CUO_WORLD_MAP_GROUND_TEXTURES=1|0 overrides it in developer builds. Default on.
+        [JsonPropertyName("world_map_ground_textures")] public bool WorldMapGroundTextures { get; set; } = true;
+
         // loop-linux: the event loop on Linux, waiting in epoll (LinuxEpollLoopWaiter: socket, wake eventfd, timerfd deadline,
         // X11/Wayland display fd, SDL event watch) instead of the legacy loop's Sleep(1) and spin. Read once at startup; the
         // log names the waiter ("main loop: Event (epoll-x11)"). Off: Linux runs the legacy loop. No effect on other OSes.

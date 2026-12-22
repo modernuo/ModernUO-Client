@@ -4,7 +4,8 @@
 // from the pack, not from the PNG cache) and compares every 1:1 tile with it as the tile is built, before the rounding to 16
 // bits. The one intended difference is counted apart (nodraw): on land that is never drawn a drawable static wins whatever its
 // height, which can also change the shade of the cell north-east of it. Other differences are logged and counted as
-// mismatches. The first tile of a facet waits for the old image (a second or more; about 150 MB while the checker runs). A summary with the
+// mismatches. Detail tiles (world_map_ground_textures) are not compared: the old image has nothing like them; the 1:1 tiles
+// under them are. The first tile of a facet waits for the old image (a second or more; about 150 MB while the checker runs). A summary with the
 // switch state goes out at most every 5 s, when there is something new.
 using System;
 using System.Diagnostics;

@@ -46,16 +46,19 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
         private readonly IMapRegions _regions;
         private readonly MapPalette _palette;
         private readonly ArrayPool<uint> _pool;
+        private readonly MapGround _ground;
 
         /// <param name="pool">Buffers that cross threads; null: the client's pool.</param>
-        public MapTileBuilder(IMapRegions regions, in MapPalette palette, ArrayPool<uint> pool = null)
+        /// <param name="ground">What the detail levels need; null: they are not built.</param>
+        public MapTileBuilder(IMapRegions regions, in MapPalette palette, ArrayPool<uint> pool = null, MapGround ground = null)
         {
             _regions = regions;
             _palette = palette;
+            _ground = ground;
             _pool = pool ?? SharedFamilyPool<uint>.Instance;
         }
 
-        public IMapFacetTiles Open(int facet, bool gargoyle) => new MapFacetTiles(_regions, _palette, _pool, facet, gargoyle);
+        public IMapFacetTiles Open(int facet, bool gargoyle) => new MapFacetTiles(_regions, _palette, _pool, _ground, facet, gargoyle);
 
         /// <summary>The colours and draw flags of the loaded pack.</summary>
         public static MapPalette PaletteOf(UOFileManager files)
@@ -82,9 +85,9 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
     /// Two workers may be in <see cref="Build"/> at once: the kept averages and heights are read and written under
     /// <c>_sync</c>, regions are composed outside it. A coarser tile passes over regions that the other worker composes and
     /// those that 1:1 tiles on screen are going to (their averages are kept too), and says <see cref="MapTileStep.Later"/>
-    /// when only such ones are left, so its worker can take another tile.
+    /// when only such ones are left, so its worker can take another tile. Detail tiles are in MapFacetTiles.Detail.cs.
     /// </summary>
-    internal sealed class MapFacetTiles : IMapFacetTiles
+    internal sealed partial class MapFacetTiles : IMapFacetTiles
     {
         private const int Cells = PackConst.RegionBlocks * 8;
         private const int BlockSize = 8;
@@ -124,11 +127,12 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
         // the whole facet at 4 and 8 cells per pixel, by whole regions
         private uint[] _quarter, _eighth;
 
-        public MapFacetTiles(IMapRegions regions, in MapPalette palette, ArrayPool<uint> pool, int facet, bool gargoyle)
+        public MapFacetTiles(IMapRegions regions, in MapPalette palette, ArrayPool<uint> pool, MapGround ground, int facet, bool gargoyle)
         {
             _regions = regions;
             _palette = palette;
             _pool = pool;
+            _ground = ground;
             _facet = facet;
             _gargoyle = gargoyle;
             _size = regions.FacetSize(facet);
@@ -148,14 +152,14 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
         }
 
 #if CUO_DEVTOOLS
-        /// <summary>The averages and edge heights it keeps.</summary>
+        /// <summary>The averages and edge heights it keeps, and the ground textures' thumbnails.</summary>
         internal long HeldBytes
         {
             get
             {
                 lock (_sync)
                 {
-                    long bytes = ((_quarter?.LongLength ?? 0) + (_eighth?.LongLength ?? 0)) * sizeof(uint);
+                    long bytes = (_ground?.Thumbnails.HeldBytes ?? 0) + ((_quarter?.LongLength ?? 0) + (_eighth?.LongLength ?? 0)) * sizeof(uint);
 
                     foreach (uint[] fine in _fine)
                     {
@@ -177,7 +181,7 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
         {
             if (key.Level < 0)
             {
-                throw new NotSupportedException($"world map level {key.Level}");
+                return BuildDetail(key, pixels);
             }
 
             if (key.Level > 0)
@@ -257,6 +261,8 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
             {
                 _pool.Return(ref _fine[i]);
             }
+
+            _ground?.Thumbnails.Rest();
         }
 
         private MapTileStep BuildAveraged(in MapTileKey key, Point center, bool wantPicture, ref long shown, Span<uint> pixels)

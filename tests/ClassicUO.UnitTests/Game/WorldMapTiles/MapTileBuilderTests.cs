@@ -633,6 +633,92 @@ namespace ClassicUO.UnitTests.Game.WorldMapTiles
             regions.Out.Should().Be(0);
         }
 
+        // world_map_ground_textures on the real pack. Writes pictures to look at when CUO_MAP_TILE_PICTURES names a folder.
+        [TileDataPackFact]
+        public void Detail_Tiles_Show_Statics_And_Bare_Land_As_The_One_To_One_Tiles_Do()
+        {
+            using var pack = PackAssets.Open(TileDrawOracleTests.PackDir());
+            UOFileManager files = Load(pack);
+            files.Texmaps.Load();
+            var regions = new CountingRegions(new PackMapRegions(files.Maps));
+            string folder = Environment.GetEnvironmentVariable("CUO_MAP_TILE_PICTURES");
+
+            foreach ((string name, int left, int top) in new[] { ("britain", 1400, 1560), ("coast", 1400, 1850) })
+            foreach (int level in new[] { -1, -2, -3 })
+            {
+                var reader = new PackGroundTextures(files);
+                var thumbnails = new GroundThumbnails(reader);
+                MapGround ground = MapGround.Of(files, thumbnails);
+                using IMapFacetTiles tiles = new MapTileBuilder(regions, MapTileBuilder.PaletteOf(files), ground: ground).Open(0, false);
+                int scale = 1 << -level, cells = Side / scale;
+                var times = new List<double>();
+                var warm = new List<double>();
+                int flat = 0, textured = 0;
+                int across = 768 / scale, firstX = left / cells, firstY = top / cells;
+                var picture = new uint[768 * 768];
+
+                for (int ty = firstY; ty <= (top + across - 1) / cells; ty++)
+                for (int tx = firstX; tx <= (left + across - 1) / cells; tx++)
+                {
+                    var key = new MapTileKey(0, (sbyte)level, (short)tx, (short)ty, false);
+                    long start = System.Diagnostics.Stopwatch.GetTimestamp();
+                    uint[] tile = Finish(tiles, key);
+                    times.Add(System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+                    start = System.Diagnostics.Stopwatch.GetTimestamp();
+                    Finish(tiles, key);
+                    warm.Add(System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+
+                    uint[] whole = Finish(tiles, new MapTileKey(0, 0, (short)(tx * cells / Side), (short)(ty * cells / Side), false));
+
+                    for (int cell = 0; cell < cells * cells; cell++)
+                    {
+                        int x = cell % cells, y = cell / cells;
+                        uint first = tile[y * scale * Side + x * scale];
+                        bool same = true;
+
+                        for (int i = 1; i < scale * scale && same; i++)
+                        {
+                            same = tile[(y * scale + i / scale) * Side + x * scale + i % scale] == first;
+                        }
+
+                        if (same && first == whole[(ty * cells + y) % Side * Side + (tx * cells + x) % Side])
+                        {
+                            flat++;
+                        }
+                        else
+                        {
+                            textured++;
+                        }
+                    }
+
+                    for (int i = 0; i < tile.Length; i++)
+                    {
+                        int x = tx * Side + i % Side - left * scale, y = ty * Side + i / Side - top * scale;
+
+                        if ((uint)x < 768 && (uint)y < 768)
+                        {
+                            picture[y * 768 + x] = tile[i];
+                        }
+                    }
+                }
+
+                _output.WriteLine($"{name} {level}: first tile {times[0]:F1} ms, the others {string.Join(' ', times.Skip(1).Select(t => t.ToString("F1")))}, again {warm.Average():F1} ms; "
+                    + $"{thumbnails.Made} thumbnails, {thumbnails.HeldBytes >> 10} KB, {reader.DecodedChunks} chunks decoded, {reader.HeldBytes >> 10} KB of them held; cells {flat} flat, {textured} textured");
+                textured.Should().BeGreaterThan(1000);
+                flat.Should().BeGreaterThan(1000);
+
+                if (!string.IsNullOrEmpty(folder))
+                {
+                    Uo.Render.Png.Write(Path.Combine(folder, $"{name}_level{level}.png"), 768, 768, MemoryMarshal.AsBytes(picture.AsSpan()));
+                }
+            }
+
+            int exist = Enumerable.Range(1, files.Texmaps.Count - 1).Count(files.Texmaps.Exists);
+            int used = files.TileData.LandData.Where(t => TileDraw.Land(t.PackFlags) && files.Texmaps.Exists(t.TexID)).Select(t => t.TexID).Distinct().Count();
+            _output.WriteLine($"{files.Texmaps.Count} texture ids, {exist} exist, {used} used by land tiles: {(files.Texmaps.Count * 8L + used * 360L) >> 10} KB at most");
+            regions.Out.Should().Be(0);
+        }
+
 #if CUO_DEVTOOLS
         [TileDataPackFact]
         public void Checker_Finds_A_Changed_Cell()
