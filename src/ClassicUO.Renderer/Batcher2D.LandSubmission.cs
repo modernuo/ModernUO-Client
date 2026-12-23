@@ -131,7 +131,7 @@ namespace ClassicUO.Renderer
             }
 
             ReplayStates before = SaveStates();
-            ForgetState();
+            _clipDirty = true; // the pass this is drawn into has dropped it
 
             try
             {

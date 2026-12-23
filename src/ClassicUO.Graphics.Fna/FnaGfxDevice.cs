@@ -17,11 +17,6 @@ namespace ClassicUO.Graphics.Fna
     {
         private const int None = -1;
 
-        // While parts of the client upload textures next to this object, slot 0 goes to FNA on every draw: such an upload
-        // changes OpenGL's unit 0 and nothing can see it (_slot0Lost knows only this object's own). When the last one is gone
-        // (phase 1, task 7 or 8) set this to false, and the slot is sent only when it changed or was lost.
-        internal bool SendSlot0AtEveryDraw = true;
-
         private readonly IFnaDevice _device;
         private readonly RasterizerState _rasterizer = FnaStates.NewRasterizer();
         private readonly VertexBuffer _corners;
@@ -36,7 +31,8 @@ namespace ClassicUO.Graphics.Fna
         private readonly GfxSampler[] _samplers = new GfxSampler[TextureSlots];
 
         // Slot 0 has to be sent by the next draw: Bind leaves it to the draw, and FNA3D's OpenGL driver binds a texture to
-        // unit 0 to create, write or read it (BindTexture in FNA3D_Driver_OpenGL.c) without FNA being told.
+        // unit 0 to create, write or read it (BindTexture in FNA3D_Driver_OpenGL.c) without FNA being told. Every texture is made,
+        // written and read by this object, so it knows; code that does so next to it must call ForgetState.
         private bool _slot0Lost;
 
         private int _technique = None; // the effect's current technique: only this object changes it, so it is never forgotten
@@ -369,7 +365,7 @@ namespace ClassicUO.Graphics.Fna
 
         private void BeforeDraw()
         {
-            if (SendSlot0AtEveryDraw || _slot0Lost)
+            if (_slot0Lost)
             {
                 // null for a texture that was disposed: FNA has unbound it, but an upload may have bound another since
                 _device.SetTexture(0, ((IFnaTexture)Bound(0))?.Native);

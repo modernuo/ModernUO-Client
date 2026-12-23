@@ -28,7 +28,6 @@ namespace ClassicUO.UnitTests.Graphics
             _quads = _device.CreateBuffer(GfxBufferKind.QuadVertices, 48 * 40, true);
             _instances = _device.CreateBuffer(GfxBufferKind.SpriteInstances, 44 * 10, true);
             _indices = _device.CreateBuffer(GfxBufferKind.Indices16, 120, false);
-            _device.SendSlot0AtEveryDraw = false; // the calls of the cache alone; Slot_0_Is_Sent_By_The_Draw has both
             _fna.Take();
         }
 
@@ -89,13 +88,10 @@ namespace ClassicUO.UnitTests.Graphics
             Assert.Empty(_fna.Take());
         }
 
-        // the draw sends slot 0: always while other code uploads next to the device, later only when needed
-        [Theory]
-        [InlineData(true)]
-        [InlineData(false)]
-        public void Slot_0_Is_Sent_By_The_Draw(bool always)
+        // the draw sends slot 0, and only when needed
+        [Fact]
+        public void Slot_0_Is_Sent_By_The_Draw()
         {
-            _device.SendSlot0AtEveryDraw = always;
             SetAll();
             Draw();
             _fna.Take();
@@ -103,7 +99,7 @@ namespace ClassicUO.UnitTests.Graphics
             _device.Bind(0, _a, GfxSampler.PointClamp);
             Assert.Empty(_fna.Take());
             Draw();
-            Assert.Equal(always ? new[] { "texture 0", "draw 40 6 4" } : new[] { "draw 40 6 4" }, _fna.Take());
+            Assert.Equal(new[] { "draw 40 6 4" }, _fna.Take());
 
             _device.Bind(0, _a, GfxSampler.LinearClamp);
             Assert.Equal(new[] { "sampler 0" }, _fna.Take());
@@ -112,7 +108,6 @@ namespace ClassicUO.UnitTests.Graphics
             Draw();
             Assert.Equal(new[] { "texture 0", "draw 40 6 4" }, _fna.Take());
             Assert.Same(((IFnaTexture)_b).Native, _fna.Textures[0]);
-            Assert.True(new FnaGfxDevice(new FakeFnaDevice(), true).SendSlot0AtEveryDraw);
         }
 
         [Fact]

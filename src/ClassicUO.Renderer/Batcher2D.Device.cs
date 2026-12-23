@@ -8,8 +8,8 @@ using Microsoft.Xna.Framework;
 namespace ClassicUO.Renderer
 {
     // How the batcher's state reaches the graphics interface. A flush sets the pipeline each time (the device skips what it has)
-    // and the uniforms and the clip when they changed. Two places forget what the device knows: Begin and the replay of a
-    // recording (ForgetState below).
+    // and the uniforms and the clip when they changed. After the device forgot its state (the GPU renderer ran, or a reset) the
+    // next draw sets all of it; a new batch or the replay of a recording is no reason to.
     public sealed unsafe partial class UltimaBatcher2D
     {
         /// <summary>What the batcher draws with.</summary>
@@ -24,8 +24,11 @@ namespace ClassicUO.Renderer
         private bool _clipOn, _clipDirty;
         private Rectangle _clipRect;
 
-        // the device forgot its state: the next draw sets all of it
+        // the next draw sets all of the state: something here changed that a flush does not look at, or the device forgot it
         private bool _stateLost = true;
+        private int _forgets;
+
+        private bool StateLost => _stateLost || _forgets != Gfx.Forgets;
 
         private GfxTexture _hueTable, _lightTable, _landSurface;
 
@@ -45,14 +48,6 @@ namespace ClassicUO.Renderer
         public GfxTexture HueTable => _hueTable;
         public GfxTexture LightTable => _lightTable;
 
-        // Other code may have used the device since the last draw: the GPU renderer shares it, and captures and a reset of the
-        // device go to FNA directly (phase 1, task 7).
-        private void ForgetState()
-        {
-            Gfx.ForgetState();
-            _stateLost = true;
-        }
-
         private void RestoreState()
         {
             Gfx.Bind(1, Live(_hueTable), GfxSampler.PointClamp);
@@ -65,6 +60,7 @@ namespace ClassicUO.Renderer
 
             _uniformsDirty = _clipDirty = true;
             _stateLost = false;
+            _forgets = Gfx.Forgets;
         }
 
         // A texture can be disposed between its sprite's call and the draw (an atlas page that was freed): it draws as no texture.
@@ -74,7 +70,7 @@ namespace ClassicUO.Renderer
         /// <summary>Everything a draw needs but its texture.</summary>
         private void ApplyStates(GfxProgram program)
         {
-            if (_stateLost)
+            if (StateLost)
             {
                 RestoreState();
             }

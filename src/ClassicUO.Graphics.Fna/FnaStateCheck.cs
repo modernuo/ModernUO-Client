@@ -7,10 +7,10 @@ using Microsoft.Xna.Framework.Graphics;
 
 namespace ClassicUO.Graphics.Fna
 {
-    // While parts of the client still use the GraphicsDevice next to FnaGfxDevice: before each draw, is what FNA holds what the
-    // cache believes? If not, a ForgetState is missing and the draw would show wrong pixels without an error. By reference and
-    // without allocations. It cannot see OpenGL's texture unit 0 after a raw upload (FnaGfxDevice sends slot 0 on every draw
-    // for that) nor another effect's Apply. Goes away with the last such code (phase 1, task 8).
+    // Before each draw: is what FNA holds what the cache believes? If not, something used the GraphicsDevice next to
+    // FnaGfxDevice without a ForgetState, and the draw would show wrong pixels without an error. By reference and without
+    // allocations. It cannot see OpenGL's texture unit 0 after a raw upload, nor another effect's Apply. Goes away with phase 1,
+    // task 8.
     public sealed partial class FnaGfxDevice
     {
         private int _sentSlots; // bit per slot bound since the last forget

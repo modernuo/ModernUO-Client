@@ -71,6 +71,10 @@ namespace ClassicUO.Graphics
         /// </summary>
         public int Resets { get; protected set; }
 
+        /// <summary>Goes up with each <see cref="ForgetState"/>. Whoever sets a state only when it changed compares the count with
+        /// the one at the last time it set all, and sets all again when they differ.</summary>
+        public int Forgets { get; private set; }
+
         // ---- resources ----
 
         /// <exception cref="ArgumentException">The format is not one of a texture (see <see cref="Supports"/>).</exception>
@@ -425,6 +429,7 @@ namespace ClassicUO.Graphics
         /// </summary>
         public void ForgetState()
         {
+            Forgets++;
             _set = 0;
             _sampledTargets = 0;
             _clip = GfxClip.None;

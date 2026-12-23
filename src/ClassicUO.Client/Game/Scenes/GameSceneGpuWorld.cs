@@ -608,6 +608,9 @@ namespace ClassicUO.Game.Scenes
             try { rendered = gpu.Render<TSubmission>(target, gpuCam, requested, hold || overlay == RecordingResult.Aborted); }
             finally
             {
+                // The GPU renderer has used the native device. It has command buffers of its own, so FNA3D should not have lost
+                // anything; this is the one border between the two, and not depending on that costs one full set of states
+                device.ForgetState();
 #if CUO_DEVTOOLS
                 CotGradientCheckHooks.End(gpu);
                 if (ClassicUO.OrderDiagnostics.OrderInvariantCheck.On) ClassicUO.OrderDiagnostics.OrderLogicalFrameCheck.GpuWithoutReceipt();

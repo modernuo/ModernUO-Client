@@ -1015,7 +1015,7 @@ namespace ClassicUO.Renderer
             FlushesDone = 0;
 
             _transformMatrix = transform_matrix;
-            ForgetState();
+            _clipDirty = true; // a pass may have begun since the last batch, which drops the clip
         }
 
         public void End()
@@ -1300,7 +1300,7 @@ namespace ClassicUO.Renderer
         private void PrepareDirect(GfxTexture texture)
         {
             // _clipDirty: a recording that this draw aborted may have changed the viewport under a clip
-            if (_stateLost || _clipDirty)
+            if (StateLost || _clipDirty)
             {
                 ApplyStates(_program);
             }

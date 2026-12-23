@@ -126,7 +126,6 @@ namespace ClassicUO.UnitTests.Renderer
             _batcher.ClipEnd();
             _batcher.StopRecording();
             _device.SetViewport(new Rectangle(0, 0, 800, 600));
-            _device.ForgetState();
             _batcher.SubmitRecording(pass);
             Assert.Equal(new[] { Quad(0, " clip:10,20,30,40") }, Draws());
             Assert.Equal(new Rectangle(0, 0, 800, 600), _device.Viewport);
@@ -136,7 +135,7 @@ namespace ClassicUO.UnitTests.Renderer
         }
 
         [Fact]
-        public void The_Tables_Are_Bound_Again_After_A_Begin()
+        public void The_Tables_Are_Bound_Again_After_The_Device_Forgot_Them()
         {
             GfxTexture hues = _device.CreateTexture(8, 8, GfxFormat.Rgba8), lights = _device.CreateTexture(8, 8, GfxFormat.Rgba8);
             _batcher.SetHueTables(hues, lights);
@@ -148,7 +147,7 @@ namespace ClassicUO.UnitTests.Renderer
                 _batcher.End();
                 Assert.Same(hues, _device.Textures[1]);
                 Assert.Same(lights, _device.Textures[2]);
-                _device.ForgetState(); // what other code does between batches
+                _device.ForgetState(); // the GPU renderer ran
                 _device.Textures[1] = _device.Textures[2] = null;
             }
         }
@@ -177,6 +176,66 @@ namespace ClassicUO.UnitTests.Renderer
             Assert.Single(Draws());
             Assert.Equal(new Vector2(400, 300), _device.Uniforms.ViewportSize);
             Assert.DoesNotContain(_device.Calls, c => c.StartsWith("viewport"));
+        }
+
+        // GameController does not touch the batcher when the device was reset: it must notice by itself, also within a batch
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void After_A_Reset_Of_The_Device_The_Next_Draw_Sets_Everything(bool direct)
+        {
+            GfxTexture hues = _device.Name(_device.CreateTexture(8, 8, GfxFormat.Rgba8), "hues"), lights = _device.Name(_device.CreateTexture(8, 8, GfxFormat.Rgba8), "lights");
+            GfxBuffer vertices = _device.CreateBuffer(GfxBufferKind.QuadVertices, 48 * 4, true), indices = _device.CreateBuffer(GfxBufferKind.Indices16, 12, true);
+            _batcher.SetHueTables(hues, lights);
+            _batcher.Begin();
+            Draw();
+            _batcher.SetBlendState(GfxBlend.AlphaBlend); // flushes
+            _device.RaiseReset();
+            _device.Record = true;
+            _device.Calls.Clear();
+
+            Draw();
+            _batcher.End();
+
+            foreach (string call in new[] { "bind:1", "bind:2", "bind:0", "uniforms", "pipeline", "clip" })
+            {
+                Assert.Contains(_device.Calls, c => c.StartsWith(call));
+            }
+
+            void Draw()
+            {
+                if (direct) _batcher.DrawDirectIndexed(vertices, indices, _a, 0, 6);
+                else Sprite();
+            }
+        }
+
+        // the state of the device outlives a batch and a pass; only the clip does not
+        [Fact]
+        public void A_New_Batch_With_The_Same_States_Sets_Only_The_Clip()
+        {
+            var fna = new FakeFnaDevice();
+            using var gfx = new FnaGfxDevice(fna, true);
+            var batcher = new UltimaBatcher2D(gfx) { InstancedSprites = false };
+            GfxTexture a = gfx.CreateTexture(8, 8, GfxFormat.Rgba8), hues = gfx.CreateTexture(8, 8, GfxFormat.Rgba8);
+            batcher.SetHueTables(hues, hues);
+            Batch();
+            gfx.BeginPass(null, GfxLoad.Discard, GfxLoad.Discard, default);
+            int forgets = gfx.Forgets;
+            fna.Take();
+
+            Batch();
+
+            string[] calls = fna.Take();
+            Assert.Single(calls, c => c.StartsWith("draw"));
+            Assert.DoesNotContain(calls, c => c == "apply" || c.StartsWith("texture") || c.StartsWith("sampler") || c.StartsWith("uniforms") || c.StartsWith("technique"));
+            Assert.Equal(forgets, gfx.Forgets);
+
+            void Batch()
+            {
+                batcher.Begin();
+                batcher.Draw(a, new Vector2(1, 2), Hue, 0f);
+                batcher.End();
+            }
         }
 
         // an atlas page freed between the call and the flush
