@@ -33,6 +33,10 @@ namespace ClassicUO.UnitTests.Graphics
         /// <summary>The next targets cannot be made, as when memory runs out.</summary>
         public bool FailTargets;
 
+        /// <summary>So many targets can still be made; negative: any number.</summary>
+        public int TargetsLeft = -1;
+        public GfxTarget LastTarget;
+
         /// <summary>That of the targets like the back buffer that are made next.</summary>
         public int BackBufferSampleCount;
         public Rectangle BackBuffer = new(0, 0, 800, 600);
@@ -138,7 +142,7 @@ namespace ClassicUO.UnitTests.Graphics
 
         protected override GfxTarget CreateTargetCore(int width, int height, GfxFormat format, GfxDepthBuffer depth, bool preserve)
         {
-            if (FailTargets)
+            if (FailTargets || TargetsLeft == 0)
             {
                 TargetError = "no memory";
                 if (Record) Calls.Add("target failed");
@@ -148,7 +152,9 @@ namespace ClassicUO.UnitTests.Graphics
 
             if (Record) Calls.Add($"target:{width}x{height},{format},{depth},{(preserve ? "preserve" : "lose")}");
 
-            return new RenderTarget(this, width, height, format == GfxFormat.BackBuffer ? GfxFormat.Rgba8 : format, depth, preserve,
+            if (TargetsLeft > 0) TargetsLeft--;
+
+            return LastTarget = new RenderTarget(this, width, height, format == GfxFormat.BackBuffer ? GfxFormat.Rgba8 : format, depth, preserve,
                 format == GfxFormat.BackBuffer ? BackBufferSampleCount : 0);
         }
 

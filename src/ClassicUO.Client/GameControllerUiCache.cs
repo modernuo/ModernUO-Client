@@ -115,8 +115,9 @@ namespace ClassicUO
             bool envSame = _uiCache.CheckEnvironment(_renderTargets.UiTargetsVersion, batcher, epoch);
 
             // 1. scene UI and gumps
-            // kept until the recording says that it changed (Submit)
-            Gfx.BeginPass(cacheTarget, GfxLoad.Keep, GfxLoad.Keep, default);
+            // The colour is kept until the recording says that it changed (Submit). Depth and stencil are of no use to the next
+            // frame: a changed or aborted recording clears both before its first draw, an unchanged one draws nothing
+            Gfx.BeginPass(cacheTarget, GfxLoad.Keep, GfxLoad.Discard, default);
             batcher.BeginRecording(_uiCache.Gumps, Color.Transparent);
             FrameStats.Begin(FramePhase.UiCacheRecord);
             DrawSceneUiAndGumps();
@@ -128,7 +129,7 @@ namespace ClassicUO
             Submit(gumps, _uiCache.Gumps);
 
             // 2. the copy and the cursor
-            Gfx.BeginPass(uiTarget, GfxLoad.Keep, GfxLoad.Keep, default);
+            Gfx.BeginPass(uiTarget, GfxLoad.Keep, GfxLoad.Discard, default);
             batcher.BeginRecording(_uiCache.Final, Color.Transparent);
             FrameStats.Begin(FramePhase.UiCacheRecord);
             batcher.Begin();

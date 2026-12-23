@@ -25,6 +25,12 @@ namespace ClassicUO.UnitTests.Graphics
     /// FNA makes itself for a target that does not preserve ("[clear all]"), the clears of the client, and how many draws
     /// follow. Where the passes differ from that code the test says how.
     /// </summary>
+    /// <remarks>
+    /// Not covered, because they need lights with occluders found in a loaded map, or the GPU renderer: the choice between a
+    /// kept and a cleared pass on the atlas of the baked lights (LightBakePrepass); every pass with the GPU world (the overlay,
+    /// deferred and direct, and held frames); the read-backs of the checkers. The whole-frame test calls the parts itself, so
+    /// it does not prove their order in GameController.Draw.
+    /// </remarks>
     [Collection(nameof(DepthModelSwitchCollection))]
     public sealed class FramePassTests : IDisposable
     {
@@ -33,7 +39,7 @@ namespace ClassicUO.UnitTests.Graphics
         // sizes tell the targets apart in FNA's calls
         private static readonly (string Name, int Width, int Height)[] Sizes =
         {
-            ("world", 640, 480), ("light", 641, 480), ("land", 642, 480), ("ui", 799, 600), ("cache", 801, 600), ("border", 800, 600), ("atlas", 2048, 2048)
+            ("world", 640, 480), ("light", 641, 480), ("land", 642, 480), ("ui", 799, 600), ("cache", 801, 600), ("border", 800, 600), ("atlas", LightOcclusionBake.AtlasSize, LightOcclusionBake.AtlasSize)
         };
 
         private readonly GameSeam _seam = new(mapBlocks: 8);
@@ -312,6 +318,96 @@ namespace ClassicUO.UnitTests.Graphics
             }
         }
 
+        // a window without a size
+        [Fact]
+        public void The_Ui_Without_A_Target_Is_Drawn_On_The_Back_Buffer()
+        {
+            Set(_targets, "_uiRenderTarget", null);
+            Ui(false);
+            Same("target back | clear Target, DepthBuffer, Stencil 0,0,0,0 1 0", Take());
+        }
+
+        // Neither pass needs the depth and stencil of the last frame: what draws clears them first.
+        [Fact]
+        public void The_Cached_Ui_Clears_Depth_And_Stencil_Before_It_Draws()
+        {
+            var device = new RecordingGfxDevice();
+            var batcher = new UltimaBatcher2D(null, device);
+            GfxTexture any = device.CreateTexture(8, 8, GfxFormat.Rgba8);
+            batcher.SetHueTables(any, any);
+            GfxTarget Target(string name) => device.Name(device.CreateTarget(800, 600, GfxFormat.Rgba8, GfxDepthBuffer.DepthStencil, true), name);
+            Set(_targets, "_uiCacheRenderTarget", Target("cache"));
+            Set(_targets, "_uiRenderTarget", Target("ui"));
+            Set(_seam.Game, "_uoSpriteBatch", batcher);
+            Set(_seam.Game, "<Gfx>k__BackingField", device);
+
+            string[] Passes() => device.Take().Where(c => c.StartsWith("pass:") || c.StartsWith("clear:") || c.StartsWith("draw:") || c.StartsWith("instances:"))
+                .Select(c => c.StartsWith("draw:") || c.StartsWith("instances:") ? "draw" : c.Split(',')[0] + (c.StartsWith("pass:") ? "," + c.Split(',', 2)[1] : "")).ToArray();
+
+            string clear = "clear:" + (GfxClearParts.Colour | GfxClearParts.Depth | GfxClearParts.Stencil).ToString().Split(',')[0];
+            Passes();
+            Ui(true);
+            Assert.Equal(new[] { "pass:cache,Keep,Discard", clear, "pass:ui,Keep,Discard", clear, "draw" }, Passes());
+            Ui(true);
+            Passes();
+            Ui(true);
+            Assert.Equal(new[] { "pass:cache,Keep,Discard", "pass:ui,Keep,Discard" }, Passes());
+
+            // a direct draw ends a recording
+            GfxBuffer vertices = device.CreateBuffer(GfxBufferKind.QuadVertices, 192, true), indices = device.CreateBuffer(GfxBufferKind.Indices16, 12, true);
+            device.BeginPass(_targets.UiCacheRenderTarget, GfxLoad.Keep, GfxLoad.Discard, default);
+            batcher.BeginRecording(new RecordedPass(), Color.Transparent);
+            batcher.Begin();
+            batcher.Draw(any, new Vector2(1, 1), Vector3.UnitZ, 0f);
+            batcher.SetWorldOffset(0, 0);
+            batcher.DrawDirectIndexed(vertices, indices, any, 0, 6);
+            batcher.ResetWorldOffset();
+            batcher.End();
+            batcher.StopRecording();
+            string[] aborted = Passes();
+            Assert.Equal(new[] { "pass:cache,Keep,Discard", clear }, aborted.Take(2));
+            Assert.All(aborted.Skip(2), c => Assert.Equal("draw", c));
+            Assert.True(aborted.Length > 2);
+        }
+
+        // 255 stencil references, then the stencil is cleared in the middle of the pass and they start over
+        [Fact]
+        public void The_Baked_Lights_Clear_The_Stencil_Of_The_Atlas_When_The_References_Are_Used_Up()
+        {
+            Assert.Equal(true, Call(_scene, "EnsureAtlas", _gfx));
+            Assert.Equal(false, Call(_scene, "EnsureAtlas", _gfx));
+            Same("new target atlas Color Depth24Stencil8 0 PreserveContents", Take());
+            _gfx.BeginPass((GfxTarget)typeof(GameScene).GetField("_lkAtlas", Members).GetValue(_scene), GfxLoad.Keep, GfxLoad.Keep, default);
+            var light = new SpriteInfo { Texture = _gfx.CreateTexture(8, 8, GfxFormat.Rgba8), UV = new Rectangle(0, 0, 8, 8) };
+
+            for (int i = 0; i < 256; i++)
+            {
+                Call(_scene, "BakeOne", _batcher, Matrix.Identity, 0, light, Vector2.Zero, Vector3.UnitZ, 0, 0);
+            }
+
+            Same("target atlas | 255 draws | clear Stencil 0,0,0,0 0 0 | 1 draws", Take());
+        }
+
+        [Fact]
+        public void The_Light_Pass_Clears_Its_Stencil_When_The_References_Are_Used_Up()
+        {
+            LightOcclusion.OverrideForTests = LightBatch.OverrideForTests = true;
+            _gfx.BeginPass(_targets.LightRenderTarget, GfxLoad.Clear, GfxLoad.Clear, default);
+            Take();
+            var light = new SpriteInfo { Texture = _gfx.CreateTexture(8, 8, GfxFormat.Rgba8), UV = new Rectangle(0, 0, 8, 8) };
+            object entry = Activator.CreateInstance(typeof(FrameLights).GetNestedType("Entry", Members));
+            _batcher.Begin(Matrix.Identity);
+
+            for (int i = 0; i < 256; i++)
+            {
+                Call(_scene, "DrawMasked", _batcher, Matrix.Identity, entry, 0, 0, light, Vector2.Zero, Vector3.UnitZ);
+            }
+
+            _batcher.SetStencil(GfxDepth.Off);
+            _batcher.End();
+            Same("255 draws | clear Stencil 0,0,0,0 0 0 | 1 draws", Take());
+        }
+
         [Fact]
         public void The_Composite_Without_A_Border_Clears_The_Back_Buffer()
         {
@@ -371,7 +467,8 @@ namespace ClassicUO.UnitTests.Graphics
             Assert.Null(_fna.Target);
         }
 
-        // A failed target throws with the reason, and the next frame tries again: the old one is gone already, as before.
+        // A failed target throws with the reason; the old one is gone already, as before. Another call would try again, but in the
+        // client nothing catches the exception in Draw: it ends the client.
         [Fact]
         public void A_Target_That_Cannot_Be_Made_Leaves_No_Half_Of_One()
         {
@@ -399,6 +496,20 @@ namespace ClassicUO.UnitTests.Graphics
             Assert.Same(light, _targets.LightRenderTarget);
             Assert.False(world.IsDisposed || light.IsDisposed);
             Assert.Equal(0, _targets.WorldCandidateBytes);
+            Assert.Null(typeof(RenderTargets).GetField("_candidateWorld", Members).GetValue(_targets));
+        }
+
+        // the world is made and its light target is not: the world must not stay behind
+        [Fact]
+        public void A_World_Candidate_Without_Its_Light_Target_Is_Disposed()
+        {
+            var device = new RecordingGfxDevice { TargetsLeft = 1 };
+            GfxTarget world = _targets.WorldRenderTarget, light = _targets.LightRenderTarget;
+            Assert.False(_targets.TryBeginWorldCandidate(device));
+            Assert.NotNull(device.LastTarget);
+            Assert.True(device.LastTarget.IsDisposed);
+            Assert.Equal("no memory", _targets.LastCandidateError);
+            Assert.Equal((world, light, 0L), (_targets.WorldRenderTarget, _targets.LightRenderTarget, _targets.WorldCandidateBytes));
             Assert.Null(typeof(RenderTargets).GetField("_candidateWorld", Members).GetValue(_targets));
         }
     }
