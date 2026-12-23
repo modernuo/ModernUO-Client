@@ -28,14 +28,12 @@ namespace ClassicUO.Graphics.Fna
         private readonly IndexBuffer _cornerIndices;
         private readonly VertexBufferBinding[] _instanceStreams = new VertexBufferBinding[2];
 
-        private bool _clipped;
         private GfxProgram _program;
         private GfxBlend _blend;
         private GfxDepth _depth;
         private int _stencilRef;
         private GfxUniforms _uniforms;
         private readonly GfxSampler[] _samplers = new GfxSampler[TextureSlots];
-        private int _sentSlots; // bit per slot bound since the last forget
 
         // Slot 0 has to be sent by the next draw: Bind leaves it to the draw, and FNA3D's OpenGL driver binds a texture to
         // unit 0 to create, write or read it (BindTexture in FNA3D_Driver_OpenGL.c) without FNA being told.
@@ -181,6 +179,7 @@ namespace ClassicUO.Graphics.Fna
                 _device.SetScissor(bounds);
             }
 
+            NoteRegion();
             GfxClearParts parts = 0;
 
             if (colour == GfxLoad.Clear)
@@ -203,20 +202,25 @@ namespace ClassicUO.Graphics.Fna
         protected override void ClearCore(GfxClearParts parts, in GfxClear clear) =>
             _device.Clear((ClearOptions)parts, clear.Colour, clear.Depth, clear.Stencil);
 
-        protected override void SetViewportCore(in Rectangle rect) => _device.SetViewport(rect);
+        protected override void SetViewportCore(in Rectangle rect)
+        {
+            _device.SetViewport(rect);
+            NoteViewport();
+        }
 
         protected override void SetScissorCore(GfxClip clip, in Rectangle rect)
         {
-            _clipped = clip == GfxClip.Rect;
+            bool clipped = clip == GfxClip.Rect;
 
-            if (_clipped)
+            if (clipped)
             {
                 _device.SetScissor(rect);
             }
 
             // FNA reads the raster state on every draw (GraphicsDevice.ApplyState), so the bound object may change
-            _rasterizer.ScissorTestEnable = _clipped;
+            _rasterizer.ScissorTestEnable = clipped;
             _device.SetRasterizer(_rasterizer);
+            NoteRegion();
         }
 
         // ---- draw state ----
@@ -294,7 +298,7 @@ namespace ClassicUO.Graphics.Fna
                 _samplers[slot] = sampler;
             }
 
-            _sentSlots |= 1 << slot;
+            NoteSlot(slot);
         }
 
         // ---- draws ----
@@ -309,6 +313,7 @@ namespace ClassicUO.Graphics.Fna
                 _vertices = _instances = null;
                 _device.SetVertices(v.Vertices);
                 _vertices = v;
+                GfxCounters.VertexBuffers++;
             }
 
             if (_indices != i)
@@ -340,6 +345,7 @@ namespace ClassicUO.Graphics.Fna
                 _device.SetVertices(_instanceStreams);
                 _instances = n;
                 _firstInstance = firstInstance;
+                GfxCounters.VertexBuffers++;
             }
 
             if (!_indicesKnown || _indices != null)
@@ -359,7 +365,7 @@ namespace ClassicUO.Graphics.Fna
             if (SendSlot0AtEveryDraw || _slot0Lost)
             {
                 // null for a texture that was disposed: FNA has unbound it, but an upload may have bound another since
-                _device.SetTexture(0, Bound(0) is { IsDisposed: false } texture ? ((IFnaTexture)texture).Native : null);
+                _device.SetTexture(0, ((IFnaTexture)Bound(0))?.Native);
                 _slot0Lost = false;
             }
 
@@ -370,16 +376,22 @@ namespace ClassicUO.Graphics.Fna
                     _technique = None;
                     _device.SetTechnique(_program);
                     _technique = (int)_program;
+                    GfxCounters.Programs++;
                 }
 
                 _applied = None;
                 _device.ApplyPass();
                 _applied = (int)_program;
+                GfxCounters.Applies++;
             }
         }
 
-        // no body, and so no call, in a build without devtools
+        // no bodies, and so no calls, in a build without devtools
         partial void CheckHeldState(bool instanced);
+        partial void NoteSlot(int slot);
+        partial void NoteViewport();
+        partial void NoteRegion();
+        partial void ForgetNotes();
 
         // ---- the rest ----
 
@@ -406,7 +418,7 @@ namespace ClassicUO.Graphics.Fna
         {
             _applied = None;
             _slot0Lost = true;
-            _sentSlots = 0;
+            ForgetNotes();
             _vertices = _indices = _instances = null;
             _indicesKnown = false;
         }

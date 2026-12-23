@@ -152,6 +152,7 @@ namespace ClassicUO.Graphics.Fna
         public BlendState HeldBlend => _device.BlendState;
         public DepthStencilState HeldDepthStencil => _device.DepthStencilState;
         public RasterizerState HeldRasterizer => _device.RasterizerState;
+        public Rectangle HeldScissor => _device.ScissorRectangle;
         public Texture HeldTexture(int slot) => _device.Textures[slot];
         public SamplerState HeldSampler(int slot) => _device.SamplerStates[slot];
         public IndexBuffer HeldIndices => _device.Indices;

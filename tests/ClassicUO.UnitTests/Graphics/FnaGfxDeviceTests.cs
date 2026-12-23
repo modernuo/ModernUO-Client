@@ -275,6 +275,9 @@ namespace ClassicUO.UnitTests.Graphics
 
 #if CUO_DEVTOOLS
         [Theory]
+        [InlineData("target")]
+        [InlineData("viewport")]
+        [InlineData("scissor rectangle")]
         [InlineData("blend")]
         [InlineData("depth-stencil")]
         [InlineData("rasterizer")]
@@ -295,10 +298,14 @@ namespace ClassicUO.UnitTests.Graphics
             {
                 if (instanced) _device.DrawInstanced(_instances, 0, 1); else Draw();
             }
+            if (what == "scissor rectangle") _device.SetScissor(GfxClip.Rect, new Rectangle(1, 2, 3, 4));
             DrawIt();
 
             switch (what)
             {
+                case "target": _fna.SetTarget(_fna.CreateTarget(8, 8, SurfaceFormat.Color, DepthFormat.None, 0, RenderTargetUsage.PreserveContents)); break;
+                case "viewport": _fna.ChangeOutside(new Rectangle(0, 0, 5, 5), _fna.Scissor); break;
+                case "scissor rectangle": _fna.ChangeOutside(_device.Viewport, new Rectangle(1, 2, 3, 5)); break;
                 case "blend": _fna.SetBlend(BlendState.Additive); break;
                 case "depth-stencil": _fna.SetDepthStencil(DepthStencilState.None); break;
                 case "rasterizer": _fna.SetRasterizer(FnaStates.NewRasterizer()); break;
@@ -326,9 +333,15 @@ namespace ClassicUO.UnitTests.Graphics
         {
             const BindingFlags All = BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
             string[] names = typeof(FnaGfxDevice).GetMethods(All).Concat(typeof(IFnaDevice).GetMethods(All)).Concat(typeof(FnaDevice).GetMethods(All))
-                .Select(m => m.Name).Where(n => n.Contains("Held")).ToArray();
+                .Select(m => m.Name).Where(n => n.Contains("Held"))
+                .Concat(typeof(GfxDevice).GetMembers(All).Select(m => m.Name).Where(n => n.Contains("Held")))
+                .Concat(typeof(FnaGfxDevice).GetFields(All).Select(m => m.Name).Where(n => n.Contains("noted") || n is "_sentSlots" or "_clipped"))
+                .ToArray();
 #if CUO_DEVTOOLS
-            Assert.NotEmpty(names);
+            Assert.Contains("_sentSlots", names);
+            Assert.Contains("_notedTarget", names);
+            Assert.Contains("get_HeldProgram", names);
+            Assert.Contains("get_HeldBlend", names);
 #else
             Assert.Empty(names);
 #endif

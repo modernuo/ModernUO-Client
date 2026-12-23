@@ -20,6 +20,19 @@ namespace ClassicUO.Graphics
         public readonly int Stencil;
     }
 
+    /// <summary>What the backend sent and could not skip, for FrameStats: it adds, the reader resets.</summary>
+    public static class GfxCounters
+    {
+        /// <summary>Applies of a program with its uniforms.</summary>
+        public static int Applies;
+
+        /// <summary>Changes of the program.</summary>
+        public static int Programs;
+
+        /// <summary>Bindings of vertex or instance buffers.</summary>
+        public static int VertexBuffers;
+    }
+
     /// <summary>The parameters of every program. Compared as bytes, so it must have no padding.</summary>
     [StructLayout(LayoutKind.Sequential, Pack = 4)]
     public struct GfxUniforms

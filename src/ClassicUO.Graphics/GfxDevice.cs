@@ -249,6 +249,9 @@ namespace ClassicUO.Graphics
             _set &= ~HasPipeline;
             SetPipelineCore(program, blend, depth, stencilRef, known);
             _program = program;
+#if CUO_DEVTOOLS
+            (HeldBlend, HeldDepth, HeldStencilRef) = (blend, depth, stencilRef);
+#endif
             _needs = program == GfxProgram.LandClip ? NeedsLandClip : NeedsHue;
             _set |= HasPipeline;
         }
@@ -258,6 +261,9 @@ namespace ClassicUO.Graphics
             bool known = (_set & HasUniforms) != 0;
             _set &= ~HasUniforms;
             SetUniformsCore(uniforms, known);
+#if CUO_DEVTOOLS
+            HeldUniforms = uniforms;
+#endif
             _set |= HasUniforms;
         }
 
@@ -406,8 +412,18 @@ namespace ClassicUO.Graphics
         // ---- for the backends ----
         // The arguments are checked. "known": the state was set by the last such call and not forgotten.
 
-        /// <summary>The texture last bound to the slot, null if none.</summary>
-        protected GfxTexture Bound(int slot) => _textures[slot];
+        /// <summary>The texture last bound to the slot; null if none, or if it was disposed since.</summary>
+        protected GfxTexture Bound(int slot) => _textures[slot] is { IsDisposed: false } texture ? texture : null;
+
+#if CUO_DEVTOOLS
+        // what the next draw would use, for the renderer's checkers
+        public GfxProgram HeldProgram => _program;
+        public GfxBlend HeldBlend { get; private set; }
+        public GfxDepth HeldDepth { get; private set; }
+        public int HeldStencilRef { get; private set; }
+        public GfxUniforms HeldUniforms { get; private set; }
+        public GfxTexture HeldTexture(int slot) => Bound(slot);
+#endif
 
         protected abstract GfxTexture CreateTextureCore(int width, int height, GfxFormat format);
         protected abstract void UpdateCore(GfxTexture texture, in Rectangle rect, ReadOnlySpan<byte> data);

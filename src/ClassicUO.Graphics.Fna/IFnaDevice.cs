@@ -75,6 +75,7 @@ namespace ClassicUO.Graphics.Fna
         BlendState HeldBlend { get; }
         DepthStencilState HeldDepthStencil { get; }
         RasterizerState HeldRasterizer { get; }
+        Rectangle HeldScissor { get; }
         Texture HeldTexture(int slot);
         SamplerState HeldSampler(int slot);
         IndexBuffer HeldIndices { get; }

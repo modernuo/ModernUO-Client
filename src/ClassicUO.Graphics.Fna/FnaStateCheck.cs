@@ -2,6 +2,7 @@
 
 #if CUO_DEVTOOLS
 using System;
+using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 
 namespace ClassicUO.Graphics.Fna
@@ -12,8 +13,29 @@ namespace ClassicUO.Graphics.Fna
     // for that) nor another effect's Apply. Goes away with the last such code (phase 1, task 8).
     public sealed partial class FnaGfxDevice
     {
+        private int _sentSlots; // bit per slot bound since the last forget
+        private RenderTarget2D _notedTarget;
+        private Rectangle _notedViewport, _notedScissor;
+        private bool _clipped;
+
+        partial void NoteSlot(int slot) => _sentSlots |= 1 << slot;
+        partial void NoteViewport() => _notedViewport = _device.Viewport.Bounds;
+        partial void ForgetNotes() => _sentSlots = 0;
+
+        // a pass or a clip begins: it is meant for the target and the viewport of now
+        partial void NoteRegion()
+        {
+            _notedTarget = _device.Target;
+            _notedScissor = _device.HeldScissor;
+            _clipped = _rasterizer.ScissorTestEnable;
+            NoteViewport();
+        }
+
         partial void CheckHeldState(bool instanced)
         {
+            Held(_device.Target == _notedTarget, "target");
+            Held(_device.Viewport.Bounds == _notedViewport, "viewport");
+            Held(!_clipped || _device.HeldScissor == _notedScissor, "scissor rectangle");
             Held(_device.HeldBlend == FnaStates.Blend(_blend), "blend");
             Held(_device.HeldDepthStencil == FnaStates.Depth(_depth, _stencilRef), "depth-stencil");
             Held(_device.HeldRasterizer == _rasterizer, "rasterizer");
@@ -23,8 +45,7 @@ namespace ClassicUO.Graphics.Fna
             {
                 if ((_sentSlots & 1 << slot) != 0)
                 {
-                    GfxTexture bound = Bound(slot);
-                    Held(_device.HeldTexture(slot) == (bound is { IsDisposed: false } ? ((IFnaTexture)bound).Native : null), "texture", slot);
+                    Held(_device.HeldTexture(slot) == ((IFnaTexture)Bound(slot))?.Native, "texture", slot);
                     Held(_device.HeldSampler(slot) == FnaStates.Sampler(_samplers[slot]), "sampler", slot);
                 }
             }

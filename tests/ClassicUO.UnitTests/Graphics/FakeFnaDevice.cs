@@ -45,6 +45,7 @@ namespace ClassicUO.UnitTests.Graphics
         BlendState IFnaDevice.HeldBlend => Blend;
         DepthStencilState IFnaDevice.HeldDepthStencil => DepthStencil;
         RasterizerState IFnaDevice.HeldRasterizer => Rasterizer;
+        Rectangle IFnaDevice.HeldScissor => Scissor;
         Texture IFnaDevice.HeldTexture(int slot) => Textures[slot] is { IsDisposed: true } ? null : Textures[slot]; // FNA unbinds it
         SamplerState IFnaDevice.HeldSampler(int slot) => Samplers[slot];
         IndexBuffer IFnaDevice.HeldIndices => Indices;
@@ -54,6 +55,14 @@ namespace ClassicUO.UnitTests.Graphics
 
         /// <summary>The next targets cannot be made.</summary>
         public bool FailTargets;
+
+        /// <summary>FNA used next to the backend, without a call written down.</summary>
+        public void ChangeOutside(Rectangle? viewport = null, Rectangle? scissor = null)
+        {
+            if (viewport is { } v) Viewport = new Viewport(v);
+            if (scissor is { } s) Scissor = s;
+        }
+
         private readonly VertexBufferBinding[] _one = new VertexBufferBinding[1];
 
         public string[] Take()
