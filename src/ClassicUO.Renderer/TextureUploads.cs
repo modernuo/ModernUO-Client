@@ -5,7 +5,7 @@ using System.Threading;
 namespace ClassicUO.Renderer
 {
     /// <summary>
-    /// Counts texture uploads (SetData/SetDataPointerEXT on a texture). The UI render cache (B8) compares recorded draws by
+    /// Counts texture uploads (GfxDevice.Update). The UI render cache (B8) compares recorded draws by
     /// texture reference, so a texture whose pixels change in place (the minimap writes into its atlas slot) must invalidate
     /// it: every texture upload in the client calls <see cref="Changed"/>. TextureUploadSitesTests checks the sources.
     /// </summary>

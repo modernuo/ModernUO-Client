@@ -2,11 +2,11 @@
 
 using ClassicUO.Game.Scenes;
 using ClassicUO.Game.UI.Gumps;
+using ClassicUO.Graphics;
 using ClassicUO.Input;
 using ClassicUO.Renderer;
 using ClassicUO.Utility;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 using System;
 
 namespace ClassicUO.Game.UI.Controls
@@ -139,7 +139,7 @@ namespace ClassicUO.Game.UI.Controls
             float colorLayerDepth = layerDepthRef += 0.001f;
             float selectorLayerDepth = layerDepthRef += 0.001f;
 
-            Texture2D texture = SolidColorTextureCache.GetTexture(Color.White);
+            GfxTexture texture = SolidColorTextureCache.GetTexture(Color.White);
 
             for (int i = 0; i < _rows; i++)
             {

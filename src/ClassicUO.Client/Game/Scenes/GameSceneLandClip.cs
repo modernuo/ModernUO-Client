@@ -1,16 +1,16 @@
+using ClassicUO.Graphics;
 using System;
 using ClassicUO.Game.GameObjects;
 using ClassicUO.Renderer;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 using Uo.Render;
 
 namespace ClassicUO.Game.Scenes
 {
     internal partial class GameScene
     {
-        private RenderTarget2D _landSurface;
-        private RenderTarget2D _landWorld;
+        private GfxTarget _landSurface;
+        private GfxTarget _landWorld;
         private bool _landClipActive;
         private bool _gpuLandClipActive;
         private string _landAllocationFailure;
@@ -20,7 +20,7 @@ namespace ClassicUO.Game.Scenes
         private string _landPreparedExternalReason;
         internal bool LandClipActive => _landClipActive;
 
-        private void PrepareLandClip(RenderTargets targets, GraphicsDevice device, bool requested, bool gpu = false, bool surfaceSupported = true, string externalReason = null)
+        private void PrepareLandClip(RenderTargets targets, UltimaBatcher2D batcher, bool requested, bool gpu = false, bool surfaceSupported = true, string externalReason = null)
         {
             if (!requested)
             {
@@ -39,25 +39,21 @@ namespace ClassicUO.Game.Scenes
             _landPreparedExternalReason = externalReason;
             _landWorld = world;
             string reason = LandSurface.InactiveReason(true, geo,
-                world.MultiSampleCount, world.Format == SurfaceFormat.Color && surfaceSupported);
+                world.SampleCount, world.Format == GfxFormat.Rgba8 && surfaceSupported);
             if (reason == null && _landAllocationFailure != null) reason = _landAllocationFailure;
             // Refuse before native allocation on Legacy backends without validated attachments.
-            if (reason == null && !gpu) reason = LandSurfaceClip.LegacyBackendReason(GpuInterop.GetFna3dDriverName(device));
+            if (reason == null && !gpu) reason = LandSurfaceClip.LegacyBackendReason(Client.Game.GraphicsHost?.DriverName);
             if (reason == null && externalReason != null) reason = externalReason;
             if (reason == null && _landAllocationFailure == null)
             {
                 try
                 {
                     if (_landSurface == null || _landSurface.IsDisposed || _landSurface.Width != world.Width || _landSurface.Height != world.Height ||
-                        _landSurface.DepthStencilFormat != (gpu ? DepthFormat.None : DepthFormat.Depth24))
+                        _landSurface.DepthBuffer != (gpu ? GfxDepthBuffer.None : GfxDepthBuffer.Depth))
                     {
                         DisposeLandSurface();
-                        using var allocation = FnaResourceAllocation.Begin();
-                        _landSurface = new RenderTarget2D(device, world.Width, world.Height, false, SurfaceFormat.Single,
-                            gpu ? DepthFormat.None : DepthFormat.Depth24, 0, RenderTargetUsage.PreserveContents);
-                        if (FnaResourceAllocation.Error != null || !GpuInterop.RenderTargetAllocationValid(_landSurface) ||
-                            _landSurface.Format != SurfaceFormat.Single)
-                            throw new InvalidOperationException(FnaResourceAllocation.Error ?? "unsupported R32F land target");
+                        _landSurface = batcher.Gfx.CreateTarget(world.Width, world.Height, GfxFormat.R32F, gpu ? GfxDepthBuffer.None : GfxDepthBuffer.Depth, true)
+                            ?? throw new InvalidOperationException(batcher.Gfx.TargetError);
                     }
                 }
                 catch (Exception ex)
@@ -104,19 +100,18 @@ namespace ClassicUO.Game.Scenes
         // Called at the existing land/object boundary, after normal land color and before any object draw.
         internal void RecordLandSurface(UltimaBatcher2D batcher, RenderLists lists)
         {
-            var device = batcher.GraphicsDevice;
+            GfxDevice device = batcher.Gfx;
             batcher.EndLandClip();
             bool completed = false;
             try
             {
-                device.SetRenderTarget(_landSurface);
-                device.Clear(ClearOptions.Target | ClearOptions.DepthBuffer, new Vector4(LandSurface.Empty, 0, 0, 0), 1, 0);
+                device.BeginPass(_landSurface, GfxLoad.Clear, GfxLoad.Clear, new GfxClear(new Vector4(LandSurface.Empty, 0, 0, 0)));
 #if CUO_DEVTOOLS
                 UltimaBatcher2D.LandQueueCheck.Surface();
 #endif
                 batcher.Begin(Camera.ViewTransformMatrix);
-                batcher.SetStencil(DepthStencilState.Default);
-                batcher.SetBlendState(BlendState.Opaque);
+                batcher.SetStencil(GfxDepth.ReadWrite);
+                batcher.SetBlendState(GfxBlend.Opaque);
                 batcher.SetLandClip(null, _offset.Y / 22f, recording: true);
                 lists.DrawLandSurface(batcher, _maxGroundZ, _visibleChunks, _offset.X, _offset.Y);
                 batcher.EndLandClip();
@@ -126,10 +121,9 @@ namespace ClassicUO.Game.Scenes
             {
                 if (!completed) batcher.AbortLandSurface();
                 // World color is preserved; only the land's old key/depth is removed.
-                device.SetRenderTarget(_landWorld);
-                device.Clear(ClearOptions.DepthBuffer | ClearOptions.Stencil, Color.Black, 1, 0);
-                batcher.SetBlendState(null);
-                batcher.SetStencil(completed ? DepthStencilState.Default : null);
+                device.BeginPass(_landWorld, GfxLoad.Keep, GfxLoad.Clear, new GfxClear(Vector4.Zero));
+                batcher.SetBlendState(GfxBlend.AlphaBlend);
+                batcher.SetStencil(completed ? GfxDepth.ReadWrite : GfxDepth.Off);
                 if (completed)
                 {
 #if CUO_DEVTOOLS

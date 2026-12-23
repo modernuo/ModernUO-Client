@@ -6,6 +6,8 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using ClassicUO.Graphics;
+using ClassicUO.UnitTests.Graphics;
 using ClassicUO.UnitTests.TestSupport;
 using ClassicUO.Assets;
 using ClassicUO.Configuration;
@@ -758,7 +760,7 @@ public sealed partial class GpuLegacyDepthParityTests : IDisposable
         var stencil = typeof(UltimaBatcher2D).GetField("_stencil", BindingFlags.NonPublic | BindingFlags.Instance)!;
         typeof(UltimaBatcher2D).GetField("_geoMark", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(batcher, -1);
         typeof(UltimaBatcher2D).GetField("_landMark", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(batcher, -1);
-        stencil.SetValue(batcher, DepthStencilState.Default);
+        stencil.SetValue(batcher, GfxDepth.ReadWrite);
         var effects = new List<GameObject>();
         if (throws) effects.Add(null);
         var draw = typeof(RenderLists).GetMethods(BindingFlags.NonPublic | BindingFlags.Static).Single(m => m.Name == "DrawEffectRenderList" && !m.IsGenericMethod)!;
@@ -767,7 +769,7 @@ public sealed partial class GpuLegacyDepthParityTests : IDisposable
             Assert.IsType<NullReferenceException>(Assert.IsType<TargetInvocationException>(exception).InnerException);
         else
             Assert.Null(exception);
-        Assert.Same(DepthStencilState.Default, stencil.GetValue(batcher));
+        Assert.Equal(GfxDepth.ReadWrite, stencil.GetValue(batcher));
     }
 
     private void AssertEffectStack(Resolved[] submissions, string[] expected, string[] gpuOrder = null)
@@ -833,6 +835,9 @@ public sealed partial class GpuLegacyDepthParityTests : IDisposable
     [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_geoMark")]
     private static extern ref int GeoMark(UltimaBatcher2D batcher);
 
+    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_stencil")]
+    private static extern ref GfxDepth StencilOf(UltimaBatcher2D batcher);
+
     private static UltimaBatcher2D TestBatcher(bool failFlush = false)
     {
         var batcher = (UltimaBatcher2D)RuntimeHelpers.GetUninitializedObject(typeof(UltimaBatcher2D));
@@ -842,24 +847,22 @@ public sealed partial class GpuLegacyDepthParityTests : IDisposable
         typeof(UltimaBatcher2D).GetField("_vertexInfo", BindingFlags.NonPublic | BindingFlags.Instance)!
             .SetValue(batcher, new UltimaBatcher2D.PositionNormalTextureColor4[UltimaBatcher2D.MAX_SPRITES]);
         typeof(UltimaBatcher2D).GetField("_textureInfo", BindingFlags.NonPublic | BindingFlags.Instance)!
-            .SetValue(batcher, new Texture2D[UltimaBatcher2D.MAX_SPRITES]);
-        StencilField.SetValue(batcher, DepthStencilState.Default);
+            .SetValue(batcher, new GfxTexture[UltimaBatcher2D.MAX_SPRITES]);
+        StencilField.SetValue(batcher, GfxDepth.ReadWrite);
         if (failFlush)
         {
-            // State validation fails before any native/device work, only when a queued draw is flushed.
-            var device = (GraphicsDevice)RuntimeHelpers.GetUninitializedObject(typeof(GraphicsDevice));
-            GC.SuppressFinalize(device);
-            typeof(GraphicsDevice).GetProperty(nameof(GraphicsDevice.IsDisposed))!.SetValue(device, true);
-            typeof(UltimaBatcher2D).GetField("<GraphicsDevice>k__BackingField", BindingFlags.NonPublic | BindingFlags.Instance)!
-                .SetValue(batcher, device);
-            typeof(UltimaBatcher2D).GetField("_blendState", BindingFlags.NonPublic | BindingFlags.Instance)!
-                .SetValue(batcher, BlendState.AlphaBlend);
+            // The upload to the disposed vertex buffer fails, only when a queued draw is flushed.
+            var gfx = new RecordingGfxDevice { Record = false };
+            GfxBuffer vertices = gfx.CreateBuffer(GfxBufferKind.QuadVertices, UltimaBatcher2D.MAX_SPRITES * 192, true);
+            vertices.Dispose();
+            typeof(UltimaBatcher2D).GetField("<Gfx>k__BackingField", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(batcher, gfx);
+            typeof(UltimaBatcher2D).GetField("_vertexBuffer", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(batcher, vertices);
         }
         return batcher;
     }
 
     private static void AssertFlushFailure(Exception? error)
-        => Assert.Equal(nameof(GraphicsDevice), Assert.IsType<ObjectDisposedException>(error).ObjectName);
+        => Assert.IsType<ObjectDisposedException>(error);
 
     private static void DrawList(string method, UltimaBatcher2D batcher, List<GameObject> list) =>
         typeof(RenderLists).GetMethods(BindingFlags.NonPublic | BindingFlags.Static).Single(m => m.Name == method && !m.IsGenericMethod)!
@@ -885,7 +888,7 @@ public sealed partial class GpuLegacyDepthParityTests : IDisposable
                 UltimaBatcher2D.BuildShadowQuad(ref quad, position, new Rectangle(0, 0, 44, 44), 64, 64, false, depth);
                 depth = quad.Position0.Z;
             }
-            States.Add((DepthStencilState)StencilField.GetValue(batcher)!);
+            States.Add(ClassicUO.Graphics.Fna.FnaStates.Depth(StencilOf(batcher), 0));
             Depths.Add(depth);
             Modes.Add(mode);
             Hues.Add(hue);
@@ -898,10 +901,10 @@ public sealed partial class GpuLegacyDepthParityTests : IDisposable
             }
             return !QueueSprite;
         }
-        public bool Draw(Texture2D t, Vector2 p, Rectangle s, Vector3 h, bool f, bool scaled, float d, SpriteCaptureMode m)
+        public bool Draw(GfxTexture t, Vector2 p, Rectangle s, Vector3 h, bool f, bool scaled, float d, SpriteCaptureMode m)
             => Capture(d, m, h, p);
-        public bool DrawRotated(Texture2D t, Vector2 p, Rectangle s, Vector3 h, float r, float d) => Capture(d, SpriteCaptureMode.Normal, h, p);
-        public bool DrawSitted(Texture2D t, Vector2 p, Rectangle s, Vector3 mod, Vector3 h, bool f, float d) => Capture(d, SpriteCaptureMode.Normal, h, p);
+        public bool DrawRotated(GfxTexture t, Vector2 p, Rectangle s, Vector3 h, float r, float d) => Capture(d, SpriteCaptureMode.Normal, h, p);
+        public bool DrawSitted(GfxTexture t, Vector2 p, Rectangle s, Vector3 mod, Vector3 h, bool f, float d) => Capture(d, SpriteCaptureMode.Normal, h, p);
     }
 
     private sealed class DepthMarker(DepthCapture capture) : GameObject(null)
@@ -979,7 +982,7 @@ public sealed partial class GpuLegacyDepthParityTests : IDisposable
         Assert.True(gpu.DrawLandEffect(batcher, TestEffect(lightning: true), .5f));
         Assert.Equal(1, Assert.Single(capture.LandAnchors));
         Assert.False(Assert.Single(capture.States).DepthBufferWriteEnable);
-        Assert.Same(DepthStencilState.Default, StencilField.GetValue(batcher));
+        Assert.Equal(GfxDepth.ReadWrite, StencilField.GetValue(batcher));
     }
 
     [Theory]
@@ -1071,7 +1074,7 @@ public sealed partial class GpuLegacyDepthParityTests : IDisposable
         Assert.Equal(2, capture.States.Count(s => !s.DepthBufferWriteEnable));
         Assert.True(capture.Modes.LastIndexOf(SpriteCaptureMode.Shadow) >
             capture.States.FindLastIndex(s => !s.DepthBufferWriteEnable));
-        Assert.Same(DepthStencilState.Default, StencilField.GetValue(batcher));
+        Assert.Equal(GfxDepth.ReadWrite, StencilField.GetValue(batcher));
     }
 
     [Fact]
@@ -1366,14 +1369,14 @@ public sealed partial class GpuLegacyDepthParityTests : IDisposable
         var gpu = (GpuWorldRenderer)RuntimeHelpers.GetUninitializedObject(typeof(GpuWorldRenderer));
         foreach (var (name, value) in new (string, object)[] { ("_pack", pack), ("_scene", new GameScene(world)), ("_object", obj), ("_dynamic", new SpriteInstance[2]) })
             typeof(GpuWorldRenderer).GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(gpu, value);
-        var texture = (Texture2D)RuntimeHelpers.GetUninitializedObject(typeof(Texture2D));
+        var texture = TestTexture.New();
         var rect = new Rectangle(0, 0, 44, 44);
         PackSpriteMap.Register(texture, rect, 0);
         try
         {
             var batcher = TestBatcher();
             batcher.Capture = gpu;
-            batcher.Draw(texture, Vector2.Zero, rect, Vector3.UnitZ, 0f, Vector2.Zero, Vector2.One, SpriteEffects.None, 201.77f);
+            batcher.Draw(texture, Vector2.Zero, rect, Vector3.UnitZ, 0f, Vector2.Zero, Vector2.One, ClassicUO.Renderer.SpriteEffects.None, 201.77f);
             batcher.DrawShadow(texture, Vector2.Zero, rect, false, 201.77f);
             var instances = gpu.DynamicInstances.ToArray();
             Assert.Equal(2, instances.Length);
@@ -1487,7 +1490,7 @@ public sealed partial class GpuLegacyDepthParityTests : IDisposable
             new DepthMarker(capture), TestEffect(), TestEffect(), new DepthMarker(capture), TestEffect()
         });
         Assert.Equal(new[] { true, false, false, true, false }, capture.States.Select(s => s.DepthBufferWriteEnable));
-        Assert.Same(DepthStencilState.Default, StencilField.GetValue(batcher));
+        Assert.Equal(GfxDepth.ReadWrite, StencilField.GetValue(batcher));
     }
 
     [Theory]
@@ -1504,7 +1507,7 @@ public sealed partial class GpuLegacyDepthParityTests : IDisposable
             transparent ? "DrawWorldRenderList" : "DrawEffectRenderList", batcher, new List<GameObject> { TestEffect() }));
         AssertFlushFailure(error.InnerException);
         Assert.Single(capture.States);
-        Assert.Same(DepthStencilState.Default, StencilField.GetValue(batcher));
+        Assert.Equal(GfxDepth.ReadWrite, StencilField.GetValue(batcher));
         Assert.Equal(0, QueueField.GetValue(batcher));
     }
 
@@ -1522,7 +1525,7 @@ public sealed partial class GpuLegacyDepthParityTests : IDisposable
         Exception? failedException = null;
         void OnFailure(object? sender, System.Runtime.ExceptionServices.FirstChanceExceptionEventArgs args)
         {
-            if (Environment.CurrentManagedThreadId != thread || args.Exception is not ObjectDisposedException { ObjectName: nameof(GraphicsDevice) })
+            if (Environment.CurrentManagedThreadId != thread || args.Exception is not ObjectDisposedException)
                 return;
             // Reflection may deliver the same exception again across the extracted stage boundary.
             if (ReferenceEquals(failedException, args.Exception)) return;
@@ -1549,7 +1552,7 @@ public sealed partial class GpuLegacyDepthParityTests : IDisposable
         }
         Assert.Equal(1, failedFlushes);
         Assert.False(Assert.Single(capture.States).DepthBufferWriteEnable);
-        Assert.Same(DepthStencilState.Default, StencilField.GetValue(batcher));
+        Assert.Equal(GfxDepth.ReadWrite, StencilField.GetValue(batcher));
         Assert.Equal(0, batcher.PendingSprites);
         capture.QueueSprite = false;
         DrawList("DrawWorldRenderList", batcher, new List<GameObject> { new DepthMarker(capture) });
@@ -1587,7 +1590,7 @@ public sealed partial class GpuLegacyDepthParityTests : IDisposable
             Assert.Null(error);
         }
         Assert.False(Assert.Single(capture.States).DepthBufferWriteEnable);
-        Assert.Same(DepthStencilState.Default, StencilField.GetValue(batcher));
+        Assert.Equal(GfxDepth.ReadWrite, StencilField.GetValue(batcher));
     }
 
     [Theory]
@@ -1600,7 +1603,7 @@ public sealed partial class GpuLegacyDepthParityTests : IDisposable
         var error = Assert.Throws<TargetInvocationException>(() => DrawList(
             transparent ? "DrawWorldRenderList" : "DrawEffectRenderList", batcher, new List<GameObject> { TestEffect() }));
         AssertFlushFailure(error.InnerException);
-        Assert.Same(DepthStencilState.Default, StencilField.GetValue(batcher));
+        Assert.Equal(GfxDepth.ReadWrite, StencilField.GetValue(batcher));
         Assert.Equal(0, QueueField.GetValue(batcher));
     }
 
@@ -1695,8 +1698,8 @@ public sealed partial class GpuLegacyDepthParityTests : IDisposable
                 if (mixed && i == 8) data[0x0E80 + i].Flags = TileFlags.Translucent;
             }
             // Use ChunkMesh's real first-seen texture buckets, with device-free texture identities.
-            var textureA = (Texture2D)RuntimeHelpers.GetUninitializedObject(typeof(Texture2D));
-            var textureB = (Texture2D)RuntimeHelpers.GetUninitializedObject(typeof(Texture2D));
+            var textureA = TestTexture.New();
+            var textureB = TestTexture.New();
             var textures = Enumerable.Range(0, 10).Select(i => twoTextures && i == 7 ? textureB : textureA).ToArray();
             var buckets = new TextureBucketTracker(2);
             foreach (var texture in textures) buckets.Count(texture);

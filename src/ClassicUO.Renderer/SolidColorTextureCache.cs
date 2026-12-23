@@ -1,28 +1,30 @@
 ﻿// SPDX-License-Identifier: BSD-2-Clause
 
+using ClassicUO.Graphics;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
+using System;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 
 namespace ClassicUO.Renderer
 {
     public static class SolidColorTextureCache
     {
-        private static readonly Dictionary<Color, Texture2D> _textures = new Dictionary<Color, Texture2D>();
+        private static readonly Dictionary<Color, GfxTexture> _textures = new Dictionary<Color, GfxTexture>();
 
-        private static GraphicsDevice _device;
+        private static GfxDevice _device;
 
         /// <summary>Test seam: makes the texture of a color when no device was set (controls take one at construction). Only a cache miss reads it.</summary>
-        internal static System.Func<Color, Texture2D> TextureWithoutDeviceForTests;
+        internal static System.Func<Color, GfxTexture> TextureWithoutDeviceForTests;
 
-        public static void Initialize(GraphicsDevice device)
+        public static void Initialize(GfxDevice device)
         {
             _device = device;
         }
 
-        public static Texture2D GetTexture(Color color)
+        public static GfxTexture GetTexture(Color color)
         {
-            if (_textures.TryGetValue(color, out Texture2D texture))
+            if (_textures.TryGetValue(color, out GfxTexture texture))
             {
                 return texture;
             }
@@ -35,16 +37,8 @@ namespace ClassicUO.Renderer
                 return texture;
             }
 
-            texture = new Texture2D
-            (
-                _device,
-                1,
-                1,
-                false,
-                SurfaceFormat.Color
-            );
-
-            texture.SetData(new[] { color });
+            texture = _device.CreateTexture(1, 1, GfxFormat.Rgba8);
+            _device.Update(texture, texture.Bounds, MemoryMarshal.AsBytes(new ReadOnlySpan<Color>(in color)));
             TextureUploads.Changed();
             _textures[color] = texture;
 

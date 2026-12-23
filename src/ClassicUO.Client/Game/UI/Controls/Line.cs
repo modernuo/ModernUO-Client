@@ -1,15 +1,15 @@
 ﻿// SPDX-License-Identifier: BSD-2-Clause
 
 using ClassicUO.Game.Scenes;
+using ClassicUO.Graphics;
 using ClassicUO.Renderer;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 
 namespace ClassicUO.Game.UI.Controls
 {
     internal class Line : Control
     {
-        private readonly Texture2D _texture;
+        private readonly GfxTexture _texture;
 
         public Line(int x, int y, int w, int h, uint color)
         {

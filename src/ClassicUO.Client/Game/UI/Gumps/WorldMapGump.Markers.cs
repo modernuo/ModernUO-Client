@@ -7,6 +7,7 @@ using ClassicUO.Game.GameObjects;
 using ClassicUO.Game.Managers;
 using ClassicUO.Game.Scenes;
 using ClassicUO.Game.UI.Controls;
+using ClassicUO.Graphics;
 using ClassicUO.Input;
 using ClassicUO.IO;
 using ClassicUO.Network.Encryption;
@@ -15,7 +16,6 @@ using ClassicUO.Resources;
 using ClassicUO.Utility;
 using ClassicUO.Utility.Logging;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 using SDL3;
 using System;
 using System.Collections.Generic;
@@ -41,7 +41,7 @@ namespace ClassicUO.Game.UI.Gumps
             public int Y { get; set; }
             public int MapId { get; set; }
             public Color Color { get; set; }
-            public Texture2D MarkerIcon { get; set; }
+            public GfxTexture MarkerIcon { get; set; }
             public string MarkerIconName { get; set; }
             public int ZoomIndex { get; set; }
             public string ColorName { get; set; }
@@ -207,7 +207,7 @@ namespace ClassicUO.Game.UI.Gumps
                 fs.CopyTo(ms);
                 ms.Seek(0, SeekOrigin.Begin);
 
-                Texture2D texture;
+                GfxTexture texture;
 
                 if (cursorFormat)
                 {
@@ -215,7 +215,7 @@ namespace ClassicUO.Game.UI.Gumps
                 }
                 else
                 {
-                    texture = Texture2D.FromStream(Client.Game.GraphicsDevice, ms);
+                    texture = Graphics.Fna.FnaImage.LoadTexture(Client.Game.Gfx, ms);
                     ClassicUO.Renderer.TextureUploads.Changed();
                 }
 
@@ -254,7 +254,7 @@ namespace ClassicUO.Game.UI.Gumps
 
                     string icon = reader.GetAttribute("Icon")?.ToLower();
 
-                    if (icon != null && _markerIcons.TryGetValue(icon, out Texture2D value))
+                    if (icon != null && _markerIcons.TryGetValue(icon, out GfxTexture value))
                     {
                         marker.MarkerIcon = value;
 
@@ -339,7 +339,7 @@ namespace ClassicUO.Game.UI.Gumps
 
             marker.MarkerIconName = iconSplits[0].ToLower();
 
-            if (_markerIcons.TryGetValue(iconSplits[0].ToLower(), out Texture2D value))
+            if (_markerIcons.TryGetValue(iconSplits[0].ToLower(), out GfxTexture value))
             {
                 marker.MarkerIcon = value;
             }
@@ -368,7 +368,7 @@ namespace ClassicUO.Game.UI.Gumps
                 ZoomIndex = splits.Length == 7 ? int.Parse(splits[6]) : 3
             };
 
-            if (_markerIcons.TryGetValue(splits[4].ToLower(), out Texture2D value))
+            if (_markerIcons.TryGetValue(splits[4].ToLower(), out GfxTexture value))
             {
                 marker.MarkerIcon = value;
             }
@@ -436,7 +436,7 @@ namespace ClassicUO.Game.UI.Gumps
                 ZoomIndex = markerZoomLevel
             };
 
-            if (!string.IsNullOrWhiteSpace(mapMarker.MarkerIconName) && _markerIcons.TryGetValue(mapMarker.MarkerIconName, out Texture2D markerIconTexture))
+            if (!string.IsNullOrWhiteSpace(mapMarker.MarkerIconName) && _markerIcons.TryGetValue(mapMarker.MarkerIconName, out GfxTexture markerIconTexture))
             {
                 mapMarker.MarkerIcon = markerIconTexture;
             }
@@ -530,7 +530,7 @@ namespace ClassicUO.Game.UI.Gumps
                 ZoomIndex = splits.Length == 7 ? int.Parse(splits[6]) : 3
             };
 
-            if (_markerIcons.TryGetValue(splits[4].ToLower(), out Texture2D value))
+            if (_markerIcons.TryGetValue(splits[4].ToLower(), out GfxTexture value))
             {
                 marker.MarkerIcon = value;
             }

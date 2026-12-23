@@ -7,8 +7,8 @@ using ClassicUO.Ecs;
 using ClassicUO.Game;
 using ClassicUO.Game.Data;
 using ClassicUO.Game.Scenes;
+using ClassicUO.Graphics;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 using Uo.Pack;
 using Uo.Render;
 using Xunit;
@@ -49,7 +49,7 @@ namespace ClassicUO.UnitTests.Ecs
             foreach (var l in extract.Lights) { h.Add(l.Item); h.Add((ulong)(uint)l.X); h.Add((ulong)(uint)l.Y); h.Add(l.Authored ? 1UL : 0UL); }
         }
 
-        private static void DigestLegacy(ref Fnv h, List<LegacyDraw> calls, MobileSpriteExtract extract, Dictionary<Texture2D, int> textures)
+        private static void DigestLegacy(ref Fnv h, List<LegacyDraw> calls, MobileSpriteExtract extract, Dictionary<GfxTexture, int> textures)
         {
             h.Add((ulong)calls.Count);
             foreach (var d in calls)
@@ -77,7 +77,7 @@ namespace ClassicUO.UnitTests.Ecs
             var atlas = new FakeAtlas(anims, Array.Empty<SpriteEntry>());
             Record e = MobileCase(new WorldMirror(), name);
             var extract = new MobileSpriteExtract(anims);
-            var textures = new Dictionary<Texture2D, int>(ReferenceEqualityComparer.Instance);
+            var textures = new Dictionary<GfxTexture, int>(ReferenceEqualityComparer.Instance);
             var h = new Fnv { H = 14695981039346656037UL };
             cache.SelectValid = true;
             cache.SelectGen = 1;

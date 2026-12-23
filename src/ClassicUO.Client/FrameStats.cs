@@ -338,8 +338,8 @@ namespace ClassicUO
         ArtRetiringKiB,
         ArtAllowanceKiB,
         LandReadyCapReleases,
-        // legacy_flush_lazy / legacy_small_flush: basic effect pass applies, technique sets around instance draws, vertex stream
-        // binds by the batcher, and the instance flushes (and sprites) sent to the quad path
+        // what the graphics device sent and could not skip (GfxCounters): applies of a program with its uniforms, program
+        // changes, vertex buffer bindings. legacy_small_flush: the instance flushes (and sprites) sent to the quad path
         LegPassApplies,
         LegTechniqueSets,
         LegStreamBinds,

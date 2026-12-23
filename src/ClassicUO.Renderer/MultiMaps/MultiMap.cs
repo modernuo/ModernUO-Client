@@ -1,8 +1,9 @@
 ﻿using ClassicUO.Assets;
-using Microsoft.Xna.Framework.Graphics;
+using ClassicUO.Graphics;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading.Tasks;
 
@@ -10,10 +11,10 @@ namespace ClassicUO.Renderer.MultiMaps
 {
     public sealed class MultiMap
     {
-        private readonly GraphicsDevice _device;
+        private readonly GfxDevice _device;
         private readonly MultiMapLoader _multiMapLoader;
 
-        public MultiMap(MultiMapLoader multiMapLodaer, GraphicsDevice device)
+        public MultiMap(MultiMapLoader multiMapLodaer, GfxDevice device)
         {
             _multiMapLoader = multiMapLodaer;
             _device = device;
@@ -36,15 +37,9 @@ namespace ClassicUO.Renderer.MultiMaps
                 return default;
             }
 
-            var texture = new Texture2D(_device, multiMapInfo.Width, multiMapInfo.Height, false, SurfaceFormat.Color);
-            unsafe
-            {
-                fixed (uint* ptr = multiMapInfo.Pixels)
-                {
-                    texture.SetDataPointerEXT(0, null, (IntPtr)ptr, sizeof(uint) * multiMapInfo.Width * multiMapInfo.Height);
-                    TextureUploads.Changed();
-                }
-            }
+            var texture = _device.CreateTexture(multiMapInfo.Width, multiMapInfo.Height, GfxFormat.Rgba8);
+            _device.Update(texture, texture.Bounds, MemoryMarshal.AsBytes(multiMapInfo.Pixels));
+            TextureUploads.Changed();
 
             return new SpriteInfo()
             {

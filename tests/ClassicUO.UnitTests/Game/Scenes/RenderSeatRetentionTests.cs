@@ -7,12 +7,13 @@ using ClassicUO.Assets;
 using ClassicUO.Ecs;
 using ClassicUO.Game;
 using ClassicUO.Game.Data;
+using ClassicUO.Graphics;
 using ClassicUO.Renderer;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 using Uo.Pack;
 using Uo.Render;
 using Xunit;
+using ClassicUO.UnitTests.Graphics;
 using ClassicUO.UnitTests.TestSupport;
 
 namespace ClassicUO.UnitTests.Game.Scenes;
@@ -20,7 +21,7 @@ namespace ClassicUO.UnitTests.Game.Scenes;
 [Collection("SpanBuffersCollection")]
 public class RenderSeatRetentionTests
 {
-    private static readonly Texture2D Texture = (Texture2D)RuntimeHelpers.GetUninitializedObject(typeof(Texture2D));
+    private static readonly GfxTexture Texture = TestTexture.New();
     private static (AnimationsLoader, GpuSpriteTables) Fixture()
     {
         var bodies = new AnimBodyEntry[1024];
@@ -136,14 +137,14 @@ public class RenderSeatRetentionTests
     private sealed class Recorder : ISpriteCapture
     {
         public List<LegacyDraw> Calls = new();
-        public bool Draw(Texture2D t, Vector2 p, Rectangle s, Vector3 h, bool f, bool scaled, float d, SpriteCaptureMode m)
+        public bool Draw(GfxTexture t, Vector2 p, Rectangle s, Vector3 h, bool f, bool scaled, float d, SpriteCaptureMode m)
         {
             Calls.Add(new LegacyDraw { Texture = t, Position = p, Source = s, Hue = h, Flip = f, Depth = d, Mode = m });
             return true;
         }
 
-        public bool DrawRotated(Texture2D t, Vector2 p, Rectangle s, Vector3 h, float r, float d) => true;
-        public bool DrawSitted(Texture2D t, Vector2 p, Rectangle s, Vector3 m, Vector3 h, bool f, float d)
+        public bool DrawRotated(GfxTexture t, Vector2 p, Rectangle s, Vector3 h, float r, float d) => true;
+        public bool DrawSitted(GfxTexture t, Vector2 p, Rectangle s, Vector3 m, Vector3 h, bool f, float d)
         {
             Calls.Add(new LegacyDraw { Texture = t, Position = p, Source = s, Hue = h, Flip = f, Depth = d, Mode = SpriteCaptureMode.Sitted, SitMod = m });
             return true;

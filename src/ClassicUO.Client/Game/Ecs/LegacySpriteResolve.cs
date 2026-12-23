@@ -1,16 +1,16 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 using System;
+using ClassicUO.Graphics;
 using ClassicUO.Renderer;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 
 namespace ClassicUO.Game
 {
     /// <summary>One Legacy batcher call: Draw (Normal), DrawShadow (Shadow) or DrawCharacterSitted (Sitted).</summary>
     internal struct LegacyDraw
     {
-        public Texture2D Texture;
+        public GfxTexture Texture;
         public Vector2 Position;
         public Rectangle Source;
         public Vector3 Hue;

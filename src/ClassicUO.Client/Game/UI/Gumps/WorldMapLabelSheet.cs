@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 using System;
+using System.Runtime.InteropServices;
+using ClassicUO.Graphics;
 using ClassicUO.Renderer;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 
 namespace ClassicUO.Game.UI.Gumps
 {
@@ -30,7 +31,7 @@ namespace ClassicUO.Game.UI.Gumps
         internal static readonly Rectangle Orange = Solid(2);
         internal static readonly Rectangle DarkRed = Solid(3);
 
-        private static Texture2D _texture;
+        private static GfxTexture _texture;
 
         /// <summary>The sprite of a dot in that colour, or of the player's own diamond.</summary>
         internal static Rectangle Marker(Color color, bool own) =>
@@ -39,12 +40,12 @@ namespace ClassicUO.Game.UI.Gumps
         // the inside of a block of that colour
         private static Rectangle Solid(int index) => new Rectangle((_dots.Length + 1) * CELL + index * SOLID + 1, 1, SOLID - 2, SOLID - 2);
 
-        internal static Texture2D GetTexture(GraphicsDevice device)
+        internal static GfxTexture GetTexture(GfxDevice device)
         {
             if (_texture == null || _texture.IsDisposed)
             {
-                _texture = new Texture2D(device, Width, HEIGHT, false, SurfaceFormat.Color);
-                _texture.SetData(Pixels());
+                _texture = device.CreateTexture(Width, HEIGHT, GfxFormat.Rgba8);
+                device.Update(_texture, _texture.Bounds, MemoryMarshal.AsBytes<Color>(Pixels()));
                 TextureUploads.Changed();
             }
 

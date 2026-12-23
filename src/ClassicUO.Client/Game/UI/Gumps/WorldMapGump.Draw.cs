@@ -7,6 +7,7 @@ using ClassicUO.Game.GameObjects;
 using ClassicUO.Game.Managers;
 using ClassicUO.Game.Scenes;
 using ClassicUO.Game.UI.Controls;
+using ClassicUO.Graphics;
 using ClassicUO.Input;
 using ClassicUO.IO;
 using ClassicUO.Network.Encryption;
@@ -15,7 +16,6 @@ using ClassicUO.Resources;
 using ClassicUO.Utility;
 using ClassicUO.Utility.Logging;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 using SDL3;
 using System;
 using System.Collections.Generic;
@@ -754,7 +754,7 @@ namespace ClassicUO.Game.UI.Gumps
             rot.Y += y + height;
 
             var window = new Rectangle(x, y, Width - 8, Height - 8);
-            var canvas = new LabelCanvas(batcher, layerDepth, _nameStyle == MapNameStyle.Classic ? null : WorldMapLabelSheet.GetTexture(batcher.GraphicsDevice));
+            var canvas = new LabelCanvas(batcher, layerDepth, _nameStyle == MapNameStyle.Classic ? null : WorldMapLabelSheet.GetTexture(batcher.Gfx));
 
             WorldMapLabels.Draw(ref canvas, _nameStyle, WorldMapLabels.ClampAnchor(rot, window), window, in label, _nameSizes);
         }
@@ -763,9 +763,9 @@ namespace ClassicUO.Game.UI.Gumps
         {
             private readonly UltimaBatcher2D _batcher;
             private readonly float _layerDepth;
-            private readonly Texture2D _sheet;
+            private readonly GfxTexture _sheet;
 
-            public LabelCanvas(UltimaBatcher2D batcher, float layerDepth, Texture2D sheet)
+            public LabelCanvas(UltimaBatcher2D batcher, float layerDepth, GfxTexture sheet)
             {
                 _batcher = batcher;
                 _layerDepth = layerDepth;
@@ -1037,7 +1037,7 @@ namespace ClassicUO.Game.UI.Gumps
 
             Vector3 hueVector = ShaderHueTranslator.GetHueVector(0);
 
-            Texture2D texture = SolidColorTextureCache.GetTexture(Color.DarkGray);
+            GfxTexture texture = SolidColorTextureCache.GetTexture(Color.DarkGray);
 
             batcher.Draw
             (
@@ -1094,7 +1094,7 @@ namespace ClassicUO.Game.UI.Gumps
         )
         {
             Vector3 hueVector = ShaderHueTranslator.GetHueVector(0);
-            Texture2D texture = SolidColorTextureCache.GetTexture(zone.Color);
+            GfxTexture texture = SolidColorTextureCache.GetTexture(zone.Color);
 
             for (int i = 0, j = 1; i < zone.Vertices.Count; i++, j++)
             {
@@ -1121,9 +1121,9 @@ namespace ClassicUO.Game.UI.Gumps
         {
             const int GRID_SKIP = 8;
             Vector3 hueVector = ShaderHueTranslator.GetHueVector(0);
-            Texture2D colorTexture = SolidColorTextureCache.GetTexture(_semiTransparentWhiteForGrid);
+            GfxTexture colorTexture = SolidColorTextureCache.GetTexture(_semiTransparentWhiteForGrid);
 
-            batcher.SetBlendState(BlendState.Additive);
+            batcher.SetBlendState(GfxBlend.Additive);
 
             for (int worldY = (srcRect.Y / GRID_SKIP) * GRID_SKIP; worldY < srcRect.Y + srcRect.Height; worldY += GRID_SKIP)
             {
@@ -1141,7 +1141,7 @@ namespace ClassicUO.Game.UI.Gumps
                 batcher.DrawLine(colorTexture, start, end, hueVector, 1, layerDepth);
             }
 
-            batcher.SetBlendState(null);
+            batcher.SetBlendState(GfxBlend.AlphaBlend);
         }
 
         private void DrawWMEntity

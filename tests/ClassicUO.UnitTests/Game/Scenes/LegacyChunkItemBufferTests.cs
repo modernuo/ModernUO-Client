@@ -5,10 +5,11 @@ using System.Runtime.InteropServices;
 using ClassicUO.Game;
 using ClassicUO.Game.Map;
 using ClassicUO.Game.Scenes;
+using ClassicUO.Graphics;
 using ClassicUO.Renderer;
 using ClassicUO.UnitTests.Ecs;
+using ClassicUO.UnitTests.Graphics;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 using Xunit;
 using Uo.Buffers;
 
@@ -22,9 +23,7 @@ namespace ClassicUO.UnitTests.Game.Scenes
             internal SpriteInfo Info;
             internal Atlas()
             {
-                var texture = (Texture2D)RuntimeHelpers.GetUninitializedObject(typeof(Texture2D));
-                typeof(Texture2D).GetProperty(nameof(Texture2D.Width)).SetValue(texture, 2048);
-                typeof(Texture2D).GetProperty(nameof(Texture2D.Height)).SetValue(texture, 2048);
+                var texture = TestTexture.New(2048, 2048);
                 Info = new SpriteInfo { Texture = texture, UV = new Rectangle(123, 457, 44, 60) };
             }
             public ref readonly SpriteInfo Art(uint graphic) => ref Info;
@@ -42,7 +41,7 @@ namespace ClassicUO.UnitTests.Game.Scenes
             vertices = new UltimaBatcher2D.PositionNormalTextureColor4[4];
             SetField(batcher, "_started", true);
             SetField(batcher, "_vertexInfo", vertices);
-            SetField(batcher, "_textureInfo", new Texture2D[4]);
+            SetField(batcher, "_textureInfo", new GfxTexture[4]);
             return batcher;
         }
 
@@ -227,13 +226,13 @@ namespace ClassicUO.UnitTests.Game.Scenes
             int epoch = ClassicUO.Renderer.Animations.AtlasPageClock.FreedEpoch;
             cache.SetSource(atlas, 1, epoch);
             cache.Commit(chunk, 1, 1, 0);
-            var buffer = (DynamicVertexBuffer)RuntimeHelpers.GetUninitializedObject(typeof(DynamicVertexBuffer));
+            var buffer = new ClassicUO.UnitTests.Graphics.RecordingGfxDevice { Record = false }.CreateBuffer(ClassicUO.Graphics.GfxBufferKind.SpriteInstances, 44, true);
             typeof(LegacyItemCache).GetProperty(nameof(LegacyItemCache.Buffer)).SetValue(cache, buffer);
             try
             {
                 Assert.True(cache.ResourcesLive());
                 // Retirement publishes its epoch after disposing the page. Only that epoch requires a rescan.
-                typeof(GraphicsResource).GetProperty(nameof(GraphicsResource.IsDisposed)).SetValue(atlas.Info.Texture, true);
+                atlas.Info.Texture.Dispose();
                 Assert.True(cache.ResourcesLive());
                 ClassicUO.Renderer.Animations.AtlasPageClock.FreedEpoch++;
                 Assert.False(cache.ResourcesLive());
@@ -246,17 +245,17 @@ namespace ClassicUO.UnitTests.Game.Scenes
                 cache.SetSource(atlas, 1);
                 cache.Commit(chunk, 1, 2, 0);
                 Assert.True(cache.ResourcesLive());
-                typeof(GraphicsResource).GetProperty(nameof(GraphicsResource.IsDisposed)).SetValue(buffer, true);
+                buffer.Dispose();
                 Assert.False(cache.ResourcesLive());
                 // A page may retire while resolving a later sprite in a build, before SetSource stamps its epoch.
-                typeof(GraphicsResource).GetProperty(nameof(GraphicsResource.IsDisposed)).SetValue(atlas.Info.Texture, true);
+                atlas.Info.Texture.Dispose();
                 cache.SetSource(atlas, 1);
                 Assert.False(cache.ValidateResources(atlas, 1));
             }
             finally
             {
                 ClassicUO.Renderer.Animations.AtlasPageClock.FreedEpoch = epoch;
-                // CPU fixture has no native buffer to dispose.
+                // the buffer is disposed already
                 typeof(LegacyItemCache).GetProperty(nameof(LegacyItemCache.Buffer)).SetValue(cache, null);
             }
         }
@@ -281,7 +280,7 @@ namespace ClassicUO.UnitTests.Game.Scenes
             Assert.False(cache.ValidateResources(atlas, 2, 1)); // source replaced
             cache.SetSource(atlas, 2, 1);
             cache.Commit(chunk, 1, 2, 0);
-            typeof(GraphicsResource).GetProperty(nameof(GraphicsResource.IsDisposed)).SetValue(atlas.Info.Texture, true);
+            atlas.Info.Texture.Dispose();
             Assert.False(cache.ValidateResources(atlas, 2, 2));
             Assert.True(cache.Dirty);
             // CPU-only fixture: EnsureBuffer's upload/recreation and draw-state restoration require Task 5's device gate.

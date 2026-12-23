@@ -1,3 +1,4 @@
+using ClassicUO.Graphics.Fna;
 using System;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -39,7 +40,7 @@ public class ArtReviewRegressionTests
     [InlineData(1, 1, 0, DepthFormat.Depth24Stencil8, 4, false)]
     [InlineData(1, 1, 1, DepthFormat.Depth24Stencil8, 4, true)]
     public void NativeCandidateMustHaveEveryRequestedAttachment(int color, int depth, int msaa, DepthFormat format, int samples, bool valid)
-        => Assert.Equal(valid, GpuInterop.RenderTargetAllocationValid((IntPtr)color, (IntPtr)depth, (IntPtr)msaa, format, samples));
+        => Assert.Equal(valid, FnaDevice.Complete((IntPtr)color, (IntPtr)depth, (IntPtr)msaa, format, samples));
 
     [Fact]
     public void NativeAllocationCallbackOnlyCapturesResourceErrorsAndNeverDeviceLoss()

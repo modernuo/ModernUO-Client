@@ -12,11 +12,11 @@ using ClassicUO.Game.Map;
 using ClassicUO.Game.UI.Gumps;
 using ClassicUO.Network;
 using ClassicUO.Renderer;
+using ClassicUO.UnitTests.Graphics;
 using ClassicUO.UnitTests.Network.Packets;
 using ClassicUO.UnitTests.TestSupport;
 using ClassicUO.Utility;
 using FluentAssertions;
-using Microsoft.Xna.Framework.Graphics;
 using Uo.Pack;
 using Xunit;
 
@@ -75,12 +75,9 @@ namespace ClassicUO.UnitTests.Game.UI
             writer.Write(_store, StoreConst.MagicGumps, 0);
             files.Gumps.LoadStore(_store);
 
-            // FNA3D ignores an upload to a null device
-            var device = (GraphicsDevice)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(GraphicsDevice));
-            GC.SuppressFinalize(device);
-            Texture2D texture = GameSeam.TextureWithoutDevice();
-            typeof(GraphicsResource).GetField("graphicsDevice", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(texture, device);
-            _seam.Game.UO.Gumps.SetResidentForTests(SmallMap, texture, Size, Size);
+            typeof(GameController).GetProperty(nameof(GameController.Gfx), BindingFlags.Instance | BindingFlags.NonPublic)!
+                .SetValue(_seam.Game, new RecordingGfxDevice { Record = false });
+            _seam.Game.UO.Gumps.SetResidentForTests(SmallMap, TestTexture.New(Size, Size), Size, Size);
 
             Chunk.StaticTileData = files.TileData.StaticData;
             // a chunk load asks for its texmaps

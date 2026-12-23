@@ -9,9 +9,10 @@ using ClassicUO.Ecs;
 using ClassicUO.Game;
 using ClassicUO.Game.Data;
 using ClassicUO.Game.Scenes;
+using ClassicUO.Graphics;
 using ClassicUO.Renderer;
+using ClassicUO.UnitTests.Graphics;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 using Uo.Pack;
 using Uo.Render;
 using Xunit;
@@ -72,7 +73,7 @@ public class RenderPoseFix1Tests
 
     private sealed class Atlas : ILegacySpriteSource
     {
-        private static readonly Texture2D Texture = (Texture2D)RuntimeHelpers.GetUninitializedObject(typeof(Texture2D));
+        private static readonly GfxTexture Texture = TestTexture.New();
         private readonly AnimationsLoader _anims;
         private readonly Dictionary<(ushort, byte, byte, bool), SpriteInfo[]> _frames = new();
         private SpriteInfo _dummy;
@@ -105,13 +106,13 @@ public class RenderPoseFix1Tests
     private sealed class Recorder : ISpriteCapture
     {
         public readonly List<LegacyDraw> Calls = new();
-        public bool Draw(Texture2D t, Vector2 p, Rectangle s, Vector3 h, bool flip, bool scaled, float depth, SpriteCaptureMode mode)
+        public bool Draw(GfxTexture t, Vector2 p, Rectangle s, Vector3 h, bool flip, bool scaled, float depth, SpriteCaptureMode mode)
         {
             Calls.Add(new LegacyDraw { Texture = t, Position = p, Source = s, Hue = h, Flip = flip, Depth = depth, Mode = mode });
             return true;
         }
-        public bool DrawRotated(Texture2D t, Vector2 p, Rectangle s, Vector3 h, float rotation, float depth) => throw new NotSupportedException();
-        public bool DrawSitted(Texture2D t, Vector2 p, Rectangle s, Vector3 m, Vector3 h, bool flip, float depth) => throw new NotSupportedException();
+        public bool DrawRotated(GfxTexture t, Vector2 p, Rectangle s, Vector3 h, float rotation, float depth) => throw new NotSupportedException();
+        public bool DrawSitted(GfxTexture t, Vector2 p, Rectangle s, Vector3 m, Vector3 h, bool flip, float depth) => throw new NotSupportedException();
     }
 
     private static List<LegacyDraw> Draw(MobileSpriteExtract extract, Atlas atlas, Record e, MobileFrameCache cache)

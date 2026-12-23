@@ -76,6 +76,8 @@
     <ProjectReference Include="..\..\external\FNA\FNA.Core.csproj" />
     <ProjectReference Include="..\ClassicUO.Assets\ClassicUO.Assets.csproj" />
     <ProjectReference Include="..\ClassicUO.Ecs\ClassicUO.Ecs.csproj" />
+    <ProjectReference Include="..\ClassicUO.Graphics\ClassicUO.Graphics.csproj" />
+    <ProjectReference Include="..\ClassicUO.Graphics.Fna\ClassicUO.Graphics.Fna.csproj" />
     <ProjectReference Include="..\ClassicUO.Renderer\ClassicUO.Renderer.csproj" />
     <ProjectReference Include="..\ClassicUO.Utility\ClassicUO.Utility.csproj" />
     <ProjectReference Include="..\Uo.Render\Uo.Render.csproj" />

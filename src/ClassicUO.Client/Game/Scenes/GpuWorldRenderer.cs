@@ -9,10 +9,11 @@ using ClassicUO.Configuration;
 using ClassicUO.Game.Data;
 using ClassicUO.Game.GameObjects;
 using ClassicUO.Game.Managers;
+using ClassicUO.Graphics;
+using ClassicUO.Graphics.Fna;
 using ClassicUO.Renderer;
 using ClassicUO.Utility.Logging;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 using Uo.Pack;
 using Uo.Buffers;
 using Uo.Render;
@@ -44,7 +45,7 @@ namespace ClassicUO.Game.Scenes
         private SpriteInstance[] _dynamic = new SpriteInstance[4096];
         private int _dynamicCount;
         private float[] _landAnchors;
-        internal Texture2D LandSurfaceTarget;
+        internal GfxTarget LandSurfaceTarget;
         internal string LandClipHostReason;
         private GameObject _object;
         // clip-2: depth_model at BeginFrame; captured multis and statics carry the shape bits only then
@@ -119,7 +120,7 @@ namespace ClassicUO.Game.Scenes
 
         /// <summary>E12: a sprite the capture couldn't map (FNA draws it, or the probe drops it), as the view asked for it:
         /// the whole request, including which draw asked (<see cref="FallbackKind"/>).</summary>
-        internal readonly record struct FallbackDraw(GameObject Obj, Texture2D Texture, Vector2 Position, Rectangle Source, Vector3 Hue, bool Flip,
+        internal readonly record struct FallbackDraw(GameObject Obj, GfxTexture Texture, Vector2 Position, Rectangle Source, Vector3 Hue, bool Flip,
                                                      float Depth, SpriteCaptureMode Mode, FallbackKind Kind);
 
         /// <summary>E12: the draw call behind a <see cref="FallbackDraw"/>. (The seated and rotated draws were the mobile and
@@ -337,7 +338,7 @@ namespace ClassicUO.Game.Scenes
 
         internal bool LandFrameConfigured { get; private set; }
 
-        internal void SetLandFrame(bool requested, Texture2D landSurface, string hostReason)
+        internal void SetLandFrame(bool requested, GfxTarget landSurface, string hostReason)
         {
             if (LandFrameConfigured != requested) LandFrameConfigured = requested;
             if (landSurface != null)
@@ -584,12 +585,12 @@ namespace ClassicUO.Game.Scenes
                 {
                     try
                     {
-                        batcher.SetStencil(DepthStencilState.DepthRead);
+                        batcher.SetStencil(GfxDepth.Read);
                         EffectSpriteSink.DrawLightning(batcher, in extract.Lightning);
                     }
                     finally
                     {
-                        batcher.SetStencil(DepthStencilState.Default);
+                        batcher.SetStencil(GfxDepth.ReadWrite);
                     }
                 }
 
@@ -883,7 +884,7 @@ namespace ClassicUO.Game.Scenes
             return true;
         }
 
-        public bool Draw(Texture2D texture, Vector2 position, Rectangle source, Vector3 hue, bool flip, bool scaled, float depth, SpriteCaptureMode mode)
+        public bool Draw(GfxTexture texture, Vector2 position, Rectangle source, Vector3 hue, bool flip, bool scaled, float depth, SpriteCaptureMode mode)
         {
             if (_object == null)
             {
@@ -930,12 +931,12 @@ namespace ClassicUO.Game.Scenes
 
         // The seated (MobileView) and rotated (GameEffectView) draws were the deleted dynamic views'; the captured statics and
         // multis make neither. False: the batcher draws it.
-        public bool DrawSitted(Texture2D texture, Vector2 position, Rectangle source, Vector3 mod, Vector3 hue, bool flip, float depth) => false;
+        public bool DrawSitted(GfxTexture texture, Vector2 position, Rectangle source, Vector3 mod, Vector3 hue, bool flip, float depth) => false;
 
-        public bool DrawRotated(Texture2D texture, Vector2 position, Rectangle source, Vector3 hue, float rotation, float depth) => false;
+        public bool DrawRotated(GfxTexture texture, Vector2 position, Rectangle source, Vector3 hue, float rotation, float depth) => false;
 
         // A sprite the world pass can't draw: false = the batcher draws it (the probe pass drops it instead).
-        private bool Fallback(Texture2D texture, Vector2 position, Rectangle source, Vector3 hue, bool flip, float depth, SpriteCaptureMode mode)
+        private bool Fallback(GfxTexture texture, Vector2 position, Rectangle source, Vector3 hue, bool flip, float depth, SpriteCaptureMode mode)
         {
 #if CUO_DEVTOOLS
             if (ClassicUO.OrderDiagnostics.OrderInvariantCheck.On) ClassicUO.OrderDiagnostics.OrderLogicalFrameCheck.GpuUnsupported(Probe);
@@ -957,7 +958,7 @@ namespace ClassicUO.Game.Scenes
             return false;
         }
 
-        private bool Emit(Texture2D texture, Vector2 position, Rectangle source, Vector3 hue, bool flip, float depth, SpriteCaptureMode mode)
+        private bool Emit(GfxTexture texture, Vector2 position, Rectangle source, Vector3 hue, bool flip, float depth, SpriteCaptureMode mode)
         {
             // anim_atlas_lru / atlas_lru: the Gpu world draws from the pack pages, but the client atlas page this sprite was
             // looked up in stays in use while the object is drawn (its sizes and the pick masks come from it)
@@ -1184,9 +1185,9 @@ namespace ClassicUO.Game.Scenes
         /// the frame that samples the target; FNA draws recorded into it this frame execute after the world on the GPU.
         /// <paramref name="streamOnly"/>: stream and upload only, leaving the target (the held frame) untouched.
         /// </summary>
-        public bool Render<TSubmission>(RenderTarget2D target, in WorldCamera camera, bool requested, bool streamOnly = false) where TSubmission : struct
+        public bool Render<TSubmission>(GfxTarget target, in WorldCamera camera, bool requested, bool streamOnly = false) where TSubmission : struct
         {
-            IntPtr texture = target == null || target.IsDisposed ? IntPtr.Zero : GpuInterop.GetTexture(target);
+            IntPtr texture = target == null || target.IsDisposed ? IntPtr.Zero : FnaHost.SdlGpuTexture(target);
 
             if (_world == null || texture == IntPtr.Zero && !streamOnly)
             {
@@ -1249,8 +1250,8 @@ namespace ClassicUO.Game.Scenes
                 {
                     _world.LandClip = true;
                     _world.LandClipHostReason = null;
-                    _world.LandClipSamples = target?.MultiSampleCount ?? 0;
-                    _world.LandSurfaceTarget = GpuInterop.GetTexture(LandSurfaceTarget);
+                    _world.LandClipSamples = target?.SampleCount ?? 0;
+                    _world.LandSurfaceTarget = FnaHost.SdlGpuTexture(LandSurfaceTarget);
                     var anchors = _world.DynamicLandAnchors;
                     for (int i = 0; i < n; i++) anchors[i] = _landAnchors[_dynamicCount - 1 - i];
                 }

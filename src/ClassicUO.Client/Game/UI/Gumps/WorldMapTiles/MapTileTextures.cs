@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
+using System.Runtime.InteropServices;
+using ClassicUO.Graphics;
 using ClassicUO.Renderer;
-using Microsoft.Xna.Framework.Graphics;
 
 namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
 {
@@ -11,9 +12,9 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
         /// RGBA8.</summary>
         public static volatile bool Use565;
 
-        private readonly GraphicsDevice _device;
+        private readonly GfxDevice _device;
 
-        public MapTileTextures(GraphicsDevice device)
+        public MapTileTextures(GfxDevice device)
         {
             _device = device;
             Is16Bit = Use565;
@@ -21,27 +22,21 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
 
         public bool Is16Bit { get; }
 
-        public Texture2D Create() => new Texture2D
+        public GfxTexture Create() => _device.CreateTexture
         (
-            _device,
             MapTileStore.TilePixels,
             MapTileStore.TilePixels,
-            false,
-            Is16Bit ? SurfaceFormat.Bgr565 : SurfaceFormat.Color
+            Is16Bit ? GfxFormat.Bgr565 : GfxFormat.Rgba8
         );
 
-        public unsafe void Write(Texture2D texture, uint[] pixels)
+        public void Write(GfxTexture texture, uint[] pixels)
         {
             int bytes = MapTileStore.TilePixels * MapTileStore.TilePixels * (Is16Bit ? sizeof(ushort) : sizeof(uint));
 
-            fixed (uint* data = pixels)
-            {
-                texture.SetDataPointerEXT(0, null, (System.IntPtr) data, bytes);
-            }
-
+            _device.Update(texture, texture.Bounds, MemoryMarshal.AsBytes<uint>(pixels).Slice(0, bytes));
             TextureUploads.Changed();
         }
 
-        public void Release(Texture2D texture) => texture.Dispose();
+        public void Release(GfxTexture texture) => texture.Dispose();
     }
 }

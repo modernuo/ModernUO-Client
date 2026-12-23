@@ -5,9 +5,9 @@ using System.Buffers;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Threading;
+using ClassicUO.Graphics;
 using ClassicUO.Utility.Logging;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 using Uo.Buffers;
 
 namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
@@ -61,12 +61,12 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
         /// <summary>The textures are RGB565, else RGBA8.</summary>
         bool Is16Bit { get; }
 
-        Texture2D Create();
+        GfxTexture Create();
 
         /// <summary>Fills the whole texture from the start of <paramref name="pixels"/>.</summary>
-        void Write(Texture2D texture, uint[] pixels);
+        void Write(GfxTexture texture, uint[] pixels);
 
-        void Release(Texture2D texture);
+        void Release(GfxTexture texture);
     }
 
     /// <summary>
@@ -104,7 +104,7 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
             public MapTileKey Key;
 
             // game thread
-            public Texture2D Texture;
+            public GfxTexture Texture;
             public long Used;
 
             // written by the game thread under _sync
@@ -157,7 +157,7 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
 
         private readonly Dictionary<MapTileKey, Tile> _tiles;
         private readonly Stack<Tile> _spareTiles = new Stack<Tile>();
-        private readonly Stack<Texture2D> _spareTextures = new Stack<Texture2D>();
+        private readonly Stack<GfxTexture> _spareTextures = new Stack<GfxTexture>();
         private MapTileKey[] _keys, _expected;
         private int _textureCount, _limit;
         private long _clock;
@@ -215,7 +215,7 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
         {
             Replace(null);
 
-            while (_spareTextures.TryPop(out Texture2D texture))
+            while (_spareTextures.TryPop(out GfxTexture texture))
             {
                 _textures.Release(texture);
             }
@@ -377,7 +377,7 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
         /// here.</summary>
         public int UploadReady(int max = 2)
         {
-            while (_textureCount > _limit && (_spareTextures.TryPop(out Texture2D texture) || (texture = TakeFromHidden()) != null))
+            while (_textureCount > _limit && (_spareTextures.TryPop(out GfxTexture texture) || (texture = TakeFromHidden()) != null))
             {
                 _textureCount--;
                 _textures.Release(texture);
@@ -443,7 +443,7 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
         }
 
         /// <summary>The tile's texture, if one was uploaded; a coarse tile may still be filling in.</summary>
-        public bool TryGet(in MapTileKey key, out Texture2D texture)
+        public bool TryGet(in MapTileKey key, out GfxTexture texture)
         {
             texture = _tiles.TryGetValue(key, out Tile tile) ? tile.Texture : null;
 
@@ -559,7 +559,7 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
 
         private bool Write(Tile tile, uint[] pixels)
         {
-            Texture2D texture = tile.Texture;
+            GfxTexture texture = tile.Texture;
 
             try
             {
@@ -597,16 +597,16 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
         }
 
         /// <summary>A free texture, a new one while the limit allows it, or that of the tile hidden for longest.</summary>
-        private Texture2D TakeTexture()
+        private GfxTexture TakeTexture()
         {
-            if (_spareTextures.TryPop(out Texture2D spare))
+            if (_spareTextures.TryPop(out GfxTexture spare))
             {
                 return spare;
             }
 
             if (_textureCount < _limit)
             {
-                Texture2D created = _textures.Create();
+                GfxTexture created = _textures.Create();
                 _textureCount++;
 
                 return created;
@@ -617,7 +617,7 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
 
         /// <summary>The texture of the tile hidden for longest, which loses it; null when every tile with one is
         /// wanted.</summary>
-        private Texture2D TakeFromHidden()
+        private GfxTexture TakeFromHidden()
         {
             Tile oldest = null;
 
@@ -636,7 +636,7 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
                 return null;
             }
 
-            Texture2D texture = oldest.Texture;
+            GfxTexture texture = oldest.Texture;
             oldest.Texture = null;
 
             lock (_sync)

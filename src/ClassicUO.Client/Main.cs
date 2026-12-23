@@ -3,6 +3,7 @@
 using ClassicUO.Configuration;
 using ClassicUO.Game;
 using ClassicUO.Game.Managers;
+using ClassicUO.Graphics.Fna;
 using ClassicUO.IO;
 using ClassicUO.Network;
 using ClassicUO.Resources;
@@ -47,7 +48,7 @@ namespace ClassicUO
             MemLog.Start();
 #endif
 
-            DllMap.Init();
+            FnaDllMap.Init();
 
             CUOEnviroment.GameThread = Thread.CurrentThread;
             CUOEnviroment.GameThread.Name = "CUO_MAIN_THREAD";
@@ -99,15 +100,7 @@ namespace ClassicUO
 #endif
             ReadSettingsFromArgs(args);
 
-            if (CUOEnviroment.IsHighDPI)
-            {
-                Environment.SetEnvironmentVariable("FNA_GRAPHICS_ENABLE_HIGHDPI", "1");
-            }
-
-            // NOTE: this is a workaroud to fix d3d11 on windows 11 + scale windows
-            Environment.SetEnvironmentVariable("FNA3D_D3D11_FORCE_BITBLT", "1");
-            Environment.SetEnvironmentVariable("FNA3D_BACKBUFFER_SCALE_NEAREST", "1");
-            Environment.SetEnvironmentVariable("FNA3D_OPENGL_FORCE_COMPATIBILITY_PROFILE", "1");
+            FnaHost.PrepareProcess(CUOEnviroment.IsHighDPI);
             Environment.SetEnvironmentVariable(SDL.SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH, "1");
 
             string globalSettingsPath = Settings.GetSettingsFilepath();

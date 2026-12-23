@@ -1,7 +1,6 @@
 ﻿// SPDX-License-Identifier: BSD-2-Clause
 
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 using System;
 using System.Collections.Generic;
 
@@ -10,13 +9,12 @@ namespace ClassicUO.Renderer
     public static class ScissorStack
     {
         private static readonly Stack<Rectangle> _scissors = new Stack<Rectangle>();
-        private static readonly RenderTargetBinding[] _targets = new RenderTargetBinding[8];
 
         public static bool HasScissors => _scissors.Count - 1 > 0;
 
         /// <summary>
-        /// Clips <paramref name="scissor"/> to <paramref name="bounds"/> (the current render target). FNA rejects a scissor
-        /// rect with a negative x, y, width or height ("The scissor rectangle is invalid"), which a gump partly off the
+        /// Clips <paramref name="scissor"/> to <paramref name="bounds"/> (the current render target). The device rejects a
+        /// scissor rect with a negative x, y, width or height, which a gump partly off the
         /// top or left edge produced, e.g. the login gump centred in a window that was briefly smaller than it. Returns
         /// false when nothing is left to draw.
         /// </summary>
@@ -39,34 +37,13 @@ namespace ClassicUO.Renderer
             return true;
         }
 
-        /// <summary>Bounds of the bound render target, or of the back buffer when none is bound.</summary>
-        public static Rectangle TargetBounds(GraphicsDevice device)
+        /// <summary>False when nothing is left to draw. <paramref name="clip"/> is <paramref name="scissor"/> inside the outer
+        /// clip and <paramref name="bounds"/>, those of the current target.</summary>
+        public static bool PushScissors(Rectangle bounds, Rectangle scissor, out Rectangle clip)
         {
-            if (device.GetRenderTargetsNoAllocEXT(null) is > 0 and <= 8)
-            {
-                device.GetRenderTargetsNoAllocEXT(_targets);
-                Texture target = _targets[0].RenderTarget;
-                Array.Clear(_targets);
+            clip = default;
 
-                if (target is Texture2D t2d)
-                {
-                    return new Rectangle(0, 0, t2d.Width, t2d.Height);
-                }
-
-                if (target is TextureCube cube)
-                {
-                    return new Rectangle(0, 0, cube.Size, cube.Size);
-                }
-            }
-
-            PresentationParameters pp = device.PresentationParameters;
-
-            return new Rectangle(0, 0, pp.BackBufferWidth, pp.BackBufferHeight);
-        }
-
-        public static bool PushScissors(GraphicsDevice device, Rectangle scissor)
-        {
-            if (!ClipToBounds(scissor, TargetBounds(device), out scissor))
+            if (!ClipToBounds(scissor, bounds, out scissor))
             {
                 return false;
             }
@@ -97,25 +74,17 @@ namespace ClassicUO.Renderer
             }
 
             _scissors.Push(scissor);
-            device.ScissorRectangle = scissor;
+            clip = scissor;
 
             return true;
         }
 
-        public static Rectangle PopScissors(GraphicsDevice device)
+        /// <summary>The clip that is outside of the ended one; empty when there is none.</summary>
+        public static Rectangle PopScissors()
         {
-            Rectangle scissors = _scissors.Pop();
+            _scissors.Pop();
 
-            if (_scissors.Count == 0)
-            {
-                device.ScissorRectangle = device.Viewport.Bounds;
-            }
-            else
-            {
-                device.ScissorRectangle = _scissors.Peek();
-            }
-
-            return scissors;
+            return _scissors.Count == 0 ? Rectangle.Empty : _scissors.Peek();
         }
 
         public static Rectangle CalculateScissors(Matrix batchTransform, int sx, int sy, int sw, int sh)

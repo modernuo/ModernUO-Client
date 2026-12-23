@@ -1,4 +1,4 @@
-using Microsoft.Xna.Framework.Graphics;
+using ClassicUO.Graphics;
 
 namespace ClassicUO.Renderer
 {
@@ -9,7 +9,7 @@ namespace ClassicUO.Renderer
         public void EndLandClip()
         {
             End();
-            SetLandClip(null, 0);
+            SetLandClip((GfxTexture)null, 0);
         }
 
         // Active groups reuse the existing recorder so ordinary Flush retains their vertices.
@@ -56,15 +56,12 @@ namespace ClassicUO.Renderer
             _numSprites = 0;
             _landMark = -1;
             (failedPass ?? _landRecording)?.Invalidate();
-            _effectDirty = true;
         }
 
         private bool _landClip;
         private int _landMark = -1;
         private float _landQ, _landZ, _landOffsetY;
         private bool _landPlane, _landCorners;
-        private Texture _landSavedTexture;
-        private SamplerState _landSavedSampler;
 
         public bool LandClipOn => _landClip;
 
@@ -80,16 +77,12 @@ namespace ClassicUO.Renderer
 #if CUO_DEVTOOLS
             LandBatchCheck.Clip(null, false, false);
 #endif
-            _basicUOEffect.SetLandClip(false, false, false);
-            GraphicsDevice.Textures[3] = _landSavedTexture;
-            GraphicsDevice.SamplerStates[3] = _landSavedSampler;
-            _landSavedTexture = null;
-            _landSavedSampler = null;
-            _effectDirty = true;
+            _program = GfxProgram.Hue;
+            SetLandSurface(null);
         }
 
         // The surface is detached before sampling. No binding survives the world's End.
-        public void SetLandClip(Texture2D surface, float cameraQ, bool recording = false, bool colorOnly = false)
+        public void SetLandClip(GfxTexture surface, float cameraQ, bool recording = false, bool colorOnly = false)
         {
             Flush();
             EndLandAnchor();
@@ -101,36 +94,29 @@ namespace ClassicUO.Renderer
             if (_landClip && !wasOn)
             {
                 InstancedSprites = false;
-                _landSavedTexture = GraphicsDevice.Textures[3];
-                _landSavedSampler = GraphicsDevice.SamplerStates[3];
             }
-            _basicUOEffect.SetLandClip(_landClip, recording, colorOnly);
-            _basicUOEffect.Parameters["LandCameraQ"].SetValue(cameraQ);
-            GraphicsDevice.Textures[3] = _landClip ? surface : _landSavedTexture;
-            GraphicsDevice.SamplerStates[3] = _landClip ? SamplerState.PointClamp : _landSavedSampler;
-            if (!_landClip)
-            {
-                _landSavedTexture = null;
-                _landSavedSampler = null;
-            }
-            _effectDirty = true;
+            _program = !_landClip || colorOnly ? GfxProgram.Hue : recording ? GfxProgram.LandSurface : GfxProgram.LandClip;
+            SetLandCamera(cameraQ);
+            SetLandSurface(_landClip ? surface : null);
         }
 
-        /// <summary>GPU world's recorded FNA effects sample the same completed land image after GPU submission.</summary>
-        public void SubmitLandRecording(RecordedPass pass, Texture2D surface, float cameraQ)
+        private void SetLandCamera(float cameraQ)
         {
-            var texture = GraphicsDevice.Textures[3];
-            var sampler = GraphicsDevice.SamplerStates[3];
+            _uniforms.LandCameraQ = cameraQ;
+            _uniformsDirty = true;
+        }
+
+        /// <summary>GPU world's recorded effects sample the same completed land image after GPU submission.</summary>
+        public void SubmitLandRecording(RecordedPass pass, GfxTexture surface, float cameraQ)
+        {
             try
             {
 #if CUO_DEVTOOLS
                 LandBatchCheck.Clip(surface, false, false);
 #endif
-                _basicUOEffect.SetLandClip(true, false, false);
-                _basicUOEffect.Parameters["LandCameraQ"].SetValue(cameraQ);
-                GraphicsDevice.Textures[3] = surface;
-                GraphicsDevice.SamplerStates[3] = SamplerState.PointClamp;
-                _effectDirty = true;
+                _program = GfxProgram.LandClip;
+                SetLandCamera(cameraQ);
+                SetLandSurface(surface);
                 SubmitLandBatchRecording(pass);
             }
             finally
@@ -138,10 +124,8 @@ namespace ClassicUO.Renderer
 #if CUO_DEVTOOLS
                 LandBatchCheck.Clip(null, false, false);
 #endif
-                _basicUOEffect.SetLandClip(false, false, false);
-                GraphicsDevice.Textures[3] = texture;
-                GraphicsDevice.SamplerStates[3] = sampler;
-                _effectDirty = true;
+                _program = GfxProgram.Hue;
+                SetLandSurface(null);
             }
         }
 

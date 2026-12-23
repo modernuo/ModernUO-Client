@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 using ClassicUO.Game.Scenes;
+using ClassicUO.Graphics;
 using ClassicUO.Input;
 using ClassicUO.Renderer;
 using ClassicUO.Utility;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 using System.Collections.Generic;
 
 namespace ClassicUO.Game.UI.Controls
@@ -214,7 +214,7 @@ namespace ClassicUO.Game.UI.Controls
         public override bool AddToRenderLists(RenderLists renderLists, int x, int y, ref float layerDepthRef)
         {
             float layerDepth = layerDepthRef;
-            Texture2D texture = null;
+            GfxTexture texture = null;
             Rectangle bounds = Rectangle.Empty;
 
             if (_entered || IsClicked)

@@ -8,6 +8,7 @@ using ClassicUO.Game.Managers;
 using ClassicUO.Game.Scenes;
 using ClassicUO.Game.UI.Controls;
 using ClassicUO.Game.UI.Gumps.WorldMapTiles;
+using ClassicUO.Graphics;
 using ClassicUO.Input;
 using ClassicUO.IO;
 using ClassicUO.Loop;
@@ -17,7 +18,6 @@ using ClassicUO.Resources;
 using ClassicUO.Utility;
 using ClassicUO.Utility.Logging;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 using SDL3;
 using System;
 using System.Collections.Generic;
@@ -45,12 +45,12 @@ namespace ClassicUO.Game.UI.Gumps
         private static readonly string UserMarkersFilePath = Path.Combine(CUOEnviroment.ExecutablePath, "Data", "Client", $"{USER_MARKERS_FILE}.usr");
         private static readonly Dictionary<string, string> _mapCache = new();
         public static readonly List<WMapMarkerFile> _markerFiles = new List<WMapMarkerFile>();
-        public static readonly Dictionary<string, Texture2D> _markerIcons = new Dictionary<string, Texture2D>();
+        public static readonly Dictionary<string, GfxTexture> _markerIcons = new Dictionary<string, GfxTexture>();
         private static readonly float[] _zooms = new float[10] { 0.125f, 0.25f, 0.5f, 0.75f, 1f, 1.5f, 2f, 4f, 6f, 8f };
         private static readonly Color _semiTransparentWhiteForGrid = new Color(255, 255, 255, 56);
         private static Point _last_position = new Point(100, 100);
         // game thread only: adopted in Update, released in ChangeMap, disposed in Dispose, never touched by the load task
-        private readonly WorldMapTextureOwner<Texture2D> _mapTexture = new WorldMapTextureOwner<Texture2D>();
+        private readonly WorldMapTextureOwner<GfxTexture> _mapTexture = new WorldMapTextureOwner<GfxTexture>();
         private Map.FacetView _map;
 
         private Point _center, _lastScroll, _mouseCenter, _scroll;
@@ -310,7 +310,7 @@ namespace ClassicUO.Game.UI.Gumps
             if (image != null)
             {
                 int width = image.Width, height = image.Height;
-                SurfaceFormat format = image.Format;
+                GfxFormat format = image.Format;
 
                 // the owner has settled (texture kept, or disposed on failure) before anything is logged
                 if (_mapTexture.Adopt(image, _allocateMapTexture, _fillMapTexture, out Exception error))

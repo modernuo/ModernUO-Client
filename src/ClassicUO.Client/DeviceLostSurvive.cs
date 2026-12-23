@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
+using ClassicUO.Graphics.Fna;
 using static SDL3.SDL;
 
 namespace ClassicUO
@@ -9,7 +10,7 @@ namespace ClassicUO
     /// Surviving is step B0 of the recovery design (program-1201 gpu-device-recovery-design.md): every GPU submission stops
     /// and the session (network, world, audio, input) stays logged in with nothing drawn; a later device recreation (B1/B2)
     /// resumes drawing through GpuDeviceLost.OnDeviceRecreated. A loss FNA3D reports from a call that returns cleanly
-    /// (ClassicUO.Renderer.FnaErrorHook) is survived too; any other FNA3D error on the lost device still saves and exits
+    /// (ClassicUO.Graphics.Fna.FnaErrorHook) is survived too; any other FNA3D error on the lost device still saves and exits
     /// with GpuDeviceLost.ExitCode (0xDEAD): FNA throws from its error callback.
     /// </summary>
     internal static class DeviceLostRule

@@ -7,13 +7,14 @@ using ClassicUO.Game.GameObjects;
 using ClassicUO.Game.Managers;
 using ClassicUO.Game.Scenes;
 using ClassicUO.Game.UI.Controls;
+using ClassicUO.Graphics;
+using ClassicUO.Graphics.Fna;
 using ClassicUO.Input;
 using ClassicUO.Network;
 using ClassicUO.Renderer;
 using ClassicUO.Resources;
 using ClassicUO.Utility;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -30,7 +31,7 @@ namespace ClassicUO.Game.UI.Gumps
         private const int TEXTBOX_HEIGHT = 25;
         private const int SCREEN_ZOOM_STEPS = 20;
 
-        private static Texture2D _logoTexture2D;
+        private static GfxTexture _logoTexture;
         private Combobox _worldRenderer;
         private Combobox _graphicsQuality;
         private int _graphicsQualityShown;
@@ -430,17 +431,17 @@ namespace ClassicUO.Game.UI.Gumps
             ChangePage(1);
         }
 
-        private static Texture2D LogoTexture
+        private static GfxTexture LogoTexture
         {
             get
             {
-                if (_logoTexture2D == null || _logoTexture2D.IsDisposed)
+                if (_logoTexture == null || _logoTexture.IsDisposed)
                 {
                     using var stream = new MemoryStream(Loader.GetCuoLogo().ToArray());
-                    _logoTexture2D = Texture2D.FromStream(Client.Game.GraphicsDevice, stream);
+                    _logoTexture = FnaImage.LoadTexture(Client.Game.Gfx, stream);
                 }
 
-                return _logoTexture2D;
+                return _logoTexture;
             }
         }
 

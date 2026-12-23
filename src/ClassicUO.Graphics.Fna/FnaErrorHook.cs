@@ -7,7 +7,7 @@ using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Microsoft.Xna.Framework;
 
-namespace ClassicUO.Renderer;
+namespace ClassicUO.Graphics.Fna;
 
 /// <summary>What an FNA3D error-callback message means for the device (FnaErrorHook).</summary>
 internal enum FnaErrorKind

@@ -6,7 +6,7 @@ using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Microsoft.Xna.Framework.Graphics;
 
-namespace ClassicUO.Renderer.Diagnostics;
+namespace ClassicUO.Graphics.Fna;
 
 public readonly record struct NativeAttachmentPlan(int Kind, int Count, bool DeviceLost)
 {
@@ -22,7 +22,7 @@ public readonly record struct NativeAttachmentPlan(int Kind, int Count, bool Dev
     }
 }
 
-internal static unsafe partial class NativeAttachmentFault
+public static unsafe partial class NativeAttachmentFault
 {
     static readonly string Configuration = Environment.GetEnvironmentVariable("CUO_NATIVE_ATTACHMENT_FAULT");
     static readonly string Output = Environment.GetEnvironmentVariable("CUO_NATIVE_ATTACHMENT_OUT");
@@ -33,7 +33,7 @@ internal static unsafe partial class NativeAttachmentFault
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     private static partial uint Control(int kind);
 
-    internal static Scope BeginAttempt()
+    public static Scope BeginAttempt()
     {
         if (Plan.Kind == 0 || _attempt >= Plan.Count) return default;
         if (_activeKind != 0) throw new InvalidOperationException("Nested native fault attempt");
@@ -65,7 +65,7 @@ internal static unsafe partial class NativeAttachmentFault
         File.AppendAllText(path, $"{Stopwatch.GetTimestamp()},{Plan.Kind},{attempt},{status},{count},{restored.ToString().ToLowerInvariant()},{Plan.DeviceLost.ToString().ToLowerInvariant()}\n");
     }
 
-    internal readonly struct Scope(int attempt, uint before, long restorations) : IDisposable
+    public readonly struct Scope(int attempt, uint before, long restorations) : IDisposable
     {
         public void Dispose()
         {

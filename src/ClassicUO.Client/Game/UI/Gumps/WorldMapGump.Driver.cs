@@ -3,8 +3,8 @@
 #if CUO_DEVTOOLS
 using System;
 using ClassicUO.Game.UI.Gumps.WorldMapTiles;
+using ClassicUO.Graphics;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 
 namespace ClassicUO.Game.UI.Gumps
 {
@@ -97,7 +97,7 @@ namespace ClassicUO.Game.UI.Gumps
                 return _tiles.State();
             }
 
-            Texture2D texture = _mapTexture.Texture;
+            GfxTexture texture = _mapTexture.Texture;
             bool ready = !LoadPending && texture is { IsDisposed: false };
 
             return new MapDrawState
@@ -105,7 +105,7 @@ namespace ClassicUO.Game.UI.Gumps
                 First = ready,
                 Visible = ready,
                 All = ready,
-                TextureBytes = texture == null ? 0 : (long) texture.Width * texture.Height * (texture.Format == SurfaceFormat.Color ? 4 : 2)
+                TextureBytes = texture == null ? 0 : (long) texture.Width * texture.Height * (texture.Format == GfxFormat.Rgba8 ? 4 : 2)
             };
         }
     }

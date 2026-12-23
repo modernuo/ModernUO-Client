@@ -5,10 +5,10 @@ using ClassicUO.Assets;
 using ClassicUO.Configuration;
 using ClassicUO.Game.GameObjects;
 using ClassicUO.Game.UI.Gumps.WorldMapTiles;
+using ClassicUO.Graphics;
 using ClassicUO.Loop;
 using ClassicUO.Renderer;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 using Uo.Pack.WorldMap;
 
 namespace ClassicUO.Game.UI.Gumps
@@ -86,7 +86,7 @@ namespace ClassicUO.Game.UI.Gumps
                     new MapTileStore
                     (
                         new MapTileBuilder(regions, palette, ground: ground),
-                        new MapTileTextures(Client.Game.GraphicsDevice),
+                        new MapTileTextures(Client.Game.Gfx),
                         AssetWake.SignalChange
                     ),
                     ground != null
@@ -136,7 +136,7 @@ namespace ClassicUO.Game.UI.Gumps
         {
             foreach (ref readonly MapTileKey key in keys)
             {
-                if (_tiles.TryGet(key, out Texture2D texture))
+                if (_tiles.TryGet(key, out GfxTexture texture))
                 {
                     MapTileView.Place(view, key.Level, key.X, key.Y, out Vector2 pivot, out Vector2 origin, out float scale);
                     batcher.Draw(texture, pivot, null, hue, view.Rotated ? _tileTurn : 0f, origin, scale, SpriteEffects.None, layerDepth);

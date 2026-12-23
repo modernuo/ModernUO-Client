@@ -7,11 +7,12 @@ using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Threading;
 using ClassicUO.Game.UI.Gumps.WorldMapTiles;
+using ClassicUO.Graphics;
+using ClassicUO.UnitTests.Graphics;
 using ClassicUO.UnitTests.TestSupport;
 using ClassicUO.Utility.Logging;
 using FluentAssertions;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 using Xunit;
 
 namespace ClassicUO.UnitTests.Game.WorldMapTiles
@@ -37,7 +38,7 @@ namespace ClassicUO.UnitTests.Game.WorldMapTiles
 
             rig.Store.UploadReady().Should().Be(1);
             rig.Store.HasReady.Should().BeFalse();
-            rig.Store.TryGet(Key(3, 4), out Texture2D texture).Should().BeTrue();
+            rig.Store.TryGet(Key(3, 4), out GfxTexture texture).Should().BeTrue();
             rig.Textures.FirstPixel[texture].Should().Be(To565(FakeTiles.Color(Key(3, 4))));
 
             rig.Store.Request([Key(3, 4)]);
@@ -236,7 +237,7 @@ namespace ClassicUO.UnitTests.Game.WorldMapTiles
             });
 
             log.Split('\n').Count(l => l.Contains("no wake")).Should().Be(1);
-            keys.All(k => store.TryGet(k, out Texture2D _)).Should().BeTrue();
+            keys.All(k => store.TryGet(k, out GfxTexture _)).Should().BeTrue();
             store.Dispose();
             pool.Outstanding.Should().Be(0);
             pool.BadReturns.Should().Be(0);
@@ -539,7 +540,7 @@ namespace ClassicUO.UnitTests.Game.WorldMapTiles
             rig.Show(Row(4));
 
             rig.Textures.Created.Should().Be(2);
-            rig.Store.TryGet(Key(0, 0), out Texture2D texture).Should().BeTrue();
+            rig.Store.TryGet(Key(0, 0), out GfxTexture texture).Should().BeTrue();
             rig.Textures.FirstPixel[texture].Should().Be(FakeTiles.Color(Key(0, 0)));
         }
 
@@ -737,7 +738,7 @@ namespace ClassicUO.UnitTests.Game.WorldMapTiles
                 } while (Store.UploadReady() != 0);
             }
 
-            public bool Has(MapTileKey key) => Store.TryGet(key, out Texture2D texture) && texture != null;
+            public bool Has(MapTileKey key) => Store.TryGet(key, out GfxTexture texture) && texture != null;
 
             public void Dispose() => Store.Dispose();
         }
@@ -833,30 +834,28 @@ namespace ClassicUO.UnitTests.Game.WorldMapTiles
         {
             public int Created, Released, Writes, Failures;
             public bool FailCreate, FailWrite;
-            public readonly Dictionary<Texture2D, uint> FirstPixel = new();
+            public readonly Dictionary<GfxTexture, uint> FirstPixel = new();
 
             public FakeTextures(bool is16Bit) => Is16Bit = is16Bit;
 
             public bool Is16Bit { get; }
 
-            public Texture2D Create()
+            public GfxTexture Create()
             {
                 FailIf(FailCreate);
                 Created++;
-                var texture = (Texture2D)RuntimeHelpers.GetUninitializedObject(typeof(Texture2D));
-                GC.SuppressFinalize(texture);
 
-                return texture;
+                return TestTexture.New();
             }
 
-            public void Write(Texture2D texture, uint[] pixels)
+            public void Write(GfxTexture texture, uint[] pixels)
             {
                 FailIf(FailWrite);
                 Writes++;
                 FirstPixel[texture] = Is16Bit ? pixels[0] & 0xFFFF : pixels[0];
             }
 
-            public void Release(Texture2D texture) => Released++;
+            public void Release(GfxTexture texture) => Released++;
 
             private void FailIf(bool failing)
             {

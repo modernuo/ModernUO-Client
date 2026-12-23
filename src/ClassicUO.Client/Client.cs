@@ -1,18 +1,20 @@
 ﻿// SPDX-License-Identifier: BSD-2-Clause
 
+using ClassicUO.Graphics.Fna;
 using ClassicUO.Assets;
 using ClassicUO.Configuration;
 using ClassicUO.Game;
 using ClassicUO.Game.Data;
+using ClassicUO.Graphics;
 using ClassicUO.IO;
 using ClassicUO.Resources;
 using ClassicUO.Utility;
 using ClassicUO.Utility.Logging;
-using Microsoft.Xna.Framework.Graphics;
 using SDL3;
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.InteropServices;
 
 namespace ClassicUO
 {
@@ -83,7 +85,7 @@ namespace ClassicUO
             FontGlyphAtlas = new Renderer.FontGlyphAtlas(FileManager.Fonts, null);
         }
 
-        public unsafe void Load(GameController game)
+        public void Load(GameController game)
         {
             LoadUOFiles();
 
@@ -92,56 +94,42 @@ namespace ClassicUO
             const int LIGHTS_TEXTURE_WIDTH = 32;
             const int LIGHTS_TEXTURE_HEIGHT = 63;
 
-            var hueSamplers = new Texture2D[2];
-            hueSamplers[0] = new Texture2D(game.GraphicsDevice, TEXTURE_WIDTH, TEXTURE_HEIGHT);
-            hueSamplers[1] = new Texture2D(game.GraphicsDevice, LIGHTS_TEXTURE_WIDTH, LIGHTS_TEXTURE_HEIGHT);
+            var hueSamplers = new GfxTexture[2];
+            hueSamplers[0] = game.Gfx.CreateTexture(TEXTURE_WIDTH, TEXTURE_HEIGHT, GfxFormat.Rgba8);
+            hueSamplers[1] = game.Gfx.CreateTexture(LIGHTS_TEXTURE_WIDTH, LIGHTS_TEXTURE_HEIGHT, GfxFormat.Rgba8);
 
             var buffer = new uint[Math.Max(
                 LIGHTS_TEXTURE_WIDTH * LIGHTS_TEXTURE_HEIGHT,
                 TEXTURE_WIDTH * TEXTURE_HEIGHT
             )];
 
-            fixed (uint* ptr = buffer)
-            {
-                FileManager.Hues.CreateShaderColors(buffer);
+            FileManager.Hues.CreateShaderColors(buffer);
+            game.Gfx.Update(hueSamplers[0], hueSamplers[0].Bounds, MemoryMarshal.AsBytes<uint>(buffer));
+            ClassicUO.Renderer.TextureUploads.Changed();
 
-                hueSamplers[0].SetDataPointerEXT(
-                    0,
-                    null,
-                    (IntPtr)ptr,
-                    TEXTURE_WIDTH * TEXTURE_HEIGHT * sizeof(uint)
-                );
-                ClassicUO.Renderer.TextureUploads.Changed();
+            // the smaller table reuses the buffer; Update reads only as much as the rectangle holds
+            LightColors.CreateLightTextures(buffer, LIGHTS_TEXTURE_HEIGHT);
+            game.Gfx.Update(hueSamplers[1], hueSamplers[1].Bounds, MemoryMarshal.AsBytes<uint>(buffer));
+            ClassicUO.Renderer.TextureUploads.Changed();
 
-                LightColors.CreateLightTextures(buffer, LIGHTS_TEXTURE_HEIGHT);
-                hueSamplers[1].SetDataPointerEXT(
-                    0,
-                    null,
-                    (IntPtr)ptr,
-                    LIGHTS_TEXTURE_WIDTH * LIGHTS_TEXTURE_HEIGHT * sizeof(uint)
-                );
-                ClassicUO.Renderer.TextureUploads.Changed();
-            }
+            game.Batcher.SetHueTables(hueSamplers[0], hueSamplers[1]);
 
-            game.GraphicsDevice.Textures[1] = hueSamplers[0];
-            game.GraphicsDevice.Textures[2] = hueSamplers[1];
-
-            Animations = new Renderer.Animations.Animations(FileManager.Animations, game.GraphicsDevice);
+            Animations = new Renderer.Animations.Animations(FileManager.Animations, game.Gfx);
             ClassicUO.Game.AnimAtlasLruSetup.Enable(Animations);
-            Arts = new Renderer.Arts.Art(FileManager.Arts, FileManager.Hues, game.GraphicsDevice);
+            Arts = new Renderer.Arts.Art(FileManager.Arts, FileManager.Hues, game.Gfx);
             Uo.Buffers.LargeBufferPool.Warn = static s => Log.Warn(s);
 #if CUO_DEVTOOLS
             Uo.Buffers.PoolAudit.Log = static s => Log.Warn(s);
 #endif
-            Gumps = new Renderer.Gumps.Gump(FileManager.Gumps, game.GraphicsDevice, GumpDecodeBudgetEnabled());
+            Gumps = new Renderer.Gumps.Gump(FileManager.Gumps, game.Gfx, GumpDecodeBudgetEnabled());
             var poolCaps = ClassicUO.Game.LargePoolCaps.Apply(GumpDecodeBudgetEnabled());
             MobileFrameCache.LogRetention();
             Log.Trace($"[bufpools] caps: general {poolCaps.GeneralBytes >> 20} MiB ({poolCaps.ScratchThreads} scratch threads), region {poolCaps.RegionCount} buffers / {poolCaps.RegionBytes >> 20} MiB, page {poolCaps.PageCount} chunks / {poolCaps.PageBytes >> 20} MiB");
-            Texmaps = new Renderer.Texmaps.Texmap(FileManager.Texmaps, game.GraphicsDevice);
-            Lights = new Renderer.Lights.Light(FileManager.Lights, game.GraphicsDevice);
-            MultiMaps = new Renderer.MultiMaps.MultiMap(FileManager.MultiMaps, game.GraphicsDevice);
+            Texmaps = new Renderer.Texmaps.Texmap(FileManager.Texmaps, game.Gfx);
+            Lights = new Renderer.Lights.Light(FileManager.Lights, game.Gfx);
+            MultiMaps = new Renderer.MultiMaps.MultiMap(FileManager.MultiMaps, game.Gfx);
             Sounds = new Renderer.Sounds.Sound(FileManager.Sounds);
-            FontGlyphAtlas = new Renderer.FontGlyphAtlas(FileManager.Fonts, game.GraphicsDevice);
+            FontGlyphAtlas = new Renderer.FontGlyphAtlas(FileManager.Fonts, game.Gfx);
             ClassicUO.Game.AtlasLruSetup.Enable(this);
             ClassicUO.Game.TextStringCache.Enable();
 
@@ -166,7 +154,7 @@ namespace ClassicUO
 
         public void Unload()
         {
-            FileManager.Dispose();
+            FileManager?.Dispose(); // null after a start that failed before the files were open
             World?.Map?.Destroy();
             World?.ReleasePools();
         }
@@ -290,16 +278,14 @@ namespace ClassicUO
 
             Log.Trace("Running game...");
 
-            Microsoft.Xna.Framework.FNALoggerEXT.LogError = GpuDeviceLost.OnFnaError;
-            Microsoft.Xna.Framework.FNALoggerEXT.LogInfo = FnaInfoLog.Info;
+            FnaLog.Listen(GpuDeviceLost.OnFnaError);
 
             using (Game = new GameController())
             {
                 // after FNA hooked FNA3D's log callbacks (FNAPlatform's static constructor, run by the Game constructor)
-                ClassicUO.Renderer.FnaErrorHook.Install(GpuDeviceLost.RecordFnaLoss);
+                FnaLog.ListenForLostDevice(GpuDeviceLost.RecordFnaLoss);
 
-                // https://github.com/FNA-XNA/FNA/wiki/7:-FNA-Environment-Variables#fna_graphics_enable_highdpi
-                CUOEnviroment.IsHighDPI = Environment.GetEnvironmentVariable("FNA_GRAPHICS_ENABLE_HIGHDPI") == "1";
+                CUOEnviroment.IsHighDPI = FnaHost.HighDpi;
 
                 if (CUOEnviroment.IsHighDPI)
                 {

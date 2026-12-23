@@ -1,0 +1,203 @@
+// SPDX-License-Identifier: BSD-2-Clause
+
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using ClassicUO.Game.Data;
+using ClassicUO.Game.GameObjects;
+using ClassicUO.Game.Managers;
+using ClassicUO.Game.Scenes;
+using ClassicUO.Graphics;
+using ClassicUO.Graphics.Fna;
+using ClassicUO.Renderer;
+using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Graphics;
+using Xunit;
+
+namespace ClassicUO.UnitTests.Graphics
+{
+    // Every value of the closed sets, field by field. The expected side is the state object the client drew with while it used
+    // FNA's own (its definitions, moved here when the batcher took the values), or the FNA preset it named.
+    public sealed class GfxStateTableTests
+    {
+        private static BlendState Colour(Blend source, Blend destination, BlendFunction function = BlendFunction.Add) =>
+            new() { ColorSourceBlend = source, ColorDestinationBlend = destination, ColorBlendFunction = function };
+
+        private static BlendState Both(Blend source, Blend destination, Blend alphaSource, Blend alphaDestination) => new()
+        {
+            ColorSourceBlend = source, ColorDestinationBlend = destination, AlphaSourceBlend = alphaSource, AlphaDestinationBlend = alphaDestination
+        };
+
+        private static DepthStencilState StencilOff() => new()
+        {
+            StencilEnable = false,
+            DepthBufferEnable = false,
+            StencilFunction = CompareFunction.NotEqual,
+            ReferenceStencil = -1,
+            StencilMask = -1,
+            StencilFail = StencilOperation.Keep,
+            StencilDepthBufferFail = StencilOperation.Keep,
+            StencilPass = StencilOperation.Keep
+        };
+
+        private static DepthStencilState Occluders(int r) => new()
+        {
+            DepthBufferEnable = false,
+            StencilEnable = true,
+            StencilFunction = CompareFunction.Always,
+            StencilPass = StencilOperation.Replace,
+            ReferenceStencil = r,
+            StencilMask = -1,
+            StencilWriteMask = -1
+        };
+
+        private static DepthStencilState MaskedLight(int r) => new()
+        {
+            DepthBufferEnable = false,
+            StencilEnable = true,
+            StencilFunction = CompareFunction.NotEqual,
+            StencilPass = StencilOperation.Keep,
+            StencilFail = StencilOperation.Keep,
+            ReferenceStencil = r,
+            StencilMask = -1,
+            StencilWriteMask = 0
+        };
+
+        private static readonly (GfxBlend Value, string Source, BlendState State)[] Blends =
+        {
+            (GfxBlend.AlphaBlend, "batcher default, UI, aura", BlendState.AlphaBlend),
+            (GfxBlend.Additive, "lights, lightning, world map", BlendState.Additive),
+            (GfxBlend.Opaque, "composite, UI cache, land surface", BlendState.Opaque),
+            (GfxBlend.Multiply, "effect Multiply", Colour(Blend.Zero, Blend.SourceColor)),
+            (GfxBlend.Multiply, "darkness", Colour(Blend.Zero, Blend.SourceColor)),
+            (GfxBlend.Screen, "effect Screen", Colour(Blend.One, Blend.One)),
+            (GfxBlend.Screen, "effect ScreenMore", Colour(Blend.One, Blend.One)),
+            (GfxBlend.ScreenLess, "effect ScreenLess", Colour(Blend.DestinationColor, Blend.InverseSourceAlpha)),
+            (GfxBlend.HalfTransparent, "effect NormalHalfTransparent", Colour(Blend.DestinationColor, Blend.SourceColor)),
+            (GfxBlend.ShadowBlue, "effect ShadowBlue", Colour(Blend.SourceColor, Blend.InverseSourceColor, BlendFunction.ReverseSubtract)),
+            (GfxBlend.NonPremultiplied, "aura", Both(Blend.SourceAlpha, Blend.InverseSourceAlpha, Blend.SourceAlpha, Blend.InverseSourceAlpha)),
+            (GfxBlend.AltLights, "alternative lights", Colour(Blend.DestinationColor, Blend.One)),
+            (GfxBlend.LightBake, "light bake", Both(Blend.SourceAlpha, Blend.One, Blend.One, Blend.One)),
+            (GfxBlend.BakedLight, "baked light draw", Both(Blend.One, Blend.One, Blend.One, Blend.One)),
+            (GfxBlend.NoColour, "light occluders", new BlendState { ColorWriteChannels = ColorWriteChannels.None })
+        };
+
+        private static (string Name, object Value)[] Fields(object state) =>
+            state.GetType().GetProperties(BindingFlags.Instance | BindingFlags.Public)
+                .Where(p => p.DeclaringType == state.GetType())
+                .Select(p => (p.Name, p.GetValue(state))).ToArray();
+
+        private static void Same(object expected, object actual, string source)
+        {
+            Assert.Equal(expected.GetType(), actual.GetType());
+            (string, object)[] fields = Fields(expected);
+            Assert.True(fields.Length >= 6, "the comparison must see the state's fields");
+
+            foreach (((string name, object value), (_, object other)) in fields.Zip(Fields(actual)))
+            {
+                Assert.True(Equals(value, other), $"{source}: {name} is {other}, the client uses {value}");
+            }
+        }
+
+        [Fact]
+        public void Every_Blend_Is_The_Clients()
+        {
+            foreach ((GfxBlend value, string source, BlendState state) in Blends)
+            {
+                Same(state, FnaStates.Blend(value), source);
+            }
+
+            Assert.Equal(Enum.GetValues<GfxBlend>(), Blends.Select(b => b.Value).Distinct().Order());
+        }
+
+        [Fact]
+        public void No_Two_Blends_Are_Equal() =>
+            NoneEqual(Enum.GetValues<GfxBlend>().Select(b => (b.ToString(), (object)FnaStates.Blend(b))));
+
+        [Fact]
+        public void Every_Depth_Is_The_Clients()
+        {
+            Same(StencilOff(), FnaStates.Depth(GfxDepth.Off, 0), "batcher default");
+            Same(DepthStencilState.Default, FnaStates.Depth(GfxDepth.ReadWrite, 0), "world");
+            Same(DepthStencilState.DepthRead, FnaStates.Depth(GfxDepth.Read, 0), "effects");
+
+            for (int r = 1; r < 256; r++)
+            {
+                Same(Occluders(r), FnaStates.Depth(GfxDepth.StencilWrite, r), "occluders " + r);
+                Same(MaskedLight(r), FnaStates.Depth(GfxDepth.StencilNotEqual, r), "masked light " + r);
+            }
+
+            Assert.Equal(5, Enum.GetValues<GfxDepth>().Length);
+        }
+
+        [Fact]
+        public void No_Two_Depths_Are_Equal() =>
+            NoneEqual(Enum.GetValues<GfxDepth>().Select(d => (d.ToString(), (object)FnaStates.Depth(d, 1))));
+
+        [Fact]
+        public void Every_Sampler_Is_The_Clients()
+        {
+            Same(SamplerState.PointClamp, FnaStates.Sampler(GfxSampler.PointClamp), "batcher default");
+            Same(SamplerState.LinearClamp, FnaStates.Sampler(GfxSampler.LinearClamp), "fractional composite");
+            Assert.Equal(2, Enum.GetValues<GfxSampler>().Length);
+        }
+
+        [Fact]
+        public void The_Rasterizer_Is_The_Batchers() => Same(new RasterizerState
+        {
+            CullMode = CullMode.CullCounterClockwiseFace,
+            FillMode = FillMode.Solid,
+            DepthBias = 0,
+            MultiSampleAntiAlias = true,
+            ScissorTestEnable = true,
+            SlopeScaleDepthBias = 0
+        }, FnaStates.NewRasterizer(), "batcher");
+
+        [Fact]
+        public void Vertex_Layouts_Are_The_Batchers()
+        {
+            Same<UltimaBatcher2D.PositionNormalTextureColor4>(FnaStates.QuadVertex, 4, "Position0", "Normal0", "TextureCoordinate0", "Hue0");
+            Assert.Equal(48, (int)Marshal.OffsetOf<UltimaBatcher2D.PositionNormalTextureColor4>("Position1"));
+            Same<LegacySpriteInstance>(FnaStates.SpriteInstance, 1, "SourceX", "DestinationX", "Depth", "HueIndexLow");
+
+            // the element of each field, and the elements fill the struct
+            static void Same<T>(VertexDeclaration layout, int vertices, params string[] fields)
+            {
+                VertexElement[] elements = layout.GetVertexElements();
+                Assert.Equal(Marshal.SizeOf<T>(), layout.VertexStride * vertices);
+                Assert.Equal(fields.Select(f => (int)Marshal.OffsetOf<T>(f)), elements.Select(e => e.Offset));
+                Assert.Equal(elements.Skip(1).Select(e => e.Offset).Append(layout.VertexStride), elements.Select(e => e.Offset + Size(e.VertexElementFormat)));
+            }
+
+            static int Size(VertexElementFormat format) => format switch
+            {
+                VertexElementFormat.Vector2 => 8,
+                VertexElementFormat.Vector3 => 12,
+                VertexElementFormat.Vector4 => 16,
+                VertexElementFormat.Byte4 => 4,
+                _ => throw new ArgumentOutOfRangeException(nameof(format))
+            };
+        }
+
+        [Fact]
+        public void The_Instanced_Quad_Is_The_Batchers()
+        {
+            Assert.Equal(Enumerable.Range(0, 4).Select(i => new Vector2(UltimaBatcher2D._cornerOffsetX[i], UltimaBatcher2D._cornerOffsetY[i])), FnaStates.Corners.ToArray());
+            Assert.Equal(UltimaBatcher2D.GenerateIndexArray().Take(6), FnaStates.CornerIndices.ToArray());
+        }
+
+        private static void NoneEqual(IEnumerable<(string Name, object State)> states)
+        {
+            var seen = new Dictionary<string, string>();
+
+            foreach ((string name, object state) in states)
+            {
+                string key = string.Join(";", Fields(state).Select(f => $"{f.Name}={f.Value}"));
+                Assert.True(seen.TryAdd(key, name), $"{name} equals {seen.GetValueOrDefault(key)}");
+            }
+        }
+    }
+}

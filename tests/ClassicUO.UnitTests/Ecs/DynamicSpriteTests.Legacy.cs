@@ -5,9 +5,10 @@ using ClassicUO.Assets;
 using ClassicUO.Ecs;
 using ClassicUO.Game;
 using ClassicUO.Game.Scenes;
+using ClassicUO.Graphics;
 using ClassicUO.Renderer;
+using ClassicUO.UnitTests.Graphics;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 using Uo.Pack;
 using Xunit;
 
@@ -22,11 +23,11 @@ namespace ClassicUO.UnitTests.Ecs
     {
         // ---- fake atlas ----
 
-        private static readonly Texture2D[] FakeTextures =
+        private static readonly GfxTexture[] FakeTextures =
         {
-            (Texture2D)RuntimeHelpers.GetUninitializedObject(typeof(Texture2D)),
-            (Texture2D)RuntimeHelpers.GetUninitializedObject(typeof(Texture2D)),
-            (Texture2D)RuntimeHelpers.GetUninitializedObject(typeof(Texture2D))
+            TestTexture.New(),
+            TestTexture.New(),
+            TestTexture.New()
         };
 
         internal sealed class FakeAtlas : ILegacySpriteSource
