@@ -665,6 +665,7 @@ internal static class ReplayAdmission
         S("WorldMapShowPlayerBar",p.WorldMapShowPlayerBar),
         S("WorldMapShowGroupName",p.WorldMapShowGroupName),
         S("WorldMapShowGroupBar",p.WorldMapShowGroupBar),
+        S("WorldMapNameStyle",p.WorldMapNameStyle),
         S("WorldMapShowMarkers",p.WorldMapShowMarkers),
         S("WorldMapShowMarkersNames",p.WorldMapShowMarkersNames),
         S("WorldMapShowMarkerIcons",p.WorldMapShowMarkerIcons),

@@ -395,7 +395,12 @@ namespace ClassicUO.Game
 
                     Completed++;
 
-                    house?.Generate(true, true, true);
+                    if (house != null)
+                    {
+                        house.Generate(true, true, true);
+                        // the boat's tiles changed (between steps only its offset does)
+                        UIManager.GetGump<UI.Gumps.MiniMapGump>()?.RequestUpdateContents();
+                    }
 
                     for (int k = 0; k < passengerCount; k++)
                     {

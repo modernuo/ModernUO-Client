@@ -82,6 +82,8 @@ namespace ClassicUO.Game.UI.Gumps
         private bool _showPartyMembers = true;
         private bool _showPlayerBar = true;
         private bool _showPlayerName = true;
+        private MapNameStyle _nameStyle;
+        private readonly MapNameSizes _nameSizes = new MapNameSizes();
         private int _zoomIndex = 4;
         private bool _showGridIfZoomed = true;
         private bool _allowPositionalTarget = false;
@@ -231,6 +233,7 @@ namespace ClassicUO.Game.UI.Gumps
             _showPlayerBar = ProfileManager.CurrentProfile.WorldMapShowPlayerBar;
             _showGroupName = ProfileManager.CurrentProfile.WorldMapShowGroupName;
             _showGroupBar = ProfileManager.CurrentProfile.WorldMapShowGroupBar;
+            _nameStyle = WorldMapLabels.StyleOf(ProfileManager.CurrentProfile.WorldMapNameStyle);
             _showMarkers = ProfileManager.CurrentProfile.WorldMapShowMarkers;
             _showMultis = ProfileManager.CurrentProfile.WorldMapShowMultis;
             _showMarkerNames = ProfileManager.CurrentProfile.WorldMapShowMarkersNames;
@@ -272,6 +275,7 @@ namespace ClassicUO.Game.UI.Gumps
             ProfileManager.CurrentProfile.WorldMapShowPlayerBar = _showPlayerBar;
             ProfileManager.CurrentProfile.WorldMapShowGroupName = _showGroupName;
             ProfileManager.CurrentProfile.WorldMapShowGroupBar = _showGroupBar;
+            ProfileManager.CurrentProfile.WorldMapNameStyle = (int) _nameStyle;
             ProfileManager.CurrentProfile.WorldMapShowMarkers = _showMarkers;
             ProfileManager.CurrentProfile.WorldMapShowMultis = _showMultis;
             ProfileManager.CurrentProfile.WorldMapShowMarkersNames = _showMarkerNames;
