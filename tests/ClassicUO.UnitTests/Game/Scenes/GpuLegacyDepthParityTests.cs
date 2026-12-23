@@ -762,7 +762,7 @@ public sealed partial class GpuLegacyDepthParityTests : IDisposable
         var effects = new List<GameObject>();
         if (throws) effects.Add(null);
         var draw = typeof(RenderLists).GetMethods(BindingFlags.NonPublic | BindingFlags.Static).Single(m => m.Name == "DrawEffectRenderList" && !m.IsGenericMethod)!;
-        var exception = Record.Exception(() => draw.Invoke(null, new object[] { batcher, effects, sbyte.MaxValue }));
+        var exception = Xunit.Record.Exception(() => draw.Invoke(null, new object[] { batcher, effects, sbyte.MaxValue }));
         if (throws)
             Assert.IsType<NullReferenceException>(Assert.IsType<TargetInvocationException>(exception).InnerException);
         else
@@ -816,9 +816,9 @@ public sealed partial class GpuLegacyDepthParityTests : IDisposable
         typeof(BaseGameObject).GetField("<World>k__BackingField", BindingFlags.NonPublic | BindingFlags.Instance)!
             .SetValue(effect, world);
         effect.AllowedToDraw = true;
-        var store = new Friflo.Engine.ECS.EntityStore();
-        effect.EcsEntity = store.CreateEntity();
-        effect.EcsEntity.AddComponent(new EffectState
+        var store = Records.CreateStore();
+        effect.EcsEntity = Records.Create(store);
+        Records.Set(effect.EcsEntity, new EffectState
         {
             Kind = lightning ? EffectState.KIND_LIGHTNING : EffectState.KIND_FIXED,
             Graphic = lightning ? (ushort)0x4E20 : (ushort)0x0E75,
@@ -1006,7 +1006,7 @@ public sealed partial class GpuLegacyDepthParityTests : IDisposable
         GameEffect EffectAt(int y)
         {
             var effect = TestEffect(world: world);
-            effect.EcsEntity.GetComponent<EffectState>().Blend = (byte)GraphicEffectBlendMode.ScreenMore;
+            Records.GetCold<EffectState>(effect.EcsEntity).Blend = (byte)GraphicEffectBlendMode.ScreenMore;
             effect.X = 1372;
             effect.Y = (ushort)y;
             effect.PriorityZ = 5;
@@ -1219,7 +1219,7 @@ public sealed partial class GpuLegacyDepthParityTests : IDisposable
         {
             world.Writer.MoveMobile(world.Player, 1372, 1753, 0);
             world.Player.PriorityZ = 4;
-            ref var state = ref effect.EcsEntity.GetComponent<EffectState>();
+            ref var state = ref Records.GetCold<EffectState>(effect.EcsEntity);
             state.Ends = EffectState.END_SOURCE | EffectState.END_SOURCE_MOBILE;
             state.SourceEntity = world.Player.EcsEntity;
             state.SourceSerial = world.Player.Serial;
@@ -1576,7 +1576,7 @@ public sealed partial class GpuLegacyDepthParityTests : IDisposable
         var capture = new DepthCapture(batcher) { QueueSprite = flushThrows };
         batcher.Capture = capture;
         var gpu = (GpuWorldRenderer)RuntimeHelpers.GetUninitializedObject(typeof(GpuWorldRenderer));
-        var error = Record.Exception(() => Assert.True(gpu.DrawEffect(batcher, TestEffect(lightning: true), .5f)));
+        var error = Xunit.Record.Exception(() => Assert.True(gpu.DrawEffect(batcher, TestEffect(lightning: true), .5f)));
         if (flushThrows)
         {
             AssertFlushFailure(error);

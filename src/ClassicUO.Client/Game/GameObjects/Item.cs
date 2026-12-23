@@ -152,22 +152,22 @@ namespace ClassicUO.Game.GameObjects
         // mirror's, or a preview's: Entity.TryRecord); WorldWriter's operations commit them. Without a record (an item not yet
         // committed, the house placement preview, a destroyed instance) they read the defaults a new Item had; a spellbook's
         // spell entry (FillSpellbook: no record) reads its spell number and its book (RecordlessAmount/Container).
-        public ushort Amount => TryRecord(out Friflo.Engine.ECS.Entity e) ? EcsScalars.Amount(e) : RecordlessAmount();
+        public ushort Amount => TryRecord(out Record e) ? EcsScalars.Amount(e) : RecordlessAmount();
 
-        public uint Container => TryRecord(out Friflo.Engine.ECS.Entity e) ? EcsScalars.Container(e) : RecordlessContainer();
+        public uint Container => TryRecord(out Record e) ? EcsScalars.Container(e) : RecordlessContainer();
 
-        public bool IsDamageable => TryRecord(out Friflo.Engine.ECS.Entity e) && EcsScalars.ItemBit(e, ClassicUO.Ecs.ItemTraitBits.Damageable);
+        public bool IsDamageable => TryRecord(out Record e) && EcsScalars.ItemBit(e, ClassicUO.Ecs.ItemTraitBits.Damageable);
 
-        public Layer Layer => TryRecord(out Friflo.Engine.ECS.Entity e) ? (Layer)EcsScalars.Layer(e) : Layer.Invalid;
+        public Layer Layer => TryRecord(out Record e) ? (Layer)EcsScalars.Layer(e) : Layer.Invalid;
 
-        public byte LightID => TryRecord(out Friflo.Engine.ECS.Entity e) ? EcsScalars.LightId(e) : (byte)0;
+        public byte LightID => TryRecord(out Record e) ? EcsScalars.LightId(e) : (byte)0;
 
         public Rectangle? MultiInfo;
         public bool Opened;
 
-        public uint Price => TryScalarEntity(out Friflo.Engine.ECS.Entity e) ? EcsScalars.Price(e) : 0;
+        public uint Price => TryScalarEntity(out Record e) ? EcsScalars.Price(e) : 0;
 
-        public bool UsedLayer => TryRecord(out Friflo.Engine.ECS.Entity e) && EcsScalars.ItemBit(e, ClassicUO.Ecs.ItemTraitBits.UsedLayer);
+        public bool UsedLayer => TryRecord(out Record e) && EcsScalars.ItemBit(e, ClassicUO.Ecs.ItemTraitBits.UsedLayer);
 
         // a spell entry's amount is its spell number, which FillSpellbook also gave it as its serial
         [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]

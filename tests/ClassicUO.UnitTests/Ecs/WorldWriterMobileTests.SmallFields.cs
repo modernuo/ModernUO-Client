@@ -6,7 +6,6 @@ using ClassicUO.Game.Data;
 using ClassicUO.Game.GameObjects;
 using FluentAssertions;
 using Xunit;
-using EcsEntity = Friflo.Engine.ECS.Entity;
 using Flags = ClassicUO.Game.Data.Flags;
 
 namespace ClassicUO.UnitTests.Ecs
@@ -42,16 +41,16 @@ namespace ClassicUO.UnitTests.Ecs
 
         private static ItemTraits ItemRecord(World world, uint serial)
         {
-            world.Ecs.Mirror.TryGetEntity(serial, false, out EcsEntity e).Should().BeTrue($"0x{serial:X8} has a record");
-            e.TryGetComponent(out ItemTraits t);
+            world.Ecs.Mirror.TryGetEntity(serial, false, out Record e).Should().BeTrue($"0x{serial:X8} has a record");
+            Records.TryGetCold(e, out ItemTraits t);
 
             return t;
         }
 
         private static MobileTraits MobileRecord(World world, uint serial)
         {
-            world.Ecs.Mirror.TryGetEntity(serial, true, out EcsEntity e).Should().BeTrue($"0x{serial:X8} has a record");
-            e.TryGetComponent(out MobileTraits t);
+            world.Ecs.Mirror.TryGetEntity(serial, true, out Record e).Should().BeTrue($"0x{serial:X8} has a record");
+            Records.TryGetCold(e, out MobileTraits t);
 
             return t;
         }
@@ -192,8 +191,8 @@ namespace ClassicUO.UnitTests.Ecs
             }
 
             // the pushed inputs follow the getter
-            world.Ecs.Mirror.TryGetEntity(MOB, out EcsEntity e);
-            (e.GetComponent<MobileInputs>().Flags & AnimStateFlags.WarMode).Should().NotBe((AnimStateFlags)0);
+            world.Ecs.Mirror.TryGetEntity(MOB, out Record e);
+            (Records.GetCold<MobileInputs>(e).Flags & AnimStateFlags.WarMode).Should().NotBe((AnimStateFlags)0);
         }
 
         // the getters are the record: a write to it (here the fixtures' direct one) is what they return
@@ -332,38 +331,38 @@ namespace ClassicUO.UnitTests.Ecs
             var mirror = new WorldMirror();
             mirror.UpsertItem(LAMP, 0xA22, 0, 1, 1, 0, 0, 0, 1, WorldMirror.NO_CONTAINER, 0, false);
             mirror.UpsertMobile(MOB, 0x190, 0, 1, 1, 0, 0, 0, false);
-            mirror.TryGetEntity(LAMP, false, out EcsEntity item).Should().BeTrue();
-            mirror.TryGetEntity(MOB, true, out EcsEntity mob).Should().BeTrue();
+            mirror.TryGetEntity(LAMP, false, out Record item).Should().BeTrue();
+            mirror.TryGetEntity(MOB, true, out Record mob).Should().BeTrue();
 
             mirror.SetLightId(LAMP, 0).Should().BeTrue();
             mirror.SetItemBit(LAMP, ItemTraitBits.Damageable, false).Should().BeTrue();
             mirror.SetItemTraits(LAMP, default).Should().BeTrue();
-            item.HasComponent<ItemTraits>().Should().BeFalse();
+            Records.Has<ItemTraits>(item).Should().BeFalse();
             mirror.SetRace(MOB, 0);
             mirror.SetSpeedMode(MOB, 0);
             mirror.SetMobileBit(MOB, MobileTraitBits.Female, false);
             mirror.SetMobileTraits(MOB, default);
-            mob.HasComponent<MobileTraits>().Should().BeFalse();
+            Records.Has<MobileTraits>(mob).Should().BeFalse();
 
             mirror.SetItemBit(LAMP, ItemTraitBits.UsedLayer, true);
             mirror.SetLightId(LAMP, 9);
             mirror.SetItemBit(LAMP, ItemTraitBits.Damageable, true);
             mirror.SetItemBit(LAMP, ItemTraitBits.UsedLayer, false);
-            item.GetComponent<ItemTraits>().Should().Be(new ItemTraits { LightId = 9, Bits = ItemTraitBits.Damageable });
+            Records.GetCold<ItemTraits>(item).Should().Be(new ItemTraits { LightId = 9, Bits = ItemTraitBits.Damageable });
 
             mirror.SetSpeedMode(MOB, 2);
             mirror.SetRace(MOB, 3);
             mirror.SetMobileBit(MOB, MobileTraitBits.WarMode, true);
             mirror.SetMobileBit(MOB, MobileTraitBits.Renamable, true);
             mirror.SetMobileBit(MOB, MobileTraitBits.WarMode, false);
-            mob.GetComponent<MobileTraits>().Should().Be(new MobileTraits { Race = 3, SpeedMode = 2, Bits = MobileTraitBits.Renamable });
+            Records.GetCold<MobileTraits>(mob).Should().Be(new MobileTraits { Race = 3, SpeedMode = 2, Bits = MobileTraitBits.Renamable });
 
             mirror.TryGetExtras(MOB, out MirrorExtras x).Should().BeTrue();
-            x.MobileTraits.Should().Be(mob.GetComponent<MobileTraits>());
+            x.MobileTraits.Should().Be(Records.GetCold<MobileTraits>(mob));
             mirror.UpsertMobile(NEWMOB, 0x190, 0, 1, 1, 0, 0, 0, false);
             mirror.CarryMobileExtras(in x, NEWMOB);
-            mirror.TryGetEntity(NEWMOB, true, out EcsEntity carried).Should().BeTrue();
-            carried.GetComponent<MobileTraits>().Should().Be(x.MobileTraits);
+            mirror.TryGetEntity(NEWMOB, true, out Record carried).Should().BeTrue();
+            Records.GetCold<MobileTraits>(carried).Should().Be(x.MobileTraits);
 
             mirror.SetLightId(0x4000_7FFF, 1).Should().BeFalse("no record");
             mirror.SetMobileBit(0x0000_3FFF, MobileTraitBits.Female, true).Should().BeFalse("no record");

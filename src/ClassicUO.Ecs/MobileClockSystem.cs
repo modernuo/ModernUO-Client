@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
-using System;
 using System.Collections.Generic;
-using Friflo.Engine.ECS;
+using System.Runtime.CompilerServices;
 
 namespace ClassicUO.Ecs
 {
@@ -13,11 +12,11 @@ namespace ClassicUO.Ecs
     /// </summary>
     public sealed class MobileClockSystem
     {
-        private readonly ArchetypeQuery _query;
+        private readonly RecordQueries _queries;
 
-        public MobileClockSystem(EntityStore store)
+        public MobileClockSystem(RecordStore store)
         {
-            _query = store.Query().AllComponents(ComponentTypes.Get<Serial, MobileClock>()).AllTags(Tags.Get<MobileTag>());
+            _queries = new RecordQueries(store);
         }
 
         /// <summary>Mobile entities seen by the last <see cref="CollectDue"/>.</summary>
@@ -38,43 +37,35 @@ namespace ClassicUO.Ecs
         /// </summary>
         public void CollectDue(long now, List<uint> due, bool trackVisual = true)
         {
-            int scanned = 0;
-            long visual = MobileClockRules.NoVisualChange;
+            var visitor = new DueVisitor { Now = now, Due = due, Visual = MobileClockRules.NoVisualChange };
 
-            foreach (Archetype arch in _query.Archetypes)
+            Scanned = _queries.MobileClocks(trackVisual, ref visitor);
+            NextVisualTick = visitor.Visual;
+        }
+
+        private struct DueVisitor : IMobileClockVisitor
+        {
+            public long Now;
+            public List<uint> Due;
+            public long Visual;
+
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public void Visit(in Serial serial, in MobileClock clock, ref readonly AnimationTimer timer)
             {
-                int n = arch.Count;
-
-                if (n == 0)
+                if (MobileClockRules.IsDue(in clock, Now))
                 {
-                    continue;
+                    Due.Add(serial.Value);
                 }
-
-                ReadOnlySpan<MobileClock> clocks = arch.Components<MobileClock>();
-                ReadOnlySpan<Serial> serials = arch.Components<Serial>();
-                ReadOnlySpan<AnimationTimer> timers = trackVisual && arch.ComponentTypes.Has<AnimationTimer>() ? arch.Components<AnimationTimer>() : default;
-                scanned += n;
-
-                for (int i = 0; i < n; i++)
+                else if (!Unsafe.IsNullRef(in timer))
                 {
-                    if (MobileClockRules.IsDue(in clocks[i], now))
-                    {
-                        due.Add(serials[i].Value);
-                    }
-                    else if (timers.Length != 0)
-                    {
-                        long v = MobileClockRules.NextVisualTick(in clocks[i], in timers[i], now);
+                    long v = MobileClockRules.NextVisualTick(in clock, in timer, Now);
 
-                        if (v < visual)
-                        {
-                            visual = v;
-                        }
+                    if (v < Visual)
+                    {
+                        Visual = v;
                     }
                 }
             }
-
-            Scanned = scanned;
-            NextVisualTick = visual;
         }
     }
 }

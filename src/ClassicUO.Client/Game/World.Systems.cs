@@ -5,8 +5,6 @@ using System.Collections.Generic;
 using ClassicUO.Ecs;
 using ClassicUO.Game.GameObjects;
 using ClassicUO.Utility.Logging;
-using Friflo.Engine.ECS;
-using EcsEntity = Friflo.Engine.ECS.Entity;
 
 namespace ClassicUO.Game
 {
@@ -78,7 +76,7 @@ namespace ClassicUO.Game
         /// <summary>Tests: sees each mismatch report.</summary>
         internal Action<string> ActiveItemsObserver;
 
-        private ArchetypeQuery _activeTagQuery;
+        private ClassicUO.Ecs.RecordQueries _activeTagQuery;
         private readonly HashSet<Item> _activeSeen = new HashSet<Item>(ReferenceEqualityComparer.Instance);
         private uint _activeCheckNextLog;
 
@@ -113,11 +111,11 @@ namespace ClassicUO.Game
                     continue; // swept at the end of this stage's loop
                 }
 
-                if (item.TryScalarEntity(out Friflo.Engine.ECS.Entity e))
+                if (item.TryScalarEntity(out Record e))
                 {
                     withEntity++;
 
-                    if (!e.Tags.Has<ItemActive>())
+                    if (!Records.HasTag<ItemActive>(e))
                     {
                         ActiveMismatch($"item 0x{item.Serial:X8} listed, tag missing");
                     }
@@ -127,8 +125,8 @@ namespace ClassicUO.Game
             // the set is scratch: emptied now so the items it saw, destroyed later, are not kept reachable until the next check
             _activeSeen.Clear();
 
-            _activeTagQuery ??= Ecs.Mirror.Store.Query().AllTags(Tags.Get<ItemActive>());
-            int tagged = _activeTagQuery.Count;
+            _activeTagQuery ??= new ClassicUO.Ecs.RecordQueries(Ecs.Mirror.Store);
+            int tagged = _activeTagQuery.ItemActiveCount;
 
             if (tagged != withEntity)
             {

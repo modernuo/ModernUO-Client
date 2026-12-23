@@ -427,7 +427,7 @@ namespace ClassicUO.Game
                     foreach (Mobile mm in world.Mobiles.Values)
                     {
                         if (Math.Abs(mm.X - player.X) <= 8 && Math.Abs(mm.Y - player.Y) <= 8 &&
-                            world.Ecs.Mirror.TryGetEntity(mm.Serial, out Friflo.Engine.ECS.Entity me) && me.HasComponent<ClassicUO.Ecs.EquipmentSlots>())
+                            world.Ecs.Mirror.TryGetEntity(mm.Serial, out Record me) && Records.Has<ClassicUO.Ecs.EquipmentSlots>(me))
                         {
                             // rider offset: what MobileView computes (the pack's seat on the Mounts table offset) and the ECS AnimationState
                             Item mi = mm.FindItemByLayer(Layer.Mount);
@@ -436,10 +436,10 @@ namespace ClassicUO.Game
                             {
                                 ushort mb = mi.GetVisualGraphicForAnimation();
                                 var seat = Client.Game.UO.Animations.GetMountSeat(mb);
-                                string ecsOff = me.HasComponent<ClassicUO.Ecs.AnimationState>() ? me.GetComponent<ClassicUO.Ecs.AnimationState>().MountOffsetY.ToString() : "-";
+                                string ecsOff = Records.Has<ClassicUO.Ecs.AnimationState>(me) ? Records.GetCold<ClassicUO.Ecs.AnimationState>(me).MountOffsetY.ToString() : "-";
                                 rider = $", mount item 0x{mi.Graphic:X4} body {mb} table {AnimationRules.MountOffsetY(mi.Graphic)} shift {seat.Value}{(seat.Absolute ? " absolute" : "")} rider offset {AnimationRules.MountOffsetY(mi.Graphic, seat)} (ecs {ecsOff})";
                             }
-                            Log.Info($"[ECS] mount 0x{mm.Serial:X8} body 0x{mm.Graphic:X4}: mobile {mm.IsMounted}, ecs {me.GetComponent<ClassicUO.Ecs.EquipmentSlots>().Mounted} (rebuilt lazily), war {mm.InWarMode}, noto {mm.NotorietyFlag}, flags {mm.Flags}{rider}{DrawState(mm)} player_serial={player.Serial}");
+                            Log.Info($"[ECS] mount 0x{mm.Serial:X8} body 0x{mm.Graphic:X4}: mobile {mm.IsMounted}, ecs {Records.GetCold<ClassicUO.Ecs.EquipmentSlots>(me).Mounted} (rebuilt lazily), war {mm.InWarMode}, noto {mm.NotorietyFlag}, flags {mm.Flags}{rider}{DrawState(mm)} player_serial={player.Serial}");
                         }
                     }
 

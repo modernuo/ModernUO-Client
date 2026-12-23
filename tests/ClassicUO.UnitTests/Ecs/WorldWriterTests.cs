@@ -7,7 +7,6 @@ using ClassicUO.Game.Data;
 using ClassicUO.Game.GameObjects;
 using FluentAssertions;
 using Xunit;
-using EcsEntity = Friflo.Engine.ECS.Entity;
 using Flags = ClassicUO.Game.Data.Flags;
 
 namespace ClassicUO.UnitTests.Ecs
@@ -159,11 +158,11 @@ namespace ClassicUO.UnitTests.Ecs
             parents.AddRange(world.Items.Values);
 
             // the wearers' equipment tags as the fixture left them (a stamp marks the wearer dirty)
-            var clean = new List<EcsEntity>();
+            var clean = new List<Record>();
 
             foreach (Mobile m in world.Mobiles.Values)
             {
-                if (world.Ecs.Mirror.TryGetEntity(m.Serial, out EcsEntity me) && !me.Tags.Has<EquipmentDirty>())
+                if (world.Ecs.Mirror.TryGetEntity(m.Serial, out Record me) && !Records.HasTag<EquipmentDirty>(me))
                 {
                     clean.Add(me);
                 }
@@ -186,11 +185,11 @@ namespace ClassicUO.UnitTests.Ecs
                 }
             }
 
-            foreach (EcsEntity me in clean)
+            foreach (Record me in clean)
             {
-                if (me.Tags.Has<EquipmentDirty>())
+                if (Records.HasTag<EquipmentDirty>(me))
                 {
-                    me.RemoveTag<EquipmentDirty>();
+                    Records.RemoveTag<EquipmentDirty>(me);
                 }
             }
         }
@@ -260,11 +259,11 @@ namespace ClassicUO.UnitTests.Ecs
             AttachLists(world);
 
             // the wearer's equipment tag starts clear: a missed unequip would leave it clear
-            world.Ecs.Mirror.TryGetEntity(MOB, out EcsEntity me).Should().BeTrue();
+            world.Ecs.Mirror.TryGetEntity(MOB, out Record me).Should().BeTrue();
 
-            if (me.Tags.Has<EquipmentDirty>())
+            if (Records.HasTag<EquipmentDirty>(me))
             {
-                me.RemoveTag<EquipmentDirty>();
+                Records.RemoveTag<EquipmentDirty>(me);
             }
 
             return world;
@@ -369,12 +368,12 @@ namespace ClassicUO.UnitTests.Ecs
         public void The_Operation_Leaves_No_Scope_And_The_Hooks_Sync_Again()
         {
             World world = Build(Start.InBag);
-            world.Ecs.Mirror.TryGetEntity(ITEM, out EcsEntity before).Should().BeTrue();
+            world.Ecs.Mirror.TryGetEntity(ITEM, out Record before).Should().BeTrue();
 
             NewUpsert(world, Packets[0], out _);
 
-            world.Ecs.Mirror.TryGetEntity(ITEM, out EcsEntity after).Should().BeTrue();
-            after.Id.Should().Be(before.Id, "an existing entity is updated in place");
+            world.Ecs.Mirror.TryGetEntity(ITEM, out Record after).Should().BeTrue();
+            Records.Id(after).Should().Be(Records.Id(before), "an existing entity is updated in place");
             world.Writer.InScope.Should().BeFalse();
             world.Ecs.IsFolding.Should().BeFalse();
             world.Items.Get(ITEM).TestSetDirection(Direction.East); // after the operation, the hooks sync again
@@ -1148,7 +1147,7 @@ namespace ClassicUO.UnitTests.Ecs
 
         private static List<uint> OldChildSerials(Entity e) => LegacyLists.Children(e);
 
-        private static List<uint> Serials(Friflo.Engine.ECS.Entities entities) => entities.Select(x => x.GetComponent<Serial>().Value).ToList();
+        private static List<uint> Serials(RecordSet entities) => entities.Select(x => Records.GetCold<Serial>(x).Value).ToList();
 
         private static void AssertSameWorld(World a, World b, bool equipmentIndexOrder = true)
         {
@@ -1188,12 +1187,12 @@ namespace ClassicUO.UnitTests.Ecs
 
                 if (ha)
                 {
-                    ma.TryGetEntity(serial, out EcsEntity ea);
-                    mb.TryGetEntity(serial, out EcsEntity eb);
-                    eb.Tags.Has<EquipmentDirty>().Should().Be(ea.Tags.Has<EquipmentDirty>(), $"0x{serial:X8} equipment dirty");
-                    eb.Tags.Has<OnGround>().Should().Be(ea.Tags.Has<OnGround>());
-                    eb.Tags.Has<MultiTag>().Should().Be(ea.Tags.Has<MultiTag>());
-                    eb.Id.Should().Be(ea.Id, "the same entities are created in the same order");
+                    ma.TryGetEntity(serial, out Record ea);
+                    mb.TryGetEntity(serial, out Record eb);
+                    Records.HasTag<EquipmentDirty>(eb).Should().Be(Records.HasTag<EquipmentDirty>(ea), $"0x{serial:X8} equipment dirty");
+                    Records.HasTag<OnGround>(eb).Should().Be(Records.HasTag<OnGround>(ea));
+                    Records.HasTag<MultiTag>(eb).Should().Be(Records.HasTag<MultiTag>(ea));
+                    Records.Id(eb).Should().Be(Records.Id(ea), "the same entities are created in the same order");
                 }
             }
 

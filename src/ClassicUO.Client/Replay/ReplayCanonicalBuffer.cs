@@ -4,7 +4,6 @@ using System;
 using System.Buffers.Binary;
 using System.Text;
 using ClassicUO.Ecs;
-using Friflo.Engine.ECS;
 using Microsoft.Xna.Framework;
 
 namespace ClassicUO.Replay;
@@ -46,10 +45,10 @@ internal sealed class ReplayCanonicalBuffer
         Value(length); Encoding.UTF8.GetBytes(v.AsSpan(), Take(length));
     }
     internal void Bytes(ReadOnlySpan<byte> v) { Value(v.Length); v.CopyTo(Take(v.Length)); }
-    internal void RecordReference(Entity entity)
+    internal void RecordReference(Record entity)
     {
-        Value(!entity.IsNull);
-        if (entity.IsNull) return;
+        Value(!Records.IsNull(entity));
+        if (Records.IsNull(entity)) return;
         ReplayAdmission.Require(Actions != null, "semantic reference without an identity owner");
         var identity = Actions.IdentityOf(entity);
         Value(identity.Serial); Value(identity.Generation);

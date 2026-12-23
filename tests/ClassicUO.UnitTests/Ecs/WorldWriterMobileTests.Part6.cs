@@ -9,7 +9,6 @@ using ClassicUO.Game.GameObjects;
 using ClassicUO.Game.Managers;
 using ClassicUO.Utility;
 using FluentAssertions;
-using EcsEntity = Friflo.Engine.ECS.Entity;
 using Xunit;
 using Flags = ClassicUO.Game.Data.Flags;
 
@@ -581,8 +580,8 @@ namespace ClassicUO.UnitTests.Ecs
         {
             World world = Build(Start.Standing);
             Mobile m = world.Mobiles.Get(MOB);
-            world.Ecs.Mirror.TryGetEntity(MOB, out EcsEntity e);
-            long pushes = e.GetComponent<MobileInputs>().Pushes;
+            world.Ecs.Mirror.TryGetEntity(MOB, out Record e);
+            long pushes = Records.GetCold<MobileInputs>(e).Pushes;
             long writes = world.Ecs.MobileMirrorWrites;
             string seen = null;
             world.Ecs.MobileCommitObserver = (mob, v) => seen = $"{v.Flags} cache {mob.Flags} sa {mob.SAPoisoned}";
@@ -592,7 +591,7 @@ namespace ClassicUO.UnitTests.Ecs
 
             // folded: one record write and one inputs push (SetSAPoison's own push is folded)
             (world.Ecs.MobileMirrorWrites - writes).Should().Be(1);
-            ((long)e.GetComponent<MobileInputs>().Pushes - pushes).Should().Be(1L);
+            ((long)Records.GetCold<MobileInputs>(e).Pushes - pushes).Should().Be(1L);
         }
 
         [Fact]
@@ -754,9 +753,9 @@ namespace ClassicUO.UnitTests.Ecs
             world.Writer.AnimateMobile(m, 14, 3, 7, 2, true, false, true, frame: 1, hold: true);
             Time.Ticks = NOW;
 
-            world.Ecs.Mirror.TryGetEntity(MOB, out EcsEntity e);
-            e.GetComponent<MobileClock>().AnimDue.Should().Be(m.LastAnimationChangeTime);
-            e.GetComponent<MobileClock>().IdleDue.Should().Be(m.IdleDue);
+            world.Ecs.Mirror.TryGetEntity(MOB, out Record e);
+            Records.GetCold<MobileClock>(e).AnimDue.Should().Be(m.LastAnimationChangeTime);
+            Records.GetCold<MobileClock>(e).IdleDue.Should().Be(m.IdleDue);
             (m.AnimIndex, m.ExecuteAnimation).Should().Be(((byte)1, false));
             // T9 S8c: each timer write keeps the clock itself (no count of commits: the record is the only copy)
         }

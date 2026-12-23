@@ -99,7 +99,7 @@ public sealed class RenderStaticIntegrationTests
         world.Effects.CreateEffect(GraphicEffectType.DragEffect, 1, 0, 42, 0, 0, 0, 0, 1, 1, 0,
             2, 3000, false, false, false, GraphicEffectBlendMode.Normal);
         var effect = Assert.IsType<DragEffect>(world.Effects.Items);
-        effect.EcsEntity.GetComponent<ClassicUO.Ecs.EffectState>().AnimGraphic = 42;
+        Records.GetCold<ClassicUO.Ecs.EffectState>(effect.EcsEntity).AnimGraphic = 42;
         Assert.Equal((ushort)42, StaticRenderFacts.Drawn(effect));
         var extract = new EffectSpriteExtract(fixture.Seam.Game.UO.FileManager.Arts);
         var input = new EffectSpriteInput { Kind = ClassicUO.Ecs.EffectState.KIND_MOVING, Drawable = true,

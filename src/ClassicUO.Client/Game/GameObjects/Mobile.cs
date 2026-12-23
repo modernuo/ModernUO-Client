@@ -141,64 +141,64 @@ namespace ClassicUO.Game.GameObjects
 
         /// <summary>T9 S8c: the record's animation timer (a copy; a new mobile's without a record).</summary>
         internal ClassicUO.Ecs.AnimationTimer Timer =>
-            TryRecord(out Friflo.Engine.ECS.Entity e) ? ClassicUO.Ecs.EcsRead.Get<ClassicUO.Ecs.AnimationTimer>(e) : ClassicUO.Ecs.AnimationTimer.MobileDefault;
+            TryRecord(out Record e) ? Records.Get<ClassicUO.Ecs.AnimationTimer>(e) : ClassicUO.Ecs.AnimationTimer.MobileDefault;
 
         /// <summary>The walk queue, read-only (T1, Codex audit round 2, #5): changes go through <see cref="AddStep"/>,
         /// <see cref="RemoveFirstStep"/>, <see cref="ReplaceStep"/> and <see cref="ClearStepQueue"/>, which the funnel check
         /// sees. T9 S8c: a view of the record's <see cref="ClassicUO.Ecs.Steps"/> (empty without a record).</summary>
-        public StepQueue Steps => new StepQueue(TryRecord(out Friflo.Engine.ECS.Entity e) ? e : default);
+        public StepQueue Steps => new StepQueue(TryRecord(out Record e) ? e : default);
 
-        public byte AnimIndex => TryRecord(out Friflo.Engine.ECS.Entity e) ? ClassicUO.Ecs.EcsRead.Get<ClassicUO.Ecs.AnimationTimer>(e).Frame : (byte)0;
+        public byte AnimIndex => TryRecord(out Record e) ? Records.Get<ClassicUO.Ecs.AnimationTimer>(e).Frame : (byte)0;
 
-        public bool ExecuteAnimation => !TryRecord(out Friflo.Engine.ECS.Entity e) || ClassicUO.Ecs.EcsRead.Get<ClassicUO.Ecs.AnimationTimer>(e).ExecuteAnimation;
+        public bool ExecuteAnimation => !TryRecord(out Record e) || Records.Get<ClassicUO.Ecs.AnimationTimer>(e).ExecuteAnimation;
 
-        internal long LastAnimationChangeTime => TryRecord(out Friflo.Engine.ECS.Entity e) ? ClassicUO.Ecs.EcsRead.Get<ClassicUO.Ecs.AnimationTimer>(e).AnimDue : 0;
+        internal long LastAnimationChangeTime => TryRecord(out Record e) ? Records.Get<ClassicUO.Ecs.AnimationTimer>(e).AnimDue : 0;
 
         /// <summary>E4: the idle timer's due time (the mobile update plans the idle animation when it is before the tick).</summary>
-        internal long IdleDue => TryRecord(out Friflo.Engine.ECS.Entity e) ? ClassicUO.Ecs.EcsRead.Get<ClassicUO.Ecs.AnimationTimer>(e).IdleDue : 0;
+        internal long IdleDue => TryRecord(out Record e) ? Records.Get<ClassicUO.Ecs.AnimationTimer>(e).IdleDue : 0;
 
-        public byte AnimationFrameCount => TryRecord(out Friflo.Engine.ECS.Entity e) ? ClassicUO.Ecs.EcsRead.Get<ClassicUO.Ecs.AnimationTimer>(e).FrameCount : (byte)0;
+        public byte AnimationFrameCount => TryRecord(out Record e) ? Records.Get<ClassicUO.Ecs.AnimationTimer>(e).FrameCount : (byte)0;
 
-        public bool AnimationFromServer => TryRecord(out Friflo.Engine.ECS.Entity e) && ClassicUO.Ecs.EcsRead.Get<ClassicUO.Ecs.AnimationTimer>(e).FromServer;
+        public bool AnimationFromServer => TryRecord(out Record e) && Records.Get<ClassicUO.Ecs.AnimationTimer>(e).FromServer;
 
-        public uint LastStepTime => TryRecord(out Friflo.Engine.ECS.Entity e) ? ClassicUO.Ecs.EcsRead.Get<ClassicUO.Ecs.Steps>(e).LastStepTime : 0;
+        public uint LastStepTime => TryRecord(out Record e) ? Records.Get<ClassicUO.Ecs.Steps>(e).LastStepTime : 0;
 
         /// <summary>The walk offset (T9 S7 kept it on the Mobile; S8c: the record's <see cref="ClassicUO.Ecs.Steps"/>).</summary>
         public Vector3 Offset
         {
             get
             {
-                if (!TryRecord(out Friflo.Engine.ECS.Entity e))
+                if (!TryRecord(out Record e))
                 {
                     return default;
                 }
 
-                ref readonly ClassicUO.Ecs.Steps s = ref ClassicUO.Ecs.EcsRead.Get<ClassicUO.Ecs.Steps>(e);
+                ref readonly ClassicUO.Ecs.Steps s = ref Records.Get<ClassicUO.Ecs.Steps>(e);
 
                 return new Vector3(s.OffsetX, s.OffsetY, s.OffsetZ);
             }
         }
 
-        public float OffsetX => TryRecord(out Friflo.Engine.ECS.Entity e) ? ClassicUO.Ecs.EcsRead.Get<ClassicUO.Ecs.Steps>(e).OffsetX : 0;
+        public float OffsetX => TryRecord(out Record e) ? Records.Get<ClassicUO.Ecs.Steps>(e).OffsetX : 0;
 
-        public float OffsetY => TryRecord(out Friflo.Engine.ECS.Entity e) ? ClassicUO.Ecs.EcsRead.Get<ClassicUO.Ecs.Steps>(e).OffsetY : 0;
+        public float OffsetY => TryRecord(out Record e) ? Records.Get<ClassicUO.Ecs.Steps>(e).OffsetY : 0;
 
-        public float OffsetZ => TryRecord(out Friflo.Engine.ECS.Entity e) ? ClassicUO.Ecs.EcsRead.Get<ClassicUO.Ecs.Steps>(e).OffsetZ : 0;
+        public float OffsetZ => TryRecord(out Record e) ? Records.Get<ClassicUO.Ecs.Steps>(e).OffsetZ : 0;
 
         /// <summary>T9 S8c: writes the record's timer and its clock's due times (dropped without a record).</summary>
         internal void WriteTimer(in ClassicUO.Ecs.AnimationTimer t)
         {
             FunnelCheck.Write(this, FunnelField.AnimationState);
 
-            if (TryOwnRecord(out Friflo.Engine.ECS.Entity e))
+            if (TryOwnRecord(out Record e))
             {
-                ClassicUO.Ecs.EcsRead.Get<ClassicUO.Ecs.AnimationTimer>(e) = t;
+                Records.Get<ClassicUO.Ecs.AnimationTimer>(e) = t;
                 WorldEcs.WriteClock(this, e);
             }
         }
 
         // the queue writes: the ring kept from slot 0 (Head 0), unused slots default, then the clock's Stepping flag
-        private bool TrySteps(out Friflo.Engine.ECS.Entity e)
+        private bool TrySteps(out Record e)
         {
             FunnelCheck.Write(this, FunnelField.Steps);
 
@@ -207,12 +207,12 @@ namespace ClassicUO.Game.GameObjects
 
         internal void AddStep(in Step step)
         {
-            if (!TrySteps(out Friflo.Engine.ECS.Entity e))
+            if (!TrySteps(out Record e))
             {
                 return;
             }
 
-            ref ClassicUO.Ecs.Steps s = ref ClassicUO.Ecs.EcsRead.Get<ClassicUO.Ecs.Steps>(e);
+            ref ClassicUO.Ecs.Steps s = ref Records.Get<ClassicUO.Ecs.Steps>(e);
 
             // unreachable: PlanStep accepts a packet while fewer than MAX_STEP_COUNT are queued (Steps.CAPACITY asserts it)
             if (s.Count >= ClassicUO.Ecs.Steps.CAPACITY)
@@ -226,12 +226,12 @@ namespace ClassicUO.Game.GameObjects
 
         internal void RemoveFirstStep()
         {
-            if (!TrySteps(out Friflo.Engine.ECS.Entity e))
+            if (!TrySteps(out Record e))
             {
                 return;
             }
 
-            ref ClassicUO.Ecs.Steps s = ref ClassicUO.Ecs.EcsRead.Get<ClassicUO.Ecs.Steps>(e);
+            ref ClassicUO.Ecs.Steps s = ref Records.Get<ClassicUO.Ecs.Steps>(e);
 
             if (s.Count == 0)
             {
@@ -251,20 +251,20 @@ namespace ClassicUO.Game.GameObjects
 
         internal void ReplaceStep(int index, in Step step)
         {
-            if (TrySteps(out Friflo.Engine.ECS.Entity e))
+            if (TrySteps(out Record e))
             {
-                ClassicUO.Ecs.EcsRead.Get<ClassicUO.Ecs.Steps>(e).Ring[index] = ToEntry(in step);
+                Records.Get<ClassicUO.Ecs.Steps>(e).Ring[index] = ToEntry(in step);
             }
         }
 
         internal void ClearStepQueue()
         {
-            if (!TrySteps(out Friflo.Engine.ECS.Entity e))
+            if (!TrySteps(out Record e))
             {
                 return;
             }
 
-            ref ClassicUO.Ecs.Steps s = ref ClassicUO.Ecs.EcsRead.Get<ClassicUO.Ecs.Steps>(e);
+            ref ClassicUO.Ecs.Steps s = ref Records.Get<ClassicUO.Ecs.Steps>(e);
             s.Ring = default;
             s.Head = 0;
             s.Count = 0;
@@ -276,9 +276,9 @@ namespace ClassicUO.Game.GameObjects
         /// <summary>step_drain: the front step's fixed duration, and whether step_pace_slow stretched it (WorldWriter.FixStepDuration).</summary>
         internal void SetFrontDuration(ushort duration, bool stretched)
         {
-            if (TrySteps(out Friflo.Engine.ECS.Entity e))
+            if (TrySteps(out Record e))
             {
-                ref ClassicUO.Ecs.Steps s = ref ClassicUO.Ecs.EcsRead.Get<ClassicUO.Ecs.Steps>(e);
+                ref ClassicUO.Ecs.Steps s = ref Records.Get<ClassicUO.Ecs.Steps>(e);
                 s.FrontDuration = duration;
                 s.FrontStretched = stretched;
             }
@@ -287,21 +287,21 @@ namespace ClassicUO.Game.GameObjects
         /// <summary>step_drain: a packet that changed the queue, for the learned step pace (WorldWriter.UpsertMobile).</summary>
         internal void NoteStepArrival(uint now, bool moved, bool run, bool mounted)
         {
-            if (TrySteps(out Friflo.Engine.ECS.Entity e))
+            if (TrySteps(out Record e))
             {
-                StepDrain.NoteArrival(ref ClassicUO.Ecs.EcsRead.Get<ClassicUO.Ecs.Steps>(e).Cadence, now, moved, run, mounted);
+                StepDrain.NoteArrival(ref Records.Get<ClassicUO.Ecs.Steps>(e).Cadence, now, moved, run, mounted);
             }
         }
 
         /// <summary>mobile_reentry_step: the learned step pace, read when the mobile leaves and restored when it returns.</summary>
         internal ClassicUO.Ecs.StepCadence StepCadence =>
-            TrySteps(out Friflo.Engine.ECS.Entity e) ? ClassicUO.Ecs.EcsRead.Get<ClassicUO.Ecs.Steps>(e).Cadence : default;
+            TrySteps(out Record e) ? Records.Get<ClassicUO.Ecs.Steps>(e).Cadence : default;
 
         internal void RestoreStepCadence(in ClassicUO.Ecs.StepCadence cadence)
         {
-            if (TrySteps(out Friflo.Engine.ECS.Entity e))
+            if (TrySteps(out Record e))
             {
-                ClassicUO.Ecs.EcsRead.Get<ClassicUO.Ecs.Steps>(e).Cadence = cadence;
+                Records.Get<ClassicUO.Ecs.Steps>(e).Cadence = cadence;
             }
         }
 
@@ -309,9 +309,9 @@ namespace ClassicUO.Game.GameObjects
         {
             FunnelCheck.Write(this, FunnelField.LastStepTime);
 
-            if (TryOwnRecord(out Friflo.Engine.ECS.Entity e))
+            if (TryOwnRecord(out Record e))
             {
-                ClassicUO.Ecs.EcsRead.Get<ClassicUO.Ecs.Steps>(e).LastStepTime = time;
+                Records.Get<ClassicUO.Ecs.Steps>(e).LastStepTime = time;
             }
         }
 
@@ -320,9 +320,9 @@ namespace ClassicUO.Game.GameObjects
         {
             FunnelCheck.Write(this, FunnelField.Offset);
 
-            if (TryOwnRecord(out Friflo.Engine.ECS.Entity e))
+            if (TryOwnRecord(out Record e))
             {
-                ref ClassicUO.Ecs.Steps s = ref ClassicUO.Ecs.EcsRead.Get<ClassicUO.Ecs.Steps>(e);
+                ref ClassicUO.Ecs.Steps s = ref Records.Get<ClassicUO.Ecs.Steps>(e);
                 s.OffsetX = x;
                 s.OffsetY = y;
                 s.OffsetZ = z;
@@ -443,14 +443,14 @@ namespace ClassicUO.Game.GameObjects
         private long _lastStepSoundTime;
         // T9 S5: the traits (IsRenamable, IsFemale, Race, SpeedMode, the player's InWarMode) live only in the record (the world
         // mirror's or a preview's: Entity.TryRecord); WorldWriter's operations commit them. Without one: the defaults
-        public bool IsRenamable => TryRecord(out Friflo.Engine.ECS.Entity e) && EcsScalars.MobileBit(e, ClassicUO.Ecs.MobileTraitBits.Renamable);
+        public bool IsRenamable => TryRecord(out Record e) && EcsScalars.MobileBit(e, ClassicUO.Ecs.MobileTraitBits.Renamable);
         public long LastStepSoundTime { get => _lastStepSoundTime; set { FunnelCheck.Write(this, FunnelField.LastStepSoundTime); _lastStepSoundTime = value; } }
 
         // W5: these are inputs of the mobile's animation and override hue; every write is pushed to the ECS (MobileInputs)
         private bool _isRunning;
         private NotorietyFlag _notorietyFlag;
 
-        public bool IsFemale => TryRecord(out Friflo.Engine.ECS.Entity e) && EcsScalars.MobileBit(e, ClassicUO.Ecs.MobileTraitBits.Female);
+        public bool IsFemale => TryRecord(out Record e) && EcsScalars.MobileBit(e, ClassicUO.Ecs.MobileTraitBits.Female);
 
         public bool IsRunning
         {
@@ -484,18 +484,18 @@ namespace ClassicUO.Game.GameObjects
 
         private int _stepSoundOffset;
 
-        public RaceType Race => TryRecord(out Friflo.Engine.ECS.Entity e) ? (RaceType)EcsScalars.Race(e) : 0;
+        public RaceType Race => TryRecord(out Record e) ? (RaceType)EcsScalars.Race(e) : 0;
 
         public CharacterSpeedType SpeedMode =>
-            TryRecord(out Friflo.Engine.ECS.Entity e) ? (CharacterSpeedType)EcsScalars.SpeedMode(e) : CharacterSpeedType.Normal;
+            TryRecord(out Record e) ? (CharacterSpeedType)EcsScalars.SpeedMode(e) : CharacterSpeedType.Normal;
 
-        public ushort Stamina => TryScalarEntity(out Friflo.Engine.ECS.Entity e) ? EcsScalars.Stamina(e) : (ushort)0;
+        public ushort Stamina => TryScalarEntity(out Record e) ? EcsScalars.Stamina(e) : (ushort)0;
 
-        public ushort StaminaMax => TryScalarEntity(out Friflo.Engine.ECS.Entity e) ? EcsScalars.StaminaMax(e) : (ushort)0;
+        public ushort StaminaMax => TryScalarEntity(out Record e) ? EcsScalars.StaminaMax(e) : (ushort)0;
 
-        public ushort Mana => TryScalarEntity(out Friflo.Engine.ECS.Entity e) ? EcsScalars.Mana(e) : (ushort)0;
+        public ushort Mana => TryScalarEntity(out Record e) ? EcsScalars.Mana(e) : (ushort)0;
 
-        public ushort ManaMax => TryScalarEntity(out Friflo.Engine.ECS.Entity e) ? EcsScalars.ManaMax(e) : (ushort)0;
+        public ushort ManaMax => TryScalarEntity(out Record e) ? EcsScalars.ManaMax(e) : (ushort)0;
 
         public int StepSoundOffset { get => _stepSoundOffset; set { FunnelCheck.Write(this, FunnelField.StepSoundOffset); _stepSoundOffset = value; } }
 
@@ -1096,17 +1096,17 @@ namespace ClassicUO.Game.GameObjects
         /// each access; empty for a null record). Its steps come back by value.</summary>
         internal readonly struct StepQueue
         {
-            private readonly Friflo.Engine.ECS.Entity _record;
+            private readonly Record _record;
 
-            internal StepQueue(Friflo.Engine.ECS.Entity record) => _record = record;
+            internal StepQueue(Record record) => _record = record;
 
-            public int Count => _record.IsNull ? 0 : ClassicUO.Ecs.EcsRead.Get<ClassicUO.Ecs.Steps>(_record).Count;
+            public int Count => Records.IsNull(_record) ? 0 : Records.Get<ClassicUO.Ecs.Steps>(_record).Count;
 
             public Step this[int index]
             {
                 get
                 {
-                    ref readonly ClassicUO.Ecs.Steps s = ref ClassicUO.Ecs.EcsRead.Get<ClassicUO.Ecs.Steps>(_record);
+                    ref readonly ClassicUO.Ecs.Steps s = ref Records.Get<ClassicUO.Ecs.Steps>(_record);
                     ClassicUO.Ecs.StepEntry e = s.Ring[(s.Head + index) % ClassicUO.Ecs.Steps.CAPACITY];
 
                     return new Step { X = e.X, Y = e.Y, Z = e.Z, Direction = e.Direction, Run = e.Run };

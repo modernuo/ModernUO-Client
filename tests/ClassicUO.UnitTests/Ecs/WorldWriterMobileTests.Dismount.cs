@@ -4,7 +4,6 @@ using ClassicUO.Game.Data;
 using ClassicUO.Game.GameObjects;
 using FluentAssertions;
 using Xunit;
-using EcsEntity = Friflo.Engine.ECS.Entity;
 
 namespace ClassicUO.UnitTests.Ecs
 {
@@ -33,7 +32,7 @@ namespace ClassicUO.UnitTests.Ecs
             return world;
         }
 
-        private static bool SlotsMounted(World world, Mobile m) => StepEntity(world, m).GetComponent<EquipmentSlots>().Mounted;
+        private static bool SlotsMounted(World world, Mobile m) => Records.GetCold<EquipmentSlots>(StepEntity(world, m)).Mounted;
 
         [Theory]
         [InlineData(DismountKind.Delete)]
@@ -104,21 +103,21 @@ namespace ClassicUO.UnitTests.Ecs
             try
             {
                 World world = BuildRider(out TestPlayer p);
-                EcsEntity e = StepEntity(world, p);
+                Record e = StepEntity(world, p);
 
                 world.Writer.SetSpeedMode(p, CharacterSpeedType.FastUnmount);
                 Time.Ticks += 16;
                 world.StepSystem.TryRun(world, p, Time.Ticks, FRAME_DELAY, out _).Should().BeTrue();
                 p.IsMounted.Should().BeFalse();
                 StepSystem.Mounted(p).Should().BeTrue();
-                StepSystem.MountedFromEcs(in e.GetComponent<MobileInputs>(), in e.GetComponent<EquipmentSlots>()).Should().BeTrue();
+                StepSystem.MountedFromEcs(in Records.GetCold<MobileInputs>(e), in Records.GetCold<EquipmentSlots>(e)).Should().BeTrue();
                 p.StepRequestDelay(false).Should().Be((ushort)MovementSpeed.TimeToCompleteMovement(false, true));
 
                 world.Writer.SetSpeedMode(p, CharacterSpeedType.Normal);
                 Time.Ticks += 16;
                 world.StepSystem.TryRun(world, p, Time.Ticks, FRAME_DELAY, out _).Should().BeTrue();
                 StepSystem.Mounted(p).Should().BeFalse();
-                StepSystem.MountedFromEcs(in e.GetComponent<MobileInputs>(), in e.GetComponent<EquipmentSlots>()).Should().BeFalse();
+                StepSystem.MountedFromEcs(in Records.GetCold<MobileInputs>(e), in Records.GetCold<EquipmentSlots>(e)).Should().BeFalse();
                 p.StepRequestDelay(false).Should().Be(400);
                 world.Writer.Violations.Should().Be(0);
             }

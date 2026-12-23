@@ -335,7 +335,7 @@ public class CotCheckerSafetyTests
         var world = (WorldRenderer)RuntimeHelpers.GetUninitializedObject(typeof(WorldRenderer));
         var callback = (Action<WorldRenderer>)typeof(GameScene).GetMethod("OnCotGradientSubmitted", PrivateInstance)
             .CreateDelegate(typeof(Action<WorldRenderer>), scene);
-        Assert.Null(Record.Exception(() => callback(world)));
+        Assert.Null(Xunit.Record.Exception(() => callback(world)));
         var checker = typeof(GameScene).GetField("_cotShadow", PrivateInstance).GetValue(scene);
         Assert.Equal(1, (int)checker.GetType().GetField("_overflow", PrivateInstance).GetValue(checker));
     }

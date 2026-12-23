@@ -219,7 +219,7 @@ public sealed partial class GpuLegacyDepthParityTests
                 mirror.UpsertMobile(0x100, 400, 0, (ushort)x, (ushort)(200 - x), 0, 2, 0, false);
                 for (int replay = 0; replay < 2; replay++)
                 {
-                    var row = ClassicUO.Ecs.EcsRead.Row(entity);
+                    var row = Records.Row(entity);
                     extract.Begin(in tables, 0, 0);
                     extract.Emit(entity, row, in row.Get<ClassicUO.Ecs.AnimationState>(), in row.Get<ClassicUO.Ecs.MobileRenderState>(), 600, 400, 201.28f, cache);
                     var cached = extract.Instances.ToArray();

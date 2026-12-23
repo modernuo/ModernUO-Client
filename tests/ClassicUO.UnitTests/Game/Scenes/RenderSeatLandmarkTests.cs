@@ -22,7 +22,7 @@ public class RenderSeatLandmarkTests
     {
         var (anims, tables) = AnimFixture(23);
         var e = MobileCase(new WorldMirror(), "plain");
-        ref var state = ref e.GetComponent<AnimationState>();
+        ref var state = ref Records.GetCold<AnimationState>(e);
         state.Flags |= AnimStateFlags.Sitting | AnimStateFlags.CharSitting;
         MobileSpriteExtract.TryGetFrames(anims, state.Body, state.Group, state.Dir, false, false, out uint first, out int count, out _);
         int h = tables.AnimFrames[first + Math.Min(state.Frame, count - 1)].Sprite.OrigH;
@@ -46,8 +46,8 @@ public class RenderSeatLandmarkTests
     {
         var (anims, tables) = AnimFixture(23);
         var e = MobileCase(new WorldMirror(), "plain");
-        ref var state = ref e.GetComponent<AnimationState>();
-        ref var eq = ref e.GetComponent<EquipmentSlots>();
+        ref var state = ref Records.GetCold<AnimationState>(e);
+        ref var eq = ref Records.GetCold<EquipmentSlots>(e);
         eq.Count = 1;
         eq.Slots[0] = new EquipSlot { Item = 0x40000010, DrawBody = 0x01F0, Layer = 1, Group = 0xFF, Bits = EquipSlotBits.Light };
         var poses = new RenderPoses(new[] { new RenderPoseRecord(0x01F0, PoseKind.Live, null, null, null, 0, null,
@@ -89,8 +89,8 @@ public class RenderSeatLandmarkTests
     {
         var (anims, tables) = AnimFixture(23);
         var entity = MobileCase(new WorldMirror(), "plain");
-        var state = entity.GetComponent<AnimationState>();
-        ref var eq = ref entity.GetComponent<EquipmentSlots>();
+        var state = Records.GetCold<AnimationState>(entity);
+        ref var eq = ref Records.GetCold<EquipmentSlots>(entity);
         eq.LightCount = 1; eq.LightItems[0] = 0x40000010;
         var poses = new RenderPoses(new[] { new RenderPoseRecord(state.Body, PoseKind.Live, null, null, null, 0, null,
             new PoseVisualFacts(PoseVisualFields.Light, 0, Light: new(3, 8))) }, RenderProfiles.Empty);
@@ -116,8 +116,8 @@ public class RenderSeatLandmarkTests
     {
         var (anims, tables) = AnimFixture(47);
         var entity = MobileCase(new WorldMirror(), "plain");
-        entity.GetComponent<EquipmentSlots>().LightCount = 1;
-        entity.GetComponent<EquipmentSlots>().LightItems[0] = 0x40000010;
+        Records.GetCold<EquipmentSlots>(entity).LightCount = 1;
+        Records.GetCold<EquipmentSlots>(entity).LightItems[0] = 0x40000010;
         var poses = new RenderPoses(new[] { new RenderPoseRecord(400, PoseKind.Live, null, null, null, 0, null,
             new PoseVisualFacts(PoseVisualFields.Light, 0, Light: new(3, 8))) }, RenderProfiles.Empty);
         var metadata = new RenderMetadata(Array.Empty<RenderItemRecord>(), poses);
@@ -136,7 +136,7 @@ public class RenderSeatLandmarkTests
             }
             Assert.True(Draw() > 0);
             extract.PoseResolverForTests = new RenderFactResolver(metadata, false);
-            entity.GetComponent<AnimationState>().Dir = 0; entity.GetComponent<AnimationState>().Facing = 3;
+            Records.GetCold<AnimationState>(entity).Dir = 0; Records.GetCold<AnimationState>(entity).Facing = 3;
             cache.SelectGen++; pages.Missing = true; atlas.PendingBody = 400;
             Draw();
             Assert.False(legacy ? cache.LegacyValid : cache.EmitPoseAuthored);
@@ -152,7 +152,7 @@ public class RenderSeatLandmarkTests
         var entity = MobileCase(new WorldMirror(), "plain");
         var poses = new RenderPoses(new[] {
             new RenderPoseRecord(400, PoseKind.Live, null, null, null, 0, null, new PoseVisualFacts(PoseVisualFields.Contact, 0, Contact: new(3, 8))),
-            new RenderPoseRecord(400, PoseKind.Live, entity.GetComponent<AnimationState>().Group, 3, null, 0, null, new PoseVisualFacts(PoseVisualFields.Contact, 0, Contact: new(30, 80))) }, RenderProfiles.Empty);
+            new RenderPoseRecord(400, PoseKind.Live, Records.GetCold<AnimationState>(entity).Group, 3, null, 0, null, new PoseVisualFacts(PoseVisualFields.Contact, 0, Contact: new(30, 80))) }, RenderProfiles.Empty);
         var resolver = new RenderFactResolver(new RenderMetadata(Array.Empty<RenderItemRecord>(), poses), true);
         var extract = new MobileSpriteExtract(anims) { PoseResolverForTests = resolver };
         var pages = new PendingPages(); extract.PageResidency = pages;
@@ -162,10 +162,10 @@ public class RenderSeatLandmarkTests
         LookPrefetch.OverrideForTests = true; LookPrefetch.TicksForTests = 1000;
         try
         {
-            object[] Read() => new object[] { cache, resolver, entity.GetComponent<MobileRenderState>(), PoseVisualFields.Contact, default(RenderPoint) };
+            object[] Read() => new object[] { cache, resolver, Records.GetCold<MobileRenderState>(entity), PoseVisualFields.Contact, default(RenderPoint) };
             extract.Begin(in tables, 0, 0); extract.Emit(entity, 600, 400, 812.25f, cache);
             var first = Read(); Assert.True((bool)method.Invoke(null, first));
-            entity.GetComponent<AnimationState>().Dir = 0; entity.GetComponent<AnimationState>().Facing = 3;
+            Records.GetCold<AnimationState>(entity).Dir = 0; Records.GetCold<AnimationState>(entity).Facing = 3;
             cache.SelectGen++; pages.Missing = true;
             extract.Begin(in tables, 0, 0); extract.Emit(entity, 600, 400, 812.25f, cache);
             var held = Read(); Assert.True((bool)method.Invoke(null, held)); Assert.Equal(first[4], held[4]);
@@ -182,7 +182,7 @@ public class RenderSeatLandmarkTests
     {
         var (anims, tables) = AnimFixture(23);
         var entity = MobileCase(new WorldMirror(), "equipped");
-        ref var state = ref entity.GetComponent<AnimationState>();
+        ref var state = ref Records.GetCold<AnimationState>(entity);
         state.Flags |= AnimStateFlags.Sitting | AnimStateFlags.CharSitting;
         var profile = new RenderProfile(1, landmarks: new[] { new RenderPoint(0, 5), new RenderPoint(0, 12), new RenderPoint(0, 35) });
         var resolver = new RenderFactResolver(new RenderMetadata(Array.Empty<RenderItemRecord>(), new RenderPoses(new[] {
@@ -220,7 +220,7 @@ public class RenderSeatLandmarkTests
     {
         var (anims, tables) = AnimFixture(31);
         var entity = MobileCase(new WorldMirror(), "plain");
-        ref var state = ref entity.GetComponent<AnimationState>();
+        ref var state = ref Records.GetCold<AnimationState>(entity);
         state.Flags |= AnimStateFlags.Sitting | AnimStateFlags.CharSitting;
         state.Frame = 0;
         var seat = enabled && hasRow ? new ClassicUO.Assets.AnimationsLoader.SittingInfoData(0x0459, 0, 2, 4, 6, 7, 11, false) :
@@ -268,7 +268,7 @@ public class RenderSeatLandmarkTests
     {
         var (anims, tables) = AnimFixture(31);
         var entity = MobileCase(new WorldMirror(), "plain");
-        ref var state = ref entity.GetComponent<AnimationState>();
+        ref var state = ref Records.GetCold<AnimationState>(entity);
         state.Flags |= AnimStateFlags.Sitting | AnimStateFlags.CharSitting;
         state.Frame = 0; state.Facing = 2;
         var seat = new ClassicUO.Assets.AnimationsLoader.SittingInfoData(0x0459, 0, 4, 4, 6, 7, 11, false);
@@ -283,13 +283,13 @@ public class RenderSeatLandmarkTests
             new RenderPoseRecord(state.Body, PoseKind.Seated, state.Group, 4, null, 0, null,
                 new PoseVisualFacts(PoseVisualFields.Contact | PoseVisualFields.Light, 0, Contact: new(3, 8), Light: new(3, 8))) }, RenderProfiles.Empty);
         var resolver = new RenderFactResolver(new RenderMetadata(Array.Empty<RenderItemRecord>(), poses), true);
-        entity.GetComponent<EquipmentSlots>().LightCount = 1;
-        entity.GetComponent<EquipmentSlots>().LightItems[0] = 0x40000010;
+        Records.GetCold<EquipmentSlots>(entity).LightCount = 1;
+        Records.GetCold<EquipmentSlots>(entity).LightItems[0] = 0x40000010;
         var extract = new MobileSpriteExtract(anims) { PoseResolverForTests = resolver };
         extract.Begin(in tables, 0, 0); extract.Select(entity, 600, 400, 812.25f);
         var body = extract.Selected[0]; var light = Assert.Single(extract.Lights.ToArray());
         Assert.Equal(body.X + 11, light.X); Assert.Equal(body.Y + 8, light.Y);
-        var render = entity.GetComponent<MobileRenderState>();
+        var render = Records.GetCold<MobileRenderState>(entity);
         Assert.True(MobilePose.TryAnchor(anims, in resolver, in state, in render, PoseVisualFields.Contact, out var contact));
         Assert.Equal(new RenderPoint(body.X + 11 - 622, body.Y + 8 - 422), contact);
         Assert.Equal((byte)2, state.Facing);

@@ -24,7 +24,7 @@ public class RenderPoseCoverageTests
         var (anims, tables) = AnimFixture(39);
         var world = new WorldMirror();
         var entity = MobileCase(world, "plain");
-        ref var state = ref entity.GetComponent<AnimationState>();
+        ref var state = ref Records.GetCold<AnimationState>(entity);
         state.Flags &= ~AnimStateFlags.Shadow;
         if (flip) state.Flags |= AnimStateFlags.Mirror;
         MobileSpriteExtract.TryGetFrames(anims, state.Body, state.Group, state.Dir, false, false, out uint first, out int count, out _);

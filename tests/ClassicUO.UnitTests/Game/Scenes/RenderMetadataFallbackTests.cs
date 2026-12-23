@@ -180,14 +180,14 @@ public sealed partial class RenderMetadataFallbackTests
             {
                 Settings.GlobalSettings.RenderMetadata = enabled;
                 world.Ecs.Animation.Update(world, mobile, entity);
-                var state = entity.GetComponent<AnimationState>();
+                var state = Records.GetCold<AnimationState>(entity);
                 Assert.Equal(enabled ? 200 : 42, state.MountBody);
                 Assert.Equal(enabled ? 17 : 0, state.MountOffsetY);
                 // MobileView's pick asks the real Item and the same seat rule used by Select.
                 Assert.Equal(state.MountBody, mount.GetVisualGraphicForAnimation());
                 Assert.Equal(state.MountOffsetY, AnimationRules.MountOffsetY(mount.Graphic,
                     seam.Game.UO.Animations.GetMountSeat(mount.GetVisualGraphicForAnimation())));
-                entity.GetComponent<AnimationState>().Flags &= ~AnimStateFlags.Shadow;
+                Records.GetCold<AnimationState>(entity).Flags &= ~AnimStateFlags.Shadow;
 
                 extract.Begin(in tables, 0, 0);
                 extract.Select(entity, 600, 400, 812.25f);
@@ -235,7 +235,7 @@ public sealed partial class RenderMetadataFallbackTests
             {
                 Settings.GlobalSettings.RenderMetadata = enabled;
                 world.Ecs.Animation.Update(world, mobile, entity);
-                var state = entity.GetComponent<AnimationState>();
+                var state = Records.GetCold<AnimationState>(entity);
                 Assert.True(mobile.IsMounted);
                 Assert.True((state.Flags & AnimStateFlags.Mounted) != 0);
                 Assert.Equal(!enabled, (state.Flags & AnimStateFlags.MountDrawn) != 0);
@@ -324,8 +324,8 @@ public sealed partial class RenderMetadataFallbackTests
             {
                 Settings.GlobalSettings.RenderMetadata = enabled;
                 world.Ecs.Animation.Update(world, mobile, entity);
-                var slots = entity.GetComponent<EquipmentSlots>();
-                var state = entity.GetComponent<AnimationState>();
+                var slots = Records.GetCold<EquipmentSlots>(entity);
+                var state = Records.GetCold<AnimationState>(entity);
                 Assert.True(mobile.IsMounted);
                 Assert.True(slots.Mounted);
                 Assert.True((state.Flags & AnimStateFlags.Mounted) != 0);
@@ -451,7 +451,7 @@ public sealed partial class RenderMetadataFallbackTests
                 var actionInput = new AnimGroupInput { ServerGroup = 255, WarMode = true, Hand2 = new HandItem { Present = true, AnimId = 999 } };
                 Assert.Equal(7, AnimationGroupRules.Select(actionInput, 400, true, seam.Game.UO.Animations));
                 world.Ecs.Animation.Update(world, mobile, entity);
-                ref var state = ref entity.GetComponent<AnimationState>();
+                ref var state = ref Records.GetCold<AnimationState>(entity);
                 Assert.Equal(enabled ? 400 : 999, state.Body);
                 Assert.Equal(enabled, (state.Flags & AnimStateFlags.Human) != 0);
                 Assert.False(mobile.IsHuman); Assert.False(mobile.IsDead); Assert.False(mobile.IsMounted);

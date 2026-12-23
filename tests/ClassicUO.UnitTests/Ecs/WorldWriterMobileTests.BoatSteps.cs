@@ -8,7 +8,6 @@ using ClassicUO.Game.Managers;
 using FluentAssertions;
 using Microsoft.Xna.Framework;
 using Xunit;
-using EcsEntity = Friflo.Engine.ECS.Entity;
 
 namespace ClassicUO.UnitTests.Ecs
 {
@@ -69,10 +68,10 @@ namespace ClassicUO.UnitTests.Ecs
         }
 
         private static BoatSteps BoatStepsOf(World w, uint serial) =>
-            w.Ecs.Mirror.TryGetEntity(serial, false, out EcsEntity e) && e.TryGetComponent(out BoatSteps s) ? s : default;
+            w.Ecs.Mirror.TryGetEntity(serial, false, out Record e) && Records.TryGetCold(e, out BoatSteps s) ? s : default;
 
         private static bool HasBoatSteps(World w, uint serial) =>
-            w.Ecs.Mirror.TryGetEntity(serial, false, out EcsEntity e) && e.HasComponent<BoatSteps>();
+            w.Ecs.Mirror.TryGetEntity(serial, false, out Record e) && Records.Has<BoatSteps>(e);
 
         // the scenarios: each call runs on both Worlds at its time; a null action is a frame (BoatMovingManager.Update)
         private static IEnumerable<(uint ticks, string what, Action<World, IBoatCalls> act)> BoatScript()
@@ -331,7 +330,7 @@ namespace ClassicUO.UnitTests.Ecs
         }
 
         // ---- the Codex audit of ecs_boat_steps (P2 1): the boats step in the old manager's order, its dictionary's insertion
-        // order (a removed boat's slot is reused by the next new boat, the last freed first), not the archetype query's. The
+        // order (a removed boat's slot is reused by the next new boat, the last freed first), not a query's. The
         // order shows when one boat carries another: a boat whose completion moves a passenger boat onto that boat's queued
         // destination makes the passenger's step a turn in place in the same frame only if it runs first.
 

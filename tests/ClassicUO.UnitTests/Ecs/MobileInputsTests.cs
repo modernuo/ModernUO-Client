@@ -4,7 +4,6 @@ using ClassicUO.Game.Data;
 using ClassicUO.Game.GameObjects;
 using FluentAssertions;
 using Xunit;
-using EcsEntity = Friflo.Engine.ECS.Entity;
 using Flags = ClassicUO.Game.Data.Flags;
 
 namespace ClassicUO.UnitTests.Ecs
@@ -124,26 +123,26 @@ namespace ClassicUO.UnitTests.Ecs
             const uint MOUNT = 0x4000_0010;
 
             mirror.UpsertMobile(SERIAL, 0x190, 0, 10, 10, 0, 0, 0, false);
-            mirror.TryGetEntity(SERIAL, out EcsEntity m).Should().BeTrue();
-            m.HasComponent<MobileInputs>().Should().BeTrue("every mobile entity carries the pushed inputs");
-            m.RemoveTag<EquipmentDirty>();
+            mirror.TryGetEntity(SERIAL, out Record m).Should().BeTrue();
+            Records.Has<MobileInputs>(m).Should().BeTrue("every mobile entity carries the pushed inputs");
+            Records.RemoveTag<EquipmentDirty>(m);
 
             mirror.UpsertItem(MOUNT, 0x3EA0, 0, 0, 0, 0, 0, 0, 1, SERIAL, (byte)Layer.Mount, false);
-            m.Tags.Has<EquipmentDirty>().Should().BeTrue("mounting");
-            m.RemoveTag<EquipmentDirty>();
+            Records.HasTag<EquipmentDirty>(m).Should().BeTrue("mounting");
+            Records.RemoveTag<EquipmentDirty>(m);
 
             mirror.UpsertItem(MOUNT, 0x3E96, 0, 0, 0, 0, 0, 0, 1, SERIAL, (byte)Layer.Mount, false);
-            m.Tags.Has<EquipmentDirty>().Should().BeTrue("the mount item's graphic changed");
-            m.RemoveTag<EquipmentDirty>();
+            Records.HasTag<EquipmentDirty>(m).Should().BeTrue("the mount item's graphic changed");
+            Records.RemoveTag<EquipmentDirty>(m);
 
             mirror.UpsertItem(MOUNT, 0x3EA0, 0, 10, 10, 0, 0, 0, 1, WorldMirror.NO_CONTAINER, 0, false);
-            m.Tags.Has<EquipmentDirty>().Should().BeTrue("dismounting (the item left the rider)");
-            m.RemoveTag<EquipmentDirty>();
+            Records.HasTag<EquipmentDirty>(m).Should().BeTrue("dismounting (the item left the rider)");
+            Records.RemoveTag<EquipmentDirty>(m);
 
             mirror.UpsertItem(MOUNT, 0x3EA0, 0, 0, 0, 0, 0, 0, 1, SERIAL, (byte)Layer.Mount, false);
-            m.RemoveTag<EquipmentDirty>();
+            Records.RemoveTag<EquipmentDirty>(m);
             mirror.Remove(MOUNT);
-            m.Tags.Has<EquipmentDirty>().Should().BeTrue("dismounting (the item was deleted)");
+            Records.HasTag<EquipmentDirty>(m).Should().BeTrue("dismounting (the item was deleted)");
         }
 
         // Codex audit P2: the mirror's equipment index is keyed by the item's container, so it holds a mount that arrived before
@@ -168,12 +167,12 @@ namespace ClassicUO.UnitTests.Ecs
             MobileAnimationSystem.IsMounted(rider, tiles).Should().BeFalse("the rider's own list doesn't hold it, as IsMounted sees it");
 
             // attached later (a new equip packet): the list changes and the mirror marks the slots dirty
-            world.Ecs.Mirror.TryGetEntity(SERIAL, out EcsEntity e).Should().BeTrue();
-            e.RemoveTag<EquipmentDirty>();
+            world.Ecs.Mirror.TryGetEntity(SERIAL, out Record e).Should().BeTrue();
+            Records.RemoveTag<EquipmentDirty>(e);
             rider.PushToBack(orphan);
             world.Ecs.Sync(orphan);
             world.Ecs.CommitChildOrder(orphan); // the hand-linked push attaches it in the mirror, as the writer's attach does
-            e.Tags.Has<EquipmentDirty>().Should().BeTrue("attaching marks the rider dirty");
+            Records.HasTag<EquipmentDirty>(e).Should().BeTrue("attaching marks the rider dirty");
             MobileAnimationSystem.IsMounted(rider, tiles).Should().BeTrue();
 
             // a boat's tiller on the mount layer isn't riding
@@ -190,17 +189,17 @@ namespace ClassicUO.UnitTests.Ecs
             Mobile next = world.GetOrCreateMobile(SERIAL);
             next.TestSetGraphic(0x190);
             world.Ecs.Sync(next);
-            world.Ecs.Mirror.TryGetEntity(SERIAL, out EcsEntity e2).Should().BeTrue();
-            e2.Tags.Has<EquipmentDirty>().Should().BeTrue("a new entity starts dirty, so its slots are rebuilt from the new mobile");
+            world.Ecs.Mirror.TryGetEntity(SERIAL, out Record e2).Should().BeTrue();
+            Records.HasTag<EquipmentDirty>(e2).Should().BeTrue("a new entity starts dirty, so its slots are rebuilt from the new mobile");
             world.Ecs.Mirror.GetEquipment(SERIAL).Count.Should().Be(1);
             MobileAnimationSystem.IsMounted(next, tiles).Should().BeFalse("the old rider's mount isn't in the new mobile's list");
         }
 
         private static MobileInputs Pushed(World world, uint serial)
         {
-            world.Ecs.Mirror.TryGetEntity(serial, out EcsEntity e).Should().BeTrue();
+            world.Ecs.Mirror.TryGetEntity(serial, out Record e).Should().BeTrue();
 
-            return e.GetComponent<MobileInputs>();
+            return Records.GetCold<MobileInputs>(e);
         }
 
         private static void ShouldMatchFresh(World world, Mobile m)

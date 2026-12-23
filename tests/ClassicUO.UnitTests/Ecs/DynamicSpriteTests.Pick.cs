@@ -8,7 +8,6 @@ using ClassicUO.Game.Scenes;
 using Microsoft.Xna.Framework;
 using Uo.Pack;
 using Xunit;
-using EcsEntity = Friflo.Engine.ECS.Entity;
 
 namespace ClassicUO.UnitTests.Ecs
 {
@@ -22,10 +21,10 @@ namespace ClassicUO.UnitTests.Ecs
     {
         private static Mobile PickMobile(World world, uint serial = 0x100) => new Mobile(world, serial);
 
-        private static void RecordMobileDraw(Mobile mobile, MobileSpriteExtract extract, EcsEntity e)
+        private static void RecordMobileDraw(Mobile mobile, MobileSpriteExtract extract, Record e)
         {
             // what LegacySpriteSink.DrawMobile / GpuWorldRenderer.TryDrawMobileEcs do after the select
-            bool mirror = (e.GetComponent<AnimationState>().Flags & AnimStateFlags.Mirror) != 0;
+            bool mirror = (Records.GetCold<AnimationState>(e).Flags & AnimStateFlags.Mirror) != 0;
             SpritePickTable.RecordMobile(mobile, extract.FrameInfo, mirror);
             mobile.FrameInfo = extract.FrameInfo;
             mobile.ViewFlipped = mirror;
@@ -47,7 +46,7 @@ namespace ClassicUO.UnitTests.Ecs
             (AnimationsLoader anims, _) = AnimFixture(5);
             var atlas = new FakeAtlas(anims, Array.Empty<SpriteEntry>()) { PendingBody = pending };
             var mirror = new WorldMirror();
-            EcsEntity e = MobileCase(mirror, name);
+            Record e = MobileCase(mirror, name);
             var extract = new MobileSpriteExtract(anims);
             Mobile mobile = PickMobile(new World());
 
@@ -76,7 +75,7 @@ namespace ClassicUO.UnitTests.Ecs
             (AnimationsLoader anims, _) = AnimFixture(5);
             var atlas = new FakeAtlas(anims, Array.Empty<SpriteEntry>()) { PendingBody = HUMAN };
             var mirror = new WorldMirror();
-            EcsEntity e = MobileCase(mirror, "plain");
+            Record e = MobileCase(mirror, "plain");
             var extract = new MobileSpriteExtract(anims);
             Mobile mobile = PickMobile(new World());
 

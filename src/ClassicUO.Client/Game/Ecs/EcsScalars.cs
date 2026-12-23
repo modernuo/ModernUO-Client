@@ -25,56 +25,56 @@ namespace ClassicUO.Game
         // on its first non-default write. No allocation: the name is the string reference the funnel committed.
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static string Name(Friflo.Engine.ECS.Entity e) => EcsRead.TryGet(e, out EntityName n) ? n.Value : null;
+        public static string Name(Record e) => Records.TryGet(e, out EntityName n) ? n.Value : null;
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static ushort Hits(Friflo.Engine.ECS.Entity e) => EcsRead.TryGet(e, out Vitals v) ? v.Hits : (ushort)0;
+        public static ushort Hits(Record e) => Records.TryGet(e, out Vitals v) ? v.Hits : (ushort)0;
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static ushort HitsMax(Friflo.Engine.ECS.Entity e) => EcsRead.TryGet(e, out Vitals v) ? v.HitsMax : (ushort)0;
+        public static ushort HitsMax(Record e) => Records.TryGet(e, out Vitals v) ? v.HitsMax : (ushort)0;
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static ushort Stamina(Friflo.Engine.ECS.Entity e) => EcsRead.TryGet(e, out Vitals v) ? v.Stamina : (ushort)0;
+        public static ushort Stamina(Record e) => Records.TryGet(e, out Vitals v) ? v.Stamina : (ushort)0;
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static ushort StaminaMax(Friflo.Engine.ECS.Entity e) => EcsRead.TryGet(e, out Vitals v) ? v.StaminaMax : (ushort)0;
+        public static ushort StaminaMax(Record e) => Records.TryGet(e, out Vitals v) ? v.StaminaMax : (ushort)0;
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static ushort Mana(Friflo.Engine.ECS.Entity e) => EcsRead.TryGet(e, out Vitals v) ? v.Mana : (ushort)0;
+        public static ushort Mana(Record e) => Records.TryGet(e, out Vitals v) ? v.Mana : (ushort)0;
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static ushort ManaMax(Friflo.Engine.ECS.Entity e) => EcsRead.TryGet(e, out Vitals v) ? v.ManaMax : (ushort)0;
+        public static ushort ManaMax(Record e) => Records.TryGet(e, out Vitals v) ? v.ManaMax : (ushort)0;
 
         // T9 S9: the graphic (item id or body) and the hue every record has from its creation
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static ushort Graphic(Friflo.Engine.ECS.Entity e) => EcsRead.Get<ClassicUO.Ecs.Graphic>(e).Value;
+        public static ushort Graphic(Record e) => Records.Get<ClassicUO.Ecs.Graphic>(e).Value;
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static ushort Hue(Friflo.Engine.ECS.Entity e) => EcsRead.Get<ClassicUO.Ecs.Hue>(e).Value;
+        public static ushort Hue(Record e) => Records.Get<ClassicUO.Ecs.Hue>(e).Value;
 
         // T9 S6: the flags and the facing (the entity's Direction, with the running bit) every record has from its creation
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static byte FlagBits(Friflo.Engine.ECS.Entity e) => EcsRead.Get<Flags>(e).Value;
+        public static byte FlagBits(Record e) => Records.Get<Flags>(e).Value;
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static byte Facing(Friflo.Engine.ECS.Entity e) => EcsRead.Get<Facing>(e).Value;
+        public static byte Facing(Record e) => Records.Get<Facing>(e).Value;
 
         // T9 S5: the item fields every item record has from its creation (ItemData), and its parent (WorldMirror.SetParent:
         // ContainedIn for an item parent, EquippedOn for a wearer, neither on the ground; a Container of 0 is stored as on
         // the ground and reads back as 0xFFFFFFFF, which every reader treats the same: SerialHelper.IsValid is false for both)
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static ushort Amount(Friflo.Engine.ECS.Entity e) => EcsRead.Get<ItemData>(e).Amount;
+        public static ushort Amount(Record e) => Records.Get<ItemData>(e).Amount;
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static byte Layer(Friflo.Engine.ECS.Entity e) => EcsRead.Get<ItemData>(e).Layer;
+        public static byte Layer(Record e) => Records.Get<ItemData>(e).Layer;
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static uint Container(Friflo.Engine.ECS.Entity e)
+        public static uint Container(Record e)
         {
-            EcsRow row = EcsRead.Row(e);
+            EcsRow row = Records.Row(e);
 
             if (row.TryGet(out ContainedIn inside))
             {
@@ -87,21 +87,21 @@ namespace ClassicUO.Game
         // the traits (ecs_small_fields): absent until the first non-default write
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static byte LightId(Friflo.Engine.ECS.Entity e) => EcsRead.TryGet(e, out ItemTraits t) ? t.LightId : (byte)0;
+        public static byte LightId(Record e) => Records.TryGet(e, out ItemTraits t) ? t.LightId : (byte)0;
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static bool ItemBit(Friflo.Engine.ECS.Entity e, ItemTraitBits bit) => EcsRead.TryGet(e, out ItemTraits t) && (t.Bits & bit) != 0;
+        public static bool ItemBit(Record e, ItemTraitBits bit) => Records.TryGet(e, out ItemTraits t) && (t.Bits & bit) != 0;
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static byte Race(Friflo.Engine.ECS.Entity e) => EcsRead.TryGet(e, out MobileTraits t) ? t.Race : (byte)0;
+        public static byte Race(Record e) => Records.TryGet(e, out MobileTraits t) ? t.Race : (byte)0;
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static byte SpeedMode(Friflo.Engine.ECS.Entity e) => EcsRead.TryGet(e, out MobileTraits t) ? t.SpeedMode : (byte)0;
+        public static byte SpeedMode(Record e) => Records.TryGet(e, out MobileTraits t) ? t.SpeedMode : (byte)0;
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static bool MobileBit(Friflo.Engine.ECS.Entity e, MobileTraitBits bit) => EcsRead.TryGet(e, out MobileTraits t) && (t.Bits & bit) != 0;
+        public static bool MobileBit(Record e, MobileTraitBits bit) => Records.TryGet(e, out MobileTraits t) && (t.Bits & bit) != 0;
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static uint Price(Friflo.Engine.ECS.Entity e) => EcsRead.TryGet(e, out ItemPrice p) ? p.Value : 0;
+        public static uint Price(Record e) => Records.TryGet(e, out ItemPrice p) ? p.Value : 0;
     }
 }

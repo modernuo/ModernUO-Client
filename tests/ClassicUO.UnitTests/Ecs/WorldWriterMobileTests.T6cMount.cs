@@ -5,7 +5,6 @@ using ClassicUO.Game.Data;
 using ClassicUO.Game.GameObjects;
 using FluentAssertions;
 using Xunit;
-using EcsEntity = Friflo.Engine.ECS.Entity;
 
 namespace ClassicUO.UnitTests.Ecs
 {
@@ -31,10 +30,10 @@ namespace ClassicUO.UnitTests.Ecs
         // rebuilt by the system itself (FreshenSlots), so both carry the same tags
         private static void OldRebuildSlots(World world, Mobile m)
         {
-            if (world.Ecs.Mirror.TryGetEntity(m.Serial, out EcsEntity e) && e.HasComponent<EquipmentSlots>() && MobileAnimationSystem.TakeDirty(e))
+            if (world.Ecs.Mirror.TryGetEntity(m.Serial, out Record e) && Records.Has<EquipmentSlots>(e) && MobileAnimationSystem.TakeDirty(e))
             {
                 AnimationState s = default;
-                s.Flags = e.GetComponent<MobileInputs>().Flags;
+                s.Flags = Records.GetCold<MobileInputs>(e).Flags;
                 world.Ecs.Animation.Rebuild(e, in s, m, T5bTiles, T5bConv, false);
             }
         }
@@ -180,7 +179,7 @@ namespace ClassicUO.UnitTests.Ecs
                 SlotsSeam(newWorld);
 
                 Pair(() => oldWorld.Writer.SetSpeedMode(a, CharacterSpeedType.FastUnmountAndCantRun), () => newWorld.Writer.SetSpeedMode(b, CharacterSpeedType.FastUnmountAndCantRun));
-                StepEntity(newWorld, b).GetComponent<MobileInputs>().SpeedMode.Should().Be((byte)CharacterSpeedType.FastUnmountAndCantRun);
+                Records.GetCold<MobileInputs>(StepEntity(newWorld, b)).SpeedMode.Should().Be((byte)CharacterSpeedType.FastUnmountAndCantRun);
 
                 for (int f = 0; f < 60 && a.Steps.Count != 0; f++)
                 {
@@ -218,11 +217,11 @@ namespace ClassicUO.UnitTests.Ecs
                 Mobile a = oldWorld.Mobiles.Get(MOB), b = newWorld.Mobiles.Get(MOB);
                 a.Steps.Count.Should().Be(1);
 
-                EcsEntity e = StepEntity(newWorld, b);
+                Record e = StepEntity(newWorld, b);
                 MobileAnimationSystem.TakeDirty(e);
                 newWorld.Ecs.Animation.Rebuild(e, default, b, T5bTiles, T5bConv, false);
-                e.GetComponent<EquipmentSlots>().Mounted.Should().BeFalse();
-                e.GetComponent<EquipmentSlots>().Mounted = true;
+                Records.GetCold<EquipmentSlots>(e).Mounted.Should().BeFalse();
+                Records.GetCold<EquipmentSlots>(e).Mounted = true;
 
                 Time.Ticks = a.LastStepTime + 300;
                 byte da = 0, db = 0;
@@ -268,15 +267,15 @@ namespace ClassicUO.UnitTests.Ecs
         public void SetSpeedMode_Commits_The_Speed_Mode_Input_Once()
         {
             World world = BuildPlayer(out TestPlayer player);
-            world.Ecs.Mirror.TryGetEntity(MOB, out EcsEntity e);
-            long pushes = e.GetComponent<MobileInputs>().Pushes;
+            world.Ecs.Mirror.TryGetEntity(MOB, out Record e);
+            long pushes = Records.GetCold<MobileInputs>(e).Pushes;
 
             world.Writer.SetSpeedMode(player, CharacterSpeedType.FastUnmount);
-            ((long)e.GetComponent<MobileInputs>().Pushes - pushes).Should().Be(1L);
-            e.GetComponent<MobileInputs>().SpeedMode.Should().Be((byte)CharacterSpeedType.FastUnmount);
+            ((long)Records.GetCold<MobileInputs>(e).Pushes - pushes).Should().Be(1L);
+            Records.GetCold<MobileInputs>(e).SpeedMode.Should().Be((byte)CharacterSpeedType.FastUnmount);
 
             world.Writer.SetSpeedMode(player, CharacterSpeedType.Normal);
-            e.GetComponent<MobileInputs>().SpeedMode.Should().Be((byte)CharacterSpeedType.Normal);
+            Records.GetCold<MobileInputs>(e).SpeedMode.Should().Be((byte)CharacterSpeedType.Normal);
         }
     }
 }

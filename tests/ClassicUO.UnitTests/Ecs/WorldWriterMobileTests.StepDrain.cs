@@ -8,7 +8,6 @@ using ClassicUO.Game.GameObjects;
 using FluentAssertions;
 using Xunit;
 using Xunit.Abstractions;
-using EcsEntity = Friflo.Engine.ECS.Entity;
 using StepsComponent = ClassicUO.Ecs.Steps;
 
 namespace ClassicUO.UnitTests.Ecs
@@ -127,7 +126,7 @@ namespace ClassicUO.UnitTests.Ecs
         private static DrainResult RunDrain(World world, Mobile m, List<DrainPacket> packets, uint tail = 3000)
         {
             var r = new DrainResult();
-            EcsEntity e = StepEntity(world, m);
+            Record e = StepEntity(world, m);
             uint t0 = packets[0].Time;
             uint end = packets[^1].Time + tail;
             uint frame = t0;
@@ -224,7 +223,7 @@ namespace ClassicUO.UnitTests.Ecs
                     lastY = m.Y;
                 }
 
-                ref readonly StepsComponent s = ref e.GetComponent<StepsComponent>();
+                ref readonly StepsComponent s = ref Records.GetCold<StepsComponent>(e);
 
                 if (s.Count > 0 && s.FrontDuration != 0)
                 {
@@ -414,7 +413,7 @@ namespace ClassicUO.UnitTests.Ecs
                     {
                         Time.Ticks += FRAME_DELAY;
                         world.StepSystem.TryRun(world, p, Time.Ticks, FRAME_DELAY, out _);
-                        StepEntity(world, p).GetComponent<StepsComponent>().FrontDuration.Should().Be(0);
+                        Records.GetCold<StepsComponent>(StepEntity(world, p)).FrontDuration.Should().Be(0);
                         trace.Add((p.X, p.Y, p.OffsetX, p.OffsetY));
                     }
 
@@ -454,7 +453,7 @@ namespace ClassicUO.UnitTests.Ecs
                     Mobile.FrameDelayOverride = FRAME_DELAY;
                     StepDrain.OverrideForTests = false;
                     World world = DrainWorld(false, out Mobile m);
-                    EcsEntity e = StepEntity(world, m);
+                    Record e = StepEntity(world, m);
                     var trace = new List<(int, int, float, float)>();
                     int next = 0;
 
@@ -470,7 +469,7 @@ namespace ClassicUO.UnitTests.Ecs
 
                         Time.Ticks = frame;
                         world.StepSystem.TryRun(world, m, frame, FRAME_DELAY, out _);
-                        ref readonly StepsComponent s = ref e.GetComponent<StepsComponent>();
+                        ref readonly StepsComponent s = ref Records.GetCold<StepsComponent>(e);
                         s.FrontDuration.Should().Be(0);
 
                         if (!checker)

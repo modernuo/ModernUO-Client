@@ -124,7 +124,7 @@ namespace ClassicUO.UnitTests.Ecs
             Mobile stat2 = world.GetOrCreateMobile(0x0000_3910);
             world.Writer.SetMana(stat2, 0, 0);
             world.Ecs.Mirror.TryGetEntity(0x0000_3910, out var e).Should().BeTrue();
-            e.HasComponent<Vitals>().Should().BeFalse();
+            Records.Has<Vitals>(e).Should().BeFalse();
             world.Writer.SetMana(m, 0, 0);
             world.Ecs.Mirror.TryGetExtras(MOB, out x);
             (x.Mana, x.ManaMax, x.Stamina).Should().Be(((ushort)0, (ushort)0, (ushort)85));
@@ -144,7 +144,7 @@ namespace ClassicUO.UnitTests.Ecs
             Check(world).Should().BeEmpty();
             AssertSame(All(world));
             m.TryScalarEntity(out var e).Should().BeTrue();
-            e.GetComponent<ClassicUO.Ecs.Serial>().Value.Should().Be(dead);
+            Records.GetCold<ClassicUO.Ecs.Serial>(e).Value.Should().Be(dead);
             (EcsScalars.Mana(e), EcsScalars.Stamina(e), EcsScalars.Name(e)).Should().Be(((ushort)70, (ushort)85, "Moe the Brave"));
         }
 

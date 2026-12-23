@@ -15,7 +15,6 @@ using ClassicUO.UnitTests.Ecs;
 using Microsoft.Xna.Framework;
 using Uo.Render;
 using Xunit;
-using EcsEntity = Friflo.Engine.ECS.Entity;
 
 namespace ClassicUO.UnitTests.Game.Scenes
 {
@@ -59,7 +58,7 @@ namespace ClassicUO.UnitTests.Game.Scenes
             {
                 (AnimationsLoader anims, GpuSpriteTables tables) = DynamicSpriteTests.AnimFixture(seed);
                 var extract = new MobileSpriteExtract(anims);
-                EcsEntity e = DynamicSpriteTests.MobileCase(new WorldMirror(), "plain");
+                Record e = DynamicSpriteTests.MobileCase(new WorldMirror(), "plain");
                 extract.Begin(in tables, 0, 0);
                 extract.StripOrderForTests = stripOrder;
                 extract.Select(e, 600, 400, mobileBase);
@@ -98,7 +97,7 @@ namespace ClassicUO.UnitTests.Game.Scenes
         {
             (AnimationsLoader anims, GpuSpriteTables tables) = DynamicSpriteTests.AnimFixture(1);
             var extract = new MobileSpriteExtract(anims);
-            EcsEntity e = DynamicSpriteTests.MobileCase(new WorldMirror(), "plain");
+            Record e = DynamicSpriteTests.MobileCase(new WorldMirror(), "plain");
             extract.Begin(in tables, 0, 0);
             extract.Select(e, 600, 400, 300f);
             DynamicSprite[] records = extract.Selected.ToArray();

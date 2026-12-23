@@ -63,7 +63,7 @@ namespace ClassicUO.UnitTests.Loop
 
             for (GameEffect f = (GameEffect)_world.Effects.Items; f != null; f = (GameEffect)f.Next)
             {
-                EffectState s = f.EcsEntity.IsNull ? default : f.EcsEntity.GetComponent<EffectState>();
+                EffectState s = Records.IsNull(f.EcsEntity) ? default : Records.GetCold<EffectState>(f.EcsEntity);
                 sb.Append(f.GetType().Name).Append('|').Append(f.X).Append(',').Append(f.Y).Append('|').Append(s.OffsetX.ToString("R"))
                     .Append(',').Append(s.OffsetY.ToString("R")).Append("|f").Append(s.AnimGraphic).Append('\n');
             }

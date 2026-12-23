@@ -7,11 +7,10 @@ using ClassicUO.Ecs;
 using ClassicUO.Game.Data;
 using ClassicUO.Game.GameObjects;
 using ClassicUO.Utility.Logging;
-using EcsEntity = Friflo.Engine.ECS.Entity;
 
 namespace ClassicUO.Game
 {
-    // Mirrors World's items and mobiles into Friflo (ClassicUO.Ecs), keyed by serial. World stays the source of truth:
+    // Mirrors World's items and mobiles into records (ClassicUO.Ecs), keyed by serial. World stays the source of truth:
     // its choke points call Sync/OnDestroyed and nothing reads the mirror yet except the consistency check and the extract.
     internal sealed class WorldEcs
     {
@@ -94,7 +93,7 @@ namespace ClassicUO.Game
                 MobileMirrorWrites++;
                 uint epochBefore = Mirror.Epoch;
                 int countBefore = Mirror.Count;
-                EcsEntity e = Mirror.UpsertMobile
+                Record e = Mirror.UpsertMobile
                 (
                     mobile.Serial,
                     mobile.Graphic,
@@ -213,8 +212,8 @@ namespace ClassicUO.Game
         /// from the mobile's getters, so the operation pushes them after its cache writes with <see cref="CommitMobileInputs"/>.
         /// Ignores a mobile World does not hold under <see cref="MobileState.Serial"/>, as Sync does.
         /// </summary>
-        /// <returns>The mobile's entity, for <see cref="CommitMobileInputs(Mobile, EcsEntity)"/> (a null entity when ignored).</returns>
-        internal EcsEntity CommitMobile(Mobile mobile, in MobileState v)
+        /// <returns>The mobile's entity, for <see cref="CommitMobileInputs(Mobile, Record)"/> (a null entity when ignored).</returns>
+        internal Record CommitMobile(Mobile mobile, in MobileState v)
         {
             if (mobile == null || mobile.IsDestroyed || !_world.Holds(mobile, v.Serial))
             {
@@ -225,7 +224,7 @@ namespace ClassicUO.Game
             MobileMirrorWrites++;
             uint epochBefore = Mirror.Epoch;
             int countBefore = Mirror.Count;
-            EcsEntity e = Mirror.UpsertMobile(v.Serial, v.Graphic, v.Hue, v.X, v.Y, v.Z, (byte)v.Direction, (byte)v.Flags, v.IsPlayer, mobile);
+            Record e = Mirror.UpsertMobile(v.Serial, v.Graphic, v.Hue, v.X, v.Y, v.Z, (byte)v.Direction, (byte)v.Flags, v.IsPlayer, mobile);
 
             if (Mirror.LastMobileCreated)
             {
@@ -241,9 +240,9 @@ namespace ClassicUO.Game
         /// <see cref="CommitMobileInputs(Mobile)"/> with the entity <see cref="CommitMobile"/> returned in the same operation
         /// (no lookup; a null entity, from an ignored commit, pushes nothing).
         /// </summary>
-        internal void CommitMobileInputs(Mobile mobile, EcsEntity e)
+        internal void CommitMobileInputs(Mobile mobile, Record e)
         {
-            if (!e.IsNull)
+            if (!Records.IsNull(e))
             {
                 WriteInputs(mobile, e);
             }
@@ -261,7 +260,7 @@ namespace ClassicUO.Game
                 return;
             }
 
-            if (Mirror.TryGetEntity(mobile.Serial, out EcsEntity e))
+            if (Mirror.TryGetEntity(mobile.Serial, out Record e))
             {
                 WriteInputs(mobile, e);
             }
@@ -294,9 +293,9 @@ namespace ClassicUO.Game
             // T5d: a listed item's tag follows its list membership whenever its record is written (a replaced record starts
             // without the tag, and ActiveItemStore.Add returns early for an item already listed)
             if (entity is Item listed && _world.IsItemListed(listed)
-                && Mirror.TryGetEntity(listed.Serial, false, out EcsEntity tagged) && !tagged.Tags.Has<ItemActive>())
+                && Mirror.TryGetEntity(listed.Serial, false, out Record tagged) && !Records.HasTag<ItemActive>(tagged))
             {
-                tagged.AddTag<ItemActive>();
+                Records.AddTag<ItemActive>(tagged);
             }
 
             if (Mirror.Epoch == epochBefore)
@@ -502,7 +501,7 @@ namespace ClassicUO.Game
                 return;
             }
 
-            if (Mirror.TryGetEntity(mobile.Serial, out EcsEntity e))
+            if (Mirror.TryGetEntity(mobile.Serial, out Record e))
             {
                 WriteInputs(mobile, e);
             }
@@ -510,16 +509,16 @@ namespace ClassicUO.Game
 
         public static long InputPushes;
 
-        private void WriteInputs(Mobile mobile, EcsEntity e)
+        private void WriteInputs(Mobile mobile, Record e)
         {
-            if (!e.HasComponent<MobileInputs>())
+            if (!Records.Has<MobileInputs>(e))
             {
                 return;
             }
 
             InputPushes++;
             MobileInputSource src = MobileInputRules.From(mobile, Cv7000);
-            MobileInputRules.Compute(in src, ref e.GetComponent<MobileInputs>());
+            MobileInputRules.Compute(in src, ref Records.GetCold<MobileInputs>(e));
 
             // the inputs read the step queue; the clock follows the record's timer and queue (T9 S8c: kept by their writes;
             // this also covers a new entity and the handles flag)
@@ -539,7 +538,7 @@ namespace ClassicUO.Game
                 return;
             }
 
-            if (Mirror.TryGetEntity(mobile.Serial, out EcsEntity e))
+            if (Mirror.TryGetEntity(mobile.Serial, out Record e))
             {
                 WriteClock(mobile, e);
             }
@@ -557,7 +556,7 @@ namespace ClassicUO.Game
                 return;
             }
 
-            if (Mirror.TryGetEntity(mobile.Serial, out EcsEntity e))
+            if (Mirror.TryGetEntity(mobile.Serial, out Record e))
             {
                 WriteClock(mobile, e);
             }
@@ -573,9 +572,9 @@ namespace ClassicUO.Game
         /// due times), its <see cref="Steps"/> (Stepping) and <paramref name="mobile"/>'s handles status (HandlesOpening). Every
         /// mobile record has the three components from its creation; a record without them (another kind's) is left alone.
         /// </summary>
-        internal static void WriteClock(Mobile mobile, EcsEntity e)
+        internal static void WriteClock(Mobile mobile, Record e)
         {
-            EcsRow row = EcsRead.Row(e);
+            EcsRow row = Records.Row(e);
 
             if (row.IsNull || !row.Has<MobileClock>() || !row.Has<AnimationTimer>() || !row.Has<Steps>())
             {
@@ -612,18 +611,18 @@ namespace ClassicUO.Game
         /// PlayerMobile constructor's writes: the player's record is created right after it, World.CreatePlayer). A record
         /// re-created for a live instance (the detached player, a shared serial) starts over as well.
         /// </summary>
-        private void InitCreatedMobile(Mobile mobile, EcsEntity e)
+        private void InitCreatedMobile(Mobile mobile, Record e)
         {
-            if (mobile is PlayerMobile && !e.IsNull && e.HasComponent<AnimationTimer>())
+            if (mobile is PlayerMobile && !Records.IsNull(e) && Records.Has<AnimationTimer>(e))
             {
-                ref AnimationTimer t = ref e.GetComponent<AnimationTimer>();
+                ref AnimationTimer t = ref Records.GetCold<AnimationTimer>(e);
                 t.AnimDue = Time.Ticks;
                 t.IdleDue = Mobile.NextIdleDue();
             }
-            else if (!IdleOnSpawn.Enabled && !e.IsNull && e.HasComponent<AnimationTimer>())
+            else if (!IdleOnSpawn.Enabled && !Records.IsNull(e) && Records.Has<AnimationTimer>(e))
             {
                 // idle_on_spawn off: the first idle at the steady-state residual of the idle delay, not on the first update
-                e.GetComponent<AnimationTimer>().IdleDue = Mobile.FirstIdleDue();
+                Records.GetCold<AnimationTimer>(e).IdleDue = Mobile.FirstIdleDue();
             }
 
             WriteClock(mobile, e);
@@ -639,19 +638,19 @@ namespace ClassicUO.Game
         /// first push). Nothing for another item, a destroyed or an unmirrored one.</summary>
         internal void PushItemTimer(Item item)
         {
-            if (!ItemAnimTimerEnabled || item == null || item.IsDestroyed || !item.IsCorpse || !Mirror.TryGetEntity(item.Serial, false, out EcsEntity e)
+            if (!ItemAnimTimerEnabled || item == null || item.IsDestroyed || !item.IsCorpse || !Mirror.TryGetEntity(item.Serial, false, out Record e)
                 || !_world.Holds(item))
             {
                 return;
             }
 
-            if (!e.HasComponent<AnimationTimer>())
+            if (!Records.Has<AnimationTimer>(e))
             {
-                e.AddComponent(item.CorpseTimer);
+                Records.Set(e, item.CorpseTimer);
             }
             else
             {
-                e.GetComponent<AnimationTimer>() = item.CorpseTimer;
+                Records.GetCold<AnimationTimer>(e) = item.CorpseTimer;
             }
         }
 
@@ -662,10 +661,10 @@ namespace ClassicUO.Game
             public Steps Steps;
         }
 
-        private static bool TryTakeMotion(EcsEntity old, out MobileMotion motion)
+        private static bool TryTakeMotion(Record old, out MobileMotion motion)
         {
             motion = default;
-            EcsRow row = EcsRead.Row(old);
+            EcsRow row = Records.Row(old);
 
             if (row.IsNull || !row.Has<AnimationTimer>() || !row.Has<Steps>())
             {
@@ -700,13 +699,13 @@ namespace ClassicUO.Game
             }
 
             // T8 ownership: effects whose source or target is this record keep its last position
-            if (_world.Effects?.Items != null && Mirror.TryGetEntity(entity.Serial, out EcsEntity record))
+            if (_world.Effects?.Items != null && Mirror.TryGetEntity(entity.Serial, out Record record))
             {
                 EffectSystem.OnRecordRemoving(_world, record);
             }
 
             // a boat's pending steps outlive its record until the next frame (BoatStepSystem.Park)
-            if (entity is Item && Mirror.TryGetEntity(entity.Serial, out EcsEntity boat) && boat.TryGetComponent(out BoatSteps steps))
+            if (entity is Item && Mirror.TryGetEntity(entity.Serial, out Record boat) && Records.TryGetCold(boat, out BoatSteps steps))
             {
                 _world.BoatMovingManager.Steps.Park(entity.Serial, in steps);
             }
@@ -724,12 +723,12 @@ namespace ClassicUO.Game
         /// T1 (funnel part 9), the death re-key's ECS commit from the operation's values, before its cache writes: the record
         /// under <paramref name="oldSerial"/> removed, the mobile's record written under <see cref="MobileState.Serial"/>, the
         /// persistent mirror bit carried over (the Mobile keeps IsFlipped). The children follow with <see cref="CommitItem"/>,
-        /// the inputs and clock with <see cref="CommitMobileInputs(Mobile, EcsEntity)"/> after the cache writes. Writes what
+        /// the inputs and clock with <see cref="CommitMobileInputs(Mobile, Record)"/> after the cache writes. Writes what
         /// the old <c>OnSerialChanged</c> wrote without reading the serial or the table back: the mobile must be the one World
         /// holds under <paramref name="oldSerial"/>; a destroyed one only loses its old record, as Sync skipped it.
         /// </summary>
         /// <returns>The new entity (a null entity when no record was written).</returns>
-        internal EcsEntity CommitRekey(Mobile mobile, uint oldSerial, in MobileState v)
+        internal Record CommitRekey(Mobile mobile, uint oldSerial, in MobileState v)
         {
             if (mobile == null || !_world.Holds(mobile, oldSerial))
             {
@@ -741,11 +740,11 @@ namespace ClassicUO.Game
             // cold fields and effects are the item's), as World.NewerOwner keeps it on a destroy
             bool foreign = Mirror.GetHandle(oldSerial) is Entity owner && !ReferenceEquals(owner, mobile) && !owner.IsDestroyed;
             AnimStateFlags keep = 0;
-            EcsEntity old = default;
+            Record old = default;
 
-            if (!foreign && Mirror.TryGetEntity(oldSerial, out old) && old.HasComponent<AnimationState>())
+            if (!foreign && Mirror.TryGetEntity(oldSerial, out old) && Records.Has<AnimationState>(old))
             {
-                keep = old.GetComponent<AnimationState>().Flags & AnimStateFlags.Mirror;
+                keep = Records.GetCold<AnimationState>(old).Flags & AnimStateFlags.Mirror;
             }
 
             // the cold fields (part 9) go with the mobile, as its mirror bit does
@@ -767,7 +766,7 @@ namespace ClassicUO.Game
             // T9 S8c: the timer and the walk queue go with the mobile too (the record is their only copy); without its mobile
             // record under the old serial the mobile had none (its getters read a new mobile's), and its new record gets none
             MobileMotion motion = default;
-            bool carry = !foreign && Mirror.TryGetEntity(oldSerial, true, out EcsEntity oldMobile) && TryTakeMotion(oldMobile, out motion);
+            bool carry = !foreign && Mirror.TryGetEntity(oldSerial, true, out Record oldMobile) && TryTakeMotion(oldMobile, out motion);
 
             // T8 ownership: effects on the old record are gone with it, then follow the mobile to the new record
             bool effects = !foreign && _world.Effects?.Items != null && Mirror.TryGetEntity(oldSerial, out old);
@@ -796,14 +795,14 @@ namespace ClassicUO.Game
             // upsert below writes this mobile into its record (as OnSerialChanged did). Effects on the displaced mobile end at
             // its last position and let go of the record, so they do not follow this mobile (legacy kept following the
             // orphaned object, which stays where it was)
-            if (_world.Effects?.Items != null && Mirror.TryGetEntity(v.Serial, out EcsEntity displaced))
+            if (_world.Effects?.Items != null && Mirror.TryGetEntity(v.Serial, out Record displaced))
             {
                 EffectSystem.OnRecordRemoving(_world, displaced);
             }
 
             MobileCommitObserver?.Invoke(mobile, v);
             MobileMirrorWrites++;
-            EcsEntity e = Mirror.UpsertMobile(v.Serial, v.Graphic, v.Hue, v.X, v.Y, v.Z, (byte)v.Direction, (byte)v.Flags, v.IsPlayer, mobile);
+            Record e = Mirror.UpsertMobile(v.Serial, v.Graphic, v.Hue, v.X, v.Y, v.Z, (byte)v.Direction, (byte)v.Flags, v.IsPlayer, mobile);
             Mirror.CarryMobileExtras(in extras, v.Serial);
 
             if (effects)
@@ -811,9 +810,9 @@ namespace ClassicUO.Game
                 EffectSystem.OnRecordRekeyed(_world, old, e, v.Serial);
             }
 
-            if (keep != 0 && e.HasComponent<AnimationState>())
+            if (keep != 0 && Records.Has<AnimationState>(e))
             {
-                e.GetComponent<AnimationState>().Flags |= keep;
+                Records.GetCold<AnimationState>(e).Flags |= keep;
             }
 
             // the upsert may have written into a displaced earlier death's record: its timer and queue are not this mobile's
@@ -822,10 +821,10 @@ namespace ClassicUO.Game
                 motion.Timer = AnimationTimer.MobileDefault;
             }
 
-            if (e.HasComponent<AnimationTimer>() && e.HasComponent<Steps>())
+            if (Records.Has<AnimationTimer>(e) && Records.Has<Steps>(e))
             {
-                e.GetComponent<AnimationTimer>() = motion.Timer;
-                e.GetComponent<Steps>() = motion.Steps;
+                Records.GetCold<AnimationTimer>(e) = motion.Timer;
+                Records.GetCold<Steps>(e) = motion.Steps;
                 WriteClock(mobile, e);
             }
 
@@ -849,7 +848,7 @@ namespace ClassicUO.Game
         /// False for every other instance, and for a preview whose record was released or taken by another instance under
         /// the same serial (two race-change gumps at once: the newer one's objects own the serials).
         /// </summary>
-        internal bool TryGetPreviewRecord(Entity entity, out EcsEntity e)
+        internal bool TryGetPreviewRecord(Entity entity, out Record e)
         {
             e = default;
 
@@ -1228,7 +1227,7 @@ namespace ClassicUO.Game
         // EquipmentSlots vs MobileView's layer walk, AnimationState's action/frame vs the Mobile's
         private void CompareAnimation(Mobile mobile, ref int mismatches)
         {
-            if (_world.Player == null || !Mirror.TryGetEntity(mobile.Serial, out EcsEntity e) || !e.HasComponent<AnimationState>())
+            if (_world.Player == null || !Mirror.TryGetEntity(mobile.Serial, out Record e) || !Records.Has<AnimationState>(e))
             {
                 return;
             }
@@ -1237,7 +1236,7 @@ namespace ClassicUO.Game
 
             // The mirror bit is history (GetAnimDirection keeps it for directions 3 and 7) and MobileView advances it only
             // on frames the mobile is drawn; the check must not advance it on frames the view skips.
-            AnimStateFlags mirrorBefore = e.GetComponent<AnimationState>().Flags & AnimStateFlags.Mirror;
+            AnimStateFlags mirrorBefore = Records.GetCold<AnimationState>(e).Flags & AnimStateFlags.Mirror;
 
             if (!Animation.Update(_world, mobile))
             {
@@ -1250,22 +1249,22 @@ namespace ClassicUO.Game
             }
             finally
             {
-                ref AnimationState restore = ref e.GetComponent<AnimationState>();
+                ref AnimationState restore = ref Records.GetCold<AnimationState>(e);
                 restore.Flags = restore.Flags & ~AnimStateFlags.Mirror | mirrorBefore;
             }
         }
 
         // W5: the pushed MobileInputs vs a fresh computation from the Mobile (a missed push leaves them stale)
-        private void CompareInputs(Mobile mobile, EcsEntity e, ref int mismatches)
+        private void CompareInputs(Mobile mobile, Record e, ref int mismatches)
         {
-            if (!e.HasComponent<MobileInputs>())
+            if (!Records.Has<MobileInputs>(e))
             {
                 Report(ref mismatches, $"mobile 0x{mobile.Serial:X8} has no MobileInputs");
 
                 return;
             }
 
-            MobileInputs pushed = e.GetComponent<MobileInputs>();
+            MobileInputs pushed = Records.GetCold<MobileInputs>(e);
             MobileInputs fresh = default;
             MobileInputSource src = MobileInputRules.From(mobile, Cv7000);
             MobileInputRules.Compute(in src, ref fresh);
@@ -1284,11 +1283,11 @@ namespace ClassicUO.Game
             }
         }
 
-        private void CompareAnimation(Mobile mobile, EcsEntity e, ref int mismatches)
+        private void CompareAnimation(Mobile mobile, Record e, ref int mismatches)
         {
 
-            ref readonly EquipmentSlots eq = ref e.GetComponent<EquipmentSlots>();
-            ref readonly AnimationState s = ref e.GetComponent<AnimationState>();
+            ref readonly EquipmentSlots eq = ref Records.GetCold<EquipmentSlots>(e);
+            ref readonly AnimationState s = ref Records.GetCold<AnimationState>(e);
             bool gargoyle = AnimationRules.IsGargoyleDrawBody(mobile.Graphic, Client.Game.UO.Version >= Utility.ClientVersion.CV_7000);
 
             // MobileView's answer from the GameObject side: the layering rules on the wearer's items (T3b)

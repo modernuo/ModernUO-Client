@@ -155,20 +155,6 @@ namespace ClassicUO.UnitTests.Ecs
 
         // ---- the Codex audit of part 9
 
-        // P1 (every client once crashed at login with "IComponent type not found: MobileNotoriety"): NativeAOT's
-        // schema has only what EcsSchema registers, so every component and tag type of ClassicUO.Ecs must be registered. A
-        // test process may build Friflo's reflection schema first and so never sees the gap; this compares the lists.
-        [Fact]
-        public void Every_Component_And_Tag_Type_Is_Registered_In_The_Schema()
-        {
-            Type[] kinds = typeof(WorldMirror).Assembly.GetTypes()
-                .Where(t => t.IsValueType && (typeof(Friflo.Engine.ECS.IComponent).IsAssignableFrom(t) || typeof(Friflo.Engine.ECS.ITag).IsAssignableFrom(t)))
-                .ToArray();
-
-            kinds.Should().Contain(new[] { typeof(EntityName), typeof(Vitals), typeof(MobileNotoriety), typeof(ItemPrice), typeof(ItemData) });
-            EcsSchema.RegisteredTypes.Should().BeEquivalentTo(kinds);
-        }
-
         private const uint SHOP = 0x4000_7920, S1 = 0x4000_7921, S2 = 0x4000_7922, S3 = 0x4000_7923, S4 = 0x4000_7924;
 
         // P2: 0x74 sorts a 0x2AF8 shop container's list by X; the mirror's child order follows (arrival order differs)
@@ -332,7 +318,7 @@ namespace ClassicUO.UnitTests.Ecs
 
             // the attached children (a nonzero stamp), by stamp
             return mirror.GetContents(parent).Concat(mirror.GetEquipment(parent))
-                .Select(e => e.GetComponent<ClassicUO.Ecs.Serial>().Value)
+                .Select(e => Records.GetCold<ClassicUO.Ecs.Serial>(e).Value)
                 .Select(s => { mirror.TryGetExtras(s, out MirrorExtras x); return (s, x.ChildStamp); })
                 .Where(t => t.ChildStamp != 0)
                 .OrderBy(t => t.ChildStamp)

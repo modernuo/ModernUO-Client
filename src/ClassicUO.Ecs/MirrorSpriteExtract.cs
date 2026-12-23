@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 using System;
-using Friflo.Engine.ECS;
+using System.Runtime.CompilerServices;
 
 namespace ClassicUO.Ecs
 {
@@ -25,17 +25,13 @@ namespace ClassicUO.Ecs
     // Zero allocation after warm-up.
     public sealed class MirrorSpriteExtract
     {
-        private readonly ArchetypeQuery _items, _mobiles;
+        private readonly RecordQueries _queries;
         private MirrorSprite[] _buffer = new MirrorSprite[1024];
         private int _count;
 
-        public MirrorSpriteExtract(EntityStore store)
+        public MirrorSpriteExtract(RecordStore store)
         {
-            ComponentTypes types = ComponentTypes.Get<Serial, Graphic, Hue, Position, Facing>();
-            types.Add(ComponentTypes.Get<Flags>());
-
-            _items = store.Query().AllComponents(types).AllTags(Tags.Get<ItemTag, OnGround>());
-            _mobiles = store.Query().AllComponents(types).AllTags(Tags.Get<MobileTag>());
+            _queries = new RecordQueries(store);
         }
 
         public ReadOnlySpan<MirrorSprite> Sprites => new ReadOnlySpan<MirrorSprite>(_buffer, 0, _count);
@@ -46,63 +42,51 @@ namespace ClassicUO.Ecs
 
         public ReadOnlySpan<MirrorSprite> Run(int centerX, int centerY, int range)
         {
-            _count = 0;
-            ItemCount = Collect(_items, centerX, centerY, range, false);
-            MobileCount = Collect(_mobiles, centerX, centerY, range, true);
+            var visitor = new Collector { Buffer = _buffer, X = centerX, Y = centerY, Range = range, Kind = MirrorSpriteKind.Item };
+            _queries.GroundItemSprites(ref visitor);
+            ItemCount = visitor.Count;
+            visitor.Kind = MirrorSpriteKind.Mobile;
+            _queries.MobileSprites(ref visitor);
+            _buffer = visitor.Buffer;
+            _count = visitor.Count;
+            MobileCount = _count - ItemCount;
 
             return Sprites;
         }
 
-        private int Collect(ArchetypeQuery query, int cx, int cy, int range, bool mobiles)
+        private struct Collector : ISpriteRecordVisitor
         {
-            int start = _count;
+            public MirrorSprite[] Buffer;
+            public int Count, X, Y, Range;
+            public MirrorSpriteKind Kind;
 
-            foreach (Archetype arch in query.Archetypes)
+            public void Reserve(int count)
             {
-                int n = arch.Count;
-
-                if (n == 0)
+                if (Count + count > Buffer.Length)
                 {
-                    continue;
-                }
-
-                ReadOnlySpan<Serial> serials = arch.Components<Serial>();
-                ReadOnlySpan<Graphic> graphics = arch.Components<Graphic>();
-                ReadOnlySpan<Hue> hues = arch.Components<Hue>();
-                ReadOnlySpan<Position> positions = arch.Components<Position>();
-                ReadOnlySpan<Facing> facings = arch.Components<Facing>();
-                ReadOnlySpan<Flags> flags = arch.Components<Flags>();
-                bool isPlayer = mobiles && arch.Tags.Has<PlayerTag>();
-                MirrorSpriteKind kind = isPlayer ? MirrorSpriteKind.Player : mobiles ? MirrorSpriteKind.Mobile : MirrorSpriteKind.Item;
-
-                if (_count + n > _buffer.Length)
-                {
-                    Array.Resize(ref _buffer, Math.Max(_buffer.Length * 2, _count + n));
-                }
-
-                for (int i = 0; i < n; i++)
-                {
-                    ref readonly Position p = ref positions[i];
-
-                    if (Math.Abs(p.X - cx) > range || Math.Abs(p.Y - cy) > range)
-                    {
-                        continue;
-                    }
-
-                    ref MirrorSprite s = ref _buffer[_count++];
-                    s.Serial = serials[i].Value;
-                    s.Graphic = graphics[i].Value;
-                    s.Hue = hues[i].Value;
-                    s.X = p.X;
-                    s.Y = p.Y;
-                    s.Z = p.Z;
-                    s.Facing = facings[i].Value;
-                    s.Flags = flags[i].Value;
-                    s.Kind = kind;
+                    Array.Resize(ref Buffer, Math.Max(Buffer.Length * 2, Count + count));
                 }
             }
 
-            return _count - start;
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public void Visit(in Serial serial, in Graphic graphic, in Hue hue, in Position p, in Facing facing, in Flags flags, bool player)
+            {
+                if (Math.Abs(p.X - X) > Range || Math.Abs(p.Y - Y) > Range)
+                {
+                    return;
+                }
+
+                ref MirrorSprite s = ref Buffer[Count++];
+                s.Serial = serial.Value;
+                s.Graphic = graphic.Value;
+                s.Hue = hue.Value;
+                s.X = p.X;
+                s.Y = p.Y;
+                s.Z = p.Z;
+                s.Facing = facing.Value;
+                s.Flags = flags.Value;
+                s.Kind = player ? MirrorSpriteKind.Player : Kind;
+            }
         }
     }
 }

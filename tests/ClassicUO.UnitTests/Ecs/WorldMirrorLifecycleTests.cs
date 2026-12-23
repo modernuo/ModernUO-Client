@@ -2,7 +2,6 @@ using System.Collections.Generic;
 using ClassicUO.Ecs;
 using ClassicUO.Game.Data;
 using FluentAssertions;
-using Friflo.Engine.ECS;
 using Xunit;
 
 namespace ClassicUO.UnitTests.Ecs
@@ -15,11 +14,11 @@ namespace ClassicUO.UnitTests.Ecs
         private const uint ITEM = 0x4000_2000;
         private const uint BAG = 0x4000_3000;
 
-        private static WorldMirror NewMirror(out Entity mobile, bool isPlayer = false)
+        private static WorldMirror NewMirror(out Record mobile, bool isPlayer = false)
         {
             var mirror = new WorldMirror();
             mobile = mirror.UpsertMobile(MOBILE, 0x190, 0, 10, 10, 0, 0, 0, isPlayer);
-            mobile.RemoveTag<EquipmentDirty>();
+            Records.RemoveTag<EquipmentDirty>(mobile);
 
             return mirror;
         }
@@ -42,14 +41,14 @@ namespace ClassicUO.UnitTests.Ecs
         public void Upserting_A_Mobile_Creates_One_Entity_And_Updating_Keeps_It()
         {
             var mirror = new WorldMirror();
-            Entity first = mirror.UpsertMobile(MOBILE, 0x190, 0x44, 100, 200, -5, 3, 0x40, false);
+            Record first = mirror.UpsertMobile(MOBILE, 0x190, 0x44, 100, 200, -5, 3, 0x40, false);
 
             mirror.MobileCount.Should().Be(1);
             mirror.Count.Should().Be(1);
 
-            Entity again = mirror.UpsertMobile(MOBILE, 0x190, 0x55, 101, 201, 4, 5, 0x00, false);
+            Record again = mirror.UpsertMobile(MOBILE, 0x190, 0x55, 101, 201, 4, 5, 0x00, false);
 
-            again.Id.Should().Be(first.Id, "an update writes in place");
+            Records.Id(again).Should().Be(Records.Id(first), "an update writes in place");
             mirror.MobileCount.Should().Be(1);
             mirror.Count.Should().Be(1);
 
@@ -69,8 +68,8 @@ namespace ClassicUO.UnitTests.Ecs
             var mirror = new WorldMirror();
 
             mirror.TryGet(MOBILE, out _).Should().BeFalse();
-            mirror.TryGetEntity(MOBILE, out Entity e).Should().BeFalse();
-            e.IsNull.Should().BeTrue();
+            mirror.TryGetEntity(MOBILE, out Record e).Should().BeFalse();
+            Records.IsNull(e).Should().BeTrue();
             mirror.Remove(MOBILE).Should().BeFalse();
             mirror.MarkEquipmentDirty(MOBILE);
             mirror.Count.Should().Be(0);
@@ -80,32 +79,32 @@ namespace ClassicUO.UnitTests.Ecs
         [Fact]
         public void The_Player_Tag_Follows_The_Latest_Upsert()
         {
-            var mirror = NewMirror(out Entity m);
-            m.Tags.Has<PlayerTag>().Should().BeFalse();
+            var mirror = NewMirror(out Record m);
+            Records.HasTag<PlayerTag>(m).Should().BeFalse();
 
             mirror.UpsertMobile(MOBILE, 0x190, 0, 10, 10, 0, 0, 0, true);
-            m.Tags.Has<PlayerTag>().Should().BeTrue();
+            Records.HasTag<PlayerTag>(m).Should().BeTrue();
             mirror.TryGet(MOBILE, out MirrorRecord r);
             r.IsPlayer.Should().BeTrue();
 
             mirror.UpsertMobile(MOBILE, 0x190, 0, 10, 10, 0, 0, 0, false);
-            m.Tags.Has<PlayerTag>().Should().BeFalse();
+            Records.HasTag<PlayerTag>(m).Should().BeFalse();
         }
 
         [Fact]
         public void A_New_Mobile_Starts_With_Its_Equipment_Dirty_And_No_Server_Action()
         {
             var mirror = new WorldMirror();
-            Entity m = mirror.UpsertMobile(MOBILE, 0x190, 0, 10, 10, 0, 0, 0, false);
+            Record m = mirror.UpsertMobile(MOBILE, 0x190, 0, 10, 10, 0, 0, 0, false);
 
-            m.Tags.Has<EquipmentDirty>().Should().BeTrue();
-            m.GetComponent<AnimationState>().ServerGroup.Should().Be(0xFF, "0xFF = no server action");
-            m.GetComponent<MobileRenderState>().Alpha.Should().Be(0xFF);
-            m.GetComponent<EquipmentSlots>().Version.Should().Be(0, "never built");
+            Records.HasTag<EquipmentDirty>(m).Should().BeTrue();
+            Records.GetCold<AnimationState>(m).ServerGroup.Should().Be(0xFF, "0xFF = no server action");
+            Records.GetCold<MobileRenderState>(m).Alpha.Should().Be(0xFF);
+            Records.GetCold<EquipmentSlots>(m).Version.Should().Be(0, "never built");
         }
 
         // perf-7: the mobile draw paths (GpuWorldRenderer.TryDrawMobileEcs, LegacySpriteSink.DrawMobile) read AnimationState and
-        // MobileRenderState through one EcsRead.Row after TakeDirty; the refs must be the components GetComponent returns, and a
+        // MobileRenderState through one Records.Row after TakeDirty; the refs must be the components GetComponent returns, and a
         // write through them must land in the entity, with the dirty tag set or already taken
         [Theory]
         [InlineData(true)]
@@ -113,44 +112,44 @@ namespace ClassicUO.UnitTests.Ecs
         public void One_Data_Read_Gives_The_Same_Mobile_Components_As_GetComponent(bool dirty)
         {
             var mirror = new WorldMirror();
-            Entity m = mirror.UpsertMobile(MOBILE, 0x190, 0, 10, 10, 0, 0, 0, false);
+            Record m = mirror.UpsertMobile(MOBILE, 0x190, 0, 10, 10, 0, 0, 0, false);
             mirror.UpsertMobile(OTHER, 0x191, 0, 11, 10, 0, 0, 0, false);
 
             if (!dirty)
             {
-                m.RemoveTag<EquipmentDirty>();
+                Records.RemoveTag<EquipmentDirty>(m);
             }
 
             ClassicUO.Game.MobileAnimationSystem.TakeDirty(m).Should().Be(dirty);
-            EcsRow data = EcsRead.Row(m);
+            EcsRow data = Records.Row(m);
             ref AnimationState state = ref data.Get<AnimationState>();
             ref MobileRenderState render = ref data.Get<MobileRenderState>();
 
-            System.Runtime.CompilerServices.Unsafe.AreSame(ref state, ref m.GetComponent<AnimationState>()).Should().BeTrue();
-            System.Runtime.CompilerServices.Unsafe.AreSame(ref render, ref m.GetComponent<MobileRenderState>()).Should().BeTrue();
+            System.Runtime.CompilerServices.Unsafe.AreSame(ref state, ref Records.GetCold<AnimationState>(m)).Should().BeTrue();
+            System.Runtime.CompilerServices.Unsafe.AreSame(ref render, ref Records.GetCold<MobileRenderState>(m)).Should().BeTrue();
 
             state.ServerGroup = 7;
             render.Alpha = 0x80;
-            m.GetComponent<AnimationState>().ServerGroup.Should().Be(7);
-            m.GetComponent<MobileRenderState>().Alpha.Should().Be(0x80);
+            Records.GetCold<AnimationState>(m).ServerGroup.Should().Be(7);
+            Records.GetCold<MobileRenderState>(m).Alpha.Should().Be(0x80);
         }
 
         [Fact]
         public void Serial_Reuse_Gives_A_Fresh_Entity_Without_The_Old_State()
         {
-            var mirror = NewMirror(out Entity old, isPlayer: true);
+            var mirror = NewMirror(out Record old, isPlayer: true);
             Worn(mirror, ITEM, MOBILE, Layer.Shirt);
-            old.GetComponent<AnimationState>().Frame = 7;
+            Records.GetCold<AnimationState>(old).Frame = 7;
 
             mirror.Remove(MOBILE).Should().BeTrue();
-            old.IsNull.Should().BeTrue("the removed entity is deleted");
+            Records.IsNull(old).Should().BeTrue("the removed entity is deleted");
             mirror.TryGetEntity(MOBILE, out _).Should().BeFalse();
 
-            Entity fresh = mirror.UpsertMobile(MOBILE, 0x191, 0, 50, 60, 0, 1, 0, false);
+            Record fresh = mirror.UpsertMobile(MOBILE, 0x191, 0, 50, 60, 0, 1, 0, false);
 
-            fresh.Tags.Has<PlayerTag>().Should().BeFalse("the new mobile isn't the old player");
-            fresh.Tags.Has<EquipmentDirty>().Should().BeTrue();
-            fresh.GetComponent<AnimationState>().Frame.Should().Be(0);
+            Records.HasTag<PlayerTag>(fresh).Should().BeFalse("the new mobile isn't the old player");
+            Records.HasTag<EquipmentDirty>(fresh).Should().BeTrue();
+            Records.GetCold<AnimationState>(fresh).Frame.Should().Be(0);
             mirror.MobileCount.Should().Be(1);
 
             // the worn item survives its wearer and is found again through the reused serial
@@ -175,21 +174,21 @@ namespace ClassicUO.UnitTests.Ecs
         [Fact]
         public void An_Item_Serial_Reused_By_A_Mobile_Replaces_The_Item_Entity()
         {
-            var mirror = NewMirror(out Entity wearer);
+            var mirror = NewMirror(out Record wearer);
             const uint SHARED = 0x0000_2222;
             Worn(mirror, SHARED, MOBILE, Layer.Shirt);
             mirror.ItemCount.Should().Be(1);
-            wearer.RemoveTag<EquipmentDirty>();
+            Records.RemoveTag<EquipmentDirty>(wearer);
 
-            Entity rekeyed = mirror.UpsertMobile(SHARED, 0x190, 0, 1, 1, 0, 0, 0, false);
+            Record rekeyed = mirror.UpsertMobile(SHARED, 0x190, 0, 1, 1, 0, 0, 0, false);
 
             mirror.ItemCount.Should().Be(0);
             mirror.MobileCount.Should().Be(2);
             mirror.Count.Should().Be(2);
-            rekeyed.Tags.Has<MobileTag>().Should().BeTrue();
-            rekeyed.HasComponent<EquippedOn>().Should().BeFalse("no leftover item components");
+            Records.HasTag<MobileTag>(rekeyed).Should().BeTrue();
+            Records.Has<EquippedOn>(rekeyed).Should().BeFalse("no leftover item components");
             mirror.GetEquipment(MOBILE).Count.Should().Be(0, "the old item is no longer worn");
-            wearer.Tags.Has<EquipmentDirty>().Should().BeTrue("a worn item vanished from its wearer");
+            Records.HasTag<EquipmentDirty>(wearer).Should().BeTrue("a worn item vanished from its wearer");
         }
 
         [Fact]
@@ -222,9 +221,9 @@ namespace ClassicUO.UnitTests.Ecs
 
             var layers = new List<byte>();
 
-            foreach (Entity e in mirror.GetEquipment(MOBILE))
+            foreach (Record e in mirror.GetEquipment(MOBILE))
             {
-                layers.Add(e.GetComponent<EquippedOn>().Layer);
+                layers.Add(Records.GetCold<EquippedOn>(e).Layer);
             }
 
             layers.Should().BeEquivalentTo(new[] { (byte)Layer.Shirt, (byte)Layer.Pants });
@@ -241,53 +240,53 @@ namespace ClassicUO.UnitTests.Ecs
             mirror.TryGet(ITEM, out MirrorRecord r).Should().BeTrue();
             r.ParentKind.Should().Be(ParentKind.Equipped);
 
-            Entity m = mirror.UpsertMobile(MOBILE, 0x190, 0, 1, 1, 0, 0, 0, false);
-            m.Tags.Has<EquipmentDirty>().Should().BeTrue();
+            Record m = mirror.UpsertMobile(MOBILE, 0x190, 0, 1, 1, 0, 0, 0, false);
+            Records.HasTag<EquipmentDirty>(m).Should().BeTrue();
         }
 
         [Fact]
         public void Equipping_Marks_The_Wearer_Dirty_And_Containers_And_Ground_Do_Not()
         {
-            var mirror = NewMirror(out Entity m);
+            var mirror = NewMirror(out Record m);
 
             mirror.UpsertItem(ITEM, 0x1517, 0, 0, 0, 0, 0, 0, 1, WorldMirror.NO_CONTAINER, 0, false);
             mirror.UpsertItem(ITEM + 1, 0x1517, 0, 0, 0, 0, 0, 0, 1, BAG, 0, false);
-            m.Tags.Has<EquipmentDirty>().Should().BeFalse("ground and bag items aren't equipment");
+            Records.HasTag<EquipmentDirty>(m).Should().BeFalse("ground and bag items aren't equipment");
 
             Worn(mirror, ITEM, MOBILE, Layer.Shirt);
-            m.Tags.Has<EquipmentDirty>().Should().BeTrue();
+            Records.HasTag<EquipmentDirty>(m).Should().BeTrue();
         }
 
         [Fact]
         public void Unequipping_To_The_Ground_Or_A_Bag_Marks_The_Old_Wearer_Dirty()
         {
-            var mirror = NewMirror(out Entity m);
+            var mirror = NewMirror(out Record m);
             Worn(mirror, ITEM, MOBILE, Layer.Shirt);
             Worn(mirror, ITEM + 1, MOBILE, Layer.Pants);
-            m.RemoveTag<EquipmentDirty>();
+            Records.RemoveTag<EquipmentDirty>(m);
 
             mirror.UpsertItem(ITEM, 0x1517, 0, 5, 5, 0, 0, 0, 1, WorldMirror.NO_CONTAINER, 0, false);
-            m.Tags.Has<EquipmentDirty>().Should().BeTrue("dropped");
-            m.RemoveTag<EquipmentDirty>();
+            Records.HasTag<EquipmentDirty>(m).Should().BeTrue("dropped");
+            Records.RemoveTag<EquipmentDirty>(m);
 
             mirror.UpsertItem(ITEM + 1, 0x1517, 0, 0, 0, 0, 0, 0, 1, BAG, 0, false);
-            m.Tags.Has<EquipmentDirty>().Should().BeTrue("put in a bag");
+            Records.HasTag<EquipmentDirty>(m).Should().BeTrue("put in a bag");
             mirror.GetEquipment(MOBILE).Count.Should().Be(0);
         }
 
         [Fact]
         public void Moving_A_Worn_Item_Between_Mobiles_Marks_Both_Dirty()
         {
-            var mirror = NewMirror(out Entity a);
-            Entity b = mirror.UpsertMobile(OTHER, 0x190, 0, 1, 1, 0, 0, 0, false);
+            var mirror = NewMirror(out Record a);
+            Record b = mirror.UpsertMobile(OTHER, 0x190, 0, 1, 1, 0, 0, 0, false);
             Worn(mirror, ITEM, MOBILE, Layer.Shirt);
-            a.RemoveTag<EquipmentDirty>();
-            b.RemoveTag<EquipmentDirty>();
+            Records.RemoveTag<EquipmentDirty>(a);
+            Records.RemoveTag<EquipmentDirty>(b);
 
             Worn(mirror, ITEM, OTHER, Layer.Shirt);
 
-            a.Tags.Has<EquipmentDirty>().Should().BeTrue();
-            b.Tags.Has<EquipmentDirty>().Should().BeTrue();
+            Records.HasTag<EquipmentDirty>(a).Should().BeTrue();
+            Records.HasTag<EquipmentDirty>(b).Should().BeTrue();
             mirror.GetEquipment(MOBILE).Count.Should().Be(0);
             mirror.GetEquipment(OTHER).Count.Should().Be(1);
         }
@@ -295,13 +294,13 @@ namespace ClassicUO.UnitTests.Ecs
         [Fact]
         public void Changing_The_Layer_Of_A_Worn_Item_Updates_The_Index_And_Marks_Dirty()
         {
-            var mirror = NewMirror(out Entity m);
+            var mirror = NewMirror(out Record m);
             Worn(mirror, ITEM, MOBILE, Layer.Shirt);
-            m.RemoveTag<EquipmentDirty>();
+            Records.RemoveTag<EquipmentDirty>(m);
 
             Worn(mirror, ITEM, MOBILE, Layer.Tunic);
 
-            m.Tags.Has<EquipmentDirty>().Should().BeTrue();
+            Records.HasTag<EquipmentDirty>(m).Should().BeTrue();
             mirror.TryGet(ITEM, out MirrorRecord r);
             r.Layer.Should().Be((byte)Layer.Tunic);
             mirror.GetEquipment(MOBILE).Count.Should().Be(1);
@@ -310,33 +309,33 @@ namespace ClassicUO.UnitTests.Ecs
         [Fact]
         public void Graphic_And_Hue_Changes_Of_A_Worn_Item_Mark_The_Wearer_Dirty()
         {
-            var mirror = NewMirror(out Entity m);
+            var mirror = NewMirror(out Record m);
             Worn(mirror, ITEM, MOBILE, Layer.Shirt, 0x1517, 0x10);
-            m.RemoveTag<EquipmentDirty>();
+            Records.RemoveTag<EquipmentDirty>(m);
 
             Worn(mirror, ITEM, MOBILE, Layer.Shirt, 0x1518, 0x10);
-            m.Tags.Has<EquipmentDirty>().Should().BeTrue("graphic");
-            m.RemoveTag<EquipmentDirty>();
+            Records.HasTag<EquipmentDirty>(m).Should().BeTrue("graphic");
+            Records.RemoveTag<EquipmentDirty>(m);
 
             Worn(mirror, ITEM, MOBILE, Layer.Shirt, 0x1518, 0x20);
-            m.Tags.Has<EquipmentDirty>().Should().BeTrue("hue");
+            Records.HasTag<EquipmentDirty>(m).Should().BeTrue("hue");
         }
 
         [Fact]
         public void Deleting_A_Worn_Item_Marks_The_Wearer_Dirty_And_Deleting_A_Bag_Item_Does_Not()
         {
-            var mirror = NewMirror(out Entity m);
+            var mirror = NewMirror(out Record m);
             Worn(mirror, ITEM, MOBILE, Layer.Shirt);
             mirror.UpsertItem(ITEM + 1, 0x1517, 0, 0, 0, 0, 0, 0, 1, BAG, 0, false);
             mirror.UpsertItem(ITEM + 2, 0x1517, 0, 0, 0, 0, 0, 0, 1, WorldMirror.NO_CONTAINER, 0, false);
-            m.RemoveTag<EquipmentDirty>();
+            Records.RemoveTag<EquipmentDirty>(m);
 
             mirror.Remove(ITEM + 1);
             mirror.Remove(ITEM + 2);
-            m.Tags.Has<EquipmentDirty>().Should().BeFalse();
+            Records.HasTag<EquipmentDirty>(m).Should().BeFalse();
 
             mirror.Remove(ITEM);
-            m.Tags.Has<EquipmentDirty>().Should().BeTrue();
+            Records.HasTag<EquipmentDirty>(m).Should().BeTrue();
             mirror.GetEquipment(MOBILE).Count.Should().Be(0);
             mirror.ItemCount.Should().Be(0);
         }
@@ -354,24 +353,24 @@ namespace ClassicUO.UnitTests.Ecs
         [Fact]
         public void Changing_The_Wearers_Body_Marks_It_Dirty_But_Moving_Or_Rehueing_It_Does_Not()
         {
-            var mirror = NewMirror(out Entity m);
+            var mirror = NewMirror(out Record m);
 
             mirror.UpsertMobile(MOBILE, 0x190, 0x33, 11, 12, 1, 4, 0x08, false);
-            m.Tags.Has<EquipmentDirty>().Should().BeFalse();
+            Records.HasTag<EquipmentDirty>(m).Should().BeFalse();
 
             mirror.UpsertMobile(MOBILE, 0x191, 0x33, 11, 12, 1, 4, 0x08, false);
-            m.Tags.Has<EquipmentDirty>().Should().BeTrue();
+            Records.HasTag<EquipmentDirty>(m).Should().BeTrue();
         }
 
         [Fact]
         public void Marking_Dirty_Twice_Keeps_One_Tag()
         {
-            var mirror = NewMirror(out Entity m);
+            var mirror = NewMirror(out Record m);
 
             mirror.MarkEquipmentDirty(MOBILE);
             mirror.MarkEquipmentDirty(MOBILE);
 
-            m.Tags.Has<EquipmentDirty>().Should().BeTrue();
+            Records.HasTag<EquipmentDirty>(m).Should().BeTrue();
         }
 
         [Fact]
@@ -382,8 +381,8 @@ namespace ClassicUO.UnitTests.Ecs
 
             mirror.MarkEquipmentDirty(ITEM);
 
-            mirror.TryGetEntity(ITEM, out Entity e);
-            e.Tags.Has<EquipmentDirty>().Should().BeFalse();
+            mirror.TryGetEntity(ITEM, out Record e);
+            Records.HasTag<EquipmentDirty>(e).Should().BeFalse();
         }
 
         [Fact]
@@ -391,13 +390,13 @@ namespace ClassicUO.UnitTests.Ecs
         {
             const uint DYING = MOBILE | 0x8000_0000;
             var mirror = new WorldMirror();
-            Entity dying = mirror.UpsertMobile(DYING, 0x190, 0, 1, 1, 0, 0, 0, false);
+            Record dying = mirror.UpsertMobile(DYING, 0x190, 0, 1, 1, 0, 0, 0, false);
             Worn(mirror, ITEM, DYING, Layer.Shirt);
-            dying.RemoveTag<EquipmentDirty>();
+            Records.RemoveTag<EquipmentDirty>(dying);
 
             mirror.Remove(ITEM);
 
-            dying.Tags.Has<EquipmentDirty>().Should().BeTrue();
+            Records.HasTag<EquipmentDirty>(dying).Should().BeTrue();
         }
 
         [Fact]

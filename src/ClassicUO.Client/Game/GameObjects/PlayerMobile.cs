@@ -22,7 +22,7 @@ namespace ClassicUO.Game.GameObjects
         }
 
         // T9 S5: the record's MobileTraits WarMode bit (0x72; WorldWriter.SetWarMode commits it)
-        public override bool InWarMode => TryRecord(out Friflo.Engine.ECS.Entity e) && EcsScalars.MobileBit(e, ClassicUO.Ecs.MobileTraitBits.WarMode);
+        public override bool InWarMode => TryRecord(out Record e) && EcsScalars.MobileBit(e, ClassicUO.Ecs.MobileTraitBits.WarMode);
 
         protected override bool IsWalking => LastStepTime > Time.Ticks - Constants.PLAYER_WALKING_DELAY;
 

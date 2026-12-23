@@ -4,7 +4,6 @@ using System;
 using ClassicUO.Ecs;
 using ClassicUO.Game.GameObjects;
 using Microsoft.Xna.Framework;
-using EcsEntity = Friflo.Engine.ECS.Entity;
 using Position = ClassicUO.Ecs.Position;
 
 namespace ClassicUO.Game
@@ -24,9 +23,9 @@ namespace ClassicUO.Game
         {
             PlayerMobile p = world.Player;
 
-            if (p.TryScalarEntity(out EcsEntity rec))
+            if (p.TryScalarEntity(out Record rec))
             {
-                ref readonly Position pos = ref EcsRead.Get<Position>(rec);
+                ref readonly Position pos = ref Records.Get<Position>(rec);
 
                 return (pos.X, pos.Y, pos.Z);
             }
@@ -127,7 +126,7 @@ namespace ClassicUO.Game
         /// <summary>FixedEffect.Update: the source test, the frame step, then following the source (position and offset).</summary>
         public static void StepFixed(GameEffect e)
         {
-            ref EffectState s = ref EcsRead.Get<EffectState>(e.EcsEntity);
+            ref EffectState s = ref Records.Get<EffectState>(e.EcsEntity);
             bool hasSource = (s.Ends & EffectState.END_SOURCE) != 0;
             (ushort x, ushort y, sbyte z) = ResolveSource(e, ref s, true, out bool gone, out Vector3 offset);
 
@@ -178,7 +177,7 @@ namespace ClassicUO.Game
                 return;
             }
 
-            ref EffectState s = ref EcsRead.Get<EffectState>(e.EcsEntity);
+            ref EffectState s = ref Records.Get<EffectState>(e.EcsEntity);
             (ushort x, ushort y, sbyte z) = ResolveSource(e, ref s, false, out _, out _);
             bool moved = s.X != x || s.Y != y || s.Z != z;
 
@@ -201,7 +200,7 @@ namespace ClassicUO.Game
         /// The drag effect never follows its source; its target is not read.</summary>
         public static void StepDrag(DragEffect e)
         {
-            ref EffectState s = ref EcsRead.Get<EffectState>(e.EcsEntity);
+            ref EffectState s = ref Records.Get<EffectState>(e.EcsEntity);
 
             if (s.MoveTime > Time.Ticks)
             {
@@ -232,7 +231,7 @@ namespace ClassicUO.Game
         /// </summary>
         public static bool StepMoving(MovingEffect e)
         {
-            ref EffectState s = ref EcsRead.Get<EffectState>(e.EcsEntity);
+            ref EffectState s = ref Records.Get<EffectState>(e.EcsEntity);
             (int sX, int sY, int sZ) = ResolveSource(e, ref s, false, out bool sourceGone, out _);
 
             if (sourceGone)

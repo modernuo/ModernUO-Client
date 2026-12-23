@@ -118,8 +118,8 @@ namespace ClassicUO.Game.Scenes
             return drawn;
         }
 
-        // how many render-list entries ahead DrawWorldRenderList prefetches an object's own memory, then an item's mirror node,
-        // then its record
+        // how many render-list entries ahead DrawWorldRenderList prefetches an object's own memory, then an item's record
+        // slot (the node stage), then the row stage, which fetches nothing now (the row is in the slot)
         private const int OBJECT_AHEAD = 16, NODE_AHEAD = 8, ROW_AHEAD = 4;
 
 #if CUO_DEVTOOLS
@@ -155,12 +155,12 @@ namespace ClassicUO.Game.Scenes
         /// <summary>
         /// legacy-sprites-fix: called by the render-list loop before it draws entry <paramref name="i"/>.
         /// Three prefetch stages, each reading only what the stage before fetched: the object <see cref="OBJECT_AHEAD"/>
-        /// entries ahead (its header and its mirror handle, from the list's reference alone), the mirror node of the item
-        /// <see cref="NODE_AHEAD"/> ahead, and the record components
+        /// entries ahead (its header and its mirror handle, from the list's reference alone), the record slot of the item
+        /// <see cref="NODE_AHEAD"/> ahead, and the record values
         /// <see cref="ItemSpriteInput.ReadRecord(Item, Assets.StaticTiles[], ref ItemSpriteInput, out ushort)"/> reads of the
-        /// item <see cref="ROW_AHEAD"/> ahead. The record is in the ECS's per-component arrays, one cache line each, which the
-        /// item draw otherwise waits on (the large scene's ~25k items per frame). Prefetches only: a stale handle costs a
-        /// wasted fetch, never a wrong read. (A tiledata stage was tried and cost more than it saved; measured.)
+        /// item <see cref="ROW_AHEAD"/> ahead. Those values are in the slot, so the last stage has nothing left to
+        /// fetch. The item draw otherwise waits on these reads (the large scene's ~25k items per frame).
+        /// Prefetches only: a stale handle costs a wasted fetch, never a wrong read. (A tiledata stage was tried and cost more than it saved; measured.)
         /// </summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         internal static void Prefetch(ReadOnlySpan<GameObject> list, int i) => Prefetch(list, i, _ahead);
@@ -180,15 +180,15 @@ namespace ClassicUO.Game.Scenes
 
             if (node != 0 && (uint)j < (uint)list.Length && list[j] is Item far && far.EcsEntityHeld)
             {
-                EcsRead.PrefetchNode(far.EcsEntity);
+                Records.PrefetchNode(far.EcsEntity);
             }
 
             j = i + row;
 
             if (row != 0 && (uint)j < (uint)list.Length && list[j] is Item near && near.EcsEntityHeld)
             {
-                // the one packed row Gather reads
-                EcsRead.PrefetchRow<ClassicUO.Ecs.ItemDrawRow>(near.EcsEntity);
+                // the row Gather reads; it is part of the slot, so this fetches nothing more
+                Records.PrefetchRow<ClassicUO.Ecs.ItemDrawRow>(near.EcsEntity);
             }
         }
 
@@ -218,7 +218,7 @@ namespace ClassicUO.Game.Scenes
         }
 
         internal static nint HandleOffset(Entity entity) =>
-            Unsafe.ByteOffset(ref Unsafe.As<RawObject>(entity).Data, ref Unsafe.As<Friflo.Engine.ECS.Entity, byte>(ref entity.EcsEntity));
+            Unsafe.ByteOffset(ref Unsafe.As<RawObject>(entity).Data, ref Unsafe.As<Record, byte>(ref entity.EcsEntity));
 
         private sealed class RawObject
         {
@@ -227,7 +227,7 @@ namespace ClassicUO.Game.Scenes
 
         private static bool DrawMobileOrSkip<TSubmission>(UltimaBatcher2D batcher, Mobile mobile, float depth) where TSubmission : struct
         {
-            if (!TryMobileEntity(mobile, out Friflo.Engine.ECS.Entity e))
+            if (!TryMobileEntity(mobile, out Record e))
             {
                 if (!mobile.IsDestroyed && mobile.AllowedToDraw)
                 {
@@ -319,7 +319,7 @@ namespace ClassicUO.Game.Scenes
         }
 
         // E5 (shared with GpuWorldRenderer.DrawMobileEcs): false = not mirrored with an AnimationState, or not drawn
-        private static bool TryMobileEntity(Mobile mobile, out Friflo.Engine.ECS.Entity e)
+        private static bool TryMobileEntity(Mobile mobile, out Record e)
         {
             if (mobile.IsDestroyed || !mobile.AllowedToDraw)
             {
@@ -331,7 +331,7 @@ namespace ClassicUO.Game.Scenes
             return MobileEntityLookup.TryGet(mobile, out e);
         }
 
-        private static bool DrawMobile<TSubmission>(UltimaBatcher2D batcher, Mobile mobile, Friflo.Engine.ECS.Entity e, float depth) where TSubmission : struct
+        private static bool DrawMobile<TSubmission>(UltimaBatcher2D batcher, Mobile mobile, Record e, float depth) where TSubmission : struct
         {
             World world = mobile.World;
             WorldEcs ecs = world.Ecs;

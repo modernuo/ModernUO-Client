@@ -11,7 +11,6 @@ using ClassicUO.Game.GameObjects;
 using ClassicUO.Network;
 using ClassicUO.Replay;
 using ClassicUO.UnitTests.TestSupport;
-using Friflo.Engine.ECS;
 using Uo.Replay;
 using Xunit;
 
@@ -117,20 +116,6 @@ public sealed partial class ReplaySessionTests
         session.World.Player.Walker.LastStepRequestTime++;
         var prediction = Capture(session);
         Assert.NotEqual(pose.SemanticWorld, prediction.SemanticWorld);
-    }
-
-    private struct UnregisteredReplayComponent : IComponent { public long Timer; }
-
-    [Fact]
-    public void UnknownRequiredSemanticComponentRejected()
-    {
-        using var fixture = new SessionFixture();
-        var recording = Recording();
-        using var session = new ReplaySession();
-        session.Reset(recording.Header, recording.Options(1)); session.Reach(recording.Selector);
-        Assert.True(session.World.Player.TryRecord(out var entity));
-        entity.AddComponent(new UnregisteredReplayComponent { Timer = 19 });
-        Assert.Throws<InvalidDataException>(() => Capture(session));
     }
 
     private static ReplayInputDigest Capture(ReplaySession session)

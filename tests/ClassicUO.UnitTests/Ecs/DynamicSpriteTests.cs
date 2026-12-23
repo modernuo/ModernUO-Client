@@ -11,7 +11,6 @@ using Microsoft.Xna.Framework;
 using Uo.Pack;
 using Uo.Render;
 using Xunit;
-using EcsEntity = Friflo.Engine.ECS.Entity;
 
 namespace ClassicUO.UnitTests.Ecs
 {
@@ -144,12 +143,12 @@ namespace ClassicUO.UnitTests.Ecs
             return (anims, new GpuSpriteTables(Array.Empty<SpriteEntry>(), frameArr, null, HUE_COUNT, ANIM_PAGE_BASE, false));
         }
 
-        private static EcsEntity Mobile(WorldMirror mirror, uint serial, ushort hue, AnimationState s, MobileRenderState rs, EquipmentSlots eq)
+        private static Record Mobile(WorldMirror mirror, uint serial, ushort hue, AnimationState s, MobileRenderState rs, EquipmentSlots eq)
         {
-            EcsEntity e = mirror.UpsertMobile(serial, HUMAN, hue, 1000, 1200, 0, 2, 0, false);
-            e.AddComponent(s);
-            e.AddComponent(rs);
-            e.AddComponent(eq);
+            Record e = mirror.UpsertMobile(serial, HUMAN, hue, 1000, 1200, 0, 2, 0, false);
+            Records.Set(e, s);
+            Records.Set(e, rs);
+            Records.Set(e, eq);
 
             return e;
         }
@@ -163,7 +162,7 @@ namespace ClassicUO.UnitTests.Ecs
 
         public static TheoryData<string> MobileCases => new TheoryData<string> { "plain", "hued", "flipped", "mounted", "sitting", "equipped", "lights-mixed", "translucent" };
 
-        internal static EcsEntity MobileCase(WorldMirror mirror, string name)
+        internal static Record MobileCase(WorldMirror mirror, string name)
         {
             var eq = new EquipmentSlots();
             AnimationState s = Standing(AnimStateFlags.Shadow);
@@ -240,12 +239,12 @@ namespace ClassicUO.UnitTests.Ecs
         {
             (AnimationsLoader anims, GpuSpriteTables tables) = AnimFixture(5);
             var mirror = new WorldMirror();
-            EcsEntity e = MobileCase(mirror, "lights-mixed");
+            Record e = MobileCase(mirror, "lights-mixed");
             var extract = new MobileSpriteExtract(anims);
 
             Span<byte> order = stackalloc byte[EquipmentSlots.MAX];
-            EquipmentSlots eq = e.GetComponent<EquipmentSlots>();
-            int n = AnimationRules.PaintOrder(in eq, e.GetComponent<AnimationState>().Facing, order);
+            EquipmentSlots eq = Records.GetCold<EquipmentSlots>(e);
+            int n = AnimationRules.PaintOrder(in eq, Records.GetCold<AnimationState>(e).Facing, order);
             Assert.Equal(2, n);
 
             // 0x40000020 before slot 0, 0x40000021 before slot 1, then slot 1's own light is submitted with its draw, then 0x40000022
@@ -283,7 +282,7 @@ namespace ClassicUO.UnitTests.Ecs
         {
             (AnimationsLoader anims, GpuSpriteTables tables) = AnimFixture(5);
             var mirror = new WorldMirror();
-            EcsEntity e = MobileCase(mirror, name);
+            Record e = MobileCase(mirror, name);
             var extract = new MobileSpriteExtract(anims);
 
             extract.Begin(in tables, 37, -12);
@@ -321,11 +320,11 @@ namespace ClassicUO.UnitTests.Ecs
         {
             (AnimationsLoader anims, GpuSpriteTables tables) = AnimFixture(5);
             var mirror = new WorldMirror();
-            EcsEntity e = MobileCase(mirror, name);
+            Record e = MobileCase(mirror, name);
             var extract = new MobileSpriteExtract(anims);
 
             extract.Begin(in tables, 37, -12);
-            extract.Emit(e, in e.GetComponent<AnimationState>(), in e.GetComponent<MobileRenderState>(), 600, 400, 812.25f, null);
+            extract.Emit(e, in Records.GetCold<AnimationState>(e), in Records.GetCold<MobileRenderState>(e), 600, 400, 812.25f, null);
             SpriteInstance[] want = extract.Instances.ToArray();
             Rectangle wantFi = extract.FrameInfo;
             int wantLights = extract.Lights.Length;
@@ -334,7 +333,7 @@ namespace ClassicUO.UnitTests.Ecs
 
             for (int pass = 0; pass < 2; pass++)
             {
-                ClassicUO.Ecs.EcsRow data = ClassicUO.Ecs.EcsRead.Row(e);
+                EcsRow data = Records.Row(e);
                 extract.Begin(in tables, 37, -12);
                 extract.Emit(e, data, in data.Get<AnimationState>(), in data.Get<MobileRenderState>(), 600, 400, 812.25f, cache);
                 SpriteInstance[] got = extract.Instances.ToArray();
@@ -347,7 +346,7 @@ namespace ClassicUO.UnitTests.Ecs
             Assert.True(cache.EmitValid, name);
 
             extract.Begin(in tables, 37, -12);
-            extract.Select(e, ClassicUO.Ecs.EcsRead.Row(e), 600, 400, 812.25f);
+            extract.Select(e, Records.Row(e), 600, 400, 812.25f);
             DynamicSprite[] fromData = extract.Selected.ToArray();
             extract.Begin(in tables, 37, -12);
             extract.Select(e, 600, 400, 812.25f);
@@ -363,7 +362,7 @@ namespace ClassicUO.UnitTests.Ecs
             DynamicSprite[] Select(string name)
             {
                 var mirror = new WorldMirror();
-                EcsEntity e = MobileCase(mirror, name);
+                Record e = MobileCase(mirror, name);
                 extract.Begin(in tables, 0, 0);
                 extract.Select(e, 600, 400, 812.25f);
 

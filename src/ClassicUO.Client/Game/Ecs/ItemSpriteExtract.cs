@@ -10,7 +10,6 @@ using ClassicUO.Renderer;
 using Microsoft.Xna.Framework;
 using Uo.Pack;
 using Uo.Render;
-using EcsEntity = Friflo.Engine.ECS.Entity;
 
 namespace ClassicUO.Game
 {
@@ -132,7 +131,7 @@ namespace ClassicUO.Game
 
             World world = item.World;
             ref readonly GatherFrame f = ref TakeFrame(world, ProfileManager.CurrentProfile);
-            bool record = ReadRecord(item, f.StaticData, ref i, out ushort y, out ClassicUO.Ecs.EcsRow data);
+            bool record = ReadRecord(item, f.StaticData, ref i, out ushort y, out EcsRow data);
 
             i.AllowedToDraw = item.AllowedToDraw;
 
@@ -172,26 +171,26 @@ namespace ClassicUO.Game
         }
 
         /// <summary>The record part of <see cref="Gather"/>: the mirror record (or the GameObject without one) and the tiledata
-        /// row. Split out so the per-item cost can be measured without a running client (GatherCostBench).</summary>
+        /// row. Split out so that it can be tested without a running client.</summary>
         /// <remarks>
-        /// Per drawn item per frame, so it reads the record once (<c>EcsRead.Row</c>: one node lookup for every component) and
+        /// Per drawn item per frame, so it reads the record once (<c>Records.Row</c>: one lookup for every component) and
         /// skips what the select does not use: the Serial component is the item's serial (TryScalarEntity found the record
         /// under it), and ItemData (Amount, Layer) is read only for coins, corpses and stackable art, the only items whose
-        /// sprites depend on it; Amount and Layer stay 0 for the others. GatherCostBench measures it against the field reads.
+        /// sprites depend on it; Amount and Layer stay 0 for the others.
         /// </remarks>
         internal static void ReadRecord(Item item, StaticTiles[] staticData, ref ItemSpriteInput i, out ushort y) =>
             ReadRecord(item, staticData, ref i, out y, out _);
 
         /// <summary><see cref="ReadRecord(Item, StaticTiles[], ref ItemSpriteInput, out ushort)"/>, also giving the record's row
         /// (default without a record) for the reads that follow it (the ItemOffset component). True: the item has a record.</summary>
-        internal static bool ReadRecord(Item item, StaticTiles[] staticData, ref ItemSpriteInput i, out ushort y, out ClassicUO.Ecs.EcsRow data)
+        internal static bool ReadRecord(Item item, StaticTiles[] staticData, ref ItemSpriteInput i, out ushort y, out EcsRow data)
         {
-            bool record = item.TryScalarEntity(out EcsEntity e);
-            data = record ? ClassicUO.Ecs.EcsRead.Row(e) : default;
+            bool record = item.TryScalarEntity(out Record e);
+            data = record ? Records.Row(e) : default;
 
             if (record)
             {
-                // the packed ItemDrawRow (one cache line); every item record has it from its creation
+                // the packed ItemDrawRow (in the 48-byte slot, which can span two cache lines); every item record has it from its creation
                 ref readonly ClassicUO.Ecs.ItemDrawRow r = ref data.Get<ClassicUO.Ecs.ItemDrawRow>();
                 i.Serial = item.Serial;
                 i.Graphic = r.Graphic;

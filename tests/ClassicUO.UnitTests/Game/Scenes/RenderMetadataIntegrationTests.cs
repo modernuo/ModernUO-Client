@@ -53,7 +53,7 @@ public unsafe class RenderMetadataIntegrationTests
             anims.SetTablesForTests(bodies, dirs, frames);
             var tables = new GpuSpriteTables([], frames, null, 3000, 10, false);
             var entity = ClassicUO.UnitTests.Ecs.DynamicSpriteTests.MobileCase(new WorldMirror(), "plain");
-            ref var state = ref entity.GetComponent<AnimationState>();
+            ref var state = ref Records.GetCold<AnimationState>(entity);
             state.Body = 200; state.Group = 0; state.Frame = 0; state.Dir = 0;
             state.Flags = AnimStateFlags.Visible | AnimStateFlags.Shadow;
             var extract = new MobileSpriteExtract(anims) { PoseResolverForTests = new(metadata, settings.RenderMetadata) };

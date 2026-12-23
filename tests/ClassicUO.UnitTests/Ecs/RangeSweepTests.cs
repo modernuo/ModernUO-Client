@@ -8,7 +8,6 @@ using ClassicUO.Game.GameObjects;
 using ClassicUO.Game.Managers;
 using FluentAssertions;
 using Xunit;
-using EcsEntity = Friflo.Engine.ECS.Entity;
 using Flags = ClassicUO.Game.Data.Flags;
 
 namespace ClassicUO.UnitTests.Ecs
@@ -226,8 +225,8 @@ namespace ClassicUO.UnitTests.Ecs
             Held(on.World).Should().NotContain(new uint[] { 0x1002, 0x1003, 0x1005, 0x1006, 0x1008, 0x1009, 0x1010, 0x1012 });
 
             // the ECS agrees: the removed mobiles' entities are gone, the kept ones remain
-            on.World.Ecs.Mirror.TryGetEntity(0x1002, out EcsEntity _).Should().BeFalse();
-            on.World.Ecs.Mirror.TryGetEntity(0x1001, out EcsEntity _).Should().BeTrue();
+            on.World.Ecs.Mirror.TryGetEntity(0x1002, out Record _).Should().BeFalse();
+            on.World.Ecs.Mirror.TryGetEntity(0x1001, out Record _).Should().BeTrue();
         }
 
         [Fact]
@@ -452,10 +451,10 @@ namespace ClassicUO.UnitTests.Ecs
             Scene s = Build();
             Mobile m = AddMobile(s, 0x1001, 1001, 1000);
             Item i = AddGround(s, 0x4000_0001, 1001, 1000);
-            s.World.Ecs.Mirror.TryGetEntity(m.Serial, out EcsEntity me).Should().BeTrue();
-            s.World.Ecs.Mirror.TryGetEntity(i.Serial, out EcsEntity ie).Should().BeTrue();
-            me.GetComponent<Position>().X = 1200;
-            ie.GetComponent<Position>().X = 1200;
+            s.World.Ecs.Mirror.TryGetEntity(m.Serial, out Record me).Should().BeTrue();
+            s.World.Ecs.Mirror.TryGetEntity(i.Serial, out Record ie).Should().BeTrue();
+            Records.GetCold<Position>(me).X = 1200;
+            Records.GetCold<Position>(ie).X = 1200;
 
             s.World.SweepMobiles();
             SweepItemLoop(s.World);
@@ -469,8 +468,8 @@ namespace ClassicUO.UnitTests.Ecs
         {
             Scene s = Build();
             AddMobile(s, 0x2001, 1001, 1000);
-            s.World.Ecs.Mirror.TryGetEntity(0x2001, out EcsEntity e).Should().BeTrue();
-            e.GetComponent<MobileInputs>().Notoriety = (byte)NotorietyFlag.Ally;
+            s.World.Ecs.Mirror.TryGetEntity(0x2001, out Record e).Should().BeTrue();
+            Records.GetCold<MobileInputs>(e).Notoriety = (byte)NotorietyFlag.Ally;
 
             s.World.WorldMapPass();
 
@@ -487,8 +486,8 @@ namespace ClassicUO.UnitTests.Ecs
 
             void Mob(uint serial, ushort x, ushort y, MobileClockFlags f)
             {
-                EcsEntity e = mirror.UpsertMobile(serial, 0x190, 0, x, y, 0, 0, 0, false);
-                e.AddComponent(new MobileClock { Flags = f });
+                Record e = mirror.UpsertMobile(serial, 0x190, 0, x, y, 0, 0, 0, false);
+                Records.Set(e, new MobileClock { Flags = f });
             }
 
             Mob(1, 100, 100, MobileClockFlags.None);

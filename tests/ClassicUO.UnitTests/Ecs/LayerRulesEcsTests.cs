@@ -10,7 +10,6 @@ using FluentAssertions;
 using Uo.Pack;
 using Xunit;
 using Xunit.Abstractions;
-using Entity = Friflo.Engine.ECS.Entity;
 
 namespace ClassicUO.UnitTests.Ecs
 {
@@ -57,7 +56,7 @@ namespace ClassicUO.UnitTests.Ecs
         private EquipmentSlots Build()
         {
             var mirror = new WorldMirror();
-            Entity mobile = mirror.UpsertMobile(MOBILE, HUMAN, 0, 10, 10, 0, 0, 0, false);
+            Record mobile = mirror.UpsertMobile(MOBILE, HUMAN, 0, 10, 10, 0, 0, 0, false);
             uint s = 0x4000_0100;
 
             foreach (var (layer, g) in new[] { (Layer.Shirt, SHIRT), (Layer.Cloak, CLOAK), (Layer.Helmet, HELM), (Layer.OneHanded, SWORD) })
@@ -69,7 +68,7 @@ namespace ClassicUO.UnitTests.Ecs
             var st = new AnimationState { Flags = AnimStateFlags.Human };
             sys.Rebuild(mobile, in st, null, _tiles, _conv, true);
 
-            return mobile.GetComponent<EquipmentSlots>();
+            return Records.GetCold<EquipmentSlots>(mobile);
         }
 
         [Theory]
@@ -245,14 +244,14 @@ namespace ClassicUO.UnitTests.Ecs
             }));
 
             var mirror = new WorldMirror();
-            Entity mobile = mirror.UpsertMobile(MOBILE, HUMAN, 0, 10, 10, 0, 0, 0, false);
+            Record mobile = mirror.UpsertMobile(MOBILE, HUMAN, 0, 10, 10, 0, 0, 0, false);
             mirror.UpsertItem(0x4000_0200, ROBE, 0, 0, 0, 0, 0, 0, 1, MOBILE, (byte)Layer.Robe, false, attach: true);
             var sys = new MobileAnimationSystem(mirror);
             var st = new AnimationState { Flags = AnimStateFlags.Human };
 
             LegacyLayerRulesReference.FixGargoyleEquipment(0x1D5).Should().Be(0x156, "the former hard-coded remap, for a gargoyle draw only");
             sys.Rebuild(mobile, in st, null, _tiles, _conv, true);
-            mobile.GetComponent<EquipmentSlots>().Slots[0].DrawBody.Should().Be(0x156, "the data's condition decides");
+            Records.GetCold<EquipmentSlots>(mobile).Slots[0].DrawBody.Should().Be(0x156, "the data's condition decides");
         }
     }
 }

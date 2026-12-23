@@ -72,7 +72,7 @@ public sealed partial class ReplayOfflineHostTests
                 if(fault is 2 or 4) clear.SetValue(_world,null);
                 if(fault is 3 or 4) qf.SetValue(scene,null);
             }
-            var error=Record.Exception(()=>_host.End());
+            var error=Xunit.Record.Exception(()=>_host.End());
             if(fault is 2 or 3 or 4) Assert.NotNull(error); else Assert.Null(error);
             Assert.Equal(state,rng.GetValue(null));
             for(int i=0;i<parser.Length;i++)

@@ -92,7 +92,7 @@ namespace ClassicUO.UnitTests.Ecs
         }
 
         // the effect's state (default once destroyed: the views draw nothing then)
-        private static EffectState St(GameEffect f) => f.EcsEntity.IsNull ? default : f.EcsEntity.GetComponent<EffectState>();
+        private static EffectState St(GameEffect f) => Records.IsNull(f.EcsEntity) ? default : Records.GetCold<EffectState>(f.EcsEntity);
 
         private static string Snap(World w)
         {
@@ -173,7 +173,7 @@ namespace ClassicUO.UnitTests.Ecs
         {
             for (GameEffect f = (GameEffect)w.Effects.Items; f != null; f = (GameEffect)f.Next)
             {
-                ref readonly EffectState s = ref f.EcsEntity.GetComponent<EffectState>();
+                ref readonly EffectState s = ref Records.GetCold<EffectState>(f.EcsEntity);
                 (s.X, s.Y, s.Z).Should().Be((f.X, f.Y, f.Z), $"position after frame {frame}");
                 f.ScreenOffset.Should().Be(new Vector3(s.OffsetX, s.OffsetY, s.OffsetZ), $"offset after frame {frame}");
                 (f.Source, f.Target).Should().Be((null, null), "the state references the endpoints");
@@ -220,7 +220,7 @@ namespace ClassicUO.UnitTests.Ecs
         {
             if (!_legacy.TryGetValue(f, out Legacy r))
             {
-                ref readonly EffectState s = ref f.EcsEntity.GetComponent<EffectState>();
+                ref readonly EffectState s = ref Records.GetCold<EffectState>(f.EcsEntity);
                 r = new Legacy
                 {
                     Source = EndpointObject(_fx, (s.Ends & EffectState.END_SOURCE) != 0, (s.Ends & EffectState.END_SOURCE_MOBILE) != 0, s.SourceSerial),
@@ -513,7 +513,7 @@ namespace ClassicUO.UnitTests.Ecs
             r.Offset.Y += s0.Y;
         }
 
-        private static int CountEntities(World w) => w.Ecs.Mirror.Store.Query<EffectState>().Count;
+        private static int CountEntities(World w) => new RecordQueries(w.Ecs.Mirror.Store).EffectCount;
 
         [Fact]
         public void Fixed_Effects_With_Frames_And_Duration_Advance_Like_The_Legacy_Update()
@@ -682,13 +682,13 @@ namespace ClassicUO.UnitTests.Ecs
             // a position that drifted from the object's (a missed tile placement) is reported; the frame, offset and angle live
             // only in the state (T9 S7), so a changed frame is no mismatch
             var fx = (GameEffect)_fx.Effects.Items;
-            fx.EcsEntity.GetComponent<EffectState>().X = 5;
+            Records.GetCold<EffectState>(fx.EcsEntity).X = 5;
             EffectSystem.Check(_fx, _fx.Effects);
             _mismatches.Should().Contain(m => m.Contains("position"));
 
             _mismatches.Clear();
-            fx.EcsEntity.GetComponent<EffectState>().X = fx.X;
-            fx.EcsEntity.GetComponent<EffectState>().AnimIndex = 9;
+            Records.GetCold<EffectState>(fx.EcsEntity).X = fx.X;
+            Records.GetCold<EffectState>(fx.EcsEntity).AnimIndex = 9;
             EffectSystem.Check(_fx, _fx.Effects);
             _mismatches.Should().BeEmpty();
         }
@@ -707,7 +707,7 @@ namespace ClassicUO.UnitTests.Ecs
             return it;
         }
 
-        private static ref EffectState State(GameEffect e) => ref e.EcsEntity.GetComponent<EffectState>();
+        private static ref EffectState State(GameEffect e) => ref Records.GetCold<EffectState>(e.EcsEntity);
 
         [Fact]
         public void Endpoints_Follow_A_Death_Rekeyed_Mobile_And_Not_A_New_Mobile_Under_Its_Old_Serial()
@@ -795,7 +795,7 @@ namespace ClassicUO.UnitTests.Ecs
             ref EffectState s = ref State(toFirst);
             (s.Ends & EffectState.END_TARGET_GONE).Should().Be(EffectState.END_TARGET_GONE, "the displaced mobile's endpoint is gone");
             (s.TargetX, s.TargetY).Should().Be(((ushort)1014, (ushort)1010));
-            s.TargetEntity.IsNull.Should().BeTrue("a gone endpoint lets go of a record that lives on as another mobile's");
+            Records.IsNull(s.TargetEntity).Should().BeTrue("a gone endpoint lets go of a record that lives on as another mobile's");
         }
 
         // Codex audit (ecs-effects-own) P2: a mobile and an item share a serial and the mirror holds the item's record. Before
@@ -850,39 +850,46 @@ namespace ClassicUO.UnitTests.Ecs
 
         private const uint OTHER = 0x0000_0400;
 
-        // Friflo's handle revision is 16 bits: deletes and creates the stale handle's id (the store reuses the last freed id
-        // first) until the next entity created there gets the stale handle's id and revision
-        private static void WrapTo(World w, Friflo.Engine.ECS.Entity stale)
+        /// <summary>The next record created gets the id and the generation of <paramref name="stale"/>, whose record was the last one
+        /// deleted. The store itself never gives a generation again (it retires the slot), so the generation is set back: what
+        /// the effects do with a handle that is valid for another record stays covered.</summary>
+        private static void GiveNextRecordTheHandleOf(ClassicUO.Ecs.Own.RecordStore store, Record stale)
         {
-            for (int k = 0; k < 70_000; k++)
-            {
-                Friflo.Engine.ECS.Entity t = w.Ecs.Mirror.Store.CreateEntity();
-                bool last = t.Id == stale.Id && ((t.Revision + 1) & 0xFFFF) == (stale.Revision & 0xFFFF);
-                t.DeleteEntity();
+            Record t = store.Create();
 
-                if (last)
-                {
-                    return;
-                }
+            if (t.Slot != stale.Slot || stale.Generation < 3)
+            {
+                throw new InvalidOperationException($"the stale handle's id was not reused, or it is the id's first record: {stale}, now {t}");
             }
 
-            throw new InvalidOperationException("the stale handle's id was not reused");
+            // the delete adds one, the next create another
+            ClassicUO.Ecs.Own.RecordStore.Delete(ClassicUO.Ecs.Own.RecordStore.SetGenerationForTests(t, stale.Generation - 2));
         }
 
-        // Codex audit (ecs-effects-own) P3: a record removed without a hook, its id then reused until the revision wraps, and a
+        // a mobile whose record is not the first one under its id: GiveNextRecordTheHandleOf needs an earlier generation to go back to
+        private static void AddReusedMobile(World w, uint serial, ushort x, ushort y)
+        {
+            Record first = Records.Create(w.Ecs.Mirror.Store);
+            Records.Delete(first);
+            AddMobile(w, serial, x, y);
+            w.Ecs.Mirror.TryGetEntity(serial, out Record e).Should().BeTrue();
+            Records.Id(e).Should().Be(Records.Id(first));
+        }
+
+        // Codex audit (ecs-effects-own) P3: a record removed without a hook, its id and generation then given out again, and a
         // record of another mobile (or an item under the same serial) created there: the stale handle is valid again. The read
         // must still find the endpoint gone (the record is not its object's: other serial, other kind), so the moving effect
         // lands where its target last was.
         [Theory]
         [InlineData(false)]
         [InlineData(true)]
-        public void A_Stale_Endpoint_Handle_Whose_Revision_Wrapped_Does_Not_Follow_The_New_Record(bool itemUnderTheSerial)
+        public void A_Stale_Endpoint_Handle_That_Is_Valid_Again_Does_Not_Follow_The_New_Record(bool itemUnderTheSerial)
         {
             uint newcomer = itemUnderTheSerial ? TARGET : OTHER;
 
             foreach (World w in Worlds)
             {
-                AddMobile(w, TARGET, 1012, 1009);
+                AddReusedMobile(w, TARGET, 1012, 1009);
                 Create(w, GraphicEffectType.Moving, 0, TARGET, 0x36D4, 1001, 1001, 0, 0, speed: 1, duration: 0, explodes: true);
             }
 
@@ -892,7 +899,7 @@ namespace ClassicUO.UnitTests.Ecs
                 {
                     w.Ecs.Mirror.TryGetEntity(TARGET, out var stale).Should().BeTrue();
                     w.Ecs.Mirror.Remove(TARGET); // no hook sees it
-                    WrapTo(w, stale);
+                    GiveNextRecordTheHandleOf(w.Ecs.Mirror.Store, stale);
 
                     if (itemUnderTheSerial)
                     {
@@ -904,22 +911,22 @@ namespace ClassicUO.UnitTests.Ecs
                     }
 
                     w.Ecs.Mirror.TryGetEntity(newcomer, out var rec).Should().BeTrue();
-                    (rec.Id, rec.Revision).Should().Be((stale.Id, stale.Revision), "the new record has the stale handle's id and revision");
+                    (Records.Id(rec), Records.Generation(rec)).Should().Be((Records.Id(stale), Records.Generation(stale)), "the new record has the stale handle's id and generation");
                 }
             });
         }
 
-        // P3, the re-key: an endpoint found gone after an unhooked removal must not come back when a record that wrapped onto its
+        // P3, the re-key: an endpoint found gone after an unhooked removal must not come back when a record that got its
         // old handle is re-keyed by a death
         [Fact]
         public void A_Gone_Endpoint_Is_Not_Revived_By_A_Rekey_Of_A_Record_On_Its_Old_Handle()
         {
             const uint DEAD = OTHER | 0x8000_0000;
-            var stale = new Dictionary<World, Friflo.Engine.ECS.Entity>();
+            var stale = new Dictionary<World, Record>();
 
             foreach (World w in Worlds)
             {
-                AddMobile(w, TARGET, 1012, 1009);
+                AddReusedMobile(w, TARGET, 1012, 1009);
                 Create(w, GraphicEffectType.Moving, 0, TARGET, 0x36D4, 1001, 1001, 0, 0, speed: 1, duration: 0, explodes: true);
             }
 
@@ -934,7 +941,7 @@ namespace ClassicUO.UnitTests.Ecs
                 }
                 else if (i == 4)
                 {
-                    WrapTo(w, stale[w]);
+                    GiveNextRecordTheHandleOf(w.Ecs.Mirror.Store, stale[w]);
 
                     AddMobile(w, OTHER, 1003, 1012);
                 }
@@ -994,9 +1001,9 @@ namespace ClassicUO.UnitTests.Ecs
             // (ecs_item_offset) the item's ItemOffset component
             Mobile caster = _fx.Mobiles.Get(CASTER);
             _fx.Ecs.Mirror.TryGetEntity(CASTER, out var rec).Should().BeTrue();
-            rec.GetComponent<ClassicUO.Ecs.Steps>().OffsetX = 77;
+            Records.GetCold<ClassicUO.Ecs.Steps>(rec).OffsetX = 77;
             _fx.Ecs.Mirror.TryGetEntity(ITEM, out var itemRec).Should().BeTrue();
-            itemRec.GetComponent<ClassicUO.Ecs.ItemOffset>().Y = -5;
+            Records.GetCold<ClassicUO.Ecs.ItemOffset>(itemRec).Y = -5;
             _fx.Effects.Update();
             var fixedOnMobile = (GameEffect)_fx.Effects.Items;
             fixedOnMobile.ScreenOffset.X.Should().Be(77);

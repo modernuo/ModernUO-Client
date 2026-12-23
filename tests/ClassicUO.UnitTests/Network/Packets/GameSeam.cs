@@ -83,7 +83,8 @@ namespace ClassicUO.UnitTests.Network.Packets
 
         /// <param name="mapBlocks">Above 0: a map store, facet 0 of <paramref name="mapBlocks"/> x <paramref name="mapBlocks"/> blocks in a pack
         /// that holds only its manifest (no region files: every block is empty), so World.MapIndex can build a Map (0x1B).</param>
-        public GameSeam(bool profile = true, int mapBlocks = 0)
+        /// <param name="facets">How many facets of that size the map store has.</param>
+        public GameSeam(bool profile = true, int mapBlocks = 0, int facets = 1)
         {
             string empty = Path.Combine(Path.GetTempPath(), "cuo-gameseam-empty");
             Directory.CreateDirectory(empty);
@@ -93,8 +94,12 @@ namespace ClassicUO.UnitTests.Network.Packets
                 string packDir = Path.Combine(Path.GetTempPath(), $"cuo-gameseam-pack-{Environment.ProcessId}");
                 Directory.CreateDirectory(packDir);
                 _pack = PackAssets.OpenForTests(packDir);
-                _pack.Manifest.Facets.Add(new Uo.Pack.FacetInfo
-                    { Index = 0, Width = mapBlocks * 8, Height = mapBlocks * 8, BlocksX = mapBlocks, BlocksY = mapBlocks });
+
+                for (int facet = 0; facet < facets; facet++)
+                {
+                    _pack.Manifest.Facets.Add(new Uo.Pack.FacetInfo
+                        { Index = facet, Width = mapBlocks * 8, Height = mapBlocks * 8, BlocksX = mapBlocks, BlocksY = mapBlocks });
+                }
             }
 
             var uo = new UltimaOnline();

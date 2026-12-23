@@ -9,7 +9,6 @@ using ClassicUO.Game.GameObjects;
 using ClassicUO.Utility;
 using FluentAssertions;
 using Xunit;
-using EcsEntity = Friflo.Engine.ECS.Entity;
 using Flags = ClassicUO.Game.Data.Flags;
 
 namespace ClassicUO.UnitTests.Ecs
@@ -310,9 +309,9 @@ namespace ClassicUO.UnitTests.Ecs
             WorldWriterTests.AttachLists(world);
 
             // the mobile's equipment tag starts clear: a body change sets it
-            if (world.Ecs.Mirror.TryGetEntity(MOB, out EcsEntity me) && me.Tags.Has<EquipmentDirty>())
+            if (world.Ecs.Mirror.TryGetEntity(MOB, out Record me) && Records.HasTag<EquipmentDirty>(me))
             {
-                me.RemoveTag<EquipmentDirty>();
+                Records.RemoveTag<EquipmentDirty>(me);
             }
 
             return world;
@@ -844,11 +843,11 @@ namespace ClassicUO.UnitTests.Ecs
         {
             World world = Build(Start.Standing);
             Mobile m = world.Mobiles.Get(MOB), other = world.Mobiles.Get(OTHER);
-            world.Ecs.Mirror.TryGetEntity(MOB, out EcsEntity e);
-            world.Ecs.Mirror.TryGetEntity(OTHER, out EcsEntity eo);
+            world.Ecs.Mirror.TryGetEntity(MOB, out Record e);
+            world.Ecs.Mirror.TryGetEntity(OTHER, out Record eo);
             long writes = world.Ecs.MobileMirrorWrites;
 
-            ushort x = e.GetComponent<ClassicUO.Ecs.Position>().X;
+            ushort x = Records.GetCold<ClassicUO.Ecs.Position>(e).X;
 
 
             // T9 S6/S9: Direction and Hue have no setter (the Direction setter's Sync was the hook used here); the X cache and
@@ -863,19 +862,19 @@ namespace ClassicUO.UnitTests.Ecs
             world.Ecs.EndFold(m);
 
             world.Ecs.MobileMirrorWrites.Should().Be(writes + 1, "only the bystander's Sync wrote");
-            e.GetComponent<ClassicUO.Ecs.Position>().X.Should().Be(x);
+            Records.GetCold<ClassicUO.Ecs.Position>(e).X.Should().Be(x);
             Inputs(world, MOB).Should().Be(Inputs(Build(Start.Standing), MOB), "the folded pushes did not run");
-            eo.GetComponent<ClassicUO.Ecs.Position>().X.Should().Be(1234);
+            Records.GetCold<ClassicUO.Ecs.Position>(eo).X.Should().Be(1234);
 
             m.IsRunning = true; // after the fold: pushes again
-            e.GetComponent<MobileInputs>().Flags.Should().NotBe(Inputs(Build(Start.Standing), MOB).Flags, "the running bit is pushed");
+            Records.GetCold<MobileInputs>(e).Flags.Should().NotBe(Inputs(Build(Start.Standing), MOB).Flags, "the running bit is pushed");
         }
 
         private static MobileInputs Inputs(World w, uint serial)
         {
-            w.Ecs.Mirror.TryGetEntity(serial, out EcsEntity e);
+            w.Ecs.Mirror.TryGetEntity(serial, out Record e);
 
-            MobileInputs i = e.GetComponent<MobileInputs>();
+            MobileInputs i = Records.GetCold<MobileInputs>(e);
             i.Pushes = 0;
 
             return i;
@@ -1305,27 +1304,27 @@ namespace ClassicUO.UnitTests.Ecs
                 return;
             }
 
-            ma.TryGetEntity(serial, out EcsEntity ea);
-            mb.TryGetEntity(serial, out EcsEntity eb);
-            eb.Id.Should().Be(ea.Id, "the same entities are created in the same order");
-            eb.Tags.Has<EquipmentDirty>().Should().Be(ea.Tags.Has<EquipmentDirty>(), $"0x{serial:X8} equipment dirty");
-            eb.Tags.Has<PlayerTag>().Should().Be(ea.Tags.Has<PlayerTag>());
-            eb.Tags.Has<OnGround>().Should().Be(ea.Tags.Has<OnGround>());
-            eb.HasComponent<MobileInputs>().Should().Be(ea.HasComponent<MobileInputs>());
+            ma.TryGetEntity(serial, out Record ea);
+            mb.TryGetEntity(serial, out Record eb);
+            Records.Id(eb).Should().Be(Records.Id(ea), "the same entities are created in the same order");
+            Records.HasTag<EquipmentDirty>(eb).Should().Be(Records.HasTag<EquipmentDirty>(ea), $"0x{serial:X8} equipment dirty");
+            Records.HasTag<PlayerTag>(eb).Should().Be(Records.HasTag<PlayerTag>(ea));
+            Records.HasTag<OnGround>(eb).Should().Be(Records.HasTag<OnGround>(ea));
+            Records.Has<MobileInputs>(eb).Should().Be(Records.Has<MobileInputs>(ea));
 
-            if (ea.HasComponent<MobileInputs>())
+            if (Records.Has<MobileInputs>(ea))
             {
                 // Pushes counts the pushes (a diagnostic: the funnel folds the hook pushes into one)
-                MobileInputs ia = ea.GetComponent<MobileInputs>(), ib = eb.GetComponent<MobileInputs>();
+                MobileInputs ia = Records.GetCold<MobileInputs>(ea), ib = Records.GetCold<MobileInputs>(eb);
                 ia.Pushes = ib.Pushes = 0;
                 ib.Should().Be(ia, $"0x{serial:X8} inputs");
             }
 
-            eb.HasComponent<MobileClock>().Should().Be(ea.HasComponent<MobileClock>());
+            Records.Has<MobileClock>(eb).Should().Be(Records.Has<MobileClock>(ea));
 
-            if (ea.HasComponent<MobileClock>())
+            if (Records.Has<MobileClock>(ea))
             {
-                eb.GetComponent<MobileClock>().Should().BeEquivalentTo(ea.GetComponent<MobileClock>(), $"0x{serial:X8} clock");
+                Records.GetCold<MobileClock>(eb).Should().BeEquivalentTo(Records.GetCold<MobileClock>(ea), $"0x{serial:X8} clock");
             }
         }
 

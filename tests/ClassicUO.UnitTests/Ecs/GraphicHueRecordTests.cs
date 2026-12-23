@@ -4,7 +4,6 @@ using ClassicUO.Game.Data;
 using ClassicUO.Game.GameObjects;
 using FluentAssertions;
 using Xunit;
-using EcsEntity = Friflo.Engine.ECS.Entity;
 using Flags = ClassicUO.Game.Data.Flags;
 
 namespace ClassicUO.UnitTests.Ecs
@@ -24,8 +23,8 @@ namespace ClassicUO.UnitTests.Ecs
 
             Item ground = world.Writer.UpsertWorldItem(GROUND, 0x0EED, 0, 1, 1002, 1000, 0, Direction.East, 0x0BB9, Flags.None, 0, out _, out _);
             (ground.Graphic, ground.Hue).Should().Be(((ushort)0x0EED, (ushort)1), "the packet hue's stored form (FixedHue)");
-            world.Ecs.Mirror.TryGetEntity(GROUND, out EcsEntity e).Should().BeTrue();
-            (e.GetComponent<Graphic>().Value, e.GetComponent<Hue>().Value).Should().Be(((ushort)0x0EED, (ushort)1));
+            world.Ecs.Mirror.TryGetEntity(GROUND, out Record e).Should().BeTrue();
+            (Records.GetCold<Graphic>(e).Value, Records.GetCold<Hue>(e).Value).Should().Be(((ushort)0x0EED, (ushort)1));
             ((GameObject)ground).Graphic.Should().Be(0x0EED, "the generic getter dispatches to the record");
 
             world.Writer.UpsertWorldItem(GROUND, 0x0EEA, 0, 1, 1002, 1000, 0, Direction.East, 0x0021, Flags.None, 0, out _, out _);
@@ -34,8 +33,8 @@ namespace ClassicUO.UnitTests.Ecs
             Mobile m = world.Mobiles.Get(MOB);
             world.Writer.SetMobileBody(m, 0x0191, 0x8021, Flags.None, checkBody: true, setDirection: false, Direction.North);
             (m.Graphic, m.Hue, ((GameObject)m).Hue).Should().Be(((ushort)0x0191, (ushort)0x8021, (ushort)0x8021));
-            world.Ecs.Mirror.TryGetEntity(MOB, out EcsEntity me).Should().BeTrue();
-            me.GetComponent<MobileInputs>().Body.Should().Be(0x0191, "the inputs pushed from the record");
+            world.Ecs.Mirror.TryGetEntity(MOB, out Record me).Should().BeTrue();
+            Records.GetCold<MobileInputs>(me).Body.Should().Be(0x0191, "the inputs pushed from the record");
             world.Writer.Violations.Should().Be(0);
         }
 
@@ -135,7 +134,7 @@ namespace ClassicUO.UnitTests.Ecs
             ((GameObject)fx).Graphic.Should().Be(0, "no state before it joins the list");
             world.Effects.Add(fx);
             (fx.Graphic, fx.Hue).Should().Be(((ushort)0x3779, (ushort)0x0021));
-            fx.EcsEntity.GetComponent<EffectState>().Graphic.Should().Be(0x3779);
+            Records.GetCold<EffectState>(fx.EcsEntity).Graphic.Should().Be(0x3779);
 
             fx.Destroy();
             (fx.Graphic, fx.Hue).Should().Be(((ushort)0, (ushort)0), "as the destroyed object's were");
