@@ -188,7 +188,8 @@ namespace ClassicUO.Renderer
         public Rectangle Viewport => _deferWorld ? _deferViewport : Gfx.Viewport;
 
         /// <summary>Records world overlays before admission. Unsupported direct draws reject the recording without touching a target.</summary>
-        /// <param name="viewport">That of the pass in which it will be submitted. No pass need have begun yet.</param>
+        /// <param name="viewport">That of the pass in which it will be submitted. No pass need have begun yet;
+        /// but a clip in the recording is also cut to the target that is current while it is made.</param>
         public void BeginDeferredWorld(RecordedPass pass, in Rectangle viewport)
         {
             BeginRecording(pass, Color.Black);

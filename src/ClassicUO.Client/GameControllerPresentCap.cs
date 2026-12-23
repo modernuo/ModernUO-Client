@@ -27,8 +27,7 @@ namespace ClassicUO
 #endif
 
         // ---- vsync_mailbox ----
-        private PresentModeKind _presentMode;
-        internal PresentModeKind PresentMode => _presentMode;
+        internal PresentModeKind PresentMode => GraphicsHost.PresentMode;
 
         /// <summary>vsync_mailbox at run time (the session driver): a backbuffer reset makes FNA3D read the hint again.</summary>
         internal void SetVsyncMailbox(bool value)
@@ -48,7 +47,7 @@ namespace ClassicUO
 #if CUO_DEVTOOLS
             observe = PresentCapCheck.On;
 #endif
-            bool mailbox = _presentMode == PresentModeKind.Mailbox;
+            bool mailbox = PresentMode == PresentModeKind.Mailbox;
 
             if (!Settings.GlobalSettings.PresentAtDisplayRate && !mailbox && !observe)
             {
@@ -85,7 +84,7 @@ namespace ClassicUO
 #if CUO_DEVTOOLS
             if (PresentCapCheck.On)
                 PresentCapCheck.Update(now, Settings.GlobalSettings.PresentAtDisplayRate, _displayCapActive, _displayHz, _displayPeriod,
-                    _presentMode != PresentModeKind.Vsync ? Settings.GlobalSettings.PresentRateMultiple : 1);
+                    PresentMode != PresentModeKind.Vsync ? Settings.GlobalSettings.PresentRateMultiple : 1);
 #endif
             return due;
         }
@@ -150,7 +149,7 @@ namespace ClassicUO
         // present_rate_multiple: the period while something moves (this Update's motion or the last drawn frame's, so the
         // wait after a motion frame is planned on it) and the present does not block
         private long PresentPeriod => LoopTiming.PresentPeriod(_displayPeriod, Settings.GlobalSettings.PresentRateMultiple,
-            _presentMode != PresentModeKind.Vsync, _moving || _drewMotion);
+            PresentMode != PresentModeKind.Vsync, _moving || _drewMotion);
 
         // vsync_mailbox: whether the last frame's successor is timed to the monitor's refresh (RefreshLock)
         private bool _refreshLocked;
@@ -167,7 +166,7 @@ namespace ClassicUO
         // Moves the anchor so that the next frame is due when it has to start to be ready for its refresh.
         private void LockToRefresh(long now, long period)
         {
-            _refreshLocked = _mailboxLock && _presentOnChange && _presentMode == PresentModeKind.Mailbox && period > 0 && RefreshClock.Update(now, _displayPeriod);
+            _refreshLocked = _mailboxLock && _presentOnChange && PresentMode == PresentModeKind.Mailbox && period > 0 && RefreshClock.Update(now, _displayPeriod);
 
             if (!_refreshLocked)
             {
@@ -289,7 +288,7 @@ namespace ClassicUO
             long period = _presentOnChange ? PresentPeriod : 0;
 #if CUO_DEVTOOLS
             if (MotionRateCheck.On && _presentOnChange)
-                MotionRateCheck.Draw(now, _lastDrawTs, period, _displayPeriod, Settings.GlobalSettings.PresentRateMultiple, _presentMode, _displayHz);
+                MotionRateCheck.Draw(now, _lastDrawTs, period, _displayPeriod, Settings.GlobalSettings.PresentRateMultiple, PresentMode, _displayHz);
 #endif
             _lastDrawTs = LoopTiming.PresentAnchor(_lastDrawTs, now, period);
             LockToRefresh(now, period);

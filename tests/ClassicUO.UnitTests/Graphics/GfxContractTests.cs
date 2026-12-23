@@ -290,7 +290,7 @@ namespace ClassicUO.UnitTests.Graphics
         public void A_Target_That_Cannot_Be_Made_Is_Null(string kind)
         {
             GfxDevice device = Make(kind);
-            Assert.Null(device.CreateTarget(device.MaxTextureSize + 1, 8, GfxFormat.Rgba8, GfxDepthBuffer.None, true));
+            Assert.Null(device.CreateTarget(16385, 8, GfxFormat.Rgba8, GfxDepthBuffer.None, true));
             Assert.False(device.Supports(GfxFormat.Bgr565, true));
             Assert.Null(device.CreateTarget(8, 8, GfxFormat.Bgr565, GfxDepthBuffer.None, true));
 
@@ -308,10 +308,9 @@ namespace ClassicUO.UnitTests.Graphics
         public void Limits_And_Formats_Can_Be_Asked(string kind)
         {
             GfxDevice device = Make(kind);
-            Assert.True(device.MaxTextureSize >= 2048);
             Assert.True(device.Supports(GfxFormat.Rgba8, false) && device.Supports(GfxFormat.Rgba8, true));
             Assert.True(device.Supports(GfxFormat.BackBuffer, true) && !device.Supports(GfxFormat.BackBuffer, false));
-            Assert.Throws<ArgumentOutOfRangeException>(() => device.CreateTexture(1, device.MaxTextureSize + 1, GfxFormat.Rgba8));
+            Assert.Throws<ArgumentOutOfRangeException>(() => device.CreateTexture(1, 16385, GfxFormat.Rgba8));
 
             var small = new RecordingGfxDevice { MaxSize = 2048 };
             small.NoTextures.Add(GfxFormat.Bgra5551);
@@ -379,7 +378,7 @@ namespace ClassicUO.UnitTests.Graphics
 
             Assert.Null(device.CreateTarget(4, 4, GfxFormat.Rgba8, GfxDepthBuffer.None, true));
             Assert.Equal("no memory", device.TargetError);
-            Assert.Null(device.CreateTarget(device.MaxTextureSize + 1, 4, GfxFormat.Rgba8, GfxDepthBuffer.None, true));
+            Assert.Null(device.CreateTarget(16385, 4, GfxFormat.Rgba8, GfxDepthBuffer.None, true));
             Assert.Contains("no targets of", device.TargetError);
             fna.FailTargets = recording.FailTargets = false;
             Assert.NotNull(device.CreateTarget(4, 4, GfxFormat.Rgba8, GfxDepthBuffer.None, true));

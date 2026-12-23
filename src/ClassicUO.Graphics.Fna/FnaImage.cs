@@ -40,11 +40,12 @@ namespace ClassicUO.Graphics.Fna
         }
 
         /// <summary>Reads the target back and writes it as a PNG; a multisampled one must not be current. For developer captures:
-        /// it allocates and waits for the GPU.</summary>
-        public static void SaveTarget(GfxDevice device, Stream stream, GfxTarget target)
+        /// it allocates and waits for the GPU. When it cannot be read, no file is made.</summary>
+        public static void SaveTarget(GfxDevice device, string path, GfxTarget target, FileMode mode = FileMode.Create)
         {
             var pixels = new byte[target.Width * target.Height * 4];
-            device.ReadPixels(target, target.Bounds, pixels);
+            ObjectDisposedException.ThrowIf(!device.ReadPixels(target, target.Bounds, pixels), target);
+            using var stream = new FileStream(path, mode);
             SavePng(stream, target.Width, target.Height, pixels);
         }
 

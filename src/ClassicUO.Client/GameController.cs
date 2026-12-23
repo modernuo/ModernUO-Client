@@ -339,12 +339,10 @@ namespace ClassicUO
         protected override void Initialize()
         {
             Gfx = GraphicsHost.CreateDevice(Renderer.Resources.GetUOShader().ToArray());
-            _presentMode = GraphicsHost.PresentMode;
             _uoSpriteBatch = new UltimaBatcher2D(Gfx);
             GraphicsHost.Reset += () =>
             {
                 _uiCache.Invalidate();
-                _presentMode = GraphicsHost.PresentMode;
             };
 
             SetRefreshRate(Settings.GlobalSettings.FPS);
@@ -364,7 +362,7 @@ namespace ClassicUO
             base.LoadContent();
 
             _gpuDevice = GraphicsHost.SdlGpuDevice;
-            Log.Info($"present mode {_presentMode} (vsync {GraphicsHost.VSync}, vsync_mailbox {Settings.GlobalSettings.VsyncMailbox})");
+            Log.Info($"present mode {PresentMode} (vsync {GraphicsHost.VSync}, vsync_mailbox {Settings.GlobalSettings.VsyncMailbox})");
             Log.Info($"SDL3 {SDL_GetRevision()}");
             if (Log.IsEnabled(LogTypes.Trace))
             {
@@ -373,17 +371,12 @@ namespace ClassicUO
                     : "FNA3D is not on the SDL_GPU driver; GPU interop disabled");
             }
 
-            // P-8: the world map texture is Bgra5551 where the device samples it. FNA3D's D3D11 (DXGI B5G5R5A1, Windows 8+)
-            // and OpenGL (GL_RGB5_A1) drivers always do; on SDL_GPU it is optional (Metal on Intel Macs lacks it)
-            Game.UI.Gumps.WorldMapImage.Use16Bit = _gpuDevice == IntPtr.Zero || SDL_GPUTextureSupportsFormat(
-                _gpuDevice, SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_B5G5R5A1_UNORM, SDL_GPUTextureType.SDL_GPU_TEXTURETYPE_2D,
-                SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_SAMPLER);
+            // P-8: the world map texture is Bgra5551 where the device samples it (Metal on Intel Macs does not)
+            Game.UI.Gumps.WorldMapImage.Use16Bit = Gfx.Supports(GfxFormat.Bgra5551, false);
             Log.Info($"world map texture format: {(Game.UI.Gumps.WorldMapImage.Use16Bit ? "Bgra5551" : "Color")}");
 
-            // world_map_tiles: the same for its Bgr565 tiles (D3D11 B5G6R5, Windows 8+; OpenGL takes the data and stores RGB8)
-            Game.UI.Gumps.WorldMapTiles.MapTileTextures.Use565 = _gpuDevice == IntPtr.Zero || SDL_GPUTextureSupportsFormat(
-                _gpuDevice, SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_B5G6R5_UNORM, SDL_GPUTextureType.SDL_GPU_TEXTURETYPE_2D,
-                SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_SAMPLER);
+            // world_map_tiles: the same for its Bgr565 tiles
+            Game.UI.Gumps.WorldMapTiles.MapTileTextures.Use565 = Gfx.Supports(GfxFormat.Bgr565, false);
 
             Fonts.Initialize(Gfx);
             SolidColorTextureCache.Initialize(Gfx);
@@ -1014,7 +1007,7 @@ namespace ClassicUO
             bool inactive = FocusRule.IsInactive(IsActive, FocusRule.Automation, FocusRule.ForceInactive)
                 && ProfileManager.CurrentProfile != null
                 && (ProfileManager.CurrentProfile.ReduceFPSWhenInactive || FocusRule.ForceInactive);
-            double x = PresentModeRule.CapInterval(_intervalFixedUpdate[inactive ? 1 : 0], _presentMode, _displayHz);
+            double x = PresentModeRule.CapInterval(_intervalFixedUpdate[inactive ? 1 : 0], PresentMode, _displayHz);
             _suppressedDraw = false;
             // a lost GPU device: nothing can be drawn, so every frame takes the minimized path (no prepare, draw or present)
             bool minimized = surviving || IsMinimizedForDrawSkip() || DisplayGuardHold();
@@ -1116,7 +1109,7 @@ namespace ClassicUO
             {
                 bool vsync = GraphicsHost.VSync;
                 bool engaged = _presentOnChange && vsync;
-                VsyncPresentCheck.Update(Stopwatch.GetTimestamp(), Settings.GlobalSettings.VsyncPresentOnChange, vsync, _presentMode == PresentModeKind.Mailbox, engaged, _displayHz, _displayPeriod);
+                VsyncPresentCheck.Update(Stopwatch.GetTimestamp(), Settings.GlobalSettings.VsyncPresentOnChange, vsync, PresentMode == PresentModeKind.Mailbox, engaged, _displayHz, _displayPeriod);
                 // engaged, the old vsync path drew every tick (it is engaged only when not minimized)
                 VsyncPresentCheck.Decision(engaged || !_suppressedDraw, !_suppressedDraw, displayDue);
             }
@@ -1408,7 +1401,7 @@ namespace ClassicUO
             }
             if (DevTools.Diagnostics.Rendering.PresentMarker.On)
             {
-                DevTools.Diagnostics.Rendering.PresentMarker.Draw(_uoSpriteBatch, (uint)PresentedFrameCount, Time.Ticks, (int)_presentMode,
+                DevTools.Diagnostics.Rendering.PresentMarker.Draw(_uoSpriteBatch, (uint)PresentedFrameCount, Time.Ticks, (int)PresentMode,
                     _mailboxSweep ? _finishStep : Settings.GlobalSettings.PresentRateMultiple, _refreshLocked, _drewMotion);
             }
             Game.Scenes.FrameBurst.AfterComposite(_renderTargets, GraphicsHost.BackBufferWidth, GraphicsHost.BackBufferHeight);
@@ -1985,25 +1978,20 @@ namespace ClassicUO
 
             Directory.CreateDirectory(Path.GetDirectoryName(path));
 
-            using (FileStream fileStream = File.Create(path))
-            {
-                FnaImage.SaveTarget(Gfx, fileStream, rt);
-            }
+            FnaImage.SaveTarget(Gfx, path, rt);
 
             var lights = _renderTargets.LightRenderTarget;
 
             if (lights != null && !lights.IsDisposed)
             {
-                using FileStream fileStream = File.Create(Path.ChangeExtension(path, null) + "_lights.png");
-                FnaImage.SaveTarget(Gfx, fileStream, lights);
+                FnaImage.SaveTarget(Gfx, Path.ChangeExtension(path, null) + "_lights.png", lights);
             }
 
             var ui = _renderTargets.UiRenderTarget;
 
             if (ui != null && !ui.IsDisposed)
             {
-                using FileStream fileStream = File.Create(Path.ChangeExtension(path, null) + "_ui.png");
-                FnaImage.SaveTarget(Gfx, fileStream, ui);
+                FnaImage.SaveTarget(Gfx, Path.ChangeExtension(path, null) + "_ui.png", ui);
             }
 
             // the composited frame (world, overhead text, UI, cursor tooltip), before Present

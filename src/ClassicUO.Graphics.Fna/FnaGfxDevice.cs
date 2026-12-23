@@ -9,11 +9,10 @@ namespace ClassicUO.Graphics.Fna
 {
     /// <summary>
     /// The interface on FNA. It remembers the pipeline, the uniforms, the textures and the buffers it set and skips what is set
-    /// already; target, viewport and scissor are not remembered, they always go to FNA. Whoever uses the GraphicsDevice next to
-    /// this object must have <see cref="GfxDevice.ForgetState"/> called before this object is used again; a build with devtools
-    /// checks that at every draw (FnaStateCheck.cs). A reset of the device forgets by itself.
+    /// already; target, viewport and scissor are not remembered, they always go to FNA. Nothing outside this
+    /// project can use the GraphicsDevice next to this object (FnaTypesTests holds that). A reset of the device forgets by itself.
     /// </summary>
-    public sealed unsafe partial class FnaGfxDevice : GfxDevice
+    public sealed unsafe class FnaGfxDevice : GfxDevice
     {
         private const int None = -1;
 
@@ -32,7 +31,7 @@ namespace ClassicUO.Graphics.Fna
 
         // Slot 0 has to be sent by the next draw: Bind leaves it to the draw, and FNA3D's OpenGL driver binds a texture to
         // unit 0 to create, write or read it (BindTexture in FNA3D_Driver_OpenGL.c) without FNA being told. Every texture is made,
-        // written and read by this object, so it knows; code that does so next to it must call ForgetState.
+        // written and read by this object, so it knows.
         private bool _slot0Lost;
 
         private int _technique = None; // the effect's current technique: only this object changes it, so it is never forgotten
@@ -75,11 +74,13 @@ namespace ClassicUO.Graphics.Fna
 
         /// <summary>FNA3D does not tell its limit. This is that of Direct3D 11 hardware and the desktop drivers; a device with a
         /// smaller one fails when the texture is made, as it does without this object.</summary>
-        public override int MaxTextureSize => 16384;
+        protected override int MaxTextureSize => 16384;
 
         // FNA makes a colour target instead for a format it cannot render to (Texture2D's constructor)
         public override bool Supports(GfxFormat format, bool target) =>
-            target ? format is GfxFormat.Rgba8 or GfxFormat.R32F or GfxFormat.BackBuffer : format != GfxFormat.BackBuffer;
+            target
+                ? format is GfxFormat.Rgba8 or GfxFormat.R32F or GfxFormat.BackBuffer
+                : format is GfxFormat.Bgr565 or GfxFormat.Bgra5551 ? _device.SupportsTexture(FnaStates.Format(format)) : format != GfxFormat.BackBuffer;
 
         public override Rectangle TargetBounds
         {
@@ -94,7 +95,6 @@ namespace ClassicUO.Graphics.Fna
         public override Rectangle Viewport => _device.Viewport.Bounds;
         protected override Rectangle BackBufferBounds => _device.BackBufferBounds;
         protected override GfxFormat BackBufferFormat => FnaStates.Format(_device.BackBufferFormat);
-        protected override bool BackBufferPreserves => _device.BackBufferPreserves;
         protected override bool IsCurrent(GfxTarget target) => _device.Target == ((FnaTarget)target)?.Target;
 
         // ---- resources ----
@@ -182,7 +182,6 @@ namespace ClassicUO.Graphics.Fna
                 _device.SetScissor(bounds);
             }
 
-            NoteRegion();
             GfxClearParts parts = 0;
 
             if (colour == GfxLoad.Clear)
@@ -208,7 +207,6 @@ namespace ClassicUO.Graphics.Fna
         protected override void SetViewportCore(in Rectangle rect)
         {
             _device.SetViewport(rect);
-            NoteViewport();
         }
 
         protected override void SetScissorCore(GfxClip clip, in Rectangle rect)
@@ -223,7 +221,6 @@ namespace ClassicUO.Graphics.Fna
             // FNA reads the raster state on every draw (GraphicsDevice.ApplyState), so the bound object may change
             _rasterizer.ScissorTestEnable = clipped;
             _device.SetRasterizer(_rasterizer);
-            NoteRegion();
         }
 
         // ---- draw state ----
@@ -300,8 +297,6 @@ namespace ClassicUO.Graphics.Fna
                 _device.SetSampler(slot, FnaStates.Sampler(sampler));
                 _samplers[slot] = sampler;
             }
-
-            NoteSlot(slot);
         }
 
         // ---- draws ----
@@ -327,8 +322,6 @@ namespace ClassicUO.Graphics.Fna
                 _indices = i;
                 _indicesKnown = true;
             }
-
-            CheckHeldState(false);
 
             // The vertex count is a hint for OpenGL (glDrawRangeElements), where it must cover the indices; the other drivers
             // do not use it. The client passed the vertices of the run.
@@ -359,7 +352,6 @@ namespace ClassicUO.Graphics.Fna
                 _indicesKnown = true;
             }
 
-            CheckHeldState(true);
             _device.DrawInstanced(count);
         }
 
@@ -388,13 +380,6 @@ namespace ClassicUO.Graphics.Fna
                 GfxCounters.Applies++;
             }
         }
-
-        // no bodies, and so no calls, in a build without devtools
-        partial void CheckHeldState(bool instanced);
-        partial void NoteSlot(int slot);
-        partial void NoteViewport();
-        partial void NoteRegion();
-        partial void ForgetNotes();
 
         // ---- the rest ----
 
@@ -426,7 +411,6 @@ namespace ClassicUO.Graphics.Fna
         {
             _applied = None;
             _slot0Lost = true;
-            ForgetNotes();
             _vertices = _indices = _instances = null;
             _indicesKnown = false;
         }

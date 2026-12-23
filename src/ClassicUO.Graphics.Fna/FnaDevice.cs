@@ -5,6 +5,7 @@ using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
+using SDL3;
 
 namespace ClassicUO.Graphics.Fna
 {
@@ -15,12 +16,15 @@ namespace ClassicUO.Graphics.Fna
         private readonly EffectTechnique[] _techniques;
         private readonly EffectParameter _matrixTransform, _worldMatrix, _viewport, _brightlight, _radius, _geoCam, _landCameraQ;
         private readonly RenderTargetBinding[] _targets = new RenderTargetBinding[4];
+        private readonly IntPtr _sdlGpu; // zero on the other drivers
         private EffectPass _pass;
 
         public FnaDevice(GraphicsDevice device, byte[] effect)
         {
             _device = device;
-            ReadsBackBufferFromBottom = FnaHostDevice.Driver(device, out _) == FnaHost.OpenGlDriver;
+            int driver = FnaHostDevice.Driver(device, out IntPtr sdlGpu);
+            _sdlGpu = driver == FnaHost.SdlGpuDriver ? sdlGpu : IntPtr.Zero;
+            ReadsBackBufferFromBottom = driver == FnaHost.OpenGlDriver;
             _effect = new Effect(device, effect);
             _techniques = new EffectTechnique[(int)GfxProgram.LandSurface + 1];
             _techniques[(int)GfxProgram.Hue] = _effect.Techniques["HueTechnique"];
@@ -42,7 +46,6 @@ namespace ClassicUO.Graphics.Fna
 
         private void OnDeviceReset(object sender, EventArgs args) => Reset?.Invoke();
 
-        public bool BackBufferPreserves => _device.PresentationParameters.RenderTargetUsage != RenderTargetUsage.DiscardContents;
         public SurfaceFormat BackBufferFormat => _device.PresentationParameters.BackBufferFormat;
         public int BackBufferSampleCount => _device.PresentationParameters.MultiSampleCount;
         public Rectangle BackBufferBounds => _device.PresentationParameters.Bounds;
@@ -65,6 +68,12 @@ namespace ClassicUO.Graphics.Fna
         }
 
         public Viewport Viewport => _device.Viewport;
+
+        // FNA3D's D3D11 (Windows 8 and up) and OpenGL drivers have both 16-bit formats; on SDL_GPU they are optional (Metal on
+        // Intel Macs lacks Bgra5551)
+        public bool SupportsTexture(SurfaceFormat format) => _sdlGpu == IntPtr.Zero || SDL.SDL_GPUTextureSupportsFormat(_sdlGpu,
+            format == SurfaceFormat.Bgr565 ? SDL.SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_B5G6R5_UNORM : SDL.SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_B5G5R5A1_UNORM,
+            SDL.SDL_GPUTextureType.SDL_GPU_TEXTURETYPE_2D, SDL.SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_SAMPLER);
 
         public Texture2D CreateTexture(int width, int height, SurfaceFormat format) => new Texture2D(_device, width, height, false, format);
 
@@ -175,25 +184,6 @@ namespace ClassicUO.Graphics.Fna
                 (delegate* unmanaged[Cdecl]<IntPtr, int, int, int, int, IntPtr, int, void>)NativeLibrary.GetExport(
                     NativeLibrary.Load("FNA3D", typeof(GraphicsDevice).Assembly, null), "FNA3D_ReadBackbuffer");
         }
-
-#if CUO_DEVTOOLS
-        public BlendState HeldBlend => _device.BlendState;
-        public DepthStencilState HeldDepthStencil => _device.DepthStencilState;
-        public RasterizerState HeldRasterizer => _device.RasterizerState;
-        public Rectangle HeldScissor => _device.ScissorRectangle;
-        public Texture HeldTexture(int slot) => _device.Textures[slot];
-        public SamplerState HeldSampler(int slot) => _device.SamplerStates[slot];
-        public IndexBuffer HeldIndices => _device.Indices;
-        public int HeldStreams => StreamCount(_device);
-        public VertexBufferBinding HeldStream(int stream) => Streams(_device)[stream];
-
-        // GetVertexBuffers makes an array per call
-        [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "vertexBufferCount")]
-        private static extern ref int StreamCount(GraphicsDevice device);
-
-        [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "vertexBufferBindings")]
-        private static extern ref VertexBufferBinding[] Streams(GraphicsDevice device);
-#endif
 
         public void Dispose()
         {

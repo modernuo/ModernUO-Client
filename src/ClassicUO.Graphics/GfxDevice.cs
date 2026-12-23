@@ -20,8 +20,8 @@ namespace ClassicUO.Graphics
     /// <para>The origin of targets and textures is the top left corner, with y down: for the viewport, the clip, the rows of
     /// <see cref="Update"/> and those of <see cref="ReadPixels"/>. <see cref="GfxUniforms.MatrixTransform"/> makes clip space
     /// with y up and z from 0 (near) to 1 (as Direct3D). A backend whose API differs converts.</para>
-    /// <para>The contents of the back buffer do not survive Present: the first pass on it in a frame clears or discards. The
-    /// device is not told of Present and cannot check this.</para>
+    /// <para>The contents of the back buffer do not survive Present: the pass that begins on it clears or discards. The
+    /// device is not told of Present: that a frame begins with a pass is not checked.</para>
     /// </remarks>
     public abstract class GfxDevice : IDisposable
     {
@@ -47,7 +47,7 @@ namespace ClassicUO.Graphics
         public bool SupportsInstancing { get; }
 
         /// <summary>The largest width and height of a texture or a target. A smaller one can still fail for lack of memory.</summary>
-        public abstract int MaxTextureSize { get; }
+        protected abstract int MaxTextureSize { get; }
 
         /// <summary>Whether a texture, or a target, can have this format. Rgba8 always can.</summary>
         public abstract bool Supports(GfxFormat format, bool target);
@@ -184,8 +184,8 @@ namespace ClassicUO.Graphics
         /// Makes <paramref name="target"/> (null: the back buffer) current, with the viewport on all of it and no clip, also
         /// when it already was. Pipeline, uniforms and textures stay set.
         /// </summary>
-        /// <exception cref="InvalidOperationException"><see cref="GfxLoad.Keep"/> on a target that does not preserve its
-        /// contents, also when it is current.</exception>
+        /// <exception cref="InvalidOperationException"><see cref="GfxLoad.Keep"/> on the back buffer or on a target that does
+        /// not preserve its contents, also when it is current.</exception>
         /// <exception cref="ObjectDisposedException">The target is disposed.</exception>
         public void BeginPass(GfxTarget target, GfxLoad colour, GfxLoad depthStencil, in GfxClear clear)
         {
@@ -197,7 +197,7 @@ namespace ClassicUO.Graphics
             bool current = IsCurrent(target);
 
             if ((colour == GfxLoad.Keep || depthStencil == GfxLoad.Keep && target?.DepthBuffer != GfxDepthBuffer.None) &&
-                !(target?.Preserves ?? BackBufferPreserves))
+                target is not { Preserves: true })
             {
                 throw new InvalidOperationException("The target does not preserve its contents: they cannot be kept");
             }
@@ -216,8 +216,6 @@ namespace ClassicUO.Graphics
                 }
             }
         }
-
-        protected abstract bool BackBufferPreserves { get; }
 
         /// <summary>Clears these parts of the whole current target: the viewport, the clip and the write masks do not limit it.
         /// Parts the target does not have are ignored.</summary>
@@ -424,8 +422,8 @@ namespace ClassicUO.Graphics
 
         /// <summary>
         /// Something else used the device: nothing set before counts as set any more, so everything a draw needs must be set
-        /// again. To be called by the code that comes back to this interface after code that does not use it (or after the
-        /// device was reset), before its first call here.
+        /// again. To be called by the code that comes back to this interface after code that used the native device without it
+        /// (the GPU renderer), before its first call here. After a reset of the device the backend calls it itself.
         /// </summary>
         public void ForgetState()
         {

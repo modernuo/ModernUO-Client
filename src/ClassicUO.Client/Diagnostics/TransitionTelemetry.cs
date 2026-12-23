@@ -156,8 +156,7 @@ internal static class TransitionTelemetry
         void Save(ClassicUO.Graphics.GfxTarget target, string kind)
         {
             if (target == null || target.IsDisposed) return;
-            using var stream = new FileStream(Path.Combine(CaptureDirectory, $"{id:D6}-{kind}.png"), FileMode.CreateNew);
-            ClassicUO.Graphics.Fna.FnaImage.SaveTarget(Client.Game.Gfx, stream, target);
+            ClassicUO.Graphics.Fna.FnaImage.SaveTarget(Client.Game.Gfx, Path.Combine(CaptureDirectory, $"{id:D6}-{kind}.png"), target, FileMode.CreateNew);
         }
     }
     internal static void Presented(GameController game, RenderTargets targets)

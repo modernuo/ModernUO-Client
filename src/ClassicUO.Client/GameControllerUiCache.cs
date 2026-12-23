@@ -291,15 +291,8 @@ namespace ClassicUO
                 System.IO.Directory.CreateDirectory(_uiCacheCheckDir);
                 string name = System.IO.Path.Combine(_uiCacheCheckDir, $"uicheck_{Environment.ProcessId}_{_uiCheckFrame}_{reference}");
 
-                using (var f = System.IO.File.Create(name + "_target.png"))
-                {
-                    FnaImage.SaveTarget(Gfx, f, uiTarget);
-                }
-
-                using (var f = System.IO.File.Create(name + "_reference.png"))
-                {
-                    FnaImage.SaveTarget(Gfx, f, referenceTarget);
-                }
+                FnaImage.SaveTarget(Gfx, name + "_target.png", uiTarget);
+                FnaImage.SaveTarget(Gfx, name + "_reference.png", referenceTarget);
 
                 Log.Info($"[ui-cache-check] {reference} mismatch, {diffs} px, {state}: saved {name}_*.png");
             }

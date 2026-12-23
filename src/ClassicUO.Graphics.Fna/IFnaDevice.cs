@@ -28,7 +28,6 @@ namespace ClassicUO.Graphics.Fna
         /// <summary>The device was reset (GraphicsDevice.DeviceReset).</summary>
         event Action Reset;
 
-        bool BackBufferPreserves { get; }
         SurfaceFormat BackBufferFormat { get; }
         int BackBufferSampleCount { get; }
         Rectangle BackBufferBounds { get; }
@@ -37,6 +36,7 @@ namespace ClassicUO.Graphics.Fna
         RenderTarget2D Target { get; }
         Viewport Viewport { get; }
 
+        bool SupportsTexture(SurfaceFormat format);
         Texture2D CreateTexture(int width, int height, SurfaceFormat format);
 
         /// <summary>Why the last <see cref="CreateTarget"/> gave null.</summary>
@@ -75,18 +75,5 @@ namespace ClassicUO.Graphics.Fna
         /// top one, as on the other drivers.</summary>
         bool ReadsBackBufferFromBottom { get; }
         void ReadBackBuffer(in Rectangle rect, IntPtr into, int bytes);
-
-#if CUO_DEVTOOLS
-        // what FNA holds, for the check before a draw (FnaStateCheck.cs)
-        BlendState HeldBlend { get; }
-        DepthStencilState HeldDepthStencil { get; }
-        RasterizerState HeldRasterizer { get; }
-        Rectangle HeldScissor { get; }
-        Texture HeldTexture(int slot);
-        SamplerState HeldSampler(int slot);
-        IndexBuffer HeldIndices { get; }
-        int HeldStreams { get; }
-        VertexBufferBinding HeldStream(int stream);
-#endif
     }
 }

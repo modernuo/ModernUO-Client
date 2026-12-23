@@ -93,16 +93,13 @@ namespace ClassicUO.UnitTests.Graphics
         }
 
         [Fact]
-        public void Back_Buffer_Follows_Its_Own_Usage()
+        public void The_Back_Buffer_Is_Never_Kept()
         {
             GfxTarget target = Target(true);
             Pass(target, GfxLoad.Clear, GfxLoad.Clear);
             Assert.Throws<InvalidOperationException>(() => Pass(null, GfxLoad.Keep, GfxLoad.Keep));
             Assert.Equal(new[] { "raster open", "target back", "[viewport, scissor]", "[clear all]" }, Pass(null, GfxLoad.Discard, GfxLoad.Discard));
-
-            Pass(target, GfxLoad.Clear, GfxLoad.Clear);
-            _fna.BackBufferPreserves = true;
-            Assert.Equal(new[] { "raster open", "target back", "[viewport, scissor]" }, Pass(null, GfxLoad.Keep, GfxLoad.Keep));
+            Assert.Throws<InvalidOperationException>(() => Pass(null, GfxLoad.Discard, GfxLoad.Keep)); // also the current one
         }
 
         // the viewport, the clip and the write masks are left as they are: FNA3D's clear does not look at them

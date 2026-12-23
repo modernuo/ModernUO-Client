@@ -26,7 +26,6 @@ namespace ClassicUO.UnitTests.Graphics
         /// </summary>
         public readonly List<string> Seen = new();
         public bool RecordSeen;
-        public bool PreserveBackBuffer;
         public int MaxSize = 16384;
         public readonly HashSet<GfxFormat> NoTextures = new(), NoTargets = new() { GfxFormat.Bgr565, GfxFormat.Bgra5551 };
 
@@ -118,14 +117,13 @@ namespace ClassicUO.UnitTests.Graphics
 
         private static string C(in GfxClear c) => string.Create(CultureInfo.InvariantCulture, $"{c.Colour.X},{c.Colour.Y},{c.Colour.Z},{c.Colour.W}/{c.Depth}/{c.Stencil}");
 
-        public override int MaxTextureSize => MaxSize;
+        protected override int MaxTextureSize => MaxSize;
 
         public override bool Supports(GfxFormat format, bool target) =>
             target ? !NoTargets.Contains(format) : format != GfxFormat.BackBuffer && !NoTextures.Contains(format);
 
         protected override Rectangle BackBufferBounds => BackBuffer;
         protected override GfxFormat BackBufferFormat => GfxFormat.Rgba8;
-        protected override bool BackBufferPreserves => PreserveBackBuffer;
         protected override bool IsCurrent(GfxTarget target) => target == Target;
 
         public override Rectangle TargetBounds => Target == null ? BackBuffer : new Rectangle(0, 0, Target.Width, Target.Height);

@@ -267,77 +267,14 @@ namespace ClassicUO.UnitTests.Graphics
             Draw();
         }
 
-        // ---- the check of FNA's state (FnaStateCheck.cs) ----
-
-#if CUO_DEVTOOLS
-        [Theory]
-        [InlineData("target")]
-        [InlineData("viewport")]
-        [InlineData("scissor rectangle")]
-        [InlineData("blend")]
-        [InlineData("depth-stencil")]
-        [InlineData("rasterizer")]
-        [InlineData("scissor test")]
-        [InlineData("texture 1")]
-        [InlineData("sampler 0")]
-        [InlineData("sampler 2")]
-        [InlineData("index buffer")]
-        [InlineData("vertex buffer")]
-        [InlineData("number of vertex buffers")]
-        [InlineData("instance buffer")]
-        public void State_Changed_From_Outside_Without_A_Forget_Throws_With_Its_Name(string what)
-        {
-            bool instanced = what == "instance buffer";
-            VertexBuffer other = _fna.CreateVertexBuffer(FnaStates.QuadVertex, 4, false);
-            SetAll(instanced ? GfxProgram.HueInstanced : GfxProgram.Hue);
-            void DrawIt()
-            {
-                if (instanced) _device.DrawInstanced(_instances, 0, 1); else Draw();
-            }
-            if (what == "scissor rectangle") _device.SetScissor(GfxClip.Rect, new Rectangle(1, 2, 3, 4));
-            DrawIt();
-
-            switch (what)
-            {
-                case "target": _fna.SetTarget(_fna.CreateTarget(8, 8, SurfaceFormat.Color, DepthFormat.None, 0, RenderTargetUsage.PreserveContents)); break;
-                case "viewport": _fna.ChangeOutside(new Rectangle(0, 0, 5, 5), _fna.Scissor); break;
-                case "scissor rectangle": _fna.ChangeOutside(_device.Viewport, new Rectangle(1, 2, 3, 5)); break;
-                case "blend": _fna.SetBlend(BlendState.Additive); break;
-                case "depth-stencil": _fna.SetDepthStencil(DepthStencilState.None); break;
-                case "rasterizer": _fna.SetRasterizer(FnaStates.NewRasterizer()); break;
-                case "scissor test": _fna.Rasterizer.ScissorTestEnable = true; break; // the old batcher's EnableScissorTest
-                case "texture 1": _fna.SetTexture(1, ((IFnaTexture)_b).Native); break;
-                case "sampler 0": _fna.SetSampler(0, SamplerState.LinearWrap); break;
-                case "sampler 2": _fna.SetSampler(2, SamplerState.LinearWrap); break;
-                case "index buffer": _fna.SetIndices(FakeFnaDevice.Fake<IndexBuffer>()); break;
-                case "vertex buffer": _fna.SetVertices(other); break;
-                case "number of vertex buffers": _fna.SetVertices(new VertexBufferBinding[2]); break;
-                case "instance buffer": _fna.SetVertices(new[] { _fna.Streams[0], new VertexBufferBinding(other, 0, 1) }); break;
-            }
-
-            var error = Assert.Throws<InvalidOperationException>(DrawIt);
-            Assert.Contains($"FNA's {what}", error.Message);
-
-            _device.ForgetState();
-            SetAll(instanced ? GfxProgram.HueInstanced : GfxProgram.Hue);
-            DrawIt();
-        }
-#endif
-
+        // The renderer's checkers read what the next draw would use
         [Fact]
-        public void The_State_Check_Is_Only_In_Builds_With_Devtools()
+        public void The_Held_State_Is_Only_In_Builds_With_Devtools()
         {
             const BindingFlags All = BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
-            string[] names = typeof(FnaGfxDevice).GetMethods(All).Concat(typeof(IFnaDevice).GetMethods(All)).Concat(typeof(FnaDevice).GetMethods(All))
-                .Select(m => m.Name).Where(n => n.Contains("Held"))
-                .Concat(typeof(GfxDevice).GetMembers(All).Select(m => m.Name).Where(n => n.Contains("Held")))
-                .Concat(typeof(FnaGfxDevice).GetFields(All).Select(m => m.Name).Where(n => n.Contains("noted") || n is "_sentSlots" or "_clipped"))
-                .ToArray();
+            string[] names = typeof(GfxDevice).GetMembers(All).Select(m => m.Name).Where(n => n.Contains("Held")).ToArray();
 #if CUO_DEVTOOLS
-            Assert.Contains("_sentSlots", names);
-            Assert.Contains("_notedTarget", names);
             Assert.Contains("get_HeldProgram", names);
-            Assert.Contains("get_HeldBlend", names);
 #else
             Assert.Empty(names);
 #endif
@@ -434,6 +371,17 @@ namespace ClassicUO.UnitTests.Graphics
             _device.ReadPixels(null, new Rectangle(0, 0, 100, 60), new byte[24000]);
             _device.ReadPixels(target, new Rectangle(1, 1, 2, 2), new byte[16]); // FNA draws targets upside down there, so they are right
             Assert.Equal(new[] { "read back 3,35,10,20 800", "read back 0,0,1,1 4", "read back 0,0,100,60 24000", "read 1,1,2,2 16" }, _fna.Take());
+        }
+
+        // optional on SDL_GPU: the world map asks before it chooses its format
+        [Fact]
+        public void The_16_Bit_Formats_Are_Asked_Of_The_Driver()
+        {
+            Assert.True(_device.Supports(GfxFormat.Bgra5551, false) && _device.Supports(GfxFormat.Bgr565, false));
+            _fna.NoTextures.Add(SurfaceFormat.Bgra5551);
+            Assert.False(_device.Supports(GfxFormat.Bgra5551, false));
+            Assert.True(_device.Supports(GfxFormat.Bgr565, false) && _device.Supports(GfxFormat.Rgba8, false));
+            Assert.Throws<ArgumentException>(() => _device.CreateTexture(4, 4, GfxFormat.Bgra5551));
         }
 
         // a 4K screenshot is 33 MB: not twice

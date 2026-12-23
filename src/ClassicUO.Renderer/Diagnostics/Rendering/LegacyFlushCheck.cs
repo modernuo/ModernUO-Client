@@ -1,8 +1,8 @@
 #if CUO_DEVTOOLS
 // Checks legacy_flush_lazy and legacy_small_flush (Batcher2D.LazyPass.cs) and the batcher's own "changed" flags
 // (Batcher2D.Device.cs): before every draw the device must have been given the program the draw needs (the selected one for
-// quad, mesh and direct draws, HueInstanced for instance draws) and the uniforms the batcher holds now. That the device's state
-// is also what FNA holds is checked by FnaStateCheck.cs; the draws name their buffers themselves. The summary prints the switch
+// quad, mesh and direct draws, HueInstanced for instance draws) and the uniforms the batcher holds now. Only the device
+// can change the native state behind that (FnaTypesTests); the draws name their buffers themselves. The summary prints the switch
 // states. A small flush must draw with Hue (the pixel shader of HueInstanced). CUO_LEGACY_FLUSH_CHECK=1.
 // Lifetime: TEMPORARY; delete with the legacy_flush_lazy and legacy_small_flush switches once they have been default on for a while.
 using System;

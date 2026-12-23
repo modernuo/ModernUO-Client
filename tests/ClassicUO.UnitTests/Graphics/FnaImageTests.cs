@@ -181,6 +181,22 @@ namespace ClassicUO.UnitTests.Graphics
         }
 
         [Fna3dFact]
+        public void SaveTarget_Makes_No_File_When_The_Target_Cannot_Be_Read()
+        {
+            string path = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
+            var device = new RecordingGfxDevice { BackBufferSampleCount = 4 };
+            GfxTarget target = device.CreateTarget(4, 4, GfxFormat.BackBuffer, GfxDepthBuffer.None, true);
+            device.BeginPass(target, GfxLoad.Clear, GfxLoad.Clear, default);
+            Assert.Throws<InvalidOperationException>(() => FnaImage.SaveTarget(device, path, target)); // not resolved yet
+            Assert.False(File.Exists(path));
+
+            device.BeginPass(null, GfxLoad.Clear, GfxLoad.Clear, default);
+            target.Dispose();
+            Assert.Throws<ObjectDisposedException>(() => FnaImage.SaveTarget(device, path, target));
+            Assert.False(File.Exists(path));
+        }
+
+        [Fact]
         public void SavePng_Throws_What_The_Stream_Threw()
         {
             var closed = new MemoryStream();

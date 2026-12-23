@@ -24,7 +24,6 @@ namespace ClassicUO.UnitTests.Graphics
 
         public event Action Reset;
 
-        public bool BackBufferPreserves { get; set; }
         public SurfaceFormat BackBufferFormat { get; set; } = SurfaceFormat.Color;
         public int BackBufferSampleCount { get; set; }
         public Rectangle BackBufferBounds { get; set; } = new(0, 0, 800, 600);
@@ -41,28 +40,9 @@ namespace ClassicUO.UnitTests.Graphics
         public IndexBuffer Indices;
         public VertexBufferBinding[] Streams = Array.Empty<VertexBufferBinding>();
 
-#if CUO_DEVTOOLS
-        BlendState IFnaDevice.HeldBlend => Blend;
-        DepthStencilState IFnaDevice.HeldDepthStencil => DepthStencil;
-        RasterizerState IFnaDevice.HeldRasterizer => Rasterizer;
-        Rectangle IFnaDevice.HeldScissor => Scissor;
-        Texture IFnaDevice.HeldTexture(int slot) => Textures[slot] is { IsDisposed: true } ? null : Textures[slot]; // FNA unbinds it
-        SamplerState IFnaDevice.HeldSampler(int slot) => Samplers[slot];
-        IndexBuffer IFnaDevice.HeldIndices => Indices;
-        int IFnaDevice.HeldStreams => Streams.Length;
-        VertexBufferBinding IFnaDevice.HeldStream(int stream) => Streams[stream];
-#endif
-
         /// <summary>The next targets cannot be made.</summary>
         public bool FailTargets;
         public string AllocationError => FailTargets ? "no memory" : null;
-
-        /// <summary>FNA used next to the backend, without a call written down.</summary>
-        public void ChangeOutside(Rectangle? viewport = null, Rectangle? scissor = null)
-        {
-            if (viewport is { } v) Viewport = new Viewport(v);
-            if (scissor is { } s) Scissor = s;
-        }
 
         private readonly VertexBufferBinding[] _one = new VertexBufferBinding[1];
 
@@ -103,6 +83,9 @@ namespace ClassicUO.UnitTests.Graphics
         }
 
         private static string R(in Rectangle r) => $"{r.X},{r.Y},{r.Width},{r.Height}";
+
+        public readonly HashSet<SurfaceFormat> NoTextures = new();
+        public bool SupportsTexture(SurfaceFormat format) => !NoTextures.Contains(format);
 
         public Texture2D CreateTexture(int width, int height, SurfaceFormat format)
         {
@@ -167,7 +150,7 @@ namespace ClassicUO.UnitTests.Graphics
             Scissor = bounds;
             Add("[viewport, scissor]");
 
-            if (!(target == null ? BackBufferPreserves : target.RenderTargetUsage != RenderTargetUsage.DiscardContents))
+            if (target == null || target.RenderTargetUsage == RenderTargetUsage.DiscardContents)
             {
                 Add("[clear all]");
             }
