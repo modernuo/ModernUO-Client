@@ -24,8 +24,23 @@ namespace ClassicUO.Ecs.Own
     /// <para>
     /// Validity of refs and rows: until the next structural change, which is a create, a delete, or a component or tag added
     /// or removed. Any of them may grow an array or move a block. A ref kept over a growth points into the old array: it
-    /// reads the old values and its writes are lost, without an error. An overwriting <see cref="Set{T}"/> is not a
-    /// structural change. Arrays never shrink.
+    /// reads the old values and its writes are lost, without an error. A delete or a removal moves the last block or sparse
+    /// entry into the hole, so a ref kept over it may point at another record's component: a write there changes that record.
+    /// An overwriting <see cref="Set{T}"/> is not a structural change. Arrays never shrink.
+    /// </para>
+    /// <para>
+    /// Not detected (the first two are found by the CuoRecordStress build, RecordStore.Stress.cs):
+    /// <list type="bullet">
+    /// <item>a ref or an <see cref="EcsRow"/> kept over a structural change: also, a row kept over the delete of its record
+    /// reads the next record that gets the id;</item>
+    /// <item>a <see cref="RecordSet"/> kept while its children change: a wrong record or a null one;</item>
+    /// <item><see cref="EquippedOn"/>.Parent or <see cref="ContainedIn"/>.Parent written through a ref: the parent index no
+    /// longer matches;</item>
+    /// <item>use from another thread.</item>
+    /// </list>
+    /// </para>
+    /// <para>
+    /// The members are internal: the client uses <see cref="Records"/> and <see cref="RecordQueries"/>.
     /// </para>
     /// <para>
     /// Ids: the most recently freed id is used first, else the next new one, so equal histories give equal ids. Id 0 is
@@ -72,7 +87,7 @@ namespace ClassicUO.Ecs.Own
         private int[] _dirty, _dirtyAt;
         private int _dirtyCount;
 
-        public RecordStore() : this(FIRST_SLOTS, FIRST_BLOCKS) { }
+        internal RecordStore() : this(FIRST_SLOTS, FIRST_BLOCKS) { }
 
         /// <summary>Tests: other first capacities (slots: 2 at least, as id 0 is never a record; blocks: 1 at least), so
         /// that few records make the arrays grow.</summary>
@@ -99,14 +114,14 @@ namespace ClassicUO.Ecs.Own
         partial void StressStructuralChange();
 
         /// <summary>The living records.</summary>
-        public int Count { get; private set; }
+        internal int Count { get; private set; }
 
         // ---- reads
 
         /// <summary>The component by ref; <see cref="NullReferenceException"/> when the record has none, is deleted or
         /// null.</summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static ref T Get<T>(Record record) where T : struct, IStoredData
+        internal static ref T Get<T>(Record record) where T : struct, IStoredData
         {
             // a null handle has no store: the runtime's own NullReferenceException
             RecordStore store = record.Store;
@@ -122,7 +137,7 @@ namespace ClassicUO.Ecs.Own
 
         /// <summary>A copy of the component; false and default when the record has none.</summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static bool TryGet<T>(Record record, out T value) where T : struct, IStoredData
+        internal static bool TryGet<T>(Record record, out T value) where T : struct, IStoredData
         {
             ref Slot slot = ref Live(record);
 
@@ -139,14 +154,14 @@ namespace ClassicUO.Ecs.Own
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static bool Has<T>(Record record) where T : struct, IStoredData => (Live(record).Bits & T.Bit) != 0;
+        internal static bool Has<T>(Record record) where T : struct, IStoredData => (Live(record).Bits & T.Bit) != 0;
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static bool Tagged<T>(Record record) where T : struct, IStoredTag => (Live(record).Bits & T.Bit) != 0;
+        internal static bool Tagged<T>(Record record) where T : struct, IStoredTag => (Live(record).Bits & T.Bit) != 0;
 
         /// <summary>One lookup for several reads. A deleted record gives a null row; the null handle throws.</summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static EcsRow Row(Record record)
+        internal static EcsRow Row(Record record)
         {
             ref Slot slot = ref record.Store._slots[record.Slot];
 
@@ -155,10 +170,10 @@ namespace ClassicUO.Ecs.Own
 
         /// <summary>The handle is null or its record was deleted. Never throws.</summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static bool IsNull(Record record) => record.Store == null || record.Store._slots[record.Slot].Generation != record.Generation;
+        internal static bool IsNull(Record record) => record.Store == null || record.Store._slots[record.Slot].Generation != record.Generation;
 
         /// <summary>The living record under an id; the null handle for any other id.</summary>
-        public Record ById(int id)
+        internal Record ById(int id)
         {
             if ((uint)id < (uint)_slots.Length)
             {
@@ -175,7 +190,7 @@ namespace ClassicUO.Ecs.Own
 
         /// <summary>Fetches the record's slot ahead of a read. Takes any handle.</summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static void PrefetchSlot(Record record)
+        internal static void PrefetchSlot(Record record)
         {
             if (record.Store != null)
             {
@@ -185,7 +200,7 @@ namespace ClassicUO.Ecs.Own
 
         /// <summary>Fetches a component kept outside the slot ahead of a read. Takes any handle; reads the slot.</summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static void PrefetchData<T>(Record record) where T : struct, IStoredData
+        internal static void PrefetchData<T>(Record record) where T : struct, IStoredData
         {
             // those in the slot came with it
             if ((T.Bit & (Bit.SPRITE | Bit.ItemData | Bit.ItemDrawRow)) == 0 && record.Store != null)
@@ -237,7 +252,7 @@ namespace ClassicUO.Ecs.Own
         // ---- writes
 
         /// <summary>Adds the component or overwrites it (which is not a structural change).</summary>
-        public static void Set<T>(Record record, in T value) where T : struct, IStoredData
+        internal static void Set<T>(Record record, in T value) where T : struct, IStoredData
         {
             ref Slot slot = ref Live(record);
             RecordStore store = record.Store;
@@ -291,7 +306,7 @@ namespace ClassicUO.Ecs.Own
         }
 
         /// <summary>Removes the component; nothing happens when the record has none.</summary>
-        public static void Remove<T>(Record record) where T : struct, IStoredData
+        internal static void Remove<T>(Record record) where T : struct, IStoredData
         {
             ref Slot slot = ref Live(record);
 
@@ -322,7 +337,7 @@ namespace ClassicUO.Ecs.Own
         }
 
         /// <summary>Adds the tag; nothing happens when the record has it.</summary>
-        public static void Tag<T>(Record record) where T : struct, IStoredTag
+        internal static void Tag<T>(Record record) where T : struct, IStoredTag
         {
             ref Slot slot = ref Live(record);
 
@@ -335,7 +350,7 @@ namespace ClassicUO.Ecs.Own
         }
 
         /// <summary>Removes the tag; nothing happens when the record does not have it.</summary>
-        public static void Untag<T>(Record record) where T : struct, IStoredTag
+        internal static void Untag<T>(Record record) where T : struct, IStoredTag
         {
             ref Slot slot = ref Live(record);
 
@@ -430,7 +445,7 @@ namespace ClassicUO.Ecs.Own
         // ---- creation and deletion
 
         /// <summary>A record without components.</summary>
-        public Record Create()
+        internal Record Create()
         {
             Record record = NewRecord();
             StressStructuralChange();
@@ -474,7 +489,7 @@ namespace ClassicUO.Ecs.Own
         }
 
         /// <summary>A record with one component.</summary>
-        public Record Create<T>(in T value) where T : struct, IStoredData
+        internal Record Create<T>(in T value) where T : struct, IStoredData
         {
             Record record = NewRecord();
             Set(record, in value);
@@ -483,7 +498,7 @@ namespace ClassicUO.Ecs.Own
         }
 
         /// <summary>An item's record, tagged <see cref="ItemTag"/>, with a draw row.</summary>
-        public Record CreateItem(in Serial serial, in Graphic graphic, in Hue hue, in Position position, in Facing facing, in Flags flags, in ItemData data)
+        internal Record CreateItem(in Serial serial, in Graphic graphic, in Hue hue, in Position position, in Facing facing, in Flags flags, in ItemData data)
         {
             Record record = NewRecord();
             ref Slot slot = ref _slots[record.Slot];
@@ -498,7 +513,7 @@ namespace ClassicUO.Ecs.Own
 
         /// <summary>A mobile's record, tagged <see cref="MobileTag"/>, <see cref="EquipmentDirty"/> and, for the player,
         /// <see cref="PlayerTag"/>. The caller adds the timer, the steps and the clock.</summary>
-        public Record CreateMobile
+        internal Record CreateMobile
         (
             in Serial serial, in Graphic graphic, in Hue hue, in Position position, in Facing facing, in Flags flags,
             in AnimationState animation, in MobileRenderState render, in EquipmentSlots equipment, in MobileInputs inputs, bool isPlayer
@@ -534,7 +549,7 @@ namespace ClassicUO.Ecs.Own
 
         /// <summary>Deletes the record: every handle to it reads as null from now on. Its children keep their parent
         /// serial.</summary>
-        public static void Delete(Record record)
+        internal static void Delete(Record record)
         {
             ref Slot slot = ref Live(record);
             RecordStore store = record.Store;
@@ -619,7 +634,7 @@ namespace ClassicUO.Ecs.Own
 
         /// <summary>Deletes every record; the arrays stay. Every old handle reads as null. New records get their ids from 1
         /// up.</summary>
-        public void Clear()
+        internal void Clear()
         {
             CheckNoLoop();
             Array.Clear(_ground);
@@ -722,18 +737,18 @@ namespace ClassicUO.Ecs.Own
 
         /// <summary>The records whose <see cref="EquippedOn"/> names the serial. In the index's order: a new child is the
         /// last; for a removal see <see cref="ParentIndex{T}.Remove"/>.</summary>
-        public RecordSet WornBy(uint parent) => Worn.Children(this, parent);
+        internal RecordSet WornBy(uint parent) => Worn.Children(this, parent);
 
         /// <summary><see cref="WornBy"/> for <see cref="ContainedIn"/>.</summary>
-        public RecordSet ContainedBy(uint parent) => Contained.Children(this, parent);
+        internal RecordSet ContainedBy(uint parent) => Contained.Children(this, parent);
 
         // ---- inspection
 
-        public static int ComponentCount(Record record) => System.Numerics.BitOperations.PopCount(Live(record).Bits & ~Bit.TAGS);
+        internal static int ComponentCount(Record record) => System.Numerics.BitOperations.PopCount(Live(record).Bits & ~Bit.TAGS);
 
-        public static int TagCount(Record record) => System.Numerics.BitOperations.PopCount(Live(record).Bits & Bit.TAGS);
+        internal static int TagCount(Record record) => System.Numerics.BitOperations.PopCount(Live(record).Bits & Bit.TAGS);
 
-        public static string TagsText(Record record)
+        internal static string TagsText(Record record)
         {
             ulong bits = Live(record).Bits;
             var text = new StringBuilder("Tags: [");

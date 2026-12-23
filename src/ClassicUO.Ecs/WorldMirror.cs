@@ -94,7 +94,7 @@ namespace ClassicUO.Ecs
 
         public bool TryGetEntity(uint serial, out Record entity) => _bySerial.TryGetValue(serial, out entity);
 
-        // T9 (World.Get and its kin): the client object each record stands for, by entity id (ClassicUO.Ecs does not know the
+        // T9 (World.Get and its kin): the client object each record stands for, by record id (ClassicUO.Ecs does not know the
         // client's types). Not a component: the slots hold no references, and few reads need it.
         private object[] _handles;
 
@@ -191,7 +191,7 @@ namespace ClassicUO.Ecs
                 );
 
                 // T9 S8c: the animation timer, the walk queue and the clock are the record's from its creation (their only
-                // copy; CreateEntity takes 10 components at most)
+                // copy)
                 Records.Set(e, AnimationTimer.MobileDefault, new Steps(), new MobileClock());
                 LastMobileCreated = true;
 
@@ -325,7 +325,7 @@ namespace ClassicUO.Ecs
 
             // an existing record (T1 part 9): attached (the operation's PushToBack) takes the next stamp; a new parent without
             // a push detaches (ClassicUO links an item only when its parent exists: an orphan stays out of the list);
-            // otherwise it keeps its place. After SetParent: its component re-adds move the entity, so the ref is taken here
+            // otherwise it keeps its place. After SetParent: a link it adds or removes ends every ref, so the ref is taken here
             // (the record's stamp after the write, for T2 and T3a without reading it back)
             ulong stampNow = created && attach ? _childStamp : 0;
 
@@ -1659,7 +1659,7 @@ namespace ClassicUO.Ecs
                     moved = true;
                 }
 
-                // indexed components must be re-added (not written by ref) so the index follows the new parent
+                // the link must be set (not written by ref) so the parent index follows the new parent
                 if (!Records.TryGetCold(e, out EquippedOn eq) || eq.Parent != container || eq.Layer != layer)
                 {
                     moved |= eq.Parent != container;

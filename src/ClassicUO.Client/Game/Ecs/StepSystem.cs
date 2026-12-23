@@ -171,8 +171,8 @@ namespace ClassicUO.Game
             || (inp.Flags & AnimStateFlags.Flying) != 0;
 
         // the slots the drawn path rebuilds lazily (as MobileAnimationAdvanceSystem.TryRun): a mobile not drawn since its
-        // equipment changed is rebuilt here, before any component ref (removing the tag moves the entity: Run reads the row
-        // again)
+        // equipment changed is rebuilt here, before any component ref (removing the tag is a structural change: Run reads
+        // the row again)
         private void FreshenSlots(World world, Mobile mob, Record e, in EcsRow row)
         {
             if (!row.Has<EquipmentSlots>() || !row.Has<MobileInputs>() || !MobileAnimationSystem.TakeDirty(e, in row))
@@ -254,7 +254,7 @@ namespace ClassicUO.Game
 
         private void Run(World world, Mobile mob, Record e, uint ticks, int frameDelay, out byte dir)
         {
-            // read after FreshenSlots (its tag removal moves the entity)
+            // read after FreshenSlots (its tag removal is a structural change)
             EcsRow row = Records.Row(e);
             ref readonly StepsComponent s = ref row.Get<StepsComponent>();
             dir = (byte)(row.Get<Facing>().Value & 7);
@@ -272,7 +272,7 @@ namespace ClassicUO.Game
                 dir &= 7;
             }
 
-            // the step state before EndServerAnimation, whose commit may move the entity (the ref and the row go stale)
+            // the step state before EndServerAnimation, whose commit may be a structural change (it ends the ref and the row)
             StepInput inp;
             inp.Front = front;
             inp.Count = s.Count;

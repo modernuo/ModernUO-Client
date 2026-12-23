@@ -143,7 +143,7 @@ namespace ClassicUO.UnitTests.Ecs
 
             rows.Add(("worn item Sync, nothing changed", Measure(packets, i => ecs.Sync(s.Worn[i % itemCount]))));
 
-            // unequip to the backpack then re-equip: parent index moves (indexed component re-add)
+            // unequip to the backpack then re-equip: parent index moves (the link is set again)
             rows.Add(("worn item to backpack / back (ContainedIn <-> EquippedOn)", Measure(packets, i =>
             {
                 int idx = (i >> 1) % itemCount;

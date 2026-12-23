@@ -292,7 +292,7 @@ namespace ClassicUO.Game
         // OnRecordRemoving/OnRecordRekeyed match by handle only.
         private static bool Live(ref EffectState s, byte end, byte gone, Record entity) => Live(ref s, end, gone, entity, out _);
 
-        // the motion step reads the position from the row the test fetched (one node lookup per endpoint)
+        // the motion step reads the position from the row the test fetched (one lookup per endpoint)
         private static bool Live(ref EffectState s, byte end, byte gone, Record entity, out EcsRow row)
         {
             row = default;

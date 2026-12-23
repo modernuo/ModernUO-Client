@@ -9,7 +9,7 @@ namespace ClassicUO.UnitTests.Ecs
 {
     // legacy-sprites-fix: Gather's record read from the packed ItemDrawRow gives the input the separate components give (the
     // reference read below, the path the row replaced), for every kind of item and after every kind of record write; the row
-    // follows the record through updates and the multi flag. This is the check that WorldMirror writes the row consistently.
+    // follows the record through updates and the multi flag. The row is a view of the record, so this checks its offsets.
     public class ItemDrawRowTests
     {
         private const uint ITEM0 = 0x4000_0000;

@@ -173,7 +173,7 @@ namespace ClassicUO.Game
         /// <summary>The record part of <see cref="Gather"/>: the mirror record (or the GameObject without one) and the tiledata
         /// row. Split out so that it can be tested without a running client.</summary>
         /// <remarks>
-        /// Per drawn item per frame, so it reads the record once (<c>Records.Row</c>: one node lookup for every component) and
+        /// Per drawn item per frame, so it reads the record once (<c>Records.Row</c>: one lookup for every component) and
         /// skips what the select does not use: the Serial component is the item's serial (TryScalarEntity found the record
         /// under it), and ItemData (Amount, Layer) is read only for coins, corpses and stackable art, the only items whose
         /// sprites depend on it; Amount and Layer stay 0 for the others.

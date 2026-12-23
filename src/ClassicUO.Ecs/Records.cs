@@ -7,8 +7,8 @@ using ClassicUO.Ecs.Own;
 namespace ClassicUO.Ecs
 {
     // The seam for record access: everything outside ClassicUO.Ecs (and WorldMirror) reaches the record store through
-    // Records and RecordQueries, never through a member of the handle or the store (SeamTests). The names Record, RecordStore,
-    // RecordSet and EcsRow are global usings (build/Records.props).
+    // Records and RecordQueries, never through the store's own members, which are internal (SeamTests). The names Record,
+    // RecordStore, RecordSet and EcsRow are global usings (build/Records.props).
 
     /// <summary>A component of a record.</summary>
     public interface IRecordData : IStoredData { }

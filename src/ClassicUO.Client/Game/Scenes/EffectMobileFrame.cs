@@ -113,7 +113,7 @@ internal sealed class EffectMobileFrame
     }
 
     // Preparation and both draw sinks share one update boundary. Read the row afresh because
-    // another mobile's dirty-tag removal may have moved component storage since preparation.
+    // another mobile's dirty-tag removal since preparation is a structural change, which ends every row.
     internal static EcsRow ReadAnimation(Mobile mobile, Record entity)
     {
         var data = Records.Row(entity);

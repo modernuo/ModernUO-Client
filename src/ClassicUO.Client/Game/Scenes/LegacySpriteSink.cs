@@ -118,8 +118,8 @@ namespace ClassicUO.Game.Scenes
             return drawn;
         }
 
-        // how many render-list entries ahead DrawWorldRenderList prefetches an object's own memory, then an item's mirror node,
-        // then its record
+        // how many render-list entries ahead DrawWorldRenderList prefetches an object's own memory, then an item's record
+        // slot (the node stage), then what the record has outside the slot (the row stage)
         private const int OBJECT_AHEAD = 16, NODE_AHEAD = 8, ROW_AHEAD = 4;
 
 #if CUO_DEVTOOLS
@@ -155,12 +155,12 @@ namespace ClassicUO.Game.Scenes
         /// <summary>
         /// legacy-sprites-fix: called by the render-list loop before it draws entry <paramref name="i"/>.
         /// Three prefetch stages, each reading only what the stage before fetched: the object <see cref="OBJECT_AHEAD"/>
-        /// entries ahead (its header and its mirror handle, from the list's reference alone), the mirror node of the item
-        /// <see cref="NODE_AHEAD"/> ahead, and the record components
+        /// entries ahead (its header and its mirror handle, from the list's reference alone), the record slot of the item
+        /// <see cref="NODE_AHEAD"/> ahead, and the record values
         /// <see cref="ItemSpriteInput.ReadRecord(Item, Assets.StaticTiles[], ref ItemSpriteInput, out ushort)"/> reads of the
-        /// item <see cref="ROW_AHEAD"/> ahead. The record is in the ECS's per-component arrays, one cache line each, which the
-        /// item draw otherwise waits on (the large scene's ~25k items per frame). Prefetches only: a stale handle costs a
-        /// wasted fetch, never a wrong read. (A tiledata stage was tried and cost more than it saved; measured.)
+        /// item <see cref="ROW_AHEAD"/> ahead. Those values are in the slot, so the last stage has nothing left to
+        /// fetch. The item draw otherwise waits on these reads (the large scene's ~25k items per frame).
+        /// Prefetches only: a stale handle costs a wasted fetch, never a wrong read. (A tiledata stage was tried and cost more than it saved; measured.)
         /// </summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         internal static void Prefetch(ReadOnlySpan<GameObject> list, int i) => Prefetch(list, i, _ahead);
@@ -187,7 +187,7 @@ namespace ClassicUO.Game.Scenes
 
             if (row != 0 && (uint)j < (uint)list.Length && list[j] is Item near && near.EcsEntityHeld)
             {
-                // the one packed row Gather reads
+                // the row Gather reads; it is part of the slot, so this fetches nothing more
                 Records.PrefetchRow<ClassicUO.Ecs.ItemDrawRow>(near.EcsEntity);
             }
         }

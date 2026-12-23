@@ -110,9 +110,8 @@ namespace ClassicUO.Ecs
     }
 
     // legacy-sprites-fix: the item record values the sprite extract reads every frame for every drawn item
-    // (Graphic, Hue, Position, Flags, Amount, Layer, the OnGround and Multi tags), packed in one 14-byte row so the draw reads
-    // one cache line instead of one per component. Every item has it from its creation (ItemDrawRowTests compares it with the
-    // components). It is no copy but a view of the record's slot (Own.Slot), so the offsets are the slot's from
+    // (Graphic, Hue, Position, Flags, Amount, Layer, the OnGround and Multi tags) in one row, so the draw reads them with
+    // one lookup. Every item has it from its creation (ItemDrawRowTests compares it with the components). It is no copy but a view of the record's slot (Own.Slot), so the offsets are the slot's from
     // Slot.DRAW_ROW on, and the gaps hold other values of the record. Read it, or write single fields; never assign a whole
     // row through a ref. Bits are the record's two tags, which only the store writes.
     [StructLayout(LayoutKind.Explicit)]

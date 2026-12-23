@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 using System;
-using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Reflection;
+using System.Runtime.CompilerServices;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Xunit;
@@ -11,41 +12,51 @@ using Xunit;
 namespace ClassicUO.UnitTests.Ecs
 {
     // The seam: the client reaches the record store through Records and RecordQueries only (Records.cs), so that the store can
-    // change without it. The compiler does not refuse the store's own members, which are public.
+    // change without it, and so that WorldMirror's tables stay in step with the records. The store's members are internal, so
+    // the compiler refuses the rest.
     public class SeamTests
     {
         [Fact]
-        public void The_Client_Does_Not_Reach_Past_Records_To_The_Store()
+        public void The_Store_Has_No_Public_Member()
         {
-            string root = WriteSiteScanner.FindRepoRoot();
-            string[] found = Directory.EnumerateFiles(Path.Combine(root, "src", "ClassicUO.Client"), "*.cs", SearchOption.AllDirectories)
-                .Select(path => (Path: path, File: Path.GetRelativePath(root, path).Replace('\\', '/')))
-                .Where(f => !f.File.Contains("/obj/") && !f.File.Contains("/bin/"))
-                .SelectMany(f => Find(File.ReadAllText(f.Path)).Select(line => $"{f.File}:{line}")).ToArray();
+            const BindingFlags ALL = BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
 
-            Assert.True(found.Length == 0, string.Join(Environment.NewLine, found));
+            Assert.Empty(typeof(ClassicUO.Ecs.Own.RecordStore).GetMembers(ALL).Select(m => m.ToString()));
         }
 
+        [Fact]
+        public void Only_The_Tests_See_The_Internals() =>
+            Assert.Equal(new[] { "ClassicUO.UnitTests" }, typeof(Records).Assembly.GetCustomAttributes<InternalsVisibleToAttribute>().Select(a => a.AssemblyName));
+
+        // each compiled as an assembly of its own, as the client is
         [Theory]
-        [InlineData("ushort Hue(Record r) => RecordStore.Get<Hue>(r).Value;", true)]
-        [InlineData("void Make() { var s = new RecordStore(); }", true)]
-        [InlineData("bool Gone(ClassicUO.Ecs.Own.Record r) => false;", true)]
-        [InlineData("RecordStore _store; ushort Hue(Record r) => Records.Get<Hue>(r).Value; // RecordStore.Get", false)]
-        public void The_Scan_Finds_The_Ways_Past_It(string member, bool past) => Assert.Equal(past, Find($"class C {{ {member} }}").Any());
-
-        // the lines that name the store's namespace, make a store or use a static member of it; both sides of the devtools blocks
-        private static IEnumerable<string> Find(string text)
+        [InlineData("static void M(WorldMirror mirror) => mirror.Store.Clear();", false)]
+        [InlineData("static object M(WorldMirror mirror) => mirror.Store.Count;", false)]
+        [InlineData("static object M(RecordStore store) => store.Create();", false)]
+        [InlineData("static object M() => new RecordStore();", false)]
+        [InlineData("static ushort M(Record r) => RecordStore.Get<Hue>(r).Value;", false)]
+        [InlineData("static void M(Record r) => RecordStore.Delete(r);", false)]
+        [InlineData("static object M(WorldMirror mirror) => Records.Create(mirror.Store);", true)]
+        [InlineData("static ushort M(Record r) => Records.Get<Hue>(r).Value;", true)]
+        public void The_Compiler_Refuses_The_Ways_Past_It(string member, bool allowed)
         {
-            if (!text.Contains("RecordStore", StringComparison.Ordinal) && !text.Contains("Own", StringComparison.Ordinal))
-            {
-                return Array.Empty<string>();
-            }
+            string source = "using ClassicUO.Ecs; using Record = ClassicUO.Ecs.Own.Record; using RecordStore = ClassicUO.Ecs.Own.RecordStore; " +
+                $"static class C {{ {member} }}";
+            var references = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")).Split(Path.PathSeparator).Select(p => MetadataReference.CreateFromFile(p));
+            Diagnostic[] errors = CSharpCompilation.Create("Caller", new[] { CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.Preview)) }, references,
+                    new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary))
+                .GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ToArray();
 
-            return new[] { new[] { "CUO_DEVTOOLS", "CUO_REPLAY_POOL_AUDIT", "DEBUG" }, Array.Empty<string>() }
-                .SelectMany(symbols => CSharpSyntaxTree.ParseText(text, new CSharpParseOptions(LanguageVersion.Preview, preprocessorSymbols: symbols)).GetRoot().DescendantTokens())
-                .Where(t => t.ValueText == "RecordStore" && (t.GetNextToken().IsKind(SyntaxKind.DotToken) || t.GetPreviousToken().IsKind(SyntaxKind.NewKeyword))
-                    || t.ValueText == "Own" && t.GetPreviousToken().IsKind(SyntaxKind.DotToken) && t.GetPreviousToken().GetPreviousToken().ValueText == "Ecs")
-                .Select(t => $"{t.GetLocation().GetLineSpan().StartLinePosition.Line + 1} {t.Parent}").Distinct();
+            if (allowed)
+            {
+                Assert.Empty(errors);
+            }
+            else
+            {
+                // not a member, not accessible, or no such constructor: nothing else may be wrong with the line
+                Assert.NotEmpty(errors);
+                Assert.All(errors, e => Assert.Contains(e.Id, new[] { "CS0117", "CS0122", "CS1061", "CS1729" }));
+            }
         }
     }
 }

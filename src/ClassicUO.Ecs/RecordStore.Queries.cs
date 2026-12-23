@@ -31,7 +31,7 @@ namespace ClassicUO.Ecs.Own
         private static void ThrowInLoop() => throw new InvalidOperationException("The record store must not change while a query is enumerated.");
 
         /// <summary>The -ecscheck extract: items on the ground.</summary>
-        public void GroundItemSprites<TVisitor>(ref TVisitor visitor) where TVisitor : struct, ISpriteRecordVisitor
+        internal void GroundItemSprites<TVisitor>(ref TVisitor visitor) where TVisitor : struct, ISpriteRecordVisitor
         {
             EnterLoop();
 
@@ -55,7 +55,7 @@ namespace ClassicUO.Ecs.Own
 
         /// <summary>The -ecscheck extract: mobiles. The one query that walks all slots: a mobile needs none of the components
         /// that would put it on a list, and only a diagnostic asks.</summary>
-        public void MobileSprites<TVisitor>(ref TVisitor visitor) where TVisitor : struct, ISpriteRecordVisitor
+        internal void MobileSprites<TVisitor>(ref TVisitor visitor) where TVisitor : struct, ISpriteRecordVisitor
         {
             EnterLoop();
 
@@ -86,7 +86,7 @@ namespace ClassicUO.Ecs.Own
         }
 
         /// <summary>The range sweep's mobiles (those with a clock). Returns the records visited.</summary>
-        public int SweepMobiles<TVisitor>(ref TVisitor visitor) where TVisitor : struct, IRecordVisitor<Serial, Position, MobileClock>
+        internal int SweepMobiles<TVisitor>(ref TVisitor visitor) where TVisitor : struct, IRecordVisitor<Serial, Position, MobileClock>
         {
             int visited = 0;
             EnterLoop();
@@ -115,7 +115,7 @@ namespace ClassicUO.Ecs.Own
         }
 
         /// <summary>The range sweep's items on the ground. Returns the records visited.</summary>
-        public int SweepGroundItems<TVisitor>(ref TVisitor visitor) where TVisitor : struct, IRecordVisitor<Serial, Position>
+        internal int SweepGroundItems<TVisitor>(ref TVisitor visitor) where TVisitor : struct, IRecordVisitor<Serial, Position>
         {
             EnterLoop();
 
@@ -155,10 +155,10 @@ namespace ClassicUO.Ecs.Own
         }
 
         /// <summary>The range sweep's items with an <see cref="EquippedOn"/>.</summary>
-        public void SweepWornItems<TVisitor>(ref TVisitor visitor) where TVisitor : struct, IParentedItemVisitor<EquippedOn> => SweepChildren(Worn, ref visitor);
+        internal void SweepWornItems<TVisitor>(ref TVisitor visitor) where TVisitor : struct, IParentedItemVisitor<EquippedOn> => SweepChildren(Worn, ref visitor);
 
         /// <summary>The range sweep's items with a <see cref="ContainedIn"/>.</summary>
-        public void SweepContainedItems<TVisitor>(ref TVisitor visitor) where TVisitor : struct, IParentedItemVisitor<ContainedIn> =>
+        internal void SweepContainedItems<TVisitor>(ref TVisitor visitor) where TVisitor : struct, IParentedItemVisitor<ContainedIn> =>
             SweepChildren(Contained, ref visitor);
 
         private void SweepChildren<TParent, TVisitor>(ParentIndex<TParent> index, ref TVisitor visitor)
@@ -190,7 +190,7 @@ namespace ClassicUO.Ecs.Own
         }
 
         /// <summary>The world map's allies: every mobile's pushed inputs.</summary>
-        public void SweepInputs<TVisitor>(ref TVisitor visitor) where TVisitor : struct, IRecordVisitor<Serial, MobileInputs>
+        internal void SweepInputs<TVisitor>(ref TVisitor visitor) where TVisitor : struct, IRecordVisitor<Serial, MobileInputs>
         {
             EnterLoop();
 
@@ -214,7 +214,7 @@ namespace ClassicUO.Ecs.Own
 
         /// <summary>The per-frame due scan: every mobile's clock, and its animation timer when <paramref name="timers"/> is
         /// set. Returns the records visited.</summary>
-        public int MobileClocks<TVisitor>(bool timers, ref TVisitor visitor) where TVisitor : struct, IMobileClockVisitor
+        internal int MobileClocks<TVisitor>(bool timers, ref TVisitor visitor) where TVisitor : struct, IMobileClockVisitor
         {
             EnterLoop();
 
@@ -268,19 +268,19 @@ namespace ClassicUO.Ecs.Own
         }
 
         /// <summary>The records tagged <see cref="EquipmentDirty"/> that have an <see cref="EquipmentSlots"/>.</summary>
-        public RecordList DirtyEquipment() => new RecordList(this, _dirty, _dirtyCount);
+        internal RecordList DirtyEquipment() => new RecordList(this, _dirty, _dirtyCount);
 
         /// <summary>The records with an <see cref="ActiveItemEntry"/>.</summary>
-        public RecordList ActiveEntryRecords() => new RecordList(this, ActiveEntries.Slots, ActiveEntries.Count);
+        internal RecordList ActiveEntryRecords() => new RecordList(this, ActiveEntries.Slots, ActiveEntries.Count);
 
         /// <summary>The active item entries by ref.</summary>
-        public ActiveEntryRefs ActiveEntryValues() => new ActiveEntryRefs(this, ActiveEntries.Values);
+        internal ActiveEntryRefs ActiveEntryValues() => new ActiveEntryRefs(this, ActiveEntries.Values);
 
-        public int ActiveEntryCount => ActiveEntries.Count;
+        internal int ActiveEntryCount => ActiveEntries.Count;
 
         /// <summary>The records tagged <see cref="ItemActive"/>.</summary>
-        public int ItemActiveCount { get; private set; }
+        internal int ItemActiveCount { get; private set; }
 
-        public int EffectCount => Effects.Count;
+        internal int EffectCount => Effects.Count;
     }
 }

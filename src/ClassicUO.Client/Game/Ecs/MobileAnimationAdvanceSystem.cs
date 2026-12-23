@@ -401,7 +401,7 @@ namespace ClassicUO.Game
             }
 
             // the slots the drawn path rebuilds lazily: a mobile not drawn since its equipment changed is rebuilt here (the
-            // tag removal moves the entity, so before any component ref, and the row is read again)
+            // tag removal is a structural change: before any component ref, and the row is read again)
             if (MobileAnimationSystem.TakeDirty(e, in row))
             {
                 AnimationState s = default;
