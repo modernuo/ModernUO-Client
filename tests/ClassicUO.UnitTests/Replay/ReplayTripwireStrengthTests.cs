@@ -110,7 +110,6 @@ public sealed class ReplayTripwireStrengthTests
         Assert.NotEqual(before, StaticStateFingerprint.Of(root));
         Assert.Contains("node budget", Assert.Throws<InvalidOperationException>(() => StaticStateFingerprint.Of(root, nodeBudget: 100)).Message);
         Assert.Contains("node budget", Assert.Throws<InvalidOperationException>(() => StaticStateFingerprint.Of(new int[100], nodeBudget: 10)).Message);
-        Assert.Equal(StaticStateFingerprint.Of(Ecs.RecordLibrary.EmptyView), StaticStateFingerprint.Of(Ecs.RecordLibrary.EmptyView));
     }
 
     [ReplayPoolAuditFact]

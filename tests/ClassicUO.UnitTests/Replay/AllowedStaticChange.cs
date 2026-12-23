@@ -341,14 +341,7 @@ internal sealed class AllowedStaticChange
     private void ValidateInitialization(object after)
     {
         if (after == null) return;
-        if (after is int index)
-        {
-            if (index == 0) return;
-            Type component = Field.DeclaringType.GetGenericArguments().Single();
-            int expected = Ecs.RecordLibrary.SlotOf(component);
-            Assert.Equal(expected, index); // all 14 admitted components use plain heaps
-        }
-        else if (after is ResourceManager manager)
+        if (after is ResourceManager manager)
         {
             Assert.Equal(typeof(ResourceManager), after.GetType());
             Assert.Equal(Field.DeclaringType.FullName, manager.BaseName);

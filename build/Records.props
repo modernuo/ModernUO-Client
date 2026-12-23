@@ -1,15 +1,8 @@
 <Project>
-  <!-- The record handle and store types behind the seam (src/ClassicUO.Ecs/Records.cs), as global usings: CuoRecordStore
-       (DevTools.props) picks whose they are. Imported by every project that uses records. Outside ClassicUO.Ecs the types
-       are opaque: no member of theirs is used, only Records and RecordQueries (SeamTests). -->
-  <ItemGroup Condition="'$(CuoRecordStore)' != 'own'">
-    <Using Include="Friflo.Engine.ECS.Entity" Alias="Record" />
-    <Using Include="Friflo.Engine.ECS.Entities" Alias="RecordSet" />
-    <Using Include="Friflo.Engine.ECS.EntityStore" Alias="RecordStore" />
-    <Using Include="ClassicUO.Ecs.EcsRow" Alias="EcsRow" />
-  </ItemGroup>
-
-  <ItemGroup Condition="'$(CuoRecordStore)' == 'own'">
+  <!-- The record handle and store types behind the seam (src/ClassicUO.Ecs/Records.cs), as global usings. Imported by every
+       project that uses records. Outside ClassicUO.Ecs the types are opaque: no member of theirs is used, only Records and
+       RecordQueries (SeamTests). -->
+  <ItemGroup>
     <Using Include="ClassicUO.Ecs.Own.Record" Alias="Record" />
     <Using Include="ClassicUO.Ecs.Own.RecordSet" Alias="RecordSet" />
     <Using Include="ClassicUO.Ecs.Own.RecordStore" Alias="RecordStore" />
@@ -23,6 +16,6 @@
 
   <!-- The tests' asset suites mean Uo.Pack's RecordStore. -->
   <ItemGroup Condition="'$(MSBuildProjectName)' == 'ClassicUO.UnitTests'">
-    <Using Remove="Friflo.Engine.ECS.EntityStore;ClassicUO.Ecs.Own.RecordStore" />
+    <Using Remove="ClassicUO.Ecs.Own.RecordStore" />
   </ItemGroup>
 </Project>

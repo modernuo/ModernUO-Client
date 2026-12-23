@@ -5,8 +5,8 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 
-// The own record store has a namespace of its own, so that it also compiles (and is tested against the library) in the
-// friflo build, where the names Record, RecordStore, RecordSet and EcsRow mean the library's types.
+// The record store has a namespace of its own: code that imports ClassicUO.Ecs for the components does not get the store's
+// types with it, only the names of build/Records.props.
 namespace ClassicUO.Ecs.Own
 {
     /// <summary>

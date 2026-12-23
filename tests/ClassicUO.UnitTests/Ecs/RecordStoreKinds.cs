@@ -8,24 +8,26 @@ using Flags = ClassicUO.Ecs.Flags;
 
 namespace ClassicUO.UnitTests.Ecs
 {
-    // Every component and tag type for the record store's tests: a value from a seed, and what identifies a value. Own is the
-    // own store, Seam the store of this build behind Records (the library in the friflo build).
+    // Every component and tag type for the record store's tests: a value from a seed, and what identifies a value.
     internal abstract class DataKind
     {
         public abstract Type Type { get; }
-        public abstract void SetOwn(ClassicUO.Ecs.Own.Record record, int seed);
-        public abstract void RemoveOwn(ClassicUO.Ecs.Own.Record record);
+        public abstract void Set(Record record, int seed);
+        public abstract void Remove(Record record);
 
         /// <summary>The value's identity; null when the record has none. Reads it on every path and checks that they agree.</summary>
-        public abstract object ReadOwn(ClassicUO.Ecs.Own.Record record);
+        public abstract object Read(Record record);
 
-        public abstract object Expected(int seed);
-        public abstract void SetSeam(Record record, int seed);
-        public abstract void RemoveSeam(Record record);
-        public abstract object ReadSeam(Record record);
+        /// <summary>The component from a seed, boxed.</summary>
+        public abstract object Make(int seed);
+
+        /// <summary>The identity of a boxed component.</summary>
+        public abstract object Key(object component);
+
+        public object Expected(int seed) => Key(Make(seed));
 
         /// <summary>The whole component, boxed; null when the record has none.</summary>
-        public abstract object SeamValue(Record record);
+        public abstract object Value(Record record);
 
         public static readonly DataKind[] All =
         {
@@ -98,15 +100,15 @@ namespace ClassicUO.UnitTests.Ecs
 
             public override Type Type => typeof(T);
 
-            public override void SetOwn(ClassicUO.Ecs.Own.Record record, int seed) => ClassicUO.Ecs.Own.RecordStore.Set(record, _make(seed));
+            public override void Set(Record record, int seed) => Records.Set(record, _make(seed));
 
-            public override void RemoveOwn(ClassicUO.Ecs.Own.Record record) => ClassicUO.Ecs.Own.RecordStore.Remove<T>(record);
+            public override void Remove(Record record) => Records.Remove<T>(record);
 
-            public override object ReadOwn(ClassicUO.Ecs.Own.Record record)
+            public override object Read(Record record)
             {
-                ClassicUO.Ecs.Own.EcsRow row = ClassicUO.Ecs.Own.RecordStore.Row(record);
-                bool has = ClassicUO.Ecs.Own.RecordStore.Has<T>(record);
-                Xunit.Assert.Equal(has, ClassicUO.Ecs.Own.RecordStore.TryGet(record, out T copy));
+                EcsRow row = Records.Row(record);
+                bool has = Records.Has<T>(record);
+                Xunit.Assert.Equal(has, Records.TryGet(record, out T copy));
                 Xunit.Assert.Equal(has, row.Has<T>());
                 Xunit.Assert.Equal(has, row.TryGet(out T rowCopy));
 
@@ -115,7 +117,7 @@ namespace ClassicUO.UnitTests.Ecs
                     return null;
                 }
 
-                object value = _key(ClassicUO.Ecs.Own.RecordStore.Get<T>(record));
+                object value = _key(Records.Get<T>(record));
                 Xunit.Assert.Equal(value, _key(copy));
                 Xunit.Assert.Equal(value, _key(rowCopy));
                 Xunit.Assert.Equal(value, _key(row.Get<T>()));
@@ -123,25 +125,19 @@ namespace ClassicUO.UnitTests.Ecs
                 return value;
             }
 
-            public override object Expected(int seed) => _key(_make(seed));
+            public override object Make(int seed) => _make(seed);
 
-            public override void SetSeam(Record record, int seed) => Records.Set(record, _make(seed));
+            public override object Key(object component) => _key((T)component);
 
-            public override void RemoveSeam(Record record) => Records.Remove<T>(record);
-
-            public override object ReadSeam(Record record) => Records.TryGetCold(record, out T value) ? _key(value) : null;
-
-            public override object SeamValue(Record record) => Records.TryGetCold(record, out T value) ? value : null;
+            public override object Value(Record record) => Records.TryGet(record, out T value) ? value : null;
         }
     }
 
     internal abstract class TagKind
     {
         public abstract Type Type { get; }
-        public abstract void ChangeOwn(ClassicUO.Ecs.Own.Record record, bool add);
-        public abstract bool OnOwn(ClassicUO.Ecs.Own.Record record);
-        public abstract void ChangeSeam(Record record, bool add);
-        public abstract bool OnSeam(Record record);
+        public abstract void Change(Record record, bool add);
+        public abstract bool On(Record record);
 
         public static readonly TagKind[] All =
         {
@@ -153,27 +149,7 @@ namespace ClassicUO.UnitTests.Ecs
         {
             public override Type Type => typeof(T);
 
-            public override void ChangeOwn(ClassicUO.Ecs.Own.Record record, bool add)
-            {
-                if (add)
-                {
-                    ClassicUO.Ecs.Own.RecordStore.Tag<T>(record);
-                }
-                else
-                {
-                    ClassicUO.Ecs.Own.RecordStore.Untag<T>(record);
-                }
-            }
-
-            public override bool OnOwn(ClassicUO.Ecs.Own.Record record)
-            {
-                bool on = ClassicUO.Ecs.Own.RecordStore.Tagged<T>(record);
-                Xunit.Assert.Equal(on, ClassicUO.Ecs.Own.RecordStore.Row(record).HasTag<T>());
-
-                return on;
-            }
-
-            public override void ChangeSeam(Record record, bool add)
+            public override void Change(Record record, bool add)
             {
                 if (add)
                 {
@@ -185,11 +161,17 @@ namespace ClassicUO.UnitTests.Ecs
                 }
             }
 
-            public override bool OnSeam(Record record) => Records.HasTag<T>(record);
+            public override bool On(Record record)
+            {
+                bool on = Records.HasTag<T>(record);
+                Xunit.Assert.Equal(on, Records.Row(record).HasTag<T>());
+
+                return on;
+            }
         }
     }
 
-    // The visitor queries' results as text, one line per visit; one struct serves both stores.
+    // The visitor queries' results as text, one line per visit.
     internal struct VisitLog : IRecordVisitor<Serial, Position, MobileClock>, IRecordVisitor<Serial, Position>, IRecordVisitor<Serial, MobileInputs>,
         IParentedItemVisitor<EquippedOn>, IParentedItemVisitor<ContainedIn>, IMobileClockVisitor, ISpriteRecordVisitor
     {

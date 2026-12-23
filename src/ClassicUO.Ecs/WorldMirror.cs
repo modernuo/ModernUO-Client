@@ -24,7 +24,7 @@ namespace ClassicUO.Ecs
         public uint Parent;
     }
 
-    // Friflo copy of the legacy World's items and mobiles, keyed by serial. Single-threaded, written by the World hooks.
+    // The records of the legacy World's items and mobiles, keyed by serial. Single-threaded, written by the World hooks.
     /// <summary>-ecscheck v2 (T1 funnel part 9): the cold fields of a record (defaults when never written).</summary>
     public struct MirrorExtras
     {
@@ -68,8 +68,8 @@ namespace ClassicUO.Ecs
         public int Count => _bySerial.Count;
 
         /// <summary>E5: bumped whenever an entity is deleted (or the map cleared). A handle cached together with the epoch it
-        /// was looked up at is still the serial's entity while the epoch is unchanged, with no reliance on Friflo's 16-bit
-        /// revision (which wraps after 65,536 deletions of one id).</summary>
+        /// was looked up at is still the serial's entity while the epoch is unchanged. The equipment and entity caches also take
+        /// a change as "something was deleted".</summary>
         public uint Epoch { get; private set; }
 
         public int MobileCount { get; private set; }
@@ -95,8 +95,7 @@ namespace ClassicUO.Ecs
         public bool TryGetEntity(uint serial, out Record entity) => _bySerial.TryGetValue(serial, out entity);
 
         // T9 (World.Get and its kin): the client object each record stands for, by entity id (ClassicUO.Ecs does not know the
-        // client's types). Not a component: Friflo's DeleteEntity leaves the vacated tail uncleared, so a reference there would
-        // keep removed objects reachable, and an extra component on every record costs archetype churn (T3a).
+        // client's types). Not a component: the slots hold no references, and few reads need it.
         private object[] _handles;
 
         /// <summary>
@@ -306,8 +305,7 @@ namespace ClassicUO.Ecs
                     new Position { X = x, Y = y, Z = z },
                     new Facing { Value = facing },
                     new Flags { Value = flags },
-                    new ItemData { Amount = amount, Layer = layer, Stamp = attach ? ++_childStamp : 0 },
-                    new ItemDrawRow()
+                    new ItemData { Amount = amount, Layer = layer, Stamp = attach ? ++_childStamp : 0 }
                 );
 
                 _bySerial[serial] = e;
@@ -401,21 +399,6 @@ namespace ClassicUO.Ecs
                 }
             }
 
-#if !CUO_OWN_RECORDS
-            // (in the own store the row is a view of the record, tags included: nothing to write)
-            // legacy-sprites-fix: the packed draw row, from the values just written (after the tag changes, which move the
-            // entity)
-            ref ItemDrawRow row = ref Records.GetCold<ItemDrawRow>(e);
-            row.Graphic = graphic;
-            row.Hue = hue;
-            row.X = x;
-            row.Y = y;
-            row.Z = z;
-            row.Flags = flags;
-            row.Amount = amount;
-            row.Layer = layer;
-            row.Bits = (byte)((Records.HasTag<OnGround>(e) ? ItemDrawRow.ON_GROUND : 0) | (isMulti ? ItemDrawRow.MULTI : 0));
-#endif
         }
 
         public bool Remove(uint serial)
@@ -1074,7 +1057,7 @@ namespace ClassicUO.Ecs
 
         // ---- T2: container contents. A parent's contents are its attached children (worn or contained, child-order stamp
         // != 0) in stamp order: ClassicUO's child list (arrival order, a re-push to the back; orphans and the spellbook's
-        // detached entries are not in it). Friflo's index order is not stable across removes, so each parent's order is a
+        // detached entries are not in it). The parent index's order is not stable across removes, so each parent's order is a
         // cached sorted array, built on the first read after a change and invalidated by every change of attachment
         // (UpsertItem's attach, detach and move, StampChild, DetachChild, Remove, Clear). Nothing is tracked until the
         // first read (no cached parent: the writes skip the invalidation).
@@ -1260,8 +1243,8 @@ namespace ClassicUO.Ecs
 
         /// <summary>
         /// Memory of WornLayers (layout-based accounting, as <see cref="ContentsCacheBytes"/>): the struct in each mobile record's
-        /// EquipmentSlots (the serials, the per-layer counts and the 64-bit version: 160 B; Friflo stores a component in a per-archetype struct
-        /// array, so the cost is the struct size per mobile record, plus the columns' spare capacity, not counted here).
+        /// EquipmentSlots (the serials, the per-layer counts and the 64-bit version: 160 B). The arrays' spare
+        /// capacity is not counted here.
         /// </summary>
         public long WornLayersBytes => (long)MobileCount * Unsafe.SizeOf<WornLayers>();
 

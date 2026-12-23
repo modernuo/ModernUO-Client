@@ -12,11 +12,11 @@ using Xunit;
 
 namespace ClassicUO.UnitTests.Ecs
 {
-    // DevBench's ecsdump: the same text in the builds of both record stores, for a mobile, a worn, a contained and a deleted item.
+    // DevBench's ecsdump: the text for a mobile, a worn, a contained and a deleted item.
     public partial class MirrorParityTests
     {
         [Fact]
-        public void The_Inspector_Shows_A_Record_The_Same_Way_In_Both_Stores() => InItsOwnProcess(nameof(ProbeInspector));
+        public void The_Inspector_Shows_A_Record() => InItsOwnProcess(nameof(ProbeInspector));
 
         public static void ProbeInspector()
         {

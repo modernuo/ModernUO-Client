@@ -32,9 +32,6 @@ namespace ClassicUO.Ecs.Own
             Boats.Stress();
             ActiveEntries.Stress();
             Effects.Stress();
-#if !CUO_OWN_RECORDS
-            Renew(ref DrawRows);
-#endif
         }
 
         internal static void Renew<T>(ref T[] array) where T : struct

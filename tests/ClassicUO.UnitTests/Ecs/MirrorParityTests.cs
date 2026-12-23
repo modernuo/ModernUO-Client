@@ -27,21 +27,21 @@ using GameEntity = ClassicUO.Game.GameObjects.Entity;
 namespace ClassicUO.UnitTests.Ecs
 {
     /// <summary>
-    /// Both record stores give the same world. A build has one store (CuoRecordStore), so the two are compared through a file:
-    /// server packets go through the real handlers, and after every packet and every frame the whole state is hashed; each
-    /// scene's hashes are chained into one, and <c>MirrorParity.txt</c> has the chain of each scene. The same file has to pass
-    /// in the friflo build and in the own build.
+    /// The record store gives a fixed world: server packets go through the real handlers, and after every packet and every frame
+    /// the whole state is hashed; each scene's hashes are chained into one, and <c>MirrorParity.txt</c> has the chain of each
+    /// scene. The file was first written by the ECS library that this store replaced, and the store gave the same.
     /// <para>
-    /// CUO_PARITY_REGEN=1 writes the file anew, after a change of the state on purpose, and only in the library's build, which is
-    /// the reference; both builds must then pass without it. To find a difference, run both builds with the same CUO_PARITY_DUMP=folder: each writes there what every step
-    /// changed, and the one that finds the other's dump fails with the first packet after which the states differ, the
-    /// records and the components (as the bytes ReplayComponentCodec writes) of each side.
+    /// CUO_PARITY_REGEN=1 writes the file anew, after a change of the state on purpose; the run fails, and the next one without it
+    /// must pass. Say in the commit which behaviour changed. To find a difference, run the code before and after the change with
+    /// CUO_PARITY_DUMP=folder/before and folder/after: each run writes there what every step changed, and the one that finds
+    /// another dump beside its own fails with the first packet after which the states differ, the records and the components (as
+    /// the bytes ReplayComponentCodec writes) of each side.
     /// </para>
     /// </summary>
     public sealed partial class MirrorParityTests
     {
         [Fact]
-        public void Every_Packet_Leaves_The_Same_World_In_Both_Stores() => InItsOwnProcess(nameof(ProbeParity));
+        public void Every_Packet_Leaves_The_World_Of_The_File() => InItsOwnProcess(nameof(ProbeParity));
 
         [Fact]
         public void A_Difference_Names_The_Packet_The_Record_And_The_Component() => InItsOwnProcess(nameof(ProbeDifference));
@@ -54,7 +54,6 @@ namespace ClassicUO.UnitTests.Ecs
         public static void ProbeParity()
         {
             bool regenerate = Environment.GetEnvironmentVariable("CUO_PARITY_REGEN") == "1";
-            Assert.True(!regenerate || RecordLibrary.IsReference, "the library's build writes the file (CuoRecordStore=friflo); this build is checked against it");
             string path = Path.Combine(WriteSiteScanner.FindRepoRoot(), "tests", "ClassicUO.UnitTests", "Ecs", "MirrorParity.txt");
             var coverage = new Coverage();
             var lines = new List<string>();
@@ -87,11 +86,12 @@ namespace ClassicUO.UnitTests.Ecs
 
             Assert.True(File.ReadAllLines(path).SequenceEqual(lines), $"the states are not those of {path}:{Environment.NewLine}" +
                 string.Join(Environment.NewLine, lines.Except(File.ReadAllLines(path))) + Environment.NewLine +
-                "run the friflo build and the own build with the same CUO_PARITY_DUMP=folder to see the first packet that differs");
+                "run the code before and after the change with CUO_PARITY_DUMP=folder/before and folder/after to see the first packet that differs");
         }
 
-        // ---- where two builds differ
+        // ---- where two runs differ
 
+        // this run's; the folders beside it are other runs'
         private static string DumpFolder => Environment.GetEnvironmentVariable("CUO_PARITY_DUMP") is { Length: > 0 } folder ? folder : null;
 
         public static void ProbeDifference()
@@ -100,7 +100,7 @@ namespace ClassicUO.UnitTests.Ecs
 
             try
             {
-                foreach (string side in new[] { Records.HandleTypeName, "other" })
+                foreach (string side in new[] { "this", "other" })
                 {
                     using var session = new Session("small", new Coverage(), Path.Combine(folder, side));
                     Login(session, Session.PLAYER);
@@ -109,16 +109,16 @@ namespace ClassicUO.UnitTests.Ecs
                     session.Send(Item(ITEM + 1, 0x0F00, X, Y, 0, side == "other" ? 1 : 2, 0, 0));
                 }
 
-                string difference = FirstDifference(folder);
+                string difference = FirstDifference(Path.Combine(folder, "this"));
                 Assert.Contains("0xF3", difference);
                 Assert.Contains($"0x{ITEM:X8}", difference);
                 Assert.DoesNotContain($"0x{ITEM + 1:X8}", difference);
-                // this build's side is 0x22 (its packet differs too, on the line of the step); the component's first byte
+                // this run's side is 0x22 (its packet differs too, on the line of the step); the component's first byte
                 Assert.Contains("Hue[0] 22 <> 21", difference);
                 Assert.DoesNotContain("Position", difference);
 
-                File.Copy(Path.Combine(folder, "other", "small.txt"), Path.Combine(folder, Records.HandleTypeName, "small.txt"), true);
-                Assert.Null(FirstDifference(folder));
+                File.Copy(Path.Combine(folder, "other", "small.txt"), Path.Combine(folder, "this", "small.txt"), true);
+                Assert.Null(FirstDifference(Path.Combine(folder, "this")));
             }
             finally
             {
@@ -126,12 +126,10 @@ namespace ClassicUO.UnitTests.Ecs
             }
         }
 
-        // this build's dumps against every other one in the folder; null when they are equal or there is no other one
-        private static string FirstDifference(string folder)
+        // this run's dumps against those in every folder beside it; null when they are equal or there is no other one
+        private static string FirstDifference(string own)
         {
-            string own = Path.Combine(folder, Records.HandleTypeName);
-
-            foreach (string other in Directory.GetDirectories(folder).Where(d => Path.GetFileName(d) != Records.HandleTypeName))
+            foreach (string other in Directory.GetDirectories(Path.GetDirectoryName(own)).Where(d => Path.GetFileName(d) != Path.GetFileName(own)))
             {
                 foreach (string file in Directory.GetFiles(own))
                 {
@@ -863,7 +861,7 @@ namespace ClassicUO.UnitTests.Ecs
             AnimationState Drawn(uint serial) => s.Mirror.TryGetEntity(serial, out Record e) ? Records.GetCold<AnimationState>(e) : default;
         }
 
-        // ---- the packets (ReplayAcrossStoresTests sends them too)
+        // ---- the packets (ReplayReferenceTests sends them too)
 
         internal static PacketBuilder PlayerAt(uint player, int x, int y) =>
             new PacketBuilder(0x20, false).U32(player).U16(0x190).U8(0).U16(0).U8(0).U16(x).U16(y).U16(0).U8(2).I8(0);
@@ -1096,7 +1094,7 @@ namespace ClassicUO.UnitTests.Ecs
                 _host.Begin(header);
                 _bytes.Actions = _part.Actions = new ReplayClientActions(_host, header);
 
-                dump ??= DumpFolder is { } folder ? Path.Combine(folder, Records.HandleTypeName) : null;
+                dump ??= DumpFolder;
 
                 if (dump != null)
                 {
@@ -1189,7 +1187,7 @@ namespace ClassicUO.UnitTests.Ecs
 
                 foreach (DataKind kind in DataKind.All)
                 {
-                    if (kind.SeamValue(record) is { } value)
+                    if (kind.Value(record) is { } value)
                     {
                         _part.Clear();
                         typeof(ReplayComponentCodec).GetMethod("Write", BindingFlags.Static | BindingFlags.NonPublic, new[] { typeof(ReplayCanonicalBuffer), kind.Type.MakeByRefType() })
@@ -1198,7 +1196,7 @@ namespace ClassicUO.UnitTests.Ecs
                     }
                 }
 
-                parts.AddRange(TagKind.All.Where(t => t.OnSeam(record)).Select(t => t.Type.Name));
+                parts.AddRange(TagKind.All.Where(t => t.On(record)).Select(t => t.Type.Name));
 
                 return string.Join(" | ", parts);
             }
@@ -1535,7 +1533,7 @@ namespace ClassicUO.UnitTests.Ecs
                     {
                         // of the corpse only the timer: its other values came with a packet
                         IEnumerable<Record> from = field.Kind.Type == typeof(AnimationTimer) ? records : records.Take(3);
-                        object[] values = from.Select(field.Kind.SeamValue).Where(v => v != null).DefaultIfEmpty(Activator.CreateInstance(field.Kind.Type)).SelectMany(v => Values(v, field.Path)).ToArray();
+                        object[] values = from.Select(field.Kind.Value).Where(v => v != null).DefaultIfEmpty(Activator.CreateInstance(field.Kind.Type)).SelectMany(v => Values(v, field.Path)).ToArray();
 
                         if (_creation[field.Name].Count != 0 && !_creation[field.Name].SetEquals(values))
                         {
@@ -1553,7 +1551,7 @@ namespace ClassicUO.UnitTests.Ecs
             {
                 foreach (IGrouping<DataKind, Leaf> component in _fields.GroupBy(f => f.Kind).ToArray())
                 {
-                    if (component.Key.SeamValue(record) is { } value)
+                    if (component.Key.Value(record) is { } value)
                     {
                         foreach (Leaf field in component)
                         {
@@ -1573,7 +1571,7 @@ namespace ClassicUO.UnitTests.Ecs
                     }
                 }
 
-                _tags.RemoveWhere(t => TagKind.All.Single(k => k.Type.Name == t).OnSeam(record));
+                _tags.RemoveWhere(t => TagKind.All.Single(k => k.Type.Name == t).On(record));
             }
 
             public void Check()

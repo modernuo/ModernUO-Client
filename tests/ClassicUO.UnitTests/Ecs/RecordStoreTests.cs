@@ -10,8 +10,6 @@ using Flags = ClassicUO.Ecs.Flags;
 
 namespace ClassicUO.UnitTests.Ecs
 {
-    // the own store in both builds, whichever store Record means outside
-    using Record = ClassicUO.Ecs.Own.Record;
     using RecordStore = ClassicUO.Ecs.Own.RecordStore;
 
     public class RecordStoreTests
@@ -19,7 +17,7 @@ namespace ClassicUO.UnitTests.Ecs
         private static Record Item(RecordStore store, uint serial, bool onGround = false)
         {
             Record r = store.CreateItem(new Serial { Value = serial }, new Graphic { Value = 1 }, new Hue { Value = 2 }, new Position { X = 3, Y = 4, Z = 5 },
-                default, default, new ItemData { Amount = 6 }, default);
+                default, default, new ItemData { Amount = 6 });
 
             if (onGround)
             {
@@ -215,18 +213,18 @@ namespace ClassicUO.UnitTests.Ecs
             foreach (DataKind kind in DataKind.All)
             {
                 Record r = store.Create();
-                Assert.Null(kind.ReadOwn(r));
-                kind.RemoveOwn(r);
-                kind.SetOwn(r, 12345);
-                Assert.Equal(kind.Expected(12345), kind.ReadOwn(r));
+                Assert.Null(kind.Read(r));
+                kind.Remove(r);
+                kind.Set(r, 12345);
+                Assert.Equal(kind.Expected(12345), kind.Read(r));
                 Assert.Equal((1, 0), (RecordStore.ComponentCount(r), RecordStore.TagCount(r)));
-                Assert.All(DataKind.All.Where(k => k != kind), k => Assert.Null(k.ReadOwn(r)));
-                kind.SetOwn(r, 54321);
-                Assert.Equal(kind.Expected(54321), kind.ReadOwn(r));
-                kind.RemoveOwn(r);
-                Assert.Null(kind.ReadOwn(r));
+                Assert.All(DataKind.All.Where(k => k != kind), k => Assert.Null(k.Read(r)));
+                kind.Set(r, 54321);
+                Assert.Equal(kind.Expected(54321), kind.Read(r));
+                kind.Remove(r);
+                Assert.Null(kind.Read(r));
                 Assert.Equal(0, RecordStore.ComponentCount(r));
-                Assert.Null(kind.ReadOwn(other));
+                Assert.Null(kind.Read(other));
             }
         }
 
@@ -242,12 +240,12 @@ namespace ClassicUO.UnitTests.Ecs
                 Record r = store.Create();
                 records.Add(r);
 
-                // the draw row first: in the own build it is a view of the others
+                // the draw row first: it is a view of the others
                 foreach (DataKind kind in DataKind.All.OrderBy(k => k.Type != typeof(ItemDrawRow)))
                 {
                     if (i % 20 == 0 || kind.Type == typeof(Position))
                     {
-                        kind.SetOwn(r, i * 7 + 1);
+                        kind.Set(r, i * 7 + 1);
                     }
                 }
             }
@@ -265,7 +263,7 @@ namespace ClassicUO.UnitTests.Ecs
 
                 foreach (DataKind kind in DataKind.All)
                 {
-                    kind.SetOwn(r, 999_983);
+                    kind.Set(r, 999_983);
                 }
             }
 
@@ -275,7 +273,7 @@ namespace ClassicUO.UnitTests.Ecs
 
                 foreach (DataKind kind in DataKind.All.Where(k => i % 60 != 0 && k.Type != typeof(ItemDrawRow)))
                 {
-                    Assert.Equal(i % 20 == 0 || kind.Type == typeof(Position) ? kind.Expected(i * 7 + 1) : null, kind.ReadOwn(records[i]));
+                    Assert.Equal(i % 20 == 0 || kind.Type == typeof(Position) ? kind.Expected(i * 7 + 1) : null, kind.Read(records[i]));
                 }
             }
         }
@@ -318,11 +316,11 @@ namespace ClassicUO.UnitTests.Ecs
 
             foreach (TagKind tag in TagKind.All)
             {
-                Assert.False(tag.OnOwn(r));
-                tag.ChangeOwn(r, false);
-                tag.ChangeOwn(r, true);
-                tag.ChangeOwn(r, true);
-                Assert.True(tag.OnOwn(r));
+                Assert.False(tag.On(r));
+                tag.Change(r, false);
+                tag.Change(r, true);
+                tag.Change(r, true);
+                Assert.True(tag.On(r));
                 Assert.Equal(++count, RecordStore.TagCount(r));
                 Assert.Equal((0, 0), (RecordStore.ComponentCount(r), RecordStore.TagCount(other)));
             }
@@ -332,8 +330,8 @@ namespace ClassicUO.UnitTests.Ecs
 
             foreach (TagKind tag in TagKind.All)
             {
-                tag.ChangeOwn(r, false);
-                Assert.False(tag.OnOwn(r));
+                tag.Change(r, false);
+                Assert.False(tag.On(r));
                 Assert.Equal(--count, RecordStore.TagCount(r));
             }
         }
@@ -346,19 +344,19 @@ namespace ClassicUO.UnitTests.Ecs
 
             foreach (DataKind kind in DataKind.All)
             {
-                kind.SetOwn(old, 99);
+                kind.Set(old, 99);
             }
 
             foreach (TagKind tag in TagKind.All)
             {
-                tag.ChangeOwn(old, true);
+                tag.Change(old, true);
             }
 
             RecordStore.Delete(old);
             Record r = store.Create();
             Assert.Equal(old.Slot, r.Slot);
-            Assert.All(DataKind.All, k => Assert.Null(k.ReadOwn(r)));
-            Assert.All(TagKind.All, t => Assert.False(t.OnOwn(r)));
+            Assert.All(DataKind.All, k => Assert.Null(k.Read(r)));
+            Assert.All(TagKind.All, t => Assert.False(t.On(r)));
 
             // a new block starts without the last one's clock
             RecordStore.Set(r, new Steps());
@@ -426,7 +424,7 @@ namespace ClassicUO.UnitTests.Ecs
 
         // ---- parents
 
-        private static uint[] Children(ClassicUO.Ecs.Own.RecordSet set)
+        private static uint[] Children(RecordSet set)
         {
             uint[] serials = set.Select(SerialOf).ToArray();
             Assert.Equal(set.Count, serials.Length);
@@ -435,7 +433,7 @@ namespace ClassicUO.UnitTests.Ecs
         }
 
         [Fact]
-        public void Children_Follow_Set_Remove_And_Delete_In_The_Librarys_Order()
+        public void Children_Follow_Set_Remove_And_Delete_In_The_Indexs_Order()
         {
             var store = new RecordStore();
             Record[] r = Enumerable.Range(1, 12).Select(i => Item(store, (uint)i)).ToArray();
@@ -646,7 +644,6 @@ namespace ClassicUO.UnitTests.Ecs
             Assert.Equal(new[] { 10, 13, 12 }, seen);
         }
 
-        // The ruling for the own store: the library lets a create or a delete pass inside a loop and refuses an overwrite.
         [Fact]
         public void A_Structural_Change_Inside_A_Query_Loop_Throws_And_An_Overwrite_Does_Not()
         {
@@ -720,7 +717,7 @@ namespace ClassicUO.UnitTests.Ecs
             Record r = Item(store, 1), m = Mobile(store, 2);
             RecordStore.Set(r, new ItemPrice { Value = 5 });
             RecordStore.Set(r, new EquippedOn { Parent = 2 });
-            ClassicUO.Ecs.Own.RecordSet worn = store.WornBy(2);
+            RecordSet worn = store.WornBy(2);
             ref Hue hue = ref RecordStore.Get<Hue>(r);
             ref ItemPrice price = ref RecordStore.Get<ItemPrice>(r);
             ref MobileInputs inputs = ref RecordStore.Get<MobileInputs>(m);
@@ -789,7 +786,7 @@ namespace ClassicUO.UnitTests.Ecs
             AllocationAssert.Zero(() =>
             {
                 // reads
-                ClassicUO.Ecs.Own.EcsRow row = RecordStore.Row(item);
+                EcsRow row = RecordStore.Row(item);
                 sum += row.Get<Hue>().Value + (uint)RecordStore.Get<Steps>(mobile).Count;
                 sum += RecordStore.TryGet(item, out Vitals v) ? v.Hits : 1u;
 

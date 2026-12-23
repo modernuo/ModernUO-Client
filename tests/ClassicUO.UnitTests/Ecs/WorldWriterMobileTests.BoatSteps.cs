@@ -330,7 +330,7 @@ namespace ClassicUO.UnitTests.Ecs
         }
 
         // ---- the Codex audit of ecs_boat_steps (P2 1): the boats step in the old manager's order, its dictionary's insertion
-        // order (a removed boat's slot is reused by the next new boat, the last freed first), not the archetype query's. The
+        // order (a removed boat's slot is reused by the next new boat, the last freed first), not a query's. The
         // order shows when one boat carries another: a boat whose completion moves a passenger boat onto that boat's queued
         // destination makes the passenger's step a turn in place in the same frame only if it runs first.
 

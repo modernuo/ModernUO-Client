@@ -67,7 +67,7 @@ namespace ClassicUO.UnitTests.Ecs
             due.Should().BeEquivalentTo(new uint[] { 0x11, 0x12, 0x13, 0x14 });
             system.Scanned.Should().Be(5);
 
-            // a tag change (the mirror's dirty tag) moves entities between archetypes; all are still scanned once
+            // a tag change (the mirror's dirty tag) is a structural change; all are still scanned once
             mirror.TryGetEntity(0x10, out Record moved);
             Records.RemoveTag<EquipmentDirty>(moved);
             due.Clear();
@@ -310,7 +310,7 @@ namespace ClassicUO.UnitTests.Ecs
 
             for (int round = 0; round < 200; round++)
             {
-                // archetype moves independent of the dictionary: the dirty tag comes and goes
+                // structural changes independent of the dictionary: the dirty tag comes and goes
                 for (int k = 0; k < 6; k++)
                 {
                     uint s = (uint)rng.Next(1, 80);
@@ -366,14 +366,14 @@ namespace ClassicUO.UnitTests.Ecs
 
             DueInMobilesOrder(world, 5).Should().Equal(10u, 11u, 12u);
 
-            // the first mobile's tag changes (equipment arrives, then the slots are rebuilt): a store may move its record, which
-            // says nothing about the dictionary
+            // the first mobile's tag changes (equipment arrives, then the slots are rebuilt), which says nothing
+            // about the dictionary
             world.Ecs.Mirror.TryGetEntity(10, out Record first);
             Records.RemoveTag<EquipmentDirty>(first);
             DueInMobilesOrder(world, 5).Should().Equal(10u, 11u, 12u);
 
-            // another one leaves and a new one takes its place in the dictionary, but not in the scan: both stores move their
-            // last record into the hole
+            // another one leaves and a new one takes its place in the dictionary, but not in the scan: the store moves its
+            // last block into the hole
             world.Mobiles.Remove(11);
             world.Ecs.Mirror.Remove(11);
             Mobile late = world.GetOrCreateMobile(13);

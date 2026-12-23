@@ -39,7 +39,7 @@ namespace ClassicUO.Ecs.Own
     /// <summary>
     /// What every record has, by id: the generation, the presence and tag bits, and the values the walks and the drawing
     /// read of every item and mobile, all in 48 bytes, so a read of any of them touches one cache line (or two neighbours).
-    /// A packed draw row is a view of it in the own build (<see cref="ItemDrawRow"/>), not a copy.
+    /// The packed draw row (<see cref="ItemDrawRow"/>) is a view of it, not a copy.
     /// </summary>
     [StructLayout(LayoutKind.Explicit, Size = SIZE)]
     internal struct Slot
@@ -62,9 +62,7 @@ namespace ClassicUO.Ecs.Own
         [FieldOffset(28)] public Serial Serial;
         [FieldOffset(32)] public ItemData Item; // Stamp, Amount, Layer; the rest is padding
 
-#if CUO_OWN_RECORDS
         [FieldOffset(DRAW_ROW)] public ItemDrawRow DrawRow;
-#endif
 
         public const int NO_BLOCK = -1;
     }
@@ -72,7 +70,7 @@ namespace ClassicUO.Ecs.Own
     /// <summary>The bits of <see cref="Slot.Bits"/>.</summary>
     internal static class Bit
     {
-        // The first byte is ItemDrawRow.Bits in the own build: these two in its places, and nothing else in the byte.
+        // The first byte is ItemDrawRow.Bits: these two in its places, and nothing else in the byte.
         public const ulong OnGround = Ecs.ItemDrawRow.ON_GROUND, Multi = Ecs.ItemDrawRow.MULTI;
 
         public const ulong Item = 1UL << 8, Mobile = 1UL << 9, Player = 1UL << 10, EquipmentDirty = 1UL << 11, ItemActive = 1UL << 12;
@@ -273,12 +271,7 @@ namespace ClassicUO.Ecs
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         static ref byte IStoredData.Locate(Own.RecordStore store, ref Slot slot, int id) =>
-#if CUO_OWN_RECORDS
             ref Columns.Bytes<ItemDrawRow>(ref slot.DrawRow);
-#else
-            // the friflo build keeps this type's packed 14 bytes, which cannot be a view of the slot
-            ref Columns.Bytes<ItemDrawRow>(ref store.DrawRows[id]);
-#endif
     }
 
     // ---- in the parent indexes (RecordStore.Set and Remove treat them apart)

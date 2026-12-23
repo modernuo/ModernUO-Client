@@ -187,11 +187,7 @@ internal sealed class StaticStateFingerprint
             // AsyncLocal stores its value in ExecutionContext rather than an instance field.
             if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(System.Threading.AsyncLocal<>))
                 pending.Push((type.GetProperty("Value").GetValue(obj), "AsyncLocal.Value"));
-            // Friflo stores default EntityScripts views in unused backing slots. They have no
-            // elements, but their enumerator dereferences null; every backing field is still walked.
-            IEnumerable elements = Ecs.RecordLibrary.IsEmptyView(obj)
-                ? Array.Empty<object>() : obj as IEnumerable;
-            if (elements != null)
+            if (obj is IEnumerable elements)
             {
                 int count = 0;
                 foreach (object element in elements)

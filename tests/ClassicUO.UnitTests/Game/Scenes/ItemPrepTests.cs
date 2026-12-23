@@ -169,8 +169,8 @@ namespace ClassicUO.UnitTests.Game.Scenes
             ItemPrep.Mismatches.Should().Be(0);
         }
 
-        // what the checker proves with every store: the fill used the values of this item, as it is now (that the row and the
-        // getters can disagree at all is the library's: FrifloTests/ItemPrepTests.Rows.cs)
+        // what the checker proves: the fill used the values of this item, as it is now (the row and the getters read the same
+        // memory and cannot disagree)
         [Fact]
         public void The_Checker_Counts_Used_Values_That_Are_Not_The_Items()
         {

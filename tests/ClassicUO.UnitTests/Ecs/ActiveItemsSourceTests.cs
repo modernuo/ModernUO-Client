@@ -436,9 +436,8 @@ namespace ClassicUO.UnitTests.Ecs
             Tagged(s.World).Should().Be(0);
         }
 
-        // Codex audit P2: an entry must not keep its item reachable once it is gone. Friflo's DeleteEntity moves the last
-        // entity's components into the freed slot and leaves the vacated tail uncleared, so an object reference in
-        // ActiveItemEntry stayed in the component array: here c is moved into a's slot when a leaves, then leaves itself, and
+        // Codex audit P2: an entry must not keep its item reachable once it is gone, neither through the
+        // component array nor through the item table: here c is moved into a's place when a leaves, then leaves itself, and
         // World.Clear deletes the rest. Every destroyed item must be collectable, with the checker on and off.
         [Theory]
         [InlineData(false)]

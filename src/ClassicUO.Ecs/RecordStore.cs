@@ -62,9 +62,6 @@ namespace ClassicUO.Ecs.Own
         internal readonly SparseSet<ActiveItemEntry> ActiveEntries = new SparseSet<ActiveItemEntry>();
         internal readonly SparseSet<EffectState> Effects = new SparseSet<EffectState>();
 
-#if !CUO_OWN_RECORDS
-        internal ItemDrawRow[] DrawRows;
-#endif
 
         // the records that meet Bit.GROUND: one bit per id, so that the sweep reads the slots in the order of memory however
         // the items came to the ground
@@ -92,9 +89,6 @@ namespace ClassicUO.Ecs.Own
             _ground = new ulong[GroundWords(slots)];
             _dirty = new int[blocks];
             _dirtyAt = new int[blocks];
-#if !CUO_OWN_RECORDS
-            DrawRows = new ItemDrawRow[slots];
-#endif
         }
 
         internal int SlotCapacity => _slots.Length;
@@ -276,7 +270,6 @@ namespace ClassicUO.Ecs.Own
                 ref ContainedIn link = ref Unsafe.As<T, ContainedIn>(ref Unsafe.AsRef(in value));
                 store.Contained.Set(id, in link, link.Parent, (slot.Bits & T.Bit) != 0 ? store.Contained.At(id).Parent : null);
             }
-#if CUO_OWN_RECORDS
             else if (typeof(T) == typeof(ItemDrawRow))
             {
                 // a view: its fields only, and not the tags
@@ -291,7 +284,6 @@ namespace ClassicUO.Ecs.Own
                 to.Amount = from.Amount;
                 to.Layer = from.Layer;
             }
-#endif
             else
             {
                 At<T>(store, ref slot, id) = value;
@@ -491,15 +483,12 @@ namespace ClassicUO.Ecs.Own
         }
 
         /// <summary>An item's record, tagged <see cref="ItemTag"/>, with a draw row.</summary>
-        public Record CreateItem(in Serial serial, in Graphic graphic, in Hue hue, in Position position, in Facing facing, in Flags flags, in ItemData data, in ItemDrawRow row)
+        public Record CreateItem(in Serial serial, in Graphic graphic, in Hue hue, in Position position, in Facing facing, in Flags flags, in ItemData data)
         {
             Record record = NewRecord();
             ref Slot slot = ref _slots[record.Slot];
             WriteCommon(ref slot, in serial, in graphic, in hue, in position, in facing, in flags);
             slot.Item = data;
-#if !CUO_OWN_RECORDS
-            DrawRows[record.Slot] = row;
-#endif
             // no list to keep: without OnGround the record meets no query's condition
             slot.Bits = Bit.SPRITE | Bit.ItemData | Bit.ItemDrawRow | Bit.Item;
             StressStructuralChange();
@@ -681,9 +670,6 @@ namespace ClassicUO.Ecs.Own
             Array.Resize(ref _ground, GroundWords(capacity));
             Worn.GrowSlots(capacity);
             Contained.GrowSlots(capacity);
-#if !CUO_OWN_RECORDS
-            Array.Resize(ref DrawRows, capacity);
-#endif
             // last: its length says that the others have grown
             Array.Resize(ref _slots, capacity);
         }
@@ -734,7 +720,7 @@ namespace ClassicUO.Ecs.Own
 
         // ---- children by parent serial
 
-        /// <summary>The records whose <see cref="EquippedOn"/> names the serial. In the library's order: a new child is the
+        /// <summary>The records whose <see cref="EquippedOn"/> names the serial. In the index's order: a new child is the
         /// last; for a removal see <see cref="ParentIndex{T}.Remove"/>.</summary>
         public RecordSet WornBy(uint parent) => Worn.Children(this, parent);
 

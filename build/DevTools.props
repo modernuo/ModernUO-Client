@@ -30,8 +30,8 @@
     <DefaultItemExcludes>$(DefaultItemExcludes);obj\**;bin\**</DefaultItemExcludes>
   </PropertyGroup>
 
-  <!-- Tests of the own record store only: every structural change moves its arrays and spoils the old ones
-       (ClassicUO.Ecs/RecordStore.Stress.cs). Works with either CuoRecordStore; folders of its own ("stress"). -->
+  <!-- Tests of the record store only: every structural change moves its arrays and spoils the old ones
+       (ClassicUO.Ecs/RecordStore.Stress.cs). Folders of its own ("stress"). -->
   <PropertyGroup Condition="'$(CuoRecordStress)' == 'true'">
     <DefineConstants>$(DefineConstants);CUO_RECORD_STRESS</DefineConstants>
     <BaseIntermediateOutputPath>obj\stress$(CuoVariantSuffix)\</BaseIntermediateOutputPath>
@@ -39,25 +39,6 @@
     <CuoVariantSuffix>$(CuoVariantSuffix)-stress</CuoVariantSuffix>
     <DefaultItemExcludes>$(DefaultItemExcludes);obj\**;bin\**</DefaultItemExcludes>
   </PropertyGroup>
-
-  <!-- The record store behind ClassicUO.Ecs's seam (Records.cs): friflo (Friflo.Engine.ECS, the default) or own
-       (CUO_OWN_RECORDS, used only inside ClassicUO.Ecs). The own store adds "-own" to each variant above, so the two stores
-       never share an assembly and the friflo variants keep their folders. -->
-  <PropertyGroup>
-    <CuoRecordStore Condition="'$(CuoRecordStore)' == ''">friflo</CuoRecordStore>
-  </PropertyGroup>
-
-  <PropertyGroup Condition="'$(CuoRecordStore)' == 'own'">
-    <DefineConstants>$(DefineConstants);CUO_OWN_RECORDS</DefineConstants>
-    <BaseIntermediateOutputPath>obj\own$(CuoVariantSuffix)\</BaseIntermediateOutputPath>
-    <BaseOutputPath>bin\own$(CuoVariantSuffix)\</BaseOutputPath>
-    <CuoVariantSuffix>$(CuoVariantSuffix)-own</CuoVariantSuffix>
-    <DefaultItemExcludes>$(DefaultItemExcludes);obj\**;bin\**</DefaultItemExcludes>
-  </PropertyGroup>
-
-  <Target Name="CheckCuoRecordStore" BeforeTargets="PrepareForBuild" Condition="'$(CuoRecordStore)' != 'friflo' And '$(CuoRecordStore)' != 'own'">
-    <Error Text="CuoRecordStore is '$(CuoRecordStore)': use friflo or own." />
-  </Target>
 
   <!-- Another value would give the normal build, whose passing tests look like a clean stress run. -->
   <Target Name="CheckCuoRecordStress" BeforeTargets="PrepareForBuild" Condition="'$(CuoRecordStress)' != '' And '$(CuoRecordStress)' != 'true' And '$(CuoRecordStress)' != 'false'">

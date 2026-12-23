@@ -1,14 +1,8 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 using System;
-using System.Collections.Generic;
 using System.Runtime.CompilerServices;
-#if CUO_OWN_RECORDS
 using System.Runtime.InteropServices;
-#endif
-#if !CUO_OWN_RECORDS
-using Friflo.Engine.ECS;
-#endif
 
 namespace ClassicUO.Ecs
 {
@@ -19,8 +13,8 @@ namespace ClassicUO.Ecs
 
     /// <summary>
     /// ecs_item_offset: an item's sub-tile draw offset while boat movement carries it (the boat itself and the items on its
-    /// deck), the GameObject's <c>Offset</c>. Added at the item's first non-zero offset and kept, so a boat step does not move
-    /// the entity between archetypes; absent means zero. A mobile's offset is in <see cref="Steps"/>.
+    /// deck), the GameObject's <c>Offset</c>. Added at the item's first non-zero offset and kept, so a boat step is no
+    /// structural change of the store; absent means zero. A mobile's offset is in <see cref="Steps"/>.
     /// </summary>
     public partial struct ItemOffset : IRecordData
     {
@@ -55,8 +49,8 @@ namespace ClassicUO.Ecs
     /// ecs_boat_steps: a boat's motion state, on the boat's record (was <c>BoatMovingManager</c>'s dictionaries): the queued
     /// steps (a ring; the front step is <c>Ring[Head]</c>), the time the current step started (the boat's
     /// <c>LastStepTime</c>) and the objects the last 0xF6 listed on its deck, in packet order (the order the passengers
-    /// are re-added to their tiles). Added at the boat's first queued step and kept, so steps move no entity between
-    /// archetypes; the passenger array is reused (grown, never shrunk). Written by WorldWriter's boat operations and by
+    /// are re-added to their tiles). Added at the boat's first queued step and kept, so steps are no structural
+    /// change of the store; the passenger array is reused (grown, never shrunk). Written by WorldWriter's boat operations and by
     /// <c>BoatStepSystem</c>'s ring advance.
     /// </summary>
     public partial struct BoatSteps : IRecordData
@@ -98,16 +92,16 @@ namespace ClassicUO.Ecs
         public byte Value;
     }
 
-    // The item-only record fields, in one component every item has from its creation (T1 part 9: an item's archetype keeps
-    // the width it had before -ecscheck v2, and the funnel's commit writes all three with one lookup and no archetype move):
+    // The item-only record fields, in one component every item has from its creation (T1 part 9: the
+    // funnel's commit writes all three with one lookup and no structural change):
     // - Amount;
     // - Layer: every item's (EquippedOn has it only for worn items);
     // - Stamp: its place in its parent's child list (for T2). 0 = not attached (in no parent's child list: on the ground,
     //   never linked, or linked under a parent that did not exist yet, which ClassicUO never adopts); otherwise a monotonic
     //   stamp the funnel takes at every PushToBack (arrival order; a re-push moves the child to the back), so a parent's
     //   attached children sorted by stamp are the GameObject linked list. A change of parent without a push detaches
-    //   (WorldMirror.UpsertItem). 64 bits: never wraps (at a billion stamps a second, after 584 years). Friflo's index order
-    //   is not stable across removes, so the order lives here.
+    //   (WorldMirror.UpsertItem). 64 bits: never wraps (at a billion stamps a second, after 584 years). The parent
+    //   index's order is not stable across removes, so the order lives here.
     public partial struct ItemData : IRecordData
     {
         public ulong Stamp;
@@ -117,10 +111,8 @@ namespace ClassicUO.Ecs
 
     // legacy-sprites-fix: the item record values the sprite extract reads every frame for every drawn item
     // (Graphic, Hue, Position, Flags, Amount, Layer, the OnGround and Multi tags), packed in one 14-byte row so the draw reads
-    // one cache line instead of one per component. Every item has it from its creation; WorldMirror.UpsertItem, the one
-    // writer of those values, writes it from the same values (ItemDrawRowTests compares it with the components).
-#if CUO_OWN_RECORDS
-    // The own store keeps no copy: this is a view of the record's slot (Own.Slot), so the offsets are the slot's from
+    // one cache line instead of one per component. Every item has it from its creation (ItemDrawRowTests compares it with the
+    // components). It is no copy but a view of the record's slot (Own.Slot), so the offsets are the slot's from
     // Slot.DRAW_ROW on, and the gaps hold other values of the record. Read it, or write single fields; never assign a whole
     // row through a ref. Bits are the record's two tags, which only the store writes.
     [StructLayout(LayoutKind.Explicit)]
@@ -138,16 +130,6 @@ namespace ClassicUO.Ecs
         [FieldOffset(34)] public byte Layer;
         [FieldOffset(0)] public byte Bits;
     }
-#else
-    public partial struct ItemDrawRow : IRecordData
-    {
-        public const byte ON_GROUND = 1, MULTI = 2;
-
-        public ushort Graphic, Hue, X, Y, Amount;
-        public sbyte Z;
-        public byte Flags, Layer, Bits;
-    }
-#endif
 
     // Links are keyed by the parent's serial, not by Entity: ClassicUO accepts children before their
     // parent arrives, and a serial survives the parent being destroyed and recreated.
@@ -174,7 +156,7 @@ namespace ClassicUO.Ecs
         public string Value;
     }
 
-    // T4: the stamina and mana pools share the component with the hits (one archetype column, added on the first non-zero
+    // T4: the stamina and mana pools share the component with the hits (added on the first non-zero
     // write of any of the six; absent = all 0, the GameObject default).
     public partial struct Vitals : IRecordData
     {
@@ -255,9 +237,7 @@ namespace ClassicUO.Ecs
     /// (the lowest child-order stamp among the attached items on that layer), 0 when none. Maintained by the mirror from
     /// attachment only (<see cref="ItemData.Stamp"/> != 0): an item equipped before its mobile existed (an orphan, stamp 0)
     /// is never in it, as ClassicUO never links it. Layer 0 (the trade boxes) and layers above 0x1D are not tracked.
-    /// Held in <see cref="EquipmentSlots.Worn"/>, not as a component of its own: an 11th component on the mobile archetype
-    /// made Friflo's delete + create of a mobile record 6x slower (0.40 us against 0.06 us for ten, populated archetypes),
-    /// and the E2 serial-reuse row +60 %.
+    /// Held in <see cref="EquipmentSlots.Worn"/>, not as a component of its own.
     /// </summary>
     public struct WornLayers
     {
@@ -750,9 +730,7 @@ namespace ClassicUO.Ecs
     public partial struct ActiveItemEntry : IRecordData
     {
         /// <summary>
-        /// The item's index in the store's item table (ClassicUO.Ecs does not know the client's types). Not an object reference:
-        /// Friflo's DeleteEntity moves the last entity's components into the freed slot and leaves the vacated tail uncleared,
-        /// so a reference here would keep destroyed items reachable.
+        /// The item's index in the store's item table (ClassicUO.Ecs does not know the client's types).
         /// </summary>
         public int Handle;
 
@@ -805,102 +783,4 @@ namespace ClassicUO.Ecs
         public uint MoveTime;
     }
 
-#if !CUO_OWN_RECORDS
-    public static class EcsSchema
-    {
-        private static readonly object _lock = new object();
-        private static EntitySchema _schema;
-
-        // NativeAOT has no reflection-based type discovery: register every component and tag before any EntityStore exists.
-        public static void Register()
-        {
-            lock (_lock)
-            {
-                if (_schema == null)
-                {
-                    _schema = CreateSchema();
-                }
-            }
-        }
-
-        private static readonly List<Type> _registered = new List<Type>();
-
-        /// <summary>
-        /// Every component and tag type the schema registers (tests: each IComponent/ITag type of this assembly must be here;
-        /// an unregistered one throws "IComponent type not found" at its first use in a client, which crashed every client at login once).
-        /// </summary>
-        public static IReadOnlyList<Type> RegisteredTypes
-        {
-            get
-            {
-                Register();
-
-                return _registered;
-            }
-        }
-
-        private static EntitySchema CreateSchema()
-        {
-            NativeAOT aot = new NativeAOT();
-            Component<Serial>(aot);
-            Component<Graphic>(aot);
-            Component<Hue>(aot);
-            Component<Position>(aot);
-            Component<Facing>(aot);
-            Component<Flags>(aot);
-            Component<ItemData>(aot);
-            Component<ItemDrawRow>(aot);
-            aot.RegisterIndexedComponentStruct<EquippedOn, uint>();
-            _registered.Add(typeof(EquippedOn));
-            aot.RegisterIndexedComponentStruct<ContainedIn, uint>();
-            _registered.Add(typeof(ContainedIn));
-            Tag<MobileTag>(aot);
-            Tag<ItemTag>(aot);
-            Tag<PlayerTag>(aot);
-            Tag<OnGround>(aot);
-            Tag<MultiTag>(aot);
-            Component<AnimationState>(aot);
-            Component<MobileRenderState>(aot);
-            Component<EquipmentSlots>(aot);
-            Tag<EquipmentDirty>(aot);
-            Tag<ItemActive>(aot); // T5d
-            Component<ActiveItemEntry>(aot); // T9 ecs_active_items_source
-            Component<EffectState>(aot); // T8
-            Component<MobileInputs>(aot);
-            Component<MobileClock>(aot);
-            Component<AnimationTimer>(aot); // T5b
-            Component<Steps>(aot); // T6c
-            Component<ItemOffset>(aot); // ecs_item_offset
-            Component<BoatSteps>(aot); // ecs_boat_steps
-
-            // -ecscheck v2 (T1 funnel part 9)
-            Component<EntityName>(aot);
-            Component<Vitals>(aot);
-            Component<MobileNotoriety>(aot);
-            Component<ItemPrice>(aot);
-
-            // ecs_small_fields (wave 1C)
-            Component<ItemTraits>(aot);
-            Component<MobileTraits>(aot);
-
-            // T2: container contents
-            Component<SpellbookContent>(aot);
-
-
-            return aot.CreateSchema();
-        }
-
-        private static void Component<T>(NativeAOT aot) where T : struct, IComponent
-        {
-            aot.RegisterComponent<T>();
-            _registered.Add(typeof(T));
-        }
-
-        private static void Tag<T>(NativeAOT aot) where T : struct, ITag
-        {
-            aot.RegisterTag<T>();
-            _registered.Add(typeof(T));
-        }
-    }
-#endif
 }

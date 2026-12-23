@@ -7,8 +7,8 @@ using Xunit;
 
 namespace ClassicUO.UnitTests.Ecs
 {
-    // What the store of this build (behind the seam) holds for 25,000 items and 500 mobiles. Not a test: it does nothing unless
-    // CUO_RECORD_MEMORY=<output file> is set. Run it alone, once per CuoRecordStore value.
+    // What the record store holds for 25,000 items and 500 mobiles. Not a test: it does nothing unless
+    // CUO_RECORD_MEMORY=<output file> is set. Run it alone.
     [Trait("Category", "Manual")]
     public class RecordStoreMemoryTests
     {
@@ -22,14 +22,14 @@ namespace ClassicUO.UnitTests.Ecs
                 return;
             }
 
-            // what the first store of a process builds once is not the store's
+            // what a process builds once is not the store's
             object first = Fill(10, 10);
             long before = GC.GetTotalMemory(true);
             object store = Fill(25_000, 500);
             long after = GC.GetTotalMemory(true);
             GC.KeepAlive(first);
             GC.KeepAlive(store);
-            File.WriteAllText(output, $"{store.GetType().FullName}: {after - before} bytes for 25,000 items and 500 mobiles\n");
+            File.WriteAllText(output, $"{after - before} bytes for 25,000 items and 500 mobiles\n");
         }
 
         // half the items on the ground, the others worn or in one of 500 containers
@@ -48,7 +48,7 @@ namespace ClassicUO.UnitTests.Ecs
 
             for (int i = 0; i < items; i++)
             {
-                Record item = Records.CreateItem(store, new Serial { Value = (uint)i }, default, default, default, default, default, default, default);
+                Record item = Records.CreateItem(store, new Serial { Value = (uint)i }, default, default, default, default, default, default);
 
                 if (i % 2 == 0)
                 {

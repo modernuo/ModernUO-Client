@@ -121,9 +121,9 @@ namespace ClassicUO.Ecs.Own
             StressChildrenChanged(index);
         }
 
-        /// <summary>Takes the record out of its parent's children, in the library's way, so that both stores list the children
-        /// in the same order: the last child moves into the hole, but where the library goes to an array of half the size (a
-        /// power of two children is left) the later ones move up by one.</summary>
+        /// <summary>Takes the record out of its parent's children: the last child moves into the hole, but where a power of two
+        /// children is left the later ones move up by one. MirrorParity.txt and ReplayReference.txt hold this order, which is
+        /// that of the library this store replaced.</summary>
         public void Remove(int id, uint parent)
         {
             int index = _groupOf[parent];

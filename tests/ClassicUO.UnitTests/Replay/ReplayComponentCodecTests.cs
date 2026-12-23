@@ -8,7 +8,7 @@ using Xunit;
 
 namespace ClassicUO.UnitTests.Replay;
 
-// The codec knows every component and tag type, whichever store the build has. DataKind and TagKind list all types
+// The codec knows every component and tag type. DataKind and TagKind list all types
 // (RecordStoreTests compares them with the assembly).
 public sealed class ReplayComponentCodecTests
 {
@@ -17,15 +17,15 @@ public sealed class ReplayComponentCodecTests
     {
         Record record = Records.Create(Records.CreateStore());
 
-        // the draw row first: in the own store's build it is a view of the others
+        // the draw row first: it is a view of the others
         foreach (DataKind kind in DataKind.All.OrderBy(k => k.Type != typeof(ItemDrawRow)))
         {
-            kind.SetSeam(record, 1);
+            kind.Set(record, 1);
         }
 
         foreach (TagKind tag in TagKind.All)
         {
-            tag.ChangeSeam(record, true);
+            tag.Change(record, true);
         }
 
         Assert.Equal((DataKind.All.Length, TagKind.All.Length), (Records.ComponentCount(record), Records.TagCount(record)));

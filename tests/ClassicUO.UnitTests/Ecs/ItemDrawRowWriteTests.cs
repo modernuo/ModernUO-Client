@@ -11,15 +11,15 @@ using Xunit;
 
 namespace ClassicUO.UnitTests.Ecs
 {
-    // In the own store's build an ItemDrawRow of a record is a view of its slot: a whole row assigned through a ref, or a write
+    // The ItemDrawRow of a record is a view of its slot: a whole row assigned through a ref, or a write
     // to its Bits, would overwrite the record's tags, serial and stamp without an error (Components.cs). Records.Set is the way
-    // to write a row. This reads the sources as that build compiles them.
+    // to write a row. This reads the sources.
     public class ItemDrawRowWriteTests
     {
         private const string ROW = "ItemDrawRow";
 
-        // a member of the store in every build, and the variants of the client
-        private static readonly string[][] _symbols = { new[] { "CUO_OWN_" + "RECORDS", "CUO_DEVTOOLS" }, new[] { "CUO_OWN_" + "RECORDS" } };
+        // the variants of the client
+        private static readonly string[][] _symbols = { new[] { "CUO_DEVTOOLS" }, Array.Empty<string>() };
 
         [Fact]
         public void No_Source_Writes_A_Whole_Row_Or_Its_Bits_Through_A_Ref()

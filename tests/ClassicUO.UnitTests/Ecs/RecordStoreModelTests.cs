@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Text;
 using ClassicUO.Ecs;
 using Xunit;
@@ -10,12 +11,11 @@ using Flags = ClassicUO.Ecs.Flags;
 
 namespace ClassicUO.UnitTests.Ecs
 {
-    using OwnRecord = ClassicUO.Ecs.Own.Record;
-    using OwnStore = ClassicUO.Ecs.Own.RecordStore;
+    using RecordStore = ClassicUO.Ecs.Own.RecordStore;
 
-    // The own store against the library: the same random operations on both, then every record, tag, child list and query is
-    // equal. Compiled in the friflo build only, where the seam (Records, RecordQueries) is the library. Changes inside a query
-    // loop are not in it: the two differ there on purpose (RecordStoreTests has the own store's rule).
+    // The store against a plain model of it (dictionaries and lists, one class per record): the same random operations on
+    // both, then every record, tag, child list and query is equal. The store is reached through Records and RecordQueries.
+    // Changes inside a query loop are not in it: the store refuses them, RecordStoreTests has the rule.
     public class RecordStoreModelTests
     {
         private const int RUNS = 200, OPERATIONS = 2000, CHECK_EVERY = 500;
@@ -44,30 +44,243 @@ namespace ClassicUO.UnitTests.Ecs
             return Enumerable.Range(0, seed > RUNS ? LARGE_OPERATIONS : OPERATIONS).Select(_ => new Op(kinds[random.Next(kinds.Length)], random.Next(), random.Next(), random.Next(1 << 20))).ToList();
         }
 
+        /// <summary>What a record holds, by type. A value stays when its component is removed: only the draw row can still show
+        /// it (<see cref="ReadRow"/>).</summary>
+        private sealed class ModelRecord
+        {
+            public int Id;
+            public readonly Dictionary<Type, object> Values = new();
+            public readonly HashSet<Type> Present = new(), Tags = new();
+
+            public bool Has<T>() => Present.Contains(typeof(T));
+
+            public bool Tagged<T>() => Tags.Contains(typeof(T));
+
+            public T Value<T>() where T : struct => Values.TryGetValue(typeof(T), out object value) ? (T)value : default;
+
+            /// <summary>The component, boxed; null when the record has none.</summary>
+            public object Read(Type type) => !Present.Contains(type) ? null : type == typeof(ItemDrawRow) ? ReadRow() : Values[type];
+
+            /// <summary>Adds or overwrites a component that is no parent link.</summary>
+            public void Set(object value)
+            {
+                Present.Add(value.GetType());
+
+                if (value is ItemDrawRow row)
+                {
+                    WriteRow(row);
+                }
+                else
+                {
+                    Values[value.GetType()] = value;
+                }
+            }
+
+            // the draw row is no copy: it shows the record's other values, also of components the record does not have
+            private ItemDrawRow ReadRow()
+            {
+                Position position = Value<Position>();
+                ItemData data = Value<ItemData>();
+
+                return new ItemDrawRow
+                {
+                    Graphic = Value<Graphic>().Value, Hue = Value<Hue>().Value, X = position.X, Y = position.Y, Z = position.Z,
+                    Flags = Value<Flags>().Value, Amount = data.Amount, Layer = data.Layer
+                };
+            }
+
+            private void WriteRow(in ItemDrawRow row)
+            {
+                Values[typeof(Graphic)] = new Graphic { Value = row.Graphic };
+                Values[typeof(Hue)] = new Hue { Value = row.Hue };
+                Values[typeof(Position)] = new Position { X = row.X, Y = row.Y, Z = row.Z };
+                Values[typeof(Flags)] = new Flags { Value = row.Flags };
+                Values[typeof(ItemData)] = new ItemData { Stamp = Value<ItemData>().Stamp, Amount = row.Amount, Layer = row.Layer };
+            }
+        }
+
+        /// <summary>The children of each parent by one kind of link, in the store's order: a new child is the last one; the last
+        /// one takes the place of a removed one, but where a power of two is left the later ones move up.</summary>
+        private sealed class ModelChildren
+        {
+            private readonly Dictionary<uint, List<ModelRecord>> _of = new();
+
+            public IReadOnlyList<ModelRecord> this[uint parent] => _of.TryGetValue(parent, out List<ModelRecord> children) ? children : Array.Empty<ModelRecord>();
+
+            public void Add(uint parent, ModelRecord child)
+            {
+                if (!_of.TryGetValue(parent, out List<ModelRecord> children))
+                {
+                    _of.Add(parent, children = new List<ModelRecord>());
+                }
+
+                children.Add(child);
+            }
+
+            public void Remove(uint parent, ModelRecord child)
+            {
+                List<ModelRecord> children = _of[parent];
+                int at = children.IndexOf(child), left = children.Count - 1;
+
+                if (left is 1 or 2 or 4 or 8 or 16 or 32 or 64 or 128 or 256 or 512 or 1024 or 2048)
+                {
+                    children.RemoveAt(at);
+                }
+                else
+                {
+                    children[at] = children[left];
+                    children.RemoveAt(left);
+                }
+            }
+        }
+
+        private sealed class ModelStore
+        {
+            private readonly Stack<int> _free = new();
+            private int _lastId;
+
+            public readonly List<ModelRecord> Live = new();
+            public readonly ModelChildren Worn = new(), Contained = new();
+
+            public ModelRecord Create(params object[] values)
+            {
+                var record = new ModelRecord { Id = _free.TryPop(out int id) ? id : ++_lastId };
+                Live.Add(record);
+
+                foreach (object value in values)
+                {
+                    record.Set(value);
+                }
+
+                return record;
+            }
+
+            public void Set(ModelRecord record, object value)
+            {
+                if (value is IRecordParent link)
+                {
+                    ModelChildren children = value is EquippedOn ? Worn : Contained;
+                    object old = record.Read(value.GetType());
+
+                    if (old == null || ((IRecordParent)old).GetIndexedValue() != link.GetIndexedValue())
+                    {
+                        Remove(record, value.GetType());
+                        children.Add(link.GetIndexedValue(), record);
+                    }
+                }
+
+                record.Set(value);
+            }
+
+            public void Remove(ModelRecord record, Type type)
+            {
+                if (record.Read(type) is IRecordParent link)
+                {
+                    (link is EquippedOn ? Worn : Contained).Remove(link.GetIndexedValue(), record);
+                }
+
+                record.Present.Remove(type);
+            }
+
+            public void Delete(ModelRecord record)
+            {
+                Remove(record, typeof(EquippedOn));
+                Remove(record, typeof(ContainedIn));
+                Live.Remove(record);
+                _free.Push(record.Id);
+            }
+
+            private IEnumerable<ModelRecord> Items => Live.Where(r => r.Tagged<ItemTag>() && r.Has<Serial>() && r.Has<Position>());
+
+            private IEnumerable<ModelRecord> Mobiles => Live.Where(r => r.Tagged<MobileTag>() && r.Has<Serial>());
+
+            public void GroundItemSprites(ref VisitLog log) => Sprites(Live.Where(r => r.Tagged<ItemTag>() && r.Tagged<OnGround>()), ref log);
+
+            public void MobileSprites(ref VisitLog log) => Sprites(Live.Where(r => r.Tagged<MobileTag>()), ref log);
+
+            private static void Sprites(IEnumerable<ModelRecord> records, ref VisitLog log)
+            {
+                foreach (ModelRecord r in records.Where(r => r.Has<Serial>() && r.Has<Graphic>() && r.Has<Hue>() && r.Has<Position>() && r.Has<Facing>() && r.Has<Flags>()))
+                {
+                    log.Visit(r.Value<Serial>(), r.Value<Graphic>(), r.Value<Hue>(), r.Value<Position>(), r.Value<Facing>(), r.Value<Flags>(), r.Tagged<PlayerTag>());
+                }
+            }
+
+            public void SweepMobiles(ref VisitLog log)
+            {
+                foreach (ModelRecord r in Mobiles.Where(r => r.Has<Position>() && r.Has<MobileClock>()))
+                {
+                    log.Visit(r.Value<Serial>(), r.Value<Position>(), r.Value<MobileClock>());
+                }
+            }
+
+            public void SweepGroundItems(ref VisitLog log)
+            {
+                foreach (ModelRecord r in Items.Where(r => r.Tagged<OnGround>()))
+                {
+                    log.Visit(r.Value<Serial>(), r.Value<Position>());
+                }
+            }
+
+            public void SweepWornItems(ref VisitLog log)
+            {
+                foreach (ModelRecord r in Items.Where(r => r.Has<EquippedOn>()))
+                {
+                    log.Visit(r.Value<Serial>(), r.Value<Position>(), r.Value<EquippedOn>(), r.Tagged<OnGround>());
+                }
+            }
+
+            public void SweepContainedItems(ref VisitLog log)
+            {
+                foreach (ModelRecord r in Items.Where(r => r.Has<ContainedIn>()))
+                {
+                    log.Visit(r.Value<Serial>(), r.Value<Position>(), r.Value<ContainedIn>(), r.Tagged<OnGround>());
+                }
+            }
+
+            public void SweepInputs(ref VisitLog log)
+            {
+                foreach (ModelRecord r in Mobiles.Where(r => r.Has<MobileInputs>()))
+                {
+                    log.Visit(r.Value<Serial>(), r.Value<MobileInputs>());
+                }
+            }
+
+            public void MobileClocks(bool timers, ref VisitLog log)
+            {
+                foreach (ModelRecord r in Mobiles.Where(r => r.Has<MobileClock>()))
+                {
+                    AnimationTimer timer = r.Value<AnimationTimer>();
+                    log.Visit(r.Value<Serial>(), r.Value<MobileClock>(), in timers && r.Has<AnimationTimer>() ? ref timer : ref Unsafe.NullRef<AnimationTimer>());
+                }
+            }
+        }
+
         private sealed class Pair
         {
-            private readonly Friflo.Engine.ECS.EntityStore _theirs = Records.CreateStore();
-            private readonly OwnStore _ours;
+            private readonly ModelStore _model = new ModelStore();
+            private readonly RecordStore _store;
             private readonly RecordQueries _queries;
-            private readonly List<(Record Theirs, OwnRecord Ours)> _live = new(), _dead = new();
+            private readonly List<(ModelRecord Model, Record Record)> _live = new();
+            private readonly List<Record> _dead = new();
 
             public Pair(bool few)
             {
-                _ours = few ? new OwnStore(FEW_SLOTS, FEW_BLOCKS) : new OwnStore();
-                _queries = new RecordQueries(_theirs);
+                _store = few ? new RecordStore(FEW_SLOTS, FEW_BLOCKS) : new RecordStore();
+                _queries = new RecordQueries(_store);
             }
 
             /// <summary>The most seen at a comparison.</summary>
             public Reached Most { get; private set; }
 
-            public (int Slots, int Blocks) Capacity => (_ours.SlotCapacity, _ours.BlockCapacityForTests);
+            public (int Slots, int Blocks) Capacity => (_store.SlotCapacity, _store.BlockCapacityForTests);
 
             public void Run(in Op op)
             {
                 if (op.Kind <= Kind.CreateEffect)
                 {
-                    (Record, OwnRecord) made = Create(op);
-                    Assert.Equal(Records.Id(made.Item1), made.Item2.Slot);
+                    (ModelRecord Model, Record Record) made = Create(op);
+                    Assert.Equal(made.Model.Id, Records.Id(made.Record));
                     _live.Add(made);
 
                     return;
@@ -79,7 +292,7 @@ namespace ClassicUO.UnitTests.Ecs
                 }
 
                 int at = op.A % _live.Count;
-                (Record theirs, OwnRecord ours) = _live[at];
+                (ModelRecord model, Record record) = _live[at];
                 DataKind data = DataKind.All[op.B % DataKind.All.Length];
 
                 switch (op.Kind)
@@ -97,57 +310,60 @@ namespace ClassicUO.UnitTests.Ecs
                         break;
 
                     case Kind.Set:
-                        data.SetSeam(theirs, op.C);
-                        data.SetOwn(ours, op.C);
+                        _model.Set(model, data.Make(op.C));
+                        data.Set(record, op.C);
                         break;
 
                     case Kind.SetParent:
                         data = (op.B & 1) == 0 ? _equipped : _contained;
-                        data.SetSeam(theirs, op.C);
-                        data.SetOwn(ours, op.C);
+                        _model.Set(model, data.Make(op.C));
+                        data.Set(record, op.C);
                         break;
 
                     case Kind.SetThree:
-                        Records.Set(theirs, new AnimationTimer { AnimDue = op.C }, new Steps { LastStepTime = (uint)op.C }, new MobileClock { IdleDue = op.C });
-                        OwnStore.Set(ours, new AnimationTimer { AnimDue = op.C });
-                        OwnStore.Set(ours, new Steps { LastStepTime = (uint)op.C });
-                        OwnStore.Set(ours, new MobileClock { IdleDue = op.C });
+                        var timer = new AnimationTimer { AnimDue = op.C };
+                        var steps = new Steps { LastStepTime = (uint)op.C };
+                        var clock = new MobileClock { IdleDue = op.C };
+                        _model.Set(model, timer);
+                        _model.Set(model, steps);
+                        _model.Set(model, clock);
+                        Records.Set(record, timer, steps, clock);
                         break;
 
                     case Kind.Remove:
-                        data.RemoveSeam(theirs);
-                        data.RemoveOwn(ours);
+                        _model.Remove(model, data.Type);
+                        data.Remove(record);
                         break;
 
                     case Kind.RemoveParent:
                         data = (op.B & 1) == 0 ? _equipped : _contained;
-                        data.RemoveSeam(theirs);
-                        data.RemoveOwn(ours);
+                        _model.Remove(model, data.Type);
+                        data.Remove(record);
                         break;
 
                     case Kind.AddTag:
                     case Kind.RemoveTag:
                         TagKind tag = TagKind.All[op.B % TagKind.All.Length];
-                        tag.ChangeSeam(theirs, op.Kind == Kind.AddTag);
-                        tag.ChangeOwn(ours, op.Kind == Kind.AddTag);
+                        _ = op.Kind == Kind.AddTag ? model.Tags.Add(tag.Type) : model.Tags.Remove(tag.Type);
+                        tag.Change(record, op.Kind == Kind.AddTag);
                         break;
 
                     case Kind.Ground:
-                        Records.AddTag<OnGround>(theirs);
-                        OwnStore.Tag<OnGround>(ours);
+                        model.Tags.Add(typeof(OnGround));
+                        Records.AddTag<OnGround>(record);
                         break;
 
                     case Kind.WriteRef:
-                        if (Records.Has<Hue>(theirs))
+                        if (model.Has<Hue>())
                         {
-                            Records.Get<Hue>(theirs).Value = (ushort)op.C;
-                            OwnStore.Get<Hue>(ours).Value = (ushort)op.C;
+                            model.Set(new Hue { Value = (ushort)op.C });
+                            Records.Get<Hue>(record).Value = (ushort)op.C;
                         }
 
-                        if (Records.Has<Steps>(theirs))
+                        if (model.Has<Steps>())
                         {
-                            Records.Row(theirs).Get<Steps>().LastStepTime = (uint)op.C;
-                            OwnStore.Row(ours).Get<Steps>().LastStepTime = (uint)op.C;
+                            model.Set(model.Value<Steps>() with { LastStepTime = (uint)op.C });
+                            Records.Row(record).Get<Steps>().LastStepTime = (uint)op.C;
                         }
 
                         break;
@@ -158,15 +374,15 @@ namespace ClassicUO.UnitTests.Ecs
 
             private void Delete(int at)
             {
-                (Record theirs, OwnRecord ours) = _live[at];
-                Records.Delete(theirs);
-                OwnStore.Delete(ours);
-                _dead.Add(_live[at]);
+                (ModelRecord model, Record record) = _live[at];
+                _model.Delete(model);
+                Records.Delete(record);
+                _dead.Add(record);
                 _live[at] = _live[^1];
                 _live.RemoveAt(_live.Count - 1);
             }
 
-            private (Record, OwnRecord) Create(in Op op)
+            private (ModelRecord, Record) Create(in Op op)
             {
                 var serial = new Serial { Value = (uint)op.C };
                 var graphic = new Graphic { Value = (ushort)op.A };
@@ -179,9 +395,13 @@ namespace ClassicUO.UnitTests.Ecs
                 {
                     case Kind.CreateItem:
                         var data = new ItemData { Stamp = (ulong)op.A, Amount = (ushort)op.B, Layer = (byte)op.C };
-                        var row = new ItemDrawRow { Graphic = graphic.Value, Bits = (byte)op.C };
 
-                        return (Records.CreateItem(_theirs, serial, graphic, hue, position, facing, flags, data, row), _ours.CreateItem(serial, graphic, hue, position, facing, flags, data, row));
+                        // the draw row is made from the other values
+                        ModelRecord item = _model.Create(serial, graphic, hue, position, facing, flags, data);
+                        item.Present.Add(typeof(ItemDrawRow));
+                        item.Tags.Add(typeof(ItemTag));
+
+                        return (item, Records.CreateItem(_store, serial, graphic, hue, position, facing, flags, data));
 
                     case Kind.CreateMobile:
                         var animation = new AnimationState { Body = (ushort)op.A };
@@ -189,53 +409,51 @@ namespace ClassicUO.UnitTests.Ecs
                         var slots = new EquipmentSlots { Version = (uint)op.A };
                         var inputs = new MobileInputs { Pushes = (uint)op.A };
                         bool player = (op.B & 1) != 0;
+                        ModelRecord mobile = _model.Create(serial, graphic, hue, position, facing, flags, animation, render, slots, inputs);
+                        mobile.Tags.UnionWith(player ? new[] { typeof(MobileTag), typeof(EquipmentDirty), typeof(PlayerTag) } : new[] { typeof(MobileTag), typeof(EquipmentDirty) });
 
-                        return (Records.CreateMobile(_theirs, serial, graphic, hue, position, facing, flags, animation, render, slots, inputs, player),
-                            _ours.CreateMobile(serial, graphic, hue, position, facing, flags, animation, render, slots, inputs, player));
+                        return (mobile, Records.CreateMobile(_store, serial, graphic, hue, position, facing, flags, animation, render, slots, inputs, player));
 
                     case Kind.CreateEntry:
                         var entry = new ActiveItemEntry { Handle = op.A, Slot = op.B };
 
-                        return (Records.Create(_theirs, entry), _ours.Create(entry));
+                        return (_model.Create(entry), Records.Create(_store, entry));
 
                     case Kind.CreateEffect:
                         var effect = new EffectState { Duration = op.A };
 
-                        return (Records.Create(_theirs, effect), _ours.Create(effect));
+                        return (_model.Create(effect), Records.Create(_store, effect));
 
                     default:
-                        return (Records.Create(_theirs), _ours.Create());
+                        return (_model.Create(), Records.Create(_store));
                 }
             }
 
             public void Compare()
             {
-                Assert.Equal(_live.Count, _ours.Count);
+                Assert.Equal(_live.Count, _store.Count);
 
-                foreach ((Record theirs, OwnRecord ours) in _dead)
+                foreach (Record record in _dead)
                 {
-                    Assert.True(OwnStore.IsNull(ours) && OwnStore.Row(ours).IsNull);
-                    Assert.NotEqual(ours, _ours.ById(ours.Slot));
-
-                    // the library's 16-bit revision does not start over within a run
-                    Assert.True(Records.IsNull(theirs));
+                    Assert.True(Records.IsNull(record) && Records.Row(record).IsNull);
+                    Assert.NotEqual(record, Records.ById(_store, Records.Id(record)));
                 }
 
-                foreach ((Record theirs, OwnRecord ours) in _live)
+                foreach ((ModelRecord model, Record record) in _live)
                 {
-                    Assert.False(OwnStore.IsNull(ours) || Records.IsNull(theirs));
-                    Assert.Equal(ours, _ours.ById(ours.Slot));
-                    Assert.Equal((Records.ComponentCount(theirs), Records.TagCount(theirs)), (OwnStore.ComponentCount(ours), OwnStore.TagCount(ours)));
+                    Assert.False(Records.IsNull(record));
+                    Assert.Equal(record, Records.ById(_store, model.Id));
+                    Assert.Equal((model.Present.Count, model.Tags.Count), (Records.ComponentCount(record), Records.TagCount(record)));
 
                     foreach (DataKind kind in DataKind.All)
                     {
-                        object expected = kind.ReadSeam(theirs), actual = kind.ReadOwn(ours);
-                        Assert.True(Equals(expected, actual), $"{kind.Type.Name} of {ours}: {expected} in the library, {actual} here");
+                        object expected = model.Read(kind.Type) is { } value ? kind.Key(value) : null, actual = kind.Read(record);
+                        Assert.True(Equals(expected, actual), $"{kind.Type.Name} of {record}: {expected} in the model, {actual} in the store");
                     }
 
                     foreach (TagKind tag in TagKind.All)
                     {
-                        Assert.True(tag.OnSeam(theirs) == tag.OnOwn(ours), $"{tag.Type.Name} of {ours}");
+                        Assert.True(model.Tags.Contains(tag.Type) == tag.On(record), $"{tag.Type.Name} of {record}");
                     }
                 }
 
@@ -244,58 +462,58 @@ namespace ClassicUO.UnitTests.Ecs
                 // the children in order, also of parents without any
                 for (uint parent = 0; parent < 10; parent++)
                 {
-                    Assert.Equal(Records.WornBy(_theirs, parent).Select(Records.Id), _ours.WornBy(parent).Select(r => r.Slot));
-                    Assert.Equal(Records.ContainedBy(_theirs, parent).Select(Records.Id), _ours.ContainedBy(parent).Select(r => r.Slot));
-                    Assert.Equal(Records.WornBy(_theirs, parent).Count, _ours.WornBy(parent).Count);
-                    children = Math.Max(children, Math.Max(_ours.WornBy(parent).Count, _ours.ContainedBy(parent).Count));
+                    RecordSet worn = Records.WornBy(_store, parent), contained = Records.ContainedBy(_store, parent);
+                    Assert.Equal(_model.Worn[parent].Select(r => r.Id), worn.Select(Records.Id));
+                    Assert.Equal(_model.Contained[parent].Select(r => r.Id), contained.Select(Records.Id));
+                    Assert.Equal((_model.Worn[parent].Count, _model.Contained[parent].Count), (worn.Count, contained.Count));
+                    children = Math.Max(children, Math.Max(worn.Count, contained.Count));
                 }
 
-                Visits("ground sprites", (ref VisitLog l) => _queries.GroundItemSprites(ref l), (ref VisitLog l) => _ours.GroundItemSprites(ref l));
-                Visits("mobile sprites", (ref VisitLog l) => _queries.MobileSprites(ref l), (ref VisitLog l) => _ours.MobileSprites(ref l));
-                Visits("mobiles", (ref VisitLog l) => Counted(ref l, _queries.SweepMobiles(ref l)), (ref VisitLog l) => Counted(ref l, _ours.SweepMobiles(ref l)));
-                var ground = new VisitLog { Lines = new List<string>() };
-                Most = new Reached(Math.Max(Most.Live, _live.Count), Math.Max(Most.Ground, _ours.SweepGroundItems(ref ground)), Math.Max(Most.Children, children));
+                Visits("ground sprites", _model.GroundItemSprites, (ref VisitLog l) => _queries.GroundItemSprites(ref l));
+                Visits("mobile sprites", _model.MobileSprites, (ref VisitLog l) => _queries.MobileSprites(ref l));
+                Visits("mobiles", _model.SweepMobiles, (ref VisitLog l) => Counted(ref l, _queries.SweepMobiles(ref l)));
+                int ground = Visits("ground", _model.SweepGroundItems, (ref VisitLog l) => Counted(ref l, _queries.SweepGroundItems(ref l)));
+                Most = new Reached(Math.Max(Most.Live, _live.Count), Math.Max(Most.Ground, ground), Math.Max(Most.Children, children));
+                Visits("worn", _model.SweepWornItems, (ref VisitLog l) => _queries.SweepWornItems(ref l));
+                Visits("contained", _model.SweepContainedItems, (ref VisitLog l) => _queries.SweepContainedItems(ref l));
+                Visits("inputs", _model.SweepInputs, (ref VisitLog l) => _queries.SweepInputs(ref l));
+                Visits("clocks", (ref VisitLog l) => _model.MobileClocks(true, ref l), (ref VisitLog l) => Counted(ref l, _queries.MobileClocks(true, ref l)));
+                Visits("clocks only", (ref VisitLog l) => _model.MobileClocks(false, ref l), (ref VisitLog l) => Counted(ref l, _queries.MobileClocks(false, ref l)));
 
-                Visits("ground", (ref VisitLog l) => Counted(ref l, _queries.SweepGroundItems(ref l)), (ref VisitLog l) => Counted(ref l, _ours.SweepGroundItems(ref l)));
-                Visits("worn", (ref VisitLog l) => _queries.SweepWornItems(ref l), (ref VisitLog l) => _ours.SweepWornItems(ref l));
-                Visits("contained", (ref VisitLog l) => _queries.SweepContainedItems(ref l), (ref VisitLog l) => _ours.SweepContainedItems(ref l));
-                Visits("inputs", (ref VisitLog l) => _queries.SweepInputs(ref l), (ref VisitLog l) => _ours.SweepInputs(ref l));
-                Visits("clocks", (ref VisitLog l) => Counted(ref l, _queries.MobileClocks(true, ref l)), (ref VisitLog l) => Counted(ref l, _ours.MobileClocks(true, ref l)));
-                Visits("clocks only", (ref VisitLog l) => Counted(ref l, _queries.MobileClocks(false, ref l)), (ref VisitLog l) => Counted(ref l, _ours.MobileClocks(false, ref l)));
+                Assert.Equal((_model.Live.Count(r => r.Has<ActiveItemEntry>()), _model.Live.Count(r => r.Tagged<ItemActive>()), _model.Live.Count(r => r.Has<EffectState>())),
+                    (_queries.ActiveEntryCount, _queries.ItemActiveCount, _queries.EffectCount));
 
-                Assert.Equal((_queries.ActiveEntryCount, _queries.ItemActiveCount, _queries.EffectCount), (_ours.ActiveEntryCount, _ours.ItemActiveCount, _ours.EffectCount));
-
-                List<int> dirty = new(), dirtyHere = new(), entries = new(), entriesHere = new(), slots = new(), slotsHere = new();
+                List<int> dirty = new(), entries = new(), slots = new();
                 foreach (Record r in _queries.DirtyEquipment()) dirty.Add(Records.Id(r));
-                foreach (OwnRecord r in _ours.DirtyEquipment()) dirtyHere.Add(r.Slot);
                 foreach (Record r in _queries.ActiveEntryRecords()) entries.Add(Records.Id(r));
-                foreach (OwnRecord r in _ours.ActiveEntryRecords()) entriesHere.Add(r.Slot);
                 foreach (ref ActiveItemEntry e in _queries.ActiveEntries()) slots.Add(e.Slot);
-                foreach (ref ActiveItemEntry e in _ours.ActiveEntryValues()) slotsHere.Add(e.Slot);
-                Assert.Equal(dirty.Order(), dirtyHere.Order());
-                Assert.Equal(entries.Order(), entriesHere.Order());
-                Assert.Equal(slots.Order(), slotsHere.Order());
+                Assert.Equal(_model.Live.Where(r => r.Has<EquipmentSlots>() && r.Tagged<EquipmentDirty>()).Select(r => r.Id).Order(), dirty.Order());
+                Assert.Equal(_model.Live.Where(r => r.Has<ActiveItemEntry>()).Select(r => r.Id).Order(), entries.Order());
+                Assert.Equal(_model.Live.Where(r => r.Has<ActiveItemEntry>()).Select(r => r.Value<ActiveItemEntry>().Slot).Order(), slots.Order());
             }
 
             private delegate void Query(ref VisitLog log);
 
             private static void Counted(ref VisitLog log, int visited) => Assert.Equal(log.Lines.Count, visited);
 
-            private static void Visits(string name, Query theirs, Query ours)
+            // returns the number of visits
+            private static int Visits(string name, Query model, Query store)
             {
                 var a = new VisitLog { Lines = new List<string>() };
                 var b = new VisitLog { Lines = new List<string>() };
-                theirs(ref a);
-                ours(ref b);
+                model(ref a);
+                store(ref b);
                 a.Lines.Sort(StringComparer.Ordinal);
                 b.Lines.Sort(StringComparer.Ordinal);
-                Assert.True(a.Lines.SequenceEqual(b.Lines), $"query {name}: {a.Lines.Count} visits in the library, {b.Lines.Count} here");
+                Assert.True(a.Lines.SequenceEqual(b.Lines), $"query {name}: {a.Lines.Count} visits in the model, {b.Lines.Count} in the store");
+
+                return b.Lines.Count;
             }
         }
 
         private readonly record struct Reached(int Live, int Ground, int Children);
 
-        // null when the stores agree
+        // null when the store and the model agree
         private static Exception Try(List<Op> ops, int seed) => Try(ops, seed, out _);
 
         private static Exception Try(List<Op> ops, int seed, out Pair pair)
@@ -305,7 +523,6 @@ namespace ClassicUO.UnitTests.Ecs
 
             try
             {
-
                 for (int i = 0; i < ops.Count; i++)
                 {
                     pair.Run(ops[i]);
@@ -386,7 +603,7 @@ namespace ClassicUO.UnitTests.Ecs
         }
 
         [Fact]
-        public void Random_Operations_Give_What_The_Library_Gives()
+        public void Random_Operations_Give_What_The_Model_Gives()
         {
             // CUO_RECORD_MODEL_SEED: one seed of a failure
             if (int.TryParse(Environment.GetEnvironmentVariable("CUO_RECORD_MODEL_SEED"), out int one))

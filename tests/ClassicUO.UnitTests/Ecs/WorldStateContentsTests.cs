@@ -346,7 +346,7 @@ namespace ClassicUO.UnitTests.Ecs
                     break;
 
                 case Change.RemoveMiddleThenAdd:
-                    // Friflo's index can reorder on a remove: the order is the stamps'
+                    // the parent index reorders on a remove: the order is the stamps'
                     world.Writer.RemoveWorldItem(world.Items.Get(C), out _);
                     world.Writer.PlaceInContainer(0x4000_7954, 0xEED, 1, 1, 1, 0, PACK, out _);
                     world.Writer.PlaceInContainer(0x4000_7955, 0xEED, 1, 1, 1, 0, PACK, out _);

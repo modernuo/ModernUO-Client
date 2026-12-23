@@ -11,15 +11,6 @@
     </AssemblyAttribute>
   </ItemGroup>
 
-  <!-- What the tests know of the insides of each store: it lives here and compiles in ClassicUO.UnitTests -->
-  <ItemGroup>
-    <Compile Remove="FrifloTests\**;OwnTests\**" />
-  </ItemGroup>
-
   <Import Project="..\..\build\Records.props" />
-
-  <ItemGroup Condition="'$(CuoRecordStore)' != 'own'">
-    <PackageReference Include="Friflo.Engine.ECS" Version="4.0.0-preview.2" />
-  </ItemGroup>
 
 </Project>

@@ -102,19 +102,3 @@ used by BCnEncoder.Net. Copyright (c) .NET Foundation and Contributors, MIT Lice
 
 NuGet package `BCnEncoder.Net` 2.3.0 by Nominom (https://github.com/Nominom/BCnEncoder.NET, commit 74eda8a33075), used here
 under the Unlicense, which asks for no notice. The package declares no copyright line.
-
-## Friflo.Engine.ECS (MIT)
-
-NuGet package `Friflo.Engine.ECS` 4.0.0-preview.2 (https://github.com/friflo/Friflo.Engine.ECS, commit f0341fc4430a).
-Copyright (c) 2024 Ullrich Praetz, MIT License: [licenses/Friflo.Engine.ECS-LICENSE](licenses/Friflo.Engine.ECS-LICENSE).
-
-## Friflo.Json (LGPL-3.0-only)
-
-NuGet packages `Friflo.Json.Fliox`, `Friflo.Json.Fliox.Annotation` and `Friflo.Json.Burst`, all 1.0.4, used by
-Friflo.Engine.ECS. Copyright line as the packages declare it: Ullrich Praetz. GNU Lesser General Public License, version 3
-only: [licenses/Friflo.Json.Fliox-LICENSE](licenses/Friflo.Json.Fliox-LICENSE), which builds on the GNU General Public
-License, version 3: [licenses/GPL-3.0-LICENSE](licenses/GPL-3.0-LICENSE).
-
-The library is used unmodified, under the LGPL-3.0, and is compiled into the executable. Its source is at
-https://github.com/friflo/Friflo.Json.Fliox, commit 6ac89217ad3e. The client's own source and build instructions are at
-https://github.com/modernuo/ModernUO-Client, so it can be rebuilt with a changed version of the library.

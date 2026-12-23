@@ -850,7 +850,23 @@ namespace ClassicUO.UnitTests.Ecs
 
         private const uint OTHER = 0x0000_0400;
 
-        // a mobile whose record is not the first one under its id: RecordLibrary.WrapTo needs an earlier generation to go back to
+        /// <summary>The next record created gets the id and the generation of <paramref name="stale"/>, whose record was the last one
+        /// deleted. The store itself never gives a generation again (it retires the slot), so the generation is set back: what
+        /// the effects do with a handle that is valid for another record stays covered.</summary>
+        private static void GiveNextRecordTheHandleOf(ClassicUO.Ecs.Own.RecordStore store, Record stale)
+        {
+            Record t = store.Create();
+
+            if (t.Slot != stale.Slot || stale.Generation < 3)
+            {
+                throw new InvalidOperationException($"the stale handle's id was not reused, or it is the id's first record: {stale}, now {t}");
+            }
+
+            // the delete adds one, the next create another
+            ClassicUO.Ecs.Own.RecordStore.Delete(ClassicUO.Ecs.Own.RecordStore.SetGenerationForTests(t, stale.Generation - 2));
+        }
+
+        // a mobile whose record is not the first one under its id: GiveNextRecordTheHandleOf needs an earlier generation to go back to
         private static void AddReusedMobile(World w, uint serial, ushort x, ushort y)
         {
             Record first = Records.Create(w.Ecs.Mirror.Store);
@@ -860,14 +876,14 @@ namespace ClassicUO.UnitTests.Ecs
             Records.Id(e).Should().Be(Records.Id(first));
         }
 
-        // Codex audit (ecs-effects-own) P3: a record removed without a hook, its id then reused until the revision wraps, and a
+        // Codex audit (ecs-effects-own) P3: a record removed without a hook, its id and generation then given out again, and a
         // record of another mobile (or an item under the same serial) created there: the stale handle is valid again. The read
         // must still find the endpoint gone (the record is not its object's: other serial, other kind), so the moving effect
         // lands where its target last was.
         [Theory]
         [InlineData(false)]
         [InlineData(true)]
-        public void A_Stale_Endpoint_Handle_Whose_Revision_Wrapped_Does_Not_Follow_The_New_Record(bool itemUnderTheSerial)
+        public void A_Stale_Endpoint_Handle_That_Is_Valid_Again_Does_Not_Follow_The_New_Record(bool itemUnderTheSerial)
         {
             uint newcomer = itemUnderTheSerial ? TARGET : OTHER;
 
@@ -883,7 +899,7 @@ namespace ClassicUO.UnitTests.Ecs
                 {
                     w.Ecs.Mirror.TryGetEntity(TARGET, out var stale).Should().BeTrue();
                     w.Ecs.Mirror.Remove(TARGET); // no hook sees it
-                    RecordLibrary.WrapTo(w.Ecs.Mirror.Store, stale);
+                    GiveNextRecordTheHandleOf(w.Ecs.Mirror.Store, stale);
 
                     if (itemUnderTheSerial)
                     {
@@ -895,12 +911,12 @@ namespace ClassicUO.UnitTests.Ecs
                     }
 
                     w.Ecs.Mirror.TryGetEntity(newcomer, out var rec).Should().BeTrue();
-                    (Records.Id(rec), Records.Generation(rec)).Should().Be((Records.Id(stale), Records.Generation(stale)), "the new record has the stale handle's id and revision");
+                    (Records.Id(rec), Records.Generation(rec)).Should().Be((Records.Id(stale), Records.Generation(stale)), "the new record has the stale handle's id and generation");
                 }
             });
         }
 
-        // P3, the re-key: an endpoint found gone after an unhooked removal must not come back when a record that wrapped onto its
+        // P3, the re-key: an endpoint found gone after an unhooked removal must not come back when a record that got its
         // old handle is re-keyed by a death
         [Fact]
         public void A_Gone_Endpoint_Is_Not_Revived_By_A_Rekey_Of_A_Record_On_Its_Old_Handle()
@@ -925,7 +941,7 @@ namespace ClassicUO.UnitTests.Ecs
                 }
                 else if (i == 4)
                 {
-                    RecordLibrary.WrapTo(w.Ecs.Mirror.Store, stale[w]);
+                    GiveNextRecordTheHandleOf(w.Ecs.Mirror.Store, stale[w]);
 
                     AddMobile(w, OTHER, 1003, 1012);
                 }
