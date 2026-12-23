@@ -17,7 +17,7 @@ namespace ClassicUO.Graphics.Fna
     /// </remarks>
     public static class FnaDllMap
     {
-        private static readonly string Os = OperatingSystem.IsWindows() ? "windows" : OperatingSystem.IsMacOS() ? "osx" : "linux";
+        internal static readonly string Os = OperatingSystem.IsWindows() ? "windows" : OperatingSystem.IsMacOS() ? "osx" : "linux";
 
         private static IntPtr _sdl; // loaded ahead of a library that links it
 

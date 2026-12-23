@@ -10,7 +10,6 @@ using ClassicUO.Resources;
 using ClassicUO.Utility;
 using ClassicUO.Utility.Logging;
 using ClassicUO.Utility.Platforms;
-using SDL3;
 using System;
 using System.Globalization;
 using System.IO;
@@ -107,7 +106,6 @@ namespace ClassicUO
             ReadSettingsFromArgs(args);
 
             FnaHost.PrepareProcess(CUOEnviroment.IsHighDPI);
-            Environment.SetEnvironmentVariable(SDL.SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH, "1");
 
             string globalSettingsPath = Settings.GetSettingsFilepath();
 
