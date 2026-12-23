@@ -119,7 +119,7 @@ namespace ClassicUO.Game.Scenes
         }
 
         // how many render-list entries ahead DrawWorldRenderList prefetches an object's own memory, then an item's record
-        // slot (the node stage), then what the record has outside the slot (the row stage)
+        // slot (the node stage), then the row stage, which fetches nothing now (the row is in the slot)
         private const int OBJECT_AHEAD = 16, NODE_AHEAD = 8, ROW_AHEAD = 4;
 
 #if CUO_DEVTOOLS

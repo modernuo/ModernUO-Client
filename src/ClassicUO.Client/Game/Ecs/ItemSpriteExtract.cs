@@ -190,7 +190,7 @@ namespace ClassicUO.Game
 
             if (record)
             {
-                // the packed ItemDrawRow (one cache line); every item record has it from its creation
+                // the packed ItemDrawRow (in the 48-byte slot, which can span two cache lines); every item record has it from its creation
                 ref readonly ClassicUO.Ecs.ItemDrawRow r = ref data.Get<ClassicUO.Ecs.ItemDrawRow>();
                 i.Serial = item.Serial;
                 i.Graphic = r.Graphic;
