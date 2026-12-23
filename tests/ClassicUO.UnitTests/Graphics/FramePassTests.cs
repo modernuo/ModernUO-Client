@@ -342,10 +342,14 @@ namespace ClassicUO.UnitTests.Graphics
             Set(_seam.Game, "<Gfx>k__BackingField", device);
 
             string[] Passes() => device.Take().Where(c => c.StartsWith("pass:") || c.StartsWith("clear:") || c.StartsWith("draw:") || c.StartsWith("instances:"))
-                .Select(c => c.StartsWith("draw:") || c.StartsWith("instances:") ? "draw" : c.Split(',')[0] + (c.StartsWith("pass:") ? "," + c.Split(',', 2)[1] : "")).ToArray();
+                .Select(c => c.StartsWith("draw:") || c.StartsWith("instances:") ? "draw" : c).ToArray();
 
-            string clear = "clear:" + (GfxClearParts.Colour | GfxClearParts.Depth | GfxClearParts.Stencil).ToString().Split(',')[0];
-            Passes();
+            // the whole call, with all its parts and values: a clear of the colour alone must not pass
+            device.BeginPass(null, GfxLoad.Clear, GfxLoad.Clear, default);
+            device.Take();
+            device.Clear(GfxClearParts.Colour | GfxClearParts.Depth | GfxClearParts.Stencil, new GfxClear(Vector4.Zero));
+            string clear = Assert.Single(device.Take());
+            Assert.StartsWith("clear:Colour, Depth, Stencil,", clear);
             Ui(true);
             Assert.Equal(new[] { "pass:cache,Keep,Discard", clear, "pass:ui,Keep,Discard", clear, "draw" }, Passes());
             Ui(true);

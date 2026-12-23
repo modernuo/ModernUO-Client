@@ -65,8 +65,9 @@ namespace ClassicUO.Graphics
         protected abstract bool IsCurrent(GfxTarget target);
 
         /// <summary>
-        /// Goes up each time the contents of buffers and targets were lost. An owner that keeps a copy of what it wrote compares
-        /// the count with the one at its last write, and writes again when they differ.
+        /// Goes up each time the contents of buffers and targets may have been lost. An owner that keeps a copy of what it wrote
+        /// compares the count with the one at its last write, and writes again when they differ. Mesh layers and static buffers
+        /// do not compare it yet.
         /// </summary>
         public int Resets { get; protected set; }
 
