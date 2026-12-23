@@ -19,6 +19,8 @@ namespace ClassicUO.Graphics.Fna
     {
         private static readonly string Os = OperatingSystem.IsWindows() ? "windows" : OperatingSystem.IsMacOS() ? "osx" : "linux";
 
+        private static IntPtr _sdl; // loaded ahead of a library that links it
+
         /// <summary>Before the first use of FNA. FNA sets its resolver itself only where code can be compiled at run time, which
         /// the client turns off in all its builds (PublishAot).</summary>
         public static void Init() => Map(typeof(Microsoft.Xna.Framework.Game).Assembly);
@@ -29,10 +31,34 @@ namespace ClassicUO.Graphics.Fna
 #pragma warning restore CA2255
         internal static void MapOwnImports() => Map(typeof(FnaDllMap).Assembly);
 
-        internal static IntPtr LoadFna3d() => NativeLibrary.Load(FileName("FNA3D", Os), typeof(FnaDllMap).Assembly, null);
+        internal static IntPtr LoadFna3d()
+        {
+            LoadNeededFirst("FNA3D", typeof(FnaDllMap).Assembly, null);
 
-        internal static bool TryLoadFna3d(out IntPtr library) =>
-            NativeLibrary.TryLoad(FileName("FNA3D", Os), typeof(FnaDllMap).Assembly, null, out library);
+            return NativeLibrary.Load(FileName("FNA3D", Os), typeof(FnaDllMap).Assembly, null);
+        }
+
+        internal static bool TryLoadFna3d(out IntPtr library)
+        {
+            LoadNeededFirst("FNA3D", typeof(FnaDllMap).Assembly, null);
+
+            return NativeLibrary.TryLoad(FileName("FNA3D", Os), typeof(FnaDllMap).Assembly, null, out library);
+        }
+
+        /// <returns>The file to load before <paramref name="library"/>, or null. FNA3D and FAudio link SDL3, and outside Windows
+        /// their files do not say where it is (only a NativeAOT client has an rpath for it): loaded first, it is found by its
+        /// name.</returns>
+        internal static string NeededFirst(string library, string os) =>
+            os != "windows" && library is "FNA3D" or "FAudio" ? FileName("SDL3", os) : null;
+
+        // a failure is left to the load that follows, which names what is missing
+        private static void LoadNeededFirst(string library, Assembly assembly, DllImportSearchPath? path)
+        {
+            if (_sdl == IntPtr.Zero && NeededFirst(library, Os) is { } file)
+            {
+                NativeLibrary.TryLoad(file, assembly, path, out _sdl);
+            }
+        }
 
         /// <param name="os">As FNA's map names it; every Unix but macOS has the names of Linux.</param>
         /// <returns>Null for a library that has its own name everywhere.</returns>
@@ -57,7 +83,16 @@ namespace ClassicUO.Graphics.Fna
             if (!OperatingSystem.IsWindows())
             {
                 NativeLibrary.SetDllImportResolver(assembly, static (name, from, path) =>
-                    FileName(name, Os) is { } file ? NativeLibrary.Load(file, from, path) : IntPtr.Zero);
+                {
+                    if (FileName(name, Os) is not { } file)
+                    {
+                        return IntPtr.Zero;
+                    }
+
+                    LoadNeededFirst(name, from, path);
+
+                    return NativeLibrary.Load(file, from, path);
+                });
             }
         }
     }

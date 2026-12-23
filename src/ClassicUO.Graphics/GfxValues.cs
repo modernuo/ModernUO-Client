@@ -34,6 +34,13 @@ namespace ClassicUO.Graphics
     }
 
     /// <summary>The parameters of every program. Compared as bytes, so it must have no padding.</summary>
+    /// <remarks>
+    /// <para>The matrices are for row vectors, as those of XNA: a position is multiplied as
+    /// position * <see cref="WorldMatrix"/> * <see cref="MatrixTransform"/>, with the translation in the fourth row.</para>
+    /// <para>Pixel centres are at half coordinates (Direct3D 10 and later). IsometricWorld.fx then moves every vertex left and
+    /// up by 0.5 / <see cref="ViewportSize"/> in clip space, a quarter of a pixel, and nothing undoes that: a port of the shader
+    /// keeps the shift, or its pictures differ.</para>
+    /// </remarks>
     [StructLayout(LayoutKind.Sequential, Pack = 4)]
     public struct GfxUniforms
     {

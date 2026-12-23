@@ -31,6 +31,19 @@ namespace ClassicUO.UnitTests.Graphics
         public void A_Library_Has_A_File_Per_System(string library, string os, string file) =>
             Assert.Equal(file, FnaDllMap.FileName(library, os));
 
+        [Theory]
+        [InlineData("FNA3D", "linux", "libSDL3.so.0")]
+        [InlineData("FNA3D", "osx", "libSDL3.0.dylib")]
+        [InlineData("FAudio", "linux", "libSDL3.so.0")]
+        [InlineData("FAudio", "osx", "libSDL3.0.dylib")]
+        [InlineData("FNA3D", "windows", null)]
+        [InlineData("FAudio", "windows", null)]
+        [InlineData("SDL3", "linux", null)]
+        [InlineData("SDL3", "osx", null)]
+        [InlineData("dav1dfile", "linux", null)]
+        public void Sdl_Is_Loaded_Before_What_Links_It_Outside_Windows(string library, string os, string first) =>
+            Assert.Equal(first, FnaDllMap.NeededFirst(library, os));
+
         // FNA's app.config is the FNA.dll.config of a build: the same names, whichever of the two maps FNA's own imports
         [Fact]
         public void The_Names_Are_Those_Of_Fnas_Own_Map()
