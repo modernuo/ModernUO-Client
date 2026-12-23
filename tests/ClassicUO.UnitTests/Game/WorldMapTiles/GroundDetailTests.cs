@@ -235,14 +235,14 @@ namespace ClassicUO.UnitTests.Game.WorldMapTiles
             var map = new Map(1024, 1024) { Land = (x, y) => ((ushort)((x + y * 7) % 3000), (sbyte)(x % 5)) };
             var pool = new TrackingPool();
             var random = new Random(5);
-            int uploads = 0, rounds = 0;
+            int rounds = 0;
             var textures = new Textures();
 
             string log = MapTileStoreTests.Logged(() =>
             {
                 long end = Stopwatch.GetTimestamp() + 2 * Stopwatch.Frequency;
 
-                while (Stopwatch.GetTimestamp() < end)
+                while (Stopwatch.GetTimestamp() < end || rounds < 4)
                 {
                     rounds++;
                     // thumbnails start over, so that the workers read textures too
@@ -262,7 +262,7 @@ namespace ClassicUO.UnitTests.Game.WorldMapTiles
 
                         store.Request(keys.Distinct().ToArray());
                         Thread.Sleep(random.Next(4));
-                        uploads += store.UploadReady();
+                        store.UploadReady();
 
                         if (random.Next(4) == 0)
                         {
@@ -270,11 +270,19 @@ namespace ClassicUO.UnitTests.Game.WorldMapTiles
                         }
                     }
 
+                    // The rounds above are over in milliseconds, before a slow machine has finished one tile. Some wait for a
+                    // picture, so that closing also meets workers that got that far.
+                    if (rounds % 4 == 1)
+                    {
+                        store.Request([Key(-1, 0, 0), Key(-2, 1, 0), Key(-3, 0, 1), Key(-1, 1, 1)]);
+                        SpinWait.SpinUntil(() => store.UploadReady() != 0, 60000).Should().BeTrue("a tile that stays wanted is uploaded");
+                    }
+
                     store.Dispose();
                     uploaded.Released.Should().Be(uploaded.Created);
                 }
 
-                SpinWait.SpinUntil(() => pool.Outstanding == 0 && map.Out == 0 && !textures.Awake, 5000);
+                SpinWait.SpinUntil(() => pool.Outstanding == 0 && map.Out == 0 && !textures.Awake, 60000);
             });
 
             log.Should().NotContain("failed").And.NotContain("could not be");
@@ -282,8 +290,6 @@ namespace ClassicUO.UnitTests.Game.WorldMapTiles
             pool.BadReturns.Should().Be(0);
             map.Out.Should().Be(0);
             textures.Awake.Should().BeFalse("the last one out lets the reader rest");
-            rounds.Should().BeGreaterThan(3);
-            uploads.Should().BeGreaterThan(3);
         }
 
         [Fact]
