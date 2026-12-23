@@ -432,6 +432,11 @@ namespace ClassicUO.Graphics
             ForgetStateCore();
         }
 
+        /// <summary>
+        /// Releases what the device made for itself, after which nothing may draw. The owners dispose their buffers, textures and
+        /// targets before it, as far as they still know them; those that are left (the pages of the atlases) go with the
+        /// native device. A second call does nothing.
+        /// </summary>
         public abstract void Dispose();
 
         // ---- for the backends ----

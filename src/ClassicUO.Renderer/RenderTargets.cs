@@ -6,7 +6,7 @@ using System;
 
 namespace ClassicUO.Renderer
 {
-    public class RenderTargets
+    public class RenderTargets : IDisposable
     {
         private GfxTarget _uiRenderTarget;
         private GfxTarget _lightRenderTarget;
@@ -211,6 +211,19 @@ namespace ClassicUO.Renderer
             _candidateWorld?.Dispose(); _candidateLight?.Dispose();
             _candidateWorld = _candidateLight = null;
             WorldCandidateBytes = 0;
+        }
+
+        /// <summary>All targets and the background. None of them may be the current target. Can be called twice.</summary>
+        public void Dispose()
+        {
+            CancelWorldCandidate();
+            _uiRenderTarget?.Dispose(); _uiCacheRenderTarget?.Dispose();
+            _worldRenderTarget?.Dispose(); _lightRenderTarget?.Dispose();
+            _borderRenderTarget?.Dispose();
+            _background?.Dispose();
+            _uiRenderTarget = _uiCacheRenderTarget = _worldRenderTarget = _lightRenderTarget = _borderRenderTarget = null;
+            _background = null;
+            HasCompleteWorld = false;
         }
 
         private static long TargetBytes(GfxTarget target)

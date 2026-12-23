@@ -44,6 +44,7 @@ namespace ClassicUO.UnitTests.Graphics
         /// <summary>What a read of the whole back buffer gives; null: zeros.</summary>
         public byte[] BackBufferPixels;
         public int Disposals;
+        public Action OnDispose;
 
         // what the next draw would use
         public GfxTarget Target;
@@ -292,6 +293,7 @@ namespace ClassicUO.UnitTests.Graphics
         public override void Dispose()
         {
             Disposals++;
+            OnDispose?.Invoke();
             if (Record) Calls.Add("dispose");
         }
 

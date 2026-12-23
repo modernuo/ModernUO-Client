@@ -154,7 +154,7 @@ namespace ClassicUO
 
         public void Unload()
         {
-            FileManager.Dispose();
+            FileManager?.Dispose(); // null after a start that failed before the files were open
             World?.Map?.Destroy();
             World?.ReleasePools();
         }

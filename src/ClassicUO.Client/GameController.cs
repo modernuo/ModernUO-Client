@@ -423,10 +423,26 @@ namespace ClassicUO
 
             UO.Unload();
 
-            _gpuWorld?.Dispose();
-            _gpuWorld = null;
+            DisposeGraphics();
 
             base.UnloadContent();
+        }
+
+        /// <summary>
+        /// Ends the drawing, users before what they use: the GPU world (it shares the device), the targets, the batcher, the
+        /// device. The scene is gone before (OnExiting). FNA calls UnloadContent when its device is about to go; it releases
+        /// what is left, such as the pages of the atlases, then its device, and the window last. After a start that failed
+        /// some of these were never made.
+        /// </summary>
+        internal void DisposeGraphics()
+        {
+            _gpuWorld?.Dispose();
+            _gpuWorld = null;
+            _renderTargets?.Dispose();
+            _uoSpriteBatch?.Dispose();
+            _uoSpriteBatch = null;
+            GraphicsHost?.Dispose();
+            Gfx = null;
         }
 
         public void SetWindowTitle(string title)
