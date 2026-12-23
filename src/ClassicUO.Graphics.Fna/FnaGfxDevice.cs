@@ -402,15 +402,13 @@ namespace ClassicUO.Graphics.Fna
         {
             _slot0Lost = true;
 
-            if (target == null)
+            fixed (byte* p = into)
             {
-                var pixels = new byte[into.Length];
-                _device.ReadBackBuffer(rect, pixels);
-                pixels.CopyTo(into);
-            }
-            else
-            {
-                fixed (byte* p = into)
+                if (target == null)
+                {
+                    _device.ReadBackBuffer(rect, (IntPtr)p, into.Length);
+                }
+                else
                 {
                     _device.ReadTarget(((FnaTarget)target).Target, rect, (IntPtr)p, into.Length);
                 }

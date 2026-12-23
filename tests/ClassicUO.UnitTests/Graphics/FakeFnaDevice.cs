@@ -243,7 +243,14 @@ namespace ClassicUO.UnitTests.Graphics
         public void Draw(int vertices, int firstIndex, int triangles) => Add($"draw {vertices} {firstIndex} {triangles}");
         public void DrawInstanced(int instances) => Add($"draw instances {instances}");
         public void ReadTarget(RenderTarget2D target, in Rectangle rect, IntPtr into, int bytes) => Add($"read {R(rect)} {bytes}");
-        public void ReadBackBuffer(in Rectangle rect, byte[] into) => Add($"read back {R(rect)} {into.Length}");
+        /// <summary>What a read of the back buffer writes to the memory it was given; null: nothing.</summary>
+        public byte[] BackBufferPixels;
+
+        public void ReadBackBuffer(in Rectangle rect, IntPtr into, int bytes)
+        {
+            if (Record) Add($"read back {R(rect)} {bytes}");
+            if (BackBufferPixels != null) System.Runtime.InteropServices.Marshal.Copy(BackBufferPixels, 0, into, bytes);
+        }
         public void Dispose() => Add("dispose");
 
         /// <summary>As FNA after Dispose, without the native call (there is no device).</summary>

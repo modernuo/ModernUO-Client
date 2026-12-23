@@ -420,6 +420,23 @@ namespace ClassicUO.UnitTests.Graphics
             Assert.Equal(new[] { "read 1,1,2,2 16", "read back 0,0,2,2 16" }, _fna.Take());
         }
 
+        // a 4K screenshot is 33 MB: not twice
+        [Fact]
+        public void The_Back_Buffer_Is_Read_Straight_Into_The_Callers_Memory()
+        {
+            _fna.Record = false;
+            _fna.BackBufferPixels = new byte[256 * 256 * 4];
+            new Random(1).NextBytes(_fna.BackBufferPixels);
+            var pixels = new byte[256 * 256 * 4];
+            _device.ReadPixels(null, new Rectangle(0, 0, 1, 1), pixels);
+            long before = GC.GetAllocatedBytesForCurrentThread();
+
+            _device.ReadPixels(null, new Rectangle(0, 0, 256, 256), pixels);
+
+            Assert.True(GC.GetAllocatedBytesForCurrentThread() - before < 1024);
+            Assert.Equal(_fna.BackBufferPixels, pixels);
+        }
+
         // the resolve happens when another target is bound
         [Fact]
         public void A_Multisampled_Target_Is_Read_When_It_Is_Not_Current()

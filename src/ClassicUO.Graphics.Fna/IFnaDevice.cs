@@ -71,7 +71,7 @@ namespace ClassicUO.Graphics.Fna
         void DrawInstanced(int instances);
 
         void ReadTarget(RenderTarget2D target, in Rectangle rect, IntPtr into, int bytes);
-        void ReadBackBuffer(in Rectangle rect, byte[] into);
+        void ReadBackBuffer(in Rectangle rect, IntPtr into, int bytes);
 
 #if CUO_DEVTOOLS
         // what FNA holds, for the check before a draw (FnaStateCheck.cs)

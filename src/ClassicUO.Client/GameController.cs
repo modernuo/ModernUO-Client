@@ -2007,10 +2007,7 @@ namespace ClassicUO
             }
 
             // the composited frame (world, overhead text, UI, cursor tooltip), before Present
-            using (FileStream fileStream = File.Create(Path.ChangeExtension(path, null) + "_screen.png"))
-            {
-                GraphicsHost.SaveBackBuffer(fileStream);
-            }
+            GraphicsHost.SaveBackBuffer(Path.ChangeExtension(path, null) + "_screen.png");
 
             Log.Info($"World render target saved: {path}");
         }
@@ -2036,22 +2033,19 @@ namespace ClassicUO
                 $"screenshot_{DateTime.Now:yyyy-MM-dd_hh-mm-ss}_{Environment.ProcessId}.png"
             );
 
-            using (FileStream fileStream = File.Create(path))
-            {
-                GraphicsHost.SaveBackBuffer(fileStream);
-                string message = string.Format(ResGeneral.ScreenshotStoredIn0, path);
+            GraphicsHost.SaveBackBuffer(path);
+            string message = string.Format(ResGeneral.ScreenshotStoredIn0, path);
 
-                if (
-                    ProfileManager.CurrentProfile == null
-                    || ProfileManager.CurrentProfile.HideScreenshotStoredInMessage
-                )
-                {
-                    Log.Info(message);
-                }
-                else
-                {
-                    GameActions.Print(UO.World, message, 0x44, MessageType.System);
-                }
+            if (
+                ProfileManager.CurrentProfile == null
+                || ProfileManager.CurrentProfile.HideScreenshotStoredInMessage
+            )
+            {
+                Log.Info(message);
+            }
+            else
+            {
+                GameActions.Print(UO.World, message, 0x44, MessageType.System);
             }
         }
     }

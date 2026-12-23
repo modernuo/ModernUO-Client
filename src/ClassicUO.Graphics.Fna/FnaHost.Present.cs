@@ -8,7 +8,7 @@ namespace ClassicUO.Graphics.Fna
     {
         internal const string MailboxHint = "FNA3D_VULKAN_FORCE_MAILBOX_VSYNC";
 
-        /// <summary>What was asked for. Resets the device when it changes.</summary>
+        /// <summary>What was asked for.</summary>
         public bool VSync => _device.WantedVSync;
 
         /// <summary>What the device was made or last reset with.</summary>
@@ -17,6 +17,7 @@ namespace ClassicUO.Graphics.Fna
         /// <summary>The mode in force.</summary>
         public PresentModeKind PresentMode { get; private set; }
 
+        /// <summary>Resets the device when it changes.</summary>
         public void SetVSync(bool on)
         {
             if (_device.WantedVSync != on)

@@ -2,6 +2,7 @@
 
 using System;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 
@@ -156,7 +157,21 @@ namespace ClassicUO.Graphics.Fna
             _device.DrawInstancedPrimitives(PrimitiveType.TriangleList, 0, 0, 4, 0, 2, instances);
 
         public void ReadTarget(RenderTarget2D target, in Rectangle rect, IntPtr into, int bytes) => target.GetDataPointerEXT(0, rect, into, bytes);
-        public void ReadBackBuffer(in Rectangle rect, byte[] into) => _device.GetBackBufferData(rect, into, 0, into.Length);
+
+        // GetBackBufferData makes the same call but takes only an array
+        public unsafe void ReadBackBuffer(in Rectangle rect, IntPtr into, int bytes)
+        {
+            ObjectDisposedException.ThrowIf(_device.IsDisposed, _device);
+            BackBuffer.Read(FnaHost.GLDevice(_device), rect.X, rect.Y, rect.Width, rect.Height, into, bytes);
+        }
+
+        // through FNA's assembly, whose DllMap finds the library on Linux and macOS (as in FnaImage)
+        private static unsafe class BackBuffer
+        {
+            public static readonly delegate* unmanaged[Cdecl]<IntPtr, int, int, int, int, IntPtr, int, void> Read =
+                (delegate* unmanaged[Cdecl]<IntPtr, int, int, int, int, IntPtr, int, void>)NativeLibrary.GetExport(
+                    NativeLibrary.Load("FNA3D", typeof(GraphicsDevice).Assembly, null), "FNA3D_ReadBackbuffer");
+        }
 
 #if CUO_DEVTOOLS
         public BlendState HeldBlend => _device.BlendState;

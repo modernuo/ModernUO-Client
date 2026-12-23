@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 using System;
+using System.Collections.Generic;
+using System.IO;
 using System.Linq;
-using ClassicUO.Game.Scenes;
-using ClassicUO.Renderer;
 using Mono.Cecil;
 using Xunit;
 
@@ -11,44 +11,76 @@ namespace ClassicUO.UnitTests.Graphics
 {
     public sealed class FnaTypesTests
     {
-        private const string Xna = "Microsoft.Xna.Framework.Graphics.";
+        private const string Xna = "Microsoft.Xna.Framework.Graphics.", Manager = "Microsoft.Xna.Framework.GraphicsDeviceManager";
 
-        // What the client still uses of FNA's graphics: the vertex layouts, which the FNA backend reads, and two enums
-        private static readonly string[] Types =
+        // What is left of FNA's graphics by module, and nothing in any other: the vertex layouts, which the FNA backend reads,
+        // and two enums
+        private static readonly Dictionary<string, string[]> Types = new()
         {
-            "SurfaceFormat", "SpriteEffects", "IVertexType", "VertexDeclaration", "VertexElement", "VertexElementFormat", "VertexElementUsage"
+            ["cuo"] = new[] { "SpriteEffects" },
+            ["ClassicUO.Renderer"] = new[]
+            {
+                "SurfaceFormat", "SpriteEffects", "IVertexType", "VertexDeclaration", "VertexElement", "VertexElementFormat", "VertexElementUsage"
+            }
         };
+
+        // every module of ours next to the tests but the backend itself; also those that use nothing of FNA today
+        private static List<ModuleDefinition> Modules()
+        {
+            var modules = Directory.GetFiles(AppContext.BaseDirectory, "*.dll")
+                .Where(f => Path.GetFileName(f) is var name && (name == "cuo.dll" || name.StartsWith("ClassicUO.") || name.StartsWith("Uo.")))
+                .Where(f => Path.GetFileName(f) is not ("ClassicUO.Graphics.Fna.dll" or "ClassicUO.UnitTests.dll"))
+                .Select(ModuleDefinition.ReadModule).ToList();
+
+            // those that reference FNA
+            foreach (string name in new[] { "cuo", "ClassicUO.Renderer", "ClassicUO.Graphics", "ClassicUO.IO", "ClassicUO.Utility" })
+            {
+                Assert.Contains(modules, m => m.Assembly.Name.Name == name);
+            }
+
+            return modules;
+        }
 
         // Textures, targets, passes, states and draws go through GfxDevice, the device itself through FnaHost. Read from the
         // compiled code, so it does not matter what a variable is called. It sees the variant it was built with.
         [Fact]
-        public void The_Client_Does_Not_Use_Fnas_Device()
+        public void Only_The_Backend_Uses_Fnas_Device()
         {
-            foreach (Type inside in new[] { typeof(GameScene), typeof(UltimaBatcher2D) })
+            foreach (ModuleDefinition module in Modules())
             {
-                using ModuleDefinition module = ModuleDefinition.ReadModule(inside.Assembly.Location);
+                string name = module.Assembly.Name.Name;
                 string[] types = module.GetTypeReferences().Select(t => t.FullName).ToArray();
+                string[] graphics = types.Where(t => t.StartsWith(Xna)).Select(t => t.Substring(Xna.Length)).ToArray();
+
+                Assert.Empty(graphics.Except(Types.GetValueOrDefault(name, Array.Empty<string>())).Select(t => $"{name}: {t}"));
                 // the backend's own view of a texture or the device
                 Assert.DoesNotContain(types, t => t.StartsWith("ClassicUO.Graphics.Fna.IFna"));
-                string[] graphics = types.Where(t => t.StartsWith(Xna)).Select(t => t.Substring(Xna.Length)).ToArray();
-                Assert.Contains("SpriteEffects", graphics);
-                Assert.Empty(graphics.Except(Types));
                 Assert.DoesNotContain("Microsoft.Xna.Framework.FNALoggerEXT", types);
+                // calls past FNA, for which an IntPtr is enough
+                Assert.DoesNotContain(module.ModuleReferences, r => r.Name.Contains("FNA3D", StringComparison.OrdinalIgnoreCase));
+                module.Dispose();
             }
         }
 
-        // The game makes the manager and hands it to the host; phase 2 replaces both.
+        // The game makes the manager and hands it to the host; phase 2 replaces both. The full name of a member has the types of
+        // its signature and its generic arguments in it.
         [Fact]
         public void Only_The_Games_Constructor_Names_The_Device_Manager()
         {
-            using ModuleDefinition module = ModuleDefinition.ReadModule(typeof(GameScene).Assembly.Location);
-            string[] users = module.GetTypes().SelectMany(t => t.Methods).Where(m => m.HasBody && m.Body.Instructions.Any(i =>
-                    i.Operand is MemberReference r && (Named(r) || Named(r.DeclaringType)))).Select(m => m.FullName).ToArray();
+            foreach (ModuleDefinition module in Modules())
+            {
+                TypeDefinition[] types = module.GetTypes().ToArray();
+                string[] users = types.SelectMany(t => t.Methods).Where(Uses).Select(m => m.FullName).ToArray();
+                Assert.Equal(module.Assembly.Name.Name == "cuo" ? new[] { "System.Void ClassicUO.GameController::.ctor()" } : Array.Empty<string>(), users);
+                Assert.DoesNotContain(types, t => Named(t.BaseType) || t.Interfaces.Any(i => Named(i.InterfaceType)) || t.Fields.Any(Named)
+                    || t.Properties.Any(Named) || t.Events.Any(Named));
+                module.Dispose();
+            }
 
-            Assert.Equal(new[] { "System.Void ClassicUO.GameController::.ctor()" }, users);
-            Assert.DoesNotContain(module.GetTypes().SelectMany(t => t.Fields), f => Named(f.FieldType));
+            static bool Uses(MethodDefinition m) => Named(m) || m.HasBody &&
+                (m.Body.Variables.Any(v => Named(v.VariableType)) || m.Body.Instructions.Any(i => i.Operand is MemberReference r && Named(r)));
 
-            static bool Named(MemberReference r) => r?.FullName == "Microsoft.Xna.Framework.GraphicsDeviceManager";
+            static bool Named(MemberReference r) => r?.FullName.Contains(Manager) == true;
         }
     }
 }

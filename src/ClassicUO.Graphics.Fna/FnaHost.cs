@@ -102,12 +102,21 @@ namespace ClassicUO.Graphics.Fna
             _device.ApplyChanges();
         }
 
-        /// <summary>Writes the back buffer as a PNG, as it will be presented. Waits for the GPU and allocates.</summary>
-        public void SaveBackBuffer(Stream stream)
+        /// <summary>Writes the back buffer to a PNG file, as it will be presented. Waits for the GPU and allocates. When it
+        /// cannot be read, no file is made.</summary>
+        public void SaveBackBuffer(string path)
         {
             var bounds = new Rectangle(0, 0, BackBufferWidth, BackBufferHeight);
+
+            if (bounds.Width <= 0 || bounds.Height <= 0)
+            {
+                throw new InvalidOperationException("The back buffer is empty");
+            }
+
             var pixels = new byte[bounds.Width * bounds.Height * 4];
             Gfx.ReadPixels(null, bounds, pixels);
+
+            using FileStream stream = File.Create(path);
             FnaImage.SavePng(stream, bounds.Width, bounds.Height, pixels);
         }
 

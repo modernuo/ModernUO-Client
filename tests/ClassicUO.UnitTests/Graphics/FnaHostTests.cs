@@ -216,13 +216,49 @@ namespace ClassicUO.UnitTests.Graphics
             byte[] pixels = new byte[24];
             for (int i = 0; i < pixels.Length; i++) pixels[i] = (byte)(i * 10 + 1);
             _fna.Recording.BackBufferPixels = pixels;
-            using MemoryStream file = new(), expected = new();
+            using MemoryStream expected = new();
+            string path = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
 
-            host.SaveBackBuffer(file);
+            try
+            {
+                host.SaveBackBuffer(path);
 
-            FnaImage.SavePng(expected, 3, 2, pixels);
-            Assert.Equal(expected.ToArray(), file.ToArray());
-            Assert.Contains("read:null@0,0,3,2", _fna.Recording.Calls);
+                FnaImage.SavePng(expected, 3, 2, pixels);
+                Assert.Equal(expected.ToArray(), File.ReadAllBytes(path));
+                Assert.Contains("read:null@0,0,3,2", _fna.Recording.Calls);
+            }
+            finally
+            {
+                File.Delete(path);
+            }
+        }
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void A_Screenshot_That_Cannot_Be_Read_Leaves_No_File(bool empty)
+        {
+            FnaHost host = Started();
+            if (empty) host.Resize(0, 0);
+            else _fna.Recording.BackBuffer = new Rectangle(0, 0, 1, 1); // smaller than asked for: the read throws
+            string path = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
+
+            try
+            {
+                Assert.ThrowsAny<Exception>(() => host.SaveBackBuffer(path));
+                Assert.False(File.Exists(path));
+            }
+            finally
+            {
+                File.Delete(path);
+            }
+        }
+
+        [Fact]
+        public void A_Target_Of_Another_Backend_Has_No_SDL_GPU_Texture()
+        {
+            Assert.Equal(IntPtr.Zero, FnaHost.SdlGpuTexture(_fna.Recording.CreateTarget(8, 8, GfxFormat.Rgba8, GfxDepthBuffer.None, false)));
+            Assert.Equal(IntPtr.Zero, FnaHost.SdlGpuTexture(null));
         }
     }
 }

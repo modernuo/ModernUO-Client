@@ -87,16 +87,16 @@ namespace ClassicUO.Graphics.Fna
         [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "texture")]
         private static extern ref IntPtr NativeTexture(Texture texture);
 
-        /// <summary>The SDL_GPUTexture* behind a target; zero on FNA3D's other drivers and for a disposed target. Ask every
-        /// frame: targets are made again on a resize.</summary>
+        /// <summary>The SDL_GPUTexture* behind a target; zero on FNA3D's other drivers, for a disposed target and for one that
+        /// is not FNA's. Ask every frame: targets are made again on a resize.</summary>
         public static IntPtr SdlGpuTexture(GfxTarget target)
         {
-            if (target == null || target.IsDisposed)
+            if (target is not FnaTarget { IsDisposed: false } fna)
             {
                 return IntPtr.Zero;
             }
 
-            RenderTarget2D native = ((FnaTarget)target).Target;
+            RenderTarget2D native = fna.Target;
 
             return FNA3D_SDLGPU_GetTextureEXT(GLDevice(native.GraphicsDevice), NativeTexture(native));
         }
