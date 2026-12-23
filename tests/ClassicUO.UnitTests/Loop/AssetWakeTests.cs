@@ -128,6 +128,26 @@ namespace ClassicUO.UnitTests.Loop
             AssetWake.FallbackTick.Should().Be(long.MaxValue);
         }
 
+        // world_map_tiles: a tile is not a missing sprite of the scene, so neither the switch nor the last frame matters
+        [Theory, InlineData(false), InlineData(true)]
+        public void SignalChange_WakesAndIsOneChange(bool on)
+        {
+            AssetWake.OverrideForTests = on;
+            Frame(false, 1000);
+            AssetWake.TakeChange().Should().BeFalse();
+
+            AssetWake.SignalChange();
+
+            _waiter.Wakes.Should().Be(1);
+            Frame(false, 1010); // signalled after the frame's Update: still there after it
+            AssetWake.TakeChange().Should().BeTrue();
+            AssetWake.TakeChange().Should().BeFalse();
+
+            AssetWake.NoteChange();
+            _waiter.Wakes.Should().Be(1);
+            AssetWake.TakeChange().Should().BeTrue();
+        }
+
         [Fact]
         public void On_IncompleteFrame_DecodeCompletionWakesAndIsAChange()
         {

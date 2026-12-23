@@ -9,7 +9,6 @@ using ClassicUO.Game.Managers;
 using FluentAssertions;
 using Microsoft.Xna.Framework;
 using Xunit;
-using EcsEntity = Friflo.Engine.ECS.Entity;
 using StepsComponent = ClassicUO.Ecs.Steps;
 
 namespace ClassicUO.UnitTests.Ecs
@@ -140,9 +139,9 @@ namespace ClassicUO.UnitTests.Ecs
             return world;
         }
 
-        internal static EcsEntity StepEntity(World world, Mobile m)
+        internal static Record StepEntity(World world, Mobile m)
         {
-            world.Ecs.Mirror.TryGetEntity(m.Serial, out EcsEntity e).Should().BeTrue();
+            world.Ecs.Mirror.TryGetEntity(m.Serial, out Record e).Should().BeTrue();
 
             return e;
         }
@@ -346,8 +345,8 @@ namespace ClassicUO.UnitTests.Ecs
             World world = BuildSteps(StepScenario.Walking, false);
             Mobile m = world.Mobiles.Get(MOB);
             long declined = StepSystem.Declined;
-            world.Ecs.Mirror.TryGetEntity(m.Serial, out EcsEntity e);
-            e.HasComponent<StepsComponent>().Should().BeTrue();
+            world.Ecs.Mirror.TryGetEntity(m.Serial, out Record e);
+            Records.Has<StepsComponent>(e).Should().BeTrue();
 
             // another World's instance under the same serial
             World other = BuildSteps(StepScenario.Walking, true);
@@ -365,9 +364,9 @@ namespace ClassicUO.UnitTests.Ecs
         {
             World world = BuildSteps(StepScenario.Walking, true);
             Mobile m = world.Mobiles.Get(MOB);
-            world.Ecs.Mirror.TryGetEntity(m.Serial, out EcsEntity e).Should().BeTrue();
-            e.HasComponent<StepsComponent>().Should().BeTrue();
-            e.RemoveComponent<Facing>();
+            world.Ecs.Mirror.TryGetEntity(m.Serial, out Record e).Should().BeTrue();
+            Records.Has<StepsComponent>(e).Should().BeTrue();
+            Records.Remove<Facing>(e);
             int steps = m.Steps.Count;
 
             world.StepSystem.TryRun(world, m, Time.Ticks, FRAME_DELAY, out _).Should().BeFalse();
@@ -379,8 +378,8 @@ namespace ClassicUO.UnitTests.Ecs
         {
             World world = BuildSteps(StepScenario.FullQueue, true);
             Mobile m = world.Mobiles.Get(MOB);
-            EcsEntity e = StepEntity(world, m);
-            ref StepsComponent s = ref e.GetComponent<StepsComponent>();
+            Record e = StepEntity(world, m);
+            ref StepsComponent s = ref Records.GetCold<StepsComponent>(e);
             s.Count.Should().Be((byte)Constants.MAX_STEP_COUNT);
             StepsComponent.CAPACITY.Should().Be(Constants.MAX_STEP_COUNT - 1 + 3, "PlanStep checks the room once, then adds up to three steps");
 

@@ -8,7 +8,6 @@ using ClassicUO.Game.Data;
 using ClassicUO.Game.GameObjects;
 using FluentAssertions;
 using Xunit;
-using EcsEntity = Friflo.Engine.ECS.Entity;
 using WornEntry = ClassicUO.Game.WorldWriter.WornEntry;
 
 namespace ClassicUO.UnitTests.Ecs
@@ -175,19 +174,19 @@ namespace ClassicUO.UnitTests.Ecs
             BatchUnchanged = w.Ecs.Mirror.WornBatchUnchanged
         };
 
-        private static IEnumerable<uint> MobileSerials(World w) => new[] { MOB, OTHER, DEAD }.Where(s => w.Ecs.Mirror.TryGetEntity(s, out EcsEntity e) && e.HasComponent<EquipmentSlots>());
+        private static IEnumerable<uint> MobileSerials(World w) => new[] { MOB, OTHER, DEAD }.Where(s => w.Ecs.Mirror.TryGetEntity(s, out Record e) && Records.Has<EquipmentSlots>(e));
 
         private static ulong Version(World w, uint mobile) =>
-            w.Ecs.Mirror.TryGetEntity(mobile, out EcsEntity e) && e.HasComponent<EquipmentSlots>() ? e.GetComponent<EquipmentSlots>().Worn.Version : 0;
+            w.Ecs.Mirror.TryGetEntity(mobile, out Record e) && Records.Has<EquipmentSlots>(e) ? Records.GetCold<EquipmentSlots>(e).Worn.Version : 0;
 
         private static (uint[] Serials, byte[] Counts) Slots(World w, uint mobile)
         {
-            if (!w.Ecs.Mirror.TryGetEntity(mobile, out EcsEntity e) || !e.HasComponent<EquipmentSlots>())
+            if (!w.Ecs.Mirror.TryGetEntity(mobile, out Record e) || !Records.Has<EquipmentSlots>(e))
             {
                 return (Array.Empty<uint>(), Array.Empty<byte>());
             }
 
-            WornLayers worn = e.GetComponent<EquipmentSlots>().Worn;
+            WornLayers worn = Records.GetCold<EquipmentSlots>(e).Worn;
 
             return (((ReadOnlySpan<uint>)worn.Serials).ToArray(), ((ReadOnlySpan<byte>)worn.Counts).ToArray());
         }
@@ -211,13 +210,13 @@ namespace ClassicUO.UnitTests.Ecs
             return list;
         }
 
-        private static List<uint> Serials(Friflo.Engine.ECS.Entities entities)
+        private static List<uint> Serials(RecordSet entities)
         {
             var list = new List<uint>();
 
-            foreach (EcsEntity e in entities)
+            foreach (Record e in entities)
             {
-                list.Add(e.GetComponent<Serial>().Value);
+                list.Add(Records.GetCold<Serial>(e).Value);
             }
 
             return list;
@@ -247,7 +246,9 @@ namespace ClassicUO.UnitTests.Ecs
                 y.AnimIndex.Should().Be(x.AnimIndex, why);
                 y.UsedLayer.Should().Be(x.UsedLayer, why);
                 y.AllowedToDraw.Should().Be(x.AllowedToDraw, why);
-                b.OPL.Contains(x.Serial).Should().Be(a.OPL.Contains(x.Serial), why + " OPL");
+                // not Contains: for an absent entry it adds a request to the client's one request list (PacketHandlers.Handler),
+                // which test classes running beside this one remove from
+                (b.OPL.TryGetRevision(x.Serial, out uint actualOpl), actualOpl).Should().Be((a.OPL.TryGetRevision(x.Serial, out uint expectedOpl), expectedOpl), why + " OPL");
                 Children(y).Should().Equal(Children(x), why + " child list");
                 Serials(b.Ecs.Mirror.GetContents(x.Serial)).Should().Equal(Serials(a.Ecs.Mirror.GetContents(x.Serial)), why + " contents index");
             }
@@ -282,11 +283,11 @@ namespace ClassicUO.UnitTests.Ecs
                 rb.Should().BeEquivalentTo(ra, $"{because}: 0x{s:X8} record");
                 ma.TryGetExtras(s, out MirrorExtras xa).Should().Be(mb.TryGetExtras(s, out MirrorExtras xb));
                 xb.Should().BeEquivalentTo(xa, $"{because}: 0x{s:X8} extras and stamp");
-                ma.TryGetEntity(s, out EcsEntity ea);
-                mb.TryGetEntity(s, out EcsEntity eb);
-                eb.Id.Should().Be(ea.Id, $"{because}: 0x{s:X8} the same entities, created in the same order");
-                eb.Tags.Has<EquipmentDirty>().Should().Be(ea.Tags.Has<EquipmentDirty>(), $"{because}: 0x{s:X8} equipment dirty");
-                eb.Tags.Has<OnGround>().Should().Be(ea.Tags.Has<OnGround>(), because);
+                ma.TryGetEntity(s, out Record ea);
+                mb.TryGetEntity(s, out Record eb);
+                Records.Id(eb).Should().Be(Records.Id(ea), $"{because}: 0x{s:X8} the same entities, created in the same order");
+                Records.HasTag<EquipmentDirty>(eb).Should().Be(Records.HasTag<EquipmentDirty>(ea), $"{because}: 0x{s:X8} equipment dirty");
+                Records.HasTag<OnGround>(eb).Should().Be(Records.HasTag<OnGround>(ea), because);
             }
 
             foreach (uint s in new[] { MOB, OTHER, DEAD })

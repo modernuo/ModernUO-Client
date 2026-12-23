@@ -108,7 +108,7 @@ namespace ClassicUO.UnitTests.Renderer
             Start = start,
             Count = 1,
             Transform = Matrix.Identity,
-            Viewport = new Microsoft.Xna.Framework.Graphics.Viewport(0, 0, 1920, 1080),
+            Viewport = new Microsoft.Xna.Framework.Rectangle(0, 0, 1920, 1080),
             Brightlight = float.NaN,
             CircleRadius = float.NaN
         };

@@ -55,7 +55,7 @@ internal struct EffectAnchorMotion
             (EffectState.END_TARGET | EffectState.END_TARGET_MOBILE))
         {
             // The canonical endpoint hook owns liveness/rekeying. This read never changes its state.
-            var row = EcsRead.Row(state.TargetEntity);
+            var row = Records.Row(state.TargetEntity);
             if (!row.IsNull && row.TryGet(out Serial serial) && serial.Value == state.TargetSerial &&
                 TryPoint(effect.World.FindMobile(state.TargetSerial), anims, in resolver, PoseVisualFields.Contact, out var point))
             {
@@ -78,7 +78,7 @@ internal struct EffectAnchorMotion
     {
         point = default;
         if (mobile == null || mobile.IsDestroyed || !MobileEntityLookup.TryGet(mobile, out var entity)) return false;
-        var row = EcsRead.Row(entity);
+        var row = Records.Row(entity);
         if (!row.Has<MobileRenderState>()) return false;
         if (mobile.FrameCache?.PosePickValid == true)
             return MobilePose.TryPresentedAnchor(mobile.FrameCache, in resolver, in row.Get<MobileRenderState>(), field, out point);

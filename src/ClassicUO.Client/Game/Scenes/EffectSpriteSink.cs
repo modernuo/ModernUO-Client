@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
+using ClassicUO.Graphics;
 using ClassicUO.Game.GameObjects;
 using ClassicUO.Renderer;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 #if CUO_DEVTOOLS
 using System.Collections.Generic;
 using ClassicUO.Utility.Logging;
@@ -80,11 +80,11 @@ namespace ClassicUO.Game.Scenes
             {
                 ref readonly EffectSprite sprite = ref _extract.Sprite;
                 // GameEffectView.Draw set its blend state around the draw; DragEffect.Draw set none
-                BlendState blend = sprite.Rotated ? GameEffect.BlendStateOf(sprite.Blend) : null;
+                GfxBlend? blend = sprite.Rotated ? GameEffect.BlendStateOf(sprite.Blend) : null;
 
                 if (blend != null)
                 {
-                    batcher.SetBlendState(blend);
+                    batcher.SetBlendState(blend.Value);
                 }
 
                 if (LegacySpriteResolve.ResolveEffect(ClientLegacySpriteSource.Instance, in sprite, out LegacyDraw d))
@@ -97,7 +97,7 @@ namespace ClassicUO.Game.Scenes
 #if CUO_DEVTOOLS
                     if (typeof(TSubmission) != typeof(Uo.Render.OrdinarySubmission)) UltimaBatcher2D.LandQueueCheck.Flush(batcher);
 #endif
-                    batcher.SetBlendState(null);
+                    batcher.SetBlendState(GfxBlend.AlphaBlend);
                 }
             }
 
@@ -123,7 +123,7 @@ namespace ClassicUO.Game.Scenes
         private static void DrawLightning<TSubmission>(UltimaBatcher2D batcher, in LightningSprite s) where TSubmission : struct
         {
             Client.Game.UO.FileManager.Gumps.TryGetSize(s.Gump, out int width, out int height);
-            batcher.SetBlendState(BlendState.Additive);
+            batcher.SetBlendState(GfxBlend.Additive);
             ref readonly var gump = ref Client.Game.UO.Gumps.GetGump(s.Gump);
 
             if (gump.Texture != null)
@@ -135,7 +135,7 @@ namespace ClassicUO.Game.Scenes
 #if CUO_DEVTOOLS
             if (typeof(TSubmission) != typeof(Uo.Render.OrdinarySubmission)) UltimaBatcher2D.LandQueueCheck.Flush(batcher);
 #endif
-            batcher.SetBlendState(null);
+            batcher.SetBlendState(GfxBlend.AlphaBlend);
         }
 
 #if CUO_DEVTOOLS

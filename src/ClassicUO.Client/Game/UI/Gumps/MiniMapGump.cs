@@ -5,12 +5,13 @@ using ClassicUO.Game.Data;
 using ClassicUO.Game.GameObjects;
 using ClassicUO.Game.Map;
 using ClassicUO.Game.Scenes;
+using ClassicUO.Graphics;
 using ClassicUO.Input;
 using ClassicUO.Renderer;
 using ClassicUO.Utility;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 using System;
+using System.Runtime.InteropServices;
 using System.Xml;
 
 namespace ClassicUO.Game.UI.Gumps
@@ -58,29 +59,46 @@ namespace ClassicUO.Game.UI.Gumps
 
         private void CreateMap()
         {
-            if (ClassicUO.Renderer.GpuSuspend.Active)
-            {
-                return; // lost GPU device: reads the gump texture back from the lost device
-            }
-
-            ref readonly var gumpInfo = ref Client.Game.UO.Gumps.GetGump(
-                _useLargeMap ? BIG_MAP_GRAPHIC : SMALL_MAP_GRAPHIC
-            );
-
+            // Gump.GetGump uploads this same decode to the atlas unchanged. Pack data: it needs no device, so a size change
+            // while the device is lost still gets its pixels and its size
+            GumpsLoader loader = Client.Game.UO.FileManager.Gumps;
+            uint graphic = _useLargeMap ? BIG_MAP_GRAPHIC : SMALL_MAP_GRAPHIC;
             int index = _useLargeMap ? 1 : 0;
 
             if (_blankGumpsPixels[index] == null)
             {
-                int size = gumpInfo.UV.Width * gumpInfo.UV.Height;
-                _blankGumpsPixels[index] = new uint[size];
-                _blankGumpsPixels[index + 2] = new uint[size];
-                gumpInfo.Texture.GetData(0, gumpInfo.UV, _blankGumpsPixels[index], 0, size);
+                uint[] blank = new uint[loader.PixelCount(graphic)];
 
-                Array.Copy(_blankGumpsPixels[index], 0, _blankGumpsPixels[index + 2], 0, size);
+                if (!loader.GetGump(graphic, blank).Pixels.IsEmpty)
+                {
+                    _blankGumpsPixels[index] = blank;
+                    _blankGumpsPixels[index + 2] = (uint[])blank.Clone();
+                }
             }
 
-            Width = gumpInfo.UV.Width;
-            Height = gumpInfo.UV.Height;
+            loader.TryGetSize(graphic, out int width, out int height);
+            Width = width;
+            Height = height;
+
+            if (_blankGumpsPixels[index] == null)
+            {
+                return; // no such gump in the pack: Update closes this one
+            }
+
+            if (ClassicUO.Renderer.GpuSuspend.Active)
+            {
+                _lastMap = -1; // lost GPU device: no texture write; the first Update with a device draws the map
+
+                return;
+            }
+
+            ref readonly var gumpInfo = ref Client.Game.UO.Gumps.GetGump(graphic);
+
+            if (gumpInfo.Texture == null)
+            {
+                return; // evicted, and its decode failed this time: Update closes this one
+            }
+
             CreateMiniMapTexture(gumpInfo.Texture, gumpInfo.UV, true);
         }
 
@@ -91,7 +109,9 @@ namespace ClassicUO.Game.UI.Gumps
         {
             if (ClassicUO.Renderer.GpuSuspend.Active)
             {
-                return; // lost GPU device: no map texture rewrites (or read-backs) on the lost device
+                _lastMap = -1; // lost GPU device: no map texture rewrites; the rebuilt art has no map in it, so draw it again
+
+                return;
             }
 
             ref readonly var gumpInfo = ref Client.Game.UO.Gumps.GetGump(_useLargeMap ? BIG_MAP_GRAPHIC : SMALL_MAP_GRAPHIC);
@@ -108,8 +128,11 @@ namespace ClassicUO.Game.UI.Gumps
                 return;
             }
 
-            if (_lastMap != World.MapIndex || _blankGumpsPixels[_useLargeMap ? 1 : 0] == null)
+            // InvalidateContents (RequestUpdateContents: a multi loaded, changed or went away) is handled here, not by
+            // Gump.Update: that would drop a request made while the GPU device is lost
+            if (InvalidateContents || _lastMap != World.MapIndex || _blankGumpsPixels[_useLargeMap ? 1 : 0] == null)
             {
+                InvalidateContents = false;
                 CreateMap();
                 _lastMap = World.MapIndex;
             }
@@ -188,7 +211,7 @@ namespace ClassicUO.Game.UI.Gumps
                 int w = Width >> 1;
                 int h = Height >> 1;
 
-                Texture2D mobilesTextureDot = SolidColorTextureCache.GetTexture(Color.Red);
+                GfxTexture mobilesTextureDot = SolidColorTextureCache.GetTexture(Color.Red);
 
                 foreach (Mobile mob in World.Mobiles.Values)
                 {
@@ -240,13 +263,8 @@ namespace ClassicUO.Game.UI.Gumps
             return false;
         }
 
-        protected override void UpdateContents()
-        {
-            CreateMap();
-        }
-
         private unsafe void CreateMiniMapTexture(
-            Texture2D texture,
+            GfxTexture texture,
             Rectangle bounds,
             bool force = false
         )
@@ -374,7 +392,8 @@ namespace ClassicUO.Game.UI.Gumps
 
                                 for (; obj != null; obj = obj.TPrevious)
                                 {
-                                    if (obj is Multi)
+                                    // not the house placement preview: it follows the cursor without asking for redraws
+                                    if (obj is Multi { IsHousePreview: false })
                                     {
                                         if (obj.Hue == 0)
                                         {
@@ -429,11 +448,8 @@ namespace ClassicUO.Game.UI.Gumps
                 }
             }
 
-            fixed (uint* ptr = data)
-            {
-                texture.SetDataPointerEXT(0, bounds, (IntPtr)ptr, data.Length * sizeof(uint));
-                ClassicUO.Renderer.TextureUploads.Changed();
-            }
+            Client.Game.Gfx.Update(texture, bounds, MemoryMarshal.AsBytes<uint>(data));
+            ClassicUO.Renderer.TextureUploads.Changed();
         }
 
         private unsafe void CreatePixels(

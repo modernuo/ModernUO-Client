@@ -191,7 +191,7 @@ public sealed class RenderStaticReviewRegressionTests
         world.Ecs.Animation.Rebuild(me, default(AnimationState), mobile, data, new Dictionary<ushort, Dictionary<ushort, EquipConvData>>(), true);
         RenderEmitterInput.Gather(held, out var ground);
         Assert.Equal(enabled, ground.TileLight);
-        ref var eq = ref me.GetComponent<EquipmentSlots>();
+        ref var eq = ref Records.GetCold<EquipmentSlots>(me);
         if (animId == 0) Assert.Equal(enabled ? 1 : 0, eq.LightCount);
         else { Assert.Equal(1, eq.Count); Assert.Equal(enabled, (eq.Slots[0].Bits & EquipSlotBits.Light) != 0); }
         Assert.False(data[42].IsLight);

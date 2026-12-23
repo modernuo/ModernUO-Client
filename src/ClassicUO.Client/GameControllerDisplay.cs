@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 using ClassicUO.Configuration;
-using ClassicUO.Renderer;
 using ClassicUO.Utility.Logging;
 using Microsoft.Xna.Framework;
 using System;
@@ -9,32 +8,6 @@ using static SDL3.SDL;
 
 namespace ClassicUO
 {
-    /// <summary>
-    /// FNALoggerEXT.LogInfo hook (Client.Run): FNA3D names the adapter it opened only in its own info log ("D3D11 Adapter:",
-    /// "OpenGL Renderer:"); keep that line for the startup display line and print every line to the console as FNA does.
-    /// </summary>
-    internal static class FnaInfoLog
-    {
-        public static volatile string Adapter;
-
-        public static void Info(string message)
-        {
-            if (message != null)
-            {
-                if (message.StartsWith("D3D11 Adapter: ", StringComparison.Ordinal))
-                {
-                    Adapter = message.Substring("D3D11 Adapter: ".Length);
-                }
-                else if (message.StartsWith("OpenGL Renderer: ", StringComparison.Ordinal))
-                {
-                    Adapter = message.Substring("OpenGL Renderer: ".Length);
-                }
-            }
-
-            Console.WriteLine(message);
-        }
-    }
-
     internal unsafe partial class GameController
     {
         private string _displayChoice = "default";
@@ -127,9 +100,9 @@ namespace ClassicUO
             string name = index >= 0 ? displays[index].Name : "unknown";
             Rectangle usable = index >= 0 ? displays[index].Usable : Rectangle.Empty;
 
-            string sdlDriver = GpuInterop.GetDriverName(_gpuDevice);
-            string adapter = _gpuDevice != IntPtr.Zero ? GpuInterop.GetAdapterName(_gpuDevice) : FnaInfoLog.Adapter;
-            string driver = sdlDriver != null ? $"FNA3D SDLGPU {sdlDriver}" : $"FNA3D {GpuInterop.GetFna3dDriverName(GraphicsDevice) ?? "unknown"}";
+            string sdlDriver = GraphicsHost.SdlGpuBackend;
+            string adapter = GraphicsHost.AdapterName;
+            string driver = sdlDriver != null ? $"FNA3D SDLGPU {sdlDriver}" : $"FNA3D {GraphicsHost.DriverName ?? "unknown"}";
 
             Log.Info($"[display] display {index} \"{name}\" (id {id}, usable {usable.Width}x{usable.Height} at {usable.X},{usable.Y}; " +
                      $"{displays.Length} displays; by {_displayChoice}), adapter \"{adapter ?? "unknown"}\" ({driver}; " +

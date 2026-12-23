@@ -7,7 +7,6 @@ using ClassicUO.Game.Data;
 using ClassicUO.Game.GameObjects;
 using FluentAssertions;
 using Xunit;
-using EcsEntity = Friflo.Engine.ECS.Entity;
 
 namespace ClassicUO.UnitTests.Ecs
 {
@@ -268,10 +267,10 @@ namespace ClassicUO.UnitTests.Ecs
         // the drawn state after a burst: the ECS record matches the cache, and nothing is mid-step
         private static void ShouldStandConsistent(World world, Mobile m)
         {
-            EcsEntity e = StepEntity(world, m);
-            ref readonly Position p = ref e.GetComponent<Position>();
+            Record e = StepEntity(world, m);
+            ref readonly Position p = ref Records.GetCold<Position>(e);
             (p.X, p.Y, p.Z).Should().Be((m.X, m.Y, m.Z));
-            e.GetComponent<Facing>().Value.Should().Be((byte)m.Direction);
+            Records.GetCold<Facing>(e).Value.Should().Be((byte)m.Direction);
             m.Offset.X.Should().Be(0);
             m.Offset.Y.Should().Be(0);
             m.Offset.Z.Should().Be(0);

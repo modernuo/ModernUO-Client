@@ -5,7 +5,6 @@ using ClassicUO.Ecs;
 using ClassicUO.Game;
 using Uo.Pack;
 using Xunit;
-using EcsEntity = Friflo.Engine.ECS.Entity;
 using RendererAnimations = ClassicUO.Renderer.Animations.Animations;
 
 namespace ClassicUO.UnitTests.Ecs
@@ -21,7 +20,7 @@ namespace ClassicUO.UnitTests.Ecs
             {
                 (AnimationsLoader anims, _) = AnimFixture(5);
                 var atlas = new FakeAtlas(anims, Array.Empty<SpriteEntry>());
-                EcsEntity e = MobileCase(new WorldMirror(), "equipped");
+                Record e = MobileCase(new WorldMirror(), "equipped");
                 var extract = new MobileSpriteExtract(anims);
                 var cache = new MobileFrameCache { SelectValid = true, SelectGen = 1 };
 
@@ -48,7 +47,7 @@ namespace ClassicUO.UnitTests.Ecs
             {
                 (AnimationsLoader anims, _) = AnimFixture(5);
                 var atlas = new FakeAtlas(anims, Array.Empty<SpriteEntry>()) { PendingBody = HUMAN };
-                EcsEntity e = MobileCase(new WorldMirror(), "equipped");
+                Record e = MobileCase(new WorldMirror(), "equipped");
                 var extract = new MobileSpriteExtract(anims);
                 var cache = new MobileFrameCache { SelectValid = true, SelectGen = 1 };
 

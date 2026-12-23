@@ -2,17 +2,17 @@
 
 using System;
 using System.IO;
-using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Threading;
-using Microsoft.Xna.Framework.Graphics;
+using ClassicUO.Graphics;
+using ClassicUO.Graphics.Fna;
 
 namespace ClassicUO.Game.UI.Gumps
 {
     /// <summary>
     /// A world map image in native memory owned by this object and freed by <see cref="Dispose"/>, rows top to bottom:
-    /// RGBA8 (<see cref="SurfaceFormat.Color"/>, R first) decoded by stb_image (<see cref="DecodePng"/>) or adopted from
-    /// the build (<see cref="AdoptNativeMemory"/>), or 16-bit <see cref="SurfaceFormat.Bgra5551"/> made from either by
+    /// RGBA8 (<see cref="GfxFormat.Rgba8"/>, R first) decoded by stb_image (<see cref="DecodePng"/>) or adopted from
+    /// the build (<see cref="AdoptNativeMemory"/>), or 16-bit <see cref="GfxFormat.Bgra5551"/> made from either by
     /// <see cref="ConvertToBgra5551"/>. The load task makes it and the game thread uploads and disposes it
     /// (<see cref="WorldMapGump.MapImageHandover{T}"/>).
     /// </summary>
@@ -21,7 +21,7 @@ namespace ClassicUO.Game.UI.Gumps
         private IntPtr _pixels;
         private readonly bool _nativeMemory;
 
-        private WorldMapImage(int width, int height, IntPtr pixels, bool nativeMemory, SurfaceFormat format = SurfaceFormat.Color)
+        private WorldMapImage(int width, int height, IntPtr pixels, bool nativeMemory, GfxFormat format = GfxFormat.Rgba8)
         {
             Width = width;
             Height = height;
@@ -46,7 +46,7 @@ namespace ClassicUO.Game.UI.Gumps
         {
             using (source)
             {
-                if (source.Format != SurfaceFormat.Color)
+                if (source.Format != GfxFormat.Rgba8)
                 {
                     throw new InvalidOperationException($"not an RGBA8 image: {source.Format}");
                 }
@@ -58,7 +58,7 @@ namespace ClassicUO.Game.UI.Gumps
                 {
                     Rgba8ToBgra5551(source.Span, new Span<ushort>(dst, count));
 
-                    return new WorldMapImage(source.Width, source.Height, (IntPtr)dst, nativeMemory: true, SurfaceFormat.Bgra5551);
+                    return new WorldMapImage(source.Width, source.Height, (IntPtr)dst, nativeMemory: true, GfxFormat.Bgra5551);
                 }
                 catch
                 {
@@ -92,10 +92,10 @@ namespace ClassicUO.Game.UI.Gumps
             }
         }
 
-        /// <summary>RGBA8 (<see cref="SurfaceFormat.Color"/>) or <see cref="SurfaceFormat.Bgra5551"/>.</summary>
-        public SurfaceFormat Format { get; }
+        /// <summary>RGBA8 (<see cref="GfxFormat.Rgba8"/>) or <see cref="GfxFormat.Bgra5551"/>.</summary>
+        public GfxFormat Format { get; }
 
-        public int BytesPerPixel => Format == SurfaceFormat.Bgra5551 ? 2 : 4;
+        public int BytesPerPixel => Format == GfxFormat.Bgra5551 ? 2 : 4;
 
         /// <summary>
         /// Takes ownership of a <see cref="NativeMemory"/> buffer of width*height RGBA pixels (the freshly built map, which
@@ -131,7 +131,7 @@ namespace ClassicUO.Game.UI.Gumps
             }
             else
             {
-                Fna3d.ImageFree(pixels);
+                FnaImage.Free(pixels);
             }
         }
 
@@ -156,109 +156,21 @@ namespace ClassicUO.Game.UI.Gumps
 
             stream.Seek(start, SeekOrigin.Begin);
 
-            GCHandle handle = GCHandle.Alloc(stream);
+            IntPtr pixels = FnaImage.Decode(stream, out int width, out int height, out int len);
 
-            try
+            if (pixels == IntPtr.Zero)
             {
-                int width = 0, height = 0, len = 0;
-                IntPtr pixels = Fna3d.ImageLoad(GCHandle.ToIntPtr(handle), &width, &height, &len);
-
-                if (pixels == IntPtr.Zero)
-                {
-                    throw new InvalidDataException("stb_image could not decode the PNG");
-                }
-
-                if (width <= 0 || height <= 0 || len != width * height * 4)
-                {
-                    Fna3d.ImageFree(pixels);
-
-                    throw new InvalidDataException($"stb_image returned {width}x{height}, {len} bytes");
-                }
-
-                return new WorldMapImage(width, height, pixels, nativeMemory: false);
-            }
-            finally
-            {
-                handle.Free();
-            }
-        }
-
-        /// <summary>
-        /// FNA3D's image reader (stb_image, the one Texture2D.FromStream uses), called directly: FNA's public
-        /// Texture2D.TextureDataFromStreamEXT copies the pixels into a managed array, which for the facet image is a
-        /// ~118 MB large-object allocation left to the GC. Loaded with <see cref="DllMap.Open"/>: NativeLibrary.Load does
-        /// not apply FNA's name mapping, so the bare name finds no file on Linux and macOS.
-        /// </summary>
-        private static class Fna3d
-        {
-            private static readonly delegate* unmanaged[Cdecl]<
-                delegate* unmanaged[Cdecl]<IntPtr, IntPtr, int, int>,
-                delegate* unmanaged[Cdecl]<IntPtr, int, void>,
-                delegate* unmanaged[Cdecl]<IntPtr, int>,
-                IntPtr, int*, int*, int*, int, int, byte, IntPtr> _load;
-
-            private static readonly delegate* unmanaged[Cdecl]<IntPtr, void> _free;
-
-            static Fna3d()
-            {
-                IntPtr lib = DllMap.Open("FNA3D", typeof(Texture2D).Assembly);
-                _load = (delegate* unmanaged[Cdecl]<
-                    delegate* unmanaged[Cdecl]<IntPtr, IntPtr, int, int>,
-                    delegate* unmanaged[Cdecl]<IntPtr, int, void>,
-                    delegate* unmanaged[Cdecl]<IntPtr, int>,
-                    IntPtr, int*, int*, int*, int, int, byte, IntPtr>)NativeLibrary.GetExport(lib, "FNA3D_Image_Load");
-                _free = (delegate* unmanaged[Cdecl]<IntPtr, void>)NativeLibrary.GetExport(lib, "FNA3D_Image_Free");
+                throw new InvalidDataException("stb_image could not decode the PNG");
             }
 
-            public static IntPtr ImageLoad(IntPtr context, int* width, int* height, int* len) =>
-                _load(&Read, &Skip, &Eof, context, width, height, len, -1, -1, 0);
-
-            public static void ImageFree(IntPtr pixels) => _free(pixels);
-
-            // the callbacks run on the decoding thread inside native code: an exception must not escape them, so a stream
-            // error reads as the end of the data and stb_image fails the decode
-            [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-            private static int Read(IntPtr context, IntPtr data, int size)
+            if (width <= 0 || height <= 0 || len != width * height * 4)
             {
-                try
-                {
-                    var stream = (Stream)GCHandle.FromIntPtr(context).Target;
+                FnaImage.Free(pixels);
 
-                    return stream.Read(new Span<byte>((void*)data, size));
-                }
-                catch
-                {
-                    return 0;
-                }
+                throw new InvalidDataException($"stb_image returned {width}x{height}, {len} bytes");
             }
 
-            [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-            private static void Skip(IntPtr context, int n)
-            {
-                try
-                {
-                    var stream = (Stream)GCHandle.FromIntPtr(context).Target;
-                    stream.Seek(n, SeekOrigin.Current);
-                }
-                catch
-                {
-                }
-            }
-
-            [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-            private static int Eof(IntPtr context)
-            {
-                try
-                {
-                    var stream = (Stream)GCHandle.FromIntPtr(context).Target;
-
-                    return stream.Position >= stream.Length ? 1 : 0;
-                }
-                catch
-                {
-                    return 1;
-                }
-            }
+            return new WorldMapImage(width, height, pixels, nativeMemory: false);
         }
     }
 }

@@ -5,10 +5,10 @@ using ClassicUO.Configuration;
 using ClassicUO.Game.Managers;
 using ClassicUO.Game.Scenes;
 using ClassicUO.Game.UI.Controls;
+using ClassicUO.Graphics;
 using ClassicUO.Input;
 using ClassicUO.Renderer;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 using System;
 using System.Xml;
 
@@ -16,7 +16,7 @@ namespace ClassicUO.Game.UI.Gumps
 {
     internal class MacroButtonGump : AnchorableGump
     {
-        private Texture2D backgroundTexture;
+        private GfxTexture backgroundTexture;
         private Label label;
 
         public MacroButtonGump(World world, Macro macro, int x, int y) : this(world)

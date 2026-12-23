@@ -18,26 +18,26 @@ namespace ClassicUO
         /// <summary>Recomputes <see cref="Geometry"/> if the window, back buffer, scale or game viewport changed.</summary>
         public void RefreshGeometry()
         {
-            if (Window == null || GraphicsDevice == null)
+            if (Window == null || GraphicsHost?.HasDevice != true)
             {
                 return; // a controller from CreateForTests
             }
 
             Rectangle window = Window.ClientBounds;
-            var pp = GraphicsDevice.PresentationParameters;
+            int backWidth = GraphicsHost.BackBufferWidth, backHeight = GraphicsHost.BackBufferHeight;
             float scale = DpiScale;
             Rectangle viewport = Scene?.Camera.Bounds ?? Rectangle.Empty;
 
             _windowX = window.X;
             _windowY = window.Y;
 
-            if (window.Width == _geometry.WindowWidth && window.Height == _geometry.WindowHeight && pp.BackBufferWidth == _geometry.BackBufferWidth
-                && pp.BackBufferHeight == _geometry.BackBufferHeight && scale == _geometry.Scale && viewport == _geometry.Viewport)
+            if (window.Width == _geometry.WindowWidth && window.Height == _geometry.WindowHeight && backWidth == _geometry.BackBufferWidth
+                && backHeight == _geometry.BackBufferHeight && scale == _geometry.Scale && viewport == _geometry.Viewport)
             {
                 return;
             }
 
-            _geometry = RenderGeometry.Compute(window.Width, window.Height, pp.BackBufferWidth, pp.BackBufferHeight, scale, viewport);
+            _geometry = RenderGeometry.Compute(window.Width, window.Height, backWidth, backHeight, scale, viewport);
         }
 
         /// <summary>Test seam: sets the geometry a controller from CreateForTests reports.</summary>

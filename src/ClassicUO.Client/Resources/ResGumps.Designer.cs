@@ -2856,6 +2856,51 @@ namespace ClassicUO.Resources {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to Name style.
+        /// </summary>
+        public static string MapNameStyle {
+            get {
+                return ResourceManager.GetString("MapNameStyle", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Dark plate.
+        /// </summary>
+        public static string MapNameStylePlate {
+            get {
+                return ResourceManager.GetString("MapNameStylePlate", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Outline.
+        /// </summary>
+        public static string MapNameStyleOutline {
+            get {
+                return ResourceManager.GetString("MapNameStyleOutline", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Plate and outline.
+        /// </summary>
+        public static string MapNameStylePlateAndOutline {
+            get {
+                return ResourceManager.GetString("MapNameStylePlateAndOutline", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Classic.
+        /// </summary>
+        public static string MapNameStyleClassic {
+            get {
+                return ResourceManager.GetString("MapNameStyleClassic", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Looks up a localized string similar to Names &amp; Healthbars.
         /// </summary>
         public static string NamesHealthbars {

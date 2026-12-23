@@ -5,8 +5,6 @@ using System.Collections;
 using System.Collections.Generic;
 using ClassicUO.Ecs;
 using ClassicUO.Game.GameObjects;
-using Friflo.Engine.ECS;
-using EcsEntity = Friflo.Engine.ECS.Entity;
 
 namespace ClassicUO.Game
 {
@@ -20,14 +18,14 @@ namespace ClassicUO.Game
     /// removals keep that array in step until the next rebuild, so readers between rebuilds see the same order.
     /// <para>
     /// The entry names its item by <see cref="ActiveItemEntry.Handle"/>, an index into <see cref="_items"/>, not by reference:
-    /// Friflo's DeleteEntity leaves the moved-from component tail uncleared, so a reference in the component would keep
-    /// destroyed items reachable. The table's slot is nulled when the entry goes.
+    /// ClassicUO.Ecs does not know the client's types. The table's slot is nulled when the entry goes, so it keeps no destroyed
+    /// item reachable.
     /// </para>
     /// </summary>
     internal sealed class ActiveItemStore : IReadOnlyList<Item>
     {
-        private readonly EntityStore _store;
-        private readonly ArchetypeQuery<ActiveItemEntry> _query;
+        private readonly RecordStore _store;
+        private readonly RecordQueries _queries;
         private Item[] _order = new Item[64];
         private int _count;
         private Item[] _items = new Item[64];
@@ -36,24 +34,24 @@ namespace ClassicUO.Game
         private int _handleEnd;
         private int[] _handleMarks = Array.Empty<int>();
         private int _markStamp;
-        private readonly List<EcsEntity> _scratch = new List<EcsEntity>();
+        private readonly List<Record> _scratch = new List<Record>();
 
-        public ActiveItemStore(EntityStore store)
+        public ActiveItemStore(RecordStore store)
         {
             _store = store;
-            _query = store.Query<ActiveItemEntry>();
+            _queries = new RecordQueries(store);
         }
 
         /// <summary>Items listed (the entities' count; equal to the order's length after every operation).</summary>
         public int Count => _count;
 
         /// <summary>Entities holding an <see cref="ActiveItemEntry"/> (the checker compares it with <see cref="Count"/>).</summary>
-        public int EntityCount => _query.Count;
+        public int EntityCount => _queries.ActiveEntryCount;
 
         public Item this[int index] => (uint)index < (uint)_count ? _order[index] : throw new ArgumentOutOfRangeException(nameof(index));
 
         /// <summary>The item's entry entity (null when it is not listed).</summary>
-        public EcsEntity EntryOf(Item item) => item.ActiveEntryId == 0 ? default : _store.GetEntityById(item.ActiveEntryId);
+        public Record EntryOf(Item item) => item.ActiveEntryId == 0 ? default : Records.ById(_store, item.ActiveEntryId);
 
         /// <summary>Lists <paramref name="item"/> in the next slot unless it is listed. True when it was added.</summary>
         public bool Add(Item item)
@@ -66,7 +64,7 @@ namespace ClassicUO.Game
             int slot = _count;
             int handle = TakeHandle();
             _items[handle] = item;
-            item.ActiveEntryId = _store.CreateEntity(new ActiveItemEntry { Handle = handle, Serial = item.Serial, Slot = slot }).Id;
+            item.ActiveEntryId = Records.Id(Records.Create(_store, new ActiveItemEntry { Handle = handle, Serial = item.Serial, Slot = slot }));
             Grow(slot + 1);
             _order[slot] = item;
             _count = slot + 1;
@@ -85,15 +83,15 @@ namespace ClassicUO.Game
             if (index != last)
             {
                 Item moved = _order[last];
-                EntryOf(moved).GetComponent<ActiveItemEntry>().Slot = index;
+                Records.GetCold<ActiveItemEntry>(EntryOf(moved)).Slot = index;
                 _order[index] = moved;
             }
 
             _order[last] = null;
             _count = last;
-            EcsEntity entry = EntryOf(item);
-            FreeHandle(entry.GetComponent<ActiveItemEntry>().Handle);
-            entry.DeleteEntity();
+            Record entry = EntryOf(item);
+            FreeHandle(Records.GetCold<ActiveItemEntry>(entry).Handle);
+            Records.Delete(entry);
             item.ActiveEntryId = 0;
 
             SetTag(item, false);
@@ -103,14 +101,14 @@ namespace ClassicUO.Game
         {
             _scratch.Clear();
 
-            foreach (EcsEntity e in _query.Entities)
+            foreach (Record e in _queries.ActiveEntryRecords())
             {
                 _scratch.Add(e);
             }
 
-            foreach (EcsEntity e in _scratch)
+            foreach (Record e in _scratch)
             {
-                int handle = e.GetComponent<ActiveItemEntry>().Handle;
+                int handle = Records.GetCold<ActiveItemEntry>(e).Handle;
                 Item item = ItemOf(handle);
 
                 if (item != null)
@@ -118,7 +116,7 @@ namespace ClassicUO.Game
                     _items[handle] = null; // the free list is reset below
                 }
 
-                e.DeleteEntity();
+                Records.Delete(e);
                 Unlist(item);
             }
 
@@ -168,18 +166,13 @@ namespace ClassicUO.Game
                 _markStamp = 1;
             }
 
-            foreach (var (entries, _) in _query.Chunks)
+            foreach (ref ActiveItemEntry entry in _queries.ActiveEntries())
             {
-                Span<ActiveItemEntry> span = entries.Span;
+                int h = entry.Handle;
 
-                for (int i = 0; i < span.Length; i++)
+                if ((uint)h < (uint)_handleEnd)
                 {
-                    int h = span[i].Handle;
-
-                    if ((uint)h < (uint)_handleEnd)
-                    {
-                        _handleMarks[h] = _markStamp;
-                    }
+                    _handleMarks[h] = _markStamp;
                 }
             }
 
@@ -241,7 +234,7 @@ namespace ClassicUO.Game
         public bool Rebuild(out string error)
         {
             error = null;
-            int n = _query.Count;
+            int n = _queries.ActiveEntryCount;
 
             if (_handleEnd - _freeCount != n)
             {
@@ -252,25 +245,19 @@ namespace ClassicUO.Game
             _count = n;
             bool ok = true;
 
-            foreach (var (entries, _) in _query.Chunks)
+            foreach (ref ActiveItemEntry entry in _queries.ActiveEntries())
             {
-                Span<ActiveItemEntry> span = entries.Span;
+                int slot = entry.Slot;
 
-                for (int i = 0; i < span.Length; i++)
+                if ((uint)slot >= (uint)n || _order[slot] != null)
                 {
-                    ref ActiveItemEntry entry = ref span[i];
-                    int slot = entry.Slot;
+                    error ??= $"entry 0x{entry.Serial:X8} slot {slot} of {n}{((uint)slot < (uint)n ? " taken" : "")}";
+                    ok = false;
 
-                    if ((uint)slot >= (uint)n || _order[slot] != null)
-                    {
-                        error ??= $"entry 0x{entry.Serial:X8} slot {slot} of {n}{((uint)slot < (uint)n ? " taken" : "")}";
-                        ok = false;
-
-                        continue;
-                    }
-
-                    _order[slot] = ItemOf(entry.Handle);
+                    continue;
                 }
+
+                _order[slot] = ItemOf(entry.Handle);
             }
 
             if (!ok)
@@ -278,15 +265,10 @@ namespace ClassicUO.Game
                 // keep every entry visitable (World reports the error): fill the order in query order
                 int k = 0;
 
-                foreach (var (entries, _) in _query.Chunks)
+                foreach (ref ActiveItemEntry entry in _queries.ActiveEntries())
                 {
-                    Span<ActiveItemEntry> span = entries.Span;
-
-                    for (int i = 0; i < span.Length; i++)
-                    {
-                        span[i].Slot = k;
-                        _order[k++] = ItemOf(span[i].Handle);
-                    }
+                    entry.Slot = k;
+                    _order[k++] = ItemOf(entry.Handle);
                 }
             }
 
@@ -295,15 +277,15 @@ namespace ClassicUO.Game
 
         private static void SetTag(Item item, bool on)
         {
-            if (item.TryScalarEntity(out EcsEntity e))
+            if (item.TryScalarEntity(out Record e))
             {
                 if (on)
                 {
-                    e.AddTag<ItemActive>();
+                    Records.AddTag<ItemActive>(e);
                 }
-                else if (e.Tags.Has<ItemActive>())
+                else if (Records.HasTag<ItemActive>(e))
                 {
-                    e.RemoveTag<ItemActive>();
+                    Records.RemoveTag<ItemActive>(e);
                 }
             }
         }

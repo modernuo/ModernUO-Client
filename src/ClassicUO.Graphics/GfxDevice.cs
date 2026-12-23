@@ -1,0 +1,546 @@
+// SPDX-License-Identifier: BSD-2-Clause
+
+using System;
+using System.Diagnostics.CodeAnalysis;
+using Microsoft.Xna.Framework;
+
+namespace ClassicUO.Graphics
+{
+    /// <summary>
+    /// What the client needs from a graphics API; one sealed implementation per backend, chosen at start. All members are for
+    /// the game thread. Callers may set the same state again: a backend skips a pipeline, uniforms and textures that it already set,
+    /// but may send the viewport and the clip each time.
+    /// </summary>
+    /// <remarks>
+    /// <para>The public methods check the call and then make the backend's one (the ...Core method), so every backend, the
+    /// recording one of the tests too, refuses the same calls. A backend checks nothing that is checked here.</para>
+    /// <para>A draw needs the pipeline, the uniforms, the clip and the textures its program samples to have been set since the
+    /// device was made or last forgot its state (<see cref="ForgetState"/>), and throws <see cref="InvalidOperationException"/>
+    /// if one was not. A texture bound to two slots must have the same sampler in both: OpenGL keeps the filter in the
+    /// texture.</para>
+    /// <para>The origin of targets and textures is the top left corner, with y down: for the viewport, the clip, the rows of
+    /// <see cref="Update"/> and those of <see cref="ReadPixels"/>. <see cref="GfxUniforms.MatrixTransform"/> makes clip space
+    /// with y up and z from 0 (near) to 1 (as Direct3D). A backend whose API differs converts.</para>
+    /// <para>A triangle whose corners run counter-clockwise on the screen is not drawn, on every target: the two halves of a
+    /// steep land tile can fold over each other. A backend that draws its targets upside down turns the rule round for them.</para>
+    /// <para>A resource may be disposed, and a texture or a dynamic buffer written (<see cref="Update"/>, <see cref="Write"/>),
+    /// right after the draw that used it, within the rules of those two: the backend keeps what the GPU still needs. What a new
+    /// texture, target or buffer holds before it is written or cleared is undefined.</para>
+    /// <para>A pass goes on after an <see cref="Update"/> or a <see cref="ReadPixels"/> in the middle of it: the target, what
+    /// was drawn and all state stay, also on a target that does not preserve its contents.</para>
+    /// <para>The interface knows nothing of a lost device: no member tells of it, and the calls still go to the device. The
+    /// callers stop drawing and uploading (GpuSuspend in ClassicUO.Renderer).</para>
+    /// <para>The contents of the back buffer do not survive Present: the pass that begins on it clears or discards. The
+    /// device is not told of Present: that a frame begins with a pass is not checked.</para>
+    /// </remarks>
+    public abstract class GfxDevice : IDisposable
+    {
+        /// <summary>Slots of <see cref="Bind"/>: 0 the art, 1 and 2 the hue tables, 3 the land surface.</summary>
+        public const int TextureSlots = 4;
+
+        // what is set since the last ForgetState; a bit is off while the backend changes the state below it, so a call that
+        // failed leaves it not set
+        private const int HasClip = 1, HasPipeline = 2, HasUniforms = 4, HasSlot0 = 8;
+        private const int NeedsHue = HasClip | HasPipeline | HasUniforms | HasSlot0 | HasSlot0 << 1 | HasSlot0 << 2;
+        private const int NeedsLandClip = NeedsHue | HasSlot0 << 3;
+
+        private readonly GfxTexture[] _textures = new GfxTexture[TextureSlots];
+        private int _set;
+        private int _sampledTargets; // the slots that hold the current target
+        private int _needs = NeedsHue;
+        private GfxProgram _program;
+        private GfxClip _clip;
+
+        protected GfxDevice(bool supportsInstancing) => SupportsInstancing = supportsInstancing;
+
+        /// <summary>Whether <see cref="DrawInstanced"/> works. Fixed for the life of the device.</summary>
+        public bool SupportsInstancing { get; }
+
+        /// <summary>The largest width and height of a texture or a target. A smaller one can still fail for lack of memory.</summary>
+        protected abstract int MaxTextureSize { get; }
+
+        /// <summary>Whether a texture, or a target, can have this format. Rgba8 always can.</summary>
+        public abstract bool Supports(GfxFormat format, bool target);
+
+        /// <summary>The current target from (0, 0), or the back buffer.</summary>
+        public abstract Rectangle TargetBounds { get; }
+
+        public abstract Rectangle Viewport { get; }
+
+        protected abstract Rectangle BackBufferBounds { get; }
+
+        protected abstract GfxFormat BackBufferFormat { get; }
+
+        /// <summary>Null: whether the back buffer is current.</summary>
+        protected abstract bool IsCurrent(GfxTarget target);
+
+        /// <summary>
+        /// Goes up with each reset of the device. A reset keeps the textures that are no targets and the static buffers; targets
+        /// and dynamic buffers may have lost their contents. An owner that keeps a copy of what it wrote to one of those compares
+        /// the count with the one at its last write, and writes again when they differ. Mesh layers, the baked lights and the
+        /// baked UI border do not compare it yet (FNA keeps their contents through a reset). A lost device or context, which
+        /// loses everything (WebGL2), is not covered: the interface has no recovery path for it yet.
+        /// </summary>
+        public int Resets { get; protected set; }
+
+        /// <summary>Goes up with each <see cref="ForgetState"/>. Whoever sets a state only when it changed compares the count with
+        /// the one at the last time it set all, and sets all again when they differ.</summary>
+        public int Forgets { get; private set; }
+
+        // ---- resources ----
+
+        /// <summary>There is no answer for a lack of memory, as <see cref="CreateTarget"/> has one: the client may end.</summary>
+        /// <exception cref="ArgumentException">The format is not one of a texture (see <see cref="Supports"/>).</exception>
+        /// <exception cref="ArgumentOutOfRangeException">The width or the height is not positive or over the device's limit.</exception>
+        public GfxTexture CreateTexture(int width, int height, GfxFormat format)
+        {
+            CheckSize(width, height);
+            ArgumentOutOfRangeException.ThrowIfGreaterThan(Math.Max(width, height), MaxTextureSize, nameof(width));
+
+            if (!Supports(format, false))
+            {
+                throw new ArgumentException($"No textures of format {format}", nameof(format));
+            }
+
+            return CreateTextureCore(width, height, format);
+        }
+
+        /// <summary><paramref name="data"/> holds the rectangle's rows without gaps; it is copied before the call returns.</summary>
+        /// <remarks>
+        /// The upload has no order to the draws of the same frame: some APIs do it before all of them. Do not change pixels that
+        /// a draw of this frame has sampled; pixels that no draw of the frame used may be written at any time before the first
+        /// draw that needs them.
+        /// </remarks>
+        public void Update(GfxTexture texture, in Rectangle rect, ReadOnlySpan<byte> data)
+        {
+            ObjectDisposedException.ThrowIf(texture.IsDisposed, texture);
+            int bytes = CheckedSize(new Rectangle(0, 0, texture.Width, texture.Height), texture.Format, rect);
+
+            if (data.Length < bytes)
+            {
+                throw new ArgumentException("The data is smaller than the rectangle", nameof(data));
+            }
+
+            if (bytes != 0)
+            {
+                UpdateCore(texture, rect, data.Slice(0, bytes));
+            }
+        }
+
+        /// <returns>
+        /// Null when the device cannot make it: the size or the format is not supported, or there is no memory for all of its
+        /// parts. Nothing is left behind and the current target is unchanged, so the caller can go on with what it has. A target
+        /// that is returned is complete and has the format asked for.
+        /// </returns>
+        public GfxTarget CreateTarget(int width, int height, GfxFormat format, GfxDepthBuffer depth, bool preserve)
+        {
+            CheckSize(width, height);
+            TargetError = null;
+
+            if (Math.Max(width, height) > MaxTextureSize || !Supports(format, true))
+            {
+                TargetError = $"no targets of {width}x{height} {format}";
+
+                return null;
+            }
+
+            return CreateTargetCore(width, height, format, depth, preserve);
+        }
+
+        /// <summary>For the log: why the last <see cref="CreateTarget"/> gave null; null if it did not.</summary>
+        public string TargetError { get; protected set; }
+
+        /// <param name="dynamic">Written while draws are in flight. Otherwise it is written with one call, before the first draw
+        /// that uses it.</param>
+        public GfxBuffer CreateBuffer(GfxBufferKind kind, int bytes, bool dynamic)
+        {
+            if (bytes <= 0 || bytes % GfxBuffer.ElementSize(kind) != 0)
+            {
+                throw new ArgumentException("The size is not a whole number of elements", nameof(bytes));
+            }
+
+            return CreateBufferCore(kind, bytes, dynamic);
+        }
+
+        /// <summary><paramref name="data"/> is copied before the call returns.</summary>
+        /// <exception cref="InvalidOperationException">A second write to a buffer that is not dynamic: it could change draws
+        /// already issued.</exception>
+        public void Write(GfxBuffer buffer, int offset, ReadOnlySpan<byte> data, GfxWrite mode)
+        {
+            ObjectDisposedException.ThrowIf(buffer.IsDisposed, buffer);
+
+            if (offset < 0 || data.Length > buffer.SizeInBytes - offset)
+            {
+                throw new ArgumentOutOfRangeException(nameof(offset));
+            }
+
+            if (data.IsEmpty)
+            {
+                return;
+            }
+
+            if (!buffer.Dynamic)
+            {
+                if (buffer.Written)
+                {
+                    throw new InvalidOperationException("A buffer that is not dynamic is written once");
+                }
+
+                buffer.Written = true;
+            }
+
+            WriteCore(buffer, offset, data, mode);
+        }
+
+        // ---- passes ----
+
+        /// <summary>
+        /// Makes <paramref name="target"/> (null: the back buffer) current, with the viewport on all of it and no clip, also
+        /// when it already was. Pipeline, uniforms and textures stay set.
+        /// </summary>
+        /// <remarks>A backend may start the pass late, at its first clear or draw; the previous target stops being current here
+        /// all the same. A pass that discards colour and depth/stencil and in which nothing is cleared or drawn does nothing
+        /// (callers begin one to leave a target), so a backend may drop it. A pass that begins with <see cref="GfxLoad.Clear"/>
+        /// clears even if nothing is drawn.</remarks>
+        /// <exception cref="InvalidOperationException"><see cref="GfxLoad.Keep"/> on the back buffer or on a target that does
+        /// not preserve its contents, also when it is current.</exception>
+        /// <exception cref="ObjectDisposedException">The target is disposed.</exception>
+        public void BeginPass(GfxTarget target, GfxLoad colour, GfxLoad depthStencil, in GfxClear clear)
+        {
+            if (target != null)
+            {
+                ObjectDisposedException.ThrowIf(target.IsDisposed, target);
+            }
+
+            bool current = IsCurrent(target);
+
+            if ((colour == GfxLoad.Keep || depthStencil == GfxLoad.Keep && target?.DepthBuffer != GfxDepthBuffer.None) &&
+                target is not { Preserves: true })
+            {
+                throw new InvalidOperationException("The target does not preserve its contents: they cannot be kept");
+            }
+
+            _set &= ~HasClip;
+            BeginPassCore(target, colour, depthStencil, clear, current);
+            _clip = GfxClip.None;
+            _set |= HasClip;
+            _sampledTargets = 0;
+
+            for (int slot = 0; slot < TextureSlots; slot++)
+            {
+                if (target != null && _textures[slot] == target)
+                {
+                    _sampledTargets |= HasSlot0 << slot;
+                }
+            }
+        }
+
+        /// <summary>Clears these parts of the whole current target: the viewport, the clip and the write masks do not limit it.
+        /// Parts the target does not have are ignored.</summary>
+        public void Clear(GfxClearParts parts, in GfxClear clear)
+        {
+            if (parts != 0)
+            {
+                ClearCore(parts, clear);
+            }
+        }
+
+        /// <summary>A clip rectangle must be set again afterwards (a draw throws until then): a backend may have cut it to the
+        /// old viewport.</summary>
+        public void SetViewport(in Rectangle rect)
+        {
+            if (rect.X < 0 || rect.Y < 0 || rect.Width <= 0 || rect.Height <= 0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(rect));
+            }
+
+            if (_clip == GfxClip.Rect)
+            {
+                _set &= ~HasClip;
+            }
+
+            SetViewportCore(rect);
+        }
+
+        /// <param name="rect">In target pixels, not negative; what is outside the target has no effect. Not used by
+        /// <see cref="GfxClip.None"/>.</param>
+        public void SetScissor(GfxClip clip, in Rectangle rect)
+        {
+            if (clip == GfxClip.Rect && (rect.X | rect.Y | rect.Width | rect.Height) < 0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(rect));
+            }
+
+            _set &= ~HasClip;
+            SetScissorCore(clip, rect);
+            _clip = clip;
+            _set |= HasClip;
+        }
+
+        // ---- draw state ----
+
+        /// <param name="stencilRef">0 to 255; used by the stencil modes only.</param>
+        public void SetPipeline(GfxProgram program, GfxBlend blend, GfxDepth depth, int stencilRef)
+        {
+            ArgumentOutOfRangeException.ThrowIfGreaterThan((uint)stencilRef, 255u, nameof(stencilRef));
+            bool known = (_set & HasPipeline) != 0;
+            _set &= ~HasPipeline;
+            SetPipelineCore(program, blend, depth, stencilRef, known);
+            _program = program;
+#if CUO_DEVTOOLS
+            (HeldBlend, HeldDepth, HeldStencilRef) = (blend, depth, stencilRef);
+#endif
+            _needs = program == GfxProgram.LandClip ? NeedsLandClip : NeedsHue;
+            _set |= HasPipeline;
+        }
+
+        public void SetUniforms(in GfxUniforms uniforms)
+        {
+            bool known = (_set & HasUniforms) != 0;
+            _set &= ~HasUniforms;
+            SetUniformsCore(uniforms, known);
+#if CUO_DEVTOOLS
+            HeldUniforms = uniforms;
+#endif
+            _set |= HasUniforms;
+        }
+
+        /// <param name="texture">Null unbinds the slot, and a texture that is disposed while bound is unbound. The slot still
+        /// counts as set: a draw that samples it is allowed, but the colour it gets is undefined and differs between the drivers
+        /// (an API that needs a texture there gets a dummy). The current target can
+        /// be in a slot, bound to slot 0 or by a pass that begins on a bound target, but a draw that may sample it throws.</param>
+        /// <exception cref="InvalidOperationException">The current target, to another slot than 0: some APIs refuse that at
+        /// once.</exception>
+        public void Bind(int slot, GfxTexture texture, GfxSampler sampler)
+        {
+            int bit = HasSlot0 << slot;
+            bool known = (_set & bit) != 0;
+            GfxTexture old = _textures[slot];
+            bool sampled = false;
+
+            if (texture != null)
+            {
+                ObjectDisposedException.ThrowIf(texture.IsDisposed, texture);
+                sampled = texture.IsTarget && IsCurrent((GfxTarget)texture);
+
+                if (sampled && slot != 0)
+                {
+                    throw new InvalidOperationException($"The current target cannot be bound to slot {slot}");
+                }
+            }
+
+            _set &= ~bit;
+            BindCore(slot, texture, sampler, known && old == texture, known);
+
+            if (old != texture)
+            {
+                _textures[slot] = texture;
+            }
+
+            _sampledTargets = sampled ? _sampledTargets | bit : _sampledTargets & ~bit;
+            _set |= bit;
+        }
+
+        // ---- draws ----
+
+        /// <summary>Triangles from <see cref="GfxBufferKind.QuadVertices"/>; the indices count from the start of the buffer.
+        /// That the indices stay inside the vertex buffer is not checked.</summary>
+        /// <param name="indexCount">At least one triangle: callers skip an empty run.</param>
+        public void DrawIndexed(GfxBuffer vertices, GfxBuffer indices, int firstIndex, int indexCount)
+        {
+            if (vertices.Kind != GfxBufferKind.QuadVertices || indices.Kind != GfxBufferKind.Indices16)
+            {
+                ThrowKind();
+            }
+
+            if (firstIndex < 0 || indexCount <= 0 || indexCount > indices.Count - firstIndex || indexCount % 3 != 0)
+            {
+                ThrowRange(firstIndex, indexCount, indices);
+            }
+
+            if (vertices.IsDisposed || indices.IsDisposed)
+            {
+                ThrowDisposed(vertices.IsDisposed ? vertices : indices);
+            }
+
+            if ((_set & ~_sampledTargets & _needs) != _needs || _program == GfxProgram.HueInstanced)
+            {
+                ThrowState(false);
+            }
+
+            DrawIndexedCore(vertices, indices, firstIndex, indexCount);
+        }
+
+        /// <summary>One quad per instance, with <see cref="GfxProgram.HueInstanced"/>, if <see cref="SupportsInstancing"/>.</summary>
+        /// <param name="count">At least one: callers skip an empty run.</param>
+        public void DrawInstanced(GfxBuffer instances, int firstInstance, int count)
+        {
+            if (!SupportsInstancing)
+            {
+                throw new InvalidOperationException("The device has no instancing");
+            }
+
+            if (instances.Kind != GfxBufferKind.SpriteInstances)
+            {
+                ThrowKind();
+            }
+
+            if (firstInstance < 0 || count <= 0 || count > instances.Count - firstInstance)
+            {
+                ThrowRange(firstInstance, count, instances);
+            }
+
+            if (instances.IsDisposed)
+            {
+                ThrowDisposed(instances);
+            }
+
+            if ((_set & ~_sampledTargets & _needs) != _needs || _program != GfxProgram.HueInstanced)
+            {
+                ThrowState(true);
+            }
+
+            DrawInstancedCore(instances, firstInstance, count);
+        }
+
+        // ---- the rest ----
+
+        /// <summary>
+        /// Copies pixels back (null: the back buffer), in the target's format, rows without gaps, the top one first. Waits for
+        /// the GPU and may allocate. False when the target is disposed. Not for <see cref="GfxFormat.R32F"/>: some drivers write
+        /// other bytes than its floats. Reading the back buffer may need an extra copy in a backend (some APIs cannot read the
+        /// swapchain's texture).
+        /// </summary>
+        /// <exception cref="InvalidOperationException">The target is multisampled and current: it is resolved only when a pass
+        /// on another target begins.</exception>
+        public bool ReadPixels(GfxTarget target, in Rectangle rect, Span<byte> into)
+        {
+            if (target is { IsDisposed: true })
+            {
+                return false;
+            }
+
+            int bytes = target == null
+                ? CheckedSize(BackBufferBounds, BackBufferFormat, rect)
+                : CheckedSize(new Rectangle(0, 0, target.Width, target.Height), target.Format, rect);
+
+            if (into.Length < bytes)
+            {
+                throw new ArgumentException("The span is smaller than the rectangle", nameof(into));
+            }
+
+            if (target is { SampleCount: > 0 } && IsCurrent(target))
+            {
+                throw new InvalidOperationException("A multisampled target is read when it is not current");
+            }
+
+            if (bytes != 0)
+            {
+                ReadPixelsCore(target, rect, into.Slice(0, bytes));
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        /// Something else used the device: nothing set before counts as set any more. The target and the viewport are undefined
+        /// too, but no draw checks them: begin a pass, then set what a draw needs. To be called by the code that comes back to
+        /// this interface after code that used the native device without it (the GPU renderer), before its first call here.
+        /// After a reset of the device the backend calls it itself.
+        /// </summary>
+        public void ForgetState()
+        {
+            Forgets++;
+            _set = 0;
+            _sampledTargets = 0;
+            _clip = GfxClip.None;
+            Array.Clear(_textures);
+            ForgetStateCore();
+        }
+
+        /// <summary>
+        /// Releases what the device made for itself, after which nothing may draw. The owners dispose their buffers, textures and
+        /// targets before it, as far as they still know them; those that are left (the pages of the atlases) go with the
+        /// native device. A second call does nothing.
+        /// </summary>
+        public abstract void Dispose();
+
+        // ---- for the backends ----
+        // The arguments are checked. "known": the state was set by the last such call and not forgotten.
+
+        /// <summary>The texture last bound to the slot; null if none, or if it was disposed since.</summary>
+        protected GfxTexture Bound(int slot) => _textures[slot] is { IsDisposed: false } texture ? texture : null;
+
+#if CUO_DEVTOOLS
+        // what the next draw would use, for the renderer's checkers
+        public GfxProgram HeldProgram => _program;
+        public GfxBlend HeldBlend { get; private set; }
+        public GfxDepth HeldDepth { get; private set; }
+        public int HeldStencilRef { get; private set; }
+        public GfxUniforms HeldUniforms { get; private set; }
+        public GfxTexture HeldTexture(int slot) => Bound(slot);
+#endif
+
+        protected abstract GfxTexture CreateTextureCore(int width, int height, GfxFormat format);
+        protected abstract void UpdateCore(GfxTexture texture, in Rectangle rect, ReadOnlySpan<byte> data);
+        protected abstract GfxTarget CreateTargetCore(int width, int height, GfxFormat format, GfxDepthBuffer depth, bool preserve);
+        protected abstract GfxBuffer CreateBufferCore(GfxBufferKind kind, int bytes, bool dynamic);
+        protected abstract void WriteCore(GfxBuffer buffer, int offset, ReadOnlySpan<byte> data, GfxWrite mode);
+        protected abstract void BeginPassCore(GfxTarget target, GfxLoad colour, GfxLoad depthStencil, in GfxClear clear, bool current);
+        protected abstract void ClearCore(GfxClearParts parts, in GfxClear clear);
+        protected abstract void SetViewportCore(in Rectangle rect);
+        protected abstract void SetScissorCore(GfxClip clip, in Rectangle rect);
+        protected abstract void SetPipelineCore(GfxProgram program, GfxBlend blend, GfxDepth depth, int stencilRef, bool known);
+        protected abstract void SetUniformsCore(in GfxUniforms uniforms, bool known);
+        protected abstract void BindCore(int slot, GfxTexture texture, GfxSampler sampler, bool sameTexture, bool known);
+        protected abstract void DrawIndexedCore(GfxBuffer vertices, GfxBuffer indices, int firstIndex, int indexCount);
+        protected abstract void DrawInstancedCore(GfxBuffer instances, int firstInstance, int count);
+        protected abstract void ReadPixelsCore(GfxTarget target, in Rectangle rect, Span<byte> into);
+        protected abstract void ForgetStateCore();
+
+        protected static int PixelSize(GfxFormat format) => format is GfxFormat.Bgr565 or GfxFormat.Bgra5551 ? 2 : 4;
+
+        private static void CheckSize(int width, int height)
+        {
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(width);
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(height);
+        }
+
+        private static int CheckedSize(in Rectangle bounds, GfxFormat format, in Rectangle rect)
+        {
+            if ((rect.X | rect.Y | rect.Width | rect.Height) < 0 || rect.Width > bounds.Width - rect.X || rect.Height > bounds.Height - rect.Y)
+            {
+                throw new ArgumentOutOfRangeException(nameof(rect), "The rectangle is not inside the texture");
+            }
+
+            return checked(rect.Width * rect.Height * PixelSize(format));
+        }
+
+        [DoesNotReturn]
+        private static void ThrowKind() => throw new ArgumentException("The buffer is of the wrong kind for this draw");
+
+        [DoesNotReturn]
+        private static void ThrowDisposed(GfxBuffer buffer) => throw new ObjectDisposedException(buffer.Kind.ToString());
+
+        [DoesNotReturn]
+        private static void ThrowRange(int first, int count, GfxBuffer buffer) =>
+            throw new ArgumentOutOfRangeException(nameof(count), $"{count} from {first} of {buffer.Count} {buffer.Kind}");
+
+        [DoesNotReturn]
+        private void ThrowState(bool instanced)
+        {
+            int missing = _needs & ~_set;
+
+            if (missing != 0)
+            {
+                throw new InvalidOperationException("Not set since the device was made or forgot its state:" +
+                    ((missing & HasClip) != 0 ? " clip" : "") + ((missing & HasPipeline) != 0 ? " pipeline" : "") +
+                    ((missing & HasUniforms) != 0 ? " uniforms" : "") + (missing >= HasSlot0 ? $" textures (slot bits {missing / HasSlot0})" : ""));
+            }
+
+            throw new InvalidOperationException((_needs & _sampledTargets) != 0
+                ? $"The current target is bound as a texture (slot bits {_sampledTargets / HasSlot0})"
+                : $"{_program} cannot draw {(instanced ? "instances" : "indexed triangles")}");
+        }
+    }
+}

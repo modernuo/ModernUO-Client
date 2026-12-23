@@ -339,12 +339,12 @@ namespace ClassicUO.Game.Data
         /// when the key moved: the key is taken and the caller gathers the wearer's tables and calls <see cref="Fill"/>.
         /// </summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public bool Lookup(LayerRules rules, LayerSubject subject, ulong version, ClassicUO.Ecs.WorldMirror mirror, Friflo.Engine.ECS.Entity record)
+        public bool Lookup(LayerRules rules, LayerSubject subject, ulong version, ClassicUO.Ecs.WorldMirror mirror, Record record)
         {
             ulong changes = mirror.EquipChanges;
 
             if (IsCurrent(rules, subject, version, changes)
-                || Revalidate(rules, subject, version, record.GetComponent<ClassicUO.Ecs.EquipmentSlots>().Worn.Look, changes))
+                || Revalidate(rules, subject, version, Records.GetCold<ClassicUO.Ecs.EquipmentSlots>(record).Worn.Look, changes))
             {
                 Hits++;
 

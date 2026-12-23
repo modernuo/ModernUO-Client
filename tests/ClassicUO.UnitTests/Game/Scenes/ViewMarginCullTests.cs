@@ -1,9 +1,10 @@
 using System;
 using System.Runtime.CompilerServices;
 using ClassicUO.Game.Scenes;
+using ClassicUO.Graphics;
 using ClassicUO.Renderer;
+using ClassicUO.UnitTests.Graphics;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 using Xunit;
 
 namespace ClassicUO.UnitTests.Game.Scenes
@@ -67,13 +68,7 @@ namespace ClassicUO.UnitTests.Game.Scenes
             return layer;
         }
 
-        private static Texture2D Tex()
-        {
-            var t = (Texture2D)RuntimeHelpers.GetUninitializedObject(typeof(Texture2D));
-            GC.SuppressFinalize(t);
-
-            return t;
-        }
+        private static GfxTexture Tex() => TestTexture.New();
 
         [Theory]
         [InlineData(10, 20, 0, 44, 44)]

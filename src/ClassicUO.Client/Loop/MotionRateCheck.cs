@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BSD-2-Clause
 #if CUO_DEVTOOLS
 using System;
+using ClassicUO.Graphics;
 using System.Diagnostics;
 using ClassicUO.Utility.Logging;
 

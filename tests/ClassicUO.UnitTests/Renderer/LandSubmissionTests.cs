@@ -5,9 +5,10 @@ using System.Linq;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using ClassicUO.Game.Scenes;
+using ClassicUO.Graphics;
 using ClassicUO.Renderer;
 using ClassicUO.Renderer.Diagnostics.Rendering;
-using Microsoft.Xna.Framework.Graphics;
+using ClassicUO.UnitTests.Graphics;
 using Mono.Cecil;
 using Mono.Cecil.Cil;
 using Uo.Render;
@@ -60,10 +61,10 @@ public class LandSubmissionTests
     [Fact]
     public void LegacyReferenceRejectsReorderedTexturesAndMissingDraws()
     {
-        var a = (Texture2D)RuntimeHelpers.GetUninitializedObject(typeof(Texture2D));
-        var b = (Texture2D)RuntimeHelpers.GetUninitializedObject(typeof(Texture2D));
+        var a = TestTexture.New();
+        var b = TestTexture.New();
         var reference = new LandBatchReference();
-        string Draw(Texture texture, int first, int count) => reference.Draw(texture, PrimitiveType.TriangleList, first * 4, 0, count * 4, 0, count * 2);
+        string Draw(GfxTexture texture, int first, int count) => reference.Draw(texture, first * 6, count * 6);
         reference.Begin(new[] { a, a, b, a }, 0, 4, 3);
         Assert.Null(reference.Upload(0, 17, 3));
         Assert.Null(Draw(a, 17, 2));
@@ -80,33 +81,31 @@ public class LandSubmissionTests
     [Fact]
     public void QuadDrawRangeMapsNonzeroSourceSlicesAcrossUploadSplitsAndRingWrap()
     {
-        var a = (Texture2D)RuntimeHelpers.GetUninitializedObject(typeof(Texture2D));
-        var b = (Texture2D)RuntimeHelpers.GetUninitializedObject(typeof(Texture2D));
+        var a = TestTexture.New();
+        var b = TestTexture.New();
         var reference = new LandBatchReference();
         reference.Begin(new[] { a, b, a, a, b, b }, 1, 5, 3);
         Assert.Null(reference.Upload(1, 9, 3));
-        Assert.Null(reference.Draw(b, PrimitiveType.TriangleList, 36, 0, 4, 0, 2));
-        Assert.Null(reference.Draw(a, PrimitiveType.TriangleList, 40, 0, 8, 0, 4));
+        Assert.Null(reference.Draw(b, 54, 6));
+        Assert.Null(reference.Draw(a, 60, 12));
         Assert.False(reference.Complete);
         Assert.Null(reference.Upload(4, 0, 2));
-        Assert.Null(reference.Draw(b, PrimitiveType.TriangleList, 0, 0, 8, 0, 4));
+        Assert.Null(reference.Draw(b, 0, 12));
         Assert.True(reference.Complete);
         reference.Begin(new[] { a }, 0, 1, 3);
         Assert.NotNull(reference.Upload(1, 0, 1));
     }
 
     [Theory]
-    [InlineData(PrimitiveType.TriangleStrip, 36, 0, 4, 0, 2)]
-    [InlineData(PrimitiveType.TriangleList, 32, 0, 4, 0, 2)]
-    [InlineData(PrimitiveType.TriangleList, 36, 1, 4, 0, 2)]
-    [InlineData(PrimitiveType.TriangleList, 36, 0, 8, 0, 2)]
-    [InlineData(PrimitiveType.TriangleList, 36, 0, 4, 6, 2)]
-    [InlineData(PrimitiveType.TriangleList, 36, 0, 4, 0, 1)]
-    public void QuadReferenceRejectsEveryChangedNativeRangeArgument(PrimitiveType primitive, int first, int min, int vertices, int index, int triangles)
+    [InlineData(48, 6)]
+    [InlineData(55, 6)]
+    [InlineData(54, 12)]
+    [InlineData(54, 3)]
+    public void QuadReferenceRejectsEveryChangedRangeArgument(int first, int count)
     {
-        var reference = new LandBatchReference(); reference.Begin(new Texture2D[1], 0, 1, 3);
+        var reference = new LandBatchReference(); reference.Begin(new GfxTexture[1], 0, 1, 3);
         Assert.Null(reference.Upload(0, 9, 1));
-        Assert.NotNull(reference.Draw(null!, primitive, first, min, vertices, index, triangles));
+        Assert.NotNull(reference.Draw(null!, first, count));
     }
 
     [Theory]
@@ -138,19 +137,19 @@ public class LandSubmissionTests
         void Reset()
         {
             reference.Reset();
-            reference.Add(a, null!, DepthStencilState.Default, BlendState.AlphaBlend, "caster:42");
-            reference.Add(b, null!, DepthStencilState.DepthRead, BlendState.Additive, "effect:43");
+            reference.Add(a, null!, GfxDepth.ReadWrite, GfxBlend.AlphaBlend, "caster:42");
+            reference.Add(b, null!, GfxDepth.Read, GfxBlend.Additive, "effect:43");
         }
         try
         {
             Reset();
             var clipped = a; LandClipVertex.Apply(ref clipped, 2, 2, 2, 2);
-            Assert.Null(reference.Submit(clipped, null!, DepthStencilState.Default, BlendState.AlphaBlend));
-            Assert.Null(reference.Submit(b, null!, DepthStencilState.DepthRead, BlendState.Additive));
+            Assert.Null(reference.Submit(clipped, null!, GfxDepth.ReadWrite, GfxBlend.AlphaBlend));
+            Assert.Null(reference.Submit(b, null!, GfxDepth.Read, GfxBlend.Additive));
             Assert.True(reference.Complete);
-            Reset(); Assert.Contains("caster:42", reference.Submit(b, null!, DepthStencilState.Default, BlendState.AlphaBlend));
-            Reset(); Assert.NotNull(reference.Submit(a, null!, DepthStencilState.DepthRead, BlendState.AlphaBlend));
-            Reset(); Assert.NotNull(reference.Submit(a, null!, DepthStencilState.Default, BlendState.Opaque));
+            Reset(); Assert.Contains("caster:42", reference.Submit(b, null!, GfxDepth.ReadWrite, GfxBlend.AlphaBlend));
+            Reset(); Assert.NotNull(reference.Submit(a, null!, GfxDepth.Read, GfxBlend.AlphaBlend));
+            Reset(); Assert.NotNull(reference.Submit(a, null!, GfxDepth.ReadWrite, GfxBlend.Opaque));
             Reset(); Assert.False(reference.Complete);
         }
         finally { reference.Reset(); }
@@ -161,13 +160,21 @@ public class LandSubmissionTests
     {
         var reference = new LandMeshReference();
         var runs = new[] { new TextureRun { Start = 2, Count = 3 } };
-        reference.Begin(runs, 24);
+        var gfx = new RecordingGfxDevice { Record = false };
+        GfxBuffer mesh = gfx.CreateBuffer(GfxBufferKind.QuadVertices, 192, true), other = gfx.CreateBuffer(GfxBufferKind.QuadVertices, 192, true);
+        reference.Begin(runs, mesh);
         runs[0].Start = 100;
-        Assert.Null(reference.Draw(null!, 12, 6, 24));
+        Assert.Null(reference.Draw(null!, 12, 18, mesh));
         Assert.True(reference.Complete);
-        reference.Begin(runs, 24);
-        Assert.NotNull(reference.Draw(null!, 12, 6, 24));
-        reference.Begin(runs, 24);
+        runs[0].Start = 2;
+        reference.Begin(runs, mesh);
+        Assert.NotNull(reference.Draw(null!, 12, 18, other));
+        reference.Begin(runs, mesh);
+        Assert.NotNull(reference.Draw(null!, 12, 6, mesh));
+        runs[0].Start = 100;
+        reference.Begin(runs, mesh);
+        Assert.NotNull(reference.Draw(null!, 12, 18, mesh));
+        reference.Begin(runs, mesh);
         Assert.False(reference.Complete);
     }
 
@@ -192,14 +199,14 @@ public class LandSubmissionTests
     }
 
     [Fact]
-    public void ActiveObjectPhaseRequiresClipTechniqueAndTheCompletedSurface()
+    public void ActiveObjectPhaseRequiresClipProgramAndTheCompletedSurface()
     {
-        var surface = (Texture2D)RuntimeHelpers.GetUninitializedObject(typeof(Texture2D));
-        Assert.True(UltimaBatcher2D.LandQueueCheck.MatchesPhase(0, "HueInstancedTechnique", null!, null!));
-        Assert.False(UltimaBatcher2D.LandQueueCheck.MatchesPhase(2, "HueInstancedTechnique", surface, surface));
-        Assert.True(UltimaBatcher2D.LandQueueCheck.MatchesPhase(2, "HueLandClipTechnique", surface, surface));
-        Assert.False(UltimaBatcher2D.LandQueueCheck.MatchesPhase(2, "HueTechnique", surface, surface));
-        Assert.False(UltimaBatcher2D.LandQueueCheck.MatchesPhase(2, "HueLandClipTechnique", null!, surface));
+        GfxTexture surface = TestTexture.New();
+        Assert.True(UltimaBatcher2D.LandQueueCheck.MatchesPhase(0, GfxProgram.HueInstanced, null!, null!));
+        Assert.False(UltimaBatcher2D.LandQueueCheck.MatchesPhase(2, GfxProgram.HueInstanced, surface, surface));
+        Assert.True(UltimaBatcher2D.LandQueueCheck.MatchesPhase(2, GfxProgram.LandClip, surface, surface));
+        Assert.False(UltimaBatcher2D.LandQueueCheck.MatchesPhase(2, GfxProgram.Hue, surface, surface));
+        Assert.False(UltimaBatcher2D.LandQueueCheck.MatchesPhase(2, GfxProgram.LandClip, null!, surface));
     }
 
     public static IEnumerable<object[]> EssentialHooks()

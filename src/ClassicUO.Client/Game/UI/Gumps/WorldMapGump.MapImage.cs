@@ -7,6 +7,7 @@ using ClassicUO.Game.GameObjects;
 using ClassicUO.Game.Managers;
 using ClassicUO.Game.Scenes;
 using ClassicUO.Game.UI.Controls;
+using ClassicUO.Graphics;
 using ClassicUO.Input;
 using ClassicUO.IO;
 using ClassicUO.Network.Encryption;
@@ -15,7 +16,6 @@ using ClassicUO.Resources;
 using ClassicUO.Utility;
 using ClassicUO.Utility.Logging;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 using SDL3;
 using System;
 using System.Collections.Generic;
@@ -159,13 +159,9 @@ namespace ClassicUO.Game.UI.Gumps
             try
             {
                 const int OFFSET_PIX = 2;
-                const int OFFSET_PIX_HALF = OFFSET_PIX / 2;
 
                 int realWidth = Client.Game.UO.FileManager.Maps.MapsDefaultSize[mapIndex, 0];
                 int realHeight = Client.Game.UO.FileManager.Maps.MapsDefaultSize[mapIndex, 1];
-
-                int fixedWidth = Client.Game.UO.FileManager.Maps.MapBlocksSize[mapIndex, 0];
-                int fixedHeight = Client.Game.UO.FileManager.Maps.MapBlocksSize[mapIndex, 1];
 
                 // one load at a time across gumps: a map closed mid-build and opened again starts a second gump whose
                 // task would build and write the same cache file (and both touch the static _mapCache)
@@ -205,126 +201,7 @@ namespace ClassicUO.Game.UI.Gumps
                         imgPixels = (uint*)NativeMemory.AllocZeroed((nuint)size, sizeof(uint));
                         var imgSpan = new Span<uint>(imgPixels, size);
 
-                        var huesLoader = Client.Game.UO.FileManager.Hues;
-
-                        int bx, by, mapX = 0, mapY = 0, x, y;
-
-                        var maps = Client.Game.UO.FileManager.Maps;
-                        int regionBlocks = maps.RegionBlocks(mapIndex);
-
-                        for (int rx = 0; rx * regionBlocks < fixedWidth; ++rx)
-                        {
-                            for (int ry = 0; ry * regionBlocks < fixedHeight; ++ry)
-                            {
-                                var region = maps.ReadRegion(mapIndex, rx, ry);
-
-                                if (region == null)
-                                {
-                                    continue;
-                                }
-
-                                for (int lx = 0; lx < region.BlocksW; ++lx)
-                                {
-                                    bx = rx * regionBlocks + lx;
-                                    mapX = bx << 3;
-
-                                    for (int ly = 0; ly < region.BlocksH; ++ly)
-                                    {
-                                        by = ry * regionBlocks + ly;
-
-                                        if (!region.TryGetBlock(lx, ly, out var mapBlock))
-                                        {
-                                            continue;
-                                        }
-
-                                        var cells = mapBlock.Land;
-                                        mapY = by << 3;
-
-                                        for (y = 0; y < 8; ++y)
-                                        {
-                                            var block = (mapY + y + OFFSET_PIX_HALF) * (realWidth + OFFSET_PIX) + mapX + OFFSET_PIX_HALF;
-                                            var pos = y << 3;
-
-                                            for (x = 0; x < 8; ++x, ++pos, ++block)
-                                            {
-                                                ushort color = (ushort)(0x8000 | huesLoader.GetRadarColorData(cells[pos].TileId));
-
-                                                imgSpan[block] = HuesHelper.Color16To32(color) | 0xFF_00_00_00;
-                                                allZ[block] = cells[pos].Z;
-                                            }
-                                        }
-
-                                        foreach (ref readonly var sb in mapBlock.Statics)
-                                        {
-                                            if (GameObject.CanBeDrawn(sb.Graphic, gargoyle))
-                                            {
-                                                int block = (mapY + sb.Y + OFFSET_PIX_HALF) * (realWidth + OFFSET_PIX) + mapX + sb.X + OFFSET_PIX_HALF;
-
-                                                if (sb.Z >= allZ[block])
-                                                {
-                                                    var color = (ushort)(0x8000 | (sb.Hue != 0 ? huesLoader.GetColor16(16384, sb.Hue) : huesLoader.GetRadarColorData(sb.Graphic + 0x4000)));
-
-                                                    imgSpan[block] = HuesHelper.Color16To32(color) | 0xFF_00_00_00;
-                                                    allZ[block] = sb.Z;
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        int real_width_less_one = realWidth - 1;
-                        int real_height_less_one = realHeight - 1;
-                        const float MAG_0 = 80f / 100f;
-                        const float MAG_1 = 100f / 80f;
-
-                        for (mapY = 1; mapY < real_height_less_one; ++mapY)
-                        {
-                            int blockCurrent = (mapY + OFFSET_PIX_HALF) * (realWidth + OFFSET_PIX) + OFFSET_PIX_HALF;
-                            int blockNext = (mapY + 1 + OFFSET_PIX_HALF) * (realWidth + OFFSET_PIX) + OFFSET_PIX_HALF;
-
-                            for (mapX = 1; mapX < real_width_less_one; ++mapX)
-                            {
-                                sbyte z0 = allZ[++blockCurrent];
-                                sbyte z1 = allZ[blockNext++];
-
-                                if (z0 == z1)
-                                {
-                                    continue;
-                                }
-
-                                ref uint cc = ref imgSpan[blockCurrent];
-                                if (cc == 0)
-                                {
-                                    continue;
-                                }
-
-                                byte r = (byte)(cc & 0xFF);
-                                byte g = (byte)((cc >> 8) & 0xFF);
-                                byte b = (byte)((cc >> 16) & 0xFF);
-                                byte a = (byte)((cc >> 24) & 0xFF);
-
-                                if (r != 0 || g != 0 || b != 0)
-                                {
-                                    if (z0 < z1)
-                                    {
-                                        r = (byte)Math.Min(0xFF, r * MAG_0);
-                                        g = (byte)Math.Min(0xFF, g * MAG_0);
-                                        b = (byte)Math.Min(0xFF, b * MAG_0);
-                                    }
-                                    else
-                                    {
-                                        r = (byte)Math.Min(0xFF, r * MAG_1);
-                                        g = (byte)Math.Min(0xFF, g * MAG_1);
-                                        b = (byte)Math.Min(0xFF, b * MAG_1);
-                                    }
-
-                                    cc = (uint)(r | (g << 8) | (b << 16) | (a << 24));
-                                }
-                            }
-                        }
-
+                        BuildMapPixels(Client.Game.UO.FileManager.Maps, Client.Game.UO.FileManager.Hues, mapIndex, gargoyle, imgSpan, allZ);
 
                         //var quantizer = new OctreeQuantizer();
                         //for (var i = 0; i < buffer.Length; i++)
@@ -418,6 +295,136 @@ namespace ClassicUO.Game.UI.Gumps
             }
         }
 
+        /// <summary>The whole facet at one pixel per cell with a border of one pixel, into (width + 2) * (height + 2) zeroed
+        /// pixels and heights. Any thread.</summary>
+        internal static void BuildMapPixels(MapLoader maps, HuesLoader huesLoader, int mapIndex, bool gargoyle, Span<uint> imgSpan, sbyte[] allZ)
+        {
+            const int OFFSET_PIX = 2;
+            const int OFFSET_PIX_HALF = OFFSET_PIX / 2;
+
+            int realWidth = maps.MapsDefaultSize[mapIndex, 0];
+            int realHeight = maps.MapsDefaultSize[mapIndex, 1];
+            int fixedWidth = maps.MapBlocksSize[mapIndex, 0];
+            int fixedHeight = maps.MapBlocksSize[mapIndex, 1];
+
+            int bx, by, mapX = 0, mapY = 0, x, y;
+
+            int regionBlocks = maps.RegionBlocks(mapIndex);
+
+            for (int rx = 0; rx * regionBlocks < fixedWidth; ++rx)
+            {
+                for (int ry = 0; ry * regionBlocks < fixedHeight; ++ry)
+                {
+                    var region = maps.ReadRegion(mapIndex, rx, ry);
+
+                    if (region == null)
+                    {
+                        continue;
+                    }
+
+                    for (int lx = 0; lx < region.BlocksW; ++lx)
+                    {
+                        bx = rx * regionBlocks + lx;
+                        mapX = bx << 3;
+
+                        for (int ly = 0; ly < region.BlocksH; ++ly)
+                        {
+                            by = ry * regionBlocks + ly;
+
+                            if (!region.TryGetBlock(lx, ly, out var mapBlock))
+                            {
+                                continue;
+                            }
+
+                            var cells = mapBlock.Land;
+                            mapY = by << 3;
+
+                            for (y = 0; y < 8; ++y)
+                            {
+                                var block = (mapY + y + OFFSET_PIX_HALF) * (realWidth + OFFSET_PIX) + mapX + OFFSET_PIX_HALF;
+                                var pos = y << 3;
+
+                                for (x = 0; x < 8; ++x, ++pos, ++block)
+                                {
+                                    ushort color = (ushort)(0x8000 | huesLoader.GetRadarColorData(cells[pos].TileId));
+
+                                    imgSpan[block] = HuesHelper.Color16To32(color) | 0xFF_00_00_00;
+                                    allZ[block] = cells[pos].Z;
+                                }
+                            }
+
+                            foreach (ref readonly var sb in mapBlock.Statics)
+                            {
+                                if (GameObject.CanBeDrawn(sb.Graphic, gargoyle))
+                                {
+                                    int block = (mapY + sb.Y + OFFSET_PIX_HALF) * (realWidth + OFFSET_PIX) + mapX + sb.X + OFFSET_PIX_HALF;
+
+                                    if (sb.Z >= allZ[block])
+                                    {
+                                        var color = (ushort)(0x8000 | (sb.Hue != 0 ? huesLoader.GetColor16(16384, sb.Hue) : huesLoader.GetRadarColorData(sb.Graphic + 0x4000)));
+
+                                        imgSpan[block] = HuesHelper.Color16To32(color) | 0xFF_00_00_00;
+                                        allZ[block] = sb.Z;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            int real_width_less_one = realWidth - 1;
+            int real_height_less_one = realHeight - 1;
+            const float MAG_0 = 80f / 100f;
+            const float MAG_1 = 100f / 80f;
+
+            for (mapY = 1; mapY < real_height_less_one; ++mapY)
+            {
+                int blockCurrent = (mapY + OFFSET_PIX_HALF) * (realWidth + OFFSET_PIX) + OFFSET_PIX_HALF;
+                int blockNext = (mapY + 1 + OFFSET_PIX_HALF) * (realWidth + OFFSET_PIX) + OFFSET_PIX_HALF;
+
+                for (mapX = 1; mapX < real_width_less_one; ++mapX)
+                {
+                    sbyte z0 = allZ[++blockCurrent];
+                    sbyte z1 = allZ[blockNext++];
+
+                    if (z0 == z1)
+                    {
+                        continue;
+                    }
+
+                    ref uint cc = ref imgSpan[blockCurrent];
+                    if (cc == 0)
+                    {
+                        continue;
+                    }
+
+                    byte r = (byte)(cc & 0xFF);
+                    byte g = (byte)((cc >> 8) & 0xFF);
+                    byte b = (byte)((cc >> 16) & 0xFF);
+                    byte a = (byte)((cc >> 24) & 0xFF);
+
+                    if (r != 0 || g != 0 || b != 0)
+                    {
+                        if (z0 < z1)
+                        {
+                            r = (byte)Math.Min(0xFF, r * MAG_0);
+                            g = (byte)Math.Min(0xFF, g * MAG_0);
+                            b = (byte)Math.Min(0xFF, b * MAG_0);
+                        }
+                        else
+                        {
+                            r = (byte)Math.Min(0xFF, r * MAG_1);
+                            g = (byte)Math.Min(0xFF, g * MAG_1);
+                            b = (byte)Math.Min(0xFF, b * MAG_1);
+                        }
+
+                        cc = (uint)(r | (g << 8) | (b << 16) | (a << 24));
+                    }
+                }
+            }
+        }
+
         private static readonly SemaphoreSlim _mapBuildGate = new SemaphoreSlim(1, 1);
 
         private readonly struct GateRelease : IDisposable
@@ -448,18 +455,18 @@ namespace ClassicUO.Game.UI.Gumps
 
         /// <summary>Creates the map texture (game thread); called by <see cref="WorldMapTextureOwner{TTexture}.Adopt"/>,
         /// which stores it before anything else runs.</summary>
-        private static Texture2D AllocateMapTexture(WorldMapImage image) =>
-            new Texture2D(Client.Game.GraphicsDevice, image.Width, image.Height, false, image.Format);
+        private static GfxTexture AllocateMapTexture(WorldMapImage image) =>
+            Client.Game.Gfx.CreateTexture(image.Width, image.Height, image.Format);
 
         /// <summary>Uploads the pixels into the owned texture (game thread); the owner disposes the texture if this throws.</summary>
-        private static void FillMapTexture(Texture2D texture, WorldMapImage image)
+        private static void FillMapTexture(GfxTexture texture, WorldMapImage image)
         {
-            texture.SetDataPointerEXT(0, null, image.Pixels, image.ByteLength);
+            Client.Game.Gfx.Update(texture, texture.Bounds, image.Span);
 
             ClassicUO.Renderer.TextureUploads.Changed();
         }
 
-        private static readonly Func<WorldMapImage, Texture2D> _allocateMapTexture = AllocateMapTexture;
-        private static readonly Action<Texture2D, WorldMapImage> _fillMapTexture = FillMapTexture;
+        private static readonly Func<WorldMapImage, GfxTexture> _allocateMapTexture = AllocateMapTexture;
+        private static readonly Action<GfxTexture, WorldMapImage> _fillMapTexture = FillMapTexture;
     }
 }

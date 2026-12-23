@@ -1,0 +1,157 @@
+// SPDX-License-Identifier: BSD-2-Clause
+
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.RegularExpressions;
+using Mono.Cecil;
+using Xunit;
+
+namespace ClassicUO.UnitTests.Graphics
+{
+    public sealed class FnaTypesTests
+    {
+        private const string Xna = "Microsoft.Xna.Framework.Graphics.", Manager = "Microsoft.Xna.Framework.GraphicsDeviceManager";
+
+        // every module of ours next to the tests but the backend itself; also those that use nothing of FNA today
+        private static List<ModuleDefinition> Modules()
+        {
+            var modules = Directory.GetFiles(AppContext.BaseDirectory, "*.dll")
+                .Where(f => Path.GetFileName(f) is var name && (name == "cuo.dll" || name.StartsWith("ClassicUO.") || name.StartsWith("Uo.")))
+                .Where(f => Path.GetFileName(f) is not ("ClassicUO.Graphics.Fna.dll" or "ClassicUO.UnitTests.dll"))
+                .Select(ModuleDefinition.ReadModule).ToList();
+
+            // those that reference FNA
+            foreach (string name in new[] { "cuo", "ClassicUO.Renderer", "ClassicUO.Graphics", "ClassicUO.IO", "ClassicUO.Utility" })
+            {
+                Assert.Contains(modules, m => m.Assembly.Name.Name == name);
+            }
+
+            return modules;
+        }
+
+        // Textures, targets, passes, states and draws go through GfxDevice, the device itself through FnaHost. Read from the
+        // compiled code, so it does not matter what a variable is called. It sees the variant it was built with.
+        [Fact]
+        public void Only_The_Backend_Uses_Fnas_Device()
+        {
+            foreach (ModuleDefinition module in Modules())
+            {
+                string name = module.Assembly.Name.Name;
+                string[] types = module.GetTypeReferences().Select(t => t.FullName).ToArray();
+                string[] graphics = types.Where(t => t.StartsWith(Xna)).Select(t => t.Substring(Xna.Length)).ToArray();
+
+                Assert.Empty(graphics.Select(t => $"{name}: {t}")); // no allow list: nothing is left
+                // the backend's own view of a texture or the device
+                Assert.DoesNotContain(types, t => t.StartsWith("ClassicUO.Graphics.Fna.IFna"));
+                Assert.DoesNotContain("Microsoft.Xna.Framework.FNALoggerEXT", types);
+                // calls past FNA, for which an IntPtr is enough
+                Assert.DoesNotContain(module.ModuleReferences, r => r.Name.Contains("FNA3D", StringComparison.OrdinalIgnoreCase));
+                module.Dispose();
+            }
+        }
+
+        // files whose text may name the namespace; every other one of src, tests, tools and build may not, not even in an unused using
+        private static readonly (string Path, string Reason)[] Files =
+        {
+            ("src/ClassicUO.Graphics.Fna/", "the backend"),
+            ("tests/ClassicUO.UnitTests/Graphics/FakeFnaDevice.cs", "the backend's device in the tests"),
+            ("tests/ClassicUO.UnitTests/Graphics/FnaGfxDeviceTests.cs", "tests the backend"),
+            ("tests/ClassicUO.UnitTests/Graphics/FnaImageTests.cs", "compares the backend's PNG reader with FNA's"),
+            ("tests/ClassicUO.UnitTests/Graphics/GfxStateTableTests.cs", "compares the backend's states with FNA's"),
+            ("tests/ClassicUO.UnitTests/Graphics/FnaTypesTests.cs", "this test"),
+            ("tests/ClassicUO.UnitTests/Game/Scenes/GpuLegacyDepthParityTests.cs", "reads the depth states the backend sends"),
+            ("tests/ClassicUO.UnitTests/Renderer/ArtReviewRegressionTests.cs", "tests the backend's check of a target's parts")
+        };
+
+        // files that may have the library's name as a whole string, which is what loading it takes
+        private static readonly (string Path, string Reason)[] LibraryFiles =
+        {
+            ("src/ClassicUO.Graphics.Fna/", "the backend"),
+            ("src/ClassicUO.Client/Diagnostics.cs", "looks for the module in the process's list"),
+            ("src/ClassicUO.Client/GpuDeviceLost.cs", "names the source of a loss in the log"),
+            ("tests/ClassicUO.UnitTests/Graphics/FnaDllMapTests.cs", "tests the file names"),
+            ("tests/ClassicUO.UnitTests/Graphics/FnaTypesTests.cs", "this test"),
+            ("tests/ClassicUO.UnitTests/PlatformSupportTests.cs", "loads every bundled library")
+        };
+
+        // The namespace, also behind an alias of one of its parents (Xna.Graphics.Texture2D, M.Xna.Framework.Graphics).
+        private static readonly Regex Namespace = new Regex(
+            @"Framework\.Graphics\b|=\s*(global::)?Microsoft(\.Xna(\.Framework)?)?\s*;|<Using(?=[^>]*""Microsoft(\.Xna(\.Framework)?)?"")(?=[^>]*\bAlias\b)");
+
+        private static readonly Regex Library = new Regex(@"""(lib)?FNA3D(\.[^""\s]*)?""", RegexOptions.IgnoreCase);
+
+        // Read from the source text: it sees all variants, tests and tools, and usings that the compiler drops. Comments may.
+        [Fact]
+        public void Only_The_Fna_Backend_Names_Xna_Graphics() => CheckNaming(Namespace, Files);
+
+        [Fact]
+        public void Only_The_Fna_Backend_Names_The_Library() => CheckNaming(Library, LibraryFiles);
+
+        [Theory]
+        [InlineData("using Microsoft.Xna.Framework.Graphics;", true)]
+        [InlineData("global using Texture = Microsoft.Xna.Framework.Graphics.Texture2D;", true)]
+        [InlineData("using Xna = Microsoft.Xna.Framework;", true)]
+        [InlineData("using Xna = global::Microsoft.Xna.Framework;", true)]
+        [InlineData("using M = Microsoft;", true)]
+        [InlineData("<Using Include=\"Microsoft.Xna.Framework\" Alias=\"Xna\" />", true)]
+        [InlineData("<Using Alias=\"Xna\" Include=\"Microsoft.Xna.Framework\" />", true)]
+        [InlineData("<Using Include=\"Microsoft.Xna.Framework.Graphics\" />", true)]
+        [InlineData("<Using Include=\"Microsoft.Xna.Framework\" />", false)]
+        [InlineData("using Microsoft.Xna.Framework;", false)]
+        [InlineData("using Vector2 = Microsoft.Xna.Framework.Vector2;", false)]
+        [InlineData("using ClassicUO.Graphics;", false)]
+        [InlineData("// as Microsoft.Xna.Framework.Graphics does", false)]
+        public void The_Check_Sees_The_Namespace(string line, bool seen) => Assert.Equal(seen, Names(Namespace, line));
+
+        [Theory]
+        [InlineData("[LibraryImport(\"FNA3D\")]", true)]
+        [InlineData("NativeLibrary.Load(\"libFNA3D.so.0\");", true)]
+        [InlineData("NativeLibrary.Load(\"FNA3D.dll\");", true)]
+        [InlineData("Log.Info(\"FNA3D has no answer\");", false)]
+        public void The_Check_Sees_The_Library(string line, bool seen) => Assert.Equal(seen, Names(Library, line));
+
+        private static bool Names(Regex name, string line) => name.IsMatch(line.Split("//")[0]);
+
+        private static void CheckNaming(Regex name, (string Path, string Reason)[] allowed)
+        {
+            string root = AppContext.BaseDirectory;
+            while (!File.Exists(Path.Combine(root, "ClassicUO.sln"))) root = Directory.GetParent(root)!.FullName;
+
+            string[] naming = new[] { "src", "tests", "tools", "build" }
+                .SelectMany(folder => Sources(Path.Combine(root, folder)))
+                .Where(f => File.ReadLines(f).Any(line => Names(name, line)))
+                .Select(f => Path.GetRelativePath(root, f).Replace('\\', '/')).ToArray();
+
+            Assert.Empty(naming.Where(f => !allowed.Any(a => f.StartsWith(a.Path))));
+            // an entry that is not needed any more goes
+            Assert.Empty(allowed.Where(a => !naming.Any(f => f.StartsWith(a.Path))).Select(a => a.Path));
+        }
+
+        private static IEnumerable<string> Sources(string folder) =>
+            Directory.EnumerateFiles(folder).Where(f => Path.GetExtension(f) is ".cs" or ".csproj" or ".props" or ".targets")
+                .Concat(Directory.EnumerateDirectories(folder).Where(d => Path.GetFileName(d) is not ("bin" or "obj")).SelectMany(Sources));
+
+        // The game makes the manager and hands it to the host; phase 2 replaces both. The full name of a member has the types of
+        // its signature and its generic arguments in it.
+        [Fact]
+        public void Only_The_Games_Constructor_Names_The_Device_Manager()
+        {
+            foreach (ModuleDefinition module in Modules())
+            {
+                TypeDefinition[] types = module.GetTypes().ToArray();
+                string[] users = types.SelectMany(t => t.Methods).Where(Uses).Select(m => m.FullName).ToArray();
+                Assert.Equal(module.Assembly.Name.Name == "cuo" ? new[] { "System.Void ClassicUO.GameController::.ctor()" } : Array.Empty<string>(), users);
+                Assert.DoesNotContain(types, t => Named(t.BaseType) || t.Interfaces.Any(i => Named(i.InterfaceType)) || t.Fields.Any(Named)
+                    || t.Properties.Any(Named) || t.Events.Any(Named));
+                module.Dispose();
+            }
+
+            static bool Uses(MethodDefinition m) => Named(m) || m.HasBody &&
+                (m.Body.Variables.Any(v => Named(v.VariableType)) || m.Body.Instructions.Any(i => i.Operand is MemberReference r && Named(r)));
+
+            static bool Named(MemberReference r) => r?.FullName.Contains(Manager) == true;
+        }
+    }
+}

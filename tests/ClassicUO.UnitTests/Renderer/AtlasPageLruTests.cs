@@ -2,10 +2,11 @@ using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using ClassicUO.Game;
+using ClassicUO.Graphics;
 using ClassicUO.Renderer;
 using ClassicUO.Renderer.Animations;
 using FluentAssertions;
-using Microsoft.Xna.Framework.Graphics;
+using ClassicUO.UnitTests.Graphics;
 using Xunit;
 
 namespace ClassicUO.UnitTests.Renderer
@@ -28,13 +29,13 @@ namespace ClassicUO.UnitTests.Renderer
 
         private sealed class FakePages : IAtlasPages
         {
-            public readonly List<Texture2D> List = new List<Texture2D>();
-            public readonly List<Texture2D> Removed = new List<Texture2D>();
+            public readonly List<GfxTexture> List = new List<GfxTexture>();
+            public readonly List<GfxTexture> Removed = new List<GfxTexture>();
             private int _serial;
 
             public int TexturesCount => List.Count;
 
-            public Texture2D GetPage(int index) => List[index];
+            public GfxTexture GetPage(int index) => List[index];
 
             public void RemovePage(int index)
             {
@@ -42,10 +43,9 @@ namespace ClassicUO.UnitTests.Renderer
                 List.RemoveAt(index);
             }
 
-            public Texture2D Add(long lastUseMs)
+            public GfxTexture Add(long lastUseMs)
             {
-                var texture = (Texture2D)RuntimeHelpers.GetUninitializedObject(typeof(Texture2D));
-                GC.SuppressFinalize(texture);
+                var texture = TestTexture.New();
                 texture.Tag = new AtlasPage(_serial++, lastUseMs);
                 List.Add(texture);
 
@@ -57,10 +57,10 @@ namespace ClassicUO.UnitTests.Renderer
             new AtlasLruPolicy(budget, floor, ceiling) { MinAgeMs = 45_000, ThrashWindowMs = 60_000, GrowCooldownMs = 5_000 };
 
         // drop callback of an owner: forgets the keys it is given, as Art/Gump/Texmap/Light do
-        private static (AtlasPageLru Lru, FakePages Pages, List<(Texture2D, uint)> Dropped) Make(AtlasLruPolicy policy)
+        private static (AtlasPageLru Lru, FakePages Pages, List<(GfxTexture, uint)> Dropped) Make(AtlasLruPolicy policy)
         {
             var pages = new FakePages();
-            var dropped = new List<(Texture2D, uint)>();
+            var dropped = new List<(GfxTexture, uint)>();
             AtlasPageLru lru = null;
             lru = new AtlasPageLru("test", pages, 16L << 20, policy, (page, keys) =>
             {
@@ -233,7 +233,7 @@ namespace ClassicUO.UnitTests.Renderer
         [Fact]
         public void An_atlas_that_never_opened_a_page_disposes()
         {
-            var atlas = new TextureAtlas(null, 16, 16, SurfaceFormat.Color);
+            var atlas = new TextureAtlas(null, 16, 16, GfxFormat.Rgba8);
 
             atlas.Invoking(a => a.Dispose()).Should().NotThrow();
         }

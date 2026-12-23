@@ -8,7 +8,6 @@ using ClassicUO.Game.GameObjects;
 using ClassicUO.Utility;
 using FluentAssertions;
 using Xunit;
-using EcsEntity = Friflo.Engine.ECS.Entity;
 
 namespace ClassicUO.UnitTests.Ecs
 {
@@ -129,8 +128,8 @@ namespace ClassicUO.UnitTests.Ecs
                 Pair(() => oldAdvanced = OldProcess(a, src), () => system.TryRun(newWorld, b, src, true).Should().BeTrue());
                 AssertSameWorld(oldWorld, newWorld);
                 (b.AnimIndex, b.LastAnimationChangeTime).Should().Be((a.AnimIndex, a.LastAnimationChangeTime), $"tick {i}");
-                newWorld.Ecs.Mirror.TryGetEntity(CORPSE, false, out EcsEntity e).Should().BeTrue();
-                ItemAnimationAdvanceSystem.Same(e.GetComponent<AnimationTimer>(), b.CorpseTimer).Should().BeTrue($"the component follows the item at tick {i}");
+                newWorld.Ecs.Mirror.TryGetEntity(CORPSE, false, out Record e).Should().BeTrue();
+                ItemAnimationAdvanceSystem.Same(Records.GetCold<AnimationTimer>(e), b.CorpseTimer).Should().BeTrue($"the component follows the item at tick {i}");
                 advanced += oldAdvanced ? 1 : 0;
             }
 
@@ -220,8 +219,8 @@ namespace ClassicUO.UnitTests.Ecs
             // the stale instance never reaches the new record; the new one runs from its own fields
             system.TryRun(world, first, src, false).Should().BeFalse();
             first.AnimIndex.Should().Be(0);
-            world.Ecs.Mirror.TryGetEntity(CORPSE, false, out EcsEntity e).Should().BeTrue();
-            ItemAnimationAdvanceSystem.Same(e.GetComponent<AnimationTimer>(), second.CorpseTimer).Should().BeTrue();
+            world.Ecs.Mirror.TryGetEntity(CORPSE, false, out Record e).Should().BeTrue();
+            ItemAnimationAdvanceSystem.Same(Records.GetCold<AnimationTimer>(e), second.CorpseTimer).Should().BeTrue();
             system.TryRun(world, second, src, false).Should().BeTrue();
             second.AnimIndex.Should().NotBe(99);
             second.AnimIndex.Should().BeLessThan(7);
@@ -247,13 +246,13 @@ namespace ClassicUO.UnitTests.Ecs
             fresh.LastAnimationChangeTime = 0;
             fresh.SetInWorldTile(1002, 1000, 0);
             world.Ecs.Sync(fresh);
-            world.Ecs.Mirror.TryGetEntity(CORPSE, false, out EcsEntity e).Should().BeTrue();
-            AnimationTimer before = e.GetComponent<AnimationTimer>();
+            world.Ecs.Mirror.TryGetEntity(CORPSE, false, out Record e).Should().BeTrue();
+            AnimationTimer before = Records.GetCold<AnimationTimer>(e);
             ItemAnimationAdvanceSystem.Same(before, fresh.CorpseTimer).Should().BeTrue();
 
             stale.AnimIndex = 1;
             world.Ecs.PushItemTimer(stale);
-            ItemAnimationAdvanceSystem.Same(e.GetComponent<AnimationTimer>(), before).Should().BeTrue("a stale instance's push is ignored");
+            ItemAnimationAdvanceSystem.Same(Records.GetCold<AnimationTimer>(e), before).Should().BeTrue("a stale instance's push is ignored");
 
             Time.Ticks = NOW + 500;
             system.TryRun(world, stale, src, false).Should().BeFalse();
@@ -276,8 +275,8 @@ namespace ClassicUO.UnitTests.Ecs
             system.TryRun(world, corpse, src, false).Should().BeTrue();
             m.AnimIndex.Should().Be((byte)mobileFrame);
             corpse.AnimIndex.Should().NotBe(99);
-            world.Ecs.Mirror.TryGetEntity(CORPSE, false, out EcsEntity e).Should().BeTrue();
-            ItemAnimationAdvanceSystem.Same(e.GetComponent<AnimationTimer>(), corpse.CorpseTimer).Should().BeTrue();
+            world.Ecs.Mirror.TryGetEntity(CORPSE, false, out Record e).Should().BeTrue();
+            ItemAnimationAdvanceSystem.Same(Records.GetCold<AnimationTimer>(e), corpse.CorpseTimer).Should().BeTrue();
             Time.Ticks = NOW;
         }
 
@@ -290,9 +289,9 @@ namespace ClassicUO.UnitTests.Ecs
             Item corpse = world.Items.Get(CORPSE);
             Time.Ticks = NOW + 500;
             world.Writer.AdvanceCorpseFrame(corpse, 4, Time.Ticks + Constants.CHARACTER_ANIMATION_DELAY);
-            world.Ecs.Mirror.TryGetEntity(CORPSE, false, out EcsEntity e).Should().BeTrue();
-            e.GetComponent<AnimationTimer>().Frame.Should().Be(4);
-            e.GetComponent<AnimationTimer>().AnimDue.Should().Be(corpse.LastAnimationChangeTime);
+            world.Ecs.Mirror.TryGetEntity(CORPSE, false, out Record e).Should().BeTrue();
+            Records.GetCold<AnimationTimer>(e).Frame.Should().Be(4);
+            Records.GetCold<AnimationTimer>(e).AnimDue.Should().Be(corpse.LastAnimationChangeTime);
             Time.Ticks = NOW;
         }
 
@@ -306,9 +305,9 @@ namespace ClassicUO.UnitTests.Ecs
             world.Ecs.Sync(corpse);
             Time.Ticks = NOW + 500;
             world.Writer.AdvanceCorpseFrame(corpse, 4, Time.Ticks + Constants.CHARACTER_ANIMATION_DELAY);
-            world.Ecs.Mirror.TryGetEntity(CORPSE, false, out EcsEntity e).Should().BeTrue();
-            e.GetComponent<AnimationTimer>().Frame.Should().Be(4);
-            e.GetComponent<AnimationTimer>().UsedLayer.Should().BeFalse();
+            world.Ecs.Mirror.TryGetEntity(CORPSE, false, out Record e).Should().BeTrue();
+            Records.GetCold<AnimationTimer>(e).Frame.Should().Be(4);
+            Records.GetCold<AnimationTimer>(e).UsedLayer.Should().BeFalse();
 
             // the server sends the corpse again with the running bit (the second death variant) and another direction
             Item same = world.Writer.UpsertWorldItem(CORPSE, 0x2006, 0, 0x190, 1002, 1000, 0, Direction.Running | Direction.West, 0, ClassicUO.Game.Data.Flags.None, 0, out bool created, out WorldWriter.Placement p);
@@ -317,9 +316,9 @@ namespace ClassicUO.UnitTests.Ecs
             same.AnimIndex.Should().Be(99);
             same.UsedLayer.Should().BeTrue();
             world.Ecs.Mirror.TryGetEntity(CORPSE, false, out e).Should().BeTrue();
-            e.GetComponent<AnimationTimer>().Should().Be(same.CorpseTimer);
-            e.GetComponent<AnimationTimer>().Frame.Should().Be(99);
-            e.GetComponent<AnimationTimer>().UsedLayer.Should().BeTrue();
+            Records.GetCold<AnimationTimer>(e).Should().Be(same.CorpseTimer);
+            Records.GetCold<AnimationTimer>(e).Frame.Should().Be(99);
+            Records.GetCold<AnimationTimer>(e).UsedLayer.Should().BeTrue();
             Time.Ticks = NOW;
         }
 
@@ -329,8 +328,8 @@ namespace ClassicUO.UnitTests.Ecs
             World world = BuildCorpse(Start.Standing);
             Item corpse = world.Items.Get(CORPSE);
             corpse.LastAnimationChangeTime = long.MaxValue / 2; // not due: the live animation data is not needed
-            world.Ecs.Mirror.TryGetEntity(CORPSE, false, out EcsEntity e).Should().BeTrue();
-            e.HasComponent<AnimationTimer>().Should().BeFalse();
+            world.Ecs.Mirror.TryGetEntity(CORPSE, false, out Record e).Should().BeTrue();
+            Records.Has<AnimationTimer>(e).Should().BeFalse();
             world.Ecs.ItemAnimTimerEnabled.Should().BeFalse();
         }
     }

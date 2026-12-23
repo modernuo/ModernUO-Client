@@ -417,6 +417,20 @@ namespace ClassicUO.Configuration
         // CUO_WORLDMAP_IDLE_LOOP=1|0 overrides the setting in developer builds. Default off.
         [JsonPropertyName("worldmap_idle_loop")] public bool WorldMapIdleLoop { get; set; }
 
+        // world_map_tiles: the world map is drawn from 512 x 512 tiles built in the background for the part on screen
+        // (MapTileStore), instead of one texture of the whole facet from a PNG cache. Zoomed out it shows averaged, gently
+        // sharpened levels. Textures: at most 16 MB up to a 1000 x 800 map, growing to 32 MB at 2560 x 1440. Read when the
+        // map opens or changes facet; CUO_WORLD_MAP_TILES=1|0 overrides it in developer builds,
+        // CUO_WORLD_MAP_TILES_CHECK=1 compares each 1:1 tile with the old image.
+        // Default off.
+        [JsonPropertyName("world_map_tiles")] public bool WorldMapTiles { get; set; }
+
+        // world_map_ground_textures: with world_map_tiles, a zoom of 2 or more shows the land's own textures, 2 to 8 pixels a
+        // cell (GroundDetail), instead of enlarged cells of one colour; statics keep their one colour. Averaged textures stay
+        // in memory: 336 bytes for each land texture seen, about 1 MB for all of them. Read when the map opens;
+        // CUO_WORLD_MAP_GROUND_TEXTURES=1|0 overrides it in developer builds. Default on.
+        [JsonPropertyName("world_map_ground_textures")] public bool WorldMapGroundTextures { get; set; } = true;
+
         // loop-linux: the event loop on Linux, waiting in epoll (LinuxEpollLoopWaiter: socket, wake eventfd, timerfd deadline,
         // X11/Wayland display fd, SDL event watch) instead of the legacy loop's Sleep(1) and spin. Read once at startup; the
         // log names the waiter ("main loop: Event (epoll-x11)"). Off: Linux runs the legacy loop. No effect on other OSes.

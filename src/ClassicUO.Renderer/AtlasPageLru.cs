@@ -2,8 +2,8 @@
 
 using System;
 using System.Collections.Generic;
+using ClassicUO.Graphics;
 using ClassicUO.Renderer.Animations;
-using Microsoft.Xna.Framework.Graphics;
 
 namespace ClassicUO.Renderer
 {
@@ -21,14 +21,14 @@ namespace ClassicUO.Renderer
         private readonly IAtlasPages _pages;
         private readonly long _pageBytes;
         // forgets the entries of a page about to be freed: the page and the keys uploaded into it (Uploaded)
-        private readonly Action<Texture2D, List<uint>> _drop;
+        private readonly Action<GfxTexture, List<uint>> _drop;
         // keys of the evicted entries not loaded again yet, with the eviction time (the thrash test of the next upload)
         private readonly Dictionary<uint, long> _evictedAt = new Dictionary<uint, long>();
         private long[] _use = Array.Empty<long>();
         private int[] _victims = Array.Empty<int>();
         private long _logAt, _logged = -1;
 
-        public AtlasPageLru(string name, IAtlasPages pages, long pageBytes, AtlasLruPolicy policy, Action<Texture2D, List<uint>> drop)
+        public AtlasPageLru(string name, IAtlasPages pages, long pageBytes, AtlasLruPolicy policy, Action<GfxTexture, List<uint>> drop)
         {
             Name = name;
             _pages = pages;
@@ -47,7 +47,7 @@ namespace ClassicUO.Renderer
         /// an evicted key loaded again is a reload (a thrash reload within the policy's window may grow the budget). With
         /// CUO_ATLAS_LRU_CHECK, a reloaded entry must have its size before eviction.
         /// </summary>
-        public void Uploaded(Texture2D page, uint key, int width, int height)
+        public void Uploaded(GfxTexture page, uint key, int width, int height)
         {
             if (page?.Tag is AtlasPage p)
             {
@@ -128,7 +128,7 @@ namespace ClassicUO.Renderer
 
         private void EvictPage(int index)
         {
-            Texture2D texture = _pages.GetPage(index);
+            GfxTexture texture = _pages.GetPage(index);
             var page = texture.Tag as AtlasPage;
             _drop(texture, page?.Directions);
             page?.Directions.Clear();
@@ -212,7 +212,7 @@ namespace ClassicUO.Renderer
         }
 
         /// <summary>CUO_ATLAS_LRU_CHECK: a texture about to be drawn must not be a freed atlas page.</summary>
-        public static void CheckUse(Texture texture, string where)
+        public static void CheckUse(GfxTexture texture, string where)
         {
             if (texture == null)
             {

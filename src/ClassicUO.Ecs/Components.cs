@@ -1,23 +1,22 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 using System;
-using System.Collections.Generic;
 using System.Runtime.CompilerServices;
-using Friflo.Engine.ECS;
+using System.Runtime.InteropServices;
 
 namespace ClassicUO.Ecs
 {
-    public struct Serial : IComponent
+    public partial struct Serial : IRecordData
     {
         public uint Value;
     }
 
     /// <summary>
     /// ecs_item_offset: an item's sub-tile draw offset while boat movement carries it (the boat itself and the items on its
-    /// deck), the GameObject's <c>Offset</c>. Added at the item's first non-zero offset and kept, so a boat step does not move
-    /// the entity between archetypes; absent means zero. A mobile's offset is in <see cref="Steps"/>.
+    /// deck), the GameObject's <c>Offset</c>. Added at the item's first non-zero offset and kept, so a boat step is no
+    /// structural change of the store; absent means zero. A mobile's offset is in <see cref="Steps"/>.
     /// </summary>
-    public struct ItemOffset : IComponent
+    public partial struct ItemOffset : IRecordData
     {
         public float X, Y, Z;
     }
@@ -50,11 +49,11 @@ namespace ClassicUO.Ecs
     /// ecs_boat_steps: a boat's motion state, on the boat's record (was <c>BoatMovingManager</c>'s dictionaries): the queued
     /// steps (a ring; the front step is <c>Ring[Head]</c>), the time the current step started (the boat's
     /// <c>LastStepTime</c>) and the objects the last 0xF6 listed on its deck, in packet order (the order the passengers
-    /// are re-added to their tiles). Added at the boat's first queued step and kept, so steps move no entity between
-    /// archetypes; the passenger array is reused (grown, never shrunk). Written by WorldWriter's boat operations and by
+    /// are re-added to their tiles). Added at the boat's first queued step and kept, so steps are no structural
+    /// change of the store; the passenger array is reused (grown, never shrunk). Written by WorldWriter's boat operations and by
     /// <c>BoatStepSystem</c>'s ring advance.
     /// </summary>
-    public struct BoatSteps : IComponent
+    public partial struct BoatSteps : IRecordData
     {
         // BoatMovingManager.AddStep trims the queue to 5 before it adds one
         public const int CAPACITY = 6;
@@ -67,43 +66,43 @@ namespace ClassicUO.Ecs
     }
 
     // Item id (items) or body id (mobiles).
-    public struct Graphic : IComponent
+    public partial struct Graphic : IRecordData
     {
         public ushort Value;
     }
 
-    public struct Hue : IComponent
+    public partial struct Hue : IRecordData
     {
         public ushort Value;
     }
 
-    public struct Position : IComponent
+    public partial struct Position : IRecordData
     {
         public ushort X, Y;
         public sbyte Z;
     }
 
-    public struct Facing : IComponent
+    public partial struct Facing : IRecordData
     {
         public byte Value;
     }
 
-    public struct Flags : IComponent
+    public partial struct Flags : IRecordData
     {
         public byte Value;
     }
 
-    // The item-only record fields, in one component every item has from its creation (T1 part 9: an item's archetype keeps
-    // the width it had before -ecscheck v2, and the funnel's commit writes all three with one lookup and no archetype move):
+    // The item-only record fields, in one component every item has from its creation (T1 part 9: the
+    // funnel's commit writes all three with one lookup and no structural change):
     // - Amount;
     // - Layer: every item's (EquippedOn has it only for worn items);
     // - Stamp: its place in its parent's child list (for T2). 0 = not attached (in no parent's child list: on the ground,
     //   never linked, or linked under a parent that did not exist yet, which ClassicUO never adopts); otherwise a monotonic
     //   stamp the funnel takes at every PushToBack (arrival order; a re-push moves the child to the back), so a parent's
     //   attached children sorted by stamp are the GameObject linked list. A change of parent without a push detaches
-    //   (WorldMirror.UpsertItem). 64 bits: never wraps (at a billion stamps a second, after 584 years). Friflo's index order
-    //   is not stable across removes, so the order lives here.
-    public struct ItemData : IComponent
+    //   (WorldMirror.UpsertItem). 64 bits: never wraps (at a billion stamps a second, after 584 years). The parent
+    //   index's order is not stable across removes, so the order lives here.
+    public partial struct ItemData : IRecordData
     {
         public ulong Stamp;
         public ushort Amount;
@@ -111,21 +110,29 @@ namespace ClassicUO.Ecs
     }
 
     // legacy-sprites-fix: the item record values the sprite extract reads every frame for every drawn item
-    // (Graphic, Hue, Position, Flags, Amount, Layer, the OnGround and Multi tags), packed in one 14-byte row so the draw reads
-    // one cache line instead of one per component. Every item has it from its creation; WorldMirror.UpsertItem, the one
-    // writer of those values, writes it from the same values (ItemDrawRowTests compares it with the components).
-    public struct ItemDrawRow : IComponent
+    // (Graphic, Hue, Position, Flags, Amount, Layer, the OnGround and Multi tags) in one row, so the draw reads them with
+    // one lookup. Every item has it from its creation (ItemDrawRowTests compares it with the components). It is no copy but a view of the record's slot (Own.Slot), so the offsets are the slot's from
+    // Slot.DRAW_ROW on, and the gaps hold other values of the record. Read it, or write single fields; never assign a whole
+    // row through a ref. Bits are the record's two tags, which only the store writes.
+    [StructLayout(LayoutKind.Explicit)]
+    public partial struct ItemDrawRow : IRecordData
     {
         public const byte ON_GROUND = 1, MULTI = 2;
 
-        public ushort Graphic, Hue, X, Y, Amount;
-        public sbyte Z;
-        public byte Flags, Layer, Bits;
+        [FieldOffset(8)] public ushort Graphic;
+        [FieldOffset(10)] public ushort Hue;
+        [FieldOffset(12)] public ushort X;
+        [FieldOffset(14)] public ushort Y;
+        [FieldOffset(32)] public ushort Amount;
+        [FieldOffset(16)] public sbyte Z;
+        [FieldOffset(18)] public byte Flags;
+        [FieldOffset(34)] public byte Layer;
+        [FieldOffset(0)] public byte Bits;
     }
 
     // Links are keyed by the parent's serial, not by Entity: ClassicUO accepts children before their
     // parent arrives, and a serial survives the parent being destroyed and recreated.
-    public struct EquippedOn : IIndexedComponent<uint>
+    public partial struct EquippedOn : IRecordParent
     {
         public uint Parent;
         public byte Layer;
@@ -133,7 +140,7 @@ namespace ClassicUO.Ecs
         public uint GetIndexedValue() => Parent;
     }
 
-    public struct ContainedIn : IIndexedComponent<uint>
+    public partial struct ContainedIn : IRecordParent
     {
         public uint Parent;
 
@@ -143,25 +150,25 @@ namespace ClassicUO.Ecs
     // -ecscheck v2 (T1 funnel part 9): the cold record fields the funnel commits besides the record. An entity has each
     // only once a funnel operation wrote it (absent = the GameObject's default: null name, 0 hits, Unknown notoriety, 0
     // price). The Layer and the child order are in ItemData, which every item has from its creation.
-    public struct EntityName : IComponent
+    public partial struct EntityName : IRecordData
     {
         public string Value;
     }
 
-    // T4: the stamina and mana pools share the component with the hits (one archetype column, added on the first non-zero
+    // T4: the stamina and mana pools share the component with the hits (added on the first non-zero
     // write of any of the six; absent = all 0, the GameObject default).
-    public struct Vitals : IComponent
+    public partial struct Vitals : IRecordData
     {
         public ushort Hits, HitsMax;
         public ushort Stamina, StaminaMax, Mana, ManaMax;
     }
 
-    public struct MobileNotoriety : IComponent
+    public partial struct MobileNotoriety : IRecordData
     {
         public byte Value;
     }
 
-    public struct ItemPrice : IComponent
+    public partial struct ItemPrice : IRecordData
     {
         public uint Value;
     }
@@ -177,7 +184,7 @@ namespace ClassicUO.Ecs
         UsedLayer = 2
     }
 
-    public struct ItemTraits : IComponent
+    public partial struct ItemTraits : IRecordData
     {
         public byte LightId;
         public ItemTraitBits Bits;
@@ -196,7 +203,7 @@ namespace ClassicUO.Ecs
         WarMode = 4
     }
 
-    public struct MobileTraits : IComponent
+    public partial struct MobileTraits : IRecordData
     {
         public byte Race;
         public byte SpeedMode;
@@ -206,7 +213,7 @@ namespace ClassicUO.Ecs
     // T2: the spells a spellbook's 0xBF.1B content lists (bit i = spell i + 1). ClassicUO keeps them as detached entries at
     // the front of the book's child list (not world objects, so no records); the mirror keeps the set. Added on the first
     // non-empty content (absent = none).
-    public struct SpellbookContent : IComponent
+    public partial struct SpellbookContent : IRecordData
     {
         public ulong Spells;
     }
@@ -229,9 +236,7 @@ namespace ClassicUO.Ecs
     /// (the lowest child-order stamp among the attached items on that layer), 0 when none. Maintained by the mirror from
     /// attachment only (<see cref="ItemData.Stamp"/> != 0): an item equipped before its mobile existed (an orphan, stamp 0)
     /// is never in it, as ClassicUO never links it. Layer 0 (the trade boxes) and layers above 0x1D are not tracked.
-    /// Held in <see cref="EquipmentSlots.Worn"/>, not as a component of its own: an 11th component on the mobile archetype
-    /// made Friflo's delete + create of a mobile record 6x slower (0.40 us against 0.06 us for ten, populated archetypes),
-    /// and the E2 serial-reuse row +60 %.
+    /// Held in <see cref="EquipmentSlots.Worn"/>, not as a component of its own.
     /// </summary>
     public struct WornLayers
     {
@@ -265,16 +270,16 @@ namespace ClassicUO.Ecs
         public static bool Tracked(byte layer) => (uint)(layer - 1) < COUNT;
     }
 
-    public struct MobileTag : ITag { }
+    public partial struct MobileTag : IRecordTag { }
 
-    public struct ItemTag : ITag { }
+    public partial struct ItemTag : IRecordTag { }
 
-    public struct PlayerTag : ITag { }
+    public partial struct PlayerTag : IRecordTag { }
 
     // Item lying in the world: not equipped, not in a container.
-    public struct OnGround : ITag { }
+    public partial struct OnGround : IRecordTag { }
 
-    public struct MultiTag : ITag { }
+    public partial struct MultiTag : IRecordTag { }
 
     [Flags]
     public enum AnimStateFlags : uint
@@ -317,7 +322,7 @@ namespace ClassicUO.Ecs
     /// A mobile's animation: the inputs of ClassicUO's action selection and the selected body/mount action, stored
     /// direction, frame and seat offsets. Written by AnimationStateSystem; read by the sprite extract.
     /// </summary>
-    public struct AnimationState : IComponent
+    public partial struct AnimationState : IRecordData
     {
         public AnimStateFlags Flags;
 
@@ -365,7 +370,7 @@ namespace ClassicUO.Ecs
     /// legacy Mobile. Whether the mobile is mounted comes from <see cref="EquipmentSlots.Mounted"/> (rebuilt on
     /// <see cref="EquipmentDirty"/>), not from here.
     /// </summary>
-    public struct MobileInputs : IComponent
+    public partial struct MobileInputs : IRecordData
     {
         // only the pushed bits: WarMode, Running, Flying, Dead, Hidden, Female, Human, GargoyleBody, GargoyleProp,
         // HasSteps, StepRun (MobileInputRules.PUSHED)
@@ -410,7 +415,7 @@ namespace ClassicUO.Ecs
     /// status (<c>WorldEcs.PushClock</c>); <see cref="MobileClockSystem"/> reads only this component to pick the mobiles whose
     /// update is not a no-op this frame. Every mobile record has it from its creation.
     /// </summary>
-    public struct MobileClock : IComponent
+    public partial struct MobileClock : IRecordData
     {
         // Mobile.LastAnimationChangeTime: ProcessAnimation advances the frame only when this is before the tick
         public long AnimDue;
@@ -474,7 +479,7 @@ namespace ClassicUO.Ecs
     /// and the idle delay). T9 S8c: a mobile's only copy (every mobile record has it from its creation,
     /// <see cref="MobileDefault"/>): the Mobile's getters read it and WorldWriter's operations write it.
     /// </summary>
-    public struct AnimationTimer : IComponent
+    public partial struct AnimationTimer : IRecordData
     {
         /// <summary>T9 S8c: a new mobile record's timer (the deleted Mobile fields' initial values): no action, repeat 1,
         /// animating, both due times 0.</summary>
@@ -535,7 +540,7 @@ namespace ClassicUO.Ecs
     /// mobile's only copy (every mobile record has it from its creation): the Mobile's getters read it, WorldWriter's step
     /// operations write it (the queue is kept from slot 0, so Head stays 0) and keep <see cref="MobileClock"/>'s Stepping flag.
     /// </summary>
-    public struct Steps : IComponent
+    public partial struct Steps : IRecordData
     {
         // the legacy queue holds at most 7: Mobile.PlanStep accepts a packet while Count < Constants.MAX_STEP_COUNT (5), so up to
         // 4 queued + the 3 steps one packet plans (a turn, the move, the final facing). A test asserts it from the client's constant.
@@ -581,7 +586,7 @@ namespace ClassicUO.Ecs
     }
 
     /// <summary>Per-frame view context of a mobile: overriding hue (highlight, notoriety, out of range...), alpha, step offset.</summary>
-    public struct MobileRenderState : IComponent
+    public partial struct MobileRenderState : IRecordData
     {
         public ushort OverrideHue;
         public byte Alpha;
@@ -654,7 +659,7 @@ namespace ClassicUO.Ecs
     [System.Runtime.CompilerServices.InlineArray(25)]
     public struct EquipmentOrderKey { private ushort _element; }
 
-    public struct EquipmentSlots : IComponent
+    public partial struct EquipmentSlots : IRecordData
     {
         public const int MAX = 25;
 
@@ -708,10 +713,10 @@ namespace ClassicUO.Ecs
     }
 
     // Equipment (or the body graphic or sex) changed: EquipmentSystem rebuilds EquipmentSlots before the next extract.
-    public struct EquipmentDirty : ITag { }
+    public partial struct EquipmentDirty : IRecordTag { }
 
     // T5d: the item is in the world's per-frame update list (corpses, items whose object handles just opened); the list order is the visiting order; the tag is the ECS-side membership.
-    public struct ItemActive : ITag { }
+    public partial struct ItemActive : IRecordTag { }
 
     /// <summary>
     /// T9 (<c>ecs_active_items_source</c>): one entity per item in the world's per-frame update list, the source of its
@@ -721,12 +726,10 @@ namespace ClassicUO.Ecs
     /// the next slot, and a removal moves the last slot's item into the freed one (the list's swap-remove). The entity has no
     /// serial and is not in the mirror's serial index.
     /// </summary>
-    public struct ActiveItemEntry : IComponent
+    public partial struct ActiveItemEntry : IRecordData
     {
         /// <summary>
-        /// The item's index in the store's item table (ClassicUO.Ecs does not know the client's types). Not an object reference:
-        /// Friflo's DeleteEntity moves the last entity's components into the freed slot and leaves the vacated tail uncleared,
-        /// so a reference here would keep destroyed items reachable.
+        /// The item's index in the store's item table (ClassicUO.Ecs does not know the client's types).
         /// </summary>
         public int Handle;
 
@@ -752,7 +755,7 @@ namespace ClassicUO.Ecs
     /// angle from here (T9 S7).
     /// </para>
     /// </summary>
-    public struct EffectState : IComponent
+    public partial struct EffectState : IRecordData
     {
         public const byte KIND_FIXED = 0, KIND_MOVING = 1, KIND_DRAG = 2, KIND_LIGHTNING = 3;
         public const byte FLAG_ENABLED = 1, FLAG_EXPLODES = 2, FLAG_FIXED_DIR = 4, FLAG_MOVING = 8;
@@ -762,7 +765,7 @@ namespace ClassicUO.Ecs
         public byte Ends;
         public ushort SourceX, SourceY;
         public sbyte SourceZ;
-        public Entity SourceEntity, TargetEntity;
+        public Record SourceEntity, TargetEntity;
 
         public byte Kind;
         public byte Blend;
@@ -779,100 +782,4 @@ namespace ClassicUO.Ecs
         public uint MoveTime;
     }
 
-    public static class EcsSchema
-    {
-        private static readonly object _lock = new object();
-        private static EntitySchema _schema;
-
-        // NativeAOT has no reflection-based type discovery: register every component and tag before any EntityStore exists.
-        public static void Register()
-        {
-            lock (_lock)
-            {
-                if (_schema == null)
-                {
-                    _schema = CreateSchema();
-                }
-            }
-        }
-
-        private static readonly List<Type> _registered = new List<Type>();
-
-        /// <summary>
-        /// Every component and tag type the schema registers (tests: each IComponent/ITag type of this assembly must be here;
-        /// an unregistered one throws "IComponent type not found" at its first use in a client, which crashed every client at login once).
-        /// </summary>
-        public static IReadOnlyList<Type> RegisteredTypes
-        {
-            get
-            {
-                Register();
-
-                return _registered;
-            }
-        }
-
-        private static EntitySchema CreateSchema()
-        {
-            NativeAOT aot = new NativeAOT();
-            Component<Serial>(aot);
-            Component<Graphic>(aot);
-            Component<Hue>(aot);
-            Component<Position>(aot);
-            Component<Facing>(aot);
-            Component<Flags>(aot);
-            Component<ItemData>(aot);
-            Component<ItemDrawRow>(aot);
-            aot.RegisterIndexedComponentStruct<EquippedOn, uint>();
-            _registered.Add(typeof(EquippedOn));
-            aot.RegisterIndexedComponentStruct<ContainedIn, uint>();
-            _registered.Add(typeof(ContainedIn));
-            Tag<MobileTag>(aot);
-            Tag<ItemTag>(aot);
-            Tag<PlayerTag>(aot);
-            Tag<OnGround>(aot);
-            Tag<MultiTag>(aot);
-            Component<AnimationState>(aot);
-            Component<MobileRenderState>(aot);
-            Component<EquipmentSlots>(aot);
-            Tag<EquipmentDirty>(aot);
-            Tag<ItemActive>(aot); // T5d
-            Component<ActiveItemEntry>(aot); // T9 ecs_active_items_source
-            Component<EffectState>(aot); // T8
-            Component<MobileInputs>(aot);
-            Component<MobileClock>(aot);
-            Component<AnimationTimer>(aot); // T5b
-            Component<Steps>(aot); // T6c
-            Component<ItemOffset>(aot); // ecs_item_offset
-            Component<BoatSteps>(aot); // ecs_boat_steps
-
-            // -ecscheck v2 (T1 funnel part 9)
-            Component<EntityName>(aot);
-            Component<Vitals>(aot);
-            Component<MobileNotoriety>(aot);
-            Component<ItemPrice>(aot);
-
-            // ecs_small_fields (wave 1C)
-            Component<ItemTraits>(aot);
-            Component<MobileTraits>(aot);
-
-            // T2: container contents
-            Component<SpellbookContent>(aot);
-
-
-            return aot.CreateSchema();
-        }
-
-        private static void Component<T>(NativeAOT aot) where T : struct, IComponent
-        {
-            aot.RegisterComponent<T>();
-            _registered.Add(typeof(T));
-        }
-
-        private static void Tag<T>(NativeAOT aot) where T : struct, ITag
-        {
-            aot.RegisterTag<T>();
-            _registered.Add(typeof(T));
-        }
-    }
 }

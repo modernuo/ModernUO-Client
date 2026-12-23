@@ -1,9 +1,9 @@
 ﻿// SPDX-License-Identifier: BSD-2-Clause
 
 using ClassicUO.Game.Scenes;
+using ClassicUO.Graphics;
 using ClassicUO.Renderer;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 
 namespace ClassicUO.Game.UI.Controls
 {
@@ -35,7 +35,7 @@ namespace ClassicUO.Game.UI.Controls
 
 
         public override ClickPriority Priority { get; set; } = ClickPriority.High;
-        protected readonly Texture2D _texture;
+        protected readonly GfxTexture _texture;
 
 
         public override bool AddToRenderLists(RenderLists renderLists, int x, int y, ref float layerDepthRef)

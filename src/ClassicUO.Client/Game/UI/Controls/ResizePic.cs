@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 using ClassicUO.Game.Scenes;
+using ClassicUO.Graphics;
 using ClassicUO.Renderer;
 using ClassicUO.Utility;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 using System;
 using System.Collections.Generic;
 
@@ -400,7 +400,7 @@ namespace ClassicUO.Game.UI.Controls
             }
         }
 
-        private Texture2D GetTexture(int index, out Rectangle bounds)
+        private GfxTexture GetTexture(int index, out Rectangle bounds)
         {
             if (index >= 0 && index <= _maxIndex)
             {

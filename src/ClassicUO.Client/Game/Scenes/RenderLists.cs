@@ -3,9 +3,9 @@ using Uo.Render;
 using ClassicUO.Game;
 using ClassicUO.Game.GameObjects;
 using ClassicUO.Game.Map;
+using ClassicUO.Graphics;
 using ClassicUO.Renderer;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
@@ -50,7 +50,7 @@ namespace ClassicUO.Game.Scenes
     {
         public readonly GumpCommandKind Kind;
         public readonly RenderedText Text;
-        public readonly Texture2D Texture;
+        public readonly GfxTexture Texture;
         public readonly IGumpDeferredDraw Target;
         public readonly Func<UltimaBatcher2D, bool> Callback;
         public readonly int X;
@@ -68,7 +68,7 @@ namespace ClassicUO.Game.Scenes
         (
             GumpCommandKind kind,
             RenderedText text,
-            Texture2D texture,
+            GfxTexture texture,
             IGumpDeferredDraw target,
             Func<UltimaBatcher2D, bool> callback,
             int x,
@@ -108,19 +108,19 @@ namespace ClassicUO.Game.Scenes
 
         public Rectangle Destination => new Rectangle(X, Y, Width, Height);
 
-        public static GumpCommand Sprite(Texture2D texture, Rectangle destination, Rectangle source, Vector3 hue, float layerDepth)
+        public static GumpCommand Sprite(GfxTexture texture, Rectangle destination, Rectangle source, Vector3 hue, float layerDepth)
             => new(GumpCommandKind.Sprite, null, texture, null, null, destination.X, destination.Y, destination.Width, destination.Height, source, hue, layerDepth, 0f, 0, 0);
 
-        public static GumpCommand SpriteStretched(Texture2D texture, Rectangle destination, Vector3 hue, float layerDepth)
+        public static GumpCommand SpriteStretched(GfxTexture texture, Rectangle destination, Vector3 hue, float layerDepth)
             => new(GumpCommandKind.SpriteStretched, null, texture, null, null, destination.X, destination.Y, destination.Width, destination.Height, default, hue, layerDepth, 0f, 0, 0);
 
-        public static GumpCommand SpriteAt(Texture2D texture, int x, int y, Rectangle source, Vector3 hue, float layerDepth)
+        public static GumpCommand SpriteAt(GfxTexture texture, int x, int y, Rectangle source, Vector3 hue, float layerDepth)
             => new(GumpCommandKind.SpriteAt, null, texture, null, null, x, y, 0, 0, source, hue, layerDepth, 0f, 0, 0);
 
-        public static GumpCommand Tiled(Texture2D texture, Rectangle destination, Rectangle source, Vector3 hue, float layerDepth)
+        public static GumpCommand Tiled(GfxTexture texture, Rectangle destination, Rectangle source, Vector3 hue, float layerDepth)
             => new(GumpCommandKind.Tiled, null, texture, null, null, destination.X, destination.Y, destination.Width, destination.Height, source, hue, layerDepth, 0f, 0, 0);
 
-        public static GumpCommand Outline(Texture2D texture, int x, int y, int width, int height, Vector3 hue, float layerDepth)
+        public static GumpCommand Outline(GfxTexture texture, int x, int y, int width, int height, Vector3 hue, float layerDepth)
             => new(GumpCommandKind.Outline, null, texture, null, null, x, y, width, height, default, hue, layerDepth, 0f, 0, 0);
 
         public static GumpCommand Deferred(IGumpDeferredDraw target, int x, int y, float layerDepth, int arg = 0)
@@ -765,13 +765,10 @@ namespace ClassicUO.Game.Scenes
             if (layer.VisibleSpriteCount == 0 || layer.VertexBuffer == null || layer.VertexBuffer.IsDisposed)
                 return 0;
 
-            layer.FlushAlphaChanges();
+            layer.FlushAlphaChanges(batcher.Gfx);
 
             var indexBuffer = batcher.GetDynamicIndexBuffer(layer.VisibleSpriteCount * 6);
-            layer.UploadVisibleIndices(indexBuffer);
-
-            batcher.GraphicsDevice.SetVertexBuffer(layer.VertexBuffer);
-            batcher.GraphicsDevice.Indices = indexBuffer;
+            layer.UploadVisibleIndices(batcher.Gfx, indexBuffer);
 
 #if CUO_DEVTOOLS
             if (typeof(TSubmission) != typeof(OrdinarySubmission)) UltimaBatcher2D.LandBatchCheck.BeginMesh(layer);
@@ -779,8 +776,8 @@ namespace ClassicUO.Game.Scenes
             for (int i = 0; i < layer.VisibleRunCount; i++)
             {
                 ref var run = ref layer.VisibleRuns[i];
-                if (typeof(TSubmission) != typeof(OrdinarySubmission)) batcher.DrawDirectIndexedLand(run.Texture, run.Start * 6, run.Count * 2, layer.Count * 4);
-                else batcher.DrawDirectIndexed(run.Texture, run.Start * 6, run.Count * 2, layer.Count * 4);
+                if (typeof(TSubmission) != typeof(OrdinarySubmission)) batcher.DrawDirectIndexedLand(layer.VertexBuffer, indexBuffer, run.Texture, run.Start * 6, run.Count * 6);
+                else batcher.DrawDirectIndexed(layer.VertexBuffer, indexBuffer, run.Texture, run.Start * 6, run.Count * 6);
             }
 
 #if CUO_DEVTOOLS
@@ -926,7 +923,7 @@ namespace ClassicUO.Game.Scenes
             // Blended effects add without writing world depth; later transparent objects and UI use Default again.
             try
             {
-                batcher.SetStencil(DepthStencilState.DepthRead);
+                batcher.SetStencil(GfxDepth.Read);
                 foreach (var obj in renderList)
                 {
 #if CUO_DEVTOOLS
@@ -958,7 +955,7 @@ namespace ClassicUO.Game.Scenes
             }
             finally
             {
-                batcher.SetStencil(DepthStencilState.Default);
+                batcher.SetStencil(GfxDepth.ReadWrite);
             }
 
             return done;
@@ -977,7 +974,7 @@ namespace ClassicUO.Game.Scenes
             // Blended effects add without writing world depth; later transparent objects and UI use Default again.
             try
             {
-                batcher.SetStencil(DepthStencilState.DepthRead);
+                batcher.SetStencil(GfxDepth.Read);
                 foreach (var obj in renderList)
                 {
 #if CUO_DEVTOOLS
@@ -1014,7 +1011,7 @@ namespace ClassicUO.Game.Scenes
             }
             finally
             {
-                batcher.SetStencil(DepthStencilState.Default);
+                batcher.SetStencil(GfxDepth.ReadWrite);
             }
 
             return done;
@@ -1072,12 +1069,12 @@ namespace ClassicUO.Game.Scenes
                         if (effect)
                         {
                             effectRun = true;
-                            batcher.SetStencil(DepthStencilState.DepthRead);
+                            batcher.SetStencil(GfxDepth.Read);
                         }
                         else
                         {
                             effectRun = false;
-                            batcher.SetStencil(DepthStencilState.Default);
+                            batcher.SetStencil(GfxDepth.ReadWrite);
                         }
                     }
 #if CUO_DEVTOOLS
@@ -1138,7 +1135,7 @@ namespace ClassicUO.Game.Scenes
             {
                 if (effectRun)
                 {
-                    batcher.SetStencil(DepthStencilState.Default);
+                    batcher.SetStencil(GfxDepth.ReadWrite);
                 }
             }
 
@@ -1192,12 +1189,12 @@ namespace ClassicUO.Game.Scenes
                         if (effect)
                         {
                             effectRun = true;
-                            batcher.SetStencil(DepthStencilState.DepthRead);
+                            batcher.SetStencil(GfxDepth.Read);
                         }
                         else
                         {
                             effectRun = false;
-                            batcher.SetStencil(DepthStencilState.Default);
+                            batcher.SetStencil(GfxDepth.ReadWrite);
                         }
                     }
 #if CUO_DEVTOOLS
@@ -1267,7 +1264,7 @@ namespace ClassicUO.Game.Scenes
             {
                 if (effectRun)
                 {
-                    batcher.SetStencil(DepthStencilState.Default);
+                    batcher.SetStencil(GfxDepth.ReadWrite);
                 }
             }
 

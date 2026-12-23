@@ -9,13 +9,13 @@ using ClassicUO.Ecs;
 using ClassicUO.Game;
 using ClassicUO.Game.Data;
 using ClassicUO.Game.Scenes;
+using ClassicUO.Graphics;
 using ClassicUO.Renderer;
+using ClassicUO.UnitTests.Graphics;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 using Uo.Pack;
 using Uo.Render;
 using Xunit;
-using Entity = Friflo.Engine.ECS.Entity;
 
 namespace ClassicUO.UnitTests.Ecs;
 
@@ -54,13 +54,13 @@ public class RenderPoseFix1Tests
         return (anims, new GpuSpriteTables(Array.Empty<SpriteEntry>(), array, null, 3000, 40, false));
     }
 
-    private static Entity Mobile()
+    private static Record Mobile()
     {
         var e = new WorldMirror().UpsertMobile(0x100, 400, 0, 1000, 1200, 0, 2, 0, false);
-        e.AddComponent(new AnimationState { Body = 400, Group = 4, Facing = 5, Dir = 2, Frame = 0,
+        Records.Set(e, new AnimationState { Body = 400, Group = 4, Facing = 5, Dir = 2, Frame = 0,
             Flags = AnimStateFlags.Visible | AnimStateFlags.Human });
-        e.AddComponent(new MobileRenderState { Alpha = 255 });
-        e.AddComponent(new EquipmentSlots());
+        Records.Set(e, new MobileRenderState { Alpha = 255 });
+        Records.Set(e, new EquipmentSlots());
         return e;
     }
 
@@ -73,7 +73,7 @@ public class RenderPoseFix1Tests
 
     private sealed class Atlas : ILegacySpriteSource
     {
-        private static readonly Texture2D Texture = (Texture2D)RuntimeHelpers.GetUninitializedObject(typeof(Texture2D));
+        private static readonly GfxTexture Texture = TestTexture.New();
         private readonly AnimationsLoader _anims;
         private readonly Dictionary<(ushort, byte, byte, bool), SpriteInfo[]> _frames = new();
         private SpriteInfo _dummy;
@@ -106,21 +106,21 @@ public class RenderPoseFix1Tests
     private sealed class Recorder : ISpriteCapture
     {
         public readonly List<LegacyDraw> Calls = new();
-        public bool Draw(Texture2D t, Vector2 p, Rectangle s, Vector3 h, bool flip, bool scaled, float depth, SpriteCaptureMode mode)
+        public bool Draw(GfxTexture t, Vector2 p, Rectangle s, Vector3 h, bool flip, bool scaled, float depth, SpriteCaptureMode mode)
         {
             Calls.Add(new LegacyDraw { Texture = t, Position = p, Source = s, Hue = h, Flip = flip, Depth = depth, Mode = mode });
             return true;
         }
-        public bool DrawRotated(Texture2D t, Vector2 p, Rectangle s, Vector3 h, float rotation, float depth) => throw new NotSupportedException();
-        public bool DrawSitted(Texture2D t, Vector2 p, Rectangle s, Vector3 m, Vector3 h, bool flip, float depth) => throw new NotSupportedException();
+        public bool DrawRotated(GfxTexture t, Vector2 p, Rectangle s, Vector3 h, float rotation, float depth) => throw new NotSupportedException();
+        public bool DrawSitted(GfxTexture t, Vector2 p, Rectangle s, Vector3 m, Vector3 h, bool flip, float depth) => throw new NotSupportedException();
     }
 
-    private static List<LegacyDraw> Draw(MobileSpriteExtract extract, Atlas atlas, Entity e, MobileFrameCache cache)
+    private static List<LegacyDraw> Draw(MobileSpriteExtract extract, Atlas atlas, Record e, MobileFrameCache cache)
     {
         var batcher = (UltimaBatcher2D)RuntimeHelpers.GetUninitializedObject(typeof(UltimaBatcher2D));
         var recorder = new Recorder();
         batcher.Capture = recorder;
-        var row = EcsRead.Row(e);
+        var row = Records.Row(e);
         extract.DrawLegacy(batcher, atlas, e, in row, in row.Get<AnimationState>(), in row.Get<MobileRenderState>(), 600, 400, 812.25f, cache);
         return recorder.Calls;
     }
@@ -163,7 +163,7 @@ public class RenderPoseFix1Tests
             extract.Begin(in tables, 0, 0);
             if (legacy) Assert.Equal(21, Draw(extract, atlas, e, cache)[0].Source.Width);
             else { extract.Emit(e, 600, 400, 812.25f, cache); Assert.Equal(21, extract.Instances[0].Width); }
-            e.GetComponent<AnimationState>().Group = 5; cache.SelectGen++;
+            Records.GetCold<AnimationState>(e).Group = 5; cache.SelectGen++;
             pages.Missing = atlas.Missing = true;
             extract.PoseResolverForTests = new RenderFactResolver(ownerB, enabled);
             extract.Begin(in tables, 0, 0);
@@ -207,7 +207,7 @@ public class RenderPoseFix1Tests
             if (legacy) width = Draw(extract, atlas, e, cache)[0].Source.Width;
             else { extract.Emit(e, 600, 400, 812.25f, cache); width = extract.Instances[0].Width; }
             Assert.Equal(21, width);
-            e.GetComponent<AnimationState>().Group = 5; cache.SelectGen++;
+            Records.GetCold<AnimationState>(e).Group = 5; cache.SelectGen++;
             extract.PoseResolverForTests = new RenderFactResolver(metadata, true);
             pages.Missing = atlas.Missing = true;
             extract.Begin(in tables, 0, 0);
@@ -254,8 +254,8 @@ public class RenderPoseFix1Tests
                 {
                     var step = steps[i];
                     LookPrefetch.TicksForTests = step.Tick;
-                    if (e.GetComponent<AnimationState>().Group != step.Group) cache.SelectGen++;
-                    e.GetComponent<AnimationState>().Group = step.Group;
+                    if (Records.GetCold<AnimationState>(e).Group != step.Group) cache.SelectGen++;
+                    Records.GetCold<AnimationState>(e).Group = step.Group;
                     pages.Missing = atlas.Missing = step.Missing;
                     bool switched = flip == -1 ? (i & 1) != 0 : i >= flip;
                     var owner = i < swap ? (reverse ? ownerB : metadata) : toEmpty ? empty : reverse ? metadata : ownerB;
@@ -333,7 +333,7 @@ public class RenderPoseFix1Tests
                 extract.Begin(in tables, 0, 0);
                 if (legacy) Assert.Equal(21, Draw(extract, atlas, e, cache)[0].Source.Width);
                 else { extract.Emit(e, 600, 400, 812.25f, cache); Assert.Equal(21, extract.Instances[0].Width); }
-                e.GetComponent<AnimationState>().Group = 5; cache.SelectGen++;
+                Records.GetCold<AnimationState>(e).Group = 5; cache.SelectGen++;
                 pages.Missing = atlas.Missing = true;
                 extract.PoseResolverForTests = new RenderFactResolver(Metadata(nextFamily), nextEnabled);
                 extract.Begin(in tables, 0, 0);
@@ -423,7 +423,7 @@ public class RenderPoseFix1Tests
             var resolver = new RenderFactResolver(metadata, true);
             extract.PoseResolverForTests = resolver;
             Assert.Equal(21, RenderWidth()); // A has no facts; this switch is a no-op.
-            e.GetComponent<AnimationState>().Group = 5; cache.SelectGen++;
+            Records.GetCold<AnimationState>(e).Group = 5; cache.SelectGen++;
             pages.Missing = atlas.Missing = true;
             Assert.Equal(21, RenderWidth()); // B has facts, but the renderer still holds A.
             Assert.True(RenderPosePicking.UseRecordedLook(cache, in resolver, true));
@@ -453,7 +453,7 @@ public class RenderPoseFix1Tests
             }
             Render(legacyFirst); Assert.Equal(791u, cache.PosePickRecords[0].Id);
             var first = cache.PosePickRecords.Take(cache.PosePickCount).ToArray();
-            e.GetComponent<AnimationState>().Group = 5; cache.SelectGen++;
+            Records.GetCold<AnimationState>(e).Group = 5; cache.SelectGen++;
             Render(!legacyFirst); Assert.Equal(812u, cache.PosePickRecords[0].Id);
             pages.Missing = atlas.Missing = true;
             Render(legacyFirst);
@@ -471,7 +471,7 @@ public class RenderPoseFix1Tests
     public void Trimmed_authored_partitions_have_identical_fresh_cached_and_gpu_effect_coverage(bool flip)
     {
         var (anims, tables) = Fixture(); var e = Mobile();
-        if (flip) e.GetComponent<AnimationState>().Flags |= AnimStateFlags.Mirror;
+        if (flip) Records.GetCold<AnimationState>(e).Flags |= AnimStateFlags.Mirror;
         const uint first = 791;
         tables.AnimFrames[first].Sprite = new SpriteEntry { OrigW = 21, OrigH = 31, W = 12, H = 20, TrimX = 3, TrimY = 5, X = 13, Y = 17 };
         var random = new Random(6006);
@@ -504,7 +504,7 @@ public class RenderPoseFix1Tests
             gpu.CollectGpu(instances.AsSpan(0, n), 0, 0, 256, 1000, 813.25f, new Point(622, 419));
             var atlas = new Atlas(anims); var cache = new MobileFrameCache { SelectGen = 1 };
             Draw(extract, atlas, e, cache);
-            var row = EcsRead.Row(e);
+            var row = Records.Row(e);
             var replay = extract.SelectOrder(e, in row, 600, 400, 812.25f, cache, atlas);
             Assert.NotEmpty(replay.ToArray());
             var cached = new EffectMobileFrame(); cached.CollectLegacy(replay, 600, 400, 256, 1000, 812.25f, new Point(622, 419));

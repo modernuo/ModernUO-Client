@@ -89,7 +89,7 @@ namespace ClassicUO.UnitTests.Ecs
                     input.Kind.Should().Be(EffectSystem.KindOf(e), at);
                     input.Graphic.Should().Be(e.Graphic, at);
                     // T9 S7: the frame and angle live only in the state; the offset is the effect's ScreenOffset
-                    EffectState st = e.EcsEntity.GetComponent<EffectState>();
+                    EffectState st = Records.GetCold<EffectState>(e.EcsEntity);
                     input.AnimGraphic.Should().Be(st.AnimGraphic, at);
                     input.Hue.Should().Be(e.Hue, at);
                     input.Blend.Should().Be(e.Blend, at);

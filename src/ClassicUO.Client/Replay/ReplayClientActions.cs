@@ -31,7 +31,7 @@ internal sealed class ReplayClientActions
     private readonly ReplayHeader _header;
     private readonly Dictionary<uint, Spawn> _spawns = new(65536);
     private readonly Dictionary<(Entity, uint), SpawnIdentity> _generations = new(65536);
-    private readonly Dictionary<Friflo.Engine.ECS.Entity, SpawnIdentity> _records = new(65536);
+    private readonly Dictionary<Record, SpawnIdentity> _records = new(65536);
     private readonly record struct Spawn(Entity Object, uint Incarnation, uint Generation);
     internal ReplayCameraGeometry Geometry { get; private set; }
     internal uint LogicalWidth { get; private set; }
@@ -89,7 +89,7 @@ internal sealed class ReplayClientActions
         ReplayAdmission.Require(_generations.TryGetValue((entity, incarnation), out var identity), "unregistered spawn incarnation");
         return identity;
     }
-    internal SpawnIdentity IdentityOf(Friflo.Engine.ECS.Entity entity)
+    internal SpawnIdentity IdentityOf(Record entity)
     {
         ReplayAdmission.Require(_records.TryGetValue(entity, out var identity), "unregistered ECS reference identity");
         return identity;

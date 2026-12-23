@@ -65,8 +65,8 @@ namespace ClassicUO.UnitTests.Ecs
                     e.Serial.Should().Be(serial, because);
                     e.IsDestroyed.Should().BeFalse(because);
                     w.Holds(e).Should().BeTrue(because);
-                    w.TryGetLiveRecord(e, serial, out Friflo.Engine.ECS.Entity record).Should().BeTrue(because);
-                    record.IsNull.Should().BeFalse(because);
+                    w.TryGetLiveRecord(e, serial, out Record record).Should().BeTrue(because);
+                    Records.IsNull(record).Should().BeFalse(because);
                 }
 
                 w.GetItem(serial).Should().BeSameAs(e as Item, $"0x{serial:X8} {because}");
@@ -344,8 +344,8 @@ namespace ClassicUO.UnitTests.Ecs
             w.RemoveItem(COIN);
             Item uncommitted = w.GetOrCreateItem(NONE, out _);
 
-            w.TryGetLiveRecord(mob, MOB, out Friflo.Engine.ECS.Entity r).Should().BeTrue();
-            w.Ecs.Mirror.TryGetEntity(MOB, out Friflo.Engine.ECS.Entity expected).Should().BeTrue();
+            w.TryGetLiveRecord(mob, MOB, out Record r).Should().BeTrue();
+            w.Ecs.Mirror.TryGetEntity(MOB, out Record expected).Should().BeTrue();
             r.Should().Be(expected);
             w.TryGetLiveRecord(fresh, ROCK, out _).Should().BeTrue();
             w.TryGetLiveRecord(old, ROCK, out _).Should().BeFalse("replaced");

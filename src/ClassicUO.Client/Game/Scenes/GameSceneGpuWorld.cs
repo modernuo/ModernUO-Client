@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
+using ClassicUO.Graphics;
 using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
@@ -10,7 +11,6 @@ using ClassicUO.Game.Managers;
 using ClassicUO.Renderer;
 using ClassicUO.Utility;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 using Uo.Render;
 
 namespace ClassicUO.Game.Scenes
@@ -79,7 +79,7 @@ namespace ClassicUO.Game.Scenes
 
         // Holds the last presented world frame across discontinuities (WorldSettleGate). CUO_WORLD_HOLD=0: observe only.
         private readonly WorldSettleGate _settle = CreateSettleGate();
-        private RenderTarget2D _settleTarget;
+        private GfxTarget _settleTarget;
 
         internal WorldSettleGate Settle => _settle;
 
@@ -380,8 +380,8 @@ namespace ClassicUO.Game.Scenes
         }
 
         /// <summary><paramref name="hold"/>: the frame is prepared and streamed as usual, but nothing is drawn into the world
-        /// target, which keeps the last presented frame (FNA's world-space draws go to the backbuffer, cleared before the
-        /// composite).</summary>
+        /// target, which keeps the last presented frame (the batcher's world-space draws go to the back buffer, which the
+        /// composite covers).</summary>
         private void DrawWorldGpu(UltimaBatcher2D batcher, ref Matrix matrix, RenderTargets renderTargets, GpuWorldRenderer gpu, ref bool hold)
         {
             FrameStats.Begin(FramePhase.WorldPrepare);
@@ -391,8 +391,8 @@ namespace ClassicUO.Game.Scenes
             {
                 var target = renderTargets.WorldRenderTarget;
                 gpu.World.Renderer.UpdateLandClipRequest(requested, (uint)target.Width, (uint)target.Height,
-                    gpu.World.Renderer.ColorFormat, DepthModel.On, target.MultiSampleCount);
-                PrepareLandClip(renderTargets, batcher.GraphicsDevice, requested, gpu: true,
+                    gpu.World.Renderer.ColorFormat, DepthModel.On, target.SampleCount);
+                PrepareLandClip(renderTargets, batcher, requested, gpu: true,
                     surfaceSupported: !requested || gpu.World.Renderer.SupportsLandSurface,
                     externalReason: gpu.World.Renderer.LandClipFailureReason);
                 landActive = _gpuLandClipActive;
@@ -422,12 +422,14 @@ namespace ClassicUO.Game.Scenes
             where TSubmission : struct where TTraversal : struct
         {
             long stamp = FrameStats.Stamp();
-            var device = batcher.GraphicsDevice;
+            GfxDevice device = batcher.Gfx;
             bool defer = LandReady || GpuDepthKey.On || Settings.GlobalSettings.GpuArtStarvation || typeof(TSubmission) == typeof(Uo.Render.LandSubmission);
-            if (!defer) device.SetRenderTarget(hold ? null : renderTargets.WorldRenderTarget);
-            else device.Viewport = new Viewport(0, 0, renderTargets.WorldRenderTarget.Width, renderTargets.WorldRenderTarget.Height);
-            // the world target is preserved (the GPU pass already cleared it); FNA's world-space draws get a fresh depth buffer
-            if (!defer) device.Clear(ClearOptions.DepthBuffer | ClearOptions.Stencil, Vector4.Zero, 1f, 0);
+            // deferred, the batcher's world-space draws are recorded, and replayed in a pass on the world target below
+            if (!defer)
+            {
+                // the world target keeps what the GPU pass drew into it; the batcher's draws get a fresh depth buffer
+                device.BeginPass(hold ? null : renderTargets.WorldRenderTarget, hold ? GfxLoad.Discard : GfxLoad.Keep, GfxLoad.Clear, new GfxClear(Vector4.Zero));
+            }
             SelectedObject.Object = null;
             Profiler.EnterContext(Profiler.ProfilerContext.RENDER_FRAME_WORLD_PREPARE);
 
@@ -494,12 +496,12 @@ namespace ClassicUO.Game.Scenes
                 gpu.SetCircleOfTransparency(target.Width * 0.5f, target.Height * 0.5f, profile.CircleOfTransparencyRadius / Camera.Zoom, _world.Player.Z + 5);
             }
 
-            batcher.SetSampler(SamplerState.PointClamp);
-            if (defer) batcher.BeginDeferredWorld(_worldOverlay);
+            batcher.SetSampler(GfxSampler.PointClamp);
+            if (defer) batcher.BeginDeferredWorld(_worldOverlay, target.Bounds);
             batcher.Begin(matrix);
             batcher.SetBrightlight(ProfileManager.CurrentProfile.TerrainShadowsLevel * 0.1f);
             batcher.SetCircleOfTransparencyRadius(0f);
-            batcher.SetStencil(DepthStencilState.Default);
+            batcher.SetStencil(GfxDepth.ReadWrite);
             if (typeof(TSubmission) == typeof(Uo.Render.LandSubmission)) batcher.SetLandClip(_landSurface, _offset.Y / 22f, colorOnly: true);
             stamp = FrameStats.AddSince(FramePhase.PrepFoliageFinish, stamp);
 
@@ -589,8 +591,8 @@ namespace ClassicUO.Game.Scenes
 
             DrawSelection(batcher, MAX_LAYER_DEPTH);
 
-            batcher.SetSampler(null);
-            batcher.SetStencil(null);
+            batcher.SetSampler(GfxSampler.PointClamp);
+            batcher.SetStencil(GfxDepth.Off);
             if (typeof(TSubmission) == typeof(Uo.Render.LandSubmission)) batcher.EndLandClip();
             else batcher.End();
 
@@ -605,6 +607,9 @@ namespace ClassicUO.Game.Scenes
             try { rendered = gpu.Render<TSubmission>(target, gpuCam, requested, hold || overlay == RecordingResult.Aborted); }
             finally
             {
+                // The GPU renderer has used the native device. It has command buffers of its own, so FNA3D should not have lost
+                // anything; this is the one border between the two, and not depending on that costs one full set of states
+                device.ForgetState();
 #if CUO_DEVTOOLS
                 CotGradientCheckHooks.End(gpu);
                 if (ClassicUO.OrderDiagnostics.OrderInvariantCheck.On) ClassicUO.OrderDiagnostics.OrderLogicalFrameCheck.GpuWithoutReceipt();
@@ -621,8 +626,8 @@ namespace ClassicUO.Game.Scenes
                 if (hold) batcher.DropRecording(_worldOverlay);
                 else
                 {
-                    device.SetRenderTarget(target);
-                    device.Clear(ClearOptions.DepthBuffer | ClearOptions.Stencil, Vector4.Zero, 1f, 0);
+                    // colour: what the GPU renderer has just drawn
+                    device.BeginPass(target, GfxLoad.Keep, GfxLoad.Clear, new GfxClear(Vector4.Zero));
                     if (typeof(TSubmission) == typeof(Uo.Render.LandSubmission))
                         SubmitLandOverlay(batcher, gpu);
                     else
@@ -633,11 +638,11 @@ namespace ClassicUO.Game.Scenes
 #if CUO_DEVTOOLS
             if (!hold && GeometryProbe.Active)
             {
-                GeometryProbe.OnWorldPass(device, batcher, target, matrix, true, gpuCam.CenterX - _offset.X, gpuCam.CenterY - _offset.Y,
+                GeometryProbe.OnWorldPass(batcher, target, matrix, true, gpuCam.CenterX - _offset.X, gpuCam.CenterY - _offset.Y,
                     gpuCam.ViewportWidth, gpuCam.ViewportHeight, _offset.X, _offset.Y);
             }
 #endif
-            device.SetRenderTarget(null);
+            device.BeginPass(null, GfxLoad.Discard, GfxLoad.Discard, default);
             _gpuWorld = null;
 
             RenderedObjectsCount = captured + deferred;
@@ -674,7 +679,7 @@ namespace ClassicUO.Game.Scenes
             return GpuDepthKey.Camera((float)(WorldRenderer.SnapCenter(center.Y, height, center.Scale) / 22.0));
         }
 
-        private WorldCamera GetGpuCamera(RenderTarget2D target)
+        private WorldCamera GetGpuCamera(GfxTarget target)
         {
             var (cx, cy, scale) = Camera.GpuCenter(target.Width, target.Height);
 

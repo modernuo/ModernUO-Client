@@ -3,6 +3,8 @@ using System.IO;
 using ClassicUO.Assets;
 using ClassicUO.Configuration;
 using ClassicUO.Game;
+using ClassicUO.Graphics;
+using ClassicUO.UnitTests.Graphics;
 using FluentAssertions;
 
 namespace ClassicUO.UnitTests.Network.Packets
@@ -83,7 +85,8 @@ namespace ClassicUO.UnitTests.Network.Packets
 
         /// <param name="mapBlocks">Above 0: a map store, facet 0 of <paramref name="mapBlocks"/> x <paramref name="mapBlocks"/> blocks in a pack
         /// that holds only its manifest (no region files: every block is empty), so World.MapIndex can build a Map (0x1B).</param>
-        public GameSeam(bool profile = true, int mapBlocks = 0)
+        /// <param name="facets">How many facets of that size the map store has.</param>
+        public GameSeam(bool profile = true, int mapBlocks = 0, int facets = 1)
         {
             string empty = Path.Combine(Path.GetTempPath(), "cuo-gameseam-empty");
             Directory.CreateDirectory(empty);
@@ -93,8 +96,12 @@ namespace ClassicUO.UnitTests.Network.Packets
                 string packDir = Path.Combine(Path.GetTempPath(), $"cuo-gameseam-pack-{Environment.ProcessId}");
                 Directory.CreateDirectory(packDir);
                 _pack = PackAssets.OpenForTests(packDir);
-                _pack.Manifest.Facets.Add(new Uo.Pack.FacetInfo
-                    { Index = 0, Width = mapBlocks * 8, Height = mapBlocks * 8, BlocksX = mapBlocks, BlocksY = mapBlocks });
+
+                for (int facet = 0; facet < facets; facet++)
+                {
+                    _pack.Manifest.Facets.Add(new Uo.Pack.FacetInfo
+                        { Index = facet, Width = mapBlocks * 8, Height = mapBlocks * 8, BlocksX = mapBlocks, BlocksY = mapBlocks });
+                }
             }
 
             var uo = new UltimaOnline();
@@ -130,14 +137,7 @@ namespace ClassicUO.UnitTests.Network.Packets
         }
 
         /// <summary>A texture object that is never drawn or uploaded (no device): what a control holds when it takes one at construction.</summary>
-        public static Microsoft.Xna.Framework.Graphics.Texture2D TextureWithoutDevice()
-        {
-            var t = (Microsoft.Xna.Framework.Graphics.Texture2D)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(
-                typeof(Microsoft.Xna.Framework.Graphics.Texture2D));
-            GC.SuppressFinalize(t); // it owns no native texture
-
-            return t;
-        }
+        public static GfxTexture TextureWithoutDevice() => TestTexture.New();
 
         /// <summary>Gump <paramref name="graphic"/> as if it were in the atlas, <paramref name="width"/> x <paramref name="height"/>.</summary>
         public void Resident(ushort graphic, int width, int height) =>

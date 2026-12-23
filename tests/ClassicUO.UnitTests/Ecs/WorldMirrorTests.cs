@@ -22,7 +22,7 @@ namespace ClassicUO.UnitTests.Ecs
             mirror.Remove(MOBILE);
             mirror.UpsertMobile(DYING, 0x190, 0, 100, 200, 0, 2, 0, false);
             mirror.TryGetEntity(DYING, out var dying).Should().BeTrue();
-            dying.Tags.Has<EquipmentDirty>().Should().BeTrue();
+            Records.HasTag<EquipmentDirty>(dying).Should().BeTrue();
             mirror.UpsertItem(ITEM, 0x203B, 0x44E, 100, 200, 0, 0, 0, 1, DYING, 11, false);
 
             mirror.TryGet(ITEM, out MirrorRecord r).Should().BeTrue();

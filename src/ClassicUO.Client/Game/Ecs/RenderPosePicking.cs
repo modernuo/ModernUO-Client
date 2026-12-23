@@ -27,7 +27,7 @@ internal static class RenderPosePicking
         picked = false;
         var resolver = RenderFactResolver.Current;
         if (!resolver.Enabled || !MobileEntityLookup.TryGet(mobile, out var entity)) return false;
-        var row = EcsRead.Row(entity);
+        var row = Records.Row(entity);
         if (!row.Has<ClassicUO.Ecs.AnimationState>() || !row.Has<ClassicUO.Ecs.EquipmentSlots>()) return false;
         var anims = Client.Game.UO.FileManager.Animations;
         ReadOnlySpan<DynamicSprite> records;

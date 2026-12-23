@@ -16,9 +16,9 @@ namespace ClassicUO.UnitTests.Ecs
 
         private static uint Pushes(World world)
         {
-            world.Ecs.Mirror.TryGetEntity(MOBILE, out Friflo.Engine.ECS.Entity e).Should().BeTrue();
+            world.Ecs.Mirror.TryGetEntity(MOBILE, out Record e).Should().BeTrue();
 
-            return e.GetComponent<MobileInputs>().Pushes;
+            return Records.GetCold<MobileInputs>(e).Pushes;
         }
 
         [Fact]

@@ -9,7 +9,6 @@ using Microsoft.Xna.Framework;
 using Uo.Pack;
 using Uo.Render;
 using Uo.Buffers;
-using EcsEntity = Friflo.Engine.ECS.Entity;
 
 namespace ClassicUO.Game
 {
@@ -219,13 +218,13 @@ namespace ClassicUO.Game
 
         /// <summary>
         /// T7b select: the renderer-neutral records of one mobile (shadows, mount, body, equipment in paint order, strips and
-        /// seated sections) into <see cref="Selected"/>, plus the same FrameInfo and lights as <see cref="Emit(EcsEntity, int, int, float)"/>;
+        /// seated sections) into <see cref="Selected"/>, plus the same FrameInfo and lights as <see cref="Emit(Record, int, int, float)"/>;
         /// no instances. <see cref="GpuSpriteResolve"/> of each record in order gives Emit's instances.
         /// </summary>
-        public void Select(EcsEntity e, int posX, int posY, float depth) => Select(e, EcsRead.Row(e), posX, posY, depth);
+        public void Select(Record e, int posX, int posY, float depth) => Select(e, Records.Row(e), posX, posY, depth);
 
-        /// <summary><see cref="Select(EcsEntity, int, int, float)"/> with <paramref name="e"/>'s record already read (perf-11).</summary>
-        public void Select(EcsEntity e, in EcsRow data, int posX, int posY, float depth)
+        /// <summary><see cref="Select(Record, int, int, float)"/> with <paramref name="e"/>'s record already read (perf-11).</summary>
+        public void Select(Record e, in EcsRow data, int posX, int posY, float depth)
         {
             _selCount = 0;
             _selectOnly = true;
@@ -244,7 +243,7 @@ namespace ClassicUO.Game
         /// <summary>The last <see cref="Select"/>'s records.</summary>
         public ReadOnlySpan<DynamicSprite> Selected => new ReadOnlySpan<DynamicSprite>(_sel, 0, _selCount);
 
-        internal ReadOnlySpan<MobileFrameCache.LegacyEntry> SelectOrder(EcsEntity e, in EcsRow data, int x, int y, float depth, MobileFrameCache cache, ILegacySpriteSource atlas)
+        internal ReadOnlySpan<MobileFrameCache.LegacyEntry> SelectOrder(Record e, in EcsRow data, int x, int y, float depth, MobileFrameCache cache, ILegacySpriteSource atlas)
         {
             BeginSelect(atlas);
             ChairGraphicForSelection = cache?.ChairGraphic ?? -1;
@@ -280,7 +279,7 @@ namespace ClassicUO.Game
         /// <summary>pick_drawn_order (PickDrawnOrder): the records the draw makes for this mobile, selected with its frame
         /// cache's chair, submerged and wall-scan inputs as <see cref="SelectOrder"/> and the cached Emit take them; no atlas
         /// test, so the Gpu world's mobiles select too.</summary>
-        internal ReadOnlySpan<DynamicSprite> SelectForPick(EcsEntity e, in EcsRow data, int x, int y, float depth, MobileFrameCache cache)
+        internal ReadOnlySpan<DynamicSprite> SelectForPick(Record e, in EcsRow data, int x, int y, float depth, MobileFrameCache cache)
         {
             BeginSelect();
             ChairGraphicForSelection = cache?.ChairGraphic ?? -1;
@@ -313,10 +312,10 @@ namespace ClassicUO.Game
         private ILegacySpriteSource _atlas;
 
         /// <summary>Appends the instances of one mobile drawn at screen position (<paramref name="posX"/>, <paramref name="posY"/>) with the scene's base depth.</summary>
-        public void Emit(EcsEntity e, int posX, int posY, float depth) => Emit(e, EcsRead.Row(e), posX, posY, depth);
+        public void Emit(Record e, int posX, int posY, float depth) => Emit(e, Records.Row(e), posX, posY, depth);
 
         // perf-11: one record read (the entity's EcsRow) for all the components the emission reads
-        /// <summary>clip-4: the composite anchor <see cref="Emit(EcsEntity, in EcsRow, int, int, float)"/> gives every layer's
+        /// <summary>clip-4: the composite anchor <see cref="Emit(Record, in EcsRow, int, int, float)"/> gives every layer's
         /// record (DynamicSprite.GeoAx/GeoAy) for a mobile drawn at (<paramref name="posX"/>, <paramref name="posY"/>): MobileView's
         /// draw point with the step offset, moved by the seat offset when sitting; the mount's seat offset does not move it.</summary>
         internal static void GeoAnchor(in AnimationState s, in MobileRenderState rs, int posX, int posY, out int ax, out int ay)
@@ -331,7 +330,7 @@ namespace ClassicUO.Game
             }
         }
 
-        private void Emit(EcsEntity e, in EcsRow data, int posX, int posY, float depth)
+        private void Emit(Record e, in EcsRow data, int posX, int posY, float depth)
         {
             MaterializeView();
             ref readonly AnimationState s = ref data.Get<AnimationState>();
@@ -1170,28 +1169,28 @@ namespace ClassicUO.Game
         internal IDynamicPageResidency PageResidency;
 
         /// <summary>
-        /// W5 (MobileFrameCache): <see cref="Emit(EcsEntity, int, int, float)"/>, or the instances, FrameInfo and
+        /// W5 (MobileFrameCache): <see cref="Emit(Record, int, int, float)"/>, or the instances, FrameInfo and
         /// lights <paramref name="cache"/> recorded when the selection (<see cref="MobileFrameCache.SelectGen"/>), alpha,
         /// override hue, body hue and pack are the same, moved to this frame's position, walking offset and depth.
         /// </summary>
-        public void Emit(EcsEntity e, int posX, int posY, float depth, MobileFrameCache cache)
+        public void Emit(Record e, int posX, int posY, float depth, MobileFrameCache cache)
         {
-            EcsRow data = EcsRead.Row(e);
+            EcsRow data = Records.Row(e);
             Emit(e, data, in data.Get<AnimationState>(), in data.Get<MobileRenderState>(), posX, posY, depth, cache);
         }
 
         /// <summary>
-        /// <see cref="Emit(EcsEntity, int, int, float, MobileFrameCache)"/> with the entity's <see cref="AnimationState"/> and
+        /// <see cref="Emit(Record, int, int, float, MobileFrameCache)"/> with the entity's <see cref="AnimationState"/> and
         /// <see cref="MobileRenderState"/> already in hand (E5). They must be <paramref name="e"/>'s own, current components.
         /// </summary>
-        public void Emit(EcsEntity e, in AnimationState s, in MobileRenderState rs, int posX, int posY, float depth, MobileFrameCache cache) =>
-            Emit(e, EcsRead.Row(e), in s, in rs, posX, posY, depth, cache);
+        public void Emit(Record e, in AnimationState s, in MobileRenderState rs, int posX, int posY, float depth, MobileFrameCache cache) =>
+            Emit(e, Records.Row(e), in s, in rs, posX, posY, depth, cache);
 
         /// <summary>
-        /// <see cref="Emit(EcsEntity, in AnimationState, in MobileRenderState, int, int, float, MobileFrameCache)"/> with
+        /// <see cref="Emit(Record, in AnimationState, in MobileRenderState, int, int, float, MobileFrameCache)"/> with
         /// <paramref name="e"/>'s record already read (perf-11: the draw reads it once for every component).
         /// </summary>
-        public void Emit(EcsEntity e, in EcsRow data, in AnimationState s, in MobileRenderState rs, int posX, int posY, float depth, MobileFrameCache cache)
+        public void Emit(Record e, in EcsRow data, in AnimationState s, in MobileRenderState rs, int posX, int posY, float depth, MobileFrameCache cache)
         {
             ChairGraphicForSelection = cache?.ChairGraphic ?? -1;
             _submerged = cache != null && cache.Submerged;
@@ -1623,16 +1622,16 @@ namespace ClassicUO.Game
         }
 
         /// <summary>
-        /// The Legacy sink (LegacySpriteSink): the Legacy batcher calls of <see cref="Select(EcsEntity, in EcsRow, int, int, float)"/> resolved
+        /// The Legacy sink (LegacySpriteSink): the Legacy batcher calls of <see cref="Select(Record, in EcsRow, int, int, float)"/> resolved
         /// through <paramref name="src"/> and drawn, or the calls <paramref name="cache"/> recorded for the same selection,
         /// alpha, override hue, body hue and source, moved to this frame's draw origin and base depth (as the Gpu path's
-        /// <see cref="Emit(EcsEntity, in EcsRow, in AnimationState, in MobileRenderState, int, int, float, MobileFrameCache)"/>).
+        /// <see cref="Emit(Record, in EcsRow, in AnimationState, in MobileRenderState, int, int, float, MobileFrameCache)"/>).
         /// A replay skips the layer walk, the frame lookups of the select and of the resolve, and the records. FrameInfo and
         /// <see cref="Lights"/> are set either way; <see cref="Selected"/> is empty after a replay. The state must be
         /// <paramref name="e"/>'s current components (after MobileAnimationSystem.UpdateInPlace). CUO_MOBILE_CACHE_CHECK=1
         /// compares every replay with a fresh select and resolve.
         /// </summary>
-        internal void DrawLegacy(UltimaBatcher2D batcher, ILegacySpriteSource src, EcsEntity e, in EcsRow data, in AnimationState s,
+        internal void DrawLegacy(UltimaBatcher2D batcher, ILegacySpriteSource src, Record e, in EcsRow data, in AnimationState s,
             in MobileRenderState rs, int posX, int posY, float depth, MobileFrameCache cache)
         {
             BeginSelect(src);
@@ -1842,7 +1841,7 @@ namespace ClassicUO.Game
                 else
                 {
                     batcher.Draw(entry.Texture, position, entry.Source, entry.Hue, 0f, Vector2.Zero, 1f,
-                        entry.Flip ? Microsoft.Xna.Framework.Graphics.SpriteEffects.FlipHorizontally : Microsoft.Xna.Framework.Graphics.SpriteEffects.None, d);
+                        entry.Flip ? SpriteEffects.FlipHorizontally : SpriteEffects.None, d);
                 }
             }
 
@@ -1892,7 +1891,7 @@ namespace ClassicUO.Game
 
         // CUO_MOBILE_CACHE_CHECK: the replayed Legacy calls, FrameInfo and lights against a fresh select and resolve (not drawn);
         // the replay's FrameInfo and lights stand afterwards
-        private void CheckLegacyReplay(ILegacySpriteSource src, EcsEntity e, in EcsRow data, MobileFrameCache cache, int posX, int posY,
+        private void CheckLegacyReplay(ILegacySpriteSource src, Record e, in EcsRow data, MobileFrameCache cache, int posX, int posY,
             float depth, int baseX, int baseY)
         {
             // the replay's lights are already in _lights; the fresh select appends its own, so start it from none
@@ -1962,7 +1961,7 @@ namespace ClassicUO.Game
 
                 if (_checkLogged++ < 20)
                 {
-                    ClassicUO.Utility.Logging.Log.Warn($"[mobile-cache-check] legacy replay differs 0x{e.GetComponent<Serial>().Value:X8}:{problem}");
+                    ClassicUO.Utility.Logging.Log.Warn($"[mobile-cache-check] legacy replay differs 0x{Records.GetCold<Serial>(e).Value:X8}:{problem}");
                 }
             }
 
@@ -1975,7 +1974,7 @@ namespace ClassicUO.Game
 
         // CUO_MOBILE_CACHE_CHECK: the replayed instances (the view, or _out from `start`), FrameInfo and lights against a
         // fresh Emit (appended, compared, dropped)
-        private void CheckReplay(EcsEntity e, int posX, int posY, float depth, int start, int lightStart)
+        private void CheckReplay(Record e, int posX, int posY, float depth, int start, int lightStart)
         {
             // the replayed instances stay where they are: Emit appends after _count (a resize leaves the old array intact), so
             // they are compared in place, with no copy
@@ -2013,8 +2012,8 @@ namespace ClassicUO.Game
 
                 if (_checkLogged++ < 20)
                 {
-                    ref readonly AnimationState s = ref e.GetComponent<AnimationState>();
-                    ClassicUO.Utility.Logging.Log.Warn($"[mobile-cache-check] instances differ 0x{e.GetComponent<Serial>().Value:X8}: replayed {replayedLen} fresh {_count - freshStart}, lights {replayLights - lightStart}/{_lightCount - replayLights}, frameinfo {fx},{fy},{fw},{fh} vs {_fiX},{_fiY},{_fiW},{_fiH}; body {s.Body} group {s.Group} dir {s.Dir} frame {s.Frame}");
+                    ref readonly AnimationState s = ref Records.GetCold<AnimationState>(e);
+                    ClassicUO.Utility.Logging.Log.Warn($"[mobile-cache-check] instances differ 0x{Records.GetCold<Serial>(e).Value:X8}: replayed {replayedLen} fresh {_count - freshStart}, lights {replayLights - lightStart}/{_lightCount - replayLights}, frameinfo {fx},{fy},{fw},{fh} vs {_fiX},{_fiY},{_fiW},{_fiH}; body {s.Body} group {s.Group} dir {s.Dir} frame {s.Frame}");
                 }
             }
 

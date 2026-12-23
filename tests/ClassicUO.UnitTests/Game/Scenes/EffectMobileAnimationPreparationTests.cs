@@ -5,7 +5,6 @@ using ClassicUO.Game;
 using ClassicUO.Game.GameObjects;
 using ClassicUO.Game.Scenes;
 using ClassicUO.Utility;
-using Friflo.Engine.ECS;
 using Xunit;
 
 namespace ClassicUO.UnitTests.Game.Scenes;
@@ -42,11 +41,11 @@ public class EffectMobileAnimationPreparationTests
             uint before = AnimationGroupRules.RandomRolls;
             var input = new AnimGroupInput { FromServer = true, ServerGroup = 5 };
             byte group = AnimationGroupRules.Select(in input, 303, true, new RandomAnimalSource());
-            var store = new EntityStore();
-            var entity = store.CreateEntity(new AnimationState { Group = group, ServerGroup = 5, Frame = 3 },
-                new MobileRenderState { OffsetX = 17 });
+            var store = Records.CreateStore();
+            var entity = Records.Create(store, new AnimationState { Group = group, ServerGroup = 5, Frame = 3 });
+            Records.Set(entity, new MobileRenderState { OffsetX = 17 });
             Prepared(frame, mobile);
-            entity.AddTag<EquipmentDirty>();
+            Records.AddTag<EquipmentDirty>(entity);
 
             var firstDraw = EffectMobileFrame.ReadAnimation(mobile, entity);
             var secondDraw = EffectMobileFrame.ReadAnimation(mobile, entity);
@@ -56,7 +55,7 @@ public class EffectMobileAnimationPreparationTests
             Assert.Equal(group, secondDraw.Get<AnimationState>().Group);
             Assert.Equal(3, secondDraw.Get<AnimationState>().Frame);
             Assert.Equal(17, secondDraw.Get<MobileRenderState>().OffsetX);
-            Assert.True(entity.Tags.Has<EquipmentDirty>());
+            Assert.True(Records.HasTag<EquipmentDirty>(entity));
         }
         finally
         {

@@ -5,12 +5,12 @@ using ClassicUO.Assets;
 using ClassicUO.Ecs;
 using ClassicUO.Game;
 using ClassicUO.Game.Scenes;
+using ClassicUO.Graphics;
 using ClassicUO.Renderer;
+using ClassicUO.UnitTests.Graphics;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 using Uo.Pack;
 using Xunit;
-using EcsEntity = Friflo.Engine.ECS.Entity;
 
 namespace ClassicUO.UnitTests.Ecs
 {
@@ -23,11 +23,11 @@ namespace ClassicUO.UnitTests.Ecs
     {
         // ---- fake atlas ----
 
-        private static readonly Texture2D[] FakeTextures =
+        private static readonly GfxTexture[] FakeTextures =
         {
-            (Texture2D)RuntimeHelpers.GetUninitializedObject(typeof(Texture2D)),
-            (Texture2D)RuntimeHelpers.GetUninitializedObject(typeof(Texture2D)),
-            (Texture2D)RuntimeHelpers.GetUninitializedObject(typeof(Texture2D))
+            TestTexture.New(),
+            TestTexture.New(),
+            TestTexture.New()
         };
 
         internal sealed class FakeAtlas : ILegacySpriteSource
@@ -244,13 +244,13 @@ namespace ClassicUO.UnitTests.Ecs
             return ShaderHueTranslator.GetHueVector(hue, partial, alpha);
         }
 
-        private static List<LegacyDraw> ViewMobile(ILegacySpriteSource src, EcsEntity e, int posX, int posY, float depth, DynamicSprite[] selected, ViewSide side = null)
+        private static List<LegacyDraw> ViewMobile(ILegacySpriteSource src, Record e, int posX, int posY, float depth, DynamicSprite[] selected, ViewSide side = null)
         {
             var calls = new List<LegacyDraw>();
-            AnimationState s = e.GetComponent<AnimationState>();
-            MobileRenderState rs = e.GetComponent<MobileRenderState>();
-            EquipmentSlots eq = e.GetComponent<EquipmentSlots>();
-            ushort ownerHue = e.GetComponent<ClassicUO.Ecs.Hue>().Value;
+            AnimationState s = Records.GetCold<AnimationState>(e);
+            MobileRenderState rs = Records.GetCold<MobileRenderState>(e);
+            EquipmentSlots eq = Records.GetCold<EquipmentSlots>(e);
+            ushort ownerHue = Records.GetCold<ClassicUO.Ecs.Hue>(e).Value;
             int drawX = posX + rs.OffsetX + 22, drawY = posY - 3 + rs.OffsetY + 22;
             float alpha = rs.Alpha / 255f;
             bool mirror = (s.Flags & AnimStateFlags.Mirror) != 0;
@@ -358,7 +358,7 @@ namespace ClassicUO.UnitTests.Ecs
             (AnimationsLoader anims, _) = AnimFixture(5);
             var atlas = new FakeAtlas(anims, Array.Empty<SpriteEntry>());
             var mirror = new WorldMirror();
-            EcsEntity e = MobileCase(mirror, name);
+            Record e = MobileCase(mirror, name);
             var extract = new MobileSpriteExtract(anims);
 
             extract.BeginSelect(atlas);
@@ -410,7 +410,7 @@ namespace ClassicUO.UnitTests.Ecs
             (AnimationsLoader anims, _) = AnimFixture(5);
             var atlas = new FakeAtlas(anims, Array.Empty<SpriteEntry>()) { PendingBody = pending };
             var mirror = new WorldMirror();
-            EcsEntity e = MobileCase(mirror, name);
+            Record e = MobileCase(mirror, name);
             var extract = new MobileSpriteExtract(anims);
 
             extract.BeginSelect(atlas);
@@ -436,7 +436,7 @@ namespace ClassicUO.UnitTests.Ecs
             (AnimationsLoader anims, _) = AnimFixture(5);
             var atlas = new FakeAtlas(anims, Array.Empty<SpriteEntry>()) { PendingBody = HUMAN };
             var mirror = new WorldMirror();
-            EcsEntity e = MobileCase(mirror, "plain");
+            Record e = MobileCase(mirror, "plain");
             var extract = new MobileSpriteExtract(anims);
 
             extract.BeginSelect(atlas);

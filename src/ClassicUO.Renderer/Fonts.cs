@@ -1,6 +1,6 @@
 ﻿// SPDX-License-Identifier: BSD-2-Clause
 
-using Microsoft.Xna.Framework.Graphics;
+using ClassicUO.Graphics;
 using System;
 
 namespace ClassicUO.Renderer
@@ -34,7 +34,7 @@ namespace ClassicUO.Renderer
 
     public static class Fonts
     {
-        public static void Initialize(GraphicsDevice device)
+        public static void Initialize(GfxDevice device)
         {
             Regular = SpriteFont.Create(device, FontResources.GetRegularFont());
             Bold = SpriteFont.Create(device, FontResources.GetBoldFont());

@@ -6,7 +6,6 @@ using ClassicUO.Game.Data;
 using ClassicUO.Game.GameObjects;
 using FluentAssertions;
 using Xunit;
-using EcsEntity = Friflo.Engine.ECS.Entity;
 using Flags = ClassicUO.Game.Data.Flags;
 
 namespace ClassicUO.UnitTests.Ecs
@@ -124,15 +123,15 @@ namespace ClassicUO.UnitTests.Ecs
             newShirt.Container.Should().Be(PREVIEW);
 
             // the record holds the same values
-            newWorld.Ecs.TryGetPreviewRecord(newM, out EcsEntity m).Should().BeTrue();
-            m.GetComponent<ClassicUO.Ecs.Graphic>().Value.Should().Be(Body(race, female));
-            m.GetComponent<ClassicUO.Ecs.Hue>().Value.Should().Be((ushort)0x83EA);
-            m.GetComponent<ClassicUO.Ecs.Flags>().Value.Should().Be((byte)newM.Flags);
-            EcsRead.TryGet(m, out MobileTraits t);
+            newWorld.Ecs.TryGetPreviewRecord(newM, out Record m).Should().BeTrue();
+            Records.GetCold<ClassicUO.Ecs.Graphic>(m).Value.Should().Be(Body(race, female));
+            Records.GetCold<ClassicUO.Ecs.Hue>(m).Value.Should().Be((ushort)0x83EA);
+            Records.GetCold<ClassicUO.Ecs.Flags>(m).Value.Should().Be((byte)newM.Flags);
+            Records.TryGet(m, out MobileTraits t);
             ((RaceType)t.Race, (t.Bits & MobileTraitBits.Female) != 0).Should().Be((race, female));
 
-            newWorld.Ecs.TryGetPreviewRecord(newShirt, out EcsEntity s).Should().BeTrue();
-            (s.GetComponent<ClassicUO.Ecs.Graphic>().Value, s.GetComponent<ClassicUO.Ecs.Hue>().Value, s.GetComponent<ItemData>().Layer)
+            newWorld.Ecs.TryGetPreviewRecord(newShirt, out Record s).Should().BeTrue();
+            (Records.GetCold<ClassicUO.Ecs.Graphic>(s).Value, Records.GetCold<ClassicUO.Ecs.Hue>(s).Value, Records.GetCold<ItemData>(s).Layer)
                 .Should().Be(((ushort)0x1518, (ushort)0x0021, (byte)Layer.Shirt));
             newWorld.Ecs.Previews.ParentOf(newShirt.Serial).Should().Be(PREVIEW);
         }
@@ -191,8 +190,8 @@ namespace ClassicUO.UnitTests.Ecs
             Item second = NewItem(world, 0x170F, 0x0384, Layer.Shoes, m);
 
             world.Ecs.TryGetPreviewRecord(first, out _).Should().BeFalse();
-            world.Ecs.TryGetPreviewRecord(second, out EcsEntity e).Should().BeTrue();
-            e.GetComponent<ClassicUO.Ecs.Graphic>().Value.Should().Be((ushort)0x170F);
+            world.Ecs.TryGetPreviewRecord(second, out Record e).Should().BeTrue();
+            Records.GetCold<ClassicUO.Ecs.Graphic>(e).Value.Should().Be((ushort)0x170F);
 
             world.Ecs.ReleasePreviews(Owner);
 
@@ -249,8 +248,8 @@ namespace ClassicUO.UnitTests.Ecs
             world.Ecs.ReleasePreviews(a);
 
             world.Ecs.TryGetPreviewRecord(mb, out _).Should().BeTrue("B is still open");
-            world.Ecs.TryGetPreviewRecord(hairB, out EcsEntity h).Should().BeTrue("B holds the shared hair serial");
-            h.GetComponent<ClassicUO.Ecs.Graphic>().Value.Should().Be((ushort)0x2FBF);
+            world.Ecs.TryGetPreviewRecord(hairB, out Record h).Should().BeTrue("B holds the shared hair serial");
+            Records.GetCold<ClassicUO.Ecs.Graphic>(h).Value.Should().Be((ushort)0x2FBF);
             world.Ecs.TryGetPreviewRecord(ma, out _).Should().BeFalse();
             world.Ecs.TryGetPreviewRecord(shirtA, out _).Should().BeFalse();
             world.Ecs.TryGetPreviewRecord(hairA, out _).Should().BeFalse();

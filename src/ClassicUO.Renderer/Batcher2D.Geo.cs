@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
+using ClassicUO.Graphics;
+
 namespace ClassicUO.Renderer
 {
     public sealed unsafe partial class UltimaBatcher2D
     {
-        // clip-4 (depth_model): the GEO technique is in use, and the open shape (BeginGeo): the first queued sprite it covers
+        // clip-4 (depth_model): the HueGeo program is in use, and the open shape (BeginGeo): the first queued sprite it covers
         // (-1: none) and its parameters (LegacyGeo)
         private bool _geoOn;
         private int _geoMark = -1;
@@ -16,22 +18,21 @@ namespace ClassicUO.Renderer
         public bool GeoDepthOn => _geoOn;
 
         /// <summary>
-        /// clip-4 (switch depth_model): draws the rest of this Begin/End with IsometricWorld.fx's HueGeoTechnique, depths
-        /// relative to tile sum <paramref name="camSum"/> (<see cref="LegacyGeo.CamSum"/>); off, HueTechnique. End turns it off.
+        /// clip-4 (switch depth_model): draws the rest of this Begin/End with the HueGeo program, depths
+        /// relative to tile sum <paramref name="camSum"/> (<see cref="LegacyGeo.CamSum"/>); off, the Hue program. End turns it off.
         /// </summary>
         public void SetGeoDepth(bool on, int camSum)
         {
             Flush();
             EndGeo();
             _geoOn = on;
-            _basicUOEffect.SetGeo(on);
+            _program = on ? GfxProgram.HueGeo : GfxProgram.Hue;
 
             if (on)
             {
-                _basicUOEffect.GeoCam.SetValue((float)camSum);
+                _uniforms.GeoCam = camSum;
+                _uniformsDirty = true;
             }
-
-            _effectDirty = true;
         }
 
         /// <summary>

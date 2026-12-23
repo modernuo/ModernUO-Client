@@ -1,19 +1,20 @@
-﻿using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
+﻿using ClassicUO.Graphics.Fna;
+using Microsoft.Xna.Framework;
+using ClassicUO.Graphics;
 using System;
 
 
 namespace ClassicUO.Renderer
 {
-    public class RenderTargets
+    public class RenderTargets : IDisposable
     {
-        private RenderTarget2D _uiRenderTarget;
-        private RenderTarget2D _lightRenderTarget;
-        private RenderTarget2D _worldRenderTarget;
-        private RenderTarget2D _uiCacheRenderTarget;
-        private RenderTarget2D _candidateWorld, _candidateLight, _savedWorld, _savedLight;
+        private GfxTarget _uiRenderTarget;
+        private GfxTarget _lightRenderTarget;
+        private GfxTarget _worldRenderTarget;
+        private GfxTarget _uiCacheRenderTarget;
+        private GfxTarget _candidateWorld, _candidateLight, _savedWorld, _savedLight;
         private Func<Vector3> _savedLightsHue;
-        private Func<BlendState> _savedLightsBlend;
+        private Func<GfxBlend> _savedLightsBlend;
         private bool _candidateBound, _candidateOnly;
         private bool _savedComplete;
         private bool _savedLoading;
@@ -35,32 +36,32 @@ namespace ClassicUO.Renderer
         private RenderGeometry _geometry;
 
         private Func<Vector3> _lightsHue;
-        private Func<BlendState> _lightsBlendState;
+        private Func<GfxBlend> _lightsBlendState;
 
-        private Texture2D _background;
-        private SamplerState _defaultSamplerState;
+        private GfxTexture _background;
+        private GfxSampler _defaultSamplerState;
 
-        public RenderTarget2D UiRenderTarget { get => _uiRenderTarget; }
-        public RenderTarget2D LightRenderTarget { get => _lightRenderTarget; }
-        public RenderTarget2D WorldRenderTarget { get => _worldRenderTarget; }
+        public GfxTarget UiRenderTarget { get => _uiRenderTarget; }
+        public GfxTarget LightRenderTarget { get => _lightRenderTarget; }
+        public GfxTarget WorldRenderTarget { get => _worldRenderTarget; }
 
         /// <summary>Where the world and light targets are drawn in the back buffer (window pixels).</summary>
         public Rectangle WorldSceneOnScreen => _geometry.WorldOnScreen;
 
         /// <summary>B8: the scene UI and gumps without the cursor, kept between frames (null until the first <see cref="EnsureSizes"/>).</summary>
-        public RenderTarget2D UiCacheRenderTarget { get => _uiCacheRenderTarget; }
+        public GfxTarget UiCacheRenderTarget { get => _uiCacheRenderTarget; }
 
         /// <summary>Changes whenever the UI target or the UI cache target is (re)created: their old pixels are gone.</summary>
         public int UiTargetsVersion { get; private set; }
 
-        // The GPU world pass draws into the world target outside FNA: FNA must load it instead of clearing it on bind.
+        // The GPU world pass draws into the world target outside the graphics interface: the next pass on it must keep that.
         public bool PreserveWorldContents { get; set; }
 
         // The world area's opacity over black (1 = normal): 0 while there is no world frame to show yet (first entry),
         // then a short fade-in. Covers the world and its lights, not the UI.
         public float WorldFade { get; set; } = 1f;
 
-        public void SetLightsConfiguration(Func<BlendState> lightsBlendState, Func<Vector3> lightsHue)
+        public void SetLightsConfiguration(Func<GfxBlend> lightsBlendState, Func<Vector3> lightsHue)
         {
             _lightsBlendState = lightsBlendState;
             _lightsHue = lightsHue;
@@ -69,15 +70,15 @@ namespace ClassicUO.Renderer
         /// <summary>The geometry the targets were sized for, and the composite draws with.</summary>
         public RenderGeometry Geometry => _geometry;
 
-        public void EnsureSizes(GraphicsDevice graphicsDevice, in RenderGeometry geometry)
+        public void EnsureSizes(GfxDevice device, in RenderGeometry geometry)
         {
             _geometry = geometry;
 
-            RenderTarget2D ui = _uiRenderTarget, uiCache = _uiCacheRenderTarget;
-            EnsureSize(graphicsDevice, ref _uiRenderTarget, geometry.UiWidth, geometry.UiHeight, RenderTargetUsage.PreserveContents);
+            GfxTarget ui = _uiRenderTarget, uiCache = _uiCacheRenderTarget;
+            EnsureSize(device, ref _uiRenderTarget, geometry.UiWidth, geometry.UiHeight, true);
             // B8, the UI render cache: the UI target keeps its contents between frames and a second UI-sized target holds the
             // UI without the cursor
-            EnsureSize(graphicsDevice, ref _uiCacheRenderTarget, geometry.UiWidth, geometry.UiHeight, RenderTargetUsage.PreserveContents);
+            EnsureSize(device, ref _uiCacheRenderTarget, geometry.UiWidth, geometry.UiHeight, true);
 
             if (ui != _uiRenderTarget || uiCache != _uiCacheRenderTarget)
             {
@@ -87,9 +88,8 @@ namespace ClassicUO.Renderer
             if (!_candidateOnly)
             {
                 var world = _worldRenderTarget;
-                EnsureSize(graphicsDevice, ref _lightRenderTarget, geometry.WorldWidth, geometry.WorldHeight);
-                EnsureSize(graphicsDevice, ref _worldRenderTarget, geometry.WorldWidth, geometry.WorldHeight,
-                    PreserveWorldContents ? RenderTargetUsage.PreserveContents : (RenderTargetUsage?)null);
+                EnsureSize(device, ref _lightRenderTarget, geometry.WorldWidth, geometry.WorldHeight, false);
+                EnsureSize(device, ref _worldRenderTarget, geometry.WorldWidth, geometry.WorldHeight, PreserveWorldContents);
                 if (world != _worldRenderTarget) { HasCompleteWorld = false; WorldTargetsVersion++; }
             }
             if (_candidateWorld != null && (_candidateWorld.Width != geometry.WorldWidth || _candidateWorld.Height != geometry.WorldHeight))
@@ -103,43 +103,24 @@ namespace ClassicUO.Renderer
             }
 
             // point sampling keeps an integer scale sharp; a fractional one is filtered
-            _defaultSamplerState = geometry.IntegerScale ? SamplerState.PointClamp : SamplerState.LinearClamp;
+            _defaultSamplerState = geometry.IntegerScale ? GfxSampler.PointClamp : GfxSampler.LinearClamp;
         }
 
-        private static void EnsureSize(GraphicsDevice graphicsDevice, ref RenderTarget2D renderTarget, int width, int height, RenderTargetUsage? usage = null)
+        private static void EnsureSize(GfxDevice device, ref GfxTarget target, int width, int height, bool preserve)
         {
             if (width <= 0 || height <= 0)
                 return;
 
-            PresentationParameters pp = graphicsDevice.PresentationParameters;
-            RenderTargetUsage targetUsage = usage ?? pp.RenderTargetUsage;
-
-            if (renderTarget == null || renderTarget.IsDisposed || renderTarget.Width != width || renderTarget.Height != height
-                || renderTarget.RenderTargetUsage != targetUsage)
+            if (target == null || target.IsDisposed || target.Width != width || target.Height != height || target.Preserves != preserve)
             {
-                renderTarget?.Dispose();
-
-                DepthFormat depth = pp.DepthStencilFormat;
-                int samples = pp.MultiSampleCount;
-#if CUO_DEVTOOLS
-                Diagnostics.NativeAttachmentFault.Parameters(ref depth, ref samples);
-#endif
-
-                renderTarget = new RenderTarget2D(
-                    graphicsDevice,
-                    width,
-                    height,
-                    false,
-                    pp.BackBufferFormat,
-                    depth,
-                    samples,
-                    targetUsage
-                    );
+                target?.Dispose();
+                target = device.CreateTarget(width, height, GfxFormat.BackBuffer, GfxDepthBuffer.DepthStencil, preserve)
+                    ?? throw new OutOfMemoryException(device.TargetError);
             }
         }
 
         /// <summary>Temporary candidate pair; failure leaves displayed pixels untouched. The host bounds allocation retries.</summary>
-        public bool TryBeginWorldCandidate(GraphicsDevice device)
+        public bool TryBeginWorldCandidate(GfxDevice device)
         {
             if (_candidateBound) throw new InvalidOperationException("world candidate already bound");
 #if CUO_DEVTOOLS
@@ -151,15 +132,15 @@ namespace ClassicUO.Renderer
             }
 #endif
 #if CUO_DEVTOOLS
-            using var nativeFault = Diagnostics.NativeAttachmentFault.BeginAttempt();
+            using var nativeFault = NativeAttachmentFault.BeginAttempt();
 #endif
             try
             {
-                using var allocation = FnaResourceAllocation.Begin();
-                EnsureSize(device, ref _candidateWorld, _geometry.WorldWidth, _geometry.WorldHeight, RenderTargetUsage.PreserveContents);
-                EnsureSize(device, ref _candidateLight, _geometry.WorldWidth, _geometry.WorldHeight);
-                if (FnaResourceAllocation.Error != null || !GpuInterop.RenderTargetAllocationValid(_candidateWorld) || !GpuInterop.RenderTargetAllocationValid(_candidateLight))
-                    throw new OutOfMemoryException(FnaResourceAllocation.Error ?? "Incomplete world/light native allocation");
+                EnsureSize(device, ref _candidateWorld, _geometry.WorldWidth, _geometry.WorldHeight, true);
+                EnsureSize(device, ref _candidateLight, _geometry.WorldWidth, _geometry.WorldHeight, false);
+                // the GPU renderer draws into them through their SDL_GPU textures, which FNA3D's other drivers do not have
+                if (FnaHost.SdlGpuTexture(_candidateWorld) == IntPtr.Zero || FnaHost.SdlGpuTexture(_candidateLight) == IntPtr.Zero)
+                    throw new OutOfMemoryException("Incomplete world/light native allocation");
             }
             catch (Exception ex)
             {
@@ -232,11 +213,24 @@ namespace ClassicUO.Renderer
             WorldCandidateBytes = 0;
         }
 
-        private static long TargetBytes(RenderTarget2D target)
+        /// <summary>All targets and the background. None of them may be the current target. Can be called twice.</summary>
+        public void Dispose()
         {
-            int samples = Math.Max(1, target.MultiSampleCount);
-            int depth = target.DepthStencilFormat == DepthFormat.None ? 0 : 4; // conservative for promoted depth formats
-            int color = Texture.GetFormatSizeEXT(target.Format);
+            CancelWorldCandidate();
+            _uiRenderTarget?.Dispose(); _uiCacheRenderTarget?.Dispose();
+            _worldRenderTarget?.Dispose(); _lightRenderTarget?.Dispose();
+            _borderRenderTarget?.Dispose();
+            _background?.Dispose();
+            _uiRenderTarget = _uiCacheRenderTarget = _worldRenderTarget = _lightRenderTarget = _borderRenderTarget = null;
+            _background = null;
+            HasCompleteWorld = false;
+        }
+
+        private static long TargetBytes(GfxTarget target)
+        {
+            int samples = Math.Max(1, target.SampleCount);
+            int depth = target.DepthBuffer == GfxDepthBuffer.None ? 0 : 4; // conservative for promoted depth formats
+            int color = target.Format is GfxFormat.Bgr565 or GfxFormat.Bgra5551 ? 2 : 4;
             return checked((long)target.Width * target.Height * (color * (samples > 1 ? samples + 1 : 1) + depth * samples));
         }
 
@@ -246,7 +240,7 @@ namespace ClassicUO.Renderer
             _candidateOnly = WorldLoading = false;
         }
 
-        public void InitializeBackground(Texture2D background)
+        public void InitializeBackground(GfxTexture background)
         {
             _background = background ?? throw new ArgumentNullException(nameof(background));
         }
@@ -256,24 +250,23 @@ namespace ClassicUO.Renderer
         // holds black, the pattern and, outside the world viewport, the UI target over them: those pixels change only with
         // the UI target or the geometry, so they are baked on such a change (BorderBakeState) and copied opaque each frame.
         // Then the world, lights and fade go into the viewport, and the UI target is blended only inside the viewport (a
-        // scissor, so each pixel gets the same blend as the full composite). FNA still clears the back buffer when it is bound
-        // (its RenderTargetUsage is DiscardContents). Costs one back-buffer-sized target (8 MB at 1080p, 33 MB at 4K).
+        // scissor, so each pixel gets the same blend as the full composite). Costs one back-buffer-sized target (8 MB at 1080p, 33 MB at 4K).
 
         /// <summary>ui_border_bake: where the border texture is stale. The caller reports UI target changes here.</summary>
         public UiBorderBake BorderBakeState { get; } = new();
 
         /// <summary>ui_border_bake: the baked border (back-buffer sized; null until the first baked composite).</summary>
-        public RenderTarget2D BorderRenderTarget => _borderRenderTarget;
+        public GfxTarget BorderRenderTarget => _borderRenderTarget;
 
-        private RenderTarget2D _borderRenderTarget;
+        private GfxTarget _borderRenderTarget;
 
         private static readonly Vector3 BackgroundHue = new Vector3(0, 0, 0.1f);
 
-        /// <summary>The composite into the back buffer, which must be bound.</summary>
+        /// <summary>The composite: a pass on the back buffer, after one on the border if that has to be baked.</summary>
         public void Draw(UltimaBatcher2D batcher)
         {
             // the full composite when there is nothing to bake into (a zero-sized back buffer, no UI target)
-            if (EnsureBorder(batcher, null))
+            if (EnsureBorder(batcher))
             {
                 DrawBaked(batcher);
             }
@@ -285,8 +278,8 @@ namespace ClassicUO.Renderer
 
         private void DrawFull(UltimaBatcher2D batcher)
         {
+            batcher.Gfx.BeginPass(null, GfxLoad.Clear, GfxLoad.Discard, new GfxClear(new Vector4(0, 0, 0, 1)));
             batcher.Begin();
-            batcher.GraphicsDevice.Clear(ClearOptions.Target, Color.Black, 0f, 0);
 
             Rectangle rect = _geometry.BackBufferBounds;
             batcher.DrawTiled(
@@ -310,7 +303,7 @@ namespace ClassicUO.Renderer
             );
 
             // Reset sampler to default
-            batcher.SetSampler(null);
+            batcher.SetSampler(GfxSampler.PointClamp);
             batcher.End();
         }
 
@@ -318,11 +311,13 @@ namespace ClassicUO.Renderer
         {
             Rectangle rect = _geometry.BackBufferBounds;
 
+            // the border texture covers every pixel, opaque
+            batcher.Gfx.BeginPass(null, GfxLoad.Discard, GfxLoad.Discard, default);
             batcher.Begin();
-            batcher.SetBlendState(BlendState.Opaque);
-            batcher.SetSampler(SamplerState.PointClamp);
+            batcher.SetBlendState(GfxBlend.Opaque);
+            batcher.SetSampler(GfxSampler.PointClamp);
             batcher.Draw(_borderRenderTarget, new Rectangle(0, 0, _borderRenderTarget.Width, _borderRenderTarget.Height), Vector3.UnitZ, 0f);
-            batcher.SetBlendState(null);
+            batcher.SetBlendState(GfxBlend.AlphaBlend);
             batcher.SetSampler(_defaultSamplerState);
 
             DrawWorldLayers(batcher);
@@ -335,7 +330,7 @@ namespace ClassicUO.Renderer
                 batcher.ClipEnd();
             }
 
-            batcher.SetSampler(null);
+            batcher.SetSampler(GfxSampler.PointClamp);
             batcher.End();
         }
 
@@ -357,7 +352,7 @@ namespace ClassicUO.Renderer
             );
 
             // draw lights
-            batcher.SetBlendState(_lightsBlendState?.Invoke());
+            batcher.SetBlendState(_lightsBlendState?.Invoke() ?? GfxBlend.AlphaBlend);
 
             batcher.Draw(
                 LightRenderTarget,
@@ -366,7 +361,7 @@ namespace ClassicUO.Renderer
                 0f
             );
 
-            batcher.SetBlendState(null);
+            batcher.SetBlendState(GfxBlend.AlphaBlend);
 
             if (WorldFade < 1f)
             {
@@ -379,19 +374,18 @@ namespace ClassicUO.Renderer
             }
         }
 
-        // ui_border_bake: brings the border texture up to date and binds target again. False when there is nothing to bake
+        // ui_border_bake: brings the border texture up to date. False when there is nothing to bake
         // into (a zero-sized back buffer, no UI target): the full composite is drawn instead.
-        private bool EnsureBorder(UltimaBatcher2D batcher, RenderTarget2D target)
+        private bool EnsureBorder(UltimaBatcher2D batcher)
         {
-            RenderTarget2D ui = _uiRenderTarget;
-            GraphicsDevice device = batcher.GraphicsDevice;
+            GfxTarget ui = _uiRenderTarget;
 
             if (ui == null || ui.IsDisposed || _background == null || _geometry.BackBufferWidth <= 0 || _geometry.BackBufferHeight <= 0)
             {
                 return false;
             }
 
-            EnsureSize(device, ref _borderRenderTarget, _geometry.BackBufferWidth, _geometry.BackBufferHeight, RenderTargetUsage.PreserveContents);
+            EnsureSize(batcher.Gfx, ref _borderRenderTarget, _geometry.BackBufferWidth, _geometry.BackBufferHeight, true);
 
             if (_borderRenderTarget == null || _borderRenderTarget.IsDisposed)
             {
@@ -402,9 +396,9 @@ namespace ClassicUO.Renderer
 
             if (kind != BorderBakeKind.None)
             {
-                device.SetRenderTarget(_borderRenderTarget);
+                // what is outside of the region stays
+                batcher.Gfx.BeginPass(_borderRenderTarget, GfxLoad.Keep, GfxLoad.Discard, default);
                 Bake(batcher, region);
-                device.SetRenderTarget(target);
             }
 
             return true;
@@ -420,9 +414,9 @@ namespace ClassicUO.Renderer
 
             if (batcher.ClipBegin(region.X, region.Y, region.Width, region.Height))
             {
-                batcher.SetBlendState(BlendState.Opaque);
+                batcher.SetBlendState(GfxBlend.Opaque);
                 batcher.Draw(SolidColorTextureCache.GetTexture(Color.Black), region, Vector3.UnitZ, 0f);
-                batcher.SetBlendState(null);
+                batcher.SetBlendState(GfxBlend.AlphaBlend);
                 DrawBackgroundTiles(batcher, rect, region);
                 batcher.ClipEnd();
             }
@@ -443,7 +437,7 @@ namespace ClassicUO.Renderer
                 }
             }
 
-            batcher.SetSampler(null);
+            batcher.SetSampler(GfxSampler.PointClamp);
             batcher.End();
         }
 

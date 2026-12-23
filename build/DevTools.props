@@ -29,4 +29,19 @@
     <!-- the dev variant's obj/ and bin/ are not sources of this one -->
     <DefaultItemExcludes>$(DefaultItemExcludes);obj\**;bin\**</DefaultItemExcludes>
   </PropertyGroup>
+
+  <!-- Tests of the record store only: every structural change moves its arrays and spoils the old ones
+       (ClassicUO.Ecs/RecordStore.Stress.cs). Folders of its own ("stress"). -->
+  <PropertyGroup Condition="'$(CuoRecordStress)' == 'true'">
+    <DefineConstants>$(DefineConstants);CUO_RECORD_STRESS</DefineConstants>
+    <BaseIntermediateOutputPath>obj\stress$(CuoVariantSuffix)\</BaseIntermediateOutputPath>
+    <BaseOutputPath>bin\stress$(CuoVariantSuffix)\</BaseOutputPath>
+    <CuoVariantSuffix>$(CuoVariantSuffix)-stress</CuoVariantSuffix>
+    <DefaultItemExcludes>$(DefaultItemExcludes);obj\**;bin\**</DefaultItemExcludes>
+  </PropertyGroup>
+
+  <!-- Another value would give the normal build, whose passing tests look like a clean stress run. -->
+  <Target Name="CheckCuoRecordStress" BeforeTargets="PrepareForBuild" Condition="'$(CuoRecordStress)' != '' And '$(CuoRecordStress)' != 'true' And '$(CuoRecordStress)' != 'false'">
+    <Error Text="CuoRecordStress is '$(CuoRecordStress)': use true or false." />
+  </Target>
 </Project>

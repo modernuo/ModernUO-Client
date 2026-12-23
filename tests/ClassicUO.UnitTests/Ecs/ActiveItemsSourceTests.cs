@@ -6,9 +6,7 @@ using ClassicUO.Ecs;
 using ClassicUO.Game;
 using ClassicUO.Game.GameObjects;
 using FluentAssertions;
-using Friflo.Engine.ECS;
 using Xunit;
-using EcsEntity = Friflo.Engine.ECS.Entity;
 
 namespace ClassicUO.UnitTests.Ecs
 {
@@ -71,9 +69,9 @@ namespace ClassicUO.UnitTests.Ecs
 
         private static List<uint> Active(World w) => w.ActiveItems.Select(i => i.Serial).ToList();
 
-        private static int Tagged(World w) => w.Ecs.Mirror.Store.Query().AllTags(Tags.Get<ItemActive>()).Count;
+        private static int Tagged(World w) => new RecordQueries(w.Ecs.Mirror.Store).ItemActiveCount;
 
-        private static int Entries(World w) => w.Ecs.Mirror.Store.Query<ActiveItemEntry>().Count;
+        private static int Entries(World w) => new RecordQueries(w.Ecs.Mirror.Store).ActiveEntryCount;
 
         private static void Same(Scene[] scenes, string because)
         {
@@ -438,9 +436,8 @@ namespace ClassicUO.UnitTests.Ecs
             Tagged(s.World).Should().Be(0);
         }
 
-        // Codex audit P2: an entry must not keep its item reachable once it is gone. Friflo's DeleteEntity moves the last
-        // entity's components into the freed slot and leaves the vacated tail uncleared, so an object reference in
-        // ActiveItemEntry stayed in the component array: here c is moved into a's slot when a leaves, then leaves itself, and
+        // Codex audit P2: an entry must not keep its item reachable once it is gone, neither through the
+        // component array nor through the item table: here c is moved into a's place when a leaves, then leaves itself, and
         // World.Clear deletes the rest. Every destroyed item must be collectable, with the checker on and off.
         [Theory]
         [InlineData(false)]
@@ -584,7 +581,7 @@ namespace ClassicUO.UnitTests.Ecs
             s.World.QueueItemUpdate(a);
             Item b = AddItem(s, 0x4000_0002, CORPSE);
             s.World.IsItemListed(a).Should().BeTrue();
-            s.World.ActiveItemEntryOf(a).DeleteEntity();
+            Records.Delete(s.World.ActiveItemEntryOf(a));
             s.World.RemoveItem(b.Serial);
 
             s.World.Update();
@@ -637,8 +634,8 @@ namespace ClassicUO.UnitTests.Ecs
             Scene s = Build(check: false);
             Item a = AddItem(s, 0x4000_0001, CORPSE);
             Item b = AddItem(s, 0x4000_0002, CORPSE);
-            s.World.ActiveItemEntryOf(a).GetComponent<ActiveItemEntry>().Slot = 1;
-            s.World.ActiveItemEntryOf(b).GetComponent<ActiveItemEntry>().Slot = 0;
+            Records.GetCold<ActiveItemEntry>(s.World.ActiveItemEntryOf(a)).Slot = 1;
+            Records.GetCold<ActiveItemEntry>(s.World.ActiveItemEntryOf(b)).Slot = 0;
 
             s.World.Update();
 
@@ -655,7 +652,7 @@ namespace ClassicUO.UnitTests.Ecs
             Scene s = Build(check);
             AddItem(s, 0x4000_0001, CORPSE);
             Item b = AddItem(s, 0x4000_0002, CORPSE);
-            s.World.ActiveItemEntryOf(b).GetComponent<ActiveItemEntry>().Slot = 0;
+            Records.GetCold<ActiveItemEntry>(s.World.ActiveItemEntryOf(b)).Slot = 0;
             s.World.Update();
             s.Mismatches.Should().Contain(m => m.Contains("slots broken"));
             s.Visits.Should().BeEquivalentTo(new uint[] { 0x4000_0001, 0x4000_0002 });

@@ -1,10 +1,11 @@
 using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
+using ClassicUO.Graphics;
 using ClassicUO.Renderer;
 using FluentAssertions;
+using ClassicUO.UnitTests.Graphics;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 using Xunit;
 
 namespace ClassicUO.UnitTests.Renderer
@@ -17,17 +18,16 @@ namespace ClassicUO.UnitTests.Renderer
     [Collection(nameof(MeshVisibilityCollection))]
     public sealed class MeshLayerPoolTests
     {
-        private static readonly Texture2D[] s_textures = MakeTextures(12);
+        private static readonly GfxTexture[] s_textures = MakeTextures(12);
 
-        private static Texture2D[] MakeTextures(int n)
+        private static GfxTexture[] MakeTextures(int n)
         {
-            var t = new Texture2D[n];
+            var t = new GfxTexture[n];
 
             for (int i = 0; i < n; i++)
             {
                 // identity only: never drawn, never disposed
-                t[i] = (Texture2D)RuntimeHelpers.GetUninitializedObject(typeof(Texture2D));
-                GC.SuppressFinalize(t[i]);
+                t[i] = TestTexture.New();
             }
 
             return t;
@@ -51,7 +51,7 @@ namespace ClassicUO.UnitTests.Renderer
 
             for (int i = 0; i < count; i++)
             {
-                Texture2D tex = s_textures[i * s_textures.Length / Math.Max(1, count)];
+                GfxTexture tex = s_textures[i * s_textures.Length / Math.Max(1, count)];
                 layer.Vertices[i].Position0 = new Vector3(i + seed, i * 2, i * 3);
                 layer.Vertices[i].Hue0 = layer.Vertices[i].Hue1 = layer.Vertices[i].Hue2 = layer.Vertices[i].Hue3 = new Vector3(i % 7, 0, 1);
                 layer.Textures[i] = tex;

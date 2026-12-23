@@ -1,9 +1,9 @@
 using System;
+using ClassicUO.Graphics;
 using ClassicUO.Renderer;
 using ClassicUO.Game.GameObjects;
 using ClassicUO.Game.Managers;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 using Uo.Pack;
 using Uo.Render;
 
@@ -95,7 +95,7 @@ internal sealed class ArtRetrySurvey : IReadOnlySpriteCapture
         if (sprite.W != 0 && sprite.H != 0) Demand.Touch(page);
     }
 
-    void Record(Texture2D texture, Rectangle source, bool requiredMapping)
+    void Record(GfxTexture texture, Rectangle source, bool requiredMapping)
     {
         if (PackSpriteMap.TryFind(texture, source, out uint reference, out _)) Record(reference);
         else if (requiredMapping || PackSpriteMap.Contains(texture)) Complete = false;
@@ -116,10 +116,10 @@ internal sealed class ArtRetrySurvey : IReadOnlySpriteCapture
         }
     }
 
-    public bool Draw(Texture2D texture, Vector2 position, Rectangle source, Vector3 hue, bool flip, bool scaled, float depth, SpriteCaptureMode mode)
+    public bool Draw(GfxTexture texture, Vector2 position, Rectangle source, Vector3 hue, bool flip, bool scaled, float depth, SpriteCaptureMode mode)
     { Record(texture, source, false); return false; }
-    public bool DrawRotated(Texture2D texture, Vector2 position, Rectangle source, Vector3 hue, float rotation, float depth)
+    public bool DrawRotated(GfxTexture texture, Vector2 position, Rectangle source, Vector3 hue, float rotation, float depth)
     { Record(texture, source, false); return false; }
-    public bool DrawSitted(Texture2D texture, Vector2 position, Rectangle source, Vector3 mod, Vector3 hue, bool flip, float depth)
+    public bool DrawSitted(GfxTexture texture, Vector2 position, Rectangle source, Vector3 mod, Vector3 hue, bool flip, float depth)
     { Record(texture, source, false); return false; }
 }

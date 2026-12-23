@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
+using ClassicUO.Graphics;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
@@ -27,7 +27,7 @@ namespace ClassicUO.Renderer
     public sealed class RecordedPass
     {
         internal UltimaBatcher2D.PositionNormalTextureColor4[] Vertices = new UltimaBatcher2D.PositionNormalTextureColor4[UltimaBatcher2D.MAX_SPRITES];
-        internal Texture2D[] Textures = new Texture2D[UltimaBatcher2D.MAX_SPRITES];
+        internal GfxTexture[] Textures = new GfxTexture[UltimaBatcher2D.MAX_SPRITES];
         internal List<RecordedSegment> Segments = new();
         internal int SpriteCount;
         internal bool Valid;
@@ -137,29 +137,28 @@ namespace ClassicUO.Renderer
         }
     }
 
-    /// <summary>One flush of a recorded pass: its sprite range and every batcher and device state its draws depend on.</summary>
+    /// <summary>One flush of a recorded pass: its sprite range and every state its draws depend on.</summary>
     public struct RecordedSegment
     {
         public int Start, Count;
-        public BlendState Blend;
-        public DepthStencilState Stencil;
-        public SamplerState Sampler;
+        public GfxBlend Blend;
+        public GfxDepth Stencil;
+        public int StencilRef;
+        public GfxSampler Sampler;
         public bool ScissorEnabled;
+        /// <summary>Empty when the scissor test is off.</summary>
         public Rectangle Scissor;
         public Matrix Transform;
-        /// <summary>The device viewport at the flush (origin, size and depth range): applied again before the replayed draw.</summary>
-        public Viewport Viewport;
+        /// <summary>The device viewport at the flush: applied again before the replayed draw.</summary>
+        public Rectangle Viewport;
         public float Brightlight, CircleRadius;
         /// <summary>A Begin() ran since the previous flush: the original applied the effect again there.</summary>
         public bool AfterBegin;
 
         public readonly bool SameAs(in RecordedSegment o) =>
-            Start == o.Start && Count == o.Count && Blend == o.Blend && Stencil == o.Stencil && Sampler == o.Sampler &&
-            ScissorEnabled == o.ScissorEnabled && Scissor == o.Scissor && Transform == o.Transform && SameViewport(Viewport, o.Viewport) &&
+            Start == o.Start && Count == o.Count && Blend == o.Blend && Stencil == o.Stencil && StencilRef == o.StencilRef && Sampler == o.Sampler &&
+            ScissorEnabled == o.ScissorEnabled && Scissor == o.Scissor && Transform == o.Transform && Viewport == o.Viewport &&
             Brightlight.Equals(o.Brightlight) && CircleRadius.Equals(o.CircleRadius) && AfterBegin == o.AfterBegin;
-
-        public static bool SameViewport(in Viewport a, in Viewport b) =>
-            a.X == b.X && a.Y == b.Y && a.Width == b.Width && a.Height == b.Height && a.MinDepth.Equals(b.MinDepth) && a.MaxDepth.Equals(b.MaxDepth);
     }
 
     public sealed unsafe partial class UltimaBatcher2D
@@ -169,7 +168,7 @@ namespace ClassicUO.Renderer
         // While recording, Flush() doesn't draw: it closes a segment (the queued sprites plus the states the draw would use)
         // and keeps the sprites. StopRecording() compares everything with the pass's previous submission. Same: the target
         // (which keeps its contents) already holds exactly these pixels, so nothing is drawn. Changed: the caller clears the
-        // target and SubmitRecording() replays the segments in order with their states, the same FNA calls Flush() makes.
+        // target and SubmitRecording() replays the segments in order with their states, the same calls Flush() makes.
         //
         // What a segment can't see, the caller checks: the target's identity and size, the textures bound outside the batcher
         // (hue samplers) and texture contents changed in place (TextureUploads.Epoch).
@@ -181,10 +180,20 @@ namespace ClassicUO.Renderer
         private Color _recClearColor;
         private bool _deferWorld, _deferredUnsupported;
 
+        // the viewport of the pass that a deferred recording will be replayed in
+        private Rectangle _deferViewport;
+
+        /// <summary>What the draws are projected for: the device's viewport, or in a deferred recording that of the pass to
+        /// come.</summary>
+        public Rectangle Viewport => _deferWorld ? _deferViewport : Gfx.Viewport;
+
         /// <summary>Records world overlays before admission. Unsupported direct draws reject the recording without touching a target.</summary>
-        public void BeginDeferredWorld(RecordedPass pass)
+        /// <param name="viewport">That of the pass in which it will be submitted. No pass need have begun yet;
+        /// but a clip in the recording is also cut to the target that is current while it is made.</param>
+        public void BeginDeferredWorld(RecordedPass pass, in Rectangle viewport)
         {
             BeginRecording(pass, Color.Black);
+            _deferViewport = viewport;
             _deferWorld = true;
             _deferredUnsupported = false;
         }
@@ -277,7 +286,7 @@ namespace ClassicUO.Renderer
         {
             int n = _numSprites;
 
-            return pass.Valid && pass.SpriteCount == n && RecordedPass.RecordingsEqual<Texture2D>(
+            return pass.Valid && pass.SpriteCount == n && RecordedPass.RecordingsEqual<GfxTexture>(
                 _recSegments, pass.Segments,
                 _vertexInfo.AsSpan(0, n), pass.Vertices.AsSpan(0, n),
                 _textureInfo.AsSpan(0, n), pass.Textures.AsSpan(0, n)
@@ -300,11 +309,12 @@ namespace ClassicUO.Renderer
                 Count = count,
                 Blend = _blendState,
                 Stencil = _stencil,
+                StencilRef = _stencilRef,
                 Sampler = _sampler,
-                ScissorEnabled = _rasterizerState.ScissorTestEnable,
-                Scissor = GraphicsDevice.ScissorRectangle,
+                ScissorEnabled = _clipOn,
+                Scissor = _clipOn ? _clipRect : default,
                 Transform = _transformMatrix,
-                Viewport = GraphicsDevice.Viewport,
+                Viewport = Viewport,
                 Brightlight = _brightlight,
                 CircleRadius = _circleRadius,
                 AfterBegin = _recBegun
@@ -314,84 +324,78 @@ namespace ClassicUO.Renderer
             _recSegmentStart = _numSprites;
         }
 
-        private void Replay(List<RecordedSegment> segments, PositionNormalTextureColor4[] vertices, Texture2D[] textures, int fromSegment)
+        private void Replay(List<RecordedSegment> segments, PositionNormalTextureColor4[] vertices, GfxTexture[] textures, int fromSegment)
         {
             if (fromSegment >= segments.Count)
             {
                 return;
             }
 
-            BlendState blend = _blendState;
-            DepthStencilState stencil = _stencil;
-            SamplerState sampler = _sampler;
-            Matrix transform = _transformMatrix;
-            bool scissorEnabled = _rasterizerState.ScissorTestEnable;
-            Rectangle scissor = GraphicsDevice.ScissorRectangle;
-            Viewport viewport = GraphicsDevice.Viewport;
-            float brightlight = _brightlight, radius = _circleRadius;
+            ReplayStates before = SaveStates();
+            _clipDirty = true; // the pass this is drawn into has dropped it
 
             for (int i = fromSegment; i < segments.Count; i++)
             {
                 RecordedSegment seg = segments[i];
-
-                _blendState = seg.Blend;
-                _stencil = seg.Stencil;
-                _sampler = seg.Sampler;
-                _transformMatrix = seg.Transform;
-                _rasterizerState.ScissorTestEnable = seg.ScissorEnabled;
-
-                if (!RecordedSegment.SameViewport(GraphicsDevice.Viewport, seg.Viewport))
-                {
-                    GraphicsDevice.Viewport = seg.Viewport;
-                }
-
-                if (GraphicsDevice.ScissorRectangle != seg.Scissor)
-                {
-                    GraphicsDevice.ScissorRectangle = seg.Scissor;
-                }
-
-                if (!float.IsNaN(seg.Brightlight))
-                {
-                    SetBrightlight(seg.Brightlight);
-                }
-
-                if (!float.IsNaN(seg.CircleRadius))
-                {
-                    SetCircleOfTransparencyRadius(seg.CircleRadius);
-                }
-
-                if (seg.AfterBegin)
-                {
-                    _effectDirty = true;
-                }
-
+                SetStates(seg);
                 DrawRange(vertices, textures, seg.Start, seg.Count);
             }
 
-            _blendState = blend;
-            _stencil = stencil;
-            _sampler = sampler;
-            _transformMatrix = transform;
-            _rasterizerState.ScissorTestEnable = scissorEnabled;
+            RestoreStates(before);
+        }
 
-            if (!RecordedSegment.SameViewport(GraphicsDevice.Viewport, viewport))
+        // the states a replay changes and puts back
+        private struct ReplayStates
+        {
+            public RecordedSegment Segment;
+            public Rectangle ClipRect;
+        }
+
+        private ReplayStates SaveStates() => new()
+        {
+            Segment = new RecordedSegment
             {
-                GraphicsDevice.Viewport = viewport;
+                Blend = _blendState,
+                Stencil = _stencil,
+                StencilRef = _stencilRef,
+                Sampler = _sampler,
+                Transform = _transformMatrix,
+                ScissorEnabled = _clipOn,
+                Viewport = Viewport,
+                Brightlight = _brightlight,
+                CircleRadius = _circleRadius
+            },
+            ClipRect = _clipRect
+        };
+
+        private void RestoreStates(in ReplayStates states)
+        {
+            SetStates(states.Segment);
+            SetClip(states.Segment.ScissorEnabled, states.ClipRect);
+        }
+
+        private void SetStates(in RecordedSegment seg)
+        {
+            _blendState = seg.Blend;
+            _stencil = seg.Stencil;
+            _stencilRef = seg.StencilRef;
+            _sampler = seg.Sampler;
+            _transformMatrix = seg.Transform;
+            SetViewport(seg.Viewport);
+
+            if (_clipOn != seg.ScissorEnabled || _clipRect != seg.Scissor)
+            {
+                SetClip(seg.ScissorEnabled, seg.Scissor);
             }
 
-            if (GraphicsDevice.ScissorRectangle != scissor)
+            if (!float.IsNaN(seg.Brightlight))
             {
-                GraphicsDevice.ScissorRectangle = scissor;
+                SetBrightlight(seg.Brightlight);
             }
 
-            if (!float.IsNaN(brightlight))
+            if (!float.IsNaN(seg.CircleRadius))
             {
-                SetBrightlight(brightlight);
-            }
-
-            if (!float.IsNaN(radius))
-            {
-                SetCircleOfTransparencyRadius(radius);
+                SetCircleOfTransparencyRadius(seg.CircleRadius);
             }
         }
 
@@ -413,22 +417,9 @@ namespace ClassicUO.Renderer
             _recAborted = true;
             pass.Valid = false;
 
-            // the replay binds the batcher's own buffers: a direct draw that already bound its mesh buffers gets them back
-            IndexBuffer indices = GraphicsDevice.Indices;
-            VertexBufferBinding[] vertexBuffers = GraphicsDevice.GetVertexBuffers();
-
-            GraphicsDevice.Clear(_recClearColor);
+            // all parts, as FNA's Clear(Color)
+            Gfx.Clear(GfxClearParts.Colour | GfxClearParts.Depth | GfxClearParts.Stencil, new GfxClear(_recClearColor.ToVector4()));
             Replay(_recSegments, _vertexInfo, _textureInfo, 0);
-
-            if (_recSegments.Count > 0)
-            {
-                if (vertexBuffers.Length > 0)
-                {
-                    DevStreams(vertexBuffers);
-                }
-
-                GraphicsDevice.Indices = indices;
-            }
 
             int open = _numSprites - _recSegmentStart;
 

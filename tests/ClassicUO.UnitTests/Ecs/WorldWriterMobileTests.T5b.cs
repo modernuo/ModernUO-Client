@@ -9,7 +9,6 @@ using ClassicUO.Utility;
 using FluentAssertions;
 using Uo.Pack;
 using Xunit;
-using EcsEntity = Friflo.Engine.ECS.Entity;
 using Flags = ClassicUO.Game.Data.Flags;
 
 namespace ClassicUO.UnitTests.Ecs
@@ -101,10 +100,10 @@ namespace ClassicUO.UnitTests.Ecs
         // them for these starts), Mobile.Update, then the clock push
         internal static void OldLoopStep(World world, Mobile m, FakeAdvanceSource src)
         {
-            if (!m.IsDestroyed && world.Ecs.Mirror.TryGetEntity(m.Serial, out EcsEntity e) && MobileAnimationSystem.TakeDirty(e))
+            if (!m.IsDestroyed && world.Ecs.Mirror.TryGetEntity(m.Serial, out Record e) && MobileAnimationSystem.TakeDirty(e))
             {
                 AnimationState s = default;
-                s.Flags = e.GetComponent<MobileInputs>().Flags;
+                s.Flags = Records.GetCold<MobileInputs>(e).Flags;
                 world.Ecs.Animation.Rebuild(e, in s, null, T5bTiles, T5bConv, false);
             }
 
@@ -124,10 +123,10 @@ namespace ClassicUO.UnitTests.Ecs
             }
 
             // the equipment slots without Client.Game (TryRun rebuilds a dirty one with the client's tiledata)
-            if (world.Ecs.Mirror.TryGetEntity(m.Serial, out EcsEntity e) && MobileAnimationSystem.TakeDirty(e))
+            if (world.Ecs.Mirror.TryGetEntity(m.Serial, out Record e) && MobileAnimationSystem.TakeDirty(e))
             {
                 AnimationState s = default;
-                s.Flags = e.GetComponent<MobileInputs>().Flags;
+                s.Flags = Records.GetCold<MobileInputs>(e).Flags;
                 world.Ecs.Animation.Rebuild(e, in s, null, T5bTiles, T5bConv, false);
             }
 
@@ -255,8 +254,8 @@ namespace ClassicUO.UnitTests.Ecs
 
                     if (!b.IsDestroyed)
                     {
-                        newWorld.Ecs.Mirror.TryGetEntity(b.Serial, out EcsEntity e).Should().BeTrue();
-                        MobileAnimationAdvanceSystem.Same(e.GetComponent<AnimationTimer>(), b.Timer).Should().BeTrue("the push copies the Mobile into the component");
+                        newWorld.Ecs.Mirror.TryGetEntity(b.Serial, out Record e).Should().BeTrue();
+                        MobileAnimationAdvanceSystem.Same(Records.GetCold<AnimationTimer>(e), b.Timer).Should().BeTrue("the push copies the Mobile into the component");
                     }
                 }
             }
@@ -325,10 +324,10 @@ namespace ClassicUO.UnitTests.Ecs
         // direction ProcessSteps returned, then the loop's clock push
         internal static void OldLoopStepStepping(World world, Mobile m, FakeAdvanceSource src)
         {
-            if (!m.IsDestroyed && world.Ecs.Mirror.TryGetEntity(m.Serial, out EcsEntity e) && MobileAnimationSystem.TakeDirty(e))
+            if (!m.IsDestroyed && world.Ecs.Mirror.TryGetEntity(m.Serial, out Record e) && MobileAnimationSystem.TakeDirty(e))
             {
                 AnimationState s = default;
-                s.Flags = e.GetComponent<MobileInputs>().Flags;
+                s.Flags = Records.GetCold<MobileInputs>(e).Flags;
                 world.Ecs.Animation.Rebuild(e, in s, null, T5bTiles, T5bConv, false);
             }
 
@@ -432,18 +431,18 @@ namespace ClassicUO.UnitTests.Ecs
             World world = BuildT5b(T5bStart.Standing, out _);
             Mobile m = world.Mobiles.Get(MOB);
             FakeAdvanceSource src = T5bDataOf(T5bData.People);
-            world.Ecs.Mirror.TryGetEntity(MOB, out EcsEntity e).Should().BeTrue();
+            world.Ecs.Mirror.TryGetEntity(MOB, out Record e).Should().BeTrue();
             // T9 S8c: the timer is the record's only copy (every mobile record has it), so with it removed nothing is left to
             // compare; the decline itself is what is checked (and the other components stay as they were)
-            AnimationTimer saved = e.GetComponent<AnimationTimer>();
-            e.RemoveComponent<AnimationTimer>();
-            Steps steps = e.GetComponent<Steps>();
+            AnimationTimer saved = Records.GetCold<AnimationTimer>(e);
+            Records.Remove<AnimationTimer>(e);
+            Steps steps = Records.GetCold<Steps>(e);
             long declined = MobileAnimationAdvanceSystem.Declined;
             Time.Ticks += 70_000;
 
             new MobileAnimationAdvanceSystem().TryRun(world, m, in src).Should().BeFalse();
-            e.GetComponent<Steps>().Count.Should().Be(steps.Count);
-            e.AddComponent(saved);
+            Records.GetCold<Steps>(e).Count.Should().Be(steps.Count);
+            Records.Set(e, saved);
             Describe(m).Should().Be(MobileAnimationAdvanceSystem.Describe(saved) + $" destroyed {m.IsDestroyed}");
             (MobileAnimationAdvanceSystem.Declined - declined).Should().BeGreaterThan(0);
         }
@@ -452,17 +451,17 @@ namespace ClassicUO.UnitTests.Ecs
         [Fact]
         public void TakeDirty_From_A_Row_Removes_Only_A_Set_Tag()
         {
-            var store = new Friflo.Engine.ECS.EntityStore();
-            EcsEntity e = store.CreateEntity();
-            e.AddComponent(new MobileInputs());
+            var store = Records.CreateStore();
+            Record e = Records.Create(store);
+            Records.Set(e, new MobileInputs());
 
-            MobileAnimationSystem.TakeDirty(e, EcsRead.Row(e)).Should().BeFalse();
-            e.Tags.Has<EquipmentDirty>().Should().BeFalse();
+            MobileAnimationSystem.TakeDirty(e, Records.Row(e)).Should().BeFalse();
+            Records.HasTag<EquipmentDirty>(e).Should().BeFalse();
 
-            e.AddTag<EquipmentDirty>();
-            MobileAnimationSystem.TakeDirty(e, EcsRead.Row(e)).Should().BeTrue();
-            e.Tags.Has<EquipmentDirty>().Should().BeFalse();
-            MobileAnimationSystem.TakeDirty(e, EcsRead.Row(e)).Should().BeFalse();
+            Records.AddTag<EquipmentDirty>(e);
+            MobileAnimationSystem.TakeDirty(e, Records.Row(e)).Should().BeTrue();
+            Records.HasTag<EquipmentDirty>(e).Should().BeFalse();
+            MobileAnimationSystem.TakeDirty(e, Records.Row(e)).Should().BeFalse();
         }
 
         [Fact]

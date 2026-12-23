@@ -7,7 +7,7 @@ using Xunit;
 
 namespace ClassicUO.UnitTests.Ecs
 {
-    // T7b: ItemSpriteInput.ReadRecord reads the mirror record (one EntityData, ItemData only when UsesItemData) and falls
+    // T7b: ItemSpriteInput.ReadRecord reads the mirror record (one EcsRow, ItemData only when UsesItemData) and falls
     // back to the GameObject without a record. Both must give the select the same values.
     public class ItemSpriteInputTests
     {

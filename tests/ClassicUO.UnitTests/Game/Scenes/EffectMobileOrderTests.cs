@@ -87,7 +87,7 @@ public class EffectMobileOrderTests
             int tile = random.Next(-32, 32);
             uint camera = (uint)random.NextInt64(1L << 32);
             int attached = random.Next(owners + 2);
-            var exception = Record.Exception(() => EffectMobileOrder.Resolve(Bounds, depth, tile,
+            var exception = Xunit.Record.Exception(() => EffectMobileOrder.Resolve(Bounds, depth, tile,
                 pieces, scenery, true, gpu, camera, attached));
             Assert.True(exception is null, $"seed={seed}, layout={layout}, gpu={gpu}: {exception}");
         }

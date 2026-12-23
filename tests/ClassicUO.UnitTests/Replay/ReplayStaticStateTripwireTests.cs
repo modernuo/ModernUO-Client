@@ -121,15 +121,6 @@ public sealed partial class ReplayStaticStateTripwireTests
         }
         void Cached(Type owner, string method, int count, params Type[] arguments) => Caches(CachedStaticDelegate.Find(owner, method, count, arguments));
         Cached(typeof(ClassicUO.Ecs.WorldMirror), "BuildContents", 1);
-        var ecs = typeof(ClassicUO.Ecs.EcsRead).GetNestedType("Slot`1", BindingFlags.NonPublic);
-        foreach (var component in new[]
-        {
-            typeof(ClassicUO.Ecs.AnimationTimer), typeof(ClassicUO.Ecs.ContainedIn), typeof(ClassicUO.Ecs.EffectState),
-            typeof(ClassicUO.Ecs.EntityName), typeof(ClassicUO.Ecs.EquippedOn), typeof(ClassicUO.Ecs.Facing),
-            typeof(ClassicUO.Ecs.Flags), typeof(ClassicUO.Ecs.Graphic), typeof(ClassicUO.Ecs.Hue),
-            typeof(ClassicUO.Ecs.ItemData), typeof(ClassicUO.Ecs.MobileClock), typeof(ClassicUO.Ecs.MobileTraits),
-            typeof(ClassicUO.Ecs.Position), typeof(ClassicUO.Ecs.Steps)
-        }) Add(ecs.MakeGenericType(component), LazyInitOnly, "Only 0-to-schema StructIndex+1 initialization; every initialized index stays equal. ThreadStatic _found remains checked.", "Value");
         var replay = typeof(Uo.Replay.ReplayHeader).Assembly;
         Cached(replay.GetType("Uo.Replay.ReplayCanonicalJson", true), "Write", 1);
         Cached(replay.GetType("Uo.Replay.ReplayJsonContext", true), "Create_ReplayPacketDefinition", 3);

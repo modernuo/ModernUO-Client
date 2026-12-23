@@ -7,21 +7,21 @@ using ClassicUO.Assets;
 using ClassicUO.Ecs;
 using ClassicUO.Game;
 using ClassicUO.Game.Data;
+using ClassicUO.Graphics;
 using ClassicUO.Renderer;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 using Uo.Pack;
 using Uo.Render;
 using Xunit;
+using ClassicUO.UnitTests.Graphics;
 using ClassicUO.UnitTests.TestSupport;
-using Entity = Friflo.Engine.ECS.Entity;
 
 namespace ClassicUO.UnitTests.Game.Scenes;
 
 [Collection("SpanBuffersCollection")]
 public class RenderSeatRetentionTests
 {
-    private static readonly Texture2D Texture = (Texture2D)RuntimeHelpers.GetUninitializedObject(typeof(Texture2D));
+    private static readonly GfxTexture Texture = TestTexture.New();
     private static (AnimationsLoader, GpuSpriteTables) Fixture()
     {
         var bodies = new AnimBodyEntry[1024];
@@ -137,26 +137,26 @@ public class RenderSeatRetentionTests
     private sealed class Recorder : ISpriteCapture
     {
         public List<LegacyDraw> Calls = new();
-        public bool Draw(Texture2D t, Vector2 p, Rectangle s, Vector3 h, bool f, bool scaled, float d, SpriteCaptureMode m)
+        public bool Draw(GfxTexture t, Vector2 p, Rectangle s, Vector3 h, bool f, bool scaled, float d, SpriteCaptureMode m)
         {
             Calls.Add(new LegacyDraw { Texture = t, Position = p, Source = s, Hue = h, Flip = f, Depth = d, Mode = m });
             return true;
         }
 
-        public bool DrawRotated(Texture2D t, Vector2 p, Rectangle s, Vector3 h, float r, float d) => true;
-        public bool DrawSitted(Texture2D t, Vector2 p, Rectangle s, Vector3 m, Vector3 h, bool f, float d)
+        public bool DrawRotated(GfxTexture t, Vector2 p, Rectangle s, Vector3 h, float r, float d) => true;
+        public bool DrawSitted(GfxTexture t, Vector2 p, Rectangle s, Vector3 m, Vector3 h, bool f, float d)
         {
             Calls.Add(new LegacyDraw { Texture = t, Position = p, Source = s, Hue = h, Flip = f, Depth = d, Mode = SpriteCaptureMode.Sitted, SitMod = m });
             return true;
         }
     }
 
-    private static List<LegacyDraw> Draw(MobileSpriteExtract ex, Atlas at, Entity e, MobileFrameCache cache)
+    private static List<LegacyDraw> Draw(MobileSpriteExtract ex, Atlas at, Record e, MobileFrameCache cache)
     {
         var b = (UltimaBatcher2D)RuntimeHelpers.GetUninitializedObject(typeof(UltimaBatcher2D));
         var rec = new Recorder();
         b.Capture = rec;
-        var row = EcsRead.Row(e);
+        var row = Records.Row(e);
         ex.DrawLegacy(b, at, e, in row, in row.Get<AnimationState>(), in row.Get<MobileRenderState>(), 600, 400, 812.25f, cache);
         return rec.Calls;
     }
@@ -171,10 +171,10 @@ public class RenderSeatRetentionTests
         var at = new Atlas(a);
         var mirror = new WorldMirror();
         var e = mirror.UpsertMobile(256, 400, 0, 1000, 1200, 0, 2, 0, false);
-        e.AddComponent(new AnimationState { Body = 400, Group = 4, Dir = 2, Facing = 2, Frame = 0, Flags = AnimStateFlags.Visible | AnimStateFlags.Human | AnimStateFlags.Sitting | AnimStateFlags.CharSitting });
-        e.AddComponent(new MobileRenderState { Alpha = 255 });
-        e.AddComponent(new EquipmentSlots());
-        ref var eq = ref e.GetComponent<EquipmentSlots>();
+        Records.Set(e, new AnimationState { Body = 400, Group = 4, Dir = 2, Facing = 2, Frame = 0, Flags = AnimStateFlags.Visible | AnimStateFlags.Human | AnimStateFlags.Sitting | AnimStateFlags.CharSitting });
+        Records.Set(e, new MobileRenderState { Alpha = 255 });
+        Records.Set(e, new EquipmentSlots());
+        ref var eq = ref Records.GetCold<EquipmentSlots>(e);
         eq.Count = 1;
         eq.Slots[0] = new EquipSlot
         {
@@ -230,10 +230,10 @@ public class RenderSeatRetentionTests
         var at = new Atlas(a);
         var mirror = new WorldMirror();
         var e = mirror.UpsertMobile(256, 400, 0, 1000, 1200, 0, 2, 0, false);
-        e.AddComponent(new AnimationState { Body = 400, Group = 4, Dir = 2, Facing = 2, Frame = 0, Flags = AnimStateFlags.Visible | AnimStateFlags.Human | AnimStateFlags.Sitting | AnimStateFlags.CharSitting });
-        e.AddComponent(new MobileRenderState { Alpha = 255 });
-        e.AddComponent(new EquipmentSlots());
-        ref var eq = ref e.GetComponent<EquipmentSlots>();
+        Records.Set(e, new AnimationState { Body = 400, Group = 4, Dir = 2, Facing = 2, Frame = 0, Flags = AnimStateFlags.Visible | AnimStateFlags.Human | AnimStateFlags.Sitting | AnimStateFlags.CharSitting });
+        Records.Set(e, new MobileRenderState { Alpha = 255 });
+        Records.Set(e, new EquipmentSlots());
+        ref var eq = ref Records.GetCold<EquipmentSlots>(e);
         eq.Count = 1;
         eq.Slots[0] = new EquipSlot
         {

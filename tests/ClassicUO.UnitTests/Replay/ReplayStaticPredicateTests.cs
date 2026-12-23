@@ -5,7 +5,6 @@ using System.Linq;
 using System.Reflection;
 using System.Resources;
 using ClassicUO.Resources;
-using Friflo.Engine.ECS;
 using Xunit;
 
 namespace ClassicUO.UnitTests.Replay;
@@ -60,28 +59,6 @@ public sealed partial class ReplayStaticStateTripwireTests
     }
 
     [ReplayPoolAuditFact]
-    public void TripwireRejectsChangingInitializedSchemaSlot() => ReplayCpuProbe.Run(typeof(ReplayStaticStateTripwireTests), nameof(ProbeSchemaCorruption));
-
-    public static void ProbeSchemaCorruption()
-    {
-        var store = new EntityStore();
-        var entity = store.CreateEntity(new ClassicUO.Ecs.Position());
-        ClassicUO.Ecs.EcsRead.Get<ClassicUO.Ecs.Position>(entity);
-        var slot = typeof(ClassicUO.Ecs.EcsRead).GetNestedType("Slot`1", BindingFlags.NonPublic)
-            .MakeGenericType(typeof(ClassicUO.Ecs.Position)).GetField("Value");
-        int previous = (int)slot.GetValue(null);
-        Console.WriteLine($"Initialized schema injection: {previous} -> {int.MaxValue}");
-        try
-        {
-            var error = Assert.Throws<InvalidOperationException>(() => Probe(() => slot.SetValue(null, int.MaxValue)));
-            Assert.Contains("Allowlist predicate failed: ClassicUO.Ecs:ClassicUO.Ecs.EcsRead+Slot", error.Message);
-            Assert.Throws<IndexOutOfRangeException>(() => { ClassicUO.Ecs.EcsRead.Get<ClassicUO.Ecs.Position>(entity); });
-        }
-        finally { slot.SetValue(null, previous); }
-        ClassicUO.Ecs.EcsRead.Get<ClassicUO.Ecs.Position>(entity);
-    }
-
-    [ReplayPoolAuditFact]
     public void TripwireRejectsOutstandingRentalInFreeStorage() => ReplayCpuProbe.Run(typeof(ReplayStaticStateTripwireTests), nameof(ProbeFreeStorageAlias));
 
     public static void ProbeFreeStorageAlias()
@@ -110,7 +87,7 @@ public sealed partial class ReplayStaticStateTripwireTests
     }
 
     [Fact]
-    public void PredicatesRejectCounterRegressionAndInvalidColdSlot() => ReplayCpuProbe.Run(typeof(ReplayStaticStateTripwireTests), nameof(ProbePredicateTransitions));
+    public void PredicatesRejectCounterRegression() => ReplayCpuProbe.Run(typeof(ReplayStaticStateTripwireTests), nameof(ProbePredicateTransitions));
 
     public static void ProbePredicateTransitions()
     {
@@ -126,25 +103,6 @@ public sealed partial class ReplayStaticStateTripwireTests
             Assert.ThrowsAny<Exception>(check);
         }
         finally { Uo.Buffers.LargeBufferPool.Rents = previousRents; }
-        var owner = typeof(ClassicUO.Ecs.EcsRead).GetNestedType("Slot`1", BindingFlags.NonPublic).MakeGenericType(typeof(ClassicUO.Ecs.Position));
-        var rule = new AllowedStaticChange(owner, "Value", AllowedStaticChange.Kind.LazyInitOnly, "test");
-        object previousSlot = rule.Field.GetValue(null);
-        try
-        {
-            rule.Field.SetValue(null, 0);
-            var check = rule.Capture();
-            check();
-            rule.Field.SetValue(null, int.MaxValue);
-            Assert.ThrowsAny<Exception>(check);
-            int expected = EntityStore.GetEntitySchema().GetComponentType<ClassicUO.Ecs.Position>().StructIndex + 1;
-            rule.Field.SetValue(null, expected);
-            check();
-            var initializedCheck = rule.Capture();
-            initializedCheck();
-            rule.Field.SetValue(null, 0);
-            Assert.ThrowsAny<Exception>(initializedCheck);
-        }
-        finally { rule.Field.SetValue(null, previousSlot); }
     }
 
     [Fact]

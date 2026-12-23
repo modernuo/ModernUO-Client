@@ -7,7 +7,6 @@ using ClassicUO.Game.Data;
 using ClassicUO.Game.GameObjects;
 using ClassicUO.Game.Managers;
 using FluentAssertions;
-using EcsEntity = Friflo.Engine.ECS.Entity;
 using Xunit;
 using Flags = ClassicUO.Game.Data.Flags;
 
@@ -99,16 +98,16 @@ namespace ClassicUO.UnitTests.Ecs
         public void SetDead_And_SetWarMode_Commit_The_Inputs_Once()
         {
             World world = BuildPlayer(out TestPlayer player);
-            world.Ecs.Mirror.TryGetEntity(MOB, out EcsEntity e);
-            long pushes = e.GetComponent<MobileInputs>().Pushes;
+            world.Ecs.Mirror.TryGetEntity(MOB, out Record e);
+            long pushes = Records.GetCold<MobileInputs>(e).Pushes;
 
             world.Writer.SetWarMode(player, true);
-            ((long)e.GetComponent<MobileInputs>().Pushes - pushes).Should().Be(1L);
-            (e.GetComponent<MobileInputs>().Flags & AnimStateFlags.WarMode).Should().NotBe((AnimStateFlags)0);
+            ((long)Records.GetCold<MobileInputs>(e).Pushes - pushes).Should().Be(1L);
+            (Records.GetCold<MobileInputs>(e).Flags & AnimStateFlags.WarMode).Should().NotBe((AnimStateFlags)0);
 
             world.Writer.SetDead(player, true);
-            ((long)e.GetComponent<MobileInputs>().Pushes - pushes).Should().Be(2L);
-            (e.GetComponent<MobileInputs>().Flags & AnimStateFlags.Dead).Should().NotBe((AnimStateFlags)0);
+            ((long)Records.GetCold<MobileInputs>(e).Pushes - pushes).Should().Be(2L);
+            (Records.GetCold<MobileInputs>(e).Flags & AnimStateFlags.Dead).Should().NotBe((AnimStateFlags)0);
         }
 
         [Fact]
@@ -148,9 +147,9 @@ namespace ClassicUO.UnitTests.Ecs
         }
 
         private static List<uint> MirrorChildren(World world, uint serial) =>
-            world.Ecs.Mirror.GetEquipment(serial).Select(x => x.GetComponent<Serial>().Value)
+            world.Ecs.Mirror.GetEquipment(serial).Select(x => Records.GetCold<Serial>(x).Value)
                 .Concat(new uint[] { 0 })
-                .Concat(world.Ecs.Mirror.GetContents(serial).Select(x => x.GetComponent<Serial>().Value)).ToList();
+                .Concat(world.Ecs.Mirror.GetContents(serial).Select(x => Records.GetCold<Serial>(x).Value)).ToList();
 
         [Theory]
         [InlineData(Start.Standing)]
@@ -317,9 +316,9 @@ namespace ClassicUO.UnitTests.Ecs
             World world = Build(start);
             Mobile m = world.Mobiles.Get(MOB);
 
-            if (rk == RekeyStart.Flipped && world.Ecs.Mirror.TryGetEntity(MOB, out EcsEntity e) && e.HasComponent<AnimationState>())
+            if (rk == RekeyStart.Flipped && world.Ecs.Mirror.TryGetEntity(MOB, out Record e) && Records.Has<AnimationState>(e))
             {
-                e.GetComponent<AnimationState>().Flags |= AnimStateFlags.Mirror;
+                Records.GetCold<AnimationState>(e).Flags |= AnimStateFlags.Mirror;
             }
             else if (rk == RekeyStart.DeadSlotTaken)
             {
@@ -369,10 +368,10 @@ namespace ClassicUO.UnitTests.Ecs
             MirrorChildren(newWorld, DEAD).Should().Equal(MirrorChildren(oldWorld, DEAD));
             MirrorChildren(newWorld, MOB).Should().Equal(MirrorChildren(oldWorld, MOB));
 
-            if (newWorld.Ecs.Mirror.TryGetEntity(DEAD, out EcsEntity eb) && eb.HasComponent<AnimationState>())
+            if (newWorld.Ecs.Mirror.TryGetEntity(DEAD, out Record eb) && Records.Has<AnimationState>(eb))
             {
-                oldWorld.Ecs.Mirror.TryGetEntity(DEAD, out EcsEntity ea);
-                eb.GetComponent<AnimationState>().Flags.Should().Be(ea.GetComponent<AnimationState>().Flags, "the mirror bit carried over");
+                oldWorld.Ecs.Mirror.TryGetEntity(DEAD, out Record ea);
+                Records.GetCold<AnimationState>(eb).Flags.Should().Be(Records.GetCold<AnimationState>(ea).Flags, "the mirror bit carried over");
             }
 
             // then the handler's death animation on the re-keyed mobile

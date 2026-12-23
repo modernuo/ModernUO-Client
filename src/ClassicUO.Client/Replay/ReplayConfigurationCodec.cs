@@ -63,6 +63,8 @@ internal static class ReplayConfigurationCodec
         bytes.Value("render_animation_phase"); bytes.Value(s.RenderAnimationPhase);
         bytes.Value("render_group_metadata"); bytes.Value(s.RenderGroupMetadata);
         bytes.Value("worldmap_idle_loop"); bytes.Value(s.WorldMapIdleLoop);
+        bytes.Value("world_map_tiles"); bytes.Value(s.WorldMapTiles);
+        bytes.Value("world_map_ground_textures"); bytes.Value(s.WorldMapGroundTextures);
         bytes.Value("event_loop_linux"); bytes.Value(s.EventLoopLinux);
         bytes.Value("event_loop_macos"); bytes.Value(s.EventLoopMacOS);
         bytes.Value("art_container_prefetch"); bytes.Value(s.ArtContainerPrefetch);
@@ -301,6 +303,7 @@ internal static class ReplayConfigurationCodec
         bytes.Value("WorldMapShowPlayerBar"); bytes.Value(p.WorldMapShowPlayerBar);
         bytes.Value("WorldMapShowGroupName"); bytes.Value(p.WorldMapShowGroupName);
         bytes.Value("WorldMapShowGroupBar"); bytes.Value(p.WorldMapShowGroupBar);
+        bytes.Value("WorldMapNameStyle"); bytes.Value(p.WorldMapNameStyle);
         bytes.Value("WorldMapShowMarkers"); bytes.Value(p.WorldMapShowMarkers);
         bytes.Value("WorldMapShowMarkersNames"); bytes.Value(p.WorldMapShowMarkersNames);
         bytes.Value("WorldMapShowMarkerIcons"); bytes.Value(p.WorldMapShowMarkerIcons);

@@ -45,12 +45,12 @@ namespace ClassicUO.UnitTests.Ecs
         {
             var found = new List<(ulong Stamp, uint Serial)>();
 
-            foreach (Friflo.Engine.ECS.Entity e in world.Ecs.Mirror.GetContents(parent))
+            foreach (Record e in world.Ecs.Mirror.GetContents(parent))
             {
                 Add(e);
             }
 
-            foreach (Friflo.Engine.ECS.Entity e in world.Ecs.Mirror.GetEquipment(parent))
+            foreach (Record e in world.Ecs.Mirror.GetEquipment(parent))
             {
                 Add(e);
             }
@@ -59,10 +59,10 @@ namespace ClassicUO.UnitTests.Ecs
 
             return found.Select(f => f.Serial).ToList();
 
-            void Add(Friflo.Engine.ECS.Entity e)
+            void Add(Record e)
             {
-                ulong stamp = e.GetComponent<ItemData>().Stamp;
-                uint serial = e.GetComponent<Serial>().Value;
+                ulong stamp = Records.GetCold<ItemData>(e).Stamp;
+                uint serial = Records.GetCold<Serial>(e).Value;
 
                 if (stamp != 0 && world.Items.Get(serial) != null)
                 {
@@ -346,7 +346,7 @@ namespace ClassicUO.UnitTests.Ecs
                     break;
 
                 case Change.RemoveMiddleThenAdd:
-                    // Friflo's index can reorder on a remove: the order is the stamps'
+                    // the parent index reorders on a remove: the order is the stamps'
                     world.Writer.RemoveWorldItem(world.Items.Get(C), out _);
                     world.Writer.PlaceInContainer(0x4000_7954, 0xEED, 1, 1, 1, 0, PACK, out _);
                     world.Writer.PlaceInContainer(0x4000_7955, 0xEED, 1, 1, 1, 0, PACK, out _);

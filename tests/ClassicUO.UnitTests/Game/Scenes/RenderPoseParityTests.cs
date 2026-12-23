@@ -22,7 +22,7 @@ public class RenderPoseParityTests
         var (anims, tables) = AnimFixture(19);
         var world = new WorldMirror();
         var e = MobileCase(world, "plain");
-        ref var state = ref e.GetComponent<AnimationState>();
+        ref var state = ref Records.GetCold<AnimationState>(e);
         MobileSpriteExtract.TryGetFrames(anims, state.Body, state.Group, state.Dir, false, false, out uint first, out int count, out _);
         var frame = tables.AnimFrames[first + Math.Min(state.Frame, count - 1)];
         int w = frame.Sprite.OrigW, h = frame.Sprite.OrigH;

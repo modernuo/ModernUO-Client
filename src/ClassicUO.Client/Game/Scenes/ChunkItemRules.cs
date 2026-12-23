@@ -63,9 +63,9 @@ namespace ClassicUO.Game.Scenes
             // getters' record-less values)
             ulong graphic, hue, amount = 0, flags = 0;
 
-            if (item.TryRecord(out Friflo.Engine.ECS.Entity rec))
+            if (item.TryRecord(out Record rec))
             {
-                ClassicUO.Ecs.EcsRow row = ClassicUO.Ecs.EcsRead.Row(rec);
+                EcsRow row = Records.Row(rec);
                 graphic = row.Get<ClassicUO.Ecs.Graphic>().Value;
                 hue = row.Get<ClassicUO.Ecs.Hue>().Value;
                 amount = row.Get<ClassicUO.Ecs.ItemData>().Amount;

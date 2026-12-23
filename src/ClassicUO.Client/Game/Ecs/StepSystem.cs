@@ -8,7 +8,6 @@ using ClassicUO.Game.GameObjects;
 using ClassicUO.Game.Managers;
 using ClassicUO.Resources;
 using ClassicUO.Utility.Logging;
-using EcsEntity = Friflo.Engine.ECS.Entity;
 using StepsComponent = ClassicUO.Ecs.Steps;
 
 namespace ClassicUO.Game
@@ -155,7 +154,7 @@ namespace ClassicUO.Game
 
         /// <summary>Tests: rebuilds a dirty mobile's <see cref="EquipmentSlots"/> in place of the client's tiledata
         /// (<c>MobileAnimationSystem.Rebuild</c>'s seam); null in the client.</summary>
-        internal Action<EcsEntity, AnimationState, Mobile> RebuildSlotsOverride;
+        internal Action<Record, AnimationState, Mobile> RebuildSlotsOverride;
 
         internal static bool Mounted(Mobile m) =>
             m.IsMounted
@@ -172,9 +171,9 @@ namespace ClassicUO.Game
             || (inp.Flags & AnimStateFlags.Flying) != 0;
 
         // the slots the drawn path rebuilds lazily (as MobileAnimationAdvanceSystem.TryRun): a mobile not drawn since its
-        // equipment changed is rebuilt here, before any component ref (removing the tag moves the entity: Run reads the row
-        // again)
-        private void FreshenSlots(World world, Mobile mob, EcsEntity e, in EcsRow row)
+        // equipment changed is rebuilt here, before any component ref (removing the tag is a structural change: Run reads
+        // the row again)
+        private void FreshenSlots(World world, Mobile mob, Record e, in EcsRow row)
         {
             if (!row.Has<EquipmentSlots>() || !row.Has<MobileInputs>() || !MobileAnimationSystem.TakeDirty(e, in row))
             {
@@ -183,7 +182,7 @@ namespace ClassicUO.Game
 
             MountSlotRebuilds++;
             AnimationState a = default;
-            a.Flags = EcsRead.Get<MobileInputs>(e).Flags;
+            a.Flags = Records.Get<MobileInputs>(e).Flags;
 
             if (RebuildSlotsOverride != null)
             {
@@ -227,7 +226,7 @@ namespace ClassicUO.Game
             dir = 0;
 
             if (mob.IsDestroyed || !world.Holds(mob) ||
-                !world.Ecs.Mirror.TryGetEntity(mob.Serial, out EcsEntity e))
+                !world.Ecs.Mirror.TryGetEntity(mob.Serial, out Record e))
             {
                 Declined++;
 
@@ -235,7 +234,7 @@ namespace ClassicUO.Game
             }
 
             // one record read for the eligibility and the slot freshening (perf backlog: was up to 7 entity lookups)
-            EcsRow row = EcsRead.Row(e);
+            EcsRow row = Records.Row(e);
 
             if (row.IsNull || !row.Has<StepsComponent>() || !row.Has<Position>() || !row.Has<Facing>())
             {
@@ -253,10 +252,10 @@ namespace ClassicUO.Game
             return true;
         }
 
-        private void Run(World world, Mobile mob, EcsEntity e, uint ticks, int frameDelay, out byte dir)
+        private void Run(World world, Mobile mob, Record e, uint ticks, int frameDelay, out byte dir)
         {
-            // read after FreshenSlots (its tag removal moves the entity)
-            EcsRow row = EcsRead.Row(e);
+            // read after FreshenSlots (its tag removal is a structural change)
+            EcsRow row = Records.Row(e);
             ref readonly StepsComponent s = ref row.Get<StepsComponent>();
             dir = (byte)(row.Get<Facing>().Value & 7);
 
@@ -273,7 +272,7 @@ namespace ClassicUO.Game
                 dir &= 7;
             }
 
-            // the step state before EndServerAnimation, whose commit may move the entity (the ref and the row go stale)
+            // the step state before EndServerAnimation, whose commit may be a structural change (it ends the ref and the row)
             StepInput inp;
             inp.Front = front;
             inp.Count = s.Count;
@@ -285,7 +284,7 @@ namespace ClassicUO.Game
             {
                 // a step ends the server's animation through the funnel (as ProcessSteps)
                 world.Writer.EndServerAnimation(mob);
-                row = EcsRead.Row(e);
+                row = Records.Row(e);
             }
 
             ref readonly Position p = ref row.Get<Position>();
@@ -303,13 +302,13 @@ namespace ClassicUO.Game
                 paced = Pace(world, mob, in row.Get<StepsComponent>(), in front, inp.Mounted, ticks);
 
                 // a cut stretched step or a backlog cut has a new start (WorldWriter.RetimeFrontStep)
-                inp.LastStepTime = EcsRead.Get<StepsComponent>(e).LastStepTime;
+                inp.LastStepTime = Records.Get<StepsComponent>(e).LastStepTime;
             }
 
 #if CUO_DEVTOOLS
             if (StepDrain.Check && paced > 0)
             {
-                StepDrain.Compare(mob.Serial, in inp, in EcsRead.Get<StepsComponent>(e).Cadence, paced, ticks, frameDelay);
+                StepDrain.Compare(mob.Serial, in inp, in Records.Get<StepsComponent>(e).Cadence, paced, ticks, frameDelay);
             }
 #endif
 

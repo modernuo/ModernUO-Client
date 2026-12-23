@@ -9,7 +9,6 @@ using ClassicUO.Game.GameObjects;
 using ClassicUO.Game.Scenes;
 using ClassicUO.Renderer;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 using Uo.Pack;
 using Uo.Render;
 
@@ -98,12 +97,12 @@ namespace ClassicUO.Game
         {
             i = default;
 
-            if (e.EcsEntity.IsNull || e.IsDestroyed)
+            if (Records.IsNull(e.EcsEntity) || e.IsDestroyed)
             {
                 return false;
             }
 
-            ref readonly EffectState s = ref EcsRead.Get<EffectState>(e.EcsEntity);
+            ref readonly EffectState s = ref Records.Get<EffectState>(e.EcsEntity);
             i.Kind = s.Kind;
             i.Blend = (GraphicEffectBlendMode)s.Blend;
             i.Graphic = s.Graphic;

@@ -9,22 +9,14 @@ namespace ClassicUO.UnitTests
     // Process-wide statics that tests share, made deterministic once for the whole run.
     internal static class TestEnvironment
     {
-        // Friflo builds a component type's metadata through SchemaType.GetBlittableType, which fills a static Dictionary
-        // without a lock. Two paths do that once per process: EcsSchema.Register (the NativeAOT registration, under its own
-        // lock; every WorldMirror calls it) and the reflection schema behind the first EntityStore (a static constructor,
-        // under the runtime's type lock). The client runs both on its main thread, in that order; the tests ran them on two
-        // threads at once (a WorldMirror test beside EcsReadTests, which creates EntityStores directly), and the losing
-        // Add threw "An item with the same key has already been added". Both run here, before any test, in the client's order.
+        // Linux and macOS: the tests' calls into FNA and SDL3-CS find the native libraries the way the client's do. Uo.Render
+        // maps SDL3-CS when it is first used, which a test that calls SDL3-CS alone does not do
         [ModuleInitializer]
-        internal static void CreateEcsSchemas()
+        internal static void MapNativeLibraries()
         {
-            ClassicUO.Ecs.EcsSchema.Register();
-            Friflo.Engine.ECS.EntityStore.GetEntitySchema();
+            ClassicUO.Graphics.Fna.FnaDllMap.Init();
+            RuntimeHelpers.RunModuleConstructor(typeof(Uo.Render.SdlLibrary).Module.ModuleHandle);
         }
-
-        // Linux and macOS: the tests' P/Invokes find libSDL3, libFNA3D and libFAudio the way the client's do (no-op on Windows)
-        [ModuleInitializer]
-        internal static void MapNativeLibraries() => DllMap.Init();
 
         // The client gets a 1 ms system timer from SDL's native init; the test host does not, so on Windows every short
         // Thread.Sleep or timed wait rounds up to the 15.6 ms default tick and the timing-sensitive tests (DecodeBudgetTests,

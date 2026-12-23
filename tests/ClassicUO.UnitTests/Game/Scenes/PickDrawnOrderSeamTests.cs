@@ -15,7 +15,6 @@ using Microsoft.Xna.Framework;
 using Uo.Pack;
 using Uo.Render;
 using Xunit;
-using EcsEntity = Friflo.Engine.ECS.Entity;
 
 namespace ClassicUO.UnitTests.Game.Scenes
 {
@@ -58,10 +57,10 @@ namespace ClassicUO.UnitTests.Game.Scenes
         }
 
         // a mobile of the world, mirrored with an AnimationState (MobileEntityLookup finds it), at (100, 100), drawn at (600, 400)
-        private (Mobile Mobile, EcsEntity Entity) NewMobile(World world, string name)
+        private (Mobile Mobile, Record Entity) NewMobile(World world, string name)
         {
             Mobile m = world.GetOrCreateMobile(0x100);
-            EcsEntity e = DynamicSpriteTests.MobileCase(world.Ecs.Mirror, name);
+            Record e = DynamicSpriteTests.MobileCase(world.Ecs.Mirror, name);
             m.X = 100;
             m.Y = 100;
             m.Z = 0;
@@ -71,7 +70,7 @@ namespace ClassicUO.UnitTests.Game.Scenes
             return (m, e);
         }
 
-        private DynamicSprite[] Records(EcsEntity e, float depth)
+        private DynamicSprite[] Records(Record e, float depth)
         {
             var extract = new MobileSpriteExtract(_anims);
             extract.BeginSelect();
@@ -86,7 +85,7 @@ namespace ClassicUO.UnitTests.Game.Scenes
         public void Mobile_Drawn_Depth_Is_The_Record_Under_The_Cursor()
         {
             var world = new World();
-            (Mobile m, EcsEntity e) = NewMobile(world, "plain");
+            (Mobile m, Record e) = NewMobile(world, "plain");
             float depth = m.CalculateDepthZ();
             DynamicSprite[] records = Records(e, depth);
             Assert.Contains(records, r => r.Depth == MobileSpriteExtract.DepthOf(depth, 1, 0f));
@@ -122,7 +121,7 @@ namespace ClassicUO.UnitTests.Game.Scenes
         public void Mobile_Entity_Missing_A_Component_Takes_The_Base_Depth(string missing)
         {
             var world = new World();
-            (Mobile m, EcsEntity e) = NewMobile(world, "plain");
+            (Mobile m, Record e) = NewMobile(world, "plain");
             float depth = m.CalculateDepthZ();
             DynamicSprite lower = Records(e, depth).First(r => r.Depth == MobileSpriteExtract.DepthOf(depth, 1, 2f));
             Point mouse = Inside(in lower);
@@ -130,9 +129,9 @@ namespace ClassicUO.UnitTests.Game.Scenes
 
             switch (missing)
             {
-                case "equipment": e.RemoveComponent<EquipmentSlots>(); break;
-                case "render": e.RemoveComponent<MobileRenderState>(); break;
-                default: e.RemoveComponent<AnimationState>(); break;
+                case "equipment": ClassicUO.Ecs.Records.Remove<EquipmentSlots>(e); break;
+                case "render": ClassicUO.Ecs.Records.Remove<MobileRenderState>(e); break;
+                default: ClassicUO.Ecs.Records.Remove<AnimationState>(e); break;
             }
 
             Assert.Equal(depth, PickDrawnOrder.DrawnDepth(m, mouse));
@@ -144,7 +143,7 @@ namespace ClassicUO.UnitTests.Game.Scenes
         public void Takes_Mobile_Against_A_Static_Ahead_In_Both_Switch_States()
         {
             var world = new World();
-            (Mobile m, EcsEntity e) = NewMobile(world, "plain");
+            (Mobile m, Record e) = NewMobile(world, "plain");
             var ahead = new Static(world) { Graphic = 0x0080, X = 101, Y = 100, Z = 0 };
             ahead.PriorityZ = 1;
             float depth = m.CalculateDepthZ();
@@ -171,7 +170,7 @@ namespace ClassicUO.UnitTests.Game.Scenes
         public void Opaque_Pixel_Wins_Over_A_Nearer_Transparent_Record()
         {
             var world = new World();
-            (Mobile _, EcsEntity e) = NewMobile(world, "plain");
+            (Mobile _, Record e) = NewMobile(world, "plain");
             DynamicSprite[] records = Records(e, 300f);
             DynamicSprite body = records.First(r => r.Body == HUMAN);
             // another layer over the same rows (the horse's mask), made nearer
@@ -193,7 +192,7 @@ namespace ClassicUO.UnitTests.Game.Scenes
         public void Seated_Records_Are_Hit_By_Their_Sections()
         {
             var world = new World();
-            (Mobile m, EcsEntity e) = NewMobile(world, "sitting");
+            (Mobile m, Record e) = NewMobile(world, "sitting");
             float depth = m.CalculateDepthZ();
             DynamicSprite[] records = Records(e, depth);
             DynamicSprite seated = records.First(r => (r.Flags & DynamicSpriteFlags.Sitted) != 0);
@@ -250,7 +249,7 @@ namespace ClassicUO.UnitTests.Game.Scenes
         {
             _anims.PackBodies[HUMAN].CorpseBody = HORSE;
             var world = new World();
-            (Mobile _, EcsEntity e) = NewMobile(world, "plain");
+            (Mobile _, Record e) = NewMobile(world, "plain");
             DynamicSprite a = Records(e, 300f).First(r => r.Body == HUMAN);
             DynamicSprite b = a;
             a.Flags |= DynamicSpriteFlags.Corpse;

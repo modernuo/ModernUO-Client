@@ -7,11 +7,11 @@ using ClassicUO.Game.GameObjects;
 using ClassicUO.Game.Managers;
 using ClassicUO.Game.Scenes;
 using ClassicUO.Game.UI.Controls;
+using ClassicUO.Graphics;
 using ClassicUO.Input;
 using ClassicUO.Renderer;
 using ClassicUO.Utility;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 using System;
 
 namespace ClassicUO.Game.UI.Gumps
@@ -28,7 +28,7 @@ namespace ClassicUO.Game.UI.Gumps
         private bool _positionLocked,
             _leftMouseIsDown;
         private readonly RenderedText _renderedText;
-        private Texture2D _borderColor = SolidColorTextureCache.GetTexture(Color.Black);
+        private GfxTexture _borderColor = SolidColorTextureCache.GetTexture(Color.Black);
         private bool _showHpBar;
         private int _hpBarWidth,
             _hpBarFilled;

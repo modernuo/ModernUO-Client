@@ -15,7 +15,6 @@ using ClassicUO.Resources;
 using ClassicUO.Utility;
 using ClassicUO.Utility.Logging;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 using SDL3;
 using System;
 using System.Collections.Generic;
@@ -289,6 +288,13 @@ namespace ClassicUO.Game.UI.Gumps
             namesHpBarEntry.Add(_options["show_party_name"]);
             namesHpBarEntry.Add(_options["show_party_healthbar"]);
 
+            ContextMenuItemEntry nameStyleEntry = new ContextMenuItemEntry(ResGumps.MapNameStyle);
+            AddNameStyle(nameStyleEntry, ResGumps.MapNameStylePlate, MapNameStyle.Plate);
+            AddNameStyle(nameStyleEntry, ResGumps.MapNameStyleOutline, MapNameStyle.Outline);
+            AddNameStyle(nameStyleEntry, ResGumps.MapNameStylePlateAndOutline, MapNameStyle.PlateAndOutline);
+            AddNameStyle(nameStyleEntry, ResGumps.MapNameStyleClassic, MapNameStyle.Classic);
+            namesHpBarEntry.Add(nameStyleEntry);
+
             ContextMenu.Add(namesHpBarEntry);
 
             ContextMenu.Add("", null);
@@ -318,6 +324,19 @@ namespace ClassicUO.Game.UI.Gumps
             ContextMenu.Add("", null);
             ContextMenu.Add(_options["reset_map_cache"]);
             ContextMenu.Add(_options["saveclose"]);
+        }
+
+        private void AddNameStyle(ContextMenuItemEntry parent, string text, MapNameStyle style)
+        {
+            parent.Add(new ContextMenuItemEntry(text, () => SetNameStyle(style), true, _nameStyle == style));
+        }
+
+        private void SetNameStyle(MapNameStyle style)
+        {
+            _nameStyle = style;
+            SaveSettings();
+            // a click only toggles its own tick: a new menu ticks the chosen style alone
+            BuildContextMenu();
         }
 
         private void SetFont(int fontIndex)

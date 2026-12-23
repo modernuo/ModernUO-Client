@@ -6,9 +6,9 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using ClassicUO.Game.GameObjects;
+using ClassicUO.Graphics;
 using ClassicUO.Renderer;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 using Uo.Render;
 
 namespace ClassicUO.Game.Scenes;
@@ -218,17 +218,17 @@ internal static partial class DeviceFixture
                 _traceInTable[Index] = true;
             }
         }
-        public bool Draw(Texture2D texture, Vector2 position, Rectangle source, Vector3 hue, bool flip, bool scaled, float depth, SpriteCaptureMode mode)
+        public bool Draw(GfxTexture texture, Vector2 position, Rectangle source, Vector3 hue, bool flip, bool scaled, float depth, SpriteCaptureMode mode)
         {
             Record(mode, position, source);
             return Previous?.Draw(texture, position, source, hue, flip, scaled, depth, mode) ?? false;
         }
-        public bool DrawRotated(Texture2D texture, Vector2 position, Rectangle source, Vector3 hue, float rotation, float depth)
+        public bool DrawRotated(GfxTexture texture, Vector2 position, Rectangle source, Vector3 hue, float rotation, float depth)
         {
             Record(SpriteCaptureMode.Normal, position, source);
             return Previous?.DrawRotated(texture, position, source, hue, rotation, depth) ?? false;
         }
-        public bool DrawSitted(Texture2D texture, Vector2 position, Rectangle source, Vector3 mod, Vector3 hue, bool flip, float depth)
+        public bool DrawSitted(GfxTexture texture, Vector2 position, Rectangle source, Vector3 mod, Vector3 hue, bool flip, float depth)
         {
             Record(SpriteCaptureMode.Normal, position, source);
             return Previous?.DrawSitted(texture, position, source, mod, hue, flip, depth) ?? false;

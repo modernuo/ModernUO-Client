@@ -5,9 +5,7 @@ using ClassicUO.Game;
 using ClassicUO.Game.Data;
 using ClassicUO.Game.GameObjects;
 using FluentAssertions;
-using Friflo.Engine.ECS;
 using Xunit;
-using EcsEntity = Friflo.Engine.ECS.Entity;
 
 namespace ClassicUO.UnitTests.Ecs
 {
@@ -59,7 +57,7 @@ namespace ClassicUO.UnitTests.Ecs
 
         private static List<uint> Active(World w) => w.ActiveItems.Select(i => i.Serial).ToList();
 
-        private static int Tagged(World w) => w.Ecs.Mirror.Store.Query().AllTags(Tags.Get<ItemActive>()).Count;
+        private static int Tagged(World w) => new RecordQueries(w.Ecs.Mirror.Store).ItemActiveCount;
 
         [Fact]
         public void The_Stages_Run_In_The_Order_The_Body_Had()
@@ -177,16 +175,16 @@ namespace ClassicUO.UnitTests.Ecs
             Item other = AddItem(s, 0x4000_0002, 0x0EED);
             s.World.QueueItemUpdate(c);
 
-            c.TryScalarEntity(out EcsEntity ce).Should().BeTrue();
-            other.TryScalarEntity(out EcsEntity oe).Should().BeTrue();
+            c.TryScalarEntity(out Record ce).Should().BeTrue();
+            other.TryScalarEntity(out Record oe).Should().BeTrue();
 
-            ce.RemoveTag<ItemActive>();
+            Records.RemoveTag<ItemActive>(ce);
             s.World.Update();
             s.Mismatches.Should().NotBeEmpty("a listed item without its tag");
 
             s.Mismatches.Clear();
-            ce.AddTag<ItemActive>();
-            oe.AddTag<ItemActive>();
+            Records.AddTag<ItemActive>(ce);
+            Records.AddTag<ItemActive>(oe);
             s.World.Update();
             s.Mismatches.Should().NotBeEmpty("a tagged entity that is not listed");
         }
@@ -207,8 +205,8 @@ namespace ClassicUO.UnitTests.Ecs
             world.Ecs.Sync(m); // the mobile's record replaces the item's
             world.Ecs.Sync(corpse); // and the item's replaces it again: a new entity
 
-            corpse.TryScalarEntity(out EcsEntity e).Should().BeTrue();
-            e.Tags.Has<ItemActive>().Should().BeTrue();
+            corpse.TryScalarEntity(out Record e).Should().BeTrue();
+            Records.HasTag<ItemActive>(e).Should().BeTrue();
             world.QueueItemUpdate(corpse); // already listed: no repair from the list
             Tagged(world).Should().Be(1);
         }

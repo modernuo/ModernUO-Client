@@ -3,7 +3,6 @@ using ClassicUO.Ecs;
 using ClassicUO.Game;
 using ClassicUO.Game.Data;
 using ClassicUO.Game.GameObjects;
-using EcsEntity = Friflo.Engine.ECS.Entity;
 using GameEntity = ClassicUO.Game.GameObjects.Entity;
 using Flags = ClassicUO.Game.Data.Flags;
 
@@ -122,9 +121,9 @@ namespace ClassicUO.UnitTests.Ecs
             // an effect's graphic is its state's (fixed from its creation in the client); an unregistered one has none
             if (obj is GameEffect effect)
             {
-                if (!effect.EcsEntity.IsNull)
+                if (!Records.IsNull(effect.EcsEntity))
                 {
-                    EcsRead.Get<EffectState>(effect.EcsEntity).Graphic = graphic;
+                    Records.Get<EffectState>(effect.EcsEntity).Graphic = graphic;
                 }
 
                 return;
@@ -194,7 +193,7 @@ namespace ClassicUO.UnitTests.Ecs
                 return world.Ecs.Mirror;
             }
 
-            if (world.Ecs.TryGetPreviewRecord(entity, out EcsEntity _))
+            if (world.Ecs.TryGetPreviewRecord(entity, out Record _))
             {
                 return world.Ecs.Previews;
             }
@@ -222,7 +221,7 @@ namespace ClassicUO.UnitTests.Ecs
                     world.Writer.SetPreviewBody(PreviewOwner, mobile, mobile.Graphic, mobile.Race, mobile.IsFemale);
                 }
 
-                if (world.Ecs.TryGetPreviewRecord(entity, out EcsEntity _))
+                if (world.Ecs.TryGetPreviewRecord(entity, out Record _))
                 {
                     return world.Ecs.Previews;
                 }

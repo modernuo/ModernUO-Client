@@ -61,7 +61,7 @@ namespace ClassicUO.Game.GameObjects
             Duration = duration > 0 ? Time.Ticks + duration : -1;
         }
 
-        public bool IsMoving => (!EcsEntity.IsNull ? EffectSystem.HasTarget(this) : Target != null) || TargetX != 0 && TargetY != 0;
+        public bool IsMoving => (!Records.IsNull(EcsEntity) ? EffectSystem.HasTarget(this) : Target != null) || TargetX != 0 && TargetY != 0;
 
         /// <summary>T9 S9: the constructor's graphic and hue, for <see cref="EffectSystem.Register"/> only: from then on the
         /// effect's Graphic and Hue are its state's (0 before it registers and once it is destroyed).</summary>
@@ -78,7 +78,7 @@ namespace ClassicUO.Game.GameObjects
         /// is destroyed). From then on source and target are the state's references, read from the ECS, and the kind's motion
         /// is <see cref="EffectSystem"/>'s motion step over the state. The frame, offset and angle live only in the state (T9
         /// S7); the position here is written from it for the tile placement, the target coordinates for a gone target.</summary>
-        internal Friflo.Engine.ECS.Entity EcsEntity;
+        internal Record EcsEntity;
 
         internal EffectManager Manager => _manager;
 
@@ -94,7 +94,7 @@ namespace ClassicUO.Game.GameObjects
         internal sbyte TargetZ;
 
         /// <summary>The source object for the views (depth, light) and the client-side target cursor.</summary>
-        internal GameObject SourceObject => !EcsEntity.IsNull ? EffectSystem.SourceObjectOf(this) : Source;
+        internal GameObject SourceObject => !Records.IsNull(EcsEntity) ? EffectSystem.SourceObjectOf(this) : Source;
 
         /// <summary>The source object's position, the effect's own for a ground point (before the effect registers, and a
         /// moving effect's update after its source ended it).</summary>
@@ -151,7 +151,7 @@ namespace ClassicUO.Game.GameObjects
         {
             Source = null;
 
-            if (!EcsEntity.IsNull)
+            if (!Records.IsNull(EcsEntity))
             {
                 EffectSystem.DropSource(this);
             }
@@ -175,7 +175,7 @@ namespace ClassicUO.Game.GameObjects
         {
             Target = null;
 
-            if (!EcsEntity.IsNull)
+            if (!Records.IsNull(EcsEntity))
             {
                 EffectSystem.DropTarget(this);
             }

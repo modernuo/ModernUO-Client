@@ -1,12 +1,12 @@
 ﻿using ClassicUO.Game.Managers;
 using ClassicUO.Game.Scenes;
 using ClassicUO.Game.UI.Controls;
+using ClassicUO.Graphics;
 using ClassicUO.Renderer;
 using ClassicUO.Resources;
 using ClassicUO.Utility;
 using ClassicUO.Utility.Logging;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -324,9 +324,9 @@ namespace ClassicUO.Game.UI.Gumps
 
         internal class DrawTexture : Control
         {
-            public Texture2D Texture;
+            public GfxTexture Texture;
 
-            public DrawTexture(Texture2D texture)
+            public DrawTexture(GfxTexture texture)
             {
                 Texture = texture;
                 Width = Height = 15;

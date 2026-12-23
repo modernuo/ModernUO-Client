@@ -36,7 +36,7 @@ namespace ClassicUO.Game.GameObjects
         /// The Gpu world's E5 draw writes it for the mobiles it draws without the identity check, so the scalar reads trust
         /// it only while <see cref="EcsEntityHeld"/> (set by their own lookup, which checks World holds this instance).
         /// </summary>
-        internal Friflo.Engine.ECS.Entity EcsEntity;
+        internal Record EcsEntity;
         internal uint EcsEntitySerial, EcsEntityEpoch;
         internal bool EcsEntityHeld;
 
@@ -48,7 +48,7 @@ namespace ClassicUO.Game.GameObjects
         /// the caches). A miss is not cached (a later record creation does not bump the epoch).
         /// </summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        internal bool TryScalarEntity(out Friflo.Engine.ECS.Entity e)
+        internal bool TryScalarEntity(out Record e)
         {
             e = EcsEntity;
 
@@ -61,7 +61,7 @@ namespace ClassicUO.Game.GameObjects
         /// Only the getters use it: the systems and extracts that call <see cref="TryScalarEntity"/> stay world-only.
         /// </summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        internal bool TryRecord(out Friflo.Engine.ECS.Entity e) => TryScalarEntity(out e) || FindPreviewRecord(out e);
+        internal bool TryRecord(out Record e) => TryScalarEntity(out e) || FindPreviewRecord(out e);
 
         /// <summary>
         /// T9 S8c: the record the Mobile's timer and step writes go to: the world record only when its handle is this instance
@@ -69,7 +69,7 @@ namespace ClassicUO.Game.GameObjects
         /// without an epoch change), else its preview record. Writes are rare next to the reads; the reads use
         /// <see cref="TryRecord"/>.
         /// </summary>
-        internal bool TryOwnRecord(out Friflo.Engine.ECS.Entity e)
+        internal bool TryOwnRecord(out Record e)
         {
             e = default;
 
@@ -83,7 +83,7 @@ namespace ClassicUO.Game.GameObjects
 
         // previews are rare: no handle caching (the preview mirror has its own epoch)
         [MethodImpl(MethodImplOptions.NoInlining)]
-        private bool FindPreviewRecord(out Friflo.Engine.ECS.Entity e)
+        private bool FindPreviewRecord(out Record e)
         {
             e = default;
 
@@ -91,7 +91,7 @@ namespace ClassicUO.Game.GameObjects
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        private bool FindScalarEntity(out Friflo.Engine.ECS.Entity e)
+        private bool FindScalarEntity(out Record e)
         {
             e = default;
 
@@ -119,7 +119,7 @@ namespace ClassicUO.Game.GameObjects
         public Flags Flags
         {
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
-            get => TryRecord(out Friflo.Engine.ECS.Entity e) ? (Flags)EcsScalars.FlagBits(e) : Flags.None;
+            get => TryRecord(out Record e) ? (Flags)EcsScalars.FlagBits(e) : Flags.None;
         }
 
         // T9 S9: Graphic and Hue live only in the record (Graphic, Hue: every record has both); WorldWriter's operations commit
@@ -129,7 +129,7 @@ namespace ClassicUO.Game.GameObjects
         internal ushort RecordGraphic
         {
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
-            get => TryRecord(out Friflo.Engine.ECS.Entity e) ? EcsScalars.Graphic(e) : RecordlessGraphic();
+            get => TryRecord(out Record e) ? EcsScalars.Graphic(e) : RecordlessGraphic();
         }
 
         internal const ushort SPELL_ENTRY_GRAPHIC = 0x1F2E;
@@ -142,7 +142,7 @@ namespace ClassicUO.Game.GameObjects
         internal ushort RecordHue
         {
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
-            get => TryRecord(out Friflo.Engine.ECS.Entity e) ? EcsScalars.Hue(e) : (ushort)0;
+            get => TryRecord(out Record e) ? EcsScalars.Hue(e) : (ushort)0;
         }
 
         /// <summary>
@@ -162,12 +162,12 @@ namespace ClassicUO.Game.GameObjects
 
         // T9 (cold-caches): Hits, HitsMax and Name live only in the mirror record; WorldWriter's hits operations commit them and
         // set HitsPercentage from the values they write (RefreshHitsPercentage)
-        public ushort Hits => TryScalarEntity(out Friflo.Engine.ECS.Entity e) ? EcsScalars.Hits(e) : (ushort)0;
+        public ushort Hits => TryScalarEntity(out Record e) ? EcsScalars.Hits(e) : (ushort)0;
 
-        public ushort HitsMax => TryScalarEntity(out Friflo.Engine.ECS.Entity e) ? EcsScalars.HitsMax(e) : (ushort)0;
+        public ushort HitsMax => TryScalarEntity(out Record e) ? EcsScalars.HitsMax(e) : (ushort)0;
         public bool IsClicked;
         private uint _serial;
-        public string Name => TryScalarEntity(out Friflo.Engine.ECS.Entity e) ? EcsScalars.Name(e) : null;
+        public string Name => TryScalarEntity(out Record e) ? EcsScalars.Name(e) : null;
 
         public uint Serial { get => _serial; set { FunnelCheck.WriteSerial(this, value); _serial = value; } }
         public HitsRequestStatus HitsRequest;
@@ -178,7 +178,7 @@ namespace ClassicUO.Game.GameObjects
         public Direction Direction
         {
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
-            get => TryRecord(out Friflo.Engine.ECS.Entity e) ? (Direction)EcsScalars.Facing(e) : Direction.North;
+            get => TryRecord(out Record e) ? (Direction)EcsScalars.Facing(e) : Direction.North;
         }
 
         /// <summary>

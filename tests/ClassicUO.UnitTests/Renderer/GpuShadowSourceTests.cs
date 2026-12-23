@@ -12,7 +12,6 @@ using ClassicUO.Renderer;
 using ClassicUO.UnitTests.Game.Scenes;
 using ClassicUO.UnitTests.Ecs;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 using Uo.Pack;
 using Uo.Render;
 using Xunit;
@@ -110,7 +109,7 @@ public sealed class GpuShadowSourceTests
                 Settings.GlobalSettings = new Settings { GpuShadowSourceParity = enabled };
                 for (int replay = 0; replay < 2; replay++)
                 {
-                    var row = EcsRead.Row(entity);
+                    var row = Records.Row(entity);
                     extract.Begin(in tables, 0, 0);
                     extract.Emit(entity, row, in row.Get<AnimationState>(), in row.Get<MobileRenderState>(), 600, 400, 201.28f, cache);
                     var shadows = extract.Instances.ToArray().Where(s => s.Mode == HueMode.Shadow).ToArray();

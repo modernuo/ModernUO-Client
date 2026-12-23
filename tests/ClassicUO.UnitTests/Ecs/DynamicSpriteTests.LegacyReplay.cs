@@ -3,12 +3,11 @@ using System.Runtime.CompilerServices;
 using ClassicUO.Assets;
 using ClassicUO.Ecs;
 using ClassicUO.Game;
+using ClassicUO.Graphics;
 using ClassicUO.Renderer;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 using Uo.Pack;
 using Xunit;
-using EcsEntity = Friflo.Engine.ECS.Entity;
 
 namespace ClassicUO.UnitTests.Ecs
 {
@@ -20,16 +19,16 @@ namespace ClassicUO.UnitTests.Ecs
         {
             public readonly List<LegacyDraw> Calls = new List<LegacyDraw>();
 
-            public bool Draw(Texture2D texture, Vector2 position, Rectangle source, Vector3 hue, bool flip, bool scaled, float depth, SpriteCaptureMode mode)
+            public bool Draw(GfxTexture texture, Vector2 position, Rectangle source, Vector3 hue, bool flip, bool scaled, float depth, SpriteCaptureMode mode)
             {
                 Calls.Add(new LegacyDraw { Texture = texture, Position = position, Source = source, Hue = hue, Depth = depth, Flip = flip, Mode = mode });
 
                 return true;
             }
 
-            public bool DrawRotated(Texture2D texture, Vector2 position, Rectangle source, Vector3 hue, float rotation, float depth) => true;
+            public bool DrawRotated(GfxTexture texture, Vector2 position, Rectangle source, Vector3 hue, float rotation, float depth) => true;
 
-            public bool DrawSitted(Texture2D texture, Vector2 position, Rectangle source, Vector3 mod, Vector3 hue, bool flip, float depth)
+            public bool DrawSitted(GfxTexture texture, Vector2 position, Rectangle source, Vector3 mod, Vector3 hue, bool flip, float depth)
             {
                 Calls.Add(new LegacyDraw
                 {
@@ -51,7 +50,7 @@ namespace ClassicUO.UnitTests.Ecs
             return batcher;
         }
 
-        private static List<LegacyDraw> FreshLegacyCalls(MobileSpriteExtract extract, FakeAtlas atlas, EcsEntity e, int x, int y, float depth,
+        private static List<LegacyDraw> FreshLegacyCalls(MobileSpriteExtract extract, FakeAtlas atlas, Record e, int x, int y, float depth,
             out Rectangle fi, out MobileSpriteExtract.LightRequest[] lights)
         {
             UltimaBatcher2D batcher = RecordingBatcher(out CallRecorder rec);
@@ -64,11 +63,11 @@ namespace ClassicUO.UnitTests.Ecs
             return rec.Calls;
         }
 
-        private static List<LegacyDraw> DrawLegacyCalls(MobileSpriteExtract extract, FakeAtlas atlas, EcsEntity e, int x, int y, float depth,
+        private static List<LegacyDraw> DrawLegacyCalls(MobileSpriteExtract extract, FakeAtlas atlas, Record e, int x, int y, float depth,
             MobileFrameCache cache)
         {
             UltimaBatcher2D batcher = RecordingBatcher(out CallRecorder rec);
-            EcsRow data = EcsRead.Row(e);
+            EcsRow data = Records.Row(e);
             extract.DrawLegacy(batcher, atlas, e, data, in data.Get<AnimationState>(), in data.Get<MobileRenderState>(), x, y, depth, cache);
 
             return rec.Calls;
@@ -95,7 +94,7 @@ namespace ClassicUO.UnitTests.Ecs
             (AnimationsLoader anims, _) = AnimFixture(5);
             var atlas = new FakeAtlas(anims, System.Array.Empty<SpriteEntry>());
             var mirror = new WorldMirror();
-            EcsEntity e = MobileCase(mirror, name);
+            Record e = MobileCase(mirror, name);
             var extract = new MobileSpriteExtract(anims);
             var cache = new MobileFrameCache { SelectValid = true, SelectGen = 1 };
             // the camera and the base depth move between frames; the walking offset too
@@ -104,7 +103,7 @@ namespace ClassicUO.UnitTests.Ecs
 
             foreach ((int x, int y, float depth, short ox) in frames)
             {
-                e.GetComponent<MobileRenderState>().OffsetX = ox;
+                Records.GetCold<MobileRenderState>(e).OffsetX = ox;
                 List<LegacyDraw> want = FreshLegacyCalls(extract, atlas, e, x, y, depth, out Rectangle fi, out MobileSpriteExtract.LightRequest[] lights);
                 List<LegacyDraw> got = DrawLegacyCalls(extract, atlas, e, x, y, depth, cache);
                 AssertSameLegacy(want, fi, lights, got, extract, name);
@@ -123,7 +122,7 @@ namespace ClassicUO.UnitTests.Ecs
             (AnimationsLoader anims, _) = AnimFixture(5);
             var atlas = new FakeAtlas(anims, System.Array.Empty<SpriteEntry>()) { PendingBody = pending };
             var mirror = new WorldMirror();
-            EcsEntity e = MobileCase(mirror, name);
+            Record e = MobileCase(mirror, name);
             var extract = new MobileSpriteExtract(anims);
             var cache = new MobileFrameCache { SelectValid = true, SelectGen = 1 };
 
@@ -144,7 +143,7 @@ namespace ClassicUO.UnitTests.Ecs
                 (AnimationsLoader anims, _) = AnimFixture(5);
                 var atlas = new FakeAtlas(anims, System.Array.Empty<SpriteEntry>());
                 var mirror = new WorldMirror();
-                EcsEntity e = MobileCase(mirror, "equipped");
+                Record e = MobileCase(mirror, "equipped");
                 var extract = new MobileSpriteExtract(anims);
                 var cache = new MobileFrameCache { SelectValid = true, SelectGen = 1 };
 
@@ -159,14 +158,14 @@ namespace ClassicUO.UnitTests.Ecs
 
                 Frame("first", false);
                 Frame("same", true);
-                e.GetComponent<MobileRenderState>().Alpha = 120;
+                Records.GetCold<MobileRenderState>(e).Alpha = 120;
                 Frame("alpha", false);
                 Frame("alpha again", true);
-                e.GetComponent<MobileRenderState>().OverrideHue = 0x0035;
+                Records.GetCold<MobileRenderState>(e).OverrideHue = 0x0035;
                 Frame("override hue", false);
-                e.GetComponent<Hue>().Value = 0x0021;
+                Records.GetCold<Hue>(e).Value = 0x0021;
                 Frame("body hue", false);
-                e.GetComponent<AnimationState>().Frame = 2;
+                Records.GetCold<AnimationState>(e).Frame = 2;
                 cache.SelectGen++;
                 Frame("new selection", false);
                 Frame("new selection again", true);
@@ -178,7 +177,7 @@ namespace ClassicUO.UnitTests.Ecs
                 // an uncacheable selection is selected again every frame (MobileAnimationSystem: a new SelectGen)
                 cache.SelectGen++;
                 Frame("uncacheable selection again", false);
-                e.GetComponent<AnimationState>().Flags &= ~AnimStateFlags.Visible;
+                Records.GetCold<AnimationState>(e).Flags &= ~AnimStateFlags.Visible;
                 Assert.Empty(DrawLegacyCalls(extract, atlas, e, 600, 400, 812.25f, cache));
                 Assert.False(cache.LegacyValid);
             });

@@ -2,19 +2,17 @@
 
 using System;
 using System.Runtime.CompilerServices;
-using Microsoft.Xna.Framework.Graphics;
+using ClassicUO.Graphics;
 
 namespace ClassicUO.Renderer
 {
-    // legacy_flush_lazy (default off): an instance flush leaves HueInstancedTechnique applied, and the next ApplyEffect that
-    // needs the selected technique (a quad, mesh or direct draw) puts it back; an instance flush that follows another keeps
-    // the technique and, with no parameter change since, skips its pass apply. The quad vertex buffer is bound again by the
-    // draws that use it (ApplyStates) instead of after every instance flush. Off: every instance flush applies the instanced
-    // pass, then restores the technique, applies the pass again and binds the quad stream, as before.
-    // legacy_small_flush (default 0, off): an instance flush of at most that many sprites, drawn while the selected technique
-    // is applied and is HueTechnique (the instanced pass's pixel shader), goes up as quads (LegacySpriteInstance.Expand, the
-    // vertex the instanced shader builds) and so switches no technique.
-    // CUO_LEGACY_FLUSH_CHECK=1 (LegacyFlushCheck) compares the applied technique and committed parameters with what each draw needs.
+    // legacy_flush_lazy: whether an instance flush leaves HueInstanced as the program for the next one. The device now does that
+    // for both states of the switch: it changes the program only when a draw needs another one. What is left of the switch is
+    // its part in legacy_small_flush.
+    // legacy_small_flush (default 0, off): an instance flush of at most that many sprites, while the last draw was not an
+    // instance flush kept by legacy_flush_lazy and the selected program is Hue (the pixel shader of HueInstanced), goes up as
+    // quads (LegacySpriteInstance.Expand, the vertex the instanced shader builds) and so changes no program.
+    // CUO_LEGACY_FLUSH_CHECK=1 (LegacyFlushCheck) compares the program and the uniforms the device was given with what each draw needs.
     public sealed partial class UltimaBatcher2D
     {
         /// <summary>legacy_flush_lazy: set by the client.</summary>
@@ -23,42 +21,23 @@ namespace ClassicUO.Renderer
         /// <summary>legacy_small_flush: instance flushes of at most this many sprites take the quad path (0: off). Set by the client.</summary>
         public int SmallFlushInstances { get; set; }
 
-        // legacy_flush_lazy: the basic effect's last applied pass is the instanced one (only ever set with the switch on)
+        // legacy_flush_lazy: the last flush drew instances (only ever set with the switch on)
         private bool _instancedApplied;
 
-        // FrameStats (CollectFrameStats): basic effect pass applies, technique sets around instance draws, vertex stream binds by
-        // the batcher, and the instance flushes (and their sprites) that legacy_small_flush sent to the quad path
-        public static int FramePassApplies, FrameTechniqueSets, FrameStreamBinds, FrameSmallFlushes, FrameSmallFlushSprites;
+        // FrameStats: the instance flushes (and their sprites) that legacy_small_flush sent to the quad path
+        public static int FrameSmallFlushes, FrameSmallFlushSprites;
 
-        /// <summary>Whether an instance flush must apply the instanced pass: always with the switch off; on, unless it is
-        /// still applied with the current parameters.</summary>
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        internal static bool NeedsInstancedApply(bool lazy, bool instancedApplied, bool effectDirty)
-        {
-            return !lazy || !instancedApplied || effectDirty;
-        }
+        // the device's counters at the start of the frame
+        private static long _frameApplies;
+        private static int _framePrograms, _frameVertexBuffers;
 
-        /// <summary>Whether a draw with the selected technique must apply its pass, and whether it must set the technique back first.</summary>
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        internal static bool NeedsNormalApply(bool effectDirty, bool instancedApplied)
-        {
-            return effectDirty || instancedApplied;
-        }
+        /// <summary>FrameStats: applies of a program with its uniforms, program changes and vertex buffer bindings this frame.</summary>
+        public static int FramePassApplies => (int)(GfxCounters.Applies - _frameApplies);
+        public static int FrameTechniqueSets => GfxCounters.Programs - _framePrograms;
+        public static int FrameStreamBinds => GfxCounters.VertexBuffers - _frameVertexBuffers;
 
-        /// <summary>After an instance draw: whether to set the selected technique back now (the caller then applies its pass,
-        /// which <paramref name="effectDirty"/> asks for). With the switch on and the instanced pass applied, it stays.</summary>
-        internal static bool InstancedEnd(bool lazy, ref bool instancedApplied, ref bool effectDirty)
-        {
-            if (lazy && instancedApplied)
-            {
-                return false;
-            }
-
-            instancedApplied = false;
-            effectDirty = true;
-
-            return true;
-        }
+        /// <summary>Applies since start (DevBench reports them per plan entry).</summary>
+        public static long EffectApplies => GfxCounters.Applies;
 
         /// <summary>
         /// legacy_small_flush: the pending instances go up as quads when there are at most <paramref name="threshold"/> of them,
@@ -71,91 +50,17 @@ namespace ClassicUO.Renderer
                    hueSelected && !geo && !recording && !suppressed;
         }
 
-        // Before an instance draw: binds HueInstancedTechnique with the current parameters unless legacy_flush_lazy finds it applied.
-        private void BeginInstancedPass()
+        // the states of a quad, mesh or direct draw
+        private void ApplyNormalStates()
         {
-            if (!NeedsInstancedApply(LazyTechniqueRestore, _instancedApplied, _effectDirty))
-            {
-                return;
-            }
-
-            DevApplyInstanced();
-            EffectApplies++;
-
-            // legacy_flush_lazy: committed only once the apply succeeded, so a failed apply is never taken for an applied pass
-            if (LazyTechniqueRestore)
-            {
-                _instancedApplied = true;
-                _effectDirty = false;
-            }
-
-            if (CollectFrameStats)
-            {
-                FramePassApplies++;
-                FrameTechniqueSets++;
-            }
-#if CUO_DEVTOOLS
-            LegacyFlushCheck.Applied(this);
-#endif
+            _instancedApplied = false;
+            ApplyStates(_program);
         }
 
-        // After an instance flush. Off: the selected technique, its pass and the quad stream are bound again at once. On: they stay
-        // as they are until a draw needs them (ApplyEffect, ApplyStates).
-        private void EndInstancedPass()
+        private void ApplyInstancedStates()
         {
-            if (!InstancedEnd(LazyTechniqueRestore, ref _instancedApplied, ref _effectDirty))
-            {
-                return;
-            }
-
-            DevRestoreTechnique();
-
-            if (CollectFrameStats)
-            {
-                FrameTechniqueSets++;
-            }
-
-            ApplyEffect();
-            BindQuadStream();
-        }
-
-        // ApplyEffect's slow part: legacy_flush_lazy's deferred technique restore, then the pass
-        [MethodImpl(MethodImplOptions.NoInlining)]
-        private void ApplyNormalPass()
-        {
-            if (_instancedApplied)
-            {
-                DevRestoreTechnique();
-                _instancedApplied = false;
-
-                if (CollectFrameStats)
-                {
-                    FrameTechniqueSets++;
-                }
-            }
-
-            DevApplyPass();
-            _effectDirty = false;
-            EffectApplies++;
-
-            if (CollectFrameStats)
-            {
-                FramePassApplies++;
-            }
-#if CUO_DEVTOOLS
-            LegacyFlushCheck.Applied(this);
-#endif
-        }
-
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private void BindQuadStream()
-        {
-            DevStream(_vertexBuffer);
-
-            if (CollectFrameStats)
-            {
-                FrameStreamBinds++;
-            }
+            _instancedApplied = LazyTechniqueRestore;
+            ApplyStates(GfxProgram.HueInstanced);
         }
 
         // legacy_small_flush: moves the pending instances into the (empty) quad queue as the quads they expand to
@@ -187,7 +92,7 @@ namespace ClassicUO.Renderer
         private bool SmallFlushOn()
         {
             return TakesSmallFlush(Math.Min(SmallFlushInstances, _vertexInfo.Length), _numInstances, _numSprites, _instancedApplied,
-                DevHueSelected, _geoOn, _recordPass != null, _suppress);
+                _program == GfxProgram.Hue, _geoOn, _recordPass != null, _suppress);
         }
     }
 }

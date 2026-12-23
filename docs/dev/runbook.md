@@ -2,7 +2,7 @@
 
 This runbook covers building the ModernUO client, converting a UO install into an asset pack, running the client against a pack and a local ModernUO server, running the tests, and the switches and checkers used to verify changes. Paths use `<repo>` (the checkout), `<uo-install>` (a UO client folder) and `<pack>` (a converted pack folder).
 
-Related docs: [pack-format.md](pack-format.md), [data-formats.md](data-formats.md), [bodies.md](bodies.md), [layer-rules.md](layer-rules.md), [render-order.md](render-order.md), [macos.md](macos.md) (build, run and test on Apple silicon).
+Related docs: [pack-format.md](pack-format.md), [data-formats.md](data-formats.md), [bodies.md](bodies.md), [layer-rules.md](layer-rules.md), [render-order.md](render-order.md), [graphics-interface.md](graphics-interface.md), [macos.md](macos.md) (build, run and test on Apple silicon).
 
 ## Prerequisites
 
@@ -32,7 +32,7 @@ dotnet build <repo>/src/ClassicUO.Client/ClassicUO.Client.csproj -c Release
 dotnet build <repo>/src/ClassicUO.Client/ClassicUO.Client.csproj -c Debug
 ```
 
-Output goes to `<repo>/bin/Release/net11.0/` and `<repo>/bin/Debug/net11.0/`. The executable is `cuo`.
+Output goes to `<repo>/bin/Release/` and `<repo>/bin/Debug/`. The executable is `cuo`.
 
 ### The `CuoDevTools` property
 
@@ -281,6 +281,28 @@ CUO_WRITE_BUDGET_REGEN=1 dotnet test <repo>/tests/ClassicUO.UnitTests -c Release
 
 `CUO_WRITE_BUDGET_DUMP=<file>` writes every found site as `file:line:field:receiver:kind`.
 
+### The record store: refs, the stress build and the reference files
+
+Client code reads and writes records through `Records` and `RecordQueries` (`src/ClassicUO.Ecs/Records.cs`). A `ref` or an `EcsRow` from them is valid only until the next structural change of the store: a record created or deleted, or a component or a tag added or removed. Read it again after every call that may do one of these. A release build does not detect a ref kept too long: it reads old values, loses writes, or writes to another record. The remarks on `RecordStore` list the other misuse that is silent.
+
+`-p:CuoRecordStress=true` builds a variant that finds such refs. Every structural change moves the store's arrays and fills the old ones with nonsense, so a kept ref shows at once. It has output folders of its own (`stress`), works with both `CuoDevTools` values and is slow; do not measure with it.
+
+```
+dotnet test <repo>/tests/ClassicUO.UnitTests -c Release -p:CuoRecordStress=true
+```
+
+One failure is expected there: `EffectPoolTests.A_Warm_Pool_Allocates_Nothing_Per_Effect`, because the new arrays are allocations.
+
+`MirrorParityTests` and `ReplayReferenceTests` drive a world with server packets and compare hashes of its state with `Ecs/MirrorParity.txt` and `Replay/ReplayReference.txt`. When a change of behaviour is intended, write the files again; that run fails on purpose, and the next one without the variable must pass:
+
+```
+CUO_PARITY_REGEN=1 dotnet test <repo>/tests/ClassicUO.UnitTests -c Release --filter "MirrorParityTests|ReplayReferenceTests"
+```
+
+A regeneration accepts whatever the code gives. The commit that has the new files must therefore name the intended change.
+
+To find or show a difference, run `MirrorParityTests` on the code before the change with `CUO_PARITY_DUMP=<folder>/before` and on the code after it with `CUO_PARITY_DUMP=<folder>/after`. Each run writes what every step changed. A run that finds, beside its own dump, another one that differs from it fails with the first packet after which the states differ, and with the records and components of both sides.
+
 ## Settings switches
 
 These `settings.json` keys select ECS, renderer, network, loop, asset and cache paths. The player-facing test guide for these switches is [public-testing.md](../public-testing.md). Defaults are from `src/ClassicUO.Client/Configuration/Settings.cs`. A new ECS path lands with its switch off; the old path stays until the new one is the default and has been verified. Plain user preferences (login, window and reconnect options) are not listed.
@@ -342,7 +364,7 @@ Switches that became permanent are removed with their off path, override and che
 | `light_range_tiles`, `light_budget` | `0`, `256` | `light_range`'s range in tiles (`0` auto) and the most lights kept (`0` = 256, at most 4096) |
 | `light_batch` | `false` (Medium preset: on) | With `light_occlusion` on, the light pass collects every light's occluders first, draws the lights with none in one batch without the stencil, then the occluded ones with their masks as before. Additive blending is order-free, so the light target is the same. Both renderers. Env `CUO_LIGHT_BATCH=1\|0`; driver `lightbatch on\|off`; checker `CUO_LIGHT_BATCH_CHECK=1` |
 | `legacy_instanced_sprites` | `true` | Legacy renderer only. The world pass's sprites (including its own text and gumps; the UI pass stays on quads) go up as 44-byte instances that `IsometricWorld.fx` expands into the same quad the CPU builds (pixel-identical), instead of 192-byte quads, cutting the upload per sprite. Calls an instance cannot reproduce exactly (rotation, origin, geo mode, a capture) and devices without hardware instancing use the quad path. FrameStats keys `leg_inst_sprites`, `leg_quad_sprites`, `leg_path_switches`, `leg_inst_bytes`. Env `CUO_LEGACY_INSTANCED=1\|0`; driver `legacyinstanced on\|off`; checker `CUO_LEGACY_INSTANCED_CHECK=1` |
-| `legacy_flush_lazy`, `legacy_small_flush` | `true`, `0` | Legacy renderer, with `legacy_instanced_sprites`. Lazy: after an instance flush the instanced technique stays applied until a quad, mesh or direct draw needs the other one, so back-to-back instance flushes (and the last one before End) skip the technique restore, the pass re-apply and the quad stream bind; a parameter change or Begin still re-applies. Small flush: an instance flush of at most that many sprites (at most 256), drawn while the normal technique is applied and it is `HueTechnique`, goes up as the quads the instances expand to, so it switches no technique. Same draws and pixels either way. FrameStats keys `leg_pass_applies`, `leg_technique_sets`, `leg_stream_binds`, `leg_small_flushes`, `leg_small_flush_sprites` (whole frame, all passes); small-flushed sprites are also counted in `leg_quad_sprites` (they go up as quads), so compare `leg_quad_sprites - leg_small_flush_sprites` across small-flush on and off. A `legacy_small_flush` above 256 or below 0 is clamped on load. Env `CUO_LEGACY_FLUSH_LAZY=1\|0`, `CUO_LEGACY_SMALL_FLUSH=<n>`; driver `legacyflush on\|off`, `smallflush <n>`; checker `CUO_LEGACY_FLUSH_CHECK=1` |
+| `legacy_flush_lazy`, `legacy_small_flush` | `true`, `0` | Legacy renderer, with `legacy_instanced_sprites`. Lazy: after an instance flush the instanced program stays applied until a quad, mesh or direct draw needs the other one, so back-to-back instance flushes (and the last one before End) skip the program change, the re-apply and the quad buffer bind; a parameter change still re-applies. Small flush: an instance flush of at most that many sprites (at most 256), drawn while the normal program is applied and it is `Hue`, goes up as the quads the instances expand to, so it switches no program. Same draws and pixels either way. FrameStats keys `leg_pass_applies`, `leg_technique_sets`, `leg_stream_binds`, `leg_small_flushes`, `leg_small_flush_sprites` (whole frame, all passes); small-flushed sprites are also counted in `leg_quad_sprites` (they go up as quads), so compare `leg_quad_sprites - leg_small_flush_sprites` across small-flush on and off. A `legacy_small_flush` above 256 or below 0 is clamped on load. Env `CUO_LEGACY_FLUSH_LAZY=1\|0`, `CUO_LEGACY_SMALL_FLUSH=<n>`; driver `legacyflush on\|off`, `smallflush <n>`; checker `CUO_LEGACY_FLUSH_CHECK=1` |
 | `legacy_chunk_items` | `false` | Legacy renderer, with `legacy_instanced_sprites`, circle of transparency off: settled chunk items are replayed at their original walk positions instead of rebuilding their sprites. Env `CUO_LEGACY_CHUNK_ITEMS=1\|0` |
 | `light_occlusion` | `false` (Medium preset: on) | A surface glow (a lit window's beam: the light shape's class in the pack's `lightclass.bin`, else the emitter's tiledata Wall/Window flags, as `light_alpha_fade` classifies them) is masked by the art of other statics, multi pieces and ground items that cover its light point and are drawn after it in the world draw (the occluders' art goes into the light target's stencil, per light). Its own emitter, and objects on its own tile or beside it on the same wall line, do not mask it. A lit window's glow is also hidden by wall pieces in front whose visible face turns away from it. Translucent and internal tiles, flat walkable surfaces (floors) and mobiles never occlude, and an object hides the glow only where the world draws it at least half opaque. Radial lights (candles, lamps, torches, braziers, fire fields, mobiles' lights) are never masked and get no occluder search or stencil work: the light map multiplies the frame, so they light the objects in front of them (the separate `light_occlusion_surface_only` switch was folded in; an old `settings.json` naming it still loads). Both renderers. Env `CUO_LIGHT_OCCLUSION=1\|0`; driver `lightocclusion on\|off`; checker `CUO_LIGHT_OCCLUSION_CHECK=1` compares each masked light's occluders with a scan of every tile of every drawn chunk, counts the radial lights with occluders left unmasked and reports a radial light drawn masked as a mismatch |
 | `light_occlusion_cache` | `true` | With `light_occlusion`: each surface glow keeps the objects its occluder search found and later frames test only those, until a chunk, the light or the drawn chunks change. Same occluders as the full search. Env `CUO_LIGHT_OCCLUSION_CACHE=1\|0`; checker `CUO_LIGHT_OCCLUSION_CACHE_CHECK=1` |
@@ -373,6 +395,8 @@ Switches that became permanent are removed with their off path, override and che
 | `event_loop_macos` | `false` | macOS: wait between frames in SDL's Cocoa wait, ended by a kqueue over the socket and the cross-thread wake, instead of the legacy loop. Windows always uses its event loop and ignores the key. Env `CUO_EVENT_LOOP_MACOS=1\|0` |
 | `event_loop_linux` | `false` | Linux: wait between frames in epoll (socket, wake eventfd, timerfd deadline, X11/Wayland display fd, SDL event watch) instead of the legacy loop's `Sleep(1)` and spin. Read once; the log names the waiter (`main loop: Event (epoll-x11)`). No effect on other OSes |
 | `worldmap_idle_loop` | `false` | With the world map open, the loop polls at `event_loop_max_wait_ms` only while a map image loads; otherwise the gump's work is deadlines (the 250 ms party/guild query, the 1 s stale-entity prune), and packets and input wake it as before. Off: an open map keeps the loop at the `event_loop_max_wait_ms` cadence. Env `CUO_WORLDMAP_IDLE_LOOP=1\|0`; checker `CUO_WORLDMAP_IDLE_CHECK=1` |
+| `world_map_tiles` | `false` | The world map gump draws 512 x 512 tiles built in the background from the pack's map regions, for the part on screen and one ring around it, instead of one texture of the whole facet from the PNG cache. Zoomed out it shows averaged, gently sharpened levels (1:2, 1:4, 1:8), and the facet's 1:8 tiles stay loaded and lie underneath while others load. RGB565 where the device samples it, else RGBA8; at most 16 MB of textures for a map up to 1000 x 800 and in proportion up to 32 MB at 2560 x 1440 (a view that needs more than 32 MB uses the next coarser level). A tile that cannot be built or uploaded leaves the coarser one underneath visible and is tried again when the list of wanted tiles next changes (`map wait` then ends in its timeout). A facet whose regions are not 64 blocks a side is logged and uses the whole-facet image. Read when the map opens or changes facet. Env `CUO_WORLD_MAP_TILES=1\|0`; checker `CUO_WORLD_MAP_TILES_CHECK=1` |
+| `world_map_ground_textures` | `true` | Only with `world_map_tiles`. At a zoom of 2, 4 and 6 or 8 the map's land shows its own textures from the pack, averaged to 2 x 2, 4 x 4 and 8 x 8 pixels a cell, with the usual slope shade. A cell won by a static, land without a texture and land that is never drawn keep one flat radar colour. These detail tiles count towards the texture limit of `world_map_tiles`: a view whose tiles do not fit uses the next coarser level. The 1:1 tiles show enlarged until they are built. The averaged textures are made on the map's workers when a tile first needs them and stay for the process: 336 bytes each, about 1 MB for all of a full install's land textures. Off: a zoom above 1 enlarges the 1:1 tiles. Read when the map opens. Env `CUO_WORLD_MAP_GROUND_TEXTURES=1\|0` |
 | `asset_ready_wake` | `false` | A frame presented with a missing sprite or chunk while a load is pending is followed by a present as soon as a worker load completes (art, texmap, gump and animation decodes, Gpu page loads and chunk bakes wake the loop wait), with a 33 ms fallback deadline. Env `CUO_ASSET_READY_WAKE=1\|0`; checker `CUO_ASSET_WAKE_CHECK=1` counts completed loads still missing and presents later than one display interval after a completion |
 
 ### Assets and prefetch
@@ -432,8 +456,9 @@ Checkers compare a new path with the old one and log mismatches. Do not measure 
 | `CUO_VIEW_MARGIN_WHATIF=1` | Dev. With FrameStats on, `view_margin_cull`, `view_margin_walk` and `view_margin_body` count what they would leave out while switched off (FrameStats `vm_margin_*`, `vm_ring_*`, `vm_body_mobiles_skipped`). Leave it unset in timing runs: the counting runs the switch's decision every frame |
 | `CUO_LIGHT_RANGE_CHECK=1`, `CUO_LIGHT_BATCH_CHECK=1` | Dev. Checkers of `light_range` (every light pass: kept lights inside the range with the rule's share, the budget kept the best ranks and faded the lowest; with the switch off it counts the lights it would drop; summary every 5 s) and `light_batch` (once a second with `light_occlusion` on: renders the other path first, reads the light target back and compares it pixel by pixel with the active path, expected identical; also counts the non-overlapping sets the occluded lights would form, count only; summary every 5 s). On a compare frame the other light checkers count both renders |
 | `CUO_LEGACY_INSTANCED_CHECK=1` | Dev. Checker of `legacy_instanced_sprites`: every call routed to the instance path also builds the old quad, expands the instance and compares the bytes (expected identical); logs at most 20 mismatches (texture size, source and destination rectangles, hue, both vertex sets) and a summary every 5 s with the checked and mismatch counts |
-| `CUO_LEGACY_FLUSH_CHECK=1` | Dev. Checker of `legacy_flush_lazy` and `legacy_small_flush`: at every basic-effect draw, the pass last applied must be the one the draw needs (the selected technique for quad, mesh and direct draws, `HueInstancedTechnique` for instance draws), applied by this batcher since its Begin, with the effect's current parameter values, and the streams the batcher bound last must be the ones the draw reads (quad and land quad draws: the quad vertex buffer; instance and resident draws: the corner buffer and that instance buffer; direct and mesh draws read their caller's buffers and are not stream-checked) (the state the switch-off path gives every draw); a small flush must draw with `HueTechnique`. Effects applied outside the batcher are seen only through Begin. Logs at most 20 mismatches and a summary every 300 world frames with both switch states, the draws checked and the mismatch count; run it with the switches off too for the baseline |
+| `CUO_LEGACY_FLUSH_CHECK=1` | Dev. Checker of `legacy_flush_lazy` and `legacy_small_flush`: at every draw the graphics device must hold the program the draw needs (the selected one for quad, mesh and direct draws, `HueInstanced` for instance draws) and the batcher's current uniforms, the state the switch-off path gives every draw; a small flush must draw with `Hue`. Buffers are not checked: each draw names its own. Logs at most 20 mismatches and a summary every 300 world frames with both switch states, the draws checked and the mismatch count; run it with the switches off too for the baseline |
 | `CUO_ASSET_WAKE_CHECK=1`, `CUO_LOOP_IDLE_CHECK=1`, `CUO_VSYNC_PRESENT_CHECK=1`, `CUO_PRESENT_CAP_CHECK=1`, `CUO_WORLDMAP_IDLE_CHECK=1` | Dev. Checkers of `asset_ready_wake`, `event_loop_idle_wait`, `vsync_present_on_change`, `present_at_display_rate` and `worldmap_idle_loop`; each logs a summary with the switch state every 5 s |
+| `CUO_WORLD_MAP_TILES_CHECK=1` | Dev. Checker of `world_map_tiles`: also builds the old whole-facet image from the pack and compares every 1:1 tile with it, before the rounding to 16 bits (zoom 0.75 or closer; coarser levels and the detail tiles of `world_map_ground_textures` have no old counterpart, but the 1:1 tiles under the detail tiles are compared). Cells where a static now shows on land that is never drawn, and the cells their height shades, are the intended difference and are counted as `nodraw`; the rest are logged (at most 50) and counted as `mismatches`, expected 0. The first tile of a facet waits a second or more for the old image, which holds about 150 MB. `[worldmap-tiles-check]` summary with the switch state every 5 s when there are new tiles |
 | `CUO_GUMP_LAYOUT_CHECK=1`, `CUO_GUMP_RESEND_CHECK=1`, `CUO_FONT_LAYOUT_CHECK=1`, `CUO_TEXT_QUAD_CHECK=1`, `CUO_TEXT_CACHE_CHECK=1`, `CUO_SHARED_CLILOC_CHECK=1` | Dev. Checkers of `gump_layout_v2` and `gump_layout_cache`, `gump_resend_patch`, the font layout pool (a layout reused while still held), `text_quad_cache`, `text_string_cache` and `shared_cliloc` |
 | `CUO_ATLAS_LRU_CHECK=1`, `CUO_ANIM_LRU_CHECK=1` | Dev. Check reloads and freed pages of `atlas_lru` and `anim_atlas_lru` |
 | `CUO_GUMP_BUDGET_CHECK=1` | Dev. Gump decode budget checker ([buffer-pools.md](buffer-pools.md)) |
@@ -563,6 +588,42 @@ CUO_FRAMESTATS=1 CUO_BENCH_PLAN="vsync:off;world:gpu;spot:1495 1629:1" CUO_BENCH
 ```
 
 Go-to and teleport entries need an account with staff access on the shard.
+
+### Session driver: world map commands
+
+`-ecsdriver <file>` plays a script, one command per line, once the client is in game (`EcsSessionDriver`, `CuoDevTools=true` only). These commands photograph and time the world map, with `world_map_tiles` on or off (the switch, or `CUO_WORLD_MAP_TILES=1|0`). They act on the open map, so run `open worldmap` first.
+
+| Command | Effect |
+|---|---|
+| `map size <w> <h>` | The gump's size, its border of 4 pixels on each side included (at least 100 x 100) |
+| `map zoom <z>` | One of 0.125, 0.25, 0.5, 0.75, 1, 1.5, 2, 4, 6, 8 |
+| `map center <x> <y>` | Centres on a cell, in free view |
+| `map flip on\|off` | The 45-degree turn |
+| `map style plate\|outline\|both\|classic` | How names, health bars and markers are drawn (the menu's Name style; `both` is plate and outline) |
+| `map facet <n>` | Shows another facet, in free view |
+| `map drag <dx> <dy> <frames>` | Moves the centre by that many cells, evenly over that many drawn frames, in whole screen pixels as a mouse drag does (at zoom 0.125 a pixel is 8 cells) |
+| `map wait [seconds]` | Goes on when every wanted tile is built and uploaded (switch off: when the facet's image is), or after the timeout (60 s) |
+
+`map wait` logs one line, `map wait done` or `map wait TIMEOUT`. Its times count from the last `open worldmap` or `map` command that changed the view, for a drag from its last step, and are read about every 4 ms after the first draw of the new view:
+
+- `first picture`: a tile on screen has a texture. `visible`: every tile on screen is finished and uploaded, the coarse ones underneath included. `everything`: the other coarse tiles and the ring around the screen too. The whole-facet image has all three at once.
+- `tiles`: tiles with a texture. `textures`: their memory, or the image's. `other map`: kept averages, edge heights and pixel buffers, the averaged land textures and the chunks their page reader keeps (up to 4 MB, given back when the map closes or changes facet); the map loader's own caches and the free buffers in the pools are not counted.
+- `built for a gargoyle`: `yes` or `no`, the race the tiles were built for; `unknown` for the whole-facet image.
+
+A wrong command ends the script with an error. A missing facet or a closed map is logged as an error and the script goes on. As with changes made by hand, the size, zoom, turn, name style and free view are kept in the profile. `shot <name>` needs `CUO_BENCH_SHOTS=<dir>`; the map is in `<name>_gpu_ui.png`.
+
+```
+open worldmap
+map size 1000 800
+map flip off
+map zoom 1
+map center 4000 1629
+map wait 30
+shot felucca-4000
+map drag 1200 0 120
+map wait
+quit
+```
 
 ## Perf gate expectations
 

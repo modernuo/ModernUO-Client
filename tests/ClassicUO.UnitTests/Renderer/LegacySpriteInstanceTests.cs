@@ -178,7 +178,7 @@ namespace ClassicUO.UnitTests.Renderer
         {
             LegacySpriteInstance.SIZE_IN_BYTES.Should().BeLessThanOrEqualTo(48);
             LegacySpriteInstance.SIZE_IN_BYTES.Should().Be(Marshal.SizeOf<LegacySpriteInstance>());
-            LegacySpriteInstance.VertexDeclaration.VertexStride.Should().Be(LegacySpriteInstance.SIZE_IN_BYTES);
+            LegacySpriteInstance.SIZE_IN_BYTES.Should().Be(ClassicUO.Graphics.GfxBuffer.ElementSize(ClassicUO.Graphics.GfxBufferKind.SpriteInstances));
         }
     }
 }

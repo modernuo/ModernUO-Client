@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: BSD-2-Clause
 using ClassicUO.Configuration;
+using ClassicUO.Graphics;
 using ClassicUO.Loop;
 using ClassicUO.Utility.Logging;
-using Microsoft.Xna.Framework.Graphics;
 using static SDL3.SDL;
 
 namespace ClassicUO
@@ -48,8 +48,7 @@ namespace ClassicUO
 
             SDL_GetWindowSize(Window.Handle, out int winW, out int winH);
             SDL_GetWindowSizeInPixels(Window.Handle, out int pixW, out int pixH);
-            var pp = GraphicsDevice.PresentationParameters;
-            RenderTarget2D target = _renderTargets.WorldRenderTarget;
+            ClassicUO.Graphics.GfxTarget target = _renderTargets.WorldRenderTarget;
             int targetW = target?.Width ?? 0, targetH = target?.Height ?? 0;
             float displayScale = SDL_GetWindowDisplayScale(Window.Handle);
             float screenScale = ScreenScale;
@@ -58,19 +57,19 @@ namespace ClassicUO
             int fps = Settings.GlobalSettings.FPS;
             int rateMultiple = Settings.GlobalSettings.PresentRateMultiple;
 
-            if (_renderInfoLogged && winW == _riWinW && winH == _riWinH && pixW == _riPixW && pixH == _riPixH && pp.BackBufferWidth == _riBackW &&
-                pp.BackBufferHeight == _riBackH && targetW == _riTargetW && targetH == _riTargetH && displayScale == _riDisplayScale &&
+            if (_renderInfoLogged && winW == _riWinW && winH == _riWinH && pixW == _riPixW && pixH == _riPixH && GraphicsHost.BackBufferWidth == _riBackW &&
+                GraphicsHost.BackBufferHeight == _riBackH && targetW == _riTargetW && targetH == _riTargetH && displayScale == _riDisplayScale &&
                 screenScale == _riScreenScale && zoom == _riZoom && gpuScale == _riGpuScale && forcePoint == _riForcePoint &&
-                _presentMode == _riPresent && _displayHz == _riHz && fps == _riFps && _tickMode == _riLoop && _displayCapActive == _riCap &&
+                PresentMode == _riPresent && _displayHz == _riHz && fps == _riFps && _tickMode == _riLoop && _displayCapActive == _riCap &&
                 rateMultiple == _riRateMultiple && _refreshLocked == _riLocked)
             {
                 return;
             }
 
             _renderInfoLogged = true;
-            (_riWinW, _riWinH, _riPixW, _riPixH, _riBackW, _riBackH, _riTargetW, _riTargetH) = (winW, winH, pixW, pixH, pp.BackBufferWidth, pp.BackBufferHeight, targetW, targetH);
+            (_riWinW, _riWinH, _riPixW, _riPixH, _riBackW, _riBackH, _riTargetW, _riTargetH) = (winW, winH, pixW, pixH, GraphicsHost.BackBufferWidth, GraphicsHost.BackBufferHeight, targetW, targetH);
             (_riDisplayScale, _riScreenScale, _riZoom, _riGpuScale, _riForcePoint) = (displayScale, screenScale, zoom, gpuScale, forcePoint);
-            (_riPresent, _riHz, _riFps, _riLoop, _riCap, _riRateMultiple, _riLocked) = (_presentMode, _displayHz, fps, _tickMode, _displayCapActive, rateMultiple, _refreshLocked);
+            (_riPresent, _riHz, _riFps, _riLoop, _riCap, _riRateMultiple, _riLocked) = (PresentMode, _displayHz, fps, _tickMode, _displayCapActive, rateMultiple, _refreshLocked);
 
             // the Gpu world's pixel path (Uo.Render WorldRenderer/Renderer): scale < 0.999 trilinear (SampleTile for flat
             // tiles), else sharp-bilinear (texel-centre snap, point-sampled coverage for flat tiles); force_point: point sampler
@@ -78,10 +77,10 @@ namespace ClassicUO
 
             Log.Info(
                 $"[render-info] renderer={RendererStartup.Summary} world_renderer_setting={Settings.GlobalSettings.WorldRendererSetting} " +
-                $"window={winW}x{winH} window_pixels={pixW}x{pixH} backbuffer={pp.BackBufferWidth}x{pp.BackBufferHeight} world_target={targetW}x{targetH} " +
+                $"window={winW}x{winH} window_pixels={pixW}x{pixH} backbuffer={GraphicsHost.BackBufferWidth}x{GraphicsHost.BackBufferHeight} world_target={targetW}x{targetH} " +
                 $"display_scale={displayScale:0.###} screen_scale={screenScale:0.###} high_dpi={CUOEnviroment.IsHighDPI} camera_zoom={zoom:0.###} " +
                 $"gpu_world_scale={gpuScale:0.####} gpu_path={path} " +
-                $"present={_presentMode} vsync={GraphicManager.SynchronizeWithVerticalRetrace} refresh_hz={_displayHz:0.###} fps_limit={fps} loop={_tickMode} " +
+                $"present={PresentMode} vsync={GraphicsHost.VSync} refresh_hz={_displayHz:0.###} fps_limit={fps} loop={_tickMode} " +
                 $"present_at_display_rate={Settings.GlobalSettings.PresentAtDisplayRate} present_cap_active={_displayCapActive} " +
                 $"vsync_present_on_change={Settings.GlobalSettings.VsyncPresentOnChange} present_rate_multiple={rateMultiple} refresh_locked={_refreshLocked}");
         }

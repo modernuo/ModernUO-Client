@@ -1,3 +1,4 @@
+using ClassicUO.Graphics;
 using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
@@ -9,7 +10,6 @@ using ClassicUO.Game.GameObjects;
 using ClassicUO.Game.Scenes;
 using ClassicUO.Renderer;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 using Uo.Pack;
 using Uo.Render;
 using Xunit;
@@ -83,7 +83,7 @@ namespace ClassicUO.UnitTests.Ecs
             public Vector3 Hue;
             public float Depth, Rotation;
             public bool Rotated;
-            public BlendState Blend;
+            public GfxBlend? Blend;
         }
 
         // GameEffectView.Draw / DragEffect.Draw on the input's fields; (ArtX, ArtY) is the position before the art's draw offset
@@ -204,8 +204,8 @@ namespace ClassicUO.UnitTests.Ecs
             Assert.True(want.Same(in got), $"{name}: view {want} | ecs {got}");
 
             // the sink's blend state: GameEffectView's around its draw, none for DragEffect
-            BlendState sinkBlend = extract.Sprite.Rotated ? GameEffect.BlendStateOf(extract.Sprite.Blend) : null;
-            Assert.Same(view.Blend, sinkBlend);
+            GfxBlend? sinkBlend = extract.Sprite.Rotated ? GameEffect.BlendStateOf(extract.Sprite.Blend) : null;
+            Assert.Equal(view.Blend, sinkBlend);
 
             Assert.Equal(view.Light, extract.Light);
 
@@ -386,19 +386,13 @@ namespace ClassicUO.UnitTests.Ecs
         {
             Assert.Null(GameEffect.BlendStateOf(GraphicEffectBlendMode.Normal));
             Assert.Null(GameEffect.BlendStateOf(GraphicEffectBlendMode.ScreenRed));
-            Assert.Same(GameEffect.BlendStateOf(GraphicEffectBlendMode.Screen), GameEffect.BlendStateOf(GraphicEffectBlendMode.ScreenMore));
-
-            BlendState multiply = GameEffect.BlendStateOf(GraphicEffectBlendMode.Multiply);
-            Assert.Equal((Blend.Zero, Blend.SourceColor), (multiply.ColorSourceBlend, multiply.ColorDestinationBlend));
-            BlendState screen = GameEffect.BlendStateOf(GraphicEffectBlendMode.Screen);
-            Assert.Equal((Blend.One, Blend.One), (screen.ColorSourceBlend, screen.ColorDestinationBlend));
-            BlendState less = GameEffect.BlendStateOf(GraphicEffectBlendMode.ScreenLess);
-            Assert.Equal((Blend.DestinationColor, Blend.InverseSourceAlpha), (less.ColorSourceBlend, less.ColorDestinationBlend));
-            BlendState half = GameEffect.BlendStateOf(GraphicEffectBlendMode.NormalHalfTransparent);
-            Assert.Equal((Blend.DestinationColor, Blend.SourceColor), (half.ColorSourceBlend, half.ColorDestinationBlend));
-            BlendState blue = GameEffect.BlendStateOf(GraphicEffectBlendMode.ShadowBlue);
-            Assert.Equal((Blend.SourceColor, Blend.InverseSourceColor, BlendFunction.ReverseSubtract),
-                (blue.ColorSourceBlend, blue.ColorDestinationBlend, blue.ColorBlendFunction));
+            // what each blend is in FNA's terms: GfxStateTableTests
+            Assert.Equal(GfxBlend.Screen, GameEffect.BlendStateOf(GraphicEffectBlendMode.Screen));
+            Assert.Equal(GfxBlend.Screen, GameEffect.BlendStateOf(GraphicEffectBlendMode.ScreenMore));
+            Assert.Equal(GfxBlend.Multiply, GameEffect.BlendStateOf(GraphicEffectBlendMode.Multiply));
+            Assert.Equal(GfxBlend.ScreenLess, GameEffect.BlendStateOf(GraphicEffectBlendMode.ScreenLess));
+            Assert.Equal(GfxBlend.HalfTransparent, GameEffect.BlendStateOf(GraphicEffectBlendMode.NormalHalfTransparent));
+            Assert.Equal(GfxBlend.ShadowBlue, GameEffect.BlendStateOf(GraphicEffectBlendMode.ShadowBlue));
         }
 
         [Fact]

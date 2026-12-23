@@ -44,6 +44,9 @@ namespace ClassicUO.Loop
         private static long _firstSignalTs;
         private static volatile bool _armed, _wake;
 
+        // a change to present that is not tied to an incomplete frame (SignalChange)
+        private static int _change;
+
         // main thread
         private static bool _on, _listening, _incomplete, _scheduled;
         private static int _seen;
@@ -101,10 +104,29 @@ namespace ClassicUO.Loop
             }
         }
 
+        /// <summary>Draws started so far (main thread; wraps): work limited per frame compares it.</summary>
+        public static int Draws { get; private set; }
+
+        /// <summary>Any thread: a worker finished something the main thread has to pick up in Update and show (a world map
+        /// tile). Ends the event-loop wait, or the next one, whatever asset_ready_wake says.</summary>
+        public static void SignalChange()
+        {
+            NoteChange();
+            _waiter?.Wake();
+        }
+
+        /// <summary>Any thread: the next frame shows something new, so present on change draws it.</summary>
+        public static void NoteChange() => Volatile.Write(ref _change, 1);
+
+        /// <summary>Main thread: whether <see cref="NoteChange"/> was called since the last time. The caller keeps the
+        /// change until a frame is drawn.</summary>
+        public static bool TakeChange() => Volatile.Read(ref _change) != 0 && Interlocked.Exchange(ref _change, 0) != 0;
+
         /// <summary>Draw start: what completed so far is in this frame. Returns the first completion's time after the last
         /// incomplete present (Stopwatch ticks; 0: none).</summary>
         public static long BeginDraw()
         {
+            Draws++;
             _on = Enabled;
             bool listen = _on || AssetWakeCheck.On;
 
@@ -145,6 +167,7 @@ namespace ClassicUO.Loop
             _armed = _wake = _on = _listening = _incomplete = _scheduled = false;
             _seen = 0;
             _completions = 0;
+            _change = 0;
             _firstSignalTs = 0;
             _fallbackTick = long.MaxValue;
             _waiter = null;

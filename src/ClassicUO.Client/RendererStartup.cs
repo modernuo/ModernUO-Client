@@ -1,12 +1,9 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 using System;
-using System.Runtime.InteropServices;
 using ClassicUO.Configuration;
-using ClassicUO.Renderer;
+using ClassicUO.Graphics.Fna;
 using ClassicUO.Utility.Logging;
-using Microsoft.Xna.Framework.Graphics;
-using SDL3;
 
 namespace ClassicUO
 {
@@ -15,7 +12,7 @@ namespace ClassicUO
     /// <see cref="AfterDevice"/> in GameController.LoadContent after the assets load, before the login scene.
     /// CUO_RENDERER_PROBE_FAIL=device|world makes the matching probe fail, to test the fallbacks on a capable machine.
     /// </summary>
-    internal static unsafe class RendererStartup
+    internal static class RendererStartup
     {
         private static readonly string _simulateFail = Environment.GetEnvironmentVariable("CUO_RENDERER_PROBE_FAIL")?.Trim().ToLowerInvariant();
 
@@ -61,7 +58,7 @@ namespace ClassicUO
             {
                 1 => "OpenGL",
                 2 => "Vulkan",
-                _ => Environment.GetEnvironmentVariable("FNA3D_FORCE_DRIVER")
+                _ => FnaHost.ForcedDriver
             };
 
             if (string.IsNullOrWhiteSpace(userDriver))
@@ -73,11 +70,11 @@ namespace ClassicUO
 
             if (userDriver != null)
             {
-                Environment.SetEnvironmentVariable("FNA3D_FORCE_DRIVER", userDriver);
+                FnaHost.ForcedDriver = userDriver;
             }
             else if (_pre.Fna3dDriver != null)
             {
-                Environment.SetEnvironmentVariable("FNA3D_FORCE_DRIVER", _pre.Fna3dDriver);
+                FnaHost.ForcedDriver = _pre.Fna3dDriver;
             }
 
             if (_pre.GpuCandidate && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("SDL_GPU_DRIVER")))
@@ -95,12 +92,11 @@ namespace ClassicUO
 
         /// <summary>Decides Gpu or Legacy for the session and logs it. With Gpu, <paramref name="createWorld"/> has created the
         /// world pass (returns null, or the error). A forced gpu that can't run calls GpuDeviceLost.FailWorldSetup.</summary>
-        public static void AfterDevice(GraphicsDevice device, IntPtr gpuDevice, Func<string> createWorld)
+        public static void AfterDevice(FnaHost host, Func<string> createWorld)
         {
-            string sdlDriver = GpuInterop.GetDriverName(gpuDevice);
-            string fna3d = GpuInterop.GetFna3dDriverName(device) ?? "unknown";
-            // FNA's GraphicsAdapter.Description is the display's name, not the GPU's; on D3D11/OpenGL FNA3D logs its adapter itself
-            string adapter = gpuDevice != IntPtr.Zero ? GpuInterop.GetAdapterName(gpuDevice) : null;
+            string sdlDriver = host.SdlGpuBackend;
+            string fna3d = host.DriverName ?? "unknown";
+            string adapter = host.SdlGpuAdapterName; // on D3D11/OpenGL FNA3D logs its adapter itself
 
             PostDeviceDecision post = RendererSelection.AfterDevice(_pre, sdlDriver, () =>
                 _simulateFail == "world" ? "simulated (CUO_RENDERER_PROBE_FAIL=world)" : createWorld());
@@ -183,70 +179,9 @@ namespace ClassicUO
                 return new DeviceProbe(false, "simulated (CUO_RENDERER_PROBE_FAIL=device)");
             }
 
-            string backend = Environment.GetEnvironmentVariable("SDL_GPU_DRIVER");
-
-            if (string.IsNullOrEmpty(backend))
-            {
-                backend = "vulkan";
-            }
-
-            // SDL_GPU's Vulkan check loads the Vulkan loader through the video subsystem. FNA's own SDL_Init comes later
-            // (FNAPlatform), so init it for the probe only and quit again: FNA then initialises video as it always did.
-            if (!SDL.SDL_InitSubSystem(SDL.SDL_InitFlags.SDL_INIT_VIDEO))
-            {
-                return new DeviceProbe(false, $"SDL video init failed: {SDL.SDL_GetError()}");
-            }
-
-            try
-            {
-                // MojoShader gives FNA's effects only SPIR-V on SDL_GPU, so FNA3D's SDL_GPU driver works only on Vulkan
-                if (!SDL.SDL_GPUSupportsShaderFormats(SDL.SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_SPIRV, backend))
-                {
-                    return new DeviceProbe(false, $"no SDL_GPU {backend} device for SPIR-V shaders ({ErrorOr("no Vulkan driver")})");
-                }
-
-                // the same properties FNA3D's SDL_GPU driver checks in PrepareWindowAttributes and creates its device with
-                // (SDLGPU_INTERNAL_FillProperties): SPIR-V only, no optional features, hardware Vulkan only
-                uint props = SDL.SDL_CreateProperties();
-
-                try
-                {
-                    SDL.SDL_SetStringProperty(props, "SDL.gpu.device.create.name", backend);
-                    SDL.SDL_SetBooleanProperty(props, "SDL.gpu.device.create.debugmode", false);
-                    SDL.SDL_SetBooleanProperty(props, "SDL.gpu.device.create.preferlowpower", SDL.SDL_GetHintBoolean("FNA3D_PREFER_LOW_POWER", false));
-                    SDL.SDL_SetBooleanProperty(props, "SDL.gpu.device.create.shaders.spirv", true);
-                    SDL.SDL_SetBooleanProperty(props, "SDL.gpu.device.create.feature.clip_distance", false);
-                    SDL.SDL_SetBooleanProperty(props, "SDL.gpu.device.create.feature.depth_clamping", false);
-                    SDL.SDL_SetBooleanProperty(props, "SDL.gpu.device.create.feature.indirect_draw_first_instance", false);
-                    SDL.SDL_SetBooleanProperty(props, "SDL.gpu.device.create.vulkan.requirehardwareacceleration", true);
-
-                    if (!SDL.SDL_GPUSupportsProperties(props))
-                    {
-                        return new DeviceProbe(false, $"SDL_GPU {backend} does not support FNA3D's device properties ({ErrorOr("no suitable device")})");
-                    }
-                }
-                finally
-                {
-                    SDL.SDL_DestroyProperties(props);
-                }
-
-                return new DeviceProbe(true, null);
-            }
-            finally
-            {
-                SDL.SDL_QuitSubSystem(SDL.SDL_InitFlags.SDL_INIT_VIDEO);
-            }
+            return FnaHost.ProbeSdlGpu(out string reason) ? new DeviceProbe(true, null) : new DeviceProbe(false, reason);
         }
 
-        private static string ErrorOr(string fallback)
-        {
-            string e = SDL.SDL_GetError();
-
-            return string.IsNullOrEmpty(e) ? fallback : e;
-        }
-
-        /// <summary>Legacy's FNA3D driver when SDL_GPU can't run: D3D11 on Windows when a hardware feature level 10.0+ device
-        /// exists (what FNA3D's D3D11 driver requires), else OpenGL.</summary>
         private static string LegacyDriver()
         {
             if (Environment.GetEnvironmentVariable("CUO_RENDERER_LEGACY_DRIVER") is { Length: > 0 } forced)
@@ -254,36 +189,7 @@ namespace ClassicUO
                 return forced;
             }
 
-            return OperatingSystem.IsWindows() && D3D11Available() ? "D3D11" : "OpenGL";
-        }
-
-        private static bool D3D11Available()
-        {
-            if (!NativeLibrary.TryLoad("d3d11.dll", out IntPtr module))
-            {
-                return false;
-            }
-
-            try
-            {
-                if (!NativeLibrary.TryGetExport(module, "D3D11CreateDevice", out IntPtr fn))
-                {
-                    return false;
-                }
-
-                // D3D11CreateDevice(adapter, D3D_DRIVER_TYPE_HARDWARE, software, flags, levels, count, D3D11_SDK_VERSION,
-                // ppDevice, pFeatureLevel, ppContext); null out-pointers = only test that a device could be created
-                var create = (delegate* unmanaged[Stdcall]<IntPtr, int, IntPtr, uint, int*, uint, uint, IntPtr, int*, IntPtr, int>)fn;
-                int* levels = stackalloc int[] { 0xb100, 0xb000, 0xa100, 0xa000 };
-                int level = 0;
-                int hr = create(IntPtr.Zero, 1, IntPtr.Zero, 0, levels, 4, 7, IntPtr.Zero, &level, IntPtr.Zero);
-
-                return hr >= 0;
-            }
-            finally
-            {
-                NativeLibrary.Free(module);
-            }
+            return FnaHost.FallbackDriver();
         }
     }
 }

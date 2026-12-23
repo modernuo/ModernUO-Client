@@ -25,7 +25,7 @@ public sealed partial class ReplaySessionTests
         var source = Recording(update: true, frame2Packet: lightning);
         Assert.Equal(1, source.ExpectedEffectFrame); // Real source dispatcher followed by its production effect stage.
         using var session = new ReplaySession(); session.Reset(source.Header, source.Options(1)); session.Reach(source.Selector);
-        Assert.Equal(source.ExpectedEffectFrame, ClassicUO.Ecs.EcsRead.Get<ClassicUO.Ecs.EffectState>(session.World.Effects.Items.EcsEntity).AnimIndex);
+        Assert.Equal(source.ExpectedEffectFrame, Records.Get<ClassicUO.Ecs.EffectState>(session.World.Effects.Items.EcsEntity).AnimIndex);
     }
 
     [Fact]

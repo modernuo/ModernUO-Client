@@ -7,7 +7,6 @@ using ClassicUO.Game.Data;
 using FluentAssertions;
 using Uo.Pack;
 using Xunit;
-using Entity = Friflo.Engine.ECS.Entity;
 
 namespace ClassicUO.UnitTests.Ecs
 {
@@ -61,13 +60,13 @@ namespace ClassicUO.UnitTests.Ecs
             _mirror.UpsertMobile(OTHER, 0x190, 0, 11, 10, 0, 0, 0, false);
         }
 
-        private Entity Record(uint serial)
+        private Record Record(uint serial)
         {
-            _mirror.TryGetEntity(serial, out Entity e).Should().BeTrue();
+            _mirror.TryGetEntity(serial, out Record e).Should().BeTrue();
             return e;
         }
 
-        private ulong VersionOf(uint serial) => Record(serial).GetComponent<EquipmentSlots>().Worn.Version;
+        private ulong VersionOf(uint serial) => Records.GetCold<EquipmentSlots>(Record(serial)).Worn.Version;
 
         private uint Wear(uint mobile, int layer, ushort graphic)
         {
@@ -80,7 +79,7 @@ namespace ClassicUO.UnitTests.Ecs
         private LayerTables Tables(uint mobile)
         {
             LayerTables t = default;
-            ref WornLayers w = ref Record(mobile).GetComponent<EquipmentSlots>().Worn;
+            ref WornLayers w = ref Records.GetCold<EquipmentSlots>(Record(mobile)).Worn;
 
             for (int l = (int)Layer.OneHanded; l <= (int)Layer.Legs; l++)
             {
@@ -88,7 +87,7 @@ namespace ClassicUO.UnitTests.Ecs
 
                 if (s != 0)
                 {
-                    ushort g = Record(s).GetComponent<Graphic>().Value;
+                    ushort g = Records.GetCold<Graphic>(Record(s)).Value;
                     t.Present[l] = true;
                     t.Graphic[l] = g;
                     t.Anim[l] = _animOf.TryGetValue(g, out ushort a) ? a : (ushort)0;
@@ -316,15 +315,15 @@ namespace ClassicUO.UnitTests.Ecs
             a1.Should().NotBe(a0);
 
             // Look: a graphic change in place (helmet -> a hood robe graphic is not a helmet; use the hair-covering helmet)
-            uint look = Record(MOB).GetComponent<EquipmentSlots>().Worn.Look;
+            uint look = Records.GetCold<EquipmentSlots>(Record(MOB)).Worn.Look;
             v = VersionOf(MOB);
             Wear(MOB, (int)Layer.Hair, 0x203B);
             string a2 = Run(rules, human, "hair worn");
             v = VersionOf(MOB);
-            look = Record(MOB).GetComponent<EquipmentSlots>().Worn.Look;
+            look = Records.GetCold<EquipmentSlots>(Record(MOB)).Worn.Look;
             _mirror.UpsertItem(helm, 0xA42B, 0, 0, 0, 0, 0, 0, 1, MOB, (byte)Layer.Helmet, false, attach: false);
             VersionOf(MOB).Should().Be(v, "an in-place graphic change keeps the slot");
-            Record(MOB).GetComponent<EquipmentSlots>().Worn.Look.Should().NotBe(look);
+            Records.GetCold<EquipmentSlots>(Record(MOB)).Worn.Look.Should().NotBe(look);
             string a3 = Run(rules, human, "in-place graphic change (0xA42B covers the hair)");
             a3.Should().NotBe(a2);
 
@@ -384,7 +383,7 @@ namespace ClassicUO.UnitTests.Ecs
             Wear(MOB, (int)Layer.Shirt, 0x1517);
             LayerSubject s = Subject(rules, 0x190, false, false, true);
             Get(d, rules, s);
-            Entity e = Record(MOB);
+            Record e = Record(MOB);
 
             for (byte dir = 0; dir < 9; dir++)
             {
@@ -395,7 +394,7 @@ namespace ClassicUO.UnitTests.Ecs
             {
                 for (int i = 0; i < 1000; i++)
                 {
-                    d.Lookup(rules, s, e.GetComponent<EquipmentSlots>().Worn.Version, _mirror, e);
+                    d.Lookup(rules, s, Records.GetCold<EquipmentSlots>(e).Worn.Version, _mirror, e);
                     d.Order((byte)(i & 7));
                 }
             });

@@ -8,9 +8,7 @@ using ClassicUO.Ecs;
 using ClassicUO.Game.Data;
 using ClassicUO.Game.GameObjects;
 using ClassicUO.Game.Managers;
-using Friflo.Engine.ECS;
 using Microsoft.Xna.Framework;
-using EcsEntity = Friflo.Engine.ECS.Entity;
 using Position = ClassicUO.Ecs.Position;
 using Entity = ClassicUO.Game.GameObjects.Entity;
 
@@ -153,7 +151,7 @@ namespace ClassicUO.Game
     /// queued step, in the old manager's order, decides its front step with <see cref="BoatStepRules.Decide"/> and writes
     /// through the same boat operations as before (<c>InterpolateBoat</c>, <c>FollowBoatComponents</c>, <c>FollowBoat</c>,
     /// <c>CompleteBoatStep</c>, <c>MoveBoatPassenger</c>, <c>SetBoatStepTime</c>) with the same values; the system itself
-    /// only advances the ring. The boats are collected first (the operations can move a boat's record between archetypes:
+    /// only advances the ring. The boats are collected first (the operations can change the store's structure:
     /// ItemOffset, OnGround). T9 deleted <c>ecs_boat_steps</c>' off path (the manager's dictionaries) with CUO_BOAT_CHECK,
     /// which kept them in shadow.
     /// </summary>
@@ -190,7 +188,7 @@ namespace ClassicUO.Game
         }
 
         /// <summary>The boat's record when it carries a <see cref="BoatSteps"/>.</summary>
-        internal static bool TryBoatSteps(Item boat, out EcsEntity e) => boat.TryScalarEntity(out e) && e.HasComponent<BoatSteps>();
+        internal static bool TryBoatSteps(Item boat, out Record e) => boat.TryScalarEntity(out e) && Records.Has<BoatSteps>(e);
 
         /// <summary>A step is queued on <paramref name="serial"/> (<c>WorldWriter.QueueBoatStep</c>): the boat joins the
         /// stepping order unless it is in it (the old <c>AddStep</c>'s <c>_steps[serial]</c>).</summary>
@@ -230,7 +228,7 @@ namespace ClassicUO.Game
         /// <summary>A boat recreated under a parked serial (its record <paramref name="e"/>) takes the parked state over, with
         /// the new Item's step clock (the old Update read the Item's <c>LastStepTime</c>). Called by the boat operations and
         /// the frame before they read the component.</summary>
-        internal void Restore(Item boat, EcsEntity e)
+        internal void Restore(Item boat, Record e)
         {
             ref BoatSteps slot = ref CollectionsMarshal.GetValueRefOrNullRef(_order, boat.Serial);
 
@@ -243,13 +241,13 @@ namespace ClassicUO.Game
             slot = default;
             s.LastStepTime = boat.LastStepTime;
 
-            if (e.HasComponent<BoatSteps>())
+            if (Records.Has<BoatSteps>(e))
             {
-                e.GetComponent<BoatSteps>() = s;
+                Records.GetCold<BoatSteps>(e) = s;
             }
             else
             {
-                e.AddComponent(s);
+                Records.Set(e, s);
             }
         }
 
@@ -296,7 +294,7 @@ namespace ClassicUO.Game
             Frames++;
             _due.Clear();
 
-            // collected first: the operations can move a boat's record between archetypes, and the removals wait for the end
+            // collected first: the operations can change the order's table, and the removals wait for the end
             foreach (uint serial in _order.Keys)
             {
                 _due.Add(serial);
@@ -318,12 +316,12 @@ namespace ClassicUO.Game
                     continue;
                 }
 
-                if (item.TryScalarEntity(out EcsEntity e))
+                if (item.TryScalarEntity(out Record e))
                 {
                     Restore(item, e);
                 }
 
-                if (!TryBoatSteps(item, out e) || e.GetComponent<BoatSteps>().Count == 0)
+                if (!TryBoatSteps(item, out e) || Records.GetCold<BoatSteps>(e).Count == 0)
                 {
                     continue;
                 }
@@ -343,16 +341,16 @@ namespace ClassicUO.Game
 
         private void Step(Item item)
         {
-            while (TryBoatSteps(item, out EcsEntity e))
+            while (TryBoatSteps(item, out Record e))
             {
-                ref BoatSteps s = ref e.GetComponent<BoatSteps>();
+                ref BoatSteps s = ref Records.GetCold<BoatSteps>(e);
 
                 if (s.Count == 0)
                 {
                     break;
                 }
 
-                // copies: the operations below can move the record to another archetype, which invalidates s
+                // copies: the operations below can add or remove a component or tag, which invalidates s
                 BoatStepEntry step = BoatStepRules.Front(ref s);
                 uint last = s.LastStepTime;
                 BoatPassenger[] passengers = s.Passengers;
@@ -360,7 +358,7 @@ namespace ClassicUO.Game
                 int x, y;
                 sbyte z;
 
-                if (EcsRead.TryGet(e, out Position p))
+                if (Records.TryGet(e, out Position p))
                 {
                     x = p.X;
                     y = p.Y;
@@ -390,12 +388,17 @@ namespace ClassicUO.Game
 
                     if (TryBoatSteps(item, out e))
                     {
-                        BoatStepRules.PopFront(ref e.GetComponent<BoatSteps>());
+                        BoatStepRules.PopFront(ref Records.GetCold<BoatSteps>(e));
                     }
 
                     Completed++;
 
-                    house?.Generate(true, true, true);
+                    if (house != null)
+                    {
+                        house.Generate(true, true, true);
+                        // the boat's tiles changed (between steps only its offset does)
+                        UIManager.GetGump<UI.Gumps.MiniMapGump>()?.RequestUpdateContents();
+                    }
 
                     for (int k = 0; k < passengerCount; k++)
                     {

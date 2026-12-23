@@ -5,7 +5,7 @@ using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using ClassicUO.Game.GameObjects;
 using ClassicUO.Game.Map;
-using Microsoft.Xna.Framework.Graphics;
+using ClassicUO.Graphics;
 using ClassicUO.Renderer;
 using ClassicUO.Utility.Logging;
 using Uo.Buffers;
@@ -150,7 +150,7 @@ namespace ClassicUO.Game.Scenes
         }
 
         // Called with the exact arguments used by the successful native draw, including slices spanning items.
-        public void ObserveSlice(LegacyItemCache cache, Texture2D texture, int first, int count, int offsetX, int offsetY, int insertAt)
+        public void ObserveSlice(LegacyItemCache cache, GfxTexture texture, int first, int count, int offsetX, int offsetY, int insertAt)
         {
             if (!Active) return;
             ResidentSprites += count;

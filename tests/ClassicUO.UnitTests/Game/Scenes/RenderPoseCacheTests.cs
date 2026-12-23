@@ -22,7 +22,7 @@ public class RenderPoseCacheTests
     {
         var (anims, _) = AnimFixture(43);
         var entity = MobileCase(new WorldMirror(), "plain");
-        ref var state = ref entity.GetComponent<AnimationState>();
+        ref var state = ref Records.GetCold<AnimationState>(entity);
         if (flip) state.Flags |= AnimStateFlags.Mirror;
         MobileSpriteExtract.TryGetFrames(anims, state.Body, state.Group, state.Dir, false, false, out uint first, out int count, out _);
         var frame = anims.PackFrames[first + Math.Min(state.Frame, count - 1)];
@@ -65,8 +65,8 @@ public class RenderPoseCacheTests
             extract.Begin(in tables, 0, 0); extract.Emit(entity, 600, 400, 812.25f, cache);
             var before = ((DynamicSprite[])recordsProperty.GetValue(cache)).ToArray();
             Assert.Contains(before, r => r.Body == 400);
-            entity.GetComponent<AnimationState>().Dir = 3;
-            entity.GetComponent<AnimationState>().Facing = 3;
+            Records.GetCold<AnimationState>(entity).Dir = 3;
+            Records.GetCold<AnimationState>(entity).Facing = 3;
             cache.SelectGen++; pages.Missing = true;
             extract.Begin(in tables, 0, 0); extract.Emit(entity, 600, 400, 812.25f, cache);
             var held = (DynamicSprite[])recordsProperty.GetValue(cache);
@@ -88,7 +88,7 @@ public class RenderPoseCacheTests
         var method = typeof(MobilePose).GetMethod("HasGeometry", BindingFlags.Static | BindingFlags.NonPublic);
         Assert.NotNull(method);
         Assert.Equal(enabled && sameBody, (bool)method.Invoke(null, new object[] { anims, resolver,
-            entity.GetComponent<AnimationState>(), entity.GetComponent<EquipmentSlots>() }));
+            Records.GetCold<AnimationState>(entity), Records.GetCold<EquipmentSlots>(entity) }));
     }
 
     [Fact]
@@ -96,7 +96,7 @@ public class RenderPoseCacheTests
     {
         var (anims, tables) = AnimFixture(51);
         var entity = MobileCase(new WorldMirror(), "mounted");
-        var state = entity.GetComponent<AnimationState>();
+        var state = Records.GetCold<AnimationState>(entity);
         MobileSpriteExtract.TryGetFrames(anims, state.MountBody, state.MountGroup, state.Dir, false, false, out uint mf, out int mc, out _);
         MobileSpriteExtract.TryGetFrames(anims, state.Body, state.Group, state.Dir, false, false, out uint bf, out int bc, out _);
         int mi = (int)mf + Math.Min(state.Frame, mc - 1), bi = (int)bf + Math.Min(state.Frame, bc - 1);
@@ -151,8 +151,8 @@ public class RenderPoseCacheTests
             var choose = typeof(RenderPosePicking).GetMethod("UseRecordedLook", BindingFlags.Static | BindingFlags.NonPublic);
             Assert.NotNull(choose);
             Assert.False((bool)choose.Invoke(null, new object[] { cache, resolver, false }));
-            entity.GetComponent<AnimationState>().Dir = 0;
-            entity.GetComponent<AnimationState>().Facing = 3;
+            Records.GetCold<AnimationState>(entity).Dir = 0;
+            Records.GetCold<AnimationState>(entity).Facing = 3;
             cache.SelectGen++; pages.Missing = true;
             extract.Begin(in tables, 0, 0); extract.Emit(entity, 600, 400, 812.25f, cache);
             Assert.Equal(oldDirection, cache.PosePickRecords[0].Dir);
@@ -177,8 +177,8 @@ public class RenderPoseCacheTests
             var draw = typeof(DynamicSpriteTests).GetMethod("DrawLegacyCalls", BindingFlags.Static | BindingFlags.NonPublic);
             List<LegacyDraw> Calls() => (List<LegacyDraw>)draw.Invoke(null, new object[] { extract, atlas, entity, 600, 400, 812.25f, cache });
             Assert.NotEmpty(Calls());
-            entity.GetComponent<AnimationState>().Dir = 0;
-            entity.GetComponent<AnimationState>().Facing = 3;
+            Records.GetCold<AnimationState>(entity).Dir = 0;
+            Records.GetCold<AnimationState>(entity).Facing = 3;
             cache.SelectGen++; atlas.PendingBody = 400;
             Assert.Empty(Calls());
             Assert.Equal(0, cache.PosePickCount);

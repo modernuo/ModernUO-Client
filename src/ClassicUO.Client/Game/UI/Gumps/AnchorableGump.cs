@@ -3,10 +3,10 @@
 using ClassicUO.Configuration;
 using ClassicUO.Game.Managers;
 using ClassicUO.Game.Scenes;
+using ClassicUO.Graphics;
 using ClassicUO.Input;
 using ClassicUO.Renderer;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 
 namespace ClassicUO.Game.UI.Gumps
 {
@@ -173,7 +173,7 @@ namespace ClassicUO.Game.UI.Gumps
         // Kept out of AddToRenderLists: a closure capturing that method's locals is allocated on every call, drop or not.
         private void QueueAnchorPreview(RenderLists renderLists, Point drawLoc, float layerDepth)
         {
-            Texture2D previewColor = SolidColorTextureCache.GetTexture(Color.Silver);
+            GfxTexture previewColor = SolidColorTextureCache.GetTexture(Color.Silver);
             Vector3 hueVector = ShaderHueTranslator.GetHueVector(0, false, 0.5f);
             renderLists.AddGumpNoAtlas
             (
