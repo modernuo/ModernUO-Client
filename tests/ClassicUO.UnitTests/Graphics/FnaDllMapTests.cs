@@ -8,6 +8,7 @@ using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Runtime.Loader;
 using System.Xml.Linq;
 using ClassicUO.Graphics.Fna;
 using Mono.Cecil;
@@ -161,6 +162,32 @@ namespace ClassicUO.UnitTests.Graphics
 
             Assert.Single(boot.Body.Instructions, i => i.Operand is MethodReference { Name: nameof(FnaDllMap.Init) } m
                 && m.DeclaringType.Name == nameof(FnaDllMap));
+        }
+
+        // Tests load further copies of the renderer that share SDL3-CS. Only one may map it: outside Windows a second resolver throws
+        // in the copy's module initializer.
+        [Fact]
+        public void A_Second_Copy_Of_The_Renderer_Leaves_Sdl3_Cs_To_The_First()
+        {
+            Assert.True(Owns(typeof(Uo.Render.SdlLibrary)));
+
+            var context = new AssemblyLoadContext("second-renderer", isCollectible: true);
+
+            try
+            {
+                using var file = new MemoryStream(File.ReadAllBytes(typeof(Uo.Render.SdlLibrary).Assembly.Location));
+                Type copy = context.LoadFromStream(file).GetType(typeof(Uo.Render.SdlLibrary).FullName, true);
+                Assert.NotSame(typeof(Uo.Render.SdlLibrary), copy);
+                RuntimeHelpers.RunModuleConstructor(copy.Module.ModuleHandle);
+                Assert.False(Owns(copy));
+            }
+            finally
+            {
+                context.Unload();
+            }
+
+            static bool Owns(Type library) => (bool)library.GetProperty("OwnsSdl3Cs", System.Reflection.BindingFlags.NonPublic |
+                System.Reflection.BindingFlags.Static)!.GetValue(null)!;
         }
 
         // The same at run time, where the resolvers are set
