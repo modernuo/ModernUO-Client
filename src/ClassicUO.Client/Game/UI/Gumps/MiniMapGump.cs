@@ -108,8 +108,11 @@ namespace ClassicUO.Game.UI.Gumps
                 return;
             }
 
-            if (_lastMap != World.MapIndex || _blankGumpsPixels[_useLargeMap ? 1 : 0] == null)
+            // InvalidateContents (RequestUpdateContents: a multi loaded, changed or went away) is handled here, not by
+            // Gump.Update: that would drop a request made while the GPU device is lost
+            if (InvalidateContents || _lastMap != World.MapIndex || _blankGumpsPixels[_useLargeMap ? 1 : 0] == null)
             {
+                InvalidateContents = false;
                 CreateMap();
                 _lastMap = World.MapIndex;
             }
@@ -238,11 +241,6 @@ namespace ClassicUO.Game.UI.Gumps
             }
 
             return false;
-        }
-
-        protected override void UpdateContents()
-        {
-            CreateMap();
         }
 
         private unsafe void CreateMiniMapTexture(

@@ -1,0 +1,222 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Reflection;
+using ClassicUO.Assets;
+using ClassicUO.Game;
+using ClassicUO.Game.Data;
+using ClassicUO.Game.GameObjects;
+using ClassicUO.Game.Managers;
+using ClassicUO.Game.Map;
+using ClassicUO.Game.UI.Gumps;
+using ClassicUO.Network;
+using ClassicUO.Renderer;
+using ClassicUO.UnitTests.Network.Packets;
+using ClassicUO.UnitTests.TestSupport;
+using ClassicUO.Utility;
+using FluentAssertions;
+using Microsoft.Xna.Framework.Graphics;
+using Uo.Pack;
+using Xunit;
+
+namespace ClassicUO.UnitTests.Game.UI
+{
+    // A house or boat that loads, goes away or gets its tiles late asks the minimap for a redraw
+    // (Gump.RequestUpdateContents); the next Update draws it once, with the player standing still.
+    [Collection("SpanBuffersCollection")]
+    public sealed class MiniMapRedrawTests : IDisposable
+    {
+        private const ushort SmallMap = 5010;
+        private const int Size = 64;
+        private const uint MapTexel = 0xFF080808;
+        private const uint Boat = 0x4000_0001;
+        private const ushort MultiId = 1, Hull = 0x0042;
+        private const ushort HullColor = 0x7C00;
+        private const ushort PlayerAt = 64;
+
+        // the boat's one component stands 3 tiles east of the player: gx = gy = centre + 3
+        private const int HullPixel = (Size / 2 + 3) * Size + Size / 2 + 3;
+
+        private static readonly uint[][] _blank = (uint[][])typeof(MiniMapGump)
+            .GetField("_blankGumpsPixels", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
+
+        private const int MapBlocks = 16;
+
+        private readonly GameSeam _seam = new(mapBlocks: MapBlocks);
+        private readonly string _facetDir;
+        private readonly uint[][] _oldBlank = (uint[][])_blank.Clone();
+        private readonly string _store = Path.Combine(Path.GetTempPath(), $"cuo-minimapredraw-{Guid.NewGuid():N}.bin");
+        private readonly World _world = new() { WarmupDone = true };
+        private readonly MiniMapGump _gump;
+        private readonly StaticTiles[] _oldChunkTiles = Chunk.StaticTileData;
+
+        public MiniMapRedrawTests()
+        {
+            UOFileManager files = _seam.Game.UO.FileManager;
+
+            // the seam's facet has no region file; the minimap skips blocks without land
+            _facetDir = FacetOverlay.FacetDir(files.Pack.Root, 0);
+            Directory.CreateDirectory(_facetDir);
+            var land = new BlockData[MapBlocks * MapBlocks];
+            Array.Fill(land, new BlockData(new LandCell[64], Array.Empty<StaticCell>()));
+            var header = new RegionHeader { BlocksW = MapBlocks, BlocksH = MapBlocks };
+            RegionFile.Write(PackConst.RegionPath(_facetDir, 0, 0), in header, land, false);
+
+            Array.Clear(_blank);
+            _blank[0] = new uint[Size * Size];
+            Array.Fill(_blank[0], MapTexel);
+            _blank[2] = (uint[])_blank[0].Clone();
+
+            var texels = new ushort[Size * Size];
+            Array.Fill(texels, (ushort)0x8421);
+            byte[] raw = GumpCodec.Encode(GumpCodec.LayoutTexels, texels, Size, Size);
+            var writer = new RecordStoreWriter(SmallMap + 1);
+            writer.Slots[SmallMap] = new StoreSlot
+                { Record = (uint)writer.Add(raw, (uint)raw.Length, StoreConst.CodecRaw, Size, Size, GumpCodec.LayoutTexels) + 1 };
+            writer.Write(_store, StoreConst.MagicGumps, 0);
+            files.Gumps.LoadStore(_store);
+
+            // FNA3D ignores an upload to a null device
+            var device = (GraphicsDevice)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(GraphicsDevice));
+            GC.SuppressFinalize(device);
+            Texture2D texture = GameSeam.TextureWithoutDevice();
+            typeof(GraphicsResource).GetField("graphicsDevice", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(texture, device);
+            _seam.Game.UO.Gumps.SetResidentForTests(SmallMap, texture, Size, Size);
+
+            Chunk.StaticTileData = files.TileData.StaticData;
+            // a chunk load asks for its texmaps
+            typeof(UltimaOnline).GetProperty(nameof(UltimaOnline.Texmaps))!.SetValue(_seam.Game.UO,
+                new ClassicUO.Renderer.Texmaps.Texmap(files.Texmaps, null));
+
+            var radar = new ushort[0x8000];
+            radar[0x4000 + Hull] = HullColor;
+            typeof(HuesLoader).GetProperty(nameof(HuesLoader.RadarCol))!.SetValue(files.Hues, radar);
+
+            Set(files.Multis, "_multis", new MultiEntry[] { default, new() { FirstComponent = 0, ComponentCount = 1 } });
+            Set(files.Multis, "_components", new MultiComponent[] { new() { Graphic = Hull, Flags = MultiComponentFlags.Visible } });
+
+            _world.CreatePlayer(1, new List<SkillEntry>());
+            _world.MapIndex = 0;
+            _world.Writer.MoveMobile(_world.Player, PlayerAt, PlayerAt, 0);
+
+            _gump = new MiniMapGump(_world);
+            UIManager.Gumps.AddLast(_gump);
+        }
+
+        public void Dispose()
+        {
+            GpuSuspend.Exit();
+            Chunk.StaticTileData = _oldChunkTiles;
+            _oldBlank.CopyTo(_blank, 0);
+            _seam.Game.UO.FileManager.Gumps.Dispose();
+            _seam.Dispose();
+            File.Delete(_store);
+            Directory.Delete(_facetDir, true); // the seam's pack folder is shared by the run's tests
+        }
+
+        private static void Set(object target, string field, object value) =>
+            target.GetType().GetField(field, BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(target, value);
+
+        private static bool HullDrawn => _blank[2][HullPixel] == (HuesHelper.Color16To32(HullColor) | 0xFF00_0000);
+
+        private void LoadBoatChunk() => _world.Map.GetChunk(PlayerAt + 3, PlayerAt);
+
+        private Item LoadBoat(uint serial = Boat) =>
+            _world.Writer.UpsertWorldItem(serial, MultiId, 0, 1, PlayerAt + 3, PlayerAt, 0, 0, 0, 0, 2, out _, out _);
+
+        // texture uploads of the next Update
+        private int Update()
+        {
+            int before = TextureUploads.Epoch;
+            _gump.Update();
+
+            return TextureUploads.Epoch - before;
+        }
+
+        [Fact]
+        public void A_Multi_That_Loads_Is_Drawn_Without_A_Step()
+        {
+            LoadBoatChunk();
+            Update().Should().Be(1, "the first Update draws the map");
+            HullDrawn.Should().BeFalse();
+
+            LoadBoat();
+
+            Update().Should().Be(1);
+            HullDrawn.Should().BeTrue();
+        }
+
+        [Fact]
+        public void A_Multi_That_Is_Removed_Leaves_The_Map()
+        {
+            LoadBoatChunk();
+            LoadBoat();
+            Update();
+            HullDrawn.Should().BeTrue();
+
+            PacketPipe.Deliver(_world, SpanBufferMode.New, PipeRead.Max, false, new PacketBuilder(0x1D, false).U32(Boat).Build());
+
+            Update().Should().Be(1);
+            HullDrawn.Should().BeFalse();
+        }
+
+        [Fact]
+        public void A_Multi_Whose_Chunk_Loads_Later_Is_Drawn_Then()
+        {
+            LoadBoat();
+            Update();
+            HullDrawn.Should().BeFalse("its chunk is not loaded: the map holds its components back");
+
+            LoadBoatChunk();
+
+            Update().Should().Be(1);
+            HullDrawn.Should().BeTrue();
+        }
+
+        [Fact]
+        public void Many_Multis_In_One_Frame_Are_One_Redraw_And_Then_None()
+        {
+            LoadBoatChunk();
+            Update();
+
+            for (uint i = 0; i < 20; i++)
+            {
+                LoadBoat(Boat + i);
+            }
+
+            Update().Should().Be(1);
+            Update().Should().Be(0);
+            Update().Should().Be(0);
+        }
+
+        [Fact]
+        public void A_Redraw_Asked_For_While_The_Device_Is_Lost_Waits_For_It()
+        {
+            LoadBoatChunk();
+            Update();
+            GpuSuspend.Enter();
+            LoadBoat();
+            Update().Should().Be(0);
+            Update().Should().Be(0);
+
+            GpuSuspend.Exit();
+
+            Update().Should().Be(1);
+            HullDrawn.Should().BeTrue();
+        }
+
+        [Fact]
+        public void A_Redraw_Allocates_Nothing()
+        {
+            LoadBoatChunk();
+            LoadBoat();
+            Update();
+
+            AllocationAssert.Zero(() =>
+            {
+                _gump.RequestUpdateContents();
+                _gump.Update();
+            }, operationsPerBatch: 1);
+        }
+    }
+}
