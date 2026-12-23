@@ -77,9 +77,9 @@ namespace ClassicUO.Graphics
         /// <summary>
         /// Goes up with each reset of the device. A reset keeps the textures that are no targets and the static buffers; targets
         /// and dynamic buffers may have lost their contents. An owner that keeps a copy of what it wrote to one of those compares
-        /// the count with the one at its last write, and writes again when they differ. Mesh layers do not compare it yet (FNA
-        /// keeps their buffers through a reset). A lost device or context, which loses everything (WebGL2), is not covered: the
-        /// interface has no recovery path for it yet.
+        /// the count with the one at its last write, and writes again when they differ. Mesh layers, the baked lights and the
+        /// baked UI border do not compare it yet (FNA keeps their contents through a reset). A lost device or context, which
+        /// loses everything (WebGL2), is not covered: the interface has no recovery path for it yet.
         /// </summary>
         public int Resets { get; protected set; }
 
@@ -200,7 +200,8 @@ namespace ClassicUO.Graphics
         /// </summary>
         /// <remarks>A backend may start the pass late, at its first clear or draw; the previous target stops being current here
         /// all the same. A pass that discards colour and depth/stencil and in which nothing is cleared or drawn does nothing
-        /// (callers begin one to leave a target), so a backend may drop it.</remarks>
+        /// (callers begin one to leave a target), so a backend may drop it. A pass that begins with <see cref="GfxLoad.Clear"/>
+        /// clears even if nothing is drawn.</remarks>
         /// <exception cref="InvalidOperationException"><see cref="GfxLoad.Keep"/> on the back buffer or on a target that does
         /// not preserve its contents, also when it is current.</exception>
         /// <exception cref="ObjectDisposedException">The target is disposed.</exception>

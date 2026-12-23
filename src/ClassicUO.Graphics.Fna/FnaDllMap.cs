@@ -46,8 +46,7 @@ namespace ClassicUO.Graphics.Fna
         }
 
         /// <returns>The file to load before <paramref name="library"/>, or null. FNA3D and FAudio link SDL3, and outside Windows
-        /// their files do not say where it is (only a NativeAOT client has an rpath for it): loaded first, it is found by its
-        /// name.</returns>
+        /// their files do not say where it is: loaded first, it is found by its name.</returns>
         internal static string NeededFirst(string library, string os) =>
             os != "windows" && library is "FNA3D" or "FAudio" ? FileName("SDL3", os) : null;
 
