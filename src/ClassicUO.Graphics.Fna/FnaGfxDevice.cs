@@ -406,7 +406,14 @@ namespace ClassicUO.Graphics.Fna
             {
                 if (target == null)
                 {
-                    _device.ReadBackBuffer(rect, (IntPtr)p, into.Length);
+                    Rectangle from = rect;
+
+                    if (_device.ReadsBackBufferFromBottom)
+                    {
+                        from.Y = BackBufferBounds.Height - rect.Y - rect.Height;
+                    }
+
+                    _device.ReadBackBuffer(from, (IntPtr)p, into.Length);
                 }
                 else
                 {

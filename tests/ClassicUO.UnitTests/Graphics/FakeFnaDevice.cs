@@ -243,6 +243,8 @@ namespace ClassicUO.UnitTests.Graphics
         public void Draw(int vertices, int firstIndex, int triangles) => Add($"draw {vertices} {firstIndex} {triangles}");
         public void DrawInstanced(int instances) => Add($"draw instances {instances}");
         public void ReadTarget(RenderTarget2D target, in Rectangle rect, IntPtr into, int bytes) => Add($"read {R(rect)} {bytes}");
+        public bool ReadsBackBufferFromBottom { get; set; }
+
         /// <summary>What a read of the back buffer writes to the memory it was given; null: nothing.</summary>
         public byte[] BackBufferPixels;
 

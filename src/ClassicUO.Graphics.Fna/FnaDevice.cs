@@ -20,6 +20,7 @@ namespace ClassicUO.Graphics.Fna
         public FnaDevice(GraphicsDevice device, byte[] effect)
         {
             _device = device;
+            ReadsBackBufferFromBottom = FnaHostDevice.Driver(device, out _) == FnaHost.OpenGlDriver;
             _effect = new Effect(device, effect);
             _techniques = new EffectTechnique[(int)GfxProgram.LandSurface + 1];
             _techniques[(int)GfxProgram.Hue] = _effect.Techniques["HueTechnique"];
@@ -157,6 +158,8 @@ namespace ClassicUO.Graphics.Fna
             _device.DrawInstancedPrimitives(PrimitiveType.TriangleList, 0, 0, 4, 0, 2, instances);
 
         public void ReadTarget(RenderTarget2D target, in Rectangle rect, IntPtr into, int bytes) => target.GetDataPointerEXT(0, rect, into, bytes);
+
+        public bool ReadsBackBufferFromBottom { get; }
 
         // GetBackBufferData makes the same call but takes only an array
         public unsafe void ReadBackBuffer(in Rectangle rect, IntPtr into, int bytes)

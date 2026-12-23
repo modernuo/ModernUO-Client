@@ -420,6 +420,22 @@ namespace ClassicUO.UnitTests.Graphics
             Assert.Equal(new[] { "read 1,1,2,2 16", "read back 0,0,2,2 16" }, _fna.Take());
         }
 
+        // The rectangle has its origin at the top left on every driver; FNA3D's OpenGL counts y of the back buffer from the bottom
+        [Fact]
+        public void A_Read_Of_The_Back_Buffer_Counts_From_The_Top_On_Every_Driver()
+        {
+            GfxTarget target = _device.CreateTarget(8, 8, GfxFormat.Rgba8, GfxDepthBuffer.None, true);
+            _fna.BackBufferBounds = new Rectangle(0, 0, 100, 60);
+            _fna.ReadsBackBufferFromBottom = true;
+            _fna.Take();
+
+            _device.ReadPixels(null, new Rectangle(3, 5, 10, 20), new byte[800]);
+            _device.ReadPixels(null, new Rectangle(0, 59, 1, 1), new byte[4]);
+            _device.ReadPixels(null, new Rectangle(0, 0, 100, 60), new byte[24000]);
+            _device.ReadPixels(target, new Rectangle(1, 1, 2, 2), new byte[16]); // FNA draws targets upside down there, so they are right
+            Assert.Equal(new[] { "read back 3,35,10,20 800", "read back 0,0,1,1 4", "read back 0,0,100,60 24000", "read 1,1,2,2 16" }, _fna.Take());
+        }
+
         // a 4K screenshot is 33 MB: not twice
         [Fact]
         public void The_Back_Buffer_Is_Read_Straight_Into_The_Callers_Memory()

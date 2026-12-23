@@ -12,7 +12,7 @@ namespace ClassicUO.Graphics.Fna
     // (github.com/modernuo/FNA3D). Goes when the GPU renderer has its own device (phase 5).
     public sealed partial class FnaHost
     {
-        internal const int SdlGpuDriver = 4; // FNA3D_RENDERER_TYPE_SDL_GPU_EXT
+        internal const int OpenGlDriver = 0, SdlGpuDriver = 4; // FNA3D_SysRendererTypeEXT
 
         /// <summary>The SDL_GPUDevice* FNA3D renders with, or zero when FNA3D is not on the SDL_GPU driver.</summary>
         public IntPtr SdlGpuDevice { get; private set; }
@@ -28,7 +28,7 @@ namespace ClassicUO.Graphics.Fna
             SdlGpuDevice = type == SdlGpuDriver ? device : IntPtr.Zero;
             DriverName = type switch
             {
-                0 => "OpenGL",
+                OpenGlDriver => "OpenGL",
                 2 => "D3D11",
                 SdlGpuDriver => "SDLGPU",
                 _ => $"type {type}"

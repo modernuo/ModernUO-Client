@@ -137,10 +137,12 @@ namespace ClassicUO.Graphics.Fna
         public bool IsOnDisplay(int index) => GraphicsAdapter.Adapters[index] == Device.Adapter;
         public void ResetOnDisplay(int index) => Device.Reset(Settings, GraphicsAdapter.Adapters[index]);
 
-        public int Driver(out IntPtr sdlGpuDevice)
+        public int Driver(out IntPtr sdlGpuDevice) => Driver(Device, out sdlGpuDevice);
+
+        internal static int Driver(GraphicsDevice device, out IntPtr sdlGpuDevice)
         {
             SysRenderer sys = default;
-            FNA3D_GetSysRendererEXT(FnaHost.GLDevice(Device), &sys);
+            FNA3D_GetSysRendererEXT(FnaHost.GLDevice(device), &sys);
             sdlGpuDevice = sys.SdlGpuDevice;
 
             return sys.RendererType;

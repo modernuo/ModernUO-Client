@@ -71,6 +71,9 @@ namespace ClassicUO.Graphics.Fna
         void DrawInstanced(int instances);
 
         void ReadTarget(RenderTarget2D target, in Rectangle rect, IntPtr into, int bytes);
+        /// <summary>FNA3D's OpenGL driver counts y of <see cref="ReadBackBuffer"/> from the bottom; the rows it gives start with the
+        /// top one, as on the other drivers.</summary>
+        bool ReadsBackBufferFromBottom { get; }
         void ReadBackBuffer(in Rectangle rect, IntPtr into, int bytes);
 
 #if CUO_DEVTOOLS
