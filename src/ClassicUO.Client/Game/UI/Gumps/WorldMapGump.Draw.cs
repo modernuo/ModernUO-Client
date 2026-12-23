@@ -250,7 +250,27 @@ namespace ClassicUO.Game.UI.Gumps
                 layerDepth
             );
 
-            if (_mapLoading == 1)
+            if (_tiles != null)
+            {
+                if (batcher.ClipBegin(gX, gY, gWidth, gHeight))
+                {
+                    DrawTiles(batcher, new Rectangle(gX, gY, gWidth, gHeight), hueVector, layerDepth);
+
+                    DrawAll
+                    (
+                        batcher,
+                        new Rectangle(centerX - size_zoom_half, centerY - size_zoom_half, size_zoom, size_zoom),
+                        gX,
+                        gY,
+                        halfWidth,
+                        halfHeight,
+                        layerDepth
+                    );
+
+                    batcher.ClipEnd();
+                }
+            }
+            else if (_mapLoading == 1)
             {
                 if (batcher.ClipBegin(gX, gY, gWidth, gHeight))
                 {
@@ -417,6 +437,7 @@ namespace ClassicUO.Game.UI.Gumps
                 );
             }
 
+            // A character can be a mobile, a guild mate and a party member at once: WorldMapLabelRoles says which loop draws it.
             if (_showMobiles)
             {
                 foreach (Mobile mob in World.Mobiles.Values)
@@ -426,7 +447,17 @@ namespace ClassicUO.Game.UI.Gumps
                         continue;
                     }
 
-                    if (mob.NotorietyFlag != NotorietyFlag.Ally)
+                    WMapEntity wme = World.WMapManager.GetEntity(mob.Serial);
+                    MapPerson person = PersonOf(mob.Serial, mob, wme);
+
+                    if (person.Ally && person.InView && wme != null && string.IsNullOrEmpty(wme.Name) && !string.IsNullOrEmpty(mob.Name))
+                    {
+                        wme.Name = mob.Name;
+                    }
+
+                    MapLabelDraws draws = DrawnBy(in person);
+
+                    if ((draws & MapLabelDraws.Mobile) != 0)
                     {
                         DrawMobile
                         (
@@ -437,68 +468,42 @@ namespace ClassicUO.Game.UI.Gumps
                             halfWidth,
                             halfHeight,
                             Zoom,
-                            Color.Red,
-                            layerDepth
+                            person.Ally ? Color.Lime : Color.Red,
+                            layerDepth,
+                            person.Ally,
+                            WorldMapLabelRoles.PARTY_HUE,
+                            person.Ally && _showGroupBar
                         );
                     }
-                    else
+
+                    if ((draws & MapLabelDraws.MobileEntry) != 0)
                     {
-                        if (mob != null && mob.Distance <= World.ClientViewRange)
-                        {
-                            WMapEntity wme = World.WMapManager.GetEntity(mob);
-
-                            if (wme != null)
-                            {
-                                if (string.IsNullOrEmpty(wme.Name) && !string.IsNullOrEmpty(mob.Name))
-                                {
-                                    wme.Name = mob.Name;
-                                }
-                            }
-                            else
-                            {
-                                DrawMobile
-                                (
-                                    batcher,
-                                    mob,
-                                    gX,
-                                    gY,
-                                    halfWidth,
-                                    halfHeight,
-                                    Zoom,
-                                    Color.Lime,
-                                    layerDepth,
-                                    true,
-                                    true,
-                                    _showGroupBar
-                                );
-                            }
-                        }
-                        else
-                        {
-                            WMapEntity wme = World.WMapManager.GetEntity(mob.Serial);
-
-                            if (wme != null && wme.IsGuild)
-                            {
-                                DrawWMEntity
-                                (
-                                    batcher,
-                                    wme,
-                                    gX,
-                                    gY,
-                                    halfWidth,
-                                    halfHeight,
-                                    Zoom,
-                                    layerDepth
-                                );
-                            }
-                        }
+                        DrawWMEntity
+                        (
+                            batcher,
+                            wme,
+                            gX,
+                            gY,
+                            halfWidth,
+                            halfHeight,
+                            Zoom,
+                            layerDepth,
+                            true
+                        );
                     }
                 }
             }
 
             foreach (WMapEntity wme in World.WMapManager.Entities.Values)
             {
-                if (wme.IsGuild && !World.Party.Contains(wme.Serial))
+                if (!wme.IsGuild)
+                {
+                    continue;
+                }
+
+                MapPerson person = PersonOf(wme.Serial, World.FindMobile(wme.Serial), wme);
+
+                if ((DrawnBy(in person) & MapLabelDraws.Guild) != 0)
                 {
                     DrawWMEntity
                     (
@@ -509,7 +514,8 @@ namespace ClassicUO.Game.UI.Gumps
                         halfWidth,
                         halfHeight,
                         Zoom,
-                        layerDepth
+                        layerDepth,
+                        true
                     );
                 }
             }
@@ -523,19 +529,18 @@ namespace ClassicUO.Game.UI.Gumps
                     if (partyMember != null && SerialHelper.IsValid(partyMember.Serial))
                     {
                         Mobile mob = World.FindMobile(partyMember.Serial);
+                        WMapEntity wme = World.WMapManager.GetEntity(partyMember.Serial);
+                        MapPerson person = PersonOf(partyMember.Serial, mob, wme);
 
-                        if (mob != null && mob.Distance <= World.ClientViewRange)
+                        if (person.InView && wme != null && string.IsNullOrEmpty(wme.Name) && !string.IsNullOrEmpty(partyMember.Name))
                         {
-                            WMapEntity wme = World.WMapManager.GetEntity(mob);
+                            wme.Name = partyMember.Name;
+                        }
 
-                            if (wme != null)
-                            {
-                                if (string.IsNullOrEmpty(wme.Name) && !string.IsNullOrEmpty(partyMember.Name))
-                                {
-                                    wme.Name = partyMember.Name;
-                                }
-                            }
+                        MapLabelDraws draws = DrawnBy(in person);
 
+                        if ((draws & MapLabelDraws.Party) != 0)
+                        {
                             DrawMobile
                             (
                                 batcher,
@@ -548,32 +553,45 @@ namespace ClassicUO.Game.UI.Gumps
                                 Color.Yellow,
                                 layerDepth,
                                 _showGroupName,
-                                true,
+                                WorldMapLabelRoles.PARTY_HUE,
                                 _showGroupBar
                             );
                         }
-                        else
-                        {
-                            WMapEntity wme = World.WMapManager.GetEntity(partyMember.Serial);
 
-                            if (wme != null && !wme.IsGuild)
-                            {
-                                DrawWMEntity
-                                (
-                                    batcher,
-                                    wme,
-                                    gX,
-                                    gY,
-                                    halfWidth,
-                                    halfHeight,
-                                    Zoom,
-                                    layerDepth
-                                );
-                            }
+                        if ((draws & MapLabelDraws.PartyEntry) != 0)
+                        {
+                            DrawWMEntity
+                            (
+                                batcher,
+                                wme,
+                                gX,
+                                gY,
+                                halfWidth,
+                                halfHeight,
+                                Zoom,
+                                layerDepth,
+                                false
+                            );
                         }
                     }
                 }
             }
+
+            MapPerson self = PersonOf(World.Player.Serial, World.Player, World.WMapManager.GetEntity(World.Player.Serial));
+
+            WorldMapLabelRoles.Own
+            (
+                _nameStyle,
+                in self,
+                _showPartyMembers,
+                _showPlayerName,
+                _showPlayerBar,
+                _showGroupName,
+                _showGroupBar,
+                out bool ownName,
+                out bool ownBar,
+                out ushort ownHue
+            );
 
             DrawMobile
             (
@@ -586,10 +604,9 @@ namespace ClassicUO.Game.UI.Gumps
                 Zoom,
                 Color.White,
                 layerDepth,
-                _showPlayerName,
-                false,
-                _showPlayerBar
-                
+                ownName,
+                ownHue,
+                ownBar
             );
 
             if (ShouldDrawGrid())
@@ -644,6 +661,20 @@ namespace ClassicUO.Game.UI.Gumps
             }
         }
 
+        private MapPerson PersonOf(uint serial, Mobile mob, WMapEntity entry) => new MapPerson
+        (
+            serial == World.Player.Serial,
+            mob != null,
+            mob != null && mob.Distance <= World.ClientViewRange,
+            mob != null && mob.NotorietyFlag == NotorietyFlag.Ally,
+            World.Party.Contains(serial),
+            entry != null,
+            entry != null && entry.IsGuild
+        );
+
+        private MapLabelDraws DrawnBy(in MapPerson person) => WorldMapLabelRoles.DrawnBy(_nameStyle, in person, _showPartyMembers, _showMobiles);
+
+        /// <param name="groupHue">The name's hue, or 0 for the notoriety's.</param>
         private void DrawMobile
         (
             UltimaBatcher2D batcher,
@@ -656,19 +687,54 @@ namespace ClassicUO.Game.UI.Gumps
             Color color,
             float layerDepth,
             bool drawName = false,
-            bool isparty = false,
+            ushort groupHue = 0,
             bool drawHpBar = false
         )
         {
-            Vector3 hueVector = ShaderHueTranslator.GetHueVector(0);
+            drawHpBar = WorldMapLabelRoles.ShowsBar(_nameStyle, drawHpBar, mobile.HitsMax > 0);
+            bool named = drawName && !string.IsNullOrEmpty(mobile.Name);
 
-            int sx = mobile.X - _center.X;
-            int sy = mobile.Y - _center.Y;
+            DrawLabel
+            (
+                batcher,
+                mobile.X,
+                mobile.Y,
+                x,
+                y,
+                width,
+                height,
+                zoom,
+                layerDepth,
+                new MapLabel
+                (
+                    color,
+                    mobile == World.Player,
+                    named ? mobile.Name : null,
+                    !named ? (ushort) 0 : groupHue != 0 ? groupHue : Notoriety.GetHue(mobile.NotorietyFlag),
+                    drawHpBar,
+                    drawHpBar ? WorldMapLabels.HitsPercent(mobile.Hits, mobile.HitsMax) : 0
+                )
+            );
+        }
 
+        private void DrawLabel
+        (
+            UltimaBatcher2D batcher,
+            int worldX,
+            int worldY,
+            int x,
+            int y,
+            int width,
+            int height,
+            float zoom,
+            float layerDepth,
+            in MapLabel label
+        )
+        {
             Point rot = RotatePoint
             (
-                sx,
-                sy,
+                worldX - _center.X,
+                worldY - _center.Y,
                 zoom,
                 1,
                 _flipMap ? 45f : 0f
@@ -687,118 +753,37 @@ namespace ClassicUO.Game.UI.Gumps
             rot.X += x + width;
             rot.Y += y + height;
 
-            const int DOT_SIZE = 4;
-            const int DOT_SIZE_HALF = DOT_SIZE >> 1;
+            var window = new Rectangle(x, y, Width - 8, Height - 8);
+            var canvas = new LabelCanvas(batcher, layerDepth, _nameStyle == MapNameStyle.Classic ? null : WorldMapLabelSheet.GetTexture(batcher.GraphicsDevice));
 
-            if (rot.X < x)
+            WorldMapLabels.Draw(ref canvas, _nameStyle, WorldMapLabels.ClampAnchor(rot, window), window, in label, _nameSizes);
+        }
+
+        private readonly struct LabelCanvas : IMapLabelCanvas
+        {
+            private readonly UltimaBatcher2D _batcher;
+            private readonly float _layerDepth;
+            private readonly Texture2D _sheet;
+
+            public LabelCanvas(UltimaBatcher2D batcher, float layerDepth, Texture2D sheet)
             {
-                rot.X = x;
+                _batcher = batcher;
+                _layerDepth = layerDepth;
+                _sheet = sheet;
             }
 
-            if (rot.X > x + Width - 8 - DOT_SIZE)
-            {
-                rot.X = x + Width - 8 - DOT_SIZE;
-            }
+            private static SpriteFont Font(MapLabelFont font) => font == MapLabelFont.Bold ? Fonts.Bold : Fonts.Regular;
 
-            if (rot.Y < y)
-            {
-                rot.Y = y;
-            }
+            public Vector2 Measure(MapLabelFont font, string text) => Font(font).MeasureString(text);
 
-            if (rot.Y > y + Height - 8 - DOT_SIZE)
-            {
-                rot.Y = y + Height - 8 - DOT_SIZE;
-            }
+            public void Fill(Color color, Rectangle dest) =>
+                _batcher.Draw(SolidColorTextureCache.GetTexture(color), dest, ShaderHueTranslator.GetHueVector(0), _layerDepth);
 
-            batcher.Draw
-            (
-                SolidColorTextureCache.GetTexture(color),
-                new Rectangle
-                (
-                    rot.X - DOT_SIZE_HALF,
-                    rot.Y - DOT_SIZE_HALF,
-                    DOT_SIZE,
-                    DOT_SIZE
-                ),
-                hueVector,
-                layerDepth
-            );
+            public void Sprite(Rectangle source, Rectangle dest, float alpha) =>
+                _batcher.Draw(_sheet, dest, source, ShaderHueTranslator.GetHueVector(0, false, alpha), _layerDepth);
 
-            if (drawName && !string.IsNullOrEmpty(mobile.Name))
-            {
-                Vector2 size = Fonts.Regular.MeasureString(mobile.Name);
-
-                if (rot.X + size.X / 2 > x + Width - 8)
-                {
-                    rot.X = x + Width - 8 - (int) (size.X / 2);
-                }
-                else if (rot.X - size.X / 2 < x)
-                {
-                    rot.X = x + (int) (size.X / 2);
-                }
-
-                if (rot.Y + size.Y > y + Height)
-                {
-                    rot.Y = y + Height - (int) size.Y;
-                }
-                else if (rot.Y - size.Y < y)
-                {
-                    rot.Y = y + (int) size.Y;
-                }
-
-                int xx = (int) (rot.X - size.X / 2);
-                int yy = (int) (rot.Y - size.Y);
-
-                hueVector.X = 0;
-                hueVector.Y = 1;
-
-                batcher.DrawString
-                (
-                    Fonts.Regular,
-                    mobile.Name,
-                    xx + 1,
-                    yy + 1,
-                    hueVector,
-                    layerDepth
-                );
-
-                hueVector.X = isparty ? 0x0034 : Notoriety.GetHue(mobile.NotorietyFlag);
-                hueVector.Y = 1;
-                hueVector.Z = 1;
-
-                batcher.DrawString
-                (
-                    Fonts.Regular,
-                    mobile.Name,
-                    xx,
-                    yy,
-                    hueVector,
-                    layerDepth
-                );
-            }
-
-            if (drawHpBar)
-            {
-                int ww = mobile.HitsMax;
-
-                if (ww > 0)
-                {
-                    ww = mobile.Hits * 100 / ww;
-
-                    if (ww > 100)
-                    {
-                        ww = 100;
-                    }
-                    else if (ww < 1)
-                    {
-                        ww = 0;
-                    }
-                }
-
-                rot.Y += DOT_SIZE + 1;
-
-                DrawHpBar(batcher, rot.X, rot.Y, ww, layerDepth);
-            }
+            public void Text(MapLabelFont font, string text, int x, int y, Vector3 hue) =>
+                _batcher.DrawString(Font(font), text, x, y, hue, _layerDepth);
         }
 
         private bool DrawMarker
@@ -1168,22 +1153,21 @@ namespace ClassicUO.Game.UI.Gumps
             int width,
             int height,
             float zoom,
-            float layerDepth
+            float layerDepth,
+            bool guild
         )
         {
-            Vector3 hueVector = ShaderHueTranslator.GetHueVector(0);
-
             ushort uohue;
             Color color;
 
-            if (entity.IsGuild)
+            if (guild)
             {
-                uohue = 0x0044;
+                uohue = WorldMapLabelRoles.GUILD_HUE;
                 color = Color.LimeGreen;
             }
             else
             {
-                uohue = 0x0034;
+                uohue = WorldMapLabelRoles.PARTY_HUE;
                 color = Color.Yellow;
             }
 
@@ -1193,196 +1177,28 @@ namespace ClassicUO.Game.UI.Gumps
                 color = Color.DarkGray;
             }
 
-            int sx = entity.X - _center.X;
-            int sy = entity.Y - _center.Y;
+            int health = entity.Health;
 
-            Point rot = RotatePoint
+            DrawLabel
             (
-                sx,
-                sy,
+                batcher,
+                entity.X,
+                entity.Y,
+                x,
+                y,
+                width,
+                height,
                 zoom,
-                1,
-                _flipMap ? 45f : 0f
-            );
-
-            AdjustPosition
-            (
-                rot.X,
-                rot.Y,
-                width - 4,
-                height - 4,
-                out rot.X,
-                out rot.Y
-            );
-
-            rot.X += x + width;
-            rot.Y += y + height;
-
-            const int DOT_SIZE = 4;
-            const int DOT_SIZE_HALF = DOT_SIZE >> 1;
-
-            if (rot.X < x)
-            {
-                rot.X = x;
-            }
-
-            if (rot.X > x + Width - 8 - DOT_SIZE)
-            {
-                rot.X = x + Width - 8 - DOT_SIZE;
-            }
-
-            if (rot.Y < y)
-            {
-                rot.Y = y;
-            }
-
-            if (rot.Y > y + Height - 8 - DOT_SIZE)
-            {
-                rot.Y = y + Height - 8 - DOT_SIZE;
-            }
-
-            batcher.Draw
-            (
-                SolidColorTextureCache.GetTexture(color),
-                new Rectangle
+                layerDepth,
+                new MapLabel
                 (
-                    rot.X - DOT_SIZE_HALF,
-                    rot.Y - DOT_SIZE_HALF,
-                    DOT_SIZE,
-                    DOT_SIZE
-                ),
-                hueVector,
-                layerDepth
-            );
-
-            if (_showGroupName)
-            {
-                string name = entity.Name ?? ResGumps.OutOfRange;
-                Vector2 size = Fonts.Regular.MeasureString(entity.Name ?? name);
-
-                if (rot.X + size.X / 2 > x + Width - 8)
-                {
-                    rot.X = x + Width - 8 - (int) (size.X / 2);
-                }
-                else if (rot.X - size.X / 2 < x)
-                {
-                    rot.X = x + (int) (size.X / 2);
-                }
-
-                if (rot.Y + size.Y > y + Height)
-                {
-                    rot.Y = y + Height - (int) size.Y;
-                }
-                else if (rot.Y - size.Y < y)
-                {
-                    rot.Y = y + (int) size.Y;
-                }
-
-                int xx = (int) (rot.X - size.X / 2);
-                int yy = (int) (rot.Y - size.Y);
-
-                hueVector.X = 0;
-                hueVector.Y = 1;
-
-                batcher.DrawString
-                (
-                    Fonts.Regular,
-                    name,
-                    xx + 1,
-                    yy + 1,
-                    hueVector,
-                    layerDepth
-                );
-
-                hueVector = new Vector3(uohue, 1f, 1f);
-
-                batcher.DrawString
-                (
-                    Fonts.Regular,
-                    name,
-                    xx,
-                    yy,
-                    hueVector,
-                    layerDepth
-                );
-            }
-
-            if (_showGroupBar)
-            {
-                rot.Y += DOT_SIZE + 1;
-                DrawHpBar(batcher, rot.X, rot.Y, entity.HP, layerDepth);
-            }
-        }
-
-        private void DrawHpBar(UltimaBatcher2D batcher, int x, int y, int hp, float layerDepth)
-        {
-            Vector3 hueVector = ShaderHueTranslator.GetHueVector(0);
-
-            const int BAR_MAX_WIDTH = 25;
-            const int BAR_MAX_WIDTH_HALF = BAR_MAX_WIDTH / 2;
-
-            const int BAR_MAX_HEIGHT = 3;
-            const int BAR_MAX_HEIGHT_HALF = BAR_MAX_HEIGHT / 2;
-
-
-            batcher.Draw
-            (
-                SolidColorTextureCache.GetTexture(Color.Black),
-                new Rectangle
-                (
-                    x - BAR_MAX_WIDTH_HALF - 1,
-                    y - BAR_MAX_HEIGHT_HALF - 1,
-                    BAR_MAX_WIDTH + 2,
-                    BAR_MAX_HEIGHT + 2
-                ),
-                hueVector,
-                layerDepth
-            );
-
-            batcher.Draw
-            (
-                SolidColorTextureCache.GetTexture(Color.Red),
-                new Rectangle
-                (
-                    x - BAR_MAX_WIDTH_HALF,
-                    y - BAR_MAX_HEIGHT_HALF,
-                    BAR_MAX_WIDTH,
-                    BAR_MAX_HEIGHT
-                ),
-                hueVector,
-                layerDepth
-            );
-
-            int max = 100;
-            int current = hp;
-
-            if (max > 0)
-            {
-                max = current * 100 / max;
-
-                if (max > 100)
-                {
-                    max = 100;
-                }
-
-                if (max > 1)
-                {
-                    max = BAR_MAX_WIDTH * max / 100;
-                }
-            }
-
-            batcher.Draw
-            (
-                SolidColorTextureCache.GetTexture(Color.CornflowerBlue),
-                new Rectangle
-                (
-                    x - BAR_MAX_WIDTH_HALF,
-                    y - BAR_MAX_HEIGHT_HALF,
-                    max,
-                    BAR_MAX_HEIGHT
-                ),
-                hueVector,
-                layerDepth
+                    color,
+                    false,
+                    _showGroupName ? entity.Name ?? ResGumps.OutOfRange : null,
+                    uohue,
+                    WorldMapLabelRoles.ShowsBar(_nameStyle, _showGroupBar, health != WMapEntity.HEALTH_UNKNOWN),
+                    _nameStyle == MapNameStyle.Classic ? entity.HP : health
+                )
             );
         }
     }

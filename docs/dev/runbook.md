@@ -373,6 +373,8 @@ Switches that became permanent are removed with their off path, override and che
 | `event_loop_macos` | `false` | macOS: wait between frames in SDL's Cocoa wait, ended by a kqueue over the socket and the cross-thread wake, instead of the legacy loop. Windows always uses its event loop and ignores the key. Env `CUO_EVENT_LOOP_MACOS=1\|0` |
 | `event_loop_linux` | `false` | Linux: wait between frames in epoll (socket, wake eventfd, timerfd deadline, X11/Wayland display fd, SDL event watch) instead of the legacy loop's `Sleep(1)` and spin. Read once; the log names the waiter (`main loop: Event (epoll-x11)`). No effect on other OSes |
 | `worldmap_idle_loop` | `false` | With the world map open, the loop polls at `event_loop_max_wait_ms` only while a map image loads; otherwise the gump's work is deadlines (the 250 ms party/guild query, the 1 s stale-entity prune), and packets and input wake it as before. Off: an open map keeps the loop at the `event_loop_max_wait_ms` cadence. Env `CUO_WORLDMAP_IDLE_LOOP=1\|0`; checker `CUO_WORLDMAP_IDLE_CHECK=1` |
+| `world_map_tiles` | `false` | The world map gump draws 512 x 512 tiles built in the background from the pack's map regions, for the part on screen and one ring around it, instead of one texture of the whole facet from the PNG cache. Zoomed out it shows averaged, gently sharpened levels (1:2, 1:4, 1:8), and the facet's 1:8 tiles stay loaded and lie underneath while others load. RGB565 where the device samples it, else RGBA8; at most 16 MB of textures for a map up to 1000 x 800 and in proportion up to 32 MB at 2560 x 1440 (a view that needs more than 32 MB uses the next coarser level). A tile that cannot be built or uploaded leaves the coarser one underneath visible and is tried again when the list of wanted tiles next changes (`map wait` then ends in its timeout). A facet whose regions are not 64 blocks a side is logged and uses the whole-facet image. Read when the map opens or changes facet. Env `CUO_WORLD_MAP_TILES=1\|0`; checker `CUO_WORLD_MAP_TILES_CHECK=1` |
+| `world_map_ground_textures` | `true` | Only with `world_map_tiles`. At a zoom of 2, 4 and 6 or 8 the map's land shows its own textures from the pack, averaged to 2 x 2, 4 x 4 and 8 x 8 pixels a cell, with the usual slope shade. A cell won by a static, land without a texture and land that is never drawn keep one flat radar colour. These detail tiles count towards the texture limit of `world_map_tiles`: a view whose tiles do not fit uses the next coarser level. The 1:1 tiles show enlarged until they are built. The averaged textures are made on the map's workers when a tile first needs them and stay for the process: 336 bytes each, about 1 MB for all of a full install's land textures. Off: a zoom above 1 enlarges the 1:1 tiles. Read when the map opens. Env `CUO_WORLD_MAP_GROUND_TEXTURES=1\|0` |
 | `asset_ready_wake` | `false` | A frame presented with a missing sprite or chunk while a load is pending is followed by a present as soon as a worker load completes (art, texmap, gump and animation decodes, Gpu page loads and chunk bakes wake the loop wait), with a 33 ms fallback deadline. Env `CUO_ASSET_READY_WAKE=1\|0`; checker `CUO_ASSET_WAKE_CHECK=1` counts completed loads still missing and presents later than one display interval after a completion |
 
 ### Assets and prefetch
@@ -434,6 +436,7 @@ Checkers compare a new path with the old one and log mismatches. Do not measure 
 | `CUO_LEGACY_INSTANCED_CHECK=1` | Dev. Checker of `legacy_instanced_sprites`: every call routed to the instance path also builds the old quad, expands the instance and compares the bytes (expected identical); logs at most 20 mismatches (texture size, source and destination rectangles, hue, both vertex sets) and a summary every 5 s with the checked and mismatch counts |
 | `CUO_LEGACY_FLUSH_CHECK=1` | Dev. Checker of `legacy_flush_lazy` and `legacy_small_flush`: at every basic-effect draw, the pass last applied must be the one the draw needs (the selected technique for quad, mesh and direct draws, `HueInstancedTechnique` for instance draws), applied by this batcher since its Begin, with the effect's current parameter values, and the streams the batcher bound last must be the ones the draw reads (quad and land quad draws: the quad vertex buffer; instance and resident draws: the corner buffer and that instance buffer; direct and mesh draws read their caller's buffers and are not stream-checked) (the state the switch-off path gives every draw); a small flush must draw with `HueTechnique`. Effects applied outside the batcher are seen only through Begin. Logs at most 20 mismatches and a summary every 300 world frames with both switch states, the draws checked and the mismatch count; run it with the switches off too for the baseline |
 | `CUO_ASSET_WAKE_CHECK=1`, `CUO_LOOP_IDLE_CHECK=1`, `CUO_VSYNC_PRESENT_CHECK=1`, `CUO_PRESENT_CAP_CHECK=1`, `CUO_WORLDMAP_IDLE_CHECK=1` | Dev. Checkers of `asset_ready_wake`, `event_loop_idle_wait`, `vsync_present_on_change`, `present_at_display_rate` and `worldmap_idle_loop`; each logs a summary with the switch state every 5 s |
+| `CUO_WORLD_MAP_TILES_CHECK=1` | Dev. Checker of `world_map_tiles`: also builds the old whole-facet image from the pack and compares every 1:1 tile with it, before the rounding to 16 bits (zoom 0.75 or closer; coarser levels and the detail tiles of `world_map_ground_textures` have no old counterpart, but the 1:1 tiles under the detail tiles are compared). Cells where a static now shows on land that is never drawn, and the cells their height shades, are the intended difference and are counted as `nodraw`; the rest are logged (at most 50) and counted as `mismatches`, expected 0. The first tile of a facet waits a second or more for the old image, which holds about 150 MB. `[worldmap-tiles-check]` summary with the switch state every 5 s when there are new tiles |
 | `CUO_GUMP_LAYOUT_CHECK=1`, `CUO_GUMP_RESEND_CHECK=1`, `CUO_FONT_LAYOUT_CHECK=1`, `CUO_TEXT_QUAD_CHECK=1`, `CUO_TEXT_CACHE_CHECK=1`, `CUO_SHARED_CLILOC_CHECK=1` | Dev. Checkers of `gump_layout_v2` and `gump_layout_cache`, `gump_resend_patch`, the font layout pool (a layout reused while still held), `text_quad_cache`, `text_string_cache` and `shared_cliloc` |
 | `CUO_ATLAS_LRU_CHECK=1`, `CUO_ANIM_LRU_CHECK=1` | Dev. Check reloads and freed pages of `atlas_lru` and `anim_atlas_lru` |
 | `CUO_GUMP_BUDGET_CHECK=1` | Dev. Gump decode budget checker ([buffer-pools.md](buffer-pools.md)) |
@@ -563,6 +566,42 @@ CUO_FRAMESTATS=1 CUO_BENCH_PLAN="vsync:off;world:gpu;spot:1495 1629:1" CUO_BENCH
 ```
 
 Go-to and teleport entries need an account with staff access on the shard.
+
+### Session driver: world map commands
+
+`-ecsdriver <file>` plays a script, one command per line, once the client is in game (`EcsSessionDriver`, `CuoDevTools=true` only). These commands photograph and time the world map, with `world_map_tiles` on or off (the switch, or `CUO_WORLD_MAP_TILES=1|0`). They act on the open map, so run `open worldmap` first.
+
+| Command | Effect |
+|---|---|
+| `map size <w> <h>` | The gump's size, its border of 4 pixels on each side included (at least 100 x 100) |
+| `map zoom <z>` | One of 0.125, 0.25, 0.5, 0.75, 1, 1.5, 2, 4, 6, 8 |
+| `map center <x> <y>` | Centres on a cell, in free view |
+| `map flip on\|off` | The 45-degree turn |
+| `map style plate\|outline\|both\|classic` | How names, health bars and markers are drawn (the menu's Name style; `both` is plate and outline) |
+| `map facet <n>` | Shows another facet, in free view |
+| `map drag <dx> <dy> <frames>` | Moves the centre by that many cells, evenly over that many drawn frames, in whole screen pixels as a mouse drag does (at zoom 0.125 a pixel is 8 cells) |
+| `map wait [seconds]` | Goes on when every wanted tile is built and uploaded (switch off: when the facet's image is), or after the timeout (60 s) |
+
+`map wait` logs one line, `map wait done` or `map wait TIMEOUT`. Its times count from the last `open worldmap` or `map` command that changed the view, for a drag from its last step, and are read about every 4 ms after the first draw of the new view:
+
+- `first picture`: a tile on screen has a texture. `visible`: every tile on screen is finished and uploaded, the coarse ones underneath included. `everything`: the other coarse tiles and the ring around the screen too. The whole-facet image has all three at once.
+- `tiles`: tiles with a texture. `textures`: their memory, or the image's. `other map`: kept averages, edge heights and pixel buffers, the averaged land textures and the chunks their page reader keeps (up to 4 MB, given back when the map closes or changes facet); the map loader's own caches and the free buffers in the pools are not counted.
+- `built for a gargoyle`: `yes` or `no`, the race the tiles were built for; `unknown` for the whole-facet image.
+
+A wrong command ends the script with an error. A missing facet or a closed map is logged as an error and the script goes on. As with changes made by hand, the size, zoom, turn, name style and free view are kept in the profile. `shot <name>` needs `CUO_BENCH_SHOTS=<dir>`; the map is in `<name>_gpu_ui.png`.
+
+```
+open worldmap
+map size 1000 800
+map flip off
+map zoom 1
+map center 4000 1629
+map wait 30
+shot felucca-4000
+map drag 1200 0 120
+map wait
+quit
+```
 
 ## Perf gate expectations
 

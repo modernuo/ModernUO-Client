@@ -389,6 +389,11 @@ namespace ClassicUO
                 SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_SAMPLER);
             Log.Info($"world map texture format: {(Game.UI.Gumps.WorldMapImage.Use16Bit ? "Bgra5551" : "Color")}");
 
+            // world_map_tiles: the same for its Bgr565 tiles (D3D11 B5G6R5, Windows 8+; OpenGL takes the data and stores RGB8)
+            Game.UI.Gumps.WorldMapTiles.MapTileTextures.Use565 = _gpuDevice == IntPtr.Zero || SDL_GPUTextureSupportsFormat(
+                _gpuDevice, SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_B5G6R5_UNORM, SDL_GPUTextureType.SDL_GPU_TEXTURETYPE_2D,
+                SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_SAMPLER);
+
             Fonts.Initialize(GraphicsDevice);
             SolidColorTextureCache.Initialize(GraphicsDevice);
             Audio = new AudioManager();

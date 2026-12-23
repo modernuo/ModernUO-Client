@@ -7,6 +7,7 @@ using ClassicUO.Game.GameObjects;
 using ClassicUO.Game.Managers;
 using ClassicUO.Game.Scenes;
 using ClassicUO.Game.UI.Controls;
+using ClassicUO.Game.UI.Gumps.WorldMapTiles;
 using ClassicUO.Input;
 using ClassicUO.IO;
 using ClassicUO.Loop;
@@ -80,6 +81,8 @@ namespace ClassicUO.Game.UI.Gumps
         private bool _showPartyMembers = true;
         private bool _showPlayerBar = true;
         private bool _showPlayerName = true;
+        private MapNameStyle _nameStyle;
+        private readonly MapNameSizes _nameSizes = new MapNameSizes();
         private int _zoomIndex = 4;
         private bool _showGridIfZoomed = true;
         private bool _allowPositionalTarget = false;
@@ -117,7 +120,11 @@ namespace ClassicUO.Game.UI.Gumps
             _map = new Map.FacetView(World.Map.Index);
             LoadSettings();
 
-            GameActions.Print(World, ResGumps.WorldMapLoading, 0x35);
+            if (!TilesEnabled)
+            {
+                GameActions.Print(World, ResGumps.WorldMapLoading, 0x35);
+            }
+
             ChangeMap(World.MapIndex);
             OnResize();
 
@@ -225,6 +232,7 @@ namespace ClassicUO.Game.UI.Gumps
             _showPlayerBar = ProfileManager.CurrentProfile.WorldMapShowPlayerBar;
             _showGroupName = ProfileManager.CurrentProfile.WorldMapShowGroupName;
             _showGroupBar = ProfileManager.CurrentProfile.WorldMapShowGroupBar;
+            _nameStyle = WorldMapLabels.StyleOf(ProfileManager.CurrentProfile.WorldMapNameStyle);
             _showMarkers = ProfileManager.CurrentProfile.WorldMapShowMarkers;
             _showMultis = ProfileManager.CurrentProfile.WorldMapShowMultis;
             _showMarkerNames = ProfileManager.CurrentProfile.WorldMapShowMarkersNames;
@@ -266,6 +274,7 @@ namespace ClassicUO.Game.UI.Gumps
             ProfileManager.CurrentProfile.WorldMapShowPlayerBar = _showPlayerBar;
             ProfileManager.CurrentProfile.WorldMapShowGroupName = _showGroupName;
             ProfileManager.CurrentProfile.WorldMapShowGroupBar = _showGroupBar;
+            ProfileManager.CurrentProfile.WorldMapNameStyle = (int) _nameStyle;
             ProfileManager.CurrentProfile.WorldMapShowMarkers = _showMarkers;
             ProfileManager.CurrentProfile.WorldMapShowMultis = _showMultis;
             ProfileManager.CurrentProfile.WorldMapShowMarkersNames = _showMarkerNames;
@@ -319,6 +328,14 @@ namespace ClassicUO.Game.UI.Gumps
             if (_map.Index != World.MapIndex && !_freeView)
                 ChangeMap(World.MapIndex);
 
+            if (_tiles != null)
+            {
+                UpdateTiles();
+            }
+#if CUO_DEVTOOLS
+            MapTilesCheck.Summary(_tiles != null);
+#endif
+
             World.WMapManager.RequestServerPartyGuildInfo();
 #if CUO_DEVTOOLS
             if (WorldMapIdleCheck.On)
@@ -342,6 +359,7 @@ namespace ClassicUO.Game.UI.Gumps
             hash.Add(_mapTexture.Texture == null ? 0 : System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(_mapTexture.Texture));
             hash.Add(Volatile.Read(ref _mapLoading));
             hash.Add(_mapImages.HasPending);
+            hash.Add(_tiles?.DrawnState ?? 0);
             hash.Add(World.WMapManager.Entities.Count);
 
             foreach (WMapEntity e in World.WMapManager.Entities.Values)
@@ -394,7 +412,7 @@ namespace ClassicUO.Game.UI.Gumps
             WorldMapGump gump = UIManager.GetGump<WorldMapGump>();
             WorldMapEntityManager entities = world.WMapManager;
 
-            NoteLoopDue(true, gump == null || gump.LoadPending, entities.Enabled, entities.NextQueryTick, entities.Entities.Count != 0, entities.NextPruneTick);
+            NoteLoopDue(true, gump == null || gump.LoadPending || gump.TileReady, entities.Enabled, entities.NextQueryTick, entities.Entities.Count != 0, entities.NextPruneTick);
         }
 
         /// <summary>
@@ -429,6 +447,15 @@ namespace ClassicUO.Game.UI.Gumps
 
             // the old facet's image is wrong for the new one; Update uploads the new image when the task posts it
             _mapTexture.Release();
+
+            if (TilesEnabled && MapTileBuilder.CanBuild(Client.Game.UO.FileManager.Maps, index))
+            {
+                ShowTiles(index);
+
+                return;
+            }
+
+            CloseTiles();
 
             // read on the game thread: LoadMap runs on a task, and the race is ECS storage
             bool gargoyle = GameObject.PlayerIsGargoyle(World);
@@ -466,6 +493,7 @@ namespace ClassicUO.Game.UI.Gumps
             // a load still running finds the handover closed and drops its image
             _mapImages.Close();
             _mapTexture.Dispose();
+            CloseTiles();
 
             base.Dispose();
 

@@ -367,6 +367,8 @@ namespace ClassicUO.Game.Map
 
             if (_parked.Remove(block, out var list))
             {
+                bool multi = false;
+
                 // newest first: an object parked twice on this block (a mobile walking) goes to its last tile only
                 for (int i = list.Count - 1; i >= 0; i--)
                 {
@@ -378,11 +380,18 @@ namespace ClassicUO.Game.Map
                         // missed now (the same graphic otherwise; a no-op for items and mobiles)
                         p.Obj.UpdateGraphicBySeason();
                         p.Obj.AddToTile(chunk, p.X, p.Y); // clears PendingBlock
+                        multi |= p.Obj is Multi;
                     }
                 }
 
                 list.Clear();
                 _parkedPool.Push(list);
+
+                if (multi)
+                {
+                    // the minimap reads multis from loaded chunks only: the redraw asked for when this one loaded missed it
+                    UIManager.GetGump<UI.Gumps.MiniMapGump>()?.RequestUpdateContents();
+                }
             }
 
             _queue.Remove(chunk.X, chunk.Y);
