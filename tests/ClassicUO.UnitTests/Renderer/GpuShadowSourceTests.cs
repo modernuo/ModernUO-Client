@@ -12,7 +12,6 @@ using ClassicUO.Renderer;
 using ClassicUO.UnitTests.Game.Scenes;
 using ClassicUO.UnitTests.Ecs;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 using Uo.Pack;
 using Uo.Render;
 using Xunit;

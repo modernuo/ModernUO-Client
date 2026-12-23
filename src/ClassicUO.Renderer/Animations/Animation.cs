@@ -9,7 +9,6 @@ using ClassicUO.Assets;
 using ClassicUO.Graphics;
 using ClassicUO.Utility.Logging;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 using Uo.Pack;
 using Uo.Buffers;
 

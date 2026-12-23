@@ -11,7 +11,6 @@ using ClassicUO.Game.Managers;
 using ClassicUO.Renderer;
 using ClassicUO.Utility;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 using Uo.Render;
 
 namespace ClassicUO.Game.Scenes

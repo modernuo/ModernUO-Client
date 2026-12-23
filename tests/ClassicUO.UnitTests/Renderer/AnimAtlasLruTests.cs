@@ -5,7 +5,6 @@ using ClassicUO.Graphics;
 using ClassicUO.Renderer;
 using ClassicUO.Renderer.Animations;
 using ClassicUO.UnitTests.Graphics;
-using Microsoft.Xna.Framework.Graphics;
 using FluentAssertions;
 using Xunit;
 

@@ -13,7 +13,6 @@ using ClassicUO.Graphics;
 using ClassicUO.Renderer;
 using ClassicUO.UnitTests.Graphics;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 using Uo.Pack;
 using Uo.Render;
 using Xunit;

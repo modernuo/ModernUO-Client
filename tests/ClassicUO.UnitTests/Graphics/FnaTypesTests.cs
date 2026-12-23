@@ -13,17 +13,6 @@ namespace ClassicUO.UnitTests.Graphics
     {
         private const string Xna = "Microsoft.Xna.Framework.Graphics.", Manager = "Microsoft.Xna.Framework.GraphicsDeviceManager";
 
-        // What is left of FNA's graphics by module, and nothing in any other: the vertex layouts, which the FNA backend reads,
-        // and two enums
-        private static readonly Dictionary<string, string[]> Types = new()
-        {
-            ["cuo"] = new[] { "SpriteEffects" },
-            ["ClassicUO.Renderer"] = new[]
-            {
-                "SurfaceFormat", "SpriteEffects", "IVertexType", "VertexDeclaration", "VertexElement", "VertexElementFormat", "VertexElementUsage"
-            }
-        };
-
         // every module of ours next to the tests but the backend itself; also those that use nothing of FNA today
         private static List<ModuleDefinition> Modules()
         {
@@ -52,7 +41,7 @@ namespace ClassicUO.UnitTests.Graphics
                 string[] types = module.GetTypeReferences().Select(t => t.FullName).ToArray();
                 string[] graphics = types.Where(t => t.StartsWith(Xna)).Select(t => t.Substring(Xna.Length)).ToArray();
 
-                Assert.Empty(graphics.Except(Types.GetValueOrDefault(name, Array.Empty<string>())).Select(t => $"{name}: {t}"));
+                Assert.Empty(graphics.Select(t => $"{name}: {t}")); // no allow list: nothing is left
                 // the backend's own view of a texture or the device
                 Assert.DoesNotContain(types, t => t.StartsWith("ClassicUO.Graphics.Fna.IFna"));
                 Assert.DoesNotContain("Microsoft.Xna.Framework.FNALoggerEXT", types);
@@ -61,6 +50,40 @@ namespace ClassicUO.UnitTests.Graphics
                 module.Dispose();
             }
         }
+
+        // files whose text may name the namespace; every other one of src, tests and tools may not, not even in an unused using
+        private static readonly (string Path, string Reason)[] Files =
+        {
+            ("src/ClassicUO.Graphics.Fna/", "the backend"),
+            ("tests/ClassicUO.UnitTests/Graphics/FakeFnaDevice.cs", "the backend's device in the tests"),
+            ("tests/ClassicUO.UnitTests/Graphics/FnaGfxDeviceTests.cs", "tests the backend"),
+            ("tests/ClassicUO.UnitTests/Graphics/FnaImageTests.cs", "compares the backend's PNG reader with FNA's"),
+            ("tests/ClassicUO.UnitTests/Graphics/GfxStateTableTests.cs", "compares the backend's states with FNA's"),
+            ("tests/ClassicUO.UnitTests/Graphics/FnaTypesTests.cs", "this test"),
+            ("tests/ClassicUO.UnitTests/Game/Scenes/GpuLegacyDepthParityTests.cs", "reads the depth states the backend sends"),
+            ("tests/ClassicUO.UnitTests/Renderer/ArtReviewRegressionTests.cs", "tests the backend's check of a target's parts")
+        };
+
+        // Read from the source text: it sees all variants, tests and tools, and usings that the compiler drops. Comments may.
+        [Fact]
+        public void Only_The_Fna_Backend_Names_Xna_Graphics()
+        {
+            string root = AppContext.BaseDirectory;
+            while (!File.Exists(Path.Combine(root, "ClassicUO.sln"))) root = Directory.GetParent(root)!.FullName;
+
+            string[] naming = new[] { "src", "tests", "tools" }
+                .SelectMany(folder => Sources(Path.Combine(root, folder)))
+                .Where(f => File.ReadLines(f).Any(line => line.Split("//")[0].Contains(Xna.TrimEnd('.'))))
+                .Select(f => Path.GetRelativePath(root, f).Replace('\\', '/')).ToArray();
+
+            Assert.Empty(naming.Where(f => !Files.Any(a => f.StartsWith(a.Path))));
+            // an entry that is not needed any more goes
+            Assert.Empty(Files.Where(a => !naming.Any(f => f.StartsWith(a.Path))).Select(a => a.Path));
+        }
+
+        private static IEnumerable<string> Sources(string folder) =>
+            Directory.EnumerateFiles(folder).Where(f => Path.GetExtension(f) is ".cs" or ".csproj" or ".props" or ".targets")
+                .Concat(Directory.EnumerateDirectories(folder).Where(d => Path.GetFileName(d) is not ("bin" or "obj")).SelectMany(Sources));
 
         // The game makes the manager and hands it to the host; phase 2 replaces both. The full name of a member has the types of
         // its signature and its generic arguments in it.

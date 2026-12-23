@@ -9,7 +9,6 @@ using ClassicUO.Graphics;
 using ClassicUO.Renderer;
 using ClassicUO.Renderer.Diagnostics.Rendering;
 using ClassicUO.UnitTests.Graphics;
-using Microsoft.Xna.Framework.Graphics;
 using Mono.Cecil;
 using Mono.Cecil.Cil;
 using Uo.Render;

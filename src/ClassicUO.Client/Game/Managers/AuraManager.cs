@@ -5,7 +5,6 @@ using ClassicUO.Graphics;
 using ClassicUO.Input;
 using ClassicUO.Renderer;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 using System;
 using System.Runtime.InteropServices;
 

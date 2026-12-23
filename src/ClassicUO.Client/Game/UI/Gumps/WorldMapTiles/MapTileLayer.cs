@@ -3,7 +3,6 @@
 using System;
 using ClassicUO.Graphics;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 
 namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
 {

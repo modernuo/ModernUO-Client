@@ -3,7 +3,6 @@ using System.Buffers;
 using System.Diagnostics;
 using ClassicUO.Assets;
 using ClassicUO.Graphics;
-using Microsoft.Xna.Framework.Graphics;
 using Uo.Buffers;
 
 namespace ClassicUO.Renderer.Gumps

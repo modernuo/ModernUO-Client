@@ -3,7 +3,6 @@
 using ClassicUO.Graphics;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Content;
-using Microsoft.Xna.Framework.Graphics;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
@@ -182,7 +181,7 @@ namespace ClassicUO.Renderer
                 int typeReaderIndex = reader.Read7BitEncodedInt();
                 reader.Read7BitEncodedInt();
 
-                SurfaceFormat format = (SurfaceFormat) reader.ReadInt32();
+                int format = reader.ReadInt32(); // XNB: 0 is RGBA, the only other one in our fonts is DXT3
                 int width = reader.ReadInt32();
                 int height = reader.ReadInt32();
                 int levelCount = reader.ReadInt32();
@@ -194,7 +193,7 @@ namespace ClassicUO.Renderer
                 levelData = reader.ReadBytes(levelDataSizeInBytes);
 
 
-                if (format != SurfaceFormat.Color)
+                if (format != 0)
                 {
                     levelData = DecompressDxt3(levelData, levelWidth, levelHeight);
                     levelDataSizeInBytes = levelData.Length;

@@ -2,16 +2,16 @@ using System;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 
 namespace ClassicUO.Renderer
 {
     /// <summary>
     /// One axis-aligned sprite as 44 bytes instead of the 192-byte quad. <see cref="Expand"/> rebuilds the quad
     /// <see cref="UltimaBatcher2D.BuildQuad"/> writes, bit for bit, for every call <see cref="TryFromSprite"/> accepts.
+    /// The layout is that of <see cref="ClassicUO.Graphics.GfxBufferKind.SpriteInstances"/>.
     /// </summary>
     [StructLayout(LayoutKind.Sequential, Pack = 1)]
-    internal struct LegacySpriteInstance : IVertexType
+    internal struct LegacySpriteInstance
     {
         public float SourceX;
         public float SourceY;
@@ -42,18 +42,6 @@ namespace ClassicUO.Renderer
         public const byte SHADOW_FLAG = 4;
 
         public const int SIZE_IN_BYTES = sizeof(float) * 10 + sizeof(byte) * 4;
-
-        VertexDeclaration IVertexType.VertexDeclaration => VertexDeclaration;
-
-        // Usage indices 2 and up: the shader's quad input already uses TEXCOORD0 and TEXCOORD1.
-        public static readonly VertexDeclaration VertexDeclaration = new VertexDeclaration
-        (
-            SIZE_IN_BYTES,
-            new VertexElement(0, VertexElementFormat.Vector4, VertexElementUsage.TextureCoordinate, 2),
-            new VertexElement(16, VertexElementFormat.Vector4, VertexElementUsage.TextureCoordinate, 3),
-            new VertexElement(32, VertexElementFormat.Vector2, VertexElementUsage.TextureCoordinate, 4),
-            new VertexElement(40, VertexElementFormat.Byte4, VertexElementUsage.TextureCoordinate, 5)
-        );
 
         /// <summary>
         /// False when the quad cannot be reproduced exactly; the caller keeps the quad path.

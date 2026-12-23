@@ -294,7 +294,7 @@ namespace ClassicUO.UnitTests.Game
         {
             public Fna3dFactAttribute()
             {
-                if (!NativeLibrary.TryLoad("FNA3D", typeof(Microsoft.Xna.Framework.Graphics.Texture2D).Assembly, null, out _))
+                if (!NativeLibrary.TryLoad("FNA3D", typeof(Microsoft.Xna.Framework.Game).Assembly, null, out _))
                 {
                     Skip = "the FNA3D native library is not next to the tests";
                 }

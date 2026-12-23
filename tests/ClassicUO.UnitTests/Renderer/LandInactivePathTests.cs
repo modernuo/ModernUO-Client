@@ -10,7 +10,6 @@ using ClassicUO.Game.Scenes;
 using ClassicUO.Renderer;
 using Mono.Cecil;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 using Xunit;
 
 namespace ClassicUO.UnitTests.Renderer;

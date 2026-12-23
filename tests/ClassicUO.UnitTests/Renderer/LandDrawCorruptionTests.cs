@@ -10,7 +10,6 @@ using ClassicUO.Game.Scenes;
 using ClassicUO.Graphics;
 using ClassicUO.Graphics.Fna;
 using ClassicUO.UnitTests.Graphics;
-using Microsoft.Xna.Framework.Graphics;
 using Mono.Cecil;
 using Mono.Cecil.Cil;
 using Xunit;

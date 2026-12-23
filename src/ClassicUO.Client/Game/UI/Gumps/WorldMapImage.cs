@@ -6,7 +6,6 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using ClassicUO.Graphics;
 using ClassicUO.Graphics.Fna;
-using Microsoft.Xna.Framework.Graphics;
 
 namespace ClassicUO.Game.UI.Gumps
 {

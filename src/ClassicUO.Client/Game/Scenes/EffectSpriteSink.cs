@@ -4,7 +4,6 @@ using ClassicUO.Graphics;
 using ClassicUO.Game.GameObjects;
 using ClassicUO.Renderer;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 #if CUO_DEVTOOLS
 using System.Collections.Generic;
 using ClassicUO.Utility.Logging;

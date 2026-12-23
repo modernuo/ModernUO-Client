@@ -101,7 +101,7 @@ public class GpuLandRefusalFrameTests
         {
             var hostDefinition = client.Types.Single(t => t.Name == "GpuWorldRenderer");
             var interop = new MethodDefinition("TestTexture", Mono.Cecil.MethodAttributes.Private | Mono.Cecil.MethodAttributes.Static, client.TypeSystem.IntPtr);
-            interop.Parameters.Add(new ParameterDefinition(client.ImportReference(typeof(Microsoft.Xna.Framework.Graphics.Texture))));
+            interop.Parameters.Add(new ParameterDefinition(client.ImportReference(typeof(ClassicUO.Graphics.GfxTexture))));
             hostDefinition.Methods.Add(interop);
             var il = interop.Body.GetILProcessor();
             il.Emit(OpCodes.Ldc_I4_1); il.Emit(OpCodes.Conv_I); il.Emit(OpCodes.Ret);

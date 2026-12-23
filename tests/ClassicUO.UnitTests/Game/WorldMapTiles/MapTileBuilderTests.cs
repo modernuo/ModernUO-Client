@@ -15,7 +15,6 @@ using ClassicUO.UnitTests.Assets;
 using ClassicUO.Utility;
 using FluentAssertions;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 using Uo.Buffers;
 using Uo.Pack;
 using Uo.Pack.WorldMap;

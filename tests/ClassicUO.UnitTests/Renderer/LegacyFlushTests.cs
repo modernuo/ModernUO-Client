@@ -12,7 +12,6 @@ using ClassicUO.UnitTests.Graphics;
 using ClassicUO.UnitTests.TestSupport;
 using FluentAssertions;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 using Xunit;
 
 namespace ClassicUO.UnitTests.Renderer

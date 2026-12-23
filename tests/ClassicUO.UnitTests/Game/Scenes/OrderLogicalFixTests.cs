@@ -10,7 +10,6 @@ using ClassicUO.OrderDiagnostics;
 using ClassicUO.Renderer;
 using ClassicUO.UnitTests.Replay;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 using Uo.Render;
 using Xunit;
 

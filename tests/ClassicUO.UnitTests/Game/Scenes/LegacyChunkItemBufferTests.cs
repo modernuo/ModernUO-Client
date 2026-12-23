@@ -10,7 +10,6 @@ using ClassicUO.Renderer;
 using ClassicUO.UnitTests.Ecs;
 using ClassicUO.UnitTests.Graphics;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 using Xunit;
 using Uo.Buffers;
 

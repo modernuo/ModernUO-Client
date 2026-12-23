@@ -9,7 +9,6 @@ using ClassicUO.Graphics;
 using ClassicUO.Loop;
 using ClassicUO.Renderer;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 using Uo.Pack.WorldMap;
 
 namespace ClassicUO.Game.UI.Gumps

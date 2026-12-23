@@ -9,7 +9,6 @@ using ClassicUO.Game.Scenes;
 using ClassicUO.Graphics;
 using ClassicUO.Renderer;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 using Uo.Render;
 
 namespace ClassicUO.OrderDiagnostics;

@@ -1376,7 +1376,7 @@ public sealed partial class GpuLegacyDepthParityTests : IDisposable
         {
             var batcher = TestBatcher();
             batcher.Capture = gpu;
-            batcher.Draw(texture, Vector2.Zero, rect, Vector3.UnitZ, 0f, Vector2.Zero, Vector2.One, SpriteEffects.None, 201.77f);
+            batcher.Draw(texture, Vector2.Zero, rect, Vector3.UnitZ, 0f, Vector2.Zero, Vector2.One, ClassicUO.Renderer.SpriteEffects.None, 201.77f);
             batcher.DrawShadow(texture, Vector2.Zero, rect, false, 201.77f);
             var instances = gpu.DynamicInstances.ToArray();
             Assert.Equal(2, instances.Length);

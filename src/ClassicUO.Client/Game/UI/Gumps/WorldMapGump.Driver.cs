@@ -5,7 +5,6 @@ using System;
 using ClassicUO.Game.UI.Gumps.WorldMapTiles;
 using ClassicUO.Graphics;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 
 namespace ClassicUO.Game.UI.Gumps
 {

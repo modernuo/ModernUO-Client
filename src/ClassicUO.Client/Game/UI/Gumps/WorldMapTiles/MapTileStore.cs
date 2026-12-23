@@ -8,7 +8,6 @@ using System.Threading;
 using ClassicUO.Graphics;
 using ClassicUO.Utility.Logging;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 using Uo.Buffers;
 
 namespace ClassicUO.Game.UI.Gumps.WorldMapTiles

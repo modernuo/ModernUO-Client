@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using ClassicUO.Game.Data;
@@ -158,14 +159,27 @@ namespace ClassicUO.UnitTests.Graphics
         [Fact]
         public void Vertex_Layouts_Are_The_Batchers()
         {
-            Same(UltimaBatcher2D.PositionNormalTextureColor4.VertexDeclaration, FnaStates.QuadVertex);
-            Same(LegacySpriteInstance.VertexDeclaration, FnaStates.SpriteInstance);
+            Same<UltimaBatcher2D.PositionNormalTextureColor4>(FnaStates.QuadVertex, 4, "Position0", "Normal0", "TextureCoordinate0", "Hue0");
+            Assert.Equal(48, (int)Marshal.OffsetOf<UltimaBatcher2D.PositionNormalTextureColor4>("Position1"));
+            Same<LegacySpriteInstance>(FnaStates.SpriteInstance, 1, "SourceX", "DestinationX", "Depth", "HueIndexLow");
 
-            static void Same(VertexDeclaration expected, VertexDeclaration actual)
+            // the element of each field, and the elements fill the struct
+            static void Same<T>(VertexDeclaration layout, int vertices, params string[] fields)
             {
-                Assert.Equal(expected.VertexStride, actual.VertexStride);
-                Assert.Equal(expected.GetVertexElements(), actual.GetVertexElements());
+                VertexElement[] elements = layout.GetVertexElements();
+                Assert.Equal(Marshal.SizeOf<T>(), layout.VertexStride * vertices);
+                Assert.Equal(fields.Select(f => (int)Marshal.OffsetOf<T>(f)), elements.Select(e => e.Offset));
+                Assert.Equal(elements.Skip(1).Select(e => e.Offset).Append(layout.VertexStride), elements.Select(e => e.Offset + Size(e.VertexElementFormat)));
             }
+
+            static int Size(VertexElementFormat format) => format switch
+            {
+                VertexElementFormat.Vector2 => 8,
+                VertexElementFormat.Vector3 => 12,
+                VertexElementFormat.Vector4 => 16,
+                VertexElementFormat.Byte4 => 4,
+                _ => throw new ArgumentOutOfRangeException(nameof(format))
+            };
         }
 
         [Fact]

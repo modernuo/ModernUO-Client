@@ -1842,7 +1842,7 @@ namespace ClassicUO.Game
                 else
                 {
                     batcher.Draw(entry.Texture, position, entry.Source, entry.Hue, 0f, Vector2.Zero, 1f,
-                        entry.Flip ? Microsoft.Xna.Framework.Graphics.SpriteEffects.FlipHorizontally : Microsoft.Xna.Framework.Graphics.SpriteEffects.None, d);
+                        entry.Flip ? SpriteEffects.FlipHorizontally : SpriteEffects.None, d);
                 }
             }
 

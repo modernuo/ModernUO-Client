@@ -2,7 +2,6 @@
 
 using ClassicUO.Graphics;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -1643,8 +1642,9 @@ namespace ClassicUO.Renderer
         }
 
 
+        /// <summary>A whole quad: four vertices of <see cref="GfxBufferKind.QuadVertices"/>.</summary>
         [StructLayout(LayoutKind.Sequential, Pack = 1)]
-        public struct PositionNormalTextureColor4 : IVertexType
+        public struct PositionNormalTextureColor4
         {
             public Vector3 Position0;
             public Vector3 Normal0;
@@ -1665,19 +1665,6 @@ namespace ClassicUO.Renderer
             public Vector3 Normal3;
             public Vector3 TextureCoordinate3;
             public Vector3 Hue3;
-
-            VertexDeclaration IVertexType.VertexDeclaration => VertexDeclaration;
-
-            // Declares a single vertex; the struct packs a whole quad (4 vertices), so pass this
-            // declaration directly to vertex buffers instead of typeof(PositionNormalTextureColor4)
-            // (FNA validates Marshal.SizeOf(type) == VertexStride).
-            public static readonly VertexDeclaration VertexDeclaration = new VertexDeclaration
-            (
-                new VertexElement(0, VertexElementFormat.Vector3, VertexElementUsage.Position, 0),                          // position
-                new VertexElement(sizeof(float) * 3, VertexElementFormat.Vector3, VertexElementUsage.Normal, 0),            // normal
-                new VertexElement(sizeof(float) * 6, VertexElementFormat.Vector3, VertexElementUsage.TextureCoordinate, 0), // tex coord
-                new VertexElement(sizeof(float) * 9, VertexElementFormat.Vector3, VertexElementUsage.TextureCoordinate, 1)  // hue
-            );
 
             public const int SIZE_IN_BYTES = sizeof(float) * 12 * 4;
         }
