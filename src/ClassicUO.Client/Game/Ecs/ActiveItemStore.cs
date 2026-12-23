@@ -18,8 +18,8 @@ namespace ClassicUO.Game
     /// removals keep that array in step until the next rebuild, so readers between rebuilds see the same order.
     /// <para>
     /// The entry names its item by <see cref="ActiveItemEntry.Handle"/>, an index into <see cref="_items"/>, not by reference:
-    /// Friflo's DeleteEntity leaves the moved-from component tail uncleared, so a reference in the component would keep
-    /// destroyed items reachable. The table's slot is nulled when the entry goes.
+    /// ClassicUO.Ecs does not know the client's types. The table's slot is nulled when the entry goes, so it keeps no destroyed
+    /// item reachable.
     /// </para>
     /// </summary>
     internal sealed class ActiveItemStore : IReadOnlyList<Item>

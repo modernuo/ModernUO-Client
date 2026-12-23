@@ -287,16 +287,9 @@ namespace ClassicUO.Game
         // false when the endpoint is not an object or is gone; a removal the hooks did not see (Mirror.Clear, a record
         // replaced by one of the other kind) marks it gone here, keeping the last resolved position and letting go of the
         // record.
-        // Codex audit (ecs-effects-own) P3: Friflo's handle revision is 16 bits, so after an unseen removal the id reused
-        // 65,536 times makes the stale handle valid for whatever record sits there now. The record must also carry the
-        // endpoint's serial and kind (one component read on the row already fetched). What is left: a record of the same
-        // serial and kind on exactly that id and revision, i.e. 65,536 deletes of one id between two updates of the effect
-        // (sources and moving targets are read every update), with the serial reused by the same kind meanwhile. Not
-        // reachable from a server that is not hostile; a per-record generation token would close it but widens every mirror
-        // record (Serial, streamed by the per-frame sweep, clock and extract) for this alone.
-        // Codex re-review P3 (accepted, same bound): OnRecordRemoving/OnRecordRekeyed match by handle only, so a wrapped
-        // handle that is removed or rekeyed before the next read of the effect moves the endpoint to the other record
-        // without this serial/kind check.
+        // The record must also carry the endpoint's serial and kind (one component read on the row already fetched). The store
+        // never makes a stale handle valid again (its generations do not repeat), so this is a second line of defence.
+        // OnRecordRemoving/OnRecordRekeyed match by handle only.
         private static bool Live(ref EffectState s, byte end, byte gone, Record entity) => Live(ref s, end, gone, entity, out _);
 
         // the motion step reads the position from the row the test fetched (one node lookup per endpoint)
@@ -422,7 +415,7 @@ namespace ClassicUO.Game
         /// <see cref="OnRecordRemoving"/> marked gone on the old record follow the mobile to the new one (the object was
         /// never destroyed, so the old reference kept following it). With no new record (a destroyed mobile) they stay gone
         /// and let go of the old one: a gone endpoint holds a record only between these two calls, so no later re-key can
-        /// match a stale handle (Codex audit P3: a 16-bit revision can wrap onto a live record).
+        /// match a stale handle.
         /// </summary>
         public static void OnRecordRekeyed(World world, Record old, Record record, uint serial)
         {

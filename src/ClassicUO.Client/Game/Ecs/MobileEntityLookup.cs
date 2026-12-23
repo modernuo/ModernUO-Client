@@ -11,9 +11,8 @@ namespace ClassicUO.Game
     internal static class MobileEntityLookup
     {
         /// <summary>
-        /// The entity found last time, while no mirror entity was deleted since (WorldMirror.Epoch; Friflo's 16-bit
-        /// revision can wrap, so IsNull is not trusted) and the serial is unchanged. Only entities that had an
-        /// AnimationState are cached, and a mirror entity never loses it. Costs two integer compares per mobile; every
+        /// The entity found last time, while no mirror entity was deleted since (WorldMirror.Epoch) and the serial is
+        /// unchanged. Only entities that had an AnimationState are cached, and a mirror entity never loses it. Costs two integer compares per mobile; every
         /// deletion makes all mobiles repeat one dictionary lookup. False: not mirrored with an AnimationState (the cache is
         /// cleared). The caller checks IsDestroyed / AllowedToDraw first.
         /// </summary>

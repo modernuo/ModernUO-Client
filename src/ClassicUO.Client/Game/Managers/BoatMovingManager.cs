@@ -67,7 +67,7 @@ namespace ClassicUO.Game.Managers
 
                 if (s.Count != 0)
                 {
-                    // copies: the resets below can move the record to another archetype
+                    // copies: the resets below can remove a component, which invalidates s
                     BoatPassenger[] passengers = s.Passengers;
                     int count = s.PassengerCount;
 

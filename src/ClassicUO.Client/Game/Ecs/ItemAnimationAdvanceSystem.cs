@@ -123,7 +123,7 @@ namespace ClassicUO.Game
                 return false;
             }
 
-            // one record read for the eligibility, the reads and the write-back (nothing below changes the archetype)
+            // one record read for the eligibility, the reads and the write-back (nothing below adds or removes a component or tag)
             EcsRow row = Records.Row(e);
 
             if (row.IsNull || !row.Has<AnimationTimer>() || !row.Has<ItemData>() || !world.Holds(item))

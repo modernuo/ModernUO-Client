@@ -66,9 +66,6 @@ namespace ClassicUO.Ecs
     /// </summary>
     public static class Records
     {
-        /// <summary>The handle's type name, for the replay's field inventories.</summary>
-        public static string HandleTypeName => typeof(Record).FullName;
-
         // ---- reads
 
         /// <summary>The component by ref; <see cref="NullReferenceException"/> when the record has none.</summary>

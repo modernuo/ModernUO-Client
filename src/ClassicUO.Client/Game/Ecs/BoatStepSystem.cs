@@ -151,7 +151,7 @@ namespace ClassicUO.Game
     /// queued step, in the old manager's order, decides its front step with <see cref="BoatStepRules.Decide"/> and writes
     /// through the same boat operations as before (<c>InterpolateBoat</c>, <c>FollowBoatComponents</c>, <c>FollowBoat</c>,
     /// <c>CompleteBoatStep</c>, <c>MoveBoatPassenger</c>, <c>SetBoatStepTime</c>) with the same values; the system itself
-    /// only advances the ring. The boats are collected first (the operations can move a boat's record between archetypes:
+    /// only advances the ring. The boats are collected first (the operations can change the store's structure:
     /// ItemOffset, OnGround). T9 deleted <c>ecs_boat_steps</c>' off path (the manager's dictionaries) with CUO_BOAT_CHECK,
     /// which kept them in shadow.
     /// </summary>
@@ -294,7 +294,7 @@ namespace ClassicUO.Game
             Frames++;
             _due.Clear();
 
-            // collected first: the operations can move a boat's record between archetypes, and the removals wait for the end
+            // collected first: the operations can change the order's table, and the removals wait for the end
             foreach (uint serial in _order.Keys)
             {
                 _due.Add(serial);
@@ -350,7 +350,7 @@ namespace ClassicUO.Game
                     break;
                 }
 
-                // copies: the operations below can move the record to another archetype, which invalidates s
+                // copies: the operations below can add or remove a component or tag, which invalidates s
                 BoatStepEntry step = BoatStepRules.Front(ref s);
                 uint last = s.LastStepTime;
                 BoatPassenger[] passengers = s.Passengers;

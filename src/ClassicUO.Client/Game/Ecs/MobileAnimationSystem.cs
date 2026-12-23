@@ -76,7 +76,7 @@ namespace ClassicUO.Game
 
         /// <summary>
         /// E5: step one of the in-place update. Removes the <see cref="EquipmentDirty"/> tag and says whether it was set.
-        /// This must come before the caller takes component refs: removing the tag moves the entity to another archetype,
+        /// This must come before the caller takes component refs: removing the tag is a structural change of the store,
         /// which invalidates every ref taken earlier (<see cref="Update(World, Mobile, Record)"/> used copies for that).
         /// </summary>
         public static bool TakeDirty(Record e)
@@ -93,7 +93,7 @@ namespace ClassicUO.Game
 
         /// <summary><see cref="TakeDirty(Record)"/> with the tags read from <paramref name="row"/>, <paramref name="e"/>'s
         /// record already read by the caller: no entity lookup when the tag is clear. After a true return the row and every
-        /// ref taken from it are stale (the entity moved): read the row again.</summary>
+        /// ref taken from it are stale (a structural change): read the row again.</summary>
         [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
         public static bool TakeDirty(Record e, in EcsRow row)
         {
@@ -114,7 +114,7 @@ namespace ClassicUO.Game
         /// E5: <see cref="Update(World, Mobile, Record)"/> working on the entity's own <see cref="AnimationState"/> and
         /// <see cref="MobileRenderState"/> (<paramref name="s"/>, <paramref name="rs"/>, taken after
         /// <see cref="TakeDirty"/>; <paramref name="dirty"/> is its result) instead of copies, so the caller can pass them
-        /// on to the extract without more lookups. Nothing in here changes the entity's archetype, so <paramref name="data"/>
+        /// on to the extract without more lookups. Nothing in here adds or removes a component or tag, so <paramref name="data"/>
         /// (<paramref name="e"/>'s record, read once by the caller after TakeDirty; perf-11) stays valid throughout.
         /// </summary>
         public void UpdateInPlace(World world, Mobile m, Record e, in EcsRow data, bool dirty, ref AnimationState s, ref MobileRenderState rs)
@@ -128,7 +128,7 @@ namespace ClassicUO.Game
             }
             // W5: the slow-changing inputs come from MobileInputs, pushed at their mutation sites (the mirror gives every
             // mobile one; without it, as in a hand-built entity, they are read from the Mobile)
-            // perf-10: read in place (the component is not copied); nothing below changes the entity's archetype
+            // perf-10: read in place (the component is not copied); nothing below adds or removes a component or tag
             bool push = data.Has<MobileInputs>();
             ref readonly MobileInputs inp = ref push ? ref data.Get<MobileInputs>() : ref _noInputs;
 

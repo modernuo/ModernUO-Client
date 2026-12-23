@@ -10,7 +10,7 @@ using ClassicUO.Utility.Logging;
 
 namespace ClassicUO.Game
 {
-    // Mirrors World's items and mobiles into Friflo (ClassicUO.Ecs), keyed by serial. World stays the source of truth:
+    // Mirrors World's items and mobiles into records (ClassicUO.Ecs), keyed by serial. World stays the source of truth:
     // its choke points call Sync/OnDestroyed and nothing reads the mirror yet except the consistency check and the extract.
     internal sealed class WorldEcs
     {
