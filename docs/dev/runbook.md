@@ -301,7 +301,7 @@ CUO_PARITY_REGEN=1 dotnet test <repo>/tests/ClassicUO.UnitTests -c Release --fil
 
 A regeneration accepts whatever the code gives. The commit that has the new files must therefore name the intended change.
 
-To find or show a difference, run `MirrorParityTests` on the code before the change with `CUO_PARITY_DUMP=<folder>/before` and on the code after it with `CUO_PARITY_DUMP=<folder>/after`. Each run writes what every step changed. The run that finds another dump beside its own fails with the first packet after which the states differ, and with the records and components of both sides.
+To find or show a difference, run `MirrorParityTests` on the code before the change with `CUO_PARITY_DUMP=<folder>/before` and on the code after it with `CUO_PARITY_DUMP=<folder>/after`. Each run writes what every step changed. A run that finds, beside its own dump, another one that differs from it fails with the first packet after which the states differ, and with the records and components of both sides.
 
 ## Settings switches
 
