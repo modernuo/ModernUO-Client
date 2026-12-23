@@ -11,7 +11,6 @@ using ClassicUO.Graphics;
 using ClassicUO.IO;
 using ClassicUO.Renderer;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 using static ClassicUO.Renderer.UltimaBatcher2D;
 
 namespace ClassicUO.Game.Map

@@ -931,7 +931,7 @@ namespace ClassicUO.Game.Map
         private void BuildMeshQueued(Chunk chunk)
         {
             // lost GPU device: no vertex buffers on the lost device; the mesh stays dirty for the draw walk after a recreation
-            if (chunk.Mesh.IsDirty && Client.Game.GraphicsDevice != null && !ClassicUO.Renderer.GpuSuspend.Active)
+            if (chunk.Mesh.IsDirty && Client.Game.Gfx != null && !ClassicUO.Renderer.GpuSuspend.Active)
             {
                 long t0 = Stopwatch.GetTimestamp();
                 long bytes0 = GC.GetAllocatedBytesForCurrentThread();

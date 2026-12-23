@@ -5,7 +5,6 @@ using ClassicUO.Game.GameObjects;
 using ClassicUO.Graphics;
 using ClassicUO.Renderer;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 using Uo.Buffers;
 
 namespace ClassicUO.Game.Scenes
@@ -31,7 +30,7 @@ namespace ClassicUO.Game.Scenes
         public GfxBuffer Buffer { get; private set; }
         public int AtlasEpoch { get; private set; }
         private object _source;
-        private int _sourceGeneration, _deviceGeneration;
+        private int _sourceGeneration, _deviceResets;
         private GfxDevice _device;
         private bool _uploadDirty;
         private bool _texturesLive;
@@ -240,8 +239,8 @@ namespace ClassicUO.Game.Scenes
             return TexturesLive(Renderer.Animations.AtlasPageClock.FreedEpoch);
         }
 
-        /// <summary>A device generation change uploads the still-valid CPU mirror once. Asset changes require rebuilding it.</summary>
-        public bool EnsureBuffer(GfxDevice device, int generation)
+        /// <summary>A new or reset device gets the still-valid CPU mirror once. Asset changes require rebuilding it.</summary>
+        public bool EnsureBuffer(GfxDevice device)
         {
             if (!Valid || Dirty || device == null) return false;
             if (InstanceCount == 0)
@@ -249,12 +248,12 @@ namespace ClassicUO.Game.Scenes
                 ReleaseBuffer();
                 return true;
             }
-            if (!ReferenceEquals(device, _device) || _deviceGeneration != generation || Buffer == null || Buffer.IsDisposed ||
+            if (!ReferenceEquals(device, _device) || _deviceResets != device.Resets || Buffer == null || Buffer.IsDisposed ||
                 Buffer.Count < InstanceCount)
             {
                 ReleaseBuffer();
                 _device = device;
-                _deviceGeneration = generation;
+                _deviceResets = device.Resets;
                 Buffer = device.CreateBuffer(GfxBufferKind.SpriteInstances, Instances.Length * LegacySpriteInstance.SIZE_IN_BYTES, true);
                 _uploadDirty = true;
             }

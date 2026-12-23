@@ -206,6 +206,7 @@ namespace ClassicUO.UnitTests.Graphics
         {
             SetAll();
             _fna.RaiseReset();
+            Assert.Equal(1, _device.Resets);
             Assert.Throws<InvalidOperationException>(Draw);
             SetAll();
             Draw();

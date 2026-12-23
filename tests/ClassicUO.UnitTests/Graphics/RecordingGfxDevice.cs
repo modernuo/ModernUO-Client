@@ -268,6 +268,13 @@ namespace ClassicUO.UnitTests.Graphics
             Array.Clear(Textures);
         }
 
+        /// <summary>As the FNA backend when its device was reset.</summary>
+        public void RaiseReset()
+        {
+            Resets++;
+            ForgetState();
+        }
+
         public override void Dispose()
         {
         }

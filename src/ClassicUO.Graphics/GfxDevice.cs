@@ -64,6 +64,12 @@ namespace ClassicUO.Graphics
         /// <summary>Null: whether the back buffer is current.</summary>
         protected abstract bool IsCurrent(GfxTarget target);
 
+        /// <summary>
+        /// Goes up each time the contents of buffers and targets were lost. An owner that keeps a copy of what it wrote compares
+        /// the count with the one at its last write, and writes again when they differ.
+        /// </summary>
+        public int Resets { get; protected set; }
+
         // ---- resources ----
 
         /// <exception cref="ArgumentException">The format is not one of a texture (see <see cref="Supports"/>).</exception>

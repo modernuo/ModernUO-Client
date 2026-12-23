@@ -56,7 +56,7 @@ namespace ClassicUO.Graphics.Fna
         internal FnaGfxDevice(IFnaDevice device, bool supportsInstancing) : base(supportsInstancing)
         {
             _device = device;
-            _device.Reset += ForgetState;
+            _device.Reset += OnReset;
 
             if (supportsInstancing)
             {
@@ -430,9 +430,15 @@ namespace ClassicUO.Graphics.Fna
             _indicesKnown = false;
         }
 
+        private void OnReset()
+        {
+            Resets++;
+            ForgetState();
+        }
+
         public override void Dispose()
         {
-            _device.Reset -= ForgetState;
+            _device.Reset -= OnReset;
             ForgetState();
             _corners?.Dispose();
             _cornerIndices?.Dispose();
