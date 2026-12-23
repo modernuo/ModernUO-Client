@@ -194,11 +194,13 @@ namespace ClassicUO.UnitTests.Renderer
         {
             int uploads = 0;
             using var gate = new ManualResetEventSlim(false);
+            using var blocked = new CountdownEvent(2);
             using var workers = new DecodeTestWorkers(4); // two block on the gate, the others decode 0..7
             var d = new FirstSightDecoder("test", 16, job =>
             {
                 if (job.Index >= 8)
                 {
+                    blocked.Signal();
                     gate.Wait(); // still decoding when the scene goes
                 }
 
@@ -211,6 +213,8 @@ namespace ClassicUO.UnitTests.Renderer
             }
 
             DecodeWait.Until(d, () => d.ReadyCount == 8, drain: false);
+            // a worker that took its job but has not begun to decode would see the cancel and drop the job at once
+            blocked.Wait(DecodeWait.HangGuard).Should().BeTrue();
 
             // logout: finished decodes are dropped (buffers returned) without an upload
             d.Cancel();
