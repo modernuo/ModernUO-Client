@@ -67,8 +67,7 @@ namespace ClassicUO.Graphics
         /// <summary>
         /// Whether a later pass may <see cref="GfxLoad.Keep"/> what an earlier one left. The colour can be sampled and read
         /// back until the next pass on the target in both cases, also many frames later; only depth and stencil may be lost when
-        /// this is false, and only when another target becomes current: a target that stays current keeps its contents, and its
-        /// next pass may Keep them.
+        /// this is false.
         /// </summary>
         public abstract bool Preserves { get; }
 

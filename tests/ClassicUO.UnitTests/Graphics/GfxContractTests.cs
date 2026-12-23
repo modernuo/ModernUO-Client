@@ -162,7 +162,7 @@ namespace ClassicUO.UnitTests.Graphics
             }
 
             device.BeginPass(target, GfxLoad.Clear, GfxLoad.Clear, default);
-            device.BeginPass(target, GfxLoad.Keep, GfxLoad.Keep, default);
+            Assert.Throws<InvalidOperationException>(() => device.BeginPass(target, GfxLoad.Keep, GfxLoad.Keep, default)); // also the current one
             Assert.Throws<InvalidOperationException>(() => device.BeginPass(null, GfxLoad.Keep, GfxLoad.Keep, default));
             device.BeginPass(device.CreateTarget(8, 8, GfxFormat.Rgba8, GfxDepthBuffer.None, false), GfxLoad.Clear, GfxLoad.Keep, default);
         }

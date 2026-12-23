@@ -180,8 +180,8 @@ namespace ClassicUO.Graphics
         /// Makes <paramref name="target"/> (null: the back buffer) current, with the viewport on all of it and no clip, also
         /// when it already was. Pipeline, uniforms and textures stay set.
         /// </summary>
-        /// <exception cref="InvalidOperationException"><see cref="GfxLoad.Keep"/> for contents the target does not have any more:
-        /// it was not current and does not preserve them.</exception>
+        /// <exception cref="InvalidOperationException"><see cref="GfxLoad.Keep"/> on a target that does not preserve its
+        /// contents, also when it is current.</exception>
         /// <exception cref="ObjectDisposedException">The target is disposed.</exception>
         public void BeginPass(GfxTarget target, GfxLoad colour, GfxLoad depthStencil, in GfxClear clear)
         {
@@ -192,7 +192,7 @@ namespace ClassicUO.Graphics
 
             bool current = IsCurrent(target);
 
-            if (!current && (colour == GfxLoad.Keep || depthStencil == GfxLoad.Keep && target?.DepthBuffer != GfxDepthBuffer.None) &&
+            if ((colour == GfxLoad.Keep || depthStencil == GfxLoad.Keep && target?.DepthBuffer != GfxDepthBuffer.None) &&
                 !(target?.Preserves ?? BackBufferPreserves))
             {
                 throw new InvalidOperationException("The target does not preserve its contents: they cannot be kept");

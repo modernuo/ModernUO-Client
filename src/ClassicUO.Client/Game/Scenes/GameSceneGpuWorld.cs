@@ -425,12 +425,8 @@ namespace ClassicUO.Game.Scenes
             long stamp = FrameStats.Stamp();
             GfxDevice device = batcher.Gfx;
             bool defer = LandReady || GpuDepthKey.On || Settings.GlobalSettings.GpuArtStarvation || typeof(TSubmission) == typeof(Uo.Render.LandSubmission);
-            if (defer)
-            {
-                // the batcher's world-space draws are recorded, and replayed in a pass on the world target below: with its viewport
-                device.SetViewport(renderTargets.WorldRenderTarget.Bounds);
-            }
-            else
+            // deferred, the batcher's world-space draws are recorded, and replayed in a pass on the world target below
+            if (!defer)
             {
                 // the world target keeps what the GPU pass drew into it; the batcher's draws get a fresh depth buffer
                 device.BeginPass(hold ? null : renderTargets.WorldRenderTarget, hold ? GfxLoad.Discard : GfxLoad.Keep, GfxLoad.Clear, new GfxClear(Vector4.Zero));
@@ -502,7 +498,7 @@ namespace ClassicUO.Game.Scenes
             }
 
             batcher.SetSampler(GfxSampler.PointClamp);
-            if (defer) batcher.BeginDeferredWorld(_worldOverlay);
+            if (defer) batcher.BeginDeferredWorld(_worldOverlay, target.Bounds);
             batcher.Begin(matrix);
             batcher.SetBrightlight(ProfileManager.CurrentProfile.TerrainShadowsLevel * 0.1f);
             batcher.SetCircleOfTransparencyRadius(0f);

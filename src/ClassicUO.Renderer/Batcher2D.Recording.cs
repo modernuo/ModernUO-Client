@@ -180,10 +180,19 @@ namespace ClassicUO.Renderer
         private Color _recClearColor;
         private bool _deferWorld, _deferredUnsupported;
 
+        // the viewport of the pass that a deferred recording will be replayed in
+        private Rectangle _deferViewport;
+
+        /// <summary>What the draws are projected for: the device's viewport, or in a deferred recording that of the pass to
+        /// come.</summary>
+        public Rectangle Viewport => _deferWorld ? _deferViewport : Gfx.Viewport;
+
         /// <summary>Records world overlays before admission. Unsupported direct draws reject the recording without touching a target.</summary>
-        public void BeginDeferredWorld(RecordedPass pass)
+        /// <param name="viewport">That of the pass in which it will be submitted. No pass need have begun yet.</param>
+        public void BeginDeferredWorld(RecordedPass pass, in Rectangle viewport)
         {
             BeginRecording(pass, Color.Black);
+            _deferViewport = viewport;
             _deferWorld = true;
             _deferredUnsupported = false;
         }
@@ -304,7 +313,7 @@ namespace ClassicUO.Renderer
                 ScissorEnabled = _clipOn,
                 Scissor = _clipOn ? _clipRect : default,
                 Transform = _transformMatrix,
-                Viewport = Gfx.Viewport,
+                Viewport = Viewport,
                 Brightlight = _brightlight,
                 CircleRadius = _circleRadius,
                 AfterBegin = _recBegun
@@ -351,7 +360,7 @@ namespace ClassicUO.Renderer
                 Sampler = _sampler,
                 Transform = _transformMatrix,
                 ScissorEnabled = _clipOn,
-                Viewport = Gfx.Viewport,
+                Viewport = Viewport,
                 Brightlight = _brightlight,
                 CircleRadius = _circleRadius
             },

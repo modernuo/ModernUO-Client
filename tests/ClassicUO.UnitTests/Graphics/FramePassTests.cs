@@ -221,6 +221,27 @@ namespace ClassicUO.UnitTests.Graphics
             Same(WorldPass, Take());
         }
 
+        // "You are dead" is drawn under the composite and is not seen; it needs a pass all the same. The back buffer is current
+        // at the start of a frame, so FNA is asked for nothing new
+        [Fact]
+        public void The_Death_Screen_Is_A_Pass_On_The_Back_Buffer()
+        {
+            _world.PlayerState.DeathScreenTimer = long.MaxValue;
+            _world.Writer.SetDead(_world.Player, true);
+            var recording = new RecordingGfxDevice();
+            var batcher = new UltimaBatcher2D(recording);
+            UltimaOnline uo = _seam.Game.UO;
+            Set(uo, "<FontGlyphAtlas>k__BackingField", new FontGlyphAtlas(uo.FileManager.Fonts, recording));
+            recording.Take();
+
+            Assert.Equal(true, Call(_scene, "CheckDeathScreen", batcher));
+
+            string[] calls = recording.Take().Where(c => c.StartsWith("pass") || c.StartsWith("draw") || c.StartsWith("instances")).ToArray();
+            Assert.Equal("pass:null,Discard,Discard", calls[0]);
+            Assert.True(calls.Length > 1);
+            Assert.Single(calls, c => c.StartsWith("pass"));
+        }
+
         // the last complete world stays on the screen
         [Fact]
         public void A_World_Whose_Chunks_Are_Not_Ready_Has_No_Pass()

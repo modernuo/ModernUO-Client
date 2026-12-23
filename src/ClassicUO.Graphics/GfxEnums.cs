@@ -40,7 +40,7 @@ namespace ClassicUO.Graphics
     /// <summary>What a pass does with what the target held before.</summary>
     public enum GfxLoad : byte
     {
-        /// <summary>The old contents stay. The target must preserve its contents, or already be the current one.</summary>
+        /// <summary>The old contents stay. The target must preserve its contents.</summary>
         Keep,
 
         /// <summary>Cleared to the values of the pass.</summary>

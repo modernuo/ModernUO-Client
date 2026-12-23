@@ -153,6 +153,32 @@ namespace ClassicUO.UnitTests.Renderer
             }
         }
 
+        // the GPU world's overlay: recorded before the pass it will be drawn in, while another target is current
+        [Fact]
+        public void A_Deferred_Recording_Is_For_The_Viewport_Of_Its_Pass_And_Leaves_The_Devices_Alone()
+        {
+            GfxTarget world = _device.CreateTarget(400, 300, GfxFormat.Rgba8, GfxDepthBuffer.DepthStencil, true);
+            var pass = new RecordedPass();
+            _batcher.BeginDeferredWorld(pass, world.Bounds);
+            Assert.Equal(world.Bounds, _batcher.Viewport);
+            _batcher.Begin();
+            Sprite();
+            _batcher.End();
+            Assert.Equal(RecordingResult.Changed, _batcher.StopRecording());
+            Assert.Equal(new Rectangle(0, 0, 800, 600), _device.Viewport);
+            Assert.Equal(_device.Viewport, _batcher.Viewport);
+            Assert.Empty(Draws());
+
+            _device.BeginPass(world, GfxLoad.Keep, GfxLoad.Clear, default);
+            _device.Record = true;
+            _device.Calls.Clear();
+            _batcher.SubmitRecording(pass);
+
+            Assert.Single(Draws());
+            Assert.Equal(new Vector2(400, 300), _device.Uniforms.ViewportSize);
+            Assert.DoesNotContain(_device.Calls, c => c.StartsWith("viewport"));
+        }
+
         // an atlas page freed between the call and the flush
         [Fact]
         public void A_Texture_Disposed_While_Queued_Draws_As_No_Texture()

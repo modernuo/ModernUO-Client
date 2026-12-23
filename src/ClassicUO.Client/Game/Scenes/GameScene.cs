@@ -2361,6 +2361,8 @@ namespace ClassicUO.Game.Scenes
                 {
                     if (_world.Player.IsDead && _world.PlayerState.DeathScreenTimer > Time.Ticks)
                     {
+                        // Not seen: the composite covers the whole back buffer later in the frame
+                        batcher.Gfx.BeginPass(null, GfxLoad.Discard, GfxLoad.Discard, default);
                         batcher.Begin();
                         _youAreDeadText.Draw(
                             batcher,

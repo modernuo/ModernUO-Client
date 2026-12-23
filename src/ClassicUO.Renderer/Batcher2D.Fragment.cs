@@ -68,7 +68,7 @@ namespace ClassicUO.Renderer
         {
             Blend = _blendState, Stencil = _stencil, StencilRef = _stencilRef, Sampler = _sampler,
             ScissorEnabled = _clipOn, Scissor = _clipOn ? _clipRect : default,
-            Transform = _transformMatrix, Viewport = Gfx.Viewport,
+            Transform = _transformMatrix, Viewport = Viewport,
             Brightlight = _brightlight, CircleRadius = _circleRadius
         };
 

@@ -83,7 +83,7 @@ namespace ClassicUO.UnitTests.Graphics
         [Fact]
         public void The_Current_Target_Again_Keeps_Its_Contents_And_Still_Resets_Viewport_And_Clip()
         {
-            GfxTarget target = Target(false);
+            GfxTarget target = Target(true);
             Pass(target, GfxLoad.Discard, GfxLoad.Discard);
             _device.SetViewport(new Rectangle(1, 2, 3, 4));
             _device.SetScissor(GfxClip.Rect, new Rectangle(1, 1, 2, 2));

@@ -47,7 +47,7 @@ namespace ClassicUO.Game.Scenes
             double gpuCx, double gpuCy, int gpuVw, int gpuVh, int offX, int offY)
         {
             _worldTarget = target == null ? Point.Zero : new Point(target.Width, target.Height);
-            _worldVp = new Point(batcher.Gfx.Viewport.Width, batcher.Gfx.Viewport.Height);
+            _worldVp = new Point(batcher.Viewport.Width, batcher.Viewport.Height);
             _worldProj = batcher.AppliedProjectionSize;
             _worldMatrix = matrix;
             _gpu = gpu;
@@ -57,7 +57,7 @@ namespace ClassicUO.Game.Scenes
         public static void OnLightPass(UltimaBatcher2D batcher, GfxTarget target, in Matrix matrix, int lights, int firstX, int firstY)
         {
             _lightTarget = target == null ? Point.Zero : new Point(target.Width, target.Height);
-            _lightVp = new Point(batcher.Gfx.Viewport.Width, batcher.Gfx.Viewport.Height);
+            _lightVp = new Point(batcher.Viewport.Width, batcher.Viewport.Height);
             _lightProj = batcher.AppliedProjectionSize;
             _lightMatrix = matrix;
             _lights = lights;

@@ -80,7 +80,7 @@ namespace ClassicUO.Renderer
             }
 
             Gfx.SetPipeline(program, _blendState, _stencil, _stencilRef);
-            Rectangle viewport = Gfx.Viewport;
+            Rectangle viewport = Viewport;
 
             if (viewport.Width != _appliedViewportW || viewport.Height != _appliedViewportH || _transformMatrix != _appliedTransform)
             {
