@@ -88,7 +88,7 @@ dotnet-trace collect -o <scratch>/runs/<tag>.nettrace --providers Microsoft-Wind
   - Gpu mode with the `gumps` scene: 16 flushes and 23–24 draw calls. A UI change that adds texture switches or flushes shows up here.
 - **FNA time:** the `batcher_fna` phase. It covers time inside the graphics device's calls in `Flush` and `DrawDirectIndexed`.
 - **Effect applies:** `UltimaBatcher2D.EffectApplies` is a running total that is always counted. DevBench's `[bench] <entry> done …` log line ends with `N effect applies/frame` for that plan entry.
-  - Gpu mode: 3.0 per frame (world, UI and composite `Begin`s), sometimes 3.3 when the brightlight or radius changes.
+  - Gpu mode: 3.0 per frame (world, UI and composite `Begin`s), sometimes 3.3 when the brightlight or radius changes. Measured on 2026-10-24, when every `Begin` applied the effect again; now only a changed program or changed uniforms do, so expect no more than this.
   - A jump back towards the flush count means that the uniforms or the program change too often. Check `SetBrightlight` or `SetCircleOfTransparencyRadius` being called with changing values, and draws that alternate programs.
   - Legacy: these were 56–63 per frame at Britain, the bank and the house on 2026-10-25, when every mesh layer forced an apply. That is gone (next point), so do not compare with it.
 - **A bound buffer that is rewritten with Discard.** SDL then puts other memory behind the same handle, and FNA3D's SDL_GPU driver used to skip the bind of an index buffer it held already, so mesh layers drew with old indices. Our FNA3D fork forgets the binding when the buffer is cycled; the batcher no longer forces a rebind.

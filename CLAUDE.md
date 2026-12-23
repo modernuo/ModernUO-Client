@@ -21,6 +21,8 @@ Target framework is `net11.0`; `global.json` pins the .NET 11 SDK. Submodules (`
 - `ClassicUO.Assets`: asset loaders; reads the pack (`PackAssets`).
 - `ClassicUO.Ecs`: ECS components, the world mirror and the mobile clock.
 - `ClassicUO.Renderer`: the batcher, art, animation and font rendering.
+- `ClassicUO.Graphics`: the graphics interface that the client draws through ([graphics-interface.md](docs/dev/graphics-interface.md)).
+- `ClassicUO.Graphics.Fna`: that interface on FNA. No other project uses FNA's graphics types or FNA3D.
 - `ClassicUO.IO`: packet reader and writer, audio decoding, def-file and files_override helpers.
 - `ClassicUO.Utility`: shared helpers (logging, collections, client version, `Crypter`).
 - `Uo.Buffers`: array pools (per-thread, shared and large) behind the `BufferPool` facade, and the pooled ref collections (`PooledRefList`, `PooledRefQueue`, `ValueStringBuilder`).
