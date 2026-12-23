@@ -18,7 +18,7 @@ The GPU world renderer (`Uo.Render`) does not use the interface. It draws with S
 - **Coordinates.** The origin is the top left for viewport, clip, uploads and read-backs, on every driver. Clip space has y up and z from 0 to 1.
 - **Winding.** Triangles that run counter-clockwise on the screen are not drawn.
 - **Programs** are the techniques of `src/ClassicUO.Renderer/shaders/IsometricWorld.fx`. That file is their definition.
-- **Lost device.** The interface knows nothing of it. The callers stop drawing and uploading (`GpuSuspend`).
+- **Lost device.** The interface knows nothing of it. The callers stop drawing and uploading (`GpuSuspend`). `Resets` counts device resets only.
 - **Uploads** have no order to the draws of the same frame: do not change pixels that a draw of the frame has sampled.
 - **Optional formats.** Ask `Supports` before a texture of a 16-bit format is made.
 - **Failed targets.** `CreateTarget` gives null and `TargetError` says why.
@@ -26,12 +26,22 @@ The GPU world renderer (`Uo.Render`) does not use the interface. It draws with S
 
 ## Native libraries on Linux and macOS
 
-.NET does not try names such as `libFNA3D.so.0`, so a resolver must map them. .NET asks a resolver only for the imports of the assembly it is set for, and never for `NativeLibrary.Load`. So each assembly with an `FNA3D` or `SDL3` import needs its own:
+.NET does not try names such as `libFNA3D.so.0`, so a resolver must map them. .NET asks a resolver only for the imports of the assembly it is set for, and never for `NativeLibrary.Load`. So each assembly with an `FNA3D` or `SDL3` import needs its own. FNA3D and FAudio link SDL3, so `FnaDllMap` loads SDL3 by its file name before them.
 
 - FNA: `FnaDllMap.Init`, called in `Main`.
 - `ClassicUO.Graphics.Fna`: `FnaDllMap` sets it by itself. Load by name only through `FnaDllMap.LoadFna3d`.
 - `Uo.Render` and SDL3-CS (`SDL3.Core`): `SdlLibrary` sets both by itself.
 - `ClassicUO.Client` has no resolver yet, and its `SDL3` import in `GpuDeviceLost` needs one there.
+
+## What a second backend still lacks
+
+A second `GfxDevice` can be written, but the client cannot run on it yet:
+
+- An abstract host. `FnaHost` (device creation, size, vsync, displays, read-back of the frame) is a concrete class that the client names.
+- The end of a frame. The device has no submit and no present; both are on `FnaHost`.
+- Recovery of a lost device or context, which loses every resource (WebGL2).
+- A public texture size limit. `MaxTextureSize` is protected, so the atlases cannot fit their pages to a small one.
+- PNG reading and writing outside the FNA project (`FnaImage`, with its rule for transparent texels).
 
 ## The boundary
 
