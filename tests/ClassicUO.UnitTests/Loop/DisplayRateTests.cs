@@ -1,3 +1,5 @@
+using ClassicUO.Graphics;
+using ClassicUO.Graphics.Fna;
 using ClassicUO.Loop;
 using Xunit;
 using ClassicUO.Configuration;
@@ -190,22 +192,6 @@ public class DisplayRateTests
         Assert.Contains("\"vsync_mailbox\":false", JsonSerializer.Serialize(new Settings()));
     }
 
-    // FNA3D's choice (XNAToSDL_PresentMode) by driver: SDL_GPU honours the hint where the window supports mailbox, else vsync;
-    // D3D11/OpenGL (Legacy fallback) have no mailbox.
-    [Theory]
-    // SDL_GPU, vsync on
-    [InlineData(true, true, true, true, true, (int)PresentModeKind.Mailbox)]
-    [InlineData(true, true, true, false, true, (int)PresentModeKind.Vsync)]
-    [InlineData(true, true, false, true, true, (int)PresentModeKind.Vsync)]
-    // SDL_GPU, vsync off: immediate where supported, else vsync
-    [InlineData(false, true, true, true, true, (int)PresentModeKind.Immediate)]
-    [InlineData(false, true, false, false, false, (int)PresentModeKind.Vsync)]
-    // D3D11/OpenGL: the hint and SDL_GPU support do not apply
-    [InlineData(true, false, true, true, true, (int)PresentModeKind.Vsync)]
-    [InlineData(false, false, true, true, false, (int)PresentModeKind.Immediate)]
-    public void PresentModeFollowsFna3dChoice(bool vsync, bool sdlGpu, bool hint, bool mailboxSupported, bool immediateSupported, int expected)
-        => Assert.Equal((PresentModeKind)expected, PresentModeRule.Choose(vsync, sdlGpu, hint, mailboxSupported, immediateSupported));
-
     // SDL_GPU on Metal (macOS): METAL_SupportsPresentMode reports VSYNC and IMMEDIATE, never MAILBOX. With the switch on, vsync
     // stays normal vsync, the schedule keeps vsync's cadence and Options shows plain "VSync".
     // owner 2026-11-19: under mailbox an fps cap above the refresh rate is held to the display rate
@@ -224,11 +210,11 @@ public class DisplayRateTests
     [Fact]
     public void MetalHasNoMailboxAndShowsPlainVsync()
     {
-        var mode = PresentModeRule.Choose(true, true, true, false, true);
+        var mode = FnaHost.ChoosePresentMode(true, true, true, false, true);
         Assert.Equal(PresentModeKind.Vsync, mode);
         Assert.Equal(string.Empty, PresentModeRule.OptionsSuffix(mode));
         Assert.False(DisplayRateSchedule.Enabled(true, 0, true, mode == PresentModeKind.Mailbox, false, false));
-        Assert.Equal(PresentModeKind.Immediate, PresentModeRule.Choose(false, true, true, false, true));
+        Assert.Equal(PresentModeKind.Immediate, FnaHost.ChoosePresentMode(false, true, true, false, true));
     }
 
     // Players see "VSync (True Triple Buffering)" only while mailbox is in force; "mailbox" stays in logs.
@@ -246,7 +232,7 @@ public class DisplayRateTests
     [InlineData(false, true, false)]
     public void ScheduleFollowsTheChosenMode(bool switchOn, bool mailboxSupported, bool expected)
     {
-        var mode = PresentModeRule.Choose(true, true, switchOn, mailboxSupported, true);
+        var mode = FnaHost.ChoosePresentMode(true, true, switchOn, mailboxSupported, true);
         Assert.Equal(expected, DisplayRateSchedule.Enabled(true, 0, true, mode == PresentModeKind.Mailbox, false, false));
     }
 

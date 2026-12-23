@@ -2,23 +2,21 @@
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
-using System.Linq;
 using System.Reflection;
-using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
-using System.Text;
-using System.Threading.Tasks;
 using System.Xml;
 
-namespace ClassicUO
+namespace ClassicUO.Graphics.Fna
 {
-    internal static class DllMap
+    /// <summary>Finds FNA's native libraries on Linux and macOS by FNA.dll.config, which .NET does not read.</summary>
+    public static class FnaDllMap
     {
         static readonly Dictionary<string, string> mapDictionary = new Dictionary<string, string>();
 
-        internal static void Init()
+        /// <summary>Before the first use of FNA.</summary>
+        public static void Init()
         {
-            if (!CUOEnviroment.IsUnix)
+            if (OperatingSystem.IsWindows())
                 return;
 
             // Get the platform and architecture

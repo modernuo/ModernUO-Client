@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 using System;
-using System.Collections.Generic;
 using System.Linq;
 using ClassicUO.Game.Scenes;
 using ClassicUO.Renderer;
@@ -14,41 +13,42 @@ namespace ClassicUO.UnitTests.Graphics
     {
         private const string Xna = "Microsoft.Xna.Framework.Graphics.";
 
-        // What the client still uses of FNA's graphics: the settings of the device, its reset and the back buffer's pixels, and
-        // the vertex layouts, which the FNA backend reads. DllMap names ColorWriteChannels only to find FNA's assembly.
+        // What the client still uses of FNA's graphics: the vertex layouts, which the FNA backend reads, and two enums
         private static readonly string[] Types =
         {
-            "GraphicsDevice", "GraphicsAdapter", "GraphicsProfile", "PresentationParameters", "PresentInterval", "SurfaceFormat",
-            "DepthFormat", "RenderTargetUsage", "SpriteEffects", "IVertexType", "VertexDeclaration", "VertexElement",
-            "VertexElementFormat", "VertexElementUsage", "ColorWriteChannels"
+            "SurfaceFormat", "SpriteEffects", "IVertexType", "VertexDeclaration", "VertexElement", "VertexElementFormat", "VertexElementUsage"
         };
 
-        private static readonly string[] DeviceMembers =
-        {
-            "get_PresentationParameters", "get_Adapter", "add_DeviceReset", "Reset", "GetBackBufferData"
-        };
-
-        // Textures, targets, passes, states and draws go through GfxDevice: one made behind it would leave it with wrong state.
-        // Read from the compiled code, so it does not matter what a variable is called. It sees the variant it was built with.
+        // Textures, targets, passes, states and draws go through GfxDevice, the device itself through FnaHost. Read from the
+        // compiled code, so it does not matter what a variable is called. It sees the variant it was built with.
         [Fact]
-        public void The_Client_Uses_Of_Fnas_Graphics_Only_The_Devices_Settings()
+        public void The_Client_Does_Not_Use_Fnas_Device()
         {
-            var types = new SortedSet<string>(StringComparer.Ordinal);
-            var members = new SortedSet<string>(StringComparer.Ordinal);
-
             foreach (Type inside in new[] { typeof(GameScene), typeof(UltimaBatcher2D) })
             {
                 using ModuleDefinition module = ModuleDefinition.ReadModule(inside.Assembly.Location);
+                string[] types = module.GetTypeReferences().Select(t => t.FullName).ToArray();
                 // the backend's own view of a texture or the device
-                Assert.DoesNotContain(module.GetTypeReferences(), t => t.FullName.StartsWith("ClassicUO.Graphics.Fna.IFna"));
-                types.UnionWith(module.GetTypeReferences().Select(t => t.FullName).Where(n => n.StartsWith(Xna)).Select(n => n.Substring(Xna.Length)));
-                members.UnionWith(module.GetMemberReferences().Where(m => m.DeclaringType.GetElementType().FullName == Xna + "GraphicsDevice").Select(m => m.Name));
+                Assert.DoesNotContain(types, t => t.StartsWith("ClassicUO.Graphics.Fna.IFna"));
+                string[] graphics = types.Where(t => t.StartsWith(Xna)).Select(t => t.Substring(Xna.Length)).ToArray();
+                Assert.Contains("SpriteEffects", graphics);
+                Assert.Empty(graphics.Except(Types));
+                Assert.DoesNotContain("Microsoft.Xna.Framework.FNALoggerEXT", types);
             }
+        }
 
-            Assert.Contains("GraphicsDevice", types);
-            Assert.Empty(types.Except(Types));
-            Assert.Contains("Reset", members);
-            Assert.Empty(members.Except(DeviceMembers));
+        // The game makes the manager and hands it to the host; phase 2 replaces both.
+        [Fact]
+        public void Only_The_Games_Constructor_Names_The_Device_Manager()
+        {
+            using ModuleDefinition module = ModuleDefinition.ReadModule(typeof(GameScene).Assembly.Location);
+            string[] users = module.GetTypes().SelectMany(t => t.Methods).Where(m => m.HasBody && m.Body.Instructions.Any(i =>
+                    i.Operand is MemberReference r && (Named(r) || Named(r.DeclaringType)))).Select(m => m.FullName).ToArray();
+
+            Assert.Equal(new[] { "System.Void ClassicUO.GameController::.ctor()" }, users);
+            Assert.DoesNotContain(module.GetTypes().SelectMany(t => t.Fields), f => Named(f.FieldType));
+
+            static bool Named(MemberReference r) => r?.FullName == "Microsoft.Xna.Framework.GraphicsDeviceManager";
         }
     }
 }

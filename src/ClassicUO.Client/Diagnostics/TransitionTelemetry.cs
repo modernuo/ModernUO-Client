@@ -109,7 +109,7 @@ internal static class TransitionTelemetry
         Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(
             System.Runtime.InteropServices.MemoryMarshal.AsBytes(colors)));
 
-    internal static void Composed(RenderTargets targets, Microsoft.Xna.Framework.Graphics.GraphicsDevice device)
+    internal static void Composed(RenderTargets targets, int screenWidth, int screenHeight)
     {
         if (!Enabled || Client.Game.UO.World?.InGame != true) return;
         // Fatal/no-previous arms need independently observed complete pixels before releasing them.
@@ -121,11 +121,12 @@ internal static class TransitionTelemetry
         else if (_captureTail-- <= 0) return;
         _captureStatus = "missing";
         if (string.IsNullOrWhiteSpace(CaptureDirectory)) return;
-        _screenWidth = device.PresentationParameters.BackBufferWidth;
-        _screenHeight = device.PresentationParameters.BackBufferHeight;
+        _screenWidth = screenWidth;
+        _screenHeight = screenHeight;
         if (_screenWidth <= 0 || _screenHeight <= 0) return;
         var colors = new Microsoft.Xna.Framework.Color[checked(_screenWidth * _screenHeight)];
-        device.GetBackBufferData(colors);
+        Client.Game.Gfx.ReadPixels(null, new Microsoft.Xna.Framework.Rectangle(0, 0, _screenWidth, _screenHeight),
+            System.Runtime.InteropServices.MemoryMarshal.AsBytes<Microsoft.Xna.Framework.Color>(colors));
         _screenHash = ScreenContentHash(colors);
         var state = (Generations.Read(targets.WorldRenderTarget), Generations.Read(targets.LightRenderTarget), targets.WorldLoading,
             targets.HasCompleteWorld, targets.WorldTargetsVersion, targets.DiagnosticCandidateGeneration, Settings.GlobalSettings.WorldRenderer, _screenWidth, _screenHeight, _screenHash);
@@ -142,7 +143,7 @@ internal static class TransitionTelemetry
         long id = _sequence + 1;
         Save(targets.WorldRenderTarget, "world");
         Save(targets.LightRenderTarget, "light");
-        int width = device.PresentationParameters.BackBufferWidth, height = device.PresentationParameters.BackBufferHeight;
+        int width = _screenWidth, height = _screenHeight;
         if (width > 0 && height > 0)
         {
             using var stream = new FileStream(Path.Combine(CaptureDirectory, $"{id:D6}-screen.png"), FileMode.CreateNew);

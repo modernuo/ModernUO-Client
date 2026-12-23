@@ -167,8 +167,8 @@ namespace ClassicUO
             string via = Environment.GetEnvironmentVariable("CUO_SIMULATE_DEVICE_LOST_VIA");
             string message = via switch
             {
-                "fna3d-d3d11" => "Could not map vertex buffer for writing! Error Code: The GPU device instance has been suspended. Use GetDeviceRemovedReason to determine the appropriate action. (0x887A0005)",
-                "fna3d-sdlgpu" => ClassicUO.Graphics.Fna.FnaErrorHook.SdlGpuSubmitFailed + "vkQueueSubmit VK_ERROR_DEVICE_LOST (simulated)",
+                "fna3d-d3d11" => FnaLog.LostInD3D11Map,
+                "fna3d-sdlgpu" => FnaLog.LostInSdlGpuSubmit,
                 _ => null
             };
 
@@ -177,19 +177,14 @@ namespace ClassicUO
                 return false;
             }
 
-            if (!ClassicUO.Graphics.Fna.FnaErrorHook.Installed)
+            if (!FnaLog.ListensForLostDevice)
             {
                 Log.Error($"CUO_SIMULATE_DEVICE_LOST_VIA={via}: the FNA3D error hook is not installed");
                 return false;
             }
 
             Log.Warn($"CUO_SIMULATE_DEVICE_LOST_VIA={via}: FNA3D error callback (simulated): \"{message}\"");
-            byte[] utf8 = Encoding.UTF8.GetBytes(message + "\0");
-
-            fixed (byte* p = utf8)
-            {
-                ((delegate* unmanaged[Cdecl]<IntPtr, void>)ClassicUO.Graphics.Fna.FnaErrorHook.Error)((IntPtr)p);
-            }
+            FnaLog.SimulateError(message);
 
             return true;
         }

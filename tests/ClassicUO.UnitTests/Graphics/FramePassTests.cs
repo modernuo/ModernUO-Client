@@ -54,7 +54,7 @@ namespace ClassicUO.UnitTests.Graphics
         public FramePassTests()
         {
             _gfx = new FnaGfxDevice(_fna, true);
-            _batcher = new UltimaBatcher2D(null, _gfx);
+            _batcher = new UltimaBatcher2D(_gfx);
             GfxTexture any = _gfx.CreateTexture(8, 8, GfxFormat.Rgba8);
             _batcher.SetHueTables(any, any);
             _targets.InitializeBackground(_gfx.CreateTexture(256, 256, GfxFormat.Rgba8));
@@ -332,7 +332,7 @@ namespace ClassicUO.UnitTests.Graphics
         public void The_Cached_Ui_Clears_Depth_And_Stencil_Before_It_Draws()
         {
             var device = new RecordingGfxDevice();
-            var batcher = new UltimaBatcher2D(null, device);
+            var batcher = new UltimaBatcher2D(device);
             GfxTexture any = device.CreateTexture(8, 8, GfxFormat.Rgba8);
             batcher.SetHueTables(any, any);
             GfxTarget Target(string name) => device.Name(device.CreateTarget(800, 600, GfxFormat.Rgba8, GfxDepthBuffer.DepthStencil, true), name);

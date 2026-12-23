@@ -1472,7 +1472,7 @@ namespace ClassicUO
                 // after a restore from maximised the window is already back at its old size, but the backbuffer
                 // keeps the maximised size until it is set again
                 if (game.Window.ClientBounds.Width != pw || game.Window.ClientBounds.Height != ph ||
-                    game.GraphicManager.PreferredBackBufferWidth != pw || game.GraphicManager.PreferredBackBufferHeight != ph)
+                    game.GraphicsHost.RequestedWidth != pw || game.GraphicsHost.RequestedHeight != ph)
                 {
                     game.SetWindowSize(pw, ph);
                 }
@@ -1506,8 +1506,8 @@ namespace ClassicUO
             var cb = game.Window.ClientBounds;
             var cam = (game.Scene as Game.Scenes.GameScene)?.Camera.Bounds;
             Log.Info(
-                $"[bench] window client {cb.Width}x{cb.Height}, backbuffer {game.GraphicManager.PreferredBackBufferWidth}x{game.GraphicManager.PreferredBackBufferHeight}, " +
-                $"dpi scale {game.DpiScale:0.00}, camera {cam}, vsync {game.GraphicManager.SynchronizeWithVerticalRetrace}, fps setting {Configuration.Settings.GlobalSettings.FPS}, present_at_display_rate {Configuration.Settings.GlobalSettings.PresentAtDisplayRate}"
+                $"[bench] window client {cb.Width}x{cb.Height}, backbuffer {game.GraphicsHost.RequestedWidth}x{game.GraphicsHost.RequestedHeight}, " +
+                $"dpi scale {game.DpiScale:0.00}, camera {cam}, vsync {game.GraphicsHost.VSync}, fps setting {Configuration.Settings.GlobalSettings.FPS}, present_at_display_rate {Configuration.Settings.GlobalSettings.PresentAtDisplayRate}"
             );
         }
 
@@ -2123,7 +2123,7 @@ namespace ClassicUO
                     if (_plan[_planIndex].StartsWith("vsync:"))
                     {
                         game.SetVSync(_plan[_planIndex] == "vsync:on");
-                        Log.Info($"[bench] vsync {game.GraphicManager.SynchronizeWithVerticalRetrace}, present interval {game.GraphicsDevice.PresentationParameters.PresentationInterval}, present mode {game.PresentMode}");
+                        Log.Info($"[bench] vsync {game.GraphicsHost.VSync}, present interval {game.PresentIntervalText}, present mode {game.PresentMode}");
                         _planIndex++;
                         _stepAt = now + sec * 2;
 

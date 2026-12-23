@@ -7,7 +7,6 @@ using System;
 using ClassicUO.Renderer;
 using ClassicUO.Utility.Logging;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 
 namespace ClassicUO.Game.Scenes
 {
@@ -114,7 +113,7 @@ namespace ClassicUO.Game.Scenes
         }
 
         /// <summary>After the composite, before Present.</summary>
-        public static void AfterComposite(GraphicsDevice device, RenderTargets targets, int backWidth, int backHeight)
+        public static void AfterComposite(RenderTargets targets, int backWidth, int backHeight)
         {
             if (_left <= 0 || !_lightsSeen)
             {
@@ -136,7 +135,7 @@ namespace ClassicUO.Game.Scenes
 
             if (_readback)
             {
-                Readback(device, lt, world, backWidth, backHeight, first, out lMean, out lDiff, out lBig, out lMaxD, out sMean, out sDiff, out sBig, out sMaxD,
+                Readback(lt, world, backWidth, backHeight, first, out lMean, out lDiff, out lBig, out lMaxD, out sMean, out sDiff, out sBig, out sMaxD,
                     out sOrange, out sRed, out sBlue);
             }
 
@@ -199,7 +198,7 @@ namespace ClassicUO.Game.Scenes
             }
         }
 
-        private static void Readback(GraphicsDevice device, GfxTarget lt, Rectangle world, int backWidth, int backHeight, bool first,
+        private static void Readback(GfxTarget lt, Rectangle world, int backWidth, int backHeight, bool first,
             out double lMean, out double lDiff, out int lBig, out int lMaxD, out double sMean, out double sDiff, out int sBig, out int sMaxD,
             out int sOrange, out double sRed, out double sBlue)
         {
@@ -211,7 +210,7 @@ namespace ClassicUO.Game.Scenes
             int sn = backWidth * backHeight;
             Ensure(ref _screen, sn);
             Ensure(ref _screenPrev, sn);
-            device.GetBackBufferData(_screen);
+            Client.Game.Gfx.ReadPixels(null, new Rectangle(0, 0, backWidth, backHeight), MemoryMarshal.AsBytes<Color>(_screen));
 
             (lMean, lDiff, lBig, lMaxD) = Stats(_light, first ? null : _lightPrev, 0, 0, lt.Width, lt.Height, lt.Width);
             world = Rectangle.Intersect(world, new Rectangle(0, 0, backWidth, backHeight));

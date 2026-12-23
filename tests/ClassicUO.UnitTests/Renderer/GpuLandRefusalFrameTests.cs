@@ -106,7 +106,7 @@ public class GpuLandRefusalFrameTests
             var il = interop.Body.GetILProcessor();
             il.Emit(OpCodes.Ldc_I4_1); il.Emit(OpCodes.Conv_I); il.Emit(OpCodes.Ret);
             foreach (var instruction in hostDefinition.Methods.Single(m => m.Name == "Render").Body.Instructions)
-                if (instruction.Operand is MethodReference method && method.Name == "GetTexture") instruction.Operand = interop;
+                if (instruction.Operand is MethodReference method && method.Name == "SdlGpuTexture") instruction.Operand = interop;
             LandWorkSpy.Instrument(client, hostDefinition);
         });
         var hostType = context.Client.GetType(typeof(GpuWorldRenderer).FullName!)!;

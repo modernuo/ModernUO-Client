@@ -35,10 +35,8 @@ namespace ClassicUO.Renderer
         private PositionNormalTextureColor4[] _vertexInfo;
 
 
-        /// <param name="device">For the code that still uses FNA next to the batcher (<see cref="GraphicsDevice"/>).</param>
-        public UltimaBatcher2D(GraphicsDevice device, GfxDevice gfx)
+        public UltimaBatcher2D(GfxDevice gfx)
         {
-            GraphicsDevice = device;
             Gfx = gfx;
 
             _textureInfo = new GfxTexture[MAX_SPRITES];
@@ -59,9 +57,6 @@ namespace ClassicUO.Renderer
 
         /// <summary>The device viewport size the current projection was built for (dev probes).</summary>
         public Point AppliedProjectionSize => new Point(_appliedViewportW, _appliedViewportH);
-
-
-        public GraphicsDevice GraphicsDevice { get; }
 
         /// <summary>While set, sprite draws go to the capture first; the batcher draws only what it declines.</summary>
         public ISpriteCapture Capture;

@@ -18,7 +18,6 @@ using ClassicUO.Resources;
 using ClassicUO.Utility;
 using ClassicUO.Utility.Logging;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -52,18 +51,7 @@ namespace ClassicUO
 
         public GameController()
         {
-            GraphicManager = new GraphicsDeviceManager(this);
-
-            GraphicManager.PreparingDeviceSettings += (sender, e) =>
-            {
-                e.GraphicsDeviceInformation.PresentationParameters.RenderTargetUsage =
-                    RenderTargetUsage.DiscardContents;
-            };
-
-            GraphicManager.PreferredDepthStencilFormat = DepthFormat.Depth24Stencil8;
-            GraphicManager.SynchronizeWithVerticalRetrace = Settings.GlobalSettings.VSync;
-            // before Run creates the device: FNA3D reads it there
-            ApplyMailboxHint();
+            GraphicsHost = new FnaHost(new GraphicsDeviceManager(this), Settings.GlobalSettings.VSync, Settings.GlobalSettings.VsyncMailbox);
 
             Window.ClientSizeChanged += WindowOnClientSizeChanged;
             Window.AllowUserResizing = true;
@@ -77,9 +65,11 @@ namespace ClassicUO
         public Scene Scene { get; private set; }
         public AudioManager Audio { get; private set; }
         public UltimaOnline UO { get; private set; } = new UltimaOnline();
-        public GraphicsDeviceManager GraphicManager { get; }
 
-        /// <summary>The device of our textures; the rest of the drawing still uses GraphicsDevice (phase 1 of the FNA removal).</summary>
+        /// <summary>The backend: its device, back buffer and present settings. Null in a controller from CreateForTests.</summary>
+        internal FnaHost GraphicsHost { get; private set; }
+
+        /// <summary>What everything draws with: the host's device.</summary>
         internal GfxDevice Gfx { get; private set; }
         internal UltimaBatcher2D Batcher => _uoSpriteBatch;
 
@@ -348,22 +338,16 @@ namespace ClassicUO
 
         protected override void Initialize()
         {
-            if (GraphicManager.GraphicsDevice.Adapter.IsProfileSupported(GraphicsProfile.HiDef))
-            {
-                GraphicManager.GraphicsProfile = GraphicsProfile.HiDef;
-            }
-
-            GraphicManager.ApplyChanges();
-
-            SetRefreshRate(Settings.GlobalSettings.FPS);
-
-            Gfx = new FnaGfxDevice(GraphicsDevice, Renderer.Resources.GetUOShader().ToArray(), GpuInterop.SupportsHardwareInstancing(GraphicsDevice));
-            _uoSpriteBatch = new UltimaBatcher2D(GraphicsDevice, Gfx);
-            GraphicsDevice.DeviceReset += (_, _) =>
+            Gfx = GraphicsHost.CreateDevice(Renderer.Resources.GetUOShader().ToArray());
+            _presentMode = GraphicsHost.PresentMode;
+            _uoSpriteBatch = new UltimaBatcher2D(Gfx);
+            GraphicsHost.Reset += () =>
             {
                 _uiCache.Invalidate();
-                RefreshPresentMode();
+                _presentMode = GraphicsHost.PresentMode;
             };
+
+            SetRefreshRate(Settings.GlobalSettings.FPS);
 
             _filter = HandleSdlEvent;
             SDL_SetEventFilter(_filter, IntPtr.Zero);
@@ -379,14 +363,13 @@ namespace ClassicUO
         {
             base.LoadContent();
 
-            _gpuDevice = GpuInterop.GetDevice(GraphicsDevice);
-            RefreshPresentMode();
-            Log.Info($"present mode {_presentMode} (vsync {GraphicManager.SynchronizeWithVerticalRetrace}, vsync_mailbox {Settings.GlobalSettings.VsyncMailbox})");
-            Log.Info($"SDL3 {GpuInterop.GetSdlRevision()}");
+            _gpuDevice = GraphicsHost.SdlGpuDevice;
+            Log.Info($"present mode {_presentMode} (vsync {GraphicsHost.VSync}, vsync_mailbox {Settings.GlobalSettings.VsyncMailbox})");
+            Log.Info($"SDL3 {SDL_GetRevision()}");
             if (Log.IsEnabled(LogTypes.Trace))
             {
                 Log.Trace(_gpuDevice != IntPtr.Zero
-                    ? $"SDL_GPU device 0x{_gpuDevice:X}: driver={GpuInterop.GetDriverName(_gpuDevice)} shaders={GpuInterop.GetShaderFormats(_gpuDevice)}"
+                    ? $"SDL_GPU device 0x{_gpuDevice:X}: driver={GraphicsHost.SdlGpuBackend} shaders={GraphicsHost.SdlGpuShaderFormats}"
                     : "FNA3D is not on the SDL_GPU driver; GPU interop disabled");
             }
 
@@ -412,7 +395,7 @@ namespace ClassicUO
             UO.Load(this);
             // the startup renderer decision: with Gpu possible, the world pass is created now, before login; if that
             // fails, auto uses Legacy for the session and forced gpu exits (0xDEAF)
-            RendererStartup.AfterDevice(GraphicsDevice, _gpuDevice, CreateStartupGpuWorld);
+            RendererStartup.AfterDevice(GraphicsHost, CreateStartupGpuWorld);
             Audio.Initialize();
             Settings.GlobalSettings.Encryption = (byte) NetClient.Socket.Load(UO.FileManager.Version, (EncryptionType) Settings.GlobalSettings.Encryption);
 
@@ -588,10 +571,9 @@ namespace ClassicUO
         {
             Settings.GlobalSettings.VSync = value;
 
-            if (GraphicManager.SynchronizeWithVerticalRetrace != value && !GpuDeviceLost.Surviving)
+            if (!GpuDeviceLost.Surviving)
             {
-                GraphicManager.SynchronizeWithVerticalRetrace = value;
-                GraphicManager.ApplyChanges();
+                GraphicsHost.SetVSync(value);
             }
         }
 
@@ -638,8 +620,8 @@ namespace ClassicUO
 
         public void SetWindowSize(int width, int height)
         {
-            //width = (int) ((double) width * Client.Game.GraphicManager.PreferredBackBufferWidth / Client.Game.Window.ClientBounds.Width);
-            //height = (int) ((double) height * Client.Game.GraphicManager.PreferredBackBufferHeight / Client.Game.Window.ClientBounds.Height);
+            //width = (int) ((double) width * Client.Game.GraphicsHost.RequestedWidth / Client.Game.Window.ClientBounds.Width);
+            //height = (int) ((double) height * Client.Game.GraphicsHost.RequestedHeight / Client.Game.Window.ClientBounds.Height);
 
             /*if (CUOEnviroment.IsHighDPI)
             {
@@ -682,9 +664,7 @@ namespace ClassicUO
                     break;
             }
 
-            GraphicManager.PreferredBackBufferWidth = width;
-            GraphicManager.PreferredBackBufferHeight = height;
-            GraphicManager.ApplyChanges();
+            GraphicsHost.Resize(width, height);
             RefreshGeometry();
 
             return true;
@@ -828,7 +808,7 @@ namespace ClassicUO
             SDL_GetWindowSizeInPixels(Window.Handle, out int width, out int height);
 
             if (width > 0 && height > 0
-                && (width != GraphicManager.PreferredBackBufferWidth || height != GraphicManager.PreferredBackBufferHeight))
+                && (width != GraphicsHost.RequestedWidth || height != GraphicsHost.RequestedHeight))
             {
                 WindowOnClientSizeChanged(width, height);
             }
@@ -1118,7 +1098,7 @@ namespace ClassicUO
             if (PresentCapCheck.On) PresentCapCheck.OldDecision(!_suppressedDraw || _displayCapActive);
             if (VsyncPresentCheck.On)
             {
-                bool vsync = GraphicManager.SynchronizeWithVerticalRetrace;
+                bool vsync = GraphicsHost.VSync;
                 bool engaged = _presentOnChange && vsync;
                 VsyncPresentCheck.Update(Stopwatch.GetTimestamp(), Settings.GlobalSettings.VsyncPresentOnChange, vsync, _presentMode == PresentModeKind.Mailbox, engaged, _displayHz, _displayPeriod);
                 // engaged, the old vsync path drew every tick (it is engaged only when not minimized)
@@ -1319,7 +1299,7 @@ namespace ClassicUO
             if (!_loggedWorldTexture && _gpuDevice != IntPtr.Zero && _renderTargets.WorldRenderTarget != null)
             {
                 _loggedWorldTexture = true;
-                Log.Trace($"WorldRenderTarget SDL_GPUTexture: 0x{GpuInterop.GetTexture(_renderTargets.WorldRenderTarget):X}");
+                Log.Trace($"WorldRenderTarget SDL_GPUTexture: 0x{FnaHost.SdlGpuTexture(_renderTargets.WorldRenderTarget):X}");
             }
 
 #if CUO_DEVTOOLS
@@ -1355,7 +1335,7 @@ namespace ClassicUO
             // A transient zero-sized window (minimised, mid-resize, or right after a device reset) leaves no UI target to
             // draw into: skip the UI rather than draw into an empty back buffer.
             bool drawUi = _renderTargets.UiRenderTarget != null && !_renderTargets.UiRenderTarget.IsDisposed
-                && GraphicManager.PreferredBackBufferWidth > 0 && GraphicManager.PreferredBackBufferHeight > 0;
+                && GraphicsHost.RequestedWidth > 0 && GraphicsHost.RequestedHeight > 0;
 
             if ((UO.World?.InGame ?? false) && SelectedObject.Object is TextObject t)
             {
@@ -1404,8 +1384,8 @@ namespace ClassicUO
             FrameStats.Set(FrameCounter.UiBorderBakePx, (int)Math.Min(int.MaxValue, _renderTargets.BorderBakeState.BakedPixels - bakedBefore));
             FrameStats.End(FramePhase.Composite);
 #if CUO_DEVTOOLS
-            DevTools.TransitionTelemetry.Composed(_renderTargets, GraphicsDevice);
-            Game.Scenes.LightFrameLog.AfterComposite(GraphicsDevice, _renderTargets, GraphicManager.PreferredBackBufferWidth, GraphicManager.PreferredBackBufferHeight);
+            DevTools.TransitionTelemetry.Composed(_renderTargets, GraphicsHost.BackBufferWidth, GraphicsHost.BackBufferHeight);
+            Game.Scenes.LightFrameLog.AfterComposite(_renderTargets, GraphicsHost.BackBufferWidth, GraphicsHost.BackBufferHeight);
             if (Scene is Game.Scenes.GameScene geomScene)
             {
                 Game.Scenes.GeometryProbe.AfterComposite(this, _renderTargets, geomScene.Camera.Bounds, geomScene.Camera.Zoom);
@@ -1415,7 +1395,7 @@ namespace ClassicUO
                 DevTools.Diagnostics.Rendering.PresentMarker.Draw(_uoSpriteBatch, (uint)PresentedFrameCount, Time.Ticks, (int)_presentMode,
                     _mailboxSweep ? _finishStep : Settings.GlobalSettings.PresentRateMultiple, _refreshLocked, _drewMotion);
             }
-            Game.Scenes.FrameBurst.AfterComposite(GraphicsDevice, _renderTargets, GraphicManager.PreferredBackBufferWidth, GraphicManager.PreferredBackBufferHeight);
+            Game.Scenes.FrameBurst.AfterComposite(_renderTargets, GraphicsHost.BackBufferWidth, GraphicsHost.BackBufferHeight);
 #endif
 
             if (_worldShotPath != null)
@@ -2011,13 +1991,9 @@ namespace ClassicUO
             }
 
             // the composited frame (world, overhead text, UI, cursor tooltip), before Present
-            int bw = GraphicManager.PreferredBackBufferWidth, bh = GraphicManager.PreferredBackBufferHeight;
-            var colors = new Color[bw * bh];
-            GraphicsDevice.GetBackBufferData(colors);
-
             using (FileStream fileStream = File.Create(Path.ChangeExtension(path, null) + "_screen.png"))
             {
-                FnaImage.SavePng(fileStream, bw, bh, MemoryMarshal.AsBytes<Color>(colors));
+                GraphicsHost.SaveBackBuffer(fileStream);
             }
 
             Log.Info($"World render target saved: {path}");
@@ -2044,14 +2020,9 @@ namespace ClassicUO
                 $"screenshot_{DateTime.Now:yyyy-MM-dd_hh-mm-ss}_{Environment.ProcessId}.png"
             );
 
-            int width = GraphicManager.PreferredBackBufferWidth, height = GraphicManager.PreferredBackBufferHeight;
-            Color[] colors = new Color[width * height];
-
-            GraphicsDevice.GetBackBufferData(colors);
-
             using (FileStream fileStream = File.Create(path))
             {
-                FnaImage.SavePng(fileStream, width, height, MemoryMarshal.AsBytes<Color>(colors));
+                GraphicsHost.SaveBackBuffer(fileStream);
                 string message = string.Format(ResGeneral.ScreenshotStoredIn0, path);
 
                 if (

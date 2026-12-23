@@ -7,14 +7,12 @@
 
   <ItemGroup>
     <ProjectReference Include="..\ClassicUO.Graphics\ClassicUO.Graphics.csproj" />
+    <ProjectReference Include="..\ClassicUO.Utility\ClassicUO.Utility.csproj" />
     <ProjectReference Include="..\..\external\FNA\FNA.Core.csproj" />
   </ItemGroup>
 
   <ItemGroup>
     <InternalsVisibleTo Include="ClassicUO.UnitTests" />
-    <!-- phase 1: the batcher and the host still draw with FNA, through FnaBridge -->
-    <InternalsVisibleTo Include="ClassicUO.Renderer" />
-    <InternalsVisibleTo Include="cuo" />
   </ItemGroup>
 
   <ItemGroup>

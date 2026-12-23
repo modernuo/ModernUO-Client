@@ -15,7 +15,7 @@ public class SpriteFragmentTests
 
     private static UltimaBatcher2D Batcher()
     {
-        var batcher = new UltimaBatcher2D(null, new RecordingGfxDevice { Record = false });
+        var batcher = new UltimaBatcher2D(new RecordingGfxDevice { Record = false });
         batcher.Gfx.SetViewport(new Rectangle(0, 0, 640, 480));
         Set(batcher, "_recordPass", new RecordedPass());
         Set(batcher, "_transformMatrix", Matrix.Identity);

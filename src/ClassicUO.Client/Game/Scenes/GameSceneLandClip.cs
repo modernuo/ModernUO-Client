@@ -42,7 +42,7 @@ namespace ClassicUO.Game.Scenes
                 world.SampleCount, world.Format == GfxFormat.Rgba8 && surfaceSupported);
             if (reason == null && _landAllocationFailure != null) reason = _landAllocationFailure;
             // Refuse before native allocation on Legacy backends without validated attachments.
-            if (reason == null && !gpu) reason = LandSurfaceClip.LegacyBackendReason(GpuInterop.GetFna3dDriverName(batcher.GraphicsDevice));
+            if (reason == null && !gpu) reason = LandSurfaceClip.LegacyBackendReason(Client.Game.GraphicsHost?.DriverName);
             if (reason == null && externalReason != null) reason = externalReason;
             if (reason == null && _landAllocationFailure == null)
             {

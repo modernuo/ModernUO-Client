@@ -7,7 +7,6 @@ using System.IO;
 using ClassicUO.Renderer;
 using ClassicUO.Utility.Logging;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 
 namespace ClassicUO.Game.Scenes
 {
@@ -75,10 +74,10 @@ namespace ClassicUO.Game.Scenes
             }
 
             var cb = game.Window.ClientBounds;
-            var pp = game.GraphicsDevice.PresentationParameters;
+            var host = game.GraphicsHost;
             var ui = targets.UiRenderTarget;
             string s = FormattableString.Invariant(
-                $"window {cb.Width}x{cb.Height} backbuffer {pp.BackBufferWidth}x{pp.BackBufferHeight} dpi {game.DpiScale:0.####} uiTarget {ui?.Width}x{ui?.Height} clientBounds {game.ClientBounds.Width}x{game.ClientBounds.Height} camera {cameraBounds.X},{cameraBounds.Y} {cameraBounds.Width}x{cameraBounds.Height} zoom {zoom:0.###} composite {targets.WorldSceneOnScreen} | world {(_gpu ? "gpu" : "legacy")} target {_worldTarget.X}x{_worldTarget.Y} vp {_worldVp.X}x{_worldVp.Y} proj {_worldProj.X}x{_worldProj.Y} m {_worldMatrix.M11:0.####},{_worldMatrix.M41:0.##},{_worldMatrix.M42:0.##} gpuCam {_gpuCx:0.##},{_gpuCy:0.##} {_gpuVw}x{_gpuVh} offset {_offX},{_offY} | light target {_lightTarget.X}x{_lightTarget.Y} vp {_lightVp.X}x{_lightVp.Y} proj {_lightProj.X}x{_lightProj.Y} m {_lightMatrix.M11:0.####},{_lightMatrix.M41:0.##},{_lightMatrix.M42:0.##} lights {_lights}");
+                $"window {cb.Width}x{cb.Height} backbuffer {host.BackBufferWidth}x{host.BackBufferHeight} dpi {game.DpiScale:0.####} uiTarget {ui?.Width}x{ui?.Height} clientBounds {game.ClientBounds.Width}x{game.ClientBounds.Height} camera {cameraBounds.X},{cameraBounds.Y} {cameraBounds.Width}x{cameraBounds.Height} zoom {zoom:0.###} composite {targets.WorldSceneOnScreen} | world {(_gpu ? "gpu" : "legacy")} target {_worldTarget.X}x{_worldTarget.Y} vp {_worldVp.X}x{_worldVp.Y} proj {_worldProj.X}x{_worldProj.Y} m {_worldMatrix.M11:0.####},{_worldMatrix.M41:0.##},{_worldMatrix.M42:0.##} gpuCam {_gpuCx:0.##},{_gpuCy:0.##} {_gpuVw}x{_gpuVh} offset {_offX},{_offY} | light target {_lightTarget.X}x{_lightTarget.Y} vp {_lightVp.X}x{_lightVp.Y} proj {_lightProj.X}x{_lightProj.Y} m {_lightMatrix.M11:0.####},{_lightMatrix.M41:0.##},{_lightMatrix.M42:0.##} lights {_lights}");
 
             if (s != _last)
             {

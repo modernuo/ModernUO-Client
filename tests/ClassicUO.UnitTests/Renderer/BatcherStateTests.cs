@@ -22,7 +22,7 @@ namespace ClassicUO.UnitTests.Renderer
 
         public BatcherStateTests()
         {
-            _batcher = new UltimaBatcher2D(null, _device);
+            _batcher = new UltimaBatcher2D(_device);
             _a = _device.Name(_device.CreateTexture(64, 64, GfxFormat.Rgba8), "a");
             _device.Name(typeof(UltimaBatcher2D).GetField("_vertexBuffer", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(_batcher), "vb");
             _device.Name(typeof(UltimaBatcher2D).GetField("_indexBuffer", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(_batcher), "idx");
@@ -174,7 +174,7 @@ namespace ClassicUO.UnitTests.Renderer
         {
             var fna = new FakeFnaDevice();
             using var gfx = new FnaGfxDevice(fna, true);
-            var batcher = new UltimaBatcher2D(null, gfx) { LazyTechniqueRestore = lazy, InstancedSprites = true };
+            var batcher = new UltimaBatcher2D(gfx) { LazyTechniqueRestore = lazy, InstancedSprites = true };
             GfxTexture a = gfx.CreateTexture(8, 8, GfxFormat.Rgba8), b = gfx.CreateTexture(8, 8, GfxFormat.Rgba8);
             batcher.Begin();
             Flush(a);

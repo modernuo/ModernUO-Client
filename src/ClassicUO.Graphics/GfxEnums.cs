@@ -26,6 +26,17 @@ namespace ClassicUO.Graphics
         DepthStencil
     }
 
+    /// <summary>How a finished frame reaches the display.</summary>
+    public enum PresentModeKind
+    {
+        /// <summary>Vsync off: no wait for the vblank (tearing possible).</summary>
+        Immediate,
+        /// <summary>Normal vsync (FIFO): Present queues the frame and blocks once the swapchain is full.</summary>
+        Vsync,
+        /// <summary>Vsync without the queue: Present does not block, the newest frame replaces a waiting one at each vblank.</summary>
+        Mailbox
+    }
+
     /// <summary>What a pass does with what the target held before.</summary>
     public enum GfxLoad : byte
     {

@@ -111,7 +111,7 @@ namespace ClassicUO.UnitTests.Graphics
         [Fact]
         public void A_Mesh_Layer_Is_Written_When_It_Is_Built_And_When_It_Changed()
         {
-            var batcher = new UltimaBatcher2D(null, _gfx);
+            var batcher = new UltimaBatcher2D(_gfx);
             GfxTexture a = _gfx.CreateTexture(64, 64, GfxFormat.Rgba8), b = _gfx.CreateTexture(64, 64, GfxFormat.Rgba8);
             batcher.SetHueTables(a, a);
             _gfx.BeginPass(null, GfxLoad.Clear, GfxLoad.Clear, default);

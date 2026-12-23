@@ -10,10 +10,10 @@ using ClassicUO.Game.Data;
 using ClassicUO.Game.GameObjects;
 using ClassicUO.Game.Managers;
 using ClassicUO.Graphics;
+using ClassicUO.Graphics.Fna;
 using ClassicUO.Renderer;
 using ClassicUO.Utility.Logging;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 using Uo.Pack;
 using Uo.Buffers;
 using Uo.Render;
@@ -1187,7 +1187,7 @@ namespace ClassicUO.Game.Scenes
         /// </summary>
         public bool Render<TSubmission>(GfxTarget target, in WorldCamera camera, bool requested, bool streamOnly = false) where TSubmission : struct
         {
-            IntPtr texture = target == null || target.IsDisposed ? IntPtr.Zero : GpuInterop.GetTexture(target);
+            IntPtr texture = target == null || target.IsDisposed ? IntPtr.Zero : FnaHost.SdlGpuTexture(target);
 
             if (_world == null || texture == IntPtr.Zero && !streamOnly)
             {
@@ -1251,7 +1251,7 @@ namespace ClassicUO.Game.Scenes
                     _world.LandClip = true;
                     _world.LandClipHostReason = null;
                     _world.LandClipSamples = target?.SampleCount ?? 0;
-                    _world.LandSurfaceTarget = GpuInterop.GetTexture(LandSurfaceTarget);
+                    _world.LandSurfaceTarget = FnaHost.SdlGpuTexture(LandSurfaceTarget);
                     var anchors = _world.DynamicLandAnchors;
                     for (int i = 0; i < n; i++) anchors[i] = _landAnchors[_dynamicCount - 1 - i];
                 }

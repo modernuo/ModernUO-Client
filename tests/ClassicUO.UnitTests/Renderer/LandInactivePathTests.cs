@@ -212,7 +212,7 @@ public class LandInactivePathTests
     [Fact]
     public void ActiveRecordingKeepsAllAnchorVerticesAcrossStateFlushes()
     {
-        var batcher = new UltimaBatcher2D(null, new RecordingGfxDevice { Record = false });
+        var batcher = new UltimaBatcher2D(new RecordingGfxDevice { Record = false });
         void Set(string name, object value) => typeof(UltimaBatcher2D)
             .GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(batcher, value);
         var record = new RecordedPass();
@@ -246,7 +246,7 @@ public class LandInactivePathTests
     [InlineData(false)]
     public void FailedActiveReplayRestoresStateAndDropsRecording(bool owned)
     {
-        var batcher = new UltimaBatcher2D(null, new RecordingGfxDevice { Record = false });
+        var batcher = new UltimaBatcher2D(new RecordingGfxDevice { Record = false });
         void Set(string name, object value) => typeof(UltimaBatcher2D)
             .GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(batcher, value);
         object Get(string name) => typeof(UltimaBatcher2D)

@@ -9,7 +9,6 @@ using ClassicUO.Game.GameObjects;
 using ClassicUO.Renderer;
 using ClassicUO.Utility.Logging;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 
 namespace ClassicUO.Game.Scenes
 {
@@ -51,7 +50,7 @@ namespace ClassicUO.Game.Scenes
             File.WriteAllBytes($"{stem}_{x0}_{y0}_{w}x{h}.rgba", bytes);
         }
 
-        internal static void AfterComposite(GraphicsDevice device, RenderTargets targets, int bw, int bh)
+        internal static void AfterComposite(RenderTargets targets, int bw, int bh)
         {
             if (_left <= 0)
             {
@@ -79,7 +78,7 @@ namespace ClassicUO.Game.Scenes
                 _screen = new Color[bw * bh];
             }
 
-            device.GetBackBufferData(_screen);
+            Client.Game.Gfx.ReadPixels(null, new Rectangle(0, 0, bw, bh), MemoryMarshal.AsBytes<Color>(_screen));
             WriteCrop($"{stem}_screen", _screen, bw, bh);
 
             if (Client.Game.UO.World is { InGame: true, Player: { } p })

@@ -41,6 +41,10 @@ namespace ClassicUO.UnitTests.Graphics
         public int BackBufferSampleCount;
         public Rectangle BackBuffer = new(0, 0, 800, 600);
 
+        /// <summary>What a read of the whole back buffer gives; null: zeros.</summary>
+        public byte[] BackBufferPixels;
+        public int Disposals;
+
         // what the next draw would use
         public GfxTarget Target;
         public GfxProgram Program;
@@ -257,7 +261,11 @@ namespace ClassicUO.UnitTests.Graphics
             if (Record) Calls.Add($"read:{N(target)}@{R(rect)}");
             into.Clear();
 
-            if (target != null)
+            if (target == null)
+            {
+                BackBufferPixels?.CopyTo(into);
+            }
+            else
             {
                 int size = PixelSize(target.Format), row = rect.Width * size;
 
@@ -283,6 +291,8 @@ namespace ClassicUO.UnitTests.Graphics
 
         public override void Dispose()
         {
+            Disposals++;
+            if (Record) Calls.Add("dispose");
         }
 
         private static void CopyRows(GfxTexture texture, in Rectangle rect, ReadOnlySpan<byte> data)

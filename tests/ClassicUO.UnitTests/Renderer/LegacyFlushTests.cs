@@ -43,7 +43,7 @@ namespace ClassicUO.UnitTests.Renderer
 
             public Fixture(bool lazy = false, int small = 0)
             {
-                Batcher = new UltimaBatcher2D(null, Device) { LazyTechniqueRestore = lazy, SmallFlushInstances = small };
+                Batcher = new UltimaBatcher2D(Device) { LazyTechniqueRestore = lazy, SmallFlushInstances = small };
                 A = Device.Name(Device.CreateTexture(64, 64, GfxFormat.Rgba8), "a");
                 Bt = Device.Name(Device.CreateTexture(64, 64, GfxFormat.Rgba8), "b");
                 Res = Device.Name(Device.CreateBuffer(GfxBufferKind.SpriteInstances, 64 * 44, true), "res");

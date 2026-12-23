@@ -2,6 +2,7 @@
 using System;
 using System.Diagnostics;
 using ClassicUO.Configuration;
+using ClassicUO.Graphics;
 using ClassicUO.Game;
 using ClassicUO.Network;
 using ClassicUO.Renderer;
@@ -29,21 +30,6 @@ namespace ClassicUO
         private PresentModeKind _presentMode;
         internal PresentModeKind PresentMode => _presentMode;
 
-        /// <summary>Sets the hint FNA3D reads at device creation and at every backbuffer reset from vsync_mailbox.</summary>
-        internal static void ApplyMailboxHint() => SDL_SetHint(PresentModeRule.MailboxHint, Settings.GlobalSettings.VsyncMailbox ? "1" : "0");
-
-        /// <summary>Recomputes the present mode after the device is created or reset, on the inputs FNA3D used.</summary>
-        private void RefreshPresentMode()
-        {
-            var interval = GraphicsDevice.PresentationParameters.PresentationInterval;
-            bool vsync = interval == Microsoft.Xna.Framework.Graphics.PresentInterval.One || interval == Microsoft.Xna.Framework.Graphics.PresentInterval.Default;
-            bool sdlGpu = _gpuDevice != IntPtr.Zero;
-            bool hint = sdlGpu && vsync && SDL_GetHintBoolean(PresentModeRule.MailboxHint, false);
-            _presentMode = PresentModeRule.Choose(vsync, sdlGpu, hint,
-                hint && SDL_WindowSupportsGPUPresentMode(_gpuDevice, Window.Handle, SDL_GPUPresentMode.SDL_GPU_PRESENTMODE_MAILBOX),
-                sdlGpu && !vsync && SDL_WindowSupportsGPUPresentMode(_gpuDevice, Window.Handle, SDL_GPUPresentMode.SDL_GPU_PRESENTMODE_IMMEDIATE));
-        }
-
         /// <summary>vsync_mailbox at run time (the session driver): a backbuffer reset makes FNA3D read the hint again.</summary>
         internal void SetVsyncMailbox(bool value)
         {
@@ -53,12 +39,7 @@ namespace ClassicUO
             }
 
             Settings.GlobalSettings.VsyncMailbox = value;
-            ApplyMailboxHint();
-
-            if (GraphicManager.SynchronizeWithVerticalRetrace && !GpuDeviceLost.Surviving)
-            {
-                GraphicsDevice.Reset();
-            }
+            GraphicsHost.SetMailbox(value, reset: !GpuDeviceLost.Surviving);
         }
 
         private bool DisplayDrawDue(bool inactive, bool minimized)
@@ -98,7 +79,7 @@ namespace ClassicUO
             // never blocked, so the legacy loop spins on skipped frames either way (2ff7d0fb2)
             _displayCapActive = !minimized && _displayPeriod > 0 && DisplayRateSchedule.Enabled(
                 Settings.GlobalSettings.PresentAtDisplayRate, Settings.GlobalSettings.FPS,
-                GraphicManager.SynchronizeWithVerticalRetrace, mailbox, inactive,
+                GraphicsHost.VSync, mailbox, inactive,
                 Settings.GlobalSettings.VsyncPresentOnChange && _tickMode == LoopMode.Event);
             bool due = _displaySchedule.Due(now, _displayCapActive ? _displayPeriod : 0);
 #if CUO_DEVTOOLS

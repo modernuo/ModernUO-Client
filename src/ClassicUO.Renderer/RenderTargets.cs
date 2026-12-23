@@ -139,7 +139,7 @@ namespace ClassicUO.Renderer
                 EnsureSize(device, ref _candidateWorld, _geometry.WorldWidth, _geometry.WorldHeight, true);
                 EnsureSize(device, ref _candidateLight, _geometry.WorldWidth, _geometry.WorldHeight, false);
                 // the GPU renderer draws into them through their SDL_GPU textures, which FNA3D's other drivers do not have
-                if (GpuInterop.GetTexture(_candidateWorld) == IntPtr.Zero || GpuInterop.GetTexture(_candidateLight) == IntPtr.Zero)
+                if (FnaHost.SdlGpuTexture(_candidateWorld) == IntPtr.Zero || FnaHost.SdlGpuTexture(_candidateLight) == IntPtr.Zero)
                     throw new OutOfMemoryException("Incomplete world/light native allocation");
             }
             catch (Exception ex)
