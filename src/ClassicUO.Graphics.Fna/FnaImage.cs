@@ -5,7 +5,6 @@ using System.IO;
 using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
-using Microsoft.Xna.Framework.Graphics;
 
 namespace ClassicUO.Graphics.Fna
 {
@@ -121,8 +120,6 @@ namespace ClassicUO.Graphics.Fna
             public ExceptionDispatchInfo Error;
         }
 
-        // The library is loaded through FNA's assembly so its DllMap (FNA.dll.config on Linux and macOS) resolves the name, as
-        // it does for FNA's own calls.
         private static class Fna3d
         {
             public static readonly delegate* unmanaged[Cdecl]<
@@ -139,7 +136,7 @@ namespace ClassicUO.Graphics.Fna
 
             static Fna3d()
             {
-                IntPtr lib = NativeLibrary.Load("FNA3D", typeof(Texture2D).Assembly, null);
+                IntPtr lib = FnaDllMap.LoadFna3d();
                 Load = (delegate* unmanaged[Cdecl]<
                     delegate* unmanaged[Cdecl]<IntPtr, IntPtr, int, int>,
                     delegate* unmanaged[Cdecl]<IntPtr, int, void>,

@@ -8,7 +8,8 @@ namespace ClassicUO.Graphics
 {
     /// <summary>
     /// What the client needs from a graphics API; one sealed implementation per backend, chosen at start. All members are for
-    /// the game thread. A backend skips a state it already set, so callers may set the same state again at no cost.
+    /// the game thread. Callers may set the same state again: a backend skips a pipeline, uniforms and textures that it already set,
+    /// but may send the viewport and the clip each time.
     /// </summary>
     /// <remarks>
     /// <para>The public methods check the call and then make the backend's one (the ...Core method), so every backend, the
@@ -20,6 +21,15 @@ namespace ClassicUO.Graphics
     /// <para>The origin of targets and textures is the top left corner, with y down: for the viewport, the clip, the rows of
     /// <see cref="Update"/> and those of <see cref="ReadPixels"/>. <see cref="GfxUniforms.MatrixTransform"/> makes clip space
     /// with y up and z from 0 (near) to 1 (as Direct3D). A backend whose API differs converts.</para>
+    /// <para>A triangle whose corners run counter-clockwise on the screen is not drawn, on every target: the two halves of a
+    /// steep land tile can fold over each other. A backend that draws its targets upside down turns the rule round for them.</para>
+    /// <para>A resource may be disposed, and a texture or a dynamic buffer written (<see cref="Update"/>, <see cref="Write"/>),
+    /// right after the draw that used it, within the rules of those two: the backend keeps what the GPU still needs. What a new
+    /// texture, target or buffer holds before it is written or cleared is undefined.</para>
+    /// <para>A pass goes on after an <see cref="Update"/> or a <see cref="ReadPixels"/> in the middle of it: the target, what
+    /// was drawn and all state stay, also on a target that does not preserve its contents.</para>
+    /// <para>The interface knows nothing of a lost device: no member tells of it, and the calls still go to the device. The
+    /// callers stop drawing and uploading (GpuSuspend in ClassicUO.Renderer).</para>
     /// <para>The contents of the back buffer do not survive Present: the pass that begins on it clears or discards. The
     /// device is not told of Present: that a frame begins with a pass is not checked.</para>
     /// </remarks>
@@ -65,9 +75,9 @@ namespace ClassicUO.Graphics
         protected abstract bool IsCurrent(GfxTarget target);
 
         /// <summary>
-        /// Goes up each time the contents of buffers and targets may have been lost. An owner that keeps a copy of what it wrote
-        /// compares the count with the one at its last write, and writes again when they differ. Mesh layers and static buffers
-        /// do not compare it yet.
+        /// Goes up each time the contents of buffers and targets may have been lost; textures that are no targets keep theirs.
+        /// An owner that keeps a copy of what it wrote compares the count with the one at its last write, and writes again when
+        /// they differ. Mesh layers and static buffers do not compare it yet.
         /// </summary>
         public int Resets { get; protected set; }
 
@@ -77,7 +87,9 @@ namespace ClassicUO.Graphics
 
         // ---- resources ----
 
+        /// <summary>There is no answer for a lack of memory, as <see cref="CreateTarget"/> has one: the client may end.</summary>
         /// <exception cref="ArgumentException">The format is not one of a texture (see <see cref="Supports"/>).</exception>
+        /// <exception cref="ArgumentOutOfRangeException">The width or the height is not positive or over the device's limit.</exception>
         public GfxTexture CreateTexture(int width, int height, GfxFormat format)
         {
             CheckSize(width, height);
@@ -287,7 +299,9 @@ namespace ClassicUO.Graphics
             _set |= HasUniforms;
         }
 
-        /// <param name="texture">Null unbinds the slot. A texture that is disposed while bound is unbound. The current target can
+        /// <param name="texture">Null unbinds the slot, and a texture that is disposed while bound is unbound. The slot still
+        /// counts as set: a draw that samples it is allowed, but the colour it gets is undefined and differs between the drivers
+        /// (an API that needs a texture there gets a dummy). The current target can
         /// be in a slot, bound to slot 0 or by a pass that begins on a bound target, but a draw that may sample it throws.</param>
         /// <exception cref="InvalidOperationException">The current target, to another slot than 0: some APIs refuse that at
         /// once.</exception>
@@ -387,7 +401,8 @@ namespace ClassicUO.Graphics
 
         /// <summary>
         /// Copies pixels back (null: the back buffer), in the target's format, rows without gaps, the top one first. Waits for
-        /// the GPU and may allocate. False when the target is disposed.
+        /// the GPU and may allocate. False when the target is disposed. Not for <see cref="GfxFormat.R32F"/>: some drivers write
+        /// other bytes than its floats.
         /// </summary>
         /// <exception cref="InvalidOperationException">The target is multisampled and current: it is resolved only when a pass
         /// on another target begins.</exception>
@@ -421,9 +436,10 @@ namespace ClassicUO.Graphics
         }
 
         /// <summary>
-        /// Something else used the device: nothing set before counts as set any more, so everything a draw needs must be set
-        /// again. To be called by the code that comes back to this interface after code that used the native device without it
-        /// (the GPU renderer), before its first call here. After a reset of the device the backend calls it itself.
+        /// Something else used the device: nothing set before counts as set any more. The target and the viewport are undefined
+        /// too, but no draw checks them: begin a pass, then set what a draw needs. To be called by the code that comes back to
+        /// this interface after code that used the native device without it (the GPU renderer), before its first call here.
+        /// After a reset of the device the backend calls it itself.
         /// </summary>
         public void ForgetState()
         {

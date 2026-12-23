@@ -5,7 +5,6 @@ using System.Buffers.Binary;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
-using System.Runtime.InteropServices;
 using System.Text;
 using ClassicUO.Graphics;
 using ClassicUO.Graphics.Fna;
@@ -19,7 +18,7 @@ namespace ClassicUO.UnitTests.Graphics
         {
             public Fna3dFactAttribute()
             {
-                if (!NativeLibrary.TryLoad("FNA3D", typeof(Microsoft.Xna.Framework.Graphics.Texture2D).Assembly, null, out _))
+                if (!FnaDllMap.TryLoadFna3d(out _))
                 {
                     Skip = "the FNA3D native library is not next to the tests";
                 }
@@ -180,7 +179,7 @@ namespace ClassicUO.UnitTests.Graphics
             Assert.Equal(Decoded, ((RecordingGfxDevice.Texture)FnaImage.LoadTexture(new RecordingGfxDevice(), file)).Pixels);
         }
 
-        [Fna3dFact]
+        [Fact]
         public void SaveTarget_Makes_No_File_When_The_Target_Cannot_Be_Read()
         {
             string path = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
@@ -196,7 +195,7 @@ namespace ClassicUO.UnitTests.Graphics
             Assert.False(File.Exists(path));
         }
 
-        [Fact]
+        [Fna3dFact]
         public void SavePng_Throws_What_The_Stream_Threw()
         {
             var closed = new MemoryStream();

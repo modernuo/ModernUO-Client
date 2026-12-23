@@ -69,7 +69,7 @@ public sealed unsafe partial class UltimaBatcher2D
         internal static void Bound(UltimaBatcher2D batcher, GfxTexture texture, string path)
         {
             if (!On) return;
-            // what the interface was given; that FNA holds the same is checked at the draw (FnaStateCheck.cs)
+            // what the interface was given; nothing outside the backend can change the native state behind that (FnaTypesTests)
             GfxDevice device = batcher.Gfx;
             GfxProgram expected = path == "instance" ? GfxProgram.HueInstanced : batcher._geoOn ? GfxProgram.HueGeo :
                 (_surface == null && !_recording) || _colorOnly ? GfxProgram.Hue : _recording ? GfxProgram.LandSurface : GfxProgram.LandClip;

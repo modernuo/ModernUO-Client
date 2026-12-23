@@ -1,164 +1,63 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Diagnostics;
-using System.IO;
+// SPDX-License-Identifier: BSD-2-Clause
+
+using System;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
-using System.Xml;
 
 namespace ClassicUO.Graphics.Fna
 {
-    /// <summary>Finds FNA's native libraries on Linux and macOS by FNA.dll.config, which .NET does not read.</summary>
+    /// <summary>
+    /// Finds the native libraries on Linux and macOS, where the files have names .NET does not try. The names are those of
+    /// FNA's own map (FNA.dll.config, external/FNA/app.config).
+    /// </summary>
+    /// <remarks>
+    /// .NET asks a resolver only for the imports (DllImport, LibraryImport) of the assembly it is set for, and never for
+    /// NativeLibrary.Load. So this project has its own next to FNA's, and loads by name through <see cref="LoadFna3d"/>.
+    /// </remarks>
     public static class FnaDllMap
     {
-        static readonly Dictionary<string, string> mapDictionary = new Dictionary<string, string>();
+        private static readonly string Os = OperatingSystem.IsWindows() ? "windows" : OperatingSystem.IsMacOS() ? "osx" : "linux";
 
-        /// <summary>Before the first use of FNA.</summary>
-        public static void Init()
+        /// <summary>Before the first use of FNA. FNA sets its resolver itself only where code can be compiled at run time, which
+        /// the client turns off in all its builds (PublishAot).</summary>
+        public static void Init() => Map(typeof(Microsoft.Xna.Framework.Game).Assembly);
+
+        // not in Init: the tests and tools do not call that. An application's NativeAOT build runs this at start.
+#pragma warning disable CA2255 // meant for applications; the resolver has to be there before the first import of this assembly
+        [ModuleInitializer]
+#pragma warning restore CA2255
+        internal static void MapOwnImports() => Map(typeof(FnaDllMap).Assembly);
+
+        internal static IntPtr LoadFna3d() => NativeLibrary.Load(FileName("FNA3D", Os), typeof(FnaDllMap).Assembly, null);
+
+        internal static bool TryLoadFna3d(out IntPtr library) =>
+            NativeLibrary.TryLoad(FileName("FNA3D", Os), typeof(FnaDllMap).Assembly, null, out library);
+
+        /// <param name="os">As FNA's map names it; every Unix but macOS has the names of Linux.</param>
+        /// <returns>Null for a library that has its own name everywhere.</returns>
+        internal static string FileName(string library, string os)
         {
-            if (OperatingSystem.IsWindows())
-                return;
-
-            // Get the platform and architecture
-            string os = getPlatformName();
-            string cpu = RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant();
-            string wordsize = (IntPtr.Size * 8).ToString();
-
-            // Get the executing assembly
-            Assembly assembly = Assembly.GetAssembly(typeof(Microsoft.Xna.Framework.Graphics.ColorWriteChannels));
-
-            // Locate the config file
-            string xmlPath = Path.Combine(AppContext.BaseDirectory, "FNA.dll.config");
-
-            if (!File.Exists(xmlPath))
+            (string Windows, string Mac, string Linux) names = library switch
             {
-                // Let's hope for the best...
-                return;
-            }
+                "SDL3" => ("SDL3.dll", "libSDL3.0.dylib", "libSDL3.so.0"),
+                "FNA3D" => ("FNA3D.dll", "libFNA3D.0.dylib", "libFNA3D.so.0"),
+                "FAudio" => ("FAudio.dll", "libFAudio.0.dylib", "libFAudio.so.0"),
+                "dav1dfile" => ("dav1dfile.dll", "libdav1dfile.1.dylib", "libdav1dfile.so.0"),
+                "SDL2" => ("SDL2.dll", "libSDL2-2.0.0.dylib", "libSDL2-2.0.so.0"),
+                _ => default
+            };
 
-            // Load the XML
-            XmlDocument xmlDoc = new XmlDocument();
-            xmlDoc.Load(xmlPath);
+            return os == "windows" ? names.Windows : os == "osx" ? names.Mac : names.Linux;
+        }
 
-            // The NativeLibrary API cannot remap function names. :(
-            if (xmlDoc.GetElementsByTagName("dllentry").Count > 0)
+        private static void Map(Assembly assembly)
+        {
+            // Windows finds them by the names in the imports
+            if (!OperatingSystem.IsWindows())
             {
-                string msg = "Function remapping is not supported by .NET Core. Ignoring dllentry elements...";
-                Console.WriteLine(msg);
-
-                // Log it in the debugger for non-console apps.
-                if (Debugger.IsAttached)
-                {
-                    Debug.WriteLine(msg);
-                }
-            }
-
-            // Parse the XML into a mapping dictionary
-            foreach (XmlNode node in xmlDoc.GetElementsByTagName("dllmap"))
-            {
-                XmlAttribute attribute;
-
-                // Check the OS
-                attribute = node.Attributes["os"];
-                if (attribute != null)
-                {
-                    bool containsOS = attribute.Value.Contains(os);
-                    bool invert = attribute.Value.StartsWith("!");
-                    if ((!containsOS && !invert) || (containsOS && invert))
-                    {
-                        continue;
-                    }
-                }
-
-                // Check the CPU
-                attribute = node.Attributes["cpu"];
-                if (attribute != null)
-                {
-                    bool containsCPU = attribute.Value.Contains(cpu);
-                    bool invert = attribute.Value.StartsWith("!");
-                    if ((!containsCPU && !invert) || (containsCPU && invert))
-                    {
-                        continue;
-                    }
-                }
-
-                // Check the word size
-                attribute = node.Attributes["wordsize"];
-                if (attribute != null)
-                {
-                    bool containsWordsize = attribute.Value.Contains(wordsize);
-                    bool invert = attribute.Value.StartsWith("!");
-                    if ((!containsWordsize && !invert) || (containsWordsize && invert))
-                    {
-                        continue;
-                    }
-                }
-
-                // Check for the existence of 'dll' and 'target' attributes
-                XmlAttribute dllAttribute = node.Attributes["dll"];
-                XmlAttribute targetAttribute = node.Attributes["target"];
-                if (dllAttribute == null || targetAttribute == null)
-                {
-                    continue;
-                }
-
-                // Get the actual library names
-                string oldLib = dllAttribute.Value;
-                string newLib = targetAttribute.Value;
-                if (string.IsNullOrWhiteSpace(oldLib) || string.IsNullOrWhiteSpace(newLib))
-                {
-                    continue;
-                }
-
-                // Don't allow duplicates
-                if (mapDictionary.ContainsKey(oldLib))
-                {
-                    continue;
-                }
-
-                mapDictionary.Add(oldLib, newLib);
-            }
-
-            NativeLibrary.SetDllImportResolver(assembly, mapAndLoad);
-
-            static IntPtr mapAndLoad(
-                string libraryName,
-                Assembly assembly,
-                DllImportSearchPath? dllImportSearchPath
-            )
-            {
-                string mappedName;
-                if (!mapDictionary.TryGetValue(libraryName, out mappedName))
-                {
-                    mappedName = libraryName;
-                }
-
-                return NativeLibrary.Load(mappedName, assembly, dllImportSearchPath);
-            }
-
-            static string getPlatformName()
-            {
-                if (OperatingSystem.IsWindows())
-                {
-                    return "windows";
-                }
-                else if (OperatingSystem.IsMacOS())
-                {
-                    return "osx";
-                }
-                else if (OperatingSystem.IsLinux())
-                {
-                    return "linux";
-                }
-                else if (OperatingSystem.IsFreeBSD())
-                {
-                    return "freebsd";
-                }
-                else
-                {
-                    // What is this platform??
-                    return "unknown";
-                }
+                NativeLibrary.SetDllImportResolver(assembly, static (name, from, path) =>
+                    FileName(name, Os) is { } file ? NativeLibrary.Load(file, from, path) : IntPtr.Zero);
             }
         }
     }

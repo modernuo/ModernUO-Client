@@ -4,11 +4,19 @@ using System;
 
 namespace ClassicUO.Graphics
 {
+    /// <summary>The 16-bit formats are one little-endian number per pixel; a backend whose API has another order converts.</summary>
     public enum GfxFormat : byte
     {
+        /// <summary>Four bytes: red, green, blue, alpha.</summary>
         Rgba8,
+
+        /// <summary>16 bits: blue in the lowest five, then six of green, red in the top five.</summary>
         Bgr565,
+
+        /// <summary>16 bits: blue in the lowest five, then green, then red, alpha in the top one.</summary>
         Bgra5551,
+
+        /// <summary>One little-endian 32-bit float, red.</summary>
         R32F,
 
         /// <summary>Targets only: the format and the sample count of the back buffer. A created target reports the format it got.</summary>
@@ -69,7 +77,8 @@ namespace ClassicUO.Graphics
         /// <summary>48-byte vertices: position, normal, texture coordinate and hue, a Vector3 each.</summary>
         QuadVertices,
 
-        /// <summary>44-byte sprite instances: two Vector4, a Vector2 and four unnormalised bytes.</summary>
+        /// <summary>44-byte sprite instances: two Vector4, a Vector2 and four unnormalised bytes. Each is drawn as the corners
+        /// (0,0), (1,0), (0,1), (1,1) with the indices 0 1 2, 1 3 2; the program makes the vertices from the two.</summary>
         SpriteInstances,
 
         Indices16
@@ -84,16 +93,25 @@ namespace ClassicUO.Graphics
         Append
     }
 
+    /// <summary>
+    /// The programs, one technique each of src/ClassicUO.Renderer/shaders/IsometricWorld.fx. That file is their definition: what
+    /// a vertex and an instance mean, the hue modes and which pixels are dropped. Another backend translates it.
+    /// </summary>
     public enum GfxProgram : byte
     {
+        /// <summary>HueTechnique: the art of slot 0, recoloured with the hue tables of slots 1 and 2.</summary>
         Hue,
 
-        /// <summary>Hue, writing the geometric depth (depth_model).</summary>
+        /// <summary>HueGeoTechnique: Hue, writing the geometric depth (depth_model).</summary>
         HueGeo,
 
-        /// <summary>Hue, for <see cref="GfxDevice.DrawInstanced"/>.</summary>
+        /// <summary>HueInstancedTechnique: Hue, for <see cref="GfxDevice.DrawInstanced"/>.</summary>
         HueInstanced,
+
+        /// <summary>HueLandClipTechnique: Hue, without the marked pixels that are behind the land surface of slot 3.</summary>
         LandClip,
+
+        /// <summary>LandSurfaceTechnique: draws that land surface, the tile sum of the nearest land, into an R32F target.</summary>
         LandSurface
     }
 

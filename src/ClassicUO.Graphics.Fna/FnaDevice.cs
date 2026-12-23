@@ -177,12 +177,10 @@ namespace ClassicUO.Graphics.Fna
             BackBuffer.Read(FnaHost.GLDevice(_device), rect.X, rect.Y, rect.Width, rect.Height, into, bytes);
         }
 
-        // through FNA's assembly, whose DllMap finds the library on Linux and macOS (as in FnaImage)
         private static unsafe class BackBuffer
         {
             public static readonly delegate* unmanaged[Cdecl]<IntPtr, int, int, int, int, IntPtr, int, void> Read =
-                (delegate* unmanaged[Cdecl]<IntPtr, int, int, int, int, IntPtr, int, void>)NativeLibrary.GetExport(
-                    NativeLibrary.Load("FNA3D", typeof(GraphicsDevice).Assembly, null), "FNA3D_ReadBackbuffer");
+                (delegate* unmanaged[Cdecl]<IntPtr, int, int, int, int, IntPtr, int, void>)NativeLibrary.GetExport(FnaDllMap.LoadFna3d(), "FNA3D_ReadBackbuffer");
         }
 
         public void Dispose()
