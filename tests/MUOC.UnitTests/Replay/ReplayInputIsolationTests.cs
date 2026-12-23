@@ -61,7 +61,7 @@ public sealed partial class ReplayOfflineHostTests
                 if (fault is 2 or 4) clear.SetValue(_world, null);
                 if (fault is 3 or 4) queueField.SetValue(scene, null);
             }
-            var error = Record.Exception(() => _host.End());
+            var error = Xunit.Record.Exception(() => _host.End());
             if (fault is 2 or 3 or 4) Assert.NotNull(error); else Assert.Null(error);
             Assert.Equal(seeded, fields.Select(f => f.GetValue(null)).ToArray());
             if (scene != null)

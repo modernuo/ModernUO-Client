@@ -8,7 +8,6 @@ using MUOC.UnitTests.Ecs;
 using FluentAssertions;
 using Uo.Render;
 using Xunit;
-using EcsEntity = Friflo.Engine.ECS.Entity;
 using Vertex = MUOC.Renderer.UltimaBatcher2D.PositionNormalTextureColor4;
 
 namespace MUOC.UnitTests.Game.Scenes
@@ -292,7 +291,7 @@ namespace MUOC.UnitTests.Game.Scenes
         {
             (AnimationsLoader anims, GpuSpriteTables tables) = DynamicSpriteTests.AnimFixture(5);
             var mirror = new WorldMirror();
-            EcsEntity e = DynamicSpriteTests.MobileCase(mirror, name);
+            Record e = DynamicSpriteTests.MobileCase(mirror, name);
             var extract = new MobileSpriteExtract(anims);
 
             try
@@ -300,7 +299,7 @@ namespace MUOC.UnitTests.Game.Scenes
                 DepthModel.OverrideForTests = true;
                 extract.Begin(in tables, 37, -12);
                 extract.Select(e, 600, 400, 812.25f);
-                EcsRow data = EcsRead.Row(e);
+                EcsRow data = Records.Row(e);
                 MobileSpriteExtract.GeoAnchor(in data.Get<AnimationState>(), in data.Get<MobileRenderState>(), 600, 400, out int ax, out int ay);
                 int geo = 0;
 

@@ -121,15 +121,6 @@ public sealed partial class ReplayStaticStateTripwireTests
         }
         void Cached(Type owner, string method, int count, params Type[] arguments) => Caches(CachedStaticDelegate.Find(owner, method, count, arguments));
         Cached(typeof(MUOC.Ecs.WorldMirror), "BuildContents", 1);
-        var ecs = typeof(MUOC.Ecs.EcsRead).GetNestedType("Slot`1", BindingFlags.NonPublic);
-        foreach (var component in new[]
-        {
-            typeof(MUOC.Ecs.AnimationTimer), typeof(MUOC.Ecs.ContainedIn), typeof(MUOC.Ecs.EffectState),
-            typeof(MUOC.Ecs.EntityName), typeof(MUOC.Ecs.EquippedOn), typeof(MUOC.Ecs.Facing),
-            typeof(MUOC.Ecs.Flags), typeof(MUOC.Ecs.Graphic), typeof(MUOC.Ecs.Hue),
-            typeof(MUOC.Ecs.ItemData), typeof(MUOC.Ecs.MobileClock), typeof(MUOC.Ecs.MobileTraits),
-            typeof(MUOC.Ecs.Position), typeof(MUOC.Ecs.Steps)
-        }) Add(ecs.MakeGenericType(component), LazyInitOnly, "Only 0-to-schema StructIndex+1 initialization; every initialized index stays equal. ThreadStatic _found remains checked.", "Value");
         var replay = typeof(Uo.Replay.ReplayHeader).Assembly;
         Cached(replay.GetType("Uo.Replay.ReplayCanonicalJson", true), "Write", 1);
         Cached(replay.GetType("Uo.Replay.ReplayJsonContext", true), "Create_ReplayPacketDefinition", 3);

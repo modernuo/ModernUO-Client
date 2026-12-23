@@ -97,20 +97,20 @@ namespace MUOC.UnitTests.Ecs
                     Mobile m = world.Mobiles.Get(serial);
                     FakeAdvanceSource src = T5bDataOf(T5bData.People);
                     m.EnqueueStep(1001, 1000, 0, Direction.East, false);
-                    world.Ecs.Mirror.TryGetEntity(serial, out Friflo.Engine.ECS.Entity e).Should().BeTrue();
+                    world.Ecs.Mirror.TryGetEntity(serial, out Record e).Should().BeTrue();
 
                     // the first frame fixes the table duration; the step is then taken as a stretched one
                     Time.Ticks += 16;
                     NewUpdateNoSteps(world, m, src).Should().BeTrue();
                     world.Writer.FixStepDuration(m, 800);
-                    e.GetComponent<MUOC.Ecs.Steps>().FrontDuration.Should().Be(800);
-                    long due = e.GetComponent<MUOC.Ecs.AnimationTimer>().AnimDue;
+                    Records.GetCold<MUOC.Ecs.Steps>(e).FrontDuration.Should().Be(800);
+                    long due = Records.GetCold<MUOC.Ecs.AnimationTimer>(e).AnimDue;
 
                     for (int i = 0; i < 40; i++)
                     {
                         Time.Ticks += 16;
                         NewUpdateNoSteps(world, m, src).Should().BeTrue();
-                        long now = e.GetComponent<MUOC.Ecs.AnimationTimer>().AnimDue;
+                        long now = Records.GetCold<MUOC.Ecs.AnimationTimer>(e).AnimDue;
 
                         if (now != due)
                         {

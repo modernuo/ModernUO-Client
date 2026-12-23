@@ -14,7 +14,6 @@ using Microsoft.Xna.Framework;
 using Uo.Pack;
 using Uo.Render;
 using Xunit;
-using EcsEntity = Friflo.Engine.ECS.Entity;
 
 namespace MUOC.UnitTests.Game.Scenes
 {
@@ -1039,7 +1038,7 @@ namespace MUOC.UnitTests.Game.Scenes
         {
             (AnimationsLoader anims, GpuSpriteTables tables) = DynamicSpriteTests.AnimFixture(seed);
             var mirror = new WorldMirror();
-            EcsEntity e = DynamicSpriteTests.MobileCase(mirror, name);
+            Record e = DynamicSpriteTests.MobileCase(mirror, name);
             var extract = new MobileSpriteExtract(anims);
             DepthModel.OverrideForTests = false;
             extract.Begin(in tables, 37, -12);

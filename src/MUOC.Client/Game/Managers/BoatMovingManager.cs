@@ -6,7 +6,6 @@ using MUOC.Ecs;
 using MUOC.Game.Data;
 using MUOC.Game.GameObjects;
 using MUOC.Network;
-using EcsEntity = Friflo.Engine.ECS.Entity;
 using Entity = MUOC.Game.GameObjects.Entity;
 
 namespace MUOC.Game.Managers
@@ -64,13 +63,13 @@ namespace MUOC.Game.Managers
         {
             Item boat = _world.FindItem(serial);
 
-            if (boat != null && BoatStepSystem.TryBoatSteps(boat, out EcsEntity e))
+            if (boat != null && BoatStepSystem.TryBoatSteps(boat, out Record e))
             {
-                ref BoatSteps s = ref e.GetComponent<BoatSteps>();
+                ref BoatSteps s = ref Records.GetCold<BoatSteps>(e);
 
                 if (s.Count != 0)
                 {
-                    // copies: the resets below can move the record to another archetype
+                    // copies: the resets below can remove a component, which invalidates s
                     BoatPassenger[] passengers = s.Passengers;
                     int count = s.PassengerCount;
 
@@ -122,9 +121,9 @@ namespace MUOC.Game.Managers
             int passengers = 0, moved = 0;
             BoatSteps s;
 
-            if (boat != null && BoatStepSystem.TryBoatSteps(boat, out EcsEntity e) && e.GetComponent<BoatSteps>().Count != 0)
+            if (boat != null && BoatStepSystem.TryBoatSteps(boat, out Record e) && Records.GetCold<BoatSteps>(e).Count != 0)
             {
-                s = e.GetComponent<BoatSteps>();
+                s = Records.GetCold<BoatSteps>(e);
             }
             else if (!_system.TryParked(serial, out s))
             {

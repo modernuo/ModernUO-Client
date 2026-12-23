@@ -78,13 +78,13 @@ public class RenderEffectAnchorTests
     {
         var (anims, tables) = AnimFixture(23);
         var entity = MobileCase(new WorldMirror(), mounted ? "mounted" : "plain");
-        var state = entity.GetComponent<AnimationState>();
+        var state = Records.GetCold<AnimationState>(entity);
         state.Facing = (byte)facing;
         var (dir, mirror) = AnimConst.MapDirection((byte)facing);
         state.Dir = dir;
         if (mirror) state.Flags |= AnimStateFlags.Mirror; else state.Flags &= ~AnimStateFlags.Mirror;
         state.Frame = 250;
-        var render = entity.GetComponent<MobileRenderState>();
+        var render = Records.GetCold<MobileRenderState>(entity);
         render.OffsetX = 7; render.OffsetY = -11;
         MobileSpriteExtract.TryGetFrames(anims, state.Body, state.Group, state.Dir, false, false, out uint first, out int count, out _);
         var frame = tables.AnimFrames[first + count - 1];
@@ -118,7 +118,7 @@ public class RenderEffectAnchorTests
     {
         var (anims, _) = AnimFixture(23);
         var sample = MobileCase(new WorldMirror(), "plain");
-        var selected = sample.GetComponent<AnimationState>();
+        var selected = Records.GetCold<AnimationState>(sample);
         var poses = new RenderPoses(new[] { new RenderPoseRecord(selected.Body, PoseKind.Live, selected.Group, null, null, 0, null,
             new PoseVisualFacts(PoseVisualFields.LaunchMain | PoseVisualFields.Contact, 0, LaunchMain: new(3, 8), Contact: new(4, 9))) }, RenderProfiles.Empty);
         var metadata = new RenderMetadata(Array.Empty<RenderItemRecord>(), poses);
@@ -136,8 +136,8 @@ public class RenderEffectAnchorTests
             EffectSystem.StepMoving(off.Effect); EffectSystem.StepMoving(on.Effect);
             Assert.Equal(off.Effect.IsDestroyed, on.Effect.IsDestroyed);
             if (on.Effect.IsDestroyed) break;
-            var a = off.Effect.EcsEntity.GetComponent<EffectState>();
-            var b = on.Effect.EcsEntity.GetComponent<EffectState>();
+            var a = Records.GetCold<EffectState>(off.Effect.EcsEntity);
+            var b = Records.GetCold<EffectState>(on.Effect.EcsEntity);
             Assert.Equal((a.X, a.Y, a.Z, a.OffsetX, a.OffsetY, a.OffsetZ, a.Angle, a.Interval, a.Flags, a.Ends, a.TargetX, a.TargetY, a.TargetZ, a.TargetSerial),
                 (b.X, b.Y, b.Z, b.OffsetX, b.OffsetY, b.OffsetZ, b.Angle, b.Interval, b.Flags, b.Ends, b.TargetX, b.TargetY, b.TargetZ, b.TargetSerial));
             Assert.True(EffectSpriteInput.Gather(off.Effect, out var offInput));
@@ -166,9 +166,9 @@ public class RenderEffectAnchorTests
                 var mobile = world.GetOrCreateMobile(serial);
                 mobile.TestSetGraphic(400); mobile.SetInWorldTile(x, y, 0); world.Ecs.Sync(mobile);
                 world.Ecs.Mirror.TryGetEntity(serial, out var entity);
-                if (!entity.HasComponent<AnimationState>()) entity.AddComponent(selected);
-                else entity.GetComponent<AnimationState>() = selected;
-                if (!entity.HasComponent<MobileRenderState>()) entity.AddComponent(default(MobileRenderState));
+                if (!Records.Has<AnimationState>(entity)) Records.Set(entity, selected);
+                else Records.GetCold<AnimationState>(entity) = selected;
+                if (!Records.Has<MobileRenderState>(entity)) Records.Set(entity, default(MobileRenderState));
                 return mobile;
             }
         }
@@ -181,8 +181,8 @@ public class RenderEffectAnchorTests
     {
         var (anims, tables) = AnimFixture(29);
         var entity = MobileCase(new WorldMirror(), "plain");
-        var state = entity.GetComponent<AnimationState>(); state.Group = (byte)action; state.Frame = 250;
-        var render = entity.GetComponent<MobileRenderState>();
+        var state = Records.GetCold<AnimationState>(entity); state.Group = (byte)action; state.Frame = 250;
+        var render = Records.GetCold<MobileRenderState>(entity);
         MobileSpriteExtract.TryGetFrames(anims, state.Body, state.Group, state.Dir, false, false, out uint first, out int count, out _);
         var frame = tables.AnimFrames[first + count - 1];
         var metadata = new RenderMetadata(Array.Empty<RenderItemRecord>(), new RenderPoses(new[] {
@@ -215,6 +215,6 @@ public class RenderEffectAnchorTests
         Assert.True(EffectSpriteInput.Gather(effect, out var input));
         Assert.InRange(input.ContactWeight, .00001f, 1f);
         Assert.Equal(Microsoft.Xna.Framework.Vector2.Zero, input.VisualOffset);
-        Assert.Equal(effect.EcsEntity.GetComponent<EffectState>().Angle, input.Angle);
+        Assert.Equal(Records.GetCold<EffectState>(effect.EcsEntity).Angle, input.Angle);
     }
 }

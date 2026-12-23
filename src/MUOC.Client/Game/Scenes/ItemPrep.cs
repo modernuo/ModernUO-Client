@@ -49,9 +49,9 @@ namespace MUOC.Game.Scenes
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static ushort Read(Item item, StaticTiles[] tiles, bool rows, out bool locked)
         {
-            if (rows && item.TryScalarEntity(out Friflo.Engine.ECS.Entity e))
+            if (rows && item.TryScalarEntity(out Record e))
             {
-                ref readonly MUOC.Ecs.ItemDrawRow r = ref MUOC.Ecs.EcsRead.Get<MUOC.Ecs.ItemDrawRow>(e);
+                ref readonly MUOC.Ecs.ItemDrawRow r = ref Records.Get<MUOC.Ecs.ItemDrawRow>(e);
                 ushort g = r.Graphic;
                 locked = g != Item.CORPSE_GRAPHIC && !item.IsMulti && ((Flags)r.Flags & Flags.Movable) == 0 && tiles[g].Weight > 90;
 

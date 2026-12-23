@@ -1,7 +1,6 @@
 using System.Runtime.CompilerServices;
 using MUOC.Game.GameObjects;
 using Microsoft.Xna.Framework;
-using EcsEntity = Friflo.Engine.ECS.Entity;
 
 namespace MUOC.Game
 {
@@ -10,7 +9,7 @@ namespace MUOC.Game
     /// <see cref="MUOC.Ecs.ItemOffset"/> component is its only home (T9 S7 deleted the Item's copy and
     /// MUOC_ITEM_OFFSET_CHECK). <see cref="Push"/> is called by WorldWriter's boat operations; <see cref="Read"/> serves every
     /// reader (<see cref="GameObject.ScreenOffset"/>: depth, text, picking; the item extract's Gather through
-    /// <see cref="ReadRow(Item, bool, in MUOC.Ecs.EcsRow)"/>). A mobile passenger's offset is in its Steps component (T6c)
+    /// <see cref="ReadRow(Item, bool, in EcsRow)"/>). A mobile passenger's offset is in its Steps component (T6c)
     /// and on the Mobile; a boat's multi components are not world objects and keep theirs on the Multi. An item without a
     /// record (the house placement preview) has none: no operation writes one.
     /// perf-17 (baked in after quiet-1115): <see cref="Push"/> also sets <see cref="Item.ItemOffsetHeld"/> (the offset it
@@ -26,7 +25,7 @@ namespace MUOC.Game
         /// </summary>
         internal static void Push(World world, Entity entity, Vector3 offset)
         {
-            if (entity is not Item item || !item.TryScalarEntity(out EcsEntity e))
+            if (entity is not Item item || !item.TryScalarEntity(out Record e))
             {
                 return;
             }
@@ -34,11 +33,11 @@ namespace MUOC.Game
             MUOC.Ecs.WorldMirror mirror = world.Ecs.Mirror;
             item.ItemOffsetHeld = offset != Vector3.Zero;
 
-            if (e.HasComponent<MUOC.Ecs.ItemOffset>())
+            if (Records.Has<MUOC.Ecs.ItemOffset>(e))
             {
                 if (offset == Vector3.Zero)
                 {
-                    e.RemoveComponent<MUOC.Ecs.ItemOffset>();
+                    Records.Remove<MUOC.Ecs.ItemOffset>(e);
                     mirror.ItemOffsetCount--;
                     // pa-gpusig: the Gpu item cache holds only items without an offset; a passenger is not the operation's
                     // subject, so its chunk is told here
@@ -47,14 +46,14 @@ namespace MUOC.Game
                     return;
                 }
 
-                ref MUOC.Ecs.ItemOffset c = ref e.GetComponent<MUOC.Ecs.ItemOffset>();
+                ref MUOC.Ecs.ItemOffset c = ref Records.GetCold<MUOC.Ecs.ItemOffset>(e);
                 c.X = offset.X;
                 c.Y = offset.Y;
                 c.Z = offset.Z;
             }
             else if (offset != Vector3.Zero)
             {
-                e.AddComponent(new MUOC.Ecs.ItemOffset { X = offset.X, Y = offset.Y, Z = offset.Z });
+                Records.Set(e, new MUOC.Ecs.ItemOffset { X = offset.X, Y = offset.Y, Z = offset.Z });
                 mirror.ItemOffsetCount++;
                 MUOC.Game.Scenes.GpuItemGen.Touch(item);
             }
@@ -76,7 +75,7 @@ namespace MUOC.Game
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static Vector3 ReadRecord(Item item)
         {
-            return item.TryScalarEntity(out EcsEntity e) && MUOC.Ecs.EcsRead.TryGet(e, out MUOC.Ecs.ItemOffset c)
+            return item.TryScalarEntity(out Record e) && Records.TryGet(e, out MUOC.Ecs.ItemOffset c)
                 ? new Vector3(c.X, c.Y, c.Z)
                 : default;
         }
@@ -85,17 +84,17 @@ namespace MUOC.Game
         /// <see cref="Read"/> for a reader that already holds the item's record row: the component from
         /// <paramref name="row"/>. <paramref name="record"/>: false = no record (the placement preview): zero.
         /// </summary>
-        internal static Vector3 ReadRow(bool record, in MUOC.Ecs.EcsRow row)
+        internal static Vector3 ReadRow(bool record, in EcsRow row)
         {
             return record && row.TryGet(out MUOC.Ecs.ItemOffset c) ? new Vector3(c.X, c.Y, c.Z) : default;
         }
 
         /// <summary>
-        /// The item extract's Gather: <see cref="ReadRow(bool, in MUOC.Ecs.EcsRow)"/>, without the row lookup for an
+        /// The item extract's Gather: <see cref="ReadRow(bool, in EcsRow)"/>, without the row lookup for an
         /// item whose flag is clear.
         /// </summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        internal static Vector3 ReadRow(Item item, bool record, in MUOC.Ecs.EcsRow row)
+        internal static Vector3 ReadRow(Item item, bool record, in EcsRow row)
             => item.ItemOffsetHeld ? ReadRow(record, in row) : default;
     }
 }

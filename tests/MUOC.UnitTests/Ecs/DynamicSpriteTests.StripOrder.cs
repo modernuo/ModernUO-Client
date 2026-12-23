@@ -8,7 +8,6 @@ using MUOC.Game.Scenes;
 using MUOC.Renderer;
 using Uo.Render;
 using Xunit;
-using EcsEntity = Friflo.Engine.ECS.Entity;
 
 namespace MUOC.UnitTests.Ecs
 {
@@ -23,7 +22,7 @@ namespace MUOC.UnitTests.Ecs
         private static DynamicSprite[] StripRecords(MobileSpriteExtract extract, in GpuSpriteTables tables, string name, bool on)
         {
             var mirror = new WorldMirror();
-            EcsEntity e = MobileCase(mirror, name);
+            Record e = MobileCase(mirror, name);
             extract.Begin(in tables, 0, 0);
             extract.StripOrderForTests = on;
             extract.Select(e, 600, 400, StripBase);

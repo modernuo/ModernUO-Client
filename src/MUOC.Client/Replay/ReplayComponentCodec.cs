@@ -1,53 +1,52 @@
 #if MUOC_DEVTOOLS
 using MUOC.Ecs;
-using Friflo.Engine.ECS;
 namespace MUOC.Replay;
 
 // Explicit field writes: no native layout, struct padding, process handles or boxed components.
 internal static class ReplayComponentCodec
 {
     internal const ushort Schema = 1;
-    internal static void Write(ReplayCanonicalBuffer b, Entity entity)
+    internal static void Write(ReplayCanonicalBuffer b, Record entity)
     {
         int components = 0, tags = 0;
-        if (EcsRead.TryGet<MUOC.Ecs.ActiveItemEntry>(entity, out var value1)) { b.Value((ushort)1); Write(b, value1); components++; }
-        if (EcsRead.TryGet<MUOC.Ecs.AnimationState>(entity, out var value2)) { b.Value((ushort)2); Write(b, value2); components++; }
-        if (EcsRead.TryGet<MUOC.Ecs.AnimationTimer>(entity, out var value3)) { b.Value((ushort)3); Write(b, value3); components++; }
-        if (EcsRead.TryGet<MUOC.Ecs.BoatSteps>(entity, out var value4)) { b.Value((ushort)4); Write(b, value4); components++; }
-        if (EcsRead.TryGet<MUOC.Ecs.ContainedIn>(entity, out var value5)) { b.Value((ushort)5); Write(b, value5); components++; }
-        if (EcsRead.TryGet<MUOC.Ecs.EffectState>(entity, out var value6)) { b.Value((ushort)6); Write(b, value6); components++; }
-        if (EcsRead.TryGet<MUOC.Ecs.EntityName>(entity, out var value7)) { b.Value((ushort)7); Write(b, value7); components++; }
-        if (EcsRead.TryGet<MUOC.Ecs.EquipmentSlots>(entity, out var value8)) { b.Value((ushort)8); Write(b, value8); components++; }
-        if (EcsRead.TryGet<MUOC.Ecs.EquippedOn>(entity, out var value9)) { b.Value((ushort)9); Write(b, value9); components++; }
-        if (EcsRead.TryGet<MUOC.Ecs.Facing>(entity, out var value10)) { b.Value((ushort)10); Write(b, value10); components++; }
-        if (EcsRead.TryGet<MUOC.Ecs.Flags>(entity, out var value11)) { b.Value((ushort)11); Write(b, value11); components++; }
-        if (EcsRead.TryGet<MUOC.Ecs.Graphic>(entity, out var value12)) { b.Value((ushort)12); Write(b, value12); components++; }
-        if (EcsRead.TryGet<MUOC.Ecs.Hue>(entity, out var value13)) { b.Value((ushort)13); Write(b, value13); components++; }
-        if (EcsRead.TryGet<MUOC.Ecs.ItemData>(entity, out var value14)) { b.Value((ushort)14); Write(b, value14); components++; }
-        if (EcsRead.TryGet<MUOC.Ecs.ItemDrawRow>(entity, out var value15)) { b.Value((ushort)15); Write(b, value15); components++; }
-        if (EcsRead.TryGet<MUOC.Ecs.ItemOffset>(entity, out var value16)) { b.Value((ushort)16); Write(b, value16); components++; }
-        if (EcsRead.TryGet<MUOC.Ecs.ItemPrice>(entity, out var value17)) { b.Value((ushort)17); Write(b, value17); components++; }
-        if (EcsRead.TryGet<MUOC.Ecs.ItemTraits>(entity, out var value18)) { b.Value((ushort)18); Write(b, value18); components++; }
-        if (EcsRead.TryGet<MUOC.Ecs.MobileClock>(entity, out var value19)) { b.Value((ushort)19); Write(b, value19); components++; }
-        if (EcsRead.TryGet<MUOC.Ecs.MobileInputs>(entity, out var value20)) { b.Value((ushort)20); Write(b, value20); components++; }
-        if (EcsRead.TryGet<MUOC.Ecs.MobileNotoriety>(entity, out var value21)) { b.Value((ushort)21); Write(b, value21); components++; }
-        if (EcsRead.TryGet<MUOC.Ecs.MobileRenderState>(entity, out var value22)) { b.Value((ushort)22); Write(b, value22); components++; }
-        if (EcsRead.TryGet<MUOC.Ecs.MobileTraits>(entity, out var value23)) { b.Value((ushort)23); Write(b, value23); components++; }
-        if (EcsRead.TryGet<MUOC.Ecs.Position>(entity, out var value24)) { b.Value((ushort)24); Write(b, value24); components++; }
-        if (EcsRead.TryGet<MUOC.Ecs.Serial>(entity, out var value25)) { b.Value((ushort)25); Write(b, value25); components++; }
-        if (EcsRead.TryGet<MUOC.Ecs.SpellbookContent>(entity, out var value26)) { b.Value((ushort)26); Write(b, value26); components++; }
-        if (EcsRead.TryGet<MUOC.Ecs.Steps>(entity, out var value27)) { b.Value((ushort)27); Write(b, value27); components++; }
-        if (EcsRead.TryGet<MUOC.Ecs.Vitals>(entity, out var value28)) { b.Value((ushort)28); Write(b, value28); components++; }
-        ReplayAdmission.Require(components == entity.Components.Count, "unregistered required semantic component");
+        if (Records.TryGet<MUOC.Ecs.ActiveItemEntry>(entity, out var value1)) { b.Value((ushort)1); Write(b, value1); components++; }
+        if (Records.TryGet<MUOC.Ecs.AnimationState>(entity, out var value2)) { b.Value((ushort)2); Write(b, value2); components++; }
+        if (Records.TryGet<MUOC.Ecs.AnimationTimer>(entity, out var value3)) { b.Value((ushort)3); Write(b, value3); components++; }
+        if (Records.TryGet<MUOC.Ecs.BoatSteps>(entity, out var value4)) { b.Value((ushort)4); Write(b, value4); components++; }
+        if (Records.TryGet<MUOC.Ecs.ContainedIn>(entity, out var value5)) { b.Value((ushort)5); Write(b, value5); components++; }
+        if (Records.TryGet<MUOC.Ecs.EffectState>(entity, out var value6)) { b.Value((ushort)6); Write(b, value6); components++; }
+        if (Records.TryGet<MUOC.Ecs.EntityName>(entity, out var value7)) { b.Value((ushort)7); Write(b, value7); components++; }
+        if (Records.TryGet<MUOC.Ecs.EquipmentSlots>(entity, out var value8)) { b.Value((ushort)8); Write(b, value8); components++; }
+        if (Records.TryGet<MUOC.Ecs.EquippedOn>(entity, out var value9)) { b.Value((ushort)9); Write(b, value9); components++; }
+        if (Records.TryGet<MUOC.Ecs.Facing>(entity, out var value10)) { b.Value((ushort)10); Write(b, value10); components++; }
+        if (Records.TryGet<MUOC.Ecs.Flags>(entity, out var value11)) { b.Value((ushort)11); Write(b, value11); components++; }
+        if (Records.TryGet<MUOC.Ecs.Graphic>(entity, out var value12)) { b.Value((ushort)12); Write(b, value12); components++; }
+        if (Records.TryGet<MUOC.Ecs.Hue>(entity, out var value13)) { b.Value((ushort)13); Write(b, value13); components++; }
+        if (Records.TryGet<MUOC.Ecs.ItemData>(entity, out var value14)) { b.Value((ushort)14); Write(b, value14); components++; }
+        if (Records.TryGet<MUOC.Ecs.ItemDrawRow>(entity, out var value15)) { b.Value((ushort)15); Write(b, value15); components++; }
+        if (Records.TryGet<MUOC.Ecs.ItemOffset>(entity, out var value16)) { b.Value((ushort)16); Write(b, value16); components++; }
+        if (Records.TryGet<MUOC.Ecs.ItemPrice>(entity, out var value17)) { b.Value((ushort)17); Write(b, value17); components++; }
+        if (Records.TryGet<MUOC.Ecs.ItemTraits>(entity, out var value18)) { b.Value((ushort)18); Write(b, value18); components++; }
+        if (Records.TryGet<MUOC.Ecs.MobileClock>(entity, out var value19)) { b.Value((ushort)19); Write(b, value19); components++; }
+        if (Records.TryGet<MUOC.Ecs.MobileInputs>(entity, out var value20)) { b.Value((ushort)20); Write(b, value20); components++; }
+        if (Records.TryGet<MUOC.Ecs.MobileNotoriety>(entity, out var value21)) { b.Value((ushort)21); Write(b, value21); components++; }
+        if (Records.TryGet<MUOC.Ecs.MobileRenderState>(entity, out var value22)) { b.Value((ushort)22); Write(b, value22); components++; }
+        if (Records.TryGet<MUOC.Ecs.MobileTraits>(entity, out var value23)) { b.Value((ushort)23); Write(b, value23); components++; }
+        if (Records.TryGet<MUOC.Ecs.Position>(entity, out var value24)) { b.Value((ushort)24); Write(b, value24); components++; }
+        if (Records.TryGet<MUOC.Ecs.Serial>(entity, out var value25)) { b.Value((ushort)25); Write(b, value25); components++; }
+        if (Records.TryGet<MUOC.Ecs.SpellbookContent>(entity, out var value26)) { b.Value((ushort)26); Write(b, value26); components++; }
+        if (Records.TryGet<MUOC.Ecs.Steps>(entity, out var value27)) { b.Value((ushort)27); Write(b, value27); components++; }
+        if (Records.TryGet<MUOC.Ecs.Vitals>(entity, out var value28)) { b.Value((ushort)28); Write(b, value28); components++; }
+        ReplayAdmission.Require(components == Records.ComponentCount(entity), "unregistered required semantic component");
         b.Value((ushort)0);
-        if (entity.Tags.Has<EquipmentDirty>()) { b.Value((byte)1); tags++; }
-        if (entity.Tags.Has<ItemActive>()) { b.Value((byte)2); tags++; }
-        if (entity.Tags.Has<ItemTag>()) { b.Value((byte)3); tags++; }
-        if (entity.Tags.Has<MobileTag>()) { b.Value((byte)4); tags++; }
-        if (entity.Tags.Has<MultiTag>()) { b.Value((byte)5); tags++; }
-        if (entity.Tags.Has<OnGround>()) { b.Value((byte)6); tags++; }
-        if (entity.Tags.Has<PlayerTag>()) { b.Value((byte)7); tags++; }
-        ReplayAdmission.Require(tags == entity.Tags.Count, "unregistered required semantic tag");
+        if (Records.HasTag<EquipmentDirty>(entity)) { b.Value((byte)1); tags++; }
+        if (Records.HasTag<ItemActive>(entity)) { b.Value((byte)2); tags++; }
+        if (Records.HasTag<ItemTag>(entity)) { b.Value((byte)3); tags++; }
+        if (Records.HasTag<MobileTag>(entity)) { b.Value((byte)4); tags++; }
+        if (Records.HasTag<MultiTag>(entity)) { b.Value((byte)5); tags++; }
+        if (Records.HasTag<OnGround>(entity)) { b.Value((byte)6); tags++; }
+        if (Records.HasTag<PlayerTag>(entity)) { b.Value((byte)7); tags++; }
+        ReplayAdmission.Require(tags == Records.TagCount(entity), "unregistered required semantic tag");
         b.Value((byte)0);
     }
     private static void Write(ReplayCanonicalBuffer b, in MUOC.Ecs.ActiveItemEntry v)
@@ -413,7 +412,7 @@ internal static class ReplayComponentCodec
         ReplaySemanticCoverage.RequireFields(typeof(MUOC.Ecs.BoatStepRing), "_e:MUOC.Ecs.BoatStepEntry");
         ReplaySemanticCoverage.RequireFields(typeof(MUOC.Ecs.BoatSteps), "Count:System.Byte|Head:System.Byte|LastStepTime:System.UInt32|PassengerCount:System.Int32|Passengers:MUOC.Ecs.BoatPassenger[]|Ring:MUOC.Ecs.BoatStepRing");
         ReplaySemanticCoverage.RequireFields(typeof(MUOC.Ecs.ContainedIn), "Parent:System.UInt32");
-        ReplaySemanticCoverage.RequireFields(typeof(MUOC.Ecs.EffectState), "Angle:System.Single|AnimGraphic:System.UInt16|AnimIndex:System.Byte|Blend:System.Byte|Duration:System.Int64|Ends:System.Byte|Flags:System.Byte|Graphic:System.UInt16|Hue:System.UInt16|Interval:System.UInt32|Kind:System.Byte|MoveTime:System.UInt32|NextChange:System.Int64|OffsetX:System.Single|OffsetY:System.Single|OffsetZ:System.Single|SourceEntity:Friflo.Engine.ECS.Entity|SourceSerial:System.UInt32|SourceX:System.UInt16|SourceY:System.UInt16|SourceZ:System.SByte|TargetEntity:Friflo.Engine.ECS.Entity|TargetSerial:System.UInt32|TargetX:System.UInt16|TargetY:System.UInt16|TargetZ:System.SByte|X:System.UInt16|Y:System.UInt16|Z:System.SByte");
+        ReplaySemanticCoverage.RequireFields(typeof(MUOC.Ecs.EffectState), "Angle:System.Single|AnimGraphic:System.UInt16|AnimIndex:System.Byte|Blend:System.Byte|Duration:System.Int64|Ends:System.Byte|Flags:System.Byte|Graphic:System.UInt16|Hue:System.UInt16|Interval:System.UInt32|Kind:System.Byte|MoveTime:System.UInt32|NextChange:System.Int64|OffsetX:System.Single|OffsetY:System.Single|OffsetZ:System.Single|SourceEntity:MUOC.Ecs.Own.Record|SourceSerial:System.UInt32|SourceX:System.UInt16|SourceY:System.UInt16|SourceZ:System.SByte|TargetEntity:MUOC.Ecs.Own.Record|TargetSerial:System.UInt32|TargetX:System.UInt16|TargetY:System.UInt16|TargetZ:System.SByte|X:System.UInt16|Y:System.UInt16|Z:System.SByte");
         ReplaySemanticCoverage.RequireFields(typeof(MUOC.Ecs.EntityName), "Value:System.String");
         ReplaySemanticCoverage.RequireFields(typeof(MUOC.Ecs.EquipSlot), "AnimId:System.UInt16|Bits:MUOC.Ecs.EquipSlotBits|ConvColor:System.UInt16|DrawBody:System.UInt16|Graphic:System.UInt16|Group:System.Byte|Hue:System.UInt16|Item:System.UInt32|Layer:System.Byte");
         ReplaySemanticCoverage.RequireFields(typeof(MUOC.Ecs.EquipSlotArray), "_e:MUOC.Ecs.EquipSlot");

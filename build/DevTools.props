@@ -30,6 +30,21 @@
     <DefaultItemExcludes>$(DefaultItemExcludes);obj\**;bin\**</DefaultItemExcludes>
   </PropertyGroup>
 
+  <!-- Tests of the record store only: every structural change moves its arrays and spoils the old ones
+       (MUOC.Ecs/RecordStore.Stress.cs). Folders of its own ("stress"). -->
+  <PropertyGroup Condition="'$(MuocRecordStress)' == 'true'">
+    <DefineConstants>$(DefineConstants);MUOC_RECORD_STRESS</DefineConstants>
+    <BaseIntermediateOutputPath>obj\stress$(MuocVariantSuffix)\</BaseIntermediateOutputPath>
+    <BaseOutputPath>bin\stress$(MuocVariantSuffix)\</BaseOutputPath>
+    <MuocVariantSuffix>$(MuocVariantSuffix)-stress</MuocVariantSuffix>
+    <DefaultItemExcludes>$(DefaultItemExcludes);obj\**;bin\**</DefaultItemExcludes>
+  </PropertyGroup>
+
+  <!-- Another value would give the normal build, whose passing tests look like a clean stress run. -->
+  <Target Name="CheckCuoRecordStress" BeforeTargets="PrepareForBuild" Condition="'$(MuocRecordStress)' != '' And '$(MuocRecordStress)' != 'true' And '$(MuocRecordStress)' != 'false'">
+    <Error Text="MuocRecordStress is '$(MuocRecordStress)': use true or false." />
+  </Target>
+
   <!-- The switch used to be called CuoDevTools. MSBuild ignores a property nobody reads, so the old name would silently
        build the other variant. -->
   <Target Name="MuocOldDevToolsName" BeforeTargets="Restore;_GenerateRestoreGraph;CollectPackageReferences;PrepareForBuild;BeforeBuild;PrepareForPublish"

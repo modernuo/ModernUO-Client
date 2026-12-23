@@ -329,7 +329,7 @@ public sealed partial class ReplaySessionTests
             {
                 clock.Latch(47000); host.Dispatch(frame2Packet, 100);
                 host.World.Effects.Update();
-                expectedEffectFrame = MUOC.Ecs.EcsRead.Get<MUOC.Ecs.EffectState>(host.World.Effects.Items.EcsEntity).AnimIndex;
+                expectedEffectFrame = Records.Get<MUOC.Ecs.EffectState>(host.World.Effects.Items.EcsEntity).AnimIndex;
             }
         }
         Settings.GlobalSettings.Language = previousLanguage;

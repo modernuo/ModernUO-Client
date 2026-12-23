@@ -8,7 +8,6 @@ using MUOC.Game.GameObjects;
 using FluentAssertions;
 using Xunit;
 using Flags = MUOC.Game.Data.Flags;
-using EcsEntity = Friflo.Engine.ECS.Entity;
 
 namespace MUOC.UnitTests.Ecs
 {

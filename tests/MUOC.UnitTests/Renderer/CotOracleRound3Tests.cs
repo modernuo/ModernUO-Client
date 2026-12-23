@@ -36,7 +36,7 @@ public class CotOracleRound3Tests
         histories.Add(item, history);
         item.ResetForReuse();
         item.Serial = 0x40000002;
-        Assert.Null(Record.Exception(() =>
+        Assert.Null(Xunit.Record.Exception(() =>
         {
             foreach (DictionaryEntry entry in histories)
                 Assert.NotNull(histories.GetType().GetProperty("Item")!.GetValue(histories, [entry.Key]));

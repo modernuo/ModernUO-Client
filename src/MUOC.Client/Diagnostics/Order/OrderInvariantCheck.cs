@@ -131,7 +131,7 @@ internal static partial class OrderInvariantCheck
     private static int Body(Mobile mobile, int mount)
     {
         if (mount != 0 && MobileEntityLookup.TryGet(mobile, out var entity))
-            return EcsRead.Get<AnimationState>(entity).MountBody;
+            return Records.Get<AnimationState>(entity).MountBody;
         return mobile.Graphic;
     }
 

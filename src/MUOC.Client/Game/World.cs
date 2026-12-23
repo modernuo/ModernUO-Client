@@ -606,7 +606,7 @@ namespace MUOC.Game
                 WorldEcs.ClockScanned += Ecs.Clock.Scanned;
             }
 
-            // the due list follows archetype order, which equipment tags reshuffle; the legacy loop's order decides tile lists,
+            // the due list follows the record store's own order, which removals reshuffle; the legacy loop's order decides tile lists,
             // picking ties and which footstep wins, so the due mobiles run in Mobiles.Values order
             _dueObjects.Clear();
 
@@ -682,10 +682,10 @@ namespace MUOC.Game
         // visual-due tracking (evloop-4): a due mobile's next visual change after its update this frame
         private static void NoteMobileVisual(Mobile mob)
         {
-            if (!mob.IsDestroyed && mob.TryRecord(out Friflo.Engine.ECS.Entity e))
+            if (!mob.IsDestroyed && mob.TryRecord(out Record e))
             {
                 NoteVisualTick(MUOC.Ecs.MobileClockRules.NextVisualTick(
-                    in MUOC.Ecs.EcsRead.Get<MUOC.Ecs.MobileClock>(e), in MUOC.Ecs.EcsRead.Get<MUOC.Ecs.AnimationTimer>(e), Time.Ticks),
+                    in Records.Get<MUOC.Ecs.MobileClock>(e), in Records.Get<MUOC.Ecs.AnimationTimer>(e), Time.Ticks),
                     MUOC.Loop.VisualSource.MobileAnim);
             }
         }
@@ -724,7 +724,7 @@ namespace MUOC.Game
         internal bool IsItemListed(Item item) => item.ActiveEntryId != 0;
 
         /// <summary>T9: the item's <see cref="MUOC.Ecs.ActiveItemEntry"/> entity (null when it has none; tests and the checker).</summary>
-        internal Friflo.Engine.ECS.Entity ActiveItemEntryOf(Item item) => ActiveStore.EntryOf(item);
+        internal Record ActiveItemEntryOf(Item item) => ActiveStore.EntryOf(item);
 
         /// <summary>T9 tests: the store's item table (handles in use, used range; 0 and 0 when the world has no store).</summary>
         internal (int InUse, int End) ActiveItemHandles => _activeStore?.Handles ?? (0, 0);

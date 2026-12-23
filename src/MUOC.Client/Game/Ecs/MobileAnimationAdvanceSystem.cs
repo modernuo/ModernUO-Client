@@ -10,7 +10,6 @@ using MUOC.Game.GameObjects;
 using MUOC.Renderer.Animations;
 using MUOC.Utility;
 using MUOC.Utility.Logging;
-using EcsEntity = Friflo.Engine.ECS.Entity;
 
 namespace MUOC.Game
 {
@@ -385,7 +384,7 @@ namespace MUOC.Game
         /// <summary><see cref="TryRun(World, Mobile)"/> over any animation data (the unit tests pass a stub).</summary>
         internal bool TryRun<TAnims>(World world, Mobile mob, in TAnims source) where TAnims : struct, IAnimationAdvanceSource
         {
-            if (mob.IsDestroyed || !world.Ecs.Mirror.TryGetEntity(mob.Serial, out EcsEntity e))
+            if (mob.IsDestroyed || !world.Ecs.Mirror.TryGetEntity(mob.Serial, out Record e))
             {
                 Decline(mob, "destroyed or not mirrored");
 
@@ -393,7 +392,7 @@ namespace MUOC.Game
             }
 
             // one record read for the eligibility, the tag and the components (perf backlog: was up to 7 entity lookups)
-            EcsRow row = EcsRead.Row(e);
+            EcsRow row = Records.Row(e);
 
             if (row.IsNull || !row.TryGet(out MobileClock clock) ||
                 !row.Has<AnimationTimer>() || !row.Has<MobileInputs>() || !row.Has<EquipmentSlots>())
@@ -404,13 +403,13 @@ namespace MUOC.Game
             }
 
             // the slots the drawn path rebuilds lazily: a mobile not drawn since its equipment changed is rebuilt here (the
-            // tag removal moves the entity, so before any component ref, and the row is read again)
+            // tag removal is a structural change: before any component ref, and the row is read again)
             if (MobileAnimationSystem.TakeDirty(e, in row))
             {
                 AnimationState s = default;
-                s.Flags = EcsRead.Get<MobileInputs>(e).Flags;
+                s.Flags = Records.Get<MobileInputs>(e).Flags;
                 world.Ecs.Animation.Rebuild(e, in s, mob);
-                row = EcsRead.Row(e);
+                row = Records.Row(e);
             }
 
             Ran++;
@@ -443,7 +442,7 @@ namespace MUOC.Game
         }
 
         // the old Mobile.Update of a mobile with queued steps or a handles opening, in its order
-        private static void RunStepping<TAnims>(World world, Mobile mob, EcsEntity e, in TAnims source)
+        private static void RunStepping<TAnims>(World world, Mobile mob, Record e, in TAnims source)
             where TAnims : struct, IAnimationAdvanceSource
         {
             RanStepping++;
@@ -451,7 +450,7 @@ namespace MUOC.Game
             // Entity.Update: the handles opening (the old Update's base call, first)
             mob.Update();
 
-            EcsRow row = EcsRead.Row(e);
+            EcsRow row = Records.Row(e);
             AnimationTimer t = row.Get<AnimationTimer>();
 
             if (t.IdleDue < Time.Ticks)
@@ -463,14 +462,14 @@ namespace MUOC.Game
             if (!world.StepSystem.TryRun(world, mob, Time.Ticks, Mobile.StepFrameDelay, out byte dir))
             {
                 // unreachable: a held, mirrored mobile with a clock has its Steps, Position and Facing (StepSystem.TryRun)
-                dir = EcsRead.Get<MobileInputs>(e).Facing;
+                dir = Records.Get<MobileInputs>(e).Facing;
             }
 
             StepSystem.FootstepSound(world, mob);
 
             // the advance reads the timer and the inputs after the step operations (SetAnimation, CompleteStep), which wrote
             // them to the record
-            row = EcsRead.Row(e);
+            row = Records.Row(e);
 
             if (row.IsNull)
             {

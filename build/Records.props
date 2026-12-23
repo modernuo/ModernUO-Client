@@ -1,0 +1,21 @@
+<Project>
+  <!-- The record handle and store types behind the seam (src/MUOC.Ecs/Records.cs), as global usings. Imported by every
+       project that uses records. Outside MUOC.Ecs the types are opaque: no member of theirs is used, only Records and
+       RecordQueries (SeamTests). -->
+  <ItemGroup>
+    <Using Include="MUOC.Ecs.Own.Record" Alias="Record" />
+    <Using Include="MUOC.Ecs.Own.RecordSet" Alias="RecordSet" />
+    <Using Include="MUOC.Ecs.Own.RecordStore" Alias="RecordStore" />
+    <Using Include="MUOC.Ecs.Own.EcsRow" Alias="EcsRow" />
+  </ItemGroup>
+
+  <!-- Many files cannot import MUOC.Ecs: its Serial, Graphic, Hue and Flags are also the client's names. -->
+  <ItemGroup>
+    <Using Include="MUOC.Ecs.Records" Alias="Records" />
+  </ItemGroup>
+
+  <!-- The tests' asset suites mean Uo.Pack's RecordStore. -->
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'MUOC.UnitTests'">
+    <Using Remove="MUOC.Ecs.Own.RecordStore" />
+  </ItemGroup>
+</Project>

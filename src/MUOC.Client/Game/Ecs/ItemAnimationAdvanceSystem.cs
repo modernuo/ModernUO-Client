@@ -3,7 +3,6 @@ using MUOC.Ecs;
 using MUOC.Game.GameObjects;
 using MUOC.Utility;
 using MUOC.Utility.Logging;
-using EcsEntity = Friflo.Engine.ECS.Entity;
 
 namespace MUOC.Game
 {
@@ -115,15 +114,15 @@ namespace MUOC.Game
             where TSource : struct, ICorpseAnimationSource
         {
             if (item.IsDestroyed || !item.IsCorpse || item.ObjectHandlesStatus == ObjectHandlesStatus.OPEN ||
-                !world.Ecs.Mirror.TryGetEntity(item.Serial, false, out EcsEntity e))
+                !world.Ecs.Mirror.TryGetEntity(item.Serial, false, out Record e))
             {
                 Declined++;
 
                 return false;
             }
 
-            // one record read for the eligibility, the reads and the write-back (nothing below changes the archetype)
-            EcsRow row = EcsRead.Row(e);
+            // one record read for the eligibility, the reads and the write-back (nothing below adds or removes a component or tag)
+            EcsRow row = Records.Row(e);
 
             if (row.IsNull || !row.Has<AnimationTimer>() || !row.Has<ItemData>() || !world.Holds(item))
             {

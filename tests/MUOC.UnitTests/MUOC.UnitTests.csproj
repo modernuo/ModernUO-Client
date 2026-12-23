@@ -68,5 +68,7 @@
     <Using Include="System.Linq" />
   </ItemGroup>
 
+  <Import Project="../../build/Records.props" />
+
   <Import Project="../../build/PrepareReleaseDiagnosticsGuard.targets" />
 </Project>

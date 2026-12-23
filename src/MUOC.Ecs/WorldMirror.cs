@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
-using Friflo.Engine.ECS;
 
 namespace MUOC.Ecs
 {
@@ -23,7 +22,7 @@ namespace MUOC.Ecs
         public uint Parent;
     }
 
-    // Friflo copy of the legacy World's items and mobiles, keyed by serial. Single-threaded, written by the World hooks.
+    // The records of the legacy World's items and mobiles, keyed by serial. Single-threaded, written by the World hooks.
     /// <summary>-ecscheck v2 (T1 funnel part 9): the cold fields of a record (defaults when never written).</summary>
     public struct MirrorExtras
     {
@@ -45,8 +44,8 @@ namespace MUOC.Ecs
     {
         public const uint NO_CONTAINER = 0xFFFF_FFFF;
 
-        private readonly Dictionary<uint, Entity> _bySerial;
-        private readonly List<Entity> _scratch;
+        private readonly Dictionary<uint, Record> _bySerial;
+        private readonly List<Record> _scratch;
 
         public WorldMirror() : this(4096)
         {
@@ -56,20 +55,19 @@ namespace MUOC.Ecs
         /// the client's preview mirror holds a few dozen).</summary>
         public WorldMirror(int capacity)
         {
-            EcsSchema.Register();
-            Store = new EntityStore();
-            _bySerial = new Dictionary<uint, Entity>(capacity);
-            _scratch = new List<Entity>(Math.Min(capacity, 256));
+            Store = Records.CreateStore();
+            _bySerial = new Dictionary<uint, Record>(capacity);
+            _scratch = new List<Record>(Math.Min(capacity, 256));
             _handles = new object[capacity];
         }
 
-        public EntityStore Store { get; }
+        public RecordStore Store { get; }
 
         public int Count => _bySerial.Count;
 
         /// <summary>E5: bumped whenever an entity is deleted (or the map cleared). A handle cached together with the epoch it
-        /// was looked up at is still the serial's entity while the epoch is unchanged, with no reliance on Friflo's 16-bit
-        /// revision (which wraps after 65,536 deletions of one id).</summary>
+        /// was looked up at is still the serial's entity while the epoch is unchanged. The equipment and entity caches also take
+        /// a change as "something was deleted".</summary>
         public uint Epoch { get; private set; }
 
         public int MobileCount { get; private set; }
@@ -82,7 +80,7 @@ namespace MUOC.Ecs
         /// </summary>
         public int ItemOffsetCount;
 
-        public Dictionary<uint, Entity>.KeyCollection Serials => _bySerial.Keys;
+        public Dictionary<uint, Record>.KeyCollection Serials => _bySerial.Keys;
 
         public static bool IsMobileSerial(uint serial) => serial > 0 && serial < 0x4000_0000;
 
@@ -92,11 +90,10 @@ namespace MUOC.Ecs
         /// </summary>
         public static bool IsWearerSerial(uint serial) => IsMobileSerial(serial & 0x7FFF_FFFF);
 
-        public bool TryGetEntity(uint serial, out Entity entity) => _bySerial.TryGetValue(serial, out entity);
+        public bool TryGetEntity(uint serial, out Record entity) => _bySerial.TryGetValue(serial, out entity);
 
-        // T9 (World.Get and its kin): the client object each record stands for, by entity id (MUOC.Ecs does not know the
-        // client's types). Not a component: Friflo's DeleteEntity leaves the vacated tail uncleared, so a reference there would
-        // keep removed objects reachable, and an extra component on every record costs archetype churn (T3a).
+        // T9 (World.Get and its kin): the client object each record stands for, by record id (MUOC.Ecs does not know the
+        // client's types). Not a component: the slots hold no references, and few reads need it.
         private object[] _handles;
 
         /// <summary>
@@ -105,12 +102,12 @@ namespace MUOC.Ecs
         /// </summary>
         public object GetHandle(uint serial)
         {
-            if (!_bySerial.TryGetValue(serial, out Entity e))
+            if (!_bySerial.TryGetValue(serial, out Record e))
             {
                 return null;
             }
 
-            int id = e.Id;
+            int id = Records.Id(e);
 
             return (uint)id < (uint)_handles.Length ? _handles[id] : null;
         }
@@ -119,21 +116,21 @@ namespace MUOC.Ecs
         /// T9 (<c>World.TryGetLiveRecord</c>): the record under <paramref name="serial"/> when it was last upserted with
         /// <paramref name="handle"/> (one lookup; the handle's kind is the record's, so no tag test is needed).
         /// </summary>
-        public bool TryGetEntityOf(uint serial, object handle, out Entity entity)
+        public bool TryGetEntityOf(uint serial, object handle, out Record entity)
         {
             if (!_bySerial.TryGetValue(serial, out entity))
             {
                 return false;
             }
 
-            int id = entity.Id;
+            int id = Records.Id(entity);
 
             return (uint)id < (uint)_handles.Length && handle != null && ReferenceEquals(_handles[id], handle);
         }
 
-        private void SetHandle(Entity e, object handle)
+        private void SetHandle(Record e, object handle)
         {
-            int id = e.Id;
+            int id = Records.Id(e);
 
             if (id >= _handles.Length)
             {
@@ -143,9 +140,9 @@ namespace MUOC.Ecs
             _handles[id] = handle;
         }
 
-        private void ClearHandle(Entity e)
+        private void ClearHandle(Record e)
         {
-            int id = e.Id;
+            int id = Records.Id(e);
 
             if ((uint)id < (uint)_handles.Length)
             {
@@ -157,26 +154,27 @@ namespace MUOC.Ecs
         /// T4: the record under the serial when it is of the asked kind. A death-rekeyed mobile and a corpse item can share
         /// a serial, and the mirror keeps one record per serial, so a lookup by serial may find the other kind's record.
         /// </summary>
-        public bool TryGetEntity(uint serial, bool mobile, out Entity entity) =>
-            _bySerial.TryGetValue(serial, out entity) && entity.Tags.Has<MobileTag>() == mobile;
+        public bool TryGetEntity(uint serial, bool mobile, out Record entity) =>
+            _bySerial.TryGetValue(serial, out entity) && Records.HasTag<MobileTag>(entity) == mobile;
 
         /// <summary>Creates or updates a mobile's entity and returns it (the caller pushes <see cref="MobileInputs"/>).</summary>
         /// <summary>T9 S8c: the last <see cref="UpsertMobile"/> created the record (its timer, queue and clock are new).</summary>
         public bool LastMobileCreated { get; private set; }
 
-        public Entity UpsertMobile(uint serial, ushort graphic, ushort hue, ushort x, ushort y, sbyte z, byte facing, byte flags, bool isPlayer, object handle = null)
+        public Record UpsertMobile(uint serial, ushort graphic, ushort hue, ushort x, ushort y, sbyte z, byte facing, byte flags, bool isPlayer, object handle = null)
         {
             LastMobileCreated = false;
 
-            if (!_bySerial.TryGetValue(serial, out Entity e) || !e.Tags.Has<MobileTag>())
+            if (!_bySerial.TryGetValue(serial, out Record e) || !Records.HasTag<MobileTag>(e))
             {
-                if (!e.IsNull)
+                if (!Records.IsNull(e))
                 {
                     Remove(serial);
                 }
 
-                e = Store.CreateEntity
+                e = Records.CreateMobile
                 (
+                    Store,
                     new Serial { Value = serial },
                     new Graphic { Value = graphic },
                     new Hue { Value = hue },
@@ -187,12 +185,12 @@ namespace MUOC.Ecs
                     new MobileRenderState { Alpha = 0xFF },
                     new EquipmentSlots(),
                     new MobileInputs(),
-                    isPlayer ? Tags.Get<MobileTag, PlayerTag, EquipmentDirty>() : Tags.Get<MobileTag, EquipmentDirty>()
+                    isPlayer
                 );
 
                 // T9 S8c: the animation timer, the walk queue and the clock are the record's from its creation (their only
-                // copy; CreateEntity takes 10 components at most)
-                e.Add(AnimationTimer.MobileDefault, new Steps(), new MobileClock());
+                // copy)
+                Records.Set(e, AnimationTimer.MobileDefault, new Steps(), new MobileClock());
                 LastMobileCreated = true;
 
                 _bySerial[serial] = e;
@@ -207,14 +205,14 @@ namespace MUOC.Ecs
                 // stayed attached) are worn on it; normally none (one index lookup)
                 if (GetEquipment(serial).Count != 0)
                 {
-                    RebuildWorn(serial, ref e.GetComponent<EquipmentSlots>().Worn);
+                    RebuildWorn(serial, ref Records.GetCold<EquipmentSlots>(e).Worn);
                 }
 
                 return e;
             }
 
             // the equipment's drawn bodies (equipconv, gargoyle remap, covered rules) depend on the body graphic
-            if (e.GetComponent<Graphic>().Value != graphic)
+            if (Records.GetCold<Graphic>(e).Value != graphic)
             {
                 MarkEquipmentDirty(e);
             }
@@ -226,15 +224,15 @@ namespace MUOC.Ecs
                 SetHandle(e, handle);
             }
 
-            if (e.Tags.Has<PlayerTag>() != isPlayer)
+            if (Records.HasTag<PlayerTag>(e) != isPlayer)
             {
                 if (isPlayer)
                 {
-                    e.AddTag<PlayerTag>();
+                    Records.AddTag<PlayerTag>(e);
                 }
                 else
                 {
-                    e.RemoveTag<PlayerTag>();
+                    Records.RemoveTag<PlayerTag>(e);
                 }
             }
 
@@ -264,13 +262,13 @@ namespace MUOC.Ecs
             ulong oldWornStamp = 0;
             ItemWrites++;
 
-            bool created = !_bySerial.TryGetValue(serial, out Entity e) || !e.Tags.Has<ItemTag>();
+            bool created = !_bySerial.TryGetValue(serial, out Record e) || !Records.HasTag<ItemTag>(e);
 
-            if (!created && e.TryGetComponent(out EquippedOn worn))
+            if (!created && Records.TryGetCold(e, out EquippedOn worn))
             {
                 oldWearer = worn.Parent;
                 oldWornLayer = worn.Layer;
-                oldWornStamp = e.GetComponent<ItemData>().Stamp;
+                oldWornStamp = Records.GetCold<ItemData>(e).Stamp;
             }
 
             // T2: the contents cache follows attachment (only when some parent's contents are cached: no cost otherwise)
@@ -280,7 +278,7 @@ namespace MUOC.Ecs
 
             if (track && !created)
             {
-                oldStamp = oldWearer != 0 ? oldWornStamp : e.GetComponent<ItemData>().Stamp;
+                oldStamp = oldWearer != 0 ? oldWornStamp : Records.GetCold<ItemData>(e).Stamp;
 
                 if (oldStamp != 0)
                 {
@@ -290,23 +288,22 @@ namespace MUOC.Ecs
 
             if (created)
             {
-                if (!e.IsNull)
+                if (!Records.IsNull(e))
                 {
                     Remove(serial);
                 }
 
                 // T1 part 9: a new record is attached only by the operation's push (attach), with the next stamp
-                e = Store.CreateEntity
+                e = Records.CreateItem
                 (
+                    Store,
                     new Serial { Value = serial },
                     new Graphic { Value = graphic },
                     new Hue { Value = hue },
                     new Position { X = x, Y = y, Z = z },
                     new Facing { Value = facing },
                     new Flags { Value = flags },
-                    new ItemData { Amount = amount, Layer = layer, Stamp = attach ? ++_childStamp : 0 },
-                    new ItemDrawRow(),
-                    Tags.Get<ItemTag>()
+                    new ItemData { Amount = amount, Layer = layer, Stamp = attach ? ++_childStamp : 0 }
                 );
 
                 _bySerial[serial] = e;
@@ -326,13 +323,13 @@ namespace MUOC.Ecs
 
             // an existing record (T1 part 9): attached (the operation's PushToBack) takes the next stamp; a new parent without
             // a push detaches (ClassicUO links an item only when its parent exists: an orphan stays out of the list);
-            // otherwise it keeps its place. After SetParent: its component re-adds move the entity, so the ref is taken here
+            // otherwise it keeps its place. After SetParent: a link it adds or removes ends every ref, so the ref is taken here
             // (the record's stamp after the write, for T2 and T3a without reading it back)
             ulong stampNow = created && attach ? _childStamp : 0;
 
             if (!created)
             {
-                ref ItemData slot = ref e.GetComponent<ItemData>();
+                ref ItemData slot = ref Records.GetCold<ItemData>(e);
                 slot.Amount = amount;
                 slot.Layer = layer;
 
@@ -388,42 +385,30 @@ namespace MUOC.Ecs
                 MarkEquipmentDirty(container);
             }
 
-            if (e.Tags.Has<MultiTag>() != isMulti)
+            if (Records.HasTag<MultiTag>(e) != isMulti)
             {
                 if (isMulti)
                 {
-                    e.AddTag<MultiTag>();
+                    Records.AddTag<MultiTag>(e);
                 }
                 else
                 {
-                    e.RemoveTag<MultiTag>();
+                    Records.RemoveTag<MultiTag>(e);
                 }
             }
 
-            // legacy-sprites-fix: the packed draw row, from the values just written (after the tag changes, which move the
-            // entity)
-            ref ItemDrawRow row = ref e.GetComponent<ItemDrawRow>();
-            row.Graphic = graphic;
-            row.Hue = hue;
-            row.X = x;
-            row.Y = y;
-            row.Z = z;
-            row.Flags = flags;
-            row.Amount = amount;
-            row.Layer = layer;
-            row.Bits = (byte)((e.Tags.Has<OnGround>() ? ItemDrawRow.ON_GROUND : 0) | (isMulti ? ItemDrawRow.MULTI : 0));
         }
 
         public bool Remove(uint serial)
         {
-            if (!_bySerial.Remove(serial, out Entity e))
+            if (!_bySerial.Remove(serial, out Record e))
             {
                 return false;
             }
 
             ItemWrites++;
 
-            if (e.Tags.Has<MobileTag>())
+            if (Records.HasTag<MobileTag>(e))
             {
                 MobileCount--;
                 _mobileEpoch++;
@@ -440,12 +425,12 @@ namespace MUOC.Ecs
             {
                 ItemCount--;
 
-                if (e.TryGetComponent(out EquippedOn worn))
+                if (Records.TryGetCold(e, out EquippedOn worn))
                 {
                     MarkEquipmentDirty(worn.Parent);
 
                     // T3a: an attached worn item leaves its wearer's layer (the next one on that layer takes it)
-                    if (e.GetComponent<ItemData>().Stamp != 0)
+                    if (Records.GetCold<ItemData>(e).Stamp != 0)
                     {
                         LeaveWorn(worn.Parent, worn.Layer, serial);
                     }
@@ -455,7 +440,7 @@ namespace MUOC.Ecs
             // T2: an attached child leaves its parent's contents; a parent's own cached contents go with its record
             if (_contents.Count != 0)
             {
-                if (e.TryGetComponent(out ItemData data) && data.Stamp != 0)
+                if (Records.TryGetCold(e, out ItemData data) && data.Stamp != 0)
                 {
                     InvalidateContents(AttachedParent(e));
                 }
@@ -466,38 +451,38 @@ namespace MUOC.Ecs
             Epoch++;
             ClearHandle(e);
 
-            if (ItemOffsetCount != 0 && e.HasComponent<ItemOffset>())
+            if (ItemOffsetCount != 0 && Records.Has<ItemOffset>(e))
             {
                 ItemOffsetCount--;
             }
 
-            e.DeleteEntity();
+            Records.Delete(e);
 
             return true;
         }
 
         public void MarkEquipmentDirty(uint mobileSerial)
         {
-            if (_bySerial.TryGetValue(mobileSerial, out Entity e))
+            if (_bySerial.TryGetValue(mobileSerial, out Record e))
             {
                 MarkEquipmentDirty(e);
             }
         }
 
-        private void MarkEquipmentDirty(Entity e)
+        private void MarkEquipmentDirty(Record e)
         {
-            if (!e.HasComponent<EquipmentSlots>())
+            if (!Records.Has<EquipmentSlots>(e))
             {
                 return;
             }
 
             // T3b: every mark moves the wearer's Look and the mirror-wide count (LayerDecision's key), also while the tag is set
-            e.GetComponent<EquipmentSlots>().Worn.Look++;
+            Records.GetCold<EquipmentSlots>(e).Worn.Look++;
             EquipChanges++;
 
-            if (!e.Tags.Has<EquipmentDirty>())
+            if (!Records.HasTag<EquipmentDirty>(e))
             {
-                e.AddTag<EquipmentDirty>();
+                Records.AddTag<EquipmentDirty>(e);
             }
         }
 
@@ -517,15 +502,15 @@ namespace MUOC.Ecs
             ItemWrites++;
             _scratch.Clear();
 
-            foreach (Entity e in _bySerial.Values)
+            foreach (Record e in _bySerial.Values)
             {
                 _scratch.Add(e);
             }
 
-            foreach (Entity e in _scratch)
+            foreach (Record e in _scratch)
             {
                 Epoch++;
-                e.DeleteEntity();
+                Records.Delete(e);
             }
 
             _scratch.Clear();
@@ -565,18 +550,18 @@ namespace MUOC.Ecs
         /// </summary>
         public bool StampChild(uint serial)
         {
-            if (!_bySerial.TryGetValue(serial, out Entity e) || !e.HasComponent<ItemData>())
+            if (!_bySerial.TryGetValue(serial, out Record e) || !Records.Has<ItemData>(e))
             {
                 return false;
             }
 
             ItemWrites++;
-            ref ItemData data = ref e.GetComponent<ItemData>();
+            ref ItemData data = ref Records.GetCold<ItemData>(e);
             ulong oldStamp = data.Stamp;
             data.Stamp = ++_childStamp;
 
             // T3a: a worn item went to the back of its wearer's list (another item on its layer may now come first)
-            if (e.TryGetComponent(out EquippedOn worn))
+            if (Records.TryGetCold(e, out EquippedOn worn))
             {
                 if (oldStamp != 0)
                 {
@@ -605,13 +590,13 @@ namespace MUOC.Ecs
         /// </summary>
         public bool DetachChild(uint serial)
         {
-            if (!_bySerial.TryGetValue(serial, out Entity e) || !e.HasComponent<ItemData>())
+            if (!_bySerial.TryGetValue(serial, out Record e) || !Records.Has<ItemData>(e))
             {
                 return false;
             }
 
             ItemWrites++;
-            ref ItemData data = ref e.GetComponent<ItemData>();
+            ref ItemData data = ref Records.GetCold<ItemData>(e);
 
             if (data.Stamp != 0 && _contents.Count != 0)
             {
@@ -622,7 +607,7 @@ namespace MUOC.Ecs
             data.Stamp = 0;
 
             // T3a: a detached worn item (the re-key's displaced mobile) leaves its wearer's layer
-            if (oldStamp != 0 && e.TryGetComponent(out EquippedOn worn))
+            if (oldStamp != 0 && Records.TryGetCold(e, out EquippedOn worn))
             {
                 LeaveWorn(worn.Parent, worn.Layer, serial);
 
@@ -636,18 +621,18 @@ namespace MUOC.Ecs
         /// <summary>The name of a record (the component is added on the first non-null name).</summary>
         public bool SetName(uint serial, string name)
         {
-            if (!_bySerial.TryGetValue(serial, out Entity e))
+            if (!_bySerial.TryGetValue(serial, out Record e))
             {
                 return false;
             }
 
-            if (e.HasComponent<EntityName>())
+            if (Records.Has<EntityName>(e))
             {
-                e.GetComponent<EntityName>().Value = name;
+                Records.GetCold<EntityName>(e).Value = name;
             }
             else if (name != null)
             {
-                e.AddComponent(new EntityName { Value = name });
+                Records.Set(e, new EntityName { Value = name });
             }
 
             return true;
@@ -655,20 +640,20 @@ namespace MUOC.Ecs
 
         public bool SetVitals(uint serial, ushort hits, ushort hitsMax)
         {
-            if (!_bySerial.TryGetValue(serial, out Entity e))
+            if (!_bySerial.TryGetValue(serial, out Record e))
             {
                 return false;
             }
 
-            if (e.HasComponent<Vitals>())
+            if (Records.Has<Vitals>(e))
             {
-                ref Vitals v = ref e.GetComponent<Vitals>();
+                ref Vitals v = ref Records.GetCold<Vitals>(e);
                 v.Hits = hits;
                 v.HitsMax = hitsMax;
             }
             else if (hits != 0 || hitsMax != 0)
             {
-                e.AddComponent(new Vitals { Hits = hits, HitsMax = hitsMax });
+                Records.Set(e, new Vitals { Hits = hits, HitsMax = hitsMax });
             }
 
             return true;
@@ -677,20 +662,20 @@ namespace MUOC.Ecs
         /// <summary>T4: a mobile's stamina pool (0xA3, 0x2D, the player's 0x11), in <see cref="Vitals"/>.</summary>
         public bool SetStamina(uint serial, ushort staminaMax, ushort stamina)
         {
-            if (!_bySerial.TryGetValue(serial, out Entity e))
+            if (!_bySerial.TryGetValue(serial, out Record e))
             {
                 return false;
             }
 
-            if (e.HasComponent<Vitals>())
+            if (Records.Has<Vitals>(e))
             {
-                ref Vitals v = ref e.GetComponent<Vitals>();
+                ref Vitals v = ref Records.GetCold<Vitals>(e);
                 v.StaminaMax = staminaMax;
                 v.Stamina = stamina;
             }
             else if (stamina != 0 || staminaMax != 0)
             {
-                e.AddComponent(new Vitals { Stamina = stamina, StaminaMax = staminaMax });
+                Records.Set(e, new Vitals { Stamina = stamina, StaminaMax = staminaMax });
             }
 
             return true;
@@ -699,20 +684,20 @@ namespace MUOC.Ecs
         /// <summary>T4: a mobile's mana pool (0xA2, 0x2D, the player's 0x11), in <see cref="Vitals"/>.</summary>
         public bool SetMana(uint serial, ushort manaMax, ushort mana)
         {
-            if (!_bySerial.TryGetValue(serial, out Entity e))
+            if (!_bySerial.TryGetValue(serial, out Record e))
             {
                 return false;
             }
 
-            if (e.HasComponent<Vitals>())
+            if (Records.Has<Vitals>(e))
             {
-                ref Vitals v = ref e.GetComponent<Vitals>();
+                ref Vitals v = ref Records.GetCold<Vitals>(e);
                 v.ManaMax = manaMax;
                 v.Mana = mana;
             }
             else if (mana != 0 || manaMax != 0)
             {
-                e.AddComponent(new Vitals { Mana = mana, ManaMax = manaMax });
+                Records.Set(e, new Vitals { Mana = mana, ManaMax = manaMax });
             }
 
             return true;
@@ -720,18 +705,18 @@ namespace MUOC.Ecs
 
         public bool SetNotoriety(uint serial, byte notoriety)
         {
-            if (!_bySerial.TryGetValue(serial, out Entity e))
+            if (!_bySerial.TryGetValue(serial, out Record e))
             {
                 return false;
             }
 
-            if (e.HasComponent<MobileNotoriety>())
+            if (Records.Has<MobileNotoriety>(e))
             {
-                e.GetComponent<MobileNotoriety>().Value = notoriety;
+                Records.GetCold<MobileNotoriety>(e).Value = notoriety;
             }
             else if (notoriety != 0)
             {
-                e.AddComponent(new MobileNotoriety { Value = notoriety });
+                Records.Set(e, new MobileNotoriety { Value = notoriety });
             }
 
             return true;
@@ -739,18 +724,18 @@ namespace MUOC.Ecs
 
         public bool SetPrice(uint serial, uint price)
         {
-            if (!_bySerial.TryGetValue(serial, out Entity e))
+            if (!_bySerial.TryGetValue(serial, out Record e))
             {
                 return false;
             }
 
-            if (e.HasComponent<ItemPrice>())
+            if (Records.Has<ItemPrice>(e))
             {
-                e.GetComponent<ItemPrice>().Value = price;
+                Records.GetCold<ItemPrice>(e).Value = price;
             }
             else if (price != 0)
             {
-                e.AddComponent(new ItemPrice { Value = price });
+                Records.Set(e, new ItemPrice { Value = price });
             }
 
             return true;
@@ -761,18 +746,18 @@ namespace MUOC.Ecs
 
         public bool SetLightId(uint serial, byte value)
         {
-            if (!_bySerial.TryGetValue(serial, out Entity e))
+            if (!_bySerial.TryGetValue(serial, out Record e))
             {
                 return false;
             }
 
-            if (e.HasComponent<ItemTraits>())
+            if (Records.Has<ItemTraits>(e))
             {
-                e.GetComponent<ItemTraits>().LightId = value;
+                Records.GetCold<ItemTraits>(e).LightId = value;
             }
             else if (value != 0)
             {
-                e.AddComponent(new ItemTraits { LightId = value });
+                Records.Set(e, new ItemTraits { LightId = value });
             }
 
             return true;
@@ -780,19 +765,19 @@ namespace MUOC.Ecs
 
         public bool SetItemBit(uint serial, ItemTraitBits bit, bool on)
         {
-            if (!_bySerial.TryGetValue(serial, out Entity e))
+            if (!_bySerial.TryGetValue(serial, out Record e))
             {
                 return false;
             }
 
-            if (e.HasComponent<ItemTraits>())
+            if (Records.Has<ItemTraits>(e))
             {
-                ref ItemTraits t = ref e.GetComponent<ItemTraits>();
+                ref ItemTraits t = ref Records.GetCold<ItemTraits>(e);
                 t.Bits = on ? t.Bits | bit : t.Bits & ~bit;
             }
             else if (on)
             {
-                e.AddComponent(new ItemTraits { Bits = bit });
+                Records.Set(e, new ItemTraits { Bits = bit });
             }
 
             return true;
@@ -800,18 +785,18 @@ namespace MUOC.Ecs
 
         public bool SetRace(uint serial, byte value)
         {
-            if (!_bySerial.TryGetValue(serial, out Entity e))
+            if (!_bySerial.TryGetValue(serial, out Record e))
             {
                 return false;
             }
 
-            if (e.HasComponent<MobileTraits>())
+            if (Records.Has<MobileTraits>(e))
             {
-                e.GetComponent<MobileTraits>().Race = value;
+                Records.GetCold<MobileTraits>(e).Race = value;
             }
             else if (value != 0)
             {
-                e.AddComponent(new MobileTraits { Race = value });
+                Records.Set(e, new MobileTraits { Race = value });
             }
 
             return true;
@@ -819,18 +804,18 @@ namespace MUOC.Ecs
 
         public bool SetSpeedMode(uint serial, byte value)
         {
-            if (!_bySerial.TryGetValue(serial, out Entity e))
+            if (!_bySerial.TryGetValue(serial, out Record e))
             {
                 return false;
             }
 
-            if (e.HasComponent<MobileTraits>())
+            if (Records.Has<MobileTraits>(e))
             {
-                e.GetComponent<MobileTraits>().SpeedMode = value;
+                Records.GetCold<MobileTraits>(e).SpeedMode = value;
             }
             else if (value != 0)
             {
-                e.AddComponent(new MobileTraits { SpeedMode = value });
+                Records.Set(e, new MobileTraits { SpeedMode = value });
             }
 
             return true;
@@ -838,19 +823,19 @@ namespace MUOC.Ecs
 
         public bool SetMobileBit(uint serial, MobileTraitBits bit, bool on)
         {
-            if (!_bySerial.TryGetValue(serial, out Entity e))
+            if (!_bySerial.TryGetValue(serial, out Record e))
             {
                 return false;
             }
 
-            if (e.HasComponent<MobileTraits>())
+            if (Records.Has<MobileTraits>(e))
             {
-                ref MobileTraits t = ref e.GetComponent<MobileTraits>();
+                ref MobileTraits t = ref Records.GetCold<MobileTraits>(e);
                 t.Bits = on ? t.Bits | bit : t.Bits & ~bit;
             }
             else if (on)
             {
-                e.AddComponent(new MobileTraits { Bits = bit });
+                Records.Set(e, new MobileTraits { Bits = bit });
             }
 
             return true;
@@ -859,18 +844,18 @@ namespace MUOC.Ecs
         /// <summary>The whole item component (a seeded record); an all-default value adds nothing.</summary>
         public bool SetItemTraits(uint serial, in ItemTraits traits)
         {
-            if (!_bySerial.TryGetValue(serial, out Entity e))
+            if (!_bySerial.TryGetValue(serial, out Record e))
             {
                 return false;
             }
 
-            if (e.HasComponent<ItemTraits>())
+            if (Records.Has<ItemTraits>(e))
             {
-                e.GetComponent<ItemTraits>() = traits;
+                Records.GetCold<ItemTraits>(e) = traits;
             }
             else if (traits.LightId != 0 || traits.Bits != 0)
             {
-                e.AddComponent(traits);
+                Records.Set(e, traits);
             }
 
             return true;
@@ -879,18 +864,18 @@ namespace MUOC.Ecs
         /// <summary>The whole mobile component (the re-key's carry, a seeded record); an all-default value adds nothing.</summary>
         public bool SetMobileTraits(uint serial, in MobileTraits traits)
         {
-            if (!_bySerial.TryGetValue(serial, out Entity e))
+            if (!_bySerial.TryGetValue(serial, out Record e))
             {
                 return false;
             }
 
-            if (e.HasComponent<MobileTraits>())
+            if (Records.Has<MobileTraits>(e))
             {
-                e.GetComponent<MobileTraits>() = traits;
+                Records.GetCold<MobileTraits>(e) = traits;
             }
             else if (traits.Race != 0 || traits.SpeedMode != 0 || traits.Bits != 0)
             {
-                e.AddComponent(traits);
+                Records.Set(e, traits);
             }
 
             return true;
@@ -901,17 +886,17 @@ namespace MUOC.Ecs
         {
             x = default;
 
-            if (!_bySerial.TryGetValue(serial, out Entity e))
+            if (!_bySerial.TryGetValue(serial, out Record e))
             {
                 return false;
             }
 
-            if (e.TryGetComponent(out EntityName name))
+            if (Records.TryGetCold(e, out EntityName name))
             {
                 x.Name = name.Value;
             }
 
-            if (e.TryGetComponent(out Vitals vitals))
+            if (Records.TryGetCold(e, out Vitals vitals))
             {
                 x.Hits = vitals.Hits;
                 x.HitsMax = vitals.HitsMax;
@@ -921,20 +906,20 @@ namespace MUOC.Ecs
                 x.ManaMax = vitals.ManaMax;
             }
 
-            if (e.TryGetComponent(out MobileNotoriety notoriety))
+            if (Records.TryGetCold(e, out MobileNotoriety notoriety))
             {
                 x.Notoriety = notoriety.Value;
             }
 
-            if (e.TryGetComponent(out ItemPrice price))
+            if (Records.TryGetCold(e, out ItemPrice price))
             {
                 x.Price = price.Value;
             }
 
-            e.TryGetComponent(out x.ItemTraits);
-            e.TryGetComponent(out x.MobileTraits);
+            Records.TryGetCold(e, out x.ItemTraits);
+            Records.TryGetCold(e, out x.MobileTraits);
 
-            if (e.TryGetComponent(out ItemData slot))
+            if (Records.TryGetCold(e, out ItemData slot))
             {
                 x.ItemLayer = slot.Layer;
                 x.ChildStamp = slot.Stamp;
@@ -962,37 +947,37 @@ namespace MUOC.Ecs
         {
             r = default;
 
-            if (!_bySerial.TryGetValue(serial, out Entity e))
+            if (!_bySerial.TryGetValue(serial, out Record e))
             {
                 return false;
             }
 
-            r.Serial = e.GetComponent<Serial>().Value;
-            r.IsMobile = e.Tags.Has<MobileTag>();
-            r.IsPlayer = e.Tags.Has<PlayerTag>();
-            r.OnGround = e.Tags.Has<OnGround>();
-            r.IsMulti = e.Tags.Has<MultiTag>();
-            r.Graphic = e.GetComponent<Graphic>().Value;
-            r.Hue = e.GetComponent<Hue>().Value;
-            ref Position p = ref e.GetComponent<Position>();
+            r.Serial = Records.GetCold<Serial>(e).Value;
+            r.IsMobile = Records.HasTag<MobileTag>(e);
+            r.IsPlayer = Records.HasTag<PlayerTag>(e);
+            r.OnGround = Records.HasTag<OnGround>(e);
+            r.IsMulti = Records.HasTag<MultiTag>(e);
+            r.Graphic = Records.GetCold<Graphic>(e).Value;
+            r.Hue = Records.GetCold<Hue>(e).Value;
+            ref Position p = ref Records.GetCold<Position>(e);
             r.X = p.X;
             r.Y = p.Y;
             r.Z = p.Z;
-            r.Facing = e.GetComponent<Facing>().Value;
-            r.Flags = e.GetComponent<Flags>().Value;
+            r.Facing = Records.GetCold<Facing>(e).Value;
+            r.Flags = Records.GetCold<Flags>(e).Value;
 
             if (!r.IsMobile)
             {
-                r.Amount = e.GetComponent<ItemData>().Amount;
+                r.Amount = Records.GetCold<ItemData>(e).Amount;
             }
 
-            if (e.TryGetComponent(out EquippedOn eq))
+            if (Records.TryGetCold(e, out EquippedOn eq))
             {
                 r.ParentKind = ParentKind.Equipped;
                 r.Parent = eq.Parent;
                 r.Layer = eq.Layer;
             }
-            else if (e.TryGetComponent(out ContainedIn ci))
+            else if (Records.TryGetCold(e, out ContainedIn ci))
             {
                 r.ParentKind = ParentKind.Contained;
                 r.Parent = ci.Parent;
@@ -1019,18 +1004,18 @@ namespace MUOC.Ecs
         {
             attached = false;
 
-            if (!_bySerial.TryGetValue(serial, out Entity e))
+            if (!_bySerial.TryGetValue(serial, out Record e))
             {
                 return NO_CONTAINER;
             }
 
             uint parent;
 
-            if (e.TryGetComponent(out EquippedOn eq))
+            if (Records.TryGetCold(e, out EquippedOn eq))
             {
                 parent = eq.Parent;
             }
-            else if (e.TryGetComponent(out ContainedIn ci))
+            else if (Records.TryGetCold(e, out ContainedIn ci))
             {
                 parent = ci.Parent;
             }
@@ -1039,7 +1024,7 @@ namespace MUOC.Ecs
                 return NO_CONTAINER;
             }
 
-            attached = e.TryGetComponent(out ItemData data) && data.Stamp != 0;
+            attached = Records.TryGetCold(e, out ItemData data) && data.Stamp != 0;
 
             return parent;
         }
@@ -1047,18 +1032,18 @@ namespace MUOC.Ecs
         /// <summary>T2: a spellbook's spell set from 0xBF.1B (bit i = spell i + 1); false when the serial has no record.</summary>
         public bool SetSpellbook(uint serial, ulong spells)
         {
-            if (!_bySerial.TryGetValue(serial, out Entity e))
+            if (!_bySerial.TryGetValue(serial, out Record e))
             {
                 return false;
             }
 
-            if (e.HasComponent<SpellbookContent>())
+            if (Records.Has<SpellbookContent>(e))
             {
-                e.GetComponent<SpellbookContent>().Spells = spells;
+                Records.GetCold<SpellbookContent>(e).Spells = spells;
             }
             else if (spells != 0)
             {
-                e.AddComponent(new SpellbookContent { Spells = spells });
+                Records.Set(e, new SpellbookContent { Spells = spells });
             }
 
             return true;
@@ -1066,11 +1051,11 @@ namespace MUOC.Ecs
 
         /// <summary>T2: a spellbook's spell set (0 when none, or no record).</summary>
         public ulong Spellbook(uint serial) =>
-            _bySerial.TryGetValue(serial, out Entity e) && e.TryGetComponent(out SpellbookContent c) ? c.Spells : 0;
+            _bySerial.TryGetValue(serial, out Record e) && Records.TryGetCold(e, out SpellbookContent c) ? c.Spells : 0;
 
         // ---- T2: container contents. A parent's contents are its attached children (worn or contained, child-order stamp
         // != 0) in stamp order: ClassicUO's child list (arrival order, a re-push to the back; orphans and the spellbook's
-        // detached entries are not in it). Friflo's index order is not stable across removes, so each parent's order is a
+        // detached entries are not in it). The parent index's order is not stable across removes, so each parent's order is a
         // cached sorted array, built on the first read after a change and invalidated by every change of attachment
         // (UpsertItem's attach, detach and move, StampChild, DetachChild, Remove, Clear). Nothing is tracked until the
         // first read (no cached parent: the writes skip the invalidation).
@@ -1164,12 +1149,12 @@ namespace MUOC.Ecs
             ContentsBuilds++;
             int n = 0;
 
-            foreach (Entity e in GetContents(parent))
+            foreach (Record e in GetContents(parent))
             {
                 AddAttached(e, ref n);
             }
 
-            foreach (Entity e in GetEquipment(parent))
+            foreach (Record e in GetEquipment(parent))
             {
                 AddAttached(e, ref n);
             }
@@ -1192,9 +1177,9 @@ namespace MUOC.Ecs
             slot.Valid = true;
         }
 
-        private void AddAttached(Entity e, ref int n)
+        private void AddAttached(Record e, ref int n)
         {
-            ulong stamp = e.GetComponent<ItemData>().Stamp;
+            ulong stamp = Records.GetCold<ItemData>(e).Stamp;
 
             if (stamp == 0)
             {
@@ -1206,7 +1191,7 @@ namespace MUOC.Ecs
                 Array.Resize(ref _contentsScratch, n * 2);
             }
 
-            _contentsScratch[n++] = (stamp, e.GetComponent<Serial>().Value);
+            _contentsScratch[n++] = (stamp, Records.GetCold<Serial>(e).Value);
         }
 
         private void InvalidateContents(uint parent)
@@ -1252,12 +1237,12 @@ namespace MUOC.Ecs
         /// </summary>
         public uint Worn(uint mobile, byte layer) =>
             _batchLoaded && mobile == _batchWearer ? _batchWorn.Get(layer) :
-            _bySerial.TryGetValue(mobile, out Entity e) && e.TryGetComponent(out EquipmentSlots eq) ? eq.Worn.Get(layer) : 0;
+            _bySerial.TryGetValue(mobile, out Record e) && Records.TryGetCold(e, out EquipmentSlots eq) ? eq.Worn.Get(layer) : 0;
 
         /// <summary>
         /// Memory of WornLayers (layout-based accounting, as <see cref="ContentsCacheBytes"/>): the struct in each mobile record's
-        /// EquipmentSlots (the serials, the per-layer counts and the 64-bit version: 160 B; Friflo stores a component in a per-archetype struct
-        /// array, so the cost is the struct size per mobile record, plus the columns' spare capacity, not counted here).
+        /// EquipmentSlots (the serials, the per-layer counts and the 64-bit version: 160 B). The arrays' spare
+        /// capacity is not counted here.
         /// </summary>
         public long WornLayersBytes => (long)MobileCount * Unsafe.SizeOf<WornLayers>();
 
@@ -1265,7 +1250,7 @@ namespace MUOC.Ecs
         public int WornCount(uint mobile, byte layer) =>
             !WornLayers.Tracked(layer) ? 0 :
             _batchLoaded && mobile == _batchWearer ? _batchWorn.Counts[layer - 1] :
-            _bySerial.TryGetValue(mobile, out Entity e) && e.TryGetComponent(out EquipmentSlots eq) ? eq.Worn.Counts[layer - 1] : 0;
+            _bySerial.TryGetValue(mobile, out Record e) && Records.TryGetCold(e, out EquipmentSlots eq) ? eq.Worn.Counts[layer - 1] : 0;
 
         // the item's attachment to a wearer before and after a write (a wearer's parent, layer and stamp; 0 when none)
         private void UpdateWorn(uint serial, uint oldParent, byte oldLayer, ulong oldStamp, uint newParent, byte newLayer, ulong newStamp)
@@ -1289,7 +1274,7 @@ namespace MUOC.Ecs
         // the wearer's record with WornLayers: a one-entry cache (an operation touches one wearer many times: 0x78's clear and
         // wears), valid while the serial is the same and no record was removed (the epoch); a new record for a serial only
         // follows a removal of the old one
-        private Entity _wornParent;
+        private Record _wornParent;
         private uint _wornParentSerial, _wornParentEpoch;
 
         // bumped when a mobile record is deleted (Remove, Clear): the wearer cache's validity (an item's removal, which bumps
@@ -1302,7 +1287,7 @@ namespace MUOC.Ecs
         // resent: no write, no bump). Loaded lazily at the first leave or enter on the wearer.
         private uint _batchWearer;
         private bool _batchLoaded;
-        private Entity _batchEntity;
+        private Record _batchEntity;
         private WornLayers _batchWorn, _batchStart;
 
         /// <summary>Tests and the 5 s summary: batches that wrote their wearer's WornLayers back (a change) and that did not.</summary>
@@ -1348,7 +1333,7 @@ namespace MUOC.Ecs
             }
 
             WornBatchWrites++;
-            ref WornLayers w = ref _batchEntity.GetComponent<EquipmentSlots>().Worn;
+            ref WornLayers w = ref Records.GetCold<EquipmentSlots>(_batchEntity).Worn;
             w.Serials = _batchWorn.Serials;
             w.Counts = _batchWorn.Counts;
             Bump(ref w);
@@ -1371,13 +1356,13 @@ namespace MUOC.Ecs
                     return ref _batchWorn;
                 }
 
-                if (!TryGetWearer(parent, out Entity b))
+                if (!TryGetWearer(parent, out Record b))
                 {
                     return ref Unsafe.NullRef<WornLayers>();
                 }
 
                 _batchEntity = b;
-                _batchWorn = b.GetComponent<EquipmentSlots>().Worn;
+                _batchWorn = Records.GetCold<EquipmentSlots>(b).Worn;
                 _batchStart = _batchWorn;
                 _batchLoaded = true;
 
@@ -1386,16 +1371,16 @@ namespace MUOC.Ecs
 
             batched = false;
 
-            if (!TryGetWearer(parent, out Entity p))
+            if (!TryGetWearer(parent, out Record p))
             {
                 return ref Unsafe.NullRef<WornLayers>();
             }
 
-            return ref p.GetComponent<EquipmentSlots>().Worn;
+            return ref Records.GetCold<EquipmentSlots>(p).Worn;
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private bool TryGetWearer(uint parent, out Entity p)
+        private bool TryGetWearer(uint parent, out Record p)
         {
             if (_wornParentSerial == parent && _wornParentEpoch == _mobileEpoch && parent != 0)
             {
@@ -1404,7 +1389,7 @@ namespace MUOC.Ecs
                 return true;
             }
 
-            if (!_bySerial.TryGetValue(parent, out p) || !p.HasComponent<EquipmentSlots>())
+            if (!_bySerial.TryGetValue(parent, out p) || !Records.Has<EquipmentSlots>(p))
             {
                 return false;
             }
@@ -1532,15 +1517,15 @@ namespace MUOC.Ecs
             uint best = 0;
             ulong bestStamp = ulong.MaxValue;
 
-            foreach (Entity c in GetEquipment(parent))
+            foreach (Record c in GetEquipment(parent))
             {
-                if (c.GetComponent<EquippedOn>().Layer != layer)
+                if (Records.GetCold<EquippedOn>(c).Layer != layer)
                 {
                     continue;
                 }
 
-                ulong stamp = c.GetComponent<ItemData>().Stamp;
-                uint s = c.GetComponent<Serial>().Value;
+                ulong stamp = Records.GetCold<ItemData>(c).Stamp;
+                uint s = Records.GetCold<Serial>(c).Value;
 
                 if (stamp == 0 || s == exclude)
                 {
@@ -1568,10 +1553,10 @@ namespace MUOC.Ecs
             Span<ulong> stamps = stackalloc ulong[WornLayers.COUNT];
             stamps.Clear();
 
-            foreach (Entity c in GetEquipment(parent))
+            foreach (Record c in GetEquipment(parent))
             {
-                byte layer = c.GetComponent<EquippedOn>().Layer;
-                ulong stamp = c.GetComponent<ItemData>().Stamp;
+                byte layer = Records.GetCold<EquippedOn>(c).Layer;
+                ulong stamp = Records.GetCold<ItemData>(c).Stamp;
 
                 if (stamp == 0 || !WornLayers.Tracked(layer))
                 {
@@ -1585,7 +1570,7 @@ namespace MUOC.Ecs
 
                 if (w.Serials[layer - 1] == 0 || stamp < stamps[layer - 1])
                 {
-                    w.Serials[layer - 1] = c.GetComponent<Serial>().Value;
+                    w.Serials[layer - 1] = Records.GetCold<Serial>(c).Value;
                     stamps[layer - 1] = stamp;
                 }
             }
@@ -1594,22 +1579,22 @@ namespace MUOC.Ecs
         }
 
         private ulong StampOf(uint serial) =>
-            _bySerial.TryGetValue(serial, out Entity e) && e.TryGetComponent(out ItemData d) ? d.Stamp : ulong.MaxValue;
+            _bySerial.TryGetValue(serial, out Record e) && Records.TryGetCold(e, out ItemData d) ? d.Stamp : ulong.MaxValue;
 
-        private static uint AttachedParent(Entity e)
+        private static uint AttachedParent(Record e)
         {
-            if (e.TryGetComponent(out EquippedOn eq))
+            if (Records.TryGetCold(e, out EquippedOn eq))
             {
                 return eq.Parent;
             }
 
-            return e.TryGetComponent(out ContainedIn ci) ? ci.Parent : NO_CONTAINER;
+            return Records.TryGetCold(e, out ContainedIn ci) ? ci.Parent : NO_CONTAINER;
         }
 
         // Children of a mobile (equipment) or of a container item, by parent serial.
-        public Entities GetEquipment(uint parent) => Store.ComponentIndex<EquippedOn, uint>()[parent];
+        public RecordSet GetEquipment(uint parent) => Records.WornBy(Store, parent);
 
-        public Entities GetContents(uint parent) => Store.ComponentIndex<ContainedIn, uint>()[parent];
+        public RecordSet GetContents(uint parent) => Records.ContainedBy(Store, parent);
 
         /// <summary>
         /// T9 child-list slice B3: whether any record names the serial as its parent (attached or not): two index probes,
@@ -1617,66 +1602,66 @@ namespace MUOC.Ecs
         /// </summary>
         public bool IsNamedAsParent(uint parent) => GetContents(parent).Count != 0 || GetEquipment(parent).Count != 0;
 
-        private static void WriteCommon(Entity e, ushort graphic, ushort hue, ushort x, ushort y, sbyte z, byte facing, byte flags)
+        private static void WriteCommon(Record e, ushort graphic, ushort hue, ushort x, ushort y, sbyte z, byte facing, byte flags)
         {
-            e.GetComponent<Graphic>().Value = graphic;
-            e.GetComponent<Hue>().Value = hue;
-            ref Position p = ref e.GetComponent<Position>();
+            Records.GetCold<Graphic>(e).Value = graphic;
+            Records.GetCold<Hue>(e).Value = hue;
+            ref Position p = ref Records.GetCold<Position>(e);
             p.X = x;
             p.Y = y;
             p.Z = z;
-            e.GetComponent<Facing>().Value = facing;
-            e.GetComponent<Flags>().Value = flags;
+            Records.GetCold<Facing>(e).Value = facing;
+            Records.GetCold<Flags>(e).Value = flags;
         }
 
         // ClassicUO: 0xFFFFFFFF (or 0) = in the world; a mobile serial, or the 0x80000000 | serial of a dying mobile, = worn;
         // anything else = inside that item. True when the parent changed (a layer change on the same wearer is not one).
-        private static bool SetParent(Entity e, uint container, byte layer)
+        private static bool SetParent(Record e, uint container, byte layer)
         {
             if (container == NO_CONTAINER || container == 0)
             {
                 bool had = false;
 
-                if (e.HasComponent<EquippedOn>())
+                if (Records.Has<EquippedOn>(e))
                 {
-                    e.RemoveComponent<EquippedOn>();
+                    Records.Remove<EquippedOn>(e);
                     had = true;
                 }
 
-                if (e.HasComponent<ContainedIn>())
+                if (Records.Has<ContainedIn>(e))
                 {
-                    e.RemoveComponent<ContainedIn>();
+                    Records.Remove<ContainedIn>(e);
                     had = true;
                 }
 
-                if (!e.Tags.Has<OnGround>())
+                if (!Records.HasTag<OnGround>(e))
                 {
-                    e.AddTag<OnGround>();
+                    Records.AddTag<OnGround>(e);
                 }
 
                 return had;
             }
 
-            if (e.Tags.Has<OnGround>())
+            if (Records.HasTag<OnGround>(e))
             {
-                e.RemoveTag<OnGround>();
+                Records.RemoveTag<OnGround>(e);
             }
 
             if (IsWearerSerial(container))
             {
                 bool moved = false;
 
-                if (e.HasComponent<ContainedIn>())
+                if (Records.Has<ContainedIn>(e))
                 {
-                    e.RemoveComponent<ContainedIn>();
+                    Records.Remove<ContainedIn>(e);
                     moved = true;
                 }
 
-                // indexed components must be re-added (not written by ref) so the index follows the new parent
-                if (!e.TryGetComponent(out EquippedOn eq) || eq.Parent != container || eq.Layer != layer)
+                // the link must be set (not written by ref) so the parent index follows the new parent
+                if (!Records.TryGetCold(e, out EquippedOn eq) || eq.Parent != container || eq.Layer != layer)
                 {
                     moved |= eq.Parent != container;
-                    e.AddComponent(new EquippedOn { Parent = container, Layer = layer });
+                    Records.Set(e, new EquippedOn { Parent = container, Layer = layer });
                 }
 
                 return moved;
@@ -1685,15 +1670,15 @@ namespace MUOC.Ecs
             {
                 bool moved = false;
 
-                if (e.HasComponent<EquippedOn>())
+                if (Records.Has<EquippedOn>(e))
                 {
-                    e.RemoveComponent<EquippedOn>();
+                    Records.Remove<EquippedOn>(e);
                     moved = true;
                 }
 
-                if (!e.TryGetComponent(out ContainedIn ci) || ci.Parent != container)
+                if (!Records.TryGetCold(e, out ContainedIn ci) || ci.Parent != container)
                 {
-                    e.AddComponent(new ContainedIn { Parent = container });
+                    Records.Set(e, new ContainedIn { Parent = container });
                     moved = true;
                 }
 

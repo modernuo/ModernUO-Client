@@ -107,7 +107,7 @@ public sealed partial class RenderMetadataFallbackTests
             mobile.RealScreenPosition = Point.Zero; mobile.FrameInfo = new Rectangle(0, 100, 200, 200);
             Assert.True(world.Ecs.Mirror.TryGetEntity(mobile.Serial, out var entity));
             world.Ecs.Animation.Update(world, mobile, entity);
-            var state = entity.GetComponent<AnimationState>(); var equipment = entity.GetComponent<EquipmentSlots>();
+            var state = Records.GetCold<AnimationState>(entity); var equipment = Records.GetCold<EquipmentSlots>(entity);
             Assert.Equal(4, state.Group); Assert.Equal(1, equipment.Count);
             Assert.Equal(!authored || enabled ? 37 : 255, equipment.Slots[0].Group);
             PickFrames(seam, true, 496, 37);

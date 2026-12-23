@@ -7,7 +7,6 @@ using MUOC.UnitTests.Ecs;
 using FluentAssertions;
 using Uo.Render;
 using Xunit;
-using EcsEntity = Friflo.Engine.ECS.Entity;
 
 namespace MUOC.UnitTests.Game.Scenes
 {
@@ -38,7 +37,7 @@ namespace MUOC.UnitTests.Game.Scenes
         {
             (AnimationsLoader anims, GpuSpriteTables tables) = DynamicSpriteTests.AnimFixture(5);
             var mirror = new WorldMirror();
-            EcsEntity e = DynamicSpriteTests.MobileCase(mirror, name);
+            Record e = DynamicSpriteTests.MobileCase(mirror, name);
             var extract = new MobileSpriteExtract(anims);
 
             try
@@ -128,14 +127,14 @@ namespace MUOC.UnitTests.Game.Scenes
         {
             (AnimationsLoader anims, GpuSpriteTables tables) = DynamicSpriteTests.AnimFixture(5);
             var mirror = new WorldMirror();
-            EcsEntity e = DynamicSpriteTests.MobileCase(mirror, "equipped");
+            Record e = DynamicSpriteTests.MobileCase(mirror, "equipped");
             var extract = new MobileSpriteExtract(anims);
             var cache = new MobileFrameCache { SelectValid = true };
 
             int Emit(bool on)
             {
                 DepthModel.OverrideForTests = on;
-                EcsRow data = EcsRead.Row(e);
+                EcsRow data = Records.Row(e);
                 extract.Begin(in tables, 37, -12);
                 extract.Emit(e, data, in data.Get<AnimationState>(), in data.Get<MobileRenderState>(), 600, 400, 812.25f, cache);
 

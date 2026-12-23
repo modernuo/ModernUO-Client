@@ -9,7 +9,6 @@ using MUOC.Renderer;
 using Uo.Pack;
 using Uo.Render;
 using Xunit;
-using EcsEntity = Friflo.Engine.ECS.Entity;
 
 namespace MUOC.UnitTests.Ecs
 {
@@ -60,7 +59,7 @@ namespace MUOC.UnitTests.Ecs
             {
                 (AnimationsLoader anims, GpuSpriteTables tables) = DynamicSpriteTests.AnimFixture(seed);
                 var extract = new MobileSpriteExtract(anims);
-                EcsEntity e = DynamicSpriteTests.MobileCase(new WorldMirror(), name);
+                Record e = DynamicSpriteTests.MobileCase(new WorldMirror(), name);
 
                 // the drawn records: (rows, depth) of every non-shadow record
                 extract.Begin(in tables, 0, 0);

@@ -30,7 +30,7 @@ public class RenderShadowFactsTests
     {
         var (anims, tables) = DynamicSpriteTests.AnimFixture(5);
         var entity = DynamicSpriteTests.MobileCase(new WorldMirror(), name);
-        var before = entity.GetComponent<AnimationState>();
+        var before = Records.GetCold<AnimationState>(entity);
         var extract = new MobileSpriteExtract(anims);
         extract.Begin(in tables, 0, 0);
         extract.PoseResolverForTests = new RenderFactResolver(RenderMetadata.Empty, true);
@@ -41,7 +41,7 @@ public class RenderShadowFactsTests
         var actual = extract.Selected.ToArray();
         Assert.Equal(baseline.Where(s => !Shadow(s)), actual.Where(s => !Shadow(s)));
         Assert.Equal(baseline.Count(s => Shadow(s) && (s.Body != 400 || !enabled)), actual.Count(Shadow));
-        Assert.Equal(before, entity.GetComponent<AnimationState>());
+        Assert.Equal(before, Records.GetCold<AnimationState>(entity));
     }
 
     [Theory]

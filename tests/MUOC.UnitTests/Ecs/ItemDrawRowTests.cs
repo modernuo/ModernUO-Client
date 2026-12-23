@@ -9,7 +9,7 @@ namespace MUOC.UnitTests.Ecs
 {
     // legacy-sprites-fix: Gather's record read from the packed ItemDrawRow gives the input the separate components give (the
     // reference read below, the path the row replaced), for every kind of item and after every kind of record write; the row
-    // follows the record through updates and the multi flag. This is the check that WorldMirror writes the row consistently.
+    // follows the record through updates and the multi flag. The row is a view of the record, so this checks its offsets.
     public class ItemDrawRowTests
     {
         private const uint ITEM0 = 0x4000_0000;
@@ -31,8 +31,8 @@ namespace MUOC.UnitTests.Ecs
         // the component-by-component read the row replaced (test reference)
         private static void ReadFromComponents(Item item, StaticTiles[] staticData, ref ItemSpriteInput i, out ushort y)
         {
-            Assert.True(item.TryScalarEntity(out Friflo.Engine.ECS.Entity e));
-            MUOC.Ecs.EcsRow data = MUOC.Ecs.EcsRead.Row(e);
+            Assert.True(item.TryScalarEntity(out Record e));
+            EcsRow data = Records.Row(e);
             i.Serial = item.Serial;
             i.Graphic = data.Get<MUOC.Ecs.Graphic>().Value;
             i.Hue = data.Get<MUOC.Ecs.Hue>().Value;
@@ -42,8 +42,8 @@ namespace MUOC.UnitTests.Ecs
             var flags = (Flags)data.Get<MUOC.Ecs.Flags>().Value;
             i.Hidden = (flags & Flags.Hidden) != 0;
             i.Movable = (flags & Flags.Movable) != 0;
-            i.OnGround = data.Tags.Has<MUOC.Ecs.OnGround>();
-            i.Multi = data.Tags.Has<MUOC.Ecs.MultiTag>();
+            i.OnGround = data.HasTag<MUOC.Ecs.OnGround>();
+            i.Multi = data.HasTag<MUOC.Ecs.MultiTag>();
             i.MultiGraphic = item.MultiGraphic;
             ref StaticTiles tile = ref staticData[i.Multi ? i.MultiGraphic : i.Graphic];
             i.TileLight = tile.IsLight;

@@ -3,8 +3,6 @@ using MUOC.Ecs;
 using MUOC.Game.GameObjects;
 using MUOC.Game.Managers;
 using MUOC.Utility.Logging;
-using Friflo.Engine.ECS;
-using EcsEntity = Friflo.Engine.ECS.Entity;
 using Position = MUOC.Ecs.Position;
 
 namespace MUOC.Game
@@ -44,12 +42,12 @@ namespace MUOC.Game
         [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
         public static Microsoft.Xna.Framework.Vector3 OffsetOf(GameEffect e)
         {
-            if (e.EcsEntity.IsNull)
+            if (Records.IsNull(e.EcsEntity))
             {
                 return default;
             }
 
-            ref readonly EffectState s = ref EcsRead.Get<EffectState>(e.EcsEntity);
+            ref readonly EffectState s = ref Records.Get<EffectState>(e.EcsEntity);
 
             return new Microsoft.Xna.Framework.Vector3(s.OffsetX, s.OffsetY, s.OffsetZ);
         }
@@ -57,10 +55,10 @@ namespace MUOC.Game
         /// <summary>T9 S9: the effect's graphic and hue from its state (0 before it registers and once destroyed, as the
         /// destroyed object's were).</summary>
         [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-        public static ushort GraphicOf(GameEffect e) => e.EcsEntity.IsNull ? (ushort)0 : EcsRead.Get<EffectState>(e.EcsEntity).Graphic;
+        public static ushort GraphicOf(GameEffect e) => Records.IsNull(e.EcsEntity) ? (ushort)0 : Records.Get<EffectState>(e.EcsEntity).Graphic;
 
         [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-        public static ushort HueOf(GameEffect e) => e.EcsEntity.IsNull ? (ushort)0 : EcsRead.Get<EffectState>(e.EcsEntity).Hue;
+        public static ushort HueOf(GameEffect e) => Records.IsNull(e.EcsEntity) ? (ushort)0 : Records.Get<EffectState>(e.EcsEntity).Hue;
 
         public static byte KindOf(GameEffect e) => e switch
         {
@@ -87,7 +85,7 @@ namespace MUOC.Game
 
             BindEndpoints(e, ref s);
             e.Publish(ref s);
-            e.EcsEntity = e.World.Ecs.Mirror.Store.CreateEntity(s);
+            e.EcsEntity = Records.Create(e.World.Ecs.Mirror.Store, s);
 
             // the state references the endpoints from now on
             e.Source = null;
@@ -96,9 +94,9 @@ namespace MUOC.Game
 
         public static void Unregister(GameEffect e)
         {
-            if (!e.EcsEntity.IsNull)
+            if (!Records.IsNull(e.EcsEntity))
             {
-                e.EcsEntity.DeleteEntity();
+                Records.Delete(e.EcsEntity);
                 e.EcsEntity = default;
             }
         }
@@ -107,7 +105,7 @@ namespace MUOC.Game
         /// tests). Destroys the effect when its duration ran out.</summary>
         public static void Animate(GameEffect e)
         {
-            ref EffectState s = ref EcsRead.Get<EffectState>(e.EcsEntity);
+            ref EffectState s = ref Records.Get<EffectState>(e.EcsEntity);
             long now = Time.Ticks;
             bool destroyed = false;
 
@@ -168,7 +166,7 @@ namespace MUOC.Game
                 return;
             }
 
-            ref EffectState s = ref EcsRead.Get<EffectState>(e.EcsEntity);
+            ref EffectState s = ref Records.Get<EffectState>(e.EcsEntity);
 
             if (e is DragEffect)
             {
@@ -202,7 +200,7 @@ namespace MUOC.Game
         /// <summary>LightningEffect's frame step on the state. False when the effect was destroyed.</summary>
         public static bool AnimateLightning(GameEffect e)
         {
-            ref EffectState s = ref EcsRead.Get<EffectState>(e.EcsEntity);
+            ref EffectState s = ref Records.Get<EffectState>(e.EcsEntity);
             long now = Time.Ticks;
             bool destroyed = s.AnimIndex >= 10 || (s.Duration < now && s.Duration >= 0);
 
@@ -242,9 +240,9 @@ namespace MUOC.Game
         {
             s.Ends = 0;
 
-            if (e.Source is GameObjects.Entity src && src.TryScalarEntity(out EcsEntity se))
+            if (e.Source is GameObjects.Entity src && src.TryScalarEntity(out Record se))
             {
-                ref readonly Position p = ref EcsRead.Get<Position>(se);
+                ref readonly Position p = ref Records.Get<Position>(se);
                 s.Ends |= (byte)(EffectState.END_SOURCE | (src is Mobile ? EffectState.END_SOURCE_MOBILE : 0));
                 s.SourceEntity = se;
                 s.SourceSerial = src.Serial;
@@ -259,9 +257,9 @@ namespace MUOC.Game
                 EndpointsUnbound++;
             }
 
-            if (e.Target is GameObjects.Entity trg && trg.TryScalarEntity(out EcsEntity te))
+            if (e.Target is GameObjects.Entity trg && trg.TryScalarEntity(out Record te))
             {
-                ref readonly Position p = ref EcsRead.Get<Position>(te);
+                ref readonly Position p = ref Records.Get<Position>(te);
                 s.Ends |= (byte)(EffectState.END_TARGET | (trg is Mobile ? EffectState.END_TARGET_MOBILE : 0));
                 s.TargetEntity = te;
                 s.TargetSerial = trg.Serial;
@@ -282,25 +280,18 @@ namespace MUOC.Game
             }
         }
 
-        private static bool Same(EcsEntity a, EcsEntity b) => a.Id == b.Id && a.Revision == b.Revision;
+        private static bool Same(Record a, Record b) => Records.Same(a, b);
 
         // false when the endpoint is not an object or is gone; a removal the hooks did not see (Mirror.Clear, a record
         // replaced by one of the other kind) marks it gone here, keeping the last resolved position and letting go of the
         // record.
-        // Codex audit (ecs-effects-own) P3: Friflo's handle revision is 16 bits, so after an unseen removal the id reused
-        // 65,536 times makes the stale handle valid for whatever record sits there now. The record must also carry the
-        // endpoint's serial and kind (one component read on the row already fetched). What is left: a record of the same
-        // serial and kind on exactly that id and revision, i.e. 65,536 deletes of one id between two updates of the effect
-        // (sources and moving targets are read every update), with the serial reused by the same kind meanwhile. Not
-        // reachable from a server that is not hostile; a per-record generation token would close it but widens every mirror
-        // record (Serial, streamed by the per-frame sweep, clock and extract) for this alone.
-        // Codex re-review P3 (accepted, same bound): OnRecordRemoving/OnRecordRekeyed match by handle only, so a wrapped
-        // handle that is removed or rekeyed before the next read of the effect moves the endpoint to the other record
-        // without this serial/kind check.
-        private static bool Live(ref EffectState s, byte end, byte gone, EcsEntity entity) => Live(ref s, end, gone, entity, out _);
+        // The record must also carry the endpoint's serial and kind (one component read on the row already fetched). The store
+        // never makes a stale handle valid again (its generations do not repeat), so this is a second line of defence.
+        // OnRecordRemoving/OnRecordRekeyed match by handle only.
+        private static bool Live(ref EffectState s, byte end, byte gone, Record entity) => Live(ref s, end, gone, entity, out _);
 
-        // the motion step reads the position from the row the test fetched (one node lookup per endpoint)
-        private static bool Live(ref EffectState s, byte end, byte gone, EcsEntity entity, out EcsRow row)
+        // the motion step reads the position from the row the test fetched (one lookup per endpoint)
+        private static bool Live(ref EffectState s, byte end, byte gone, Record entity, out EcsRow row)
         {
             row = default;
 
@@ -310,10 +301,10 @@ namespace MUOC.Game
             }
 
             bool source = end == EffectState.END_SOURCE;
-            row = EcsRead.Row(entity);
+            row = Records.Row(entity);
 
             if (row.IsNull || !row.TryGet(out MUOC.Ecs.Serial serial) || serial.Value != (source ? s.SourceSerial : s.TargetSerial) ||
-                row.Tags.Has<MobileTag>() != ((s.Ends & (source ? EffectState.END_SOURCE_MOBILE : EffectState.END_TARGET_MOBILE)) != 0))
+                row.HasTag<MobileTag>() != ((s.Ends & (source ? EffectState.END_SOURCE_MOBILE : EffectState.END_TARGET_MOBILE)) != 0))
             {
                 EndpointsUnhooked++;
                 s.Ends |= gone;
@@ -334,13 +325,13 @@ namespace MUOC.Game
         }
 
         /// <summary>The target is an object, live or gone (the legacy <c>Target != null</c>).</summary>
-        public static bool HasTarget(GameEffect e) => (EcsRead.Get<EffectState>(e.EcsEntity).Ends & EffectState.END_TARGET) != 0;
+        public static bool HasTarget(GameEffect e) => (Records.Get<EffectState>(e.EcsEntity).Ends & EffectState.END_TARGET) != 0;
 
         /// <summary>The object World holds for the live source (views: depth and light; the client-side target cursor); null
         /// for a ground source or a gone one.</summary>
         public static GameObject SourceObjectOf(GameEffect e)
         {
-            ref EffectState s = ref EcsRead.Get<EffectState>(e.EcsEntity);
+            ref EffectState s = ref Records.Get<EffectState>(e.EcsEntity);
             GameObject obj = null;
 
             if (Live(ref s, EffectState.END_SOURCE, EffectState.END_SOURCE_GONE, s.SourceEntity))
@@ -354,7 +345,7 @@ namespace MUOC.Game
         /// <summary>SetSource(x, y, z) after Register (a moving effect's source becomes its own position).</summary>
         public static void DropSource(GameEffect e)
         {
-            ref EffectState s = ref EcsRead.Get<EffectState>(e.EcsEntity);
+            ref EffectState s = ref Records.Get<EffectState>(e.EcsEntity);
             s.Ends &= unchecked((byte)~(EffectState.END_SOURCE | EffectState.END_SOURCE_GONE | EffectState.END_SOURCE_MOBILE));
             s.SourceEntity = default;
             s.SourceSerial = 0;
@@ -363,7 +354,7 @@ namespace MUOC.Game
         /// <summary>SetTarget(x, y, z) after Register.</summary>
         public static void DropTarget(GameEffect e)
         {
-            ref EffectState s = ref EcsRead.Get<EffectState>(e.EcsEntity);
+            ref EffectState s = ref Records.Get<EffectState>(e.EcsEntity);
             s.Ends &= unchecked((byte)~(EffectState.END_TARGET | EffectState.END_TARGET_GONE | EffectState.END_TARGET_MOBILE));
             s.TargetEntity = default;
             s.TargetSerial = 0;
@@ -376,20 +367,20 @@ namespace MUOC.Game
         /// another object's (a displaced dying mobile's record is written for the next one), and only
         /// <see cref="OnRecordRekeyed"/> matches gone endpoints by their record.
         /// </summary>
-        public static void OnRecordRemoving(World world, EcsEntity record, bool rekey = false)
+        public static void OnRecordRemoving(World world, Record record, bool rekey = false)
         {
             for (GameEffect f = (GameEffect)world.Effects.Items; f != null; f = (GameEffect)f.Next)
             {
-                if (f.EcsEntity.IsNull)
+                if (Records.IsNull(f.EcsEntity))
                 {
                     continue;
                 }
 
-                ref EffectState s = ref EcsRead.Get<EffectState>(f.EcsEntity);
+                ref EffectState s = ref Records.Get<EffectState>(f.EcsEntity);
 
                 if ((s.Ends & (EffectState.END_SOURCE | EffectState.END_SOURCE_GONE)) == EffectState.END_SOURCE && Same(s.SourceEntity, record))
                 {
-                    ref readonly Position p = ref EcsRead.Get<Position>(record);
+                    ref readonly Position p = ref Records.Get<Position>(record);
                     s.Ends |= EffectState.END_SOURCE_GONE;
                     s.SourceX = p.X;
                     s.SourceY = p.Y;
@@ -403,7 +394,7 @@ namespace MUOC.Game
 
                 if ((s.Ends & (EffectState.END_TARGET | EffectState.END_TARGET_GONE)) == EffectState.END_TARGET && Same(s.TargetEntity, record))
                 {
-                    ref readonly Position p = ref EcsRead.Get<Position>(record);
+                    ref readonly Position p = ref Records.Get<Position>(record);
                     s.Ends |= EffectState.END_TARGET_GONE;
                     s.TargetX = p.X;
                     s.TargetY = p.Y;
@@ -422,24 +413,24 @@ namespace MUOC.Game
         /// <see cref="OnRecordRemoving"/> marked gone on the old record follow the mobile to the new one (the object was
         /// never destroyed, so the old reference kept following it). With no new record (a destroyed mobile) they stay gone
         /// and let go of the old one: a gone endpoint holds a record only between these two calls, so no later re-key can
-        /// match a stale handle (Codex audit P3: a 16-bit revision can wrap onto a live record).
+        /// match a stale handle.
         /// </summary>
-        public static void OnRecordRekeyed(World world, EcsEntity old, EcsEntity record, uint serial)
+        public static void OnRecordRekeyed(World world, Record old, Record record, uint serial)
         {
             for (GameEffect f = (GameEffect)world.Effects.Items; f != null; f = (GameEffect)f.Next)
             {
-                if (f.EcsEntity.IsNull)
+                if (Records.IsNull(f.EcsEntity))
                 {
                     continue;
                 }
 
-                ref EffectState s = ref EcsRead.Get<EffectState>(f.EcsEntity);
+                ref EffectState s = ref Records.Get<EffectState>(f.EcsEntity);
 
                 if ((s.Ends & EffectState.END_SOURCE_GONE) != 0 && Same(s.SourceEntity, old))
                 {
                     s.SourceEntity = record;
 
-                    if (!record.IsNull)
+                    if (!Records.IsNull(record))
                     {
                         s.Ends &= unchecked((byte)~EffectState.END_SOURCE_GONE);
                         s.SourceSerial = serial;
@@ -450,7 +441,7 @@ namespace MUOC.Game
                 {
                     s.TargetEntity = record;
 
-                    if (!record.IsNull)
+                    if (!Records.IsNull(record))
                     {
                         s.Ends &= unchecked((byte)~EffectState.END_TARGET_GONE);
                         s.TargetSerial = serial;
@@ -479,14 +470,14 @@ namespace MUOC.Game
                 listed++;
                 Compared++;
 
-                if (e.EcsEntity.IsNull)
+                if (Records.IsNull(e.EcsEntity))
                 {
                     Mismatch($"effect 0x{e.Graphic:X4} at ({e.X},{e.Y},{e.Z}) has no entity");
 
                     continue;
                 }
 
-                ref readonly EffectState s = ref EcsRead.Get<EffectState>(e.EcsEntity);
+                ref readonly EffectState s = ref Records.Get<EffectState>(e.EcsEntity);
 
                 if (s.X != e.X || s.Y != e.Y || s.Z != e.Z)
                 {
@@ -504,7 +495,7 @@ namespace MUOC.Game
                 }
             }
 
-            int entities = world.Ecs.Mirror.Store.Query<EffectState>().Count;
+            int entities = new RecordQueries(world.Ecs.Mirror.Store).EffectCount;
 
             if (entities != listed)
             {

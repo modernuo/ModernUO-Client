@@ -73,14 +73,14 @@ namespace MUOC.Game.Scenes
         {
             AnimationsLoader anims = Client.Game.UO.FileManager.Animations;
 
-            if (!MobileEntityLookup.TryGet(mobile, out Friflo.Engine.ECS.Entity e))
+            if (!MobileEntityLookup.TryGet(mobile, out Record e))
             {
                 BodyReach.Compose(BodyReach.Default, true, false, default, 0, 0, 0, 0, out left, out right, out up, out down);
 
                 return;
             }
 
-            EcsRow row = EcsRead.Row(e);
+            EcsRow row = Records.Row(e);
 
             if (row.IsNull || !row.Has<EquipmentSlots>() || (row.Get<AnimationState>().Flags & AnimStateFlags.Visible) == 0)
             {
@@ -253,12 +253,12 @@ namespace MUOC.Game.Scenes
             x0 = y0 = int.MaxValue;
             x1 = y1 = int.MinValue;
 
-            if (!MobileEntityLookup.TryGet(m, out Friflo.Engine.ECS.Entity e))
+            if (!MobileEntityLookup.TryGet(m, out Record e))
             {
                 return false;
             }
 
-            EcsRow row = EcsRead.Row(e);
+            EcsRow row = Records.Row(e);
 
             if (row.IsNull || !row.Has<EquipmentSlots>() || !row.Has<Steps>())
             {

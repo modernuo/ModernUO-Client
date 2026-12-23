@@ -802,7 +802,7 @@ namespace MUOC.Game.Scenes
             _dynamicCount += got.Length;
         }
 
-        internal void CollectMobileOrder(Mobile mobile, Friflo.Engine.ECS.Entity entity, in MUOC.Ecs.EcsRow data,
+        internal void CollectMobileOrder(Mobile mobile, Record entity, in EcsRow data,
             float depth, EffectMobileFrame frame)
         {
             var extract = mobile.World.Ecs.MobileExtract;
@@ -827,7 +827,7 @@ namespace MUOC.Game.Scenes
             WorldEcs ecs = world.Ecs;
 
             // E5 (MobileEntityLookup, shared with the Legacy sink): no record, not drawn (T9 S8a)
-            if (!MobileEntityLookup.TryGet(mobile, out Friflo.Engine.ECS.Entity e))
+            if (!MobileEntityLookup.TryGet(mobile, out Record e))
             {
                 LegacySpriteSink.NoteMobileWithoutRecord(mobile);
 
@@ -839,7 +839,7 @@ namespace MUOC.Game.Scenes
 
             // Reuse the effect prepass's sampled animation for this exact mobile in the active
             // draw; uncached random actions must not be selected again after collecting strips.
-            MUOC.Ecs.EcsRow data = EffectMobileFrame.ReadAnimation(mobile, e);
+            EcsRow data = EffectMobileFrame.ReadAnimation(mobile, e);
             ref MUOC.Ecs.AnimationState state = ref data.Get<MUOC.Ecs.AnimationState>();
             ref MUOC.Ecs.MobileRenderState render = ref data.Get<MUOC.Ecs.MobileRenderState>();
 

@@ -54,12 +54,12 @@ public class RenderShadowFallbackAdmissionTests
             var world = new World();
             var mobile = Mobile.Create(world, 0x100);
             var entity = world.Ecs.Mirror.UpsertMobile(0x100, 400, 0, 100, 100, 0, 2, 0, false);
-            entity.AddComponent(new AnimationState
+            Records.Set(entity, new AnimationState
             {
                 Body = 400, Dir = 2, Facing = 2,
                 Flags = AnimStateFlags.Visible | AnimStateFlags.Shadow | AnimStateFlags.Human
             });
-            entity.AddComponent(new EquipmentSlots());
+            Records.Set(entity, new EquipmentSlots());
             var scene = (GameScene)RuntimeHelpers.GetUninitializedObject(typeof(GameScene));
             foreach (var (name, value) in new (string, object)[]
             {

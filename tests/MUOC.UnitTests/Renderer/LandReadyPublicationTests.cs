@@ -146,7 +146,7 @@ public sealed class LandReadyPublicationTests
         var draw = sceneType.GetMethods(BindingFlags.Instance | BindingFlags.NonPublic)
             .Single(m => m.Name == "DrawWorld" && m.IsGenericMethodDefinition)
             .MakeGenericMethod(typeof(Uo.Render.OrdinarySubmission));
-        var error = Record.Exception(() => draw.Invoke(scene, new object[] { null, Matrix.Identity, null, false }));
+        var error = Xunit.Record.Exception(() => draw.Invoke(scene, new object[] { null, Matrix.Identity, null, false }));
         if (shouldHold)
         {
             Assert.Null(error);
@@ -194,10 +194,10 @@ public sealed class LandReadyPublicationTests
             .Single(m => m.Name == "DrawWorld" && m.IsGenericMethodDefinition)
             .MakeGenericMethod(typeof(Uo.Render.OrdinarySubmission));
         object[] args = { null, Matrix.Identity, null, false };
-        Assert.Null(Record.Exception(() => draw.Invoke(scene, args)));
+        Assert.Null(Xunit.Record.Exception(() => draw.Invoke(scene, args)));
         Assert.False(Frame(250, 28));
         // The real Legacy publication boundary must now reach the target, even with pending chunks.
-        var released = Assert.IsType<TargetInvocationException>(Record.Exception(() => draw.Invoke(scene, args)));
+        var released = Assert.IsType<TargetInvocationException>(Xunit.Record.Exception(() => draw.Invoke(scene, args)));
         Assert.IsType<NullReferenceException>(released.InnerException);
         Assert.False(Frame(266, 1));
         Assert.False(Frame(10000, 32)); // a stalled loader cannot restart the freeze

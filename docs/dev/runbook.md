@@ -281,6 +281,28 @@ MUOC_WRITE_BUDGET_REGEN=1 dotnet test <repo>/tests/MUOC.UnitTests -c Release --f
 
 `MUOC_WRITE_BUDGET_DUMP=<file>` writes every found site as `file:line:field:receiver:kind`.
 
+### The record store: refs, the stress build and the reference files
+
+Client code reads and writes records through `Records` and `RecordQueries` (`src/MUOC.Ecs/Records.cs`). A `ref` or an `EcsRow` from them is valid only until the next structural change of the store: a record created or deleted, or a component or a tag added or removed. Read it again after every call that may do one of these. A release build does not detect a ref kept too long: it reads old values, loses writes, or writes to another record. The remarks on `RecordStore` list the other misuse that is silent.
+
+`-p:MuocRecordStress=true` builds a variant that finds such refs. Every structural change moves the store's arrays and fills the old ones with nonsense, so a kept ref shows at once. It has output folders of its own (`stress`), works with both `MuocDevTools` values and is slow; do not measure with it.
+
+```
+dotnet test <repo>/tests/MUOC.UnitTests -c Release -p:MuocRecordStress=true
+```
+
+One failure is expected there: `EffectPoolTests.A_Warm_Pool_Allocates_Nothing_Per_Effect`, because the new arrays are allocations.
+
+`MirrorParityTests` and `ReplayReferenceTests` drive a world with server packets and compare hashes of its state with `Ecs/MirrorParity.txt` and `Replay/ReplayReference.txt`. When a change of behaviour is intended, write the files again; that run fails on purpose, and the next one without the variable must pass:
+
+```
+MUOC_PARITY_REGEN=1 dotnet test <repo>/tests/MUOC.UnitTests -c Release --filter "MirrorParityTests|ReplayReferenceTests"
+```
+
+A regeneration accepts whatever the code gives. The commit that has the new files must therefore name the intended change.
+
+To find or show a difference, run `MirrorParityTests` on the code before the change with `MUOC_PARITY_DUMP=<folder>/before` and on the code after it with `MUOC_PARITY_DUMP=<folder>/after`. Each run writes what every step changed. A run that finds, beside its own dump, another one that differs from it fails with the first packet after which the states differ, and with the records and components of both sides.
+
 ## Settings switches
 
 These `settings.json` keys select ECS, renderer, network and frame-pacing paths. Defaults are from `src/MUOC.Client/Configuration/Settings.cs`. A new ECS path lands with its switch off; the old path stays until the new one is the default and has been verified.

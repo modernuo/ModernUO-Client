@@ -62,9 +62,9 @@ namespace MUOC.Game.Scenes
             // getters' record-less values)
             ulong graphic, hue, amount = 0, flags = 0;
 
-            if (item.TryRecord(out Friflo.Engine.ECS.Entity rec))
+            if (item.TryRecord(out Record rec))
             {
-                MUOC.Ecs.EcsRow row = MUOC.Ecs.EcsRead.Row(rec);
+                EcsRow row = Records.Row(rec);
                 graphic = row.Get<MUOC.Ecs.Graphic>().Value;
                 hue = row.Get<MUOC.Ecs.Hue>().Value;
                 amount = row.Get<MUOC.Ecs.ItemData>().Amount;

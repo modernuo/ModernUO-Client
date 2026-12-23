@@ -91,7 +91,7 @@ public class LandDrawCorruptionTests
         Validate(Execute(null));
         var corrupt = Execute("missing-native");
         Assert.Equal(0, corrupt.Mismatches); // Observation alone cannot prove native issuance.
-        Assert.NotNull(Record.Exception(() => Validate(corrupt)));
+        Assert.NotNull(Xunit.Record.Exception(() => Validate(corrupt)));
     }
 
     private static (int Draws, int LastBaseVertex, long Mismatches) Execute(string corruption)

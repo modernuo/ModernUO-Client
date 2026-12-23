@@ -23,7 +23,7 @@ public sealed partial class ReplaySessionTests
         using var visual = new ReplayVisualControls(host.World);
         var effect = new LightningEffect(host.World, host.World.Effects, 1, 100, 120, 0, 0);
         host.World.Effects.Add(effect);
-        Assert.False(effect.EcsEntity.IsNull);
+        Assert.False(Records.IsNull(effect.EcsEntity));
         SetFreeze(visual, ReplayVisualKind.FreezeMobiles, true);
         Assert.True(AnimFreeze.On); Assert.False(AnimFreeze.Effects);
         clock.Latch(1000000); host.World.Effects.Update();
