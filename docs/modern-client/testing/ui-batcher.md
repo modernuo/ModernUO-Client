@@ -86,15 +86,12 @@ dotnet-trace collect -o <scratch>/runs/<tag>.nettrace --providers Microsoft-Wind
 
 - **Flushes and draw calls:** FrameStats `counts.flushes` and `counts.draw_calls`, per frame. These are the FNA batches (UI plus dynamic sprites in Gpu mode).
   - Gpu mode with the `gumps` scene: 16 flushes and 23–24 draw calls. A UI change that adds texture switches or flushes shows up here.
-- **FNA time:** the `batcher_fna` phase. It covers time inside the FNA calls in `Flush` and `DrawDirectIndexed`.
+- **FNA time:** the `batcher_fna` phase. It covers time inside the graphics device's calls in `Flush` and `DrawDirectIndexed`.
 - **Effect applies:** `UltimaBatcher2D.EffectApplies` is a running total that is always counted. DevBench's `[bench] <entry> done …` log line ends with `N effect applies/frame` for that plan entry.
   - Gpu mode: 3.0 per frame (world, UI and composite `Begin`s), sometimes 3.3 when the brightlight or radius changes.
-  - A jump back towards the flush count means something invalidates `_effectDirty` too often. Check `Begin`, custom-effect draws, and `SetBrightlight` or `SetCircleOfTransparencyRadius` being called with changing values.
-  - Legacy: 56–63 per frame at Britain, the bank and the house (2026-10-25), one per drawn mesh layer (`IndexDataChanged`, below). Before that fix it was 7, with corrupted tiles.
-- **An apply is not only a uniform upload.** After an effect apply, FNA3D's SDL_GPU driver rebinds the pipeline, which also resets its index-buffer binding. The mesh path depends on that:
-  - `DrawMeshLayer` rewrites the batcher's one dynamic index buffer per layer with `SetData(Discard)`, which cycles the SDL buffer.
-  - FNA3D skips `SDL_BindGPUIndexBuffer` while the same handle is bound, so without a rebind the layer draws with an earlier cycle's indices.
-  - `UltimaBatcher2D.IndexDataChanged()` forces that rebind. Any new path that rewrites a bound buffer with Discard needs the same.
+  - A jump back towards the flush count means that the uniforms or the program change too often. Check `SetBrightlight` or `SetCircleOfTransparencyRadius` being called with changing values, and draws that alternate programs.
+  - Legacy: these were 56–63 per frame at Britain, the bank and the house on 2026-10-25, when every mesh layer forced an apply. That is gone (next point), so do not compare with it.
+- **A bound buffer that is rewritten with Discard.** SDL then puts other memory behind the same handle, and FNA3D's SDL_GPU driver used to skip the bind of an index buffer it held already, so mesh layers drew with old indices. Our FNA3D fork forgets the binding when the buffer is cycled; the batcher no longer forces a rebind.
 - **Regression check for batcher-state changes:** a pure-Legacy run (`-worldrenderer legacy`) with `CUO_BENCH_SHOTS` at the house spot (`house:1427 1691:1`, kbatman2's KamDos). Measure the share of near-black pixels (luminance < 6) in `house_legacy.png`:
   - about 2% is clean;
   - 25–67% is the B1 corruption (missing or wrong land and statics).
