@@ -192,6 +192,7 @@ namespace ClassicUO.Network
                 if (world.HouseManager.TryGetHouse(serial, out House house))
                 {
                     house.Generate(true, true, true);
+                    UIManager.GetGump<MiniMapGump>()?.RequestUpdateContents();
                 }
             }
 

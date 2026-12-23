@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
 using ClassicUO.Assets;
+using ClassicUO.Configuration;
 using ClassicUO.Game;
 using ClassicUO.Game.Data;
 using ClassicUO.Game.GameObjects;
@@ -34,9 +35,6 @@ namespace ClassicUO.UnitTests.Game.UI
         private const ushort HullColor = 0x7C00;
         private const ushort PlayerAt = 64;
 
-        // the boat's one component stands 3 tiles east of the player: gx = gy = centre + 3
-        private const int HullPixel = (Size / 2 + 3) * Size + Size / 2 + 3;
-
         private static readonly uint[][] _blank = (uint[][])typeof(MiniMapGump)
             .GetField("_blankGumpsPixels", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
 
@@ -48,6 +46,7 @@ namespace ClassicUO.UnitTests.Game.UI
         private readonly string _store = Path.Combine(Path.GetTempPath(), $"cuo-minimapredraw-{Guid.NewGuid():N}.bin");
         private readonly World _world = new() { WarmupDone = true };
         private readonly MiniMapGump _gump;
+        private readonly uint _oldTicks = Time.Ticks;
         private readonly StaticTiles[] _oldChunkTiles = Chunk.StaticTileData;
 
         public MiniMapRedrawTests()
@@ -107,6 +106,7 @@ namespace ClassicUO.UnitTests.Game.UI
         {
             GpuSuspend.Exit();
             Chunk.StaticTileData = _oldChunkTiles;
+            Time.Ticks = _oldTicks;
             _oldBlank.CopyTo(_blank, 0);
             _seam.Game.UO.FileManager.Gumps.Dispose();
             _seam.Dispose();
@@ -117,7 +117,12 @@ namespace ClassicUO.UnitTests.Game.UI
         private static void Set(object target, string field, object value) =>
             target.GetType().GetField(field, BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(target, value);
 
-        private static bool HullDrawn => _blank[2][HullPixel] == (HuesHelper.Color16To32(HullColor) | 0xFF00_0000);
+        // the boat's one component loads 3 tiles east of the player
+        private static bool HullDrawn => HullAt(3);
+
+        // a tile this far east of the player is the pixel gx = gy = centre + tiles
+        private static bool HullAt(int tiles) =>
+            _blank[2][(Size / 2 + tiles) * (Size + 1)] == (HuesHelper.Color16To32(HullColor) | 0xFF00_0000);
 
         private void LoadBoatChunk() => _world.Map.GetChunk(PlayerAt + 3, PlayerAt);
 
@@ -175,6 +180,107 @@ namespace ClassicUO.UnitTests.Game.UI
             _world.FindItem(Boat).Should().BeNull();
             Update().Should().Be(1);
             HullDrawn.Should().BeFalse();
+        }
+
+        // 0xF6: the boat one tile east, with the player on deck or not
+        private void Sail(uint serial = Boat, bool playerAboard = false)
+        {
+            var packet = new PacketBuilder(0xF6, true).U32(serial).U8(3).U8((int)Direction.East).U8((int)Direction.East)
+                .U16(PlayerAt + 4).U16(PlayerAt).U16(0).U16(playerAboard ? 1 : 0);
+
+            if (playerAboard)
+            {
+                packet.U32(_world.Player.Serial).U16(PlayerAt + 1).U16(PlayerAt).U16(0);
+            }
+
+            var r = PacketPipe.Deliver(_world, SpanBufferMode.New, PipeRead.Max, false, packet.Build());
+            r.Disconnects.Should().Be(0, r.Reason);
+            r.Packets.Should().Be(1);
+        }
+
+        // smooth movement: a frame between steps, then the one that completes the step
+        private void FinishSteps(bool smooth)
+        {
+            if (!smooth)
+            {
+                return;
+            }
+
+            Time.Ticks += 50;
+            _world.BoatMovingManager.Update();
+            Update().Should().Be(0, "between steps only the boat's offset moves");
+            HullDrawn.Should().BeTrue();
+
+            Time.Ticks += 10_000;
+            _world.BoatMovingManager.Update();
+        }
+
+        private void StartBoats(bool smooth, int boats = 1)
+        {
+            ProfileManager.CurrentProfile.UseSmoothBoatMovement = smooth;
+            Time.Ticks = 1000;
+            LoadBoatChunk();
+
+            for (uint i = 0; i < boats; i++)
+            {
+                LoadBoat(Boat + i);
+            }
+
+            Update();
+            HullDrawn.Should().BeTrue();
+        }
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void A_Boat_That_Sails_Past_A_Standing_Player_Moves_On_The_Map(bool smooth)
+        {
+            StartBoats(smooth);
+
+            Sail();
+            FinishSteps(smooth);
+
+            Update().Should().Be(1);
+            HullAt(3).Should().BeFalse("the boat left");
+            HullAt(4).Should().BeTrue();
+            _world.BoatMovingManager.Update();
+            Update().Should().Be(0, "nothing sails");
+        }
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void Several_Boats_In_One_Frame_Are_One_Redraw(bool smooth)
+        {
+            StartBoats(smooth, boats: 5);
+
+            for (uint i = 0; i < 5; i++)
+            {
+                Sail(Boat + i);
+            }
+
+            FinishSteps(smooth);
+
+            Update().Should().Be(1);
+            HullAt(3).Should().BeFalse();
+            HullAt(4).Should().BeTrue();
+            Update().Should().Be(0);
+        }
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void The_Boat_Under_The_Player_And_His_Own_Move_Are_One_Redraw(bool smooth)
+        {
+            StartBoats(smooth);
+
+            Sail(playerAboard: true);
+            FinishSteps(smooth);
+
+            _world.Player.X.Should().Be(PlayerAt + 1);
+            Update().Should().Be(1);
+            HullAt(3).Should().BeTrue("the boat and the player moved together");
+            Update().Should().Be(0);
         }
 
         [Fact]
