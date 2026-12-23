@@ -1,0 +1,168 @@
+// SPDX-License-Identifier: BSD-2-Clause
+
+using System.Linq;
+using System.Reflection;
+using ClassicUO.Graphics;
+using ClassicUO.Graphics.Fna;
+using ClassicUO.Renderer;
+using ClassicUO.UnitTests.Graphics;
+using Microsoft.Xna.Framework;
+using Xunit;
+
+namespace ClassicUO.UnitTests.Renderer
+{
+    // How the batcher's state reaches the device (Batcher2D.Device.cs): clips, forgotten state, tables, disposed textures.
+    // LegacyFlushTests holds the draws themselves.
+    public sealed class BatcherStateTests
+    {
+        private static readonly Vector3 Hue = new(0, 0, 1);
+        private readonly RecordingGfxDevice _device = new() { Record = false };
+        private readonly UltimaBatcher2D _batcher;
+        private readonly GfxTexture _a;
+
+        public BatcherStateTests()
+        {
+            _batcher = new UltimaBatcher2D(null, _device);
+            _a = _device.Name(_device.CreateTexture(64, 64, GfxFormat.Rgba8), "a");
+            _device.Name(typeof(UltimaBatcher2D).GetField("_vertexBuffer", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(_batcher), "vb");
+            _device.Name(typeof(UltimaBatcher2D).GetField("_indexBuffer", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(_batcher), "idx");
+            _device.RecordSeen = true;
+        }
+
+        private void Sprite(GfxTexture texture = null) => _batcher.Draw(texture ?? _a, new Vector2(1, 2), Hue, 0f);
+
+        private string[] Draws() => _device.TakeSeen().Where(c => c.StartsWith("draw")).ToArray();
+
+        private static string Quad(int n, string clip = "", string texture = "a,PointClamp") => $"draw:vb+idx@{n * 6}+6 Hue AlphaBlend Off {texture}{clip}";
+
+        [Fact]
+        public void A_Clip_Is_Inside_Its_Outer_Clip_And_The_Target()
+        {
+            _batcher.Begin();
+            Sprite();
+            Assert.True(_batcher.ClipBegin(100, 100, 5000, 200));
+            Sprite();
+            _batcher.ClipEnd();
+            Sprite();
+            _batcher.End();
+            Assert.Equal(new[] { Quad(0), Quad(1, " clip:100,100,700,200"), Quad(2) }, Draws());
+        }
+
+        // As the batcher that drew with FNA: an inner clip ends without a flush of its own, so its last sprites get the outer one.
+        [Fact]
+        public void The_Last_Sprites_Of_An_Inner_Clip_Are_Clipped_By_The_Outer_One()
+        {
+            _batcher.Begin();
+            Assert.True(_batcher.ClipBegin(100, 100, 300, 300));
+            Assert.True(_batcher.ClipBegin(200, 200, 50, 50));
+            Sprite();
+            _batcher.SetSampler(GfxSampler.LinearClamp);
+            Sprite();
+            _batcher.ClipEnd();
+            _batcher.SetSampler(GfxSampler.PointClamp);
+            Sprite();
+            _batcher.ClipEnd();
+            _batcher.End();
+            Assert.Equal(new[]
+            {
+                Quad(0, " clip:200,200,50,50"), Quad(1, " clip:100,100,300,300", "a,LinearClamp"), Quad(2, " clip:100,100,300,300")
+            }, Draws());
+        }
+
+        [Fact]
+        public void A_Clip_Outside_Of_The_Target_Is_Refused_And_Changes_Nothing()
+        {
+            _batcher.Begin();
+            Assert.False(_batcher.ClipBegin(900, 100, 50, 50));
+            Sprite();
+            _batcher.End();
+            Assert.Equal(new[] { Quad(0) }, Draws());
+        }
+
+        [Fact]
+        public void A_Replay_Sets_Its_Viewport_And_Clip_And_Puts_Back_The_Own()
+        {
+            var pass = new RecordedPass();
+            _batcher.Begin();
+            _device.SetViewport(new Rectangle(0, 0, 400, 300));
+            _batcher.BeginRecording(pass, Color.Black);
+            Assert.True(_batcher.ClipBegin(10, 20, 30, 40));
+            Sprite();
+            _batcher.ClipEnd();
+            _batcher.StopRecording();
+            _device.SetViewport(new Rectangle(0, 0, 800, 600));
+            _device.ForgetState();
+            _batcher.SubmitRecording(pass);
+            Assert.Equal(new[] { Quad(0, " clip:10,20,30,40") }, Draws());
+            Assert.Equal(new Rectangle(0, 0, 800, 600), _device.Viewport);
+            Sprite();
+            _batcher.End();
+            Assert.Equal(new[] { Quad(1) }, Draws());
+        }
+
+        [Fact]
+        public void The_Tables_Are_Bound_Again_After_A_Begin()
+        {
+            GfxTexture hues = _device.CreateTexture(8, 8, GfxFormat.Rgba8), lights = _device.CreateTexture(8, 8, GfxFormat.Rgba8);
+            _batcher.SetHueTables(hues, lights);
+
+            for (int i = 0; i < 2; i++)
+            {
+                _batcher.Begin();
+                Sprite();
+                _batcher.End();
+                Assert.Same(hues, _device.Textures[1]);
+                Assert.Same(lights, _device.Textures[2]);
+                _device.ForgetState(); // what other code does between batches
+                _device.Textures[1] = _device.Textures[2] = null;
+            }
+        }
+
+        // an atlas page freed between the call and the flush
+        [Fact]
+        public void A_Texture_Disposed_While_Queued_Draws_As_No_Texture()
+        {
+            GfxTexture page = _device.CreateTexture(8, 8, GfxFormat.Rgba8);
+            _batcher.Begin();
+            Sprite(page);
+            page.Dispose();
+            _batcher.End();
+            Assert.Null(_device.Textures[0]);
+            Assert.Single(Draws());
+        }
+
+        // What legacy_flush_lazy was for: runs of instance flushes with nothing changed apply the program once, with both states.
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void Equal_Flushes_Apply_The_Program_Once(bool lazy)
+        {
+            var fna = new FakeFnaDevice();
+            using var gfx = new FnaGfxDevice(fna, true);
+            var batcher = new UltimaBatcher2D(null, gfx) { LazyTechniqueRestore = lazy, InstancedSprites = true };
+            GfxTexture a = gfx.CreateTexture(8, 8, GfxFormat.Rgba8), b = gfx.CreateTexture(8, 8, GfxFormat.Rgba8);
+            batcher.Begin();
+            Flush(a);
+            fna.Take();
+
+            for (int i = 0; i < 10; i++)
+            {
+                Flush(i % 2 == 0 ? b : a);
+            }
+
+            string[] calls = fna.Take();
+            Assert.Equal(10, calls.Count(c => c == "draw instances 1"));
+            Assert.DoesNotContain("apply", calls);
+            Assert.DoesNotContain(calls, c => c.StartsWith("technique"));
+            batcher.SetBrightlight(2f);
+            Flush(a);
+            Assert.Single(fna.Take(), "apply");
+
+            void Flush(GfxTexture texture)
+            {
+                batcher.Draw(texture, new Vector2(1, 2), Hue, 0f);
+                batcher.SetBlendState(GfxBlend.AlphaBlend);
+            }
+        }
+    }
+}

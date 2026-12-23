@@ -4,9 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using ClassicUO.Graphics;
-using ClassicUO.Graphics.Fna;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 
 namespace ClassicUO.Renderer
 {
@@ -17,7 +15,7 @@ namespace ClassicUO.Renderer
         {
             long t0 = CollectFrameStats ? Stopwatch.GetTimestamp() : 0;
 
-            ApplyStates();
+            ApplyNormalStates();
 #if CUO_DEVTOOLS
             LandBatchCheck.BeginRange(textures, start, count);
 #endif
@@ -82,63 +80,41 @@ namespace ClassicUO.Renderer
                 FrameDrawCalls++;
             }
 
-            UsePage(texture);
-            // inline, not DevTexture: LandDrawCorruptionTests stubs the device calls of this method's own body
-            if (DeviceSeam != null) DeviceSeam.Texture(texture);
-            else GraphicsDevice.Textures[0] = FnaBridge.Native(texture); // phase 1 bridge
+            BindTexture(texture);
 #if CUO_DEVTOOLS
             LandBatchCheck.Bound(this, texture, "quad");
             LandQueueCheck.Bound(this);
 #endif
 
-            DrawLandQuad
-            (
-                texture,
-                PrimitiveType.TriangleList,
-                baseSprite << 2,
-                0,
-                batchSize << 2,
-                0,
-                batchSize << 1
-            );
+            DrawLandQuad(texture, baseSprite * 6, batchSize * 6);
         }
 
         [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-        private void DrawLandQuad(GfxTexture texture, PrimitiveType primitiveType, int baseVertex, int minVertexIndex,
-            int numVertices, int startIndex, int primitiveCount)
+        private void DrawLandQuad(GfxTexture texture, int firstIndex, int indexCount)
         {
 #if CUO_DEVTOOLS
-            LandBatchCheck.Draw(texture, primitiveType, baseVertex, minVertexIndex, numVertices, startIndex, primitiveCount);
-            LegacyFlushCheck.BeforeDraw(this, LegacyFlushCheck.Quad, null);
+            LandBatchCheck.Draw(texture, firstIndex, indexCount);
+            LegacyFlushCheck.BeforeDraw(this, false);
 #endif
-            if (DeviceSeam != null)
-            {
-                DeviceSeam.DrawIndexed(baseVertex, numVertices, startIndex, primitiveCount);
-
-                return;
-            }
-
-            GraphicsDevice.DrawIndexedPrimitives(primitiveType, baseVertex, minVertexIndex, numVertices, startIndex, primitiveCount);
+            Gfx.DrawIndexed(_vertexBuffer, _indexBuffer, firstIndex, indexCount);
         }
 
-        public void DrawDirectIndexedLand(GfxTexture texture, int startIndex, int primitiveCount, int numVertices)
+        public void DrawDirectIndexedLand(GfxBuffer vertices, GfxBuffer indices, GfxTexture texture, int firstIndex, int indexCount)
         {
             AbortRecordingIfActive();
             if (_deferWorld) return;
 
             long t0 = CollectFrameStats ? Stopwatch.GetTimestamp() : 0;
 
-            UsePage(texture);
-            DevTexture(texture);
-            ApplyEffect();
+            PrepareDirect(texture);
 #if CUO_DEVTOOLS
-            LandBatchCheck.Mesh(texture, startIndex, primitiveCount, numVertices);
+            LandBatchCheck.Mesh(texture, firstIndex, indexCount, vertices);
             LandBatchCheck.Bound(this, texture, "mesh");
             LandQueueCheck.MeshBound(this);
-            LegacyFlushCheck.BeforeDraw(this, LegacyFlushCheck.Direct, null);
+            LegacyFlushCheck.BeforeDraw(this, false);
 #endif
 
-            DevDrawIndexed(0, numVertices, startIndex, primitiveCount);
+            Gfx.DrawIndexed(vertices, indices, firstIndex, indexCount);
 
             if (CollectFrameStats)
             {
@@ -154,83 +130,21 @@ namespace ClassicUO.Renderer
                 return;
             }
 
-            BlendState blend = _blendState;
-            DepthStencilState stencil = _stencil;
-            SamplerState sampler = _sampler;
-            Matrix transform = _transformMatrix;
-            bool scissorEnabled = _rasterizerState.ScissorTestEnable;
-            Rectangle scissor = GraphicsDevice.ScissorRectangle;
-            Viewport viewport = GraphicsDevice.Viewport;
-            float brightlight = _brightlight, radius = _circleRadius;
+            ReplayStates before = SaveStates();
+            ForgetState();
 
             try
             {
                 for (int i = fromSegment; i < segments.Count; i++)
                 {
                     RecordedSegment seg = segments[i];
-
-                    _blendState = seg.Blend;
-                    _stencil = seg.Stencil;
-                    _sampler = seg.Sampler;
-                    _transformMatrix = seg.Transform;
-                    _rasterizerState.ScissorTestEnable = seg.ScissorEnabled;
-
-                    if (!RecordedSegment.SameViewport(GraphicsDevice.Viewport, seg.Viewport))
-                    {
-                        GraphicsDevice.Viewport = seg.Viewport;
-                    }
-
-                    if (GraphicsDevice.ScissorRectangle != seg.Scissor)
-                    {
-                        GraphicsDevice.ScissorRectangle = seg.Scissor;
-                    }
-
-                    if (!float.IsNaN(seg.Brightlight))
-                    {
-                        SetBrightlight(seg.Brightlight);
-                    }
-
-                    if (!float.IsNaN(seg.CircleRadius))
-                    {
-                        SetCircleOfTransparencyRadius(seg.CircleRadius);
-                    }
-
-                    if (seg.AfterBegin)
-                    {
-                        _effectDirty = true;
-                    }
-
+                    SetStates(seg);
                     DrawRangeLand(vertices, textures, seg.Start, seg.Count);
                 }
             }
             finally
             {
-                _blendState = blend;
-                _stencil = stencil;
-                _sampler = sampler;
-                _transformMatrix = transform;
-                _rasterizerState.ScissorTestEnable = scissorEnabled;
-
-                if (!RecordedSegment.SameViewport(GraphicsDevice.Viewport, viewport))
-                {
-                    GraphicsDevice.Viewport = viewport;
-                }
-
-                if (GraphicsDevice.ScissorRectangle != scissor)
-                {
-                    GraphicsDevice.ScissorRectangle = scissor;
-                }
-
-                if (!float.IsNaN(brightlight))
-                {
-                    SetBrightlight(brightlight);
-                }
-
-                if (!float.IsNaN(radius))
-                {
-                    SetCircleOfTransparencyRadius(radius);
-                }
-                _effectDirty = true;
+                RestoreStates(before);
             }
         }
 
@@ -266,11 +180,7 @@ namespace ClassicUO.Renderer
 
             long t0 = CollectFrameStats ? Stopwatch.GetTimestamp() : 0;
 
-            ApplyDeviceStates();
-            DevIndices(_indexBuffer);
-            BeginInstancedPass();
-
-            _instanceBindings[0] = new VertexBufferBinding(_cornerBuffer, 0, 0);
+            ApplyInstancedStates();
 
             int arrayOffset = 0;
             int remaining = _numInstances;
@@ -309,8 +219,6 @@ namespace ClassicUO.Renderer
             Array.Clear(_instanceTextures, 0, _numInstances);
             _numInstances = 0;
 
-            EndInstancedPass();
-
             if (CollectFrameStats)
             {
                 FrameGpuTicks += Stopwatch.GetTimestamp() - t0;
@@ -324,58 +232,32 @@ namespace ClassicUO.Renderer
                 FrameDrawCalls++;
             }
 
-            UsePage(texture);
-            DevTexture(texture);
-
-            _instanceBindings[1] = new VertexBufferBinding(_instanceBuffer, firstInstance, 1);
-            DevStreams(_instanceBindings);
-
-            if (CollectFrameStats)
-            {
-                FrameStreamBinds++;
-            }
-
+            BindTexture(texture);
             LandBatchCheck.Bound(this, texture, "instance");
             LandQueueCheck.Bound(this);
-            LegacyFlushCheck.BeforeDraw(this, LegacyFlushCheck.Instance, _instanceBuffer);
-            DevDrawInstanced(count);
+            LegacyFlushCheck.BeforeDraw(this, true);
+            Gfx.DrawInstanced(_instanceBuffer, firstInstance, count);
         }
 
-        public void DrawResidentInstancesChecked(DynamicVertexBuffer buffer, GfxTexture texture, int first, int count, int offsetX, int offsetY)
+        public void DrawResidentInstancesChecked(GfxBuffer buffer, GfxTexture texture, int first, int count, int offsetX, int offsetY)
         {
             EnsureStarted();
             if (count == 0) return;
-            if (!CanDrawResidentInstances) throw new InvalidOperationException("Resident sprites require the ordinary instanced world path.");
-            if (buffer == null || buffer.IsDisposed || buffer.GraphicsDevice != GraphicsDevice ||
-                buffer.VertexDeclaration != LegacySpriteInstance.VertexDeclaration) throw new ArgumentException("Invalid resident instance buffer.", nameof(buffer));
-            if (texture == null || texture.IsDisposed || FnaBridge.Native(texture).GraphicsDevice != GraphicsDevice) throw new ArgumentException("Invalid resident texture.", nameof(texture));
-            if (first < 0 || count < 0 || first > buffer.VertexCount - count) throw new ArgumentOutOfRangeException(nameof(count));
-            if (Math.Abs((long)offsetX) > 1 << 24 || Math.Abs((long)offsetY) > 1 << 24) throw new ArgumentOutOfRangeException(nameof(offsetX));
+            CheckResident(buffer, texture, first, count, offsetX, offsetY);
 
             try
             {
                 LandQueueCheck.Flush(this);
-                ApplyDeviceStates();
-                _worldOffsetActive = true;
-                _appliedWorldIdentity = false;
-                DevWorld(Matrix.CreateTranslation(-offsetX, -offsetY, 0));
-                _effectDirty = true;
-                BeginInstancedPass();
-                UsePage(texture);
-                DevTexture(texture);
-                DevIndices(_indexBuffer);
-                _instanceBindings[0] = new VertexBufferBinding(_cornerBuffer, 0, 0);
-                _instanceBindings[1] = new VertexBufferBinding(buffer, first, 1);
-                DevStreams(_instanceBindings);
-                if (CollectFrameStats) FrameStreamBinds++;
+                BeginResident(offsetX, offsetY);
+                BindTexture(texture);
                 LandBatchCheck.Bound(this, texture, "instance");
-                LegacyFlushCheck.BeforeDraw(this, LegacyFlushCheck.Instance, buffer);
-                DevDrawInstanced(count);
+                LegacyFlushCheck.BeforeDraw(this, true);
+                Gfx.DrawInstanced(buffer, first, count);
                 if (CollectFrameStats) FrameDrawCalls++;
             }
             finally
             {
-                EndResidentPass();
+                EndResident();
             }
         }
 #endif

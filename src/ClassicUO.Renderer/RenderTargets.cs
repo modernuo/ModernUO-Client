@@ -14,7 +14,7 @@ namespace ClassicUO.Renderer
         private RenderTarget2D _uiCacheRenderTarget;
         private RenderTarget2D _candidateWorld, _candidateLight, _savedWorld, _savedLight;
         private Func<Vector3> _savedLightsHue;
-        private Func<BlendState> _savedLightsBlend;
+        private Func<GfxBlend> _savedLightsBlend;
         private bool _candidateBound, _candidateOnly;
         private bool _savedComplete;
         private bool _savedLoading;
@@ -36,10 +36,10 @@ namespace ClassicUO.Renderer
         private RenderGeometry _geometry;
 
         private Func<Vector3> _lightsHue;
-        private Func<BlendState> _lightsBlendState;
+        private Func<GfxBlend> _lightsBlendState;
 
         private GfxTexture _background;
-        private SamplerState _defaultSamplerState;
+        private GfxSampler _defaultSamplerState;
 
         public RenderTarget2D UiRenderTarget { get => _uiRenderTarget; }
         public RenderTarget2D LightRenderTarget { get => _lightRenderTarget; }
@@ -61,7 +61,7 @@ namespace ClassicUO.Renderer
         // then a short fade-in. Covers the world and its lights, not the UI.
         public float WorldFade { get; set; } = 1f;
 
-        public void SetLightsConfiguration(Func<BlendState> lightsBlendState, Func<Vector3> lightsHue)
+        public void SetLightsConfiguration(Func<GfxBlend> lightsBlendState, Func<Vector3> lightsHue)
         {
             _lightsBlendState = lightsBlendState;
             _lightsHue = lightsHue;
@@ -104,7 +104,7 @@ namespace ClassicUO.Renderer
             }
 
             // point sampling keeps an integer scale sharp; a fractional one is filtered
-            _defaultSamplerState = geometry.IntegerScale ? SamplerState.PointClamp : SamplerState.LinearClamp;
+            _defaultSamplerState = geometry.IntegerScale ? GfxSampler.PointClamp : GfxSampler.LinearClamp;
         }
 
         private static void EnsureSize(GraphicsDevice graphicsDevice, ref RenderTarget2D renderTarget, int width, int height, RenderTargetUsage? usage = null)
@@ -311,7 +311,7 @@ namespace ClassicUO.Renderer
             );
 
             // Reset sampler to default
-            batcher.SetSampler(null);
+            batcher.SetSampler(GfxSampler.PointClamp);
             batcher.End();
         }
 
@@ -320,10 +320,10 @@ namespace ClassicUO.Renderer
             Rectangle rect = _geometry.BackBufferBounds;
 
             batcher.Begin();
-            batcher.SetBlendState(BlendState.Opaque);
-            batcher.SetSampler(SamplerState.PointClamp);
+            batcher.SetBlendState(GfxBlend.Opaque);
+            batcher.SetSampler(GfxSampler.PointClamp);
             batcher.Draw(_borderRenderTarget, new Rectangle(0, 0, _borderRenderTarget.Width, _borderRenderTarget.Height), Vector3.UnitZ, 0f);
-            batcher.SetBlendState(null);
+            batcher.SetBlendState(GfxBlend.AlphaBlend);
             batcher.SetSampler(_defaultSamplerState);
 
             DrawWorldLayers(batcher);
@@ -336,7 +336,7 @@ namespace ClassicUO.Renderer
                 batcher.ClipEnd();
             }
 
-            batcher.SetSampler(null);
+            batcher.SetSampler(GfxSampler.PointClamp);
             batcher.End();
         }
 
@@ -358,7 +358,7 @@ namespace ClassicUO.Renderer
             );
 
             // draw lights
-            batcher.SetBlendState(_lightsBlendState?.Invoke());
+            batcher.SetBlendState(_lightsBlendState?.Invoke() ?? GfxBlend.AlphaBlend);
 
             batcher.Draw(
                 LightRenderTarget,
@@ -367,7 +367,7 @@ namespace ClassicUO.Renderer
                 0f
             );
 
-            batcher.SetBlendState(null);
+            batcher.SetBlendState(GfxBlend.AlphaBlend);
 
             if (WorldFade < 1f)
             {
@@ -421,9 +421,9 @@ namespace ClassicUO.Renderer
 
             if (batcher.ClipBegin(region.X, region.Y, region.Width, region.Height))
             {
-                batcher.SetBlendState(BlendState.Opaque);
+                batcher.SetBlendState(GfxBlend.Opaque);
                 batcher.Draw(SolidColorTextureCache.GetTexture(Color.Black), region, Vector3.UnitZ, 0f);
-                batcher.SetBlendState(null);
+                batcher.SetBlendState(GfxBlend.AlphaBlend);
                 DrawBackgroundTiles(batcher, rect, region);
                 batcher.ClipEnd();
             }
@@ -444,7 +444,7 @@ namespace ClassicUO.Renderer
                 }
             }
 
-            batcher.SetSampler(null);
+            batcher.SetSampler(GfxSampler.PointClamp);
             batcher.End();
         }
 

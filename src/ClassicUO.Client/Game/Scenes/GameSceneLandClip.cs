@@ -1,3 +1,4 @@
+using ClassicUO.Graphics;
 using System;
 using ClassicUO.Game.GameObjects;
 using ClassicUO.Renderer;
@@ -115,9 +116,9 @@ namespace ClassicUO.Game.Scenes
                 UltimaBatcher2D.LandQueueCheck.Surface();
 #endif
                 batcher.Begin(Camera.ViewTransformMatrix);
-                batcher.SetStencil(DepthStencilState.Default);
-                batcher.SetBlendState(BlendState.Opaque);
-                batcher.SetLandClip(null, _offset.Y / 22f, recording: true);
+                batcher.SetStencil(GfxDepth.ReadWrite);
+                batcher.SetBlendState(GfxBlend.Opaque);
+                batcher.SetLandClip((GfxTexture)null, _offset.Y / 22f, recording: true);
                 lists.DrawLandSurface(batcher, _maxGroundZ, _visibleChunks, _offset.X, _offset.Y);
                 batcher.EndLandClip();
                 completed = true;
@@ -128,8 +129,8 @@ namespace ClassicUO.Game.Scenes
                 // World color is preserved; only the land's old key/depth is removed.
                 device.SetRenderTarget(_landWorld);
                 device.Clear(ClearOptions.DepthBuffer | ClearOptions.Stencil, Color.Black, 1, 0);
-                batcher.SetBlendState(null);
-                batcher.SetStencil(completed ? DepthStencilState.Default : null);
+                batcher.SetBlendState(GfxBlend.AlphaBlend);
+                batcher.SetStencil(completed ? GfxDepth.ReadWrite : GfxDepth.Off);
                 if (completed)
                 {
 #if CUO_DEVTOOLS

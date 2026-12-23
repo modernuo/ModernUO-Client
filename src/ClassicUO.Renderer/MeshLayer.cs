@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 using System;
+using System.Runtime.InteropServices;
 using BitOperations = System.Numerics.BitOperations;
 using System.Runtime.CompilerServices;
 using ClassicUO.Graphics;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 using static ClassicUO.Renderer.UltimaBatcher2D;
 
 namespace ClassicUO.Renderer
@@ -32,7 +32,7 @@ namespace ClassicUO.Renderer
         public int Count;
 
         // GPU vertex buffer
-        public DynamicVertexBuffer VertexBuffer;
+        public GfxBuffer VertexBuffer;
 
         // Per-frame visibility filtering
         private short[] _visibleIndexData = new short[INITIAL_CAPACITY * 6];
@@ -72,7 +72,7 @@ namespace ClassicUO.Renderer
             + VisibleRuns.Length * (IntPtr.Size + 2 * sizeof(int));
 
         /// <summary>Bytes of this layer's GPU vertex buffer ([gcs] pools line).</summary>
-        public long GpuBytes => VertexBuffer == null || VertexBuffer.IsDisposed ? 0 : (long)VertexBuffer.VertexCount * (PositionNormalTextureColor4.SIZE_IN_BYTES / 4);
+        public long GpuBytes => VertexBuffer == null || VertexBuffer.IsDisposed ? 0 : VertexBuffer.SizeInBytes;
 
         /// <summary>
         /// Ensures internal arrays can hold at least <paramref name="minCapacity"/> sprites.
@@ -414,33 +414,19 @@ namespace ClassicUO.Renderer
         /// <summary>
         /// Uploads all vertex data to the GPU buffer. Creates or resizes as needed.
         /// </summary>
-        public unsafe void UploadVertexBuffer(GraphicsDevice graphicsDevice)
+        public void UploadVertexBuffer(GfxDevice gfx)
         {
             if (Count == 0)
                 return;
 
-            int requiredVertices = Count * 4;
-            if (VertexBuffer == null || VertexBuffer.IsDisposed || VertexBuffer.VertexCount < requiredVertices)
+            int requiredBytes = Count * PositionNormalTextureColor4.SIZE_IN_BYTES;
+            if (VertexBuffer == null || VertexBuffer.IsDisposed || VertexBuffer.SizeInBytes < requiredBytes)
             {
                 VertexBuffer?.Dispose();
-                VertexBuffer = new DynamicVertexBuffer(
-                    graphicsDevice,
-                    PositionNormalTextureColor4.VertexDeclaration,
-                    requiredVertices,
-                    BufferUsage.WriteOnly
-                );
+                VertexBuffer = gfx.CreateBuffer(GfxBufferKind.QuadVertices, requiredBytes, true);
             }
 
-            fixed (PositionNormalTextureColor4* p = &Vertices[0])
-            {
-                VertexBuffer.SetDataPointerEXT(
-                    0,
-                    (IntPtr)p,
-                    Count * PositionNormalTextureColor4.SIZE_IN_BYTES,
-                    SetDataOptions.Discard
-                );
-            }
-
+            WriteVertices(gfx);
             GpuSuspend.NoteBufferUpload();
 
             if (UltimaBatcher2D.CollectFrameStats)
@@ -538,23 +524,14 @@ namespace ClassicUO.Renderer
 
 
         /// <summary>
-        /// Uploads the per-frame visible index data to a shared DynamicIndexBuffer.
+        /// Uploads the per-frame visible index data to a shared index buffer.
         /// </summary>
-        public unsafe void UploadVisibleIndices(DynamicIndexBuffer indexBuffer)
+        public void UploadVisibleIndices(GfxDevice gfx, GfxBuffer indexBuffer)
         {
             if (VisibleSpriteCount == 0)
                 return;
 
-            fixed (short* p = &_visibleIndexData[0])
-            {
-                indexBuffer.SetDataPointerEXT(
-                    0,
-                    (IntPtr)p,
-                    VisibleSpriteCount * 6 * sizeof(short),
-                    SetDataOptions.Discard
-                );
-            }
-
+            gfx.Write(indexBuffer, 0, MemoryMarshal.AsBytes(VisibleIndices), GfxWrite.Discard);
             GpuSuspend.NoteBufferUpload();
 
             if (UltimaBatcher2D.CollectFrameStats)
@@ -567,7 +544,7 @@ namespace ClassicUO.Renderer
         /// Re-uploads vertex data when alpha/hue has been modified.
         /// Uses full buffer Discard to avoid partial-update driver bugs on Intel GPUs.
         /// </summary>
-        public unsafe void FlushAlphaChanges()
+        public void FlushAlphaChanges(GfxDevice gfx)
         {
             CommitAlpha();
 
@@ -576,16 +553,7 @@ namespace ClassicUO.Renderer
 
             _alphaDirty = false;
 
-            fixed (PositionNormalTextureColor4* p = &Vertices[0])
-            {
-                VertexBuffer.SetDataPointerEXT(
-                    0,
-                    (IntPtr)p,
-                    Count * PositionNormalTextureColor4.SIZE_IN_BYTES,
-                    SetDataOptions.Discard
-                );
-            }
-
+            WriteVertices(gfx);
             GpuSuspend.NoteBufferUpload();
 
             if (UltimaBatcher2D.CollectFrameStats)
@@ -593,6 +561,9 @@ namespace ClassicUO.Renderer
                 UltimaBatcher2D.FrameMeshAlphaBytes += Count * PositionNormalTextureColor4.SIZE_IN_BYTES;
             }
         }
+
+        private void WriteVertices(GfxDevice gfx) =>
+            gfx.Write(VertexBuffer, 0, MemoryMarshal.AsBytes(new ReadOnlySpan<PositionNormalTextureColor4>(Vertices, 0, Count)), GfxWrite.Discard);
 
         public void Reset()
         {

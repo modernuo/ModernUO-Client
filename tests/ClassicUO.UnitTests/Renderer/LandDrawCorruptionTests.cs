@@ -20,7 +20,7 @@ namespace ClassicUO.UnitTests.Renderer;
 public class LandDrawCorruptionTests
 {
     [Theory]
-    [InlineData("batch", "DrawLandQuad", "DrawIndexedPrimitives", 6)]
+    [InlineData("batch", "DrawLandQuad", "DrawIndexed", 2)]
     [InlineData("gpu", "DrawFramePrimitives", "SDL_DrawGPUPrimitives", 4)]
     public void NativeDrawAndLiveObservationUseTheSameArgumentLoads(string project, string owner, string nativeName, int arguments)
     {
@@ -75,18 +75,18 @@ public class LandDrawCorruptionTests
     {
         var control = Execute(null);
         Assert.Equal(2, control.Draws);
-        Assert.Equal(72, control.LastBaseVertex);
+        Assert.Equal(108, control.LastFirstIndex);
         Assert.Equal(0, control.Mismatches);
         var corrupt = Execute(corruption);
         Assert.Equal(2, corrupt.Draws);
-        Assert.NotEqual(control.LastBaseVertex, corrupt.LastBaseVertex);
+        Assert.NotEqual(control.LastFirstIndex, corrupt.LastFirstIndex);
         Assert.True(corrupt.Mismatches > 0, $"executed {corruption} escaped the live checker");
     }
 
     [Fact]
     public void DeletedNativeDrawWithIntactObservationFailsTheExecutionGate()
     {
-        void Validate((int Draws, int LastBaseVertex, long Mismatches) result)
+        void Validate((int Draws, int LastFirstIndex, long Mismatches) result)
         {
             Assert.Equal(2, result.Draws);
             Assert.Equal(0, result.Mismatches);
@@ -97,7 +97,7 @@ public class LandDrawCorruptionTests
         Assert.NotNull(Record.Exception(() => Validate(corrupt)));
     }
 
-    private static (int Draws, int LastBaseVertex, long Mismatches) Execute(string corruption)
+    private static (int Draws, int LastFirstIndex, long Mismatches) Execute(string corruption)
     {
         // Execute the real range walk, InternalDrawLand and live reference in a private assembly.
         // Only device access is replaced: no graphics device or client is created by this test.
@@ -108,8 +108,8 @@ public class LandDrawCorruptionTests
         var range = batch.Methods.Single(m => m.Name == "DrawRangeLand");
         var draw = batch.Methods.Single(m => m.Name == "InternalDrawLand");
         var nativeCount = new FieldDefinition("TestNativeDraws", Mono.Cecil.FieldAttributes.Public | Mono.Cecil.FieldAttributes.Static, module.TypeSystem.Int32);
-        var nativeBase = new FieldDefinition("TestNativeBase", Mono.Cecil.FieldAttributes.Public | Mono.Cecil.FieldAttributes.Static, module.TypeSystem.Int32);
-        batch.Fields.Add(nativeCount); batch.Fields.Add(nativeBase);
+        var nativeFirst = new FieldDefinition("TestNativeFirst", Mono.Cecil.FieldAttributes.Public | Mono.Cecil.FieldAttributes.Static, module.TypeSystem.Int32);
+        batch.Fields.Add(nativeCount); batch.Fields.Add(nativeFirst);
 
         void Return(MethodDefinition method, int? value = null)
         {
@@ -118,7 +118,7 @@ public class LandDrawCorruptionTests
             if (value.HasValue) il.Emit(OpCodes.Ldc_I4, value.Value);
             il.Emit(OpCodes.Ret);
         }
-        Return(batch.Methods.Single(m => m.Name == "ApplyStates"));
+        Return(batch.Methods.Single(m => m.Name == "ApplyNormalStates"));
         Return(batch.Methods.Single(m => m.Name == "UsePage"));
         Return(batch.Methods.Single(m => m.Name == "UpdateVertexBuffer"), 17);
         Return(checker.Methods.Single(m => m.Name == "Bound"));
@@ -163,14 +163,14 @@ public class LandDrawCorruptionTests
         }
 
         // Substitute device calls with signature-identical managed stubs. The native draw stub
-        // records the arguments that would reach FNA, independently of checker observations.
+        // records the arguments that would reach the device, independently of checker observations.
         int stubId = 0;
-        foreach (var owner in batch.Methods.Where(m => m.Name is "InternalDrawLand" or "DrawLandQuad").ToArray())
+        foreach (var owner in batch.Methods.Where(m => m.Name is "InternalDrawLand" or "BindTexture" or "DrawLandQuad").ToArray())
         foreach (var call in owner.Body.Instructions.ToArray())
         {
-            if (call.Operand is not MethodReference target || target.DeclaringType.Namespace != "Microsoft.Xna.Framework.Graphics") continue;
-            if (target.Name is not ("get_Textures" or "set_Item" or "DrawIndexedPrimitives")) continue;
-            if (corruption == "missing-native" && target.Name == "DrawIndexedPrimitives")
+            if (call.Operand is not MethodReference target || target.DeclaringType.Name != nameof(GfxDevice)) continue;
+            if (target.Name is not ("Bind" or "DrawIndexed")) continue;
+            if (corruption == "missing-native" && target.Name == "DrawIndexed")
             {
                 // Delete the native call while leaving its observation and argument evaluation intact.
                 var deletionIl = owner.Body.GetILProcessor();
@@ -184,10 +184,10 @@ public class LandDrawCorruptionTests
             foreach (var parameter in target.Parameters) stub.Parameters.Add(new ParameterDefinition(parameter.ParameterType));
             batch.Methods.Add(stub);
             var il = stub.Body.GetILProcessor();
-            if (target.Name == "DrawIndexedPrimitives")
+            if (target.Name == "DrawIndexed")
             {
                 il.Emit(OpCodes.Ldsfld, nativeCount); il.Emit(OpCodes.Ldc_I4_1); il.Emit(OpCodes.Add); il.Emit(OpCodes.Stsfld, nativeCount);
-                il.Emit(OpCodes.Ldarg, stub.Parameters[2]); il.Emit(OpCodes.Stsfld, nativeBase);
+                il.Emit(OpCodes.Ldarg, stub.Parameters[3]); il.Emit(OpCodes.Stsfld, nativeFirst);
             }
             else if (target.ReturnType.MetadataType != MetadataType.Void) il.Emit(OpCodes.Ldnull);
             il.Emit(OpCodes.Ret);
@@ -204,7 +204,7 @@ public class LandDrawCorruptionTests
             var check = type.GetNestedType("LandBatchCheck", BindingFlags.NonPublic)!;
             var batcher = RuntimeHelpers.GetUninitializedObject(type);
             // The fake native layer accepts a null device, but the batcher property must exist.
-            using var gfx = new FnaGfxDevice(new FakeFnaDevice(), false); // the draw asks for FNA's texture (phase 1 bridge)
+            using var gfx = new FnaGfxDevice(new FakeFnaDevice(), false);
             GfxTexture a = gfx.CreateTexture(64, 64, GfxFormat.Rgba8);
             GfxTexture b = gfx.CreateTexture(64, 64, GfxFormat.Rgba8);
             var vertex = type.GetNestedType("PositionNormalTextureColor4")!;
@@ -214,7 +214,7 @@ public class LandDrawCorruptionTests
             object reference = check.GetField("Reference", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
             Assert.NotNull(reference);
             Assert.Equal(2, reference.GetType().GetField("_next", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(reference));
-            return ((int)type.GetField(nativeCount.Name)!.GetValue(null)!, (int)type.GetField(nativeBase.Name)!.GetValue(null)!,
+            return ((int)type.GetField(nativeCount.Name)!.GetValue(null)!, (int)type.GetField(nativeFirst.Name)!.GetValue(null)!,
                 (long)check.GetField("_mismatches", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!);
         }
         finally { context.Unload(); }

@@ -67,8 +67,6 @@ namespace ClassicUO.Game.Scenes
         // light's occluders for the frame, one after the other)
         private int _occBase;
         // one write and one test state per stencil reference (1..255), made on first use and kept with the scene
-        internal DepthStencilState[] _occWrite, _occTest;
-        internal BlendState _noColorBlend;
         // FrameStats: the light pass's occluder search and masked-draw time (Stopwatch ticks), lights drawn masked and their
         // occluder sprites
         private long _loSearchTicks, _loMaskTicks;
@@ -244,7 +242,7 @@ namespace ClassicUO.Game.Scenes
 
                 if (stencilSet)
                 {
-                    batcher.SetStencil(null);
+                    batcher.SetStencil(GfxDepth.Off);
                     stencilSet = false;
                 }
 
@@ -375,9 +373,8 @@ namespace ClassicUO.Game.Scenes
                 _stencilRef = 1;
             }
 
-            EnsureOcclusionStates();
-            batcher.SetStencil(_occWrite[_stencilRef]);
-            batcher.SetBlendState(_noColorBlend);
+            batcher.SetStencil(GfxDepth.StencilWrite, _stencilRef);
+            batcher.SetBlendState(GfxBlend.NoColour);
 
             for (int i = first, end = first + n; i < end; i++)
             {
@@ -390,8 +387,8 @@ namespace ClassicUO.Game.Scenes
                 batcher.Draw(o.Texture, new Vector2(o.DrawX, o.DrawY), o.UV, maskHue, 0f);
             }
 
-            batcher.SetStencil(_occTest[_stencilRef]);
-            batcher.SetBlendState(BlendState.Additive);
+            batcher.SetStencil(GfxDepth.StencilNotEqual, _stencilRef);
+            batcher.SetBlendState(GfxBlend.Additive);
             batcher.Draw(lightInfo.Texture, pos, lightInfo.UV, hue, 0f);
             _loMaskTicks += FrameStats.Stamp() - t0;
             _loFrameMasked++;
@@ -410,44 +407,6 @@ namespace ClassicUO.Game.Scenes
             {
                 _occluders[i].Texture = null;
             }
-        }
-
-        internal void EnsureOcclusionStates()
-        {
-            if (_occWrite != null)
-            {
-                return;
-            }
-
-            _occWrite = new DepthStencilState[256];
-            _occTest = new DepthStencilState[256];
-
-            for (int r = 1; r < 256; r++)
-            {
-                _occWrite[r] = new DepthStencilState
-                {
-                    DepthBufferEnable = false,
-                    StencilEnable = true,
-                    StencilFunction = CompareFunction.Always,
-                    StencilPass = StencilOperation.Replace,
-                    ReferenceStencil = r,
-                    StencilMask = -1,
-                    StencilWriteMask = -1
-                };
-                _occTest[r] = new DepthStencilState
-                {
-                    DepthBufferEnable = false,
-                    StencilEnable = true,
-                    StencilFunction = CompareFunction.NotEqual,
-                    StencilPass = StencilOperation.Keep,
-                    StencilFail = StencilOperation.Keep,
-                    ReferenceStencil = r,
-                    StencilMask = -1,
-                    StencilWriteMask = 0
-                };
-            }
-
-            _noColorBlend = new BlendState { ColorWriteChannels = ColorWriteChannels.None };
         }
 
         // the occluders of light l (its quad at left, top, w x h), whose drawn art covers its light point

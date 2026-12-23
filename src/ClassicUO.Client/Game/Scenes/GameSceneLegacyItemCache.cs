@@ -20,6 +20,7 @@ namespace ClassicUO.Game.Scenes
         private ulong _legacySceneKey, _legacyRangeKey;
         private object _legacyArts, _legacyMap, _legacyTileData;
         private GraphicsDevice _legacyDevice;
+        private GfxDevice _legacyGfx;
         private int _legacyDeviceGeneration;
 
         private void LegacyDeviceReset(object sender, EventArgs args) => _legacyDeviceGeneration++;
@@ -28,6 +29,7 @@ namespace ClassicUO.Game.Scenes
         {
             if (_legacyDevice != null) _legacyDevice.DeviceReset -= LegacyDeviceReset;
             _legacyDevice = null;
+            _legacyGfx = null;
             _legacyItemRuns.Dispose();
         }
 
@@ -47,6 +49,7 @@ namespace ClassicUO.Game.Scenes
             {
                 if (_legacyDevice != null) _legacyDevice.DeviceReset -= LegacyDeviceReset;
                 _legacyDevice = batcher.GraphicsDevice;
+                _legacyGfx = batcher.Gfx;
                 _legacyDevice.DeviceReset += LegacyDeviceReset;
                 _legacyDeviceGeneration++;
             }
@@ -148,7 +151,7 @@ namespace ClassicUO.Game.Scenes
                 cache.Invalidate();
                 return false;
             }
-            if (!cache.EnsureBuffer(_legacyDevice, _legacyDeviceGeneration)) return false;
+            if (!cache.EnsureBuffer(_legacyGfx, _legacyDeviceGeneration)) return false;
             item.DrawnFrame = _drawFrame;
             if (_vmCount) CountMarginListed(item);
             _legacyItemRuns.Queue(cache, index, _renderLists.StaticsCount);

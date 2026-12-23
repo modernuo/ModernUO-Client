@@ -3,9 +3,8 @@ using FluentAssertions;
 using Microsoft.Xna.Framework;
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
-using System.Text.RegularExpressions;
+using Mono.Cecil;
 using Xunit;
 
 namespace ClassicUO.UnitTests.Renderer
@@ -21,7 +20,7 @@ namespace ClassicUO.UnitTests.Renderer
             Count = count,
             Scissor = new Rectangle(0, 0, 1280, 720),
             Transform = Matrix.Identity,
-            Viewport = new Microsoft.Xna.Framework.Graphics.Viewport(0, 0, 1280, 720),
+            Viewport = new Rectangle(0, 0, 1280, 720),
             Brightlight = float.NaN,
             CircleRadius = float.NaN,
             AfterBegin = true
@@ -91,13 +90,13 @@ namespace ClassicUO.UnitTests.Renderer
         public static IEnumerable<object[]> StateChanges()
         {
             yield return new object[] { "split", (Func<RecordedSegment, RecordedSegment>)(s => { s.Count = 1; return s; }) };
-            yield return new object[] { "blend", (Func<RecordedSegment, RecordedSegment>)(s => { s.Blend = Microsoft.Xna.Framework.Graphics.BlendState.Additive; return s; }) };
+            yield return new object[] { "blend", (Func<RecordedSegment, RecordedSegment>)(s => { s.Blend = ClassicUO.Graphics.GfxBlend.Additive; return s; }) };
             yield return new object[] { "scissor on", (Func<RecordedSegment, RecordedSegment>)(s => { s.ScissorEnabled = true; return s; }) };
             yield return new object[] { "scissor rect", (Func<RecordedSegment, RecordedSegment>)(s => { s.Scissor = new Rectangle(10, 10, 100, 100); return s; }) };
             yield return new object[] { "transform", (Func<RecordedSegment, RecordedSegment>)(s => { s.Transform = Matrix.CreateScale(1.5f); return s; }) };
             yield return new object[] { "viewport size", (Func<RecordedSegment, RecordedSegment>)(s => { s.Viewport.Width = 1920; return s; }) };
             yield return new object[] { "viewport origin", (Func<RecordedSegment, RecordedSegment>)(s => { s.Viewport.X = 10; return s; }) };
-            yield return new object[] { "viewport depth", (Func<RecordedSegment, RecordedSegment>)(s => { s.Viewport.MaxDepth = 0.5f; return s; }) };
+            yield return new object[] { "stencil reference", (Func<RecordedSegment, RecordedSegment>)(s => { s.StencilRef = 1; return s; }) };
             yield return new object[] { "brightlight", (Func<RecordedSegment, RecordedSegment>)(s => { s.Brightlight = 1.5f; return s; }) };
             yield return new object[] { "transparency circle", (Func<RecordedSegment, RecordedSegment>)(s => { s.CircleRadius = 64; return s; }) };
             yield return new object[] { "effect apply", (Func<RecordedSegment, RecordedSegment>)(s => { s.AfterBegin = false; return s; }) };
@@ -150,84 +149,34 @@ namespace ClassicUO.UnitTests.Renderer
     // place, like the minimap's atlas slot, would otherwise leave a stale cached UI).
     public class TextureUploadSitesTests
     {
-        private static readonly Regex Upload = new(@"([A-Za-z_][A-Za-z0-9_\[\]\.]*)\??\.(SetData|SetDataPointerEXT)\s*[<(]|\b(?:Gfx|_device|device)\.Update\(", RegexOptions.Compiled);
-
-        private static string FindSrc()
-        {
-            for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir != null; dir = dir.Parent)
-            {
-                string src = Path.Combine(dir.FullName, "src", "ClassicUO.Renderer");
-
-                if (Directory.Exists(src))
-                {
-                    return Path.Combine(dir.FullName, "src");
-                }
-            }
-
-            return null;
-        }
-
+        // in the compiled code, so whatever the receiver is called
         [Fact]
         public void EveryTextureUpload_BumpsTheEpoch()
         {
-            string src = FindSrc();
-            src.Should().NotBeNull();
             var missing = new List<string>();
             int sites = 0;
 
-            foreach (string project in new[] { "ClassicUO.Client", "ClassicUO.Renderer", "ClassicUO.Assets", "ClassicUO.Utility" })
+            foreach (System.Reflection.Assembly assembly in new[] { typeof(ClassicUO.GameController).Assembly, typeof(UltimaBatcher2D).Assembly,
+                         typeof(ClassicUO.Assets.UOFileManager).Assembly, typeof(ClassicUO.Utility.Logging.Log).Assembly })
             {
-                string root = Path.Combine(src, project);
+                using ModuleDefinition module = ModuleDefinition.ReadModule(assembly.Location);
 
-                if (!Directory.Exists(root))
+                foreach (MethodDefinition method in module.GetTypes().SelectMany(t => t.Methods).Where(m => m.HasBody))
                 {
-                    continue;
-                }
+                    List<MethodReference> calls = method.Body.Instructions.Select(i => i.Operand).OfType<MethodReference>().ToList();
 
-                foreach (string file in Directory.EnumerateFiles(root, "*.cs", SearchOption.AllDirectories))
-                {
-                    if (file.Contains(Path.DirectorySeparatorChar + "obj" + Path.DirectorySeparatorChar) ||
-                        file.Contains(Path.DirectorySeparatorChar + "bin" + Path.DirectorySeparatorChar))
+                    for (int i = 0; i < calls.Count; i++)
                     {
-                        continue;
-                    }
-
-                    string[] lines = File.ReadAllLines(file);
-
-                    for (int i = 0; i < lines.Length; i++)
-                    {
-                        string line = lines[i].TrimStart();
-
-                        if (line.StartsWith("//") || line.StartsWith("*") || line.StartsWith("///"))
-                        {
-                            continue;
-                        }
-
-                        Match m = Upload.Match(lines[i]);
-
-                        // vertex and index buffers aren't textures
-                        if (!m.Success || m.Groups[1].Value.Contains("buffer", StringComparison.OrdinalIgnoreCase) ||
-                            m.Groups[1].Value.EndsWith("Buffer", StringComparison.Ordinal))
+                        if (!IsUpload(calls[i]))
                         {
                             continue;
                         }
 
                         sites++;
-                        bool bumped = false;
 
-                        for (int j = i; j < Math.Min(lines.Length, i + 14); j++)
+                        if (!calls.Skip(i + 1).Any(c => c.Name == nameof(TextureUploads.Changed) && c.DeclaringType.Name == nameof(TextureUploads)))
                         {
-                            if (lines[j].Contains("TextureUploads.Changed()"))
-                            {
-                                bumped = true;
-
-                                break;
-                            }
-                        }
-
-                        if (!bumped)
-                        {
-                            missing.Add($"{Path.GetRelativePath(src, file)}:{i + 1}: {line}");
+                            missing.Add(method.FullName);
                         }
                     }
                 }
@@ -236,5 +185,9 @@ namespace ClassicUO.UnitTests.Renderer
             sites.Should().BeGreaterThan(5, "the scan must find the known upload sites");
             missing.Should().BeEmpty();
         }
+
+        private static bool IsUpload(MethodReference call) =>
+            call.DeclaringType.Name == nameof(ClassicUO.Graphics.GfxDevice) && call.Name == nameof(ClassicUO.Graphics.GfxDevice.Update) ||
+            call.DeclaringType.Name is "Texture2D" or "RenderTarget2D" && call.Name.StartsWith("SetData", StringComparison.Ordinal);
     }
 }

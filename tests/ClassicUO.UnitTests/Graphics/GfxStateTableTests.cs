@@ -18,39 +18,70 @@ using Xunit;
 
 namespace ClassicUO.UnitTests.Graphics
 {
-    // Every value of the closed sets is the state object the client uses today, field by field. The expected side is always the
-    // client's own object (or the FNA preset it names), never a copy of its values.
+    // Every value of the closed sets, field by field. The expected side is the state object the client drew with while it used
+    // FNA's own (its definitions, moved here when the batcher took the values), or the FNA preset it named.
     public sealed class GfxStateTableTests
     {
-        private static readonly GameScene Scene = MakeScene();
+        private static BlendState Colour(Blend source, Blend destination, BlendFunction function = BlendFunction.Add) =>
+            new() { ColorSourceBlend = source, ColorDestinationBlend = destination, ColorBlendFunction = function };
 
-        private static GameScene MakeScene()
+        private static BlendState Both(Blend source, Blend destination, Blend alphaSource, Blend alphaDestination) => new()
         {
-            var scene = (GameScene)RuntimeHelpers.GetUninitializedObject(typeof(GameScene));
-            GC.SuppressFinalize(scene);
-            scene.EnsureOcclusionStates();
-            scene.EnsureLightBakeBlends();
+            ColorSourceBlend = source, ColorDestinationBlend = destination, AlphaSourceBlend = alphaSource, AlphaDestinationBlend = alphaDestination
+        };
 
-            return scene;
-        }
+        private static DepthStencilState StencilOff() => new()
+        {
+            StencilEnable = false,
+            DepthBufferEnable = false,
+            StencilFunction = CompareFunction.NotEqual,
+            ReferenceStencil = -1,
+            StencilMask = -1,
+            StencilFail = StencilOperation.Keep,
+            StencilDepthBufferFail = StencilOperation.Keep,
+            StencilPass = StencilOperation.Keep
+        };
+
+        private static DepthStencilState Occluders(int r) => new()
+        {
+            DepthBufferEnable = false,
+            StencilEnable = true,
+            StencilFunction = CompareFunction.Always,
+            StencilPass = StencilOperation.Replace,
+            ReferenceStencil = r,
+            StencilMask = -1,
+            StencilWriteMask = -1
+        };
+
+        private static DepthStencilState MaskedLight(int r) => new()
+        {
+            DepthBufferEnable = false,
+            StencilEnable = true,
+            StencilFunction = CompareFunction.NotEqual,
+            StencilPass = StencilOperation.Keep,
+            StencilFail = StencilOperation.Keep,
+            ReferenceStencil = r,
+            StencilMask = -1,
+            StencilWriteMask = 0
+        };
 
         private static readonly (GfxBlend Value, string Source, BlendState State)[] Blends =
         {
             (GfxBlend.AlphaBlend, "batcher default, UI, aura", BlendState.AlphaBlend),
             (GfxBlend.Additive, "lights, lightning, world map", BlendState.Additive),
             (GfxBlend.Opaque, "composite, UI cache, land surface", BlendState.Opaque),
-            (GfxBlend.Multiply, "effect Multiply", GameEffect.BlendStateOf(GraphicEffectBlendMode.Multiply)),
-            (GfxBlend.Multiply, "darkness", GameScene.LightCompositeBlends.Darkness),
-            (GfxBlend.Screen, "effect Screen", GameEffect.BlendStateOf(GraphicEffectBlendMode.Screen)),
-            (GfxBlend.Screen, "effect ScreenMore", GameEffect.BlendStateOf(GraphicEffectBlendMode.ScreenMore)),
-            (GfxBlend.ScreenLess, "effect ScreenLess", GameEffect.BlendStateOf(GraphicEffectBlendMode.ScreenLess)),
-            (GfxBlend.HalfTransparent, "effect NormalHalfTransparent", GameEffect.BlendStateOf(GraphicEffectBlendMode.NormalHalfTransparent)),
-            (GfxBlend.ShadowBlue, "effect ShadowBlue", GameEffect.BlendStateOf(GraphicEffectBlendMode.ShadowBlue)),
-            (GfxBlend.NonPremultiplied, "aura", Aura._blend.Value),
-            (GfxBlend.AltLights, "alternative lights", GameScene.LightCompositeBlends.AltLights),
-            (GfxBlend.LightBake, "light bake", Scene._lkBakeBlend),
-            (GfxBlend.BakedLight, "baked light draw", Scene._lkDrawBlend),
-            (GfxBlend.NoColour, "light occluders", Scene._noColorBlend)
+            (GfxBlend.Multiply, "effect Multiply", Colour(Blend.Zero, Blend.SourceColor)),
+            (GfxBlend.Multiply, "darkness", Colour(Blend.Zero, Blend.SourceColor)),
+            (GfxBlend.Screen, "effect Screen", Colour(Blend.One, Blend.One)),
+            (GfxBlend.Screen, "effect ScreenMore", Colour(Blend.One, Blend.One)),
+            (GfxBlend.ScreenLess, "effect ScreenLess", Colour(Blend.DestinationColor, Blend.InverseSourceAlpha)),
+            (GfxBlend.HalfTransparent, "effect NormalHalfTransparent", Colour(Blend.DestinationColor, Blend.SourceColor)),
+            (GfxBlend.ShadowBlue, "effect ShadowBlue", Colour(Blend.SourceColor, Blend.InverseSourceColor, BlendFunction.ReverseSubtract)),
+            (GfxBlend.NonPremultiplied, "aura", Both(Blend.SourceAlpha, Blend.InverseSourceAlpha, Blend.SourceAlpha, Blend.InverseSourceAlpha)),
+            (GfxBlend.AltLights, "alternative lights", Colour(Blend.DestinationColor, Blend.One)),
+            (GfxBlend.LightBake, "light bake", Both(Blend.SourceAlpha, Blend.One, Blend.One, Blend.One)),
+            (GfxBlend.BakedLight, "baked light draw", Both(Blend.One, Blend.One, Blend.One, Blend.One)),
+            (GfxBlend.NoColour, "light occluders", new BlendState { ColorWriteChannels = ColorWriteChannels.None })
         };
 
         private static (string Name, object Value)[] Fields(object state) =>
@@ -88,14 +119,14 @@ namespace ClassicUO.UnitTests.Graphics
         [Fact]
         public void Every_Depth_Is_The_Clients()
         {
-            Same(UltimaBatcher2D.NewStencilOff(), FnaStates.Depth(GfxDepth.Off, 0), "batcher default");
+            Same(StencilOff(), FnaStates.Depth(GfxDepth.Off, 0), "batcher default");
             Same(DepthStencilState.Default, FnaStates.Depth(GfxDepth.ReadWrite, 0), "world");
             Same(DepthStencilState.DepthRead, FnaStates.Depth(GfxDepth.Read, 0), "effects");
 
             for (int r = 1; r < 256; r++)
             {
-                Same(Scene._occWrite[r], FnaStates.Depth(GfxDepth.StencilWrite, r), "occluders " + r);
-                Same(Scene._occTest[r], FnaStates.Depth(GfxDepth.StencilNotEqual, r), "masked light " + r);
+                Same(Occluders(r), FnaStates.Depth(GfxDepth.StencilWrite, r), "occluders " + r);
+                Same(MaskedLight(r), FnaStates.Depth(GfxDepth.StencilNotEqual, r), "masked light " + r);
             }
 
             Assert.Equal(5, Enum.GetValues<GfxDepth>().Length);
@@ -114,7 +145,15 @@ namespace ClassicUO.UnitTests.Graphics
         }
 
         [Fact]
-        public void The_Rasterizer_Is_The_Batchers() => Same(UltimaBatcher2D.NewRasterizerState(), FnaStates.NewRasterizer(), "batcher");
+        public void The_Rasterizer_Is_The_Batchers() => Same(new RasterizerState
+        {
+            CullMode = CullMode.CullCounterClockwiseFace,
+            FillMode = FillMode.Solid,
+            DepthBias = 0,
+            MultiSampleAntiAlias = true,
+            ScissorTestEnable = true,
+            SlopeScaleDepthBias = 0
+        }, FnaStates.NewRasterizer(), "batcher");
 
         [Fact]
         public void Vertex_Layouts_Are_The_Batchers()

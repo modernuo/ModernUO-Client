@@ -81,6 +81,7 @@ namespace ClassicUO
 
         /// <summary>The device of our textures; the rest of the drawing still uses GraphicsDevice (phase 1 of the FNA removal).</summary>
         internal GfxDevice Gfx { get; private set; }
+        internal UltimaBatcher2D Batcher => _uoSpriteBatch;
 
         public Rectangle ClientBounds
         {
@@ -356,8 +357,8 @@ namespace ClassicUO
 
             SetRefreshRate(Settings.GlobalSettings.FPS);
 
-            _uoSpriteBatch = new UltimaBatcher2D(GraphicsDevice);
             Gfx = new FnaGfxDevice(GraphicsDevice, Renderer.Resources.GetUOShader().ToArray(), GpuInterop.SupportsHardwareInstancing(GraphicsDevice));
+            _uoSpriteBatch = new UltimaBatcher2D(GraphicsDevice, Gfx);
             GraphicsDevice.DeviceReset += (_, _) =>
             {
                 _uiCache.Invalidate();

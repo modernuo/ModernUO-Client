@@ -42,10 +42,10 @@ internal static class LandClipCheck
     {
         if (!Enabled) return;
         bool effect = obj is ClassicUO.Game.GameObjects.GameEffect;
-        var blend = obj is ClassicUO.Game.GameObjects.LightningEffect ? Microsoft.Xna.Framework.Graphics.BlendState.Additive
+        ClassicUO.Graphics.GfxBlend? blend = obj is ClassicUO.Game.GameObjects.LightningEffect ? ClassicUO.Graphics.GfxBlend.Additive
             : obj is ClassicUO.Game.GameObjects.GameEffect e && obj is not ClassicUO.Game.GameObjects.DragEffect
                 ? ClassicUO.Game.GameObjects.GameEffect.BlendStateOf(e.Blend) : null;
-        ClassicUO.Renderer.UltimaBatcher2D.LandQueueCheck.Object($"{obj.GetType().Name}:{System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(obj):X8}@{obj.X},{obj.Y},{obj.Z}", effect, blend);
+        ClassicUO.Renderer.UltimaBatcher2D.LandQueueCheck.Object($"{obj.GetType().Name}:{System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(obj):X8}@{obj.X},{obj.Y},{obj.Z}", effect, blend ?? ClassicUO.Graphics.GfxBlend.AlphaBlend);
     }
 
     [Conditional("CUO_DEVTOOLS")]

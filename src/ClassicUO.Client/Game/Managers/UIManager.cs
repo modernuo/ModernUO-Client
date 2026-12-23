@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
+using ClassicUO.Graphics;
 using ClassicUO.Configuration;
 using ClassicUO.Game.Scenes;
 using ClassicUO.Game.UI.Controls;
@@ -393,7 +394,7 @@ namespace ClassicUO.Game.Managers
             SortControlsByInfo();
 
             batcher.Begin();
-            batcher.SetStencil(DepthStencilState.Default);
+            batcher.SetStencil(GfxDepth.ReadWrite);
 
             float layerDepth = -10000;
 
@@ -416,7 +417,7 @@ namespace ClassicUO.Game.Managers
             _renderLists.DrawRenderLists(batcher, sbyte.MaxValue);
             Profiler.ExitContext(Profiler.ProfilerContext.RENDER_FRAME_UI);
 
-            batcher.SetStencil(null);
+            batcher.SetStencil(GfxDepth.Off);
             batcher.End();
         }
 

@@ -1159,7 +1159,7 @@ namespace ClassicUO.Game.UI.Gumps
             Vector3 hueVector = ShaderHueTranslator.GetHueVector(0);
             GfxTexture colorTexture = SolidColorTextureCache.GetTexture(_semiTransparentWhiteForGrid);
 
-            batcher.SetBlendState(BlendState.Additive);
+            batcher.SetBlendState(GfxBlend.Additive);
 
             for (int worldY = (srcRect.Y / GRID_SKIP) * GRID_SKIP; worldY < srcRect.Y + srcRect.Height; worldY += GRID_SKIP)
             {
@@ -1177,7 +1177,7 @@ namespace ClassicUO.Game.UI.Gumps
                 batcher.DrawLine(colorTexture, start, end, hueVector, 1, layerDepth);
             }
 
-            batcher.SetBlendState(null);
+            batcher.SetBlendState(GfxBlend.AlphaBlend);
         }
 
         private void DrawWMEntity

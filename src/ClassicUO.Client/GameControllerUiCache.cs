@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
+using ClassicUO.Graphics;
 using ClassicUO.Game.Managers;
 using ClassicUO.Renderer;
 using ClassicUO.Utility.Logging;
@@ -38,7 +39,7 @@ namespace ClassicUO
             public readonly RecordedPass Final = new();
 
             private int _targetsVersion = -1, _uploadEpoch = -1;
-            private Texture _hue0, _hue1;
+            private GfxTexture _hue0, _hue1;
 
             public void Invalidate()
             {
@@ -49,9 +50,9 @@ namespace ClassicUO
 
             // false when something outside the recordings changed since the last frame. epoch: TextureUploads.Epoch at the
             // frame's start, kept as is, so uploads made while this frame draws also count as a change next frame.
-            public bool CheckEnvironment(int targetsVersion, GraphicsDevice device, int epoch)
+            public bool CheckEnvironment(int targetsVersion, UltimaBatcher2D batcher, int epoch)
             {
-                Texture hue0 = device.Textures[1], hue1 = device.Textures[2];
+                GfxTexture hue0 = batcher.HueTable, hue1 = batcher.LightTable;
                 bool same = targetsVersion == _targetsVersion && epoch == _uploadEpoch && hue0 == _hue0 && hue1 == _hue1;
 
                 _targetsVersion = targetsVersion;
@@ -111,7 +112,7 @@ namespace ClassicUO
             }
 
             int epoch = TextureUploads.Epoch;
-            bool envSame = _uiCache.CheckEnvironment(_renderTargets.UiTargetsVersion, device, epoch);
+            bool envSame = _uiCache.CheckEnvironment(_renderTargets.UiTargetsVersion, batcher, epoch);
 
             // 1. scene UI and gumps
             device.SetRenderTarget(cacheTarget);
@@ -130,9 +131,9 @@ namespace ClassicUO
             batcher.BeginRecording(_uiCache.Final, Color.Transparent);
             FrameStats.Begin(FramePhase.UiCacheRecord);
             batcher.Begin();
-            batcher.SetBlendState(BlendState.Opaque);
+            batcher.SetBlendState(GfxBlend.Opaque);
             batcher.Draw(cacheTarget, new Rectangle(0, 0, cacheTarget.Width, cacheTarget.Height), Vector3.UnitZ, 0f);
-            batcher.SetBlendState(null);
+            batcher.SetBlendState(GfxBlend.AlphaBlend);
             batcher.End();
             DrawCursor();
             FrameStats.End(FramePhase.UiCacheRecord);

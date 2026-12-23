@@ -28,11 +28,11 @@ namespace ClassicUO.Game.Scenes
         public TextureRun[] Runs = BufferPool.Rent<TextureRun>(16);
         public int InstanceCount { get; private set; }
         public int RunCount { get; private set; }
-        public DynamicVertexBuffer Buffer { get; private set; }
+        public GfxBuffer Buffer { get; private set; }
         public int AtlasEpoch { get; private set; }
         private object _source;
         private int _sourceGeneration, _deviceGeneration;
-        private GraphicsDevice _device;
+        private GfxDevice _device;
         private bool _uploadDirty;
         private bool _texturesLive;
         private bool _texturesValidated;
@@ -241,26 +241,26 @@ namespace ClassicUO.Game.Scenes
         }
 
         /// <summary>A device generation change uploads the still-valid CPU mirror once. Asset changes require rebuilding it.</summary>
-        public bool EnsureBuffer(GraphicsDevice device, int generation)
+        public bool EnsureBuffer(GfxDevice device, int generation)
         {
-            if (!Valid || Dirty || device == null || device.IsDisposed) return false;
+            if (!Valid || Dirty || device == null) return false;
             if (InstanceCount == 0)
             {
                 ReleaseBuffer();
                 return true;
             }
             if (!ReferenceEquals(device, _device) || _deviceGeneration != generation || Buffer == null || Buffer.IsDisposed ||
-                Buffer.VertexCount < InstanceCount)
+                Buffer.Count < InstanceCount)
             {
                 ReleaseBuffer();
                 _device = device;
                 _deviceGeneration = generation;
-                Buffer = new DynamicVertexBuffer(device, LegacySpriteInstance.VertexDeclaration, Instances.Length, BufferUsage.WriteOnly);
+                Buffer = device.CreateBuffer(GfxBufferKind.SpriteInstances, Instances.Length * LegacySpriteInstance.SIZE_IN_BYTES, true);
                 _uploadDirty = true;
             }
             if (_uploadDirty)
             {
-                var upload = new BufferUpload(Buffer);
+                var upload = new BufferUpload(device, Buffer);
                 LegacyItemUpload.Write(_instanceBytes, InstanceCount * LegacySpriteInstance.SIZE_IN_BYTES, ref upload);
                 _uploadDirty = false;
                 if (UltimaBatcher2D.CollectFrameStats)
@@ -277,11 +277,18 @@ namespace ClassicUO.Game.Scenes
 
         private readonly struct BufferUpload : LegacyItemUpload.ITarget
         {
-            private readonly DynamicVertexBuffer _buffer;
-            public BufferUpload(DynamicVertexBuffer buffer) => _buffer = buffer;
-            public void Write(IntPtr data, int bytes)
+            private readonly GfxDevice _device;
+            private readonly GfxBuffer _buffer;
+
+            public BufferUpload(GfxDevice device, GfxBuffer buffer)
             {
-                _buffer.SetDataPointerEXT(0, data, bytes, SetDataOptions.Discard);
+                _device = device;
+                _buffer = buffer;
+            }
+
+            public unsafe void Write(IntPtr data, int bytes)
+            {
+                _device.Write(_buffer, 0, new ReadOnlySpan<byte>((void*)data, bytes), GfxWrite.Discard);
                 ClassicUO.Renderer.GpuSuspend.NoteBufferUpload();
             }
         }

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
+using ClassicUO.Graphics;
 using System;
 using System.Runtime.CompilerServices;
 using ClassicUO.Assets;
@@ -25,7 +26,6 @@ namespace ClassicUO.Game.Scenes
         private bool _lkUse, _lkClear;
         // FrameStats lo_rebakes_s
         private LightBakeRate _lkRebakeRate;
-        internal BlendState _lkBakeBlend, _lkDrawBlend;
 
         // before the light target is bound: every masked surface glow whose bake is current is flagged for the atlas draw; a new
         // or changed one is baked (up to LightOcclusionBake.BakesPerPass)
@@ -222,32 +222,7 @@ namespace ClassicUO.Game.Scenes
                 RenderTargetUsage.PreserveContents);
             Log.Info($"[light-occlusion-bake] atlas {size}x{size} Color + Depth24Stencil8 ({size * size * 8 / (1024 * 1024)} MB)");
 
-            EnsureLightBakeBlends();
-
             return true;
-        }
-
-        internal void EnsureLightBakeBlends()
-        {
-            if (_lkBakeBlend == null)
-            {
-                // the bake: the light's contribution as the light target's Additive blend adds it (colour x alpha), alpha kept
-                // non-zero where it adds anything; the draw: that contribution added as it is
-                _lkBakeBlend = new BlendState
-                {
-                    ColorSourceBlend = Blend.SourceAlpha,
-                    ColorDestinationBlend = Blend.One,
-                    AlphaSourceBlend = Blend.One,
-                    AlphaDestinationBlend = Blend.One
-                };
-                _lkDrawBlend = new BlendState
-                {
-                    ColorSourceBlend = Blend.One,
-                    ColorDestinationBlend = Blend.One,
-                    AlphaSourceBlend = Blend.One,
-                    AlphaDestinationBlend = Blend.One
-                };
-            }
         }
 
         // one masked light into its slot: the light pass's matrix moved by whole pixels (shiftX, shiftY), so the light and its
@@ -264,10 +239,9 @@ namespace ClassicUO.Game.Scenes
                 _lkStencilRef = 1;
             }
 
-            EnsureOcclusionStates();
             batcher.Begin(bm);
-            batcher.SetStencil(_occWrite[_lkStencilRef]);
-            batcher.SetBlendState(_noColorBlend);
+            batcher.SetStencil(GfxDepth.StencilWrite, _lkStencilRef);
+            batcher.SetBlendState(GfxBlend.NoColour);
 
             for (int i = _occBase, end = _occBase + n; i < end; i++)
             {
@@ -276,11 +250,13 @@ namespace ClassicUO.Game.Scenes
                 batcher.Draw(o.Texture, new Vector2(o.DrawX, o.DrawY), o.UV, Vector3.UnitZ, 0f);
             }
 
-            batcher.SetStencil(_occTest[_lkStencilRef]);
-            batcher.SetBlendState(_lkBakeBlend);
+            batcher.SetStencil(GfxDepth.StencilNotEqual, _lkStencilRef);
+            // the bake: the light's contribution as the light target's Additive blend adds it (colour x alpha), alpha kept
+            // non-zero where it adds anything; the draw (BakedLight): that contribution added as it is
+            batcher.SetBlendState(GfxBlend.LightBake);
             batcher.Draw(lightInfo.Texture, pos, lightInfo.UV, hue, 0f);
-            batcher.SetStencil(null);
-            batcher.SetBlendState(null);
+            batcher.SetStencil(GfxDepth.Off);
+            batcher.SetBlendState(GfxBlend.AlphaBlend);
             batcher.End();
         }
 
@@ -339,7 +315,7 @@ namespace ClassicUO.Game.Scenes
         {
             batcher.End();
             batcher.Begin(Matrix.Identity);
-            batcher.SetBlendState(_lkDrawBlend);
+            batcher.SetBlendState(GfxBlend.BakedLight);
             Vector3 hue = Vector3.UnitZ;
 
             for (int k = 0; k < _lkDraws; k++)
@@ -350,7 +326,7 @@ namespace ClassicUO.Game.Scenes
             batcher.End();
             batcher.Begin(matrix);
             BeginLightOcclusionBatch(batcher);
-            batcher.SetBlendState(BlendState.Additive);
+            batcher.SetBlendState(GfxBlend.Additive);
         }
 
         private long _lkBakes, _lkHits, _lkResets, _lkRebakes;
@@ -462,9 +438,6 @@ namespace ClassicUO.Game.Scenes
         {
             _lkAtlas?.Dispose();
             _lkAtlas = null;
-            _lkBakeBlend?.Dispose();
-            _lkDrawBlend?.Dispose();
-            _lkBakeBlend = _lkDrawBlend = null;
         }
     }
 }

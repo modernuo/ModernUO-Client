@@ -4,7 +4,6 @@ using System;
 using System.Collections.Generic;
 using System.Numerics;
 using ClassicUO.Graphics;
-using Microsoft.Xna.Framework.Graphics;
 using static ClassicUO.Renderer.UltimaBatcher2D;
 
 namespace ClassicUO.Renderer
@@ -114,7 +113,7 @@ namespace ClassicUO.Renderer
             public ulong[] VisBits;
             public ulong[] PrevVisBits;
             public short[] IndexData;
-            public DynamicVertexBuffer VertexBuffer;
+            public GfxBuffer VertexBuffer;
             public long Bytes;
 
             /// <summary>A new set for <paramref name="size"/> sprites, every array at full size (no lazy growth later).</summary>
@@ -141,7 +140,7 @@ namespace ClassicUO.Renderer
 
                 if (VertexBuffer != null && !VertexBuffer.IsDisposed)
                 {
-                    bytes += (long)VertexBuffer.VertexCount * (PositionNormalTextureColor4.SIZE_IN_BYTES / 4);
+                    bytes += VertexBuffer.SizeInBytes;
                 }
 
                 return bytes;

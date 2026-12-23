@@ -1,4 +1,5 @@
 using System;
+using ClassicUO.Utility.Logging;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Microsoft.Xna.Framework.Graphics;
@@ -95,9 +96,22 @@ namespace ClassicUO.Renderer
         /// </summary>
         public static bool SupportsHardwareInstancing(GraphicsDevice device)
         {
-            IntPtr fna3d = GLDevice(device);
+            try
+            {
+                IntPtr fna3d = GLDevice(device);
 
-            return fna3d != IntPtr.Zero && FNA3D_SupportsHardwareInstancing(fna3d) != 0;
+                if (fna3d != IntPtr.Zero && FNA3D_SupportsHardwareInstancing(fna3d) != 0)
+                {
+                    return true;
+                }
+            }
+            catch (Exception ex)
+            {
+                // a failed probe must not stop the start: the quad path is always available
+                Log.Warn($"Legacy batcher: the instancing probe failed ({ex.GetType().Name}: {ex.Message})");
+            }
+
+            return false;
         }
 
         /// <summary>FNA3D's driver for this device: "SDLGPU", "D3D11" or "OpenGL" (FNA3D_SysRendererTypeEXT), or null.</summary>

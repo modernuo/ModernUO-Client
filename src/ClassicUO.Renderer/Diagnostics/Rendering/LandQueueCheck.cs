@@ -4,7 +4,6 @@
 using System;
 using System.Diagnostics;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 using ClassicUO.Graphics;
 using ClassicUO.Renderer.Diagnostics.Rendering;
 using ClassicUO.Utility.Logging;
@@ -14,22 +13,22 @@ namespace ClassicUO.Renderer;
 
 public sealed unsafe partial class UltimaBatcher2D
 {
-    internal static class LandQueueCheck
+    internal static partial class LandQueueCheck
     {
         static readonly string Control = Environment.GetEnvironmentVariable("CUO_LAND_CLIP_CHECK");
         static readonly int Period = Control == "every" ? 1 : int.TryParse(Control, out int n) && n > 1 ? n : 300;
         static readonly bool On = Control == "every" || int.TryParse(Control, out int n) && n > 0;
         static UltimaBatcher2D _owner;
         static LandQuadReference _reference;
-        static Texture _surface;
+        static GfxTexture _surface;
         static bool _active, _knownObject, _readOnly;
-        static BlendState _objectBlend;
+        static GfxBlend _objectBlend;
         static string _identity;
         static int _phase, _captured;
         static long _mismatches, _frames;
 
         [Conditional("CUO_DEVTOOLS")]
-        internal static void Begin(UltimaBatcher2D owner, bool active, Texture surface, bool geo)
+        internal static void Begin(UltimaBatcher2D owner, bool active, GfxTexture surface, bool geo)
         {
             if (!On) return;
             EndObservation();
@@ -53,10 +52,10 @@ public sealed unsafe partial class UltimaBatcher2D
         }
 
         [Conditional("CUO_DEVTOOLS")]
-        internal static void Object(string identity, bool readOnly, BlendState blend)
+        internal static void Object(string identity, bool readOnly, GfxBlend blend)
         {
             if (!On || _owner == null) return;
-            _identity = identity; _knownObject = true; _readOnly = readOnly; _objectBlend = blend ?? BlendState.AlphaBlend;
+            _identity = identity; _knownObject = true; _readOnly = readOnly; _objectBlend = blend;
             if (!_active) BeginObservation(_owner);
         }
 
@@ -161,13 +160,13 @@ public sealed unsafe partial class UltimaBatcher2D
         internal static void Queued(UltimaBatcher2D batcher, int index)
         {
             if (!On || !ReferenceEquals(_owner, batcher)) return;
-            var stencil = _phase == 1 ? DepthStencilState.Default : _knownObject ? _readOnly ? DepthStencilState.DepthRead : DepthStencilState.Default : batcher._stencil;
-            var blend = _phase == 1 ? BlendState.Opaque : _knownObject ? _objectBlend : batcher._blendState;
+            var stencil = _phase == 1 ? GfxDepth.ReadWrite : _knownObject ? _readOnly ? GfxDepth.Read : GfxDepth.ReadWrite : batcher._stencil;
+            var blend = _phase == 1 ? GfxBlend.Opaque : _knownObject ? _objectBlend : batcher._blendState;
             if (!_knownObject && _phase != 1 && batcher._recordPass != null) RecordedState(batcher, index, out stencil, out blend);
             _reference.Add(batcher._vertexInfo[index], batcher._textureInfo[index], stencil, blend, _identity);
         }
 
-        internal static void RecordedState(UltimaBatcher2D batcher, int index, out DepthStencilState depth, out BlendState blend)
+        internal static void RecordedState(UltimaBatcher2D batcher, int index, out GfxDepth depth, out GfxBlend blend)
         {
             depth = batcher._stencil;
             blend = batcher._blendState;
@@ -186,7 +185,7 @@ public sealed unsafe partial class UltimaBatcher2D
             if (!On || !ReferenceEquals(_owner, batcher)) return;
             PositionNormalTextureColor4 vertex = default;
             LegacySpriteInstance.Expand(in instance, ref vertex);
-            _reference.Add(vertex, texture, _knownObject ? _readOnly ? DepthStencilState.DepthRead : DepthStencilState.Default : batcher._stencil,
+            _reference.Add(vertex, texture, _knownObject ? _readOnly ? GfxDepth.Read : GfxDepth.ReadWrite : batcher._stencil,
                 _knownObject ? _objectBlend : batcher._blendState, _identity);
         }
 
@@ -204,7 +203,7 @@ public sealed unsafe partial class UltimaBatcher2D
         }
 
         [Conditional("CUO_DEVTOOLS")]
-        internal static void AuraBlend(BlendState expected)
+        internal static void AuraBlend(GfxBlend expected)
         {
             if (!On || _owner == null) return;
             Flush(_owner);
@@ -226,22 +225,23 @@ public sealed unsafe partial class UltimaBatcher2D
         internal static void Bound(UltimaBatcher2D batcher)
         {
             if (!On || !ReferenceEquals(_owner, batcher) || !_active) return;
-            string expected = _phase == 0 ? "HueTechnique" : _phase == 1 ? "LandSurfaceTechnique" : "HueLandClipTechnique";
-            if (!MatchesPhase(_phase, batcher._basicUOEffect.CurrentTechnique.Name, batcher.GraphicsDevice.Textures[3], _surface))
-                Mismatch($"phase={_phase} technique={batcher._basicUOEffect.CurrentTechnique.Name}/{expected} surface={batcher.GraphicsDevice.Textures[3]?.GetHashCode()}/{_surface?.GetHashCode()}");
+            if (!MatchesPhase(_phase, batcher.Gfx.HeldProgram, batcher.Gfx.HeldTexture(3), _surface))
+                Mismatch($"phase={_phase} program={batcher.Gfx.HeldProgram}/{ExpectedProgram(_phase)} surface={batcher.Gfx.HeldTexture(3)?.GetHashCode()}/{_surface?.GetHashCode()}");
         }
 
-        internal static bool MatchesPhase(int phase, string technique, Texture bound, Texture surface) =>
-            (technique == (phase == 0 ? "HueTechnique" : phase == 1 ? "LandSurfaceTechnique" : "HueLandClipTechnique") || phase == 0 && technique == "HueInstancedTechnique") &&
+        static GfxProgram ExpectedProgram(int phase) => phase == 0 ? GfxProgram.Hue : phase == 1 ? GfxProgram.LandSurface : GfxProgram.LandClip;
+
+        internal static bool MatchesPhase(int phase, GfxProgram program, GfxTexture bound, GfxTexture surface) =>
+            (program == ExpectedProgram(phase) || phase == 0 && program == GfxProgram.HueInstanced) &&
             (phase != 2 || surface != null && ReferenceEquals(bound, surface));
 
         [Conditional("CUO_DEVTOOLS")]
         internal static void MeshBound(UltimaBatcher2D batcher)
         {
             if (!On || !ReferenceEquals(_owner, batcher)) return;
-            var blend = _active && _phase == 1 ? BlendState.Opaque : BlendState.AlphaBlend;
-            if (!ReferenceEquals(batcher.GraphicsDevice.DepthStencilState, DepthStencilState.Default) || !ReferenceEquals(batcher.GraphicsDevice.BlendState, blend))
-                Mismatch($"mesh compare={batcher.GraphicsDevice.DepthStencilState.DepthBufferFunction}/{DepthStencilState.Default.DepthBufferFunction} write={batcher.GraphicsDevice.DepthStencilState.DepthBufferWriteEnable}/True blend={batcher.GraphicsDevice.BlendState.GetHashCode()}/{blend.GetHashCode()}");
+            var blend = _active && _phase == 1 ? GfxBlend.Opaque : GfxBlend.AlphaBlend;
+            if (batcher.Gfx.HeldDepth != GfxDepth.ReadWrite || batcher.Gfx.HeldBlend != blend)
+                Mismatch($"mesh depth={batcher.Gfx.HeldDepth}/{GfxDepth.ReadWrite} blend={batcher.Gfx.HeldBlend}/{blend}");
             Bound(batcher);
         }
 
@@ -270,8 +270,8 @@ internal sealed class LandQuadReference
     {
         internal UltimaBatcher2D.PositionNormalTextureColor4 Vertex;
         internal GfxTexture Texture;
-        internal DepthStencilState Depth;
-        internal BlendState Blend;
+        internal GfxDepth Depth;
+        internal GfxBlend Blend;
         internal string Identity;
     }
     Snapshot[] _sprites;
@@ -283,7 +283,7 @@ internal sealed class LandQuadReference
         if (_sprites != null) BufferPool.Return(_sprites, clearArray: true);
         _sprites = null; Count = Consumed = 0;
     }
-    internal void Add(UltimaBatcher2D.PositionNormalTextureColor4 vertex, GfxTexture texture, DepthStencilState depth, BlendState blend, string identity)
+    internal void Add(UltimaBatcher2D.PositionNormalTextureColor4 vertex, GfxTexture texture, GfxDepth depth, GfxBlend blend, string identity)
     {
         if (_sprites == null || Count == _sprites.Length)
         {
@@ -293,13 +293,13 @@ internal sealed class LandQuadReference
         }
         _sprites[Count++] = new() { Vertex = vertex, Texture = texture, Depth = depth, Blend = blend, Identity = identity };
     }
-    internal string Submit(UltimaBatcher2D.PositionNormalTextureColor4 vertex, GfxTexture texture, DepthStencilState depth, BlendState blend)
+    internal string Submit(UltimaBatcher2D.PositionNormalTextureColor4 vertex, GfxTexture texture, GfxDepth depth, GfxBlend blend)
     {
         if (Consumed >= Count) { Consumed++; return "extra upload"; }
         ref var expected = ref _sprites[Consumed++];
         int different = LandVertexCheck.FirstDifference(expected.Vertex, vertex);
-        if (different < 0 && ReferenceEquals(texture, expected.Texture) && ReferenceEquals(depth, expected.Depth) && ReferenceEquals(blend, expected.Blend)) return null;
-        return $"object={expected.Identity} byte={different} key={vertex.Position0.Z}/{expected.Vertex.Position0.Z} texture={texture?.GetHashCode()}/{expected.Texture?.GetHashCode()} compare={depth?.DepthBufferFunction}/{expected.Depth?.DepthBufferFunction} write={depth?.DepthBufferWriteEnable}/{expected.Depth?.DepthBufferWriteEnable} blend={blend?.GetHashCode()}/{expected.Blend?.GetHashCode()}";
+        if (different < 0 && ReferenceEquals(texture, expected.Texture) && depth == expected.Depth && blend == expected.Blend) return null;
+        return $"object={expected.Identity} byte={different} key={vertex.Position0.Z}/{expected.Vertex.Position0.Z} texture={texture?.GetHashCode()}/{expected.Texture?.GetHashCode()} depth={depth}/{expected.Depth} blend={blend}/{expected.Blend}";
     }
 }
 #endif

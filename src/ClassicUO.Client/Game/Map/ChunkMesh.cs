@@ -163,10 +163,10 @@ namespace ClassicUO.Game.Map
                 IsDirty = true;
         }
 
-        public void Build(Chunk chunk, World world, GraphicsDevice graphicsDevice)
-            => Build<Uo.Render.OrdinarySubmission>(chunk, world, graphicsDevice);
+        public void Build(Chunk chunk, World world, GfxDevice gfx)
+            => Build<Uo.Render.OrdinarySubmission>(chunk, world, gfx);
 
-        public void Build<TSubmission>(Chunk chunk, World world, GraphicsDevice graphicsDevice) where TSubmission : struct
+        public void Build<TSubmission>(Chunk chunk, World world, GfxDevice gfx) where TSubmission : struct
         {
             Land.Reset();
             Statics.Reset();
@@ -246,8 +246,8 @@ namespace ClassicUO.Game.Map
                 }
             }
 
-            Land.UploadVertexBuffer(graphicsDevice);
-            Statics.UploadVertexBuffer(graphicsDevice);
+            Land.UploadVertexBuffer(gfx);
+            Statics.UploadVertexBuffer(gfx);
         }
 
         public void Clear()

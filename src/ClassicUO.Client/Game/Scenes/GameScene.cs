@@ -1,5 +1,6 @@
 ﻿// SPDX-License-Identifier: BSD-2-Clause
 
+using ClassicUO.Graphics;
 using ClassicUO.Assets;
 using ClassicUO.Configuration;
 using ClassicUO.Loop;
@@ -24,28 +25,10 @@ namespace ClassicUO.Game.Scenes
 {
     internal partial class GameScene : Scene
     {
-        // the light composite's blend states and hues, created once (they used to be allocated every frame)
-        // (the states have a class of their own: the scene's static fields need a running client, and a test reads these two)
-        internal static class LightCompositeBlends
-        {
-            internal static readonly BlendState Darkness = new BlendState
-            {
-                ColorSourceBlend = Blend.Zero,
-                ColorDestinationBlend = Blend.SourceColor,
-                ColorBlendFunction = BlendFunction.Add
-            };
-
-            internal static readonly BlendState AltLights = new BlendState
-            {
-                ColorSourceBlend = Blend.DestinationColor,
-                ColorDestinationBlend = Blend.One,
-                ColorBlendFunction = BlendFunction.Add
-            };
-        }
-
-        private static readonly Func<BlendState> _darknessBlend = () => LightCompositeBlends.Darkness;
-        private static readonly Func<BlendState> _altLightsBlend = () => LightCompositeBlends.AltLights;
-        private static readonly Func<BlendState> _noLightsBlend = () => null;
+        // the light composite's blends and hues, created once (they used to be allocated every frame)
+        private static readonly Func<GfxBlend> _darknessBlend = () => GfxBlend.Multiply;
+        private static readonly Func<GfxBlend> _altLightsBlend = () => GfxBlend.AltLights;
+        private static readonly Func<GfxBlend> _noLightsBlend = () => GfxBlend.AlphaBlend;
         private static readonly Func<Vector3> _lightsHue = () => new Vector3(0f, 0f, 1f);
         private static readonly Func<Vector3> _altLightsHue = () => new Vector3(0f, 0f, 0.5f);
 
@@ -1013,7 +996,7 @@ namespace ClassicUO.Game.Scenes
                     if (chunk.Mesh.IsDirty || chunk.Mesh.BuiltGeo != meshGeo || (meshGeo && chunk.Mesh.BuiltWet != meshWet) ||
                         (chunk.Mesh.AtlasEpoch != atlasEpoch && _gpuWorld == null && chunk.Mesh.HoldsFreedPage(atlasEpoch)))
                     {
-                        chunk.Mesh.Build<TSubmission>(chunk, _world, Client.Game.GraphicsDevice);
+                        chunk.Mesh.Build<TSubmission>(chunk, _world, Client.Game.Gfx);
                         // the rebuild drops the range's growth from objects that left or moved
                         chunk.RecomputeWalkZ();
                         // the Gpu prepare's tile masks depend on InChunkMesh, and the chunk's alphas may still move
@@ -2050,7 +2033,7 @@ namespace ClassicUO.Game.Scenes
             FrameStats.End(FramePhase.WorldPrepare);
             FrameStats.Begin(FramePhase.WorldDraw);
             Profiler.EnterContext(Profiler.ProfilerContext.RENDER_FRAME_WORLD);
-            batcher.SetSampler(SamplerState.PointClamp);
+            batcher.SetSampler(GfxSampler.PointClamp);
 
             batcher.Begin(matrix);
 #if CUO_DEVTOOLS
@@ -2072,7 +2055,7 @@ namespace ClassicUO.Game.Scenes
             }
 
             // https://shawnhargreaves.com/blog/depth-sorting-alpha-blended-objects.html
-            batcher.SetStencil(DepthStencilState.Default);
+            batcher.SetStencil(GfxDepth.ReadWrite);
 
             if (typeof(TSubmission) == typeof(Uo.Render.LandSubmission)) batcher.SetLandClip(_landSurface, _offset.Y / 22f, colorOnly: true);
 
@@ -2125,8 +2108,8 @@ namespace ClassicUO.Game.Scenes
             {
                 _world.Weather.Draw(batcher, 0, 0, MAX_LAYER_DEPTH - 1);
                 DrawSelection(batcher, MAX_LAYER_DEPTH);
-                batcher.SetSampler(null);
-                batcher.SetStencil(null);
+                batcher.SetSampler(GfxSampler.PointClamp);
+                batcher.SetStencil(GfxDepth.Off);
                 batcher.SetCircleOfTransparencyRadius(0f);
             }
 #if CUO_DEVTOOLS

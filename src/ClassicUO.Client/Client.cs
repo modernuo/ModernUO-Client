@@ -111,8 +111,7 @@ namespace ClassicUO
             game.Gfx.Update(hueSamplers[1], hueSamplers[1].Bounds, MemoryMarshal.AsBytes<uint>(buffer));
             ClassicUO.Renderer.TextureUploads.Changed();
 
-            game.GraphicsDevice.Textures[1] = Graphics.Fna.FnaBridge.Native(hueSamplers[0]); // phase 1 bridge
-            game.GraphicsDevice.Textures[2] = Graphics.Fna.FnaBridge.Native(hueSamplers[1]); // phase 1 bridge
+            game.Batcher.SetHueTables(hueSamplers[0], hueSamplers[1]);
 
             Animations = new Renderer.Animations.Animations(FileManager.Animations, game.Gfx);
             ClassicUO.Game.AnimAtlasLruSetup.Enable(Animations);

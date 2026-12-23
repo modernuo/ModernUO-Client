@@ -13,17 +13,6 @@ namespace ClassicUO.Game.Managers
 {
     sealed class Aura : IDisposable
     {
-        internal static readonly Lazy<BlendState> _blend = new Lazy<BlendState>
-        (
-            () => new BlendState
-            {
-                ColorSourceBlend = Blend.SourceAlpha,
-                AlphaSourceBlend = Blend.SourceAlpha,
-                ColorDestinationBlend = Blend.InverseSourceAlpha,
-                AlphaDestinationBlend = Blend.InverseSourceAlpha
-            }
-        );
-
         private GfxTexture _texture;
         private readonly int _radius;
 
@@ -57,15 +46,15 @@ namespace ClassicUO.Game.Managers
             Vector3 hueVec = ShaderHueTranslator.GetHueVector(hue, false, 1);
 
 #if CUO_DEVTOOLS
-            if (typeof(TSubmission) != typeof(global::Uo.Render.OrdinarySubmission)) UltimaBatcher2D.LandQueueCheck.AuraBlend(_blend.Value);
+            if (typeof(TSubmission) != typeof(global::Uo.Render.OrdinarySubmission)) UltimaBatcher2D.LandQueueCheck.AuraBlend(GfxBlend.NonPremultiplied);
 #endif
-            batcher.SetBlendState(_blend.Value);
+            batcher.SetBlendState(GfxBlend.NonPremultiplied);
             batcher.Draw(_texture, new Rectangle(x, y + yBump, _radius * 2, _radius - yBump), new Rectangle(0, 0, _radius * 2, _radius - yBump), hueVec, depth + 1f);
             batcher.Draw(_texture, new Rectangle(x, y + _radius, _radius * 2, _radius + yBump), new Rectangle(0, _radius - yBump, _radius * 2, _radius + yBump), hueVec, depth + 1.49f);
 #if CUO_DEVTOOLS
-            if (typeof(TSubmission) != typeof(global::Uo.Render.OrdinarySubmission)) UltimaBatcher2D.LandQueueCheck.AuraBlend(BlendState.AlphaBlend);
+            if (typeof(TSubmission) != typeof(global::Uo.Render.OrdinarySubmission)) UltimaBatcher2D.LandQueueCheck.AuraBlend(GfxBlend.AlphaBlend);
 #endif
-            batcher.SetBlendState(BlendState.AlphaBlend);
+            batcher.SetBlendState(GfxBlend.AlphaBlend);
         }
 
         private Color[] GenerateBlendedCircleColors(int radius)

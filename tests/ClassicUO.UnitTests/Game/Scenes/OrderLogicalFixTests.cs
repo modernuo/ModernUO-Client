@@ -375,7 +375,7 @@ public class OrderLogicalFixTests
     {
         var world = new World(); var chunk = MeshChunk(world);
         var layer = chunk.Mesh.Statics;
-        layer.VertexBuffer = (DynamicVertexBuffer)RuntimeHelpers.GetUninitializedObject(typeof(DynamicVertexBuffer));
+        layer.VertexBuffer = new ClassicUO.UnitTests.Graphics.RecordingGfxDevice { Record = false }.CreateBuffer(ClassicUO.Graphics.GfxBufferKind.QuadVertices, 384, true);
         layer.VisibleSpriteCount = 2;
         Get<short[]>(layer, "_visibleIndexData")[6] = 4;
         for (int i = 0; i < 2; i++) layer.Vertices[i] = new()

@@ -17,15 +17,8 @@ namespace ClassicUO.UnitTests.Graphics
         // reason why the interface cannot do it.
         private static readonly Dictionary<string, int> Budget = new()
         {
-            // the draws until the batcher draws through the interface (task 4)
-            ["ClassicUO.Renderer/Batcher2D.DeviceSeam.cs"] = 1,
-            ["ClassicUO.Renderer/Batcher2D.LandSubmission.cs"] = 2,
-            ["ClassicUO.Renderer/Batcher2D.Resident.cs"] = 1,
-            ["ClassicUO.Renderer/Diagnostics/Rendering/LandBatchCheck.cs"] = 1,
-            // the hue and light tables, bound once at startup
-            ["ClassicUO.Client/Client.cs"] = 2,
             // draws of a target, until the targets change (task 5)
-            ["ClassicUO.Renderer/Batcher2D.Targets.cs"] = 2
+            ["ClassicUO.Renderer/Batcher2D.Targets.cs"] = 1
         };
 
         [Fact]
@@ -43,7 +36,7 @@ namespace ClassicUO.UnitTests.Graphics
                     continue;
                 }
 
-                int uses = File.ReadLines(file).Where(l => !l.TrimStart().StartsWith("//")).Sum(l => Regex.Count(l, @"\bFnaBridge\s*\.|\bIFnaTexture\b"));
+                int uses = File.ReadLines(file).Where(l => !l.TrimStart().StartsWith("//")).Sum(l => Regex.Count(l, @"\bFnaBridge\b|\bIFnaTexture\b"));
 
                 // the backend itself unwraps its own textures
                 if (uses != 0 && !name.StartsWith("ClassicUO.Graphics.Fna/"))
@@ -55,25 +48,33 @@ namespace ClassicUO.UnitTests.Graphics
             Assert.Equal(Budget.OrderBy(p => p.Key, StringComparer.Ordinal), found.OrderBy(p => p.Key, StringComparer.Ordinal));
         }
 
-        // our textures come from GfxDevice; the client's FNA types that are left are render targets
+        // Our textures come from GfxDevice; the client's FNA types that are left are render targets. The type's name alone is a use.
         [Fact]
-        public void Only_The_Fna_Project_Makes_Textures_Of_Fna()
+        public void The_Client_Does_Not_Name_The_Texture_Type_Of_Fna()
         {
             string src = Source();
-            var made = new List<string>();
+            var uses = new List<string>();
 
             foreach (string project in new[] { "ClassicUO.Client", "ClassicUO.Renderer" })
             {
                 foreach (string file in Directory.EnumerateFiles(Path.Combine(src, project), "*.cs", SearchOption.AllDirectories))
                 {
-                    if (Regex.IsMatch(File.ReadAllText(file), @"\bnew\s+([\w.]+\.)?Texture2D\s*\(|\bTexture2D\s*\.\s*FromStream\b"))
+                    string name = Path.GetRelativePath(src, file).Replace('\\', '/');
+
+                    if (name.Contains("/obj/") || name.Contains("/bin/"))
                     {
-                        made.Add(Path.GetRelativePath(src, file));
+                        continue;
+                    }
+
+                    // texts are not uses: two files compare FNA's error messages
+                    if (File.ReadLines(file).Any(l => !l.TrimStart().StartsWith("//") && Regex.IsMatch(Regex.Replace(l, "\"[^\"]*\"", ""), @"\bTexture2D\b")))
+                    {
+                        uses.Add(name);
                     }
                 }
             }
 
-            Assert.Empty(made);
+            Assert.Empty(uses);
         }
 
         private static string Source()

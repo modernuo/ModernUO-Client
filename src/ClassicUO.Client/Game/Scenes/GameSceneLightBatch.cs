@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
+using ClassicUO.Graphics;
 using ClassicUO.Configuration;
 using ClassicUO.Renderer;
 using ClassicUO.Utility.Logging;
@@ -46,7 +47,7 @@ namespace ClassicUO.Game.Scenes
             BeginLightOcclusion(batcher.GraphicsDevice);
             batcher.Begin(matrix);
             BeginLightOcclusionBatch(batcher);
-            batcher.SetBlendState(BlendState.Additive);
+            batcher.SetBlendState(GfxBlend.Additive);
 
             if (LightBatch.Batched(batch, _lightOcclusion))
             {
@@ -71,12 +72,12 @@ namespace ClassicUO.Game.Scenes
 
                 if (stencilSet)
                 {
-                    batcher.SetStencil(null);
+                    batcher.SetStencil(GfxDepth.Off);
                 }
             }
 
             EndLightOcclusionBatch(batcher);
-            batcher.SetBlendState(null);
+            batcher.SetBlendState(GfxBlend.AlphaBlend);
             batcher.End();
             EndLightOcclusion();
         }
@@ -174,7 +175,7 @@ namespace ClassicUO.Game.Scenes
 
             if (occluded > 0)
             {
-                batcher.SetStencil(null);
+                batcher.SetStencil(GfxDepth.Off);
             }
 
             // no texture kept past the frame (review P2 #7)

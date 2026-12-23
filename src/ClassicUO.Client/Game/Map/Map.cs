@@ -926,7 +926,7 @@ namespace ClassicUO.Game.Map
             {
                 long t0 = Stopwatch.GetTimestamp();
                 long bytes0 = GC.GetAllocatedBytesForCurrentThread();
-                chunk.Mesh.Build(chunk, _world, Client.Game.GraphicsDevice);
+                chunk.Mesh.Build(chunk, _world, Client.Game.Gfx);
                 chunk.GpuMaskDirty = true;
                 FrameMeshTicks += Stopwatch.GetTimestamp() - t0;
                 FrameMeshBytes += GC.GetAllocatedBytesForCurrentThread() - bytes0;

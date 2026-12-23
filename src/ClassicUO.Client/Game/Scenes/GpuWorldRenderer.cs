@@ -585,12 +585,12 @@ namespace ClassicUO.Game.Scenes
                 {
                     try
                     {
-                        batcher.SetStencil(DepthStencilState.DepthRead);
+                        batcher.SetStencil(GfxDepth.Read);
                         EffectSpriteSink.DrawLightning(batcher, in extract.Lightning);
                     }
                     finally
                     {
-                        batcher.SetStencil(DepthStencilState.Default);
+                        batcher.SetStencil(GfxDepth.ReadWrite);
                     }
                 }
 

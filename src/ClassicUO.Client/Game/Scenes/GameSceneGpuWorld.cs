@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
+using ClassicUO.Graphics;
 using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
@@ -494,12 +495,12 @@ namespace ClassicUO.Game.Scenes
                 gpu.SetCircleOfTransparency(target.Width * 0.5f, target.Height * 0.5f, profile.CircleOfTransparencyRadius / Camera.Zoom, _world.Player.Z + 5);
             }
 
-            batcher.SetSampler(SamplerState.PointClamp);
+            batcher.SetSampler(GfxSampler.PointClamp);
             if (defer) batcher.BeginDeferredWorld(_worldOverlay);
             batcher.Begin(matrix);
             batcher.SetBrightlight(ProfileManager.CurrentProfile.TerrainShadowsLevel * 0.1f);
             batcher.SetCircleOfTransparencyRadius(0f);
-            batcher.SetStencil(DepthStencilState.Default);
+            batcher.SetStencil(GfxDepth.ReadWrite);
             if (typeof(TSubmission) == typeof(Uo.Render.LandSubmission)) batcher.SetLandClip(_landSurface, _offset.Y / 22f, colorOnly: true);
             stamp = FrameStats.AddSince(FramePhase.PrepFoliageFinish, stamp);
 
@@ -589,8 +590,8 @@ namespace ClassicUO.Game.Scenes
 
             DrawSelection(batcher, MAX_LAYER_DEPTH);
 
-            batcher.SetSampler(null);
-            batcher.SetStencil(null);
+            batcher.SetSampler(GfxSampler.PointClamp);
+            batcher.SetStencil(GfxDepth.Off);
             if (typeof(TSubmission) == typeof(Uo.Render.LandSubmission)) batcher.EndLandClip();
             else batcher.End();
 

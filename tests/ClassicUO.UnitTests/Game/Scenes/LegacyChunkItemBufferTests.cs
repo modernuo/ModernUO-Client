@@ -227,7 +227,7 @@ namespace ClassicUO.UnitTests.Game.Scenes
             int epoch = ClassicUO.Renderer.Animations.AtlasPageClock.FreedEpoch;
             cache.SetSource(atlas, 1, epoch);
             cache.Commit(chunk, 1, 1, 0);
-            var buffer = (DynamicVertexBuffer)RuntimeHelpers.GetUninitializedObject(typeof(DynamicVertexBuffer));
+            var buffer = new ClassicUO.UnitTests.Graphics.RecordingGfxDevice { Record = false }.CreateBuffer(ClassicUO.Graphics.GfxBufferKind.SpriteInstances, 44, true);
             typeof(LegacyItemCache).GetProperty(nameof(LegacyItemCache.Buffer)).SetValue(cache, buffer);
             try
             {
@@ -246,7 +246,7 @@ namespace ClassicUO.UnitTests.Game.Scenes
                 cache.SetSource(atlas, 1);
                 cache.Commit(chunk, 1, 2, 0);
                 Assert.True(cache.ResourcesLive());
-                typeof(GraphicsResource).GetProperty(nameof(GraphicsResource.IsDisposed)).SetValue(buffer, true);
+                buffer.Dispose();
                 Assert.False(cache.ResourcesLive());
                 // A page may retire while resolving a later sprite in a build, before SetSource stamps its epoch.
                 atlas.Info.Texture.Dispose();
@@ -256,7 +256,7 @@ namespace ClassicUO.UnitTests.Game.Scenes
             finally
             {
                 ClassicUO.Renderer.Animations.AtlasPageClock.FreedEpoch = epoch;
-                // CPU fixture has no native buffer to dispose.
+                // the buffer is disposed already
                 typeof(LegacyItemCache).GetProperty(nameof(LegacyItemCache.Buffer)).SetValue(cache, null);
             }
         }

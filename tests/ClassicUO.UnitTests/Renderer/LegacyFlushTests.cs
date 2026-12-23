@@ -22,85 +22,6 @@ namespace ClassicUO.UnitTests.Renderer
     // the batcher that drew with FNA itself. legacy_flush_lazy must not change a list; legacy_small_flush turns instances to quads.
     public sealed class LegacyFlushTests
     {
-        // FNA's side of the batcher's seam, as calls on the recording device: a draw uses what was applied before it.
-        private sealed class Seam : IBatcherDeviceSeam
-        {
-            public readonly RecordingGfxDevice Device;
-            public readonly Dictionary<object, GfxBuffer> Buffers = new(ReferenceEqualityComparer.Instance);
-            public bool Hue = true;
-            private BlendState _blend;
-            private DepthStencilState _depth;
-            private SamplerState _sampler;
-            private GfxProgram _current, _applied;
-            private GfxUniforms _uniforms, _committed;
-            private object _indices, _stream0, _stream1;
-            private int _instanceOffset;
-
-            public Seam(RecordingGfxDevice device) => Device = device;
-
-            public bool HueSelected => Hue;
-            public void States(BlendState blend, DepthStencilState stencil, RasterizerState rasterizer, SamplerState sampler) => (_blend, _depth, _sampler) = (blend, stencil, sampler);
-            public void World(in Matrix value) => _uniforms.WorldMatrix = value;
-            public void Projection(Vector2 viewport, in Matrix transform) => (_uniforms.ViewportSize, _uniforms.MatrixTransform) = (viewport, transform);
-            public void Brightlight(float value) => _uniforms.Brightlight = value;
-            public void Radius(float value) => _uniforms.CircleOfTransparencyRadius = value;
-            public void Indices(IndexBuffer buffer) => _indices = buffer;
-            public void Stream(VertexBuffer buffer) => (_stream0, _stream1) = (buffer, null);
-            public void Streams(VertexBufferBinding[] b) => (_stream0, _stream1, _instanceOffset) = (b[0].VertexBuffer, b[1].VertexBuffer, b[1].VertexOffset);
-            public void Texture(GfxTexture texture) => Device.Bind(0, texture, _sampler == SamplerState.LinearClamp ? GfxSampler.LinearClamp : GfxSampler.PointClamp);
-
-            public void ApplyPass()
-            {
-                if (!Device.RecordSeen) return; // the allocation test
-
-                _current.Should().Be(GfxProgram.Hue, "the selected technique must be current when its pass is applied");
-                (_applied, _committed) = (GfxProgram.Hue, _uniforms);
-            }
-
-            public void ApplyInstanced()
-            {
-                if (!Device.RecordSeen) return; // the allocation test
-
-                _current = GfxProgram.HueInstanced;
-                (_applied, _committed) = (_current, _uniforms);
-            }
-
-            public void RestoreTechnique() => _current = GfxProgram.Hue;
-
-            public void BufferData(VertexBuffer buffer, int offsetBytes, int bytes, SetDataOptions hint)
-            {
-                if (Device.RecordSeen) Device.Write(Buffers[buffer], offsetBytes, new byte[bytes], hint == SetDataOptions.Discard ? GfxWrite.Discard : GfxWrite.Append);
-            }
-
-            private void Apply()
-            {
-                GfxBlend blend = _blend == BlendState.AlphaBlend ? GfxBlend.AlphaBlend : _blend == BlendState.Additive ? GfxBlend.Additive : _blend == BlendState.Opaque ? GfxBlend.Opaque : throw new InvalidOperationException();
-                GfxDepth depth = _depth == DepthStencilState.Default ? GfxDepth.ReadWrite : _depth == DepthStencilState.DepthRead ? GfxDepth.Read : _depth.DepthBufferEnable ? throw new InvalidOperationException() : GfxDepth.Off;
-                Device.SetPipeline(_applied, blend, depth, 0);
-                Device.SetUniforms(_committed);
-                Device.SetScissor(GfxClip.None, default);
-                Device.Bind(1, null, GfxSampler.PointClamp);
-                Device.Bind(2, null, GfxSampler.PointClamp);
-            }
-
-            public void DrawIndexed(int baseVertex, int numVertices, int startIndex, int primitiveCount)
-            {
-                if (!Device.RecordSeen) return; // the allocation test
-
-                Apply();
-                _stream1.Should().BeNull();
-                Device.DrawIndexed(Buffers[_stream0], Buffers[_indices], baseVertex / 4 * 6 + startIndex, primitiveCount * 3); // the base vertex as first index
-            }
-
-            public void DrawInstanced(int instances)
-            {
-                if (!Device.RecordSeen) return; // the allocation test
-
-                Apply();
-                Device.DrawInstanced(Buffers[_stream1], _instanceOffset, instances);
-            }
-        }
-
         private static readonly Type B = typeof(UltimaBatcher2D);
 
         [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_numInstances")]
@@ -111,85 +32,41 @@ namespace ClassicUO.UnitTests.Renderer
 
         private sealed class Fixture
         {
-            public readonly UltimaBatcher2D Batcher = (UltimaBatcher2D)RuntimeHelpers.GetUninitializedObject(B);
-            public readonly RecordingGfxDevice Device = new() { Record = false, RecordSeen = true };
+            public readonly RecordingGfxDevice Device = new() { Record = false };
+            public readonly UltimaBatcher2D Batcher;
             public readonly GfxTexture A, Bt;
-            private readonly Seam _seam;
-            public readonly DynamicVertexBuffer Vb = Fake<DynamicVertexBuffer>(), Inst = Fake<DynamicVertexBuffer>(), Res = Fake<DynamicVertexBuffer>();
-            private readonly VertexBuffer _corner = Fake<VertexBuffer>(), _mesh = Fake<VertexBuffer>();
-            private readonly IndexBuffer _idx = Fake<IndexBuffer>(), _meshIdx = Fake<IndexBuffer>();
-            public readonly GfxTexture[] InstanceTextures = new GfxTexture[UltimaBatcher2D.MAX_SPRITES];
-            public readonly GfxTexture[] QuadTextures = new GfxTexture[UltimaBatcher2D.MAX_SPRITES];
+            public readonly GfxBuffer Res;
+            private readonly GfxBuffer _mesh, _meshIdx;
+            public readonly GfxTexture[] InstanceTextures;
+            public readonly GfxTexture[] QuadTextures;
             public readonly Action Flush;
 
             public Fixture(bool lazy = false, int small = 0)
             {
-                _seam = new Seam(Device);
-                Batcher.DeviceSeam = _seam;
-                var gfx = new FnaGfxDevice(new FakeFnaDevice(), false);
-                A = Device.Name(gfx.CreateTexture(64, 64, GfxFormat.Rgba8), "a");
-                Bt = Device.Name(gfx.CreateTexture(64, 64, GfxFormat.Rgba8), "b");
-                var device = Fake<GraphicsDevice>();
-                typeof(GraphicsDevice).GetField("INTERNAL_viewport", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(device, new Viewport(0, 0, 800, 600));
-                Set("<GraphicsDevice>k__BackingField", device);
-                Set("_vertexBuffer", Vb);
-                Set("_indexBuffer", _idx);
-                Set("_instanceBuffer", Inst);
-                Set("_cornerBuffer", _corner);
-                Set("_vertexInfo", new UltimaBatcher2D.PositionNormalTextureColor4[UltimaBatcher2D.MAX_SPRITES]);
-                Set("_textureInfo", QuadTextures);
-                Set("_instanceInfo", new LegacySpriteInstance[UltimaBatcher2D.MAX_SPRITES]);
-                Set("_instanceTextures", InstanceTextures);
-                Set("_instanceBindings", new VertexBufferBinding[2]);
-                Set("_recSegments", new List<RecordedSegment>());
-                Set("_rasterizerState", new RasterizerState());
-                Set("_blendState", BlendState.AlphaBlend);
-                Set("<Stencil>k__BackingField", UltimaBatcher2D.NewStencilOff());
-                Set("_stencil", DepthStencilState.Default);
-                Set("_sampler", SamplerState.PointClamp);
-                Set("_geoMark", -1);
-                Set("_landMark", -1);
-                Set("_effectDirty", true);
-                Set("_brightlight", float.NaN);
-                Set("_circleRadius", float.NaN);
-                B.GetProperty("SupportsInstancing")!.SetValue(Batcher, true);
-                Batcher.LazyTechniqueRestore = lazy;
-                Batcher.SmallFlushInstances = small;
-
-                Buffer(Vb, "vb", GfxBufferKind.QuadVertices, UltimaBatcher2D.MAX_SPRITES * 192);
-                Buffer(_mesh, "mesh", GfxBufferKind.QuadVertices, 192 * 8);
-                Buffer(_idx, "idx", GfxBufferKind.Indices16, UltimaBatcher2D.MAX_SPRITES * 12);
-                Buffer(_meshIdx, "midx", GfxBufferKind.Indices16, 96);
-                Buffer(Inst, "inst", GfxBufferKind.SpriteInstances, UltimaBatcher2D.MAX_SPRITES * 44);
-                Buffer(Res, "res", GfxBufferKind.SpriteInstances, 64 * 44);
-
-                FieldInfo owner = typeof(GraphicsResource).GetField("graphicsDevice", BindingFlags.Instance | BindingFlags.NonPublic)!;
-                owner.SetValue(Res, device);
-                owner.SetValue(FnaBridge.Native(A), device);
-                owner.SetValue(FnaBridge.Native(Bt), device);
-                typeof(VertexBuffer).GetField("<VertexDeclaration>k__BackingField", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(Res, LegacySpriteInstance.VertexDeclaration);
-                FieldInfo count = typeof(VertexBuffer).GetField("<VertexCount>k__BackingField", BindingFlags.Instance | BindingFlags.NonPublic)!;
-                count.SetValue(Res, 64);
-                count.SetValue(_corner, 4);
-                count.SetValue(Inst, UltimaBatcher2D.MAX_SPRITES);
+                Batcher = new UltimaBatcher2D(null, Device) { LazyTechniqueRestore = lazy, SmallFlushInstances = small };
+                A = Device.Name(Device.CreateTexture(64, 64, GfxFormat.Rgba8), "a");
+                Bt = Device.Name(Device.CreateTexture(64, 64, GfxFormat.Rgba8), "b");
+                Res = Device.Name(Device.CreateBuffer(GfxBufferKind.SpriteInstances, 64 * 44, true), "res");
+                _mesh = Device.Name(Device.CreateBuffer(GfxBufferKind.QuadVertices, 192 * 8, true), "mesh");
+                _meshIdx = Device.Name(Device.CreateBuffer(GfxBufferKind.Indices16, 96, true), "midx");
+                Device.Name(Get<GfxBuffer>("_vertexBuffer"), "vb");
+                Device.Name(Get<GfxBuffer>("_indexBuffer"), "idx");
+                Device.Name(Get<GfxBuffer>("_instanceBuffer"), "inst");
+                InstanceTextures = Get<GfxTexture[]>("_instanceTextures");
+                QuadTextures = Get<GfxTexture[]>("_textureInfo");
+                Batcher.SetStencil(GfxDepth.ReadWrite);
+                Device.RecordSeen = true;
                 Flush = B.GetMethod("Flush", BindingFlags.Instance | BindingFlags.NonPublic)!.CreateDelegate<Action>(Batcher);
             }
 
-            private void Buffer(object native, string name, GfxBufferKind kind, int bytes) =>
-                _seam.Buffers[native] = Device.Name(Device.CreateBuffer(kind, bytes, true), name);
-
-            public void Blend(GfxBlend blend) => Batcher.SetBlendState(blend == GfxBlend.AlphaBlend ? BlendState.AlphaBlend : blend == GfxBlend.Additive ? BlendState.Additive : BlendState.Opaque);
-            public void Stencil(GfxDepth depth) => Batcher.SetStencil(depth == GfxDepth.Off ? null : depth == GfxDepth.ReadWrite ? DepthStencilState.Default : DepthStencilState.DepthRead);
-            public void Sampler(GfxSampler sampler) => Batcher.SetSampler(sampler == GfxSampler.PointClamp ? SamplerState.PointClamp : SamplerState.LinearClamp);
-            public void LandProgram() => _seam.Hue = false;
+            public void Blend(GfxBlend blend) => Batcher.SetBlendState(blend);
+            public void Stencil(GfxDepth depth) => Batcher.SetStencil(depth);
+            public void Sampler(GfxSampler sampler) => Batcher.SetSampler(sampler);
+            public void LandProgram() => Set("_program", GfxProgram.LandClip);
             public void Quiet() => Device.RecordSeen = false;
 
-            public void Direct(GfxTexture texture, int startIndex, int triangles)
-            {
-                _seam.Stream(_mesh);
-                _seam.Indices(_meshIdx);
-                Batcher.DrawDirectIndexed(texture, startIndex, triangles, 8);
-            }
+            public void Direct(GfxTexture texture, int startIndex, int triangles) =>
+                Batcher.DrawDirectIndexed(_mesh, _meshIdx, texture, startIndex, triangles * 3);
 
             public void Set(string name, object value) => B.GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(Batcher, value);
 
@@ -221,14 +98,6 @@ namespace ClassicUO.UnitTests.Renderer
                 B.GetMethod(method, BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public)!.Invoke(Batcher, args);
 
             public List<string> Take() => Device.TakeSeen();
-        }
-
-        private static T Fake<T>() where T : class
-        {
-            var o = (T)RuntimeHelpers.GetUninitializedObject(typeof(T));
-            GC.SuppressFinalize(o);
-
-            return o;
         }
 
         private const string State = "AlphaBlend ReadWrite ";
@@ -716,38 +585,52 @@ namespace ClassicUO.UnitTests.Renderer
 
 #if CUO_DEVTOOLS
         [Fact]
-        public void Checker_Compares_Technique_Owner_Parameters_And_Streams()
+        public void Checker_Compares_Program_And_Uniforms()
         {
-            object batcher = new object(), other = new object(), normal = new object(), instanced = new object();
-            var applied = new UltimaBatcher2D.LegacyFlushCheck.Snapshot { Owner = batcher, Technique = normal, Brightlight = 1f };
-            var now = applied;
+            var set = new GfxUniforms { Brightlight = 1f };
+            GfxUniforms now = set;
 
-            UltimaBatcher2D.LegacyFlushCheck.Diff(in applied, in now).Should().BeNull();
+            UltimaBatcher2D.LegacyFlushCheck.Diff(GfxProgram.Hue, in set, GfxProgram.Hue, in now).Should().BeNull();
+            UltimaBatcher2D.LegacyFlushCheck.Diff(GfxProgram.HueInstanced, in set, GfxProgram.Hue, in now).Should().Contain("needs Hue");
 
-            now.Technique = instanced;
-            UltimaBatcher2D.LegacyFlushCheck.Diff(in applied, in now).Should().Contain("needs");
-
-            now = applied;
             now.Brightlight = 2f;
-            UltimaBatcher2D.LegacyFlushCheck.Diff(in applied, in now).Should().Contain("parameters changed");
+            UltimaBatcher2D.LegacyFlushCheck.Diff(GfxProgram.Hue, in set, GfxProgram.Hue, in now).Should().Contain("uniforms changed");
 
-            now = applied;
-            now.World.M41 = 5f;
-            UltimaBatcher2D.LegacyFlushCheck.Diff(in applied, in now).Should().Contain("parameters changed");
+            now = set;
+            now.WorldMatrix.M41 = 5f;
+            UltimaBatcher2D.LegacyFlushCheck.Diff(GfxProgram.Hue, in set, GfxProgram.Hue, in now).Should().Contain("uniforms changed");
+        }
 
-            now = applied;
-            now.Owner = other;
-            UltimaBatcher2D.LegacyFlushCheck.Diff(in applied, in now).Should().Contain("another batcher");
+        [Fact]
+        public void Checker_Sees_A_Uniform_That_Was_Changed_And_Not_Sent()
+        {
+            var lines = new List<string>();
+            var f = new Fixture();
+            f.Batcher.Begin();
+            f.Quads(f.A);
+            f.Flush();
 
-            var none = applied;
-            none.Owner = null;
-            UltimaBatcher2D.LegacyFlushCheck.Diff(in none, in applied).Should().Contain("no pass applied");
+            try
+            {
+                UltimaBatcher2D.LegacyFlushCheck.On = true;
+                UltimaBatcher2D.LegacyFlushCheck.Sink = lines.Add;
+                f.Quads(f.A);
+                f.Flush();
+                lines.Should().BeEmpty();
 
-            object vb = new object(), corner = new object(), inst = new object();
-            UltimaBatcher2D.LegacyFlushCheck.StreamDiff(batcher, vb, null, batcher, vb, null).Should().BeNull();
-            UltimaBatcher2D.LegacyFlushCheck.StreamDiff(batcher, corner, inst, batcher, corner, inst).Should().BeNull();
-            UltimaBatcher2D.LegacyFlushCheck.StreamDiff(batcher, corner, inst, batcher, vb, null).Should().Contain("expected");
-            UltimaBatcher2D.LegacyFlushCheck.StreamDiff(null, vb, null, batcher, vb, null).Should().Contain("not bound");
+                GfxUniforms uniforms = f.Get<GfxUniforms>("_uniforms");
+                uniforms.Brightlight = 7f; // behind the batcher's back: its flag says nothing changed
+                f.Set("_uniforms", uniforms);
+                f.Quads(f.A);
+                f.Flush();
+                lines.Should().ContainSingle().Which.Should().Contain("brightlight 0/7");
+            }
+            finally
+            {
+                UltimaBatcher2D.LegacyFlushCheck.On = false;
+                UltimaBatcher2D.LegacyFlushCheck.Sink = null;
+                UltimaBatcher2D.LegacyFlushCheck.Reset();
+            }
         }
 #endif
     }
