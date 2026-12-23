@@ -40,6 +40,9 @@ namespace ClassicUO.Graphics.Fna
         Texture2D CreateTexture(int width, int height, SurfaceFormat format);
 
         /// <summary>Null when a part of it could not be made (FNA itself returns a target without native handles).</summary>
+        /// <summary>Why the last <see cref="CreateTarget"/> gave null.</summary>
+        string AllocationError { get; }
+
         RenderTarget2D CreateTarget(int width, int height, SurfaceFormat format, DepthFormat depth, int samples, RenderTargetUsage usage);
         VertexBuffer CreateVertexBuffer(VertexDeclaration declaration, int vertices, bool dynamic);
         IndexBuffer CreateIndexBuffer(int indices, bool dynamic);

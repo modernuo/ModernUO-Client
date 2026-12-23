@@ -1,6 +1,6 @@
 #if CUO_DEVTOOLS
+using ClassicUO.Graphics.Fna;
 using System;
-using ClassicUO.Renderer.Diagnostics;
 using Xunit;
 
 namespace ClassicUO.UnitTests.Renderer;

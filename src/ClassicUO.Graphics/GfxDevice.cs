@@ -110,9 +110,20 @@ namespace ClassicUO.Graphics
         public GfxTarget CreateTarget(int width, int height, GfxFormat format, GfxDepthBuffer depth, bool preserve)
         {
             CheckSize(width, height);
+            TargetError = null;
 
-            return Math.Max(width, height) <= MaxTextureSize && Supports(format, true) ? CreateTargetCore(width, height, format, depth, preserve) : null;
+            if (Math.Max(width, height) > MaxTextureSize || !Supports(format, true))
+            {
+                TargetError = $"no targets of {width}x{height} {format}";
+
+                return null;
+            }
+
+            return CreateTargetCore(width, height, format, depth, preserve);
         }
+
+        /// <summary>For the log: why the last <see cref="CreateTarget"/> gave null; null if it did not.</summary>
+        public string TargetError { get; protected set; }
 
         /// <param name="dynamic">Written while draws are in flight. Otherwise it is written with one call, before the first draw
         /// that uses it.</param>
@@ -268,7 +279,9 @@ namespace ClassicUO.Graphics
         }
 
         /// <param name="texture">Null unbinds the slot. A texture that is disposed while bound is unbound. The current target can
-        /// be bound, also by a pass that begins on a bound target, but a draw that may sample it throws.</param>
+        /// be in a slot, bound to slot 0 or by a pass that begins on a bound target, but a draw that may sample it throws.</param>
+        /// <exception cref="InvalidOperationException">The current target, to another slot than 0: some APIs refuse that at
+        /// once.</exception>
         public void Bind(int slot, GfxTexture texture, GfxSampler sampler)
         {
             int bit = HasSlot0 << slot;
@@ -280,6 +293,11 @@ namespace ClassicUO.Graphics
             {
                 ObjectDisposedException.ThrowIf(texture.IsDisposed, texture);
                 sampled = texture.IsTarget && IsCurrent((GfxTarget)texture);
+
+                if (sampled && slot != 0)
+                {
+                    throw new InvalidOperationException($"The current target cannot be bound to slot {slot}");
+                }
             }
 
             _set &= ~bit;

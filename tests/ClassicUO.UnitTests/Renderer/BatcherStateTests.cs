@@ -35,6 +35,41 @@ namespace ClassicUO.UnitTests.Renderer
 
         private static string Quad(int n, string clip = "", string texture = "a,PointClamp") => $"draw:vb+idx@{n * 6}+6 Hue AlphaBlend Off {texture}{clip}";
 
+#if CUO_DEVTOOLS
+        // the clip outlives a change of target, so a missing ClipEnd would clip every later frame
+        [Fact]
+        public void A_Batch_Does_Not_Begin_Under_An_Open_Clip()
+        {
+            _batcher.Begin();
+            Assert.True(_batcher.ClipBegin(1, 2, 30, 40));
+            _batcher.End();
+            Assert.Throws<System.InvalidOperationException>(_batcher.Begin);
+            _batcher.ClipEnd();
+            _batcher.Begin();
+            _batcher.End();
+        }
+#endif
+
+        // the direct draw itself ends the recording, and the replay's change of viewport drops the clip
+        [Fact]
+        public void A_Direct_Draw_That_Ends_A_Recording_Keeps_The_Clip()
+        {
+            GfxBuffer vertices = _device.Name(_device.CreateBuffer(GfxBufferKind.QuadVertices, 48 * 4, true), "vb2");
+            GfxBuffer indices = _device.Name(_device.CreateBuffer(GfxBufferKind.Indices16, 12, true), "idx2");
+            _batcher.BeginRecording(new RecordedPass(), Color.Black);
+            _device.SetViewport(new Rectangle(0, 0, 400, 300));
+            _batcher.Begin();
+            Sprite();
+            _batcher.SetSampler(GfxSampler.LinearClamp); // closes the segment
+            _batcher.SetSampler(GfxSampler.PointClamp);
+            _device.SetViewport(new Rectangle(0, 0, 800, 600));
+            Assert.True(_batcher.ClipBegin(10, 20, 30, 40));
+            _batcher.DrawDirectIndexed(vertices, indices, _a, 0, 6);
+            _batcher.ClipEnd();
+            _batcher.End();
+            Assert.Equal("draw:vb2+idx2@0+6 Hue AlphaBlend Off a,PointClamp clip:10,20,30,40", Draws().Last());
+        }
+
         [Fact]
         public void A_Clip_Is_Inside_Its_Outer_Clip_And_The_Target()
         {

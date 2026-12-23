@@ -1,3 +1,4 @@
+using ClassicUO.Graphics.Fna;
 using ClassicUO.Graphics;
 using ClassicUO.Renderer;
 using FluentAssertions;

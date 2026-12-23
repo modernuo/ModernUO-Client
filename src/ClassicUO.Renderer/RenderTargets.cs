@@ -1,4 +1,5 @@
-﻿using Microsoft.Xna.Framework;
+﻿using ClassicUO.Graphics.Fna;
+using Microsoft.Xna.Framework;
 using ClassicUO.Graphics;
 using Microsoft.Xna.Framework.Graphics;
 using System;
@@ -123,7 +124,7 @@ namespace ClassicUO.Renderer
                 DepthFormat depth = pp.DepthStencilFormat;
                 int samples = pp.MultiSampleCount;
 #if CUO_DEVTOOLS
-                Diagnostics.NativeAttachmentFault.Parameters(ref depth, ref samples);
+                NativeAttachmentFault.Parameters(ref depth, ref samples);
 #endif
 
                 renderTarget = new RenderTarget2D(
@@ -152,7 +153,7 @@ namespace ClassicUO.Renderer
             }
 #endif
 #if CUO_DEVTOOLS
-            using var nativeFault = Diagnostics.NativeAttachmentFault.BeginAttempt();
+            using var nativeFault = NativeAttachmentFault.BeginAttempt();
 #endif
             try
             {

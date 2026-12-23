@@ -339,5 +339,51 @@ namespace ClassicUO.UnitTests.Graphics
             Assert.Same(page, s.Texture.Tag);
             Assert.Same(page, s.Target.Tag);
         }
+
+        // slot 0 is sent by the draw, which refuses the current target; a Debug FNA refuses it in the other slots at once
+        [Theory, MemberData(nameof(Devices))]
+        public void The_Current_Target_Is_Not_Bound_To_The_Later_Slots(string kind)
+        {
+            var s = new Scene(kind).Set();
+            s.Device.BeginPass(s.Target, GfxLoad.Clear, GfxLoad.Clear, default);
+            s.Device.Bind(0, s.Target, GfxSampler.PointClamp);
+
+            for (int slot = 1; slot < GfxDevice.TextureSlots; slot++)
+            {
+                Assert.Throws<InvalidOperationException>(() => s.Device.Bind(slot, s.Target, GfxSampler.PointClamp));
+            }
+
+            s.Device.Bind(0, s.Texture, GfxSampler.PointClamp);
+            s.Draw(); // the refused calls changed nothing
+        }
+
+        [Theory, MemberData(nameof(Devices))]
+        public void A_Multisampled_Target_Is_Read_After_Its_Pass(string kind)
+        {
+            GfxDevice device = kind == "fna" ? new FnaGfxDevice(new FakeFnaDevice { BackBufferSampleCount = 4 }, false) : new RecordingGfxDevice { BackBufferSampleCount = 4 };
+            GfxTarget target = device.CreateTarget(4, 4, GfxFormat.BackBuffer, GfxDepthBuffer.DepthStencil, true);
+            Assert.Equal(4, target.SampleCount);
+            Assert.Equal(0, device.CreateTarget(4, 4, GfxFormat.R32F, GfxDepthBuffer.None, true).SampleCount);
+            device.BeginPass(target, GfxLoad.Clear, GfxLoad.Clear, default);
+            Assert.Throws<InvalidOperationException>(() => device.ReadPixels(target, target.Bounds, new byte[64]));
+            device.BeginPass(null, GfxLoad.Discard, GfxLoad.Discard, default);
+            Assert.True(device.ReadPixels(target, target.Bounds, new byte[64]));
+        }
+
+        [Theory, MemberData(nameof(Devices))]
+        public void A_Target_That_Cannot_Be_Made_Says_Why(string kind)
+        {
+            var fna = new FakeFnaDevice { FailTargets = true };
+            var recording = new RecordingGfxDevice { FailTargets = true };
+            GfxDevice device = kind == "fna" ? new FnaGfxDevice(fna, false) : recording;
+
+            Assert.Null(device.CreateTarget(4, 4, GfxFormat.Rgba8, GfxDepthBuffer.None, true));
+            Assert.Equal("no memory", device.TargetError);
+            Assert.Null(device.CreateTarget(device.MaxTextureSize + 1, 4, GfxFormat.Rgba8, GfxDepthBuffer.None, true));
+            Assert.Contains("no targets of", device.TargetError);
+            fna.FailTargets = recording.FailTargets = false;
+            Assert.NotNull(device.CreateTarget(4, 4, GfxFormat.Rgba8, GfxDepthBuffer.None, true));
+            Assert.Null(device.TargetError);
+        }
     }
 }

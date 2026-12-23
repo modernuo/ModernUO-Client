@@ -119,7 +119,14 @@ namespace ClassicUO.Graphics.Fna
             RenderTarget2D target = _device.CreateTarget(width, height, native, depthFormat, likeBackBuffer ? _device.BackBufferSampleCount : 0,
                 preserve ? RenderTargetUsage.PreserveContents : RenderTargetUsage.DiscardContents);
 
-            return target == null ? null : new FnaTarget(_device, target);
+            if (target == null)
+            {
+                TargetError = _device.AllocationError;
+
+                return null;
+            }
+
+            return new FnaTarget(_device, target);
         }
 
         protected override void UpdateCore(GfxTexture texture, in Rectangle rect, ReadOnlySpan<byte> data)

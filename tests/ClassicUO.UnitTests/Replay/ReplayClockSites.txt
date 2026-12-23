@@ -317,7 +317,7 @@ telemetry|GPU batching duration counters only; measured time cannot change seman
 telemetry|GPU batching duration counters only; measured time cannot change semantic object input or timeline.|src/ClassicUO.Renderer/Batcher2D.cs|DrawDirectIndexed|Stopwatch.GetTimestamp
 telemetry|GPU batching duration counters only; measured time cannot change semantic object input or timeline.|src/ClassicUO.Renderer/Batcher2D.cs|DrawRange|Stopwatch.GetTimestamp
 telemetry|GPU batching duration counters only; measured time cannot change semantic object input or timeline.|src/ClassicUO.Renderer/Batcher2D.cs|DrawRange|Stopwatch.GetTimestamp
-telemetry|Diagnostic report/wait watchdog cadence only; real time is retained and cannot mutate replay world state or advance its recorded timeline.|src/ClassicUO.Renderer/Diagnostics/NativeAttachmentFault.cs|Write|Stopwatch.GetTimestamp
+telemetry|Diagnostic report/wait watchdog cadence only; real time is retained and cannot mutate replay world state or advance its recorded timeline.|src/ClassicUO.Graphics.Fna/NativeAttachmentFault.cs|Write|Stopwatch.GetTimestamp
 resource|Real decode/upload/wait budgets and their telemetry; T6 drains private resources at fixed semantic time before the historical draw.|src/ClassicUO.Renderer/FirstSightDecoder.cs|Drain|Stopwatch.GetTimestamp
 resource|Real decode/upload/wait budgets and their telemetry; T6 drains private resources at fixed semantic time before the historical draw.|src/ClassicUO.Renderer/FirstSightDecoder.cs|Drain|Stopwatch.GetTimestamp
 resource|Real decode/upload/wait budgets and their telemetry; T6 drains private resources at fixed semantic time before the historical draw.|src/ClassicUO.Renderer/FirstSightDecoder.cs|Drain|Stopwatch.GetTimestamp

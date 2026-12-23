@@ -24,7 +24,7 @@ namespace ClassicUO.Graphics
     public static class GfxCounters
     {
         /// <summary>Applies of a program with its uniforms.</summary>
-        public static int Applies;
+        public static long Applies;
 
         /// <summary>Changes of the program.</summary>
         public static int Programs;

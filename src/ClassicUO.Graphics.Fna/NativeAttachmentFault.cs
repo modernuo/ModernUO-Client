@@ -6,7 +6,7 @@ using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Microsoft.Xna.Framework.Graphics;
 
-namespace ClassicUO.Renderer.Diagnostics;
+namespace ClassicUO.Graphics.Fna;
 
 public readonly record struct NativeAttachmentPlan(int Kind, int Count, bool DeviceLost)
 {

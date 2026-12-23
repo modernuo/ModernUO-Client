@@ -55,6 +55,7 @@ namespace ClassicUO.UnitTests.Graphics
 
         /// <summary>The next targets cannot be made.</summary>
         public bool FailTargets;
+        public string AllocationError => FailTargets ? "no memory" : null;
 
         /// <summary>FNA used next to the backend, without a call written down.</summary>
         public void ChangeOutside(Rectangle? viewport = null, Rectangle? scissor = null)

@@ -1,5 +1,6 @@
 ﻿// SPDX-License-Identifier: BSD-2-Clause
 
+using ClassicUO.Graphics.Fna;
 using ClassicUO.Assets;
 using ClassicUO.Configuration;
 using ClassicUO.Game;
@@ -283,7 +284,7 @@ namespace ClassicUO
             using (Game = new GameController())
             {
                 // after FNA hooked FNA3D's log callbacks (FNAPlatform's static constructor, run by the Game constructor)
-                ClassicUO.Renderer.FnaErrorHook.Install(GpuDeviceLost.RecordFnaLoss);
+                ClassicUO.Graphics.Fna.FnaErrorHook.Install(GpuDeviceLost.RecordFnaLoss);
 
                 // https://github.com/FNA-XNA/FNA/wiki/7:-FNA-Environment-Variables#fna_graphics_enable_highdpi
                 CUOEnviroment.IsHighDPI = Environment.GetEnvironmentVariable("FNA_GRAPHICS_ENABLE_HIGHDPI") == "1";

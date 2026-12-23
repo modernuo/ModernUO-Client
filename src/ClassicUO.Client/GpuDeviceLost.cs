@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
+using ClassicUO.Graphics.Fna;
 using System;
 using System.Collections;
 using System.Diagnostics;
@@ -17,7 +18,7 @@ namespace ClassicUO
     // memory within seconds. FNA3D's SDL_GPU driver ignores failed submits and swapchain acquires, so the only signal
     // is SDL's error text. On the first sign of a lost device the session continues without the GPU (DeviceLostRule):
     // nothing is drawn, presented or uploaded, and network, world updates, audio and input keep running until the user
-    // closes the window. FNA3D errors go through ClassicUO.Renderer.FnaErrorHook: a loss reported by a call that returns
+    // closes the window. FNA3D errors go through ClassicUO.Graphics.Fna.FnaErrorHook: a loss reported by a call that returns
     // cleanly (D3D11's buffer and texture Maps) is recorded there and survived from the next safe point (TakePendingFnaLoss);
     // any other FNA3D error on the lost device can't be survived (FNA throws from its error callback, and SDL_GPU's failed
     // fence submit is followed by a wait on the NULL fence): we save what a normal exit saves and exit with ExitCode.
@@ -167,7 +168,7 @@ namespace ClassicUO
             string message = via switch
             {
                 "fna3d-d3d11" => "Could not map vertex buffer for writing! Error Code: The GPU device instance has been suspended. Use GetDeviceRemovedReason to determine the appropriate action. (0x887A0005)",
-                "fna3d-sdlgpu" => ClassicUO.Renderer.FnaErrorHook.SdlGpuSubmitFailed + "vkQueueSubmit VK_ERROR_DEVICE_LOST (simulated)",
+                "fna3d-sdlgpu" => ClassicUO.Graphics.Fna.FnaErrorHook.SdlGpuSubmitFailed + "vkQueueSubmit VK_ERROR_DEVICE_LOST (simulated)",
                 _ => null
             };
 
@@ -176,7 +177,7 @@ namespace ClassicUO
                 return false;
             }
 
-            if (!ClassicUO.Renderer.FnaErrorHook.Installed)
+            if (!ClassicUO.Graphics.Fna.FnaErrorHook.Installed)
             {
                 Log.Error($"CUO_SIMULATE_DEVICE_LOST_VIA={via}: the FNA3D error hook is not installed");
                 return false;
@@ -187,7 +188,7 @@ namespace ClassicUO
 
             fixed (byte* p = utf8)
             {
-                ((delegate* unmanaged[Cdecl]<IntPtr, void>)ClassicUO.Renderer.FnaErrorHook.Error)((IntPtr)p);
+                ((delegate* unmanaged[Cdecl]<IntPtr, void>)ClassicUO.Graphics.Fna.FnaErrorHook.Error)((IntPtr)p);
             }
 
             return true;

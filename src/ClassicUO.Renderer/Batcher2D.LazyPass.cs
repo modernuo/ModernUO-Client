@@ -28,10 +28,11 @@ namespace ClassicUO.Renderer
         public static int FrameSmallFlushes, FrameSmallFlushSprites;
 
         // the device's counters at the start of the frame
-        private static int _frameApplies, _framePrograms, _frameVertexBuffers;
+        private static long _frameApplies;
+        private static int _framePrograms, _frameVertexBuffers;
 
         /// <summary>FrameStats: applies of a program with its uniforms, program changes and vertex buffer bindings this frame.</summary>
-        public static int FramePassApplies => GfxCounters.Applies - _frameApplies;
+        public static int FramePassApplies => (int)(GfxCounters.Applies - _frameApplies);
         public static int FrameTechniqueSets => GfxCounters.Programs - _framePrograms;
         public static int FrameStreamBinds => GfxCounters.VertexBuffers - _frameVertexBuffers;
 

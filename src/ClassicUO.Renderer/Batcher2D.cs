@@ -1008,6 +1008,12 @@ namespace ClassicUO.Renderer
                 _recBegun = true;
             }
 
+#if CUO_DEVTOOLS
+            if (_clipOn)
+            {
+                throw new InvalidOperationException("A clip is still open: a ClipEnd is missing");
+            }
+#endif
             _started = true;
             _worldOffsetActive = false;
             TextureSwitches = 0;
@@ -1298,7 +1304,8 @@ namespace ClassicUO.Renderer
 
         private void PrepareDirect(GfxTexture texture)
         {
-            if (_stateLost)
+            // _clipDirty: a recording that this draw aborted may have changed the viewport under a clip
+            if (_stateLost || _clipDirty)
             {
                 ApplyStates(_program);
             }

@@ -2,7 +2,7 @@ using System;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
-namespace ClassicUO.Renderer;
+namespace ClassicUO.Graphics.Fna;
 
 /// <summary>Turns only native target-allocation errors into return values; FNA's callback must not throw through NativeAOT.</summary>
 internal static unsafe partial class FnaResourceAllocation

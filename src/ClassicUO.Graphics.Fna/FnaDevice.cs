@@ -66,23 +66,31 @@ namespace ClassicUO.Graphics.Fna
 
         public Texture2D CreateTexture(int width, int height, SurfaceFormat format) => new Texture2D(_device, width, height, false, format);
 
-        // FNA3D logs an error for a part it cannot make and returns no handle, and FNA keeps that. Its error callback throws
-        // unless the caller replaced it (the client's FnaResourceAllocation; it moves in here with the targets, task 5).
+        // FNA3D logs an error for a part it cannot make and returns no handle, and FNA keeps that. FNA's error callback would
+        // throw through native code; the scope turns the errors of an allocation into a result. A lost device is not one.
         public RenderTarget2D CreateTarget(int width, int height, SurfaceFormat format, DepthFormat depth, int samples, RenderTargetUsage usage)
         {
+            AllocationError = null;
+#if CUO_DEVTOOLS
+            NativeAttachmentFault.Parameters(ref depth, ref samples);
+#endif
+            using var allocation = FnaResourceAllocation.Begin();
             var target = new RenderTarget2D(_device, width, height, false, format, depth, samples, usage);
 
-            if (target.Format == format && NativeTexture(target) != IntPtr.Zero &&
+            if (FnaResourceAllocation.Error == null && target.Format == format && NativeTexture(target) != IntPtr.Zero &&
                 (target.DepthStencilFormat == DepthFormat.None || NativeDepth(target) != IntPtr.Zero) &&
                 (target.MultiSampleCount == 0 || NativeMultisample(target) != IntPtr.Zero))
             {
                 return target;
             }
 
+            AllocationError = FnaResourceAllocation.Error ?? $"incomplete target ({target.Format} for {format})";
             target.Dispose();
 
             return null;
         }
+
+        public string AllocationError { get; private set; }
 
         [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "texture")]
         private static extern ref IntPtr NativeTexture(Texture texture);

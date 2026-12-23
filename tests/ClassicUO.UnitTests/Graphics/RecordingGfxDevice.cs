@@ -32,6 +32,9 @@ namespace ClassicUO.UnitTests.Graphics
 
         /// <summary>The next targets cannot be made, as when memory runs out.</summary>
         public bool FailTargets;
+
+        /// <summary>That of the targets like the back buffer that are made next.</summary>
+        public int BackBufferSampleCount;
         public Rectangle BackBuffer = new(0, 0, 800, 600);
 
         // what the next draw would use
@@ -137,6 +140,7 @@ namespace ClassicUO.UnitTests.Graphics
         {
             if (FailTargets)
             {
+                TargetError = "no memory";
                 if (Record) Calls.Add("target failed");
 
                 return null;
@@ -144,7 +148,8 @@ namespace ClassicUO.UnitTests.Graphics
 
             if (Record) Calls.Add($"target:{width}x{height},{format},{depth},{(preserve ? "preserve" : "lose")}");
 
-            return new RenderTarget(this, width, height, format == GfxFormat.BackBuffer ? GfxFormat.Rgba8 : format, depth, preserve);
+            return new RenderTarget(this, width, height, format == GfxFormat.BackBuffer ? GfxFormat.Rgba8 : format, depth, preserve,
+                format == GfxFormat.BackBuffer ? BackBufferSampleCount : 0);
         }
 
         protected override GfxBuffer CreateBufferCore(GfxBufferKind kind, int bytes, bool dynamic)
@@ -303,12 +308,13 @@ namespace ClassicUO.UnitTests.Graphics
 
             private readonly RecordingGfxDevice _device;
 
-            public RenderTarget(RecordingGfxDevice device, int width, int height, GfxFormat format, GfxDepthBuffer depth, bool preserve) : base(width, height)
+            public RenderTarget(RecordingGfxDevice device, int width, int height, GfxFormat format, GfxDepthBuffer depth, bool preserve, int samples) : base(width, height)
             {
                 _device = device;
                 Format = format;
                 DepthBuffer = depth;
                 Preserves = preserve;
+                SampleCount = samples;
                 Pixels = new byte[width * height * PixelSize(format)];
             }
 
@@ -316,7 +322,7 @@ namespace ClassicUO.UnitTests.Graphics
             public override GfxFormat Format { get; }
             public override GfxDepthBuffer DepthBuffer { get; }
             public override bool Preserves { get; }
-            public override int SampleCount => 0;
+            public override int SampleCount { get; }
             public override bool IsDisposed => _disposed;
             protected override bool IsCurrentTarget => _device.Target == this;
             protected override void DisposeCore() => _disposed = true;
