@@ -52,7 +52,7 @@ public class LandDrawCorruptionTests
         var method = module.Types.Single(t => t.Name == "GameScene").Methods.Single(m => m.Name == "PrepareLandClip");
         var instructions = method.Body.Instructions;
         var resolver = Assert.Single(instructions.Where(i => i.Operand is MethodReference m && m.Name == "LegacyBackendReason"));
-        var constructor = Assert.Single(instructions.Where(i => i.OpCode == OpCodes.Newobj && i.Operand is MethodReference m && m.DeclaringType.Name == "RenderTarget2D"));
+        var constructor = Assert.Single(instructions.Where(i => i.Operand is MethodReference m && m.Name == "CreateTarget"));
         Assert.True(resolver.Offset < constructor.Offset);
         int Local(Instruction i) => i.OpCode.Code switch
         {

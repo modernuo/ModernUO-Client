@@ -8,8 +8,8 @@ using Microsoft.Xna.Framework;
 namespace ClassicUO.Renderer
 {
     // How the batcher's state reaches the graphics interface. A flush sets the pipeline each time (the device skips what it has)
-    // and the uniforms and the clip when they changed. Two places forget what the device knows, because other code used FNA
-    // next to the interface before them: Begin and the replay of a recording (ForgetState below).
+    // and the uniforms and the clip when they changed. Two places forget what the device knows: Begin and the replay of a
+    // recording (ForgetState below).
     public sealed unsafe partial class UltimaBatcher2D
     {
         /// <summary>What the batcher draws with.</summary>
@@ -45,9 +45,8 @@ namespace ClassicUO.Renderer
         public GfxTexture HueTable => _hueTable;
         public GfxTexture LightTable => _lightTable;
 
-        // Other code used the device since the last draw. In Begin: targets, clears and viewports are still FNA's own calls
-        // (phase 1, task 5), and the GPU renderer shares the device (task 7). In a replay: its caller binds and clears the
-        // target after the recording's End.
+        // Other code may have used the device since the last draw: the GPU renderer shares it, and captures and a reset of the
+        // device go to FNA directly (phase 1, task 7).
         private void ForgetState()
         {
             Gfx.ForgetState();

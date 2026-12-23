@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 #if CUO_DEVTOOLS
+using System.Runtime.InteropServices;
+using ClassicUO.Graphics;
 using System;
 using ClassicUO.Renderer;
 using ClassicUO.Utility.Logging;
@@ -197,14 +199,14 @@ namespace ClassicUO.Game.Scenes
             }
         }
 
-        private static void Readback(GraphicsDevice device, RenderTarget2D lt, Rectangle world, int backWidth, int backHeight, bool first,
+        private static void Readback(GraphicsDevice device, GfxTarget lt, Rectangle world, int backWidth, int backHeight, bool first,
             out double lMean, out double lDiff, out int lBig, out int lMaxD, out double sMean, out double sDiff, out int sBig, out int sMaxD,
             out int sOrange, out double sRed, out double sBlue)
         {
             int ln = lt.Width * lt.Height;
             Ensure(ref _light, ln);
             Ensure(ref _lightPrev, ln);
-            lt.GetData(_light, 0, ln);
+            Client.Game.Gfx.ReadPixels(lt, lt.Bounds, MemoryMarshal.AsBytes<Color>(_light));
 
             int sn = backWidth * backHeight;
             Ensure(ref _screen, sn);

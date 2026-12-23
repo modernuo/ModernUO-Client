@@ -16,6 +16,9 @@ namespace ClassicUO.UnitTests.Renderer;
 [Collection(nameof(ClassicUO.UnitTests.Game.Scenes.DepthModelSwitchCollection))]
 public class GpuLandRefusalFrameTests
 {
+    private static ClassicUO.Graphics.GfxTarget Target() =>
+        new ClassicUO.Graphics.Fna.FnaGfxDevice(new Graphics.FakeFnaDevice(), false).CreateTarget(4, 4, ClassicUO.Graphics.GfxFormat.Rgba8, ClassicUO.Graphics.GfxDepthBuffer.DepthStencil, true);
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -53,7 +56,7 @@ public class GpuLandRefusalFrameTests
         var native = sceneType.GetMethods(flags).Single(m => m.Name == "DrawWorldGpu" && !m.IsGenericMethod);
         var batcher = RuntimeHelpers.GetUninitializedObject(typeof(UltimaBatcher2D));
         var targets = Activator.CreateInstance(native.GetParameters()[2].ParameterType)!;
-        Set(targets, "_worldRenderTarget", RuntimeHelpers.GetUninitializedObject(typeof(Microsoft.Xna.Framework.Graphics.RenderTarget2D)));
+        Set(targets, "_worldRenderTarget", Target());
         var args = new[] { batcher, Microsoft.Xna.Framework.Matrix.Identity, targets, host, false };
         native.Invoke(instance, args); // A returning GPU world may need one transition even if the scene is already off.
         Assert.Equal(false, Get(world, "LandClip"));
@@ -121,7 +124,7 @@ public class GpuLandRefusalFrameTests
         }
         if (refused) Set(host, "LandClipHostReason", "persistent refusal");
         var render = hostType.GetMethod("Render")!.MakeGenericMethod(context.Gpu.GetType("Uo.Render.OrdinarySubmission")!);
-        var target = (Microsoft.Xna.Framework.Graphics.RenderTarget2D)RuntimeHelpers.GetUninitializedObject(typeof(Microsoft.Xna.Framework.Graphics.RenderTarget2D));
+        var target = Target();
         var arguments = new[] { (object)target, Activator.CreateInstance(context.Gpu.GetType("Uo.Render.WorldCamera")!)!, refused, streaming };
         var boundary = hostType.GetMethod("SetLandFrame", BindingFlags.NonPublic | BindingFlags.Instance)!;
         if (previouslyActive || refused) boundary.Invoke(host, new object?[] { refused, null, refused ? "persistent refusal" : null });
@@ -178,7 +181,7 @@ public class GpuLandRefusalFrameTests
         var prepareHost = sceneType.GetMethod("PrepareLandClip", BindingFlags.NonPublic | BindingFlags.Instance)!;
         var targetsType = prepareHost.GetParameters()[0].ParameterType;
         var targets = Activator.CreateInstance(targetsType)!;
-        var target = RuntimeHelpers.GetUninitializedObject(typeof(Microsoft.Xna.Framework.Graphics.RenderTarget2D));
+        var target = Target();
         Set(targets, "_worldRenderTarget", target);
         // A prepared first frame avoids an FNA device allocation; later refusal runs normal host preparation.
         Set(scene, "_landWorld", target); Set(scene, "_landClipPrepared", true);

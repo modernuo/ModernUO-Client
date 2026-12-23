@@ -1378,7 +1378,7 @@ namespace ClassicUO.Game.Scenes
 
                 if (EffectMobileFrame.Needed)
                     _renderLists.PrepareEffectMobileOrder(_visibleChunks, _maxGroundZ, _offset.X, _offset.Y, gpu,
-                        EffectOrderCameraKey(batcher.GraphicsDevice.Viewport.Width, batcher.GraphicsDevice.Viewport.Height));
+                        EffectOrderCameraKey(batcher.Gfx.Viewport.Width, batcher.Gfx.Viewport.Height));
                 _renderLists.CaptureRenderLists<TSubmission>(batcher, _maxGroundZ, gpu, _gpuItemRunCount > 0 ? this : null);
 
                 if (_multi != null && _world.TargetManager.IsTargeting && _world.TargetManager.TargetingState == CursorTarget.MultiPlacement)

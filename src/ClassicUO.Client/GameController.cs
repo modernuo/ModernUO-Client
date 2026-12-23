@@ -1314,7 +1314,7 @@ namespace ClassicUO
             _renderTargets.PreserveWorldContents = Scene is GameScene;
             _renderTargets.WorldFade = 1f; // GameScene lowers it while there is no world frame yet
             RefreshGeometry();
-            _renderTargets.EnsureSizes(GraphicsDevice, _geometry);
+            _renderTargets.EnsureSizes(Gfx, _geometry);
 
             if (!_loggedWorldTexture && _gpuDevice != IntPtr.Zero && _renderTargets.WorldRenderTarget != null)
             {
@@ -1386,14 +1386,7 @@ namespace ClassicUO
                 _uiCache.Invalidate();
                 NoteUiChangedEverywhere();
 
-                _uoSpriteBatch.GraphicsDevice.SetRenderTarget(_renderTargets.UiRenderTarget);
-                GraphicsDevice.Clear(Color.Transparent);
-
-                if (drawUi)
-                {
-                    DrawSceneUiAndGumps();
-                    DrawCursor();
-                }
+                DrawUiDirect(drawUi);
             }
 
             FrameStats.End(FramePhase.UiPass);
@@ -1406,8 +1399,6 @@ namespace ClassicUO
             }
 
             FrameStats.Begin(FramePhase.Composite);
-            _uoSpriteBatch.GraphicsDevice.SetRenderTarget(null);
-
             long bakedBefore = _renderTargets.BorderBakeState.BakedPixels;
             _renderTargets.Draw(_uoSpriteBatch);
             FrameStats.Set(FrameCounter.UiBorderBakePx, (int)Math.Min(int.MaxValue, _renderTargets.BorderBakeState.BakedPixels - bakedBefore));
@@ -2000,7 +1991,7 @@ namespace ClassicUO
 
             using (FileStream fileStream = File.Create(path))
             {
-                rt.SaveAsPng(fileStream, rt.Width, rt.Height);
+                FnaImage.SaveTarget(Gfx, fileStream, rt);
             }
 
             var lights = _renderTargets.LightRenderTarget;
@@ -2008,7 +1999,7 @@ namespace ClassicUO
             if (lights != null && !lights.IsDisposed)
             {
                 using FileStream fileStream = File.Create(Path.ChangeExtension(path, null) + "_lights.png");
-                lights.SaveAsPng(fileStream, lights.Width, lights.Height);
+                FnaImage.SaveTarget(Gfx, fileStream, lights);
             }
 
             var ui = _renderTargets.UiRenderTarget;
@@ -2016,7 +2007,7 @@ namespace ClassicUO
             if (ui != null && !ui.IsDisposed)
             {
                 using FileStream fileStream = File.Create(Path.ChangeExtension(path, null) + "_ui.png");
-                ui.SaveAsPng(fileStream, ui.Width, ui.Height);
+                FnaImage.SaveTarget(Gfx, fileStream, ui);
             }
 
             // the composited frame (world, overhead text, UI, cursor tooltip), before Present

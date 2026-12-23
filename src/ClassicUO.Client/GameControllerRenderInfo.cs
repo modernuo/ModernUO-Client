@@ -49,7 +49,7 @@ namespace ClassicUO
             SDL_GetWindowSize(Window.Handle, out int winW, out int winH);
             SDL_GetWindowSizeInPixels(Window.Handle, out int pixW, out int pixH);
             var pp = GraphicsDevice.PresentationParameters;
-            RenderTarget2D target = _renderTargets.WorldRenderTarget;
+            ClassicUO.Graphics.GfxTarget target = _renderTargets.WorldRenderTarget;
             int targetW = target?.Width ?? 0, targetH = target?.Height ?? 0;
             float displayScale = SDL_GetWindowDisplayScale(Window.Handle);
             float screenScale = ScreenScale;

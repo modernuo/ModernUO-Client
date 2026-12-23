@@ -3,12 +3,12 @@
 using ClassicUO.Graphics;
 using System;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using ClassicUO.Assets;
 using ClassicUO.Game.Map;
 using ClassicUO.Renderer;
 using ClassicUO.Utility.Logging;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 
 namespace ClassicUO.Game.Scenes
 {
@@ -17,7 +17,7 @@ namespace ClassicUO.Game.Scenes
         // light_occlusion_bake (LightOcclusionBake): the atlas and its slots, the frame lights drawn from it this pass (by frame
         // light index), their atlas rectangles and light target positions, whether the pass draws them, the atlas's stencil
         // reference, the bake and draw blend states
-        private RenderTarget2D _lkAtlas;
+        private GfxTarget _lkAtlas;
         private readonly LightBakeShelf _lkShelf = new LightBakeShelf(LightOcclusionBake.AtlasSize, LightOcclusionBake.AtlasSize);
         private bool[] _lkBaked = new bool[64];
         private Rectangle[] _lkSrc = new Rectangle[64];
@@ -27,9 +27,9 @@ namespace ClassicUO.Game.Scenes
         // FrameStats lo_rebakes_s
         private LightBakeRate _lkRebakeRate;
 
-        // before the light target is bound: every masked surface glow whose bake is current is flagged for the atlas draw; a new
-        // or changed one is baked (up to LightOcclusionBake.BakesPerPass)
-        private void LightBakePrepass(UltimaBatcher2D batcher, ref Matrix matrix, int lightCount, RenderTarget2D lightTarget)
+        // before the pass on the light target (which ends the atlas pass begun here): every masked surface glow whose bake is
+        // current is flagged for the atlas draw; a new or changed one is baked (up to LightOcclusionBake.BakesPerPass)
+        private void LightBakePrepass(UltimaBatcher2D batcher, ref Matrix matrix, int lightCount, GfxTarget lightTarget)
         {
             _lkDraws = 0;
             _lkUse = false;
@@ -54,7 +54,6 @@ namespace ClassicUO.Game.Scenes
             }
 
             Array.Clear(_lkBaked, 0, lightCount);
-            GraphicsDevice device = batcher.GraphicsDevice;
             StaticTiles[] staticData = Client.Game.UO.FileManager.TileData.StaticData;
             float s = matrix.M11;
             bool bound = false, reset = false;
@@ -137,7 +136,7 @@ namespace ClassicUO.Game.Scenes
 
                     // the atlas before the slot: a new atlas starts the shelf over, so a slot taken before it was made would be
                     // handed out again and two bakes would share it (the 315 px Moonglow bank mismatch, CUO_LIGHT_OCC_BAKE_CHECK)
-                    bool atlasNew = EnsureAtlas(device), wasReset = reset;
+                    bool atlasNew = EnsureAtlas(batcher.Gfx), wasReset = reset;
                     bool slot = LightOcclusionBake.AllocSlot(_lkShelf, atlasNew, w, h, ref reset, ref _lkClear, ref _lkResets, out int bx, out int by);
 
                     if (atlasNew || reset != wasReset)
@@ -155,15 +154,16 @@ namespace ClassicUO.Game.Scenes
                         continue;
                     }
 
-                    if (!bound)
+                    // the other bakes stay, and so do the stencil values, which are below the next reference
+                    if (!bound || _lkClear)
                     {
-                        device.SetRenderTarget(_lkAtlas);
+                        GfxLoad load = _lkClear ? GfxLoad.Clear : GfxLoad.Keep;
+                        batcher.Gfx.BeginPass(_lkAtlas, load, load, new GfxClear(Vector4.Zero));
                         bound = true;
                     }
 
                     if (_lkClear)
                     {
-                        device.Clear(ClearOptions.Target | ClearOptions.Stencil, Vector4.Zero, 0f, 0);
                         _lkClear = false;
                         _lkStencilRef = 0;
                     }
@@ -197,11 +197,6 @@ namespace ClassicUO.Game.Scenes
                 _lkDst[_lkDraws++] = new Vector2(ix - 1, iy - 1);
             }
 
-            if (bound)
-            {
-                device.SetRenderTarget(null);
-            }
-
             _lkUse = _lkDraws > 0;
             _lkBakes += _lkFrameBakes;
             _lkHits += _lkFrameHits;
@@ -210,7 +205,7 @@ namespace ClassicUO.Game.Scenes
         }
 
         // the atlas, made on first use (or again after its device lost it): true when it was made now (it holds no bake)
-        private bool EnsureAtlas(GraphicsDevice device)
+        private bool EnsureAtlas(GfxDevice device)
         {
             if (_lkAtlas != null && !_lkAtlas.IsDisposed)
             {
@@ -218,8 +213,7 @@ namespace ClassicUO.Game.Scenes
             }
 
             int size = LightOcclusionBake.AtlasSize;
-            _lkAtlas = new RenderTarget2D(device, size, size, false, SurfaceFormat.Color, DepthFormat.Depth24Stencil8, 0,
-                RenderTargetUsage.PreserveContents);
+            _lkAtlas = device.CreateTarget(size, size, GfxFormat.Rgba8, GfxDepthBuffer.DepthStencil, true) ?? throw new OutOfMemoryException(device.TargetError);
             Log.Info($"[light-occlusion-bake] atlas {size}x{size} Color + Depth24Stencil8 ({size * size * 8 / (1024 * 1024)} MB)");
 
             return true;
@@ -235,7 +229,7 @@ namespace ClassicUO.Game.Scenes
 
             if (++_lkStencilRef > 255)
             {
-                batcher.GraphicsDevice.Clear(ClearOptions.Stencil, Vector4.Zero, 0f, 0);
+                batcher.Gfx.Clear(GfxClearParts.Stencil, default);
                 _lkStencilRef = 1;
             }
 
@@ -380,7 +374,7 @@ namespace ClassicUO.Game.Scenes
         }
 
         // the light target read back: the reference (bakes off) first, then the baked pass's, compared pixel by pixel
-        private void LightBakeReadback(RenderTarget2D target, bool reference)
+        private void LightBakeReadback(GfxDevice device, GfxTarget target, bool reference)
         {
             int n = target.Width * target.Height;
             ref Color[] buf = ref reference ? ref _lkRef : ref _lkCur;
@@ -390,7 +384,7 @@ namespace ClassicUO.Game.Scenes
                 buf = new Color[n];
             }
 
-            target.GetData(buf, 0, n);
+            device.ReadPixels(target, target.Bounds, MemoryMarshal.AsBytes<Color>(buf));
 
             if (reference)
             {

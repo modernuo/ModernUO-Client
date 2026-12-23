@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 #if CUO_DEVTOOLS
+using ClassicUO.Graphics;
 using System;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -58,7 +59,7 @@ namespace ClassicUO.Game.Scenes
             }
 
             string stem = $"{_prefix}_f{_index:000}";
-            RenderTarget2D world = targets.WorldRenderTarget;
+            GfxTarget world = targets.WorldRenderTarget;
 
             if (world != null && !world.IsDisposed)
             {
@@ -69,7 +70,7 @@ namespace ClassicUO.Game.Scenes
                     _world = new Color[n];
                 }
 
-                world.GetData(_world);
+                Client.Game.Gfx.ReadPixels(world, world.Bounds, MemoryMarshal.AsBytes<Color>(_world));
                 WriteCrop($"{stem}_world", _world, world.Width, world.Height);
             }
 

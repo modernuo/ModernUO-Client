@@ -45,7 +45,7 @@ namespace ClassicUO.Game.Scenes
         private SpriteInstance[] _dynamic = new SpriteInstance[4096];
         private int _dynamicCount;
         private float[] _landAnchors;
-        internal RenderTarget2D LandSurfaceTarget;
+        internal GfxTarget LandSurfaceTarget;
         internal string LandClipHostReason;
         private GameObject _object;
         // clip-2: depth_model at BeginFrame; captured multis and statics carry the shape bits only then
@@ -338,7 +338,7 @@ namespace ClassicUO.Game.Scenes
 
         internal bool LandFrameConfigured { get; private set; }
 
-        internal void SetLandFrame(bool requested, RenderTarget2D landSurface, string hostReason)
+        internal void SetLandFrame(bool requested, GfxTarget landSurface, string hostReason)
         {
             if (LandFrameConfigured != requested) LandFrameConfigured = requested;
             if (landSurface != null)
@@ -1185,7 +1185,7 @@ namespace ClassicUO.Game.Scenes
         /// the frame that samples the target; FNA draws recorded into it this frame execute after the world on the GPU.
         /// <paramref name="streamOnly"/>: stream and upload only, leaving the target (the held frame) untouched.
         /// </summary>
-        public bool Render<TSubmission>(RenderTarget2D target, in WorldCamera camera, bool requested, bool streamOnly = false) where TSubmission : struct
+        public bool Render<TSubmission>(GfxTarget target, in WorldCamera camera, bool requested, bool streamOnly = false) where TSubmission : struct
         {
             IntPtr texture = target == null || target.IsDisposed ? IntPtr.Zero : GpuInterop.GetTexture(target);
 
@@ -1250,7 +1250,7 @@ namespace ClassicUO.Game.Scenes
                 {
                     _world.LandClip = true;
                     _world.LandClipHostReason = null;
-                    _world.LandClipSamples = target?.MultiSampleCount ?? 0;
+                    _world.LandClipSamples = target?.SampleCount ?? 0;
                     _world.LandSurfaceTarget = GpuInterop.GetTexture(LandSurfaceTarget);
                     var anchors = _world.DynamicLandAnchors;
                     for (int i = 0; i < n; i++) anchors[i] = _landAnchors[_dynamicCount - 1 - i];

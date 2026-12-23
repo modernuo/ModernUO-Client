@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 using ClassicUO.Graphics;
+using ClassicUO.Graphics.Fna;
 using ClassicUO.Game.Managers;
 using ClassicUO.Renderer;
 using ClassicUO.Utility.Logging;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 using System;
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 
 namespace ClassicUO
 {
@@ -102,9 +103,8 @@ namespace ClassicUO
         private void DrawUiCached()
         {
             UltimaBatcher2D batcher = _uoSpriteBatch;
-            GraphicsDevice device = GraphicsDevice;
-            RenderTarget2D cacheTarget = _renderTargets.UiCacheRenderTarget;
-            RenderTarget2D uiTarget = _renderTargets.UiRenderTarget;
+            GfxTarget cacheTarget = _renderTargets.UiCacheRenderTarget;
+            GfxTarget uiTarget = _renderTargets.UiRenderTarget;
 
             if (_uiCacheForceDirty)
             {
@@ -115,7 +115,8 @@ namespace ClassicUO
             bool envSame = _uiCache.CheckEnvironment(_renderTargets.UiTargetsVersion, batcher, epoch);
 
             // 1. scene UI and gumps
-            device.SetRenderTarget(cacheTarget);
+            // kept until the recording says that it changed (Submit)
+            Gfx.BeginPass(cacheTarget, GfxLoad.Keep, GfxLoad.Keep, default);
             batcher.BeginRecording(_uiCache.Gumps, Color.Transparent);
             FrameStats.Begin(FramePhase.UiCacheRecord);
             DrawSceneUiAndGumps();
@@ -127,7 +128,7 @@ namespace ClassicUO
             Submit(gumps, _uiCache.Gumps);
 
             // 2. the copy and the cursor
-            device.SetRenderTarget(uiTarget);
+            Gfx.BeginPass(uiTarget, GfxLoad.Keep, GfxLoad.Keep, default);
             batcher.BeginRecording(_uiCache.Final, Color.Transparent);
             FrameStats.Begin(FramePhase.UiCacheRecord);
             batcher.Begin();
@@ -153,6 +154,18 @@ namespace ClassicUO
             }
         }
 
+        // without the cache. No UI target (a zero-sized window): the pass is on the back buffer
+        private void DrawUiDirect(bool drawUi)
+        {
+            Gfx.BeginPass(_renderTargets.UiRenderTarget, GfxLoad.Clear, GfxLoad.Clear, new GfxClear(Vector4.Zero));
+
+            if (drawUi)
+            {
+                DrawSceneUiAndGumps();
+                DrawCursor();
+            }
+        }
+
         private void Submit(RecordingResult result, RecordedPass pass)
         {
             switch (result)
@@ -163,7 +176,7 @@ namespace ClassicUO
                     break;
 
                 case RecordingResult.Changed:
-                    GraphicsDevice.Clear(Color.Transparent);
+                    Gfx.Clear(GfxClearParts.Colour | GfxClearParts.Depth | GfxClearParts.Stencil, new GfxClear(Vector4.Zero));
                     _uoSpriteBatch.SubmitRecording(pass);
 
                     break;
@@ -181,7 +194,7 @@ namespace ClassicUO
 
         private static readonly int _uiCacheCheckEvery = ParseCheckEvery(Environment.GetEnvironmentVariable("CUO_UI_CACHE_CHECK"));
         private static readonly string _uiCacheCheckDir = Environment.GetEnvironmentVariable("CUO_UI_CACHE_CHECK_DIR");
-        private RenderTarget2D _uiCheckReplay;
+        private GfxTarget _uiCheckReplay;
         private Color[] _uiCheckTarget, _uiCheckRef;
         private int _uiCheckFrame, _uiChecks, _uiChecksCached, _uiChecksUntouched, _uiReplayMismatches, _uiCheckSaved;
         private long _uiReplayPixels, _uiCheckLastLog;
@@ -197,14 +210,13 @@ namespace ClassicUO
             return int.TryParse(value, out int n) && n > 1 ? n : 30;
         }
 
-        private void CheckUiCache(RenderTarget2D uiTarget, bool gumpsCached, bool untouched)
+        private void CheckUiCache(GfxTarget uiTarget, bool gumpsCached, bool untouched)
         {
             if (++_uiCheckFrame % _uiCacheCheckEvery != 0 || !_uiCache.Gumps.IsValid || !_uiCache.Final.IsValid)
             {
                 return;
             }
 
-            GraphicsDevice device = GraphicsDevice;
             int w = uiTarget.Width, h = uiTarget.Height;
 
             EnsureCheckTarget(ref _uiCheckReplay, uiTarget);
@@ -215,16 +227,15 @@ namespace ClassicUO
                 _uiCheckRef = new Color[w * h];
             }
 
-            device.SetRenderTarget(_uiCheckReplay);
-            device.Clear(Color.Transparent);
+            Gfx.BeginPass(_uiCheckReplay, GfxLoad.Clear, GfxLoad.Clear, new GfxClear(Vector4.Zero));
             _uoSpriteBatch.ReplayPass(_uiCache.Gumps);
             _uoSpriteBatch.ReplayPass(_uiCache.Final, 1); // segment 0 is the copy of the cache target
 
-            device.SetRenderTarget(null);
+            Gfx.BeginPass(null, GfxLoad.Discard, GfxLoad.Discard, default);
 
             string state = $"gumps {(gumpsCached ? "kept" : "drawn")}, ui {(untouched ? "kept" : "drawn")}";
-            uiTarget.GetData(_uiCheckTarget);
-            _uiCheckReplay.GetData(_uiCheckRef);
+            Gfx.ReadPixels(uiTarget, uiTarget.Bounds, MemoryMarshal.AsBytes<Color>(_uiCheckTarget));
+            Gfx.ReadPixels(_uiCheckReplay, _uiCheckReplay.Bounds, MemoryMarshal.AsBytes<Color>(_uiCheckRef));
             int replayDiffs = CountDiffs("replay", state, uiTarget, _uiCheckReplay);
 
             _uiChecks++;
@@ -244,17 +255,16 @@ namespace ClassicUO
             }
         }
 
-        private static void EnsureCheckTarget(ref RenderTarget2D target, RenderTarget2D like)
+        private void EnsureCheckTarget(ref GfxTarget target, GfxTarget like)
         {
             if (target == null || target.IsDisposed || target.Width != like.Width || target.Height != like.Height)
             {
                 target?.Dispose();
-                target = new RenderTarget2D(like.GraphicsDevice, like.Width, like.Height, false, like.Format, like.DepthStencilFormat, 0,
-                    RenderTargetUsage.PreserveContents);
+                target = Gfx.CreateTarget(like.Width, like.Height, like.Format, like.DepthBuffer, true) ?? throw new OutOfMemoryException(Gfx.TargetError);
             }
         }
 
-        private int CountDiffs(string reference, string state, RenderTarget2D uiTarget, RenderTarget2D referenceTarget)
+        private int CountDiffs(string reference, string state, GfxTarget uiTarget, GfxTarget referenceTarget)
         {
             int w = uiTarget.Width, diffs = 0, first = -1;
 
@@ -282,12 +292,12 @@ namespace ClassicUO
 
                 using (var f = System.IO.File.Create(name + "_target.png"))
                 {
-                    uiTarget.SaveAsPng(f, uiTarget.Width, uiTarget.Height);
+                    FnaImage.SaveTarget(Gfx, f, uiTarget);
                 }
 
                 using (var f = System.IO.File.Create(name + "_reference.png"))
                 {
-                    referenceTarget.SaveAsPng(f, referenceTarget.Width, referenceTarget.Height);
+                    FnaImage.SaveTarget(Gfx, f, referenceTarget);
                 }
 
                 Log.Info($"[ui-cache-check] {reference} mismatch, {diffs} px, {state}: saved {name}_*.png");

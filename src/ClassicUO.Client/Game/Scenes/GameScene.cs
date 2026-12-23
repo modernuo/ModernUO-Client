@@ -1679,7 +1679,6 @@ namespace ClassicUO.Game.Scenes
             _lightRange = LightRange.Enabled;
             _frameLights.BeginFrame(++_lightsFrame,
                 _lightRange ? LightRange.Budget(Settings.GlobalSettings?.LightBudget ?? 0) : FrameLights.SafetyBound, true);
-            Viewport r_viewport = batcher.GraphicsDevice.Viewport;
             Matrix matrix = Camera.ViewTransformMatrix;
 
             if (renderTargets.Geometry.WorldWidth <= 0 || renderTargets.Geometry.WorldHeight <= 0)
@@ -1704,7 +1703,7 @@ namespace ClassicUO.Game.Scenes
                 }
             }
 #endif
-            if (retryCandidate && !renderTargets.TryBeginWorldCandidate(batcher.GraphicsDevice))
+            if (retryCandidate && !renderTargets.TryBeginWorldCandidate(batcher.Gfx))
             {
                 Client.Game.RequestArtFallback(gpu.World.Pages.ArtOutcome with { Reason = Uo.Render.ArtFallbackReason.GrowthAllocationFailed });
                 renderTargets.WorldLoading = !renderTargets.HasCompleteWorld;
@@ -1720,7 +1719,7 @@ namespace ClassicUO.Game.Scenes
             {
                 // Ordinary streaming uses WorldSettleGate; art-capacity holds and retry candidates cannot expire into a partial presentation.
                 var target = renderTargets.WorldRenderTarget;
-                bool targetOk = target != null && !target.IsDisposed && target.RenderTargetUsage == RenderTargetUsage.PreserveContents;
+                bool targetOk = target != null && !target.IsDisposed && target.Preserves;
                 bool ready = targetOk;
                 if (ready && retryCandidate)
                 {
@@ -1944,7 +1943,6 @@ namespace ClassicUO.Game.Scenes
             }
 #endif
             PreserveCompleteWorld(renderTargets, LandReady, FrameStats.WorldHeld);
-            batcher.GraphicsDevice.Viewport = r_viewport;
 #if CUO_DEVTOOLS
             LightFrameLog.OnWorldOffset(_offset.X, _offset.Y);
             LightFrameLog.OnCompose(_composeMode, _lightTargetMode, _world.Light.Overall, _world.Light.Personal, _world.Light.RealOverall, _world.Light.RealPersonal, _world.Player.X, _world.Player.Y, _frameLights.Refused);
@@ -1957,7 +1955,7 @@ namespace ClassicUO.Game.Scenes
         {
             FrameStats.Begin(FramePhase.WorldPrepare);
             bool requested = LandSurfaceClip.Requested;
-            if (requested || _landClipPrepared) PrepareLandClip(renderTargets, batcher.GraphicsDevice, requested);
+            if (requested || _landClipPrepared) PrepareLandClip(renderTargets, batcher, requested);
             if (_landClipActive) DrawWorld<Uo.Render.LandSubmission>(batcher, ref matrix, renderTargets, requested);
 #if CUO_DEVTOOLS
             else if (LandClipCheck.Enabled) DrawWorld<Uo.Render.CheckedSubmission>(batcher, ref matrix, renderTargets, requested);
@@ -1969,7 +1967,7 @@ namespace ClassicUO.Game.Scenes
             where TSubmission : struct
         {
             bool prepareBeforeBind = LandReady;
-            if (!prepareBeforeBind) BindLegacyWorldTarget(batcher, renderTargets);
+            if (!prepareBeforeBind) BeginLegacyWorldPass(batcher, renderTargets);
 
             SelectedObject.Object = null;
             Profiler.EnterContext(Profiler.ProfilerContext.RENDER_FRAME_WORLD_PREPARE);
@@ -1986,7 +1984,7 @@ namespace ClassicUO.Game.Scenes
                 FrameStats.End(FramePhase.WorldPrepare);
                 return;
             }
-            if (prepareBeforeBind) BindLegacyWorldTarget(batcher, renderTargets);
+            if (prepareBeforeBind) BeginLegacyWorldPass(batcher, renderTargets);
             // the fill moved the draw offset: the matrix snaps the world origin for it (Camera.SetWorldOffset)
             matrix = Camera.ViewTransformMatrix;
 
@@ -2062,15 +2060,15 @@ namespace ClassicUO.Game.Scenes
             if (DepthModel.On)
             {
                 // clip-4: the geometric depth (HueGeoTechnique) for the rest of the world pass, relative to the view's centre
-                batcher.SetGeoDepth(true, LegacyGeo.CamSum(_offset.Y + (batcher.GraphicsDevice.Viewport.Height >> 1)));
+                batcher.SetGeoDepth(true, LegacyGeo.CamSum(_offset.Y + (batcher.Gfx.Viewport.Height >> 1)));
             }
 
 #if CUO_DEVTOOLS
-            if (ClassicUO.OrderDiagnostics.OrderInvariantCheck.On) ClassicUO.OrderDiagnostics.OrderLogicalFrameCheck.Begin(_world, _visibleChunks, _offset.X, _offset.Y, null, EffectOrderCameraKey(batcher.GraphicsDevice.Viewport.Width, batcher.GraphicsDevice.Viewport.Height), requested, _maxZ, _maxGroundZ, _noDrawRoofs);
+            if (ClassicUO.OrderDiagnostics.OrderInvariantCheck.On) ClassicUO.OrderDiagnostics.OrderLogicalFrameCheck.Begin(_world, _visibleChunks, _offset.X, _offset.Y, null, EffectOrderCameraKey(batcher.Gfx.Viewport.Width, batcher.Gfx.Viewport.Height), requested, _maxZ, _maxGroundZ, _noDrawRoofs);
 #endif
             if (EffectMobileFrame.Needed)
                 _renderLists.PrepareEffectMobileOrder(_visibleChunks, _maxGroundZ, _offset.X, _offset.Y, null,
-                    EffectOrderCameraKey(batcher.GraphicsDevice.Viewport.Width, batcher.GraphicsDevice.Viewport.Height));
+                    EffectOrderCameraKey(batcher.Gfx.Viewport.Width, batcher.Gfx.Viewport.Height));
             RenderedObjectsCount = _renderLists.DrawRenderLists<TSubmission>(
                 batcher,
                 _maxGroundZ,
@@ -2133,11 +2131,11 @@ namespace ClassicUO.Game.Scenes
             }
             if (GeometryProbe.Active)
             {
-                GeometryProbe.OnWorldPass(batcher.GraphicsDevice, batcher, renderTargets.WorldRenderTarget, matrix, false, 0, 0, 0, 0, _offset.X, _offset.Y);
+                GeometryProbe.OnWorldPass(batcher, renderTargets.WorldRenderTarget, matrix, false, 0, 0, 0, 0, _offset.X, _offset.Y);
             }
 #endif
 
-            batcher.GraphicsDevice.SetRenderTarget(null);
+            batcher.Gfx.BeginPass(null, GfxLoad.Discard, GfxLoad.Discard, default);
             Profiler.ExitContext(Profiler.ProfilerContext.RENDER_FRAME_WORLD);
             FrameStats.End(FramePhase.WorldDraw);
             FrameStats.Set(FrameCounter.RenderListEntries, RenderedObjectsCount);
@@ -2152,9 +2150,8 @@ namespace ClassicUO.Game.Scenes
                 || _world.Player.IsDead && ProfileManager.CurrentProfile.EnableBlackWhiteEffect
             )
             {
-                batcher.GraphicsDevice.SetRenderTarget(renderTargets.LightRenderTarget);
-                batcher.GraphicsDevice.Clear(ClearOptions.Target, Color.Transparent, 0f, 0);
-                batcher.GraphicsDevice.SetRenderTarget(null);
+                batcher.Gfx.BeginPass(renderTargets.LightRenderTarget, GfxLoad.Clear, GfxLoad.Discard, default);
+                batcher.Gfx.BeginPass(null, GfxLoad.Discard, GfxLoad.Discard, default);
 #if CUO_DEVTOOLS
                 DevTools.TransitionTelemetry.LightProduced(renderTargets);
                 _lightTargetMode = 0;
@@ -2189,10 +2186,9 @@ namespace ClassicUO.Game.Scenes
 
             _lightTargetMode = UseAltLights ? 2 : 1;
 #endif
-            // light_occlusion_bake: new or changed masked glows into the atlas before the light target is bound
+            // light_occlusion_bake: new or changed masked glows into the atlas before the pass on the light target
             BeginLightSearchMeasure(renderTargets.LightRenderTarget);
             LightBakePrepass(batcher, ref matrix, lightCount, renderTargets.LightRenderTarget);
-            batcher.GraphicsDevice.SetRenderTarget(renderTargets.LightRenderTarget);
             // light_batch: the batched path runs with light_occlusion (LightBatch)
             bool batch = LightBatch.Enabled;
 #if CUO_DEVTOOLS
@@ -2202,11 +2198,10 @@ namespace ClassicUO.Game.Scenes
             if (bakeCompare)
             {
                 _lkUse = false;
-                ClearLightTarget(batcher.GraphicsDevice);
+                BeginLightPass(batcher, renderTargets.LightRenderTarget);
                 DrawLightPass(batcher, ref matrix, lightCount, batch);
-                batcher.GraphicsDevice.SetRenderTarget(null);
-                LightBakeReadback(renderTargets.LightRenderTarget, true);
-                batcher.GraphicsDevice.SetRenderTarget(renderTargets.LightRenderTarget);
+                batcher.Gfx.BeginPass(null, GfxLoad.Discard, GfxLoad.Discard, default);
+                LightBakeReadback(batcher.Gfx, renderTargets.LightRenderTarget, true);
                 _lkUse = true;
             }
 
@@ -2215,14 +2210,13 @@ namespace ClassicUO.Game.Scenes
 
             if (compare)
             {
-                ClearLightTarget(batcher.GraphicsDevice);
+                BeginLightPass(batcher, renderTargets.LightRenderTarget);
                 DrawLightPass(batcher, ref matrix, lightCount, !batch);
-                batcher.GraphicsDevice.SetRenderTarget(null);
-                LightBatchReadback(renderTargets.LightRenderTarget, true);
-                batcher.GraphicsDevice.SetRenderTarget(renderTargets.LightRenderTarget);
+                batcher.Gfx.BeginPass(null, GfxLoad.Discard, GfxLoad.Discard, default);
+                LightBatchReadback(batcher.Gfx, renderTargets.LightRenderTarget, true);
             }
 #endif
-            ClearLightTarget(batcher.GraphicsDevice);
+            BeginLightPass(batcher, renderTargets.LightRenderTarget);
 
 #if CUO_DEVTOOLS
             if (LightFrameLog.Active)
@@ -2249,21 +2243,21 @@ namespace ClassicUO.Game.Scenes
 #if CUO_DEVTOOLS
             if (GeometryProbe.Active)
             {
-                GeometryProbe.OnLightPass(batcher.GraphicsDevice, batcher, renderTargets.LightRenderTarget, matrix, lightCount,
+                GeometryProbe.OnLightPass(batcher, renderTargets.LightRenderTarget, matrix, lightCount,
                     lightCount > 0 ? _frameLights[0].DrawX : 0, lightCount > 0 ? _frameLights[0].DrawY : 0);
             }
 #endif
 
-            batcher.GraphicsDevice.SetRenderTarget(null);
+            batcher.Gfx.BeginPass(null, GfxLoad.Discard, GfxLoad.Discard, default);
 #if CUO_DEVTOOLS
             if (compare)
             {
-                LightBatchReadback(renderTargets.LightRenderTarget, false);
+                LightBatchReadback(batcher.Gfx, renderTargets.LightRenderTarget, false);
             }
 
             if (bakeCompare)
             {
-                LightBakeReadback(renderTargets.LightRenderTarget, false);
+                LightBakeReadback(batcher.Gfx, renderTargets.LightRenderTarget, false);
             }
 
             LightBakeSummary();

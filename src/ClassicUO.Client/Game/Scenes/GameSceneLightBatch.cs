@@ -5,7 +5,7 @@ using ClassicUO.Configuration;
 using ClassicUO.Renderer;
 using ClassicUO.Utility.Logging;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
+using System.Runtime.InteropServices;
 
 namespace ClassicUO.Game.Scenes
 {
@@ -16,35 +16,32 @@ namespace ClassicUO.Game.Scenes
         private int[] _lbLight = new int[64], _lbFirst = new int[64], _lbCount = new int[64];
         private float[] _lbHueZ = new float[64];
 
-        // the light target before the lights: black, then the ambient level without the alternative lights
-        private void ClearLightTarget(GraphicsDevice device)
+        // the pass on the light target, before the lights: the ambient level, or black with the alternative lights.
+        // light_occlusion writes the occluders of each light to the stencil (LightOcclusion), which starts at 0
+        private void BeginLightPass(UltimaBatcher2D batcher, GfxTarget target)
         {
-            device.Clear(ClearOptions.Target, Color.Black, 0f, 0);
+            float lightColor = 0f;
 
             if (!UseAltLights)
             {
-                float lightColor = _world.Light.IsometricLevel;
+                lightColor = _world.Light.IsometricLevel;
 
                 if (ProfileManager.CurrentProfile.UseDarkNights)
                 {
                     lightColor -= 0.04f;
                 }
-
-                device.Clear(
-                    ClearOptions.Target,
-                    new Vector4(lightColor, lightColor, lightColor, 1),
-                    0f,
-                    0
-                );
             }
+
+            batcher.Gfx.BeginPass(target, GfxLoad.Clear, LightOcclusion.Enabled ? GfxLoad.Clear : GfxLoad.Discard,
+                new GfxClear(new Vector4(lightColor, lightColor, lightColor, 1)));
         }
 
         // the frame's lights into the light target: light by light, or with light_batch (and light_occlusion) the lights with no
         // occluders first in one batch, then the occluded ones
         private void DrawLightPass(UltimaBatcher2D batcher, ref Matrix matrix, int lightCount, bool batch)
         {
-            // light_occlusion: the stencil the occluders of each light are written to (LightOcclusion)
-            BeginLightOcclusion(batcher.GraphicsDevice);
+            Rectangle viewport = batcher.Gfx.Viewport;
+            BeginLightOcclusionState(viewport.Width, viewport.Height);
             batcher.Begin(matrix);
             BeginLightOcclusionBatch(batcher);
             batcher.SetBlendState(GfxBlend.Additive);
@@ -241,7 +238,7 @@ namespace ClassicUO.Game.Scenes
         }
 
         // the light target read back: the other path's (reference) first, then the active path's, compared pixel by pixel
-        private void LightBatchReadback(RenderTarget2D target, bool reference)
+        private void LightBatchReadback(GfxDevice device, GfxTarget target, bool reference)
         {
             if (target == null || target.IsDisposed)
             {
@@ -257,7 +254,7 @@ namespace ClassicUO.Game.Scenes
                     _lbRef = new Color[n];
                 }
 
-                target.GetData(_lbRef, 0, n);
+                device.ReadPixels(target, target.Bounds, MemoryMarshal.AsBytes<Color>(_lbRef));
                 _lbRefLength = n;
 
                 return;
@@ -273,7 +270,7 @@ namespace ClassicUO.Game.Scenes
                 _lbCur = new Color[n];
             }
 
-            target.GetData(_lbCur, 0, n);
+            device.ReadPixels(target, target.Bounds, MemoryMarshal.AsBytes<Color>(_lbCur));
             int diff = LightBatch.Differ(new System.ReadOnlySpan<Color>(_lbRef, 0, n), new System.ReadOnlySpan<Color>(_lbCur, 0, n), out int maxChannel);
             _lbCompares++;
             _lbRefLength = 0;

@@ -1,3 +1,4 @@
+using ClassicUO.Graphics;
 using ClassicUO.Graphics.Fna;
 using System;
 using System.Reflection;
@@ -8,7 +9,6 @@ using ClassicUO.Renderer;
 using ClassicUO.UnitTests.Network.Packets;
 using ClassicUO.UnitTests.Game.Scenes;
 using Xunit;
-using Microsoft.Xna.Framework.Graphics;
 
 namespace ClassicUO.UnitTests.Renderer;
 
@@ -84,7 +84,7 @@ public class LandClipRefusalTests
         foreach (string field in new[] { "_landClipPrepared", "_landClipActive", "_gpuLandClipActive" })
             Assert.Equal(false, typeof(GameScene).GetField(field, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(scene));
     }
-    private delegate void Prepare(RenderTargets targets, GraphicsDevice device, bool requested, bool gpu, bool supported, string reason);
+    private delegate void Prepare(RenderTargets targets, UltimaBatcher2D batcher, bool requested, bool gpu, bool supported, string reason);
 
     [Fact]
     public void LatchedLegacyRefusalReusesReasonAndAllocatesNothingOnLaterFrames()
@@ -92,7 +92,7 @@ public class LandClipRefusalTests
         using var seam = new GameSeam();
         var scene = (GameScene)RuntimeHelpers.GetUninitializedObject(typeof(GameScene));
         var targets = new RenderTargets();
-        var world = (RenderTarget2D)RuntimeHelpers.GetUninitializedObject(typeof(RenderTarget2D));
+        var world = new FnaGfxDevice(new Graphics.FakeFnaDevice(), false).CreateTarget(4, 4, GfxFormat.Rgba8, GfxDepthBuffer.DepthStencil, true);
         typeof(RenderTargets).GetField("_worldRenderTarget", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(targets, world);
         const string refusal = "target format/allocation: refused";
         typeof(GameScene).GetField("_landAllocationFailure", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(scene, refusal);

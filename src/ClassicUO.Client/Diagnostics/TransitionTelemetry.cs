@@ -152,11 +152,11 @@ internal static class TransitionTelemetry
         _captureStatus = "captured";
         _captureSequence = _lastCaptureSequence = id;
         _lastCapture = state;
-        void Save(Microsoft.Xna.Framework.Graphics.RenderTarget2D target, string kind)
+        void Save(ClassicUO.Graphics.GfxTarget target, string kind)
         {
             if (target == null || target.IsDisposed) return;
             using var stream = new FileStream(Path.Combine(CaptureDirectory, $"{id:D6}-{kind}.png"), FileMode.CreateNew);
-            target.SaveAsPng(stream, target.Width, target.Height);
+            ClassicUO.Graphics.Fna.FnaImage.SaveTarget(Client.Game.Gfx, stream, target);
         }
     }
     internal static void Presented(GameController game, RenderTargets targets)

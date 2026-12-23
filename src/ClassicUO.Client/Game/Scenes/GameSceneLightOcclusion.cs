@@ -83,7 +83,7 @@ namespace ClassicUO.Game.Scenes
         private bool _measureSearch, _measureCandidates;
         private uint _measureLightFrame;
 
-        private void BeginLightSearchMeasure(RenderTarget2D target)
+        private void BeginLightSearchMeasure(GfxTarget target)
         {
             _measureSearch = FrameStats.On;
             if (!_measureSearch) return;
@@ -100,17 +100,6 @@ namespace ClassicUO.Game.Scenes
                 _lightRange, _frameLights.Limit, LightEmitters.Epoch, target?.Width ?? 0, target?.Height ?? 0, inputs);
             _lightSearchMeasure.Begin(in key, OccluderChunks, _measureLightFrame + 1 == _lightsFrame);
             _measureLightFrame = _lightsFrame;
-        }
-
-        // the light pass starts: the light target's stencil is cleared when the switch is on
-        private void BeginLightOcclusion(GraphicsDevice device)
-        {
-            BeginLightOcclusionState(device.Viewport.Width, device.Viewport.Height);
-
-            if (_lightOcclusion)
-            {
-                device.Clear(ClearOptions.Stencil, Vector4.Zero, 0f, 0);
-            }
         }
 
         // the light pass's occlusion state for a light target of width x height (light_occlusion_bake's prepass runs it before
@@ -367,7 +356,7 @@ namespace ClassicUO.Game.Scenes
             {
                 // every reference used: clear the stencil and start over
                 batcher.End();
-                batcher.GraphicsDevice.Clear(ClearOptions.Stencil, Vector4.Zero, 0f, 0);
+                batcher.Gfx.Clear(GfxClearParts.Stencil, default);
                 batcher.Begin(matrix);
                 BeginLightOcclusionBatch(batcher);
                 _stencilRef = 1;

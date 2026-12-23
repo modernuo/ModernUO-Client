@@ -39,6 +39,15 @@ namespace ClassicUO.Graphics.Fna
             }
         }
 
+        /// <summary>Reads the target back and writes it as a PNG; a multisampled one must not be current. For developer captures:
+        /// it allocates and waits for the GPU.</summary>
+        public static void SaveTarget(GfxDevice device, Stream stream, GfxTarget target)
+        {
+            var pixels = new byte[target.Width * target.Height * 4];
+            device.ReadPixels(target, target.Bounds, pixels);
+            SavePng(stream, target.Width, target.Height, pixels);
+        }
+
         public static void Free(IntPtr pixels) => Fna3d.Free(pixels);
 
         /// <summary>A new texture with the image, as Texture2D.FromStream makes it. Game thread; the caller keeps its

@@ -77,9 +77,8 @@ namespace ClassicUO.Graphics.Fna
             using var allocation = FnaResourceAllocation.Begin();
             var target = new RenderTarget2D(_device, width, height, false, format, depth, samples, usage);
 
-            if (FnaResourceAllocation.Error == null && target.Format == format && NativeTexture(target) != IntPtr.Zero &&
-                (target.DepthStencilFormat == DepthFormat.None || NativeDepth(target) != IntPtr.Zero) &&
-                (target.MultiSampleCount == 0 || NativeMultisample(target) != IntPtr.Zero))
+            if (FnaResourceAllocation.Error == null && target.Format == format &&
+                Complete(NativeTexture(target), NativeDepth(target), NativeMultisample(target), target.DepthStencilFormat, target.MultiSampleCount))
             {
                 return target;
             }
@@ -91,6 +90,9 @@ namespace ClassicUO.Graphics.Fna
         }
 
         public string AllocationError { get; private set; }
+
+        internal static bool Complete(IntPtr colour, IntPtr depth, IntPtr multisample, DepthFormat format, int samples) =>
+            colour != IntPtr.Zero && (format == DepthFormat.None || depth != IntPtr.Zero) && (samples == 0 || multisample != IntPtr.Zero);
 
         [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "texture")]
         private static extern ref IntPtr NativeTexture(Texture texture);

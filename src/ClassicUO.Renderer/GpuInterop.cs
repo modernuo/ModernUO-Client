@@ -1,4 +1,6 @@
 using System;
+using ClassicUO.Graphics;
+using ClassicUO.Graphics.Fna;
 using ClassicUO.Utility.Logging;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -22,10 +24,6 @@ namespace ClassicUO.Renderer
         [LibraryImport("FNA3D")]
         [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
         private static partial void FNA3D_GetSysRendererEXT(IntPtr device, SysRenderer* sysrenderer);
-
-        [LibraryImport("FNA3D")]
-        [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
-        private static partial IntPtr FNA3D_SDLGPU_GetTextureEXT(IntPtr device, IntPtr texture);
 
         [LibraryImport("FNA3D")]
         [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
@@ -57,22 +55,6 @@ namespace ClassicUO.Renderer
 
         [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "GLDevice")]
         private static extern ref IntPtr GLDevice(GraphicsDevice device);
-
-        [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "texture")]
-        private static extern ref IntPtr NativeTexture(Texture texture);
-
-        [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "glDepthStencilBuffer")]
-        private static extern ref IntPtr NativeDepth(RenderTarget2D target);
-
-        [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "glColorBuffer")]
-        private static extern ref IntPtr NativeMultisample(RenderTarget2D target);
-
-        internal static bool RenderTargetAllocationValid(IntPtr color, IntPtr depth, IntPtr multisample, DepthFormat format, int samples)
-            => color != IntPtr.Zero && (format == DepthFormat.None || depth != IntPtr.Zero) && (samples == 0 || multisample != IntPtr.Zero);
-
-        internal static bool RenderTargetAllocationValid(RenderTarget2D target) => target != null && !target.IsDisposed
-            && NativeTexture(target) != IntPtr.Zero
-            && RenderTargetAllocationValid(GetTexture(target), NativeDepth(target), NativeMultisample(target), target.DepthStencilFormat, target.MultiSampleCount);
 
         /// <summary>The SDL_GPUDevice* FNA3D renders with, or zero when FNA3D is not on the SDL_GPU driver.</summary>
         public static IntPtr GetDevice(GraphicsDevice device)
@@ -150,15 +132,7 @@ namespace ClassicUO.Renderer
         }
 
         /// <summary>The SDL_GPUTexture* behind a render target. Re-fetch it every frame: render targets are recreated on resize.</summary>
-        public static IntPtr GetTexture(RenderTarget2D texture)
-        {
-            if (texture == null || texture.IsDisposed)
-            {
-                return IntPtr.Zero;
-            }
-
-            return FNA3D_SDLGPU_GetTextureEXT(GLDevice(texture.GraphicsDevice), NativeTexture(texture));
-        }
+        public static IntPtr GetTexture(GfxTarget target) => FnaSdlGpu.Texture(target);
 
         public static string GetDriverName(IntPtr gpuDevice)
         {

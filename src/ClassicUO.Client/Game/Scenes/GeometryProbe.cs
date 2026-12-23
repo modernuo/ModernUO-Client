@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 #if CUO_DEVTOOLS
+using ClassicUO.Graphics;
 using System;
 using System.IO;
 using ClassicUO.Renderer;
@@ -43,21 +44,21 @@ namespace ClassicUO.Game.Scenes
             _last = null;
         }
 
-        public static void OnWorldPass(GraphicsDevice device, UltimaBatcher2D batcher, RenderTarget2D target, in Matrix matrix, bool gpu,
+        public static void OnWorldPass(UltimaBatcher2D batcher, GfxTarget target, in Matrix matrix, bool gpu,
             double gpuCx, double gpuCy, int gpuVw, int gpuVh, int offX, int offY)
         {
             _worldTarget = target == null ? Point.Zero : new Point(target.Width, target.Height);
-            _worldVp = new Point(device.Viewport.Width, device.Viewport.Height);
+            _worldVp = new Point(batcher.Gfx.Viewport.Width, batcher.Gfx.Viewport.Height);
             _worldProj = batcher.AppliedProjectionSize;
             _worldMatrix = matrix;
             _gpu = gpu;
             (_gpuCx, _gpuCy, _gpuVw, _gpuVh, _offX, _offY) = (gpuCx, gpuCy, gpuVw, gpuVh, offX, offY);
         }
 
-        public static void OnLightPass(GraphicsDevice device, UltimaBatcher2D batcher, RenderTarget2D target, in Matrix matrix, int lights, int firstX, int firstY)
+        public static void OnLightPass(UltimaBatcher2D batcher, GfxTarget target, in Matrix matrix, int lights, int firstX, int firstY)
         {
             _lightTarget = target == null ? Point.Zero : new Point(target.Width, target.Height);
-            _lightVp = new Point(device.Viewport.Width, device.Viewport.Height);
+            _lightVp = new Point(batcher.Gfx.Viewport.Width, batcher.Gfx.Viewport.Height);
             _lightProj = batcher.AppliedProjectionSize;
             _lightMatrix = matrix;
             _lights = lights;
