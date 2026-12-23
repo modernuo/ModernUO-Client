@@ -1,6 +1,6 @@
 # ECS Decision
 
-**Status:** adopted. Friflo.Engine.ECS is in use (`src/ClassicUO.Ecs`); where the ECS goes next is [ecs-transition-plan.md](ecs-transition-plan.md). The final Flecs.NET timing rounds were never run; the comparison below is from single runs.
+**Status:** replaced. Friflo.Engine.ECS was adopted on this comparison and used until 2026-12-23. Then our own record store (`src/ClassicUO.Ecs/RecordStore.cs`) replaced it and the library was deleted. The measured costs are in [accepted-costs.md](accepted-costs.md). The rest of this page is the decision as it was made; where the ECS goes next is [ecs-transition-plan.md](ecs-transition-plan.md). The final Flecs.NET timing rounds were never run; the comparison below is from single runs.
 **Recommendation: Friflo.Engine.ECS**, used only for dynamic objects (items, mobiles, effects, lights, emitters), single-threaded by default with explicit parallel jobs. The static world stays out of the ECS (chunk arrays plus GPU buffers), as described in [architecture-recommendations.md](architecture-recommendations.md#1-world-storage-split-static-from-dynamic).
 
 ## Candidates
