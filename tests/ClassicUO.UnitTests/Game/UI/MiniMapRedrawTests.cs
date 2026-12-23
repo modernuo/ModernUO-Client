@@ -161,6 +161,49 @@ namespace ClassicUO.UnitTests.Game.UI
         }
 
         [Fact]
+        public void A_Multi_That_Leaves_The_Range_Leaves_The_Map()
+        {
+            LoadBoatChunk();
+            LoadBoat();
+            Update();
+            HullDrawn.Should().BeTrue();
+            _world.RangeSize.X = PlayerAt + 60;
+            _world.RangeSize.Y = PlayerAt;
+
+            _world.SweepItemBeyond(_world.FindItem(Boat));
+
+            _world.FindItem(Boat).Should().BeNull();
+            Update().Should().Be(1);
+            HullDrawn.Should().BeFalse();
+        }
+
+        [Fact]
+        public void The_Placement_Preview_Is_Not_Drawn_But_The_House_Under_It_Is()
+        {
+            // GameScene.Update flags the preview's components in the frame that loads them, before the gumps update
+            LoadBoatChunk();
+            Update();
+            LoadPreview(Boat + 1);
+
+            Update().Should().Be(1);
+            HullDrawn.Should().BeFalse();
+
+            LoadBoat();
+            LoadPreview(Boat + 2); // later in the tile's list than the real one
+
+            Update().Should().Be(1);
+            HullDrawn.Should().BeTrue();
+        }
+
+        private void LoadPreview(uint serial)
+        {
+            LoadBoat(serial);
+            _world.HouseManager.TryGetHouse(serial, out House preview).Should().BeTrue();
+            preview.Components.Should().ContainSingle();
+            preview.Components[0].IsHousePreview = true;
+        }
+
+        [Fact]
         public void A_Multi_Whose_Chunk_Loads_Later_Is_Drawn_Then()
         {
             LoadBoat();
@@ -211,12 +254,15 @@ namespace ClassicUO.UnitTests.Game.UI
             LoadBoatChunk();
             LoadBoat();
             Update();
+            int before = TextureUploads.Epoch;
 
             AllocationAssert.Zero(() =>
             {
                 _gump.RequestUpdateContents();
                 _gump.Update();
             }, operationsPerBatch: 1);
+
+            TextureUploads.Epoch.Should().BeGreaterThan(before, "the measured updates redraw the map");
         }
     }
 }

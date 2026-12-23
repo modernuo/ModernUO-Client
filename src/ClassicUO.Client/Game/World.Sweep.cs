@@ -133,7 +133,13 @@ namespace ClassicUO.Game
         {
             if (!item.IsMulti || HouseManager.TryToRemove(item, ClientViewRange))
             {
+                bool wasMulti = item.IsMulti;
                 Writer.SweepItem(item); // T1 (funnel part 5): the sweep's removal
+
+                if (wasMulti)
+                {
+                    UIManager.GetGump<UI.Gumps.MiniMapGump>()?.RequestUpdateContents();
+                }
             }
         }
 

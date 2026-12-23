@@ -372,7 +372,8 @@ namespace ClassicUO.Game.UI.Gumps
 
                                 for (; obj != null; obj = obj.TPrevious)
                                 {
-                                    if (obj is Multi)
+                                    // not the house placement preview: it follows the cursor without asking for redraws
+                                    if (obj is Multi { IsHousePreview: false })
                                     {
                                         if (obj.Hue == 0)
                                         {
