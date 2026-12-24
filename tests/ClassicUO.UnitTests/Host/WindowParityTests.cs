@@ -96,14 +96,11 @@ namespace ClassicUO.UnitTests.Host
             Assert.All(states, state => Assert.Contains("hidden True", state));
         }
 
-        private static unsafe string[] Compare(string videoDriver, (string, Action<Side>)[] steps)
+        private static string[] Compare(string videoDriver, (string, Action<Side>)[] steps)
         {
             FnaHost.StartPlatform();
             Assert.Equal(videoDriver, SDL_GetCurrentVideoDriver()); // before any window
-            // FNA throws on an error of FNA3D ("no driver"), through native code, which ends the process outside Windows
-            Assert.True(FnaDllMap.TryLoadFna3d(out IntPtr fna3d));
-            delegate* unmanaged[Cdecl]<IntPtr, void> print = &Print;
-            ((delegate* unmanaged[Cdecl]<void*, void*, void*, void>)NativeLibrary.GetExport(fna3d, "FNA3D_HookLogFunctions"))(print, print, print);
+            PrintFna3dsLog();
 
             string[] fnas = Fnas(steps);
             string[] ours = Ours(steps);
@@ -115,6 +112,15 @@ namespace ClassicUO.UnitTests.Host
             Console.WriteLine($"windows compared: {ours.Length} steps");
 
             return ours;
+        }
+
+        /// <summary>In a child without a graphics driver, after the start of the platform.</summary>
+        internal static unsafe void PrintFna3dsLog()
+        {
+            // FNA throws on an error of FNA3D ("no driver"), through native code, which ends the process outside Windows
+            Assert.True(FnaDllMap.TryLoadFna3d(out IntPtr fna3d));
+            delegate* unmanaged[Cdecl]<IntPtr, void> print = &Print;
+            ((delegate* unmanaged[Cdecl]<void*, void*, void*, void>)NativeLibrary.GetExport(fna3d, "FNA3D_HookLogFunctions"))(print, print, print);
         }
 
         [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
