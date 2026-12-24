@@ -122,6 +122,8 @@ public sealed class AtlasResult
     public int Aliased;
     /// <summary>PageBytes is the raw size; this is the size of the page files as written (compressed pages).</summary>
     public long PageBytesStored;
+    /// <summary>With a previous pack: sprites that kept their place and new ones, page files copied and encoded.</summary>
+    public int Kept, Added, PagesCopied, PagesWritten;
 }
 
 public static class AtlasBuilder
@@ -130,8 +132,11 @@ public static class AtlasBuilder
     /// Packs sprites (already in id order) into pages and writes page files plus nothing else; returns the sprite table.
     /// Packing is sequential in id order so neighbouring ids share a page (streaming locality); a page is closed when
     /// the next sprite doesn't fit, except that we keep the previous page open for small sprites to fill holes.
+    /// <para>With <paramref name="previous"/>, a sprite whose content the previous pack holds keeps its place. The others go
+    /// below the last used row of its newest page, starting at a frame border, and then on new pages. No older page
+    /// changes: its file is copied. Removed and edited sprites leave their old texels behind.</para>
     /// </summary>
-    public static AtlasResult Build(string dir, int tableSize, IReadOnlyList<SpriteImage> sprites, SpriteEntry[]? preset = null, IReadOnlyCollection<int>? debugIds = null)
+    public static AtlasResult Build(string dir, int tableSize, IReadOnlyList<SpriteImage> sprites, SpriteEntry[]? preset = null, IReadOnlyCollection<int>? debugIds = null, PreviousAtlas? previous = null)
     {
         Directory.CreateDirectory(dir);
         const int G = PackConst.Gutter;
@@ -145,13 +150,30 @@ public static class AtlasBuilder
         var pages = new List<List<SpriteImage>>();
         var packers = new List<SkylinePacker>();
         int Open() { packers.Add(new SkylinePacker(S, S)); pages.Add(new()); return packers.Count - 1; }
-        int cur = Open();
+        int oldPages = previous?.PageCount ?? 0, tail = oldPages - 1, tailTop = 0;
+        for (int p = 0; p < oldPages; p++) { packers.Add(new SkylinePacker(S, 0)); pages.Add(new()); }
+        uint[]? tailTexels = null;
+        if (previous != null && oldPages > 0)
+        {
+            tailTexels = PageCodec.ReadMip(PackConst.PagePath(previous.Dir, tail), 0, out _);
+            tailTop = FirstFreeRow(tailTexels, S, Math.Max(1, ConvertOptions.ChunkBytes / (S * 2)));
+            packers[tail] = new SkylinePacker(S, S - tailTop);
+        }
+        int cur = oldPages > 0 ? tail : Open();
         int prev = -1;
-        int packed = 0, aliased = 0;
+        int packed = 0, aliased = 0, kept = 0;
 
         foreach (var sp in sprites)
         {
             if (sp.AliasOf >= 0) continue;
+            if (previous != null && previous.TryFind(CellKey.Of(sp.Pixels, sp.W, sp.H, sp.TrimX, sp.TrimY, sp.OrigW, sp.OrigH), out var place))
+            {
+                place.Flags = sp.Flags;
+                entries[sp.Id] = place;
+                packed++;
+                kept++;
+                continue;
+            }
             int pw = Cell(sp.W), ph = Cell(sp.H);
             if (pw > S || ph > S) throw new InvalidOperationException($"sprite {sp.Id} {sp.W}x{sp.H} too large for a page");
             int page, x, y;
@@ -164,6 +186,7 @@ public static class AtlasBuilder
                 if (!packers[cur].TryInsert(pw, ph, out x, out y)) throw new InvalidOperationException("cannot pack");
                 page = cur;
             }
+            if (page == tail) y += tailTop;
             pages[page].Add(sp);
             entries[sp.Id] = new SpriteEntry
             {
@@ -183,14 +206,26 @@ public static class AtlasBuilder
 
         int chainBytes = AtlasPage.ChainBytes(S, mips);
         long fileBytes = 0, storedBytes = 0;
+        int copied = 0;
         // BC7 parallelises over block rows inside a page, so pages go one at a time to respect --threads.
         int dop = format == PixelFormat.Bc7 ? 1 : ConvertOptions.Threads;
         Parallel.For(0, pages.Count, new ParallelOptions { MaxDegreeOfParallelism = dop }, p =>
         {
             if (!ConvertOptions.PageSelected(p)) return;
+            var oldPath = p < oldPages ? PackConst.PagePath(previous!.Dir, p) : null;
+            if (oldPath != null && pages[p].Count == 0)
+            {
+                var copy = PackConst.PagePath(dir, p);
+                ReplacingFile.Copy(oldPath, copy);
+                Interlocked.Increment(ref copied);
+                Interlocked.Add(ref fileBytes, AtlasPage.ChainBytes(S, mips, format) + 32);
+                Interlocked.Add(ref storedBytes, new FileInfo(copy).Length);
+                return;
+            }
             var chain = GC.AllocateUninitializedArray<byte>(chainBytes);
             var mip0 = MemoryMarshal.Cast<byte, uint>(chain.AsSpan(0, AtlasPage.MipBytes(S, 0)));
-            mip0.Clear();
+            if (oldPath != null) tailTexels.CopyTo(mip0); // only the newest old page receives art
+            else mip0.Clear();
             foreach (var sp in pages[p])
             {
                 ref var e = ref entries[sp.Id];
@@ -209,19 +244,37 @@ public static class AtlasBuilder
                             DebugCompare(Path.Combine(ConvertOptions.DebugDir, $"bc7_vs_rgba8_{Path.GetFileName(dir)}_{id:X5}.png"), mip0, data, S, entries[id]);
             }
             var pagePath = PackConst.PagePath(dir, p);
-            AtlasPage.Write(pagePath, S, mips, format, data, ConvertOptions.PageKind, ConvertOptions.ChunkBytes);
+            AtlasPage.Write(pagePath, S, mips, format, data, ConvertOptions.PageKind, ConvertOptions.ChunkBytes, oldPath);
             Interlocked.Add(ref fileBytes, data.Length + 32);
             if (ConvertOptions.AnyPageCompression) Interlocked.Add(ref storedBytes, new FileInfo(pagePath).Length);
         });
 
+        // A pack converted into this folder before may have had more pages.
+        if (!ConvertOptions.PartialPages)
+            for (int p = pages.Count; File.Exists(PackConst.PagePath(dir, p)); p++) PackOutputFiles.Delete(PackConst.PagePath(dir, p));
+
         long used = 0;
-        foreach (var pk in packers) used += pk.UsedArea;
+        if (previous == null) foreach (var pk in packers) used += pk.UsedArea;
+        else
+        {
+            var seen = new HashSet<(int, int, int)>();
+            foreach (var e in entries) if (e.Present && seen.Add((e.Page, e.X, e.Y))) used += (long)Cell(e.W) * Cell(e.H);
+        }
         return new AtlasResult
         {
             Entries = entries, PageCount = pages.Count, Packed = packed, Aliased = aliased,
             PageBytes = fileBytes, PageBytesStored = storedBytes,
+            Kept = kept, Added = packed - kept, PagesCopied = copied, PagesWritten = pages.Count - copied,
             Occupancy = used / (double)((long)pages.Count * S * S),
         };
+    }
+
+    /// <summary>The first row below every texel that is not 0, rounded up to a multiple of <paramref name="step"/> (at most
+    /// <paramref name="side"/>). Read from the texels, not from the table, so art removed earlier keeps its rows too.</summary>
+    public static int FirstFreeRow(ReadOnlySpan<uint> mip0, int side, int step)
+    {
+        int last = mip0.LastIndexOfAnyExcept(0u);
+        return last < 0 ? 0 : Math.Min(side, (last / side + step) / step * step);
     }
 
     /// <summary>Copies a sprite to (x,y) and fills g pixels left/top and gr/gb right/bottom by clamping (edge extrusion).</summary>

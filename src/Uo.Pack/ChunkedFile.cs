@@ -26,8 +26,13 @@ public static class ChunkedFile
     public const int DefaultChunkBytes = 1 << 20;
     public static readonly int HeaderBytes = StructIo.SizeOf<ChunkedHeader>();
 
-    /// <summary>Writes the chunked body (header, size table, chunks) of <paramref name="logical"/> in <paramref name="codec"/>.</summary>
-    public static void Write(Stream s, ReadOnlySpan<byte> logical, ushort codec, int chunkBytes = DefaultChunkBytes, int? level = null)
+    /// <summary>
+    /// Writes the chunked body (header, size table, chunks) of <paramref name="logical"/> in <paramref name="codec"/>.
+    /// <paramref name="reuse"/> is the chunked body of an earlier version in the same codec: a chunk that decodes to the
+    /// same bytes as the one with the same number there is copied as stored, so a patcher sees it as unchanged even when
+    /// the encoder has changed since.
+    /// </summary>
+    public static void Write(Stream s, ReadOnlySpan<byte> logical, ushort codec, int chunkBytes = DefaultChunkBytes, int? level = null, ReadOnlySpan<byte> reuse = default)
     {
         if (chunkBytes <= 0) throw new ArgumentOutOfRangeException(nameof(chunkBytes));
         int count = (int)((logical.Length + (long)chunkBytes - 1) / chunkBytes);
@@ -35,16 +40,41 @@ public static class ChunkedFile
         var sizes = new uint[count];
         var buf = ArrayPool<byte>.Shared.Rent((int)PackCodec.MaxStoredBytes(codec, chunkBytes));
         using var data = new MemoryStream();
+        var old = reuse.IsEmpty ? default : ReadHeader(reuse);
+        var oldSizes = reuse.IsEmpty ? default : MemoryMarshal.Cast<byte, uint>(reuse.Slice(HeaderBytes, (int)old.ChunkCount * 4));
+        long oldAt = HeaderBytes + (long)old.ChunkCount * 4;
+        var oldRaw = reuse.IsEmpty ? null : ArrayPool<byte>.Shared.Rent(chunkBytes);
         try
         {
             for (int i = 0; i < count; i++)
             {
+                if (oldRaw != null && old.ChunkBytes == h.ChunkBytes && i < old.ChunkCount)
+                {
+                    if (oldSizes[i] > reuse.Length - oldAt) throw new InvalidDataException("chunk runs past the end of the file");
+                    var stored = reuse.Slice((int)oldAt, (int)oldSizes[i]);
+                    oldAt += oldSizes[i];
+                    var raw = logical.Slice(i * chunkBytes, h.ChunkLength(i));
+                    if (old.ChunkLength(i) == raw.Length)
+                    {
+                        PackCodec.ForThread(codec).Decode(stored, oldRaw.AsSpan(0, raw.Length));
+                        if (raw.SequenceEqual(oldRaw.AsSpan(0, raw.Length)))
+                        {
+                            sizes[i] = oldSizes[i];
+                            data.Write(stored);
+                            continue;
+                        }
+                    }
+                }
                 int n = PackCodec.Encode(codec, logical.Slice(i * chunkBytes, h.ChunkLength(i)), buf, level);
                 sizes[i] = (uint)n;
                 data.Write(buf, 0, n);
             }
         }
-        finally { ArrayPool<byte>.Shared.Return(buf); }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buf);
+            if (oldRaw != null) ArrayPool<byte>.Shared.Return(oldRaw);
+        }
         StructIo.Write(s, in h);
         StructIo.WriteSpan<uint>(s, sizes);
         s.Write(data.GetBuffer(), 0, (int)data.Length);

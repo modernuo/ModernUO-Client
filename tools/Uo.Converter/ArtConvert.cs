@@ -40,11 +40,11 @@ public sealed class WorkerReaders : IDisposable
 
 public static class ArtConvert
 {
-    public sealed record Stats(int TableSize, int Present, int Unique, int Aliased, int Empty, int Pages, double Occupancy, long Bytes, long BytesStored);
+    public sealed record Stats(int TableSize, int Present, int Unique, int Aliased, int Empty, int Pages, double Occupancy, long Bytes, long BytesStored, int Kept = 0, int Added = 0, int PagesCopied = 0, int PagesWritten = 0);
 
     private static ThreadLocal<WorkerReaders> Workers(UOFileManager fm) => new(() => new WorkerReaders(fm), trackAllValues: true);
 
-    public static Stats Art(UOFileManager fm, string outDir)
+    public static Stats Art(UOFileManager fm, string outDir, PreviousAtlas? previous = null)
     {
         var dir = Path.Combine(outDir, "art");
         var land = fm.TileData.LandData;
@@ -102,9 +102,10 @@ public static class ArtConvert
             list.Add(new SpriteImage { Id = id, AliasOf = c, Flags = Flags(id, land, stat) });
         }
 
-        var res = AtlasBuilder.Build(dir, tableSize, list, preset, [0x0003, 0x4000 + 0x0CCA, 0x4000 + 0x0E75, 0x4000 + 0x0FAF, 0x4000 + 0x0064, 0x7191]);
+        var res = AtlasBuilder.Build(dir, tableSize, list, preset, [0x0003, 0x4000 + 0x0CCA, 0x4000 + 0x0E75, 0x4000 + 0x0FAF, 0x4000 + 0x0064, 0x7191], previous);
         SpriteTable.Write(Path.Combine(dir, "sprites.bin"), res.Entries);
-        return new Stats(tableSize, res.Packed + res.Aliased, res.Packed, res.Aliased, empty, res.PageCount, res.Occupancy, res.PageBytes, res.PageBytesStored);
+        return new Stats(tableSize, res.Packed + res.Aliased, res.Packed, res.Aliased, empty, res.PageCount, res.Occupancy, res.PageBytes, res.PageBytesStored,
+            res.Kept, res.Added, res.PagesCopied, res.PagesWritten);
     }
 
     /// <summary>
@@ -140,7 +141,7 @@ public static class ArtConvert
     private static SpriteFlags Flags(int id, LandTiles[] land, StaticTiles[] stat) =>
         id < PackConst.StaticSpriteBase ? SpriteFlags.Land : SpriteFlags.None;
 
-    public static Stats Tex(UOFileManager fm, string outDir)
+    public static Stats Tex(UOFileManager fm, string outDir, PreviousAtlas? previous = null)
     {
         var dir = Path.Combine(outDir, "tex");
         var file = fm.Texmaps.File;
@@ -181,9 +182,10 @@ public static class ArtConvert
             list.Add(c == id ? images[id]! : new SpriteImage { Id = id, AliasOf = c, Flags = SpriteFlags.Texmap });
         }
 
-        var res = AtlasBuilder.Build(dir, tableSize, list, null, [0x0003]);
+        var res = AtlasBuilder.Build(dir, tableSize, list, null, [0x0003], previous);
         SpriteTable.Write(Path.Combine(dir, "texmaps.bin"), res.Entries);
-        return new Stats(tableSize, res.Packed + res.Aliased, res.Packed, res.Aliased, empty, res.PageCount, res.Occupancy, res.PageBytes, res.PageBytesStored);
+        return new Stats(tableSize, res.Packed + res.Aliased, res.Packed, res.Aliased, empty, res.PageCount, res.Occupancy, res.PageBytes, res.PageBytesStored,
+            res.Kept, res.Added, res.PagesCopied, res.PagesWritten);
     }
 
 

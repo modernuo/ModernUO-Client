@@ -333,6 +333,16 @@ public static class Verify
         return true;
     }
 
+    /// <summary>Page files run from 0 without a gap and cover every page the table names. More are allowed: a pack made with
+    /// --previous keeps a page whose art was all removed, so that later art never takes its rows.</summary>
+    public static void CheckPageFiles(string dir, int named)
+    {
+        int files = Directory.GetFiles(dir, "page_*.bin").Length;
+        for (int p = 0; p < Math.Max(files, named); p++)
+            if (!File.Exists(PackConst.PagePath(dir, p))) { Fail($"{dir}: page {p} is missing ({files} page files, the table names {named} pages)"); return; }
+        if (files > named) Console.WriteLine($"  {Path.GetFileName(dir)}: the last {files - named} pages hold no used art");
+    }
+
     private static void CheckAtlas(UOFileManager fm, string dir, string table, bool tex, StaticTileData[] statics)
     {
         // Partial hue comes from tiledata (the sprite flag bit 2 that copied it is retired; packs before 1.1 still set it).
@@ -344,7 +354,7 @@ public static class Verify
         var entries = SpriteTable.Read(Path.Combine(dir, table));
         int pageCount = 0;
         foreach (var en in entries) if (en.Present) pageCount = Math.Max(pageCount, en.Page + 1);
-        if (!ConvertOptions.PartialPages && Directory.GetFiles(dir, "page_*.bin").Length != pageCount) Fail($"{dir}: page file count");
+        if (!ConvertOptions.PartialPages) CheckPageFiles(dir, pageCount);
         int present = 0;
         var byPage = new List<int>[pageCount];
         for (int p = 0; p < pageCount; p++) byPage[p] = new();
@@ -783,7 +793,7 @@ public static class Verify
         CheckAnimData(fm, animData);
         int pageCount = 0;
         foreach (var f in frames) if (f.Sprite.Present) pageCount = Math.Max(pageCount, f.Sprite.Page + 1);
-        if (Directory.GetFiles(dir, "page_*.bin").Length != pageCount) Fail($"anim page files != {pageCount}");
+        CheckPageFiles(dir, pageCount);
         foreach (var f in frames)
         {
             var e = f.Sprite;
