@@ -9,6 +9,7 @@ using ClassicUO.Game.Scenes;
 using ClassicUO.Game.UI.Gumps;
 using ClassicUO.Graphics;
 using ClassicUO.Graphics.Fna;
+using ClassicUO.Host;
 using ClassicUO.Input;
 using ClassicUO.Loop;
 using ClassicUO.Network;
@@ -828,8 +829,9 @@ namespace ClassicUO
 
         protected override void Update(GameTime gameTime)
         {
+            var time = new FrameTime(gameTime.TotalGameTime, gameTime.ElapsedGameTime);
 #if CUO_DEVTOOLS
-            if (Time.UsesRecordingClock) Replay.ReplayClock.BeforeClientUpdate(gameTime);
+            if (Time.UsesRecordingClock) Replay.ReplayClock.BeforeClientUpdate(time);
             DevTools.TransitionTelemetry.Update();
             if (Diagnostics.On) Diagnostics.Update();
 #endif
@@ -860,7 +862,7 @@ namespace ClassicUO
 #if CUO_DEVTOOLS
             if (LoopIdleCheck.On)
             {
-                LoopIdleCheck.UpdateStart(_updateStartTs, (uint)gameTime.TotalGameTime.TotalMilliseconds, Settings.GlobalSettings.EventLoopIdleWait,
+                LoopIdleCheck.UpdateStart(_updateStartTs, (uint)time.Total.TotalMilliseconds, Settings.GlobalSettings.EventLoopIdleWait,
                     Settings.GlobalSettings.EventLoopIdleWait && _tickMode == LoopMode.Event, Math.Max(1, Settings.GlobalSettings.EventLoopMaxWaitMs),
                     Audio?.MusicStarved ?? false);
             }
@@ -874,7 +876,7 @@ namespace ClassicUO
 #if CUO_DEVTOOLS
             if (!Time.UsesRecordingClock)
 #endif
-                Time.Ticks = (uint)gameTime.TotalGameTime.TotalMilliseconds;
+                Time.Ticks = (uint)time.Total.TotalMilliseconds;
 #if CUO_DEVTOOLS
             // net-rework parity harness (CUO_NET_CAPTURE / CUO_NET_REPLAY / CUO_NET_TRACE_OUT); a replay sets the frame clock
             if (Network.Harness.NetHarness.On) Network.Harness.NetHarness.Frame();
@@ -882,7 +884,7 @@ namespace ClassicUO
 #if CUO_DEVTOOLS
             if (!Time.UsesRecordingClock)
 #endif
-                Time.Delta = (float)gameTime.ElapsedGameTime.TotalSeconds;
+                Time.Delta = (float)time.Elapsed.TotalSeconds;
 
             // the large buffer pool keeps free buffers up to its per-use caps (LargePoolCaps); General and Page ones idle for
             // 180 s go back to the GC, Region ones stay (one teleport's swap set)
@@ -992,8 +994,8 @@ namespace ClassicUO
             UIManager.Update();
             FrameStats.End(FramePhase.UiUpdate);
 
-            _totalElapsed += gameTime.ElapsedGameTime.TotalMilliseconds;
-            _currentFpsTime += gameTime.ElapsedGameTime.TotalMilliseconds;
+            _totalElapsed += time.Elapsed.TotalMilliseconds;
+            _currentFpsTime += time.Elapsed.TotalMilliseconds;
 
             if (_currentFpsTime >= 1000)
             {
@@ -1048,12 +1050,12 @@ namespace ClassicUO
 #if CUO_DEVTOOLS
                 if (Time.UsesRecordingClock)
                 {
-                    Replay.ReplayClock.BeforeClientDraw(gameTime, skipped: true);
-                    (Scene as GameScene)?.OnDrawSkipped(Replay.ReplayClock.SkippedDrawElapsedMilliseconds(gameTime));
+                    Replay.ReplayClock.BeforeClientDraw(time, skipped: true);
+                    (Scene as GameScene)?.OnDrawSkipped(Replay.ReplayClock.SkippedDrawElapsedMilliseconds(time));
                 }
                 else
 #endif
-                (Scene as GameScene)?.OnDrawSkipped(gameTime.ElapsedGameTime.TotalMilliseconds);
+                (Scene as GameScene)?.OnDrawSkipped(time.Elapsed.TotalMilliseconds);
 
                 if (_tickMode == LoopMode.Legacy && !gameTime.IsRunningSlowly)
                 {
@@ -1267,7 +1269,7 @@ namespace ClassicUO
             }
 
 #if CUO_DEVTOOLS
-            if (Time.UsesRecordingClock) Replay.ReplayClock.BeforeClientDraw(gameTime);
+            if (Time.UsesRecordingClock) Replay.ReplayClock.BeforeClientDraw(new FrameTime(gameTime.TotalGameTime, gameTime.ElapsedGameTime));
 #endif
 #if CUO_DEVTOOLS
             DevTools.TransitionTelemetry.BeginDraw();

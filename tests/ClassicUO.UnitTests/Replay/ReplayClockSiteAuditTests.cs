@@ -32,11 +32,12 @@ public sealed class ReplayClockSiteAuditTests
     [Fact]
     public void UnregisteredAmbientReadRejectedAndAllConditionalBranchesAreScanned()
     {
-        const string source = "class C { void F() {\n#if CUO_DEVTOOLS\nvar a = Environment.TickCount64;\n#else\nvar b = System.Diagnostics.Stopwatch.GetTimestamp();\n#endif\n// DateTime.UtcNow\nvar c = RandomHelper.GetValue(); var d = SDL_GetTicksNS(); } }";
+        const string source = "class C { void F() {\n#if CUO_DEVTOOLS\nvar a = Environment.TickCount64;\n#else\nvar b = System.Diagnostics.Stopwatch.GetTimestamp();\n#endif\n// DateTime.UtcNow\nvar e = time.Total; var f = time.Elapsed;\nvar c = RandomHelper.GetValue(); var d = SDL_GetTicksNS(); } }";
         var sites = Scan(source).ToArray();
-        Assert.Equal(4, sites.Length);
+        Assert.Equal(6, sites.Length);
         Assert.Contains(sites, s => s.Contains("TickCount64")); Assert.Contains(sites, s => s.Contains("GetTimestamp"));
         Assert.Contains(sites, s => s.Contains("RandomHelper.GetValue"));
+        Assert.Contains("F|time.Total", sites); Assert.Contains("F|time.Elapsed", sites);
         Assert.DoesNotContain(sites, s => s.Contains("UtcNow"));
     }
 
@@ -51,7 +52,8 @@ public sealed class ReplayClockSiteAuditTests
             {
                 string receiver = member.Expression.ToString(), name = member.Name.Identifier.ValueText;
                 bool clock = name is "GetTimestamp" or "GetElapsedTime" or "StartNew" or "Elapsed" or "ElapsedTicks" or "ElapsedMilliseconds" or
-                    "TickCount" or "TickCount64" or "SDL_GetTicks" or "SDL_GetTicks64" or "SDL_GetTicksNS" or "SDL_GetPerformanceCounter" or "TotalGameTime" or "ElapsedGameTime";
+                    "TickCount" or "TickCount64" or "SDL_GetTicks" or "SDL_GetTicks64" or "SDL_GetTicksNS" or "SDL_GetPerformanceCounter" or "TotalGameTime" or "ElapsedGameTime" ||
+                    name == "Total" && receiver != "ResGumps"; // FrameTime; the other is a text
                 bool date = name is "Now" or "UtcNow" or "Today" && (receiver.EndsWith("DateTime") || receiver.EndsWith("DateTimeOffset"));
                 bool rng = receiver.EndsWith("RandomHelper") || receiver.Contains("Random.Shared") || receiver.EndsWith("Random") && name == "Shared";
                 if (!clock && !date && !rng) continue;

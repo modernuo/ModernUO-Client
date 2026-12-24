@@ -6,7 +6,7 @@ using System.IO;
 using System.Linq;
 using ClassicUO.Renderer.Animations;
 using ClassicUO.Utility;
-using Microsoft.Xna.Framework;
+using ClassicUO.Host;
 using Uo.Replay;
 
 namespace ClassicUO.Replay;
@@ -31,33 +31,33 @@ internal sealed class ReplayClock : IDisposable
     public ulong LastDrawUs { get; private set; }
     public ReplaySchedule LastSchedule { get; private set; }
 
-    internal static void BeforeClientUpdate(GameTime time)
+    internal static void BeforeClientUpdate(in FrameTime time)
     {
         if (Active is not { } clock) return;
         if (clock.Mode != ReplayClockMode.Capture)
             throw new InvalidOperationException("Replay updates must use the recorded schedule");
         if (Network.Harness.NetHarness.On)
             throw new InvalidOperationException("A recording clock cannot share the live network-harness clock");
-        ulong now = Microseconds(time.TotalGameTime), elapsed = Microseconds(time.ElapsedGameTime);
+        ulong now = Microseconds(time.Total), elapsed = Microseconds(time.Elapsed);
         ReplayAdmission.Require(now >= clock._lastUpdateUs, "capture update time regression");
         clock.Schedule(ReplayEventKind.Update, new(now, now - clock._lastUpdateUs, clock.UpdateCount + 1,
             clock.DrawCount, elapsed, false));
         if (ReplayCaptureScope.On) ReplayCaptureScope.Boundary(ReplayEventKind.Update, clock.LastSchedule);
     }
 
-    internal static void BeforeClientDraw(GameTime time, bool skipped = false)
+    internal static void BeforeClientDraw(in FrameTime time, bool skipped = false)
     {
         if (Active is not { } clock) return;
         if (clock.Mode != ReplayClockMode.Capture)
             throw new InvalidOperationException("Replay draws must use the recorded schedule");
-        ulong elapsed = Microseconds(time.ElapsedGameTime);
-        clock.Schedule(ReplayEventKind.DrawBoundary, new(Microseconds(time.TotalGameTime), elapsed,
+        ulong elapsed = Microseconds(time.Elapsed);
+        clock.Schedule(ReplayEventKind.DrawBoundary, new(Microseconds(time.Total), elapsed,
             clock.UpdateCount, clock.DrawCount + 1, elapsed, skipped));
         if (ReplayCaptureScope.On) ReplayCaptureScope.Boundary(ReplayEventKind.DrawBoundary, clock.LastSchedule);
     }
 
-    internal static double SkippedDrawElapsedMilliseconds(GameTime time) =>
-        Active is { } clock ? clock.LastSchedule.ElapsedUs / 1000.0 : time.ElapsedGameTime.TotalMilliseconds;
+    internal static double SkippedDrawElapsedMilliseconds(in FrameTime time) =>
+        Active is { } clock ? clock.LastSchedule.ElapsedUs / 1000.0 : time.Elapsed.TotalMilliseconds;
 
     private static ulong Microseconds(TimeSpan time)
     {

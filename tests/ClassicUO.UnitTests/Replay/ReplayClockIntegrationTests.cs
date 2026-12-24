@@ -9,6 +9,7 @@ using ClassicUO.UnitTests.Network;
 using ClassicUO.UnitTests.Network.Packets;
 using ClassicUO.UnitTests.TestSupport;
 using Microsoft.Xna.Framework;
+using ClassicUO.Host;
 using Uo.Replay;
 using Xunit;
 
@@ -86,12 +87,12 @@ public sealed class ReplayClockIntegrationTests
     public void CaptureBoundaryHooksAllocateNothingAfterWarmup()
     {
         using var clock=new ReplayClock(ReplayClockTests.Header(),ReplayClockMode.Capture);
-        GameTime gameTime=null;
+        FrameTime time=default;
         AllocationAssert.Zero(()=>
         {
-            ReplayClock.BeforeClientUpdate(gameTime);
-            ReplayClock.BeforeClientDraw(gameTime);
-        }, perCallSetup:()=>gameTime=new GameTime(
+            ReplayClock.BeforeClientUpdate(time);
+            ReplayClock.BeforeClientDraw(time);
+        }, perCallSetup:()=>time=new FrameTime(
             TimeSpan.FromTicks(checked((long)(clock.TimeUs+16000)*10)),TimeSpan.FromMilliseconds(16)));
     }
 }
