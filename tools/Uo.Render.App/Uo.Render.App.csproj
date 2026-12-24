@@ -11,8 +11,9 @@
     <ServerGarbageCollection>false</ServerGarbageCollection>
     <ConcurrentGarbageCollection>true</ConcurrentGarbageCollection>
     <TieredPGO>true</TieredPGO>
-    <PlatformTarget>x64</PlatformTarget>
-    <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == ''">win-x64</RuntimeIdentifier>
+    <!-- win-x64 on Windows; elsewhere the build machine's architecture, or the RuntimeIdentifier given -->
+    <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == '' and $([MSBuild]::IsOSPlatform('Windows'))">win-x64</RuntimeIdentifier>
+    <PlatformTarget Condition="$(RuntimeIdentifier.EndsWith('-x64'))">x64</PlatformTarget>
     <SelfContained Condition="'$(PublishAot)' != 'true'">false</SelfContained>
     <IlcInstructionSet Condition="'$(RuntimeIdentifier)' == 'win-x64'">x86-64-v3</IlcInstructionSet>
     <RootNamespace>Uo.Render</RootNamespace>
@@ -24,7 +25,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <None Include="..\..\external\x64\SDL3.dll" Link="SDL3.dll" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\external\x64\SDL3.dll" Condition="'$(RuntimeIdentifier)' == 'win-x64'" Link="SDL3.dll" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

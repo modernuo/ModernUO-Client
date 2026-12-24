@@ -70,7 +70,8 @@ namespace MUOC.UnitTests.Graphics
             ("src/MUOC.Client/Diagnostics.cs", "looks for the module in the process's list"),
             ("src/MUOC.Client/GpuDeviceLost.cs", "names the source of a loss in the log"),
             ("tests/MUOC.UnitTests/Graphics/FnaDllMapTests.cs", "tests the file names"),
-            ("tests/MUOC.UnitTests/Graphics/FnaTypesTests.cs", "this test")
+            ("tests/MUOC.UnitTests/Graphics/FnaTypesTests.cs", "this test"),
+            ("tests/MUOC.UnitTests/PlatformSupportTests.cs", "loads every bundled library")
         };
 
         // The namespace, also behind an alias of one of its parents (Xna.Graphics.Texture2D, M.Xna.Framework.Graphics).

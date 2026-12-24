@@ -36,16 +36,21 @@ cmake --build "$build" --config Release -j
 
 out="$root/external/osx"; outs="$root/external/osx-static"
 mkdir -p "$out" "$outs"
-cp "$build/libmuoc_mp3.dylib" "$out/libmuoc_mp3.dylib"
+# renamed into place, never rewritten: macOS caches a library's signature by inode and kills a process that loads a
+# rewritten one
+cp "$build/libmuoc_mp3.dylib" "$out/libmuoc_mp3.dylib.new"
+mv -f "$out/libmuoc_mp3.dylib.new" "$out/libmuoc_mp3.dylib"
 cp "$build/libmuoc_mp3.a" "$outs/libmuoc_mp3.a"
 
 for a in $want; do
   lipo "$out/libmuoc_mp3.dylib" -verify_arch "$a" || { echo "build-macos.sh: libmuoc_mp3.dylib lacks $a" >&2; exit 1; }
   lipo "$outs/libmuoc_mp3.a" -verify_arch "$a" || { echo "build-macos.sh: libmuoc_mp3.a lacks $a" >&2; exit 1; }
 done
+# into a variable: with pipefail, grep -q closing the pipe early would fail a good library
+exports="$(nm -gU "$out/libmuoc_mp3.dylib")"
 for f in version open_memory close get_info read_s16 seek get_frame_count; do
-  nm -gU "$out/libmuoc_mp3.dylib" | grep -q " _muoc_mp3_$f\$" || { echo "build-macos.sh: libmuoc_mp3.dylib does not export muoc_mp3_$f" >&2; exit 1; }
+  grep -q " _muoc_mp3_$f\$" <<<"$exports" || { echo "build-macos.sh: libmuoc_mp3.dylib does not export muoc_mp3_$f" >&2; exit 1; }
 done
-echo "built with $(xcrun clang --version | head -1):"
+echo "built with $(xcrun clang --version | sed -n 1p):"
 lipo -info "$out/libmuoc_mp3.dylib" "$outs/libmuoc_mp3.a"
 ls -l "$out/libmuoc_mp3.dylib" "$outs/libmuoc_mp3.a"

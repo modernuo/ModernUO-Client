@@ -12,7 +12,6 @@ using MUOC.Resources;
 using MUOC.Utility;
 using MUOC.Utility.Logging;
 using MUOC.Utility.Platforms;
-using SDL3;
 using System;
 using System.Globalization;
 using System.IO;
@@ -26,6 +25,10 @@ namespace MUOC
     {
         [STAThread]
         public static void Main(string[] args) => Boot(args);
+
+        // Linux and macOS: this assembly's own imports (GpuDeviceLost's SDL3). Not in Boot, which the tests do not call
+        [ModuleInitializer]
+        internal static void MapOwnImports() => FnaDllMap.Map(typeof(Bootstrap).Assembly);
 
 #if MUOC_DEVTOOLS
         private const bool ClientBuiltWithDevTools = true;
@@ -52,6 +55,8 @@ namespace MUOC
 
             FnaDllMap.Init();
 
+            Log.Info($"process: {RuntimeInformation.ProcessArchitecture}, OS {RuntimeInformation.OSDescription} ({RuntimeInformation.OSArchitecture}), {RuntimeInformation.FrameworkDescription}");
+
             CUOEnviroment.GameThread = Thread.CurrentThread;
             CUOEnviroment.GameThread.Name = "MUOC_MAIN_THREAD";
 #if !DEBUG
@@ -67,7 +72,7 @@ namespace MUOC
 #endif
 
                 sb.AppendLine
-                    ($"OS: {Environment.OSVersion.Platform} {(Environment.Is64BitOperatingSystem ? "x64" : "x86")}");
+                    ($"OS: {Environment.OSVersion.Platform} {RuntimeInformation.ProcessArchitecture}");
 
                 sb.AppendLine($"Thread: {Thread.CurrentThread.Name}");
                 sb.AppendLine();
@@ -103,7 +108,6 @@ namespace MUOC
             ReadSettingsFromArgs(args);
 
             FnaHost.PrepareProcess(CUOEnviroment.IsHighDPI);
-            Environment.SetEnvironmentVariable(SDL.SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH, "1");
 
             string globalSettingsPath = Settings.GetSettingsFilepath();
 
