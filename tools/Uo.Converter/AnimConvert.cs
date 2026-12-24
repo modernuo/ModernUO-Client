@@ -1,5 +1,4 @@
 using System.Runtime.InteropServices;
-using System.Security.Cryptography;
 using ClassicUO.Assets;
 using ClassicUO.IO;
 using ClassicUO.Utility;
@@ -74,7 +73,7 @@ public static class AnimConvert
     {
         public short CenterX, CenterY, W, H;
         public SpriteImage? Img;
-        public UInt128 Hash;
+        public CellKey Key;
         // --anim-format indexed8: trimmed palette indices, the canonical palette (entry 0 = transparent) and its source.
         public byte[]? Indices;
         public ushort[]? Palette, SourcePalette;
@@ -450,7 +449,9 @@ public static class AnimConvert
         return l.ReplaceBody(ref b, ref hue) ? b : null;
     }
 
-    public static Stats Run(UOFileManager fm, string outDir, BodyPlan plan)
+    /// <param name="previous">The pack of the release before: frames it holds keep their page, position and palette, its
+    /// pages are copied, new frames go on new pages, and its table numbers stay (<see cref="AnimTables"/>).</param>
+    public static Stats Run(UOFileManager fm, string outDir, BodyPlan plan, PreviousAnims? previous = null)
     {
         var dir = Path.Combine(outDir, "anim");
         // Stale pages from a previous run: delete the files written here (all *.bin, plus crashed-writer temps), never
@@ -458,6 +459,14 @@ public static class AnimConvert
         PackOutputFiles.DeleteFiles(dir, "*.bin");
         PackOutputFiles.DeleteFiles(dir, ReplacingFile.TempPattern);
         Directory.CreateDirectory(dir);
+        long copiedBytes = 0;
+        if (previous != null)
+            Parallel.For(0, previous.PageCount, ConvertOptions.Par, p =>
+            {
+                var page = PackConst.PagePath(dir, p);
+                ReplacingFile.Copy(PackConst.PagePath(previous.Dir, p), page);
+                Interlocked.Add(ref copiedBytes, new FileInfo(page).Length);
+            });
         int bodyCount = plan.BodyCount;
         var conv = plan.Conv;
         Console.WriteLine($"  bodies: {plan}");
@@ -515,16 +524,14 @@ public static class AnimConvert
         _usage = ConvertOptions.AnimIndexed ? PaletteUsage(fm, jobs) : null;
 
         // Phase B: decode distinct blocks in parallel batches; pack serially in job order (streaming atlas).
-        var atlas = new StreamingAtlas(dir);
-        var ranges = new (int First, int Count)[jobs.Count];
-        var frames = new List<AnimFrameEntry>();
-        var byHash = new Dictionary<UInt128, (SpriteEntry E, uint Pal)>();
-        int packed = 0, dupes = 0;
+        var atlas = new StreamingAtlas(dir, previous?.PageCount ?? 0);
+        var tables = new AnimTables(previous);
+        var jobFrames = new AnimFrameEntry[jobs.Count][];
+        var jobPalettes = new uint[jobs.Count][];
+        var byKey = new Dictionary<CellKey, (SpriteEntry E, uint Pal)>();
+        int packed = 0, dupes = 0, kept = 0;
         bool indexed = ConvertOptions.AnimIndexed;
-        var framePal = new List<uint>();
-        var palIds = new Dictionary<ushort[], uint>(PaletteComparer.Instance);
         var srcPalIds = new HashSet<ushort[]>(PaletteComparer.Instance);
-        var palList = new List<ushort[]>();
         long srcPalInstances = 0, overflow = 0;
         var decodeSw = new System.Diagnostics.Stopwatch();
         int batch = ConvertOptions.Threads * 24;
@@ -537,10 +544,12 @@ public static class AnimConvert
             decodeSw.Stop();
             for (int k = 0; k < n; k++)
             {
-                ranges[start + k] = (frames.Count, decoded[k].Length);
+                var run = jobFrames[start + k] = new AnimFrameEntry[decoded[k].Length];
+                var runPalettes = jobPalettes[start + k] = new uint[run.Length];
                 ushort[]? lastSrc = null;
-                foreach (var f in decoded[k])
+                for (int i = 0; i < run.Length; i++)
                 {
+                    var f = decoded[k][i];
                     var e = SpriteEntry.Absent;
                     uint pal = uint.MaxValue;
                     if (f.Img != null)
@@ -552,64 +561,76 @@ public static class AnimConvert
                             srcPalInstances++;
                             srcPalIds.Add(f.SourcePalette!);
                         }
-                        if (byHash.TryGetValue(f.Hash, out var hit)) { e = hit.E; pal = hit.Pal; dupes++; }
+                        if (byKey.TryGetValue(f.Key, out var hit)) { e = hit.E; pal = hit.Pal; dupes++; }
+                        else if (previous != null && previous.TryFind(f.Key, out e, out pal))
+                        {
+                            byKey[f.Key] = (e, pal);
+                            kept++;
+                        }
                         else
                         {
                             if (indexed)
                             {
-                                if (!palIds.TryGetValue(f.Palette!, out pal)) { pal = (uint)palList.Count; palIds[f.Palette!] = pal; palList.Add(f.Palette!); }
+                                pal = tables.Palette(f.Palette!);
                                 if (f.PaletteOverflow) overflow++;
                             }
                             e = atlas.Add(f.Img, f.Indices, f.Palette);
-                            byHash[f.Hash] = (e, pal);
+                            byKey[f.Key] = (e, pal);
                             packed++;
                         }
                     }
-                    framePal.Add(pal);
+                    runPalettes[i] = pal;
                     e.OrigW = (ushort)Math.Max((short)0, f.W);
                     e.OrigH = (ushort)Math.Max((short)0, f.H);
-                    frames.Add(new AnimFrameEntry { Sprite = e, CenterX = f.CenterX, CenterY = f.CenterY });
+                    run[i] = new AnimFrameEntry { Sprite = e, CenterX = f.CenterX, CenterY = f.CenterY };
                 }
             }
             atlas.FlushClosed();
         }
         atlas.Finish();
 
-        // Phase C: dir records (8 per action; the 3 mirrored directions point at their stored direction's frames).
-        var dirs = new AnimDirEntry[dirRecords];
-        int next = 0;
+        // Phase C: dir records (8 per action; the 3 mirrored directions point at their stored direction's frames). The
+        // walk meets the jobs in the order Phase A numbered them, so without a previous pack the frames are in job order.
         for (int b = 0; b < bodyCount; b++)
         {
             if (bodyDirs[b] == null) continue;
-            bodies[b].FirstDir = (uint)next;
+            var dirs = new AnimDirEntry[bodies[b].ActionCount * AnimConst.Directions];
+            Span<(uint First, int Count)> stored = stackalloc (uint, int)[AnimConst.StoredDirections];
             for (int a = 0; a < bodies[b].ActionCount; a++)
+            {
+                for (int sd = 0; sd < AnimConst.StoredDirections; sd++)
+                {
+                    int ji = bodyDirs[b][a * AnimConst.StoredDirections + sd];
+                    stored[sd] = ji >= 0 ? (tables.Frames(b, a, sd, ji, jobFrames[ji], jobPalettes[ji]), jobFrames[ji].Length) : (0, 0);
+                }
                 for (int d = 0; d < AnimConst.Directions; d++)
                 {
                     var (sd, mirrored) = AnimConst.MapDirection(d);
-                    int ji = bodyDirs[b][a * AnimConst.StoredDirections + sd];
-                    var r = ji >= 0 ? ranges[ji] : (0, 0);
-                    dirs[next++] = new AnimDirEntry
+                    dirs[a * AnimConst.Directions + d] = new AnimDirEntry
                     {
-                        FirstFrame = (uint)r.Item1, FrameCount = (ushort)r.Item2, StoredDir = sd, Flags = mirrored ? AnimDirFlags.Mirrored : 0,
+                        FirstFrame = stored[sd].First, FrameCount = (ushort)stored[sd].Count, StoredDir = sd, Flags = mirrored ? AnimDirFlags.Mirrored : 0,
                     };
                 }
+            }
+            bodies[b].FirstDir = tables.BodyDirs(b, dirs);
         }
-        var frameArr = frames.ToArray();
-        AnimTableFile.Write(Path.Combine(dir, AnimTableFile.FileName), bodies, dirs, frameArr);
+        var frameArr = tables.FrameTable();
+        AnimTableFile.Write(Path.Combine(dir, AnimTableFile.FileName), bodies, tables.DirTable(), frameArr);
         AnimDataFile.Write(Path.Combine(dir, AnimDataFile.FileName), AnimData(fm));
         string extra = $"page {atlas.Size}px x{atlas.Mips} mips, sprite texels / page texels {atlas.SpriteFill:P1}";
         if (indexed)
         {
-            var flat = new ushort[palList.Count * AnimPaletteFile.Entries];
-            for (int i = 0; i < palList.Count; i++) palList[i].CopyTo(flat, i * AnimPaletteFile.Entries);
+            var flat = tables.PaletteTable();
             var palPath = Path.Combine(dir, AnimPaletteFile.FileName);
-            AnimPaletteFile.Write(palPath, framePal.ToArray(), flat);
-            extra += $"; indexed8: source palettes {srcPalInstances} ({srcPalIds.Count} distinct by content), canonical after dedupe {palList.Count}, overflow (>255 colours) {overflow}, " +
+            AnimPaletteFile.Write(palPath, tables.FramePalettes(), flat);
+            extra += $"; indexed8: source palettes {srcPalInstances} ({srcPalIds.Count} distinct by content), canonical after dedupe {tables.PaletteCount}, overflow (>255 colours) {overflow}, " +
                      $"palettes.bin {new FileInfo(palPath).Length} B ({flat.Length * 2} B palettes); mips sidecar raw {atlas.MipBytes} B, file {atlas.MipBytesStored} B; " +
                      $"self-check vs B5G5R5A1 mip0: {atlas.IndexedMismatch} mismatching texels";
         }
+        if (previous != null)
+            extra += $"; previous pack: {kept} distinct frames kept, {packed} new, {previous.PageCount} pages copied, {atlas.PageCount - previous.PageCount} new (occupancy is of the new pages)";
         return new Stats(bodyCount, withFrames, aliased, uopBodies, dirRecords, jobs.Count, frameArr.Length, packed, dupes,
-            atlas.PageCount, atlas.Occupancy, atlas.PageBytes, atlas.PageBytesStored, decodeSw.Elapsed.TotalSeconds, InvalidBlocks, extra);
+            atlas.PageCount, atlas.Occupancy, atlas.PageBytes, atlas.PageBytesStored + copiedBytes, decodeSw.Elapsed.TotalSeconds, InvalidBlocks, extra);
     }
 
     /// <summary>Console notes: converted bodies whose drawn groups follow their target's AnimationSequence, and a ModernUO bodyTable.cfg line per extra.</summary>
@@ -757,12 +778,7 @@ public static class AnimConvert
         if (w <= 0 || h <= 0 || px.IsEmpty) return d;
         d.Img = SpriteImage.Trim(0, px, w, h, SpriteFlags.None);
         if (d.Img == null) return d;
-        Span<byte> hash = stackalloc byte[16];
-        using var md5 = IncrementalHash.CreateHash(HashAlgorithmName.MD5);
-        md5.AppendData(MemoryMarshal.AsBytes(d.Img.Pixels.AsSpan()));
-        md5.AppendData(MemoryMarshal.AsBytes(stackalloc int[] { d.Img.W, d.Img.H, d.Img.TrimX, d.Img.TrimY }));
-        md5.GetHashAndReset(hash);
-        d.Hash = MemoryMarshal.Read<UInt128>(hash);
+        d.Key = CellKey.Of(d.Img.Pixels, d.Img.W, d.Img.H, d.Img.TrimX, d.Img.TrimY, 0, 0);
         return d;
     }
 
@@ -814,18 +830,29 @@ public sealed class StreamingAtlas
     private readonly List<SkylinePacker> _packers = new();
     private readonly List<List<(SpriteImage Img, SpriteEntry E, byte[]? Idx, ushort[]? Pal)>?> _pages = new();
     private readonly List<int> _closed = new();
+    private readonly int _first;
     private int _cur, _prev = -1;
     private long _used, _spriteArea;
     public long PageBytes, PageBytesStored, MipBytes, MipBytesStored, IndexedMismatch;
-    public int PageCount => _pages.Count;
+    /// <summary>Pages in the folder: the ones before the first page given, plus the new ones.</summary>
+    public int PageCount => _first + _pages.Count;
     public int Size => S;
     public int Mips => _mips;
     public double Occupancy => _pages.Count == 0 ? 0 : _used / (double)((long)_pages.Count * S * S);
     public double SpriteFill => _pages.Count == 0 ? 0 : _spriteArea / (double)((long)_pages.Count * S * S);
 
-    public StreamingAtlas(string dir) { _dir = dir; _cur = Open(); }
+    /// <param name="firstPage">Number of the first page to write; the pages before it are a previous pack's.</param>
+    public StreamingAtlas(string dir, int firstPage = 0) { _dir = dir; _first = firstPage; _cur = Open(); }
 
-    private int Open() { _packers.Add(new SkylinePacker(S, S)); _pages.Add(new()); return _packers.Count - 1; }
+    private int Open()
+    {
+        if (_first + _pages.Count >= PackConst.NoPage)
+            throw new PreviousPackException($"more than {PackConst.NoPage} animation pages. Pages of removed art stay with --previous: convert once without --previous to pack everything anew");
+        _packers.Add(new SkylinePacker(S, S));
+        _pages.Add(new());
+        return _packers.Count - 1;
+    }
+
     private int Cell(int v) => (v + 2 * G + _align - 1) / _align * _align;
 
     public SpriteEntry Add(SpriteImage sp, byte[]? indices = null, ushort[]? palette = null)
@@ -845,7 +872,7 @@ public sealed class StreamingAtlas
         }
         var e = new SpriteEntry
         {
-            Page = (ushort)page, X = (ushort)(x + G), Y = (ushort)(y + G), W = (ushort)sp.W, H = (ushort)sp.H,
+            Page = (ushort)(_first + page), X = (ushort)(x + G), Y = (ushort)(y + G), W = (ushort)sp.W, H = (ushort)sp.H,
             TrimX = (short)sp.TrimX, TrimY = (short)sp.TrimY, OrigW = (ushort)sp.OrigW, OrigH = (ushort)sp.OrigH, Flags = sp.Flags,
         };
         _pages[page]!.Add((sp, e, indices, palette));
@@ -866,7 +893,7 @@ public sealed class StreamingAtlas
     public void Finish()
     {
         if (_prev >= 0) _closed.Add(_prev);
-        if (_pages[_cur]!.Count > 0 || _cur == 0) _closed.Add(_cur);
+        if (_pages[_cur]!.Count > 0 || _first + _cur == 0) _closed.Add(_cur);
         else { _pages.RemoveAt(_cur); _packers.RemoveAt(_cur); }
         FlushClosed();
     }
@@ -880,7 +907,7 @@ public sealed class StreamingAtlas
         foreach (var (sp, e, _, _) in _pages[p]!)
             AtlasBuilder.Blit(mip0, S, e.X, e.Y, sp.Pixels, sp.W, sp.H, G, Cell(sp.W) - sp.W - G, Cell(sp.H) - sp.H - G);
         AtlasBuilder.BuildMips(chain, S, _mips);
-        var path = PackConst.PagePath(_dir, p);
+        var path = PackConst.PagePath(_dir, _first + p);
         if (ConvertOptions.AnimIndexed)
         {
             WriteIndexed(p, chain, path);
@@ -917,7 +944,7 @@ public sealed class StreamingAtlas
         Interlocked.Add(ref PageBytesStored, new FileInfo(path).Length);
         if (!ConvertOptions.IndexedMips || _mips < 2) return;
         var mips = PageCodec.EncodeB5G5R5A1(chain.AsSpan(AtlasPage.MipBytes(S, 0)), S / 2, _mips - 1);
-        var mp = AnimConst.MipsPath(_dir, p);
+        var mp = AnimConst.MipsPath(_dir, _first + p);
         AtlasPage.Write(mp, S / 2, _mips - 1, PixelFormat.B5G5R5A1, mips, ConvertOptions.PageKind, ConvertOptions.ChunkBytes);
         Interlocked.Add(ref MipBytes, mips.Length + 32);
         Interlocked.Add(ref MipBytesStored, new FileInfo(mp).Length);
