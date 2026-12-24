@@ -99,7 +99,7 @@ public static class AtlasPage
     /// <summary>Writes a page as Kind 0 (raw) or chunked zstd (<paramref name="chunkBytes"/> per chunk).
     /// <paramref name="reuseFrom"/> is an earlier version of the page, whose stored chunks are copied where they decode to
     /// the same bytes (<see cref="ChunkedFile.Write"/>).</summary>
-    public static void Write(string path, int size, int mips, PixelFormat format, ReadOnlySpan<byte> chain, ushort kind, int chunkBytes = ChunkedFile.DefaultChunkBytes, string? reuseFrom = null)
+    public static void Write(string path, int size, int mips, PixelFormat format, ReadOnlySpan<byte> chain, ushort kind, int chunkBytes = ChunkedFile.DefaultChunkBytes, string? reuseFrom = null, int? level = null)
     {
         var old = reuseFrom != null && kind == FileKind.ChunkedZstd ? File.ReadAllBytes(reuseFrom) : [];
         if (old.Length > 0)
@@ -124,7 +124,7 @@ public static class AtlasPage
                 {
                     System.Runtime.InteropServices.MemoryMarshal.Write(logical, in h);
                     chain.CopyTo(logical.AsSpan(hs));
-                    ChunkedFile.Write(fs, logical.AsSpan(0, hs + chain.Length), PackCodec.OfFileKind(kind, path), chunkBytes,
+                    ChunkedFile.Write(fs, logical.AsSpan(0, hs + chain.Length), PackCodec.OfFileKind(kind, path), chunkBytes, level,
                         reuse: old.Length > 0 ? old.AsSpan(StructIo.SizeOf<FileHeader>()) : default);
                 }
                 finally { BufferPool.Return(logical); }
