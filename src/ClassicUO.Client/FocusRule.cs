@@ -32,6 +32,14 @@ namespace ClassicUO
         /// <summary>The inactive throttles apply: the forced state, or a really unfocused window outside automation.</summary>
         public static bool IsInactive(bool windowActive, bool automation, bool forceInactive) => forceInactive || (!windowActive && !automation);
 
+        /// <summary>
+        /// Whether the window has the focus, as far as the drawing rate is concerned. The host starts as active and learns otherwise
+        /// only from a focus-lost event, which never comes for a window that was shown behind another one and never had the focus:
+        /// it drew at the full rate until it was clicked and left once. The legacy loop keeps the host's word: its reduced rate
+        /// sleeps between Updates, so packets would be read later.
+        /// </summary>
+        public static bool HasFocus(bool windowActive, bool inputFocus, bool eventLoop) => windowActive && (inputFocus || !eventLoop);
+
         /// <summary>The window counts as minimized: the simulated state, or a really minimized window outside automation.</summary>
         public static bool IsMinimized(bool realMinimized, bool automation, bool forceMinimized) => forceMinimized || (realMinimized && !automation);
     }

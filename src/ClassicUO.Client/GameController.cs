@@ -1110,8 +1110,12 @@ namespace ClassicUO
                 _currentFpsTime = 0;
             }
 
+            // polled, not event-driven: a window that never had the focus gets no focus-lost event. Only the event loop asks for it
+            bool eventLoop = _tickMode == LoopMode.Event;
+            bool inputFocus = eventLoop && (((SDL_WindowFlags)SDL_GetWindowFlags(Window.Handle)) & SDL_WindowFlags.SDL_WINDOW_INPUT_FOCUS) != 0;
+            bool hasFocus = FocusRule.HasFocus(IsActive, inputFocus, eventLoop);
             // FocusRule: an automated session counts as focused; the simulated `inactive on` forces this path
-            bool inactive = FocusRule.IsInactive(IsActive, FocusRule.Automation, FocusRule.ForceInactive)
+            bool inactive = FocusRule.IsInactive(hasFocus, FocusRule.Automation, FocusRule.ForceInactive)
                 && ProfileManager.CurrentProfile != null
                 && (ProfileManager.CurrentProfile.ReduceFPSWhenInactive || FocusRule.ForceInactive);
             double x = PresentModeRule.CapInterval(_intervalFixedUpdate[inactive ? 1 : 0], PresentMode, _displayHz);
