@@ -2003,6 +2003,23 @@ namespace ClassicUO
                 // in the LoginScene
                 int width = (int)Math.Round(clientWidth / previousContent * content * density);
                 int height = (int)Math.Round(clientHeight / previousContent * content * density);
+
+                // a borderless window that filled its display still does; what scales is the window it was before
+                if (((SDL_WindowFlags)SDL_GetWindowFlags(Window.Handle) & SDL_WindowFlags.SDL_WINDOW_BORDERLESS) != 0)
+                {
+                    if (SDL_GetDisplayBounds(SDL_GetDisplayForWindow(Window.Handle), out SDL_Rect display)
+                        && (clientWidth, clientHeight) == (display.w, display.h))
+                    {
+                        (width, height) = ((int)Math.Round(clientWidth * density), (int)Math.Round(clientHeight * density));
+                    }
+
+                    if (_windowedBeforeBorderless is { } windowed)
+                    {
+                        _windowedBeforeBorderless = new Rectangle(windowed.X, windowed.Y,
+                            (int)Math.Round(windowed.Width / previousContent * content), (int)Math.Round(windowed.Height / previousContent * content));
+                    }
+                }
+
                 WindowSizing.Rescale(Window.Handle, previousContent, content, () => WindowOnClientSizeChanged(width, height, explicitSize: true));
 
                 (_displayScale, _displayDensity) = (DpiScale, density);

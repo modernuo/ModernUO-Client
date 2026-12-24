@@ -318,6 +318,17 @@ namespace ClassicUO.UnitTests.Host
                 Check("borderless", from, to, (left.Whole.w, left.Whole.h), (left.Whole.x, left.Whole.y));
                 controller.SetWindowBorderless(false);
 
+                // the display's scale changes under a borderless window; then the border comes back
+                Begin(from, to, 800, 600, left.Usable.x + 50);
+                controller.SetWindowBorderless(true);
+                Settle(controller, false);
+                _displayDpi = to;
+                SendMessageW(hwnd, DisplayChange, 32, null);
+                SetWindowDpi(hwnd, from, to);
+                Check("borderless, then a new scale", from, to, (left.Whole.w, left.Whole.h), (left.Whole.x, left.Whole.y));
+                controller.SetWindowBorderless(false);
+                Check("the border back", from, to, ((int)Math.Round(800f * to / from), (int)Math.Round(600f * to / from)));
+
                 foreach (bool back in new[] { true, false })
                 {
                     Begin(from, to, 800, 600, edge - 900);
