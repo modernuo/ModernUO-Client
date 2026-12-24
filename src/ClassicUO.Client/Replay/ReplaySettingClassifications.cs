@@ -106,6 +106,7 @@ internal static class ReplaySettingClassifications
             ["anim_atlas_lru"] = new(nameof(Settings.AnimAtlasLru), true, "../ClassicUO.Renderer/Animations/Animation.cs:213-224,316-351,486,531; Game/Ecs/MobileSpriteExtract.cs:492,1142,1380-1415: Eviction/reload changes page readiness, emitted mobiles and hold clocks; advances atlas epoch."),
             ["atlas_lru"] = new(nameof(Settings.AtlasLru), true, "../ClassicUO.Renderer/AtlasPageLru.cs:127-139; Game/Scenes/GameScene.cs:907,946-954: FreedEpoch rebuilds meshes, walks tiles/recomputes walk Z, dirties masks and resets steps."),
             ["shared_cliloc"] = new(nameof(Settings.SharedCliloc), true, "Game/SharedClilocSetup.cs:38: Selects semantic cliloc reads before UI construction."),
+            ["art_layout_cache"] = new(nameof(Settings.ArtLayoutCache), false, "Game/ArtLayoutSetup.cs: Selects the folder art pages are read from; every sprite has the same texels, trim and flags, so no world or traversal effect."),
             ["opl_request_budget"] = new(nameof(Settings.OplRequestBudget), true, "Network/OplRequestQueue.cs:121: Changes property request timing/order and incoming object metadata."),
             ["walk_maxz_continue"] = new(nameof(Settings.WalkMaxZContinue), true, "Game/Scenes/WalkMaxZ.cs:54: Changes tile walk termination and which objects survive max-Z culling."),
             ["depth_model"] = new(nameof(Settings.DepthModel), true, "Game/Ecs/ItemSpriteExtract.cs:410: Changes extracted geometric depth/shape records and object visibility."),

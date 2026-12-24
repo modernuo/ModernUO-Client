@@ -434,6 +434,7 @@ internal static class ReplayAdmission
             S("anim_atlas_lru",s.AnimAtlasLru),
             S("atlas_lru",s.AtlasLru),
             S("shared_cliloc",s.SharedCliloc),
+            S("art_layout_cache",s.ArtLayoutCache),
             S("opl_request_budget",s.OplRequestBudget),
             S("walk_maxz_continue",s.WalkMaxZContinue),
             S("depth_model",s.DepthModel),

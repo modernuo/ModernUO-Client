@@ -154,6 +154,7 @@ namespace ClassicUO
 
         public void Unload()
         {
+            ClassicUO.Game.ArtLayoutSetup.Close();
             FileManager?.Dispose(); // null after a start that failed before the files were open
             World?.Map?.Destroy();
             World?.ReleasePools();
@@ -249,7 +250,9 @@ namespace ClassicUO
             // The configured preference is kept apart for saving (Settings.ConfiguredLanguage).
             Settings.ApplyLanguage(Settings.GlobalSettings, FileManager.Clilocs.AvailableLanguages(), OsLanguage.Select);
             ClassicUO.Game.SharedClilocSetup.Enable(FileManager);
+            ClassicUO.Game.ArtLayoutSetup.Open(FileManager.Pack);
             FileManager.Load(Settings.GlobalSettings.Language);
+            ClassicUO.Game.ArtLayoutSetup.StartBuild();
             ClassicUO.Game.Scenes.LightEmitters.Reset();
             ClassicUO.Game.SharedClilocSetup.LogLoaded(FileManager);
             ClassicUO.Game.Map.Chunk.StaticTileData = FileManager.TileData.StaticData;

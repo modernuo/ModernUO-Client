@@ -158,7 +158,7 @@ internal sealed class ReplayRecordingSink : IDisposable
         "event_loop_macos" or "art_container_prefetch" or "gump_decode_budget" or
         "gump_layout_v2" or "gump_layout_cache" or "gump_resend_patch" or
         "item_prep_rows" or "item_pick_early_reject" or "anim_frame_count_tables" or
-        "anim_atlas_lru" or "atlas_lru" or "shared_cliloc" or
+        "anim_atlas_lru" or "atlas_lru" or "shared_cliloc" or "art_layout_cache" or
         "walk_maxz_continue" or "depth_model" or "land_surface_clip" or
         "wet_surface_depth" or "mobile_wall_order" or "mobile_strip_order" or
         "effect_mobile_order" or "pick_drawn_order" or "step_drain" or "step_pace_slow" or

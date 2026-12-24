@@ -28,8 +28,11 @@ namespace ClassicUO.Assets
 
         public override void Load()
         {
-            _sprites = SpriteTable.Read(FileManager.Pack.PathOf("art/sprites.bin"));
+            _sprites = SpriteTable.Read(System.IO.Path.Combine(FileManager.Pack.ArtDir, "sprites.bin"));
             _entries = new ArtEntry[_sprites.Length];
+#if CUO_DEVTOOLS
+            LayoutCheck = Environment.GetEnvironmentVariable("CUO_ART_LAYOUT_CHECK") == "1" ? new ArtLayoutCheck(FileManager.Pack) : null;
+#endif
         }
 
         /// <summary>Tests: the sprite table without a pack on disk.</summary>
@@ -85,6 +88,7 @@ namespace ClassicUO.Assets
             ref readonly var sprite = ref _sprites[idx];
             var pixels = buffer == null ? new uint[sprite.OrigW * sprite.OrigH] : buffer.AsSpan(0, sprite.OrigW * sprite.OrigH);
             PackSprites.DecodeColor(FileManager.Pack.Art, in sprite, pixels);
+            CheckLayout(idx, in sprite, pixels);
             var trim = PackSprites.Trim(in sprite);
 
             return new ArtInfo()
@@ -98,6 +102,18 @@ namespace ClassicUO.Assets
                 TrimH = trim.H
             };
         }
+
+        [System.Diagnostics.Conditional("CUO_DEVTOOLS")]
+        private void CheckLayout(uint idx, in SpriteEntry sprite, ReadOnlySpan<uint> pixels)
+        {
+#if CUO_DEVTOOLS
+            LayoutCheck?.Compare(idx, in sprite, pixels);
+#endif
+        }
+
+#if CUO_DEVTOOLS
+        internal ArtLayoutCheck LayoutCheck { get; private set; }
+#endif
     }
 
     public struct ArtEntry

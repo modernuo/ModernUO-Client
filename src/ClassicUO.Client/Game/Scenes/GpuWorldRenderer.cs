@@ -181,6 +181,7 @@ namespace ClassicUO.Game.Scenes
                 {
                     RenderMetadata = fileManager.Pack.RenderMetadata,
                     Sprites = fileManager.Arts.PackSpriteEntries,
+                    ArtDir = fileManager.Pack.ArtDir,
                     Texmaps = fileManager.Texmaps.PackSpriteEntries,
                     HueCount = fileManager.Hues.PackHueCount,
                     Hues = fileManager.Hues.PackHues,

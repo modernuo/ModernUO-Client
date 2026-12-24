@@ -510,6 +510,13 @@ namespace ClassicUO.Configuration
         // heap path's). Default off.
         [JsonPropertyName("shared_cliloc")] public bool SharedCliloc { get; set; }
 
+        // art_layout_cache: art is read from the client's own copy of the pack's art pages, laid out in id order again
+        // (ArtLayoutCache). A pack updated in place keeps new art on its newest pages, which adds art pages to a screen. The
+        // copy is built in the background, only for a pack that needs it, and used from the next start on; the pack is not
+        // changed. Read once at startup (CUO_ART_LAYOUT_CACHE=1|0 overrides it in developer builds; CUO_ART_LAYOUT_CHECK=1
+        // compares every decoded sprite with the pack's). Default off.
+        [JsonPropertyName("art_layout_cache")] public bool ArtLayoutCache { get; set; }
+
         // opl-spread: property-list requests (0xD6) leave at this many serials per second from a queue ordered hovered/gump
         // first, then by distance from the player (OplRequestQueue), and requests for removed objects are dropped. 0 = off:
         // one list, 15 per frame. Read once at startup (CUO_OPL_REQUEST_BUDGET=<n> overrides it in developer builds;
