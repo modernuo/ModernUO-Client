@@ -10,7 +10,6 @@ using ClassicUO.Resources;
 using ClassicUO.Utility;
 using ClassicUO.Utility.Logging;
 using ClassicUO.Utility.Platforms;
-using SDL3;
 using System;
 using System.Globalization;
 using System.IO;
@@ -24,6 +23,10 @@ namespace ClassicUO
     {
         [STAThread]
         public static void Main(string[] args) => Boot(args);
+
+        // Linux and macOS: this assembly's own imports (GpuDeviceLost's SDL3). Not in Boot, which the tests do not call
+        [ModuleInitializer]
+        internal static void MapOwnImports() => FnaDllMap.Map(typeof(Bootstrap).Assembly);
 
 #if CUO_DEVTOOLS
         private const bool ClientBuiltWithDevTools = true;
@@ -50,6 +53,8 @@ namespace ClassicUO
 
             FnaDllMap.Init();
 
+            Log.Info($"process: {RuntimeInformation.ProcessArchitecture}, OS {RuntimeInformation.OSDescription} ({RuntimeInformation.OSArchitecture}), {RuntimeInformation.FrameworkDescription}");
+
             CUOEnviroment.GameThread = Thread.CurrentThread;
             CUOEnviroment.GameThread.Name = "CUO_MAIN_THREAD";
 #if !DEBUG
@@ -65,7 +70,7 @@ namespace ClassicUO
 #endif
 
                 sb.AppendLine
-                    ($"OS: {Environment.OSVersion.Platform} {(Environment.Is64BitOperatingSystem ? "x64" : "x86")}");
+                    ($"OS: {Environment.OSVersion.Platform} {RuntimeInformation.ProcessArchitecture}");
 
                 sb.AppendLine($"Thread: {Thread.CurrentThread.Name}");
                 sb.AppendLine();
@@ -101,7 +106,6 @@ namespace ClassicUO
             ReadSettingsFromArgs(args);
 
             FnaHost.PrepareProcess(CUOEnviroment.IsHighDPI);
-            Environment.SetEnvironmentVariable(SDL.SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH, "1");
 
             string globalSettingsPath = Settings.GetSettingsFilepath();
 

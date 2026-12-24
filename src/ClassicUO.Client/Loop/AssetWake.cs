@@ -155,6 +155,10 @@ namespace ClassicUO.Loop
             _scheduled = incomplete && _on && resumeTick <= nowTick + FallbackMs;
             _fallbackTick = incomplete && _on ? Math.Min(nowTick + FallbackMs, resumeTick) : long.MaxValue;
             _armed = incomplete && _listening;
+
+            // Signal bumps _completions (a full fence), then reads _armed. Without this fence the later read in ChangeDue can
+            // pass the write above, and both sides miss: no wake, no change.
+            Interlocked.MemoryBarrier();
         }
 
         /// <summary>Tests: back to the initial state.</summary>

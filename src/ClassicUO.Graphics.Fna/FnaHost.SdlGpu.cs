@@ -87,8 +87,13 @@ namespace ClassicUO.Graphics.Fna
         [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "texture")]
         private static extern ref IntPtr NativeTexture(Texture texture);
 
-        /// <summary>The SDL_GPUTexture* behind a target; zero on FNA3D's other drivers, for a disposed target and for one that
-        /// is not FNA's. Ask every frame: targets are made again on a resize.</summary>
+        // no SDL_GPU device: FNA3D is on another driver, or it lacks our patch (the macOS and Linux binaries) and does not hand
+        // the device out; then it has no FNA3D_SDLGPU_GetTextureEXT to call either
+        private static bool SharesSdlGpu(GraphicsDevice device) =>
+            GLDevice(device) != IntPtr.Zero && FnaHostDevice.Driver(device, out IntPtr shared) == SdlGpuDriver && shared != IntPtr.Zero;
+
+        /// <summary>The SDL_GPUTexture* behind a target; zero on FNA3D's other drivers or without our FNA3D patch, for a disposed
+        /// target and for one that is not FNA's. Ask every frame: targets are made again on a resize.</summary>
         public static IntPtr SdlGpuTexture(GfxTarget target)
         {
             if (target is not FnaTarget { IsDisposed: false } fna)
@@ -98,7 +103,9 @@ namespace ClassicUO.Graphics.Fna
 
             RenderTarget2D native = fna.Target;
 
-            return FNA3D_SDLGPU_GetTextureEXT(GLDevice(native.GraphicsDevice), NativeTexture(native));
+            return SharesSdlGpu(native.GraphicsDevice)
+                ? FNA3D_SDLGPU_GetTextureEXT(GLDevice(native.GraphicsDevice), NativeTexture(native))
+                : IntPtr.Zero;
         }
     }
 }

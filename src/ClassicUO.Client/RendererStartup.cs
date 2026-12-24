@@ -66,7 +66,7 @@ namespace ClassicUO
                 userDriver = null;
             }
 
-            _pre = RendererSelection.BeforeDevice(mode, userDriver, ProbeDevice, LegacyDriver, global::Uo.Render.Renderer.SpirvShadersEmbedded);
+            _pre = RendererSelection.BeforeDevice(mode, userDriver, ProbeDevice, LegacyDriver, global::Uo.Render.Renderer.SpirvShadersEmbedded, OperatingSystem.IsMacOS());
 
             if (userDriver != null)
             {
@@ -77,10 +77,9 @@ namespace ClassicUO
                 FnaHost.ForcedDriver = _pre.Fna3dDriver;
             }
 
-            if (_pre.GpuCandidate && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("SDL_GPU_DRIVER")))
+            if (GpuDriver(_pre, Environment.GetEnvironmentVariable("SDL_GPU_DRIVER")) is { } gpuDriver)
             {
-                // the probe checked Vulkan; FNA3D's SDL_GPU device must land on the same backend
-                Environment.SetEnvironmentVariable("SDL_GPU_DRIVER", "vulkan");
+                FnaHost.SetNativeSetting("SDL_GPU_DRIVER", gpuDriver);
             }
 
             if (Log.IsEnabled(LogTypes.Trace))
@@ -89,6 +88,11 @@ namespace ClassicUO
                     (_pre.Probed ? $"; SDL_GPU vulkan probe: {(_pre.GpuCandidate ? "ok" : _pre.Reason)}" : ""));
             }
         }
+
+        /// <summary>The SDL_GPU backend to ask for, or null: the probe checked Vulkan, and FNA3D's SDL_GPU device must land on
+        /// the same one. The user's own SDL_GPU_DRIVER stays.</summary>
+        internal static string GpuDriver(PreDeviceDecision pre, string userGpuDriver) =>
+            pre.GpuCandidate && string.IsNullOrEmpty(userGpuDriver) ? "vulkan" : null;
 
         /// <summary>Decides Gpu or Legacy for the session and logs it. With Gpu, <paramref name="createWorld"/> has created the
         /// world pass (returns null, or the error). A forced gpu that can't run calls GpuDeviceLost.FailWorldSetup.</summary>
@@ -101,7 +105,7 @@ namespace ClassicUO
             PostDeviceDecision post = RendererSelection.AfterDevice(_pre, sdlDriver, () =>
                 _simulateFail == "world" ? "simulated (CUO_RENDERER_PROBE_FAIL=world)" : createWorld());
 
-            string deviceText = sdlDriver != null ? $"SDL_GPU {sdlDriver}, {adapter ?? "unknown adapter"}" : $"FNA3D {fna3d}";
+            string deviceText = RendererSelection.DeviceText(sdlDriver, adapter, fna3d, OperatingSystem.IsMacOS());
             string mode = _pre.Mode.ToString().ToLowerInvariant();
 
             Settings.GlobalSettings.WorldRenderer = post.Outcome == RendererOutcome.Gpu ? "gpu" : "legacy";

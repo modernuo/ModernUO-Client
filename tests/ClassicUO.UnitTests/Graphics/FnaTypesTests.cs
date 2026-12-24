@@ -72,7 +72,8 @@ namespace ClassicUO.UnitTests.Graphics
             ("src/ClassicUO.Client/Diagnostics.cs", "looks for the module in the process's list"),
             ("src/ClassicUO.Client/GpuDeviceLost.cs", "names the source of a loss in the log"),
             ("tests/ClassicUO.UnitTests/Graphics/FnaDllMapTests.cs", "tests the file names"),
-            ("tests/ClassicUO.UnitTests/Graphics/FnaTypesTests.cs", "this test")
+            ("tests/ClassicUO.UnitTests/Graphics/FnaTypesTests.cs", "this test"),
+            ("tests/ClassicUO.UnitTests/PlatformSupportTests.cs", "loads every bundled library")
         };
 
         // The namespace, also behind an alias of one of its parents (Xna.Graphics.Texture2D, M.Xna.Framework.Graphics).

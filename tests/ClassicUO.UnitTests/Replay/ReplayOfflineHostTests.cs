@@ -697,6 +697,8 @@ public sealed partial class ReplayOfflineHostTests : IDisposable
         string output = Environment.GetEnvironmentVariable("CUO_REPLAY_TEST_OUTPUT") ?? Path.GetTempPath();
         string root = Path.GetFullPath(Path.Combine(output, "container-probe-" + Guid.NewGuid().ToString("N")));
         Directory.CreateDirectory(root);
+        // The child compares root with its current directory, which the OS reports with links resolved (macOS: /var -> /private/var).
+        root = ResolveLinks(root);
         string program = "using System; using System.Reflection; public static class Entry { public static int Main(string[] args) { try { Assembly.LoadFrom(args[0]).GetType(\"ClassicUO.UnitTests.Replay.ReplayOfflineHostTests\").GetMethod(\"RunContainerConfigurationProbe\").Invoke(null, new object[] { args[1] }); return 0; } catch (Exception e) { Console.Error.WriteLine(e); return 1; } } }";
         var refs = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")).Split(Path.PathSeparator)
             .Select(f => Microsoft.CodeAnalysis.MetadataReference.CreateFromFile(f));
@@ -728,6 +730,19 @@ public sealed partial class ReplayOfflineHostTests : IDisposable
         string diagnostic = stdout.GetAwaiter().GetResult() + stderr.GetAwaiter().GetResult();
         File.WriteAllText(Path.Combine(root, "probe.log"), diagnostic);
         Assert.True(process.ExitCode == 0, diagnostic);
+    }
+
+    private static string ResolveLinks(string directory)
+    {
+        string resolved = Path.GetPathRoot(directory);
+
+        foreach (string part in directory.Substring(resolved.Length).Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
+        {
+            resolved = Path.Combine(resolved, part);
+            resolved = new DirectoryInfo(resolved).ResolveLinkTarget(true)?.FullName ?? resolved;
+        }
+
+        return resolved;
     }
 
     public static void RunContainerConfigurationProbe(string root)

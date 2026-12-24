@@ -331,7 +331,7 @@ namespace ClassicUO.Network
             {
                 // macOS limits shm names to about 30 chars
                 string name = $"/cuo{Environment.ProcessId:X}_{Interlocked.Increment(ref s_shmCounter):X}";
-                fd = PosixNative.shm_open(name, PosixNative.MacO_RDWR | PosixNative.MacO_CREAT | PosixNative.MacO_EXCL, 0x180 /* 0600 */);
+                fd = CreateShm(name);
 
                 if (fd >= 0)
                 {
@@ -386,6 +386,17 @@ namespace ClassicUO.Network
             }
         }
 
+        // macOS: a new shared memory object, mode 0600. The caller unlinks the name and closes the descriptor.
+        internal static int CreateShm(string name)
+        {
+            const int flags = PosixNative.MacO_RDWR | PosixNative.MacO_CREAT | PosixNative.MacO_EXCL;
+            const int mode = 0x180; // 0600
+
+            return OperatingSystem.IsMacOS() && RuntimeInformation.ProcessArchitecture == Architecture.Arm64
+                ? PosixNative.shm_open_apple_arm64(name, flags, 0, 0, 0, 0, 0, 0, mode)
+                : PosixNative.shm_open(name, flags, mode);
+        }
+
         private static partial class PosixNative
         {
             public static readonly nint MAP_FAILED = -1;
@@ -407,6 +418,11 @@ namespace ClassicUO.Network
 
             [LibraryImport("libc", SetLastError = true, StringMarshalling = StringMarshalling.Utf8)]
             public static partial int shm_open(string name, int oflag, int mode);
+
+            // shm_open is variadic and Apple arm64 passes variadic arguments on the stack. The six unused arguments fill
+            // x2-x7 (name and oflag take x0 and x1), so mode goes to the first stack slot, where the callee reads it.
+            [LibraryImport("libc", EntryPoint = "shm_open", SetLastError = true, StringMarshalling = StringMarshalling.Utf8)]
+            public static partial int shm_open_apple_arm64(string name, int oflag, nint x2, nint x3, nint x4, nint x5, nint x6, nint x7, int mode);
 
             [LibraryImport("libc", SetLastError = true, StringMarshalling = StringMarshalling.Utf8)]
             public static partial int shm_unlink(string name);

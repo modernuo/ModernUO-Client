@@ -89,14 +89,22 @@ namespace ClassicUO
         /// <param name="legacyDriver">The FNA3D driver for a Legacy fallback (D3D11 on Windows if it can run, else OpenGL).</param>
         /// <param name="spirvShaders">The build embeds Uo.Render's SPIR-V shaders (Renderer.SpirvShadersEmbedded); the Gpu world
         /// runs on Vulkan only, so without them it can't run at all.</param>
+        /// <param name="macOS">macOS has no Gpu world yet: Uo.Render has no Metal shaders.</param>
         public static PreDeviceDecision BeforeDevice(WorldRendererMode mode, string userDriver, Func<DeviceProbe> probe, Func<string> legacyDriver,
-            bool spirvShaders = true)
+            bool spirvShaders = true, bool macOS = false)
         {
             if (mode == WorldRendererMode.Legacy)
             {
                 // forced Legacy keeps today's device (FNA3D's own order: SDL_GPU first), so Legacy-vs-Gpu parity compares the
                 // same device; force_driver / FNA3D_FORCE_DRIVER still pick another one
                 return new PreDeviceDecision(mode, false, null, "forced", false);
+            }
+
+            if (macOS)
+            {
+                // no probe: a Vulkan probe here loads MoltenVK, a device FNA3D can't use (MojoShader gives it only MSL on Apple).
+                // FNA3D keeps its own order for Legacy, SDL_GPU on Metal and then OpenGL; forced gpu fails after the device
+                return new PreDeviceDecision(mode, false, null, "the Gpu world renderer does not support Metal yet", false);
             }
 
             if (!spirvShaders)
@@ -130,6 +138,19 @@ namespace ClassicUO
             // auto: Legacy on D3D11/OpenGL, forced, so FNA3D doesn't try SDL_GPU again (and a simulated failure really
             // lands on another driver)
             return new PreDeviceDecision(mode, false, legacyDriver(), result.Reason, true);
+        }
+
+        /// <summary>The device part of the [renderer] log line. <paramref name="sdlGpuDriver"/> is null when FNA3D isn't on SDL_GPU, and
+        /// also on SDL_GPU with an FNA3D that doesn't hand out its device (the macOS and Linux binaries lack our patch).</summary>
+        public static string DeviceText(string sdlGpuDriver, string adapter, string fna3dDriver, bool macOS)
+        {
+            if (sdlGpuDriver != null)
+            {
+                return $"SDL_GPU {sdlGpuDriver}, {adapter ?? "unknown adapter"}";
+            }
+
+            // on Apple systems FNA3D asks SDL_GPU for a device that takes MSL, which only the Metal backend is
+            return macOS && fna3dDriver == "SDLGPU" ? "FNA3D SDLGPU (Metal)" : $"FNA3D {fna3dDriver}";
         }
 
         /// <param name="sdlGpuDriver">The SDL_GPU backend FNA3D's device runs on ("vulkan"), or null when FNA3D isn't on SDL_GPU.</param>

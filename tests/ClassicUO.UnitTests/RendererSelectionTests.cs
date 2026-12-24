@@ -242,6 +242,62 @@ namespace ClassicUO.UnitTests
             RendererSelection.AfterDevice(pre, null, () => null).Outcome.Should().Be(RendererOutcome.Fail);
         }
 
+        // macOS: Uo.Render has no Metal shaders and FNA3D's SDL_GPU driver takes only MSL there, so nothing is probed (the
+        // Vulkan probe could start MoltenVK) and FNA3D keeps its own driver order: SDL_GPU on Metal, then OpenGL
+        [Theory]
+        [InlineData(null)]
+        [InlineData("OpenGL")]
+        [InlineData("Vulkan")]
+        [InlineData("Metal")]
+        public void MacOS_Auto_IsLegacy_WithoutAProbeOrAForcedDriver(string userDriver)
+        {
+            var pre = RendererSelection.BeforeDevice(WorldRendererMode.Auto, userDriver, () => throw new InvalidOperationException("probed"),
+                () => throw new InvalidOperationException("legacy driver"), macOS: true);
+
+            pre.GpuCandidate.Should().BeFalse();
+            pre.Probed.Should().BeFalse();
+            pre.Fna3dDriver.Should().BeNull();
+
+            var post = RendererSelection.AfterDevice(pre, null, () => throw new InvalidOperationException("world"));
+            post.Outcome.Should().Be(RendererOutcome.Legacy);
+            post.Reason.Should().Contain("Metal");
+        }
+
+        [Theory]
+        [InlineData(null)]
+        [InlineData("vulkan")]
+        [InlineData("metal")]
+        public void MacOS_ForcedGpu_FailsWithTheMetalReason(string sdlGpuDriver)
+        {
+            var pre = RendererSelection.BeforeDevice(WorldRendererMode.Gpu, null, () => throw new InvalidOperationException("probed"), D3D11, macOS: true);
+            var post = RendererSelection.AfterDevice(pre, sdlGpuDriver, () => throw new InvalidOperationException("world"));
+
+            post.Outcome.Should().Be(RendererOutcome.Fail);
+            post.Reason.Should().Contain("Metal");
+        }
+
+        [Fact]
+        public void MacOS_ForcedLegacy_IsLegacy()
+        {
+            var pre = RendererSelection.BeforeDevice(WorldRendererMode.Legacy, null, () => throw new InvalidOperationException("probed"), D3D11, macOS: true);
+
+            pre.Fna3dDriver.Should().BeNull();
+            RendererSelection.AfterDevice(pre, null, () => null).Should().Be(new PostDeviceDecision(RendererOutcome.Legacy, "forced"));
+        }
+
+        [Theory]
+        [InlineData("vulkan", "GeForce", "SDLGPU", false, "SDL_GPU vulkan, GeForce")]
+        [InlineData("vulkan", null, "SDLGPU", false, "SDL_GPU vulkan, unknown adapter")]
+        [InlineData(null, null, "D3D11", false, "FNA3D D3D11")]
+        [InlineData(null, null, "SDLGPU", false, "FNA3D SDLGPU")]
+        [InlineData(null, null, "SDLGPU", true, "FNA3D SDLGPU (Metal)")]
+        [InlineData(null, null, "OpenGL", true, "FNA3D OpenGL")]
+        [InlineData("metal", "Apple M1", "SDLGPU", true, "SDL_GPU metal, Apple M1")]
+        public void DeviceText_NamesTheDriverInUse(string sdlGpuDriver, string adapter, string fna3d, bool macOS, string expected)
+        {
+            RendererSelection.DeviceText(sdlGpuDriver, adapter, fna3d, macOS).Should().Be(expected);
+        }
+
         [Theory]
         [InlineData("Vulkan", true)]
         [InlineData("sdlgpu", true)]

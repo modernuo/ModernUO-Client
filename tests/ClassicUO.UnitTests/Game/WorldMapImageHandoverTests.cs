@@ -294,9 +294,13 @@ namespace ClassicUO.UnitTests.Game
         {
             public Fna3dFactAttribute()
             {
-                if (!ClassicUO.Graphics.Fna.FnaDllMap.TryLoadFna3d(out _))
+                try
                 {
-                    Skip = "the FNA3D native library is not next to the tests";
+                    ClassicUO.Graphics.Fna.FnaDllMap.LoadFna3d();
+                }
+                catch (DllNotFoundException e)
+                {
+                    Skip = $"the FNA3D native library can't be loaded: {e.Message}";
                 }
             }
         }

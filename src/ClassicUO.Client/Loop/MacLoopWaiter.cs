@@ -167,6 +167,9 @@ namespace ClassicUO.Loop
 
             _disposed = true;
 
+            // the guard must not be read before the flag is visible: Wake raises the guard (a full fence), then reads the flag
+            Interlocked.MemoryBarrier();
+
             // Drain in-flight Wake() calls before closing the kqueue fd.
             SpinWait spin = default;
 
@@ -217,8 +220,8 @@ namespace ClassicUO.Loop
                 return;
             }
 
-            // FNA's assembly maps "SDL3" to the bundled libSDL3.0.dylib (DllMap); SDL3-CS has no SDL_WaitEventTimeoutNS
-            if (!NativeLibrary.TryLoad("SDL3", typeof(SDL).Assembly, null, out nint sdl)
+            // by file name: TryLoad doesn't go through the import resolvers. SDL3-CS has no SDL_WaitEventTimeoutNS
+            if (!NativeLibrary.TryLoad(global::Uo.Render.SdlLibrary.FileName(macOS: true), typeof(SDL).Assembly, null, out nint sdl)
                 || !NativeLibrary.TryGetExport(sdl, "SDL_WaitEventTimeoutNS", out nint wait))
             {
                 Log.Warn("event loop: SDL_WaitEventTimeoutNS not found; using the legacy loop");

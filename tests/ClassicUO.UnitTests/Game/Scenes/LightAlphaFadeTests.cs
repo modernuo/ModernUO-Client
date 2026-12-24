@@ -144,7 +144,7 @@ namespace ClassicUO.UnitTests.Game.Scenes
 
         // the standard shapes' seed with the pack's tiledata: lit windows fade, every lamp, torch, sconce, candle and brazier
         // keeps its light; without a table the Wall/Window fallback gives the same answer for these
-        [Theory]
+        [TileDataPackTheory]
         [InlineData(true)]
         [InlineData(false)]
         public void Seed_classifies_the_pack_emitters_by_their_light_shape(bool withTable)

@@ -59,7 +59,7 @@ namespace ClassicUO.UnitTests.Assets
         }
 
         // every shape the pack's lights.bin holds is classed by the seed; no class for an id without a shape
-        [Fact]
+        [PackFilesFact(TableConst.LightsFile)]
         public void Seed_covers_the_packs_light_shapes()
         {
             (LightEntry[] lights, _) = LightFile.Read(Path.Combine(TileDrawOracleTests.PackDir(), TableConst.LightsFile));

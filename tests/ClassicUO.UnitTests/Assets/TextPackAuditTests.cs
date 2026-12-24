@@ -497,14 +497,10 @@ namespace ClassicUO.UnitTests.Assets
             fresh.LanguageTable.Should().BeNull();
         }
 
-        [Fact]
+        // an exclusive open makes the file unreadable only where sharing is enforced
+        [WindowsFact]
         public void Reload_With_An_Unreadable_Clilocs_Txt_Keeps_The_Old_Overrides()
         {
-            if (!OperatingSystem.IsWindows())
-            {
-                return; // an exclusive open makes the file unreadable only where sharing is enforced
-            }
-
             var pack = WriteClilocStore("cliloc.bin", Lang("enu", Table((1, "one"), (2, "two"))));
             File.WriteAllText(P(ClilocOverrides.FileName), "2 ours" + Environment.NewLine);
             var c = Cliloc(pack);
@@ -735,8 +731,22 @@ namespace ClassicUO.UnitTests.Assets
         [Fact]
         public void GetUOFilePath_Resolves_Alternative_Casing_Under_A_Relative_Base()
         {
-            string dir = Path.Combine(_tmp, "UO");
+            // under the current directory: the temp folder can be on another drive, and then no relative path reaches it
+            string dir = Path.Combine(Directory.GetCurrentDirectory(), "cuo-textaudit-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(dir);
+
+            try
+            {
+                CheckRelativeBase(dir);
+            }
+            finally
+            {
+                Directory.Delete(dir, true);
+            }
+        }
+
+        private static void CheckRelativeBase(string dir)
+        {
             WriteClilocFile(Path.Combine(dir, "CLILOC.ENU"), (1, "one"));
             WriteClilocFile(Path.Combine(dir, "Cliloc.DEU"), (1, "eins"));
 

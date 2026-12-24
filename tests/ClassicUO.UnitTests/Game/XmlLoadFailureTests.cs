@@ -41,14 +41,10 @@ namespace ClassicUO.UnitTests.Game
             Directory.GetFiles(_dir).Should().ContainSingle();
         }
 
-        [Fact]
+        // an exclusive lock only blocks readers on Windows
+        [WindowsFact]
         public void A_skills_file_that_cannot_be_opened_is_not_overwritten_by_the_load()
         {
-            if (!OperatingSystem.IsWindows())
-            {
-                return; // an exclusive lock only blocks readers on Windows
-            }
-
             string path = Path.Combine(_dir, "skillsgroups.xml");
             File.WriteAllText(path, Custom);
 
@@ -82,14 +78,10 @@ namespace ClassicUO.UnitTests.Game
             File.ReadAllText(path + ".bak").Should().Be("not xml at all", "an existing backup is kept");
         }
 
-        [Fact]
+        // an exclusive lock only blocks readers on Windows
+        [WindowsFact]
         public void A_save_that_cannot_back_up_the_failed_file_leaves_it_alone_and_retries_the_backup_next_time()
         {
-            if (!OperatingSystem.IsWindows())
-            {
-                return; // an exclusive lock only blocks readers on Windows
-            }
-
             string path = Path.Combine(_dir, "skillsgroups.xml");
             File.WriteAllText(path, Custom);
 

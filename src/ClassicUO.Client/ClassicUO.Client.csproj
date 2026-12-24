@@ -13,6 +13,11 @@
     <IlcInstructionSet>x86-64-v3</IlcInstructionSet>
   </PropertyGroup>
 
+  <!-- osx-arm64: the M1, the oldest Mac with this architecture -->
+  <PropertyGroup Condition="'$(RuntimeIdentifier)'=='osx-arm64'">
+    <IlcInstructionSet>apple-m1</IlcInstructionSet>
+  </PropertyGroup>
+
   <!-- Opt-in NativeAOT static PGO: -p:CuoMibcPath=<file.mibc> passes a profile collected from a JIT run
        (tools/pgo/collect_mibc.py) to ILC. Off by default: measured no gain on 2026-10-25. -->
   <ItemGroup Condition="'$(PublishAot)' == 'true' and '$(CuoMibcPath)' != '' and Exists('$(CuoMibcPath)')">

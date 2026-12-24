@@ -17,13 +17,37 @@ namespace ClassicUO.Graphics.Fna
     /// </remarks>
     public static class FnaDllMap
     {
-        private static readonly string Os = OperatingSystem.IsWindows() ? "windows" : OperatingSystem.IsMacOS() ? "osx" : "linux";
+        internal static readonly string Os = OperatingSystem.IsWindows() ? "windows" : OperatingSystem.IsMacOS() ? "osx" : "linux";
 
         private static IntPtr _sdl; // loaded ahead of a library that links it
 
         /// <summary>Before the first use of FNA. FNA sets its resolver itself only where code can be compiled at run time, which
-        /// the client turns off in all its builds (PublishAot).</summary>
-        public static void Init() => Map(typeof(Microsoft.Xna.Framework.Game).Assembly);
+        /// the client turns off in all its builds (PublishAot), but not the test host.</summary>
+        public static void Init()
+        {
+            if (OperatingSystem.IsWindows())
+            {
+                return;
+            }
+
+            Assembly fna = typeof(Microsoft.Xna.Framework.Game).Assembly;
+
+            if (RuntimeFeature.IsDynamicCodeCompiled)
+            {
+                // FNA's module initializer throws if there is a resolver already: run it first
+                RuntimeHelpers.RunModuleConstructor(fna.ManifestModule.ModuleHandle);
+            }
+
+            try
+            {
+                Map(fna);
+            }
+            catch (InvalidOperationException)
+            {
+                // FNA's own resolver has the same names, but does not load SDL3 ahead of what links it
+                LoadNeededFirst("FNA3D", fna, null);
+            }
+        }
 
         // not in Init: the tests and tools do not call that. An application's NativeAOT build runs this at start.
 #pragma warning disable CA2255 // meant for applications; the resolver has to be there before the first import of this assembly
@@ -76,7 +100,8 @@ namespace ClassicUO.Graphics.Fna
             return os == "windows" ? names.Windows : os == "osx" ? names.Mac : names.Linux;
         }
 
-        private static void Map(Assembly assembly)
+        /// <summary>Sets the resolver of an assembly with imports of these libraries. Once per assembly: a second one throws.</summary>
+        public static void Map(Assembly assembly)
         {
             // Windows finds them by the names in the imports
             if (!OperatingSystem.IsWindows())

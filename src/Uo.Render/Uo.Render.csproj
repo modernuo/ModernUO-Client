@@ -8,8 +8,9 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <IsAotCompatible>true</IsAotCompatible>
     <InvariantGlobalization>true</InvariantGlobalization>
-    <PlatformTarget>x64</PlatformTarget>
-    <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == ''">win-x64</RuntimeIdentifier>
+    <!-- win-x64 on Windows; elsewhere the build machine's architecture, or the RuntimeIdentifier given -->
+    <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == '' and $([MSBuild]::IsOSPlatform('Windows'))">win-x64</RuntimeIdentifier>
+    <PlatformTarget Condition="$(RuntimeIdentifier.EndsWith('-x64'))">x64</PlatformTarget>
     <!-- Class library: the renderer, streaming and pack tables. Uo.Render.App (benches, screenshots) is the exe. -->
     <!-- Shader compilers, used only by the opt-in regenerate (-p:CompileShaders=true). DXIL: the Windows SDK dxc.
          SPIR-V: an official DXC release (v1.9.2609; the SDK dxc has no SPIR-V backend). -->

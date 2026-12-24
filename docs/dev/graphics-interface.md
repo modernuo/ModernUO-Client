@@ -26,12 +26,14 @@ The GPU world renderer (`Uo.Render`) does not use the interface. It draws with S
 
 ## Native libraries on Linux and macOS
 
-.NET does not try names such as `libFNA3D.so.0`, so a resolver must map them. .NET asks a resolver only for the imports of the assembly it is set for, and never for `NativeLibrary.Load`. So each assembly with an `FNA3D` or `SDL3` import needs its own. FNA3D and FAudio link SDL3, so `FnaDllMap` loads SDL3 by its file name before them.
+.NET does not try names such as `libFNA3D.so.0`, so a resolver must map them. .NET asks a resolver only for the imports of the assembly it is set for, and never for `NativeLibrary.Load`. So each assembly with an `FNA3D` or `SDL3` import needs its own, and exactly one: a second one for the same assembly throws at start. `FnaDllMapTests` checks this from the compiled code, on Windows too. FNA3D and FAudio link SDL3, so `FnaDllMap` loads SDL3 by its file name before them.
 
 - FNA: `FnaDllMap.Init`, called in `Main`.
 - `ClassicUO.Graphics.Fna`: `FnaDllMap` sets it by itself. Load by name only through `FnaDllMap.LoadFna3d`.
-- `Uo.Render` and SDL3-CS (`SDL3.Core`): `SdlLibrary` sets both by itself.
-- `ClassicUO.Client` has no resolver yet, and its `SDL3` import in `GpuDeviceLost` needs one there.
+- `Uo.Render` and SDL3-CS (`SDL3.Core`): `SdlLibrary` sets both by itself. A second copy of `Uo.Render` in another load context, as some tests load, leaves SDL3-CS to the first.
+- `ClassicUO.Client`: `Bootstrap.MapOwnImports` in `Main.cs`, for the `SDL3` import in `GpuDeviceLost`.
+
+The FNA3D binaries for Linux and macOS lack our patch: they do not hand out their SDL_GPU device and have no `FNA3D_SDLGPU_GetTextureEXT`. `FnaHost.SdlGpuTexture` therefore gives zero there.
 
 ## What a second backend still lacks
 
