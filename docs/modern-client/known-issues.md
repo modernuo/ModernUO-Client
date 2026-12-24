@@ -30,7 +30,7 @@ Open defects only, one entry each: severity, symptom, location, status. Fixed on
 
 - Roof over the player drawn after login/teleport: 7289d751f (`MaxDrawZState`, `Map.DecisionDirty`).
 - Legacy tile corruption (B1): b62406b8e workaround, then FNA3D fork e3bd4f2 (cycled index buffer rebind); freed pending render target: FNA3D 19e5188.
-- Scissor exception: b59735443. Zoomed-out land seams: 115e93c71. GPU page fault: SDL fork patch (08b952f3a, now `modernuo/3.4.18-patched`).
+- Scissor exception: b59735443. Zoomed-out land seams: 115e93c71. GPU page fault: SDL fork patch (08b952f3a, now `modernuo/3.4.22-patched`).
 - Raw pop-in on teleports/world entry: a6110f967 (world settle).
 - `WorldMapGump` texture race and off-thread `Print`: 398510734, 5dbb5665d (texture handed over, created in Update; verified the load completion no longer prints from the task at `WorldMapGump.cs:545-547`).
 - `WorldMapGump` texture leak window (a throwing `Log.Info` between creating and storing the map texture): worldmap-audit 31e27bc2a (`WorldMapTextureOwner`: the texture is stored by the statement that creates it; the owner logs nothing).
