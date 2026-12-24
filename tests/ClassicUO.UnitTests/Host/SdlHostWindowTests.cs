@@ -13,73 +13,11 @@ namespace ClassicUO.UnitTests.Host
     /// cref="WindowParityTests"/>.</summary>
     public sealed class SdlHostWindowTests
     {
-        private const int Handle = 77, Centred = 0x2FFF0000;
+        private const int Handle = RecordedSdl.Handle, Centred = 0x2FFF0000;
 
-        private sealed class Sdl : ISdlWindowApi
+        private static (SdlHostWindow, RecordedSdl) Create(float density = 1, bool highDpi = false)
         {
-            public readonly List<string> Calls = new();
-            public float Density = 1;
-            public bool HasHighDpi = true, Fails;
-            public SDL_WindowFlags Asked, Flags;
-            public (int W, int H) Points;
-            public (int X, int Y) Place = (100, 50);
-            public uint Display = 3;
-
-            public IntPtr CreateWindow(string title, int pointWidth, int pointHeight, SDL_WindowFlags flags)
-            {
-                Calls.Add($"create {pointWidth}x{pointHeight}");
-                Asked = flags;
-                Flags = HasHighDpi ? flags : flags & ~SDL_WindowFlags.SDL_WINDOW_HIGH_PIXEL_DENSITY;
-                Points = (pointWidth, pointHeight);
-
-                return Fails ? IntPtr.Zero : Handle;
-            }
-
-            public void DestroyWindow(IntPtr window) => Calls.Add($"destroy {window}");
-            public void ShowWindow(IntPtr window) => Calls.Add("show");
-            public SDL_WindowFlags GetFlags(IntPtr window) => Flags;
-            public void GetPosition(IntPtr window, out int x, out int y) => (x, y) = Place;
-            public void GetSizeInPoints(IntPtr window, out int width, out int height) => (width, height) = Points;
-
-            // as SDL on Wayland, where the fractional densities are: half away from zero
-            public void GetSizeInPixels(IntPtr window, out int width, out int height) => (width, height) = (Pixels(Points.W), Pixels(Points.H));
-
-            private int Pixels(int points) => (int)Math.Round((double)points * Density, MidpointRounding.AwayFromZero);
-
-            public void SetSizeInPoints(IntPtr window, int width, int height)
-            {
-                Calls.Add($"size {width}x{height}");
-                Points = (width, height);
-                Display = 9; // a larger window can lie mostly on the next display
-            }
-
-            public void SetPosition(IntPtr window, int x, int y) => Calls.Add($"position {x:x} {y:x}");
-            public uint GetDisplay(IntPtr window) => Display;
-
-            public bool TryGetDisplaySizeInPoints(uint display, out int width, out int height)
-            {
-                (width, height) = (1512, 982);
-
-                return true;
-            }
-
-            public void SetTitle(IntPtr window, string title) => Calls.Add($"title {title}");
-
-            public void SetResizable(IntPtr window, bool resizable)
-            {
-                Calls.Add($"resizable {resizable}");
-                Flags = resizable ? Flags | SDL_WindowFlags.SDL_WINDOW_RESIZABLE : Flags & ~SDL_WindowFlags.SDL_WINDOW_RESIZABLE;
-            }
-
-            public void OverrideHint(string name, string value) => Calls.Add($"hint {name} {value}");
-            public void DisableScreenSaver() => Calls.Add("no screensaver");
-            public void HideCursor() => Calls.Add("no cursor");
-            public string GetError() => "the reason";
-        }
-
-        private static (SdlHostWindow, Sdl) Create(float density = 1, bool highDpi = false)
-        {
-            var sdl = new Sdl { Density = density };
+            var sdl = new RecordedSdl { Density = density };
             var window = new SdlHostWindow(sdl, 0, highDpi);
             sdl.Calls.Clear();
 
@@ -89,7 +27,7 @@ namespace ClassicUO.UnitTests.Host
         [Fact]
         public void Created_Hidden_800x480_With_The_Driver_Flags()
         {
-            var sdl = new Sdl();
+            var sdl = new RecordedSdl();
 
             var window = new SdlHostWindow(sdl, (ulong)SDL_WindowFlags.SDL_WINDOW_OPENGL, false);
 
@@ -102,7 +40,7 @@ namespace ClassicUO.UnitTests.Host
         [Fact]
         public void A_Refused_Window_Throws_With_Sdls_Reason()
         {
-            var error = Assert.Throws<InvalidOperationException>(() => new SdlHostWindow(new Sdl { Fails = true }, 0, false));
+            var error = Assert.ThrowsAny<InvalidOperationException>(() => new SdlHostWindow(new RecordedSdl { Fails = true }, 0, false));
 
             Assert.EndsWith("the reason", error.Message);
         }
@@ -115,7 +53,7 @@ namespace ClassicUO.UnitTests.Host
         [InlineData(true, false, false)]
         public void High_Dpi_Is_Turned_Off_When_The_Window_Did_Not_Get_It(bool wanted, bool possible, bool expected)
         {
-            var sdl = new Sdl { HasHighDpi = possible };
+            var sdl = new RecordedSdl { HasHighDpi = possible };
 
             var window = new SdlHostWindow(sdl, 0, wanted);
 

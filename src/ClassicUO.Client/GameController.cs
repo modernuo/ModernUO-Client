@@ -48,16 +48,26 @@ namespace ClassicUO
         private GpuWorldRenderer _gpuWorld;
         private bool _gpuWorldFailed;
         private string _worldShotPath;
-        private float _displayScale;
+        private float _displayScale, _displayDensity;
 
         // null in a controller from CreateForTests
         private readonly IGameHost _host;
 
-        public GameController()
+        public GameController() : this(OwnWindow ? OwnHost : FnasHost)
         {
-            var host = new FnaGameHost(this, Settings.GlobalSettings.VSync, Settings.GlobalSettings.VsyncMailbox);
-            _host = host;
-            GraphicsHost = host.Graphics;
+        }
+
+        internal static IGameHost FnasHost(IHostedGame game) =>
+            new FnaGameHost(game, Settings.GlobalSettings.VSync, Settings.GlobalSettings.VsyncMailbox);
+
+        internal static IGameHost OwnHost(IHostedGame game) =>
+            new SdlGameHost(game, Settings.GlobalSettings.VSync, Settings.GlobalSettings.VsyncMailbox, FnaHost.HighDpi);
+
+        internal GameController(Func<IHostedGame, IGameHost> createHost)
+        {
+            _host = createHost(this);
+            GraphicsHost = _host.Graphics;
+            Log.Info($"window host: {WindowHostName}");
 
             Window.ClientSizeChanged += WindowOnClientSizeChanged;
             Window.AllowUserResizing = true;
@@ -65,11 +75,32 @@ namespace ClassicUO
             IsMouseVisible = Settings.GlobalSettings.RunMouseInASeparateThread;
         }
 
+        // own_window: read once, at the start
+        private static bool OwnWindow
+        {
+            get
+            {
+#if CUO_DEVTOOLS
+                switch (Environment.GetEnvironmentVariable("CUO_OWN_WINDOW"))
+                {
+                    case "1": return true;
+                    case "0": return false;
+                }
+#endif
+                return Settings.GlobalSettings.OwnWindow;
+            }
+        }
+
+        private string WindowHostName => _host.OwnsWindow ? "own" : "FNA";
+
         /// <summary>Null in a controller from CreateForTests.</summary>
         public HostWindow Window => _host?.Window;
 
         /// <summary>The window has the focus.</summary>
         public bool IsActive => _host?.IsActive ?? false;
+
+        /// <summary>The high pixel density was asked for, and the window has it.</summary>
+        public bool HighDpi => _host?.HighDpi ?? false;
 
         public event EventHandler<EventArgs> Activated;
         public event EventHandler<EventArgs> Deactivated;
@@ -270,14 +301,23 @@ namespace ClassicUO
 #endif
         }
 
-        // The wait between frames: at the end of a tick that does not draw or after the present. The legacy loop's sleep is in Update.
+        // The wait between frames: at the end of a tick that does not draw or after the present. With FNA's host the legacy
+        // loop's sleep is in Update.
         void IHostedGame.Wait()
         {
             if (_tickMode == LoopMode.Event)
             {
                 EventLoopWait();
             }
+            else if (_sleepInWait >= 0)
+            {
+                Sleep(_sleepInWait);
+                _sleepInWait = -1;
+            }
         }
+
+        // our host, legacy loop: the ms this turn's Update left for Wait; negative: no sleep
+        private int _sleepInWait = -1;
 
         private void EventLoopWait()
         {
@@ -382,7 +422,18 @@ namespace ClassicUO
 
         void IHostedGame.Initialize()
         {
-            Gfx = GraphicsHost.CreateDevice(Window.Handle, GraphicsHost.BackBufferWidth, GraphicsHost.BackBufferHeight, Renderer.Resources.GetUOShader().ToArray());
+            int width, height;
+
+            if (_host.OwnsWindow)
+            {
+                Window.GetBackBufferSize(out width, out height);
+            }
+            else
+            {
+                (width, height) = (GraphicsHost.BackBufferWidth, GraphicsHost.BackBufferHeight); // FNA has made its device
+            }
+
+            Gfx = GraphicsHost.CreateDevice(Window.Handle, width, height, Renderer.Resources.GetUOShader().ToArray());
             _uoSpriteBatch = new UltimaBatcher2D(Gfx);
             GraphicsHost.Reset += () =>
             {
@@ -394,9 +445,9 @@ namespace ClassicUO
             _filter = HandleSdlEvent;
             SDL_SetEventFilter(_filter, IntPtr.Zero);
 
-            Microsoft.Xna.Framework.Input.TextInputEXT.StartTextInput();
+            _host.StartTextInput();
 
-            _displayScale = DpiScale;
+            (_displayScale, _displayDensity) = (DpiScale, Window.PixelDensity);
         }
 
         void IHostedGame.Load()
@@ -714,9 +765,22 @@ namespace ClassicUO
             if (explicitSize)
             {
                 Window.RequestSize(width, height);
+
+                if (_host.OwnsWindow)
+                {
+                    // the window may refuse the size or take another one, and then no event says so: Update compares
+                    _windowSizeDirty = true;
+                }
             }
 
-            GraphicsHost.Resize(width, height);
+            // Our window reports every size, also one that was asked for above: one reset for each. FNA's manager compares for
+            // itself. Both sizes, so that a reset that failed is tried again.
+            if (!_host.OwnsWindow || width != GraphicsHost.RequestedWidth || height != GraphicsHost.RequestedHeight
+                || width != GraphicsHost.BackBufferWidth || height != GraphicsHost.BackBufferHeight)
+            {
+                GraphicsHost.Resize(width, height);
+            }
+
             RefreshGeometry();
 
             return true;
@@ -890,6 +954,7 @@ namespace ClassicUO
             FrameStats.Inc(FrameCounter.LoopTicks);
             _updateStartTs = Stopwatch.GetTimestamp();
             _tickMode = DecideLoopMode();
+            _sleepInWait = -1; // of a turn that ended without a wait
 
             if (LoopStats.On)
             {
@@ -1258,7 +1323,20 @@ namespace ClassicUO
         /// <summary>Test seam, null in production: called before the legacy loop's sleep.</summary>
         internal Action BeforeLegacySleep;
 
+        // from Update: FNA's host sleeps right here, ours in Wait
         private void LegacySleep(int ms)
+        {
+            if (_host.OwnsWindow)
+            {
+                _sleepInWait = ms;
+            }
+            else
+            {
+                Sleep(ms);
+            }
+        }
+
+        private void Sleep(int ms)
         {
             BeforeLegacySleep?.Invoke();
             FrameStats.Inc(FrameCounter.LoopWaits);
@@ -1514,7 +1592,7 @@ namespace ClassicUO
 
         public float DpiScale
         {
-            get => SDL_GetWindowDisplayScale(Window.Handle) * ScreenScale;
+            get => Window.DisplayScale * ScreenScale;
         }
 
         public int ScaleWithDpi(int value, float previousDpi = 1)
@@ -1866,8 +1944,8 @@ namespace ClassicUO
                 }
                 case SDL_EventType.SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED:
                 case SDL_EventType.SDL_EVENT_WINDOW_DISPLAY_CHANGED:
-                    Window.GetBackBufferSize(out int scaledFromWidth, out int scaledFromHeight);
-                    ApplyDisplayScaleChange(scaledFromWidth, scaledFromHeight);
+                    Rectangle scaledFrom = Window.ClientBounds;
+                    ApplyDisplayScaleChange(scaledFrom.Width, scaledFrom.Height);
 
                     break;
             }
@@ -1876,31 +1954,47 @@ namespace ClassicUO
         }
 
         // the effective DPI scale may have changed (the window display or its scale changed); the display change guard runs it at
-        // the settle instead of from the event, on the client size read at the event (from the event only in pass-through)
+        // the settle instead of from the event, on the client size read at the event (from the event only in pass-through).
+        // The size is in window units (points), which do not change with the pixel density.
         private void ApplyDisplayScaleChange(int clientWidth, int clientHeight)
         {
             // when starting scaled, SDL will raise the scale changed event before the window has properly loaded and the previous scale set
             if (_displayScale != 0 && _displayScale != DpiScale)
             {
+                // The scale is the pixel density (1 with FNA's window) times the scale of the content. Only the second changes
+                // the size in points; the pixels of the back buffer follow from both.
+                float density = Window.PixelDensity, scale = DpiScale;
+                float content = scale / density, previousContent = _displayScale / _displayDensity;
+
+                if (density != _displayDensity && Math.Abs(content - previousContent) < 0.001f)
+                {
+                    WindowOnClientSizeChanged(); // the window keeps its size
+                    (_displayScale, _displayDensity) = (scale, density);
+                    RefreshGeometry();
+
+                    return;
+                }
+
                 // The effective DPI scale has changed. SDL handles the window content automatically
                 // but we need to make sure to resize the window properly
                 // This is especially important when the window size is restricted, for example
                 // in the LoginScene
                 WindowOnClientSizeChanged(
-                    Client.Game.ScaleWithDpi(clientWidth, previousDpi: _displayScale),
-                    Client.Game.ScaleWithDpi(clientHeight, previousDpi: _displayScale),
+                    (int)Math.Round(clientWidth / previousContent * content * density),
+                    (int)Math.Round(clientHeight / previousContent * content * density),
                     explicitSize: true
                 );
 
-                SDL_GetWindowMinimumSize(Client.Game.Window.Handle, out int previousMinWidth, out int previousMinHeight);
+                content = DpiScale / density; // the new size can have moved it to another display
+                SDL_GetWindowMinimumSize(Window.Handle, out int previousMinWidth, out int previousMinHeight);
 
                 SDL_SetWindowMinimumSize(
-                    Client.Game.Window.Handle,
-                    Client.Game.ScaleWithDpi(previousMinWidth, previousDpi: _displayScale),
-                    Client.Game.ScaleWithDpi(previousMinHeight, previousDpi: _displayScale)
+                    Window.Handle,
+                    (int)Math.Round(previousMinWidth / previousContent * content),
+                    (int)Math.Round(previousMinHeight / previousContent * content)
                 );
 
-                _displayScale = DpiScale;
+                (_displayScale, _displayDensity) = (DpiScale, density);
                 RefreshGeometry();
             }
         }

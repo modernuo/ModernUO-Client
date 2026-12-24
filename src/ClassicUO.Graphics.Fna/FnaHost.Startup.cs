@@ -42,6 +42,17 @@ namespace ClassicUO.Graphics.Fna
 
         internal static bool PlatformStarted { get; private set; }
 
+        /// <summary>What FNA's game tells the user when the PC lacks what it needs; null for any other error.</summary>
+        public static string MissingHardware(Exception error) => error switch
+        {
+            NoSuitableGraphicsDeviceException => NoGraphicsDevice(error.Message),
+            Microsoft.Xna.Framework.Audio.NoAudioHardwareException =>
+                "Could not find a suitable audio device.  Verify that a sound card is\ninstalled, and check the driver properties to make sure it is not disabled.",
+            _ => null
+        };
+
+        public static string NoGraphicsDevice(string reason) => $"Could not find a suitable graphics device. More information:\n\n{reason}";
+
         /// <summary>A setting for FNA, FNA3D or SDL. A variable the user set outside still wins for native code outside
         /// Windows.</summary>
         public static void SetNativeSetting(string name, string value) => SetNativeSetting(name, value, FnaDllMap.Os);

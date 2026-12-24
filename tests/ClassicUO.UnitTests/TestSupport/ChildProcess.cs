@@ -38,7 +38,7 @@ namespace ClassicUO.UnitTests.TestSupport
 
         /// <summary>Fails the test, with what the child wrote, when the method throws or does not end in time.</summary>
         /// <returns>What the child wrote.</returns>
-        public static string Run(Type type, string method, IReadOnlyDictionary<string, string> environment, TimeSpan limit)
+        public static string Run(Type type, string method, IReadOnlyDictionary<string, string> environment, TimeSpan limit, int exitCode = 0)
         {
             string folder = Directory.CreateTempSubdirectory("cuo-child-").FullName;
 
@@ -77,7 +77,7 @@ namespace ClassicUO.UnitTests.TestSupport
 
                 string text = output.GetAwaiter().GetResult() + errors.GetAwaiter().GetResult();
                 Assert.True(ended, $"{method} did not end within {limit.TotalSeconds} s: {text}");
-                Assert.True(process.ExitCode == 0, $"{method} ended with {process.ExitCode}: {text}");
+                Assert.True(process.ExitCode == (OperatingSystem.IsWindows() ? exitCode : exitCode & 0xFF), $"{method} ended with {process.ExitCode}: {text}");
 
                 return text;
             }

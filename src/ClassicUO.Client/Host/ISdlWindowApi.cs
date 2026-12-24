@@ -22,6 +22,8 @@ namespace ClassicUO.Host
 
         /// <summary>In points, or SDL's values for a centred window.</summary>
         void SetPosition(IntPtr window, int x, int y);
+        float GetPixelDensity(IntPtr window);
+        float GetDisplayScale(IntPtr window);
         void SetTitle(IntPtr window, string title);
         void SetResizable(IntPtr window, bool resizable);
 
@@ -32,7 +34,14 @@ namespace ClassicUO.Host
         /// <summary>Also over what the user set.</summary>
         void OverrideHint(string name, string value);
         void DisableScreenSaver();
+        void EnableScreenSaver();
         void HideCursor();
+        void ShowCursor();
+        void StartTextInput(IntPtr window);
+
+        /// <summary>A message box, until the user closes it.</summary>
+        /// <param name="window">Its parent, or zero.</param>
+        void ShowError(string title, string text, IntPtr window);
         string GetError();
     }
 
@@ -50,6 +59,8 @@ namespace ClassicUO.Host
         public void GetSizeInPixels(IntPtr window, out int width, out int height) => SDL_GetWindowSizeInPixels(window, out width, out height);
         public void SetSizeInPoints(IntPtr window, int width, int height) => SDL_SetWindowSize(window, width, height);
         public void SetPosition(IntPtr window, int x, int y) => SDL_SetWindowPosition(window, x, y);
+        public float GetPixelDensity(IntPtr window) => SDL_GetWindowPixelDensity(window);
+        public float GetDisplayScale(IntPtr window) => SDL_GetWindowDisplayScale(window);
         public void SetTitle(IntPtr window, string title) => SDL_SetWindowTitle(window, title);
         public void SetResizable(IntPtr window, bool resizable) => SDL_SetWindowResizable(window, resizable);
         public uint GetDisplay(IntPtr window) => SDL_GetDisplayForWindow(window);
@@ -64,7 +75,14 @@ namespace ClassicUO.Host
 
         public void OverrideHint(string name, string value) => SDL_SetHintWithPriority(name, value, SDL_HintPriority.SDL_HINT_OVERRIDE);
         public void DisableScreenSaver() => SDL_DisableScreenSaver();
+        public void EnableScreenSaver() => SDL_EnableScreenSaver();
         public void HideCursor() => SDL_HideCursor();
+        public void ShowCursor() => SDL_ShowCursor();
+        public void StartTextInput(IntPtr window) => SDL_StartTextInput(window);
+
+        public void ShowError(string title, string text, IntPtr window) =>
+            SDL_ShowSimpleMessageBox(SDL_MessageBoxFlags.SDL_MESSAGEBOX_ERROR, title, text, window);
+
         public string GetError() => SDL_GetError();
     }
 }

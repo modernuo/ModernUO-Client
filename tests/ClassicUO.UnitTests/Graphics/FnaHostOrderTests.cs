@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Net;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -27,7 +28,8 @@ using static ClassicUO.UnitTests.Graphics.GpuDevice;
 namespace ClassicUO.UnitTests.Graphics
 {
     /// <summary>
-    /// The order in which FNA's game calls the client, and where the client waits. The real controller on a real device and a
+    /// The order in which a host calls the client, and where the client waits: FNA's game, and our own window and loop, which
+    /// have to do the same but for the differences each test names. The real controller on a real device and a
     /// window that only the test of Run shows; only the content (it needs a pack) and the picture are left out, and the waiter
     /// writes its waits down and returns. The lists were recorded from the controller when it still was FNA's game itself.
     /// </summary>
@@ -98,6 +100,10 @@ namespace ClassicUO.UnitTests.Graphics
                 {
                     Log.Add("present");
                 }
+                else if (method.Name == nameof(IDisposable.Dispose) && Real is FnaWindowDevice)
+                {
+                    Log.Add("device gone"); // FNA's goes with its manager
+                }
 
                 return method.Invoke(Real, args);
             }
@@ -110,7 +116,7 @@ namespace ClassicUO.UnitTests.Graphics
             public readonly GameController Controller;
             public string Fail;
             public bool Exits;
-            public Action Loading, Updated, Presenting, Presented;
+            public Action Loading, Updated, Presenting, Presented, Waiting;
 
             public Client(GameController controller) => Controller = controller;
 
@@ -169,8 +175,14 @@ namespace ClassicUO.UnitTests.Graphics
                 Presented?.Invoke();
             }
 
-            public void Wait() => Game.Wait();
+            public void Wait()
+            {
+                Waiting?.Invoke();
+                Game.Wait();
+            }
+
             public void ActiveChanged(bool active) => Game.ActiveChanged(active);
+            public void DisplayChanged() => Game.DisplayChanged();
 
             public void Exiting()
             {
@@ -219,13 +231,17 @@ namespace ClassicUO.UnitTests.Graphics
             private readonly IntPtr _window;
             public readonly Client Client;
             public readonly GameController Controller;
-            private Microsoft.Xna.Framework.Game Host => (Microsoft.Xna.Framework.Game)typeof(GameController).GetField("_host", Fields)!.GetValue(Controller);
+            private readonly bool _own;
+            private IGameHost AnyHost => (IGameHost)typeof(GameController).GetField("_host", Fields)!.GetValue(Controller);
+            private Microsoft.Xna.Framework.Game Host => (Microsoft.Xna.Framework.Game)AnyHost;
+            private SdlGameHost OwnHost => (SdlGameHost)AnyHost;
             private bool _disposed;
 
             private static FieldInfo Lost(string field) => typeof(GpuDeviceLost).GetField(field, BindingFlags.Static | BindingFlags.NonPublic)!;
 
-            public Rig(bool eventLoop = true)
+            public Rig(bool own, bool eventLoop = true)
             {
+                _own = own;
                 SDL.SDL_GetEventFilter(out _filter, out _);
 
                 try
@@ -239,9 +255,9 @@ namespace ClassicUO.UnitTests.Graphics
                     Settings.GlobalSettings = new Settings { PresentAtDisplayRate = false, VSync = false };
                     Settings.CustomSettingsFilepath = Path.Combine(Path.GetTempPath(), $"cuo-host-order-{Environment.ProcessId}.json");
                     File.Delete(Settings.CustomSettingsFilepath);
-                    Controller = new GameController();
+                    Controller = new GameController(own ? GameController.OwnHost : GameController.FnasHost);
                     Client = new Client(Controller) { Loading = () => Due(false) };
-                    typeof(FnaGameHost).GetField("_game", Fields)!.SetValue(Host, Client);
+                    AnyHost.GetType().GetField("_game", Fields)!.SetValue(AnyHost, Client);
                     var net = new NetClient();
                     net.Load(ClientVersion.CV_7000, 0);
                     net.AttachSocket(new Wire { Log = Client.Log });
@@ -249,7 +265,16 @@ namespace ClassicUO.UnitTests.Graphics
                     Controller.BeforeLegacySleep = () => Client.Log.Add("sleep");
                     ClassicUO.Client.UseForTests(Controller);
                     _window = Controller.Window.Handle;
-                    Host.Components.Add(new Framework { Log = Client.Log });
+
+                    if (own)
+                    {
+                        typeof(SdlGameHost).GetField("_serveSound", Fields)!.SetValue(OwnHost, (Action)(() => Client.Log.Add("sound buffers")));
+                    }
+                    else
+                    {
+                        Host.Components.Add(new Framework { Log = Client.Log });
+                    }
+
                     Set(Controller, "_waiterTried", true);
 
                     if (eventLoop)
@@ -271,8 +296,13 @@ namespace ClassicUO.UnitTests.Graphics
             {
                 SDL.SDL_FlushEvents(0, uint.MaxValue);
                 string[] start = Tick(draws: false);
-                FieldInfo manager = typeof(Microsoft.Xna.Framework.Game).GetField("graphicsDeviceManager", Fields)!;
-                manager.SetValue(Host, new Manager { Log = Client.Log, Real = (IGraphicsDeviceManager)manager.GetValue(Host) });
+
+                if (!_own)
+                {
+                    FieldInfo manager = typeof(Microsoft.Xna.Framework.Game).GetField("graphicsDeviceManager", Fields)!;
+                    manager.SetValue(Host, new Manager { Log = Client.Log, Real = (IGraphicsDeviceManager)manager.GetValue(Host) });
+                }
+
                 FieldInfo device = typeof(FnaHost).GetField("_device", Fields)!;
                 IFnaHostDevice proxy = DispatchProxy.Create<IFnaHostDevice, Device>();
                 (((Device)proxy).Log, ((Device)proxy).Real) = (Client.Log, (IFnaHostDevice)device.GetValue(Controller.GraphicsHost));
@@ -291,7 +321,11 @@ namespace ClassicUO.UnitTests.Graphics
             public string[] Tick(bool draws)
             {
                 Due(draws);
-                Host.RunOneFrame();
+
+                if (AnyHost.RunFrame())
+                {
+                    Client.Wait(); // as our Run does; FNA's host waits itself and says no
+                }
 
                 return Take();
             }
@@ -344,7 +378,7 @@ namespace ClassicUO.UnitTests.Graphics
                 SDL.SDL_FlushEvents(0, uint.MaxValue);
             }
 
-            /// <summary>For FNA's next event pump: a part of the window has to be drawn again.</summary>
+            /// <summary>For the next event pump: a part of the window has to be drawn again.</summary>
             public void Expose()
             {
                 var exposed = new SDL.SDL_Event { type = (uint)SDL.SDL_EventType.SDL_EVENT_WINDOW_EXPOSED };
@@ -373,20 +407,57 @@ namespace ClassicUO.UnitTests.Graphics
                 return Take();
             }
 
-            /// <summary>FNA's loop until it ends, from inside Run.</summary>
+            /// <summary>The loop until it ends, from inside Run.</summary>
             public string[] Loop(bool draws)
             {
                 Due(draws);
-                typeof(Microsoft.Xna.Framework.Game).GetMethod("RunLoop", Fields)!.Invoke(Host, null);
+
+                if (_own)
+                {
+                    OwnHost.Loop();
+                }
+                else
+                {
+                    typeof(Microsoft.Xna.Framework.Game).GetMethod("RunLoop", Fields)!.Invoke(Host, null);
+                }
 
                 return Take();
             }
 
-            /// <summary>What FNA does for the window's focus events.</summary>
-            public void Focus(bool active) => typeof(Microsoft.Xna.Framework.Game).GetProperty("IsActive")!.SetValue(Host, active);
+            /// <summary>What the host does for the window's focus events.</summary>
+            public void Focus(bool active)
+            {
+                if (_own)
+                {
+                    ((IPumpTarget)OwnHost).ActiveChanged(active);
+                }
+                else
+                {
+                    typeof(Microsoft.Xna.Framework.Game).GetProperty("IsActive")!.SetValue(Host, active);
+                }
+            }
 
             /// <summary>What FNA does for a resize event while the window has the focus.</summary>
-            public void Resized() => typeof(GameWindow).GetMethod("OnClientSizeChanged", Fields)!.Invoke(Host.Window, null);
+            public void Resized()
+            {
+                if (_own)
+                {
+                    ((IPumpTarget)OwnHost).WindowResized();
+                }
+                else
+                {
+                    typeof(GameWindow).GetMethod("OnClientSizeChanged", Fields)!.Invoke(Host.Window, null);
+                }
+            }
+
+            /// <summary>The loop's real waiter in place of the one that only writes down.</summary>
+            public LoopWaiter UseTheRealWaiter()
+            {
+                LoopWaiter waiter = LoopWaiterFactory.Create(LoopWaiterKind.Win32, _window);
+                Set(Controller, "_waiter", waiter);
+
+                return waiter;
+            }
 
             public string[] Take()
             {
@@ -433,10 +504,20 @@ namespace ClassicUO.UnitTests.Graphics
 
         private static readonly string[] Unloaded = { "Unload, window True, device True", "settings saved True" };
 
+        // our device ends inside Unload, as the last step; FNA's after it, with its manager
+        private static string[] Ended(bool own) => own
+            ? new[] { Unloaded[0], "device gone", Unloaded[1], "window False" }
+            : new[] { Unloaded[0], Unloaded[1], "device gone", "window False" };
+
+        // ours does not wait after the last turn
+        private static string[] UnlessOwn(bool own, params string[] calls) => own ? Array.FindAll(calls, c => c != "wait") : calls;
+
 #if CUO_DEVTOOLS
-        [DeviceFact]
+        [DeviceTheory]
+        [InlineData(false)]
+        [InlineData(true)]
         [Trait("Category", "GpuDevice")]
-        public void The_Order_Of_A_Session() => OnWindowThread(() =>
+        public void The_Order_Of_A_Session(bool own) => OnWindowThread(() =>
         {
             // the game scene's static text needs fonts, which the content left out here would give it
             using (new GameSeam(profile: false))
@@ -444,7 +525,7 @@ namespace ClassicUO.UnitTests.Graphics
                 RuntimeHelpers.RunClassConstructor(typeof(GameScene).TypeHandle);
             }
 
-            using var rig = new Rig();
+            using var rig = new Rig(own);
 
             Assert.Equal(new[] { "Initialize", "Load", "Update", "sound buffers", "wait" }, rig.Start());
             Assert.Equal(new[] { "Update", "sound buffers", "BeginFrame True", "Draw", "EndFrame", "present", "wait" }, rig.Tick(draws: true));
@@ -470,62 +551,90 @@ namespace ClassicUO.UnitTests.Graphics
 
             rig.ExitInTheNextUpdate();
             Assert.Equal(new[] { "Update", "sound buffers", "Exiting", "waiter gone" }, rig.Loop(draws: true));
-            Assert.Equal(new[] { Unloaded[0], Unloaded[1], "device gone", "window False" }, rig.End());
+            Assert.Equal(Ended(own), rig.End());
         });
 
         // the window was closed: the tick that sees it is finished, with its picture
-        [DeviceFact]
+        [DeviceTheory]
+        [InlineData(false)]
+        [InlineData(true)]
         [Trait("Category", "GpuDevice")]
-        public void A_Quit_Event_Finishes_The_Tick() => OnWindowThread(() =>
+        public void A_Quit_Event_Finishes_The_Tick(bool own) => OnWindowThread(() =>
         {
-            using var rig = new Rig();
+            using var rig = new Rig(own);
             rig.Start();
             var quit = new SDL.SDL_Event { type = (uint)SDL.SDL_EventType.SDL_EVENT_QUIT };
             Assert.True(SDL.SDL_PushEvent(ref quit));
 
-            Assert.Equal(new[] { "Update", "sound buffers", "BeginFrame True", "Draw", "EndFrame", "present", "wait", "Exiting", "waiter gone" },
+            Assert.Equal(UnlessOwn(own, "Update", "sound buffers", "BeginFrame True", "Draw", "EndFrame", "present", "wait", "Exiting", "waiter gone"),
                 rig.Loop(draws: true));
         });
 
-        // FNA draws from inside its event pump, before that tick's Update
-        [DeviceFact]
+        // FNA draws from inside its event pump, before that tick's Update; our pump leaves it to the Update
+        [DeviceTheory]
+        [InlineData(false)]
+        [InlineData(true)]
         [Trait("Category", "GpuDevice")]
-        public void A_Redraw_From_The_Event_Pump_Comes_Before_The_Update() => OnWindowThread(() =>
+        public void A_Redraw_From_The_Event_Pump_Comes_Before_The_Update(bool own) => OnWindowThread(() =>
         {
-            using var rig = new Rig();
+            using var rig = new Rig(own);
             rig.Start();
             rig.Tick(draws: true);
 
             rig.Expose();
-            Assert.Equal(new[] { "BeginFrame True", "Draw", "EndFrame", "present", "wait", "Update", "sound buffers", "wait" },
-                rig.Tick(draws: false));
+            string[] redraw = own ? Array.Empty<string>() : new[] { "BeginFrame True", "Draw", "EndFrame", "present", "wait" };
+            string[] refused = own ? Array.Empty<string>() : new[] { "BeginFrame False" };
+            Assert.Equal(redraw.Concat(new[] { "Update", "sound buffers", "wait" }), rig.Tick(draws: false));
 
             // after a tick without a picture the client refuses it
             rig.Expose();
-            Assert.Equal(new[] { "BeginFrame False", "Update", "sound buffers", "wait" }, rig.Tick(draws: false));
+            Assert.Equal(refused.Concat(new[] { "Update", "sound buffers", "wait" }), rig.Tick(draws: false));
 
             // and while the displays change
             rig.Tick(draws: true);
             rig.ChangeADisplay();
             rig.Expose();
-            Assert.Equal(new[] { "BeginFrame False", "Update", "sound buffers", "wait" }, rig.Tick(draws: true));
+            Assert.Equal(refused.Concat(new[] { "Update", "sound buffers", "wait" }), rig.Tick(draws: true));
         });
 #endif
 
         // elsewhere the window manager may not keep a window off the screen, and Wayland refuses to place one
-        private sealed class WindowsDeviceFactAttribute : FactAttribute
+        private sealed class WindowsDeviceTheoryAttribute : TheoryAttribute
         {
-            public WindowsDeviceFactAttribute() => Skip = PlatformSkip.Unless(OperatingSystem.IsWindows(), "Windows") ?? new DeviceFactAttribute().Skip;
+            public WindowsDeviceTheoryAttribute() => Skip = PlatformSkip.Unless(OperatingSystem.IsWindows(), "Windows") ?? DeviceFactAttribute.SkipReason;
         }
 
-        [WindowsDeviceFact]
+        [WindowsDeviceTheory]
+        [InlineData(false)]
+        [InlineData(true)]
         [Trait("Category", "GpuDevice")]
-        public void Run_Starts_The_Game_With_The_Focus_Before_The_First_Update() => OnWindowThread(() =>
+        public void Run_Starts_The_Game_With_The_Focus_Before_The_First_Update(bool own) => OnWindowThread(() =>
         {
-            using var rig = new Rig();
+            using var rig = new Rig(own);
             rig.Controller.Activated += (_, _) => rig.Client.Log.Add($"active {rig.Controller.IsActive}");
 
-            Assert.Equal(new[] { "Initialize", "Load", "active True", "Update", "sound buffers", "wait", "Exiting", "waiter gone" }, rig.Run());
+            Assert.Equal(UnlessOwn(own, "Initialize", "Load", "active True", "Update", "sound buffers", "wait", "Exiting", "waiter gone"), rig.Run());
+        });
+
+        // the wait is right behind the present, so a packet that comes just before it must not have to wait
+        [WindowsDeviceTheory]
+        [InlineData(true)]
+        [Trait("Category", "GpuDevice")]
+        public void A_Wake_Just_Before_The_Wait_Ends_It_At_Once(bool own) => OnWindowThread(() =>
+        {
+            using var rig = new Rig(own);
+            rig.Start();
+            LoopWaiter waiter = rig.UseTheRealWaiter();
+            Assert.True(waiter.Ready);
+            Settings.GlobalSettings.EventLoopIdleWait = false;
+            Settings.GlobalSettings.EventLoopMaxWaitMs = 20_000;
+            rig.Tick(draws: false); // what the start left behind
+            rig.Client.Waiting = waiter.Wake;
+            long start = Environment.TickCount64;
+
+            rig.Tick(draws: false);
+
+            Assert.InRange(Environment.TickCount64 - start, 0, 5_000);
         });
 
         [Fact]
@@ -541,36 +650,47 @@ namespace ClassicUO.UnitTests.Graphics
             Assert.False(controller.IsMouseVisible);
         }
 
-        [DeviceFact]
+        [DeviceTheory]
+        [InlineData(false)]
+        [InlineData(true)]
         [Trait("Category", "GpuDevice")]
-        public void Exit_In_A_Tick_Without_A_Picture_Still_Waits() => OnWindowThread(() =>
+        public void Exit_In_A_Tick_Without_A_Picture(bool own) => OnWindowThread(() =>
         {
-            using var rig = new Rig();
+            using var rig = new Rig(own);
             rig.Start();
             rig.ExitInTheNextUpdate();
 
-            Assert.Equal(new[] { "Update", "sound buffers", "wait", "Exiting", "waiter gone" }, rig.Loop(draws: false));
+            Assert.Equal(UnlessOwn(own, "Update", "sound buffers", "wait", "Exiting", "waiter gone"), rig.Loop(draws: false));
         });
 
-        [DeviceFact]
+        [DeviceTheory]
+        [InlineData(false)]
+        [InlineData(true)]
         [Trait("Category", "GpuDevice")]
-        public void The_Legacy_Loop_Never_Reaches_The_Waiter() => OnWindowThread(() =>
+        public void The_Legacy_Loop_Never_Reaches_The_Waiter(bool own) => OnWindowThread(() =>
         {
-            using var rig = new Rig(eventLoop: false);
+            using var rig = new Rig(own, eventLoop: false);
 
-            // the sleep is in Update, before the sound
-            Assert.Equal(new[] { "Initialize", "Load", "Update", "sleep", "sound buffers" }, rig.Start());
-            Assert.Equal(new[] { "Update", "sleep", "sound buffers" }, rig.Tick(draws: false));
+            // the sleep is in Update, before the sound; with our host where the event loop waits
+            string[] turn = own ? new[] { "Update", "sound buffers", "sleep" } : new[] { "Update", "sleep", "sound buffers" };
+            Assert.Equal(new[] { "Initialize", "Load" }.Concat(turn), rig.Start());
+            Assert.Equal(turn, rig.Tick(draws: false));
 #if CUO_DEVTOOLS
             Assert.Equal(new[] { "Update", "sound buffers", "BeginFrame True", "Draw", "EndFrame", "present" }, rig.Tick(draws: true));
 #endif
+            // the sleep that the last turn left out is not made up for
+            rig.ExitInTheNextUpdate();
+            Assert.Equal(own ? new[] { "Update", "sound buffers", "Exiting" } : new[] { "Update", "sleep", "sound buffers", "Exiting" },
+                rig.Loop(draws: false));
         });
 
-        [DeviceFact]
+        [DeviceTheory]
+        [InlineData(false)]
+        [InlineData(true)]
         [Trait("Category", "GpuDevice")]
-        public void The_Focus_Reaches_The_Client_When_It_Is_In_Force() => OnWindowThread(() =>
+        public void The_Focus_Reaches_The_Client_When_It_Is_In_Force(bool own) => OnWindowThread(() =>
         {
-            using var rig = new Rig();
+            using var rig = new Rig(own);
             rig.Controller.Activated += (sender, _) => rig.Client.Log.Add($"active {rig.Controller.IsActive} {sender == rig.Controller}");
             rig.Controller.Deactivated += (sender, _) => rig.Client.Log.Add($"inactive {rig.Controller.IsActive} {sender == rig.Controller}");
 
@@ -582,11 +702,13 @@ namespace ClassicUO.UnitTests.Graphics
         });
 
         // FNA's manager listens first, so the device has the size already when the client looks at the window
-        [DeviceFact]
+        [DeviceTheory]
+        [InlineData(false)]
+        [InlineData(true)]
         [Trait("Category", "GpuDevice")]
-        public void A_Resize_Fna_Passes_On_Reaches_The_Back_Buffer() => OnWindowThread(() =>
+        public void A_Resize_Fna_Passes_On_Reaches_The_Back_Buffer(bool own) => OnWindowThread(() =>
         {
-            using var rig = new Rig();
+            using var rig = new Rig(own);
             rig.Start();
             IntPtr window = rig.Controller.Window.Handle;
             Assert.True(SDL.SDL_SetWindowSize(window, 700, 500));
@@ -599,11 +721,13 @@ namespace ClassicUO.UnitTests.Graphics
             Assert.Equal((700, 500), (rig.Controller.GraphicsHost.RequestedWidth, rig.Controller.GraphicsHost.RequestedHeight));
         });
 
-        [DeviceFact]
+        [DeviceTheory]
+        [InlineData(false)]
+        [InlineData(true)]
         [Trait("Category", "GpuDevice")]
-        public void The_Constructor_Prepares_The_Window() => OnWindowThread(() =>
+        public void The_Constructor_Prepares_The_Window(bool own) => OnWindowThread(() =>
         {
-            using var rig = new Rig();
+            using var rig = new Rig(own);
             Assert.Equal($"ClassicUO - {CUOEnviroment.Version}", SDL.SDL_GetWindowTitle(rig.Controller.Window.Handle));
             Assert.True(rig.Controller.Window.AllowUserResizing);
             Assert.Equal(new Settings().RunMouseInASeparateThread, rig.Controller.IsMouseVisible);
@@ -646,25 +770,37 @@ namespace ClassicUO.UnitTests.Graphics
             public void EndFrame() { }
             public void Wait() => Waits++;
             public void ActiveChanged(bool active) { }
+            public void DisplayChanged() { }
             public void Exiting() { }
             public void Unload() { }
         }
 
-        [DeviceFact]
+        [DeviceTheory]
+        [InlineData(false)]
+        [InlineData(true)]
         [Trait("Category", "GpuDevice")]
-        public void The_Way_Between_Host_And_Game_Allocates_Nothing() => OnWindowThread(() =>
+        public void The_Way_Between_Host_And_Game_Allocates_Nothing(bool own) => OnWindowThread(() =>
         {
             var game = new Idle();
-            using IGameHost host = new FnaGameHost(game, vsync: false, mailbox: false);
+            using IGameHost host = own ? new SdlGameHost(game, vsync: false, mailbox: false, highDpi: false) : new FnaGameHost(game, vsync: false, mailbox: false);
             game.Host = host;
-            host.RunFrame();
-            host.RunFrame();
+
+            void Turn()
+            {
+                if (host.RunFrame())
+                {
+                    game.Wait();
+                }
+            }
+
+            Turn();
+            Turn();
 
             AllocationAssert.Zero(() =>
             {
                 for (int i = 0; i < 20; i++)
                 {
-                    host.RunFrame();
+                    Turn();
                 }
             });
 
@@ -674,22 +810,26 @@ namespace ClassicUO.UnitTests.Graphics
         });
 
         // no pack, for example: the settings are saved and what was made is released
-        [DeviceFact]
+        [DeviceTheory]
+        [InlineData(false)]
+        [InlineData(true)]
         [Trait("Category", "GpuDevice")]
-        public void A_Load_That_Fails_Is_Unloaded() => OnWindowThread(() =>
+        public void A_Load_That_Fails_Is_Unloaded(bool own) => OnWindowThread(() =>
         {
-            using var rig = new Rig();
+            using var rig = new Rig(own);
             rig.Client.Fail = "Load";
 
             Assert.Throws<InvalidOperationException>(() => rig.Tick(draws: false));
             Assert.Equal(new[] { "Initialize", "Load", Unloaded[0], Unloaded[1], "window False" }, rig.End());
         });
 
-        [DeviceFact]
+        [DeviceTheory]
+        [InlineData(false)]
+        [InlineData(true)]
         [Trait("Category", "GpuDevice")]
-        public void A_Start_That_Fails_Before_The_Load_Is_Not_Unloaded() => OnWindowThread(() =>
+        public void A_Start_That_Fails_Before_The_Load_Is_Not_Unloaded(bool own) => OnWindowThread(() =>
         {
-            using var rig = new Rig();
+            using var rig = new Rig(own);
             rig.Client.Fail = "Initialize";
 
             Assert.Throws<InvalidOperationException>(() => rig.Tick(draws: false));

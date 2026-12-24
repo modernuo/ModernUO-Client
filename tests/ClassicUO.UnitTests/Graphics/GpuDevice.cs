@@ -19,7 +19,10 @@ namespace ClassicUO.UnitTests.Graphics
     {
         private static readonly Lazy<string> _reason = new(Reason);
 
-        public DeviceFactAttribute() => Skip = _reason.Value;
+        /// <summary>Null where a device can be made.</summary>
+        internal static string SkipReason => _reason.Value;
+
+        public DeviceFactAttribute() => Skip = SkipReason;
 
         // asked beforehand: outside Windows, an error that FNA throws through FNA3D ends the process
         private static string Reason()
@@ -41,6 +44,11 @@ namespace ClassicUO.UnitTests.Graphics
 
             return FnaHost.ProbeSdlGpu(out string reason) ? null : $"no display or no graphics driver: {reason}";
         }
+    }
+
+    internal sealed class DeviceTheoryAttribute : TheoryAttribute
+    {
+        public DeviceTheoryAttribute() => Skip = DeviceFactAttribute.SkipReason;
     }
 
     /// <summary>The thread of the tests with a real device.</summary>

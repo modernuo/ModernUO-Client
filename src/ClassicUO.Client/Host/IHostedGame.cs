@@ -23,11 +23,15 @@ namespace ClassicUO.Host
         void EndFrame();
 
         /// <summary>The wait for the next event or deadline, at the end of a turn: after <see cref="EndFrame"/>, or after an Update
-        /// that suppressed the picture. Not after a refused <see cref="BeginFrame"/>. Does nothing in the legacy loop.</summary>
+        /// that suppressed the picture. Not after a refused <see cref="BeginFrame"/>, and with our host not after the last turn.
+        /// The one place where our host's thread waits. With FNA's game the legacy loop sleeps in Update instead.</summary>
         void Wait();
 
         /// <summary>The window got or lost the focus; <see cref="IGameHost.IsActive"/> already says so.</summary>
         void ActiveChanged(bool active);
+
+        /// <summary>Our host only: the window is mostly on another display.</summary>
+        void DisplayChanged();
 
         /// <summary>The loop has ended; window and device are still there.</summary>
         void Exiting();

@@ -441,6 +441,11 @@ namespace ClassicUO.Configuration
         // overrides it in developer builds. Windows ignores it.
         [JsonPropertyName("event_loop_macos")] public bool EventLoopMacOS { get; set; }
 
+        // fna-removal phase 2: the window, the event pump and the frame loop are ours (SdlGameHost) instead of those of FNA's
+        // Game (FnaGameHost); FNA still draws. Read once at startup; the log says "window host: own" or "window host: FNA".
+        // CUO_OWN_WINDOW=1|0 overrides it in developer builds.
+        [JsonPropertyName("own_window")] public bool OwnWindow { get; set; }
+
         // perf-4: the static art of a container's contents and of the paperdoll's equipment slots decodes on the art workers
         // before the gump builds its item controls (ContentsArt: a request when an item goes into an open container, a
         // bounded batch wait in ContainerGump/PaperDollGump.UpdateContents) instead of one main-thread decode per sprite.
@@ -643,8 +648,13 @@ namespace ClassicUO.Configuration
             settings.Language = choose(ConfiguredLanguage, available);
         }
 
+        /// <summary>Test seam, null in production: called before every save.</summary>
+        internal static Action Saving;
+
         public void Save()
         {
+            Saving?.Invoke();
+
             // Make a copy of the settings object that we will use in the saving process
             var json = JsonSerializer.Serialize(this, SettingsJsonContext.RealDefault.Settings);
             var settingsToSave = JsonSerializer.Deserialize(json, SettingsJsonContext.RealDefault.Settings);

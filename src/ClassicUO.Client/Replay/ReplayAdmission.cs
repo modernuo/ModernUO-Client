@@ -423,6 +423,7 @@ internal static class ReplayAdmission
             S("world_map_ground_textures",s.WorldMapGroundTextures),
             S("event_loop_linux",s.EventLoopLinux),
             S("event_loop_macos",s.EventLoopMacOS),
+            S("own_window",s.OwnWindow),
             S("art_container_prefetch",s.ArtContainerPrefetch),
             S("gump_decode_budget",s.GumpDecodeBudget),
             S("gump_layout_v2",s.GumpLayoutV2),

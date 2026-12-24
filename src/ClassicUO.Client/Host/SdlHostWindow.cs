@@ -7,6 +7,14 @@ using static SDL3.SDL;
 
 namespace ClassicUO.Host
 {
+    /// <summary>There is no window, so there will be no device either.</summary>
+    internal sealed class WindowRefusedException : InvalidOperationException
+    {
+        public WindowRefusedException(string message) : base(message)
+        {
+        }
+    }
+
     /// <summary>
     /// A window of our own, which behaves as FNA's does. It knows two units: pixels (the back buffer) and points (SDL's
     /// window units, the same on Windows and X11). It is not asked for its events: the event pump calls <see cref="Resized"/>.
@@ -25,7 +33,7 @@ namespace ClassicUO.Host
         /// <summary>Makes the window, hidden. After the start of the platform.</summary>
         /// <param name="driverFlags">From <see cref="Graphics.GfxHost.PrepareWindow"/>.</param>
         /// <param name="highDpi">Asks for a back buffer in the display's own pixels; see <see cref="HighDpi"/>.</param>
-        /// <exception cref="InvalidOperationException">SDL refused, as a rule because of the driver's flags.</exception>
+        /// <exception cref="WindowRefusedException">SDL refused, as a rule because of the driver's flags.</exception>
         public SdlHostWindow(ISdlWindowApi sdl, ulong driverFlags, bool highDpi)
         {
             _sdl = sdl;
@@ -42,7 +50,7 @@ namespace ClassicUO.Host
 
             if (_handle == IntPtr.Zero)
             {
-                throw new InvalidOperationException($"SDL could not make the window: {sdl.GetError()}");
+                throw new WindowRefusedException($"SDL could not make the window: {sdl.GetError()}");
             }
 
             sdl.DisableScreenSaver();
@@ -75,6 +83,9 @@ namespace ClassicUO.Host
                 return new Rectangle(x, y, width, height);
             }
         }
+
+        public override float DisplayScale => _sdl.GetDisplayScale(_handle);
+        public override float PixelDensity => _sdl.GetPixelDensity(_handle);
 
         public override string Title
         {
@@ -158,7 +169,7 @@ namespace ClassicUO.Host
         private bool Has(SDL_WindowFlags flag) => (_sdl.GetFlags(_handle) & flag) != 0;
 
         // FNA's rule: the title of the program, else its name
-        private static string DefaultTitle()
+        internal static string DefaultTitle()
         {
             Assembly program = Assembly.GetEntryAssembly();
             string title = program?.GetCustomAttribute<AssemblyTitleAttribute>()?.Title;

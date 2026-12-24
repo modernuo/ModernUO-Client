@@ -14,6 +14,12 @@ namespace ClassicUO.Host
         /// <summary>The client area on the desktop, in SDL's window units.</summary>
         public abstract Rectangle ClientBounds { get; }
 
+        /// <summary>SDL's display scale: the pixel density times the scale of the content.</summary>
+        public abstract float DisplayScale { get; }
+
+        /// <summary>Pixels of <see cref="GetBackBufferSize"/> per window unit of <see cref="ClientBounds"/>.</summary>
+        public abstract float PixelDensity { get; }
+
         public abstract string Title { get; set; }
 
         public abstract bool AllowUserResizing { get; set; }

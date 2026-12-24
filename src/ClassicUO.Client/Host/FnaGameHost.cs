@@ -30,7 +30,19 @@ namespace ClassicUO.Host
 
         HostWindow IGameHost.Window => _window;
 
-        void IGameHost.RunFrame() => RunOneFrame();
+        bool IGameHost.OwnsWindow => false;
+
+        /// <summary>FNA turns the variable off when its window did not get it.</summary>
+        bool IGameHost.HighDpi => FnaHost.HighDpi;
+
+        bool IGameHost.RunFrame()
+        {
+            RunOneFrame();
+
+            return false; // it has waited
+        }
+
+        void IGameHost.StartTextInput() => Microsoft.Xna.Framework.Input.TextInputEXT.StartTextInput();
 
         void IGameHost.SuppressDraw()
         {
@@ -100,6 +112,10 @@ namespace ClassicUO.Host
 
             public override IntPtr Handle => _window.Handle;
             public override Rectangle ClientBounds => _window.ClientBounds;
+            public override float DisplayScale => SDL3.SDL.SDL_GetWindowDisplayScale(Handle);
+
+            /// <summary>FNA takes points for pixels.</summary>
+            public override float PixelDensity => 1f;
             public override string Title { get => _window.Title; set => _window.Title = value; }
             public override bool AllowUserResizing { get => _window.AllowUserResizing; set => _window.AllowUserResizing = value; }
 

@@ -11,7 +11,7 @@ namespace ClassicUO.UnitTests.Graphics
     /// settings and raises the event as FNA's does. A change that changes nothing resets nothing.</summary>
     internal sealed class FakeFnaHostDevice : IFnaHostDevice
     {
-        public readonly List<string> Calls = new();
+        public List<string> Calls = new();
         public readonly RecordingGfxDevice Recording = new();
         public int Type = FnaHost.SdlGpuDriver;
         public IntPtr GpuDevice = 7;
@@ -19,6 +19,7 @@ namespace ClassicUO.UnitTests.Graphics
         public bool OutlivesHost; // as the device of FNA's game
         public string[] Displays = { "one", "two" };
         public int Display;
+        public ulong WindowFlags = 2;
 
         private int _width = 800, _height = 480;
         private bool _vsync = true, _changed;
@@ -46,7 +47,7 @@ namespace ClassicUO.UnitTests.Graphics
         {
             Calls.Add("prepare");
 
-            return 2;
+            return WindowFlags;
         }
 
         public void Create(IntPtr window, int width, int height)
