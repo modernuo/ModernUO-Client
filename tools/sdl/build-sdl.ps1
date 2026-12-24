@@ -40,6 +40,11 @@ $vcvars = Join-Path $vs 'VC\Auxiliary\Build\vcvars64.bat'
 
 if (Test-Path $BuildDir) { Remove-Item -Recurse -Force $BuildDir }
 
+# SDL's assertion texts hold __FILE__: trim the repo root, so the DLL names no local path (cl reads options from CL)
+$trim = "/d1trimfile:$repo\"
+if ($trim.Contains(' ')) { $trim = "`"$trim\`"" }
+$env:CL = "$trim $env:CL"
+
 $configure = "cmake -S `"$src`" -B `"$BuildDir`" -G `"NMake Makefiles`" -DCMAKE_BUILD_TYPE=Release -DSDL_SHARED=ON -DSDL_STATIC=OFF " +
              "-DSDL_LIBC=OFF -DSDL_TEST_LIBRARY=OFF -DSDL_TESTS=OFF -DSDL_EXAMPLES=OFF `"-DSDL_VENDOR_INFO=$vendor`""
 cmd /c "call `"$vcvars`" >nul && $configure && cmake --build `"$BuildDir`" --parallel"
@@ -54,7 +59,7 @@ if (-not $NoCopy) {
     @(
         "SDL3.dll built from github.com/modernuo/SDL $branch at $commit$dirty",
         "SDL_VENDOR_INFO: $vendor",
-        "Built $(Get-Date -Format 'yyyy-MM-dd HH:mm') with tools\sdl\build-sdl.ps1 (Release, NMake, MSVC x64)",
+        "Built $(Get-Date -Format 'yyyy-MM-dd HH:mm') with tools\sdl\build-sdl.ps1 (Release, NMake, MSVC x64), source paths trimmed (cl /d1trimfile)",
         "SHA256 $(-join ([Security.Cryptography.SHA256]::Create().ComputeHash([IO.File]::ReadAllBytes($dll)) | ForEach-Object { $_.ToString('X2') }))"
     ) | Set-Content -Encoding ASCII (Join-Path $x64 'SDL3.version')
     Write-Host "Copied to $x64\SDL3.dll; $x64\SDL3.version:"
