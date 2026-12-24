@@ -30,7 +30,7 @@ using static SDL3.SDL;
 
 namespace ClassicUO
 {
-    internal unsafe partial class GameController : Microsoft.Xna.Framework.Game
+    internal unsafe partial class GameController : IHostedGame, IDisposable
     {
         private SDL_EventFilter _filter;
 
@@ -50,18 +50,44 @@ namespace ClassicUO
         private string _worldShotPath;
         private float _displayScale;
 
+        // null in a controller from CreateForTests
+        private readonly IGameHost _host;
+
         public GameController()
         {
-            GraphicsHost = new FnaHost(new GraphicsDeviceManager(this), Settings.GlobalSettings.VSync, Settings.GlobalSettings.VsyncMailbox);
+            var host = new FnaGameHost(this, Settings.GlobalSettings.VSync, Settings.GlobalSettings.VsyncMailbox);
+            _host = host;
+            GraphicsHost = host.Graphics;
 
             Window.ClientSizeChanged += WindowOnClientSizeChanged;
             Window.AllowUserResizing = true;
             Window.Title = $"ClassicUO - {CUOEnviroment.Version}";
             IsMouseVisible = Settings.GlobalSettings.RunMouseInASeparateThread;
-
-            IsFixedTimeStep = false;
-            TargetElapsedTime = TimeSpan.FromMilliseconds(1000.0 / 250.0);
         }
+
+        /// <summary>Null in a controller from CreateForTests.</summary>
+        public HostWindow Window => _host?.Window;
+
+        /// <summary>The window has the focus.</summary>
+        public bool IsActive => _host?.IsActive ?? false;
+
+        public event EventHandler<EventArgs> Activated;
+        public event EventHandler<EventArgs> Deactivated;
+
+        public bool IsMouseVisible
+        {
+            get => _host.IsMouseVisible;
+            set => _host.IsMouseVisible = value;
+        }
+
+        public void Run() => _host.Run();
+
+        /// <summary>Ends the loop after this tick, which draws no more.</summary>
+        public void Exit() => _host?.Exit();
+
+        public void Dispose() => _host.Dispose();
+
+        public void ActiveChanged(bool active) => (active ? Activated : Deactivated)?.Invoke(this, EventArgs.Empty);
 
         public Scene Scene { get; private set; }
         public AudioManager Audio { get; private set; }
@@ -81,7 +107,7 @@ namespace ClassicUO
         {
             get
             {
-                GameWindow window = Window;
+                HostWindow window = Window;
 
                 if (window == null)
                 {
@@ -238,7 +264,15 @@ namespace ClassicUO
 #endif
         }
 
-        // The wait between frames: at the end of a tick that does not draw (Update) or after the present (EndDraw).
+        // The wait between frames: at the end of a tick that does not draw or after the present. The legacy loop's sleep is in Update.
+        public void Wait()
+        {
+            if (_tickMode == LoopMode.Event)
+            {
+                EventLoopWait();
+            }
+        }
+
         private void EventLoopWait()
         {
             if (_presentOnChange)
@@ -340,7 +374,7 @@ namespace ClassicUO
             }
         }
 
-        protected override void Initialize()
+        public void Initialize()
         {
             Gfx = GraphicsHost.CreateDevice(Window.Handle, GraphicsHost.BackBufferWidth, GraphicsHost.BackBufferHeight, Renderer.Resources.GetUOShader().ToArray());
             _uoSpriteBatch = new UltimaBatcher2D(Gfx);
@@ -357,14 +391,10 @@ namespace ClassicUO
             Microsoft.Xna.Framework.Input.TextInputEXT.StartTextInput();
 
             _displayScale = DpiScale;
-
-            base.Initialize();
         }
 
-        protected override void LoadContent()
+        public void Load()
         {
-            base.LoadContent();
-
             _gpuDevice = FnaGraphicsHost.SdlGpuDevice;
             Log.Info($"present mode {PresentMode} (vsync {GraphicsHost.VSync}, vsync_mailbox {Settings.GlobalSettings.VsyncMailbox})");
             Log.Info($"SDL3 {SDL_GetRevision()}");
@@ -401,7 +431,7 @@ namespace ClassicUO
             LogDisplayAndAdapter();
         }
 
-        protected override void UnloadContent()
+        public void Unload()
         {
             SDL_GetWindowBordersSize(Window.Handle, out int top, out int left, out _, out _);
 
@@ -421,13 +451,11 @@ namespace ClassicUO
             UO.Unload();
 
             DisposeGraphics();
-
-            base.UnloadContent();
         }
 
         /// <summary>
         /// Ends the drawing, users before what they use: the GPU world (it shares the device), the targets, the batcher, the
-        /// device. The scene is gone before (OnExiting). FNA calls UnloadContent when its device is about to go; it releases
+        /// device. The scene is gone before (Exiting). FNA's host calls Unload when its device is about to go; it releases
         /// what is left, such as the pages of the atlases, then its device, and the window last. After a start that failed
         /// some of these were never made.
         /// </summary>
@@ -677,6 +705,11 @@ namespace ClassicUO
                     break;
             }
 
+            if (explicitSize)
+            {
+                Window.RequestSize(width, height);
+            }
+
             GraphicsHost.Resize(width, height);
             RefreshGeometry();
 
@@ -783,8 +816,7 @@ namespace ClassicUO
 
             // the window's own (maximized) size, so not clamped; held for the settle's sync while the displays change, and
             // not applied on a lost device
-            int width = Client.Game.Window.ClientBounds.Width;
-            int height = Client.Game.Window.ClientBounds.Height;
+            Window.GetBackBufferSize(out int width, out int height);
             ApplyBackBufferSize(ref width, ref height, explicitSize: false);
         }
 
@@ -827,9 +859,8 @@ namespace ClassicUO
             }
         }
 
-        protected override void Update(GameTime gameTime)
+        public void Update(in FrameTime time)
         {
-            var time = new FrameTime(gameTime.TotalGameTime, gameTime.ElapsedGameTime);
 #if CUO_DEVTOOLS
             if (Time.UsesRecordingClock) Replay.ReplayClock.BeforeClientUpdate(time);
             DevTools.TransitionTelemetry.Update();
@@ -1046,7 +1077,7 @@ namespace ClassicUO
                 // and below keep running. The first frame after a restore draws in full (the world target preserves its contents).
                 _totalElapsed = 0;
                 _suppressedDraw = true;
-                SuppressDraw();
+                _host.SuppressDraw();
 #if CUO_DEVTOOLS
                 if (Time.UsesRecordingClock)
                 {
@@ -1057,7 +1088,7 @@ namespace ClassicUO
 #endif
                 (Scene as GameScene)?.OnDrawSkipped(time.Elapsed.TotalMilliseconds);
 
-                if (_tickMode == LoopMode.Legacy && !gameTime.IsRunningSlowly)
+                if (_tickMode == LoopMode.Legacy)
                 {
                     LegacySleep(idleSleepMs);
                 }
@@ -1068,7 +1099,7 @@ namespace ClassicUO
                 if (!displayDue)
                 {
                     _suppressedDraw = true;
-                    SuppressDraw();
+                    _host.SuppressDraw();
 
                     // the event loop waits in EventLoopWait. The legacy loop spins here on purpose (owner, 2026-11-19): a 1 ms
                     // sleep raised its ping RTT p50 from 0.14 to 3.0 ms; the CPU fix is the event loop's
@@ -1089,7 +1120,7 @@ namespace ClassicUO
                 else
                 {
                     _suppressedDraw = true;
-                    SuppressDraw();
+                    _host.SuppressDraw();
                 }
             }
             else if (_totalElapsed > x)
@@ -1099,12 +1130,9 @@ namespace ClassicUO
             else
             {
                 _suppressedDraw = true;
-                SuppressDraw();
+                _host.SuppressDraw();
 
-                if (!gameTime.IsRunningSlowly)
-                {
-                    LegacySleep(idleSleepMs);
-                }
+                LegacySleep(idleSleepMs);
             }
 
 #if CUO_DEVTOOLS
@@ -1140,7 +1168,7 @@ namespace ClassicUO
                 _changePending = true;
             }
 
-            base.Update(gameTime);
+            _host.ServeSound();
 
             // event loop: scene/UI/actions can queue sends after the packet phase. Flush before drawing or waiting.
             if (_tickMode == LoopMode.Event)
@@ -1164,11 +1192,6 @@ namespace ClassicUO
             if (LoopStats.On && LoopTiming.DropsPendingInput(_tickDrawSkipped, _presentOnChange, _suppressedDraw, _changePending))
             {
                 LoopStats.NoteInputUnseen();
-            }
-
-            if (_tickMode == LoopMode.Event && _suppressedDraw)
-            {
-                EventLoopWait();
             }
         }
 
@@ -1261,15 +1284,15 @@ namespace ClassicUO
             return FocusRule.IsMinimized(real, FocusRule.Automation, forced);
         }
 
-        protected override void Draw(GameTime gameTime)
+        public void Draw(in FrameTime time)
         {
             if (GpuDeviceLost.Surviving)
             {
-                GpuDeviceLost.NoteDrawWhileSurviving(); // BeginDraw refuses while surviving; counted for the live check
+                GpuDeviceLost.NoteDrawWhileSurviving(); // BeginFrame refuses while surviving; counted for the live check
             }
 
 #if CUO_DEVTOOLS
-            if (Time.UsesRecordingClock) Replay.ReplayClock.BeforeClientDraw(new FrameTime(gameTime.TotalGameTime, gameTime.ElapsedGameTime));
+            if (Time.UsesRecordingClock) Replay.ReplayClock.BeforeClientDraw(time);
 #endif
 #if CUO_DEVTOOLS
             DevTools.TransitionTelemetry.BeginDraw();
@@ -1421,14 +1444,13 @@ namespace ClassicUO
             Profiler.ExitContext(Profiler.ProfilerContext.RENDER_FRAME);
             Profiler.EnterContext(Profiler.ProfilerContext.OUT_OF_CONTEXT);
 
-            base.Draw(gameTime);
             VisualDue.EndDraw();
             EndAssetFrame();
 
             FrameStats.End(FramePhase.Draw);
         }
 
-        protected override void EndDraw()
+        public void EndFrame()
         {
             // the frame build time (Draw to Present, without the present) for the debug overlay's possible frames/s
             CUOEnviroment.LastFrameBuildMs = (Stopwatch.GetTimestamp() - _drawStartTs) * 1000.0 / Stopwatch.Frequency;
@@ -1438,12 +1460,12 @@ namespace ClassicUO
             if (DevBench.FrameStats)
             {
                 FrameStats.BeforeEndDraw();
-                base.EndDraw();
+                GraphicsHost.Present();
                 FrameStats.AfterEndDraw();
             }
             else
             {
-                base.EndDraw();
+                GraphicsHost.Present();
             }
 
 #if CUO_DEVTOOLS
@@ -1466,11 +1488,6 @@ namespace ClassicUO
             if (_pingAfterPresent)
             {
                 SendHeldPing();
-            }
-
-            if (_tickMode == LoopMode.Event)
-            {
-                EventLoopWait();
             }
         }
 
@@ -1495,18 +1512,16 @@ namespace ClassicUO
             return (int)Math.Round((value / previousDpi) * DpiScale);
         }
 
-        protected override bool BeginDraw()
+        public bool BeginFrame()
         {
             // display change guard: also a redraw on a window-exposed event while the display set changes; never on a lost
             // device (a window-exposed redraw would draw too)
-            return !_suppressedDraw && !GpuDeviceLost.Surviving && !_displaySettle.HoldsPresents && base.BeginDraw();
+            return !_suppressedDraw && !GpuDeviceLost.Surviving && !_displaySettle.HoldsPresents && GraphicsHost.BeginFrame();
         }
 
-        private void WindowOnClientSizeChanged(object sender, EventArgs e)
+        private void WindowOnClientSizeChanged()
         {
-            int width = Window.ClientBounds.Width;
-            int height = Window.ClientBounds.Height;
-
+            Window.GetBackBufferSize(out int width, out int height);
             WindowOnClientSizeChanged(width, height);
         }
 
@@ -1841,7 +1856,8 @@ namespace ClassicUO
                 }
                 case SDL_EventType.SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED:
                 case SDL_EventType.SDL_EVENT_WINDOW_DISPLAY_CHANGED:
-                    ApplyDisplayScaleChange(Window.ClientBounds.Width, Window.ClientBounds.Height);
+                    Window.GetBackBufferSize(out int scaledFromWidth, out int scaledFromHeight);
+                    ApplyDisplayScaleChange(scaledFromWidth, scaledFromHeight);
 
                     break;
             }
@@ -1879,7 +1895,7 @@ namespace ClassicUO
             }
         }
 
-        protected override void OnExiting(object sender, EventArgs args)
+        public void Exiting()
         {
 #if CUO_DEVTOOLS
             if (Diagnostics.On) Diagnostics.Stop();
@@ -1905,11 +1921,9 @@ namespace ClassicUO
             Volatile.Write(ref NetClient.SendQueuedWake, null); // a captured wake after this is a no-op (Wake checks disposal)
             _waiter?.Dispose();
 
-            base.OnExiting(sender, args);
-
             if (DeviceLostRule.SkipsGpuTeardown(GpuDeviceLost.Surviving))
             {
-                // a lost GPU device: the scene logged out above; save the settings and exit before UnloadContent and the
+                // a lost GPU device: the scene logged out above; save the settings and exit before Unload and the
                 // device dispose, which may wait on the lost device
                 GpuDeviceLost.ExitAfterSurvive();
             }
@@ -1938,7 +1952,7 @@ namespace ClassicUO
             }
         }
 
-        // The saves of OnExiting and UnloadContent, without the GPU teardown (see GpuDeviceLost)
+        // The saves of Exiting and Unload, without the GPU teardown (see GpuDeviceLost)
         internal void SaveOnDeviceLost()
         {
             try
@@ -1953,7 +1967,7 @@ namespace ClassicUO
             SaveSettingsOnDeviceLost();
         }
 
-        // UnloadContent's saves (window position, settings), without its texture disposal
+        // Unload's saves (window position, settings), without its texture disposal
         internal void SaveSettingsOnDeviceLost()
         {
             SDL_GetWindowBordersSize(Window.Handle, out int top, out int left, out _, out _);

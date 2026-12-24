@@ -77,9 +77,7 @@ namespace ClassicUO
         {
             if (!_displayScaleDeferred)
             {
-                Rectangle bounds = Window.ClientBounds;
-                _displayScaleFromWidth = bounds.Width;
-                _displayScaleFromHeight = bounds.Height;
+                Window.GetBackBufferSize(out _displayScaleFromWidth, out _displayScaleFromHeight);
                 _displayScaleDeferred = true;
             }
         }

@@ -13,7 +13,7 @@ using Xunit;
 
 namespace ClassicUO.UnitTests.Graphics
 {
-    // Who releases what at the end, and in which order (GameController.DisposeGraphics). Not here: FNA calling UnloadContent,
+    // Who releases what at the end, and in which order (GameController.DisposeGraphics). Not here: FNA calling Unload (FnaHostOrderTests),
     // its release of what is left, and the GPU renderer; those need a device.
     public sealed class GraphicsTeardownTests
     {

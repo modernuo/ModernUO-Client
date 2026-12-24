@@ -6,8 +6,11 @@ using System.IO;
 using System.Reflection;
 using System.Threading;
 using ClassicUO.Configuration;
+using ClassicUO.Graphics.Fna;
+using ClassicUO.Host;
 using ClassicUO.Loop;
 using ClassicUO.Network;
+using ClassicUO.UnitTests.TestSupport;
 using Microsoft.Xna.Framework;
 using SDL3;
 using Xunit;
@@ -66,11 +69,7 @@ namespace ClassicUO.UnitTests.Graphics
             public void CreateDevice() => Real.CreateDevice();
             public bool BeginDraw() => Real.BeginDraw();
 
-            public void EndDraw()
-            {
-                Log.Add("present");
-                Real.EndDraw();
-            }
+            public void EndDraw() => Real.EndDraw();
 
             public void Dispose()
             {
@@ -79,7 +78,24 @@ namespace ClassicUO.UnitTests.Graphics
             }
         }
 
-        private sealed class Client : GameController
+        public class Device : DispatchProxy
+        {
+            internal List<string> Log;
+            internal IFnaHostDevice Real;
+
+            protected override object Invoke(MethodInfo method, object[] args)
+            {
+                if (method.Name == nameof(IFnaHostDevice.Present))
+                {
+                    Log.Add("present");
+                }
+
+                return method.Invoke(Real, args);
+            }
+        }
+
+        // takes the host's calls instead of the controller, and passes them on
+        private sealed class Client : GameController, IHostedGame
         {
             public readonly List<string> Log = new();
             public bool Refuse;
@@ -96,22 +112,22 @@ namespace ClassicUO.UnitTests.Graphics
                 }
             }
 
-            protected override void Initialize()
+            void IHostedGame.Initialize()
             {
                 Note("Initialize");
-                base.Initialize();
+                Initialize();
             }
 
-            protected override void LoadContent()
+            void IHostedGame.Load()
             {
                 Note("Load");
                 Loading(); // Initialize has set the frame rate
             }
 
-            protected override void Update(GameTime gameTime)
+            void IHostedGame.Update(in FrameTime time)
             {
                 Log.Add("Update");
-                base.Update(gameTime);
+                Update(time);
 
                 if (Refuse)
                 {
@@ -119,33 +135,33 @@ namespace ClassicUO.UnitTests.Graphics
                 }
             }
 
-            protected override bool BeginDraw()
+            bool IHostedGame.BeginFrame()
             {
-                bool draws = base.BeginDraw();
+                bool draws = BeginFrame();
                 Log.Add($"BeginFrame {draws}");
 
                 return draws;
             }
 
-            protected override void Draw(GameTime gameTime) => Log.Add("Draw");
+            void IHostedGame.Draw(in FrameTime time) => Log.Add("Draw");
 
-            protected override void EndDraw()
+            void IHostedGame.EndFrame()
             {
                 Log.Add("EndFrame");
-                base.EndDraw();
+                EndFrame();
             }
 
-            protected override void OnExiting(object sender, EventArgs args)
+            void IHostedGame.Exiting()
             {
                 Log.Add("Exiting");
-                base.OnExiting(sender, args);
+                Exiting();
             }
 
-            protected override void UnloadContent()
+            void IHostedGame.Unload()
             {
                 bool window = SDL.SDL_GetWindowID(Window.Handle) != 0, device = GraphicsHost.HasDevice;
                 Log.Add($"Unload, window {window}, device {device}");
-                base.UnloadContent();
+                Unload();
                 Log.Add($"settings saved {File.Exists(Settings.CustomSettingsFilepath)}");
             }
         }
@@ -160,7 +176,7 @@ namespace ClassicUO.UnitTests.Graphics
             private readonly SDL.SDL_EventFilter _filter;
             private readonly IntPtr _window;
             public readonly Client Client;
-            private Microsoft.Xna.Framework.Game Host => Client;
+            private Microsoft.Xna.Framework.Game Host => (Microsoft.Xna.Framework.Game)typeof(GameController).GetField("_host", Fields)!.GetValue(Client);
             private bool _disposed;
 
             private static FieldInfo Lost(string field) => typeof(GpuDeviceLost).GetField(field, BindingFlags.Static | BindingFlags.NonPublic)!;
@@ -197,6 +213,10 @@ namespace ClassicUO.UnitTests.Graphics
                 string[] start = Tick(draws: false);
                 FieldInfo manager = typeof(Microsoft.Xna.Framework.Game).GetField("graphicsDeviceManager", Fields)!;
                 manager.SetValue(Host, new Manager { Log = Client.Log, Real = (IGraphicsDeviceManager)manager.GetValue(Host) });
+                FieldInfo device = typeof(FnaHost).GetField("_device", Fields)!;
+                IFnaHostDevice proxy = DispatchProxy.Create<IFnaHostDevice, Device>();
+                (((Device)proxy).Log, ((Device)proxy).Real) = (Client.Log, (IFnaHostDevice)device.GetValue(Client.GraphicsHost));
+                device.SetValue(Client.GraphicsHost, proxy);
 
                 return start;
             }
@@ -386,6 +406,61 @@ namespace ClassicUO.UnitTests.Graphics
             Assert.Equal("another", rig.Client.Window.Title);
             Assert.False(rig.Client.Window.AllowUserResizing);
             Assert.False((SDL.SDL_GetWindowFlags(rig.Client.Window.Handle) & SDL.SDL_WindowFlags.SDL_WINDOW_RESIZABLE) != 0);
+        });
+
+        private sealed class Idle : IHostedGame
+        {
+            public IGameHost Host;
+            public int Updates, Draws, Waits;
+            public TimeSpan Clock;
+            public bool ClockAddsUp = true;
+
+            public void Initialize() { }
+            public void Load() { }
+
+            public void Update(in FrameTime time)
+            {
+                ClockAddsUp &= Clock + time.Elapsed == time.Total;
+                Clock = time.Total;
+                Host.ServeSound();
+                Host.Window.GetBackBufferSize(out _, out _);
+
+                if (Updates++ % 2 == 0)
+                {
+                    Host.SuppressDraw();
+                }
+            }
+
+            public bool BeginFrame() => true;
+            public void Draw(in FrameTime time) => Draws++;
+            public void EndFrame() { }
+            public void Wait() => Waits++;
+            public void ActiveChanged(bool active) { }
+            public void Exiting() { }
+            public void Unload() { }
+        }
+
+        [DeviceFact]
+        [Trait("Category", "GpuDevice")]
+        public void The_Way_Between_Host_And_Game_Allocates_Nothing() => OnWindowThread(() =>
+        {
+            var game = new Idle();
+            using IGameHost host = new FnaGameHost(game, vsync: false, mailbox: false);
+            game.Host = host;
+            host.RunFrame();
+            host.RunFrame();
+
+            AllocationAssert.Zero(() =>
+            {
+                for (int i = 0; i < 20; i++)
+                {
+                    host.RunFrame();
+                }
+            });
+
+            Assert.Equal(game.Updates / 2, game.Draws);
+            Assert.True(game.ClockAddsUp);
+            Assert.Equal(game.Updates, game.Waits); // one per turn, drawn or suppressed
         });
 
         // no pack, for example: the settings are saved and what was made is released
