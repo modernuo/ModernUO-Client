@@ -285,10 +285,10 @@ namespace ClassicUO
 
             using (Game = new GameController())
             {
-                // after FNA hooked FNA3D's log callbacks (FNAPlatform's static constructor, run by the Game constructor)
+                // after FNA hooked FNA3D's log callbacks (FNAPlatform's static constructor, run by the constructor above with either host)
                 FnaLog.ListenForLostDevice(GpuDeviceLost.RecordFnaLoss);
 
-                CUOEnviroment.IsHighDPI = FnaHost.HighDpi;
+                CUOEnviroment.IsHighDPI = Game.HighDpi;
 
                 if (CUOEnviroment.IsHighDPI)
                 {

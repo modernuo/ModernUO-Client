@@ -19,14 +19,16 @@ namespace ClassicUO.Graphics.Fna
 
         /// <summary>FNA3D's driver for this device: "SDLGPU", "D3D11" or "OpenGL" (FNA3D_SysRendererTypeEXT), or null without a
         /// device.</summary>
-        public string DriverName { get; private set; }
+        public override string DriverName => _driverName;
+
+        private string _driverName;
 
         // the device keeps both for its life
         private void ReadDriver()
         {
             int type = _device.Driver(out IntPtr device);
             SdlGpuDevice = type == SdlGpuDriver ? device : IntPtr.Zero;
-            DriverName = type switch
+            _driverName = type switch
             {
                 OpenGlDriver => "OpenGL",
                 2 => "D3D11",
@@ -39,7 +41,8 @@ namespace ClassicUO.Graphics.Fna
         public string SdlGpuBackend => SdlGpuDevice == IntPtr.Zero ? null : SDL.SDL_GetGPUDeviceDriver(SdlGpuDevice);
 
         /// <summary>The adapter that draws, or null: the SDL_GPU device's, or the one FNA3D named in its log.</summary>
-        public string AdapterName => SdlGpuDevice == IntPtr.Zero ? FnaLog.Adapter : SdlGpuAdapterName;
+        public override string AdapterName =>
+            _driverName == null ? null : SdlGpuDevice == IntPtr.Zero ? FnaLog.Adapter : SdlGpuAdapterName;
 
         /// <summary>SDL_PROP_GPU_DEVICE_NAME_STRING, or null.</summary>
         public string SdlGpuAdapterName

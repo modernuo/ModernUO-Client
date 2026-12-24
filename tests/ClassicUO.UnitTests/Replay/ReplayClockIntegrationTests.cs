@@ -8,7 +8,7 @@ using ClassicUO.Replay;
 using ClassicUO.UnitTests.Network;
 using ClassicUO.UnitTests.Network.Packets;
 using ClassicUO.UnitTests.TestSupport;
-using Microsoft.Xna.Framework;
+using ClassicUO.Host;
 using Uo.Replay;
 using Xunit;
 
@@ -38,10 +38,8 @@ public sealed class ReplayClockIntegrationTests
         using var seam=new GameSeam();
         using var clock=new ReplayClock(ReplayClockTests.Header(),ReplayClockMode.Replay);
         clock.Latch(1234567);
-        var update=typeof(GameController).GetMethod("Update",BindingFlags.NonPublic|BindingFlags.Instance);
-        var exception=Assert.Throws<TargetInvocationException>(()=>update.Invoke(seam.Game,new object[]{new GameTime(TimeSpan.FromSeconds(999),TimeSpan.FromSeconds(100))}));
-        Assert.IsType<InvalidOperationException>(exception.InnerException);
-        Assert.Contains("recorded",exception.InnerException.Message);
+        var exception=Assert.Throws<InvalidOperationException>(()=>((IHostedGame)seam.Game).Update(new FrameTime(TimeSpan.FromSeconds(999),TimeSpan.FromSeconds(100))));
+        Assert.Contains("recorded",exception.Message);
         Assert.Equal(1234u,Time.Ticks);
     }
 
@@ -61,10 +59,9 @@ public sealed class ReplayClockIntegrationTests
     {
         using var seam=new GameSeam();
         using var clock=new ReplayClock(ReplayClockTests.Header(),ReplayClockMode.Capture);
-        var update=typeof(GameController).GetMethod("Update",BindingFlags.NonPublic|BindingFlags.Instance);
         // The CPU seam has no window/graphics for the remainder of Update. Its entry must still latch first.
-        try { update.Invoke(seam.Game,new object[]{new GameTime(TimeSpan.FromMilliseconds(10),TimeSpan.FromMilliseconds(7))}); }
-        catch(TargetInvocationException) { }
+        try { ((IHostedGame)seam.Game).Update(new FrameTime(TimeSpan.FromMilliseconds(10),TimeSpan.FromMilliseconds(7))); }
+        catch(Exception) { }
         Assert.Equal(10000UL,clock.TimeUs); Assert.Equal(1UL,clock.UpdateCount);
         Assert.Equal(10u,Time.Ticks); Assert.Equal(.01f,Time.Delta); Assert.Equal(1u,Time.Frame);
     }
@@ -74,9 +71,8 @@ public sealed class ReplayClockIntegrationTests
     {
         using var seam=new GameSeam();
         using var clock=new ReplayClock(ReplayClockTests.Header(),ReplayClockMode.Capture);
-        var draw=typeof(GameController).GetMethod("Draw",BindingFlags.NonPublic|BindingFlags.Instance);
-        try { draw.Invoke(seam.Game,new object[]{new GameTime(TimeSpan.FromMilliseconds(20),TimeSpan.FromMilliseconds(5))}); }
-        catch(TargetInvocationException) { }
+        try { ((IHostedGame)seam.Game).Draw(new FrameTime(TimeSpan.FromMilliseconds(20),TimeSpan.FromMilliseconds(5))); }
+        catch(Exception) { }
         Assert.Equal(20000UL,clock.TimeUs); Assert.Equal(1UL,clock.DrawCount);
         Assert.Equal(.005,Uo.Render.ReplayRenderClock.DrawElapsedSeconds);
         Assert.Equal(0u,Time.Frame); Assert.Equal(0f,Time.Delta);
@@ -86,12 +82,12 @@ public sealed class ReplayClockIntegrationTests
     public void CaptureBoundaryHooksAllocateNothingAfterWarmup()
     {
         using var clock=new ReplayClock(ReplayClockTests.Header(),ReplayClockMode.Capture);
-        GameTime gameTime=null;
+        FrameTime time=default;
         AllocationAssert.Zero(()=>
         {
-            ReplayClock.BeforeClientUpdate(gameTime);
-            ReplayClock.BeforeClientDraw(gameTime);
-        }, perCallSetup:()=>gameTime=new GameTime(
+            ReplayClock.BeforeClientUpdate(time);
+            ReplayClock.BeforeClientDraw(time);
+        }, perCallSetup:()=>time=new FrameTime(
             TimeSpan.FromTicks(checked((long)(clock.TimeUs+16000)*10)),TimeSpan.FromMilliseconds(16)));
     }
 }

@@ -3,7 +3,8 @@
 using System;
 using ClassicUO.Utility.Logging;
 using Microsoft.Xna.Framework;
-using ClassicUO.Graphics.Fna;
+using ClassicUO.Graphics;
+using ClassicUO.Host;
 using static SDL3.SDL;
 
 namespace ClassicUO
@@ -77,9 +78,8 @@ namespace ClassicUO
         {
             if (!_displayScaleDeferred)
             {
-                Rectangle bounds = Window.ClientBounds;
-                _displayScaleFromWidth = bounds.Width;
-                _displayScaleFromHeight = bounds.Height;
+                Rectangle client = Window.ClientBounds;
+                (_displayScaleFromWidth, _displayScaleFromHeight) = (client.Width, client.Height);
                 _displayScaleDeferred = true;
             }
         }
@@ -198,8 +198,11 @@ namespace ClassicUO
             return hold;
         }
 
+        void IHostedGame.DisplayChanged() => ResetAdapterForWindowDisplay();
+
         /// <summary>FNA resets the device for the new adapter when the window moves display (SDL3_FNAPlatform, window display
-        /// changed); the guard drops that event and does the same here after the settle.</summary>
+        /// changed); the guard drops that event and does the same here after the settle. With our host also for an event the
+        /// guard lets through.</summary>
         private void ResetAdapterForWindowDisplay()
         {
             uint id = SDL_GetDisplayForWindow(Window.Handle);

@@ -78,7 +78,7 @@ namespace ClassicUO.UnitTests
             int adapter = held.IndexOf("ResetAdapterForWindowDisplay();"), scale = held.IndexOf("ApplyDisplayScaleChange(");
             Assert.True(adapter >= 0 && scale > adapter, "FNA centres the window on the adapter's display");
 
-            string rescale = Method("GameController.cs", "private void ApplyDisplayScaleChange(", "OnExiting(");
+            string rescale = Method("GameController.cs", "private void ApplyDisplayScaleChange(", "IHostedGame.Exiting(");
             Assert.Contains("WindowSizing.Rescale(", rescale);
             Assert.DoesNotContain("SDL_SetWindowMinimumSize", rescale);
         }

@@ -201,6 +201,7 @@ Settings come from `settings.json` next to the executable, or from the file name
 | `fps`, `vsync` | `-fps 0`, `-vsync false` | `0` is uncapped (the frame-limit slider's "Off" step in Options) |
 | `world_renderer` | `-worldrenderer auto\|gpu\|compatibility` | See below |
 | `window_display` | `-display <index\|name>` | The monitor the window opens on; see [Monitor and GPU](#monitor-and-gpu) |
+| `own_window` | | The client opens its window and runs its frames itself (`SdlGameHost`) instead of through FNA, which still draws and plays sound. Off by default; read once at startup. The log says `window host: own` or `window host: FNA`. In dev builds only, the variable `CUO_OWN_WINDOW=1` or `0` overrides the key |
 | `profilespath` | `-profilespath <dir>` | Profile folder (never saved to the file) |
 | | `-skiploginscreen`, `-nomessagebox`, `-packetlog` | Flags |
 

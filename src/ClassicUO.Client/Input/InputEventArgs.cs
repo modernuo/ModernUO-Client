@@ -2,7 +2,6 @@
 
 using System;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Input;
 using static SDL3.SDL;
 
 namespace ClassicUO.Input

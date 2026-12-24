@@ -339,8 +339,8 @@ namespace ClassicUO
         }
 
         /// <summary>
-        /// Window close while surviving (GameController.OnExiting, after the scene logged out): saves what UnloadContent saves
-        /// and exits with code 0, without UnloadContent's texture disposal and the device dispose, which may wait on the lost
+        /// Window close while surviving (GameController.Exiting, after the scene logged out): saves what Unload saves
+        /// and exits with code 0, without Unload's texture disposal and the device dispose, which may wait on the lost
         /// device.
         /// </summary>
         internal static void ExitAfterSurvive()

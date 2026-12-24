@@ -6,7 +6,6 @@ using ClassicUO.Input;
 using ClassicUO.Renderer;
 using ClassicUO.Utility;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Input;
 using SDL3;
 using System;
 using System.Collections.Generic;

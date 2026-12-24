@@ -859,7 +859,7 @@ namespace ClassicUO.Network
             }
 
             // event loop: sends after the end-of-Update flush (including Draw hooks on the main thread) must end the next
-            // wait too. The auto-reset wake is sticky. Read once: OnExiting may clear it concurrently.
+            // wait too. The auto-reset wake is sticky. Read once: Exiting may clear it concurrently.
             var wake = Volatile.Read(ref SendQueuedWake);
 
             if (!dropped && wake != null)

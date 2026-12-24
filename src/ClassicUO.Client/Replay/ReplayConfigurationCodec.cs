@@ -67,6 +67,7 @@ internal static class ReplayConfigurationCodec
         bytes.Value("world_map_ground_textures"); bytes.Value(s.WorldMapGroundTextures);
         bytes.Value("event_loop_linux"); bytes.Value(s.EventLoopLinux);
         bytes.Value("event_loop_macos"); bytes.Value(s.EventLoopMacOS);
+        bytes.Value("own_window"); bytes.Value(s.OwnWindow);
         bytes.Value("art_container_prefetch"); bytes.Value(s.ArtContainerPrefetch);
         bytes.Value("gump_decode_budget"); bytes.Value(s.GumpDecodeBudget);
         bytes.Value("gump_layout_v2"); bytes.Value(s.GumpLayoutV2);

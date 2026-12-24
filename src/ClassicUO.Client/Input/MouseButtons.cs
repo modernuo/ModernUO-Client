@@ -13,4 +13,10 @@ namespace ClassicUO.Input
 
         Size = 6,
     }
+
+    internal enum ButtonState
+    {
+        Released = 0,
+        Pressed = 1
+    }
 }

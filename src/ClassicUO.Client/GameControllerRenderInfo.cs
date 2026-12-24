@@ -82,7 +82,7 @@ namespace ClassicUO
                 $"gpu_world_scale={gpuScale:0.####} gpu_path={path} " +
                 $"present={PresentMode} vsync={GraphicsHost.VSync} refresh_hz={_displayHz:0.###} fps_limit={fps} loop={_tickMode} " +
                 $"present_at_display_rate={Settings.GlobalSettings.PresentAtDisplayRate} present_cap_active={_displayCapActive} " +
-                $"vsync_present_on_change={Settings.GlobalSettings.VsyncPresentOnChange} present_rate_multiple={rateMultiple} refresh_locked={_refreshLocked}");
+                $"vsync_present_on_change={Settings.GlobalSettings.VsyncPresentOnChange} present_rate_multiple={rateMultiple} refresh_locked={_refreshLocked} window_host={WindowHostName}");
         }
     }
 }
