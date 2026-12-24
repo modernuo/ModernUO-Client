@@ -15,7 +15,7 @@ The client ships an SDL3.dll built from our fork of SDL, not an upstream release
 
 | Branch | Base | Contents |
 |---|---|---|
-| `modernuo/3.4.18-patched` | the upstream release tag `release-3.4.18` (829a65d76) | **Exactly the tag plus our patches** (today: 1 commit ahead of the tag). `external/SDL` is pinned here |
+| `modernuo/3.4.18-patched` | the upstream release tag `release-3.4.18` (829a65d76) | **Exactly the tag plus our patches** (today: 2 commits ahead of the tag). `external/SDL` is pinned here |
 | tag `archive/modernuo-3.4.19` (b2a3160aa) | `release-3.4.x` at c17029909, a development snapshot after 3.4.18 | The former `modernuo/3.4.19` branch, **deleted 2026-10-25** (owner): its name looked like an SDL release that doesn't exist. The tag keeps the commit reachable, because `poc/modern-client` commits 08b952f3a..072ae4d88 point `external/SDL` at it |
 | `diag/defrag` | the same c17029909 | Diagnostic only: allocator variants behind `CUO_SDL_VARIANT` (`dedicated`, `refguard`, `nodefrag`) and logging of every defrag move (`SDL diag: defrag …`). Never ship it |
 
@@ -30,9 +30,20 @@ Dropping to the tag left out 55 upstream commits made after 3.4.18. Two touch Vu
 1. **27ac7d26b (b2a3160aa on the old branch): Vulkan images of 64 MiB or more get a dedicated memory allocation.**
    - **Change:** `VULKAN_INTERNAL_BindMemoryForImage` passes `dedicated = size >= LARGE_ALLOCATION_INCREMENT` instead of `false`. The allocation is then exactly the image's size, with no free region, so `VULKAN_INTERNAL_MarkAllocationsForDefrag` never selects it.
    - **What it affects:** our art atlas (256 MiB) and anim atlas (64 MiB). Nothing else we create is that large: render targets are 3.75–8 MiB.
-   - **Cost:** one extra `vkAllocateMemory` per large image, and no packing of other resources into those images' tails (up to 64 MiB of tail that render targets used to share). Render targets still sub-allocate and still defragment among themselves.
+   - **Cost:** one extra `vkAllocateMemory` per large image, and no packing of other resources into those images' tails (up to 64 MiB of tail that render targets used to share). Render targets still sub-allocate; until patch 2 they were still defragmented among themselves.
    - **Measured:** see [device-lost-leak.md](device-lost-leak.md) part B, "Results". In short: 0 atlas copies and 0 own faults.
    - **Re-verified on the 3.4.18 tag (2026-10-25):** the repro loop (`tools/gpu-fault-repro`, kbatman2, default plan) ran 120 logins with the `modernuo/3.4.18-patched` DLL: 0 faults, 0 foreign faults, 118 reached the game (2 stalled connecting to the local server before any GPU world work). Every log shows `SDL3 SDL-3.4.18-27ac7d26b (modernuo modernuo/3.4.18-patched 27ac7d26b)`.
+
+2. **911aba6b5 (2026-12-24): memory defragmentation is off, on every platform and without a switch.**
+   - **Why:** the driver was reset (`VK_ERROR_DEVICE_LOST`) at the first enlargement of the window after a login. In the client's own window (branch `fna/phase-2`) that happened in 3 of 14 logins with defragmentation and in 0 of 45 without. Each of the 3 times a defragmentation had started about 10 ms before. FNA's window had 0 of 14 with and 0 of 45 without that night, but 14 losses of the same kind on 2 and 3 December. The cause inside the driver is not known.
+   - **Change:** `VULKAN_INTERNAL_BindResourceMemory` never calls `VULKAN_INTERNAL_MarkAllocationsForDefrag`. Nothing is marked, so `VULKAN_INTERNAL_DefragmentMemory` never runs.
+   - **Cost:** a partly filled allocation stays until its last resource is released. Free regions are still merged and reused, and empty allocations are still freed, so the waste is bounded by what is alive. Video memory was measured in one session of about 10 minutes (7 rounds) per variant, GPU renderer: no upward trend, 954 to 1030 MiB with and without defragmentation. In the session with defragmentation all of its runs came before the first reading. Longer sessions and the Compatibility renderer were not measured.
+   - **Patch 1 stays:** it also keeps other resources out of an atlas's allocation while the atlas lives. After its release the empty allocation is kept until the next present, and something that fits nowhere else can settle there.
+   - **Test:** `SdlDefragmentationTests` (unit tests) takes a Vulkan device without a window through the steps that made SDL move four images. It fails with the DLL of patch 1 alone, and where the six images it starts with do not land in one 64 MiB allocation, because it cannot test anything there. It is skipped where there is no Vulkan device and on Linux and macOS.
+
+## Linux and macOS
+
+`external/lib64/libSDL3.so.0` and `external/osx/libSDL3.0.dylib` are upstream 3.4.19 development builds from fnalibs-dailies (2026-10-24). They have **neither patch**. The Linux client draws through SDL's Vulkan backend, so it still defragments. macOS draws through Metal, which these patches do not touch.
 
 ## Using it in the client
 
@@ -43,7 +54,7 @@ Dropping to the tag left out 55 upstream commits made after 3.4.18. Two touch Vu
   - the `SDL_VENDOR_INFO` string;
   - the build date;
   - the DLL's SHA-256.
-- **At runtime** the client logs `SDL3 SDL-3.4.18-… (modernuo modernuo/3.4.18-patched 27ac7d26b)` at startup, from `SDL_GetRevision()`. `publish-aot.ps1` adds the same vendor string to `build-info.txt`. The old upstream DLL reads `SDL-3.4.19-6389a16` with no vendor part.
+- **At runtime** the client logs `SDL3 SDL-3.4.18-… (modernuo modernuo/3.4.18-patched 911aba6b5)` at startup, from `SDL_GetRevision()`. `publish-aot.ps1` adds the same vendor string to `build-info.txt`. The old upstream DLL reads `SDL-3.4.19-6389a16` with no vendor part.
 
 ## Rebuilding
 
@@ -66,10 +77,10 @@ powershell -ExecutionPolicy Bypass -File tools\sdl\build-sdl.ps1
    ```
    Fetch by URL, without adding a remote. Use a release tag (even micro number), never a branch tip.
 2. Create `modernuo/<version>-patched` from that tag.
-3. Cherry-pick the patches listed above. Check that `VULKAN_INTERNAL_BindMemoryForImage` still calls `BindResourceMemory` with a `dedicated` flag, and that `LARGE_ALLOCATION_INCREMENT` still exists. If upstream gains its own dedicated-allocation rule, drop the patch.
+3. Cherry-pick the patches listed above. Check that `VULKAN_INTERNAL_BindMemoryForImage` still calls `BindResourceMemory` with a `dedicated` flag, and that `LARGE_ALLOCATION_INCREMENT` still exists. If upstream gains its own dedicated-allocation rule, drop that patch. For patch 2, check that `VULKAN_INTERNAL_MarkAllocationsForDefrag` still has one caller, and run `SdlDefragmentationTests`: it reads SDL's internal structs, and if they have changed it fails or the test process crashes.
 4. Push the branch to the fork, point `external/SDL` at it (`.gitmodules` `branch =`), and run `tools/sdl/build-sdl.ps1`.
 5. Verify before committing the DLL:
    - `poc/Uo.Render.App --external-test --driver vulkan` and `--driver direct3d12` pass;
    - the client logs the new `SDL3 …` line in both Gpu and Legacy;
-   - a short repro loop with the diagnostic branch rebased too shows no atlas defrag moves ([testing/gpu-faults.md](testing/gpu-faults.md)).
+   - a short repro loop with the diagnostic branch rebased too shows no defrag moves ([testing/gpu-faults.md](testing/gpu-faults.md)).
 6. Keep `diag/defrag` rebased alongside if you still need it. It is a separate branch and is never merged into the production branch.
