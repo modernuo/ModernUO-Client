@@ -26,12 +26,25 @@ namespace ClassicUO.UnitTests.Host
     public sealed unsafe class WindowScaleChangeTests
     {
         private const BindingFlags Fields = BindingFlags.Instance | BindingFlags.NonPublic;
-        private const uint DisplayChange = 0x7E, DpiChanged = 0x2E0;
+        private const uint DisplayChange = 0x7E, DpiChanged = 0x2E0, WindowPosChanged = 0x47;
+        private const string RealDpisDiffer = "the displays really have different scales, so Windows sends messages of its own";
 
         private sealed class WindowsFactAttribute : FactAttribute
         {
             public WindowsFactAttribute() => Skip = !OperatingSystem.IsWindows() || RuntimeInformation.ProcessArchitecture != Architecture.X64
-                ? "Windows x64 only" : FnaDllMap.TryLoadFna3d(out _) ? null : "the FNA3D native library is not next to the tests";
+                ? "Windows x64 only" : !FnaDllMap.TryLoadFna3d(out _) ? "the FNA3D native library is not next to the tests"
+                : DisplayIsSmall() ? "the client clamps to the display, and 1200x900 with frame and taskbar need 1240x1040" : null;
+
+            // the first display, in its own pixels whatever this process knows of DPI
+            private static bool DisplayIsSmall()
+            {
+                const int DesktopHeight = 117, DesktopWidth = 118;
+                IntPtr screen = GetDC(IntPtr.Zero);
+                bool small = GetDeviceCaps(screen, DesktopWidth) < 1240 || GetDeviceCaps(screen, DesktopHeight) < 1040;
+                ReleaseDC(IntPtr.Zero, screen);
+
+                return small;
+            }
         }
 
         [WindowsFact]
@@ -39,6 +52,12 @@ namespace ClassicUO.UnitTests.Host
 
         [WindowsFact]
         public void The_Size_Follows_The_Scale_Once_With_Fnas_Window() => RunChild(nameof(Fnas));
+
+        [WindowsFact]
+        public void A_Window_Between_Two_Displays_Keeps_The_Size_It_Was_Given_With_Our_Window() => RunChild(nameof(OursBetween));
+
+        [WindowsFact]
+        public void A_Window_Between_Two_Displays_Keeps_The_Size_It_Was_Given_With_Fnas_Window() => RunChild(nameof(FnasBetween));
 
         private static void RunChild(string method) => Assert.Contains("scale changes done",
             ChildProcess.Run(typeof(WindowScaleChangeTests), method, new Dictionary<string, string>
@@ -50,21 +69,33 @@ namespace ClassicUO.UnitTests.Host
                 ["FNA_GRAPHICS_ENABLE_HIGHDPI"] = "0"
             }, TimeSpan.FromMinutes(1)));
 
-        internal static void Ours() => Walk((game, device) => new SdlGameHost(game, new SdlWindowApi(), () => new FnaHost(device, false, false), false));
+        internal static void Ours() => Walk(OurHost);
+        internal static void Fnas() => Walk(FnasHost);
+        internal static void OursBetween() => Between(OurHost);
+        internal static void FnasBetween() => Between(FnasHost);
 
-        internal static void Fnas() => Walk((_, device) => new FnaWindowHost(new FnaHost(device, false, false)));
+        private static IGameHost OurHost(IHostedGame game, FakeFnaHostDevice device) =>
+            new SdlGameHost(game, new SdlWindowApi(), () => new FnaHost(device, false, false), false);
+
+        private static IGameHost FnasHost(IHostedGame game, FakeFnaHostDevice device) => new FnaWindowHost(new FnaHost(device, false, false));
 
         // D: Windows tells SDL of the displays, and SDL sends its scale event. W: Windows tells the window its new DPI
         private static readonly string[] Orders =
         {
             "DW", "WD",
+            "DuW", "WuD", "WupD", // u: an Update between the two, p: the system moves the window a little
+            "Due", // e: 1.5 s without a display event, and the window is never told
             "Dw", "wD", // w: the same, and SDL leaves the size alone, as before 3.4.22
             "D", // another system: there is no DPI of Windows
             "M", "mM" // to a second display, if the machine has one. M: with the new DPI, as a drag. m: before it
         };
 
-        private static void Walk(Func<IHostedGame, FakeFnaHostDevice, IGameHost> create)
+        // the controller on a hidden window, with Windows' DPI functions replaced
+        private static (GameController, FakeFnaHostDevice, IntPtr Window, IntPtr Hwnd) Start(Func<IHostedGame, FakeFnaHostDevice, IGameHost> create)
         {
+            SetProcessDpiAwarenessContext(-4); // per monitor, as SDL sets it later; the real DPIs are read before that
+            delegate* unmanaged<IntPtr, IntPtr, int*, IntPtr, int> note = &NoteRealDpi;
+            EnumDisplayMonitors(IntPtr.Zero, null, note, IntPtr.Zero);
             _displayDpi = _otherDpi = _windowDpi = 96;
             Replace("shcore.dll", "GetDpiForMonitor", (delegate* unmanaged<IntPtr, int, uint*, uint*, int>)&DpiForMonitor);
             Replace("user32.dll", "GetDpiForWindow", (delegate* unmanaged<IntPtr, uint>)&DpiForWindow);
@@ -82,6 +113,13 @@ namespace ClassicUO.UnitTests.Host
             ((IHostedGame)controller).Initialize();
             IntPtr window = controller.Window.Handle;
             IntPtr hwnd = SDL_GetPointerProperty(SDL_GetWindowProperties(window), SDL_PROP_WINDOW_WIN32_HWND_POINTER, IntPtr.Zero);
+
+            return (controller, device, window, hwnd);
+        }
+
+        private static void Walk(Func<IHostedGame, FakeFnaHostDevice, IGameHost> create)
+        {
+            (GameController controller, FakeFnaHostDevice device, IntPtr window, IntPtr hwnd) = Start(create);
             var wrong = new List<string>();
             uint* displays = (uint*)SDL_GetDisplays(out int count);
             SDL_Rect other = default;
@@ -93,9 +131,9 @@ namespace ClassicUO.UnitTests.Host
             {
                 foreach (string order in Orders)
                 {
-                    if (order.Contains('M') && !second)
+                    if (order.Contains('M') && (!second || _realDpisDiffer))
                     {
-                        Console.WriteLine($"{kind} {order}: one display only");
+                        Console.WriteLine($"{kind} {order}: skipped, {(second ? RealDpisDiffer : "one display only")}");
 
                         continue;
                     }
@@ -128,7 +166,7 @@ namespace ClassicUO.UnitTests.Host
 
                             if (passThrough)
                             {
-                                Set(Get(controller, "_displaySettle"), "_passThrough", 1);
+                                PassThrough(controller);
                             }
 
                             if (order.Contains('M'))
@@ -139,7 +177,7 @@ namespace ClassicUO.UnitTests.Host
 
                                 if (passThrough)
                                 {
-                                    Set(Get(controller, "_displaySettle"), "_passThrough", 1);
+                                    PassThrough(controller);
                                 }
                             }
 
@@ -148,6 +186,19 @@ namespace ClassicUO.UnitTests.Host
                                 if (step == 'D')
                                 {
                                     SetDisplayDpi(hwnd, to);
+                                }
+                                else if (step == 'u')
+                                {
+                                    Update(controller);
+                                }
+                                else if (step == 'e')
+                                {
+                                    Assert.Equal((At(width, from), At(height, from)), Size(window)); // held until here
+                                    Set(Get(controller, "_displaySettle"), "_lastChangeMs", Environment.TickCount64 - DisplaySettle.SettleMs);
+                                }
+                                else if (step == 'p')
+                                {
+                                    Assert.NotEqual(0, SetWindowPos(hwnd, IntPtr.Zero, first.x + 40, first.y + 40, 0, 0, 0x15));
                                 }
                                 else if (step == 'm')
                                 {
@@ -194,6 +245,152 @@ namespace ClassicUO.UnitTests.Host
             Console.WriteLine("scale changes done");
         }
 
+        /// <summary>Windows gives a window the DPI of the display most of it is on, SDL later, at four fifths.</summary>
+        private static void Between(Func<IHostedGame, FakeFnaHostDevice, IGameHost> create)
+        {
+            (GameController controller, FakeFnaHostDevice device, IntPtr window, IntPtr hwnd) = Start(create);
+            uint* displays = (uint*)SDL_GetDisplays(out int count);
+            (SDL_Rect Whole, SDL_Rect Usable) left = default, right = default;
+            bool pair = false;
+
+            for (int i = 0; i < count * count && !pair; i++)
+            {
+                left = Bounds(displays[i / count]);
+                right = Bounds(displays[i % count]);
+                pair = left.Whole.x + left.Whole.w == right.Whole.x && Math.Abs(left.Whole.y - right.Whole.y) < 100
+                    && Math.Min(left.Usable.w, right.Usable.w) >= 1900 && Math.Min(left.Usable.h, right.Usable.h) >= 1150;
+            }
+
+            SDL_free((IntPtr)displays);
+
+            if (!pair || _realDpisDiffer)
+            {
+                Console.WriteLine($"skipped: {(pair ? RealDpisDiffer : "no two displays of 1900x1150 side by side")}; scale changes done");
+
+                return;
+            }
+
+            _firstDisplay = MonitorFromPoint((uint)(left.Usable.x + 50) | (long)(left.Usable.y + 50) << 32, 2);
+            FollowDisplays(hwnd);
+            int edge = right.Whole.x, top = left.Usable.y + 60;
+            var wrong = new List<string>();
+
+            void Begin(uint from, uint to, int width, int height, int x)
+            {
+                SDL_SetWindowBordered(window, true);
+                controller.Window.AllowUserResizing = true;
+                SDL_SetWindowMinimumSize(window, 1, 1);
+                SDL_SetWindowPosition(window, left.Usable.x + 50, top);
+                (_displayDpi, _otherDpi) = (from, to);
+                _windowDpi = from;
+                SendMessageW(hwnd, DisplayChange, 32, null);
+                Settle(controller, false);
+                SDL_SetWindowMinimumSize(window, 1, 1);
+                controller.SetWindowSize(width, height);
+                SDL_SetWindowPosition(window, x, top);
+                Settle(controller, false);
+                Assert.Equal(((width, height), from), (Size(window), _windowDpi));
+            }
+
+            void Check(string what, uint from, uint to, (int, int) wanted, (int, int)? place = null)
+            {
+                Settle(controller, false);
+                SDL_GetWindowPosition(window, out int x, out int y);
+                string line = $"{what} {from * 100 / 96}|{to * 100 / 96}: {Size(window)} at {(x, y)}, back buffer {(device.BackBufferWidth, device.BackBufferHeight)}";
+                Console.WriteLine(line);
+
+                if (Size(window) != wanted || (device.BackBufferWidth, device.BackBufferHeight) != wanted || (place ?? (x, y)) != (x, y))
+                {
+                    wrong.Add($"{line}; wanted {wanted}{(place is { } p ? $" at {p}" : "")}");
+                }
+            }
+
+            foreach ((uint from, uint to) in new[] { (96u, 144u), (144u, 96u) })
+            {
+                // the login window at the right edge of its display: with the game's size most of it would be on the next one
+                Begin(from, to, 640, 480, edge - 660);
+                controller.SetWindowSize(1800, 1000);
+                Check("login to game", from, to, (1800, 1000),
+                    (left.Usable.x + (left.Usable.w - 1800) / 2, left.Usable.y + (left.Usable.h - 1000) / 2));
+
+                Begin(from, to, 800, 600, edge - 820);
+                controller.SetWindowBorderless(true);
+                Check("borderless", from, to, (left.Whole.w, left.Whole.h), (left.Whole.x, left.Whole.y));
+                controller.SetWindowBorderless(false);
+
+                foreach (bool back in new[] { true, false })
+                {
+                    Begin(from, to, 800, 600, edge - 900);
+                    Drag(hwnd, edge - 320, top); // 60 % on the next display
+                    Update(controller);
+                    Assert.Equal((to, from / 96f), (_windowDpi, controller.Window.DisplayScale));
+                    int* r = stackalloc int[4];
+                    GetWindowRect(hwnd, r);
+                    SetWindowPos(hwnd, IntPtr.Zero, 0, 0, r[2] - r[0] + 60, r[3] - r[1] + 30, 0x16); // by the player, at the corner
+                    Assert.Equal((860, 630), Size(window));
+                    Update(controller);
+                    Drag(hwnd, back ? edge - 1000 : edge + 100, top);
+                    Settle(controller, false);
+
+                    if (back)
+                    {
+                        (_displayDpi, _otherDpi) = (to, from); // the scale of its display is changed
+                        SendMessageW(hwnd, DisplayChange, 32, null);
+                        SetWindowDpi(hwnd, from, to);
+                    }
+
+                    Check(back ? "resized between, back, then a new scale" : "resized between, on to the next", from, to,
+                        ((int)Math.Round(860f * to / from), (int)Math.Round(630f * to / from)));
+                }
+            }
+
+            SDL_SetEventFilter(null, IntPtr.Zero);
+            Assert.True(wrong.Count == 0, string.Join(Environment.NewLine, wrong));
+            Console.WriteLine("scale changes done");
+        }
+
+        private static (SDL_Rect, SDL_Rect) Bounds(uint display)
+        {
+            SDL_GetDisplayBounds(display, out SDL_Rect whole);
+            SDL_GetDisplayUsableBounds(display, out SDL_Rect usable);
+
+            return (whole, usable);
+        }
+
+        // while the player drags, Windows asks SDL for the size at the new DPI, and SDL answers with the same client area
+        private static void Drag(IntPtr hwnd, int x, int y)
+        {
+            _dragged = true;
+            Assert.NotEqual(0, SetWindowPos(hwnd, IntPtr.Zero, x, y, 0, 0, 0x15)); // no size, no focus
+            _dragged = false;
+        }
+
+        // from here on the window gets the DPI of the display most of it is on, and is told, inside the move or resize
+        private static void FollowDisplays(IntPtr hwnd)
+        {
+            delegate* unmanaged<IntPtr, uint, nuint, nint, nint> procedure = &Procedure;
+            _procedure = SetWindowLongPtrW(hwnd, -4, (IntPtr)procedure);
+            Assert.NotEqual(IntPtr.Zero, _procedure);
+        }
+
+        [UnmanagedCallersOnly]
+        private static nint Procedure(IntPtr window, uint message, nuint wParam, nint lParam)
+        {
+            nint result = CallWindowProcW(_procedure, window, message, wParam, lParam);
+
+            if (message == WindowPosChanged)
+            {
+                uint from = _windowDpi, to = MonitorFromWindow(window, 2) == _firstDisplay ? _displayDpi : _otherDpi;
+
+                if (from != to)
+                {
+                    SetWindowDpi(window, _dragged ? to : from, to);
+                }
+            }
+
+            return result;
+        }
+
         private static int At(int size, uint dpi) => (int)(size * dpi / 96);
 
         private static (int, int) Size(IntPtr window)
@@ -213,11 +410,21 @@ namespace ClassicUO.UnitTests.Host
                 Set(settle, "_lastChangeMs", Environment.TickCount64 - DisplaySettle.SettleMs);
             }
 
-            typeof(GameController).GetMethod("DisplayGuardUpdate", Fields).Invoke(controller, null);
+            Update(controller);
             Assert.False(((DisplaySettle)settle).Changing);
             Set(settle, "_passThrough", 0);
             Set(settle, "_lastSettleMs", long.MinValue / 2);
         }
+
+        // as if display events had been coming for 8 s, the last one now
+        private static void PassThrough(GameController controller)
+        {
+            Set(Get(controller, "_displaySettle"), "_passThrough", 1);
+            Set(Get(controller, "_displaySettle"), "_lastChangeMs", Environment.TickCount64);
+        }
+
+        private static void Update(GameController controller) =>
+            typeof(GameController).GetMethod("DisplayGuardUpdate", Fields).Invoke(controller, null);
 
         private static object Get(object target, string field) => target.GetType().GetField(field, Fields).GetValue(target);
         private static void Set(object target, string field, object value) => target.GetType().GetField(field, Fields).SetValue(target, value);
@@ -241,7 +448,20 @@ namespace ClassicUO.UnitTests.Host
         }
 
         private static uint _displayDpi, _otherDpi, _windowDpi;
-        private static IntPtr _firstDisplay;
+        private static IntPtr _firstDisplay, _procedure;
+        private static bool _dragged, _realDpisDiffer;
+        private static uint _realDpi;
+
+        [UnmanagedCallersOnly]
+        private static int NoteRealDpi(IntPtr monitor, IntPtr context, int* rect, IntPtr data)
+        {
+            uint x, y;
+            GetDpiForMonitor(monitor, 0, &x, &y);
+            _realDpisDiffer |= _realDpi != 0 && _realDpi != x;
+            _realDpi = x;
+
+            return 1;
+        }
 
         [UnmanagedCallersOnly]
         private static int DpiForMonitor(IntPtr monitor, int type, uint* x, uint* y)
@@ -280,6 +500,33 @@ namespace ClassicUO.UnitTests.Host
 
         [DllImport("user32.dll")]
         private static extern int SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr MonitorFromWindow(IntPtr window, uint flags);
+
+        [DllImport("user32.dll")]
+        private static extern int EnumDisplayMonitors(IntPtr context, void* clip, delegate* unmanaged<IntPtr, IntPtr, int*, IntPtr, int> each, IntPtr data);
+
+        [DllImport("shcore.dll")]
+        private static extern int GetDpiForMonitor(IntPtr monitor, int type, uint* x, uint* y);
+
+        [DllImport("user32.dll")]
+        private static extern int SetProcessDpiAwarenessContext(nint context);
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr SetWindowLongPtrW(IntPtr window, int index, IntPtr value);
+
+        [DllImport("user32.dll")]
+        private static extern nint CallWindowProcW(IntPtr procedure, IntPtr window, uint message, nuint wParam, nint lParam);
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetDC(IntPtr window);
+
+        [DllImport("user32.dll")]
+        private static extern int ReleaseDC(IntPtr window, IntPtr context);
+
+        [DllImport("gdi32.dll")]
+        private static extern int GetDeviceCaps(IntPtr context, int index);
 
         [DllImport("user32.dll")]
         private static extern int GetWindowRect(IntPtr window, int* rect);
@@ -324,6 +571,8 @@ namespace ClassicUO.UnitTests.Host
 
                 public override void RequestSize(int pixelWidth, int pixelHeight)
                 {
+                    window.RequestSize(pixelWidth, pixelHeight);
+
                     // the manager has the adapter of the window's display by then
                     fna.BeginScreenDeviceChange(false);
                     fna.EndScreenDeviceChange($@"\\.\DISPLAY{Index(SDL_GetDisplayForWindow(Handle)) + 1}", pixelWidth, pixelHeight);

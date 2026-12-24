@@ -126,9 +126,19 @@ namespace ClassicUO.Host
                 height = bounds.Height;
             }
 
-            /// <summary>Nothing: FNA's manager does it with the change of the back buffer.</summary>
+            /// <summary>Only centres a window that will get another size, for the reason in <see cref="SdlHostWindow.RequestSize"/>:
+            /// FNA's manager sets the size with the change of the back buffer, and centres after it.</summary>
             public override void RequestSize(int pixelWidth, int pixelHeight)
             {
+                const uint CentredOnDisplay = 0x2FFF0000; // SDL_WINDOWPOS_CENTERED_DISPLAY
+                Rectangle bounds = _window.ClientBounds;
+                bool fullscreen = (SDL3.SDL.SDL_GetWindowFlags(Handle) & SDL3.SDL.SDL_WindowFlags.SDL_WINDOW_FULLSCREEN) != 0;
+
+                if (!fullscreen && (bounds.Width != pixelWidth || bounds.Height != pixelHeight))
+                {
+                    int centred = (int)(CentredOnDisplay | SDL3.SDL.SDL_GetDisplayForWindow(Handle));
+                    SDL3.SDL.SDL_SetWindowPosition(Handle, centred, centred);
+                }
             }
         }
     }

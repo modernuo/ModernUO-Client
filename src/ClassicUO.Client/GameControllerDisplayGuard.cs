@@ -20,6 +20,8 @@ namespace ClassicUO
         private volatile bool _displayScaleDeferred, _displayAdapterDeferred;
         private int _displayScaleFromWidth, _displayScaleFromHeight;
         private int _settledWidth, _settledHeight; // the client size at the last settled scale
+        private volatile bool _windowMoved; // or resized, since the last Update
+        private uint _lastingDpi; // Windows' DPI of a window that was not at SDL's scale in the last such Update; or 0
         private bool _displayHolding;
 
         /// <summary>Event filter part. True when the guard handled the event; <paramref name="keep"/> false drops it before FNA
@@ -91,22 +93,36 @@ namespace ClassicUO
         }
 
         // The size counts while Windows and SDL agree about the scale and no change of it waits: a resize outside that can be SDL's
-        // own, for a scale event that is still to come.
-        private void NoteSettledSize()
+        // own, for a scale event that is still to come. SDL's comes with the new DPI, so in the same turn. Later ones are the
+        // player's: the two disagree for as long as the window lies across two displays (Windows goes by the half of the window,
+        // SDL by four fifths). Our own rescale is to SDL's scale, so its size counts too.
+        private void NoteSettledSize(bool resized = false, bool rescaled = false)
         {
-            uint dpi = WindowSizing.SystemDpi(Window.Handle);
-
-            if (!_displayScaleDeferred && (dpi == 0 || dpi == (uint)Math.Round(Window.DisplayScale * 96)))
+            if (!_displayScaleDeferred && (ScalesAgree(out uint dpi) || rescaled || (resized && dpi == _lastingDpi)))
             {
                 Rectangle client = Window.ClientBounds;
                 (_settledWidth, _settledHeight) = (client.Width, client.Height);
             }
         }
 
+        // Windows' DPI of the window and SDL's scale of its display; always on other systems
+        private bool ScalesAgree(out uint dpi)
+        {
+            dpi = WindowSizing.SystemDpi(Window.Handle);
+
+            return dpi == 0 || dpi == (uint)Math.Round(Window.DisplayScale * 96);
+        }
+
         /// <summary>Start of Update: settles a display change and applies what it held once the window has an output.</summary>
         private void DisplayGuardUpdate()
         {
             long now = Environment.TickCount64;
+
+            if (_windowMoved)
+            {
+                _windowMoved = false;
+                _lastingDpi = ScalesAgree(out uint dpi) ? 0 : dpi;
+            }
 
             switch (_displaySettle.Poll(now))
             {
@@ -153,6 +169,13 @@ namespace ClassicUO
                 return;
             }
 
+            // SDL has its scale event, but Windows has not told the window yet: SDL would scale it after our rescale. Ends with
+            // pass-through at the latest.
+            if (_displayScaleDeferred && _displaySettle.PassThrough && !ScalesAgree(out _))
+            {
+                return;
+            }
+
             _displayApplyDue = false;
             ApplyHeldDisplayWork();
         }
@@ -163,6 +186,8 @@ namespace ClassicUO
         // (the OS may have moved or resized it meanwhile).
         private void ApplyHeldDisplayWork()
         {
+            float scale = _displayScale;
+
             if (_displayAdapterDeferred)
             {
                 _displayAdapterDeferred = false;
@@ -188,7 +213,7 @@ namespace ClassicUO
             }
 
             SyncBackBufferToWindow();
-            NoteSettledSize();
+            NoteSettledSize(rescaled: _displayScale != scale);
         }
 
         private void RefreshDisplayOutput(long now)

@@ -136,8 +136,11 @@ namespace ClassicUO.Host
             }
 
             uint display = _sdl.GetDisplay(_handle); // before the new size, with which it can lie mostly on another one
-            _sdl.SetSizeInPoints(_handle, pointWidth, pointHeight);
             int centred = (int)(CentredOnDisplay | display);
+            // Also before the size: a window that grows on to a display of another scale gets that display's DPI, and on the way
+            // back SDL scales it (3.4.22). From the centre most of it stays on this one.
+            _sdl.SetPosition(_handle, centred, centred);
+            _sdl.SetSizeInPoints(_handle, pointWidth, pointHeight);
             _sdl.SetPosition(_handle, centred, centred);
         }
 

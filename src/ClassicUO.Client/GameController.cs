@@ -828,6 +828,9 @@ namespace ClassicUO
 
                 SDL_SetWindowBordered(Window.Handle, false);
                 SDL_GetDisplayBounds(display, out SDL_Rect bounds);
+                // The position first: a window that grows on to a display of another scale gets that display's DPI, and on the
+                // way back SDL scales it (3.4.22). After the size again: the system may have moved it.
+                SDL_SetWindowPosition(Window.Handle, bounds.x, bounds.y);
                 SDL_SetWindowSize(Window.Handle, bounds.w, bounds.h);
                 SDL_SetWindowPosition(Window.Handle, bounds.x, bounds.y);
             }
@@ -1669,9 +1672,11 @@ namespace ClassicUO
                 LoopStats.NoteInputEvent(sdlEvent->type, sdlEvent->common.timestamp);
             }
 
-            if (sdlEvent->type == (uint)SDL_EventType.SDL_EVENT_WINDOW_RESIZED)
+            // a move can bring the window back to the scale it had, without a resize
+            if ((SDL_EventType)sdlEvent->type is SDL_EventType.SDL_EVENT_WINDOW_RESIZED or SDL_EventType.SDL_EVENT_WINDOW_MOVED)
             {
-                NoteSettledSize();
+                _windowMoved = true;
+                NoteSettledSize(resized: sdlEvent->type == (uint)SDL_EventType.SDL_EVENT_WINDOW_RESIZED);
             }
 
             if (DeviceLostRule.DropsEvent(GpuDeviceLost.Surviving, sdlEvent->type))
@@ -1954,7 +1959,7 @@ namespace ClassicUO
                 }
                 case SDL_EventType.SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED:
                 case SDL_EventType.SDL_EVENT_WINDOW_DISPLAY_CHANGED:
-                    // In the next Update, not from the event: Windows may still have SDL to tell, which then resizes the window too.
+                    // In Update, not from the event: Windows may still have SDL to tell, which then resizes the window too.
                     // Outside pass-through only a scale event without a change comes here.
                     if (_displaySettle.PassThrough)
                     {
@@ -1969,7 +1974,7 @@ namespace ClassicUO
         }
 
         // the effective DPI scale may have changed (the window display or its scale changed); the display change guard runs it at
-        // the settle instead of from the event (in pass-through in the next Update), on the client size from before the change.
+        // the settle instead of from the event (in pass-through in Update too), on the client size from before the change.
         // The size is in window units (points), which do not change with the pixel density.
         private void ApplyDisplayScaleChange(int clientWidth, int clientHeight)
         {

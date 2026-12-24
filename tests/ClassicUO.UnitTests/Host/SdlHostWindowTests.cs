@@ -74,7 +74,7 @@ namespace ClassicUO.UnitTests.Host
             window.RequestSize(width, height);
 
             // on the display it was on before
-            Assert.Equal(new[] { size, $"position {Centred | 3:x} {Centred | 3:x}" }, sdl.Calls);
+            Assert.Equal(new[] { $"position {Centred | 3:x} {Centred | 3:x}", size, $"position {Centred | 3:x} {Centred | 3:x}" }, sdl.Calls);
         }
 
         [Theory]
@@ -117,7 +117,7 @@ namespace ClassicUO.UnitTests.Host
 
             window.RequestSize(1000, 700);
 
-            Assert.Equal("size 1000x700", sdl.Calls[0]);
+            Assert.Equal("size 1000x700", sdl.Calls[1]);
         }
 
         [Fact]
