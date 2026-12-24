@@ -1,4 +1,4 @@
-SDL3.dll built from github.com/modernuo/SDL modernuo/3.4.18-patched at 911aba6b599f357364dc4304a51a154e33d7aff7
-SDL_VENDOR_INFO: modernuo modernuo/3.4.18-patched 911aba6b5
-Built 2026-12-24 05:28 with the options of tools\sdl\build-sdl.ps1 (Release, NMake, MSVC 14.52 x64), source paths trimmed (cl /d1trimfile)
-SHA256 CC745CDE7F6A8C44B2CBD4898A89FC2315B1AE6BA00CCA1D3011F25BCC89C17E
+SDL3.dll built from github.com/modernuo/SDL modernuo/3.4.22-patched at bff1ad60b69c5c1603745d110dfd9493ab7912d3
+SDL_VENDOR_INFO: modernuo modernuo/3.4.22-patched bff1ad60b
+Built 2026-12-24 14:05 with the options of tools\sdl\build-sdl.ps1 (Release, NMake, MSVC 14.52 x64), source paths trimmed (cl /d1trimfile)
+SHA256 EA3E543E99766FAD9DD6B77C77198AC7DC3878A242394030FF8D103C380CD9C5
