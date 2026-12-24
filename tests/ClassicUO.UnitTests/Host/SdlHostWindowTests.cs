@@ -41,8 +41,10 @@ namespace ClassicUO.UnitTests.Host
             public void GetPosition(IntPtr window, out int x, out int y) => (x, y) = Place;
             public void GetSizeInPoints(IntPtr window, out int width, out int height) => (width, height) = Points;
 
-            public void GetSizeInPixels(IntPtr window, out int width, out int height) =>
-                (width, height) = ((int)(Points.W * Density), (int)(Points.H * Density));
+            // as SDL on Wayland, where the fractional densities are: half away from zero
+            public void GetSizeInPixels(IntPtr window, out int width, out int height) => (width, height) = (Pixels(Points.W), Pixels(Points.H));
+
+            private int Pixels(int points) => (int)Math.Round((double)points * Density, MidpointRounding.AwayFromZero);
 
             public void SetSizeInPoints(IntPtr window, int width, int height)
             {
@@ -105,6 +107,8 @@ namespace ClassicUO.UnitTests.Host
             Assert.EndsWith("the reason", error.Message);
         }
 
+        // the last case cannot happen with our SDL, which keeps the flag on every display: it only shows that HighDpi is read from
+        // the window's flags and is not the constructor's argument
         [Theory]
         [InlineData(false, true, false)]
         [InlineData(true, true, true)]
@@ -124,6 +128,7 @@ namespace ClassicUO.UnitTests.Host
         [InlineData(2f, 1602, 900, "size 801x450")]
         [InlineData(2f, 1603, 901, "size 801x450")] // cut off, as FNA does
         [InlineData(1.5f, 1500, 900, "size 1000x600")]
+        [InlineData(1.25f, 1251, 900, "size 1000x720")] // 1001 points as pixels, on a window of 800: one point lost
         public void Request_Size_Converts_Pixels_To_Points_And_Centres(float density, int width, int height, string size)
         {
             var (window, sdl) = Create(density, highDpi: true);
@@ -138,6 +143,7 @@ namespace ClassicUO.UnitTests.Host
         [InlineData(1f, 800, 480)]
         [InlineData(2f, 1600, 960)]
         [InlineData(1.5f, 1200, 720)]
+        [InlineData(1.25f, 1000, 600)]
         public void Request_Of_The_Same_Size_Leaves_The_Window_Alone(float density, int width, int height)
         {
             var (window, sdl) = Create(density, highDpi: true);
@@ -147,11 +153,13 @@ namespace ClassicUO.UnitTests.Host
             Assert.Empty(sdl.Calls);
         }
 
-        // 1601 pixels are 1067.33 points: the window's own size must not shrink it by a rounding error
-        [Fact]
-        public void The_Windows_Own_Odd_Size_Leaves_It_Alone()
+        // 1001 points are 1502 pixels at 1.5 and 1251 at 1.25: the window's own size must not change it by a rounding error
+        [Theory]
+        [InlineData(1.25f)]
+        [InlineData(1.5f)]
+        public void The_Windows_Own_Odd_Size_Leaves_It_Alone(float density)
         {
-            var (window, sdl) = Create(1.5f, highDpi: true);
+            var (window, sdl) = Create(density, highDpi: true);
 
             for (int points = 640; points < 3000; points++)
             {

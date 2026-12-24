@@ -50,8 +50,8 @@ namespace ClassicUO.Host
             HighDpi = Has(SDL_WindowFlags.SDL_WINDOW_HIGH_PIXEL_DENSITY);
         }
 
-        /// <summary>Whether the window got the high pixel density. False also when it was asked for and the system has
-        /// none.</summary>
+        /// <summary>Whether the high pixel density was asked for, as SDL's flag says it. Our SDL keeps the flag on a display
+        /// without such a density too, so true does not mean a density above 1.</summary>
         public bool HighDpi { get; }
 
         /// <summary>Zero after <see cref="Dispose"/>.</summary>
@@ -131,6 +131,7 @@ namespace ClassicUO.Host
         }
 
         // in whole numbers, so that the window's own size in pixels always gives back its size in points
+        // cut off, decided: at densities such as 1.25 a saved size can lose one point, once; rounding could grow it at each login
         private static int ToPoints(int pixels, int oldPoints, int oldPixels) => (int)((long)pixels * oldPoints / oldPixels);
 
         public void Show() => _sdl.ShowWindow(_handle);

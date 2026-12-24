@@ -66,6 +66,12 @@ namespace ClassicUO.UnitTests.Host
             ("minimum size", s => SDL_SetWindowMinimumSize(s.Window.Handle, 700, 500)),
             ("below the minimum", s => s.Request(600, 300)),
             ("larger than the display", s => s.Request(3000, 2000)),
+            // as the login scene: restore, then a size. A hidden window only keeps the flag (SDL puts the maximising off until it
+            // is shown), and the dummy driver cannot maximise at all. A really maximised window would have to be shown
+            ("maximised", s => SDL_MaximizeWindow(s.Window.Handle)),
+            ("size when maximised", s => s.Request(760, 540)),
+            ("restored", s => SDL_RestoreWindow(s.Window.Handle)),
+            ("size when restored", s => s.Request(770, 530)),
             ("not resizable", s => s.Window.AllowUserResizing = false),
             ("size of a fixed window", s => s.Request(720, 520)),
             ("borderless", s => SDL_SetWindowBordered(s.Window.Handle, false)),
@@ -93,6 +99,7 @@ namespace ClassicUO.UnitTests.Host
 
             Assert.Contains(states, state => state.Contains("resizable True"));
             Assert.Contains(states, state => state.Contains("borderless True"));
+            Assert.Contains(states, state => state.Contains("maximised True"));
             Assert.All(states, state => Assert.Contains("hidden True", state));
         }
 
@@ -170,6 +177,7 @@ namespace ClassicUO.UnitTests.Host
             return $"{width}x{height} at {x},{y}, minimum {minWidth}x{minHeight}, flags {(ulong)flags:x}, " +
                 $"title '{SDL_GetWindowTitle(handle)}' '{window.Title}', bounds {window.ClientBounds}, back buffer {backWidth}x{backHeight}, " +
                 $"resizable {window.AllowUserResizing}, borderless {(flags & SDL_WindowFlags.SDL_WINDOW_BORDERLESS) != 0}, " +
+                $"maximised {(flags & SDL_WindowFlags.SDL_WINDOW_MAXIMIZED) != 0}, " +
                 $"hidden {(flags & SDL_WindowFlags.SDL_WINDOW_HIDDEN) != 0}, cursor {(bool)SDL_CursorVisible()}, screensaver {(bool)SDL_ScreenSaverEnabled()}";
         }
     }

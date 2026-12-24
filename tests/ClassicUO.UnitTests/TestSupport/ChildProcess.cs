@@ -83,7 +83,15 @@ namespace ClassicUO.UnitTests.TestSupport
             }
             finally
             {
-                Directory.Delete(folder, true);
+                // a folder that cannot go, say with a file still held, stays: an error from here would replace the test's own
+                try
+                {
+                    Directory.Delete(folder, true);
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    Console.WriteLine($"{folder} was not deleted: {e.Message}");
+                }
             }
         }
     }
