@@ -76,9 +76,17 @@ public static class AtlasPage
     public static void Write(string path, int size, int mips, PixelFormat format, ReadOnlySpan<byte> chain, bool compress)
         => Write(path, size, mips, format, chain, compress ? FileKind.ChunkedZstd : FileKind.Raw);
 
-    /// <summary>Writes a page as Kind 0 (raw) or chunked zstd (<paramref name="chunkBytes"/> per chunk).</summary>
-    public static void Write(string path, int size, int mips, PixelFormat format, ReadOnlySpan<byte> chain, ushort kind, int chunkBytes = ChunkedFile.DefaultChunkBytes)
+    /// <summary>Writes a page as Kind 0 (raw) or chunked zstd (<paramref name="chunkBytes"/> per chunk).
+    /// <paramref name="reuseFrom"/> is an earlier version of the page, whose stored chunks are copied where they decode to
+    /// the same bytes (<see cref="ChunkedFile.Write"/>).</summary>
+    public static void Write(string path, int size, int mips, PixelFormat format, ReadOnlySpan<byte> chain, ushort kind, int chunkBytes = ChunkedFile.DefaultChunkBytes, string? reuseFrom = null)
     {
+        var old = reuseFrom != null && kind == FileKind.ChunkedZstd ? File.ReadAllBytes(reuseFrom) : [];
+        if (old.Length > 0)
+        {
+            var oh = System.Runtime.InteropServices.MemoryMarshal.Read<FileHeader>(old);
+            if (oh.Magic != PackConst.MagicPage || oh.Kind != kind) old = [];
+        }
         using var fs = ReplacingFile.Create(path);
         StructIo.WriteHeader(fs, PackConst.MagicPage, kind);
         var h = new PageHeader { Width = (ushort)size, Height = (ushort)size, MipCount = (ushort)mips, Format = format, DataBytes = (uint)chain.Length };
@@ -96,7 +104,8 @@ public static class AtlasPage
                 {
                     System.Runtime.InteropServices.MemoryMarshal.Write(logical, in h);
                     chain.CopyTo(logical.AsSpan(hs));
-                    ChunkedFile.Write(fs, logical.AsSpan(0, hs + chain.Length), PackCodec.OfFileKind(kind, path), chunkBytes);
+                    ChunkedFile.Write(fs, logical.AsSpan(0, hs + chain.Length), PackCodec.OfFileKind(kind, path), chunkBytes,
+                        reuse: old.Length > 0 ? old.AsSpan(StructIo.SizeOf<FileHeader>()) : default);
                 }
                 finally { BufferPool.Return(logical); }
                 break;
