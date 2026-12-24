@@ -28,8 +28,8 @@ namespace ClassicUO.UnitTests.Graphics
 {
     /// <summary>
     /// The order in which FNA's game calls the client, and where the client waits. The real controller on a real device and a
-    /// window that is never shown; only the content (it needs a pack) and the picture are left out, and the waiter writes its
-    /// waits down and returns. The lists were recorded from the controller when it still was FNA's game itself.
+    /// window that only the test of Run shows; only the content (it needs a pack) and the picture are left out, and the waiter
+    /// writes its waits down and returns. The lists were recorded from the controller when it still was FNA's game itself.
     /// </summary>
     /// <remarks>"sleep" is the legacy loop's, "send" a packet reaching the socket. Run shows the window, off the screen and
     /// without the focus. A client without the driver session (FocusRule) never draws in a hidden window, so ticks that draw
@@ -340,11 +340,9 @@ namespace ClassicUO.UnitTests.Graphics
             /// <summary>Forgets the change, so the next tick does not wait for the displays to settle.</summary>
             public void SettleTheDisplays()
             {
-                SetField(Controller, typeof(GameController), "_displaySettle", new DisplaySettle());
+                Set(Controller, "_displaySettle", new DisplaySettle());
                 SDL.SDL_FlushEvents(0, uint.MaxValue);
             }
-
-            private static void SetField(object target, Type type, string field, object value) => type.GetField(field, Fields)!.SetValue(target, value);
 
             /// <summary>For FNA's next event pump: a part of the window has to be drawn again.</summary>
             public void Expose()
@@ -357,12 +355,13 @@ namespace ClassicUO.UnitTests.Graphics
             /// <summary>The client's own Run, from the start to an Exit in its first Update.</summary>
             public string[] Run()
             {
-                // Run shows the window: off the screen, and without taking the focus
+                // Run shows the window: without taking the focus, and off the screen. It is moved after the device is made, for
+                // which FNA may centre it, and before it is shown
                 SDL.SDL_SetHint("SDL_WINDOW_ACTIVATE_WHEN_SHOWN", "0");
 
                 try
                 {
-                    Assert.True(SDL.SDL_SetWindowPosition(_window, -20000, -20000));
+                    Client.Loading += () => Assert.True(SDL.SDL_SetWindowPosition(_window, -20000, -20000));
                     Client.Exits = true;
                     Controller.Run();
                 }
@@ -513,7 +512,13 @@ namespace ClassicUO.UnitTests.Graphics
         });
 #endif
 
-        [DeviceFact]
+        // elsewhere the window manager may not keep a window off the screen, and Wayland refuses to place one
+        private sealed class WindowsDeviceFactAttribute : FactAttribute
+        {
+            public WindowsDeviceFactAttribute() => Skip = PlatformSkip.Unless(OperatingSystem.IsWindows(), "Windows") ?? new DeviceFactAttribute().Skip;
+        }
+
+        [WindowsDeviceFact]
         [Trait("Category", "GpuDevice")]
         public void Run_Starts_The_Game_With_The_Focus_Before_The_First_Update() => OnWindowThread(() =>
         {
