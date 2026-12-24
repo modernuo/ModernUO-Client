@@ -117,8 +117,8 @@ namespace ClassicUO.Host
                         break;
 
                     // Not WINDOW_EXPOSED, for which FNA draws a frame here: the filter has marked a change. With present on change
-                    // Update draws it in this turn. With an fps cap, or inactive at the reduced rate, Update does not look at the
-                    // mark, and the picture waits for the next frame of that rate (up to 100 ms).
+                    // it is drawn at the next Update that may draw. With an fps cap, or inactive at the reduced rate, Update does not
+                    // look at the mark, and the picture waits for the next frame of that rate (up to 100 ms).
 
                     case SDL_EventType.SDL_EVENT_QUIT:
                         return false;

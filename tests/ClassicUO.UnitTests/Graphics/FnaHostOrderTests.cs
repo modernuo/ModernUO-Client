@@ -364,11 +364,17 @@ namespace ClassicUO.UnitTests.Graphics
 
             private static void SetField(object target, string field, object value) => target.GetType().GetField(field, Fields)!.SetValue(target, value);
 
-            /// <summary>A display event, on which the client's filter holds the presents.</summary>
+            /// <summary>A display event, on which the client's filter holds the presents, until <see cref="SettleTheDisplays"/>:
+            /// the hold's clock is put ahead, so a slow tick does not end it.</summary>
             public void ChangeADisplay()
             {
                 var changed = new SDL.SDL_Event { type = (uint)SDL.SDL_EventType.SDL_EVENT_DISPLAY_CONTENT_SCALE_CHANGED };
                 Assert.True(SDL.SDL_PushEvent(ref changed));
+
+                object settle = typeof(GameController).GetField("_displaySettle", Fields)!.GetValue(Controller);
+                long ahead = Environment.TickCount64 + 3_600_000;
+                SetField(settle, "_lastChangeMs", ahead);
+                SetField(settle, "_firstChangeMs", ahead);
             }
 
             /// <summary>Forgets the change, so the next tick does not wait for the displays to settle.</summary>
@@ -698,7 +704,7 @@ namespace ClassicUO.UnitTests.Graphics
             Assert.Equal(UnlessOwn(own, "Update", "sound buffers", "wait", "Exiting", "waiter gone"), rig.Loop(draws: false));
         });
 
-        [DeviceTheory]
+        [DrawingTheory]
         [InlineData(false)]
         [InlineData(true)]
         [Trait("Category", "GpuDevice")]
