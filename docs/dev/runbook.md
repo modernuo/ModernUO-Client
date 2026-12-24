@@ -122,6 +122,8 @@ Other arguments (the full list is the usage line the converter prints on an unkn
 
 | Argument | Meaning |
 |---|---|
+| `--previous <pack>` | The last published pack: its sprites and frames keep their places (see "The next release of a pack") |
+| `--created <UTC time>` | Write this time into the manifest. Without it the manifest has no time, so equal input gives an equal pack |
 | `--only <a,b,...>` | Convert only these sections into an existing `--out` and keep everything else |
 | `--facet-base 1=0[,a=b]` or `none` | Overlay facet = base facet pairs (pack-format.md, "Facet overlays"). Default: `1=0` when facets 0 and 1 both convert with the same size. `none` writes every facet self-contained |
 | `--no-maps`, `--no-anims`, `--no-gumps`, `--no-fonts`, `--no-cliloc`, `--no-speech`, `--no-sounds`, `--no-music` | Skip one section in a full run |
@@ -156,6 +158,19 @@ dotnet run -c Release --project <repo>/tools/Uo.Converter -- --uo <uo-install> -
 ```
 
 The converter never writes a pack file in place. It writes a temp file in the same folder and moves it over the target, which replaces the directory entry and leaves the hard-linked source untouched. It also drops stale files that an older pack linked in (`hues.bin`, `tiledata_ext.bin`) so the manifest stays correct. The manifest is rewritten with new hashes.
+
+### The next release of a pack
+
+Players download only what changed, so art must not move between releases. Give the last published pack:
+
+```
+dotnet run -c Release --project <repo>/tools/Uo.Converter -- --uo <uo-install> --out <new-pack> --previous <last-published-pack>
+```
+
+- Keep every published pack until the next one is made from it. Always use the last published one; an older one makes players download the art added since again.
+- The previous pack is only read, and may lie in a protected folder. The converter checks its files against its manifest and stops, before it writes anything, when they differ, when `--out` overlaps it, or when this run's page format, page size or chunk size is another one.
+- It works with `--only` too. It affects `art`, `tex` and `anims`.
+- Removed and edited art leaves unused space, and the animation tables only grow. Leave `--previous` out for a full repack: when the converter says that a table is full, or when much of the art was redrawn. Players then download all pages once.
 
 ### Protected pack folders
 

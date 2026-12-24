@@ -234,10 +234,21 @@ The mip chain follows: level 0 (side `s`), level 1 (`s/2`), and so on, back to b
 ### Packing rules
 
 - Every sprite has a 2-texel gutter on all sides, filled by extruding its edge texels (colours for B5G5R5A1, indices for Indexed8). A bilinear footprint at mip0 never leaves the sprite's cell, so for Indexed8 all four taps use the sprite's own palette.
-- Texels outside every cell are 0.
+- Texels outside every cell are 0, except where art was removed or replaced (next section).
 - Sprites are trimmed to their visible bounding box; the sprite table records the trim.
 - Identical sprites (same trimmed texels, trim and original size) share one rect.
 - Cell alignment is 1 texel.
+
+### Fixed places (`--previous`)
+
+A pack made with `--previous <last published pack>` keeps the places of that pack, so that a patcher sees old art as unchanged. Readers need nothing special.
+
+- A sprite or frame with the same content (texels, size, trim; for art also the original size) keeps its page and position, and a frame its palette number. The id does not matter.
+- Everything else is new art, also an edited sprite of the same size. New art and texmaps go on the newest page, below its last used row, starting at a frame border (256 rows in the ship profile), then on new pages. New animation frames always start a new page.
+- Older pages never change; their files are copied. On the newest page, zstd frames that decode to the same bytes are copied as stored.
+- `anim.bin` and `palettes.bin` only grow at the end: the numbers of old frames, direction records and palettes stay.
+- So a pack may hold things nothing uses: texels of removed or edited art, frames, direction records and palettes of removed bodies, and even whole pages at the end. Only a conversion without `--previous` packs everything anew.
+- The new pack depends on the previous one. The same input and the same previous pack give the same bytes.
 
 ## Sprite tables (`art/sprites.bin`, `tex/texmaps.bin`)
 
@@ -429,7 +440,7 @@ Mobiles, equipment and corpses. Frames are resolved at conversion time exactly a
 - Frame counts: MUL directions carry their own; for UOP, a group's frames split into `round(n / 5)` per direction (minimum 10 for equipment), with gaps filled by empty frames.
 - Equipment uses the item's animId (tiledata) as the body. ClassicUO draws it only when that body's type is equipment or human, checked at runtime.
 
-Frames are packed body, action, direction, frame, so one body's frames share few pages.
+Frames are packed body, action, direction, frame, so one body's frames share few pages. A pack made with `--previous` can also hold frames and direction records that no body uses (see "Fixed places").
 
 ### `palettes.bin`
 
@@ -696,7 +707,6 @@ camelCase JSON, read case-insensitively (`Uo.Pack.Manifest`):
   "version": 1,
   "sourcePath": "",
   "sourceClientVersion": "7.0.103.0",
-  "created": "<UTC timestamp>",
   "facets": [ { "index": 0, "width": 7168, "height": 4096, "blocksX": 896, "blocksY": 512, "regionBlocks": 64 },
               { "index": 1, "width": 7168, "height": 4096, "blocksX": 896, "blocksY": 512, "regionBlocks": 64,
                 "base": 0, "inheritedRegions": [ [0, 5], [0, 6] ] } ],
@@ -706,6 +716,8 @@ camelCase JSON, read case-insensitively (`Uo.Pack.Manifest`):
 ```
 
 `files` lists every file except the manifest, with paths relative to the pack root using `/`, sorted ordinally. The sha256 is lowercase hex of the file as stored, so it changes when a file is re-encoded to another kind. A patcher compares hashes to fetch only changed files. `bodies` records the body import choices that `anim/` was built with (see [bodies.md](bodies.md)); it is `null` in packs from before them, and a run that does not rebuild `anim/` keeps the old record.
+
+`created` (a UTC time) is written only when the converter gets `--created`; older packs always have it. Nothing reads it.
 
 New asset conversions leave `sourcePath` empty. It is a legacy informational field, never a loading or content-binding input; local install/authoring paths must not be published. Older manifests can still be read. Metadata-only stages preserve unrelated manifest fields, so audit an older source manifest before publishing a derived pack.
 
