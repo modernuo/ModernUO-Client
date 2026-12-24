@@ -19,6 +19,7 @@ namespace ClassicUO
         private volatile bool _displayApplyDue;
         private volatile bool _displayScaleDeferred, _displayAdapterDeferred;
         private int _displayScaleFromWidth, _displayScaleFromHeight;
+        private int _settledWidth, _settledHeight; // the client size at the last settled scale
         private bool _displayHolding;
 
         /// <summary>Event filter part. True when the guard handled the event; <paramref name="keep"/> false drops it before FNA
@@ -72,15 +73,33 @@ namespace ClassicUO
             return true;
         }
 
-        // the DPI rescale reads the client size when the first scale event of a change arrives, as it did when it ran from the
-        // event, not after the OS may have resized the window for the new DPI
+        // The DPI rescale starts from the client size before the change. On Windows that is not always the size at the scale
+        // event: Windows may have told the window its new DPI earlier, and since 3.4.22 SDL scales a resizable window then, so
+        // the ratio would come on top of that.
         private void DeferDisplayScaleChange()
         {
             if (!_displayScaleDeferred)
             {
-                Rectangle client = Window.ClientBounds;
-                (_displayScaleFromWidth, _displayScaleFromHeight) = (client.Width, client.Height);
+                if (WindowSizing.SystemDpi(Window.Handle) == 0)
+                {
+                    NoteSettledSize();
+                }
+
+                (_displayScaleFromWidth, _displayScaleFromHeight) = (_settledWidth, _settledHeight);
                 _displayScaleDeferred = true;
+            }
+        }
+
+        // The size counts while Windows and SDL agree about the scale and no change of it waits: a resize outside that can be SDL's
+        // own, for a scale event that is still to come.
+        private void NoteSettledSize()
+        {
+            uint dpi = WindowSizing.SystemDpi(Window.Handle);
+
+            if (!_displayScaleDeferred && (dpi == 0 || dpi == (uint)Math.Round(Window.DisplayScale * 96)))
+            {
+                Rectangle client = Window.ClientBounds;
+                (_settledWidth, _settledHeight) = (client.Width, client.Height);
             }
         }
 
@@ -169,6 +188,7 @@ namespace ClassicUO
             }
 
             SyncBackBufferToWindow();
+            NoteSettledSize();
         }
 
         private void RefreshDisplayOutput(long now)

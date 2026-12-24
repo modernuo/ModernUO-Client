@@ -448,6 +448,7 @@ namespace ClassicUO
             _host.StartTextInput();
 
             (_displayScale, _displayDensity) = (DpiScale, Window.PixelDensity);
+            NoteSettledSize();
         }
 
         void IHostedGame.Load()
@@ -1668,6 +1669,11 @@ namespace ClassicUO
                 LoopStats.NoteInputEvent(sdlEvent->type, sdlEvent->common.timestamp);
             }
 
+            if (sdlEvent->type == (uint)SDL_EventType.SDL_EVENT_WINDOW_RESIZED)
+            {
+                NoteSettledSize();
+            }
+
             if (DeviceLostRule.DropsEvent(GpuDeviceLost.Surviving, sdlEvent->type))
             {
                 return false; // FNA would reset the back buffer or the device on the lost device
@@ -1948,8 +1954,13 @@ namespace ClassicUO
                 }
                 case SDL_EventType.SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED:
                 case SDL_EventType.SDL_EVENT_WINDOW_DISPLAY_CHANGED:
-                    Rectangle scaledFrom = Window.ClientBounds;
-                    ApplyDisplayScaleChange(scaledFrom.Width, scaledFrom.Height);
+                    // In the next Update, not from the event: Windows may still have SDL to tell, which then resizes the window too.
+                    // Outside pass-through only a scale event without a change comes here.
+                    if (_displaySettle.PassThrough)
+                    {
+                        DeferDisplayScaleChange();
+                        _displayApplyDue = true;
+                    }
 
                     break;
             }
@@ -1958,7 +1969,7 @@ namespace ClassicUO
         }
 
         // the effective DPI scale may have changed (the window display or its scale changed); the display change guard runs it at
-        // the settle instead of from the event, on the client size read at the event (from the event only in pass-through).
+        // the settle instead of from the event (in pass-through in the next Update), on the client size from before the change.
         // The size is in window units (points), which do not change with the pixel density.
         private void ApplyDisplayScaleChange(int clientWidth, int clientHeight)
         {

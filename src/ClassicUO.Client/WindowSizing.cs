@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 using System;
+using System.Runtime.InteropServices;
 using ClassicUO.Renderer;
 using Microsoft.Xna.Framework;
 using static SDL3.SDL;
@@ -35,5 +36,21 @@ namespace ClassicUO
             SDL_SetWindowPosition(window, centered, centered);
             resize();
         }
+
+        /// <summary>The DPI Windows has given the window, which can be ahead of SDL's display scale. Zero on other systems.</summary>
+        public static uint SystemDpi(IntPtr window)
+        {
+            if (!OperatingSystem.IsWindows())
+            {
+                return 0;
+            }
+
+            IntPtr hwnd = SDL_GetPointerProperty(SDL_GetWindowProperties(window), SDL_PROP_WINDOW_WIN32_HWND_POINTER, IntPtr.Zero);
+
+            return hwnd == IntPtr.Zero ? 0 : GetDpiForWindow(hwnd);
+        }
+
+        [DllImport("user32.dll")]
+        private static extern uint GetDpiForWindow(IntPtr window);
     }
 }
