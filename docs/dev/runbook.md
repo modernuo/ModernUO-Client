@@ -16,7 +16,7 @@ Related docs: [pack-format.md](pack-format.md), [data-formats.md](data-formats.m
   | Path | Upstream | Fork |
   |---|---|---|
   | `external/FNA` | `modernuo/FNA`, branch `modernuo/26.10-patched` | yes |
-  | `external/SDL` | `modernuo/SDL`, branch `modernuo/3.4.18-patched` | yes |
+  | `external/SDL` | `modernuo/SDL`, branch `modernuo/3.4.22-patched` | yes |
   | `external/FileEmbed` | `SirCxyrtyx/FileEmbed` | no |
 
   FNA carries nested submodules (FNA3D among them; `tools/fna3d/build-fna3d.ps1` builds FNA3D from the `modernuo` fork), so the recursive flag is required. A fresh worktree has empty submodule folders until you run the command.
