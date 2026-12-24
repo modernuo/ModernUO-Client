@@ -20,6 +20,7 @@ namespace ClassicUO.UnitTests.Renderer
         public void No_image_moves_when_a_new_one_fits_in_no_hole()
         {
             Assert.True(SDL_InitSubSystem(SDL_InitFlags.SDL_INIT_VIDEO), SDL_GetError());
+            VulkanDeviceFactAttribute.ForceVulkan();
             IntPtr device = IntPtr.Zero;
 
             try
@@ -28,6 +29,11 @@ namespace ClassicUO.UnitTests.Renderer
                 Assert.True(device != IntPtr.Zero, SDL_GetError());
 
                 IntPtr[] textures = Enumerable.Range(0, 6).Select(_ => CreateTarget(device, Side, Side)).ToArray();
+                IntPtr[] blocks = textures.Select(Block).ToArray();
+                int blockCount = blocks.Distinct().Count();
+
+                Assert.True(blockCount == 1, $"Not testable here: the six images are in {blockCount} blocks of video memory, not one, so nothing would be moved.");
+
                 IntPtr commands = SDL_AcquireGPUCommandBuffer(device);
 
                 foreach (IntPtr texture in textures)
@@ -47,6 +53,7 @@ namespace ClassicUO.UnitTests.Renderer
 
                 // 16 MiB: needs a new block, which is what made SDL mark the first one; the next submit moved its images
                 IntPtr larger = CreateTarget(device, 2560, 1600);
+                Assert.True(Block(larger) != blocks[0], "Not testable here: the larger image fitted in the first block, so nothing would be moved.");
                 SubmitEmpty(device, 5);
 
                 Assert.Equal(before, kept.Select(ActiveImage));
@@ -71,8 +78,19 @@ namespace ClassicUO.UnitTests.Renderer
                     SDL_DestroyGPUDevice(device);
                 }
 
+                SDL_ResetHint(SDL_HINT_GPU_DRIVER);
                 SDL_QuitSubSystem(SDL_InitFlags.SDL_INIT_VIDEO);
             }
+        }
+
+        // The block of video memory an image is in. SDL's VulkanTexture is the container (the handle), an index and the used
+        // region; VulkanMemoryUsedRegion starts with its allocation.
+        private static IntPtr Block(IntPtr texture)
+        {
+            IntPtr image = ActiveImage(texture);
+            Assert.True(Marshal.ReadIntPtr(image) == texture, "SDL's texture struct has changed.");
+
+            return Marshal.ReadIntPtr(Marshal.ReadIntPtr(image, 2 * IntPtr.Size));
         }
 
         // SDL has no call that tells which image is behind a texture. A handle is SDL's VulkanTextureContainer
@@ -146,6 +164,9 @@ namespace ClassicUO.UnitTests.Renderer
     {
         private static readonly Lazy<string> _missing = new(Missing);
 
+        // SDL_GPU_DRIVER in the environment would override the "vulkan" asked for by name; undone by SDL_ResetHint
+        internal static void ForceVulkan() => SDL_SetHintWithPriority(SDL_HINT_GPU_DRIVER, "vulkan", SDL_HintPriority.SDL_HINT_OVERRIDE);
+
         public VulkanDeviceFactAttribute()
         {
             Skip = _missing.Value;
@@ -163,12 +184,15 @@ namespace ClassicUO.UnitTests.Renderer
                 return $"no SDL video: {SDL_GetError()}";
             }
 
+            ForceVulkan();
+
             try
             {
                 return SDL_GPUSupportsShaderFormats(SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_SPIRV, "vulkan") ? null : $"no Vulkan device: {SDL_GetError()}";
             }
             finally
             {
+                SDL_ResetHint(SDL_HINT_GPU_DRIVER);
                 SDL_QuitSubSystem(SDL_InitFlags.SDL_INIT_VIDEO);
             }
         }
