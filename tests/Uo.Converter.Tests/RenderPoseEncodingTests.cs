@@ -43,7 +43,7 @@ public class RenderPoseEncodingTests : IDisposable
             data = format switch
             {
                 PixelFormat.Rgba8 => bytes.ToArray(),
-                PixelFormat.B5G5R5A1 => PageCodec.EncodeB5G5R5A1(bytes, 256, 1),
+                PixelFormat.B5G5R5A1 => PagePixels.EncodeB5G5R5A1(bytes, 256, 1),
                 PixelFormat.Bc7 when rgba == 0xFE0000FEU => ConstantBc7Red(),
                 PixelFormat.Bc7 => PageCodec.EncodeBc7(bytes.ToArray(), 256, 1),
                 _ => throw new ArgumentOutOfRangeException(nameof(format))

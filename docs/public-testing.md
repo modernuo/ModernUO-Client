@@ -175,6 +175,7 @@ These should change nothing you can see. Report crashes, disconnects, stutter, i
 | `event_loop_macos` | macOS only: the same as `event_loop_linux`. |
 | `anim_atlas_lru` | Compatibility renderer: animation memory is freed when unused. Watch memory over a long session and animations that briefly vanish. |
 | `shared_cliloc` | Several clients on one machine share their text tables. |
+| `art_layout_cache` | After several game updates, the client tidies its copy of the art in the background and uses it from the next start on, which saves video memory. Needs about 100 MB of disk for each game version, for at most two of them. Watch for stutter in the first minute after an update, and for wrong or missing art after the next start. |
 | `gump_decode_budget` | Limits memory used while many large gumps load at once. |
 | `text_quad_cache`, `ui_gump_dirty`, `item_prep_rows`, `item_pick_early_reject` | Internal speed-ups. Should look identical. `ui_gump_dirty`: watch for gumps or the cursor not updating. |
 
@@ -193,3 +194,4 @@ The two `cot_` switches act on Options > Circle of Transparency, type **Gradient
 - **2026-12-21:** Added `world_map_tiles`.
 - **2026-12-22:** Added `world_map_ground_textures`, on by default; it needs `world_map_tiles`.
 - **2026-12-22:** World map: names, health bars and markers are easier to read. Name style in the map's menu chooses the look; Classic is the old one.
+- **2026-12-24:** Added `art_layout_cache`.

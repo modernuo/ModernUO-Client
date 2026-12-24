@@ -8,6 +8,8 @@ public sealed class PackTables
 {
     public RenderMetadata RenderMetadata;
     public SpriteEntry[] Sprites, Texmaps;
+    /// <summary>The folder with the art pages <see cref="Sprites"/> names; null = the pack's art folder.</summary>
+    public string ArtDir;
     public int HueCount;
     public uint[] Hues;
     public AnimBodyEntry[] AnimBodies;
@@ -110,7 +112,8 @@ public sealed class PackSet
     {
         Root = root;
         RenderMetadata = shared?.RenderMetadata ?? Uo.Pack.RenderMetadata.Empty;
-        Sprites = shared?.Sprites ?? SpriteTable.Read(Path.Combine(root, "art", "sprites.bin"));
+        var artDir = shared?.ArtDir ?? Path.Combine(root, "art");
+        Sprites = shared?.Sprites ?? SpriteTable.Read(Path.Combine(artDir, "sprites.bin"));
         var texPath = Path.Combine(root, "tex", "texmaps.bin");
         Texmaps = shared?.Texmaps ?? (File.Exists(texPath) ? SpriteTable.Read(texPath) : []);
         // The compact 12-byte arrays are built from the pack's single tiledata.bin (no separate renderer copy since pack 1.1).
@@ -124,11 +127,12 @@ public sealed class PackSet
         }
         StaticNoCot = shared?.StaticNoCot;
 
-        var artPages = CountPages(Path.Combine(root, "art"));
+        var artPaths = PageFiles(artDir);
+        var artPages = artPaths.Length;
         var texPages = CountPages(Path.Combine(root, "tex"));
         TexPageBase = artPages;
         PagePaths = new string[artPages + texPages];
-        for (int i = 0; i < artPages; i++) PagePaths[i] = PackConst.PagePath(Path.Combine(root, "art"), i);
+        artPaths.CopyTo(PagePaths, 0);
         for (int i = 0; i < texPages; i++) PagePaths[artPages + i] = PackConst.PagePath(Path.Combine(root, "tex"), i);
 
         // One pack = one format: the Texture2DArray has a single format, so every page must match.
@@ -223,6 +227,14 @@ public sealed class PackSet
         }
         else FacetOverlay.Validate([f]);
         return (facet, dir, f.Width, f.Height, f.BlocksX, f.BlocksY, f.RegionBlocks, f, baseDir);
+    }
+
+    /// <summary>A folder's pages in page order.</summary>
+    public static string[] PageFiles(string dir)
+    {
+        var files = new string[CountPages(dir)];
+        for (int i = 0; i < files.Length; i++) files[i] = PackConst.PagePath(dir, i);
+        return files;
     }
 
     static int CountPages(string dir)

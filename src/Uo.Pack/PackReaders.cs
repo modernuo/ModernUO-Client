@@ -1,9 +1,10 @@
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using Uo.Buffers;
 
 namespace Uo.Pack;
 
-/// <summary>Sprite tables (art/sprites.bin, tex/texmaps.bin): a count followed by SpriteEntry[].</summary>
+/// <summary>Sprite tables (art/sprites.bin, tex/texmaps.bin): a count followed by SpriteEntry[], raw or chunked.</summary>
 public static class SpriteTable
 {
     public static void Write(string path, ReadOnlySpan<SpriteEntry> entries)
@@ -18,10 +19,29 @@ public static class SpriteTable
     public static SpriteEntry[] Read(string path)
     {
         using var fs = File.OpenRead(path);
-        StructIo.ReadHeader(fs, PackConst.MagicSprites);
+        var file = StructIo.ReadHeaderFull(fs, PackConst.MagicSprites);
+        if (file.Kind != FileKind.Raw) return ReadChunked(fs, PackCodec.OfFileKind(file.Kind, path), path);
         var count = StructIo.Read<int>(fs);
+        if (count < 0 || (long)count * StructIo.SizeOf<SpriteEntry>() > fs.Length - fs.Position)
+            throw new InvalidDataException($"{path}: {count} entries do not fit the file");
         var entries = new SpriteEntry[count];
         StructIo.ReadSpan<SpriteEntry>(fs, entries);
+        return entries;
+    }
+
+    // The converter does not write chunked tables yet: clients that read them must be out first. Small chunks let a
+    // patcher fetch only the entries around a changed id.
+    private static SpriteEntry[] ReadChunked(Stream s, ushort codec, string path)
+    {
+        var body = new byte[s.Length - s.Position];
+        s.ReadExactly(body);
+        long bytes = (long)ChunkedFile.ReadHeader(body).LogicalBytes - sizeof(int);
+        if (bytes < 0 || bytes % StructIo.SizeOf<SpriteEntry>() != 0)
+            throw new InvalidDataException($"{path}: a size of {bytes + sizeof(int)} bytes is no sprite table");
+        var entries = new SpriteEntry[bytes / StructIo.SizeOf<SpriteEntry>()];
+        int count = 0;
+        ChunkedFile.Decode(body, PackCodec.ForThread(codec, path), MemoryMarshal.AsBytes(entries.AsSpan()), sizeof(int), MemoryMarshal.AsBytes(new Span<int>(ref count)));
+        if (count != entries.Length) throw new InvalidDataException($"{path}: {count} entries named, {entries.Length} stored");
         return entries;
     }
 }
@@ -79,7 +99,7 @@ public static class AtlasPage
     /// <summary>Writes a page as Kind 0 (raw) or chunked zstd (<paramref name="chunkBytes"/> per chunk).
     /// <paramref name="reuseFrom"/> is an earlier version of the page, whose stored chunks are copied where they decode to
     /// the same bytes (<see cref="ChunkedFile.Write"/>).</summary>
-    public static void Write(string path, int size, int mips, PixelFormat format, ReadOnlySpan<byte> chain, ushort kind, int chunkBytes = ChunkedFile.DefaultChunkBytes, string? reuseFrom = null)
+    public static void Write(string path, int size, int mips, PixelFormat format, ReadOnlySpan<byte> chain, ushort kind, int chunkBytes = ChunkedFile.DefaultChunkBytes, string? reuseFrom = null, int? level = null)
     {
         var old = reuseFrom != null && kind == FileKind.ChunkedZstd ? File.ReadAllBytes(reuseFrom) : [];
         if (old.Length > 0)
@@ -104,7 +124,7 @@ public static class AtlasPage
                 {
                     System.Runtime.InteropServices.MemoryMarshal.Write(logical, in h);
                     chain.CopyTo(logical.AsSpan(hs));
-                    ChunkedFile.Write(fs, logical.AsSpan(0, hs + chain.Length), PackCodec.OfFileKind(kind, path), chunkBytes,
+                    ChunkedFile.Write(fs, logical.AsSpan(0, hs + chain.Length), PackCodec.OfFileKind(kind, path), chunkBytes, level,
                         reuse: old.Length > 0 ? old.AsSpan(StructIo.SizeOf<FileHeader>()) : default);
                 }
                 finally { BufferPool.Return(logical); }

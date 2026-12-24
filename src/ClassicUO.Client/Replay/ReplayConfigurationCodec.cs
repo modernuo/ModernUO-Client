@@ -78,6 +78,7 @@ internal static class ReplayConfigurationCodec
         bytes.Value("anim_atlas_lru"); bytes.Value(s.AnimAtlasLru);
         bytes.Value("atlas_lru"); bytes.Value(s.AtlasLru);
         bytes.Value("shared_cliloc"); bytes.Value(s.SharedCliloc);
+        bytes.Value("art_layout_cache"); bytes.Value(s.ArtLayoutCache);
         bytes.Value("opl_request_budget"); bytes.Value(s.OplRequestBudget);
         bytes.Value("walk_maxz_continue"); bytes.Value(s.WalkMaxZContinue);
         bytes.Value("depth_model"); bytes.Value(s.DepthModel);
