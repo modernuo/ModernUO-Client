@@ -1855,19 +1855,9 @@ namespace ClassicUO
                 // but we need to make sure to resize the window properly
                 // This is especially important when the window size is restricted, for example
                 // in the LoginScene
-                WindowOnClientSizeChanged(
-                    Client.Game.ScaleWithDpi(clientWidth, previousDpi: _displayScale),
-                    Client.Game.ScaleWithDpi(clientHeight, previousDpi: _displayScale),
-                    explicitSize: true
-                );
-
-                SDL_GetWindowMinimumSize(Client.Game.Window.Handle, out int previousMinWidth, out int previousMinHeight);
-
-                SDL_SetWindowMinimumSize(
-                    Client.Game.Window.Handle,
-                    Client.Game.ScaleWithDpi(previousMinWidth, previousDpi: _displayScale),
-                    Client.Game.ScaleWithDpi(previousMinHeight, previousDpi: _displayScale)
-                );
+                int width = ScaleWithDpi(clientWidth, previousDpi: _displayScale);
+                int height = ScaleWithDpi(clientHeight, previousDpi: _displayScale);
+                WindowSizing.Rescale(Window.Handle, _displayScale, DpiScale, () => WindowOnClientSizeChanged(width, height, explicitSize: true));
 
                 _displayScale = DpiScale;
                 RefreshGeometry();

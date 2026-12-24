@@ -138,11 +138,18 @@ namespace ClassicUO
             ApplyHeldDisplayWork();
         }
 
-        // What a change held, in the order base ran it from the events: the DPI rescale, then the explicit resize, then the
-        // back buffer synced to the window (the OS may have moved or resized it meanwhile), and the adapter reset last so it
-        // resets once with the final, already clamped size.
+        // What a change held: the adapter reset first, because FNA centres the window at every size change on the adapter's
+        // display, and with the old adapter the rescale would send the window back to the display it came from (one more device
+        // reset per change of display). Then the DPI rescale, the explicit resize, and the back buffer synced to the window
+        // (the OS may have moved or resized it meanwhile).
         private void ApplyHeldDisplayWork()
         {
+            if (_displayAdapterDeferred)
+            {
+                _displayAdapterDeferred = false;
+                ResetAdapterForWindowDisplay();
+            }
+
             if (_displayScaleDeferred)
             {
                 _displayScaleDeferred = false;
@@ -162,12 +169,6 @@ namespace ClassicUO
             }
 
             SyncBackBufferToWindow();
-
-            if (_displayAdapterDeferred)
-            {
-                _displayAdapterDeferred = false;
-                ResetAdapterForWindowDisplay();
-            }
         }
 
         private void RefreshDisplayOutput(long now)
