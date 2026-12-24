@@ -186,6 +186,10 @@ public sealed class PreviousAnims
         return found;
     }
 
+    /// <summary>Tables without pages, for tests of <see cref="AnimTables"/>: no frame content is known.</summary>
+    public static PreviousAnims FromTables(AnimBodyEntry[] bodies, AnimDirEntry[] dirs, AnimFrameEntry[] frames, uint[] framePalette, ushort[] palettes) =>
+        new() { Bodies = bodies, Dirs = dirs, Frames = frames, FramePalette = framePalette, Palettes = palettes };
+
     internal static PreviousAnims Load(string dir, int pages)
     {
         int side = ConvertOptions.AnimPageSize;
