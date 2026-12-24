@@ -25,6 +25,8 @@ string? gumpDef = null;
 string? audioReport = null;
 string? clientVersionArg = null, cuoSettingsArg = null, bodyChoicesArg = null, layerRulesArg = null, lightClassesArg = null;
 string? renderMetadataArg = null;
+string? previousArg = null; // --previous: the last published pack, whose sprite and frame places are kept
+DateTime? created = null;
 HashSet<string>? only = null; // --only: convert just these stages into an existing pack, keeping everything else
 for (int i = 0; i < args.Length; i++)
 {
@@ -66,6 +68,16 @@ for (int i = 0; i < args.Length; i++)
         case "--export-layer-rules": return ExportLayerRules(args[++i]);
         // light_alpha_fade: the light shape classes as JSON (a shard's own shapes); --export-light-classes writes the seed
         case "--light-classes": lightClassesArg = args[++i]; break;
+        case "--previous": previousArg = args[++i]; break;
+        case "--created":
+            if (!DateTime.TryParse(args[++i], System.Globalization.CultureInfo.InvariantCulture,
+                    System.Globalization.DateTimeStyles.AssumeUniversal | System.Globalization.DateTimeStyles.AdjustToUniversal, out var createdAt))
+            {
+                Console.Error.WriteLine($"--created {args[i]}: not a time (use for example 2026-12-23T00:00:00Z)");
+                return 1;
+            }
+            created = createdAt;
+            break;
         case "--render-metadata": renderMetadataArg = args[++i]; break;
         case "--export-render-metadata":
             try { string directory = args[++i]; RenderSemanticConvert.ExportDefaults(directory); RenderPlacementConvert.ExportDefaults(directory); RenderPlacementPatchConvert.ExportDefaults(directory); return 0; }
@@ -121,7 +133,7 @@ for (int i = 0; i < args.Length; i++)
         }
         case "--bench-bc7": Bench.Bc7(args[++i]); return 0;
         default:
-            Console.WriteLine("usage: Uo.Converter [--uo <client dir>] --out <pack dir> [--client-version x.y.z.w | --cuo-settings <settings.json>] [--debug <png dir>] [--packs-root <published packs root>] [--format b5g5r5a1|rgba8|bc7] [--bc7-quality fast|balanced|bestquality] [--bc7-refine-db 28] [--raw-regions] [--raw-pages|--compress-pages] [--zstd-level 19] [--zstd-checksum] [--chunk-bytes n] [--page-size 2048] [--anim-page-size 1024] [--anim-format indexed8|page] [--indexed-mips none|b16] [--threads n] [--pages a-b] [--facets 0,1] [--facet-base 1=0|none] [--regions n] [--no-maps] [--no-map-diffs] [--no-anims] [--no-gumps] [--no-fonts] [--no-cliloc] [--no-speech] [--no-sounds] [--no-music] [--raw-gumps] [--raw-text] [--text-small n] [--cliloc-compress] [--cliloc-skip ext,ext] [--no-cliloc-overrides] [--cliloc-overrides <Clilocs.txt>] [--gump-small n] [--gump-def <file>] [--gump-report] [--audio-report <pack>] [--only art,tex,hues,tiledata,data,gumps,fonts,cliloc,speech,sounds,music,skills,multimap,stringdict,loose,lightclass,maps,anims,render-items,render-statics,render-seasons,render-groups,render-placements,render-placement-patches,render-poses,render-profiles,render-clips] [--render-metadata <directory>] [--export-render-metadata <directory>] [--draft-render-metadata <new-directory> --bodies <ids> --pack <pack>] [--export-render-visual-defaults <directory> --pack <pack> --bodies <ids>] [--anims-only] [--body-choices bodies.json] [--layer-rules rules.json] [--export-layer-rules rules.json] [--light-classes classes.json] [--export-light-classes classes.json] [--bodies 400,0xC8] [--verify-only]");
+            Console.WriteLine("usage: Uo.Converter [--uo <client dir>] --out <pack dir> [--previous <last published pack>] [--created <UTC time>] [--client-version x.y.z.w | --cuo-settings <settings.json>] [--debug <png dir>] [--packs-root <published packs root>] [--format b5g5r5a1|rgba8|bc7] [--bc7-quality fast|balanced|bestquality] [--bc7-refine-db 28] [--raw-regions] [--raw-pages|--compress-pages] [--zstd-level 19] [--zstd-checksum] [--chunk-bytes n] [--page-size 2048] [--anim-page-size 1024] [--anim-format indexed8|page] [--indexed-mips none|b16] [--threads n] [--pages a-b] [--facets 0,1] [--facet-base 1=0|none] [--regions n] [--no-maps] [--no-map-diffs] [--no-anims] [--no-gumps] [--no-fonts] [--no-cliloc] [--no-speech] [--no-sounds] [--no-music] [--raw-gumps] [--raw-text] [--text-small n] [--cliloc-compress] [--cliloc-skip ext,ext] [--no-cliloc-overrides] [--cliloc-overrides <Clilocs.txt>] [--gump-small n] [--gump-def <file>] [--gump-report] [--audio-report <pack>] [--only art,tex,hues,tiledata,data,gumps,fonts,cliloc,speech,sounds,music,skills,multimap,stringdict,loose,lightclass,maps,anims,render-items,render-statics,render-seasons,render-groups,render-placements,render-placement-patches,render-poses,render-profiles,render-clips] [--render-metadata <directory>] [--export-render-metadata <directory>] [--draft-render-metadata <new-directory> --bodies <ids> --pack <pack>] [--export-render-visual-defaults <directory> --pack <pack> --bodies <ids>] [--anims-only] [--body-choices bodies.json] [--layer-rules rules.json] [--export-layer-rules rules.json] [--light-classes classes.json] [--export-light-classes classes.json] [--bodies 400,0xC8] [--verify-only]");
             return 1;
     }
 }
@@ -285,6 +297,21 @@ if (only != null && !formatGiven && File.Exists(PackConst.PagePath(Path.Combine(
     ConvertOptions.ChunkedPages = PackCodec.OfFileKind(kind, p0) != PackCodec.Raw;
 }
 
+// The previous pack is read and checked before anything is cleared or written.
+PreviousPack? previous = null;
+if (convert && !readOnlyReport)
+{
+    var placed = new[] { "art", "tex", "anims" }.Where(Want).ToHashSet();
+    if (previousArg != null && placed.Count == 0) Console.WriteLine("  warning: --previous is ignored: neither art, tex nor anims are converted in this run");
+    else if (previousArg != null)
+    {
+        try { previous = PreviousPack.Open(previousArg, outDir, placed); }
+        catch (PreviousPackException e) { Console.Error.WriteLine($"previous pack: {e.Message}"); return 1; }
+    }
+    else if (placed.Count > 0)
+        Console.WriteLine("  new layout: players of an earlier pack download these pages again; pass --previous <last published pack> to avoid that");
+}
+
 var total = Stopwatch.StartNew();
 if (!readOnlyReport) Directory.CreateDirectory(debugDir); // the read-only reports write nothing, not even this folder
 ConvertOptions.DebugDir = debugDir;
@@ -389,9 +416,14 @@ if (convert)
             return $"{table.Rows.Length / table.Stride} semantic rows";
         });
 
-    if (Want("art")) stats["art"] = Stage("art", () => ArtConvert.Art(fm, outDir));
-    if (Want("tex")) stats["tex"] = Stage("tex", () => ArtConvert.Tex(fm, outDir));
-    if (bodyPlan != null) stats["anims"] = Stage("anims", () => AnimConvert.Run(fm, outDir, bodyPlan));
+    if (Want("art")) stats["art"] = Stage("art", () => ArtConvert.Art(fm, outDir, previous?.Art));
+    if (Want("tex")) stats["tex"] = Stage("tex", () => ArtConvert.Tex(fm, outDir, previous?.Tex));
+    if (bodyPlan != null)
+    {
+        // full tables or page numbers show only while packing; the output is then incomplete
+        try { stats["anims"] = Stage("anims", () => AnimConvert.Run(fm, outDir, bodyPlan, previous?.Anims)); }
+        catch (PreviousPackException e) { Console.Error.WriteLine(e.Message); return 1; }
+    }
     else if (bodyChoicesArg != null) Console.WriteLine("  warning: --body-choices is ignored: anims are not converted in this run");
     if (ConvertOptions.Format == Uo.Pack.PixelFormat.Bc7)
         Console.WriteLine($"  bc7: {PageCodec.RefineStats.Encoded} non-trivial blocks encoded, {PageCodec.RefineStats.Refined} re-encoded at Balanced (refine below {ConvertOptions.Bc7RefineDb} dB)");
@@ -475,7 +507,7 @@ if (convert)
         });
         var m = new Manifest
         {
-            SourceClientVersion = versionText, Created = DateTime.UtcNow, Facets = facets, Files = entries.ToList(),
+            SourceClientVersion = versionText, Created = created, Facets = facets, Files = entries.ToList(),
             // anim/ keeps the choices it was built with when this run did not rebuild it
             Bodies = bodyChoices?.ToRecord() ?? (File.Exists(oldManifest) ? ManifestFileIo.Read(oldManifest).Bodies : null),
             RenderMetadata = previousMetadata,

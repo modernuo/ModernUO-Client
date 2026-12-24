@@ -358,7 +358,10 @@ public sealed class Manifest
     public int Version { get; set; } = PackConst.Version;
     public string SourcePath { get; set; } = "";
     public string SourceClientVersion { get; set; } = "";
-    public DateTime Created { get; set; }
+    /// <summary>Informational, and written only when the converter is told a time (--created): a clock value would change the
+    /// manifest of every conversion. Nothing reads it.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public DateTime? Created { get; set; }
     public List<FacetInfo> Facets { get; set; } = new();
     public List<ManifestFile> Files { get; set; } = new();
     /// <summary>The body import choices anim/ was built with (bodies.json, resolved); null in packs from before them (= the legacy rules, policy 0).</summary>
