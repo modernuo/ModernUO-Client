@@ -16,11 +16,25 @@ namespace ClassicUO.UnitTests.Graphics
         private FnaHost Started(bool vsync = true, bool mailbox = false)
         {
             var host = new FnaHost(_fna, vsync, mailbox);
-            _fna.GameCreatesDevice();
-            host.CreateDevice(new byte[3]);
+            host.CreateDevice(5, 800, 480, new byte[3]);
             _fna.Take();
 
             return host;
+        }
+
+        [Fact]
+        public void A_Frame_Begins_Only_With_A_Device()
+        {
+            GfxHost host = new FnaHost(_fna, true, false);
+            Assert.Equal(2ul, host.PrepareWindow());
+            Assert.False(host.BeginFrame());
+
+            host.CreateDevice(5, 800, 480, new byte[3]);
+            _fna.Take();
+
+            Assert.True(host.BeginFrame());
+            host.Present();
+            Assert.Equal(new[] { "present" }, _fna.Take());
         }
 
         [Fact]
@@ -33,12 +47,11 @@ namespace ClassicUO.UnitTests.Graphics
             Assert.False(host.HasDevice);
             Assert.Null(host.Gfx);
 
-            _fna.GameCreatesDevice();
-            Assert.Same(_fna.Recording, host.CreateDevice(new byte[3]));
+            Assert.Same(_fna.Recording, host.CreateDevice(5, 800, 480, new byte[3]));
 
             Assert.True(host.HasDevice);
             // the backend hears of a reset before the host does, because it is made first
-            Assert.Equal(new[] { "configure", "profile", "apply", "gfx 3 True", "listen" }, _fna.Take());
+            Assert.Equal(new[] { "create 5 800x480", "gfx 3 True", "listen" }, _fna.Take());
         }
 
         [Fact]
@@ -46,8 +59,7 @@ namespace ClassicUO.UnitTests.Graphics
         {
             _fna.InstancingThrows = true;
             var host = new FnaHost(_fna, true, false);
-            _fna.GameCreatesDevice();
-            host.CreateDevice(new byte[3]);
+            host.CreateDevice(5, 800, 480, new byte[3]);
 
             Assert.Contains("gfx 3 False", _fna.Take());
         }
@@ -187,7 +199,7 @@ namespace ClassicUO.UnitTests.Graphics
             host.Dispose();
             host.Dispose();
 
-            Assert.Equal(new[] { "listen off" }, _fna.Take());
+            Assert.Equal(new[] { "listen off", "dispose" }, _fna.Take());
             Assert.Equal(1, _fna.Recording.Disposals);
             Assert.Null(host.Gfx);
             _fna.ResetDevice();
@@ -198,12 +210,10 @@ namespace ClassicUO.UnitTests.Graphics
         public void Dispose_Without_A_Device_Does_Nothing()
         {
             var host = new FnaHost(_fna, true, false);
-            _fna.Take();
-
             host.Dispose();
             host.Dispose();
 
-            Assert.Empty(_fna.Take());
+            Assert.Equal(new[] { "dispose" }, _fna.Take());
             Assert.Equal(0, _fna.Recording.Disposals);
         }
 

@@ -3,7 +3,7 @@
 using System;
 using ClassicUO.Utility.Logging;
 using Microsoft.Xna.Framework;
-using ClassicUO.Graphics.Fna;
+using ClassicUO.Graphics;
 using static SDL3.SDL;
 
 namespace ClassicUO

@@ -100,7 +100,7 @@ namespace ClassicUO
             string name = index >= 0 ? displays[index].Name : "unknown";
             Rectangle usable = index >= 0 ? displays[index].Usable : Rectangle.Empty;
 
-            string sdlDriver = GraphicsHost.SdlGpuBackend;
+            string sdlDriver = FnaGraphicsHost.SdlGpuBackend;
             string adapter = GraphicsHost.AdapterName;
             string driver = sdlDriver != null ? $"FNA3D SDLGPU {sdlDriver}" : $"FNA3D {GraphicsHost.DriverName ?? "unknown"}";
 

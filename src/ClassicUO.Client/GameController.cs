@@ -67,7 +67,10 @@ namespace ClassicUO
         public UltimaOnline UO { get; private set; } = new UltimaOnline();
 
         /// <summary>The backend: its device, back buffer and present settings. Null in a controller from CreateForTests.</summary>
-        internal FnaHost GraphicsHost { get; private set; }
+        internal GfxHost GraphicsHost { get; private set; }
+
+        /// <summary>The same, for what the GPU renderer shares with FNA3D (until phase 5).</summary>
+        internal FnaHost FnaGraphicsHost => (FnaHost)GraphicsHost;
 
         /// <summary>What everything draws with: the host's device.</summary>
         internal GfxDevice Gfx { get; private set; }
@@ -338,7 +341,7 @@ namespace ClassicUO
 
         protected override void Initialize()
         {
-            Gfx = GraphicsHost.CreateDevice(Renderer.Resources.GetUOShader().ToArray());
+            Gfx = GraphicsHost.CreateDevice(Window.Handle, GraphicsHost.BackBufferWidth, GraphicsHost.BackBufferHeight, Renderer.Resources.GetUOShader().ToArray());
             _uoSpriteBatch = new UltimaBatcher2D(Gfx);
             GraphicsHost.Reset += () =>
             {
@@ -361,13 +364,13 @@ namespace ClassicUO
         {
             base.LoadContent();
 
-            _gpuDevice = GraphicsHost.SdlGpuDevice;
+            _gpuDevice = FnaGraphicsHost.SdlGpuDevice;
             Log.Info($"present mode {PresentMode} (vsync {GraphicsHost.VSync}, vsync_mailbox {Settings.GlobalSettings.VsyncMailbox})");
             Log.Info($"SDL3 {SDL_GetRevision()}");
             if (Log.IsEnabled(LogTypes.Trace))
             {
                 Log.Trace(_gpuDevice != IntPtr.Zero
-                    ? $"SDL_GPU device 0x{_gpuDevice:X}: driver={GraphicsHost.SdlGpuBackend} shaders={GraphicsHost.SdlGpuShaderFormats}"
+                    ? $"SDL_GPU device 0x{_gpuDevice:X}: driver={FnaGraphicsHost.SdlGpuBackend} shaders={FnaGraphicsHost.SdlGpuShaderFormats}"
                     : "FNA3D is not on the SDL_GPU driver; GPU interop disabled");
             }
 
@@ -388,7 +391,7 @@ namespace ClassicUO
             UO.Load(this);
             // the startup renderer decision: with Gpu possible, the world pass is created now, before login; if that
             // fails, auto uses Legacy for the session and forced gpu exits (0xDEAF)
-            RendererStartup.AfterDevice(GraphicsHost, CreateStartupGpuWorld);
+            RendererStartup.AfterDevice(FnaGraphicsHost, CreateStartupGpuWorld);
             Audio.Initialize();
             Settings.GlobalSettings.Encryption = (byte) NetClient.Socket.Load(UO.FileManager.Version, (EncryptionType) Settings.GlobalSettings.Encryption);
 

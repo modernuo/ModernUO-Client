@@ -3,33 +3,37 @@
 using System;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
-using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using SDL3;
 
 namespace ClassicUO.Graphics.Fna
 {
-    /// <summary>The one way from <see cref="FnaHost"/> to FNA's device and its manager, so tests can do without them. Each
-    /// member is one use of FNA, FNA3D or SDL and decides nothing.</summary>
-    internal interface IFnaHostDevice
+    /// <summary>The one way from <see cref="FnaHost"/> to FNA's device and who makes it, so tests can do without them.</summary>
+    internal interface IFnaHostDevice : IDisposable
     {
         bool Exists { get; }
 
-        /// <summary>The settings that never change, before the device is made.</summary>
-        void Configure();
+        /// <returns>The SDL flags of the window.</returns>
+        ulong PrepareWindow();
+
+        /// <summary>With the settings below.</summary>
+        void Create(IntPtr window, int width, int height);
 
         // the settings of the next ApplyChanges
-        int WantedWidth { get; set; }
-        int WantedHeight { get; set; }
+        int WantedWidth { get; }
+        int WantedHeight { get; }
+
+        /// <exception cref="ArgumentOutOfRangeException">A size is not positive.</exception>
+        void WantSize(int width, int height);
         bool WantedVSync { get; set; }
 
         /// <summary>Read by FNA3D when it makes or resets the device.</summary>
         bool MailboxHint { get; set; }
 
-        /// <summary>Resets the device if a setting was set since the last call; makes it if there is none.</summary>
+        /// <summary>Resets the device if a setting was set since the last call.</summary>
         void ApplyChanges();
         void ResetDevice();
-        void UseBestProfile();
+        void Present();
 
         /// <summary>One listener; null for none.</summary>
         void ListenForReset(Action reset);
@@ -52,7 +56,8 @@ namespace ClassicUO.Graphics.Fna
         GfxDevice CreateGfx(byte[] effect, bool instancing);
     }
 
-    internal sealed unsafe partial class FnaHostDevice : IFnaHostDevice
+    /// <summary>What does not depend on who makes FNA's device.</summary>
+    internal abstract unsafe partial class FnaHostDevice : IFnaHostDevice
     {
         [StructLayout(LayoutKind.Explicit, Size = 72)]
         private struct SysRenderer
@@ -70,26 +75,21 @@ namespace ClassicUO.Graphics.Fna
         [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
         private static partial byte FNA3D_SupportsHardwareInstancing(IntPtr device);
 
-        private readonly GraphicsDeviceManager _manager;
         private GraphicsDevice _listened;
         private Action _reset;
 
-        public FnaHostDevice(GraphicsDeviceManager manager) => _manager = manager;
+        /// <summary>Null when there is none.</summary>
+        internal abstract GraphicsDevice Native { get; }
+        protected PresentationParameters Settings => Native.PresentationParameters;
 
-        private GraphicsDevice Device => _manager.GraphicsDevice;
-        private PresentationParameters Settings => Device.PresentationParameters;
+        public bool Exists => Native != null;
 
-        public bool Exists => Device != null;
-
-        public void Configure()
-        {
-            _manager.PreparingDeviceSettings += (_, e) => e.GraphicsDeviceInformation.PresentationParameters.RenderTargetUsage = RenderTargetUsage.DiscardContents;
-            _manager.PreferredDepthStencilFormat = DepthFormat.Depth24Stencil8;
-        }
-
-        public int WantedWidth { get => _manager.PreferredBackBufferWidth; set => _manager.PreferredBackBufferWidth = value; }
-        public int WantedHeight { get => _manager.PreferredBackBufferHeight; set => _manager.PreferredBackBufferHeight = value; }
-        public bool WantedVSync { get => _manager.SynchronizeWithVerticalRetrace; set => _manager.SynchronizeWithVerticalRetrace = value; }
+        public abstract ulong PrepareWindow();
+        public abstract void Create(IntPtr window, int width, int height);
+        public abstract int WantedWidth { get; }
+        public abstract int WantedHeight { get; }
+        public abstract void WantSize(int width, int height);
+        public abstract bool WantedVSync { get; set; }
 
         public bool MailboxHint
         {
@@ -97,16 +97,9 @@ namespace ClassicUO.Graphics.Fna
             set => SDL.SDL_SetHint(FnaHost.MailboxHint, value ? "1" : "0");
         }
 
-        public void ApplyChanges() => _manager.ApplyChanges();
-        public void ResetDevice() => Device.Reset();
-
-        public void UseBestProfile()
-        {
-            if (Device.Adapter.IsProfileSupported(GraphicsProfile.HiDef))
-            {
-                _manager.GraphicsProfile = GraphicsProfile.HiDef;
-            }
-        }
+        public abstract void ApplyChanges();
+        public void ResetDevice() => Native.Reset();
+        public void Present() => Native.Present();
 
         public void ListenForReset(Action reset)
         {
@@ -120,7 +113,7 @@ namespace ClassicUO.Graphics.Fna
 
             if (reset != null)
             {
-                _listened = Device;
+                _listened = Native;
                 _listened.DeviceReset += OnReset;
             }
         }
@@ -131,13 +124,12 @@ namespace ClassicUO.Graphics.Fna
         public int BackBufferHeight => Settings.BackBufferHeight;
         public bool VSyncInForce => Settings.PresentationInterval is PresentInterval.One or PresentInterval.Default;
 
-        // FNA's adapters are the displays, in SDL's order
-        public int DisplayCount => GraphicsAdapter.Adapters.Count;
-        public string DisplayName(int index) => GraphicsAdapter.Adapters[index].DeviceName;
-        public bool IsOnDisplay(int index) => GraphicsAdapter.Adapters[index] == Device.Adapter;
-        public void ResetOnDisplay(int index) => Device.Reset(Settings, GraphicsAdapter.Adapters[index]);
+        public abstract int DisplayCount { get; }
+        public abstract string DisplayName(int index);
+        public abstract bool IsOnDisplay(int index);
+        public abstract void ResetOnDisplay(int index);
 
-        public int Driver(out IntPtr sdlGpuDevice) => Driver(Device, out sdlGpuDevice);
+        public int Driver(out IntPtr sdlGpuDevice) => Driver(Native, out sdlGpuDevice);
 
         internal static int Driver(GraphicsDevice device, out IntPtr sdlGpuDevice)
         {
@@ -149,11 +141,13 @@ namespace ClassicUO.Graphics.Fna
         }
 
         // FNA asks FNA3D the same per instanced draw and throws when the answer is no, but does not expose it
-        public bool SupportsInstancing() => FNA3D_SupportsHardwareInstancing(FnaHost.GLDevice(Device)) != 0;
+        public bool SupportsInstancing() => FNA3D_SupportsHardwareInstancing(FnaHost.GLDevice(Native)) != 0;
 
         public bool SupportsPresentMode(IntPtr sdlGpuDevice, PresentModeKind mode) => SDL.SDL_WindowSupportsGPUPresentMode(sdlGpuDevice, Settings.DeviceWindowHandle,
             mode == PresentModeKind.Mailbox ? SDL.SDL_GPUPresentMode.SDL_GPU_PRESENTMODE_MAILBOX : SDL.SDL_GPUPresentMode.SDL_GPU_PRESENTMODE_IMMEDIATE);
 
-        public GfxDevice CreateGfx(byte[] effect, bool instancing) => new FnaGfxDevice(Device, effect, instancing);
+        public GfxDevice CreateGfx(byte[] effect, bool instancing) => new FnaGfxDevice(Native, effect, instancing);
+
+        public abstract void Dispose();
     }
 }

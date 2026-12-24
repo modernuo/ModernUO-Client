@@ -7,7 +7,7 @@ using ClassicUO.Graphics.Fna;
 
 namespace ClassicUO.UnitTests.Graphics
 {
-    /// <summary>GraphicsDeviceManager and its device without either: writes the calls down, and a reset takes over the wanted
+    /// <summary>FNA's device without FNA: writes the calls down, and a reset takes over the wanted
     /// settings and raises the event as FNA's does. A change that changes nothing resets nothing.</summary>
     internal sealed class FakeFnaHostDevice : IFnaHostDevice
     {
@@ -24,8 +24,9 @@ namespace ClassicUO.UnitTests.Graphics
         private Action _reset;
 
         public bool Exists { get; set; }
-        public int WantedWidth { get => _width; set { _width = value; _changed = true; } }
-        public int WantedHeight { get => _height; set { _height = value; _changed = true; } }
+        public int WantedWidth => _width;
+        public int WantedHeight => _height;
+        public void WantSize(int width, int height) => (_width, _height, _changed) = (width, height, true);
         public bool WantedVSync { get => _vsync; set { _vsync = value; _changed = true; } }
         public int BackBufferWidth { get; private set; }
         public int BackBufferHeight { get; private set; }
@@ -40,7 +41,23 @@ namespace ClassicUO.UnitTests.Graphics
             return calls;
         }
 
-        public void Configure() => Calls.Add("configure");
+        public ulong PrepareWindow()
+        {
+            Calls.Add("prepare");
+
+            return 2;
+        }
+
+        public void Create(IntPtr window, int width, int height)
+        {
+            Calls.Add($"create {window} {width}x{height}");
+            Exists = true;
+            _changed = false;
+            TakeOver();
+        }
+
+        public void Present() => Calls.Add("present");
+        public void Dispose() => Calls.Add("dispose");
 
         public void ApplyChanges()
         {
@@ -53,13 +70,6 @@ namespace ClassicUO.UnitTests.Graphics
             _changed = false;
             TakeOver();
             _reset?.Invoke();
-        }
-
-        /// <summary>What the game does before Initialize; the settings still count as changed after it.</summary>
-        public void GameCreatesDevice()
-        {
-            Exists = true;
-            TakeOver();
         }
 
         private void TakeOver() => (BackBufferWidth, BackBufferHeight, VSyncInForce) = (_width, _height, _vsync);
@@ -81,7 +91,6 @@ namespace ClassicUO.UnitTests.Graphics
             _reset?.Invoke();
         }
 
-        public void UseBestProfile() => Calls.Add("profile");
         public int Driver(out IntPtr sdlGpuDevice)
         {
             sdlGpuDevice = GpuDevice;

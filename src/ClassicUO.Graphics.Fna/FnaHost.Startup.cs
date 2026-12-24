@@ -2,6 +2,7 @@
 
 using System;
 using System.Runtime.InteropServices;
+using Microsoft.Xna.Framework.Graphics;
 using SDL3;
 
 namespace ClassicUO.Graphics.Fna
@@ -25,6 +26,21 @@ namespace ClassicUO.Graphics.Fna
             SetNativeSetting("FNA3D_OPENGL_FORCE_COMPATIBILITY_PROFILE", "1");
             SetNativeSetting(SDL.SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH, "1");
         }
+
+        /// <summary>
+        /// Starts FNA's platform: SDL's video and gamepads, FNA's hints, its log callbacks in FNA3D, the end of SDL at the end
+        /// of the process. For a window of ours, on its thread; FNA's game does the same by itself. After <see
+        /// cref="FnaDllMap.Init"/>, <see cref="FnaLog.Listen"/> and all settings (on Windows, SDL copies the environment at its
+        /// first use); before <see cref="FnaLog.ListenForLostDevice"/>, <see cref="PrepareWindow"/> and the window. A second
+        /// call does nothing.
+        /// </summary>
+        public static void StartPlatform()
+        {
+            _ = GraphicsAdapter.Adapters; // asks the platform, whose static constructor is the start
+            PlatformStarted = true;
+        }
+
+        internal static bool PlatformStarted { get; private set; }
 
         /// <summary>A setting for FNA, FNA3D or SDL. A variable the user set outside still wins for native code outside
         /// Windows.</summary>

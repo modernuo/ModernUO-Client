@@ -30,8 +30,7 @@ namespace ClassicUO.UnitTests.Graphics
             Set("<GraphicsHost>k__BackingField", host);
             Set("_renderTargets", _targets);
             if (steps < 1) return;
-            _fna.GameCreatesDevice();
-            Set("<Gfx>k__BackingField", host.CreateDevice(new byte[1]));
+            Set("<Gfx>k__BackingField", host.CreateDevice(5, 800, 480, new byte[1]));
             if (steps < 2) return;
             Set("_uoSpriteBatch", new UltimaBatcher2D(host.Gfx));
             if (steps < 3) return;
