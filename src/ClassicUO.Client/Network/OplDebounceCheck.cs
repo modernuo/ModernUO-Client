@@ -210,7 +210,7 @@ namespace ClassicUO.Network
                 return;
             }
 
-            // the driver's quit logs it before the exit, UnloadContent again for a window close
+            // the driver's quit logs it before the exit, Unload again for a window close
             s_exitLogged = when == "exit";
 
             // requests per serial 0, 1, 2, 3+; notices per serial 0, 1, 2, 3-5, 6+; same-revision notices 0, 1-4, 5+

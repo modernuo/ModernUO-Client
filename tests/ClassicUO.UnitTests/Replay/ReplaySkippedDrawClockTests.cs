@@ -20,7 +20,7 @@ public sealed class ReplaySkippedDrawClockTests
     public void FractionalSkippedDrawsUseTheRecordedElapsedAtTheActualCallSite()
     {
         using var module=ModuleDefinition.ReadModule(typeof(GameController).Assembly.Location);
-        var update=module.GetType("ClassicUO.GameController").Methods.Single(m=>m.Name=="Update");
+        var update=module.GetType("ClassicUO.GameController").Methods.Single(m=>m.Name=="ClassicUO.Host.IHostedGame.Update");
         Assert.Contains(update.Body.Instructions,i=>i.Operand is MethodReference m &&
             m.DeclaringType.FullName=="ClassicUO.Replay.ReplayClock" && m.Name=="SkippedDrawElapsedMilliseconds");
         var method=typeof(ReplayClock).GetMethod("SkippedDrawElapsedMilliseconds",BindingFlags.Static|BindingFlags.NonPublic);

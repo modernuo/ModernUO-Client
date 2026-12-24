@@ -62,15 +62,16 @@ namespace ClassicUO.UnitTests.Graphics
             _fna.OutlivesHost = deviceOfTheGame;
             FnaHost host = Started();
             string logged = FnaLog.Adapter;
-            FnaLog.Adapter = "logged";
-
-            host.Dispose();
-
-            Assert.Equal(deviceOfTheGame ? _fna.GpuDevice : IntPtr.Zero, host.SdlGpuDevice);
-            Assert.Equal(deviceOfTheGame ? "SDLGPU" : null, host.DriverName);
 
             try
             {
+                FnaLog.Adapter = "logged";
+
+                host.Dispose();
+
+                Assert.Equal(deviceOfTheGame ? _fna.GpuDevice : IntPtr.Zero, host.SdlGpuDevice);
+                Assert.Equal(deviceOfTheGame ? "SDLGPU" : null, host.DriverName);
+
                 if (!deviceOfTheGame) // the fake's pointer must not reach SDL
                 {
                     Assert.Null(host.SdlGpuBackend);

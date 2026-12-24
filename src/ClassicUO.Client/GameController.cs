@@ -76,18 +76,24 @@ namespace ClassicUO
 
         public bool IsMouseVisible
         {
-            get => _host.IsMouseVisible;
-            set => _host.IsMouseVisible = value;
+            get => _host?.IsMouseVisible ?? false;
+            set
+            {
+                if (_host != null)
+                {
+                    _host.IsMouseVisible = value;
+                }
+            }
         }
 
-        public void Run() => _host.Run();
+        public void Run() => _host?.Run();
 
         /// <summary>Ends the loop after this tick, which draws no more.</summary>
         public void Exit() => _host?.Exit();
 
-        public void Dispose() => _host.Dispose();
+        public void Dispose() => _host?.Dispose();
 
-        public void ActiveChanged(bool active) => (active ? Activated : Deactivated)?.Invoke(this, EventArgs.Empty);
+        void IHostedGame.ActiveChanged(bool active) => (active ? Activated : Deactivated)?.Invoke(this, EventArgs.Empty);
 
         public Scene Scene { get; private set; }
         public AudioManager Audio { get; private set; }
@@ -265,7 +271,7 @@ namespace ClassicUO
         }
 
         // The wait between frames: at the end of a tick that does not draw or after the present. The legacy loop's sleep is in Update.
-        public void Wait()
+        void IHostedGame.Wait()
         {
             if (_tickMode == LoopMode.Event)
             {
@@ -374,7 +380,7 @@ namespace ClassicUO
             }
         }
 
-        public void Initialize()
+        void IHostedGame.Initialize()
         {
             Gfx = GraphicsHost.CreateDevice(Window.Handle, GraphicsHost.BackBufferWidth, GraphicsHost.BackBufferHeight, Renderer.Resources.GetUOShader().ToArray());
             _uoSpriteBatch = new UltimaBatcher2D(Gfx);
@@ -393,7 +399,7 @@ namespace ClassicUO
             _displayScale = DpiScale;
         }
 
-        public void Load()
+        void IHostedGame.Load()
         {
             _gpuDevice = FnaGraphicsHost.SdlGpuDevice;
             Log.Info($"present mode {PresentMode} (vsync {GraphicsHost.VSync}, vsync_mailbox {Settings.GlobalSettings.VsyncMailbox})");
@@ -431,7 +437,7 @@ namespace ClassicUO
             LogDisplayAndAdapter();
         }
 
-        public void Unload()
+        void IHostedGame.Unload()
         {
             SDL_GetWindowBordersSize(Window.Handle, out int top, out int left, out _, out _);
 
@@ -859,7 +865,7 @@ namespace ClassicUO
             }
         }
 
-        public void Update(in FrameTime time)
+        void IHostedGame.Update(in FrameTime time)
         {
 #if CUO_DEVTOOLS
             if (Time.UsesRecordingClock) Replay.ReplayClock.BeforeClientUpdate(time);
@@ -1249,8 +1255,12 @@ namespace ClassicUO
             }
         }
 
-        private static void LegacySleep(int ms)
+        /// <summary>Test seam, null in production: called before the legacy loop's sleep.</summary>
+        internal Action BeforeLegacySleep;
+
+        private void LegacySleep(int ms)
         {
+            BeforeLegacySleep?.Invoke();
             FrameStats.Inc(FrameCounter.LoopWaits);
 
             if (LoopStats.On)
@@ -1284,7 +1294,7 @@ namespace ClassicUO
             return FocusRule.IsMinimized(real, FocusRule.Automation, forced);
         }
 
-        public void Draw(in FrameTime time)
+        void IHostedGame.Draw(in FrameTime time)
         {
             if (GpuDeviceLost.Surviving)
             {
@@ -1450,7 +1460,7 @@ namespace ClassicUO
             FrameStats.End(FramePhase.Draw);
         }
 
-        public void EndFrame()
+        void IHostedGame.EndFrame()
         {
             // the frame build time (Draw to Present, without the present) for the debug overlay's possible frames/s
             CUOEnviroment.LastFrameBuildMs = (Stopwatch.GetTimestamp() - _drawStartTs) * 1000.0 / Stopwatch.Frequency;
@@ -1512,7 +1522,7 @@ namespace ClassicUO
             return (int)Math.Round((value / previousDpi) * DpiScale);
         }
 
-        public bool BeginFrame()
+        bool IHostedGame.BeginFrame()
         {
             // display change guard: also a redraw on a window-exposed event while the display set changes; never on a lost
             // device (a window-exposed redraw would draw too)
@@ -1895,7 +1905,7 @@ namespace ClassicUO
             }
         }
 
-        public void Exiting()
+        void IHostedGame.Exiting()
         {
 #if CUO_DEVTOOLS
             if (Diagnostics.On) Diagnostics.Stop();

@@ -32,7 +32,7 @@ namespace ClassicUO.Game.UI.Gumps
 
         /// <summary>
         /// worldmap-audit P-8 (owner 2026-11-19): the facet texture is Bgra5551 where the device samples it (half the
-        /// memory: 58.8 MB instead of 117.5 MB on Felucca). Set once at device creation (GameController.LoadContent); false
+        /// memory: 58.8 MB instead of 117.5 MB on Felucca). Set once at device creation (GameController.Load); false
         /// keeps RGBA8. The map's radar colours are 5 bits per channel, so only height-shaded pixels change, by at most
         /// 4/255 per channel (measure/worldmap-audit/p8).
         /// </summary>
