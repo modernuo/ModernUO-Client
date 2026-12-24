@@ -173,6 +173,7 @@ These should change nothing you can see. Report crashes, disconnects, stutter, i
 | `worldmap_idle_loop` | Less CPU with the world map open. |
 | `event_loop_linux` | Linux only: a more efficient main loop. Check that input, sound and the network stay responsive. |
 | `event_loop_macos` | macOS only: the same as `event_loop_linux`. |
+| `own_window` | The client opens its window and runs its frames itself, instead of through the FNA library. Nothing should look or feel different. Try resizing, maximizing, minimizing, borderless, Alt+Tab, moving the window to another monitor, typing in chat, the quit button on the login screen and closing with the X. Fail: a wrong window size or position after a restart, a game area that does not fill the window, no typing, sound that stutters, settings not saved, or lag. The log says `window host: own` when it is on. |
 | `anim_atlas_lru` | Compatibility renderer: animation memory is freed when unused. Watch memory over a long session and animations that briefly vanish. |
 | `shared_cliloc` | Several clients on one machine share their text tables. |
 | `gump_decode_budget` | Limits memory used while many large gumps load at once. |
@@ -193,3 +194,4 @@ The two `cot_` switches act on Options > Circle of Transparency, type **Gradient
 - **2026-12-21:** Added `world_map_tiles`.
 - **2026-12-22:** Added `world_map_ground_textures`, on by default; it needs `world_map_tiles`.
 - **2026-12-22:** World map: names, health bars and markers are easier to read. Name style in the map's menu chooses the look; Classic is the old one.
+- **2026-12-23:** Added `own_window`, off by default. Turn it off again if the window misbehaves, and report what happened.
