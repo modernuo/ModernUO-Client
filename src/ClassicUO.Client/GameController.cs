@@ -1966,7 +1966,9 @@ namespace ClassicUO
                 float density = Window.PixelDensity, scale = DpiScale;
                 float content = scale / density, previousContent = _displayScale / _displayDensity;
 
-                if (density != _displayDensity && Math.Abs(content - previousContent) < 0.001f)
+                // Relative, and wide: the density is measured from whole pixels (a fraction of one off the display's own), and
+                // the screen scale multiplies what that leaves. A real change of the content is some percent.
+                if (density != _displayDensity && Math.Abs(content / previousContent - 1) < 0.005f)
                 {
                     WindowOnClientSizeChanged(); // the window keeps its size
                     (_displayScale, _displayDensity) = (scale, density);

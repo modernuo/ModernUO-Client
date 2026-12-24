@@ -72,7 +72,8 @@ namespace ClassicUO.UnitTests.Host
         public void ShowCursor() => Calls.Add("cursor");
         public void StartTextInput(IntPtr window) => Calls.Add($"text input {window}");
         public void ShowError(string title, string text, IntPtr window) => Calls.Add($"error {window} {title}: {text}");
-        public float GetPixelDensity(IntPtr window) => Density;
+        // measured, as SDL does it, from the rounded pixels; the display scale is the exact one, as on Wayland
+        public float GetPixelDensity(IntPtr window) => Points.W > 0 ? Pixels(Points.W) / (float)Points.W : Density;
         public float GetDisplayScale(IntPtr window) => Density * Content;
         public string GetError() => "the reason";
     }

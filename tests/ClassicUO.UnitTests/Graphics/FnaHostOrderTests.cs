@@ -34,8 +34,8 @@ namespace ClassicUO.UnitTests.Graphics
     /// writes its waits down and returns. The lists were recorded from the controller when it still was FNA's game itself.
     /// </summary>
     /// <remarks>"sleep" is the legacy loop's, "send" a packet reaching the socket. Run shows the window, off the screen and
-    /// without the focus. A client without the driver session (FocusRule) never draws in a hidden window, so ticks that draw
-    /// need the dev tools.</remarks>
+    /// without the focus. A client without the driver session (FocusRule) never draws in a hidden window, so in the build
+    /// without dev tools the tests whose ticks draw show it too.</remarks>
     [Collection(nameof(GpuDeviceCollection))]
     public sealed class FnaHostOrderTests
     {
@@ -386,6 +386,28 @@ namespace ClassicUO.UnitTests.Graphics
                 Assert.True(SDL.SDL_PushEvent(ref exposed));
             }
 
+            /// <summary>Lets the ticks after the first draw. A dev build draws in the hidden window, as a driver session does;
+            /// the other one needs a shown window, which is put off the screen and takes no focus.</summary>
+            public void AllowDraws()
+            {
+#if !CUO_DEVTOOLS
+                SDL.SDL_SetHint("SDL_WINDOW_ACTIVATE_WHEN_SHOWN", "0");
+
+                try
+                {
+                    Assert.True(SDL.SDL_SetWindowPosition(_window, -20000, -20000));
+                    Assert.True(SDL.SDL_ShowWindow(_window));
+                    SDL.SDL_SyncWindow(_window);
+                    SDL.SDL_PumpEvents();
+                    SDL.SDL_FlushEvents(0, uint.MaxValue); // what showing it brought
+                }
+                finally
+                {
+                    SDL.SDL_ResetHint("SDL_WINDOW_ACTIVATE_WHEN_SHOWN");
+                }
+#endif
+            }
+
             /// <summary>The client's own Run, from the start to an Exit in its first Update.</summary>
             public string[] Run()
             {
@@ -512,8 +534,7 @@ namespace ClassicUO.UnitTests.Graphics
         // ours does not wait after the last turn
         private static string[] UnlessOwn(bool own, params string[] calls) => own ? Array.FindAll(calls, c => c != "wait") : calls;
 
-#if CUO_DEVTOOLS
-        [DeviceTheory]
+        [DrawingTheory]
         [InlineData(false)]
         [InlineData(true)]
         [Trait("Category", "GpuDevice")]
@@ -528,6 +549,7 @@ namespace ClassicUO.UnitTests.Graphics
             using var rig = new Rig(own);
 
             Assert.Equal(new[] { "Initialize", "Load", "Update", "sound buffers", "wait" }, rig.Start());
+            rig.AllowDraws();
             Assert.Equal(new[] { "Update", "sound buffers", "BeginFrame True", "Draw", "EndFrame", "present", "wait" }, rig.Tick(draws: true));
             Assert.Equal(new[] { "Update", "sound buffers", "wait" }, rig.Tick(draws: false)); // suppressed
             Assert.Equal(new[] { "Update", "sound buffers", "BeginFrame True", "Draw", "EndFrame", "present", "wait" }, rig.Tick(draws: true));
@@ -555,7 +577,7 @@ namespace ClassicUO.UnitTests.Graphics
         });
 
         // the window was closed: the tick that sees it is finished, with its picture
-        [DeviceTheory]
+        [DrawingTheory]
         [InlineData(false)]
         [InlineData(true)]
         [Trait("Category", "GpuDevice")]
@@ -563,6 +585,7 @@ namespace ClassicUO.UnitTests.Graphics
         {
             using var rig = new Rig(own);
             rig.Start();
+            rig.AllowDraws();
             var quit = new SDL.SDL_Event { type = (uint)SDL.SDL_EventType.SDL_EVENT_QUIT };
             Assert.True(SDL.SDL_PushEvent(ref quit));
 
@@ -571,7 +594,7 @@ namespace ClassicUO.UnitTests.Graphics
         });
 
         // FNA draws from inside its event pump, before that tick's Update; our pump leaves it to the Update
-        [DeviceTheory]
+        [DrawingTheory]
         [InlineData(false)]
         [InlineData(true)]
         [Trait("Category", "GpuDevice")]
@@ -579,6 +602,7 @@ namespace ClassicUO.UnitTests.Graphics
         {
             using var rig = new Rig(own);
             rig.Start();
+            rig.AllowDraws();
             rig.Tick(draws: true);
 
             rig.Expose();
@@ -596,7 +620,18 @@ namespace ClassicUO.UnitTests.Graphics
             rig.Expose();
             Assert.Equal(refused.Concat(new[] { "Update", "sound buffers", "wait" }), rig.Tick(draws: true));
         });
+
+        // the tests whose ticks draw: in a dev build in a hidden window, else in a shown one (Rig.AllowDraws)
+        private sealed class DrawingTheoryAttribute : TheoryAttribute
+        {
+            public DrawingTheoryAttribute()
+            {
+                Skip = DeviceFactAttribute.SkipReason;
+#if !CUO_DEVTOOLS
+                Skip = PlatformSkip.Unless(OperatingSystem.IsWindows(), "Windows") ?? Skip;
 #endif
+            }
+        }
 
         // elsewhere the window manager may not keep a window off the screen, and Wayland refuses to place one
         private sealed class WindowsDeviceTheoryAttribute : TheoryAttribute
@@ -675,9 +710,8 @@ namespace ClassicUO.UnitTests.Graphics
             string[] turn = own ? new[] { "Update", "sound buffers", "sleep" } : new[] { "Update", "sleep", "sound buffers" };
             Assert.Equal(new[] { "Initialize", "Load" }.Concat(turn), rig.Start());
             Assert.Equal(turn, rig.Tick(draws: false));
-#if CUO_DEVTOOLS
+            rig.AllowDraws();
             Assert.Equal(new[] { "Update", "sound buffers", "BeginFrame True", "Draw", "EndFrame", "present" }, rig.Tick(draws: true));
-#endif
             // the sleep that the last turn left out is not made up for
             rig.ExitInTheNextUpdate();
             Assert.Equal(own ? new[] { "Update", "sound buffers", "Exiting" } : new[] { "Update", "sleep", "sound buffers", "Exiting" },

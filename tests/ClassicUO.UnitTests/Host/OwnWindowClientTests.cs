@@ -45,6 +45,40 @@ namespace ClassicUO.UnitTests.Host
         [Fact]
         public void A_Change_Of_The_Pixel_Density_Keeps_The_Windows_Size() => RunChild(nameof(Densities));
 
+        [Fact]
+        public void A_Fractional_Density_Keeps_The_Windows_Size_At_A_Large_Screen_Scale() => RunChild(nameof(FractionalDensities));
+
+        // the client's own constructor, on the machine's video driver; no window is shown and no device made
+        [DeviceFact]
+        [Trait("Category", "GpuDevice")]
+        public void The_Setting_And_In_A_Dev_Build_The_Variable_Choose_The_Host() => Assert.Contains($"{nameof(HostChoice)} done",
+            ChildProcess.Run(typeof(OwnWindowClientTests), nameof(HostChoice), new Dictionary<string, string>(), TimeSpan.FromMinutes(1)));
+
+        internal static void HostChoice()
+        {
+            CUOEnviroment.NoMessageBox = true;
+            Assert.False(new Settings().OwnWindow); // FNA's is the default
+
+            foreach (string variable in new[] { null, "0", "1" })
+            {
+                foreach (bool setting in new[] { false, true })
+                {
+                    Environment.SetEnvironmentVariable("CUO_OWN_WINDOW", variable);
+                    Settings.GlobalSettings = new Settings { OwnWindow = setting };
+#if CUO_DEVTOOLS
+                    bool own = variable == null ? setting : variable == "1";
+#else
+                    bool own = setting; // the variable is for dev builds
+#endif
+                    using var controller = new GameController();
+                    Assert.True(Get<IGameHost>(controller, "_host") is SdlGameHost == own, $"variable {variable}, setting {setting}");
+                    Assert.True(Get<IGameHost>(controller, "_host") is FnaGameHost != own, $"variable {variable}, setting {setting}");
+                }
+            }
+
+            Console.WriteLine($"{nameof(HostChoice)} done");
+        }
+
         private static string RunChild(string method, int exitCode = 0)
         {
             string output = ChildProcess.Run(typeof(OwnWindowClientTests), method, new Dictionary<string, string>
@@ -97,10 +131,10 @@ namespace ClassicUO.UnitTests.Host
             }
         }
 
-        private static (GameController, Content, FakeFnaHostDevice) Create(ISdlWindowApi sdl = null)
+        private static (GameController, Content, FakeFnaHostDevice) Create(ISdlWindowApi sdl = null, float screenScale = 1)
         {
             FnaHost.StartPlatform();
-            Settings.GlobalSettings = new Settings { PresentAtDisplayRate = false, VSync = false };
+            Settings.GlobalSettings = new Settings { PresentAtDisplayRate = false, VSync = false, ScreenScale = screenScale };
             Settings.CustomSettingsFilepath = Path.Combine(AppContext.BaseDirectory, $"own-window-{Environment.ProcessId}.json");
             CUOEnviroment.NoMessageBox = true;
             var device = new FakeFnaHostDevice { WindowFlags = 0 }; // the dummy driver has no OpenGL
@@ -205,6 +239,34 @@ namespace ClassicUO.UnitTests.Host
 
             SDL_SetEventFilter(null, IntPtr.Zero);
             Console.WriteLine($"{nameof(Sizes)} done");
+        }
+
+        // the event; the rest when the displays are stable
+        private static void ChangeScale(GameController controller, RecordedSdl sdl, float density, float content)
+        {
+            (sdl.Density, sdl.Content) = (density, content);
+            Call(controller, "DeferDisplayScaleChange");
+            Call(controller, "ApplyHeldDisplayWork");
+        }
+
+        // 641 points are 801.25 pixels at 1.25 and 961.5 at 1.5, so the measured density is not the display's
+        internal static void FractionalDensities()
+        {
+            var sdl = new RecordedSdl();
+            var (controller, _, device) = Create(sdl, screenScale: 2);
+            ((IHostedGame)controller).Initialize();
+            sdl.Points = (641, 480);
+
+            ChangeScale(controller, sdl, 1.25f, 1);
+            sdl.Calls.Clear();
+            ChangeScale(controller, sdl, 1.5f, 1);
+
+            Assert.Equal((641, 480), sdl.Points);
+            Assert.Equal((962, 720), (device.BackBufferWidth, device.BackBufferHeight));
+            Assert.DoesNotContain(sdl.Calls, c => c.StartsWith("size") || c.StartsWith("position"));
+
+            SDL_SetEventFilter(null, IntPtr.Zero);
+            Console.WriteLine($"{nameof(FractionalDensities)} done");
         }
 
         internal static void Densities()
