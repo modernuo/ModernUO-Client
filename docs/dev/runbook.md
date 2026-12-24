@@ -170,7 +170,7 @@ dotnet run -c Release --project <repo>/tools/Uo.Converter -- --uo <uo-install> -
 - Keep every published pack until the next one is made from it. Always use the last published one; an older one makes players download the art added since again.
 - The previous pack is only read, and may lie in a protected folder. The converter checks its files against its manifest and stops, before it writes anything, when they differ, when `--out` overlaps it, or when this run's page format, page size or chunk size is another one.
 - It works with `--only` too. It affects `art`, `tex` and `anims`.
-- Removed and edited art leaves unused space, and the animation tables only grow. Leave `--previous` out for a full repack: when the converter says that a table is full, or when much of the art was redrawn. Players then download all pages once.
+- Removed and edited art leaves unused space, and the animation tables only grow. Leave `--previous` out for a full repack: when the converter says that a table is full, or when much of the art was redrawn. Players then download all pages once. A full table shows only while anims are converted, so that run leaves an incomplete `--out` folder (exit code 1): do not use or publish it.
 
 ### Protected pack folders
 
