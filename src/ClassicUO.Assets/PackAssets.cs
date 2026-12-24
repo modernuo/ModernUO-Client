@@ -58,7 +58,10 @@ namespace ClassicUO.Assets
 
         public string PathOf(string relative) => Path.Combine(Root, relative);
 
-        /// <summary>Before the first art read only.</summary>
+        /// <summary>The layout at <see cref="ArtDir"/> does not hold what was built: read the pack's own art instead.</summary>
+        internal volatile bool ArtLayoutDamaged;
+
+        /// <summary>Before the first art read, or through <see cref="ArtLoader.LeaveBrokenLayout"/>.</summary>
         internal void UseArtDir(string dir)
         {
             ArtDir = dir;

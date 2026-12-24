@@ -252,7 +252,7 @@ namespace ClassicUO
             ClassicUO.Game.SharedClilocSetup.Enable(FileManager);
             ClassicUO.Game.ArtLayoutSetup.Open(FileManager.Pack);
             FileManager.Load(Settings.GlobalSettings.Language);
-            ClassicUO.Game.ArtLayoutSetup.StartBuild();
+            ClassicUO.Game.ArtLayoutSetup.StartBackgroundWork();
             ClassicUO.Game.Scenes.LightEmitters.Reset();
             ClassicUO.Game.SharedClilocSetup.LogLoaded(FileManager);
             ClassicUO.Game.Map.Chunk.StaticTileData = FileManager.TileData.StaticData;

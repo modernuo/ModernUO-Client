@@ -430,3 +430,6 @@ semantic|Constructor/Prepare use ReplayRenderClock while active; BuildFrame over
 semantic|Constructor/Prepare use ReplayRenderClock while active; BuildFrame override duration is telemetry and does not control publication.|src/Uo.Render/WorldRenderer.cs|Prepare|Stopwatch.GetTimestamp
 semantic|Constructor/Prepare use ReplayRenderClock while active; BuildFrame override duration is telemetry and does not control publication.|src/Uo.Render/WorldRenderer.cs|WorldRenderer.ctor|Stopwatch.GetTimestamp
 semantic|Preserve the declared main stream across world epoch replacement before host teardown restores the exact prior live thread state.|src/ClassicUO.Client/Replay/ReplaySession.cs|BeginNextEpoch|ClassicUO.Utility.RandomHelper.ExportState
+telemetry|Duration of a background art layout build, for one log line only.|src/ClassicUO.Assets/ArtLayoutCache.cs|Build|Stopwatch.StartNew
+telemetry|Duration of a background art layout build, for one log line only.|src/ClassicUO.Assets/ArtLayoutCache.cs|Build|clock.ElapsedMilliseconds
+resource|Last use of a layout folder, for the clean-up of old ones; sprites are unchanged.|src/ClassicUO.Assets/ArtLayoutCache.cs|Verify|DateTime.UtcNow

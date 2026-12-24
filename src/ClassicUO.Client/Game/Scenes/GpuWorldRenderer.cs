@@ -177,6 +177,7 @@ namespace ClassicUO.Game.Scenes
 
             try
             {
+                fileManager.Arts.LeaveBrokenLayout();
                 var tables = new PackTables
                 {
                     RenderMetadata = fileManager.Pack.RenderMetadata,

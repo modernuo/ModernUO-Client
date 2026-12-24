@@ -13,6 +13,11 @@ namespace ClassicUO.Assets
         private static ArtEntry _invalid;
 
         private SpriteEntry[] _sprites = Array.Empty<SpriteEntry>();
+        // a table and the pages its places are in, always read together
+        private sealed record ArtSource(SpriteEntry[] Table, PackPages Pages, bool IsLayout);
+        private volatile ArtSource _source;
+        private ArtSource _packSource;
+        private readonly object _packSourceLock = new object();
         private ArtEntry[] _entries = Array.Empty<ArtEntry>();
 
         public ArtLoader(UOFileManager fileManager) : base(fileManager)
@@ -30,6 +35,7 @@ namespace ClassicUO.Assets
         {
             _sprites = SpriteTable.Read(System.IO.Path.Combine(FileManager.Pack.ArtDir, "sprites.bin"));
             _entries = new ArtEntry[_sprites.Length];
+            _source = new ArtSource(_sprites, FileManager.Pack.Art, FileManager.Pack.ArtDir != FileManager.Pack.PathOf("art"));
 #if CUO_DEVTOOLS
             LayoutCheck = Environment.GetEnvironmentVariable("CUO_ART_LAYOUT_CHECK") == "1" ? new ArtLayoutCheck(FileManager.Pack) : null;
 #endif
@@ -39,6 +45,7 @@ namespace ClassicUO.Assets
         internal void SetTablesForTests(SpriteEntry[] sprites)
         {
             _sprites = sprites;
+            _source = new ArtSource(sprites, FileManager?.Pack?.Art, false);
             _entries = new ArtEntry[sprites.Length];
         }
 
@@ -85,9 +92,19 @@ namespace ClassicUO.Assets
                 return default;
             }
 
-            ref readonly var sprite = ref _sprites[idx];
+            var source = _source;
+            ref readonly var sprite = ref source.Table[idx];
             var pixels = buffer == null ? new uint[sprite.OrigW * sprite.OrigH] : buffer.AsSpan(0, sprite.OrigW * sprite.OrigH);
-            PackSprites.DecodeColor(FileManager.Pack.Art, in sprite, pixels);
+
+            if (source.IsLayout)
+            {
+                DecodeFromLayout(source, idx, pixels);
+            }
+            else
+            {
+                PackSprites.DecodeColor(source.Pages, in sprite, pixels);
+            }
+
             CheckLayout(idx, in sprite, pixels);
             var trim = PackSprites.Trim(in sprite);
 
@@ -101,6 +118,80 @@ namespace ClassicUO.Assets
                 TrimW = trim.W,
                 TrimH = trim.H
             };
+        }
+
+        // art_layout_cache: sizes, trims and flags are the pack's, only the place of the texels differs
+        private void DecodeFromLayout(ArtSource source, uint idx, Span<uint> pixels)
+        {
+            if (!FileManager.Pack.ArtLayoutDamaged)
+            {
+                try
+                {
+                    PackSprites.DecodeColor(source.Pages, in source.Table[idx], pixels);
+
+                    return;
+                }
+                catch (Exception e) // a page deleted or damaged since the start
+                {
+                    FileManager.Pack.ArtLayoutDamaged = true;
+                    ClassicUO.Utility.Logging.Log.Warn($"[art-layout] '{FileManager.Pack.ArtDir}': {e.Message}; art comes from the pack");
+                }
+            }
+
+            var pack = PackSource();
+            PackSprites.DecodeColor(pack.Pages, in pack.Table[idx], pixels);
+        }
+
+        private ArtSource PackSource()
+        {
+            lock (_packSourceLock)
+            {
+                string dir = FileManager.Pack.PathOf("art");
+
+                return _packSource ??= new ArtSource(SpriteTable.Read(System.IO.Path.Combine(dir, "sprites.bin")), new PackPages(dir, 48 << 20), false);
+            }
+        }
+
+        /// <summary>
+        /// Before a Gpu world is created over <see cref="PackSpriteEntries"/>: goes back to the pack's own table and pages when
+        /// the layout is damaged or pages of it are gone. Never while a Gpu world exists: it holds the places of its table.
+        /// </summary>
+        public void LeaveBrokenLayout()
+        {
+            var source = _source;
+
+            if (source == null || !source.IsLayout)
+            {
+                return;
+            }
+
+            int pages = 0;
+
+            foreach (ref readonly var e in source.Table.AsSpan())
+            {
+                if (e.Present)
+                {
+                    pages = Math.Max(pages, e.Page + 1);
+                }
+            }
+
+            bool whole = !FileManager.Pack.ArtLayoutDamaged;
+
+            for (int p = 0; whole && p < pages; p++)
+            {
+                whole = System.IO.File.Exists(PackConst.PagePath(FileManager.Pack.ArtDir, p));
+            }
+
+            if (whole)
+            {
+                return;
+            }
+
+            ClassicUO.Utility.Logging.Log.Warn($"[art-layout] '{FileManager.Pack.ArtDir}' is damaged; the world's art comes from the pack");
+            var pack = PackSource();
+            FileManager.Pack.UseArtDir(FileManager.Pack.PathOf("art"));
+            _source = pack;
+            _sprites = pack.Table;
         }
 
         [System.Diagnostics.Conditional("CUO_DEVTOOLS")]

@@ -5,6 +5,7 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
 using ClassicUO.Assets;
+using ClassicUO.Utility;
 using FluentAssertions;
 using Uo.Pack;
 using Xunit;
@@ -39,7 +40,6 @@ namespace ClassicUO.UnitTests.Assets
         {
             string root = Path.Combine(_tmp, name), art = Path.Combine(root, "art");
             Directory.CreateDirectory(art);
-            File.WriteAllText(Path.Combine(root, "manifest.json"), "{ \"name\": \"" + name + "\" }");
             var table = new SpriteEntry[sprites];
             var ids = Enumerable.Range(0, sprites);
             var pages = new List<(SkylinePacker Packer, ushort[] Texels)>();
@@ -76,9 +76,31 @@ namespace ClassicUO.UnitTests.Assets
             }
 
             SpriteTable.Write(Path.Combine(art, "sprites.bin"), table);
+            WriteManifest(root, name);
 
             return root;
         }
+
+        private static void WriteManifest(string root, string note) => ManifestFileIo.Write(Path.Combine(root, "manifest.json"), new Manifest
+        {
+            Files = Directory.GetFiles(Path.Combine(root, "art")).Select(f => new ManifestFile
+            {
+                Path = "art/" + Path.GetFileName(f), Size = new FileInfo(f).Length,
+                Sha256 = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(f)))
+            }).Append(new ManifestFile { Path = note }).ToList()
+        });
+
+        private UOFileManager LoadArt(PackAssets pack)
+        {
+            var files = new UOFileManager(ClientVersion.CV_7090, "", pack);
+            files.Arts.Load();
+
+            return files;
+        }
+
+        private static uint[][] GetAll(ArtLoader arts) => Enumerable.Range(0, arts.Count).Select(i => arts.GetArt((uint)i, null).Pixels.ToArray()).ToArray();
+
+        private static bool Same(uint[][] a, uint[][] b) => a.Length == b.Length && a.Zip(b).All(p => p.First.AsSpan().SequenceEqual(p.Second));
 
         private (PackAssets Pack, ArtLayoutCache Cache) Start(string root)
         {
@@ -94,11 +116,19 @@ namespace ClassicUO.UnitTests.Assets
         private Outcome BuildOnce(string root)
         {
             var (_, cache) = Start(root);
-            cache.StartBuild(TimeSpan.Zero);
+            cache.StartBackgroundWork(TimeSpan.Zero);
             var res = cache.Wait();
             cache.Dispose();
 
             return res;
+        }
+
+        private Outcome CheckedStart(string root)
+        {
+            var (_, cache) = Start(root);
+            cache.StartBackgroundWork(TimeSpan.Zero);
+
+            return cache.Wait();
         }
 
         private static uint[][] Decode(PackAssets pack) => SpriteTable.Read(Path.Combine(pack.ArtDir, "sprites.bin")).Select(e =>
@@ -121,13 +151,14 @@ namespace ClassicUO.UnitTests.Assets
             string root = MakePack("p");
             var before = Snapshot(root);
             var (pack, cache) = Start(root);
-            cache.StartBuild(TimeSpan.Zero);
+            cache.StartBackgroundWork(TimeSpan.Zero);
             cache.Wait().Should().Be(Outcome.Built);
             pack.ArtDir.Should().Be(Path.Combine(root, "art"), "a running client keeps its layout");
             var expected = Decode(pack);
 
             var (next, second) = Start(root);
             next.ArtDir.Should().Be(second.Folder);
+            second.StartBackgroundWork(TimeSpan.Zero);
             second.Wait().Should().Be(Outcome.InUse);
             Decode(next).Should().BeEquivalentTo(expected, o => o.WithStrictOrdering());
             ArtLayout.Strays(SpriteTable.Read(Path.Combine(next.ArtDir, "sprites.bin"))).Should().Be(0);
@@ -162,7 +193,7 @@ namespace ClassicUO.UnitTests.Assets
 
             var (pack, cache) = Start(root);
             pack.ArtDir.Should().Be(Path.Combine(root, "art"));
-            cache.StartBuild(TimeSpan.Zero);
+            cache.StartBackgroundWork(TimeSpan.Zero);
             cache.Wait().Should().Be(Outcome.Built);
             Start(root).Pack.ArtDir.Should().Be(cache.Folder);
         }
@@ -177,9 +208,99 @@ namespace ClassicUO.UnitTests.Assets
             bytes[^9] ^= 0x40;
             File.WriteAllBytes(page, bytes);
 
-            var (_, cache) = Start(root);
+            var (pack, cache) = Start(root);
+            var arts = LoadArt(pack).Arts;
+            cache.StartBackgroundWork(TimeSpan.Zero);
             cache.Wait().Should().Be(Outcome.Damaged);
+            Same(GetAll(arts), GetAll(LoadArt(PackAssets.OpenForTests(root)).Arts)).Should().BeTrue("sprites come from the pack at once");
             cache.Dispose();
+            Start(root).Pack.ArtDir.Should().Be(Path.Combine(root, "art"));
+        }
+
+        [Fact]
+        public void The_art_loader_reads_the_layout_and_falls_back_to_the_pack_when_its_files_go_away()
+        {
+            string root = MakePack("p");
+            var expected = GetAll(LoadArt(PackAssets.OpenForTests(root)).Arts);
+            BuildOnce(root);
+            var (pack, cache) = Start(root);
+            var arts = LoadArt(pack).Arts;
+            arts.PackSpriteEntries.Should().Equal(SpriteTable.Read(Path.Combine(cache.Folder, "sprites.bin")));
+            Same(GetAll(arts), expected).Should().BeTrue();
+            pack.ArtLayoutDamaged.Should().BeFalse();
+
+            pack.Art.Clear();
+            foreach (string page in Directory.GetFiles(cache.Folder, "page_*.bin"))
+            {
+                File.Delete(page);
+            }
+
+            Same(GetAll(arts), expected).Should().BeTrue("the pack has them all");
+            pack.ArtLayoutDamaged.Should().BeTrue();
+
+            arts.LeaveBrokenLayout();
+            pack.ArtDir.Should().Be(Path.Combine(root, "art"));
+            arts.PackSpriteEntries.Should().Equal(SpriteTable.Read(Path.Combine(root, "art", "sprites.bin")), "a Gpu world made now names the pack's pages");
+            Same(GetAll(arts), expected).Should().BeTrue();
+        }
+
+        [Fact]
+        public void A_Gpu_world_leaves_a_layout_that_misses_a_page_and_keeps_a_whole_one()
+        {
+            string root = MakePack("p");
+            BuildOnce(root);
+            var (pack, cache) = Start(root);
+            var arts = LoadArt(pack).Arts;
+            arts.LeaveBrokenLayout();
+            pack.ArtDir.Should().Be(cache.Folder);
+            Uo.Render.PackSet.PageFiles(pack.ArtDir).Should().OnlyContain(f => f.StartsWith(cache.Folder)).And.HaveCountGreaterThan(3);
+
+            File.Delete(PackConst.PagePath(cache.Folder, 2));
+            arts.LeaveBrokenLayout();
+            pack.ArtDir.Should().Be(Path.Combine(root, "art"));
+        }
+
+        [Fact]
+        public void Art_that_is_not_what_the_manifest_lists_gives_no_layout()
+        {
+            string root = MakePack("p");
+            string page = PackConst.PagePath(Path.Combine(root, "art"), 1);
+            var good = File.ReadAllBytes(page);
+            using (var s = AtlasPage.OpenChain(page, out var h)) // another picture in a sound page: it decodes without an error
+            {
+                var chain = new byte[h.DataBytes];
+                s.ReadExactly(chain);
+                chain[5000] ^= 4;
+                s.Dispose();
+                AtlasPage.Write(page, Side, Mips, PixelFormat.B5G5R5A1, chain, FileKind.ChunkedZstd);
+            }
+
+            BuildOnce(root).Should().Be(Outcome.Failed);
+            Start(root).Pack.ArtDir.Should().Be(Path.Combine(root, "art"));
+            File.WriteAllBytes(page, good); // repaired
+            BuildOnce(root).Should().Be(Outcome.Built);
+        }
+
+        [Fact]
+        public void A_pack_updated_since_the_client_started_gives_no_layout()
+        {
+            string root = MakePack("p");
+            var (_, cache) = Start(root);
+            WriteManifest(root, "next release");
+            cache.StartBackgroundWork(TimeSpan.Zero);
+            cache.Wait().Should().Be(Outcome.Failed);
+            File.Exists(Path.Combine(cache.Folder, ArtLayoutCache.DoneFile)).Should().BeFalse();
+        }
+
+        [Fact]
+        public void Exiting_in_the_middle_of_a_build_leaves_no_layout()
+        {
+            string root = MakePack("p", sprites: 6000);
+            var (_, cache) = Start(root);
+            cache.StartBackgroundWork(TimeSpan.Zero);
+            SpinWait.SpinUntil(() => File.Exists(PackConst.PagePath(cache.Folder, 0)), 20000).Should().BeTrue();
+            cache.Dispose();
+            cache.Result.Should().Be(Outcome.Cancelled);
             Start(root).Pack.ArtDir.Should().Be(Path.Combine(root, "art"));
         }
 
@@ -188,10 +309,10 @@ namespace ClassicUO.UnitTests.Assets
         {
             string root = MakePack("p");
             var clients = Enumerable.Range(0, 4).Select(_ => Start(root).Cache).ToList();
-            clients.ForEach(c => c.StartBuild(TimeSpan.Zero));
+            clients.ForEach(c => c.StartBackgroundWork(TimeSpan.Zero));
             clients.Select(c => c.Wait()).Count(o => o == Outcome.Built).Should().Be(1);
             clients.Select(c => c.Result).Should().OnlyContain(o => o == Outcome.Built || o == Outcome.BusyElsewhere);
-            Start(root).Cache.Wait().Should().Be(Outcome.InUse);
+            CheckedStart(root).Should().Be(Outcome.InUse);
         }
 
         [Fact]
@@ -199,7 +320,7 @@ namespace ClassicUO.UnitTests.Assets
         {
             string root = MakePack("p");
             var (_, cache) = Start(root);
-            cache.StartBuild(TimeSpan.FromMinutes(5));
+            cache.StartBackgroundWork(TimeSpan.FromMinutes(5));
             cache.Dispose();
             cache.Result.Should().Be(Outcome.Cancelled);
             BuildOnce(root).Should().Be(Outcome.Built);
@@ -214,10 +335,10 @@ namespace ClassicUO.UnitTests.Assets
             string temp = Path.Combine(cache.Folder, ".page_0001.bin.0123.replacing.tmp");
             File.WriteAllText(temp, "x");
             File.WriteAllText(PackConst.PagePath(cache.Folder, 0), "half a page");
-            cache.StartBuild(TimeSpan.Zero);
+            cache.StartBackgroundWork(TimeSpan.Zero);
             cache.Wait().Should().Be(Outcome.Built);
             File.Exists(temp).Should().BeFalse();
-            Start(root).Cache.Wait().Should().Be(Outcome.InUse);
+            CheckedStart(root).Should().Be(Outcome.InUse);
         }
 
         [Fact]
@@ -237,6 +358,7 @@ namespace ClassicUO.UnitTests.Assets
             Directory.CreateDirectory(Path.Combine(Root, "keep me"));
             BuildOnce(packs[0]);
             var (_, used) = Start(packs[0]);
+            used.StartBackgroundWork(TimeSpan.Zero);
             used.Wait().Should().Be(Outcome.InUse);
 
             foreach (string p in packs.Skip(1))
@@ -251,6 +373,7 @@ namespace ClassicUO.UnitTests.Assets
             Decode(Start(packs[0]).Pack).Length.Should().Be(300);
         }
 
+#if CUO_DEVTOOLS
         [Fact]
         public void The_checker_reports_a_layout_that_differs()
         {
@@ -271,5 +394,6 @@ namespace ClassicUO.UnitTests.Assets
             check.Compare(7, in table[7], px[7]);
             check.Mismatches.Should().Be(1);
         }
+#endif
     }
 }

@@ -34,8 +34,10 @@ public static class ArtLayout
         {
             ref readonly var e = ref table[i];
             if (!e.Present) continue;
-            if (at.TryAdd((e.Page, e.X, e.Y), res.Count)) res.Add((e, i, i));
-            else CollectionsMarshal.AsSpan(res)[at[(e.Page, e.X, e.Y)]].Item3 = i;
+            if (at.TryAdd((e.Page, e.X, e.Y), res.Count)) { res.Add((e, i, i)); continue; }
+            ref var first = ref CollectionsMarshal.AsSpan(res)[at[(e.Page, e.X, e.Y)]];
+            if (first.Item1.W != e.W || first.Item1.H != e.H) throw new InvalidDataException($"sprites {first.Item2} and {i} share a place with different sizes");
+            first.Item3 = i;
         }
         return res;
     }

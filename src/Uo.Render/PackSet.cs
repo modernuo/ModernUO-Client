@@ -127,11 +127,12 @@ public sealed class PackSet
         }
         StaticNoCot = shared?.StaticNoCot;
 
-        var artPages = CountPages(artDir);
+        var artPaths = PageFiles(artDir);
+        var artPages = artPaths.Length;
         var texPages = CountPages(Path.Combine(root, "tex"));
         TexPageBase = artPages;
         PagePaths = new string[artPages + texPages];
-        for (int i = 0; i < artPages; i++) PagePaths[i] = PackConst.PagePath(artDir, i);
+        artPaths.CopyTo(PagePaths, 0);
         for (int i = 0; i < texPages; i++) PagePaths[artPages + i] = PackConst.PagePath(Path.Combine(root, "tex"), i);
 
         // One pack = one format: the Texture2DArray has a single format, so every page must match.
@@ -226,6 +227,14 @@ public sealed class PackSet
         }
         else FacetOverlay.Validate([f]);
         return (facet, dir, f.Width, f.Height, f.BlocksX, f.BlocksY, f.RegionBlocks, f, baseDir);
+    }
+
+    /// <summary>A folder's pages in page order.</summary>
+    public static string[] PageFiles(string dir)
+    {
+        var files = new string[CountPages(dir)];
+        for (int i = 0; i < files.Length; i++) files[i] = PackConst.PagePath(dir, i);
+        return files;
     }
 
     static int CountPages(string dir)

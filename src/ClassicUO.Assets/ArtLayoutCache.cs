@@ -23,7 +23,8 @@ namespace ClassicUO.Assets
     /// valid one is not used. Each client holds a shared lock on .inuse while it reads a layout, and one builder at a time
     /// holds .building. A layout is a function of the pack and the version, so a rebuild replaces files with equal ones.
     ///
-    /// Any failure leaves the client on the pack's own art.
+    /// Any failure leaves the client on the pack's own art. A page that goes bad or missing under a running client does too,
+    /// for the sprites it decodes (<see cref="ArtLoader.GetArt"/>); the Gpu world misses the page's art until the next start.
     /// </summary>
     public sealed class ArtLayoutCache : IDisposable
     {
@@ -39,6 +40,7 @@ namespace ClassicUO.Assets
         private readonly CancellationTokenSource _cancel = new CancellationTokenSource();
         private readonly string _root;
         private string _packKey;
+        private List<DoneEntry> _files;
         private FileStream _lock;
         private Thread _thread;
         private bool _disposed;
@@ -53,22 +55,21 @@ namespace ClassicUO.Assets
         public string Folder { get; private set; }
         /// <summary>What <see cref="Open"/> found, then what the background work ended with.</summary>
         public Outcome Result { get; private set; }
-        public TimeSpan BuildTime { get; private set; }
         internal int MinStraysForTests { get; set; } = MinStrays;
 
         /// <summary>Beside the shared table cache, not in it: that one deletes the folders of all other packs at start.</summary>
         public static string DefaultRoot()
         {
-            string env = Environment.GetEnvironmentVariable("CUO_SHARED_CACHE_DIR");
+            string shared = Path.TrimEndingDirectorySeparator(Path.GetFullPath(SharedTableCache.DefaultRoot()));
 
-            return string.IsNullOrEmpty(env)
-                ? Path.Combine(Path.GetDirectoryName(SharedTableCache.DefaultRoot()), "art-layouts")
-                : Path.Combine(env, "art-layouts");
+            return string.IsNullOrEmpty(Environment.GetEnvironmentVariable("CUO_SHARED_CACHE_DIR"))
+                ? Path.Combine(Path.GetDirectoryName(shared), "art-layouts")
+                : shared + "-art-layouts";
         }
 
         /// <summary>
         /// Points the pack's art at this pack's layout when a finished one is there. Call it before the first art read.
-        /// The content hashes are checked in the background: a mismatch retires the layout for the next start.
+        /// Page contents are checked later, in the background work.
         /// </summary>
         public bool Open()
         {
@@ -95,11 +96,11 @@ namespace ClassicUO.Assets
 
                 _pack.UseArtDir(Folder);
                 Result = Outcome.InUse;
-                RunInBackground(() => Verify(files));
+                _files = files;
 
                 return true;
             }
-            catch (Exception e) when (IsExpected(e))
+            catch (Exception e)
             {
                 Log.Warn($"[art-layout] cannot use '{Folder}' ({e.Message}); art comes from the pack");
                 ReleaseLock();
@@ -108,26 +109,26 @@ namespace ClassicUO.Assets
             }
         }
 
-        /// <summary>Builds the layout in the background after <paramref name="delay"/>, when the pack needs one and none is in use.</summary>
-        public void StartBuild(TimeSpan delay)
+        /// <summary>
+        /// After the assets are loaded. A layout in use is compared with its hashes: when it is damaged, sprites come from the
+        /// pack at once and the next start builds a new one. Without a layout, one is built after
+        /// <paramref name="buildDelay"/> when the pack needs it.
+        /// </summary>
+        public void StartBackgroundWork(TimeSpan buildDelay)
         {
-            if (Result == Outcome.InUse || Result == Outcome.Damaged || Folder == null || _thread != null)
+            if (Folder == null || _thread != null)
             {
                 return;
             }
 
-            RunInBackground(() =>
+            if (Result == Outcome.InUse)
             {
-                if (_cancel.Token.WaitHandle.WaitOne(delay))
-                {
-                    return Outcome.Cancelled;
-                }
+                RunInBackground(Verify);
 
-                var built = Build();
-                DeleteOthers();
+                return;
+            }
 
-                return built;
-            });
+            RunInBackground(() => _cancel.Token.WaitHandle.WaitOne(buildDelay) ? Outcome.Cancelled : Build());
         }
 
         /// <summary>Tests: waits for the background work.</summary>
@@ -150,10 +151,19 @@ namespace ClassicUO.Assets
                 {
                     Result = Outcome.Cancelled;
                 }
-                catch (Exception e) when (IsExpected(e))
+                catch (Exception e) // all: the client runs without a layout, but not past an exception on a thread
                 {
-                    Log.Warn($"[art-layout] '{Folder}' failed ({e.Message}); art comes from the pack");
+                    Log.Warn($"[art-layout] '{Folder}': {e.Message}");
                     Result = Outcome.Failed;
+                }
+
+                try
+                {
+                    DeleteOthers();
+                }
+                catch (Exception e)
+                {
+                    Log.Trace($"[art-layout] old layouts not deleted: {e.Message}");
                 }
             })
             {
@@ -164,14 +174,10 @@ namespace ClassicUO.Assets
             _thread.Start();
         }
 
-        // what a full disk, a damaged pack or cache, or a file held by another process can throw
-        private static bool IsExpected(Exception e) =>
-            e is IOException || e is UnauthorizedAccessException || e is InvalidDataException || e is NotSupportedException ||
-            e is ArgumentException || e is InvalidOperationException || e is OutOfMemoryException || e is IndexOutOfRangeException;
-
         private Outcome Build()
         {
             string artDir = _pack.PathOf("art");
+            var before = Stamp(artDir);
             var table = SpriteTable.Read(Path.Combine(artDir, "sprites.bin"));
             int strays = ArtLayout.Strays(table);
 
@@ -216,7 +222,6 @@ namespace ClassicUO.Assets
                     File.Delete(temp); // a crashed builder's: this one holds the build lock
                 }
 
-                var before = Stamp(artDir);
                 long packBytes = new DirectoryInfo(artDir).EnumerateFiles().Sum(f => f.Length);
 
                 if (new DriveInfo(Path.GetFullPath(Folder)).AvailableFreeSpace < MinFreeBytes + packBytes * 3 / 2)
@@ -226,6 +231,7 @@ namespace ClassicUO.Assets
                     return Outcome.NoSpace;
                 }
 
+                CheckPackArt(before);
                 var clock = Stopwatch.StartNew();
                 var plan = ArtLayout.Create(table, page.Width);
                 ArtLayout.Build(artDir, plan, Folder, page.Width, page.MipCount, ChunkedFile.DefaultChunkBytes, _cancel.Token);
@@ -237,14 +243,37 @@ namespace ClassicUO.Assets
                 }
 
                 WriteDone(plan.Pages.Length);
-                BuildTime = clock.Elapsed;
                 Log.Info($"[art-layout] built {plan.Pages.Length} pages in {clock.ElapsedMilliseconds} ms ({strays} sprites were out of place); used from the next start");
 
                 return Outcome.Built;
             }
         }
 
-        private static List<(string, long, DateTime)> Stamp(string dir) =>
+        // Art that is not what the manifest lists (damaged, or an update that stopped half way) would stay in the layout after
+        // the pack is repaired, since the layout is keyed by the manifest.
+        private void CheckPackArt(List<(string Name, long Bytes, DateTime)> files)
+        {
+            var listed = _pack.Manifest.Files.ToDictionary(f => f.Path, f => f.Sha256, StringComparer.Ordinal);
+
+            foreach (var (name, _, _) in files)
+            {
+                _cancel.Token.ThrowIfCancellationRequested();
+
+                if (!listed.TryGetValue("art/" + name, out string sha))
+                {
+                    if (name == "sprites.bin" || name.StartsWith("page_", StringComparison.Ordinal))
+                    {
+                        throw new InvalidDataException($"art/{name} is not in the pack's manifest");
+                    }
+                }
+                else if (HashOf(Path.Combine(_pack.PathOf("art"), name)) != sha)
+                {
+                    throw new InvalidDataException($"art/{name} is not the file the pack's manifest lists; no layout is built");
+                }
+            }
+        }
+
+        private static List<(string Name, long Bytes, DateTime Written)> Stamp(string dir) =>
             new DirectoryInfo(dir).EnumerateFiles().Select(f => (f.Name, f.Length, f.LastWriteTimeUtc)).OrderBy(f => f.Name, StringComparer.Ordinal).ToList();
 
         private readonly record struct DoneEntry(string Name, long Bytes, string Sha256);
@@ -310,14 +339,15 @@ namespace ClassicUO.Assets
             return Convert.ToHexStringLower(SHA256.HashData(fs));
         }
 
-        private Outcome Verify(List<DoneEntry> files)
+        private Outcome Verify()
         {
-            foreach (var f in files)
+            foreach (var f in _files)
             {
                 _cancel.Token.ThrowIfCancellationRequested();
 
-                if (!HashMatches(f))
+                if (!HasSize(f) || !HashMatches(f))
                 {
+                    _pack.ArtLayoutDamaged = true;
                     Retire($"{f.Name} is damaged");
 
                     return Outcome.Damaged;
@@ -325,7 +355,6 @@ namespace ClassicUO.Assets
             }
 
             File.SetLastWriteTimeUtc(Path.Combine(Folder, SharedTableCache.LockFileName), DateTime.UtcNow); // for DeleteOthers
-            DeleteOthers();
 
             return Outcome.InUse;
         }

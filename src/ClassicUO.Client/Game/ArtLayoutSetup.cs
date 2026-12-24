@@ -43,7 +43,7 @@ namespace ClassicUO.Game
             Log.Trace($"[art-layout] art_layout_cache={(On ? "on" : "off")}: art from '{pack.ArtDir}'");
         }
 
-        public static void StartBuild() => _cache?.StartBuild(BuildDelay);
+        public static void StartBackgroundWork() => _cache?.StartBackgroundWork(BuildDelay);
 
         public static void Close()
         {

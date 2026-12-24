@@ -112,6 +112,11 @@ public sealed class ArtLayoutTests : IDisposable
     public void A_table_outside_its_pages_is_refused()
     {
         var table = Pack("a", Base());
+        table[9] = table[8];
+        table[9].W++; // shares the place, not the size
+        FluentActions.Invoking(() => ArtLayout.Create(table, Side)).Should().Throw<InvalidDataException>();
+        table[9] = default;
+        table[9].Page = PackConst.NoPage;
         table[8].X = Side - 3;
         FluentActions.Invoking(() => ArtLayout.Create(table, Side)).Should().Throw<InvalidDataException>();
         table[8].X = 0;
