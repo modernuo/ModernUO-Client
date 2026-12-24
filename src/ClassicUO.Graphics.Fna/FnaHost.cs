@@ -140,6 +140,12 @@ namespace ClassicUO.Graphics.Fna
 
             // also when the GfxDevice on it could not be made
             _device.Dispose();
+
+            if (!_device.Exists) // that of FNA's game lives on
+            {
+                SdlGpuDevice = IntPtr.Zero;
+                _driverName = null;
+            }
         }
     }
 }

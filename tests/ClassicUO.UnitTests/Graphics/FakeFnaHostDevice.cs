@@ -16,6 +16,7 @@ namespace ClassicUO.UnitTests.Graphics
         public int Type = FnaHost.SdlGpuDriver;
         public IntPtr GpuDevice = 7;
         public bool MailboxSupported = true, ImmediateSupported = true, InstancingThrows;
+        public bool OutlivesHost; // as the device of FNA's game
         public string[] Displays = { "one", "two" };
         public int Display;
 
@@ -57,7 +58,11 @@ namespace ClassicUO.UnitTests.Graphics
         }
 
         public void Present() => Calls.Add("present");
-        public void Dispose() => Calls.Add("dispose");
+        public void Dispose()
+        {
+            Calls.Add("dispose");
+            Exists = OutlivesHost;
+        }
 
         public void ApplyChanges()
         {

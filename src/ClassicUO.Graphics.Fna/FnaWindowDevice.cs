@@ -20,7 +20,7 @@ namespace ClassicUO.Graphics.Fna
         private GraphicsDevice _device;
         private int _width, _height;
         private bool _vsync, _changed;
-        private uint _display; // SDL's id of the one the device was made or last reset for
+        private uint _display; // SDL's id of the one the device was made for or last moved to
 
         public FnaWindowDevice() : this(SdlDisplays)
         {
@@ -59,11 +59,13 @@ namespace ClassicUO.Graphics.Fna
             Want(settings);
             _display = SDL.SDL_GetDisplayForWindow(window);
             _device = new GraphicsDevice(GraphicsAdapter.DefaultAdapter, GraphicsProfile.HiDef, settings);
-            // Reset changes FNA's viewport but not FNA3D's. First of the listeners, so none draws into the old one
+            // Reset changes FNA's viewport but not FNA3D's, whose SDL_GPU driver then cuts the new scissor to the old viewport.
+            // First of the listeners, so none draws into the old one
             _device.DeviceReset += static (sender, _) =>
             {
                 var device = (GraphicsDevice)sender;
                 device.Viewport = new Viewport(device.PresentationParameters.Bounds);
+                device.ScissorRectangle = device.PresentationParameters.Bounds;
             };
             _changed = false;
         }
@@ -108,10 +110,10 @@ namespace ClassicUO.Graphics.Fna
                 return; // Create takes what is wanted
             }
 
-            _changed = false;
             PresentationParameters settings = Settings.Clone();
             Want(settings);
             _device.Reset(settings);
+            _changed = false; // only now: a reset that throws leaves the change to the next call
         }
 
         public override int DisplayCount => _displays().Length;

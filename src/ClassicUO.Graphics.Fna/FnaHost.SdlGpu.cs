@@ -41,7 +41,8 @@ namespace ClassicUO.Graphics.Fna
         public string SdlGpuBackend => SdlGpuDevice == IntPtr.Zero ? null : SDL.SDL_GetGPUDeviceDriver(SdlGpuDevice);
 
         /// <summary>The adapter that draws, or null: the SDL_GPU device's, or the one FNA3D named in its log.</summary>
-        public override string AdapterName => SdlGpuDevice == IntPtr.Zero ? FnaLog.Adapter : SdlGpuAdapterName;
+        public override string AdapterName =>
+            _driverName == null ? null : SdlGpuDevice == IntPtr.Zero ? FnaLog.Adapter : SdlGpuAdapterName;
 
         /// <summary>SDL_PROP_GPU_DEVICE_NAME_STRING, or null.</summary>
         public string SdlGpuAdapterName

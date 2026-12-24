@@ -54,6 +54,37 @@ namespace ClassicUO.UnitTests.Graphics
             Assert.Equal(new[] { "create 5 800x480", "gfx 3 True", "listen" }, _fna.Take());
         }
 
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void Dispose_Hands_Out_No_Freed_Device(bool deviceOfTheGame)
+        {
+            _fna.OutlivesHost = deviceOfTheGame;
+            FnaHost host = Started();
+            string logged = FnaLog.Adapter;
+            FnaLog.Adapter = "logged";
+
+            host.Dispose();
+
+            Assert.Equal(deviceOfTheGame ? _fna.GpuDevice : IntPtr.Zero, host.SdlGpuDevice);
+            Assert.Equal(deviceOfTheGame ? "SDLGPU" : null, host.DriverName);
+
+            try
+            {
+                if (!deviceOfTheGame) // the fake's pointer must not reach SDL
+                {
+                    Assert.Null(host.SdlGpuBackend);
+                    Assert.Null(host.SdlGpuAdapterName);
+                    Assert.Null(host.SdlGpuShaderFormats);
+                    Assert.Null(host.AdapterName); // nor the name FNA3D logged for it
+                }
+            }
+            finally
+            {
+                FnaLog.Adapter = logged;
+            }
+        }
+
         [Fact]
         public void A_Failed_Instancing_Probe_Means_No_Instancing()
         {

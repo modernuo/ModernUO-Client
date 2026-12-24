@@ -24,8 +24,9 @@ namespace ClassicUO.Graphics.Fna
             FNALoggerEXT.LogInfo = Info;
         }
 
-        /// <summary>After the game is made or <see cref="FnaHost.StartPlatform"/>. The handler gets a lost device that a native call reported and then returned from
-        /// cleanly. It runs inside that call, on its thread: it may only record the loss.</summary>
+        /// <summary>After the game is made or <see cref="FnaHost.StartPlatform"/>. The handler gets a lost device that a native
+        /// call reported and then returned from cleanly. It runs inside that call, on its thread: it may only record the
+        /// loss.</summary>
         public static void ListenForLostDevice(Action<string> lost) => FnaErrorHook.Install(lost);
 
 #if CUO_DEVTOOLS

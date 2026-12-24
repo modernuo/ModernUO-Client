@@ -15,7 +15,13 @@ using Xunit;
 
 namespace ClassicUO.UnitTests.Graphics
 {
+    /// <summary>Real graphics devices run without other test classes beside them; leave them out with
+    /// <c>--filter Category!=GpuDevice</c>.</summary>
+    [CollectionDefinition(nameof(GpuDeviceCollection), DisableParallelization = true)]
+    public sealed class GpuDeviceCollection { }
+
     /// <summary>The device on a window of ours, with real devices on windows that are never shown.</summary>
+    [Collection(nameof(GpuDeviceCollection))]
     public sealed class FnaWindowDeviceTests
     {
         private sealed class DeviceFactAttribute : FactAttribute
@@ -58,17 +64,23 @@ namespace ClassicUO.UnitTests.Graphics
             return work;
         });
 
+        // far above the slowest run seen (under 4 minutes, in the graphics driver): only a stuck thread takes longer
+        private static readonly TimeSpan _limit = TimeSpan.FromMinutes(6);
+        private static volatile bool _stuck;
+
         private static void OnWindowThread(Action test)
         {
+            Assert.False(_stuck, "the window thread is still stuck in an earlier device test");
             ExceptionDispatchInfo failure = null;
-            using var done = new ManualResetEventSlim();
+            var done = new ManualResetEventSlim(); // not disposed: a stuck test may still set it
             _windowThread.Value.Add(() =>
             {
                 try { test(); }
                 catch (Exception e) { failure = ExceptionDispatchInfo.Capture(e); }
                 finally { done.Set(); }
             });
-            done.Wait();
+            _stuck = !done.Wait(_limit);
+            Assert.False(_stuck, $"the device test did not end within {_limit.TotalMinutes} minutes: stuck in SDL, FNA3D or the graphics driver?");
             failure?.Throw();
         }
 
@@ -110,6 +122,7 @@ namespace ClassicUO.UnitTests.Graphics
         }
 
         [DeviceFact]
+        [Trait("Category", "GpuDevice")]
         public void Create_Resets_No_Second_Time() => OnWindowThread(() =>
         {
             using var rig = new Rig();
@@ -128,6 +141,7 @@ namespace ClassicUO.UnitTests.Graphics
         });
 
         [DeviceFact]
+        [Trait("Category", "GpuDevice")]
         public void Resize_Resets_The_Device_And_Never_Touches_The_Window() => OnWindowThread(() =>
         {
             using var rig = new Rig();
@@ -145,6 +159,7 @@ namespace ClassicUO.UnitTests.Graphics
 
         // GraphicsDevice.Reset leaves FNA3D with the old viewport; every pass sets its own, but a draw between them does not
         [DeviceFact]
+        [Trait("Category", "GpuDevice")]
         public void A_Draw_After_A_Resize_Reaches_The_Whole_Back_Buffer() => OnWindowThread(() =>
         {
             using var rig = new Rig();
@@ -166,6 +181,31 @@ namespace ClassicUO.UnitTests.Graphics
         });
 
         [DeviceFact]
+        [Trait("Category", "GpuDevice")]
+        public void A_Failed_Reset_Keeps_The_Pending_Change() => OnWindowThread(() =>
+        {
+            using var rig = new Rig();
+            bool fail = true;
+            rig.Device.Native.DeviceResetting += (_, _) =>
+            {
+                if (fail)
+                {
+                    fail = false;
+
+                    throw new InvalidOperationException("no reset");
+                }
+            };
+
+            Assert.Throws<InvalidOperationException>(() => rig.Host.Resize(640, 400));
+            Assert.Equal(0, rig.Resets);
+            rig.Device.ApplyChanges();
+
+            Assert.Equal(1, rig.Resets);
+            Assert.Equal((640, 400), (rig.Host.BackBufferWidth, rig.Host.BackBufferHeight));
+        });
+
+        [DeviceFact]
+        [Trait("Category", "GpuDevice")]
         public void VSync_Change_Resets_Once() => OnWindowThread(() =>
         {
             using var rig = new Rig(vsync: false);
@@ -200,6 +240,7 @@ namespace ClassicUO.UnitTests.Graphics
         }
 
         [DeviceFact]
+        [Trait("Category", "GpuDevice")]
         public void Is_On_Display_Follows_The_Sdl_Display_Id() => OnWindowThread(() =>
         {
             const uint other = 0xfffffff0;
@@ -222,6 +263,7 @@ namespace ClassicUO.UnitTests.Graphics
         });
 
         [DeviceFact]
+        [Trait("Category", "GpuDevice")]
         public void Dispose_Ends_Fnas_Device() => OnWindowThread(() =>
         {
             var rig = new Rig();
@@ -233,10 +275,14 @@ namespace ClassicUO.UnitTests.Graphics
             Assert.True(ended);
             Assert.False(rig.Host.HasDevice);
             Assert.Null(rig.Host.Gfx);
+            Assert.Equal(IntPtr.Zero, rig.Host.SdlGpuDevice);
+            Assert.Null(rig.Host.DriverName);
+            Assert.Null(rig.Host.AdapterName);
         });
 
         // The game makes its window hidden and shows it only when it runs. One device at a time: OpenGL's belongs to the thread.
         [DeviceFact]
+        [Trait("Category", "GpuDevice")]
         public void Presentation_Values_Equal_The_Managers() => OnWindowThread(() =>
         {
             string[] theirs, ours;
