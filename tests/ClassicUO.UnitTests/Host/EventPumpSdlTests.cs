@@ -37,6 +37,12 @@ namespace ClassicUO.UnitTests.Host
         public void Dropped_By_The_Filter_Means_Not_Seen() => RunChild(nameof(DropInTheFilter));
 
         [NativeFact]
+        public void Exposed_Marks_A_Change_In_The_Filter() => RunChild(nameof(ExposedMarksAChange));
+
+        [NativeFact]
+        public void A_Display_Change_That_The_Filter_Lets_Through_Is_Passed_On() => RunChild(nameof(DisplayChangeInPassThrough));
+
+        [NativeFact]
         public void Press_And_Release_In_One_Pump_Arrive_In_Order() => RunChild(nameof(PressAndRelease));
 
         [NativeFact]
@@ -256,7 +262,17 @@ namespace ClassicUO.UnitTests.Host
             private readonly ISdlEvents _sdl;
             public Resizable(ISdlEvents sdl) => _sdl = sdl;
             public bool Poll(out SDL_Event e) => _sdl.Poll(out e);
-            public bool WindowResizable => !_sdl.WindowResizable; // asks SDL all the same, for the allocations
+
+            public bool WindowResizable
+            {
+                get
+                {
+                    _ = _sdl.WindowResizable; // asked all the same, for the allocations
+
+                    return true;
+                }
+            }
+
             public bool WindowHasSize => _sdl.WindowHasSize;
         }
 
@@ -315,6 +331,40 @@ namespace ClassicUO.UnitTests.Host
             Assert.Equal(new[] { "inactive" }, recorder.Calls);
 
             Console.WriteLine($"{nameof(DropInTheFilter)} done");
+        });
+
+        /// <summary>In the child.</summary>
+        internal static void ExposedMarksAChange() => WithTheClient((controller, recorder, pump) =>
+        {
+            FieldInfo pending = typeof(GameController).GetField("_changePending", Fields);
+            Assert.NotNull(pending);
+            pending.SetValue(controller, false);
+
+            Push(SDL_EVENT_WINDOW_EXPOSED, controller.Window);
+            Assert.True(pump.Pump());
+
+            Assert.True((bool)pending.GetValue(controller)); // this is what draws the picture again, in FNA's frame's place
+            Assert.Empty(recorder.Calls);
+            Console.WriteLine($"{nameof(ExposedMarksAChange)} done");
+        });
+
+        /// <summary>In the child.</summary>
+        internal static void DisplayChangeInPassThrough() => WithTheClient((controller, recorder, pump) =>
+        {
+            // display events that did not stop for as long as they may hold: from then on the filter lets them through
+            FieldInfo field = typeof(GameController).GetField("_displaySettle", Fields);
+            Assert.NotNull(field);
+            var settle = (DisplaySettle)field.GetValue(controller);
+            long now = Environment.TickCount64;
+            settle.NoteChange(now - DisplaySettle.MaxHoldMs, displaySet: true);
+            settle.NoteChange(now, displaySet: true);
+            Assert.Equal(DisplaySettleStep.Capped, settle.Poll(now));
+
+            Push(SDL_EVENT_WINDOW_DISPLAY_CHANGED, controller.Window);
+            Assert.True(pump.Pump());
+
+            Assert.Equal(new[] { "display" }, recorder.Calls);
+            Console.WriteLine($"{nameof(DisplayChangeInPassThrough)} done");
         });
 
         /// <summary>In the child.</summary>

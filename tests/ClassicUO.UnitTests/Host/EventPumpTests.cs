@@ -81,16 +81,13 @@ namespace ClassicUO.UnitTests.Host
             Assert.Equal(new[] { "screensaver", "no screensaver" }, host.Calls);
         }
 
+        // the pump does not ask about the focus: that a window without it counts too is shown on a real one (EventPumpSdlTests)
         [Theory]
-        [InlineData(true, true)]
-        [InlineData(true, false)]
-        [InlineData(false, true)]
-        [InlineData(false, false)]
-        public void Resize_Counts_Only_When_Resizable_With_Or_Without_Focus(bool resizable, bool focus)
+        [InlineData(true)]
+        [InlineData(false)]
+        public void Resize_Counts_Only_When_Resizable(bool resizable)
         {
             var host = new Host { WindowResizable = resizable };
-            host.Pump(focus ? SDL_EVENT_WINDOW_FOCUS_GAINED : SDL_EVENT_WINDOW_FOCUS_LOST);
-            host.Calls.Clear();
 
             host.Pump(SDL_EVENT_WINDOW_RESIZED);
 
@@ -131,7 +128,8 @@ namespace ClassicUO.UnitTests.Host
             Assert.Equal(new[] { SDL_EVENT_WINDOW_FOCUS_GAINED }, host.Queue);
         }
 
-        // FNA draws and presents a frame, and waits, for each of these
+        // FNA draws and presents a frame, and waits, for each of these. That the client's filter marks a change for them is in
+        // EventPumpSdlTests
         [Fact]
         public void Exposed_Draws_Nothing_Inside_The_Pump()
         {

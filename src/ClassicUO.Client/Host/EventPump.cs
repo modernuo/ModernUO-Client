@@ -75,8 +75,9 @@ namespace ClassicUO.Host
         /// next call would go on with them, so the host has to remember it.</returns>
         public bool Pump()
         {
-            // Only SDL_PollEvent, until it says no: that call makes the system's events come in, which on macOS nothing else
-            // does (MacLoopWaiter), and it leaves the queue empty, without which LinuxEpollLoopWaiter would not wait.
+            // Only SDL_PollEvent, until it says no. That makes the system's events come in (on macOS MacLoopWaiter's own wait
+            // does too, but the poll must pump again) and ends SDL's poll cycle, so that the next call pumps anew. What arrives
+            // during this pump stays queued for the next turn, as does what is behind a Quit.
             while (_events.Poll(out SDL_Event e))
             {
                 switch ((SDL_EventType)e.type)
@@ -115,7 +116,9 @@ namespace ClassicUO.Host
 
                         break;
 
-                    // Not WINDOW_EXPOSED, for which FNA draws a frame here: the filter has marked a change, and Update decides.
+                    // Not WINDOW_EXPOSED, for which FNA draws a frame here: the filter has marked a change. With present on change
+                    // Update draws it in this turn. With an fps cap, or inactive at the reduced rate, Update does not look at the
+                    // mark, and the picture waits for the next frame of that rate (up to 100 ms).
 
                     case SDL_EventType.SDL_EVENT_QUIT:
                         return false;
