@@ -5,12 +5,36 @@ using static Uo.Converter.Tests.FixedPlacesTestPack;
 
 namespace Uo.Converter.Tests;
 
+/// <summary>Runs the converter's command in this process. The command expects a process of its own and leaves its options in
+/// static fields (--only maps in Verify.Only, for example), so they are put back for the tests that follow.</summary>
 internal static class ConverterCommand
 {
+    private static readonly System.Reflection.FieldInfo[] Options =
+        new[] { typeof(Verify), typeof(AnimConvert), typeof(TextConvert), typeof(GumpConvert), typeof(ClientLoad) }
+            .SelectMany(t => t.GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static))
+            .Where(f => !f.IsInitOnly && !f.IsLiteral).ToArray();
+
     public static int Run(params string[] args)
     {
-        try { return (int)typeof(BodyPlan).Assembly.EntryPoint!.Invoke(null, [args])!; }
-        finally { AnimConvert.Bodies = null; }
+        int result = 0;
+        KeepOptions(() => result = (int)typeof(BodyPlan).Assembly.EntryPoint!.Invoke(null, [args])!);
+        return result;
+    }
+
+    public static void KeepOptions(Action run)
+    {
+        var values = Options.Select(f => f.GetValue(null)).ToArray();
+        string[] off = [.. Verify.Off], skip = [.. TextConvert.ClilocSkip];
+        // ConvertOptions and the results of Verify belong to the execution context
+        try { ExecutionContext.Run(ExecutionContext.Capture()!, _ => run(), null); }
+        finally
+        {
+            for (int i = 0; i < Options.Length; i++) Options[i].SetValue(null, values[i]);
+            Verify.Off.Clear();
+            Verify.Off.UnionWith(off);
+            TextConvert.ClilocSkip.Clear();
+            TextConvert.ClilocSkip.UnionWith(skip);
+        }
     }
 }
 
@@ -54,6 +78,33 @@ public sealed class FixedPlacesCommandTests : IDisposable
             Hashes(Path.Combine(o, "art")).Should().BeEquivalentTo(before);
             File.Exists(Path.Combine(o, "manifest.json")).Should().BeTrue();
         }
+    }
+
+    [Fact]
+    public void Running_the_command_leaves_no_options_behind()
+    {
+        int threads = ConvertOptions.Threads;
+        ConverterCommand.KeepOptions(() =>
+        {
+            Verify.Only = ["art"];
+            Verify.Maps = false;
+            Verify.Off.Add("music");
+            AnimConvert.Bodies = [400];
+            TextConvert.Raw = true;
+            TextConvert.ClilocSkip.Add("deu");
+            GumpConvert.Raw = true;
+            ClientLoad.MapDiffs = false;
+            ConvertOptions.Threads = threads + 1;
+        });
+        Verify.Only.Should().BeNull();
+        Verify.Maps.Should().BeTrue();
+        Verify.Off.Should().BeEmpty();
+        AnimConvert.Bodies.Should().BeNull();
+        TextConvert.Raw.Should().BeFalse();
+        TextConvert.ClilocSkip.Should().BeEmpty();
+        GumpConvert.Raw.Should().BeFalse();
+        ClientLoad.MapDiffs.Should().BeTrue();
+        ConvertOptions.Threads.Should().Be(threads);
     }
 
     [Fact]
