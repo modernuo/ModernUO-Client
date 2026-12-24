@@ -43,7 +43,9 @@ public sealed class PreviousPack
                 throw new PreviousPackException($"--out {outDir} and the previous pack {dir} must be separate folders");
             var manifestPath = Path.Combine(root, PackOutputFiles.ManifestFile);
             if (!File.Exists(manifestPath)) throw new PreviousPackException($"{dir} has no {PackOutputFiles.ManifestFile}, so it is not a pack");
-            var listed = ManifestFileIo.Read(manifestPath).Files.ToDictionary(f => f.Path, StringComparer.OrdinalIgnoreCase);
+            var listed = new Dictionary<string, ManifestFile>(StringComparer.OrdinalIgnoreCase);
+            foreach (var f in ManifestFileIo.Read(manifestPath).Files)
+                if (!listed.TryAdd(f.Path, f)) throw new PreviousPackException($"{manifestPath} is damaged: it lists {f.Path} twice");
             PreviousAtlas? Atlas(string stage, string table) => stages.Contains(stage)
                 ? PreviousAtlas.Load(Path.Combine(root, stage), table, CheckFolder(root, stage, [table], listed))
                 : null;
@@ -56,15 +58,18 @@ public sealed class PreviousPack
                     : null,
             };
         }
-        catch (AggregateException e) when (e.InnerException is PreviousPackException or IOException or InvalidDataException)
+        catch (AggregateException e) when (e.InnerException is { } inner && Unreadable(inner)) // from the parallel loops
         {
-            throw new PreviousPackException(Describe(dir, e.InnerException));
+            throw new PreviousPackException(Describe(dir, inner));
         }
-        catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        catch (Exception e) when (Unreadable(e))
         {
             throw new PreviousPackException(Describe(dir, e));
         }
     }
+
+    private static bool Unreadable(Exception e) =>
+        e is PreviousPackException or IOException or InvalidDataException or UnauthorizedAccessException or System.Text.Json.JsonException;
 
     private static string Describe(string dir, Exception e) => e is PreviousPackException ? e.Message : $"{dir}: {e.Message}";
 
@@ -198,6 +203,8 @@ public sealed class PreviousAnims
         var (framePalette, palettes) = AnimPaletteFile.Read(Path.Combine(dir, AnimPaletteFile.FileName));
         if (framePalette.Length != frames.Length)
             throw new PreviousPackException($"{table}: {frames.Length} frames, but {AnimPaletteFile.FileName} has {framePalette.Length}");
+        foreach (var d in dirs)
+            if ((long)d.FirstFrame + d.FrameCount > frames.Length) throw new PreviousPackException($"{table}: a direction names frames outside the table");
         var cells = PreviousPack.CellsByPage(table, pages, side, frames.Length, i => frames[i].Sprite);
         var keys = new CellKey[pages][];
         Parallel.For(0, pages, ConvertOptions.Par, p =>

@@ -168,6 +168,25 @@ public sealed class FixedPlacesArtTests : IDisposable
     }
 
     [Fact]
+    public void Art_whose_last_row_is_almost_transparent_is_not_written_over_and_may_come_back()
+    {
+        // the last 62 rows of the page hold one texel per row: only they tell where the used part ends
+        var px = new uint[20 * 126];
+        for (int y = 0; y < 126; y++) px[y * 20 + y % 20] = 0xFFFFFFFF;
+        var thin = SpriteImage.Trim(900, px, 20, 126, SpriteFlags.None)!;
+        var wide = Sprite(1, 100, 60, 1);
+        var a = Pack("a", [wide, thin]).Entries;
+        var later = Enumerable.Range(300, 20).Select(i => New(i)).ToList();
+        Pack("b", [wide], "a");
+        var c = Pack("c", [wide, .. later], "b").Entries;
+        c.Where((e, id) => id >= 300 && e.Present).Min(e => (int)e.Y).Should().BeGreaterThanOrEqualTo(a[900].Y + 126 + PackConst.Gutter);
+        Holds("c", a, [thin]); // still on the page, though no id names it
+        var d = Pack("d", [wide, .. later, thin], "c").Entries;
+        Holds("d", d, [wide, .. later, thin]);
+        d[300].Should().Be(c[300]);
+    }
+
+    [Fact]
     public void An_id_with_the_old_pixels_keeps_the_place_when_another_id_is_edited()
     {
         var a = Pack("a", Base().Append(Alias(901, 0)));

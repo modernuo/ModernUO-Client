@@ -38,8 +38,6 @@ public sealed class AnimTables
         foreach (var d in previous.Dirs)
         {
             if (d.FrameCount == 0) continue;
-            if ((long)d.FirstFrame + d.FrameCount > previous.Frames.Length)
-                throw new PreviousPackException($"{Path.Combine(previous.Dir, AnimTableFile.FileName)}: a direction names frames outside the table");
             int first = (int)d.FirstFrame;
             _oldRuns.TryAdd(Content(previous.Frames.AsSpan(first, d.FrameCount), previous.FramePalette.AsSpan(first, d.FrameCount)), d.FirstFrame);
         }
@@ -124,5 +122,5 @@ public sealed class AnimTables
     }
 
     private static PreviousPackException Full(string what) =>
-        new($"the animation tables are full ({what}). Entries of removed art stay with --previous: convert once without --previous to pack everything anew");
+        new($"the animation tables are full ({what}). Entries of removed art stay with --previous: convert once without --previous to pack everything anew. This output folder is incomplete; do not use it");
 }

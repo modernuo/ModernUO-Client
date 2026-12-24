@@ -591,11 +591,11 @@ public static class AnimConvert
 
         // Phase C: dir records (8 per action; the 3 mirrored directions point at their stored direction's frames). The
         // walk meets the jobs in the order Phase A numbered them, so without a previous pack the frames are in job order.
+        Span<(uint First, int Count)> stored = stackalloc (uint, int)[AnimConst.StoredDirections];
         for (int b = 0; b < bodyCount; b++)
         {
             if (bodyDirs[b] == null) continue;
             var dirs = new AnimDirEntry[bodies[b].ActionCount * AnimConst.Directions];
-            Span<(uint First, int Count)> stored = stackalloc (uint, int)[AnimConst.StoredDirections];
             for (int a = 0; a < bodies[b].ActionCount; a++)
             {
                 for (int sd = 0; sd < AnimConst.StoredDirections; sd++)
@@ -847,7 +847,7 @@ public sealed class StreamingAtlas
     private int Open()
     {
         if (_first + _pages.Count >= PackConst.NoPage)
-            throw new PreviousPackException($"more than {PackConst.NoPage} animation pages. Pages of removed art stay with --previous: convert once without --previous to pack everything anew");
+            throw new PreviousPackException($"more than {PackConst.NoPage} animation pages. Pages of removed art stay with --previous: convert once without --previous to pack everything anew. This output folder is incomplete; do not use it");
         _packers.Add(new SkylinePacker(S, S));
         _pages.Add(new());
         return _packers.Count - 1;

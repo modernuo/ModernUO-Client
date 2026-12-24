@@ -162,6 +162,27 @@ public sealed class FixedPlacesPackTests : IDisposable
     }
 
     [Fact]
+    public void An_animation_table_that_does_not_fit_together_is_refused_on_opening()
+    {
+        var dir = AnimPack(out var frames, out _);
+        var anim = Path.Combine(dir, "anim");
+        AnimTableFile.Write(Path.Combine(anim, AnimTableFile.FileName), new AnimBodyEntry[1], [new AnimDirEntry { FirstFrame = 12, FrameCount = 2 }], frames);
+        WriteManifest(dir);
+        Refused(dir, "*frames outside*", Anims);
+    }
+
+    [Fact]
+    public void A_manifest_that_lists_a_file_twice_is_refused()
+    {
+        var (dir, _) = ArtPack();
+        var path = Path.Combine(dir, "manifest.json");
+        var m = ManifestFileIo.Read(path);
+        m.Files.Add(m.Files[0]);
+        ManifestFileIo.Write(path, m);
+        Refused(dir, "*manifest*twice*");
+    }
+
+    [Fact]
     public void Out_equal_inside_or_around_previous_is_refused()
     {
         var (dir, _) = ArtPack();
