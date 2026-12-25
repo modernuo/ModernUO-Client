@@ -7,6 +7,7 @@ using Xunit;
 
 namespace ClassicUO.UnitTests.Graphics
 {
+    [Collection(nameof(ProcessEnvironmentCollection))]
     public sealed class FnaNativeSettingsTests
     {
         private const string Click = "SDL_MOUSE_FOCUS_CLICKTHROUGH", Nearest = "FNA3D_BACKBUFFER_SCALE_NEAREST",
