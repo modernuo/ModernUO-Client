@@ -156,6 +156,7 @@ namespace MUOC
 
         public void Unload()
         {
+            MUOC.Game.ArtLayoutSetup.Close();
             FileManager?.Dispose(); // null after a start that failed before the files were open
             World?.Map?.Destroy();
             World?.ReleasePools();
@@ -251,7 +252,9 @@ namespace MUOC
             // The configured preference is kept apart for saving (Settings.ConfiguredLanguage).
             Settings.ApplyLanguage(Settings.GlobalSettings, FileManager.Clilocs.AvailableLanguages(), OsLanguage.Select);
             MUOC.Game.SharedClilocSetup.Enable(FileManager);
+            MUOC.Game.ArtLayoutSetup.Open(FileManager.Pack);
             FileManager.Load(Settings.GlobalSettings.Language);
+            MUOC.Game.ArtLayoutSetup.StartBackgroundWork();
             MUOC.Game.Scenes.LightEmitters.Reset();
             MUOC.Game.SharedClilocSetup.LogLoaded(FileManager);
             MUOC.Game.Map.Chunk.StaticTileData = FileManager.TileData.StaticData;

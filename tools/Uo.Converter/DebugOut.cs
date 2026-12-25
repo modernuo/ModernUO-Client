@@ -18,7 +18,8 @@ public static class DebugOut
         var artDir = Path.Combine(outDir, "art");
         var texDir = Path.Combine(outDir, "tex");
         var art = SpriteTable.Read(Path.Combine(artDir, "sprites.bin"));
-        var tex = SpriteTable.Read(Path.Combine(texDir, "texmaps.bin"));
+        var texTable = Path.Combine(texDir, "texmaps.bin");
+        var tex = File.Exists(texTable) ? SpriteTable.Read(texTable) : null; // none after --only art
         int midStaticPage = art[0x4000 + 0x0CCA].Present ? art[0x4000 + 0x0CCA].Page : 0;
         foreach (var (dir, page, name) in new[] { (artDir, 0, "art_page_0000_land"), (artDir, midStaticPage, $"art_page_{midStaticPage:D4}_statics"), (texDir, 0, "tex_page_0000") })
         {
@@ -50,14 +51,14 @@ public static class DebugOut
             ("tex_0003", true, 0x0003), ("tex_0002", true, 0x0002),
         };
         var sheetImgs = new List<(uint[] Px, int W, int H)>();
-        foreach (var grp in picks.GroupBy(p => (p.Tex, p.Tex ? tex[p.Id].Page : art[p.Id].Page)))
+        foreach (var grp in picks.Where(p => !p.Tex || tex != null).GroupBy(p => (p.Tex, p.Tex ? tex![p.Id].Page : art[p.Id].Page)))
         {
             var dir = grp.Key.Tex ? texDir : artDir;
             if (grp.Key.Item2 == PackConst.NoPage || !File.Exists(PackConst.PagePath(dir, grp.Key.Item2))) continue;
             var mip0 = PageCodec.ReadMip(PackConst.PagePath(dir, grp.Key.Item2), 0, out _).AsSpan();
             foreach (var p in grp)
             {
-                var e = (p.Tex ? tex : art)[p.Id];
+                var e = (p.Tex ? tex! : art)[p.Id];
                 var img = new uint[e.OrigW * e.OrigH];
                 for (int y = 0; y < e.H; y++)
                     mip0.Slice((e.Y + y) * S + e.X, e.W).CopyTo(img.AsSpan((e.TrimY + y) * e.OrigW + e.TrimX, e.W));

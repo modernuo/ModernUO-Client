@@ -206,27 +206,6 @@ public static class PageCodec
     // loader's RGBA output. That table is not exactly round(c*255/31) (e.g. 17 -> 0x8B), but (v*31+127)/255 and v>>3
     // both invert it exactly for all 32 codes.
 
-    /// <summary>
-    /// RGBA8 chain -> B5G5R5A1 chain. Colour channels are rounded to 5 bits ((v*31+127)/255, which maps UO's expanded
-    /// values back to their original 5-bit codes exactly); alpha = a >= 128. Texels with alpha 0 are stored as 0.
-    /// </summary>
-    public static byte[] EncodeB5G5R5A1(ReadOnlySpan<byte> rgbaChain, int size, int mips)
-    {
-        var outBuf = new byte[AtlasPage.ChainBytes(size, mips, PackPixelFormat.B5G5R5A1)];
-        var src = MemoryMarshal.Cast<byte, uint>(rgbaChain);
-        var dst = MemoryMarshal.Cast<byte, ushort>(outBuf.AsSpan());
-        int n = 0;
-        for (int m = 0; m < mips; m++) n += (size >> m) * (size >> m);
-        for (int i = 0; i < n; i++)
-        {
-            uint v = src[i];
-            if ((v >> 24) < 128) { dst[i] = 0; continue; }
-            uint r = ((v & 0xFF) * 31 + 127) / 255, g = (((v >> 8) & 0xFF) * 31 + 127) / 255, b = (((v >> 16) & 0xFF) * 31 + 127) / 255;
-            dst[i] = (ushort)(b | (g << 5) | (r << 10) | 0x8000);
-        }
-        return outBuf;
-    }
-
     public static uint[] DecodeB5G5R5A1(ReadOnlySpan<byte> data)
     {
         var src = MemoryMarshal.Cast<byte, ushort>(data);

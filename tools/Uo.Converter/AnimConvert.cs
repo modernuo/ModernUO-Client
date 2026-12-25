@@ -906,7 +906,7 @@ public sealed class StreamingAtlas
         mip0.Clear();
         foreach (var (sp, e, _, _) in _pages[p]!)
             AtlasBuilder.Blit(mip0, S, e.X, e.Y, sp.Pixels, sp.W, sp.H, G, Cell(sp.W) - sp.W - G, Cell(sp.H) - sp.H - G);
-        AtlasBuilder.BuildMips(chain, S, _mips);
+        PagePixels.BuildMips(chain, S, _mips);
         var path = PackConst.PagePath(_dir, _first + p);
         if (ConvertOptions.AnimIndexed)
         {
@@ -915,7 +915,7 @@ public sealed class StreamingAtlas
         }
         byte[] data = format switch
         {
-            PixelFormat.B5G5R5A1 => PageCodec.EncodeB5G5R5A1(chain, S, _mips),
+            PixelFormat.B5G5R5A1 => PagePixels.EncodeB5G5R5A1(chain, S, _mips),
             PixelFormat.Bc7 => PageCodec.EncodeBc7(chain, S, _mips),
             _ => chain,
         };
@@ -930,7 +930,7 @@ public sealed class StreamingAtlas
         foreach (var (sp, e, ix, _) in _pages[p]!)
             AtlasBuilder.Blit<byte>(idx, S, e.X, e.Y, ix, sp.W, sp.H, G, G, G);
         // Self-check: palette[index] per cell must equal the B5G5R5A1 encoding of the same page's mip0, gutters included.
-        var b16 = MemoryMarshal.Cast<byte, ushort>(PageCodec.EncodeB5G5R5A1(chain.AsSpan(0, AtlasPage.MipBytes(S, 0)), S, 1).AsSpan());
+        var b16 = MemoryMarshal.Cast<byte, ushort>(PagePixels.EncodeB5G5R5A1(chain.AsSpan(0, AtlasPage.MipBytes(S, 0)), S, 1).AsSpan());
         var rec = new ushort[S * S];
         foreach (var (sp, e, _, pal) in _pages[p]!)
             for (int y = e.Y - G; y < e.Y + e.H + G; y++)
@@ -943,7 +943,7 @@ public sealed class StreamingAtlas
         Interlocked.Add(ref PageBytes, idx.Length + 32);
         Interlocked.Add(ref PageBytesStored, new FileInfo(path).Length);
         if (!ConvertOptions.IndexedMips || _mips < 2) return;
-        var mips = PageCodec.EncodeB5G5R5A1(chain.AsSpan(AtlasPage.MipBytes(S, 0)), S / 2, _mips - 1);
+        var mips = PagePixels.EncodeB5G5R5A1(chain.AsSpan(AtlasPage.MipBytes(S, 0)), S / 2, _mips - 1);
         var mp = AnimConst.MipsPath(_dir, _first + p);
         AtlasPage.Write(mp, S / 2, _mips - 1, PixelFormat.B5G5R5A1, mips, ConvertOptions.PageKind, ConvertOptions.ChunkBytes);
         Interlocked.Add(ref MipBytes, mips.Length + 32);

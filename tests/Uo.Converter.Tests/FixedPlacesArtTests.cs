@@ -216,11 +216,11 @@ public sealed class FixedPlacesArtTests : IDisposable
         int mips = ConvertOptions.MipsFor(Side);
         var chain = new byte[AtlasPage.ChainBytes(Side, mips)];
         MemoryMarshal.AsBytes(PageCodec.ReadMip(path, 0, out _).AsSpan()).CopyTo(chain);
-        AtlasBuilder.BuildMips(chain, Side, mips);
+        PagePixels.BuildMips(chain, Side, mips);
         using var s = AtlasPage.OpenChain(path, out var h);
         var stored = new byte[h.DataBytes];
         s.ReadExactly(stored);
-        stored.Should().Equal(PageCodec.EncodeB5G5R5A1(chain, Side, mips));
+        stored.Should().Equal(PagePixels.EncodeB5G5R5A1(chain, Side, mips));
     }
 
     [Fact]

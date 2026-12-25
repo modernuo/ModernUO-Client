@@ -1,0 +1,52 @@
+using System;
+using MUOC.Assets;
+using MUOC.Utility.Logging;
+
+namespace MUOC.Game
+{
+    /// <summary>
+    /// art_layout_cache: art read from the client's own tidy layout of the pack's pages (<see cref="ArtLayoutCache"/>), built
+    /// in the background for the next start. Read once at startup, before the art loads; in developer builds
+    /// MUOC_ART_LAYOUT_CACHE=1|0 overrides the setting and MUOC_ART_LAYOUT_CHECK=1 compares every sprite with the pack's.
+    /// </summary>
+    internal static class ArtLayoutSetup
+    {
+        // after the login screen is up, away from the start's own disk reads
+        private static readonly TimeSpan BuildDelay = TimeSpan.FromSeconds(10);
+        private static ArtLayoutCache _cache;
+
+        public static bool On
+        {
+            get
+            {
+#if MUOC_DEVTOOLS
+                switch (Environment.GetEnvironmentVariable("MUOC_ART_LAYOUT_CACHE"))
+                {
+                    case "1": return true;
+                    case "0": return false;
+                }
+#endif
+                return Configuration.Settings.GlobalSettings?.ArtLayoutCache ?? false;
+            }
+        }
+
+        public static void Open(PackAssets pack)
+        {
+            if (On)
+            {
+                _cache = new ArtLayoutCache(pack, ArtLayoutCache.DefaultRoot());
+                _cache.Open();
+            }
+
+            Log.Trace($"[art-layout] art_layout_cache={(On ? "on" : "off")}: art from '{pack.ArtDir}'");
+        }
+
+        public static void StartBackgroundWork() => _cache?.StartBackgroundWork(BuildDelay);
+
+        public static void Close()
+        {
+            _cache?.Dispose();
+            _cache = null;
+        }
+    }
+}

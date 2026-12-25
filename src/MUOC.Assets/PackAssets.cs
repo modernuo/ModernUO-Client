@@ -22,7 +22,7 @@ namespace MUOC.Assets
         {
             Root = root;
             Manifest = manifest;
-            Art = new PackPages(Path.Combine(root, "art"), 48 << 20);
+            UseArtDir(Path.Combine(root, "art"));
             Tex = new PackPages(Path.Combine(root, "tex"), 8 << 20);
             Anim = new PackPages(Path.Combine(root, "anim"), 32 << 20);
             var items = RenderMetadataAdmission.LoadItems(root, manifest, out string reason);
@@ -42,7 +42,11 @@ namespace MUOC.Assets
 
         public string Root { get; }
         public Manifest Manifest { get; }
-        public PackPages Art { get; }
+        public PackPages Art { get; private set; }
+
+        /// <summary>The folder art pages and their sprite table are read from: the pack's, or the client's own layout of
+        /// them (art_layout_cache).</summary>
+        public string ArtDir { get; private set; }
         public PackPages Tex { get; }
         public PackPages Anim { get; }
         public RenderMetadata RenderMetadata { get; }
@@ -51,6 +55,16 @@ namespace MUOC.Assets
         public string RenderMetadataReason { get; }
 
         public string PathOf(string relative) => Path.Combine(Root, relative);
+
+        /// <summary>The layout at <see cref="ArtDir"/> does not hold what was built: read the pack's own art instead.</summary>
+        internal volatile bool ArtLayoutDamaged;
+
+        /// <summary>Before the first art read, or through <see cref="ArtLoader.LeaveBrokenLayout"/>.</summary>
+        internal void UseArtDir(string dir)
+        {
+            ArtDir = dir;
+            Art = new PackPages(dir, 48 << 20);
+        }
 
         /// <summary>
         /// Resolves the pack folder: the configured path if set, else a "pack" folder next to the client, else one in

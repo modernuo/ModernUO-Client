@@ -27,7 +27,8 @@ public static class ChunkedFile
     public static readonly int HeaderBytes = StructIo.SizeOf<ChunkedHeader>();
 
     /// <summary>
-    /// Writes the chunked body (header, size table, chunks) of <paramref name="logical"/> in <paramref name="codec"/>.
+    /// Writes the chunked body (header, size table, chunks) of <paramref name="logical"/> in <paramref name="codec"/> to a
+    /// seekable stream.
     /// <paramref name="reuse"/> is the chunked body of an earlier version in the same codec: a chunk that decodes to the
     /// same bytes as the one with the same number there is copied as stored, so a patcher sees it as unchanged even when
     /// the encoder has changed since.
@@ -39,7 +40,9 @@ public static class ChunkedFile
         var h = new ChunkedHeader { ChunkBytes = (uint)chunkBytes, LogicalBytes = (ulong)logical.Length, ChunkCount = (uint)count };
         var sizes = new uint[count];
         var buf = ArrayPool<byte>.Shared.Rent((int)PackCodec.MaxStoredBytes(codec, chunkBytes));
-        using var data = new MemoryStream();
+        long start = s.Position;
+        StructIo.Write(s, in h);
+        StructIo.WriteSpan<uint>(s, sizes); // written again below, with the sizes
         var old = reuse.IsEmpty ? default : ReadHeader(reuse);
         var oldSizes = reuse.IsEmpty ? default : MemoryMarshal.Cast<byte, uint>(reuse.Slice(HeaderBytes, (int)old.ChunkCount * 4));
         long oldAt = HeaderBytes + (long)old.ChunkCount * 4;
@@ -60,14 +63,14 @@ public static class ChunkedFile
                         if (raw.SequenceEqual(oldRaw.AsSpan(0, raw.Length)))
                         {
                             sizes[i] = oldSizes[i];
-                            data.Write(stored);
+                            s.Write(stored);
                             continue;
                         }
                     }
                 }
                 int n = PackCodec.Encode(codec, logical.Slice(i * chunkBytes, h.ChunkLength(i)), buf, level);
                 sizes[i] = (uint)n;
-                data.Write(buf, 0, n);
+                s.Write(buf, 0, n);
             }
         }
         finally
@@ -75,9 +78,10 @@ public static class ChunkedFile
             ArrayPool<byte>.Shared.Return(buf);
             if (oldRaw != null) ArrayPool<byte>.Shared.Return(oldRaw);
         }
-        StructIo.Write(s, in h);
+        long end = s.Position;
+        s.Position = start + HeaderBytes;
         StructIo.WriteSpan<uint>(s, sizes);
-        s.Write(data.GetBuffer(), 0, (int)data.Length);
+        s.Position = end;
     }
 
     /// <summary>

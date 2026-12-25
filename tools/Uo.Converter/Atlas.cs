@@ -40,78 +40,6 @@ public sealed class SpriteImage
     }
 }
 
-/// <summary>Skyline bottom-left rectangle packer.</summary>
-public sealed class SkylinePacker
-{
-    private readonly int _w, _h;
-    private readonly List<(int X, int Y, int W)> _nodes = new();
-    public long UsedArea { get; private set; }
-
-    public SkylinePacker(int w, int h) { _w = w; _h = h; _nodes.Add((0, 0, w)); }
-
-    public bool TryInsert(int w, int h, out int x, out int y)
-    {
-        int bestIdx = -1, bestTop = int.MaxValue, bestWidth = int.MaxValue;
-        x = y = 0;
-        for (int i = 0; i < _nodes.Count; i++)
-        {
-            int fy = Fit(i, w, h);
-            if (fy < 0) continue;
-            int top = fy + h;
-            if (top < bestTop || (top == bestTop && _nodes[i].W < bestWidth))
-            {
-                bestIdx = i; bestTop = top; bestWidth = _nodes[i].W; x = _nodes[i].X; y = fy;
-            }
-        }
-        if (bestIdx < 0) return false;
-        Add(bestIdx, x, y, w, h);
-        UsedArea += (long)w * h;
-        return true;
-    }
-
-    private int Fit(int i, int w, int h)
-    {
-        int x = _nodes[i].X;
-        if (x + w > _w) return -1;
-        int widthLeft = w, y = 0;
-        while (widthLeft > 0)
-        {
-            if (i >= _nodes.Count) return -1;
-            y = Math.Max(y, _nodes[i].Y);
-            if (y + h > _h) return -1;
-            widthLeft -= _nodes[i].W;
-            i++;
-        }
-        return y;
-    }
-
-    private void Add(int idx, int x, int y, int w, int h)
-    {
-        _nodes.Insert(idx, (x, y + h, w));
-        for (int i = idx + 1; i < _nodes.Count; i++)
-        {
-            var prev = _nodes[i - 1];
-            var n = _nodes[i];
-            if (n.X < prev.X + prev.W)
-            {
-                int shrink = prev.X + prev.W - n.X;
-                if (n.W - shrink <= 0) { _nodes.RemoveAt(i); i--; }
-                else { _nodes[i] = (n.X + shrink, n.Y, n.W - shrink); break; }
-            }
-            else break;
-        }
-        for (int i = 0; i < _nodes.Count - 1; i++)
-        {
-            if (_nodes[i].Y == _nodes[i + 1].Y)
-            {
-                _nodes[i] = (_nodes[i].X, _nodes[i].Y, _nodes[i].W + _nodes[i + 1].W);
-                _nodes.RemoveAt(i + 1);
-                i--;
-            }
-        }
-    }
-}
-
 public sealed class AtlasResult
 {
     public SpriteEntry[] Entries = [];
@@ -232,9 +160,9 @@ public static class AtlasBuilder
                 // Extrude into the whole aligned cell: left/top gutter G, right/bottom gutter G + alignment padding.
                 Blit(mip0, S, e.X, e.Y, sp.Pixels, sp.W, sp.H, G, Cell(sp.W) - sp.W - G, Cell(sp.H) - sp.H - G);
             }
-            BuildMips(chain, S, mips);
+            PagePixels.BuildMips(chain, S, mips);
             byte[] data = chain;
-            if (format == PixelFormat.B5G5R5A1) data = PageCodec.EncodeB5G5R5A1(chain, S, mips);
+            if (format == PixelFormat.B5G5R5A1) data = PagePixels.EncodeB5G5R5A1(chain, S, mips);
             if (format == PixelFormat.Bc7)
             {
                 data = PageCodec.EncodeBc7(chain, S, mips);
@@ -323,39 +251,5 @@ public static class AtlasBuilder
                 for (int x = 0; x < C * K; x++)
                     o[y * W + i * (C * K + 4) + x] = panels[i][(y / K) * C + x / K];
         Png.Write(path, W, H, o);
-    }
-
-    /// <summary>Alpha-aware 2×2 box filter: colors are weighted by alpha (premultiply, average, unpremultiply).</summary>
-    public static void BuildMips(byte[] chain, int size, int mips)
-    {
-        int off = 0;
-        for (int m = 1; m < mips; m++)
-        {
-            int ss = size >> (m - 1), ds = size >> m;
-            var src = MemoryMarshal.Cast<byte, uint>(chain.AsSpan(off, AtlasPage.MipBytes(size, m - 1)));
-            off += AtlasPage.MipBytes(size, m - 1);
-            var dst = MemoryMarshal.Cast<byte, uint>(chain.AsSpan(off, AtlasPage.MipBytes(size, m)));
-            for (int y = 0; y < ds; y++)
-            {
-                var r0 = src.Slice(2 * y * ss, ss);
-                var r1 = src.Slice((2 * y + 1) * ss, ss);
-                var drow = dst.Slice(y * ds, ds);
-                for (int x = 0; x < ds; x++)
-                {
-                    uint a = r0[2 * x], b = r0[2 * x + 1], c = r1[2 * x], d = r1[2 * x + 1];
-                    if ((a | b | c | d) == 0) { drow[x] = 0; continue; }
-                    uint aa = a >> 24, ab = b >> 24, ac = c >> 24, ad = d >> 24;
-                    uint sa = aa + ab + ac + ad;
-                    if (sa == 0) { drow[x] = 0; continue; }
-                    uint sr = (a & 0xFF) * aa + (b & 0xFF) * ab + (c & 0xFF) * ac + (d & 0xFF) * ad;
-                    uint sg = ((a >> 8) & 0xFF) * aa + ((b >> 8) & 0xFF) * ab + ((c >> 8) & 0xFF) * ac + ((d >> 8) & 0xFF) * ad;
-                    uint sb = ((a >> 16) & 0xFF) * aa + ((b >> 16) & 0xFF) * ab + ((c >> 16) & 0xFF) * ac + ((d >> 16) & 0xFF) * ad;
-                    uint half = sa >> 1;
-                    uint r = (sr + half) / sa, gg = (sg + half) / sa, bb = (sb + half) / sa;
-                    uint al = (sa + 2) >> 2;
-                    drow[x] = r | (gg << 8) | (bb << 16) | (al << 24);
-                }
-            }
-        }
     }
 }
