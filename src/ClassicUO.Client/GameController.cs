@@ -790,6 +790,7 @@ namespace ClassicUO
         // The windowed state before going borderless at runtime, restored when the border comes back.
         private Rectangle? _windowedBeforeBorderless;
         private bool _maximizedBeforeBorderless;
+        private bool _windowedRescaled; // the display's scale has changed since
 
         public void SetWindowBorderless(bool borderless)
         {
@@ -840,8 +841,25 @@ namespace ClassicUO
 
                 if (_windowedBeforeBorderless is { } before && !_maximizedBeforeBorderless)
                 {
+                    if (_windowedRescaled)
+                    {
+                        // the scaled size can be larger than the display, as in ApplyDisplayScaleChange
+                        float density = SDL_GetWindowPixelDensity(Window.Handle);
+                        int width = (int)Math.Round(before.Width * density), height = (int)Math.Round(before.Height * density);
+
+                        if (density > 0 && ClampToWindowDisplay(ref width, ref height))
+                        {
+                            int centred = (int)(0x2FFF0000 | display); // SDL_WINDOWPOS_CENTERED_DISPLAY
+                            before = new Rectangle(centred, centred, (int)(width / density), (int)(height / density));
+                        }
+                    }
+
+                    // The size after the position too: a window that goes back over the edge to a display of another scale is scaled
+                    // by SDL there. Not the position first: as large as its display, the window would then lie on the next one, and
+                    // the display guard would take that for a move.
                     SDL_SetWindowSize(Window.Handle, before.Width, before.Height);
                     SDL_SetWindowPosition(Window.Handle, before.X, before.Y);
+                    SDL_SetWindowSize(Window.Handle, before.Width, before.Height);
                 }
                 else
                 {
@@ -850,6 +868,7 @@ namespace ClassicUO
                 }
 
                 _windowedBeforeBorderless = null;
+                _windowedRescaled = false;
                 _maximizedBeforeBorderless = false;
             }
 
@@ -2007,14 +2026,17 @@ namespace ClassicUO
                 // a borderless window that filled its display still does; what scales is the window it was before
                 if (((SDL_WindowFlags)SDL_GetWindowFlags(Window.Handle) & SDL_WindowFlags.SDL_WINDOW_BORDERLESS) != 0)
                 {
+                    Rectangle now = Window.ClientBounds; // filled only now: it went borderless on to the next display
+
                     if (SDL_GetDisplayBounds(SDL_GetDisplayForWindow(Window.Handle), out SDL_Rect display)
-                        && (clientWidth, clientHeight) == (display.w, display.h))
+                        && ((clientWidth, clientHeight) == (display.w, display.h) || (now.Width, now.Height) == (display.w, display.h)))
                     {
-                        (width, height) = ((int)Math.Round(clientWidth * density), (int)Math.Round(clientHeight * density));
+                        (width, height) = ((int)Math.Round(display.w * density), (int)Math.Round(display.h * density));
                     }
 
                     if (_windowedBeforeBorderless is { } windowed)
                     {
+                        _windowedRescaled = true;
                         _windowedBeforeBorderless = new Rectangle(windowed.X, windowed.Y,
                             (int)Math.Round(windowed.Width / previousContent * content), (int)Math.Round(windowed.Height / previousContent * content));
                     }
