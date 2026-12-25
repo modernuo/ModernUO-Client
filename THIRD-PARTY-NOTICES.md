@@ -102,3 +102,8 @@ used by BCnEncoder.Net. Copyright (c) .NET Foundation and Contributors, MIT Lice
 
 NuGet package `BCnEncoder.Net` 2.3.0 by Nominom (https://github.com/Nominom/BCnEncoder.NET, commit 74eda8a33075), used here
 under the Unlicense, which asks for no notice. The package declares no copyright line.
+
+## ZeroLog (MIT)
+
+NuGet package `ZeroLog` 2.6.1 (https://github.com/Abc-Arbitrage/ZeroLog, commit fae263a0680f), the client's logging
+library. Copyright (c) 2019 ABC arbitrage, MIT License: [licenses/ZeroLog-LICENSE](licenses/ZeroLog-LICENSE).

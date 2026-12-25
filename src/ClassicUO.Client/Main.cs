@@ -46,7 +46,7 @@ namespace ClassicUO
         {
             CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
 
-            Log.Start(LogTypes.All);
+            Log.Start(LogTypes.All, Path.Combine(CUOEnviroment.ExecutablePath, "Logs"));
 #if CUO_DEVTOOLS
             MemLog.Start();
 #endif

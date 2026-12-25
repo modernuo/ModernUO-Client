@@ -38,6 +38,7 @@ namespace ClassicUO.UnitTests.Ecs
     /// the bytes ReplayComponentCodec writes) of each side.
     /// </para>
     /// </summary>
+    [Collection("CachePool")] // one test reads the global log
     public sealed partial class MirrorParityTests
     {
         [Fact]
