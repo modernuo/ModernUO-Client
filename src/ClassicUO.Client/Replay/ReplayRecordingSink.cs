@@ -155,7 +155,7 @@ internal sealed class ReplayRecordingSink : IDisposable
         "light_range" or "light_batch" or "legacy_instanced_sprites" or
         "legacy_chunk_items" or "legacy_flush_lazy" or "render_metadata" or "render_animation_phase" or
         "render_group_metadata" or "worldmap_idle_loop" or "world_map_tiles" or "world_map_ground_textures" or "event_loop_linux" or
-        "event_loop_macos" or "art_container_prefetch" or "gump_decode_budget" or
+        "event_loop_macos" or "own_window" or "art_container_prefetch" or "gump_decode_budget" or
         "gump_layout_v2" or "gump_layout_cache" or "gump_resend_patch" or
         "item_prep_rows" or "item_pick_early_reject" or "anim_frame_count_tables" or
         "anim_atlas_lru" or "atlas_lru" or "shared_cliloc" or "art_layout_cache" or

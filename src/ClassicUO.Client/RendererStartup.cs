@@ -9,7 +9,7 @@ namespace ClassicUO
 {
     /// <summary>
     /// Runs RendererSelection at startup: <see cref="BeforeDevice"/> in Bootstrap before FNA creates its window and device,
-    /// <see cref="AfterDevice"/> in GameController.LoadContent after the assets load, before the login scene.
+    /// <see cref="AfterDevice"/> in GameController.Load after the assets load, before the login scene.
     /// CUO_RENDERER_PROBE_FAIL=device|world makes the matching probe fail, to test the fallbacks on a capable machine.
     /// </summary>
     internal static class RendererStartup

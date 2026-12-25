@@ -12,7 +12,7 @@ namespace ClassicUO.UnitTests.Graphics
 {
     public sealed class FnaTypesTests
     {
-        private const string Xna = "Microsoft.Xna.Framework.Graphics.", Manager = "Microsoft.Xna.Framework.GraphicsDeviceManager";
+        private const string Xna = "Microsoft.Xna.Framework.Graphics.";
 
         // every module of ours next to the tests but the backend itself; also those that use nothing of FNA today
         private static List<ModuleDefinition> Modules()
@@ -133,25 +133,77 @@ namespace ClassicUO.UnitTests.Graphics
             Directory.EnumerateFiles(folder).Where(f => Path.GetExtension(f) is ".cs" or ".csproj" or ".props" or ".targets")
                 .Concat(Directory.EnumerateDirectories(folder).Where(d => Path.GetFileName(d) is not ("bin" or "obj")).SelectMany(Sources));
 
-        // The game makes the manager and hands it to the host; phase 2 replaces both. The full name of a member has the types of
-        // its signature and its generic arguments in it.
-        [Fact]
-        public void Only_The_Games_Constructor_Names_The_Device_Manager()
+        private static readonly string[] OldHost = { "Game", "GameTime", "GameWindow", "GraphicsDeviceManager" };
+
+        // where FNA's game, its window, its clock and its manager may be named
+        private static readonly string[] OldHostUsers =
         {
-            foreach (ModuleDefinition module in Modules())
+            "ClassicUO.Host.FnaGameHost", // Host/FnaGameHost.cs, all of it
+            "ClassicUO.Graphics.Fna.FnaManagerDevice",
+            "ClassicUO.Graphics.Fna.FnaHost::.ctor", // takes the manager
+            "ClassicUO.Graphics.Fna.FnaDllMap::Init" // FNA's assembly
+        };
+
+        // The old host is one file and the device it brings along; phase 2 deletes both. The full name of a member has the types
+        // of its signature and its generic arguments in it.
+        [Fact]
+        public void Only_The_Old_Host_Names_Game_And_The_Device_Manager()
+        {
+            var users = new List<string>();
+            List<ModuleDefinition> modules = Modules();
+            modules.Add(ModuleDefinition.ReadModule(typeof(ClassicUO.Graphics.Fna.FnaHost).Assembly.Location));
+
+            foreach (ModuleDefinition module in modules)
             {
-                TypeDefinition[] types = module.GetTypes().ToArray();
-                string[] users = types.SelectMany(t => t.Methods).Where(Uses).Select(m => m.FullName).ToArray();
-                Assert.Equal(module.Assembly.Name.Name == "cuo" ? new[] { "System.Void ClassicUO.GameController::.ctor()" } : Array.Empty<string>(), users);
-                Assert.DoesNotContain(types, t => Named(t.BaseType) || t.Interfaces.Any(i => Named(i.InterfaceType)) || t.Fields.Any(Named)
-                    || t.Properties.Any(Named) || t.Events.Any(Named));
+                foreach (TypeDefinition type in module.GetTypes())
+                {
+                    if (Named(type.BaseType) || type.Interfaces.Any(i => Named(i.InterfaceType)) || type.Fields.Any(Named)
+                        || type.Properties.Any(Named) || type.Events.Any(Named))
+                    {
+                        users.Add(type.FullName);
+                    }
+
+                    users.AddRange(type.Methods.Where(Uses).Select(m => $"{type.FullName}::{m.Name}"));
+                }
+
                 module.Dispose();
             }
+
+            Assert.Empty(users.Where(u => !OldHostUsers.Any(allowed => Within(u, allowed))));
+            // an entry that is not needed any more goes
+            Assert.Empty(OldHostUsers.Where(allowed => !users.Any(u => Within(u, allowed))));
+
+            // the type or member itself, or what is inside it
+            static bool Within(string user, string allowed) => user == allowed || user.StartsWith(allowed) && user[allowed.Length] is '/' or ':';
 
             static bool Uses(MethodDefinition m) => Named(m) || m.HasBody &&
                 (m.Body.Variables.Any(v => Named(v.VariableType)) || m.Body.Instructions.Any(i => i.Operand is MemberReference r && Named(r)));
 
-            static bool Named(MemberReference r) => r?.FullName.Contains(Manager) == true;
+            static bool Named(MemberReference r) => r != null && OldHost.Any(t => NamesType(r.FullName, "Microsoft.Xna.Framework." + t));
         }
+
+        // whole names: Game is also the start of GameTime
+        private static bool NamesType(string text, string type)
+        {
+            for (int at = text.IndexOf(type, StringComparison.Ordinal); at >= 0; at = text.IndexOf(type, at + 1, StringComparison.Ordinal))
+            {
+                int end = at + type.Length;
+
+                if (end == text.Length || !(char.IsLetterOrDigit(text[end]) || text[end] is '_' or '.' or '`'))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        [Theory]
+        [InlineData("Microsoft.Xna.Framework.Game", true)]
+        [InlineData("System.Void Microsoft.Xna.Framework.Game::Tick()", true)]
+        [InlineData("System.Void A::B(Microsoft.Xna.Framework.Game,System.Int32)", true)]
+        [InlineData("System.Collections.Generic.List`1<Microsoft.Xna.Framework.Game>", true)]
+        [InlineData("Microsoft.Xna.Framework.GameComponent", false)]
+        public void The_Check_Sees_The_Game(string name, bool seen) => Assert.Equal(seen, NamesType(name, "Microsoft.Xna.Framework.Game"));
     }
 }

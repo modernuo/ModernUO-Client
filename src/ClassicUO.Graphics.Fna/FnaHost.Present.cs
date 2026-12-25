@@ -8,17 +8,11 @@ namespace ClassicUO.Graphics.Fna
     {
         internal const string MailboxHint = "FNA3D_VULKAN_FORCE_MAILBOX_VSYNC";
 
-        /// <summary>What was asked for.</summary>
-        public bool VSync => _device.WantedVSync;
+        public override bool VSync => _device.WantedVSync;
 
-        /// <summary>What the device was made or last reset with.</summary>
-        public bool VSyncInForce => _device.VSyncInForce;
+        public override bool VSyncInForce => _device.VSyncInForce;
 
-        /// <summary>The mode in force.</summary>
-        public PresentModeKind PresentMode { get; private set; }
-
-        /// <summary>Resets the device when it changes.</summary>
-        public void SetVSync(bool on)
+        public override void SetVSync(bool on)
         {
             if (_device.WantedVSync != on)
             {
@@ -27,9 +21,7 @@ namespace ClassicUO.Graphics.Fna
             }
         }
 
-        /// <summary>vsync_mailbox: vsync presents in mailbox mode where that is supported.</summary>
-        /// <param name="reset">Apply it now, which resets the device if vsync is on; otherwise it applies at the next reset.</param>
-        public void SetMailbox(bool on, bool reset)
+        public override void SetMailbox(bool on, bool reset)
         {
             _device.MailboxHint = on;
 

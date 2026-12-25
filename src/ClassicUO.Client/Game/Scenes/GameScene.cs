@@ -190,13 +190,9 @@ namespace ClassicUO.Game.Scenes
             }
             else if (Settings.GlobalSettings.WindowSize.HasValue)
             {
-                int w = Settings.GlobalSettings.WindowSize.Value.X;
-                int h = Settings.GlobalSettings.WindowSize.Value.Y;
+                Point size = WindowSizing.ToOpen(Settings.GlobalSettings.WindowSize.Value, Client.Game.ScaleWithDpi(640), Client.Game.ScaleWithDpi(480));
 
-                w = Math.Max(Client.Game.ScaleWithDpi(640), w);
-                h = Math.Max(Client.Game.ScaleWithDpi(480), h);
-
-                Client.Game.SetWindowSize(w, h);
+                Client.Game.SetWindowSize(size.X, size.Y);
             }
         }
 
@@ -433,10 +429,7 @@ namespace ClassicUO.Game.Scenes
             _useItemQueue?.Clear();
             _world.MessageManager.MessageReceived -= ChatOnMessageReceived;
 
-            Settings.GlobalSettings.WindowSize = new Point(
-                Client.Game.ClientBounds.Width,
-                Client.Game.ClientBounds.Height
-            );
+            Settings.GlobalSettings.WindowSize = WindowSizing.ToSave(Client.Game.Geometry);
 
             Settings.GlobalSettings.IsWindowMaximized = Client.Game.IsWindowMaximized();
             Client.Game.SetWindowBorderless(false);

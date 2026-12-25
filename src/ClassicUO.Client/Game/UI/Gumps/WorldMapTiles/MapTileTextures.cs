@@ -8,7 +8,7 @@ namespace ClassicUO.Game.UI.Gumps.WorldMapTiles
 {
     internal sealed class MapTileTextures : IMapTileTextures
     {
-        /// <summary>The device samples Bgr565. Set once at device creation (GameController.LoadContent); false keeps
+        /// <summary>The device samples Bgr565. Set once at device creation (GameController.Load); false keeps
         /// RGBA8.</summary>
         public static volatile bool Use565;
 

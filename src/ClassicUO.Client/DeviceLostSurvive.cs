@@ -52,7 +52,7 @@ namespace ClassicUO
         public static int IdleSleepMs(bool surviving, bool inactiveOrMinimized, bool throttle)
             => surviving ? SurviveSleepMs : inactiveOrMinimized && throttle ? 12 : 1;
 
-        /// <summary>Window close while surviving: save and exit without the GPU teardown (UnloadContent's UO.Unload and the
+        /// <summary>Window close while surviving: save and exit without the GPU teardown (Unload's UO.Unload and the
         /// device dispose may wait on the lost device). Exit code 0, a normal logout.</summary>
         public static bool SkipsGpuTeardown(bool surviving) => surviving;
 

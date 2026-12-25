@@ -3,7 +3,8 @@
 using System;
 using ClassicUO.Utility.Logging;
 using Microsoft.Xna.Framework;
-using ClassicUO.Graphics.Fna;
+using ClassicUO.Graphics;
+using ClassicUO.Host;
 using static SDL3.SDL;
 
 namespace ClassicUO
@@ -18,6 +19,9 @@ namespace ClassicUO
         private volatile bool _displayApplyDue;
         private volatile bool _displayScaleDeferred, _displayAdapterDeferred;
         private int _displayScaleFromWidth, _displayScaleFromHeight;
+        private int _settledWidth, _settledHeight; // the client size at the last settled scale
+        private volatile bool _windowMoved; // or resized, since the last Update
+        private uint _lastingDpi; // Windows' DPI of a window that was not at SDL's scale in the last such Update; or 0
         private bool _displayHolding;
 
         /// <summary>Event filter part. True when the guard handled the event; <paramref name="keep"/> false drops it before FNA
@@ -71,23 +75,54 @@ namespace ClassicUO
             return true;
         }
 
-        // the DPI rescale reads the client size when the first scale event of a change arrives, as it did when it ran from the
-        // event, not after the OS may have resized the window for the new DPI
+        // The DPI rescale starts from the client size before the change. On Windows that is not always the size at the scale
+        // event: Windows may have told the window its new DPI earlier, and since 3.4.22 SDL scales a resizable window then, so
+        // the ratio would come on top of that.
         private void DeferDisplayScaleChange()
         {
             if (!_displayScaleDeferred)
             {
-                Rectangle bounds = Window.ClientBounds;
-                _displayScaleFromWidth = bounds.Width;
-                _displayScaleFromHeight = bounds.Height;
+                if (WindowSizing.SystemDpi(Window.Handle) == 0)
+                {
+                    NoteSettledSize();
+                }
+
+                (_displayScaleFromWidth, _displayScaleFromHeight) = (_settledWidth, _settledHeight);
                 _displayScaleDeferred = true;
             }
+        }
+
+        // The size counts while Windows and SDL agree about the scale and no change of it waits: a resize outside that can be SDL's
+        // own, for a scale event that is still to come. SDL's comes with the new DPI, so in the same turn. Later ones are the
+        // player's: the two disagree for as long as the window lies across two displays (Windows goes by the half of the window,
+        // SDL by four fifths). Our own rescale is to SDL's scale, so its size counts too.
+        private void NoteSettledSize(bool resized = false, bool rescaled = false)
+        {
+            if (!_displayScaleDeferred && (ScalesAgree(out uint dpi) || rescaled || (resized && dpi == _lastingDpi)))
+            {
+                Rectangle client = Window.ClientBounds;
+                (_settledWidth, _settledHeight) = (client.Width, client.Height);
+            }
+        }
+
+        // Windows' DPI of the window and SDL's scale of its display; always on other systems
+        private bool ScalesAgree(out uint dpi)
+        {
+            dpi = WindowSizing.SystemDpi(Window.Handle);
+
+            return dpi == 0 || dpi == (uint)Math.Round(Window.DisplayScale * 96);
         }
 
         /// <summary>Start of Update: settles a display change and applies what it held once the window has an output.</summary>
         private void DisplayGuardUpdate()
         {
             long now = Environment.TickCount64;
+
+            if (_windowMoved)
+            {
+                _windowMoved = false;
+                _lastingDpi = ScalesAgree(out uint dpi) ? 0 : dpi;
+            }
 
             switch (_displaySettle.Poll(now))
             {
@@ -134,15 +169,31 @@ namespace ClassicUO
                 return;
             }
 
+            // SDL has its scale event, but Windows has not told the window yet: SDL would scale it after our rescale. Ends with
+            // pass-through at the latest.
+            if (_displayScaleDeferred && _displaySettle.PassThrough && !ScalesAgree(out _))
+            {
+                return;
+            }
+
             _displayApplyDue = false;
             ApplyHeldDisplayWork();
         }
 
-        // What a change held, in the order base ran it from the events: the DPI rescale, then the explicit resize, then the
-        // back buffer synced to the window (the OS may have moved or resized it meanwhile), and the adapter reset last so it
-        // resets once with the final, already clamped size.
+        // What a change held: the adapter reset first, because FNA centres the window at every size change on the adapter's
+        // display, and with the old adapter the rescale would send the window back to the display it came from (one more device
+        // reset per change of display). Then the DPI rescale, the explicit resize, and the back buffer synced to the window
+        // (the OS may have moved or resized it meanwhile).
         private void ApplyHeldDisplayWork()
         {
+            float scale = _displayScale;
+
+            if (_displayAdapterDeferred)
+            {
+                _displayAdapterDeferred = false;
+                ResetAdapterForWindowDisplay();
+            }
+
             if (_displayScaleDeferred)
             {
                 _displayScaleDeferred = false;
@@ -162,12 +213,7 @@ namespace ClassicUO
             }
 
             SyncBackBufferToWindow();
-
-            if (_displayAdapterDeferred)
-            {
-                _displayAdapterDeferred = false;
-                ResetAdapterForWindowDisplay();
-            }
+            NoteSettledSize(rescaled: _displayScale != scale);
         }
 
         private void RefreshDisplayOutput(long now)
@@ -197,8 +243,11 @@ namespace ClassicUO
             return hold;
         }
 
+        void IHostedGame.DisplayChanged() => ResetAdapterForWindowDisplay();
+
         /// <summary>FNA resets the device for the new adapter when the window moves display (SDL3_FNAPlatform, window display
-        /// changed); the guard drops that event and does the same here after the settle.</summary>
+        /// changed); the guard drops that event and does the same here after the settle. With our host also for an event the
+        /// guard lets through.</summary>
         private void ResetAdapterForWindowDisplay()
         {
             uint id = SDL_GetDisplayForWindow(Window.Handle);

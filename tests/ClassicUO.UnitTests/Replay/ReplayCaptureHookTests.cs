@@ -11,7 +11,7 @@ using ClassicUO.Replay;
 using ClassicUO.UnitTests.Network;
 using ClassicUO.UnitTests.Network.Packets;
 using ClassicUO.UnitTests.TestSupport;
-using Microsoft.Xna.Framework;
+using ClassicUO.Host;
 using Uo.Replay;
 using Xunit;
 
@@ -65,9 +65,9 @@ public sealed class ReplayCaptureHookTests
             using var sink = new ReplayRecordingSink(output, header, ReplayCaptureTests.Length);
             using var clock = new ReplayClock(header, ReplayClockMode.Capture);
             using var scope = new ReplayCaptureScope(sink);
-            ReplayClock.BeforeClientUpdate(new GameTime(TimeSpan.Zero, TimeSpan.Zero));
+            ReplayClock.BeforeClientUpdate(new FrameTime(TimeSpan.Zero, TimeSpan.Zero));
             sink.Server(ReplayCaptureTests.Entry(), 0, 0, 1);
-            ReplayClock.BeforeClientDraw(new GameTime(TimeSpan.FromMilliseconds(2), TimeSpan.FromMilliseconds(2)), skipped: true);
+            ReplayClock.BeforeClientDraw(new FrameTime(TimeSpan.FromMilliseconds(2), TimeSpan.FromMilliseconds(2)), skipped: true);
             scope.Complete();
             output.Position = 0;
             using var reader = ReplayReader.Open(output, new());
@@ -156,7 +156,7 @@ public sealed class ReplayCaptureHookTests
             using var clock = new ReplayClock(header, ReplayClockMode.Capture);
             using var scope = new ReplayCaptureScope(sink);
             var entry = ReplayCaptureTests.Entry(); ReplayCaptureScope.Received(entry.Length); ReplayCaptureScope.Dispatch(entry);
-            var time = new GameTime(TimeSpan.FromMilliseconds(1), TimeSpan.FromMilliseconds(1));
+            var time = new FrameTime(TimeSpan.FromMilliseconds(1), TimeSpan.FromMilliseconds(1));
             if (afterDraw) ReplayClock.BeforeClientDraw(time, skipped: true); else ReplayClock.BeforeClientUpdate(time);
             ReplayCaptureScope.Outgoing(new byte[] { 0x73, 19 }, ReplayOutgoingDisposition.Suppressed);
             scope.Complete(); output.Position = 0;
@@ -244,7 +244,7 @@ public sealed class ReplayCaptureHookTests
             using var clock = new ReplayClock(header, ReplayClockMode.Capture);
             using var scope = new ReplayCaptureScope(sink);
             var entry = ReplayCaptureTests.Entry(); ReplayCaptureScope.Received(entry.Length); ReplayCaptureScope.Dispatch(entry);
-            byte[] ping = new byte[] { 0x73, 9 }; var time = new GameTime(TimeSpan.Zero, TimeSpan.Zero);
+            byte[] ping = new byte[] { 0x73, 9 }; var time = new FrameTime(TimeSpan.Zero, TimeSpan.Zero);
             AllocationAssert.Zero(() =>
             {
                 ReplayClock.BeforeClientUpdate(time);

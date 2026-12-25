@@ -14,6 +14,7 @@ namespace ClassicUO.UnitTests.Graphics
         public void The_Interface_Uses_Only_The_Math_Types_Of_Xna()
         {
             using ModuleDefinition module = ModuleDefinition.ReadModule(typeof(GfxDevice).Assembly.Location);
+            Assert.DoesNotContain(module.GetTypeReferences(), t => t.FullName.StartsWith("SDL"));
             string[] xna = module.GetTypeReferences().Select(t => t.FullName).Where(n => n.StartsWith("Microsoft.Xna.")).ToArray();
 
             Assert.Contains("Microsoft.Xna.Framework.Rectangle", xna);
