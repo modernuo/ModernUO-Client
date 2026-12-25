@@ -29,8 +29,8 @@ public static class SpriteTable
         return entries;
     }
 
-    // The converter does not write chunked tables yet: clients that read them must be out first. Small chunks let a
-    // patcher fetch only the entries around a changed id.
+    // The converter writes raw tables on purpose: a patcher that compresses files itself downloads less for a raw table
+    // than for a chunked one, and a raw table loads faster.
     private static SpriteEntry[] ReadChunked(Stream s, ushort codec, string path)
     {
         var body = new byte[s.Length - s.Position];

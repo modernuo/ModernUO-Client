@@ -137,6 +137,15 @@ public sealed class FixedPlacesCommandInstallTests : IDisposable
         Directory.GetFiles(_t.Dir(name), "*", SearchOption.AllDirectories).ToDictionary(p => Path.GetRelativePath(_t.Dir(name), p), p => System.Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(p))));
 
     [ClassicUoFact]
+    public void A_pack_of_art_alone_is_converted_and_gets_its_debug_pictures()
+    {
+        Convert("a", "art,tiledata", "400", 8, null).Should().Be(0);
+        Directory.Exists(Path.Combine(_t.Dir("a"), "tex")).Should().BeFalse();
+        File.Exists(Path.Combine(_t.Dir("debug"), "static_0E75_backpack.png")).Should().BeTrue();
+        File.Exists(Path.Combine(_t.Dir("debug"), "tex_0003.png")).Should().BeFalse();
+    }
+
+    [ClassicUoFact]
     public void A_release_made_twice_is_identical_and_leaves_the_previous_pack_unchanged()
     {
         const string stages = "art,tex,tiledata,hues,anims";

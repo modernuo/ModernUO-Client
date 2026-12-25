@@ -252,7 +252,7 @@ A pack made with `--previous <last published pack>` keeps the places of that pac
 
 ## Sprite tables (`art/sprites.bin`, `tex/texmaps.bin`)
 
-`FileHeader`, `count i32`, then `SpriteEntry[count]`. Kind 0 (raw), or Kind 3 (chunked zstd over the count and the entries, any chunk size). The converter writes Kind 0; readers since 2026-12-24 accept both, older ones misread Kind 3. Other kinds are refused.
+`FileHeader`, `count i32`, then `SpriteEntry[count]`. Kind 0 (raw), or Kind 3 (chunked zstd over the count and the entries, any chunk size). The converter writes Kind 0: measured with ChunkFerry on 2026-12-24, updates and first installs download less with a raw table than with one in 4, 8 or 16 KiB chunks, and it loads faster. Readers since 2026-12-24 accept both, older ones misread Kind 3. Other kinds are refused.
 
 `SpriteEntry` (20 bytes):
 
