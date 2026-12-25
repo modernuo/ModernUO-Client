@@ -56,6 +56,7 @@ namespace ClassicUO.Assets
         /// <summary>What <see cref="Open"/> found, then what the background work ended with.</summary>
         public Outcome Result { get; private set; }
         internal int MinStraysForTests { get; set; } = MinStrays;
+        internal ThreadPriority PriorityForTests { get; set; } = ThreadPriority.Lowest;
 
         /// <summary>Beside the shared table cache, not in it: that one deletes the folders of all other packs at start.</summary>
         public static string DefaultRoot()
@@ -169,7 +170,7 @@ namespace ClassicUO.Assets
             {
                 IsBackground = true,
                 Name = "art layout",
-                Priority = ThreadPriority.Lowest
+                Priority = PriorityForTests
             };
             _thread.Start();
         }

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -30,6 +31,7 @@ namespace ClassicUO.UnitTests.Assets
             foreach (var d in Enumerable.Reverse(_dispose))
             {
                 d.Dispose();
+                (d as ArtLayoutCache)?.Wait(); // on a busy machine it still holds files after Dispose
             }
 
             Directory.Delete(_tmp, true);
@@ -105,7 +107,8 @@ namespace ClassicUO.UnitTests.Assets
         private (PackAssets Pack, ArtLayoutCache Cache) Start(string root)
         {
             var pack = PackAssets.OpenForTests(root);
-            var cache = new ArtLayoutCache(pack, Root);
+            // the client's lowest priority gets no processor time while other test classes keep every core busy
+            var cache = new ArtLayoutCache(pack, Root) { PriorityForTests = ThreadPriority.Normal };
             _dispose.Add(pack);
             _dispose.Add(cache);
             cache.Open();
@@ -119,6 +122,36 @@ namespace ClassicUO.UnitTests.Assets
             cache.StartBackgroundWork(TimeSpan.Zero);
             var res = cache.Wait();
             cache.Dispose();
+
+            return res;
+        }
+
+        // Until the work has written the file: the limit is only there to end a test that would hang.
+        private static void WaitForFile(ArtLayoutCache cache, string path)
+        {
+            var clock = Stopwatch.StartNew();
+
+            while (!File.Exists(path))
+            {
+                cache.Result.Should().Be(Outcome.None, "the work goes on until {0} is there", path);
+                clock.Elapsed.Should().BeLessThan(TimeSpan.FromMinutes(5));
+                Thread.Sleep(1);
+            }
+        }
+
+        // Dispose waits for the work to stop, but gives up after 2 s so as not to hold up the exit. What the work ended with
+        // is known when its thread is done.
+        private static Outcome Exit(ArtLayoutCache cache)
+        {
+            var clock = Stopwatch.StartNew();
+            cache.Dispose();
+            var (atOnce, took) = (cache.Result, clock.Elapsed);
+            var res = cache.Wait();
+
+            if (took < TimeSpan.FromSeconds(1.9))
+            {
+                atOnce.Should().Be(res, "Dispose returned after {0}, before it may give up", took);
+            }
 
             return res;
         }
@@ -298,9 +331,8 @@ namespace ClassicUO.UnitTests.Assets
             string root = MakePack("p", sprites: 6000);
             var (_, cache) = Start(root);
             cache.StartBackgroundWork(TimeSpan.Zero);
-            SpinWait.SpinUntil(() => File.Exists(PackConst.PagePath(cache.Folder, 0)), 20000).Should().BeTrue();
-            cache.Dispose();
-            cache.Result.Should().Be(Outcome.Cancelled);
+            WaitForFile(cache, PackConst.PagePath(cache.Folder, 0));
+            Exit(cache).Should().Be(Outcome.Cancelled);
             Start(root).Pack.ArtDir.Should().Be(Path.Combine(root, "art"));
         }
 
@@ -321,8 +353,7 @@ namespace ClassicUO.UnitTests.Assets
             string root = MakePack("p");
             var (_, cache) = Start(root);
             cache.StartBackgroundWork(TimeSpan.FromMinutes(5));
-            cache.Dispose();
-            cache.Result.Should().Be(Outcome.Cancelled);
+            Exit(cache).Should().Be(Outcome.Cancelled);
             BuildOnce(root).Should().Be(Outcome.Built);
         }
 

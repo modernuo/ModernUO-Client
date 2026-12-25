@@ -678,13 +678,29 @@ namespace ClassicUO.UnitTests.Utility
             string path = P("lastcharacter.json");
             AtomicFile.WriteAllText(path, new string('0', 30000));
             using var stop = new CancellationTokenSource();
-            int torn = 0, reads = 0;
+            int torn = 0, reads = 0, missed = 0;
 
             var reader = Bg(() =>
             {
                 while (!stop.IsCancellationRequested)
                 {
-                    string text = AtomicFile.ReadAllText(path);
+                    string text;
+
+                    try
+                    {
+                        // the default budget can run out on a busy machine; how long OpenRead goes on trying has its own cases
+                        using var file = new StreamReader(AtomicFile.OpenRead(path, WaitOutBudgetMs));
+                        text = file.ReadToEnd();
+                    }
+                    catch (FileNotFoundException)
+                    {
+                        // Windows can deny a file that is being replaced every time OpenRead looks for it (a few reads in
+                        // 100,000); OpenRead then takes it for one that does not exist, whatever its budget
+                        missed++;
+
+                        continue;
+                    }
+
                     Interlocked.Increment(ref reads);
 
                     if (text.Length != 30000 || text.Any(c => c != text[0]))
@@ -709,6 +725,7 @@ namespace ClassicUO.UnitTests.Utility
 
             torn.Should().Be(0);
             reads.Should().BeGreaterThan(0);
+            missed.Should().BeLessThan(OperatingSystem.IsWindows() ? 3 : 1);
             AtomicFile.ReadAllText(path).Should().MatchRegex("^[b-e]{30000}$");
 
             Directory.GetFiles(_dir).Should().ContainSingle();
