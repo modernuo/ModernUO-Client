@@ -256,10 +256,11 @@ The shared `ClassicUO.DevTools.Diag.Report` helper provides the common warning p
 
 ## Recorded frames
 
-`CUO_GFX_RECORD=<file>` writes the `GfxDevice` calls and uploads of some frames to a file: `CUO_GFX_RECORD_FRAMES=<skip>+<count>`, by default `600+60`. `GfxPlayer` makes the same calls on any backend, as often as wanted. It is a speed or picture test for another backend or machine, without the client, a server or a pack. Both are in `src/ClassicUO.Graphics/Diagnostics/` and exist only with `CUO_DEVTOOLS`. Lifetime: long-lived.
+`CUO_GFX_RECORD=<file>` writes the `GfxDevice` calls and uploads of some frames to a file: `CUO_GFX_RECORD_FRAMES=<skip>+<count>`, by default `600+60`; a count alone skips 600. Other text is logged and nothing is recorded. One line in the log says when a recording is complete. `GfxPlayer` makes the same calls on any backend, as often as wanted. It is a speed or picture test for another backend or machine, without the client, a server or a pack. Both are in `src/ClassicUO.Graphics/Diagnostics/` and exist only with `CUO_DEVTOOLS`. Lifetime: long-lived.
 
 - The interface cannot read textures and buffers back, so the recorder keeps a copy of each from the start: as much memory again as they take.
-- The file is a gzip stream: `GFXR`, a version, the size of the back buffer, the number of frames; then the textures, targets and buffers that existed, with their contents; then the calls, each an operation byte (`GfxOp`) and its arguments. A resource is a number.
+- The file is a gzip stream: `GFXR`, a version; then the textures, targets and buffers that existed, with their contents; then the calls, each an operation byte (`GfxOp`) and its arguments; then the end: the number of frames, the size of the back buffer and `GFXR` again. A resource is a number. `GfxPlayer` refuses a file without the end (the client closed before the last frame).
+- The size of the back buffer is the one at the end of the first recorded frame. If it changes later, recording stops with a line in the log and the file holds the frames before.
 - Not in the file: read-backs, depth and stencil that a target keeps from before the first frame, the contents of targets of floats or with several samples, and what draws without `GfxDevice`: the GPU world renderer.
 - The file holds the art of the recorded scene. Do not publish it.
 
