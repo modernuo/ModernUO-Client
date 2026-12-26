@@ -105,7 +105,7 @@ The Legacy renderer's `src/ClassicUO.Renderer/shaders/IsometricWorld.fxc` is a s
 
 #### OpenGL ES shaders
 
-`ClassicUO.Graphics.Gles` embeds GLSL ES 3.00 text, committed in `src/ClassicUO.Graphics.Gles/Shaders/compiled/`: two vertex shaders and one pixel shader, made from `Shaders/HueSprite.hlsl`. That source is a port of `HueTechnique` and `HueInstancedTechnique` of `IsometricWorld.fx`, which FNA keeps drawing with, so a change to those is made in both. `Shaders/IsometricWorld.fx.sha256` holds the hash of the `.fx` file the port was last compared with; `GlesShaderTests` fails when that file changes, and its message says what to do. A normal build or NativeAOT publish needs neither compiler. Nothing in the client uses the project yet.
+`ClassicUO.Graphics.Gles` embeds GLSL ES 3.00 text, committed in `src/ClassicUO.Graphics.Gles/Shaders/compiled/`: two vertex shaders and one pixel shader, made from `src/ClassicUO.Graphics/Shaders/HueSprite.hlsl`, which it shares with the SDL_GPU backend below. That source is a port of the techniques of `IsometricWorld.fx` except `HueGeoTechnique` (OpenGL ES has `HueTechnique` and `HueInstancedTechnique` only). FNA keeps drawing with the `.fx` file, so a change to those is made in both, and both backends' shaders are regenerated. `IsometricWorld.fx.sha256` beside the source holds the hash of the `.fx` file the port was last compared with; `GlesShaderTests` fails when that file changes, and its message says what to do. A normal build or NativeAOT publish needs neither compiler. Nothing in the client uses the project yet.
 
 You need the two tools only when you change `HueSprite.hlsl` or the generator in `ClassicUO.Graphics.Gles.csproj`:
 
@@ -119,6 +119,18 @@ dotnet build <repo>/src/ClassicUO.Graphics.Gles -c Release -p:CompileGlesShaders
 ```
 
 The one change made to SPIRV-Cross's text is the pixel shader's default float precision, `mediump` to `highp`; line ends are LF, which `.gitattributes` keeps. Each `<name>.glsl.sha256` holds the hash of the source and of the file, both without CR. Commit them with the source change. `GlesShaderTests` fails when either no longer matches, and when the text no longer fits `GfxUniforms` or the vertex layouts.
+
+#### SDL_GPU sprite shaders
+
+`ClassicUO.Graphics.SdlGpu` embeds the four programs `Hue`, `HueInstanced`, `LandClip` and `LandSurface`, made from the same `HueSprite.hlsl` with `SDL_GPU` defined and committed in `src/ClassicUO.Graphics.SdlGpu/Shaders/compiled/`: SPIR-V (Vulkan), DXIL (Direct3D 12), DXBC (Direct3D 12 chips without shader model 6) and MSL (Metal). A normal build needs no compiler. Nothing in the client uses the project yet.
+
+To regenerate you need DXC and SPIRV-Cross as above, and the `fxc.exe` of the Windows SDK 10.0.26100.0 (`bin/10.0.26100.0/x64`), so it works on Windows only. Do not use the old `fxc.exe` in `src/ClassicUO.Renderer/shaders`: it has no shader model 5.1. All three are taken from `PATH` unless given:
+
+```
+dotnet build <repo>/src/ClassicUO.Graphics.SdlGpu -c Release -p:CompileSdlGpuShaders=true -p:DxcSpirv=<dxc> -p:SpirvCross=<spirv-cross> -p:Fxc=<fxc>
+```
+
+The same tools give the same bytes whatever the folder or the line ends of the source. Each `<name>.sha256` holds the hash of the source without CR and those of the four files. `SdlGpuShaderTests` fails when one no longer matches, and when the bindings are not the ones `SDL_CreateGPUShader` documents.
 
 ## Convert a UO install into a pack
 
