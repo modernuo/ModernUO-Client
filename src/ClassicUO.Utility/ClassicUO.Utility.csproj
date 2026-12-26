@@ -8,8 +8,7 @@
     <InternalsVisibleTo Include="ClassicUO.UnitTests" />
     <PackageReference Include="ZeroLog" Version="2.6.1" />
     <ProjectReference Include="..\Uo.Xna\Uo.Xna.csproj" />
-    <!-- only for SDL3's C# bindings (StringHelper's clipboard), which are compiled into FNA.dll -->
-    <ProjectReference Include="..\..\external\FNA\FNA.Core.csproj" />
+    <ProjectReference Include="..\Uo.Sdl3\Uo.Sdl3.csproj" />
     <ProjectReference Include="..\Uo.Buffers\Uo.Buffers.csproj" />
   </ItemGroup>
 

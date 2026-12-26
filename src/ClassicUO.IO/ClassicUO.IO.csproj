@@ -6,8 +6,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\ClassicUO.Utility\ClassicUO.Utility.csproj" />
-    <!-- only for SDL3's C# bindings, which are compiled into FNA.dll -->
-    <ProjectReference Include="..\..\external\FNA\FNA.Core.csproj" />
+    <ProjectReference Include="..\Uo.Sdl3\Uo.Sdl3.csproj" />
   </ItemGroup>
 
   <!-- The packet code (Network/, StackDataReader) names ValueStringBuilder without importing Uo.Buffers; it moves to the network rework, so it is aliased here instead of edited. -->

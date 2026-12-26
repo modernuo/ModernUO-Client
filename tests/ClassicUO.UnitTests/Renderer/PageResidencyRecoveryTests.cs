@@ -11,9 +11,6 @@ namespace ClassicUO.UnitTests.Renderer;
 public class PageResidencyRecoveryTests
 {
     const BindingFlags Fields = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
-    // FNA also exports SDL3.SDL; select the renderer's binding assembly explicitly.
-    static readonly MethodInfo ClearSdlError = Assembly.Load("SDL3.Core").GetType("SDL3.SDL")!
-        .GetMethod("SDL_ClearError")!;
     static void Set(object obj, string name, object value) => obj.GetType().GetField(name, Fields)!.SetValue(obj, value);
     static T Get<T>(object obj, string name) => (T)obj.GetType().GetField(name, Fields)!.GetValue(obj)!;
     static int NextQueued(PageResidency pages, long frame) => (int)typeof(PageResidency)
@@ -93,7 +90,7 @@ public class PageResidencyRecoveryTests
         view.TouchVisiblePages(pages, frame);
         CompleteLoads(pages, frame);
         pages.Upload(IntPtr.Zero, frame);
-        ClearSdlError.Invoke(null, null);
+        SDL3.SDL.SDL_ClearError();
         Assert.InRange(pages.UploadsThisFrame, 0, pages.UploadBudget);
         var layerOf = Get<int[]>(pages, "_layerOf");
         var logicalOf = Get<int[]>(pages, "_logicalOf");

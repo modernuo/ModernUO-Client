@@ -1,14 +1,11 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
-extern alias sdl3core;
-
 using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
-using System.Runtime.Loader;
 using System.Xml.Linq;
 using ClassicUO.Graphics.Fna;
 using Mono.Cecil;
@@ -82,10 +79,10 @@ namespace ClassicUO.UnitTests.Graphics
         }
 
         [Fact]
-        public void The_Gpu_Renderer_Names_The_Same_Sdl()
+        public void The_Bindings_Name_The_Same_Sdl()
         {
-            Assert.Equal(FnaDllMap.FileName("SDL3", "linux"), Uo.Render.SdlLibrary.FileName(false));
-            Assert.Equal(FnaDllMap.FileName("SDL3", "osx"), Uo.Render.SdlLibrary.FileName(true));
+            Assert.Equal(FnaDllMap.FileName("SDL3", "linux"), SDL3.SdlLibrary.FileName(false));
+            Assert.Equal(FnaDllMap.FileName("SDL3", "osx"), SDL3.SdlLibrary.FileName(true));
         }
 
         // Read from the compiled code, because no resolver is set on Windows: a missing one would show only on Linux and macOS, as a
@@ -128,6 +125,7 @@ namespace ClassicUO.UnitTests.Graphics
 
             Assert.Contains("cuo", needed);
             Assert.Contains("FNA", needed);
+            Assert.Contains("Uo.Sdl3", needed);
             Assert.Equal(needed.Order(), mapped.Order());
         }
 
@@ -164,38 +162,12 @@ namespace ClassicUO.UnitTests.Graphics
                 && m.DeclaringType.Name == nameof(FnaDllMap));
         }
 
-        // Tests load further copies of the renderer that share SDL3-CS. Only one may map it: outside Windows a second resolver throws
-        // in the copy's module initializer.
-        [Fact]
-        public void A_Second_Copy_Of_The_Renderer_Leaves_Sdl3_Cs_To_The_First()
-        {
-            Assert.True(Owns(typeof(Uo.Render.SdlLibrary)));
-
-            var context = new AssemblyLoadContext("second-renderer", isCollectible: true);
-
-            try
-            {
-                using var file = new MemoryStream(File.ReadAllBytes(typeof(Uo.Render.SdlLibrary).Assembly.Location));
-                Type copy = context.LoadFromStream(file).GetType(typeof(Uo.Render.SdlLibrary).FullName, true);
-                Assert.NotSame(typeof(Uo.Render.SdlLibrary), copy);
-                RuntimeHelpers.RunModuleConstructor(copy.Module.ModuleHandle);
-                Assert.False(Owns(copy));
-            }
-            finally
-            {
-                context.Unload();
-            }
-
-            static bool Owns(Type library) => (bool)library.GetProperty("OwnsSdl3Cs", System.Reflection.BindingFlags.NonPublic |
-                System.Reflection.BindingFlags.Static)!.GetValue(null)!;
-        }
-
         // The same at run time, where the resolvers are set
         [Fact]
         public void The_Assemblies_With_Imports_Have_A_Resolver_Where_One_Is_Needed()
         {
             // a module's initializer runs at its first use
-            foreach (Type type in new[] { typeof(FnaDllMap), typeof(Uo.Render.SdlLibrary), typeof(GameController) })
+            foreach (Type type in new[] { typeof(FnaDllMap), typeof(SDL3.SdlLibrary), typeof(GameController) })
             {
                 RuntimeHelpers.RunModuleConstructor(type.Module.ModuleHandle);
             }
@@ -206,8 +178,8 @@ namespace ClassicUO.UnitTests.Graphics
             {
                 foreach (System.Reflection.Assembly assembly in new[]
                 {
-                    typeof(FnaDllMap).Assembly, typeof(Uo.Render.SdlLibrary).Assembly, typeof(GameController).Assembly,
-                    typeof(Microsoft.Xna.Framework.Game).Assembly, typeof(sdl3core::SDL3.SDL).Assembly
+                    typeof(FnaDllMap).Assembly, typeof(SDL3.SdlLibrary).Assembly, typeof(GameController).Assembly,
+                    typeof(Microsoft.Xna.Framework.Game).Assembly
                 })
                 {
                     Assert.Throws<InvalidOperationException>(() => NativeLibrary.SetDllImportResolver(assembly, (_, _, _) => IntPtr.Zero));

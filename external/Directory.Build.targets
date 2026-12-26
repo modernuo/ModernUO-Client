@@ -1,7 +1,7 @@
 <Project>
   <!-- MSBuild imports this file by itself for every project under external/. It changes one: FNA.Core.csproj, which gets
-       its basic types from src/Uo.Xna instead of compiling them. The rest of FNA's compile list stays FNA's own, so a file
-       that an FNA update adds is compiled without a change here. -->
+       its basic types from src/Uo.Xna and SDL3's bindings from src/Uo.Sdl3 instead of compiling them. The rest of FNA's
+       compile list stays FNA's own, so a file that an FNA update adds is compiled without a change here. -->
   <ItemGroup Condition="'$(MSBuildProjectFile)' == 'FNA.Core.csproj'">
     <UoXnaSource Include="src\BoundingBox.cs" />
     <UoXnaSource Include="src\BoundingFrustum.cs" />
@@ -34,20 +34,27 @@
     <UoXnaSource Include="src\Vector3.cs" />
     <UoXnaSource Include="src\Vector4.cs" />
 
+    <!-- the file that src/Uo.Sdl3 compiles -->
+    <UoSdl3Source Include="lib\SDL3-CS\SDL3\SDL3.Legacy.cs" />
+
     <!-- read before the removal: what FNA itself compiles -->
     <_FnaOwnCompile Include="@(Compile)" />
     <_UoXnaSourceNotInFna Include="@(UoXnaSource)" Exclude="@(_FnaOwnCompile)" />
-    <Compile Remove="@(UoXnaSource)" />
+    <_UoSdl3SourceNotInFna Include="@(UoSdl3Source)" Exclude="@(_FnaOwnCompile)" />
+    <Compile Remove="@(UoXnaSource);@(UoSdl3Source)" />
 
     <ProjectReference Include="$(MSBuildThisFileDirectory)..\src\Uo.Xna\Uo.Xna.csproj" />
+    <ProjectReference Include="$(MSBuildThisFileDirectory)..\src\Uo.Sdl3\Uo.Sdl3.csproj" />
   </ItemGroup>
 
   <!-- An FNA update that renames or drops one of the files would otherwise bring its types back into FNA.dll, or leave our
-       copy behind, unseen. -->
-  <Target Name="CheckUoXnaSources" BeforeTargets="PrepareForBuild;CoreCompile" Condition="'$(MSBuildProjectFile)' == 'FNA.Core.csproj'">
+       copy behind, unseen. One that takes the bindings from another file would bring a second SDL3.SDL. -->
+  <Target Name="CheckMovedSources" BeforeTargets="PrepareForBuild;CoreCompile" Condition="'$(MSBuildProjectFile)' == 'FNA.Core.csproj'">
     <ItemGroup>
       <_UoXnaSourceNotInFna Include="@(UoXnaSource)" Condition="!Exists('%(FullPath)')" />
+      <_UoSdl3SourceNotInFna Include="@(UoSdl3Source)" Condition="!Exists('%(FullPath)')" />
     </ItemGroup>
     <Error Condition="'@(_UoXnaSourceNotInFna)' != ''" Code="UOXNA" Text="FNA no longer compiles @(_UoXnaSourceNotInFna->Distinct(), ', '). src/Uo.Xna holds a copy of it: compare the copies with the new FNA sources, then correct the UoXnaSource list in external/Directory.Build.targets." />
+    <Error Condition="'@(_UoSdl3SourceNotInFna)' != ''" Code="UOSDL3" Text="FNA no longer compiles @(_UoSdl3SourceNotInFna->Distinct(), ', '). src/Uo.Sdl3 compiles it for FNA and the client: name the file FNA compiles now in src/Uo.Sdl3/Uo.Sdl3.csproj and in the UoSdl3Source list in external/Directory.Build.targets." />
   </Target>
 </Project>

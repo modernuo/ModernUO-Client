@@ -4,6 +4,7 @@
 using System;
 using System.Runtime.InteropServices;
 using static SDL3.SDL;
+using static SDL3.SdlNative;
 
 namespace Uo.Render;
 
@@ -102,7 +103,7 @@ public sealed unsafe partial class Renderer
             texture = _cotProbeTexture,
             load_op = SDL_GPULoadOp.SDL_GPU_LOADOP_CLEAR, store_op = SDL_GPUStoreOp.SDL_GPU_STOREOP_STORE,
         };
-        var pass = Native.SDL_BeginGPURenderPass(cmd, &color, 1, null);
+        var pass = SDL_BeginGPURenderPass(cmd, &color, 1, null);
         SDL_BindGPUGraphicsPipeline(pass, _cotProbePipe);
         var buffer = _cotProbeBuffer;
         SDL_BindGPUVertexStorageBuffers(pass, 0, new Span<IntPtr>(&buffer, 1), 1);

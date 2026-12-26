@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- SDL3's C# bindings (SDL3-CS), once, for FNA and for us. SDL3-CS has two files with the same names: SDL3.Legacy.cs
+       (DllImport), which FNA's sources are written against, and SDL3.Core.cs (LibraryImport), with which FNA does not
+       compile. So this is Legacy, and SdlNative.cs holds what we need in the form of Core.
+       external/Directory.Build.targets takes the file out of FNA. Licence: LICENSE (zlib), next to this file. -->
+  <PropertyGroup>
+    <OutputType>Library</OutputType>
+    <!-- FNA.Core.csproj references this project, so it cannot target anything newer than FNA does -->
+    <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>12</LangVersion>
+    <RootNamespace>SDL3</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\..\external\FNA\lib\SDL3-CS\SDL3\SDL3.Legacy.cs" Link="SDL3.Legacy.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- src/Directory.Build.props adds the FileEmbed generator; this library embeds nothing with it -->
+    <ProjectReference Remove="..\..\external\FileEmbed\FileEmbed\FileEmbed.csproj" />
+  </ItemGroup>
+
+</Project>

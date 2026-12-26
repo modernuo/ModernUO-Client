@@ -9,13 +9,12 @@ namespace ClassicUO.UnitTests
     // Process-wide statics that tests share, made deterministic once for the whole run.
     internal static class TestEnvironment
     {
-        // Linux and macOS: the tests' calls into FNA and SDL3-CS find the native libraries the way the client's do. Uo.Render
-        // maps SDL3-CS when it is first used, which a test that calls SDL3-CS alone does not do
+        // Linux and macOS: the tests' calls into FNA find the native libraries the way the client's do. Uo.Sdl3 maps SDL3 by
+        // itself.
         [ModuleInitializer]
         internal static void MapNativeLibraries()
         {
             ClassicUO.Graphics.Fna.FnaDllMap.Init();
-            RuntimeHelpers.RunModuleConstructor(typeof(Uo.Render.SdlLibrary).Module.ModuleHandle);
         }
 
         // The client gets a 1 ms system timer from SDL's native init; the test host does not, so on Windows every short

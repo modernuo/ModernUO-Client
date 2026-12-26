@@ -49,6 +49,9 @@ The basic types in `src/Uo.Xna` (points, rectangles, colours, vectors, matrices 
 at the same paths under `external/FNA/src`. They stay under the Microsoft Public License, with parts from Mono.Xna under the
 MIT License: `src/Uo.Xna/LICENSE` and `src/Uo.Xna/monoxna.LICENSE`, the same texts as above.
 
+`src/Uo.Sdl3` compiles the SDL3-CS bindings from `external/FNA/lib/SDL3-CS`; its `SdlNative.cs` holds some of their imports in
+altered form. Copyright (c) 2024 Colin Jackson, zlib license: `src/Uo.Sdl3/LICENSE`.
+
 ## FNA3D (zlib)
 
 The FNA3D native library, source in `external/FNA/lib/FNA3D` (https://github.com/modernuo/FNA3D). Copyright (c)

@@ -2,7 +2,6 @@
 
 using ClassicUO.Graphics;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Content;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
@@ -164,7 +163,7 @@ namespace ClassicUO.Renderer
 
                 if (version != 5 && version != 4)
                 {
-                    throw new ContentLoadException("Invalid XNB version");
+                    throw new InvalidDataException("Invalid XNB version");
                 }
 
                 int xnbLength = reader.ReadInt32();
