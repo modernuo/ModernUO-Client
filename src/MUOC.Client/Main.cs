@@ -44,7 +44,7 @@ namespace MUOC
         {
             CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
 
-            Log.Start(LogTypes.All);
+            Log.Start(LogTypes.All, Path.Combine(CUOEnviroment.ExecutablePath, "Logs"));
 #if MUOC_DEVTOOLS
             MemLog.Start();
 #endif

@@ -16,6 +16,7 @@ using Xunit;
 
 namespace MUOC.UnitTests.Game.Scenes;
 
+[Collection("CachePool")] // one test reads the global log
 public class OrderLogicalFixTests
 {
     private const BindingFlags Fields = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;

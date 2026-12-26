@@ -124,9 +124,7 @@ namespace MUOC.Network
                     if (p.Length > 48)
                     {
                         p.Seek(48, SeekOrigin.Begin);
-                        Log.PushIndent();
                         Log.Warn("Handled UnicodeTalk in LoginScene");
-                        Log.PopIndent();
                     }
                 }
 

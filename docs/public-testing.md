@@ -29,7 +29,7 @@ For each switch you tested, send:
 - The renderer (GPU or Compatibility), resolution and zoom.
 - The place: facet and coordinates (type `[where` in game on a ModernUO shard), and which way you were facing.
 - A screenshot or short clip of anything wrong, ideally the same spot with the switch on and off.
-- For crashes, freezes or disconnects: the newest files in the `Logs` folder next to `muoc.exe`.
+- For crashes, freezes, disconnects or wrong behaviour: the newest `..._client.log` (and `..._crash.txt`, if there is one) in the `Logs` folder next to `muoc.exe`. The log can name your shard, account and characters, never your password.
 
 ## Switches to test
 
@@ -193,3 +193,4 @@ The two `cot_` switches act on Options > Circle of Transparency, type **Gradient
 - **2026-12-21:** Added `world_map_tiles`.
 - **2026-12-22:** Added `world_map_ground_textures`, on by default; it needs `world_map_tiles`.
 - **2026-12-22:** World map: names, health bars and markers are easier to read. Name style in the map's menu chooses the look; Classic is the old one.
+- **2026-12-25:** The client writes its log to a file in the `Logs` folder and keeps the ten newest. Error messages in it are readable sentences.

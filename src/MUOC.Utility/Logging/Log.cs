@@ -14,19 +14,22 @@ namespace MUOC.Utility.Logging
 
         public static bool IsEnabled(LogTypes type) => _logger?.IsEnabled(type) == true;
 
-        public static void Start(LogTypes logTypes, LogFile logFile = null)
+        internal static Logger Current => _logger;
+
+        /// <param name="directory">Where to put the log file (<see cref="LogFileAppender"/>); null for the console only.</param>
+        public static void Start(LogTypes logTypes, string directory = null)
         {
-            _logger = _logger ?? new Logger
+            _logger = _logger ?? new Logger(directory)
             {
                 LogTypes = logTypes
             };
 
-            _logger.Start(logFile);
+            _logger.Start();
 
             if (!_exitHooked)
             {
                 _exitHooked = true;
-                // queued lines are written before exit, and lines from later exit handlers are written as they come
+                // queued lines are written before exit, and so are lines from later exit handlers
                 AppDomain.CurrentDomain.ProcessExit += (_, _) => _logger?.SwitchToSynchronous(1000);
             }
         }
@@ -38,7 +41,7 @@ namespace MUOC.Utility.Logging
         public static bool Flush(int timeoutMs = 2000) => _logger?.Flush(timeoutMs) ?? true;
 
         /// <summary>
-        /// For crash and exit paths: writes the queued lines, then writes every later line on its caller's thread.
+        /// For crash and exit paths: writes the queued lines, then every later call waits until its line is written.
         /// </summary>
         public static bool SwitchToSynchronous(int timeoutMs = 2000) => _logger?.SwitchToSynchronous(timeoutMs) ?? true;
 
@@ -76,14 +79,13 @@ namespace MUOC.Utility.Logging
             _logger?.Message(LogTypes.Trace, text);
         }
 
-        public static void Trace(ref TraceMessageHandler message)
-        {
-            if (message.Enabled)
-            {
-                string text = message.ToStringAndClear();
-                _logger?.Message(LogTypes.Trace, text);
-            }
-        }
+        public static void Trace(ref LogMessageHandler<TraceLevel> message) => message.Submit();
+
+        public static void Info(ref LogMessageHandler<InfoLevel> message) => message.Submit();
+
+        public static void Warn(ref LogMessageHandler<WarnLevel> message) => message.Submit();
+
+        public static void Error(ref LogMessageHandler<ErrorLevel> message) => message.Submit();
 
         private const int MaxWarnKeysPerSite = 128;
         private const int WarnSites = 8;
@@ -155,26 +157,6 @@ namespace MUOC.Utility.Logging
         public static void Panic(string text)
         {
             _logger?.Message(LogTypes.Error, text);
-        }
-
-        public static void NewLine()
-        {
-            _logger?.NewLine();
-        }
-
-        public static void Clear()
-        {
-            _logger?.Clear();
-        }
-
-        public static void PushIndent()
-        {
-            _logger?.PushIndent();
-        }
-
-        public static void PopIndent()
-        {
-            _logger?.PopIndent();
         }
     }
 }

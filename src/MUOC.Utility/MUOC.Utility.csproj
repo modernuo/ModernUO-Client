@@ -6,6 +6,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="MUOC.UnitTests" />
+    <PackageReference Include="ZeroLog" Version="2.6.1" />
     <ProjectReference Include="..\..\external\FNA\FNA.Core.csproj" />
     <ProjectReference Include="..\Uo.Buffers\Uo.Buffers.csproj" />
   </ItemGroup>
