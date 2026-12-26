@@ -99,6 +99,34 @@ namespace ClassicUO.UnitTests.Graphics
         }
 
         [Fact]
+        public void Clear_SendsItsValues_OnlyWhenTheyChanged()
+        {
+            const GfxClearParts all = GfxClearParts.Colour | GfxClearParts.Depth | GfxClearParts.Stencil;
+
+            int Calls(in GfxClear clear)
+            {
+                int before = _gl.Count;
+                _device.Clear(all, clear);
+                Assert.Equal((clear.Colour, clear.Depth, clear.Stencil), (_gl.ClearColour, _gl.ClearDepth, _gl.ClearStencil));
+
+                return _gl.Count - before;
+            }
+
+            var red = new Vector4(1, 0, 0, 1);
+            Ready();
+            Calls(Black);
+            Assert.Equal(1, Calls(Black)); // the clear alone
+            Assert.Equal(2, Calls(new GfxClear(red)));
+            Assert.Equal(2, Calls(new GfxClear(red, 0.5f)));
+            Assert.Equal(2, Calls(new GfxClear(red, 0.5f, 3)));
+
+            _gl.ClearColour = default; // something else used the context
+            _gl.ClearDepth = _gl.ClearStencil = 0;
+            _device.ForgetState();
+            Calls(new GfxClear(red, 0.5f, 3));
+        }
+
+        [Fact]
         public void Clear_LeavesOutWhatTheTargetHasNot()
         {
             GfxTarget colour = _device.CreateTarget(8, 8, GfxFormat.Rgba8, GfxDepthBuffer.None, true);
@@ -589,6 +617,26 @@ namespace ClassicUO.UnitTests.Graphics
         }
 
         [Fact]
+        public void AProgramThatDoesNotLink_LeavesNothingBehind()
+        {
+            var gl = new FakeGl { RefusesPrograms = true };
+            Assert.Equal("The OpenGL ES driver cannot link QuadVertex: no match", Assert.Throws<InvalidOperationException>(() => New(gl)).Message);
+            Assert.Equal(0, gl.Left);
+            Assert.Empty(gl.Errors);
+        }
+
+        [Theory]
+        [InlineData("type_Uniforms")]
+        [InlineData("Art")]
+        [InlineData("Lights")]
+        public void AUniformTheProgramLacks_IsNamed(string name)
+        {
+            var gl = new FakeGl { MissingUniform = name };
+            Assert.Contains($"no uniform {name}", Assert.Throws<InvalidOperationException>(() => New(gl)).Message);
+            Assert.Equal(0, gl.Left);
+        }
+
+        [Fact]
         public void AFunctionTheContextLacks_IsNamed() =>
             Assert.Contains("glTexStorage2D", Assert.Throws<NotSupportedException>(() => new FakeGl { Missing = "glTexStorage2D" }.Load()).Message);
 
@@ -728,6 +776,14 @@ namespace ClassicUO.UnitTests.Graphics
             Assert.Equal(buffers - (draws - 1), _gl.Buffers.Count);
             layer.Dispose();
             Assert.Equal(buffers - draws, _gl.Buffers.Count);
+
+            // none at all: only the first buffer stays, for the next sprites
+            layer.Count = count;
+            layer.UploadVertexBuffer(_device);
+            layer.Count = 0;
+            layer.UploadVertexBuffer(_device);
+            Assert.Equal(buffers - draws + 1, _gl.Buffers.Count);
+            layer.Dispose();
         }
     }
 }

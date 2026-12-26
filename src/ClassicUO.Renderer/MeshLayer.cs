@@ -470,6 +470,8 @@ namespace ClassicUO.Renderer
         /// </summary>
         public void UploadVertexBuffer(GfxDevice gfx)
         {
+            DisposeMoreVertices();
+
             if (Count == 0)
                 return;
 
@@ -479,8 +481,6 @@ namespace ClassicUO.Renderer
                 VertexBuffer?.Dispose();
                 VertexBuffer = gfx.CreateBuffer(GfxBufferKind.QuadVertices, requiredBytes, true);
             }
-
-            DisposeMoreVertices();
 
             if (Count > SpritesPerBuffer)
             {

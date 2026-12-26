@@ -70,6 +70,9 @@ namespace ClassicUO.Graphics.Gles
         private uint _glFrontFace, _glEquation, _glUnit, _glProgram, _glArrayBuffer, _glElementBuffer;
         private int _glBlend, _glStencil; // the blend whose factors are set; the depth and reference whose stencil function is set
         private int _glAlignment;
+        private Vector4 _glClearColour;
+        private float _glClearDepth;
+        private long _glClearStencil;
         private readonly uint[] _glTextures = new uint[Samplers + 1], _glSamplers = new uint[Samplers];
         private int _glLayout;           // whether the attributes are laid out for instances
         private GlesBuffer _glVertices;  // the buffer they point into (not its name, which a new one can get), from this instance on
@@ -235,7 +238,10 @@ namespace ClassicUO.Graphics.Gles
         {
             fixed (byte* p = name)
             {
-                return _gl.GetUniformLocation(program, p);
+                int location = _gl.GetUniformLocation(program, p);
+
+                // OpenGL ignores values for -1, so the picture would only be wrong
+                return location >= 0 ? location : throw new InvalidOperationException($"The OpenGL ES program has no uniform {Encoding.ASCII.GetString(name)}");
             }
         }
 
@@ -532,21 +538,36 @@ namespace ClassicUO.Graphics.Gles
             {
                 bits |= Gl.COLOR_BUFFER_BIT;
                 SetColourMask(true);
-                _gl.ClearColor(clear.Colour.X, clear.Colour.Y, clear.Colour.Z, clear.Colour.W);
+
+                if (_glClearColour != clear.Colour)
+                {
+                    _gl.ClearColor(clear.Colour.X, clear.Colour.Y, clear.Colour.Z, clear.Colour.W);
+                    _glClearColour = clear.Colour;
+                }
             }
 
             if ((parts & GfxClearParts.Depth) != 0 && has != GfxDepthBuffer.None)
             {
                 bits |= Gl.DEPTH_BUFFER_BIT;
                 SetDepthMask(true);
-                _gl.ClearDepthf(clear.Depth);
+
+                if (_glClearDepth != clear.Depth)
+                {
+                    _gl.ClearDepthf(clear.Depth);
+                    _glClearDepth = clear.Depth;
+                }
             }
 
             if ((parts & GfxClearParts.Stencil) != 0 && has == GfxDepthBuffer.DepthStencil)
             {
                 bits |= Gl.STENCIL_BUFFER_BIT;
                 SetStencilMask(uint.MaxValue);
-                _gl.ClearStencil(clear.Stencil);
+
+                if (_glClearStencil != clear.Stencil)
+                {
+                    _gl.ClearStencil(clear.Stencil);
+                    _glClearStencil = clear.Stencil;
+                }
             }
 
             if (bits != 0)
@@ -946,6 +967,9 @@ namespace ClassicUO.Graphics.Gles
             _glViewport = _glScissor = new Rectangle(0, 0, -1, -1);
             _glClip = _glBlending = _glColourMask = _glDepthTest = _glDepthMask = _glStencilTest = _glBlend = _glStencil = _glAlignment = _glLayout = -1;
             _glStencilMask = -1;
+            _glClearColour = new Vector4(float.NaN); // equals nothing
+            _glClearDepth = float.NaN;
+            _glClearStencil = long.MinValue;
             _glVertices = null;
             Array.Fill(_glTextures, Unknown);
             Array.Fill(_glSamplers, Unknown);
