@@ -104,7 +104,7 @@ PS_INPUT Transform(VS_INPUT IN)
 	OUT.TexCoord = IN.TexCoord;
 	OUT.Normal = IN.Normal;
 	OUT.Hue = IN.Hue;
-	// not turned over: the circle of transparency and the dither count from the top
+	// not turned over, y up as FNA's: the dither counts its rows from the bottom of the viewport, on every target
 	OUT.PixelPos = p.xyz;
 	// GL's depth is -1..1
 	OUT.Position = float4(p.x, p.y * Target.x, p.z * 2.0 - p.w, p.w);
@@ -314,7 +314,13 @@ float4 HuePixel(PS_INPUT IN) : SV_Target0
 	if (useTrans && CircleOfTransparencyRadius > 0)
 	{
 		precise float2 pixelDist = IN.PixelPos.xy * ViewportSize * 0.5;
-		precise float ratio = (1.0f / rsqrt(dot(pixelDist, pixelDist))) * (1.0f / CircleOfTransparencyRadius);
+		precise float square = dot(pixelDist, pixelDist);
+
+		// the exact centre: GLSL leaves inversesqrt(0) undefined, and FNA's shader gets a ratio of 0 and drops the pixel
+		if (square == 0.0f)
+			discard;
+
+		precise float ratio = (1.0f / rsqrt(square)) * (1.0f / CircleOfTransparencyRadius);
 
 		if (ratio < 0.85f)
 			discard;

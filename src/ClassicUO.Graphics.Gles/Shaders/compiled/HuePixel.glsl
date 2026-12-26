@@ -238,16 +238,21 @@ void main()
     {
         _335 = false;
     }
-    highp float _354;
+    highp float _357;
     if (_335)
     {
         highp vec2 _19 = (v3.xy * type_Uniforms[8].xy) * 0.5;
-        highp float _23 = (1.0 / inversesqrt(dot(_19, _19))) * (1.0 / type_Uniforms[8].w);
+        highp float _20 = dot(_19, _19);
+        if (_20 == 0.0)
+        {
+            discard;
+        }
+        highp float _23 = (1.0 / inversesqrt(_20)) * (1.0 / type_Uniforms[8].w);
         if (_23 < 0.85000002384185791015625)
         {
             discard;
         }
-        highp float _353;
+        highp float _356;
         if (_23 < 1.0)
         {
             highp float _25 = 1.0 / 0.1500000059604644775390625;
@@ -257,29 +262,29 @@ void main()
             {
                 discard;
             }
-            _353 = _29;
+            _356 = _29;
         }
         else
         {
-            _353 = _329;
+            _356 = _329;
         }
-        _354 = _353;
+        _357 = _356;
     }
     else
     {
-        _354 = _329;
+        _357 = _329;
     }
     if (_146 == 11)
     {
-        highp vec2 _368 = (fract(floor(((v3.xy * 0.5) + vec2(0.5)) * type_Uniforms[8].xy) * 0.25) * 4.0) * 0.5;
-        highp vec2 _370 = fract(_368) * 2.0;
-        highp vec2 _371 = floor(_368);
-        highp float _373 = _370.y;
-        highp float _380 = _371.y;
-        if ((_354 * 16.0) <= ((((4.0 * ((2.0 * abs(_370.x - _373)) + _373)) + (2.0 * abs(_371.x - _380))) + _380) + 0.5))
+        highp vec2 _371 = (fract(floor(((v3.xy * 0.5) + vec2(0.5)) * type_Uniforms[8].xy) * 0.25) * 4.0) * 0.5;
+        highp vec2 _373 = fract(_371) * 2.0;
+        highp vec2 _374 = floor(_371);
+        highp float _376 = _373.y;
+        highp float _383 = _374.y;
+        if ((_357 * 16.0) <= ((((4.0 * ((2.0 * abs(_373.x - _376)) + _376)) + (2.0 * abs(_374.x - _383))) + _383) + 0.5))
         {
             discard;
         }
     }
-    out_var_SV_Target0 = _328 * _354;
+    out_var_SV_Target0 = _328 * _357;
 }

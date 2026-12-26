@@ -179,6 +179,26 @@ namespace ClassicUO.UnitTests.Graphics
             Assert.DoesNotContain("invariant", _shaders.HuePixel);
         }
 
+        // FNA draws with IsometricWorld.fx and HueSprite.hlsl is its port: nothing else shows that only one of them changed
+        [Fact]
+        public void ThePort_WasCheckedAgainstTheShaderOfFna()
+        {
+            string fx = Hash(Path.Combine(WriteSiteScanner.FindRepoRoot(), "src", "ClassicUO.Renderer", "shaders", "IsometricWorld.fx"));
+            string file = Path.Combine(Folder, "IsometricWorld.fx.sha256");
+
+            Assert.True(File.ReadAllText(file).Split(' ')[0] == fx,
+                "IsometricWorld.fx changed. If HueTechnique, HueInstancedTechnique or PixelShader_Hue did, change HueSprite.hlsl too and " +
+                $"regenerate with {Regenerate}. Then write this hash to {file}: {fx}");
+        }
+
+        [Fact]
+        public void TheCentreOfTheCircle_IsDroppedBeforeTheRoot()
+        {
+            string beforeRoot = _shaders.HuePixel.Substring(0, _shaders.HuePixel.IndexOf("inversesqrt(", StringComparison.Ordinal));
+
+            Assert.Matches(new Regex(@"if \(_\d+ == 0\.0\)\s*\{\s*discard;\s*\}[^;]*$"), beforeRoot);
+        }
+
         private static string[] Varyings(string text, string direction) =>
             Regex.Matches(text, $@"^{direction} (?:highp )?(\w+) (v\d);$", RegexOptions.Multiline)
                 .Select(m => m.Groups[2].Value + " " + m.Groups[1].Value)
