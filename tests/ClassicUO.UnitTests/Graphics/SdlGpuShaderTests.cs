@@ -112,6 +112,9 @@ namespace ClassicUO.UnitTests.Graphics
                 Assert.Equal(expected, SpirvMembers(SdlGpuShaders.Get(program, stage, Spirv).Code));
                 Assert.Equal(expected, DxbcMembers(SdlGpuShaders.Get(program, stage, Dxbc).Code));
 
+                // DXIL names no members in what the compiler leaves of it, only the size
+                Assert.Equal(Marshal.SizeOf<GfxUniforms>(), Assert.Single(DxilUniformSizes(SdlGpuShaders.Get(program, stage, Dxil).Code)));
+
                 // in Metal the struct's layout follows from its members: the same types as GfxUniforms has
                 Assert.Contains
                 (
@@ -271,6 +274,207 @@ namespace ClassicUO.UnitTests.Graphics
                 .Select(b => (Type: U32(part, b), Space: U32(part, b + 4), Lower: U32(part, b + 8), Upper: U32(part, b + 12)))
                 .Select(b => $"{b.Type switch { 1 => "s", 2 => "b", 3 => "t", _ => "?" }}{(b.Lower == b.Upper ? b.Lower : "?")} space{b.Space}")
                 .ToArray();
+        }
+
+        // The part DXIL is LLVM bitcode. Its metadata lists the resources; a constant buffer is a node of eight: number, variable,
+        // name, space, first register, registers, size, extra.
+        private static int[] DxilUniformSizes(byte[] code)
+        {
+            byte[] part = Part(code, "DXIL");
+            var constants = new List<int>(); // by value number: the globals come first, without a number here
+            var metadata = new List<(ulong Code, ulong[] Operands)>();
+
+            foreach ((int block, ulong kind, ulong[] operands) in new LlvmBitcode(part, 8 + (int)U32(part, 16)).Records())
+            {
+                if (block == 12 /* a function: its constants and metadata are its own */)
+                {
+                    break;
+                }
+
+                switch (block, kind)
+                {
+                    case (8, 7 or 8 or 9): // global variable, function, alias
+                    case (11, not (1 or 4)): // another constant than an integer
+                        constants.Add(0);
+
+                        break;
+
+                    case (11, 4):
+                        constants.Add((int)(operands[0] >> 1));
+
+                        break;
+
+                    case (15, 1 or 2 or 3 or 5): // string, value, node, distinct node
+                        metadata.Add((kind, operands));
+
+                        break;
+                }
+            }
+
+            return metadata.Where(m => m.Code == 3 && m.Operands.Length == 8).Select(m => metadata[(int)m.Operands[6] - 1])
+                .Select(size => constants[(int)size.Operands[1]]).Where(size => size != 0 /* a texture has another value there */).ToArray();
+        }
+
+        /// <summary>As much of LLVM's bitstream container as the metadata of a module needs.</summary>
+        private sealed class LlvmBitcode(byte[] data, int start)
+        {
+            private readonly record struct Operand(int Encoding, ulong Value); // 0: a literal
+
+            private readonly Dictionary<int, List<Operand[]>> _shared = new();
+            private readonly List<(int, ulong, ulong[])> _records = new();
+            private long _bit;
+
+            public List<(int Block, ulong Code, ulong[] Operands)> Records()
+            {
+                Assert.Equal(0xDEC04342u, U32(data, (uint)start));
+                _bit = 32;
+                Block(-1, 2);
+
+                return _records;
+            }
+
+            private ulong Fixed(int bits)
+            {
+                ulong value = 0;
+
+                for (int i = 0; i < bits; i++, _bit++)
+                {
+                    value |= (ulong)(data[start + (int)(_bit >> 3)] >> (int)(_bit & 7) & 1) << i;
+                }
+
+                return value;
+            }
+
+            private ulong Variable(int bits)
+            {
+                ulong value = 0, more = 1ul << (bits - 1);
+
+                for (int shift = 0;; shift += bits - 1)
+                {
+                    ulong part = Fixed(bits);
+                    value |= (part & (more - 1)) << shift;
+
+                    if ((part & more) == 0)
+                    {
+                        return value;
+                    }
+                }
+            }
+
+            private void Align() => _bit = (_bit + 31) & ~31L;
+
+            private ulong Scalar(Operand operand) => operand.Encoding switch
+            {
+                0 => operand.Value,
+                1 => Fixed((int)operand.Value),
+                2 => Variable((int)operand.Value),
+                4 => Fixed(6),
+                _ => throw new InvalidDataException("bitcode")
+            };
+
+            private void Block(int id, int width)
+            {
+                List<Operand[]> abbreviations = [.. _shared.GetValueOrDefault(id, [])];
+                int described = 0;
+
+                // the outermost one is the module and ends with it
+                while (id != -1 || _records.Count == 0)
+                {
+                    int code = (int)Fixed(width);
+
+                    if (code == 0) // end
+                    {
+                        Align();
+
+                        return;
+                    }
+
+                    if (code == 1) // a block in this one
+                    {
+                        int inner = (int)Variable(8), innerWidth = (int)Variable(4);
+                        Align();
+                        Fixed(32);
+                        Block(inner, innerWidth);
+                    }
+                    else if (code == 2) // a new abbreviation
+                    {
+                        var operands = new Operand[(int)Variable(5)];
+
+                        for (int i = 0; i < operands.Length; i++)
+                        {
+                            bool literal = Fixed(1) != 0;
+                            int encoding = literal ? 0 : (int)Fixed(3);
+                            operands[i] = new Operand(encoding, literal ? Variable(8) : encoding is 1 or 2 ? Variable(5) : 0);
+                        }
+
+                        if (id == 0 /* it describes other blocks */)
+                        {
+                            if (!_shared.TryGetValue(described, out List<Operand[]> list))
+                            {
+                                _shared.Add(described, list = []);
+                            }
+
+                            list.Add(operands);
+                        }
+                        else
+                        {
+                            abbreviations.Add(operands);
+                        }
+                    }
+                    else if (code == 3) // a record without one
+                    {
+                        ulong kind = Variable(6);
+                        var operands = new ulong[(int)Variable(6)];
+
+                        for (int i = 0; i < operands.Length; i++)
+                        {
+                            operands[i] = Variable(6);
+                        }
+
+                        if (id == 0 && kind == 1)
+                        {
+                            described = (int)operands[0];
+                        }
+
+                        _records.Add((id, kind, operands));
+                    }
+                    else
+                    {
+                        Operand[] form = abbreviations[code - 4];
+                        var values = new List<ulong>();
+
+                        for (int i = 0; i < form.Length; i++)
+                        {
+                            if (form[i].Encoding is not (3 or 5))
+                            {
+                                values.Add(Scalar(form[i]));
+
+                                continue;
+                            }
+
+                            int count = (int)Variable(6);
+                            bool blob = form[i++].Encoding == 5;
+
+                            if (blob)
+                            {
+                                Align();
+                            }
+
+                            for (int n = 0; n < count; n++)
+                            {
+                                values.Add(blob ? Fixed(8) : Scalar(form[i]));
+                            }
+
+                            if (blob)
+                            {
+                                Align();
+                            }
+                        }
+
+                        _records.Add((id, values[0], values.Skip(1).ToArray()));
+                    }
+                }
+            }
         }
 
         // RDEF of shader model 5.1: 40 bytes a binding
