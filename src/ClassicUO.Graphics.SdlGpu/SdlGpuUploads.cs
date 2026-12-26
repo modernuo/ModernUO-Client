@@ -79,6 +79,12 @@ namespace ClassicUO.Graphics.SdlGpu
         /// <summary>SDL's reason for the last failure.</summary>
         public string FailureReason { get; private set; }
 
+        /// <summary>Times that the CPU had to wait for the GPU to get room, since the start.</summary>
+        public int Waits { get; private set; }
+
+        /// <summary>Bytes of pixels and buffer data taken for upload, since the start.</summary>
+        public long Bytes { get; private set; }
+
         /// <param name="data">The rows of the rectangle without gaps.</param>
         public void Update(IntPtr texture, int pixelSize, in Rectangle rect, ReadOnlySpan<byte> data)
         {
@@ -117,6 +123,7 @@ namespace ClassicUO.Graphics.SdlGpu
                 {
                     texture = texture, x = (uint)rect.X, y = (uint)(rect.Y + y), w = (uint)rect.Width, h = (uint)rows, d = 1
                 };
+                Bytes += piece.Length;
 
                 // never cycled: that would lose the rest of an atlas, and keep a second texture for the rest of its life
                 _api.UploadToTexture(_pass, source, destination, false);
@@ -138,6 +145,7 @@ namespace ClassicUO.Graphics.SdlGpu
                 }
 
                 piece.CopyTo(new Span<byte>(to, piece.Length));
+                Bytes += piece.Length;
 
                 if (cycle)
                 {
@@ -186,7 +194,7 @@ namespace ClassicUO.Graphics.SdlGpu
             _api.UploadToBuffer(_pass, from, to, cycle);
         }
 
-        /// <summary>Submits what was recorded, if anything.</summary>
+        /// <summary>Submits what was recorded, if anything. It frees no part of the ring: see <see cref="Done"/>.</summary>
         /// <returns>False: it is lost.</returns>
         public bool Submit()
         {
@@ -217,36 +225,70 @@ namespace ClassicUO.Graphics.SdlGpu
                 {
                     if (_markCount == MaxMarks)
                     {
-                        FreeOldest(true);
+                        WaitForOldest();
                     }
 
                     _marks[(_firstMark + _markCount++) % MaxMarks] = new Mark { Fence = fence, End = _head };
                 }
             }
 
-            while (_markCount != 0 && _api.IsDone(_device, _marks[_firstMark].Fence))
-            {
-                FreeOldest(false);
-            }
-
             return good;
         }
 
-        private void Failed()
+        // A released fence goes straight back into SDL's pool, and the next submit may take and reset it before it looks which
+        // command buffers are done. So the fences that are done are counted before a submit and released after it: inside it
+        // SDL sees them done and lets go of what their command buffers used.
+
+        /// <summary>How many of the oldest submits are done.</summary>
+        public int Done()
+        {
+            int count = 0;
+
+            while (count < _markCount && _api.IsDone(_device, _marks[(_firstMark + count) % MaxMarks].Fence))
+            {
+                count++;
+            }
+
+            return count;
+        }
+
+        /// <param name="count">What <see cref="Done"/> gave before the last submit; some may have been freed since.</param>
+        public void Free(int count)
+        {
+            while (count-- > 0 && _markCount != 0)
+            {
+                FreeOldest();
+            }
+        }
+
+        /// <summary>Counts a failure, of the uploads or of the drawing: there is one reason for both, the last.</summary>
+        public void Failed()
         {
             Failures++;
             FailureReason = _api.Error;
         }
 
-        private void FreeOldest(bool wait)
+        private void WaitForOldest()
         {
-            Mark oldest = _marks[_firstMark];
-
-            if (wait)
+            if (!_api.IsDone(_device, _marks[_firstMark].Fence))
             {
-                _api.Wait(_device, oldest.Fence); // it fails only when the device is lost, and then nothing is copied any more
+                Waits++;
             }
 
+            Release();
+        }
+
+        // Also when it is done: only in a wait or a submit does SDL let go of what the command buffer used.
+        private void Release()
+        {
+            // it fails only when the device is lost, and then nothing is copied any more
+            _api.Wait(_device, _marks[_firstMark].Fence);
+            FreeOldest();
+        }
+
+        private void FreeOldest()
+        {
+            Mark oldest = _marks[_firstMark];
             _api.ReleaseFence(_device, oldest.Fence);
             _tail = oldest.End;
             _firstMark = (_firstMark + 1) % MaxMarks;
@@ -282,7 +324,7 @@ namespace ClassicUO.Graphics.SdlGpu
 
                 if (_markCount != 0)
                 {
-                    FreeOldest(true);
+                    WaitForOldest();
                 }
                 else if (start + bytes - _tail > RingSize)
                 {
@@ -338,9 +380,11 @@ namespace ClassicUO.Graphics.SdlGpu
 
             _appendSize = 0;
 
+            // A fence that is not done must not go back into SDL's pool: on Direct3D 12 SDL_DestroyGPUDevice would take it for
+            // its own wait, the old signal would end that early, and the device would go while the GPU draws.
             while (_markCount != 0)
             {
-                FreeOldest(false);
+                Release();
             }
 
             _api.ReleaseTransferBuffer(_device, _ring);

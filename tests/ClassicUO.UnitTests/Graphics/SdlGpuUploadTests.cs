@@ -572,6 +572,86 @@ namespace ClassicUO.UnitTests.Graphics
             Assert.True(Bytes(3 * MiB, 19).AsSpan().SequenceEqual(_gpu.Draws[^1].Indices));
         }
 
+        // SDL takes a released fence for its next submit and resets it, before it looks which command buffers are done
+        [Fact]
+        public void AnUploadFence_IsReleased_AfterTheDrawingSubmit()
+        {
+            _device.Write(_vertices, 0, new byte[48], GfxWrite.Discard);
+            Pass(Target());
+            Draw(_vertices);
+            _device.Submit();
+            Assert.Empty(_gpu.Errors);
+        }
+
+        [Fact]
+        public void SubmitError_IsTheLastReason_OfEitherCommandBuffer()
+        {
+            _gpu.FailSubmits = true;
+            _gpu.Reason = "drawing";
+            Pass(Target());
+            Draw(_vertices);
+            _device.Submit();
+            Assert.Equal("drawing", _device.SubmitError);
+
+            _gpu.Reason = "uploads";
+            _device.Write(_vertices, 0, new byte[48], GfxWrite.Discard);
+            _device.Submit();
+            Assert.Equal("uploads", _device.SubmitError);
+            Assert.Equal(2, _device.FailedSubmits);
+        }
+
+        [Fact]
+        public void BindingWithoutAPass_IsNotRemembered()
+        {
+            _gpu.FailAcquire = true;
+            Pass(Target());
+            Assert.Equal(IntPtr.Zero, _device.Pass());
+            _device.BindVertices(0, _vertices);
+            _device.BindIndices(_indices);
+            _device.Submit();
+
+            _gpu.FailAcquire = false;
+            _gpu.Take();
+            Draw(_vertices, _indices);
+            Assert.Equal(["bind vertices0:buffer1", "bind indices:buffer2", "draw"], _gpu.Take().Where(c => c.StartsWith("bind") || c == "draw"));
+            _device.Submit();
+        }
+
+        [Fact]
+        public void TheCounters_GiveRingWaits_AndTheBytesOfTheLastFrame()
+        {
+            SdlGpuBuffer big = Buffer(GfxBufferKind.Indices16, 3 * MiB);
+            GfxTexture texture = _device.CreateTexture(8, 8, GfxFormat.Rgba8);
+            _gpu.InFlight = 100;
+
+            for (int frame = 0; frame < 4; frame++)
+            {
+                _device.Write(big, 0, new byte[3 * MiB], GfxWrite.Discard);
+                _device.Update(texture, texture.Bounds, new byte[256]);
+                _device.ReadPixels(null, new Rectangle(0, 0, 1, 1), new byte[4]); // a submit within the frame
+                _device.Write(_vertices, 0, new byte[48], GfxWrite.Discard);
+                Pass(Target());
+                Draw(_vertices, big);
+                _device.Submit();
+                Assert.Equal(3 * MiB + 256 + 48, _device.LastFrameUploadBytes);
+            }
+
+            Assert.Equal(0, _device.RingWaits); // what was done is waited for too, and that is not counted
+            _gpu.Finish();
+
+            for (int frame = 0; frame < 4; frame++)
+            {
+                _device.Write(big, 0, new byte[3 * MiB], GfxWrite.Discard);
+                Pass(Target());
+                Draw(_vertices, big);
+                _device.Submit();
+            }
+
+            Assert.Equal(2, _device.RingWaits);
+            _device.Submit();
+            Assert.Equal(0, _device.LastFrameUploadBytes);
+        }
+
         [Fact]
         public void WithoutACommandBuffer_TheCallsDoNothing()
         {

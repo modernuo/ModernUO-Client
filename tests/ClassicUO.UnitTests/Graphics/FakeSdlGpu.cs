@@ -41,13 +41,14 @@ namespace ClassicUO.UnitTests.Graphics
             public IntPtr Copy, Render;
             public readonly Store[] Vertices = new Store[2];
             public Store Indices;
-            public bool Done;
+            public bool Done, Cleaned;
         }
 
         internal sealed record Drawn(byte[] Vertices, byte[] Indices, byte[] Texture);
 
         private readonly Dictionary<IntPtr, object> _objects = new();
         private readonly Queue<CommandBuffer> _running = new();
+        private readonly List<CommandBuffer> _uncleaned = new(); // submitted, and SDL has not cleaned them yet
         private readonly string _driver;
         private int _handles = 100, _textures, _buffers, _commandBuffers;
 
@@ -66,7 +67,9 @@ namespace ClassicUO.UnitTests.Graphics
         public Func<SDL_GPUTextureCreateInfo, bool> NoMemoryFor = _ => false;
         public bool FailSubmits, FailAcquire, FailTransferBuffers;
 
-        public string Error => "fake reason";
+        public string Reason = "fake reason";
+
+        public string Error => Reason;
 
         /// <summary>Textures, buffers, transfer buffers, fences and command buffers that nobody gave back.</summary>
         public int Alive => _objects.Count;
@@ -92,6 +95,13 @@ namespace ClassicUO.UnitTests.Graphics
                 commands.Work.ForEach(work => work());
                 Free(commands);
             }
+        }
+
+        // SDL does this inside a submit and a wait, for those that the GPU is done with
+        private void Clean()
+        {
+            _uncleaned.ForEach(commands => commands.Cleaned = commands.Done);
+            _uncleaned.RemoveAll(commands => commands.Cleaned);
         }
 
         private static void Free(CommandBuffer commands)
@@ -263,6 +273,8 @@ namespace ClassicUO.UnitTests.Graphics
 
             _running.Enqueue(commands);
             Finish(InFlight);
+            Clean(); // the new one is not among them yet, as in the Vulkan driver
+            _uncleaned.Add(commands);
 
             return true;
         }
@@ -292,10 +304,20 @@ namespace ClassicUO.UnitTests.Graphics
 
             while (!wanted.Done) Finish(_running.Count - 1);
 
+            Clean();
+
             return true;
         }
 
-        public void ReleaseFence(IntPtr device, IntPtr fence) => Remove<Fence>(fence);
+        public void ReleaseFence(IntPtr device, IntPtr fence)
+        {
+            var commands = (CommandBuffer)Get<Fence>(fence).Commands;
+
+            // SDL puts it straight back into its pool: whoever takes it next resets it
+            Check(commands.Done, "a fence released before it was done");
+            Check(!commands.Done || commands.Cleaned, "a fence released before SDL cleaned its command buffer");
+            Remove<Fence>(fence);
+        }
 
         // ---- passes ----
 

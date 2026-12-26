@@ -113,7 +113,7 @@ namespace ClassicUO.Graphics
         /// <remarks>
         /// The upload has no order to the draws of the same frame: some APIs do it before all of them. Do not change pixels that
         /// a draw of this frame has sampled; pixels that no draw of the frame used may be written at any time before the first
-        /// draw that needs them.
+        /// draw that needs them. An update of a target that this frame also draws to may run before those draws.
         /// </remarks>
         public void Update(GfxTexture texture, in Rectangle rect, ReadOnlySpan<byte> data)
         {

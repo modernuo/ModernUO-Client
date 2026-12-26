@@ -36,8 +36,7 @@ namespace ClassicUO.Graphics.SdlGpu
         // ---- the frame ----
         private IntPtr _commands;
         private bool _refused; // SDL gave no command buffer for this frame
-        private int _failures;
-        private string _failureReason;
+        private long _uploadedBefore; // by the frames before this one
 
         // ---- the pass ----
         private SdlGpuTarget _target;                  // null: the back buffer
@@ -240,13 +239,20 @@ namespace ClassicUO.Graphics.SdlGpu
         // ---- the frame ----
 
         /// <summary>Of uploads and drawing, since the start: submits that failed, and frames without a command buffer.</summary>
-        internal int FailedSubmits => _failures + _uploads.Failures;
+        internal int FailedSubmits => _uploads.Failures;
 
         /// <summary>SDL's reason for the last of them.</summary>
-        internal string SubmitError => _failureReason ?? _uploads.FailureReason;
+        internal string SubmitError => _uploads.FailureReason;
+
+        /// <summary>Times that an upload had to wait for the GPU because the ring was full, since the start.</summary>
+        public int RingWaits => _uploads.Waits;
+
+        /// <summary>Bytes of pixels and buffer data that the last frame uploaded: from one <see cref="Submit()"/> to the next.
+        /// </summary>
+        public long LastFrameUploadBytes { get; private set; }
 
         /// <summary>After each submit of drawing, also one that <see cref="GfxDevice.ReadPixels"/> makes: its fence, or zero when
-        /// it failed. For one receiver, which releases the fence.</summary>
+        /// it failed. For one receiver, which releases the fence, and not before it is done.</summary>
         public event Action<IntPtr> Submitted;
 
         /// <summary>The command buffer that draws, for whoever records something besides passes, with <see cref="EndPass"/>
@@ -260,17 +266,11 @@ namespace ClassicUO.Graphics.SdlGpu
                 if (_commands == IntPtr.Zero)
                 {
                     _refused = true;
-                    Failed();
+                    _uploads.Failed();
                 }
             }
 
             return _commands;
-        }
-
-        private void Failed()
-        {
-            _failures++;
-            _failureReason = _api.Error;
         }
 
         /// <summary>Sends what was recorded to the GPU: the uploads, then the drawing. What is empty is left out.</summary>
@@ -281,6 +281,13 @@ namespace ClassicUO.Graphics.SdlGpu
         {
             EndPass();
             _uploads.Submit(); // a failure costs contents, but the drawing must go: it may present
+
+            if (!wait)
+            {
+                LastFrameUploadBytes = _uploads.Bytes - _uploadedBefore;
+                _uploadedBefore = _uploads.Bytes;
+            }
+
             bool good = !_refused;
             _refused = false;
             IntPtr commands = _commands, fence = IntPtr.Zero;
@@ -296,6 +303,8 @@ namespace ClassicUO.Graphics.SdlGpu
                 return good;
             }
 
+            int uploaded = _uploads.Done(); // their fences are released after the submit
+
             if (wait || Submitted != null)
             {
                 fence = _api.SubmitWithFence(commands);
@@ -308,11 +317,16 @@ namespace ClassicUO.Graphics.SdlGpu
 
             if (!good)
             {
-                Failed();
+                _uploads.Failed();
             }
-            else if (wait)
+            else
             {
-                good = _api.Wait(_device, fence);
+                _uploads.Free(uploaded);
+
+                if (wait)
+                {
+                    good = _api.Wait(_device, fence);
+                }
             }
 
             if (Submitted != null)
@@ -366,6 +380,10 @@ namespace ClassicUO.Graphics.SdlGpu
                 _pass = _api.BeginRender(commands, colour, depth->texture == IntPtr.Zero ? null : depth);
             }
 
+            // a new pass has nothing bound
+            Array.Clear(_vertices);
+            _indices = default;
+
             _colour.load_op = _depth.load_op = _depth.stencil_load_op = SDL_GPULoadOp.SDL_GPU_LOADOP_LOAD;
             _colour.cycle = _depth.cycle = false;
         }
@@ -377,8 +395,6 @@ namespace ClassicUO.Graphics.SdlGpu
             {
                 _api.EndRender(_pass);
                 _pass = IntPtr.Zero;
-                Array.Clear(_vertices);
-                _indices = default;
             }
         }
 
@@ -388,7 +404,7 @@ namespace ClassicUO.Graphics.SdlGpu
         {
             ref Bound bound = ref _vertices[slot];
 
-            if (bound.Buffer != buffer || bound.Cycles != buffer.Cycles)
+            if (_pass != IntPtr.Zero && (bound.Buffer != buffer || bound.Cycles != buffer.Cycles))
             {
                 (bound.Buffer, bound.Cycles) = (buffer, buffer.Cycles);
                 _api.BindVertexBuffer(_pass, (uint)slot, new SDL_GPUBufferBinding { buffer = buffer.Handle });
@@ -398,7 +414,7 @@ namespace ClassicUO.Graphics.SdlGpu
 
         internal void BindIndices(SdlGpuBuffer buffer)
         {
-            if (_indices.Buffer != buffer || _indices.Cycles != buffer.Cycles)
+            if (_pass != IntPtr.Zero && (_indices.Buffer != buffer || _indices.Cycles != buffer.Cycles))
             {
                 (_indices.Buffer, _indices.Cycles) = (buffer, buffer.Cycles);
                 _api.BindIndexBuffer(_pass, new SDL_GPUBufferBinding { buffer = buffer.Handle });
