@@ -105,7 +105,7 @@ The Legacy renderer's `src/ClassicUO.Renderer/shaders/IsometricWorld.fxc` is a s
 
 #### OpenGL ES shaders
 
-`ClassicUO.Graphics.Gles` embeds GLSL ES 3.00 text, committed in `src/ClassicUO.Graphics.Gles/Shaders/compiled/`: two vertex shaders and one pixel shader, made from `Shaders/HueSprite.hlsl`. That source is a port of `HueTechnique` and `HueInstancedTechnique` of `IsometricWorld.fx`, which FNA keeps drawing with, so a change to those is made in both. A normal build or NativeAOT publish needs neither compiler. Nothing in the client uses the project yet.
+`ClassicUO.Graphics.Gles` embeds GLSL ES 3.00 text, committed in `src/ClassicUO.Graphics.Gles/Shaders/compiled/`: two vertex shaders and one pixel shader, made from `Shaders/HueSprite.hlsl`. That source is a port of `HueTechnique` and `HueInstancedTechnique` of `IsometricWorld.fx`, which FNA keeps drawing with, so a change to those is made in both. `Shaders/IsometricWorld.fx.sha256` holds the hash of the `.fx` file the port was last compared with; `GlesShaderTests` fails when that file changes, and its message says what to do. A normal build or NativeAOT publish needs neither compiler. Nothing in the client uses the project yet.
 
 You need the two tools only when you change `HueSprite.hlsl` or the generator in `ClassicUO.Graphics.Gles.csproj`:
 
