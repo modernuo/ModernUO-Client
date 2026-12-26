@@ -103,6 +103,23 @@ It rewrites the compiled files and `Shaders/compiled/<name>.hlsl.sha256`, the SH
 
 The Legacy renderer's `src/ClassicUO.Renderer/shaders/IsometricWorld.fxc` is a separate, FNA effect. Regenerate it only with the repo-local `src/ClassicUO.Renderer/shaders/fxc.exe` (9.29.952.3111), using `/T fx_2_0 /O3 /Fo` as in `compile_shaders.bat`; the Windows Kits `fxc` and the default optimization produce different bytes even for the unchanged shader.
 
+#### OpenGL ES shaders
+
+`ClassicUO.Graphics.Gles` embeds GLSL ES 3.00 text, committed in `src/ClassicUO.Graphics.Gles/Shaders/compiled/`: two vertex shaders and one pixel shader, made from `Shaders/HueSprite.hlsl`. That source is a port of `HueTechnique` and `HueInstancedTechnique` of `IsometricWorld.fx`, which FNA keeps drawing with, so a change to those is made in both. A normal build or NativeAOT publish needs neither compiler. Nothing in the client uses the project yet.
+
+You need the two tools only when you change `HueSprite.hlsl` or the generator in `ClassicUO.Graphics.Gles.csproj`:
+
+- DXC v1.9.2609, the same official release as for the Gpu shaders above.
+- SPIRV-Cross `vulkan-sdk-1.4.370.0` (commit `9386697ee`, https://github.com/KhronosGroup/SPIRV-Cross), built from source: `cmake -S <spirv-cross> -B <build>`, then `cmake --build <build> --config Release`.
+
+Both are taken from `PATH` (`dxc`, `spirv-cross`) unless given. The Windows SDK's `dxc` has no SPIR-V backend, so on Windows pass the path:
+
+```
+dotnet build <repo>/src/ClassicUO.Graphics.Gles -c Release -p:CompileGlesShaders=true -p:DxcSpirv=<dxc> -p:SpirvCross=<spirv-cross>
+```
+
+The one change made to SPIRV-Cross's text is the pixel shader's default float precision, `mediump` to `highp`; line ends are LF, which `.gitattributes` keeps. Each `<name>.glsl.sha256` holds the hash of the source and of the file, both without CR. Commit them with the source change. `GlesShaderTests` fails when either no longer matches, and when the text no longer fits `GfxUniforms` or the vertex layouts.
+
 ## Convert a UO install into a pack
 
 The converter is `tools/Uo.Converter`. Full conversion:
