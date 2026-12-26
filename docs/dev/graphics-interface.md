@@ -30,7 +30,7 @@ The GPU world renderer (`Uo.Render`) does not use the interface. It draws with S
 
 - FNA: `FnaDllMap.Init`, called in `Main`.
 - `ClassicUO.Graphics.Fna`: `FnaDllMap` sets it by itself. Load by name only through `FnaDllMap.LoadFna3d`.
-- `Uo.Render` and SDL3-CS (`SDL3.Core`): `SdlLibrary` sets both by itself. A second copy of `Uo.Render` in another load context, as some tests load, leaves SDL3-CS to the first.
+- `Uo.Sdl3` (the SDL3 bindings for FNA and for all our projects): `SdlLibrary` sets it by itself, in a module initializer. The runtime runs that before the first call into the assembly, and NativeAOT runs it before `Main`. `Uo.Render` has no imports of its own.
 - `ClassicUO.Client`: `Bootstrap.MapOwnImports` in `Main.cs`, for the `SDL3` import in `GpuDeviceLost`.
 
 The FNA3D binaries for Linux and macOS lack our patch: they do not hand out their SDL_GPU device and have no `FNA3D_SDLGPU_GetTextureEXT`. `FnaHost.SdlGpuTexture` therefore gives zero there.

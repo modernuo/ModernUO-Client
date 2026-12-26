@@ -6,7 +6,7 @@ Related docs: [pack-format.md](pack-format.md), [data-formats.md](data-formats.m
 
 ## Prerequisites
 
-- .NET 11 SDK (`global.json` pins 11.0.100, rolling forward to later feature bands). Every project targets `net11.0` and uses `LangVersion` preview; FNA, SDL3-CS and FileEmbed keep their own targets (net8.0, netstandard2.0), and `src/Uo.Xna` has the target and the C# version of FNA, which references it.
+- .NET 11 SDK (`global.json` pins 11.0.100, rolling forward to later feature bands). Every project targets `net11.0` and uses `LangVersion` preview; FNA and FileEmbed keep their own targets (net8.0, netstandard2.0). FNA references `src/Uo.Xna` and `src/Uo.Sdl3`, so both have its target; `Uo.Xna` also has its C# version.
 - Git submodules:
 
   ```
@@ -20,8 +20,10 @@ Related docs: [pack-format.md](pack-format.md), [data-formats.md](data-formats.m
   | `external/FileEmbed` | `SirCxyrtyx/FileEmbed` | no |
 
   FNA carries nested submodules (FNA3D among them; `tools/fna3d/build-fna3d.ps1` builds FNA3D from the `modernuo` fork), so the recursive flag is required. A fresh worktree has empty submodule folders until you run the command.
-- FNA's basic types (points, rectangles, colours, vectors, matrices) are compiled into `Uo.Xna.dll` from the copies in `src/Uo.Xna`. `external/Directory.Build.targets`, which MSBuild imports by itself, takes them out of `FNA.dll`; the fork is not changed for this. After moving the FNA submodule:
+- FNA's basic types (points, rectangles, colours, vectors, matrices) are compiled into `Uo.Xna.dll` from the copies in `src/Uo.Xna`. `external/Directory.Build.targets`, which MSBuild imports by itself, takes them out of `FNA.dll`; the fork is not changed for this. It does the same with SDL3's C# bindings, which `src/Uo.Sdl3` compiles from the submodule's own file (`SDL3.Legacy.cs`, the one that FNA's sources are written against). After moving the FNA submodule:
   - build error `UOXNA`: FNA renamed or dropped a file of the list. Correct the list and the copies;
+  - build error `UOSDL3`: FNA compiles the bindings from another file. Name that one in `Uo.Sdl3.csproj` and in the list;
+  - `FnaReferenceTests.OurExtraImports_AreThoseOfSdl3Cs` fails: SDL3-CS changed an import that `src/Uo.Sdl3/SdlNative.cs` copies from `SDL3.Core.cs`. Copy it again;
   - `FnaReferenceTests.OurCopies_AreFnasSources` fails: FNA changed a copied file. Read the change, then copy the file again;
   - `BasicTypesTests.Types_LiveInOurAssembly` fails: FNA defines one of the types in another file too.
 
@@ -31,7 +33,7 @@ Related docs: [pack-format.md](pack-format.md), [data-formats.md](data-formats.m
 
 ## Build the client
 
-The solution `ClassicUO.sln` holds every project: `src/`, `tests/`, the C# projects in `tools/`, and the FNA, SDL3-CS and FileEmbed projects from `external/`.
+The solution `ClassicUO.sln` holds every project: `src/`, `tests/`, the C# projects in `tools/`, and the FNA and FileEmbed projects from `external/`.
 
 ```
 dotnet build <repo>/src/ClassicUO.Client/ClassicUO.Client.csproj -c Release
