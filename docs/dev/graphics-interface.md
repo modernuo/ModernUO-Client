@@ -4,7 +4,7 @@ The client draws through `ClassicUO.Graphics`, a small interface of its own. FNA
 
 | Project | Holds |
 |---|---|
-| `ClassicUO.Graphics` | `GfxDevice`, `GfxTexture`, `GfxTarget`, `GfxBuffer`, the enums and value types. Of FNA it uses only the math types |
+| `ClassicUO.Graphics` | `GfxDevice`, `GfxTexture`, `GfxTarget`, `GfxBuffer`, the enums and value types. It does not reference FNA; the math types come from `Uo.Xna` |
 | `ClassicUO.Graphics.Fna` | `FnaGfxDevice` (the interface on FNA), `FnaHost` (device creation, size, vsync, displays, screenshot, sharing with the GPU renderer), `FnaImage` (PNG), `FnaLog`, `FnaErrorHook`, `FnaDllMap` (the native libraries' file names on Linux and macOS) |
 
 The GPU world renderer (`Uo.Render`) does not use the interface. It draws with SDL_GPU on the device that FNA3D made, which `FnaHost` hands out.
@@ -52,4 +52,4 @@ Outside `ClassicUO.Graphics.Fna` the client does not name `Microsoft.Xna.Framewo
 - The source of `src`, `tests`, `tools` and `build` is searched for the namespace, for an alias of one of its parents, and for the library's name as a whole string. Each search has a short list of files that may have it, with the reason. A name that is put together at run time is not found.
 - The compiled modules that the unit tests reference are searched for the types and for FNA3D imports. This sees only the variant that was built.
 
-FNA's math types, `Game` and `GraphicsDeviceManager` are still used; only the constructor of `GameController` names the manager.
+FNA's `Game` and `GraphicsDeviceManager` are still used; only the constructor of `GameController` names the manager.

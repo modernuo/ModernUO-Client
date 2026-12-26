@@ -6,7 +6,7 @@ Related docs: [pack-format.md](pack-format.md), [data-formats.md](data-formats.m
 
 ## Prerequisites
 
-- .NET 11 SDK (`global.json` pins 11.0.100, rolling forward to later feature bands). Every project targets `net11.0` and uses `LangVersion` preview; FNA, SDL3-CS and FileEmbed keep their own targets (net8.0, netstandard2.0).
+- .NET 11 SDK (`global.json` pins 11.0.100, rolling forward to later feature bands). Every project targets `net11.0` and uses `LangVersion` preview; FNA, SDL3-CS and FileEmbed keep their own targets (net8.0, netstandard2.0), and `src/Uo.Xna` has the target and the C# version of FNA, which references it.
 - Git submodules:
 
   ```
@@ -20,6 +20,12 @@ Related docs: [pack-format.md](pack-format.md), [data-formats.md](data-formats.m
   | `external/FileEmbed` | `SirCxyrtyx/FileEmbed` | no |
 
   FNA carries nested submodules (FNA3D among them; `tools/fna3d/build-fna3d.ps1` builds FNA3D from the `modernuo` fork), so the recursive flag is required. A fresh worktree has empty submodule folders until you run the command.
+- FNA's basic types (points, rectangles, colours, vectors, matrices) are compiled into `Uo.Xna.dll` from the copies in `src/Uo.Xna`. `external/Directory.Build.targets`, which MSBuild imports by itself, takes them out of `FNA.dll`; the fork is not changed for this. After moving the FNA submodule:
+  - build error `UOXNA`: FNA renamed or dropped a file of the list. Correct the list and the copies;
+  - `FnaReferenceTests.OurCopies_AreFnasSources` fails: FNA changed a copied file. Read the change, then copy the file again;
+  - `BasicTypesTests.Types_LiveInOurAssembly` fails: FNA defines one of the types in another file too.
+
+  Files that FNA adds are compiled into `FNA.dll` without a change here.
 - Prebuilt native libraries are committed under `external/x64`, `external/lib64` and `external/osx`. The client build copies the set for the host OS next to the executable.
 - A NativeAOT publish also needs a C++ toolchain (Visual Studio C++ tools on Windows) and the static `cuo_mp3` library (see below).
 

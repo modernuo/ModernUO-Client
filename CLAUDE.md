@@ -28,6 +28,7 @@ Target framework is `net11.0`; `global.json` pins the .NET 11 SDK. Submodules (`
 - `Uo.Buffers`: array pools (per-thread, shared and large) behind the `BufferPool` facade, and the pooled ref collections (`PooledRefList`, `PooledRefQueue`, `ValueStringBuilder`).
 - `Uo.Pack`: pack format structs, readers and writers, layer rules data.
 - `Uo.Render`: the GPU world renderer (SDL_GPU): page residency, chunk baking, shaders.
+- `Uo.Xna`: the basic types (`Point`, `Rectangle`, `Color`, the vectors, `Matrix`) in the namespace `Microsoft.Xna.Framework`: unchanged copies of FNA's sources, under FNA's licences. A project that needs only these references it instead of FNA; `FnaReferenceTests` lists the projects that may reference FNA.
 - `native/cuo_mp3`: C source of the static MP3 decoder.
 
 Other folders (every project is in `ClassicUO.sln`):
@@ -38,7 +39,7 @@ Other folders (every project is in `ClassicUO.sln`):
 - `build/`: `DevTools.props`, the one definition of `CuoDevTools`.
 - `docs/dev/`: developer docs.
 
-`external/` submodules: `FNA` (fork: `modernuo/FNA`), `SDL` (fork: `modernuo/SDL`), `FileEmbed` (upstream `SirCxyrtyx/FileEmbed`). FNA3D is a nested submodule of FNA, also a `modernuo` fork. Prebuilt natives are committed in `external/x64`, `lib64` and `osx`.
+`external/` submodules: `FNA` (fork: `modernuo/FNA`), `SDL` (fork: `modernuo/SDL`), `FileEmbed` (upstream `SirCxyrtyx/FileEmbed`). FNA3D is a nested submodule of FNA, also a `modernuo` fork. Prebuilt natives are committed in `external/x64`, `lib64` and `osx`. `external/Directory.Build.targets` is ours: it makes `FNA.Core.csproj` use `Uo.Xna` instead of compiling those types itself.
 
 ## Build and test
 
