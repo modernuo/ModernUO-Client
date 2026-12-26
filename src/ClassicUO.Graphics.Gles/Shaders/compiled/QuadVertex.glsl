@@ -1,0 +1,87 @@
+#version 300 es
+
+invariant gl_Position;
+
+uniform vec4 type_Uniforms[10];
+layout(location = 0) in vec3 in_var_POSITION0;
+layout(location = 1) in vec3 in_var_NORMAL0;
+layout(location = 2) in vec3 in_var_TEXCOORD0;
+layout(location = 3) in vec3 in_var_TEXCOORD1;
+out vec3 v0;
+out vec3 v1;
+out vec3 v2;
+out vec3 v3;
+
+void main()
+{
+    vec4 _56 = vec4(in_var_POSITION0, 1.0);
+    mat4 _58 = mat4(type_Uniforms[4], type_Uniforms[5], type_Uniforms[6], type_Uniforms[7]);
+    float _59 = _58[0].x;
+    float _60 = _58[1].x;
+    float _61 = _58[2].x;
+    float _62 = _58[3].x;
+    vec4 _63 = vec4(_59, _60, _61, _62);
+    float _19 = dot(_56, _63);
+    float _64 = _58[0].y;
+    float _65 = _58[1].y;
+    float _66 = _58[2].y;
+    float _67 = _58[3].y;
+    vec4 _68 = vec4(_64, _65, _66, _67);
+    float _20 = dot(_56, _68);
+    float _69 = _58[0].z;
+    float _70 = _58[1].z;
+    float _71 = _58[2].z;
+    float _72 = _58[3].z;
+    vec4 _73 = vec4(_69, _70, _71, _72);
+    float _21 = dot(_56, _73);
+    float _74 = _58[0].w;
+    float _75 = _58[1].w;
+    float _76 = _58[2].w;
+    float _77 = _58[3].w;
+    vec4 _78 = vec4(_74, _75, _76, _77);
+    float _22 = dot(_56, _78);
+    vec4 _79 = vec4(_19, _20, _21, _22);
+    mat4 _81 = mat4(type_Uniforms[0], type_Uniforms[1], type_Uniforms[2], type_Uniforms[3]);
+    float _82 = _81[0].x;
+    float _83 = _81[1].x;
+    float _84 = _81[2].x;
+    float _85 = _81[3].x;
+    vec4 _86 = vec4(_82, _83, _84, _85);
+    float _23 = dot(_79, _86);
+    float _87 = _81[0].y;
+    float _88 = _81[1].y;
+    float _89 = _81[2].y;
+    float _90 = _81[3].y;
+    vec4 _91 = vec4(_87, _88, _89, _90);
+    float _24 = dot(_79, _91);
+    float _92 = _81[0].z;
+    float _93 = _81[1].z;
+    float _94 = _81[2].z;
+    float _95 = _81[3].z;
+    vec4 _96 = vec4(_92, _93, _94, _95);
+    float _25 = dot(_79, _96);
+    float _97 = _81[0].w;
+    float _98 = _81[1].w;
+    float _99 = _81[2].w;
+    float _100 = _81[3].w;
+    vec4 _101 = vec4(_97, _98, _99, _100);
+    float _26 = dot(_79, _101);
+    vec4 _102 = vec4(_23, _24, _25, _26);
+    float _13 = 1.0 / type_Uniforms[8].x;
+    float _14 = 0.5 * _13;
+    float _15 = _23 - _14;
+    _102.x = _15;
+    float _16 = 1.0 / type_Uniforms[8].y;
+    float _17 = 0.5 * _16;
+    float _18 = _24 + _17;
+    _102.y = _18;
+    float _112 = _18 * type_Uniforms[9].x;
+    float _113 = _25 * 2.0;
+    float _114 = _113 - _26;
+    vec4 _115 = vec4(_15, _112, _114, _26);
+    gl_Position = _115;
+    v0 = in_var_TEXCOORD0;
+    v1 = in_var_NORMAL0;
+    v2 = in_var_TEXCOORD1;
+    v3 = _102.xyz;
+}
