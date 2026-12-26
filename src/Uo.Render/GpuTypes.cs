@@ -370,14 +370,3 @@ public struct ChunkDraw
     public uint First;
     public uint Prefix;
 }
-
-public static unsafe partial class Native
-{
-    [LibraryImport("SDL3")]
-    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
-    public static partial byte SDL_SetWindowTitle(IntPtr window, byte* title);
-
-    [LibraryImport("SDL3")]
-    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
-    public static partial IntPtr SDL_BeginGPURenderPass(IntPtr commandBuffer, SDL3.SDL.SDL_GPUColorTargetInfo* colorTargets, uint numColorTargets, SDL3.SDL.SDL_GPUDepthStencilTargetInfo* depthStencil);
-}

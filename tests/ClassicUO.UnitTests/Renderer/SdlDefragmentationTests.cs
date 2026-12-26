@@ -1,11 +1,10 @@
-extern alias sdl3core;
-
 using System;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Xunit;
-using static sdl3core::SDL3.SDL;
+using static SDL3.SDL;
+using static SDL3.SdlNative;
 
 namespace ClassicUO.UnitTests.Renderer
 {
@@ -121,7 +120,7 @@ namespace ClassicUO.UnitTests.Renderer
             return texture;
         }
 
-        private static void Clear(IntPtr commands, IntPtr texture, bool cycle)
+        private static unsafe void Clear(IntPtr commands, IntPtr texture, bool cycle)
         {
             var target = new SDL_GPUColorTargetInfo
             {
@@ -131,8 +130,7 @@ namespace ClassicUO.UnitTests.Renderer
                 cycle = cycle
             };
 
-            SDL_EndGPURenderPass(SDL_BeginGPURenderPass(commands, new Span<SDL_GPUColorTargetInfo>(ref target), 1,
-                in Unsafe.NullRef<SDL_GPUDepthStencilTargetInfo>()));
+            SDL_EndGPURenderPass(SDL_BeginGPURenderPass(commands, &target, 1, null));
         }
 
         private static void Submit(IntPtr device, IntPtr commands)

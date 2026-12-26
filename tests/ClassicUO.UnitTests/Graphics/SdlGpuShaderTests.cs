@@ -1,7 +1,5 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
-extern alias sdl3core;
-
 using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
@@ -15,7 +13,7 @@ using ClassicUO.Graphics;
 using ClassicUO.Graphics.SdlGpu;
 using ClassicUO.UnitTests.Ecs;
 using Xunit;
-using SDL = sdl3core::SDL3.SDL;
+using SDL = SDL3.SDL;
 
 namespace ClassicUO.UnitTests.Graphics
 {

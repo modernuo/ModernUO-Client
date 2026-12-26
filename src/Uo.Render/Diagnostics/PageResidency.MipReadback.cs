@@ -5,6 +5,7 @@ using System.Security.Cryptography;
 using Uo.Pack;
 using Uo.Render.Diagnostics;
 using static SDL3.SDL;
+using static SDL3.SdlNative;
 
 namespace Uo.Render;
 

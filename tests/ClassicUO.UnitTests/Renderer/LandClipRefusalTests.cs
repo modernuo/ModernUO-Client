@@ -121,7 +121,7 @@ public class LandClipRefusalTests
     [InlineData("Depth-stencil renderbuffer RT view creation failed! Error Code: 0x8007000E")]
     public unsafe void LegacyOutOfMemoryCallbackReturnsWithoutUnmanagedUnwind(string text)
     {
-        Assembly.Load("SDL3.Core").GetType("SDL3.SDL")!.GetMethod("SDL_ClearError")!.Invoke(null, null);
+        SDL3.SDL.SDL_ClearError();
         var callback = (delegate* unmanaged[Cdecl]<IntPtr, void>)typeof(FnaResourceAllocation)
             .GetMethod("CaptureError", BindingFlags.NonPublic | BindingFlags.Static)!.MethodHandle.GetFunctionPointer();
         byte[] bytes = System.Text.Encoding.UTF8.GetBytes(text + "\0");

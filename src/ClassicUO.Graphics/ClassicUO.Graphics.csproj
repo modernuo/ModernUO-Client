@@ -6,8 +6,8 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- For the math types only (Rectangle, Vector2, Vector4, Matrix); GfxBoundaryTests fails on any other XNA type. -->
-    <ProjectReference Include="..\..\external\FNA\FNA.Core.csproj" />
+    <!-- For the math types (Rectangle, Vector2, Vector4, Matrix); GfxBoundaryTests fails on any other XNA type. -->
+    <ProjectReference Include="..\Uo.Xna\Uo.Xna.csproj" />
   </ItemGroup>
 
   <ItemGroup>

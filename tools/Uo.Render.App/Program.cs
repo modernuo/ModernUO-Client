@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using static SDL3.SDL;
+using static SDL3.SdlNative;
 
 namespace Uo.Render;
 
@@ -608,7 +609,7 @@ public static unsafe class Program
                 }
                 else if (_o.Screenshot == null)
                 {
-                    var keys = SDL_GetKeyboardState();
+                    var keys = new Span<SDLBool>((void*)SDL_GetKeyboardState(out int numKeys), numKeys);
                     float speed = 900f * (float)dt / _zoom;
                     if (keys[(int)SDL_Scancode.SDL_SCANCODE_W] || keys[(int)SDL_Scancode.SDL_SCANCODE_UP]) _camY -= speed;
                     if (keys[(int)SDL_Scancode.SDL_SCANCODE_S] || keys[(int)SDL_Scancode.SDL_SCANCODE_DOWN]) _camY += speed;
@@ -822,7 +823,7 @@ public static unsafe class Program
             AppendNum(b, ref p, chunks, 0); Append(b, ref p, " | zoom "u8);
             AppendNum(b, ref p, _zoom, 2); Append(b, ref p, _r.VSync ? " | vsync"u8 : " | no-vsync"u8);
             b[p] = 0;
-            fixed (byte* t = _title) Native.SDL_SetWindowTitle(_window, t);
+            fixed (byte* t = _title) SDL_SetWindowTitle(_window, t);
         }
 
         static void Append(Span<byte> b, ref int p, ReadOnlySpan<byte> s) { s.CopyTo(b[p..]); p += s.Length; }

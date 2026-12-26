@@ -1,4 +1,5 @@
 using static SDL3.SDL;
+using static SDL3.SdlNative;
 
 namespace Uo.Render;
 
@@ -331,7 +332,7 @@ static unsafe class ExternalTest
         {
             var cmd = SDL_AcquireGPUCommandBuffer(Device);
             var ct = new SDL_GPUColorTargetInfo { texture = Target, clear_color = color, load_op = SDL_GPULoadOp.SDL_GPU_LOADOP_CLEAR, store_op = SDL_GPUStoreOp.SDL_GPU_STOREOP_STORE };
-            var pass = Native.SDL_BeginGPURenderPass(cmd, &ct, 1, null);
+            var pass = SDL_BeginGPURenderPass(cmd, &ct, 1, null);
             SDL_EndGPURenderPass(pass);
             SDL_SubmitGPUCommandBuffer(cmd);
         }

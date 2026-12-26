@@ -86,6 +86,7 @@
     <ProjectReference Include="..\ClassicUO.Renderer\ClassicUO.Renderer.csproj" />
     <ProjectReference Include="..\ClassicUO.Utility\ClassicUO.Utility.csproj" />
     <ProjectReference Include="..\Uo.Render\Uo.Render.csproj" />
+    <ProjectReference Include="..\Uo.Sdl3\Uo.Sdl3.csproj" />
     <ProjectReference Include="..\Uo.Replay\Uo.Replay.csproj" Condition="'$(CuoDevTools)' == 'true'" />
   </ItemGroup>
 
@@ -95,16 +96,6 @@
   </ItemGroup>
 
   <Import Project="..\..\build\Records.props" />
-
-  <!-- Uo.Render binds SDL3 through SDL3-CS's SDL3.Core assembly while FNA compiles SDL3.Legacy.cs into FNA.dll; both
-       declare SDL3.SDL. SDL3.Core gets an extern alias (sdl3core) so plain SDL3.SDL keeps meaning FNA's. -->
-  <Target Name="AliasSdl3Core" AfterTargets="FindReferenceAssembliesForReferences" BeforeTargets="CoreCompile">
-    <ItemGroup>
-      <ReferencePathWithRefAssemblies Condition="'%(Filename)' == 'SDL3.Core'">
-        <Aliases>sdl3core</Aliases>
-      </ReferencePathWithRefAssemblies>
-    </ItemGroup>
-  </Target>
 
   <ItemGroup>
     <Compile Update="Resources\ResErrorMessages.Designer.cs">
