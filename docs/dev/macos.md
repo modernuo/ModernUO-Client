@@ -142,7 +142,7 @@ Tests that need another operating system, a UO install or a pack are reported as
 
 ## When something fails
 
-Report the failing step, the exact command, the last 50 lines of its output, and the block above. After a crash add `Logs/*crash.txt` from the client's folder and the newest `cuo-*.ips` from `~/Library/Logs/DiagnosticReports`. For a wrong picture add a screenshot and say what is wrong in it.
+Report the failing step, the exact command, the last 50 lines of its output, and the block above. Add the newest `Logs/*_client.log` and, after a crash, `Logs/*crash.txt` from the client's folder and the newest `cuo-*.ips` from `~/Library/Logs/DiagnosticReports`. For a wrong picture add a screenshot and say what is wrong in it.
 
 | Symptom | Likely cause |
 |---|---|
