@@ -73,9 +73,12 @@ external/dr_libs/** -text
 tests/ClassicUO.UnitTests/IO/Fixtures/*.mp3 binary
 tests/ClassicUO.UnitTests/IO/Fixtures/mp3-regressions/** binary
 
-# Committed shader binaries (src/Uo.Render/Shaders/compiled), embedded byte for byte by Uo.Render.
+# Committed shader binaries (Shaders/compiled of src/Uo.Render and src/ClassicUO.Graphics.SdlGpu), embedded byte for byte.
+*.dxbc binary
 *.dxil binary
 *.spv binary
 
-# GLSL ES text made from src/ClassicUO.Graphics.Gles/Shaders/HueSprite.hlsl, embedded byte for byte: LF on every checkout.
+# GLSL ES text and Metal text made from src/ClassicUO.Graphics/Shaders/HueSprite.hlsl, embedded byte for byte: LF on every checkout.
 src/ClassicUO.Graphics.Gles/Shaders/compiled/* text eol=lf
+src/ClassicUO.Graphics.SdlGpu/Shaders/compiled/*.msl text eol=lf
+src/ClassicUO.Graphics.SdlGpu/Shaders/compiled/*.sha256 text eol=lf

@@ -1,0 +1,340 @@
+#pragma clang diagnostic ignored "-Wmissing-prototypes"
+
+#include <metal_stdlib>
+#include <simd/simd.h>
+
+using namespace metal;
+
+template<typename T>
+static inline __attribute__((always_inline)) T spvFMul(T l, T r)
+{
+    #pragma clang fp contract(off)
+    return fma(l, r, T(-0.0));
+}
+
+template<typename T, int Cols, int Rows>
+static inline __attribute__((always_inline)) vec<T, Cols> spvFMulVectorMatrix(vec<T, Rows> v, matrix<T, Cols, Rows> m)
+{
+    #pragma clang fp contract(off)
+    vec<T, Cols> res = vec<T, Cols>(T(-0.0));
+    for (uint i = Rows; i > 0; --i)
+    {
+        vec<T, Cols> tmp(0);
+        for (uint j = 0; j < Cols; ++j)
+        {
+            tmp[j] = m[j][i - 1];
+        }
+        res = fma(tmp, vec<T, Cols>(v[i - 1]), res);
+    }
+    return res;
+}
+
+template<typename T, int Cols, int Rows>
+static inline __attribute__((always_inline)) vec<T, Rows> spvFMulMatrixVector(matrix<T, Cols, Rows> m, vec<T, Cols> v)
+{
+    #pragma clang fp contract(off)
+    vec<T, Rows> res = vec<T, Rows>(T(-0.0));
+    for (uint i = Cols; i > 0; --i)
+    {
+        res = fma(m[i - 1], vec<T, Rows>(v[i - 1]), res);
+    }
+    return res;
+}
+
+template<typename T, int LCols, int LRows, int RCols, int RRows>
+static inline __attribute__((always_inline)) matrix<T, RCols, LRows> spvFMulMatrixMatrix(matrix<T, LCols, LRows> l, matrix<T, RCols, RRows> r)
+{
+    #pragma clang fp contract(off)
+    static_assert(LCols == RRows, "column-row configuration mismatch");
+    matrix<T, RCols, LRows> res;
+    for (uint i = 0; i < RCols; i++)
+    {
+        vec<T, LRows> tmp(T(-0.0));
+        for (uint j = 0; j < LCols; j++)
+        {
+            tmp = fma(vec<T, LRows>(r[i][j]), l[j], tmp);
+        }
+        res[i] = tmp;
+    }
+    return res;
+}
+
+template<typename T>
+static inline __attribute__((always_inline)) T spvFSub(T l, T r)
+{
+    #pragma clang fp contract(off)
+    return fma(T(-1), r, l);
+}
+
+struct type_Uniforms
+{
+    float4x4 MatrixTransform;
+    float4x4 WorldMatrix;
+    float2 ViewportSize;
+    float Brightlight;
+    float CircleOfTransparencyRadius;
+    float GeoCam;
+    float LandCameraQ;
+};
+
+constant float4 _73 = {};
+constant float3 _74 = {};
+
+struct LandSurfacePixel_out
+{
+    float4 out_var_SV_Target0 [[color(0)]];
+};
+
+struct LandSurfacePixel_in
+{
+    float3 in_var_TEXCOORD0 [[user(locn0)]];
+    float3 in_var_TEXCOORD2 [[user(locn2)]];
+    float3 in_var_TEXCOORD3 [[user(locn3)]];
+    float in_var_TEXCOORD4 [[user(locn4)]];
+};
+
+fragment LandSurfacePixel_out LandSurfacePixel(LandSurfacePixel_in in [[stage_in]], constant type_Uniforms& Uniforms [[buffer(0)]], texture2d<float> Art [[texture(0)]], sampler ArtSmplr [[sampler(0)]])
+{
+    LandSurfacePixel_out out = {};
+    float4 _81 = Art.sample(ArtSmplr, in.in_var_TEXCOORD0.xy);
+    if (_81.w == 0.0)
+    {
+        discard_fragment();
+    }
+    int _88 = int(in.in_var_TEXCOORD2.y);
+    bool _91 = in.in_var_TEXCOORD2.z > 1.0;
+    float _94;
+    if (_91)
+    {
+        _94 = spvFSub(in.in_var_TEXCOORD2.z, 1.0);
+    }
+    else
+    {
+        _94 = in.in_var_TEXCOORD2.z;
+    }
+    if (_94 == 0.0)
+    {
+        discard_fragment();
+    }
+    int _102;
+    if (_88 >= 20)
+    {
+        _102 = _88 - 20;
+    }
+    else
+    {
+        _102 = _88;
+    }
+    bool _119;
+    if (_102 != 1)
+    {
+        bool _112;
+        if (_102 == 2)
+        {
+            _112 = _81.x == _81.y;
+        }
+        else
+        {
+            _112 = false;
+        }
+        bool _118;
+        if (_112)
+        {
+            _118 = _81.x == _81.z;
+        }
+        else
+        {
+            _118 = false;
+        }
+        _119 = _118;
+    }
+    else
+    {
+        _119 = true;
+    }
+    float4 _194;
+    float _195;
+    if (_119)
+    {
+        _194 = float4(_73.x, _73.y, _73.z, _81.w);
+        _195 = _94;
+    }
+    else
+    {
+        float4 _192;
+        float _193;
+        if (_102 == 3)
+        {
+            bool _134;
+            if (_81.x <= 0.039999999105930328369140625)
+            {
+                _134 = _81.y > 0.039999999105930328369140625;
+            }
+            else
+            {
+                _134 = true;
+            }
+            bool _140;
+            if (!_134)
+            {
+                _140 = _81.z > 0.039999999105930328369140625;
+            }
+            else
+            {
+                _140 = true;
+            }
+            float4 _144;
+            if (_140)
+            {
+                _144 = float4(_73.x, _73.y, _73.z, _81.w);
+            }
+            else
+            {
+                _144 = _81;
+            }
+            _192 = _144;
+            _193 = _94;
+        }
+        else
+        {
+            float4 _190;
+            float _191;
+            if (_102 == 4)
+            {
+                _190 = float4(_73.x, _73.y, _73.z, _81.w);
+                _191 = _94;
+            }
+            else
+            {
+                float4 _188;
+                float _189;
+                if (_102 == 5)
+                {
+                    _188 = float4(_74.x, _74.y, _74.z, _81.w);
+                    _189 = _94;
+                }
+                else
+                {
+                    float4 _186;
+                    float _187;
+                    if (_102 == 6)
+                    {
+                        _186 = float4(_74.x, _74.y, _74.z, _81.w);
+                        _187 = _94;
+                    }
+                    else
+                    {
+                        float4 _184;
+                        float _185;
+                        if (_102 == 7)
+                        {
+                            _184 = float4(float3(0.0).x, float3(0.0).y, float3(0.0).z, _81.w);
+                            _185 = spvFSub(1.0, spvFMul(_81.x, 1.5));
+                        }
+                        else
+                        {
+                            bool _166 = _102 == 8;
+                            float4 _182;
+                            if (_166)
+                            {
+                                _182 = float4(float3(0.0).x, float3(0.0).y, float3(0.0).z, _81.w);
+                            }
+                            else
+                            {
+                                float4 _181;
+                                if (_102 == 9)
+                                {
+                                    _181 = float4(_73.x, _73.y, _73.z, _81.w);
+                                }
+                                else
+                                {
+                                    float4 _180;
+                                    if (_102 == 10)
+                                    {
+                                        _180 = float4(_73.x, _73.y, _73.z, _81.w);
+                                    }
+                                    else
+                                    {
+                                        _180 = _81;
+                                    }
+                                    _181 = _180;
+                                }
+                                _182 = _181;
+                            }
+                            _184 = _182;
+                            _185 = _166 ? 0.4000000059604644775390625 : _94;
+                        }
+                        _186 = _184;
+                        _187 = _185;
+                    }
+                    _188 = _186;
+                    _189 = _187;
+                }
+                _190 = _188;
+                _191 = _189;
+            }
+            _192 = _190;
+            _193 = _191;
+        }
+        _194 = _192;
+        _195 = _193;
+    }
+    bool _201;
+    if (_91)
+    {
+        _201 = Uniforms.CircleOfTransparencyRadius > 0.0;
+    }
+    else
+    {
+        _201 = false;
+    }
+    float _223;
+    if (_201)
+    {
+        float2 _17 = spvFMul(in.in_var_TEXCOORD3.xy, Uniforms.ViewportSize) * 0.5;
+        float _18 = dot(_17, _17);
+        if (_18 == 0.0)
+        {
+            discard_fragment();
+        }
+        float _21 = spvFMul(1.0 / rsqrt(_18), 1.0 / Uniforms.CircleOfTransparencyRadius);
+        if (_21 < 0.85000002384185791015625)
+        {
+            discard_fragment();
+        }
+        float _222;
+        if (_21 < 1.0)
+        {
+            float _24 = spvFMul(spvFSub(_21, 0.85000002384185791015625), 1.0 / 0.1500000059604644775390625);
+            float _27 = spvFMul(spvFMul(_24, spvFMul(_24, _24)), _195);
+            if (_27 < 0.0199999995529651641845703125)
+            {
+                discard_fragment();
+            }
+            _222 = _27;
+        }
+        else
+        {
+            _222 = _195;
+        }
+        _223 = _222;
+    }
+    else
+    {
+        _223 = _195;
+    }
+    if (_102 == 11)
+    {
+        float2 _237 = (fract(floor(((in.in_var_TEXCOORD3.xy * 0.5) + float2(0.5)) * Uniforms.ViewportSize) * 0.25) * 4.0) * 0.5;
+        float2 _239 = fract(_237) * 2.0;
+        float2 _240 = floor(_237);
+        float _242 = _239.y;
+        float _249 = _240.y;
+        if ((_223 * 16.0) <= ((((4.0 * ((2.0 * abs(_239.x - _242)) + _242)) + (2.0 * abs(_240.x - _249))) + _249) + 0.5))
+        {
+            discard_fragment();
+        }
+    }
+    out.out_var_SV_Target0 = float4(in.in_var_TEXCOORD4, 0.0, 0.0, (_194 * _223).w);
+    return out;
+}

@@ -1,0 +1,356 @@
+#pragma clang diagnostic ignored "-Wmissing-prototypes"
+
+#include <metal_stdlib>
+#include <simd/simd.h>
+
+using namespace metal;
+
+template<typename T>
+static inline __attribute__((always_inline)) T spvFMul(T l, T r)
+{
+    #pragma clang fp contract(off)
+    return fma(l, r, T(-0.0));
+}
+
+template<typename T, int Cols, int Rows>
+static inline __attribute__((always_inline)) vec<T, Cols> spvFMulVectorMatrix(vec<T, Rows> v, matrix<T, Cols, Rows> m)
+{
+    #pragma clang fp contract(off)
+    vec<T, Cols> res = vec<T, Cols>(T(-0.0));
+    for (uint i = Rows; i > 0; --i)
+    {
+        vec<T, Cols> tmp(0);
+        for (uint j = 0; j < Cols; ++j)
+        {
+            tmp[j] = m[j][i - 1];
+        }
+        res = fma(tmp, vec<T, Cols>(v[i - 1]), res);
+    }
+    return res;
+}
+
+template<typename T, int Cols, int Rows>
+static inline __attribute__((always_inline)) vec<T, Rows> spvFMulMatrixVector(matrix<T, Cols, Rows> m, vec<T, Cols> v)
+{
+    #pragma clang fp contract(off)
+    vec<T, Rows> res = vec<T, Rows>(T(-0.0));
+    for (uint i = Cols; i > 0; --i)
+    {
+        res = fma(m[i - 1], vec<T, Rows>(v[i - 1]), res);
+    }
+    return res;
+}
+
+template<typename T, int LCols, int LRows, int RCols, int RRows>
+static inline __attribute__((always_inline)) matrix<T, RCols, LRows> spvFMulMatrixMatrix(matrix<T, LCols, LRows> l, matrix<T, RCols, RRows> r)
+{
+    #pragma clang fp contract(off)
+    static_assert(LCols == RRows, "column-row configuration mismatch");
+    matrix<T, RCols, LRows> res;
+    for (uint i = 0; i < RCols; i++)
+    {
+        vec<T, LRows> tmp(T(-0.0));
+        for (uint j = 0; j < LCols; j++)
+        {
+            tmp = fma(vec<T, LRows>(r[i][j]), l[j], tmp);
+        }
+        res[i] = tmp;
+    }
+    return res;
+}
+
+template<typename T>
+static inline __attribute__((always_inline)) T spvFSub(T l, T r)
+{
+    #pragma clang fp contract(off)
+    return fma(T(-1), r, l);
+}
+
+struct type_Uniforms
+{
+    float4x4 MatrixTransform;
+    float4x4 WorldMatrix;
+    float2 ViewportSize;
+    float Brightlight;
+    float CircleOfTransparencyRadius;
+    float GeoCam;
+    float LandCameraQ;
+};
+
+struct HuePixel_out
+{
+    float4 out_var_SV_Target0 [[color(0)]];
+};
+
+struct HuePixel_in
+{
+    float3 in_var_TEXCOORD0 [[user(locn0)]];
+    float3 in_var_TEXCOORD1 [[user(locn1)]];
+    float3 in_var_TEXCOORD2 [[user(locn2)]];
+    float3 in_var_TEXCOORD3 [[user(locn3)]];
+};
+
+fragment HuePixel_out HuePixel(HuePixel_in in [[stage_in]], constant type_Uniforms& Uniforms [[buffer(0)]], texture2d<float> Art [[texture(0)]], texture2d<float> Hues [[texture(1)]], texture2d<float> Lights [[texture(2)]], sampler ArtSmplr [[sampler(0)]], sampler HuesSmplr [[sampler(1)]], sampler LightsSmplr [[sampler(2)]])
+{
+    HuePixel_out out = {};
+    float4 _119 = Art.sample(ArtSmplr, in.in_var_TEXCOORD0.xy);
+    if (_119.w == 0.0)
+    {
+        discard_fragment();
+    }
+    int _126 = int(in.in_var_TEXCOORD2.y);
+    bool _129 = in.in_var_TEXCOORD2.z > 1.0;
+    float _132;
+    if (_129)
+    {
+        _132 = spvFSub(in.in_var_TEXCOORD2.z, 1.0);
+    }
+    else
+    {
+        _132 = in.in_var_TEXCOORD2.z;
+    }
+    if (_132 == 0.0)
+    {
+        discard_fragment();
+    }
+    float _145;
+    int _146;
+    if (_126 >= 20)
+    {
+        _145 = (_119.x < 0.0199999995529651641845703125) ? 0.0 : in.in_var_TEXCOORD2.x;
+        _146 = _126 - 20;
+    }
+    else
+    {
+        _145 = in.in_var_TEXCOORD2.x;
+        _146 = _126;
+    }
+    bool _163;
+    if (_146 != 1)
+    {
+        bool _156;
+        if (_146 == 2)
+        {
+            _156 = _119.x == _119.y;
+        }
+        else
+        {
+            _156 = false;
+        }
+        bool _162;
+        if (_156)
+        {
+            _162 = _119.x == _119.z;
+        }
+        else
+        {
+            _162 = false;
+        }
+        _163 = _162;
+    }
+    else
+    {
+        _163 = true;
+    }
+    float4 _328;
+    float _329;
+    if (_163)
+    {
+        float _169 = fract(_145 * 0.0625);
+        float4 _178 = Hues.sample(HuesSmplr, float2(fast::clamp(_169 + (_119.x * 0.0625), _169 + 0.0009765625, _169 + 0.0615234375), spvFMul(spvFMul(fract(spvFMul(_145, 1.0 / 16384.0)), 16384.0), 1.0 / spvFSub(16384.0, 1.0))));
+        _328 = float4(_178.x, _178.y, _178.z, _119.w);
+        _329 = _132;
+    }
+    else
+    {
+        float4 _326;
+        float _327;
+        if (_146 == 3)
+        {
+            bool _190;
+            if (_119.x <= 0.039999999105930328369140625)
+            {
+                _190 = _119.y > 0.039999999105930328369140625;
+            }
+            else
+            {
+                _190 = true;
+            }
+            bool _196;
+            if (!_190)
+            {
+                _196 = _119.z > 0.039999999105930328369140625;
+            }
+            else
+            {
+                _196 = true;
+            }
+            float4 _210;
+            if (_196)
+            {
+                float _200 = fract(_145 * 0.0625);
+                float4 _208 = Hues.sample(HuesSmplr, float2(fast::clamp(_200 + 0.0625, _200 + 0.0009765625, _200 + 0.0615234375), spvFMul(spvFMul(fract(spvFMul(_145, 1.0 / 16384.0)), 16384.0), 1.0 / spvFSub(16384.0, 1.0))));
+                _210 = float4(_208.x, _208.y, _208.z, _119.w);
+            }
+            else
+            {
+                _210 = _119;
+            }
+            _326 = _210;
+            _327 = _132;
+        }
+        else
+        {
+            float4 _324;
+            float _325;
+            if (_146 == 4)
+            {
+                float _216 = fract(_145 * 0.0625);
+                float4 _224 = Hues.sample(HuesSmplr, float2(fast::clamp(_216 + 0.0625, _216 + 0.0009765625, _216 + 0.0615234375), spvFMul(spvFMul(fract(spvFMul(_145, 1.0 / 16384.0)), 16384.0), 1.0 / spvFSub(16384.0, 1.0))));
+                _324 = float4(_224.x, _224.y, _224.z, _119.w);
+                _325 = _132;
+            }
+            else
+            {
+                float4 _322;
+                float _323;
+                if (_146 == 5)
+                {
+                    float _234 = fast::max(dot(fast::normalize(in.in_var_TEXCOORD1), fast::normalize(float3(0.0, 1.0, 1.0))), 0.0) * 0.5;
+                    float _238 = _234 + (-0.35355341434478759765625);
+                    float3 _243 = _119.xyz * ((_234 + 0.5) + ((Uniforms.Brightlight * _238) - _238));
+                    _322 = float4(_243.x, _243.y, _243.z, _119.w);
+                    _323 = _132;
+                }
+                else
+                {
+                    float4 _320;
+                    float _321;
+                    if (_146 == 6)
+                    {
+                        float _251 = fract(_145 * 0.0625);
+                        float _266 = fast::max(dot(fast::normalize(in.in_var_TEXCOORD1), fast::normalize(float3(0.0, 1.0, 1.0))), 0.0) * 0.5;
+                        float _270 = _266 + (-0.35355341434478759765625);
+                        float3 _274 = Hues.sample(HuesSmplr, float2(fast::clamp(_251 + (_119.x * 0.0625), _251 + 0.0009765625, _251 + 0.0615234375), spvFMul(spvFMul(fract(spvFMul(_145, 1.0 / 16384.0)), 16384.0), 1.0 / spvFSub(16384.0, 1.0)))).xyz * ((_266 + 0.5) + ((Uniforms.Brightlight * _270) - _270));
+                        _320 = float4(_274.x, _274.y, _274.z, _119.w);
+                        _321 = _132;
+                    }
+                    else
+                    {
+                        float4 _318;
+                        float _319;
+                        if (_146 == 7)
+                        {
+                            _318 = float4(float3(0.0).x, float3(0.0).y, float3(0.0).z, _119.w);
+                            _319 = spvFSub(1.0, spvFMul(_119.x, 1.5));
+                        }
+                        else
+                        {
+                            bool _282 = _146 == 8;
+                            float4 _316;
+                            if (_282)
+                            {
+                                _316 = float4(float3(0.0).x, float3(0.0).y, float3(0.0).z, _119.w);
+                            }
+                            else
+                            {
+                                float4 _315;
+                                if (_146 == 9)
+                                {
+                                    float4 _296 = Lights.sample(LightsSmplr, float2(_119.x, (in.in_var_TEXCOORD2.x - 1.5) * 0.01587301678955554962158203125));
+                                    _315 = float4(_296.x, _296.y, _296.z, _119.w);
+                                }
+                                else
+                                {
+                                    float4 _314;
+                                    if (_146 == 10)
+                                    {
+                                        float _303 = fract(_145 * 0.0625);
+                                        float4 _312 = Hues.sample(HuesSmplr, float2(fast::clamp(_303 + (_119.y * 0.0625), _303 + 0.0009765625, _303 + 0.0615234375), spvFMul(spvFMul(fract(spvFMul(_145, 1.0 / 16384.0)), 16384.0), 1.0 / spvFSub(16384.0, 1.0))));
+                                        _314 = float4(_312.x, _312.y, _312.z, _119.w);
+                                    }
+                                    else
+                                    {
+                                        _314 = _119;
+                                    }
+                                    _315 = _314;
+                                }
+                                _316 = _315;
+                            }
+                            _318 = _316;
+                            _319 = _282 ? 0.4000000059604644775390625 : _132;
+                        }
+                        _320 = _318;
+                        _321 = _319;
+                    }
+                    _322 = _320;
+                    _323 = _321;
+                }
+                _324 = _322;
+                _325 = _323;
+            }
+            _326 = _324;
+            _327 = _325;
+        }
+        _328 = _326;
+        _329 = _327;
+    }
+    bool _335;
+    if (_129)
+    {
+        _335 = Uniforms.CircleOfTransparencyRadius > 0.0;
+    }
+    else
+    {
+        _335 = false;
+    }
+    float _357;
+    if (_335)
+    {
+        float2 _19 = spvFMul(in.in_var_TEXCOORD3.xy, Uniforms.ViewportSize) * 0.5;
+        float _20 = dot(_19, _19);
+        if (_20 == 0.0)
+        {
+            discard_fragment();
+        }
+        float _23 = spvFMul(1.0 / rsqrt(_20), 1.0 / Uniforms.CircleOfTransparencyRadius);
+        if (_23 < 0.85000002384185791015625)
+        {
+            discard_fragment();
+        }
+        float _356;
+        if (_23 < 1.0)
+        {
+            float _26 = spvFMul(spvFSub(_23, 0.85000002384185791015625), 1.0 / 0.1500000059604644775390625);
+            float _29 = spvFMul(spvFMul(_26, spvFMul(_26, _26)), _329);
+            if (_29 < 0.0199999995529651641845703125)
+            {
+                discard_fragment();
+            }
+            _356 = _29;
+        }
+        else
+        {
+            _356 = _329;
+        }
+        _357 = _356;
+    }
+    else
+    {
+        _357 = _329;
+    }
+    if (_146 == 11)
+    {
+        float2 _371 = (fract(floor(((in.in_var_TEXCOORD3.xy * 0.5) + float2(0.5)) * Uniforms.ViewportSize) * 0.25) * 4.0) * 0.5;
+        float2 _373 = fract(_371) * 2.0;
+        float2 _374 = floor(_371);
+        float _376 = _373.y;
+        float _383 = _374.y;
+        if ((_357 * 16.0) <= ((((4.0 * ((2.0 * abs(_373.x - _376)) + _376)) + (2.0 * abs(_374.x - _383))) + _383) + 0.5))
+        {
+            discard_fragment();
+        }
+    }
+    out.out_var_SV_Target0 = _328 * _357;
+    return out;
+}
