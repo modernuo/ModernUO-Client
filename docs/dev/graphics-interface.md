@@ -55,7 +55,7 @@ A frame is two command buffers, the uploads and then the drawing, so an upload e
 - An `Append` never cycles. Appends that follow each other become one upload, which is recorded before the buffer cycles or is released, and before a submit.
 - A texture never cycles, because that would lose the rest of an atlas. So the rule above about sampled pixels is a real one here: such a write would also change the draws before it.
 
-The data goes through one ring of 8 MiB. Each submit has a fence that frees its part. A full ring waits for the oldest submit. If one frame fills it alone, its uploads so far are submitted early. Uploads over 4 MiB are split.
+The data goes through one ring of 8 MiB. Each submit has a fence that frees its part. A fence is released only when it is done, and after a submit or a wait in which SDL saw that: SDL puts it straight back into its pool, and its next user resets it. A full ring waits for the oldest submit (`RingWaits` counts the waits, `LastFrameUploadBytes` what a frame uploaded). If one frame fills it alone, its uploads so far are submitted early. Uploads over 4 MiB are split.
 
 SDL is called through `ISdlGpuApi`, which must keep a single implementation in the client: NativeAOT then calls it directly. `SdlGpuUploadTests` runs on `FakeSdlGpu`, whose GPU can lag behind, and `SdlGpuDriverTests` on real devices without a window.
 
