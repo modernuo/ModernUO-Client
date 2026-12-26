@@ -232,11 +232,11 @@ namespace ClassicUO.UnitTests.Graphics
         public void TheUniforms_AreTheFirstNineRegisters()
         {
             Ready();
-            var uniforms = new GfxUniforms { ViewportSize = new Vector2(5, 6), Brightlight = 7, CircleOfTransparencyRadius = 8, GeoCam = 9, LandCameraQ = 10 };
+            var uniforms = new GfxUniforms { ViewportSize = new Vector2(255, 1080), Brightlight = 7, CircleOfTransparencyRadius = 8, GeoCam = 9, LandCameraQ = 10 };
             MemoryMarshal.Cast<GfxUniforms, float>(new Span<GfxUniforms>(ref uniforms))[..32].Fill(3);
             _device.SetUniforms(uniforms);
             float[] sent = Draw().Uniforms;
-            Assert.Equal(Enumerable.Repeat(3f, 32).Concat(new float[] { 5, 6, 7, 8, 1, 0, 0, 0 }), sent);
+            Assert.Equal(Enumerable.Repeat(3f, 32).Concat(new float[] { 255, 1080, 7, 8, 1, 0.5f / 255, 0.5f / 1080, 0.125f }), sent);
 
             // the other program has its own copy
             _device.SetPipeline(GfxProgram.HueInstanced, GfxBlend.AlphaBlend, GfxDepth.Off, 0);

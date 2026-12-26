@@ -829,8 +829,11 @@ namespace ClassicUO.Graphics.Gles
             {
                 float* registers = stackalloc float[Registers * 4];
                 Shared(_uniforms).CopyTo(new Span<byte>(registers, SharedBytes));
+                float radius = _uniforms.CircleOfTransparencyRadius;
                 registers[SharedBytes / 4] = flip;
-                registers[SharedBytes / 4 + 1] = registers[SharedBytes / 4 + 2] = registers[SharedBytes / 4 + 3] = 0;
+                registers[SharedBytes / 4 + 1] = 0.5f / _uniforms.ViewportSize.X;
+                registers[SharedBytes / 4 + 2] = 0.5f / _uniforms.ViewportSize.Y;
+                registers[SharedBytes / 4 + 3] = radius > 0 ? 1f / radius : 0; // not used without a circle
                 _gl.Uniform4fv(program.Uniforms, Registers, registers);
                 program.Version = _version;
                 program.Flip = flip;
