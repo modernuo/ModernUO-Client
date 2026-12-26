@@ -45,6 +45,20 @@ A second `GfxDevice` can be written, but the client cannot run on it yet:
 - A public texture size limit. `MaxTextureSize` is protected, so the atlases cannot fit their pages to a small one.
 - PNG reading and writing outside the FNA project (`FnaImage`, with its rule for transparent texels).
 
+## The SDL_GPU backend
+
+`ClassicUO.Graphics.SdlGpu` is not finished: it makes resources, uploads, reads back and submits, but has no passes, pipelines or draws yet, and the client does not use it.
+
+A frame is two command buffers, the uploads and then the drawing, so an upload ends no render pass. All uploads of a frame run before all its draws. Three rules keep that correct:
+
+- A `Discard` cycles the buffer at once, not at the submit. The draws recorded before it keep the old memory, and the next draw binds the buffer again (`SdlGpuBuffer.Cycles`).
+- An `Append` never cycles. Appends that follow each other become one upload, which is recorded before the buffer cycles or is released, and before a submit.
+- A texture never cycles, because that would lose the rest of an atlas. So the rule above about sampled pixels is a real one here: such a write would also change the draws before it.
+
+The data goes through one ring of 8 MiB. Each submit has a fence that frees its part. A full ring waits for the oldest submit. If one frame fills it alone, its uploads so far are submitted early. Uploads over 4 MiB are split.
+
+SDL is called through `ISdlGpuApi`, which must keep a single implementation in the client: NativeAOT then calls it directly. `SdlGpuUploadTests` runs on `FakeSdlGpu`, whose GPU can lag behind, and `SdlGpuDriverTests` on real devices without a window.
+
 ## The boundary
 
 Outside `ClassicUO.Graphics.Fna` the client does not name `Microsoft.Xna.Framework.Graphics` or call FNA3D. Tests in `FnaTypesTests` check it in two ways:
