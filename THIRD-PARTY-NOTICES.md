@@ -45,6 +45,10 @@ It includes:
   Theorafile# (Copyright (c) 2017-2024 Ethan Lee), SDL3-CS (Copyright (c) 2024 Colin Jackson), FAudio's C# wrapper
   (Copyright (c) 2018-2024 Ethan Lee) and dav1dfile (Copyright (c) 2023 Evan Hemsley).
 
+The basic types in `src/Uo.Xna` (points, rectangles, colours, vectors, matrices and their helpers) are copies of the files
+at the same paths under `external/FNA/src`. They stay under the Microsoft Public License, with parts from Mono.Xna under the
+MIT License: `src/Uo.Xna/LICENSE` and `src/Uo.Xna/monoxna.LICENSE`, the same texts as above.
+
 ## FNA3D (zlib)
 
 The FNA3D native library, source in `external/FNA/lib/FNA3D` (https://github.com/modernuo/FNA3D). Copyright (c)

@@ -9,7 +9,7 @@ namespace ClassicUO.UnitTests.Graphics
 {
     public sealed class GfxBoundaryTests
     {
-        // Our interface may use FNA's math types until phase 2 and nothing else of it: not in a signature, not in a method body.
+        // Our interface may use the math types of src/Uo.Xna and nothing else of the XNA names: not in a signature, not in a method body.
         [Fact]
         public void The_Interface_Uses_Only_The_Math_Types_Of_Xna()
         {
