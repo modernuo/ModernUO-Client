@@ -5,6 +5,7 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using ClassicUO.IO.Audio;
 using ClassicUO.UnitTests.TestSupport;
+using ClassicUO.Utility.Logging;
 using SDL3;
 using Xunit;
 using static SDL3.SDL;
@@ -52,6 +53,23 @@ namespace ClassicUO.UnitTests.Audio
 
         [Fact]
         public void SteadyMusicFeeding_AllocatesNothing() => RunChild(nameof(SteadyMusic));
+
+        [Fact]
+        public void AFailingSdlCall_IsLoggedOnce_PerOutput()
+        {
+            string output = ChildProcess.Run(typeof(SdlSoundOutputTests), nameof(Failures),
+                new Dictionary<string, string> { [SDL_HINT_AUDIO_DRIVER] = "dummy" }, TimeSpan.FromMinutes(1));
+
+            Assert.Contains($"{nameof(Failures)} done", output);
+
+            foreach (string call in new[]
+                     { nameof(SDL_PutAudioStreamData), nameof(SDL_BindAudioStream), nameof(SDL_SetAudioStreamGain), nameof(SDL_SetAudioDeviceGain) })
+            {
+                Assert.True(output.Split($"sdl_audio: {call} failed: ").Length == 2, $"{call} not logged exactly once: {output}");
+            }
+
+            Assert.Contains("partial sample frames", output); // SDL's own words
+        }
 
         // ------------------------------------------------------------------ in the child
 
@@ -113,6 +131,34 @@ namespace ClassicUO.UnitTests.Audio
 
             return done();
         }, 10000), what);
+
+        internal static void Failures()
+        {
+            Log.Start(LogTypes.Warning);
+            var output = new Output(paused: true);
+            using ISoundVoice voice = output.CreateVoice(Rate, 1);
+            using ISoundVoice other = output.CreateVoice(Rate, 1); // the output's one line covers all its voices
+            var pcm = new byte[4];
+
+            foreach (ISoundVoice v in new[] { voice, voice, other })
+            {
+                v.Submit(pcm, 0, 3); // half a sample
+                v.Volume = -1;
+            }
+
+            Assert.Equal(0, voice.PendingBufferCount);
+            SDL_CloseAudioDevice(output.Sdl.Device);
+
+            foreach (ISoundVoice v in new[] { voice, voice, other })
+            {
+                v.Play();
+                output.MasterVolume = 1;
+            }
+
+            Assert.Equal(SoundVoiceState.Stopped, voice.State);
+            Assert.True(Log.Flush());
+            Console.WriteLine($"{nameof(Failures)} done");
+        }
 
         internal static void Pending()
         {

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
+using ClassicUO.Utility.Logging;
 using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
@@ -14,6 +15,8 @@ namespace ClassicUO.IO.Audio
         // SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, which the bindings lack. Opened as this one and not by the id of a device, SDL
         // moves us along when the system's default changes or the device goes away; until there is another, it plays to nowhere.
         internal const uint DefaultPlayback = 0xFFFFFFFF;
+
+        private readonly HashSet<string> _failed = new HashSet<string>();
 
         private SdlSoundOutput(uint device) => Device = device;
 
@@ -47,9 +50,20 @@ namespace ClassicUO.IO.Audio
             return new SdlSoundOutput(device);
         }
 
-        public ISoundVoice CreateVoice(int frequency, int channels) => new Voice(Device, frequency, channels);
+        public ISoundVoice CreateVoice(int frequency, int channels) => new Voice(this, frequency, channels);
 
-        public float MasterVolume { set => SDL_SetAudioDeviceGain(Device, value); }
+        public float MasterVolume { set => Check(SDL_SetAudioDeviceGain(Device, value), nameof(SDL_SetAudioDeviceGain)); }
+
+        // Only the first failure of each call: they are made every frame or for every buffer
+        private bool Check(bool succeeded, string call)
+        {
+            if (!succeeded && _failed.Add(call))
+            {
+                Log.Warn($"sdl_audio: {call} failed: {SDL_GetError()}");
+            }
+
+            return succeeded;
+        }
 
         /// <summary>Nothing: the device's thread reads the streams by itself.</summary>
         public void Update()
@@ -58,7 +72,7 @@ namespace ClassicUO.IO.Audio
 
         internal sealed class Voice : ISoundVoice
         {
-            private readonly uint _device;
+            private readonly SdlSoundOutput _output;
             private readonly int _frequency, _channels;
             private IntPtr _stream;
             private SoundVoiceState _state;
@@ -66,9 +80,9 @@ namespace ClassicUO.IO.Audio
             // where each pending buffer ends, counted in bytes since the last Stop
             private readonly Queue<long> _ends = new Queue<long>(4);
 
-            public Voice(uint device, int frequency, int channels)
+            public Voice(SdlSoundOutput output, int frequency, int channels)
             {
-                (_device, _frequency, _channels) = (device, frequency, channels);
+                (_output, _frequency, _channels) = (output, frequency, channels);
                 var format = new SDL_AudioSpec { format = SDL_AudioFormat.SDL_AUDIO_S16, channels = channels, freq = frequency };
                 _stream = SDL_CreateAudioStream(ref format, ref format); // Play sets the far end to the device's format
 
@@ -102,7 +116,7 @@ namespace ClassicUO.IO.Audio
                 }
             }
 
-            public float Volume { set => SDL_SetAudioStreamGain(Stream, value); }
+            public float Volume { set => _output.Check(SDL_SetAudioStreamGain(Stream, value), nameof(SDL_SetAudioStreamGain)); }
 
             public int PendingBufferCount
             {
@@ -130,7 +144,7 @@ namespace ClassicUO.IO.Audio
             {
                 fixed (byte* samples = buffer.AsSpan(offset, count))
                 {
-                    if (SDL_PutAudioStreamData(Stream, (IntPtr)samples, count)) // copies
+                    if (_output.Check(SDL_PutAudioStreamData(Stream, (IntPtr)samples, count), nameof(SDL_PutAudioStreamData))) // copies
                     {
                         SubmittedBytes += count;
                         _ends.Enqueue(SubmittedBytes);
@@ -138,11 +152,11 @@ namespace ClassicUO.IO.Audio
                 }
             }
 
-            public void Flush() => SDL_FlushAudioStream(Stream);
+            public void Flush() => _output.Check(SDL_FlushAudioStream(Stream), nameof(SDL_FlushAudioStream));
 
             public void Play()
             {
-                if (State != SoundVoiceState.Playing && SDL_BindAudioStream(_device, _stream))
+                if (State != SoundVoiceState.Playing && _output.Check(SDL_BindAudioStream(_output.Device, _stream), nameof(SDL_BindAudioStream)))
                 {
                     _state = SoundVoiceState.Playing;
                 }
