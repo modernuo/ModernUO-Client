@@ -424,6 +424,7 @@ internal static class ReplayAdmission
             S("event_loop_linux",s.EventLoopLinux),
             S("event_loop_macos",s.EventLoopMacOS),
             S("own_window",s.OwnWindow),
+            S("sdl_audio",s.SdlAudio),
             S("art_container_prefetch",s.ArtContainerPrefetch),
             S("gump_decode_budget",s.GumpDecodeBudget),
             S("gump_layout_v2",s.GumpLayoutV2),

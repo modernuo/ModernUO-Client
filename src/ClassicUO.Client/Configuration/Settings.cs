@@ -446,6 +446,10 @@ namespace ClassicUO.Configuration
         // CUO_OWN_WINDOW=1|0 overrides it in developer builds.
         [JsonPropertyName("own_window")] public bool OwnWindow { get; set; }
 
+        // fna-removal: sound plays through SDL3's audio streams (SdlSoundOutput) instead of FNA's FAudio (FnaSoundOutput), which
+        // is then not started. Read once at startup; the log says "sound output: SDL" or "sound output: FNA". Default off.
+        [JsonPropertyName("sdl_audio")] public bool SdlAudio { get; set; }
+
         // perf-4: the static art of a container's contents and of the paperdoll's equipment slots decodes on the art workers
         // before the gump builds its item controls (ContentsArt: a request when an item goes into an open container, a
         // bounded batch wait in ContainerGump/PaperDollGump.UpdateContents) instead of one main-thread decode per sprite.

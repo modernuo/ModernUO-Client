@@ -20,24 +20,24 @@ namespace ClassicUO.Renderer.Sounds
         /// </summary>
         public const long SoundCacheBudget = 64L << 20;
 
-        /// <summary>Most sound ids cached at once (each may hold an FAudio voice once played).</summary>
+        /// <summary>Most sound ids cached at once (each may hold a voice of the sound output once played).</summary>
         public const int SoundCacheMaxIds = 1024;
 
         /// <summary>
         /// Most sound effects playing at once; the oldest silent one, else the oldest, is stopped to make room. ClassicUO
         /// had no limit, and this is a guard against pathological shards, not a mixing policy: each id is one
-        /// UOSound with one FAudio voice and a replay delay of half its length, so the count is the number of DISTINCT ids
+        /// UOSound with one voice and a replay delay of half its length, so the count is the number of DISTINCT ids
         /// sounding at once. Crowded combat sends two sounds per swing (ModernUO BaseWeapon: attacker's hit/miss and
         /// defender's hurt, distinct per weapon and creature type) plus spells and creature idle/anger/death sounds, and the
         /// median stock sound lasts 1.25 s, so 30-60 distinct ids at once is plausible in a large fight: Codex round 2
-        /// showed 32 could cut audible sounds there. Neither FNA nor FAudio limits voices (FNA never throws
-        /// InstancePlayLimitException; FAudio keeps source voices in a list), and a voice costs its native PCM copy (bounded
-        /// by <see cref="MaxPlayingBytes"/>) plus mixing time. 256 is far above a crowded scene and still bounds the
+        /// showed 32 could cut audible sounds there. Neither output limits voices (FNA never throws
+        /// InstancePlayLimitException; FAudio keeps source voices in a list, SDL the streams bound to its device), and a voice
+        /// costs its native PCM copy (bounded by <see cref="MaxPlayingBytes"/>) plus mixing time. 256 is far above a crowded scene and still bounds the
         /// mixer's work; the sound cache's 1,024 ids bound it too.
         /// </summary>
         public const int MaxPlayingSounds = 256;
 
-        /// <summary>Most PCM submitted to FNA at once (FNA copies each play's buffer into native memory until it ends).</summary>
+        /// <summary>Most PCM submitted at once (either output copies each play's buffer into native memory until it has played).</summary>
         public const long MaxPlayingBytes = 64L << 20;
 
         private readonly IO.Audio.Sound[] _musics = new IO.Audio.Sound[MAX_SOUND_DATA_INDEX_COUNT];
@@ -238,7 +238,7 @@ namespace ClassicUO.Renderer.Sounds
         private readonly List<Entry> _retired = new List<Entry>();
         private int _mark;
 
-        /// <param name="isBusy">Whether a sound may not be evicted; default: FNA holds a buffer of it (<see cref="IO.Audio.Sound.IsActive"/>).</param>
+        /// <param name="isBusy">Whether a sound may not be evicted; default: its voice may hold a buffer of it (<see cref="IO.Audio.Sound.IsActive"/>).</param>
         public SoundCache(SoundsLoader loader, long budget, int maxIds, Func<UOSound, bool> isBusy = null)
         {
             _loader = loader;

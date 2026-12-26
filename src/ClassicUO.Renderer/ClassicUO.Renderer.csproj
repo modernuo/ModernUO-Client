@@ -9,7 +9,7 @@
     <ProjectReference Include="..\ClassicUO.Assets\ClassicUO.Assets.csproj" />
     <ProjectReference Include="..\ClassicUO.Graphics\ClassicUO.Graphics.csproj" />
     <ProjectReference Include="..\ClassicUO.Graphics.Fna\ClassicUO.Graphics.Fna.csproj" />
-    <ProjectReference Include="..\..\external\FNA\FNA.Core.csproj" />
+    <ProjectReference Include="..\Uo.Sdl3\Uo.Sdl3.csproj" />
   </ItemGroup>
 
   <ItemGroup>

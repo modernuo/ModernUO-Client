@@ -61,7 +61,8 @@ namespace ClassicUO
             new FnaGameHost(game, Settings.GlobalSettings.VSync, Settings.GlobalSettings.VsyncMailbox);
 
         internal static IGameHost OwnHost(IHostedGame game) =>
-            new SdlGameHost(game, Settings.GlobalSettings.VSync, Settings.GlobalSettings.VsyncMailbox, FnaHost.HighDpi);
+            new SdlGameHost(game, Settings.GlobalSettings.VSync, Settings.GlobalSettings.VsyncMailbox, FnaHost.HighDpi,
+                static () => Client.Game?.Audio?.ServeOutput());
 
         internal GameController(Func<IHostedGame, IGameHost> createHost)
         {

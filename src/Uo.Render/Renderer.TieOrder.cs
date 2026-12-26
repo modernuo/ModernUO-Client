@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using static SDL3.SDL;
+using static SDL3.SdlNative;
 
 namespace Uo.Render;
 
@@ -144,7 +145,7 @@ public sealed unsafe partial class Renderer
         fixed (SDL_GPUDepthStencilTargetInfo* d = &depth)
         fixed (FrameUniforms* u = &uniforms)
         {
-            var pass = Native.SDL_BeginGPURenderPass(cmd, colors, 2, d);
+            var pass = SDL_BeginGPURenderPass(cmd, colors, 2, d);
             if (pass == IntPtr.Zero) throw new InvalidOperationException("opaque winner pass: " + SDL_GetError());
             if (frame.TieOpaqueCount > 0)
             {
@@ -160,7 +161,7 @@ public sealed unsafe partial class Renderer
             colors[0].load_op = SDL_GPULoadOp.SDL_GPU_LOADOP_LOAD; colors[0].cycle = false;
             depth.load_op = SDL_GPULoadOp.SDL_GPU_LOADOP_LOAD; depth.cycle = false;
             depth.store_op = SDL_GPUStoreOp.SDL_GPU_STOREOP_DONT_CARE;
-            pass = Native.SDL_BeginGPURenderPass(cmd, colors, 1, d);
+            pass = SDL_BeginGPURenderPass(cmd, colors, 1, d);
             if (pass == IntPtr.Zero) throw new InvalidOperationException("winner alpha pass: " + SDL_GetError());
             uniforms.Pass = 1;
             for (int r = 0; r < frame.TransRunCount; r++)

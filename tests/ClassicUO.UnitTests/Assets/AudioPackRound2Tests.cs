@@ -5,11 +5,10 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
-using System.Runtime.CompilerServices;
+using ClassicUO.UnitTests.Audio;
 using ClassicUO.UnitTests.TestSupport;
 using ClassicUO.IO.Audio;
 using FluentAssertions;
-using Microsoft.Xna.Framework.Audio;
 using Uo.Converter;
 using Uo.Pack;
 using Xunit;
@@ -21,63 +20,45 @@ namespace ClassicUO.UnitTests.Assets
     // Second audit round on the audio pack: one test per finding, on synthetic data.
     public sealed partial class AudioPackTests
     {
-        // ------------------------------------------------------------------ 1. BufferNeeded subscriptions
+        // ------------------------------------------------------------------ 1. one voice, however often it replays
 
         private static readonly FieldInfo SoundInstanceField =
             typeof(ClassicUO.IO.Audio.Sound).GetField("SoundInstance", BindingFlags.Instance | BindingFlags.NonPublic)!;
 
-        private static readonly FieldInfo BufferNeededField =
-            typeof(DynamicSoundEffectInstance).GetField("BufferNeeded", BindingFlags.Instance | BindingFlags.NonPublic)!;
-
-        // an FNA instance without a native voice (the tests have no audio device); never finalized
-        private static DynamicSoundEffectInstance FakeInstance()
-        {
-            var i = (DynamicSoundEffectInstance)RuntimeHelpers.GetUninitializedObject(typeof(DynamicSoundEffectInstance));
-            GC.SuppressFinalize(i);
-
-            return i;
-        }
-
-        private static int Subscriptions(DynamicSoundEffectInstance i) =>
-            ((Delegate)BufferNeededField.GetValue(i))?.GetInvocationList().Length ?? 0;
-
+        // AudioManager's limiter drops a replayed sound from its list without calling Stop, so N overlapping replays used to
+        // leave N subscriptions to the voice's event. There is no event now; the same must hold for the voice and its buffers.
         [Fact]
-        public void Overlapping_Replays_Leave_Exactly_One_BufferNeeded_Subscription()
+        public void Overlapping_Replays_Leave_One_Voice_With_One_Buffer()
         {
-            BufferNeededField.Should().NotBeNull("FNA's field-like event keeps its delegate in a field of the same name");
+            var output = new FakeSoundOutput();
             var s = new Probe("replayed", 1, new byte[100]);
-            var instance = FakeInstance();
-            SoundInstanceField.SetValue(s, instance);
             var playing = new LinkedList<UOSound>();
 
-            // what AudioManager does for each overlapping replay: the limiter drops the previous list entry WITHOUT Stop,
-            // then Play subscribes again (Sound.Play calls SubscribeBufferNeeded before SubmitBuffer)
-            for (int replay = 0; replay < 10; replay++)
+            for (uint replay = 0; replay < 10; replay++)
             {
                 Sound.LimitPlaying(playing, s).Should().BeGreaterOrEqualTo(0);
-                s.SubscribeBufferNeeded();
+                s.Play(output, replay * 1000).Should().BeTrue();
                 playing.AddLast(s);
-                Subscriptions(instance).Should().Be(1, $"replay {replay}: one subscription, however often it plays");
+                output.Voices.Should().ContainSingle($"replay {replay}");
+                output.Voices[0].Queued.Should().Equal(new[] { 100 }, $"replay {replay}: the one before was stopped");
             }
 
             playing.Should().ContainSingle();
 
-            // the manager's single cleanup (Stop, which unsubscribes first) leaves none
-            s.UnsubscribeBufferNeeded();
-            Subscriptions(instance).Should().Be(0);
-            s.UnsubscribeBufferNeeded();
-            Subscriptions(instance).Should().Be(0, "idempotent both ways");
+            // the manager's single cleanup leaves nothing
+            s.Stop();
+            output.Voices[0].Queued.Should().BeEmpty();
+            s.IsActive.Should().BeFalse();
+            s.Stop();
 
-            // a new instance (the old one was disposed) moves the subscription, never duplicates it
-            s.SubscribeBufferNeeded();
-            var second = FakeInstance();
-            SoundInstanceField.SetValue(s, second);
-            s.SubscribeBufferNeeded();
-            Subscriptions(instance).Should().Be(0);
-            Subscriptions(second).Should().Be(1);
-            s.UnsubscribeBufferNeeded();
-            Subscriptions(second).Should().Be(0);
-            SoundInstanceField.SetValue(s, null);
+            // a sound disposed and played again has a new voice, and nothing of it stays on the old one
+            s.Dispose();
+            output.Voices[0].IsDisposed.Should().BeTrue();
+            s.Play(output, 20000).Should().BeTrue();
+            output.Voices.Should().HaveCount(2);
+            output.Voices[0].Queued.Should().BeEmpty();
+            s.Dispose();
+            output.Voices[1].IsDisposed.Should().BeTrue();
         }
 
         // ------------------------------------------------------------------ 2. verify and music: size before the read

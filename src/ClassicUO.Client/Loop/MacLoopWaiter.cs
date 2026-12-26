@@ -221,7 +221,7 @@ namespace ClassicUO.Loop
             }
 
             // by file name: TryLoad doesn't go through the import resolvers. SDL3-CS has no SDL_WaitEventTimeoutNS
-            if (!NativeLibrary.TryLoad(global::Uo.Render.SdlLibrary.FileName(macOS: true), typeof(SDL).Assembly, null, out nint sdl)
+            if (!NativeLibrary.TryLoad(SdlLibrary.FileName(macOS: true), typeof(SDL).Assembly, null, out nint sdl)
                 || !NativeLibrary.TryGetExport(sdl, "SDL_WaitEventTimeoutNS", out nint wait))
             {
                 Log.Warn("event loop: SDL_WaitEventTimeoutNS not found; using the legacy loop");
