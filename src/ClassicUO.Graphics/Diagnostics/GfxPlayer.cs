@@ -23,31 +23,33 @@ namespace ClassicUO.Graphics
         private byte[] _data; // where Take reads
         private int _at;
 
+        // the start: the magic number and the version; the end: End, the frames, the width, the height and the magic number
+        private const int Head = 8, Tail = 17;
+
         /// <summary>The size of the back buffer it was recorded with; the device's should be the same.</summary>
+        /// <exception cref="InvalidDataException">As the constructor.</exception>
         public static (int Width, int Height) Size(string path)
         {
-            using BinaryReader file = Open(path, out int width, out int height, out _);
+            Load(path, out int width, out int height, out _);
 
             return (width, height);
         }
 
         /// <summary>Makes the resources that existed before the first frame.</summary>
-        /// <exception cref="InvalidDataException">Not a recording, or one of another version.</exception>
+        /// <exception cref="InvalidDataException">Not a recording, one of another version, or one that is not complete.</exception>
         public GfxPlayer(GfxDevice device, string path)
         {
             _device = device;
-            using BinaryReader file = Open(path, out _, out _, out int frames);
+            _data = Load(path, out _, out _, out int frames);
             Frames = frames;
-            using var rest = new MemoryStream();
-            file.BaseStream.CopyTo(rest);
-            _data = rest.ToArray();
+            _at = Head;
 
             while ((GfxOp)_data[_at] != GfxOp.Frames)
             {
                 Step(null);
             }
 
-            _frames = _data.AsSpan(_at + 1).ToArray();
+            _frames = _data.AsSpan(_at + 1, _data.Length - _at - Tail + 1).ToArray(); // up to End
             _data = null;
         }
 
@@ -91,20 +93,38 @@ namespace ClassicUO.Graphics
             }
         }
 
-        private static BinaryReader Open(string path, out int width, out int height, out int frames)
+        private static byte[] Load(string path, out int width, out int height, out int frames)
         {
-            var file = new BinaryReader(new GZipStream(File.OpenRead(path), CompressionMode.Decompress));
+            using var all = new MemoryStream();
+            bool damaged = false;
 
-            if (file.ReadUInt32() != GfxRecorder.Magic || file.ReadInt32() != GfxRecorder.Version)
+            try
             {
-                file.Dispose();
-
-                throw new InvalidDataException("Not a recording of this version");
+                using var file = new GZipStream(File.OpenRead(path), CompressionMode.Decompress);
+                file.CopyTo(all);
+            }
+            catch (InvalidDataException)
+            {
+                damaged = true; // not gzip, or cut off
             }
 
-            (width, height, frames) = (file.ReadInt32(), file.ReadInt32(), file.ReadInt32());
+            byte[] data = all.ToArray();
 
-            return file;
+            if (data.Length >= Head && (BitConverter.ToUInt32(data, 0) != GfxRecorder.Magic || BitConverter.ToInt32(data, 4) != GfxRecorder.Version))
+            {
+                throw new InvalidDataException($"Not a recording of this version: {path}");
+            }
+
+            if (damaged || data.Length < Head + Tail || data[^Tail] != (byte)GfxOp.End || BitConverter.ToUInt32(data, data.Length - 4) != GfxRecorder.Magic)
+            {
+                throw new InvalidDataException($"The recording is not complete (was the client closed before its last frame?) or is damaged: {path}");
+            }
+
+            frames = BitConverter.ToInt32(data, data.Length - 16);
+            width = BitConverter.ToInt32(data, data.Length - 12);
+            height = BitConverter.ToInt32(data, data.Length - 8);
+
+            return data;
         }
 
         private T Take<T>() where T : unmanaged

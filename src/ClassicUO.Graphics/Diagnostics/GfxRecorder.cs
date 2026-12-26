@@ -3,7 +3,7 @@
 //
 // Writes the GfxDevice calls and uploads of some frames to a file, which GfxPlayer plays on any backend: a speed or picture
 // test without the client.
-// Controls: CUO_GFX_RECORD=<file>, CUO_GFX_RECORD_FRAMES=<skip>+<count> (default 600+60).
+// Controls: CUO_GFX_RECORD=<file>, CUO_GFX_RECORD_FRAMES=<skip>+<count> or <count> (default 600+60; a count alone skips 600).
 // Lifetime: LONG-LIVED (a tool, no comparison with an old path).
 
 using System;
@@ -35,7 +35,8 @@ namespace ClassicUO.Graphics
     public sealed class GfxRecorder
     {
         public const uint Magic = 0x52584647; // GFXR
-        public const int Version = 1;
+        public const int Version = 2;
+        private const int DefaultSkip = 600, DefaultCount = 60;
 
         private sealed class Resource
         {
@@ -48,16 +49,19 @@ namespace ClassicUO.Graphics
         private readonly string _path;
         private readonly Dictionary<IDisposable, Resource> _resources = new(ReferenceEqualityComparer.Instance);
         private readonly List<IDisposable> _gone = new();
-        private readonly int _width, _height;
-        private int _skip, _count, _nextId = 1;
-        private BinaryWriter _file; // only while frames are recorded
+        private readonly Action<string> _log;
+        private int _skip, _count, _nextId = 1, _frames;
+        private BinaryWriter _file; // only while recording: to the file for what is before the frames, then to _frame
+        private Stream _output;
+        private MemoryStream _frame; // kept from the file until it ends: one at another size of the back buffer is left out
+        private Rectangle _size; // of the back buffer, at the end of the first recorded frame
 
         /// <param name="skip">Frames that end before the first one that is recorded.</param>
-        public GfxRecorder(GfxDevice device, int width, int height, string path, int skip, int count)
+        public GfxRecorder(GfxDevice device, string path, int skip, int count, Action<string> log = null)
         {
             ArgumentOutOfRangeException.ThrowIfNegative(skip);
             ArgumentOutOfRangeException.ThrowIfNegativeOrZero(count);
-            (_device, _width, _height, _path, _skip, _count) = (device, width, height, path, skip, count);
+            (_device, _path, _skip, _count, _log) = (device, path, skip, count, log);
             device.Recorder = this;
 
             if (skip == 0)
@@ -70,7 +74,7 @@ namespace ClassicUO.Graphics
 
         /// <summary>To be called before the device makes its first texture.</summary>
         [Conditional("CUO_DEVTOOLS")]
-        public static void Attach(GfxDevice device, int width, int height)
+        public static void Attach(GfxDevice device, Action<string> log)
         {
             string path = Environment.GetEnvironmentVariable("CUO_GFX_RECORD");
 
@@ -79,9 +83,31 @@ namespace ClassicUO.Graphics
                 return;
             }
 
-            string[] frames = (Environment.GetEnvironmentVariable("CUO_GFX_RECORD_FRAMES") ?? "600+60").Split('+');
-            _ = new GfxRecorder(device, width, height, path, int.Parse(frames[0], CultureInfo.InvariantCulture), int.Parse(frames[1], CultureInfo.InvariantCulture));
+            _ = Create(device, path, Environment.GetEnvironmentVariable("CUO_GFX_RECORD_FRAMES"), log);
         }
+
+        /// <param name="frames">As CUO_GFX_RECORD_FRAMES; null or empty: the default.</param>
+        /// <returns>Null, with a line to the log, when the text is not that.</returns>
+        public static GfxRecorder Create(GfxDevice device, string path, string frames, Action<string> log)
+        {
+            int skip = DefaultSkip, count = DefaultCount;
+
+            if (!string.IsNullOrEmpty(frames))
+            {
+                string[] parts = frames.Split('+');
+
+                if (parts.Length > 2 || parts.Length == 2 && !Number(parts[0], out skip) || !Number(parts[^1], out count) || count == 0)
+                {
+                    log?.Invoke($"GfxRecorder: CUO_GFX_RECORD_FRAMES '{frames}' is not <skip>+<count> or <count>; nothing is recorded");
+
+                    return null;
+                }
+            }
+
+            return new GfxRecorder(device, path, skip, count, log);
+        }
+
+        private static bool Number(string text, out int value) => int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out value);
 
         /// <summary>To be called after the last draw of a frame, before it is presented.</summary>
         [Conditional("CUO_DEVTOOLS")]
@@ -92,12 +118,10 @@ namespace ClassicUO.Graphics
         private void Start()
         {
             Prune();
-            _file = new BinaryWriter(new GZipStream(File.Create(_path), CompressionLevel.Fastest));
+            _output = new GZipStream(File.Create(_path), CompressionLevel.Fastest);
+            _file = new BinaryWriter(_output);
             _file.Write(Magic);
             _file.Write(Version);
-            _file.Write(_width);
-            _file.Write(_height);
-            _file.Write(_count);
 
             foreach ((IDisposable key, Resource resource) in _resources)
             {
@@ -124,6 +148,8 @@ namespace ClassicUO.Graphics
             }
 
             _file.Write((byte)GfxOp.Frames);
+            _frame = new MemoryStream();
+            _file = new BinaryWriter(_frame);
             _device.ForgetState(); // so that the frame sets all that it uses
         }
 
@@ -141,15 +167,45 @@ namespace ClassicUO.Graphics
                 return;
             }
 
+            Rectangle size = _device.BackBufferBounds;
+
+            if (_frames == 0)
+            {
+                _size = size;
+            }
+            else if (size != _size)
+            {
+                Finish($"stopped: the back buffer changed from {_size.Width}x{_size.Height} to {size.Width}x{size.Height}; {_frames} of {_frames + _count} frames");
+
+                return;
+            }
+
             _file.Write((byte)GfxOp.EndFrame);
+            _frame.WriteTo(_output);
+            _frame.SetLength(0);
+            _frames++;
 
             if (--_count == 0)
             {
-                _file.Write((byte)GfxOp.End);
-                _file.Dispose();
-                _file = null;
-                _device.Recorder = null;
+                Finish($"complete: {_frames} frames");
             }
+        }
+
+        // the end of the file says that it is complete, with what is only known now
+        private void Finish(string how)
+        {
+            using (var end = new BinaryWriter(_output))
+            {
+                end.Write((byte)GfxOp.End);
+                end.Write(_frames);
+                end.Write(_size.Width);
+                end.Write(_size.Height);
+                end.Write(Magic);
+            }
+
+            _file = null;
+            _device.Recorder = null;
+            _log?.Invoke($"GfxRecorder: {how} in {_path}");
         }
 
         // resources do not tell when they are disposed; nothing can use them after that, so once a frame is early enough

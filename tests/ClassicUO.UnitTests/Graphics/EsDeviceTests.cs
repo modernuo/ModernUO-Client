@@ -17,7 +17,11 @@ namespace ClassicUO.UnitTests.Graphics
 
         public EsFactAttribute() => Skip = _reason.Value;
 
-        private static string Reason()
+        private static string Reason() => Reason(() => new EsContext(64, 64).Dispose());
+
+        /// <summary>Why the tests are skipped, or null. It runs during test discovery, so it throws nothing: anything but a
+        /// missing context fails the tests themselves, with its message.</summary>
+        internal static string Reason(Action make)
         {
             if (DeviceFactAttribute.SkipReason is { } none)
             {
@@ -27,8 +31,9 @@ namespace ClassicUO.UnitTests.Graphics
             string reason = null;
             GpuDevice.OnWindowThread(() =>
             {
-                try { new EsContext(64, 64).Dispose(); }
-                catch (InvalidOperationException e) when (e.Message.StartsWith("no ")) { reason = e.Message; }
+                try { make(); }
+                catch (EsContext.NoContextException e) { reason = e.Message; }
+                catch (Exception) { }
             });
 
             return reason;
@@ -51,6 +56,19 @@ namespace ClassicUO.UnitTests.Graphics
             File.ReadAllLines(Path.Combine(Path.GetDirectoryName(here), "HueTable.expected.txt"));
 
         /// <summary>1/255 is another driver's rounding; a wrong look-up in the hue tables is at least 8.</summary>
+        [Fact]
+        public void OnlyAMissingContext_Skips_AnythingElseIsLeftToTheTest()
+        {
+            if (DeviceFactAttribute.SkipReason != null)
+            {
+                return;
+            }
+
+            Assert.Null(EsFactAttribute.Reason(() => throw new NotSupportedException("The OpenGL ES context has no glFoo")));
+            Assert.Null(EsFactAttribute.Reason(() => throw new InvalidOperationException("no program linked")));
+            Assert.Equal("no display", EsFactAttribute.Reason(() => throw new EsContext.NoContextException("no display")));
+        }
+
         [EsFact]
         public void EveryHueMode_GivesTheColoursOfFna_ThroughBothVertexPrograms() => OnContext(context =>
         {

@@ -324,7 +324,8 @@ float4 HuePixel(PS_INPUT IN) : SV_Target0
 
 		// All of this as FNA's shader has it, step by step. The two choices keep the driver from making a square root of
 		// 1 / rsqrt, which is more exact; the first is also for the exact centre, where GLSL leaves rsqrt undefined and FNA drops
-		// the pixel. mad: rounded once. A last bit that differs draws or drops a pixel at the limits, or fades it by 2/255 more.
+		// the pixel. mad is written where FNA's shader has it; GLSL ES 3.00 has no fma, so the compiled text is a * b + c and the
+		// driver decides how it rounds. A last bit that differs draws or drops a pixel at the limits, or fades it by 2/255 more.
 		precise float inverse = square == 0.0f ? 1e38f : rsqrt(square);
 		precise float dist = inverse == 0.0f ? 1e38f : 1.0f / inverse;
 		precise float inner = mad(dist, InverseRadius, -0.850000023f);

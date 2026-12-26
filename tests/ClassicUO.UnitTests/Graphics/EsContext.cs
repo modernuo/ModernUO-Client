@@ -18,12 +18,18 @@ namespace ClassicUO.UnitTests.Graphics
         /// <summary>What <see cref="GlesGfxDevice.CheckErrors"/> logged, and errors from making the device.</summary>
         public readonly List<string> Errors = new();
 
-        /// <exception cref="InvalidOperationException">No window or no context here; the message says why.</exception>
+        /// <summary>This machine gives no OpenGL ES 3.0 context: the one reason to skip a test.</summary>
+        public sealed class NoContextException : InvalidOperationException
+        {
+            public NoContextException(string message) : base(message) { }
+        }
+
+        /// <exception cref="NoContextException">No window or no context here; the message says why.</exception>
         public EsContext(int width, int height)
         {
             if (!SDL_InitSubSystem(SDL_InitFlags.SDL_INIT_VIDEO))
             {
-                throw new InvalidOperationException("no display: " + SDL_GetError());
+                throw new NoContextException("no display: " + SDL_GetError());
             }
 
             try
@@ -47,7 +53,7 @@ namespace ClassicUO.UnitTests.Graphics
 
                 if (_context == IntPtr.Zero)
                 {
-                    throw new InvalidOperationException("no OpenGL ES context: " + SDL_GetError());
+                    throw new NoContextException("no OpenGL ES context: " + SDL_GetError());
                 }
 
                 SDL_GL_SetSwapInterval(0);

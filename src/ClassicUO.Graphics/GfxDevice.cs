@@ -71,7 +71,7 @@ namespace ClassicUO.Graphics
 
         public abstract Rectangle Viewport { get; }
 
-        protected abstract Rectangle BackBufferBounds { get; }
+        protected internal abstract Rectangle BackBufferBounds { get; }
 
         protected abstract GfxFormat BackBufferFormat { get; }
 

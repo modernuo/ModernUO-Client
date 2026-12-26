@@ -16,7 +16,7 @@
   <ItemGroup>
     <InternalsVisibleTo Include="ClassicUO.UnitTests" />
     <!-- the pixel check, a tool outside the repository -->
-    <InternalsVisibleTo Include="pixelcheck" />
+    <InternalsVisibleTo Include="pixelcheck" Condition="'$(CuoDevTools)' == 'true'" />
   </ItemGroup>
 
   <!-- The programs, in one list: each entry point of Shaders/HueSprite.hlsl becomes Shaders/compiled/<name>.glsl, embedded as

@@ -10,14 +10,16 @@ namespace ClassicUO.UnitTests.Graphics
 {
     /// <summary>
     /// One pixel for each hue mode, with values at the edges, through either vertex program: a row for each mode and hue, in it
-    /// each colour of the art with each alpha. HueTable.expected.txt holds what FNA draws on OpenGL; the pixel check (outside
+    /// each colour of the art with each alpha. Then the circle of transparency on a viewport of odd sizes, pixel by pixel from its
+    /// centre outwards. HueTable.expected.txt holds what FNA draws on OpenGL; the pixel check (outside
     /// the repository) makes it from this file too.
     /// </summary>
     internal static class HueTable
     {
         // 20 and more: a gump, whose darkest pixels keep hue 0
         public static readonly int[] Modes = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 21, 22 };
-        public static readonly int[] Hues = { 0, 1, 15, 16, 3000, 16383 };
+        // from 16384 on FNA's cut constants pick another row than exact ones would
+        public static readonly int[] Hues = { 0, 1, 15, 16, 3000, 16383, 16384 };
 
         // Rgba8, so the red is the lowest byte: the limits at 0.02 (gumps) and 0.04 (text), one that is not grey, half alpha
         public static readonly uint[] Art =
@@ -136,6 +138,75 @@ namespace ClassicUO.UnitTests.Graphics
             return pixels;
         }
 
+        // the circle is dropped within 0.85 of its radius (17) and fades up to 1 (20)
+        private const int CircleWidth = 101, CircleHeight = 77, CircleRadius = 20, CirclePixels = 25;
+
+        /// <summary>
+        /// One white sprite over a target, seen through the circle: the pixels from the centre to the right, down and along the
+        /// diagonal, so at whole distances and between them.
+        /// </summary>
+        private static IEnumerable<string> Circle(GfxDevice device, bool instanced)
+        {
+            const float alpha = 2; // through the circle, then 1
+            var values = new List<float>();
+
+            if (instanced)
+            {
+                values.AddRange([0, 0, 1, 1, 0, 0, CircleWidth, CircleHeight, 0.5f, alpha, 0]);
+            }
+            else
+            {
+                for (int corner = 0; corner < 4; corner++)
+                {
+                    int right = corner & 1, down = corner >> 1;
+                    values.AddRange([right * CircleWidth, down * CircleHeight, 0.5f, 0, 0, 1, right, down, 0, 0, 0, alpha]);
+                }
+            }
+
+            using GfxBuffer vertices = Buffer(device, instanced ? GfxBufferKind.SpriteInstances : GfxBufferKind.QuadVertices, MemoryMarshal.AsBytes<float>(CollectionsMarshal.AsSpan(values)));
+            using GfxBuffer order = instanced ? null : Buffer(device, GfxBufferKind.Indices16, MemoryMarshal.AsBytes<ushort>([0, 1, 2, 1, 3, 2]));
+            using GfxTexture white = Texture(device, 1, 1, [0xFFFFFFFF]);
+            using GfxTarget target = device.CreateTarget(CircleWidth, CircleHeight, GfxFormat.Rgba8, GfxDepthBuffer.None, true) ?? throw new InvalidOperationException(device.TargetError);
+
+            device.BeginPass(target, GfxLoad.Clear, GfxLoad.Discard, new GfxClear(new Vector4(0.2f, 0.4f, 0.6f, 0.8f)));
+            device.SetPipeline(instanced ? GfxProgram.HueInstanced : GfxProgram.Hue, GfxBlend.Opaque, GfxDepth.Off, 0);
+            device.SetUniforms(new GfxUniforms
+            {
+                MatrixTransform = Matrix.CreateOrthographicOffCenter(0, CircleWidth, CircleHeight, 0, 0, -1), WorldMatrix = Matrix.Identity,
+                ViewportSize = new Vector2(CircleWidth, CircleHeight), CircleOfTransparencyRadius = CircleRadius
+            });
+
+            for (int slot = 0; slot < GfxDevice.TextureSlots; slot++)
+            {
+                device.Bind(slot, slot < 3 ? white : null, GfxSampler.PointClamp);
+            }
+
+            if (instanced)
+            {
+                device.DrawInstanced(vertices, 0, 1);
+            }
+            else
+            {
+                device.DrawIndexed(vertices, order, 0, 6);
+            }
+
+            device.BeginPass(null, GfxLoad.Discard, GfxLoad.Discard, default);
+            var pixels = new uint[CircleWidth * CircleHeight];
+            device.ReadPixels(target, target.Bounds, MemoryMarshal.AsBytes<uint>(pixels));
+
+            foreach ((string name, int right, int down) in new[] { ("right", 1, 0), ("down", 0, 1), ("diagonal", 1, 1) })
+            {
+                var line = new uint[CirclePixels];
+
+                for (int i = 0; i < line.Length; i++)
+                {
+                    line[i] = pixels[(CircleHeight / 2 + i * down) * CircleWidth + CircleWidth / 2 + i * right];
+                }
+
+                yield return $"circle {(instanced ? "instance" : "quad")} {name} {Convert.ToHexString(MemoryMarshal.AsBytes<uint>(line))}";
+            }
+        }
+
         /// <summary>One sprite of a colour (0xAABBGGRR) on the current target of this size, cut by the clip.</summary>
         public static void Fill(GfxDevice device, Rectangle target, Rectangle clip, uint colour)
         {
@@ -157,7 +228,7 @@ namespace ClassicUO.UnitTests.Graphics
             device.DrawInstanced(sprite, 0, 1);
         }
 
-        /// <summary>A line for each row: the program, the mode, the hue, then the pixels as RRGGBBAA.</summary>
+        /// <summary>A line for each row: the program, the mode, the hue, then the pixels as RRGGBBAA. Then the lines of the circle.</summary>
         public static IEnumerable<string> Lines(GfxDevice device)
         {
             foreach (bool instanced in new[] { false, true })
@@ -167,6 +238,14 @@ namespace ClassicUO.UnitTests.Graphics
                 for (int y = 0; y < Height; y++)
                 {
                     yield return $"{(instanced ? "instance" : "quad")} {Modes[y / Hues.Length]} {Hues[y % Hues.Length]} {Convert.ToHexString(pixels, y * Width * 4, Width * 4)}";
+                }
+            }
+
+            foreach (bool instanced in new[] { false, true })
+            {
+                foreach (string line in Circle(device, instanced))
+                {
+                    yield return line;
                 }
             }
         }

@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using ClassicUO.Graphics;
 using Microsoft.Xna.Framework;
@@ -92,7 +93,7 @@ namespace ClassicUO.UnitTests.Graphics
         public void ARecordedFrame_PlaysBackTheSameCalls(int skip)
         {
             var client = new Client();
-            _ = new GfxRecorder(client.Device, 800, 600, _path, skip, 2);
+            _ = new GfxRecorder(client.Device, _path, skip, 2);
             client.Load();
 
             if (skip != 0)
@@ -138,7 +139,7 @@ namespace ClassicUO.UnitTests.Graphics
         public void TheContentsBeforeTheFirstFrame_AreInTheFile()
         {
             var client = new Client();
-            _ = new GfxRecorder(client.Device, 800, 600, _path, 1, 1);
+            _ = new GfxRecorder(client.Device, _path, 1, 1);
             client.Load();
             client.Frame(3);
             client.Frame(4);
@@ -157,9 +158,114 @@ namespace ClassicUO.UnitTests.Graphics
         }
 
         [Fact]
+        public void TheSizeOfTheBackBuffer_IsTheOneTheFramesWereDrawnAt()
+        {
+            var client = new Client();
+            var log = new List<string>();
+            _ = new GfxRecorder(client.Device, _path, 1, 1, log.Add);
+            client.Load();
+            client.Device.BackBuffer = new Rectangle(0, 0, 640, 480);
+            client.Frame(3);
+            client.Device.BackBuffer = new Rectangle(0, 0, 1024, 768); // after the last frame that is skipped
+            client.Frame(4);
+            Assert.Equal((1024, 768), GfxPlayer.Size(_path));
+            Assert.Equal($"GfxRecorder: complete: 1 frames in {_path}", Assert.Single(log));
+        }
+
+        [Fact]
+        public void AResizeWhileRecording_StopsIt_WithTheFramesBefore()
+        {
+            var client = new Client();
+            var log = new List<string>();
+            _ = new GfxRecorder(client.Device, _path, 0, 3, log.Add);
+            client.Load();
+            client.Frame(1);
+            Take(client.Device);
+            client.Device.BackBuffer = new Rectangle(0, 0, 640, 480);
+            client.Frame(2);
+            client.Frame(3);
+            Assert.Equal($"GfxRecorder: stopped: the back buffer changed from 800x600 to 640x480; 1 of 3 frames in {_path}", Assert.Single(log));
+            Assert.Equal((800, 600), GfxPlayer.Size(_path));
+            RecordingGfxDevice other = New();
+            using var player = new GfxPlayer(other, _path);
+            int frames = 0;
+            Take(other);
+            player.Play(() => frames++);
+            Assert.Equal((1, 1), (player.Frames, frames));
+            Assert.Equal(2, Take(other).Count(c => c.StartsWith("instances")));
+        }
+
+        [Theory]
+        [InlineData(1)] // only the last byte is missing
+        [InlineData(17)] // the whole end, as when the client closed early
+        [InlineData(100)]
+        [InlineData(int.MaxValue)] // nothing was written
+        public void ARecordingThatIsNotComplete_IsRefusedWithThatReason(int missing)
+        {
+            var client = new Client();
+            _ = new GfxRecorder(client.Device, _path, 0, 1);
+            client.Load();
+            client.Frame(1);
+            var all = new MemoryStream();
+
+            using (var from = new GZipStream(File.OpenRead(_path), CompressionMode.Decompress)) from.CopyTo(all);
+
+            using (var to = new GZipStream(File.Create(_path), CompressionLevel.Fastest)) to.Write(all.ToArray(), 0, Math.Max(0, (int)all.Length - missing));
+
+            Assert.Contains("not complete", Assert.Throws<InvalidDataException>(() => new GfxPlayer(New(), _path)).Message);
+            Assert.Contains("not complete", Assert.Throws<InvalidDataException>(() => GfxPlayer.Size(_path)).Message);
+        }
+
+        [Fact]
+        public void AFileThatWasCutOff_IsRefusedWithThatReason()
+        {
+            var client = new Client();
+            _ = new GfxRecorder(client.Device, _path, 0, 1);
+            client.Load();
+            client.Frame(1);
+            byte[] bytes = File.ReadAllBytes(_path);
+            File.WriteAllBytes(_path, bytes[..(bytes.Length / 2)]);
+            Assert.Contains("not complete", Assert.Throws<InvalidDataException>(() => new GfxPlayer(New(), _path)).Message);
+        }
+
+        [Theory]
+        [InlineData(null, 600, 60)]
+        [InlineData("2+3", 2, 3)]
+        [InlineData("3", 600, 3)]
+        public void TheFramesToRecord_AreSkipAndCount_OrTheCountAlone(string text, int skip, int count)
+        {
+            var client = new Client();
+            var log = new List<string>();
+            Assert.NotNull(GfxRecorder.Create(client.Device, _path, text, log.Add));
+            client.Load();
+
+            for (int i = 0; i < skip + count; i++)
+            {
+                Assert.Empty(log);
+                GfxRecorder.EndFrame(client.Device);
+            }
+
+            Assert.Contains($"complete: {count} frames", Assert.Single(log));
+        }
+
+        [Theory]
+        [InlineData("x")]
+        [InlineData("1+")]
+        [InlineData("+1")]
+        [InlineData("1+2+3")]
+        [InlineData("5+0")]
+        [InlineData("-1+2")]
+        public void AnotherTextForTheFrames_IsLogged_AndNothingIsRecorded(string text)
+        {
+            var log = new List<string>();
+            Assert.Null(GfxRecorder.Create(New(), _path, text, log.Add));
+            Assert.Contains("nothing is recorded", Assert.Single(log));
+        }
+
+        [Fact]
         public void AnotherFile_IsRefused()
         {
-            using (var file = new System.IO.Compression.GZipStream(File.Create(_path), System.IO.Compression.CompressionLevel.Fastest)) file.Write(new byte[40]);
+            using (var file = new GZipStream(File.Create(_path), CompressionLevel.Fastest)) file.Write(new byte[40]);
             Assert.Throws<InvalidDataException>(() => new GfxPlayer(New(), _path));
         }
     }

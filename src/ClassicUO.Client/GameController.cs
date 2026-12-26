@@ -435,7 +435,7 @@ namespace ClassicUO
 
             Gfx = GraphicsHost.CreateDevice(Window.Handle, width, height, Renderer.Resources.GetUOShader().ToArray());
 #if CUO_DEVTOOLS
-            GfxRecorder.Attach(Gfx, width, height);
+            GfxRecorder.Attach(Gfx, Log.Info);
 #endif
             _uoSpriteBatch = new UltimaBatcher2D(Gfx);
             GraphicsHost.Reset += () =>
