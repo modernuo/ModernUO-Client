@@ -9,7 +9,6 @@ using static SDL3.SDL;
 namespace ClassicUO.IO.Audio
 {
     /// <summary>sdl_audio: one playback device of SDL3, which mixes one stream per voice.</summary>
-    /// <remarks>Needs the library mapping of FnaDllMap.Init, as all of SDL's C# bindings do.</remarks>
     public sealed class SdlSoundOutput : ISoundOutput
     {
         // SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, which the bindings lack. Opened as this one and not by the id of a device, SDL

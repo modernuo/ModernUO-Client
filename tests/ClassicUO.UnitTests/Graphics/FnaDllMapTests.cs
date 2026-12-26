@@ -85,6 +85,19 @@ namespace ClassicUO.UnitTests.Graphics
             Assert.Equal(FnaDllMap.FileName("SDL3", "osx"), SDL3.SdlLibrary.FileName(true));
         }
 
+        // The resolver is set only outside Windows, so its choice is tested by itself, with the name the compiled imports use
+        [Theory]
+        [InlineData(false, "libSDL3.so.0")]
+        [InlineData(true, "libSDL3.0.dylib")]
+        public void The_Bindings_Resolver_Maps_Their_Imports_And_Nothing_Else(bool macOS, string file)
+        {
+            using ModuleDefinition module = ModuleDefinition.ReadModule(Path.Combine(AppContext.BaseDirectory, "Uo.Sdl3.dll"));
+            string imported = Assert.Single(module.ModuleReferences).Name;
+
+            Assert.Equal(file, SDL3.SdlLibrary.FileFor(imported, macOS));
+            Assert.Null(SDL3.SdlLibrary.FileFor("FNA3D", macOS));
+        }
+
         // Read from the compiled code, because no resolver is set on Windows: a missing one would show only on Linux and macOS, as a
         // DllNotFoundException, and a second one for an assembly as an InvalidOperationException at start.
         [Fact]

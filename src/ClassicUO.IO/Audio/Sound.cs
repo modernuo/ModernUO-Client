@@ -187,9 +187,11 @@ namespace ClassicUO.IO.Audio
         }
 
         /// <summary>
-        /// What <see cref="ISoundVoice.Submit"/> takes: FNA's DynamicSoundEffectInstance.SubmitBuffer argument rules (it throws ArgumentException otherwise): the whole
-        /// array's length, the offset and the count are multiples of the block alignment (channels x 2 bytes for 16-bit),
-        /// the array and count are non-empty, and offset + count lies inside the array. A buffer that fails is not played.
+        /// Whether <see cref="ISoundVoice.Submit"/> takes the buffer. The whole array's length, the offset and the count are
+        /// multiples of the block alignment (channels x 2 bytes for 16-bit), the array and count are non-empty, and offset +
+        /// count lies inside the array. A buffer that fails is not played.
+        /// These are the argument rules of FNA's DynamicSoundEffectInstance.SubmitBuffer, which throws ArgumentException
+        /// otherwise; they are applied to either output.
         /// </summary>
         public static bool CanSubmit(byte[] array, int offset, int count, int channels)
         {

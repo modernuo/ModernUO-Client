@@ -61,6 +61,8 @@ namespace ClassicUO.UnitTests.Audio
             return output;
         }
 
+        // Process.Modules lists the loaded libraries on Windows and Linux. On macOS it lists only the main executable, so
+        // neither check of FAudio is made there: the one that it is loaded would fail, the one that it is not would pass always.
         private static bool FAudioIsLoaded()
         {
             using Process self = Process.GetCurrentProcess();
@@ -71,7 +73,12 @@ namespace ClassicUO.UnitTests.Audio
         internal static void OpenFna()
         {
             Assert.IsType<FnaSoundOutput>(Open(false));
-            Assert.True(FAudioIsLoaded()); // so that the check below means something
+
+            if (!OperatingSystem.IsMacOS())
+            {
+                Assert.True(FAudioIsLoaded()); // so that the check in OpenSdl means something
+            }
+
             Console.WriteLine($"{nameof(OpenFna)} done");
         }
 
@@ -87,7 +94,11 @@ namespace ClassicUO.UnitTests.Audio
                 output.Update();
             }
 
-            Assert.False(FAudioIsLoaded());
+            if (!OperatingSystem.IsMacOS())
+            {
+                Assert.False(FAudioIsLoaded());
+            }
+
             Console.WriteLine($"{nameof(OpenSdl)} done");
         }
 

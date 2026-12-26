@@ -18,7 +18,7 @@ namespace ClassicUO.IO.Audio
     }
 
     /// <summary>One sound: buffers that play one after the other. After <see cref="IDisposable.Dispose"/> every member but
-    /// <see cref="IsDisposed"/> and <see cref="DurationMs"/> may throw.</summary>
+    /// <see cref="IsDisposed"/> may throw.</summary>
     public interface ISoundVoice : IDisposable
     {
         /// <summary>Queues a copy of the samples, before or after <see cref="Play"/>. <see cref="Sound.CanSubmit"/> has the rules.</summary>

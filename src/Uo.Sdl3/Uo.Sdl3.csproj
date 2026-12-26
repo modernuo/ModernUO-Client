@@ -17,6 +17,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="ClassicUO.UnitTests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- src/Directory.Build.props adds the FileEmbed generator; this library embeds nothing with it -->
     <ProjectReference Remove="..\..\external\FileEmbed\FileEmbed\FileEmbed.csproj" />
   </ItemGroup>
