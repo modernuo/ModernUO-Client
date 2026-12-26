@@ -28,8 +28,8 @@ namespace ClassicUO.Graphics
     /// texture, target or buffer holds before it is written or cleared is undefined.</para>
     /// <para>A pass goes on after an <see cref="Update"/> or a <see cref="ReadPixels"/> in the middle of it: the target, what
     /// was drawn and all state stay, also on a target that does not preserve its contents.</para>
-    /// <para>The interface knows nothing of a lost device: no member tells of it, and the calls still go to the device. The
-    /// callers stop drawing and uploading (GpuSuspend in ClassicUO.Renderer).</para>
+    /// <para>A device that is lost for a while is not told of here, and the calls still go to it: the callers stop drawing and
+    /// uploading (GpuSuspend in ClassicUO.Renderer). <see cref="IsLost"/> is about one that does not come back.</para>
     /// <para>The contents of the back buffer do not survive Present: the pass that begins on it clears or discards. The
     /// device is not told of Present: that a frame begins with a pass is not checked.</para>
     /// </remarks>
@@ -57,7 +57,11 @@ namespace ClassicUO.Graphics
         public bool SupportsInstancing { get; }
 
         /// <summary>The largest width and height of a texture or a target. A smaller one can still fail for lack of memory.</summary>
-        protected abstract int MaxTextureSize { get; }
+        public abstract int MaxTextureSize { get; }
+
+        /// <summary>The device or its context is gone for good, with all that was in it; every draw after this does nothing.
+        /// False on a backend that cannot tell.</summary>
+        public virtual bool IsLost => false;
 
         /// <summary>Whether a texture, or a target, can have this format. Rgba8 always can.</summary>
         public abstract bool Supports(GfxFormat format, bool target);

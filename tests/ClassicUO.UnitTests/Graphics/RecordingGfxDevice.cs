@@ -117,7 +117,7 @@ namespace ClassicUO.UnitTests.Graphics
 
         private static string C(in GfxClear c) => string.Create(CultureInfo.InvariantCulture, $"{c.Colour.X},{c.Colour.Y},{c.Colour.Z},{c.Colour.W}/{c.Depth}/{c.Stencil}");
 
-        protected override int MaxTextureSize => MaxSize;
+        public override int MaxTextureSize => MaxSize;
 
         public override bool Supports(GfxFormat format, bool target) =>
             target ? !NoTargets.Contains(format) : format != GfxFormat.BackBuffer && !NoTextures.Contains(format);

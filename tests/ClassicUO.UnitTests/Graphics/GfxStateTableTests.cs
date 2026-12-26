@@ -12,6 +12,7 @@ using ClassicUO.Game.Managers;
 using ClassicUO.Game.Scenes;
 using ClassicUO.Graphics;
 using ClassicUO.Graphics.Fna;
+using ClassicUO.Graphics.Gles;
 using ClassicUO.Renderer;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
@@ -143,6 +144,55 @@ namespace ClassicUO.UnitTests.Graphics
             Same(SamplerState.PointClamp, FnaStates.Sampler(GfxSampler.PointClamp), "batcher default");
             Same(SamplerState.LinearClamp, FnaStates.Sampler(GfxSampler.LinearClamp), "fractional composite");
             Assert.Equal(2, Enum.GetValues<GfxSampler>().Length);
+        }
+
+        // the OpenGL backend's values are those that FNA3D's OpenGL driver has for the same states
+        [Fact]
+        public void Every_Blend_Of_OpenGL_Is_The_Clients()
+        {
+            foreach ((GfxBlend value, string source, BlendState state) in Blends)
+            {
+                GlesStates.BlendValues blend = GlesStates.Blend(value);
+                Assert.True(state.ColorWriteChannels == (blend.Writes ? ColorWriteChannels.All : ColorWriteChannels.None), source);
+                Assert.Equal((Factor(state.ColorSourceBlend), Factor(state.ColorDestinationBlend)), (blend.Source, blend.Destination));
+                Assert.Equal((Factor(state.AlphaSourceBlend), Factor(state.AlphaDestinationBlend)), (blend.AlphaSource, blend.AlphaDestination));
+                Assert.Equal(state.ColorBlendFunction == BlendFunction.ReverseSubtract ? 0x800Bu : 0x8006u, blend.Equation);
+                Assert.True(state.ColorBlendFunction is BlendFunction.Add or BlendFunction.ReverseSubtract && state.AlphaBlendFunction == BlendFunction.Add, source);
+                Assert.Equal((state.ColorSourceBlend, state.ColorDestinationBlend, state.AlphaSourceBlend, state.AlphaDestinationBlend) != (Blend.One, Blend.Zero, Blend.One, Blend.Zero), blend.Enabled);
+            }
+
+            // XNAToGL_BlendMode
+            static uint Factor(Blend blend) => blend switch
+            {
+                Blend.One => 1, Blend.Zero => 0, Blend.SourceColor => 0x0300, Blend.InverseSourceColor => 0x0301, Blend.SourceAlpha => 0x0302,
+                Blend.InverseSourceAlpha => 0x0303, Blend.DestinationColor => 0x0306, _ => throw new ArgumentOutOfRangeException(nameof(blend))
+            };
+        }
+
+        [Fact]
+        public void Every_Depth_And_Sampler_Of_OpenGL_Is_The_Clients()
+        {
+            foreach (GfxDepth value in Enum.GetValues<GfxDepth>())
+            {
+                DepthStencilState state = FnaStates.Depth(value, 9);
+                GlesStates.DepthValues depth = GlesStates.Depth(value);
+                Assert.Equal((state.DepthBufferEnable, state.StencilEnable), (depth.Test, depth.Stencil));
+
+                if (depth.Test)
+                {
+                    Assert.Equal((CompareFunction.LessEqual, state.DepthBufferWriteEnable), (state.DepthBufferFunction, depth.Write)); // the device sets less-or-equal
+                }
+
+                if (depth.Stencil)
+                {
+                    Assert.Equal(state.StencilFunction == CompareFunction.Always ? 0x0207u : 0x0205u, depth.Function);
+                    Assert.Equal(state.StencilPass == StencilOperation.Replace ? 0x1E01u : 0x1E00u, depth.Pass);
+                    Assert.Equal((uint)state.StencilWriteMask, depth.StencilMask);
+                    Assert.Equal((StencilOperation.Keep, StencilOperation.Keep, -1), (state.StencilFail, state.StencilDepthBufferFail, state.StencilMask));
+                }
+            }
+
+            Assert.Equal((0x2600u, 0x2601u), (GlesStates.Filter(GfxSampler.PointClamp), GlesStates.Filter(GfxSampler.LinearClamp)));
         }
 
         [Fact]
