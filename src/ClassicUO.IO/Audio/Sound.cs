@@ -1,7 +1,6 @@
 ﻿// SPDX-License-Identifier: BSD-2-Clause
 
 using ClassicUO.Utility.Logging;
-using Microsoft.Xna.Framework.Audio;
 using System;
 using static System.String;
 
@@ -81,13 +80,13 @@ namespace ClassicUO.IO.Audio
         /// </summary>
         public bool IsAudible => m_volume - m_volumeFactor > 0f;
 
-        public bool IsPlaying(uint curTime) => SoundInstance != null && SoundInstance.State == SoundState.Playing && DurationTime > curTime;
+        public bool IsPlaying(uint curTime) => SoundInstance != null && SoundInstance.State == SoundVoiceState.Playing && DurationTime > curTime;
 
         /// <summary>
-        /// True while FNA holds a buffer of this sound (its instance is playing or paused): the renderer's sound cache
+        /// True from Play to Stop, while the voice may hold a buffer of this sound: the renderer's sound cache
         /// never evicts such a sound, and AudioManager counts it against its limits.
         /// </summary>
-        public bool IsActive => SoundInstance != null && !SoundInstance.IsDisposed && SoundInstance.State != SoundState.Stopped;
+        public bool IsActive => SoundInstance != null && !SoundInstance.IsDisposed && SoundInstance.State != SoundVoiceState.Stopped;
 
         /// <summary>False while <see cref="Play"/> would refuse because of the per-sound replay delay.</summary>
         public bool CanPlayAt(uint curTime) => _lastPlayedTime <= curTime;
@@ -101,8 +100,6 @@ namespace ClassicUO.IO.Audio
         {
             OnDispose();
 
-            UnsubscribeBufferNeeded();
-
             if (SoundInstance != null)
             {
                 if (!SoundInstance.IsDisposed)
@@ -115,14 +112,13 @@ namespace ClassicUO.IO.Audio
             }
         }
 
-        protected DynamicSoundEffectInstance SoundInstance;
-        protected AudioChannels Channels = AudioChannels.Mono;
+        protected ISoundVoice SoundInstance;
+        protected int Channels = 1;
         protected uint Delay = 250;
 
         protected int Frequency = 22050;
 
         protected abstract ArraySegment<byte> GetBuffer();
-        protected abstract void OnBufferNeeded(object sender, EventArgs e);
 
         protected virtual void AfterStop()
         {
@@ -139,8 +135,9 @@ namespace ClassicUO.IO.Audio
         /// <summary>
         ///     Plays the effect.
         /// </summary>
+        /// <param name="output">Makes the voice, once: a sound stays with its first output.</param>
         /// <param name="asEffect">Set to false for music, true for sound effects.</param>
-        public virtual bool Play(uint curTime, float volume = 1.0f, float volumeFactor = 0.0f, bool spamCheck = false)
+        public virtual bool Play(ISoundOutput output, uint curTime, float volume = 1.0f, float volumeFactor = 0.0f, bool spamCheck = false)
         {
             // FNA's volume setter throws on NaN, after the buffer was submitted (Codex round 3, P3): refused before any
             // playback state changes
@@ -164,7 +161,7 @@ namespace ClassicUO.IO.Audio
             }
             else
             {
-                SoundInstance = new DynamicSoundEffectInstance(Frequency, Channels);
+                SoundInstance = output.CreateVoice(Frequency, Channels);
             }
 
 
@@ -174,12 +171,12 @@ namespace ClassicUO.IO.Audio
             {
                 _lastPlayedTime = curTime + Delay;
 
-                SubscribeBufferNeeded();
-                SoundInstance.SubmitBuffer(buffer.Array, buffer.Offset, buffer.Count);
+                SoundInstance.Submit(buffer.Array, buffer.Offset, buffer.Count);
+                SoundInstance.Flush(); // an effect is this one buffer
                 VolumeFactor = volumeFactor;
                 Volume = volume;
 
-                DurationTime = curTime + SoundInstance.GetSampleDuration(buffer.Count).TotalMilliseconds;
+                DurationTime = curTime + SoundInstance.DurationMs(buffer.Count);
 
                 SoundInstance.Play();
 
@@ -190,56 +187,21 @@ namespace ClassicUO.IO.Audio
         }
 
         /// <summary>
-        /// DynamicSoundEffectInstance.SubmitBuffer's argument rules (it throws ArgumentException otherwise): the whole
+        /// What <see cref="ISoundVoice.Submit"/> takes: FNA's DynamicSoundEffectInstance.SubmitBuffer argument rules (it throws ArgumentException otherwise): the whole
         /// array's length, the offset and the count are multiples of the block alignment (channels x 2 bytes for 16-bit),
         /// the array and count are non-empty, and offset + count lies inside the array. A buffer that fails is not played.
         /// </summary>
-        public static bool CanSubmit(byte[] array, int offset, int count, AudioChannels channels)
+        public static bool CanSubmit(byte[] array, int offset, int count, int channels)
         {
-            int align = 2 * (int) channels;
+            int align = 2 * channels;
 
             return array != null && array.Length > 0 && array.Length % align == 0
                 && (uint) offset < (uint) array.Length && offset % align == 0
                 && count > 0 && (uint) (offset + count) <= (uint) array.Length && count % align == 0;
         }
 
-        // The instance BufferNeeded is subscribed on (null: none). A replay used to add a subscription each time, and
-        // AudioManager's limiter drops a replayed sound from its list without calling Stop (FNA's own Stop keeps the
-        // event), so N overlapping replays left N subscriptions and one cleanup removed one (Codex round 2, P2). The
-        // subscription is now owned here, independent of any list: at most one, whatever plays, stops or replays.
-        private DynamicSoundEffectInstance _subscribedTo;
-
-        /// <summary>Subscribes <see cref="OnBufferNeeded"/> to the current instance, once (idempotent).</summary>
-        internal void SubscribeBufferNeeded()
-        {
-            if (_subscribedTo == SoundInstance)
-            {
-                return;
-            }
-
-            UnsubscribeBufferNeeded();
-
-            if (SoundInstance != null)
-            {
-                SoundInstance.BufferNeeded += OnBufferNeeded;
-                _subscribedTo = SoundInstance;
-            }
-        }
-
-        /// <summary>Removes the subscription, if any (idempotent).</summary>
-        internal void UnsubscribeBufferNeeded()
-        {
-            if (_subscribedTo != null)
-            {
-                _subscribedTo.BufferNeeded -= OnBufferNeeded;
-                _subscribedTo = null;
-            }
-        }
-
         public void Stop()
         {
-            UnsubscribeBufferNeeded();
-
             if (SoundInstance != null)
             {
                 SoundInstance.Stop();

@@ -6,6 +6,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\ClassicUO.Utility\ClassicUO.Utility.csproj" />
+    <!-- only for SDL3's C# bindings, which are compiled into FNA.dll -->
     <ProjectReference Include="..\..\external\FNA\FNA.Core.csproj" />
   </ItemGroup>
 
