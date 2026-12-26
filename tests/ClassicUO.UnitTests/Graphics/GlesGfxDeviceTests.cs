@@ -3,9 +3,12 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using System.Runtime.InteropServices;
+using ClassicUO.Game.Scenes;
 using ClassicUO.Graphics;
 using ClassicUO.Graphics.Gles;
+using ClassicUO.Renderer;
 using ClassicUO.UnitTests.TestSupport;
 using Microsoft.Xna.Framework;
 using Xunit;
@@ -661,5 +664,70 @@ namespace ClassicUO.UnitTests.Graphics
             Assert.Equal(calls, _gl.Count);
         }
 #endif
+
+        // ---- a chunk layer with more sprites than 16-bit indices reach ----
+
+        // FakeGl refuses the index 65535, with which WebGL2 always ends a strip
+        [Theory]
+        [InlineData(16383, 1)]
+        [InlineData(16384, 2)]
+        [InlineData(40000, 3)]
+        public void ALayerWith16384Sprites_DrawsThemAll(int count, int draws)
+        {
+            var layer = new MeshLayer();
+            layer.EnsureCapacity(count);
+            layer.Count = count;
+
+            for (int i = 0; i < count; i++)
+            {
+                layer.WriteQuadAt(i, _a, new Rectangle(0, 0, 8, 8), i * 10, 0, new Vector3(0, 0, 1), 0);
+            }
+
+            layer.UploadVertexBuffer(_device);
+            Assert.Equal(count * 192L, layer.GpuBytes);
+            var batcher = new UltimaBatcher2D(_device);
+            batcher.SetHueTables(_hues, _hues);
+            _device.BeginPass(null, GfxLoad.Clear, GfxLoad.Clear, Black);
+
+            float[] Submit(Func<int, bool> visible)
+            {
+                layer.ResetVisibility();
+                for (int i = 0; i < count; i++) if (visible(i)) layer.SetVisible(i, 255);
+                layer.BuildVisibleIndices();
+                _gl.Draws.Clear();
+                batcher.Begin();
+                typeof(RenderLists).GetMethods(BindingFlags.Static | BindingFlags.NonPublic)
+                    .Single(m => m.Name == "DrawMeshLayer" && !m.IsGenericMethod).Invoke(null, new object[] { batcher, layer });
+                batcher.End();
+
+                return _gl.Draws.SelectMany(d => d.X).Where((_, i) => i % 6 == 0).ToArray();
+            }
+
+            Assert.Equal(Enumerable.Range(0, count).Select(i => i * 10f), Submit(_ => true));
+            Assert.Equal(draws, _gl.Draws.Count);
+            Assert.Equal(Enumerable.Range(0, count).Where(i => i % 7 == 0).Select(i => i * 10f), Submit(i => i % 7 == 0));
+
+            // the last sprite alone; the checkers find it too
+            Assert.Equal(new[] { (count - 1) * 10f }, Submit(i => i == count - 1));
+            int run = 0;
+            Assert.Equal(count - 1, layer.VisibleSprite(0, ref run));
+
+            // a change of one sprite reaches its buffer
+            int storages = _gl.Buffers[((GlesBuffer)layer.VerticesOf(layer.VisibleRuns[0])).Id].Storages;
+            layer.SetHue(count - 1, 5, 1);
+            Submit(i => i == count - 1);
+            var last = (GlesBuffer)layer.VerticesOf(layer.VisibleRuns[0]);
+            Assert.Equal(storages + 1, _gl.Buffers[last.Id].Storages);
+            Assert.Equal(5f, MemoryMarshal.Read<float>(_gl.Buffers[last.Id].Data.AsSpan(last.SizeInBytes - 12)));
+
+            // fewer sprites later: the other buffers go
+            int buffers = _gl.Buffers.Count;
+            layer.Reset();
+            layer.Count = 10;
+            layer.UploadVertexBuffer(_device);
+            Assert.Equal(buffers - (draws - 1), _gl.Buffers.Count);
+            layer.Dispose();
+            Assert.Equal(buffers - draws, _gl.Buffers.Count);
+        }
     }
 }

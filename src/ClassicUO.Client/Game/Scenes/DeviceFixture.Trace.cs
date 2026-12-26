@@ -130,9 +130,10 @@ internal static partial class DeviceFixture
         {
             var body = Bodies[i];
             if (!body.InChunkMesh || body.MeshSpriteIndex < 0 || !ReferenceEquals(body.TileChunk?.Mesh.Statics, layer)) continue;
-            foreach (short vertex in layer.VisibleIndices)
+            int run = 0;
+            for (int quadIndex = 0; quadIndex < layer.VisibleSpriteCount; quadIndex++)
             {
-                if ((ushort)vertex != (ushort)(body.MeshSpriteIndex * 4)) continue;
+                if (layer.VisibleSprite(quadIndex, ref run) != body.MeshSpriteIndex) continue;
                 _traceMesh[i]++;
                 ref readonly var quad = ref layer.Vertices[body.MeshSpriteIndex];
                 float x = Math.Min(Math.Min(quad.Position0.X, quad.Position1.X), Math.Min(quad.Position2.X, quad.Position3.X));
@@ -141,7 +142,7 @@ internal static partial class DeviceFixture
                 float h = Math.Max(Math.Max(quad.Position0.Y, quad.Position1.Y), Math.Max(quad.Position2.Y, quad.Position3.Y)) - y;
                 _traceIntersects[i] |= LegacyIntersects(x - _traceLegacyOffsetX, y - _traceLegacyOffsetY, w, h);
                 _traceInTable[i] = true;
-                // Each quad repeats two vertices. One submitted quad is one body.
+                // One submitted quad is one body.
                 break;
             }
         }
