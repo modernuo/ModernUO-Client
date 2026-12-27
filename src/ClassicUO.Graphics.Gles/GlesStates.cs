@@ -25,7 +25,7 @@ namespace ClassicUO.Graphics.Gles
             COLOR = 0x1800, DEPTH = 0x1801, STENCIL = 0x1802, // the parts of the back buffer
             FRAGMENT_SHADER = 0x8B30, VERTEX_SHADER = 0x8B31, COMPILE_STATUS = 0x8B81, LINK_STATUS = 0x8B82,
             MAX_TEXTURE_SIZE = 0x0D33, MAX_RENDERBUFFER_SIZE = 0x84E8,
-            CONTEXT_LOST = 0x0507, RESET_NOTIFICATION_STRATEGY = 0x8256, LOSE_CONTEXT_ON_RESET = 0x8252;
+            OUT_OF_MEMORY = 0x0505, CONTEXT_LOST = 0x0507, RESET_NOTIFICATION_STRATEGY = 0x8256, LOSE_CONTEXT_ON_RESET = 0x8252;
     }
 
     /// <summary>What the closed sets of the interface are in OpenGL. GfxStateTableTests compares them with the states of the FNA

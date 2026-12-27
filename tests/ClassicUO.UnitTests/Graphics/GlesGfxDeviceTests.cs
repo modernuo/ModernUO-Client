@@ -752,6 +752,9 @@ namespace ClassicUO.UnitTests.Graphics
             _gl.Record = false;
             var data = new byte[192];
             var pixels = new byte[16 * 16 * 4];
+            long now = 0;
+            _device.Milliseconds = () => now;
+            _device.LogError = _ => { };
 
             AllocationAssert.Zero(() =>
             {
@@ -777,45 +780,151 @@ namespace ClassicUO.UnitTests.Graphics
                 _device.DrawInstanced(_instances, 0, 2);
                 _device.ReadPixels(null, new Rectangle(0, 0, 16, 16), pixels);
                 _device.BeginPass(null, GfxLoad.Discard, GfxLoad.Discard, default);
+                _gl.PendingErrors.Enqueue(0x0502); // one that goes on, frame after frame
                 _device.CheckErrors();
+                now += 6000;
             }, operationsPerBatch: 20);
         }
 
-#if CUO_DEVTOOLS
-        [Fact]
-        public void AnError_IsLoggedOnce_AtTheEndOfTheFrame()
+        // ---- errors ----
+
+        private List<string> Logged()
         {
             var log = new List<string>();
             _device.LogError = log.Add;
-            _device.CheckErrors();
+
+            return log;
+        }
+
+        [Fact]
+        public void AnError_IsLoggedOnce_AtTheEndOfTheFrame()
+        {
+            List<string> log = Logged();
+            long now = 0;
+            _device.Milliseconds = () => now;
+
+            void Frame()
+            {
+                now += 6000;
+                _device.CheckErrors();
+            }
+
+            Frame();
             Assert.Empty(log);
 
             _gl.PendingErrors.Enqueue(0x0502);
             _gl.PendingErrors.Enqueue(0x0505);
             _gl.PendingErrors.Enqueue(0x0502);
-            _device.CheckErrors();
+            Frame();
             Assert.Equal(2, log.Count);
-            Assert.Contains("0x0502", log[0]);
+            Assert.Contains("0x0502 in this frame", log[0]);
             Assert.Contains("0x0505", log[1]);
             _gl.PendingErrors.Enqueue(0x0502);
-            _device.CheckErrors();
+            Frame();
             Assert.Equal(2, log.Count);
 
             // a lost context may never stop
             for (int i = 0; i < 100; i++) _gl.PendingErrors.Enqueue(0x0507);
-            _device.CheckErrors();
+            Frame();
             Assert.Equal(3, log.Count);
+            Assert.True(_device.IsLost);
         }
-#else
+
+        // a developer build asks in every frame; a release build only now and then, as the driver may make it wait
         [Fact]
-        public void ARelease_NeverAsksForErrors()
+        public void TheEndOfAFrame_AsksForErrors_OnceInAFewSeconds_InARelease()
         {
-            Assert.Null(typeof(GlApi).GetField("GetError"));
-            int calls = _gl.Count;
+            long now = 1000;
+            _device.Milliseconds = () => now;
             _device.CheckErrors();
+            int calls = _gl.Count;
+
+            for (int i = 0; i < 100; i++)
+            {
+                now += 16;
+                _device.CheckErrors();
+            }
+
+#if CUO_DEVTOOLS
+            Assert.Equal(calls + 100, _gl.Count);
+#else
             Assert.Equal(calls, _gl.Count);
-        }
+            now += 5000;
+            _device.CheckErrors();
+            Assert.Equal(calls + 1, _gl.Count);
 #endif
+        }
+
+        [Fact]
+        public void ATextureWithoutMemory_Throws_AsFnaDoes_AndLeavesNothing()
+        {
+            List<string> log = Logged();
+            int left = _gl.Left;
+            _gl.NoMemoryIn = "glTexStorage2D";
+
+            var thrown = Assert.Throws<InvalidOperationException>(() => _device.CreateTexture(256, 128, GfxFormat.Rgba8));
+
+            Assert.Contains("out of memory", thrown.Message);
+            Assert.Contains("256x128", thrown.Message);
+            Assert.Contains("0x0505 when a texture of 256x128 was made", Assert.Single(log));
+            Assert.Equal(left, _gl.Left);
+
+            _gl.NoMemoryIn = null;
+            using GfxTexture next = _device.CreateTexture(8, 8, GfxFormat.Rgba8);
+            _device.Update(next, next.Bounds, new byte[8 * 8 * 4]);
+            Assert.Single(log);
+        }
+
+        [Theory]
+        [InlineData("glTexStorage2D")]
+        [InlineData("glRenderbufferStorage")]
+        public void ATargetWithoutMemory_IsNull_AndLeavesNothing(string part)
+        {
+            List<string> log = Logged();
+            int left = _gl.Left;
+            _gl.NoMemoryIn = part;
+
+            Assert.Null(_device.CreateTarget(64, 32, GfxFormat.Rgba8, GfxDepthBuffer.DepthStencil, true));
+
+            Assert.Contains("out of memory", _device.TargetError);
+            Assert.Contains("0x0505 when a target of 64x32 was made", Assert.Single(log));
+            Assert.Equal(left, _gl.Left);
+        }
+
+        [Fact]
+        public void ABufferWithoutMemory_Throws_AndLeavesNothing()
+        {
+            List<string> log = Logged();
+            int left = _gl.Left;
+            _gl.NoMemoryIn = "glBufferData";
+
+            var thrown = Assert.Throws<InvalidOperationException>(() => _device.CreateBuffer(GfxBufferKind.QuadVertices, 48 * 4, true));
+
+            Assert.Contains("out of memory", thrown.Message);
+            Assert.Contains("0x0505 when a buffer of 192 bytes was made", Assert.Single(log));
+            Assert.Equal(left, _gl.Left);
+        }
+
+        // the refusal that lets the client start with another backend
+        [Fact]
+        public void ADeviceWithoutMemory_IsRefused()
+        {
+            var gl = new FakeGl { NoMemoryIn = "glBufferData" };
+
+            Assert.Contains("out of memory", Assert.Throws<InvalidOperationException>(() => New(gl)).Message);
+            Assert.Equal(0, gl.Left);
+        }
+
+        [Fact]
+        public void AnErrorFromBefore_DoesNotFailACreation()
+        {
+            List<string> log = Logged();
+            _gl.PendingErrors.Enqueue(0x0505);
+
+            using GfxTexture texture = _device.CreateTexture(8, 8, GfxFormat.Rgba8);
+
+            Assert.Contains("0x0505 before a texture of 8x8 was made", Assert.Single(log));
+        }
 
         // ---- a chunk layer with more sprites than 16-bit indices reach ----
 

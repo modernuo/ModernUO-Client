@@ -145,9 +145,7 @@ namespace ClassicUO.Graphics.Gles
             {
                 throw new InvalidOperationException(e.Message, e);
             }
-#if CUO_DEVTOOLS
             _device.LogError = _log;
-#endif
         }
 
         // the function that tells of a loss, or zero; and the words for the log

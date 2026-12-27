@@ -1,10 +1,7 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 using System;
-#if CUO_DEVTOOLS
 using System.Collections.Generic;
-#endif
-using System.Diagnostics;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -34,6 +31,7 @@ namespace ClassicUO.Graphics.Gles
         private const int InstanceSize = 44, VertexSize = 48;
         private const uint Unknown = uint.MaxValue;
         private const int ConvertedWords = 128 * 1024; // 256 KiB: the piece of a Bgra5551 upload
+        private const long ErrorCheckMilliseconds = 5000; // of a release build, between two checks at the end of a frame
 
         private struct Program
         {
@@ -107,6 +105,13 @@ namespace ClassicUO.Graphics.Gles
 
                 MakeSamplers();
                 MakeCorners();
+
+                // nothing logs yet: the refusal says it
+                if (TakeErrors("when the device was made"))
+                {
+                    throw new InvalidOperationException("OpenGL ES: out of memory for the device's buffers");
+                }
+
                 uint pixel = 0;
 
                 try
@@ -366,8 +371,27 @@ namespace ClassicUO.Graphics.Gles
             return id;
         }
 
-        protected override GfxTexture CreateTextureCore(int width, int height, GfxFormat format) =>
-            new GlesTexture(this, _lost ? 0 : NewTexture(width, height, GlesStates.Format(format).Internal), width, height, format);
+        /// <exception cref="InvalidOperationException">The driver has no memory for it, as FNA says it.</exception>
+        protected override GfxTexture CreateTextureCore(int width, int height, GfxFormat format)
+        {
+            TakeErrors("before a texture was made", width, height); // what is left from before is not its failure
+
+            if (_lost)
+            {
+                return new GlesTexture(this, 0, width, height, format);
+            }
+
+            var texture = new GlesTexture(this, NewTexture(width, height, GlesStates.Format(format).Internal), width, height, format);
+
+            if (TakeErrors("when a texture was made", width, height) && !_lost)
+            {
+                texture.Dispose();
+
+                throw new InvalidOperationException($"OpenGL ES: out of memory for a texture of {width}x{height} {format}");
+            }
+
+            return texture;
+        }
 
         protected override void UpdateCore(GfxTexture texture, in Rectangle rect, ReadOnlySpan<byte> data)
         {
@@ -438,6 +462,8 @@ namespace ClassicUO.Graphics.Gles
         // the format is Rgba8 or that of the back buffer, which is the same
         protected override GfxTarget CreateTargetCore(int width, int height, GfxFormat format, GfxDepthBuffer depth, bool preserve)
         {
+            TakeErrors("before a target was made", width, height);
+
             if (_lost)
             {
                 return new GlesTarget(this, 0, 0, 0, width, height, depth, preserve); // null would say that memory ran out
@@ -460,10 +486,17 @@ namespace ClassicUO.Graphics.Gles
 
             var target = new GlesTarget(this, texture, framebuffer, renderbuffer, width, height, depth, preserve);
 
-            // also how a lack of memory shows: a part without storage is not complete
+            bool noMemory = TakeErrors("when a target was made", width, height);
+
+            if (_lost)
+            {
+                return target;
+            }
+
+            // a part without storage is not complete either
             uint status = _gl.CheckFramebufferStatus(Gl.DRAW_FRAMEBUFFER);
 
-            if (status != Gl.FRAMEBUFFER_COMPLETE)
+            if (noMemory || status != Gl.FRAMEBUFFER_COMPLETE)
             {
                 CheckLost(); // a lost context gives 0
 
@@ -473,7 +506,8 @@ namespace ClassicUO.Graphics.Gles
                 }
 
                 target.Dispose();
-                TargetError = $"the framebuffer of {width}x{height} {format} with {depth} is not complete (0x{status:X4})";
+                TargetError = noMemory ? $"out of memory for a target of {width}x{height} {format} with {depth}"
+                    : $"the framebuffer of {width}x{height} {format} with {depth} is not complete (0x{status:X4})";
 
                 return null;
             }
@@ -483,6 +517,8 @@ namespace ClassicUO.Graphics.Gles
 
         protected override GfxBuffer CreateBufferCore(GfxBufferKind kind, int bytes, bool dynamic)
         {
+            TakeErrors("before a buffer was made", bytes);
+
             if (_lost)
             {
                 return new GlesBuffer(this, 0, kind, bytes, dynamic);
@@ -492,8 +528,16 @@ namespace ClassicUO.Graphics.Gles
             _gl.GenBuffers(1, &id);
             BindBuffer(target, id);
             _gl.BufferData(target, bytes, null, dynamic ? Gl.STREAM_DRAW : Gl.STATIC_DRAW);
+            var buffer = new GlesBuffer(this, id, kind, bytes, dynamic);
 
-            return new GlesBuffer(this, id, kind, bytes, dynamic);
+            if (TakeErrors("when a buffer was made", bytes) && !_lost)
+            {
+                buffer.Dispose();
+
+                throw new InvalidOperationException($"OpenGL ES: out of memory for a buffer of {bytes} bytes");
+            }
+
+            return buffer;
         }
 
         // WebGL2 never lets a buffer of indices be bound to anything else, nor another one to the binding of the indices
@@ -1145,30 +1189,56 @@ namespace ClassicUO.Graphics.Gles
             _gl.PixelStorei(Gl.PACK_ALIGNMENT, 4);
         }
 
-#if CUO_DEVTOOLS
+        // ---- errors ----
+
         private readonly HashSet<uint> _errors = new HashSet<uint>();
+        private long _nextErrorCheck;
 
-        /// <summary>Gets each kind of OpenGL error once.</summary>
+        /// <summary>Gets each kind of OpenGL error once, with the place.</summary>
         internal Action<string> LogError { get; set; }
-#endif
 
-        /// <summary>To be called by the host at the end of each frame, before it presents. Nothing in a release build.</summary>
-        [Conditional("CUO_DEVTOOLS")]
+        /// <summary>The clock of a release build's checks at the end of a frame.</summary>
+        internal Func<long> Milliseconds { get; set; } = static () => Environment.TickCount64;
+
+        /// <summary>To be called by the host at the end of each frame, before it presents. A developer build asks for errors
+        /// every time, a release build once in a few seconds: the driver may have to wait for its own thread.</summary>
         internal void CheckErrors()
         {
-#if CUO_DEVTOOLS
+#if !CUO_DEVTOOLS
+            long now = Milliseconds();
+
+            if (now < _nextErrorCheck)
+            {
+                return;
+            }
+
+            _nextErrorCheck = now + ErrorCheckMilliseconds;
+#endif
+            TakeErrors("in this frame or before it");
+        }
+
+        /// <summary>Takes what glGetError has. Allocates only for a kind that is logged.</summary>
+        /// <param name="place">For the log, with the size behind "a texture", "a target" or "a buffer".</param>
+        /// <param name="width">Or the bytes of a buffer; 0: no size.</param>
+        /// <returns>Whether GL_OUT_OF_MEMORY was among them.</returns>
+        private bool TakeErrors(string place, int width = 0, int height = 0)
+        {
+            bool noMemory = false;
+
             for (int i = 0; i < 8 && !_lost; i++)
             {
                 uint error = _gl.GetError();
 
                 if (error == 0)
                 {
-                    return;
+                    break;
                 }
 
-                if (_errors.Add(error))
+                noMemory |= error == Gl.OUT_OF_MEMORY;
+
+                if (LogError != null && _errors.Add(error))
                 {
-                    LogError?.Invoke($"OpenGL ES error 0x{error:X4} in this frame or before it; the next ones of this kind are not logged");
+                    LogError($"OpenGL ES error 0x{error:X4} {Sized(place, width, height)}; the next ones of this kind are not logged");
                 }
 
                 if (error == Gl.CONTEXT_LOST)
@@ -1177,8 +1247,13 @@ namespace ClassicUO.Graphics.Gles
                     Lose("GL_CONTEXT_LOST"); // it can give this for ever
                 }
             }
-#endif
+
+            return noMemory;
         }
+
+        // "when a texture was made" becomes "when a texture of 4x4 was made"
+        private static string Sized(string place, int width, int height) =>
+            width == 0 ? place : place.Replace(" was made", height == 0 ? $" of {width} bytes was made" : $" of {width}x{height} was made");
 
         public override void Dispose()
         {
