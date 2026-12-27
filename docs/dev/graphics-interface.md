@@ -74,11 +74,13 @@ Textures are `Rgba8`, `Bgr565` and `Bgra5551`; targets `Rgba8` and the back buff
 
 ### OpenGL errors
 
-`glGetError` is asked after the storage of a texture, a target or a buffer is made, and before it, so that an older error is not taken for its failure. At the end of a frame it is asked every 5 s, in every build. Each kind of error is logged once, with the place.
+`glGetError` is asked after the storage of a texture, a target or a buffer is made, and before it, so that an older error is not taken for its failure. Otherwise the clock decides, in every build: the first frame, or update without a frame, that comes 5 s or more after the last such question asks. Each kind of error that is seen is logged once, with the place.
 
-No call that waits for the driver belongs in every frame: `glGetError`, `glGetGraphicsResetStatus`, any other question, or making a texture or buffer. NVIDIA's driver does the work of the calls in a thread of its own, but when some 50 frames in a row wait for it, it stops doing so until the context ends. Then the client's thread does the work: 250 us a frame instead of 45. FNA's OpenGL is no different there.
+An error asked for late can stand for more than one. The driver keeps flags, not a list: the same error twice is one flag, and a driver with a single flag for all kinds (NVIDIA's on the test PC) gives the first and hides later ones of other kinds. So the log says that something was wrong since the last question, not what all of it was. To find the call, ask at once with `GlesGfxDevice.CheckErrors`, as the tests do.
 
-With vsync the host asks for the reset status after every swap all the same, on purpose: the wait keeps the driver from queueing one more frame, which would show what the player does one refresh later. The price is the driver's thread, also after vsync is turned off again, until the client is started again.
+No call that waits for the driver belongs in every frame: `glGetError`, `glGetGraphicsResetStatus`, any other question, or making a texture or buffer. NVIDIA's driver does the work of the calls in a thread of its own, but when some 50 frames in a row wait for it, it stops doing so until the context ends. Then the client's thread does the work: about 480 us a frame instead of 96 in one measurement (RTX 3090 Ti, three passes and 72 draws at 1080p; FNA's OpenGL 122). Other drivers and hardware were not measured.
+
+With vsync the host asks for the reset status after every swap all the same, on purpose, if the context has that function (without loss notices it does not wait): the wait keeps the driver from queueing one more frame, which would show what the player does one refresh later. The price is the driver's thread, also after vsync is turned off again, until the client is started again.
 
 `GL_OUT_OF_MEMORY` at a creation reaches the caller as with FNA: `CreateTexture` and `CreateBuffer` throw `InvalidOperationException`, `CreateTarget` gives null. While the device itself is made it is a refusal of the backend. Nothing is left behind. In a context that is lost it is the loss, not a lack of memory. An error from before the device is logged as such, and a context that is lost while the device is made is refused.
 
@@ -90,11 +92,15 @@ The signs:
 
 | Sign | Where |
 |---|---|
-| `glGetGraphicsResetStatus` | contexts with notices: once a second, after a swap (with vsync: after every swap), and at once when a swap fails (the first of several); also when a target cannot be made and after a read-back |
+| `glGetGraphicsResetStatus` | contexts with notices: after the first swap, or in the first update without a frame, a second or more after the last such question (with vsync: after every swap), and at once when a swap fails (the first of several); also when a target cannot be made, after a read-back and before a teardown |
 | `EGL_CONTEXT_LOST` as the reason of a failed swap | EGL, also without notices |
-| `GL_CONTEXT_LOST` from `glGetError` | around each creation, and every 5 s at the end of a frame, before the swap |
+| `GL_CONTEXT_LOST` from `glGetError` | around each creation, after a read-back, before a teardown, and by the clock as above, before the swap. Also without notices |
 
-So up to a second of frames can be drawn into a lost context; its calls do nothing. Another failed swap is logged once and is no loss. A driver that gives no notices and no EGL error is not noticed: the client goes on, and a normal exit saves as usual, unless the driver itself ends the process.
+So a second of frames, or a little more, can be drawn into a lost context, and 5 s without notices; its calls do nothing. An update without a frame (minimised, idle) asks through `GfxHost.CheckWithoutPresent`; the client is not woken for it, so one that sleeps hears of the loss when it wakes.
+
+`GfxHost.CheckNow` asks at once, before anything is released: at the exit (`GameController.Exiting`, before the scene is disposed; a lost context then takes the way without a teardown), at a change of scene and in `Unload`. A new place that releases much on the way out needs it too.
+
+Another failed swap is logged once and is no loss. A driver that gives no notices, no EGL error and no `GL_CONTEXT_LOST` is not noticed: the client goes on, and a normal exit saves as usual, unless the driver itself ends the process.
 
 `GpuDeviceLost.TakeDeviceLoss` (after each present and at the start of each update) turns `IsLost` into the state a lost FNA device leads to ([runbook](runbook.md)). `GlesLostTests` calls every public function of the device and the host after a loss and expects no OpenGL call; a new function must be added there.
 
