@@ -18,8 +18,11 @@ public static class PackSignature
 {
     public const string FileName = "manifest.sig";
 
+    /// <summary>The largest file that <see cref="Verify"/> reads.</summary>
+    public const int MaxFileBytes = 8 * 1024;
+
     private const string Algorithm = "ecdsa-p256-sha256";
-    private const int Version = 1, MaxSignatures = 4, MaxFileBytes = 8 * 1024, HashBytes = 32, SignatureBytes = 64;
+    private const int Version = 1, MaxSignatures = 4, HashBytes = 32, SignatureBytes = 64;
 
     private static ReadOnlySpan<byte> Prefix => "UOPACK-MANIFEST-1\n"u8;
 
@@ -122,6 +125,26 @@ public static class PackSignature
         }
         // InvalidOperationException: a string that is not UTF-8.
         catch (Exception e) when (e is JsonException or InvalidOperationException) { return malformed; }
+    }
+
+    /// <summary>The fingerprints that a manifest.sig claims, one per entry of the known algorithm; none for a damaged file.
+    /// A claim says nothing: <see cref="Verify"/> tells whether that key signed.</summary>
+    public static IReadOnlyList<string> NamedKeys(ReadOnlySpan<byte> sigFile)
+    {
+        var keys = new List<string>();
+        if (sigFile.Length > MaxFileBytes) return keys;
+        try
+        {
+            using var document = JsonDocument.Parse(sigFile.ToArray(), new JsonDocumentOptions { AllowDuplicateProperties = false });
+            if (document.RootElement.ValueKind == JsonValueKind.Object &&
+                document.RootElement.TryGetProperty("signatures", out var signatures) && signatures.ValueKind == JsonValueKind.Array &&
+                signatures.GetArrayLength() <= MaxSignatures)
+                foreach (var entry in signatures.EnumerateArray())
+                    if (Text(entry, "algorithm") == Algorithm && Text(entry, "key") is { } key)
+                        keys.Add(key);
+        }
+        catch (Exception e) when (e is JsonException or InvalidOperationException) { keys.Clear(); }
+        return keys;
     }
 
     private static void First(ref string? kept, string fingerprint)
