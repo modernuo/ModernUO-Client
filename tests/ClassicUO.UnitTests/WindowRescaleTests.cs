@@ -39,7 +39,7 @@ namespace ClassicUO.UnitTests
                     Assert.True(SDL_SetWindowMinimumSize(window, (int)(640 * from), (int)(480 * from)));
 
                     SDL_SetWindowPosition(window, 300, 200);
-                    SDL_GetDisplayUsableBounds(SDL_GetDisplayForWindow(window), out SDL_Rect display);
+                    uint id = SDL_GetDisplayForWindow(window);
                     bool resized = false;
 
                     WindowSizing.Rescale(window, from, to, () =>
@@ -47,7 +47,15 @@ namespace ClassicUO.UnitTests
                         // the minimum may have made it grow; the size asked for here may be there already
                         SDL_GetWindowSize(window, out int grownWidth, out int grownHeight);
                         SDL_GetWindowPosition(window, out int x, out int y);
-                        Assert.Equal(((display.w - grownWidth) / 2, (display.h - grownHeight) / 2), (x, y));
+                        SDL_GetDisplayUsableBounds(id, out SDL_Rect display);
+
+                        // SDL's rule. A test beside this one may hold the system's video, with a task bar, in place of the dummy's
+                        if (grownWidth > display.w || grownHeight > display.h)
+                        {
+                            SDL_GetDisplayBounds(id, out display);
+                        }
+
+                        Assert.Equal((display.x + (display.w - grownWidth) / 2, display.y + (display.h - grownHeight) / 2), (x, y));
                         resized = SDL_SetWindowSize(window, newWidth, newHeight);
                     });
 
