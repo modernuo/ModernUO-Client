@@ -112,6 +112,21 @@ public static class PackOutputFiles
 {
     public const string ManifestFile = "manifest.json";
 
+    /// <summary>True for the manifest path of a pack's signature, which is the <see cref="PackSignature.FileName"/> in the
+    /// pack's root and no other. No manifest lists it.</summary>
+    public static bool IsSignature(string relativePath) => string.Equals(relativePath, PackSignature.FileName,
+        OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+
+    /// <summary>Removes a pack's signature; true when there was one. A converter calls this after its checks and before it
+    /// changes the pack's first file, so a run that stops half way leaves no signature.</summary>
+    public static bool DeleteSignature(string packDir)
+    {
+        string path = Path.Combine(packDir, PackSignature.FileName);
+        bool there = File.Exists(path);
+        Delete(path);
+        return there;
+    }
+
     /// <summary>Deletes one output file (a no-op when absent) after checking its folder.</summary>
     public static void Delete(string path)
     {
@@ -140,8 +155,8 @@ public static class PackOutputFiles
 
     /// <summary>
     /// Prepares <paramref name="outDir"/> for a full conversion. A missing or empty folder is fine. A folder holding a
-    /// previous converter output (a manifest.json) loses exactly the files its manifest lists, the manifest itself and
-    /// any crashed-writer temp files beside them; nothing else is touched. Any other non-empty folder is refused: the
+    /// previous converter output (a manifest.json) loses exactly the files its manifest lists, the manifest itself, its
+    /// signature and any crashed-writer temp files beside them; nothing else is touched. Any other non-empty folder is refused: the
     /// converter does not delete what it did not write.
     /// </summary>
     public static int ClearPreviousOutput(string outDir)
@@ -155,12 +170,17 @@ public static class PackOutputFiles
                                                 "Choose a new or empty folder, or delete it yourself.");
         var manifest = ManifestFileIo.Read(manifestPath);
         var dirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { root };
-        int n = 0;
+        var listed = new List<string>(manifest.Files.Count);
         foreach (var f in manifest.Files)
         {
             string p = Path.GetFullPath(Path.Combine(root, f.Path));
             if (Path.IsPathRooted(f.Path) || !PublishedPacks.IsSameOrUnder(p, root) || p.Length == root.Length)
                 throw new InvalidOperationException($"refusing to clear {root}: its manifest names {f.Path}, outside the pack");
+            listed.Add(p);
+        }
+        int n = DeleteSignature(root) ? 1 : 0;
+        foreach (var p in listed)
+        {
             if (!File.Exists(p)) continue;
             Delete(p);
             dirs.Add(Path.GetDirectoryName(p)!);

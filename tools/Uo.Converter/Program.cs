@@ -378,6 +378,20 @@ if (convert && Want("anims"))
     try { bodyPlan = BodyPlan.Build(fm, bodyChoices ??= BodyChoices.Default); }
     catch (BodyChoicesException e) { Console.Error.WriteLine($"body choices: {e.Message}"); return 1; }
 }
+// Refused map options are found before the signature is removed and before anything is cleared. A full conversion
+// clears the facets of the previous output, so only a partial one is checked against them here.
+List<int> mapFacets = [];
+Dictionary<int, int> mapBases = [];
+if (convert && Want("maps"))
+{
+    mapFacets = MapConvert.AvailableFacets(fm).ToList();
+    try
+    {
+        mapBases = MapConvert.Bases(fm, mapFacets);
+        if (only != null) MapConvert.CheckOnDiskOverlays(outDir, mapFacets);
+    }
+    catch (InvalidOperationException e) { Console.Error.WriteLine(e.Message); return 1; }
+}
 if (convert && only == null)
 {
     // No recursive deletes. A full conversion removes only the files the previous output's manifest lists (and
@@ -398,6 +412,7 @@ if (convert && only == null)
 var stats = new Dictionary<string, object>();
 if (convert)
 {
+    PackOutputFiles.DeleteSignature(outDir); // before the first file changes
     var oldManifest = Path.Combine(outDir, "manifest.json");
     var facets = only != null && !Want("maps") && File.Exists(oldManifest) ? ManifestFileIo.Read(oldManifest).Facets : new List<FacetInfo>();
     var previousMetadata = only != null && File.Exists(oldManifest) ? ManifestFileIo.Read(oldManifest).RenderMetadata : null;
@@ -476,13 +491,14 @@ if (convert)
 
     if (Want("maps"))
     {
-        var available = MapConvert.AvailableFacets(fm).ToList();
-        Dictionary<int, int> bases;
-        try { bases = MapConvert.Bases(fm, available); MapConvert.CheckOnDiskOverlays(outDir, available); }
-        catch (InvalidOperationException e) { Console.Error.WriteLine(e.Message); return 1; }
-        foreach (var f in MapConvert.InWriteOrder(available, bases))
+        if (only == null) // what the clearing left: facets no manifest listed
         {
-            int? b = bases.TryGetValue(f, out var bf) ? bf : null;
+            try { MapConvert.CheckOnDiskOverlays(outDir, mapFacets); }
+            catch (InvalidOperationException e) { Console.Error.WriteLine(e.Message); return 1; }
+        }
+        foreach (var f in MapConvert.InWriteOrder(mapFacets, mapBases))
+        {
+            int? b = mapBases.TryGetValue(f, out var bf) ? bf : null;
             var s = Stage($"map facet {f}", () => MapConvert.Facet(fm, f, outDir, b));
             stats[$"map{f}"] = s;
             facets.Add(FacetFileIo.Read(Path.Combine(outDir, "map", f.ToString())));

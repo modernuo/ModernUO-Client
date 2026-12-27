@@ -40,6 +40,7 @@ public static class RenderPoseConvert
         manifest.Files.Sort((a, b) => StringComparer.Ordinal.Compare(a.Path, b.Path));
         PublishedPacks.EnsureOutputDir(pack);
         // Stage both encoded members before replacing either. The profile hash makes an interrupted pair inadmissible.
+        PackOutputFiles.DeleteSignature(pack);
         using var profileFile = ReplacingFile.Create(Path.Combine(pack, RenderPoseFile.ProfilesPath));
         using var poseFile = ReplacingFile.Create(Path.Combine(pack, RenderPoseFile.PosesPath));
         profileFile.Write(profiles); poseFile.Write(poses);

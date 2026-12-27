@@ -56,6 +56,7 @@ public static class RenderMetadataConvert
         byte[] bytes = RenderMetadataFile.Encode(table);
         UpdateManifest(pack, manifest, Describe(table, bytes), bytes.Length);
         PublishedPacks.EnsureOutputDir(pack);
+        PackOutputFiles.DeleteSignature(pack);
         ReplacingFile.WriteAllBytes(Path.Combine(pack, RenderMetadataFile.ItemsFileName), bytes);
         ManifestFileIo.Write(manifestPath, manifest);
     }

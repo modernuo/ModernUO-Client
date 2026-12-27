@@ -29,6 +29,7 @@ public static class RenderClipConvert
             Sha256=hash, SourceSetSha256=clips.SourceSetSha256, Dependencies=clips.Dependencies.ToArray().ToList() });
         manifest.RenderMetadata.Sort((a,b)=>StringComparer.Ordinal.Compare(a.Path,b.Path));
         PublishedPacks.EnsureOutputDir(pack);
+        PackOutputFiles.DeleteSignature(pack);
         ReplacingFile.WriteAllBytes(Path.Combine(pack,RenderClipFile.FileName),bytes);
         ManifestFileIo.Write(path,manifest);
     }

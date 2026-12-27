@@ -57,6 +57,7 @@ public static class RenderPlacementPatchConvert
         manifest.RenderMetadata.Sort((a, b) => StringComparer.Ordinal.Compare(a.Path, b.Path));
         manifest.Files.Sort((a, b) => StringComparer.Ordinal.Compare(a.Path, b.Path));
         PublishedPacks.EnsureOutputDir(pack);
+        PackOutputFiles.DeleteSignature(pack);
         foreach (var pair in replacements) ReplacingFile.WriteAllBytes(Path.Combine(pack, pair.Key), pair.Value);
         ManifestFileIo.Write(Path.Combine(pack, "manifest.json"), manifest);
     }

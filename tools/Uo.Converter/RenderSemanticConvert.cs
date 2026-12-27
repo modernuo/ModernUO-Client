@@ -99,6 +99,7 @@ public static class RenderSemanticConvert
             manifest.Files.Add(new() { Path = output.Key, Size = output.Value.Length, Sha256 = Convert.ToHexStringLower(SHA256.HashData(output.Value)) });
         manifest.Files.Sort((a, b) => StringComparer.Ordinal.Compare(a.Path, b.Path));
         PublishedPacks.EnsureOutputDir(pack);
+        PackOutputFiles.DeleteSignature(pack);
         foreach (var output in outputs) ReplacingFile.WriteAllBytes(Path.Combine(pack, output.Key), output.Value);
         ManifestFileIo.Write(path, manifest);
     }
