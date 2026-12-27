@@ -113,16 +113,20 @@ Direct3D 12 and then Vulkan in one process is safe without SDL's debug mode (`Vu
 
 When a resize finds no memory, the old back buffer stays, and the client asks again once a second (`GameController.BackBufferRetryDue`). A screenshot is saved by the next frame, as with OpenGL ES.
 
-SDL_GPU does not say that the device is lost; its functions fail with a text. The backend reaches SDL_GPU only through `SdlGpuCalls`, which looks at the text of every failure: waits, fence queries, maps, allocations, uploads, submits, the window, also while the device is made and at its end. A text that names the loss is one at once: `DEVICE_LOST` on Vulkan, and on Direct3D 12 the code behind Windows' translated sentence (`SdlGpuCalls.NamesLoss`). From then on `SdlGpuCalls` lets no call through, also none that releases or destroys, so what was under way stops before its next one. A new native function goes there, with the same two rules. The GPU renderer calls SDL itself; it asks `GfxDevice.LostByFailure` after a failed fence query, wait or map, and is left alone after the loss. `SdlGpuLostTests` lets each call of a session fail in turn, and checks every public function after a loss.
+SDL_GPU does not say that the device is lost; its functions just fail. One rule takes the place of repairs, since going on after refused work leaves something behind each time: memory that piles up, a sprite without its content, a window that is still in use.
 
-Any other failed submit, acquire or upload loses its frame. A disturbed display does that for a moment, so lost frames are a loss only when there are at least three, the last one 2000 ms or more after the first, with fewer than 100 good frames between them (`SdlGpuHost.MostLostFrames`, `LostFor`, `GoodFrames`). The host decides that after the submit, before it changes the present mode, resizes or claims the window again, and at the end before the teardown. Until then a lost frame takes at least 16 ms, so the client does not spin. SDL loses the fence of a submit whose present fails, so the next submits ask for none until one succeeds. A window that gives no texture without an error loses no frame. A pipeline that cannot be made during play loses none either: it is logged once, and what it draws is missing.
+| What failed | What it is |
+| --- | --- |
+| Work: a submit, a command buffer, a cancel, a map, a wait, a fence query, room for an upload | a lost device at once, whatever the text |
+| The window: its texture, or a claim of it | nothing at first. The frame is submitted, so what it drew into targets counts, and only nobody saw it. A loss when it goes on for 2000 ms and at least three times (`SdlGpuHost.FailsFor`, `MostTries`) without one frame that was shown |
+| Making a texture, a buffer or a pipeline | what the caller makes of it: another art size, Compatibility, a log line |
+| Any of them with a text that names the loss | a lost device at once |
 
-After a failed submit that had the window's texture SDL may still have it in use: on Vulkan with the semaphore of the next acquire, on Direct3D 12 with a reference to the back buffer. So the host releases the window and claims it again before anything asks for the next texture (`SdlGpuGfxDevice.WindowIsStuck`). It does the same after a present mode that SDL refuses, which may leave the window without a swapchain (Direct3D 12). The new claim has vsync, and the mode that was asked for is set again, except a refused one: that waits until a setting changes. If the claim fails, that is a loss.
+The text that names it is `DEVICE_LOST` on Vulkan, and on Direct3D 12 the code behind Windows' translated sentence (`SdlGpuCalls.NamesLoss`). A fence query and the release of a window tell a failure by the text alone, so the text is cleared before them.
 
-`GfxHost.FrameLost` tells after a present that the frame's drawing may never have run, in targets too. What must go back then is kept only with a host that can tell it (`GfxHost.TellsLostFrames`, not FNA):
+The backend reaches SDL_GPU only through `SdlGpuCalls`, which applies the rule. After a loss it lets no call through, also none that releases or destroys, so what was under way stops before its next one. A new native function goes there. The GPU renderer calls SDL itself. On our device `Renderer.Refused` does the same for it: it tells the host's device (`GfxDevice.NoteLoss`), ends what is under way with a `GpuFenceException`, and its teardown then ends the workers only. On FNA's device it does nothing. `SdlGpuLostTests` lets each call of a session fail in turn, with and without a text that names the loss, and checks every public function after one.
 
-- `RenderTargets.EndFrame`: whether the world is complete and with which lights it is composed. What the current frame draws replaces the confirmed state only when the frame was not lost. A new pair of world targets (art recovery) replaces the old one only then, too; until then both are in memory.
-- `GameScene.EndWorldFrame`: the picture that a hold shows, the lights baked in that frame (all are baked again), and an art recovery that the frame completed: it goes on, with its whole time again.
+A frame that is not shown takes at least 16 ms, also that of a minimised window, so the client does not spin. After a present mode that SDL refuses the window may have no swapchain (Direct3D 12), so the host releases it and claims it again, with vsync. The mode that was asked for is set again, except a refused one: that waits until a setting changes. If the claim fails, each present tries it again, and the window is asked for no texture until then.
 
 A frame is two command buffers, the uploads and then the drawing, so an upload ends no render pass. All uploads of a frame run before all its draws. Three rules keep that correct:
 
@@ -140,17 +144,16 @@ Passes and draws (`SdlGpuPasses.cs`):
 - Sprite instances are a strip of four corners from a buffer of the device, so the index buffer stays bound.
 - All pipelines declare the same three vertex buffers. SDL's Direct3D 12 driver sends the strides when a buffer is bound, not when the pipeline changes. Its Vulkan driver binds from slot 0 up, so the first instances of a pass bind all three.
 
-A pipeline (`SdlGpuPipelines.cs`) is found by program, blend, depth mode and target format, packed into one integer. Those of a normal frame are built with the device: for our targets, and for the composite also in the window's format (BGRA on Direct3D 12 and Vulkan). Another one is built at its first draw and given to `SdlGpuGfxDevice.Log` once, in dev builds. If it cannot be built, its draws are left out and it counts once as a failed submit.
+A pipeline (`SdlGpuPipelines.cs`) is found by program, blend, depth mode and target format, packed into one integer. Those of a normal frame are built with the device: for our targets, and for the composite also in the window's format (BGRA on Direct3D 12 and Vulkan). Another one is built at its first draw and given to `SdlGpuGfxDevice.Log` once, in dev builds. If it cannot be built, its draws are left out and the log says it once.
 
 SDL is called through `ISdlGpuApi`, which must keep a single implementation in the client: NativeAOT then calls it directly. `SdlGpuUploadTests` and `SdlGpuHostTests` run on `FakeSdlGpu`, whose GPU can lag behind, and `SdlGpuDriverTests` on real devices, without a window or on a hidden one, in SDL's debug mode: a message of the Direct3D 12 debug layer or the Vulkan validation layers, where they are installed, fails the test, except for the few that `SdlGpuContext` lists. It also runs all of `GfxContractTests` on them and compares random scenes between the two.
 
 `SdlGpuHost` is its `GfxHost`:
 
 - `BindWindow` makes the device and claims the window. The driver is an argument. SDL would take the hint and the variable `SDL_GPU_DRIVER` before it, so the hint is set for the call and put back.
-- An upload that SDL did not take is recorded again with the next submit. The ring gives memory back only on proof that the GPU is done: a fence, or a successful wait for idle.
+- The upload ring gives memory back only when the fence of its submit is done.
 - A buffer that the open pass has bound ends the pass when it is disposed: SDL's Direct3D 12 driver reads the bound buffers again at the next draw.
 - Without memory for a larger back buffer the old one stays, and the camera, the viewport and the targets go by its size until a retry, once a second, succeeds. The render targets have no such rule on any backend: the old one goes, and without memory for the new one the client ends with the reason.
-- A fence whose wait failed goes back to SDL only when a later submit finds it done: SDL would give it to the next submit.
 - A present that failed (`GfxHost.PresentFailed`) keeps the pending change, so the frame is drawn again at the usual rate. OpenGL ES does the same.
 - `land_surface_clip` starts only when `PrepareLandClip` has built all its pipelines.
 - The back buffer of an ordinary frame is the window's texture. The device asks for it at the first draw of a pass on the back buffer, on the drawing command buffer. That is the composite, so the wait for a free frame (two may be in flight, SDL's default) comes after the building of the frame. `GfxHost.WindowWait` has its time. FrameStats counts it as `Present`, as before, and takes it out of the drawing, the composite and the batcher's calls.
@@ -178,13 +181,13 @@ With `world_renderer` `gpu` or `auto` the drivers are tried in another order: Vu
 | Command buffer | its own | the frame's, from `GfxHost.FrameCommands` through `FrameInput.Commands` |
 | Submit | at once, so the world comes before all that FNA draws in the frame | with the frame |
 | What lies over the world | may be drawn before the call | must be drawn after it: `GameScene.DefersOverlay` records it, and it is replayed |
-| Staging slots are free | after a fence of its own | after the frame's fence, from `GfxHost.SubmitReceiver`; after a failed submit, a later frame's fence |
+| Staging slots are free | after a fence of its own | after the frame's fence, from `GfxHost.SubmitReceiver` |
 
 Rules for the shared frame:
 
-- `ISubmitReceiver.Submitted` comes after every submit of a drawing command buffer, also without a world in it, and after a read-back in the middle of a frame. There is one receiver. It gets a fence only when it said so just before (`WantsFence`), and zero when the host could not ask for one: when the frame carries staging copies, or an earlier failed one is not resolved. It releases the fence, and not before a wait on it succeeded. The end of the device tells it nothing, so the world goes first: its `Dispose` waits for the GPU and releases the fences. Those whose wait failed are left to the device.
-- A failed submit does not say whether the GPU got the frame: both drivers can fail after they sent it. So its staging slots stay taken until a later fence is done, and the renderer forgets what its pages and chunks hold and sends them again (`Renderer.FramesLost`). `GameScene` does that before it decides whether to hold the picture, so the last one stays until the world is there again. The kept recordings of the interface and its baked border are drawn again too (`GfxHost.PresentFailed`).
-- `FrameCommands` gives zero when SDL has no command buffer. Then nothing is taken from the upload queues.
+- `ISubmitReceiver.Submitted` comes after every submit of a drawing command buffer that did not fail, also without a world in it, and after a read-back in the middle of a frame. There is one receiver. It gets a fence only when it said so just before (`WantsFence`): when the frame carries staging copies. It releases the fence, and not before a wait on it succeeded. The end of the device tells it nothing, so the world goes first: its `Dispose` waits for the GPU and releases the fences.
+- After a failed present (`GfxHost.PresentFailed`) the kept recordings of the interface and its baked border are drawn again.
+- `FrameCommands` gives zero when SDL has no command buffer: the device is lost. Then nothing is taken from the upload queues.
 - An ordinary frame is one submit, or two with uploads of the interface. A full upload ring and a read-back add some. The counter `gpu_submits` of FrameStats has the number.
 
 The renderer's page arrays for animations have an integer format and sampler usage. The shaders only `Load` from them, which Vulkan and Direct3D 12 can. SDL's debug mode refuses such textures with an assertion, so with `CUO_SDLGPU_DEBUG=1` the GPU renderer is refused before it makes one (`GfxHost.GpuRendererRefusal`). `SharedFrameTests` runs it on real devices without that mode.
