@@ -4,6 +4,7 @@ using ClassicUO.Configuration;
 using ClassicUO.Game.Data;
 using ClassicUO.Game.GameObjects;
 using ClassicUO.Game.Managers;
+using ClassicUO.Game.UI.Controls;
 using ClassicUO.Game.UI.Gumps;
 using ClassicUO.Game.UI.Gumps.CharCreation;
 using ClassicUO.Game.UI.Gumps.Login;
@@ -40,6 +41,8 @@ namespace ClassicUO.Game.Scenes
     internal sealed class LoginScene : Scene
     {
         private Gump _currentGump;
+        private Gump _packLine;
+        private readonly PackLoginBox _packBox = new PackLoginBox();
         private LoginSteps _lastLoginStep;
         private uint _pingTime;
         private long _reconnectTime;
@@ -73,6 +76,7 @@ namespace ClassicUO.Game.Scenes
 
             UIManager.Add(new LoginBackground(_world));
             UIManager.Add(_currentGump = new LoginGump(_world, this));
+            ShowPackLine();
 
             Client.Game.Audio.PlayMusic(Client.Game.Audio.LoginMusicIndex, false, true);
 
@@ -111,6 +115,8 @@ namespace ClassicUO.Game.Scenes
             UIManager.GetGump<LoginBackground>()?.Dispose();
 
             _currentGump?.Dispose();
+            _packLine?.Dispose();
+            _packBox.Close();
 
             // UnRegistering Packet Events
             NetClient.Socket.Connected -= OnNetClientConnected;
@@ -134,6 +140,7 @@ namespace ClassicUO.Game.Scenes
                 g.Dispose();
 
                 _lastLoginStep = CurrentLoginStep;
+                ShowPackLine();
             }
 
             if (Reconnect && DeviceLostRule.AutoReconnects(true, GpuDeviceLost.Surviving) && (CurrentLoginStep == LoginSteps.PopUpMessage || CurrentLoginStep == LoginSteps.Main) && !NetClient.Socket.IsConnected)
@@ -173,6 +180,46 @@ namespace ClassicUO.Game.Scenes
                 _pingTime = Time.Ticks + 60000;
             }
         }
+
+        /// <summary>What the checks of the pack found (<see cref="PackNotices.LoginLine"/>), on every step of the login:
+        /// above the login panel on the first one, at the top on the others. Again when a result arrives.</summary>
+        internal void ShowPackLine()
+        {
+            string line = PackNotices.LoginLine;
+
+            _packLine?.Dispose();
+            _packLine = null;
+
+            if (line == null)
+            {
+                return;
+            }
+
+            var label = new Label(line, true, 0x0021, 600, 1, FontStyle.BlackBorder) { AcceptMouseInput = false };
+
+            _packLine = new Gump(_world, 0, 0)
+            {
+                X = 20,
+                Y = CurrentLoginStep == LoginSteps.Main ? 220 : 4,
+                Width = label.Width,
+                Height = label.Height,
+                CanMove = false,
+                CanCloseWithRightClick = false,
+                AcceptMouseInput = false,
+                LayerOrder = UILayer.Over
+            };
+
+            _packLine.Add(label);
+            UIManager.Add(_packLine);
+        }
+
+        internal void ShowPackBox(string text) => _packBox.Show(() =>
+        {
+            var box = new MessageBoxGump(_world, 400, 200, text, null, true) { X = 120, Y = 100 };
+            UIManager.Add(box);
+
+            return box.Dispose;
+        });
 
         private Gump GetGumpForStep()
         {

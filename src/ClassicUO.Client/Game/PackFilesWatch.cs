@@ -20,8 +20,15 @@ namespace ClassicUO.Game
         private static readonly TimeSpan StopWait = TimeSpan.FromSeconds(2);
         private static CancellationTokenSource _stop;
 
+        // volatile: the worker writes it when its result cannot be handed over
+        private static volatile PackFileState _state;
+
         /// <summary>Main thread, like <see cref="Listing"/>: for a later question by the shard.</summary>
-        public static PackFileState State { get; private set; }
+        public static PackFileState State
+        {
+            get => _state;
+            private set => _state = value;
+        }
 
         /// <summary>The files of the pack folder as the check listed them.</summary>
         public static IReadOnlyList<PackFileStamp> Listing { get; private set; } = [];
@@ -32,9 +39,10 @@ namespace ClassicUO.Game
         public static bool Wanted(Settings settings) =>
             settings != null && (PackTrust.ParseMode(settings.PackSignatureSetting, out _) != PackSignatureMode.Off || settings.PackReport);
 
-        /// <param name="post">Runs an action on the main thread; called from the worker, once.</param>
+        /// <param name="post">Runs an action on the main thread; called from the worker, once. False: it will not run, and
+        /// the state ends as not checked.</param>
         /// <param name="arrived">The result, on the main thread.</param>
-        public static void Start(Settings settings, string packRoot, ManifestSnapshot snapshot, Action<Action> post,
+        public static void Start(Settings settings, string packRoot, ManifestSnapshot snapshot, Func<Action, bool> post,
             Action<PackSignatureMode, PackFileReport> arrived, string noteFolder = null)
         {
             Stop();
@@ -49,18 +57,26 @@ namespace ClassicUO.Game
             CancellationToken token = stop.Token;
             State = PackFileState.Running;
 
-            Worker = new Thread(() => Run(packRoot, snapshot, noteFolder, token, (report, listing) => post(() =>
+            Worker = new Thread(() => Run(packRoot, snapshot, noteFolder, token, (report, listing) =>
             {
-                // the client ended, or started over, while this was on its way
-                if (token.IsCancellationRequested)
+                bool posted = post(() =>
                 {
-                    return;
-                }
+                    // the client ended, or started over, while this was on its way
+                    if (token.IsCancellationRequested)
+                    {
+                        return;
+                    }
 
-                Listing = listing;
-                State = report.State;
-                arrived(mode, report);
-            })))
+                    Listing = listing;
+                    State = report.State;
+                    arrived(mode, report);
+                });
+
+                if (!posted && !token.IsCancellationRequested)
+                {
+                    State = PackFileState.NotChecked;
+                }
+            }))
             {
                 Name = "CUO_PACK_FILES",
                 IsBackground = true,

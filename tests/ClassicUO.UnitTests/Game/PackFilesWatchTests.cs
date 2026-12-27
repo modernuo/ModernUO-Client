@@ -68,7 +68,14 @@ namespace ClassicUO.UnitTests.Game
         }
 
         private void Start(Settings settings, ManifestSnapshot snapshot) =>
-            PackFilesWatch.Start(settings, Pack, snapshot, _posted.Add, (mode, report) => _arrived.Add((mode, report)), Notes);
+            PackFilesWatch.Start(settings, Pack, snapshot, Post, (mode, report) => _arrived.Add((mode, report)), Notes);
+
+        private bool Post(Action action)
+        {
+            _posted.Add(action);
+
+            return true;
+        }
 
         private void RunPosted()
         {
@@ -158,7 +165,60 @@ namespace ClassicUO.UnitTests.Game
             PackFilesWatch.State.Should().Be(PackFileState.NotChecked);
         }
 
+        [Fact]
+        public void A_Refused_Hand_Over_Ends_As_Not_Checked()
+        {
+            var snapshot = WritePack();
+            var refused = new List<Action>();
+
+            PackFilesWatch.Start(new Settings { PackSignatureSetting = "warn" }, Pack, snapshot,
+                action => { refused.Add(action); return false; }, (mode, report) => _arrived.Add((mode, report)), Notes);
+            PackFilesWatch.Worker.Join(Long).Should().BeTrue();
+
+            refused.Should().ContainSingle();
+            PackFilesWatch.State.Should().Be(PackFileState.NotChecked);
+            PackFilesWatch.Listing.Should().BeEmpty();
+            _arrived.Should().BeEmpty();
+        }
+
         // ---- messages ----
+
+        [Fact]
+        public void A_Box_Shown_Just_Before_The_Login_Ends_Is_Closed()
+        {
+            var login = new PackLoginBox();
+            int shown = 0, closed = 0;
+            Func<Action> show = () => { shown++; return () => closed++; };
+
+            PackNotices.Arrived(PackSignatureMode.Require, new PackFileReport(PackFileState.Differ, 1, "art/page.bin"), false,
+                _printed.Add, _ => login.Show(show));
+            login.Close();
+
+            (shown, closed).Should().Be((1, 1));
+            PackNotices.EnteredGame(_printed.Add);
+            _printed.Should().Equal(PackNotices.FilesLine);
+
+            login.Show(show); // a result after the login ended
+
+            shown.Should().Be(1);
+        }
+
+        [Fact]
+        public void The_Login_Scene_Owns_The_Box_And_The_Line()
+        {
+            string client = Path.Combine(Ecs.WriteSiteScanner.FindRepoRoot(), "src", "ClassicUO.Client");
+            string scene = File.ReadAllText(Path.Combine(client, "Game", "Scenes", "LoginScene.cs"));
+            string screen = File.ReadAllText(Path.Combine(client, "Game", "PackScreen.cs"));
+
+            screen.Should().NotContain("UIManager.Add").And.Contain("ShowPackBox").And.Contain("ShowPackLine");
+            int unload = scene.IndexOf("public override void Unload()", StringComparison.Ordinal);
+            int update = scene.IndexOf("public override void Update()", StringComparison.Ordinal);
+            scene[unload..update].Should().Contain("_packBox.Close()").And.Contain("_packLine?.Dispose()");
+            // at the start of the screen and again at every step of the login
+            scene[..unload].Should().Contain("ShowPackLine();");
+            scene[update..].Should().Contain("ShowPackLine();");
+        }
+
 
         private void Arrive(PackSignatureMode mode, bool inGame, PackFileReport report = null) =>
             PackNotices.Arrived(mode, report ?? new PackFileReport(PackFileState.Differ, 3, "art/page.bin"), inGame, _printed.Add, _boxes.Add);

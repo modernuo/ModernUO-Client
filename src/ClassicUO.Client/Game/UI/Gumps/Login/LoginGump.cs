@@ -20,7 +20,6 @@ namespace ClassicUO.Game.UI.Gumps.Login
         private readonly ushort _buttonOver;
         private readonly Checkbox _checkboxAutologin;
         private readonly Checkbox _checkboxSaveAccount;
-        private Label _packLine;
         private readonly Button _nextArrow0;
         private readonly PasswordStbTextBox _passwordFake;
         private readonly StbTextBox _textboxAccount;
@@ -475,8 +474,6 @@ namespace ClassicUO.Game.UI.Gumps.Login
                 Client.Game.Audio.UpdateCurrentMusicVolume(true);
             };
 
-            ShowPackLine();
-
 
             if (!string.IsNullOrEmpty(_textboxAccount.Text))
             {
@@ -486,22 +483,6 @@ namespace ClassicUO.Game.UI.Gumps.Login
             {
                 _textboxAccount.SetKeyboardFocus();
             }
-        }
-
-        /// <summary>What the checks of the pack found (<see cref="PackNotices.LoginLine"/>), above the login panel. Again
-        /// when a result arrives while the screen is up.</summary>
-        public void ShowPackLine()
-        {
-            string line = PackNotices.LoginLine;
-
-            if (line == null)
-            {
-                return;
-            }
-
-            _packLine?.Dispose();
-
-            Add(_packLine = new Label(line, true, 0x0021, 600, 1, FontStyle.BlackBorder) { X = 20, Y = 220, AcceptMouseInput = false });
         }
 
         public override void OnKeyboardReturn(int textID, string text)

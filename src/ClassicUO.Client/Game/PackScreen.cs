@@ -2,8 +2,6 @@
 
 using ClassicUO.Game.Managers;
 using ClassicUO.Game.Scenes;
-using ClassicUO.Game.UI.Gumps;
-using ClassicUO.Game.UI.Gumps.Login;
 using ClassicUO.Utility.Logging;
 using SDL3;
 using System;
@@ -22,14 +20,20 @@ namespace ClassicUO.Game
         private static Action _pending;
 
         /// <summary>Queued by SDL for the main thread, so nothing looks for the result each frame. One action at a time.</summary>
-        public static void Post(Action action)
+        /// <returns>False: SDL refused, so the action never runs and is not kept.</returns>
+        public static bool Post(Action action)
         {
             _pending = action;
 
             if (!SDL.SDL_RunOnMainThread(Callback, IntPtr.Zero, false))
             {
+                _pending = null;
                 Log.Warn($"[pack] the result of the file check did not reach the client: {SDL.SDL_GetError()}");
+
+                return false;
             }
+
+            return true;
         }
 
         private static void RunPending(IntPtr userData)
@@ -55,16 +59,10 @@ namespace ClassicUO.Game
                 report,
                 Client.Game.Scene is GameScene,
                 text => GameActions.Print(world, text, WarningHue),
-                text =>
-                {
-                    if (Client.Game.Scene is LoginScene)
-                    {
-                        UIManager.Add(new MessageBoxGump(world, 400, 200, text, null, true) { X = 120, Y = 100 });
-                    }
-                }
+                text => (Client.Game.Scene as LoginScene)?.ShowPackBox(text)
             );
 
-            UIManager.GetGump<LoginGump>()?.ShowPackLine();
+            (Client.Game.Scene as LoginScene)?.ShowPackLine();
             Client.Game.NoteChange();
         }
     }

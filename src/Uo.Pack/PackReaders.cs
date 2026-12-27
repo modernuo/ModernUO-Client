@@ -606,7 +606,9 @@ public static class ManifestFileIo
         ReplacingFile.WriteAllText(path, JsonSerializer.Serialize(m, PackJsonContext.Default.Manifest));
     }
 
-    public static Manifest Read(string path) => JsonSerializer.Deserialize(File.ReadAllText(path), PackJsonContext.Default.Manifest)!;
+    public static Manifest Read(string path) =>
+        JsonSerializer.Deserialize(File.ReadAllText(path), PackJsonContext.Default.Manifest)
+        ?? throw new InvalidDataException($"{path}: the file holds null, not a manifest");
 
     public static ManifestSnapshot ReadSnapshot(string path)
     {
