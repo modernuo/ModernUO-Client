@@ -292,6 +292,16 @@ public sealed unsafe partial class WorldRenderer : IDisposable
         return (half - Math.Round(half - center * scale)) / scale;
     }
 
+    /// <summary>After a lost frame (<see cref="Renderer.FramesLost"/>): everything is sent again. A host that can hold its picture
+    /// calls it before it decides that, since the view is unbuilt then; <see cref="Prepare"/> does it otherwise.</summary>
+    public void ForgetLostContents()
+    {
+        if (!Renderer.TakeContentsLost()) return;
+        Chunks.EvictAll();
+        Pages.ForgetResident();
+        AnimPages?.ForgetResident();
+    }
+
     /// <summary>Streaming and the visible chunk list for this camera. Call once per frame before <see cref="Render()"/>.</summary>
     public void Prepare(in WorldCamera cam)
     {
@@ -303,12 +313,7 @@ public sealed unsafe partial class WorldRenderer : IDisposable
         double dt = Math.Min(0.1, (now - _lastTicks) / (double)Stopwatch.Frequency);
 #endif
         _lastTicks = now;
-        if (Renderer.TakeContentsLost())
-        {
-            Chunks.EvictAll();
-            Pages.ForgetResident();
-            AnimPages?.ForgetResident();
-        }
+        ForgetLostContents();
         Frame++;
         _cam = cam;
         _jumped = false;

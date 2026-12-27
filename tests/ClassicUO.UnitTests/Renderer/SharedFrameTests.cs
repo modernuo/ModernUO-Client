@@ -149,6 +149,42 @@ namespace ClassicUO.UnitTests.Renderer
             Assert.Equal((serial, 0), (rig.Copies.Serial, rig.World.Renderer.SubmitFailures));
         }
 
+        [SdlGpuDriverFact("vulkan")] public void Vulkan_AfterADroppedFrame_ThePictureIsHeld() => With("vulkan", HeldAfterADroppedFrame);
+        [SdlGpuDriverFact("direct3d12")] public void Direct3D12_AfterADroppedFrame_ThePictureIsHeld() => With("direct3d12", HeldAfterADroppedFrame);
+
+        // GameScene's order: the bake inputs, the hold decision, the world
+        private static void HeldAfterADroppedFrame(Rig rig)
+        {
+            rig.ShowThePage();
+            var gate = new WorldSettleGate();
+            double now = 0;
+
+            for (int i = 0; i < 5; i++)
+            {
+                Frame(true);
+            }
+
+            Assert.False(gate.Holding);
+            rig.Draw();
+            rig.Context.Device.EndCommands();
+            rig.World.Renderer.FrameSubmitted(false, IntPtr.Zero);
+            rig.Clear(_overlay); // the last picture
+            rig.Host.Present();
+            Assert.True(Frame(false));
+            Assert.Equal(_overlay, rig.Pixel(2, 2));
+
+            bool Frame(bool ready)
+            {
+                rig.Renderer.ApplyBakeInputs(ClassicUO.Game.Managers.Season.Spring);
+                bool hold = gate.Begin(now += 16, rig.World, 0, 0, 0, true, rig.Renderer.Rebakes);
+                rig.Draw(hold);
+                gate.End(ready);
+                rig.Host.Present();
+
+                return hold;
+            }
+        }
+
         // the same through SDL's refusal, as the host tells it, with the renderer's own book-keeping
         [Fact]
         public void ASubmitThatFails_ReachesTheRenderer_AndTheNextFenceFreesTheCopies()

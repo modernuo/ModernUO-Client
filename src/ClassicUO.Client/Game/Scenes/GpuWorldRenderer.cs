@@ -473,6 +473,7 @@ namespace ClassicUO.Game.Scenes
         /// the frame's hold decision so the rebake's unbuilt view is held instead of presented.</summary>
         public void ApplyBakeInputs(Season season)
         {
+            _world.ForgetLostContents(); // drops every chunk too
             SetLandSeason(season);
             _world.GeometricDepth = DepthModel.On;
             _world.WetSurfaceDepth = WetSurfaceDepth.On;
