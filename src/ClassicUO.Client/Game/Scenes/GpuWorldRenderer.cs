@@ -244,11 +244,19 @@ namespace ClassicUO.Game.Scenes
             return false;
         }
 
+        // The world calls SDL_GPU itself, which must not happen on a lost device.
+        private bool DeviceLost => _host.Gfx is { IsLost: true };
+
         /// <summary>EnsureFacet without the exit: false with <paramref name="error"/> (null if this facet failed before).
         /// RendererStartup's world probe uses it at startup, where a failure means Legacy (auto), not an exit.</summary>
         public bool TryEnsureFacet(int facet, out string error)
         {
             error = null;
+
+            if (DeviceLost)
+            {
+                return false; // no failure of the world: the session goes on without drawing
+            }
 
             if (_world != null && _pack.Facet == facet)
             {
@@ -1212,7 +1220,7 @@ namespace ClassicUO.Game.Scenes
         {
             bool hasTexture = target is { IsDisposed: false } && _host.SdlGpuTextureOf(target) != IntPtr.Zero;
 
-            if (_world == null || !hasTexture && !streamOnly)
+            if (_world == null || !hasTexture && !streamOnly || DeviceLost)
             {
                 return false;
             }
@@ -1286,6 +1294,11 @@ namespace ClassicUO.Game.Scenes
                 if (_host.SharesFrame)
                 {
                     _world.FrameCommands = _host.FrameCommands();
+
+                    if (DeviceLost)
+                    {
+                        return false; // found right now; the client hears of it after the present
+                    }
                 }
 
                 // after FrameCommands, which ends the pass and may do a clear on the target
@@ -1485,7 +1498,10 @@ namespace ClassicUO.Game.Scenes
 
             try
             {
-                world?.Dispose(); // waits for the GPU and releases the fences
+                if (!DeviceLost) // the wait may never end there, so what the world has stays until the process ends
+                {
+                    world?.Dispose(); // waits for the GPU and releases the fences
+                }
             }
             finally
             {

@@ -74,6 +74,11 @@ namespace ClassicUO.Graphics.SdlGpu
         private SdlGpuBuffer _appendBuffer;
         private uint _appendSource, _appendOffset, _appendSize;
 
+        private bool _stopped;
+
+        /// <summary>Told of each failure, after it was counted.</summary>
+        public Action<string> Failing { get; init; }
+
         /// <exception cref="InvalidOperationException">There is no memory for the ring.</exception>
         public SdlGpuUploads(ISdlGpuApi api, IntPtr device)
         {
@@ -106,6 +111,19 @@ namespace ClassicUO.Graphics.SdlGpu
 
         /// <summary>Bytes of pixels and buffer data taken for upload, since the start.</summary>
         public long Bytes { get; private set; }
+
+        /// <summary>The device is lost: nothing is taken, sent, waited for or released from here on. On a removed Direct3D 12
+        /// device no fence is ever found done.</summary>
+        public void Stop()
+        {
+            _stopped = true;
+            _commands = _pass = IntPtr.Zero;
+            _memory = null;
+            _appendBuffer = null;
+            _appendSize = 0;
+            _markCount = 0;
+            _copies.Clear();
+        }
 
         /// <param name="data">The rows of the rectangle without gaps.</param>
         public void Update(IntPtr texture, int pixelSize, in Rectangle rect, ReadOnlySpan<byte> data)
@@ -144,9 +162,14 @@ namespace ClassicUO.Graphics.SdlGpu
         }
 
         /// <param name="cycle">Gives the buffer new memory if recorded or running commands use what it has.</param>
-        /// <returns>False: the ring took not all of it.</returns>
+        /// <returns>False: the ring took not all of it. True when the device is lost: it is no failure of the write.</returns>
         public bool Write(SdlGpuBuffer buffer, int offset, ReadOnlySpan<byte> data, bool cycle)
         {
+            if (_stopped)
+            {
+                return true;
+            }
+
             if (cycle && _commands == IntPtr.Zero && _copies.Count != 0)
             {
                 Forget(buffer, IntPtr.Zero); // lost before, and out of date now
@@ -159,7 +182,7 @@ namespace ClassicUO.Graphics.SdlGpu
 
                 if (to == null)
                 {
-                    return false;
+                    return _stopped;
                 }
 
                 piece.CopyTo(new Span<byte>(to, piece.Length));
@@ -266,6 +289,11 @@ namespace ClassicUO.Graphics.SdlGpu
         /// <returns>False: it goes with the next submit.</returns>
         public bool Submit()
         {
+            if (_stopped)
+            {
+                return false;
+            }
+
             RecordAppend();
 
             if (_commands == IntPtr.Zero && _copies.Count != 0)
@@ -360,6 +388,7 @@ namespace ClassicUO.Graphics.SdlGpu
         {
             Failures++;
             FailureReason = _api.Error;
+            Failing?.Invoke(FailureReason);
         }
 
         private bool WaitForOldest()
@@ -403,7 +432,7 @@ namespace ClassicUO.Graphics.SdlGpu
         {
             offset = 0;
 
-            if (_full)
+            if (_full || _stopped)
             {
                 return null; // asking once a frame is enough
             }
@@ -515,6 +544,11 @@ namespace ClassicUO.Graphics.SdlGpu
         /// <summary>What is recorded and not submitted is lost.</summary>
         public void Dispose()
         {
+            if (_stopped)
+            {
+                return;
+            }
+
             if (_memory != null)
             {
                 _api.Unmap(_device, _ring);

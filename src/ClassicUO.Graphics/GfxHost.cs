@@ -131,6 +131,11 @@ namespace ClassicUO.Graphics
         /// <summary>The last <see cref="Present"/> showed nothing, and the next one may. False when the host knows that the device is lost.</summary>
         public bool PresentFailed { get; protected set; }
 
+        /// <summary>What was drawn since the <see cref="Present"/> before the last one may never have been, in targets too: a submit
+        /// failed. Their contents are those of before, and a new target has none. <see cref="PresentFailed"/> is then true as well.
+        /// False on a backend that does not know, and when the device is lost.</summary>
+        public bool FrameLost { get; protected set; }
+
         // ---- how it is presented ----
 
         /// <summary>What was asked for.</summary>

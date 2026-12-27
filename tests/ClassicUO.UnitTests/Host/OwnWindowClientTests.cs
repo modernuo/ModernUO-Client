@@ -3,7 +3,10 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Net;
+using System.Net.Sockets;
 using System.Reflection;
+using System.Threading;
 using ClassicUO.Configuration;
 using ClassicUO.Graphics;
 using ClassicUO.Graphics.Fna;
@@ -11,6 +14,7 @@ using ClassicUO.Graphics.Gles;
 using ClassicUO.Graphics.SdlGpu;
 using ClassicUO.Renderer;
 using ClassicUO.Host;
+using ClassicUO.Network;
 using ClassicUO.UnitTests.Graphics;
 using ClassicUO.UnitTests.TestSupport;
 using ClassicUO.Utility.Logging;
@@ -852,7 +856,7 @@ namespace ClassicUO.UnitTests.Host
             }
         }
 
-        // until a loss is noticed (phase 5, task 9): the client goes on, and the log says it once
+        // fewer than count as a loss: the client goes on, and the log says it once
         [Fact]
         public void AFailedPresent_DoesNotEndTheClient() => RunChild(nameof(FailedPresent));
 
@@ -866,7 +870,7 @@ namespace ClassicUO.UnitTests.Host
             DrawFrame(controller);
             gpu.FailSwapchain = gpu.FailSubmits = true;
 
-            for (int i = 0; i < 100; i++)
+            for (int i = 1; i < SdlGpuHost.MostLostFrames; i++)
             {
                 DrawFrame(controller);
             }
@@ -880,13 +884,101 @@ namespace ClassicUO.UnitTests.Host
             Console.WriteLine($"{nameof(FailedPresent)} done");
         }
 
-        private static GameController CreateSdlGpu(ISdlWindowApi sdl, FakeSdlGpu gpu, List<string> log)
+        /// <summary>Submits that fail without a word of a loss end the drawing, not the session: exit code 0, not the 0xDEAD of an
+        /// automated run.</summary>
+        [Fact]
+        public void Survives_WithTheConnectionOpen()
+        {
+            string output = RunChild(nameof(LostSdlGpu));
+            Assert.Contains("lost by: 3 frames were lost, the last one by: fake reason", output);
+            Assert.Contains("turns after the loss: 20, connected in each: True, the server still has it: True", output);
+            Assert.Contains($"title: {DeviceLostRule.ConnectedTitle}", output);
+        }
+
+        [Fact]
+        public void ClosingTheWindow_SavesAndEnds_WithoutTeardown()
+        {
+            string output = RunChild(nameof(LostSdlGpu));
+            Assert.Contains("saves: Exiting True 1", output);
+            Assert.Contains("SDL_GPU calls after the loss: none", output);
+        }
+
+        internal static void LostSdlGpu()
+        {
+            var sdl = new RecordedSdl();
+            var gpu = new FakeSdlGpu();
+            var content = new Content();
+            GameController controller = CreateSdlGpu(sdl, gpu, new List<string>(), content);
+            using var server = new TcpListener(IPAddress.Loopback, 0);
+            server.Start();
+            NetClient.Socket.Connect("127.0.0.1", (ushort)((IPEndPoint)server.LocalEndpoint).Port);
+            using Socket session = server.AcceptSocket();
+            Assert.True(SpinWait.SpinUntil(() => NetClient.Socket.IsConnected, 10_000));
+            int turns = 0, frames = 0;
+            bool connected = true, open = false;
+            string title = null;
+
+            AppDomain.CurrentDomain.ProcessExit += (_, _) =>
+            {
+                string[] calls = [.. gpu.Calls, .. gpu.AfterLoss];
+                Console.WriteLine($"lost by: {controller.Gfx?.LostReason}");
+                Console.WriteLine($"turns after the loss: {turns}, connected in each: {connected}, the server still has it: {open}");
+                Console.WriteLine($"SDL_GPU calls after the loss: {(calls.Length == 0 ? "none" : string.Join(", ", calls))}");
+                Console.WriteLine($"title: {title}");
+            };
+
+            RunTheClient(nameof(LostSdlGpu), controller, content, () => !sdl.Calls.Contains($"destroy {RecordedSdl.Handle}"), (_, _) =>
+            {
+                GfxTexture page = null;
+                content.Updated = () =>
+                {
+                    if (!GpuDeviceLost.Surviving)
+                    {
+                        Assert.True(++frames < 1000, "the loss was never taken");
+                        page ??= controller.Gfx.CreateTexture(4, 4, GfxFormat.Rgba8);
+                        controller.Gfx.BeginPass(null, GfxLoad.Clear, GfxLoad.Clear, default); // the picture of the next present
+                        gpu.FailSubmits = gpu.Shown != null;
+
+                        return;
+                    }
+
+                    if (turns == 0)
+                    {
+                        gpu.Lost = true;
+                        gpu.Take();
+                    }
+
+                    if (turns < 20)
+                    {
+                        turns++;
+
+                        // what a session goes on with
+                        page?.Dispose();
+                        page = controller.Gfx.CreateTexture(4, 4, GfxFormat.Rgba8);
+                        controller.SetWindowSize(900 + turns, 600);
+                        controller.SetVSync(turns % 2 == 0);
+                        controller.TakeScreenshot();
+                        connected &= NetClient.Socket.IsConnected;
+                        title = controller.Window.Title;
+
+                        if (turns == 20)
+                        {
+                            open = session.Connected && !(session.Poll(0, SelectMode.SelectRead) && session.Available == 0);
+                            var quit = new SDL_Event { type = (uint)SDL_EventType.SDL_EVENT_QUIT }; // the player closes the window
+                            Assert.True(SDL_PushEvent(ref quit));
+                        }
+                    }
+                };
+            });
+        }
+
+        private static GameController CreateSdlGpu(ISdlWindowApi sdl, FakeSdlGpu gpu, List<string> log, Content content = null)
         {
             FnaHost.StartPlatform();
             Settings.GlobalSettings = new Settings { PresentAtDisplayRate = false, VSync = true };
             Settings.CustomSettingsFilepath = Path.Combine(AppContext.BaseDirectory, $"own-window-{Environment.ProcessId}.json");
             CUOEnviroment.NoMessageBox = true;
-            var content = new Content();
+            content ??= new Content();
             var controller = new GameController(_ => new SdlGameHost(content, sdl, () => new SdlGpuHost(gpu, "vulkan", true, false, log.Add, Images.SavePng), false));
             content.Game = controller;
             ClassicUO.Client.UseForTests(controller);

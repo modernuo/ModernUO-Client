@@ -254,6 +254,7 @@ namespace ClassicUO
             }
 
             IsLost = true;
+            Client.Game?.Gfx?.NoteLoss(sdlError); // our own backends then make no call to the driver any more
             Log.Error($"GPU device lost ({where}): {sdlError}. The graphics driver reset; ClassicUO stops drawing and stays connected. Close the window to log out.");
             EnterSurvive();
         }

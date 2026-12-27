@@ -94,6 +94,11 @@ namespace ClassicUO.Graphics.SdlGpu
 
         private void DisposeDrawing()
         {
+            if (IsLost)
+            {
+                return;
+            }
+
             _pipelines?.Dispose();
             _corners?.Dispose();
             _dummy?.Dispose();
@@ -114,7 +119,7 @@ namespace ClassicUO.Graphics.SdlGpu
 
         public override Rectangle Viewport => _viewport;
 
-        protected override string PrepareLandClipCore() => _pipelines.BuildLandClip();
+        protected override string PrepareLandClipCore() => IsLost ? null : _pipelines.BuildLandClip();
 
         // ---- passes ----
 

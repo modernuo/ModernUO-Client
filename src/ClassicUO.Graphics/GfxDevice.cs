@@ -86,6 +86,12 @@ namespace ClassicUO.Graphics
         /// <summary>For the log: how the loss showed; null while <see cref="IsLost"/> is false.</summary>
         public virtual string LostReason => null;
 
+        /// <summary>Somebody else who draws with the native device, the GPU renderer, found it lost: <see cref="IsLost"/> from now
+        /// on. Nothing on a backend that cannot be told.</summary>
+        public virtual void NoteLoss(string reason)
+        {
+        }
+
         /// <summary>Whether a texture, or a target, can have this format. Rgba8 always can.</summary>
         public bool Supports(GfxFormat format, bool target)
         {

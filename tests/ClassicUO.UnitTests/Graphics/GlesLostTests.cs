@@ -336,6 +336,7 @@ namespace ClassicUO.UnitTests.Graphics
                 ["FrameCommands"] = () => Assert.Equal(IntPtr.Zero, host.FrameCommands())
             };
 
+            calls["NoteLoss"] = () => device.NoteLoss("again");
             Assert.Equal(PublicMethods(typeof(GfxDevice)), calls.Keys.Order());
             Assert.Equal(PublicMethods(typeof(GfxHost)), hostCalls.Keys.Order());
 

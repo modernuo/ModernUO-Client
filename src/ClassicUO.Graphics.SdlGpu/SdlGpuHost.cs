@@ -11,8 +11,14 @@ namespace ClassicUO.Graphics.SdlGpu
     /// of SDL's video. A frame is drawn into the window's texture. One that is read (<see cref="WillRead"/>), or whose window has
     /// another size or format by now, is drawn into a texture of ours and copied at its end.
     /// </summary>
-    /// <remarks>SDL makes the window's textures again by itself when the window changes. Two frames may be in flight, SDL's
-    /// default.</remarks>
+    /// <remarks>
+    /// <para>SDL makes the window's textures again by itself when the window changes. Two frames may be in flight, SDL's
+    /// default.</para>
+    /// <para>SDL_GPU does not tell that the device is lost: its functions fail, and the reason is a text. One that names the loss
+    /// counts at once (<see cref="SdlGpuGfxDevice.NamesLoss"/>). Any other failure loses its frame, and <see cref="MostLostFrames"/>
+    /// of them are a loss too, whatever the text: SDL keeps what a failed submit used, a fence too, so they must not go on. On
+    /// a lost device no function of SDL_GPU is called any more, also not at the end.</para>
+    /// </remarks>
     public sealed class SdlGpuHost : GfxHost
     {
         // all that SdlGpuShaders has; the driver takes what it can use
@@ -29,6 +35,12 @@ namespace ClassicUO.Graphics.SdlGpu
         private readonly SavePicture _savePicture;
         private bool _vsync, _mailbox, _claimed, _saidVsync, _modeFailed, _modeWaits, _resizeFailed, _asked, _disposed;
         private int _failures; // of the device, those that were looked at
+        private int _lostFrames, _goodFrames; // the good ones since the last lost one
+
+        /// <summary>So many lost frames are a lost device, if there were never <see cref="GoodFrames"/> good ones between them.
+        /// </summary>
+        internal const int MostLostFrames = 3, GoodFrames = 100;
+
         private IntPtr _window;
         private SdlGpuGfxDevice _device;
         private int _requestedWidth, _requestedHeight;
@@ -163,7 +175,7 @@ namespace ClassicUO.Graphics.SdlGpu
 
         // ---- the frame ----
 
-        public override bool BeginFrame() => HasDevice;
+        public override bool BeginFrame() => HasDevice && !_device.IsLost;
 
         public override bool WillRead()
         {
@@ -181,7 +193,20 @@ namespace ClassicUO.Graphics.SdlGpu
         public override void Present()
         {
             CheckThread();
+            PresentFailed = FrameLost = false;
+
+            if (_device.IsLost)
+            {
+                return;
+            }
+
             _device.Present(out bool shown);
+
+            if (_device.IsLost)
+            {
+                return;
+            }
+
             PresentFailed = !shown && _api.WindowShows(_window);
 
             if (_modeWaits)
@@ -190,9 +215,16 @@ namespace ClassicUO.Graphics.SdlGpu
                 ApplyPresentMode();
             }
 
-            if (_failures != _device.FailedSubmits)
+            if (_failures == _device.FailedSubmits)
             {
-                PresentFailed = true;
+                if (_lostFrames != 0 && ++_goodFrames >= GoodFrames)
+                {
+                    _lostFrames = 0;
+                }
+            }
+            else
+            {
+                PresentFailed = FrameLost = true;
 
                 if (_failures == 0)
                 {
@@ -200,6 +232,17 @@ namespace ClassicUO.Graphics.SdlGpu
                 }
 
                 _failures = _device.FailedSubmits;
+                _goodFrames = 0;
+
+                if (++_lostFrames >= MostLostFrames)
+                {
+                    _device.Lose($"{MostLostFrames} frames were lost, the last one by: {_device.SubmitError}");
+                }
+            }
+
+            if (_device.IsLost)
+            {
+                PresentFailed = FrameLost = false;
             }
         }
 
@@ -215,7 +258,7 @@ namespace ClassicUO.Graphics.SdlGpu
         {
             CheckThread();
 
-            return _device != null && _device.Owns(target) ? ((SdlGpuTarget)target).Handle : IntPtr.Zero;
+            return _device is { IsLost: false } && _device.Owns(target) ? ((SdlGpuTarget)target).Handle : IntPtr.Zero;
         }
 
         public override bool SharesFrame => true;
@@ -280,7 +323,7 @@ namespace ClassicUO.Graphics.SdlGpu
         // FNA3D's choice (XNAToSDL_PresentMode). Only a change goes to SDL: its Vulkan driver makes the swapchain again each time.
         private void ApplyPresentMode()
         {
-            if (!_claimed)
+            if (!_claimed || _device is { IsLost: true })
             {
                 return;
             }
@@ -383,6 +426,11 @@ namespace ClassicUO.Graphics.SdlGpu
 
             if (!Gfx.ReadPixels(null, new(0, 0, width, height), pixels))
             {
+                if (Gfx.IsLost)
+                {
+                    return false; // told by the client
+                }
+
                 _log?.Invoke($"SDL_GPU ({_driver}): no screenshot, the back buffer cannot be read: {_api.Error}");
 
                 return false;
@@ -412,6 +460,7 @@ namespace ClassicUO.Graphics.SdlGpu
         public override string AdapterName => Device == IntPtr.Zero ? null : _adapter;
 
         /// <inheritdoc/>
+        /// <remarks>A lost device is left to the end of the process, and so is SDL's part of the window.</remarks>
         public override void Dispose()
         {
             CheckThread();
@@ -423,6 +472,17 @@ namespace ClassicUO.Graphics.SdlGpu
             _disposed = true;
             Gfx = null;
             _device?.EndCommands(); // they may hold the window's texture
+
+            if (_device is { IsLost: true })
+            {
+                _device.Dispose();
+                _device = null;
+                Device = IntPtr.Zero;
+                _claimed = false;
+                _api.ClearError();
+
+                return;
+            }
 
             // SDL waits for the GPU in here, so all that is released after it goes at once
             if (_claimed)

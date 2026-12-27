@@ -89,6 +89,15 @@ namespace ClassicUO.UnitTests.Graphics
         public Func<Pipeline, bool> NoPipelineFor = _ => false;
         public SDL_GPUShaderFormat Formats = SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_SPIRV;
 
+        /// <summary>The backend knows that the device is lost: from now on every use of it is written down.</summary>
+        public bool Lost;
+        public readonly List<string> AfterLoss = new();
+
+        private void Used(string what)
+        {
+            if (Lost) AfterLoss.Add(what);
+        }
+
         /// <summary>The bytes of the last pushes.</summary>
         public byte[] VertexUniforms, PixelUniforms;
 
@@ -183,6 +192,7 @@ namespace ClassicUO.UnitTests.Graphics
 
         public bool SupportsPresentMode(IntPtr device, IntPtr window, SDL_GPUPresentMode mode)
         {
+            Used("present modes");
             Check(Windows.ContainsKey(window), "asked before the window was claimed");
 
             return !NoPresentMode.Contains(mode);
@@ -334,6 +344,7 @@ namespace ClassicUO.UnitTests.Graphics
 
         private IntPtr Add(object value)
         {
+            Used($"makes a {value.GetType().Name}");
             IntPtr handle = ++_handles;
             _objects.Add(handle, value);
 
@@ -342,6 +353,7 @@ namespace ClassicUO.UnitTests.Graphics
 
         private T Get<T>(IntPtr handle) where T : class
         {
+            Used($"uses a {typeof(T).Name}");
             if (_objects.TryGetValue(handle, out object value) && value is T found) return found;
 
             Errors.Add($"{handle} is no {typeof(T).Name}");
