@@ -213,7 +213,7 @@ namespace ClassicUO.Graphics.Gles
 
         private long _nextLossCheck;
 
-        /// <summary><see cref="CheckLost"/>, once a second: to be called by the host after each present.</summary>
+        /// <summary><see cref="CheckLost"/>, once a second: to be called by the host after each present, and in updates without one.</summary>
         internal void CheckLostWhenDue()
         {
             long now = Milliseconds();
@@ -1262,7 +1262,8 @@ namespace ClassicUO.Graphics.Gles
         internal Func<long> Milliseconds { get; set; } = static () => Environment.TickCount64;
 
         /// <summary><see cref="CheckErrors"/>, once in a few seconds: to be called by the host at the end of each frame, before it
-        /// presents. An error stays until it is asked for, so none is missed.</summary>
+        /// presents, and in updates without a frame. The driver keeps one flag for a kind of error, and may keep one flag for all
+        /// kinds: what is told late can stand for more errors, of other kinds too, and the place is only "since the last time".</summary>
         /// <remarks>Not in every frame, in no build: the answer has to wait for the driver's own thread. NVIDIA's driver gives that
         /// thread up for good when some 50 frames in a row make it wait, and then every call that reaches it costs the client's
         /// thread several times as much (measured: 250 us a frame instead of 45). The reset status does the same.</remarks>
