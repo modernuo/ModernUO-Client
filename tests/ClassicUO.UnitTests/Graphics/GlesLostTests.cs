@@ -196,6 +196,22 @@ namespace ClassicUO.UnitTests.Graphics
             Assert.Empty(_system.Gl.AfterLoss);
         }
 
+        // the reset status says nothing, or cannot be asked: the pending error is the only sign
+        [Theory]
+        [InlineData("")]
+        [InlineData("GL_KHR_robustness")]
+        public void AReadBack_WithALossInTheErrors_GivesNoPixels(string extensions)
+        {
+            _system.Extensions = extensions;
+            using GlesHost host = Start();
+            host.Present();
+            _now += 16;
+            _system.Gl.PendingErrors.Enqueue(Gl.CONTEXT_LOST);
+            Assert.False(host.Gfx.ReadPixels(null, new Rectangle(0, 0, 1, 1), new byte[4]));
+            Assert.True(host.Gfx.IsLost);
+            Assert.DoesNotContain(_system.Gl.AfterLoss, c => !c.StartsWith("glGetGraphicsResetStatus", StringComparison.Ordinal)); // it may be asked why
+        }
+
         // ---- the kind of context ----
 
         [Theory]

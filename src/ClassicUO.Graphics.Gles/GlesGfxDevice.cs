@@ -204,6 +204,13 @@ namespace ClassicUO.Graphics.Gles
             }
         }
 
+        /// <summary>Asks for both signs of a loss: a context that was not made to tell has only the error.</summary>
+        internal void CheckNow()
+        {
+            CheckLost();
+            CheckErrors();
+        }
+
         private long _nextLossCheck;
 
         /// <summary><see cref="CheckLost"/>, once a second: to be called by the host after each present.</summary>
@@ -1192,7 +1199,7 @@ namespace ClassicUO.Graphics.Gles
                 TurnOver(into, rect.Width * 4);
             }
 
-            CheckLost(); // a lost context reads nothing, and says so only here
+            CheckNow(); // a lost context reads nothing, and says so only here
         }
 
         // in place: a 4K screenshot is 33 MB
