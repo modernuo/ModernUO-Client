@@ -476,12 +476,15 @@ namespace ClassicUO.Graphics.SdlGpu
         }
 
         /// <summary>Copies the back buffer to the window and submits the frame. The back buffer keeps its picture.</summary>
+        /// <param name="shown">The window gave a texture.</param>
         /// <returns>False: the drawing is lost.</returns>
-        internal bool Present()
+        internal bool Present(out bool shown)
         {
             IntPtr texture = AcquireWindow(out uint width, out uint height);
 
-            if (texture != IntPtr.Zero)
+            shown = texture != IntPtr.Zero;
+
+            if (shown)
             {
                 _api.Blit(_commands, new SDL_GPUBlitInfo
                 {

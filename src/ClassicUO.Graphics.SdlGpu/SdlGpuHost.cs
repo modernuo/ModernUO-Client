@@ -71,7 +71,12 @@ namespace ClassicUO.Graphics.SdlGpu
 
         /// <inheritdoc/>
         /// <remarks>SDL_GPU needs no flag, also not on Vulkan and Metal.</remarks>
-        public override ulong PrepareWindow() => 0;
+        public override ulong PrepareWindow()
+        {
+            CheckThread();
+
+            return 0;
+        }
 
         /// <inheritdoc/>
         /// <remarks>Makes the device with all it needs for a frame.</remarks>
@@ -134,6 +139,7 @@ namespace ClassicUO.Graphics.SdlGpu
         /// another one by now, this is a <see cref="Resize"/>: without memory the old one stays.</remarks>
         public override GfxDevice CreateDevice(IntPtr window, int pixelWidth, int pixelHeight, byte[] program)
         {
+            CheckThread();
             ArgumentOutOfRangeException.ThrowIfNegativeOrZero(pixelWidth);
             ArgumentOutOfRangeException.ThrowIfNegativeOrZero(pixelHeight);
 
@@ -157,15 +163,18 @@ namespace ClassicUO.Graphics.SdlGpu
 
         /// <inheritdoc/>
         /// <remarks>Waits here for the window's texture, when the frame is recorded. A window that shows nothing gives none: the
-        /// frame is drawn, and the picture stays in the back buffer.</remarks>
+        /// frame is drawn, and the picture stays in the back buffer. From one on the screen that is no failure, but nobody has seen
+        /// the frame: SDL's Vulkan driver does it when the surface is lost.</remarks>
         public override void Present()
         {
             CheckThread();
-            _device.Present();
-            PresentFailed = _failures != _device.FailedSubmits;
+            _device.Present(out bool shown);
+            PresentFailed = !shown && _api.WindowShows(_window);
 
-            if (PresentFailed)
+            if (_failures != _device.FailedSubmits)
             {
+                PresentFailed = true;
+
                 if (_failures == 0)
                 {
                     _log?.Invoke($"SDL_GPU ({_driver}) lost a frame: {_device.SubmitError}; the next failures are not logged");

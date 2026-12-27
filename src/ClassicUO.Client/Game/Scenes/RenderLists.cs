@@ -765,10 +765,10 @@ namespace ClassicUO.Game.Scenes
             if (layer.VisibleSpriteCount == 0 || layer.VertexBuffer == null || layer.VertexBuffer.IsDisposed)
                 return 0;
 
-            layer.FlushAlphaChanges(batcher.Gfx);
+            if (!layer.FlushAlphaChanges(batcher.Gfx)) return 0;
 
             var indexBuffer = batcher.GetDynamicIndexBuffer(layer.VisibleSpriteCount * 6);
-            layer.UploadVisibleIndices(batcher.Gfx, indexBuffer);
+            if (!layer.UploadVisibleIndices(batcher.Gfx, indexBuffer)) return 0;
 
 #if CUO_DEVTOOLS
             if (typeof(TSubmission) != typeof(OrdinarySubmission)) UltimaBatcher2D.LandBatchCheck.BeginMesh(layer);

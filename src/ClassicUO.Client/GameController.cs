@@ -469,6 +469,11 @@ namespace ClassicUO
             GfxRecorder.Attach(Gfx, Log.Info);
 #endif
             _uoSpriteBatch = new UltimaBatcher2D(Gfx);
+
+            if (Gfx.IsLost)
+            {
+                throw new InvalidOperationException($"{graphics.DriverName} lost its context while it started: {Gfx.LostReason}"); // the buffers made after it hold nothing
+            }
         }
 
         void IHostedGame.Initialize()

@@ -253,6 +253,36 @@ namespace ClassicUO.UnitTests.Host
             Console.WriteLine($"{nameof(SmallDevice)} done");
         }
 
+        // a lost context makes buffers and takes writes as if nothing were wrong
+        [Fact]
+        public void AContextLostWhileTheBatcherIsMade_IsRefused() => RunChild(nameof(LostWithTheBatcher));
+
+        internal static void LostWithTheBatcher()
+        {
+            FnaHost.StartPlatform();
+            Settings.GlobalSettings = new Settings { PresentAtDisplayRate = false, VSync = false };
+            CUOEnviroment.NoMessageBox = true;
+            var good = new GlesHostTests.System_();
+            good.Gl.LostIn = "glGenBuffers";
+            good.Gl.LostInCall = int.MaxValue;
+            new GameController(game => new SdlGameHost(game, new RecordedSdl(), () => new GlesHost(good, false, null), false));
+            int calls = int.MaxValue - good.Gl.LostInCall;
+
+            var bad = new GlesHostTests.System_();
+            (bad.Gl.LostIn, bad.Gl.LostInCall) = ("glGenBuffers", calls); // the last one: the batcher's
+            string refused = null;
+            var controller = new GameController(game => new SdlGameHost(game, new RecordedSdl(), () => new GlesHost(bad, false, null), false, startAgain: (_, reason) =>
+            {
+                refused = reason;
+
+                return new GlesHost(new GlesHostTests.System_(), false, null);
+            }));
+
+            Assert.Contains("lost", refused);
+            Assert.False(controller.Gfx.IsLost);
+            Console.WriteLine($"{nameof(LostWithTheBatcher)} done");
+        }
+
         // what the player types or drags: larger than the device's targets, the camera would show more than is drawn
         [Fact]
         public void AView_IsNoLargerThanTheDevicesTargets() => RunChild(nameof(ViewAboveTheLimit));

@@ -250,6 +250,29 @@ namespace ClassicUO.UnitTests.Network.Packets
         }
 
         [Fact]
+        public void A_Custom_Health_Bar_Looks_Up_No_Colour_That_Stays()
+        {
+            World world = InGame();
+            var bar = new HealthBarGumpCustom(world, world.Mobiles.Get(MOB));
+            bar.Update();
+            Type cache = typeof(ClassicUO.Renderer.SolidColorTextureCache);
+            var known = (System.Collections.IDictionary)cache.GetField("_textures", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.GetValue(null);
+            var kept = new System.Collections.Hashtable(known);
+            known.Clear(); // a look-up would put one in
+
+            try
+            {
+                bar.Update();
+                bar.Update();
+                known.Count.Should().Be(0);
+            }
+            finally
+            {
+                foreach (System.Collections.DictionaryEntry e in kept) known[e.Key] = e.Value;
+            }
+        }
+
+        [Fact]
         public void Status_Of_The_Player()
         {
             World world = InGame();

@@ -334,6 +334,37 @@ namespace ClassicUO.Game.UI.Gumps
 
 
         private bool _oldWarMode, _normalHits, _poisoned, _yellowHits;
+        private bool _linesAreGray, _borderIsRed; // so that an update looks up no colour that stays
+
+        // behind the bars: grey while the owner is out of sight. A change makes the border black.
+        private void PaintLines(bool gray)
+        {
+            if (_linesAreGray == gray)
+            {
+                return;
+            }
+
+            _linesAreGray = gray;
+            _hpLineRed.LineColor = gray ? HPB_COLOR_GRAY : HPB_COLOR_RED;
+
+            if (_manaLineRed != null && _stamLineRed != null)
+            {
+                _manaLineRed.LineColor = _stamLineRed.LineColor = _hpLineRed.LineColor;
+            }
+
+            PaintBorder(false);
+        }
+
+        private void PaintBorder(bool red)
+        {
+            if (_borderIsRed == red)
+            {
+                return;
+            }
+
+            _borderIsRed = red;
+            _border[0].LineColor = _border[1].LineColor = _border[2].LineColor = _border[3].LineColor = red ? HPB_COLOR_RED : HPB_COLOR_BLACK;
+        }
 
         public HealthBarGumpCustom(World world, Entity entity) : base(world, entity)
         {
@@ -450,17 +481,7 @@ namespace ClassicUO.Game.UI.Gumps
                         _background.Hue = 912;
                     }
 
-                    if (_hpLineRed.LineColor != HPB_COLOR_GRAY)
-                    {
-                        _hpLineRed.LineColor = HPB_COLOR_GRAY;
-
-                        _border[0].LineColor = _border[1].LineColor = _border[2].LineColor = _border[3].LineColor = HPB_COLOR_BLACK;
-
-                        if (_manaLineRed != null && _stamLineRed != null)
-                        {
-                            _manaLineRed.LineColor = _stamLineRed.LineColor = HPB_COLOR_GRAY;
-                        }
-                    }
+                    PaintLines(gray: true);
 
                     _bars[0].IsVisible = false;
                 }
@@ -535,17 +556,7 @@ namespace ClassicUO.Game.UI.Gumps
                         _bars[2].IsVisible = true;
                     }
 
-                    if (_hpLineRed.LineColor != HPB_COLOR_RED)
-                    {
-                        _hpLineRed.LineColor = HPB_COLOR_RED;
-
-                        _border[0].LineColor = _border[1].LineColor = _border[2].LineColor = _border[3].LineColor = HPB_COLOR_BLACK;
-
-                        if (_manaLineRed != null && _stamLineRed != null)
-                        {
-                            _manaLineRed.LineColor = _stamLineRed.LineColor = HPB_COLOR_RED;
-                        }
-                    }
+                    PaintLines(gray: false);
 
                     _bars[0].IsVisible = true;
                 }
@@ -554,21 +565,11 @@ namespace ClassicUO.Game.UI.Gumps
                 {
                     if (mobile == World.TargetManager.LastTargetInfo.Serial)
                     {
-                        _border[0].LineColor = HPB_COLOR_RED;
-
-                        if (_border.Length >= 3)
-                        {
-                            _border[1].LineColor = _border[2].LineColor = _border[3].LineColor = HPB_COLOR_RED;
-                        }
+                        PaintBorder(true);
                     }
                     else if (mobile != World.TargetManager.LastTargetInfo.Serial)
                     {
-                        _border[0].LineColor = HPB_COLOR_BLACK;
-
-                        if (_border.Length >= 3)
-                        {
-                            _border[1].LineColor = _border[2].LineColor = _border[3].LineColor = HPB_COLOR_BLACK;
-                        }
+                        PaintBorder(false);
                     }
                 }
 
@@ -670,21 +671,11 @@ namespace ClassicUO.Game.UI.Gumps
 
                     if (World.Player.InWarMode)
                     {
-                        _border[0].LineColor = HPB_COLOR_RED;
-
-                        if (_border.Length >= 3)
-                        {
-                            _border[1].LineColor = _border[2].LineColor = _border[3].LineColor = HPB_COLOR_RED;
-                        }
+                        PaintBorder(true);
                     }
                     else
                     {
-                        _border[0].LineColor = HPB_COLOR_BLACK;
-
-                        if (_border.Length >= 3)
-                        {
-                            _border[1].LineColor = _border[2].LineColor = _border[3].LineColor = HPB_COLOR_BLACK;
-                        }
+                        PaintBorder(false);
                     }
                 }
             }
@@ -693,6 +684,7 @@ namespace ClassicUO.Game.UI.Gumps
         protected override void BuildGump()
         {
             MakeColors();
+            _linesAreGray = _borderIsRed = false; // as they are made below
             WantUpdateSize = false;
 
             Entity entity = World.Get(LocalSerial);
@@ -1183,17 +1175,7 @@ namespace ClassicUO.Game.UI.Gumps
             {
                 _textBox.Hue = _background.Hue = 912;
 
-                if (_hpLineRed.LineColor != HPB_COLOR_GRAY)
-                {
-                    _hpLineRed.LineColor = HPB_COLOR_GRAY;
-
-                    _border[0].LineColor = _border[1].LineColor = _border[2].LineColor = _border[3].LineColor = HPB_COLOR_BLACK;
-
-                    if (_manaLineRed != null && _stamLineRed != null)
-                    {
-                        _manaLineRed.LineColor = _stamLineRed.LineColor = HPB_COLOR_GRAY;
-                    }
-                }
+                PaintLines(gray: true);
             }
         }
 

@@ -89,6 +89,7 @@ namespace ClassicUO.Graphics.Gles
         /// <inheritdoc/>
         public override ulong PrepareWindow()
         {
+            CheckThread();
             _system.SetAttributes();
             _prepared = true;
 
@@ -198,6 +199,7 @@ namespace ClassicUO.Graphics.Gles
         /// <remarks>The device was made by <see cref="BindWindow"/>; here it gets its size.</remarks>
         public override GfxDevice CreateDevice(IntPtr window, int pixelWidth, int pixelHeight, byte[] program)
         {
+            CheckThread();
             ArgumentOutOfRangeException.ThrowIfNegativeOrZero(pixelWidth);
             ArgumentOutOfRangeException.ThrowIfNegativeOrZero(pixelHeight);
 

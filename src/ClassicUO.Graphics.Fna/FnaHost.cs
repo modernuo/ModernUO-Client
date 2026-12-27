@@ -38,12 +38,18 @@ namespace ClassicUO.Graphics.Fna
 
         /// <inheritdoc/>
         /// <remarks>Not for the window of FNA's game, which asks FNA3D itself.</remarks>
-        public override ulong PrepareWindow() => _device.PrepareWindow();
+        public override ulong PrepareWindow()
+        {
+            CheckThread();
+
+            return _device.PrepareWindow();
+        }
 
         /// <inheritdoc/>
         /// <remarks>With FNA's game: when that has made its device, on its own window and in its own size.</remarks>
         public override GfxDevice CreateDevice(IntPtr window, int pixelWidth, int pixelHeight, byte[] program)
         {
+            CheckThread();
             _device.Create(window, pixelWidth, pixelHeight);
             ReadDriver();
             Gfx = _device.CreateGfx(program, SupportsInstancing());

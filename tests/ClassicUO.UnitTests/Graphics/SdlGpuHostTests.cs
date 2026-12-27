@@ -295,6 +295,24 @@ namespace ClassicUO.UnitTests.Graphics
             Assert.Equal(new byte[] { 0, 0, 255, 255 }, _gpu.Shown[..4]);
         }
 
+        // SDL's Vulkan driver gives none, and no error, when the surface is lost
+        [Fact]
+        public void AVisibleWindowWithoutATexture_HasNotShownTheFrame()
+        {
+            Start();
+            _gpu.NoTexture = true;
+            Frame(new Vector4(0, 0, 1, 1));
+            Assert.True(_host.PresentFailed);
+            _gpu.NoTexture = false;
+            _gpu.Minimised = true;
+            Frame(new Vector4(0, 0, 1, 1));
+            Assert.False(_host.PresentFailed);
+            _gpu.Minimised = false;
+            Frame(new Vector4(0, 0, 1, 1));
+            Assert.False(_host.PresentFailed);
+            Assert.Empty(_log);
+        }
+
         [Fact]
         public void AFailedFrame_IsSaidOnce_AndTheNextOnesGoOn()
         {

@@ -46,9 +46,7 @@ namespace ClassicUO.Graphics
         /// <summary>Once, right after the window is made: takes it for this backend. The last step that may refuse; the caller
         /// then disposes this object and the window, and can start with another backend.</summary>
         /// <exception cref="InvalidOperationException">The driver refuses; the message says why.</exception>
-        public virtual void BindWindow(IntPtr window)
-        {
-        }
+        public virtual void BindWindow(IntPtr window) => CheckThread();
 
         /// <summary>Once.</summary>
         /// <param name="window">The SDL window; it must outlive this object.</param>
