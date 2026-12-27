@@ -8,6 +8,7 @@ using ClassicUO.Configuration;
 using ClassicUO.Graphics;
 using ClassicUO.Graphics.Fna;
 using ClassicUO.Graphics.Gles;
+using ClassicUO.Graphics.SdlGpu;
 using ClassicUO.Renderer;
 using ClassicUO.Host;
 using ClassicUO.UnitTests.Graphics;
@@ -53,9 +54,19 @@ namespace ClassicUO.UnitTests.Host
             string output = RunChild(how);
             Assert.Contains("saves: Exiting True 1", output);
             Assert.Contains("GL_GUILTY_CONTEXT_RESET", output);
-            Assert.Contains("turns after the loss: 3, swaps 0, OpenGL calls: none", output);
+            int swapsAfterTheLoss = 0;
+#if !CUO_DEVTOOLS
+            // lost in a frame: its Present swaps before it asks. A developer build asks for errors first, in every frame
+            swapsAfterTheLoss = how == nameof(LostContext) ? 1 : 0;
+#endif
+            Assert.Contains($"turns after the loss: 3, swaps {swapsAfterTheLoss}, OpenGL calls: none", output);
             Assert.Contains($"title: {DeviceLostRule.DisconnectedTitle}", output);
-            Assert.Contains("screenshot waiting: False", output);
+
+            // only here was one waiting at the loss
+            if (how == nameof(LostContextOutsideAFrame))
+            {
+                Assert.Contains("screenshot waiting: False", output);
+            }
         }
 
         [Fact]
@@ -117,7 +128,7 @@ namespace ClassicUO.UnitTests.Host
             CUOEnviroment.NoMessageBox = true;
             var system = new GlesHostTests.System_();
             system.Gl.MaxTexture = system.Gl.MaxRenderbuffer = maxTexture; // read when the device is made
-            var controller = new GameController(_ => new SdlGameHost(content, sdl, () => new GlesHost(system, false, null, FnaImage.SavePng), false));
+            var controller = new GameController(_ => new SdlGameHost(content, sdl, () => new GlesHost(system, false, null, Images.SavePng), false));
             content.Game = controller;
             ClassicUO.Client.UseForTests(controller);
 
@@ -212,6 +223,122 @@ namespace ClassicUO.UnitTests.Host
             Console.WriteLine($"{nameof(FullSizeAboveTheLimit)} done");
         }
 
+        // a gump may be 4096 wide: with less it would fail only when it is opened
+        [Fact]
+        public void ADevice_TooSmallForTheLargestGump_IsRefusedAtTheStart() => RunChild(nameof(SmallDevice));
+
+        internal static void SmallDevice()
+        {
+            FnaHost.StartPlatform();
+            Settings.GlobalSettings = new Settings { PresentAtDisplayRate = false, VSync = false };
+            CUOEnviroment.NoMessageBox = true;
+            var sdl = new RecordedSdl();
+            var small = new GlesHostTests.System_();
+            small.Gl.MaxTexture = 2048;
+            string refused = null;
+
+            var controller = new GameController(game => new SdlGameHost(game, sdl, () => new GlesHost(small, false, null), false, startAgain: (_, reason) =>
+            {
+                refused = reason;
+                Assert.Equal($"destroy {RecordedSdl.Handle}", sdl.Calls[^1]); // the next one gets its own window
+
+                var enough = new GlesHostTests.System_(); // the fake made last is the one that is called
+                enough.Gl.MaxTexture = 4096;
+
+                return new GlesHost(enough, false, null);
+            }));
+
+            Assert.Contains("2048", refused);
+            Assert.Equal(4096, controller.Gfx.MaxTextureSize);
+            Console.WriteLine($"{nameof(SmallDevice)} done");
+        }
+
+        // what the player types or drags: larger than the device's targets, the camera would show more than is drawn
+        [Fact]
+        public void AView_IsNoLargerThanTheDevicesTargets() => RunChild(nameof(ViewAboveTheLimit));
+
+        internal static void ViewAboveTheLimit()
+        {
+            var (controller, _) = CreateGles(new RecordedSdl(), maxTexture: 4096);
+            ((IHostedGame)controller).Initialize();
+            using var seam = new ClassicUO.UnitTests.Network.Packets.GameSeam();
+            var profile = new Profile { GameWindowSize = new Point(6000, 5000) };
+            typeof(ProfileManager).GetProperty(nameof(ProfileManager.CurrentProfile)).SetValue(null, profile);
+            var world = new ClassicUO.Game.World();
+            var scene = new ClassicUO.Game.Scenes.GameScene(world);
+            var view = new ClassicUO.Game.UI.Gumps.WorldViewportGump(world, scene);
+            ClassicUO.Client.UseForTests(controller);
+            var limit = new Point(4096, 4096);
+
+            scene.ApplyProfileViewport(profile);
+            Assert.Equal(limit, new Point(scene.Camera.Bounds.Width, scene.Camera.Bounds.Height));
+            Assert.Equal(limit, view.ResizeViewport(new Point(6000, 5000)));
+            view.SetViewportSize(new Point(7000, 4200));
+            Assert.Equal(limit, new Point(scene.Camera.Bounds.Width, scene.Camera.Bounds.Height));
+            Console.WriteLine($"{nameof(ViewAboveTheLimit)} done");
+        }
+
+        // a client that draws only on change would leave the old picture until something else changes
+        [Fact]
+        public void AFrameThatWasNotShown_IsDrawnAgain() => RunChild(nameof(FailedPresents));
+
+        internal static void FailedPresents()
+        {
+            var (gles, system) = CreateGles(new RecordedSdl());
+            Check(gles, fails => system.SwapFails = fails);
+
+            var gpu = new FakeSdlGpu();
+            Check(CreateSdlGpu(new SdlWindowApi(), gpu, new List<string>()), fails => gpu.FailSubmits = fails);
+            Console.WriteLine($"{nameof(FailedPresents)} done");
+
+            static void Check(GameController controller, Action<bool> fail)
+            {
+                ((IHostedGame)controller).Initialize();
+                Background(controller);
+                DrawFrame(controller);
+                Set(controller, "_changePending", false);
+                fail(true);
+                ((IHostedGame)controller).EndFrame();
+                Assert.True(Get<bool>(controller, "_changePending"));
+                fail(false);
+                Set(controller, "_changePending", false);
+                ((IHostedGame)controller).EndFrame();
+                Assert.False(Get<bool>(controller, "_changePending"));
+            }
+        }
+
+        // the driver refused vsync, so no present blocks: the display's rate is the only limit
+        [Fact]
+        public void ARefusedVSync_LeavesTheDisplayRate() => RunChild(nameof(RefusedVSync));
+
+        internal static void RefusedVSync()
+        {
+            var (controller, system) = CreateGles(new RecordedSdl());
+            ((IHostedGame)controller).Initialize();
+            Settings.GlobalSettings.PresentAtDisplayRate = true;
+            Settings.GlobalSettings.FPS = 0;
+            Settings.GlobalSettings.VsyncPresentOnChange = false;
+            Set(controller, "_displayProbeAt", long.MaxValue); // the fake window is on no display
+            Set(controller, "_displayPeriod", System.Diagnostics.Stopwatch.Frequency / 60);
+
+            controller.GraphicsHost.SetVSync(true);
+            Assert.False(Capped());
+            controller.GraphicsHost.SetVSync(false);
+            Assert.True(Capped());
+            system.IntervalRefused = true;
+            controller.GraphicsHost.SetVSync(true);
+            Assert.Equal((true, false), (controller.GraphicsHost.VSync, controller.GraphicsHost.VSyncInForce));
+            Assert.True(Capped());
+            Console.WriteLine($"{nameof(RefusedVSync)} done");
+
+            bool Capped()
+            {
+                typeof(GameController).GetMethod("DisplayDrawDue", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(controller, [false, false]);
+
+                return Get<bool>(controller, "_displayCapActive");
+            }
+        }
+
         // refused by the other settings, before any window: the player hears of it once
         [WindowsFact]
         public void GlesWithoutOwnWindow_StartsFna_AndTellsThePlayerOnce() =>
@@ -243,6 +370,423 @@ namespace ClassicUO.UnitTests.Host
             Console.WriteLine($"{name} done");
         }
 
+        // ---- SDL_GPU and auto ----
+
+        private static readonly BackendStep[] _all = [new(GraphicsBackend.Gles), new(GraphicsBackend.SdlGpu, "direct3d12"), new(GraphicsBackend.SdlGpu, "vulkan")];
+
+        // Our three backends on fakes, each refused at another step; in a process of its own for RendererStartup's state.
+        private static SdlGameHost StartOnFakes(string setting, BackendStep[] steps, RecordedSdl sdl, GlesHostTests.System_ gles, Dictionary<string, FakeSdlGpu> gpus, bool debug = false)
+        {
+            Settings.GlobalSettings = new Settings { GraphicsBackend = setting, OwnWindow = true, WorldRendererSetting = "compatibility" };
+            Log.Start(LogTypes.All);
+            RendererStartup.ChooseBackend(true);
+
+            GfxHost Make(BackendStep step, out string driver, out string reason)
+            {
+                if (step.Backend == GraphicsBackend.Gles)
+                {
+                    return GlesHost.TryProbe(gles, out driver, out reason) ? new GlesHost(gles, true, null) : null;
+                }
+
+                driver = "";
+                FakeSdlGpu gpu = gpus[step.Driver];
+
+                return SdlGpuHost.TryProbe(gpu, step.Driver, false, out reason) ? new SdlGpuHost(gpu, step.Driver, true, true) { DebugMode = debug } : null;
+            }
+
+            var start = new BackendStart(steps, Make, () => new FnaHost(new FakeFnaHostDevice(), false, false), debug);
+
+            return new SdlGameHost(null, sdl, start.Next, false, startAgain: start.Again);
+        }
+
+
+        private static Dictionary<string, FakeSdlGpu> Gpus() => new() { ["direct3d12"] = new FakeSdlGpu("direct3d12"), ["vulkan"] = new FakeSdlGpu() };
+
+        [Fact]
+        public void Auto_TriesInOrder_AndNamesEachRefusal()
+        {
+            string output = RunChild(nameof(AutoInOrder));
+            int es = output.IndexOf("graphics_backend gles refused: "), d3d12 = output.IndexOf("graphics_backend sdlgpu refused: Direct3D 12: "), vulkan = output.IndexOf("graphics_backend sdlgpu refused: Vulkan: ");
+            Assert.True(es >= 0 && es < d3d12 && d3d12 < vulkan, output);
+            Assert.Contains("no OpenGL here", output);
+            Assert.Contains("; trying Direct3D 12", output);
+            Assert.Contains("no direct3d12 here (driver: Card, SDL_GPU direct3d12); trying Vulkan", output); // SDL's words, adapter and driver
+            Assert.Contains("no vulkan here; starting on FNA", output);
+        }
+
+        internal static void AutoInOrder()
+        {
+            var gles = new GlesHostTests.System_ { Fails = "context", Error = "no OpenGL here" };
+            Dictionary<string, FakeSdlGpu> gpus = Gpus();
+            (gpus["direct3d12"].FailClaim, gpus["direct3d12"].Reason) = (true, "no direct3d12 here");
+            (gpus["vulkan"].FailDevice, gpus["vulkan"].Reason) = (true, "no vulkan here");
+            SdlGameHost host = StartOnFakes("auto", _all, new RecordedSdl(), gles, gpus);
+            Assert.IsType<FnaHost>(host.Graphics);
+            Assert.Null(RendererStartup.BackendNotice); // the player asked for none of them
+
+            // the first one that starts is taken, and the later ones are not asked
+            gpus = Gpus();
+            host = StartOnFakes("auto", _all, new RecordedSdl(), gles, gpus);
+            Assert.Equal("SDL_GPU direct3d12", host.Graphics.DriverName);
+            Assert.True(host.Graphics.VSync);
+            Assert.Equal(PresentModeKind.Mailbox, host.Graphics.PresentMode);
+            Assert.Empty(gpus["vulkan"].Calls);
+            Assert.True(Log.Flush());
+            Console.WriteLine($"{nameof(AutoInOrder)} done");
+        }
+
+        [Fact]
+        public void AFailedStart_LeavesNoWindowAndNoDevice() => RunChild(nameof(FailedSteps));
+
+        internal static void FailedSteps()
+        {
+            foreach (string what in new[] { "probe", "window", "device", "claim", "shaders", "memory", "pipeline" })
+            {
+                var sdl = new RecordedSdl { FailuresLeft = what == "window" ? 1 : 0 };
+                Dictionary<string, FakeSdlGpu> gpus = Gpus();
+                FakeSdlGpu bad = gpus["direct3d12"];
+
+                switch (what)
+                {
+                    case "probe": bad.FailDevice = true; break;
+                    case "device": bad.GivesDriver = "vulkan"; break;
+                    case "claim": bad.FailClaim = true; break;
+                    case "memory": bad.FailTransferBuffers = true; break;
+                    case "shaders": bad.NoPipelineFor = _ => true; break;
+                    case "pipeline": bad.NoPipelineFor = p => bad.Pipelines.Count > 3; break;
+                }
+
+                SdlGameHost host = StartOnFakes("sdlgpu", _all[1..], sdl, null, gpus);
+                Assert.Equal((what, "SDL_GPU vulkan"), (what, host.Graphics.DriverName));
+                Assert.Equal((what, 0, 0), (what, bad.Alive, bad.Windows.Count));
+                Assert.Empty(bad.Errors);
+                int made = sdl.Calls.FindAll(c => c.StartsWith("create")).Count, gone = sdl.Calls.FindAll(c => c.StartsWith("destroy")).Count;
+                Assert.Equal((what, what == "probe" ? 1 : 2, what is "probe" or "window" ? 0 : 1), (what, made, gone)); // a refused window is none
+                Assert.DoesNotContain(sdl.Calls, c => c.StartsWith("hint"));
+                Assert.Null(RendererStartup.BackendNotice); // what was asked for runs
+                host.Dispose();
+                Assert.Equal((what, 0), (what, gpus["vulkan"].Alive));
+            }
+
+#if CUO_DEVTOOLS
+            // in debug mode a Vulkan device after the one of Direct3D 12 can end the process, so the start ends here
+            var last = new RecordedSdl();
+            Dictionary<string, FakeSdlGpu> debug = Gpus();
+            debug["direct3d12"].FailClaim = true;
+            var error = Assert.Throws<WindowRefusedException>(() => StartOnFakes("sdlgpu", _all[1..], last, null, debug, debug: true));
+            Assert.Contains("fake reason", error.Message);
+            Assert.True(debug["direct3d12"].Debug);
+            Assert.Equal(0, debug["direct3d12"].Alive);
+            Assert.Empty(debug["vulkan"].Calls);
+            Assert.Contains($"destroy {RecordedSdl.Handle}", last.Calls);
+#endif
+            Console.WriteLine($"{nameof(FailedSteps)} done");
+        }
+
+        [Fact]
+        public void NothingStarts_TellsThePlayerWhatWasTried() => RunChild(nameof(NothingStarts));
+
+        internal static void NothingStarts()
+        {
+            var sdl = new RecordedSdl { Fails = true };
+            Dictionary<string, FakeSdlGpu> gpus = Gpus();
+            (gpus["direct3d12"].FailDevice, gpus["direct3d12"].Reason) = (true, "no shader model");
+            Exception error = Assert.ThrowsAny<InvalidOperationException>(() => StartOnFakes("auto", _all, sdl, new GlesHostTests.System_(), gpus));
+            SdlGameHost.ShowMissingHardware(sdl, null, error);
+            string told = Assert.Single(sdl.Calls, c => c.StartsWith("error"));
+            Assert.Contains("suitable graphics device", told);
+            Assert.Contains("OpenGL ES: SDL could not make the window: the reason", told);
+            Assert.Contains("Direct3D 12: no SDL_GPU device with direct3d12: no shader model", told);
+            Assert.Contains("Vulkan: SDL could not make the window: the reason", told);
+            Assert.DoesNotContain(sdl.Calls, c => c.StartsWith("destroy") || c == "show");
+            Assert.Equal(0, gpus["direct3d12"].Alive + gpus["vulkan"].Alive);
+            Console.WriteLine($"{nameof(NothingStarts)} done");
+        }
+
+        // SDL's dummy driver gives no window that a driver can draw on: the real start, down to FNA
+        [WindowsFact]
+        public void SdlGpuRefused_StartsFna_AndTellsThePlayerWhy()
+        {
+            string output = RunChild(nameof(SdlGpuRefused), driver: "D3D11");
+            Assert.Contains("graphics_backend sdlgpu refused: Direct3D 12: ", output);
+            Assert.Contains("graphics_backend sdlgpu refused: Vulkan: ", output);
+            Assert.DoesNotContain("PixEventRuntime.dll:", output); // left by the start of the device, not the reason
+            Assert.Contains("graphics backend: FNA", output);
+        }
+
+        internal static void SdlGpuRefused()
+        {
+            GameController controller = StartWith(new Settings { GraphicsBackend = "sdlgpu", OwnWindow = true, WorldRendererSetting = "compatibility" }, out var host);
+            Assert.IsType<FnaHost>(host.Graphics);
+            SDL_free(SDL_GetWindows(out int windows));
+            Assert.Equal(1, windows);
+            Assert.Null(SDL_GetHint("SDL_GPU_DRIVER"));
+            Assert.Equal("1", SDL_GetHint(SDL_HINT_VIDEO_MINIMIZE_ON_FOCUS_LOSS));
+
+            var told = new List<string>();
+            CUOEnviroment.NoMessageBox = false;
+            RendererStartup.TellPlayer(told.Add);
+            RendererStartup.TellPlayer(told.Add);
+            Assert.Contains("Direct3D 12: ", Assert.Single(told));
+            Assert.Contains("Vulkan: ", told[0]);
+            Assert.Contains("\"graphics_backend\" to \"fna\"", told[0]);
+            Assert.NotNull(controller.FnaGraphicsHost);
+            Assert.True(Log.Flush());
+            Console.WriteLine($"{nameof(SdlGpuRefused)} done");
+        }
+
+        [WindowsFact]
+        public void AutoWithTheGpuRenderer_StartsFna_AndOnlyTheLogSaysSo() =>
+            Assert.Contains("graphics_backend auto refused: ", RunChild(nameof(AutoWithTheGpuRenderer), driver: "D3D11"));
+
+        internal static void AutoWithTheGpuRenderer()
+        {
+            using (StartWith(new Settings { GraphicsBackend = "auto", OwnWindow = true, WorldRendererSetting = "gpu" }, out var host))
+            {
+                Assert.IsType<FnaHost>(host.Graphics);
+                Assert.Null(RendererStartup.BackendNotice);
+            }
+
+            Assert.True(Log.Flush());
+            Console.WriteLine($"{nameof(AutoWithTheGpuRenderer)} done");
+        }
+
+        // a resize without memory: no event asks again, so the client does, once a second
+        [Fact]
+        public void AResizeWithoutMemory_IsAskedAgain_OnceASecond() => RunChild(nameof(ResizeWithoutMemory));
+
+        internal static void ResizeWithoutMemory()
+        {
+            var gpu = new FakeSdlGpu();
+            var log = new List<string>();
+            GameController controller = CreateSdlGpu(new SdlWindowApi(), gpu, log);
+            ((IHostedGame)controller).Initialize();
+            int asked = 0;
+            bool full = true;
+            gpu.NoMemoryFor = info =>
+            {
+                asked++;
+
+                return full;
+            };
+            Assert.True(SDL_SetWindowSize(controller.Window.Handle, 1000, 700));
+            Call(controller, "SyncBackBufferToWindow");
+            GfxHost host = controller.GraphicsHost;
+            Assert.Equal((800, 480, 1000, 700), (host.BackBufferWidth, host.BackBufferHeight, host.RequestedWidth, host.RequestedHeight));
+            int each = asked;
+            Assert.True(each > 0);
+
+            // a frame before the retry: all goes by the size that the back buffer has
+            full = false;
+            Background(controller);
+            DrawFrame(controller);
+            full = true;
+            DrawFrame(controller);
+            var targets = Get<RenderTargets>(controller, "_renderTargets");
+            Assert.Equal((800, 480), (controller.Geometry.BackBufferWidth, controller.Geometry.BackBufferHeight));
+            Assert.Equal((controller.Geometry.UiWidth, controller.Geometry.UiHeight), (targets.UiRenderTarget.Width, targets.UiRenderTarget.Height));
+            Assert.Equal(new Point(800, 480), (Point)typeof(GameController).GetMethod("DrawnSize", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
+                .Invoke(controller, [1000, 700]));
+            asked = each;
+
+            for (int ms = 0; ms < 3500; ms += 10)
+            {
+                Turn(ms);
+            }
+
+            Assert.Equal(each * 4, asked); // the resize and three more
+            Assert.Single(log);
+            full = false;
+            Turn(3500);
+            Assert.Equal(800, host.BackBufferWidth);
+            Turn(4001);
+            Assert.Equal((1000, 700), (host.BackBufferWidth, host.BackBufferHeight));
+            Assert.Equal(1000, controller.Geometry.BackBufferWidth);
+            Assert.True(Get<bool>(controller, "_changePending"));
+            Assert.False(controller.BackBufferRetryDue(TimeSpan.FromMinutes(1)));
+            Console.WriteLine($"{nameof(ResizeWithoutMemory)} done");
+
+            // as Update
+            void Turn(int ms)
+            {
+                if (controller.BackBufferRetryDue(TimeSpan.FromMilliseconds(ms)))
+                {
+                    Call(controller, "SyncBackBufferToWindow");
+                }
+            }
+        }
+
+        // the back buffer keeps its size, so the full-size view and what Options takes for it go by that size too
+        [Fact]
+        public void AFullSizeView_FollowsTheBackBuffer_NotTheWindow() => RunChild(nameof(FullSizeWithoutMemory));
+
+        internal static void FullSizeWithoutMemory()
+        {
+            var gpu = new FakeSdlGpu();
+            GameController controller = CreateSdlGpu(new SdlWindowApi(), gpu, new List<string>());
+            ((IHostedGame)controller).Initialize();
+            using var seam = new ClassicUO.UnitTests.Network.Packets.GameSeam(); // the gump art of the view's button
+            typeof(ProfileManager).GetProperty(nameof(ProfileManager.CurrentProfile)).SetValue(null, new Profile { GameWindowFullSize = true });
+            var world = new ClassicUO.Game.World();
+            var scene = new ClassicUO.Game.Scenes.GameScene(world);
+            controller.SetSceneForTests(scene);
+            typeof(GameController).GetProperty(nameof(GameController.UO)).SetValue(controller, seam.Game.UO);
+            ClassicUO.Client.UseForTests(controller);
+            ClassicUO.Game.Managers.UIManager.Add(new ClassicUO.Game.UI.Gumps.WorldViewportGump(world, scene));
+            bool full = false;
+            gpu.NoMemoryFor = _ => full;
+
+            Assert.True(SDL_SetWindowSize(controller.Window.Handle, 900, 600));
+            Call(controller, "SyncBackBufferToWindow");
+            View(900, 600);
+
+            full = true;
+            Assert.True(SDL_SetWindowSize(controller.Window.Handle, 1000, 700));
+            Call(controller, "SyncBackBufferToWindow");
+            View(900, 600);
+            controller.SetWindowBorderless(true); // asks for another size again
+            Assert.NotEqual(900, controller.GraphicsHost.RequestedWidth);
+            View(900, 600);
+
+            full = false;
+            Assert.True(SDL_SetWindowSize(controller.Window.Handle, 1100, 800));
+            Call(controller, "SyncBackBufferToWindow");
+            View(1100, 800);
+            Console.WriteLine($"{nameof(FullSizeWithoutMemory)} done");
+
+            void View(int width, int height)
+            {
+                controller.RefreshGeometry();
+                Assert.Equal((width, height), (scene.Camera.Bounds.Width, scene.Camera.Bounds.Height));
+                Assert.Equal((width, height), (controller.ClientBounds.Width, controller.ClientBounds.Height));
+            }
+        }
+
+        // until a loss is noticed (phase 5, task 9): the client goes on, and the log says it once
+        [Fact]
+        public void AFailedPresent_DoesNotEndTheClient() => RunChild(nameof(FailedPresent));
+
+        internal static void FailedPresent()
+        {
+            var gpu = new FakeSdlGpu();
+            var log = new List<string>();
+            GameController controller = CreateSdlGpu(new RecordedSdl(), gpu, log);
+            ((IHostedGame)controller).Initialize();
+            Background(controller);
+            DrawFrame(controller);
+            gpu.FailSwapchain = gpu.FailSubmits = true;
+
+            for (int i = 0; i < 100; i++)
+            {
+                DrawFrame(controller);
+            }
+
+            Assert.Contains("lost a frame", Assert.Single(log));
+            gpu.FailSwapchain = gpu.FailSubmits = false;
+            gpu.Shown = null;
+            DrawFrame(controller);
+            Assert.NotNull(gpu.Shown);
+            Assert.False(GpuDeviceLost.Surviving);
+            Console.WriteLine($"{nameof(FailedPresent)} done");
+        }
+
+        private static GameController CreateSdlGpu(ISdlWindowApi sdl, FakeSdlGpu gpu, List<string> log)
+        {
+            FnaHost.StartPlatform();
+            Settings.GlobalSettings = new Settings { PresentAtDisplayRate = false, VSync = true };
+            Settings.CustomSettingsFilepath = Path.Combine(AppContext.BaseDirectory, $"own-window-{Environment.ProcessId}.json");
+            CUOEnviroment.NoMessageBox = true;
+            var content = new Content();
+            var controller = new GameController(_ => new SdlGameHost(content, sdl, () => new SdlGpuHost(gpu, "vulkan", true, false, log.Add, Images.SavePng), false));
+            content.Game = controller;
+            ClassicUO.Client.UseForTests(controller);
+
+            return controller;
+        }
+
+        [SdlGpuDriverFact("direct3d12")]
+        [Trait("Category", "GpuDevice")]
+        public void Direct3D12_StartsTheClient_FollowsTheWindow_AndEnds() => StartsTheClient(nameof(Direct3D12Client), "SDL_GPU direct3d12");
+
+        [SdlGpuDriverFact("vulkan")]
+        [Trait("Category", "GpuDevice")]
+        public void Vulkan_StartsTheClient_FollowsTheWindow_AndEnds() => StartsTheClient(nameof(VulkanClient), "SDL_GPU vulkan");
+
+        // the batcher's buffers are the last that a start needs: another backend can still take over
+        [Fact]
+        public void ABatcherThatCannotBeMade_IsARefusalToo() => RunChild(nameof(NoBatcher));
+
+        internal static void NoBatcher()
+        {
+            FnaHost.StartPlatform();
+            Settings.GlobalSettings = new Settings { PresentAtDisplayRate = false, VSync = true };
+            CUOEnviroment.NoMessageBox = true;
+            FakeSdlGpu bad = new() { NoBufferFor = bytes => bytes > 1000 }, good = new();
+            string refused = null;
+            var log = new List<string>();
+            var controller = new GameController(game => new SdlGameHost(game, new SdlWindowApi(), () => Host(bad), false, startAgain: (_, reason) =>
+            {
+                refused = reason;
+                Assert.Equal(0, bad.Alive); // all of the first is gone
+                Assert.Empty(bad.Windows);
+
+                return Host(good);
+            }));
+            Assert.StartsWith("No buffer of ", refused);
+            Assert.Same(controller.GraphicsHost.Gfx, controller.Gfx);
+            Assert.False(controller.Gfx.IsDisposed);
+            Assert.Empty(bad.Errors);
+            Console.WriteLine($"{nameof(NoBatcher)} done");
+
+            SdlGpuHost Host(FakeSdlGpu gpu) => new(gpu, "vulkan", true, false, log.Add, Images.SavePng);
+        }
+
+        private static void StartsTheClient(string method, string driver)
+        {
+            string output = ChildProcess.Run(typeof(OwnWindowClientTests), method, new Dictionary<string, string>(), TimeSpan.FromMinutes(1));
+            Assert.Contains($"{method} done", output);
+            Assert.Contains($"graphics backend: {driver}, ", output);
+            Assert.DoesNotContain("unknown adapter", output);
+            Assert.Contains($"depth_model is not available with {driver}", output);
+            Assert.DoesNotContain("land_surface_clip is not available", output);
+            Assert.DoesNotContain("refused", output);
+            Assert.DoesNotContain("lost a frame", output);
+        }
+
+        internal static void Direct3D12Client() => RunBackend(nameof(Direct3D12Client), new Settings { GraphicsBackend = "sdlgpu", VSync = true, VsyncMailbox = true, LandSurfaceClip = true });
+        internal static void VulkanClient() => RunBackend(nameof(VulkanClient), new Settings { GraphicsBackend = "sdlgpu", ForceDriver = 2, VSync = false, LandSurfaceClip = true });
+
+        // Without debug mode, as in a release: the step from Direct3D 12 to Vulkan in one process.
+        [SdlGpuDriverFact("direct3d12", "vulkan")]
+        [Trait("Category", "GpuDevice")]
+        public void Vulkan_AfterDirect3D12_InOneProcess_EndsWell() => Assert.Contains($"{nameof(OneAfterTheOther)} done",
+            ChildProcess.Run(typeof(OwnWindowClientTests), nameof(OneAfterTheOther), new Dictionary<string, string>(), TimeSpan.FromMinutes(1)));
+
+        internal static void OneAfterTheOther()
+        {
+            Assert.True(SDL_Init(SDL_InitFlags.SDL_INIT_VIDEO));
+
+            foreach (string driver in new[] { "direct3d12", "vulkan", "direct3d12", "vulkan" })
+            {
+                IntPtr window = SDL_CreateWindow("", 64, 32, SDL_WindowFlags.SDL_WINDOW_HIDDEN);
+                var host = new SdlGpuHost(driver, true, false, text => Assert.Fail(text), Images.SavePng);
+                host.PrepareWindow();
+                host.BindWindow(window);
+                host.CreateDevice(window, 64, 32, null);
+
+                for (int i = 0; i < 5; i++)
+                {
+                    host.Gfx.BeginPass(null, GfxLoad.Clear, GfxLoad.Clear, default);
+                    host.Present();
+                }
+
+                host.Dispose();
+                SDL_DestroyWindow(window);
+            }
+
+            Console.WriteLine($"{nameof(OneAfterTheOther)} done");
+        }
+
         // the client's own start as far as it goes without a pack, on this PC's driver; the window stays hidden
         [EsFact]
         [Trait("Category", "GpuDevice")]
@@ -256,12 +800,28 @@ namespace ClassicUO.UnitTests.Host
             Assert.DoesNotContain("refused", output);
         }
 
-        internal static void GlesClient()
+        internal static void GlesClient() => RunBackend(nameof(GlesClient), new Settings { GraphicsBackend = "gles", VSync = false });
+
+        private static void RunBackend(string name, Settings settings)
         {
-            var settings = new Settings { GraphicsBackend = "gles", OwnWindow = true, WorldRendererSetting = "compatibility", DepthModel = true, VSync = false };
+            (settings.OwnWindow, settings.WorldRendererSetting, settings.DepthModel) = (true, "compatibility", true);
             GameController controller = StartWith(settings, out var host);
             Assert.Null(controller.FnaGraphicsHost);
+            Assert.Equal(settings.VSync, host.Graphics.VSync);
+
+            if (settings.VsyncMailbox)
+            {
+                Assert.Equal(PresentModeKind.Mailbox, controller.PresentMode); // Direct3D 12 always has it
+                controller.SetVsyncMailbox(false);
+                Assert.Equal(PresentModeKind.Vsync, controller.PresentMode);
+            }
+
             ((IHostedGame)controller).Initialize();
+            RendererStartup.BeforeDevice();
+            RendererStartup.AfterDevice(host.Graphics, () => throw new InvalidOperationException("the GPU renderer has no device here"));
+            Assert.StartsWith($"legacy: Legacy (forced by settings.json; {host.Graphics.DriverName}", RendererStartup.Summary);
+            Assert.EndsWith($", {host.Graphics.DriverName}", RendererStartup.ActiveStatus);
+            Assert.False(RendererStartup.GpuAvailable);
             controller.RefuseWithoutShaders();
             Assert.False(ClassicUO.Game.Scenes.DepthModel.On);
             GfxTexture left = controller.Gfx.CreateTexture(4, 4, GfxFormat.Rgba8); // as a page of an atlas, which nobody releases before the end
@@ -288,13 +848,23 @@ namespace ClassicUO.UnitTests.Host
             var gump = new ClassicUO.Game.UI.Gumps.Gump(null, 0, 0) { X = 0, Y = 0, Width = 200, Height = 100 };
             gump.Add(new ClassicUO.Game.UI.Controls.ColorBox(200, 100, 0));
             ClassicUO.Game.Managers.UIManager.Add(gump);
-            controller.TakeScreenshot();
-            DrawFrame(controller);
+
+            if (host.Graphics.KeepsBackBuffer)
+            {
+                DrawFrame(controller);
+                controller.TakeScreenshot();
+            }
+            else
+            {
+                controller.TakeScreenshot();
+                DrawFrame(controller);
+            }
+
             string picture = Assert.Single(Screenshots());
 
             using (var file = File.OpenRead(picture))
             {
-                var decoded = (RecordingGfxDevice.Texture)FnaImage.LoadTexture(new RecordingGfxDevice(), file);
+                var decoded = (RecordingGfxDevice.Texture)Images.LoadTexture(new RecordingGfxDevice(), file);
                 Assert.Equal((width, height), (decoded.Width, decoded.Height));
                 uint At(int x, int y) => BitConverter.ToUInt32(decoded.Pixels, (y * width + x) * 4);
                 Assert.Equal(0xFFFFFFFFu, At(20, 20));
@@ -307,12 +877,12 @@ namespace ClassicUO.UnitTests.Host
             left.Dispose();
             controller.Dispose();
             Assert.True(Log.Flush());
-            Console.WriteLine($"{nameof(GlesClient)} done");
+            Console.WriteLine($"{name} done");
         }
 
         // the default: no probe, and our backend is not even loaded
         [WindowsFact]
-        public void Fna_LoadsNoOpenGlEs() => Assert.DoesNotContain("refused", RunChild(nameof(FnaOnly), driver: "D3D11"));
+        public void Fna_LoadsNoneOfOurBackends() => Assert.DoesNotContain("refused", RunChild(nameof(FnaOnly), driver: "D3D11"));
 
         internal static void FnaOnly()
         {
@@ -321,7 +891,7 @@ namespace ClassicUO.UnitTests.Host
                 using GameController controller = StartWith(settings, out var host);
                 Assert.IsType<FnaHost>(host.Graphics);
                 Assert.Null(RendererStartup.BackendNotice);
-                Assert.DoesNotContain(AppDomain.CurrentDomain.GetAssemblies(), a => a.GetName().Name == "ClassicUO.Graphics.Gles");
+                Assert.DoesNotContain(AppDomain.CurrentDomain.GetAssemblies(), a => a.GetName().Name is "ClassicUO.Graphics.Gles" or "ClassicUO.Graphics.SdlGpu");
             }
 
             Assert.True(Log.Flush());
@@ -500,11 +1070,23 @@ namespace ClassicUO.UnitTests.Host
             var (controller, system) = CreateGles(sdl, content);
             Log.Start(LogTypes.All);
             int swaps = 0, turns = 0, unheard = 0;
+            int Swapped() => system.Calls.FindAll(c => c == "swap").Count;
+
+            // counted from the loss, so that a swap before the client hears of it is seen
+            void Lose()
+            {
+                if (system.Gl.ResetStatus == 0)
+                {
+                    system.Gl.ResetStatus = 0x8253;
+                    swaps = Swapped();
+                }
+            }
+
             AppDomain.CurrentDomain.ProcessExit += (_, _) =>
             {
                 Log.Flush();
                 string calls = system.Gl.AfterLoss.Count == 0 ? "none" : string.Join(", ", system.Gl.AfterLoss);
-                Console.WriteLine($"turns after the loss: {turns}, swaps {system.Calls.FindAll(c => c == "swap").Count - swaps}, OpenGL calls: {calls}");
+                Console.WriteLine($"turns after the loss: {turns}, swaps {Swapped() - swaps}, OpenGL calls: {calls}");
                 Console.WriteLine($"title: {controller.Window.Title}");
                 Console.WriteLine($"screenshot waiting: {controller.ScreenshotPending}");
             };
@@ -515,7 +1097,7 @@ namespace ClassicUO.UnitTests.Host
                 {
                     content.Loading = () =>
                     {
-                        system.Gl.ResetStatus = 0x8253;
+                        Lose();
                         GpuDeviceLost.FailWorldSetup("test");
                     };
                 }
@@ -537,7 +1119,7 @@ namespace ClassicUO.UnitTests.Host
                             {
                                 controller.TakeScreenshot(); // it waits for a frame that will not come
                                 Assert.True(controller.ScreenshotPending);
-                                system.Gl.ResetStatus = 0x8253;
+                                Lose();
                                 controller.Gfx.CreateTarget(8, 8, GfxFormat.Rgba8, GfxDepthBuffer.None, true).Dispose();
                                 Assert.True(controller.Gfx.IsLost);
                             }
@@ -545,15 +1127,13 @@ namespace ClassicUO.UnitTests.Host
                             return;
                         }
 
-                        system.Gl.ResetStatus = 0x8253; // the present of this turn hears of it
+                        // after a first frame, so that a release build's check for errors is not due
+                        if (Swapped() > 0)
+                        {
+                            Lose(); // the present of this turn hears of it
+                        }
 
                         return;
-                    }
-
-                    // from here on: a release build swaps once more before it asks, a dev build hears of it before that
-                    if (turns == 0)
-                    {
-                        swaps = system.Calls.FindAll(c => c == "swap").Count;
                     }
 
                     // what a session goes on with
@@ -576,6 +1156,8 @@ namespace ClassicUO.UnitTests.Host
 
         private static void Call(GameController controller, string method, params object[] arguments) =>
             typeof(GameController).GetMethod(method, Fields, Array.ConvertAll(arguments, a => a.GetType())).Invoke(controller, arguments);
+
+        private static void Set(GameController controller, string field, object value) => typeof(GameController).GetField(field, Fields).SetValue(controller, value);
 
         private static T Get<T>(GameController controller, string field) => (T)typeof(GameController).GetField(field, Fields).GetValue(controller);
 

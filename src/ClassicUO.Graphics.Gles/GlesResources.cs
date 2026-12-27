@@ -18,7 +18,7 @@ namespace ClassicUO.Graphics.Gles
         }
 
         public override GfxFormat Format { get; }
-        public override bool IsDisposed => _disposed;
+        protected override bool IsReleased => _disposed;
 
         protected override void DisposeCore()
         {
@@ -49,7 +49,7 @@ namespace ClassicUO.Graphics.Gles
         public override GfxDepthBuffer DepthBuffer { get; }
         public override bool Preserves { get; }
         public override int SampleCount => 0;
-        public override bool IsDisposed => _disposed;
+        protected override bool IsReleased => _disposed;
         protected override bool IsCurrentTarget => _device.Target == this;
 
         protected override void DisposeCore()

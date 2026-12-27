@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 using System;
+using System.Diagnostics;
+using System.Runtime.CompilerServices;
 
 namespace ClassicUO.Graphics
 {
@@ -21,6 +23,20 @@ namespace ClassicUO.Graphics
     /// </summary>
     public abstract class GfxHost : IDisposable
     {
+#if CUO_DEVTOOLS
+        private readonly int _thread = Environment.CurrentManagedThreadId;
+#endif
+
+        /// <summary>First in every function of a backend that reaches the driver, before it changes anything. Nothing in a
+        /// release build.</summary>
+        [Conditional("CUO_DEVTOOLS")]
+        protected void CheckThread([CallerMemberName] string call = null)
+        {
+#if CUO_DEVTOOLS
+            Diagnostics.GfxThreadCheck.Run(_thread, nameof(GfxHost), call);
+#endif
+        }
+
         // ---- the start ----
 
         /// <summary>Chooses the driver. Once, before the window is made.</summary>
@@ -57,6 +73,9 @@ namespace ClassicUO.Graphics
 
         /// <summary>Shows the back buffer. No target may be current.</summary>
         public abstract void Present();
+
+        /// <summary>The last <see cref="Present"/> showed nothing, and the next one may. False when the host knows that the device is lost.</summary>
+        public bool PresentFailed { get; protected set; }
 
         // ---- how it is presented ----
 
@@ -96,7 +115,8 @@ namespace ClassicUO.Graphics
 
         /// <summary>Writes the back buffer to a PNG file, as it will be presented. Waits for the GPU and allocates. When it
         /// cannot be read, no file is made. See <see cref="KeepsBackBuffer"/>.</summary>
-        public abstract void SaveBackBuffer(string path);
+        /// <returns>False: it could not be read.</returns>
+        public abstract bool SaveBackBuffer(string path);
 
         // ---- displays ----
 

@@ -61,26 +61,27 @@ namespace ClassicUO
         private static Func<IHostedGame, IGameHost> ChooseHost()
         {
             bool own = OwnWindow;
-            GraphicsBackend backend = RendererStartup.ChooseBackend(own);
+            BackendStep[] steps = RendererStartup.ChooseBackend(own);
 
-            return own ? game => OwnHost(game, backend) : FnasHost;
+            return own ? game => OwnHost(game, steps) : FnasHost;
         }
 
         internal static IGameHost FnasHost(IHostedGame game) =>
             new FnaGameHost(game, Settings.GlobalSettings.VSync, Settings.GlobalSettings.VsyncMailbox);
 
-        internal static IGameHost OwnHost(IHostedGame game) => OwnHost(game, GraphicsBackend.Fna);
+        internal static IGameHost OwnHost(IHostedGame game) => OwnHost(game, null);
 
-        private static IGameHost OwnHost(IHostedGame game, GraphicsBackend backend) =>
+        private static IGameHost OwnHost(IHostedGame game, BackendStep[] steps) =>
             new SdlGameHost(game, Settings.GlobalSettings.VSync, Settings.GlobalSettings.VsyncMailbox, FnaHost.HighDpi,
-                static () => Client.Game?.Audio?.ServeOutput(), backend);
+                static () => Client.Game?.Audio?.ServeOutput(), steps);
 
         internal GameController(Func<IHostedGame, IGameHost> createHost)
         {
             _host = createHost(this);
             GraphicsHost = _host.Graphics;
             Log.Info($"window host: {WindowHostName}");
-            Log.Info($"graphics backend: {(GraphicsHost is FnaHost ? "FNA" : $"{GraphicsHost.DriverName}, {GraphicsHost.AdapterName}; loss notices: {GraphicsHost.LossNotices}")}");
+            string notices = GraphicsHost.LossNotices is { } loss ? $"; loss notices: {loss}" : "";
+            Log.Info($"graphics backend: {(GraphicsHost is FnaHost ? "FNA" : $"{GraphicsHost.DriverName}, {GraphicsHost.AdapterName ?? "unknown adapter"}{notices}")}");
 
             Window.ClientSizeChanged += WindowOnClientSizeChanged;
             Window.AllowUserResizing = true;
@@ -433,6 +434,43 @@ namespace ClassicUO
             }
         }
 
+        void IHostedGame.MakeGraphics(HostWindow window, GfxHost graphics)
+        {
+            window.GetBackBufferSize(out int width, out int height);
+
+            try
+            {
+                MakeGraphics(window, graphics, width, height);
+            }
+            catch
+            {
+                _uoSpriteBatch?.Dispose();
+                _uoSpriteBatch = null;
+                Gfx = null;
+
+                throw;
+            }
+        }
+
+        // with FNA in Initialize, with a backend of ours earlier: IHostedGame.MakeGraphics
+        private void MakeGraphics(HostWindow window, GfxHost graphics, int width, int height)
+        {
+            Gfx = graphics.CreateDevice(window.Handle, width, height, Renderer.Resources.GetUOShader().ToArray());
+
+            // here another backend can still start; later such a gump would fail when it is opened
+            const int Needed = ClassicUO.Assets.GumpsLoader.MaxGumpSide;
+
+            if (graphics is not FnaHost && Gfx.MaxTextureSize < Needed)
+            {
+                throw new InvalidOperationException($"{graphics.DriverName} takes textures up to {Gfx.MaxTextureSize} pixels a side; the client needs {Needed}");
+            }
+
+#if CUO_DEVTOOLS
+            GfxRecorder.Attach(Gfx, Log.Info);
+#endif
+            _uoSpriteBatch = new UltimaBatcher2D(Gfx);
+        }
+
         void IHostedGame.Initialize()
         {
             int width, height;
@@ -446,11 +484,15 @@ namespace ClassicUO
                 (width, height) = (GraphicsHost.BackBufferWidth, GraphicsHost.BackBufferHeight); // FNA has made its device
             }
 
-            Gfx = GraphicsHost.CreateDevice(Window.Handle, width, height, Renderer.Resources.GetUOShader().ToArray());
-#if CUO_DEVTOOLS
-            GfxRecorder.Attach(Gfx, Log.Info);
-#endif
-            _uoSpriteBatch = new UltimaBatcher2D(Gfx);
+            if (Gfx == null)
+            {
+                MakeGraphics(Window, GraphicsHost, width, height);
+            }
+            else if (width != GraphicsHost.RequestedWidth || height != GraphicsHost.RequestedHeight)
+            {
+                GraphicsHost.Resize(width, height); // the window changed since the host was made
+            }
+
             GraphicsHost.Reset += () =>
             {
                 _uiCache.Invalidate();
@@ -476,7 +518,7 @@ namespace ClassicUO
             {
                 Log.Trace(_gpuDevice != IntPtr.Zero
                     ? $"SDL_GPU device 0x{_gpuDevice:X}: driver={FnaGraphicsHost.SdlGpuBackend} shaders={FnaGraphicsHost.SdlGpuShaderFormats}"
-                    : "no SDL_GPU device; GPU interop disabled");
+                    : FnaGraphicsHost == null ? $"{GraphicsHost.DriverName}: no interop with the GPU renderer" : "no SDL_GPU device; GPU interop disabled");
             }
 
             RefuseWithoutShaders();
@@ -494,7 +536,7 @@ namespace ClassicUO
 
             var bytes = Loader.GetBackgroundImage().ToArray();
             using var ms = new MemoryStream(bytes);
-            _renderTargets.InitializeBackground(FnaImage.LoadTexture(Gfx, ms));
+            _renderTargets.InitializeBackground(Images.LoadTexture(Gfx, ms));
             UO.Load(this);
             // the startup renderer decision: with Gpu possible, the world pass is created now, before login; if that
             // fails, auto uses Legacy for the session and forced gpu exits (0xDEAF)
@@ -508,7 +550,7 @@ namespace ClassicUO
             RendererStartup.TellPlayer(text => SDL_ShowSimpleMessageBox(SDL_MessageBoxFlags.SDL_MESSAGEBOX_INFORMATION, "ClassicUO", text, Window.Handle));
         }
 
-        // our OpenGL ES has no shader for these two; both are off by default
+        // Neither backend of ours has a shader for the first, and OpenGL ES none for the second; both are off by default.
         internal void RefuseWithoutShaders()
         {
             DepthModel.Refused = GraphicsHost is not FnaHost;
@@ -518,7 +560,7 @@ namespace ClassicUO
                 Log.Warn($"depth_model is not available with {GraphicsHost.DriverName}: off for this session");
             }
 
-            if (DepthModel.Refused && LandSurfaceClip.Requested)
+            if (GraphicsHost is not FnaHost && LandSurfaceClip.Requested && LandSurfaceClip.LegacyBackendReason(GraphicsHost.DriverName) != null)
             {
                 Log.Warn($"land_surface_clip is not available with {GraphicsHost.DriverName}: off for this session");
             }
@@ -561,6 +603,8 @@ namespace ClassicUO
             _uoSpriteBatch = null;
             GraphicsHost?.Dispose();
             Gfx = null;
+            SolidColorTextureCache.Initialize(null); // no texture outlives its device
+            PackSpriteMap.Clear();
         }
 
         public void SetWindowTitle(string title)
@@ -932,7 +976,7 @@ namespace ClassicUO
 
             if (viewport != null && ProfileManager.CurrentProfile != null && ProfileManager.CurrentProfile.GameWindowFullSize)
             {
-                viewport.ResizeGameWindow(new Point(width, height));
+                viewport.ResizeGameWindow(DrawnSize(width, height));
                 viewport.X = -5;
                 viewport.Y = -5;
             }
@@ -981,10 +1025,47 @@ namespace ClassicUO
             SDL_GetWindowSizeInPixels(Window.Handle, out int width, out int height);
 
             if (width > 0 && height > 0
-                && (width != GraphicsHost.RequestedWidth || height != GraphicsHost.RequestedHeight))
+                && (width != GraphicsHost.RequestedWidth || height != GraphicsHost.RequestedHeight || BackBufferIsBehind))
             {
                 WindowOnClientSizeChanged(width, height);
             }
+        }
+
+        private static readonly TimeSpan _backBufferRetryInterval = TimeSpan.FromSeconds(1);
+        private TimeSpan _backBufferRetryAt; // zero: nothing is waiting
+
+        // SDL_GPU had no memory for the size it was asked for, and the picture is scaled. FNA throws instead, and in its own
+        // window it changes the back buffer by itself.
+        private bool BackBufferIsBehind => GraphicsHost is not (null or FnaHost) &&
+            (GraphicsHost.BackBufferWidth != GraphicsHost.RequestedWidth || GraphicsHost.BackBufferHeight != GraphicsHost.RequestedHeight);
+
+        // What a full-size game viewport covers. While the back buffer is behind, the picture is made for the size it has.
+        private Point DrawnSize(int width, int height) =>
+            BackBufferIsBehind ? new Point(GraphicsHost.BackBufferWidth, GraphicsHost.BackBufferHeight) : new Point(width, height);
+
+        /// <summary>Asks again for a back buffer that did not get its size, once a second: no event would.</summary>
+        internal bool BackBufferRetryDue(TimeSpan now)
+        {
+            if (!BackBufferIsBehind)
+            {
+                _backBufferRetryAt = default;
+
+                return false;
+            }
+
+            bool due = _backBufferRetryAt != default && now >= _backBufferRetryAt;
+
+            if (due || _backBufferRetryAt == default)
+            {
+                _backBufferRetryAt = now + _backBufferRetryInterval;
+            }
+
+            if (due)
+            {
+                _changePending = true; // also when the client draws only on change
+            }
+
+            return due;
         }
 
         void IHostedGame.Update(in FrameTime time)
@@ -1005,7 +1086,7 @@ namespace ClassicUO
                 SurviveUpdate();
             }
 
-            if (_windowSizeDirty)
+            if (_windowSizeDirty || BackBufferRetryDue(time.Total))
             {
                 SyncBackBufferToWindow();
             }
@@ -1634,6 +1715,12 @@ namespace ClassicUO
             GpuDeviceLost.TakeDeviceLoss(Gfx); // before a failed start is told: the loss can be its cause
             GpuDeviceLost.AfterPresent();
             EndPresentedChange();
+
+            if (GraphicsHost.PresentFailed)
+            {
+                _changePending = true; // nobody has seen it: again, at the usual rate
+            }
+
             _totalFrames++;
 #if CUO_DEVTOOLS
             PresentedFrameCount++;
@@ -1709,7 +1796,7 @@ namespace ClassicUO
 
             if (viewport != null && ProfileManager.CurrentProfile != null && ProfileManager.CurrentProfile.GameWindowFullSize)
             {
-                viewport.ResizeGameWindow(new Point(width, height));
+                viewport.ResizeGameWindow(DrawnSize(width, height));
                 viewport.X = -5;
                 viewport.Y = -5;
             }
@@ -2199,7 +2286,7 @@ namespace ClassicUO
 
             Directory.CreateDirectory(Path.GetDirectoryName(path));
 
-            if (!FnaImage.SaveTarget(Gfx, path, rt))
+            if (!Images.SaveTarget(Gfx, path, rt))
             {
                 return;
             }
@@ -2208,14 +2295,14 @@ namespace ClassicUO
 
             if (lights != null && !lights.IsDisposed)
             {
-                FnaImage.SaveTarget(Gfx, Path.ChangeExtension(path, null) + "_lights.png", lights);
+                Images.SaveTarget(Gfx, Path.ChangeExtension(path, null) + "_lights.png", lights);
             }
 
             var ui = _renderTargets.UiRenderTarget;
 
             if (ui != null && !ui.IsDisposed)
             {
-                FnaImage.SaveTarget(Gfx, Path.ChangeExtension(path, null) + "_ui.png", ui);
+                Images.SaveTarget(Gfx, Path.ChangeExtension(path, null) + "_ui.png", ui);
             }
 
             // the composited frame (world, overhead text, UI, cursor tooltip), before Present
@@ -2249,7 +2336,7 @@ namespace ClassicUO
 
             string path = Path.Combine(
                 screenshotsFolder,
-                $"screenshot_{DateTime.Now:yyyy-MM-dd_hh-mm-ss}_{Environment.ProcessId}.png"
+                $"screenshot_{DateTime.Now:yyyy-MM-dd_hh-mm-ss-fff}_{Environment.ProcessId}.png"
             );
 
             if (GraphicsHost.KeepsBackBuffer)
@@ -2265,11 +2352,18 @@ namespace ClassicUO
 
         private void SaveScreenshot(string path)
         {
-            GraphicsHost.SaveBackBuffer(path);
+            bool saved = GraphicsHost.SaveBackBuffer(path);
 
             if (Gfx.IsLost)
             {
                 Log.Warn("Screenshot skipped: the GPU device is lost");
+
+                return;
+            }
+
+            if (!saved)
+            {
+                Log.Warn("Screenshot skipped: the back buffer could not be read");
 
                 return;
             }

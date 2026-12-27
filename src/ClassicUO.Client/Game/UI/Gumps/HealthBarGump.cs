@@ -317,12 +317,15 @@ namespace ClassicUO.Game.UI.Gumps
         private static Color HPB_COLOR_DRAW_BLUE = Color.DodgerBlue;
         private static Color HPB_COLOR_DRAW_BLACK = Color.Black;
 
-        private static readonly GfxTexture HPB_COLOR_BLUE = SolidColorTextureCache.GetTexture(Color.DodgerBlue);
-        private static readonly GfxTexture HPB_COLOR_GRAY = SolidColorTextureCache.GetTexture(Color.Gray);
-        private static readonly GfxTexture HPB_COLOR_RED = SolidColorTextureCache.GetTexture(Color.Red);
-        private static readonly GfxTexture HPB_COLOR_YELLOW = SolidColorTextureCache.GetTexture(Color.Orange);
-        private static readonly GfxTexture HPB_COLOR_POISON = SolidColorTextureCache.GetTexture(Color.LimeGreen);
-        private static readonly GfxTexture HPB_COLOR_BLACK = SolidColorTextureCache.GetTexture(Color.Black);
+        private static GfxTexture HPB_COLOR_BLUE => SolidColorTextureCache.GetTexture(Color.DodgerBlue);
+        private static GfxTexture HPB_COLOR_GRAY => SolidColorTextureCache.GetTexture(Color.Gray);
+        private static GfxTexture HPB_COLOR_RED => SolidColorTextureCache.GetTexture(Color.Red);
+        private static GfxTexture HPB_COLOR_YELLOW => SolidColorTextureCache.GetTexture(Color.Orange);
+        private static GfxTexture HPB_COLOR_POISON => SolidColorTextureCache.GetTexture(Color.LimeGreen);
+        private static GfxTexture HPB_COLOR_BLACK => SolidColorTextureCache.GetTexture(Color.Black);
+
+        /// <summary>All of them while there is a device: one that a bar needs first after a loss could not be made any more.</summary>
+        internal static void MakeColors() => _ = (HPB_COLOR_BLUE, HPB_COLOR_GRAY, HPB_COLOR_RED, HPB_COLOR_YELLOW, HPB_COLOR_POISON, HPB_COLOR_BLACK);
 
         private readonly LineCHB[] _bars = new LineCHB[3];
         private readonly LineCHB[] _border = new LineCHB[4];
@@ -689,6 +692,7 @@ namespace ClassicUO.Game.UI.Gumps
 
         protected override void BuildGump()
         {
+            MakeColors();
             WantUpdateSize = false;
 
             Entity entity = World.Get(LocalSerial);

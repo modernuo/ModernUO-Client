@@ -75,7 +75,13 @@ namespace ClassicUO.Graphics.Fna
         }
 
         public override bool BeginFrame() => _device.Exists;
-        public override void Present() => _device.Present();
+
+        public override void Present()
+        {
+            CheckThread();
+            _device.Present();
+        }
+
 
         // ---- the back buffer ----
 
@@ -89,11 +95,12 @@ namespace ClassicUO.Graphics.Fna
         /// <remarks>FNA's manager also gives its window that size.</remarks>
         public override void Resize(int pixelWidth, int pixelHeight)
         {
+            CheckThread();
             _device.WantSize(pixelWidth, pixelHeight);
             _device.ApplyChanges();
         }
 
-        public override void SaveBackBuffer(string path)
+        public override bool SaveBackBuffer(string path)
         {
             var bounds = new Rectangle(0, 0, BackBufferWidth, BackBufferHeight);
 
@@ -103,10 +110,16 @@ namespace ClassicUO.Graphics.Fna
             }
 
             var pixels = new byte[bounds.Width * bounds.Height * 4];
-            Gfx.ReadPixels(null, bounds, pixels);
+
+            if (!Gfx.ReadPixels(null, bounds, pixels))
+            {
+                return false;
+            }
 
             using FileStream stream = File.Create(path);
-            FnaImage.SavePng(stream, bounds.Width, bounds.Height, pixels);
+            Images.SavePng(stream, bounds.Width, bounds.Height, pixels);
+
+            return true;
         }
 
         // ---- displays ----
@@ -118,12 +131,18 @@ namespace ClassicUO.Graphics.Fna
         public override int DisplayCount => _device.DisplayCount;
         public override string DisplayName(int index) => _device.DisplayName(index);
 
-        public override void MoveToDisplay(int index) => _device.ResetOnDisplay(index);
+        public override void MoveToDisplay(int index)
+        {
+            CheckThread();
+            _device.ResetOnDisplay(index);
+        }
 
         /// <inheritdoc/>
         /// <remarks>The GraphicsDevice of FNA's game goes with the game.</remarks>
         public override void Dispose()
         {
+            CheckThread();
+
             if (_disposed)
             {
                 return;

@@ -30,7 +30,7 @@
     <None Include="IO/Fixtures/seam-noise.mp3;IO/Fixtures/mp3-regressions/*.bin" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
-  <!-- FNA3D (and the SDL3 it links) for the world map PNG decode tests, which call FNA3D's stb_image reader, and FAudio for the sound tests. -->
+  <!-- SDL3 for the picture tests, FNA3D for those that compare with FNA and for the device tests, and FAudio for the sound tests. -->
   <ItemGroup>
     <None Include="..\..\external\x64\FNA3D.dll;..\..\external\x64\SDL3.dll;..\..\external\x64\FAudio.dll" Condition="$([MSBuild]::IsOSPlatform('Windows'))" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\external\lib64\libFNA3D.so.0;..\..\external\lib64\libSDL3.so.0;..\..\external\lib64\libFAudio.so.0" Condition="$([MSBuild]::IsOSPlatform('Linux'))" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
@@ -54,6 +54,7 @@
     <ProjectReference Include="..\..\src\ClassicUO.Graphics\ClassicUO.Graphics.csproj" />
     <ProjectReference Include="..\..\src\ClassicUO.Graphics.Fna\ClassicUO.Graphics.Fna.csproj" />
     <ProjectReference Include="..\..\src\ClassicUO.Graphics.Gles\ClassicUO.Graphics.Gles.csproj" />
+    <ProjectReference Include="..\..\src\ClassicUO.Graphics.SdlGpu\ClassicUO.Graphics.SdlGpu.csproj" />
     <ProjectReference Include="..\..\src\Uo.Sdl3\Uo.Sdl3.csproj" />
     <!-- The converter's frozen pre-pack loaders, under an extern alias (their types share the client's names): the audio
          tests run verify's model of the client's sound resolution on the real frozen SoundsLoader. -->

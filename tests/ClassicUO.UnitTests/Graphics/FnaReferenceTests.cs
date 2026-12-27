@@ -60,6 +60,7 @@ namespace ClassicUO.UnitTests.Graphics
 
         [Theory]
         [InlineData("ClassicUO.Graphics")]
+        [InlineData("ClassicUO.Graphics.SdlGpu")]
         [InlineData("ClassicUO.IO")]
         [InlineData("ClassicUO.Renderer")]
         [InlineData("ClassicUO.Utility")]

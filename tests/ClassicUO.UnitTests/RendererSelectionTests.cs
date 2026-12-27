@@ -44,8 +44,11 @@ namespace ClassicUO.UnitTests
         [InlineData("Gles", "", "Gles", false)]
         [InlineData("gles", "fna", "Fna", false)]
         [InlineData("fna", "gles", "Gles", false)]
+        [InlineData("SdlGpu", null, "SdlGpu", false)]
+        [InlineData("fna", "sdlgpu", "SdlGpu", false)]
+        [InlineData(" auto ", null, "Auto", false)]
         [InlineData("vulkan", null, "Fna", true)]
-        public void GraphicsBackend_IsFna_UnlessGlesIsAskedFor(string setting, string over, string expected, bool warns)
+        public void GraphicsBackend_IsFna_UnlessAnotherIsAskedFor(string setting, string over, string expected, bool warns)
         {
             RendererSelection.ParseBackend(setting, over, out string warning).ToString().Should().Be(expected);
             (warning != null).Should().Be(warns);
@@ -59,15 +62,70 @@ namespace ClassicUO.UnitTests
             Refused(WorldRendererMode.Legacy, ownWindow: true, macOS: true).Should().Contain("macOS");
         }
 
+        [Fact]
+        public void SdlGpu_NeedsOurWindow()
+        {
+            foreach (GraphicsBackend backend in new[] { GraphicsBackend.SdlGpu, GraphicsBackend.Auto })
+            {
+                foreach (bool macOS in new[] { false, true })
+                {
+                    RendererSelection.ChooseBackend(backend, WorldRendererMode.Legacy, true, macOS).Should().Be(new BackendDecision(backend, null));
+                    Refused(WorldRendererMode.Legacy, false, macOS, backend).Should().Contain("own_window");
+                }
+            }
+        }
+
+        // nor any other backend of ours
         [Theory]
         [InlineData("Auto")]
         [InlineData("Gpu")]
-        public void GpuRenderer_NeverMeetsGles(string mode) =>
-            Refused(System.Enum.Parse<WorldRendererMode>(mode), ownWindow: true, macOS: false).Should().Contain("compatibility");
-
-        private static string Refused(WorldRendererMode mode, bool ownWindow, bool macOS)
+        public void GpuRendererWithGles_IsRefusedClearly(string mode)
         {
-            BackendDecision decision = RendererSelection.ChooseBackend(GraphicsBackend.Gles, mode, ownWindow, macOS);
+            foreach (GraphicsBackend backend in new[] { GraphicsBackend.Gles, GraphicsBackend.SdlGpu, GraphicsBackend.Auto })
+            {
+                Refused(System.Enum.Parse<WorldRendererMode>(mode), true, false, backend).Should().Contain("\"world_renderer\" to \"compatibility\"");
+            }
+        }
+
+        [Theory]
+        [InlineData("Fna", "windows", "")]
+        [InlineData("Gles", "windows", "OpenGL ES")]
+        [InlineData("SdlGpu", "windows", "Direct3D 12, Vulkan")]
+        [InlineData("SdlGpu", "linux", "Vulkan")]
+        [InlineData("SdlGpu", "macOS", "Metal")]
+        [InlineData("Auto", "windows", "OpenGL ES, Direct3D 12, Vulkan")]
+        [InlineData("Auto", "linux", "OpenGL ES, Vulkan")]
+        [InlineData("Auto", "macOS", "Metal")]
+        public void Steps_AreInThePlansOrder(string backend, string system, string expected) => Steps(backend, 0, system).Should().Be(expected);
+
+        [Theory]
+        [InlineData("Auto", 1, "windows", "OpenGL ES")]
+        [InlineData("Auto", 1, "linux", "OpenGL ES")]
+        [InlineData("Auto", 2, "windows", "Vulkan")]
+        [InlineData("Auto", 2, "linux", "Vulkan")]
+        [InlineData("SdlGpu", 2, "windows", "Vulkan")]
+        [InlineData("SdlGpu", 1, "windows", "Direct3D 12, Vulkan")] // the newer setting is the clearer one
+        [InlineData("Gles", 2, "windows", "OpenGL ES")]
+        [InlineData("Auto", 1, "macOS", "Metal")] // which has neither
+        [InlineData("Auto", 2, "macOS", "Metal")]
+        [InlineData("Fna", 2, "windows", "")]
+        [InlineData("Auto", 7, "linux", "OpenGL ES, Vulkan")]
+        public void ForceDriver_MapsToTheNewBackends(string backend, byte forced, string system, string expected) => Steps(backend, forced, system).Should().Be(expected);
+
+        private static string Steps(string backend, byte forced, string system) => string.Join(", ", System.Array.ConvertAll(
+            RendererSelection.Steps(System.Enum.Parse<GraphicsBackend>(backend), forced, system == "windows", system == "macOS"), s => s.Name));
+
+        [Fact]
+        public void OurSdlGpu_IsNotTakenForFna3Ds()
+        {
+            RendererSelection.LibraryText("SDL_GPU vulkan").Should().Be("SDL_GPU vulkan");
+            RendererSelection.LibraryText("SDLGPU").Should().Be("FNA3D SDLGPU");
+            RendererSelection.DeviceText(null, "Card", "SDL_GPU metal", true).Should().Be("SDL_GPU metal, Card");
+        }
+
+        private static string Refused(WorldRendererMode mode, bool ownWindow, bool macOS, GraphicsBackend backend = GraphicsBackend.Gles)
+        {
+            BackendDecision decision = RendererSelection.ChooseBackend(backend, mode, ownWindow, macOS);
             decision.Backend.Should().Be(GraphicsBackend.Fna);
 
             return decision.Refusal;
@@ -289,7 +347,7 @@ namespace ClassicUO.UnitTests
             RendererSelection.AfterDevice(pre, null, () => null).Outcome.Should().Be(RendererOutcome.Fail);
         }
 
-        // macOS: Uo.Render has no Metal shaders and FNA3D's SDL_GPU driver takes only MSL there, so nothing is probed (the
+        // macOS: the client is not switched to Uo.Render's Metal shaders and FNA3D's SDL_GPU driver takes only MSL there, so nothing is probed (the
         // Vulkan probe could start MoltenVK) and FNA3D keeps its own driver order: SDL_GPU on Metal, then OpenGL
         [Theory]
         [InlineData(null)]

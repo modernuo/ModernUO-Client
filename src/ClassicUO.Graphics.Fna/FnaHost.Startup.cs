@@ -10,27 +10,21 @@ namespace ClassicUO.Graphics.Fna
     // Before there is a device: FNA3D and SDL read their settings with SDL_GetHint, which falls back to the environment.
     public sealed unsafe partial class FnaHost
     {
-        private const string DriverVariable = "FNA3D_FORCE_DRIVER", HighDpiVariable = "FNA_GRAPHICS_ENABLE_HIGHDPI";
+        private const string DriverVariable = "FNA3D_FORCE_DRIVER";
 
-        /// <summary>First of all, before the window exists.</summary>
-        public static void PrepareProcess(bool highDpi)
+        /// <summary>FNA3D's settings, next to <see cref="SdlPlatform.PrepareProcess"/>.</summary>
+        public static void PrepareProcess()
         {
-            if (highDpi)
-            {
-                SetNativeSetting(HighDpiVariable, "1");
-            }
-
             // NOTE: this is a workaroud to fix d3d11 on windows 11 + scale windows
-            SetNativeSetting("FNA3D_D3D11_FORCE_BITBLT", "1");
-            SetNativeSetting("FNA3D_BACKBUFFER_SCALE_NEAREST", "1");
-            SetNativeSetting("FNA3D_OPENGL_FORCE_COMPATIBILITY_PROFILE", "1");
-            SetNativeSetting(SDL.SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH, "1");
+            SdlPlatform.SetNativeSetting("FNA3D_D3D11_FORCE_BITBLT", "1");
+            SdlPlatform.SetNativeSetting("FNA3D_BACKBUFFER_SCALE_NEAREST", "1");
+            SdlPlatform.SetNativeSetting("FNA3D_OPENGL_FORCE_COMPATIBILITY_PROFILE", "1");
         }
 
         /// <summary>
         /// Starts FNA's platform: SDL's video and gamepads, FNA's hints, its log callbacks in FNA3D, the end of SDL at the end
         /// of the process. For a window of ours, on its thread; FNA's game does the same by itself. After <see
-        /// cref="FnaDllMap.Init"/>, <see cref="FnaLog.Listen"/> and all settings (on Windows, SDL copies the environment at its
+        /// cref="FnaLibraries.Init"/>, <see cref="FnaLog.Listen"/> and all settings (on Windows, SDL copies the environment at its
         /// first use); before <see cref="FnaLog.ListenForLostDevice"/>, <see cref="PrepareWindow"/> and the window. A second
         /// call does nothing.
         /// </summary>
@@ -45,59 +39,20 @@ namespace ClassicUO.Graphics.Fna
         /// <summary>What FNA's game tells the user when the PC lacks what it needs; null for any other error.</summary>
         public static string MissingHardware(Exception error) => error switch
         {
-            NoSuitableGraphicsDeviceException => NoGraphicsDevice(error.Message),
+            NoSuitableGraphicsDeviceException => SdlPlatform.NoGraphicsDevice(error.Message),
             Microsoft.Xna.Framework.Audio.NoAudioHardwareException =>
                 "Could not find a suitable audio device.  Verify that a sound card is\ninstalled, and check the driver properties to make sure it is not disabled.",
             _ => null
         };
 
-        public static string NoGraphicsDevice(string reason) => $"Could not find a suitable graphics device. More information:\n\n{reason}";
-
-        /// <summary>A setting for FNA, FNA3D or SDL. A variable the user set outside still wins for native code outside
-        /// Windows.</summary>
-        public static void SetNativeSetting(string name, string value) => SetNativeSetting(name, value, FnaDllMap.Os);
-
-        /// <param name="os">As <see cref="FnaDllMap.FileName"/> takes it.</param>
-        internal static void SetNativeSetting(string name, string value, string os)
-        {
-            // FNA's C# and this class read .NET's copy
-            Environment.SetEnvironmentVariable(name, value);
-
-            if (NeedsHint(name, value, os))
-            {
-                // normal priority: refused when the user's environment has the variable
-                SDL.SDL_SetHint(name, value);
-            }
-        }
-
-        /// <summary>Whether native code gets the setting as an SDL hint. Outside Windows, .NET's SetEnvironmentVariable does not
-        /// reach the process environment, which is what SDL and FNA3D read.</summary>
-        /// <remarks>Never on Windows. SDL there reads a copy of the environment made at its first use, so what is written after the
-        /// renderer probe does not reach it; that is left as it has been.</remarks>
-        internal static bool NeedsHint(string name, string value, string os) =>
-            os != "windows" && name switch
-            {
-                SDL.SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH or "FNA3D_BACKBUFFER_SCALE_NEAREST" => true,
-                // macOS has Metal only, and FNA3D picks it itself
-                "SDL_GPU_DRIVER" => os == "linux",
-                // the one value that changes what FNA3D picks: it tries SDL_GPU (Vulkan, Metal) first by itself, and forced, it
-                // no longer falls back to OpenGL. D3D11 is Windows only
-                DriverVariable => string.Equals(value, "OpenGL", StringComparison.OrdinalIgnoreCase),
-                // FNA3D_D3D11_FORCE_BITBLT: Windows only. FNA3D_OPENGL_FORCE_COMPATIBILITY_PROFILE: macOS has core or legacy 2.1
-                // only, and SDL's default context is that 2.1 (on Linux too, where asking for a profile takes another path to it).
-                // FNA_GRAPHICS_ENABLE_HIGHDPI: only FNA's C# reads it
-                _ => false
-            };
-
-        /// <summary>Also when the user set the variable outside.</summary>
-        // https://github.com/FNA-XNA/FNA/wiki/7:-FNA-Environment-Variables#fna_graphics_enable_highdpi
-        public static bool HighDpi => Environment.GetEnvironmentVariable(HighDpiVariable) == "1";
+        /// <inheritdoc cref="SdlPlatform.HighDpi"/>
+        public static bool HighDpi => SdlPlatform.HighDpi;
 
         /// <summary>The driver the device will be made with; null: FNA3D's own order. The user can set the variable outside.</summary>
         public static string ForcedDriver
         {
             get => Environment.GetEnvironmentVariable(DriverVariable);
-            set => SetNativeSetting(DriverVariable, value);
+            set => SdlPlatform.SetNativeSetting(DriverVariable, value);
         }
 
         /// <summary>Whether FNA3D's SDL_GPU driver can run here.</summary>

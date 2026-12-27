@@ -131,10 +131,10 @@ namespace ClassicUO.UnitTests.Graphics
 
         public override int MaxTextureSize => MaxSize;
 
-        public override bool Supports(GfxFormat format, bool target) =>
+        protected override bool SupportsCore(GfxFormat format, bool target) =>
             target ? !NoTargets.Contains(format) : format != GfxFormat.BackBuffer && !NoTextures.Contains(format);
 
-        protected override Rectangle BackBufferBounds => BackBuffer;
+        protected internal override Rectangle BackBufferBounds => BackBuffer;
         protected override GfxFormat BackBufferFormat => GfxFormat.Rgba8;
         protected override bool IsCurrent(GfxTarget target) => target == Target;
 
@@ -181,12 +181,14 @@ namespace ClassicUO.UnitTests.Graphics
             return new Buffer(kind, bytes, dynamic);
         }
 
-        protected override void WriteCore(GfxBuffer buffer, int offset, ReadOnlySpan<byte> data, GfxWrite mode)
+        protected override bool WriteCore(GfxBuffer buffer, int offset, ReadOnlySpan<byte> data, GfxWrite mode)
         {
             if (Record) Calls.Add($"write:{N(buffer)}@{offset}+{data.Length},{mode}");
             if (RecordData) Calls.Add("data:" + Convert.ToHexString(data));
             if (RecordSeen) Seen.Add($"write:{N(buffer)}@{offset}+{data.Length},{mode}");
             data.CopyTo(((Buffer)buffer).Data.AsSpan(offset));
+
+            return true;
         }
 
         protected override void BeginPassCore(GfxTarget target, GfxLoad colour, GfxLoad depthStencil, in GfxClear clear, bool current)
@@ -302,7 +304,7 @@ namespace ClassicUO.UnitTests.Graphics
             ForgetState();
         }
 
-        public override void Dispose()
+        protected override void DisposeCore()
         {
             Disposals++;
             OnDispose?.Invoke();
@@ -335,7 +337,7 @@ namespace ClassicUO.UnitTests.Graphics
             // made when used: many tests only need the size or the identity of a texture
             public byte[] Pixels => _pixels ??= new byte[Width * Height * PixelSize(Format)];
             public override GfxFormat Format { get; }
-            public override bool IsDisposed => _disposed;
+            protected override bool IsReleased => _disposed;
             protected override void DisposeCore() => _disposed = true;
         }
 
@@ -360,7 +362,7 @@ namespace ClassicUO.UnitTests.Graphics
             public override GfxDepthBuffer DepthBuffer { get; }
             public override bool Preserves { get; }
             public override int SampleCount { get; }
-            public override bool IsDisposed => _disposed;
+            protected override bool IsReleased => _disposed;
             protected override bool IsCurrentTarget => _device.Target == this;
             protected override void DisposeCore() => _disposed = true;
         }

@@ -18,6 +18,8 @@ public static class ConstructionNativeApi
         public readonly List<(string Status, int Live)> Workers = new();
         public int Handles = 681, Threads = 32, LeakedHandles, LeakedThreads;
         public bool Initialized;
+        public SDL_GPUShaderFormat ShaderFormats = SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_SPIRV;
+        public readonly List<(SDL_GPUShaderFormat Format, string EntryPoint, byte[] Code)> Shaders = new();
         readonly Dictionary<IntPtr, IntPtr> _memory = new();
         readonly HashSet<IntPtr> _mapped = new();
         int _next;
@@ -71,9 +73,13 @@ public static class ConstructionNativeApi
     public static SDL_GPUShaderFormat SDL_GetGPUShaderFormats(IntPtr device)
     {
         if (!Current.Initialized) { Current.Initialized = true; Current.Handles += 3; }
-        return SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_SPIRV;
+        return Current.ShaderFormats;
     }
-    public static IntPtr SDL_CreateGPUShader(IntPtr device, in SDL_GPUShaderCreateInfo info) => Current.Create("shader");
+    public static unsafe IntPtr SDL_CreateGPUShader(IntPtr device, in SDL_GPUShaderCreateInfo info)
+    {
+        Current.Shaders.Add((info.format, Marshal.PtrToStringUTF8((IntPtr)info.entrypoint), new ReadOnlySpan<byte>(info.code, (int)info.code_size).ToArray()));
+        return Current.Create("shader");
+    }
     public static IntPtr SDL_CreateGPUSampler(IntPtr device, in SDL_GPUSamplerCreateInfo info) => Current.Create("sampler");
     public static IntPtr SDL_CreateGPUBuffer(IntPtr device, in SDL_GPUBufferCreateInfo info) => Current.Create("buffer");
     public static IntPtr SDL_CreateGPUTransferBuffer(IntPtr device, in SDL_GPUTransferBufferCreateInfo info) => Current.Create("transfer", info.size);

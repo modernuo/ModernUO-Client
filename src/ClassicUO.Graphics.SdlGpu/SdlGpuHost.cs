@@ -1,0 +1,364 @@
+// SPDX-License-Identifier: BSD-2-Clause
+
+using System;
+using System.IO;
+using static SDL3.SDL;
+
+namespace ClassicUO.Graphics.SdlGpu
+{
+    /// <summary>
+    /// The host that draws with SDL_GPU on a window of ours: the device, presenting, the present mode, resizing. After the start
+    /// of SDL's video. It draws into a texture of its own and copies that to the window at the end of the frame, so the window's
+    /// texture may have another size and another format (BGRA).
+    /// </summary>
+    /// <remarks>SDL makes the window's textures again by itself when the window changes. Two frames may be in flight, SDL's
+    /// default.</remarks>
+    public sealed class SdlGpuHost : GfxHost
+    {
+        // all that SdlGpuShaders has; the driver takes what it can use
+        private const SDL_GPUShaderFormat Formats = SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_SPIRV | SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_DXIL
+            | SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_DXBC | SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_MSL;
+
+        // those of Uo.Render, which has no others
+        private const SDL_GPUShaderFormat WorldFormats = SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_SPIRV | SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_DXIL
+            | SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_MSL;
+
+        private readonly ISdlGpuApi _api;
+        private readonly string _driver;
+        private readonly Action<string> _log;
+        private readonly SavePicture _savePicture;
+        private bool _vsync, _mailbox, _claimed, _saidVsync, _modeFailed, _resizeFailed, _asked, _disposed;
+        private int _failures; // of the device, those that were looked at
+        private IntPtr _window;
+        private SdlGpuGfxDevice _device;
+        private int _requestedWidth, _requestedHeight;
+        private string _adapter;
+
+        /// <summary>Writes a PNG of tightly packed RGBA rows, the top one first.</summary>
+        public delegate void SavePicture(Stream stream, int width, int height, ReadOnlySpan<byte> pixels);
+
+        /// <param name="driver">"vulkan", "direct3d12" or "metal". SDL's variable SDL_GPU_DRIVER does not change it.</param>
+        /// <param name="mailbox">See <see cref="SetMailbox"/>.</param>
+        /// <param name="log">Gets what goes wrong while it draws, the failed frames once; in dev builds also each pipeline that
+        /// is built during play.</param>
+        public SdlGpuHost(string driver, bool vsync, bool mailbox, Action<string> log, SavePicture savePicture) : this(new SdlGpuApi(), driver, vsync, mailbox, log, savePicture)
+        {
+        }
+
+        internal SdlGpuHost(ISdlGpuApi api, string driver, bool vsync, bool mailbox, Action<string> log = null, SavePicture savePicture = null) =>
+            (_api, _driver, _vsync, _mailbox, _log, _savePicture) = (api, driver, vsync, mailbox, log, savePicture);
+
+        /// <summary>Whether SDL can make a device with this driver. It makes no window and leaves nothing behind.</summary>
+        /// <param name="worldShaders">Also for the GPU renderer, whose shaders are in fewer formats.</param>
+        public static bool TryProbe(string driver, bool worldShaders, out string reason) => TryProbe(new SdlGpuApi(), driver, worldShaders, out reason);
+
+        internal static bool TryProbe(ISdlGpuApi api, string driver, bool worldShaders, out string reason)
+        {
+            reason = api.HasDevice(driver, worldShaders ? WorldFormats : Formats) ? null : $"no SDL_GPU device with {driver}: {api.Error}";
+            api.ClearError(); // GpuDeviceLost reads it after each present
+
+            return reason == null;
+        }
+
+        // ---- the start ----
+
+        /// <summary>SDL's debug mode: its own checks and the driver's validation layers. Off, unless it is asked for: after a
+        /// Direct3D 12 device in this mode NVIDIA's driver ends the process when a Vulkan device is destroyed.</summary>
+        public bool DebugMode { get; init; }
+
+        /// <summary>The SDL_GPUDevice*, for the GPU renderer; zero without one.</summary>
+        public IntPtr Device { get; private set; }
+
+        /// <inheritdoc/>
+        /// <remarks>SDL_GPU needs no flag, also not on Vulkan and Metal.</remarks>
+        public override ulong PrepareWindow() => 0;
+
+        /// <inheritdoc/>
+        /// <remarks>Makes the device with all it needs for a frame.</remarks>
+        public override void BindWindow(IntPtr window)
+        {
+            CheckThread();
+            if (Device != IntPtr.Zero)
+            {
+                throw new InvalidOperationException("One device, on one window");
+            }
+
+            _asked = true;
+            Device = _api.CreateDevice(_driver, Formats, DebugMode);
+
+            if (Device == IntPtr.Zero)
+            {
+                throw new InvalidOperationException($"no SDL_GPU device with {_driver}: {_api.Error}");
+            }
+
+            if (_api.Driver(Device) is var given && given != _driver)
+            {
+                throw new InvalidOperationException($"SDL_GPU took {given} instead of {_driver}");
+            }
+
+            _adapter = _api.Adapter(Device); // the client names it also when a later step refuses
+            _api.ClearError(); // a good start leaves texts too, such as a missing debug library: not the reason of what follows
+            _claimed = _api.ClaimWindow(Device, window);
+
+            if (!_claimed)
+            {
+                throw new InvalidOperationException($"SDL_GPU cannot draw on the window with {_driver}: {(_api.Error is { Length: > 0 } error ? error : "SDL gives no reason")}");
+            }
+
+            _window = window;
+            PresentMode = PresentModeKind.Vsync; // what SDL claims a window with
+            ApplyPresentMode();
+
+            // The window's size now, so that a lack of memory for the back buffer is a refusal too, while another backend can
+            // still start. CreateDevice may ask for another one.
+            _api.WindowSize(window, out int width, out int height);
+
+            try
+            {
+                _device = new SdlGpuGfxDevice(_api, Device, Math.Max(width, 1), Math.Max(height, 1), window);
+            }
+            catch (NotSupportedException e)
+            {
+                throw new InvalidOperationException(e.Message, e);
+            }
+
+#if CUO_DEVTOOLS
+            _device.Log = _log;
+#endif
+            _api.ClearError();
+        }
+
+        /// <inheritdoc/>
+        /// <param name="program">Not used: this backend has its own.</param>
+        /// <remarks>The device was made by <see cref="BindWindow"/>, with a back buffer of the window's size. If the size is
+        /// another one by now, this is a <see cref="Resize"/>: without memory the old one stays.</remarks>
+        public override GfxDevice CreateDevice(IntPtr window, int pixelWidth, int pixelHeight, byte[] program)
+        {
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(pixelWidth);
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(pixelHeight);
+
+            if (_device == null || window != _window || Gfx != null)
+            {
+                throw new InvalidOperationException("One device, on the window given to BindWindow");
+            }
+
+            (_requestedWidth, _requestedHeight) = (pixelWidth, pixelHeight);
+            ResizeBackBuffer();
+            Gfx = _device;
+
+            return _device;
+        }
+
+        public override bool HasDevice => Gfx != null;
+
+        // ---- the frame ----
+
+        public override bool BeginFrame() => HasDevice;
+
+        /// <inheritdoc/>
+        /// <remarks>Waits here for the window's texture, when the frame is recorded. A window that shows nothing gives none: the
+        /// frame is drawn, and the picture stays in the back buffer.</remarks>
+        public override void Present()
+        {
+            CheckThread();
+            _device.Present();
+            PresentFailed = _failures != _device.FailedSubmits;
+
+            if (PresentFailed)
+            {
+                if (_failures == 0)
+                {
+                    _log?.Invoke($"SDL_GPU ({_driver}) lost a frame: {_device.SubmitError}; the next failures are not logged");
+                }
+
+                _failures = _device.FailedSubmits;
+            }
+        }
+
+        // ---- how it is presented ----
+
+        public override bool VSync => _vsync;
+        public override bool VSyncInForce => _claimed && PresentMode != PresentModeKind.Immediate;
+
+        /// <inheritdoc/>
+        /// <remarks>Applies at once. The device, the back buffer and what is recorded stay; SDL waits for the GPU while it makes
+        /// the window's textures again.</remarks>
+        public override void SetVSync(bool on)
+        {
+            CheckThread();
+            if (_vsync != on)
+            {
+                _vsync = on;
+                ApplyPresentMode();
+            }
+        }
+
+        /// <inheritdoc/>
+        public override void SetMailbox(bool on, bool reset)
+        {
+            CheckThread();
+            _mailbox = on;
+
+            if (reset && _vsync)
+            {
+                ApplyPresentMode();
+            }
+        }
+
+        // FNA3D's choice (XNAToSDL_PresentMode). Only a change goes to SDL: its Vulkan driver makes the swapchain again each time.
+        private void ApplyPresentMode()
+        {
+            if (!_claimed)
+            {
+                return;
+            }
+
+            PresentModeKind wanted = !_vsync ? PresentModeKind.Immediate : _mailbox ? PresentModeKind.Mailbox : PresentModeKind.Vsync, mode = wanted;
+
+            if (mode != PresentModeKind.Vsync && !_api.SupportsPresentMode(Device, _window, Native(mode)))
+            {
+                mode = PresentModeKind.Vsync; // which every window has
+            }
+
+            // After a failure the window's mode is not known (SDL's Vulkan driver stores the new one before it makes the swapchain),
+            // so the next one goes to SDL whatever it is. PresentMode stays the last that SDL took.
+            if (mode != PresentMode || _modeFailed)
+            {
+                if (!_api.SetPresentMode(Device, _window, Native(mode)))
+                {
+                    if (!_modeFailed)
+                    {
+                        _modeFailed = true;
+                        _log?.Invoke($"SDL_GPU ({_driver}): present mode {mode} failed: {_api.Error}; the next failures are not logged");
+                    }
+
+                    return;
+                }
+
+                _modeFailed = false;
+                PresentMode = mode;
+            }
+
+            if (wanted == PresentModeKind.Immediate && mode != wanted && !_saidVsync)
+            {
+                _saidVsync = true;
+                _log?.Invoke($"SDL_GPU ({_driver}): vsync off is not possible on this window");
+            }
+        }
+
+        private static SDL_GPUPresentMode Native(PresentModeKind mode) => mode switch
+        {
+            PresentModeKind.Immediate => SDL_GPUPresentMode.SDL_GPU_PRESENTMODE_IMMEDIATE,
+            PresentModeKind.Mailbox => SDL_GPUPresentMode.SDL_GPU_PRESENTMODE_MAILBOX,
+            _ => SDL_GPUPresentMode.SDL_GPU_PRESENTMODE_VSYNC
+        };
+
+        // ---- the back buffer ----
+
+        public override int BackBufferWidth => _device?.BackBufferSize.X ?? 0;
+        public override int BackBufferHeight => _device?.BackBufferSize.Y ?? 0;
+        public override int RequestedWidth => _requestedWidth;
+        public override int RequestedHeight => _requestedHeight;
+
+        /// <inheritdoc/>
+        /// <remarks>Waits for nothing. Without memory the old back buffer stays, and its picture is scaled to the window.</remarks>
+        public override void Resize(int pixelWidth, int pixelHeight)
+        {
+            CheckThread();
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(pixelWidth);
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(pixelHeight);
+            (_requestedWidth, _requestedHeight) = (pixelWidth, pixelHeight);
+            ApplyPresentMode(); // SetMailbox may wait for this
+
+            if (ResizeBackBuffer())
+            {
+                RaiseReset();
+            }
+        }
+
+        private bool ResizeBackBuffer()
+        {
+            if (_device.ResizeBackBuffer(_requestedWidth, _requestedHeight))
+            {
+                _resizeFailed = false;
+
+                return true;
+            }
+
+            if (!_resizeFailed)
+            {
+                _resizeFailed = true; // the client compares RequestedWidth and BackBufferWidth, and asks again once a second
+                _log?.Invoke($"SDL_GPU ({_driver}): the back buffer keeps its size: {_device.TargetError}");
+            }
+
+            return false;
+        }
+
+        public override bool SaveBackBuffer(string path)
+        {
+            int width = BackBufferWidth, height = BackBufferHeight;
+            var pixels = new byte[width * height * 4];
+
+            if (!Gfx.ReadPixels(null, new(0, 0, width, height), pixels))
+            {
+                _log?.Invoke($"SDL_GPU ({_driver}): no screenshot, the back buffer cannot be read: {_api.Error}");
+
+                return false;
+            }
+
+            using FileStream stream = File.Create(path);
+            _savePicture(stream, width, height, pixels);
+
+            return true;
+        }
+
+        // ---- displays: the device is not bound to one, and SDL follows the window ----
+
+        public override int DisplayCount => _api.DisplayCount;
+        public override string DisplayName(int index) => _api.DisplayName(index);
+        public override DisplayMove CheckDisplay(int index, int count) => index < 0 || index >= count ? DisplayMove.Unknown : DisplayMove.Same;
+
+        public override void MoveToDisplay(int index)
+        {
+        }
+
+        // ---- names ----
+
+        /// <summary>"SDL_GPU vulkan" and so on; null before a device was asked for: from then on the native driver has run, even
+        /// if it gave none.</summary>
+        public override string DriverName => _asked && !_disposed ? $"SDL_GPU {_driver}" : null;
+        public override string AdapterName => Device == IntPtr.Zero ? null : _adapter;
+
+        /// <inheritdoc/>
+        public override void Dispose()
+        {
+            CheckThread();
+            if (_disposed)
+            {
+                return;
+            }
+
+            _disposed = true;
+            Gfx = null;
+            _device?.EndCommands(); // they may hold the window's texture
+
+            // SDL waits for the GPU in here, so all that is released after it goes at once
+            if (_claimed)
+            {
+                _claimed = false;
+                _api.ReleaseWindow(Device, _window);
+            }
+
+            _device?.Dispose();
+            _device = null;
+
+            if (Device != IntPtr.Zero)
+            {
+                _api.DestroyDevice(Device);
+                Device = IntPtr.Zero;
+            }
+
+            _api.ClearError(); // after a refusal another backend starts, and GpuDeviceLost reads the text after its presents
+        }
+    }
+}

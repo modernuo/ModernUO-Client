@@ -15,6 +15,9 @@ namespace ClassicUO.Graphics
             Height = height;
         }
 
+        // set by the device that made it; null: the backend made it for itself
+        internal GfxDevice Owner;
+
         // a field, because Bind asks for every texture
         internal readonly bool IsTarget;
 
@@ -26,7 +29,12 @@ namespace ClassicUO.Graphics
         public Rectangle Bounds => new Rectangle(0, 0, Width, Height);
 
         public abstract GfxFormat Format { get; }
-        public abstract bool IsDisposed { get; }
+
+        /// <summary>Also when the device is: it takes all it made with it.</summary>
+        public bool IsDisposed => IsReleased || Owner is { IsDisposed: true };
+
+        /// <summary><see cref="DisposeCore"/> was called.</summary>
+        protected abstract bool IsReleased { get; }
 
         /// <summary>
         /// The owner's data, not used here. The atlases keep the page a texture belongs to in it: the page clock is told of the
@@ -42,6 +50,8 @@ namespace ClassicUO.Graphics
             {
                 return;
             }
+
+            Owner?.CheckThread(); // before it counts as disposed: the owner can still do it
 
             if (IsCurrentTarget)
             {
@@ -81,6 +91,8 @@ namespace ClassicUO.Graphics
     public abstract class GfxBuffer : IDisposable
     {
         internal bool Written;
+        internal GfxDevice Owner; // set by the device that made it; null: the backend made it for itself
+        private bool _disposed;
 
         protected GfxBuffer(GfxBufferKind kind, int bytes, bool dynamic)
         {
@@ -96,13 +108,16 @@ namespace ClassicUO.Graphics
         /// <summary>Vertices, instances or indices.</summary>
         public int Count { get; }
         public bool Dynamic { get; }
-        public bool IsDisposed { get; private set; }
+
+        /// <summary>Also when the device is: it takes all it made with it.</summary>
+        public bool IsDisposed => _disposed || Owner is { IsDisposed: true };
 
         public void Dispose()
         {
             if (!IsDisposed)
             {
-                IsDisposed = true;
+                Owner?.CheckThread();
+                _disposed = true;
                 DisposeCore();
             }
         }

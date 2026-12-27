@@ -3,7 +3,9 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using ClassicUO.Graphics;
 using ClassicUO.Graphics.Fna;
+using ClassicUO.Graphics.SdlGpu;
 using ClassicUO.Host;
 using ClassicUO.UnitTests.Graphics;
 using ClassicUO.UnitTests.TestSupport;
@@ -29,14 +31,14 @@ namespace ClassicUO.UnitTests.Host
             public long Now;
             public FrameTime Time;
 
-            public Rig(bool highDpi = false, float density = 1)
+            public Rig(bool highDpi = false, float density = 1, Func<GfxHost> graphics = null)
             {
                 Sdl.Density = density;
                 Host = new SdlGameHost(this, Sdl, () =>
                 {
                     Note("platform");
 
-                    return new FnaHost(Device, false, false);
+                    return graphics?.Invoke() ?? new FnaHost(Device, false, false);
                 }, highDpi, this, () =>
                 {
                     Note("clock");
@@ -340,6 +342,45 @@ namespace ClassicUO.UnitTests.Host
 
             Assert.Equal(new[] { "Unload, window 77, device True", "listen off", "dispose", $"hint {SDL_HINT_VIDEO_MINIMIZE_ON_FOCUS_LOSS} 0", "destroy 77" },
                 rig.Take());
+        }
+
+        // ---- with SDL_GPU ----
+
+        [Fact]
+        public void SdlGpu_TakesTheWindow_DrawsAndGivesItBack()
+        {
+            var gpu = new FakeSdlGpu();
+            var rig = new Rig(graphics: () => new SdlGpuHost(gpu, "vulkan", true, false));
+            Assert.Equal((SDL_WindowFlags)0, rig.Sdl.Asked & (SDL_WindowFlags.SDL_WINDOW_OPENGL | SDL_WindowFlags.SDL_WINDOW_VULKAN | SDL_WindowFlags.SDL_WINDOW_METAL));
+            Assert.Equal(new[] { "device vulkan", $"claim {RecordedSdl.Handle}" }, gpu.Take().Take(2)); // with the window, before the game
+            gpu.WindowPixels = (800, 480);
+
+            rig.RunUntil(3, () => rig.Host.Exit());
+            Assert.Equal((800, 480), (rig.Host.Graphics.BackBufferWidth, rig.Host.Graphics.BackBufferHeight));
+            Assert.Equal(2, gpu.Take().Count(c => c.EndsWith(", present")));
+            Assert.Equal(800 * 480 * 4, gpu.Shown.Length);
+
+            rig.Host.Dispose();
+            Assert.Equal("destroy device", gpu.Take()[^1]);
+            Assert.Equal($"destroy {RecordedSdl.Handle}", rig.Take()[^1]);
+            Assert.Empty(gpu.Windows);
+            Assert.Equal(0, gpu.Alive);
+            Assert.Empty(gpu.Errors);
+        }
+
+        [Fact]
+        public void SdlGpu_AMinimisedWindow_KeepsTheLoopRunning()
+        {
+            var gpu = new FakeSdlGpu { Minimised = true };
+            var rig = new Rig(graphics: () => new SdlGpuHost(gpu, "vulkan", true, false));
+            rig.RunUntil(5, () =>
+            {
+                gpu.Minimised = false;
+                rig.InTheUpdate = () => rig.Host.Exit();
+            });
+            Assert.Single(gpu.Take(), c => c.EndsWith(", present"));
+            rig.Host.Dispose();
+            Assert.Empty(gpu.Errors);
         }
 
         [Theory]

@@ -48,6 +48,8 @@ public sealed class ReplayCaptureTests
     [InlineData("", "\"fna\"")]
     [InlineData(null, "\"fna\"")]
     [InlineData("vulkan", "\"fna\"")]
+    [InlineData("SDLGPU", "\"sdlgpu\"")]
+    [InlineData("auto", "\"auto\"")]
     public void GraphicsBackend_IsRecordedAsParsed(string setting, string recorded)
     {
         ReplaySetting entry = ReplayAdmission.CaptureSettings(new ClassicUO.Configuration.Settings { GraphicsBackend = setting })
@@ -65,6 +67,56 @@ public sealed class ReplayCaptureTests
 
             return bytes.Written.ToArray();
         }
+    }
+
+    // from before the setting, from when it was recorded as written, and with the first two backends
+    [Theory]
+    [InlineData(null)]
+    [InlineData("null")]
+    [InlineData("\"fna\"")]
+    [InlineData("\"gles\"")]
+    public void AnOldRecording_StillLoads(string recorded)
+    {
+        ReplaySetting[] settings = ReplayAdmission.CaptureSettings(new ClassicUO.Configuration.Settings { ForceDriver = 1 })
+            .Where(s => s.Key is "force_driver" or "own_window").ToArray();
+
+        if (recorded != null)
+        {
+            settings = settings.Append(new ReplaySetting("graphics_backend", ReplayValueType.Text, recorded)).ToArray();
+        }
+
+        using var output = new MemoryStream();
+        using var sink = new ReplayRecordingSink(output, Header() with { Settings = settings }, Length);
+        sink.Server(Entry(), 0, 0, 1);
+        sink.EndFrame(0, 1);
+        sink.Complete(0);
+        output.Position = 0;
+        using var reader = ReplayReader.Open(output, new());
+        Assert.True(reader.ReadNext(out var begin));
+        Assert.Equal(ReplayEventKind.BeginWorld, begin.Kind);
+    }
+
+    [Fact]
+    public void Compatibility_IsRecordedAsLegacy()
+    {
+        ReplaySetting[] settings = ReplayAdmission.CaptureSettings(new ClassicUO.Configuration.Settings { WorldRendererSetting = "compatibility", WorldRenderer = "legacy", GraphicsBackend = "sdlgpu" });
+        Assert.Equal("legacy", settings.Single(s => s.Key == "world_renderer").Value);
+        ReplayAdmission.ValidateInventories(Header() with { Settings = settings, Profile = ReplayAdmission.CaptureProfile(new ClassicUO.Configuration.Profile()) });
+    }
+
+    [Fact]
+    public void AFullHeader_FromBeforeGraphicsBackend_IsThatOfFna()
+    {
+        ReplayHeader now = Header() with
+        {
+            Settings = ReplayAdmission.CaptureSettings(new ClassicUO.Configuration.Settings { GraphicsBackend = "fna" }),
+            Profile = ReplayAdmission.CaptureProfile(new ClassicUO.Configuration.Profile())
+        };
+        ReplayHeader old = now with { Settings = now.Settings.Where(s => s.Key != "graphics_backend").ToArray() };
+        Assert.Throws<InvalidDataException>(() => ReplayAdmission.ValidateIdentity(old, now));
+        ReplayAdmission.ValidateIdentity(ReplayAdmission.CopyHeader(old), now);
+        var manifest = new ReplaySceneManifest(old with { Facets = [new ReplayFacet(0, 64, 64)] }, new string('a', 64), [new ReplayMapBlock(0, 0, 0)]);
+        Assert.Contains(manifest.Header.Settings, s => s.Key == "graphics_backend");
     }
 
     [Fact]

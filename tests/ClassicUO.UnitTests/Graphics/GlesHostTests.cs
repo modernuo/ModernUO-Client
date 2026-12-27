@@ -32,6 +32,7 @@ namespace ClassicUO.UnitTests.Graphics
             public bool IntervalRefused, SwapFails;
             public string Extensions = "GL_OES_other GL_KHR_robustness", Error = "the reason";
             public bool NoticesRefused;
+            public Exception Throws; // out of CreateContext
             public int Strategy = (int)ClassicUO.Graphics.Gles.Gl.LOSE_CONTEXT_ON_RESET; // of a context that was asked to have notices
             public readonly List<bool> AskedForNotices = new();
 
@@ -50,6 +51,12 @@ namespace ClassicUO.UnitTests.Graphics
             public IntPtr CreateContext(IntPtr window, bool lossNotices)
             {
                 AskedForNotices.Add(lossNotices);
+
+                if (Throws != null)
+                {
+                    throw Throws;
+                }
+
                 Gl.ResetStrategy = lossNotices ? Strategy : 0x8261; // NO_RESET_NOTIFICATION
 
                 return Do("context") && !(lossNotices && NoticesRefused) ? Context : IntPtr.Zero;
@@ -201,6 +208,17 @@ namespace ClassicUO.UnitTests.Graphics
             Assert.Equal(0, _system.Gl.Left);
             string[] expected = refused != "window" ? new[] { "create 800x480", "destroy 77", "again", "create 800x480" } : new[] { "create 800x480", "again", "create 800x480" };
             Assert.Equal(expected, made);
+        }
+
+        // no refusal, so nothing else is tried, but nobody has them any more
+        [Fact]
+        public void AnyOtherFailure_LeavesNoWindowAndNoHost()
+        {
+            var sdl = new RecordedSdl();
+            _system.Throws = new ArgumentOutOfRangeException();
+            Assert.Throws<ArgumentOutOfRangeException>(() => new SdlGameHost(null, sdl, () => new GlesHost(_system, false, null), false, startAgain: (_, _) => throw new InvalidOperationException("tried again")));
+            Assert.Equal("reset attributes", _system.Calls[^1]);
+            Assert.Equal(new[] { "create 800x480", "destroy 77" }, sdl.Calls.Where(c => c.StartsWith("create") || c.StartsWith("destroy")));
         }
 
         [Fact]

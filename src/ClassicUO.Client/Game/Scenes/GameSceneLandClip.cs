@@ -43,6 +43,7 @@ namespace ClassicUO.Game.Scenes
             if (reason == null && _landAllocationFailure != null) reason = _landAllocationFailure;
             // Refuse before native allocation on Legacy backends without validated attachments.
             if (reason == null && !gpu) reason = LandSurfaceClip.LegacyBackendReason(Client.Game.GraphicsHost?.DriverName);
+            if (reason == null && !gpu) reason = batcher.Gfx.PrepareLandClip();
             if (reason == null && externalReason != null) reason = externalReason;
             if (reason == null && _landAllocationFailure == null)
             {

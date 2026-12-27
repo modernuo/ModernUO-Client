@@ -3,9 +3,11 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using ClassicUO.Graphics;
 using ClassicUO.Graphics.Fna;
 using ClassicUO.Graphics.Gles;
+using ClassicUO.Graphics.SdlGpu;
 using Microsoft.Xna.Framework;
 using Xunit;
 
@@ -15,25 +17,45 @@ namespace ClassicUO.UnitTests.Graphics
     // the real one.
     public sealed class GfxContractTests : IDisposable
     {
-        public static readonly TheoryData<string> Devices = new() { "fna", "recording", "gles" };
+        public static readonly TheoryData<string> Devices = new() { "fna", "recording", "gles", "sdlgpu" };
 
-        // OpenGL ES 3.0 always has instances, and this backend has no multisampling
+        // our own backends always have instances, and no multisampling
         public static readonly TheoryData<string> DevicesWithout = new() { "fna", "recording" };
 
         [ThreadStatic] private static List<FakeGl> _contexts;
 
-        public GfxContractTests() => _contexts = new List<FakeGl>();
+        [ThreadStatic] private static List<FakeSdlGpu> _gpus;
 
-        public void Dispose() => Assert.Empty(_contexts.SelectMany(c => c.Errors));
+        /// <summary>Makes the devices of "sdlgpu" instead: SdlGpuDriverTests runs these tests on the real drivers.</summary>
+        [ThreadStatic] internal static Func<SdlGpuGfxDevice> RealSdlGpu;
+
+        public GfxContractTests()
+        {
+            _contexts = new List<FakeGl>();
+            _gpus = new List<FakeSdlGpu>();
+        }
+
+        public void Dispose()
+        {
+            Assert.Empty(_contexts.SelectMany(c => c.Errors));
+            Assert.Empty(_gpus.SelectMany(g => g.Errors));
+        }
 
         private static GfxDevice Make(string kind, bool instancing = true) =>
-            kind == "fna" ? new FnaGfxDevice(new FakeFnaDevice(), instancing) : kind == "gles" ? Gles(new FakeGl()) : new RecordingGfxDevice(instancing);
+            kind == "sdlgpu" ? RealSdlGpu?.Invoke() ?? SdlGpu(new FakeSdlGpu()) : kind == "fna" ? new FnaGfxDevice(new FakeFnaDevice(), instancing) : kind == "gles" ? Gles(new FakeGl()) : new RecordingGfxDevice(instancing);
 
         private static GfxDevice Gles(FakeGl gl)
         {
             _contexts.Add(gl);
 
             return new GlesGfxDevice(gl.Load(), GlesShaders.Load(), 800, 600);
+        }
+
+        private static GfxDevice SdlGpu(FakeSdlGpu gpu)
+        {
+            _gpus.Add(gpu);
+
+            return new SdlGpuGfxDevice(gpu, 1, 800, 600);
         }
 
         private static void Kill(IDisposable resource)
@@ -43,6 +65,115 @@ namespace ClassicUO.UnitTests.Graphics
             if (resource is FnaBuffer { Indices: { } indices }) FakeFnaDevice.MarkDisposed(indices);
             resource.Dispose();
         }
+
+#if CUO_DEVTOOLS
+        // a device is for one thread: OpenGL has no context on another one
+        [Theory]
+        [MemberData(nameof(Devices))]
+        public void ACallFromAnotherThread_IsRefused_ByItsName(string kind)
+        {
+            var scene = new Scene(kind);
+            GfxDevice device = scene.Device;
+            var one = new Rectangle(0, 0, 1, 1);
+
+            (string Name, Action Call)[] calls =
+            {
+                ("CreateTexture", () => device.CreateTexture(4, 4, GfxFormat.Rgba8)),
+                ("Update", () => device.Update(scene.Texture, one, new byte[4])),
+                ("CreateTarget", () => device.CreateTarget(8, 8, GfxFormat.Rgba8, GfxDepthBuffer.None, true)),
+                ("CreateBuffer", () => device.CreateBuffer(GfxBufferKind.Indices16, 24, true)),
+                ("Write", () => device.Write(scene.Vertices, 0, new byte[48], GfxWrite.Discard)),
+                ("BeginPass", () => device.BeginPass(null, GfxLoad.Clear, GfxLoad.Clear, default)),
+                ("Clear", () => device.Clear(GfxClearParts.Colour, default)),
+                ("SetViewport", () => device.SetViewport(one)),
+                ("SetScissor", () => device.SetScissor(GfxClip.Rect, one)),
+                ("SetPipeline", () => device.SetPipeline(GfxProgram.Hue, GfxBlend.AlphaBlend, GfxDepth.Off, 0)),
+                ("SetUniforms", () => device.SetUniforms(default)),
+                ("Bind", () => device.Bind(0, scene.Texture, GfxSampler.PointClamp)),
+                ("DrawIndexed", () => device.DrawIndexed(scene.Vertices, scene.Indices, 0, 6)),
+                ("DrawInstanced", () => device.DrawInstanced(scene.Instances, 0, 1)),
+                ("ReadPixels", () => device.ReadPixels(scene.Target, one, new byte[4])),
+                ("ForgetState", () => device.ForgetState()),
+                ("Dispose", () => device.Dispose())
+            };
+
+            foreach ((string name, Action call) in calls)
+            {
+                Assert.Contains(name, Assert.IsType<InvalidOperationException>(OnAnotherThread(call)).Message);
+            }
+        }
+
+        // OpenGL gives no error here: the delete just does nothing, or hits another context's object. FNA3D keeps it for later
+        [Theory]
+        [MemberData(nameof(Devices))]
+        public void AResourceDisposedOnAnotherThread_IsRefused_AndTheOwnerStillCan(string kind)
+        {
+            var scene = new Scene(kind);
+            FakeGl gl = kind == "gles" ? _contexts[^1] : null;
+            int left = gl?.Left ?? 0;
+
+            foreach ((IDisposable resource, Func<bool> gone) in new (IDisposable, Func<bool>)[]
+                     { (scene.Texture, () => scene.Texture.IsDisposed), (scene.Target, () => scene.Target.IsDisposed), (scene.Vertices, () => scene.Vertices.IsDisposed) })
+            {
+                Assert.Contains("Dispose", Assert.IsType<InvalidOperationException>(OnAnotherThread(resource.Dispose)).Message);
+                Assert.False(gone());
+                Kill(resource);
+                Assert.True(gone());
+            }
+
+            Assert.Equal(gl == null ? 0 : left - 5, gl?.Left ?? 0); // a target is three
+        }
+
+        [Theory]
+        [MemberData(nameof(Devices))]
+        public void ADeviceDisposedOnAnotherThread_IsRefused_AndTheOwnerStillCan(string kind)
+        {
+            GfxDevice device = new Scene(kind).Device;
+            Assert.IsType<InvalidOperationException>(OnAnotherThread(device.Dispose));
+            Assert.False(device.IsDisposed);
+            device.Dispose();
+            Assert.True(device.IsDisposed);
+        }
+
+        [Theory]
+        [InlineData("fna")]
+        [InlineData("gles")]
+        [InlineData("sdlgpu")]
+        public void AHostCalledFromAnotherThread_IsRefused_AndTheOwnerStillCan(string kind)
+        {
+            var system = new GlesHostTests.System_();
+            var gpu = new FakeSdlGpu();
+            using GfxHost host = kind == "fna" ? new ClassicUO.Graphics.Fna.FnaHost(new FakeFnaHostDevice(), false, false)
+                : kind == "gles" ? new GlesHost(system, false, null) : new SdlGpuHost(gpu, "vulkan", false, false);
+            host.PrepareWindow();
+            host.BindWindow(GlesHostTests.System_.Window);
+            host.CreateDevice(GlesHostTests.System_.Window, 800, 480, []);
+            GfxDevice device = host.Gfx;
+            int calls = system.Gl.Count;
+
+            foreach ((string name, Action call) in new (string, Action)[]
+                     { ("Present", host.Present), ("SetVSync", () => host.SetVSync(true)), ("Resize", () => host.Resize(900, 500)), ("Dispose", host.Dispose) })
+            {
+                Assert.Contains($"GfxHost.{name}", Assert.IsType<InvalidOperationException>(OnAnotherThread(call)).Message);
+            }
+
+            Assert.Equal((calls, false, 800), (system.Gl.Count, host.VSync, host.RequestedWidth));
+            Assert.Same(device, host.Gfx);
+            host.Dispose();
+            Assert.True(device.IsDisposed);
+            Assert.Equal(0, system.Gl.Left + gpu.Alive);
+        }
+
+        private static Exception OnAnotherThread(Action call)
+        {
+            Exception thrown = null;
+            var thread = new Thread(() => thrown = Xunit.Record.Exception(call));
+            thread.Start();
+            thread.Join();
+
+            return thrown;
+        }
+#endif
 
         private sealed class Scene
         {
@@ -90,7 +221,7 @@ namespace ClassicUO.UnitTests.Graphics
         [InlineData("3")]
         public void A_Draw_Without_All_Of_Its_State_Throws(string missing)
         {
-            foreach (string kind in new[] { "fna", "recording" })
+            foreach (string kind in new[] { "fna", "recording", "sdlgpu" })
             {
                 Scene s = new Scene(kind).Set(program: GfxProgram.LandClip);
                 s.Draw();
@@ -163,6 +294,124 @@ namespace ClassicUO.UnitTests.Graphics
             Assert.False(s.Device.ReadPixels(s.Target, new Rectangle(0, 0, 1, 1), new byte[4]));
             s.Set(program: GfxProgram.HueInstanced);
             Assert.Throws<ObjectDisposedException>(() => s.DrawInstanced());
+        }
+
+        [Theory, MemberData(nameof(Devices))]
+        public void What_Another_Device_Made_Is_Refused(string kind)
+        {
+            Scene s = new Scene(kind).Set(), other = new(kind);
+            GfxTexture texture = other.Device.CreateTexture(4, 4, GfxFormat.Rgba8);
+            Assert.Throws<InvalidOperationException>(() => s.Device.Bind(0, texture, GfxSampler.PointClamp));
+            Assert.Throws<InvalidOperationException>(() => s.Device.Update(texture, new Rectangle(0, 0, 1, 1), new byte[4]));
+            Assert.Throws<InvalidOperationException>(() => s.Device.Write(other.Vertices, 0, new byte[4], GfxWrite.Append));
+            Assert.Throws<InvalidOperationException>(() => s.Device.BeginPass(other.Target, GfxLoad.Clear, GfxLoad.Clear, default));
+            Assert.Throws<InvalidOperationException>(() => s.Device.ReadPixels(other.Target, new Rectangle(0, 0, 1, 1), new byte[4]));
+            Assert.Throws<InvalidOperationException>(() => s.Device.DrawIndexed(other.Vertices, s.Indices, 0, 3));
+            Assert.Throws<InvalidOperationException>(() => s.Device.DrawIndexed(s.Vertices, other.Indices, 0, 3));
+            s.Set(program: GfxProgram.HueInstanced);
+            Assert.Throws<InvalidOperationException>(() => s.Device.DrawInstanced(other.Instances, 0, 1));
+        }
+
+        // a cache asks IsDisposed; a call that got past it would run on functions of a context that is gone
+        [Theory, MemberData(nameof(Devices))]
+        public void Nothing_Outlives_The_Device(string kind)
+        {
+            Scene s = new Scene(kind).Set();
+            GfxTexture texture = s.Device.CreateTexture(4, 4, GfxFormat.Rgba8);
+            s.Device.Dispose();
+            s.Device.Dispose();
+            Assert.True(s.Device.IsDisposed && texture.IsDisposed && s.Target.IsDisposed && s.Vertices.IsDisposed && s.Instances.IsDisposed);
+            texture.Dispose();
+            s.Vertices.Dispose();
+
+            foreach (Action call in new Action[]
+            {
+                () => s.Device.ForgetState(), () => s.Device.CreateTexture(4, 4, GfxFormat.Rgba8), () => s.Device.CreateTarget(4, 4, GfxFormat.Rgba8, GfxDepthBuffer.None, false),
+                () => s.Device.CreateBuffer(GfxBufferKind.Indices16, 4, true), () => s.Device.BeginPass(null, GfxLoad.Clear, GfxLoad.Clear, default),
+                () => s.Device.Clear(GfxClearParts.Colour, default), () => s.Device.SetViewport(new Rectangle(0, 0, 1, 1)), () => s.Device.SetScissor(GfxClip.None, default),
+                () => s.Device.SetPipeline(GfxProgram.Hue, GfxBlend.AlphaBlend, GfxDepth.Off, 0), () => s.Device.SetUniforms(default), () => s.Device.Bind(0, null, GfxSampler.PointClamp),
+                () => s.Device.ReadPixels(null, new Rectangle(0, 0, 1, 1), new byte[4]), () => s.Device.Update(texture, texture.Bounds, new byte[64]),
+                () => s.Device.Supports(GfxFormat.Bgr565, false), () => s.Device.PrepareLandClip(),
+                () => s.Device.Write(s.Vertices, 0, new byte[4], GfxWrite.Append), () => s.Draw(), () => s.DrawInstanced()
+            })
+            {
+                Assert.Throws<ObjectDisposedException>(call);
+            }
+        }
+
+        [Fact]
+        public void The_Solid_Colours_Are_Made_Again_For_Another_Device()
+        {
+            Scene first = new("recording"), second = new("recording");
+            ClassicUO.Renderer.SolidColorTextureCache.Initialize(first.Device);
+            GfxTexture old = ClassicUO.Renderer.SolidColorTextureCache.GetTexture(Color.Teal);
+            Assert.Same(old, ClassicUO.Renderer.SolidColorTextureCache.GetTexture(Color.Teal));
+
+            // the first one lives on, so only the cache can tell
+            ClassicUO.Renderer.SolidColorTextureCache.Initialize(second.Device);
+            GfxTexture next = ClassicUO.Renderer.SolidColorTextureCache.GetTexture(Color.Teal);
+            Assert.NotSame(old, next);
+            second.Device.Bind(0, next, GfxSampler.PointClamp);
+
+            // and disposed without a word to the cache
+            second.Device.Dispose();
+            Assert.Throws<ObjectDisposedException>(() => ClassicUO.Renderer.SolidColorTextureCache.GetTexture(Color.Teal));
+            ClassicUO.Renderer.SolidColorTextureCache.Initialize(null);
+        }
+
+        [Fact]
+        public void The_Solid_Colours_Make_Nothing_On_A_Lost_Device()
+        {
+            Scene scene = new("recording");
+            ClassicUO.Renderer.SolidColorTextureCache.Initialize(scene.Device);
+            GfxTexture known = ClassicUO.Renderer.SolidColorTextureCache.GetTexture(Color.Teal);
+            ClassicUO.Renderer.GpuSuspend.Enter();
+
+            try
+            {
+                Assert.Same(known, ClassicUO.Renderer.SolidColorTextureCache.GetTexture(Color.Teal));
+                Assert.Same(known, ClassicUO.Renderer.SolidColorTextureCache.GetTexture(Color.LimeGreen));
+            }
+            finally
+            {
+                ClassicUO.Renderer.GpuSuspend.Exit();
+            }
+
+            Assert.NotSame(known, ClassicUO.Renderer.SolidColorTextureCache.GetTexture(Color.LimeGreen));
+            ClassicUO.Renderer.SolidColorTextureCache.Initialize(null);
+        }
+
+        // else the first poisoned mobile after a loss would ask the lost device for its colour
+        [Fact]
+        public void The_Health_Bars_Colours_Are_Made_Together()
+        {
+            Scene scene = new("recording");
+            ClassicUO.Renderer.SolidColorTextureCache.Initialize(scene.Device);
+            ClassicUO.Game.UI.Gumps.HealthBarGumpCustom.MakeColors();
+            ClassicUO.Renderer.GpuSuspend.Enter();
+
+            try
+            {
+                Color[] colors = [Color.DodgerBlue, Color.Gray, Color.Red, Color.Orange, Color.LimeGreen, Color.Black];
+                Assert.Equal(colors.Length, colors.Select(ClassicUO.Renderer.SolidColorTextureCache.GetTexture).Distinct().Count());
+            }
+            finally
+            {
+                ClassicUO.Renderer.GpuSuspend.Exit();
+                ClassicUO.Renderer.SolidColorTextureCache.Initialize(null);
+            }
+        }
+
+        [Fact]
+        public void The_World_Maps_Label_Sheet_Is_Made_Again_For_Another_Device()
+        {
+            Scene first = new("recording"), second = new("recording");
+            GfxTexture old = ClassicUO.Game.UI.Gumps.WorldMapLabelSheet.GetTexture(first.Device);
+            first.Device.Dispose();
+            GfxTexture next = ClassicUO.Game.UI.Gumps.WorldMapLabelSheet.GetTexture(second.Device);
+            Assert.NotSame(old, next);
+            second.Device.Bind(0, next, GfxSampler.PointClamp);
+            second.Device.Dispose(); // the static must not stay with a device of this test
         }
 
         [Theory, MemberData(nameof(Devices))]

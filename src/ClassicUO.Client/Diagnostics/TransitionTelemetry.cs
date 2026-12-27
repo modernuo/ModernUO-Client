@@ -146,7 +146,7 @@ internal static class TransitionTelemetry
         if (width > 0 && height > 0)
         {
             using var stream = new FileStream(Path.Combine(CaptureDirectory, $"{id:D6}-screen.png"), FileMode.CreateNew);
-            ClassicUO.Graphics.Fna.FnaImage.SavePng(stream, width, height, System.Runtime.InteropServices.MemoryMarshal.AsBytes<Microsoft.Xna.Framework.Color>(colors));
+            ClassicUO.Graphics.Images.SavePng(stream, width, height, System.Runtime.InteropServices.MemoryMarshal.AsBytes<Microsoft.Xna.Framework.Color>(colors));
         }
         _captures++;
         _captureStatus = "captured";
@@ -155,7 +155,7 @@ internal static class TransitionTelemetry
         bool Save(ClassicUO.Graphics.GfxTarget target, string kind)
         {
             if (target == null || target.IsDisposed) return true;
-            return ClassicUO.Graphics.Fna.FnaImage.SaveTarget(Client.Game.Gfx, Path.Combine(CaptureDirectory, $"{id:D6}-{kind}.png"), target, FileMode.CreateNew);
+            return ClassicUO.Graphics.Images.SaveTarget(Client.Game.Gfx, Path.Combine(CaptureDirectory, $"{id:D6}-{kind}.png"), target, FileMode.CreateNew);
         }
     }
     internal static void Presented(GameController game, RenderTargets targets)

@@ -126,7 +126,7 @@ internal sealed class ReplayRecordingSink : IDisposable
             case MetadataShape.RendererOverride:
                 return entry.Type == ReplayValueType.Text && value is "null" or "\"auto\"" or "\"gpu\"" or "\"legacy\"";
             case MetadataShape.GraphicsBackend:
-                return entry.Type == ReplayValueType.Text && value is "null" or "\"fna\"" or "\"gles\"";
+                return entry.Type == ReplayValueType.Text && value is "null" or "\"fna\"" or "\"gles\"" or "\"sdlgpu\"" or "\"auto\"";
             case MetadataShape.LegacyRenderer:
                 return entry.Type == ReplayValueType.Text && value is "Legacy" or "Gpu";
             default:

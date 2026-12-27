@@ -1,20 +1,61 @@
 // SPDX-License-Identifier: BSD-2-Clause
 //
-// HueTechnique and HueInstancedTechnique of src/ClassicUO.Renderer/shaders/IsometricWorld.fx, for OpenGL ES 3.0. That file
-// defines what a vertex, an instance and a hue mode mean, and is what FNA draws with; a change there is made here too.
+// The techniques of src/ClassicUO.Renderer/shaders/IsometricWorld.fx for the backends that do not draw through FNA: Hue and
+// HueInstanced for OpenGL ES 3.0 (ClassicUO.Graphics.Gles), these and the two of the land clip for SDL_GPU
+// (ClassicUO.Graphics.SdlGpu). That file defines what a vertex, an instance and a hue mode mean, and is what FNA draws with;
+// a change there is made here too, and then its hash is written to IsometricWorld.fx.sha256.
 //
-// DXC makes SPIR-V of this and SPIRV-Cross makes GLSL ES 3.00 of that: the files in compiled/, which are committed.
-// Regenerate: dotnet build src/ClassicUO.Graphics.Gles -p:CompileGlesShaders=true (docs/dev/runbook.md, Shader toolchain).
+// Both projects have what is made from this file in Shaders/compiled, committed. After a change regenerate both
+// (docs/dev/runbook.md, Shader toolchain):
+//   dotnet build src/ClassicUO.Graphics.Gles -p:CompileGlesShaders=true
+//   dotnet build src/ClassicUO.Graphics.SdlGpu -p:CompileSdlGpuShaders=true
+//
+// Three compilers read it: DXC for SPIR-V (then SPIRV-Cross for GLSL and MSL), DXC for DXIL and fxc for DXBC. fxc knows no
+// [[attributes]], so they stand in VK().
 //
 // Where the arithmetic is written out instead of calling length, % or fmod, it is what fxc makes of the .fx file, so that
 // the two round the same way.
 //
 // What the device gives the programs:
-// - uniform vec4 type_Uniforms[10]: registers 0 to 8 are the first 144 bytes of GfxUniforms, register 9 is made by the device:
-//   TargetSign, HalfPixel and InverseRadius below.
-// - samplers Art, Hues and Lights: the texture slots 0, 1 and 2.
+// - OpenGL ES: uniform vec4 type_Uniforms[10], where registers 0 to 8 are the first 144 bytes of GfxUniforms and register 9
+//   is made by the device: TargetSign, HalfPixel and InverseRadius below; samplers by the names Art, Hues and Lights.
+// - SDL_GPU: GfxUniforms as it lies in memory, then HalfPixel and InverseRadius, in uniform slot 0 of either stage; samplers by
+//   their slots.
+// - Slots 0, 1 and 2 hold Art, Hues and Lights, slot 3 the land surface.
 // - attributes by location: the fields of the 48-byte vertex in order; or the corner (stream 0), then the fields of the
 //   44-byte instance in order, the last as four unsigned bytes that are not normalised.
+
+#ifdef __spirv__
+#define VK(attribute) [[attribute]]
+#else
+#define VK(attribute)
+#endif
+
+// All that differs between the two backends, but for the land programs at the end, which OpenGL ES does not have.
+#ifdef SDL_GPU
+
+// SDL_CreateGPUShader fixes the spaces: textures space2, uniforms space1 for a vertex shader and space3 for a pixel shader
+// (the build passes UNIFORM_SPACE). DXC makes a space the descriptor set and a register the binding. SDL's Direct3D 12 driver
+// calls every vertex input TEXCOORD, numbered by its location.
+#define TEXTURE_SPACE space2
+#define INPUT(location, semantic) TEXCOORD##location
+#define BYTES uint4 // SDL's UBYTE4 is an integer format
+#define BACKEND_UNIFORMS float GeoCam; float LandCameraQ;
+// depth is 0..1 and row 0 the top one, as Direct3D's, in all three drivers (Vulkan's viewport is turned over by SDL)
+#define DEVICE_POSITION(p) p
+
+#else
+
+#define UNIFORM_SPACE space0
+#define TEXTURE_SPACE space1
+#define INPUT(location, semantic) semantic
+#define BYTES float4
+// the sign of y, -1 into a texture target (GL's row 0 is the bottom one, ours the top one), 1 into the back buffer
+#define BACKEND_UNIFORMS float TargetSign;
+// GL's depth is -1..1
+#define DEVICE_POSITION(p) float4(p.x, p.y * TargetSign, p.z * 2.0 - p.w, p.w)
+
+#endif
 
 #define HUED 1
 #define PARTIAL_HUED 2
@@ -29,8 +70,8 @@
 #define DITHER_MASK 11
 #define GUMP 20
 
-// SPIR-V's Invariant decoration (18): both vertex programs give the same depth for the same vertex
-#define INVARIANT [[vk::ext_decorate(18)]]
+// SPIR-V's Invariant decoration (18): all vertex programs give the same depth for the same vertex
+#define INVARIANT VK(vk::ext_decorate(18))
 
 static const float3 LIGHT_DIRECTION = float3(0.0f, 1.0f, 1.0f);
 
@@ -43,7 +84,7 @@ static const float COLUMN_END = 0.061523437f; // 1 / 16 - HALF_TEXEL
 static const float PER_HUE = 0.000061035f; // 1 / HUES_PER_TEXTURE
 static const float PER_ROW_STEP = 0.000061038f; // 1 / (HUES_PER_TEXTURE - 1)
 
-[[vk::binding(0, 0)]] cbuffer Uniforms
+cbuffer Uniforms : register(b0, UNIFORM_SPACE)
 {
 	// row vectors and rows in registers, as XNA's Matrix lies in memory
 	row_major float4x4 MatrixTransform;
@@ -51,23 +92,20 @@ static const float PER_ROW_STEP = 0.000061038f; // 1 / (HUES_PER_TEXTURE - 1)
 	float2 ViewportSize;
 	float Brightlight;
 	float CircleOfTransparencyRadius;
-	// the backend's own from here on: the sign of y, -1 into a texture target (GL's row 0 is the bottom one, ours the top one), 1
-	// into the back buffer
-	float TargetSign;
-	// 0.5 / ViewportSize and 1 / CircleOfTransparencyRadius: FNA works these out on the CPU too (fxc makes a preshader of them).
-	// A GPU's division is not exact unless the divisor is a power of two, and the last bit decides which pixel a sprite's edge
-	// takes and which texel a pixel gets.
+	BACKEND_UNIFORMS
+	// The device's own, on both. 0.5 / ViewportSize and 1 / CircleOfTransparencyRadius: FNA works these out on the CPU too (fxc
+	// makes a preshader of them). A GPU's division is not exact unless the divisor is a power of two, and the last bit decides
+	// which pixel a sprite's edge takes and which texel a pixel gets.
 	float2 HalfPixel;
 	float InverseRadius;
 };
 
-// the bindings only keep DXC's texture and sampler together; the device sets the units by name
-[[vk::combinedImageSampler]] [[vk::binding(1, 0)]] Texture2D<float4> Art;
-[[vk::combinedImageSampler]] [[vk::binding(1, 0)]] SamplerState ArtSampler;
-[[vk::combinedImageSampler]] [[vk::binding(2, 0)]] Texture2D<float4> Hues;
-[[vk::combinedImageSampler]] [[vk::binding(2, 0)]] SamplerState HuesSampler;
-[[vk::combinedImageSampler]] [[vk::binding(3, 0)]] Texture2D<float4> Lights;
-[[vk::combinedImageSampler]] [[vk::binding(3, 0)]] SamplerState LightsSampler;
+VK(vk::combinedImageSampler) Texture2D<float4> Art : register(t0, TEXTURE_SPACE);
+VK(vk::combinedImageSampler) SamplerState ArtSampler : register(s0, TEXTURE_SPACE);
+VK(vk::combinedImageSampler) Texture2D<float4> Hues : register(t1, TEXTURE_SPACE);
+VK(vk::combinedImageSampler) SamplerState HuesSampler : register(s1, TEXTURE_SPACE);
+VK(vk::combinedImageSampler) Texture2D<float4> Lights : register(t2, TEXTURE_SPACE);
+VK(vk::combinedImageSampler) SamplerState LightsSampler : register(s2, TEXTURE_SPACE);
 
 struct VS_INPUT
 {
@@ -80,10 +118,10 @@ struct VS_INPUT
 struct PS_INPUT
 {
 	INVARIANT float4 Position : SV_Position;
-	[[vk::location(0)]] float3 TexCoord : TEXCOORD0;
-	[[vk::location(1)]] float3 Normal : TEXCOORD1;
-	[[vk::location(2)]] float3 Hue : TEXCOORD2;
-	[[vk::location(3)]] float3 PixelPos : TEXCOORD3;
+	VK(vk::location(0)) float3 TexCoord : TEXCOORD0;
+	VK(vk::location(1)) float3 Normal : TEXCOORD1;
+	VK(vk::location(2)) float3 Hue : TEXCOORD2;
+	VK(vk::location(3)) float3 PixelPos : TEXCOORD3;
 };
 
 // v * m as four dot products with the columns
@@ -116,18 +154,17 @@ PS_INPUT Transform(VS_INPUT IN)
 	OUT.Hue = IN.Hue;
 	// not turned over, y up as FNA's: the dither counts its rows from the bottom of the viewport, on every target
 	OUT.PixelPos = p.xyz;
-	// GL's depth is -1..1
-	OUT.Position = float4(p.x, p.y * TargetSign, p.z * 2.0 - p.w, p.w);
+	OUT.Position = DEVICE_POSITION(p);
 
 	return OUT;
 }
 
 PS_INPUT QuadVertex
 (
-	[[vk::location(0)]] float3 Position : POSITION0,
-	[[vk::location(1)]] float3 Normal : NORMAL0,
-	[[vk::location(2)]] float3 TexCoord : TEXCOORD0,
-	[[vk::location(3)]] float3 Hue : TEXCOORD1
+	VK(vk::location(0)) float3 Position : INPUT(0, POSITION0),
+	VK(vk::location(1)) float3 Normal : INPUT(1, NORMAL0),
+	VK(vk::location(2)) float3 TexCoord : INPUT(2, TEXCOORD0),
+	VK(vk::location(3)) float3 Hue : INPUT(3, TEXCOORD1)
 )
 {
 	VS_INPUT v;
@@ -142,11 +179,11 @@ PS_INPUT QuadVertex
 // VertexShaderInstanced: LegacySpriteInstance.Expand line for line
 PS_INPUT InstanceVertex
 (
-	[[vk::location(0)]] float2 Corner : POSITION0,
-	[[vk::location(1)]] float4 Source : TEXCOORD2, // x, y, w, h
-	[[vk::location(2)]] float4 Destination : TEXCOORD3, // x, y, w, h (shadow: x, translated y, width, top-left x)
-	[[vk::location(3)]] float2 DepthAlpha : TEXCOORD4, // depth, hue alpha (shadow: top-right x)
-	[[vk::location(4)]] float4 Packed : TEXCOORD5 // hue index low, high, hue mode, effects (unnormalised bytes)
+	VK(vk::location(0)) float2 Corner : INPUT(0, POSITION0),
+	VK(vk::location(1)) float4 Source : INPUT(1, TEXCOORD2), // x, y, w, h
+	VK(vk::location(2)) float4 Destination : INPUT(2, TEXCOORD3), // x, y, w, h (shadow: x, translated y, width, top-left x)
+	VK(vk::location(3)) float2 DepthAlpha : INPUT(3, TEXCOORD4), // depth, hue alpha (shadow: top-right x)
+	VK(vk::location(4)) BYTES Packed : INPUT(4, TEXCOORD5) // hue index low, high, hue mode, effects (unnormalised bytes)
 )
 {
 	float hueIndex = Packed.x + (Packed.y * 256.0f);
@@ -361,3 +398,80 @@ float4 HuePixel(PS_INPUT IN) : SV_Target0
 
 	return color * alpha;
 }
+
+#ifdef SDL_GPU
+
+// land_surface_clip: LandSurface draws the tile sum q of the nearest land, LandClip drops the marked pixels that are behind it.
+// TexCoord.z = -(absolute physical q + 2); zero is an unmarked overlay.
+
+VK(vk::combinedImageSampler) Texture2D<float4> Land : register(t3, TEXTURE_SPACE);
+VK(vk::combinedImageSampler) SamplerState LandSampler : register(s3, TEXTURE_SPACE);
+
+struct PS_LAND_INPUT
+{
+	PS_INPUT Sprite;
+	VK(vk::location(4)) float Q : TEXCOORD4;
+};
+
+// VertexShaderLandClip
+PS_LAND_INPUT LandClipVertex
+(
+	VK(vk::location(0)) float3 Position : INPUT(0, POSITION0),
+	VK(vk::location(1)) float3 Normal : INPUT(1, NORMAL0),
+	VK(vk::location(2)) float3 TexCoord : INPUT(2, TEXCOORD0),
+	VK(vk::location(3)) float3 Hue : INPUT(3, TEXCOORD1)
+)
+{
+	PS_LAND_INPUT OUT;
+	OUT.Sprite = QuadVertex(Position, Normal, TexCoord, Hue);
+	precise float q = -TexCoord.z - 2.0 - LandCameraQ;
+	OUT.Q = q;
+
+	return OUT;
+}
+
+// VertexShaderLandSurface
+PS_LAND_INPUT LandSurfaceVertex
+(
+	VK(vk::location(0)) float3 Position : INPUT(0, POSITION0),
+	VK(vk::location(1)) float3 Normal : INPUT(1, NORMAL0),
+	VK(vk::location(2)) float3 TexCoord : INPUT(2, TEXCOORD0),
+	VK(vk::location(3)) float3 Hue : INPUT(3, TEXCOORD1)
+)
+{
+	PS_LAND_INPUT OUT = LandClipVertex(Position, Normal, TexCoord, Hue);
+	precise float z = saturate(0.5 - OUT.Q / 2500.0) * OUT.Sprite.Position.w;
+	OUT.Sprite.Position.z = z;
+
+	return OUT;
+}
+
+// PixelShaderLandSurface
+float4 LandSurfacePixel(PS_LAND_INPUT IN) : SV_Target0
+{
+	// Match normal land alpha holes and visibility, with geometric nearest-q selection.
+	return float4(IN.Q, 0, 0, HuePixel(IN.Sprite).a);
+}
+
+// PixelShaderLandClip
+float4 LandClipPixel(PS_LAND_INPUT IN) : SV_Target0
+{
+	// Before the discard below, not after it as in the .fx file: Vulkan ends a discarded pixel, and its neighbours would then
+	// choose their mip level of Art from an undefined derivative. Which pixels stay is the same.
+	float4 color = HuePixel(IN.Sprite);
+
+	if (IN.Sprite.TexCoord.z < 0.0)
+	{
+		float2 uv = IN.Sprite.PixelPos.xy * float2(0.5, -0.5) + 0.5;
+		// the surface has one level, and a derivative is not defined inside this branch
+		float q = Land.SampleLevel(LandSampler, uv, 0).r;
+
+		// LandSurface.Epsilon = 1/256 tile sum; equality and shared edges stay visible.
+		if (q > IN.Q + 1.0 / 256.0)
+			discard;
+	}
+
+	return color;
+}
+
+#endif

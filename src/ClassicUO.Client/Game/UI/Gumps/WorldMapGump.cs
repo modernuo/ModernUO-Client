@@ -120,7 +120,7 @@ namespace ClassicUO.Game.UI.Gumps
             _map = new Map.FacetView(World.Map.Index);
             LoadSettings();
 
-            if (!TilesEnabled)
+            if (!DrawsFromTiles(Client.Game.UO.FileManager.Maps, World.MapIndex, Client.Game.Gfx.MaxTextureSize))
             {
                 GameActions.Print(World, ResGumps.WorldMapLoading, 0x35);
             }
@@ -448,7 +448,7 @@ namespace ClassicUO.Game.UI.Gumps
             // the old facet's image is wrong for the new one; Update uploads the new image when the task posts it
             _mapTexture.Release();
 
-            if (TilesEnabled && MapTileBuilder.CanBuild(Client.Game.UO.FileManager.Maps, index))
+            if (DrawsFromTiles(Client.Game.UO.FileManager.Maps, index, Client.Game.Gfx.MaxTextureSize))
             {
                 ShowTiles(index);
 

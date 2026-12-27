@@ -16,6 +16,8 @@
          SPIR-V: an official DXC release (v1.9.2609; the SDK dxc has no SPIR-V backend). -->
     <Dxc Condition="'$(Dxc)' == ''">C:\Program Files (x86)\Windows Kits\10\bin\10.0.26100.0\x64\dxc.exe</Dxc>
     <DxcSpirv Condition="'$(DxcSpirv)' == ''">C:\Repositories\tools\dxc\v1.9.2609\bin\x64\dxc.exe</DxcSpirv>
+    <!-- MSL: SPIRV-Cross (vulkan-sdk-1.4.370.0, built from source), from PATH unless given. -->
+    <SpirvCross Condition="'$(SpirvCross)' == ''">spirv-cross</SpirvCross>
     <!-- forward slashes in the shader paths: .NET on Linux/macOS takes a backslash as part of a file name -->
     <CompiledShaderDir>Shaders/compiled/</CompiledShaderDir>
   </PropertyGroup>
@@ -26,22 +28,33 @@
     <ProjectReference Include="..\Uo.Sdl3\Uo.Sdl3.csproj" />
   </ItemGroup>
 
-  <!-- The shader variants, in one list: each is compiled to <File>.dxil and <File>.spv in Shaders\compiled\ and embedded as
-       <Identity>.dxil / <Identity>.spv (Renderer.CreateShader). Defines (optional) are extra dxc arguments, e.g. -D GEO=1. -->
+  <!-- Metal has one row of numbers for all buffers of a stage, and SDL_GPU gives the uniform buffers the first ones, then the
+       storage buffers; textures and samplers have rows of their own. So a number depends on how many uniform buffers (vertex) or
+       sampled textures (pixel) come before. SPIRV-Cross takes: set, binding, buffer, texture, sampler. -->
+  <PropertyGroup>
+    <MslVertex1>--msl-resource-binding 1 0 0 0 0 --msl-resource-binding 0 0 1 0 0 --msl-resource-binding 0 1 2 0 0 --msl-resource-binding 0 2 3 0 0</MslVertex1>
+    <MslVertex2>--msl-resource-binding 1 0 0 0 0 --msl-resource-binding 1 1 1 0 0 --msl-resource-binding 0 0 2 0 0 --msl-resource-binding 0 1 3 0 0 --msl-resource-binding 0 2 4 0 0 --msl-resource-binding 0 3 5 0 0</MslVertex2>
+    <MslPixel3>--msl-resource-binding 2 0 0 0 0 --msl-resource-binding 2 1 0 1 1 --msl-resource-binding 2 2 0 2 2 --msl-resource-binding 2 3 0 0 0</MslPixel3>
+    <MslPixel4>--msl-resource-binding 2 0 0 0 0 --msl-resource-binding 2 1 0 1 1 --msl-resource-binding 2 2 0 2 2 --msl-resource-binding 2 3 0 3 3 --msl-resource-binding 2 4 0 0 0 --msl-resource-binding 2 5 1 0 0</MslPixel4>
+  </PropertyGroup>
+
+  <!-- The shader variants, in one list: each is compiled to <File>.dxil, <File>.spv and <File>.msl in Shaders\compiled\ and
+       embedded as <Identity>.dxil / .spv / .msl (Renderer.CreateShader). Defines (optional) are extra dxc arguments, e.g.
+       -D GEO=1. Msl: its Metal numbers, by the number of uniform buffers (vertex) or sampled textures (pixel). -->
   <ItemGroup>
-    <ShaderVariant Condition="'$(CuoDevTools)' == 'true'" Include="cot_probe_vs" Source="Shaders/sprite.hlsl" Profile="vs_6_0" Entry="VSCotProbe" File="cot-probe.vs" Defines="" />
-    <ShaderVariant Condition="'$(CuoDevTools)' == 'true'" Include="cot_probe_ps" Source="Shaders/sprite.hlsl" Profile="ps_6_0" Entry="PSCotProbe" File="cot-probe.ps" Defines="" />
-    <ShaderVariant Include="sprite_vstie" Source="Shaders/sprite.hlsl" Profile="vs_6_0" Entry="VSMain" File="sprite.vstie" Defines="-D TIE_ORDER=1" />
-    <ShaderVariant Include="sprite_pstieopaque" Source="Shaders/sprite.hlsl" Profile="ps_6_0" Entry="PSTieOpaque" File="sprite.pstieopaque" Defines="-D TIE_ORDER=1 -D TIE_OPAQUE=1" />
-    <ShaderVariant Include="sprite_pstiealpha" Source="Shaders/sprite.hlsl" Profile="ps_6_0" Entry="PSTieAlpha" File="sprite.pstiealpha" Defines="-D TIE_ORDER=1" />
-    <ShaderVariant Include="sprite_vs" Source="Shaders/sprite.hlsl" Profile="vs_6_0" Entry="VSMain" File="sprite.vs" Defines="" />
-    <ShaderVariant Include="sprite_vslandclip" Source="Shaders/sprite.hlsl" Profile="vs_6_0" Entry="VSMain" File="sprite.vslandclip" Defines="-D LAND_CLIP=1" />
-    <ShaderVariant Include="sprite_pslandclip" Source="Shaders/sprite.hlsl" Profile="ps_6_0" Entry="PSMain" File="sprite.pslandclip" Defines="-D LAND_CLIP=1" />
-    <ShaderVariant Include="sprite_vslandsurface" Source="Shaders/sprite.hlsl" Profile="vs_6_0" Entry="VSMain" File="sprite.vslandsurface" Defines="-D LAND_CLIP=1 -D LAND_SURFACE=1" />
-    <ShaderVariant Include="sprite_pslandsurface" Source="Shaders/sprite.hlsl" Profile="ps_6_0" Entry="PSLandSurface" File="sprite.pslandsurface" Defines="-D LAND_CLIP=1 -D LAND_SURFACE=1" />
-    <ShaderVariant Include="sprite_ps" Source="Shaders/sprite.hlsl" Profile="ps_6_0" Entry="PSMain" File="sprite.ps" Defines="" />
-    <ShaderVariant Include="sprite_vsgeo" Source="Shaders/sprite.hlsl" Profile="vs_6_0" Entry="VSMain" File="sprite.vsgeo" Defines="-D GEO=1" />
-    <ShaderVariant Include="sprite_psgeo" Source="Shaders/sprite.hlsl" Profile="ps_6_0" Entry="PSMainGeo" File="sprite.psgeo" Defines="-D GEO=1" />
+    <ShaderVariant Condition="'$(CuoDevTools)' == 'true'" Include="cot_probe_vs" Source="Shaders/sprite.hlsl" Profile="vs_6_0" Entry="VSCotProbe" File="cot-probe.vs" Defines="" Msl="$(MslVertex1)" />
+    <ShaderVariant Condition="'$(CuoDevTools)' == 'true'" Include="cot_probe_ps" Source="Shaders/sprite.hlsl" Profile="ps_6_0" Entry="PSCotProbe" File="cot-probe.ps" Defines="" Msl="$(MslPixel3)" />
+    <ShaderVariant Include="sprite_vstie" Source="Shaders/sprite.hlsl" Profile="vs_6_0" Entry="VSMain" File="sprite.vstie" Defines="-D TIE_ORDER=1" Msl="$(MslVertex2)" />
+    <ShaderVariant Include="sprite_pstieopaque" Source="Shaders/sprite.hlsl" Profile="ps_6_0" Entry="PSTieOpaque" File="sprite.pstieopaque" Defines="-D TIE_ORDER=1 -D TIE_OPAQUE=1" Msl="$(MslPixel3)" />
+    <ShaderVariant Include="sprite_pstiealpha" Source="Shaders/sprite.hlsl" Profile="ps_6_0" Entry="PSTieAlpha" File="sprite.pstiealpha" Defines="-D TIE_ORDER=1" Msl="$(MslPixel4)" />
+    <ShaderVariant Include="sprite_vs" Source="Shaders/sprite.hlsl" Profile="vs_6_0" Entry="VSMain" File="sprite.vs" Defines="" Msl="$(MslVertex1)" />
+    <ShaderVariant Include="sprite_vslandclip" Source="Shaders/sprite.hlsl" Profile="vs_6_0" Entry="VSMain" File="sprite.vslandclip" Defines="-D LAND_CLIP=1" Msl="$(MslVertex2)" />
+    <ShaderVariant Include="sprite_pslandclip" Source="Shaders/sprite.hlsl" Profile="ps_6_0" Entry="PSMain" File="sprite.pslandclip" Defines="-D LAND_CLIP=1" Msl="$(MslPixel4)" />
+    <ShaderVariant Include="sprite_vslandsurface" Source="Shaders/sprite.hlsl" Profile="vs_6_0" Entry="VSMain" File="sprite.vslandsurface" Defines="-D LAND_CLIP=1 -D LAND_SURFACE=1" Msl="$(MslVertex2)" />
+    <ShaderVariant Include="sprite_pslandsurface" Source="Shaders/sprite.hlsl" Profile="ps_6_0" Entry="PSLandSurface" File="sprite.pslandsurface" Defines="-D LAND_CLIP=1 -D LAND_SURFACE=1" Msl="$(MslPixel3)" />
+    <ShaderVariant Include="sprite_ps" Source="Shaders/sprite.hlsl" Profile="ps_6_0" Entry="PSMain" File="sprite.ps" Defines="" Msl="$(MslPixel3)" />
+    <ShaderVariant Include="sprite_vsgeo" Source="Shaders/sprite.hlsl" Profile="vs_6_0" Entry="VSMain" File="sprite.vsgeo" Defines="-D GEO=1" Msl="$(MslVertex1)" />
+    <ShaderVariant Include="sprite_psgeo" Source="Shaders/sprite.hlsl" Profile="ps_6_0" Entry="PSMainGeo" File="sprite.psgeo" Defines="-D GEO=1" Msl="$(MslPixel3)" />
   </ItemGroup>
 
   <!-- The compiled shaders are committed, so a build needs no dxc or Windows SDK (NativeAOT publish embeds them the same way).
@@ -55,6 +68,7 @@
     <ItemGroup>
       <_ShaderBinary Include="$(CompiledShaderDir)%(ShaderVariant.File).dxil" Resource="%(ShaderVariant.Identity).dxil" />
       <_ShaderBinary Include="$(CompiledShaderDir)%(ShaderVariant.File).spv" Resource="%(ShaderVariant.Identity).spv" />
+      <_ShaderBinary Include="$(CompiledShaderDir)%(ShaderVariant.File).msl" Resource="%(ShaderVariant.Identity).msl" />
     </ItemGroup>
     <Error Condition="!Exists('%(_ShaderBinary.Identity)')" Text="Compiled shader %(_ShaderBinary.Identity) is missing. Regenerate with: dotnet build src/Uo.Render -p:CompileShaders=true (docs/dev/runbook.md, Shader toolchain)." />
     <ItemGroup>
@@ -62,36 +76,76 @@
     </ItemGroup>
   </Target>
 
-  <!-- Regenerate (opt-in): dotnet build src/Uo.Render -p:CompileShaders=true. Rewrites the compiled files and the source
-       hashes: sha256 of the source with CR removed, so CRLF and LF checkouts agree (dxc's output doesn't depend on them). -->
+  <!-- Regenerate (opt-in): dotnet build src/Uo.Render -p:CompileShaders=true. Rewrites the compiled files and
+       <source>.sha256: the hash of the source with CR removed, so CRLF and LF checkouts agree (dxc's output doesn't depend on them),
+       then that of each compiled file. Metal goes first and into obj/, so nothing is written when SPIRV-Cross is missing. MSL 2.1 is
+       the first with an invariant position. -->
   <Target Name="CompileShaders" Condition="'$(CompileShaders)' == 'true'">
     <Error Condition="!Exists('$(Dxc)')" Text="CompileShaders: the DXIL compiler is not at '$(Dxc)'. Install the Windows SDK 10.0.26100.0 or pass -p:Dxc=&lt;path to its dxc.exe&gt;." />
     <Error Condition="!Exists('$(DxcSpirv)')" Text="CompileShaders: the SPIR-V compiler is not at '$(DxcSpirv)'. Get the official DXC release v1.9.2609 from https://github.com/microsoft/DirectXShaderCompiler/releases and pass -p:DxcSpirv=&lt;path to its dxc.exe&gt;." />
-    <MakeDir Directories="$(CompiledShaderDir)" />
+    <Error Condition="'$(CuoDevTools)' != 'true'" Text="CompileShaders: leave CuoDevTools on, or the hashes miss the dev tools' shaders." />
+    <!-- SPIRV-Cross may be a name on PATH, which Exists cannot look up: ask it -->
+    <Exec Command="&quot;$(SpirvCross)&quot; --revision" IgnoreExitCode="true" StandardOutputImportance="low" StandardErrorImportance="low">
+      <Output TaskParameter="ExitCode" PropertyName="_SpirvCrossExit" />
+    </Exec>
+    <Error Condition="'$(_SpirvCrossExit)' != '0'" Text="CompileShaders: SPIRV-Cross does not run as '$(SpirvCross)'. Build vulkan-sdk-1.4.370.0 from https://github.com/KhronosGroup/SPIRV-Cross and pass -p:SpirvCross=&lt;path to spirv-cross&gt;, or put it on PATH." />
+    <PropertyGroup>
+      <_MetalWork>$(MSBuildProjectDirectory)/$(IntermediateOutputPath)metal/</_MetalWork>
+    </PropertyGroup>
+    <MakeDir Directories="$(CompiledShaderDir);$(_MetalWork)" />
+    <Exec Command="&quot;$(DxcSpirv)&quot; -nologo -spirv -fspv-target-env=vulkan1.0 -fvk-use-dx-layout -T %(ShaderVariant.Profile) -E %(ShaderVariant.Entry) %(ShaderVariant.Defines) -D METAL=1 -O3 -Fo &quot;$(_MetalWork)%(ShaderVariant.File).spv&quot; &quot;%(ShaderVariant.Source)&quot;" />
+    <Exec Command="&quot;$(SpirvCross)&quot; &quot;$(_MetalWork)%(ShaderVariant.File).spv&quot; --msl --msl-version 20100 %(ShaderVariant.Msl) --relax-nan-checks --output &quot;$(_MetalWork)%(ShaderVariant.File).msl&quot;" />
     <Exec Command="&quot;$(Dxc)&quot; -nologo -T %(ShaderVariant.Profile) -E %(ShaderVariant.Entry) %(ShaderVariant.Defines) -O3 -Fo &quot;$(CompiledShaderDir)%(ShaderVariant.File).dxil&quot; &quot;%(ShaderVariant.Source)&quot;" />
     <Exec Command="&quot;$(DxcSpirv)&quot; -nologo -spirv -fspv-target-env=vulkan1.0 -fvk-use-dx-layout -T %(ShaderVariant.Profile) -E %(ShaderVariant.Entry) %(ShaderVariant.Defines) -O3 -Fo &quot;$(CompiledShaderDir)%(ShaderVariant.File).spv&quot; &quot;%(ShaderVariant.Source)&quot;" />
-    <WriteShaderSourceHash Sources="@(HlslSource)" OutputDir="$(MSBuildProjectDirectory)/$(CompiledShaderDir)" />
+    <WriteShaderHashes Sources="@(HlslSource)" Variants="@(ShaderVariant)" MetalDir="$(_MetalWork)" OutputDir="$(MSBuildProjectDirectory)/$(CompiledShaderDir)" />
   </Target>
 
-  <UsingTask TaskName="WriteShaderSourceHash" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
+  <!-- Copies the MSL with LF line ends, then writes the hash file of each source. -->
+  <UsingTask TaskName="WriteShaderHashes" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
     <ParameterGroup>
       <Sources ParameterType="Microsoft.Build.Framework.ITaskItem[]" Required="true" />
+      <Variants ParameterType="Microsoft.Build.Framework.ITaskItem[]" Required="true" />
+      <MetalDir ParameterType="System.String" Required="true" />
       <OutputDir ParameterType="System.String" Required="true" />
     </ParameterGroup>
     <Task>
       <Code Type="Fragment" Language="cs"><![CDATA[
-        foreach (var item in Sources)
+        using (var sha = System.Security.Cryptography.SHA256.Create())
         {
-            string path = item.GetMetadata("FullPath");
-            string text = System.IO.File.ReadAllText(path).Replace("\r", "");
-            byte[] hash;
-            using (var sha = System.Security.Cryptography.SHA256.Create())
+            var utf8 = new System.Text.UTF8Encoding(false);
+            System.Func<byte[], string, string> line = (bytes, name) => BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-", "").ToLowerInvariant() + "  " + name + "\n";
+
+            foreach (var item in Sources)
             {
-                hash = sha.ComputeHash(System.Text.Encoding.UTF8.GetBytes(text));
+                string path = item.GetMetadata("FullPath");
+                string name = System.IO.Path.GetFileName(path);
+                string hashes = line(utf8.GetBytes(System.IO.File.ReadAllText(path).Replace("\r", "")), name);
+                var files = new System.Collections.Generic.List<string>();
+
+                foreach (var variant in Variants)
+                {
+                    if (System.IO.Path.GetFileName(variant.GetMetadata("Source")) != name)
+                    {
+                        continue;
+                    }
+
+                    string file = variant.GetMetadata("File");
+                    string msl = System.IO.File.ReadAllText(System.IO.Path.Combine(MetalDir, file + ".msl")).Replace("\r", "").TrimEnd('\n') + "\n";
+                    System.IO.File.WriteAllText(System.IO.Path.Combine(OutputDir, file + ".msl"), msl, utf8);
+                    files.Add(file + ".dxil");
+                    files.Add(file + ".msl");
+                    files.Add(file + ".spv");
+                }
+
+                files.Sort(System.StringComparer.Ordinal);
+
+                foreach (string file in files)
+                {
+                    hashes += line(System.IO.File.ReadAllBytes(System.IO.Path.Combine(OutputDir, file)), file);
+                }
+
+                System.IO.File.WriteAllText(System.IO.Path.Combine(OutputDir, name + ".sha256"), hashes, utf8);
             }
-            string hex = BitConverter.ToString(hash).Replace("-", "").ToLowerInvariant();
-            string name = System.IO.Path.GetFileName(path);
-            System.IO.File.WriteAllText(System.IO.Path.Combine(OutputDir, name + ".sha256"), hex + "  " + name + "\n");
         }
       ]]></Code>
     </Task>

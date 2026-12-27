@@ -1,0 +1,108 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Library</OutputType>
+    <IsAotCompatible>true</IsAotCompatible>
+    <!-- Shader compilers, used only by the opt-in regenerate (-p:CompileSdlGpuShaders=true), from PATH unless given: an official
+         DXC release with the SPIR-V backend (v1.9.2609) for SPIR-V and DXIL; SPIRV-Cross (vulkan-sdk-1.4.370.0, built from
+         source) for MSL; the fxc of the Windows SDK 10.0.26100.0 for DXBC, not the old one in src/ClassicUO.Renderer/shaders. -->
+    <DxcSpirv Condition="'$(DxcSpirv)' == ''">dxc</DxcSpirv>
+    <SpirvCross Condition="'$(SpirvCross)' == ''">spirv-cross</SpirvCross>
+    <Fxc Condition="'$(Fxc)' == ''">fxc</Fxc>
+    <SpriteSource>../ClassicUO.Graphics/Shaders/HueSprite.hlsl</SpriteSource>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\ClassicUO.Graphics\ClassicUO.Graphics.csproj" />
+    <ProjectReference Include="..\Uo.Sdl3\Uo.Sdl3.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="ClassicUO.UnitTests" />
+    <!-- the pixel check, a tool outside the repository -->
+    <InternalsVisibleTo Include="pixelcheck" Condition="'$(CuoDevTools)' == 'true'" />
+  </ItemGroup>
+
+  <!-- The shaders, in one list: each entry point of HueSprite.hlsl (in ClassicUO.Graphics) becomes
+       Shaders/compiled/<name>.{spv,dxil,dxbc,msl}, embedded under those names (SdlGpuShaders). UniformSpace is where SDL_GPU
+       wants a stage's uniform buffer. -->
+  <ItemGroup>
+    <SdlGpuShader Include="QuadVertex;InstanceVertex;LandClipVertex;LandSurfaceVertex" Stage="vs" UniformSpace="space1" />
+    <SdlGpuShader Include="HuePixel;LandClipPixel;LandSurfacePixel" Stage="ps" UniformSpace="space3" />
+  </ItemGroup>
+
+  <!-- They are committed, so a build needs no compiler. SdlGpuShaderTests fails when the source or a file no longer matches the
+       hashes in <name>.sha256. -->
+  <Target Name="EmbedSdlGpuShaders" BeforeTargets="BeforeBuild" DependsOnTargets="CompileSdlGpuShaders">
+    <ItemGroup>
+      <_SdlGpuFile Include="@(SdlGpuShader->'Shaders/compiled/%(Identity).spv')" />
+      <_SdlGpuFile Include="@(SdlGpuShader->'Shaders/compiled/%(Identity).dxil')" />
+      <_SdlGpuFile Include="@(SdlGpuShader->'Shaders/compiled/%(Identity).dxbc')" />
+      <_SdlGpuFile Include="@(SdlGpuShader->'Shaders/compiled/%(Identity).msl')" />
+    </ItemGroup>
+    <Error Condition="!Exists('%(_SdlGpuFile.Identity)')" Text="%(_SdlGpuFile.Identity) is missing. Regenerate with: dotnet build src/ClassicUO.Graphics.SdlGpu -p:CompileSdlGpuShaders=true (docs/dev/runbook.md, Shader toolchain)." />
+    <ItemGroup>
+      <EmbeddedResource Include="@(_SdlGpuFile)" LogicalName="%(Filename)%(Extension)" WithCulture="false" />
+    </ItemGroup>
+  </Target>
+
+  <!-- Regenerate (opt-in). The tools write into obj/; the committed files and their hashes are written only when all of them
+       succeeded. The bindings in the MSL are those of the SPIR-V (msl-decoration-binding); 2.1 is the first Metal with an
+       invariant position. -->
+  <Target Name="CompileSdlGpuShaders" Condition="'$(CompileSdlGpuShaders)' == 'true'">
+    <PropertyGroup>
+      <_SdlGpuWork>$(MSBuildProjectDirectory)/$(IntermediateOutputPath)sdlgpu/</_SdlGpuWork>
+    </PropertyGroup>
+    <MakeDir Directories="$(_SdlGpuWork);Shaders/compiled" />
+    <Exec Command="&quot;$(DxcSpirv)&quot; -nologo -spirv -fspv-target-env=vulkan1.0 -T %(SdlGpuShader.Stage)_6_0 -E %(SdlGpuShader.Identity) -D SDL_GPU -D UNIFORM_SPACE=%(SdlGpuShader.UniformSpace) -Fo &quot;$(_SdlGpuWork)%(SdlGpuShader.Identity).spv&quot; $(SpriteSource)" />
+    <Exec Command="&quot;$(DxcSpirv)&quot; -nologo -T %(SdlGpuShader.Stage)_6_0 -E %(SdlGpuShader.Identity) -D SDL_GPU -D UNIFORM_SPACE=%(SdlGpuShader.UniformSpace) -Fo &quot;$(_SdlGpuWork)%(SdlGpuShader.Identity).dxil&quot; $(SpriteSource)" />
+    <Exec Command="&quot;$(Fxc)&quot; /nologo /T %(SdlGpuShader.Stage)_5_1 /E %(SdlGpuShader.Identity) /O3 /D SDL_GPU /D UNIFORM_SPACE=%(SdlGpuShader.UniformSpace) /Fo &quot;$(_SdlGpuWork)%(SdlGpuShader.Identity).dxbc&quot; $(SpriteSource)" StandardOutputImportance="low" />
+    <Exec Command="&quot;$(SpirvCross)&quot; &quot;$(_SdlGpuWork)%(SdlGpuShader.Identity).spv&quot; --msl --msl-version 20100 --msl-decoration-binding --relax-nan-checks --output &quot;$(_SdlGpuWork)%(SdlGpuShader.Identity).msl&quot;" />
+    <WriteSdlGpuShaders Source="$(SpriteSource)" Names="@(SdlGpuShader)" WorkDir="$(_SdlGpuWork)" OutputDir="$(MSBuildProjectDirectory)/Shaders/compiled/" />
+  </Target>
+
+  <!-- Copies the binaries as they are and the MSL with LF, and writes <name>.sha256: the hash of the source without CR, then
+       those of the four files. -->
+  <UsingTask TaskName="WriteSdlGpuShaders" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <Source ParameterType="System.String" Required="true" />
+      <Names ParameterType="Microsoft.Build.Framework.ITaskItem[]" Required="true" />
+      <WorkDir ParameterType="System.String" Required="true" />
+      <OutputDir ParameterType="System.String" Required="true" />
+    </ParameterGroup>
+    <Task>
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        using (var sha = System.Security.Cryptography.SHA256.Create())
+        {
+            var utf8 = new System.Text.UTF8Encoding(false);
+            System.Func<byte[], string, string> line = (bytes, name) => BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-", "").ToLowerInvariant() + "  " + name + "\n";
+            string source = line(utf8.GetBytes(System.IO.File.ReadAllText(Source).Replace("\r", "")), System.IO.Path.GetFileName(Source));
+
+            foreach (var item in Names)
+            {
+                string hashes = source;
+
+                foreach (string format in new[] { "spv", "dxil", "dxbc", "msl" })
+                {
+                    string file = item.ItemSpec + "." + format;
+                    byte[] bytes = format == "msl"
+                        ? utf8.GetBytes(System.IO.File.ReadAllText(WorkDir + file).Replace("\r", "").TrimEnd('\n') + "\n")
+                        : System.IO.File.ReadAllBytes(WorkDir + file);
+
+                    System.IO.File.WriteAllBytes(OutputDir + file, bytes);
+                    hashes += line(bytes, file);
+                }
+
+                System.IO.File.WriteAllText(OutputDir + item.ItemSpec + ".sha256", hashes, utf8);
+            }
+        }
+      ]]></Code>
+    </Task>
+  </UsingTask>
+
+  <ItemGroup>
+    <!-- src/Directory.Build.props adds the FileEmbed generator; this library embeds nothing with it -->
+    <ProjectReference Remove="..\..\external\FileEmbed\FileEmbed\FileEmbed.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -27,7 +27,7 @@ namespace ClassicUO.UnitTests.Graphics
 
         private GlesHost Start()
         {
-            var host = new GlesHost(_system, false, _log.Add, FnaImage.SavePng);
+            var host = new GlesHost(_system, false, _log.Add, Images.SavePng);
             host.PrepareWindow();
             host.BindWindow(GlesHostTests.System_.Window);
             host.CreateDevice(GlesHostTests.System_.Window, 800, 480, null);
@@ -44,11 +44,14 @@ namespace ClassicUO.UnitTests.Graphics
         [InlineData("GL_EXT_robustness", Innocent, "INNOCENT")]
         [InlineData("GL_KHR_robustness GL_EXT_robustness", 0x8255u, "UNKNOWN")]
         [InlineData("GL_KHR_robustness", 0x1234u, "0x1234")]
+        [InlineData("OpenGL ES 3.2", Guilty, "GUILTY")] // a part of that version, without an extension
         public void ALostContext_IsNoticedAtPresent(string extensions, uint status, string told)
         {
-            _system.Extensions = extensions;
+            bool core = extensions == "OpenGL ES 3.2";
+            _system.Extensions = core ? "" : extensions;
+            _system.Version = core ? "OpenGL ES 3.2 test" : _system.Version;
             using GlesHost host = Start();
-            Assert.Contains(extensions.Split(' ')[0], host.LossNotices);
+            Assert.Contains(core ? extensions : extensions.Split(' ')[0], host.LossNotices);
             host.Present();
             Assert.False(host.Gfx.IsLost);
             Assert.Null(host.Gfx.LostReason);
@@ -97,8 +100,7 @@ namespace ClassicUO.UnitTests.Graphics
             Assert.Contains("could not present: the reason", Assert.Single(_log));
         }
 
-#if CUO_DEVTOOLS
-        // the checks of a dev build hear of it before the swap
+        // the check of the frame's end hears of it before the swap: in a release build the first one, then every few seconds
         [Fact]
         public void TheErrorOfALostContext_IsALoss()
         {
@@ -117,6 +119,7 @@ namespace ClassicUO.UnitTests.Graphics
             Assert.Empty(_system.Gl.AfterLoss);
         }
 
+#if CUO_DEVTOOLS
         // CUO_SIMULATE_DEVICE_LOST
         [Fact]
         public void ASimulatedLoss_IsALoss()
@@ -133,11 +136,16 @@ namespace ClassicUO.UnitTests.Graphics
 #endif
 
         /// <summary>A lost context gives no framebuffer: that must not count as a lack of memory, which ends the client.</summary>
-        [Fact]
-        public void ATargetRefusedByALostContext_IsTheLoss_AndNoFailure()
+        [Theory]
+        [InlineData("glGetError")]
+        [InlineData("glRenderbufferStorage")]
+        [InlineData("glCheckFramebufferStatus")]
+        public void ATargetRefusedByALostContext_IsTheLoss_AndNoFailure(string where)
         {
             using GlesHost host = Start();
-            _system.Gl.ResetStatus = Guilty;
+            _system.Gl.LostIn = where;
+            _system.Gl.SilentLoss = where == "glRenderbufferStorage"; // then only the framebuffer's status shows that something is wrong
+            _system.Gl.FailTargets = _system.Gl.SilentLoss;
             using GfxTarget target = host.Gfx.CreateTarget(64, 32, GfxFormat.Rgba8, GfxDepthBuffer.DepthStencil, true);
             Assert.NotNull(target);
             Assert.Null(host.Gfx.TargetError);
@@ -154,7 +162,7 @@ namespace ClassicUO.UnitTests.Graphics
             _system.Gl.ResetStatus = Guilty; // not told yet: what was read is worth nothing
             host.SaveBackBuffer(path);
             Assert.True(host.Gfx.IsLost);
-            FnaImage.SaveTarget(host.Gfx, path, target);
+            Images.SaveTarget(host.Gfx, path, target);
             Assert.False(File.Exists(path));
             Assert.Empty(_system.Gl.AfterLoss);
         }
@@ -218,6 +226,7 @@ namespace ClassicUO.UnitTests.Graphics
             using GlesHost host = Start();
             _system.Gl.Record = false;
             _system.Calls.EnsureCapacity(100_000); // the test's own list
+            host.Present(); // a release build asks for errors in this one, and then not for some seconds
             int calls = _system.Gl.Count, checks = _system.Gl.ResetChecks;
             host.Present();
 #if CUO_DEVTOOLS
@@ -301,6 +310,7 @@ namespace ClassicUO.UnitTests.Graphics
                 ["HeldTexture"] = () => device.HeldTexture(0),
                 ["SimulateLoss"] = () => device.SimulateLoss(),
 #endif
+                ["PrepareLandClip"] = () => device.PrepareLandClip(),
                 ["Dispose"] = null // at the end
             };
 

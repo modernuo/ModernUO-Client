@@ -28,9 +28,10 @@ namespace ClassicUO.Renderer
         /// <summary>Largest supported world viewport, in logical UI units.</summary>
         public static readonly Point MaximumViewportSize = new Point(7680, 4320);
 
-        public static Point ClampViewportSize(Point size) => new Point(
-            Math.Clamp(size.X, 640, MaximumViewportSize.X),
-            Math.Clamp(size.Y, 480, MaximumViewportSize.Y));
+        /// <param name="maxTarget">The device's largest target (4096 at least), which the view is drawn into.</param>
+        public static Point ClampViewportSize(Point size, int maxTarget = int.MaxValue) => new Point(
+            Math.Clamp(size.X, 640, Math.Min(MaximumViewportSize.X, maxTarget)),
+            Math.Clamp(size.Y, 480, Math.Min(MaximumViewportSize.Y, maxTarget)));
 
         public readonly int WindowWidth, WindowHeight;
         public readonly int BackBufferWidth, BackBufferHeight;

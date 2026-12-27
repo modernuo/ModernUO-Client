@@ -53,11 +53,13 @@ public class LandClipRefusalTests
     [Theory]
     [InlineData("D3D11")]
     [InlineData("OpenGL")]
+    [InlineData("OpenGL ES 3.2")]
     [InlineData(null)]
     public void UnvalidatedLegacyBackendIsRefusedBeforeNativeAllocation(string backend)
     {
         Assert.NotNull(LandSurfaceClip.LegacyBackendReason(backend));
         Assert.Null(LandSurfaceClip.LegacyBackendReason("SDLGPU"));
+        Assert.Null(LandSurfaceClip.LegacyBackendReason("SDL_GPU direct3d12")); // our own
     }
 
     [Fact]

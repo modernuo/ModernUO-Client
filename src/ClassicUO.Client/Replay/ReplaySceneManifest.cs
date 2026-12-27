@@ -68,9 +68,10 @@ public sealed class ReplaySceneManifest
     public ReplaySceneManifest(ReplayHeader header, string recordingSha256, IReadOnlyList<ReplayMapBlock> footprint)
     {
         ReplayAdmission.RequireHash(recordingSha256);
+        if (header != null) header = ReplayAdmission.CopyHeader(header); // also makes an old recording's settings complete
         ReplayAdmission.ValidateInventories(header);
         ReplayAdmission.Require(footprint != null && footprint.Count > 0 && footprint.Count <= 1048576, "map footprint size");
-        _header = ReplayAdmission.CopyHeader(header);
+        _header = header;
         RecordingSha256 = recordingSha256;
         _footprint = footprint.ToArray();
         for (int i = 0; i < _footprint.Length; i++)

@@ -8,8 +8,8 @@ namespace ClassicUO.Graphics.Gles
 {
     /// <summary>
     /// The GLSL ES 3.00 text of the programs that run by default, HueTechnique and HueInstancedTechnique of IsometricWorld.fx:
-    /// two vertex shaders and the pixel shader both use. Made from Shaders/HueSprite.hlsl and committed; see there for what a
-    /// device has to give them.
+    /// two vertex shaders and the pixel shader both use. Made from ClassicUO.Graphics/Shaders/HueSprite.hlsl and
+    /// committed; see there for what a device has to give them.
     /// </summary>
     internal sealed class GlesShaders
     {
