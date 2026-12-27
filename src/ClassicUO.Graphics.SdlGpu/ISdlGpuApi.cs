@@ -146,7 +146,8 @@ namespace ClassicUO.Graphics.SdlGpu
         }
 
         // What FNA3D's SDL_GPU driver asks for (SDLGPU_INTERNAL_FillProperties), with our shaders, but for its Agility SDK
-        // (d3d12.agility_sdk_path and d3d12.agility_sdk_version, the path from FNA3D_SDL_AGILITY_SDK_PATH): not set here.
+        // (d3d12.agility_sdk_path: FNA3D_SDL_AGILITY_SDK_PATH or ".\\D3D12\\"; d3d12.agility_sdk_version: 619). Not set here, so
+        // Direct3D 12 is the one of Windows; we ship no such folder.
         private static uint Properties(string driver, SDL_GPUShaderFormat formats, bool debug)
         {
             uint properties = SDL_CreateProperties();

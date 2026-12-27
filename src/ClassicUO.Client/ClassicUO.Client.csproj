@@ -84,6 +84,7 @@
     <ProjectReference Include="..\ClassicUO.Graphics\ClassicUO.Graphics.csproj" />
     <ProjectReference Include="..\ClassicUO.Graphics.Fna\ClassicUO.Graphics.Fna.csproj" />
     <ProjectReference Include="..\ClassicUO.Graphics.Gles\ClassicUO.Graphics.Gles.csproj" />
+    <ProjectReference Include="..\ClassicUO.Graphics.SdlGpu\ClassicUO.Graphics.SdlGpu.csproj" />
     <ProjectReference Include="..\ClassicUO.Renderer\ClassicUO.Renderer.csproj" />
     <ProjectReference Include="..\ClassicUO.Utility\ClassicUO.Utility.csproj" />
     <ProjectReference Include="..\Uo.Render\Uo.Render.csproj" />

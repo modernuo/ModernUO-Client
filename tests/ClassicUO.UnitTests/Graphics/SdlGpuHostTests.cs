@@ -67,9 +67,7 @@ namespace ClassicUO.UnitTests.Graphics
             Assert.NotEqual(IntPtr.Zero, _host.Device);
             const SDL_GPUShaderFormat Ours = SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_SPIRV | SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_DXIL | SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_DXBC | SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_MSL;
             Assert.Equal(Ours, _gpu.Asked);
-#if !DEBUG
-            Assert.False(_gpu.Debug);
-#endif
+            Assert.False(_gpu.Debug); // in a Debug build too
         }
 
         [Theory]
@@ -97,7 +95,9 @@ namespace ClassicUO.UnitTests.Graphics
             Assert.False(_host.HasDevice);
             // the client names both in its refusal
             Assert.Equal(what is "no device" or "another driver" ? null : "Card", _host.AdapterName);
+            int cleared = _gpu.ErrorsCleared;
             _host.Dispose();
+            Assert.True(_gpu.ErrorsCleared > cleared); // the next backend's presents would take SDL's text for theirs
             Assert.Equal(0, _gpu.Alive);
             Assert.Empty(_gpu.Windows);
         }

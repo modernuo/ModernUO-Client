@@ -121,7 +121,8 @@ namespace ClassicUO.UnitTests.Graphics
 
         private Resource _swapchain;
 
-        public void ClearError() { }
+        public int ErrorsCleared;
+        public void ClearError() => ErrorsCleared++;
         public bool HasDevice(string driver, SDL_GPUShaderFormat formats) => !FailDevice && (formats & Formats) != 0;
 
         public IntPtr CreateDevice(string driver, SDL_GPUShaderFormat formats, bool debug)

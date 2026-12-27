@@ -20,11 +20,31 @@ namespace ClassicUO
     {
         Fna,
         /// <summary>OpenGL ES 3.0 of our own, for the Compatibility renderer in our own window.</summary>
-        Gles
+        Gles,
+        /// <summary>SDL_GPU of our own (Direct3D 12, Vulkan or Metal), for the same.</summary>
+        SdlGpu,
+        /// <summary>The first of ours that starts (<see cref="RendererSelection.Steps"/>), else FNA.</summary>
+        Auto
     }
 
     /// <summary>What to start with. <see cref="Refusal"/>: why it is not the one that was asked for, or null.</summary>
     internal readonly record struct BackendDecision(GraphicsBackend Backend, string Refusal);
+
+    /// <summary>One backend of ours to try.</summary>
+    /// <param name="Driver">SDL's name of the driver, with SDL_GPU only.</param>
+    internal readonly record struct BackendStep(GraphicsBackend Backend, string Driver = null)
+    {
+        public const string Direct3D12 = "direct3d12", Vulkan = "vulkan", Metal = "metal";
+
+        /// <summary>For the log and the player.</summary>
+        public string Name => Driver switch
+        {
+            null => "OpenGL ES",
+            Direct3D12 => "Direct3D 12",
+            Vulkan => "Vulkan",
+            _ => "Metal"
+        };
+    }
 
     internal enum RendererOutcome
     {
@@ -92,6 +112,8 @@ namespace ClassicUO
             {
                 case null or "" or "fna": return GraphicsBackend.Fna;
                 case "gles": return GraphicsBackend.Gles;
+                case "sdlgpu": return GraphicsBackend.SdlGpu;
+                case "auto": return GraphicsBackend.Auto;
                 default:
                     warning = $"unknown graphics_backend \"{value}\"; using fna";
 
@@ -104,24 +126,48 @@ namespace ClassicUO
         {
             GraphicsBackend.Fna => "fna",
             GraphicsBackend.Gles => "gles",
+            GraphicsBackend.SdlGpu => "sdlgpu",
+            GraphicsBackend.Auto => "auto",
             _ => throw new ArgumentOutOfRangeException(nameof(backend))
         };
 
-        /// <summary>Whether what was asked for fits the other settings. The driver is asked later (GlesHost.TryProbe).</summary>
+        /// <summary>Whether what was asked for fits the other settings. The drivers are asked later (<see cref="Steps"/>).</summary>
         public static BackendDecision ChooseBackend(GraphicsBackend wanted, WorldRendererMode mode, bool ownWindow, bool macOS)
         {
-            if (wanted != GraphicsBackend.Gles)
+            if (wanted == GraphicsBackend.Fna)
             {
                 return new BackendDecision(wanted, null);
             }
 
-            // auto too: it can choose the Gpu renderer, which needs FNA3D's SDL_GPU device
-            string refusal = macOS ? "macOS has no OpenGL ES."
+            // world_renderer auto too: it can choose the Gpu renderer, which needs FNA3D's SDL_GPU device
+            string refusal = macOS && wanted == GraphicsBackend.Gles ? "macOS has no OpenGL ES."
                 : mode != WorldRendererMode.Legacy ? "It works only with the Compatibility renderer: set \"world_renderer\" to \"compatibility\"."
                 : !ownWindow ? "It needs \"own_window\": true."
                 : null;
 
-            return new BackendDecision(refusal == null ? GraphicsBackend.Gles : GraphicsBackend.Fna, refusal);
+            return new BackendDecision(refusal == null ? wanted : GraphicsBackend.Fna, refusal);
+        }
+
+        /// <summary>The backends of ours to try, the first one first; none for fna.</summary>
+        /// <param name="forceDriver">force_driver: 1 is OpenGL, 2 is Vulkan. It chooses among those of auto, and the driver of
+        /// sdlgpu; what does not fit the backend or the system has no effect.</param>
+        public static BackendStep[] Steps(GraphicsBackend backend, byte forceDriver, bool windows, bool macOS)
+        {
+            BackendStep gles = new(GraphicsBackend.Gles), d3d12 = Gpu(BackendStep.Direct3D12), vulkan = Gpu(BackendStep.Vulkan);
+            bool auto = backend == GraphicsBackend.Auto;
+
+            return backend switch
+            {
+                GraphicsBackend.Fna => [],
+                GraphicsBackend.Gles => [gles],
+                _ when macOS => [Gpu(BackendStep.Metal)],
+                _ when forceDriver == 2 => [vulkan],
+                _ when forceDriver == 1 && auto => [gles],
+                _ when windows => auto ? [gles, d3d12, vulkan] : [d3d12, vulkan],
+                _ => auto ? [gles, vulkan] : [vulkan]
+            };
+
+            static BackendStep Gpu(string driver) => new(GraphicsBackend.SdlGpu, driver);
         }
 
         /// <summary>The settings.json value the Options menu saves for a mode ("compatibility" is the player-facing name of Legacy).</summary>
@@ -202,12 +248,21 @@ namespace ClassicUO
                 return $"SDL_GPU {sdlGpuDriver}, {adapter ?? "unknown adapter"}";
             }
 
+            if (IsOurSdlGpu(fna3dDriver))
+            {
+                return $"{fna3dDriver}, {adapter ?? "unknown adapter"}";
+            }
+
             // on Apple systems FNA3D asks SDL_GPU for a device that takes MSL, which only the Metal backend is
             return macOS && fna3dDriver == "SDLGPU" ? "FNA3D SDLGPU (Metal)" : LibraryText(fna3dDriver);
         }
 
         /// <summary>The driver for the log, with FNA3D's name before it when it is one of FNA3D's.</summary>
-        public static string LibraryText(string driver) => driver?.StartsWith("OpenGL ES ", StringComparison.Ordinal) == true ? driver : $"FNA3D {driver ?? "unknown"}";
+        public static string LibraryText(string driver) =>
+            driver?.StartsWith("OpenGL ES ", StringComparison.Ordinal) == true || IsOurSdlGpu(driver) ? driver : $"FNA3D {driver ?? "unknown"}";
+
+        /// <summary>The name of a driver of SdlGpuHost, "SDL_GPU vulkan". FNA3D calls its own "SDLGPU".</summary>
+        public static bool IsOurSdlGpu(string driver) => driver?.StartsWith("SDL_GPU ", StringComparison.Ordinal) == true;
 
         /// <param name="sdlGpuDriver">The SDL_GPU backend FNA3D's device runs on ("vulkan"), or null when FNA3D isn't on SDL_GPU.</param>
         /// <param name="worldProbe">Creates the Gpu world pass (or fails): null on success, else the error. Only called when it matters.</param>

@@ -2,9 +2,11 @@
 
 using System;
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using ClassicUO.Graphics;
 using ClassicUO.Graphics.Fna;
 using ClassicUO.Graphics.Gles;
+using ClassicUO.Graphics.SdlGpu;
 using ClassicUO.Utility.Logging;
 
 namespace ClassicUO.Host
@@ -26,34 +28,36 @@ namespace ClassicUO.Host
         private bool _suppressed, _active, _mouseVisible;
 
         /// <summary>Starts the platform and makes the hidden window. The device follows when the game runs.</summary>
-        public SdlGameHost(IHostedGame game, bool vsync, bool mailbox, bool highDpi, Action serveSound = null,
-            GraphicsBackend backend = GraphicsBackend.Fna) : this(game, new SdlWindowApi(), () =>
-        {
-            FnaHost.StartPlatform(); // SDL's video, the end of SDL and FNA's sound: with every backend while FNA is in the program
-
-            return (backend == GraphicsBackend.Gles ? StartGles(vsync) : null) ?? new FnaHost(vsync, mailbox);
-        }, highDpi, serveSound: serveSound, startAgain: backend == GraphicsBackend.Fna ? null : (driver, reason) =>
-        {
-            RendererStartup.RefuseBackend(DriverRefused, driver, reason);
-
-            return new FnaHost(vsync, mailbox);
-        })
+        /// <param name="steps">The backends to try before FNA; null: none.</param>
+        public SdlGameHost(IHostedGame game, bool vsync, bool mailbox, bool highDpi, Action serveSound = null, BackendStep[] steps = null)
+            : this(game, new SdlWindowApi(), new BackendStart(steps ?? [], (BackendStep step, out string driver, out string reason) =>
+                step.Backend == GraphicsBackend.Gles ? StartGles(vsync, out driver, out reason) : StartSdlGpu(step.Driver, vsync, mailbox, out driver, out reason),
+                () => new FnaHost(vsync, mailbox), RendererStartup.DebugDevices), highDpi, serveSound)
         {
         }
 
-        private const string DriverRefused = "The graphics driver of this PC does not offer what it needs (OpenGL ES 3.0).";
-
-        // after the platform: SDL has copied the environment by then, with FNA3D's settings in it
-        private static GfxHost StartGles(bool vsync)
+        private SdlGameHost(IHostedGame game, ISdlWindowApi sdl, BackendStart start, bool highDpi, Action serveSound) : this(game, sdl, () =>
         {
-            if (GlesHost.TryProbe(out string driver, out string reason))
-            {
-                return new GlesHost(vsync, static text => Log.Warn(text), Images.SavePng);
-            }
+            FnaHost.StartPlatform(); // SDL's video, the end of SDL and FNA's sound: with every backend while FNA is in the program
 
-            RendererStartup.RefuseBackend(DriverRefused, driver, reason);
+            // after the platform: SDL has copied the environment by then, with FNA3D's settings in it
+            return start.Next();
+        }, highDpi, serveSound: serveSound, startAgain: start.Again)
+        {
+        }
 
-            return null;
+        // Methods of their own, so that a backend's assembly is loaded only when it is tried.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static GfxHost StartGles(bool vsync, out string driver, out string reason) =>
+            GlesHost.TryProbe(out driver, out reason) ? new GlesHost(vsync, static text => Log.Warn(text), Images.SavePng) : null;
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static GfxHost StartSdlGpu(string name, bool vsync, bool mailbox, out string driver, out string reason)
+        {
+            driver = ""; // SDL names no adapter before it has made a device
+
+            return SdlGpuHost.TryProbe(name, worldShaders: false, out reason)
+                ? new SdlGpuHost(name, vsync, mailbox, static text => Log.Warn(text), Images.SavePng) { DebugMode = RendererStartup.DebugDevices } : null;
         }
 
         /// <param name="startGraphics">Starts the platform too.</param>
@@ -69,19 +73,23 @@ namespace ClassicUO.Host
             AppDomain.CurrentDomain.UnhandledException += OnUnhandledException; // after the client's own, which writes crash.txt
             Graphics = startGraphics();
 
-            try
+            while (true)
             {
-                _window = new SdlHostWindow(sdl, Graphics.PrepareWindow(), highDpi);
-                Graphics.BindWindow(_window.Handle);
-            }
-            catch (InvalidOperationException e) when (startAgain != null && Graphics is not FnaHost)
-            {
-                string driver = Graphics.DriverName is { } name ? $"{Graphics.AdapterName}, {name}" : ""; // gone after the next line
-                Graphics.Dispose(); // the context before its window
-                _window?.Discard();
-                Graphics = startAgain(driver, e.Message);
-                _window = new SdlHostWindow(sdl, Graphics.PrepareWindow(), highDpi);
-                Graphics.BindWindow(_window.Handle);
+                try
+                {
+                    _window = new SdlHostWindow(sdl, Graphics.PrepareWindow(), highDpi);
+                    Graphics.BindWindow(_window.Handle);
+
+                    break;
+                }
+                catch (InvalidOperationException e) when (startAgain != null && Graphics is not FnaHost)
+                {
+                    string driver = Graphics.DriverName is { } name ? $"{Graphics.AdapterName}, {name}" : ""; // gone after the next line
+                    Graphics.Dispose(); // the device or context before its window
+                    _window?.Discard();
+                    _window = null;
+                    Graphics = startAgain(driver, e.Message);
+                }
             }
 
             _pump = new EventPump(events ?? new SdlEvents(_window), this);
@@ -268,6 +276,11 @@ namespace ClassicUO.Host
 
             if (text != null)
             {
+                if (RendererStartup.Tried is { } tried)
+                {
+                    text += $"\n\nBefore that, these were tried:\n{tried}";
+                }
+
                 sdl.ShowError(window?.Title ?? SdlHostWindow.DefaultTitle(), text, window?.Handle ?? IntPtr.Zero);
             }
         }

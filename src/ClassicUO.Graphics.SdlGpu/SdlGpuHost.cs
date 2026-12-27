@@ -61,13 +61,9 @@ namespace ClassicUO.Graphics.SdlGpu
 
         // ---- the start ----
 
-        /// <summary>SDL's debug mode: its own checks and the driver's validation layers. As FNA's: in Debug builds.</summary>
-        internal bool DebugMode { get; init; } =
-#if DEBUG
-            true;
-#else
-            false;
-#endif
+        /// <summary>SDL's debug mode: its own checks and the driver's validation layers. Off, unless it is asked for: after a
+        /// Direct3D 12 device in this mode NVIDIA's driver ends the process when a Vulkan device is destroyed.</summary>
+        public bool DebugMode { get; init; }
 
         /// <summary>The SDL_GPUDevice*, for the GPU renderer; zero without one.</summary>
         public IntPtr Device { get; private set; }
@@ -98,12 +94,12 @@ namespace ClassicUO.Graphics.SdlGpu
             }
 
             _adapter = _api.Adapter(Device); // the client names it also when a later step refuses
-
+            _api.ClearError(); // a good start leaves texts too, such as a missing debug library: not the reason of what follows
             _claimed = _api.ClaimWindow(Device, window);
 
             if (!_claimed)
             {
-                throw new InvalidOperationException($"SDL_GPU cannot draw on the window with {_driver}: {_api.Error}");
+                throw new InvalidOperationException($"SDL_GPU cannot draw on the window with {_driver}: {(_api.Error is { Length: > 0 } error ? error : "SDL gives no reason")}");
             }
 
             _window = window;
@@ -273,7 +269,7 @@ namespace ClassicUO.Graphics.SdlGpu
             }
             else if (!_resizeFailed)
             {
-                _resizeFailed = true; // nothing tries again before the next Resize: the client's part comes with Task 5
+                _resizeFailed = true; // the client compares RequestedWidth and BackBufferWidth, and asks again once a second
                 _log?.Invoke($"SDL_GPU ({_driver}): the back buffer keeps its size: {_device.TargetError}");
             }
         }
@@ -338,6 +334,8 @@ namespace ClassicUO.Graphics.SdlGpu
                 _api.DestroyDevice(Device);
                 Device = IntPtr.Zero;
             }
+
+            _api.ClearError(); // after a refusal another backend starts, and GpuDeviceLost reads the text after its presents
         }
     }
 }
