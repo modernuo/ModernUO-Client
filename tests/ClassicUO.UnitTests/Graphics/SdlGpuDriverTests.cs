@@ -582,30 +582,25 @@ namespace ClassicUO.UnitTests.Graphics
         {
             using var context = new SdlGpuContext("direct3d12", 64, 32, true, true, copies: false);
             SdlGpuGfxDevice device = context.Device;
-            GfxTarget ui = device.CreateTarget(64, 32, GfxFormat.Rgba8, GfxDepthBuffer.DepthStencil, true), light = device.CreateTarget(64, 32, GfxFormat.Rgba8, GfxDepthBuffer.DepthStencil, true);
-            var night = new Vector4(0.25f, 0.25f, 0.25f, 1);
-            Frames();
-            int warnings = context.ClearWarnings; // until the light target is made for its colour
-            Frames();
-            Assert.Equal(warnings, context.ClearWarnings);
-            Assert.InRange(warnings, context.Validates ? 1 : 0, 40);
-            device.BeginPass(light, GfxLoad.Clear, GfxLoad.Clear, new GfxClear(night));
-            var pixel = new byte[4];
-            Assert.True(device.ReadPixels(light, new Rectangle(63, 31, 1, 1), pixel));
-            Assert.Equal(64, pixel[0], 1.0);
-            Assert.Empty(context.Messages);
+            GfxTarget ui = device.CreateTarget(64, 32, GfxFormat.Rgba8, GfxDepthBuffer.DepthStencil, true);
 
-            void Frames()
+            for (int i = 0; i < 20; i++)
             {
-                for (int i = 0; i < 20; i++)
-                {
-                    device.BeginPass(ui, GfxLoad.Clear, GfxLoad.Clear, new GfxClear(Vector4.Zero));
-                    device.BeginPass(light, GfxLoad.Clear, GfxLoad.Clear, new GfxClear(night));
-                    device.BeginPass(null, GfxLoad.Discard, GfxLoad.Discard, default);
-                    device.Pass();
-                    context.Host.Present();
-                }
+                device.BeginPass(ui, GfxLoad.Clear, GfxLoad.Clear, new GfxClear(Vector4.Zero));
+                device.BeginPass(null, GfxLoad.Discard, GfxLoad.Discard, default);
+                device.Pass();
+                context.Host.Present();
             }
+
+            Assert.Equal(0, context.ClearWarnings);
+
+            // another colour works too, and the debug layer warns of it
+            device.BeginPass(ui, GfxLoad.Clear, GfxLoad.Clear, new GfxClear(new Vector4(0.5f, 0.5f, 0.5f, 1)));
+            var pixel = new byte[4];
+            Assert.True(device.ReadPixels(ui, new Rectangle(63, 31, 1, 1), pixel));
+            Assert.Equal(128, pixel[0], 1.0);
+            Assert.Equal(context.Validates ? 1 : 0, context.ClearWarnings);
+            Assert.Empty(context.Messages);
         });
 
         // Of a hidden window SDL's Vulkan driver gives no texture, and no driver promises that one can be read. Direct3D 12's can.

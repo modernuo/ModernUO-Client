@@ -725,44 +725,26 @@ namespace ClassicUO.UnitTests.Graphics
             Assert.Empty(_gpu.ClearValues);
         }
 
-        // the light target: its colour is that of the hour
+        // The clear value is a hint, so another colour is no reason for another texture. The handles in the passes stay good.
         [Fact]
-        public void ATargetThatKeepsAnotherClearColour_IsMadeForIt()
+        public void ATarget_KeepsItsTexture_WhateverItIsClearedTo()
         {
             Start(driver: "direct3d12");
-            GfxTarget target = _device.CreateTarget(8, 8, GfxFormat.Rgba8, GfxDepthBuffer.DepthStencil, true);
-            var night = new Vector4(0.25f, 0.25f, 0.25f, 1);
-
-            for (int i = 0; i < 30; i++) Night(night);
-
-            int warnings = _gpu.OtherClears;
-            Assert.InRange(warnings, 1, 10);
-
-            for (int i = 0; i < 30; i++) Night(night);
-
-            Assert.Equal(warnings, _gpu.OtherClears);
-            var pixel = new byte[4];
-            Assert.True(_device.ReadPixels(target, new Rectangle(0, 0, 1, 1), pixel));
-            Assert.Equal(new byte[] { 63, 63, 63, 255 }, pixel);
+            var target = (SdlGpuTarget)_device.CreateTarget(8, 8, GfxFormat.Rgba8, GfxDepthBuffer.DepthStencil, true);
+            IntPtr texture = target.Handle;
             _gpu.Take();
 
-            for (int i = 0; i < 30; i++) Night(new Vector4(i / 30f, 0, 0, 1)); // a colour that moves makes no textures
-
-            Assert.DoesNotContain(_gpu.Take(), c => c.StartsWith("create"));
-
-            _gpu.NoMemoryFor = _ => true; // the old one does it too, and is asked once
-            for (int i = 0; i < 30; i++) Night(Red);
-            Assert.Equal(0, _host.Gfx.CreateTarget(4, 4, GfxFormat.Rgba8, GfxDepthBuffer.None, true)?.Width ?? 0);
-
-            void Night(in Vector4 colour)
+            for (int i = 0; i < 200; i++)
             {
-                Pass(target, colour);
-                Draw();
-                Pass(null, default);
-                _device.Bind(0, target, GfxSampler.PointClamp); // the texture of today, not the one before
+                Pass(target, new Vector4(0, 0, 0, 1));
+                Pass(target, Red); // the same target, with the clear before it still waiting
+                Pass(null, Red);
                 Draw();
                 _host.Present();
             }
+
+            Assert.Equal(texture, target.Handle);
+            Assert.DoesNotContain(_gpu.Take(), c => c.StartsWith("create"));
         }
     }
 }

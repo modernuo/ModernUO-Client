@@ -145,10 +145,10 @@ namespace ClassicUO.Graphics.SdlGpu
         private static IntPtr Handle(GfxTexture texture) => texture is SdlGpuTexture t ? t.Handle : ((SdlGpuTarget)texture).Handle;
 
         // With Direct3D 12 a target knows one value that it is cleared to fast, and the debug layer warns of others. These are the
-        // values of the client; see also LearnClear.
+        // values that most of the client's targets have.
         private const float ClearDepth = 1; // of GfxClear
 
-        private IntPtr NewTexture(int width, int height, SDL_GPUTextureFormat format, SDL_GPUTextureUsageFlags usage, in SDL_FColor clear = default)
+        private IntPtr NewTexture(int width, int height, SDL_GPUTextureFormat format, SDL_GPUTextureUsageFlags usage)
         {
             var info = new SDL_GPUTextureCreateInfo
             {
@@ -157,7 +157,7 @@ namespace ClassicUO.Graphics.SdlGpu
             };
 
             IntPtr texture = _clearValues && usage != SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_SAMPLER
-                ? _api.CreateTarget(_device, info, clear, ClearDepth) : _api.CreateTexture(_device, info);
+                ? _api.CreateTarget(_device, info, default, ClearDepth) : _api.CreateTexture(_device, info);
 
             if (texture != IntPtr.Zero)
             {

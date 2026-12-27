@@ -32,15 +32,9 @@ namespace ClassicUO.Graphics.SdlGpu
 
     internal sealed class SdlGpuTarget : GfxTarget
     {
-        public IntPtr Handle; // another one after SdlGpuGfxDevice.LearnClear
-        public readonly IntPtr DepthHandle;
+        public readonly IntPtr Handle, DepthHandle;
         private readonly SdlGpuGfxDevice _device;
         private bool _disposed;
-
-        /// <summary>For SdlGpuGfxDevice.LearnClear: what the texture was made for, the last clear, and how many times in a row that was
-        /// the same other one.</summary>
-        public SDL3.SDL.SDL_FColor ClearColour, LastClear;
-        public int OtherClears;
 
         /// <param name="depthHandle">The texture of depth and stencil; zero if the target has neither.</param>
         public SdlGpuTarget(SdlGpuGfxDevice device, IntPtr handle, IntPtr depthHandle, int width, int height, GfxFormat format, GfxDepthBuffer depth, bool preserve)
