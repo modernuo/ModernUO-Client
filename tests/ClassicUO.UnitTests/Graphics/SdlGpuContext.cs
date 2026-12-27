@@ -9,7 +9,8 @@ using static SDL3.SDL;
 
 namespace ClassicUO.UnitTests.Graphics
 {
-    /// <summary>A real SDL_GPU device without a window, for the tests and the pixel check. One thread, one at a time.</summary>
+    /// <summary>A real SDL_GPU device for the tests and the pixel check: alone, or that of <see cref="SdlGpuHost"/> on a hidden
+    /// window. One thread, one at a time.</summary>
     internal sealed unsafe class SdlGpuContext : IDisposable
     {
         internal const SDL_GPUShaderFormat Formats = SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_SPIRV | SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_DXIL;
@@ -34,7 +35,9 @@ namespace ClassicUO.UnitTests.Graphics
         public bool Validates { get; private set; } = true;
 
         /// <param name="debug">SDL's debug mode, with the validation layers of the driver if they are installed.</param>
-        public SdlGpuContext(string driver, int width, int height, bool debug)
+        /// <param name="window">With the host and a hidden window, whose back buffer this then draws on.</param>
+        /// <param name="formats">Of the shaders, without the host.</param>
+        public SdlGpuContext(string driver, int width, int height, bool debug, bool window = false, SDL_GPUShaderFormat formats = Formats)
         {
             _log = (_, _, priority, message) =>
             {
@@ -65,10 +68,28 @@ namespace ClassicUO.UnitTests.Graphics
                 // SDL finds the Vulkan driver through its video part, which makes no window
                 if (!SDL_InitSubSystem(SDL_InitFlags.SDL_INIT_VIDEO)) throw new InvalidOperationException(SDL_GetError());
 
-                Native = SDL_CreateGPUDevice(Formats, debug, driver);
+                if (window)
+                {
+                    Window = SDL_CreateWindow("", width, height, SDL_WindowFlags.SDL_WINDOW_HIDDEN);
+                    if (Window == IntPtr.Zero) throw new InvalidOperationException(SDL_GetError());
+
+                    Host = new SdlGpuHost(new SdlGpuApi(), driver, true, false, Messages.Add, (stream, _, _, pixels) => stream.Write(pixels)) { DebugMode = debug };
+                    Host.PrepareWindow();
+                    Host.BindWindow(Window);
+                    SDL_SetLogPriorities(SDL_LogPriority.SDL_LOG_PRIORITY_WARN); // the host sets that of the GPU part
+                    Device = (SdlGpuGfxDevice)Host.CreateDevice(Window, width, height, null);
+                    Native = Host.Device;
+#if CUO_DEVTOOLS
+                    Device.Log = null; // Messages are errors, and a pipeline built during play is none
+#endif
+
+                    return;
+                }
+
+                Native = SDL_CreateGPUDevice(formats, debug, driver);
                 if (Native == IntPtr.Zero) throw new InvalidOperationException(SDL_GetError());
 
-                Device = new SdlGpuGfxDevice(new SdlGpuApi(), Native, width, height);
+                Device = new SdlGpuGfxDevice(new SdlGpuApi { Shaders = formats }, Native, width, height);
             }
             catch
             {
@@ -81,10 +102,23 @@ namespace ClassicUO.UnitTests.Graphics
         public IntPtr Native { get; }
         public SdlGpuGfxDevice Device { get; }
 
+        /// <summary>Null without a window.</summary>
+        public SdlGpuHost Host { get; }
+        public IntPtr Window { get; }
+
         public void Dispose()
         {
-            Device?.Dispose();
-            if (Native != IntPtr.Zero) SDL_DestroyGPUDevice(Native);
+            if (Host != null)
+            {
+                Host.Dispose();
+            }
+            else
+            {
+                Device?.Dispose();
+                if (Native != IntPtr.Zero) SDL_DestroyGPUDevice(Native);
+            }
+
+            if (Window != IntPtr.Zero) SDL_DestroyWindow(Window);
             SDL_QuitSubSystem(SDL_InitFlags.SDL_INIT_VIDEO);
             SDL_ResetLogPriorities();
             SDL_SetLogOutputFunction(_oldLog, _oldData);

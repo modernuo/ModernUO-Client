@@ -12,16 +12,18 @@ using ClassicUO.UnitTests.TestSupport;
 using Microsoft.Xna.Framework;
 using SDL3;
 using Xunit;
+using Xunit.Abstractions;
+using Xunit.Sdk;
 using static SDL3.SDL;
 
 namespace ClassicUO.UnitTests.Graphics
 {
-    /// <summary>Skipped where SDL_GPU has no such driver.</summary>
+    /// <summary>Skipped where SDL_GPU lacks one of these drivers.</summary>
     internal sealed class SdlGpuDriverFactAttribute : FactAttribute
     {
         private static readonly ConcurrentDictionary<string, Lazy<string>> _reasons = new();
 
-        public SdlGpuDriverFactAttribute(string driver) => Skip = _reasons.GetOrAdd(driver, d => new Lazy<string>(() => Reason(d))).Value;
+        public SdlGpuDriverFactAttribute(params string[] drivers) => Skip = drivers.Select(driver => _reasons.GetOrAdd(driver, d => new Lazy<string>(() => Reason(d))).Value).FirstOrDefault(r => r != null);
 
         private static string Reason(string driver)
         {
@@ -50,9 +52,19 @@ namespace ClassicUO.UnitTests.Graphics
         }
     }
 
+    /// <summary>Vulkan on a window before every Direct3D 12 device in debug mode. After such a device, NVIDIA's driver ends the
+    /// process with an exception (0x87D) when a Vulkan device that had a window is destroyed, with SDL's calls alone too. The
+    /// likely reason: it uses DXGI for the window, and the debug mode stays on for the process.</summary>
+    internal sealed class VulkanWindowFirst : ITestCaseOrderer
+    {
+        public IEnumerable<T> OrderTestCases<T>(IEnumerable<T> tests) where T : ITestCase =>
+            tests.OrderBy(t => t.TestMethod.Method.Name != nameof(SdlGpuDriverTests.Vulkan_TheHost_PresentsResizesAndEnds));
+    }
+
     /// <summary><see cref="SdlGpuGfxDevice"/> on a real device, without a window: what the driver itself makes of the uploads and
     /// the draws. In SDL's debug mode, with the validation layers if they are installed; any message of theirs fails the test.</summary>
     [Collection(nameof(GpuDeviceCollection))]
+    [TestCaseOrderer("ClassicUO.UnitTests.Graphics." + nameof(VulkanWindowFirst), "ClassicUO.UnitTests")]
     [Trait("Category", "GpuDevice")]
     public sealed unsafe class SdlGpuDriverTests
     {
@@ -71,9 +83,9 @@ namespace ClassicUO.UnitTests.Graphics
         [SdlGpuDriverFact("vulkan")]
         public void Vulkan_AllocatesNothing_InSteadyFrames() => With("vulkan", AllocatesNothing);
 
-        private static void With(string driver, Action<SdlGpuGfxDevice, IntPtr> test) => GpuDevice.OnWindowThread(() =>
+        private static void With(string driver, Action<SdlGpuGfxDevice, IntPtr> test, SDL_GPUShaderFormat formats = SdlGpuContext.Formats) => GpuDevice.OnWindowThread(() =>
         {
-            var context = new SdlGpuContext(driver, 64, 32, true);
+            var context = new SdlGpuContext(driver, 64, 32, true, formats: formats);
 
             using (context)
             {
@@ -322,14 +334,179 @@ namespace ClassicUO.UnitTests.Graphics
             }).ToArray();
         }
 
+        // what a chip without shader model 6 gets
         [SdlGpuDriverFact("direct3d12")]
-        public void NoScene_DiffersBetweenVulkanAndDirect3D12()
+        public void Direct3D12_WithDxbcAlone_DrawsTheSame()
         {
-            if (new SdlGpuDriverFactAttribute("vulkan").Skip != null)
+            byte[][] dxil = null, dxbc = null;
+            With("direct3d12", (device, _) => dxil = Scenes(device));
+            With("direct3d12", (device, native) =>
             {
-                return;
+                GivesTheColoursOfFna(device, native);
+                dxbc = Scenes(device);
+            }, SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_DXBC);
+            for (int i = 0; i < dxil.Length; i++) AssertClose(dxil[i], dxbc[i], $"scene {i}");
+        }
+
+        // ---- the host, on a hidden window ----
+
+        [SdlGpuDriverFact("vulkan")]
+        public void Vulkan_TheHost_PresentsResizesAndEnds() => TheHost_PresentsResizesAndEnds("vulkan");
+
+        [SdlGpuDriverFact("direct3d12")]
+        public void Direct3D12_TheHost_PresentsResizesAndEnds() => TheHost_PresentsResizesAndEnds("direct3d12");
+
+        // SDL's Vulkan driver gives no texture of a hidden window, so there this is the way of a minimised one; Direct3D 12 does
+        // copy and present.
+        private static void TheHost_PresentsResizesAndEnds(string driver) => GpuDevice.OnWindowThread(() =>
+        {
+            var context = new SdlGpuContext(driver, 64, 32, true, true);
+
+            using (context)
+            {
+                SdlGpuHost host = context.Host;
+                Assert.Equal($"SDL_GPU {driver}", host.DriverName);
+                Assert.False(string.IsNullOrEmpty(host.AdapterName));
+                GfxBuffer buffer = host.Gfx.CreateBuffer(GfxBufferKind.QuadVertices, 4800, true);
+                var data = new byte[4800];
+
+                void Frame()
+                {
+                    host.Gfx.Write(buffer, 0, data, GfxWrite.Discard);
+                    host.Gfx.BeginPass(null, GfxLoad.Clear, GfxLoad.Clear, new GfxClear(new Vector4(0, 1, 0, 1)));
+                    host.Present();
+                }
+
+                for (int i = 0; i < 5; i++) Frame();
+                IntPtr texture = context.Device.AcquireWindow(out uint width, out uint height);
+                Assert.Equal(driver == "direct3d12", texture != IntPtr.Zero);
+                if (texture != IntPtr.Zero) Assert.Equal((64u, 32u), (width, height));
+                Assert.True(context.Device.Submit());
+
+                foreach ((bool vsync, bool mailbox) in new[] { (false, false), (true, true), (true, false) })
+                {
+                    host.SetMailbox(mailbox, false);
+                    host.SetVSync(!vsync);
+                    host.SetVSync(vsync);
+                    for (int i = 0; i < 5; i++) Frame();
+                }
+
+                // the client follows the window later
+                Assert.True(SDL_SetWindowSize(context.Window, 200, 120));
+                Frame();
+                texture = context.Device.AcquireWindow(out width, out height);
+                if (texture != IntPtr.Zero) Assert.Equal((200u, 120u), (width, height));
+                Assert.True(context.Device.Submit());
+
+                for (int i = 1; i < 20; i++)
+                {
+                    host.Resize(200 - i, 120 - i);
+                    Frame();
+                }
+
+                Assert.Equal((181, 101), (host.BackBufferWidth, host.BackBufferHeight));
+                byte[] pixels = Read(context.Device, null, new Rectangle(0, 0, 181, 101)); // after Present
+                Assert.All(Enumerable.Range(0, 181 * 101), i => Assert.Equal(0xFF00FF00u, BitConverter.ToUInt32(pixels, i * 4)));
+                AllocationAssert.Zero(() =>
+                {
+                    host.Gfx.Write(buffer, 0, data, GfxWrite.Discard);
+                    host.Gfx.BeginPass(null, GfxLoad.Clear, GfxLoad.Clear, default); // other values bring messages of Direct3D 12's debug layer
+                    host.Present();
+                }, operationsPerBatch: 20);
+
+                // frames that are not presented
+                for (int i = 0; i < 30; i++)
+                {
+                    if (i < 15) host.Gfx.Write(buffer, 0, data, GfxWrite.Discard);
+                    host.Gfx.BeginPass(null, GfxLoad.Clear, GfxLoad.Clear, default);
+                    Assert.True(context.Device.Submit());
+                }
+
+                Frame();
+                host.Gfx.BeginPass(null, GfxLoad.Clear, GfxLoad.Clear, default);
+                context.Device.Pass();
+                if (driver == "direct3d12") Assert.NotEqual(IntPtr.Zero, context.Device.AcquireWindow(out _, out _)); // and it ends here
+                Assert.Equal(0, context.Device.FailedSubmits);
             }
 
+            Assert.Empty(context.Messages);
+        });
+
+        private const string NoMetal = "SDL_HINT_GPU_DRIVER metal unsupported!"; // SDL's words (SDL_gpu.c)
+
+        // SDL would take the hint, and the variable of that name, before the argument
+        [SdlGpuDriverFact("vulkan", "direct3d12")]
+        public void TheHint_DoesNotChooseTheDriver() => GpuDevice.OnWindowThread(() =>
+        {
+            const string Hint = "SDL_GPU_DRIVER";
+            string before = SDL_GetHint(Hint);
+            SDL_SetHint(Hint, "vulkan");
+            string set = SDL_GetHint(Hint);
+
+            try
+            {
+                using (var context = new SdlGpuContext("direct3d12", 64, 32, false, true))
+                {
+                    Assert.Equal("direct3d12", SDL_GetGPUDeviceDriver(context.Native));
+                    Assert.True(SdlGpuHost.TryProbe("direct3d12", true, out string reason), reason);
+                    Assert.False(SdlGpuHost.TryProbe("metal", false, out reason));
+                    Assert.Contains(NoMetal, reason);
+                    Assert.Equal("", SDL_GetError());
+                }
+
+                Assert.Equal(set, SDL_GetHint(Hint));
+            }
+            finally
+            {
+                SDL_ResetHint(Hint);
+                if (before != null) SDL_SetHint(Hint, before);
+            }
+        });
+
+        // With the variable SDL refuses to take the old hint back, and says so in place of its reason. The variable is SDL's own
+        // and is taken back here.
+        [SdlGpuDriverFact("vulkan", "direct3d12")]
+        public void TheVariable_DoesNotChooseTheDriver_AndSdlsReasonStays() => GpuDevice.OnWindowThread(() =>
+        {
+            const string Hint = "SDL_GPU_DRIVER";
+            IntPtr environment = FnaNativeSettingsTests.Sdl<FnaNativeSettingsTests.GetEnvironment>("SDL_GetEnvironment")();
+            var set = FnaNativeSettingsTests.Sdl<FnaNativeSettingsTests.SetVariable>("SDL_SetEnvironmentVariable");
+            var unset = FnaNativeSettingsTests.Sdl<FnaNativeSettingsTests.UnsetVariable>("SDL_UnsetEnvironmentVariable");
+            string before = SDL_GetHint(Hint);
+            SDL_ResetHint(Hint);
+            string variable = SDL_GetHint(Hint); // the user's, which is all that is left
+
+            try
+            {
+                Assert.True(set(environment, Hint, "vulkan", true));
+
+                using (var context = new SdlGpuContext("direct3d12", 64, 32, false, true))
+                {
+                    Assert.Equal("direct3d12", SDL_GetGPUDeviceDriver(context.Native));
+                    Assert.False(SdlGpuHost.TryProbe("metal", false, out string reason));
+                    Assert.Contains(NoMetal, reason);
+
+                    using var host = new SdlGpuHost("metal", true, false, null, (_, _, _, _) => { });
+                    var error = Assert.Throws<InvalidOperationException>(() => host.BindWindow(context.Window));
+                    Assert.Contains(NoMetal, error.Message);
+                }
+
+                Assert.Equal("vulkan", SDL_GetHint(Hint));
+            }
+            finally
+            {
+                if (variable != null) set(environment, Hint, variable, true);
+                else unset(environment, Hint);
+
+                SDL_ResetHint(Hint);
+                if (before != null && before != variable) SDL_SetHint(Hint, before);
+                SDL_ClearError();
+            }
+        });
+
+        [SdlGpuDriverFact("vulkan", "direct3d12")]
+        public void NoScene_DiffersBetweenVulkanAndDirect3D12()
+        {
             byte[][] vulkan = null, d3d12 = null;
             With("vulkan", (device, _) => vulkan = Scenes(device));
             With("direct3d12", (device, _) => d3d12 = Scenes(device));

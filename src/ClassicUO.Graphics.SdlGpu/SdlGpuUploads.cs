@@ -254,11 +254,20 @@ namespace ClassicUO.Graphics.SdlGpu
 
         /// <param name="count">What <see cref="Done"/> gave before the last submit. Nothing may be freed between the two: these would then be
         /// submits that nobody asked about.</param>
-        public void Free(int count)
+        /// <param name="wait">SDL did not look in that submit which command buffers are done: it does in a wait, which returns at
+        /// once here.</param>
+        public void Free(int count, bool wait)
         {
             while (count-- > 0 && _markCount != 0)
             {
-                FreeOldest();
+                if (wait)
+                {
+                    Release();
+                }
+                else
+                {
+                    FreeOldest();
+                }
             }
         }
 

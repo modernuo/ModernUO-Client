@@ -153,6 +153,21 @@ namespace ClassicUO.Graphics.SdlGpu
             _viewport = _clip = drawn.Bounds;
         }
 
+        // The back buffer is another one: the pass on it goes on there, where nothing is to load.
+        private void MovePass()
+        {
+            CloseRender();
+            _colour.texture = _backBuffer.Handle;
+            _depth.texture = _backBuffer.DepthHandle;
+            _colour.load_op = Fresh(_colour.load_op);
+            _depth.load_op = Fresh(_depth.load_op);
+            _depth.stencil_load_op = Fresh(_depth.stencil_load_op);
+            _viewport = _clip = _backBuffer.Bounds;
+            _changes |= Changes.Viewport | Changes.Clip;
+
+            static SDL_GPULoadOp Fresh(SDL_GPULoadOp load) => load == SDL_GPULoadOp.SDL_GPU_LOADOP_LOAD ? SDL_GPULoadOp.SDL_GPU_LOADOP_DONT_CARE : load;
+        }
+
         // Before the first draw of the pass the clear is added to how it begins. After it SDL has no clear, so the pass ends and
         // begins again, loading the other parts.
         protected override void ClearCore(GfxClearParts parts, in GfxClear clear)

@@ -46,7 +46,7 @@ namespace ClassicUO.UnitTests.Graphics
             public Resource Colour, Depth;
             public Pipeline Pipeline;
             public bool VertexUniforms, PixelUniforms;
-            public bool Done, Cleaned;
+            public bool Done, Cleaned, AskedForWindow, Acquired;
         }
 
         internal sealed record Drawn(byte[] Vertices, byte[] Indices, byte[] Texture);
@@ -61,7 +61,7 @@ namespace ClassicUO.UnitTests.Graphics
         private readonly Dictionary<IntPtr, object> _objects = new();
         private readonly Queue<CommandBuffer> _running = new();
         private readonly List<CommandBuffer> _uncleaned = new(); // submitted, and SDL has not cleaned them yet
-        private readonly string _driver;
+        private string _driver;
         private int _handles = 100, _textures, _buffers, _commandBuffers;
 
         public FakeSdlGpu(string driver = "vulkan") => _driver = driver;
@@ -90,6 +90,158 @@ namespace ClassicUO.UnitTests.Graphics
         public string Reason = "fake reason";
 
         public string Error => Reason;
+
+        // ---- the window ----
+
+        /// <summary>The claimed windows and their present modes.</summary>
+        public readonly Dictionary<IntPtr, SDL_GPUPresentMode> Windows = new();
+        public readonly HashSet<SDL_GPUPresentMode> NoPresentMode = new();
+
+        /// <summary>Of the swapchain, whatever the back buffer has.</summary>
+        public (int Width, int Height) WindowSize = (64, 32);
+
+        /// <summary>The window shows nothing: SDL gives no texture and no error.</summary>
+        public bool Minimised;
+        public bool FailSwapchain, FailClaim, FailPresentMode, FailDevice;
+
+        /// <summary>The hint or the variable, which another driver than the one asked for would come from.</summary>
+        public string GivesDriver;
+
+        /// <summary>Red, green, blue and alpha of the pixels that the window got last.</summary>
+        public byte[] Shown;
+
+        /// <summary>Command buffers that SDL still holds with all they used.</summary>
+        public int Uncleaned => _uncleaned.Count;
+        public int MostUncleaned;
+        public SDL_GPUShaderFormat Asked;
+
+        /// <summary>Textures and buffers that went with the device.</summary>
+        public int LeftToTheDevice;
+        public bool Debug;
+
+        private Resource _swapchain;
+
+        public void ClearError() { }
+        public bool HasDevice(string driver, SDL_GPUShaderFormat formats) => !FailDevice && (formats & Formats) != 0;
+
+        public IntPtr CreateDevice(string driver, SDL_GPUShaderFormat formats, bool debug)
+        {
+            Calls.Add($"device {driver}");
+            (_driver, Asked, Debug) = (GivesDriver ?? driver, formats, debug);
+
+            return FailDevice ? IntPtr.Zero : Add(new Device());
+        }
+
+        private sealed record Device;
+
+        public void DestroyDevice(IntPtr device)
+        {
+            Calls.Add("destroy device");
+            Check(Windows.Count == 0, "destroyed with a window");
+            Remove<Device>(device);
+            IntPtr[] textures = _objects.Where(o => o.Value is Resource r && r.Name is not ("ring" or "download")).Select(o => o.Key).ToArray();
+            LeftToTheDevice = textures.Length;
+            foreach (IntPtr texture in textures) _objects.Remove(texture);
+            Check(_objects.Count == 0, $"{_objects.Count} objects are left");
+        }
+
+        public string Adapter(IntPtr device) => "Card";
+
+        public void WaitIdle(IntPtr device)
+        {
+            Calls.Add("idle");
+            Finish();
+            Clean();
+        }
+
+        public bool ClaimWindow(IntPtr device, IntPtr window)
+        {
+            Calls.Add($"claim {window}");
+
+            return !FailClaim && Windows.TryAdd(window, SDL_GPUPresentMode.SDL_GPU_PRESENTMODE_VSYNC);
+        }
+
+        public void ReleaseWindow(IntPtr device, IntPtr window)
+        {
+            Calls.Add($"release window {window}");
+            Check(!_objects.Values.OfType<CommandBuffer>().Any(c => c.Acquired), "the window goes while a command buffer has its texture");
+            Check(Windows.Remove(window), "not claimed");
+            Finish(); // SDL waits
+            Clean();
+        }
+
+        public bool SupportsPresentMode(IntPtr device, IntPtr window, SDL_GPUPresentMode mode)
+        {
+            Check(Windows.ContainsKey(window), "asked before the window was claimed");
+
+            return !NoPresentMode.Contains(mode);
+        }
+
+        public bool SetPresentMode(IntPtr device, IntPtr window, SDL_GPUPresentMode mode)
+        {
+            Calls.Add($"present mode {mode.ToString()["SDL_GPU_PRESENTMODE_".Length..]}");
+            Check(!NoPresentMode.Contains(mode), "a present mode that the window has not");
+            Windows[window] = mode; // as the Vulkan driver, also when it then fails
+
+            return !FailPresentMode;
+        }
+
+        public bool AcquireSwapchain(IntPtr handle, IntPtr window, out IntPtr texture, out uint width, out uint height)
+        {
+            CommandBuffer commands = Get<CommandBuffer>(handle);
+            (texture, width, height) = (IntPtr.Zero, 0, 0);
+            Calls.Add("swapchain");
+            Check(commands.Copy == IntPtr.Zero && commands.Render == IntPtr.Zero, "acquired in a pass");
+            Check(Windows.ContainsKey(window), "acquired from a window that is not claimed");
+            commands.AskedForWindow = true; // also when it then fails
+            if (FailSwapchain) return false;
+            if (Minimised) return true;
+
+            if (_swapchain == null || (_swapchain.Width, _swapchain.Height) != WindowSize)
+            {
+                _swapchain = new Resource { Name = "window", Width = WindowSize.Width, Height = WindowSize.Height, PixelSize = 4, Size = WindowSize.Width * WindowSize.Height * 4, Format = SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM };
+                NewStore(_swapchain);
+            }
+
+            commands.Acquired = true;
+            (texture, width, height) = (Swapchain, (uint)WindowSize.Width, (uint)WindowSize.Height);
+
+            return true;
+        }
+
+        private const int Swapchain = 7; // no object of ours: SDL refuses its release
+
+        public void Blit(IntPtr handle, in SDL_GPUBlitInfo info)
+        {
+            CommandBuffer commands = Get<CommandBuffer>(handle);
+            Resource from = Get<Resource>(info.source.texture), to = _swapchain;
+            Check(commands.Copy == IntPtr.Zero && commands.Render == IntPtr.Zero, "a blit in a pass");
+            Check(info.destination.texture == Swapchain && commands.Acquired, "a blit to something else than the window");
+            Check(info.source.x + info.source.w <= from.Width && info.source.y + info.source.h <= from.Height, "a blit from outside the texture");
+            Check(info.destination.x + info.destination.w <= to.Width && info.destination.y + info.destination.h <= to.Height, "a blit to outside the window");
+            Check(info.source.w > 0 && info.source.h > 0 && info.destination.w > 0 && info.destination.h > 0, "an empty blit");
+            Calls.Add($"blit:{from.Name} {info.source.w}x{info.source.h} to {info.destination.w}x{info.destination.h} {info.filter.ToString()["SDL_GPU_FILTER_".Length..]}");
+            Store source = from.Active;
+            Use(commands, source);
+            SDL_GPUBlitRegion a = info.source, b = info.destination;
+            commands.Work.Add(() =>
+            {
+                var shown = new byte[b.w * b.h * 4];
+
+                for (uint y = 0; y < b.h; y++)
+                {
+                    for (uint x = 0; x < b.w; x++)
+                    {
+                        source.Data.AsSpan((int)((y * a.h / b.h * from.Width + x * a.w / b.w) * 4), 4).CopyTo(shown.AsSpan((int)((y * b.w + x) * 4)));
+                    }
+                }
+
+                Shown = shown;
+            });
+        }
+
+        public int DisplayCount => 2;
+        public string DisplayName(int index) => index is 0 or 1 ? $"display {index}" : null;
 
         /// <summary>Textures, buffers, transfer buffers, fences and command buffers that nobody gave back.</summary>
         public int Alive => _objects.Count;
@@ -337,7 +489,7 @@ namespace ClassicUO.UnitTests.Graphics
             commands = Get<CommandBuffer>(handle);
             Check(commands.Copy == IntPtr.Zero && commands.Render == IntPtr.Zero, "submitted with an open pass");
             Remove<CommandBuffer>(handle); // SDL never lets it be used again, also when the submit failed
-            Calls.Add($"{(FailSubmits ? "failed " : "")}submit:{commands.What}");
+            Calls.Add($"{(FailSubmits ? "failed " : "")}submit:{commands.What}{(commands.Acquired ? ", present" : "")}");
 
             if (FailSubmits)
             {
@@ -346,8 +498,15 @@ namespace ClassicUO.UnitTests.Graphics
 
             _running.Enqueue(commands);
             Finish(InFlight);
-            Clean(); // the new one is not among them yet, as in the Vulkan driver
+
+            // Vulkan (SDL_gpu_vulkan.c, performCleanups): with a window only in the submit that asked for its texture
+            if (_driver == "direct3d12" || Windows.Count == 0 || commands.AskedForWindow)
+            {
+                Clean(); // the new one is not among them yet, as in the Vulkan driver
+            }
+
             _uncleaned.Add(commands);
+            MostUncleaned = Math.Max(MostUncleaned, _uncleaned.Count);
 
             return true;
         }
@@ -364,6 +523,8 @@ namespace ClassicUO.UnitTests.Graphics
         {
             CommandBuffer cancelled = Get<CommandBuffer>(commands);
             Check(cancelled.Copy == IntPtr.Zero && cancelled.Render == IntPtr.Zero, "cancelled with an open pass");
+            Check(!cancelled.Acquired, "cancelled after it got the window's texture");
+            Calls.Add("cancel");
             Remove<CommandBuffer>(commands);
             Free(cancelled);
         }
@@ -498,7 +659,16 @@ namespace ClassicUO.UnitTests.Graphics
         public IntPtr BeginRender(IntPtr commands, SDL_GPUColorTargetInfo* colour, SDL_GPUDepthStencilTargetInfo* depth)
         {
             CommandBuffer buffer = Get<CommandBuffer>(commands);
-            Use(buffer, Get<Resource>(colour->texture).Active);
+            Store drawn = Get<Resource>(colour->texture).Active;
+            Use(buffer, drawn);
+
+            if (colour->load_op == SDL_GPULoadOp.SDL_GPU_LOADOP_CLEAR)
+            {
+                SDL_FColor c = colour->clear_color;
+                byte[] pixel = { (byte)(c.r * 255), (byte)(c.g * 255), (byte)(c.b * 255), (byte)(c.a * 255) };
+                buffer.Work.Add(() => { for (int i = 0; i < drawn.Data.Length; i++) drawn.Data[i] = pixel[i & 3]; });
+            }
+
             buffer.What = "drawing";
             Array.Clear(buffer.Vertices);
             Array.Clear(buffer.Textures);
@@ -649,6 +819,27 @@ namespace ClassicUO.UnitTests.Graphics
         private IntPtr Next() => ++_handles;
 
         public string Error => "";
+        public void ClearError() { }
+        public bool HasDevice(string driver, SDL_GPUShaderFormat formats) => true;
+        public IntPtr CreateDevice(string driver, SDL_GPUShaderFormat formats, bool debug) => Next();
+        public void DestroyDevice(IntPtr device) { }
+        public string Adapter(IntPtr device) => null;
+        public void WaitIdle(IntPtr device) { }
+        public bool ClaimWindow(IntPtr device, IntPtr window) => true;
+        public void ReleaseWindow(IntPtr device, IntPtr window) { }
+        public bool SupportsPresentMode(IntPtr device, IntPtr window, SDL_GPUPresentMode mode) => true;
+        public bool SetPresentMode(IntPtr device, IntPtr window, SDL_GPUPresentMode mode) => true;
+
+        public bool AcquireSwapchain(IntPtr commands, IntPtr window, out IntPtr texture, out uint width, out uint height)
+        {
+            (texture, width, height) = (1, 64, 32);
+
+            return true;
+        }
+
+        public void Blit(IntPtr commands, in SDL_GPUBlitInfo info) { }
+        public int DisplayCount => 1;
+        public string DisplayName(int index) => "";
         public string Driver(IntPtr device) => "vulkan";
         public bool Supports(IntPtr device, SDL_GPUTextureFormat format, SDL_GPUTextureUsageFlags usage) => true;
         public SDL_GPUShaderFormat ShaderFormats(IntPtr device) => SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_SPIRV;

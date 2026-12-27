@@ -110,7 +110,7 @@ namespace ClassicUO.UnitTests.Graphics
         }
 
         // SDL3-CS as FNA builds it does not bind these
-        private static T Sdl<T>(string export) where T : Delegate
+        internal static T Sdl<T>(string export) where T : Delegate
         {
             IntPtr library = NativeLibrary.Load(FnaDllMap.FileName("SDL3", FnaDllMap.Os), typeof(FnaNativeSettingsTests).Assembly, null);
 
@@ -118,15 +118,15 @@ namespace ClassicUO.UnitTests.Graphics
         }
 
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-        private delegate IntPtr GetEnvironment();
+        internal delegate IntPtr GetEnvironment();
 
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
         [return: MarshalAs(UnmanagedType.I1)]
-        private delegate bool SetVariable(IntPtr environment, [MarshalAs(UnmanagedType.LPUTF8Str)] string name,
+        internal delegate bool SetVariable(IntPtr environment, [MarshalAs(UnmanagedType.LPUTF8Str)] string name,
             [MarshalAs(UnmanagedType.LPUTF8Str)] string value, [MarshalAs(UnmanagedType.I1)] bool overwrite);
 
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
         [return: MarshalAs(UnmanagedType.I1)]
-        private delegate bool UnsetVariable(IntPtr environment, [MarshalAs(UnmanagedType.LPUTF8Str)] string name);
+        internal delegate bool UnsetVariable(IntPtr environment, [MarshalAs(UnmanagedType.LPUTF8Str)] string name);
     }
 }

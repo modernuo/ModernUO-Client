@@ -17,7 +17,19 @@ namespace ClassicUO.Graphics.SdlGpu
     {
         string Error { get; }
 
+        void ClearError();
+
+        /// <param name="driver">Asked for as an argument that wins over the hint and the variable SDL_GPU_DRIVER, which SDL
+        /// would otherwise put first.</param>
+        /// <param name="formats">The device can be made if the driver takes one of them.</param>
+        bool HasDevice(string driver, SDL_GPUShaderFormat formats);
+        IntPtr CreateDevice(string driver, SDL_GPUShaderFormat formats, bool debug);
+        void DestroyDevice(IntPtr device);
         string Driver(IntPtr device);
+
+        /// <summary>Null when SDL does not know it.</summary>
+        string Adapter(IntPtr device);
+        void WaitIdle(IntPtr device);
         bool Supports(IntPtr device, SDL_GPUTextureFormat format, SDL_GPUTextureUsageFlags usage);
         SDL_GPUShaderFormat ShaderFormats(IntPtr device);
 
@@ -43,6 +55,25 @@ namespace ClassicUO.Graphics.SdlGpu
         bool IsDone(IntPtr device, IntPtr fence);
         bool Wait(IntPtr device, IntPtr fence);
         void ReleaseFence(IntPtr device, IntPtr fence);
+
+        // ---- the window ----
+
+        bool ClaimWindow(IntPtr device, IntPtr window);
+        void ReleaseWindow(IntPtr device, IntPtr window);
+        bool SupportsPresentMode(IntPtr device, IntPtr window, SDL_GPUPresentMode mode);
+
+        /// <summary>With SDR colours, which every window has.</summary>
+        bool SetPresentMode(IntPtr device, IntPtr window, SDL_GPUPresentMode mode);
+
+        /// <summary>SDL_WaitAndAcquireGPUSwapchainTexture.</summary>
+        /// <param name="texture">Zero, without an error, when the window shows nothing. SDL's own: never to be released.</param>
+        bool AcquireSwapchain(IntPtr commands, IntPtr window, out IntPtr texture, out uint width, out uint height);
+        void Blit(IntPtr commands, in SDL_GPUBlitInfo info);
+
+        int DisplayCount { get; }
+        string DisplayName(int index);
+
+        // ---- recording ----
 
         IntPtr BeginCopy(IntPtr commands);
         void EndCopy(IntPtr pass);
@@ -74,12 +105,89 @@ namespace ClassicUO.Graphics.SdlGpu
     {
         public string Error => SDL_GetError();
 
+        public void ClearError() => SDL_ClearError();
+
+        public bool HasDevice(string driver, SDL_GPUShaderFormat formats) =>
+            WithDriver(driver, formats, false, static properties => SDL_GPUSupportsProperties(properties) ? 1 : IntPtr.Zero) != IntPtr.Zero;
+
+        public IntPtr CreateDevice(string driver, SDL_GPUShaderFormat formats, bool debug)
+        {
+            // as FNA3D: the log then names the driver and the adapter
+            SDL_SetLogPriority((int)SDL_LogCategory.SDL_LOG_CATEGORY_GPU, debug ? SDL_LogPriority.SDL_LOG_PRIORITY_DEBUG : SDL_LogPriority.SDL_LOG_PRIORITY_INFO);
+
+            return WithDriver(driver, formats, debug, SDL_CreateGPUDeviceWithProperties);
+        }
+
+        // The hint wins over the property (SDL_gpu.c, SDL_GPUSelectBackend), and FNA's path sets it. So it is ours for this call.
+        private static IntPtr WithDriver(string driver, SDL_GPUShaderFormat formats, bool debug, Func<uint, IntPtr> use)
+        {
+            const string Hint = "SDL_GPU_DRIVER";
+            string old = SDL_GetHint(Hint);
+            uint properties = Properties(driver, formats, debug);
+            SDL_SetHintWithPriority(Hint, driver, SDL_HintPriority.SDL_HINT_OVERRIDE);
+
+            try
+            {
+                return use(properties);
+            }
+            finally
+            {
+                string error = SDL_GetError(); // SDL's reason for a refusal
+                SDL_DestroyProperties(properties);
+                SDL_ResetHint(Hint); // back to the variable
+
+                if (old != null)
+                {
+                    SDL_SetHint(Hint, old); // refused when the variable is set, which writes an error of its own
+                }
+
+                SDL_SetError(error.Replace("%", "%%")); // a format string
+            }
+        }
+
+        // What FNA3D's SDL_GPU driver asks for (SDLGPU_INTERNAL_FillProperties), with our shaders, but for its Agility SDK
+        // (d3d12.agility_sdk_path and d3d12.agility_sdk_version, the path from FNA3D_SDL_AGILITY_SDK_PATH): not set here.
+        private static uint Properties(string driver, SDL_GPUShaderFormat formats, bool debug)
+        {
+            uint properties = SDL_CreateProperties();
+            SDL_SetStringProperty(properties, "SDL.gpu.device.create.name", driver);
+            Set("debugmode", debug);
+            Set("preferlowpower", SDL_GetHintBoolean("FNA3D_PREFER_LOW_POWER", false)); // the user's switch keeps its name
+            Set("shaders.spirv", (formats & SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_SPIRV) != 0);
+            Set("shaders.dxil", (formats & SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_DXIL) != 0);
+            Set("shaders.dxbc", (formats & SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_DXBC) != 0);
+            Set("shaders.msl", (formats & SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_MSL) != 0);
+            Set("feature.clip_distance", false);
+            Set("feature.depth_clamping", false);
+            Set("feature.indirect_draw_first_instance", false);
+            Set("d3d12.allowtier1resourcebinding", true);
+            Set("vulkan.requirehardwareacceleration", true);
+            Set("metal.allowmacfamily1", true);
+
+            return properties;
+
+            void Set(string name, bool value) => SDL_SetBooleanProperty(properties, "SDL.gpu.device.create." + name, value);
+        }
+
+        public void DestroyDevice(IntPtr device) => SDL_DestroyGPUDevice(device);
         public string Driver(IntPtr device) => SDL_GetGPUDeviceDriver(device);
+
+        public string Adapter(IntPtr device)
+        {
+            uint properties = SDL_GetGPUDeviceProperties(device);
+
+            return properties == 0 ? null : SDL_GetStringProperty(properties, "SDL.gpu.device.name", null);
+        }
+
+        public void WaitIdle(IntPtr device) => SDL_WaitForGPUIdle(device);
 
         public bool Supports(IntPtr device, SDL_GPUTextureFormat format, SDL_GPUTextureUsageFlags usage) =>
             SDL_GPUTextureSupportsFormat(device, format, SDL_GPUTextureType.SDL_GPU_TEXTURETYPE_2D, usage);
 
-        public SDL_GPUShaderFormat ShaderFormats(IntPtr device) => SDL_GetGPUShaderFormats(device);
+        /// <summary>For the tests: SDL names DXIL wherever the chip has it, also when only DXBC was asked for.</summary>
+        internal SDL_GPUShaderFormat Shaders { get; init; } = ~(SDL_GPUShaderFormat)0;
+
+        public SDL_GPUShaderFormat ShaderFormats(IntPtr device) => SDL_GetGPUShaderFormats(device) & Shaders;
 
         public IntPtr CreateTexture(IntPtr device, in SDL_GPUTextureCreateInfo info) => SdlNative.SDL_CreateGPUTexture(device, info);
         public void ReleaseTexture(IntPtr device, IntPtr texture) => SDL_ReleaseGPUTexture(device, texture);
@@ -103,6 +211,42 @@ namespace ClassicUO.Graphics.SdlGpu
         public bool IsDone(IntPtr device, IntPtr fence) => SDL_QueryGPUFence(device, fence);
         public bool Wait(IntPtr device, IntPtr fence) => SdlNative.SDL_WaitForGPUFences(device, true, new Span<IntPtr>(ref fence), 1);
         public void ReleaseFence(IntPtr device, IntPtr fence) => SDL_ReleaseGPUFence(device, fence);
+
+        public bool ClaimWindow(IntPtr device, IntPtr window) => SDL_ClaimWindowForGPUDevice(device, window);
+        public void ReleaseWindow(IntPtr device, IntPtr window) => SDL_ReleaseWindowFromGPUDevice(device, window);
+        public bool SupportsPresentMode(IntPtr device, IntPtr window, SDL_GPUPresentMode mode) => SDL_WindowSupportsGPUPresentMode(device, window, mode);
+
+        public bool SetPresentMode(IntPtr device, IntPtr window, SDL_GPUPresentMode mode) =>
+            SDL_SetGPUSwapchainParameters(device, window, SDL_GPUSwapchainComposition.SDL_GPU_SWAPCHAINCOMPOSITION_SDR, mode);
+
+        public bool AcquireSwapchain(IntPtr commands, IntPtr window, out IntPtr texture, out uint width, out uint height) =>
+            SDL_WaitAndAcquireGPUSwapchainTexture(commands, window, out texture, out width, out height);
+
+        public void Blit(IntPtr commands, in SDL_GPUBlitInfo info) => SdlNative.SDL_BlitGPUTexture(commands, info);
+
+        public int DisplayCount
+        {
+            get
+            {
+                SDL_free(SDL_GetDisplays(out int count));
+
+                return count;
+            }
+        }
+
+        public string DisplayName(int index)
+        {
+            IntPtr list = SDL_GetDisplays(out int count);
+
+            try
+            {
+                return index >= 0 && index < count ? SDL_GetDisplayName(((uint*)list)[index]) : null;
+            }
+            finally
+            {
+                SDL_free(list);
+            }
+        }
 
         public IntPtr BeginCopy(IntPtr commands) => SDL_BeginGPUCopyPass(commands);
         public void EndCopy(IntPtr pass) => SDL_EndGPUCopyPass(pass);

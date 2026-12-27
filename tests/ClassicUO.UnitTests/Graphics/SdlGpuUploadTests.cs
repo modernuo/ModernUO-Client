@@ -48,9 +48,9 @@ namespace ClassicUO.UnitTests.Graphics
             return data;
         }
 
-        private void Pass(SdlGpuTarget target)
+        private void Pass(SdlGpuTarget target, SDL_GPULoadOp load = SDL_GPULoadOp.SDL_GPU_LOADOP_CLEAR)
         {
-            var colour = new SDL_GPUColorTargetInfo { texture = target.Handle, load_op = SDL_GPULoadOp.SDL_GPU_LOADOP_CLEAR, store_op = SDL_GPUStoreOp.SDL_GPU_STOREOP_STORE };
+            var colour = new SDL_GPUColorTargetInfo { texture = target.Handle, load_op = load, store_op = SDL_GPUStoreOp.SDL_GPU_STOREOP_STORE };
             var depth = new SDL_GPUDepthStencilTargetInfo
             {
                 texture = target.DepthHandle, load_op = SDL_GPULoadOp.SDL_GPU_LOADOP_CLEAR, stencil_load_op = SDL_GPULoadOp.SDL_GPU_LOADOP_CLEAR,
@@ -492,7 +492,7 @@ namespace ClassicUO.UnitTests.Graphics
             SdlGpuTarget target = Target(4, 3);
             byte[] rows = Enumerable.Range(0, 48).Select(n => (byte)n).ToArray();
             _device.Update(target, target.Bounds, rows);
-            Pass(target);
+            Pass(target, SDL_GPULoadOp.SDL_GPU_LOADOP_LOAD);
             Draw(_vertices, _indices);
             _gpu.Take();
 

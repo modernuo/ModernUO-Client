@@ -44,6 +44,7 @@ namespace ClassicUO.Host
             AppDomain.CurrentDomain.UnhandledException += OnUnhandledException; // after the client's own, which writes crash.txt
             Graphics = startGraphics();
             _window = new SdlHostWindow(sdl, Graphics.PrepareWindow(), highDpi);
+            Graphics.BindWindow(_window.Handle);
             _pump = new EventPump(events ?? new SdlEvents(_window), this);
             _ticks = ticks ?? SystemTicks();
             _serveSound = serveSound;

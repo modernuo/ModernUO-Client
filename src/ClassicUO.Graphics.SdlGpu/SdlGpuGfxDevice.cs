@@ -26,9 +26,9 @@ namespace ClassicUO.Graphics.SdlGpu
         }
 
         private readonly ISdlGpuApi _api;
-        private readonly IntPtr _device;
+        private readonly IntPtr _device, _window;
         private readonly SdlGpuUploads _uploads;
-        private readonly SdlGpuTarget _backBuffer;
+        private SdlGpuTarget _backBuffer;
         private readonly SDL_GPUTextureFormat _depthFormat, _depthStencilFormat;
         private readonly bool _hasBgr565, _hasBgra5551, _hasR32F, _hasR32FTarget;
         private bool _disposed;
@@ -36,14 +36,18 @@ namespace ClassicUO.Graphics.SdlGpu
         // ---- the frame ----
         private IntPtr _commands;
         private bool _refused; // SDL gave no command buffer for this frame
+        private bool _asked, _acquired; // the command buffer asked for the window's texture, and got it
+        private int _uncleaned; // submits of drawing since SDL last let go of the finished ones
         private long _uploadedBefore; // by the frames before this one
 
         /// <param name="device">SDL's; its owner destroys it, after this object.</param>
         /// <param name="width">Of the back buffer, a texture that is copied to the window.</param>
+        /// <param name="window">Claimed for the device; zero: none, and no <see cref="Present"/>.</param>
         /// <exception cref="InvalidOperationException">There is no memory. Nothing is left behind.</exception>
-        internal SdlGpuGfxDevice(ISdlGpuApi api, IntPtr device, int width, int height) : base(true)
+        internal SdlGpuGfxDevice(ISdlGpuApi api, IntPtr device, int width, int height, IntPtr window = default) : base(true)
         {
             _api = api;
+            _window = window;
             _device = device;
             const SDL_GPUTextureUsageFlags Sampled = SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_SAMPLER;
             _hasBgr565 = api.Supports(device, Format(GfxFormat.Bgr565), Sampled);
@@ -233,7 +237,8 @@ namespace ClassicUO.Graphics.SdlGpu
 
         // ---- the frame ----
 
-        /// <summary>Of uploads and drawing, since the start: submits that failed, and frames without a command buffer.</summary>
+        /// <summary>Of uploads and drawing, since the start: submits that failed, frames without a command buffer, and failures
+        /// to get the window's texture.</summary>
         internal int FailedSubmits => _uploads.Failures;
 
         /// <summary>SDL's reason for the last of them.</summary>
@@ -301,6 +306,8 @@ namespace ClassicUO.Graphics.SdlGpu
             }
 
             int uploaded = _uploads.Done(); // their fences are released after the submit
+            bool cleans = _asked || _window == IntPtr.Zero;
+            _asked = _acquired = false;
 
             if (wait || Submitted != null)
             {
@@ -318,11 +325,21 @@ namespace ClassicUO.Graphics.SdlGpu
             }
             else
             {
-                _uploads.Free(uploaded);
+                if (cleans)
+                {
+                    _uploads.Free(uploaded, false);
+                    _uncleaned = 0;
+                }
 
                 if (wait)
                 {
                     good = _api.Wait(_device, fence);
+                    _uncleaned = 0;
+                }
+
+                if (!cleans)
+                {
+                    Clean(uploaded, wait);
                 }
             }
 
@@ -338,7 +355,134 @@ namespace ClassicUO.Graphics.SdlGpu
             return good;
         }
 
+        // Vulkan lets go of finished command buffers, with their memory, only in a wait and, with a window, in the submit that
+        // asked for its texture (SDL_gpu_vulkan.c, VULKAN_Submit: performCleanups). Frames that are not presented would
+        // collect them. The wait for a fence that is done returns at once and lets go of all that are.
+        private void Clean(int uploaded, bool waited)
+        {
+            const int Most = 8; // drawing alone has no fence of ours: wait for the GPU now and then
+
+            if (uploaded > 0)
+            {
+                _uploads.Free(uploaded, true);
+                _uncleaned = 0;
+            }
+            else if (!waited && ++_uncleaned >= Most)
+            {
+                _api.WaitIdle(_device);
+                _uncleaned = 0;
+            }
+        }
+
+        // ---- the window ----
+
+        /// <summary>The window's texture, for the drawing command buffer of this frame, which must then be submitted and not be
+        /// cancelled. Ends the pass. Waits while two frames are in flight. Late in the frame: what is recorded before it does
+        /// not wait.</summary>
+        /// <param name="width">May differ from that of the back buffer.</param>
+        /// <returns>Zero when the window shows nothing, or on a failure, which is counted.</returns>
+        internal IntPtr AcquireWindow(out uint width, out uint height)
+        {
+            EndPass();
+            (width, height) = (0, 0);
+            IntPtr commands = Commands();
+
+            if (commands == IntPtr.Zero)
+            {
+                return IntPtr.Zero;
+            }
+
+            _asked = true;
+
+            if (!_api.AcquireSwapchain(commands, _window, out IntPtr texture, out width, out height))
+            {
+                _uploads.Failed();
+
+                return IntPtr.Zero;
+            }
+
+            _acquired |= texture != IntPtr.Zero;
+
+            return texture;
+        }
+
+        /// <summary>Copies the back buffer to the window and submits the frame. The back buffer keeps its picture.</summary>
+        /// <returns>False: the drawing is lost.</returns>
+        internal bool Present()
+        {
+            IntPtr texture = AcquireWindow(out uint width, out uint height);
+
+            if (texture != IntPtr.Zero)
+            {
+                _api.Blit(_commands, new SDL_GPUBlitInfo
+                {
+                    source = new SDL_GPUBlitRegion { texture = _backBuffer.Handle, w = (uint)_backBuffer.Width, h = (uint)_backBuffer.Height },
+                    destination = new SDL_GPUBlitRegion { texture = texture, w = width, h = height },
+                    load_op = SDL_GPULoadOp.SDL_GPU_LOADOP_DONT_CARE, filter = SDL_GPUFilter.SDL_GPU_FILTER_NEAREST
+                });
+            }
+
+            return Submit();
+        }
+
+        internal Point BackBufferSize => new(_backBuffer.Width, _backBuffer.Height);
+
+        /// <summary>Another back buffer, without a wait: SDL keeps the old one while the GPU draws with it. If it is current it
+        /// stays so, with viewport and clip on all of it; what was drawn is gone, and a clear that waits is still done.</summary>
+        /// <returns>False: there is no memory (<see cref="GfxDevice.TargetError"/>), and nothing changed.</returns>
+        internal bool ResizeBackBuffer(int width, int height)
+        {
+            if (BackBufferSize == new Point(width, height))
+            {
+                return true;
+            }
+
+            var next = (SdlGpuTarget)CreateTargetCore(width, height, GfxFormat.Rgba8, GfxDepthBuffer.DepthStencil, false);
+
+            if (next == null)
+            {
+                return false;
+            }
+
+            SdlGpuTarget old = _backBuffer;
+            _backBuffer = next;
+
+            if (_target == null)
+            {
+                MovePass();
+            }
+
+            old.Dispose();
+
+            return true;
+        }
+
+        /// <summary>For the end, before the window is released: what is recorded is lost, but SDL allows no cancel once the
+        /// command buffer has the window's texture.</summary>
+        internal void EndCommands()
+        {
+            CloseRender();
+
+            if (_commands != IntPtr.Zero)
+            {
+                if (_acquired)
+                {
+                    _api.Submit(_commands);
+                }
+                else
+                {
+                    _api.Cancel(_commands);
+                }
+
+                _commands = IntPtr.Zero;
+                _asked = _acquired = false;
+            }
+        }
+
         // ---- the rest ----
+
+        /// <summary>The last <see cref="GfxDevice.ReadPixels"/> gave zeros, because nothing could be read.</summary>
+        internal bool ReadFailed { get; private set; }
 
         // Two submits like the end of a frame, and the wait; the pass opens again at the next draw. The contents are zeros when
         // nothing can be read.
@@ -366,6 +510,8 @@ namespace ClassicUO.Graphics.SdlGpu
                 }
             }
 
+            ReadFailed = pixels == null;
+
             if (pixels == null)
             {
                 into.Clear();
@@ -389,14 +535,7 @@ namespace ClassicUO.Graphics.SdlGpu
                 return;
             }
 
-            CloseRender();
-
-            if (_commands != IntPtr.Zero)
-            {
-                _api.Cancel(_commands);
-                _commands = IntPtr.Zero;
-            }
-
+            EndCommands();
             DisposeDrawing();
             _uploads.Dispose();
             _target = null;
