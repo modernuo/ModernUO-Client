@@ -192,7 +192,12 @@ namespace ClassicUO.Graphics.SdlGpu
         // an R8_UINT texture with sampler usage: SDL asserts there, which opens a box
         public override string GpuRendererRefusal => DebugMode ? "SDL's debug mode refuses the integer textures of the GPU renderer" : null;
 
-        public override IntPtr SdlGpuTextureOf(GfxTarget target) => target is SdlGpuTarget { IsDisposed: false } own ? own.Handle : IntPtr.Zero;
+        public override IntPtr SdlGpuTextureOf(GfxTarget target)
+        {
+            CheckThread();
+
+            return _device != null && _device.Owns(target) ? ((SdlGpuTarget)target).Handle : IntPtr.Zero;
+        }
 
         public override bool SharesFrame => true;
         public override int FrameSubmits => _device?.LastFrameSubmits ?? 0;

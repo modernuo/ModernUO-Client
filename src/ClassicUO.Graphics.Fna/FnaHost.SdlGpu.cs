@@ -72,7 +72,12 @@ namespace ClassicUO.Graphics.Fna
         private static bool SharesSdlGpu(GraphicsDevice device) =>
             GLDevice(device) != IntPtr.Zero && FnaHostDevice.Driver(device, out IntPtr shared) == SdlGpuDriver && shared != IntPtr.Zero;
 
-        public override IntPtr SdlGpuTextureOf(GfxTarget target) => SdlGpuTexture(target);
+        public override IntPtr SdlGpuTextureOf(GfxTarget target)
+        {
+            CheckThread();
+
+            return Gfx != null && Gfx.Owns(target) ? SdlGpuTexture(target) : IntPtr.Zero;
+        }
 
         /// <summary>The SDL_GPUTexture* behind a target; zero on FNA3D's other drivers or without our FNA3D patch, for a disposed
         /// target and for one that is not FNA's. Ask every frame: targets are made again on a resize.</summary>

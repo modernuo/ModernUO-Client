@@ -279,6 +279,18 @@ namespace ClassicUO.UnitTests.Renderer
             }
         });
 
+        [Fact]
+        public void ATargetOfAnotherDevice_HasNoTextureHere()
+        {
+            using SdlGpuHost one = OnFake(new FakeSdlGpu(), false), other = OnFake(new FakeSdlGpu(), false);
+            GfxTarget target = one.Gfx.CreateTarget(8, 8, GfxFormat.Rgba8, GfxDepthBuffer.None, true);
+            Assert.NotEqual(IntPtr.Zero, one.SdlGpuTextureOf(target));
+            Assert.Equal(IntPtr.Zero, other.SdlGpuTextureOf(target));
+            Assert.Equal(IntPtr.Zero, one.SdlGpuTextureOf(null));
+            target.Dispose();
+            Assert.Equal(IntPtr.Zero, one.SdlGpuTextureOf(target));
+        }
+
         [SdlGpuDriverFact("vulkan")] public void Vulkan_AWorldIsMadeAgain_InTheMiddleOfAFrame() => With("vulkan", MadeAgain);
         [SdlGpuDriverFact("direct3d12")] public void Direct3D12_AWorldIsMadeAgain_InTheMiddleOfAFrame() => With("direct3d12", MadeAgain);
 

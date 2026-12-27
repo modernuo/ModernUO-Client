@@ -311,6 +311,7 @@ namespace ClassicUO.UnitTests.Graphics
                 ["SimulateLoss"] = () => device.SimulateLoss(),
 #endif
                 ["PrepareLandClip"] = () => device.PrepareLandClip(),
+                ["Owns"] = () => device.Owns(target),
                 ["Dispose"] = null // at the end
             };
 
