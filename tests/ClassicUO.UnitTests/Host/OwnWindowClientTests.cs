@@ -105,10 +105,7 @@ namespace ClassicUO.UnitTests.Host
             Assert.Null(SDL_GetHint(SDL_HINT_OPENGL_ES_DRIVER));
             Assert.Equal("1", SDL_GetHint(SDL_HINT_VIDEO_MINIMIZE_ON_FOCUS_LOSS)); // FNA's; the end of a window sets 0
 
-            var told = new List<string>();
-            CUOEnviroment.NoMessageBox = false;
-            RendererStartup.TellPlayer(told.Add);
-            RendererStartup.TellPlayer(told.Add);
+            List<string> told = Told();
             Assert.Contains("OpenGL ES", Assert.Single(told));
             Assert.DoesNotContain("SDL", told[0]);
             Assert.True(Log.Flush());
@@ -521,10 +518,7 @@ namespace ClassicUO.UnitTests.Host
             {
                 Assert.IsType(expected, host);
                 Assert.IsType<FnaHost>(host.Graphics);
-                var told = new List<string>();
-                CUOEnviroment.NoMessageBox = false;
-                RendererStartup.TellPlayer(told.Add); // what GameController.Load does
-                RendererStartup.TellPlayer(told.Add);
+                List<string> told = Told();
                 Assert.Contains(reason, Assert.Single(told));
             }
 
@@ -717,10 +711,7 @@ namespace ClassicUO.UnitTests.Host
             Assert.Null(SDL_GetHint("SDL_GPU_DRIVER"));
             Assert.Equal("1", SDL_GetHint(SDL_HINT_VIDEO_MINIMIZE_ON_FOCUS_LOSS));
 
-            var told = new List<string>();
-            CUOEnviroment.NoMessageBox = false;
-            RendererStartup.TellPlayer(told.Add);
-            RendererStartup.TellPlayer(told.Add);
+            List<string> told = Told();
             Assert.Contains("Direct3D 12: ", Assert.Single(told));
             Assert.Contains("Vulkan: ", told[0]);
             Assert.Contains("\"graphics_backend\" to \"fna\"", told[0]);
@@ -1100,6 +1091,39 @@ namespace ClassicUO.UnitTests.Host
         private sealed class WindowsFactAttribute : FactAttribute
         {
             public WindowsFactAttribute() => Skip = OperatingSystem.IsWindows() ? null : "D3D11 is Windows only";
+        }
+
+        /// <summary>A failure in a test must not put a window on somebody's screen (TestEnvironment.OpenNoMessageBox).</summary>
+        [Fact]
+        public void NoTest_OpensAMessageWindow()
+        {
+            Assert.True(GpuDeviceLost.NobodyWatches);
+            RunChild(nameof(Unwatched));
+        }
+
+        internal static void Unwatched()
+        {
+            Assert.True(GpuDeviceLost.NobodyWatches); // set by nothing in the child
+            Console.WriteLine($"{nameof(Unwatched)} done");
+        }
+
+        // What the player is told, asked for twice as GameController.Load does it once. Only here may somebody watch.
+        private static List<string> Told()
+        {
+            var told = new List<string>();
+            CUOEnviroment.NoMessageBox = false;
+
+            try
+            {
+                RendererStartup.TellPlayer(told.Add);
+                RendererStartup.TellPlayer(told.Add);
+            }
+            finally
+            {
+                CUOEnviroment.NoMessageBox = true;
+            }
+
+            return told;
         }
 
         private static GameController StartWith(Settings settings, out IGameHost host)

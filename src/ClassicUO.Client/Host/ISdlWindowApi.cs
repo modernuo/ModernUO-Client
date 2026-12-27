@@ -80,8 +80,13 @@ namespace ClassicUO.Host
         public void ShowCursor() => SDL_ShowCursor();
         public void StartTextInput(IntPtr window) => SDL_StartTextInput(window);
 
-        public void ShowError(string title, string text, IntPtr window) =>
-            SDL_ShowSimpleMessageBox(SDL_MessageBoxFlags.SDL_MESSAGEBOX_ERROR, title, text, window);
+        public void ShowError(string title, string text, IntPtr window)
+        {
+            if (!GpuDeviceLost.NobodyWatches) // the exception itself is told all the same
+            {
+                SDL_ShowSimpleMessageBox(SDL_MessageBoxFlags.SDL_MESSAGEBOX_ERROR, title, text, window);
+            }
+        }
 
         public string GetError() => SDL_GetError();
     }
