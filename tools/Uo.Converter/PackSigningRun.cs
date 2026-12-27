@@ -21,6 +21,7 @@ public sealed class PackSigningRun : IDisposable
 
     private readonly string _pack;
     private readonly List<ECDsa> _keys = [];
+    private readonly List<(long Size, byte[] Sha256)> _secrets = [];
     private bool _verifyOnly;
     private string? _expected;
 
@@ -30,39 +31,43 @@ public sealed class PackSigningRun : IDisposable
 
     private PackSigningRun(string pack) => _pack = pack;
 
-    /// <summary>Takes the signing options out of <paramref name="args"/>. False: the command ends here, with
-    /// <paramref name="exit"/> (it was one of the whole commands, or it was refused).</summary>
-    public static bool TryStart(ref string[] args, out PackSigningRun run, out int exit)
+    /// <summary>Takes the signing options out of <paramref name="options"/>; <paramref name="args"/> is the rest. False:
+    /// the command ends here, with <paramref name="exit"/> (it was one of the whole commands, or it was refused).</summary>
+    public static bool TryStart(IReadOnlyList<CommandLine.Option> options, out string[] args, out PackSigningRun run, out int exit)
     {
         run = null!;
+        args = [];
         exit = 1;
-        var rest = new List<string>(args.Length);
+        var rest = new List<string>();
+        var names = new HashSet<string>();
         var keyFiles = new List<string>();
-        string? create = null, passwordFile = null, expected = null;
+        string? create = null, passwordFile = null, expected = null, pack = null, only = null;
         bool noPassword = false, signOnly = false, verifyFiles = false;
         PackSigningRun? started = null;
         try
         {
-            for (int i = 0; i < args.Length; i++)
+            foreach (var (name, values) in options)
             {
-                string option = args[i];
-                string Value(string[] all) => i + 1 < all.Length && !all[i + 1].StartsWith("--", StringComparison.Ordinal)
-                    ? all[++i]
-                    : throw new PackKeyException($"{option} needs a value");
-                switch (option)
+                switch (name)
                 {
-                    case "--create-pack-key" when create == null: create = Value(args); break;
-                    case "--sign-key": keyFiles.Add(Value(args)); break;
-                    case "--sign-key-password-file" when passwordFile == null: passwordFile = Value(args); break;
+                    case "--create-pack-key": create = values[0]; break;
+                    case "--sign-key": keyFiles.Add(values[0]); break;
+                    case "--sign-key-password-file": passwordFile = values[0]; break;
                     case "--no-key-password": noPassword = true; break;
                     case "--sign-only": signOnly = true; break;
                     case "--verify-files": verifyFiles = true; break;
-                    case "--expect-key" when expected == null: expected = Value(args); break;
-                    case "--create-pack-key" or "--sign-key-password-file" or "--expect-key": throw new PackKeyException($"{option} is given twice");
-                    default: rest.Add(option); break;
+                    case "--expect-key": expected = values[0]; break;
+                    default:
+                        if (name == "--out") pack = values[0];
+                        if (name == "--only") only = values[0];
+                        names.Add(name);
+                        rest.Add(name);
+                        rest.AddRange(values);
+                        break;
                 }
             }
 
+            RefuseIgnored(names, keyFiles.Count > 0 || expected != null || signOnly || verifyFiles);
             if (noPassword && passwordFile != null)
                 throw new PackKeyException("--no-key-password and --sign-key-password-file exclude each other");
             if (create != null)
@@ -80,15 +85,14 @@ public sealed class PackSigningRun : IDisposable
 
             if (expected != null && !IsFingerprint(expected))
                 throw new PackKeyException($"--expect-key takes a fingerprint, p256:<64 hex>, not {expected}");
-            int at = rest.LastIndexOf("--out");
-            started = new PackSigningRun(at >= 0 && at + 1 < rest.Count ? rest[at + 1] : "")
+            started = new PackSigningRun(pack ?? "")
             {
-                _verifyOnly = rest.Contains("--verify-only"), _expected = expected,
+                _verifyOnly = names.Contains("--verify-only"), _expected = expected,
             };
             if (signOnly || verifyFiles)
             {
                 string command = signOnly ? "--sign-only" : "--verify-files";
-                if (signOnly && verifyFiles || rest.Count != 2 || rest[0] != "--out")
+                if (signOnly && verifyFiles || names.Count != 1 || !names.Contains("--out"))
                     throw new PackKeyException($"{command} takes --out <pack dir> and no other command or stage");
                 if (signOnly && (keyFiles.Count == 0 || expected != null))
                     throw new PackKeyException("--sign-only takes --sign-key, and no --expect-key");
@@ -100,12 +104,21 @@ public sealed class PackSigningRun : IDisposable
                 throw new PackKeyException("--expect-key goes with --verify-only or --verify-files");
 
             if (keyFiles.Count > 0)
-                started.LoadKeys(rest, keyFiles, passwordFile, noPassword);
+                started.LoadKeys(names, keyFiles, passwordFile, noPassword);
             started.Remember();
 
             if (signOnly || verifyFiles)
             {
                 exit = signOnly ? started.Sign() : started.VerifyFiles();
+                started.Dispose();
+                return false;
+            }
+
+            // These stages add to the manifest's list instead of listing the folder again, so a folder that does not fit
+            // it could not be signed afterwards: found now, nothing has changed.
+            if (keyFiles.Count > 0 && only?.Split(',').Any(KeepsTheList) == true && Directory.Exists(started._pack) &&
+                (exit = started.CompareBeforeChange()) != 0)
+            {
                 started.Dispose();
                 return false;
             }
@@ -119,19 +132,36 @@ public sealed class PackSigningRun : IDisposable
         {
             started?.Dispose();
             Console.Error.WriteLine(e.Message);
+            exit = 1;
             return false;
         }
     }
 
-    private void LoadKeys(List<string> rest, List<string> keyFiles, string? passwordFile, bool noPassword)
+    private static bool KeepsTheList(string stage) => stage is "render-clips" or "render-poses" or "render-profiles" or "render-placement-patches";
+
+    /// <summary>A command that writes one report or export and ends would drop these without a word.</summary>
+    private static void RefuseIgnored(HashSet<string> names, bool signing)
     {
-        if (rest.FirstOrDefault(NothingToSign.Contains) is { } option)
-            throw new PackKeyException($"--sign-key does not go with {option}, which writes no pack");
+        if (names.Contains("--anims-only") && names.Contains("--only"))
+            throw new PackKeyException("--anims-only and --only exclude each other");
+        var commands = NothingToSign.Where(n => n != "--verify-only" && names.Contains(n)).ToArray();
+        if (commands.Length == 0) return;
+        if (commands.Length > 1)
+            throw new PackKeyException($"{commands[0]} and {commands[1]} are two commands; give one");
+        if (signing || names.Contains("--verify-only") || names.Contains("--only"))
+            throw new PackKeyException($"{commands[0]} writes no pack: it takes no --only, --verify-only, --sign-key or --expect-key");
+    }
+
+    private void LoadKeys(HashSet<string> names, List<string> keyFiles, string? passwordFile, bool noPassword)
+    {
+        if (names.Contains("--verify-only"))
+            throw new PackKeyException("--sign-key does not go with --verify-only, which writes no pack");
         if (_pack.Length == 0)
             throw new PackKeyException("--sign-key needs --out <pack dir>");
         // The conversion lists every file of its output: a secret in there would be published with the pack.
         string pack = PublishedPacks.Canonical(_pack);
-        foreach (string file in passwordFile == null ? keyFiles : [.. keyFiles, passwordFile])
+        string[] secrets = passwordFile == null ? [.. keyFiles] : [.. keyFiles, passwordFile];
+        foreach (string file in secrets)
             if (PublishedPacks.IsSameOrUnder(PublishedPacks.Canonical(file), pack))
                 throw new PackKeyException($"{file} is inside the pack {_pack}; keep keys and passwords outside");
 
@@ -143,6 +173,39 @@ public sealed class PackSigningRun : IDisposable
             if (!seen.Add(PackSignature.Fingerprint(key.ExportSubjectPublicKeyInfo())))
                 throw new PackKeyException("--sign-key names the same key twice");
         }
+
+        // A copy or a hard link of one of these has its bytes, wherever it lies and whatever its name is.
+        foreach (string file in secrets)
+        {
+            using var stream = File.OpenRead(file);
+            _secrets.Add((stream.Length, SHA256.HashData(stream)));
+        }
+    }
+
+    /// <summary>The first of these files that holds the bytes of a key or password file of this command; null when none
+    /// does, and always without a key. Names that are null are skipped.</summary>
+    public string? FindSecret(IEnumerable<string?> files)
+    {
+        if (_secrets.Count == 0) return null;
+        foreach (string? file in files)
+        {
+            if (file == null) continue;
+            using var stream = File.OpenRead(file);
+            long length = stream.Length;
+            if (!_secrets.Any(s => s.Size == length)) continue;
+            byte[] sha256 = SHA256.HashData(stream);
+            if (_secrets.Any(s => s.Size == length && s.Sha256.AsSpan().SequenceEqual(sha256))) return file;
+        }
+        return null;
+    }
+
+    /// <summary>Every file in the folder, those that no manifest lists too: the folder is what gets handed out.</summary>
+    private bool HoldsASecret()
+    {
+        var all = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = 0, IgnoreInaccessible = false, MaxRecursionDepth = 16 };
+        if (FindSecret(Directory.EnumerateFiles(_pack, "*", all)) is not { } found) return false;
+        Console.Error.WriteLine($"not signed: {Path.GetRelativePath(_pack, found)} in {_pack} is a copy of, or a link to, a key or password file of this command; do not publish this folder");
+        return true;
     }
 
     private static bool IsFingerprint(string text) =>
@@ -193,12 +256,58 @@ public sealed class PackSigningRun : IDisposable
     private static string Describe(PackFileReport files) =>
         $"{files.Problems} file(s) differ from the manifest, the first is {files.FirstProblem}";
 
+    // The converter's rule for a manifest. A pack whose files fit a manifest it would not write is no usable pack.
+    private static bool Usable(Manifest manifest, out string problem)
+    {
+        try
+        {
+            RenderMetadataConvert.ValidateManifest(manifest, validateBodies: false);
+            problem = "";
+            return true;
+        }
+        catch (Exception e) when (e is InvalidDataException or ArgumentException)
+        {
+            problem = $"{PackOutputFiles.ManifestFile}: {e.Message}";
+            return false;
+        }
+    }
+
+    /// <summary>0 when the folder could be signed as it is, else the exit code, with the reason printed.</summary>
+    private int CompareBeforeChange()
+    {
+        try
+        {
+            if (HoldsASecret()) return 2;
+            string path = Path.Combine(_pack, PackOutputFiles.ManifestFile);
+            var manifest = File.Exists(path) ? ReadManifest().Manifest : new Manifest();
+            if (!Usable(manifest, out string problem))
+            {
+                Console.Error.WriteLine($"nothing was changed: {problem}");
+                return 2;
+            }
+            var files = CompareFiles(manifest);
+            if (files.State == PackFileState.Match) return 0;
+            Console.Error.WriteLine($"nothing was changed: {Describe(files)}, so the result could not be signed");
+            return 2;
+        }
+        catch (Exception e) when (Unreadable(e))
+        {
+            Console.Error.WriteLine($"nothing was changed: {e.Message}");
+            return 1;
+        }
+    }
+
     /// <summary>--verify-files: the files and the signature, with no install and the code the client uses.</summary>
     private int VerifyFiles()
     {
         try
         {
             var snapshot = ReadManifest();
+            if (!Usable(snapshot.Manifest, out string problem))
+            {
+                Console.Error.WriteLine(problem);
+                return 2;
+            }
             var files = CompareFiles(snapshot.Manifest);
             if (files.State == PackFileState.Match) Console.WriteLine($"files: all {snapshot.Manifest.Files.Count} match the manifest");
             else Console.Error.WriteLine(Describe(files));
@@ -261,7 +370,18 @@ public sealed class PackSigningRun : IDisposable
     {
         try
         {
+            // First: a folder with a secret in it gets no signature and keeps none.
+            if (HoldsASecret())
+            {
+                PackOutputFiles.DeleteSignature(_pack);
+                return 2;
+            }
             var snapshot = ReadManifest();
+            if (!Usable(snapshot.Manifest, out string problem))
+            {
+                Console.Error.WriteLine($"not signed: {problem}");
+                return 2;
+            }
             // Whatever the command verified, a signature goes only on a manifest that fits every file of the folder.
             var files = CompareFiles(snapshot.Manifest);
             if (files.State != PackFileState.Match)

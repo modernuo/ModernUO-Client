@@ -64,16 +64,11 @@ public sealed class PackSignCommandTests : IDisposable
     {
         SignedPack();
         Directory.CreateDirectory(Path.Combine(_t.Pack, LightClassFile.FileName));
-        TextWriter stdout = Console.Out;
-        using var output = new StringWriter();
-        Console.SetOut(output);
-        try
-        {
-            Record.Exception(() => ConverterCommand.Run(_t.Convert("lightclass"))).Should().NotBeNull();
-        }
-        finally { Console.SetOut(stdout); }
 
-        output.ToString().Should().Contain(Unsigned);
+        var run = Run(_t.Convert("lightclass"));
+
+        run.Exit.Should().Be(1, run.Out + run.Error);
+        run.Out.Should().Contain(Unsigned);
         File.Exists(_t.Signature).Should().BeFalse();
     }
 

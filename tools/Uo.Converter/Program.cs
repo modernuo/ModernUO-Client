@@ -8,18 +8,23 @@ using Uo.Pack;
 string uoPath = @"C:\Ultima Online Classic";
 string outDir = ""; // required: published packs (C:\Repositories\uo-packs\*) are immutable, so there is no default under them
 string? debugDir = null;
-// One root configuration for every command: all --packs-root arguments are taken first, wherever they appear.
+// One pass over the arguments, before anything is loaded or changed: every later reader sees options that are whole.
+List<CommandLine.Option> options;
 try
 {
-    args = PublishedPacks.ConfigureFromArgs(args);
+    options = CommandLine.Parse(args);
 }
 catch (ArgumentException e)
 {
     Console.Error.WriteLine(e.Message);
+    Console.WriteLine(CommandLine.Usage);
     return 1;
 }
+// One root configuration for every command: all --packs-root arguments, wherever they appear.
+PublishedPacks.ConfigureFromArgs(args); // the pass above made sure that each has its folder
+options.RemoveAll(o => o.Name == PublishedPacks.RootsOption);
 // Signing is optional and the same for every command that writes a pack: keys load here, the signature is written last.
-if (!PackSigningRun.TryStart(ref args, out var signingRun, out int signingExit)) return signingExit;
+if (!PackSigningRun.TryStart(options, out args, out var signingRun, out int signingExit)) return signingExit;
 using var signing = signingRun;
 if (RenderClipCommands.TryRun(args, out int renderClipExit)) return signing.Complete(renderClipExit);
 if (RenderPoseCommands.TryRun(args, out int renderPoseExit)) return signing.Complete(renderPoseExit);
@@ -136,7 +141,7 @@ for (int i = 0; i < args.Length; i++)
         }
         case "--bench-bc7": Bench.Bc7(args[++i]); return 0;
         default:
-            Console.WriteLine("usage: Uo.Converter [--uo <client dir>] --out <pack dir> [--previous <last published pack>] [--created <UTC time>] [--client-version x.y.z.w | --cuo-settings <settings.json>] [--debug <png dir>] [--packs-root <published packs root>] [--format b5g5r5a1|rgba8|bc7] [--bc7-quality fast|balanced|bestquality] [--bc7-refine-db 28] [--raw-regions] [--raw-pages|--compress-pages] [--zstd-level 19] [--zstd-checksum] [--chunk-bytes n] [--page-size 2048] [--anim-page-size 1024] [--anim-format indexed8|page] [--indexed-mips none|b16] [--threads n] [--pages a-b] [--facets 0,1] [--facet-base 1=0|none] [--regions n] [--no-maps] [--no-map-diffs] [--no-anims] [--no-gumps] [--no-fonts] [--no-cliloc] [--no-speech] [--no-sounds] [--no-music] [--raw-gumps] [--raw-text] [--text-small n] [--cliloc-compress] [--cliloc-skip ext,ext] [--no-cliloc-overrides] [--cliloc-overrides <Clilocs.txt>] [--gump-small n] [--gump-def <file>] [--gump-report] [--audio-report <pack>] [--only art,tex,hues,tiledata,data,gumps,fonts,cliloc,speech,sounds,music,skills,multimap,stringdict,loose,lightclass,maps,anims,render-items,render-statics,render-seasons,render-groups,render-placements,render-placement-patches,render-poses,render-profiles,render-clips] [--render-metadata <directory>] [--export-render-metadata <directory>] [--draft-render-metadata <new-directory> --bodies <ids> --pack <pack>] [--export-render-visual-defaults <directory> --pack <pack> --bodies <ids>] [--anims-only] [--body-choices bodies.json] [--layer-rules rules.json] [--export-layer-rules rules.json] [--light-classes classes.json] [--export-light-classes classes.json] [--bodies 400,0xC8] [--verify-only] [--create-pack-key <key.pem>] [--sign-key <key.pem> (at most twice)] [--sign-key-password-file <file>] [--no-key-password] [--sign-only --out <pack> --sign-key <key.pem>] [--verify-files --out <pack> [--expect-key p256:<hex>]] [--verify-only --expect-key p256:<hex>]");
+            Console.WriteLine(CommandLine.Usage); // CommandLine knows an option that has no case here
             return 1;
     }
 }
@@ -324,6 +329,7 @@ Console.WriteLine($"format {ConvertOptions.Format} (bc7 quality {ConvertOptions.
                   (ConvertOptions.MaxRegions != int.MaxValue ? $", first {ConvertOptions.MaxRegions} regions" : "") +
                   (only != null ? $", only {string.Join(",", only)}" : "") +
                   (AnimConvert.Bodies != null ? $", bodies {string.Join(",", AnimConvert.Bodies)}" : ""));
+static bool Blocked(Exception e) => e is IOException or UnauthorizedAccessException or InvalidOperationException;
 T Stage<T>(string name, Func<T> f)
 {
     var sw = Stopwatch.StartNew();
@@ -375,6 +381,13 @@ fm.Gumps.DefPath = gumpDef;
 if (gumpReport) return GumpExperiments.Report(fm);
 if (audioReport != null) return AudioReport.Run(fm, audioReport);
 
+// Loose files are copied into the pack as they are: a key or password among them would be handed out with it.
+if (convert && Want("loose") && signing.FindSecret(MiscConst.LooseFiles.Select(name => MiscConvert.LooseSource(fm, name))) is { } secretInput)
+{
+    Console.Error.WriteLine($"{secretInput} is one of the keys or password files of this command; a loose file is copied into the pack, so nothing was changed");
+    return 1;
+}
+
 BodyPlan? bodyPlan = null;
 if (convert && Want("anims"))
 {
@@ -414,6 +427,7 @@ if (convert && only == null)
 
 var stats = new Dictionary<string, object>();
 if (convert)
+try
 {
     PackOutputFiles.DeleteSignature(outDir); // before the first file changes
     var oldManifest = Path.Combine(outDir, "manifest.json");
@@ -542,6 +556,12 @@ if (convert)
         ManifestFileIo.Write(Path.Combine(outDir, "manifest.json"), m);
         return $"{entries.Length} files, {entries.Sum(e => e.Size) / 1048576.0:F1} MiB";
     });
+}
+// An output that cannot be written is something for the person who runs the command, not a crash.
+catch (Exception e) when (e is AggregateException many ? many.Flatten().InnerExceptions.All(Blocked) : Blocked(e))
+{
+    Console.Error.WriteLine($"conversion stopped: {(e as AggregateException)?.Flatten().InnerExceptions[0].Message ?? e.Message}");
+    return 1;
 }
 
 Verify.Only = only;
