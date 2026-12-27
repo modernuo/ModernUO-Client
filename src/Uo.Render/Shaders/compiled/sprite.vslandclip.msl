@@ -1,0 +1,1268 @@
+#pragma clang diagnostic ignored "-Wmissing-prototypes"
+#pragma clang diagnostic ignored "-Wmissing-braces"
+
+#include <metal_stdlib>
+#include <simd/simd.h>
+
+using namespace metal;
+
+template<typename T, uint Num>
+struct spvUnsafeArray
+{
+    T elements[Num ? Num : 1];
+    
+    thread T& operator [] (size_t pos) thread
+    {
+        return elements[pos];
+    }
+    constexpr const thread T& operator [] (size_t pos) const thread
+    {
+        return elements[pos];
+    }
+    
+    device T& operator [] (size_t pos) device
+    {
+        return elements[pos];
+    }
+    constexpr const device T& operator [] (size_t pos) const device
+    {
+        return elements[pos];
+    }
+    
+    constexpr const constant T& operator [] (size_t pos) const constant
+    {
+        return elements[pos];
+    }
+    
+    threadgroup T& operator [] (size_t pos) threadgroup
+    {
+        return elements[pos];
+    }
+    constexpr const threadgroup T& operator [] (size_t pos) const threadgroup
+    {
+        return elements[pos];
+    }
+};
+
+template<typename T>
+static inline __attribute__((always_inline)) T spvFMul(T l, T r)
+{
+    #pragma clang fp contract(off)
+    return fma(l, r, T(-0.0));
+}
+
+template<typename T, int Cols, int Rows>
+static inline __attribute__((always_inline)) vec<T, Cols> spvFMulVectorMatrix(vec<T, Rows> v, matrix<T, Cols, Rows> m)
+{
+    #pragma clang fp contract(off)
+    vec<T, Cols> res = vec<T, Cols>(T(-0.0));
+    for (uint i = Rows; i > 0; --i)
+    {
+        vec<T, Cols> tmp(0);
+        for (uint j = 0; j < Cols; ++j)
+        {
+            tmp[j] = m[j][i - 1];
+        }
+        res = fma(tmp, vec<T, Cols>(v[i - 1]), res);
+    }
+    return res;
+}
+
+template<typename T, int Cols, int Rows>
+static inline __attribute__((always_inline)) vec<T, Rows> spvFMulMatrixVector(matrix<T, Cols, Rows> m, vec<T, Cols> v)
+{
+    #pragma clang fp contract(off)
+    vec<T, Rows> res = vec<T, Rows>(T(-0.0));
+    for (uint i = Cols; i > 0; --i)
+    {
+        res = fma(m[i - 1], vec<T, Rows>(v[i - 1]), res);
+    }
+    return res;
+}
+
+template<typename T, int LCols, int LRows, int RCols, int RRows>
+static inline __attribute__((always_inline)) matrix<T, RCols, LRows> spvFMulMatrixMatrix(matrix<T, LCols, LRows> l, matrix<T, RCols, RRows> r)
+{
+    #pragma clang fp contract(off)
+    static_assert(LCols == RRows, "column-row configuration mismatch");
+    matrix<T, RCols, LRows> res;
+    for (uint i = 0; i < RCols; i++)
+    {
+        vec<T, LRows> tmp(T(-0.0));
+        for (uint j = 0; j < LCols; j++)
+        {
+            tmp = fma(vec<T, LRows>(r[i][j]), l[j], tmp);
+        }
+        res[i] = tmp;
+    }
+    return res;
+}
+
+template<typename T>
+static inline __attribute__((always_inline)) T spvFAdd(T l, T r)
+{
+    #pragma clang fp contract(off)
+    return fma(T(1), l, r);
+}
+
+template<typename T>
+static inline __attribute__((always_inline)) T spvFSub(T l, T r)
+{
+    #pragma clang fp contract(off)
+    return fma(T(-1), r, l);
+}
+
+struct Instance
+{
+    int x;
+    int y;
+    uint whf;
+    uint uv;
+    uint pageHue;
+    uint depth;
+    uint light;
+    uint corners;
+};
+
+struct type_StructuredBuffer_Instance
+{
+    Instance _m0[1];
+};
+
+struct type_StructuredBuffer_v2uint
+{
+    uint2 _m0[1];
+};
+
+struct type_StructuredBuffer_uint
+{
+    uint _m0[1];
+};
+
+struct type_StructuredBuffer_float
+{
+    float _m0[1];
+};
+
+struct type_LandFrame
+{
+    uint LandDynamicFirst;
+    uint LandPass;
+    float LandCameraQ;
+    uint LandDynamicCount;
+};
+
+struct type_Frame
+{
+    int2 CamPx;
+    float2 CamFrac;
+    float2 Scale;
+    float2 InvViewport;
+    uint CamDepth;
+    uint ChunkCount;
+    float InvAtlas;
+    float DepthScale;
+    uint Sharp;
+    float AtlasSize;
+    uint FormatFlags;
+    float GrayTolerance;
+    float AnimAtlasSize;
+    float InvAnimAtlas;
+    uint OverrideMask;
+    uint OverrideBase;
+    uint TransBase;
+    uint Pass;
+    int MaxZ;
+    int MaxGroundZ;
+    uint ZFlags;
+    int CotZ;
+    float CotCenterX;
+    float CotCenterY;
+    float CotRadius;
+    uint TintRow;
+    float WaterScaleX;
+    float WaterScaleY;
+    uint RangeTintRow;
+    int RangeX;
+    int RangeY;
+    int RangeDist;
+    uint DepthModel;
+    float GeoOff;
+    float GeoScale;
+    uint WorldModes;
+};
+
+constant spvUnsafeArray<uint, 6> _199 = spvUnsafeArray<uint, 6>({ 0u, 1u, 2u, 2u, 1u, 3u });
+constant spvUnsafeArray<float2, 4> _200 = spvUnsafeArray<float2, 4>({ float2(22.0, 0.0), float2(44.0, 22.0), float2(0.0, 22.0), float2(22.0, 44.0) });
+constant spvUnsafeArray<float, 4> _203 = spvUnsafeArray<float, 4>({ 0.0, 1.0, 1.0, 2.0 });
+
+struct VSMain_out
+{
+    float3 out_var_TEXCOORD0 [[user(locn0)]];
+    uint2 out_var_TEXCOORD1 [[user(locn1)]];
+    float out_var_TEXCOORD2 [[user(locn2)]];
+    float out_var_TEXCOORD3 [[user(locn3)]];
+    float out_var_TEXCOORD4 [[user(locn4)]];
+    float4 out_var_TEXCOORD5 [[user(locn5)]];
+    float4 out_var_TEXCOORD6 [[user(locn6)]];
+    float out_var_TEXCOORD11 [[user(locn7)]];
+    float4 gl_Position [[position, invariant]];
+};
+
+vertex VSMain_out VSMain(constant type_Frame& Frame [[buffer(0)]], constant type_LandFrame& LandFrame [[buffer(1)]], const device type_StructuredBuffer_Instance& Instances [[buffer(2)]], const device type_StructuredBuffer_v2uint& FrameTable [[buffer(3)]], const device type_StructuredBuffer_uint& PageTable [[buffer(4)]], const device type_StructuredBuffer_float& LandAnchors [[buffer(5)]], uint gl_VertexIndex [[vertex_id]], uint gl_InstanceIndex [[instance_id]])
+{
+    VSMain_out out = {};
+    float4 _1130;
+    float3 _1131;
+    uint2 _1132;
+    float _1133;
+    float _1134;
+    float _1135;
+    float4 _1136;
+    float4 _1137;
+    float _1138;
+    do
+    {
+        bool _217 = Frame.Pass != 0u;
+        uint _248;
+        if (_217)
+        {
+            _248 = ((device uint*)&FrameTable._m0[Frame.TransBase + gl_InstanceIndex])[0];
+        }
+        else
+        {
+            uint _224;
+            _224 = 0u;
+            for (uint _227 = Frame.ChunkCount; (_227 - _224) > 1u; )
+            {
+                uint _232 = _224 + _227;
+                uint _233 = _232 >> 1u;
+                bool _236 = ((device uint*)&FrameTable._m0[_233])[1] <= gl_InstanceIndex;
+                _224 = _236 ? _233 : _224;
+                _227 = _236 ? _227 : _233;
+                continue;
+            }
+            _248 = FrameTable._m0[_224].x + (gl_InstanceIndex - FrameTable._m0[_224].y);
+        }
+        uint _265 = Instances._m0[_248].whf >> 24u;
+        uint _266 = Instances._m0[_248].pageHue >> 16u;
+        uint _267 = _265 & 8u;
+        bool _268 = _267 != 0u;
+        uint _274;
+        if (_268)
+        {
+            _274 = 255u;
+        }
+        else
+        {
+            _274 = 255u - (Instances._m0[_248].light & 255u);
+        }
+        uint _280;
+        if (_268)
+        {
+            _280 = 0u;
+        }
+        else
+        {
+            _280 = (Instances._m0[_248].light >> 8u) & 3u;
+        }
+        uint _286;
+        if (_268)
+        {
+            _286 = 0u;
+        }
+        else
+        {
+            _286 = (Instances._m0[_248].light >> 10u) & 3u;
+        }
+        uint _291;
+        if (_268)
+        {
+            _291 = 0u;
+        }
+        else
+        {
+            _291 = Instances._m0[_248].light & 61440u;
+        }
+        uint _355;
+        uint _356;
+        bool _357;
+        bool _358;
+        uint _359;
+        if (Frame.OverrideMask != 0u)
+        {
+            uint _299 = (_248 ^ (_248 >> 16u)) * 2146121005u;
+            uint _301 = _299 ^ (_299 >> 15u);
+            uint _350;
+            uint _351;
+            bool _352;
+            bool _353;
+            uint _354;
+            uint _303 = 0u;
+            for (;;)
+            {
+                if (_303 < 8u)
+                {
+                    uint _313 = Frame.OverrideBase + ((_301 + _303) & Frame.OverrideMask);
+                    if (FrameTable._m0[_313].x == 0u)
+                    {
+                        _350 = _266;
+                        _351 = _274;
+                        _352 = false;
+                        _353 = false;
+                        _354 = _265;
+                        break;
+                    }
+                    if (FrameTable._m0[_313].x == (_248 + 1u))
+                    {
+                        uint _325 = FrameTable._m0[_313].y >> 8u;
+                        uint _338;
+                        if ((_325 & 1u) != 0u)
+                        {
+                            _338 = 0u;
+                        }
+                        else
+                        {
+                            uint _337;
+                            if ((_325 & 8u) != 0u)
+                            {
+                                _337 = _274;
+                            }
+                            else
+                            {
+                                _337 = FrameTable._m0[_313].y & 255u;
+                            }
+                            _338 = _337;
+                        }
+                        bool _342 = (_325 & 2u) != 0u;
+                        uint _348;
+                        uint _349;
+                        if (_342)
+                        {
+                            _348 = FrameTable._m0[_313].y >> 16u;
+                            _349 = (_265 | 1u) & 4294967293u;
+                        }
+                        else
+                        {
+                            _348 = _266;
+                            _349 = _265;
+                        }
+                        _350 = _348;
+                        _351 = _338;
+                        _352 = (_325 & 4u) != 0u;
+                        _353 = _342;
+                        _354 = _349;
+                        break;
+                    }
+                    _303++;
+                    continue;
+                }
+                else
+                {
+                    _350 = _266;
+                    _351 = _274;
+                    _352 = false;
+                    _353 = false;
+                    _354 = _265;
+                    break;
+                }
+            }
+            _355 = _350;
+            _356 = _351;
+            _357 = _352;
+            _358 = _353;
+            _359 = _354;
+        }
+        else
+        {
+            _355 = _266;
+            _356 = _274;
+            _357 = false;
+            _358 = false;
+            _359 = _265;
+        }
+        bool _361 = (_359 & 64u) != 0u;
+        uint _362 = _359 & 4u;
+        bool _369;
+        if (_362 == 0u)
+        {
+            _369 = ((Instances._m0[_248].corners >> 16u) & 1u) != 0u;
+        }
+        else
+        {
+            _369 = true;
+        }
+        int _372 = int(Instances._m0[_248].corners << 24u) >> 24;
+        bool _373 = _361 ? _369 : false;
+        if ((LandFrame.LandPass != 0u) != _373)
+        {
+            _1130 = float4(-2.0, -2.0, 0.0, 1.0);
+            _1131 = float3(0.0);
+            _1132 = uint2(0u);
+            _1133 = 0.0;
+            _1134 = 1.0;
+            _1135 = 0.0;
+            _1136 = float4(0.0);
+            _1137 = float4(0.0);
+            _1138 = -32768.0;
+            break;
+        }
+        bool _387;
+        if (_361)
+        {
+            _387 = Frame.RangeTintRow != 0u;
+        }
+        else
+        {
+            _387 = false;
+        }
+        bool _391;
+        if (_387)
+        {
+            _391 = !_358;
+        }
+        else
+        {
+            _391 = false;
+        }
+        uint _473;
+        if (_391)
+        {
+            int _415;
+            int _416;
+            if (_369)
+            {
+                _415 = (Instances._m0[_248].y + 33) + (((_362 != 0u) ? 0 : _372) * 4);
+                _416 = Instances._m0[_248].x + 33;
+            }
+            else
+            {
+                _415 = ((Instances._m0[_248].y + int((Instances._m0[_248].whf >> 12u) & 4095u)) + (_372 * 4)) - 11;
+                _416 = (Instances._m0[_248].x + int((Instances._m0[_248].whf & 4095u) >> 1u)) + 11;
+            }
+            int _422;
+            if (_416 >= 0)
+            {
+                _422 = _416;
+            }
+            else
+            {
+                _422 = _416 - 21;
+            }
+            int _423 = _422 / 22;
+            int _429;
+            if (_415 >= 0)
+            {
+                _429 = _415;
+            }
+            else
+            {
+                _429 = _415 - 21;
+            }
+            int _430 = _429 / 22;
+            int _432 = (_430 + _423) >> 1;
+            int _434 = (_430 - _423) >> 1;
+            int _454;
+            int _455;
+            if (!_369)
+            {
+                _454 = _434 + (int((((Instances._m0[_248].light >> 24u) - uint(_434)) + 128u) & 255u) - 128);
+                _455 = _432 + (int((((Instances._m0[_248].light >> 16u) - uint(_432)) + 128u) & 255u) - 128);
+            }
+            else
+            {
+                _454 = _434;
+                _455 = _432;
+            }
+            uint _472;
+            if (max(abs(_455 - Frame.RangeX), abs(_454 - Frame.RangeY)) > Frame.RangeDist)
+            {
+                _472 = Frame.RangeTintRow;
+            }
+            else
+            {
+                _472 = Frame.TintRow;
+            }
+            _473 = _472;
+        }
+        else
+        {
+            _473 = Frame.TintRow;
+        }
+        bool _477;
+        if (_361)
+        {
+            _477 = _473 != 0u;
+        }
+        else
+        {
+            _477 = false;
+        }
+        bool _481;
+        if (_477)
+        {
+            _481 = !_358;
+        }
+        else
+        {
+            _481 = false;
+        }
+        uint _487;
+        uint _488;
+        if (_481)
+        {
+            _487 = _473 - 1u;
+            _488 = (_359 | 1u) & 4294967293u;
+        }
+        else
+        {
+            _487 = _355;
+            _488 = _359;
+        }
+        bool _495;
+        if (_361)
+        {
+            _495 = (Frame.ZFlags & 1u) != 0u;
+        }
+        else
+        {
+            _495 = false;
+        }
+        bool _499;
+        if (_495)
+        {
+            _499 = !_357;
+        }
+        else
+        {
+            _499 = false;
+        }
+        uint _526;
+        if (_499)
+        {
+            bool _524;
+            if (_369)
+            {
+                _524 = _372 > Frame.MaxGroundZ;
+            }
+            else
+            {
+                bool _520;
+                if (_372 < Frame.MaxZ)
+                {
+                    bool _519;
+                    if ((Frame.ZFlags & 2u) != 0u)
+                    {
+                        _519 = ((Instances._m0[_248].corners >> 16u) & 2u) != 0u;
+                    }
+                    else
+                    {
+                        _519 = false;
+                    }
+                    _520 = _519;
+                }
+                else
+                {
+                    _520 = true;
+                }
+                _524 = _520;
+            }
+            _526 = _524 ? 0u : _356;
+        }
+        else
+        {
+            _526 = _356;
+        }
+        float _534;
+        uint _604;
+        uint _648;
+        bool _675;
+        uint _694;
+        do
+        {
+            uint _529 = _265 & 64u;
+            bool _530 = _529 != 0u;
+            bool _602;
+            do
+            {
+                _534 = Frame.CotRadius;
+                if ((_534 > 0.0) ? _268 : true)
+                {
+                    _602 = false;
+                    break;
+                }
+                if (_529 == 0u)
+                {
+                    _602 = (Instances._m0[_248].light & 4096u) != 0u;
+                    break;
+                }
+                uint _544 = Instances._m0[_248].corners >> 16u;
+                bool _551;
+                if ((_265 & 4u) == 0u)
+                {
+                    _551 = (_544 & 1u) != 0u;
+                }
+                else
+                {
+                    _551 = true;
+                }
+                if (_551)
+                {
+                    _602 = false;
+                    break;
+                }
+                bool _583;
+                if (((Frame.WorldModes >> 1u) & 1u) != 0u)
+                {
+                    bool _582;
+                    if (_372 < Frame.MaxZ)
+                    {
+                        bool _580;
+                        if ((Frame.ZFlags & 2u) != 0u)
+                        {
+                            _580 = (_544 & 2u) != 0u;
+                        }
+                        else
+                        {
+                            _580 = false;
+                        }
+                        _582 = !_580;
+                    }
+                    else
+                    {
+                        _582 = false;
+                    }
+                    _583 = _582;
+                }
+                else
+                {
+                    _583 = (_544 & 8u) == 0u;
+                }
+                bool _590;
+                if (_583)
+                {
+                    _590 = _372 > (Frame.CotZ - int((Instances._m0[_248].corners >> 8u) & 255u));
+                }
+                else
+                {
+                    _590 = false;
+                }
+                bool _601;
+                if (_590)
+                {
+                    bool _600;
+                    if (_372 > Frame.CotZ)
+                    {
+                        _600 = (_544 & 4u) != 0u;
+                    }
+                    else
+                    {
+                        _600 = true;
+                    }
+                    _601 = _600;
+                }
+                else
+                {
+                    _601 = false;
+                }
+                _602 = _601;
+                break;
+            } while(false);
+            _604 = Frame.WorldModes;
+            bool _607 = ((_604 >> 1u) & 1u) != 0u;
+            bool _608 = _607 ? _602 : false;
+            bool _612;
+            if (_608)
+            {
+                _612 = !_530;
+            }
+            else
+            {
+                _612 = false;
+            }
+            bool _617;
+            if (_612)
+            {
+                _617 = (Instances._m0[_248].light & 1073741824u) != 0u;
+            }
+            else
+            {
+                _617 = false;
+            }
+            bool _622;
+            if (_280 != 1u)
+            {
+                _622 = _280 == 2u;
+            }
+            else
+            {
+                _622 = true;
+            }
+            bool _632;
+            if (!_622)
+            {
+                bool _631;
+                if (!_530)
+                {
+                    _631 = (Instances._m0[_248].light & 2147483648u) != 0u;
+                }
+                else
+                {
+                    _631 = false;
+                }
+                _632 = _631;
+            }
+            else
+            {
+                _632 = true;
+            }
+            bool _636;
+            if (_608)
+            {
+                _636 = _526 != 0u;
+            }
+            else
+            {
+                _636 = false;
+            }
+            bool _647;
+            if (_636)
+            {
+                bool _646;
+                if (!_530)
+                {
+                    bool _645;
+                    if (_617)
+                    {
+                        _645 = !_632;
+                    }
+                    else
+                    {
+                        _645 = false;
+                    }
+                    _646 = _645;
+                }
+                else
+                {
+                    _646 = true;
+                }
+                _647 = _646;
+            }
+            else
+            {
+                _647 = false;
+            }
+            _648 = _647 ? 255u : _526;
+            bool _653;
+            if (_648 >= 255u)
+            {
+                _653 = _280 == 1u;
+            }
+            else
+            {
+                _653 = true;
+            }
+            bool _658;
+            if (!_653)
+            {
+                _658 = _280 == 2u;
+            }
+            else
+            {
+                _658 = true;
+            }
+            bool _668;
+            if (!_658)
+            {
+                bool _667;
+                if (_267 == 0u)
+                {
+                    _667 = (Instances._m0[_248].light & 16384u) != 0u;
+                }
+                else
+                {
+                    _667 = false;
+                }
+                _668 = _667;
+            }
+            else
+            {
+                _668 = true;
+            }
+            bool _673;
+            if (!_668)
+            {
+                _673 = _286 != 0u;
+            }
+            else
+            {
+                _673 = true;
+            }
+            _675 = (!_673) ? _617 : true;
+            if (!_602)
+            {
+                _694 = 0u;
+                break;
+            }
+            uint _683;
+            if (_675)
+            {
+                _683 = 3u;
+            }
+            else
+            {
+                _683 = _217 ? 2u : 1u;
+            }
+            uint _693;
+            if (_607)
+            {
+                uint _687 = 12u;
+                uint _688 = 4u;
+                _693 = _683 | ((_632 ? 12u : 4u) | (_617 ? 16u : 0u));
+            }
+            else
+            {
+                _693 = _683;
+            }
+            _694 = _693;
+            break;
+        } while(false);
+        uint _695 = Instances._m0[_248].pageHue & 65535u;
+        bool _702;
+        if (PageTable._m0[_695] != 4294967295u)
+        {
+            _702 = _648 == 0u;
+        }
+        else
+        {
+            _702 = true;
+        }
+        bool _713;
+        if (!_702)
+        {
+            bool _711;
+            if (_675 != _217)
+            {
+                _711 = (_694 & 3u) == 2u;
+            }
+            else
+            {
+                _711 = true;
+            }
+            _713 = !_711;
+        }
+        else
+        {
+            _713 = true;
+        }
+        if (_713)
+        {
+            _1130 = float4(-2.0, -2.0, 0.0, 1.0);
+            _1131 = float3(0.0);
+            _1132 = uint2(0u);
+            _1133 = 0.0;
+            _1134 = 1.0;
+            _1135 = 0.0;
+            _1136 = float4(0.0);
+            _1137 = float4(0.0);
+            _1138 = -32768.0;
+            break;
+        }
+        float _719 = float(_199[gl_VertexIndex] & 1u);
+        float _721 = float(_199[gl_VertexIndex] >> 1u);
+        float2 _722 = float2(_719, _721);
+        uint _723 = Instances._m0[_248].whf & 4095u;
+        float _724 = float(_723);
+        uint _726 = (Instances._m0[_248].whf >> 12u) & 4095u;
+        float _727 = float(_726);
+        uint _728 = _488 & 4u;
+        bool _729 = _728 != 0u;
+        float2 _748;
+        if (_729)
+        {
+            _748 = spvFSub(_200[_199[gl_VertexIndex]], float2(0.0, float((int(Instances._m0[_248].corners << ((24u - (8u * _199[gl_VertexIndex])) & 31u)) >> 24) * 4)));
+        }
+        else
+        {
+            float2 _739;
+            if (_280 == 2u)
+            {
+                float _38 = spvFMul(_727, 0.5);
+                _739 = float2(spvFAdd(spvFMul(_719, _724), spvFMul(spvFSub(1.0, _721), _38)), spvFAdd(spvFSub(_38, 10.0), spvFMul(_721, _38)));
+            }
+            else
+            {
+                _739 = spvFMul(_722, float2(_724, _727));
+            }
+            _748 = _739;
+        }
+        float2 _766;
+        float _767;
+        if ((_488 & 128u) != 0u)
+        {
+            float2 _758 = _748;
+            _758.x = spvFAdd(_748.x, spvFMul(float(int(Instances._m0[_248].corners << 8u) >> 24), spvFSub(1.0, _721)));
+            uint _759 = Instances._m0[_248].corners >> 24u;
+            float _765;
+            if (_759 != 0u)
+            {
+                _765 = float(_759);
+            }
+            else
+            {
+                _765 = _727;
+            }
+            _766 = _758;
+            _767 = _765;
+        }
+        else
+        {
+            _766 = _748;
+            _767 = _727;
+        }
+        float2 _783;
+        if ((_291 & 32768u) != 0u)
+        {
+            float2 _782 = float2(Frame.WaterScaleX, Frame.WaterScaleY);
+            _783 = spvFAdd(spvFMul(float2(float((Instances._m0[_248].light >> 16u) & 255u), float(Instances._m0[_248].light >> 24u)), spvFSub(_782, float2(1.0))), spvFMul(_766, _782));
+        }
+        else
+        {
+            _783 = _766;
+        }
+        float2 _795;
+        if ((_291 & 8192u) != 0u)
+        {
+            float _54 = spvFMul(float(Instances._m0[_248].light >> 16u), 9.5873801910784095525741577148438e-05);
+            float _790 = sin(_54);
+            float _791 = cos(_54);
+            _795 = float2(spvFSub(spvFMul(_791, _783.x), spvFMul(_790, _783.y)), spvFAdd(spvFMul(_790, _783.x), spvFMul(_791, _783.y)));
+        }
+        else
+        {
+            _795 = _783;
+        }
+        float _804;
+        if (_268)
+        {
+            _804 = float((Instances._m0[_248].light >> ((8u * _199[gl_VertexIndex]) & 31u)) & 255u) * 0.0058823530562222003936767578125;
+        }
+        else
+        {
+            _804 = 1.0;
+        }
+        bool _806 = (_488 & 32u) != 0u;
+        float2 _66 = spvFMul(spvFMul(spvFAdd(spvFSub(float2(int2(Instances._m0[_248].x, Instances._m0[_248].y) - Frame.CamPx), Frame.CamFrac), _795), Frame.Scale) * 2.0, Frame.InvViewport);
+        bool _821;
+        if (!_361)
+        {
+            _821 = !_268;
+        }
+        else
+        {
+            _821 = false;
+        }
+        bool _825;
+        if (_821)
+        {
+            _825 = !_806;
+        }
+        else
+        {
+            _825 = false;
+        }
+        bool _830;
+        if (_825)
+        {
+            _830 = (Instances._m0[_248].light & 40960u) != 40960u;
+        }
+        else
+        {
+            _830 = false;
+        }
+        bool _835;
+        if (_830)
+        {
+            _835 = (_488 & 132u) == 0u;
+        }
+        else
+        {
+            _835 = false;
+        }
+        bool _839;
+        if (_835)
+        {
+            _839 = Instances._m0[_248].corners == 2147483648u;
+        }
+        else
+        {
+            _839 = false;
+        }
+        bool _843;
+        if (_217)
+        {
+            _843 = !_839;
+        }
+        else
+        {
+            _843 = false;
+        }
+        bool _847;
+        if (_843)
+        {
+            _847 = _280 != 2u;
+        }
+        else
+        {
+            _847 = false;
+        }
+        bool _867;
+        if (_847)
+        {
+            bool _855;
+            if (_286 == 0u)
+            {
+                _855 = (_291 & 16384u) != 0u;
+            }
+            else
+            {
+                _855 = true;
+            }
+            bool _866;
+            if (!_855)
+            {
+                bool _865;
+                if ((_604 & 1u) != 0u)
+                {
+                    _865 = (_488 & 64u) == 0u;
+                }
+                else
+                {
+                    _865 = false;
+                }
+                _866 = _865;
+            }
+            else
+            {
+                _866 = true;
+            }
+            _867 = _866;
+        }
+        else
+        {
+            _867 = false;
+        }
+        uint _871;
+        if (_867)
+        {
+            _871 = Instances._m0[_248].depth | 127u;
+        }
+        else
+        {
+            _871 = Instances._m0[_248].depth;
+        }
+        float _972;
+        if (_373)
+        {
+            float _971;
+            if (_729)
+            {
+                _971 = (float((Instances._m0[_248].y - Frame.CamPx.y) + 22) * 0.04545454680919647216796875) + _203[_199[gl_VertexIndex]];
+            }
+            else
+            {
+                _971 = (((float(Instances._m0[_248].y - Frame.CamPx.y) + _795.y) + 22.0) + (4.0 * float(_372))) * 0.04545454680919647216796875;
+            }
+            _972 = _971;
+        }
+        else
+        {
+            uint _886 = _248 - LandFrame.LandDynamicFirst;
+            float _947;
+            if (_886 < LandFrame.LandDynamicCount)
+            {
+                _947 = LandAnchors._m0[_886] - LandFrame.LandCameraQ;
+            }
+            else
+            {
+                int _895 = Instances._m0[_248].x + int(_723 >> 1u);
+                int _896 = _895 + 11;
+                int _900 = (Instances._m0[_248].y + int(_726)) + (_372 * 4);
+                int _901 = _900 - 11;
+                int _907;
+                if (_896 >= 0)
+                {
+                    _907 = _896;
+                }
+                else
+                {
+                    _907 = _895 + (-10);
+                }
+                int _908 = _907 / 22;
+                int _914;
+                if (_901 >= 0)
+                {
+                    _914 = _901;
+                }
+                else
+                {
+                    _914 = _900 - 32;
+                }
+                int _915 = _914 / 22;
+                int _917 = (_915 + _908) >> 1;
+                int _919 = (_915 - _908) >> 1;
+                _947 = float(((_917 + (int((((Instances._m0[_248].light >> 16u) - uint(_917)) + 128u) & 255u) - 128)) + (_919 + (int((((Instances._m0[_248].light >> 24u) - uint(_919)) + 128u) & 255u) - 128))) + 1) - LandFrame.LandCameraQ;
+            }
+            _972 = _947;
+        }
+        float2 _984;
+        if ((_488 & 16u) != 0u)
+        {
+            float2 _983 = _722;
+            _983.x = 1.0 - _719;
+            _984 = _983;
+        }
+        else
+        {
+            _984 = _722;
+        }
+        float _986 = float(Instances._m0[_248].uv & 65535u);
+        float _988 = float(Instances._m0[_248].uv >> 16u);
+        float2 _989 = float2(_986, _988);
+        float _1000;
+        if (_806)
+        {
+            _1000 = Frame.InvAnimAtlas;
+        }
+        else
+        {
+            _1000 = Frame.InvAtlas;
+        }
+        float _1002 = float(PageTable._m0[_695]);
+        uint _1010;
+        if (_806)
+        {
+            _1010 = Instances._m0[_248].corners & 65535u;
+        }
+        else
+        {
+            _1010 = 0u;
+        }
+        bool _1014;
+        if (_361)
+        {
+            _1014 = !_806;
+        }
+        else
+        {
+            _1014 = false;
+        }
+        bool _1026;
+        if (_1014)
+        {
+            bool _1025;
+            if (_728 == 0u)
+            {
+                bool _1024;
+                if (_724 == 44.0)
+                {
+                    _1024 = _727 == 44.0;
+                }
+                else
+                {
+                    _1024 = false;
+                }
+                _1025 = _1024;
+            }
+            else
+            {
+                _1025 = true;
+            }
+            _1026 = _1025;
+        }
+        else
+        {
+            _1026 = false;
+        }
+        float4 _1035;
+        if (_1026)
+        {
+            _1035 = float4(_986, _988, _989 + float2(_724, _727));
+        }
+        else
+        {
+            _1035 = float4(0.0);
+        }
+        bool _1040;
+        if (_280 == 2u)
+        {
+            _1040 = _266 != 0u;
+        }
+        else
+        {
+            _1040 = false;
+        }
+        float3 _1084;
+        float4 _1085;
+        uint _1086;
+        if (_1040)
+        {
+            float _1071;
+            if (_806)
+            {
+                _1071 = Frame.InvAnimAtlas;
+            }
+            else
+            {
+                _1071 = Frame.InvAtlas;
+            }
+            _1084 = float3((((_989 + float2(0.5)) + (_984 * (float2(_724, _727) - float2(1.0)))) - float2(float((Instances._m0[_248].corners >> 24u) | (((Instances._m0[_248].light >> 16u) & 15u) << 8u)), float(Instances._m0[_248].light >> 20u))) * _1071, _1002);
+            _1085 = float4(_986, _988, _989 + float2(float(_266 & 4095u), float((Instances._m0[_248].pageHue >> 28u) | (((Instances._m0[_248].corners >> 16u) & 255u) << 4u))));
+            _1086 = _488 | 67108864u;
+        }
+        else
+        {
+            _1084 = float3((_989 + (_984 * float2(_724, _767))) * _1000, _1002);
+            _1085 = _1035;
+            _1086 = _488;
+        }
+        bool _1110;
+        if ((_291 & 16384u) != 0u)
+        {
+            _1110 = _286 == 0u;
+        }
+        else
+        {
+            _1110 = false;
+        }
+        float _1121;
+        if (_806)
+        {
+            _1121 = Frame.AnimAtlasSize;
+        }
+        else
+        {
+            _1121 = Frame.AtlasSize;
+        }
+        _1130 = float4(_66.x, -_66.y, fast::clamp(0.5 - (float(int(_871 - Frame.CamDepth)) * Frame.DepthScale), 0.0, 1.0), 1.0);
+        _1131 = _1084;
+        _1132 = uint2(_487 | (_1010 << 16u), (((((_1086 | (_1026 ? 2048u : 0u)) | ((Frame.Sharp != 0u) ? 256u : 0u)) | ((Frame.FormatFlags & 3u) << 9u)) | (_280 << 12u)) | (_648 << 16u)) | (_1110 ? 16777216u : 0u));
+        _1133 = _804;
+        _1134 = _1121;
+        _1135 = Frame.GrayTolerance;
+        _1136 = float4(Frame.CotCenterX, Frame.CotCenterY, _534, float(_694));
+        _1137 = _1085;
+        _1138 = _972;
+        break;
+    } while(false);
+    out.gl_Position = _1130;
+    out.out_var_TEXCOORD0 = _1131;
+    out.out_var_TEXCOORD1 = _1132;
+    out.out_var_TEXCOORD2 = _1133;
+    out.out_var_TEXCOORD3 = _1134;
+    out.out_var_TEXCOORD4 = _1135;
+    out.out_var_TEXCOORD5 = _1136;
+    out.out_var_TEXCOORD6 = _1137;
+    out.out_var_TEXCOORD11 = _1138;
+    return out;
+}

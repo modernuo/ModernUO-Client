@@ -87,6 +87,7 @@ public sealed unsafe partial class Renderer : IDisposable
         SDL_GPUShaderFormat formats = 0;
         if (typeof(Renderer).Assembly.GetManifestResourceInfo("sprite_vs.dxil") != null) formats |= SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_DXIL;
         if (SpirvShadersEmbedded) formats |= SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_SPIRV;
+        if (typeof(Renderer).Assembly.GetManifestResourceInfo("sprite_vs.msl") != null) formats |= SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_MSL;
         return formats;
     }
 
@@ -100,7 +101,7 @@ public sealed unsafe partial class Renderer : IDisposable
         return d;
     }
 
-    /// <summary>Own device. <paramref name="driver"/>: "direct3d12", "vulkan", or null for SDL's choice among drivers we
+    /// <summary>Own device. <paramref name="driver"/>: "direct3d12", "vulkan", "metal", or null for SDL's choice among drivers we
     /// have shaders for.</summary>
     public Renderer(IntPtr window, bool offscreen, PackSet pack, int instanceCapacity, int maxVisibleChunks, string driver = "direct3d12",
         int maxTranslucent = 0, int overrideSlots = 0)
@@ -127,7 +128,7 @@ public sealed unsafe partial class Renderer : IDisposable
 
     /// <summary>Renders with a device owned by the host (FNA3D's SDL_GPUDevice*). The host keeps the window and
     /// swapchain; each frame passes its colour target in <see cref="FrameInput"/>. Shaders are picked from the formats
-    /// the device accepts (DXIL on D3D12, SPIR-V on Vulkan).</summary>
+    /// the device accepts (DXIL on D3D12, SPIR-V on Vulkan, MSL on Metal).</summary>
     public static Renderer CreateExternal(IntPtr device, SDL_GPUTextureFormat colorFormat, PackSet pack, int instanceCapacity, int maxVisibleChunks,
         int maxTranslucent = 4096, int overrideSlots = 8192)
     {
@@ -164,6 +165,7 @@ public sealed unsafe partial class Renderer : IDisposable
             var have = SDL_GetGPUShaderFormats(Device) & EmbeddedFormats();
             if ((have & SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_DXIL) != 0) ShaderFormat = SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_DXIL;
             else if ((have & SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_SPIRV) != 0) ShaderFormat = SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_SPIRV;
+            else if ((have & SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_MSL) != 0) ShaderFormat = SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_MSL;
             else throw new NotSupportedException($"device {SDL_GetGPUDeviceDriver(Device)} accepts shader formats {SDL_GetGPUShaderFormats(Device)}; embedded: {EmbeddedFormats()}");
 
             _vs = CreateShader("sprite_vs", "VSMain", SDL_GPUShaderStage.SDL_GPU_SHADERSTAGE_VERTEX, 0, 3, 1);
@@ -442,7 +444,12 @@ public sealed unsafe partial class Renderer : IDisposable
 
     IntPtr CreateShader(string name, string entry, SDL_GPUShaderStage stage, uint samplers, uint storageBuffers, uint uniforms)
     {
-        string resource = name + (ShaderFormat == SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_DXIL ? ".dxil" : ".spv");
+        string resource = name + ShaderFormat switch
+        {
+            SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_DXIL => ".dxil",
+            SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_MSL => ".msl",
+            _ => ".spv",
+        };
         var code = LoadResource(resource);
         var ep = System.Text.Encoding.UTF8.GetBytes(entry + "\0");
         fixed (byte* c = code)

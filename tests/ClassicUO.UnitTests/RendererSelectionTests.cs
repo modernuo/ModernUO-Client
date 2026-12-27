@@ -242,7 +242,7 @@ namespace ClassicUO.UnitTests
             RendererSelection.AfterDevice(pre, null, () => null).Outcome.Should().Be(RendererOutcome.Fail);
         }
 
-        // macOS: Uo.Render has no Metal shaders and FNA3D's SDL_GPU driver takes only MSL there, so nothing is probed (the
+        // macOS: the client is not switched to Uo.Render's Metal shaders and FNA3D's SDL_GPU driver takes only MSL there, so nothing is probed (the
         // Vulkan probe could start MoltenVK) and FNA3D keeps its own driver order: SDL_GPU on Metal, then OpenGL
         [Theory]
         [InlineData(null)]

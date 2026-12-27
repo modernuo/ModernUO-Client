@@ -11,6 +11,7 @@ using Mono.Cecil.Cil;
 using Uo.Pack;
 using Uo.Render;
 using Xunit;
+using static SDL3.SDL;
 
 namespace ClassicUO.UnitTests.Renderer;
 
@@ -100,9 +101,29 @@ public class ConstructionRollbackTests
     public void FailedConstructionReleasesEveryNativeResourceAndJoinsWorkers(bool indexedAnimation)
         => Exercise(indexedAnimation, 0, 0, diagnostic: false);
 
-    static void Exercise(bool indexedAnimation, int leakedHandles, int leakedThreads, bool diagnostic)
+    // what a device of each driver says it accepts, and what the renderer hands it; Metal is only ever offered MSL
+    [Theory]
+    [InlineData(SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_SPIRV, SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_SPIRV, ".spv")]
+    [InlineData(SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_DXBC | SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_DXIL, SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_DXIL, ".dxil")]
+    [InlineData(SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_MSL | SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_METALLIB, SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_MSL, ".msl")]
+    public void EveryDevice_GetsItsShaderFormat(SDL_GPUShaderFormat accepted, SDL_GPUShaderFormat expected, string extension)
     {
-        using var ledger = new ConstructionNativeApi.Ledger { LeakedHandles = leakedHandles, LeakedThreads = leakedThreads };
+        var shaders = Exercise(false, 0, 0, diagnostic: true, accepted).Shaders;
+        Assert.NotEmpty(shaders);
+        for (int i = 0; i < shaders.Count; i++)
+        {
+            Assert.Equal((expected, i % 2 == 0 ? "VSMain" : "PSMain"), (shaders[i].Format, shaders[i].EntryPoint));
+            using var embedded = typeof(WorldRenderer).Assembly.GetManifestResourceStream((i % 2 == 0 ? "sprite_vs" : "sprite_ps") + extension);
+            var code = new byte[embedded.Length];
+            embedded.ReadExactly(code);
+            Assert.Equal(code, shaders[i].Code);
+        }
+    }
+
+    static ConstructionNativeApi.Ledger Exercise(bool indexedAnimation, int leakedHandles, int leakedThreads, bool diagnostic,
+        SDL_GPUShaderFormat shaderFormats = SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_SPIRV)
+    {
+        using var ledger = new ConstructionNativeApi.Ledger { LeakedHandles = leakedHandles, LeakedThreads = leakedThreads, ShaderFormats = shaderFormats };
         ConstructionNativeApi.Current = ledger;
         var context = new AssemblyLoadContext("construction-rollback", isCollectible: true);
         // Share dependencies (including the recording API), but isolate renderer statics from the rest of the suite.
@@ -160,7 +181,7 @@ public class ConstructionRollbackTests
                     Assert.Equal(2, ledger.Workers.Count(e => e.Status == "renderer-rollback-complete"));
                     Assert.Equal(684, ledger.Handles);
                 }
-                return;
+                return ledger;
             }
             for (int attempt = 1; attempt <= 2; attempt++)
             {
@@ -188,6 +209,7 @@ public class ConstructionRollbackTests
             Assert.Equal(3, ledger.Workers.Count(e => e == ("workers-dispose-complete", 0)));
             // The palette stream must be closed even when its containing renderer never reaches the caller.
             using var exclusive = new FileStream(palettes, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+            return ledger;
         }
         finally
         {
