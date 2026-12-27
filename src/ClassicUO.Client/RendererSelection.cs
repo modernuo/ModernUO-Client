@@ -15,6 +15,17 @@ namespace ClassicUO
         Legacy
     }
 
+    /// <summary>graphics_backend: the library that draws. Chosen once at the start; a window has one.</summary>
+    internal enum GraphicsBackend
+    {
+        Fna,
+        /// <summary>OpenGL ES 3.0 of our own, for the Compatibility renderer in our own window.</summary>
+        Gles
+    }
+
+    /// <summary>What to start with. <see cref="Refusal"/>: why it is not the one that was asked for, or null.</summary>
+    internal readonly record struct BackendDecision(GraphicsBackend Backend, string Refusal);
+
     internal enum RendererOutcome
     {
         Gpu,
@@ -69,6 +80,48 @@ namespace ClassicUO
 
                     return WorldRendererMode.Auto;
             }
+        }
+
+        /// <summary>graphics_backend, or the developer's override of it. Unknown or empty = fna.</summary>
+        public static GraphicsBackend ParseBackend(string setting, string over, out string warning)
+        {
+            string value = string.IsNullOrWhiteSpace(over) ? setting : over;
+            warning = null;
+
+            switch (value?.Trim().ToLowerInvariant())
+            {
+                case null or "" or "fna": return GraphicsBackend.Fna;
+                case "gles": return GraphicsBackend.Gles;
+                default:
+                    warning = $"unknown graphics_backend \"{value}\"; using fna";
+
+                    return GraphicsBackend.Fna;
+            }
+        }
+
+        /// <summary>As in settings.json. Without a new string for each call: a recording asks in every frame.</summary>
+        public static string BackendName(GraphicsBackend backend) => backend switch
+        {
+            GraphicsBackend.Fna => "fna",
+            GraphicsBackend.Gles => "gles",
+            _ => throw new ArgumentOutOfRangeException(nameof(backend))
+        };
+
+        /// <summary>Whether what was asked for fits the other settings. The driver is asked later (GlesHost.TryProbe).</summary>
+        public static BackendDecision ChooseBackend(GraphicsBackend wanted, WorldRendererMode mode, bool ownWindow, bool macOS)
+        {
+            if (wanted != GraphicsBackend.Gles)
+            {
+                return new BackendDecision(wanted, null);
+            }
+
+            // auto too: it can choose the Gpu renderer, which needs FNA3D's SDL_GPU device
+            string refusal = macOS ? "macOS has no OpenGL ES."
+                : mode != WorldRendererMode.Legacy ? "It works only with the Compatibility renderer: set \"world_renderer\" to \"compatibility\"."
+                : !ownWindow ? "It needs \"own_window\": true."
+                : null;
+
+            return new BackendDecision(refusal == null ? GraphicsBackend.Gles : GraphicsBackend.Fna, refusal);
         }
 
         /// <summary>The settings.json value the Options menu saves for a mode ("compatibility" is the player-facing name of Legacy).</summary>
@@ -150,8 +203,11 @@ namespace ClassicUO
             }
 
             // on Apple systems FNA3D asks SDL_GPU for a device that takes MSL, which only the Metal backend is
-            return macOS && fna3dDriver == "SDLGPU" ? "FNA3D SDLGPU (Metal)" : $"FNA3D {fna3dDriver}";
+            return macOS && fna3dDriver == "SDLGPU" ? "FNA3D SDLGPU (Metal)" : LibraryText(fna3dDriver);
         }
+
+        /// <summary>The driver for the log, with FNA3D's name before it when it is one of FNA3D's.</summary>
+        public static string LibraryText(string driver) => driver?.StartsWith("OpenGL ES ", StringComparison.Ordinal) == true ? driver : $"FNA3D {driver ?? "unknown"}";
 
         /// <param name="sdlGpuDriver">The SDL_GPU backend FNA3D's device runs on ("vulkan"), or null when FNA3D isn't on SDL_GPU.</param>
         /// <param name="worldProbe">Creates the Gpu world pass (or fails): null on success, else the error. Only called when it matters.</param>

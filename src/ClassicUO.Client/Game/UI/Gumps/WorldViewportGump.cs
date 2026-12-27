@@ -228,12 +228,12 @@ namespace ClassicUO.Game.UI.Gumps
         }
 
         /// <summary>Sizes the viewport to a window size in back-buffer pixels (the full-size viewport): the same UI units the
-        /// UI target has (RenderGeometry.UiUnits), at least 640x480.</summary>
+        /// UI target has (RenderGeometry.UiSize), at least 640x480.</summary>
         public Point ResizeGameWindow(Point newSize)
         {
-            float scale = Client.Game.DpiScale;
+            int maxTarget = Client.Game.Gfx?.MaxTextureSize ?? int.MaxValue;
 
-            return ResizeViewport(new Point(RenderGeometry.UiUnits(newSize.X, scale), RenderGeometry.UiUnits(newSize.Y, scale)));
+            return ResizeViewport(RenderGeometry.UiSize(newSize.X, newSize.Y, Client.Game.DpiScale, maxTarget));
         }
 
         /// <summary>Sizes the viewport in UI units within the supported range; returns the size set.</summary>

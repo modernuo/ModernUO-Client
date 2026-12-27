@@ -14,6 +14,7 @@ namespace ClassicUO.UnitTests.Host
         public List<string> Calls = new();
         public float Density = 1, Content = 1;
         public bool HasHighDpi = true, Fails;
+        public int FailuresLeft; // the first windows are refused
         public SDL_WindowFlags Asked, Flags;
         public (int W, int H) Points;
         public (int X, int Y) Place = (100, 50);
@@ -26,7 +27,7 @@ namespace ClassicUO.UnitTests.Host
             Flags = HasHighDpi ? flags : flags & ~SDL_WindowFlags.SDL_WINDOW_HIGH_PIXEL_DENSITY;
             Points = (pointWidth, pointHeight);
 
-            return Fails ? IntPtr.Zero : Handle;
+            return Fails || FailuresLeft-- > 0 ? IntPtr.Zero : Handle;
         }
 
         public void DestroyWindow(IntPtr window) => Calls.Add($"destroy {window}");

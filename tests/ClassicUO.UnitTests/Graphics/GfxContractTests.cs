@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using ClassicUO.Graphics;
 using ClassicUO.Graphics.Fna;
+using ClassicUO.Graphics.Gles;
 using Microsoft.Xna.Framework;
 using Xunit;
 
@@ -10,12 +13,28 @@ namespace ClassicUO.UnitTests.Graphics
 {
     // What every GfxDevice refuses, on each device the tests use: code that passes on the recording device must not throw on
     // the real one.
-    public sealed class GfxContractTests
+    public sealed class GfxContractTests : IDisposable
     {
-        public static readonly TheoryData<string> Devices = new() { "fna", "recording" };
+        public static readonly TheoryData<string> Devices = new() { "fna", "recording", "gles" };
+
+        // OpenGL ES 3.0 always has instances, and this backend has no multisampling
+        public static readonly TheoryData<string> DevicesWithout = new() { "fna", "recording" };
+
+        [ThreadStatic] private static List<FakeGl> _contexts;
+
+        public GfxContractTests() => _contexts = new List<FakeGl>();
+
+        public void Dispose() => Assert.Empty(_contexts.SelectMany(c => c.Errors));
 
         private static GfxDevice Make(string kind, bool instancing = true) =>
-            kind == "fna" ? new FnaGfxDevice(new FakeFnaDevice(), instancing) : new RecordingGfxDevice(instancing);
+            kind == "fna" ? new FnaGfxDevice(new FakeFnaDevice(), instancing) : kind == "gles" ? Gles(new FakeGl()) : new RecordingGfxDevice(instancing);
+
+        private static GfxDevice Gles(FakeGl gl)
+        {
+            _contexts.Add(gl);
+
+            return new GlesGfxDevice(gl.Load(), GlesShaders.Load(), 800, 600);
+        }
 
         private static void Kill(IDisposable resource)
         {
@@ -78,6 +97,14 @@ namespace ClassicUO.UnitTests.Graphics
                 s.Set(missing, GfxProgram.LandClip);
                 Assert.Throws<InvalidOperationException>(() => s.Draw());
             }
+
+            if (missing != "3") // the slot of a program that it does not have
+            {
+                Scene s = new Scene("gles").Set();
+                s.Draw();
+                s.Set(missing);
+                Assert.Throws<InvalidOperationException>(() => s.Draw());
+            }
         }
 
         [Theory, MemberData(nameof(Devices))]
@@ -111,7 +138,7 @@ namespace ClassicUO.UnitTests.Graphics
             Assert.Throws<ArgumentOutOfRangeException>(() => s.DrawInstanced(int.MaxValue, 1));
         }
 
-        [Theory, MemberData(nameof(Devices))]
+        [Theory, MemberData(nameof(DevicesWithout))]
         public void No_Instances_On_A_Device_Without_Instancing(string kind)
         {
             Scene s = new Scene(kind, false).Set(program: GfxProgram.HueInstanced);
@@ -295,10 +322,11 @@ namespace ClassicUO.UnitTests.Graphics
             Assert.Null(device.CreateTarget(8, 8, GfxFormat.Bgr565, GfxDepthBuffer.None, true));
 
             var fna = new FakeFnaDevice();
-            device = kind == "fna" ? new FnaGfxDevice(fna, true) : new RecordingGfxDevice();
+            var gl = new FakeGl();
+            device = kind == "fna" ? new FnaGfxDevice(fna, true) : kind == "gles" ? Gles(gl) : new RecordingGfxDevice();
             GfxTarget current = device.CreateTarget(8, 8, GfxFormat.Rgba8, GfxDepthBuffer.None, true);
             device.BeginPass(current, GfxLoad.Clear, GfxLoad.Clear, default);
-            fna.FailTargets = true;
+            fna.FailTargets = gl.FailTargets = true;
             if (device is RecordingGfxDevice recording) recording.FailTargets = true;
             Assert.Null(device.CreateTarget(9, 9, GfxFormat.BackBuffer, GfxDepthBuffer.DepthStencil, false));
             Assert.Equal(new Rectangle(0, 0, 8, 8), device.TargetBounds);
@@ -356,7 +384,7 @@ namespace ClassicUO.UnitTests.Graphics
             s.Draw(); // the refused calls changed nothing
         }
 
-        [Theory, MemberData(nameof(Devices))]
+        [Theory, MemberData(nameof(DevicesWithout))]
         public void A_Multisampled_Target_Is_Read_After_Its_Pass(string kind)
         {
             GfxDevice device = kind == "fna" ? new FnaGfxDevice(new FakeFnaDevice { BackBufferSampleCount = 4 }, false) : new RecordingGfxDevice { BackBufferSampleCount = 4 };
@@ -374,13 +402,14 @@ namespace ClassicUO.UnitTests.Graphics
         {
             var fna = new FakeFnaDevice { FailTargets = true };
             var recording = new RecordingGfxDevice { FailTargets = true };
-            GfxDevice device = kind == "fna" ? new FnaGfxDevice(fna, false) : recording;
+            var gl = new FakeGl { FailTargets = true };
+            GfxDevice device = kind == "fna" ? new FnaGfxDevice(fna, false) : kind == "gles" ? Gles(gl) : recording;
 
             Assert.Null(device.CreateTarget(4, 4, GfxFormat.Rgba8, GfxDepthBuffer.None, true));
-            Assert.Equal("no memory", device.TargetError);
+            Assert.Contains(kind == "gles" ? "not complete" : "no memory", device.TargetError);
             Assert.Null(device.CreateTarget(16385, 4, GfxFormat.Rgba8, GfxDepthBuffer.None, true));
             Assert.Contains("no targets of", device.TargetError);
-            fna.FailTargets = recording.FailTargets = false;
+            fna.FailTargets = recording.FailTargets = gl.FailTargets = false;
             Assert.NotNull(device.CreateTarget(4, 4, GfxFormat.Rgba8, GfxDepthBuffer.None, true));
             Assert.Null(device.TargetError);
         }

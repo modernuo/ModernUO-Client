@@ -125,8 +125,8 @@ internal static class TransitionTelemetry
         _screenHeight = screenHeight;
         if (_screenWidth <= 0 || _screenHeight <= 0) return;
         var colors = new Microsoft.Xna.Framework.Color[checked(_screenWidth * _screenHeight)];
-        Client.Game.Gfx.ReadPixels(null, new Microsoft.Xna.Framework.Rectangle(0, 0, _screenWidth, _screenHeight),
-            System.Runtime.InteropServices.MemoryMarshal.AsBytes<Microsoft.Xna.Framework.Color>(colors));
+        if (!Client.Game.Gfx.ReadPixels(null, new Microsoft.Xna.Framework.Rectangle(0, 0, _screenWidth, _screenHeight),
+            System.Runtime.InteropServices.MemoryMarshal.AsBytes<Microsoft.Xna.Framework.Color>(colors))) return;
         _screenHash = ScreenContentHash(colors);
         var state = (Generations.Read(targets.WorldRenderTarget), Generations.Read(targets.LightRenderTarget), targets.WorldLoading,
             targets.HasCompleteWorld, targets.WorldTargetsVersion, targets.DiagnosticCandidateGeneration, Settings.GlobalSettings.WorldRenderer, _screenWidth, _screenHeight, _screenHash);
@@ -141,8 +141,7 @@ internal static class TransitionTelemetry
         if (_captures >= CaptureLimit) { _captureStatus = "exhausted"; return; }
         Directory.CreateDirectory(CaptureDirectory);
         long id = _sequence + 1;
-        Save(targets.WorldRenderTarget, "world");
-        Save(targets.LightRenderTarget, "light");
+        if (!Save(targets.WorldRenderTarget, "world") || !Save(targets.LightRenderTarget, "light")) return;
         int width = _screenWidth, height = _screenHeight;
         if (width > 0 && height > 0)
         {
@@ -153,10 +152,10 @@ internal static class TransitionTelemetry
         _captureStatus = "captured";
         _captureSequence = _lastCaptureSequence = id;
         _lastCapture = state;
-        void Save(ClassicUO.Graphics.GfxTarget target, string kind)
+        bool Save(ClassicUO.Graphics.GfxTarget target, string kind)
         {
-            if (target == null || target.IsDisposed) return;
-            ClassicUO.Graphics.Fna.FnaImage.SaveTarget(Client.Game.Gfx, Path.Combine(CaptureDirectory, $"{id:D6}-{kind}.png"), target, FileMode.CreateNew);
+            if (target == null || target.IsDisposed) return true;
+            return ClassicUO.Graphics.Fna.FnaImage.SaveTarget(Client.Game.Gfx, Path.Combine(CaptureDirectory, $"{id:D6}-{kind}.png"), target, FileMode.CreateNew);
         }
     }
     internal static void Presented(GameController game, RenderTargets targets)

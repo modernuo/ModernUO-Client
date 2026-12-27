@@ -61,6 +61,7 @@ namespace ClassicUO.UnitTests.Graphics
             ("tests/ClassicUO.UnitTests/Graphics/FnaGfxDeviceTests.cs", "tests the backend"),
             ("tests/ClassicUO.UnitTests/Graphics/FnaImageTests.cs", "compares the backend's PNG reader with FNA's"),
             ("tests/ClassicUO.UnitTests/Graphics/GfxStateTableTests.cs", "compares the backend's states with FNA's"),
+            ("tests/ClassicUO.UnitTests/Graphics/GlesShaderTests.cs", "compares the shader inputs with the backend's vertex layouts"),
             ("tests/ClassicUO.UnitTests/Graphics/FnaTypesTests.cs", "this test"),
             ("tests/ClassicUO.UnitTests/Game/Scenes/GpuLegacyDepthParityTests.cs", "reads the depth states the backend sends"),
             ("tests/ClassicUO.UnitTests/Renderer/ArtReviewRegressionTests.cs", "tests the backend's check of a target's parts")

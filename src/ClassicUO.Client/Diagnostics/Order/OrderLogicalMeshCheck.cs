@@ -70,11 +70,11 @@ internal static partial class OrderLogicalFrameCheck
     private static void LegacyMesh(Chunk chunk, MeshLayer layer, ref int visits)
     {
         if (layer.VertexBuffer == null || layer.VertexBuffer.IsDisposed) return;
-        var indices = layer.VisibleIndices;
-        for (int i = 0; i < indices.Length; i += 6)
+        int run = 0;
+        for (int i = 0; i < layer.VisibleSpriteCount; i++)
         {
             if (++visits > MeshBudget) return;
-            int index = (ushort)indices[i] / 4;
+            int index = layer.VisibleSprite(i, ref run);
             if (!_meshObjects.TryGetValue((layer, index), out var obj)) { Miss(OrderMissing.MeshSource); continue; }
             ref readonly var q = ref layer.Vertices[index];
             float left = Math.Min(Math.Min(q.Position0.X, q.Position1.X), Math.Min(q.Position2.X, q.Position3.X));

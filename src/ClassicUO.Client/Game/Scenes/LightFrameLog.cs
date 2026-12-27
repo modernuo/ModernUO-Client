@@ -133,10 +133,10 @@ namespace ClassicUO.Game.Scenes
             int lBig = 0, lMaxD = 0, sBig = 0, sMaxD = 0, sOrange = 0;
             bool first = _frame == 0;
 
-            if (_readback)
+            if (_readback && !Readback(lt, world, backWidth, backHeight, first, out lMean, out lDiff, out lBig, out lMaxD, out sMean, out sDiff,
+                    out sBig, out sMaxD, out sOrange, out sRed, out sBlue))
             {
-                Readback(lt, world, backWidth, backHeight, first, out lMean, out lDiff, out lBig, out lMaxD, out sMean, out sDiff, out sBig, out sMaxD,
-                    out sOrange, out sRed, out sBlue);
+                return;
             }
 
             bool listChanged = !first && _hash != _prevHash;
@@ -198,24 +198,26 @@ namespace ClassicUO.Game.Scenes
             }
         }
 
-        private static void Readback(GfxTarget lt, Rectangle world, int backWidth, int backHeight, bool first,
+        private static bool Readback(GfxTarget lt, Rectangle world, int backWidth, int backHeight, bool first,
             out double lMean, out double lDiff, out int lBig, out int lMaxD, out double sMean, out double sDiff, out int sBig, out int sMaxD,
             out int sOrange, out double sRed, out double sBlue)
         {
             int ln = lt.Width * lt.Height;
             Ensure(ref _light, ln);
             Ensure(ref _lightPrev, ln);
-            Client.Game.Gfx.ReadPixels(lt, lt.Bounds, MemoryMarshal.AsBytes<Color>(_light));
+            bool read = Client.Game.Gfx.ReadPixels(lt, lt.Bounds, MemoryMarshal.AsBytes<Color>(_light));
 
             int sn = backWidth * backHeight;
             Ensure(ref _screen, sn);
             Ensure(ref _screenPrev, sn);
-            Client.Game.Gfx.ReadPixels(null, new Rectangle(0, 0, backWidth, backHeight), MemoryMarshal.AsBytes<Color>(_screen));
+            read &= Client.Game.Gfx.ReadPixels(null, new Rectangle(0, 0, backWidth, backHeight), MemoryMarshal.AsBytes<Color>(_screen));
 
             (lMean, lDiff, lBig, lMaxD) = Stats(_light, first ? null : _lightPrev, 0, 0, lt.Width, lt.Height, lt.Width);
             world = Rectangle.Intersect(world, new Rectangle(0, 0, backWidth, backHeight));
             (sMean, sDiff, sBig, sMaxD) = Stats(_screen, first ? null : _screenPrev, world.X, world.Y, world.Width, world.Height, backWidth);
             Chroma(_screen, world.X, world.Y, world.Width, world.Height, backWidth, out sOrange, out sRed, out sBlue);
+
+            return read;
         }
 
         // orange pixels (red well above blue: a torch's coloured light, or the light map shown instead of multiplied) and the
