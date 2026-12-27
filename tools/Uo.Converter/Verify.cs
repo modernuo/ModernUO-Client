@@ -93,7 +93,7 @@ public static class Verify
     {
         Reset();
         var manifest = ManifestFileIo.Read(Path.Combine(outDir, "manifest.json"));
-        try { RenderMetadataConvert.ValidateManifest(manifest, validateBodies: false); }
+        try { RenderMetadataConvert.ValidateManifest(manifest); }
         catch (InvalidDataException e) { Fail(e.Message); return false; }
         Parallel.ForEach(manifest.Files.Where(f => !PackOutputFiles.IsNoPartOfAPack(f.Path)), ConvertOptions.Par, f =>
         {

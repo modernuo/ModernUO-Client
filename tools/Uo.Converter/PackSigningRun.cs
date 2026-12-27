@@ -60,7 +60,8 @@ public sealed class PackSigningRun : IDisposable
                     default:
                         if (name == "--out") pack = values[0];
                         if (name == "--only") only = values[0];
-                        names.Add(name);
+                        if (!names.Add(name) && NothingToSign.Contains(name) && name != "--verify-only")
+                            throw new PackKeyException($"{name} is given twice");
                         rest.Add(name);
                         rest.AddRange(values);
                         break;
@@ -148,8 +149,8 @@ public sealed class PackSigningRun : IDisposable
         if (commands.Length == 0) return;
         if (commands.Length > 1)
             throw new PackKeyException($"{commands[0]} and {commands[1]} are two commands; give one");
-        if (signing || names.Contains("--verify-only") || names.Contains("--only"))
-            throw new PackKeyException($"{commands[0]} writes no pack: it takes no --only, --verify-only, --sign-key or --expect-key");
+        if (signing || names.Contains("--verify-only") || names.Contains("--only") || names.Contains("--anims-only"))
+            throw new PackKeyException($"{commands[0]} writes no pack: it takes no --only, --anims-only, --verify-only, --sign-key or --expect-key");
     }
 
     private void LoadKeys(HashSet<string> names, List<string> keyFiles, string? passwordFile, bool noPassword)
@@ -261,7 +262,7 @@ public sealed class PackSigningRun : IDisposable
     {
         try
         {
-            RenderMetadataConvert.ValidateManifest(manifest, validateBodies: false);
+            RenderMetadataConvert.ValidateManifest(manifest);
             problem = "";
             return true;
         }
@@ -277,7 +278,12 @@ public sealed class PackSigningRun : IDisposable
     {
         try
         {
-            if (HoldsASecret()) return 2;
+            if (HoldsASecret())
+            {
+                // As Sign() does. A published pack is immutable: there the command is only refused.
+                if (PublishedPacks.FindProtectedRoot(_pack) == null) PackOutputFiles.DeleteSignature(_pack);
+                return 2;
+            }
             string path = Path.Combine(_pack, PackOutputFiles.ManifestFile);
             var manifest = File.Exists(path) ? ReadManifest().Manifest : new Manifest();
             if (!Usable(manifest, out string problem))

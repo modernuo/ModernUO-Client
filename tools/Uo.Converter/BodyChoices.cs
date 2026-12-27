@@ -224,6 +224,8 @@ public sealed partial class BodyChoices
             throw new BodyChoicesException($"manifest: the bodies record has resolver policy {r.Policy}; this converter knows up to {CurrentPolicy}");
         if (!Presets.Contains(r.Preset) || !AdditionModes.Contains(r.Additions) || !SequenceModes.Contains(r.Sequences))
             throw new BodyChoicesException($"manifest: the bodies record has an unknown preset, additions or sequences value ({r.Preset}, {r.Additions}, {r.Sequences})");
+        if (r.Remodels == null || r.Extras == null || r.Remodels.Any(x => x == null) || r.Extras.Any(x => x == null))
+            throw new BodyChoicesException("manifest: the bodies record has no list of remodels or extras, or an empty entry in one");
         var c = new BodyChoices
         {
             Policy = r.Policy, Preset = r.Preset, ForceOldAnimations = r.ForceOldAnimations, Additions = r.Additions, Sequences = r.Sequences,

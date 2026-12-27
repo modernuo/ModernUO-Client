@@ -84,8 +84,10 @@ public static class RenderMetadataConvert
     {
         if (manifest == null || manifest.Version != PackConst.Version || manifest.Files == null || manifest.FilesNotGiven)
             throw new InvalidDataException("manifest: unsupported version, or no list of files");
+        if (manifest.Facets == null || manifest.Facets.Contains(null!))
+            throw new InvalidDataException("manifest: no list of facets, or an empty entry in it");
         try { if (validateBodies) BodyChoices.FromRecord(manifest.Bodies); }
-        catch (BodyChoicesException e) { throw new InvalidDataException($"render items: {e.Message}", e); }
+        catch (BodyChoicesException e) { throw new InvalidDataException(e.Message, e); }
         var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var f in manifest.Files)
         {

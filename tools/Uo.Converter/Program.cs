@@ -418,9 +418,10 @@ if (convert && only == null)
         PackOutputFiles.ClearPreviousOutput(outDir);
         PackOutputFiles.DeleteFiles(debugDir, "*.png");
     }
-    catch (InvalidOperationException e)
+    // A file that another program holds, or that is read-only: the signature is gone by then, and the run says why it ends.
+    catch (Exception e) when (e is InvalidOperationException or InvalidDataException or IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
     {
-        Console.Error.WriteLine(e.Message);
+        Console.Error.WriteLine($"the previous output could not be cleared: {e.Message}");
         return 1;
     }
 }

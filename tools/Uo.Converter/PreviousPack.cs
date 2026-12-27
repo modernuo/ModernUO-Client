@@ -44,8 +44,10 @@ public sealed class PreviousPack
             var manifestPath = Path.Combine(root, PackOutputFiles.ManifestFile);
             if (!File.Exists(manifestPath)) throw new PreviousPackException($"{dir} has no {PackOutputFiles.ManifestFile}, so it is not a pack");
             var listed = new Dictionary<string, ManifestFile>(StringComparer.OrdinalIgnoreCase);
-            foreach (var f in ManifestFileIo.Read(manifestPath).Files)
-                if (!listed.TryAdd(f.Path, f)) throw new PreviousPackException($"{manifestPath} is damaged: it lists {f.Path} twice");
+            var manifest = ManifestFileIo.Read(manifestPath);
+            foreach (var f in manifest.Files ?? [])
+                if (f?.Path != null && !listed.TryAdd(f.Path, f)) throw new PreviousPackException($"{manifestPath} is damaged: it lists {f.Path} twice");
+            RenderMetadataConvert.ValidateManifest(manifest); // the same rule as for a pack that is signed or verified
             PreviousAtlas? Atlas(string stage, string table) => stages.Contains(stage)
                 ? PreviousAtlas.Load(Path.Combine(root, stage), table, CheckFolder(root, stage, [table], listed))
                 : null;
@@ -69,7 +71,8 @@ public sealed class PreviousPack
     }
 
     private static bool Unreadable(Exception e) =>
-        e is PreviousPackException or IOException or InvalidDataException or UnauthorizedAccessException or System.Text.Json.JsonException;
+        e is PreviousPackException or IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException
+            or System.Text.Json.JsonException;
 
     private static string Describe(string dir, Exception e) => e is PreviousPackException ? e.Message : $"{dir}: {e.Message}";
 

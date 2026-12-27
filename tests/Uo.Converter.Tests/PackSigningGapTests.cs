@@ -81,6 +81,29 @@ public sealed class PackSigningGapTests : IDisposable
         Files().Should().BeEquivalentTo(before);
     }
 
+    [Fact]
+    public void A_stage_refused_for_a_secret_leaves_no_signature_in_the_folder()
+    {
+        SignedPack();
+        File.Copy(_key.File, Path.Combine(_t.Pack, "Thumbs.db"));
+
+        AssertNotPublishable(Run(["--only", "render-clips", "--out", _t.Pack, .. With()]), "Thumbs.db");
+    }
+
+    [Fact]
+    public void A_published_pack_with_a_secret_is_only_refused()
+    {
+        SignedPack();
+        File.Copy(_key.File, Path.Combine(_t.Pack, "Thumbs.db"));
+        var before = Files();
+
+        var run = Run(["--only", "render-clips", "--out", _t.Pack, "--packs-root", _t.Root, .. With()]);
+
+        run.Exit.Should().Be(2, run.Out + run.Error);
+        run.Error.Should().Contain("Thumbs.db").And.Contain("do not publish");
+        Files().Should().BeEquivalentTo(before);
+    }
+
     // ---------------------------------------------------------------- one parser
 
     [Theory]
@@ -113,6 +136,9 @@ public sealed class PackSigningGapTests : IDisposable
     [InlineData("--export-light-classes", "--expect-key")]
     [InlineData("--export-layer-rules", "--verify-only")]
     [InlineData("--export-layer-rules", "--only")]
+    [InlineData("--export-layer-rules", "--anims-only")]
+    [InlineData("--export-layer-rules", "--export-layer-rules")]
+    [InlineData("--export-light-classes", "--export-light-classes")]
     public void An_export_takes_no_option_that_it_would_ignore(string export, string option)
     {
         SignedPack();
@@ -122,6 +148,7 @@ public sealed class PackSigningGapTests : IDisposable
             "--expect-key" => ["--verify-only", "--expect-key", _key.Fingerprint],
             "--sign-key" => With(),
             "--only" => ["--only", "hues"],
+            _ when option == export => [option, _t.At("second.json")],
             _ => [option],
         };
 
@@ -147,6 +174,10 @@ public sealed class PackSigningGapTests : IDisposable
     [InlineData("null files")]
     [InlineData("null entry")]
     [InlineData("outside")]
+    [InlineData("null facets")]
+    [InlineData("null facet")]
+    [InlineData("body policy")]
+    [InlineData("null remodels")]
     public void A_manifest_that_no_converter_writes_is_neither_signed_nor_verified(string how)
     {
         Ok(_t.Convert());
@@ -163,6 +194,10 @@ public sealed class PackSigningGapTests : IDisposable
                 case "version": m["version"] = 999; break;
                 case "twice": files.Add(files[0]!.DeepClone()); break;
                 case "null entry": files.Add((JsonNode?)null); break;
+                case "null facets": m["facets"] = null; break;
+                case "null facet": m["facets"] = new JsonArray((JsonNode?)null); break;
+                case "body policy": m["bodies"] = new JsonObject { ["policy"] = 999 }; break;
+                case "null remodels": m["bodies"] = new JsonObject { ["policy"] = BodyChoices.CurrentPolicy, ["remodels"] = null }; break;
                 case "outside":
                     var entry = files[0]!.DeepClone();
                     entry["path"] = "../elsewhere.bin";
@@ -177,6 +212,37 @@ public sealed class PackSigningGapTests : IDisposable
         File.Exists(_t.Signature).Should().BeFalse();
         var verify = Run("--verify-files", "--out", _t.Pack);
         verify.Exit.Should().Be(2, verify.Out + verify.Error);
+        var roundTrip = Run([.. _t.Convert(), "--verify-only"]);
+        roundTrip.Exit.Should().NotBe(0, roundTrip.Out + roundTrip.Error);
+    }
+
+    [Fact]
+    public void A_manifest_without_a_version_is_one_of_today()
+    {
+        Ok(_t.Convert());
+        EditManifest(m => m.Remove("version"));
+
+        SignOnly().Exit.Should().Be(0);
+        Ok("--verify-files", "--out", _t.Pack);
+    }
+
+    // ---------------------------------------------------------------- clearing the old output
+
+    [Fact]
+    public void A_blocked_file_of_the_old_output_is_refused_in_words()
+    {
+        if (!OperatingSystem.IsWindows()) return; // elsewhere an open file can be deleted
+        SignedPack();
+        string[] args = _t.Convert();
+        args = [.. args.Take(Array.IndexOf(args, "--only")), "--no-maps", "--no-anims", "--no-gumps", "--no-fonts", "--no-cliloc",
+            "--no-speech", "--no-sounds", "--no-music"];
+        using var held = new FileStream(Path.Combine(_t.Pack, LayerRulesConst.FileName), FileMode.Open, FileAccess.Read, FileShare.None);
+
+        var run = Run(args);
+
+        run.Exit.Should().Be(1, run.Out + run.Error);
+        run.Error.Should().Contain(LayerRulesConst.FileName);
+        File.Exists(_t.Signature).Should().BeFalse();
     }
 
     [Fact]
