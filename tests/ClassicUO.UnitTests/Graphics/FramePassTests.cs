@@ -495,16 +495,22 @@ namespace ClassicUO.UnitTests.Graphics
         // A failed target throws with the reason; the old one is gone already, as before. Another call would try again, but in the
         // client nothing catches the exception in Draw: it ends the client.
         [Fact]
-        public void A_Target_That_Cannot_Be_Made_Leaves_No_Half_Of_One()
+        public void A_Target_That_Cannot_Be_Made_Keeps_The_Old_One()
         {
-            var device = new RecordingGfxDevice();
+            var device = new RecordingGfxDevice { FailTargets = true };
             var targets = new RenderTargets();
+            RenderGeometry first = RenderGeometry.Compute(800, 600, 800, 600, 1f, new Rectangle(80, 60, 640, 480));
+            Assert.Equal("no memory", Assert.Throws<OutOfMemoryException>(() => targets.EnsureSizes(device, first)).Message); // nothing to stay with
+            device.FailTargets = false;
             targets.EnsureSizes(device, RenderGeometry.Compute(800, 600, 800, 600, 1f, new Rectangle(80, 60, 640, 480)));
             RenderGeometry larger = RenderGeometry.Compute(1000, 700, 1000, 700, 1f, new Rectangle(80, 60, 640, 480));
             device.FailTargets = true;
-            Assert.Equal("no memory", Assert.Throws<OutOfMemoryException>(() => targets.EnsureSizes(device, larger)).Message);
-            Assert.True(targets.UiRenderTarget.IsDisposed);
+            targets.EnsureSizes(device, larger);
+            Assert.Equal((800, false), (targets.UiRenderTarget.Width, targets.UiRenderTarget.IsDisposed));
             device.FailTargets = false;
+            targets.EnsureSizes(device, larger); // not before a second has gone
+            Assert.Equal(800, targets.UiRenderTarget.Width);
+            typeof(RenderTargets).GetField("_uiRetryAt", Members).SetValue(targets, 1L);
             targets.EnsureSizes(device, larger);
             Assert.Equal((1000, false), (targets.UiRenderTarget.Width, targets.UiRenderTarget.IsDisposed));
         }

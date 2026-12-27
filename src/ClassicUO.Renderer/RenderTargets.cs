@@ -75,10 +75,9 @@ namespace ClassicUO.Renderer
             _geometry = geometry;
 
             GfxTarget ui = _uiRenderTarget, uiCache = _uiCacheRenderTarget;
-            EnsureSize(device, ref _uiRenderTarget, geometry.UiWidth, geometry.UiHeight, true);
             // B8, the UI render cache: the UI target keeps its contents between frames and a second UI-sized target holds the
             // UI without the cursor
-            EnsureSize(device, ref _uiCacheRenderTarget, geometry.UiWidth, geometry.UiHeight, true);
+            EnsurePair(device, ref _uiRenderTarget, true, ref _uiCacheRenderTarget, true, geometry.UiWidth, geometry.UiHeight, ref _uiRetryAt);
 
             if (ui != _uiRenderTarget || uiCache != _uiCacheRenderTarget)
             {
@@ -88,8 +87,7 @@ namespace ClassicUO.Renderer
             if (!_candidateOnly)
             {
                 var world = _worldRenderTarget;
-                EnsureSize(device, ref _lightRenderTarget, geometry.WorldWidth, geometry.WorldHeight, false);
-                EnsureSize(device, ref _worldRenderTarget, geometry.WorldWidth, geometry.WorldHeight, PreserveWorldContents);
+                EnsurePair(device, ref _lightRenderTarget, false, ref _worldRenderTarget, PreserveWorldContents, geometry.WorldWidth, geometry.WorldHeight, ref _worldRetryAt);
                 if (world != _worldRenderTarget) { HasCompleteWorld = false; WorldTargetsVersion++; }
             }
             if (_candidateWorld != null && (_candidateWorld.Width != geometry.WorldWidth || _candidateWorld.Height != geometry.WorldHeight))
@@ -106,18 +104,72 @@ namespace ClassicUO.Renderer
             _defaultSamplerState = geometry.IntegerScale ? GfxSampler.PointClamp : GfxSampler.LinearClamp;
         }
 
-        private static void EnsureSize(GfxDevice device, ref GfxTarget target, int width, int height, bool preserve)
+        private const long RetryMilliseconds = 1000;
+        private long _uiRetryAt, _worldRetryAt; // zero: nothing failed
+
+        /// <summary>Two targets of one size. Without memory for a new one both stay as they are, and their picture is stretched;
+        /// asked again after a second.</summary>
+        /// <exception cref="OutOfMemoryException">There are none to stay with.</exception>
+        private static void EnsurePair(GfxDevice device, ref GfxTarget a, bool preserveA, ref GfxTarget b, bool preserveB, int width, int height, ref long retryAt)
         {
             if (width <= 0 || height <= 0)
                 return;
 
-            if (target == null || target.IsDisposed || target.Width != width || target.Height != height || target.Preserves != preserve)
+            bool newA = !Fits(a, preserveA, width, height), newB = !Fits(b, preserveB, width, height);
+
+            if (!newA && !newB)
+            {
+                retryAt = 0;
+
+                return;
+            }
+
+            bool usable = Fits(a, preserveA, a?.Width ?? 0, a?.Height ?? 0) && Fits(b, preserveB, a.Width, a.Height);
+
+            if (usable && retryAt != 0 && Environment.TickCount64 < retryAt)
+                return;
+
+            // the old ones go only when the new ones are there
+            GfxTarget nextA = newA ? Create(preserveA) : a, nextB = newB && nextA != null ? Create(preserveB) : b;
+
+            if (nextA == null || nextB == null)
+            {
+                string error = device.TargetError;
+
+                if (newA)
+                    nextA?.Dispose();
+
+                if (!usable)
+                    throw new OutOfMemoryException(error);
+
+                retryAt = Environment.TickCount64 + RetryMilliseconds;
+
+                return;
+            }
+
+            if (newA)
+                a?.Dispose();
+
+            if (newB)
+                b?.Dispose();
+
+            (a, b, retryAt) = (nextA, nextB, 0);
+
+            GfxTarget Create(bool preserve) => device.CreateTarget(width, height, GfxFormat.BackBuffer, GfxDepthBuffer.DepthStencil, preserve);
+        }
+
+        private static void EnsureSize(GfxDevice device, ref GfxTarget target, int width, int height, bool preserve)
+        {
+            if (width > 0 && height > 0 && !Fits(target, preserve, width, height))
             {
                 target?.Dispose();
                 target = device.CreateTarget(width, height, GfxFormat.BackBuffer, GfxDepthBuffer.DepthStencil, preserve)
                     ?? throw new OutOfMemoryException(device.TargetError);
             }
         }
+
+        private static bool Fits(GfxTarget target, bool preserve, int width, int height) =>
+            target is { IsDisposed: false } && target.Width == width && target.Height == height && target.Preserves == preserve;
 
         /// <summary>Temporary candidate pair; failure leaves displayed pixels untouched. The host bounds allocation retries.</summary>
         public bool TryBeginWorldCandidate(GfxDevice device)

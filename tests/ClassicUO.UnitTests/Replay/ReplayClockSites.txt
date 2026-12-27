@@ -340,6 +340,8 @@ resource|Real decode/upload/wait budgets and their telemetry; T6 drains private 
 resource|Real decode/upload/wait budgets and their telemetry; T6 drains private resources at fixed semantic time before the historical draw.|src/ClassicUO.Renderer/Gumps/Gump.cs|Prefetch|Stopwatch.GetTimestamp
 resource|Real decode/upload/wait budgets and their telemetry; T6 drains private resources at fixed semantic time before the historical draw.|src/ClassicUO.Renderer/Gumps/Gump.cs|Prefetch|Stopwatch.GetTimestamp
 telemetry|Gump upload budget diagnostic cadence only; resource timing never advances the recorded semantic callbacks.|src/ClassicUO.Renderer/Gumps/GumpBudgetCheck.cs|Observe|Stopwatch.GetTimestamp
+resource|Once a second, a retry of a render target there was no memory for; the simulation does not see it.|src/ClassicUO.Renderer/RenderTargets.cs|EnsurePair|Environment.TickCount64
+resource|Once a second, a retry of a render target there was no memory for; the simulation does not see it.|src/ClassicUO.Renderer/RenderTargets.cs|EnsurePair|Environment.TickCount64
 telemetry|Sound pack-decode latency logging only; offline host sinks audio before device playback.|src/ClassicUO.Renderer/Sounds/Sound.cs|Get|Stopwatch.GetElapsedTime
 telemetry|Sound pack-decode latency logging only; offline host sinks audio before device playback.|src/ClassicUO.Renderer/Sounds/Sound.cs|Get|Stopwatch.GetTimestamp
 resource|Real decode/upload/wait budgets and their telemetry; T6 drains private resources at fixed semantic time before the historical draw.|src/ClassicUO.Renderer/Texmaps/Texmap.cs|DrainReady|Stopwatch.GetTimestamp
