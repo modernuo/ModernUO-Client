@@ -38,6 +38,9 @@ namespace ClassicUO.IO.Audio
 
         private readonly Func<System.IO.Stream> m_Open;
 
+        /// <summary>Test hook: runs in <see cref="Update"/> between the flush and the stop, where the worker may end the stream.</summary>
+        internal Action<MusicStream> TestAfterFlush;
+
         private string Path { get; }
 
         /// <summary>Time from Play to the first submitted buffer, for the latest play of this track (ms).</summary>
@@ -119,10 +122,15 @@ namespace ClassicUO.IO.Audio
                 }
             }
 
-            if (stream.IsEnded && stream.ReadyCount == 0)
+            // Read once: the worker may end the stream during this Update, and one that stops here must have flushed first
+            bool ended = stream.IsEnded && stream.ReadyCount == 0;
+
+            if (ended)
             {
                 SoundInstance.Flush(); // in every Update until the end has played; the first one counts
             }
+
+            TestAfterFlush?.Invoke(stream);
 
             if (stream.Loops != m_LoopsLogged)
             {
@@ -145,7 +153,7 @@ namespace ClassicUO.IO.Audio
                     Log.Trace($"music {Name}: first buffer after {FirstBufferMilliseconds:F1} ms (open {stream.OpenMilliseconds:F1} ms)");
                 }
             }
-            else if (stream.IsEnded && stream.ReadyCount == 0 && SoundInstance.PendingBufferCount == 0)
+            else if (ended && SoundInstance.PendingBufferCount == 0)
             {
                 Stop();
             }

@@ -58,6 +58,9 @@ namespace ClassicUO.UnitTests.Audio
         public void Music_IsNotFlushedBetweenBuffers() => RunChild(nameof(NoSeam));
 
         [Fact]
+        public void Music_ThatEndsDuringAnUpdate_IsStillFlushed() => RunChild(nameof(EndDuringUpdate));
+
+        [Fact]
         public void VolumeAndMaster_AreIndependent() => RunChild(nameof(Volumes));
 
         [Fact]
@@ -463,6 +466,52 @@ namespace ClassicUO.UnitTests.Audio
             Assert.Equal(whole, Play(3, false));
             Assert.NotEqual(whole, Play(3, true)); // what the flush would do
             Console.WriteLine($"{nameof(NoSeam)} done");
+        }
+
+        // the decoder says "that was the end" in the middle of an Update, when the voice has run dry
+        internal static void EndDuringUpdate()
+        {
+            var output = new Output(paused: true);
+            var opened = new ManualResetEventSlim();
+            var held = new ManualResetEventSlim();
+            using var music = new UOMusic(1, "fixture", true, () =>
+            {
+                opened.Wait();
+
+                return File.OpenRead(Path.Combine(Path.GetDirectoryName(typeof(SdlSoundOutputTests).Assembly.Location)!, "IO", "Fixtures", "seam-noise.mp3"));
+            }, "test");
+            Assert.True(music.Play(output, 0));
+            var stream = (MusicStream)typeof(UOMusic).GetField("m_Stream", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(music);
+            int fills = 0;
+            stream.TestAfterFill = _ =>
+            {
+                if (++fills == 2)
+                {
+                    held.Wait(); // one buffer is all the game thread gets
+                }
+            };
+            opened.Set();
+            WaitUntil(() =>
+            {
+                music.Update();
+
+                return output.Last?.SubmittedBytes > 0;
+            }, "the music did not start");
+
+            FarEnd(output.Last, 48000); // a stream that resamples holds frames back
+            Read(output.Last);
+            Assert.Equal(0, output.Last.PendingBufferCount);
+            Assert.True(SDL_GetAudioStreamQueued(output.Last.Stream) > 0);
+
+            music.TestAfterFlush = s => typeof(MusicStream).GetField("_ended", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(s, true);
+            music.Update();
+            Assert.Equal(SoundVoiceState.Playing, output.Last.State); // not stopped with frames it never flushed
+            music.Update();
+            Assert.NotEmpty(Read(output.Last));
+            music.Update();
+            Assert.Equal(SoundVoiceState.Stopped, output.Last.State);
+            held.Set();
+            Console.WriteLine($"{nameof(EndDuringUpdate)} done");
         }
 
         internal static void Volumes()
