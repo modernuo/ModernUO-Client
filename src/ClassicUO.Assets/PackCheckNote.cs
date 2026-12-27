@@ -40,6 +40,11 @@ namespace ClassicUO.Assets
         // Well over a whole pack on a hard disk. A client that waited this long hashes for itself.
         internal TimeSpan LockWait { get; set; } = TimeSpan.FromSeconds(60);
 
+        internal Func<string, FileStream> OpenLock { get; set; } = folder => SharedTableCache.OpenLock(folder, exclusive: true);
+
+        /// <summary>Every file the last <see cref="Run"/> listed, whatever its result.</summary>
+        public IReadOnlyList<PackFileStamp> Listing { get; private set; } = [];
+
         public PackCheckNote(string folder, string packRoot, ReadOnlySpan<byte> manifestSha256)
         {
             _folder = folder;
@@ -66,8 +71,10 @@ namespace ClassicUO.Assets
         public PackFileReport Run(Manifest manifest, CancellationToken ct)
         {
             RestHashed = RestSkipped = 0;
+            Listing = [];
             // The stamps are from the listing, before any hashing: a file written meanwhile differs from the note next time.
             var seen = new List<PackFileStamp>();
+            var listing = new List<PackFileStamp>();
             var noted = Read();
             FileStream held = null;
             bool locked = false;
@@ -96,7 +103,8 @@ namespace ClassicUO.Assets
                     RestHashed++;
 
                     return false;
-                }, ct);
+                }, ct, listing);
+                Listing = listing;
 
                 if (report.State == PackFileState.Match)
                 {
@@ -129,15 +137,16 @@ namespace ClassicUO.Assets
             {
                 try
                 {
-                    return SharedTableCache.OpenLock(_folder, exclusive: true);
+                    return OpenLock(_folder);
                 }
                 catch (UnauthorizedAccessException)
                 {
                     return null;
                 }
-                catch (IOException)
+                catch (IOException e)
                 {
-                    if (waited.Elapsed >= LockWait)
+                    // Only a holder is worth waiting for; a lock that cannot be made, as on a read-only mount, never will be.
+                    if (!HeldByAnother(e) || waited.Elapsed >= LockWait)
                     {
                         return null;
                     }
@@ -147,6 +156,10 @@ namespace ClassicUO.Assets
                 ct.ThrowIfCancellationRequested();
             }
         }
+
+        // Windows: a sharing or lock violation. Elsewhere .NET gives the errno of the refused flock, EWOULDBLOCK.
+        private static bool HeldByAnother(IOException e) =>
+            OperatingSystem.IsWindows() ? (e.HResult & 0xFFFF) is 32 or 33 : e.HResult == (OperatingSystem.IsLinux() ? 11 : 35);
 
         // The noted files, none when the note is missing, cannot be read, or is not wholly what Write made for this pack.
         private HashSet<PackFileStamp> Read()

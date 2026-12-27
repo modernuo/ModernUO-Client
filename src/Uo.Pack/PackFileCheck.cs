@@ -26,7 +26,7 @@ public static class PackFileCheck
     private const int MaxDepth = 16;
 
     private static readonly StringComparer Paths =
-        OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+        StringComparer.FromComparison(PublishedPacks.PathComparisonFor(OperatingSystem.IsWindows(), OperatingSystem.IsMacOS()));
 
     /// <summary>The files that are hashed at every check, because changing them gives an advantage in play: all but the
     /// animations, gumps, text and audio.</summary>
@@ -109,14 +109,17 @@ public static class PackFileCheck
     /// file outside <see cref="AlwaysHashed"/> that has the manifest's size; true takes it as unchanged. A file that cannot
     /// be read or listed is a problem, not an error, and so is a manifest without its list of files.
     /// </summary>
+    /// <param name="listing">When given, receives every file that was listed, as <see cref="List"/> gives them.</param>
     /// <exception cref="OperationCanceledException">Cancelled: there is no result.</exception>
-    public static PackFileReport Run(string root, Manifest m, Func<PackFileStamp, bool> skipHash, CancellationToken ct)
+    public static PackFileReport Run(string root, Manifest m, Func<PackFileStamp, bool> skipHash, CancellationToken ct,
+        List<PackFileStamp>? listing = null)
     {
         ct.ThrowIfCancellationRequested();
         if (m.Files == null) return new(PackFileState.Differ, 1, PackOutputFiles.ManifestFile);
         var found = new Dictionary<string, PackFileStamp>(Paths);
         var extra = new List<string>();
         var (files, problems) = Listing(root); // what could not be listed comes first
+        listing?.AddRange(files);
         foreach (var stamp in files)
             if (!found.TryAdd(stamp.Path, stamp))
                 extra.Add(stamp.Path);

@@ -79,6 +79,39 @@ namespace ClassicUO.UnitTests.Assets
         }
 
         [Fact]
+        public void A_Lock_That_Nobody_Holds_Costs_No_Wait()
+        {
+            var note = Note();
+            note.LockWait = TimeSpan.FromSeconds(30);
+            int tries = 0;
+            note.OpenLock = _ =>
+            {
+                tries++;
+
+                throw new IOException("Read-only file system");
+            };
+            var watch = Stopwatch.StartNew();
+
+            note.Run(_manifest, CancellationToken.None).Should().Be(Matches);
+
+            watch.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(10));
+            (tries, note.RestHashed).Should().Be((1, Rest));
+        }
+
+        [Fact]
+        public void The_Listing_Of_The_Last_Run_Is_Kept_Also_When_The_Pack_Differs()
+        {
+            var note = Run();
+            var everything = PackFileCheck.List(_root);
+            note.Listing.Should().BeEquivalentTo(everything);
+
+            File.WriteAllBytes(Path.Combine(_root, Fair), [7]);
+            note.Run(_manifest, CancellationToken.None).State.Should().Be(PackFileState.Differ);
+
+            note.Listing.Should().BeEquivalentTo(PackFileCheck.List(_root));
+        }
+
+        [Fact]
         public void The_Second_Run_Hashes_Only_The_Fairness_Group()
         {
             var first = Run();
