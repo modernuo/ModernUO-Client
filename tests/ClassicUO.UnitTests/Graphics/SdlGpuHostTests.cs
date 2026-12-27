@@ -231,28 +231,31 @@ namespace ClassicUO.UnitTests.Graphics
             Frame();
         }
 
-        // SDL's Vulkan driver stores the new mode before it makes the swapchain, so after a failure the window's is not known
+        // SDL's Direct3D 12 driver then has no swapchain, though it answers true to the old mode, and its Vulkan driver has stored
+        // the new mode
         [Fact]
-        public void AFailedPresentMode_IsSaidOnce_AndTheNextChangeIsSent()
+        public void AFailedPresentMode_ClaimsTheWindowAgain_AndIsAskedForAgainOnlyByThePlayer()
         {
-            Start();
+            Start(mailbox: true);
             _gpu.FailPresentMode = true;
+            _gpu.Take();
             _host.SetVSync(false);
+            Assert.Equal(new[] { "present mode IMMEDIATE", $"release window {Window}", $"claim {Window}" }, _gpu.Take());
+            Assert.Equal((SDL_GPUPresentMode.SDL_GPU_PRESENTMODE_VSYNC, PresentModeKind.Vsync), (_gpu.Windows[Window], _host.PresentMode));
             _host.Resize(80, 40);
             _host.Resize(90, 40);
-            Assert.Single(_log);
-            _gpu.FailPresentMode = false;
-            _gpu.Take();
-
-            _host.SetVSync(true); // back to what the host reports
-            Assert.Equal(new[] { "present mode VSYNC" }, Modes());
-            Assert.Equal(SDL_GPUPresentMode.SDL_GPU_PRESENTMODE_VSYNC, _gpu.Windows[Window]);
-            _host.Resize(100, 40);
             Assert.Empty(Modes());
+            Assert.Single(_log);
+            Frame(new Vector4(0, 0, 1, 1));
+            Assert.Equal(new byte[] { 0, 0, 255, 255 }, _gpu.Shown[..4]);
 
-            _gpu.FailPresentMode = true; // after a success it is said again
-            _host.SetVSync(false);
+            _host.SetVSync(true);
+            Assert.Equal(new[] { "present mode MAILBOX" }, Modes());
             Assert.Equal(2, _log.Count);
+            _gpu.FailPresentMode = false;
+            _host.SetVSync(false);
+            Assert.Equal(new[] { "present mode IMMEDIATE" }, Modes());
+            Assert.Equal(PresentModeKind.Immediate, _host.PresentMode);
         }
 
         // SDL itself waits when it makes the swapchain again; we add no wait and no new texture, and lose no drawing

@@ -121,6 +121,9 @@ namespace ClassicUO.UnitTests.Graphics
         public bool NoTexture;
         public bool FailSwapchain, FailClaim, FailPresentMode, FailDevice;
 
+        /// <summary>So many claims go well.</summary>
+        public int Claims = int.MaxValue;
+
         /// <summary>The hint or the variable, which another driver than the one asked for would come from.</summary>
         public string GivesDriver;
 
@@ -178,7 +181,7 @@ namespace ClassicUO.UnitTests.Graphics
         {
             Calls.Add($"claim {window}");
 
-            return !FailClaim && Windows.TryAdd(window, SDL_GPUPresentMode.SDL_GPU_PRESENTMODE_VSYNC);
+            return !FailClaim && Claims-- > 0 && Windows.TryAdd(window, SDL_GPUPresentMode.SDL_GPU_PRESENTMODE_VSYNC);
         }
 
         public void ReleaseWindow(IntPtr device, IntPtr window)

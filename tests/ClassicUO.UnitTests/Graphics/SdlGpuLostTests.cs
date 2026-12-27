@@ -207,7 +207,21 @@ namespace ClassicUO.UnitTests.Graphics
             }
         }
 
-        // ---- the end ----
+        // ---- the window ----
+
+        [Fact]
+        public void AWindowThatCannotBeClaimedAgain_IsALoss()
+        {
+            SdlGpuHost host = Start("direct3d12");
+            _gpu.FailPresentMode = _gpu.FailClaim = true;
+            host.SetVSync(false);
+            IsLost(host);
+            Assert.Contains(_gpu.Reason, host.Gfx.LostReason);
+            Assert.False(host.VSyncInForce);
+            host.Present();
+            host.Dispose();
+            Assert.Empty(Used());
+        }
 
         // the last submit, of a frame that nobody presents any more, is the first to fail
         [Fact]
@@ -222,6 +236,19 @@ namespace ClassicUO.UnitTests.Graphics
             host.Dispose();
             Assert.StartsWith("failed submit", Assert.Single(_gpu.Take(), c => c.Contains("submit")));
             Assert.Equal(1, _gpu.Windows.Count);
+        }
+
+        // before the device is there, it is a refusal like any other, and another backend starts
+        [Fact]
+        public void AWindowLostAtTheStart_IsARefusal()
+        {
+            (_gpu.FailPresentMode, _gpu.Claims) = (true, 1);
+            var host = new SdlGpuHost(_gpu, "direct3d12", false, false);
+            host.PrepareWindow();
+            Assert.Contains("lost the window", Assert.Throws<InvalidOperationException>(() => host.BindWindow(Window)).Message);
+            host.Dispose();
+            Assert.Equal(0, _gpu.Alive);
+            Assert.Empty(_gpu.Errors);
         }
 
 #if CUO_DEVTOOLS

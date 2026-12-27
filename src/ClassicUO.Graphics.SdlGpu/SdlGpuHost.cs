@@ -33,7 +33,7 @@ namespace ClassicUO.Graphics.SdlGpu
         private readonly string _driver;
         private readonly Action<string> _log;
         private readonly SavePicture _savePicture;
-        private bool _vsync, _mailbox, _claimed, _saidVsync, _modeFailed, _modeWaits, _resizeFailed, _asked, _disposed;
+        private bool _vsync, _mailbox, _claimed, _saidVsync, _modeWaits, _resizeFailed, _asked, _disposed;
         private int _failures; // of the device, those that were looked at
         private int _lostFrames, _goodFrames; // the good ones since the last lost one
 
@@ -41,6 +41,7 @@ namespace ClassicUO.Graphics.SdlGpu
         /// </summary>
         internal const int MostLostFrames = 3, GoodFrames = 100;
 
+        private PresentModeKind? _refusedMode; // by SDL, though the window has it; until a mode is asked for again
         private IntPtr _window;
         private SdlGpuGfxDevice _device;
         private int _requestedWidth, _requestedHeight;
@@ -129,6 +130,11 @@ namespace ClassicUO.Graphics.SdlGpu
             _window = window;
             PresentMode = PresentModeKind.Vsync; // what SDL claims a window with
             ApplyPresentMode();
+
+            if (!_claimed)
+            {
+                throw new InvalidOperationException($"SDL_GPU cannot draw on the window with {_driver}: it lost the window when the present mode was set");
+            }
 
             // The window's size now, so that a lack of memory for the back buffer is a refusal too, while another backend can
             // still start. CreateDevice may ask for another one.
@@ -304,6 +310,7 @@ namespace ClassicUO.Graphics.SdlGpu
             if (_vsync != on)
             {
                 _vsync = on;
+                _refusedMode = null;
                 ApplyPresentMode();
             }
         }
@@ -316,6 +323,7 @@ namespace ClassicUO.Graphics.SdlGpu
 
             if (reset && _vsync)
             {
+                _refusedMode = null;
                 ApplyPresentMode();
             }
         }
@@ -338,34 +346,52 @@ namespace ClassicUO.Graphics.SdlGpu
 
             PresentModeKind wanted = !_vsync ? PresentModeKind.Immediate : _mailbox ? PresentModeKind.Mailbox : PresentModeKind.Vsync, mode = wanted;
 
-            if (mode != PresentModeKind.Vsync && !_api.SupportsPresentMode(Device, _window, Native(mode)))
+            if (mode != PresentModeKind.Vsync && (mode == _refusedMode || !_api.SupportsPresentMode(Device, _window, Native(mode))))
             {
                 mode = PresentModeKind.Vsync; // which every window has
             }
 
-            // After a failure the window's mode is not known (SDL's Vulkan driver stores the new one before it makes the swapchain),
-            // so the next one goes to SDL whatever it is. PresentMode stays the last that SDL took.
-            if (mode != PresentMode || _modeFailed)
+            if (mode != PresentMode)
             {
                 if (!_api.SetPresentMode(Device, _window, Native(mode)))
                 {
-                    if (!_modeFailed)
-                    {
-                        _modeFailed = true;
-                        _log?.Invoke($"SDL_GPU ({_driver}): present mode {mode} failed: {_api.Error}; the next failures are not logged");
-                    }
+                    _refusedMode = mode;
+                    ClaimAgain(mode, _api.Error);
 
                     return;
                 }
 
-                _modeFailed = false;
                 PresentMode = mode;
             }
 
-            if (wanted == PresentModeKind.Immediate && mode != wanted && !_saidVsync)
+            if (wanted == PresentModeKind.Immediate && mode != wanted && _refusedMode == null && !_saidVsync)
             {
                 _saidVsync = true;
                 _log?.Invoke($"SDL_GPU ({_driver}): vsync off is not possible on this window");
+            }
+        }
+
+        // After a failed change SDL's Direct3D 12 driver has no swapchain for the window, and answers true when the old mode is set
+        // (SDL_gpu_d3d12.c, D3D12_SetSwapchainParameters); its Vulkan driver has stored the new mode. A new claim makes both
+        // whole, with vsync. No command buffer has the window's texture here.
+        private void ClaimAgain(PresentModeKind refused, string error)
+        {
+            _log?.Invoke($"SDL_GPU ({_driver}): present mode {refused} failed: {error}");
+
+            if (SdlGpuGfxDevice.NamesLoss(error) && _device != null)
+            {
+                _device.Lose(error);
+
+                return;
+            }
+
+            _api.ReleaseWindow(Device, _window);
+            _claimed = _api.ClaimWindow(Device, _window);
+            PresentMode = PresentModeKind.Vsync;
+
+            if (!_claimed)
+            {
+                _device?.Lose($"the window could not be claimed again after a failed present mode: {_api.Error}");
             }
         }
 
