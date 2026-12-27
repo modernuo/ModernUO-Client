@@ -152,6 +152,8 @@ namespace ClassicUO.Network
                         UIManager.Add(gump);
                     }
                 }
+
+                PackNotices.EnteredGame(text => GameActions.Print(world, text, 0x0021));
             }
         }
 

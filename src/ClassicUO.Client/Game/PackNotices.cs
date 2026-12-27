@@ -1,5 +1,10 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
+using ClassicUO.Resources;
+using ClassicUO.Utility.Logging;
+using System;
+using Uo.Pack;
+
 namespace ClassicUO.Game
 {
     /// <summary>What the checks of the pack have to tell the player. Main thread only.</summary>
@@ -7,5 +12,46 @@ namespace ClassicUO.Game
     {
         /// <summary>The warning of the check at start (pack_signature=warn), null when there is none.</summary>
         public static string StartLine;
+
+        /// <summary>That files of the pack differ, null while none is known to.</summary>
+        public static string FilesLine;
+
+        /// <summary>The line of the login screen, null when there is nothing to say.</summary>
+        public static string LoginLine =>
+            StartLine == null ? FilesLine : FilesLine == null ? StartLine : StartLine + "\n" + FilesLine;
+
+        /// <summary>
+        /// The result of the check of the files. With pack_signature off (pack_report alone) the player is told nothing.
+        /// </summary>
+        /// <param name="print">A system message in the game.</param>
+        /// <param name="box">A message box on the login screen (require).</param>
+        public static void Arrived(PackSignatureMode mode, PackFileReport report, bool inGame, Action<string> print, Action<string> box)
+        {
+            if (mode == PackSignatureMode.Off || report.State != PackFileState.Differ)
+            {
+                return;
+            }
+
+            FilesLine = $"{string.Format(ResGeneral.PackFilesDiffer, report.Problems, report.FirstProblem)} {ResGeneral.PackSignatureRepair}";
+            Log.Warn(FilesLine);
+
+            if (inGame)
+            {
+                print(FilesLine);
+            }
+            else if (mode == PackSignatureMode.Require)
+            {
+                box(FilesLine);
+            }
+        }
+
+        /// <summary>Each time the game is entered: a result that came earlier was only on the login screen.</summary>
+        public static void EnteredGame(Action<string> print)
+        {
+            if (FilesLine != null)
+            {
+                print(FilesLine);
+            }
+        }
     }
 }

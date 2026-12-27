@@ -154,6 +154,7 @@ namespace ClassicUO
 
         public void Unload()
         {
+            ClassicUO.Game.PackFilesWatch.Stop();
             ClassicUO.Game.ArtLayoutSetup.Close();
             FileManager?.Dispose(); // null after a start that failed before the files were open
             World?.Map?.Destroy();
@@ -257,6 +258,8 @@ namespace ClassicUO
             ClassicUO.Game.ArtLayoutSetup.Open(FileManager.Pack);
             FileManager.Load(Settings.GlobalSettings.Language);
             ClassicUO.Game.ArtLayoutSetup.StartBackgroundWork();
+            ClassicUO.Game.PackFilesWatch.Start(Settings.GlobalSettings, packPath, packSnapshot,
+                ClassicUO.Game.PackScreen.Post, ClassicUO.Game.PackScreen.Arrived);
             ClassicUO.Game.Scenes.LightEmitters.Reset();
             ClassicUO.Game.SharedClilocSetup.LogLoaded(FileManager);
             ClassicUO.Game.Map.Chunk.StaticTileData = FileManager.TileData.StaticData;

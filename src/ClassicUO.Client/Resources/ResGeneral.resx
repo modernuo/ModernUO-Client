@@ -545,4 +545,5 @@ Ultima Online?</value>
   <data name="PackSignatureGetKey" xml:space="preserve"><value>Get the pack and its settings from your shard again (its launcher or download).</value></data>
   <data name="PackSignatureAddKey" xml:space="preserve"><value>Put your shard's key fingerprint in pack_keys; the shard's launcher or download has it.</value></data>
   <data name="PackSignaturePlayAnyway" xml:space="preserve"><value>To play anyway, set pack_signature to warn in settings.json.</value></data>
+  <data name="PackFilesDiffer" xml:space="preserve"><value>The asset pack was changed, or an update did not finish: {0} file(s) are not as the pack lists them, the first is {1}.</value></data>
 </root>
