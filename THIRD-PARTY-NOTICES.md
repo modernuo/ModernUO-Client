@@ -66,7 +66,7 @@ The FNA3D native library, source in `external/FNA/lib/FNA3D` (https://github.com
 ## SPIRV-Cross (Apache-2.0), build tool only
 
 SPIRV-Cross (https://github.com/KhronosGroup/SPIRV-Cross, `vulkan-sdk-1.4.370.0`) turns our own shader source into the
-committed GLSL ES text of `src/ClassicUO.Graphics.Gles` and Metal text of `src/ClassicUO.Graphics.SdlGpu`. The Metal text
+committed GLSL ES text of `src/ClassicUO.Graphics.Gles` and Metal text of `src/ClassicUO.Graphics.SdlGpu` and `src/Uo.Render`. The Metal text
 contains small helper functions that SPIRV-Cross writes into its output. No other part of it is in this repository or in a build of the client.
 
 ## DirectX Shader Compiler (University of Illinois/NCSA), build tool only

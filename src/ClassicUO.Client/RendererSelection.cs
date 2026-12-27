@@ -142,7 +142,7 @@ namespace ClassicUO
         /// <param name="legacyDriver">The FNA3D driver for a Legacy fallback (D3D11 on Windows if it can run, else OpenGL).</param>
         /// <param name="spirvShaders">The build embeds Uo.Render's SPIR-V shaders (Renderer.SpirvShadersEmbedded); the Gpu world
         /// runs on Vulkan only, so without them it can't run at all.</param>
-        /// <param name="macOS">macOS has no Gpu world yet: Uo.Render has no Metal shaders.</param>
+        /// <param name="macOS">macOS has no Gpu world yet: Uo.Render has Metal shaders, the client is not switched to them.</param>
         public static PreDeviceDecision BeforeDevice(WorldRendererMode mode, string userDriver, Func<DeviceProbe> probe, Func<string> legacyDriver,
             bool spirvShaders = true, bool macOS = false)
         {

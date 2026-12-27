@@ -82,3 +82,6 @@ tests/ClassicUO.UnitTests/IO/Fixtures/mp3-regressions/** binary
 src/ClassicUO.Graphics.Gles/Shaders/compiled/* text eol=lf
 src/ClassicUO.Graphics.SdlGpu/Shaders/compiled/*.msl text eol=lf
 src/ClassicUO.Graphics.SdlGpu/Shaders/compiled/*.sha256 text eol=lf
+
+# Metal text made from src/Uo.Render/Shaders/sprite.hlsl, embedded byte for byte: LF on every checkout.
+src/Uo.Render/Shaders/compiled/*.msl text eol=lf
