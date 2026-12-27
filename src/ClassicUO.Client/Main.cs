@@ -3,6 +3,7 @@
 using ClassicUO.Configuration;
 using ClassicUO.Game;
 using ClassicUO.Game.Managers;
+using ClassicUO.Graphics;
 using ClassicUO.Graphics.Fna;
 using ClassicUO.IO;
 using ClassicUO.Network;
@@ -26,7 +27,7 @@ namespace ClassicUO
 
         // Linux and macOS: this assembly's own imports (GpuDeviceLost's SDL3). Not in Boot, which the tests do not call
         [ModuleInitializer]
-        internal static void MapOwnImports() => FnaDllMap.Map(typeof(Bootstrap).Assembly);
+        internal static void MapOwnImports() => NativeLibraries.Map(typeof(Bootstrap).Assembly);
 
 #if CUO_DEVTOOLS
         private const bool ClientBuiltWithDevTools = true;
@@ -51,7 +52,7 @@ namespace ClassicUO
             MemLog.Start();
 #endif
 
-            FnaDllMap.Init();
+            FnaLibraries.Init();
 
             Log.Info($"process: {RuntimeInformation.ProcessArchitecture}, OS {RuntimeInformation.OSDescription} ({RuntimeInformation.OSArchitecture}), {RuntimeInformation.FrameworkDescription}");
 
@@ -105,7 +106,8 @@ namespace ClassicUO
 #endif
             ReadSettingsFromArgs(args);
 
-            FnaHost.PrepareProcess(CUOEnviroment.IsHighDPI);
+            SdlPlatform.PrepareProcess(CUOEnviroment.IsHighDPI);
+            FnaHost.PrepareProcess();
 
             string globalSettingsPath = Settings.GetSettingsFilepath();
 

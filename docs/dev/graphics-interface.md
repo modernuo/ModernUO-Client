@@ -4,8 +4,8 @@ The client draws through `ClassicUO.Graphics`, a small interface of its own. FNA
 
 | Project | Holds |
 |---|---|
-| `ClassicUO.Graphics` | `GfxDevice`, `GfxTexture`, `GfxTarget`, `GfxBuffer`, the enums and value types. It does not reference FNA; the math types come from `Uo.Xna` |
-| `ClassicUO.Graphics.Fna` | `FnaGfxDevice` (the interface on FNA), `FnaHost` (device creation, size, vsync, displays, screenshot, sharing with the GPU renderer), `FnaImage` (PNG), `FnaLog`, `FnaErrorHook`, `FnaDllMap` (the native libraries' file names on Linux and macOS) |
+| `ClassicUO.Graphics` | `GfxDevice`, `GfxTexture`, `GfxTarget`, `GfxBuffer`, the enums and value types. Next to the interface: `SdlPlatform` (the start of SDL and its settings), `Images` (pictures from and to files) and `NativeLibraries` (the native libraries' file names on Linux and macOS). It does not reference FNA; the math types come from `Uo.Xna`, SDL's bindings from `Uo.Sdl3` |
+| `ClassicUO.Graphics.Fna` | `FnaGfxDevice` (the interface on FNA), `FnaHost` (device creation, size, vsync, displays, screenshot, sharing with the GPU renderer), `FnaLog`, `FnaErrorHook`, `FnaLibraries` (FNA's use of `NativeLibraries`) |
 
 The GPU world renderer (`Uo.Render`) does not use the interface. It draws with SDL_GPU on the device that FNA3D made, which `FnaHost` hands out.
 
@@ -26,14 +26,31 @@ The GPU world renderer (`Uo.Render`) does not use the interface. It draws with S
 
 ## Native libraries on Linux and macOS
 
-.NET does not try names such as `libFNA3D.so.0`, so a resolver must map them. .NET asks a resolver only for the imports of the assembly it is set for, and never for `NativeLibrary.Load`. So each assembly with an `FNA3D` or `SDL3` import needs its own, and exactly one: a second one for the same assembly throws at start. `FnaDllMapTests` checks this from the compiled code, on Windows too. FNA3D and FAudio link SDL3, so `FnaDllMap` loads SDL3 by its file name before them.
+.NET does not try names such as `libFNA3D.so.0`, so a resolver must map them. .NET asks a resolver only for the imports of the assembly it is set for, and never for `NativeLibrary.Load`. So each assembly with an `FNA3D` or `SDL3` import needs its own, and exactly one: a second one for the same assembly throws at start. `NativeLibrariesTests` checks this from the compiled code, on Windows too. FNA3D and FAudio link SDL3, so `NativeLibraries` loads SDL3 by its file name before them.
 
-- FNA: `FnaDllMap.Init`, called in `Main`.
-- `ClassicUO.Graphics.Fna`: `FnaDllMap` sets it by itself. Load by name only through `FnaDllMap.LoadFna3d`.
+- FNA: `FnaLibraries.Init`, called in `Main`.
+- `ClassicUO.Graphics.Fna`: `FnaLibraries` sets it by itself. Load by name only through `NativeLibraries.Load` or `TryLoad`.
+- `ClassicUO.Graphics`: no imports of its own; its SDL calls go through `Uo.Sdl3`.
 - `Uo.Sdl3` (the SDL3 bindings for FNA and for all our projects): `SdlLibrary` sets it by itself, in a module initializer. The runtime runs that before the first call into the assembly, and NativeAOT runs it before `Main`. `Uo.Render` has no imports of its own.
 - `ClassicUO.Client`: `Bootstrap.MapOwnImports` in `Main.cs`, for the `SDL3` import in `GpuDeviceLost`.
 
 The FNA3D binaries for Linux and macOS lack our patch: they do not hand out their SDL_GPU device and have no `FNA3D_SDLGPU_GetTextureEXT`. `FnaHost.SdlGpuTexture` therefore gives zero there.
+
+## The start of SDL
+
+The order is fixed: the native libraries' names, the settings (`SdlPlatform.PrepareProcess`, `FnaHost.PrepareProcess`, the renderer choice), SDL's start, the window. On Windows SDL copies the environment at its first use, so a later variable does not reach it.
+
+- With a device of FNA, FNA starts SDL: its `Game` does it, or `FnaHost.StartPlatform` for a window of ours.
+- Any other backend can call `SdlPlatform.Start` instead. The client does not yet: while FNA's sound is in use, FNA starts SDL for every backend. It starts video and gamepads, sets FNA's hints that matter to the client and ends SDL with the process. It does nothing when FNA has started SDL already. If FNA starts later, SDL counts both.
+
+## Pictures
+
+`Images` reads PNG and JPEG with SDL and writes PNG. The pixels are those FNA gave: SDL's reader is stb_image too, and `ImagesTests` compares the two byte for byte for every PNG and JPEG kind.
+
+- Pixels are RGBA8, not premultiplied, but with colour 0 where alpha is 0. The batcher's blend adds the colour of a transparent texel, so every reader must do this.
+- A `DecodedImage` owns native memory: dispose it. An RGBA PNG stays in the buffer it was decoded to; other kinds are converted.
+- SDL has no function for JPEG files. `Images` passes one as a frame of motion JPEG, with the size from its header.
+- FNA also read GIF, TGA and QOI files. SDL does not. The client looks for `.png` and `.jpg` only, so this matters for a file with a wrong extension.
 
 ## The second backend: OpenGL ES 3.0
 
@@ -70,8 +87,7 @@ Another failed swap is logged once and is no loss. A driver that gives no notice
 What a backend other than FNA still lacks:
 
 - Recovery of a lost device or context, which loses every resource.
-- PNG reading and writing outside the FNA project (`FnaImage`, with its rule for transparent texels).
-- The start of SDL and the sound (without `sdl_audio`), which are FNA's.
+- The start of SDL and the sound (without `sdl_audio`): the client still takes both from FNA with every backend.
 
 ## The SDL_GPU backend
 

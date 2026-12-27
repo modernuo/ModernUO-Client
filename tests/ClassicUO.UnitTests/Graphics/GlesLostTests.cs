@@ -27,7 +27,7 @@ namespace ClassicUO.UnitTests.Graphics
 
         private GlesHost Start()
         {
-            var host = new GlesHost(_system, false, _log.Add, FnaImage.SavePng);
+            var host = new GlesHost(_system, false, _log.Add, Images.SavePng);
             host.PrepareWindow();
             host.BindWindow(GlesHostTests.System_.Window);
             host.CreateDevice(GlesHostTests.System_.Window, 800, 480, null);
@@ -154,7 +154,7 @@ namespace ClassicUO.UnitTests.Graphics
             _system.Gl.ResetStatus = Guilty; // not told yet: what was read is worth nothing
             host.SaveBackBuffer(path);
             Assert.True(host.Gfx.IsLost);
-            FnaImage.SaveTarget(host.Gfx, path, target);
+            Images.SaveTarget(host.Gfx, path, target);
             Assert.False(File.Exists(path));
             Assert.Empty(_system.Gl.AfterLoss);
         }

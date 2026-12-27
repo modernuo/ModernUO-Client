@@ -1,7 +1,7 @@
 using System;
 using System.Linq;
 using System.Runtime.InteropServices;
-using ClassicUO.Graphics.Fna;
+using ClassicUO.Graphics;
 using SDL3;
 using Xunit;
 
@@ -13,7 +13,7 @@ namespace ClassicUO.UnitTests.Graphics
         private const string Click = "SDL_MOUSE_FOCUS_CLICKTHROUGH", Nearest = "FNA3D_BACKBUFFER_SCALE_NEAREST",
             Driver = "FNA3D_FORCE_DRIVER", GpuDriver = "SDL_GPU_DRIVER";
 
-        // what FnaHost.PrepareProcess writes
+        // what SdlPlatform.PrepareProcess and FnaHost.PrepareProcess write
         [Theory]
         [InlineData("windows", "")]
         [InlineData("linux", Click + " " + Nearest)]
@@ -23,7 +23,7 @@ namespace ClassicUO.UnitTests.Graphics
             string[] written = { "FNA_GRAPHICS_ENABLE_HIGHDPI", "FNA3D_D3D11_FORCE_BITBLT", Nearest, "FNA3D_OPENGL_FORCE_COMPATIBILITY_PROFILE", Click };
 
             Assert.Equal(expected.Split(' ', StringSplitOptions.RemoveEmptyEntries).OrderBy(n => n),
-                written.Where(n => FnaHost.NeedsHint(n, "1", os)).OrderBy(n => n));
+                written.Where(n => SdlPlatform.NeedsHint(n, "1", os)).OrderBy(n => n));
         }
 
         // the renderer choice (RendererStartup.BeforeDevice): the driver it forces and the SDL_GPU backend it asks for
@@ -60,7 +60,7 @@ namespace ClassicUO.UnitTests.Graphics
                 (GpuDriver, RendererStartup.GpuDriver(pre, null))
             };
 
-            Assert.Equal(expected, string.Join(" ", written.Where(s => s.Value != null && FnaHost.NeedsHint(s.Name, s.Value, os))
+            Assert.Equal(expected, string.Join(" ", written.Where(s => s.Value != null && SdlPlatform.NeedsHint(s.Name, s.Value, os))
                 .Select(s => $"{s.Name}={s.Value}")));
         }
 
@@ -88,17 +88,17 @@ namespace ClassicUO.UnitTests.Graphics
                 SDL.SDL_ResetHint(Nearest);
                 Assert.Null(SDL.SDL_GetHint(Nearest));
 
-                FnaHost.SetNativeSetting(Nearest, "1", "windows");
+                SdlPlatform.SetNativeSetting(Nearest, "1", "windows");
                 Assert.Equal("1", Environment.GetEnvironmentVariable(Nearest));
                 Assert.Null(SDL.SDL_GetHint(Nearest));
 
-                FnaHost.SetNativeSetting(Nearest, "1", "linux");
+                SdlPlatform.SetNativeSetting(Nearest, "1", "linux");
                 Assert.Equal("1", SDL.SDL_GetHint(Nearest));
 
                 // the user's own variable, in the environment SDL sees
                 SDL.SDL_ResetHint(Nearest);
                 Assert.True(set(environment, Nearest, "0", true));
-                FnaHost.SetNativeSetting(Nearest, "1", "linux");
+                SdlPlatform.SetNativeSetting(Nearest, "1", "linux");
                 Assert.Equal("0", SDL.SDL_GetHint(Nearest));
             }
             finally
@@ -112,7 +112,7 @@ namespace ClassicUO.UnitTests.Graphics
         // SDL3-CS as FNA builds it does not bind these
         internal static T Sdl<T>(string export) where T : Delegate
         {
-            IntPtr library = NativeLibrary.Load(FnaDllMap.FileName("SDL3", FnaDllMap.Os), typeof(FnaNativeSettingsTests).Assembly, null);
+            IntPtr library = NativeLibrary.Load(NativeLibraries.FileName("SDL3", NativeLibraries.Os), typeof(FnaNativeSettingsTests).Assembly, null);
 
             return Marshal.GetDelegateForFunctionPointer<T>(NativeLibrary.GetExport(library, export));
         }

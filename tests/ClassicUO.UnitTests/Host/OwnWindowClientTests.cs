@@ -117,7 +117,7 @@ namespace ClassicUO.UnitTests.Host
             CUOEnviroment.NoMessageBox = true;
             var system = new GlesHostTests.System_();
             system.Gl.MaxTexture = system.Gl.MaxRenderbuffer = maxTexture; // read when the device is made
-            var controller = new GameController(_ => new SdlGameHost(content, sdl, () => new GlesHost(system, false, null, FnaImage.SavePng), false));
+            var controller = new GameController(_ => new SdlGameHost(content, sdl, () => new GlesHost(system, false, null, Images.SavePng), false));
             content.Game = controller;
             ClassicUO.Client.UseForTests(controller);
 
@@ -294,7 +294,7 @@ namespace ClassicUO.UnitTests.Host
 
             using (var file = File.OpenRead(picture))
             {
-                var decoded = (RecordingGfxDevice.Texture)FnaImage.LoadTexture(new RecordingGfxDevice(), file);
+                var decoded = (RecordingGfxDevice.Texture)Images.LoadTexture(new RecordingGfxDevice(), file);
                 Assert.Equal((width, height), (decoded.Width, decoded.Height));
                 uint At(int x, int y) => BitConverter.ToUInt32(decoded.Pixels, (y * width + x) * 4);
                 Assert.Equal(0xFFFFFFFFu, At(20, 20));

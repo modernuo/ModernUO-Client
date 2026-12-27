@@ -14,7 +14,7 @@ namespace ClassicUO.UnitTests
         [ModuleInitializer]
         internal static void MapNativeLibraries()
         {
-            ClassicUO.Graphics.Fna.FnaDllMap.Init();
+            ClassicUO.Graphics.Fna.FnaLibraries.Init();
         }
 
         // The client gets a 1 ms system timer from SDL's native init; the test host does not, so on Windows every short

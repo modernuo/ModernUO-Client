@@ -8,7 +8,6 @@ using ClassicUO.Game.Managers;
 using ClassicUO.Game.Scenes;
 using ClassicUO.Game.UI.Controls;
 using ClassicUO.Graphics;
-using ClassicUO.Graphics.Fna;
 using ClassicUO.Input;
 using ClassicUO.Network;
 using ClassicUO.Renderer;
@@ -438,7 +437,7 @@ namespace ClassicUO.Game.UI.Gumps
                 if (_logoTexture == null || _logoTexture.IsDisposed)
                 {
                     using var stream = new MemoryStream(Loader.GetCuoLogo().ToArray());
-                    _logoTexture = FnaImage.LoadTexture(Client.Game.Gfx, stream);
+                    _logoTexture = Images.LoadTexture(Client.Game.Gfx, stream);
                 }
 
                 return _logoTexture;

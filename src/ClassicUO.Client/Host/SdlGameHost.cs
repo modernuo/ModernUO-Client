@@ -48,7 +48,7 @@ namespace ClassicUO.Host
         {
             if (GlesHost.TryProbe(out string driver, out string reason))
             {
-                return new GlesHost(vsync, static text => Log.Warn(text), FnaImage.SavePng);
+                return new GlesHost(vsync, static text => Log.Warn(text), Images.SavePng);
             }
 
             RendererStartup.RefuseBackend(DriverRefused, driver, reason);
@@ -264,7 +264,7 @@ namespace ClassicUO.Host
         /// <param name="window">Null when it could not be made.</param>
         internal static void ShowMissingHardware(ISdlWindowApi sdl, HostWindow window, Exception exception)
         {
-            string text = exception is WindowRefusedException ? FnaHost.NoGraphicsDevice(exception.Message) : FnaHost.MissingHardware(exception);
+            string text = exception is WindowRefusedException ? SdlPlatform.NoGraphicsDevice(exception.Message) : FnaHost.MissingHardware(exception);
 
             if (text != null)
             {

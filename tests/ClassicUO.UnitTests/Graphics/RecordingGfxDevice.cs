@@ -134,7 +134,7 @@ namespace ClassicUO.UnitTests.Graphics
         public override bool Supports(GfxFormat format, bool target) =>
             target ? !NoTargets.Contains(format) : format != GfxFormat.BackBuffer && !NoTextures.Contains(format);
 
-        protected override Rectangle BackBufferBounds => BackBuffer;
+        protected internal override Rectangle BackBufferBounds => BackBuffer;
         protected override GfxFormat BackBufferFormat => GfxFormat.Rgba8;
         protected override bool IsCurrent(GfxTarget target) => target == Target;
 

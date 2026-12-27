@@ -129,7 +129,7 @@ namespace ClassicUO
 
             if (GpuDriver(_pre, Environment.GetEnvironmentVariable("SDL_GPU_DRIVER")) is { } gpuDriver)
             {
-                FnaHost.SetNativeSetting("SDL_GPU_DRIVER", gpuDriver);
+                SdlPlatform.SetNativeSetting("SDL_GPU_DRIVER", gpuDriver);
             }
 
             if (Log.IsEnabled(LogTypes.Trace))

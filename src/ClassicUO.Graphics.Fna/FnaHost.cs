@@ -106,7 +106,7 @@ namespace ClassicUO.Graphics.Fna
             Gfx.ReadPixels(null, bounds, pixels);
 
             using FileStream stream = File.Create(path);
-            FnaImage.SavePng(stream, bounds.Width, bounds.Height, pixels);
+            Images.SavePng(stream, bounds.Width, bounds.Height, pixels);
         }
 
         // ---- displays ----
