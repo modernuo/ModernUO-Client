@@ -76,6 +76,9 @@ namespace ClassicUO.Graphics.SdlGpu
         bool AcquireSwapchain(IntPtr commands, IntPtr window, out IntPtr texture, out uint width, out uint height);
         void Blit(IntPtr commands, in SDL_GPUBlitInfo info);
 
+        /// <summary>Of the window's textures. SDL may choose another one when it makes them again.</summary>
+        SDL_GPUTextureFormat WindowFormat(IntPtr device, IntPtr window);
+
         int DisplayCount { get; }
         string DisplayName(int index);
 
@@ -216,6 +219,7 @@ namespace ClassicUO.Graphics.SdlGpu
         public SDL_GPUShaderFormat ShaderFormats(IntPtr device) => SDL_GetGPUShaderFormats(device) & Shaders;
 
         public IntPtr CreateTexture(IntPtr device, in SDL_GPUTextureCreateInfo info) => SdlNative.SDL_CreateGPUTexture(device, info);
+
         public void ReleaseTexture(IntPtr device, IntPtr texture) => SDL_ReleaseGPUTexture(device, texture);
         public IntPtr CreateBuffer(IntPtr device, in SDL_GPUBufferCreateInfo info) => SdlNative.SDL_CreateGPUBuffer(device, info);
         public void ReleaseBuffer(IntPtr device, IntPtr buffer) => SDL_ReleaseGPUBuffer(device, buffer);
@@ -249,6 +253,7 @@ namespace ClassicUO.Graphics.SdlGpu
             SDL_WaitAndAcquireGPUSwapchainTexture(commands, window, out texture, out width, out height);
 
         public void Blit(IntPtr commands, in SDL_GPUBlitInfo info) => SdlNative.SDL_BlitGPUTexture(commands, info);
+        public SDL_GPUTextureFormat WindowFormat(IntPtr device, IntPtr window) => SDL_GetGPUSwapchainTextureFormat(device, window);
 
         public int DisplayCount
         {

@@ -113,6 +113,16 @@ namespace ClassicUO.Graphics
         /// <summary>False: there is nothing to draw with, so no <see cref="Present"/> either.</summary>
         public abstract bool BeginFrame();
 
+        /// <summary>Before the first draw of a frame of which something is read after its first draw on the back buffer: the back
+        /// buffer itself or a target. For that one frame. Without it such a read may fail.</summary>
+        public virtual void WillRead()
+        {
+        }
+
+        /// <summary>Stopwatch ticks that this frame has waited for the window while it was drawn, until <see cref="Present"/>. For
+        /// the statistics, which count that wait as presenting.</summary>
+        public virtual long WindowWait => 0;
+
         /// <summary>Shows the back buffer. No target may be current.</summary>
         public abstract void Present();
 
@@ -152,7 +162,8 @@ namespace ClassicUO.Graphics
         public abstract void Resize(int pixelWidth, int pixelHeight);
 
         /// <summary>False: after <see cref="Present"/> the back buffer's contents are undefined, so
-        /// <see cref="SaveBackBuffer"/> is only for between the drawing and the <see cref="Present"/>.</summary>
+        /// <see cref="SaveBackBuffer"/> is only for between the drawing and the <see cref="Present"/> of a frame that
+        /// <see cref="WillRead"/> was called for.</summary>
         public virtual bool KeepsBackBuffer => true;
 
         /// <summary>Writes the back buffer to a PNG file, as it will be presented. Waits for the GPU and allocates. When it

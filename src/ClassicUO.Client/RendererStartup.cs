@@ -49,7 +49,11 @@ namespace ClassicUO
 #if CUO_DEVTOOLS
         /// <summary>CUO_SDLGPU_DEBUG=1: SDL_GPU's checks and the driver's validation layers, for our own backend.</summary>
         internal static bool DebugDevices => Environment.GetEnvironmentVariable("CUO_SDLGPU_DEBUG") == "1";
+
+        /// <summary>CUO_SDLGPU_COPY=1: every frame is copied to the window (SdlGpuHost.AlwaysCopies), for a comparison.</summary>
+        internal static bool CopiesFrames => Environment.GetEnvironmentVariable("CUO_SDLGPU_COPY") == "1";
 #else
+        internal static bool CopiesFrames => false;
         internal static bool DebugDevices => false;
 #endif
 

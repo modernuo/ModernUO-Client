@@ -109,6 +109,9 @@ namespace ClassicUO.Graphics
 
         private static bool Number(string text, out int value) => int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out value);
 
+        /// <summary>It reads targets at the end of a frame.</summary>
+        public static bool Records(GfxDevice device) => device?.Recorder != null;
+
         /// <summary>To be called after the last draw of a frame, before it is presented.</summary>
         [Conditional("CUO_DEVTOOLS")]
         public static void EndFrame(GfxDevice device) => device?.Recorder?.EndOfFrame();

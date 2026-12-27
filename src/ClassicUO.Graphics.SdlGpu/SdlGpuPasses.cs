@@ -59,7 +59,9 @@ namespace ClassicUO.Graphics.SdlGpu
         // in the constructor, after the uploads are there
         private void CreateDrawing()
         {
-            _pipelines = new SdlGpuPipelines(_api, _device, _depthFormat, _depthStencilFormat) { FailedToBuild = _uploads.Failed };
+            // a window whose format has no pipelines gets the copy
+            SDL_GPUTextureFormat window = _alwaysCopies ? default : _api.WindowFormat(_device, _window);
+            _pipelines = new SdlGpuPipelines(_api, _device, _depthFormat, _depthStencilFormat, window) { FailedToBuild = _uploads.Failed };
 
             for (int i = 0; i < _samplers.Length; i++)
             {
@@ -146,6 +148,11 @@ namespace ClassicUO.Graphics.SdlGpu
         /// store operations must keep it.</summary>
         internal void SetPass(SdlGpuTarget target, in SDL_GPUColorTargetInfo colour, in SDL_GPUDepthStencilTargetInfo depth)
         {
+            if (_target == null && _pass == IntPtr.Zero)
+            {
+                ForgetClears(); // the contents of the back buffer go with its pass, and the clear would wait for the window
+            }
+
             EndPass();
             _target = target;
             _colour = colour;
@@ -154,6 +161,8 @@ namespace ClassicUO.Graphics.SdlGpu
             _targetKey = SdlGpuPipelines.Target(drawn.Format, drawn.DepthBuffer);
             _viewport = _clip = drawn.Bounds;
         }
+
+        private void ForgetClears() => _colour.load_op = _depth.load_op = _depth.stencil_load_op = SDL_GPULoadOp.SDL_GPU_LOADOP_DONT_CARE;
 
         // The back buffer is another one: the pass on it goes on there, where nothing is to load.
         private void MovePass()
@@ -225,6 +234,25 @@ namespace ClassicUO.Graphics.SdlGpu
             if (commands == IntPtr.Zero)
             {
                 return;
+            }
+
+            if (_target == null)
+            {
+                if (_way == Way.Unknown)
+                {
+                    ChooseWay();
+                }
+
+                if (_way == Way.Dropped)
+                {
+                    ForgetClears(); // or the submit would ask for the window again
+
+                    return;
+                }
+
+                _colour.texture = _way == Way.Window ? _windowTexture : _backBuffer.Handle;
+                _targetKey = _way == Way.Window ? _pipelines.WindowTarget : SdlGpuPipelines.Target(GfxFormat.Rgba8, GfxDepthBuffer.DepthStencil);
+                _stale &= _way != Way.Copy;
             }
 
             fixed (SDL_GPUColorTargetInfo* colour = &_colour)

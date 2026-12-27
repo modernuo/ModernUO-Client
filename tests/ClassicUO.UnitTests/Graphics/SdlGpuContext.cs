@@ -37,7 +37,8 @@ namespace ClassicUO.UnitTests.Graphics
         /// <param name="debug">SDL's debug mode, with the validation layers of the driver if they are installed.</param>
         /// <param name="window">With the host and a hidden window, whose back buffer this then draws on.</param>
         /// <param name="formats">Of the shaders, without the host.</param>
-        public SdlGpuContext(string driver, int width, int height, bool debug, bool window = false, SDL_GPUShaderFormat formats = Formats)
+        /// <param name="copies">See <see cref="SdlGpuHost.AlwaysCopies"/>: the back buffer can then be read at any time.</param>
+        public SdlGpuContext(string driver, int width, int height, bool debug, bool window = false, SDL_GPUShaderFormat formats = Formats, bool copies = true)
         {
             _log = (_, _, priority, message) =>
             {
@@ -73,7 +74,7 @@ namespace ClassicUO.UnitTests.Graphics
                     Window = SDL_CreateWindow("", width, height, SDL_WindowFlags.SDL_WINDOW_HIDDEN);
                     if (Window == IntPtr.Zero) throw new InvalidOperationException(SDL_GetError());
 
-                    Host = new SdlGpuHost(new SdlGpuApi(), driver, true, false, Messages.Add, (stream, _, _, pixels) => stream.Write(pixels)) { DebugMode = debug };
+                    Host = new SdlGpuHost(new SdlGpuApi(), driver, true, false, Messages.Add, (stream, _, _, pixels) => stream.Write(pixels)) { DebugMode = debug, AlwaysCopies = copies };
                     Host.PrepareWindow();
                     Host.BindWindow(Window);
                     SDL_SetLogPriorities(SDL_LogPriority.SDL_LOG_PRIORITY_WARN); // the host sets that of the GPU part

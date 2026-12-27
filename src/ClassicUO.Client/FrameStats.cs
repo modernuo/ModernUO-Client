@@ -688,9 +688,13 @@ namespace ClassicUO
             _recording = false;
         }
 
-        public static void BeforeEndDraw()
+        /// <param name="windowWait">See <see cref="ClassicUO.Graphics.GfxHost.WindowWait"/>: ticks of the composite that belong to the
+        /// present.</param>
+        public static void BeforeEndDraw(long windowWait)
         {
-            _endDrawStart = Stopwatch.GetTimestamp();
+            _endDrawStart = Stopwatch.GetTimestamp() - windowWait;
+            AddTicks(FramePhase.Composite, -windowWait);
+            AddTicks(FramePhase.Draw, -windowWait);
         }
 
         public static void AfterEndDraw()

@@ -12,8 +12,9 @@ namespace ClassicUO.Graphics.SdlGpu
     /// </summary>
     internal sealed unsafe class SdlGpuPipelines : IDisposable
     {
-        // the key: 3 bits of program, 4 of blend, 3 of depth, then those of the target: 2 of its depth buffer, 1 of its colour
-        private const int BlendShift = 3, DepthShift = 7, BufferShift = 10, FloatShift = 12, Keys = 1 << 13;
+        // the key: 3 bits of program, 4 of blend, 3 of depth, then those of the target: 2 of its depth buffer, 2 of its colour
+        private const int BlendShift = 3, DepthShift = 7, BufferShift = 10, ColourShift = 12, Keys = 1 << 14;
+        private const int Float = 1, Window = 2; // the colour, besides Rgba8: R32F, and the window's format
         internal const int ProgramMask = 7;
 
         private static readonly IntPtr Failed = -1;
@@ -51,14 +52,17 @@ namespace ClassicUO.Graphics.SdlGpu
 
         private readonly ISdlGpuApi _api;
         private readonly IntPtr _device;
-        private readonly SDL_GPUTextureFormat _depthFormat, _depthStencilFormat;
+        private readonly SDL_GPUTextureFormat _depthFormat, _depthStencilFormat, _windowFormat;
         private readonly SdlGpuShaderFormat _format;
         private readonly IntPtr[] _pipelines = new IntPtr[Keys]; // zero: not asked for yet
         private readonly IntPtr[] _shaders = new IntPtr[2 * (ProgramMask + 1)];
 
+        /// <param name="windowFormat">Of the window's texture, if it is drawn into.</param>
         /// <exception cref="InvalidOperationException">SDL cannot make one of the known pipelines. Nothing is left behind.</exception>
-        public SdlGpuPipelines(ISdlGpuApi api, IntPtr device, SDL_GPUTextureFormat depthFormat, SDL_GPUTextureFormat depthStencilFormat)
+        public SdlGpuPipelines(ISdlGpuApi api, IntPtr device, SDL_GPUTextureFormat depthFormat, SDL_GPUTextureFormat depthStencilFormat, SDL_GPUTextureFormat windowFormat = default)
         {
+            // Those of SDR. A picture in another one (linear, HDR) needs more than a pipeline: SDL's copy converts it.
+            _windowFormat = windowFormat is Ordinary or SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM ? windowFormat : default;
             (_api, _device, _depthFormat, _depthStencilFormat) = (api, device, depthFormat, depthStencilFormat);
             var has = (SdlGpuShaderFormat)api.ShaderFormats(device);
 
@@ -136,7 +140,15 @@ namespace ClassicUO.Graphics.SdlGpu
 
         public static int State(GfxProgram program, GfxBlend blend, GfxDepth depth) => (int)program | (int)blend << BlendShift | (int)depth << DepthShift;
 
-        public static int Target(GfxFormat format, GfxDepthBuffer depth) => (int)depth << BufferShift | (format == GfxFormat.R32F ? 1 << FloatShift : 0);
+        public static int Target(GfxFormat format, GfxDepthBuffer depth) => (int)depth << BufferShift | (format == GfxFormat.R32F ? Float << ColourShift : 0);
+
+        private const SDL_GPUTextureFormat Ordinary = SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+
+        /// <summary>There are pipelines to draw into a window's texture of this format.</summary>
+        public bool HasWindowFormat(SDL_GPUTextureFormat format) => format != default && format == _windowFormat;
+
+        /// <summary>That of a pass on the window's texture, with our depth and stencil.</summary>
+        public int WindowTarget => Target(GfxFormat.Rgba8, GfxDepthBuffer.DepthStencil) | (_windowFormat == Ordinary ? 0 : Window << ColourShift);
 
         /// <returns>Zero if it cannot be made; that is counted once.</returns>
         public IntPtr Get(int key)
@@ -170,7 +182,7 @@ namespace ClassicUO.Graphics.SdlGpu
         }
 
         private static string Name(int key) =>
-            $"{(GfxProgram)(key & ProgramMask)}, {(GfxBlend)(key >> BlendShift & 15)}, {(GfxDepth)(key >> DepthShift & 7)}, target with {(GfxDepthBuffer)(key >> BufferShift & 3)}{(key >> FloatShift != 0 ? ", R32F" : "")}";
+            $"{(GfxProgram)(key & ProgramMask)}, {(GfxBlend)(key >> BlendShift & 15)}, {(GfxDepth)(key >> DepthShift & 7)}, target with {(GfxDepthBuffer)(key >> BufferShift & 3)}{(key >> ColourShift) switch { Float => ", R32F", Window => ", the window", _ => "" }}";
 
         // ---- building ----
 
@@ -181,8 +193,22 @@ namespace ClassicUO.Graphics.SdlGpu
             for (GfxProgram program = GfxProgram.Hue; program <= GfxProgram.HueInstanced; program += GfxProgram.HueInstanced - GfxProgram.Hue)
             {
                 BuildKnown(program);
+
+                // the composite (RenderTargets.Draw), which is all that the client draws on the back buffer
+                foreach (GfxBlend blend in _composite)
+                {
+                    int key = State(program, blend, GfxDepth.Off) | WindowTarget;
+
+                    if (_windowFormat != default && _pipelines[key] == IntPtr.Zero)
+                    {
+                        _pipelines[key] = Build(key);
+                    }
+                }
             }
         }
+
+        // the pictures and the fade, the border, the darkness, the alternative lights
+        private static readonly GfxBlend[] _composite = { GfxBlend.AlphaBlend, GfxBlend.Opaque, GfxBlend.Multiply, GfxBlend.AltLights };
 
         private void BuildKnown(GfxProgram program)
         {
@@ -297,7 +323,7 @@ namespace ClassicUO.Graphics.SdlGpu
             };
             var colour = new SDL_GPUColorTargetDescription
             {
-                format = SdlGpuGfxDevice.Format(key >> FloatShift != 0 ? GfxFormat.R32F : GfxFormat.Rgba8), blend_state = Blend((GfxBlend)(key >> BlendShift & 15))
+                format = (key >> ColourShift) switch { Float => SdlGpuGfxDevice.Format(GfxFormat.R32F), Window => _windowFormat, _ => Ordinary }, blend_state = Blend((GfxBlend)(key >> BlendShift & 15))
             };
             var info = new SDL_GPUGraphicsPipelineCreateInfo
             {

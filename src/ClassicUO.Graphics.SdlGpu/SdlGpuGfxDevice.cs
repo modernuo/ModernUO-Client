@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using Microsoft.Xna.Framework;
 using static SDL3.SDL;
 
@@ -36,19 +37,42 @@ namespace ClassicUO.Graphics.SdlGpu
         private readonly HashSet<IntPtr> _textures = new(), _buffers = new(); // all that are not released
         private bool _disposed;
 
+        /// <summary>What the back buffer of a frame is. Known at its first draw on it.</summary>
+        private enum Way
+        {
+            Unknown,
+
+            /// <summary>The window's texture.</summary>
+            Window,
+
+            /// <summary>The texture <see cref="_backBuffer"/>, which <see cref="Present"/> copies to the window's.</summary>
+            Copy,
+
+            /// <summary>The window gave no texture: the draws are left out.</summary>
+            Dropped
+        }
+
         // ---- the frame ----
         private IntPtr _commands;
         private bool _refused; // SDL gave no command buffer for this frame
         private bool _asked, _acquired; // the command buffer asked for the window's texture, and got it
+        private Way _way;
+        private IntPtr _windowTexture; // of this frame; zero before it is asked for, and when there is none
+        private uint _windowWidth, _windowHeight;
+        private readonly bool _alwaysCopies;
+        private bool _reads; // see WillRead
+        private bool _stale; // the last picture went into the window's texture, not into _backBuffer
         private int _uncleaned; // submits of drawing since SDL last let go of the finished ones
         private long _uploadedBefore; // by the frames before this one
 
         /// <param name="device">SDL's; its owner destroys it, after this object.</param>
-        /// <param name="width">Of the back buffer, a texture that is copied to the window.</param>
+        /// <param name="width">Of the back buffer: the window's texture where that has this size, or one that is copied to it.</param>
         /// <param name="window">Claimed for the device; zero: none, and no <see cref="Present"/>.</param>
+        /// <param name="copies">Never draw into the window's texture.</param>
         /// <exception cref="InvalidOperationException">There is no memory. Nothing is left behind.</exception>
-        internal SdlGpuGfxDevice(ISdlGpuApi api, IntPtr device, int width, int height, IntPtr window = default) : base(true)
+        internal SdlGpuGfxDevice(ISdlGpuApi api, IntPtr device, int width, int height, IntPtr window = default, bool copies = false) : base(true)
         {
+            _alwaysCopies = copies || window == IntPtr.Zero;
             _api = api;
             _window = window;
             _device = device;
@@ -171,6 +195,8 @@ namespace ClassicUO.Graphics.SdlGpu
             return new SdlGpuTexture(this, handle, width, height, format);
         }
 
+        private const SDL_GPUTextureUsageFlags ColourTarget = SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_COLOR_TARGET;
+
         protected override GfxTarget CreateTargetCore(int width, int height, GfxFormat format, GfxDepthBuffer depth, bool preserve)
         {
             if (format == GfxFormat.BackBuffer)
@@ -178,7 +204,7 @@ namespace ClassicUO.Graphics.SdlGpu
                 format = GfxFormat.Rgba8;
             }
 
-            IntPtr colour = NewTexture(width, height, Format(format), SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_COLOR_TARGET);
+            IntPtr colour = NewTexture(width, height, Format(format), ColourTarget);
 
             if (colour == IntPtr.Zero)
             {
@@ -331,6 +357,7 @@ namespace ClassicUO.Graphics.SdlGpu
 
             if (!wait)
             {
+                EndWay();
                 LastFrameUploadBytes = _uploads.Bytes - _uploadedBefore;
                 _uploadedBefore = _uploads.Bytes;
                 LastFrameSubmits = _uploads.Submits - _uploadSubmitsBefore + _submits + (_commands == IntPtr.Zero ? 0 : 1);
@@ -460,25 +487,52 @@ namespace ClassicUO.Graphics.SdlGpu
 
         // ---- the window ----
 
-        /// <summary>The window's texture, for the drawing command buffer of this frame, which must then be submitted and not be
-        /// cancelled. Ends the pass. Waits while two frames are in flight. Late in the frame: what is recorded before it does
-        /// not wait.</summary>
-        /// <param name="width">May differ from that of the back buffer.</param>
-        /// <returns>Zero when the window shows nothing, or on a failure, which is counted.</returns>
-        internal IntPtr AcquireWindow(out uint width, out uint height)
-        {
-            EndPass();
-            (width, height) = (0, 0);
-            IntPtr commands = Commands();
+        /// <summary>The window's texture, when this frame draws into it or copies to it; zero before that is known.</summary>
+        internal IntPtr WindowTexture => _windowTexture;
 
-            if (commands == IntPtr.Zero)
+        /// <summary>Stopwatch ticks that the current frame waited for the window's texture, until its <see cref="Present"/>.</summary>
+        internal long WindowWait { get; private set; }
+
+        /// <summary>See <see cref="GfxHost.WillRead"/>.</summary>
+        internal void WillRead() => _reads = true;
+
+        // At the first draw on the back buffer, so that the wait comes after the building of the frame.
+        private void ChooseWay()
+        {
+            if (_alwaysCopies || _reads)
             {
-                return IntPtr.Zero;
+                _way = Way.Copy;
+
+                return;
             }
 
+            long start = Stopwatch.GetTimestamp();
+            _windowTexture = AskWindow();
+            WindowWait += Stopwatch.GetTimestamp() - start;
+
+            // SDL makes the textures again when the window changes, so size and format can be others than the frame was made for
+            _way = _windowTexture == IntPtr.Zero ? Way.Dropped
+                : _windowWidth == (uint)_backBuffer.Width && _windowHeight == (uint)_backBuffer.Height && _pipelines.HasWindowFormat(_api.WindowFormat(_device, _window)) ? Way.Window
+                : Way.Copy;
+
+            _stale |= _way == Way.Window;
+        }
+
+        // The window's texture goes with the commands that have it, whoever ends them.
+        private void EndWay()
+        {
+            _way = Way.Unknown;
+            _windowTexture = IntPtr.Zero;
+            _reads = false;
+            WindowWait = 0;
+        }
+
+        // no pass is open
+        private IntPtr AskWindow()
+        {
             _asked = true;
 
-            if (!_api.AcquireSwapchain(commands, _window, out IntPtr texture, out width, out height))
+            if (!_api.AcquireSwapchain(_commands, _window, out IntPtr texture, out _windowWidth, out _windowHeight))
             {
                 _uploads.Failed();
 
@@ -490,27 +544,51 @@ namespace ClassicUO.Graphics.SdlGpu
             return texture;
         }
 
-        /// <summary>Copies the back buffer to the window and submits the frame. The back buffer keeps its picture.</summary>
+        /// <summary>The window's texture, for the drawing command buffer of this frame, which must then be submitted and not be
+        /// cancelled. Ends the pass. Waits while two frames are in flight. Late in the frame: what is recorded before it does
+        /// not wait.</summary>
+        /// <param name="width">May differ from that of the back buffer.</param>
+        /// <returns>Zero when the window shows nothing, or on a failure, which is counted.</returns>
+        internal IntPtr AcquireWindow(out uint width, out uint height)
+        {
+            EndPass();
+            IntPtr texture = Commands() == IntPtr.Zero ? IntPtr.Zero : AskWindow();
+            (width, height) = texture == IntPtr.Zero ? (0, 0) : (_windowWidth, _windowHeight);
+
+            return texture;
+        }
+
+        /// <summary>Submits the frame, which shows it. If it was not drawn into the window's texture, the back buffer is copied to
+        /// that before, and keeps its picture.</summary>
         /// <param name="shown">The window gave a texture.</param>
         /// <returns>False: the drawing is lost.</returns>
         internal bool Present(out bool shown)
         {
-            IntPtr texture = AcquireWindow(out uint width, out uint height);
+            EndPass(); // a clear that waits may be all there is
 
-            shown = texture != IntPtr.Zero;
+            // with nothing on the back buffer the window keeps its picture
+            if (_way == Way.Copy && _windowTexture == IntPtr.Zero || _way == Way.Unknown && !_stale)
+            {
+                _windowTexture = AcquireWindow(out _, out _);
+            }
 
-            if (shown)
+            shown = _windowTexture != IntPtr.Zero || _way == Way.Unknown && _stale && !_refused;
+
+            if (_windowTexture != IntPtr.Zero && _way != Way.Window)
             {
                 _api.Blit(_commands, new SDL_GPUBlitInfo
                 {
                     source = new SDL_GPUBlitRegion { texture = _backBuffer.Handle, w = (uint)_backBuffer.Width, h = (uint)_backBuffer.Height },
-                    destination = new SDL_GPUBlitRegion { texture = texture, w = width, h = height },
+                    destination = new SDL_GPUBlitRegion { texture = _windowTexture, w = _windowWidth, h = _windowHeight },
                     load_op = SDL_GPULoadOp.SDL_GPU_LOADOP_DONT_CARE, filter = SDL_GPUFilter.SDL_GPU_FILTER_NEAREST
                 });
             }
 
             return Submit();
         }
+
+        /// <summary>The recorded commands have the window's texture.</summary>
+        internal bool HoldsWindow => _acquired;
 
         internal Point BackBufferSize => new(_backBuffer.Width, _backBuffer.Height);
 
@@ -534,6 +612,11 @@ namespace ClassicUO.Graphics.SdlGpu
             SdlGpuTarget old = _backBuffer;
             _backBuffer = next;
 
+            if (_way == Way.Window)
+            {
+                _way = Way.Copy; // the window's texture has the old size
+            }
+
             if (_target == null)
             {
                 MovePass();
@@ -549,6 +632,7 @@ namespace ClassicUO.Graphics.SdlGpu
         internal void EndCommands()
         {
             CloseRender();
+            EndWay();
 
             if (_commands != IntPtr.Zero)
             {
@@ -575,7 +659,19 @@ namespace ClassicUO.Graphics.SdlGpu
         // nothing can be read.
         protected override void ReadPixelsCore(GfxTarget target, in Rectangle rect, Span<byte> into)
         {
+            // The window's texture cannot be read, and the submit in here would show the picture before it is complete. A frame that
+            // has not asked for it yet takes the copy.
+            _reads |= _way == Way.Unknown;
             EndPass();
+
+            if (_acquired || target == null && (_stale || _way == Way.Dropped))
+            {
+                _readFailed = true;
+                into.Clear();
+
+                return;
+            }
+
             var info = new SDL_GPUTransferBufferCreateInfo { usage = SDL_GPUTransferBufferUsage.SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD, size = (uint)into.Length };
             IntPtr memory = _api.CreateTransferBuffer(_device, info);
             byte* pixels = null;

@@ -1534,6 +1534,12 @@ namespace ClassicUO
             DevTools.TransitionTelemetry.BeginDraw();
 #endif
             _drawStartTs = Stopwatch.GetTimestamp();
+
+            if (ReadsPicture)
+            {
+                GraphicsHost.WillRead();
+            }
+
             if (LoopStats.On) LoopStats.NoteDraw();
             bool assetFallback = AssetWake.FallbackTick != long.MaxValue && Time.Ticks >= AssetWake.FallbackTick;
             bool assetScheduled = assetFallback && AssetWake.FallbackScheduled;
@@ -1693,17 +1699,25 @@ namespace ClassicUO
             FrameStats.End(FramePhase.Draw);
         }
 
+        // This frame's Draw reads the back buffer, or a target after the composite.
+        private bool ReadsPicture => _screenshotPath != null || _worldShotPath != null
+#if CUO_DEVTOOLS
+            || DevTools.TransitionTelemetry.Enabled || Game.Scenes.LightFrameLog.Active || Game.Scenes.FrameBurst.Active || GfxRecorder.Records(Gfx)
+#endif
+            ;
+
         void IHostedGame.EndFrame()
         {
+            long windowWait = GraphicsHost.WindowWait; // in the composite, and part of the present
             // the frame build time (Draw to Present, without the present) for the debug overlay's possible frames/s
-            CUOEnviroment.LastFrameBuildMs = (Stopwatch.GetTimestamp() - _drawStartTs) * 1000.0 / Stopwatch.Frequency;
+            CUOEnviroment.LastFrameBuildMs = (Stopwatch.GetTimestamp() - _drawStartTs - windowWait) * 1000.0 / Stopwatch.Frequency;
 #if CUO_DEVTOOLS
             GfxRecorder.EndFrame(Gfx);
-            long presentStart = VsyncPresentCheck.On ? Stopwatch.GetTimestamp() : 0;
+            long presentStart = VsyncPresentCheck.On ? Stopwatch.GetTimestamp() - windowWait : 0;
 #endif
             if (DevBench.FrameStats)
             {
-                FrameStats.BeforeEndDraw();
+                FrameStats.BeforeEndDraw(windowWait);
                 GraphicsHost.Present();
                 FrameStats.Set(FrameCounter.GpuSubmits, GraphicsHost.FrameSubmits);
                 FrameStats.AfterEndDraw();
