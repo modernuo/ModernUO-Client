@@ -5,25 +5,28 @@ using MUOC.Graphics.Fna;
 
 namespace MUOC.UnitTests.Graphics
 {
-    /// <summary>GraphicsDeviceManager and its device without either: writes the calls down, and a reset takes over the wanted
+    /// <summary>FNA's device without FNA: writes the calls down, and a reset takes over the wanted
     /// settings and raises the event as FNA's does. A change that changes nothing resets nothing.</summary>
     internal sealed class FakeFnaHostDevice : IFnaHostDevice
     {
-        public readonly List<string> Calls = new();
+        public List<string> Calls = new();
         public readonly RecordingGfxDevice Recording = new();
         public int Type = FnaHost.SdlGpuDriver;
         public IntPtr GpuDevice = 7;
         public bool MailboxSupported = true, ImmediateSupported = true, InstancingThrows;
+        public bool OutlivesHost; // as the device of FNA's game
         public string[] Displays = { "one", "two" };
         public int Display;
+        public ulong WindowFlags = 2;
 
         private int _width = 800, _height = 480;
         private bool _vsync = true, _changed;
         private Action _reset;
 
         public bool Exists { get; set; }
-        public int WantedWidth { get => _width; set { _width = value; _changed = true; } }
-        public int WantedHeight { get => _height; set { _height = value; _changed = true; } }
+        public int WantedWidth => _width;
+        public int WantedHeight => _height;
+        public void WantSize(int width, int height) => (_width, _height, _changed) = (width, height, true);
         public bool WantedVSync { get => _vsync; set { _vsync = value; _changed = true; } }
         public int BackBufferWidth { get; private set; }
         public int BackBufferHeight { get; private set; }
@@ -38,7 +41,27 @@ namespace MUOC.UnitTests.Graphics
             return calls;
         }
 
-        public void Configure() => Calls.Add("configure");
+        public ulong PrepareWindow()
+        {
+            Calls.Add("prepare");
+
+            return WindowFlags;
+        }
+
+        public void Create(IntPtr window, int width, int height)
+        {
+            Calls.Add($"create {window} {width}x{height}");
+            Exists = true;
+            _changed = false;
+            TakeOver();
+        }
+
+        public void Present() => Calls.Add("present");
+        public void Dispose()
+        {
+            Calls.Add("dispose");
+            Exists = OutlivesHost;
+        }
 
         public void ApplyChanges()
         {
@@ -51,13 +74,6 @@ namespace MUOC.UnitTests.Graphics
             _changed = false;
             TakeOver();
             _reset?.Invoke();
-        }
-
-        /// <summary>What the game does before Initialize; the settings still count as changed after it.</summary>
-        public void GameCreatesDevice()
-        {
-            Exists = true;
-            TakeOver();
         }
 
         private void TakeOver() => (BackBufferWidth, BackBufferHeight, VSyncInForce) = (_width, _height, _vsync);
@@ -79,7 +95,6 @@ namespace MUOC.UnitTests.Graphics
             _reset?.Invoke();
         }
 
-        public void UseBestProfile() => Calls.Add("profile");
         public int Driver(out IntPtr sdlGpuDevice)
         {
             sdlGpuDevice = GpuDevice;

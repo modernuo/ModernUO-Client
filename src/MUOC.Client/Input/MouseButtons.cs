@@ -1,5 +1,6 @@
 ﻿// SPDX-License-Identifier: BSD-2-Clause
 // Copyright (c) 2025, andreakarasho
+// Copyright (c) 2026, ModernUO Development Team
 
 namespace MUOC.Input
 {
@@ -13,5 +14,11 @@ namespace MUOC.Input
         XButton2 = 5,
 
         Size = 6,
+    }
+
+    internal enum ButtonState
+    {
+        Released = 0,
+        Pressed = 1
     }
 }

@@ -1,0 +1,131 @@
+name: SDL natives
+
+# Builds the Linux and macOS SDL3 libraries from external/SDL (our fork) and uploads them. Commits nothing: the files are
+# taken over into external/lib64 and external/osx by hand. By hand only; GitHub offers a manual workflow once this file is on
+# the default branch.
+on:
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  # as tools/sdl/build-sdl.ps1, but with the C library: only the Windows build does without
+  SDL_OPTIONS: >-
+    -DCMAKE_BUILD_TYPE=Release -DSDL_SHARED=ON -DSDL_STATIC=OFF -DSDL_TEST_LIBRARY=OFF -DSDL_TESTS=OFF -DSDL_EXAMPLES=OFF
+
+jobs:
+  linux-x64:
+    runs-on: ubuntu-latest
+    # Steam Runtime 3 (glibc 2.31), so that the library also loads on older distributions. The tag "latest" of 2026-12-24.
+    container: registry.gitlab.steamos.cloud/steamrt/sniper/sdk@sha256:ee829e4437aa6470b1c094ce52b99f4723ac4b32ccd0c8e13e8750a9949d728c
+    timeout-minutes: 30
+
+    steps:
+    - uses: actions/checkout@v5
+      with:
+        persist-credentials: false
+
+    # the checkout belongs to another user than the container's
+    - name: Get SDL
+      run: |
+        git config --global --add safe.directory '*'
+        git submodule update --init external/SDL
+
+    - name: Build
+      run: |
+        commit="$(git -C external/SDL rev-parse HEAD)"
+        branch="$(git config -f .gitmodules submodule.external/SDL.branch)"
+        cmake -S external/SDL -B build $SDL_OPTIONS "-DCMAKE_C_FLAGS=-ffile-prefix-map=$PWD/=" "-DSDL_VENDOR_INFO=modernuo $branch ${commit:0:9}"
+        cmake --build build --parallel "$(nproc)"
+        mkdir out
+        cp -L build/libSDL3.so.0 out/libSDL3.so.0
+        {
+          echo "libSDL3.so.0 built from github.com/modernuo/SDL $branch at $commit"
+          echo "SDL_VENDOR_INFO: modernuo $branch ${commit:0:9}"
+          echo "Built $(date -u +'%Y-%m-%d %H:%M') UTC with .github/workflows/sdl-natives.yml (Steam Runtime 3, $(cc --version | head -1))"
+          echo "SHA256 $(sha256sum out/libSDL3.so.0 | cut -d' ' -f1)"
+        } | tee out/libSDL3.so.0.version
+
+    # Against the committed library: no function may be missing, nor a system library that SDL loads while it runs (without
+    # its headers SDL leaves out a whole backend, such as Wayland or PipeWire)
+    - name: Check
+      run: |
+        functions() { nm -D --defined-only "$1" | awk '{ sub(/@.*/, "", $3); print $3 }' | grep '^SDL_' | sort -u; }
+        libraries() { strings "$1" | grep -oE '^lib[A-Za-z0-9_.+-]+\.so(\.[0-9]+)*$' | sort -u; }
+        old=external/lib64/libSDL3.so.0
+        new=out/libSDL3.so.0
+        test "$(functions "$old" | wc -l)" -gt 1000
+        functions "$old" > functions.old; functions "$new" > functions.new
+        libraries "$old" > libraries.old; libraries "$new" > libraries.new
+        diff functions.old functions.new || true
+        diff libraries.old libraries.new || true
+        echo "newest glibc symbol: $(objdump -T "$new" | grep -oE 'GLIBC_[0-9.]+' | sort -uV | tail -1)"
+        test -z "$(comm -23 functions.old functions.new)"
+        test -z "$(comm -23 libraries.old libraries.new)"
+
+    - uses: actions/upload-artifact@v4
+      if: ${{ !cancelled() }}
+      with:
+        name: sdl-linux-x64
+        path: out/
+        if-no-files-found: error
+        retention-days: 7
+
+  macos-universal:
+    runs-on: macos-15
+    timeout-minutes: 30
+
+    steps:
+    - uses: actions/checkout@v5
+      with:
+        persist-credentials: false
+
+    - name: Get SDL
+      run: git submodule update --init external/SDL
+
+    # the oldest systems are those of the library it replaces; the linker signs the arm64 half (ad hoc), which is enough
+    # for a library that is not distributed on its own
+    - name: Build
+      run: |
+        commit="$(git -C external/SDL rev-parse HEAD)"
+        branch="$(git config -f .gitmodules submodule.external/SDL.branch)"
+        cmake -S external/SDL -B build $SDL_OPTIONS "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=10.13 \
+          "-DCMAKE_C_FLAGS=-ffile-prefix-map=$PWD/=" "-DCMAKE_OBJC_FLAGS=-ffile-prefix-map=$PWD/=" \
+          "-DSDL_VENDOR_INFO=modernuo $branch ${commit:0:9}"
+        cmake --build build --parallel "$(sysctl -n hw.ncpu)"
+        mkdir out
+        cp -L build/libSDL3.0.dylib out/libSDL3.0.dylib
+        {
+          echo "libSDL3.0.dylib built from github.com/modernuo/SDL $branch at $commit"
+          echo "SDL_VENDOR_INFO: modernuo $branch ${commit:0:9}"
+          echo "Built $(date -u +'%Y-%m-%d %H:%M') UTC with .github/workflows/sdl-natives.yml (macOS $(sw_vers -productVersion), $(cc --version | head -1))"
+          echo "SHA256 $(shasum -a 256 out/libSDL3.0.dylib | cut -d' ' -f1)"
+        } | tee out/libSDL3.0.dylib.version
+
+    - name: Check
+      run: |
+        functions() { nm -gU -arch "$2" "$1" | awk '{ print $3 }' | grep '^_SDL_' | sort -u; }
+        old=external/osx/libSDL3.0.dylib
+        new=out/libSDL3.0.dylib
+        for arch in arm64 x86_64; do
+          functions "$old" "$arch" > functions.old; functions "$new" "$arch" > functions.new
+          test "$(wc -l < functions.old)" -gt 1000
+          diff functions.old functions.new || true
+          test -z "$(comm -23 functions.old functions.new)"
+          vtool -arch "$arch" -show-build "$new"
+        done
+        otool -D "$new" | grep -q '@rpath/libSDL3.0.dylib'
+        codesign --verify --verbose "$new"
+
+    - uses: actions/upload-artifact@v4
+      if: ${{ !cancelled() }}
+      with:
+        name: sdl-macos-universal
+        path: out/
+        if-no-files-found: error
+        retention-days: 7

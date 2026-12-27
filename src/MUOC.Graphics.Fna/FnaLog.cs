@@ -13,7 +13,7 @@ namespace MUOC.Graphics.Fna
         /// </summary>
         internal static volatile string Adapter;
 
-        /// <summary>Before the game is made, whose platform code hooks FNA3D's callbacks.</summary>
+        /// <summary>Before the game is made or <see cref="FnaHost.StartPlatform"/>, whose platform code hooks FNA3D's callbacks.</summary>
         /// <param name="error">Every error that <see cref="ListenForLostDevice"/> does not take. FNA throws after it returns, in
         /// a native callback, which NativeAOT turns into a fail-fast.</param>
         public static void Listen(Action<string> error)
@@ -22,8 +22,9 @@ namespace MUOC.Graphics.Fna
             FNALoggerEXT.LogInfo = Info;
         }
 
-        /// <summary>After the game is made. The handler gets a lost device that a native call reported and then returned from
-        /// cleanly. It runs inside that call, on its thread: it may only record the loss.</summary>
+        /// <summary>After the game is made or <see cref="FnaHost.StartPlatform"/>. The handler gets a lost device that a native
+        /// call reported and then returned from cleanly. It runs inside that call, on its thread: it may only record the
+        /// loss.</summary>
         public static void ListenForLostDevice(Action<string> lost) => FnaErrorHook.Install(lost);
 
 #if MUOC_DEVTOOLS

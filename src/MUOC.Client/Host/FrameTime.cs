@@ -1,0 +1,9 @@
+using System;
+
+namespace MUOC.Host
+{
+    /// <summary>The clock of a frame.</summary>
+    /// <param name="Total">Since the start: the sum of all <paramref name="Elapsed"/>, so a stall that was cut short is not in it.</param>
+    /// <param name="Elapsed">Since the last update.</param>
+    public readonly record struct FrameTime(TimeSpan Total, TimeSpan Elapsed);
+}

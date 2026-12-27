@@ -615,7 +615,8 @@ namespace MUOC.UnitTests.Game.WorldMapTiles
 
             string log = Logged(() =>
             {
-                while (Stopwatch.GetTimestamp() < end)
+                // two seconds, and on a slow machine as long as it takes to have raced at all
+                while (Stopwatch.GetTimestamp() is long now && (now < end || ((rounds <= 10 || uploads <= 10) && now < end + 30 * Stopwatch.Frequency)))
                 {
                     rounds++;
                     var textures = new FakeTextures(true);

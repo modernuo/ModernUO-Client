@@ -8,7 +8,6 @@ using MUOC.Input;
 using MUOC.Renderer;
 using MUOC.Utility;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Input;
 using SDL3;
 using System;
 using System.Collections.Generic;

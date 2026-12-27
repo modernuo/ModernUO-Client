@@ -8,4 +8,4 @@
 [submodule "external/SDL"]
 	path = external/SDL
 	url = https://github.com/modernuo/SDL.git
-	branch = modernuo/3.4.18-patched
+	branch = modernuo/3.4.22-patched
