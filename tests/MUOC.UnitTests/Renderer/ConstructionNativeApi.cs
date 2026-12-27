@@ -1,10 +1,8 @@
 #if MUOC_DEVTOOLS
-extern alias sdl3core;
-
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
-using static sdl3core::SDL3.SDL;
+using static SDL3.SDL;
 using Xunit;
 
 namespace MUOC.UnitTests.Renderer;

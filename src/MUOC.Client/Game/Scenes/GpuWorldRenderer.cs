@@ -1,5 +1,3 @@
-extern alias sdl3core;
-
 using System;
 using System.IO;
 using MUOC.Assets;
@@ -15,7 +13,7 @@ using Microsoft.Xna.Framework;
 using Uo.Pack;
 using Uo.Buffers;
 using Uo.Render;
-using GpuTextureFormat = sdl3core::SDL3.SDL.SDL_GPUTextureFormat;
+using GpuTextureFormat = SDL3.SDL.SDL_GPUTextureFormat;
 
 namespace MUOC.Game.Scenes
 {
@@ -319,7 +317,7 @@ namespace MUOC.Game.Scenes
                 _pack.LandRemap = null;
                 _landSeason = (Season)0xFF;
                 _world = WorldRenderer.CreateExternal(_device, GpuTextureFormat.SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, _pack, options);
-                _world.ClearColor = new sdl3core::SDL3.SDL.SDL_FColor { r = 0, g = 0, b = 0, a = 1 };
+                _world.ClearColor = new SDL3.SDL.SDL_FColor { r = 0, g = 0, b = 0, a = 1 };
                 Log.Trace($"GPU world renderer: facet {facet}, shaders {_world.Renderer.ShaderFormat}");
                 ArmLoadLog($"facet {facet}, new world");
 

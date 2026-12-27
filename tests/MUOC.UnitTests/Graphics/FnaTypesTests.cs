@@ -20,7 +20,7 @@ namespace MUOC.UnitTests.Graphics
                 .Where(f => Path.GetFileName(f) is not ("MUOC.Graphics.Fna.dll" or "MUOC.UnitTests.dll"))
                 .Select(ModuleDefinition.ReadModule).ToList();
 
-            // those that reference FNA
+            // those that use FNA or its basic types
             foreach (string name in new[] { "muoc", "MUOC.Renderer", "MUOC.Graphics", "MUOC.IO", "MUOC.Utility" })
             {
                 Assert.Contains(modules, m => m.Assembly.Name.Name == name);
@@ -54,6 +54,7 @@ namespace MUOC.UnitTests.Graphics
         private static readonly (string Path, string Reason)[] Files =
         {
             ("src/MUOC.Graphics.Fna/", "the backend"),
+            ("src/Uo.Xna/", "the interface that Color implements is declared there"),
             ("tests/MUOC.UnitTests/Graphics/FakeFnaDevice.cs", "the backend's device in the tests"),
             ("tests/MUOC.UnitTests/Graphics/FnaGfxDeviceTests.cs", "tests the backend"),
             ("tests/MUOC.UnitTests/Graphics/FnaImageTests.cs", "compares the backend's PNG reader with FNA's"),

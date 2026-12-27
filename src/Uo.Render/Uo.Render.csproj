@@ -23,7 +23,7 @@
   <ItemGroup>
     <ProjectReference Include="..\Uo.Pack\Uo.Pack.csproj" />
     <Compile Remove="PixelExpand.cs" />
-    <ProjectReference Include="..\..\external\FNA\lib\SDL3-CS\SDL3\SDL3.Core.csproj" />
+    <ProjectReference Include="..\Uo.Sdl3\Uo.Sdl3.csproj" />
   </ItemGroup>
 
   <!-- The shader variants, in one list: each is compiled to <File>.dxil and <File>.spv in Shaders\compiled\ and embedded as

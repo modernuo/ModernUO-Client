@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using static SDL3.SDL;
+using static SDL3.SdlNative;
 
 namespace Uo.Render;
 
@@ -1147,7 +1148,7 @@ public sealed unsafe partial class Renderer : IDisposable
         fixed (SDL_GPUDepthStencilTargetInfo* depthPtr = &depth)
         fixed (FrameUniforms* uniforms = &u)
         {
-            var pass = Native.SDL_BeginGPURenderPass(cmd, colorPtr, 1, depthPtr);
+            var pass = SDL_BeginGPURenderPass(cmd, colorPtr, 1, depthPtr);
             if (f.ChunkCount > 0 && f.Instances > 0)
             {
                 BindSelected<TSubmission>(pass, opaque, ref f, vx, vy, vw, vh);

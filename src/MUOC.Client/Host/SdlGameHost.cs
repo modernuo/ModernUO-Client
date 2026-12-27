@@ -2,11 +2,10 @@ using System;
 using System.Diagnostics;
 using MUOC.Graphics;
 using MUOC.Graphics.Fna;
-using Microsoft.Xna.Framework;
 
 namespace MUOC.Host
 {
-    /// <summary>own_window: our window, our event pump and our loop. FNA only draws and plays sound.</summary>
+    /// <summary>own_window: our window, our event pump and our loop. FNA only draws, and plays the sound unless sdl_audio is on.</summary>
     internal sealed class SdlGameHost : IGameHost, IPumpTarget
     {
         private readonly IHostedGame _game;
@@ -23,19 +22,19 @@ namespace MUOC.Host
         private bool _suppressed, _active, _mouseVisible;
 
         /// <summary>Starts the platform and makes the hidden window. The device follows when the game runs.</summary>
-        public SdlGameHost(IHostedGame game, bool vsync, bool mailbox, bool highDpi) : this(game, new SdlWindowApi(), () =>
+        public SdlGameHost(IHostedGame game, bool vsync, bool mailbox, bool highDpi, Action serveSound = null) : this(game, new SdlWindowApi(), () =>
         {
             FnaHost.StartPlatform();
 
             return new FnaHost(vsync, mailbox);
-        }, highDpi)
+        }, highDpi, serveSound: serveSound)
         {
         }
 
         /// <param name="startGraphics">Starts the platform too.</param>
         /// <param name="events">SDL's when null, as with the other two.</param>
         /// <param name="ticks">See <see cref="FrameClock"/>.</param>
-        /// <param name="serveSound">See <see cref="ServeSound"/>.</param>
+        /// <param name="serveSound">What <see cref="ServeSound"/> calls; null for a game without sound.</param>
         internal SdlGameHost(IHostedGame game, ISdlWindowApi sdl, Func<GfxHost> startGraphics, bool highDpi, ISdlEvents events = null,
             Func<long> ticks = null, Action serveSound = null)
         {
@@ -45,7 +44,7 @@ namespace MUOC.Host
             _window = new SdlHostWindow(sdl, Graphics.PrepareWindow(), highDpi);
             _pump = new EventPump(events ?? new SdlEvents(_window), this);
             _ticks = ticks ?? SystemTicks();
-            _serveSound = serveSound ?? FrameworkDispatcher.Update;
+            _serveSound = serveSound;
         }
 
         private static Func<long> SystemTicks()
@@ -155,7 +154,7 @@ namespace MUOC.Host
 
         public void SuppressDraw() => _suppressed = true;
 
-        public void ServeSound() => _serveSound();
+        public void ServeSound() => _serveSound?.Invoke();
 
         public void StartTextInput() => _sdl.StartTextInput(_window.Handle);
 

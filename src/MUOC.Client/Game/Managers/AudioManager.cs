@@ -9,7 +9,7 @@ using MUOC.Configuration;
 using MUOC.IO.Audio;
 using MUOC.Assets;
 using MUOC.Utility.Logging;
-using Microsoft.Xna.Framework.Audio;
+using MUOC.Graphics.Fna;
 
 namespace MUOC.Game.Managers
 {
@@ -17,8 +17,8 @@ namespace MUOC.Game.Managers
     {
         const float SOUND_DELTA = 250;
 
-        private bool _canReproduceAudio = true;
-        // sound effects FNA is playing, oldest first: at most Renderer.Sounds.Sound.MaxPlayingSounds, and their PCM within
+        private ISoundOutput _output; // null until Initialize, and without an audio device: nothing plays
+        // the sound effects that play, oldest first: at most Renderer.Sounds.Sound.MaxPlayingSounds, and their PCM within
         // MaxPlayingBytes (LimitPlaying stops the oldest), so native copies stay bounded however many ids a shard plays
         private readonly LinkedList<UOSound> _currentSounds = new LinkedList<UOSound>();
         private readonly UOMusic[] _currentMusic = { null, null };
@@ -27,23 +27,14 @@ namespace MUOC.Game.Managers
         public int DeathMusicIndex { get; } = 42;
 
         /// <summary>Test seam (GameController.CreateForTests): plays nothing, as on a machine without audio hardware.</summary>
-        internal static AudioManager CreateSilentForTests() => new AudioManager { _canReproduceAudio = false };
+        internal static AudioManager CreateSilentForTests() => new AudioManager();
 
         public void Initialize()
         {
 #if MUOC_DEVTOOLS
             if (Replay.ReplayOfflineHost.Active is { } offline) { offline.Effects.Audio(); return; }
 #endif
-            try
-            {
-                // Probe for audio hardware. FNA rejects sample rates outside FAudio's supported range.
-                new DynamicSoundEffectInstance(22050, AudioChannels.Stereo).Dispose();
-            }
-            catch (NoAudioHardwareException ex)
-            {
-                Log.Warn(ex.ToString());
-                _canReproduceAudio = false;
-            }
+            _output = OpenOutput();
 
             LoginMusicIndex = Client.Game.UO.Version switch
             {
@@ -56,17 +47,40 @@ namespace MUOC.Game.Managers
             Client.Game.Deactivated += OnWindowDeactivated;
         }
 
+        /// <summary>sdl_audio chooses it. Null, with a warning, when there is no audio device.</summary>
+        internal static ISoundOutput OpenOutput()
+        {
+            bool sdl = Settings.GlobalSettings.SdlAudio;
+            string error;
+            // with the switch on nothing here touches FNA's sound, whose first use starts FAudio
+            ISoundOutput output = sdl ? SdlSoundOutput.TryOpen(out error) : FnaSoundOutput.TryOpen(out error);
+
+            if (output == null)
+            {
+                Log.Warn(error);
+            }
+            else
+            {
+                Log.Info($"sound output: {(sdl ? "SDL" : "FNA")}");
+            }
+
+            return output;
+        }
+
+        /// <summary>After <see cref="Update"/>, with our window host. FNA's game serves FNA's sound itself.</summary>
+        public void ServeOutput() => _output?.Update();
+
         private void OnWindowDeactivated(object sender, EventArgs e)
         {
 #if MUOC_DEVTOOLS
             if (Replay.ReplayOfflineHost.Active is { } offline) { offline.Effects.Audio(); return; }
 #endif
-            if (!_canReproduceAudio || ProfileManager.CurrentProfile == null || ProfileManager.CurrentProfile.ReproduceSoundsInBackground)
+            if (_output == null || ProfileManager.CurrentProfile == null || ProfileManager.CurrentProfile.ReproduceSoundsInBackground)
             {
                 return;
             }
 
-            SoundEffect.MasterVolume = 0;
+            _output.MasterVolume = 0;
         }
 
         private void OnWindowActivated(object sender, EventArgs e)
@@ -74,12 +88,12 @@ namespace MUOC.Game.Managers
 #if MUOC_DEVTOOLS
             if (Replay.ReplayOfflineHost.Active is { } offline) { offline.Effects.Audio(); return; }
 #endif
-            if (!_canReproduceAudio || ProfileManager.CurrentProfile == null || ProfileManager.CurrentProfile.ReproduceSoundsInBackground)
+            if (_output == null || ProfileManager.CurrentProfile == null || ProfileManager.CurrentProfile.ReproduceSoundsInBackground)
             {
                 return;
             }
 
-            SoundEffect.MasterVolume = 1;
+            _output.MasterVolume = 1;
         }
 
         public void PlaySound(int index)
@@ -89,7 +103,7 @@ namespace MUOC.Game.Managers
 #endif
             Profile currentProfile = ProfileManager.CurrentProfile;
 
-            if (!_canReproduceAudio || currentProfile == null)
+            if (_output == null || currentProfile == null)
             {
                 return;
             }
@@ -135,7 +149,7 @@ namespace MUOC.Game.Managers
                 return;
             }
 
-            if (sound.Play(Time.Ticks, volume))
+            if (sound.Play(_output, Time.Ticks, volume))
             {
                 sound.X = -1;
                 sound.Y = -1;
@@ -150,7 +164,7 @@ namespace MUOC.Game.Managers
 #if MUOC_DEVTOOLS
             if (Replay.ReplayOfflineHost.Active is { } offline) { offline.Effects.Audio(); return; }
 #endif
-            if (!_canReproduceAudio || !world.InGame)
+            if (_output == null || !world.InGame)
             {
                 return;
             }
@@ -205,7 +219,7 @@ namespace MUOC.Game.Managers
                 return;
             }
 
-            if (sound.Play(Time.Ticks, volume, distanceFactor))
+            if (sound.Play(_output, Time.Ticks, volume, distanceFactor))
             {
                 sound.X = x;
                 sound.Y = y;
@@ -228,7 +242,7 @@ namespace MUOC.Game.Managers
 #if MUOC_DEVTOOLS
             if (Replay.ReplayOfflineHost.Active is { } offline) { offline.Effects.Audio(); return; }
 #endif
-            if (!_canReproduceAudio)
+            if (_output == null)
             {
                 return;
             }
@@ -283,7 +297,7 @@ namespace MUOC.Game.Managers
                 _currentMusicIndices[idx] = music;
                 _currentMusic[idx] = (UOMusic) m;
 
-                _currentMusic[idx].Play(Time.Ticks, volume);
+                _currentMusic[idx].Play(_output, Time.Ticks, volume);
             }
         }
 
@@ -292,7 +306,7 @@ namespace MUOC.Game.Managers
 #if MUOC_DEVTOOLS
             if (Replay.ReplayOfflineHost.Active is { } offline) { offline.Effects.Audio(); return; }
 #endif
-            if (!_canReproduceAudio)
+            if (_output == null)
             {
                 return;
             }
@@ -330,7 +344,7 @@ namespace MUOC.Game.Managers
 #if MUOC_DEVTOOLS
             if (Replay.ReplayOfflineHost.Active is { } offline) { offline.Effects.Audio(); return; }
 #endif
-            if (!_canReproduceAudio)
+            if (_output == null)
             {
                 return;
             }
@@ -398,7 +412,7 @@ namespace MUOC.Game.Managers
 #if MUOC_DEVTOOLS
             if (Replay.ReplayOfflineHost.Active is { } offline) { offline.Effects.Audio(); return; }
 #endif
-            if (!_canReproduceAudio)
+            if (_output == null)
             {
                 return;
             }

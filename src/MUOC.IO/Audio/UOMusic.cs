@@ -3,7 +3,6 @@
 // Copyright (c) 2026, ModernUO Development Team
 
 using MUOC.Utility.Logging;
-using Microsoft.Xna.Framework.Audio;
 using System;
 using System.Diagnostics;
 
@@ -16,11 +15,12 @@ namespace MUOC.IO.Audio
     /// </summary>
     public class UOMusic : Sound
     {
-        /// <summary>Buffers kept queued in FAudio (about 0.56 s at 44.1 kHz, 1.1 s at 22.05 kHz).</summary>
+        /// <summary>Buffers kept queued in the voice (about 0.56 s at 44.1 kHz, 1.1 s at 22.05 kHz).</summary>
         private const int SubmittedTarget = 3;
 
         private readonly bool m_Repeat;
         private MusicStream m_Stream;
+        private ISoundOutput m_Output;
         private bool m_Started;
         private uint m_PlayTicks;
         private double m_BufferMs;
@@ -31,7 +31,7 @@ namespace MUOC.IO.Audio
         public UOMusic(int index, string name, bool loop, Func<System.IO.Stream> open, string source) : base(name, index)
         {
             m_Repeat = loop;
-            Channels = AudioChannels.Stereo;
+            Channels = 2;
             Delay = 0;
 
             m_Open = open;
@@ -40,12 +40,15 @@ namespace MUOC.IO.Audio
 
         private readonly Func<System.IO.Stream> m_Open;
 
+        /// <summary>Test hook: runs in <see cref="Update"/> between the flush and the stop, where the worker may end the stream.</summary>
+        internal Action<MusicStream> TestAfterFlush;
+
         private string Path { get; }
 
         /// <summary>Time from Play to the first submitted buffer, for the latest play of this track (ms).</summary>
         public double FirstBufferMilliseconds { get; private set; }
 
-        public override bool Play(uint curTime, float volume = 1.0f, float volumeFactor = 0.0f, bool spamCheck = false)
+        public override bool Play(ISoundOutput output, uint curTime, float volume = 1.0f, float volumeFactor = 0.0f, bool spamCheck = false)
         {
             // as Sound.Play: a NaN volume would reach FNA's volume setter, which throws (Codex round 3, P3)
             if (!float.IsFinite(volume) || !float.IsFinite(volumeFactor))
@@ -63,6 +66,7 @@ namespace MUOC.IO.Audio
             }
 
             m_Stream = new MusicStream(m_Open, Path, Name, m_Repeat);
+            m_Output = output;
             m_Started = false;
             m_LoopsLogged = 0;
             m_PlayTicks = curTime;
@@ -95,12 +99,12 @@ namespace MUOC.IO.Audio
                 return;
             }
 
-            if (SoundInstance == null || SoundInstance.IsDisposed || Frequency != stream.SampleRate || (int)Channels != stream.Channels)
+            if (SoundInstance == null || SoundInstance.IsDisposed || Frequency != stream.SampleRate || Channels != stream.Channels)
             {
                 DisposeInstance();
                 Frequency = stream.SampleRate;
-                Channels = (AudioChannels)stream.Channels;
-                SoundInstance = new DynamicSoundEffectInstance(Frequency, Channels);
+                Channels = stream.Channels;
+                SoundInstance = m_Output.CreateVoice(Frequency, Channels);
                 Volume = Volume; // apply the stored volume to the new instance
             }
 
@@ -109,9 +113,9 @@ namespace MUOC.IO.Audio
 
             while (SoundInstance.PendingBufferCount < SubmittedTarget && stream.TryDequeue(out byte[] buffer, out int bytes))
             {
-                SoundInstance.SubmitBuffer(buffer, 0, bytes);
+                SoundInstance.Submit(buffer, 0, bytes);
                 stream.Recycle(buffer);
-                m_BufferMs = SoundInstance.GetSampleDuration(bytes).TotalMilliseconds;
+                m_BufferMs = SoundInstance.DurationMs(bytes);
 
                 if (!submitted)
                 {
@@ -119,6 +123,16 @@ namespace MUOC.IO.Audio
                     submitted = true;
                 }
             }
+
+            // Read once: the worker may end the stream during this Update, and one that stops here must have flushed first
+            bool ended = stream.IsEnded && stream.ReadyCount == 0;
+
+            if (ended)
+            {
+                SoundInstance.Flush(); // in every Update until the end has played; the first one counts
+            }
+
+            TestAfterFlush?.Invoke(stream);
 
             if (stream.Loops != m_LoopsLogged)
             {
@@ -136,19 +150,19 @@ namespace MUOC.IO.Audio
                     SoundInstance.Play();
 
                     // Same as the old code: IsPlaying covers the first buffer's duration.
-                    DurationTime = m_PlayTicks + SoundInstance.GetSampleDuration(firstBytes).TotalMilliseconds;
+                    DurationTime = m_PlayTicks + SoundInstance.DurationMs(firstBytes);
                     FirstBufferMilliseconds = Stopwatch.GetElapsedTime(stream.Created).TotalMilliseconds;
                     Log.Trace($"music {Name}: first buffer after {FirstBufferMilliseconds:F1} ms (open {stream.OpenMilliseconds:F1} ms)");
                 }
             }
-            else if (stream.IsEnded && stream.ReadyCount == 0 && SoundInstance.PendingBufferCount == 0)
+            else if (ended && SoundInstance.PendingBufferCount == 0)
             {
                 Stop();
             }
         }
 
         /// <summary>
-        /// event_loop_idle_wait: ms until <see cref="Update"/> must run again to keep FAudio fed. 0 while the track opens, waits
+        /// event_loop_idle_wait: ms until <see cref="Update"/> must run again to keep the voice fed. 0 while the track opens, waits
         /// for decoded buffers or drains at its end; with the full queue (<see cref="SubmittedTarget"/> buffers) the length of
         /// one buffer, since the oldest one finishes within it and the two behind it still play while the next one is
         /// submitted. Infinity when nothing plays.
@@ -173,11 +187,6 @@ namespace MUOC.IO.Audio
             && SoundInstance.PendingBufferCount == 0;
 
         protected override ArraySegment<byte> GetBuffer() => ArraySegment<byte>.Empty;
-
-        protected override void OnBufferNeeded(object sender, EventArgs e)
-        {
-            // Not subscribed: Update (every frame) keeps FAudio fed from the worker's ready buffers.
-        }
 
         protected override void AfterStop()
         {

@@ -4,7 +4,7 @@ The client draws through `MUOC.Graphics`, a small interface of its own. FNA does
 
 | Project | Holds |
 |---|---|
-| `MUOC.Graphics` | `GfxDevice`, `GfxTexture`, `GfxTarget`, `GfxBuffer`, the enums and value types. Of FNA it uses only the math types |
+| `MUOC.Graphics` | `GfxDevice`, `GfxTexture`, `GfxTarget`, `GfxBuffer`, the enums and value types. It does not reference FNA; the math types come from `Uo.Xna` |
 | `MUOC.Graphics.Fna` | `FnaGfxDevice` (the interface on FNA), `FnaHost` (device creation, size, vsync, displays, screenshot, sharing with the GPU renderer), `FnaImage` (PNG), `FnaLog`, `FnaErrorHook`, `FnaDllMap` (the native libraries' file names on Linux and macOS) |
 
 The GPU world renderer (`Uo.Render`) does not use the interface. It draws with SDL_GPU on the device that FNA3D made, which `FnaHost` hands out.
@@ -30,7 +30,7 @@ The GPU world renderer (`Uo.Render`) does not use the interface. It draws with S
 
 - FNA: `FnaDllMap.Init`, called in `Main`.
 - `MUOC.Graphics.Fna`: `FnaDllMap` sets it by itself. Load by name only through `FnaDllMap.LoadFna3d`.
-- `Uo.Render` and SDL3-CS (`SDL3.Core`): `SdlLibrary` sets both by itself. A second copy of `Uo.Render` in another load context, as some tests load, leaves SDL3-CS to the first.
+- `Uo.Sdl3` (the SDL3 bindings for FNA and for all our projects): `SdlLibrary` sets it by itself, in a module initializer. The runtime runs that before the first call into the assembly, and NativeAOT runs it before `Main`. `Uo.Render` has no imports of its own.
 - `MUOC.Client`: `Bootstrap.MapOwnImports` in `Main.cs`, for the `SDL3` import in `GpuDeviceLost`.
 
 The FNA3D binaries for Linux and macOS lack our patch: they do not hand out their SDL_GPU device and have no `FNA3D_SDLGPU_GetTextureEXT`. `FnaHost.SdlGpuTexture` therefore gives zero there.
@@ -52,4 +52,4 @@ Outside `MUOC.Graphics.Fna` the client does not name `Microsoft.Xna.Framework.Gr
 - The source of `src`, `tests`, `tools` and `build` is searched for the namespace, for an alias of one of its parents, and for the library's name as a whole string. Each search has a short list of files that may have it, with the reason. A name that is put together at run time is not found.
 - The compiled modules that the unit tests reference are searched for the types and for FNA3D imports. This sees only the variant that was built.
 
-FNA's math types, `Game` and `GraphicsDeviceManager` are still used; only the constructor of `GameController` names the manager.
+FNA's `Game` and `GraphicsDeviceManager` are still used; only the constructor of `GameController` names the manager.

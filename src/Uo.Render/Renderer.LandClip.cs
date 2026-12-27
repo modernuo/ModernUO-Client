@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using static SDL3.SDL;
+using static SDL3.SdlNative;
 
 namespace Uo.Render;
 
@@ -390,13 +391,13 @@ public sealed unsafe partial class Renderer
         _landPass = 2;
         fixed (SDL_GPUDepthStencilTargetInfo* d = &depth)
         {
-            var p = Native.SDL_BeginGPURenderPass(cmd, &surface, 1, d);
+            var p = SDL_BeginGPURenderPass(cmd, &surface, 1, d);
             DrawLand(p, _landSurfacePipeline, cmd, ref f, ref u, vx, vy, vw, vh);
             SDL_EndGPURenderPass(p);
             depth.cycle = false; // Same attachment for the following clears, rather than fresh in-flight D32 images.
             _landPass = 1;
             fixed (SDL_GPUColorTargetInfo* c = &color)
-                p = Native.SDL_BeginGPURenderPass(cmd, c, 1, d);
+                p = SDL_BeginGPURenderPass(cmd, c, 1, d);
             DrawLand(p, _landColorPipeline, cmd, ref f, ref u, vx, vy, vw, vh);
             int translucent = Math.Min(f.TranslucentCount, MaxTranslucent);
             if (translucent > 0)

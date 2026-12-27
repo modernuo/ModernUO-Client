@@ -1,0 +1,35 @@
+<!-- The replay inventories (ReplayScalarCodec.cs) name this assembly with its version, so no build may change it: the
+     release workflow passes AssemblyVersion on the command line, which without TreatAsLocalProperty would win. -->
+<Project Sdk="Microsoft.NET.Sdk" TreatAsLocalProperty="AssemblyVersion">
+
+  <!-- FNA's basic types (Point, Rectangle, Color, the vectors, Matrix), unchanged and in their own namespace, so that the
+       client can use them without FNA.dll. Every .cs file here is a copy of the one at the same path under
+       external/FNA/src (FnaReferenceTests compares them); external/Directory.Build.targets takes those out of FNA.
+       Licences: LICENSE (Ms-PL) and monoxna.LICENSE (MIT), next to this file. -->
+  <PropertyGroup>
+    <OutputType>Library</OutputType>
+    <!-- FNA.Core.csproj references this project, so it cannot target anything newer than FNA does; the same C# version
+         as FNA's keeps overload choice, and with it the results, the same -->
+    <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>9</LangVersion>
+    <RootNamespace>Microsoft.Xna.Framework</RootNamespace>
+    <AssemblyVersion>1.0.0.0</AssemblyVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- FNA's own code uses internals of these types; nobody else gets them -->
+    <InternalsVisibleTo Include="FNA" />
+
+    <!-- as FNA's own AssemblyInfo.cs says; the sources mark single members -->
+    <AssemblyAttribute Include="System.CLSCompliantAttribute">
+      <_Parameter1>false</_Parameter1>
+      <_Parameter1_TypeName>System.Boolean</_Parameter1_TypeName>
+    </AssemblyAttribute>
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- src/Directory.Build.props adds the FileEmbed generator; this library embeds nothing with it -->
+    <ProjectReference Remove="..\..\external\FileEmbed\FileEmbed\FileEmbed.csproj" />
+  </ItemGroup>
+
+</Project>

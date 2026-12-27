@@ -4,6 +4,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 
 namespace MUOC.IO.Audio
 {
@@ -11,6 +12,7 @@ namespace MUOC.IO.Audio
     {
         private readonly byte[] _waveBuffer;
         private LinkedListNode<UOSound> _playingNode;
+        private long _playedAt; // sdl_audio
 
         /// <summary>Tracks an admitted play. Replay/finished-sound removal must detach the previous play first.</summary>
         public void AddToPlaying(LinkedList<UOSound> playing)
@@ -26,52 +28,34 @@ namespace MUOC.IO.Audio
             Delay = (uint) ((buffer.Length - 32) / 88.2f);
         }
 
-        /// <summary>Bytes of PCM this sound submits per play (FNA copies them into native memory while it plays).</summary>
+        /// <summary>Bytes of PCM this sound submits per play (copied into native memory while it plays).</summary>
         public int PcmBytes => _waveBuffer?.Length ?? 0;
+
+        /// <summary>An effect that ends when its queue has drained ends this long after its duration at the latest: a device that
+        /// takes nothing must not keep its voice. Longer than a device takes to start or to change.</summary>
+        internal const uint LongestDelayMs = 5000;
+
+        public override bool Play(ISoundOutput output, uint curTime, float volume = 1.0f, float volumeFactor = 0.0f, bool spamCheck = false)
+        {
+            bool played = base.Play(output, curTime, volume, volumeFactor, spamCheck);
+
+            if (played && SoundInstance.EndsWhenDrained)
+            {
+                _playedAt = Stopwatch.GetTimestamp();
+            }
+
+            return played;
+        }
+
+        /// <summary>False when the effect has played: AudioManager then stops it. The device starts a sound a little after the game's
+        /// tick, so by the clock alone its last samples would be cut off. The limit goes by a clock of its own: the game's is credited
+        /// half a second at most for one turn, and stops at its largest value.</summary>
+        public override bool IsPlaying(uint curTime) => SoundInstance is { EndsWhenDrained: true }
+            ? SoundInstance.State == SoundVoiceState.Playing && SoundInstance.PendingBufferCount > 0 && Stopwatch.GetElapsedTime(_playedAt).TotalMilliseconds < SoundInstance.DurationMs(PcmBytes) + LongestDelayMs
+            : base.IsPlaying(curTime);
 
         public bool CalculateByDistance { get; set; }
         public int X, Y;
-
-        protected override void OnBufferNeeded(object sender, EventArgs e)
-        {
-            // not needed.
-            //if (World.InGame && X >= 0 && Y >= 0 && CalculateByDistance)
-            //{
-            //    int distX = Math.Abs(X - World.Player.X);
-            //    int distY = Math.Abs(Y - World.Player.Y);
-            //    int distance = Math.Max(distX, distY);
-
-            //    float volume = ProfileManager.CurrentProfile.SoundVolume / Constants.SOUND_DELTA;
-            //    float distanceFactor = 0.0f;
-
-            //    if (distance >= 1)
-            //    {
-            //        float volumeByDist = volume / (World.ClientViewRange + 1);
-            //        distanceFactor = volumeByDist * distance;
-            //    }
-
-            //    if (distance > World.ClientViewRange)
-            //    {
-            //        Stop();
-            //        Dispose();
-            //        return;
-            //    }
-
-            //    if (ProfileManager.CurrentProfile == null || !ProfileManager.CurrentProfile.EnableSound || !Client.Game.IsActive && !ProfileManager.CurrentProfile.ReproduceSoundsInBackground)
-            //        volume = 0;
-
-            //    if (Client.Game.IsActive)
-            //    {
-            //        if (!ProfileManager.CurrentProfile.ReproduceSoundsInBackground)
-            //            volume = ProfileManager.CurrentProfile.SoundVolume / Constants.SOUND_DELTA;
-            //    }
-            //    else if (!ProfileManager.CurrentProfile.ReproduceSoundsInBackground)
-            //        volume = 0;
-
-            //    VolumeFactor = distanceFactor;
-            //    Volume = volume;
-            //}
-        }
 
         protected override ArraySegment<byte> GetBuffer()
         {

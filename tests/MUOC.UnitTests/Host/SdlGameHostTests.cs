@@ -432,7 +432,7 @@ namespace MUOC.UnitTests.Host
 
         // FNA's own exceptions; their namespace is the backend's to name
         private static Exception Fnas(string name, string message) =>
-            (Exception)Activator.CreateInstance(typeof(Microsoft.Xna.Framework.Vector2).Assembly.GetType("Microsoft.Xna.Framework." + name, true), message);
+            (Exception)Activator.CreateInstance(typeof(Microsoft.Xna.Framework.Game).Assembly.GetType("Microsoft.Xna.Framework." + name, true), message);
 
         [Fact]
         public void Missing_Graphics_Device_Shows_The_Message()

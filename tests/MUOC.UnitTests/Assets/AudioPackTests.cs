@@ -8,7 +8,6 @@ using System.Text;
 using MUOC.Assets;
 using MUOC.IO.Audio;
 using FluentAssertions;
-using Microsoft.Xna.Framework.Audio;
 using Uo.Converter;
 using Uo.Pack;
 using Xunit;
@@ -487,7 +486,7 @@ namespace MUOC.UnitTests.Assets
 
         // ------------------------------------------------------------------ what reaches FNA
 
-        // UOSound's buffer as Sound.Play hands it to DynamicSoundEffectInstance.SubmitBuffer(array, offset, count).
+        // UOSound's buffer as Sound.Play hands it to the voice, with FNA to DynamicSoundEffectInstance.SubmitBuffer(array, offset, count).
         private sealed class Probe : UOSound
         {
             public Probe(string name, int index, byte[] pcm) : base(name, index, pcm)
@@ -523,12 +522,12 @@ namespace MUOC.UnitTests.Assets
             sent.Count.Should().Be(17980);
             sent.Array!.Length.Should().Be(17980, "nothing after the samples shares the array FNA checks");
             sent.AsSpan().SequenceEqual(pcm).Should().BeTrue();
-            MUOC.IO.Audio.Sound.CanSubmit(sent.Array, sent.Offset, sent.Count, AudioChannels.Mono).Should().BeTrue();
+            MUOC.IO.Audio.Sound.CanSubmit(sent.Array, sent.Offset, sent.Count, 1).Should().BeTrue();
             AudioConst.SubmitError(sent.Array, sent.Offset, sent.Count).Should().BeNull();
 
             // the old shape (the record's payload array: PCM + 11 name bytes) is what FNA refused; both mirrors refuse it
             byte[] old = AudioConst.Payload(pcm, Encoding.UTF8.GetBytes("feet12a.wav"));
-            MUOC.IO.Audio.Sound.CanSubmit(old, 0, 17980, AudioChannels.Mono).Should().BeFalse();
+            MUOC.IO.Audio.Sound.CanSubmit(old, 0, 17980, 1).Should().BeFalse();
             AudioConst.SubmitError(old, 0, 17980).Should().NotBeNull();
             loader.Dispose();
         }
@@ -544,13 +543,13 @@ namespace MUOC.UnitTests.Assets
 
             foreach (var (a, off, count) in cases)
             {
-                MUOC.IO.Audio.Sound.CanSubmit(a, off, count, AudioChannels.Mono).Should().Be(
+                MUOC.IO.Audio.Sound.CanSubmit(a, off, count, 1).Should().Be(
                     AudioConst.SubmitError(a, off, count) == null, $"array {a?.Length}, offset {off}, count {count}");
             }
 
-            MUOC.IO.Audio.Sound.CanSubmit(new byte[100], 0, 100, AudioChannels.Mono).Should().BeTrue();
-            MUOC.IO.Audio.Sound.CanSubmit(new byte[101], 0, 100, AudioChannels.Mono).Should().BeFalse("FNA checks the array's length");
-            MUOC.IO.Audio.Sound.CanSubmit(new byte[102], 0, 102, AudioChannels.Stereo).Should().BeFalse("stereo frames are 4 bytes");
+            MUOC.IO.Audio.Sound.CanSubmit(new byte[100], 0, 100, 1).Should().BeTrue();
+            MUOC.IO.Audio.Sound.CanSubmit(new byte[101], 0, 100, 1).Should().BeFalse("FNA checks the array's length");
+            MUOC.IO.Audio.Sound.CanSubmit(new byte[102], 0, 102, 2).Should().BeFalse("stereo frames are 4 bytes");
         }
 
         [Fact]

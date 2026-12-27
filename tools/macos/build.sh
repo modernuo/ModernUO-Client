@@ -39,7 +39,7 @@ check() {
     case "$info" in *osx-arm64*) ;; *) need "the Arm64 .NET SDK (this dotnet is not osx-arm64): $(command -v dotnet)" ;; esac
   fi
   local f
-  for f in external/FNA/FNA.Core.csproj external/FNA/lib/SDL3-CS/SDL3/SDL3.Core.csproj external/FNA/lib/FAudio/csharp/FAudio.cs external/FileEmbed/FileEmbed/FileEmbed.csproj; do
+  for f in external/FNA/FNA.Core.csproj external/FNA/lib/SDL3-CS/SDL3/SDL3.Legacy.cs external/FNA/lib/FAudio/csharp/FAudio.cs external/FileEmbed/FileEmbed/FileEmbed.csproj; do
     [ -f "$root/$f" ] || { need "submodules: git submodule update --init --recursive"; break; }
   done
   [ "$missing" = 0 ] || die "install what is missing above, then run this again"
