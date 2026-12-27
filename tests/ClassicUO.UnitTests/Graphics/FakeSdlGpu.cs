@@ -107,6 +107,9 @@ namespace ClassicUO.UnitTests.Graphics
 
         /// <summary>The window shows nothing: SDL gives no texture and no error.</summary>
         public bool Minimised;
+
+        /// <summary>The window is on the screen, and still there is no texture: its surface is lost.</summary>
+        public bool NoTexture;
         public bool FailSwapchain, FailClaim, FailPresentMode, FailDevice;
 
         /// <summary>The hint or the variable, which another driver than the one asked for would come from.</summary>
@@ -160,6 +163,7 @@ namespace ClassicUO.UnitTests.Graphics
         }
 
         public void WindowSize(IntPtr window, out int width, out int height) => (width, height) = WindowPixels;
+        public bool WindowShows(IntPtr window) => !Minimised;
 
         public bool ClaimWindow(IntPtr device, IntPtr window)
         {
@@ -202,7 +206,7 @@ namespace ClassicUO.UnitTests.Graphics
             Check(Windows.ContainsKey(window), "acquired from a window that is not claimed");
             commands.AskedForWindow = true; // also when it then fails
             if (FailSwapchain) return false;
-            if (Minimised) return true;
+            if (Minimised || NoTexture) return true;
 
             if (_swapchain == null || (_swapchain.Width, _swapchain.Height) != WindowPixels)
             {
@@ -863,6 +867,7 @@ namespace ClassicUO.UnitTests.Graphics
         public string Adapter(IntPtr device) => null;
         public bool WaitIdle(IntPtr device) => true;
         public void WindowSize(IntPtr window, out int width, out int height) => (width, height) = (64, 32);
+        public bool WindowShows(IntPtr window) => true;
         public bool ClaimWindow(IntPtr device, IntPtr window) => true;
         public void ReleaseWindow(IntPtr device, IntPtr window) { }
         public bool SupportsPresentMode(IntPtr device, IntPtr window, SDL_GPUPresentMode mode) => true;

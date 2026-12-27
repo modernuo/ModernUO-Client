@@ -174,6 +174,33 @@ namespace ClassicUO.UnitTests.Graphics
             Expect();
         }
 
+        [Fact]
+        public void A_Mesh_Layer_Whose_Write_Was_Refused_Is_Written_Before_It_Is_Drawn()
+        {
+            var batcher = new UltimaBatcher2D(_gfx);
+            GfxTexture a = _gfx.CreateTexture(64, 64, GfxFormat.Rgba8);
+            batcher.SetHueTables(a, a);
+            _gfx.BeginPass(null, GfxLoad.Clear, GfxLoad.Clear, default);
+            var layer = new MeshLayer();
+            Fill(layer, 100, a, a);
+            _gfx.RefuseWrites = true;
+            layer.UploadVertexBuffer(_gfx);
+            Assert.Equal(0, Frame(batcher, layer, 40));
+            _gfx.RefuseWrites = false;
+            _gfx.Take();
+            Assert.Equal(1, Frame(batcher, layer, 40));
+            Expect($"write {100 * Sprite}", "+Indices16 2048", "write 480"); // no indices were made for vertices that were not there
+
+            _gfx.RefuseWrites = true;
+            Assert.Equal(0, Frame(batcher, layer, 40, 100)); // a fade
+            _gfx.RefuseWrites = false;
+            _gfx.Take();
+            Frame(batcher, layer, 40, 100);
+            Expect($"write {100 * Sprite}", "write 480");
+            Frame(batcher, layer, 40, 100);
+            Expect("write 480");
+        }
+
         // ---- a chunk mesh ----
 
         [Fact]
@@ -334,6 +361,15 @@ namespace ClassicUO.UnitTests.Graphics
             Build(1);
             Assert.True(cache.EnsureBuffer(_gfx));
             Expect(made, $"write {Instance}");
+
+            // refused: the items are drawn one by one, and the buffer is written at the next question
+            Build(2);
+            _gfx.RefuseWrites = true;
+            Assert.False(cache.EnsureBuffer(_gfx));
+            _gfx.RefuseWrites = false;
+            _gfx.Take();
+            Assert.True(cache.EnsureBuffer(_gfx) && cache.EnsureBuffer(_gfx));
+            Expect($"write {2 * Instance}");
             cache.Reset();
             Assert.Null(cache.Buffer);
             Build(1);

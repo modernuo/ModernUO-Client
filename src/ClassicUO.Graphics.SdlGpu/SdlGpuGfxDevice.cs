@@ -291,9 +291,14 @@ namespace ClassicUO.Graphics.SdlGpu
 
         public override string WriteError => _uploads.FailureReason;
 
-        /// <summary>After each submit of drawing, also one that <see cref="GfxDevice.ReadPixels"/> makes: its fence, or zero when
-        /// it failed. For one receiver, which releases the fence, and not before it is done.</summary>
-        public event Action<IntPtr> Submitted;
+        /// <summary>See <see cref="GfxHost.SubmitReceiver"/>.</summary>
+        internal ISubmitReceiver Receiver;
+
+        /// <summary>Submits of the last frame, of uploads and of drawing, those of its read-backs too.</summary>
+        public int LastFrameSubmits { get; private set; }
+
+        private int _submits; // of drawing, in this frame
+        private int _uploadSubmitsBefore;
 
         /// <summary>The command buffer that draws, for whoever records something besides passes, with <see cref="EndPass"/>
         /// before. Zero when SDL gives none: the frame is lost.</summary>
@@ -328,6 +333,9 @@ namespace ClassicUO.Graphics.SdlGpu
             {
                 LastFrameUploadBytes = _uploads.Bytes - _uploadedBefore;
                 _uploadedBefore = _uploads.Bytes;
+                LastFrameSubmits = _uploads.Submits - _uploadSubmitsBefore + _submits + (_commands == IntPtr.Zero ? 0 : 1);
+                _uploadSubmitsBefore = _uploads.Submits;
+                _submits = 0;
             }
 
             bool good = !_refused;
@@ -339,10 +347,15 @@ namespace ClassicUO.Graphics.SdlGpu
             {
                 if (!good)
                 {
-                    Submitted?.Invoke(IntPtr.Zero);
+                    Receiver?.Submitted(false, IntPtr.Zero);
                 }
 
                 return good;
+            }
+
+            if (wait)
+            {
+                _submits++;
             }
 
             int uploaded = _uploads.Done(), proven = 0; // their fences are released after the submit
@@ -355,7 +368,9 @@ namespace ClassicUO.Graphics.SdlGpu
             bool cleans = _asked || _window == IntPtr.Zero;
             _asked = _acquired = false;
 
-            if (wait || Submitted != null)
+            bool wanted = Receiver is { WantsFence: true };
+
+            if (wait || wanted)
             {
                 fence = _api.SubmitWithFence(commands);
                 good = fence != IntPtr.Zero;
@@ -364,6 +379,8 @@ namespace ClassicUO.Graphics.SdlGpu
             {
                 good = _api.Submit(commands);
             }
+
+            bool sent = good;
 
             if (!good)
             {
@@ -389,11 +406,9 @@ namespace ClassicUO.Graphics.SdlGpu
                 }
             }
 
-            if (Submitted != null)
-            {
-                Submitted(fence);
-            }
-            else if (fence != IntPtr.Zero)
+            Receiver?.Submitted(sent, wanted ? fence : IntPtr.Zero);
+
+            if (!wanted && fence != IntPtr.Zero)
             {
                 if (good)
                 {
@@ -476,12 +491,15 @@ namespace ClassicUO.Graphics.SdlGpu
         }
 
         /// <summary>Copies the back buffer to the window and submits the frame. The back buffer keeps its picture.</summary>
+        /// <param name="shown">The window gave a texture.</param>
         /// <returns>False: the drawing is lost.</returns>
-        internal bool Present()
+        internal bool Present(out bool shown)
         {
             IntPtr texture = AcquireWindow(out uint width, out uint height);
 
-            if (texture != IntPtr.Zero)
+            shown = texture != IntPtr.Zero;
+
+            if (shown)
             {
                 _api.Blit(_commands, new SDL_GPUBlitInfo
                 {

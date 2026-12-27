@@ -250,6 +250,63 @@ namespace ClassicUO.UnitTests.Network.Packets
         }
 
         [Fact]
+        public void A_Custom_Health_Bar_Looks_Up_No_Colour_That_Stays()
+        {
+            World world = InGame();
+            var bar = new HealthBarGumpCustom(world, world.Mobiles.Get(MOB));
+            bar.Update();
+            Type cache = typeof(ClassicUO.Renderer.SolidColorTextureCache);
+            var known = (System.Collections.IDictionary)cache.GetField("_textures", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.GetValue(null);
+            var kept = new System.Collections.Hashtable(known);
+            known.Clear(); // a look-up would put one in
+
+            try
+            {
+                bar.Update();
+                bar.Update();
+                known.Count.Should().Be(0);
+            }
+            finally
+            {
+                foreach (System.Collections.DictionaryEntry e in kept) known[e.Key] = e.Value;
+            }
+        }
+
+        [Fact]
+        public void The_Border_Of_A_Player_Bar_Built_In_War_Mode_Turns_Black_After_It()
+        {
+            const System.Reflection.BindingFlags Fields = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+            World world = InGame();
+            War(true);
+            var bar = new HealthBarGumpCustom(world, world.Player);
+            Border().Should().BeSameAs(Colour(Microsoft.Xna.Framework.Color.Red));
+            War(false);
+            bar.Update();
+            Border().Should().BeSameAs(Colour(Microsoft.Xna.Framework.Color.Black));
+
+            // and one that is built again, as when the player leaves a party
+            War(true);
+            bar.Update();
+            bar.Clear();
+            typeof(HealthBarGumpCustom).GetMethod("BuildGump", Fields)!.Invoke(bar, null);
+            Border().Should().BeSameAs(Colour(Microsoft.Xna.Framework.Color.Red));
+            War(false);
+            bar.Update();
+            Border().Should().BeSameAs(Colour(Microsoft.Xna.Framework.Color.Black));
+
+            void War(bool on) => Setup(world, new PacketBuilder(0x72, false).U8(on ? 1 : 0).U8(0).U8(0x32).U8(0).Build());
+
+            object Border()
+            {
+                object line = ((Array)typeof(HealthBarGumpCustom).GetField("_border", Fields)!.GetValue(bar))!.GetValue(0)!;
+
+                return line.GetType().GetProperty("LineColor")!.GetValue(line);
+            }
+
+            static object Colour(Microsoft.Xna.Framework.Color colour) => ClassicUO.Renderer.SolidColorTextureCache.GetTexture(colour);
+        }
+
+        [Fact]
         public void Status_Of_The_Player()
         {
             World world = InGame();

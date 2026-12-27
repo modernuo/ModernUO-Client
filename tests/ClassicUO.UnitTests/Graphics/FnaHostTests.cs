@@ -76,7 +76,6 @@ namespace ClassicUO.UnitTests.Graphics
                 {
                     Assert.Null(host.SdlGpuBackend);
                     Assert.Null(host.SdlGpuAdapterName);
-                    Assert.Null(host.SdlGpuShaderFormats);
                     Assert.Null(host.AdapterName); // nor the name FNA3D logged for it
                 }
             }

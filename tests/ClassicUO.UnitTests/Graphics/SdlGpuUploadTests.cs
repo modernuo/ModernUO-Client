@@ -528,8 +528,9 @@ namespace ClassicUO.UnitTests.Graphics
         [Fact]
         public void Submitted_GivesTheFenceOfTheDrawing()
         {
-            var fences = new List<IntPtr>();
-            _device.Submitted += fences.Add;
+            var receiver = new Receiver();
+            List<IntPtr> fences = receiver.Fences;
+            _device.Receiver = receiver;
             _device.Write(_vertices, 0, new byte[48], GfxWrite.Discard);
             _device.Submit();
             Assert.Empty(fences); // no drawing
@@ -548,6 +549,38 @@ namespace ClassicUO.UnitTests.Graphics
             Assert.Equal(IntPtr.Zero, fences[^1]);
 
             foreach (IntPtr fence in fences.Take(2)) _gpu.ReleaseFence(1, fence); // the receiver's
+            Assert.Equal([true, true, false], receiver.Sent);
+
+            // it is told of a submit that it wanted no fence for, and gets none, also not that of a read-back
+            _gpu.FailSubmits = false;
+            receiver.WantsFence = false;
+            int made = _gpu.Fences;
+            Draw(_vertices);
+            Assert.True(_device.Submit());
+            Assert.Equal(made, _gpu.Fences);
+            Draw(_vertices);
+            _device.ReadPixels(null, new Rectangle(0, 0, 1, 1), new byte[4]);
+            Assert.Equal([true, true, false, true, true], receiver.Sent);
+            Assert.Equal([IntPtr.Zero, IntPtr.Zero], fences.Skip(3));
+        }
+
+        private sealed class Receiver : ISubmitReceiver
+        {
+            public readonly List<IntPtr> Fences = new();
+            public readonly List<bool> Sent = new();
+            public bool WantsFence { get; set; } = true;
+
+            public void Submitted(bool sent, IntPtr fence)
+            {
+                Sent.Add(sent);
+                Fences.Add(fence);
+            }
+        }
+
+        private sealed class NoReceiver : ISubmitReceiver
+        {
+            public bool WantsFence => true;
+            public void Submitted(bool sent, IntPtr fence) { }
         }
 
         // FakeSdlGpu fails the test when it is asked about a fence that is none
@@ -849,7 +882,7 @@ namespace ClassicUO.UnitTests.Graphics
             GfxTexture texture = device.CreateTexture(64, 64, GfxFormat.Rgba8);
             var target = (SdlGpuTarget)device.CreateTarget(8, 8, GfxFormat.Rgba8, GfxDepthBuffer.None, true);
             var data = new byte[64 * 64 * 4];
-            device.Submitted += _ => { };
+            device.Receiver = new NoReceiver();
 
             AllocationAssert.Zero(() =>
             {

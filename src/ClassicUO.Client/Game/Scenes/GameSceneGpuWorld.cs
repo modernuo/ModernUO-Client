@@ -418,12 +418,16 @@ namespace ClassicUO.Game.Scenes
             DrawWorldGpu<TSubmission, NormalTraversal>(batcher, ref matrix, renderTargets, gpu, ref hold, requested);
         }
 
+        // On a device of ours the world runs where it is recorded, so what lies over it must come later.
+        internal static bool DefersOverlay(GfxHost host, bool landClip) =>
+            host.SharesFrame || LandReady || GpuDepthKey.On || Settings.GlobalSettings.GpuArtStarvation || landClip;
+
         private void DrawWorldGpu<TSubmission, TTraversal>(UltimaBatcher2D batcher, ref Matrix matrix, RenderTargets renderTargets, GpuWorldRenderer gpu, ref bool hold, bool requested)
             where TSubmission : struct where TTraversal : struct
         {
             long stamp = FrameStats.Stamp();
             GfxDevice device = batcher.Gfx;
-            bool defer = LandReady || GpuDepthKey.On || Settings.GlobalSettings.GpuArtStarvation || typeof(TSubmission) == typeof(Uo.Render.LandSubmission);
+            bool defer = DefersOverlay(Client.Game.GraphicsHost, typeof(TSubmission) == typeof(Uo.Render.LandSubmission));
             // deferred, the batcher's world-space draws are recorded, and replayed in a pass on the world target below
             if (!defer)
             {
@@ -607,8 +611,8 @@ namespace ClassicUO.Game.Scenes
             try { rendered = gpu.Render<TSubmission>(target, gpuCam, requested, hold || overlay == RecordingResult.Aborted); }
             finally
             {
-                // The GPU renderer has used the native device. It has command buffers of its own, so FNA3D should not have lost
-                // anything; this is the one border between the two, and not depending on that costs one full set of states
+                // The GPU renderer has used the native device: ours in the same command buffer, whose state is gone. FNA3D should not
+                // have lost anything; this is the one border between the two, and not depending on that costs one full set of states
                 device.ForgetState();
 #if CUO_DEVTOOLS
                 CotGradientCheckHooks.End(gpu);

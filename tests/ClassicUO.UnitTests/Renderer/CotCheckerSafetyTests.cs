@@ -309,7 +309,7 @@ public class CotCheckerSafetyTests
         try
         {
             var gpu = (GpuWorldRenderer)Activator.CreateInstance(typeof(GpuWorldRenderer),
-                PrivateInstance, null, new object[] { IntPtr.Zero, null }, null);
+                PrivateInstance, null, new object[] { new ClassicUO.Graphics.Fna.FnaHost(new ClassicUO.UnitTests.Graphics.FakeFnaHostDevice(), false, false), null }, null);
             var obj = (Static)RuntimeHelpers.GetUninitializedObject(typeof(Static));
             gpu.CotCheckDraws[obj] = (100, 101);
             gpu.BeginFrame<Uo.Render.OrdinarySubmission>();

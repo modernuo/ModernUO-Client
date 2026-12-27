@@ -181,11 +181,14 @@ namespace ClassicUO.UnitTests.Graphics
             return new Buffer(kind, bytes, dynamic);
         }
 
+        public bool RefuseWrites;
+
         protected override bool WriteCore(GfxBuffer buffer, int offset, ReadOnlySpan<byte> data, GfxWrite mode)
         {
             if (Record) Calls.Add($"write:{N(buffer)}@{offset}+{data.Length},{mode}");
             if (RecordData) Calls.Add("data:" + Convert.ToHexString(data));
             if (RecordSeen) Seen.Add($"write:{N(buffer)}@{offset}+{data.Length},{mode}");
+            if (RefuseWrites) return false;
             data.CopyTo(((Buffer)buffer).Data.AsSpan(offset));
 
             return true;

@@ -24,8 +24,8 @@ The GPU world renderer (`Uo.Render`) does not use the interface. It draws with S
 - **Optional formats.** Ask `Supports` before a texture of a 16-bit format is made.
 - **Failed targets.** `CreateTarget` gives null and `TargetError` says why. A texture or a buffer that cannot be made throws.
 - **One thread.** The device, its resources and its host belong to the thread that made them. With `CuoDevTools` a call from another one throws and names the call, and so does `Dispose` of a texture or buffer, before anything is marked as disposed ([diagnostics](diagnostics.md)).
-- **Refused writes.** `Write` gives false when the backend did not take the data, and `WriteError` tells why. A buffer that is not dynamic counts as written only when it was taken. OpenGL ES always gives true: a `Discard` without memory is seen only by the check at the end of the frame, in the log, because asking after every write could make the driver wait.
-- **Foreign use of the device.** Only the GPU renderer draws beside the interface. `GameScene` calls `ForgetState` after it, and then begins a pass.
+- **Refused writes.** `Write` gives false when the backend did not take the data, and `WriteError` tells why. A buffer that is not dynamic counts as written only when it was taken. OpenGL ES always gives true: a `Discard` without memory is seen only by the check at the end of the frame, in the log, because asking after every write could make the driver wait. Who keeps a buffer from frame to frame (`MeshLayer`, `LegacyItemCache`) stays dirty after a refusal, and draws nothing until the data was taken.
+- **Foreign use of the device.** Only the GPU renderer draws beside the interface. `GameScene` calls `ForgetState` after it, and then begins a pass. What the renderer needs from a backend is in `GfxHost` ([below](#the-gpu-renderer-on-this-device)).
 
 ## Native libraries on Linux and macOS
 
@@ -101,7 +101,7 @@ What a backend other than FNA still lacks:
 
 ## The SDL_GPU backend
 
-`ClassicUO.Graphics.SdlGpu` draws everything but the program `HueGeo`, on Vulkan and Direct3D 12. `graphics_backend` `sdlgpu` and `auto` choose it ([runbook](runbook.md)), for the Compatibility renderer in our own window; the GPU renderer still needs FNA3D's device. The shaders for Metal are there, but it was never run on it.
+`ClassicUO.Graphics.SdlGpu` draws everything but the program `HueGeo`, on Vulkan and Direct3D 12. `graphics_backend` `sdlgpu` and `auto` choose it ([runbook](runbook.md)), for both renderers, in our own window. The shaders for Metal are there, but it was never run on it.
 
 The start:
 
@@ -145,12 +145,34 @@ SDL is called through `ISdlGpuApi`, which must keep a single implementation in t
 - A present that failed (`GfxHost.PresentFailed`) keeps the pending change, so the frame is drawn again at the usual rate. OpenGL ES does the same.
 - `land_surface_clip` starts only when `PrepareLandClip` has built all its pipelines.
 - The back buffer is a texture of its own. `Present` acquires the window's texture on the drawing command buffer, after everything is recorded, copies the back buffer to it with the nearest filter and submits. So the wait for a free frame (two may be in flight, SDL's default) comes last, and the window's texture may have another size or format.
-- A minimised window gives no texture. The frame is submitted without a copy, which is not an error.
+- A hidden, covered or minimised window gives no texture. The frame is submitted without a copy, which is not an error. When a visible window gives none, as Vulkan's may for a moment, the frame counts as a failed present.
 - `Resize` makes a new back buffer and waits for nothing: SDL keeps the old texture until the GPU is done with it. Without memory the old one stays and is scaled, until the client asks again.
 - The present mode goes to SDL only when it changes, because SDL then waits for the GPU and makes the swapchain again. An unsupported mode becomes vsync. A change that fails is logged once. SDL's Vulkan driver has then already stored the new mode, so the window's mode is not known and the next change goes to SDL whatever it is.
 - `Dispose` ends the command buffer (submits it if it holds the window's texture, which SDL does not allow to cancel), releases the window, and then the device.
 
 SDL's Vulkan driver lets go of finished command buffers only in a wait, or in the submit that asked for the window's texture. `SdlGpuGfxDevice.Submit` therefore frees upload fences directly only after such a submit. After the others it waits for the fences that are done, which returns at once, and every eighth submit without uploads waits for the GPU.
+
+### The GPU renderer on this device
+
+With `world_renderer` `gpu` or `auto` the drivers are tried in another order: Vulkan, Direct3D 12, FNA. `TryProbe` then also asks for the world's shaders. OpenGL ES and Metal are for the Compatibility renderer only. If the world itself cannot be made, `auto` goes on with the Compatibility renderer on the same device, and `gpu` ends with the reason.
+
+`Uo.Render.Renderer` has two ways to send its frame:
+
+| | FNA3D's device, the viewer | Ours (`GfxHost.SharesFrame`) |
+|---|---|---|
+| Command buffer | its own | the frame's, from `GfxHost.FrameCommands` through `FrameInput.Commands` |
+| Submit | at once, so the world comes before all that FNA draws in the frame | with the frame |
+| What lies over the world | may be drawn before the call | must be drawn after it: `GameScene.DefersOverlay` records it, and it is replayed |
+| Staging slots are free | after a fence of its own | after the frame's fence, from `GfxHost.SubmitReceiver` |
+
+Rules for the shared frame:
+
+- `ISubmitReceiver.Submitted` comes after every submit of a drawing command buffer, also without a world in it, and after a read-back in the middle of a frame. There is one receiver. It gets a fence only when it said so just before (`WantsFence`): when the frame carries staging copies, or an earlier failed one is not resolved. It releases the fence, and not before a wait on it succeeded. The end of the device tells it nothing, so the world goes first: its `Dispose` waits for the GPU and releases the fences. Those whose wait failed are left to the device.
+- A failed submit does not say whether the GPU got the frame: both drivers can fail after they sent it. So its staging slots stay taken until a later fence is done, and the renderer forgets what its pages and chunks hold and sends them again (`Renderer.FramesLost`). `GameScene` does that before it decides whether to hold the picture, so the last one stays until the world is there again. The kept recordings of the interface and its baked border are drawn again too (`GfxHost.PresentFailed`).
+- `FrameCommands` gives zero when SDL has no command buffer. Then nothing is taken from the upload queues.
+- An ordinary frame is one submit, or two with uploads of the interface. A full upload ring and a read-back add some. The counter `gpu_submits` of FrameStats has the number.
+
+The renderer's page arrays for animations have an integer format and sampler usage. The shaders only `Load` from them, which Vulkan and Direct3D 12 can. SDL's debug mode refuses such textures with an assertion, so with `CUO_SDLGPU_DEBUG=1` the GPU renderer is refused before it makes one (`GfxHost.GpuRendererRefusal`). `SharedFrameTests` runs it on real devices without that mode.
 
 ## The boundary
 

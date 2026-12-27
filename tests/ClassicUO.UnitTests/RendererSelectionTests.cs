@@ -75,16 +75,48 @@ namespace ClassicUO.UnitTests
             }
         }
 
-        // nor any other backend of ours
         [Theory]
         [InlineData("Auto")]
         [InlineData("Gpu")]
-        public void GpuRendererWithGles_IsRefusedClearly(string mode)
+        public void GpuRendererWithGles_IsRefusedClearly(string mode) =>
+            Refused(System.Enum.Parse<WorldRendererMode>(mode), true, false).Should().Contain("\"world_renderer\" to \"compatibility\"");
+
+        [Theory]
+        [InlineData("Auto")]
+        [InlineData("Gpu")]
+        public void TheGpuRenderer_DrawsOnOurSdlGpu_ButNotOnMetalYet(string mode)
         {
-            foreach (GraphicsBackend backend in new[] { GraphicsBackend.Gles, GraphicsBackend.SdlGpu, GraphicsBackend.Auto })
+            WorldRendererMode world = System.Enum.Parse<WorldRendererMode>(mode);
+
+            foreach (GraphicsBackend backend in new[] { GraphicsBackend.SdlGpu, GraphicsBackend.Auto })
             {
-                Refused(System.Enum.Parse<WorldRendererMode>(mode), true, false, backend).Should().Contain("\"world_renderer\" to \"compatibility\"");
+                RendererSelection.ChooseBackend(backend, world, true, false).Should().Be(new BackendDecision(backend, null));
+                Refused(world, false, false, backend).Should().Contain("own_window");
+                Refused(world, true, true, backend).Should().Contain("compatibility");
             }
+        }
+
+        [Theory]
+        [InlineData("SdlGpu", 0, "windows", "Vulkan, Direct3D 12")]
+        [InlineData("Auto", 0, "windows", "Vulkan, Direct3D 12")]
+        [InlineData("Auto", 1, "windows", "Vulkan, Direct3D 12")] // OpenGL never draws it
+        [InlineData("SdlGpu", 2, "windows", "Vulkan")]
+        [InlineData("Auto", 0, "linux", "Vulkan")]
+        [InlineData("Fna", 0, "windows", "")]
+        public void ForTheGpuRenderer_VulkanIsFirst_AndOpenGlEsNever(string backend, byte forced, string system, string expected) =>
+            Steps(backend, forced, system, true).Should().Be(expected);
+
+        // what was found out about FNA3D's driver is of no concern to a device of ours
+        [Theory]
+        [InlineData("Auto", "vulkan")]
+        [InlineData("Gpu", "direct3d12")]
+        public void OnOurDevice_TheGpuRendererNeedsNoVulkanOfFna3D(string mode, string driver)
+        {
+            var pre = new PreDeviceDecision(System.Enum.Parse<WorldRendererMode>(mode), false, null, "no Vulkan with FNA3D", true);
+            RendererSelection.AfterDevice(pre, driver, () => null, ownDevice: true).Should().Be(new PostDeviceDecision(RendererOutcome.Gpu, null));
+            RendererSelection.AfterDevice(pre, driver, () => "no pack", ownDevice: true).Reason.Should().Be("no pack");
+            RendererSelection.AfterDevice(pre with { Mode = WorldRendererMode.Legacy }, driver, () => throw new InvalidOperationException(), ownDevice: true)
+                .Outcome.Should().Be(RendererOutcome.Legacy);
         }
 
         [Theory]
@@ -112,8 +144,8 @@ namespace ClassicUO.UnitTests
         [InlineData("Auto", 7, "linux", "OpenGL ES, Vulkan")]
         public void ForceDriver_MapsToTheNewBackends(string backend, byte forced, string system, string expected) => Steps(backend, forced, system).Should().Be(expected);
 
-        private static string Steps(string backend, byte forced, string system) => string.Join(", ", System.Array.ConvertAll(
-            RendererSelection.Steps(System.Enum.Parse<GraphicsBackend>(backend), forced, system == "windows", system == "macOS"), s => s.Name));
+        private static string Steps(string backend, byte forced, string system, bool gpuWorld = false) => string.Join(", ", System.Array.ConvertAll(
+            RendererSelection.Steps(System.Enum.Parse<GraphicsBackend>(backend), forced, system == "windows", system == "macOS", gpuWorld), s => s.Name));
 
         [Fact]
         public void OurSdlGpu_IsNotTakenForFna3Ds()

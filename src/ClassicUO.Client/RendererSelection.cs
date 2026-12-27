@@ -21,7 +21,7 @@ namespace ClassicUO
         Fna,
         /// <summary>OpenGL ES 3.0 of our own, for the Compatibility renderer in our own window.</summary>
         Gles,
-        /// <summary>SDL_GPU of our own (Direct3D 12, Vulkan or Metal), for the same.</summary>
+        /// <summary>SDL_GPU of our own (Direct3D 12, Vulkan or Metal) in our own window, for both renderers.</summary>
         SdlGpu,
         /// <summary>The first of ours that starts (<see cref="RendererSelection.Steps"/>), else FNA.</summary>
         Auto
@@ -139,9 +139,9 @@ namespace ClassicUO
                 return new BackendDecision(wanted, null);
             }
 
-            // world_renderer auto too: it can choose the Gpu renderer, which needs FNA3D's SDL_GPU device
             string refusal = macOS && wanted == GraphicsBackend.Gles ? "macOS has no OpenGL ES."
-                : mode != WorldRendererMode.Legacy ? "It works only with the Compatibility renderer: set \"world_renderer\" to \"compatibility\"."
+                // auto can choose the Gpu renderer too, which draws with SDL_GPU only, and not on Metal yet
+                : mode != WorldRendererMode.Legacy && (macOS || wanted == GraphicsBackend.Gles) ? "It works only with the Compatibility renderer: set \"world_renderer\" to \"compatibility\"."
                 : !ownWindow ? "It needs \"own_window\": true."
                 : null;
 
@@ -151,7 +151,8 @@ namespace ClassicUO
         /// <summary>The backends of ours to try, the first one first; none for fna.</summary>
         /// <param name="forceDriver">force_driver: 1 is OpenGL, 2 is Vulkan. It chooses among those of auto, and the driver of
         /// sdlgpu; what does not fit the backend or the system has no effect.</param>
-        public static BackendStep[] Steps(GraphicsBackend backend, byte forceDriver, bool windows, bool macOS)
+        /// <param name="gpuWorld">The Gpu renderer may draw: no OpenGL ES, and Vulkan first, as with FNA.</param>
+        public static BackendStep[] Steps(GraphicsBackend backend, byte forceDriver, bool windows, bool macOS, bool gpuWorld = false)
         {
             BackendStep gles = new(GraphicsBackend.Gles), d3d12 = Gpu(BackendStep.Direct3D12), vulkan = Gpu(BackendStep.Vulkan);
             bool auto = backend == GraphicsBackend.Auto;
@@ -162,6 +163,7 @@ namespace ClassicUO
                 GraphicsBackend.Gles => [gles],
                 _ when macOS => [Gpu(BackendStep.Metal)],
                 _ when forceDriver == 2 => [vulkan],
+                _ when gpuWorld => windows ? [vulkan, d3d12] : [vulkan],
                 _ when forceDriver == 1 && auto => [gles],
                 _ when windows => auto ? [gles, d3d12, vulkan] : [d3d12, vulkan],
                 _ => auto ? [gles, vulkan] : [vulkan]
@@ -266,7 +268,9 @@ namespace ClassicUO
 
         /// <param name="sdlGpuDriver">The SDL_GPU backend FNA3D's device runs on ("vulkan"), or null when FNA3D isn't on SDL_GPU.</param>
         /// <param name="worldProbe">Creates the Gpu world pass (or fails): null on success, else the error. Only called when it matters.</param>
-        public static PostDeviceDecision AfterDevice(PreDeviceDecision pre, string sdlGpuDriver, Func<string> worldProbe)
+        /// <param name="ownDevice">Not FNA3D's device: SdlGpuHost has asked its driver for the world's shaders, so what was found
+        /// out about FNA3D does not matter, and Direct3D 12 will do.</param>
+        public static PostDeviceDecision AfterDevice(PreDeviceDecision pre, string sdlGpuDriver, Func<string> worldProbe, bool ownDevice = false)
         {
             if (pre.Mode == WorldRendererMode.Legacy)
             {
@@ -275,7 +279,7 @@ namespace ClassicUO
 
             RendererOutcome unavailable = pre.Mode == WorldRendererMode.Gpu ? RendererOutcome.Fail : RendererOutcome.Legacy;
 
-            if (!pre.GpuCandidate)
+            if (!ownDevice && !pre.GpuCandidate)
             {
                 return new PostDeviceDecision(unavailable, pre.Reason);
             }
@@ -285,7 +289,7 @@ namespace ClassicUO
                 return new PostDeviceDecision(unavailable, "FNA3D did not create an SDL_GPU device (it fell back to another driver)");
             }
 
-            if (!sdlGpuDriver.Equals("vulkan", StringComparison.OrdinalIgnoreCase))
+            if (!ownDevice && !sdlGpuDriver.Equals("vulkan", StringComparison.OrdinalIgnoreCase))
             {
                 // MojoShader gives FNA's effects only SPIR-V, so SDL_GPU here should only ever be Vulkan
                 return new PostDeviceDecision(unavailable, $"SDL_GPU is on {sdlGpuDriver}, not vulkan");

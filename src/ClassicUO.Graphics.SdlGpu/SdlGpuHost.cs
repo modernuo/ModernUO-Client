@@ -66,12 +66,17 @@ namespace ClassicUO.Graphics.SdlGpu
         /// Direct3D 12 device in this mode NVIDIA's driver ends the process when a Vulkan device is destroyed.</summary>
         public bool DebugMode { get; init; }
 
-        /// <summary>The SDL_GPUDevice*, for the GPU renderer; zero without one.</summary>
+        /// <summary>The SDL_GPUDevice*; zero without one.</summary>
         public IntPtr Device { get; private set; }
 
         /// <inheritdoc/>
         /// <remarks>SDL_GPU needs no flag, also not on Vulkan and Metal.</remarks>
-        public override ulong PrepareWindow() => 0;
+        public override ulong PrepareWindow()
+        {
+            CheckThread();
+
+            return 0;
+        }
 
         /// <inheritdoc/>
         /// <remarks>Makes the device with all it needs for a frame.</remarks>
@@ -134,6 +139,7 @@ namespace ClassicUO.Graphics.SdlGpu
         /// another one by now, this is a <see cref="Resize"/>: without memory the old one stays.</remarks>
         public override GfxDevice CreateDevice(IntPtr window, int pixelWidth, int pixelHeight, byte[] program)
         {
+            CheckThread();
             ArgumentOutOfRangeException.ThrowIfNegativeOrZero(pixelWidth);
             ArgumentOutOfRangeException.ThrowIfNegativeOrZero(pixelHeight);
 
@@ -157,21 +163,67 @@ namespace ClassicUO.Graphics.SdlGpu
 
         /// <inheritdoc/>
         /// <remarks>Waits here for the window's texture, when the frame is recorded. A window that shows nothing gives none: the
-        /// frame is drawn, and the picture stays in the back buffer.</remarks>
+        /// frame is drawn, and the picture stays in the back buffer. From one on the screen that is no failure, but nobody has seen
+        /// the frame: SDL's Vulkan driver does it when the surface is lost.</remarks>
         public override void Present()
         {
             CheckThread();
-            _device.Present();
-            PresentFailed = _failures != _device.FailedSubmits;
+            _device.Present(out bool shown);
+            PresentFailed = !shown && _api.WindowShows(_window);
 
-            if (PresentFailed)
+            if (_failures != _device.FailedSubmits)
             {
+                PresentFailed = true;
+
                 if (_failures == 0)
                 {
                     _log?.Invoke($"SDL_GPU ({_driver}) lost a frame: {_device.SubmitError}; the next failures are not logged");
                 }
 
                 _failures = _device.FailedSubmits;
+            }
+        }
+
+        // ---- for the GPU renderer ----
+
+        public override IntPtr SdlGpuDevice => Device;
+        public override string SdlGpuBackend => Device == IntPtr.Zero ? null : _driver;
+
+        // an R8_UINT texture with sampler usage: SDL asserts there, which opens a box
+        public override string GpuRendererRefusal => DebugMode ? "SDL's debug mode refuses the integer textures of the GPU renderer" : null;
+
+        public override IntPtr SdlGpuTextureOf(GfxTarget target)
+        {
+            CheckThread();
+
+            return _device != null && _device.Owns(target) ? ((SdlGpuTarget)target).Handle : IntPtr.Zero;
+        }
+
+        public override bool SharesFrame => true;
+        public override int FrameSubmits => _device?.LastFrameSubmits ?? 0;
+
+        public override IntPtr FrameCommands()
+        {
+            CheckThread();
+            _device.EndPass();
+
+            return _device.Commands();
+        }
+
+        /// <exception cref="InvalidOperationException">There is a receiver already: both would release the fences.</exception>
+        public override ISubmitReceiver SubmitReceiver
+        {
+            get => _device?.Receiver;
+            set
+            {
+                CheckThread();
+
+                if (_device == null)
+                {
+                    return;
+                }
+
+                _device.Receiver = value != null && _device.Receiver != null ? throw new InvalidOperationException("The submits have a receiver") : value;
             }
         }
 

@@ -665,6 +665,22 @@ public sealed unsafe partial class PageResidency
         Growth.Add((System.Diagnostics.Stopwatch.GetTimestamp() - t0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency, from, newLayers);
     }
 
+    /// <summary>What the layers hold is not known: every page is read again when it is wanted. Loads under way go on.</summary>
+    internal void ForgetResident()
+    {
+        for (int l = 0; l < _logicalOf.Length; l++)
+        {
+            int page = _logicalOf[l];
+            if (page < 0) continue;
+            _logicalOf[l] = _layerOf[page] = -1;
+            _layerUsed[l] = long.MinValue;
+            _state[page] = PState.None;
+            Table[page] = 0xFFFFFFFFu;
+        }
+        ResidentCount = 0;
+        TableDirty = true;
+    }
+
     /// <summary>A growth step could not create the larger array; the array stays at its size (and evicts as before).</summary>
     public bool GrowFailed;
 

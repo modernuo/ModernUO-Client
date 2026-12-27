@@ -61,6 +61,9 @@ namespace ClassicUO.Graphics.SdlGpu
 
         /// <summary>In pixels; zero when SDL does not know it.</summary>
         void WindowSize(IntPtr window, out int width, out int height);
+
+        /// <summary>Neither hidden, minimised nor covered, as far as SDL knows.</summary>
+        bool WindowShows(IntPtr window);
         bool ClaimWindow(IntPtr device, IntPtr window);
         void ReleaseWindow(IntPtr device, IntPtr window);
         bool SupportsPresentMode(IntPtr device, IntPtr window, SDL_GPUPresentMode mode);
@@ -200,6 +203,7 @@ namespace ClassicUO.Graphics.SdlGpu
         }
 
         public void WindowSize(IntPtr window, out int width, out int height) => SDL_GetWindowSizeInPixels(window, out width, out height);
+        public bool WindowShows(IntPtr window) => (SDL_GetWindowFlags(window) & (SDL_WindowFlags.SDL_WINDOW_HIDDEN | SDL_WindowFlags.SDL_WINDOW_MINIMIZED | SDL_WindowFlags.SDL_WINDOW_OCCLUDED)) == 0;
 
         public bool WaitIdle(IntPtr device) => SDL_WaitForGPUIdle(device);
 

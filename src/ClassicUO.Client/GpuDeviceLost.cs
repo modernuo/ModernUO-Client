@@ -85,13 +85,18 @@ namespace ClassicUO
             text.IndexOf("DEVICE_HUNG"u8) >= 0 ||
             text.IndexOf("DEVICE_RESET"u8) >= 0;
 
+        /// <param name="ownDevice">graphics_backend chose the device, so FNA's is another way out.</param>
+        internal static string WorldSetupText(string reason, bool ownDevice) =>
+            $"The GPU renderer you selected could not start.\n\nReason: {reason}\n\nTo recover, set the renderer to Automatic in Options (Video), or set \"world_renderer\" to \"auto\" in settings.json. " +
+            (ownDevice ? "Or keep the GPU renderer and set \"graphics_backend\" to \"fna\". " : "") + "ClassicUO will close.";
+
         /// <summary>Call after every present: FNA3D drops a failed submit silently, but SDL leaves the reason in SDL_GetError.
         /// A lost device enters the survive state.</summary>
         public static void AfterPresent()
         {
             if (_worldSetupError != null && !IsLost)
             {
-                Shutdown($"The GPU renderer you selected could not start.\n\nReason: {_worldSetupError}\n\nTo recover, set the renderer to Automatic in Options (Video), or set \"world_renderer\" to \"auto\" in settings.json. ClassicUO will close.", WorldSetupExitCode,
+                Shutdown(WorldSetupText(_worldSetupError, Client.Game?.GraphicsHost is { SharesFrame: true }), WorldSetupExitCode,
                     "the world renderer setup failed");
 
                 return;

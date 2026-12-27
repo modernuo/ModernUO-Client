@@ -31,14 +31,15 @@ namespace ClassicUO.Game.Scenes
     /// tables draws no mobile and no corpse (not supported for play), lightning goes to the batcher, and an effect without a
     /// state or with art the pack lacks draws nothing.
     /// </summary>
-    internal sealed partial class GpuWorldRenderer : ISpriteCapture, IDisposable
+    internal sealed partial class GpuWorldRenderer : ISpriteCapture, ISubmitReceiver, IDisposable
     {
         private const int RANK_ITEM = 6;
 
-        private readonly IntPtr _device;
+        private readonly GfxHost _host;
         private readonly PackSet _basePack;
         private PackSet _pack;
         private WorldRenderer _world;
+        private bool _receives; // the fences of the host's frames, for _world
 
         private SpriteInstance[] _dynamic = new SpriteInstance[4096];
         private int _dynamicCount;
@@ -59,9 +60,9 @@ namespace ClassicUO.Game.Scenes
         private bool _landMetadataEnabled;
         private GameScene _scene;
 
-        private GpuWorldRenderer(IntPtr device, PackSet pack)
+        private GpuWorldRenderer(GfxHost host, PackSet pack)
         {
-            _device = device;
+            _host = host;
             _basePack = pack;
         }
 
@@ -159,15 +160,22 @@ namespace ClassicUO.Game.Scenes
         public bool FrameDropped => DynamicDropped != _droppedAtBegin || (_world?.OverridesDropped ?? 0) != 0 || (_world?.Chunks.OutOfGpuSpace ?? false)
             || TieFrameRejected;
 
-        /// <summary>Null when FNA3D is not on the SDL_GPU driver or the pack can't be opened (<paramref name="error"/> says
+        /// <summary>Null when the host does not draw with SDL_GPU or the pack can't be opened (<paramref name="error"/> says
         /// why). There is no Legacy fallback: the caller reports the error and exits (GpuDeviceLost.FailWorldSetup).</summary>
-        public static GpuWorldRenderer TryCreate(IntPtr device, UOFileManager fileManager, out string error)
+        public static GpuWorldRenderer TryCreate(GfxHost host, UOFileManager fileManager, out string error)
         {
             error = null;
 
-            if (device == IntPtr.Zero)
+            if (host?.GpuRendererRefusal is { } refusal)
             {
-                error = "the GPU world renderer needs FNA3D on the SDL_GPU driver (no SDL_GPUDevice)";
+                error = refusal;
+
+                return null;
+            }
+
+            if (host == null || host.SdlGpuDevice == IntPtr.Zero)
+            {
+                error = $"the GPU world renderer needs SDL_GPU, and there is no SDL_GPUDevice with {host?.DriverName ?? "no graphics"}";
                 Log.Error(error);
 
                 return null;
@@ -194,7 +202,7 @@ namespace ClassicUO.Game.Scenes
                 var pack = new PackSet(fileManager.Pack.Root, 0, null, tables);
                 Log.Trace($"GPU world renderer: pack {pack.Root}, {PageFormats.Name(pack.Format)} {pack.PageSize}px pages, anims {(pack.AnimIndexed ? "Indexed8" : "16-bit")}");
 
-                return new GpuWorldRenderer(device, pack);
+                return new GpuWorldRenderer(host, pack);
             }
             catch (Exception ex)
             {
@@ -318,8 +326,21 @@ namespace ClassicUO.Game.Scenes
 
                 _pack.LandRemap = null;
                 _landSeason = (Season)0xFF;
-                _world = WorldRenderer.CreateExternal(_device, GpuTextureFormat.SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, _pack, options);
+                _world = WorldRenderer.CreateExternal(_host.SdlGpuDevice, GpuTextureFormat.SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, _pack, options);
                 _world.ClearColor = new SDL3.SDL.SDL_FColor { r = 0, g = 0, b = 0, a = 1 };
+
+                if (_host.SharesFrame)
+                {
+                    if (!_world.Renderer.HasIntegerTexture)
+                    {
+                        throw new InvalidOperationException("SDL_GPU gives no integer texture, which the animations need");
+                    }
+
+                    _world.Renderer.SharesFrame = true;
+                    _host.SubmitReceiver = this;
+                    _receives = true;
+                }
+
                 Log.Trace($"GPU world renderer: facet {facet}, shaders {_world.Renderer.ShaderFormat}");
                 ArmLoadLog($"facet {facet}, new world");
 
@@ -452,6 +473,7 @@ namespace ClassicUO.Game.Scenes
         /// the frame's hold decision so the rebake's unbuilt view is held instead of presented.</summary>
         public void ApplyBakeInputs(Season season)
         {
+            _world.ForgetLostContents(); // drops every chunk too
             SetLandSeason(season);
             _world.GeometricDepth = DepthModel.On;
             _world.WetSurfaceDepth = WetSurfaceDepth.On;
@@ -1181,13 +1203,14 @@ namespace ClassicUO.Game.Scenes
         public bool VisibleReady => _world != null && _world.VisibleReady;
 
         /// <summary>
-        /// Streams around the camera and renders into <paramref name="target"/> (cleared first). Call before FNA submits
-        /// the frame that samples the target; FNA draws recorded into it this frame execute after the world on the GPU.
+        /// Streams around the camera and renders into <paramref name="target"/> (cleared first). On FNA's device the world is
+        /// submitted here, so what FNA draws into the target in this frame comes after it on the GPU. On ours it goes into the
+        /// frame's command buffer (<see cref="GfxHost.SharesFrame"/>), so what lies over the world must be drawn after this call.
         /// <paramref name="streamOnly"/>: stream and upload only, leaving the target (the held frame) untouched.
         /// </summary>
         public bool Render<TSubmission>(GfxTarget target, in WorldCamera camera, bool requested, bool streamOnly = false) where TSubmission : struct
         {
-            IntPtr texture = target == null || target.IsDisposed ? IntPtr.Zero : FnaHost.SdlGpuTexture(target);
+            IntPtr texture = target == null || target.IsDisposed ? IntPtr.Zero : _host.SdlGpuTextureOf(target);
 
             if (_world == null || texture == IntPtr.Zero && !streamOnly)
             {
@@ -1251,7 +1274,7 @@ namespace ClassicUO.Game.Scenes
                     _world.LandClip = true;
                     _world.LandClipHostReason = null;
                     _world.LandClipSamples = target?.SampleCount ?? 0;
-                    _world.LandSurfaceTarget = FnaHost.SdlGpuTexture(LandSurfaceTarget);
+                    _world.LandSurfaceTarget = _host.SdlGpuTextureOf(LandSurfaceTarget);
                     var anchors = _world.DynamicLandAnchors;
                     for (int i = 0; i < n; i++) anchors[i] = _landAnchors[_dynamicCount - 1 - i];
                 }
@@ -1260,6 +1283,11 @@ namespace ClassicUO.Game.Scenes
                 DeviceFixture.GpuTraceLimits(_dynamicCount, n);
 #endif
                 _world.LateOpaqueFirst = LateOpaqueFirst;
+
+                if (_host.SharesFrame)
+                {
+                    _world.FrameCommands = _host.FrameCommands();
+                }
 
                 bool ok = streamOnly
                     ? _world.Stream<TSubmission>()
@@ -1428,6 +1456,9 @@ namespace ClassicUO.Game.Scenes
             _landAnchors = null;
         }
 
+        bool ISubmitReceiver.WantsFence => _world != null && _world.Renderer.WantsFence;
+        void ISubmitReceiver.Submitted(bool sent, IntPtr fence) => _world?.Renderer.FrameSubmitted(sent, fence);
+
         public void Dispose()
         {
             ReleaseLandAnchors();
@@ -1444,7 +1475,19 @@ namespace ClassicUO.Game.Scenes
 #endif
             var world = _world;
             _world = null;
-            world?.Dispose();
+
+            try
+            {
+                world?.Dispose(); // waits for the GPU and releases the fences
+            }
+            finally
+            {
+                if (_receives)
+                {
+                    _host.SubmitReceiver = null;
+                    _receives = false;
+                }
+            }
         }
     }
 }
