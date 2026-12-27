@@ -42,6 +42,20 @@ namespace ClassicUO.UnitTests.Host
         public void Settings_Are_Saved_Once_While_The_Window_Exists_On_A_Failed_Start() =>
             Assert.Contains("saves:  True 1", RunChild(nameof(FailedStart), GpuDeviceLost.WorldSetupExitCode));
 
+        /// <summary>The way of a lost FNA device: nothing more is drawn, the title says so, and closing the window saves and ends
+        /// without the device's teardown. Also when a start that failed is waiting to be told: the loss was the reason.</summary>
+        [Theory]
+        [InlineData(nameof(LostContext))]
+        [InlineData(nameof(LostContextInTheStart))]
+        public void TheClientCloses_WithSettingsSaved(string how)
+        {
+            string output = RunChild(how);
+            Assert.Contains("saves: Exiting True 1", output);
+            Assert.Contains("GL_GUILTY_CONTEXT_RESET", output);
+            Assert.Contains("turns after the loss: 3, swaps 0, OpenGL calls: none", output);
+            Assert.Contains($"title: {DeviceLostRule.DisconnectedTitle}", output);
+        }
+
         [Fact]
         public void One_Reset_For_Each_Size() => RunChild(nameof(Sizes));
 
@@ -90,7 +104,10 @@ namespace ClassicUO.UnitTests.Host
 
         // ---- on our OpenGL ES host, with a recorded window system and OpenGL ----
 
-        private static (GameController, GlesHostTests.System_) CreateGles(RecordedSdl sdl, int maxTexture = 16384)
+        private static (GameController, GlesHostTests.System_) CreateGles(RecordedSdl sdl, int maxTexture = 16384) =>
+            CreateGles(sdl, new Content(), maxTexture);
+
+        private static (GameController, GlesHostTests.System_) CreateGles(RecordedSdl sdl, Content content, int maxTexture = 16384)
         {
             FnaHost.StartPlatform();
             Settings.GlobalSettings = new Settings { PresentAtDisplayRate = false, VSync = false };
@@ -98,7 +115,6 @@ namespace ClassicUO.UnitTests.Host
             CUOEnviroment.NoMessageBox = true;
             var system = new GlesHostTests.System_();
             system.Gl.MaxTexture = system.Gl.MaxRenderbuffer = maxTexture; // read when the device is made
-            var content = new Content();
             var controller = new GameController(_ => new SdlGameHost(content, sdl, () => new GlesHost(system, false, null, FnaImage.SavePng), false));
             content.Game = controller;
             ClassicUO.Client.UseForTests(controller);
@@ -423,13 +439,18 @@ namespace ClassicUO.UnitTests.Host
         private static void RunTheClient(string name, Action<GameController, Content> prepare)
         {
             var (controller, content, _) = Create();
+            RunTheClient(name, controller, content, () => SDL_GetWindowID(controller.Window.Handle) != 0, prepare);
+        }
+
+        private static void RunTheClient(string name, GameController controller, Content content, Func<bool> windowExists, Action<GameController, Content> prepare)
+        {
             string path = Settings.CustomSettingsFilepath;
             int saves = 0;
             bool window = false;
             Settings.Saving = () =>
             {
                 saves++;
-                window = SDL_GetWindowID(controller.Window.Handle) != 0;
+                window = windowExists();
             };
             AppDomain.CurrentDomain.ProcessExit += (_, _) =>
             {
@@ -463,6 +484,64 @@ namespace ClassicUO.UnitTests.Host
 
             GpuDeviceLost.Report("test", "device lost");
         });
+
+        internal static void LostContext() => LoseTheContext(nameof(LostContext), inTheStart: false);
+        internal static void LostContextInTheStart() => LoseTheContext(nameof(LostContextInTheStart), inTheStart: true);
+
+        private static void LoseTheContext(string name, bool inTheStart)
+        {
+            var sdl = new RecordedSdl();
+            var content = new Content();
+            var (controller, system) = CreateGles(sdl, content);
+            Log.Start(LogTypes.All);
+            int swaps = 0, turns = 0;
+            AppDomain.CurrentDomain.ProcessExit += (_, _) =>
+            {
+                Log.Flush();
+                string calls = system.Gl.AfterLoss.Count == 0 ? "none" : string.Join(", ", system.Gl.AfterLoss);
+                Console.WriteLine($"turns after the loss: {turns}, swaps {system.Calls.FindAll(c => c == "swap").Count - swaps}, OpenGL calls: {calls}");
+                Console.WriteLine($"title: {controller.Window.Title}");
+            };
+
+            RunTheClient(name, controller, content, () => !sdl.Calls.Contains($"destroy {RecordedSdl.Handle}"), (_, _) =>
+            {
+                if (inTheStart)
+                {
+                    content.Loading = () =>
+                    {
+                        system.Gl.ResetStatus = 0x8253;
+                        GpuDeviceLost.FailWorldSetup("test");
+                    };
+                }
+
+                GfxTexture page = null;
+                content.Updated = () =>
+                {
+                    page ??= controller.Gfx.CreateTexture(4, 4, GfxFormat.Rgba8);
+
+                    if (!GpuDeviceLost.Surviving)
+                    {
+                        system.Gl.ResetStatus = 0x8253; // the present of this turn hears of it
+                        swaps = system.Calls.FindAll(c => c == "swap").Count + 1;
+
+                        return;
+                    }
+
+                    // what a session goes on with
+                    page.Dispose();
+                    page = null;
+                    controller.SetWindowSize(900, 600);
+                    controller.SetVSync(true);
+                    controller.TakeScreenshot();
+
+                    if (++turns == 2) // the turn in which the window is closed is finished
+                    {
+                        var quit = new SDL_Event { type = (uint)SDL_EventType.SDL_EVENT_QUIT }; // the player closes the window
+                        Assert.True(SDL_PushEvent(ref quit));
+                    }
+                };
+            });
+        }
 
         internal static void FailedStart() => RunTheClient(nameof(FailedStart), (_, content) => content.Loading = () => GpuDeviceLost.FailWorldSetup("test"));
 

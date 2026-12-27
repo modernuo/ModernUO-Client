@@ -99,6 +99,14 @@ namespace ClassicUO
             }
         }
 
+        /// <summary>As in settings.json. Without a new string for each call: a recording asks in every frame.</summary>
+        public static string BackendName(GraphicsBackend backend) => backend switch
+        {
+            GraphicsBackend.Fna => "fna",
+            GraphicsBackend.Gles => "gles",
+            _ => throw new ArgumentOutOfRangeException(nameof(backend))
+        };
+
         /// <summary>Whether what was asked for fits the other settings. The driver is asked later (GlesHost.TryProbe).</summary>
         public static BackendDecision ChooseBackend(GraphicsBackend wanted, WorldRendererMode mode, bool ownWindow, bool macOS)
         {

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
+using ClassicUO.Graphics;
 using ClassicUO.Graphics.Fna;
 using System;
 using System.Collections;
@@ -22,6 +23,7 @@ namespace ClassicUO
     // cleanly (D3D11's buffer and texture Maps) is recorded there and survived from the next safe point (TakePendingFnaLoss);
     // any other FNA3D error on the lost device can't be survived (FNA throws from its error callback, and SDL_GPU's failed
     // fence submit is followed by a wait on the NULL fence): we save what a normal exit saves and exit with ExitCode.
+    // Our own backends notice a loss themselves (GfxDevice.IsLost) and make no native call after it; TakeDeviceLoss brings it here.
     // Recreating the device (B1/B2) would resume drawing through OnDeviceRecreated.
     internal static unsafe partial class GpuDeviceLost
     {
@@ -148,7 +150,7 @@ namespace ClassicUO
                 _simulateAt = -1;
                 Log.Warn("CUO_SIMULATE_DEVICE_LOST: simulating a lost GPU device");
 #if CUO_DEVTOOLS
-                if (SimulateFnaCallbackLoss())
+                if (SimulateFnaCallbackLoss() || Client.Game?.Gfx?.SimulateLoss() == true)
                 {
                     return;
                 }
@@ -218,6 +220,22 @@ namespace ClassicUO
             }
 
             Report("FNA3D", message);
+
+            return Surviving;
+        }
+
+        /// <summary>
+        /// Safe point (start of Update, after a present): a loss that the backend itself noticed enters the survive state. Never
+        /// with FNA, whose device cannot tell. True when the session now survives.
+        /// </summary>
+        public static bool TakeDeviceLoss(GfxDevice device)
+        {
+            if (device is not { IsLost: true } || IsLost || _shuttingDown)
+            {
+                return false;
+            }
+
+            Report("graphics backend", device.LostReason);
 
             return Surviving;
         }

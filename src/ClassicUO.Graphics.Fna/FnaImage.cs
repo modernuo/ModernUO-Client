@@ -43,7 +43,14 @@ namespace ClassicUO.Graphics.Fna
         public static void SaveTarget(GfxDevice device, string path, GfxTarget target, FileMode mode = FileMode.Create)
         {
             var pixels = new byte[target.Width * target.Height * 4];
-            ObjectDisposedException.ThrowIf(!device.ReadPixels(target, target.Bounds, pixels), target);
+
+            if (!device.ReadPixels(target, target.Bounds, pixels))
+            {
+                ObjectDisposedException.ThrowIf(!device.IsLost, target);
+
+                return;
+            }
+
             using var stream = new FileStream(path, mode);
             SavePng(stream, target.Width, target.Height, pixels);
         }

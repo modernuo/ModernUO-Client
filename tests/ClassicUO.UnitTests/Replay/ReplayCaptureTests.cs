@@ -54,6 +54,17 @@ public sealed class ReplayCaptureTests
             .Single(s => s.Key == "graphics_backend");
         Assert.Equal(recorded, entry.Value);
         using var sink = new ReplayRecordingSink(new MemoryStream(), Header() with { Settings = new[] { entry } }, Length);
+
+        // the fingerprint too
+        Assert.Equal(Fingerprint(recorded.Trim('"')), Fingerprint(setting));
+
+        static byte[] Fingerprint(string backend)
+        {
+            var bytes = new ReplayCanonicalBuffer();
+            ReplayConfigurationCodec.WriteCommon(bytes, new ClassicUO.Configuration.Settings { GraphicsBackend = backend }, new ClassicUO.Configuration.Profile());
+
+            return bytes.Written.ToArray();
+        }
     }
 
     [Fact]

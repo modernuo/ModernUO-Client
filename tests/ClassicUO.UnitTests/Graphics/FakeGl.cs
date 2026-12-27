@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
 using ClassicUO.Graphics.Gles;
@@ -49,6 +50,19 @@ namespace ClassicUO.UnitTests.Graphics
 
         /// <summary>A function the context lacks.</summary>
         public string Missing;
+
+        /// <summary>What glGetGraphicsResetStatus gives; not 0: the context is lost.</summary>
+        public uint ResetStatus;
+
+        /// <summary>How often it was asked.</summary>
+        public int ResetChecks;
+
+        /// <summary>What the context says it does at a reset; LOSE_CONTEXT_ON_RESET when it was made with notices.</summary>
+        public int ResetStrategy = (int)Gl.LOSE_CONTEXT_ON_RESET;
+
+        /// <summary>The device has heard of the loss: every later call is in <see cref="AfterLoss"/>.</summary>
+        public bool Told;
+        public readonly List<string> AfterLoss = new();
 
         // ---- objects ----
 
@@ -141,10 +155,15 @@ namespace ClassicUO.UnitTests.Graphics
             return calls;
         }
 
-        private static FakeGl Called()
+        private static FakeGl Called([CallerMemberName] string name = null)
         {
             FakeGl gl = _current;
             gl.Count++;
+
+            if (gl.Told)
+            {
+                gl.AfterLoss.Add(name);
+            }
 
             return gl;
         }
@@ -184,15 +203,32 @@ namespace ClassicUO.UnitTests.Graphics
         {
             FakeGl g = Called();
 
-            return g.PendingErrors.TryDequeue(out uint error) ? error : 0;
+            bool any = g.PendingErrors.TryDequeue(out uint error);
+            g.Told |= any && error == Gl.CONTEXT_LOST;
+
+            return any ? error : 0;
+        }
+
+        [UnmanagedCallersOnly]
+        private static uint glGetGraphicsResetStatusKHR() => Called().AskedForReset();
+
+        [UnmanagedCallersOnly]
+        private static uint glGetGraphicsResetStatusEXT() => Called().AskedForReset();
+
+        private uint AskedForReset()
+        {
+            ResetChecks++;
+            Told |= ResetStatus != 0;
+
+            return ResetStatus;
         }
 
         [UnmanagedCallersOnly]
         private static void glGetIntegerv(uint name, int* value)
         {
             FakeGl g = Called();
-            g.Check(name is Gl.MAX_TEXTURE_SIZE or Gl.MAX_RENDERBUFFER_SIZE, "unknown limit", name);
-            *value = name == Gl.MAX_TEXTURE_SIZE ? g.MaxTexture : g.MaxRenderbuffer;
+            g.Check(name is Gl.MAX_TEXTURE_SIZE or Gl.MAX_RENDERBUFFER_SIZE or Gl.RESET_NOTIFICATION_STRATEGY, "unknown limit", name);
+            *value = name == Gl.MAX_TEXTURE_SIZE ? g.MaxTexture : name == Gl.MAX_RENDERBUFFER_SIZE ? g.MaxRenderbuffer : g.ResetStrategy;
         }
 
         private static void Set(uint capability, bool on)
@@ -552,6 +588,11 @@ namespace ClassicUO.UnitTests.Graphics
         private static uint glCheckFramebufferStatus(uint target)
         {
             FakeGl g = Called();
+
+            if (g.ResetStatus != 0)
+            {
+                return 0; // as every function of a lost context that gives a value
+            }
 
             if (!g.Framebuffers.TryGetValue(g.DrawFramebuffer, out Framebuffer framebuffer))
             {

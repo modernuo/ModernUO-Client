@@ -20,7 +20,7 @@ namespace ClassicUO.Graphics.Gles
         private IntPtr _window, _context;
         private GlesGfxDevice _device;
         private int _width, _height;
-        private string _driver, _adapter;
+        private string _driver, _adapter, _lossNotices;
 
         /// <summary>Writes a PNG of tightly packed RGBA rows, the top one first.</summary>
         public delegate void SavePicture(Stream stream, int width, int height, ReadOnlySpan<byte> pixels);
@@ -99,7 +99,14 @@ namespace ClassicUO.Graphics.Gles
         /// <remarks>Makes the context and looks at what the driver really gave.</remarks>
         public override void BindWindow(IntPtr window)
         {
-            _context = _system.CreateContext(window);
+            _context = _system.CreateContext(window, lossNotices: true);
+            string refusal = null;
+
+            if (_context == IntPtr.Zero)
+            {
+                refusal = _system.Error;
+                _context = _system.CreateContext(window, lossNotices: false);
+            }
 
             if (_context == IntPtr.Zero)
             {
@@ -127,11 +134,12 @@ namespace ClassicUO.Graphics.Gles
             }
 
             ApplyVSync();
+            IntPtr resetStatus = FindLossNotices(refusal);
 
             // the device is made here, where a refusal still lets the client start with another backend
             try
             {
-                _device = new GlesGfxDevice(GlApi.Load(_system.GetProc), GlesShaders.Load(), 1, 1);
+                _device = new GlesGfxDevice(GlApi.Load(_system.GetProc, resetStatus), GlesShaders.Load(), 1, 1);
             }
             catch (Exception e) when (e is EntryPointNotFoundException or NotSupportedException)
             {
@@ -140,6 +148,35 @@ namespace ClassicUO.Graphics.Gles
 #if CUO_DEVTOOLS
             _device.LogError = _log;
 #endif
+        }
+
+        // the function that tells of a loss, or zero; and the words for the log
+        private IntPtr FindLossNotices(string refusal)
+        {
+            string[] extensions = (Text(0x1F03) ?? "").Split(' ');
+            string name = Array.IndexOf(extensions, "GL_KHR_robustness") >= 0 ? "GL_KHR_robustness"
+                : Array.IndexOf(extensions, "GL_EXT_robustness") >= 0 ? "GL_EXT_robustness" : null;
+            // only with the extension: some systems give an address for any name
+            IntPtr status = name == null ? IntPtr.Zero : _system.GetProc(name == "GL_KHR_robustness" ? "glGetGraphicsResetStatusKHR" : "glGetGraphicsResetStatusEXT");
+            _lossNotices = refusal != null ? $"none: the driver refused a context with them ({refusal})"
+                : status == IntPtr.Zero ? "none: the driver has neither GL_KHR_robustness nor GL_EXT_robustness"
+                : !LosesContext() ? "none: the driver made the context without them"
+                : name;
+
+            return _lossNotices == name ? status : IntPtr.Zero;
+        }
+
+        private bool LosesContext()
+        {
+            var getInteger = (delegate* unmanaged<uint, int*, void>)_system.GetProc("glGetIntegerv");
+            int strategy = 0;
+
+            if (getInteger != null)
+            {
+                getInteger(Gl.RESET_NOTIFICATION_STRATEGY, &strategy);
+            }
+
+            return strategy == (int)Gl.LOSE_CONTEXT_ON_RESET;
         }
 
         private string Text(uint name)
@@ -173,16 +210,41 @@ namespace ClassicUO.Graphics.Gles
 
         // ---- the frame ----
 
-        public override bool BeginFrame() => HasDevice;
+        public override bool BeginFrame() => HasDevice && !_device.IsLost;
 
+        /// <inheritdoc/>
+        /// <remarks>Here a lost context is noticed, once a frame, after the swap, so that a loss in the swap counts too.</remarks>
         public override void Present()
         {
+            if (_device.IsLost)
+            {
+                return;
+            }
+
             _device.CheckErrors();
 
-            if (!_system.Swap(_window) && !_swapFailed)
+            if (_device.IsLost)
+            {
+                return;
+            }
+
+            string error = _system.Swap(_window) ? null : _system.Error;
+            _device.CheckLost();
+
+            if (error == null || _device.IsLost)
+            {
+                return;
+            }
+
+            // EGL's own words, also of a context without notices. Any other failure may pass (a locked screen, a mode change)
+            if (error.Contains("EGL_CONTEXT_LOST", StringComparison.Ordinal))
+            {
+                _device.Lose(error);
+            }
+            else if (!_swapFailed)
             {
                 _swapFailed = true;
-                _log?.Invoke($"OpenGL ES could not present: {_system.Error}; the next failures are not logged");
+                _log?.Invoke($"OpenGL ES could not present: {error}; the next failures are not logged");
             }
         }
 
@@ -199,7 +261,7 @@ namespace ClassicUO.Graphics.Gles
             {
                 _vsync = on;
 
-                if (_context != IntPtr.Zero)
+                if (_context != IntPtr.Zero && _device is not { IsLost: true })
                 {
                     ApplyVSync();
                 }
@@ -249,7 +311,11 @@ namespace ClassicUO.Graphics.Gles
         public override void SaveBackBuffer(string path)
         {
             var pixels = new byte[_width * _height * 4];
-            Gfx.ReadPixels(null, new(0, 0, _width, _height), pixels);
+
+            if (!Gfx.ReadPixels(null, new(0, 0, _width, _height), pixels))
+            {
+                return;
+            }
 
             using FileStream stream = File.Create(path);
             _savePicture(stream, _width, _height, pixels);
@@ -270,6 +336,9 @@ namespace ClassicUO.Graphics.Gles
         /// <summary>"OpenGL ES 3.x ..." as the driver says it; null without a context.</summary>
         public override string DriverName => _context == IntPtr.Zero ? null : _driver;
         public override string AdapterName => _context == IntPtr.Zero ? null : _adapter;
+
+        /// <summary>The robustness extension that tells, or "none: " and why.</summary>
+        public override string LossNotices => _lossNotices;
 
         /// <inheritdoc/>
         /// <remarks>The attributes too, or FNA's next window would get an OpenGL ES context.</remarks>

@@ -80,7 +80,7 @@ namespace ClassicUO
             _host = createHost(this);
             GraphicsHost = _host.Graphics;
             Log.Info($"window host: {WindowHostName}");
-            Log.Info($"graphics backend: {(GraphicsHost is FnaHost ? "FNA" : $"{GraphicsHost.DriverName}, {GraphicsHost.AdapterName}")}");
+            Log.Info($"graphics backend: {(GraphicsHost is FnaHost ? "FNA" : $"{GraphicsHost.DriverName}, {GraphicsHost.AdapterName}; loss notices: {GraphicsHost.LossNotices}")}");
 
             Window.ClientSizeChanged += WindowOnClientSizeChanged;
             Window.AllowUserResizing = true;
@@ -997,6 +997,7 @@ namespace ClassicUO
             RenderInfoCheck();
             DisplayGuardUpdate();
             GpuDeviceLost.TakePendingFnaLoss();
+            GpuDeviceLost.TakeDeviceLoss(Gfx);
             bool surviving = GpuDeviceLost.Surviving;
 
             if (surviving)
@@ -1179,7 +1180,7 @@ namespace ClassicUO
             double x = PresentModeRule.CapInterval(_intervalFixedUpdate[inactive ? 1 : 0], PresentMode, _displayHz);
             _suppressedDraw = false;
             // a lost GPU device: nothing can be drawn, so every frame takes the minimized path (no prepare, draw or present)
-            // a screenshot that waits for a frame is drawn also when minimized
+            // a screenshot that waits is drawn also when minimized, which only automated runs need: a player's minimized window gets no keys
             bool minimized = surviving || (IsMinimizedForDrawSkip() && _screenshotPath == null) || DisplayGuardHold();
             _tickInterval = x;
             _tickDrawSkipped = minimized;
@@ -1630,6 +1631,7 @@ namespace ClassicUO
 #if CUO_DEVTOOLS
             DevTools.TransitionTelemetry.Presented(this, _renderTargets);
 #endif
+            GpuDeviceLost.TakeDeviceLoss(Gfx); // before a failed start is told: the loss can be its cause
             GpuDeviceLost.AfterPresent();
             EndPresentedChange();
             _totalFrames++;
@@ -2256,6 +2258,14 @@ namespace ClassicUO
         private void SaveScreenshot(string path)
         {
             GraphicsHost.SaveBackBuffer(path);
+
+            if (Gfx.IsLost)
+            {
+                Log.Warn("Screenshot skipped: the GPU device is lost");
+
+                return;
+            }
+
             string message = string.Format(ResGeneral.ScreenshotStoredIn0, path);
 
             if (

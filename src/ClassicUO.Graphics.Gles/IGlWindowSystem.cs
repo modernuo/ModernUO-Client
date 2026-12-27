@@ -19,8 +19,10 @@ namespace ClassicUO.Graphics.Gles
         void DestroyWindow(IntPtr window);
 
         /// <summary>Also makes it current.</summary>
+        /// <param name="lossNotices">Asks for one that tells when it is lost. A driver may refuse that, or give one that does
+        /// not tell.</param>
         /// <returns>Zero when it is refused; then <see cref="Error"/>.</returns>
-        IntPtr CreateContext(IntPtr window);
+        IntPtr CreateContext(IntPtr window, bool lossNotices);
         void DestroyContext(IntPtr context);
         IntPtr GetProc(string name);
 
@@ -71,7 +73,50 @@ namespace ClassicUO.Graphics.Gles
             SDL_CreateWindow("", width, height, SDL_WindowFlags.SDL_WINDOW_HIDDEN | SDL_WindowFlags.SDL_WINDOW_OPENGL);
 
         public void DestroyWindow(IntPtr window) => SDL_DestroyWindow(window);
-        public IntPtr CreateContext(IntPtr window) => SDL_GL_CreateContext(window);
+        
+        public IntPtr CreateContext(IntPtr window, bool lossNotices)
+        {
+            // Wayland, and X11 without the GLX extension for ES. SDL has loaded EGL with the window's making.
+            bool egl = SDL_EGL_GetCurrentDisplay() != IntPtr.Zero;
+            Set(SDL_GLAttr.SDL_GL_CONTEXT_FLAGS, lossNotices && !egl ? RobustAccess : 0);
+            Set(SDL_GLAttr.SDL_GL_CONTEXT_RESET_NOTIFICATION, lossNotices && !egl ? LoseContext : 0);
+
+            if (!lossNotices || !egl)
+            {
+                return SDL_GL_CreateContext(window);
+            }
+
+            SDL_EGL_SetAttributeCallbacks(null, null, _eglNotices, IntPtr.Zero);
+
+            try
+            {
+                return SDL_GL_CreateContext(window);
+            }
+            finally
+            {
+                SDL_EGL_SetAttributeCallbacks(null, null, null, IntPtr.Zero); // it applies to every later context
+            }
+        }
+
+        private const int RobustAccess = 4, LoseContext = 1; // SDL_GL_CONTEXT_ROBUST_ACCESS_FLAG, SDL_GL_CONTEXT_RESET_LOSE_CONTEXT
+
+        private static readonly SDL_EGLIntArrayCallback _eglNotices = EglNotices;
+
+        // SDL (3.4.22) gives EGL its flags, which EGL refuses for ES, and not the reset attribute at all. So: the attributes of
+        // EGL_EXT_create_context_robustness, robust access and a context that is lost at a reset, in a list that SDL frees.
+        internal static IntPtr EglNotices()
+        {
+            ReadOnlySpan<int> attributes = [0x30BF, 1, 0x3138, 0x31BF, 0x3038];
+            IntPtr list = SDL_malloc((nuint)(attributes.Length * sizeof(int)));
+
+            if (list != IntPtr.Zero)
+            {
+                attributes.CopyTo(new Span<int>((void*)list, attributes.Length));
+            }
+
+            return list; // zero: SDL refuses the context, and a normal one is asked for
+        }
+
         public void DestroyContext(IntPtr context) => SDL_GL_DestroyContext(context);
         public IntPtr GetProc(string name) => SDL_GL_GetProcAddress(name);
 

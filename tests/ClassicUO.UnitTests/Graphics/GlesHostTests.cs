@@ -30,6 +30,10 @@ namespace ClassicUO.UnitTests.Graphics
             public int Interval;
             public int? Forced; // what the driver does, whatever it is told
             public bool IntervalRefused, SwapFails;
+            public string Extensions = "GL_OES_other GL_KHR_robustness", Error = "the reason";
+            public bool NoticesRefused;
+            public int Strategy = (int)ClassicUO.Graphics.Gles.Gl.LOSE_CONTEXT_ON_RESET; // of a context that was asked to have notices
+            public readonly List<bool> AskedForNotices = new();
 
             private bool Do(string call)
             {
@@ -42,20 +46,28 @@ namespace ClassicUO.UnitTests.Graphics
             public void ResetAttributes() => Do("reset attributes");
             public IntPtr CreateHiddenWindow(int width, int height) => Do("window") ? Window : IntPtr.Zero;
             public void DestroyWindow(IntPtr window) => Do("destroy window");
-            public IntPtr CreateContext(IntPtr window) => Do("context") ? Context : IntPtr.Zero;
+
+            public IntPtr CreateContext(IntPtr window, bool lossNotices)
+            {
+                AskedForNotices.Add(lossNotices);
+                Gl.ResetStrategy = lossNotices ? Strategy : 0x8261; // NO_RESET_NOTIFICATION
+
+                return Do("context") && !(lossNotices && NoticesRefused) ? Context : IntPtr.Zero;
+            }
+
             public void DestroyContext(IntPtr context) => Do("destroy context");
 
             public IntPtr GetProc(string name)
             {
-                _version = Version;
+                (_version, _extensions) = (Version, Extensions);
 
                 return name == "glGetString" ? (IntPtr)(delegate* unmanaged<uint, byte*>)&GetString : Gl.Find(name);
             }
 
-            [ThreadStatic] private static string _version;
+            [ThreadStatic] private static string _version, _extensions;
 
             [UnmanagedCallersOnly]
-            private static byte* GetString(uint name) => (byte*)Marshal.StringToCoTaskMemUTF8(name == 0x1F02 ? _version : name == 0x1F00 ? "Vendor" : "Card");
+            private static byte* GetString(uint name) => (byte*)Marshal.StringToCoTaskMemUTF8(name == 0x1F02 ? _version : name == 0x1F03 ? _extensions : name == 0x1F00 ? "Vendor" : "Card");
 
             public int? DepthBits => Depth;
             public int? StencilBits => Stencil;
@@ -84,7 +96,7 @@ namespace ClassicUO.UnitTests.Graphics
 
                 return Do("swap") && !SwapFails;
             }
-            public string Error => "the reason";
+            string IGlWindowSystem.Error => Error;
             public void ClearError() { }
             public int DisplayCount => 2;
             public string DisplayName(int index) => $"display {index}";
