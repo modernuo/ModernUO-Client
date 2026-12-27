@@ -611,4 +611,5 @@ public static class FacetFileIo
     PropertyNameCaseInsensitive = true)]
 [System.Text.Json.Serialization.JsonSerializable(typeof(Manifest))]
 [System.Text.Json.Serialization.JsonSerializable(typeof(FacetInfo))]
+[System.Text.Json.Serialization.JsonSerializable(typeof(PackSignatureFile))]
 internal partial class PackJsonContext : System.Text.Json.Serialization.JsonSerializerContext { }
