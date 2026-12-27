@@ -27,6 +27,16 @@ namespace ClassicUO.IO.Audio
         /// <summary>Bytes of PCM this sound submits per play (copied into native memory while it plays).</summary>
         public int PcmBytes => _waveBuffer?.Length ?? 0;
 
+        /// <summary>An effect that ends when its queue has drained ends this long after its duration at the latest: a device that
+        /// takes nothing must not keep its voice. Longer than a device takes to start or to change.</summary>
+        internal const uint LongestDelayMs = 5000;
+
+        /// <summary>False when the effect has played: AudioManager then stops it. The device starts a sound a little after the game's
+        /// tick, so by the clock alone its last samples would be cut off.</summary>
+        public override bool IsPlaying(uint curTime) => SoundInstance is { EndsWhenDrained: true }
+            ? SoundInstance.State == SoundVoiceState.Playing && SoundInstance.PendingBufferCount > 0 && DurationTime + LongestDelayMs > curTime
+            : base.IsPlaying(curTime);
+
         public bool CalculateByDistance { get; set; }
         public int X, Y;
 

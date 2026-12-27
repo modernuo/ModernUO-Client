@@ -135,6 +135,8 @@ namespace ClassicUO.IO.Audio
                 }
             }
 
+            public bool EndsWhenDrained => true;
+
             public unsafe void Submit(byte[] buffer, int offset, int count)
             {
                 bool dry = PendingBufferCount == 0;

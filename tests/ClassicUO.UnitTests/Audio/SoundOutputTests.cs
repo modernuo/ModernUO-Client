@@ -152,6 +152,25 @@ namespace ClassicUO.UnitTests.Audio
             Console.WriteLine($"{nameof(RunOutOfBuffers)} done");
         }
 
+        [Theory]
+        [InlineData(false, true, false)] // FNA's: at its duration by the clock, whatever is queued
+        [InlineData(true, false, true)]
+        public void AnEffectsEnd_IsTheClocksOrTheQueues(bool endsWhenDrained, bool drainedEarly, bool queuedLate)
+        {
+            var output = new FakeSoundOutput();
+            using var sound = new UOSound("s", 1, new byte[4410]); // 50 ms
+            Assert.True(sound.Play(output, 1000));
+            FakeSoundOutput.Voice voice = output.Voices[0];
+            voice.EndsWhenDrained = endsWhenDrained;
+
+            Assert.True(sound.IsPlaying(1000));
+            Assert.Equal(queuedLate, sound.IsPlaying(1060));
+            voice.PlayOut();
+            Assert.Equal(drainedEarly, sound.IsPlaying(1000));
+            sound.Stop();
+            Assert.False(sound.IsPlaying(1000));
+        }
+
         // Update until the track has done what it can: the worker decodes beside it
         private static bool UpdateUntil(UOMusic music, Func<bool> done) => SpinWait.SpinUntil(() =>
         {

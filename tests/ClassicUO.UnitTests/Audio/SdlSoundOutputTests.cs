@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
+using System.Diagnostics;
 using System.IO;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Threading;
+using ClassicUO.Game.Managers;
 using ClassicUO.IO.Audio;
 using ClassicUO.UnitTests.TestSupport;
 using ClassicUO.Utility.Logging;
@@ -38,6 +41,12 @@ namespace ClassicUO.UnitTests.Audio
 
         [Fact]
         public void AOneShotEffect_IsFlushed_SoItsTailIsHeard() => RunChild(nameof(OneShot));
+
+        [Fact]
+        public void AnEffect_Ends_WhenItsQueueHasDrained_NotByTheGamesClock() => RunChild(nameof(EffectEnd));
+
+        [Fact]
+        public void AnEffect_IsHeardToItsEnd_WhateverTheTurnsOfTheGame() => RunChild(nameof(EffectsThroughTheManager));
 
         [Fact]
         public void Music_IsNotFlushedBetweenBuffers() => RunChild(nameof(NoSeam));
@@ -291,6 +300,70 @@ namespace ClassicUO.UnitTests.Audio
             WaitUntil(() => heard.Count > 0 && output.Last.PendingBufferCount == 0 && heard.Last == 0, "the sound did not end");
             Assert.InRange(heard.Count, 2 * Frames - 2, 2 * Frames + 2);
             Console.WriteLine($"{nameof(OneShot)} done");
+        }
+
+        internal static void EffectEnd()
+        {
+            var output = new Output(paused: true);
+            const int Frames = 2205; // 100 ms
+            using var sound = new UOSound("s", 1, Constant(Frames, 0.25f));
+            Assert.True(sound.Play(output, 1000));
+            Assert.True(sound.IsPlaying(1000));
+            Assert.Equal(1100, sound.DurationTime);
+            Assert.True(sound.IsPlaying(1101)); // the device has taken nothing yet
+            Read(output.Last, 2 * Frames - 20);
+            Assert.True(sound.IsPlaying(1200)); // the last frames
+            Assert.Equal(20, Read(output.Last).Length);
+            Assert.False(sound.IsPlaying(1050)); // all of it is out, whatever the clock says
+            Assert.True(sound.IsActive); // until Stop, as before
+
+            // a device that takes nothing at all
+            Assert.True(sound.Play(output, 5000));
+            Assert.True(sound.IsPlaying(5100 + UOSound.LongestDelayMs - 1));
+            Assert.False(sound.IsPlaying(5100 + UOSound.LongestDelayMs));
+            sound.Stop();
+            Assert.False(sound.IsPlaying(5000));
+            Console.WriteLine($"{nameof(EffectEnd)} done");
+        }
+
+        // the client's own Update removes the sounds; its turns come fast, or seldom as when the event loop sleeps
+        internal static void EffectsThroughTheManager()
+        {
+            var output = new Output(paused: false);
+            using var heard = new Recorder(output.Sdl.Device);
+            var manager = new AudioManager();
+            typeof(AudioManager).GetField("_output", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(manager, output);
+            var playing = (LinkedList<UOSound>)typeof(AudioManager).GetField("_currentSounds", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(manager);
+            const int Frames = 2205;
+            var clock = Stopwatch.StartNew();
+
+            foreach (int turn in new[] { 1, 1, 1, 1, 1, 1, 1, 1, 7, 16, 60, 400 })
+            {
+                using var sound = new UOSound("s", 1, Constant(Frames, 0.25f));
+                int before = heard.Count;
+                Time.Ticks = 1000 + (uint)clock.ElapsedMilliseconds;
+                Assert.True(sound.Play(output, Time.Ticks));
+                sound.AddToPlaying(playing);
+
+                while (playing.Count > 0)
+                {
+                    Assert.True(clock.ElapsedMilliseconds < 40000, "a sound did not end");
+                    Thread.Sleep(turn);
+                    Time.Ticks = 1000 + (uint)clock.ElapsedMilliseconds;
+                    manager.Update();
+                }
+
+                Assert.False(sound.IsActive);
+                WaitUntil(() => heard.Last == 0, "heard after its end");
+                Assert.InRange(heard.Count - before, 2 * Frames - 2, 2 * Frames + 2);
+            }
+
+            using var steady = new UOSound("s", 1, Constant(30 * Rate, 0.25f));
+            Assert.True(steady.Play(output, Time.Ticks));
+            steady.AddToPlaying(playing);
+            AllocationAssert.Zero(manager.Update, operationsPerBatch: 100);
+            Assert.Single(playing);
+            Console.WriteLine($"{nameof(EffectsThroughTheManager)} done");
         }
 
         internal static void NoSeam()
