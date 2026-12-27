@@ -1173,6 +1173,7 @@ namespace ClassicUO.Graphics.Gles
 
                 if (error == Gl.CONTEXT_LOST)
                 {
+                    CheckLost(); // the status says why, and the first reason stays
                     Lose("GL_CONTEXT_LOST"); // it can give this for ever
                 }
             }

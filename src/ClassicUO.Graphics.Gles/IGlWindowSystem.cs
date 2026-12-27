@@ -73,10 +73,12 @@ namespace ClassicUO.Graphics.Gles
             SDL_CreateWindow("", width, height, SDL_WindowFlags.SDL_WINDOW_HIDDEN | SDL_WindowFlags.SDL_WINDOW_OPENGL);
 
         public void DestroyWindow(IntPtr window) => SDL_DestroyWindow(window);
-        
+
         public IntPtr CreateContext(IntPtr window, bool lossNotices)
         {
-            // Wayland, and X11 without the GLX extension for ES. SDL has loaded EGL with the window's making.
+            // Wayland, and X11 without the GLX extension for ES: SDL has loaded EGL with the window's making. On Windows SDL
+            // may switch to EGL only inside SDL_GL_CreateContext: then egl is false here, EGL refuses the flag, and the host
+            // asks again for a normal context.
             bool egl = SDL_EGL_GetCurrentDisplay() != IntPtr.Zero;
             Set(SDL_GLAttr.SDL_GL_CONTEXT_FLAGS, lossNotices && !egl ? RobustAccess : 0);
             Set(SDL_GLAttr.SDL_GL_CONTEXT_RESET_NOTIFICATION, lossNotices && !egl ? LoseContext : 0);

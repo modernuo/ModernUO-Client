@@ -166,7 +166,7 @@ namespace ClassicUO.UnitTests.Graphics
         [InlineData("refused", "none: the driver refused a context with them (the reason)")]
         [InlineData("no extension", "none: the driver has neither")]
         [InlineData("another strategy", "none: the driver made the context without them")]
-        [InlineData("no function", "none: the driver has neither")]
+        [InlineData("no function", "none: the driver names GL_KHR_robustness but has no function for it")]
         public void TheContext_IsMadeWithNotices_OrANormalOne_AsInTheProbe(string driver, string told)
         {
             switch (driver)

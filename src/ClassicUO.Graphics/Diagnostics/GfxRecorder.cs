@@ -132,9 +132,12 @@ namespace ClassicUO.Graphics
                     if (target is { Format: not GfxFormat.R32F, SampleCount: 0 })
                     {
                         var pixels = new byte[target.Width * target.Height * 4];
-                        _device.ReadPixels(target, target.Bounds, pixels);
-                        Op(GfxOp.Contents, resource.Id);
-                        Data(pixels);
+
+                        if (_device.ReadPixels(target, target.Bounds, pixels))
+                        {
+                            Op(GfxOp.Contents, resource.Id);
+                            Data(pixels);
+                        }
                     }
                 }
                 else if (key is GfxTexture texture)

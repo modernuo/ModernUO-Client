@@ -47,6 +47,7 @@ namespace ClassicUO.UnitTests.Host
         [Theory]
         [InlineData(nameof(LostContext))]
         [InlineData(nameof(LostContextInTheStart))]
+        [InlineData(nameof(LostContextOutsideAFrame))]
         public void TheClientCloses_WithSettingsSaved(string how)
         {
             string output = RunChild(how);
@@ -54,6 +55,7 @@ namespace ClassicUO.UnitTests.Host
             Assert.Contains("GL_GUILTY_CONTEXT_RESET", output);
             Assert.Contains("turns after the loss: 3, swaps 0, OpenGL calls: none", output);
             Assert.Contains($"title: {DeviceLostRule.DisconnectedTitle}", output);
+            Assert.Contains("screenshot waiting: False", output);
         }
 
         [Fact]
@@ -488,19 +490,23 @@ namespace ClassicUO.UnitTests.Host
         internal static void LostContext() => LoseTheContext(nameof(LostContext), inTheStart: false);
         internal static void LostContextInTheStart() => LoseTheContext(nameof(LostContextInTheStart), inTheStart: true);
 
-        private static void LoseTheContext(string name, bool inTheStart)
+        // no frame is begun on a lost device, so no EndFrame hears of this one
+        internal static void LostContextOutsideAFrame() => LoseTheContext(nameof(LostContextOutsideAFrame), inTheStart: false, outsideAFrame: true);
+
+        private static void LoseTheContext(string name, bool inTheStart, bool outsideAFrame = false)
         {
             var sdl = new RecordedSdl();
             var content = new Content();
             var (controller, system) = CreateGles(sdl, content);
             Log.Start(LogTypes.All);
-            int swaps = 0, turns = 0;
+            int swaps = 0, turns = 0, unheard = 0;
             AppDomain.CurrentDomain.ProcessExit += (_, _) =>
             {
                 Log.Flush();
                 string calls = system.Gl.AfterLoss.Count == 0 ? "none" : string.Join(", ", system.Gl.AfterLoss);
                 Console.WriteLine($"turns after the loss: {turns}, swaps {system.Calls.FindAll(c => c == "swap").Count - swaps}, OpenGL calls: {calls}");
                 Console.WriteLine($"title: {controller.Window.Title}");
+                Console.WriteLine($"screenshot waiting: {controller.ScreenshotPending}");
             };
 
             RunTheClient(name, controller, content, () => !sdl.Calls.Contains($"destroy {RecordedSdl.Handle}"), (_, _) =>
@@ -521,10 +527,33 @@ namespace ClassicUO.UnitTests.Host
 
                     if (!GpuDeviceLost.Surviving)
                     {
+                        if (outsideAFrame)
+                        {
+                            if (++unheard > 50)
+                            {
+                                controller.Exit(); // the loss was never taken
+                            }
+                            else if (unheard == 1)
+                            {
+                                controller.TakeScreenshot(); // it waits for a frame that will not come
+                                Assert.True(controller.ScreenshotPending);
+                                system.Gl.ResetStatus = 0x8253;
+                                controller.Gfx.CreateTarget(8, 8, GfxFormat.Rgba8, GfxDepthBuffer.None, true).Dispose();
+                                Assert.True(controller.Gfx.IsLost);
+                            }
+
+                            return;
+                        }
+
                         system.Gl.ResetStatus = 0x8253; // the present of this turn hears of it
-                        swaps = system.Calls.FindAll(c => c == "swap").Count + 1;
 
                         return;
+                    }
+
+                    // from here on: a release build swaps once more before it asks, a dev build hears of it before that
+                    if (turns == 0)
+                    {
+                        swaps = system.Calls.FindAll(c => c == "swap").Count;
                     }
 
                     // what a session goes on with

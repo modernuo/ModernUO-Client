@@ -159,7 +159,8 @@ namespace ClassicUO.Graphics.Gles
             // only with the extension: some systems give an address for any name
             IntPtr status = name == null ? IntPtr.Zero : _system.GetProc(name == "GL_KHR_robustness" ? "glGetGraphicsResetStatusKHR" : "glGetGraphicsResetStatusEXT");
             _lossNotices = refusal != null ? $"none: the driver refused a context with them ({refusal})"
-                : status == IntPtr.Zero ? "none: the driver has neither GL_KHR_robustness nor GL_EXT_robustness"
+                : name == null ? "none: the driver has neither GL_KHR_robustness nor GL_EXT_robustness"
+                : status == IntPtr.Zero ? $"none: the driver names {name} but has no function for it"
                 : !LosesContext() ? "none: the driver made the context without them"
                 : name;
 

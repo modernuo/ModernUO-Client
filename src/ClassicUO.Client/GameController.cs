@@ -2132,6 +2132,8 @@ namespace ClassicUO
         // A lost GPU device, once per Update: the window title tells the user (nothing else can be shown)
         private void SurviveUpdate()
         {
+            _screenshotPath = null; // one that was waiting at the loss would be of a frame after a recovery
+
             string title = GpuDeviceLost.SurviveUpdate(NetClient.Socket?.IsConnected ?? false);
 
             if (title != null)
@@ -2197,7 +2199,10 @@ namespace ClassicUO
 
             Directory.CreateDirectory(Path.GetDirectoryName(path));
 
-            FnaImage.SaveTarget(Gfx, path, rt);
+            if (!FnaImage.SaveTarget(Gfx, path, rt))
+            {
+                return;
+            }
 
             var lights = _renderTargets.LightRenderTarget;
 
@@ -2216,7 +2221,10 @@ namespace ClassicUO
             // the composited frame (world, overhead text, UI, cursor tooltip), before Present
             GraphicsHost.SaveBackBuffer(Path.ChangeExtension(path, null) + "_screen.png");
 
-            Log.Info($"World render target saved: {path}");
+            if (!Gfx.IsLost)
+            {
+                Log.Info($"World render target saved: {path}");
+            }
         }
 
         /// <summary>A screenshot was asked for and the next Draw saves it.</summary>

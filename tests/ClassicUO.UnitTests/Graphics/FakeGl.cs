@@ -206,6 +206,13 @@ namespace ClassicUO.UnitTests.Graphics
         {
             FakeGl g = Called();
 
+            // a lost context answers so every time, and before what was pending. Told waits for the status question, which
+            // is still allowed then
+            if (g.ResetStatus != 0)
+            {
+                return Gl.CONTEXT_LOST;
+            }
+
             bool any = g.PendingErrors.TryDequeue(out uint error);
             g.Told |= any && error == Gl.CONTEXT_LOST;
 

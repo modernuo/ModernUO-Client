@@ -514,6 +514,22 @@ namespace ClassicUO.UnitTests.Graphics
 
             _device.Update(texture, new Rectangle(1000, 299, 1, 1), Values(1, 0x7C00));
             Assert.Equal(0xF800, words[^1]);
+
+            // a part of more than one piece: the rows of a piece are those of the part, not of the texture
+            var large = new Rectangle(57, 31, 901, 250);
+            ushort[] before = (ushort[])words.Clone();
+            _gl.Take();
+            _device.Update(texture, large, Values(large.Width * large.Height, 7));
+            Assert.Equal(new[] { $"upload:{id}@57,31,901,145 1908,8034", $"upload:{id}@57,176,901,105 1908,8034" }, _gl.Take().Where(c => c.StartsWith("upload:")));
+
+            for (int y = 0; y < height; y++)
+            {
+                for (int x = 0; x < width; x++)
+                {
+                    int at = y * width + x;
+                    Assert.Equal(large.Contains(x, y) ? Rgba5551((ushort)(7 + (y - large.Y) * large.Width + x - large.X)) : before[at], words[at]);
+                }
+            }
         }
 
         [Fact]
