@@ -97,6 +97,27 @@ public sealed class ReplayCaptureTests
     }
 
     [Fact]
+    public void Compatibility_IsRecordedAsLegacy()
+    {
+        ReplaySetting[] settings = ReplayAdmission.CaptureSettings(new ClassicUO.Configuration.Settings { WorldRendererSetting = "compatibility", WorldRenderer = "legacy", GraphicsBackend = "sdlgpu" });
+        Assert.Equal("legacy", settings.Single(s => s.Key == "world_renderer").Value);
+        ReplayAdmission.ValidateInventories(Header() with { Settings = settings, Profile = ReplayAdmission.CaptureProfile(new ClassicUO.Configuration.Profile()) });
+    }
+
+    [Fact]
+    public void AFullHeader_FromBeforeGraphicsBackend_IsThatOfFna()
+    {
+        ReplayHeader now = Header() with
+        {
+            Settings = ReplayAdmission.CaptureSettings(new ClassicUO.Configuration.Settings { GraphicsBackend = "fna" }),
+            Profile = ReplayAdmission.CaptureProfile(new ClassicUO.Configuration.Profile())
+        };
+        ReplayHeader old = now with { Settings = now.Settings.Where(s => s.Key != "graphics_backend").ToArray() };
+        Assert.Throws<InvalidDataException>(() => ReplayAdmission.ValidateIdentity(old, now));
+        ReplayAdmission.ValidateIdentity(ReplayAdmission.CopyHeader(old), now);
+    }
+
+    [Fact]
     public void HeaderBeforeFirstWorldPacket()
     {
         using var output = new MemoryStream();
