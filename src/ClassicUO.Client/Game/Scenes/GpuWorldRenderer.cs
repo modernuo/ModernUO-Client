@@ -1210,9 +1210,9 @@ namespace ClassicUO.Game.Scenes
         /// </summary>
         public bool Render<TSubmission>(GfxTarget target, in WorldCamera camera, bool requested, bool streamOnly = false) where TSubmission : struct
         {
-            IntPtr texture = target == null || target.IsDisposed ? IntPtr.Zero : _host.SdlGpuTextureOf(target);
+            bool hasTexture = target is { IsDisposed: false } && _host.SdlGpuTextureOf(target) != IntPtr.Zero;
 
-            if (_world == null || texture == IntPtr.Zero && !streamOnly)
+            if (_world == null || !hasTexture && !streamOnly)
             {
                 return false;
             }
@@ -1274,7 +1274,6 @@ namespace ClassicUO.Game.Scenes
                     _world.LandClip = true;
                     _world.LandClipHostReason = null;
                     _world.LandClipSamples = target?.SampleCount ?? 0;
-                    _world.LandSurfaceTarget = _host.SdlGpuTextureOf(LandSurfaceTarget);
                     var anchors = _world.DynamicLandAnchors;
                     for (int i = 0; i < n; i++) anchors[i] = _landAnchors[_dynamicCount - 1 - i];
                 }
@@ -1287,6 +1286,14 @@ namespace ClassicUO.Game.Scenes
                 if (_host.SharesFrame)
                 {
                     _world.FrameCommands = _host.FrameCommands();
+                }
+
+                // after FrameCommands, which ends the pass and may do a clear on the target
+                IntPtr texture = hasTexture ? _host.SdlGpuTextureOf(target) : IntPtr.Zero;
+
+                if (typeof(TSubmission) == typeof(Uo.Render.LandSubmission))
+                {
+                    _world.LandSurfaceTarget = _host.SdlGpuTextureOf(LandSurfaceTarget);
                 }
 
                 bool ok = streamOnly
