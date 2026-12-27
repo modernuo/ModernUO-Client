@@ -27,6 +27,7 @@ namespace ClassicUO.UnitTests.Graphics
         {
             _gpu = new FakeSdlGpu(driver);
             _device = new SdlGpuGfxDevice(_gpu, 1, 64, 32);
+            _gpu.StartNames();
             _vertices = Buffer(GfxBufferKind.QuadVertices, 48 * 100);
             _indices = Buffer(GfxBufferKind.Indices16, 120);
             _gpu.Take();
@@ -52,7 +53,8 @@ namespace ClassicUO.UnitTests.Graphics
             var colour = new SDL_GPUColorTargetInfo { texture = target.Handle, load_op = SDL_GPULoadOp.SDL_GPU_LOADOP_CLEAR, store_op = SDL_GPUStoreOp.SDL_GPU_STOREOP_STORE };
             var depth = new SDL_GPUDepthStencilTargetInfo
             {
-                texture = target.DepthHandle, load_op = SDL_GPULoadOp.SDL_GPU_LOADOP_CLEAR, stencil_load_op = SDL_GPULoadOp.SDL_GPU_LOADOP_CLEAR
+                texture = target.DepthHandle, load_op = SDL_GPULoadOp.SDL_GPU_LOADOP_CLEAR, stencil_load_op = SDL_GPULoadOp.SDL_GPU_LOADOP_CLEAR,
+                store_op = SDL_GPUStoreOp.SDL_GPU_STOREOP_STORE, stencil_store_op = SDL_GPUStoreOp.SDL_GPU_STOREOP_STORE
             };
             _device.SetPass(target, colour, depth);
         }

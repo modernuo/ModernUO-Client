@@ -52,7 +52,7 @@ namespace ClassicUO.UnitTests.Graphics
             Assert.Empty(context.Errors);
         });
 
-        private static string[] Expected([CallerFilePath] string here = null) =>
+        internal static string[] Expected([CallerFilePath] string here = null) =>
             File.ReadAllLines(Path.Combine(Path.GetDirectoryName(here), "HueTable.expected.txt"));
 
         /// <summary>1/255 is another driver's rounding; a wrong look-up in the hue tables is at least 8.</summary>

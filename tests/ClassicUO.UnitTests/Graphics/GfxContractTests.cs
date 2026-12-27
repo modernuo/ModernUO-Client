@@ -6,6 +6,7 @@ using System.Linq;
 using ClassicUO.Graphics;
 using ClassicUO.Graphics.Fna;
 using ClassicUO.Graphics.Gles;
+using ClassicUO.Graphics.SdlGpu;
 using Microsoft.Xna.Framework;
 using Xunit;
 
@@ -15,25 +16,45 @@ namespace ClassicUO.UnitTests.Graphics
     // the real one.
     public sealed class GfxContractTests : IDisposable
     {
-        public static readonly TheoryData<string> Devices = new() { "fna", "recording", "gles" };
+        public static readonly TheoryData<string> Devices = new() { "fna", "recording", "gles", "sdlgpu" };
 
-        // OpenGL ES 3.0 always has instances, and this backend has no multisampling
+        // our own backends always have instances, and no multisampling
         public static readonly TheoryData<string> DevicesWithout = new() { "fna", "recording" };
 
         [ThreadStatic] private static List<FakeGl> _contexts;
 
-        public GfxContractTests() => _contexts = new List<FakeGl>();
+        [ThreadStatic] private static List<FakeSdlGpu> _gpus;
 
-        public void Dispose() => Assert.Empty(_contexts.SelectMany(c => c.Errors));
+        /// <summary>Makes the devices of "sdlgpu" instead: SdlGpuDriverTests runs these tests on the real drivers.</summary>
+        [ThreadStatic] internal static Func<SdlGpuGfxDevice> RealSdlGpu;
+
+        public GfxContractTests()
+        {
+            _contexts = new List<FakeGl>();
+            _gpus = new List<FakeSdlGpu>();
+        }
+
+        public void Dispose()
+        {
+            Assert.Empty(_contexts.SelectMany(c => c.Errors));
+            Assert.Empty(_gpus.SelectMany(g => g.Errors));
+        }
 
         private static GfxDevice Make(string kind, bool instancing = true) =>
-            kind == "fna" ? new FnaGfxDevice(new FakeFnaDevice(), instancing) : kind == "gles" ? Gles(new FakeGl()) : new RecordingGfxDevice(instancing);
+            kind == "sdlgpu" ? RealSdlGpu?.Invoke() ?? SdlGpu(new FakeSdlGpu()) : kind == "fna" ? new FnaGfxDevice(new FakeFnaDevice(), instancing) : kind == "gles" ? Gles(new FakeGl()) : new RecordingGfxDevice(instancing);
 
         private static GfxDevice Gles(FakeGl gl)
         {
             _contexts.Add(gl);
 
             return new GlesGfxDevice(gl.Load(), GlesShaders.Load(), 800, 600);
+        }
+
+        private static GfxDevice SdlGpu(FakeSdlGpu gpu)
+        {
+            _gpus.Add(gpu);
+
+            return new SdlGpuGfxDevice(gpu, 1, 800, 600);
         }
 
         private static void Kill(IDisposable resource)
@@ -90,7 +111,7 @@ namespace ClassicUO.UnitTests.Graphics
         [InlineData("3")]
         public void A_Draw_Without_All_Of_Its_State_Throws(string missing)
         {
-            foreach (string kind in new[] { "fna", "recording" })
+            foreach (string kind in new[] { "fna", "recording", "sdlgpu" })
             {
                 Scene s = new Scene(kind).Set(program: GfxProgram.LandClip);
                 s.Draw();

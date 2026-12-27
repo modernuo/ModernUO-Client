@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 using System;
+using System.Collections.Generic;
 using System.Collections.Concurrent;
 using System.Linq;
+using System.Reflection;
+using System.Runtime.InteropServices;
 using ClassicUO.Graphics;
 using ClassicUO.Graphics.SdlGpu;
 using ClassicUO.UnitTests.TestSupport;
@@ -40,20 +43,19 @@ namespace ClassicUO.UnitTests.Graphics
                 return "SDL3 is not next to the tests";
             }
 
-            bool has = SDL_GPUSupportsShaderFormats(SdlGpuDriverTests.Formats, driver);
+            bool has = SDL_GPUSupportsShaderFormats(SdlGpuContext.Formats, driver);
             SDL_QuitSubSystem(SDL_InitFlags.SDL_INIT_VIDEO);
 
             return has ? null : $"no {driver} device for SDL_GPU";
         }
     }
 
-    /// <summary><see cref="SdlGpuGfxDevice"/> on a real device, without a window: what the driver itself makes of the uploads.</summary>
+    /// <summary><see cref="SdlGpuGfxDevice"/> on a real device, without a window: what the driver itself makes of the uploads and
+    /// the draws. In SDL's debug mode, with the validation layers if they are installed; any message of theirs fails the test.</summary>
     [Collection(nameof(GpuDeviceCollection))]
     [Trait("Category", "GpuDevice")]
     public sealed unsafe class SdlGpuDriverTests
     {
-        internal const SDL_GPUShaderFormat Formats = SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_SPIRV | SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_DXIL;
-
         [SdlGpuDriverFact("vulkan")]
         public void Vulkan_KeepsWhatEachDrawReads() => With("vulkan", KeepsWhatEachDrawReads);
 
@@ -71,23 +73,271 @@ namespace ClassicUO.UnitTests.Graphics
 
         private static void With(string driver, Action<SdlGpuGfxDevice, IntPtr> test) => GpuDevice.OnWindowThread(() =>
         {
-            Assert.True(SDL_InitSubSystem(SDL_InitFlags.SDL_INIT_VIDEO), SDL_GetError());
-            IntPtr native = IntPtr.Zero;
+            var context = new SdlGpuContext(driver, 64, 32, true);
+
+            using (context)
+            {
+                test(context.Device, context.Native);
+                Assert.Equal(0, context.Device.FailedSubmits);
+            }
+
+            Assert.Empty(context.Messages);
+        });
+
+        // ---- drawing ----
+
+        [SdlGpuDriverFact("vulkan")]
+        public void Vulkan_HoldsTheContract() => HoldsTheContract("vulkan");
+
+        [SdlGpuDriverFact("direct3d12")]
+        public void Direct3D12_HoldsTheContract() => HoldsTheContract("direct3d12");
+
+        [SdlGpuDriverFact("vulkan")]
+        public void Vulkan_GivesTheColoursOfFna() => With("vulkan", GivesTheColoursOfFna);
+
+        [SdlGpuDriverFact("direct3d12")]
+        public void Direct3D12_GivesTheColoursOfFna() => With("direct3d12", GivesTheColoursOfFna);
+
+        [SdlGpuDriverFact("vulkan")]
+        public void Vulkan_CounterClockwise_IsNotDrawn_OnTargetsAndBackBuffer() => With("vulkan", CounterClockwise_IsNotDrawn);
+
+        [SdlGpuDriverFact("direct3d12")]
+        public void Direct3D12_CounterClockwise_IsNotDrawn_OnTargetsAndBackBuffer() => With("direct3d12", CounterClockwise_IsNotDrawn);
+
+        // every contract test that takes a device, on the real one
+        private static void HoldsTheContract(string driver) => With(driver, (_, native) =>
+        {
+            int count = 0;
+            var devices = new List<SdlGpuGfxDevice>();
+            GfxContractTests.RealSdlGpu = () =>
+            {
+                devices.Add(new SdlGpuGfxDevice(new SdlGpuApi(), native, 800, 600));
+
+                return devices[^1];
+            };
 
             try
             {
-                native = SDL_CreateGPUDevice(Formats, false, driver);
-                Assert.True(native != IntPtr.Zero, SDL_GetError());
-                using var device = new SdlGpuGfxDevice(new SdlGpuApi(), native, 64, 32);
-                test(device, native);
-                Assert.Equal(0, device.FailedSubmits);
+                foreach (MethodInfo test in typeof(GfxContractTests).GetMethods())
+                {
+                    object[] arguments = test.GetCustomAttribute<MemberDataAttribute>()?.MemberName == nameof(GfxContractTests.Devices) ? new object[] { "sdlgpu" } : null;
+
+                    if (arguments != null)
+                    {
+                        using var tests = new GfxContractTests();
+                        test.Invoke(tests, BindingFlags.DoNotWrapExceptions, null, arguments, null);
+                        count++;
+                    }
+                }
             }
             finally
             {
-                if (native != IntPtr.Zero) SDL_DestroyGPUDevice(native);
-                SDL_QuitSubSystem(SDL_InitFlags.SDL_INIT_VIDEO);
+                GfxContractTests.RealSdlGpu = null;
+                devices.ForEach(d => d.Dispose());
             }
+
+            Assert.True(count > 15, $"only {count} tests found");
         });
+
+        // 1/255 is another driver's rounding; a wrong look-up in the hue tables is at least 8
+        private static void GivesTheColoursOfFna(SdlGpuGfxDevice device, IntPtr native)
+        {
+            string[] expected = EsDeviceTests.Expected(), got = HueTable.Lines(device).ToArray();
+            Assert.Equal(expected.Length, got.Length);
+
+            for (int i = 0; i < got.Length; i++)
+            {
+                int at = expected[i].LastIndexOf(' ') + 1;
+                Assert.Equal(expected[i].Substring(0, at), got[i].Substring(0, at));
+                AssertClose(Convert.FromHexString(expected[i].AsSpan(at)), Convert.FromHexString(got[i].AsSpan(at)), expected[i].Substring(0, at));
+            }
+        }
+
+        private static void AssertClose(byte[] expected, byte[] got, string what)
+        {
+            for (int x = 0; x < expected.Length; x++)
+            {
+                Assert.True(Math.Abs(expected[x] - got[x]) <= 1, $"{what} pixel {x / 4}, channel {x % 4}: {got[x]}, not {expected[x]}");
+            }
+        }
+
+        private sealed class Drawer
+        {
+            private static readonly ushort[] _indices = { 0, 1, 2, 1, 3, 2 };
+            private readonly GfxDevice _device;
+            private readonly GfxBuffer _vertices, _order, _instances;
+            private readonly GfxTexture _art, _hues, _lights;
+            private readonly float[] _quad = new float[48];
+
+            public Drawer(GfxDevice device, uint[] art, int size)
+            {
+                _device = device;
+                _vertices = device.CreateBuffer(GfxBufferKind.QuadVertices, 192, true);
+                _order = device.CreateBuffer(GfxBufferKind.Indices16, 12, false);
+                device.Write(_order, 0, MemoryMarshal.AsBytes<ushort>(_indices), GfxWrite.Discard);
+                _instances = device.CreateBuffer(GfxBufferKind.SpriteInstances, 88, true);
+                _art = Texture(size, size, art);
+                _hues = Texture(512, 1024, Enumerable.Range(0, 512 * 1024).Select(i => 0xFF000000u | (uint)i * 2654435761u >> 8).ToArray());
+                _lights = Texture(32, 63, Enumerable.Range(0, 32 * 63).Select(i => 0xFF000000u | (uint)i * 2654435761u >> 8).ToArray());
+            }
+
+            private GfxTexture Texture(int width, int height, uint[] texels)
+            {
+                GfxTexture texture = _device.CreateTexture(width, height, GfxFormat.Rgba8);
+                _device.Update(texture, texture.Bounds, MemoryMarshal.AsBytes<uint>(texels));
+
+                return texture;
+            }
+
+            public void State(int width, int height, GfxProgram program, GfxBlend blend, GfxDepth depth, int stencil, float radius)
+            {
+                _device.SetPipeline(program, blend, depth, stencil);
+                _device.SetUniforms(new GfxUniforms
+                {
+                    MatrixTransform = Matrix.CreateOrthographicOffCenter(0, width, height, 0, 0, -1), WorldMatrix = Matrix.Identity, ViewportSize = new Vector2(width, height),
+                    Brightlight = 1.2f, CircleOfTransparencyRadius = radius
+                });
+                _device.Bind(0, _art, GfxSampler.PointClamp);
+                _device.Bind(1, _hues, GfxSampler.PointClamp);
+                _device.Bind(2, _lights, GfxSampler.PointClamp);
+                _device.Bind(3, null, GfxSampler.PointClamp);
+            }
+
+            public void Quad(Vector2[] corners, float z, Vector3 hue)
+            {
+                for (int i = 0; i < 4; i++)
+                {
+                    new[] { corners[i].X, corners[i].Y, z, 0, 0.6f, 0.8f, i & 1, i >> 1, 0, hue.X, hue.Y, hue.Z }.CopyTo(_quad, i * 12);
+                }
+
+                _device.Write(_vertices, 0, MemoryMarshal.AsBytes<float>(_quad), GfxWrite.Discard);
+                _device.DrawIndexed(_vertices, _order, 0, 6);
+            }
+
+            // the second of two, so that the first instance counts
+            public void Instance(Rectangle place, float z, Vector3 hue)
+            {
+                var data = new float[22];
+                new[] { 0, 0, 1, 1, place.X, place.Y, place.Width, place.Height, z, hue.Z, BitConverter.UInt32BitsToSingle((uint)hue.X | (uint)hue.Y << 16) }.CopyTo(data, 11);
+                _device.Write(_instances, 0, MemoryMarshal.AsBytes<float>(data), GfxWrite.Discard);
+                _device.DrawInstanced(_instances, 1, 1);
+            }
+        }
+
+        private static void CounterClockwise_IsNotDrawn(SdlGpuGfxDevice device, IntPtr native)
+        {
+            var draw = new Drawer(device, new[] { 0xFFFFFFFFu }, 1);
+            GfxTarget target = device.CreateTarget(64, 32, GfxFormat.Rgba8, GfxDepthBuffer.DepthStencil, true);
+
+            foreach (GfxTarget on in new[] { target, null })
+            {
+                device.BeginPass(on, GfxLoad.Clear, GfxLoad.Clear, new GfxClear(new Vector4(0, 0, 0, 1)));
+                draw.State(64, 32, GfxProgram.Hue, GfxBlend.Opaque, GfxDepth.Off, 0, 0);
+                draw.Quad(new Vector2[] { new(4, 4), new(12, 4), new(4, 12), new(12, 12) }, 0, new Vector3(0, 0, 1)); // clockwise
+                draw.Quad(new Vector2[] { new(28, 4), new(20, 4), new(28, 12), new(20, 12) }, 0, new Vector3(0, 0, 1)); // mirrored
+                draw.State(64, 32, GfxProgram.HueInstanced, GfxBlend.Opaque, GfxDepth.Off, 0, 0);
+                draw.Instance(new Rectangle(36, 4, 8, 8), 0, new Vector3(0, 0, 1));
+                byte[] pixels = Read(device, on, new Rectangle(0, 0, 64, 32));
+                Assert.Equal(new[] { 255, 0, 255, 0 }, new[] { (8, 8), (24, 8), (40, 8), (8, 23) }.Select(p => (int)pixels[(p.Item2 * 64 + p.Item1) * 4]));
+            }
+        }
+
+        [SdlGpuDriverFact("vulkan")]
+        public void Vulkan_SteadyFrames_AllocateNothing() => With("vulkan", SteadyFrames_AllocateNothing);
+
+        [SdlGpuDriverFact("direct3d12")]
+        public void Direct3D12_SteadyFrames_AllocateNothing() => With("direct3d12", SteadyFrames_AllocateNothing);
+
+        private static void SteadyFrames_AllocateNothing(SdlGpuGfxDevice device, IntPtr native)
+        {
+            GfxBuffer vertices = device.CreateBuffer(GfxBufferKind.QuadVertices, 192, true), instances = device.CreateBuffer(GfxBufferKind.SpriteInstances, 88, true);
+            GfxBuffer indices = device.CreateBuffer(GfxBufferKind.Indices16, 12, false);
+            device.Write(indices, 0, MemoryMarshal.AsBytes<ushort>(new ushort[] { 0, 1, 2, 1, 3, 2 }), GfxWrite.Discard);
+            GfxTexture art = device.CreateTexture(4, 4, GfxFormat.Rgba8);
+            var data = new byte[192];
+
+            void Frame(int number)
+            {
+                device.BeginPass(null, GfxLoad.Clear, GfxLoad.Clear, default);
+
+                for (int i = 0; i < 8; i++)
+                {
+                    device.Write(vertices, 0, data, GfxWrite.Discard);
+                    device.Write(instances, 0, data.AsSpan(0, 88), GfxWrite.Discard);
+                    device.SetUniforms(new GfxUniforms { ViewportSize = new Vector2(64, 32), Brightlight = number + i });
+                    for (int slot = 0; slot < 3; slot++) device.Bind(slot, i % 2 == 0 ? art : null, GfxSampler.PointClamp);
+                    device.SetPipeline(GfxProgram.Hue, (GfxBlend)(i % 2), GfxDepth.ReadWrite, 0);
+                    device.DrawIndexed(vertices, indices, 0, 6);
+                    device.SetPipeline(GfxProgram.HueInstanced, (GfxBlend)(i % 2), GfxDepth.Read, 0);
+                    device.DrawInstanced(instances, 0, 2);
+                }
+
+                Assert.True(device.Submit());
+            }
+
+            for (int i = 0; i < 50; i++) Frame(i);
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 50; i++) Frame(i);
+            Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        }
+
+        // random draws of every program form, blend, depth and stencil mode, clip and viewport, on a target and the back buffer
+        private static byte[][] Scenes(SdlGpuGfxDevice device)
+        {
+            var random = new Random(11);
+            var art = new uint[256];
+            for (int i = 0; i < art.Length; i++) art[i] = random.Next(5) == 0 ? 0 : (random.Next(2) == 0 ? (uint)random.Next(256) * 0x010101u : (uint)random.Next(1 << 24)) | 0xFF000000u;
+            var draw = new Drawer(device, art, 16);
+            GfxTarget target = device.CreateTarget(64, 32, GfxFormat.Rgba8, GfxDepthBuffer.DepthStencil, true);
+
+            return Enumerable.Range(0, 60).Select(scene =>
+            {
+                GfxTarget on = scene % 2 == 0 ? target : null;
+                device.BeginPass(on, GfxLoad.Clear, GfxLoad.Clear, new GfxClear(new Vector4(0.3f, 0.2f, 0.1f, 1f)));
+
+                for (int i = 0; i < 40; i++)
+                {
+                    bool instance = random.Next(2) == 0;
+                    int width = random.Next(33, 65), height = random.Next(17, 33);
+                    device.SetViewport(new Rectangle(random.Next(65 - width), random.Next(33 - height), width, height));
+                    device.SetScissor((GfxClip)random.Next(2), new Rectangle(random.Next(20), random.Next(10), random.Next(10, 90), random.Next(10, 60)));
+                    draw.State(width, height, instance ? GfxProgram.HueInstanced : GfxProgram.Hue, (GfxBlend)random.Next(13), (GfxDepth)random.Next(5), random.Next(1, 3), random.Next(30));
+                    if (random.Next(20) == 0) device.Clear((GfxClearParts)random.Next(2, 8), new GfxClear(new Vector4(0.5f), 0.7f, 1));
+                    var place = new Rectangle(random.Next(-5, 50), random.Next(-5, 25), random.Next(4, 30), random.Next(4, 30));
+                    var hue = new Vector3(random.Next(1, 60), random.Next(12), random.Next(1, 9) / 4f);
+                    float z = random.Next(100) / 100f;
+
+                    if (instance)
+                    {
+                        draw.Instance(place, z, hue);
+                    }
+                    else
+                    {
+                        float Skew() => random.Next(-8, 9);
+                        draw.Quad(new Vector2[] { new(place.X + Skew(), place.Y), new(place.Right, place.Y + Skew()), new(place.X, place.Bottom + Skew()), new(place.Right + Skew(), place.Bottom) }, z, hue);
+                    }
+                }
+
+                return Read(device, on, new Rectangle(0, 0, 64, 32));
+            }).ToArray();
+        }
+
+        [SdlGpuDriverFact("direct3d12")]
+        public void NoScene_DiffersBetweenVulkanAndDirect3D12()
+        {
+            if (new SdlGpuDriverFactAttribute("vulkan").Skip != null)
+            {
+                return;
+            }
+
+            byte[][] vulkan = null, d3d12 = null;
+            With("vulkan", (device, _) => vulkan = Scenes(device));
+            With("direct3d12", (device, _) => d3d12 = Scenes(device));
+            Assert.True(vulkan.Select(Convert.ToBase64String).Distinct().Count() > 50, "the scenes are all the same");
+            for (int i = 0; i < vulkan.Length; i++) AssertClose(vulkan[i], d3d12[i], $"scene {i}");
+        }
+
+        // ---- uploads ----
 
         private static byte[] Bytes(int count, int seed)
         {

@@ -7,7 +7,7 @@ using static SDL3.SDL;
 namespace ClassicUO.Graphics.SdlGpu
 {
     /// <summary>
-    /// The interface on SDL_GPU: Vulkan, Direct3D 12 and Metal. It does not draw yet: passes, pipelines and draws are missing.
+    /// The interface on SDL_GPU: Vulkan, Direct3D 12 and Metal.
     /// </summary>
     /// <remarks>
     /// <para>A frame is two command buffers, each made when it is first needed: the uploads (<see cref="SdlGpuUploads"/>) and the
@@ -17,7 +17,7 @@ namespace ClassicUO.Graphics.SdlGpu
     /// sampled are not written again.</para>
     /// <para>A failed submit loses what was recorded. The next frame goes on; <see cref="FailedSubmits"/> counts them.</para>
     /// </remarks>
-    public sealed unsafe class SdlGpuGfxDevice : GfxDevice
+    public sealed unsafe partial class SdlGpuGfxDevice : GfxDevice
     {
         private struct Bound
         {
@@ -37,14 +37,6 @@ namespace ClassicUO.Graphics.SdlGpu
         private IntPtr _commands;
         private bool _refused; // SDL gave no command buffer for this frame
         private long _uploadedBefore; // by the frames before this one
-
-        // ---- the pass ----
-        private SdlGpuTarget _target;                  // null: the back buffer
-        private SDL_GPUColorTargetInfo _colour;        // how the pass begins, or begins again
-        private SDL_GPUDepthStencilTargetInfo _depth;  // without a texture: none
-        private IntPtr _pass;                          // zero: not open
-        private readonly Bound[] _vertices = new Bound[2]; // what the open pass has
-        private Bound _indices;
 
         /// <param name="device">SDL's; its owner destroys it, after this object.</param>
         /// <param name="width">Of the back buffer, a texture that is copied to the window.</param>
@@ -69,9 +61,12 @@ namespace ClassicUO.Graphics.SdlGpu
             try
             {
                 _uploads = new SdlGpuUploads(api, device);
+                CreateDrawing();
             }
             catch
             {
+                DisposeDrawing();
+                _uploads?.Dispose();
                 _backBuffer.Dispose();
 
                 throw;
@@ -98,14 +93,13 @@ namespace ClassicUO.Graphics.SdlGpu
         };
 
         public override Rectangle TargetBounds => (_target ?? _backBuffer).Bounds;
-        public override Rectangle Viewport => TargetBounds; // until there is one to set
         protected override Rectangle BackBufferBounds => _backBuffer.Bounds;
         protected override GfxFormat BackBufferFormat => GfxFormat.Rgba8;
         protected override bool IsCurrent(GfxTarget target) => _target == target;
 
         // ---- resources ----
 
-        private static SDL_GPUTextureFormat Format(GfxFormat format) => format switch
+        internal static SDL_GPUTextureFormat Format(GfxFormat format) => format switch
         {
             GfxFormat.Rgba8 or GfxFormat.BackBuffer => SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
             GfxFormat.Bgr565 => SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_B5G6R5_UNORM,
@@ -219,6 +213,7 @@ namespace ClassicUO.Graphics.SdlGpu
                 return;
             }
 
+            Unbind(texture);
             _api.ReleaseTexture(_device, texture);
 
             if (depth != IntPtr.Zero)
@@ -268,6 +263,8 @@ namespace ClassicUO.Graphics.SdlGpu
                     _refused = true;
                     _uploads.Failed();
                 }
+
+                ForgetUniforms();
             }
 
             return _commands;
@@ -341,86 +338,6 @@ namespace ClassicUO.Graphics.SdlGpu
             return good;
         }
 
-        // ---- the pass ----
-
-        /// <summary>Makes the target (null: the back buffer) current. The pass opens at the first <see cref="Pass"/>, with these
-        /// load operations; if something ends it before the next call here, it opens again and loads what was there, so the
-        /// store operations must keep it.</summary>
-        internal void SetPass(SdlGpuTarget target, in SDL_GPUColorTargetInfo colour, in SDL_GPUDepthStencilTargetInfo depth)
-        {
-            EndPass();
-            _target = target;
-            _colour = colour;
-            _depth = depth;
-        }
-
-        /// <summary>The open render pass; zero when SDL gives no command buffer.</summary>
-        internal IntPtr Pass()
-        {
-            if (_pass == IntPtr.Zero)
-            {
-                OpenPass();
-            }
-
-            return _pass;
-        }
-
-        private void OpenPass()
-        {
-            IntPtr commands = Commands();
-
-            if (commands == IntPtr.Zero)
-            {
-                return;
-            }
-
-            fixed (SDL_GPUColorTargetInfo* colour = &_colour)
-            fixed (SDL_GPUDepthStencilTargetInfo* depth = &_depth)
-            {
-                _pass = _api.BeginRender(commands, colour, depth->texture == IntPtr.Zero ? null : depth);
-            }
-
-            // a new pass has nothing bound
-            Array.Clear(_vertices);
-            _indices = default;
-
-            _colour.load_op = _depth.load_op = _depth.stencil_load_op = SDL_GPULoadOp.SDL_GPU_LOADOP_LOAD;
-            _colour.cycle = _depth.cycle = false;
-        }
-
-        /// <summary>SDL allows no copy, no foreign pass and no submit while one is open. It forgets all state with it.</summary>
-        internal void EndPass()
-        {
-            if (_pass != IntPtr.Zero)
-            {
-                _api.EndRender(_pass);
-                _pass = IntPtr.Zero;
-            }
-        }
-
-        /// <summary>For the open pass, before a draw. Again after a <see cref="GfxWrite.Discard"/>: the pass keeps the memory
-        /// that the buffer had when it was bound.</summary>
-        internal void BindVertices(int slot, SdlGpuBuffer buffer)
-        {
-            ref Bound bound = ref _vertices[slot];
-
-            if (_pass != IntPtr.Zero && (bound.Buffer != buffer || bound.Cycles != buffer.Cycles))
-            {
-                (bound.Buffer, bound.Cycles) = (buffer, buffer.Cycles);
-                _api.BindVertexBuffer(_pass, (uint)slot, new SDL_GPUBufferBinding { buffer = buffer.Handle });
-                GfxCounters.VertexBuffers++;
-            }
-        }
-
-        internal void BindIndices(SdlGpuBuffer buffer)
-        {
-            if (_pass != IntPtr.Zero && (_indices.Buffer != buffer || _indices.Cycles != buffer.Cycles))
-            {
-                (_indices.Buffer, _indices.Cycles) = (buffer, buffer.Cycles);
-                _api.BindIndexBuffer(_pass, new SDL_GPUBufferBinding { buffer = buffer.Handle });
-            }
-        }
-
         // ---- the rest ----
 
         // Two submits like the end of a frame, and the wait; the pass opens again at the next draw. The contents are zeros when
@@ -465,9 +382,6 @@ namespace ClassicUO.Graphics.SdlGpu
             }
         }
 
-        // whoever recorded into the command buffer ended the pass before
-        protected override void ForgetStateCore() => EndPass();
-
         public override void Dispose()
         {
             if (_disposed)
@@ -475,7 +389,7 @@ namespace ClassicUO.Graphics.SdlGpu
                 return;
             }
 
-            EndPass();
+            CloseRender();
 
             if (_commands != IntPtr.Zero)
             {
@@ -483,24 +397,11 @@ namespace ClassicUO.Graphics.SdlGpu
                 _commands = IntPtr.Zero;
             }
 
+            DisposeDrawing();
             _uploads.Dispose();
             _target = null;
             _backBuffer.Dispose();
             _disposed = true;
         }
-
-        // ---- not there yet ----
-
-        private static NotSupportedException Missing() => new("The SDL_GPU backend does not draw yet");
-
-        protected override void BeginPassCore(GfxTarget target, GfxLoad colour, GfxLoad depthStencil, in GfxClear clear, bool current) => throw Missing();
-        protected override void ClearCore(GfxClearParts parts, in GfxClear clear) => throw Missing();
-        protected override void SetViewportCore(in Rectangle rect) => throw Missing();
-        protected override void SetScissorCore(GfxClip clip, in Rectangle rect) => throw Missing();
-        protected override void SetPipelineCore(GfxProgram program, GfxBlend blend, GfxDepth depth, int stencilRef, bool known) => throw Missing();
-        protected override void SetUniformsCore(in GfxUniforms uniforms, bool known) => throw Missing();
-        protected override void BindCore(int slot, GfxTexture texture, GfxSampler sampler, bool sameTexture, bool known) => throw Missing();
-        protected override void DrawIndexedCore(GfxBuffer vertices, GfxBuffer indices, int firstIndex, int indexCount) => throw Missing();
-        protected override void DrawInstancedCore(GfxBuffer instances, int firstInstance, int count) => throw Missing();
     }
 }

@@ -13,10 +13,12 @@ using ClassicUO.Game.Scenes;
 using ClassicUO.Graphics;
 using ClassicUO.Graphics.Fna;
 using ClassicUO.Graphics.Gles;
+using ClassicUO.Graphics.SdlGpu;
 using ClassicUO.Renderer;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using Xunit;
+using static SDL3.SDL;
 
 namespace ClassicUO.UnitTests.Graphics
 {
@@ -193,6 +195,56 @@ namespace ClassicUO.UnitTests.Graphics
             }
 
             Assert.Equal((0x2600u, 0x2601u), (GlesStates.Filter(GfxSampler.PointClamp), GlesStates.Filter(GfxSampler.LinearClamp)));
+        }
+
+        [Fact]
+        public void Every_Blend_And_Depth_Of_SdlGpu_Is_The_Clients()
+        {
+            foreach (GfxBlend value in Enum.GetValues<GfxBlend>())
+            {
+                BlendState state = FnaStates.Blend(value);
+                SDL_GPUColorTargetBlendState blend = SdlGpuPipelines.Blend(value);
+                bool writes = state.ColorWriteChannels != ColorWriteChannels.None;
+                Assert.Equal(!writes, (bool)blend.enable_color_write_mask);
+                if (!writes) Assert.Equal((SDL_GPUColorComponentFlags)0, blend.color_write_mask);
+                bool blends = (state.ColorSourceBlend, state.ColorDestinationBlend, state.AlphaSourceBlend, state.AlphaDestinationBlend) != (Blend.One, Blend.Zero, Blend.One, Blend.Zero);
+                Assert.Equal(blends, (bool)blend.enable_blend);
+
+                if (blends)
+                {
+                    Assert.Equal((state.ColorSourceBlend.ToString(), state.ColorDestinationBlend.ToString()), (Name(blend.src_color_blendfactor), Name(blend.dst_color_blendfactor)));
+                    Assert.Equal((state.AlphaSourceBlend.ToString(), state.AlphaDestinationBlend.ToString()), (Name(blend.src_alpha_blendfactor), Name(blend.dst_alpha_blendfactor)));
+                    Assert.Equal(state.ColorBlendFunction == BlendFunction.ReverseSubtract ? SDL_GPUBlendOp.SDL_GPU_BLENDOP_REVERSE_SUBTRACT : SDL_GPUBlendOp.SDL_GPU_BLENDOP_ADD, blend.color_blend_op);
+                    Assert.Equal(SDL_GPUBlendOp.SDL_GPU_BLENDOP_ADD, blend.alpha_blend_op);
+                }
+            }
+
+            foreach (GfxDepth value in Enum.GetValues<GfxDepth>())
+            {
+                DepthStencilState state = FnaStates.Depth(value, 9);
+                SDL_GPUDepthStencilState depth = SdlGpuPipelines.Depth(value, GfxDepthBuffer.DepthStencil);
+                Assert.Equal((state.DepthBufferEnable, state.StencilEnable), ((bool)depth.enable_depth_test, (bool)depth.enable_stencil_test));
+                Assert.Equal(state.DepthBufferEnable && state.DepthBufferWriteEnable, (bool)depth.enable_depth_write);
+                if (state.DepthBufferEnable) Assert.Equal(SDL_GPUCompareOp.SDL_GPU_COMPAREOP_LESS_OR_EQUAL, depth.compare_op);
+
+                if (state.StencilEnable)
+                {
+                    SDL_GPUStencilOpState front = depth.front_stencil_state;
+                    Assert.Equal(state.StencilFunction == CompareFunction.Always ? SDL_GPUCompareOp.SDL_GPU_COMPAREOP_ALWAYS : SDL_GPUCompareOp.SDL_GPU_COMPAREOP_NOT_EQUAL, front.compare_op);
+                    Assert.Equal(state.StencilPass == StencilOperation.Replace ? SDL_GPUStencilOp.SDL_GPU_STENCILOP_REPLACE : SDL_GPUStencilOp.SDL_GPU_STENCILOP_KEEP, front.pass_op);
+                    Assert.Equal((SDL_GPUStencilOp.SDL_GPU_STENCILOP_KEEP, SDL_GPUStencilOp.SDL_GPU_STENCILOP_KEEP), (front.fail_op, front.depth_fail_op));
+                    Assert.Equal((255, (byte)state.StencilWriteMask), (depth.compare_mask, depth.write_mask));
+                    Assert.Equal(front, depth.back_stencil_state);
+                }
+            }
+
+            static string Name(SDL_GPUBlendFactor factor) => factor switch
+            {
+                SDL_GPUBlendFactor.SDL_GPU_BLENDFACTOR_ONE => "One", SDL_GPUBlendFactor.SDL_GPU_BLENDFACTOR_ZERO => "Zero",
+                SDL_GPUBlendFactor.SDL_GPU_BLENDFACTOR_SRC_COLOR => "SourceColor", SDL_GPUBlendFactor.SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_COLOR => "InverseSourceColor",
+                SDL_GPUBlendFactor.SDL_GPU_BLENDFACTOR_SRC_ALPHA => "SourceAlpha", SDL_GPUBlendFactor.SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA => "InverseSourceAlpha",
+                SDL_GPUBlendFactor.SDL_GPU_BLENDFACTOR_DST_COLOR => "DestinationColor", _ => factor.ToString()
+            };
         }
 
         [Fact]

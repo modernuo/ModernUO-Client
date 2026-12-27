@@ -28,6 +28,7 @@ namespace ClassicUO.UnitTests.Graphics
         {
             public string Name;
             public int Size, Width, Height, PixelSize;
+            public SDL_GPUTextureFormat Format;
             public readonly List<Store> Stores = new();
             public Store Active;
             public bool Mapped;
@@ -39,12 +40,23 @@ namespace ClassicUO.UnitTests.Graphics
             public readonly List<Action> Work = new();
             public readonly HashSet<Store> Used = new();
             public IntPtr Copy, Render;
-            public readonly Store[] Vertices = new Store[2];
+            public readonly Store[] Vertices = new Store[3];
+            public readonly Resource[] Textures = new Resource[4];
             public Store Indices;
+            public Resource Colour, Depth;
+            public Pipeline Pipeline;
+            public bool VertexUniforms, PixelUniforms;
             public bool Done, Cleaned;
         }
 
         internal sealed record Drawn(byte[] Vertices, byte[] Indices, byte[] Texture);
+
+        internal sealed record Shader(string Entry, SDL_GPUShaderStage Stage, SDL_GPUShaderFormat Format, int Samplers);
+
+        internal sealed record Pipeline(string Name, Shader Vertex, Shader Pixel, SDL_GPUPrimitiveType Primitive, SDL_GPURasterizerState Rasterizer,
+            SDL_GPUColorTargetDescription Colour, SDL_GPUDepthStencilState Depth, SDL_GPUTextureFormat? DepthFormat, SDL_GPUVertexAttribute[] Attributes, uint[] Pitches);
+
+        private sealed record Sampler(SDL_GPUSamplerCreateInfo Info);
 
         private readonly Dictionary<IntPtr, object> _objects = new();
         private readonly Queue<CommandBuffer> _running = new();
@@ -67,6 +79,14 @@ namespace ClassicUO.UnitTests.Graphics
         public Func<SDL_GPUTextureCreateInfo, bool> NoMemoryFor = _ => false;
         public bool FailSubmits, FailAcquire, FailTransferBuffers;
 
+        /// <summary>All that were made.</summary>
+        public readonly List<Pipeline> Pipelines = new();
+        public Func<Pipeline, bool> NoPipelineFor = _ => false;
+        public SDL_GPUShaderFormat Formats = SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_SPIRV;
+
+        /// <summary>The bytes of the last pushes.</summary>
+        public byte[] VertexUniforms, PixelUniforms;
+
         public string Reason = "fake reason";
 
         public string Error => Reason;
@@ -83,6 +103,16 @@ namespace ClassicUO.UnitTests.Graphics
             Calls.Clear();
 
             return calls;
+        }
+
+        /// <summary>Forgets the calls and counts the names again, so that those of a test do not depend on what the device made for
+        /// itself. The back buffer stays texture1 and texture2.</summary>
+        public void StartNames()
+        {
+            Take();
+            foreach (Resource own in _objects.Values.OfType<Resource>().Where(r => r.Name is not ("texture1" or "texture2" or "ring"))) own.Name = "own-" + own.Name;
+            _textures = 2;
+            _buffers = _commandBuffers = 0;
         }
 
         // ---- the GPU ----
@@ -185,13 +215,56 @@ namespace ClassicUO.UnitTests.Graphics
 
         public string Driver(IntPtr device) => _driver;
         public bool Supports(IntPtr device, SDL_GPUTextureFormat format, SDL_GPUTextureUsageFlags usage) => !Unsupported.Contains(format);
+        public SDL_GPUShaderFormat ShaderFormats(IntPtr device) => Formats;
+
+        public IntPtr CreateSampler(IntPtr device, in SDL_GPUSamplerCreateInfo info) => Add(new Sampler(info));
+        public void ReleaseSampler(IntPtr device, IntPtr sampler) => Remove<Sampler>(sampler);
+
+        public IntPtr CreateShader(IntPtr device, in SDL_GPUShaderCreateInfo info)
+        {
+            Check(info.num_uniform_buffers == 1 && info.num_storage_buffers == 0 && info.num_storage_textures == 0 && info.code_size > 0, "a shader of another shape");
+
+            return Add(new Shader(Marshal.PtrToStringUTF8((IntPtr)info.entrypoint), info.stage, info.format, (int)info.num_samplers));
+        }
+
+        public void ReleaseShader(IntPtr device, IntPtr shader) => Remove<Shader>(shader);
+
+        public IntPtr CreatePipeline(IntPtr device, in SDL_GPUGraphicsPipelineCreateInfo info)
+        {
+            Shader vertex = Get<Shader>(info.vertex_shader), pixel = Get<Shader>(info.fragment_shader);
+            var pitches = new uint[16];
+
+            foreach (SDL_GPUVertexBufferDescription buffer in new ReadOnlySpan<SDL_GPUVertexBufferDescription>(info.vertex_input_state.vertex_buffer_descriptions, (int)info.vertex_input_state.num_vertex_buffers))
+            {
+                pitches[buffer.slot] = buffer.pitch;
+                Check(buffer.instance_step_rate == 0, "SDL refuses a step rate");
+            }
+
+            var pipeline = new Pipeline($"pipeline{Pipelines.Count}", vertex, pixel, info.primitive_type, info.rasterizer_state, info.target_info.color_target_descriptions[0],
+                info.depth_stencil_state, info.target_info.has_depth_stencil_target ? info.target_info.depth_stencil_format : null,
+                new ReadOnlySpan<SDL_GPUVertexAttribute>(info.vertex_input_state.vertex_attributes, (int)info.vertex_input_state.num_vertex_attributes).ToArray(), pitches);
+            Check(vertex.Stage == SDL_GPUShaderStage.SDL_GPU_SHADERSTAGE_VERTEX && pixel.Stage == SDL_GPUShaderStage.SDL_GPU_SHADERSTAGE_FRAGMENT, "the wrong stage");
+            Check(info.target_info.num_color_targets == 1 && info.multisample_state.sample_count == SDL_GPUSampleCount.SDL_GPU_SAMPLECOUNT_1, "a pipeline of another shape");
+
+            // Direct3D 12 keeps the strides of the pipeline that was bound when the buffers were, so they must be the same in all
+            Check(Pipelines.Count == 0 || Pipelines[0].Pitches.AsSpan().SequenceEqual(pitches), "other strides than the first pipeline");
+
+            if (NoPipelineFor(pipeline)) return IntPtr.Zero;
+
+            Pipelines.Add(pipeline);
+            Calls.Add($"create:{pipeline.Name}");
+
+            return Add(pipeline);
+        }
+
+        public void ReleasePipeline(IntPtr device, IntPtr pipeline) => Remove<Pipeline>(pipeline);
 
         public IntPtr CreateTexture(IntPtr device, in SDL_GPUTextureCreateInfo info)
         {
             if (NoMemoryFor(info)) return IntPtr.Zero;
 
             int pixel = info.format is SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_B5G6R5_UNORM or SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_B5G5R5A1_UNORM ? 2 : 4;
-            var texture = new Resource { Name = $"texture{++_textures}", Width = (int)info.width, Height = (int)info.height, PixelSize = pixel, Size = (int)(info.width * info.height) * pixel };
+            var texture = new Resource { Name = $"texture{++_textures}", Width = (int)info.width, Height = (int)info.height, PixelSize = pixel, Format = info.format, Size = (int)(info.width * info.height) * pixel };
             NewStore(texture);
             Calls.Add($"create:{texture.Name} {info.width}x{info.height} {info.format.ToString()["SDL_GPU_TEXTUREFORMAT_".Length..]} {(uint)info.usage}");
             Check(info.type == SDL_GPUTextureType.SDL_GPU_TEXTURETYPE_2D && info.num_levels == 1 && info.layer_count_or_depth == 1 &&
@@ -428,7 +501,12 @@ namespace ClassicUO.UnitTests.Graphics
             Use(buffer, Get<Resource>(colour->texture).Active);
             buffer.What = "drawing";
             Array.Clear(buffer.Vertices);
+            Array.Clear(buffer.Textures);
             buffer.Indices = null;
+            buffer.Pipeline = null;
+            (buffer.Colour, buffer.Depth) = (Get<Resource>(colour->texture), depth == null ? null : Get<Resource>(depth->texture));
+            Check(colour->store_op == SDL_GPUStoreOp.SDL_GPU_STOREOP_STORE && (depth == null || depth->store_op == SDL_GPUStoreOp.SDL_GPU_STOREOP_STORE &&
+                depth->stencil_store_op == SDL_GPUStoreOp.SDL_GPU_STOREOP_STORE), "a pass that does not store");
             Calls.Add($"pass:{Get<Resource>(colour->texture).Name} {Op(colour->load_op)}{(depth == null ? "" : $" {Get<Resource>(depth->texture).Name} {Op(depth->load_op)}/{Op(depth->stencil_load_op)}")}");
 
             return Begin(commands, true);
@@ -443,13 +521,112 @@ namespace ClassicUO.UnitTests.Graphics
             Calls.Add("end");
         }
 
-        public void BindVertexBuffer(IntPtr pass, uint slot, SDL_GPUBufferBinding binding)
+        public void BindVertexBuffers(IntPtr pass, uint first, SDL_GPUBufferBinding* bindings, uint count)
         {
             CommandBuffer commands = InRender(pass);
-            Resource buffer = Get<Resource>(binding.buffer);
-            Check(binding.offset == 0, "bound from an offset");
-            Use(commands, commands.Vertices[slot] = buffer.Active);
-            Calls.Add($"bind vertices{slot}:{buffer.Name}");
+
+            for (uint slot = first; slot < first + count; slot++)
+            {
+                SDL_GPUBufferBinding binding = bindings[slot - first];
+                Resource buffer = Get<Resource>(binding.buffer);
+                Check(binding.offset == 0, "bound from an offset");
+                Use(commands, commands.Vertices[slot] = buffer.Active);
+                Calls.Add($"bind vertices{slot}:{buffer.Name}");
+            }
+        }
+
+        public void BindPipeline(IntPtr pass, IntPtr pipeline)
+        {
+            CommandBuffer commands = InRender(pass);
+            commands.Pipeline = Get<Pipeline>(pipeline);
+            Calls.Add($"bind {commands.Pipeline.Name}");
+        }
+
+        public void SetViewport(IntPtr pass, in SDL_GPUViewport v)
+        {
+            InRender(pass);
+            Check(v.min_depth == 0 && v.max_depth == 1, "another depth range");
+            Calls.Add($"viewport:{v.x},{v.y} {v.w}x{v.h}");
+        }
+
+        public void SetScissor(IntPtr pass, in SDL_Rect r)
+        {
+            Resource target = InRender(pass).Colour;
+            Check(r.x >= 0 && r.y >= 0 && r.w >= 0 && r.h >= 0 && r.x + r.w <= target.Width && r.y + r.h <= target.Height, "a scissor outside the target");
+            Calls.Add($"scissor:{r.x},{r.y} {r.w}x{r.h}");
+        }
+
+        public void SetStencilReference(IntPtr pass, byte reference)
+        {
+            InRender(pass);
+            Calls.Add($"stencil:{reference}");
+        }
+
+        public void BindPixelTextures(IntPtr pass, uint first, SDL_GPUTextureSamplerBinding* bindings, uint count)
+        {
+            CommandBuffer commands = InRender(pass);
+            string names = "";
+
+            for (uint i = 0; i < count; i++)
+            {
+                Resource texture = Get<Resource>(bindings[i].texture);
+                SDL_GPUFilter filter = Get<Sampler>(bindings[i].sampler).Info.min_filter;
+                Use(commands, texture.Active);
+                commands.Textures[first + i] = texture;
+                names += $" {texture.Name}{(filter == SDL_GPUFilter.SDL_GPU_FILTER_LINEAR ? " linear" : "")}";
+            }
+
+            Calls.Add($"textures{first}:{names}");
+        }
+
+        public void PushVertexUniforms(IntPtr commands, void* data, uint size)
+        {
+            Get<CommandBuffer>(commands).VertexUniforms = true;
+            VertexUniforms = new ReadOnlySpan<byte>(data, (int)size).ToArray();
+            Calls.Add("uniforms vertex");
+        }
+
+        public void PushPixelUniforms(IntPtr commands, void* data, uint size)
+        {
+            Get<CommandBuffer>(commands).PixelUniforms = true;
+            PixelUniforms = new ReadOnlySpan<byte>(data, (int)size).ToArray();
+            Calls.Add("uniforms pixel");
+        }
+
+        public void DrawIndexed(IntPtr pass, uint indices, uint firstIndex)
+        {
+            CommandBuffer commands = CheckDraw(pass);
+            Check(commands.Indices != null && (firstIndex + indices) * 2 <= commands.Indices.Data.Length, "outside the indices");
+            Calls.Add($"draw {indices} from {firstIndex}");
+        }
+
+        public void Draw(IntPtr pass, uint vertices, uint instances, uint firstInstance)
+        {
+            CheckDraw(pass);
+            Calls.Add($"draw {vertices} x {instances} from {firstInstance}");
+        }
+
+        // SDL looks at none of this in a release, and then the drivers do what they like
+        private CommandBuffer CheckDraw(IntPtr pass)
+        {
+            CommandBuffer commands = InRender(pass);
+            Pipeline pipeline = commands.Pipeline;
+
+            if (pipeline == null)
+            {
+                Errors.Add("a draw without a pipeline");
+
+                return commands;
+            }
+
+            Check(commands.VertexUniforms && commands.PixelUniforms, "a draw without uniforms");
+            Check(commands.Textures.Take(pipeline.Pixel.Samplers).All(t => t != null && _objects.ContainsValue(t)), "a draw without a texture");
+            Check(pipeline.Attributes.All(a => commands.Vertices[a.buffer_slot] != null), "a draw without vertices");
+            int last = Array.FindLastIndex(commands.Vertices, v => v != null);
+            Check(commands.Vertices.Take(last + 1).All(v => v != null), "a gap below a bound vertex buffer: the Vulkan driver binds from 0 on");
+            Check(commands.Colour.Format == pipeline.Colour.format && commands.Depth?.Format == pipeline.DepthFormat, "a pipeline for another target");
+
+            return commands;
         }
 
         public void BindIndexBuffer(IntPtr pass, in SDL_GPUBufferBinding binding)
@@ -474,7 +651,14 @@ namespace ClassicUO.UnitTests.Graphics
         public string Error => "";
         public string Driver(IntPtr device) => "vulkan";
         public bool Supports(IntPtr device, SDL_GPUTextureFormat format, SDL_GPUTextureUsageFlags usage) => true;
+        public SDL_GPUShaderFormat ShaderFormats(IntPtr device) => SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_SPIRV;
         public IntPtr CreateTexture(IntPtr device, in SDL_GPUTextureCreateInfo info) => Next();
+        public IntPtr CreateSampler(IntPtr device, in SDL_GPUSamplerCreateInfo info) => Next();
+        public void ReleaseSampler(IntPtr device, IntPtr sampler) { }
+        public IntPtr CreateShader(IntPtr device, in SDL_GPUShaderCreateInfo info) => Next();
+        public void ReleaseShader(IntPtr device, IntPtr shader) { }
+        public IntPtr CreatePipeline(IntPtr device, in SDL_GPUGraphicsPipelineCreateInfo info) => Next();
+        public void ReleasePipeline(IntPtr device, IntPtr pipeline) { }
         public void ReleaseTexture(IntPtr device, IntPtr texture) { }
         public IntPtr CreateBuffer(IntPtr device, in SDL_GPUBufferCreateInfo info) => Next();
         public void ReleaseBuffer(IntPtr device, IntPtr buffer) { }
@@ -509,7 +693,16 @@ namespace ClassicUO.UnitTests.Graphics
         public void DownloadFromTexture(IntPtr pass, in SDL_GPUTextureRegion source, in SDL_GPUTextureTransferInfo destination) { }
         public IntPtr BeginRender(IntPtr commands, SDL_GPUColorTargetInfo* colour, SDL_GPUDepthStencilTargetInfo* depth) => commands;
         public void EndRender(IntPtr pass) { }
-        public void BindVertexBuffer(IntPtr pass, uint slot, SDL_GPUBufferBinding binding) { }
+        public void BindPipeline(IntPtr pass, IntPtr pipeline) { }
+        public void SetViewport(IntPtr pass, in SDL_GPUViewport viewport) { }
+        public void SetScissor(IntPtr pass, in SDL_Rect rect) { }
+        public void SetStencilReference(IntPtr pass, byte reference) { }
+        public void BindVertexBuffers(IntPtr pass, uint first, SDL_GPUBufferBinding* bindings, uint count) { }
+        public void BindPixelTextures(IntPtr pass, uint first, SDL_GPUTextureSamplerBinding* bindings, uint count) { }
+        public void PushVertexUniforms(IntPtr commands, void* data, uint size) { }
+        public void PushPixelUniforms(IntPtr commands, void* data, uint size) { }
+        public void DrawIndexed(IntPtr pass, uint indices, uint firstIndex) { }
+        public void Draw(IntPtr pass, uint vertices, uint instances, uint firstInstance) { }
         public void BindIndexBuffer(IntPtr pass, in SDL_GPUBufferBinding binding) { }
     }
 }

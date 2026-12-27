@@ -252,7 +252,8 @@ namespace ClassicUO.Graphics.SdlGpu
             return count;
         }
 
-        /// <param name="count">What <see cref="Done"/> gave before the last submit; some may have been freed since.</param>
+        /// <param name="count">What <see cref="Done"/> gave before the last submit. Nothing may be freed between the two: these would then be
+        /// submits that nobody asked about.</param>
         public void Free(int count)
         {
             while (count-- > 0 && _markCount != 0)
@@ -278,7 +279,7 @@ namespace ClassicUO.Graphics.SdlGpu
             Release();
         }
 
-        // Also when it is done: only in a wait or a submit does SDL let go of what the command buffer used.
+        // Also when it is done: Vulkan and Direct3D 12 let go of what the command buffer used only in a wait or a submit.
         private void Release()
         {
             // it fails only when the device is lost, and then nothing is copied any more
@@ -328,7 +329,7 @@ namespace ClassicUO.Graphics.SdlGpu
                 }
                 else if (start + bytes - _tail > RingSize)
                 {
-                    _tail = _head; // the submits failed, or were done at once
+                    _tail = _head; // the submits failed
                 }
             }
 
