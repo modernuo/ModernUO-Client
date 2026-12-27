@@ -64,7 +64,7 @@ The order is fixed: the native libraries' names, the settings (`SdlPlatform.Prep
 2. `SdlGameHost` starts the platform, then `GlesHost.TryProbe` makes a hidden window, a context and the device with its shaders, and takes all of it back, also the OpenGL attributes, which SDL would apply to FNA's window too.
 3. The real window is made and `GfxHost.BindWindow` takes it: context, checks and the device. Then the host calls `IHostedGame.MakeGraphics`: `CreateDevice` and the batcher. An `InvalidOperationException` or `OutOfMemoryException` up to there refuses the backend: the host and the window are disposed and the next backend is tried. What a backend can fail at for lack of memory or of a feature belongs in one of the two; after them there is no way back. FNA is the last, so its device is made later, in `Initialize`.
 
-A back buffer that was swapped cannot be read (`GfxHost.KeepsBackBuffer` is false), so a screenshot is saved at the end of the next frame, before it is presented, and the player's message follows. A frame is drawn for it, also when the client draws only on change. That holds for a minimized client only in automated runs; a player's minimized window gets no key press. DevBench steps that would change the picture run after the save.
+A back buffer that was swapped cannot be read (`GfxHost.KeepsBackBuffer` is false, here and with SDL_GPU), so a screenshot is saved at the end of the next frame, before it is presented, and the player's message follows. A frame is drawn for it, also when the client draws only on change. That holds for a minimized client only in automated runs; a player's minimized window gets no key press. DevBench steps that would change the picture run after the save.
 
 Every refusal goes through `RendererStartup.RefuseBackend`, which logs the reason and keeps one message for the player.
 
@@ -111,7 +111,7 @@ The start:
 
 Direct3D 12 and then Vulkan in one process is safe without SDL's debug mode (`Vulkan_AfterDirect3D12_InOneProcess_EndsWell`). With it (`CUO_SDLGPU_DEBUG=1`, dev builds) NVIDIA's driver ends the process when the Vulkan device is destroyed, so there the start ends with an error instead.
 
-When a resize finds no memory, the old back buffer stays, and the client asks again once a second (`GameController.BackBufferRetryDue`). The back buffer is a texture of ours, so a screenshot is read after the present, as with FNA.
+When a resize finds no memory, the old back buffer stays, and the client asks again once a second (`GameController.BackBufferRetryDue`). A screenshot is saved by the next frame, as with OpenGL ES.
 
 `IsLost` is not set yet. On Vulkan SDL's error text names the loss, and `GpuDeviceLost.AfterPresent` handles it as with FNA. Direct3D 12's text is a sentence of Windows without that name, so the loss is not noticed: the picture stops, the log says once `lost a frame`, and the session goes on.
 
@@ -131,7 +131,7 @@ Passes and draws (`SdlGpuPasses.cs`):
 - Sprite instances are a strip of four corners from a buffer of the device, so the index buffer stays bound.
 - All pipelines declare the same three vertex buffers. SDL's Direct3D 12 driver sends the strides when a buffer is bound, not when the pipeline changes. Its Vulkan driver binds from slot 0 up, so the first instances of a pass bind all three.
 
-A pipeline (`SdlGpuPipelines.cs`) is found by program, blend, depth mode and target format, packed into one integer. Those of a normal frame on the back buffer are built with the device. Another one is built at its first draw and given to `SdlGpuGfxDevice.Log` once, in dev builds. If it cannot be built, its draws are left out and it counts once as a failed submit.
+A pipeline (`SdlGpuPipelines.cs`) is found by program, blend, depth mode and target format, packed into one integer. Those of a normal frame are built with the device: for our targets, and for the composite also in the window's format (BGRA on Direct3D 12 and Vulkan). Another one is built at its first draw and given to `SdlGpuGfxDevice.Log` once, in dev builds. If it cannot be built, its draws are left out and it counts once as a failed submit.
 
 SDL is called through `ISdlGpuApi`, which must keep a single implementation in the client: NativeAOT then calls it directly. `SdlGpuUploadTests` and `SdlGpuHostTests` run on `FakeSdlGpu`, whose GPU can lag behind, and `SdlGpuDriverTests` on real devices, without a window or on a hidden one, in SDL's debug mode: a message of the Direct3D 12 debug layer or the Vulkan validation layers, where they are installed, fails the test, except for the few that `SdlGpuContext` lists. It also runs all of `GfxContractTests` on them and compares random scenes between the two.
 
@@ -144,10 +144,15 @@ SDL is called through `ISdlGpuApi`, which must keep a single implementation in t
 - A fence whose wait failed goes back to SDL only when a later submit finds it done: SDL would give it to the next submit.
 - A present that failed (`GfxHost.PresentFailed`) keeps the pending change, so the frame is drawn again at the usual rate. OpenGL ES does the same.
 - `land_surface_clip` starts only when `PrepareLandClip` has built all its pipelines.
-- The back buffer is a texture of its own. `Present` acquires the window's texture on the drawing command buffer, after everything is recorded, copies the back buffer to it with the nearest filter and submits. So the wait for a free frame (two may be in flight, SDL's default) comes last, and the window's texture may have another size or format.
-- A hidden, covered or minimised window gives no texture. The frame is submitted without a copy, which is not an error. When a visible window gives none, as Vulkan's may for a moment, the frame counts as a failed present.
-- `Resize` makes a new back buffer and waits for nothing: SDL keeps the old texture until the GPU is done with it. Without memory the old one stays and is scaled, until the client asks again.
+- The back buffer of an ordinary frame is the window's texture. The device asks for it at the first draw of a pass on the back buffer, on the drawing command buffer. That is the composite, so the wait for a free frame (two may be in flight, SDL's default) comes after the building of the frame. `GfxHost.WindowWait` has its time, and FrameStats counts it as `Present`, as before.
+- Four kinds of frame are drawn into a texture of ours instead, which `Present` copies to the window with the nearest filter: one that is read (`GfxHost.WillRead`), one for which the window has another size, one for which it has a format without pipelines, and with `CUO_SDLGPU_COPY=1` (dev builds) every frame.
+- The window's texture cannot be read, and nothing of it is there in the next frame. Who reads the back buffer, or any target after the composite, calls `WillRead` before the first draw of that frame (`GameController.ReadsPicture`). Without it `ReadPixels` gives false: its submit would show a half-drawn picture. The UI cache, the kept border and a held world are targets of their own, and every frame draws the whole composite, so none of them needs the back buffer of the frame before.
+- A clear of the back buffer that no draw follows before the next `BeginPass` is left out. It would ask for the window's texture too early.
+- A present mode that is set while the frame has the window's texture is applied after the present: SDL makes the textures again for it.
+- A hidden, covered or minimised window gives no texture. The draws on the back buffer are left out and the rest is submitted, which is not an error. When a visible window gives none, as Vulkan's may for a moment, the frame counts as a failed present.
+- `Resize` makes a new texture for the copies and a new depth buffer, and waits for nothing: SDL keeps the old texture until the GPU is done with it. Without memory the old one stays and is scaled, until the client asks again.
 - The present mode goes to SDL only when it changes, because SDL then waits for the GPU and makes the swapchain again. An unsupported mode becomes vsync. A change that fails is logged once. SDL's Vulkan driver has then already stored the new mode, so the window's mode is not known and the next change goes to SDL whatever it is.
+- With Direct3D 12 a target is made for one clear value: transparent black, depth 1. The debug layer warns of a clear to another one. A target that is cleared to the same other colour in 8 clears in a row is made again for that one (`LearnClear`): the light target has the colour of the hour.
 - `Dispose` ends the command buffer (submits it if it holds the window's texture, which SDL does not allow to cancel), releases the window, and then the device.
 
 SDL's Vulkan driver lets go of finished command buffers only in a wait, or in the submit that asked for the window's texture. `SdlGpuGfxDevice.Submit` therefore frees upload fences directly only after such a submit. After the others it waits for the fences that are done, which returns at once, and every eighth submit without uploads waits for the GPU.
