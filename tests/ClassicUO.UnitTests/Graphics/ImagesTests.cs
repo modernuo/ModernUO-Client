@@ -294,14 +294,56 @@ namespace ClassicUO.UnitTests.Graphics
             }
         }
 
-        // FNA's stb_image gave no image for more than int.MaxValue bytes of RGBA
         [Theory]
-        [InlineData(23170, 23170, true)]
-        [InlineData(536870911, 1, true)]
-        [InlineData(536870912, 1, false)]
-        [InlineData(24000, 24000, false)]
-        [InlineData(65535, 65535, false)]
-        public void APicture_FitsAsRgba_UpToIntMaxValueBytes(int width, int height, bool fits) => Assert.Equal(fits, Images.FitsRgba(width, height));
+        [InlineData(7168, 4096, 1 << 20, 16384, true)] // a facet
+        [InlineData(16384, 8192, 1 << 20, 16384, true)] // the largest
+        [InlineData(16384, 8193, 1 << 20, 16384, false)]
+        [InlineData(16385, 1, 1 << 20, 16384, false)] // no texture of the device
+        [InlineData(4294967295, 4294967295, 1 << 20, int.MaxValue, false)]
+        [InlineData(0, 5, 1 << 20, 16384, false)]
+        [InlineData(8256, 100, 100, 16384, true)] // the most that a PNG can pack
+        [InlineData(8256, 101, 100, 16384, false)]
+        public void APicture_IsTaken_WhenTheFileCanHoldIt(long width, long height, int length, int maxSide, bool taken) =>
+            Assert.Equal(taken, Images.Plausible(width, height, maxSide, length, Images.PngPixelsPerByte));
+
+        // A few bytes that claim 8000 x 8000: 256 MB, which SDL would allocate and clear before it looks at the data
+        [SdlTheory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void AHeaderAlone_TakesNoMemory(bool png)
+        {
+            byte[] file = png ? Png(Source, 3, 2).ToArray() : [0xFF, 0xD8, 0xFF, 0xC0, 0, 11, 8, 0x1F, 0x40, 0x1F, 0x40, 1, 1, 0x11, 0, 0xFF, 0xDA, 0, 8, 1, 1];
+            if (png) new byte[] { 0, 0, 0x1F, 0x40, 0, 0, 0x1F, 0x40 }.CopyTo(file, 16);
+            var stream = new Claiming(file);
+            Assert.Null(Images.Decode(stream));
+            Assert.Equal(png ? 1 : 3, stream.Reads); // the header, its end and the whole JPEG; nothing is given to SDL
+        }
+
+        [Fact]
+        public void AFileOfTooManyBytes_IsNotRead()
+        {
+            var stream = new Claiming([0xFF, 0xD8, 0xFF, 0xC0]) { Claimed = 1L << 32 };
+            Assert.Null(Images.Decode(stream));
+            Assert.Equal(2, stream.Reads); // the header and its end
+        }
+
+        private sealed class Claiming(byte[] file) : MemoryStream(file)
+        {
+            public long Claimed = file.Length;
+            public int Reads;
+            public override long Length => Claimed;
+
+            public override int Read(Span<byte> buffer)
+            {
+                Reads++;
+
+                return base.Read(buffer);
+            }
+        }
+
+        [Fact]
+        public void SavePng_RefusesASideThatSdlWouldCutOff() =>
+            Assert.Throws<ArgumentOutOfRangeException>(() => Images.SavePng(new MemoryStream(), 65536, 1, new byte[65536 * 4]));
 
         // the header alone claims 24000x24000, 2.2 GB as RGBA
         [SdlFact]

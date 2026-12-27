@@ -49,23 +49,47 @@ namespace ClassicUO.Graphics
     {
         /// <summary>Decodes from the stream's position; the stream can seek. An RGBA picture, such as the world map's facet image
         /// (~118 MB), stays in the buffer it was decoded to.</summary>
-        /// <returns>Null if it is no image that can be read, or one of more than <see cref="int.MaxValue"/> bytes as RGBA.</returns>
-        public static DecodedImage Decode(Stream stream)
+        /// <param name="maxSide">The largest width and height that the caller can use.</param>
+        /// <returns>Null if it is no image that can be read, or a larger one than <see cref="Plausible"/> takes. The size is
+        /// looked at in the file's header, before there is any memory for the pixels.</returns>
+        public static DecodedImage Decode(Stream stream, int maxSide = int.MaxValue)
         {
-            Span<byte> start = stackalloc byte[2];
+            Span<byte> start = stackalloc byte[24]; // a PNG's signature, the head of its first chunk, its width and its height
             int read;
+            long length;
 
             try
             {
                 read = stream.ReadAtLeast(start, start.Length, throwOnEndOfStream: false);
                 stream.Seek(-read, SeekOrigin.Current);
+                length = stream.Length - stream.Position;
             }
             catch (IOException)
             {
                 return null;
             }
 
-            SDL_Surface* surface = read == 2 && start.SequenceEqual(JpegStart) ? DecodeJpeg(stream) : DecodePng(stream);
+            SDL_Surface* surface;
+
+            if (length > MaxFile)
+            {
+                return null;
+            }
+
+            if (read >= 2 && start[..2].SequenceEqual(JpegStart))
+            {
+                surface = DecodeJpeg(stream, (int)length, maxSide);
+            }
+            else
+            {
+                if (read < start.Length || !start[..8].SequenceEqual(PngStart) || !start[12..16].SequenceEqual("IHDR"u8)
+                    || !Plausible(BinaryPrimitives.ReadUInt32BigEndian(start[16..]), BinaryPrimitives.ReadUInt32BigEndian(start[20..]), maxSide, length, PngPixelsPerByte))
+                {
+                    return null;
+                }
+
+                surface = DecodePng(stream);
+            }
 
             if (surface == null)
             {
@@ -105,13 +129,6 @@ namespace ClassicUO.Graphics
                 handle.Free();
             }
 
-            if (surface != null && !FitsRgba(surface->w, surface->h))
-            {
-                SDL_DestroySurface((IntPtr)surface);
-
-                return null;
-            }
-
             // grey, palette and RGB pictures come in formats of their own
             if (surface != null && surface->format != SDL_PixelFormat.SDL_PIXELFORMAT_RGBA32)
             {
@@ -148,19 +165,27 @@ namespace ClassicUO.Graphics
             return true;
         }
 
-        /// <summary>Whether <see cref="DecodedImage.Span"/> can hold it; FNA's stb_image gave no larger picture either.</summary>
-        internal static bool FitsRgba(int width, int height) => (long)width * height * 4 <= int.MaxValue;
+        // The largest picture we have is a facet of the world map: 7168 x 4096 is 112 MiB, and shards make larger ones.
+        internal const int MaxPixelBytes = 512 << 20, MaxFile = 256 << 20;
+
+        // The most that a byte of the file can hold: in a PNG 1-bit pixels, which deflate makes 1032 times smaller; in a JPEG
+        // blocks of 64 pixels with one bit each, the shortest code.
+        internal const int PngPixelsPerByte = 8 * 1032, JpegPixelsPerByte = 8 * 64;
+
+        /// <summary>Whether a file of this length can hold a picture of this size, and we want it.</summary>
+        internal static bool Plausible(long width, long height, int maxSide, long length, int pixelsPerByte) =>
+            width > 0 && height > 0 && Math.Max(width, height) <= maxSide && width <= MaxPixelBytes / 4 / height && width * height <= length * pixelsPerByte;
 
         private static ReadOnlySpan<byte> JpegStart => [0xFF, 0xD8];
+        private static ReadOnlySpan<byte> PngStart => [0x89, (byte)'P', (byte)'N', (byte)'G', 0x0D, 0x0A, 0x1A, 0x0A];
 
         // SDL has no function that loads a JPEG file, but reads one as a frame of motion JPEG, for which it wants the size
-        private static SDL_Surface* DecodeJpeg(Stream stream)
+        private static SDL_Surface* DecodeJpeg(Stream stream, int length, int maxSide)
         {
-            byte[] file;
+            var file = new byte[length];
 
             try
             {
-                file = new byte[stream.Length - stream.Position];
                 stream.ReadExactly(file);
             }
             catch (IOException) // the end of the data too: EndOfStreamException
@@ -169,7 +194,7 @@ namespace ClassicUO.Graphics
             }
 
             // the surface would be made by the header's word, before any data is checked
-            if (!JpegSize(file, out int width, out int height) || !FitsRgba(width, height))
+            if (!JpegSize(file, out int width, out int height) || !Plausible(width, height, maxSide, length, JpegPixelsPerByte))
             {
                 return null;
             }
@@ -194,7 +219,8 @@ namespace ClassicUO.Graphics
             return null;
         }
 
-        /// <summary>The size in the frame header, the first segment FFC0 to FFCF that is not a table (C4, C8, CC).</summary>
+        /// <summary>The size in the frame header, the first segment FFC0 to FFCF that is not a table (C4, C8, CC). False if the
+        /// file ends in it.</summary>
         internal static bool JpegSize(ReadOnlySpan<byte> file, out int width, out int height)
         {
             (width, height) = (0, 0);
@@ -222,7 +248,7 @@ namespace ClassicUO.Graphics
                     height = BinaryPrimitives.ReadUInt16BigEndian(file[(at + 5)..]);
                     width = BinaryPrimitives.ReadUInt16BigEndian(file[(at + 7)..]);
 
-                    return width > 0 && height > 0;
+                    return width > 0 && height > 0 && at + 2 + BinaryPrimitives.ReadUInt16BigEndian(file[(at + 2)..]) <= file.Length;
                 }
 
                 at += 2 + BinaryPrimitives.ReadUInt16BigEndian(file[(at + 2)..]);
@@ -265,7 +291,7 @@ namespace ClassicUO.Graphics
                 stream.Seek(0, SeekOrigin.Begin);
             }
 
-            using DecodedImage image = Decode(stream) ?? throw new InvalidDataException("Decoding image failed!");
+            using DecodedImage image = Decode(stream, device.MaxTextureSize) ?? throw new InvalidDataException("Decoding image failed!");
             GfxTexture texture = device.CreateTexture(image.Width, image.Height, GfxFormat.Rgba8);
 
             try
@@ -290,7 +316,7 @@ namespace ClassicUO.Graphics
 
             if (!device.ReadPixels(target, target.Bounds, pixels))
             {
-                ObjectDisposedException.ThrowIf(!device.IsLost, target);
+                ObjectDisposedException.ThrowIf(target.IsDisposed && !device.IsLost, target);
 
                 return false;
             }
@@ -302,8 +328,12 @@ namespace ClassicUO.Graphics
         }
 
         /// <summary>Writes RGBA8 pixels, rows without gaps, as a PNG.</summary>
+        /// <exception cref="ArgumentOutOfRangeException">A side of more than 65,535 pixels: SDL would write only its low 16 bits
+        /// and call that a success.</exception>
         public static void SavePng(Stream stream, int width, int height, ReadOnlySpan<byte> rgba)
         {
+            ArgumentOutOfRangeException.ThrowIfGreaterThan(Math.Max(width, height), ushort.MaxValue, nameof(width));
+
             if (width <= 0 || height <= 0 || rgba.Length < checked(width * height * 4))
             {
                 throw new ArgumentException("The pixels do not fill the picture", nameof(rgba));
