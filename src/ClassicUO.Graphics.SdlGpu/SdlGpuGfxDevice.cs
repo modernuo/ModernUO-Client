@@ -634,7 +634,7 @@ namespace ClassicUO.Graphics.SdlGpu
         }
 
         /// <summary>For the end, before the window is released: what is recorded is lost, but SDL allows no cancel once the
-        /// command buffer has the window's texture.</summary>
+        /// command buffer has the window's texture. Its draws then run, so their uploads go before them.</summary>
         internal void EndCommands()
         {
             CloseRender();
@@ -644,6 +644,7 @@ namespace ClassicUO.Graphics.SdlGpu
             {
                 if (_acquired)
                 {
+                    _uploads.Submit();
                     _api.Submit(_commands);
                 }
                 else

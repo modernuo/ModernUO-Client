@@ -344,6 +344,47 @@ namespace ClassicUO.UnitTests.Graphics
             Assert.Equal(new byte[] { 255, 0, 0, 255 }, _gpu.Shown[^4..]);
         }
 
+        // SDL shows a frame that has the window's texture and forbids its cancel, so its draws need their uploads
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void TheEndInTheMiddleOfAFrame_SendsTheUploadsOfItsDraws(bool copies)
+        {
+            Start(copies);
+            var data = new byte[192];
+            Array.Fill(data, (byte)0x37);
+            _device.Write(_vertices, 0, data, GfxWrite.Discard);
+            Pass(null, Red);
+            Draw();
+            _gpu.Draw(_device.Pass()); // notes what it reads
+            _gpu.Take();
+            _host.Dispose();
+            _gpu.Finish();
+            List<string> calls = _gpu.Take();
+
+            if (copies)
+            {
+                Assert.Contains("cancel", calls); // nothing is acquired
+                Assert.Empty(_gpu.Draws);
+
+                return;
+            }
+
+            Assert.DoesNotContain((byte)0xCD, Assert.Single(_gpu.Draws).Vertices);
+            Assert.Equal((byte)0x37, _gpu.Draws[0].Vertices[0]);
+        }
+
+        [Fact]
+        public void TheEndInTheMiddleOfAFrame_SubmitsAlsoWhenTheUploadsFail()
+        {
+            Start();
+            _device.Write(_vertices, 0, new byte[192], GfxWrite.Discard);
+            Pass(null, Red);
+            Draw();
+            _gpu.FailSubmits = true;
+            _host.Dispose(); // the fake checks that nothing with the window's texture is cancelled
+        }
+
         // SDL makes the window's textures again, and this one is in the commands
         [Fact]
         public void AnotherPresentMode_WaitsForTheFrameThatHasTheWindow()
