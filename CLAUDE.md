@@ -23,6 +23,7 @@ Target framework is `net11.0`; `global.json` pins the .NET 11 SDK. Submodules (`
 - `ClassicUO.Renderer`: the batcher, art, animation and font rendering.
 - `ClassicUO.Graphics`: the graphics interface that the client draws through ([graphics-interface.md](docs/dev/graphics-interface.md)).
 - `ClassicUO.Graphics.Gles`: that interface on OpenGL ES 3.0 (`graphics_backend`), for the Compatibility renderer.
+- `ClassicUO.Graphics.SdlGpu`: the same on SDL_GPU (Direct3D 12, Vulkan, Metal).
 - `ClassicUO.Graphics.Fna`: that interface on FNA. No other project uses FNA's graphics types or FNA3D.
 - `ClassicUO.IO`: packet reader and writer, audio decoding, def-file and files_override helpers.
 - `ClassicUO.Utility`: shared helpers (logging, collections, client version, `Crypter`).

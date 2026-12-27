@@ -91,7 +91,19 @@ What a backend other than FNA still lacks:
 
 ## The SDL_GPU backend
 
-`ClassicUO.Graphics.SdlGpu` draws everything but the program `HueGeo`, on Vulkan and Direct3D 12. The client does not use it yet. The shaders for Metal are there, but it was never run on it.
+`ClassicUO.Graphics.SdlGpu` draws everything but the program `HueGeo`, on Vulkan and Direct3D 12. `graphics_backend` `sdlgpu` and `auto` choose it ([runbook](runbook.md)), for the Compatibility renderer in our own window; the GPU renderer still needs FNA3D's device. The shaders for Metal are there, but it was never run on it.
+
+The start:
+
+1. `RendererStartup.ChooseBackend` compares the setting with `world_renderer` and `own_window`, and `RendererSelection.Steps` lists what to try.
+2. `BackendStart` goes through that list. `SdlGpuHost.TryProbe` asks SDL whether the driver can make a device; that needs no window. `BindWindow` on the real, hidden window makes the device, claims the window and builds the pipelines.
+3. After a refusal the device goes, then the window, and the next one starts on a new window, FNA last. If FNA fails as well, the message names everything that was tried.
+
+Direct3D 12 and then Vulkan in one process is safe without SDL's debug mode (`Vulkan_AfterDirect3D12_InOneProcess_EndsWell`). With it (`CUO_SDLGPU_DEBUG=1`, dev builds) NVIDIA's driver ends the process when the Vulkan device is destroyed, so there the start ends with an error instead.
+
+When a resize finds no memory, the old back buffer stays, and the client asks again once a second (`GameController.BackBufferRetryDue`). The back buffer is a texture of ours, so a screenshot is read after the present, as with FNA.
+
+`IsLost` is not set yet. On Vulkan SDL's error text names the loss, and `GpuDeviceLost.AfterPresent` handles it as with FNA. Direct3D 12's text is a sentence of Windows without that name, so the loss is not noticed: the picture stops, the log says once `lost a frame`, and the session goes on.
 
 A frame is two command buffers, the uploads and then the drawing, so an upload ends no render pass. All uploads of a frame run before all its draws. Three rules keep that correct:
 
@@ -118,7 +130,7 @@ SDL is called through `ISdlGpuApi`, which must keep a single implementation in t
 - `BindWindow` makes the device and claims the window. The driver is an argument. SDL would take the hint and the variable `SDL_GPU_DRIVER` before it, so the hint is set for the call and put back.
 - The back buffer is a texture of its own. `Present` acquires the window's texture on the drawing command buffer, after everything is recorded, copies the back buffer to it with the nearest filter and submits. So the wait for a free frame (two may be in flight, SDL's default) comes last, and the window's texture may have another size or format.
 - A minimised window gives no texture. The frame is submitted without a copy, which is not an error.
-- `Resize` makes a new back buffer and waits for nothing: SDL keeps the old texture until the GPU is done with it. Without memory the old one stays and is scaled.
+- `Resize` makes a new back buffer and waits for nothing: SDL keeps the old texture until the GPU is done with it. Without memory the old one stays and is scaled, until the client asks again.
 - The present mode goes to SDL only when it changes, because SDL then waits for the GPU and makes the swapchain again. An unsupported mode becomes vsync. A change that fails is logged once. SDL's Vulkan driver has then already stored the new mode, so the window's mode is not known and the next change goes to SDL whatever it is.
 - `Dispose` ends the command buffer (submits it if it holds the window's texture, which SDL does not allow to cancel), releases the window, and then the device.
 
