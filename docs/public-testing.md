@@ -202,3 +202,4 @@ The two `cot_` switches act on Options > Circle of Transparency, type **Gradient
 - **2026-12-25:** The client writes its log to a file in the `Logs` folder and keeps the ten newest. Error messages in it are readable sentences.
 - **2026-12-26:** Added `sdl_audio`, off by default.
 - **2026-12-26:** Added `graphics_backend`, `"fna"` by default; `"gles"` tries OpenGL ES 3.0.
+- **2026-12-26:** `sdl_audio`: short sound effects are no longer cut off at their end.
