@@ -58,7 +58,7 @@ namespace ClassicUO.UnitTests.Graphics
     internal sealed class VulkanWindowFirst : ITestCaseOrderer
     {
         public IEnumerable<T> OrderTestCases<T>(IEnumerable<T> tests) where T : ITestCase =>
-            tests.OrderBy(t => t.TestMethod.Method.Name != nameof(SdlGpuDriverTests.Vulkan_TheHost_PresentsResizesAndEnds));
+            tests.OrderBy(t => t.TestMethod.Method.Name is not (nameof(SdlGpuDriverTests.Vulkan_TheHost_PresentsResizesAndEnds) or nameof(SdlGpuDriverTests.Vulkan_BothWays_GiveTheSamePicture)));
     }
 
     /// <summary><see cref="SdlGpuGfxDevice"/> on a real device, without a window: what the driver itself makes of the uploads and
@@ -603,32 +603,36 @@ namespace ClassicUO.UnitTests.Graphics
             Assert.Empty(context.Messages);
         });
 
-        // Of a hidden window SDL's Vulkan driver gives no texture, and no driver promises that one can be read. Direct3D 12's can.
+        [SdlGpuDriverFact("vulkan")]
+        public void Vulkan_BothWays_GiveTheSamePicture() => BothWays("vulkan");
+
         [SdlGpuDriverFact("direct3d12")]
-        public void Direct3D12_BothWays_GiveTheSamePicture() => GpuDevice.OnWindowThread(() =>
+        public void Direct3D12_BothWays_GiveTheSamePicture() => BothWays("direct3d12");
+
+        // drawn into the window's texture, and drawn apart and copied by SDL
+        private static void BothWays(string driver) => GpuDevice.OnWindowThread(() =>
         {
-            byte[] straight = null, copied = null;
-
-            using (var context = new SdlGpuContext("direct3d12", 64, 32, false, true, copies: false))
+            foreach (SDL_GPUTextureFormat format in new[] { SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM, SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM })
             {
-                SdlGpuGfxDevice device = context.Device;
-                Scene(device);
-                Assert.NotEqual(IntPtr.Zero, device.WindowTexture);
-                straight = ReadRaw(device, context.Native, device.WindowTexture, 64, 32);
-                for (int i = 0; i < straight.Length; i += 4) (straight[i], straight[i + 2]) = (straight[i + 2], straight[i]); // BGRA
-                Assert.Equal(0, device.FailedSubmits);
-                Assert.Empty(context.Messages);
+                byte[] straight = Picture(format, false);
+                Assert.True(straight.Distinct().Count() > 20, "an empty picture");
+                Assert.True(Picture(format, true).AsSpan().SequenceEqual(straight), $"{format}");
             }
 
-            using (var context = new SdlGpuContext("direct3d12", 64, 32, false, true, copies: true))
+            byte[] Picture(SDL_GPUTextureFormat format, bool copies)
             {
+                var window = new ReadableWindowApi(format, 64, 32);
+                using var context = new SdlGpuContext(driver, 64, 32, false, true, copies: copies, api: window);
                 Scene(context.Device);
-                copied = new byte[64 * 32 * 4];
-                Assert.True(context.Device.ReadPixels(null, new Rectangle(0, 0, 64, 32), copied));
-            }
+                Assert.Equal(copies, context.Device.WindowTexture == IntPtr.Zero); // the copy comes in the present
+                context.Host.Present();
+                Assert.False(context.Host.PresentFailed);
+                byte[] pixels = ReadRaw(context.Device, context.Native, window.Texture, 64, 32);
+                Assert.Equal(0, context.Device.FailedSubmits);
+                Assert.Empty(context.Messages);
 
-            Assert.True(straight.Distinct().Count() > 20, "an empty picture");
-            Assert.Equal(copied, straight);
+                return pixels;
+            }
         });
 
         // ---- uploads ----
