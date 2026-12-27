@@ -39,15 +39,14 @@ The FNA3D binaries for Linux and macOS lack our patch: they do not hand out thei
 
 A second `GfxDevice` can be written, but the client cannot run on it yet:
 
-- An abstract host. `FnaHost` (device creation, size, vsync, displays, read-back of the frame) is a concrete class that the client names.
-- The end of a frame. The device has no submit and no present; both are on `FnaHost`.
+- The choice of a host. `SdlGameHost` takes any `GfxHost`, but the client always starts `FnaHost`.
 - Recovery of a lost device or context, which loses every resource (WebGL2).
 - A public texture size limit. `MaxTextureSize` is protected, so the atlases cannot fit their pages to a small one.
 - PNG reading and writing outside the FNA project (`FnaImage`, with its rule for transparent texels).
 
 ## The SDL_GPU backend
 
-`ClassicUO.Graphics.SdlGpu` draws everything but the program `HueGeo`, on Vulkan and Direct3D 12. It has no window yet, its back buffer is a texture that nothing presents, and the client does not use it. The shaders for Metal are there, but it was never run on it.
+`ClassicUO.Graphics.SdlGpu` draws everything but the program `HueGeo`, on Vulkan and Direct3D 12. The client does not use it yet. The shaders for Metal are there, but it was never run on it.
 
 A frame is two command buffers, the uploads and then the drawing, so an upload ends no render pass. All uploads of a frame run before all its draws. Three rules keep that correct:
 
@@ -67,7 +66,18 @@ Passes and draws (`SdlGpuPasses.cs`):
 
 A pipeline (`SdlGpuPipelines.cs`) is found by program, blend, depth mode and target format, packed into one integer. Those of a normal frame on the back buffer are built with the device. Another one is built at its first draw and given to `SdlGpuGfxDevice.Log` once, in dev builds. If it cannot be built, its draws are left out and it counts once as a failed submit.
 
-SDL is called through `ISdlGpuApi`, which must keep a single implementation in the client: NativeAOT then calls it directly. `SdlGpuUploadTests` runs on `FakeSdlGpu`, whose GPU can lag behind, and `SdlGpuDriverTests` on real devices without a window, in SDL's debug mode: a message of the Direct3D 12 debug layer or the Vulkan validation layers, where they are installed, fails the test, except for the few that `SdlGpuContext` lists. It also runs all of `GfxContractTests` on them and compares random scenes between the two.
+SDL is called through `ISdlGpuApi`, which must keep a single implementation in the client: NativeAOT then calls it directly. `SdlGpuUploadTests` and `SdlGpuHostTests` run on `FakeSdlGpu`, whose GPU can lag behind, and `SdlGpuDriverTests` on real devices, without a window or on a hidden one, in SDL's debug mode: a message of the Direct3D 12 debug layer or the Vulkan validation layers, where they are installed, fails the test, except for the few that `SdlGpuContext` lists. It also runs all of `GfxContractTests` on them and compares random scenes between the two.
+
+`SdlGpuHost` is its `GfxHost`:
+
+- `BindWindow` makes the device and claims the window. The driver is an argument. SDL would take the hint and the variable `SDL_GPU_DRIVER` before it, so the hint is set for the call and put back.
+- The back buffer is a texture of its own. `Present` acquires the window's texture on the drawing command buffer, after everything is recorded, copies the back buffer to it with the nearest filter and submits. So the wait for a free frame (two may be in flight, SDL's default) comes last, and the window's texture may have another size or format.
+- A minimised window gives no texture. The frame is submitted without a copy, which is not an error.
+- `Resize` makes a new back buffer and waits for nothing: SDL keeps the old texture until the GPU is done with it. Without memory the old one stays and is scaled.
+- The present mode goes to SDL only when it changes, because SDL then waits for the GPU and makes the swapchain again. An unsupported mode becomes vsync. A change that fails is logged once. SDL's Vulkan driver has then already stored the new mode, so the window's mode is not known and the next change goes to SDL whatever it is.
+- `Dispose` ends the command buffer (submits it if it holds the window's texture, which SDL does not allow to cancel), releases the window, and then the device.
+
+SDL's Vulkan driver lets go of finished command buffers only in a wait, or in the submit that asked for the window's texture. `SdlGpuGfxDevice.Submit` therefore frees upload fences directly only after such a submit. After the others it waits for the fences that are done, which returns at once, and every eighth submit without uploads waits for the GPU.
 
 ## The boundary
 
