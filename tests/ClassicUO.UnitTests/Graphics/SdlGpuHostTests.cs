@@ -29,12 +29,12 @@ namespace ClassicUO.UnitTests.Graphics
             Assert.Equal(0, _gpu.Alive);
         }
 
-        private SdlGpuHost Make(string driver = "vulkan", bool vsync = true, bool mailbox = false) => _host = new SdlGpuHost(_gpu, driver, vsync, mailbox, _log.Add,
-            (stream, _, _, pixels) => stream.Write(pixels));
+        private SdlGpuHost Make(string driver = "vulkan", bool vsync = true, bool mailbox = false, bool copies = false) => _host = new SdlGpuHost(_gpu, driver, vsync, mailbox, _log.Add,
+            (stream, _, _, pixels) => stream.Write(pixels)) { AlwaysCopies = copies };
 
-        private SdlGpuHost Start(string driver = "vulkan", bool vsync = true, bool mailbox = false)
+        private SdlGpuHost Start(string driver = "vulkan", bool vsync = true, bool mailbox = false, bool copies = false)
         {
-            Make(driver, vsync, mailbox);
+            Make(driver, vsync, mailbox, copies);
             Assert.Equal(0ul, _host.PrepareWindow());
             _host.BindWindow(Window);
             _host.CreateDevice(Window, 64, 32, null);
@@ -148,7 +148,7 @@ namespace ClassicUO.UnitTests.Graphics
         [Fact]
         public void AFrame_IsDrawn_ThenAcquiresTheWindowLate_ThenIsCopied()
         {
-            Start();
+            Start(copies: true);
             _gpu.WindowPixels = (100, 50); // another size than the back buffer: scaled with the nearest filter
             _gpu.Take();
             Frame(new Vector4(1, 0, 0, 1));
@@ -457,7 +457,7 @@ namespace ClassicUO.UnitTests.Graphics
         [Fact]
         public void Dispose_ReleasesTheWindowFirst()
         {
-            Start();
+            Start(copies: true);
             _gpu.InFlight = 2;
             Frame();
             Frame();
@@ -486,7 +486,7 @@ namespace ClassicUO.UnitTests.Graphics
             Assert.Equal((64u, 32u), (width, height));
             _gpu.Take();
             _host.Dispose();
-            Assert.Equal(new[] { "submit:empty, present", $"release window {Window}" }, _gpu.Take().Take(2));
+            Assert.Equal(new[] { "pass:window CLEAR", "end", "submit:drawing, present", $"release window {Window}" }, _gpu.Take().Take(4));
         }
 
         // ---- the screenshot ----
@@ -496,7 +496,7 @@ namespace ClassicUO.UnitTests.Graphics
         {
             string folder = Directory.CreateTempSubdirectory().FullName;
             string before = Path.Combine(folder, "before"), after = Path.Combine(folder, "after"), none = Path.Combine(folder, "none");
-            Start();
+            Start(copies: true);
             _host.Gfx.BeginPass(null, GfxLoad.Clear, GfxLoad.Clear, new GfxClear(new Vector4(1, 0, 1, 1)));
             _host.SaveBackBuffer(before);
             _host.Present();

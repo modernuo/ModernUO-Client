@@ -54,11 +54,7 @@ namespace ClassicUO.UnitTests.Host
             string output = RunChild(how);
             Assert.Contains("saves: Exiting True 1", output);
             Assert.Contains("GL_GUILTY_CONTEXT_RESET", output);
-            int swapsAfterTheLoss = 0;
-#if !CUO_DEVTOOLS
-            // lost in a frame: its Present swaps before it asks. A developer build asks for errors first, in every frame
-            swapsAfterTheLoss = how == nameof(LostContext) ? 1 : 0;
-#endif
+            int swapsAfterTheLoss = how == nameof(LostContext) ? 1 : 0; // lost in a frame: its Present swaps before it asks
             Assert.Contains($"turns after the loss: 3, swaps {swapsAfterTheLoss}, OpenGL calls: none", output);
             Assert.Contains($"title: {DeviceLostRule.DisconnectedTitle}", output);
 
@@ -68,6 +64,27 @@ namespace ClassicUO.UnitTests.Host
                 Assert.Contains("screenshot waiting: False", output);
             }
         }
+
+        /// <summary>A loss after the last question, which no present asks for any more: in the last frame before the window is
+        /// closed, and while nothing is drawn. No texture, no context is released then.</summary>
+        [Theory]
+        [InlineData(nameof(LostContextInTheLastFrame), "")]
+        [InlineData(nameof(LostContextInTheLastFrameWithoutNotices), "")]
+        [InlineData(nameof(LostContextWhileNothingIsDrawn), "taken after 1000 ms")]
+        [InlineData(nameof(LostContextWhileNothingIsDrawnWithoutNotices), "taken after 5000 ms")]
+        public void ALossThatNoPresentAsksFor_IsTaken_BeforeAnythingIsReleased(string how, string taken)
+        {
+            string output = RunChild(how);
+            Assert.Contains(taken, output);
+            Assert.Contains("swaps after the loss: 0, OpenGL calls: none, context destroyed: False", output);
+            Assert.Contains("saves: Exiting True 1", output);
+        }
+
+        [Fact]
+        public void AnEndWithoutExiting_AsksForALossToo() => RunChild(nameof(LostContextBeforeUnload));
+
+        [Fact]
+        public void TheEndOfAScene_AsksForALossFirst() => RunChild(nameof(LostContextBeforeAnotherScene));
 
         [Fact]
         public void One_Reset_For_Each_Size() => RunChild(nameof(Sizes));
@@ -120,7 +137,7 @@ namespace ClassicUO.UnitTests.Host
         private static (GameController, GlesHostTests.System_) CreateGles(RecordedSdl sdl, int maxTexture = 16384) =>
             CreateGles(sdl, new Content(), maxTexture);
 
-        private static (GameController, GlesHostTests.System_) CreateGles(RecordedSdl sdl, Content content, int maxTexture = 16384)
+        private static (GameController, GlesHostTests.System_) CreateGles(RecordedSdl sdl, Content content, int maxTexture = 16384, bool notices = true)
         {
             FnaHost.StartPlatform();
             Settings.GlobalSettings = new Settings { PresentAtDisplayRate = false, VSync = false };
@@ -128,6 +145,7 @@ namespace ClassicUO.UnitTests.Host
             CUOEnviroment.NoMessageBox = true;
             var system = new GlesHostTests.System_();
             system.Gl.MaxTexture = system.Gl.MaxRenderbuffer = maxTexture; // read when the device is made
+            system.Extensions = notices ? system.Extensions : "";
             var controller = new GameController(_ => new SdlGameHost(content, sdl, () => new GlesHost(system, false, null, Images.SavePng), false));
             content.Game = controller;
             ClassicUO.Client.UseForTests(controller);
@@ -181,6 +199,107 @@ namespace ClassicUO.UnitTests.Host
             DrawFrame(controller);
             Assert.DoesNotContain(system.Gl.Calls, c => c.StartsWith("read:")); // once
             Console.WriteLine($"{nameof(ScreenshotOrder)} done");
+        }
+
+        // the back buffer is the window's texture there, which cannot be read: the client must say that it will
+        [Fact]
+        public void AScreenshot_OnSdlGpu_IsAnnounced() => RunChild(nameof(AnnouncedScreenshot));
+
+        internal static void AnnouncedScreenshot()
+        {
+            var gpu = new FakeSdlGpu();
+            GameController controller = CreateSdlGpu(new SdlWindowApi(), gpu, new List<string>());
+            gpu.WindowPixels = (800, 480);
+            ((IHostedGame)controller).Initialize();
+            Background(controller);
+            DrawFrame(controller);
+            gpu.Take();
+            DrawFrame(controller);
+            Assert.DoesNotContain(gpu.Take(), c => c.StartsWith("blit")); // an ordinary frame is a direct one
+            controller.TakeScreenshot();
+            DrawFrame(controller);
+            File.Delete(Assert.Single(Screenshots()));
+            Assert.Contains(gpu.Take(), c => c.StartsWith("blit"));
+            DrawFrame(controller);
+            Assert.DoesNotContain(gpu.Take(), c => c.StartsWith("blit"));
+            Console.WriteLine($"{nameof(AnnouncedScreenshot)} done");
+        }
+
+        // PopInStats asks in the scene's drawing, GeometryProbe after the composite
+        [Fact]
+        public void AWorldShot_AskedForWhileDrawing_IsNotLost()
+        {
+            string output = RunChild(nameof(LateWorldShots));
+            Assert.Contains("asked early", output);
+            Assert.Contains("asked late", output);
+            Assert.DoesNotContain("asked in vain", output);
+            Assert.Contains("World shot not saved", output);
+        }
+
+        private sealed class AskingScene : ClassicUO.Game.Scenes.Scene
+        {
+            public Action Asks;
+
+            public override bool Draw(UltimaBatcher2D batcher, RenderTargets renderTargets)
+            {
+                Action asks = Asks;
+                Asks = null;
+                asks?.Invoke();
+
+                return true;
+            }
+        }
+
+        internal static void LateWorldShots()
+        {
+            string folder = Directory.CreateTempSubdirectory().FullName, early = Path.Combine(folder, "early.png"), late = Path.Combine(folder, "late.png");
+            var gpu = new FakeSdlGpu();
+            GameController controller = CreateSdlGpu(new SdlWindowApi(), gpu, new List<string>());
+            Log.Start(LogTypes.All);
+            gpu.WindowPixels = (800, 480);
+            ((IHostedGame)controller).Initialize();
+            Background(controller);
+            var scene = new AskingScene();
+            scene.Camera.Bounds = new Rectangle(0, 0, 320, 200);
+            scene.Load();
+            controller.SetSceneForTests(scene);
+            DrawFrame(controller);
+
+            scene.Asks = () => controller.RequestWorldShot(early, "asked early"); // nothing is on the back buffer yet
+            DrawFrame(controller);
+            Assert.True(File.Exists(early));
+            Assert.False(controller.WorldShotPending);
+
+            scene.Asks = () =>
+            {
+                controller.Gfx.BeginPass(null, GfxLoad.Clear, GfxLoad.Clear, default);
+                controller.Batcher.Begin(); // as the text of the death screen: the frame has the window's texture now
+                controller.Batcher.Draw(SolidColorTextureCache.GetTexture(Color.White), new Rectangle(0, 0, 8, 8), Vector3.UnitZ, 0f);
+                controller.Batcher.End();
+                controller.RequestWorldShot(late, "asked late");
+            };
+            Set(controller, "_changePending", false);
+            DrawFrame(controller);
+            Assert.False(File.Exists(late));
+            Assert.True(controller.WorldShotPending); // kept
+            Assert.True(Get<bool>(controller, "_changePending")); // and the next frame comes, also on change only
+            string other = Path.Combine(folder, "other.png");
+            controller.RequestWorldShot(other); // DevBench, between the frames: it does not take the other's place
+            DrawFrame(controller);
+            Assert.True(File.Exists(late));
+            Assert.True(File.Exists(other));
+            Assert.False(controller.WorldShotPending);
+
+            // a shot that cannot be made says so, and does not say that it was
+            controller.RequestWorldShot(Path.Combine(folder, "none.png"), "asked in vain");
+            gpu.FailSubmits = true;
+            DrawFrame(controller);
+            gpu.FailSubmits = false;
+            Assert.False(controller.WorldShotPending);
+            controller.SetSceneForTests(null);
+            Directory.Delete(folder, true);
+            Assert.True(Log.Flush());
+            Console.WriteLine($"{nameof(LateWorldShots)} done");
         }
 
         [Fact]
@@ -334,6 +453,7 @@ namespace ClassicUO.UnitTests.Host
                 Assert.Equal((false, false, false), Kept(controller, null)); // the GPU may never have drawn them
                 Kept(controller, true);
                 fail(false);
+                controller.Gfx.BeginPass(null, GfxLoad.Clear, GfxLoad.Clear, default); // the picture that was lost, again
                 Set(controller, "_changePending", false);
                 ((IHostedGame)controller).EndFrame();
                 Assert.False(Get<bool>(controller, "_changePending"));
@@ -1060,10 +1180,15 @@ namespace ClassicUO.UnitTests.Host
         private sealed class Content : IHostedGame
         {
             public IHostedGame Game;
-            public Action Loading = () => { }, Updated = () => { };
+            public Action Initialized = () => { }, Loading = () => { }, Updated = () => { };
             public readonly List<string> Ends = new();
 
-            public void Initialize() => Game.Initialize();
+            public void Initialize()
+            {
+                Game.Initialize();
+                Initialized();
+            }
+
             public void Load() => Loading();
 
             public void Update(in FrameTime time)
@@ -1171,6 +1296,8 @@ namespace ClassicUO.UnitTests.Host
             Log.Start(LogTypes.All);
             int swaps = 0, turns = 0, unheard = 0;
             int Swapped() => system.Calls.FindAll(c => c == "swap").Count;
+            long now = 0;
+            content.Initialized = () => ((GlesGfxDevice)controller.Gfx).Milliseconds = () => now;
 
             // counted from the loss, so that a swap before the client hears of it is seen
             void Lose()
@@ -1179,6 +1306,7 @@ namespace ClassicUO.UnitTests.Host
                 {
                     system.Gl.ResetStatus = 0x8253;
                     swaps = Swapped();
+                    now += 1000; // the next present asks for a loss, but not yet for errors
                 }
             }
 
@@ -1227,7 +1355,7 @@ namespace ClassicUO.UnitTests.Host
                             return;
                         }
 
-                        // after a first frame, so that a release build's check for errors is not due
+                        // after a first frame, so that the check for errors is not due
                         if (Swapped() > 0)
                         {
                             Lose(); // the present of this turn hears of it
@@ -1250,6 +1378,131 @@ namespace ClassicUO.UnitTests.Host
                     }
                 };
             });
+        }
+
+        internal static void LostContextInTheLastFrame() => LoseTheContextUnheard(nameof(LostContextInTheLastFrame), exitAtOnce: true, notices: true);
+        internal static void LostContextInTheLastFrameWithoutNotices() => LoseTheContextUnheard(nameof(LostContextInTheLastFrameWithoutNotices), exitAtOnce: true, notices: false);
+        internal static void LostContextWhileNothingIsDrawn() => LoseTheContextUnheard(nameof(LostContextWhileNothingIsDrawn), exitAtOnce: false, notices: true);
+        internal static void LostContextWhileNothingIsDrawnWithoutNotices() =>
+            LoseTheContextUnheard(nameof(LostContextWhileNothingIsDrawnWithoutNotices), exitAtOnce: false, notices: false);
+
+        // two frames, the context is lost in the second one, and after it nothing is presented
+        private static void LoseTheContextUnheard(string name, bool exitAtOnce, bool notices)
+        {
+            var sdl = new RecordedSdl();
+            var content = new Content();
+            var (controller, system) = CreateGles(sdl, content, notices: notices);
+            var host = Get<IGameHost>(controller, "_host");
+            Log.Start(LogTypes.All);
+            long now = 0, lostAt = -1;
+            int swaps = 0, asked = 0;
+            int Swapped() => system.Calls.FindAll(c => c == "swap").Count;
+            content.Initialized = () => ((GlesGfxDevice)controller.Gfx).Milliseconds = () =>
+            {
+                asked++;
+
+                return now;
+            };
+
+            AppDomain.CurrentDomain.ProcessExit += (_, _) =>
+            {
+                Log.Flush();
+                string calls = system.Gl.AfterLoss.Count == 0 ? "none" : string.Join(", ", system.Gl.AfterLoss);
+                Console.WriteLine($"swaps after the loss: {Swapped() - swaps}, OpenGL calls: {calls}, context destroyed: {system.Calls.Contains("destroy context")}");
+            };
+
+            RunTheClient(name, controller, content, () => !sdl.Calls.Contains($"destroy {RecordedSdl.Handle}"), (_, _) => content.Updated = () =>
+            {
+                if (Swapped() < 2)
+                {
+                    now = Swapped() * 16; // the second frame asks for nothing
+                    asked = 0;
+
+                    return;
+                }
+
+                if (lostAt < 0)
+                {
+                    Assert.Equal(2, asked); // only Present looked at the clock, for the errors and for the loss
+                    controller.Gfx.CreateTexture(4, 4, GfxFormat.Rgba8); // that somebody would release
+                    (lostAt, swaps) = (now, Swapped());
+
+                    if (notices)
+                    {
+                        system.Gl.ResetStatus = 0x8253;
+                        system.Gl.SilentLoss = true;
+                    }
+                    else
+                    {
+                        system.Gl.PendingErrors.Enqueue(Gl.CONTEXT_LOST);
+                    }
+
+                    if (exitAtOnce)
+                    {
+                        now++;
+                        controller.Exit();
+
+                        return;
+                    }
+                }
+
+                if (GpuDeviceLost.Surviving || now > 20_000)
+                {
+                    // the questions before it were at 0 ms, the loss and the first update without a picture at 16
+                    Console.WriteLine($"taken after {now - lostAt} ms");
+                    controller.Exit();
+
+                    return;
+                }
+
+                now += 100;
+                host.SuppressDraw(); // as in a minimized window, or when nothing changes
+            });
+        }
+
+        internal static void LostContextBeforeUnload()
+        {
+            var (controller, system) = CreateGles(new RecordedSdl());
+            ((IHostedGame)controller).Initialize();
+            ((GlesGfxDevice)controller.Gfx).Milliseconds = () => 0;
+            GfxTexture art = controller.Gfx.CreateTexture(4, 4, GfxFormat.Rgba8);
+            controller.GraphicsHost.Present();
+            system.Gl.ResetStatus = 0x8253;
+            GfxDevice device = controller.Gfx;
+            int calls = system.Gl.Count;
+            ((IHostedGame)controller).Unload(); // Exiting has not run, as after an exception
+            File.Delete(Settings.CustomSettingsFilepath);
+            Assert.True(device.IsLost);
+            Assert.Equal(calls + 1, system.Gl.Count); // the question
+            art.Dispose();
+            Assert.Empty(system.Gl.AfterLoss);
+            Console.WriteLine($"{nameof(LostContextBeforeUnload)} done");
+        }
+
+        private sealed class LastScene(Action disposed) : ClassicUO.Game.Scenes.Scene
+        {
+            public override void Dispose() => disposed();
+        }
+
+        internal static void LostContextBeforeAnotherScene()
+        {
+            var (controller, system) = CreateGles(new RecordedSdl());
+            ((IHostedGame)controller).Initialize();
+            ((GlesGfxDevice)controller.Gfx).Milliseconds = () => 0;
+            GfxTexture art = controller.Gfx.CreateTexture(4, 4, GfxFormat.Rgba8);
+            bool lost = false;
+            controller.SetScene(new LastScene(() =>
+            {
+                lost = controller.Gfx.IsLost;
+                art.Dispose();
+            }));
+            controller.GraphicsHost.Present();
+            system.Gl.ResetStatus = 0x8253;
+            controller.SetScene(null);
+            Assert.True(lost);
+            Assert.Empty(system.Gl.AfterLoss);
+            Assert.False(GpuDeviceLost.IsLost); // the next update takes it
+            Console.WriteLine($"{nameof(LostContextBeforeAnotherScene)} done");
         }
 
         internal static void FailedStart() => RunTheClient(nameof(FailedStart), (_, content) => content.Loading = () => GpuDeviceLost.FailWorldSetup("test"));

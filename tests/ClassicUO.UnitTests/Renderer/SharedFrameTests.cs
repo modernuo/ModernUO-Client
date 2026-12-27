@@ -308,6 +308,18 @@ namespace ClassicUO.UnitTests.Renderer
             Assert.Throws<InvalidOperationException>(() => rig.Host.SubmitReceiver = rig.Renderer); // one receiver
         }
 
+        // the clear is done when the world asks for the frame's commands
+        [SdlGpuDriverFact("vulkan")] public void Vulkan_AClearThatWaits_GoesBeforeTheWorld() => With("vulkan", AClearThatWaits);
+        [SdlGpuDriverFact("direct3d12")] public void Direct3D12_AClearThatWaits_GoesBeforeTheWorld() => With("direct3d12", AClearThatWaits);
+
+        private static void AClearThatWaits(Rig rig)
+        {
+            rig.ShowThePage();
+            rig.Clear(_overlay);
+            rig.Draw();
+            Assert.Equal(_world, rig.Pixel(2, 2));
+        }
+
         // Uo.Render's path for a host that presents by itself: a command buffer of its own, submitted at once, with a fence only
         // for copies. It runs on our device, so it says nothing about FNA3D's; that is for a run of the game.
         [SdlGpuDriverFact("vulkan")] public void OnFna_TheOldPathIsUsed() => With("vulkan", static rig =>

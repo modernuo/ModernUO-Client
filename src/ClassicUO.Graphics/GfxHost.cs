@@ -90,6 +90,9 @@ namespace ClassicUO.Graphics
         /// <summary>Submits of the last frame, its uploads' too; 0 when the backend does not know.</summary>
         public virtual int FrameSubmits => 0;
 
+        /// <summary>The last frame was drawn apart and then copied to the window. False when the backend does not know.</summary>
+        public virtual bool FrameCopied => false;
+
         // ---- the device ----
 
         /// <summary>Once.</summary>
@@ -113,11 +116,32 @@ namespace ClassicUO.Graphics
         /// <summary>False: there is nothing to draw with, so no <see cref="Present"/> either.</summary>
         public abstract bool BeginFrame();
 
+        /// <summary>Before the first draw of a frame of which something is read after its first draw on the back buffer: the back
+        /// buffer itself or a target. For that one frame. Without it such a read may fail.</summary>
+        /// <returns>False: too late for this frame, whose reads fail.</returns>
+        public virtual bool WillRead() => true;
+
+        /// <summary>Stopwatch ticks that this frame has waited for the window while it was drawn, until <see cref="Present"/>. For
+        /// the statistics, which count that wait as presenting.</summary>
+        public virtual long WindowWait => 0;
+
         /// <summary>Shows the back buffer. No target may be current.</summary>
         public abstract void Present();
 
         /// <summary>The last <see cref="Present"/> showed nothing, and the next one may. False when the host knows that the device is lost.</summary>
         public bool PresentFailed { get; protected set; }
+
+        /// <summary>For an update that presents nothing (minimised, idle): what <see cref="Present"/> asks the driver now and then,
+        /// at the same times. Nothing in a backend whose Present asks nothing.</summary>
+        public virtual void CheckWithoutPresent()
+        {
+        }
+
+        /// <summary>Asks the driver now whether the device is lost, and waits for the answer: before much is released, because that
+        /// must not go to a lost device. <see cref="GfxDevice.IsLost"/> has the answer. Not for every frame.</summary>
+        public virtual void CheckNow()
+        {
+        }
 
         // ---- how it is presented ----
 
@@ -152,7 +176,8 @@ namespace ClassicUO.Graphics
         public abstract void Resize(int pixelWidth, int pixelHeight);
 
         /// <summary>False: after <see cref="Present"/> the back buffer's contents are undefined, so
-        /// <see cref="SaveBackBuffer"/> is only for between the drawing and the <see cref="Present"/>.</summary>
+        /// <see cref="SaveBackBuffer"/> is only for between the drawing and the <see cref="Present"/> of a frame that
+        /// <see cref="WillRead"/> was called for.</summary>
         public virtual bool KeepsBackBuffer => true;
 
         /// <summary>Writes the back buffer to a PNG file, as it will be presented. Waits for the GPU and allocates. When it

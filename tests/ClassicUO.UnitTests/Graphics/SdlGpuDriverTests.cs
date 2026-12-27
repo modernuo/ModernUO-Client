@@ -58,7 +58,7 @@ namespace ClassicUO.UnitTests.Graphics
     internal sealed class VulkanWindowFirst : ITestCaseOrderer
     {
         public IEnumerable<T> OrderTestCases<T>(IEnumerable<T> tests) where T : ITestCase =>
-            tests.OrderBy(t => t.TestMethod.Method.Name != nameof(SdlGpuDriverTests.Vulkan_TheHost_PresentsResizesAndEnds));
+            tests.OrderBy(t => t.TestMethod.Method.Name is not (nameof(SdlGpuDriverTests.Vulkan_TheHost_PresentsResizesAndEnds) or nameof(SdlGpuDriverTests.Vulkan_BothWays_GiveTheSamePicture)));
     }
 
     /// <summary><see cref="SdlGpuGfxDevice"/> on a real device, without a window: what the driver itself makes of the uploads and
@@ -270,7 +270,7 @@ namespace ClassicUO.UnitTests.Graphics
 
             void Frame(int number)
             {
-                device.BeginPass(null, GfxLoad.Clear, GfxLoad.Clear, default);
+                device.BeginPass(null, GfxLoad.Clear, GfxLoad.Clear, new GfxClear(Vector4.Zero));
 
                 for (int i = 0; i < 8; i++)
                 {
@@ -334,6 +334,54 @@ namespace ClassicUO.UnitTests.Graphics
             }).ToArray();
         }
 
+        /// <summary>A picture on the back buffer, of draws in every blend mode and depth mode.</summary>
+        internal static void Scene(SdlGpuGfxDevice device)
+        {
+            var random = new Random(23);
+            var art = new uint[256];
+            for (int i = 0; i < art.Length; i++) art[i] = (uint)random.Next(1 << 24) | 0xFF000000u;
+            var draw = new Drawer(device, art, 16);
+            device.BeginPass(null, GfxLoad.Clear, GfxLoad.Clear, new GfxClear(new Vector4(0.3f, 0.2f, 0.1f, 1f)));
+
+            for (int i = 0; i < 80; i++)
+            {
+                bool instance = i % 2 == 0;
+                draw.State(64, 32, instance ? GfxProgram.HueInstanced : GfxProgram.Hue, (GfxBlend)(i % 13), (GfxDepth)(i % 5), 1, random.Next(30));
+                if (i == 40) device.Clear(GfxClearParts.Depth, new GfxClear(default, 0.7f));
+                var place = new Rectangle(random.Next(-5, 50), random.Next(-5, 25), random.Next(4, 30), random.Next(4, 30));
+                var hue = new Vector3(random.Next(1, 60), random.Next(12), random.Next(1, 9) / 4f);
+
+                if (instance)
+                {
+                    draw.Instance(place, 0.5f, hue);
+                }
+                else
+                {
+                    draw.Quad(new Vector2[] { new(place.X, place.Y), new(place.Right, place.Y), new(place.X, place.Bottom), new(place.Right, place.Bottom) }, 0.5f, hue);
+                }
+            }
+        }
+
+        /// <summary>The bytes of any texture, as the drawing of this frame left it; sends that.</summary>
+        internal static byte[] ReadRaw(SdlGpuGfxDevice device, IntPtr native, IntPtr texture, int width, int height)
+        {
+            var info = new SDL_GPUTransferBufferCreateInfo { usage = SDL_GPUTransferBufferUsage.SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD, size = (uint)(width * height * 4) };
+            IntPtr memory = SdlNative.SDL_CreateGPUTransferBuffer(native, info);
+            device.EndPass();
+            IntPtr copy = SDL_BeginGPUCopyPass(device.Commands());
+            var from = new SDL_GPUTextureRegion { texture = texture, w = (uint)width, h = (uint)height, d = 1 };
+            var to = new SDL_GPUTextureTransferInfo { transfer_buffer = memory };
+            SDL_DownloadFromGPUTexture(copy, ref from, ref to);
+            SDL_EndGPUCopyPass(copy);
+            Assert.True(device.Submit(), SDL_GetError());
+            Assert.True(SDL_WaitForGPUIdle(native));
+            byte[] pixels = new ReadOnlySpan<byte>((void*)SDL_MapGPUTransferBuffer(native, memory, false), width * height * 4).ToArray();
+            SDL_UnmapGPUTransferBuffer(native, memory);
+            SDL_ReleaseGPUTransferBuffer(native, memory);
+
+            return pixels;
+        }
+
         // what a chip without shader model 6 gets
         [SdlGpuDriverFact("direct3d12")]
         public void Direct3D12_WithDxbcAlone_DrawsTheSame()
@@ -351,16 +399,24 @@ namespace ClassicUO.UnitTests.Graphics
         // ---- the host, on a hidden window ----
 
         [SdlGpuDriverFact("vulkan")]
-        public void Vulkan_TheHost_PresentsResizesAndEnds() => TheHost_PresentsResizesAndEnds("vulkan");
+        public void Vulkan_TheHost_PresentsResizesAndEnds()
+        {
+            TheHost_PresentsResizesAndEnds("vulkan", true);
+            TheHost_PresentsResizesAndEnds("vulkan", false);
+        }
 
         [SdlGpuDriverFact("direct3d12")]
-        public void Direct3D12_TheHost_PresentsResizesAndEnds() => TheHost_PresentsResizesAndEnds("direct3d12");
+        public void Direct3D12_TheHost_PresentsResizesAndEnds()
+        {
+            TheHost_PresentsResizesAndEnds("direct3d12", true);
+            TheHost_PresentsResizesAndEnds("direct3d12", false);
+        }
 
         // SDL's Vulkan driver gives no texture of a hidden window, so there this is the way of a minimised one; Direct3D 12 does
-        // copy and present.
-        private static void TheHost_PresentsResizesAndEnds(string driver) => GpuDevice.OnWindowThread(() =>
+        // present.
+        private static void TheHost_PresentsResizesAndEnds(string driver, bool copies) => GpuDevice.OnWindowThread(() =>
         {
-            var context = new SdlGpuContext(driver, 64, 32, true, true);
+            var context = new SdlGpuContext(driver, 64, 32, true, true, copies: copies);
 
             using (context)
             {
@@ -405,12 +461,17 @@ namespace ClassicUO.UnitTests.Graphics
                 }
 
                 Assert.Equal((181, 101), (host.BackBufferWidth, host.BackBufferHeight));
-                byte[] pixels = Read(context.Device, null, new Rectangle(0, 0, 181, 101)); // after Present
-                Assert.All(Enumerable.Range(0, 181 * 101), i => Assert.Equal(0xFF00FF00u, BitConverter.ToUInt32(pixels, i * 4)));
+
+                if (copies)
+                {
+                    byte[] pixels = Read(context.Device, null, new Rectangle(0, 0, 181, 101)); // after Present
+                    Assert.All(Enumerable.Range(0, 181 * 101), i => Assert.Equal(0xFF00FF00u, BitConverter.ToUInt32(pixels, i * 4)));
+                }
+
                 AllocationAssert.Zero(() =>
                 {
                     host.Gfx.Write(buffer, 0, data, GfxWrite.Discard);
-                    host.Gfx.BeginPass(null, GfxLoad.Clear, GfxLoad.Clear, default); // other values bring messages of Direct3D 12's debug layer
+                    host.Gfx.BeginPass(null, GfxLoad.Clear, GfxLoad.Clear, new GfxClear(Vector4.Zero)); // other values bring messages of Direct3D 12's debug layer
                     host.Present();
                 }, operationsPerBatch: 20);
 
@@ -418,18 +479,18 @@ namespace ClassicUO.UnitTests.Graphics
                 for (int i = 0; i < 30; i++)
                 {
                     if (i < 15) host.Gfx.Write(buffer, 0, data, GfxWrite.Discard);
-                    host.Gfx.BeginPass(null, GfxLoad.Clear, GfxLoad.Clear, default);
+                    host.Gfx.BeginPass(null, GfxLoad.Clear, GfxLoad.Clear, new GfxClear(Vector4.Zero));
                     Assert.True(context.Device.Submit());
                 }
 
                 Frame();
-                host.Gfx.BeginPass(null, GfxLoad.Clear, GfxLoad.Clear, default);
+                host.Gfx.BeginPass(null, GfxLoad.Clear, GfxLoad.Clear, new GfxClear(Vector4.Zero));
                 context.Device.Pass();
-                if (driver == "direct3d12") Assert.NotEqual(IntPtr.Zero, context.Device.AcquireWindow(out _, out _)); // and it ends here
+                if (copies && driver == "direct3d12") Assert.NotEqual(IntPtr.Zero, context.Device.AcquireWindow(out _, out _)); // and it ends here; straight, the pass has it
                 Assert.Equal(0, context.Device.FailedSubmits);
             }
 
-            Assert.Empty(context.Messages);
+            Assert.True(context.Messages.Count == 0, string.Join("\n", context.Messages.Take(6)));
         });
 
         private const string NoMetal = "SDL_HINT_GPU_DRIVER metal unsupported!"; // SDL's words (SDL_gpu.c)
@@ -513,6 +574,66 @@ namespace ClassicUO.UnitTests.Graphics
             Assert.True(vulkan.Select(Convert.ToBase64String).Distinct().Count() > 50, "the scenes are all the same");
             for (int i = 0; i < vulkan.Length; i++) AssertClose(vulkan[i], d3d12[i], $"scene {i}");
         }
+
+        // ---- the back buffer is the window's texture ----
+
+        [SdlGpuDriverFact("direct3d12")]
+        public void Direct3D12_OrdinaryFrames_ClearToTheValuesOfTheTargets() => GpuDevice.OnWindowThread(() =>
+        {
+            using var context = new SdlGpuContext("direct3d12", 64, 32, true, true, copies: false);
+            SdlGpuGfxDevice device = context.Device;
+            GfxTarget ui = device.CreateTarget(64, 32, GfxFormat.Rgba8, GfxDepthBuffer.DepthStencil, true);
+
+            for (int i = 0; i < 20; i++)
+            {
+                device.BeginPass(ui, GfxLoad.Clear, GfxLoad.Clear, new GfxClear(Vector4.Zero));
+                device.BeginPass(null, GfxLoad.Discard, GfxLoad.Discard, default);
+                device.Pass();
+                context.Host.Present();
+            }
+
+            Assert.Equal(0, context.ClearWarnings);
+
+            // another colour works too, and the debug layer warns of it
+            device.BeginPass(ui, GfxLoad.Clear, GfxLoad.Clear, new GfxClear(new Vector4(0.5f, 0.5f, 0.5f, 1)));
+            var pixel = new byte[4];
+            Assert.True(device.ReadPixels(ui, new Rectangle(63, 31, 1, 1), pixel));
+            Assert.Equal(128, pixel[0], 1.0);
+            Assert.Equal(context.Validates ? 1 : 0, context.ClearWarnings);
+            Assert.Empty(context.Messages);
+        });
+
+        [SdlGpuDriverFact("vulkan")]
+        public void Vulkan_BothWays_GiveTheSamePicture() => BothWays("vulkan");
+
+        [SdlGpuDriverFact("direct3d12")]
+        public void Direct3D12_BothWays_GiveTheSamePicture() => BothWays("direct3d12");
+
+        // drawn into the window's texture, and drawn apart and copied by SDL
+        private static void BothWays(string driver) => GpuDevice.OnWindowThread(() =>
+        {
+            foreach (SDL_GPUTextureFormat format in new[] { SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM, SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM })
+            {
+                byte[] straight = Picture(format, false);
+                Assert.True(straight.Distinct().Count() > 20, "an empty picture");
+                Assert.True(Picture(format, true).AsSpan().SequenceEqual(straight), $"{format}");
+            }
+
+            byte[] Picture(SDL_GPUTextureFormat format, bool copies)
+            {
+                var window = new ReadableWindowApi(format, 64, 32);
+                using var context = new SdlGpuContext(driver, 64, 32, false, true, copies: copies, api: window);
+                Scene(context.Device);
+                Assert.Equal(copies, context.Device.WindowTexture == IntPtr.Zero); // the copy comes in the present
+                context.Host.Present();
+                Assert.False(context.Host.PresentFailed);
+                byte[] pixels = ReadRaw(context.Device, context.Native, window.Texture, 64, 32);
+                Assert.Equal(0, context.Device.FailedSubmits);
+                Assert.Empty(context.Messages);
+
+                return pixels;
+            }
+        });
 
         // ---- uploads ----
 

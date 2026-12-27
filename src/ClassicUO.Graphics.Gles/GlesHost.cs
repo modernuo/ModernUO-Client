@@ -222,12 +222,15 @@ namespace ClassicUO.Graphics.Gles
         public override bool BeginFrame() => HasDevice && !_device.IsLost;
 
         /// <inheritdoc/>
-        /// <remarks>Here a lost context is noticed once a frame, after the swap, so that a loss in the swap counts too. The check
-        /// for OpenGL errors before the swap can notice it first: in every frame of a developer build, in a release build when
-        /// that check is due.</remarks>
+        /// <remarks>Here a lost context is noticed: at once by the first swap that fails, otherwise by the first swap
+        /// (or update without one) a second after the last question; with vsync by every swap, because the question also waits for the driver's thread to finish the swap. Without that
+        /// wait one more frame is queued (as with FNA's OpenGL), so what the player does is seen one refresh later.
+        /// The check for OpenGL errors before the swap can notice it first, when it is due. Until then the calls do nothing, which
+        /// OpenGL promises for a lost context.</remarks>
         public override void Present()
         {
             CheckThread();
+            bool failedBefore = PresentFailed;
             PresentFailed = false;
 
             if (_device.IsLost)
@@ -235,7 +238,7 @@ namespace ClassicUO.Graphics.Gles
                 return;
             }
 
-            _device.CheckErrors();
+            _device.CheckErrorsWhenDue();
 
             if (_device.IsLost)
             {
@@ -243,7 +246,15 @@ namespace ClassicUO.Graphics.Gles
             }
 
             string error = _system.Swap(_window) ? null : _system.Error;
-            _device.CheckLost();
+
+            if (_vsyncInForce || error != null && !failedBefore)
+            {
+                _device.CheckLost();
+            }
+            else
+            {
+                _device.CheckLostWhenDue();
+            }
 
             if (error == null || _device.IsLost)
             {
@@ -265,6 +276,21 @@ namespace ClassicUO.Graphics.Gles
                 _swapFailed = true;
                 _log?.Invoke($"OpenGL ES could not present: {error}; the next failures are not logged");
             }
+        }
+
+        /// <inheritdoc/>
+        public override void CheckWithoutPresent()
+        {
+            CheckThread();
+            _device?.CheckErrorsWhenDue();
+            _device?.CheckLostWhenDue();
+        }
+
+        /// <inheritdoc/>
+        public override void CheckNow()
+        {
+            CheckThread();
+            _device?.CheckNow();
         }
 
         // ---- how it is presented ----

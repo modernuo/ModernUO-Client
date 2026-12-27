@@ -31,7 +31,7 @@ namespace ClassicUO.Graphics.Gles
         private const int InstanceSize = 44, VertexSize = 48;
         private const uint Unknown = uint.MaxValue;
         private const int ConvertedWords = 128 * 1024; // 256 KiB: the piece of a Bgra5551 upload
-        private const long ErrorCheckMilliseconds = 5000; // of a release build, between two checks at the end of a frame
+        private const long LossCheckMilliseconds = 1000, ErrorCheckMilliseconds = 5000; // between two checks at the end of a frame
 
         private struct Program
         {
@@ -181,8 +181,8 @@ namespace ClassicUO.Graphics.Gles
             _lost = true;
         }
 
-        /// <summary>Asks the context whether it is lost: one call, if it was made to tell. For once a frame, and for where a
-        /// result shows that something is wrong.</summary>
+        /// <summary>Asks the context whether it is lost: one call, if it was made to tell. For where a result shows that something
+        /// is wrong; not for every frame, see <see cref="CheckErrorsWhenDue"/>.</summary>
         internal void CheckLost()
         {
             if (_lost || _disposed || _gl.GetGraphicsResetStatus == null)
@@ -201,6 +201,27 @@ namespace ClassicUO.Graphics.Gles
                     0x8255 => "GL_UNKNOWN_CONTEXT_RESET",
                     _ => $"reset status 0x{status:X4}"
                 });
+            }
+        }
+
+        /// <summary>Asks for both signs of a loss: a context that was not made to tell has only the error.</summary>
+        internal void CheckNow()
+        {
+            CheckLost();
+            CheckErrors();
+        }
+
+        private long _nextLossCheck;
+
+        /// <summary><see cref="CheckLost"/>, once a second: to be called by the host after each present, and in updates without one.</summary>
+        internal void CheckLostWhenDue()
+        {
+            long now = Milliseconds();
+
+            if (now >= _nextLossCheck)
+            {
+                _nextLossCheck = now + LossCheckMilliseconds;
+                CheckLost();
             }
         }
 
@@ -1178,7 +1199,7 @@ namespace ClassicUO.Graphics.Gles
                 TurnOver(into, rect.Width * 4);
             }
 
-            CheckLost(); // a lost context reads nothing, and says so only here
+            CheckNow(); // a lost context reads nothing, and says so only here
         }
 
         // in place: a 4K screenshot is 33 MB
@@ -1237,25 +1258,28 @@ namespace ClassicUO.Graphics.Gles
         /// <summary>Gets each kind of OpenGL error once, with the place.</summary>
         internal Action<string> LogError { get; set; }
 
-        /// <summary>The clock of a release build's checks at the end of a frame.</summary>
+        /// <summary>The clock of the checks at the end of a frame.</summary>
         internal Func<long> Milliseconds { get; set; } = static () => Environment.TickCount64;
 
-        /// <summary>To be called by the host at the end of each frame, before it presents. A developer build asks for errors
-        /// every time, a release build once in a few seconds: the driver may have to wait for its own thread.</summary>
-        internal void CheckErrors()
+        /// <summary><see cref="CheckErrors"/>, once in a few seconds: to be called by the host at the end of each frame, before it
+        /// presents, and in updates without a frame. The driver keeps one flag for a kind of error, and may keep one flag for all
+        /// kinds: what is told late can stand for more errors, of other kinds too, and the place is only "since the last time".</summary>
+        /// <remarks>Not in every frame, in no build: the answer has to wait for the driver's own thread. NVIDIA's driver gives that
+        /// thread up for good when some 50 frames in a row make it wait, and then every call that reaches it costs the client's
+        /// thread several times as much (measured: 250 us a frame instead of 45). The reset status does the same.</remarks>
+        internal void CheckErrorsWhenDue()
         {
-#if !CUO_DEVTOOLS
             long now = Milliseconds();
 
-            if (now < _nextErrorCheck)
+            if (now >= _nextErrorCheck)
             {
-                return;
+                _nextErrorCheck = now + ErrorCheckMilliseconds;
+                CheckErrors();
             }
-
-            _nextErrorCheck = now + ErrorCheckMilliseconds;
-#endif
-            TakeErrors("in this frame or before it");
         }
+
+        /// <summary>Asks for the errors since the last time, and logs them.</summary>
+        internal void CheckErrors() => TakeErrors("in this frame or before it");
 
         /// <summary>Takes what glGetError has. Allocates only for a kind that is logged.</summary>
         /// <param name="place">For the log, with the size behind "a texture", "a target" or "a buffer".</param>
