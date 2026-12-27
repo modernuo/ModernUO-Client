@@ -175,32 +175,64 @@ namespace ClassicUO.Graphics.SdlGpu
         // ---- building ----
 
         // What the client draws in a frame, on a target like the back buffer: the world and its effects with and without the
-        // depth, the lights and their stencils, the UI. The land clip is behind a switch.
+        // depth, the lights and their stencils, the UI. The land clip is behind a switch: BuildLandClip.
         private void BuildKnown()
         {
             for (GfxProgram program = GfxProgram.Hue; program <= GfxProgram.HueInstanced; program += GfxProgram.HueInstanced - GfxProgram.Hue)
             {
-                for (var blend = GfxBlend.AlphaBlend; blend <= GfxBlend.BakedLight; blend++)
+                BuildKnown(program);
+            }
+        }
+
+        private void BuildKnown(GfxProgram program)
+        {
+            for (var blend = GfxBlend.AlphaBlend; blend <= GfxBlend.BakedLight; blend++)
+            {
+                Known(blend, GfxDepth.Off);
+
+                if (blend <= GfxBlend.NonPremultiplied)
                 {
-                    Known(blend, GfxDepth.Off);
-
-                    if (blend <= GfxBlend.NonPremultiplied)
-                    {
-                        Known(blend, GfxDepth.ReadWrite);
-                        Known(blend, GfxDepth.Read);
-                    }
-                }
-
-                Known(GfxBlend.NoColour, GfxDepth.StencilWrite);
-                Known(GfxBlend.Additive, GfxDepth.StencilNotEqual);
-                Known(GfxBlend.LightBake, GfxDepth.StencilNotEqual);
-
-                void Known(GfxBlend blend, GfxDepth depth)
-                {
-                    int key = State(program, blend, depth) | Target(GfxFormat.Rgba8, GfxDepthBuffer.DepthStencil);
-                    _pipelines[key] = Build(key);
+                    Known(blend, GfxDepth.ReadWrite);
+                    Known(blend, GfxDepth.Read);
                 }
             }
+
+            Known(GfxBlend.NoColour, GfxDepth.StencilWrite);
+            Known(GfxBlend.Additive, GfxDepth.StencilNotEqual);
+            Known(GfxBlend.LightBake, GfxDepth.StencilNotEqual);
+
+            void Known(GfxBlend blend, GfxDepth depth)
+            {
+                ref IntPtr pipeline = ref _pipelines[State(program, blend, depth) | Target(GfxFormat.Rgba8, GfxDepthBuffer.DepthStencil)];
+
+                if (pipeline == IntPtr.Zero || pipeline == Failed)
+                {
+                    pipeline = Build(State(program, blend, depth) | Target(GfxFormat.Rgba8, GfxDepthBuffer.DepthStencil));
+                }
+            }
+        }
+
+        private string _landClip; // the answer below; "": ready
+
+        /// <summary>See <see cref="GfxDevice.PrepareLandClip"/>. The surface is drawn opaque.</summary>
+        public string BuildLandClip()
+        {
+            if (_landClip == null)
+            {
+                try
+                {
+                    int surface = State(GfxProgram.LandSurface, GfxBlend.Opaque, GfxDepth.ReadWrite) | Target(GfxFormat.R32F, GfxDepthBuffer.Depth);
+                    _pipelines[surface] = Build(surface);
+                    BuildKnown(GfxProgram.LandClip);
+                    _landClip = "";
+                }
+                catch (InvalidOperationException e)
+                {
+                    _landClip = e.Message;
+                }
+            }
+
+            return _landClip.Length == 0 ? null : _landClip;
         }
 
         private IntPtr Shader(GfxProgram program, SdlGpuShaderStage stage)

@@ -93,7 +93,7 @@ namespace ClassicUO.Graphics.Fna
             _device.ApplyChanges();
         }
 
-        public override void SaveBackBuffer(string path)
+        public override bool SaveBackBuffer(string path)
         {
             var bounds = new Rectangle(0, 0, BackBufferWidth, BackBufferHeight);
 
@@ -103,10 +103,16 @@ namespace ClassicUO.Graphics.Fna
             }
 
             var pixels = new byte[bounds.Width * bounds.Height * 4];
-            Gfx.ReadPixels(null, bounds, pixels);
+
+            if (!Gfx.ReadPixels(null, bounds, pixels))
+            {
+                return false;
+            }
 
             using FileStream stream = File.Create(path);
             Images.SavePng(stream, bounds.Width, bounds.Height, pixels);
+
+            return true;
         }
 
         // ---- displays ----

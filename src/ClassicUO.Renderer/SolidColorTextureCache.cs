@@ -17,14 +17,20 @@ namespace ClassicUO.Renderer
         /// <summary>Test seam: makes the texture of a color when no device was set (controls take one at construction). Only a cache miss reads it.</summary>
         internal static System.Func<Color, GfxTexture> TextureWithoutDeviceForTests;
 
+        /// <param name="device">Null when it goes. The textures are of one device: another one gets its own.</param>
         public static void Initialize(GfxDevice device)
         {
+            if (_device != device)
+            {
+                _textures.Clear();
+            }
+
             _device = device;
         }
 
         public static GfxTexture GetTexture(Color color)
         {
-            if (_textures.TryGetValue(color, out GfxTexture texture))
+            if (_textures.TryGetValue(color, out GfxTexture texture) && !texture.IsDisposed)
             {
                 return texture;
             }

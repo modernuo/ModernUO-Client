@@ -29,7 +29,8 @@ namespace ClassicUO.Graphics.SdlGpu
 
         /// <summary>Null when SDL does not know it.</summary>
         string Adapter(IntPtr device);
-        void WaitIdle(IntPtr device);
+        /// <returns>False: the GPU may still work.</returns>
+        bool WaitIdle(IntPtr device);
         bool Supports(IntPtr device, SDL_GPUTextureFormat format, SDL_GPUTextureUsageFlags usage);
         SDL_GPUShaderFormat ShaderFormats(IntPtr device);
 
@@ -58,6 +59,8 @@ namespace ClassicUO.Graphics.SdlGpu
 
         // ---- the window ----
 
+        /// <summary>In pixels; zero when SDL does not know it.</summary>
+        void WindowSize(IntPtr window, out int width, out int height);
         bool ClaimWindow(IntPtr device, IntPtr window);
         void ReleaseWindow(IntPtr device, IntPtr window);
         bool SupportsPresentMode(IntPtr device, IntPtr window, SDL_GPUPresentMode mode);
@@ -113,9 +116,17 @@ namespace ClassicUO.Graphics.SdlGpu
         public IntPtr CreateDevice(string driver, SDL_GPUShaderFormat formats, bool debug)
         {
             // as FNA3D: the log then names the driver and the adapter
-            SDL_SetLogPriority((int)SDL_LogCategory.SDL_LOG_CATEGORY_GPU, debug ? SDL_LogPriority.SDL_LOG_PRIORITY_DEBUG : SDL_LogPriority.SDL_LOG_PRIORITY_INFO);
+            const int Gpu = (int)SDL_LogCategory.SDL_LOG_CATEGORY_GPU;
+            SDL_LogPriority priority = SDL_GetLogPriority(Gpu);
+            SDL_SetLogPriority(Gpu, debug ? SDL_LogPriority.SDL_LOG_PRIORITY_DEBUG : SDL_LogPriority.SDL_LOG_PRIORITY_INFO);
+            IntPtr device = WithDriver(driver, formats, debug, SDL_CreateGPUDeviceWithProperties);
 
-            return WithDriver(driver, formats, debug, SDL_CreateGPUDeviceWithProperties);
+            if (device == IntPtr.Zero)
+            {
+                SDL_SetLogPriority(Gpu, priority); // another backend starts
+            }
+
+            return device;
         }
 
         // The hint wins over the property (SDL_gpu.c, SDL_GPUSelectBackend), and FNA's path sets it. So it is ours for this call.
@@ -136,9 +147,10 @@ namespace ClassicUO.Graphics.SdlGpu
                 SDL_DestroyProperties(properties);
                 SDL_ResetHint(Hint); // back to the variable
 
-                if (old != null)
+                // With the variable set only an override could have given another value, as FNA3D's does, and only one goes past it.
+                if (old != null && SDL_GetHint(Hint) != old && !SDL_SetHint(Hint, old))
                 {
-                    SDL_SetHint(Hint, old); // refused when the variable is set, which writes an error of its own
+                    SDL_SetHintWithPriority(Hint, old, SDL_HintPriority.SDL_HINT_OVERRIDE);
                 }
 
                 SDL_SetError(error.Replace("%", "%%")); // a format string
@@ -180,7 +192,9 @@ namespace ClassicUO.Graphics.SdlGpu
             return properties == 0 ? null : SDL_GetStringProperty(properties, "SDL.gpu.device.name", null);
         }
 
-        public void WaitIdle(IntPtr device) => SDL_WaitForGPUIdle(device);
+        public void WindowSize(IntPtr window, out int width, out int height) => SDL_GetWindowSizeInPixels(window, out width, out height);
+
+        public bool WaitIdle(IntPtr device) => SDL_WaitForGPUIdle(device);
 
         public bool Supports(IntPtr device, SDL_GPUTextureFormat format, SDL_GPUTextureUsageFlags usage) =>
             SDL_GPUTextureSupportsFormat(device, format, SDL_GPUTextureType.SDL_GPU_TEXTURETYPE_2D, usage);

@@ -309,17 +309,19 @@ namespace ClassicUO.Graphics.Gles
         // eglSwapBuffers leaves it undefined
         public override bool KeepsBackBuffer => false;
 
-        public override void SaveBackBuffer(string path)
+        public override bool SaveBackBuffer(string path)
         {
             var pixels = new byte[_width * _height * 4];
 
             if (!Gfx.ReadPixels(null, new(0, 0, _width, _height), pixels))
             {
-                return;
+                return false;
             }
 
             using FileStream stream = File.Create(path);
             _savePicture(stream, _width, _height, pixels);
+
+            return true;
         }
 
         // ---- displays: a context is not bound to one ----

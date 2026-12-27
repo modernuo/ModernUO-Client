@@ -5,7 +5,7 @@ using System;
 namespace ClassicUO.Graphics.SdlGpu
 {
     // SDL keeps what recorded and running commands still need when a handle is released, so a resource may go right after its
-    // last draw.
+    // last draw. A buffer that the open pass has bound ends the pass: see SdlGpuGfxDevice.EndPassWith.
 
     internal sealed class SdlGpuTexture : GfxTexture
     {
@@ -21,7 +21,7 @@ namespace ClassicUO.Graphics.SdlGpu
         }
 
         public override GfxFormat Format { get; }
-        public override bool IsDisposed => _disposed;
+        protected override bool IsReleased => _disposed;
 
         protected override void DisposeCore()
         {
@@ -52,7 +52,7 @@ namespace ClassicUO.Graphics.SdlGpu
         public override GfxDepthBuffer DepthBuffer { get; }
         public override bool Preserves { get; }
         public override int SampleCount => 0;
-        public override bool IsDisposed => _disposed;
+        protected override bool IsReleased => _disposed;
         protected override bool IsCurrentTarget => _device.Target == this;
 
         protected override void DisposeCore()
@@ -77,6 +77,6 @@ namespace ClassicUO.Graphics.SdlGpu
             Handle = handle;
         }
 
-        protected override void DisposeCore() => _device.ReleaseBuffer(Handle);
+        protected override void DisposeCore() => _device.ReleaseBuffer(this);
     }
 }

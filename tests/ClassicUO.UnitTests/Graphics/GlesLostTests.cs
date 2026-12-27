@@ -301,6 +301,7 @@ namespace ClassicUO.UnitTests.Graphics
                 ["HeldTexture"] = () => device.HeldTexture(0),
                 ["SimulateLoss"] = () => device.SimulateLoss(),
 #endif
+                ["PrepareLandClip"] = () => device.PrepareLandClip(),
                 ["Dispose"] = null // at the end
             };
 

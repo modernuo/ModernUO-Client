@@ -421,7 +421,7 @@ namespace ClassicUO.Graphics.Fna
             ForgetState();
         }
 
-        public override void Dispose()
+        protected override void DisposeCore()
         {
             _device.Reset -= OnReset;
             ForgetState();

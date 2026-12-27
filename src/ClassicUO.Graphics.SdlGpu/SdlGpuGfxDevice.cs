@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 using System;
+using System.Collections.Generic;
 using Microsoft.Xna.Framework;
 using static SDL3.SDL;
 
@@ -15,7 +16,8 @@ namespace ClassicUO.Graphics.SdlGpu
     /// same: a <see cref="GfxWrite.Discard"/> cycles, so the draws recorded before it keep their buffer and the next one binds
     /// the new one; an <see cref="GfxWrite.Append"/> writes what no recorded draw reads; and pixels that a draw of the frame
     /// sampled are not written again.</para>
-    /// <para>A failed submit loses what was recorded. The next frame goes on; <see cref="FailedSubmits"/> counts them.</para>
+    /// <para>A failed submit loses the drawing that was recorded; the uploads go with the next one. The next frame goes on;
+    /// <see cref="FailedSubmits"/> counts them.</para>
     /// </remarks>
     public sealed unsafe partial class SdlGpuGfxDevice : GfxDevice
     {
@@ -31,6 +33,7 @@ namespace ClassicUO.Graphics.SdlGpu
         private SdlGpuTarget _backBuffer;
         private readonly SDL_GPUTextureFormat _depthFormat, _depthStencilFormat;
         private readonly bool _hasBgr565, _hasBgra5551, _hasR32F, _hasR32FTarget;
+        private readonly HashSet<IntPtr> _textures = new(), _buffers = new(); // all that are not released
         private bool _disposed;
 
         // ---- the frame ----
@@ -122,7 +125,37 @@ namespace ClassicUO.Graphics.SdlGpu
                 layer_count_or_depth = 1, num_levels = 1, sample_count = SDL_GPUSampleCount.SDL_GPU_SAMPLECOUNT_1
             };
 
-            return _api.CreateTexture(_device, info);
+            IntPtr texture = _api.CreateTexture(_device, info);
+
+            if (texture != IntPtr.Zero)
+            {
+                _textures.Add(texture);
+            }
+
+            return texture;
+        }
+
+        private void ReleaseTexture(IntPtr texture)
+        {
+            _textures.Remove(texture);
+            _api.ReleaseTexture(_device, texture);
+        }
+
+        // SDL_DestroyGPUDevice does not: their memory would stay until the process ends
+        private void ReleaseLeft()
+        {
+            foreach (IntPtr texture in _textures)
+            {
+                _api.ReleaseTexture(_device, texture);
+            }
+
+            foreach (IntPtr buffer in _buffers)
+            {
+                _api.ReleaseBuffer(_device, buffer);
+            }
+
+            _textures.Clear();
+            _buffers.Clear();
         }
 
         /// <exception cref="InvalidOperationException">SDL cannot make it: no memory, or the device is lost.</exception>
@@ -164,7 +197,7 @@ namespace ClassicUO.Graphics.SdlGpu
                 if (depthTexture == IntPtr.Zero)
                 {
                     TargetError = $"no depth texture of {width}x{height} {depthFormat}: {_api.Error}";
-                    _api.ReleaseTexture(_device, colour);
+                    ReleaseTexture(colour);
 
                     return null;
                 }
@@ -188,6 +221,8 @@ namespace ClassicUO.Graphics.SdlGpu
                 throw new InvalidOperationException($"No buffer of {bytes} bytes: {_api.Error}");
             }
 
+            _buffers.Add(handle);
+
             return new SdlGpuBuffer(this, handle, kind, bytes, dynamic);
         }
 
@@ -205,10 +240,10 @@ namespace ClassicUO.Graphics.SdlGpu
                 target.Cycles++;
             }
 
-            _uploads.Write(target.Handle, offset, data, cycle);
+            _uploads.Write(target, offset, data, cycle);
         }
 
-        // Once the device is disposed the native one may be gone, and took them all with it.
+        // Once the device is disposed they are all released, and the native one may be gone.
 
         internal void Release(IntPtr texture, IntPtr depth)
         {
@@ -218,20 +253,23 @@ namespace ClassicUO.Graphics.SdlGpu
             }
 
             Unbind(texture);
-            _api.ReleaseTexture(_device, texture);
+            _uploads?.BeforeRelease(texture);
+            ReleaseTexture(texture);
 
             if (depth != IntPtr.Zero)
             {
-                _api.ReleaseTexture(_device, depth);
+                ReleaseTexture(depth);
             }
         }
 
-        internal void ReleaseBuffer(IntPtr buffer)
+        internal void ReleaseBuffer(SdlGpuBuffer buffer)
         {
             if (!_disposed)
             {
+                EndPassWith(buffer);
                 _uploads.BeforeRelease(buffer);
-                _api.ReleaseBuffer(_device, buffer);
+                _buffers.Remove(buffer.Handle);
+                _api.ReleaseBuffer(_device, buffer.Handle);
             }
         }
 
@@ -282,7 +320,7 @@ namespace ClassicUO.Graphics.SdlGpu
         private bool Submit(bool wait)
         {
             EndPass();
-            _uploads.Submit(); // a failure costs contents, but the drawing must go: it may present
+            _uploads.Submit(); // a failure costs contents for a frame, but the drawing must go: it may present
 
             if (!wait)
             {
@@ -481,8 +519,8 @@ namespace ClassicUO.Graphics.SdlGpu
 
         // ---- the rest ----
 
-        /// <summary>The last <see cref="GfxDevice.ReadPixels"/> gave zeros, because nothing could be read.</summary>
-        internal bool ReadFailed { get; private set; }
+        private bool _readFailed; // the last read gave zeros
+        protected override bool ReadFailed => _readFailed;
 
         // Two submits like the end of a frame, and the wait; the pass opens again at the next draw. The contents are zeros when
         // nothing can be read.
@@ -510,7 +548,7 @@ namespace ClassicUO.Graphics.SdlGpu
                 }
             }
 
-            ReadFailed = pixels == null;
+            _readFailed = pixels == null;
 
             if (pixels == null)
             {
@@ -528,18 +566,14 @@ namespace ClassicUO.Graphics.SdlGpu
             }
         }
 
-        public override void Dispose()
+        protected override void DisposeCore()
         {
-            if (_disposed)
-            {
-                return;
-            }
-
             EndCommands();
             DisposeDrawing();
             _uploads.Dispose();
             _target = null;
             _backBuffer.Dispose();
+            ReleaseLeft();
             _disposed = true;
         }
     }

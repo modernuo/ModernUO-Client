@@ -518,7 +518,7 @@ namespace ClassicUO.UnitTests.Graphics
 
             _gpu.FailSubmits = true;
             byte[] read = [1, 2, 3, 4];
-            Assert.True(_device.ReadPixels(null, new Rectangle(0, 0, 1, 1), read));
+            Assert.False(_device.ReadPixels(null, new Rectangle(0, 0, 1, 1), read));
             Assert.Equal(new byte[4], read);
             Assert.DoesNotContain("wait", _gpu.Take());
         }
@@ -572,6 +572,99 @@ namespace ClassicUO.UnitTests.Graphics
             Assert.Equal(SdlGpuUploads.RingSize, _gpu.TransferBytes);
             Assert.Equal(10, _gpu.Draws.Count);
             Assert.True(Bytes(3 * MiB, 19).AsSpan().SequenceEqual(_gpu.Draws[^1].Indices));
+        }
+
+        // SDL_gpu_d3d12.c executes the commands before it takes their fence: no fence does not mean that nothing is copied
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void TheRing_IsNotWrittenAgain_WithoutProofThatTheGpuIsDone(bool idleFails)
+        {
+            SdlGpuBuffer first = Buffer(GfxBufferKind.Indices16, 4 * MiB), second = Buffer(GfxBufferKind.Indices16, 4 * MiB), third = Buffer(GfxBufferKind.Indices16, 4 * MiB);
+            _gpu.InFlight = 10;
+            _gpu.FailIdle = idleFails;
+            _device.Write(first, 0, Bytes(4 * MiB, 1), GfxWrite.Discard);
+            _device.Write(second, 0, Bytes(4 * MiB, 2), GfxWrite.Discard);
+            _gpu.SubmitsWithoutProof = 1;
+            Pass(Target());
+            Draw(_vertices, first);
+            _device.Submit();
+
+            Draw(_vertices, first);
+            _device.Write(third, 0, Bytes(4 * MiB, 3), GfxWrite.Discard); // needs the memory of the first
+            Draw(_vertices, second);
+            _device.Submit();
+            _gpu.Finish();
+            Assert.All(_gpu.Draws.Where((_, i) => i != 2), d => Assert.True(Bytes(4 * MiB, 1).AsSpan().SequenceEqual(d.Indices)));
+            Assert.True(Bytes(4 * MiB, 2).AsSpan().SequenceEqual(_gpu.Draws[2].Indices));
+        }
+
+        [Fact]
+        public void AFailedWait_FreesNothing()
+        {
+            SdlGpuBuffer[] buffers = Enumerable.Range(0, 3).Select(_ => Buffer(GfxBufferKind.Indices16, 4 * MiB)).ToArray();
+            _gpu.InFlight = 10;
+
+            for (int i = 0; i < 2; i++)
+            {
+                _device.Write(buffers[i], 0, Bytes(4 * MiB, i), GfxWrite.Discard);
+                Pass(Target());
+                Draw(_vertices, buffers[i]);
+                _device.Submit();
+            }
+
+            _gpu.FailWaits = _gpu.FailIdle = true;
+            int failures = _device.FailedSubmits;
+            _device.Write(buffers[2], 0, Bytes(4 * MiB, 2), GfxWrite.Discard);
+            Assert.True(_device.FailedSubmits > failures);
+            _gpu.FailWaits = _gpu.FailIdle = false;
+            _gpu.Finish();
+            Assert.True(Bytes(4 * MiB, 0).AsSpan().SequenceEqual(_gpu.Draws[0].Indices));
+            Assert.True(Bytes(4 * MiB, 1).AsSpan().SequenceEqual(_gpu.Draws[1].Indices));
+
+            _device.Submit(); // asked once a frame
+            _device.Write(buffers[2], 0, Bytes(4 * MiB, 2), GfxWrite.Discard); // and it goes on
+            Draw(_vertices, buffers[2]);
+            _device.Submit();
+            _gpu.Finish();
+            Assert.True(Bytes(4 * MiB, 2).AsSpan().SequenceEqual(_gpu.Draws[^1].Indices));
+        }
+
+        // The batcher's indices are written once, and an atlas page has no second copy of a sprite: neither may stay empty.
+        [Theory]
+        [InlineData("acquire")]
+        [InlineData("submit")]
+        [InlineData("no proof")]
+        public void ALostUpload_IsMadeAgain_WithTheNextFrame(string what)
+        {
+            SdlGpuBuffer once = Buffer(GfxBufferKind.Indices16, 120, false), gone = Buffer(GfxBufferKind.Indices16, 120, false), kept = Buffer(GfxBufferKind.QuadVertices, 480);
+            GfxTexture texture = _device.CreateTexture(8, 8, GfxFormat.Rgba8);
+            _gpu.InFlight = 2;
+            _gpu.FailAcquire = what == "acquire";
+            _gpu.FailSubmits = what == "submit";
+            _gpu.SubmitsWithoutProof = what == "no proof" ? 2 : 0;
+            _device.Write(once, 0, Bytes(120, 1), GfxWrite.Discard);
+            _device.Write(gone, 0, Bytes(120, 1), GfxWrite.Discard);
+            _device.Update(texture, texture.Bounds, Bytes(256, 2));
+            _device.Write(kept, 0, Bytes(480, 3), GfxWrite.Discard); // a mesh that is drawn for many frames
+            Pass(Target());
+            _device.Submit();
+            Assert.True(_device.FailedSubmits > 0);
+
+            _gpu.FailAcquire = _gpu.FailSubmits = false;
+            gone.Dispose(); // is not written any more
+
+            for (int frame = 0; frame < 3; frame++)
+            {
+                Draw(kept, once, texture);
+                Assert.True(_device.Submit());
+            }
+
+            _gpu.Finish();
+            Assert.True(Bytes(120, 1).AsSpan().SequenceEqual(_gpu.Draws[^1].Indices));
+            Assert.True(Bytes(256, 2).AsSpan().SequenceEqual(_gpu.Draws[^1].Texture));
+            Assert.True(Bytes(480, 3).AsSpan().SequenceEqual(_gpu.Draws[^1].Vertices));
+            Assert.True(Bytes(120, 1).AsSpan().SequenceEqual(_gpu.Draws[^2].Indices));
         }
 
         // SDL takes a released fence for its next submit and resets it, before it looks which command buffers are done
@@ -698,8 +791,9 @@ namespace ClassicUO.UnitTests.Graphics
             texture.Dispose();
             _device.Dispose();
             _device.Dispose();
+            Assert.Equal(0, _gpu.Alive); // the target too: SDL_DestroyGPUDevice would leak it
+            Assert.True(target.IsDisposed);
             target.Dispose(); // after the device, whose native one may be gone: no call
-            Assert.Equal(2, _gpu.Alive); // the target's two textures, which go with the native device
         }
 
         [Fact]

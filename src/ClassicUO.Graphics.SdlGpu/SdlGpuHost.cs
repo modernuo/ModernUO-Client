@@ -20,13 +20,14 @@ namespace ClassicUO.Graphics.SdlGpu
             | SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_DXBC | SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_MSL;
 
         // those of Uo.Render, which has no others
-        private const SDL_GPUShaderFormat WorldFormats = SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_SPIRV | SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_DXIL;
+        private const SDL_GPUShaderFormat WorldFormats = SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_SPIRV | SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_DXIL
+            | SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_MSL;
 
         private readonly ISdlGpuApi _api;
         private readonly string _driver;
         private readonly Action<string> _log;
         private readonly SavePicture _savePicture;
-        private bool _vsync, _mailbox, _claimed, _saidVsync, _modeFailed, _resizeFailed, _disposed;
+        private bool _vsync, _mailbox, _claimed, _saidVsync, _modeFailed, _resizeFailed, _asked, _disposed;
         private int _failures; // of the device, those that were looked at
         private IntPtr _window;
         private SdlGpuGfxDevice _device;
@@ -81,6 +82,7 @@ namespace ClassicUO.Graphics.SdlGpu
                 throw new InvalidOperationException("One device, on one window");
             }
 
+            _asked = true;
             Device = _api.CreateDevice(_driver, Formats, DebugMode);
 
             if (Device == IntPtr.Zero)
@@ -106,9 +108,13 @@ namespace ClassicUO.Graphics.SdlGpu
             PresentMode = PresentModeKind.Vsync; // what SDL claims a window with
             ApplyPresentMode();
 
+            // The window's size now, so that a lack of memory for the back buffer is a refusal too, while another backend can
+            // still start. CreateDevice may ask for another one.
+            _api.WindowSize(window, out int width, out int height);
+
             try
             {
-                _device = new SdlGpuGfxDevice(_api, Device, 1, 1, window);
+                _device = new SdlGpuGfxDevice(_api, Device, Math.Max(width, 1), Math.Max(height, 1), window);
             }
             catch (NotSupportedException e)
             {
@@ -123,8 +129,8 @@ namespace ClassicUO.Graphics.SdlGpu
 
         /// <inheritdoc/>
         /// <param name="program">Not used: this backend has its own.</param>
-        /// <remarks>The device was made by <see cref="BindWindow"/>; here its back buffer gets its size.</remarks>
-        /// <exception cref="InvalidOperationException">There is no memory for the back buffer.</exception>
+        /// <remarks>The device was made by <see cref="BindWindow"/>, with a back buffer of the window's size. If the size is
+        /// another one by now, this is a <see cref="Resize"/>: without memory the old one stays.</remarks>
         public override GfxDevice CreateDevice(IntPtr window, int pixelWidth, int pixelHeight, byte[] program)
         {
             ArgumentOutOfRangeException.ThrowIfNegativeOrZero(pixelWidth);
@@ -135,12 +141,8 @@ namespace ClassicUO.Graphics.SdlGpu
                 throw new InvalidOperationException("One device, on the window given to BindWindow");
             }
 
-            if (!_device.ResizeBackBuffer(pixelWidth, pixelHeight))
-            {
-                throw new InvalidOperationException($"No back buffer: {_device.TargetError}");
-            }
-
             (_requestedWidth, _requestedHeight) = (pixelWidth, pixelHeight);
+            ResizeBackBuffer();
             Gfx = _device;
 
             return _device;
@@ -262,33 +264,46 @@ namespace ClassicUO.Graphics.SdlGpu
             (_requestedWidth, _requestedHeight) = (pixelWidth, pixelHeight);
             ApplyPresentMode(); // SetMailbox may wait for this
 
-            if (_device.ResizeBackBuffer(pixelWidth, pixelHeight))
+            if (ResizeBackBuffer())
             {
-                _resizeFailed = false;
                 RaiseReset();
             }
-            else if (!_resizeFailed)
+        }
+
+        private bool ResizeBackBuffer()
+        {
+            if (_device.ResizeBackBuffer(_requestedWidth, _requestedHeight))
+            {
+                _resizeFailed = false;
+
+                return true;
+            }
+
+            if (!_resizeFailed)
             {
                 _resizeFailed = true; // the client compares RequestedWidth and BackBufferWidth, and asks again once a second
                 _log?.Invoke($"SDL_GPU ({_driver}): the back buffer keeps its size: {_device.TargetError}");
             }
+
+            return false;
         }
 
-        public override void SaveBackBuffer(string path)
+        public override bool SaveBackBuffer(string path)
         {
             int width = BackBufferWidth, height = BackBufferHeight;
             var pixels = new byte[width * height * 4];
-            Gfx.ReadPixels(null, new(0, 0, width, height), pixels);
 
-            if (_device.ReadFailed)
+            if (!Gfx.ReadPixels(null, new(0, 0, width, height), pixels))
             {
                 _log?.Invoke($"SDL_GPU ({_driver}): no screenshot, the back buffer cannot be read: {_api.Error}");
 
-                return;
+                return false;
             }
 
             using FileStream stream = File.Create(path);
             _savePicture(stream, width, height, pixels);
+
+            return true;
         }
 
         // ---- displays: the device is not bound to one, and SDL follows the window ----
@@ -303,8 +318,9 @@ namespace ClassicUO.Graphics.SdlGpu
 
         // ---- names ----
 
-        /// <summary>"SDL_GPU vulkan" and so on; null without a device.</summary>
-        public override string DriverName => Device == IntPtr.Zero ? null : $"SDL_GPU {_driver}";
+        /// <summary>"SDL_GPU vulkan" and so on; null before a device was asked for: from then on the native driver has run, even
+        /// if it gave none.</summary>
+        public override string DriverName => _asked && !_disposed ? $"SDL_GPU {_driver}" : null;
         public override string AdapterName => Device == IntPtr.Zero ? null : _adapter;
 
         /// <inheritdoc/>

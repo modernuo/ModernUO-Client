@@ -302,7 +302,7 @@ namespace ClassicUO.UnitTests.Graphics
             ForgetState();
         }
 
-        public override void Dispose()
+        protected override void DisposeCore()
         {
             Disposals++;
             OnDispose?.Invoke();
@@ -335,7 +335,7 @@ namespace ClassicUO.UnitTests.Graphics
             // made when used: many tests only need the size or the identity of a texture
             public byte[] Pixels => _pixels ??= new byte[Width * Height * PixelSize(Format)];
             public override GfxFormat Format { get; }
-            public override bool IsDisposed => _disposed;
+            protected override bool IsReleased => _disposed;
             protected override void DisposeCore() => _disposed = true;
         }
 
@@ -360,7 +360,7 @@ namespace ClassicUO.UnitTests.Graphics
             public override GfxDepthBuffer DepthBuffer { get; }
             public override bool Preserves { get; }
             public override int SampleCount { get; }
-            public override bool IsDisposed => _disposed;
+            protected override bool IsReleased => _disposed;
             protected override bool IsCurrentTarget => _device.Target == this;
             protected override void DisposeCore() => _disposed = true;
         }

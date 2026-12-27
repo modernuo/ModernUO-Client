@@ -187,6 +187,73 @@ namespace ClassicUO.UnitTests.Graphics
         }
 
         [Theory, MemberData(nameof(Devices))]
+        public void What_Another_Device_Made_Is_Refused(string kind)
+        {
+            Scene s = new Scene(kind).Set(), other = new(kind);
+            GfxTexture texture = other.Device.CreateTexture(4, 4, GfxFormat.Rgba8);
+            Assert.Throws<InvalidOperationException>(() => s.Device.Bind(0, texture, GfxSampler.PointClamp));
+            Assert.Throws<InvalidOperationException>(() => s.Device.Update(texture, new Rectangle(0, 0, 1, 1), new byte[4]));
+            Assert.Throws<InvalidOperationException>(() => s.Device.Write(other.Vertices, 0, new byte[4], GfxWrite.Append));
+            Assert.Throws<InvalidOperationException>(() => s.Device.BeginPass(other.Target, GfxLoad.Clear, GfxLoad.Clear, default));
+            Assert.Throws<InvalidOperationException>(() => s.Device.ReadPixels(other.Target, new Rectangle(0, 0, 1, 1), new byte[4]));
+            Assert.Throws<InvalidOperationException>(() => s.Device.DrawIndexed(other.Vertices, s.Indices, 0, 3));
+            Assert.Throws<InvalidOperationException>(() => s.Device.DrawIndexed(s.Vertices, other.Indices, 0, 3));
+            s.Set(program: GfxProgram.HueInstanced);
+            Assert.Throws<InvalidOperationException>(() => s.Device.DrawInstanced(other.Instances, 0, 1));
+        }
+
+        // a cache asks IsDisposed; a call that got past it would run on functions of a context that is gone
+        [Theory, MemberData(nameof(Devices))]
+        public void Nothing_Outlives_The_Device(string kind)
+        {
+            Scene s = new Scene(kind).Set();
+            GfxTexture texture = s.Device.CreateTexture(4, 4, GfxFormat.Rgba8);
+            s.Device.Dispose();
+            s.Device.Dispose();
+            Assert.True(s.Device.IsDisposed && texture.IsDisposed && s.Target.IsDisposed && s.Vertices.IsDisposed && s.Instances.IsDisposed);
+            texture.Dispose();
+            s.Vertices.Dispose();
+
+            foreach (Action call in new Action[]
+            {
+                () => s.Device.ForgetState(), () => s.Device.CreateTexture(4, 4, GfxFormat.Rgba8), () => s.Device.CreateTarget(4, 4, GfxFormat.Rgba8, GfxDepthBuffer.None, false),
+                () => s.Device.CreateBuffer(GfxBufferKind.Indices16, 4, true), () => s.Device.BeginPass(null, GfxLoad.Clear, GfxLoad.Clear, default),
+                () => s.Device.Clear(GfxClearParts.Colour, default), () => s.Device.SetViewport(new Rectangle(0, 0, 1, 1)), () => s.Device.SetScissor(GfxClip.None, default),
+                () => s.Device.SetPipeline(GfxProgram.Hue, GfxBlend.AlphaBlend, GfxDepth.Off, 0), () => s.Device.SetUniforms(default), () => s.Device.Bind(0, null, GfxSampler.PointClamp),
+                () => s.Device.ReadPixels(null, new Rectangle(0, 0, 1, 1), new byte[4]), () => s.Device.Update(texture, texture.Bounds, new byte[64]),
+                () => s.Device.Write(s.Vertices, 0, new byte[4], GfxWrite.Append), () => s.Draw(), () => s.DrawInstanced()
+            })
+            {
+                Assert.Throws<ObjectDisposedException>(call);
+            }
+        }
+
+        [Fact]
+        public void The_Solid_Colours_Are_Made_Again_For_Another_Device()
+        {
+            Scene first = new("recording"), second = new("recording");
+            ClassicUO.Renderer.SolidColorTextureCache.Initialize(first.Device);
+            GfxTexture old = ClassicUO.Renderer.SolidColorTextureCache.GetTexture(Color.Teal);
+            Assert.Same(old, ClassicUO.Renderer.SolidColorTextureCache.GetTexture(Color.Teal));
+            first.Device.Dispose();
+            ClassicUO.Renderer.SolidColorTextureCache.Initialize(second.Device);
+            second.Device.Bind(0, ClassicUO.Renderer.SolidColorTextureCache.GetTexture(Color.Teal), GfxSampler.PointClamp);
+            ClassicUO.Renderer.SolidColorTextureCache.Initialize(null);
+        }
+
+        [Fact]
+        public void The_World_Maps_Label_Sheet_Is_Made_Again_For_Another_Device()
+        {
+            Scene first = new("recording"), second = new("recording");
+            GfxTexture old = ClassicUO.Game.UI.Gumps.WorldMapLabelSheet.GetTexture(first.Device);
+            first.Device.Dispose();
+            GfxTexture next = ClassicUO.Game.UI.Gumps.WorldMapLabelSheet.GetTexture(second.Device);
+            Assert.NotSame(old, next);
+            second.Device.Bind(0, next, GfxSampler.PointClamp);
+            second.Device.Dispose(); // the static must not stay with a device of this test
+        }
+
+        [Theory, MemberData(nameof(Devices))]
         public void The_Current_Target_Cannot_Be_Disposed(string kind)
         {
             var s = new Scene(kind);

@@ -353,7 +353,7 @@ namespace ClassicUO.UnitTests.Host
             var rig = new Rig(graphics: () => new SdlGpuHost(gpu, "vulkan", true, false));
             Assert.Equal((SDL_WindowFlags)0, rig.Sdl.Asked & (SDL_WindowFlags.SDL_WINDOW_OPENGL | SDL_WindowFlags.SDL_WINDOW_VULKAN | SDL_WindowFlags.SDL_WINDOW_METAL));
             Assert.Equal(new[] { "device vulkan", $"claim {RecordedSdl.Handle}" }, gpu.Take().Take(2)); // with the window, before the game
-            gpu.WindowSize = (800, 480);
+            gpu.WindowPixels = (800, 480);
 
             rig.RunUntil(3, () => rig.Host.Exit());
             Assert.Equal((800, 480), (rig.Host.Graphics.BackBufferWidth, rig.Host.Graphics.BackBufferHeight));

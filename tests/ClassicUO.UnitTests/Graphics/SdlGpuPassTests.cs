@@ -343,6 +343,43 @@ namespace ClassicUO.UnitTests.Graphics
 
         // ---- pipelines ----
 
+        // FakeSdlGpu tells of a buffer that goes while the open pass has it bound: SDL's Direct3D 12 driver would read it again
+        [Theory]
+        [InlineData(0)]
+        [InlineData(1)]
+        [InlineData(2)]
+        public void ABufferThatTheOpenPassHasBound_EndsThePass_WhenItGoes(int which)
+        {
+            GfxBuffer quads = _device.CreateBuffer(GfxBufferKind.QuadVertices, 48 * 8, true), indices = _device.CreateBuffer(GfxBufferKind.Indices16, 24, true);
+            GfxBuffer instances = _device.CreateBuffer(GfxBufferKind.SpriteInstances, 44 * 8, true);
+            _device.BeginPass(_target, GfxLoad.Clear, GfxLoad.Clear, _blue);
+            Set();
+            _device.DrawIndexed(quads, indices, 0, 6);
+            Set(GfxProgram.HueInstanced);
+            _device.DrawInstanced(instances, 0, 2);
+            _gpu.Take();
+
+            new[] { quads, instances, indices }[which].Dispose();
+            Assert.Empty(_gpu.Errors);
+            Assert.Equal("end", _gpu.Take()[0]);
+
+            Set();
+            Draw(); // the pass goes on, with what was drawn
+            Assert.Contains("pass:texture3 LOAD texture4 LOAD/LOAD", _gpu.Take());
+        }
+
+        [Fact]
+        public void ABufferThatIsNotBound_LeavesThePassOpen()
+        {
+            GfxBuffer other = _device.CreateBuffer(GfxBufferKind.QuadVertices, 48, true);
+            _device.BeginPass(_target, GfxLoad.Clear, GfxLoad.Clear, _blue);
+            Set();
+            Draw();
+            _gpu.Take();
+            other.Dispose();
+            Assert.DoesNotContain("end", _gpu.Take());
+        }
+
         [Fact]
         public void EveryBlendAndDepth_HasItsPipeline()
         {
@@ -441,6 +478,34 @@ namespace ClassicUO.UnitTests.Graphics
             var gpu = new FakeSdlGpu { NoPipelineFor = p => p.Vertex.Entry == "InstanceVertex" };
             Assert.Throws<InvalidOperationException>(() => new SdlGpuGfxDevice(gpu, 1, 8, 8));
             Assert.Equal(0, gpu.Alive);
+        }
+
+        [Fact]
+        public void LandClip_IsRefused_BeforeADraw_WithoutItsPipelines()
+        {
+            _gpu.NoPipelineFor = p => p.Pixel.Entry == "LandClipPixel";
+            Assert.Contains("LandClip", _device.PrepareLandClip());
+            int made = _gpu.Pipelines.Count;
+            Assert.NotNull(_device.PrepareLandClip());
+            Assert.Equal(made, _gpu.Pipelines.Count);
+        }
+
+        [Fact]
+        public void LandClip_BuildsItsPipelines_Once()
+        {
+            int before = _gpu.Pipelines.Count;
+            Assert.Null(_device.PrepareLandClip());
+            int made = _gpu.Pipelines.Count;
+            Assert.True(made > before);
+            Assert.Null(_device.PrepareLandClip());
+            using GfxTarget surface = _device.CreateTarget(16, 8, GfxFormat.R32F, GfxDepthBuffer.Depth, true);
+            _device.BeginPass(surface, GfxLoad.Clear, GfxLoad.Clear, _blue);
+            Set(GfxProgram.LandSurface, GfxBlend.Opaque, GfxDepth.ReadWrite);
+            Draw();
+            _device.BeginPass(_target, GfxLoad.Clear, GfxLoad.Clear, _blue);
+            Set(GfxProgram.LandClip, GfxBlend.AlphaBlend, GfxDepth.ReadWrite);
+            Draw();
+            Assert.Equal(made, _gpu.Pipelines.Count);
         }
 
         [Fact]

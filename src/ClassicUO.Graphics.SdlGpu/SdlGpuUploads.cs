@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
 using Microsoft.Xna.Framework;
 using static SDL3.SDL;
 
@@ -15,6 +17,9 @@ namespace ClassicUO.Graphics.SdlGpu
     /// them. The fence of each submit tells when its part is free again. When the ring is full the oldest submit is waited for;
     /// if the frame filled it alone, its uploads so far are submitted early, which changes nothing for the draws: they come
     /// later in any case.</para>
+    /// <para>An upload that SDL did not take is made again with the next submit: what is written once, a static buffer or a
+    /// sprite in an atlas, would otherwise stay empty for good. Its data is still in the ring, which gives nothing back without
+    /// proof that the GPU is done: a fence that was waited for or found done, or a successful wait for the idle GPU.</para>
     /// <para>SDL asks for an Unmap before the uploads are recorded. The ring stays mapped until the submit instead: Unmap does
     /// nothing for an upload buffer in the drivers for Vulkan and Direct3D 12, nor in that for Metal, whose memory is
     /// shared.</para>
@@ -38,6 +43,20 @@ namespace ClassicUO.Graphics.SdlGpu
             public long End;
         }
 
+        // One upload, until SDL took the submit that has it.
+        private struct Copy
+        {
+            public SdlGpuBuffer Buffer; // null: to a texture
+            public IntPtr Texture;
+            public uint Source, Offset, Size; // of a buffer
+            public Rectangle Rect; // of a texture
+            public uint RowPixels;
+            public bool Cycle;
+        }
+
+        private readonly List<Copy> _copies = new(); // while _commands is zero, none of them is recorded
+        private bool _full; // no room and no way to get any: nothing is taken before the next submit
+
         private readonly ISdlGpuApi _api;
         private readonly IntPtr _device, _ring;
         private readonly int _textureOffset, _texturePitch;
@@ -52,7 +71,7 @@ namespace ClassicUO.Graphics.SdlGpu
 
         // An Append that is written but not recorded yet: those of a batch follow each other in the ring and in the buffer, and
         // become one upload.
-        private IntPtr _appendBuffer;
+        private SdlGpuBuffer _appendBuffer;
         private uint _appendSource, _appendOffset, _appendSize;
 
         /// <exception cref="InvalidOperationException">There is no memory for the ring.</exception>
@@ -115,25 +134,20 @@ namespace ClassicUO.Graphics.SdlGpu
                     }
                 }
 
-                var source = new SDL_GPUTextureTransferInfo
-                {
-                    transfer_buffer = _ring, offset = offset, pixels_per_row = (uint)(pitch / pixelSize), rows_per_layer = (uint)rows
-                };
-                var destination = new SDL_GPUTextureRegion
-                {
-                    texture = texture, x = (uint)rect.X, y = (uint)(rect.Y + y), w = (uint)rect.Width, h = (uint)rows, d = 1
-                };
                 Bytes += piece.Length;
-
-                // never cycled: that would lose the rest of an atlas, and keep a second texture for the rest of its life
-                _api.UploadToTexture(_pass, source, destination, false);
+                Add(new Copy { Texture = texture, Source = offset, Rect = new Rectangle(rect.X, rect.Y + y, rect.Width, rows), RowPixels = (uint)(pitch / pixelSize) });
                 y += rows;
             }
         }
 
         /// <param name="cycle">Gives the buffer new memory if recorded or running commands use what it has.</param>
-        public void Write(IntPtr buffer, int offset, ReadOnlySpan<byte> data, bool cycle)
+        public void Write(SdlGpuBuffer buffer, int offset, ReadOnlySpan<byte> data, bool cycle)
         {
+            if (cycle && _commands == IntPtr.Zero && _copies.Count != 0)
+            {
+                Forget(buffer, IntPtr.Zero); // lost before, and out of date now
+            }
+
             while (!data.IsEmpty)
             {
                 ReadOnlySpan<byte> piece = data.Slice(0, Math.Min(data.Length, MaxPiece));
@@ -170,12 +184,33 @@ namespace ClassicUO.Graphics.SdlGpu
         }
 
         /// <summary>The draws recorded so far still read what was written to the buffer.</summary>
-        public void BeforeRelease(IntPtr buffer)
+        public void BeforeRelease(SdlGpuBuffer buffer)
         {
             if (_appendBuffer == buffer)
             {
                 RecordAppend();
+                _appendBuffer = null;
             }
+
+            Forget(buffer, IntPtr.Zero);
+        }
+
+        public void BeforeRelease(IntPtr texture) => Forget(null, texture);
+
+        // What is recorded stays so; it is not made again.
+        private void Forget(SdlGpuBuffer buffer, IntPtr texture)
+        {
+            int kept = 0;
+
+            for (int i = 0; i < _copies.Count; i++)
+            {
+                if (_copies[i].Buffer != buffer || _copies[i].Texture != texture)
+                {
+                    _copies[kept++] = _copies[i];
+                }
+            }
+
+            _copies.RemoveRange(kept, _copies.Count - kept);
         }
 
         private void RecordAppend()
@@ -187,20 +222,53 @@ namespace ClassicUO.Graphics.SdlGpu
             }
         }
 
-        private void Record(IntPtr buffer, uint source, uint offset, uint size, bool cycle)
+        private void Record(SdlGpuBuffer buffer, uint source, uint offset, uint size, bool cycle) =>
+            Add(new Copy { Buffer = buffer, Source = source, Offset = offset, Size = size, Cycle = cycle });
+
+        private void Add(in Copy copy)
         {
-            var from = new SDL_GPUTransferBufferLocation { transfer_buffer = _ring, offset = source };
-            var to = new SDL_GPUBufferRegion { buffer = buffer, offset = offset, size = size };
-            _api.UploadToBuffer(_pass, from, to, cycle);
+            _copies.Add(copy);
+
+            if (_commands != IntPtr.Zero)
+            {
+                Record(copy);
+            }
+        }
+
+        private void Record(in Copy copy)
+        {
+            if (copy.Buffer != null)
+            {
+                var from = new SDL_GPUTransferBufferLocation { transfer_buffer = _ring, offset = copy.Source };
+                var to = new SDL_GPUBufferRegion { buffer = copy.Buffer.Handle, offset = copy.Offset, size = copy.Size };
+                _api.UploadToBuffer(_pass, from, to, copy.Cycle);
+
+                return;
+            }
+
+            var source = new SDL_GPUTextureTransferInfo { transfer_buffer = _ring, offset = copy.Source, pixels_per_row = copy.RowPixels, rows_per_layer = (uint)copy.Rect.Height };
+            var destination = new SDL_GPUTextureRegion
+            {
+                texture = copy.Texture, x = (uint)copy.Rect.X, y = (uint)copy.Rect.Y, w = (uint)copy.Rect.Width, h = (uint)copy.Rect.Height, d = 1
+            };
+
+            // never cycled: that would lose the rest of an atlas, and keep a second texture for the rest of its life
+            _api.UploadToTexture(_pass, source, destination, false);
         }
 
         /// <summary>Submits what was recorded, if anything. It frees no part of the ring: see <see cref="Done"/>.</summary>
-        /// <returns>False: it is lost.</returns>
+        /// <returns>False: it goes with the next submit.</returns>
         public bool Submit()
         {
             RecordAppend();
+
+            if (_commands == IntPtr.Zero && _copies.Count != 0)
+            {
+                Begin(); // left from a failure, and nothing new came
+            }
+
             bool good = !_refused;
-            _refused = false;
+            _refused = _full = false;
 
             if (_memory != null)
             {
@@ -211,24 +279,33 @@ namespace ClassicUO.Graphics.SdlGpu
             if (_commands != IntPtr.Zero)
             {
                 _api.EndCopy(_pass);
-                IntPtr fence = _api.SubmitWithFence(_commands);
-                _commands = _pass = IntPtr.Zero;
 
-                if (fence == IntPtr.Zero)
+                // Without a fence there is nothing to wait for, but the GPU may have got it all the same. The next submit that
+                // has one is done after it, and only then is the memory of both free.
+                if (_markCount == MaxMarks && !WaitForOldest())
                 {
-                    // Nothing to wait for. If the GPU got it all the same, the next submit that has a fence is done after it,
-                    // and only then is the memory of both free.
-                    Failed();
-                    good = false;
+                    good = _api.Submit(_commands);
                 }
                 else
                 {
-                    if (_markCount == MaxMarks)
-                    {
-                        WaitForOldest();
-                    }
+                    IntPtr fence = _api.SubmitWithFence(_commands);
+                    good = fence != IntPtr.Zero;
 
-                    _marks[(_firstMark + _markCount++) % MaxMarks] = new Mark { Fence = fence, End = _head };
+                    if (good)
+                    {
+                        _marks[(_firstMark + _markCount++) % MaxMarks] = new Mark { Fence = fence, End = _head };
+                    }
+                }
+
+                _commands = _pass = IntPtr.Zero;
+
+                if (good)
+                {
+                    _copies.Clear();
+                }
+                else
+                {
+                    Failed();
                 }
             }
 
@@ -260,13 +337,13 @@ namespace ClassicUO.Graphics.SdlGpu
         {
             while (count-- > 0 && _markCount != 0)
             {
-                if (wait)
-                {
-                    Release();
-                }
-                else
+                if (!wait)
                 {
                     FreeOldest();
+                }
+                else if (!Release())
+                {
+                    return;
                 }
             }
         }
@@ -278,22 +355,28 @@ namespace ClassicUO.Graphics.SdlGpu
             FailureReason = _api.Error;
         }
 
-        private void WaitForOldest()
+        private bool WaitForOldest()
         {
             if (!_api.IsDone(_device, _marks[_firstMark].Fence))
             {
                 Waits++;
             }
 
-            Release();
+            return Release();
         }
 
         // Also when it is done: Vulkan and Direct3D 12 let go of what the command buffer used only in a wait or a submit.
-        private void Release()
+        /// <returns>False: the wait failed, which proves nothing, and nothing is freed.</returns>
+        private bool Release()
         {
-            // it fails only when the device is lost, and then nothing is copied any more
-            _api.Wait(_device, _marks[_firstMark].Fence);
+            if (!_api.Wait(_device, _marks[_firstMark].Fence))
+            {
+                return false;
+            }
+
             FreeOldest();
+
+            return true;
         }
 
         private void FreeOldest()
@@ -308,12 +391,12 @@ namespace ClassicUO.Graphics.SdlGpu
         /// <summary>A part of the ring, and a copy pass to record its upload in.</summary>
         /// <param name="bytes">At most <see cref="MaxPiece"/>.</param>
         /// <param name="alignment">A power of two, at most half the ring.</param>
-        /// <returns>Null when SDL gives no memory or no command buffer: the upload is lost.</returns>
+        /// <returns>Null when the ring cannot be mapped or stays full: the upload is lost.</returns>
         private byte* Reserve(int bytes, int alignment, out uint offset)
         {
             offset = 0;
 
-            if (_refused)
+            if (_full)
             {
                 return null; // asking once a frame is enough
             }
@@ -327,24 +410,23 @@ namespace ClassicUO.Graphics.SdlGpu
 
             while (start + bytes - _tail > RingSize)
             {
-                if (_markCount == 0)
+                if (!MakeRoom())
                 {
-                    Submit(); // this frame filled it alone
-                }
+                    Failed();
+                    _full = true;
 
-                if (_markCount != 0)
-                {
-                    WaitForOldest();
-                }
-                else if (start + bytes - _tail > RingSize)
-                {
-                    _tail = _head; // the submits failed
+                    return null;
                 }
             }
 
             offset = (uint)(start % RingSize);
 
-            if (_commands == IntPtr.Zero && !Begin())
+            if (_commands == IntPtr.Zero)
+            {
+                Begin();
+            }
+
+            if (_memory == null)
             {
                 return null;
             }
@@ -354,9 +436,52 @@ namespace ClassicUO.Graphics.SdlGpu
             return _memory + offset;
         }
 
-        private bool Begin()
+        // Only on proof: see the class.
+        private bool MakeRoom()
         {
-            _memory = _api.Map(_device, _ring, false);
+            // This frame filled the ring alone. What cannot be sent keeps its memory, so once more after a failure.
+            if (_markCount == 0 && !Submit() && !Submit())
+            {
+                return false;
+            }
+
+            if (_markCount != 0 && WaitForOldest())
+            {
+                return true;
+            }
+
+            Waits++;
+
+            // uploads that no submit took yet still need their memory
+            if (_commands != IntPtr.Zero || _copies.Count != 0 || !_api.WaitIdle(_device))
+            {
+                return false;
+            }
+
+            while (_markCount != 0)
+            {
+                FreeOldest();
+            }
+
+            _tail = _head;
+
+            return true;
+        }
+
+        // Maps the ring and opens the copy pass, with what an earlier submit did not take. Without a command buffer the ring is
+        // filled all the same, and the uploads wait for the next one.
+        private void Begin()
+        {
+            if (_refused)
+            {
+                return; // asking once a frame is enough
+            }
+
+            if (_memory == null)
+            {
+                _memory = _api.Map(_device, _ring, false);
+            }
+
             _commands = _memory == null ? IntPtr.Zero : _api.AcquireCommands(_device);
 
             if (_commands == IntPtr.Zero)
@@ -364,12 +489,20 @@ namespace ClassicUO.Graphics.SdlGpu
                 _refused = true;
                 Failed();
 
-                return false;
+                return;
             }
 
             _pass = _api.BeginCopy(_commands);
 
-            return true;
+            foreach (ref readonly Copy copy in CollectionsMarshal.AsSpan(_copies))
+            {
+                if (copy.Cycle)
+                {
+                    copy.Buffer.Cycles++; // a pass that has it bound binds it again
+                }
+
+                Record(copy);
+            }
         }
 
         /// <summary>What is recorded and not submitted is lost.</summary>
@@ -389,12 +522,13 @@ namespace ClassicUO.Graphics.SdlGpu
             }
 
             _appendSize = 0;
+            _copies.Clear();
 
             // A fence that is not done must not go back into SDL's pool: on Direct3D 12 SDL_DestroyGPUDevice would take it for
             // its own wait, the old signal would end that early, and the device would go while the GPU draws.
-            while (_markCount != 0)
+            // So one that cannot be waited for is left to the device.
+            while (_markCount != 0 && Release())
             {
-                Release();
             }
 
             _api.ReleaseTransferBuffer(_device, _ring);

@@ -1180,7 +1180,7 @@ namespace ClassicUO.Graphics.Gles
 #endif
         }
 
-        public override void Dispose()
+        protected override void DisposeCore()
         {
             if (_disposed)
             {

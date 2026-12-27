@@ -77,7 +77,12 @@ namespace ClassicUO.UnitTests.Graphics
 
         public readonly HashSet<SDL_GPUTextureFormat> Unsupported = new();
         public Func<SDL_GPUTextureCreateInfo, bool> NoMemoryFor = _ => false;
-        public bool FailSubmits, FailAcquire, FailTransferBuffers;
+        public Func<uint, bool> NoBufferFor = _ => false;
+        public bool FailSubmits, FailAcquire, FailTransferBuffers, FailMap, FailIdle, FailWaits;
+
+        /// <summary>The next submits do their work, but SDL gives neither a fence nor success (SDL_gpu_d3d12.c takes the fence after
+        /// it executed the commands).</summary>
+        public int SubmitsWithoutProof;
 
         /// <summary>All that were made.</summary>
         public readonly List<Pipeline> Pipelines = new();
@@ -98,7 +103,7 @@ namespace ClassicUO.UnitTests.Graphics
         public readonly HashSet<SDL_GPUPresentMode> NoPresentMode = new();
 
         /// <summary>Of the swapchain, whatever the back buffer has.</summary>
-        public (int Width, int Height) WindowSize = (64, 32);
+        public (int Width, int Height) WindowPixels = (64, 32);
 
         /// <summary>The window shows nothing: SDL gives no texture and no error.</summary>
         public bool Minimised;
@@ -115,8 +120,6 @@ namespace ClassicUO.UnitTests.Graphics
         public int MostUncleaned;
         public SDL_GPUShaderFormat Asked;
 
-        /// <summary>Textures and buffers that went with the device.</summary>
-        public int LeftToTheDevice;
         public bool Debug;
 
         private Resource _swapchain;
@@ -140,20 +143,23 @@ namespace ClassicUO.UnitTests.Graphics
             Calls.Add("destroy device");
             Check(Windows.Count == 0, "destroyed with a window");
             Remove<Device>(device);
-            IntPtr[] textures = _objects.Where(o => o.Value is Resource r && r.Name is not ("ring" or "download")).Select(o => o.Key).ToArray();
-            LeftToTheDevice = textures.Length;
-            foreach (IntPtr texture in textures) _objects.Remove(texture);
             Check(_objects.Count == 0, $"{_objects.Count} objects are left");
         }
 
         public string Adapter(IntPtr device) => "Card";
 
-        public void WaitIdle(IntPtr device)
+        public bool WaitIdle(IntPtr device)
         {
             Calls.Add("idle");
+            if (FailIdle) return false;
+
             Finish();
             Clean();
+
+            return true;
         }
+
+        public void WindowSize(IntPtr window, out int width, out int height) => (width, height) = WindowPixels;
 
         public bool ClaimWindow(IntPtr device, IntPtr window)
         {
@@ -198,14 +204,14 @@ namespace ClassicUO.UnitTests.Graphics
             if (FailSwapchain) return false;
             if (Minimised) return true;
 
-            if (_swapchain == null || (_swapchain.Width, _swapchain.Height) != WindowSize)
+            if (_swapchain == null || (_swapchain.Width, _swapchain.Height) != WindowPixels)
             {
-                _swapchain = new Resource { Name = "window", Width = WindowSize.Width, Height = WindowSize.Height, PixelSize = 4, Size = WindowSize.Width * WindowSize.Height * 4, Format = SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM };
+                _swapchain = new Resource { Name = "window", Width = WindowPixels.Width, Height = WindowPixels.Height, PixelSize = 4, Size = WindowPixels.Width * WindowPixels.Height * 4, Format = SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM };
                 NewStore(_swapchain);
             }
 
             commands.Acquired = true;
-            (texture, width, height) = (Swapchain, (uint)WindowSize.Width, (uint)WindowSize.Height);
+            (texture, width, height) = (Swapchain, (uint)WindowPixels.Width, (uint)WindowPixels.Height);
 
             return true;
         }
@@ -434,6 +440,8 @@ namespace ClassicUO.UnitTests.Graphics
 
         public IntPtr CreateBuffer(IntPtr device, in SDL_GPUBufferCreateInfo info)
         {
+            if (NoBufferFor(info.size)) return IntPtr.Zero;
+
             Check(info.size >= 4, "a buffer of less than 4 bytes");
             var buffer = new Resource { Name = $"buffer{++_buffers}", Size = (int)info.size };
             NewStore(buffer);
@@ -441,7 +449,14 @@ namespace ClassicUO.UnitTests.Graphics
             return Add(buffer);
         }
 
-        public void ReleaseBuffer(IntPtr device, IntPtr buffer) => ReleaseTexture(device, buffer);
+        public void ReleaseBuffer(IntPtr device, IntPtr buffer)
+        {
+            // SDL_gpu_d3d12.c: the next draw makes the views of all bound slots again, and reads the size from what is freed here
+            Resource released = Get<Resource>(buffer);
+            Check(!_objects.Values.OfType<CommandBuffer>().Any(c => c.Render != IntPtr.Zero && released.Stores.Any(s => c.Indices == s || c.Vertices.Contains(s))),
+                $"{released.Name} released while an open pass has it bound");
+            ReleaseTexture(device, buffer);
+        }
 
         public IntPtr CreateTransferBuffer(IntPtr device, in SDL_GPUTransferBufferCreateInfo info)
         {
@@ -459,6 +474,8 @@ namespace ClassicUO.UnitTests.Graphics
         {
             Resource buffer = Get<Resource>(transferBuffer);
             Calls.Add($"map:{buffer.Name}{(cycle ? " cycle" : "")}");
+            if (FailMap) return null;
+
             Check(!buffer.Mapped, "mapped twice");
             buffer.Mapped = true;
             Cycle(buffer, cycle);
@@ -506,6 +523,13 @@ namespace ClassicUO.UnitTests.Graphics
                 Clean(); // the new one is not among them yet, as in the Vulkan driver
             }
 
+            if (SubmitsWithoutProof > 0)
+            {
+                SubmitsWithoutProof--;
+
+                return false;
+            }
+
             _uncleaned.Add(commands);
             MostUncleaned = Math.Max(MostUncleaned, _uncleaned.Count);
 
@@ -535,6 +559,8 @@ namespace ClassicUO.UnitTests.Graphics
         public bool Wait(IntPtr device, IntPtr fence)
         {
             Calls.Add("wait");
+            if (FailWaits) return false;
+
             Fence wanted = Get<Fence>(fence);
 
             while (!wanted.Done) Finish(_running.Count - 1);
@@ -825,7 +851,8 @@ namespace ClassicUO.UnitTests.Graphics
         public IntPtr CreateDevice(string driver, SDL_GPUShaderFormat formats, bool debug) => Next();
         public void DestroyDevice(IntPtr device) { }
         public string Adapter(IntPtr device) => null;
-        public void WaitIdle(IntPtr device) { }
+        public bool WaitIdle(IntPtr device) => true;
+        public void WindowSize(IntPtr window, out int width, out int height) => (width, height) = (64, 32);
         public bool ClaimWindow(IntPtr device, IntPtr window) => true;
         public void ReleaseWindow(IntPtr device, IntPtr window) { }
         public bool SupportsPresentMode(IntPtr device, IntPtr window, SDL_GPUPresentMode mode) => true;

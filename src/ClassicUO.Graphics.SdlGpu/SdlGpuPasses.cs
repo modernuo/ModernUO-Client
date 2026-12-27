@@ -112,6 +112,8 @@ namespace ClassicUO.Graphics.SdlGpu
 
         public override Rectangle Viewport => _viewport;
 
+        public override string PrepareLandClip() => _pipelines.BuildLandClip();
+
         // ---- passes ----
 
         private static SDL_GPULoadOp Load(GfxLoad load) => load switch
@@ -328,6 +330,17 @@ namespace ClassicUO.Graphics.SdlGpu
             {
                 _slots[slot] = new Slot { Texture = texture == null ? IntPtr.Zero : Handle(texture), Sampler = sampler };
                 _changes |= Changes.Textures;
+            }
+        }
+
+        // For a buffer that goes. SDL keeps the memory for the commands, but not the object behind the handle, and its Direct3D 12
+        // driver reads that again at the next draw if any slot was bound since (SDL_gpu_d3d12.c, vertexBufferViews). It forgets
+        // the slots with the pass. Textures are bound by their descriptors, which stay.
+        private void EndPassWith(SdlGpuBuffer buffer)
+        {
+            if (_pass != IntPtr.Zero && (_indices.Buffer == buffer || _vertices[0].Buffer == buffer || _vertices[1].Buffer == buffer || _vertices[2].Buffer == buffer))
+            {
+                CloseRender();
             }
         }
 

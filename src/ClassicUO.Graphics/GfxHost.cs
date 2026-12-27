@@ -96,7 +96,8 @@ namespace ClassicUO.Graphics
 
         /// <summary>Writes the back buffer to a PNG file, as it will be presented. Waits for the GPU and allocates. When it
         /// cannot be read, no file is made. See <see cref="KeepsBackBuffer"/>.</summary>
-        public abstract void SaveBackBuffer(string path);
+        /// <returns>False: it could not be read.</returns>
+        public abstract bool SaveBackBuffer(string path);
 
         // ---- displays ----
 

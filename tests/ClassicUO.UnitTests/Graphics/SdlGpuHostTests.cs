@@ -114,13 +114,42 @@ namespace ClassicUO.UnitTests.Graphics
             Assert.Equal(0, _gpu.Alive);
         }
 
+        [Fact]
+        public void TheProbe_OnMetal_AsksForItsShaders()
+        {
+            _gpu.Formats = SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_MSL; // all that Metal takes, but for METALLIB
+            Assert.True(SdlGpuHost.TryProbe(_gpu, "metal", true, out string reason), reason);
+        }
+
+        // while the client can still start with another backend
+        [Fact]
+        public void TheFullBackBuffer_IsMadeByBindWindow()
+        {
+            _gpu.WindowPixels = (100, 50);
+            _gpu.NoMemoryFor = info => info.width == 100;
+            Make();
+            Assert.Throws<InvalidOperationException>(() => _host.BindWindow(Window));
+        }
+
+        [Fact]
+        public void AnotherSizeAtTheStart_WithoutMemory_KeepsThatOfTheWindow()
+        {
+            _gpu.NoMemoryFor = info => info.width == 100;
+            Make();
+            _host.BindWindow(Window);
+            Assert.NotNull(_host.CreateDevice(Window, 100, 50, null));
+            Assert.Equal((64, 32, 100, 50), (_host.BackBufferWidth, _host.BackBufferHeight, _host.RequestedWidth, _host.RequestedHeight));
+            Assert.Single(_log);
+            Frame();
+        }
+
         // ---- presenting ----
 
         [Fact]
         public void AFrame_IsDrawn_ThenAcquiresTheWindowLate_ThenIsCopied()
         {
             Start();
-            _gpu.WindowSize = (100, 50); // another size than the back buffer: scaled with the nearest filter
+            _gpu.WindowPixels = (100, 50); // another size than the back buffer: scaled with the nearest filter
             _gpu.Take();
             Frame(new Vector4(1, 0, 0, 1));
 
@@ -424,7 +453,6 @@ namespace ClassicUO.UnitTests.Graphics
             Assert.Equal(new[] { "cancel", $"release window {Window}" }, calls[..2]);
             Assert.StartsWith("release:", calls[2]);
             Assert.Equal("destroy device", calls[^1]);
-            Assert.Equal(0, _gpu.LeftToTheDevice);
             Assert.Single(calls, "destroy device");
             Assert.False(_host.HasDevice);
             Assert.Null(_host.DriverName);

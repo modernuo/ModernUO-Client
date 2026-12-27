@@ -187,7 +187,7 @@ namespace ClassicUO.Game.UI.Gumps
 
             // also skips the second of two files with one name (a.cur, a.png): it used to be decoded and then leaked when
             // Add threw on the duplicate key
-            if (_markerIcons.ContainsKey(key))
+            if (_markerIcons.TryGetValue(key, out GfxTexture known) && known is not { IsDisposed: true }) // disposed: of an earlier device
             {
                 return;
             }
@@ -219,7 +219,7 @@ namespace ClassicUO.Game.UI.Gumps
                     ClassicUO.Renderer.TextureUploads.Changed();
                 }
 
-                _markerIcons.Add(key, texture);
+                _markerIcons[key] = texture;
             }
             catch (Exception ee)
             {
