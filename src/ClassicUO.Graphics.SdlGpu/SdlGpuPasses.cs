@@ -150,7 +150,7 @@ namespace ClassicUO.Graphics.SdlGpu
         {
             if (_target == null && _pass == IntPtr.Zero)
             {
-                ForgetClears(); // the contents of the back buffer go with its pass, and the clear would wait for the window
+                LeaveBackBuffer();
             }
 
             EndPass();
@@ -160,6 +160,32 @@ namespace ClassicUO.Graphics.SdlGpu
             SdlGpuTarget drawn = target ?? _backBuffer;
             _targetKey = SdlGpuPipelines.Target(drawn.Format, drawn.DepthBuffer);
             _viewport = _clip = drawn.Bounds;
+        }
+
+        // Nothing was drawn in this pass on the back buffer. A clear of its colour counts all the same (GfxDevice.BeginPass), but
+        // it must not wait for the window here: the client says "the back buffer" to leave a target.
+        private void LeaveBackBuffer()
+        {
+            if (_colour.load_op == SDL_GPULoadOp.SDL_GPU_LOADOP_CLEAR)
+            {
+                if (_alwaysCopies || _reads || _way is Way.Window or Way.Copy)
+                {
+                    return; // no wait: the end of the pass does it
+                }
+
+                _stale = _gone = true; // what a present or a read would find is the picture before it
+            }
+
+            ForgetClears();
+        }
+
+        // The colour of the back buffer, or of the window's texture in its place, has contents that were drawn or cleared; or it
+        // has none any more. Every pass on it and its first draw say so here.
+        private void Picture(bool there)
+        {
+            _stale = !there || _way == Way.Window;
+            _gone = !there;
+            _written = there && _way == Way.Window;
         }
 
         private void ForgetClears() => _colour.load_op = _depth.load_op = _depth.stencil_load_op = SDL_GPULoadOp.SDL_GPU_LOADOP_DONT_CARE;
@@ -246,13 +272,13 @@ namespace ClassicUO.Graphics.SdlGpu
                 if (_way == Way.Dropped)
                 {
                     ForgetClears(); // or the submit would ask for the window again
+                    Picture(false);
 
                     return;
                 }
 
                 _colour.texture = _way == Way.Window ? _windowTexture : _backBuffer.Handle;
                 _targetKey = _way == Way.Window ? _pipelines.WindowTarget : SdlGpuPipelines.Target(GfxFormat.Rgba8, GfxDepthBuffer.DepthStencil);
-                _stale &= _way != Way.Copy;
             }
 
             if (_clearValues && _colour.load_op == SDL_GPULoadOp.SDL_GPU_LOADOP_CLEAR && _colour.texture != _windowTexture)
@@ -264,6 +290,11 @@ namespace ClassicUO.Graphics.SdlGpu
             fixed (SDL_GPUDepthStencilTargetInfo* depth = &_depth)
             {
                 _pass = _api.BeginRender(commands, colour, depth->texture == IntPtr.Zero ? null : depth);
+            }
+
+            if (_target == null && _colour.load_op != SDL_GPULoadOp.SDL_GPU_LOADOP_LOAD)
+            {
+                Picture(_colour.load_op == SDL_GPULoadOp.SDL_GPU_LOADOP_CLEAR && _pass != IntPtr.Zero); // else not before a draw
             }
 
             // a new pass has nothing bound; the viewport and the clip are the whole target (SDL_BeginGPURenderPass)
@@ -509,6 +540,11 @@ namespace ClassicUO.Graphics.SdlGpu
             if ((changes & Changes.Textures) != 0)
             {
                 BindTextures(pass);
+            }
+
+            if (_target == null && (changes & Changes.Pipeline) != 0) // which a new pass always has
+            {
+                Picture(true);
             }
 
             _changes = 0;

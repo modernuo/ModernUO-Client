@@ -736,6 +736,10 @@ namespace ClassicUO.UnitTests.Graphics
                 byte[] pixel = { (byte)(c.r * 255), (byte)(c.g * 255), (byte)(c.b * 255), (byte)(c.a * 255) };
                 buffer.Work.Add(() => { for (int i = 0; i < drawn.Data.Length; i++) drawn.Data[i] = pixel[i & 3]; });
             }
+            else if (colour->load_op == SDL_GPULoadOp.SDL_GPU_LOADOP_DONT_CARE)
+            {
+                buffer.Work.Add(() => Array.Fill(drawn.Data, (byte)0xCD)); // a driver may do that
+            }
 
             if (depth != null && depth->load_op == SDL_GPULoadOp.SDL_GPU_LOADOP_CLEAR && ClearValues.TryGetValue(depth->texture, out var value) && value.Depth != depth->clear_depth) OtherClears++;
 

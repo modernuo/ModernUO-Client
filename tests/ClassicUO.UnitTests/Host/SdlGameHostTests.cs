@@ -123,6 +123,11 @@ namespace ClassicUO.UnitTests.Host
             {
                 Assert.True(Time == time);
                 Note("Draw");
+
+                if (Host.Graphics is SdlGpuHost)
+                {
+                    Host.Graphics.Gfx.BeginPass(null, GfxLoad.Clear, GfxLoad.Clear, default); // without a picture it shows nothing
+                }
             }
 
             public void EndFrame()

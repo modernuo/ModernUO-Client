@@ -61,7 +61,9 @@ namespace ClassicUO.Graphics.SdlGpu
         private uint _windowWidth, _windowHeight;
         private readonly bool _alwaysCopies, _clearValues;
         private bool _reads; // see WillRead
-        private bool _stale; // the last picture went into the window's texture, not into _backBuffer
+        private bool _stale; // the last picture is not in _backBuffer: it went into the window's texture, or is gone
+        private bool _gone = true; // it is nowhere: nothing drawn yet, a resize, or a clear that was left out. The window must not keep what it has
+        private bool _written; // _windowTexture has a picture of this frame
         private int _uncleaned; // submits of drawing since SDL last let go of the finished ones
         private long _uploadedBefore; // by the frames before this one
 
@@ -380,6 +382,7 @@ namespace ClassicUO.Graphics.SdlGpu
             {
                 if (!good)
                 {
+                    _gone = true;
                     Receiver?.Submitted(false, IntPtr.Zero);
                 }
 
@@ -418,6 +421,7 @@ namespace ClassicUO.Graphics.SdlGpu
             if (!good)
             {
                 _uploads.Failed();
+                _gone = true;
             }
             else
             {
@@ -513,7 +517,7 @@ namespace ClassicUO.Graphics.SdlGpu
             }
 
             long start = Stopwatch.GetTimestamp();
-            _windowTexture = AskWindow();
+            _windowTexture = _windowTexture != IntPtr.Zero ? _windowTexture : AskWindow();
             WindowWait += Stopwatch.GetTimestamp() - start;
 
             // SDL makes the textures again when the window changes, so size and format can be others than the frame was made for
@@ -524,9 +528,27 @@ namespace ClassicUO.Graphics.SdlGpu
             _stale |= _way == Way.Window;
         }
 
-        // The window's texture goes with the commands that have it, whoever ends them.
+        // The window's texture goes with the commands that have it, whoever ends them. No pass is open.
         private void EndWay()
         {
+            if (_windowTexture != IntPtr.Zero && !_written)
+            {
+                // SDL shows it all the same, and its contents are undefined: the back buffer was resized after the draws, say
+                var black = new SDL_GPUColorTargetInfo
+                {
+                    texture = _windowTexture, clear_color = new SDL_FColor { a = 1 }, load_op = SDL_GPULoadOp.SDL_GPU_LOADOP_CLEAR, store_op = SDL_GPUStoreOp.SDL_GPU_STOREOP_STORE
+                };
+                IntPtr pass = _api.BeginRender(_commands, &black, null);
+
+                if (pass != IntPtr.Zero)
+                {
+                    _api.EndRender(pass);
+                }
+
+                _gone |= _stale; // the picture was in the window alone
+            }
+
+            _written = false;
             _way = Way.Unknown;
             _windowTexture = IntPtr.Zero;
             _reads = false;
@@ -558,10 +580,10 @@ namespace ClassicUO.Graphics.SdlGpu
         internal IntPtr AcquireWindow(out uint width, out uint height)
         {
             EndPass();
-            IntPtr texture = Commands() == IntPtr.Zero ? IntPtr.Zero : AskWindow();
-            (width, height) = texture == IntPtr.Zero ? (0, 0) : (_windowWidth, _windowHeight);
+            _windowTexture = Commands() == IntPtr.Zero ? IntPtr.Zero : AskWindow();
+            (width, height) = _windowTexture == IntPtr.Zero ? (0, 0) : (_windowWidth, _windowHeight);
 
-            return texture;
+            return _windowTexture;
         }
 
         /// <summary>Submits the frame, which shows it. If it was not drawn into the window's texture, the back buffer is copied to
@@ -572,16 +594,20 @@ namespace ClassicUO.Graphics.SdlGpu
         {
             EndPass(); // a clear that waits may be all there is
 
-            // with nothing on the back buffer the window keeps its picture
-            if (_way == Way.Copy && _windowTexture == IntPtr.Zero || _way == Way.Unknown && !_stale)
+            bool drawn = !_stale && !_gone;
+
+            if (drawn && _windowTexture == IntPtr.Zero && _way is Way.Copy or Way.Unknown)
             {
-                _windowTexture = AcquireWindow(out _, out _);
+                AcquireWindow(out _, out _);
             }
 
-            shown = _windowTexture != IntPtr.Zero || _way == Way.Unknown && _stale && !_refused;
+            // With nothing on the back buffer the window keeps its picture, unless that is out of date. After a resize in the
+            // middle of the frame it gets what was drawn before, in the old size, which is no picture to stay either.
+            shown = _windowTexture != IntPtr.Zero ? drawn || _written && _way == Way.Window : _way == Way.Unknown && _stale && !_gone && !_refused;
 
-            if (_windowTexture != IntPtr.Zero && _way != Way.Window)
+            if (drawn && _windowTexture != IntPtr.Zero)
             {
+                _written = true;
                 _api.Blit(_commands, new SDL_GPUBlitInfo
                 {
                     source = new SDL_GPUBlitRegion { texture = _backBuffer.Handle, w = (uint)_backBuffer.Width, h = (uint)_backBuffer.Height },
@@ -617,6 +643,7 @@ namespace ClassicUO.Graphics.SdlGpu
 
             SdlGpuTarget old = _backBuffer;
             _backBuffer = next;
+            _stale = _gone = true;
 
             if (_way == Way.Window)
             {

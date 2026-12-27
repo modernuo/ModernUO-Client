@@ -486,7 +486,7 @@ namespace ClassicUO.UnitTests.Graphics
             Assert.Equal((64u, 32u), (width, height));
             _gpu.Take();
             _host.Dispose();
-            Assert.Equal(new[] { "submit:empty, present", $"release window {Window}" }, _gpu.Take().Take(2));
+            Assert.Equal(new[] { "pass:window CLEAR", "end", "submit:drawing, present", $"release window {Window}" }, _gpu.Take().Take(4));
         }
 
         // ---- the screenshot ----

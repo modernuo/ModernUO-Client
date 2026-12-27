@@ -344,6 +344,279 @@ namespace ClassicUO.UnitTests.Graphics
             Assert.Equal(new byte[] { 255, 0, 0, 255 }, _gpu.Shown[^4..]);
         }
 
+        // the new back buffer has no picture: neither way may show its bytes
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void AResizeAfterTheLastDraw_ShowsNoUndrawnTexture(bool copies)
+        {
+            Start(copies);
+            Pass(null, Red);
+            Draw();
+            _host.Resize(128, 64);
+            _gpu.Take();
+            _host.Present();
+            Assert.DoesNotContain("blit", Kinds());
+            Assert.DoesNotContain((byte)0xCD, _gpu.Shown);
+            Assert.True(_host.PresentFailed); // so the client draws it again
+
+            _gpu.WindowPixels = (128, 64);
+            Frame(Red);
+            Assert.False(_host.PresentFailed);
+            Assert.Equal(128 * 64 * 4, _gpu.Shown.Length);
+            Assert.Equal(new byte[] { 255, 0, 0, 255 }, _gpu.Shown[^4..]);
+        }
+
+        // SDL shows the texture that the frame has got, also when nothing was written into it
+        [Theory]
+        [InlineData(false, false)] // another size
+        [InlineData(true, false)] // a format without pipelines
+        [InlineData(false, true)] // the end of the host instead of the present
+        public void AWindowTextureWithoutAPicture_IsBlack(bool format, bool ends)
+        {
+            Start();
+
+            if (format)
+            {
+                _gpu.Window = SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT;
+            }
+            else
+            {
+                _gpu.WindowPixels = (128, 64);
+            }
+
+            Pass(null, Red);
+            Draw();
+            _host.Resize(128, 64);
+            _gpu.Take();
+
+            if (ends)
+            {
+                _host.Dispose();
+                _gpu.Finish();
+            }
+            else
+            {
+                _host.Present();
+                Assert.True(_host.PresentFailed); // it is drawn again
+            }
+
+            Assert.DoesNotContain("blit", Kinds());
+            Assert.Equal(new byte[] { 0, 0, 0, 255 }, _gpu.Shown[..4]);
+            Assert.Equal(new byte[] { 0, 0, 0, 255 }, _gpu.Shown[^4..]);
+        }
+
+        [Fact]
+        public void APresentBeforeAnyDraw_ShowsNothing()
+        {
+            _host = new SdlGpuHost(_gpu, "vulkan", true, false, _log.Add, (stream, _, _, pixels) => stream.Write(pixels));
+            _host.BindWindow(Window);
+            _host.CreateDevice(Window, 64, 32, null);
+            _host.Present();
+            Assert.Null(_gpu.Shown);
+            Assert.True(_host.PresentFailed);
+        }
+
+        // that is no picture either
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void AClearOfDepthAlone_ShowsNoUndrawnTexture(bool copies)
+        {
+            Start(copies);
+            _host.WillRead();
+            Frame(Red);
+            _host.Resize(128, 64);
+            _gpu.WindowPixels = (128, 64);
+            _device.BeginPass(null, GfxLoad.Discard, GfxLoad.Clear, new GfxClear(Vector4.Zero));
+            _host.Present();
+            Assert.DoesNotContain((byte)0xCD, _gpu.Shown);
+            Assert.True(_host.PresentFailed);
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void APassThatDiscardsTheColour_AndDrawsNone_EndsThePicture(bool copies)
+        {
+            Start(copies);
+            Pass(null, Red);
+            Draw();
+
+            if (copies)
+            {
+                _host.Present();
+            }
+
+            _device.BeginPass(null, GfxLoad.Discard, GfxLoad.Clear, default);
+            _host.Present();
+            Assert.DoesNotContain((byte)0xCD, _gpu.Shown);
+            Assert.True(_host.PresentFailed);
+        }
+
+        private enum Step { Nothing, DepthAlone, Clear, DiscardAndDraw, ClearAndDraw, DrawAndDepth }
+
+        // Every two passes on the back buffer after a picture, with and without somebody who takes the frame's commands after
+        // each: what counts as shown is a picture, and the window never gets contents that nobody made. The fake's are 0xCD, and
+        // its draws leave no pixels.
+        [Theory]
+        [InlineData(false, false)]
+        [InlineData(true, false)] // every frame is copied
+        [InlineData(false, true)] // this one is, for a read
+        public void EveryOrderOfPasses_ShowsAPictureOrNone(bool copies, bool reads)
+        {
+            Start(copies);
+            Step[] steps = Enum.GetValues<Step>();
+
+            foreach (Step first in steps)
+            foreach (Step second in steps)
+            foreach (bool taken in new[] { false, true })
+            {
+                Frame(Red);
+                if (reads) _host.WillRead();
+                bool picture = true, waited = copies || reads, unknown = false;
+                Do(first, taken);
+                Do(second, true);
+                _host.Present();
+                string name = $"{first}, {second}, {(taken ? "taken" : "")}";
+                Assert.True(picture != _host.PresentFailed, name);
+                if (!unknown || !picture) Assert.False(_gpu.Shown.Contains((byte)0xCD), name);
+
+                void Do(Step step, bool opens)
+                {
+                    bool clears = step is Step.Clear or Step.ClearAndDraw or Step.DrawAndDepth, draws = step >= Step.DiscardAndDraw;
+                    _device.BeginPass(null, clears ? GfxLoad.Clear : GfxLoad.Discard, step == Step.DepthAlone ? GfxLoad.Clear : GfxLoad.Discard, new GfxClear(Red));
+                    if (draws) Draw();
+                    if (step == Step.DrawAndDepth) _device.Clear(GfxClearParts.Depth, default); // loads the colour
+                    if (opens && taken) _host.FrameCommands();
+
+                    if (draws || clears)
+                    {
+                        picture = draws || opens || waited; // else the clear would have to wait for the window, and is left out
+                        unknown = !clears;
+                        waited |= draws || opens;
+                    }
+                    else if (step == Step.DepthAlone && opens) // else it is left out: nobody sees it
+                    {
+                        (picture, waited) = (false, true);
+                    }
+                }
+            }
+        }
+
+        // a frame that was left out because the window showed nothing, too
+        [Fact]
+        public void ADroppedFrame_EndsThePictureBeforeIt()
+        {
+            Start();
+            _host.WillRead();
+            Frame(Red); // in the back buffer
+            _gpu.Minimised = true;
+            Frame(new Vector4(0, 1, 0, 1));
+            _gpu.Minimised = false;
+            _gpu.Take();
+            _host.Present();
+            Assert.DoesNotContain("blit", Kinds());
+            Assert.True(_host.PresentFailed);
+        }
+
+        [Fact]
+        public void ALostSubmit_EndsThePicture()
+        {
+            Start(copies: true);
+            _gpu.FailSubmits = true;
+            Frame(Red);
+            _gpu.FailSubmits = false;
+            _gpu.Take();
+            _host.Present();
+            Assert.DoesNotContain("blit", Kinds());
+            Assert.True(_host.PresentFailed);
+        }
+
+        [Fact]
+        public void AWindowTextureTakenDirectly_IsBlack()
+        {
+            Start();
+            Frame(Red);
+            Assert.NotEqual(IntPtr.Zero, _device.AcquireWindow(out _, out _));
+            Assert.True(_device.Submit());
+            _gpu.Finish();
+            Assert.Equal(new byte[] { 0, 0, 0, 255 }, _gpu.Shown[..4]);
+        }
+
+        [Fact]
+        public void AResizeBetweenFrames_WithoutADraw_IsNotShown()
+        {
+            Start();
+            Frame(Red);
+            _host.Resize(128, 64);
+            _host.Present();
+            Assert.True(_host.PresentFailed);
+            Assert.DoesNotContain((byte)0xCD, _gpu.Shown);
+        }
+
+        // SDL's window has the picture as long as nothing is drawn
+        [Fact]
+        public void APresentWithoutADraw_KeepsThePicture()
+        {
+            Start();
+            Frame(Red);
+            _gpu.Take();
+            _host.Present();
+            Assert.False(_host.PresentFailed);
+            Assert.DoesNotContain("swapchain", Kinds());
+        }
+
+        // a clear counts without a draw
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void AClearAlone_IsInTheAnnouncedRead(bool copies)
+        {
+            Start(copies);
+            GfxTarget target = _device.CreateTarget(8, 8, GfxFormat.Rgba8, GfxDepthBuffer.None, true);
+            var pixel = new byte[4];
+            _host.WillRead();
+            Frame(Red);
+            _host.WillRead();
+            Pass(null, new Vector4(0, 1, 0, 1));
+            _device.BeginPass(target, GfxLoad.Keep, GfxLoad.Discard, default);
+            Assert.True(_device.ReadPixels(null, new Rectangle(0, 0, 1, 1), pixel));
+            Assert.Equal(new byte[] { 0, 255, 0, 255 }, pixel);
+            _host.Present();
+            Assert.Equal(pixel, _gpu.Shown[..4]);
+        }
+
+        // not announced, the clear is left out, and then nobody gets the picture before it
+        [Fact]
+        public void AClearAlone_ThatWasLeftOut_GivesNoOlderPicture()
+        {
+            Start();
+            GfxTarget target = _device.CreateTarget(8, 8, GfxFormat.Rgba8, GfxDepthBuffer.None, true);
+            _host.WillRead();
+            Frame(Red);
+            _gpu.Take();
+            Pass(null, new Vector4(0, 1, 0, 1));
+            _device.BeginPass(target, GfxLoad.Keep, GfxLoad.Discard, default);
+            Assert.False(_device.ReadPixels(null, new Rectangle(0, 0, 1, 1), new byte[4]));
+            _host.Present();
+            Assert.DoesNotContain("blit", Kinds());
+            Assert.True(_host.PresentFailed);
+        }
+
+        [Fact]
+        public void AClearAlone_AfterADraw_IsShown()
+        {
+            Start();
+            GfxTarget target = _device.CreateTarget(8, 8, GfxFormat.Rgba8, GfxDepthBuffer.None, true);
+            Pass(null, Red);
+            Draw();
+            Pass(null, new Vector4(0, 1, 0, 1)); // the frame has the window's texture, so nothing waits
+            _device.BeginPass(target, GfxLoad.Keep, GfxLoad.Discard, default);
+            _host.Present();
+            Assert.Equal(new byte[] { 0, 255, 0, 255 }, _gpu.Shown[..4]);
+        }
+
         // SDL shows a frame that has the window's texture and forbids its cancel, so its draws need their uploads
         [Theory]
         [InlineData(false)]

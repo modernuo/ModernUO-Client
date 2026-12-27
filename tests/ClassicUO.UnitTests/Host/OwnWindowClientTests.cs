@@ -334,6 +334,7 @@ namespace ClassicUO.UnitTests.Host
                 Assert.Equal((false, false, false), Kept(controller, null)); // the GPU may never have drawn them
                 Kept(controller, true);
                 fail(false);
+                controller.Gfx.BeginPass(null, GfxLoad.Clear, GfxLoad.Clear, default); // the picture that was lost, again
                 Set(controller, "_changePending", false);
                 ((IHostedGame)controller).EndFrame();
                 Assert.False(Get<bool>(controller, "_changePending"));
