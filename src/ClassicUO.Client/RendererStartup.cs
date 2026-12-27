@@ -37,6 +37,9 @@ namespace ClassicUO
         /// <summary>What the player is told about a refused graphics_backend, once; null when there is nothing to tell.</summary>
         internal static string BackendNotice { get; private set; }
 
+        /// <summary>world_renderer is not "compatibility", so a driver of ours must take the Gpu world's shaders.</summary>
+        internal static bool MayDrawGpuWorld { get; private set; }
+
         private static GraphicsBackend _wanted;
         private static readonly List<string> _tried = new();
 
@@ -46,7 +49,11 @@ namespace ClassicUO
 #if CUO_DEVTOOLS
         /// <summary>CUO_SDLGPU_DEBUG=1: SDL_GPU's checks and the driver's validation layers, for our own backend.</summary>
         internal static bool DebugDevices => Environment.GetEnvironmentVariable("CUO_SDLGPU_DEBUG") == "1";
+
+        /// <summary>CUO_SDLGPU_COPY=1: every frame is copied to the window (SdlGpuHost.AlwaysCopies), for a comparison.</summary>
+        internal static bool CopiesFrames => Environment.GetEnvironmentVariable("CUO_SDLGPU_COPY") == "1";
 #else
+        internal static bool CopiesFrames => false;
         internal static bool DebugDevices => false;
 #endif
 
@@ -60,6 +67,7 @@ namespace ClassicUO
             over = Environment.GetEnvironmentVariable("CUO_GRAPHICS_BACKEND");
 #endif
             WorldRendererMode mode = RendererSelection.ParseMode(Settings.GlobalSettings.WorldRendererSetting, Settings.WorldRendererOverride, out _, out _);
+            MayDrawGpuWorld = mode != WorldRendererMode.Legacy;
             _tried.Clear(); // of this start only
             BackendNotice = null;
             _wanted = RendererSelection.ParseBackend(Settings.GlobalSettings.GraphicsBackend, over, out string warning);
@@ -76,7 +84,7 @@ namespace ClassicUO
                 Tell(decision.Refusal);
             }
 
-            return RendererSelection.Steps(decision.Backend, Settings.GlobalSettings.ForceDriver, OperatingSystem.IsWindows(), OperatingSystem.IsMacOS());
+            return RendererSelection.Steps(decision.Backend, Settings.GlobalSettings.ForceDriver, OperatingSystem.IsWindows(), OperatingSystem.IsMacOS(), MayDrawGpuWorld);
         }
 
         /// <summary>A driver or the window refused a backend.</summary>
@@ -186,21 +194,21 @@ namespace ClassicUO
         public static void AfterDevice(GfxHost host, Func<string> createWorld)
         {
             _tried.Clear(); // the graphics started: no later error is about them
-            var fna = host as FnaHost; // only its device can carry the Gpu world
-            string sdlDriver = fna?.SdlGpuBackend;
+            var fna = host as FnaHost;
+            string sdlDriver = host.SdlGpuBackend;
             string fna3d = host.DriverName ?? "unknown";
             string adapter = fna != null ? fna.SdlGpuAdapterName : host.AdapterName; // on D3D11/OpenGL FNA3D logs its adapter itself
             _ownStatus = fna != null ? null : $"{Resources.ResGeneral.ResourceManager.GetString("ArtStatusCompatibility")}, {fna3d}";
 
             PostDeviceDecision post = RendererSelection.AfterDevice(_pre, sdlDriver, () =>
-                _simulateFail == "world" ? "simulated (CUO_RENDERER_PROBE_FAIL=world)" : createWorld());
+                _simulateFail == "world" ? "simulated (CUO_RENDERER_PROBE_FAIL=world)" : createWorld(), ownDevice: fna == null && _simulateFail != "device");
 
             string deviceText = RendererSelection.DeviceText(sdlDriver, adapter, fna3d, OperatingSystem.IsMacOS());
             string mode = _pre.Mode.ToString().ToLowerInvariant();
 
             Settings.GlobalSettings.WorldRenderer = post.Outcome == RendererOutcome.Gpu ? "gpu" : "legacy";
             // dev runtime switching to gpu: a forced-legacy session on SDL_GPU creates the world on demand, as before
-            GpuAvailable = post.Outcome == RendererOutcome.Gpu || (_pre.Mode == WorldRendererMode.Legacy && sdlDriver != null);
+            GpuAvailable = post.Outcome == RendererOutcome.Gpu || (_pre.Mode == WorldRendererMode.Legacy && fna != null && sdlDriver != null);
 
             switch (post.Outcome)
             {

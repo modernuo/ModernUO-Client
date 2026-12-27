@@ -260,7 +260,7 @@ namespace ClassicUO.Game.Scenes
             if (_uploadDirty)
             {
                 var upload = new BufferUpload(device, Buffer);
-                LegacyItemUpload.Write(_instanceBytes, InstanceCount * LegacySpriteInstance.SIZE_IN_BYTES, ref upload);
+                if (!LegacyItemUpload.Write(_instanceBytes, InstanceCount * LegacySpriteInstance.SIZE_IN_BYTES, ref upload)) return false; // the items draw themselves
                 _uploadDirty = false;
                 if (UltimaBatcher2D.CollectFrameStats)
                 {
@@ -285,10 +285,11 @@ namespace ClassicUO.Game.Scenes
                 _buffer = buffer;
             }
 
-            public unsafe void Write(IntPtr data, int bytes)
+            public unsafe bool Write(IntPtr data, int bytes)
             {
-                _device.Write(_buffer, 0, new ReadOnlySpan<byte>((void*)data, bytes), GfxWrite.Discard);
                 ClassicUO.Renderer.GpuSuspend.NoteBufferUpload();
+
+                return _device.Write(_buffer, 0, new ReadOnlySpan<byte>((void*)data, bytes), GfxWrite.Discard);
             }
         }
 

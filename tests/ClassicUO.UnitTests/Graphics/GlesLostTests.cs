@@ -418,6 +418,7 @@ namespace ClassicUO.UnitTests.Graphics
                 ["SimulateLoss"] = () => device.SimulateLoss(),
 #endif
                 ["PrepareLandClip"] = () => device.PrepareLandClip(),
+                ["Owns"] = () => device.Owns(target),
                 ["Dispose"] = null // at the end
             };
 
@@ -428,6 +429,7 @@ namespace ClassicUO.UnitTests.Graphics
                 ["Present"] = host.Present,
                 ["CheckWithoutPresent"] = host.CheckWithoutPresent,
                 ["CheckNow"] = host.CheckNow,
+                ["WillRead"] = () => host.WillRead(),
                 ["SetVSync"] = () =>
                 {
                     host.SetVSync(!host.VSync);
@@ -438,7 +440,9 @@ namespace ClassicUO.UnitTests.Graphics
                 ["SaveBackBuffer"] = () => host.SaveBackBuffer(path),
                 ["DisplayName"] = () => host.DisplayName(0),
                 ["CheckDisplay"] = () => host.CheckDisplay(1, 2),
-                ["MoveToDisplay"] = () => host.MoveToDisplay(1)
+                ["MoveToDisplay"] = () => host.MoveToDisplay(1),
+                ["SdlGpuTextureOf"] = () => Assert.Equal(IntPtr.Zero, host.SdlGpuTextureOf(null)), // nothing for the GPU renderer
+                ["FrameCommands"] = () => Assert.Equal(IntPtr.Zero, host.FrameCommands())
             };
 
             Assert.Equal(PublicMethods(typeof(GfxDevice)), calls.Keys.Order());

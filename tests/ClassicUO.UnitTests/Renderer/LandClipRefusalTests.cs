@@ -86,6 +86,34 @@ public class LandClipRefusalTests
         foreach (string field in new[] { "_landClipPrepared", "_landClipActive", "_gpuLandClipActive" })
             Assert.Equal(false, typeof(GameScene).GetField(field, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(scene));
     }
+
+    // What lies over the GPU renderer's world is clipped by the batcher's program, which our device builds beforehand.
+    [Fact]
+    public void WithTheGpuRenderer_APipelineThatCannotBeBuilt_RefusesTheClip()
+    {
+        using var seam = new GameSeam();
+        const BindingFlags Fields = BindingFlags.NonPublic | BindingFlags.Instance;
+        var previousDepth = DepthModel.OverrideForTests;
+        DepthModel.OverrideForTests = false;
+        try
+        {
+            foreach (bool refuse in new[] { false, true })
+            {
+                var gpu = new ClassicUO.UnitTests.Graphics.FakeSdlGpu();
+                using var device = new ClassicUO.Graphics.SdlGpu.SdlGpuGfxDevice(gpu, 1, 8, 8);
+                if (refuse) gpu.NoPipelineFor = p => p.Pixel.Entry == "LandClipPixel";
+                var scene = (GameScene)RuntimeHelpers.GetUninitializedObject(typeof(GameScene));
+                var targets = new RenderTargets();
+                typeof(RenderTargets).GetField("_worldRenderTarget", Fields)!.SetValue(targets, device.CreateTarget(8, 8, GfxFormat.Rgba8, GfxDepthBuffer.DepthStencil, true));
+                typeof(GameScene).GetMethod("PrepareLandClip", Fields)!.CreateDelegate<Prepare>(scene)(targets, new UltimaBatcher2D(device), true, true, true, null!);
+                Assert.Equal(!refuse, typeof(GameScene).GetField("_gpuLandClipActive", Fields)!.GetValue(scene));
+                var reason = (string)typeof(GameScene).GetField("_landClipInactiveReason", Fields)!.GetValue(scene)!;
+                if (refuse) Assert.Contains("LandClip", reason);
+                else Assert.Null(reason);
+            }
+        }
+        finally { DepthModel.OverrideForTests = previousDepth; }
+    }
     private delegate void Prepare(RenderTargets targets, UltimaBatcher2D batcher, bool requested, bool gpu, bool supported, string reason);
 
     [Fact]
@@ -137,7 +165,7 @@ public class LandClipRefusalTests
     [Fact]
     public void ActiveAnchorStorageIsPooledAndReusedWithoutFrameAllocations()
     {
-        var gpu = (GpuWorldRenderer)Activator.CreateInstance(typeof(GpuWorldRenderer), BindingFlags.NonPublic | BindingFlags.Instance, null, new object[] { IntPtr.Zero, null }, null)!;
+        var gpu = (GpuWorldRenderer)Activator.CreateInstance(typeof(GpuWorldRenderer), BindingFlags.NonPublic | BindingFlags.Instance, null, new object[] { new ClassicUO.Graphics.Fna.FnaHost(new ClassicUO.UnitTests.Graphics.FakeFnaHostDevice(), false, false), null }, null)!;
         void Set(string name, object value) => typeof(GpuWorldRenderer).GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(gpu, value);
         Set("_dynamic", new Uo.Render.SpriteInstance[16]);
         gpu.StampLandAnchors(0, 2, 12);
@@ -205,7 +233,7 @@ public class LandClipRefusalTests
     [Fact]
     public void AnchorGrowthPreservesEarlierObjectsFromTheSameCapture()
     {
-        var gpu = (GpuWorldRenderer)Activator.CreateInstance(typeof(GpuWorldRenderer), BindingFlags.NonPublic | BindingFlags.Instance, null, new object[] { IntPtr.Zero, null }, null)!;
+        var gpu = (GpuWorldRenderer)Activator.CreateInstance(typeof(GpuWorldRenderer), BindingFlags.NonPublic | BindingFlags.Instance, null, new object[] { new ClassicUO.Graphics.Fna.FnaHost(new ClassicUO.UnitTests.Graphics.FakeFnaHostDevice(), false, false), null }, null)!;
         void Set(string name, object value) => typeof(GpuWorldRenderer).GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(gpu, value);
         Set("_dynamic", new Uo.Render.SpriteInstance[16]);
         var spare = Uo.Buffers.BufferPool.Rent<float>(32);

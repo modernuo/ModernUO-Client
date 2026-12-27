@@ -57,8 +57,8 @@ namespace ClassicUO.Host
         {
             driver = ""; // SDL names no adapter before it has made a device
 
-            return SdlGpuHost.TryProbe(name, worldShaders: false, out reason)
-                ? new SdlGpuHost(name, vsync, mailbox, static text => Log.Warn(text), Images.SavePng) { DebugMode = RendererStartup.DebugDevices } : null;
+            return SdlGpuHost.TryProbe(name, RendererStartup.MayDrawGpuWorld, out reason)
+                ? new SdlGpuHost(name, vsync, mailbox, static text => Log.Warn(text), Images.SavePng) { DebugMode = RendererStartup.DebugDevices, AlwaysCopies = RendererStartup.CopiesFrames } : null;
         }
 
         /// <param name="startGraphics">Starts the platform too.</param>

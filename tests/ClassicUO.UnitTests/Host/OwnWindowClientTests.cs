@@ -201,6 +201,107 @@ namespace ClassicUO.UnitTests.Host
             Console.WriteLine($"{nameof(ScreenshotOrder)} done");
         }
 
+        // the back buffer is the window's texture there, which cannot be read: the client must say that it will
+        [Fact]
+        public void AScreenshot_OnSdlGpu_IsAnnounced() => RunChild(nameof(AnnouncedScreenshot));
+
+        internal static void AnnouncedScreenshot()
+        {
+            var gpu = new FakeSdlGpu();
+            GameController controller = CreateSdlGpu(new SdlWindowApi(), gpu, new List<string>());
+            gpu.WindowPixels = (800, 480);
+            ((IHostedGame)controller).Initialize();
+            Background(controller);
+            DrawFrame(controller);
+            gpu.Take();
+            DrawFrame(controller);
+            Assert.DoesNotContain(gpu.Take(), c => c.StartsWith("blit")); // an ordinary frame is a direct one
+            controller.TakeScreenshot();
+            DrawFrame(controller);
+            File.Delete(Assert.Single(Screenshots()));
+            Assert.Contains(gpu.Take(), c => c.StartsWith("blit"));
+            DrawFrame(controller);
+            Assert.DoesNotContain(gpu.Take(), c => c.StartsWith("blit"));
+            Console.WriteLine($"{nameof(AnnouncedScreenshot)} done");
+        }
+
+        // PopInStats asks in the scene's drawing, GeometryProbe after the composite
+        [Fact]
+        public void AWorldShot_AskedForWhileDrawing_IsNotLost()
+        {
+            string output = RunChild(nameof(LateWorldShots));
+            Assert.Contains("asked early", output);
+            Assert.Contains("asked late", output);
+            Assert.DoesNotContain("asked in vain", output);
+            Assert.Contains("World shot not saved", output);
+        }
+
+        private sealed class AskingScene : ClassicUO.Game.Scenes.Scene
+        {
+            public Action Asks;
+
+            public override bool Draw(UltimaBatcher2D batcher, RenderTargets renderTargets)
+            {
+                Action asks = Asks;
+                Asks = null;
+                asks?.Invoke();
+
+                return true;
+            }
+        }
+
+        internal static void LateWorldShots()
+        {
+            string folder = Directory.CreateTempSubdirectory().FullName, early = Path.Combine(folder, "early.png"), late = Path.Combine(folder, "late.png");
+            var gpu = new FakeSdlGpu();
+            GameController controller = CreateSdlGpu(new SdlWindowApi(), gpu, new List<string>());
+            Log.Start(LogTypes.All);
+            gpu.WindowPixels = (800, 480);
+            ((IHostedGame)controller).Initialize();
+            Background(controller);
+            var scene = new AskingScene();
+            scene.Camera.Bounds = new Rectangle(0, 0, 320, 200);
+            scene.Load();
+            controller.SetSceneForTests(scene);
+            DrawFrame(controller);
+
+            scene.Asks = () => controller.RequestWorldShot(early, "asked early"); // nothing is on the back buffer yet
+            DrawFrame(controller);
+            Assert.True(File.Exists(early));
+            Assert.False(controller.WorldShotPending);
+
+            scene.Asks = () =>
+            {
+                controller.Gfx.BeginPass(null, GfxLoad.Clear, GfxLoad.Clear, default);
+                controller.Batcher.Begin(); // as the text of the death screen: the frame has the window's texture now
+                controller.Batcher.Draw(SolidColorTextureCache.GetTexture(Color.White), new Rectangle(0, 0, 8, 8), Vector3.UnitZ, 0f);
+                controller.Batcher.End();
+                controller.RequestWorldShot(late, "asked late");
+            };
+            Set(controller, "_changePending", false);
+            DrawFrame(controller);
+            Assert.False(File.Exists(late));
+            Assert.True(controller.WorldShotPending); // kept
+            Assert.True(Get<bool>(controller, "_changePending")); // and the next frame comes, also on change only
+            string other = Path.Combine(folder, "other.png");
+            controller.RequestWorldShot(other); // DevBench, between the frames: it does not take the other's place
+            DrawFrame(controller);
+            Assert.True(File.Exists(late));
+            Assert.True(File.Exists(other));
+            Assert.False(controller.WorldShotPending);
+
+            // a shot that cannot be made says so, and does not say that it was
+            controller.RequestWorldShot(Path.Combine(folder, "none.png"), "asked in vain");
+            gpu.FailSubmits = true;
+            DrawFrame(controller);
+            gpu.FailSubmits = false;
+            Assert.False(controller.WorldShotPending);
+            controller.SetSceneForTests(null);
+            Directory.Delete(folder, true);
+            Assert.True(Log.Flush());
+            Console.WriteLine($"{nameof(LateWorldShots)} done");
+        }
+
         [Fact]
         public void AFullSizeView_OfAWindowAboveTheLimit_FillsIt() => RunChild(nameof(FullSizeAboveTheLimit));
 
@@ -271,6 +372,36 @@ namespace ClassicUO.UnitTests.Host
             Console.WriteLine($"{nameof(SmallDevice)} done");
         }
 
+        // a lost context makes buffers and takes writes as if nothing were wrong
+        [Fact]
+        public void AContextLostWhileTheBatcherIsMade_IsRefused() => RunChild(nameof(LostWithTheBatcher));
+
+        internal static void LostWithTheBatcher()
+        {
+            FnaHost.StartPlatform();
+            Settings.GlobalSettings = new Settings { PresentAtDisplayRate = false, VSync = false };
+            CUOEnviroment.NoMessageBox = true;
+            var good = new GlesHostTests.System_();
+            good.Gl.LostIn = "glGenBuffers";
+            good.Gl.LostInCall = int.MaxValue;
+            new GameController(game => new SdlGameHost(game, new RecordedSdl(), () => new GlesHost(good, false, null), false));
+            int calls = int.MaxValue - good.Gl.LostInCall;
+
+            var bad = new GlesHostTests.System_();
+            (bad.Gl.LostIn, bad.Gl.LostInCall) = ("glGenBuffers", calls); // the last one: the batcher's
+            string refused = null;
+            var controller = new GameController(game => new SdlGameHost(game, new RecordedSdl(), () => new GlesHost(bad, false, null), false, startAgain: (_, reason) =>
+            {
+                refused = reason;
+
+                return new GlesHost(new GlesHostTests.System_(), false, null);
+            }));
+
+            Assert.Contains("lost", refused);
+            Assert.False(controller.Gfx.IsLost);
+            Console.WriteLine($"{nameof(LostWithTheBatcher)} done");
+        }
+
         // what the player types or drags: larger than the device's targets, the camera would show more than is drawn
         [Fact]
         public void AView_IsNoLargerThanTheDevicesTargets() => RunChild(nameof(ViewAboveTheLimit));
@@ -315,13 +446,44 @@ namespace ClassicUO.UnitTests.Host
                 Background(controller);
                 DrawFrame(controller);
                 Set(controller, "_changePending", false);
+                Kept(controller, true);
                 fail(true);
                 ((IHostedGame)controller).EndFrame();
                 Assert.True(Get<bool>(controller, "_changePending"));
+                Assert.Equal((false, false, false), Kept(controller, null)); // the GPU may never have drawn them
+                Kept(controller, true);
                 fail(false);
+                controller.Gfx.BeginPass(null, GfxLoad.Clear, GfxLoad.Clear, default); // the picture that was lost, again
                 Set(controller, "_changePending", false);
                 ((IHostedGame)controller).EndFrame();
                 Assert.False(Get<bool>(controller, "_changePending"));
+                Assert.Equal((true, true, true), Kept(controller, null));
+            }
+
+            // the recordings of the UI and the baked border
+            static (bool Gumps, bool Final, bool Border) Kept(GameController controller, bool? set)
+            {
+                const BindingFlags Fields = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+                object cache = typeof(GameController).GetField("_uiCache", Fields)!.GetValue(controller)!;
+                object targets = typeof(GameController).GetField("_renderTargets", Fields)!.GetValue(controller)!;
+                object bake = ((RenderTargets)targets).BorderBakeState;
+
+                return (One(cache.GetType().GetField("Gumps")!.GetValue(cache)!, "Valid"), One(cache.GetType().GetField("Final")!.GetValue(cache)!, "Valid"), One(bake, "_valid"));
+
+                bool One(object owner, string name)
+                {
+                    if (owner.GetType().GetField(name, Fields) is { } field)
+                    {
+                        if (set is { } value) field.SetValue(owner, value);
+
+                        return (bool)field.GetValue(owner)!;
+                    }
+
+                    PropertyInfo property = owner.GetType().GetProperty(name, Fields)!;
+                    if (set is { } on) property.SetValue(owner, on);
+
+                    return (bool)property.GetValue(owner)!;
+                }
             }
         }
 
@@ -393,9 +555,10 @@ namespace ClassicUO.UnitTests.Host
         private static readonly BackendStep[] _all = [new(GraphicsBackend.Gles), new(GraphicsBackend.SdlGpu, "direct3d12"), new(GraphicsBackend.SdlGpu, "vulkan")];
 
         // Our three backends on fakes, each refused at another step; in a process of its own for RendererStartup's state.
-        private static SdlGameHost StartOnFakes(string setting, BackendStep[] steps, RecordedSdl sdl, GlesHostTests.System_ gles, Dictionary<string, FakeSdlGpu> gpus, bool debug = false)
+        private static SdlGameHost StartOnFakes(string setting, BackendStep[] steps, RecordedSdl sdl, GlesHostTests.System_ gles, Dictionary<string, FakeSdlGpu> gpus, bool debug = false,
+            string world = "compatibility")
         {
-            Settings.GlobalSettings = new Settings { GraphicsBackend = setting, OwnWindow = true, WorldRendererSetting = "compatibility" };
+            Settings.GlobalSettings = new Settings { GraphicsBackend = setting, OwnWindow = true, WorldRendererSetting = world };
             Log.Start(LogTypes.All);
             RendererStartup.ChooseBackend(true);
 
@@ -451,6 +614,37 @@ namespace ClassicUO.UnitTests.Host
             Assert.Empty(gpus["vulkan"].Calls);
             Assert.True(Log.Flush());
             Console.WriteLine($"{nameof(AutoInOrder)} done");
+        }
+
+        [Fact]
+        public void AGpuRendererThatCannotStart_NamesFnaAsAWayOut_OnlyOnOurDevice()
+        {
+            Assert.Contains("\"graphics_backend\" to \"fna\"", GpuDeviceLost.WorldSetupText("no pack", true));
+            Assert.DoesNotContain("graphics_backend", GpuDeviceLost.WorldSetupText("no pack", false));
+            Assert.All(new[] { true, false }, own => Assert.Contains("Reason: no pack", GpuDeviceLost.WorldSetupText("no pack", own)));
+        }
+
+        [Fact]
+        public void OurDevice_CarriesTheGpuWorld() => RunChild(nameof(GpuWorldOnOurs));
+
+        internal static void GpuWorldOnOurs()
+        {
+            foreach ((string world, string driver, string error, string summary) in new[]
+                     {
+                         ("gpu", "vulkan", null, "gpu: Gpu (SDL_GPU vulkan, Card)"), ("auto", "direct3d12", null, "auto: Gpu (SDL_GPU direct3d12, Card)"),
+                         ("auto", "vulkan", "no pack", "auto: Legacy (no pack; SDL_GPU vulkan, Card)")
+                     })
+            {
+                SdlGameHost host = StartOnFakes("sdlgpu", [new(GraphicsBackend.SdlGpu, driver)], new RecordedSdl(), null, Gpus(), world: world);
+                RendererStartup.BeforeDevice();
+                RendererStartup.AfterDevice(host.Graphics, () => error);
+                Assert.Equal(summary, RendererStartup.Summary);
+                Assert.Equal(error == null, RendererStartup.GpuAvailable);
+                Assert.Equal(error == null ? "gpu" : "legacy", Settings.GlobalSettings.WorldRenderer);
+                host.Dispose();
+            }
+
+            Console.WriteLine($"{nameof(GpuWorldOnOurs)} done");
         }
 
         [Fact]
@@ -554,8 +748,13 @@ namespace ClassicUO.UnitTests.Host
         }
 
         [WindowsFact]
-        public void AutoWithTheGpuRenderer_StartsFna_AndOnlyTheLogSaysSo() =>
-            Assert.Contains("graphics_backend auto refused: ", RunChild(nameof(AutoWithTheGpuRenderer), driver: "D3D11"));
+        public void AutoWithTheGpuRenderer_TriesVulkanFirst_AndOnlyTheLogSaysThatFnaStarts()
+        {
+            string output = RunChild(nameof(AutoWithTheGpuRenderer), driver: "D3D11");
+            int vulkan = output.IndexOf("graphics_backend sdlgpu refused: Vulkan: "), d3d12 = output.IndexOf("graphics_backend sdlgpu refused: Direct3D 12: ");
+            Assert.True(vulkan >= 0 && vulkan < d3d12, output);
+            Assert.DoesNotContain("gles refused", output);
+        }
 
         internal static void AutoWithTheGpuRenderer()
         {
@@ -761,7 +960,7 @@ namespace ClassicUO.UnitTests.Host
 
         private static void StartsTheClient(string method, string driver)
         {
-            string output = ChildProcess.Run(typeof(OwnWindowClientTests), method, new Dictionary<string, string>(), TimeSpan.FromMinutes(1));
+            string output = ChildProcess.Run(typeof(OwnWindowClientTests), method, new Dictionary<string, string>(), _deviceLimit);
             Assert.Contains($"{method} done", output);
             Assert.Contains($"graphics backend: {driver}, ", output);
             Assert.DoesNotContain("unknown adapter", output);
@@ -778,7 +977,7 @@ namespace ClassicUO.UnitTests.Host
         [SdlGpuDriverFact("direct3d12", "vulkan")]
         [Trait("Category", "GpuDevice")]
         public void Vulkan_AfterDirect3D12_InOneProcess_EndsWell() => Assert.Contains($"{nameof(OneAfterTheOther)} done",
-            ChildProcess.Run(typeof(OwnWindowClientTests), nameof(OneAfterTheOther), new Dictionary<string, string>(), TimeSpan.FromMinutes(1)));
+            ChildProcess.Run(typeof(OwnWindowClientTests), nameof(OneAfterTheOther), new Dictionary<string, string>(), _deviceLimit));
 
         internal static void OneAfterTheOther()
         {
@@ -810,7 +1009,7 @@ namespace ClassicUO.UnitTests.Host
         [Trait("Category", "GpuDevice")]
         public void Gles_StartsTheClient_FollowsTheWindow_AndEnds()
         {
-            string output = ChildProcess.Run(typeof(OwnWindowClientTests), nameof(GlesClient), new Dictionary<string, string>(), TimeSpan.FromMinutes(1));
+            string output = ChildProcess.Run(typeof(OwnWindowClientTests), nameof(GlesClient), new Dictionary<string, string>(), _deviceLimit);
             Assert.Contains($"{nameof(GlesClient)} done", output);
             Assert.Contains("graphics backend: OpenGL ES 3.", output);
             Assert.Contains("depth_model is not available with OpenGL ES 3.", output);
@@ -958,6 +1157,9 @@ namespace ClassicUO.UnitTests.Host
             Console.WriteLine($"{nameof(HostChoice)} done");
         }
 
+        // for a child that makes real devices: 6 to 12 s alone, over a minute on a very busy PC
+        private static readonly TimeSpan _deviceLimit = TimeSpan.FromMinutes(3);
+
         private static string RunChild(string method, int exitCode = 0, string driver = "none")
         {
             string output = ChildProcess.Run(typeof(OwnWindowClientTests), method, new Dictionary<string, string>
@@ -967,7 +1169,7 @@ namespace ClassicUO.UnitTests.Host
                 ["SDL_AUDIO_DRIVER"] = "dummy",
                 ["FNA3D_FORCE_DRIVER"] = driver,
                 ["FNA_GRAPHICS_ENABLE_HIGHDPI"] = "0"
-            }, TimeSpan.FromMinutes(1), exitCode);
+            }, driver == "none" ? TimeSpan.FromMinutes(1) : _deviceLimit, exitCode);
 
             Assert.Contains($"{method} done", output);
 

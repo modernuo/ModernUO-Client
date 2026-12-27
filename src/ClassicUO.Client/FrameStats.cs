@@ -345,6 +345,10 @@ namespace ClassicUO
         LegStreamBinds,
         LegSmallFlushes,
         LegSmallFlushSprites,
+        // graphics_backend sdlgpu: submits of the frame, uploads and drawing (GfxHost.FrameSubmits); 0 on the other backends
+        GpuSubmits,
+        // 1: that frame was drawn apart and copied to the window (GfxHost.FrameCopied): the average is the share of such frames
+        GpuCopiedFrames,
         Count
     }
 
@@ -431,7 +435,7 @@ namespace ClassicUO
             "chunk_light_chunks", "chunk_light_tiles", "chunk_light_objects", "gpu_settle_chunks", "gpu_settle_tiles", "gpu_settle_objects", "gpu_mask_tiles", "gpu_mask_objects",
             "leg_resident_items", "leg_resident_sprites", "leg_resident_runs", "leg_resident_slices", "leg_resident_upload_bytes",
             "art_required_pages", "art_required_kib", "art_live_kib", "art_retiring_kib", "art_allowance_kib", "land_ready_cap_releases",
-            "leg_pass_applies", "leg_technique_sets", "leg_stream_binds", "leg_small_flushes", "leg_small_flush_sprites" };
+            "leg_pass_applies", "leg_technique_sets", "leg_stream_binds", "leg_small_flushes", "leg_small_flush_sprites", "gpu_submits", "gpu_copied_frames" };
 #if CUO_DEVTOOLS
         private static readonly DevTools.Diagnostics.Rendering.ArtDemandWindow _artWindow = new();
 
@@ -686,9 +690,15 @@ namespace ClassicUO
             _recording = false;
         }
 
-        public static void BeforeEndDraw()
+        /// <param name="windowWait">See <see cref="ClassicUO.Graphics.GfxHost.WindowWait"/>: ticks of the drawing that belong to the
+        /// present.</param>
+        /// <param name="inComposite">The part of them in the composite. The rest is before it: the text of the death screen.</param>
+        public static void BeforeEndDraw(long windowWait, long inComposite)
         {
-            _endDrawStart = Stopwatch.GetTimestamp();
+            _endDrawStart = Stopwatch.GetTimestamp() - windowWait;
+            AddTicks(FramePhase.Composite, -inComposite);
+            AddTicks(FramePhase.Draw, -windowWait);
+            UltimaBatcher2D.FrameGpuTicks -= windowWait; // the first draw on the back buffer waits
         }
 
         public static void AfterEndDraw()

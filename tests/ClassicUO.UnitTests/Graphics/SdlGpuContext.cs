@@ -19,7 +19,6 @@ namespace ClassicUO.UnitTests.Graphics
         private static readonly string[] _harmless =
         {
             "WinPixEventRuntime.dll is not available", // names for a debugger
-            "The clear values do not match those passed to resource creation", // a clear could be faster
             "D3D12 WARNING: Live ", "D3D12 WARNING: \tLive " // at the end, what a test did not dispose; FakeSdlGpu checks the device's own
         };
 
@@ -31,13 +30,18 @@ namespace ClassicUO.UnitTests.Graphics
         /// otherwise open a window.</summary>
         public readonly List<string> Messages = new();
 
+        /// <summary>Of Direct3D 12's debug layer, for clears to another value than the target was made for.</summary>
+        public int ClearWarnings { get; private set; }
+
         /// <summary>False: SDL found no validation layers for the debug mode; only its own checks and assertions work.</summary>
         public bool Validates { get; private set; } = true;
 
         /// <param name="debug">SDL's debug mode, with the validation layers of the driver if they are installed.</param>
         /// <param name="window">With the host and a hidden window, whose back buffer this then draws on.</param>
         /// <param name="formats">Of the shaders, without the host.</param>
-        public SdlGpuContext(string driver, int width, int height, bool debug, bool window = false, SDL_GPUShaderFormat formats = Formats)
+        /// <param name="copies">See <see cref="SdlGpuHost.AlwaysCopies"/>: the back buffer can then be read at any time.</param>
+        /// <param name="api">With a window: in place of SDL itself.</param>
+        public SdlGpuContext(string driver, int width, int height, bool debug, bool window = false, SDL_GPUShaderFormat formats = Formats, bool copies = true, ISdlGpuApi api = null)
         {
             _log = (_, _, priority, message) =>
             {
@@ -46,6 +50,10 @@ namespace ClassicUO.UnitTests.Graphics
                 if (text.Contains("Validation layers not found"))
                 {
                     Validates = false;
+                }
+                else if (text.Contains("The clear values do not match those passed to resource creation")) // a clear could be faster
+                {
+                    ClearWarnings++;
                 }
                 else if (priority >= SDL_LogPriority.SDL_LOG_PRIORITY_WARN && !Array.Exists(_harmless, text.Contains))
                 {
@@ -73,7 +81,7 @@ namespace ClassicUO.UnitTests.Graphics
                     Window = SDL_CreateWindow("", width, height, SDL_WindowFlags.SDL_WINDOW_HIDDEN);
                     if (Window == IntPtr.Zero) throw new InvalidOperationException(SDL_GetError());
 
-                    Host = new SdlGpuHost(new SdlGpuApi(), driver, true, false, Messages.Add, (stream, _, _, pixels) => stream.Write(pixels)) { DebugMode = debug };
+                    Host = new SdlGpuHost(api ?? new SdlGpuApi(), driver, true, false, Messages.Add, (stream, _, _, pixels) => stream.Write(pixels)) { DebugMode = debug, AlwaysCopies = copies };
                     Host.PrepareWindow();
                     Host.BindWindow(Window);
                     SDL_SetLogPriorities(SDL_LogPriority.SDL_LOG_PRIORITY_WARN); // the host sets that of the GPU part

@@ -54,6 +54,9 @@ namespace ClassicUO.UnitTests.Graphics
         /// <summary>The context is lost in this function.</summary>
         public string LostIn;
 
+        /// <summary>In which call of it, counted down.</summary>
+        public int LostInCall = 1;
+
         /// <summary>glGetError does not tell of a loss, only the reset status does.</summary>
         public bool SilentLoss;
 
@@ -181,7 +184,7 @@ namespace ClassicUO.UnitTests.Graphics
                 gl.PendingErrors.Enqueue(0x0502);
             }
 
-            if (name == gl.LostIn)
+            if (name == gl.LostIn && --gl.LostInCall <= 0)
             {
                 gl.ResetStatus = 0x8253;
             }

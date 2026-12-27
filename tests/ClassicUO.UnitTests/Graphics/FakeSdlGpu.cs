@@ -46,7 +46,7 @@ namespace ClassicUO.UnitTests.Graphics
             public Resource Colour, Depth;
             public Pipeline Pipeline;
             public bool VertexUniforms, PixelUniforms;
-            public bool Done, Cleaned, AskedForWindow, Acquired;
+            public bool Done, Cleaned, AskedForWindow, Acquired, Straight;
         }
 
         internal sealed record Drawn(byte[] Vertices, byte[] Indices, byte[] Texture);
@@ -107,6 +107,9 @@ namespace ClassicUO.UnitTests.Graphics
 
         /// <summary>The window shows nothing: SDL gives no texture and no error.</summary>
         public bool Minimised;
+
+        /// <summary>The window is on the screen, and still there is no texture: its surface is lost.</summary>
+        public bool NoTexture;
         public bool FailSwapchain, FailClaim, FailPresentMode, FailDevice;
 
         /// <summary>The hint or the variable, which another driver than the one asked for would come from.</summary>
@@ -160,6 +163,7 @@ namespace ClassicUO.UnitTests.Graphics
         }
 
         public void WindowSize(IntPtr window, out int width, out int height) => (width, height) = WindowPixels;
+        public bool WindowShows(IntPtr window) => !Minimised;
 
         public bool ClaimWindow(IntPtr device, IntPtr window)
         {
@@ -202,11 +206,11 @@ namespace ClassicUO.UnitTests.Graphics
             Check(Windows.ContainsKey(window), "acquired from a window that is not claimed");
             commands.AskedForWindow = true; // also when it then fails
             if (FailSwapchain) return false;
-            if (Minimised) return true;
+            if (Minimised || NoTexture) return true;
 
-            if (_swapchain == null || (_swapchain.Width, _swapchain.Height) != WindowPixels)
+            if (_swapchain == null || (_swapchain.Width, _swapchain.Height, _swapchain.Format) != (WindowPixels.Width, WindowPixels.Height, Window))
             {
-                _swapchain = new Resource { Name = "window", Width = WindowPixels.Width, Height = WindowPixels.Height, PixelSize = 4, Size = WindowPixels.Width * WindowPixels.Height * 4, Format = SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM };
+                _swapchain = new Resource { Name = "window", Width = WindowPixels.Width, Height = WindowPixels.Height, PixelSize = 4, Size = WindowPixels.Width * WindowPixels.Height * 4, Format = Window };
                 NewStore(_swapchain);
             }
 
@@ -217,6 +221,9 @@ namespace ClassicUO.UnitTests.Graphics
         }
 
         private const int Swapchain = 7; // no object of ours: SDL refuses its release
+
+        public SDL_GPUTextureFormat Window = SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM;
+        public SDL_GPUTextureFormat WindowFormat(IntPtr device, IntPtr window) => Windows.ContainsKey(window) ? Window : SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_INVALID;
 
         public void Blit(IntPtr handle, in SDL_GPUBlitInfo info)
         {
@@ -431,6 +438,20 @@ namespace ClassicUO.UnitTests.Graphics
 
             return Add(texture);
         }
+
+        /// <summary>The value that each texture was made for, of those that were made with one.</summary>
+        public readonly Dictionary<IntPtr, (SDL_FColor Colour, float Depth)> ClearValues = new();
+
+        public IntPtr CreateTarget(IntPtr device, in SDL_GPUTextureCreateInfo info, in SDL_FColor clear, float clearDepth)
+        {
+            IntPtr texture = CreateTexture(device, info);
+            if (texture != IntPtr.Zero) ClearValues[texture] = (clear, clearDepth);
+
+            return texture;
+        }
+
+        /// <summary>Clears that Direct3D 12's debug layer would warn of.</summary>
+        public int OtherClears;
 
         public void ReleaseTexture(IntPtr device, IntPtr texture)
         {
@@ -696,25 +717,41 @@ namespace ClassicUO.UnitTests.Graphics
         public IntPtr BeginRender(IntPtr commands, SDL_GPUColorTargetInfo* colour, SDL_GPUDepthStencilTargetInfo* depth)
         {
             CommandBuffer buffer = Get<CommandBuffer>(commands);
-            Store drawn = Get<Resource>(colour->texture).Active;
+            Resource target = colour->texture == Swapchain ? _swapchain : Get<Resource>(colour->texture);
+            Store drawn = target.Active;
             Use(buffer, drawn);
+
+            if (target == _swapchain)
+            {
+                Check(buffer.Acquired, "a pass on the window's texture, which this command buffer has not");
+                Check(depth == null || (Get<Resource>(depth->texture).Width, Get<Resource>(depth->texture).Height) == (target.Width, target.Height), "a depth of another size");
+                if (!buffer.Straight) buffer.Work.Add(() => Shown = drawn.Data); // the array that the later work writes to
+                buffer.Straight = true;
+            }
 
             if (colour->load_op == SDL_GPULoadOp.SDL_GPU_LOADOP_CLEAR)
             {
                 SDL_FColor c = colour->clear_color;
+                if (ClearValues.TryGetValue(colour->texture, out var made) && !made.Colour.Equals(c)) OtherClears++;
                 byte[] pixel = { (byte)(c.r * 255), (byte)(c.g * 255), (byte)(c.b * 255), (byte)(c.a * 255) };
                 buffer.Work.Add(() => { for (int i = 0; i < drawn.Data.Length; i++) drawn.Data[i] = pixel[i & 3]; });
             }
+            else if (colour->load_op == SDL_GPULoadOp.SDL_GPU_LOADOP_DONT_CARE)
+            {
+                buffer.Work.Add(() => Array.Fill(drawn.Data, (byte)0xCD)); // a driver may do that
+            }
+
+            if (depth != null && depth->load_op == SDL_GPULoadOp.SDL_GPU_LOADOP_CLEAR && ClearValues.TryGetValue(depth->texture, out var value) && value.Depth != depth->clear_depth) OtherClears++;
 
             buffer.What = "drawing";
             Array.Clear(buffer.Vertices);
             Array.Clear(buffer.Textures);
             buffer.Indices = null;
             buffer.Pipeline = null;
-            (buffer.Colour, buffer.Depth) = (Get<Resource>(colour->texture), depth == null ? null : Get<Resource>(depth->texture));
+            (buffer.Colour, buffer.Depth) = (target, depth == null ? null : Get<Resource>(depth->texture));
             Check(colour->store_op == SDL_GPUStoreOp.SDL_GPU_STOREOP_STORE && (depth == null || depth->store_op == SDL_GPUStoreOp.SDL_GPU_STOREOP_STORE &&
                 depth->stencil_store_op == SDL_GPUStoreOp.SDL_GPU_STOREOP_STORE), "a pass that does not store");
-            Calls.Add($"pass:{Get<Resource>(colour->texture).Name} {Op(colour->load_op)}{(depth == null ? "" : $" {Get<Resource>(depth->texture).Name} {Op(depth->load_op)}/{Op(depth->stencil_load_op)}")}");
+            Calls.Add($"pass:{target.Name} {Op(colour->load_op)}{(depth == null ? "" : $" {Get<Resource>(depth->texture).Name} {Op(depth->load_op)}/{Op(depth->stencil_load_op)}")}");
 
             return Begin(commands, true);
 
@@ -863,6 +900,7 @@ namespace ClassicUO.UnitTests.Graphics
         public string Adapter(IntPtr device) => null;
         public bool WaitIdle(IntPtr device) => true;
         public void WindowSize(IntPtr window, out int width, out int height) => (width, height) = (64, 32);
+        public bool WindowShows(IntPtr window) => true;
         public bool ClaimWindow(IntPtr device, IntPtr window) => true;
         public void ReleaseWindow(IntPtr device, IntPtr window) { }
         public bool SupportsPresentMode(IntPtr device, IntPtr window, SDL_GPUPresentMode mode) => true;
@@ -882,6 +920,8 @@ namespace ClassicUO.UnitTests.Graphics
         public bool Supports(IntPtr device, SDL_GPUTextureFormat format, SDL_GPUTextureUsageFlags usage) => true;
         public SDL_GPUShaderFormat ShaderFormats(IntPtr device) => SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_SPIRV;
         public IntPtr CreateTexture(IntPtr device, in SDL_GPUTextureCreateInfo info) => Next();
+        public IntPtr CreateTarget(IntPtr device, in SDL_GPUTextureCreateInfo info, in SDL_FColor clear, float clearDepth) => Next();
+        public SDL_GPUTextureFormat WindowFormat(IntPtr device, IntPtr window) => SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM;
         public IntPtr CreateSampler(IntPtr device, in SDL_GPUSamplerCreateInfo info) => Next();
         public void ReleaseSampler(IntPtr device, IntPtr sampler) { }
         public IntPtr CreateShader(IntPtr device, in SDL_GPUShaderCreateInfo info) => Next();

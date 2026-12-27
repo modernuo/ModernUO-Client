@@ -716,6 +716,9 @@ public sealed unsafe partial class Renderer : IDisposable
         public int TransRunCount;
         /// <summary>Override hash (OverrideSlots entries) or null; uploaded only when non-null.</summary>
         public OverrideEntry[] Overrides;
+        /// <summary>With <see cref="SharesFrame"/>: the host's command buffer, with no pass open. Zero: it has none, the frame is
+        /// lost and nothing is taken from the upload queues.</summary>
+        public IntPtr Commands;
         /// <summary>External mode: the host's colour target this frame (re-fetched every frame: hosts recreate it on resize).</summary>
         public IntPtr Target;
         public uint TargetWidth, TargetHeight;
@@ -739,11 +742,60 @@ public sealed unsafe partial class Renderer : IDisposable
     public uint TargetW, TargetH;
     public int ViewportW, ViewportH;
 
-    /// <summary>Records and submits one frame on its own command buffer. Returns false if the swapchain was unavailable
-    /// (minimized) or the external target is missing. In external mode call it before the host submits the command
-    /// buffer that samples the target: queue order then has the world finished first.</summary>
     readonly record struct FrameTarget(IntPtr Command, IntPtr Texture, uint Width, uint Height, SDL_GPUTextureFormat Format, bool Drawable);
 
+    /// <summary>External mode, set before the first frame: the frame is recorded into the host's command buffer
+    /// (<see cref="FrameInput.Commands"/>), at the place where the host calls, and submitted by the host, which then calls
+    /// <see cref="FrameSubmitted"/>. False: each frame has a command buffer of its own and is submitted at once.</summary>
+    public bool SharesFrame;
+    bool _recorded; // into the host's command buffer, which is not submitted yet
+
+    /// <summary>The device made a texture of an integer format to sample from, as the animation pages are. The shaders only Load
+    /// from it, which every driver of ours can, but SDL's debug mode refuses it.</summary>
+    public bool HasIntegerTexture => _dummyAnimTex != IntPtr.Zero;
+
+    /// <summary>With <see cref="SharesFrame"/>, asked before each submit of the host's: it carries staging copies, or an earlier
+    /// failed one is not resolved.</summary>
+    public bool WantsFence => _copies.NeedsFence;
+
+    /// <summary>With <see cref="SharesFrame"/>, after each submit of the host's, also one that holds nothing of this renderer.
+    /// Never blocks.</summary>
+    /// <param name="sent">False: the submit failed, though the GPU may have got it all the same.</param>
+    /// <param name="fence">Its fence when <see cref="WantsFence"/> asked for one; it is released here once it is done.</param>
+    public void FrameSubmitted(bool sent, IntPtr fence)
+    {
+        bool recorded = _recorded;
+        _recorded = false;
+        if (sent)
+        {
+            long serial = _copies.Submit();
+            if (fence != IntPtr.Zero) _copies.Track(serial, fence);
+            _copies.Poll(); // here too: the host also submits frames without a world, and nobody else would give the fences back
+            return;
+        }
+        if (!recorded) return;
+        _copies.Failed(_copies.Submit());
+        InvalidateUploadContents();
+        FramesLost++;
+        _contentsLost = true;
+    }
+
+    /// <summary>Frames of the host's that failed to be submitted with something of this renderer in them.</summary>
+    public int FramesLost;
+    bool _contentsLost;
+
+    /// <summary>Once after a lost frame: its uploads, and the copies into arrays that grew, may never have run.</summary>
+    internal bool TakeContentsLost()
+    {
+        bool lost = _contentsLost;
+        _contentsLost = false;
+        return lost;
+    }
+
+    /// <summary>Records one frame, and submits it unless the host does (<see cref="SharesFrame"/>). Returns false if the swapchain
+    /// was unavailable (minimized), or the external target or the host's command buffer is missing. In external mode with a
+    /// command buffer of its own call it before the host submits the one that samples the target: queue order then has the
+    /// world finished first.</summary>
     public bool RenderFrame(ref FrameInput f)
     {
         if (!AcquireFrameTarget(ref f, out var target)) return false;
@@ -778,7 +830,8 @@ public sealed unsafe partial class Renderer : IDisposable
     {
         frameTarget = default;
         if (Mode == RendererMode.External && !f.StreamOnly && (f.Target == IntPtr.Zero || f.TargetWidth == 0 || f.TargetHeight == 0)) return false;
-        var cmd = SDL_AcquireGPUCommandBuffer(Device);
+        if (SharesFrame && f.Commands == IntPtr.Zero) return false; // the host counts it
+        var cmd = SharesFrame ? f.Commands : SDL_AcquireGPUCommandBuffer(Device);
         if (cmd == IntPtr.Zero)
         {
             SubmitFailures++;
@@ -807,6 +860,7 @@ public sealed unsafe partial class Renderer : IDisposable
                 drawable = false;
             }
         }
+        _recorded = SharesFrame;
         frameTarget = new FrameTarget(cmd, target, tw, th, format, drawable);
         return true;
     }
@@ -1087,9 +1141,10 @@ public sealed unsafe partial class Renderer : IDisposable
 
     /// <summary>Submits the frame command buffer; with a fence (tracked by <see cref="Copies"/>) when it carries page
     /// staging copies, so their slots can be reused once it signals, or when an earlier failed submit still waits for a
-    /// later fence (<see cref="CopyRetirement.Failed"/>).</summary>
+    /// later fence (<see cref="CopyRetirement.Failed"/>). The host's command buffer is left to the host.</summary>
     bool SubmitFrame(IntPtr cmd)
     {
+        if (SharesFrame) return true; // FrameSubmitted
         if (!_copies.NeedsFence)
         {
             bool ok = SDL_SubmitGPUCommandBuffer(cmd);
@@ -1243,8 +1298,9 @@ public sealed unsafe partial class Renderer : IDisposable
     {
         if (!SDL_QueryGPUFence(Device, fence)) return false;
         // A query alone does not service SDL's deferred destroys. This already-signalled wait retires command refs too.
-        if (!TryWaitFence(fence)) throw new GpuFenceException("copy retirement: " + SDL_GetError());
-        return true;
+        if (TryWaitFence(fence)) return true;
+        // The host has other uses for the device: it goes on, and the fence is kept until a wait succeeds.
+        return SharesFrame ? false : throw new GpuFenceException("copy retirement: " + SDL_GetError());
     }
 
     /// <summary>Waits for <paramref name="fence"/> and releases it, also when the wait fails; a failed wait (e.g. device
@@ -1346,7 +1402,9 @@ public sealed unsafe partial class Renderer : IDisposable
         _disposed = true;
         // a failed wait (device lost) must not stop the releases below
         try { DrainInFlight(); } catch (GpuFenceException e) { Console.Error.WriteLine("renderer dispose: " + e.Message); }
-        _copies?.Dispose(); // fences a failed drain left
+        // Fences a failed drain left. On a host's device that goes on, SDL would give them to its next submits while they may still
+        // get their signal: they are left to the device.
+        if (!SharesFrame) _copies?.Dispose();
 #if CUO_DEVTOOLS
         DisposeCotProbe();
 #endif

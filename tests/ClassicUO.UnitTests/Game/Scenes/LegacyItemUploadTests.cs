@@ -11,11 +11,13 @@ namespace ClassicUO.UnitTests.Game.Scenes
         private struct Target : LegacyItemUpload.ITarget
         {
             public int Bytes, First, Last;
-            public void Write(IntPtr data, int bytes)
+            public bool Write(IntPtr data, int bytes)
             {
                 Bytes = bytes;
                 First = Marshal.ReadByte(data);
                 Last = Marshal.ReadByte(data, bytes - 1);
+
+                return true;
             }
         }
 

@@ -1695,7 +1695,7 @@ namespace ClassicUO.Game.Scenes
                 }
             }
 #endif
-            if (retryCandidate && !renderTargets.TryBeginWorldCandidate(batcher.Gfx))
+            if (retryCandidate && !renderTargets.TryBeginWorldCandidate(batcher.Gfx, Client.Game.GraphicsHost))
             {
                 Client.Game.RequestArtFallback(gpu.World.Pages.ArtOutcome with { Reason = Uo.Render.ArtFallbackReason.GrowthAllocationFailed });
                 renderTargets.WorldLoading = !renderTargets.HasCompleteWorld;

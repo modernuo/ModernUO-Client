@@ -8,8 +8,8 @@ namespace ClassicUO.Graphics.SdlGpu
 {
     /// <summary>
     /// The host that draws with SDL_GPU on a window of ours: the device, presenting, the present mode, resizing. After the start
-    /// of SDL's video. It draws into a texture of its own and copies that to the window at the end of the frame, so the window's
-    /// texture may have another size and another format (BGRA).
+    /// of SDL's video. A frame is drawn into the window's texture. One that is read (<see cref="WillRead"/>), or whose window has
+    /// another size or format by now, is drawn into a texture of ours and copied at its end.
     /// </summary>
     /// <remarks>SDL makes the window's textures again by itself when the window changes. Two frames may be in flight, SDL's
     /// default.</remarks>
@@ -27,7 +27,7 @@ namespace ClassicUO.Graphics.SdlGpu
         private readonly string _driver;
         private readonly Action<string> _log;
         private readonly SavePicture _savePicture;
-        private bool _vsync, _mailbox, _claimed, _saidVsync, _modeFailed, _resizeFailed, _asked, _disposed;
+        private bool _vsync, _mailbox, _claimed, _saidVsync, _modeFailed, _modeWaits, _resizeFailed, _asked, _disposed;
         private int _failures; // of the device, those that were looked at
         private IntPtr _window;
         private SdlGpuGfxDevice _device;
@@ -66,12 +66,21 @@ namespace ClassicUO.Graphics.SdlGpu
         /// Direct3D 12 device in this mode NVIDIA's driver ends the process when a Vulkan device is destroyed.</summary>
         public bool DebugMode { get; init; }
 
-        /// <summary>The SDL_GPUDevice*, for the GPU renderer; zero without one.</summary>
+        /// <summary>Every frame is drawn into a texture of ours and copied to the window, for a comparison. Otherwise only those
+        /// that cannot be drawn into the window's texture.</summary>
+        public bool AlwaysCopies { get; init; }
+
+        /// <summary>The SDL_GPUDevice*; zero without one.</summary>
         public IntPtr Device { get; private set; }
 
         /// <inheritdoc/>
         /// <remarks>SDL_GPU needs no flag, also not on Vulkan and Metal.</remarks>
-        public override ulong PrepareWindow() => 0;
+        public override ulong PrepareWindow()
+        {
+            CheckThread();
+
+            return 0;
+        }
 
         /// <inheritdoc/>
         /// <remarks>Makes the device with all it needs for a frame.</remarks>
@@ -115,7 +124,7 @@ namespace ClassicUO.Graphics.SdlGpu
 
             try
             {
-                _device = new SdlGpuGfxDevice(_api, Device, Math.Max(width, 1), Math.Max(height, 1), window);
+                _device = new SdlGpuGfxDevice(_api, Device, Math.Max(width, 1), Math.Max(height, 1), window, AlwaysCopies);
             }
             catch (NotSupportedException e)
             {
@@ -134,6 +143,7 @@ namespace ClassicUO.Graphics.SdlGpu
         /// another one by now, this is a <see cref="Resize"/>: without memory the old one stays.</remarks>
         public override GfxDevice CreateDevice(IntPtr window, int pixelWidth, int pixelHeight, byte[] program)
         {
+            CheckThread();
             ArgumentOutOfRangeException.ThrowIfNegativeOrZero(pixelWidth);
             ArgumentOutOfRangeException.ThrowIfNegativeOrZero(pixelHeight);
 
@@ -155,23 +165,85 @@ namespace ClassicUO.Graphics.SdlGpu
 
         public override bool BeginFrame() => HasDevice;
 
+        public override bool WillRead()
+        {
+            CheckThread();
+
+            return _device?.WillRead() ?? false;
+        }
+
+        public override long WindowWait => _device?.WindowWait ?? 0;
+
         /// <inheritdoc/>
-        /// <remarks>Waits here for the window's texture, when the frame is recorded. A window that shows nothing gives none: the
-        /// frame is drawn, and the picture stays in the back buffer.</remarks>
+        /// <remarks>The wait for the window's texture is at the first draw on the back buffer, or here for a copy. A window that
+        /// shows nothing gives none, and what is drawn on the back buffer is left out. From one on the screen that is no failure, but nobody has seen
+        /// the frame: SDL's Vulkan driver does it when the surface is lost.</remarks>
         public override void Present()
         {
             CheckThread();
-            _device.Present();
-            PresentFailed = _failures != _device.FailedSubmits;
+            _device.Present(out bool shown);
+            PresentFailed = !shown && _api.WindowShows(_window);
 
-            if (PresentFailed)
+            if (_modeWaits)
             {
+                _modeWaits = false;
+                ApplyPresentMode();
+            }
+
+            if (_failures != _device.FailedSubmits)
+            {
+                PresentFailed = true;
+
                 if (_failures == 0)
                 {
                     _log?.Invoke($"SDL_GPU ({_driver}) lost a frame: {_device.SubmitError}; the next failures are not logged");
                 }
 
                 _failures = _device.FailedSubmits;
+            }
+        }
+
+        // ---- for the GPU renderer ----
+
+        public override IntPtr SdlGpuDevice => Device;
+        public override string SdlGpuBackend => Device == IntPtr.Zero ? null : _driver;
+
+        // an R8_UINT texture with sampler usage: SDL asserts there, which opens a box
+        public override string GpuRendererRefusal => DebugMode ? "SDL's debug mode refuses the integer textures of the GPU renderer" : null;
+
+        public override IntPtr SdlGpuTextureOf(GfxTarget target)
+        {
+            CheckThread();
+
+            return _device != null && _device.Owns(target) ? ((SdlGpuTarget)target).Handle : IntPtr.Zero;
+        }
+
+        public override bool SharesFrame => true;
+        public override int FrameSubmits => _device?.LastFrameSubmits ?? 0;
+        public override bool FrameCopied => _device is { LastFrameCopied: true };
+
+        public override IntPtr FrameCommands()
+        {
+            CheckThread();
+            _device.EndPass();
+
+            return _device.Commands();
+        }
+
+        /// <exception cref="InvalidOperationException">There is a receiver already: both would release the fences.</exception>
+        public override ISubmitReceiver SubmitReceiver
+        {
+            get => _device?.Receiver;
+            set
+            {
+                CheckThread();
+
+                if (_device == null)
+                {
+                    return;
+                }
+
+                _device.Receiver = value != null && _device.Receiver != null ? throw new InvalidOperationException("The submits have a receiver") : value;
             }
         }
 
@@ -210,6 +282,14 @@ namespace ClassicUO.Graphics.SdlGpu
         {
             if (!_claimed)
             {
+                return;
+            }
+
+            // SDL makes the window's textures again, and the frame's commands have one
+            if (_device is { HoldsWindow: true })
+            {
+                _modeWaits = true;
+
                 return;
             }
 
@@ -293,6 +373,8 @@ namespace ClassicUO.Graphics.SdlGpu
 
             return false;
         }
+
+        public override bool KeepsBackBuffer => AlwaysCopies;
 
         public override bool SaveBackBuffer(string path)
         {

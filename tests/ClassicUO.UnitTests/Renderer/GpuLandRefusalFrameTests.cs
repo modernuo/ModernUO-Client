@@ -41,7 +41,7 @@ public class GpuLandRefusalFrameTests
         var worldType = context.Gpu.GetType("Uo.Render.WorldRenderer")!;
         var rendererType = context.Gpu.GetType("Uo.Render.Renderer")!;
         var instance = RuntimeHelpers.GetUninitializedObject(sceneType);
-        var host = Activator.CreateInstance(hostType, BindingFlags.NonPublic | BindingFlags.Instance, null, new object?[] { IntPtr.Zero, null }, null)!;
+        var host = Activator.CreateInstance(hostType, BindingFlags.NonPublic | BindingFlags.Instance, null, new object?[] { new ClassicUO.Graphics.Fna.FnaHost(new ClassicUO.UnitTests.Graphics.FakeFnaHostDevice(), false, false), null }, null)!;
         var world = RuntimeHelpers.GetUninitializedObject(worldType);
         Set(host, "_world", world);
         Set(world, "Renderer", RuntimeHelpers.GetUninitializedObject(rendererType));
@@ -101,18 +101,19 @@ public class GpuLandRefusalFrameTests
         {
             var hostDefinition = client.Types.Single(t => t.Name == "GpuWorldRenderer");
             var interop = new MethodDefinition("TestTexture", Mono.Cecil.MethodAttributes.Private | Mono.Cecil.MethodAttributes.Static, client.TypeSystem.IntPtr);
+            interop.Parameters.Add(new ParameterDefinition(client.ImportReference(typeof(ClassicUO.Graphics.GfxHost))));
             interop.Parameters.Add(new ParameterDefinition(client.ImportReference(typeof(ClassicUO.Graphics.GfxTexture))));
             hostDefinition.Methods.Add(interop);
             var il = interop.Body.GetILProcessor();
             il.Emit(OpCodes.Ldc_I4_1); il.Emit(OpCodes.Conv_I); il.Emit(OpCodes.Ret);
             foreach (var instruction in hostDefinition.Methods.Single(m => m.Name == "Render").Body.Instructions)
-                if (instruction.Operand is MethodReference method && method.Name == "SdlGpuTexture") instruction.Operand = interop;
+                if (instruction.Operand is MethodReference method && method.Name == "SdlGpuTextureOf") (instruction.OpCode, instruction.Operand) = (OpCodes.Call, interop);
             LandWorkSpy.Instrument(client, hostDefinition);
         });
         var hostType = context.Client.GetType(typeof(GpuWorldRenderer).FullName!)!;
         var worldType = context.Gpu.GetType("Uo.Render.WorldRenderer")!;
         var rendererType = context.Gpu.GetType("Uo.Render.Renderer")!;
-        var host = Activator.CreateInstance(hostType, BindingFlags.NonPublic | BindingFlags.Instance, null, new object?[] { IntPtr.Zero, null }, null)!;
+        var host = Activator.CreateInstance(hostType, BindingFlags.NonPublic | BindingFlags.Instance, null, new object?[] { new ClassicUO.Graphics.Fna.FnaHost(new ClassicUO.UnitTests.Graphics.FakeFnaHostDevice(), false, false), null }, null)!;
         var world = RuntimeHelpers.GetUninitializedObject(worldType);
         Set(host, "_world", world);
         Set(world, "Renderer", RuntimeHelpers.GetUninitializedObject(rendererType));
@@ -171,7 +172,7 @@ public class GpuLandRefusalFrameTests
         var sceneType = context.Client.GetType(typeof(GameScene).FullName!)!;
         var renderer = RuntimeHelpers.GetUninitializedObject(rendererType);
         var world = RuntimeHelpers.GetUninitializedObject(worldType);
-        var host = Activator.CreateInstance(hostType, BindingFlags.NonPublic | BindingFlags.Instance, null, new object?[] { IntPtr.Zero, null }, null)!;
+        var host = Activator.CreateInstance(hostType, BindingFlags.NonPublic | BindingFlags.Instance, null, new object?[] { new ClassicUO.Graphics.Fna.FnaHost(new ClassicUO.UnitTests.Graphics.FakeFnaHostDevice(), false, false), null }, null)!;
         var scene = RuntimeHelpers.GetUninitializedObject(sceneType);
         Set(renderer, "Mode", Enum.ToObject(rendererType.GetField("Mode")!.FieldType, 2));
         Set(renderer, "ColorFormat", Enum.Parse(rendererType.GetField("ColorFormat")!.FieldType, "SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM"));

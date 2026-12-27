@@ -44,10 +44,10 @@ namespace ClassicUO
         private readonly RenderLists _renderLists = new();
         private bool _suppressedDraw;
         private bool _loggedWorldTexture;
-        private IntPtr _gpuDevice;
         private GpuWorldRenderer _gpuWorld;
         private bool _gpuWorldFailed;
-        private string _worldShotPath;
+        private readonly List<(string Path, string Note)> _worldShots = new List<(string, string)>();
+        private long _waitBeforeComposite;
         private string _screenshotPath; // a screenshot the next Draw saves (GfxHost.KeepsBackBuffer)
         private float _displayScale, _displayDensity;
 
@@ -469,6 +469,11 @@ namespace ClassicUO
             GfxRecorder.Attach(Gfx, Log.Info);
 #endif
             _uoSpriteBatch = new UltimaBatcher2D(Gfx);
+
+            if (Gfx.IsLost)
+            {
+                throw new InvalidOperationException($"{graphics.DriverName} lost its context while it started: {Gfx.LostReason}"); // the buffers made after it hold nothing
+            }
         }
 
         void IHostedGame.Initialize()
@@ -511,14 +516,13 @@ namespace ClassicUO
 
         void IHostedGame.Load()
         {
-            _gpuDevice = FnaGraphicsHost?.SdlGpuDevice ?? IntPtr.Zero;
             Log.Info($"present mode {PresentMode} (vsync {GraphicsHost.VSync}, vsync_mailbox {Settings.GlobalSettings.VsyncMailbox})");
             Log.Info($"SDL3 {SDL_GetRevision()}");
             if (Log.IsEnabled(LogTypes.Trace))
             {
-                Log.Trace(_gpuDevice != IntPtr.Zero
-                    ? $"SDL_GPU device 0x{_gpuDevice:X}: driver={FnaGraphicsHost.SdlGpuBackend} shaders={FnaGraphicsHost.SdlGpuShaderFormats}"
-                    : FnaGraphicsHost == null ? $"{GraphicsHost.DriverName}: no interop with the GPU renderer" : "no SDL_GPU device; GPU interop disabled");
+                Log.Trace(GraphicsHost.SdlGpuDevice != IntPtr.Zero
+                    ? $"SDL_GPU device 0x{GraphicsHost.SdlGpuDevice:X}: driver={GraphicsHost.SdlGpuBackend} shaders={SDL_GetGPUShaderFormats(GraphicsHost.SdlGpuDevice)}"
+                    : $"{GraphicsHost.DriverName}: no SDL_GPU device; no GPU renderer");
             }
 
             RefuseWithoutShaders();
@@ -703,7 +707,7 @@ namespace ClassicUO
         // RendererStartup's world probe: the Gpu world pass for map 0, kept for the session (a facet change recreates it)
         private string CreateStartupGpuWorld()
         {
-            _gpuWorld = GpuWorldRenderer.TryCreate(_gpuDevice, UO.FileManager, out string error);
+            _gpuWorld = GpuWorldRenderer.TryCreate(GraphicsHost, UO.FileManager, out string error);
 
             if (_gpuWorld != null && !_gpuWorld.TryEnsureFacet(0, out error))
             {
@@ -727,7 +731,7 @@ namespace ClassicUO
 
             if (_gpuWorld == null)
             {
-                _gpuWorld = GpuWorldRenderer.TryCreate(_gpuDevice, UO.FileManager, out string error);
+                _gpuWorld = GpuWorldRenderer.TryCreate(GraphicsHost, UO.FileManager, out string error);
                 _gpuWorldFailed = _gpuWorld == null;
 
                 if (_gpuWorldFailed)
@@ -1537,6 +1541,12 @@ namespace ClassicUO
             DevTools.TransitionTelemetry.BeginDraw();
 #endif
             _drawStartTs = Stopwatch.GetTimestamp();
+
+            if (ReadsPicture)
+            {
+                GraphicsHost.WillRead();
+            }
+
             if (LoopStats.On) LoopStats.NoteDraw();
             bool assetFallback = AssetWake.FallbackTick != long.MaxValue && Time.Ticks >= AssetWake.FallbackTick;
             bool assetScheduled = assetFallback && AssetWake.FallbackScheduled;
@@ -1572,10 +1582,10 @@ namespace ClassicUO
             RefreshGeometry();
             _renderTargets.EnsureSizes(Gfx, _geometry);
 
-            if (!_loggedWorldTexture && _gpuDevice != IntPtr.Zero && _renderTargets.WorldRenderTarget != null)
+            if (!_loggedWorldTexture && GraphicsHost.SdlGpuDevice != IntPtr.Zero && _renderTargets.WorldRenderTarget != null)
             {
                 _loggedWorldTexture = true;
-                Log.Trace($"WorldRenderTarget SDL_GPUTexture: 0x{FnaHost.SdlGpuTexture(_renderTargets.WorldRenderTarget):X}");
+                Log.Trace($"WorldRenderTarget SDL_GPUTexture: 0x{GraphicsHost.SdlGpuTextureOf(_renderTargets.WorldRenderTarget):X}");
             }
 
 #if CUO_DEVTOOLS
@@ -1654,6 +1664,7 @@ namespace ClassicUO
                 FrameStats.AddTicks(FramePhase.UiFna, UltimaBatcher2D.FrameGpuTicks - uiFna0);
             }
 
+            _waitBeforeComposite = GraphicsHost.WindowWait;
             FrameStats.Begin(FramePhase.Composite);
             long bakedBefore = _renderTargets.BorderBakeState.BakedPixels;
             _renderTargets.Draw(_uoSpriteBatch);
@@ -1674,10 +1685,24 @@ namespace ClassicUO
             Game.Scenes.FrameBurst.AfterComposite(_renderTargets, GraphicsHost.BackBufferWidth, GraphicsHost.BackBufferHeight);
 #endif
 
-            if (_worldShotPath != null)
+            if (WorldShotPending)
             {
-                SaveWorldShot(_worldShotPath);
-                _worldShotPath = null;
+                if (GraphicsHost.WillRead())
+                {
+                    foreach ((string path, string note) in _worldShots)
+                    {
+                        if (!SaveWorldShot(path, note))
+                        {
+                            Log.Warn($"World shot not saved: {path}");
+                        }
+                    }
+
+                    _worldShots.Clear();
+                }
+                else
+                {
+                    _changePending = true; // asked for too late in this frame: the next one, also when the client draws only on change
+                }
             }
 
             if (_screenshotPath != null)
@@ -1696,18 +1721,28 @@ namespace ClassicUO
             FrameStats.End(FramePhase.Draw);
         }
 
+        // This frame's Draw reads the back buffer, or a target after the composite.
+        private bool ReadsPicture => _screenshotPath != null || WorldShotPending
+#if CUO_DEVTOOLS
+            || DevTools.TransitionTelemetry.Enabled || Game.Scenes.LightFrameLog.Active || Game.Scenes.FrameBurst.Active || GfxRecorder.Records(Gfx)
+#endif
+            ;
+
         void IHostedGame.EndFrame()
         {
+            long windowWait = GraphicsHost.WindowWait; // in the drawing, and part of the present
             // the frame build time (Draw to Present, without the present) for the debug overlay's possible frames/s
-            CUOEnviroment.LastFrameBuildMs = (Stopwatch.GetTimestamp() - _drawStartTs) * 1000.0 / Stopwatch.Frequency;
+            CUOEnviroment.LastFrameBuildMs = (Stopwatch.GetTimestamp() - _drawStartTs - windowWait) * 1000.0 / Stopwatch.Frequency;
 #if CUO_DEVTOOLS
             GfxRecorder.EndFrame(Gfx);
-            long presentStart = VsyncPresentCheck.On ? Stopwatch.GetTimestamp() : 0;
+            long presentStart = VsyncPresentCheck.On ? Stopwatch.GetTimestamp() - windowWait : 0;
 #endif
             if (DevBench.FrameStats)
             {
-                FrameStats.BeforeEndDraw();
+                FrameStats.BeforeEndDraw(windowWait, windowWait - _waitBeforeComposite);
                 GraphicsHost.Present();
+                FrameStats.Set(FrameCounter.GpuSubmits, GraphicsHost.FrameSubmits);
+                FrameStats.Set(FrameCounter.GpuCopiedFrames, GraphicsHost.FrameCopied ? 1 : 0);
                 FrameStats.AfterEndDraw();
             }
             else
@@ -1725,6 +1760,10 @@ namespace ClassicUO
             if (GraphicsHost.PresentFailed)
             {
                 _changePending = true; // nobody has seen it: again, at the usual rate
+
+                // and it may never have been drawn, so the kept UI and the baked border may still be those before it
+                _uiCache.Invalidate();
+                NoteUiChangedEverywhere();
             }
 
             _totalFrames++;
@@ -2280,25 +2319,31 @@ namespace ClassicUO
             Settings.GlobalSettings.Save();
         }
 
-        // DevBench: the world render target of the next drawn frame, without UI, as a PNG
-        internal void RequestWorldShot(string path) => _worldShotPath = path;
+        // DevBench: the world render target of the next drawn frame, without UI, as a PNG. During a Draw it is that frame, if it
+        // can still be read. All that wait get the same frame.
+        /// <param name="note">Logged when the file is there.</param>
+        internal void RequestWorldShot(string path, string note = null)
+        {
+            _worldShots.Add((path, note));
+            GraphicsHost.WillRead();
+        }
 
-        internal bool WorldShotPending => _worldShotPath != null;
+        internal bool WorldShotPending => _worldShots.Count != 0;
 
-        private void SaveWorldShot(string path)
+        private bool SaveWorldShot(string path, string note)
         {
             var rt = _renderTargets.WorldRenderTarget;
 
             if (rt == null || rt.IsDisposed)
             {
-                return;
+                return false;
             }
 
             Directory.CreateDirectory(Path.GetDirectoryName(path));
 
             if (!Images.SaveTarget(Gfx, path, rt))
             {
-                return;
+                return false;
             }
 
             var lights = _renderTargets.LightRenderTarget;
@@ -2321,7 +2366,14 @@ namespace ClassicUO
             if (!Gfx.IsLost)
             {
                 Log.Info($"World render target saved: {path}");
+
+                if (note != null)
+                {
+                    Log.Info(note);
+                }
             }
+
+            return true;
         }
 
         /// <summary>A screenshot was asked for and the next Draw saves it.</summary>

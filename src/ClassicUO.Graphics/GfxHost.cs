@@ -16,6 +16,18 @@ namespace ClassicUO.Graphics
         Unknown
     }
 
+    /// <summary>See <see cref="GfxHost.SubmitReceiver"/>.</summary>
+    public interface ISubmitReceiver
+    {
+        /// <summary>Asked just before the submit.</summary>
+        bool WantsFence { get; }
+
+        /// <summary>After each submit of drawing, also the one of a read-back in the middle of a frame.</summary>
+        /// <param name="sent">False: it failed. The GPU may have got it all the same.</param>
+        /// <param name="fence">Zero, or the fence that was wanted. The receiver releases it, and not before it is done.</param>
+        void Submitted(bool sent, IntPtr fence);
+    }
+
     /// <summary>
     /// What the window and the loop need of a graphics backend besides <see cref="GfxDevice"/>: making the device on a window,
     /// the size of the back buffer, how it is presented, resets, the names for the log and the screenshot. One object per
@@ -46,9 +58,42 @@ namespace ClassicUO.Graphics
         /// <summary>Once, right after the window is made: takes it for this backend. The last step that may refuse; the caller
         /// then disposes this object and the window, and can start with another backend.</summary>
         /// <exception cref="InvalidOperationException">The driver refuses; the message says why.</exception>
-        public virtual void BindWindow(IntPtr window)
-        {
-        }
+        public virtual void BindWindow(IntPtr window) => CheckThread();
+
+        // ---- for the GPU renderer, which draws with SDL_GPU itself ----
+
+        /// <summary>The SDL_GPUDevice* this backend draws with, or zero: then there is no GPU renderer.</summary>
+        public virtual IntPtr SdlGpuDevice => IntPtr.Zero;
+
+        /// <summary>SDL's name of its driver ("vulkan"), or null without the device.</summary>
+        public virtual string SdlGpuBackend => null;
+
+        /// <summary>The SDL_GPUTexture* behind a target; zero without one. Ask every frame: targets are made again on a resize.
+        /// </summary>
+        public virtual IntPtr SdlGpuTextureOf(GfxTarget target) => IntPtr.Zero;
+
+        /// <summary>The GPU renderer records into the frame's command buffer, so it runs in the order of the calls. False: it submits
+        /// its own at once, before all that is drawn through <see cref="Gfx"/> in the same frame.</summary>
+        public virtual bool SharesFrame => false;
+
+        /// <summary>With <see cref="SharesFrame"/>: ends the pass and gives the frame's command buffer. After the use of it call
+        /// <see cref="GfxDevice.ForgetState"/>. Zero: there is none, and the frame is lost.</summary>
+        public virtual IntPtr FrameCommands() => IntPtr.Zero;
+
+        /// <summary>With <see cref="SharesFrame"/>: who is told of each submit of a frame's command buffer. One at a time; null takes
+        /// it away. The end of the host tells nothing, so the receiver waits and releases its fences before it.</summary>
+        public virtual ISubmitReceiver SubmitReceiver { get => null; set { } }
+
+        /// <summary>Why the GPU renderer must not be made on this device; null: it may.</summary>
+        public virtual string GpuRendererRefusal => null;
+
+        /// <summary>Submits of the last frame, its uploads' too; 0 when the backend does not know.</summary>
+        public virtual int FrameSubmits => 0;
+
+        /// <summary>The last frame was drawn apart and then copied to the window. False when the backend does not know.</summary>
+        public virtual bool FrameCopied => false;
+
+        // ---- the device ----
 
         /// <summary>Once.</summary>
         /// <param name="window">The SDL window; it must outlive this object.</param>
@@ -70,6 +115,15 @@ namespace ClassicUO.Graphics
 
         /// <summary>False: there is nothing to draw with, so no <see cref="Present"/> either.</summary>
         public abstract bool BeginFrame();
+
+        /// <summary>Before the first draw of a frame of which something is read after its first draw on the back buffer: the back
+        /// buffer itself or a target. For that one frame. Without it such a read may fail.</summary>
+        /// <returns>False: too late for this frame, whose reads fail.</returns>
+        public virtual bool WillRead() => true;
+
+        /// <summary>Stopwatch ticks that this frame has waited for the window while it was drawn, until <see cref="Present"/>. For
+        /// the statistics, which count that wait as presenting.</summary>
+        public virtual long WindowWait => 0;
 
         /// <summary>Shows the back buffer. No target may be current.</summary>
         public abstract void Present();
@@ -122,7 +176,8 @@ namespace ClassicUO.Graphics
         public abstract void Resize(int pixelWidth, int pixelHeight);
 
         /// <summary>False: after <see cref="Present"/> the back buffer's contents are undefined, so
-        /// <see cref="SaveBackBuffer"/> is only for between the drawing and the <see cref="Present"/>.</summary>
+        /// <see cref="SaveBackBuffer"/> is only for between the drawing and the <see cref="Present"/> of a frame that
+        /// <see cref="WillRead"/> was called for.</summary>
         public virtual bool KeepsBackBuffer => true;
 
         /// <summary>Writes the back buffer to a PNG file, as it will be presented. Waits for the GPU and allocates. When it

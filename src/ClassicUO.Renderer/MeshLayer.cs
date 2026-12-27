@@ -490,7 +490,7 @@ namespace ClassicUO.Renderer
                     _moreVertices[part - 1] = gfx.CreateBuffer(GfxBufferKind.QuadVertices, SpritesIn(part) * PositionNormalTextureColor4.SIZE_IN_BYTES, true);
             }
 
-            WriteVertices(gfx);
+            _alphaDirty |= !WriteVertices(gfx); // refused: FlushAlphaChanges writes them
             GpuSuspend.NoteBufferUpload();
 
             if (UltimaBatcher2D.CollectFrameStats)
@@ -595,51 +595,57 @@ namespace ClassicUO.Renderer
         /// <summary>
         /// Uploads the per-frame visible index data to a shared index buffer.
         /// </summary>
-        public void UploadVisibleIndices(GfxDevice gfx, GfxBuffer indexBuffer)
+        /// <returns>False: the device refused them, so there is nothing to draw with.</returns>
+        public bool UploadVisibleIndices(GfxDevice gfx, GfxBuffer indexBuffer)
         {
             if (VisibleSpriteCount == 0)
-                return;
+                return true;
 
-            gfx.Write(indexBuffer, 0, MemoryMarshal.AsBytes(VisibleIndices), GfxWrite.Discard);
+            bool taken = gfx.Write(indexBuffer, 0, MemoryMarshal.AsBytes(VisibleIndices), GfxWrite.Discard);
             GpuSuspend.NoteBufferUpload();
 
             if (UltimaBatcher2D.CollectFrameStats)
             {
                 UltimaBatcher2D.FrameMeshIndexBytes += VisibleSpriteCount * 6 * sizeof(short);
             }
+
+            return taken;
         }
 
         /// <summary>
         /// Re-uploads vertex data when alpha/hue has been modified.
         /// Uses full buffer Discard to avoid partial-update driver bugs on Intel GPUs.
         /// </summary>
-        public void FlushAlphaChanges(GfxDevice gfx)
+        /// <returns>False: the device refused the write. The vertices may never have been there; the next call writes them.</returns>
+        public bool FlushAlphaChanges(GfxDevice gfx)
         {
             CommitAlpha();
 
             if (!_alphaDirty || Count == 0 || VertexBuffer == null || VertexBuffer.IsDisposed)
-                return;
+                return true;
 
-            _alphaDirty = false;
-
-            WriteVertices(gfx);
+            _alphaDirty = !WriteVertices(gfx);
             GpuSuspend.NoteBufferUpload();
 
             if (UltimaBatcher2D.CollectFrameStats)
             {
                 UltimaBatcher2D.FrameMeshAlphaBytes += Count * PositionNormalTextureColor4.SIZE_IN_BYTES;
             }
+
+            return !_alphaDirty;
         }
 
-        private void WriteVertices(GfxDevice gfx)
+        private bool WriteVertices(GfxDevice gfx)
         {
-            WritePart(gfx, VertexBuffer, 0);
+            bool taken = WritePart(gfx, VertexBuffer, 0);
 
             for (int part = 1; part * SpritesPerBuffer < Count; part++)
-                WritePart(gfx, _moreVertices[part - 1], part);
+                taken &= WritePart(gfx, _moreVertices[part - 1], part);
+
+            return taken;
         }
 
-        private void WritePart(GfxDevice gfx, GfxBuffer buffer, int part) => gfx.Write(buffer, 0,
+        private bool WritePart(GfxDevice gfx, GfxBuffer buffer, int part) => gfx.Write(buffer, 0,
             MemoryMarshal.AsBytes(new ReadOnlySpan<PositionNormalTextureColor4>(Vertices, part * SpritesPerBuffer, SpritesIn(part))), GfxWrite.Discard);
 
         private int SpritesIn(int part) => Math.Min(Count - part * SpritesPerBuffer, SpritesPerBuffer);

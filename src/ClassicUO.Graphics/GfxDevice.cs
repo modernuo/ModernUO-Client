@@ -711,6 +711,9 @@ namespace ClassicUO.Graphics
             return checked(rect.Width * rect.Height * PixelSize(format));
         }
 
+        /// <summary>This device made it, and it is not disposed.</summary>
+        public bool Owns(GfxTexture texture) => texture != null && texture.Owner == this && !texture.IsDisposed;
+
         private void CheckOwner(GfxTexture texture)
         {
             if (texture.Owner != this && texture.Owner != null)

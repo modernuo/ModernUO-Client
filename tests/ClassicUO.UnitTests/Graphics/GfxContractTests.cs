@@ -145,8 +145,11 @@ namespace ClassicUO.UnitTests.Graphics
             var gpu = new FakeSdlGpu();
             using GfxHost host = kind == "fna" ? new ClassicUO.Graphics.Fna.FnaHost(new FakeFnaHostDevice(), false, false)
                 : kind == "gles" ? new GlesHost(system, false, null) : new SdlGpuHost(gpu, "vulkan", false, false);
+            Refused("PrepareWindow", () => host.PrepareWindow());
             host.PrepareWindow();
+            Refused("BindWindow", () => host.BindWindow(GlesHostTests.System_.Window));
             host.BindWindow(GlesHostTests.System_.Window);
+            Refused("CreateDevice", () => host.CreateDevice(GlesHostTests.System_.Window, 800, 480, []));
             host.CreateDevice(GlesHostTests.System_.Window, 800, 480, []);
             GfxDevice device = host.Gfx;
             int calls = system.Gl.Count;
@@ -154,7 +157,7 @@ namespace ClassicUO.UnitTests.Graphics
             foreach ((string name, Action call) in new (string, Action)[]
                      { ("Present", host.Present), ("SetVSync", () => host.SetVSync(true)), ("Resize", () => host.Resize(900, 500)), ("Dispose", host.Dispose) })
             {
-                Assert.Contains($"GfxHost.{name}", Assert.IsType<InvalidOperationException>(OnAnotherThread(call)).Message);
+                Refused(name, call);
             }
 
             Assert.Equal((calls, false, 800), (system.Gl.Count, host.VSync, host.RequestedWidth));
@@ -162,6 +165,9 @@ namespace ClassicUO.UnitTests.Graphics
             host.Dispose();
             Assert.True(device.IsDisposed);
             Assert.Equal(0, system.Gl.Left + gpu.Alive);
+
+            static void Refused(string name, Action call) =>
+                Assert.Contains($"GfxHost.{name}", Assert.IsType<InvalidOperationException>(OnAnotherThread(call)).Message);
         }
 
         private static Exception OnAnotherThread(Action call)

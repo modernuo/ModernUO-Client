@@ -37,6 +37,26 @@ public class FrameStatsKeysTests
         Assert.Equal("mwo_scan", keys[(int)FramePhase.MwoScan]);
     }
 
+#if CUO_DEVTOOLS
+    // SDL_GPU waits for the window inside the first draw on the back buffer. 100 of the 400 ticks are in the composite here, and
+    // 300 before it. In a process of its own: the statistics are on or off from the start.
+    [Fact]
+    public void The_Wait_For_The_Window_Leaves_Every_Phase_It_Was_In() => Assert.Contains("waits moved", TestSupport.ChildProcess.Run(typeof(FrameStatsKeysTests), nameof(MoveTheWait),
+        new Dictionary<string, string> { ["CUO_FRAMESTATS"] = "1" }, TimeSpan.FromMinutes(1)));
+
+    internal static void MoveTheWait()
+    {
+        var acc = (long[])typeof(FrameStats).GetField("_acc", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
+        acc[(int)FramePhase.Draw] = 1000;
+        acc[(int)FramePhase.Composite] = 150;
+        ClassicUO.Renderer.UltimaBatcher2D.FrameGpuTicks = 700;
+        FrameStats.BeforeEndDraw(400, 100);
+        typeof(FrameStats).GetMethod("CompletePhases", BindingFlags.NonPublic | BindingFlags.Static)!.Invoke(null, null);
+        Assert.Equal((600, 50, 300), (acc[(int)FramePhase.Draw], acc[(int)FramePhase.Composite], acc[(int)FramePhase.BatcherGpuCalls]));
+        Console.WriteLine("waits moved");
+    }
+#endif
+
     [Fact]
     public void Counter_Keys_Line_Up_With_Their_Walk_Consumers()
     {
