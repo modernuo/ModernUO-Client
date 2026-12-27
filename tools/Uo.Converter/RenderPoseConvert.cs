@@ -57,7 +57,7 @@ public static class RenderPoseConvert
 
     private static void VerifyInventory(string pack, Manifest manifest, bool verifyFiles = true)
     {
-        foreach (var f in verifyFiles ? manifest.Files : [])
+        foreach (var f in verifyFiles ? manifest.Files.Where(f => !PackOutputFiles.IsNoPartOfAPack(f.Path)) : [])
         {
             using var stream = File.OpenRead(Path.Combine(pack, f.Path));
             if (stream.Length != f.Size || Convert.ToHexStringLower(SHA256.HashData(stream)) != f.Sha256)

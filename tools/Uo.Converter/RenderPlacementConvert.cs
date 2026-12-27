@@ -125,7 +125,7 @@ public static class RenderPlacementConvert
     }
     private static void VerifyInventory(string pack, Manifest manifest)
     {
-        foreach (var file in manifest.Files)
+        foreach (var file in manifest.Files.Where(f => !PackOutputFiles.IsNoPartOfAPack(f.Path)))
         {
             using var f = File.OpenRead(Path.Combine(pack, file.Path));
             if (f.Length != file.Size || Convert.ToHexStringLower(SHA256.HashData(f)) != file.Sha256)

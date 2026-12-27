@@ -115,7 +115,7 @@ public static class RenderSemanticConvert
         var manifest = ManifestFileIo.Read(Path.Combine(pack, "manifest.json"));
         RenderMetadataConvert.ValidateManifest(manifest);
         if (verifyManifestFiles)
-            foreach (var f in manifest.Files)
+            foreach (var f in manifest.Files.Where(f => !PackOutputFiles.IsNoPartOfAPack(f.Path)))
             {
                 using var s = File.OpenRead(Path.Combine(pack, f.Path));
                 if (s.Length != f.Size || Convert.ToHexStringLower(SHA256.HashData(s)) != f.Sha256) throw new InvalidDataException("render semantics: inventory hash/size mismatch");

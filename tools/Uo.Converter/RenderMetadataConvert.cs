@@ -82,15 +82,15 @@ public static class RenderMetadataConvert
 
     public static void ValidateManifest(Manifest manifest, bool validateBodies = true)
     {
-        if (manifest == null || manifest.Version != PackConst.Version || manifest.Files == null)
-            throw new InvalidDataException("render items: unsupported/malformed manifest");
+        if (manifest == null || manifest.Version != PackConst.Version || manifest.Files == null || manifest.FilesNotGiven)
+            throw new InvalidDataException("manifest: unsupported version, or no list of files");
         try { if (validateBodies) BodyChoices.FromRecord(manifest.Bodies); }
         catch (BodyChoicesException e) { throw new InvalidDataException($"render items: {e.Message}", e); }
         var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var f in manifest.Files)
         {
             if (f == null || !RelativePath(f.Path) || !paths.Add(f.Path) || f.Size < 0)
-                throw new InvalidDataException("render items: malformed/duplicate manifest file");
+                throw new InvalidDataException("manifest: malformed or double file entry");
             RenderMetadataFile.ValidateHash(f.Sha256);
             f.Sha256 = f.Sha256.ToLowerInvariant();
         }
@@ -119,7 +119,7 @@ public static class RenderMetadataConvert
         var manifest = ManifestFileIo.Read(Path.Combine(pack, "manifest.json"));
         ValidateManifest(manifest);
         if (verifyManifestFiles)
-            foreach (var file in manifest.Files)
+            foreach (var file in manifest.Files.Where(f => !PackOutputFiles.IsNoPartOfAPack(f.Path)))
             {
                 using var stream = File.OpenRead(Path.Combine(pack, file.Path));
                 if (stream.Length != file.Size || Convert.ToHexStringLower(SHA256.HashData(stream)) != file.Sha256)
