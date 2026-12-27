@@ -456,6 +456,15 @@ namespace ClassicUO
         private void MakeGraphics(HostWindow window, GfxHost graphics, int width, int height)
         {
             Gfx = graphics.CreateDevice(window.Handle, width, height, Renderer.Resources.GetUOShader().ToArray());
+
+            // here another backend can still start; later such a gump would fail when it is opened
+            const int Needed = ClassicUO.Assets.GumpsLoader.MaxGumpSide;
+
+            if (graphics is not FnaHost && Gfx.MaxTextureSize < Needed)
+            {
+                throw new InvalidOperationException($"{graphics.DriverName} takes textures up to {Gfx.MaxTextureSize} pixels a side; the client needs {Needed}");
+            }
+
 #if CUO_DEVTOOLS
             GfxRecorder.Attach(Gfx, Log.Info);
 #endif
@@ -1706,6 +1715,12 @@ namespace ClassicUO
             GpuDeviceLost.TakeDeviceLoss(Gfx); // before a failed start is told: the loss can be its cause
             GpuDeviceLost.AfterPresent();
             EndPresentedChange();
+
+            if (GraphicsHost.PresentFailed)
+            {
+                _changePending = true; // nobody has seen it: again, at the usual rate
+            }
+
             _totalFrames++;
 #if CUO_DEVTOOLS
             PresentedFrameCount++;

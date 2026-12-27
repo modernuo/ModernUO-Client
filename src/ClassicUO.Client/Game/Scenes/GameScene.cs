@@ -107,7 +107,7 @@ namespace ClassicUO.Game.Scenes
 #endif
         internal void ApplyProfileViewport(Profile profile)
         {
-            Point size = RenderGeometry.ClampViewportSize(profile.GameWindowSize);
+            Point size = RenderGeometry.ClampViewportSize(profile.GameWindowSize, WorldViewportGump.MaxTarget);
             Camera.Bounds = new Rectangle(Math.Max(0, profile.GameWindowPosition.X),
                 Math.Max(0, profile.GameWindowPosition.Y), size.X, size.Y);
         }

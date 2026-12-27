@@ -226,6 +226,7 @@ namespace ClassicUO.Graphics.Gles
         public override void Present()
         {
             CheckThread();
+            PresentFailed = false;
 
             if (_device.IsLost)
             {
@@ -251,8 +252,13 @@ namespace ClassicUO.Graphics.Gles
             if (error.Contains("EGL_CONTEXT_LOST", StringComparison.Ordinal))
             {
                 _device.Lose(error);
+
+                return;
             }
-            else if (!_swapFailed)
+
+            PresentFailed = true;
+
+            if (!_swapFailed)
             {
                 _swapFailed = true;
                 _log?.Invoke($"OpenGL ES could not present: {error}; the next failures are not logged");

@@ -74,6 +74,9 @@ namespace ClassicUO.Graphics
         /// <summary>Shows the back buffer. No target may be current.</summary>
         public abstract void Present();
 
+        /// <summary>The last <see cref="Present"/> showed nothing, and the next one may. False when the host knows that the device is lost.</summary>
+        public bool PresentFailed { get; protected set; }
+
         // ---- how it is presented ----
 
         /// <summary>What was asked for.</summary>

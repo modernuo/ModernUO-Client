@@ -223,6 +223,122 @@ namespace ClassicUO.UnitTests.Host
             Console.WriteLine($"{nameof(FullSizeAboveTheLimit)} done");
         }
 
+        // a gump may be 4096 wide: with less it would fail only when it is opened
+        [Fact]
+        public void ADevice_TooSmallForTheLargestGump_IsRefusedAtTheStart() => RunChild(nameof(SmallDevice));
+
+        internal static void SmallDevice()
+        {
+            FnaHost.StartPlatform();
+            Settings.GlobalSettings = new Settings { PresentAtDisplayRate = false, VSync = false };
+            CUOEnviroment.NoMessageBox = true;
+            var sdl = new RecordedSdl();
+            var small = new GlesHostTests.System_();
+            small.Gl.MaxTexture = 2048;
+            string refused = null;
+
+            var controller = new GameController(game => new SdlGameHost(game, sdl, () => new GlesHost(small, false, null), false, startAgain: (_, reason) =>
+            {
+                refused = reason;
+                Assert.Equal($"destroy {RecordedSdl.Handle}", sdl.Calls[^1]); // the next one gets its own window
+
+                var enough = new GlesHostTests.System_(); // the fake made last is the one that is called
+                enough.Gl.MaxTexture = 4096;
+
+                return new GlesHost(enough, false, null);
+            }));
+
+            Assert.Contains("2048", refused);
+            Assert.Equal(4096, controller.Gfx.MaxTextureSize);
+            Console.WriteLine($"{nameof(SmallDevice)} done");
+        }
+
+        // what the player types or drags: larger than the device's targets, the camera would show more than is drawn
+        [Fact]
+        public void AView_IsNoLargerThanTheDevicesTargets() => RunChild(nameof(ViewAboveTheLimit));
+
+        internal static void ViewAboveTheLimit()
+        {
+            var (controller, _) = CreateGles(new RecordedSdl(), maxTexture: 4096);
+            ((IHostedGame)controller).Initialize();
+            using var seam = new ClassicUO.UnitTests.Network.Packets.GameSeam();
+            var profile = new Profile { GameWindowSize = new Point(6000, 5000) };
+            typeof(ProfileManager).GetProperty(nameof(ProfileManager.CurrentProfile)).SetValue(null, profile);
+            var world = new ClassicUO.Game.World();
+            var scene = new ClassicUO.Game.Scenes.GameScene(world);
+            var view = new ClassicUO.Game.UI.Gumps.WorldViewportGump(world, scene);
+            ClassicUO.Client.UseForTests(controller);
+            var limit = new Point(4096, 4096);
+
+            scene.ApplyProfileViewport(profile);
+            Assert.Equal(limit, new Point(scene.Camera.Bounds.Width, scene.Camera.Bounds.Height));
+            Assert.Equal(limit, view.ResizeViewport(new Point(6000, 5000)));
+            view.SetViewportSize(new Point(7000, 4200));
+            Assert.Equal(limit, new Point(scene.Camera.Bounds.Width, scene.Camera.Bounds.Height));
+            Console.WriteLine($"{nameof(ViewAboveTheLimit)} done");
+        }
+
+        // a client that draws only on change would leave the old picture until something else changes
+        [Fact]
+        public void AFrameThatWasNotShown_IsDrawnAgain() => RunChild(nameof(FailedPresents));
+
+        internal static void FailedPresents()
+        {
+            var (gles, system) = CreateGles(new RecordedSdl());
+            Check(gles, fails => system.SwapFails = fails);
+
+            var gpu = new FakeSdlGpu();
+            Check(CreateSdlGpu(new SdlWindowApi(), gpu, new List<string>()), fails => gpu.FailSubmits = fails);
+            Console.WriteLine($"{nameof(FailedPresents)} done");
+
+            static void Check(GameController controller, Action<bool> fail)
+            {
+                ((IHostedGame)controller).Initialize();
+                Background(controller);
+                DrawFrame(controller);
+                Set(controller, "_changePending", false);
+                fail(true);
+                ((IHostedGame)controller).EndFrame();
+                Assert.True(Get<bool>(controller, "_changePending"));
+                fail(false);
+                Set(controller, "_changePending", false);
+                ((IHostedGame)controller).EndFrame();
+                Assert.False(Get<bool>(controller, "_changePending"));
+            }
+        }
+
+        // the driver refused vsync, so no present blocks: the display's rate is the only limit
+        [Fact]
+        public void ARefusedVSync_LeavesTheDisplayRate() => RunChild(nameof(RefusedVSync));
+
+        internal static void RefusedVSync()
+        {
+            var (controller, system) = CreateGles(new RecordedSdl());
+            ((IHostedGame)controller).Initialize();
+            Settings.GlobalSettings.PresentAtDisplayRate = true;
+            Settings.GlobalSettings.FPS = 0;
+            Settings.GlobalSettings.VsyncPresentOnChange = false;
+            Set(controller, "_displayProbeAt", long.MaxValue); // the fake window is on no display
+            Set(controller, "_displayPeriod", System.Diagnostics.Stopwatch.Frequency / 60);
+
+            controller.GraphicsHost.SetVSync(true);
+            Assert.False(Capped());
+            controller.GraphicsHost.SetVSync(false);
+            Assert.True(Capped());
+            system.IntervalRefused = true;
+            controller.GraphicsHost.SetVSync(true);
+            Assert.Equal((true, false), (controller.GraphicsHost.VSync, controller.GraphicsHost.VSyncInForce));
+            Assert.True(Capped());
+            Console.WriteLine($"{nameof(RefusedVSync)} done");
+
+            bool Capped()
+            {
+                typeof(GameController).GetMethod("DisplayDrawDue", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(controller, [false, false]);
+
+                return Get<bool>(controller, "_displayCapActive");
+            }
+        }
+
         // refused by the other settings, before any window: the player hears of it once
         [WindowsFact]
         public void GlesWithoutOwnWindow_StartsFna_AndTellsThePlayerOnce() =>
@@ -1040,6 +1156,8 @@ namespace ClassicUO.UnitTests.Host
 
         private static void Call(GameController controller, string method, params object[] arguments) =>
             typeof(GameController).GetMethod(method, Fields, Array.ConvertAll(arguments, a => a.GetType())).Invoke(controller, arguments);
+
+        private static void Set(GameController controller, string field, object value) => typeof(GameController).GetField(field, Fields).SetValue(controller, value);
 
         private static T Get<T>(GameController controller, string field) => (T)typeof(GameController).GetField(field, Fields).GetValue(controller);
 

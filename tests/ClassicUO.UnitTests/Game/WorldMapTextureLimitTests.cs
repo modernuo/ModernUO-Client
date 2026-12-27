@@ -3,6 +3,7 @@
 using System;
 using System.IO;
 using ClassicUO.Assets;
+using ClassicUO.Configuration;
 using ClassicUO.Game.UI.Gumps;
 using ClassicUO.Utility;
 using Uo.Pack;
@@ -16,9 +17,12 @@ namespace ClassicUO.UnitTests.Game
         private readonly string _root = Path.Combine(Path.GetTempPath(), "cuo-map-limit", Guid.NewGuid().ToString("N"));
         private readonly PackAssets _pack;
         private readonly UOFileManager _files;
+        private readonly int _oldMapsCount = MapLoader.MAPS_COUNT;
+        private readonly Settings _oldSettings = Settings.GlobalSettings;
 
         public WorldMapTextureLimitTests()
         {
+            Settings.GlobalSettings = new Settings { WorldMapTiles = false }; // else every facet is
             Directory.CreateDirectory(_root);
             _pack = PackAssets.OpenForTests(_root);
             // the image has a border of one pixel on each side
@@ -36,6 +40,8 @@ namespace ClassicUO.UnitTests.Game
 
         public void Dispose()
         {
+            MapLoader.MAPS_COUNT = _oldMapsCount;
+            Settings.GlobalSettings = _oldSettings;
             _pack.Dispose();
             Directory.Delete(_root, true);
         }

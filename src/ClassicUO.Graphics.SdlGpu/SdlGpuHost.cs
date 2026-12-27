@@ -162,8 +162,9 @@ namespace ClassicUO.Graphics.SdlGpu
         {
             CheckThread();
             _device.Present();
+            PresentFailed = _failures != _device.FailedSubmits;
 
-            if (_failures != _device.FailedSubmits)
+            if (PresentFailed)
             {
                 if (_failures == 0)
                 {
