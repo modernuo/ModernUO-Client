@@ -18,7 +18,7 @@ The GPU world renderer (`Uo.Render`) does not use the interface. It draws with S
 - **Coordinates.** The origin is the top left for viewport, clip, uploads and read-backs, on every driver. Clip space has y up and z from 0 to 1.
 - **Winding.** Triangles that run counter-clockwise on the screen are not drawn.
 - **Programs** are the techniques of `src/ClassicUO.Renderer/shaders/IsometricWorld.fx`. That file is their definition.
-- **Lost device.** The interface knows nothing of it. The callers stop drawing and uploading (`GpuSuspend`). `Resets` counts device resets only.
+- **Lost device.** With FNA the interface knows nothing of it: the callers stop drawing and uploading (`GpuSuspend`). Our own backends set `IsLost` and make no native call after that. Every call stays allowed: draws and writes do nothing, new resources hold nothing, `ReadPixels` gives false. `Resets` counts device resets only.
 - **Uploads** have no order to the draws of the same frame: do not change pixels that a draw of the frame has sampled.
 - **Optional formats.** Ask `Supports` before a texture of a 16-bit format is made.
 - **Failed targets.** `CreateTarget` gives null and `TargetError` says why.
@@ -43,15 +43,31 @@ The FNA3D binaries for Linux and macOS lack our patch: they do not hand out thei
 2. `SdlGameHost` starts the platform, then `GlesHost.TryProbe` makes a hidden window, a context and the device with its shaders, and takes all of it back, also the OpenGL attributes, which SDL would apply to FNA's window too.
 3. The real window is made and `GfxHost.BindWindow` takes it: context, checks and the device; `CreateDevice` later only gives it its size. That is the last step that may refuse: the host and the window are then disposed and FNA's are made.
 
-A back buffer that was swapped cannot be read (`GfxHost.KeepsBackBuffer` is false), so a screenshot is saved at the end of the next frame, before it is presented, and the player's message follows. A frame is drawn for it, also when the client draws only on change or is minimized. DevBench steps that would change the picture run after the save.
+A back buffer that was swapped cannot be read (`GfxHost.KeepsBackBuffer` is false), so a screenshot is saved at the end of the next frame, before it is presented, and the player's message follows. A frame is drawn for it, also when the client draws only on change. That holds for a minimized client only in automated runs; a player's minimized window gets no key press. DevBench steps that would change the picture run after the save.
 
 Every refusal goes through `RendererStartup.RefuseBackend`, which logs the reason and keeps one message for the player.
 
 No target or texture may exceed `MaxTextureSize`. Atlas pages shrink to it (`TextureAtlas`). For a larger window, the UI's scale is raised until the targets fit (`RenderGeometry.UiSize`, which also sizes a full-size game view), and the picture is stretched.
 
+### A lost context
+
+`GlesHost` asks for a context that tells when it is lost: `GL_KHR_robustness` or `GL_EXT_robustness`, robust access, "lose the context on reset". Through WGL and GLX these are SDL's attributes; SDL does not pass them to EGL (Wayland), so there the host gives EGL its own (`EglNotices`). A driver that refuses gets asked for a normal context. The probe and the real window do the same. The log line `graphics backend: ...; loss notices: ...` names the extension, or `none: ` and why.
+
+The signs:
+
+| Sign | Where |
+|---|---|
+| `glGetGraphicsResetStatus` | contexts with notices: once a frame, after the swap; also when a target cannot be made and after a read-back |
+| `EGL_CONTEXT_LOST` as the reason of a failed swap | EGL, also without notices |
+| `GL_CONTEXT_LOST` from `glGetError` | dev builds, before the swap |
+
+Another failed swap is logged once and is no loss. A driver that gives no notices and no EGL error is not noticed: the client goes on, and a normal exit saves as usual, unless the driver itself ends the process.
+
+`GpuDeviceLost.TakeDeviceLoss` (after each present and at the start of each update) turns `IsLost` into the state a lost FNA device leads to ([runbook](runbook.md)). `GlesLostTests` calls every public function of the device and the host after a loss and expects no OpenGL call; a new function must be added there.
+
 What a backend other than FNA still lacks:
 
-- Recovery of a lost device or context, which loses every resource (WebGL2).
+- Recovery of a lost device or context, which loses every resource.
 - PNG reading and writing outside the FNA project (`FnaImage`, with its rule for transparent texels).
 - The start of SDL and the sound (without `sdl_audio`), which are FNA's.
 
