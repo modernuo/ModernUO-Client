@@ -39,6 +39,7 @@ namespace ClassicUO.Game.Scenes
         private readonly PackSet _basePack;
         private PackSet _pack;
         private WorldRenderer _world;
+        private readonly bool _tellsLoss; // the host's device: FNA's never does
         private bool _receives; // the fences of the host's frames, for _world
 
         private SpriteInstance[] _dynamic = new SpriteInstance[4096];
@@ -63,6 +64,7 @@ namespace ClassicUO.Game.Scenes
         private GpuWorldRenderer(GfxHost host, PackSet pack)
         {
             _host = host;
+            _tellsLoss = host is { SharesFrame: true };
             _basePack = pack;
         }
 
@@ -245,7 +247,7 @@ namespace ClassicUO.Game.Scenes
         }
 
         // The world calls SDL_GPU itself, which must not happen on a lost device.
-        private bool DeviceLost => _host.Gfx is { IsLost: true };
+        private bool DeviceLost => _tellsLoss && _host.Gfx is { IsLost: true };
 
         /// <summary>EnsureFacet without the exit: false with <paramref name="error"/> (null if this facet failed before).
         /// RendererStartup's world probe uses it at startup, where a failure means Legacy (auto), not an exit.</summary>
@@ -345,6 +347,7 @@ namespace ClassicUO.Game.Scenes
                     }
 
                     _world.Renderer.SharesFrame = true;
+                    _world.Renderer.LostByFailure = _host.Gfx.LostByFailure;
                     _host.SubmitReceiver = this;
                     _receives = true;
                 }
@@ -357,6 +360,14 @@ namespace ClassicUO.Game.Scenes
             catch (Exception ex)
             {
                 Log.Error($"GPU world renderer: facet {facet} failed: {ex}");
+
+                if (_tellsLoss && _host.Gfx.LostByFailure())
+                {
+                    DisposeWorld();
+
+                    return false; // as above
+                }
+
                 DisposeWorld();
                 _failedFacet = facet;
                 error = $"the GPU world pass for map {facet} could not be created: {ex.Message}";
@@ -1291,14 +1302,9 @@ namespace ClassicUO.Game.Scenes
 #endif
                 _world.LateOpaqueFirst = LateOpaqueFirst;
 
-                if (_host.SharesFrame)
+                if (!TakeFrameCommands())
                 {
-                    _world.FrameCommands = _host.FrameCommands();
-
-                    if (DeviceLost)
-                    {
-                        return false; // found right now; the client hears of it after the present
-                    }
+                    return false;
                 }
 
                 // after FrameCommands, which ends the pass and may do a clear on the target
@@ -1379,11 +1385,27 @@ namespace ClassicUO.Game.Scenes
 
                 return ok;
             }
+            catch (GpuFenceException) when (DeviceLost)
+            {
+                return false; // the client hears of it after the present
+            }
             catch (GpuFenceException ex)
             {
                 GpuDeviceLost.Report("GPU world copy retirement", ex.Message);
                 return false;
             }
+        }
+
+        // For the world, which is prepared. False: asking for them showed that the device is lost, so the world must not go on.
+        // The client hears of it after the present.
+        private bool TakeFrameCommands()
+        {
+            if (_host.SharesFrame)
+            {
+                _world.FrameCommands = _host.FrameCommands();
+            }
+
+            return !DeviceLost;
         }
 
         private void ResetLandFrame(string hostReason)
@@ -1477,7 +1499,18 @@ namespace ClassicUO.Game.Scenes
         }
 
         bool ISubmitReceiver.WantsFence => _world != null && _world.Renderer.WantsFence;
-        void ISubmitReceiver.Submitted(bool sent, IntPtr fence) => _world?.Renderer.FrameSubmitted(sent, fence);
+
+        void ISubmitReceiver.Submitted(bool sent, IntPtr fence)
+        {
+            try
+            {
+                _world?.Renderer.FrameSubmitted(sent, fence);
+            }
+            catch (GpuFenceException) when (DeviceLost)
+            {
+                // the host is in the middle of its submit; the client hears of it after the present
+            }
+        }
 
         public void Dispose()
         {

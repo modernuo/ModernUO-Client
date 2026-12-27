@@ -462,6 +462,8 @@ namespace ClassicUO.UnitTests.Graphics
         public void APipelineThatCannotBeMade_DrawsNothing_AndIsAskedForOnce()
         {
             int asked = 0;
+            var failed = new List<string>();
+            _device.PipelineFailed = failed.Add;
             _gpu.NoPipelineFor = _ => ++asked > 0;
             _device.BeginPass(null, GfxLoad.Discard, GfxLoad.Discard, default);
             Set(GfxProgram.LandClip);
@@ -469,7 +471,8 @@ namespace ClassicUO.UnitTests.Graphics
             Draw();
             Assert.Equal(1, asked);
             Assert.DoesNotContain(_gpu.Take(), c => c.StartsWith("draw"));
-            Assert.Contains("fake reason", _device.SubmitError);
+            Assert.Contains("fake reason", Assert.Single(failed));
+            Assert.Equal((0, false), (_device.FailedSubmits, _device.IsLost)); // the frame is not lost
             Set();
             Draw();
             Assert.Contains("draw 6 from 0", _gpu.Take());

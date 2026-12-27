@@ -872,7 +872,7 @@ namespace ClassicUO.UnitTests.Host
             var targets = (RenderTargets)typeof(GameController).GetField("_renderTargets", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(controller);
             targets.HasCompleteWorld = true; // as if this frame drew the first one
 
-            for (int i = 1; i < SdlGpuHost.MostLostFrames; i++)
+            for (int i = 0; i < 10; i++)
             {
                 DrawFrame(controller);
                 Assert.False(targets.HasCompleteWorld);
@@ -893,7 +893,7 @@ namespace ClassicUO.UnitTests.Host
         public void Survives_WithTheConnectionOpen()
         {
             string output = RunChild(nameof(LostSdlGpu));
-            Assert.Contains("lost by: 3 frames were lost, the last one by: fake reason", output);
+            Assert.Matches(@"lost by: \d+ frames were lost in 20\d\d ms, the last one by: fake reason", output);
             Assert.Contains("turns after the loss: 20, connected in each: True, the server still has it: True", output);
             Assert.Contains($"title: {DeviceLostRule.ConnectedTitle}", output);
         }

@@ -18,8 +18,8 @@ namespace ClassicUO.Graphics.SdlGpu
     /// the new one; an <see cref="GfxWrite.Append"/> writes what no recorded draw reads; and pixels that a draw of the frame
     /// sampled are not written again.</para>
     /// <para>A failed submit loses the drawing that was recorded; the uploads go with the next one. The next frame goes on;
-    /// <see cref="FailedSubmits"/> counts them, and <see cref="SdlGpuHost"/> decides when they are a loss of the device. An error
-    /// that names a lost device is one at once.</para>
+    /// <see cref="FailedSubmits"/> counts them, and <see cref="SdlGpuHost"/> decides when they are a loss of the device. A failure
+    /// of any call that names a lost device is one at once: see <see cref="SdlGpuCalls"/>.</para>
     /// </remarks>
     public sealed unsafe partial class SdlGpuGfxDevice : GfxDevice
     {
@@ -29,7 +29,7 @@ namespace ClassicUO.Graphics.SdlGpu
             public int Cycles;
         }
 
-        private readonly ISdlGpuApi _api;
+        private readonly SdlGpuCalls _api;
         private readonly IntPtr _device, _window;
         private readonly SdlGpuUploads _uploads;
         private SdlGpuTarget _backBuffer;
@@ -72,9 +72,10 @@ namespace ClassicUO.Graphics.SdlGpu
         /// <param name="width">Of the back buffer: the window's texture where that has this size, or one that is copied to it.</param>
         /// <param name="window">Claimed for the device; zero: none, and no <see cref="Present"/>.</param>
         /// <param name="copies">Never draw into the window's texture.</param>
-        /// <exception cref="InvalidOperationException">There is no memory. Nothing is left behind.</exception>
-        internal SdlGpuGfxDevice(ISdlGpuApi api, IntPtr device, int width, int height, IntPtr window = default, bool copies = false) : base(true)
+        /// <exception cref="InvalidOperationException">There is no memory: nothing is left behind. Or the device is lost, and all is.</exception>
+        internal SdlGpuGfxDevice(SdlGpuCalls api, IntPtr device, int width, int height, IntPtr window = default, bool copies = false) : base(true)
         {
+            api.Losing = Forget;
             _alwaysCopies = copies || window == IntPtr.Zero;
             _clearValues = api.Driver(device) == "direct3d12";
             _api = api;
@@ -100,7 +101,7 @@ namespace ClassicUO.Graphics.SdlGpu
 
             try
             {
-                _uploads = new SdlGpuUploads(api, device) { Failing = reason => LoseIfNamed(reason) };
+                _uploads = new SdlGpuUploads(api, device);
                 CreateDrawing();
             }
             catch
@@ -113,58 +114,39 @@ namespace ClassicUO.Graphics.SdlGpu
             }
         }
 
-        // ---- the loss ----
-
-        private string _lostReason;
-
-        public override bool IsLost => _lostReason != null;
-        public override string LostReason => _lostReason;
-
-        /// <summary>From here on no function of SDL_GPU is called, also none that releases: on a lost device one may wait for good.
-        /// What is recorded is forgotten.</summary>
-        internal void Lose(string reason)
+        internal SdlGpuGfxDevice(ISdlGpuApi api, IntPtr device, int width, int height) : this(new SdlGpuCalls(api), device, width, height)
         {
-            if (IsLost || _disposed)
-            {
-                return;
-            }
+        }
 
-            _lostReason = string.IsNullOrEmpty(reason) ? "SDL gives no reason" : reason;
-            _uploads?.Stop();
+        // ---- the loss: SdlGpuCalls notices it, and lets no call through any more ----
+
+        public override bool IsLost => _api.IsLost;
+        public override string LostReason => _api.LostReason;
+
+        // What is recorded, also by a function that is still running: it finds no pass and no command buffer.
+        private void Forget()
+        {
+            _uploads?.Forget();
             _commands = _pass = _windowTexture = IntPtr.Zero;
             _asked = _acquired = _written = false;
             _changes |= Changes.Pass; // so that a draw asks for the pass, and finds none
             _kept.Clear();
         }
 
-        public override void NoteLoss(string reason) => Lose(reason);
-
-        /// <summary>SDL's text names a lost device. Vulkan's errors are in it by name. Direct3D 12's are Windows' own texts, in the
-        /// language of the user, and only the code after them can be known: DXGI_ERROR_DEVICE_REMOVED, _HUNG, _RESET and
-        /// DRIVER_INTERNAL_ERROR.</summary>
-        internal static bool NamesLoss(string error)
+        public override void NoteLoss(string reason)
         {
-            const StringComparison Plain = StringComparison.OrdinalIgnoreCase;
-
-            return error != null && (error.Contains("DEVICE_LOST", Plain) || error.Contains("0x887A0005", Plain) || error.Contains("0x887A0006", Plain)
-                || error.Contains("0x887A0007", Plain) || error.Contains("0x887A0020", Plain));
-        }
-
-        // after a failure
-        private bool LoseIfNamed(string reason)
-        {
-            if (!IsLost && NamesLoss(reason))
+            if (!_disposed)
             {
-                Lose(reason);
+                _api.Lose(reason);
             }
-
-            return IsLost;
         }
+
+        public override bool LostByFailure() => _api.Failed();
 
 #if CUO_DEVTOOLS
         public override bool SimulateLoss()
         {
-            Lose("simulated");
+            NoteLoss("simulated");
 
             return true;
         }
@@ -213,11 +195,6 @@ namespace ClassicUO.Graphics.SdlGpu
 
         private IntPtr NewTexture(int width, int height, SDL_GPUTextureFormat format, SDL_GPUTextureUsageFlags usage)
         {
-            if (IsLost)
-            {
-                return IntPtr.Zero;
-            }
-
             var info = new SDL_GPUTextureCreateInfo
             {
                 type = SDL_GPUTextureType.SDL_GPU_TEXTURETYPE_2D, format = format, usage = usage, width = (uint)width, height = (uint)height,
@@ -263,7 +240,7 @@ namespace ClassicUO.Graphics.SdlGpu
         {
             IntPtr handle = NewTexture(width, height, Format(format), SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_SAMPLER);
 
-            if (handle == IntPtr.Zero && !LoseIfNamed(_api.Error))
+            if (handle == IntPtr.Zero && !IsLost)
             {
                 throw new InvalidOperationException($"No texture of {width}x{height} {format}: {_api.Error}");
             }
@@ -282,7 +259,7 @@ namespace ClassicUO.Graphics.SdlGpu
 
             IntPtr colour = NewTexture(width, height, Format(format), ColourTarget);
 
-            if (colour == IntPtr.Zero && LoseIfNamed(_api.Error))
+            if (colour == IntPtr.Zero && IsLost)
             {
                 return new SdlGpuTarget(this, IntPtr.Zero, IntPtr.Zero, width, height, format, depth, preserve);
             }
@@ -301,7 +278,7 @@ namespace ClassicUO.Graphics.SdlGpu
                 SDL_GPUTextureFormat depthFormat = depth == GfxDepthBuffer.DepthStencil ? _depthStencilFormat : _depthFormat;
                 depthTexture = NewTexture(width, height, depthFormat, SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET);
 
-                if (depthTexture == IntPtr.Zero && !LoseIfNamed(_api.Error))
+                if (depthTexture == IntPtr.Zero && !IsLost)
                 {
                     TargetError = $"no depth texture of {width}x{height} {depthFormat}: {_api.Error}";
                     ReleaseTexture(colour);
@@ -321,9 +298,9 @@ namespace ClassicUO.Graphics.SdlGpu
                 usage = kind == GfxBufferKind.Indices16 ? SDL_GPUBufferUsageFlags.SDL_GPU_BUFFERUSAGE_INDEX : SDL_GPUBufferUsageFlags.SDL_GPU_BUFFERUSAGE_VERTEX,
                 size = (uint)Math.Max(bytes, 4) // SDL makes none smaller
             };
-            IntPtr handle = IsLost ? IntPtr.Zero : _api.CreateBuffer(_device, info);
+            IntPtr handle = _api.CreateBuffer(_device, info);
 
-            if (handle == IntPtr.Zero && !LoseIfNamed(_api.Error))
+            if (handle == IntPtr.Zero && !IsLost)
             {
                 throw new InvalidOperationException($"No buffer of {bytes} bytes: {_api.Error}");
             }
@@ -387,10 +364,10 @@ namespace ClassicUO.Graphics.SdlGpu
 
         /// <summary>Of uploads and drawing, since the start: submits that failed, frames without a command buffer, and failures
         /// to get the window's texture.</summary>
-        internal int FailedSubmits => _uploads.Failures;
+        internal int FailedSubmits => _api.Failures;
 
         /// <summary>SDL's reason for the last of them.</summary>
-        internal string SubmitError => _uploads.FailureReason;
+        internal string SubmitError => _api.FailureReason;
 
         /// <summary>Times that an upload had to wait for the GPU because the ring was full, since the start.</summary>
         public int RingWaits => _uploads.Waits;
@@ -399,7 +376,7 @@ namespace ClassicUO.Graphics.SdlGpu
         /// </summary>
         public long LastFrameUploadBytes { get; private set; }
 
-        public override string WriteError => _uploads.FailureReason;
+        public override string WriteError => _api.FailureReason;
 
         /// <summary>See <see cref="GfxHost.SubmitReceiver"/>.</summary>
         internal ISubmitReceiver Receiver;
@@ -417,14 +394,14 @@ namespace ClassicUO.Graphics.SdlGpu
         /// before. Zero when SDL gives none: the frame is lost.</summary>
         internal IntPtr Commands()
         {
-            if (_commands == IntPtr.Zero && !_refused && !IsLost)
+            if (_commands == IntPtr.Zero && !_refused)
             {
                 _commands = _api.AcquireCommands(_device);
 
                 if (_commands == IntPtr.Zero)
                 {
                     _refused = true;
-                    _uploads.Failed();
+                    _api.FrameFailed();
                 }
 
                 ForgetUniforms();
@@ -485,10 +462,12 @@ namespace ClassicUO.Graphics.SdlGpu
                 proven++;
             }
 
-            bool cleans = _asked || _window == IntPtr.Zero;
+            bool cleans = _asked || _window == IntPtr.Zero, holds = _acquired;
             _asked = _acquired = false;
 
-            bool wanted = Receiver is { WantsFence: true };
+            // SDL drops the fence of a submit whose present fails (SDL_gpu_vulkan.c, VULKAN_Submit; SDL_gpu_d3d12.c,
+            // D3D12_INTERNAL_Submit), so while they fail none is asked for. The receiver asks again.
+            bool wanted = !(holds && _presentsFail) && Receiver is { WantsFence: true };
 
             if (wait || wanted)
             {
@@ -502,10 +481,20 @@ namespace ClassicUO.Graphics.SdlGpu
 
             bool sent = good;
 
+            if (holds)
+            {
+                _presentsFail = WindowIsStuck = !good;
+            }
+
             if (!good)
             {
                 _gone = true;
-                _uploads.Failed();
+                _api.FrameFailed();
+
+                if (!IsLost)
+                {
+                    Clean(uploaded, false); // SDL may have failed before it looked which command buffers are done
+                }
             }
             else
             {
@@ -519,11 +508,6 @@ namespace ClassicUO.Graphics.SdlGpu
                 {
                     good = _api.Wait(_device, fence);
                     _uncleaned = 0;
-
-                    if (!good)
-                    {
-                        LoseIfNamed(_api.Error);
-                    }
                 }
 
                 if (!cleans && !IsLost)
@@ -574,7 +558,7 @@ namespace ClassicUO.Graphics.SdlGpu
         private void ReleaseKept(int count)
         {
             // the wait returns at once, and in it SDL lets go of the command buffer
-            while (count-- > 0 && _api.Wait(_device, _kept[0]))
+            while (count-- > 0 && _kept.Count != 0 && _api.Wait(_device, _kept[0]))
             {
                 _api.ReleaseFence(_device, _kept[0]);
                 _kept.RemoveAt(0);
@@ -672,7 +656,7 @@ namespace ClassicUO.Graphics.SdlGpu
 
             if (!_api.AcquireSwapchain(_commands, _window, out IntPtr texture, out _windowWidth, out _windowHeight))
             {
-                _uploads.Failed();
+                _api.FrameFailed();
 
                 return IntPtr.Zero;
             }
@@ -734,6 +718,15 @@ namespace ClassicUO.Graphics.SdlGpu
         /// <summary>The recorded commands have the window's texture.</summary>
         internal bool HoldsWindow => _acquired;
 
+        private bool _presentsFail; // the last submit with the window's texture did
+
+        /// <summary>A submit with the window's texture failed. SDL's drivers may then still have that texture in use, on Vulkan with
+        /// the semaphore that the next one is asked for with (SDL_gpu_vulkan.c, VULKAN_Submit), on Direct3D 12 with a reference to
+        /// the back buffer. The window must be released and claimed again before anything asks for its texture.</summary>
+        internal bool WindowIsStuck { get; private set; }
+
+        internal void WindowIsClaimed() => WindowIsStuck = false;
+
         internal Point BackBufferSize => new(_backBuffer.Width, _backBuffer.Height);
 
         /// <summary>Another back buffer, without a wait: SDL keeps the old one while the GPU draws with it. If it is current it
@@ -785,14 +778,9 @@ namespace ClassicUO.Graphics.SdlGpu
                 {
                     _uploads.Submit();
 
-                    if (IsLost)
-                    {
-                        return;
-                    }
-
                     if (!_api.Submit(_commands))
                     {
-                        _uploads.Failed(); // a loss that shows only here: the end then leaves the device alone
+                        _api.FrameFailed(); // it can be the one that makes a loss: the end then leaves the device alone
                     }
                 }
                 else
@@ -860,7 +848,7 @@ namespace ClassicUO.Graphics.SdlGpu
                 _api.Unmap(_device, memory);
             }
 
-            if (memory != IntPtr.Zero && !IsLost)
+            if (memory != IntPtr.Zero)
             {
                 _api.ReleaseTransferBuffer(_device, memory);
             }
@@ -870,14 +858,6 @@ namespace ClassicUO.Graphics.SdlGpu
         {
             EndCommands();
             _target = null;
-
-            if (IsLost)
-            {
-                _disposed = true;
-
-                return;
-            }
-
             DisposeDrawing();
             ReleaseKept(_kept.Count); // what cannot be waited for is left to the device: see SdlGpuUploads.Dispose
             _uploads.Dispose();

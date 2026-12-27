@@ -50,7 +50,7 @@ namespace ClassicUO.Graphics.SdlGpu
             SourceAlpha = SDL_GPUBlendFactor.SDL_GPU_BLENDFACTOR_SRC_ALPHA, NotSourceAlpha = SDL_GPUBlendFactor.SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA,
             TargetColour = SDL_GPUBlendFactor.SDL_GPU_BLENDFACTOR_DST_COLOR;
 
-        private readonly ISdlGpuApi _api;
+        private readonly SdlGpuCalls _api;
         private readonly IntPtr _device;
         private readonly SDL_GPUTextureFormat _depthFormat, _depthStencilFormat, _windowFormat;
         private readonly SdlGpuShaderFormat _format;
@@ -59,7 +59,7 @@ namespace ClassicUO.Graphics.SdlGpu
 
         /// <param name="windowFormat">Of the window's texture, if it is drawn into.</param>
         /// <exception cref="InvalidOperationException">SDL cannot make one of the known pipelines. Nothing is left behind.</exception>
-        public SdlGpuPipelines(ISdlGpuApi api, IntPtr device, SDL_GPUTextureFormat depthFormat, SDL_GPUTextureFormat depthStencilFormat, SDL_GPUTextureFormat windowFormat = default)
+        public SdlGpuPipelines(SdlGpuCalls api, IntPtr device, SDL_GPUTextureFormat depthFormat, SDL_GPUTextureFormat depthStencilFormat, SDL_GPUTextureFormat windowFormat = default)
         {
             // Those of SDR. A picture in another one (linear, HDR) needs more than a pipeline: SDL's copy converts it.
             _windowFormat = windowFormat is Ordinary or SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM ? windowFormat : default;
@@ -83,8 +83,9 @@ namespace ClassicUO.Graphics.SdlGpu
             }
         }
 
-        /// <summary>Called when a pipeline could not be made during play; SDL still has the reason.</summary>
-        public Action FailedToBuild;
+        /// <summary>Gets each pipeline that could not be made during play, once, with SDL's reason. What it would draw is left out;
+        /// the frame is not lost.</summary>
+        public Action<string> FailedToBuild;
 
 #if CUO_DEVTOOLS
         /// <summary>Gets each pipeline that was not known at the start, once.</summary>
@@ -150,7 +151,7 @@ namespace ClassicUO.Graphics.SdlGpu
         /// <summary>That of a pass on the window's texture, with our depth and stencil.</summary>
         public int WindowTarget => Target(GfxFormat.Rgba8, GfxDepthBuffer.DepthStencil) | (_windowFormat == Ordinary ? 0 : Window << ColourShift);
 
-        /// <returns>Zero if it cannot be made; that is counted once.</returns>
+        /// <returns>Zero if it cannot be made; that is told once.</returns>
         public IntPtr Get(int key)
         {
             IntPtr pipeline = _pipelines[key];
@@ -173,9 +174,12 @@ namespace ClassicUO.Graphics.SdlGpu
             {
                 return _pipelines[key] = Build(key);
             }
-            catch (InvalidOperationException)
+            catch (InvalidOperationException e)
             {
-                FailedToBuild?.Invoke();
+                if (!_api.IsLost)
+                {
+                    FailedToBuild?.Invoke(e.Message);
+                }
 
                 return _pipelines[key] = Failed;
             }

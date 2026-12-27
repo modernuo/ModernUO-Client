@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Text;
 using ClassicUO.Graphics.SdlGpu;
 using Xunit;
 using static SDL3.SDL;
@@ -89,7 +90,8 @@ namespace ClassicUO.UnitTests.Graphics
         public Func<Pipeline, bool> NoPipelineFor = _ => false;
         public SDL_GPUShaderFormat Formats = SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_SPIRV;
 
-        /// <summary>The backend knows that the device is lost: from now on every use of it is written down.</summary>
+        /// <summary>The backend can know that the device is lost: from now on every use of it is written down, and that begins with
+        /// the failure whose text names the loss, not only after the function that met it.</summary>
         public bool Lost;
         public readonly List<string> AfterLoss = new();
 
@@ -98,12 +100,48 @@ namespace ClassicUO.UnitTests.Graphics
             if (Lost) AfterLoss.Add(what);
         }
 
+        // SDL's text, which stays until the next failure or ClearError
+        private T Failed<T>(T result)
+        {
+            _error = Reason;
+            Lost |= SdlGpuCalls.NamesLoss(Encoding.UTF8.GetBytes(Reason));
+
+            return result;
+        }
+
+        private string _error = "";
+
+        /// <summary>The call with this number of those that can fail, from 1, fails with a text that names the loss.</summary>
+        public int LosesAt;
+        public string LostAt { get; private set; }
+
+        private bool Fails(bool asked, [System.Runtime.CompilerServices.CallerMemberName] string call = null)
+        {
+            if (LosesAt == 0 || --LosesAt != 0) return asked;
+
+            (LostAt, Reason) = (call, "vkQueueSubmit VK_ERROR_DEVICE_LOST");
+
+            return true;
+        }
+
         /// <summary>The bytes of the last pushes.</summary>
         public byte[] VertexUniforms, PixelUniforms;
 
+        /// <summary>The text of the failures to come. Direct3D 12 sets none when a present fails.</summary>
         public string Reason = "fake reason";
 
-        public string Error => Reason;
+        public string Error => _error;
+        public ReadOnlySpan<byte> ErrorBytes => Encoding.UTF8.GetBytes(_error);
+
+        /// <summary>SDL's clock. Only <see cref="Pause"/> and the test move it.</summary>
+        public long Milliseconds { get; set; }
+        public readonly List<int> Pauses = new();
+
+        public void Pause(int milliseconds)
+        {
+            Pauses.Add(milliseconds);
+            Milliseconds += milliseconds;
+        }
 
         // ---- the window ----
 
@@ -140,15 +178,20 @@ namespace ClassicUO.UnitTests.Graphics
         private Resource _swapchain;
 
         public int ErrorsCleared;
-        public void ClearError() => ErrorsCleared++;
-        public bool HasDevice(string driver, SDL_GPUShaderFormat formats) => !FailDevice && (formats & Formats) != 0;
+        public void ClearError()
+        {
+            ErrorsCleared++;
+            _error = "";
+        }
+
+        public bool HasDevice(string driver, SDL_GPUShaderFormat formats) => !FailDevice && (formats & Formats) != 0 || Failed(false);
 
         public IntPtr CreateDevice(string driver, SDL_GPUShaderFormat formats, bool debug)
         {
             Calls.Add($"device {driver}");
             (_driver, Asked, Debug) = (GivesDriver ?? driver, formats, debug);
 
-            return FailDevice ? IntPtr.Zero : Add(new Device());
+            return Fails(FailDevice) ? Failed(IntPtr.Zero) : Add(new Device());
         }
 
         private sealed record Device;
@@ -156,6 +199,7 @@ namespace ClassicUO.UnitTests.Graphics
         public void DestroyDevice(IntPtr device)
         {
             Calls.Add("destroy device");
+            Used("destroys the device");
             Check(Windows.Count == 0, "destroyed with a window");
             Remove<Device>(device);
             Check(_objects.Count == 0, $"{_objects.Count} objects are left");
@@ -166,7 +210,8 @@ namespace ClassicUO.UnitTests.Graphics
         public bool WaitIdle(IntPtr device)
         {
             Calls.Add("idle");
-            if (FailIdle) return false;
+            Used("waits for the GPU");
+            if (Fails(FailIdle)) return Failed(false);
 
             Finish();
             Clean();
@@ -180,16 +225,21 @@ namespace ClassicUO.UnitTests.Graphics
         public bool ClaimWindow(IntPtr device, IntPtr window)
         {
             Calls.Add($"claim {window}");
+            Used("claims the window");
 
-            return !FailClaim && Claims-- > 0 && Windows.TryAdd(window, SDL_GPUPresentMode.SDL_GPU_PRESENTMODE_VSYNC);
+            return !Fails(FailClaim) && Claims-- > 0 && Windows.TryAdd(window, SDL_GPUPresentMode.SDL_GPU_PRESENTMODE_VSYNC) || Failed(false);
         }
 
         public void ReleaseWindow(IntPtr device, IntPtr window)
         {
             Calls.Add($"release window {window}");
+            Used("releases the window");
+            _stuck = false;
             Check(!_objects.Values.OfType<CommandBuffer>().Any(c => c.Acquired), "the window goes while a command buffer has its texture");
             Check(Windows.Remove(window), "not claimed");
-            Finish(); // SDL waits
+            if (Fails(FailIdle)) Failed(false); // SDL waits, and does not say more
+
+            Finish();
             Clean();
         }
 
@@ -204,10 +254,11 @@ namespace ClassicUO.UnitTests.Graphics
         public bool SetPresentMode(IntPtr device, IntPtr window, SDL_GPUPresentMode mode)
         {
             Calls.Add($"present mode {mode.ToString()["SDL_GPU_PRESENTMODE_".Length..]}");
+            Used("sets the present mode");
             Check(!NoPresentMode.Contains(mode), "a present mode that the window has not");
             Windows[window] = mode; // as the Vulkan driver, also when it then fails
 
-            return !FailPresentMode;
+            return !Fails(FailPresentMode) || Failed(false);
         }
 
         public bool AcquireSwapchain(IntPtr handle, IntPtr window, out IntPtr texture, out uint width, out uint height)
@@ -217,8 +268,9 @@ namespace ClassicUO.UnitTests.Graphics
             Calls.Add("swapchain");
             Check(commands.Copy == IntPtr.Zero && commands.Render == IntPtr.Zero, "acquired in a pass");
             Check(Windows.ContainsKey(window), "acquired from a window that is not claimed");
+            Check(!_stuck, "the window's texture is asked for again after a failed submit that had it");
             commands.AskedForWindow = true; // also when it then fails
-            if (FailSwapchain) return false;
+            if (Fails(FailSwapchain)) return Failed(false);
             if (Minimised || NoTexture) return true;
 
             if (_swapchain == null || (_swapchain.Width, _swapchain.Height, _swapchain.Format) != (WindowPixels.Width, WindowPixels.Height, Window))
@@ -232,6 +284,15 @@ namespace ClassicUO.UnitTests.Graphics
 
             return true;
         }
+
+        // A submit failed that had the window's texture: on Vulkan its semaphore stays signalled and its image taken, on Direct3D 12
+        // the back buffer keeps a reference, until the window is released.
+        private bool _stuck;
+
+        /// <summary>The submits with the window's texture reach the GPU, and then the present fails. SDL gives false, and forgets the
+        /// fence if one was asked for.</summary>
+        public bool FailPresents;
+        public int FencesForgotten { get; private set; }
 
         private const int Swapchain = 7; // no object of ours: SDL refuses its release
 
@@ -398,11 +459,13 @@ namespace ClassicUO.UnitTests.Graphics
         public bool Supports(IntPtr device, SDL_GPUTextureFormat format, SDL_GPUTextureUsageFlags usage) => !Unsupported.Contains(format);
         public SDL_GPUShaderFormat ShaderFormats(IntPtr device) => Formats;
 
-        public IntPtr CreateSampler(IntPtr device, in SDL_GPUSamplerCreateInfo info) => Add(new Sampler(info));
+        public IntPtr CreateSampler(IntPtr device, in SDL_GPUSamplerCreateInfo info) => Fails(false) ? Failed(IntPtr.Zero) : Add(new Sampler(info));
         public void ReleaseSampler(IntPtr device, IntPtr sampler) => Remove<Sampler>(sampler);
 
         public IntPtr CreateShader(IntPtr device, in SDL_GPUShaderCreateInfo info)
         {
+            if (Fails(false)) return Failed(IntPtr.Zero);
+
             Check(info.num_uniform_buffers == 1 && info.num_storage_buffers == 0 && info.num_storage_textures == 0 && info.code_size > 0, "a shader of another shape");
 
             return Add(new Shader(Marshal.PtrToStringUTF8((IntPtr)info.entrypoint), info.stage, info.format, (int)info.num_samplers));
@@ -430,7 +493,7 @@ namespace ClassicUO.UnitTests.Graphics
             // Direct3D 12 keeps the strides of the pipeline that was bound when the buffers were, so they must be the same in all
             Check(Pipelines.Count == 0 || Pipelines[0].Pitches.AsSpan().SequenceEqual(pitches), "other strides than the first pipeline");
 
-            if (NoPipelineFor(pipeline)) return IntPtr.Zero;
+            if (Fails(NoPipelineFor(pipeline))) return Failed(IntPtr.Zero);
 
             Pipelines.Add(pipeline);
             Calls.Add($"create:{pipeline.Name}");
@@ -442,7 +505,7 @@ namespace ClassicUO.UnitTests.Graphics
 
         public IntPtr CreateTexture(IntPtr device, in SDL_GPUTextureCreateInfo info)
         {
-            if (NoMemoryFor(info)) return IntPtr.Zero;
+            if (Fails(NoMemoryFor(info))) return Failed(IntPtr.Zero);
 
             int pixel = info.format is SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_B5G6R5_UNORM or SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_B5G5R5A1_UNORM ? 2 : 4;
             var texture = new Resource { Name = $"texture{++_textures}", Width = (int)info.width, Height = (int)info.height, PixelSize = pixel, Format = info.format, Size = (int)(info.width * info.height) * pixel };
@@ -476,7 +539,7 @@ namespace ClassicUO.UnitTests.Graphics
 
         public IntPtr CreateBuffer(IntPtr device, in SDL_GPUBufferCreateInfo info)
         {
-            if (NoBufferFor(info.size)) return IntPtr.Zero;
+            if (Fails(NoBufferFor(info.size))) return Failed(IntPtr.Zero);
 
             Check(info.size >= 4, "a buffer of less than 4 bytes");
             var buffer = new Resource { Name = $"buffer{++_buffers}", Size = (int)info.size };
@@ -496,7 +559,7 @@ namespace ClassicUO.UnitTests.Graphics
 
         public IntPtr CreateTransferBuffer(IntPtr device, in SDL_GPUTransferBufferCreateInfo info)
         {
-            if (FailTransferBuffers) return IntPtr.Zero;
+            if (Fails(FailTransferBuffers)) return Failed(IntPtr.Zero);
 
             var buffer = new Resource { Name = info.usage == SDL_GPUTransferBufferUsage.SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD ? "ring" : "download", Size = (int)info.size };
             NewStore(buffer);
@@ -510,7 +573,7 @@ namespace ClassicUO.UnitTests.Graphics
         {
             Resource buffer = Get<Resource>(transferBuffer);
             Calls.Add($"map:{buffer.Name}{(cycle ? " cycle" : "")}");
-            if (FailMap) return null;
+            if (Fails(FailMap)) return (byte*)Failed(IntPtr.Zero);
 
             Check(!buffer.Mapped, "mapped twice");
             buffer.Mapped = true;
@@ -530,7 +593,7 @@ namespace ClassicUO.UnitTests.Graphics
 
         public IntPtr AcquireCommands(IntPtr device)
         {
-            if (FailAcquire) return IntPtr.Zero;
+            if (Fails(FailAcquire)) return Failed(IntPtr.Zero);
 
             var commands = new CommandBuffer { Name = $"commands{++_commandBuffers}" };
             Calls.Add($"acquire:{commands.Name}");
@@ -545,9 +608,11 @@ namespace ClassicUO.UnitTests.Graphics
             Remove<CommandBuffer>(handle); // SDL never lets it be used again, also when the submit failed
             Calls.Add($"{(FailSubmits ? "failed " : "")}submit:{commands.What}{(commands.Acquired ? ", present" : "")}");
 
-            if (FailSubmits)
+            if (Fails(FailSubmits))
             {
-                return false; // its stores stay in use for good, as in the Vulkan driver
+                _stuck |= commands.Acquired;
+
+                return Failed(false); // its stores stay in use for good, as in the Vulkan driver
             }
 
             _running.Enqueue(commands);
@@ -563,17 +628,32 @@ namespace ClassicUO.UnitTests.Graphics
             {
                 SubmitsWithoutProof--;
 
-                return false;
+                return Failed(false);
             }
 
             _uncleaned.Add(commands);
             MostUncleaned = Math.Max(MostUncleaned, _uncleaned.Count);
 
+            if (FailPresents && commands.Acquired)
+            {
+                _stuck = true;
+
+                return Failed(false);
+            }
+
             return true;
         }
 
         public bool Submit(IntPtr commands) => Send(commands, out _);
-        public IntPtr SubmitWithFence(IntPtr commands) => Send(commands, out CommandBuffer sent) ? Counted(new Fence(sent)) : IntPtr.Zero;
+
+        public IntPtr SubmitWithFence(IntPtr commands)
+        {
+            if (Send(commands, out CommandBuffer sent)) return Counted(new Fence(sent));
+
+            if (FailPresents && sent.Acquired) FencesForgotten++;
+
+            return IntPtr.Zero;
+        }
 
         private IntPtr Counted(Fence fence)
         {
@@ -599,14 +679,16 @@ namespace ClassicUO.UnitTests.Graphics
             Free(cancelled);
         }
 
-        public bool IsDone(IntPtr device, IntPtr fence) => Get<Fence>(fence).Done;
+        /// <summary>The question about a fence fails: SDL's Vulkan driver says no, and its text says why.</summary>
+        public bool FailQueries;
+
+        public bool IsDone(IntPtr device, IntPtr fence) => Fails(FailQueries) ? Failed(false) : Get<Fence>(fence).Done;
 
         public bool Wait(IntPtr device, IntPtr fence)
         {
             Calls.Add("wait");
-            if (FailWaits) return false;
-
             Fence wanted = Get<Fence>(fence);
+            if (Fails(FailWaits)) return Failed(false);
 
             while (!wanted.Done) Finish(_running.Count - 1);
 
@@ -908,6 +990,9 @@ namespace ClassicUO.UnitTests.Graphics
         private IntPtr Next() => ++_handles;
 
         public string Error => "";
+        public ReadOnlySpan<byte> ErrorBytes => default;
+        public long Milliseconds => 0;
+        public void Pause(int milliseconds) { }
         public void ClearError() { }
         public bool HasDevice(string driver, SDL_GPUShaderFormat formats) => true;
         public IntPtr CreateDevice(string driver, SDL_GPUShaderFormat formats, bool debug) => Next();

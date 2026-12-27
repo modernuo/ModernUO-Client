@@ -48,6 +48,9 @@ namespace ClassicUO.UnitTests.Graphics
         }
 
         public string Error => _sdl.Error;
+        public ReadOnlySpan<byte> ErrorBytes => _sdl.ErrorBytes;
+        public long Milliseconds => _sdl.Milliseconds;
+        public void Pause(int milliseconds) => _sdl.Pause(milliseconds);
         public void ClearError() => _sdl.ClearError();
         public bool HasDevice(string driver, SDL_GPUShaderFormat formats) => _sdl.HasDevice(driver, formats);
         public string Driver(IntPtr device) => _sdl.Driver(device);

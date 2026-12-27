@@ -761,15 +761,17 @@ public sealed unsafe partial class Renderer : IDisposable
     /// <summary>With <see cref="SharesFrame"/>, after each submit of the host's, also one that holds nothing of this renderer.
     /// Never blocks.</summary>
     /// <param name="sent">False: the submit failed, though the GPU may have got it all the same.</param>
-    /// <param name="fence">Its fence when <see cref="WantsFence"/> asked for one; it is released here once it is done.</param>
+    /// <param name="fence">Its fence when <see cref="WantsFence"/> asked for one, or zero if the host could not give it; it is
+    /// released here once it is done.</param>
+    /// <exception cref="GpuFenceException">The device is lost (<see cref="LostByFailure"/>).</exception>
     public void FrameSubmitted(bool sent, IntPtr fence)
     {
-        bool recorded = _recorded;
+        bool recorded = _recorded, wanted = _copies.NeedsFence;
         _recorded = false;
         if (sent)
         {
             long serial = _copies.Submit();
-            if (fence != IntPtr.Zero) _copies.Track(serial, fence);
+            if (wanted) _copies.Track(serial, fence); // without a fence its copies stay pending, and the next submit is asked for one
             _copies.Poll(); // here too: the host also submits frames without a world, and nobody else would give the fences back
             return;
         }
@@ -894,7 +896,7 @@ public sealed unsafe partial class Renderer : IDisposable
         byte* mapped = null;
         if (map)
         {
-            mapped = (byte*)SDL_MapGPUTransferBuffer(Device, _frameTransfer, true);
+            mapped = MapForFrame(_frameTransfer);
             RenderDiagnostics.Add(DiagMetric.FrameTransferMaps, 1);
         }
         uint offset = 0;
@@ -960,7 +962,7 @@ public sealed unsafe partial class Renderer : IDisposable
         f.AnimPages?.Upload(copy, f.Frame, f.StreamOnly || f.Hold);
         if (f.Pages.TableDirty || f.AnimPages is { TableDirty: true })
         {
-            var p = (byte*)SDL_MapGPUTransferBuffer(Device, _pageTableTransfer, true);
+            var p = MapForFrame(_pageTableTransfer);
             int artBytes = Math.Min(f.Pages.Table.Length * 4, _pageTableBytes);
             fixed (uint* src = f.Pages.Table) Buffer.MemoryCopy(src, p, _pageTableBytes, artBytes);
             if (f.AnimPages != null)
@@ -1296,12 +1298,31 @@ public sealed unsafe partial class Renderer : IDisposable
 
     bool CopyFinished(IntPtr fence)
     {
-        if (!SDL_QueryGPUFence(Device, fence)) return false;
+        if (!SDL_QueryGPUFence(Device, fence)) return SharesFrame && NotFinished();
         // A query alone does not service SDL's deferred destroys. This already-signalled wait retires command refs too.
         if (TryWaitFence(fence)) return true;
-        // The host has other uses for the device: it goes on, and the fence is kept until a wait succeeds.
-        return SharesFrame ? false : throw new GpuFenceException("copy retirement: " + SDL_GetError());
+        return SharesFrame ? NotFinished() : throw new GpuFenceException("copy retirement: " + SDL_GetError());
     }
+
+    /// <summary>With <see cref="SharesFrame"/>, asked after a fence was not done or its wait failed: whether the host's device is
+    /// lost by that, which SDL tells by its text alone.</summary>
+    public Func<bool> LostByFailure;
+
+    /// <exception cref="GpuFenceException">With <see cref="SharesFrame"/>, there is no memory to write to.</exception>
+    byte* MapForFrame(IntPtr transfer)
+    {
+        var p = (byte*)SDL_MapGPUTransferBuffer(Device, transfer, true);
+        if (p == null && SharesFrame)
+        {
+            LostByFailure?.Invoke();
+            throw new GpuFenceException("transfer buffer map: " + SDL_GetError());
+        }
+        return p;
+    }
+
+    /// <summary>The host has other uses for the device: it goes on, and the fence is kept until a wait succeeds. Unless the
+    /// device is lost: then nothing may be asked of it any more.</summary>
+    internal bool NotFinished() => LostByFailure != null && LostByFailure() ? throw new GpuFenceException("copy retirement: " + SDL_GetError()) : false;
 
     /// <summary>Waits for <paramref name="fence"/> and releases it, also when the wait fails; a failed wait (e.g. device
     /// lost) then throws <see cref="GpuFenceException"/>, so no caller goes on to reuse or read memory the GPU might still
@@ -1401,7 +1422,12 @@ public sealed unsafe partial class Renderer : IDisposable
         if (Device == IntPtr.Zero || _disposed) return;
         _disposed = true;
         // a failed wait (device lost) must not stop the releases below
-        try { DrainInFlight(); } catch (GpuFenceException e) { Console.Error.WriteLine("renderer dispose: " + e.Message); }
+        try { DrainInFlight(); }
+        catch (GpuFenceException e)
+        {
+            Console.Error.WriteLine("renderer dispose: " + e.Message);
+            if (LostByFailure != null && LostByFailure()) return; // what is left goes with the process
+        }
         // Fences a failed drain left. On a host's device that goes on, SDL would give them to its next submits while they may still
         // get their signal: they are left to the device.
         if (!SharesFrame) _copies?.Dispose();

@@ -61,7 +61,7 @@ namespace ClassicUO.Graphics.SdlGpu
         {
             // a window whose format has no pipelines gets the copy
             SDL_GPUTextureFormat window = _alwaysCopies ? default : _api.WindowFormat(_device, _window);
-            _pipelines = new SdlGpuPipelines(_api, _device, _depthFormat, _depthStencilFormat, window) { FailedToBuild = _uploads.Failed };
+            _pipelines = new SdlGpuPipelines(_api, _device, _depthFormat, _depthStencilFormat, window);
 
             for (int i = 0; i < _samplers.Length; i++)
             {
@@ -94,11 +94,6 @@ namespace ClassicUO.Graphics.SdlGpu
 
         private void DisposeDrawing()
         {
-            if (IsLost)
-            {
-                return;
-            }
-
             _pipelines?.Dispose();
             _corners?.Dispose();
             _dummy?.Dispose();
@@ -112,6 +107,9 @@ namespace ClassicUO.Graphics.SdlGpu
             }
         }
 
+        /// <summary>See <see cref="SdlGpuPipelines.FailedToBuild"/>.</summary>
+        internal Action<string> PipelineFailed { set => _pipelines.FailedToBuild = value; }
+
 #if CUO_DEVTOOLS
         /// <summary>Gets each pipeline that is built during play, once.</summary>
         internal Action<string> Log { get => _pipelines.Log; set => _pipelines.Log = value; }
@@ -119,7 +117,8 @@ namespace ClassicUO.Graphics.SdlGpu
 
         public override Rectangle Viewport => _viewport;
 
-        protected override string PrepareLandClipCore() => IsLost ? null : _pipelines.BuildLandClip();
+        // a lost device draws nothing, so nothing is missing
+        protected override string PrepareLandClipCore() => IsLost || _pipelines.BuildLandClip() is not { } missing || IsLost ? null : missing;
 
         // ---- passes ----
 

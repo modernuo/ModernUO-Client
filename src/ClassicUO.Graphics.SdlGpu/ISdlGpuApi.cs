@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 using System;
+using System.Runtime.InteropServices;
 using SDL3;
 using static SDL3.SDL;
 
 namespace ClassicUO.Graphics.SdlGpu
 {
     /// <summary>
-    /// The functions of SDL_GPU that the backend calls, so that the tests can run it without a graphics driver. A call through
+    /// The functions of SDL that the backend calls, through <see cref="SdlGpuCalls"/>, so that the tests can run it without a graphics driver. A call through
     /// this costs nothing in a release: the client has one class that implements it, and NativeAOT then calls that directly.
     /// Under the JIT with DOTNET_TieredCompilation=0 it costs about 1 ns.
     /// </summary>
@@ -17,7 +18,16 @@ namespace ClassicUO.Graphics.SdlGpu
     {
         string Error { get; }
 
+        /// <summary>The same without an allocation, until the next call.</summary>
+        ReadOnlySpan<byte> ErrorBytes { get; }
+
         void ClearError();
+
+        /// <summary>Since SDL's start.</summary>
+        long Milliseconds { get; }
+
+        /// <summary>SDL_Delay.</summary>
+        void Pause(int milliseconds);
 
         /// <param name="driver">Asked for as an argument that wins over the hint and the variable SDL_GPU_DRIVER, which SDL
         /// would otherwise put first.</param>
@@ -118,7 +128,10 @@ namespace ClassicUO.Graphics.SdlGpu
     {
         public string Error => SDL_GetError();
 
+        public ReadOnlySpan<byte> ErrorBytes => MemoryMarshal.CreateReadOnlySpanFromNullTerminated(SdlNative.SDL_GetErrorBytes());
         public void ClearError() => SDL_ClearError();
+        public long Milliseconds => (long)SDL_GetTicks();
+        public void Pause(int milliseconds) => SDL_Delay((uint)milliseconds);
 
         public bool HasDevice(string driver, SDL_GPUShaderFormat formats) =>
             WithDriver(driver, formats, false, static properties => SDL_GPUSupportsProperties(properties) ? 1 : IntPtr.Zero) != IntPtr.Zero;
