@@ -342,6 +342,7 @@ namespace ClassicUO.UnitTests.Host
                 Assert.Equal((what, 0), (what, gpus["vulkan"].Alive));
             }
 
+#if CUO_DEVTOOLS
             // in debug mode a Vulkan device after the one of Direct3D 12 can end the process, so the start ends here
             var last = new RecordedSdl();
             Dictionary<string, FakeSdlGpu> debug = Gpus();
@@ -352,6 +353,7 @@ namespace ClassicUO.UnitTests.Host
             Assert.Equal(0, debug["direct3d12"].Alive);
             Assert.Empty(debug["vulkan"].Calls);
             Assert.Contains($"destroy {RecordedSdl.Handle}", last.Calls);
+#endif
             Console.WriteLine($"{nameof(FailedSteps)} done");
         }
 
@@ -448,6 +450,19 @@ namespace ClassicUO.UnitTests.Host
             int each = asked;
             Assert.True(each > 0);
 
+            // a frame before the retry: all goes by the size that the back buffer has
+            full = false;
+            Background(controller);
+            DrawFrame(controller);
+            full = true;
+            DrawFrame(controller);
+            var targets = Get<RenderTargets>(controller, "_renderTargets");
+            Assert.Equal((800, 480), (controller.Geometry.BackBufferWidth, controller.Geometry.BackBufferHeight));
+            Assert.Equal((controller.Geometry.UiWidth, controller.Geometry.UiHeight), (targets.UiRenderTarget.Width, targets.UiRenderTarget.Height));
+            Assert.Equal(new Point(800, 480), (Point)typeof(GameController).GetMethod("DrawnSize", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
+                .Invoke(controller, [1000, 700]));
+            asked = each;
+
             for (int ms = 0; ms < 3500; ms += 10)
             {
                 Turn(ms);
@@ -524,6 +539,35 @@ namespace ClassicUO.UnitTests.Host
         [SdlGpuDriverFact("vulkan")]
         [Trait("Category", "GpuDevice")]
         public void Vulkan_StartsTheClient_FollowsTheWindow_AndEnds() => StartsTheClient(nameof(VulkanClient), "SDL_GPU vulkan");
+
+        // the batcher's buffers are the last that a start needs: another backend can still take over
+        [Fact]
+        public void ABatcherThatCannotBeMade_IsARefusalToo() => RunChild(nameof(NoBatcher));
+
+        internal static void NoBatcher()
+        {
+            FnaHost.StartPlatform();
+            Settings.GlobalSettings = new Settings { PresentAtDisplayRate = false, VSync = true };
+            CUOEnviroment.NoMessageBox = true;
+            FakeSdlGpu bad = new() { NoBufferFor = bytes => bytes > 1000 }, good = new();
+            string refused = null;
+            var log = new List<string>();
+            var controller = new GameController(game => new SdlGameHost(game, new SdlWindowApi(), () => Host(bad), false, startAgain: (_, reason) =>
+            {
+                refused = reason;
+                Assert.Equal(0, bad.Alive); // all of the first is gone
+                Assert.Empty(bad.Windows);
+
+                return Host(good);
+            }));
+            Assert.StartsWith("No buffer of ", refused);
+            Assert.Same(controller.GraphicsHost.Gfx, controller.Gfx);
+            Assert.False(controller.Gfx.IsDisposed);
+            Assert.Empty(bad.Errors);
+            Console.WriteLine($"{nameof(NoBatcher)} done");
+
+            SdlGpuHost Host(FakeSdlGpu gpu) => new(gpu, "vulkan", true, false, log.Add, Images.SavePng);
+        }
 
         private static void StartsTheClient(string method, string driver)
         {

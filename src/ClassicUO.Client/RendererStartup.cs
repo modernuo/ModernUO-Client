@@ -60,6 +60,8 @@ namespace ClassicUO
             over = Environment.GetEnvironmentVariable("CUO_GRAPHICS_BACKEND");
 #endif
             WorldRendererMode mode = RendererSelection.ParseMode(Settings.GlobalSettings.WorldRendererSetting, Settings.WorldRendererOverride, out _, out _);
+            _tried.Clear(); // of this start only
+            BackendNotice = null;
             _wanted = RendererSelection.ParseBackend(Settings.GlobalSettings.GraphicsBackend, over, out string warning);
             BackendDecision decision = RendererSelection.ChooseBackend(_wanted, mode, ownWindow, OperatingSystem.IsMacOS());
 
@@ -183,6 +185,7 @@ namespace ClassicUO
         /// world pass (returns null, or the error). A forced gpu that can't run calls GpuDeviceLost.FailWorldSetup.</summary>
         public static void AfterDevice(GfxHost host, Func<string> createWorld)
         {
+            _tried.Clear(); // the graphics started: no later error is about them
             var fna = host as FnaHost; // only its device can carry the Gpu world
             string sdlDriver = fna?.SdlGpuBackend;
             string fna3d = host.DriverName ?? "unknown";

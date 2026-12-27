@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 using System;
+using Microsoft.Xna.Framework.Audio;
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using ClassicUO.Graphics;
@@ -80,11 +81,16 @@ namespace ClassicUO.Host
                     _window = new SdlHostWindow(sdl, Graphics.PrepareWindow(), highDpi);
                     Graphics.BindWindow(_window.Handle);
 
+                    if (Graphics is not FnaHost)
+                    {
+                        game?.MakeGraphics(_window, Graphics); // the last step from which another backend can start
+                    }
+
                     break;
                 }
-                catch (InvalidOperationException e) when (startAgain != null && Graphics is not FnaHost)
+                catch (Exception e) when (e is InvalidOperationException or OutOfMemoryException && startAgain != null && Graphics is not FnaHost)
                 {
-                    string driver = Graphics.DriverName is { } name ? $"{Graphics.AdapterName}, {name}" : ""; // gone after the next line
+                    string driver = Graphics.DriverName is not { } name ? "" : Graphics.AdapterName is { } adapter ? $"{adapter}, {name}" : name; // gone after the next line
                     Graphics.Dispose(); // the device or context before its window
                     _window?.Discard();
                     _window = null;
@@ -276,7 +282,7 @@ namespace ClassicUO.Host
 
             if (text != null)
             {
-                if (RendererStartup.Tried is { } tried)
+                if (exception is not NoAudioHardwareException && RendererStartup.Tried is { } tried)
                 {
                     text += $"\n\nBefore that, these were tried:\n{tried}";
                 }

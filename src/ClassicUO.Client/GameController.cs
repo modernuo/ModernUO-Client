@@ -434,6 +434,34 @@ namespace ClassicUO
             }
         }
 
+        void IHostedGame.MakeGraphics(HostWindow window, GfxHost graphics)
+        {
+            window.GetBackBufferSize(out int width, out int height);
+
+            try
+            {
+                MakeGraphics(window, graphics, width, height);
+            }
+            catch
+            {
+                _uoSpriteBatch?.Dispose();
+                _uoSpriteBatch = null;
+                Gfx = null;
+
+                throw;
+            }
+        }
+
+        // with FNA in Initialize, with a backend of ours earlier: IHostedGame.MakeGraphics
+        private void MakeGraphics(HostWindow window, GfxHost graphics, int width, int height)
+        {
+            Gfx = graphics.CreateDevice(window.Handle, width, height, Renderer.Resources.GetUOShader().ToArray());
+#if CUO_DEVTOOLS
+            GfxRecorder.Attach(Gfx, Log.Info);
+#endif
+            _uoSpriteBatch = new UltimaBatcher2D(Gfx);
+        }
+
         void IHostedGame.Initialize()
         {
             int width, height;
@@ -447,11 +475,15 @@ namespace ClassicUO
                 (width, height) = (GraphicsHost.BackBufferWidth, GraphicsHost.BackBufferHeight); // FNA has made its device
             }
 
-            Gfx = GraphicsHost.CreateDevice(Window.Handle, width, height, Renderer.Resources.GetUOShader().ToArray());
-#if CUO_DEVTOOLS
-            GfxRecorder.Attach(Gfx, Log.Info);
-#endif
-            _uoSpriteBatch = new UltimaBatcher2D(Gfx);
+            if (Gfx == null)
+            {
+                MakeGraphics(Window, GraphicsHost, width, height);
+            }
+            else if (width != GraphicsHost.RequestedWidth || height != GraphicsHost.RequestedHeight)
+            {
+                GraphicsHost.Resize(width, height); // the window changed since the host was made
+            }
+
             GraphicsHost.Reset += () =>
             {
                 _uiCache.Invalidate();
@@ -477,7 +509,7 @@ namespace ClassicUO
             {
                 Log.Trace(_gpuDevice != IntPtr.Zero
                     ? $"SDL_GPU device 0x{_gpuDevice:X}: driver={FnaGraphicsHost.SdlGpuBackend} shaders={FnaGraphicsHost.SdlGpuShaderFormats}"
-                    : "no SDL_GPU device; GPU interop disabled");
+                    : FnaGraphicsHost == null ? $"{GraphicsHost.DriverName}: no interop with the GPU renderer" : "no SDL_GPU device; GPU interop disabled");
             }
 
             RefuseWithoutShaders();
@@ -562,6 +594,7 @@ namespace ClassicUO
             _uoSpriteBatch = null;
             GraphicsHost?.Dispose();
             Gfx = null;
+            SolidColorTextureCache.Initialize(null); // no texture outlives its device
         }
 
         public void SetWindowTitle(string title)
@@ -933,7 +966,7 @@ namespace ClassicUO
 
             if (viewport != null && ProfileManager.CurrentProfile != null && ProfileManager.CurrentProfile.GameWindowFullSize)
             {
-                viewport.ResizeGameWindow(new Point(width, height));
+                viewport.ResizeGameWindow(DrawnSize(width, height));
                 viewport.X = -5;
                 viewport.Y = -5;
             }
@@ -995,6 +1028,10 @@ namespace ClassicUO
         // window it changes the back buffer by itself.
         private bool BackBufferIsBehind => GraphicsHost is not (null or FnaHost) &&
             (GraphicsHost.BackBufferWidth != GraphicsHost.RequestedWidth || GraphicsHost.BackBufferHeight != GraphicsHost.RequestedHeight);
+
+        // What a full-size game viewport covers. While the back buffer is behind, the picture is made for the size it has.
+        private Point DrawnSize(int width, int height) =>
+            BackBufferIsBehind ? new Point(GraphicsHost.BackBufferWidth, GraphicsHost.BackBufferHeight) : new Point(width, height);
 
         /// <summary>Asks again for a back buffer that did not get its size, once a second: no event would.</summary>
         internal bool BackBufferRetryDue(TimeSpan now)
@@ -1743,7 +1780,7 @@ namespace ClassicUO
 
             if (viewport != null && ProfileManager.CurrentProfile != null && ProfileManager.CurrentProfile.GameWindowFullSize)
             {
-                viewport.ResizeGameWindow(new Point(width, height));
+                viewport.ResizeGameWindow(DrawnSize(width, height));
                 viewport.X = -5;
                 viewport.Y = -5;
             }
@@ -2283,7 +2320,7 @@ namespace ClassicUO
 
             string path = Path.Combine(
                 screenshotsFolder,
-                $"screenshot_{DateTime.Now:yyyy-MM-dd_hh-mm-ss}_{Environment.ProcessId}.png"
+                $"screenshot_{DateTime.Now:yyyy-MM-dd_hh-mm-ss-fff}_{Environment.ProcessId}.png"
             );
 
             if (GraphicsHost.KeepsBackBuffer)
@@ -2299,7 +2336,7 @@ namespace ClassicUO
 
         private void SaveScreenshot(string path)
         {
-            GraphicsHost.SaveBackBuffer(path);
+            bool saved = GraphicsHost.SaveBackBuffer(path);
 
             if (Gfx.IsLost)
             {
@@ -2308,7 +2345,7 @@ namespace ClassicUO
                 return;
             }
 
-            if (!File.Exists(path))
+            if (!saved)
             {
                 Log.Warn("Screenshot skipped: the back buffer could not be read");
 
