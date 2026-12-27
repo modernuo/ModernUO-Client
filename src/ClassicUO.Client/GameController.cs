@@ -1751,6 +1751,12 @@ namespace ClassicUO
             GpuDeviceLost.AfterPresent();
             EndPresentedChange();
 
+            if (!GpuDeviceLost.Surviving)
+            {
+                _renderTargets?.EndFrame(GraphicsHost.FrameLost);
+                (Scene as GameScene)?.EndWorldFrame(_renderTargets, GraphicsHost.FrameLost);
+            }
+
             if (GraphicsHost.PresentFailed)
             {
                 _changePending = true; // nobody has seen it: again, at the usual rate

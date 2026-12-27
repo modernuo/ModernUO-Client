@@ -13,6 +13,8 @@ internal partial class GameScene
     private RenderedText _compatibilityLoadingText;
     private RenderTargets _artTargets;
     private int _artTargetsVersion;
+    private bool _artRetryCommitWaits, _artCompatibilityCommitWaits; // until EndWorldFrame
+    private bool _hadWorldFrame = true; // the settle gate had one before this frame
 #if CUO_DEVTOOLS
     private long _deviceCompatibilitySince;
     private bool _deviceRetryAdmissionReleased, _deviceCompatibilityReleased;
@@ -61,6 +63,34 @@ internal partial class GameScene
         InvalidateRendererState();
         _artTargets = targets;
         targets.CancelWorldCandidate();
+    }
+
+    // The GPU renderer has drawn a complete world: it stays, at once if the backend cannot tell that the frame was lost.
+    private void CompleteArtRetry(RenderTargets targets)
+    {
+        _artRetryCommitWaits = Client.Game.GraphicsHost.SharesFrame;
+        if (!_artRetryCommitWaits) Client.Game.CommitArtRetry(targets);
+    }
+
+    /// <summary>After the present of each frame, and after <see cref="RenderTargets.EndFrame"/>: what this frame completed counts
+    /// only now, because a lost one never reached the targets (<see cref="ClassicUO.Graphics.GfxHost.FrameLost"/>). After a lost
+    /// one the recovery goes on, and the next frame draws the pair again.</summary>
+    internal void EndWorldFrame(RenderTargets targets, bool lost)
+    {
+        if (_artRetryCommitWaits)
+        {
+            _artRetryCommitWaits = false;
+            if (!lost) Client.Game.CommitArtRetry(targets);
+        }
+
+        if (_artCompatibilityCommitWaits)
+        {
+            _artCompatibilityCommitWaits = false;
+            if (lost) _artCompatibility.Reopen();
+        }
+
+        if (lost && !_hadWorldFrame) _settle.ForgetFrame();
+        _hadWorldFrame = true; // a frame without a world pass draws nothing that the gate holds
     }
 
     private void SurveyArtRetry(UltimaBatcher2D batcher, RenderTargets targets)
@@ -200,6 +230,7 @@ internal partial class GameScene
             targets.EndWorldCandidate(complete);
         }
         bool committed = _artCompatibility.EndAttempt(complete, ArtNowMs);
+        _artCompatibilityCommitWaits = committed && Client.Game.GraphicsHost.SharesFrame;
 #if CUO_DEVTOOLS
         if (!complete && _artCompatibility.Loading && ArtNowMs - _deviceCompatibilitySince >= _artCompatibility.DeadlineMs)
             DevTools.DeviceAdapterControl.Event("deadline-loading", ArtNowMs - _deviceCompatibilitySince, _artCompatibility.DeadlineMs);

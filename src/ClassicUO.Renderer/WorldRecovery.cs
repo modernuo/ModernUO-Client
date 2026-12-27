@@ -7,6 +7,7 @@ public sealed class WorldRecovery
     public bool Loading { get; private set; }
     public int AllocationFailures { get; private set; }
     long _since;
+    bool _wasLoading;
 
     public void Begin(long nowMs, bool haveFrame)
     {
@@ -26,9 +27,16 @@ public sealed class WorldRecovery
 
     public bool EndAttempt(bool complete, long nowMs)
     {
-        if (complete) { Active = Loading = false; return true; }
+        if (complete) { _wasLoading = Loading; Active = Loading = false; return true; }
         if (nowMs - _since >= DeadlineMs) Loading = true;
         return false;
+    }
+
+    /// <summary>The frame of the attempt that ended it was lost: as if that attempt had not been complete.</summary>
+    public void Reopen()
+    {
+        Active = true;
+        Loading = _wasLoading;
     }
 
     // Kept independent of Uo.Render: the host supplies the art policy's recovery deadline.

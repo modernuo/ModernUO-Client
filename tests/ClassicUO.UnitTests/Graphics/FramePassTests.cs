@@ -14,6 +14,7 @@ using ClassicUO.Graphics.SdlGpu;
 using ClassicUO.Renderer;
 using ClassicUO.UnitTests.Game.Scenes;
 using ClassicUO.UnitTests.Network.Packets;
+using ClassicUO.UnitTests.TestSupport;
 using Microsoft.Xna.Framework;
 using Xunit;
 using Target = ClassicUO.Graphics.GfxTarget;
@@ -539,11 +540,211 @@ namespace ClassicUO.UnitTests.Graphics
             Assert.True(targets.TryBeginWorldCandidate(device, host), targets.LastCandidateError);
             Assert.NotSame(shown, targets.WorldRenderTarget);
             targets.EndWorldCandidate(true);
+            Assert.False(shown.IsDisposed); // the frame that draws the new one may still be lost
+            targets.EndFrame(false);
             Assert.True(shown.IsDisposed);
+            Assert.True(targets.HasCompleteWorld);
 
             // a host without SDL_GPU still has none to give
             Assert.False(targets.TryBeginWorldCandidate(device, new FnaHost(new FakeFnaHostDevice(), false, false)));
             Assert.Contains("native allocation", targets.LastCandidateError);
+        }
+
+        // The new pair was drawn in the lost frame alone: shown, it would be an empty picture.
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void A_Candidate_Whose_Frame_Is_Lost_Gives_The_Old_World_Back(bool hasOld)
+        {
+            using var host = new SdlGpuHost(new FakeSdlGpu(), "vulkan", false, false);
+            host.PrepareWindow();
+            host.BindWindow(1);
+            GfxDevice device = host.CreateDevice(1, 64, 32, null);
+            var targets = new RenderTargets();
+            RenderGeometry geometry = RenderGeometry.Compute(800, 600, 800, 600, 1f, new Rectangle(80, 60, 640, 480));
+            targets.EnsureSizes(device, geometry);
+            targets.HasCompleteWorld = true;
+            targets.EndFrame(false);
+
+            if (!hasOld)
+            {
+                targets.ReleasePreservedWorld();
+            }
+
+            GfxTarget world = targets.WorldRenderTarget, light = targets.LightRenderTarget;
+            targets.WorldFade = 0.5f;
+            Assert.True(targets.TryBeginWorldCandidate(device, host), targets.LastCandidateError);
+            GfxTarget next = targets.WorldRenderTarget;
+            targets.WorldFade = 1f;
+            targets.EndWorldCandidate(true);
+            Assert.Equal((true, false), (targets.HasCompleteWorld, targets.WorldLoading));
+            targets.EndFrame(true);
+
+            Assert.Equal((world, light, hasOld, !hasOld, 0.5f), (targets.WorldRenderTarget, targets.LightRenderTarget, targets.HasCompleteWorld, targets.WorldLoading, targets.WorldFade));
+            Assert.False(next.IsDisposed);
+            Assert.NotEqual(0, targets.WorldCandidateBytes);
+            targets.EnsureSizes(device, geometry); // as each frame begins
+            Assert.Same(world, targets.WorldRenderTarget);
+
+            Assert.True(targets.TryBeginWorldCandidate(device, host), targets.LastCandidateError);
+            Assert.Same(next, targets.WorldRenderTarget); // the memory is not asked for again
+            targets.EndWorldCandidate(true);
+            targets.EndFrame(false);
+            Assert.True(world?.IsDisposed ?? true);
+            Assert.Equal((next, true, false), (targets.WorldRenderTarget, targets.HasCompleteWorld, targets.WorldLoading));
+            targets.Dispose();
+            Assert.True(next.IsDisposed);
+        }
+
+        [Fact]
+        public void A_Lost_Frame_Completes_No_World_But_Keeps_An_Older_One()
+        {
+            _targets.HasCompleteWorld = false;
+            _targets.EndFrame(false);
+            _targets.HasCompleteWorld = true; // this frame's
+            _targets.EndFrame(true);
+            Assert.False(_targets.HasCompleteWorld);
+
+            _targets.HasCompleteWorld = true;
+            _targets.EndFrame(false);
+            _targets.HasCompleteWorld = true;
+            _targets.EndFrame(true); // the target keeps the picture of the frame before
+            Assert.True(_targets.HasCompleteWorld);
+        }
+
+        /// <summary>The first frame into a new world target was lost, and the next one is held: black, not the empty target.
+        /// </summary>
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void A_Hold_After_A_Lost_Frame_Is_Black_Only_When_The_Target_Was_New(bool newTarget)
+        {
+            var pass = new object();
+            var gate = new WorldSettleGate();
+            Set(_scene, "_settle", gate);
+
+            for (int i = 0; i < 2; i++) // the entry
+            {
+                gate.Begin(i * 16, pass, 0, 0, 0, true);
+                gate.End(true);
+            }
+
+            Assert.False(gate.Begin(32, pass, 0, 0, 0, !newTarget));
+            Set(_scene, "_hadWorldFrame", gate.HasFrame); // as GameScene.Draw does
+            gate.End(true);
+            _scene.EndWorldFrame(_targets, true);
+
+            Assert.True(gate.Begin(48, pass, 0, 100_000, 0, true)); // a teleport
+            Assert.Equal(newTarget ? 0f : 1f, gate.Fade);
+        }
+
+        /// <summary>The way back to the GPU renderer ends only when its first complete frame was sent; FNA cannot tell, so there it
+        /// ends at once. In a process of its own: the end of a frame ends the client when any test before it left a failure in
+        /// <see cref="GpuDeviceLost"/>.</summary>
+        [Fact]
+        public void An_Art_Retry_Ends_With_A_Frame_That_Is_Not_Lost()
+        {
+            string output = ChildProcess.Run(typeof(FramePassTests), nameof(ArtRetry), new Dictionary<string, string>(), TimeSpan.FromMinutes(1));
+            Assert.Contains($"{nameof(ArtRetry)} done", output);
+        }
+
+        internal static void ArtRetry()
+        {
+            foreach (bool shares in new[] { true, false })
+            {
+                using var tests = new FramePassTests();
+                tests.EndArtRetry(shares);
+            }
+
+            Console.WriteLine($"{nameof(ArtRetry)} done");
+        }
+
+        private void EndArtRetry(bool shares)
+        {
+            var gpu = new FakeSdlGpu();
+            using var sdlGpu = new SdlGpuHost(gpu, "vulkan", false, false);
+            sdlGpu.PrepareWindow();
+            sdlGpu.BindWindow(1);
+            sdlGpu.CreateDevice(1, 64, 32, null);
+            GameController game = _seam.Game;
+            Set(game, "<GraphicsHost>k__BackingField", shares ? sdlGpu : new FnaHost(new FakeFnaHostDevice(), false, false));
+            Set(game, "<ArtRetry>k__BackingField", new Uo.Render.ArtRetryPolicy());
+            Set(game, "<ArtFallbackActive>k__BackingField", true);
+            Set(game, "<ArtRetryActive>k__BackingField", true);
+
+            Call(_scene, "CompleteArtRetry", _targets);
+            Assert.Equal((shares, shares), (game.ArtRetryActive, game.ArtFallbackActive));
+
+            if (shares)
+            {
+                Present(lost: true);
+                Present(lost: false); // of a frame that completed nothing
+                Assert.True(game.ArtRetryActive);
+                Call(_scene, "CompleteArtRetry", _targets);
+                Present(lost: false);
+                Assert.Equal((false, false), (game.ArtRetryActive, game.ArtFallbackActive));
+            }
+
+            void Present(bool lost)
+            {
+                gpu.FailSubmits = lost;
+                sdlGpu.Gfx.BeginPass(null, GfxLoad.Clear, GfxLoad.Clear, default);
+                ((ClassicUO.Host.IHostedGame)game).EndFrame();
+                Assert.Equal(lost, sdlGpu.FrameLost);
+            }
+        }
+
+        /// <summary>The change to Compatibility, with all that draws it: a lost frame keeps the old world on the screen, and the
+        /// next one completes the change.</summary>
+        [Fact]
+        public void A_Lost_Frame_Does_Not_End_The_Change_To_Compatibility()
+        {
+            var gpu = new FakeSdlGpu();
+            using var host = new SdlGpuHost(gpu, "vulkan", false, false);
+            host.PrepareWindow();
+            host.BindWindow(1);
+            GfxDevice device = host.CreateDevice(1, 800, 600, null);
+            Set(_seam.Game, "<GraphicsHost>k__BackingField", host);
+            Set(_seam.Game, "<Gfx>k__BackingField", device);
+            SolidColours(device);
+            var batcher = new UltimaBatcher2D(device);
+            GfxTexture any = device.CreateTexture(8, 8, GfxFormat.Rgba8);
+            batcher.SetHueTables(any, any);
+            var targets = new RenderTargets();
+            targets.EnsureSizes(device, RenderGeometry.Compute(800, 600, 800, 600, 1f, new Rectangle(80, 60, 640, 480)));
+            targets.HasCompleteWorld = true;
+            targets.EndFrame(false);
+            GfxTarget old = targets.WorldRenderTarget;
+            Call(_scene, "InvalidateRendererState");
+            Set(_scene, "_artTargetsVersion", targets.WorldTargetsVersion);
+            var recovery = (WorldRecovery)typeof(GameScene).GetField("_artCompatibility", Members).GetValue(_scene);
+            recovery.Begin(0, true);
+            _world.Player.X = _world.Player.Y = 500; // far from the map: no chunk to wait for
+
+            Draw(lost: true);
+            Assert.True(recovery.Active);
+            Assert.Same(old, targets.WorldRenderTarget);
+            Assert.False(old.IsDisposed);
+            Assert.True(targets.HasCompleteWorld);
+
+            Draw(lost: false);
+            Assert.False(recovery.Active);
+            Assert.NotSame(old, targets.WorldRenderTarget);
+            Assert.True(old.IsDisposed);
+            Assert.True(targets.HasCompleteWorld);
+            targets.Dispose();
+
+            void Draw(bool lost)
+            {
+                gpu.FailSubmits = lost;
+                ClassicUO.Game.LookPrefetch.BeginDraw(); // as GameController.Draw does; its counts are static
+                Call(_scene, "DrawArtCompatibility", batcher, _scene.Camera.ViewTransformMatrix, targets);
+                Assert.False(recovery.Active); // the frame is complete
+                host.Present();
+                Assert.Equal(lost, host.FrameLost);
+                targets.EndFrame(host.FrameLost); // as GameController.EndFrame does
+                _scene.EndWorldFrame(targets, host.FrameLost);
+            }
         }
 
         // the world is made and its light target is not: the world must not stay behind

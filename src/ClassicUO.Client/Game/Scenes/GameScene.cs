@@ -1737,6 +1737,7 @@ namespace ClassicUO.Game.Scenes
                     hold = _settle.Begin(Time.Ticks, gpu.World, _world.MapIndex, (player.X - player.Y) * 22, (player.X + player.Y) * 22 - (player.Z << 2),
                         ReferenceEquals(target, _settleTarget), gpu.Rebakes);
                     _settleTarget = target;
+                    _hadWorldFrame = _settle.HasFrame;
 #if CUO_DEVTOOLS
                     if (ClassicUO.Utility.ReplayClockSource.Active && Replay.ReplaySession.Active?.World == _world) hold = Replay.ReplaySession.Active.Visuals.Held;
 #endif
@@ -1832,7 +1833,7 @@ namespace ClassicUO.Game.Scenes
                     complete &= !DevTools.DeviceAdapterControl.Incomplete;
 #endif
                     renderTargets.EndWorldCandidate(complete);
-                    if (complete) Client.Game.CommitArtRetry(renderTargets);
+                    if (complete) CompleteArtRetry(renderTargets);
                     else
                     {
                         renderTargets.WorldLoading = !renderTargets.HasCompleteWorld;

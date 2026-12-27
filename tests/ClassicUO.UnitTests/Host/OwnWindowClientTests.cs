@@ -869,10 +869,13 @@ namespace ClassicUO.UnitTests.Host
             Background(controller);
             DrawFrame(controller);
             gpu.FailSwapchain = gpu.FailSubmits = true;
+            var targets = (RenderTargets)typeof(GameController).GetField("_renderTargets", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(controller);
+            targets.HasCompleteWorld = true; // as if this frame drew the first one
 
             for (int i = 1; i < SdlGpuHost.MostLostFrames; i++)
             {
                 DrawFrame(controller);
+                Assert.False(targets.HasCompleteWorld);
             }
 
             Assert.Contains("lost a frame", Assert.Single(log));

@@ -16,10 +16,23 @@ namespace ClassicUO.Renderer
         private Func<Vector3> _savedLightsHue;
         private Func<GfxBlend> _savedLightsBlend;
         private bool _candidateBound, _candidateOnly;
-        private bool _savedComplete;
-        private bool _savedLoading;
+        private bool _savedComplete, _savedShown, _savedLoading, _savedOnly;
         private float _savedFade;
-        public bool HasCompleteWorld { get; set; }
+        private bool _keepsSaved; // the backend tells of lost frames
+        private bool _commitWaits; // the pair is committed, and the saved one stays until EndFrame
+        private bool _complete, _shownComplete; // now, and after the last frame that was not lost
+
+        /// <summary>The world target has a whole picture. A frame that is lost takes it back: see <see cref="EndFrame"/>.</summary>
+        public bool HasCompleteWorld
+        {
+            get => _complete;
+            set
+            {
+                _complete = value;
+                _shownComplete &= value;
+            }
+        }
+
         public bool WorldLoading { get; set; }
         public int WorldTargetsVersion { get; private set; }
         public string LastCandidateError { get; private set; }
@@ -124,6 +137,8 @@ namespace ClassicUO.Renderer
         public bool TryBeginWorldCandidate(GfxDevice device, GfxHost host)
         {
             if (_candidateBound) throw new InvalidOperationException("world candidate already bound");
+            if (_commitWaits) EndFrame(false);
+            _keepsSaved = host is { SharesFrame: true };
 #if CUO_DEVTOOLS
             if (CandidateTelemetry)
             {
@@ -158,8 +173,8 @@ namespace ClassicUO.Renderer
             LastCandidateError = null;
             WorldCandidateBytes = TargetBytes(_candidateWorld) + TargetBytes(_candidateLight);
             _savedWorld = _worldRenderTarget; _savedLight = _lightRenderTarget;
-            _savedComplete = HasCompleteWorld;
-            _savedLoading = WorldLoading; _savedFade = WorldFade;
+            _savedComplete = HasCompleteWorld; _savedShown = _shownComplete;
+            _savedLoading = WorldLoading; _savedFade = WorldFade; _savedOnly = _candidateOnly;
             _savedLightsHue = _lightsHue; _savedLightsBlend = _lightsBlendState;
             _worldRenderTarget = _candidateWorld; _lightRenderTarget = _candidateLight;
             _candidateWorld = _candidateLight = null;
@@ -181,21 +196,67 @@ namespace ClassicUO.Renderer
 #endif
             if (complete)
             {
-                _savedWorld?.Dispose(); _savedLight?.Dispose();
+                _commitWaits = _keepsSaved;
+                if (!_commitWaits) { _savedWorld?.Dispose(); _savedLight?.Dispose(); }
                 HasCompleteWorld = true;
                 WorldLoading = _candidateOnly = false;
                 WorldCandidateBytes = 0;
+                if (_commitWaits) return;
             }
             else
             {
-                _candidateWorld = _worldRenderTarget; _candidateLight = _lightRenderTarget;
-                _worldRenderTarget = _savedWorld; _lightRenderTarget = _savedLight;
-                _lightsHue = _savedLightsHue; _lightsBlendState = _savedLightsBlend;
-                HasCompleteWorld = _savedComplete;
-                WorldLoading = _savedLoading; WorldFade = _savedFade;
+                BackToSaved();
             }
+            ForgetSaved();
+        }
+
+        private void BackToSaved()
+        {
+            _candidateWorld = _worldRenderTarget; _candidateLight = _lightRenderTarget;
+            _worldRenderTarget = _savedWorld; _lightRenderTarget = _savedLight;
+            _lightsHue = _savedLightsHue; _lightsBlendState = _savedLightsBlend;
+            _complete = _savedComplete; _shownComplete = _savedShown; // of the old pair, which this frame did not touch
+            WorldLoading = _savedLoading; WorldFade = _savedFade;
+        }
+
+        private void ForgetSaved()
+        {
             _savedWorld = _savedLight = null;
             _savedLightsHue = null; _savedLightsBlend = null;
+        }
+
+        /// <summary>After the present of each frame. A pair that was committed in it lets go of the one before only now: if the
+        /// frame was lost (<see cref="GfxHost.FrameLost"/>), the new pair holds nothing, the old one is shown again and the new
+        /// one is the candidate again.</summary>
+        public void EndFrame(bool lost)
+        {
+            if (_commitWaits)
+            {
+                _commitWaits = false;
+
+                if (lost)
+                {
+                    BackToSaved();
+                    _candidateOnly = _savedOnly;
+                    WorldCandidateBytes = TargetBytes(_candidateWorld) + TargetBytes(_candidateLight);
+#if CUO_DEVTOOLS
+                    DiagnosticCandidateEvent?.Invoke("candidate-lost", DiagnosticCandidateGeneration,
+                        ((long)_candidateWorld.Width << 32) | (uint)_candidateWorld.Height);
+#endif
+                }
+                else
+                {
+                    _savedWorld?.Dispose(); _savedLight?.Dispose();
+                }
+
+                ForgetSaved();
+            }
+            else if (lost)
+            {
+                _complete &= _shownComplete;
+            }
+
+            _shownComplete = _complete;
         }
 
         public void ReleasePreservedWorld()
@@ -209,6 +270,7 @@ namespace ClassicUO.Renderer
         public void CancelWorldCandidate()
         {
             if (_candidateBound) EndWorldCandidate(false);
+            if (_commitWaits) EndFrame(false);
             _candidateWorld?.Dispose(); _candidateLight?.Dispose();
             _candidateWorld = _candidateLight = null;
             WorldCandidateBytes = 0;

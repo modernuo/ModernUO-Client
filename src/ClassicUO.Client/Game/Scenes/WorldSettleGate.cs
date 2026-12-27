@@ -252,6 +252,13 @@ namespace ClassicUO.Game.Scenes
             }
         }
 
+        /// <summary>There is a frame to hold.</summary>
+        public bool HasFrame => _haveFrame;
+
+        /// <summary>The world target has no picture after all: the frame that was its first one was lost. The next hold is
+        /// black.</summary>
+        public void ForgetFrame() => _haveFrame = false;
+
         /// <summary>End of the GPU world frame: whether everything the view needs was drawable (no chunk pending, no page
         /// missing).</summary>
         public void End(bool visibleReady, bool publicationHeld = false)
