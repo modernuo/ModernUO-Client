@@ -5,9 +5,11 @@ using System;
 using System.Collections.Generic;
 #endif
 using System.Diagnostics;
+using System.Numerics;
 using System.Runtime.InteropServices;
 using System.Text;
 using Microsoft.Xna.Framework;
+using Vector4 = Microsoft.Xna.Framework.Vector4;
 
 namespace ClassicUO.Graphics.Gles
 {
@@ -31,6 +33,7 @@ namespace ClassicUO.Graphics.Gles
         private const int Registers = 10, SharedBytes = 144; // see Shaders/HueSprite.hlsl
         private const int InstanceSize = 44, VertexSize = 48;
         private const uint Unknown = uint.MaxValue;
+        private const int ConvertedWords = 128 * 1024; // 256 KiB: the piece of a Bgra5551 upload
 
         private struct Program
         {
@@ -45,6 +48,7 @@ namespace ClassicUO.Graphics.Gles
         private readonly uint[] _samplerObjects = new uint[2];
         private uint _corners, _cornerIndices, _vertexArray;
         private Program _quad, _instanced;
+        private ushort[] _converted; // made at the first Bgra5551 upload, of which a client has one: the world map
         private bool _disposed;
         private bool _lost; // the context is gone: from here on no function of _gl is called
 
@@ -381,9 +385,53 @@ namespace ClassicUO.Graphics.Gles
                 _glAlignment = format.Alignment;
             }
 
+            if (texture.Format == GfxFormat.Bgra5551)
+            {
+                UploadBgra5551(rect, MemoryMarshal.Cast<byte, ushort>(data), format);
+
+                return;
+            }
+
             fixed (byte* p = data)
             {
                 _gl.TexSubImage2D(Gl.TEXTURE_2D, 0, rect.X, rect.Y, rect.Width, rect.Height, format.Format, format.Type, p);
+            }
+        }
+
+        // whole rows at a time, so that a facet of the world map (59 MB) is not copied whole
+        private void UploadBgra5551(in Rectangle rect, ReadOnlySpan<ushort> words, in GlesStates.FormatValues format)
+        {
+            _converted ??= GC.AllocateUninitializedArray<ushort>(ConvertedWords);
+            int rows = ConvertedWords / rect.Width; // a row has at most MaxTextureSize words, which is less
+
+            fixed (ushort* p = _converted)
+            {
+                for (int y = 0; y < rect.Height; y += rows)
+                {
+                    int height = Math.Min(rows, rect.Height - y);
+                    ToRgb5A1(words.Slice(y * rect.Width, height * rect.Width), _converted);
+                    _gl.TexSubImage2D(Gl.TEXTURE_2D, 0, rect.X, rect.Y + y, rect.Width, height, format.Format, format.Type, p);
+                }
+            }
+        }
+
+        // from A1R5G5B5 to R5G5B5A1: alpha goes from the top bit to the lowest
+        private static void ToRgb5A1(ReadOnlySpan<ushort> from, Span<ushort> to)
+        {
+            int i = 0;
+
+            if (Vector.IsHardwareAccelerated)
+            {
+                for (; i <= from.Length - Vector<ushort>.Count; i += Vector<ushort>.Count)
+                {
+                    var v = new Vector<ushort>(from.Slice(i));
+                    (Vector.ShiftLeft(v, 1) | Vector.ShiftRightLogical(v, 15)).CopyTo(to.Slice(i));
+                }
+            }
+
+            for (; i < from.Length; i++)
+            {
+                to[i] = (ushort)(from[i] << 1 | from[i] >> 15);
             }
         }
 

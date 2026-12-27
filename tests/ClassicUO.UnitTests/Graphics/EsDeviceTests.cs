@@ -4,6 +4,7 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using ClassicUO.Graphics;
 using ClassicUO.Graphics.Gles;
 using Microsoft.Xna.Framework;
@@ -147,6 +148,104 @@ namespace ClassicUO.UnitTests.Graphics
                 return count;
             }
         });
+
+        /// <summary>Every value, in a texture of an odd width that goes up in several pieces, and after an update of a part in
+        /// its middle. Five bits become eight as in Direct3D 11, v / 31, within 1/255 for a driver's rounding; a value without
+        /// alpha draws nothing.</summary>
+        [EsFact]
+        public void Bgra5551_DrawsEveryValue_AsDirect3D11() => OnContext(context =>
+        {
+            const int width = 1001, height = 271;
+            GfxDevice device = context.Device;
+            var values = new ushort[width * height];
+
+            for (int i = 0; i < values.Length; i++)
+            {
+                values[i] = (ushort)i;
+            }
+
+            using GfxTexture texture = device.CreateTexture(width, height, GfxFormat.Bgra5551);
+            device.Update(texture, texture.Bounds, MemoryMarshal.AsBytes<ushort>(values));
+            Compare(device, texture, values);
+
+            var part = new Rectangle(333, 101, 335, 77);
+            var changed = new ushort[part.Width * part.Height];
+
+            for (int y = 0; y < part.Height; y++)
+            {
+                for (int x = 0; x < part.Width; x++)
+                {
+                    values[(part.Y + y) * width + part.X + x] = changed[y * part.Width + x] = (ushort)~(y * part.Width + x);
+                }
+            }
+
+            device.Update(texture, part, MemoryMarshal.AsBytes<ushort>(changed));
+            Compare(device, texture, values);
+        });
+
+        [EsFact]
+        public void Bgra5551_OfSmallOddWidths_HasNoGapsBetweenRows() => OnContext(context =>
+        {
+            foreach (int width in new[] { 1, 3, 5, 7 })
+            {
+                var values = new ushort[width * 5];
+
+                for (int i = 0; i < values.Length; i++)
+                {
+                    values[i] = (ushort)(0x8000 | i * 1057);
+                }
+
+                using GfxTexture texture = context.Device.CreateTexture(width, 5, GfxFormat.Bgra5551);
+                context.Device.Update(texture, texture.Bounds, MemoryMarshal.AsBytes<ushort>(values));
+                Compare(context.Device, texture, values);
+            }
+        });
+
+        // draws the texture 1:1 on a target of its size and compares each pixel with its value
+        private static void Compare(GfxDevice device, GfxTexture texture, ushort[] values)
+        {
+            int width = texture.Width, height = texture.Height;
+            using GfxTarget target = device.CreateTarget(width, height, GfxFormat.Rgba8, GfxDepthBuffer.None, true);
+            using GfxBuffer sprite = device.CreateBuffer(GfxBufferKind.SpriteInstances, 44, false);
+            device.Write(sprite, 0, MemoryMarshal.AsBytes<float>([0, 0, 1, 1, 0, 0, width, height, 0.5f, 1, 0]), GfxWrite.Discard);
+            device.BeginPass(target, GfxLoad.Clear, GfxLoad.Discard, new GfxClear(new Vector4(0, 0, 0, 0)));
+            device.SetPipeline(GfxProgram.HueInstanced, GfxBlend.Opaque, GfxDepth.Off, 0);
+            device.SetUniforms(new GfxUniforms
+            {
+                MatrixTransform = Matrix.CreateOrthographicOffCenter(0, width, height, 0, 0, -1), WorldMatrix = Matrix.Identity,
+                ViewportSize = new Vector2(width, height)
+            });
+
+            for (int slot = 0; slot < GfxDevice.TextureSlots; slot++)
+            {
+                device.Bind(slot, slot < 3 ? texture : null, GfxSampler.PointClamp);
+            }
+
+            device.DrawInstanced(sprite, 0, 1);
+            device.BeginPass(null, GfxLoad.Discard, GfxLoad.Discard, default);
+            var pixels = new byte[width * height * 4];
+            device.ReadPixels(target, target.Bounds, pixels);
+            int wrong = 0;
+            string first = null;
+
+            for (int i = 0; i < values.Length; i++)
+            {
+                int v = values[i], alpha = v >> 15;
+
+                for (int c = 0; c < 4; c++)
+                {
+                    int expected = alpha == 0 ? 0 : c == 3 ? 255 : (int)Math.Round((v >> (10 - 5 * c) & 31) * 255 / 31.0);
+
+                    if (Math.Abs(pixels[i * 4 + c] - expected) > (c == 3 || alpha == 0 ? 0 : 1))
+                    {
+                        wrong++;
+                        first ??= $"pixel {i % width},{i / width}, value {v:X4}, channel {c}: {pixels[i * 4 + c]}, not {expected}";
+                    }
+                }
+            }
+
+            Assert.True(wrong == 0, $"{wrong} channels differ; {first}");
+        }
 
         [EsFact]
         public void TheBackBuffer_IsReadTopRowFirst_WithinTheClip() => OnContext(context =>

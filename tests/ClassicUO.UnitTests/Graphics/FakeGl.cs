@@ -66,10 +66,13 @@ namespace ClassicUO.UnitTests.Graphics
 
         // ---- objects ----
 
+        public const uint RGB5_A1 = 0x8057, UNSIGNED_SHORT_5_5_5_1 = 0x8034;
+
         public sealed class Texture
         {
             public int Width, Height;
             public uint Format;
+            public ushort[] Words; // of RGB5_A1: what was uploaded
         }
 
         public sealed class Buffer
@@ -420,11 +423,12 @@ namespace ClassicUO.UnitTests.Graphics
         {
             FakeGl g = Called();
             g.Check(g.Textures.TryGetValue(g.BoundTextures[g.Unit], out Texture texture) && texture.Width == 0, "storage for no texture, or twice");
-            g.Check(levels == 1 && format is Gl.RGBA8 or Gl.RGB565, "texture format", format);
+            g.Check(levels == 1 && format is Gl.RGBA8 or Gl.RGB565 or RGB5_A1, "texture format", format);
 
             if (texture != null && !g.FailTargets)
             {
                 (texture.Width, texture.Height, texture.Format) = (width, height, format);
+                texture.Words = format == RGB5_A1 ? new ushort[width * height] : null;
             }
 
             if (g.Record) g.Add($"storage:{format:X},{width}x{height}");
@@ -436,9 +440,24 @@ namespace ClassicUO.UnitTests.Graphics
             FakeGl g = Called();
             bool known = g.Textures.TryGetValue(g.BoundTextures[g.Unit], out Texture texture);
             g.Check(known && x >= 0 && y >= 0 && x + width <= texture.Width && y + height <= texture.Height, "an upload outside of its texture");
-            g.Check(known && (texture.Format == Gl.RGBA8 ? (format, type) == (Gl.RGBA, Gl.UNSIGNED_BYTE) : (format, type) == (Gl.RGB, Gl.UNSIGNED_SHORT_5_6_5)), "the format of an upload");
+            (uint, uint) wanted = texture?.Format switch
+            {
+                Gl.RGBA8 => (Gl.RGBA, Gl.UNSIGNED_BYTE),
+                RGB5_A1 => (Gl.RGBA, UNSIGNED_SHORT_5_5_5_1),
+                _ => (Gl.RGB, Gl.UNSIGNED_SHORT_5_6_5)
+            };
+            g.Check(known && (format, type) == wanted, "the format of an upload");
             int row = width * (type == Gl.UNSIGNED_BYTE ? 4 : 2);
             g.Check(row % g.UnpackAlignment == 0, "rows without gaps need a smaller alignment");
+
+            if (known && texture.Words != null && type == UNSIGNED_SHORT_5_5_5_1)
+            {
+                for (int line = 0; line < height; line++)
+                {
+                    new ReadOnlySpan<ushort>((ushort*)data + line * width, width).CopyTo(texture.Words.AsSpan((y + line) * texture.Width + x, width));
+                }
+            }
+
             if (g.Record) g.Add($"upload:{g.BoundTextures[g.Unit]}@{x},{y},{width},{height} {format:X},{type:X}");
         }
 
