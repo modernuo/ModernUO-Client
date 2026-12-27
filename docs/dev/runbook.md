@@ -90,16 +90,17 @@ Notes:
 
 ### Shader toolchain
 
-`FrameUniforms` and the HLSL frame buffer share a 160-byte layout. The final `WorldModes` word stores option A in bit 0 and CoT Gradient in bit 1; their masked properties preserve the other mode. Regenerate both shader formats after changing that encoding.
+`FrameUniforms` and the HLSL frame buffer share a 160-byte layout. The final `WorldModes` word stores option A in bit 0 and CoT Gradient in bit 1; their masked properties preserve the other mode. Regenerate the shaders after changing that encoding.
 
-The default-off explicit tie prototype adds separate `sprite_vstie`, `sprite_pstieopaque` and `sprite_pstiealpha` variants in both formats. Its second vertex uniform and typed indirection/winner resources leave the compatibility variants unchanged. Logical world viewports clamp to 640x480 through 7680x4320 independently of the switch. See [GPU tie order](gpu-tie-order.md) for the depth/order contract and incomplete GEO/LAND_SURFACE/device coverage.
+The default-off explicit tie prototype adds separate `sprite_vstie`, `sprite_pstieopaque` and `sprite_pstiealpha` variants in all formats. Its second vertex uniform and typed indirection/winner resources leave the compatibility variants unchanged. Logical world viewports clamp to 640x480 through 7680x4320 independently of the switch. See [GPU tie order](gpu-tie-order.md) for the depth/order contract and incomplete GEO/LAND_SURFACE/device coverage.
 
-The Gpu world renderer's shaders are compiled ahead of time and committed: `src/Uo.Render/Shaders/compiled/` holds DXIL (D3D12) and SPIR-V (Vulkan) for each shader variant, and `Uo.Render` embeds them. A normal build or NativeAOT publish needs no shader compiler and no Windows SDK. The client's Gpu path always runs on Vulkan, so it needs the SPIR-V files. A build without them runs `auto` on the Compatibility renderer and logs why; `gpu` exits with an error.
+The Gpu world renderer's shaders are compiled ahead of time and committed: `src/Uo.Render/Shaders/compiled/` holds DXIL (D3D12), SPIR-V (Vulkan) and MSL (Metal, as text) for each shader variant, and `Uo.Render` embeds them. A normal build or NativeAOT publish needs no shader compiler and no Windows SDK. The client's Gpu path always runs on Vulkan, so it needs the SPIR-V files; nothing in the client creates a Metal device yet. A build without them runs `auto` on the Compatibility renderer and logs why; `gpu` exits with an error.
 
-You need DXC only when you change a shader source (`src/Uo.Render/Shaders/*.hlsl`) or the variant list (`ShaderVariant` items in `Uo.Render.csproj`). Two compilers are used:
+You need DXC only when you change a shader source (`src/Uo.Render/Shaders/*.hlsl`) or the variant list (`ShaderVariant` items in `Uo.Render.csproj`). Three tools are used:
 
 - DXIL: the `dxc.exe` of the Windows SDK 10.0.26100.0 (`C:\Program Files (x86)\Windows Kits\10\bin\10.0.26100.0\x64\dxc.exe`). Override with `-p:Dxc=<path>`.
 - SPIR-V: the official DXC release v1.9.2609 from https://github.com/microsoft/DirectXShaderCompiler/releases (the SDK's dxc has no SPIR-V backend). Unpack it anywhere; the default path is `C:\Repositories\tools\dxc\v1.9.2609\bin\x64\dxc.exe`. Override with `-p:DxcSpirv=<path>`.
+- MSL: SPIRV-Cross `vulkan-sdk-1.4.370.0` (commit `9386697ee`, https://github.com/KhronosGroup/SPIRV-Cross), built from source: `cmake -S <spirv-cross> -B <build>`, then `cmake --build <build> --config Release`. Taken from `PATH` unless given with `-p:SpirvCross=<path>`.
 
 Regenerate:
 
@@ -107,7 +108,14 @@ Regenerate:
 dotnet build <repo>/src/Uo.Render/Uo.Render.csproj -c Release -p:CompileShaders=true
 ```
 
-It rewrites the compiled files and `Shaders/compiled/<name>.hlsl.sha256`, the SHA-256 of each source with CR removed. The build fails if either compiler is missing. Commit the compiled files and hash files with the source change. `ShaderBundleTests` fails when a source no longer matches its stored hash, and when `Uo.Render` does not embed both formats.
+It rewrites the compiled files and `Shaders/compiled/<name>.hlsl.sha256`: the SHA-256 of the source with CR removed, then that of each compiled file. Leave `CuoDevTools` on. The build fails if a tool is missing. Commit the compiled files and hash files with the source change. `ShaderBundleTests` fails when a source or a compiled file no longer matches its stored hash, and when `Uo.Render` does not embed all three formats.
+
+The MSL (version 2.1) comes from a SPIR-V compiled with `METAL` defined, which is not kept:
+
+- `METAL` makes the vertex position `precise` and invariant, because SDL compiles the text with Metal's default options, fast maths included. It also adds 0.5 to the interpolated atlas page before the cut to an integer (`PAGE` in `sprite.hlsl`). The other formats keep their bytes.
+- SDL's order on Metal is one row for all buffers of a stage, uniform buffers first, then storage buffers; textures and samplers have rows of their own. A new or moved resource needs its number in the `Msl...` properties of `Uo.Render.csproj`; a variant names one of them in `Msl`.
+- `ShaderBundleTests` compares bindings, entry points, buffer layouts and the values passed between the stages with the SPIR-V and with the renderer's `CreateShader` calls. No Metal compiler is involved: only `xcrun metal` or a Mac proves that the text compiles.
+- Draws start at instance and vertex 0. On Metal and Vulkan the shader's numbers contain the first instance, on Direct3D they do not.
 
 The Legacy renderer's `src/ClassicUO.Renderer/shaders/IsometricWorld.fxc` is a separate, FNA effect. Regenerate it only with the repo-local `src/ClassicUO.Renderer/shaders/fxc.exe` (9.29.952.3111), using `/T fx_2_0 /O3 /Fo` as in `compile_shaders.bat`; the Windows Kits `fxc` and the default optimization produce different bytes even for the unchanged shader.
 

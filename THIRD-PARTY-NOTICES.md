@@ -63,6 +63,12 @@ The FNA3D native library, source in `external/FNA/lib/FNA3D` (https://github.com
 - stb_image and stb_image_write by Sean Barrett, public domain or MIT License;
 - miniz by Rich Geldreich, public domain (unlicense).
 
+## SPIRV-Cross (Apache-2.0), build tool only
+
+SPIRV-Cross (https://github.com/KhronosGroup/SPIRV-Cross, `vulkan-sdk-1.4.370.0`) turns our own shader source into the
+committed Metal text of `src/Uo.Render`. The text contains small helper functions that SPIRV-Cross writes into its output. No
+other part of it is in this repository or in a build of the client.
+
 ## FAudio (zlib)
 
 The FAudio native library, source in `external/FNA/lib/FAudio`. Copyright (c) 2011-2024 Ethan Lee, Luigi Auriemma, and

@@ -8,7 +8,7 @@ This guide takes a Mac from a fresh clone to a tested client. It is written so t
 |---|---|
 | Hardware | Apple silicon (arm64), native, no Rosetta. Intel Macs are not a target |
 | World renderer | Compatibility, on FNA3D's SDL_GPU driver, which uses Metal. If Metal can't be used, FNA3D falls back to OpenGL |
-| GPU world renderer | Not on macOS yet: it has no Metal shaders. `world_renderer: auto` picks Compatibility; `gpu` stops with an error that says so |
+| GPU world renderer | Not on macOS yet: its Metal shaders exist, but the client is not switched to them. `world_renderer: auto` picks Compatibility; `gpu` stops with an error that says so |
 | Vulkan, MoltenVK | Not used. The files are copied next to the client, but nothing loads them |
 
 ## You supply
