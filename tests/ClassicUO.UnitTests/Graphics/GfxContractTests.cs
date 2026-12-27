@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using ClassicUO.Graphics;
 using ClassicUO.Graphics.Fna;
 using ClassicUO.Graphics.Gles;
@@ -64,6 +65,71 @@ namespace ClassicUO.UnitTests.Graphics
             if (resource is FnaBuffer { Indices: { } indices }) FakeFnaDevice.MarkDisposed(indices);
             resource.Dispose();
         }
+
+#if CUO_DEVTOOLS
+        // a device is for one thread: OpenGL has no context on another one
+        [Theory]
+        [MemberData(nameof(Devices))]
+        public void ACallFromAnotherThread_IsRefused_ByItsName(string kind)
+        {
+            var scene = new Scene(kind);
+            GfxDevice device = scene.Device;
+            var one = new Rectangle(0, 0, 1, 1);
+
+            (string Name, Action Call)[] calls =
+            {
+                ("CreateTexture", () => device.CreateTexture(4, 4, GfxFormat.Rgba8)),
+                ("Update", () => device.Update(scene.Texture, one, new byte[4])),
+                ("CreateTarget", () => device.CreateTarget(8, 8, GfxFormat.Rgba8, GfxDepthBuffer.None, true)),
+                ("CreateBuffer", () => device.CreateBuffer(GfxBufferKind.Indices16, 24, true)),
+                ("Write", () => device.Write(scene.Vertices, 0, new byte[48], GfxWrite.Discard)),
+                ("BeginPass", () => device.BeginPass(null, GfxLoad.Clear, GfxLoad.Clear, default)),
+                ("Clear", () => device.Clear(GfxClearParts.Colour, default)),
+                ("SetViewport", () => device.SetViewport(one)),
+                ("SetScissor", () => device.SetScissor(GfxClip.Rect, one)),
+                ("SetPipeline", () => device.SetPipeline(GfxProgram.Hue, GfxBlend.AlphaBlend, GfxDepth.Off, 0)),
+                ("SetUniforms", () => device.SetUniforms(default)),
+                ("Bind", () => device.Bind(0, scene.Texture, GfxSampler.PointClamp)),
+                ("DrawIndexed", () => device.DrawIndexed(scene.Vertices, scene.Indices, 0, 6)),
+                ("DrawInstanced", () => device.DrawInstanced(scene.Instances, 0, 1)),
+                ("ReadPixels", () => device.ReadPixels(scene.Target, one, new byte[4])),
+                ("ForgetState", () => device.ForgetState()),
+                ("Dispose", () => device.Dispose())
+            };
+
+            foreach ((string name, Action call) in calls)
+            {
+                // the recording device disposes nothing native
+                if (kind != "recording" || name != "Dispose")
+                {
+                    Assert.Contains(name, Assert.IsType<InvalidOperationException>(OnAnotherThread(call)).Message);
+                }
+            }
+        }
+
+        // OpenGL gives no error here: the delete just does nothing, or hits another context's object
+        [Fact]
+        public void AGlesResourceDisposedOnAnotherThread_IsRefused()
+        {
+            var scene = new Scene("gles");
+
+            foreach ((string name, IDisposable resource) in new (string, IDisposable)[]
+                     { ("DeleteTexture", scene.Texture), ("DeleteTarget", scene.Target), ("DeleteBuffer", scene.Vertices) })
+            {
+                Assert.Contains(name, Assert.IsType<InvalidOperationException>(OnAnotherThread(resource.Dispose)).Message);
+            }
+        }
+
+        private static Exception OnAnotherThread(Action call)
+        {
+            Exception thrown = null;
+            var thread = new Thread(() => thrown = Xunit.Record.Exception(call));
+            thread.Start();
+            thread.Join();
+
+            return thrown;
+        }
+#endif
 
         private sealed class Scene
         {

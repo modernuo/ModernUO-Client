@@ -22,7 +22,8 @@ The GPU world renderer (`Uo.Render`) does not use the interface. It draws with S
 - **Lost device.** With FNA the interface knows nothing of it: the callers stop drawing and uploading (`GpuSuspend`). Our own backends set `IsLost` and make no native call after that. Every call stays allowed: draws and writes do nothing, new resources hold nothing, `ReadPixels` gives false. `Resets` counts device resets only.
 - **Uploads** have no order to the draws of the same frame: do not change pixels that a draw of the frame has sampled.
 - **Optional formats.** Ask `Supports` before a texture of a 16-bit format is made.
-- **Failed targets.** `CreateTarget` gives null and `TargetError` says why.
+- **Failed targets.** `CreateTarget` gives null and `TargetError` says why. A texture or a buffer that cannot be made throws.
+- **One thread.** The device and its resources belong to the thread that made the device. With `CuoDevTools` a call from another one throws and names the call ([diagnostics](diagnostics.md)).
 - **Foreign use of the device.** Only the GPU renderer draws beside the interface. `GameScene` calls `ForgetState` after it, and then begins a pass.
 
 ## Native libraries on Linux and macOS
@@ -66,9 +67,15 @@ A back buffer that was swapped cannot be read (`GfxHost.KeepsBackBuffer` is fals
 
 Every refusal goes through `RendererStartup.RefuseBackend`, which logs the reason and keeps one message for the player.
 
-No target or texture may exceed `MaxTextureSize`. Atlas pages shrink to it (`TextureAtlas`). For a larger window, the UI's scale is raised until the targets fit (`RenderGeometry.UiSize`, which also sizes a full-size game view), and the picture is stretched.
+No target or texture may exceed `MaxTextureSize`. Atlas pages shrink to it (`TextureAtlas`). A facet whose world map image would exceed it is drawn from tiles, also with `world_map_tiles` off (`WorldMapGump.DrawsFromTiles`). For a larger window, the UI's scale is raised until the targets fit (`RenderGeometry.UiSize`, which also sizes a full-size game view), and the picture is stretched.
 
 Textures are `Rgba8`, `Bgr565` and `Bgra5551`; targets `Rgba8` and the back buffer's format. OpenGL ES has the alpha of 5_5_5_1 in the lowest bit and `Bgra5551` in the top one, so the device rotates each word of an upload, in pieces of whole rows through a kept buffer of 256 KiB.
+
+### OpenGL errors
+
+`glGetError` is asked after the storage of a texture, a target or a buffer is made, and before it, so that an older error is not taken for its failure. At the end of a frame a developer build asks every time and a release build every 5 s, as the driver may have to wait for its own thread. Each kind of error is logged once, with the place.
+
+`GL_OUT_OF_MEMORY` at a creation reaches the caller as with FNA: `CreateTexture` and `CreateBuffer` throw `InvalidOperationException`, `CreateTarget` gives null. While the device itself is made it is a refusal of the backend. Nothing is left behind.
 
 ### A lost context
 
@@ -80,7 +87,7 @@ The signs:
 |---|---|
 | `glGetGraphicsResetStatus` | contexts with notices: once a frame, after the swap; also when a target cannot be made and after a read-back |
 | `EGL_CONTEXT_LOST` as the reason of a failed swap | EGL, also without notices |
-| `GL_CONTEXT_LOST` from `glGetError` | dev builds, before the swap |
+| `GL_CONTEXT_LOST` from `glGetError` | around each creation, and at the end of a frame before the swap: every frame in dev builds, every 5 s in release builds |
 
 Another failed swap is logged once and is no loss. A driver that gives no notices and no EGL error is not noticed: the client goes on, and a normal exit saves as usual, unless the driver itself ends the process.
 

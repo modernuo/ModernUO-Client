@@ -48,6 +48,9 @@ namespace ClassicUO.UnitTests.Graphics
         /// <summary>What glGetError gives, one at a time.</summary>
         public readonly Queue<uint> PendingErrors = new();
 
+        /// <summary>The storage function that finds no memory: it makes none and leaves GL_OUT_OF_MEMORY.</summary>
+        public string NoMemoryIn;
+
         /// <summary>A function the context lacks.</summary>
         public string Missing;
 
@@ -185,6 +188,18 @@ namespace ClassicUO.UnitTests.Graphics
             {
                 Errors.Add(value == 0 ? error : $"{error}: {value} = 0x{value:X}");
             }
+        }
+
+        private bool Fails([CallerMemberName] string name = null)
+        {
+            if (name != NoMemoryIn)
+            {
+                return false;
+            }
+
+            PendingErrors.Enqueue(Gl.OUT_OF_MEMORY);
+
+            return true;
         }
 
         private static uint NewName(ICollection<uint> used)
@@ -432,7 +447,7 @@ namespace ClassicUO.UnitTests.Graphics
             g.Check(g.Textures.TryGetValue(g.BoundTextures[g.Unit], out Texture texture) && texture.Width == 0, "storage for no texture, or twice");
             g.Check(levels == 1 && format is Gl.RGBA8 or Gl.RGB565 or RGB5_A1, "texture format", format);
 
-            if (texture != null && !g.FailTargets)
+            if (!g.Fails() && texture != null && !g.FailTargets)
             {
                 (texture.Width, texture.Height, texture.Format) = (width, height, format);
                 texture.Words = format == RGB5_A1 ? new ushort[width * height] : null;
@@ -607,7 +622,7 @@ namespace ClassicUO.UnitTests.Graphics
         {
             FakeGl g = Called();
             g.Check(g.Renderbuffer != 0 && format is Gl.DEPTH24_STENCIL8 or Gl.DEPTH_COMPONENT24, "renderbuffer storage");
-            g.Renderbuffers[g.Renderbuffer] = g.FailTargets ? (format, 0, 0) : (format, width, height);
+            g.Renderbuffers[g.Renderbuffer] = g.Fails() || g.FailTargets ? (format, 0, 0) : (format, width, height);
         }
 
         [UnmanagedCallersOnly]
@@ -758,7 +773,7 @@ namespace ClassicUO.UnitTests.Graphics
             Buffer buffer = g.Bound(target);
             g.Check(buffer != null && size > 0 && usage is Gl.STREAM_DRAW or Gl.STATIC_DRAW, "buffer storage");
 
-            if (buffer != null)
+            if (!g.Fails() && buffer != null)
             {
                 // the same array for the same size, so that a frame allocates nothing
                 if (buffer.Data?.Length != size) buffer.Data = new byte[size];

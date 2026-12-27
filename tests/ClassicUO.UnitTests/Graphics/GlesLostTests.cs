@@ -97,8 +97,7 @@ namespace ClassicUO.UnitTests.Graphics
             Assert.Contains("could not present: the reason", Assert.Single(_log));
         }
 
-#if CUO_DEVTOOLS
-        // the checks of a dev build hear of it before the swap
+        // the check of the frame's end hears of it before the swap: in a release build the first one, then every few seconds
         [Fact]
         public void TheErrorOfALostContext_IsALoss()
         {
@@ -117,6 +116,7 @@ namespace ClassicUO.UnitTests.Graphics
             Assert.Empty(_system.Gl.AfterLoss);
         }
 
+#if CUO_DEVTOOLS
         // CUO_SIMULATE_DEVICE_LOST
         [Fact]
         public void ASimulatedLoss_IsALoss()
@@ -218,6 +218,7 @@ namespace ClassicUO.UnitTests.Graphics
             using GlesHost host = Start();
             _system.Gl.Record = false;
             _system.Calls.EnsureCapacity(100_000); // the test's own list
+            host.Present(); // a release build asks for errors in this one, and then not for some seconds
             int calls = _system.Gl.Count, checks = _system.Gl.ResetChecks;
             host.Present();
 #if CUO_DEVTOOLS
