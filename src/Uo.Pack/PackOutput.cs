@@ -127,6 +127,20 @@ public static class PackOutputFiles
         return there;
     }
 
+    /// <summary>Writes a new file that only its owner can read (on Windows the folder's rights apply), for a private key.
+    /// An existing file is an <see cref="IOException"/>, never overwritten.</summary>
+    public static void WriteNewPrivate(string path, ReadOnlySpan<byte> bytes)
+    {
+        string full = Path.GetFullPath(path);
+        string dir = Path.GetDirectoryName(full)!;
+        PublishedPacks.EnsureWritable(dir);
+        Directory.CreateDirectory(dir);
+        var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
+        if (!OperatingSystem.IsWindows()) options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+        using var file = new FileStream(full, options);
+        file.Write(bytes);
+    }
+
     /// <summary>Deletes one output file (a no-op when absent) after checking its folder.</summary>
     public static void Delete(string path)
     {
