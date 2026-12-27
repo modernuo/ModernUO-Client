@@ -115,6 +115,8 @@ public sealed class ReplayCaptureTests
         ReplayHeader old = now with { Settings = now.Settings.Where(s => s.Key != "graphics_backend").ToArray() };
         Assert.Throws<InvalidDataException>(() => ReplayAdmission.ValidateIdentity(old, now));
         ReplayAdmission.ValidateIdentity(ReplayAdmission.CopyHeader(old), now);
+        var manifest = new ReplaySceneManifest(old with { Facets = [new ReplayFacet(0, 64, 64)] }, new string('a', 64), [new ReplayMapBlock(0, 0, 0)]);
+        Assert.Contains(manifest.Header.Settings, s => s.Key == "graphics_backend");
     }
 
     [Fact]
