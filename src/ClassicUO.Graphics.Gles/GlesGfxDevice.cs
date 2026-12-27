@@ -41,7 +41,7 @@ namespace ClassicUO.Graphics.Gles
         }
 
         private readonly GlApi _gl;
-        private readonly int _width, _height;
+        private int _width, _height; // of the back buffer
         private readonly uint[] _samplerObjects = new uint[2];
         private uint _corners, _cornerIndices, _vertexArray;
         private Program _quad, _instanced;
@@ -124,6 +124,18 @@ namespace ClassicUO.Graphics.Gles
         }
 
         internal GlesTarget Target => _target;
+
+        /// <summary>The window has another size. Outside a pass on the back buffer; the next one sets viewport and clip.</summary>
+        internal void ResizeBackBuffer(int width, int height)
+        {
+            (_width, _height) = (width, height);
+
+            if (_target == null)
+            {
+                _viewport = BackBufferBounds;
+                _dirty = true; // OpenGL counts viewport and clip from the lower edge
+            }
+        }
 
         public override int MaxTextureSize { get; }
         public override bool Supports(GfxFormat format, bool target) => GlesStates.Supports(format, target);

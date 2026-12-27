@@ -413,7 +413,7 @@ namespace ClassicUO
                 Log.Error($"Saving after {why} failed: {ex}");
             }
 
-            if (!CUOEnviroment.NoMessageBox && !DevBench.Enabled && !HasBenchEnvironment())
+            if (!NobodyWatches)
             {
                 SDL.SDL_ShowSimpleMessageBox(
                     SDL.SDL_MessageBoxFlags.SDL_MESSAGEBOX_ERROR,
@@ -426,6 +426,9 @@ namespace ClassicUO
             Log.Error($"Exiting after {why} (exit code 0x{exitCode:X}).");
             Environment.Exit(exitCode);
         }
+
+        /// <summary>A message box would hold up this run: nobody closes it.</summary>
+        internal static bool NobodyWatches => CUOEnviroment.NoMessageBox || DevBench.Enabled || HasBenchEnvironment();
 
         private static bool HasBenchEnvironment()
         {

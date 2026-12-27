@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using ClassicUO.Graphics;
+using ClassicUO.Graphics.Gles;
 using Microsoft.Xna.Framework;
 using Xunit;
 
@@ -55,7 +56,6 @@ namespace ClassicUO.UnitTests.Graphics
         private static string[] Expected([CallerFilePath] string here = null) =>
             File.ReadAllLines(Path.Combine(Path.GetDirectoryName(here), "HueTable.expected.txt"));
 
-        /// <summary>1/255 is another driver's rounding; a wrong look-up in the hue tables is at least 8.</summary>
         [Fact]
         public void OnlyAMissingContext_Skips_AnythingElseIsLeftToTheTest()
         {
@@ -69,6 +69,7 @@ namespace ClassicUO.UnitTests.Graphics
             Assert.Equal("no display", EsFactAttribute.Reason(() => throw new EsContext.NoContextException("no display")));
         }
 
+        /// <summary>1/255 is another driver's rounding; a wrong look-up in the hue tables is at least 8.</summary>
         [EsFact]
         public void EveryHueMode_GivesTheColoursOfFna_ThroughBothVertexPrograms() => OnContext(context =>
         {
@@ -85,6 +86,63 @@ namespace ClassicUO.UnitTests.Graphics
                 {
                     Assert.True(Math.Abs(a[x] - b[x]) <= 1, $"{expected[i].Substring(0, at)}pixel {x / 4}, channel {x % 4}: {b[x]}, not {a[x]}");
                 }
+            }
+        });
+
+        [EsFact]
+        public void TheHost_PresentsAndResizes_WithoutAnError() => GpuDevice.OnWindowThread(() =>
+        {
+            using var context = new EsContext(64, 48, vsync: true);
+            GlesHost host = context.Host;
+            Assert.StartsWith("OpenGL ES 3.", host.DriverName);
+            Assert.Equal(host.VSyncInForce ? PresentModeKind.Vsync : PresentModeKind.Immediate, host.PresentMode);
+            host.SetVSync(false);
+            Assert.False(host.VSync);
+            Frame(64, 48);
+            SDL3.SDL.SDL_SetWindowSize(context.Window, 200, 120);
+            SDL3.SDL.SDL_SyncWindow(context.Window);
+            host.Resize(200, 120);
+            Frame(200, 120);
+            Assert.Empty(context.Errors);
+
+            void Frame(int width, int height)
+            {
+                context.Device.BeginPass(null, GfxLoad.Clear, GfxLoad.Clear, new GfxClear(new Vector4(0, 0, 1, 1)));
+                HueTable.Fill(context.Device, new Rectangle(0, 0, width, height), new Rectangle(width - 9, 2, 5, 4), 0xFF0000FF);
+                var pixels = new byte[width * height * 4];
+                context.Device.ReadPixels(null, new Rectangle(0, 0, width, height), pixels);
+                Assert.Equal((255, 0), (pixels[(3 * width + width - 7) * 4], pixels[(3 * width + width - 7) * 4 + 2]));
+                Assert.Equal((0, 255), (pixels[(10 * width + width - 7) * 4], pixels[(10 * width + width - 7) * 4 + 2]));
+                host.Present();
+            }
+        });
+
+        // on this PC's driver: nothing is left that FNA's window would meet
+        [EsFact]
+        public void TheProbe_Passes_AndLeavesNothing() => GpuDevice.OnWindowThread(() =>
+        {
+            Assert.True(SDL3.SDL.SDL_InitSubSystem(SDL3.SDL.SDL_InitFlags.SDL_INIT_VIDEO));
+
+            try
+            {
+                int before = Windows();
+                Assert.True(GlesHost.TryProbe(out string driver, out string reason), reason);
+                Assert.Contains("OpenGL ES 3.", driver);
+                Assert.Equal(before, Windows());
+                Assert.Equal(IntPtr.Zero, SDL3.SDL.SDL_GL_GetCurrentContext());
+                Assert.True(SDL3.SDL.SDL_GL_GetAttribute(SDL3.SDL.SDL_GLAttr.SDL_GL_CONTEXT_PROFILE_MASK, out int profile));
+                Assert.Equal(0, profile);
+            }
+            finally
+            {
+                SDL3.SDL.SDL_QuitSubSystem(SDL3.SDL.SDL_InitFlags.SDL_INIT_VIDEO);
+            }
+
+            static int Windows()
+            {
+                SDL3.SDL.SDL_free(SDL3.SDL.SDL_GetWindows(out int count));
+
+                return count;
             }
         });
 

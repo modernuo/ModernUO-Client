@@ -29,8 +29,9 @@ namespace ClassicUO.Renderer
         public TextureAtlas(GfxDevice device, int width, int height, GfxFormat format)
         {
             _device = device;
-            _width = width;
-            _height = height;
+            int limit = device?.MaxTextureSize ?? int.MaxValue; // no device in tests
+            _width = Math.Min(width, limit);
+            _height = Math.Min(height, limit);
             _format = format;
 
             _textureList = new List<GfxTexture>();

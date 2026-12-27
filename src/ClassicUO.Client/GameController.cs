@@ -48,27 +48,39 @@ namespace ClassicUO
         private GpuWorldRenderer _gpuWorld;
         private bool _gpuWorldFailed;
         private string _worldShotPath;
+        private string _screenshotPath; // a screenshot the next Draw saves (GfxHost.KeepsBackBuffer)
         private float _displayScale, _displayDensity;
 
         // null in a controller from CreateForTests
         private readonly IGameHost _host;
 
-        public GameController() : this(OwnWindow ? OwnHost : FnasHost)
+        public GameController() : this(ChooseHost())
         {
+        }
+
+        private static Func<IHostedGame, IGameHost> ChooseHost()
+        {
+            bool own = OwnWindow;
+            GraphicsBackend backend = RendererStartup.ChooseBackend(own);
+
+            return own ? game => OwnHost(game, backend) : FnasHost;
         }
 
         internal static IGameHost FnasHost(IHostedGame game) =>
             new FnaGameHost(game, Settings.GlobalSettings.VSync, Settings.GlobalSettings.VsyncMailbox);
 
-        internal static IGameHost OwnHost(IHostedGame game) =>
+        internal static IGameHost OwnHost(IHostedGame game) => OwnHost(game, GraphicsBackend.Fna);
+
+        private static IGameHost OwnHost(IHostedGame game, GraphicsBackend backend) =>
             new SdlGameHost(game, Settings.GlobalSettings.VSync, Settings.GlobalSettings.VsyncMailbox, FnaHost.HighDpi,
-                static () => Client.Game?.Audio?.ServeOutput());
+                static () => Client.Game?.Audio?.ServeOutput(), backend);
 
         internal GameController(Func<IHostedGame, IGameHost> createHost)
         {
             _host = createHost(this);
             GraphicsHost = _host.Graphics;
             Log.Info($"window host: {WindowHostName}");
+            Log.Info($"graphics backend: {(GraphicsHost is FnaHost ? "FNA" : $"{GraphicsHost.DriverName}, {GraphicsHost.AdapterName}")}");
 
             Window.ClientSizeChanged += WindowOnClientSizeChanged;
             Window.AllowUserResizing = true;
@@ -134,8 +146,8 @@ namespace ClassicUO
         /// <summary>The backend: its device, back buffer and present settings. Null in a controller from CreateForTests.</summary>
         internal GfxHost GraphicsHost { get; private set; }
 
-        /// <summary>The same, for what the GPU renderer shares with FNA3D (until phase 5).</summary>
-        internal FnaHost FnaGraphicsHost => (FnaHost)GraphicsHost;
+        /// <summary>The same, for what the GPU renderer shares with FNA3D (until phase 5). Null with another backend.</summary>
+        internal FnaHost FnaGraphicsHost => GraphicsHost as FnaHost;
 
         /// <summary>What everything draws with: the host's device.</summary>
         internal GfxDevice Gfx { get; private set; }
@@ -457,15 +469,17 @@ namespace ClassicUO
 
         void IHostedGame.Load()
         {
-            _gpuDevice = FnaGraphicsHost.SdlGpuDevice;
+            _gpuDevice = FnaGraphicsHost?.SdlGpuDevice ?? IntPtr.Zero;
             Log.Info($"present mode {PresentMode} (vsync {GraphicsHost.VSync}, vsync_mailbox {Settings.GlobalSettings.VsyncMailbox})");
             Log.Info($"SDL3 {SDL_GetRevision()}");
             if (Log.IsEnabled(LogTypes.Trace))
             {
                 Log.Trace(_gpuDevice != IntPtr.Zero
                     ? $"SDL_GPU device 0x{_gpuDevice:X}: driver={FnaGraphicsHost.SdlGpuBackend} shaders={FnaGraphicsHost.SdlGpuShaderFormats}"
-                    : "FNA3D is not on the SDL_GPU driver; GPU interop disabled");
+                    : "no SDL_GPU device; GPU interop disabled");
             }
+
+            RefuseWithoutShaders();
 
             // P-8: the world map texture is Bgra5551 where the device samples it (Metal on Intel Macs does not)
             Game.UI.Gumps.WorldMapImage.Use16Bit = Gfx.Supports(GfxFormat.Bgra5551, false);
@@ -484,13 +498,30 @@ namespace ClassicUO
             UO.Load(this);
             // the startup renderer decision: with Gpu possible, the world pass is created now, before login; if that
             // fails, auto uses Legacy for the session and forced gpu exits (0xDEAF)
-            RendererStartup.AfterDevice(FnaGraphicsHost, CreateStartupGpuWorld);
+            RendererStartup.AfterDevice(GraphicsHost, CreateStartupGpuWorld);
             Audio.Initialize();
             Settings.GlobalSettings.Encryption = (byte) NetClient.Socket.Load(UO.FileManager.Version, (EncryptionType) Settings.GlobalSettings.Encryption);
 
             SetScene(new LoginScene(UO.World));
             SetWindowPositionBySettings();
             LogDisplayAndAdapter();
+            RendererStartup.TellPlayer(text => SDL_ShowSimpleMessageBox(SDL_MessageBoxFlags.SDL_MESSAGEBOX_INFORMATION, "ClassicUO", text, Window.Handle));
+        }
+
+        // our OpenGL ES has no shader for these two; both are off by default
+        internal void RefuseWithoutShaders()
+        {
+            DepthModel.Refused = GraphicsHost is not FnaHost;
+
+            if (DepthModel.Refused && DepthModel.Requested)
+            {
+                Log.Warn($"depth_model is not available with {GraphicsHost.DriverName}: off for this session");
+            }
+
+            if (DepthModel.Refused && LandSurfaceClip.Requested)
+            {
+                Log.Warn($"land_surface_clip is not available with {GraphicsHost.DriverName}: off for this session");
+            }
         }
 
         void IHostedGame.Unload()
@@ -1148,7 +1179,8 @@ namespace ClassicUO
             double x = PresentModeRule.CapInterval(_intervalFixedUpdate[inactive ? 1 : 0], PresentMode, _displayHz);
             _suppressedDraw = false;
             // a lost GPU device: nothing can be drawn, so every frame takes the minimized path (no prepare, draw or present)
-            bool minimized = surviving || IsMinimizedForDrawSkip() || DisplayGuardHold();
+            // a screenshot that waits for a frame is drawn also when minimized
+            bool minimized = surviving || (IsMinimizedForDrawSkip() && _screenshotPath == null) || DisplayGuardHold();
             _tickInterval = x;
             _tickDrawSkipped = minimized;
             bool displayDue = DisplayDrawDue(inactive, minimized);
@@ -1558,6 +1590,13 @@ namespace ClassicUO
             {
                 SaveWorldShot(_worldShotPath);
                 _worldShotPath = null;
+            }
+
+            if (_screenshotPath != null)
+            {
+                SaveScreenshot(_screenshotPath);
+                _screenshotPath = null;
+                _changePending = true; // the message, which this frame was drawn without
             }
 
             Profiler.ExitContext(Profiler.ProfilerContext.RENDER_FRAME);
@@ -2178,6 +2217,10 @@ namespace ClassicUO
             Log.Info($"World render target saved: {path}");
         }
 
+        /// <summary>A screenshot was asked for and the next Draw saves it.</summary>
+        internal bool ScreenshotPending => _screenshotPath != null;
+
+        /// <summary>Saves the picture now, or in the next Draw before Present where the host does not keep it after that.</summary>
         internal void TakeScreenshot()
         {
             if (GpuDeviceLost.Surviving)
@@ -2199,6 +2242,19 @@ namespace ClassicUO
                 $"screenshot_{DateTime.Now:yyyy-MM-dd_hh-mm-ss}_{Environment.ProcessId}.png"
             );
 
+            if (GraphicsHost.KeepsBackBuffer)
+            {
+                SaveScreenshot(path);
+            }
+            else
+            {
+                _screenshotPath = path;
+                _changePending = true; // also when the client draws only on change
+            }
+        }
+
+        private void SaveScreenshot(string path)
+        {
             GraphicsHost.SaveBackBuffer(path);
             string message = string.Format(ResGeneral.ScreenshotStoredIn0, path);
 

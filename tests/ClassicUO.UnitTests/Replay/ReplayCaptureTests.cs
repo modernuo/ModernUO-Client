@@ -40,6 +40,22 @@ public sealed class ReplayCaptureTests
 
     internal static int Length(byte id) => id switch { 0x1B => 37, 0x55 => 1, 0x73 => 2, 0xD8 => -1, 0x02 => 7, _ => -2 };
 
+    // whatever settings.json holds, the recording names the backend that was chosen from it
+    [Theory]
+    [InlineData("gles", "\"gles\"")]
+    [InlineData("GLES", "\"gles\"")]
+    [InlineData(" Fna ", "\"fna\"")]
+    [InlineData("", "\"fna\"")]
+    [InlineData(null, "\"fna\"")]
+    [InlineData("vulkan", "\"fna\"")]
+    public void GraphicsBackend_IsRecordedAsParsed(string setting, string recorded)
+    {
+        ReplaySetting entry = ReplayAdmission.CaptureSettings(new ClassicUO.Configuration.Settings { GraphicsBackend = setting })
+            .Single(s => s.Key == "graphics_backend");
+        Assert.Equal(recorded, entry.Value);
+        using var sink = new ReplayRecordingSink(new MemoryStream(), Header() with { Settings = new[] { entry } }, Length);
+    }
+
     [Fact]
     public void HeaderBeforeFirstWorldPacket()
     {

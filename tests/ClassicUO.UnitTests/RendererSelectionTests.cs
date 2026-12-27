@@ -38,6 +38,53 @@ namespace ClassicUO.UnitTests
         }
 
         [Theory]
+        [InlineData(null, null, "Fna", false)]
+        [InlineData(" ", " ", "Fna", false)]
+        [InlineData("FNA", null, "Fna", false)]
+        [InlineData("Gles", "", "Gles", false)]
+        [InlineData("gles", "fna", "Fna", false)]
+        [InlineData("fna", "gles", "Gles", false)]
+        [InlineData("vulkan", null, "Fna", true)]
+        public void GraphicsBackend_IsFna_UnlessGlesIsAskedFor(string setting, string over, string expected, bool warns)
+        {
+            RendererSelection.ParseBackend(setting, over, out string warning).ToString().Should().Be(expected);
+            (warning != null).Should().Be(warns);
+        }
+
+        [Fact]
+        public void Gles_NeedsCompatibilityAndOurWindow()
+        {
+            RendererSelection.ChooseBackend(GraphicsBackend.Gles, WorldRendererMode.Legacy, true, false).Should().Be(new BackendDecision(GraphicsBackend.Gles, null));
+            Refused(WorldRendererMode.Legacy, ownWindow: false, macOS: false).Should().Contain("own_window");
+            Refused(WorldRendererMode.Legacy, ownWindow: true, macOS: true).Should().Contain("macOS");
+        }
+
+        [Theory]
+        [InlineData("Auto")]
+        [InlineData("Gpu")]
+        public void GpuRenderer_NeverMeetsGles(string mode) =>
+            Refused(System.Enum.Parse<WorldRendererMode>(mode), ownWindow: true, macOS: false).Should().Contain("compatibility");
+
+        private static string Refused(WorldRendererMode mode, bool ownWindow, bool macOS)
+        {
+            BackendDecision decision = RendererSelection.ChooseBackend(GraphicsBackend.Gles, mode, ownWindow, macOS);
+            decision.Backend.Should().Be(GraphicsBackend.Fna);
+
+            return decision.Refusal;
+        }
+
+        [Fact]
+        public void Fna_IsTheDefault_AndNeverRefused()
+        {
+            new ClassicUO.Configuration.Settings().GraphicsBackend.Should().Be("fna");
+
+            foreach (WorldRendererMode mode in System.Enum.GetValues<WorldRendererMode>())
+            {
+                RendererSelection.ChooseBackend(GraphicsBackend.Fna, mode, false, true).Should().Be(new BackendDecision(GraphicsBackend.Fna, null));
+            }
+        }
+
+        [Theory]
         [InlineData("legacy", "Legacy")]
         [InlineData("Compatibility", "Legacy")]
         [InlineData("auto", "Auto")]

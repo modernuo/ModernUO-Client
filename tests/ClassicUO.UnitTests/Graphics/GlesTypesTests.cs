@@ -11,8 +11,8 @@ namespace ClassicUO.UnitTests.Graphics
 {
     public sealed class GlesTypesTests
     {
-        // The backend stays when FNA goes: it uses the interface and the math types in its signatures, and nothing else. The
-        // functions of OpenGL come from its host, so it needs no SDL either.
+        // The backend stays when FNA goes: it uses the interface and the math types in its signatures, and nothing else.
+        // SDL (our own bindings) is named in one file only, which another window system would replace.
         [Fact]
         public void TheProject_NamesNoFnaGraphicsType()
         {
@@ -24,7 +24,7 @@ namespace ClassicUO.UnitTests.Graphics
             {
                 "Microsoft.Xna.Framework.Rectangle", "Microsoft.Xna.Framework.Vector2", "Microsoft.Xna.Framework.Vector4", "Microsoft.Xna.Framework.Matrix"
             }));
-            Assert.DoesNotContain(types, t => t.StartsWith("SDL") || t.StartsWith("ClassicUO.Graphics.Fna"));
+            Assert.DoesNotContain(types, t => t.StartsWith("ClassicUO.Graphics.Fna"));
             Assert.Empty(module.ModuleReferences.Where(r => r.Name.Length != 0)); // no DllImport
 
             // the text too: a using that the compiler drops, or one behind a condition
@@ -32,10 +32,14 @@ namespace ClassicUO.UnitTests.Graphics
             string[] sources = Directory.GetFiles(folder, "*.cs");
             Assert.NotEmpty(sources);
 
-            foreach (string line in sources.SelectMany(File.ReadLines).Select(l => l.Split("//")[0]))
+            foreach ((string file, string line) in sources.SelectMany(f => File.ReadLines(f).Select(l => (Path.GetFileName(f), l.Split("//")[0]))))
             {
                 Assert.DoesNotContain("Framework" + ".Graphics", line); // in two parts for FnaTypesTests
-                Assert.DoesNotContain("SDL", line);
+
+                if (file != "IGlWindowSystem.cs")
+                {
+                    Assert.DoesNotContain("SDL", line);
+                }
             }
         }
     }
