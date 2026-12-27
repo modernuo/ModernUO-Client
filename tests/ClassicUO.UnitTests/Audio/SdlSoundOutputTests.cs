@@ -28,6 +28,9 @@ namespace ClassicUO.UnitTests.Audio
         public void Pending_CountsBuffers_AndFallsAsTheyPlay() => RunChild(nameof(Pending));
 
         [Fact]
+        public void AFlushAfterTheQueueRanDry_LeavesTheLastFramesPending() => RunChild(nameof(DrainThenFlush));
+
+        [Fact]
         public void Stop_DropsWhatIsQueued() => RunChild(nameof(StopDrops));
 
         [Fact]
@@ -213,6 +216,24 @@ namespace ClassicUO.UnitTests.Audio
                 return now == 0;
             }, "the buffers did not end");
             Console.WriteLine($"{nameof(Pending)} done");
+        }
+
+        // music whose decoder says "that was the end" only after the last buffer has run dry
+        internal static void DrainThenFlush()
+        {
+            var output = new Output(paused: true);
+            using ISoundVoice voice = output.CreateVoice(Rate, 1);
+            voice.Submit(Constant(8192, 0.25f), 0, 2 * 8192);
+            voice.Play();
+            int heard = Read(output.Last).Length;
+            Assert.InRange(heard, 1, 2 * 8192 - 1); // it resamples, so it holds frames back
+            Assert.Equal(0, voice.PendingBufferCount); // dry: music must see that
+
+            voice.Flush();
+            Assert.Equal(1, voice.PendingBufferCount);
+            Assert.Equal(2 * 8192, heard + Read(output.Last).Length);
+            Assert.Equal(0, voice.PendingBufferCount);
+            Console.WriteLine($"{nameof(DrainThenFlush)} done");
         }
 
         internal static void StopDrops()
