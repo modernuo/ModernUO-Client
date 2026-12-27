@@ -40,6 +40,10 @@ namespace ClassicUO.IO.Audio
         /// <summary>The submitted buffers that have not played to their end.</summary>
         int PendingBufferCount { get; }
 
+        /// <summary>True: <see cref="PendingBufferCount"/> says at any time what the device has yet to take, so an effect ends with its
+        /// last buffer. False: an effect ends when its duration has passed on the game's clock.</summary>
+        bool EndsWhenDrained { get; }
+
         /// <summary>0 to 1, linear. Stays through <see cref="Stop"/>.</summary>
         float Volume { set; }
 

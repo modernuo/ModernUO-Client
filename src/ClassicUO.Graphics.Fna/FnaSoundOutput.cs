@@ -49,6 +49,7 @@ namespace ClassicUO.Graphics.Fna
             public bool IsDisposed => _instance.IsDisposed;
             public SoundVoiceState State => _instance.State == SoundState.Stopped ? SoundVoiceState.Stopped : SoundVoiceState.Playing;
             public int PendingBufferCount => _instance.PendingBufferCount;
+            public bool EndsWhenDrained => false; // FNA counts only in Update
             public float Volume { set => _instance.Volume = value; }
             public void Submit(byte[] buffer, int offset, int count) => _instance.SubmitBuffer(buffer, offset, count);
 

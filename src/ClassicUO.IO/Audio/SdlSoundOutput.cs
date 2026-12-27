@@ -128,23 +128,36 @@ namespace ClassicUO.IO.Audio
                         _ends.Dequeue();
                     }
 
-                    // A stream that resamples keeps its last few frames until more follow or it is flushed. When only those are
-                    // left it is silent: counted, they would hide that the music has run dry, and it would never end.
-                    if (_ends.Count > 0 && _state == SoundVoiceState.Playing && SDL_GetAudioStreamAvailable(_stream) == 0)
+                    int available = SDL_GetAudioStreamAvailable(_stream);
+
+                    // Flushed, a resampling stream has output left after it has taken the last of its input
+                    if (available > 0)
                     {
-                        _ends.Clear();
+                        return Math.Max(_ends.Count, 1);
                     }
 
-                    return _ends.Count;
+                    // A stream that resamples keeps its last few frames until more follow or it is flushed. When only those are
+                    // left it is silent: counted, they would hide that the music has run dry, and it would never end. But their
+                    // buffer stays in the queue, since a flush can still make them play.
+                    return _state == SoundVoiceState.Playing ? 0 : _ends.Count;
                 }
             }
 
+            public bool EndsWhenDrained => true;
+
             public unsafe void Submit(byte[] buffer, int offset, int count)
             {
+                bool dry = PendingBufferCount == 0;
+
                 fixed (byte* samples = buffer.AsSpan(offset, count))
                 {
                     if (_output.Check(SDL_PutAudioStreamData(Stream, (IntPtr)samples, count), nameof(SDL_PutAudioStreamData))) // copies
                     {
+                        if (dry)
+                        {
+                            _ends.Clear(); // the few frames held back play as part of this buffer
+                        }
+
                         SubmittedBytes += count;
                         _ends.Enqueue(SubmittedBytes);
                     }

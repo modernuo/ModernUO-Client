@@ -204,3 +204,4 @@ The two `cot_` switches act on Options > Circle of Transparency, type **Gradient
 - **2026-12-26:** Added `graphics_backend`, `"fna"` by default; `"gles"` tries OpenGL ES 3.0.
 - **2026-12-26:** `graphics_backend` also takes `"sdlgpu"` (Direct3D 12 or Vulkan) and `"auto"`. The default stays `"fna"`.
 - **2026-12-27:** `graphics_backend` `"sdlgpu"` and `"auto"` also work with the GPU renderer.
+- **2026-12-26:** `sdl_audio`: short sound effects are no longer cut off at their end.
