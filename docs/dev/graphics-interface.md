@@ -113,7 +113,11 @@ Direct3D 12 and then Vulkan in one process is safe without SDL's debug mode (`Vu
 
 When a resize finds no memory, the old back buffer stays, and the client asks again once a second (`GameController.BackBufferRetryDue`). A screenshot is saved by the next frame, as with OpenGL ES.
 
-`IsLost` is not set yet. On Vulkan SDL's error text names the loss, and `GpuDeviceLost.AfterPresent` handles it as with FNA. Direct3D 12's text is a sentence of Windows without that name, so the loss is not noticed: the picture stops, the log says once `lost a frame`, and the session goes on.
+SDL_GPU does not say that the device is lost; its functions fail with a text. A text that names the loss sets `IsLost` at once: `DEVICE_LOST` on Vulkan, and on Direct3D 12 the code behind Windows' translated sentence (`SdlGpuGfxDevice.NamesLoss`). Any other failed submit or acquire loses its frame, and three of them (`SdlGpuHost.MostLostFrames`) with fewer than 100 good frames between them are a loss too, because SDL keeps something of each. A window that gives no texture without an error is neither. From the loss on no function of SDL_GPU is called, also none that releases or destroys, and the GPU renderer is left alone with it: `SdlGpuLostTests` checks every public function.
+
+`GfxHost.FrameLost` tells after a present that the frame's drawing may never have run, in targets too. A new pair of world targets (art recovery) therefore replaces the old one only after the present (`RenderTargets.EndFrame`, `GameScene.EndWorldFrame`); until then both are in memory. After a lost frame the old pair is shown again.
+
+A present mode that SDL refuses may leave the window without a swapchain (Direct3D 12), so the host releases the window and claims it again, with vsync. It asks for the refused mode again only when a setting changes. If the claim fails, that is a loss.
 
 A frame is two command buffers, the uploads and then the drawing, so an upload ends no render pass. All uploads of a frame run before all its draws. Three rules keep that correct:
 
@@ -169,7 +173,7 @@ With `world_renderer` `gpu` or `auto` the drivers are tried in another order: Vu
 | Command buffer | its own | the frame's, from `GfxHost.FrameCommands` through `FrameInput.Commands` |
 | Submit | at once, so the world comes before all that FNA draws in the frame | with the frame |
 | What lies over the world | may be drawn before the call | must be drawn after it: `GameScene.DefersOverlay` records it, and it is replayed |
-| Staging slots are free | after a fence of its own | after the frame's fence, from `GfxHost.SubmitReceiver` |
+| Staging slots are free | after a fence of its own | after the frame's fence, from `GfxHost.SubmitReceiver`; after a failed submit, a later frame's fence |
 
 Rules for the shared frame:
 
