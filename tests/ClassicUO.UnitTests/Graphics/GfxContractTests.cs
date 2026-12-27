@@ -360,6 +360,49 @@ namespace ClassicUO.UnitTests.Graphics
         }
 
         [Fact]
+        public void The_Solid_Colours_Make_Nothing_On_A_Lost_Device()
+        {
+            Scene scene = new("recording");
+            ClassicUO.Renderer.SolidColorTextureCache.Initialize(scene.Device);
+            GfxTexture known = ClassicUO.Renderer.SolidColorTextureCache.GetTexture(Color.Teal);
+            ClassicUO.Renderer.GpuSuspend.Enter();
+
+            try
+            {
+                Assert.Same(known, ClassicUO.Renderer.SolidColorTextureCache.GetTexture(Color.Teal));
+                Assert.Same(known, ClassicUO.Renderer.SolidColorTextureCache.GetTexture(Color.LimeGreen));
+            }
+            finally
+            {
+                ClassicUO.Renderer.GpuSuspend.Exit();
+            }
+
+            Assert.NotSame(known, ClassicUO.Renderer.SolidColorTextureCache.GetTexture(Color.LimeGreen));
+            ClassicUO.Renderer.SolidColorTextureCache.Initialize(null);
+        }
+
+        // else the first poisoned mobile after a loss would ask the lost device for its colour
+        [Fact]
+        public void The_Health_Bars_Colours_Are_Made_Together()
+        {
+            Scene scene = new("recording");
+            ClassicUO.Renderer.SolidColorTextureCache.Initialize(scene.Device);
+            ClassicUO.Game.UI.Gumps.HealthBarGumpCustom.MakeColors();
+            ClassicUO.Renderer.GpuSuspend.Enter();
+
+            try
+            {
+                Color[] colors = [Color.DodgerBlue, Color.Gray, Color.Red, Color.Orange, Color.LimeGreen, Color.Black];
+                Assert.Equal(colors.Length, colors.Select(ClassicUO.Renderer.SolidColorTextureCache.GetTexture).Distinct().Count());
+            }
+            finally
+            {
+                ClassicUO.Renderer.GpuSuspend.Exit();
+                ClassicUO.Renderer.SolidColorTextureCache.Initialize(null);
+            }
+        }
+
+        [Fact]
         public void The_World_Maps_Label_Sheet_Is_Made_Again_For_Another_Device()
         {
             Scene first = new("recording"), second = new("recording");

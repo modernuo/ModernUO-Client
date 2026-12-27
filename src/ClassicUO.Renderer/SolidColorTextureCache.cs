@@ -28,6 +28,8 @@ namespace ClassicUO.Renderer
             _device = device;
         }
 
+        /// <returns>While the device is lost (<see cref="GpuSuspend"/>), another colour for one that is not there. A frame in which
+        /// the loss is noticed is still drawn to its end, but not shown. Null only when there is none at all.</returns>
         public static GfxTexture GetTexture(Color color)
         {
             if (_textures.TryGetValue(color, out GfxTexture texture) && !texture.IsDisposed)
@@ -41,6 +43,21 @@ namespace ClassicUO.Renderer
                 _textures[color] = texture;
 
                 return texture;
+            }
+
+            if (GpuSuspend.Active)
+            {
+                GpuSuspend.NoteSkipped();
+
+                foreach (GfxTexture other in _textures.Values)
+                {
+                    if (!other.IsDisposed)
+                    {
+                        return other; // not kept for this colour
+                    }
+                }
+
+                return null;
             }
 
             texture = _device.CreateTexture(1, 1, GfxFormat.Rgba8);

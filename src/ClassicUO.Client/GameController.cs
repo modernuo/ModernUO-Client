@@ -595,6 +595,7 @@ namespace ClassicUO
             GraphicsHost?.Dispose();
             Gfx = null;
             SolidColorTextureCache.Initialize(null); // no texture outlives its device
+            PackSpriteMap.Clear();
         }
 
         public void SetWindowTitle(string title)
