@@ -21,7 +21,12 @@ namespace ClassicUO.UnitTests.Audio
         private static string RunChild(string method, string driver = "dummy")
         {
             string output = ChildProcess.Run(typeof(SoundOutputTests), method,
-                new Dictionary<string, string> { ["SDL_AUDIO_DRIVER"] = driver }, TimeSpan.FromMinutes(1));
+                new Dictionary<string, string>
+                {
+                    ["SDL_AUDIO_DRIVER"] = driver,
+                    ["SDL_VIDEO_DRIVER"] = "dummy", // FNA starts SDL's video with its first sound: a build machine has no display
+                    ["SDL_VIDEODRIVER"] = "dummy" // the old name, should the machine have it set
+                }, TimeSpan.FromMinutes(1));
 
             Assert.Contains($"{method} done", output);
 
