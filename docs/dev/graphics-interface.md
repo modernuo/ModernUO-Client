@@ -163,16 +163,16 @@ With `world_renderer` `gpu` or `auto` the drivers are tried in another order: Vu
 | Command buffer | its own | the frame's, from `GfxHost.FrameCommands` through `FrameInput.Commands` |
 | Submit | at once, so the world comes before all that FNA draws in the frame | with the frame |
 | What lies over the world | may be drawn before the call | must be drawn after it: `GameScene.DefersOverlay` records it, and it is replayed |
-| Staging slots are free | after a fence of its own | after the frame's fence, from `GfxHost.Submitted` |
+| Staging slots are free | after a fence of its own | after the frame's fence, from `GfxHost.SubmitReceiver` |
 
 Rules for the shared frame:
 
-- `Submitted` comes after every submit of a drawing command buffer, also without a world in it, and after a read-back in the middle of a frame. It has one receiver, which releases the fence, and not before a wait on it succeeded. The end of the device raises nothing, so the world goes first: its `Dispose` waits for the GPU and releases the fences. Those whose wait failed are left to the device.
-- A zero fence means that the frame never reached the GPU. The renderer then forgets what its pages and chunks hold and sends them again (`Renderer.FramesLost`), so the world may miss art for some frames.
+- `ISubmitReceiver.Submitted` comes after every submit of a drawing command buffer, also without a world in it, and after a read-back in the middle of a frame. There is one receiver. It gets a fence only when it said so just before (`WantsFence`): when the frame carries staging copies, or an earlier failed one is not resolved. It releases the fence, and not before a wait on it succeeded. The end of the device tells it nothing, so the world goes first: its `Dispose` waits for the GPU and releases the fences. Those whose wait failed are left to the device.
+- A failed submit does not say whether the GPU got the frame: both drivers can fail after they sent it. So its staging slots stay taken until a later fence is done, and the renderer forgets what its pages and chunks hold and sends them again (`Renderer.FramesLost`). `GameScene` does that before it decides whether to hold the picture, so the last one stays until the world is there again. The kept recordings of the interface and its baked border are drawn again too (`GfxHost.PresentFailed`).
 - `FrameCommands` gives zero when SDL has no command buffer. Then nothing is taken from the upload queues.
-- A frame is one submit, or two with uploads of the interface. The counter `gpu_submits` of FrameStats has the number.
+- An ordinary frame is one submit, or two with uploads of the interface. A full upload ring and a read-back add some. The counter `gpu_submits` of FrameStats has the number.
 
-The renderer's page arrays for animations have an integer format and sampler usage. The shaders only `Load` from them, which Vulkan and Direct3D 12 can. SDL's debug mode refuses such textures, so with `CUO_SDLGPU_DEBUG=1` the GPU renderer does not start. `SharedFrameTests` runs it on real devices without that mode.
+The renderer's page arrays for animations have an integer format and sampler usage. The shaders only `Load` from them, which Vulkan and Direct3D 12 can. SDL's debug mode refuses such textures with an assertion, so with `CUO_SDLGPU_DEBUG=1` the GPU renderer is refused before it makes one (`GfxHost.GpuRendererRefusal`). `SharedFrameTests` runs it on real devices without that mode.
 
 ## The boundary
 
