@@ -264,6 +264,10 @@ The shared `ClassicUO.DevTools.Diag.Report` helper provides the common warning p
 - Not in the file: read-backs, depth and stencil that a target keeps from before the first frame, the contents of targets of floats or with several samples, and what draws without `GfxDevice`: the GPU world renderer.
 - The file holds the art of the recorded scene. Do not publish it.
 
+## Device thread check
+
+With `CuoDevTools`, every `GfxDevice` function that reaches the driver throws when it is called from another thread than the one that made the device, and names the call. So do the deletes of the OpenGL ES backend, which `Dispose` of a resource reaches. It has no switch. It is in `src/ClassicUO.Graphics/Diagnostics/GfxThreadCheck.cs`, behind the Conditional `GfxDevice.CheckThread`. Lifetime: long-lived.
+
 ## Release guard
 
 The normal `ClassicUO.UnitTests` build prepares a separate **Release, CuoDevTools=false** client and stages its managed assembly and first-party dependencies under the test output's `release-guard/` directory. The nested restore and build run in separate processes, so restore-generated imports are evaluated freshly and outer solution configuration mappings cannot leak into the Release graph. A guard-only props import preserves project defaults and isolates every project's intermediate/output paths, including FNA, SDL3-CS and FileEmbed. Staging copies the current client TargetPath and resolved ReferenceCopyLocalPaths after clearing the destination; it never globs a bin directory. The test inspects ECMA-335 metadata with `PEReader`, without executing the client or resolving native graphics libraries. Mono.Cecil independently inspects IL calls and resolves their target methods (including cross-assembly and generic targets); any call to a method with `[Conditional("CUO_DEVTOOLS")]` fails, even during ratchet regeneration.
