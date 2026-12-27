@@ -35,15 +35,25 @@ The GPU world renderer (`Uo.Render`) does not use the interface. It draws with S
 
 The FNA3D binaries for Linux and macOS lack our patch: they do not hand out their SDL_GPU device and have no `FNA3D_SDLGPU_GetTextureEXT`. `FnaHost.SdlGpuTexture` therefore gives zero there.
 
-## What a second backend still lacks
+## The second backend: OpenGL ES 3.0
 
-A second `GfxDevice` can be written, but the client cannot run on it yet:
+`ClassicUO.Graphics.Gles` is `GlesGfxDevice` and its host `GlesHost`. `graphics_backend` `gles` chooses it ([runbook](runbook.md)); it draws the Compatibility renderer in our own window. The order at the start:
 
-- An abstract host. `FnaHost` (device creation, size, vsync, displays, read-back of the frame) is a concrete class that the client names.
-- The end of a frame. The device has no submit and no present; both are on `FnaHost`.
+1. `RendererStartup.ChooseBackend` compares the setting with `world_renderer`, `own_window` and the system.
+2. `SdlGameHost` starts the platform, then `GlesHost.TryProbe` makes a hidden window, a context and the device with its shaders, and takes all of it back, also the OpenGL attributes, which SDL would apply to FNA's window too.
+3. The real window is made and `GfxHost.BindWindow` takes it: context, checks and the device; `CreateDevice` later only gives it its size. That is the last step that may refuse: the host and the window are then disposed and FNA's are made.
+
+A back buffer that was swapped cannot be read (`GfxHost.KeepsBackBuffer` is false), so a screenshot is saved at the end of the next frame, before it is presented, and the player's message follows. A frame is drawn for it, also when the client draws only on change or is minimized. DevBench steps that would change the picture run after the save.
+
+Every refusal goes through `RendererStartup.RefuseBackend`, which logs the reason and keeps one message for the player.
+
+No target or texture may exceed `MaxTextureSize`. Atlas pages shrink to it (`TextureAtlas`). For a larger window, the UI's scale is raised until the targets fit (`RenderGeometry.UiSize`, which also sizes a full-size game view), and the picture is stretched.
+
+What a backend other than FNA still lacks:
+
 - Recovery of a lost device or context, which loses every resource (WebGL2).
-- A public texture size limit. `MaxTextureSize` is protected, so the atlases cannot fit their pages to a small one.
 - PNG reading and writing outside the FNA project (`FnaImage`, with its rule for transparent texels).
+- The start of SDL and the sound (without `sdl_audio`), which are FNA's.
 
 ## The boundary
 
