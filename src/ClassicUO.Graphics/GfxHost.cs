@@ -48,6 +48,36 @@ namespace ClassicUO.Graphics
         /// <exception cref="InvalidOperationException">The driver refuses; the message says why.</exception>
         public virtual void BindWindow(IntPtr window) => CheckThread();
 
+        // ---- for the GPU renderer, which draws with SDL_GPU itself ----
+
+        /// <summary>The SDL_GPUDevice* this backend draws with, or zero: then there is no GPU renderer.</summary>
+        public virtual IntPtr SdlGpuDevice => IntPtr.Zero;
+
+        /// <summary>SDL's name of its driver ("vulkan"), or null without the device.</summary>
+        public virtual string SdlGpuBackend => null;
+
+        /// <summary>The SDL_GPUTexture* behind a target; zero without one. Ask every frame: targets are made again on a resize.
+        /// </summary>
+        public virtual IntPtr SdlGpuTextureOf(GfxTarget target) => IntPtr.Zero;
+
+        /// <summary>The GPU renderer records into the frame's command buffer, so it runs in the order of the calls. False: it submits
+        /// its own at once, before all that is drawn through <see cref="Gfx"/> in the same frame.</summary>
+        public virtual bool SharesFrame => false;
+
+        /// <summary>With <see cref="SharesFrame"/>: ends the pass and gives the frame's command buffer. After the use of it call
+        /// <see cref="GfxDevice.ForgetState"/>. Zero: there is none, and the frame is lost.</summary>
+        public virtual IntPtr FrameCommands() => IntPtr.Zero;
+
+        /// <summary>With <see cref="SharesFrame"/>, after each submit of a frame's command buffer: its fence, which the receiver
+        /// releases, and not before it is done; zero when the submit failed. For one receiver. The end of the host raises none, so
+        /// the receiver waits and releases before it.</summary>
+        public virtual event Action<IntPtr> Submitted { add { } remove { } }
+
+        /// <summary>Submits of the last frame, its uploads' too; 0 when the backend does not know.</summary>
+        public virtual int FrameSubmits => 0;
+
+        // ---- the device ----
+
         /// <summary>Once.</summary>
         /// <param name="window">The SDL window; it must outlive this object.</param>
         /// <param name="program">The compiled shaders.</param>

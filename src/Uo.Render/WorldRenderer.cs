@@ -303,6 +303,12 @@ public sealed unsafe partial class WorldRenderer : IDisposable
         double dt = Math.Min(0.1, (now - _lastTicks) / (double)Stopwatch.Frequency);
 #endif
         _lastTicks = now;
+        if (Renderer.TakeContentsLost())
+        {
+            Chunks.EvictAll();
+            Pages.ForgetResident();
+            AnimPages?.ForgetResident();
+        }
         Frame++;
         _cam = cam;
         _jumped = false;
@@ -732,7 +738,8 @@ public sealed unsafe partial class WorldRenderer : IDisposable
     /// <summary>External mode: renders into the host's target (its SDL_GPUTexture*, re-fetched every frame) with a load op:
     /// <paramref name="load"/> keeps what the host already drew there, else the target is cleared to <see cref="ClearColor"/>.
     /// Records into its own command buffer and submits it, so call it before the host submits the work that samples the
-    /// target. Note that host draws recorded earlier but submitted later execute after the world on the GPU.</summary>
+    /// target. Note that host draws recorded earlier but submitted later execute after the world on the GPU. With
+    /// <see cref="Renderer.SharesFrame"/> it records into <see cref="FrameCommands"/> instead, and the order is that of the calls.</summary>
     public bool Render(IntPtr target, uint width, uint height, SDL_GPUTextureFormat format, bool load)
     {
         var fi = BuildFrame();
@@ -1112,9 +1119,14 @@ public sealed unsafe partial class WorldRenderer : IDisposable
         return false;
     }
 
+    /// <summary>With <see cref="Renderer.SharesFrame"/>: the host's command buffer for the next <see cref="Render()"/> or
+    /// <see cref="Stream()"/>; set it for each. Zero: the host has none, and that frame is lost.</summary>
+    public IntPtr FrameCommands;
+
     bool Submit(ref Renderer.FrameInput fi)
     {
         fi.Hold = _jumped;
+        fi.Commands = FrameCommands;
         GrowInstancesIfNeeded(fi.StreamOnly || _jumped);
         bool ok = Renderer.RenderFrame(ref fi);
         return FinishSubmit(in fi, ok);
@@ -1123,6 +1135,7 @@ public sealed unsafe partial class WorldRenderer : IDisposable
     bool Submit<TSubmission>(ref Renderer.FrameInput fi) where TSubmission : struct
     {
         fi.Hold = _jumped;
+        fi.Commands = FrameCommands;
         GrowInstancesIfNeeded(fi.StreamOnly || _jumped);
         bool ok = Renderer.RenderFrame<TSubmission>(ref fi);
         return FinishSubmit(in fi, ok);
@@ -1147,6 +1160,7 @@ public sealed unsafe partial class WorldRenderer : IDisposable
         ScreenshotPath = null;
         GpuSample = false;
         _prepared = false;
+        FrameCommands = IntPtr.Zero;
         return ok;
     }
 

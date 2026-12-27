@@ -295,6 +295,14 @@ namespace ClassicUO.Graphics.SdlGpu
         /// it failed. For one receiver, which releases the fence, and not before it is done.</summary>
         public event Action<IntPtr> Submitted;
 
+        internal bool IsWatched => Submitted != null;
+
+        /// <summary>Submits of the last frame, of uploads and of drawing, those of its read-backs too.</summary>
+        public int LastFrameSubmits { get; private set; }
+
+        private int _submits; // of drawing, in this frame
+        private int _uploadSubmitsBefore;
+
         /// <summary>The command buffer that draws, for whoever records something besides passes, with <see cref="EndPass"/>
         /// before. Zero when SDL gives none: the frame is lost.</summary>
         internal IntPtr Commands()
@@ -328,6 +336,9 @@ namespace ClassicUO.Graphics.SdlGpu
             {
                 LastFrameUploadBytes = _uploads.Bytes - _uploadedBefore;
                 _uploadedBefore = _uploads.Bytes;
+                LastFrameSubmits = _uploads.Submits - _uploadSubmitsBefore + _submits + (_commands == IntPtr.Zero ? 0 : 1);
+                _uploadSubmitsBefore = _uploads.Submits;
+                _submits = 0;
             }
 
             bool good = !_refused;
@@ -343,6 +354,11 @@ namespace ClassicUO.Graphics.SdlGpu
                 }
 
                 return good;
+            }
+
+            if (wait)
+            {
+                _submits++;
             }
 
             int uploaded = _uploads.Done(), proven = 0; // their fences are released after the submit

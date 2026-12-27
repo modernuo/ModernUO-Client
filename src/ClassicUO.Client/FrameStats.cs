@@ -345,6 +345,8 @@ namespace ClassicUO
         LegStreamBinds,
         LegSmallFlushes,
         LegSmallFlushSprites,
+        // graphics_backend sdlgpu: submits of the frame, uploads and drawing (GfxHost.FrameSubmits); 0 on the other backends
+        GpuSubmits,
         Count
     }
 
@@ -431,7 +433,7 @@ namespace ClassicUO
             "chunk_light_chunks", "chunk_light_tiles", "chunk_light_objects", "gpu_settle_chunks", "gpu_settle_tiles", "gpu_settle_objects", "gpu_mask_tiles", "gpu_mask_objects",
             "leg_resident_items", "leg_resident_sprites", "leg_resident_runs", "leg_resident_slices", "leg_resident_upload_bytes",
             "art_required_pages", "art_required_kib", "art_live_kib", "art_retiring_kib", "art_allowance_kib", "land_ready_cap_releases",
-            "leg_pass_applies", "leg_technique_sets", "leg_stream_binds", "leg_small_flushes", "leg_small_flush_sprites" };
+            "leg_pass_applies", "leg_technique_sets", "leg_stream_binds", "leg_small_flushes", "leg_small_flush_sprites", "gpu_submits" };
 #if CUO_DEVTOOLS
         private static readonly DevTools.Diagnostics.Rendering.ArtDemandWindow _artWindow = new();
 

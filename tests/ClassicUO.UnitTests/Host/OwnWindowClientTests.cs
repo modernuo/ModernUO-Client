@@ -405,9 +405,10 @@ namespace ClassicUO.UnitTests.Host
         private static readonly BackendStep[] _all = [new(GraphicsBackend.Gles), new(GraphicsBackend.SdlGpu, "direct3d12"), new(GraphicsBackend.SdlGpu, "vulkan")];
 
         // Our three backends on fakes, each refused at another step; in a process of its own for RendererStartup's state.
-        private static SdlGameHost StartOnFakes(string setting, BackendStep[] steps, RecordedSdl sdl, GlesHostTests.System_ gles, Dictionary<string, FakeSdlGpu> gpus, bool debug = false)
+        private static SdlGameHost StartOnFakes(string setting, BackendStep[] steps, RecordedSdl sdl, GlesHostTests.System_ gles, Dictionary<string, FakeSdlGpu> gpus, bool debug = false,
+            string world = "compatibility")
         {
-            Settings.GlobalSettings = new Settings { GraphicsBackend = setting, OwnWindow = true, WorldRendererSetting = "compatibility" };
+            Settings.GlobalSettings = new Settings { GraphicsBackend = setting, OwnWindow = true, WorldRendererSetting = world };
             Log.Start(LogTypes.All);
             RendererStartup.ChooseBackend(true);
 
@@ -463,6 +464,29 @@ namespace ClassicUO.UnitTests.Host
             Assert.Empty(gpus["vulkan"].Calls);
             Assert.True(Log.Flush());
             Console.WriteLine($"{nameof(AutoInOrder)} done");
+        }
+
+        [Fact]
+        public void OurDevice_CarriesTheGpuWorld() => RunChild(nameof(GpuWorldOnOurs));
+
+        internal static void GpuWorldOnOurs()
+        {
+            foreach ((string world, string driver, string error, string summary) in new[]
+                     {
+                         ("gpu", "vulkan", null, "gpu: Gpu (SDL_GPU vulkan, Card)"), ("auto", "direct3d12", null, "auto: Gpu (SDL_GPU direct3d12, Card)"),
+                         ("auto", "vulkan", "no pack", "auto: Legacy (no pack; SDL_GPU vulkan, Card)")
+                     })
+            {
+                SdlGameHost host = StartOnFakes("sdlgpu", [new(GraphicsBackend.SdlGpu, driver)], new RecordedSdl(), null, Gpus(), world: world);
+                RendererStartup.BeforeDevice();
+                RendererStartup.AfterDevice(host.Graphics, () => error);
+                Assert.Equal(summary, RendererStartup.Summary);
+                Assert.Equal(error == null, RendererStartup.GpuAvailable);
+                Assert.Equal(error == null ? "gpu" : "legacy", Settings.GlobalSettings.WorldRenderer);
+                host.Dispose();
+            }
+
+            Console.WriteLine($"{nameof(GpuWorldOnOurs)} done");
         }
 
         [Fact]

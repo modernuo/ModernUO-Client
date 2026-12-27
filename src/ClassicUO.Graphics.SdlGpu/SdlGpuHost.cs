@@ -66,7 +66,7 @@ namespace ClassicUO.Graphics.SdlGpu
         /// Direct3D 12 device in this mode NVIDIA's driver ends the process when a Vulkan device is destroyed.</summary>
         public bool DebugMode { get; init; }
 
-        /// <summary>The SDL_GPUDevice*, for the GPU renderer; zero without one.</summary>
+        /// <summary>The SDL_GPUDevice*; zero without one.</summary>
         public IntPtr Device { get; private set; }
 
         /// <inheritdoc/>
@@ -181,6 +181,41 @@ namespace ClassicUO.Graphics.SdlGpu
                 }
 
                 _failures = _device.FailedSubmits;
+            }
+        }
+
+        // ---- for the GPU renderer ----
+
+        public override IntPtr SdlGpuDevice => Device;
+        public override string SdlGpuBackend => Device == IntPtr.Zero ? null : _driver;
+        public override IntPtr SdlGpuTextureOf(GfxTarget target) => target is SdlGpuTarget { IsDisposed: false } own ? own.Handle : IntPtr.Zero;
+        public override bool SharesFrame => true;
+        public override int FrameSubmits => _device?.LastFrameSubmits ?? 0;
+
+        public override IntPtr FrameCommands()
+        {
+            CheckThread();
+            _device.EndPass();
+
+            return _device.Commands();
+        }
+
+        /// <exception cref="InvalidOperationException">There is a receiver already: both would release the fences.</exception>
+        public override event Action<IntPtr> Submitted
+        {
+            add
+            {
+                CheckThread();
+                _device.Submitted += _device.IsWatched ? throw new InvalidOperationException("The submits have a receiver") : value;
+            }
+            remove
+            {
+                CheckThread();
+
+                if (_device != null)
+                {
+                    _device.Submitted -= value;
+                }
             }
         }
 

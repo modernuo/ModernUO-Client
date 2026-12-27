@@ -44,7 +44,6 @@ namespace ClassicUO
         private readonly RenderLists _renderLists = new();
         private bool _suppressedDraw;
         private bool _loggedWorldTexture;
-        private IntPtr _gpuDevice;
         private GpuWorldRenderer _gpuWorld;
         private bool _gpuWorldFailed;
         private string _worldShotPath;
@@ -516,14 +515,13 @@ namespace ClassicUO
 
         void IHostedGame.Load()
         {
-            _gpuDevice = FnaGraphicsHost?.SdlGpuDevice ?? IntPtr.Zero;
             Log.Info($"present mode {PresentMode} (vsync {GraphicsHost.VSync}, vsync_mailbox {Settings.GlobalSettings.VsyncMailbox})");
             Log.Info($"SDL3 {SDL_GetRevision()}");
             if (Log.IsEnabled(LogTypes.Trace))
             {
-                Log.Trace(_gpuDevice != IntPtr.Zero
-                    ? $"SDL_GPU device 0x{_gpuDevice:X}: driver={FnaGraphicsHost.SdlGpuBackend} shaders={FnaGraphicsHost.SdlGpuShaderFormats}"
-                    : FnaGraphicsHost == null ? $"{GraphicsHost.DriverName}: no interop with the GPU renderer" : "no SDL_GPU device; GPU interop disabled");
+                Log.Trace(GraphicsHost.SdlGpuDevice != IntPtr.Zero
+                    ? $"SDL_GPU device 0x{GraphicsHost.SdlGpuDevice:X}: driver={GraphicsHost.SdlGpuBackend} shaders={SDL_GetGPUShaderFormats(GraphicsHost.SdlGpuDevice)}"
+                    : $"{GraphicsHost.DriverName}: no SDL_GPU device; no GPU renderer");
             }
 
             RefuseWithoutShaders();
@@ -702,7 +700,7 @@ namespace ClassicUO
         // RendererStartup's world probe: the Gpu world pass for map 0, kept for the session (a facet change recreates it)
         private string CreateStartupGpuWorld()
         {
-            _gpuWorld = GpuWorldRenderer.TryCreate(_gpuDevice, UO.FileManager, out string error);
+            _gpuWorld = GpuWorldRenderer.TryCreate(GraphicsHost, UO.FileManager, out string error);
 
             if (_gpuWorld != null && !_gpuWorld.TryEnsureFacet(0, out error))
             {
@@ -726,7 +724,7 @@ namespace ClassicUO
 
             if (_gpuWorld == null)
             {
-                _gpuWorld = GpuWorldRenderer.TryCreate(_gpuDevice, UO.FileManager, out string error);
+                _gpuWorld = GpuWorldRenderer.TryCreate(GraphicsHost, UO.FileManager, out string error);
                 _gpuWorldFailed = _gpuWorld == null;
 
                 if (_gpuWorldFailed)
@@ -1571,10 +1569,10 @@ namespace ClassicUO
             RefreshGeometry();
             _renderTargets.EnsureSizes(Gfx, _geometry);
 
-            if (!_loggedWorldTexture && _gpuDevice != IntPtr.Zero && _renderTargets.WorldRenderTarget != null)
+            if (!_loggedWorldTexture && GraphicsHost.SdlGpuDevice != IntPtr.Zero && _renderTargets.WorldRenderTarget != null)
             {
                 _loggedWorldTexture = true;
-                Log.Trace($"WorldRenderTarget SDL_GPUTexture: 0x{FnaHost.SdlGpuTexture(_renderTargets.WorldRenderTarget):X}");
+                Log.Trace($"WorldRenderTarget SDL_GPUTexture: 0x{GraphicsHost.SdlGpuTextureOf(_renderTargets.WorldRenderTarget):X}");
             }
 
 #if CUO_DEVTOOLS
@@ -1707,6 +1705,7 @@ namespace ClassicUO
             {
                 FrameStats.BeforeEndDraw();
                 GraphicsHost.Present();
+                FrameStats.Set(FrameCounter.GpuSubmits, GraphicsHost.FrameSubmits);
                 FrameStats.AfterEndDraw();
             }
             else

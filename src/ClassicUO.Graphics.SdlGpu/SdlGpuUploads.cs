@@ -95,6 +95,9 @@ namespace ClassicUO.Graphics.SdlGpu
         /// <summary>Submits that failed, and command buffers that SDL did not give.</summary>
         public int Failures { get; private set; }
 
+        /// <summary>Submits since the start, also those that failed.</summary>
+        public int Submits { get; private set; }
+
         /// <summary>SDL's reason for the last failure.</summary>
         public string FailureReason { get; private set; }
 
@@ -282,6 +285,7 @@ namespace ClassicUO.Graphics.SdlGpu
             if (_commands != IntPtr.Zero)
             {
                 _api.EndCopy(_pass);
+                Submits++;
 
                 // Without a fence there is nothing to wait for, but the GPU may have got it all the same. The next submit that
                 // has one is done after it, and only then is the memory of both free.

@@ -168,7 +168,7 @@ namespace ClassicUO.Graphics.Fna
 
             if (!_device.Exists) // that of FNA's game lives on
             {
-                SdlGpuDevice = IntPtr.Zero;
+                _sdlGpuDevice = IntPtr.Zero;
                 _driverName = null;
             }
         }
