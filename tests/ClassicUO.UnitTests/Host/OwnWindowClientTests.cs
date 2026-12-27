@@ -53,9 +53,19 @@ namespace ClassicUO.UnitTests.Host
             string output = RunChild(how);
             Assert.Contains("saves: Exiting True 1", output);
             Assert.Contains("GL_GUILTY_CONTEXT_RESET", output);
-            Assert.Contains("turns after the loss: 3, swaps 0, OpenGL calls: none", output);
+            int swapsAfterTheLoss = 0;
+#if !CUO_DEVTOOLS
+            // lost in a frame: its Present swaps before it asks. A developer build asks for errors first, in every frame
+            swapsAfterTheLoss = how == nameof(LostContext) ? 1 : 0;
+#endif
+            Assert.Contains($"turns after the loss: 3, swaps {swapsAfterTheLoss}, OpenGL calls: none", output);
             Assert.Contains($"title: {DeviceLostRule.DisconnectedTitle}", output);
-            Assert.Contains("screenshot waiting: False", output);
+
+            // only here was one waiting at the loss
+            if (how == nameof(LostContextOutsideAFrame))
+            {
+                Assert.Contains("screenshot waiting: False", output);
+            }
         }
 
         [Fact]
@@ -500,11 +510,20 @@ namespace ClassicUO.UnitTests.Host
             var (controller, system) = CreateGles(sdl, content);
             Log.Start(LogTypes.All);
             int swaps = 0, turns = 0, unheard = 0;
+            int Swapped() => system.Calls.FindAll(c => c == "swap").Count;
+
+            // counted from the loss, so that a swap before the client hears of it is seen
+            void Lose()
+            {
+                system.Gl.ResetStatus = 0x8253;
+                swaps = Swapped();
+            }
+
             AppDomain.CurrentDomain.ProcessExit += (_, _) =>
             {
                 Log.Flush();
                 string calls = system.Gl.AfterLoss.Count == 0 ? "none" : string.Join(", ", system.Gl.AfterLoss);
-                Console.WriteLine($"turns after the loss: {turns}, swaps {system.Calls.FindAll(c => c == "swap").Count - swaps}, OpenGL calls: {calls}");
+                Console.WriteLine($"turns after the loss: {turns}, swaps {Swapped() - swaps}, OpenGL calls: {calls}");
                 Console.WriteLine($"title: {controller.Window.Title}");
                 Console.WriteLine($"screenshot waiting: {controller.ScreenshotPending}");
             };
@@ -515,7 +534,7 @@ namespace ClassicUO.UnitTests.Host
                 {
                     content.Loading = () =>
                     {
-                        system.Gl.ResetStatus = 0x8253;
+                        Lose();
                         GpuDeviceLost.FailWorldSetup("test");
                     };
                 }
@@ -537,7 +556,7 @@ namespace ClassicUO.UnitTests.Host
                             {
                                 controller.TakeScreenshot(); // it waits for a frame that will not come
                                 Assert.True(controller.ScreenshotPending);
-                                system.Gl.ResetStatus = 0x8253;
+                                Lose();
                                 controller.Gfx.CreateTarget(8, 8, GfxFormat.Rgba8, GfxDepthBuffer.None, true).Dispose();
                                 Assert.True(controller.Gfx.IsLost);
                             }
@@ -545,15 +564,13 @@ namespace ClassicUO.UnitTests.Host
                             return;
                         }
 
-                        system.Gl.ResetStatus = 0x8253; // the present of this turn hears of it
+                        // after a first frame, so that a release build's check for errors is not due
+                        if (Swapped() > 0)
+                        {
+                            Lose(); // the present of this turn hears of it
+                        }
 
                         return;
-                    }
-
-                    // from here on: a release build swaps once more before it asks, a dev build hears of it before that
-                    if (turns == 0)
-                    {
-                        swaps = system.Calls.FindAll(c => c == "swap").Count;
                     }
 
                     // what a session goes on with

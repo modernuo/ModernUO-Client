@@ -212,7 +212,9 @@ namespace ClassicUO.Graphics.Gles
         public override bool BeginFrame() => HasDevice && !_device.IsLost;
 
         /// <inheritdoc/>
-        /// <remarks>Here a lost context is noticed, once a frame, after the swap, so that a loss in the swap counts too.</remarks>
+        /// <remarks>Here a lost context is noticed once a frame, after the swap, so that a loss in the swap counts too. The check
+        /// for OpenGL errors before the swap can notice it first: in every frame of a developer build, in a release build when
+        /// that check is due.</remarks>
         public override void Present()
         {
             if (_device.IsLost)
